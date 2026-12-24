@@ -57,6 +57,8 @@ interface ProviderProps {
   children: ReactNode;
 }
 
+const NO_PROJECTS: readonly string[] = [];
+
 export function TopicsProvider({ topics, terminalSessions, terminalRosterAuthoritative = false, workspaceProjects, topicsPending = false, children }: ProviderProps) {
   // Memoised wrapper so the context value identity changes only when an
   // input actually changes — prevents cascade re-renders across every
@@ -75,6 +77,11 @@ export function TopicsProvider({ topics, terminalSessions, terminalRosterAuthori
 // eslint-disable-next-line react-refresh/only-export-components -- idiomatic Provider+hook colocation; the consumer hook belongs with its context
 export function useTopics(): Record<string, Topic> {
   return useContext(Ctx).topics;
+}
+
+// eslint-disable-next-line react-refresh/only-export-components -- idiomatic Provider+hook colocation; the consumer hook belongs with its context
+export function useWorkspaceProjects(): readonly string[] {
+  return useContext(Ctx).workspaceProjects ?? NO_PROJECTS;
 }
 
 // eslint-disable-next-line react-refresh/only-export-components -- idiomatic Provider+hook colocation; the consumer hook belongs with its context

@@ -132,6 +132,8 @@ import { useShallow } from 'zustand/react/shallow';
 import { tracePaneAttach } from '../lib/paneAttachTrace';
 import { apiFetch } from '../lib/shell/net';
 import { setPendingTerminalPaste } from '../lib/pendingTerminalPaste';
+import { useNewTabLauncher } from './useNewTabLauncher';
+import { holdArrivals } from '../state/tabArrivals';
 import { isAgentOwnedTopic } from '../lib/agentTabs';
 
 /**
@@ -2464,12 +2466,17 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
       clearPendingFirstSend(draftId);
       window.dispatchEvent(new CustomEvent('topics:seed-composer', { detail: { topicId: draftId, text: firstMessage } }));
     };
+    // The chat is announced to every window: here it waits for the draft to
+    // take its name, or the column shows both for a moment.
+    const release = holdArrivals();
     const topic = await createTopic({
       name: 'New Chat',
       icon: DEFAULT_TOPIC_ICON,
       color: '#0066ff',
       projectPath: meta.projectPath,
     });
+    // After the rename below, which is synchronous from here on.
+    queueMicrotask(release);
     if (!topic) {
       withdrawFirstBubble(draftKey, bubbleId);
       returnToField();
@@ -2966,6 +2973,24 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     announcePresenceRef.current();
     announceSubscriptionRef.current();
   }), [announcePresenceRef, announceSubscriptionRef]);
+
+  // The new tab becomes what was asked, where it stands (NEWTAB-ARC-05).
+  useNewTabLauncher({
+    createTopic, sendMessage, promoteDraft, terminalOps, focusedPanelIdRef, settleOtherEmptyChats,
+    setOpenPanels, setFocusedPanelId, setDraftMeta,
+    openProject: handleProjectClick,
+    openNewChat: handleQuickCreateTopic,
+    reopenClosedTab: handleReopenClosedTab,
+    focusChatInProject: (projectPath, topicId) => setPendingProjectFocus({ projectPath, topicId }),
+    showTerminalInProject: (projectPath, sessionId) => setPendingProjectPane({ projectPath, type: 'terminal', terminalSessionId: sessionId }),
+    showTerminal: (sessionId) => {
+      const id = createPaneId('terminal', sessionId);
+      ensurePaneRegistered({ id, type: 'terminal', terminalSessionId: sessionId });
+      setOpenPanels(prev => prev.includes(id) ? prev : [...prev, id]);
+      setFocusedPanelId(id);
+    },
+    openView: handleAddProjectPane,
+  });
 
   return {
     state: {

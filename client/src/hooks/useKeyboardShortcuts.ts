@@ -82,7 +82,7 @@ export interface UseKeyboardShortcutsArgs {
   showSearch: boolean;
   showNewTopic: false | { projectPath?: string };
   showShortcuts: boolean;
-  showFileSearch: false | { projectPaths: string[]; mode: 'name' | 'content' };
+  showFileSearch: false | { projectPaths: string[]; mode: 'name' | 'content'; query?: string };
   /** Paid New Chat gate — when false, ⌘⇧N (New Topic modal) is inert (mirrored into a ref). */
   // Stable callbacks (must not change identity each render).
   handleClosePanel: (topicId: string) => void;
@@ -105,7 +105,7 @@ export interface UseKeyboardShortcutsArgs {
   setSearchScope: Dispatch<SetStateAction<'all' | 'projects' | 'history'>>;
   setShowNewTopic: Dispatch<SetStateAction<false | { projectPath?: string }>>;
   setShowShortcuts: Dispatch<SetStateAction<boolean>>;
-  setShowFileSearch: Dispatch<SetStateAction<false | { projectPaths: string[]; mode: 'name' | 'content' }>>;
+  setShowFileSearch: Dispatch<SetStateAction<false | { projectPaths: string[]; mode: 'name' | 'content'; query?: string }>>;
 }
 
 /**

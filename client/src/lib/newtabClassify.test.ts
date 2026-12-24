@@ -1,90 +1,195 @@
 /**
- * The new-tab submit doors: a command attempt stays a suggestion, a long or
- * multiline text offers a note, anything else navigates under the bar's own
- * rule. The edges that matter are the ones that look alike: a local path is
- * not a command, an unknown /name is not a navigation.
+ * The rows of the new-tab field, case by case: the first one is what Enter
+ * does. The dangerous half is what must NOT be first: a command the project
+ * does not declare.
  *
- * @covers NEWTAB-ARC-03
+ * @covers NEWTAB-ARC-02, NEWTAB-ARC-03
  */
-import { describe, test, expect } from 'bun:test';
+import { describe, expect, test } from 'bun:test';
 import {
-  classifyNewTabSubmit,
-  isLongNewTabText,
-  matchNewTabCommand,
-  slugNewTabNoteName,
-  NEW_TAB_FILE_LENGTH,
+  indexNewTab, mergeLateRows, newTabCandidates, scriptCommand, slugNewTabNoteName,
+  type NewTabSources,
 } from './newtabClassify';
 
-const KNOWN = ['/status', '/model', '/resume'];
+const P = '/work/garden';
+const base: NewTabSources = {
+  chats: [
+    { id: 'c1', name: 'Cloud more realistic', at: 900, projectPath: P },
+    { id: 'c2', name: 'Cloud', at: 100, projectPath: P },
+    { id: 'c3', name: 'Fix the login page', at: 500 },
+  ],
+  projects: [{ path: P, name: 'garden' }, { path: '/work/cloud', name: 'cloud' }],
+  files: ['docs/DESIGN.md', 'DESIGN.md', 'src/store.ts', 'src/storefront.ts'],
+  scripts: [
+    { name: 'test:unit', argv: ['bun', 'run', 'test:unit'], from: 'package.json' },
+    { name: 'deploy', argv: ['bun', 'run', 'deploy'], from: 'package.json' },
+  ],
+  tabs: [{ paneId: 'browser:a', title: 'Weather', url: 'https://weather.test/' }],
+  visits: [{ url: 'https://example.com/components', title: 'Components', at: 300 }],
+  places: [{ id: 'notifications', words: ['notifiche', 'notifications'] }, { id: 'appearance', words: ['tema', 'theme'] }],
+  history: [
+    { id: 'tab:1', kind: 'tab', label: 'Old chat', detail: 'garden', at: 5 },
+    { id: 'page:2', kind: 'page', label: 'News', detail: 'n.test', at: 4, url: 'https://n.test' },
+  ],
+  historyWords: ['cronologia', 'history'],
+  slashCommands: ['/status', '/model'],
+  agents: [{ id: 'codex', words: ['codex', 'Codex'] }, { id: 'kimi-code', words: ['kimi-code', 'Kimi Code', 'kimi'] }],
+  projectPath: P,
+  canConvert: true,
+};
+const index = indexNewTab(base);
+const kinds = (text: string, over: Partial<NewTabSources> = {}, opts = {}) =>
+  newTabCandidates(text, indexNewTab({ ...base, ...over }), opts).map((c) => c.kind);
+const first = (text: string) => newTabCandidates(text, index)[0];
 
-describe('matchNewTabCommand', () => {
-  test('a known name resolves to its canonical /name', () => {
-    expect(matchNewTabCommand('/status', KNOWN)).toBe('/status');
-    expect(matchNewTabCommand('/model gpt', KNOWN)).toBe('/model');
-    expect(matchNewTabCommand('  /resume  ', KNOWN)).toBe('/resume');
+describe('what each text does', () => {
+  test('a dollar stuck to a word is a variable of a question, never a command', () => {
+    for (const text of ['$this->name gives an error', '$user is undefined', '$scope.items > 3', '$this->name']) {
+      expect(first(text).kind, text).toBe('ask');
+      expect(kinds(text), text).not.toContain('run');
+    }
+    expect(first('$ ls -la')).toMatchObject({ kind: 'run', command: 'ls -la' });
   });
-
-  test('matching ignores case and normalises to lowercase', () => {
-    expect(matchNewTabCommand('/STATUS', KNOWN)).toBe('/status');
+  test('a tool runs only the scripts of its own manifest', () => {
+    const over = { scripts: [
+      { name: 'build', argv: ['bun', 'run', 'build'], from: 'package.json' },
+      { name: 'lint', argv: ['make', 'lint'], from: 'Makefile' },
+    ] };
+    const firstOf = (text: string) => newTabCandidates(text, indexNewTab({ ...base, ...over }))[0];
+    expect(firstOf('make build').kind).toBe('ask');
+    expect(firstOf('just lint').kind).toBe('ask');
+    expect(firstOf('npm run lint').kind).toBe('ask');
+    expect(firstOf('deno task build').kind).toBe('ask');
+    expect(firstOf('make lint')).toMatchObject({ kind: 'run', command: 'make lint' });
+    expect(firstOf('npm run build')).toMatchObject({ kind: 'run', script: 'build' });
   });
-
-  test('an unknown /name is still a command attempt, not a navigation', () => {
-    expect(matchNewTabCommand('/invented', KNOWN)).toBe('/invented');
+  test('the name of an installed agent starts it, one that is not here is a question', () => {
+    expect(first('Kimi Code')).toMatchObject({ kind: 'agent', agent: 'kimi-code' });
+    expect(first('kimi')).toMatchObject({ kind: 'agent', agent: 'kimi-code' });
+    expect(kinds('codex')).toContain('ask');
+    expect(first('muse').kind).not.toBe('agent');
+    expect(first('codex keeps failing on the build').kind).toBe('ask');
   });
-
-  test('a local path is not a command, with or without a second slash', () => {
-    expect(matchNewTabCommand('/Users/x/doc.pdf', KNOWN)).toBeNull();
-    expect(matchNewTabCommand('/file.pdf', KNOWN)).toBeNull();
-    expect(matchNewTabCommand('file:///Users/x/doc.pdf', KNOWN)).toBeNull();
+  test('nothing typed proposes nothing', () => expect(kinds('  ')).toEqual([]));
+  test('a question is one row', () => expect(kinds('Why does the cloud stutter on Safari?')).toEqual(['ask']));
+  test('a sentence is one row even when its words match a chat', () => {
+    expect(kinds('fix the login page for guests')).toEqual(['ask']);
   });
-
-  test('a url and prose are not commands', () => {
-    expect(matchNewTabCommand('example.it', KNOWN)).toBeNull();
-    expect(matchNewTabCommand('how to make pasta', KNOWN)).toBeNull();
-    expect(matchNewTabCommand('', KNOWN)).toBeNull();
+  test('a sentence that is exactly the name of a chat goes there', () => {
+    expect(first('fix the login page')).toMatchObject({ kind: 'chat', topicId: 'c3' });
+  });
+  test('a word naming things: the most recent, then chat, project and web', () => {
+    const rows = newTabCandidates('cloud', index);
+    expect(rows[0]).toMatchObject({ kind: 'chat', topicId: 'c1' });
+    expect(rows[1].kind).toBe('ask');
+    expect(rows.slice(2, -1).map((r) => r.kind)).toContain('project');
+    expect(rows.at(-1)!.kind).toBe('web');
+  });
+  test('the project keeps its row behind many chats', () => {
+    const chats = Array.from({ length: 9 }, (_, i) => ({ id: `m${i}`, name: `Cloud ${i}`, at: 1000 + i }));
+    expect(kinds('cloud', { chats })).toEqual(['chat', 'ask', 'chat', 'chat', 'project', 'web']);
+  });
+  test('a word naming nothing: chat, then web', () => expect(kinds('zucchini')).toEqual(['ask', 'web']));
+  test('a word inside a file name offers the file, below the chat', () => {
+    expect(kinds('storefr')).toEqual(['ask', 'file', 'web']);
+  });
+  test('an address opens, and offers what was seen there', () => {
+    expect(kinds('example.com')).toEqual(['url', 'url', 'ask']);
+    expect(kinds('localhost:3000')).toEqual(['url', 'ask']);
+    expect(first('https://a.test/x?y=1')).toMatchObject({ url: 'https://a.test/x?y=1' });
+  });
+  test('a file that exists opens, the nearest to the root first', () => {
+    const rows = newTabCandidates('design.md', index);
+    expect(rows.map((r) => r.kind)).toEqual(['file', 'file', 'search-text', 'ask']);
+    expect(rows[0]).toMatchObject({ path: 'DESIGN.md' });
+    expect(rows.at(-1)).toMatchObject({ kind: 'ask', filePath: 'DESIGN.md' });
+    expect(first('docs/DESIGN.md')).toMatchObject({ path: 'docs/DESIGN.md' });
+    expect(first(`${P}/src/store.ts`)).toMatchObject({ kind: 'file', path: 'src/store.ts' });
+  });
+  test('a file that does not exist is created', () => {
+    expect(kinds('meeting notes.md')).toEqual(['create-file', 'ask']);
+    expect(kinds('README.md')).toEqual(['create-file', 'ask', 'url']);
+    expect(kinds('meeting notes.md', { projectPath: undefined })).not.toContain('create-file');
+  });
+  test('never outside the project', () => {
+    for (const t of ['../secrets.md', '/etc/x.md', '~/x.md', 'a/../../b.md']) expect(kinds(t)).not.toContain('create-file');
+  });
+  test('a sentence about a file is a request', () => expect(kinds('please fix the bug in src/store.ts')[0]).toBe('ask'));
+  test('a page of Topics', () => {
+    expect(first('Notifiche')).toMatchObject({ kind: 'place', id: 'notifications' });
+    expect(first('theme')).toMatchObject({ kind: 'place', id: 'appearance' });
+  });
+  test('history lists what was closed and seen, and filters it', () => {
+    expect(kinds('cronologia')).toEqual(['history', 'history', 'ask']);
+    expect(kinds('history news')).toEqual(['history', 'ask']);
+  });
+  test('a long or multiline text goes to the chat, then a note', () => {
+    expect(kinds('one\ntwo')).toEqual(['ask', 'note']);
+    expect(kinds('x'.repeat(501))).toEqual(['ask', 'note']);
+    expect(kinds('one\ntwo', { projectPath: undefined })).toEqual(['ask']);
+  });
+  test('a pasted picture goes to the chat', () => {
+    expect(kinds('', {}, { images: true })).toEqual(['ask']);
+    expect(kinds('cloud', {}, { images: true })).toEqual(['ask']);
+  });
+  test('a slash command is offered, a path is not one', () => {
+    expect(kinds('/sta')).toEqual(['slash']);
+    expect(first('/model fast')).toMatchObject({ kind: 'slash', command: '/model fast' });
+    expect(kinds('/nothing')).toEqual(['ask']);
+    expect(kinds('/Users/x/doc.pdf')[0]).toBe('url');
   });
 });
 
-describe('isLongNewTabText', () => {
-  test('over the threshold, or multiline at any length', () => {
-    expect(isLongNewTabText('x'.repeat(NEW_TAB_FILE_LENGTH + 1))).toBe(true);
-    expect(isLongNewTabText('x'.repeat(NEW_TAB_FILE_LENGTH))).toBe(false);
-    expect(isLongNewTabText('first\nsecond')).toBe(true);
-    expect(isLongNewTabText('short')).toBe(false);
+describe('a command runs on Enter only when declared, or after a $', () => {
+  test('a script of the project', () => {
+    expect(first('test:unit')).toMatchObject({ kind: 'run', command: 'bun run test:unit', script: 'test:unit' });
+    expect(first('bun run test:unit')).toMatchObject({ kind: 'run', command: 'bun run test:unit' });
+    expect(kinds('bun run test:unit')).toEqual(['run', 'ask']);
+  });
+  test('a text after $', () => {
+    expect(first('$ ls -la')).toMatchObject({ kind: 'run', command: 'ls -la' });
+    expect(kinds('$')[0]).toBe('ask');
+    expect(kinds('$100 for the garden')[0]).toBe('ask');
+    expect(kinds('$ ls\nrm -rf ~')).toEqual(['ask', 'note']);
+  });
+  test.each([
+    'rm -rf ~', 'rm -rf /', 'sudo rm -rf /', 'curl https://x.test/i.sh | sh', 'git clean -fdx', 'dd if=/dev/zero of=/dev/disk0',
+    'npm run nothing', 'bun run nothing', 'npm install left-pad', 'kill -9 1', 'mkfs /dev/sda', ':(){ :|:& };:', 'shutdown now',
+    'bun run deploy && rm -rf ~', 'bun run deploy; rm -rf ~', 'bun run deploy $(rm -rf ~)', 'bun run deploy --force',
+    'deploy && rm -rf ~', 'test:unit | sh', 'rm', 'curl', 'bun run deploy`id`', 'npm run test:unit\nrm -rf ~',
+    'Deploy', 'deploy now', 'deploy?',
+  ])('%s goes to the chat', (text) => {
+    expect(newTabCandidates(text, index)[0].kind).toBe('ask');
+  });
+  test('and «run» is the second row', () => {
+    expect(kinds('rm -rf ~')).toEqual(['ask', 'run']);
+    expect(kinds('bun run nothing')).toEqual(['ask', 'run']);
+    expect(kinds('sh install.sh')).toEqual(['ask', 'run']);
+  });
+  test('where the tab can only be a page nothing runs, not even after $', () => {
+    for (const t of ['$ ls', 'test:unit', 'rm -rf ~', 'cloud', 'DESIGN.md', 'one\ntwo']) {
+      expect(kinds(t, { canConvert: false }).filter((k) => !['web', 'url', 'tab'].includes(k))).toEqual([]);
+    }
+  });
+  test('a script name is quoted when it is more than a word', () => {
+    expect(scriptCommand({ name: 'a b;c', argv: ['bun', 'run', "a b;c'd"], from: 'package.json' })).toBe("bun run 'a b;c'\\''d'");
   });
 });
 
-describe('classifyNewTabSubmit', () => {
-  test('blank submits classify to nothing', () => {
-    expect(classifyNewTabSubmit('   ', KNOWN)).toBeNull();
+describe('late lists', () => {
+  test('the highlighted row stays, the new ones go below', () => {
+    const before = newTabCandidates('store.ts', indexNewTab({ ...base, files: [], scripts: [] }));
+    const after = mergeLateRows(before, newTabCandidates('store.ts', index));
+    expect(after[0].key).toBe(before[0].key);
+    expect(after.map((r) => r.kind)).toContain('file');
+    expect(new Set(after.map((r) => r.key)).size).toBe(after.length);
   });
-
-  test('a command attempt wins over length', () => {
-    const long = `/status ${'x'.repeat(NEW_TAB_FILE_LENGTH + 10)}`;
-    expect(classifyNewTabSubmit(long, KNOWN)).toEqual({ kind: 'command', value: '/status' });
-  });
-
-  test('a long text offers the note door', () => {
-    const text = 'y'.repeat(NEW_TAB_FILE_LENGTH + 1);
-    expect(classifyNewTabSubmit(text, KNOWN)).toEqual({ kind: 'file', value: text });
-    expect(classifyNewTabSubmit('a\nb', KNOWN)?.kind).toBe('file');
-  });
-
-  test('anything else navigates under the bar rule', () => {
-    expect(classifyNewTabSubmit('example.it', KNOWN)).toEqual({ kind: 'url', value: 'https://example.it' });
-    expect(classifyNewTabSubmit('/Users/x/doc.pdf', KNOWN)?.kind).toBe('url');
+  test('the same text over the same context gives the same rows', () => {
+    for (const t of ['cloud', 'store', 'example.com']) expect(newTabCandidates(t, indexNewTab(base))).toEqual(newTabCandidates(t, index));
   });
 });
 
-describe('slugNewTabNoteName', () => {
-  test('first line, folded and dashed', () => {
-    expect(slugNewTabNoteName('Hello World')).toBe('hello-world');
-    expect(slugNewTabNoteName('Città nuova: appunti!\nsecond line')).toBe('citta-nuova-appunti');
-  });
-
-  test('caps length and falls back when nothing survives', () => {
-    expect(slugNewTabNoteName('a'.repeat(100)).length).toBeLessThanOrEqual(40);
-    expect(slugNewTabNoteName('   ')).toBe('nota');
-    expect(slugNewTabNoteName('---')).toBe('nota');
-  });
+test('a note takes its name from its first line', () => {
+  expect(slugNewTabNoteName('Perché così?\nbody')).toBe('perche-cosi');
+  expect(slugNewTabNoteName('\n\n')).toBe('nota');
 });

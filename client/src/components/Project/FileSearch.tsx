@@ -59,14 +59,16 @@ interface FileSearchProps {
   onModeChange: (mode: FileSearchMode) => void;
   onOpenFile?: (path: string, lineNumber?: number) => void;
   onClose: () => void;
+  /** What to look for as soon as it opens. */
+  initialQuery?: string;
 }
 
 /** Quanti file per nome mostrare. Il taglio arriva DOPO l'ordinamento. */
 const NAME_LIMIT = 40;
 
-export function FileSearch({ projectPaths, mode, onModeChange, onOpenFile, onClose }: FileSearchProps) {
+export function FileSearch({ projectPaths, mode, onModeChange, onOpenFile, onClose, initialQuery = '' }: FileSearchProps) {
   const tr = useT();
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(initialQuery);
   const [results, setResults] = useState<SearchResult[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
   const [truncated, setTruncated] = useState(false);
