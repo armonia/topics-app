@@ -1,8 +1,34 @@
 //! The other computers (node client), memory and disk, boot sweeps.
 
-/// `NODE_SESSION_COOKIE` and the errors of the node client are filled in with it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct MemSample {
-    pub at_ms: i64,
-    pub swap_used_mb: Option<u64>,
-}
+pub use crate::nodes::boot_orphan_tools::{finalize_orphaned_running_tools, INTERRUPTED_MARKER};
+pub use crate::nodes::boot_sweeps::{boot_sweeps, BootHolds};
+pub use crate::nodes::child_spawn::{node_model_of, spawn_remote_child, ChildSpawn, ChildSpawnInput, CHILD_BUNDLE_MARGIN_COMMITS, MAX_CHILD_BUNDLE_BYTES};
+pub use crate::nodes::client::{
+    assert_run_body_fits, normalize_node_base_url, token_from_set_cookie, BundleResult, ClientOptions, DelegatedState,
+    NodeCallError, NodeClient, NodeError, NodeFailureReason, NodeRunReport, NodeVersion, NodeWorktreeReport, OpenedRequest,
+    PairRequestResult, PairWaitResult, Run, RunUsage, NODE_RUN_BODY_LIMIT_BYTES, NODE_SESSION_COOKIE,
+};
+pub use crate::nodes::disk_entries::{usable_cache_dir, Places, RunTool, SpaceEntry, SystemTools, SPACE_ENTRIES};
+pub use crate::nodes::disk_service::{disk_usage, DiskSpaceService, Sizer};
+pub use crate::nodes::heartbeat::{NodeProbe, ProbeClient, PROBE_RUN_ID};
+pub use crate::nodes::mem_signal::{
+    format_memory_signal_line, held_memory, parse_swap_total_mb, parse_swap_used_mb, signed, swap_reason_it, swap_signs,
+    swap_verdict, FileMemSampleStore, HeldMemory, MemSample, MemSampleStore, MemSignal, SignalLine, SwapVerdict,
+    MEM_SAMPLE_GAP_MS, MEM_WINDOW_MS,
+};
+pub use crate::nodes::offload_orphans::{pick_orphans, sweep_offload_orphans, OffloadDeps, OffloadRound, OffloadSweep, SystemOffload};
+pub use crate::nodes::orphan_tools::{finalize_orphan_tool, format_orphan_park_plan, plan_orphan_park, OrphanParkPlan, ORPHAN_ERROR_PERMISSION, ORPHAN_ERROR_RUNNING};
+pub use crate::nodes::run_brief::{node_run_description, node_run_language, with_node_run_language};
+pub use crate::nodes::run_rules::{
+    create_run_with_bundle, has_late_person_comment, is_node_child_run, is_node_mirror, is_prerequisite_refusal, observe_run,
+    report_fingerprint, topic_is_node_run, BundleReach, LateCommentGate, PublishBlocks, StallWatch, ThreadComment,
+    CARD_BUNDLE_LADDER, NODE_COMMENT_NOTE, NODE_RUN_CREATE_CODE, NODE_RUN_CREATE_ERROR, NODE_STALL_MS, PUBLISH_BLOCK_MS,
+};
+pub use crate::nodes::silent_nodes::{paused_board_notes, run_silent_node_cure, CureReport, SampledMachine, OWNED_TABLES};
+pub use crate::nodes::stale_sweep::StaleSweep;
+pub use crate::nodes::stay_local::{classify_origin, classify_stay_local, decide_stay_local, run_stay_local_sweep, StayLocalSweep, StayLocalVerdict};
+pub use crate::nodes::transport::{FetchRequest, FetchResponse, HttpTransport, Transport};
+pub use crate::nodes::ui_state_cleanup::{
+    drop_archived_browser_panes, drop_archived_browser_panes_in_db, purge_archived_browser_panes, purge_orphan_topic_refs,
+    CleanupReport,
+};
