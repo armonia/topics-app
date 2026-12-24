@@ -11,6 +11,7 @@ pub const SECRET: &str = "x-topics-front";
 pub const PEER: &str = "x-topics-front-peer";
 pub const VIA: &str = "x-topics-front-via";
 pub const SCHEME: &str = "x-topics-front-scheme";
+pub const GATE: &str = "x-topics-front-gate";
 
 /// Which door the request came through. Trust is a property of the port.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

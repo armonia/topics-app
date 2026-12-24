@@ -13,6 +13,7 @@ const SECRET_HEADER = "x-topics-front";
 const PEER_HEADER = "x-topics-front-peer";
 const VIA_HEADER = "x-topics-front-via";
 const SCHEME_HEADER = "x-topics-front-scheme";
+const GATE_HEADER = "x-topics-front-gate";
 
 /** Set when a front started this process. Read once and removed: agents inherit our environment. */
 function takeEnv(name: string): string | null {
@@ -42,6 +43,48 @@ export function closeChannel(): void {
 
 const callers = new WeakMap<Request, { address: string; secure: boolean }>();
 
+/**
+ * What the front's access gate decided (`server-rs/src/gate.rs`). The front reads
+ * the database and never writes it: `touch` and `markNode` are written here.
+ */
+export interface FrontVerdict {
+  method: string;
+  path: string;
+  /** The database file the front decided on. */
+  db: string;
+  identity: {
+    role: "owner" | "guest";
+    deviceId: string | null;
+    principal: { principals: Array<{ kind: "device" | "person" | "org"; id: string }>; confined: boolean; rev: number } | null;
+    delegatedAuthorizationId?: string;
+    delegatedCapabilityId?: string;
+  } | null;
+  refusal: { status: number; code: string; error: string } | null;
+  touch: string | null;
+  markNode: string | null;
+}
+
+const verdicts = new WeakMap<Request, FrontVerdict>();
+
+/** The verdict that came with this request, from a front that holds the secret. */
+export function frontVerdict(req: Request): FrontVerdict | null {
+  return verdicts.get(req) ?? null;
+}
+
+/** What the front needs to run the gate, asked once when it starts. */
+export interface FrontGateInfo {
+  enabled: boolean;
+  db: string;
+  stateFile: string;
+  authOff: boolean;
+  allowedOrigins: string;
+}
+
+/** Answers the front's question about the gate; `null` for any other request. */
+export function answerFrontGate(req: Request, info: () => FrontGateInfo): Response | null {
+  return askedByFront(req, "/__front/gate") ? Response.json(info()) : null;
+}
+
 function holds(presented: string): boolean {
   if (!secret) return false;
   const a = Buffer.from(presented);
@@ -60,15 +103,30 @@ export function adoptFrontCaller(req: Request): void {
   if (address !== null && holds(presented)) {
     callers.set(req, { address, secure: req.headers.get(SCHEME_HEADER) === "https" });
     if (req.headers.get(VIA_HEADER) === "tunnel") markViaTunnel(req);
+    const verdict = req.headers.get(GATE_HEADER);
+    // Unreadable = no verdict: Bun's own gate then decides.
+    if (verdict !== null) {
+      try {
+        verdicts.set(req, JSON.parse(verdict) as FrontVerdict);
+      } catch { /* decided here instead */ }
+    }
   }
-  for (const name of [SECRET_HEADER, PEER_HEADER, VIA_HEADER, SCHEME_HEADER]) req.headers.delete(name);
+  for (const name of [SECRET_HEADER, PEER_HEADER, VIA_HEADER, SCHEME_HEADER, GATE_HEADER]) req.headers.delete(name);
+}
+
+/**
+ * A question of the front itself, not a request it forwarded: it carries the
+ * secret and no caller. Every forwarded request carries the secret too, so
+ * without the second half anybody could ask through the front.
+ */
+function askedByFront(req: Request, path: string): boolean {
+  const presented = req.headers.get(SECRET_HEADER);
+  return presented !== null && !req.headers.has(PEER_HEADER) && new URL(req.url).pathname === path && holds(presented);
 }
 
 /** The front asks whether this is the server it started, before trusting the port. */
 export function answerFrontPing(req: Request): Response | null {
-  const presented = req.headers.get(SECRET_HEADER);
-  if (presented === null || !req.url.endsWith("/__front/ping") || !holds(presented)) return null;
-  return new Response(`front-pid=${process.pid};`);
+  return askedByFront(req, "/__front/ping") ? new Response(`front-pid=${process.pid};`) : null;
 }
 
 /** The address of whoever is asking: the one place that may call `requestIP`. */
