@@ -10,3 +10,9 @@ description = "Licence, what leaves the machine, secrets, integrations and house
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 topics-server-core = { path = "../server-core" }
+regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
+sha2 = "0.10"
+hmac = "0.12"
+md-5 = "0.10"
+tungstenite = { version = "0.27", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
