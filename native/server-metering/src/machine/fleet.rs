@@ -1,0 +1,494 @@
+//! What the processes of Topics take from the machine (`server/lib/fleet-usage.ts`).
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use serde::Serialize;
+use serde_json::{json, Value};
+
+use super::ports::{FleetHost, FleetSummaryInput};
+use super::util::{lock, now_ms};
+
+const FLEET_TTL_MS: f64 = 4000.0;
+const PS_TIMEOUT: Duration = Duration::from_millis(5000);
+const FLEET_LOAD_MAX_AGE_MS: f64 = 30_000.0;
+const FLEET_LOAD_STALE_GRACE_MS: f64 = 60_000.0;
+
+/// One line of `ps`, as `parsePsRows` reads it.
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct PsRow {
+    pub pid: i64,
+    pub ppid: i64,
+    #[serde(rename = "rssKB")]
+    pub rss_kb: f64,
+    pub cpu: f64,
+    pub cpu_seconds: f64,
+    pub command: String,
+    #[serde(rename = "footprintKB")]
+    pub footprint_kb: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OtherByProject {
+    pub project_path: Value,
+    pub process_count: Value,
+    #[serde(rename = "memoryMB")]
+    pub memory_mb: Value,
+    pub core_units: f64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FleetLoadReading {
+    pub core_units: f64,
+    pub cores: f64,
+    pub scripts_core_units: f64,
+    pub other_core_units: f64,
+    pub other_by_project: Vec<OtherByProject>,
+    #[serde(rename = "memGB")]
+    pub mem_gb: f64,
+    pub at: f64,
+}
+
+#[cfg(target_os = "macos")]
+mod mac {
+    extern "C" {
+        fn responsibility_get_pid_responsible_for_pid(pid: libc::pid_t) -> libc::pid_t;
+    }
+
+    fn rusage(pid: i64) -> Option<libc::rusage_info_v2> {
+        let pid = i32::try_from(pid).ok()?;
+        // SAFETY: the kernel fills a struct of the flavor asked for.
+        unsafe {
+            let mut info: libc::rusage_info_v2 = std::mem::zeroed();
+            let pointer = std::ptr::addr_of_mut!(info).cast::<libc::rusage_info_t>();
+            (libc::proc_pid_rusage(pid, libc::RUSAGE_INFO_V2, pointer) == 0).then_some(info)
+        }
+    }
+
+    pub fn footprint(pid: i64) -> Option<f64> {
+        rusage(pid).map(|i| i.ri_phys_footprint).filter(|b| *b > 0).map(|b| (b / 1024) as f64)
+    }
+
+    pub fn resident(pid: i64) -> Option<f64> {
+        rusage(pid).map(|i| i.ri_resident_size).filter(|b| *b > 0).map(|b| (b / 1024) as f64)
+    }
+
+    pub fn responsible(pid: i64) -> Option<i64> {
+        let pid = i32::try_from(pid).ok()?;
+        // SAFETY: takes a pid, returns a pid or a negative number.
+        let owner = unsafe { responsibility_get_pid_responsible_for_pid(pid) };
+        (owner > 0).then_some(i64::from(owner))
+    }
+
+    pub fn cwd(pid: i64) -> Option<String> {
+        const PATH_AT: usize = 152;
+        let pid = i32::try_from(pid).ok()?;
+        let mut buffer = [0u8; 2352]; // sizeof(struct proc_vnodepathinfo)
+        // SAFETY: the buffer is as large as the size passed.
+        let got = unsafe { libc::proc_pidinfo(pid, 9, 0, buffer.as_mut_ptr().cast(), buffer.len() as libc::c_int) };
+        if got < PATH_AT as i32 + 1 {
+            return None;
+        }
+        let path = &buffer[PATH_AT..PATH_AT + 1024];
+        let end = path.iter().position(|b| *b == 0).unwrap_or(path.len());
+        (end > 0).then(|| String::from_utf8_lossy(&path[..end]).into_owned())
+    }
+}
+
+/// Physical footprint of a process. macOS only.
+pub fn proc_footprint_kb(pid: i64) -> Option<f64> {
+    #[cfg(target_os = "macos")]
+    return mac::footprint(pid);
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = pid;
+        None
+    }
+}
+
+/// Resident size of a process. macOS only.
+pub fn proc_resident_kb(pid: i64) -> Option<f64> {
+    #[cfg(target_os = "macos")]
+    return mac::resident(pid);
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = pid;
+        None
+    }
+}
+
+/// The app macOS holds responsible for a process. macOS only.
+pub fn responsible_pid(pid: i64) -> Option<i64> {
+    #[cfg(target_os = "macos")]
+    return mac::responsible(pid);
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = pid;
+        None
+    }
+}
+
+/// Working folder of a process: Linux and macOS.
+pub fn proc_cwd(pid: i64) -> Option<String> {
+    #[cfg(target_os = "linux")]
+    return std::fs::read_link(format!("/proc/{pid}/cwd")).ok().map(|p| p.to_string_lossy().into_owned());
+    #[cfg(target_os = "macos")]
+    return mac::cwd(pid);
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    {
+        let _ = pid;
+        None
+    }
+}
+
+/// CPU seconds of the children that already ended (`getrusage`).
+fn children_cpu_seconds() -> Option<f64> {
+    #[cfg(unix)]
+    {
+        // SAFETY: getrusage fills the struct it is given.
+        unsafe {
+            let mut usage: libc::rusage = std::mem::zeroed();
+            if libc::getrusage(libc::RUSAGE_CHILDREN, &mut usage) != 0 {
+                return None;
+            }
+            let seconds = |t: libc::timeval| t.tv_sec as f64 + t.tv_usec as f64 / 1e6;
+            Some(seconds(usage.ru_utime) + seconds(usage.ru_stime))
+        }
+    }
+    #[cfg(not(unix))]
+    None
+}
+
+/// Runs `ps`; a probe that hangs is killed after five seconds.
+pub fn ps_output() -> std::io::Result<String> {
+    let mut child = std::process::Command::new("ps")
+        .args(["-axo", "pid=,ppid=,rss=,pcpu=,time=,command="])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()?;
+    let Some(mut stdout) = child.stdout.take() else { return Err(std::io::Error::other("no stdout")) };
+    let (done, finished) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let read = std::io::Read::read_to_end(&mut stdout, &mut bytes).map(|_| bytes);
+        let _ = done.send(read);
+    });
+    let answer = finished.recv_timeout(PS_TIMEOUT);
+    if answer.is_err() {
+        let _ = child.kill();
+    }
+    let _ = child.wait();
+    let bytes = answer.map_err(|_| std::io::Error::other("ps probe timed out"))??;
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+#[derive(Clone)]
+struct Sample {
+    at: f64,
+    by_pid: HashMap<i64, f64>,
+}
+
+fn sample(at: f64, rows: &[PsRow]) -> Sample {
+    Sample { at, by_pid: rows.iter().map(|r| (r.pid, r.cpu_seconds)).collect() }
+}
+
+fn instant_cpu(base: Option<&Sample>, now: f64) -> Option<impl Fn(&PsRow) -> Option<f64> + '_> {
+    let base = base?;
+    let dt = (now - base.at) / 1000.0;
+    if dt <= 0.0 {
+        return None;
+    }
+    Some(move |row: &PsRow| {
+        let before = *base.by_pid.get(&row.pid)?;
+        let d = row.cpu_seconds - before;
+        Some(if d > 0.0 { (d / dt) * 100.0 } else { 0.0 })
+    })
+}
+
+/// The last table read, for whoever needs the rows.
+#[derive(Clone)]
+pub struct FleetTable {
+    pub at: f64,
+    pub rows: Vec<PsRow>,
+}
+
+type Source<T> = Option<Box<dyn Fn() -> Vec<T> + Send>>;
+
+#[derive(Default)]
+struct State {
+    /// In registration order; a second registration keeps the place.
+    sockets: Vec<(String, String)>,
+    sessions: Source<Value>,
+    scripts: Source<Value>,
+    projects: Source<String>,
+    cached: Option<Value>,
+    cached_at: f64,
+    previous: Option<Sample>,
+    children: Option<(f64, f64)>,
+    last_table: Option<FleetTable>,
+}
+
+type Take = Box<dyn Fn() -> Result<Vec<PsRow>, String> + Send + Sync>;
+
+/// The module state of the Bun file, held by whoever wires the slice.
+pub struct Fleet {
+    host: Arc<dyn FleetHost>,
+    state: Mutex<State>,
+    /// One probe at a time: whoever waits finds its answer in the cache.
+    reading: Mutex<()>,
+    take: Take,
+    now: Box<dyn Fn() -> f64 + Send + Sync>,
+    children: Box<dyn Fn() -> Option<f64> + Send + Sync>,
+    pid: i64,
+}
+
+impl Fleet {
+    pub fn new(host: Arc<dyn FleetHost>) -> Self {
+        let parser = host.clone();
+        Self {
+            take: Box::new(move || {
+                parser.record_spawn();
+                let text = ps_output().map_err(|e| e.to_string())?;
+                let mut rows = parser.parse_ps_rows(&text);
+                for row in &mut rows {
+                    if let Some(footprint) = proc_footprint_kb(row.pid) {
+                        row.footprint_kb = Some(footprint);
+                    }
+                }
+                Ok(rows)
+            }),
+            host,
+            state: Mutex::default(),
+            reading: Mutex::new(()),
+            now: Box::new(now_ms),
+            children: Box::new(children_cpu_seconds),
+            pid: i64::from(std::process::id()),
+        }
+    }
+
+    /// For tests: the probe, the clock, the ended children and the server's pid.
+    pub fn with_sources(
+        mut self,
+        take: impl Fn() -> Result<Vec<PsRow>, String> + Send + Sync + 'static,
+        now: impl Fn() -> f64 + Send + Sync + 'static,
+        children: impl Fn() -> Option<f64> + Send + Sync + 'static,
+        pid: i64,
+    ) -> Self {
+        self.take = Box::new(take);
+        self.now = Box::new(now);
+        self.children = Box::new(children);
+        self.pid = pid;
+        self
+    }
+
+    pub fn register_socket(&self, kind: &str, path: &str) {
+        if path.is_empty() {
+            return;
+        }
+        let mut state = lock(&self.state);
+        match state.sockets.iter_mut().find(|(k, _)| k == kind) {
+            Some(entry) => entry.1 = path.to_string(),
+            None => state.sockets.push((kind.to_string(), path.to_string())),
+        }
+    }
+
+    pub fn register_session_source(&self, source: impl Fn() -> Vec<Value> + Send + 'static) {
+        lock(&self.state).sessions = Some(Box::new(source));
+    }
+
+    pub fn register_script_source(&self, source: impl Fn() -> Vec<Value> + Send + 'static) {
+        lock(&self.state).scripts = Some(Box::new(source));
+    }
+
+    pub fn register_project_source(&self, source: impl Fn() -> Vec<String> + Send + 'static) {
+        lock(&self.state).projects = Some(Box::new(source));
+    }
+
+    pub fn socket_paths(&self) -> Vec<String> {
+        lock(&self.state).sockets.iter().map(|(_, path)| path.clone()).collect()
+    }
+
+    pub fn socket_path(&self, kind: &str) -> Option<String> {
+        lock(&self.state).sockets.iter().find(|(k, _)| k == kind).map(|(_, path)| path.clone())
+    }
+
+    pub fn roots(&self, rows: &[PsRow], self_pid: i64) -> Vec<(String, i64)> {
+        roots(&lock(&self.state).sockets, rows, self_pid)
+    }
+
+    pub fn last_table(&self) -> Option<FleetTable> {
+        lock(&self.state).last_table.clone()
+    }
+
+    pub fn cpu_cores(&self) -> f64 {
+        self.host.machine_cores()
+    }
+
+    fn short_lived_percent(&self, state: &mut State, now: f64, cores: f64) -> f64 {
+        let Some(seconds) = (self.children)().filter(|s| s.is_finite()) else { return 0.0 };
+        let Some((at, before)) = state.children.replace((now, seconds)) else { return 0.0 };
+        let dt = (now - at) / 1000.0;
+        let d = seconds - before;
+        if dt <= 0.0 || d <= 0.0 {
+            return 0.0;
+        }
+        (d / dt / cores.max(1.0)) * 100.0
+    }
+
+    fn finish(&self, rows: Vec<PsRow>, base: Option<&Sample>, now: f64) -> Value {
+        let mut state = lock(&self.state);
+        let sessions = state.sessions.as_ref().map(|s| s()).unwrap_or_default();
+        let scripts = state.scripts.as_ref().map(|s| s()).unwrap_or_default();
+        let project_paths = state.projects.as_ref().map(|s| s()).unwrap_or_default();
+        let instant = instant_cpu(base, now);
+        let mut usage = self.host.summarize(FleetSummaryInput {
+            rows: &rows,
+            roots: roots(&state.sockets, &rows, self.pid),
+            instant_cpu: instant.as_ref().map(|f| f as &dyn Fn(&PsRow) -> Option<f64>),
+            cores: self.host.machine_cores(),
+            sessions,
+            scripts,
+            responsible_pid: cfg!(target_os = "macos").then_some(&responsible_pid as &dyn Fn(i64) -> Option<i64>),
+            cwd_of: &proc_cwd,
+            project_paths,
+        });
+        drop(instant);
+        let cores = number(&usage, "cpuCores");
+        let cpu = number(&usage, "cpuPercent") + self.short_lived_percent(&mut state, now, cores);
+        // `/proc` and Mach ticks give a floor for what the others take.
+        let other = match self.host.machine_cpu_percent().filter(|m| m.is_finite()) {
+            Some(machine) => number(&usage, "otherCpuPercent").max(machine - cpu - number(&usage, "scriptsCpuPercent")),
+            None => number(&usage, "otherCpuPercent"),
+        };
+        if let Value::Object(map) = &mut usage {
+            map.insert("supported".into(), true.into());
+            map.insert("cpuPercent".into(), cpu.into());
+            map.insert("otherCpuPercent".into(), other.into());
+        }
+        state.last_table = Some(FleetTable { at: now, rows });
+        state.cached = Some(usage.clone());
+        state.cached_at = (self.now)();
+        usage
+    }
+
+    fn unsupported(&self) -> Value {
+        json!({
+            "processCount": 0, "memoryMB": 0, "cpuPercent": 0, "cpuCores": self.host.machine_cores(), "memMetric": "rss",
+            "roots": [], "sessions": [], "scriptsMB": 0, "scriptsProcessCount": 0, "scriptsCpuPercent": 0,
+            "otherCpuPercent": 0, "otherByProject": [], "supported": false,
+        })
+    }
+
+    fn fresh(&self) -> Option<Value> {
+        let state = lock(&self.state);
+        state.cached.clone().filter(|_| (self.now)() - state.cached_at < FLEET_TTL_MS)
+    }
+
+    /// `getFleetUsage`. Blocking: call it from a blocking thread.
+    pub fn usage(&self) -> Value {
+        if cfg!(windows) {
+            return self.unsupported();
+        }
+        if let Some(cached) = self.fresh() {
+            return cached;
+        }
+        let _one = lock(&self.reading);
+        if let Some(cached) = self.fresh() {
+            return cached;
+        }
+        self.read().unwrap_or_else(|_| lock(&self.state).cached.clone().unwrap_or_else(|| self.unsupported()))
+    }
+
+    fn read(&self) -> Result<Value, String> {
+        let now = (self.now)();
+        let rows = (self.take)()?;
+        if rows.is_empty() {
+            return Ok(lock(&self.state).cached.clone().unwrap_or_else(|| self.unsupported()));
+        }
+        let base = lock(&self.state).previous.clone();
+        if base.is_none() {
+            std::thread::sleep(Duration::from_millis(200));
+            let second = (self.take)()?;
+            if !second.is_empty() {
+                let base = sample(now, &rows);
+                let at = (self.now)();
+                lock(&self.state).previous = Some(sample(at, &second));
+                return Ok(self.finish(second, Some(&base), at));
+            }
+        }
+        let current = sample(now, &rows);
+        let usage = self.finish(rows, base.as_ref(), now);
+        let mut state = lock(&self.state);
+        state.previous = Some(current);
+        state.cached_at = (self.now)();
+        Ok(usage)
+    }
+
+    /// The load for admission: a stale cache starts a refresh and answers with
+    /// what it has, or nothing past the grace.
+    pub fn load(self: &Arc<Self>) -> Option<FleetLoadReading> {
+        if cfg!(windows) {
+            return None;
+        }
+        let (cached, at) = {
+            let state = lock(&self.state);
+            (state.cached.clone(), state.cached_at)
+        };
+        let age = (self.now)() - at;
+        if cached.is_none() || age >= FLEET_LOAD_MAX_AGE_MS {
+            let fleet = self.clone();
+            std::thread::spawn(move || fleet.usage());
+            if cached.is_none() || age >= FLEET_LOAD_STALE_GRACE_MS {
+                return None;
+            }
+        }
+        let cached = cached.filter(|c| c["supported"].as_bool() == Some(true))?;
+        let cores = number(&cached, "cpuCores").max(1.0);
+        let units = |percent: f64| (percent / 100.0) * cores;
+        Some(FleetLoadReading {
+            core_units: units(number(&cached, "cpuPercent")),
+            cores,
+            scripts_core_units: units(number(&cached, "scriptsCpuPercent")),
+            other_core_units: units(number(&cached, "otherCpuPercent")),
+            other_by_project: cached["otherByProject"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|p| OtherByProject {
+                    project_path: p["projectPath"].clone(),
+                    process_count: p["processCount"].clone(),
+                    memory_mb: p["memoryMB"].clone(),
+                    core_units: units(number(p, "cpuPercent")),
+                })
+                .collect(),
+            mem_gb: (number(&cached, "memoryMB") + number(&cached, "scriptsMB")) / 1024.0,
+            at,
+        })
+    }
+
+    pub fn session_core_units(&self) -> Vec<f64> {
+        let state = lock(&self.state);
+        let Some(cached) = state.cached.as_ref().filter(|c| c["supported"].as_bool() == Some(true)) else { return Vec::new() };
+        let cores = number(cached, "cpuCores").max(1.0);
+        cached["sessions"].as_array().into_iter().flatten().filter_map(|s| s["cpuPercent"].as_f64()).map(|p| (p / 100.0) * cores).collect()
+    }
+}
+
+fn number(value: &Value, key: &str) -> f64 {
+    value[key].as_f64().unwrap_or(0.0)
+}
+
+fn roots(sockets: &[(String, String)], rows: &[PsRow], self_pid: i64) -> Vec<(String, i64)> {
+    let mut out = vec![("server".to_string(), self_pid)];
+    for (kind, socket) in sockets {
+        if let Some(hit) = rows.iter().find(|r| r.pid != self_pid && r.command.contains(socket.as_str())) {
+            out.push((kind.clone(), hit.pid));
+        }
+    }
+    out
+}
