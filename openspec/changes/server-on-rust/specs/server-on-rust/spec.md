@@ -83,3 +83,13 @@ A guest SHALL NOT become a node by the name it gives itself.
 - **GIVEN** a paired device holding an open socket
 - **WHEN** the device is revoked
 - **THEN** the socket SHALL be closed and the next request SHALL be refused
+
+#### Scenario: the gate is switched off
+- **GIVEN** a front without the gate switched on
+- **WHEN** a request arrives
+- **THEN** the gate of the Bun server SHALL decide it
+
+#### Scenario: a question of the front asked by a caller
+- **GIVEN** a caller going through the front
+- **WHEN** it asks what only the front may ask of Bun
+- **THEN** it SHALL not be answered with it
