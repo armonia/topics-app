@@ -14,5 +14,8 @@ regex = { version = "1", default-features = false, features = ["std", "unicode",
 sha2 = "0.10"
 unicode-normalization = "0.1.25"
 
+[dev-dependencies]
+tokio = { version = "1", features = ["rt", "macros"] }
+
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
