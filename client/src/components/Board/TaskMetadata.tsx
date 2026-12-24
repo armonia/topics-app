@@ -1,4 +1,5 @@
 import { WorkMeter } from './WorkMeter';
+import { isComposingKey } from '../../lib/composingKey';
 import { cardWork } from '../../lib/meterReading';
 import { useState } from 'react';
 import { useT } from '../../hooks/useT';
@@ -379,7 +380,7 @@ export function MetadataCard({ boardDispatchModel, busy, changeAutoMergeIntent, 
 export function DescriptionCard({ descOpen, locale, saveField, task, toggleDescOpen, tr }: {
   descOpen: boolean;
   locale: Locale;
-  saveField: (patch: UpdateTaskBody) => Promise<void>;
+  saveField: (patch: UpdateTaskBody) => Promise<boolean>;
   task: BoardTask | null;
   toggleDescOpen: () => void;
   tr: (key: string, vars?: Record<string, string | number>) => string;
@@ -462,7 +463,7 @@ export function DescriptionCard({ descOpen, locale, saveField, task, toggleDescO
  * often a command, where `*` and `_` are part of what has to be run.
  */
 function BarCard({ saveField, task, tr }: {
-  saveField: (patch: UpdateTaskBody) => Promise<void>;
+  saveField: (patch: UpdateTaskBody) => Promise<boolean>;
   task: BoardTask;
   tr: (key: string, vars?: Record<string, string | number>) => string;
 }) {
@@ -540,7 +541,7 @@ export function SubtasksCard({ addSubtask, addingSub, children, doneCount, onOpe
                 value={subDraft} disabled={addingSub}
                 autoFocus={subtaskComposerOpen && children.length === 0}
                 onChange={(e) => setSubDraft(e.target.value)}
-                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addSubtask(); } }}
+                onKeyDown={(e) => { if (e.key === 'Enter' && !isComposingKey(e.nativeEvent)) { e.preventDefault(); addSubtask(); } }}
                 placeholder={tr('board.task.addSubtaskPlaceholder')}
                 className="w-full rounded bg-black/5 dark:bg-white/5 px-2 py-1 text-compact leading-4 text-app-text outline-none placeholder:text-app-placeholder disabled:opacity-60"
               />
@@ -584,7 +585,7 @@ export function TaskDetailsPanel({ addSubtask, addingSub, boardDispatchModel, bu
   prioBtnRef: RefObject<HTMLButtonElement | null>;
   prioMenuOpen: boolean;
   projectId: string;
-  saveField: (patch: UpdateTaskBody) => Promise<void>;
+  saveField: (patch: UpdateTaskBody) => Promise<boolean>;
   setLabelMenuOpen: Dispatch<SetStateAction<boolean>>;
   setModelMenuOpen: Dispatch<SetStateAction<boolean>>;
   setNodeMenuOpen: Dispatch<SetStateAction<boolean>>;

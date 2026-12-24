@@ -17,6 +17,13 @@ window cannot be opened, the tab SHALL go back to where it was.
 - **WHEN** the user drags one out and releases it on the desktop
 - **THEN** a window SHALL open there with that tab, and the main one SHALL keep the other
 
+#### Scenario: the pointer leaves the window
+- **GIVEN** a drag with a drop zone lit inside the window
+- **WHEN** the pointer goes out, on any side, in the app or on the web
+- **THEN** no zone of that window SHALL be lit, and it SHALL be again when the pointer comes back
+- **AND** on the web a release out there SHALL change nothing
+- **AND** on the column, where a tab can be dropped too, only the column's own target SHALL be lit
+
 #### Scenario: Esc
 - **GIVEN** a tab being dragged outside the window
 - **WHEN** the user presses Esc
