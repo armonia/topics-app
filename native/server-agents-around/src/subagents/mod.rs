@@ -73,6 +73,8 @@ pub trait Terminals: Send + Sync {
     fn broadcast_sessions(&self);
     /// The child's CLI writes another conversation than the one it was given.
     fn adopt_session_id(&self, id: &str, claude_session_id: &str);
+    /// The fingerprint of a child's opening prompt, kept on its session.
+    fn set_prompt_snippet(&self, _id: &str, _snippet: &str) {}
     /// The idle park of a finished child; `before_kill` runs once its gates said yes.
     fn park(&self, id: &str, idle_ms: i64, before_kill: &dyn Fn()) -> bool;
 }
@@ -202,7 +204,7 @@ impl Subagents {
 
     /// A child's process ended (`exited`, `closed`, `swept`, `lost`, `reloaded`).
     pub fn report_child_end(&self, child: &Term, exit_code: Option<i64>, ending: &str) {
-        if child.parent_session_key.is_none() || lock(&self.inner.stopped_here).remove(&child.id) {
+        if child.parent_session_key.is_none() || lock(&self.inner.stopped_here).contains(&child.id) {
             return;
         }
         let child = self.inner.child_ref(child);
