@@ -10,7 +10,7 @@
  */
 import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { branchInMain, commitInMain } from "../../../server/boot/released-delivery";
@@ -133,7 +133,9 @@ describe("landing into a live checkout", () => {
     "staged and edited again": (r) => { write(r, "shared", BASE.replace("seven", "SEVEN")); git(r, "add", "shared"); write(r, "shared", BASE.replace("five", "FIVE")); },
     "an untracked file in the way": (r) => write(r, "card", "mine\n"),
     "a mode change": (r) => chmodSync(join(r, "shared"), 0o755),
-    "not text": (r) => write(r, "bin", Buffer.from([0xff, 0xfe, 0x00])),
+    // Same length as the committed bytes: within one second git can take the file for unchanged
+    // once the index is copied (a Bun defect, the same in Rust), so the edit gets its own mtime.
+    "not text": (r) => { write(r, "bin", Buffer.from([0xff, 0xfe, 0x00])); utimesSync(join(r, "bin"), new Date(1_000_000_000_000), new Date(1_000_000_000_000)); },
     "deleted here, changed there": (r) => rmSync(join(r, "shared")),
   };
   for (const [name, dirty] of Object.entries(scenes)) {
