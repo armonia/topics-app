@@ -10,6 +10,8 @@
  * later unrelated open does not jump to an old key.
  */
 
+import { setAgentsPlace } from '../components/Agents/agentsNav';
+
 export const AUTOMATION_TARGET_EVENT = 'topics:automation-target';
 
 const VALID_MS = 15_000;
@@ -40,14 +42,16 @@ export function settleAutomationTarget(key: string): void {
 
 let pendingCalendar: number | null = null;
 
-/** Open Automazioni on its Calendar tab: the dated reminders and the jobs that end («Agenti e lavori», its footer). */
+/** Open «Now» of Agents with the whole week out: the dated reminders and the jobs that end («Agenti e lavori», its footer). */
 export function openAutomationsCalendar(nowMs: number = Date.now()): void {
   pendingCalendar = nowMs;
-  window.dispatchEvent(new CustomEvent('topics:open-utility', { detail: { type: 'automations' } }));
+  // The week is in «Now».
+  setAgentsPlace({ view: 'now' });
+  window.dispatchEvent(new CustomEvent('topics:open-utility', { detail: { type: 'agents' } }));
   window.dispatchEvent(new CustomEvent(AUTOMATION_TARGET_EVENT, { detail: { tab: 'calendar' } }));
 }
 
-/** Whether the Calendar tab was asked for and is still fresh, consuming the request. */
+/** Whether the week was asked for and is still fresh, consuming the request. */
 export function takeCalendarTarget(nowMs: number = Date.now()): boolean {
   const fresh = pendingCalendar !== null && nowMs - pendingCalendar < VALID_MS;
   pendingCalendar = null;

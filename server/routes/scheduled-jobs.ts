@@ -15,6 +15,7 @@
  *
  * Guests never get here: `isGuestAllowedPath` is an allowlist and this path is not in it.
  */
+import { conditionalJson } from "../lib/conditional-json";
 import type { AppContext, RouteHandler } from "../types";
 import { JobsError, type createJobsService } from "../schedule/jobs-service";
 import { readJsonObject } from "../lib/json-body";
@@ -49,7 +50,7 @@ export function createScheduledJobsRouter(
     const parts = pathname.slice("/api/scheduled-jobs".length).split("/").filter(Boolean);
     try {
       if (parts.length === 0) {
-        if (method === "GET") return json({ jobs: jobs.list({ projectId: url.searchParams.get("projectId") ?? undefined }), ...state() });
+        if (method === "GET") return conditionalJson(req, { jobs: jobs.list({ projectId: url.searchParams.get("projectId") ?? undefined }), ...state() });
         if (method === "POST") {
           const input = await body(req);
           // What runs by itself runs unseen: a job nobody verified is born off, and the person switches it on.

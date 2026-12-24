@@ -895,8 +895,7 @@ function App() {
             boardTaskCount={boardTaskCount}
             boardByStatus={boardByStatus}
             boardOpen={openPanels.includes('__board__')}
-            automationsOpen={openPanels.includes('__automations__')}
-            agentsOpen={openPanels.includes('__agents__')}
+            agentsOpen={openPanels.includes('__agents__') || openPanels.includes('__automations__')}
             // Preference, not signal: it goes through here (and not through a
             // `loadSettings()` inside the tree) because it must make the sidebar
             // REDRAW when the switch is changed, `appSettings` is already the

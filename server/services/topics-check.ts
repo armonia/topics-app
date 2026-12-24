@@ -11,6 +11,7 @@
  * live in the `topicsCheck` app setting (JSON), and the default is empty and
  * works.
  */
+import type { RoundState, Voice } from "../../shared/topics-check";
 import { waitOnPerson } from "../../shared/waits-on-person";
 import { resolveOwnerNames } from "./app-settings";
 import type { Database } from "bun:sqlite";
@@ -24,6 +25,8 @@ import { greenNotQueuedCards } from "./topics-check-green-review";
 import { createTasksShared } from "./tasks/shared";
 import { PLAN_SPENT_NOTE } from "./task-dispatcher-support";
 import { EMPTY_RUN_PIN_MS } from "./task-dispatcher-remote-node-empty";
+
+export type { RoundState, Voice };
 
 export const SAMPLE_INTERVAL_MS = 5 * 60_000;
 export const KEEP_SAMPLES_MS = 7 * 24 * 3_600_000;
@@ -390,16 +393,6 @@ export function sampleTopics(db: Database, now: number, t: Thresholds = DEFAULT_
   return { at: now, todo: rows.filter((r) => r.status === "todo").length, machines, stuck, moves };
 }
 
-export interface Voice {
-  id: "cards" | "seats" | "proofs";
-  red: boolean;
-  hoursLost: number;
-  /** What was measured, in one line. */
-  detail: string;
-  /** The most likely cause, in one sentence; null while green. */
-  cause: string | null;
-}
-
 export const CAUSE_TEXT: Record<StuckCause, string> = {
   person: "in attesa di una persona",
   "hung-node": "il nodo ha preso la corsa e non risponde più (appeso)",
@@ -524,8 +517,6 @@ export async function runProofs(checks: readonly CheckSpec[], timeoutSec: number
 export function readSamples(db: Database, sinceMs = 0): Sample[] {
   return (db.query(READ_SAMPLES_SQL).all(sinceMs) as { sample_json: string }[]).map((r) => JSON.parse(r.sample_json) as Sample);
 }
-
-export type RoundState = "waiting" | "stale" | "live";
 
 /** No sample yet is `waiting`; a last sample older than two intervals is `stale`. Neither is ever green. */
 export function roundState(samples: readonly { at: number }[], now: number): { state: RoundState; ageMin: number | null } {

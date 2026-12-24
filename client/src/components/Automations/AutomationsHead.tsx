@@ -17,21 +17,14 @@ import { CircleDashed, Coins, EyeOff, RefreshCw, TriangleAlert } from 'lucide-re
 import { useLocale, useT } from '../../hooks/useT';
 import { WARNING_TEXT } from '../../lib/popoverStyles';
 import { silentSources } from '../../lib/automationsHead';
-import type { verdictOf } from '../../lib/automations';
 import type { AutomationsData } from './useAutomationsData';
 import { providerName, tokenWords, type Clock } from './automationsUi';
 
 const PILL = 'inline-flex h-5.5 items-center gap-1.5 whitespace-nowrap rounded-sm border border-app-border-subtle bg-app-inset px-2 text-mini tabular-nums text-app-text-secondary';
 
-export function Verdict({ data, verdict, clock }: { data: AutomationsData; verdict: ReturnType<typeof verdictOf>; clock: Clock }) {
+/** How fresh the hub's answer is, and what each provider spent: the foot of the list. */
+export function HubState({ data, clock }: { data: AutomationsData; clock: Clock }) {
   const tr = useT();
-  const parts = [
-    verdict.decide > 0 ? tr('auto.verdict.decide', { n: verdict.decide }) : null,
-    verdict.broken > 0 ? (verdict.broken === 1 ? tr('auto.verdict.brokenOne') : tr('auto.verdict.broken', { n: verdict.broken })) : null,
-    tr('auto.verdict.ok', { ok: verdict.ok, total: verdict.total }),
-    data.model ? tr('auto.verdict.runs', { n: data.model.runsToday }) : null,
-    verdict.next ? tr('auto.verdict.next', { title: verdict.next.title, time: clock.dayTime(verdict.next.at) }) : null,
-  ].filter(Boolean);
   const at = data.model?.checkedAt ?? data.readAt;
   const fresh = data.readAt === null ? tr('auto.reading')
     : data.hubDown ? tr('auto.readAt', { time: clock.time(data.readAt) })
@@ -39,20 +32,12 @@ export function Verdict({ data, verdict, clock }: { data: AutomationsData; verdi
         : tr('auto.live', { time: clock.time(at ?? data.readAt) });
   const amber = data.hubDown || !!data.model?.stale;
   return (
-    <div className="flex items-start gap-3" data-testid="automations-verdict">
-      <div className="min-w-0 flex-1">
-        <h1 className="m-0 text-headline font-semibold tracking-[-0.01em] text-app-text @max-2xl:text-title" data-testid="automations-verdict-title">
-          {verdict.toFix > 0 ? (
-            <>{tr('auto.verdict.toFix', { n: verdict.toFix })}<span className="font-medium text-app-text-muted">{tr('auto.verdict.rest')}</span></>
-          ) : tr('auto.verdict.allOk', { n: verdict.total })}
-        </h1>
-        {data.model && <p className="m-0 mt-1 text-compact tabular-nums text-app-text-secondary">{parts.join(' · ')}</p>}
-        {data.model && <Pills data={data} />}
-      </div>
-      <span className={`ml-auto inline-flex items-center gap-1.5 whitespace-nowrap pt-1.5 text-mini tabular-nums @max-2xl:hidden ${amber ? WARNING_TEXT : 'text-app-text-muted'}`} data-testid="automations-live" data-stale={amber}>
+    <div className="mt-6 flex flex-wrap items-center gap-x-3 gap-y-1.5" data-testid="automations-hub-state">
+      <span className={`inline-flex items-center gap-1.5 whitespace-nowrap text-mini tabular-nums ${amber ? WARNING_TEXT : 'text-app-text-muted'}`} data-testid="automations-freshness">
         <span className={`h-1.5 w-1.5 rounded-full ${amber ? 'bg-amber-500' : 'bg-emerald-500 dark:bg-emerald-400'}`} />
-        {fresh}
+        {fresh}{data.model ? ` · ${tr('auto.verdict.runs', { n: data.model.runsToday })}` : ''}
       </span>
+      {data.model && <Pills data={data} />}
     </div>
   );
 }
@@ -65,7 +50,7 @@ function Pills({ data }: { data: AutomationsData }) {
   const providers = u ? [...new Set([...Object.keys(u.d7), ...Object.keys(u.d1)])] : [];
   const silent = silentSources(m.sources);
   return (
-    <div className="mt-2 flex flex-wrap gap-1.5" data-testid="automations-pills">
+    <div className="flex flex-wrap gap-1.5" data-testid="automations-pills">
       {m.stale && (
         <span className={`${PILL} ${WARNING_TEXT}`} data-testid="automations-pill-stale">
           <RefreshCw size={12} aria-hidden="true" />{tr('auto.pill.stale')}
@@ -100,7 +85,7 @@ export function SourcesFooter({ data, clock }: { data: AutomationsData; clock: C
   const m = data.model;
   if (!m || (m.sources.length === 0 && m.hidden.length === 0)) return null;
   return (
-    <footer className="mt-5 border-t border-app-border-subtle pt-2.5 text-mini text-app-text-muted" data-testid="automations-footer">
+    <footer className="mt-3 border-t border-app-border-subtle pt-2.5 text-mini text-app-text-muted" data-testid="automations-footer">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 tabular-nums">
         {m.sources.map((s, i) => (
           <span key={s.name} className="inline-flex items-center gap-1" data-testid="automations-source" data-source={s.name} data-ok={s.ok}>

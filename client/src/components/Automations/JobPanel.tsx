@@ -1,28 +1,27 @@
 /**
- * «Lavori di Topics»: the jobs this installation runs on a schedule, made and
- * followed from the Automations view. A person writes when (with the next three
- * occurrences under the field), what (a command or a board card), where the
- * outcome goes and in which project; then sees each job's rounds: when they
- * started, how they ended, what they printed, and why a round was skipped or
- * lost. «Run now», pause and delete sit on the row.
+ * One job Topics runs on a schedule, opened in the list of automations: its
+ * rounds (when they started, how they ended, what they printed, why one was
+ * skipped or lost), «Run now», edit, delete and the card it can become; and the
+ * form that makes a new one, with the next three occurrences under the field.
  *
  * It reads `/api/scheduled-jobs` only, so it is whole on an installation with
  * no hub and no jarvis-channels.
  */
 import { useEffect, useMemo, useState } from 'react';
-import { CalendarClock, ChevronDown, ChevronRight, Pause, Repeat, Pencil, Play, Plus, Trash2, Zap } from 'lucide-react';
-import { useLocale, useT } from '../../hooks/useT';
+import { Pencil, Repeat, Trash2, Zap } from 'lucide-react';
+import { useT } from '../../hooks/useT';
+import { MoreActions } from './MoreActions';
 import { useConfirm } from '../../hooks/useConfirm';
-import { boardApi, type BoardProjectRef } from '../../lib/board';
-import { listedJobs, previewOccurrences, type JobRun, type ScheduledJob } from '../../lib/scheduledJobs';
+import { previewOccurrences, type JobRun, type ScheduledJob } from '../../lib/scheduledJobs';
 import { Segmented } from '../Shared/Segmented';
 import { Select } from '../Shared/Select';
-import { Button, IconButton } from '../../ui/primitives/Button';
+import { Button } from '../../ui/primitives/Button';
 import { TextField } from '../../ui/primitives/Field';
 import { WARNING_TEXT } from '../../lib/popoverStyles';
-import { BOX, SECTION, SECTION_COUNT, SECTION_REST } from './automationsUi';
-import { ProjectLinksPanel } from './ProjectLinksPanel';
-import { draftOf, emptyDraft, inputOf, isEditable, scheduleOf, type JobDraft, type WhenKind } from './scheduledJobForm';
+import { BOX } from './automationsUi';
+import { draftOf, inputOf, isEditable, scheduleOf, type JobDraft, type WhenKind } from './scheduledJobForm';
+import { useDateWords } from './itemWords';
+import { useBoardProjects } from './useBoardProjects';
 import type { ScheduledJobsData } from './useScheduledJobs';
 
 const WHEN_KINDS: WhenKind[] = ['daily', 'weekly', 'hourly', 'every', 'once', 'custom'];
@@ -30,129 +29,35 @@ const KNOWN_CAUSES = new Set(['overlap', 'down']);
 const DELIVERY_STATES = new Set(['delivered', 'delivering', 'delivery_failed', 'empty', 'not_delivered']);
 const BAD_STATUS = new Set(['error', 'timeout', 'failed_to_start', 'interrupted', 'missed']);
 
-interface SectionProps {
-  data: ScheduledJobsData;
-  /** The view's search, by name. */
-  query: string;
-  /** Draw nothing when no job matches: the view says «nothing found» for all its lists at once. */
-  quietWhenNoMatch?: boolean;
-}
-
-export function ScheduledJobsSection({ data, query, quietWhenNoMatch }: SectionProps) {
+/** An opened job of Topics: its commands, the form in place, and its rounds. */
+export function JobPanel({ job, data, onRemoved }: { job: ScheduledJob; data: ScheduledJobsData; onRemoved(): void }) {
   const tr = useT();
   const confirm = useConfirm();
-  const [editing, setEditing] = useState<{ id: string | null; draft: JobDraft } | null>(null);
-  const jobs = listedJobs(data.jobs ?? [], query);
-  const projects = useBoardProjects();
-  const projectNames = useMemo(() => new Map(projects.map((p) => [p.projectId, p.name])), [projects]);
-  const noMatch = jobs.length === 0 && (data.jobs?.length ?? 0) > 0;
-
-  const remove = async (job: ScheduledJob) => {
-    const ok = await confirm({ title: tr('sj.confirm.title', { name: job.name }), body: tr('sj.confirm.body'), confirmLabel: tr('sj.delete') });
-    if (ok) await data.remove(job.id);
-  };
-
-  // Still mounted, so an open form keeps its draft; with a form open the section stays on screen.
-  if (quietWhenNoMatch && query.trim() !== '' && jobs.length === 0 && !editing) return null;
-
-  return (
-    <section data-testid="scheduled-jobs" aria-label={tr('sj.title')}>
-      <h2 className={SECTION}>
-        <CalendarClock size={13} aria-hidden="true" />{tr('sj.title')}
-        <span className={SECTION_COUNT}>{jobs.length}</span>
-        <span className={SECTION_REST}>{tr('sj.note')}</span>
-        {!editing && (
-          <span className="ml-auto normal-case tracking-normal" data-testid="sj-new"><Button icon={Plus} onClick={() => setEditing({ id: null, draft: emptyDraft() })}>{tr('sj.new')}</Button></span>
-        )}
-      </h2>
-      <ProjectLinksPanel query={query} onLinked={() => { void data.reload(); }} />
-      {data.failing && <p role="alert" className="m-0 mb-1.5 text-mini text-app-text-secondary" data-testid="sj-failing">{tr('sj.failing')}</p>}
-      {data.error && !editing && <p role="alert" className="m-0 mb-1.5 text-mini text-red-600 dark:text-red-400" data-testid="sj-error">{data.error}</p>}
-      {editing && (
-        <JobForm
-          key={editing.id ?? 'new'}
-          initial={editing.draft}
-          id={editing.id}
-          data={data}
-          onDone={() => setEditing(null)}
-        />
-      )}
-      {noMatch && !quietWhenNoMatch && <p className="m-0 text-compact text-app-text-secondary" data-testid="sj-no-match">{tr('auto.emptyQuery', { q: query.trim() })}</p>}
-      {data.jobs !== null && data.jobs.length === 0 && !editing && <p className="m-0 text-compact text-app-text-secondary" data-testid="sj-empty">{tr('sj.empty')}</p>}
-      {jobs.length > 0 && (
-        <ul className={`m-0 list-none p-0 ${BOX}`} data-testid="sj-list">
-          {jobs.map((job) => (
-            <JobRow key={job.id} job={job} project={projectNames.get(job.projectId ?? '') ?? null} data={data} onEdit={() => setEditing({ id: job.id, draft: draftOf(job) })} onRemove={() => { void remove(job); }} />
-          ))}
-        </ul>
-      )}
-    </section>
-  );
-}
-
-function useDateWords() {
-  const locale = useLocale();
-  return useMemo(() => {
-    const format = new Intl.DateTimeFormat(locale, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-    return (value: string | Date | null) => (value ? format.format(new Date(value)) : '');
-  }, [locale]);
-}
-
-function JobRow({ job, project, data, onEdit, onRemove }: { job: ScheduledJob; project: string | null; data: ScheduledJobsData; onEdit(): void; onRemove(): void }) {
-  const tr = useT();
-  const when = useDateWords();
-  const [open, setOpen] = useState(false);
-  const [converting, setConverting] = useState(false);
-  const last = job.lastRun;
-  const editable = isEditable(job);
+  const [part, setPart] = useState<'edit' | 'convert' | null>(null);
   // Same limits as the server: only an agent job that does not run as a registry agent becomes a card.
   const canConvert = !job.shadow && job.action.kind === 'agent' && !job.action.agentId;
-  const schedule = job.schedule;
-  const rule = schedule.kind === 'cron' ? `${schedule.expr} · ${schedule.tz}` : schedule.kind === 'every' ? tr('sj.everyN', { n: schedule.minutes }) : when(schedule.at);
+  const remove = async () => {
+    const ok = await confirm({ title: tr('sj.confirm.title', { name: job.name }), body: tr('sj.confirm.body'), confirmLabel: tr('sj.delete') });
+    if (ok && await data.remove(job.id)) onRemoved();
+  };
+  if (part === 'edit') return <JobForm initial={draftOf(job)} id={job.id} data={data} onDone={() => setPart(null)} />;
   return (
-    <li data-testid="sj-row" data-job-id={job.id} data-enabled={job.enabled} data-waits={job.waitsForSwitchOn} data-action={job.action.kind} className="border-b border-app-border-subtle last:border-b-0">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
-        <span data-testid="sj-toggle" data-open={open}><IconButton icon={open ? ChevronDown : ChevronRight} label={tr('sj.history', { name: job.name })} pressed={open} onClick={() => setOpen((v) => !v)} /></span>
-        <div className="min-w-0 flex-1 basis-48">
-          <div className="truncate text-compact font-medium text-app-text" data-testid="sj-name">{job.name}</div>
-          {/* A waiting job wraps: on a phone the cut fell on the words that say it waits. */}
-          <div className={`text-mini text-app-text-muted ${job.waitsForSwitchOn ? '' : 'truncate'}`}>
-            {project && <><span className="text-app-text-secondary" data-testid="sj-row-project">{project}</span> · </>}{tr(`sj.action.${job.action.kind}`)} · {rule}
-            {' · '}{job.waitsForSwitchOn ? <span className={WARNING_TEXT} data-testid="sj-waits">{tr('sj.waits')}</span> : job.shadow ? tr('sj.status.would_run') : job.enabled ? (job.nextRunAt ? tr('sj.next', { when: when(job.nextRunAt) }) : tr('sj.noNext')) : tr('sj.paused')}
-          </div>
+    <div data-testid="sj-panel">
+      {job.waitsForSwitchOn && <p className={`m-0 mb-2 text-compact ${WARNING_TEXT}`} data-testid="sj-waits">{tr('sj.waits')}</p>}
+      {data.error && part !== 'convert' && <p role="alert" className="m-0 mb-2 text-mini text-red-600 dark:text-red-400" data-testid="sj-error">{data.error}</p>}
+      <RunHistory job={job} data={data} />
+      {!job.shadow && (
+        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+          {job.waitsForSwitchOn && <Button variant="primary" className="coarse:min-h-11" testId="sj-switch-on" onClick={() => { void data.update(job.id, { enabled: true }); }}>{tr('sj.switchOnShort')}</Button>}
+          <Button icon={Zap} variant="outline" className="coarse:min-h-11" testId="sj-run" onClick={() => { void data.runNow(job.id); }}>{tr('sj.runNow')}</Button>
+          {isEditable(job) && <Button icon={Pencil} variant="outline" className="coarse:min-h-11" testId="sj-edit" onClick={() => { data.clearError(); setPart('edit'); }}>{tr('sj.editShort')}</Button>}
+          {canConvert && <Button icon={Repeat} variant="ghost" className="coarse:min-h-11" testId="sj-convert" expanded={part === 'convert'} onClick={() => setPart((p) => (p ? null : 'convert'))}>{tr('sj.convertShort')}</Button>}
+          <MoreActions testId="sj" items={[{ id: 'delete', label: tr('sj.delete'), icon: Trash2, danger: true, run: remove }]} />
         </div>
-        <span className="text-mini text-app-text-secondary" data-testid="sj-last" data-status={last?.status ?? 'none'}>
-          {last ? <RunStatus run={last} /> : tr('sj.neverRan')}
-        </span>
-        <span className="ml-auto flex flex-none items-center gap-1">
-          {!job.shadow && <span data-testid="sj-run"><Button icon={Zap} onClick={() => { void data.runNow(job.id).then(() => setOpen(true)); }}>{tr('sj.runNow')}</Button></span>}
-          {!job.shadow && (
-            <span data-testid="sj-pause">
-              {job.waitsForSwitchOn
-                ? <Button icon={Play} title={tr('sj.switchOn', { name: job.name })} onClick={() => { void data.update(job.id, { enabled: true }); }}>{tr('sj.switchOnShort')}</Button>
-                : <IconButton icon={job.enabled ? Pause : Play} label={tr(job.enabled ? 'sj.pause' : 'sj.resume', { name: job.name })} onClick={() => { void data.update(job.id, { enabled: !job.enabled }); }} />}
-            </span>
-          )}
-          {canConvert && <span data-testid="sj-convert"><IconButton icon={Repeat} label={tr('sj.convert', { name: job.name })} onClick={() => setConverting((v) => !v)} /></span>}
-          {editable && !job.shadow && <span data-testid="sj-edit"><IconButton icon={Pencil} label={tr('sj.edit', { name: job.name })} onClick={onEdit} /></span>}
-          {!job.shadow && <span data-testid="sj-delete"><IconButton icon={Trash2} label={tr('sj.deleteNamed', { name: job.name })} onClick={onRemove} /></span>}
-        </span>
-      </div>
-      {converting && canConvert && <ConvertToCard job={job} data={data} onDone={() => setConverting(false)} />}
-      {open && <RunHistory job={job} data={data} />}
-    </li>
+      )}
+      {part === 'convert' && canConvert && <ConvertToCard job={job} data={data} onDone={() => setPart(null)} />}
+    </div>
   );
-}
-
-/** Loads the board projects once; empty until they arrive or when the call fails. */
-function useBoardProjects(): BoardProjectRef[] {
-  const [projects, setProjects] = useState<BoardProjectRef[]>([]);
-  useEffect(() => {
-    let alive = true;
-    void boardApi.projects().then((r) => { if (alive) setProjects(r.projects); }).catch(() => {});
-    return () => { alive = false; };
-  }, []);
-  return projects;
 }
 
 /** Asks the destination board and confirms: the server turns the job into a recurring card on it. */
@@ -169,7 +74,7 @@ function ConvertToCard({ job, data, onDone }: { job: ScheduledJob; data: Schedul
     if (ok) onDone();
   };
   return (
-    <div className="grid gap-2 px-3 pb-2" data-testid="sj-convert-form" role="group" aria-label={tr('sj.convert', { name: job.name })}>
+    <div className="mt-3 grid gap-2" data-testid="sj-convert-form" role="group" aria-label={tr('sj.convert', { name: job.name })}>
       <p className="m-0 text-mini text-app-text-secondary">{tr('sj.convert.body')}</p>
       <div className="flex flex-wrap items-center gap-2">
         <Select value={projectId} options={options} ariaLabel={tr('sj.convert.board')} testId="sj-convert-board" onChange={setProjectId} />
@@ -181,7 +86,7 @@ function ConvertToCard({ job, data, onDone }: { job: ScheduledJob; data: Schedul
   );
 }
 
-function RunStatus({ run }: { run: JobRun }) {
+export function RunStatus({ run }: { run: JobRun }) {
   const tr = useT();
   const bad = BAD_STATUS.has(run.status);
   return <span className={bad ? 'text-red-600 dark:text-red-400' : undefined}>{tr(`sj.status.${run.status}`)}</span>;
@@ -206,10 +111,10 @@ function RunHistory({ job, data }: { job: ScheduledJob; data: ScheduledJobsData 
     void readRuns(job.id).then((list) => { if (alive) setRuns(list); });
     return () => { alive = false; };
   }, [readRuns, job.id, lastId, lastStatus]);
-  if (runs === null) return <p className="m-0 px-3 pb-2 text-mini text-app-text-muted">{tr('auto.reading')}</p>;
-  if (runs.length === 0) return <p className="m-0 px-3 pb-2 text-mini text-app-text-muted" data-testid="sj-no-runs">{tr('sj.noRuns')}</p>;
+  if (runs === null) return <p className="m-0 pb-2 text-mini text-app-text-muted">{tr('auto.reading')}</p>;
+  if (runs.length === 0) return <p className="m-0 pb-2 text-mini text-app-text-muted" data-testid="sj-no-runs">{tr('sj.noRuns')}</p>;
   return (
-    <ol className="m-0 list-none px-3 pb-2" data-testid="sj-runs">
+    <ol className="m-0 list-none p-0 pb-2" data-testid="sj-runs">
       {runs.map((run) => {
         const why = [run.cause ? (KNOWN_CAUSES.has(run.cause) ? tr(`sj.cause.${run.cause}`) : run.cause) : null, run.reason, run.missedCount > 1 ? tr('sj.missed', { n: run.missedCount }) : null].filter(Boolean).join(' · ');
         const output = [run.stdout, run.stderr].filter((part): part is string => !!part && part.trim() !== '').join('\n');
@@ -232,7 +137,7 @@ function RunHistory({ job, data }: { job: ScheduledJob; data: ScheduledJobsData 
 }
 
 
-function JobForm({ initial, id, data, onDone }: { initial: JobDraft; id: string | null; data: ScheduledJobsData; onDone(): void }) {
+export function JobForm({ initial, id, data, onDone }: { initial: JobDraft; id: string | null; data: ScheduledJobsData; onDone(): void }) {
   const tr = useT();
   const when = useDateWords();
   const [draft, setDraft] = useState(initial);

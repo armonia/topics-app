@@ -45,23 +45,3 @@ export function BrandMark({ brand, kind, size = 12 }: { brand: string | null; ki
   return <Terminal size={size} aria-hidden="true" />;
 }
 
-/** The row's steps, open: each with its mark, the model step as the queue of who may answer. */
-export function FlowSteps({ row, label }: { row: AutomationRow; label: string }) {
-  if (!row.flow) return null;
-  return (
-    <ol aria-label={label} className="col-span-full m-0 mb-1 flex list-none flex-wrap items-center gap-1 p-0 text-mini text-app-text-secondary" data-testid="automation-flow-steps">
-      {row.flow.nodes.map((n, i) => (
-        <li key={i} className="inline-flex items-center gap-1 rounded-sm border border-app-border-subtle bg-app-inset px-1.5 py-0.5" data-kind={n.kind}>
-          {n.kind === 'model' && n.who.some((w) => w.brand)
-            ? n.who.map((w, j) => (
-              <span key={w.name} className="inline-flex items-center gap-1">
-                {j > 0 && <span aria-hidden="true" className="text-app-text-faint">›</span>}
-                <BrandMark brand={w.brand} kind="model" />{w.name}
-              </span>
-            ))
-            : <><BrandMark brand={n.brand} kind={n.kind} />{n.label}</>}
-        </li>
-      ))}
-    </ol>
-  );
-}
