@@ -213,7 +213,7 @@ export function createCardOutcomeWake(deps: CardOutcomeWakeDeps) {
         drop(sessionKey, x.frame.id);
         const opener = deps.openerNow?.(x.frame.id);
         const heir = opener ? deps.sessionKeyOfTopic(opener) : null;
-        if (heir && heir !== sessionKey && deps.canWake(heir, { taskId: x.frame.id }) !== "row") enqueue(heir, x.frame, x.outcome, x.at);
+        if (heir && heir !== sessionKey && deps.canWake(heir, { taskId: x.frame.id }) !== "row") enqueue(heir, x.frame, x.outcome, x.facts, x.at);
       });
       pending.delete(sessionKey);
       if (!batch.length) return;
