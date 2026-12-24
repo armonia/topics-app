@@ -140,3 +140,18 @@ pub(super) fn start(app: &Arc<App>) {
         }
     });
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_sentence_ends_at_its_mark_and_nothing_is_lost() {
+        let text = "First sentence here. Is v1.2 one word? Yes!\nLast line";
+        let pieces = Cutter.split(text);
+        assert_eq!(pieces, ["First sentence here. ", "Is v1.2 one word? ", "Yes!", "\n", "Last line"]);
+        assert_eq!(pieces.concat(), text);
+        assert!(Cutter.is_translatable("This one is long enough."));
+        assert!(!Cutter.is_translatable("/a/very/long/path.txt"));
+    }
+}

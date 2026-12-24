@@ -276,3 +276,15 @@ pub(super) fn start(app: &Arc<App>) {
     }
     tokio::spawn(say_what_is_off(app.clone()));
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_project_keeps_the_key_the_client_writes() {
+        // The vectors of `server-prefs`, taken from `shared/project-keys.ts`.
+        assert_eq!(PanesKeys.project_panes_key("/home/a/progetto è"), "topics-project-panes-1d9ln");
+        assert_eq!(PanesKeys.project_panes_key(""), "topics-project-panes-0");
+    }
+}
