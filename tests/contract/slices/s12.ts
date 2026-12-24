@@ -337,6 +337,8 @@ export function cases(target: Target, repo: string): Case[] {
     { name: "publish diff of an unknown project", method: "GET", path: "/api/boards/nothing/publish-diff", match: "value" },
     onRepo("publish", "POST", () => "/publish", { match: "keys" }),
     onRepo("publish diff after the publish", "GET", () => "/publish-diff", { match: "shape" }),
+    // Defect of today, recorded as it is: 400 `invalid_input`, not 404. The route compares the error with
+    // "progetto non trovato" while `publishProject` says "project not found".
     { name: "publish an unknown project", method: "POST", path: "/api/boards/nothing/publish", match: "value" },
   ];
 
