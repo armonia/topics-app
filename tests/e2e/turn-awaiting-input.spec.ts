@@ -271,7 +271,7 @@ test.describe("Striscia di attività · turno in attesa di risposta", () => {
     await expect(page.getByTestId("chat-streaming-indicator").first()).toBeVisible({ timeout: 15_000 });
     ws.send({
       type: "stream:usage", sessionKey, topicId, calls: 9,
-      promptTokens: 315_000, completionTokens: 4_000, costCents: 133,
+      promptTokens: 315_000, completionTokens: 4_000, costCents: 133, quotaPct: 1.33,
       cacheReadTokens: 156_000, cacheCreationTokens: 20_000, cacheCreation1hTokens: 0,
     });
     const toolCallId = "toolu_ask_narrow_e2e";
@@ -286,6 +286,7 @@ test.describe("Striscia di attività · turno in attesa di risposta", () => {
 
     const split = page.getByTestId("message-usage").last();
     await expect(split).toBeVisible({ timeout: 10_000 });
+    await expect(split).toHaveText("≈1,3% sett.");
     const bar = page.getByTestId("goal-bar");
     await expect(bar).toBeVisible({ timeout: 10_000 });
     await split.scrollIntoViewIfNeeded();
@@ -298,6 +299,13 @@ test.describe("Striscia di attività · turno in attesa di risposta", () => {
     expect(f.y + f.height).toBeLessThanOrEqual(b.y);
     expect(s.y + s.height).toBeLessThanOrEqual(b.y);
     await page.screenshot({ path: "test-results/turno-in-attesa-390-obiettivo.png" });
+    // The same figure with its account open: on a phone it is a sheet.
+    await footer.getByTestId("message-figures").click();
+    const detail = page.getByTestId("message-meta-detail");
+    await expect(detail).toBeVisible();
+    await page.screenshot({ path: "test-results/turno-in-attesa-390-dettaglio.png" });
+    await page.keyboard.press("Escape");
+    await expect(detail).toHaveCount(0);
 
     // And between 640 and 767, where a viewport breakpoint at `sm` left the
     // fixed box back on: the rule follows the content, not the viewport.
