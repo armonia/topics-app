@@ -1,20 +1,54 @@
 //! The four routes where a CLI stops to wait for a person, and the standing grants.
 
+use std::collections::{HashMap, VecDeque};
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use serde_json::{json, Value};
 
 use super::jsval::{self, set, truthy};
 use super::Answer;
-use crate::ports::{PermissionPorts, RequestInfo};
+use crate::ports::{Judged, PermissionPorts, RequestInfo, Reviewed};
 
 /// How long a permission may wait for a row to announce its tool before it is refused.
 pub const UNANNOUNCED_PERMISSION_GRACE_MS: i64 = 15_000;
 
+/// The tools whose `command` is a free shell line.
+const SHELL_TOOLS: [&str; 3] = ["Bash", "Monitor", RUN_COMMAND_TOOL];
+const RUN_COMMAND_TOOL: &str = "mcp__topics__run_command";
+
+/// The reviewer's verdict per open request: legs come back every few seconds and
+/// must not call the model again.
+#[derive(Default)]
+struct ReviewedRequests {
+    verdicts: HashMap<String, Reviewed>,
+    order: VecDeque<String>,
+}
+const MAX_REVIEWED_REQUESTS: usize = 500;
+static REVIEWED_REQUESTS: Mutex<Option<ReviewedRequests>> = Mutex::new(None);
+
+fn known_verdict(key: &str) -> Option<Reviewed> {
+    let held = REVIEWED_REQUESTS.lock().unwrap_or_else(PoisonError::into_inner);
+    held.as_ref().and_then(|r| r.verdicts.get(key).cloned())
+}
+
+fn keep_verdict(key: String, verdict: Reviewed) {
+    let mut held = REVIEWED_REQUESTS.lock().unwrap_or_else(PoisonError::into_inner);
+    let held = held.get_or_insert_default();
+    if held.order.len() >= MAX_REVIEWED_REQUESTS {
+        if let Some(oldest) = held.order.pop_front() {
+            held.verdicts.remove(&oldest);
+        }
+    }
+    if held.verdicts.insert(key.clone(), verdict).is_none() {
+        held.order.push_back(key);
+    }
+}
+
 /// What a permission asks, in the words a list can show.
 pub fn permission_label(tool_name: &str, input: &Value) -> String {
     let command = input.get("command").and_then(Value::as_str).map(jsval::trim).filter(|c| !c.is_empty());
-    if let (true, Some(command)) = (tool_name == "Bash", command) {
+    if let (true, Some(command)) = (SHELL_TOOLS.contains(&tool_name), command) {
         return jsval::head(command.split('\n').next().unwrap_or(""), 120);
     }
     tool_name.strip_prefix("mcp__").unwrap_or(tool_name).replace("__", " ")
@@ -212,12 +246,78 @@ pub async fn permission<P: PermissionPorts>(ports: &P, sk: &str, body: &Value) -
     if let Some(decided) = ports.take_buffered_decision(sk, tool_use_id) {
         return Answer::ok(json!({ "decision": decided }));
     }
-    if ports.grant_allows(tool_name) {
+    // «Approva per me» wins over a leftover `yolo` level: the reviewer must see the request.
+    let session = ports.permission_session(sk);
+    let reviewing = session.reviewing;
+    let free = |ports: &P| {
+        session.policy_free.unwrap_or_else(|| {
+            let topic = ports.topic_by_session_key(sk);
+            ports.session_is_free(topic.as_ref().and_then(|t| t.get("autonomyLevel")).and_then(Value::as_str))
+        })
+    };
+    // Fixed refusals come before any consent, saved or free: none of them can overrule one.
+    // `run_command` names its own folder, and starts there: the rules read that one.
+    let agent_cwd = session.agent_cwd.as_deref().filter(|c| !c.is_empty());
+    let runs = (tool_name == RUN_COMMAND_TOOL).then(|| body.get("input").filter(|i| jsval::truthy(i))).flatten().zip(agent_cwd);
+    let run_cwd = runs.and_then(|(input, root)| ports.confine_command_cwd(root, input.get("cwd")));
+    let judged = Judged {
+        tool_name: tool_name.to_string(),
+        input: body.get("input").cloned(),
+        cwd: run_cwd.clone().or_else(|| agent_cwd.map(str::to_string)),
+        new_shell_in_agent_folder: runs
+            .map(|(_, root)| run_cwd.is_some() && run_cwd == ports.confine_command_cwd(root, None)),
+    };
+    // A free chat keeps only the refusals that hold at every level: asked again when it is one.
+    let refusal = ports.fixed_refusal(&judged, false, reviewing).and_then(|refusal| {
+        if !reviewing && free(ports) {
+            ports.fixed_refusal(&judged, true, false)
+        } else {
+            Some(refusal)
+        }
+    });
+    if let Some(refusal) = refusal {
+        return cancelled(format!("permission for {tool_name} refused by a fixed rule: {refusal}"));
+    }
+    // A saved consent names a tool, never a command: on a shell and on Read it would switch the reviewer off.
+    let too_broad = reviewing && (SHELL_TOOLS.contains(&tool_name) || tool_name == "Read");
+    if !too_broad && ports.grant_allows_in_project(tool_name, session.project_path.as_deref()) {
         return Answer::ok(json!({ "decision": "allow" }));
     }
-    let topic = ports.topic_by_session_key(sk);
-    if ports.session_is_free(topic.as_ref().and_then(|t| t.get("autonomyLevel")).and_then(Value::as_str)) {
+    if !reviewing && free(ports) {
         return Answer::ok(json!({ "decision": "allow" }));
+    }
+    // The reviewer answers in the person's place: allow and deny are final, a flag
+    // falls through to the person, or becomes a deny where nobody can be asked.
+    let mut reviewer_note = None;
+    if reviewing {
+        let key = format!("{sk}\u{0}{tool_use_id}");
+        let on_card = ports.dispatched(sk);
+        let verdict = match known_verdict(&key) {
+            Some(known) => known,
+            None => {
+                let verdict = ports.review(&judged, on_card, session.project_path.as_deref()).await;
+                keep_verdict(key, verdict.clone());
+                // The start of the command asks no model again: it only needs to know that one judged it.
+                if let (Some(cwd), Some((input, _))) = (&run_cwd, runs) {
+                    if !matches!(verdict, Reviewed::Deny(_)) {
+                        let command = input.get("command").and_then(Value::as_str).unwrap_or("");
+                        ports.remember_reviewed_command(sk, command, cwd);
+                    }
+                }
+                verdict
+            }
+        };
+        match verdict {
+            Reviewed::Allow => return Answer::ok(json!({ "decision": "allow" })),
+            Reviewed::Deny(reason) => return cancelled(format!("permission for {tool_name} refused by the reviewer: {reason}")),
+            // An automatic wake falls through to the unattended refusal below.
+            Reviewed::Flag(reason) => {
+                if on_card && !ports.stream_unattended(sk) {
+                    return cancelled(format!("permission for {tool_name} was flagged by the reviewer and nobody can approve it here: {reason}. Do it another way, or say in your reply what you need and why"));
+                }
+                reviewer_note = Some(reason);
+            }
+        }
     }
     if ports.stream_unattended(sk) {
         return cancelled(format!("permission for {tool_name}: nobody opened this turn (an automatic wake), so nobody can approve it. Say in your reply what you need and why, and end the turn; the go-ahead will come as a new message"));
@@ -229,11 +329,12 @@ pub async fn permission<P: PermissionPorts>(ports: &P, sk: &str, body: &Value) -
         return cancelled("permission: the request expired with no answer");
     }
     let mut leg_cap: Option<f64> = None;
-    let request = json!({
+    let mut request = json!({
         "toolName": tool_name,
         "input": if input.is_null() { json!({}) } else { input },
         "requestedAt": ports.now_ms(),
     });
+    set(&mut request, "reviewerNote", reviewer_note.filter(|n| !n.is_empty()).map(Value::from));
     // The panel is painted until it is on screen, not once.
     ports.flush_turn_body(sk);
     let mut row = None;
@@ -300,7 +401,8 @@ pub async fn permission_response<P: PermissionPorts>(ports: &P, request: &Reques
         return Answer::status(400, json!({ "error": "decision must be allow | allow_always | deny | allow_free", "code": "invalid_decision" }));
     };
     // Widening what the agents may do is the person's; checked first, so a refusal leaves the request pending.
-    if (decision == "allow_always" || ports.decision_frees_session(decision)) && !ports.is_verified_person(request).await {
+    let standing = decision == "allow_always" || decision == "allow_always_project";
+    if (standing || ports.decision_frees_session(decision)) && !ports.is_verified_person(request).await {
         return person_only(ports, "a standing permission or free mode");
     }
     let Some(open_id) = ports.resolve_pending_permission(sk, tool_call_id).filter(|id| !id.is_empty()) else {
@@ -335,6 +437,12 @@ pub async fn permission_response<P: PermissionPorts>(ports: &P, request: &Reques
     if decision == "allow_always" {
         if let Some(name) = tool_name().filter(|n| !n.is_empty()) {
             ports.add_tool_grant(&name, Some(sk));
+        }
+    }
+    if decision == "allow_always_project" {
+        // Scoped to the project of this chat: the same pattern rule as the global grant.
+        if let Some(name) = tool_name().filter(|n| !n.is_empty()) {
+            ports.add_project_tool_grant(sk, &name);
         }
     }
     let mut outcome = json!({ "decision": decision, "decidedAt": decided_at });
