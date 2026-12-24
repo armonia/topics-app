@@ -21,6 +21,7 @@ use topics_server_capacity::ports as capacity;
 use topics_server_core::rusqlite::{self, params, Connection, OptionalExtension};
 use topics_server_core::{dirs, js, Ctx};
 use topics_server_db::{Database, MigrationSource, OpenOptions, SystemEnv};
+use topics_server_fleet::machine::capabilities as machine;
 use topics_server_fleet::nodes::stay_local::run_stay_local_sweep;
 use topics_server_fleet::nodes::ui_state_cleanup::{purge_archived_browser_panes, purge_orphan_topic_refs, RewrittenRow};
 use topics_server_fleet::ports::nodes::{PinWriter, UiStateWriter};
@@ -31,6 +32,7 @@ use topics_server_system_around::housekeeping::ports::{KeyRename, PaneStore};
 use topics_server_system_around::housekeeping::ui_state;
 use topics_server_system_around::product::panes::{canonical_pane_snapshot, project_panes_key_renames, ProjectPathPair};
 use topics_server_system_around::product::ports::PaneKeys;
+use topics_server_tasks::pure::task_coding_models;
 use topics_server_tasks::side::runs::tab_teardown::{task_browser_keys, TASK_LAYOUT_PREFIX, TASK_TABS_PREFIX};
 
 use crate::App;
@@ -247,7 +249,7 @@ impl UiStateWriter for Writers<'_> {
 impl PinWriter for Writers<'_> {
     fn names_mac_only_paths(&self, text: &str, description: &str) -> bool {
         let card = OverflowCard { text: Some(text.into()), description: Some(description.into()), ..Default::default() };
-        let rules = Overflow { models: &Unused, nodes: &Unused, attachments: &Attachments, disk_floor_gb: 0.0 };
+        let rules = Overflow { models: &Rules, nodes: &Rules, attachments: &Attachments, disk_floor_gb: 0.0 };
         rules.names_mac_only_paths(&card, RepoPlace::default())
     }
 
@@ -276,24 +278,26 @@ impl capacity::CitedAttachments for Attachments {
     }
 }
 
-/// The two rules the text test of a card never reads.
-struct Unused;
+/// The model and machine rules of a card, answered by the crates that own them.
+struct Rules;
 
-impl capacity::TaskModels for Unused {
-    fn selection(&self, _value: Option<&str>) -> capacity::ModelSelection {
-        unreachable!("not wired: capacity::task_model_selection")
+impl capacity::TaskModels for Rules {
+    fn selection(&self, value: Option<&str>) -> capacity::ModelSelection {
+        let found = task_coding_models::task_model_selection(value);
+        capacity::ModelSelection { provider: found.provider, model: found.model }
     }
-    fn is_claude_provider(&self, _provider: &str) -> bool {
-        unreachable!("not wired: capacity::claude_coding_providers")
+    fn is_claude_provider(&self, provider: &str) -> bool {
+        task_coding_models::CLAUDE_CODING_PROVIDERS.contains(&provider)
     }
 }
 
-impl capacity::NodeCapabilities for Unused {
-    fn missing(&self, _capabilities: Option<&topics_server_capacity::ports::MachineCapabilities>, _requires: &[String]) -> Vec<String> {
-        unreachable!("not wired: capacity::missing_capabilities")
+impl capacity::NodeCapabilities for Rules {
+    fn missing(&self, capabilities: Option<&capacity::MachineCapabilities>, requires: &[String]) -> Vec<String> {
+        let caps = capabilities.map(|c| machine::MachineCapabilities { os: c.os.clone(), tools: c.tools.clone(), secrets: c.secrets.clone() });
+        machine::missing_capabilities(caps.as_ref(), requires)
     }
-    fn os_of_platform(&self, _platform: Option<&str>) -> Option<String> {
-        unreachable!("not wired: capacity::os_of_platform")
+    fn os_of_platform(&self, platform: Option<&str>) -> Option<String> {
+        machine::os_of_platform(platform).map(str::to_string)
     }
 }
 
