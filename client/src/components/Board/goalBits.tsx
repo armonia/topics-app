@@ -17,6 +17,15 @@ export function GoalProgress({ done, total }: { done: number; total: number }) {
 
 const day = (iso: string, locale: string) => new Date(iso).toLocaleDateString(locale, { day: 'numeric', month: 'long' });
 
+const QUEUES = ['waiting_person', 'review', 'blocked', 'waiting_condition', 'queued', 'backlog', 'stalled'];
+
+/** What slows a goal down, in words; a queue this screen does not know yet shows its own name. */
+export function GoalBrake({ label, className }: { label: string; className: string }) {
+  const tr = useT();
+  const what = QUEUES.includes(label) ? tr(`board.goal.brake.${label}`) : label;
+  return <span data-testid="goal-brake" className={className}>{tr('board.goal.slowedBy', { what })}</span>;
+}
+
 export function GoalDateLine({ state, locale }: { state: GoalState; locale: string }) {
   const tr = useT();
   switch (state.kind) {

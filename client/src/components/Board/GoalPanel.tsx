@@ -14,7 +14,7 @@ import { Menu } from '../Shared/Menu';
 import { Select } from '../Shared/Select';
 import { StatusIcon } from './atoms';
 import type { OpenTask } from './constants';
-import { GoalDateLine, GoalProgress } from './goalBits';
+import { GoalBrake, GoalDateLine, GoalProgress } from './goalBits';
 import { goalKey, goalState, type Goal, type GoalForecast, type GoalGroup } from './goals';
 import type { GoalActions } from './useGoals';
 
@@ -148,13 +148,15 @@ const SIGNAL_WORD: Record<PlanSignal, string> = {
   stale: 'board.goal.signal.stale',
 };
 
-function Trend({ label, values, format }: { label: string; values: number[]; format: (v: number) => string }) {
-  const top = Math.max(...values, 0);
+function Trend({ label, values, format: word }: { label: string; values: (number | null)[]; format: (v: number) => string }) {
+  const top = Math.max(...values.map((v) => v ?? 0), 0);
+  const format = (v: number | null | undefined) => (v == null ? '-' : word(v));
+  const last = [...values].reverse().find((v) => v != null);
   return (
     <div role="img" aria-label={`${label}: ${values.map(format).join(', ')}`}>
-      <p className="flex justify-between text-compact text-app-text-secondary"><span>{label}</span><span className="text-app-text">{format(values.at(-1) ?? 0)}</span></p>
+      <p className="flex justify-between text-compact text-app-text-secondary"><span>{label}</span><span className="text-app-text">{format(last)}</span></p>
       <div className="mt-1 flex h-8 items-end gap-0.5">
-        {values.map((v, i) => <span key={i} className="flex-1 rounded-sm bg-sky-600/60 dark:bg-sky-400/60" style={{ height: `${top ? Math.max(4, (v / top) * 100) : 4}%` }} />)}
+        {values.map((v, i) => <span key={i} className="flex-1 rounded-sm bg-sky-600/60 dark:bg-sky-400/60" style={{ height: `${top && v ? Math.max(4, (v / top) * 100) : 4}%` }} />)}
       </div>
     </div>
   );
@@ -241,7 +243,7 @@ export function GoalPanel({ goal, forecast, tree, actions, hidden, onClose, onOp
         <div>
           <GoalProgress done={goal.done} total={goal.total} />
           <p className="mt-2 text-body-lg leading-5"><GoalDateLine state={state} locale={locale} /></p>
-          {forecast?.brake && state.kind !== 'finished' && <p className="text-compact text-app-text">{tr('board.goal.slowedBy', { what: forecast.brake.label })}</p>}
+          {forecast?.brake && state.kind !== 'finished' && <GoalBrake label={forecast.brake.label} className="block text-compact text-app-text" />}
           {state.kind === 'failed' && (
             <button type="button" data-testid="goal-retry" className={`${QUIET} mt-1 inline-flex items-center gap-1.5 border border-app-border`} onClick={onRetry}>
               <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />{tr('board.goal.retry')}

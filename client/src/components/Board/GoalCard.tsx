@@ -6,7 +6,7 @@
 import { useEffect, useRef } from 'react';
 import { useLocale, useT } from '../../hooks/useT';
 import { goalState, type Goal, type GoalForecast } from './goals';
-import { GoalDateLine, GoalProgress } from './goalBits';
+import { GoalBrake, GoalDateLine, GoalProgress } from './goalBits';
 
 export function GoalCard({ goal, forecast, showProject, open, onOpen }: {
   goal: Goal; forecast: GoalForecast | null | undefined; showProject: boolean; open: boolean;
@@ -40,9 +40,7 @@ export function GoalCard({ goal, forecast, showProject, open, onOpen }: {
       <GoalProgress done={goal.done} total={goal.total} />
       <span className="mt-2 block text-body-lg leading-5"><GoalDateLine state={state} locale={locale} /></span>
       {forecast?.brake && state.kind !== 'finished' && (
-        <span data-testid="goal-brake" className="mt-0.5 block break-words text-compact text-app-text">
-          {tr('board.goal.slowedBy', { what: forecast.brake.label })}
-        </span>
+        <GoalBrake label={forecast.brake.label} className="mt-0.5 block break-words text-compact text-app-text" />
       )}
       {waiting > 0 && (
         <span data-testid="goal-waiting" className="mt-2 inline-flex rounded bg-amber-500/15 px-1.5 py-0.5 text-compact font-medium text-amber-800 dark:text-amber-300">
