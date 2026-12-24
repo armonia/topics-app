@@ -22,6 +22,8 @@ use std::path::PathBuf;
 
 pub use engine::{BrowserEngine, DomResources, LocalFiles, NativePanes, Resource, Vision};
 pub use http::post as https_post;
+/// For an adapter that implements the async traits of this crate.
+pub use async_trait::async_trait;
 pub use framing::{is_framable, is_private_ip, FramingProbe};
 pub use local_file::resolve_agent_nav_url;
 pub use routes::{collect_browser_context_ids, handle_stateful};
@@ -33,6 +35,11 @@ use serde_json::{json, Value};
 /// The native panes as a registry entry: whoever owns `/ws/browser` installs
 /// it, the routes look it up at the moment of the request.
 pub struct PanesHandle(pub std::sync::Arc<dyn NativePanes>);
+
+/// A query string, decoded as `URLSearchParams` decodes it.
+pub fn parse_query(query: &str) -> Vec<(String, String)> {
+    url::form_urlencoded::parse(query.as_bytes()).into_owned().collect()
+}
 
 /// What the engine's hooks need from the routes, as a registry entry: they are
 /// built by another crate, which looks it up when a hook fires.
