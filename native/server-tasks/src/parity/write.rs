@@ -14,6 +14,9 @@ struct Recorded<'a, 'db> {
 }
 
 impl CardWrites for Recorded<'_, '_> {
+    fn resolve_parked_children(&self, task_id: &str, decision: &str, by: &str) -> Result<Option<Value>> {
+        self.svc.ports.resolve_parked_children(self.svc.db, task_id, decision, by).map_err(|e| crate::api::TaskError::new("internal", e))
+    }
     fn get(&self, task_id: &str, project_id: Option<&str>) -> Result<Option<TaskDetail>> {
         self.svc.get(task_id, project_id)
     }
@@ -93,6 +96,9 @@ pub(crate) fn call(svc: &TaskService, name: &str, args: &Value) -> Answer {
             let result = dedupe::note_and_wire_blocker(&service, s("blockedId"), s("blockerId"), s("projectId"), s("by")).and_then(to_value);
             with_updates(&service, result)
         }
+        // Same entry on the real service: the wiring between the two sides of the crate.
+        "interceptBoardActionLive" => board_actions::intercept_board_action(svc, svc.db, svc.ports, s("by"), s("projectId"), s("taskId"), o("text"), &args["force"])
+            .map(|reply| reply.map_or(Value::Null, |r| json!({ "status": r.status, "body": r.body }))),
         "interceptBoardAction" => {
             let service = recorded();
             let result = board_actions::intercept_board_action(&service, svc.db, svc.ports, s("by"), s("projectId"), s("taskId"), o("text"), &args["force"])

@@ -374,20 +374,12 @@ describe("parked steps", () => {
     }
   });
 
-  // `archive` is the write side's: the case runs once it has landed.
   test("resolveParkedChildren: archive", async () => {
     const s = b.open({}, seed);
-    const probe = s.pair;
-    const rust = await (await import("./harness")).startRust();
-    const landed = (await rust.ask({ fn: "status.resolveParkedChildren", args: { taskId: "inReview", decision: "archive" }, db: probe.rustPath.replace("rust.db", "bun.db"), now: NOW })).err?.code !== "not_ported";
-    rust.stop();
-    s.close();
-    if (!landed) return;
-    const again = b.open({}, seed);
     const args = { taskId: "inReview", decision: "archive" as const, by: "user" };
-    await call(again, "resolveParkedChildren", args, (v) => v.resolveParkedChildren(args));
-    again.sameRows();
-    again.close();
+    await call(s, "resolveParkedChildren", args, (v) => v.resolveParkedChildren(args));
+    s.sameRows();
+    s.close();
   });
 });
 
