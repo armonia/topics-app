@@ -265,12 +265,17 @@ mod tests {
 
     /// The board after one pass over a card delivered on `topics/x`.
     fn pass(repo: &Repo, status: &str, before: Option<LandingState>) -> Board {
+        // With the branch pruned, the commit is found by its subject: it outlives the branch.
+        let mut tip = repo.git(&["for-each-ref", "--format=%(objectname)", "refs/heads/topics/x"]);
+        if tip.is_empty() {
+            tip = repo.git(&["log", "--all", "--format=%H", "--grep=^work$"]);
+        }
         let card = AuditCard {
             project_id: "p".into(),
             status: status.into(),
             landing_state: before,
             delivery_branch: Some("topics/x".into()),
-            delivery_commit: Some(repo.git(&["rev-parse", "topics/x"])),
+            delivery_commit: Some(tip),
             frame: json!({ "id": "abcdef12-3" }),
         };
         let board = Board { card: RefCell::new(card.clone()), comments: RefCell::default(), frames: RefCell::default() };
@@ -316,6 +321,11 @@ mod tests {
         let repo = delivered("pass-unpushed");
         repo.git(&["update-ref", "refs/remotes/origin/main", "main"]);
         repo.git(&["merge", "-q", "--no-ff", "-m", "merge task abcdef12-3: x", "topics/x"]);
+        // Bun's answer too: a live branch has no commit of its own beyond origin's
+        // main once the local main holds it, so a done card reads landed.
+        assert_eq!(state(&pass(&repo, "done", None)), Some(LandingState::Landed));
+        assert_eq!(state(&pass(&repo, "review", None)), Some(LandingState::Unpushed));
+        repo.git(&["branch", "-qD", "topics/x"]);
         assert_eq!(state(&pass(&repo, "done", None)), Some(LandingState::Unpushed));
         repo.git(&["update-ref", "refs/remotes/origin/main", "main"]);
         assert_eq!(state(&pass(&repo, "review", None)), Some(LandingState::Landed));
