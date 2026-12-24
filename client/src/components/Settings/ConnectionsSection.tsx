@@ -1,3 +1,4 @@
+import '../../lib/i18n-settings-words';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, Plus, RefreshCw, X } from 'lucide-react';
 import { useT } from '../../hooks/useT';

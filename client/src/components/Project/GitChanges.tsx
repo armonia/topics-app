@@ -1,3 +1,4 @@
+import '../../lib/i18n-code-words';
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useT } from '../../hooks/useT';
 import { createPortal } from 'react-dom';

@@ -1,3 +1,4 @@
+import '../../lib/i18n-settings-words';
 import { useEffect, useRef, useState } from 'react';
 import { HardDrive } from 'lucide-react';
 import { useT } from '../../hooks/useT';

@@ -1,3 +1,4 @@
+import '../../lib/i18n-settings-words';
 import { useCallback, useEffect, useId, useState } from 'react';
 import { ToggleRow } from './ToggleRow';
 import { usePageRows } from '../Shared/rowLook';

@@ -21,7 +21,7 @@ import { join } from 'path';
 const here = import.meta.dir;
 const component = readFileSync(join(here, 'OrgProjectsSection.tsx'), 'utf8');
 const dictionaryByLanguage = {
-  it: readFileSync(join(here, '..', '..', 'lib', 'i18n-it.ts'), 'utf8'),
+  it: readFileSync(join(here, '..', '..', 'lib', 'i18n-settings-it.ts'), 'utf8'),
   en: readFileSync(join(here, '..', '..', 'lib', 'i18n-en.ts'), 'utf8'),
 };
 

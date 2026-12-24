@@ -1,3 +1,4 @@
+import '../../lib/i18n-board-words';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, ChevronDown, ChevronRight, Target, UploadCloud } from 'lucide-react';
 import { useT } from '../../hooks/useT';
