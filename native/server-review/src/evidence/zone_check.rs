@@ -77,11 +77,11 @@ pub fn compare_outside_zone(before: &Raster, after: &Raster, rects: &[ZoneRect],
         let (x, y) = ((index % width) as f64, (index / width) as f64);
         let offset = index * 4;
         let mut diff = 0u32;
-        for channel in 0..3 {
+        for (channel, shown) in pixel[..3].iter_mut().enumerate() {
             let value = at(&after.data, offset + channel);
             diff += u32::from(at(&before.data, offset + channel).abs_diff(value));
             // 128 + 128 does not fit a byte: a white pixel becomes black, as in Bun.
-            pixel[channel] = 128u8.wrapping_add(value.div_ceil(2));
+            *shown = 128u8.wrapping_add(value.div_ceil(2));
         }
         pixel[3] = 255;
         if !rects.iter().any(|r| x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h) {

@@ -21,7 +21,7 @@ pub use super::topic_previews::{topic_preview_text, TopicPreview, TopicPreviews,
 pub use super::visual_ok::{
     approvers_from, asks_sight_ok, brief_asks_sight_ok, carries_agent_credential, delegated_sight_of_card, delegated_sight_ok,
     has_sight_ok, is_sight_ok_yes, needs_sight_ok, non_visual_evidence_of, sight_ok_hold_of, visual_ok_hold, Delegation,
-    DelegatedSightOk, HoldCard, HoldTask, SightAsk, VisualOkComment,
+    DelegatedSightOk, HoldCard, HoldTask, SightAsk, SightOkTrace, VisualOkComment,
 };
 /// `server/services/visual-proof.ts`.
 pub use super::visual_proof::{
