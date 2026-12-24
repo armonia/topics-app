@@ -1,8 +1,7 @@
 //! The pull request waits (`boot/dispatch-prep.ts`): `server-review` keeps the
 //! state, `server-attention` wakes the chat through the server's own routes.
 //!
-//! Built the first time the routes ask about their doors, so the rounds of the
-//! waits left by an earlier run start with the first board request.
+//! Armed at boot, and again (a no-op) when the routes ask about their doors.
 
 use std::future::Future;
 use std::net::Ipv4Addr;
@@ -88,7 +87,7 @@ impl Chats for Door {
 }
 
 /// Puts [`PrWaits`] in the registry once, unless another area already did.
-pub(super) fn arm(app: &Arc<App>) {
+pub(in crate::wire::tasks_api) fn arm(app: &Arc<App>) {
     static ONCE: Mutex<()> = Mutex::new(());
     let _held = ONCE.lock().unwrap_or_else(|p| p.into_inner());
     // The rounds need the runtime: without one, nothing is installed.
