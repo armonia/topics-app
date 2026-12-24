@@ -231,6 +231,12 @@ impl<H: ProjectWatchHost + 'static> ProjectWatchers<H> {
         self.lock().watched.iter().map(|w| w.path.clone()).collect()
     }
 
+    /// Plants an error without a failing filesystem, for tests.
+    #[doc(hidden)]
+    pub fn set_error_for_tests(&self, path: &str, message: &str, at: &str) {
+        self.lock().errors.insert(path.to_owned(), (message.to_owned(), at.to_owned()));
+    }
+
     /// The latest failure, `{projectPath, message, at}`.
     pub fn last_error(&self) -> Option<Value> {
         let registry = self.lock();

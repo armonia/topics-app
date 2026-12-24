@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 use serde::{Deserialize, Serialize};
 use topics_server_core::js::iso_time;
 
-use super::util::js_round;
+use super::util::{js_round, to_fixed2};
 
 pub const TICK_MS: i64 = 500;
 pub const THRESHOLD_MS: f64 = 1000.0;
@@ -42,13 +42,13 @@ pub fn loop_lag_line(now: i64, lag_ms: f64, threshold_ms: f64, sample: &LagSampl
     let runnable = grew(sample.runnable_ms, previous.runnable_ms);
     let faults = grew(sample.disk_faults, previous.disk_faults).map_or("?".into(), |d| format!("+{}", topics_server_core::js::number(d)));
     Some(format!(
-        "{} [LAG] loop stopped {}ms footprint={}MB compressed={}MB resident={}MB disk-faults={faults} load1={:.2} cpu={} queued={}",
+        "{} [LAG] loop stopped {}ms footprint={}MB compressed={}MB resident={}MB disk-faults={faults} load1={} cpu={} queued={}",
         iso_time(now),
         js_round(lag_ms),
         mb(sample.footprint_mb),
         mb(sample.compressed_mb),
         mb(sample.resident_mb),
-        sample.load1,
+        to_fixed2(sample.load1),
         ms(cpu),
         ms(cpu.zip(runnable).map(|(c, r)| r - c)),
     ))
