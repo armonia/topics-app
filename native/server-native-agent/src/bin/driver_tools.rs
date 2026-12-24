@@ -1,6 +1,9 @@
 //! JSON lines in, JSON lines out, for the parity test of the tools. Not a server.
 //! Its guards and handlers are stand-ins: the real ones belong to other parts.
 
+#[path = "../../tests/support/process_tree.rs"]
+mod process_tree;
+
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -196,6 +199,7 @@ async fn answer(request: Value) -> Value {
     let mut deps = ToolDeps {
         commands: Arc::new(Registry(log.clone(), registered.clone())),
         server: Arc::new(Address),
+        processes: Arc::new(process_tree::KillDescendants),
         ..ToolDeps::default()
     };
     if request["closed"] != true {

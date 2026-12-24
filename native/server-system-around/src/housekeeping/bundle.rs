@@ -4,11 +4,14 @@
 use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::time::Duration;
 
+use notify::{RecursiveMode, Watcher};
 use regex::Regex;
 use serde::Serialize;
-use topics_server_core::js::iso_time;
+use topics_server_core::js::{iso_time, now_ms};
 
 fn regex(cell: &'static OnceLock<Regex>, pattern: &str) -> &'static Regex {
     cell.get_or_init(|| Regex::new(pattern).expect("static pattern"))
@@ -244,8 +247,8 @@ pub fn stamp_bundle_rev(html: &str, rev: &str) -> String {
     }
 }
 
-/// Dev hot delivery: after the writes of a build settle ([`RELOAD_DEBOUNCE_MS`],
-/// the owner watches the folder), says whether windows must reload.
+/// Dev hot delivery (`startDevBundleReload`): says whether windows must reload
+/// once the writes of a build have settled. [`watch_bundle`] runs it.
 pub struct BundleReload {
     public_dir: PathBuf,
     rev: String,
@@ -274,4 +277,48 @@ impl BundleReload {
         self.rev = next;
         Some(serde_json::json!({ "type": "ui:bundle-updated", "at": now, "rev": self.rev }))
     }
+}
+
+/// A watched bundle; dropping it stops the watch and any pending broadcast.
+pub struct BundleWatch {
+    state: Arc<Mutex<BundleReload>>,
+    _watcher: notify::RecommendedWatcher,
+}
+
+impl BundleWatch {
+    pub fn rev(&self) -> Option<String> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner).rev().map(str::to_owned)
+    }
+}
+
+/// Watches the public folder and broadcasts once per settled build. `None` when
+/// off, or when the folder cannot be watched.
+pub fn watch_bundle(public_dir: PathBuf, state_dir: &Path, debounce: Duration, broadcast: impl Fn(serde_json::Value) + Send + 'static) -> Option<BundleWatch> {
+    let reload = BundleReload::start(public_dir.clone(), state_dir)?;
+    let state = Arc::new(Mutex::new(reload));
+    let (send, receive) = mpsc::channel::<()>();
+    let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
+        if event.is_ok_and(|e| !e.kind.is_access()) {
+            let _ = send.send(());
+        }
+    })
+    .ok()?;
+    watcher.watch(&public_dir, RecursiveMode::Recursive).ok()?;
+    let shared = state.clone();
+    std::thread::spawn(move || {
+        while receive.recv().is_ok() {
+            loop {
+                match receive.recv_timeout(debounce) {
+                    Ok(()) => {}
+                    Err(RecvTimeoutError::Timeout) => break,
+                    Err(RecvTimeoutError::Disconnected) => return,
+                }
+            }
+            let frame = shared.lock().unwrap_or_else(PoisonError::into_inner).settled(now_ms());
+            if let Some(frame) = frame {
+                broadcast(frame);
+            }
+        }
+    });
+    Some(BundleWatch { state, _watcher: watcher })
 }
