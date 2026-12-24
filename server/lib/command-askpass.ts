@@ -24,12 +24,15 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir, userInfo } from "node:os";
 import { basename, join } from "node:path";
 import type { PasswordPrompt } from "../../shared/command-runs";
+import { runBounded } from "./bounded-spawn";
 
 /** A unix socket path longer than this is refused by macOS (104 bytes with the NUL). */
 const SOCKET_PATH_MAX = 100;
 /** How often, and for how long, a sent password is watched before the field goes. */
 const CHECK_EVERY_MS = 250;
 const CHECK_MAX_MS = 10_000;
+/** Deadline of the `ps` and `id` questions: a helper is waiting on the answer. */
+const PROBE_TIMEOUT_MS = 5_000;
 /** Children of `sudo` that are part of checking the password, not the command it was asked for. */
 const NOT_THE_COMMAND = new Set(["askpass", "unix_chkpwd"]);
 export const PASSWORD_MAX_CHARS = 1024;
@@ -38,14 +41,19 @@ export interface PsRow { pid: number; ppid: number; uid: number; comm: string }
 
 export interface AskpassProbe {
   /** Every process of the machine. */
-  table(): PsRow[];
+  table(): Promise<PsRow[]>;
   /** The command line of `pid`. */
-  args(pid: number): string;
+  args(pid: number): Promise<string>;
+}
+
+/** What `argv` prints, trimmed; empty when it does not start or does not answer in time. */
+async function answerOf(argv: string[]): Promise<string> {
+  return (await runBounded(argv, { timeoutMs: PROBE_TIMEOUT_MS })).stdout.trim();
 }
 
 const psProbe: AskpassProbe = {
-  table() {
-    const out = Bun.spawnSync(["ps", "-A", "-o", "pid=,ppid=,uid=,comm="]).stdout.toString();
+  async table() {
+    const out = await answerOf(["ps", "-A", "-o", "pid=,ppid=,uid=,comm="]);
     const rows: PsRow[] = [];
     for (const line of out.split("\n")) {
       const m = line.match(/^\s*(\d+)\s+(\d+)\s+(\d+)\s+(.+?)\s*$/);
@@ -53,19 +61,19 @@ const psProbe: AskpassProbe = {
     }
     return rows;
   },
-  args: (pid) => Bun.spawnSync(["ps", "-o", "args=", "-p", String(pid)]).stdout.toString().trim(),
+  args: (pid) => answerOf(["ps", "-o", "args=", "-p", String(pid)]),
 };
 
 /**
  * Is `pid` a `sudo` of the run led by `leader`? Returns its command line. The
  * e2e bench (`TOPICS_E2E`) stands in a script named `sudo`, which cannot be root.
  */
-export function sudoOfRun(pid: number, leader: number, probe: AskpassProbe, allowUnprivileged = process.env.TOPICS_E2E === "1"): string | null {
-  const byPid = new Map(probe.table().map((r) => [r.pid, r]));
+export async function sudoOfRun(pid: number, leader: number, probe: AskpassProbe, allowUnprivileged = process.env.TOPICS_E2E === "1"): Promise<string | null> {
+  const byPid = new Map((await probe.table()).map((r) => [r.pid, r]));
   const row = byPid.get(pid);
   if (!row || row.comm !== "sudo" || (row.uid !== 0 && !allowUnprivileged)) return null;
   for (let at: PsRow | undefined = row, hops = 0; at && hops < 64; at = byPid.get(at.ppid), hops++) {
-    if (at.pid === leader) return probe.args(pid) || "sudo";
+    if (at.pid === leader) return (await probe.args(pid)) || "sudo";
   }
   return null;
 }
@@ -85,8 +93,8 @@ export interface Askpass {
 interface Waiting { pid: number; command: string; reply: (res: Response) => void }
 
 /** The account the server runs as, asked to the system: Bun reads `$USER`, which a daemon may not have. */
-function accountName(): string {
-  return Bun.spawnSync(["id", "-un"]).stdout.toString().trim() || userInfo().username;
+async function accountName(): Promise<string> {
+  return (await answerOf(["id", "-un"])) || userInfo().username;
 }
 
 export function openAskpass(o: {
@@ -110,15 +118,16 @@ export function openAskpass(o: {
   /** Times each `sudo` has asked: a second question from the same one means the password was wrong. */
   const asked = new Map<number, number>();
   let shown: { id: string; pid: number; command: string; attempt: number; phase: "asking" | "checking" } | null = null;
-  let checking: ReturnType<typeof setInterval> | null = null;
+  let checking: ReturnType<typeof setTimeout> | null = null;
   let closed = false;
 
-  const user = accountName();
+  /** Read before the first question is shown. */
+  let user = "";
   const view = (): PasswordPrompt | null => shown && {
     id: shown.id, user, host: hostname().replace(/\.local$/, ""),
     command: shown.command, attempt: shown.attempt, phase: shown.phase,
   };
-  const stopChecking = () => { if (checking) clearInterval(checking); checking = null; };
+  const stopChecking = () => { if (checking) clearTimeout(checking); checking = null; };
   const show = () => {
     const next = queue[0];
     if (!next) return;
@@ -141,12 +150,20 @@ export function openAskpass(o: {
   const watch = (pid: number) => {
     const since = Date.now();
     stopChecking();
-    checking = setInterval(() => {
-      const rows = probe.table();
-      const gone = !rows.some((r) => r.pid === pid);
-      const running = rows.some((r) => r.ppid === pid && !NOT_THE_COMMAND.has(r.comm));
-      if (gone || running || Date.now() - since > CHECK_MAX_MS) clear();
-    }, CHECK_EVERY_MS);
+    const later = () => {
+      // One `ps` at a time: the next look is armed when this one has answered.
+      const timer = setTimeout(async () => {
+        const rows = await probe.table();
+        // Stopped or replaced while `ps` ran: this answer is about an old question.
+        if (checking !== timer) return;
+        const gone = !rows.some((r) => r.pid === pid);
+        const running = rows.some((r) => r.ppid === pid && !NOT_THE_COMMAND.has(r.comm));
+        if (gone || running || Date.now() - since > CHECK_MAX_MS) clear();
+        else later();
+      }, CHECK_EVERY_MS);
+      checking = timer;
+    };
+    later();
   };
 
   const refused = () => new Response(null, { status: 403 });
@@ -162,8 +179,11 @@ export function openAskpass(o: {
         if (closed || given.length !== code.length || !timingSafeEqual(Buffer.from(given), Buffer.from(code))) return refused();
         const pid = Number(pidText);
         const leader = o.leader();
-        const command = Number.isSafeInteger(pid) && pid > 1 && leader ? sudoOfRun(pid, leader, probe) : null;
+        const command = Number.isSafeInteger(pid) && pid > 1 && leader ? await sudoOfRun(pid, leader, probe) : null;
         if (!command) return refused();
+        user ||= await accountName();
+        // The run can have ended while the system was answering: nobody would reply.
+        if (closed) return refused();
         return new Promise<Response>((reply) => {
           // Asking again while its last password is being checked: that one was wrong.
           if (shown?.pid === pid) { stopChecking(); shown = null; queue.unshift({ pid, command, reply }); show(); return; }

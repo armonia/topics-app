@@ -11,7 +11,7 @@ import { dirname } from "path";
 import { openAskpass, sudoOfRun, type AskpassProbe, type PsRow } from "./command-askpass";
 import type { PasswordPrompt } from "../../shared/command-runs";
 
-const table = (rows: PsRow[]): AskpassProbe => ({ table: () => rows, args: (pid) => `sudo id #${pid}` });
+const table = (rows: PsRow[]): AskpassProbe => ({ table: async () => rows, args: async (pid) => `sudo id #${pid}` });
 const ROWS: PsRow[] = [
   { pid: 10, ppid: 1, uid: 501, comm: "sh" },
   { pid: 11, ppid: 10, uid: 501, comm: "sh" },
@@ -22,14 +22,14 @@ const ROWS: PsRow[] = [
 ];
 
 describe("who may make the field appear", () => {
-  test("a root sudo descending from the run's leader, and nothing else", () => {
-    expect(sudoOfRun(12, 10, table(ROWS), false)).toBe("sudo id #12");
+  test("a root sudo descending from the run's leader, and nothing else", async () => {
+    expect(await sudoOfRun(12, 10, table(ROWS), false)).toBe("sudo id #12");
     // A script that borrowed the name runs as the user.
-    expect(sudoOfRun(13, 10, table(ROWS), false)).toBeNull();
-    expect(sudoOfRun(14, 10, table(ROWS), false)).toBeNull();
+    expect(await sudoOfRun(13, 10, table(ROWS), false)).toBeNull();
+    expect(await sudoOfRun(14, 10, table(ROWS), false)).toBeNull();
     // A sudo of somebody else's: not of this run.
-    expect(sudoOfRun(20, 10, table(ROWS), false)).toBeNull();
-    expect(sudoOfRun(99, 10, table(ROWS), false)).toBeNull();
+    expect(await sudoOfRun(20, 10, table(ROWS), false)).toBeNull();
+    expect(await sudoOfRun(99, 10, table(ROWS), false)).toBeNull();
   });
 });
 
