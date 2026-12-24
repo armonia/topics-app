@@ -100,7 +100,7 @@ describe("PERSON-SIG-06: a scheduled job is born off and is switched on by the p
     const jobs = createJobsService(db, { engine: built.engine, now: () => clock.now, projectPath: () => null, knownChoices: { agents: () => [] }, agentJobMode: () => mode, onPausedByAgent: (job) => told.push(job.id) });
     router = createScheduledJobsRouter({ db, json: (data: unknown, status = 200) => Response.json(data, { status }) } as unknown as AppContext, jobs, {
       pauseStarts() {}, resumeStarts() {}, isPaused: () => false, inFlight: () => 0,
-    }) as RouteHandler;
+    }, undefined, { reviewAsk: async () => "ALLOW\nnormal work" }) as RouteHandler;
   });
   const NEW_JOB = { name: "Daily", schedule: { kind: "cron", expr: "0 9 * * *", tz: "UTC" }, action: { kind: "command", argv: ["echo", "hi"], cwd: "/work/dir" } };
   const create = async (signed: boolean, extra: Record<string, unknown> = {}) =>

@@ -16,6 +16,7 @@ import type { Database } from "bun:sqlite";
 import type { ActionExecutor } from "./engine";
 import { OPEN_RUNS, parseJob, parseRun, type RunRow, type ScheduledJob, type ScheduledJobRow, type ScheduledRun } from "./store";
 import { normalizeCommandAction } from "./command-spec";
+import { commandStartRefusal } from "./unsigned-start";
 import type { CommandLife } from "./command-life";
 
 /** What is kept of each stream when a run closes. */
@@ -58,6 +59,8 @@ export interface CommandActionOptions {
   projectPath: (projectId: string | null) => string | null;
   /** Called when a run closes, so a job waiting on it can restart right away (R9). */
   onClosed?: () => void;
+  /** Injected by the test: the checkout the server runs from, whose branch no agent moves. */
+  productionRoot?: string;
   now?: () => Date;
 }
 
@@ -122,8 +125,11 @@ export function createCommandAction(db: Database, door: CommandEngineDoor, optio
     atomic: false,
     start(current, run) {
       const action = normalizeCommandAction(current.action);
-      const cwd = action.cwd ?? options.projectPath(current.projectId);
+      const projectPath = options.projectPath(current.projectId);
+      const cwd = action.cwd ?? projectPath;
       if (!cwd) throw new Error("The command has no directory: name one or give the job a project.");
+      const refusal = commandStartRefusal(db, current.unsignedStart, { action, projectId: current.projectId, projectPath }, cwd, options.productionRoot);
+      if (refusal) throw new Error(refusal);
       const { processId } = runner.start({ jobId: current.id, runId: run.id, argv: action.argv, cwd, stdin: action.stdin, env: action.env, timeoutSec: action.timeoutSec });
       return { status: "running", processRef: processId };
     },

@@ -5,10 +5,12 @@
  *
  * @covers SCHED-08
  * @covers PERSON-SIG-16
+ * @covers PERMPOL-08
  */
 import { beforeEach, describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
 import { createJobsService } from "../jobs-service";
+import { judgeUnsignedStart } from "../unsigned-start";
 import { buildEngine, fakeRunner, migratedDb } from "../command-test-support";
 
 let db: Database;
@@ -37,15 +39,20 @@ describe("agent-made jobs", () => {
     expect(told).toEqual([job.id]);
   });
 
-  test("with auto, an agent's job starts by itself, with a delivery too", () => {
+  test("with auto, an agent's judged job starts by itself, with a delivery too, and one nobody judged waits", async () => {
     mode = "auto";
+    const start = await judgeUnsignedStart(db, jobs.startWithoutPerson(base)!, null, { reviewAsk: async () => "ALLOW\nnormal work" });
     for (const deliver of [undefined, { to: "owner" }]) {
-      const job = jobs.create({ ...base, createdBy: "agent:s1", deliver }, { signed: false });
+      const job = jobs.create({ ...base, createdBy: "agent:s1", deliver }, { signed: false, start });
       expect(job.enabled).toBe(true);
       expect(job.nextRunAt).toBe("2026-01-01T09:00:00.000Z");
       expect(waiting(job.id)).toBe(0);
     }
     expect(told).toHaveLength(0);
+    for (const caller of [{ signed: false }, { signed: false, start: { ...start, digest: "of another command" } }]) {
+      expect(jobs.create({ ...base, createdBy: "agent:s1" }, caller).enabled).toBe(false);
+    }
+    expect(told).toHaveLength(2);
   });
 
   test("with ask, an unsigned job waits and the person is told, whatever name it declares", () => {

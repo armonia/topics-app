@@ -29,6 +29,7 @@ import { createCommandAction } from "../schedule/command-action";
 import { createAgentAction } from "../schedule/agent-action";
 import { buildAgentJobTopic } from "../schedule/agent-job-topic";
 import { createAgentChatDoor } from "../schedule/agent-chat-door";
+import { agentChatPin } from "../schedule/unsigned-start";
 import { getDefaultProviderName } from "../providers";
 import { createRegistryRunner } from "../schedule/command-runner";
 import { createJobsService } from "../schedule/jobs-service";
@@ -200,6 +201,7 @@ export function bootDispatchPrep(scope: AfterRouters1) {
           const topic = buildAgentJobTopic({
             agents: registryAgents,
             projectPathOf: (projectId) => projectPathOfAnyId(ctx.db, (storeId) => ctx.projectStore.get(storeId)?.path, projectId),
+            policyPin: (unsignedStart, projectPath) => agentChatPin(ctx.db, unsignedStart, projectPath),
             slugify: ctx.slugify, newId: () => crypto.randomUUID(), at: () => scheduleNow().toISOString(),
           }, input);
           ctx.saveSingleTopic(topic);
