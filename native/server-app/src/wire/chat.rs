@@ -8,6 +8,7 @@ use topics_server_core::Ctx;
 
 use crate::App;
 
+pub(crate) mod git;
 mod keepers;
 mod ports;
 mod resume;
