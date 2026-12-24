@@ -11,6 +11,8 @@ axum = { version = "0.8", default-features = false, features = ["query"] }
 rusqlite = { version = "0.37", features = ["bundled", "hooks"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
+# The `Stream` an SSE body is built from (already in the tree through axum).
+futures-core = "0.3"
 topics-server-core = { path = "../server-core" }
 getrandom = "0.3"
 tokio = { version = "1", features = ["rt", "sync", "time", "macros"] }
