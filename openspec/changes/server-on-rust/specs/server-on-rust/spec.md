@@ -74,3 +74,12 @@ next start of the front otherwise, and the turns in flight SHALL complete.
 - **GIVEN** a turn streaming through the front
 - **WHEN** the front process is killed and brought back
 - **THEN** the service SHALL answer again and the whole turn SHALL be in the history
+
+When Bun started the front and it never comes up, or keeps dying, Bun SHALL
+serve every door the front was holding.
+
+#### Scenario: the front does not stay up
+- **GIVEN** the setting on and a front that never starts or dies each time
+- **WHEN** the server gives it up
+- **THEN** Bun SHALL answer on the public port and on the tunnel ports, and who
+  enters from a tunnel SHALL NOT be the owner
