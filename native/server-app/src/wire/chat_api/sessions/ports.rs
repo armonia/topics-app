@@ -1,5 +1,7 @@
 //! The session ports of `native/server-chat-api` over the running neighbours.
 
+use topics_server_shared::ports::SubagentWaitEvents;
+use topics_server_shared::server::subagent_store;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -336,21 +338,47 @@ impl ChatMoveHost for Ports<'_> {
             .optional()
         })?
     }
-    fn pending_results(&self, _row_id: &str) -> usize {
-        self.host.skipped("server-agents-around::pending_results_of");
-        0
+    fn pending_results(&self, row_id: &str) -> usize {
+        self.host.read(|db| Ok(subagent_store::pending_results_of(db, row_id).len())).unwrap_or(0)
     }
-    fn release_subagent(&self, _row_id: &str) -> Result<(), String> {
-        self.host.not_wired("server-agents-around::release_subagent");
-        Err("not wired: server-agents-around::release_subagent".into())
+    fn release_subagent(&self, row_id: &str) -> Result<(), String> {
+        let id = row_id.to_string();
+        self.host.write(move |db| {
+            subagent_store::release_subagent_row(db, &NoWaiters, &id);
+            Ok(())
+        });
+        self.host.failure().map_or(Ok(()), |(_, why)| Err(why))
     }
-    fn reparent_subagent(&self, _row_id: &str, _parent_session_key: &str) -> Result<(), String> {
-        self.host.not_wired("server-agents-around::reparent_subagent");
-        Err("not wired: server-agents-around::reparent_subagent".into())
+    fn reparent_subagent(&self, row_id: &str, parent_session_key: &str) -> Result<(), String> {
+        let (id, parent) = (row_id.to_string(), parent_session_key.to_string());
+        self.host.write(move |db| {
+            subagent_store::reparent_subagent(db, &NoWaiters, &id, &parent);
+            Ok(())
+        });
+        self.host.failure().map_or(Ok(()), |(_, why)| Err(why))
     }
-    fn adopt_chat(&self, _chat: &AdoptedChat) -> bool {
-        self.host.not_wired("server-agents-around::adopt_chat");
-        false
+    fn adopt_chat(&self, chat: &AdoptedChat) -> bool {
+        let chat = subagent_store::AdoptedChat {
+            id: chat.id.clone(),
+            session_key: chat.session_key.clone(),
+            parent_session_key: chat.parent_session_key.clone(),
+            name: chat.name.clone(),
+            cwd: chat.cwd.clone(),
+            adopted_by: chat.adopted_by.clone(),
+        };
+        self.host.write(move |db| Ok(subagent_store::adopt_chat(db, &NoWaiters, &chat, &now_iso()))).unwrap_or(false)
+    }
+}
+
+/// Nobody waits on a sub-agent's state in this process yet: the sidebar's
+/// "waiting for a sub-agent" is not refreshed by a move.
+struct NoWaiters;
+
+impl SubagentWaitEvents for NoWaiters {
+    fn note_subagent_wait_changed(&self, parent_session_key: Option<&str>) {
+        if let Some(parent) = parent_session_key {
+            eprintln!("[solo] not wired: server-agents-around::note_subagent_wait_changed ({parent})");
+        }
     }
 }
 
