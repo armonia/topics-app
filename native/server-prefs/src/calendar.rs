@@ -69,10 +69,11 @@ struct Feed {
 /// One slot: one person, one feed.
 static CACHE: Mutex<Option<Feed>> = Mutex::new(None);
 
-/// Why a read failed, in Bun's words. `Unknown`: words only Bun has.
+/// Why a read failed, in Bun's words. `Unknown`: words only Bun has; the text
+/// is this reader's own, for when there is no Bun to ask.
 pub enum Failure {
     Said(String),
-    Unknown,
+    Unknown(String),
 }
 
 fn failure(error: &reqwest::Error) -> Failure {
@@ -88,12 +89,27 @@ fn failure(error: &reqwest::Error) -> Failure {
     if error.is_connect() && causes.contains("refused") {
         Failure::Said("ECONNREFUSED: Unable to connect. Is the computer able to access the url?".into())
     } else {
-        Failure::Unknown
+        Failure::Unknown(error.without_url_text())
+    }
+}
+
+/// The deepest cause of a failed request: never the address, which is a secret.
+trait WithoutUrl {
+    fn without_url_text(&self) -> String;
+}
+
+impl WithoutUrl for reqwest::Error {
+    fn without_url_text(&self) -> String {
+        let mut cause: &dyn std::error::Error = self;
+        while let Some(deeper) = cause.source() {
+            cause = deeper;
+        }
+        if std::ptr::addr_eq(cause, self) { "the calendar could not be read".into() } else { cause.to_string() }
     }
 }
 
 async fn fetch(url: &str) -> Result<String, Failure> {
-    let client = reqwest::Client::builder().timeout(FETCH_TIMEOUT).build().map_err(|_| Failure::Unknown)?;
+    let client = reqwest::Client::builder().timeout(FETCH_TIMEOUT).build().map_err(|e| failure(&e))?;
     let mut response = client.get(url).header("Accept", "text/calendar, text/plain;q=0.9").header("User-Agent", "Topics").send().await.map_err(|e| failure(&e))?;
     if !response.status().is_success() {
         return Err(Failure::Said(format!("the calendar answered {}", response.status().as_u16())));
@@ -155,8 +171,22 @@ fn empty(configured: bool, error: Option<&str>) -> Value {
     json!({ "events": [], "syncedAt": null, "configured": configured, "error": error })
 }
 
+/// Drops the cache: the address, the switch or the window changed.
+pub fn reset_cache() {
+    *CACHE.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+}
+
 /// `GET /api/calendar/agenda`. `None`: Bun answers.
 pub async fn agenda(config: Config, force: bool, now: i64) -> Option<Value> {
+    agenda_with(config, force, now, false).await
+}
+
+/// The same when there is no Bun: every failure is said.
+pub async fn agenda_served(config: Config, force: bool, now: i64) -> Value {
+    agenda_with(config, force, now, true).await.unwrap_or_else(|| empty(true, Some("Invalid time value")))
+}
+
+async fn agenda_with(config: Config, force: bool, now: i64, alone: bool) -> Option<Value> {
     let Some(raw) = config.url.filter(|_| config.enabled) else { return Some(empty(false, None)) };
     let Some(url) = normalize_url(&raw) else { return Some(empty(true, Some(NOT_A_FEED_URL))) };
     let key = (url.clone(), config.horizon_days);
@@ -176,8 +206,8 @@ pub async fn agenda(config: Config, force: bool, now: i64) -> Option<Value> {
                 let read = agenda_from(&text, now, config.horizon_days, zone::device(config.time_zone.as_deref()))?;
                 Feed { key, events: read.events, ends: read.ends, synced_at: Some(now), fetched_at: now, error: None }
             }
-            Err(Failure::Unknown) => return None,
-            Err(Failure::Said(message)) => match kept {
+            Err(Failure::Unknown(_)) if !alone => return None,
+            Err(Failure::Said(message) | Failure::Unknown(message)) => match kept {
                 Some(feed) => Feed { fetched_at: now, error: Some(message), ..feed },
                 None => Feed { key, events: Vec::new(), ends: Vec::new(), synced_at: None, fetched_at: now, error: Some(message) },
             },
@@ -191,6 +221,14 @@ pub async fn agenda(config: Config, force: bool, now: i64) -> Option<Value> {
 
 /// `POST /api/calendar/probe`: does this address answer, before it is saved.
 pub async fn probe(raw_url: &str, time_zone: Option<&str>, now: i64) -> Option<Value> {
+    probe_with(raw_url, time_zone, now, false).await
+}
+
+pub async fn probe_served(raw_url: &str, time_zone: Option<&str>, now: i64) -> Value {
+    probe_with(raw_url, time_zone, now, true).await.unwrap_or_else(|| json!({ "ok": false, "error": "Invalid time value" }))
+}
+
+async fn probe_with(raw_url: &str, time_zone: Option<&str>, now: i64, alone: bool) -> Option<Value> {
     let Some(url) = normalize_url(raw_url) else { return Some(json!({ "ok": false, "error": NOT_A_FEED_URL })) };
     match fetch(&url).await {
         Ok(text) => {
@@ -200,7 +238,7 @@ pub async fn probe(raw_url: &str, time_zone: Option<&str>, now: i64) -> Option<V
                 None => json!({ "ok": true, "events": read.events.len() }),
             })
         }
-        Err(Failure::Said(message)) => Some(json!({ "ok": false, "error": message })),
-        Err(Failure::Unknown) => None,
+        Err(Failure::Unknown(_)) if !alone => None,
+        Err(Failure::Said(message) | Failure::Unknown(message)) => Some(json!({ "ok": false, "error": message })),
     }
 }
