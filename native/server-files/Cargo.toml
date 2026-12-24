@@ -1,0 +1,26 @@
+[package]
+name = "topics-server-files"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT"
+
+# Files and git of the Topics server (slice S3 of the Rust port), with no transport:
+# whoever listens hands over a `Request` and writes back the `Response`.
+
+[dependencies]
+base64 = "0.22"
+regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+topics-native = { path = "..", default-features = false }
+unicode-normalization = "0.1.25"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "unwind"
+strip = true
