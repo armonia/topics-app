@@ -43,6 +43,14 @@ import { snapshotUiStateNow } from "../../server/services/ui-state-backup";
 import { repairCanonicalPaneState } from "../../server/services/ui-state-canonical-repair";
 import { canonicalPaneSnapshot, projectPanesKeyRenames } from "../../server/lib/canonical-pane-state";
 import { fileChangeDebouncer } from "../../server/file-change-debouncer";
+import { startLoopLagSampler } from "../../server/lib/loop-lag-sampler";
+import { startHeapCensus } from "../../server/lib/heap-census";
+import { getFileTree, invalidateFileTreeCache, setFileTreeWatcher } from "../../server/lib/file-tree-cache";
+import { createStaleCache } from "../../server/lib/stale-cache";
+import { _setWatcherErrorForTests, fileWatcherLastError, MAX_WATCHERS, unwatchProjectFiles, watchedProjectPaths, watchProjectFiles } from "../../server/file-watcher";
+import { startDevBundleReload } from "../../server/lib/dev-bundle-reload";
+import { clearReloadDeferred, touchReloadDeferred } from "../../server/lib/reload-deferred";
+import { applyCleanup } from "../../server/lib/media-cleanup";
 import { startDriver } from "./driver_housekeeping";
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "parity-housekeeping-")));
@@ -733,7 +741,7 @@ describe("keep awake, manifest, ui state, debounce", () => {
   });
 
   test("the debouncer refreshes at the same instants, with the same generations", async () => {
-    for (const events of [[0], [0, 10, 20], [0, 60], [0, 100, 200, 300, 400], [0, 500, 505], [0, 49, 349, 1000]]) {
+    for (const events of [[0], [0, 10, 20], [0, 60], [0, 100, 200, 300, 400], [0, 500, 505], [0, 49, 349, 1000], Array.from({ length: 50 }, (_, i) => i * 20), [0, 2, 5], [0, 2000]]) {
       const timers: { at: number; run: () => void; id: number }[] = [];
       let now = 0;
       let ids = 0;
@@ -759,6 +767,570 @@ describe("keep awake, manifest, ui state, debounce", () => {
       }
       drain(Infinity);
       expect(await driver.call("debounce", { events })).toEqual(fired);
+    }
+  });
+});
+
+/** Runs `run` with `setInterval` captured, so the test fires the ticks itself. */
+function captured(run: () => void): () => void {
+  let tick = () => {};
+  const original = globalThis.setInterval;
+  (globalThis as { setInterval: unknown }).setInterval = (fn: () => void) => ((tick = fn), { unref() {} });
+  try {
+    run();
+  } finally {
+    globalThis.setInterval = original;
+  }
+  return () => tick();
+}
+
+describe("the cases of Bun's own tests: sampler and census", () => {
+  const sample = { footprintMB: 543, compressedMB: 364, residentMB: 180, diskFaults: 1000 };
+
+  test("the sampler's lines, ties of toFixed, and the hourly cap of profile lines", async () => {
+    const traces = [{ frames: [{ name: "x", sourceURL: `${process.cwd()}/server/x.ts`, line: 1 }] }];
+    const quiet = [40, 995, 1001, 6508, 287_000].map((lag, i) => ({ lag, load1: [18.5, 0.125, 2.375, 1.005, 0.5][i]!, cpu: 10_000 + i * 912, runnable: 20_000 + i * 4039 }));
+    const many = Array.from({ length: 80 }, () => ({ lag: 990, load1: 0, cpu: 0, runnable: 0 }));
+    const steps = [...quiet, ...many, { lag: 3_600_000, load1: 0, cpu: 0, runnable: 0 }];
+    let now = 0;
+    const ticks = steps.map((s) => {
+      now += 10 + s.lag;
+      return { at: now, sample: { ...sample, diskFaults: 940 + now % 97, cpuMs: s.cpu, runnableMs: s.runnable, load1: s.load1 }, traces };
+    });
+    let at = 0;
+    let current = ticks[0]!;
+    const theirs: string[] = [];
+    const fire = captured(() => void startLoopLagSampler({
+      log: (l) => theirs.push(l), tickMs: 10, thresholdMs: 100, now: () => at,
+      sample: () => current.sample, load1: () => current.sample.load1, cpuMs: () => current.sample.cpuMs, profile: () => traces,
+    }));
+    for (current of ticks) {
+      at = current.at;
+      fire();
+    }
+    expect(await driver.call("sampler", { start: 0, tickMs: 10, thresholdMs: 100, root: process.cwd(), ticks })).toEqual(theirs);
+    expect(theirs.filter((l) => l.includes("[LAG-PROFILE]")).length).toBeGreaterThan(60);
+  });
+
+  test("one census per crossed step, and an unreadable heap", async () => {
+    const stats = { heapSize: 1000 * 1048576, extraMemorySize: 500 * 1048576, objectCount: 42, protectedObjectCount: 3, objectTypeCounts: { Object: 10, string: 30, Function: 2 } };
+    const ticks = [500, 9000, 9500, null, 17000, 20000].map((footprint, i) => ({ at: NOW + i, footprint, broken: footprint === 17000 }));
+    const theirs: string[] = [];
+    let current = ticks[0]!;
+    const fire = captured(() => void startHeapCensus({
+      log: (l) => theirs.push(l),
+      now: () => new Date(current.at),
+      readFootprintMB: () => current.footprint,
+      stats: () => {
+        if (current.broken) throw new Error("no heap");
+        return stats;
+      },
+    }));
+    for (current of ticks) fire();
+    expect(await driver.call("census", { ticks, stats })).toEqual(theirs);
+  });
+});
+
+describe("the cases of Bun's own tests: caches", () => {
+  test("the file tree cache: watched, idle, invalidated, in flight and past its cap", async () => {
+    const idle = Array.from({ length: 60 }, (_, i) => ["get", "/w", 3, (i + 1) * 10_000]);
+    const fill = Array.from({ length: 200 }, (_, i) => ["get", `/e${i}`, 1, 2_000_000]);
+    const steps: unknown[][] = [
+      ["watch", "/w", true], ["get", "/w", 3, 0], ...idle, ["get", "/w", 3, 600_000], ["invalidate", "/w"], ["get", "/w", 3, 600_000],
+      ["get", "/n", 2, 0], ["get", "/n", 2, 4999], ["get", "/n", 2, 5000], ["get", "/n", 3, 5000], ["watch", "/w", false], ["get", "/w", 3, 605_000],
+      ["get", "/x", 1, 0, "invalidated"], ["get", "/x", 1, 0], ["get", "/f", 1, 0, "fail"], ["get", "/f", 1, 0],
+      // Past 200 entries the oldest walk goes; on a tie, the first inserted, even if walked again.
+      ["invalidate", "/w"], ["invalidate", "/n"], ["invalidate", "/x"], ["invalidate", "/f"],
+      ...fill, ["get", "/e0", 1, 2_005_000], ...Array.from({ length: 199 }, (_, i) => ["get", `/e${i + 1}`, 1, 2_005_000]),
+      ["get", "/new", 1, 2_005_001], ["get", "/e0", 1, 2_005_002], ["get", "/e1", 1, 2_005_002],
+    ];
+    let walks = 0;
+    const roots = new Set<string>();
+    const theirs: unknown[] = [];
+    for (const [op, root, a, now, mode] of steps as [string, string, any, number, string?][]) {
+      const key = `/parity-tree${root}`;
+      roots.add(key);
+      if (op === "watch") setFileTreeWatcher(key, a);
+      else if (op === "invalidate") invalidateFileTreeCache(key);
+      else {
+        try {
+          const tree = await getFileTree(key, a, async () => {
+            walks++;
+            // A change arrives while the walk runs, not before it is registered.
+            await Bun.sleep(0);
+            if (mode === "invalidated") invalidateFileTreeCache(key);
+            if (mode === "fail") throw new Error("unreadable");
+            return [{ name: String(walks), type: "file", path: key }];
+          }, () => now);
+          theirs.push([Number(tree[0]!.name), walks]);
+        } catch {
+          theirs.push(["unreadable", walks]);
+        }
+      }
+    }
+    for (const key of roots) {
+      invalidateFileTreeCache(key);
+      setFileTreeWatcher(key, false);
+    }
+    const ours = await driver.call<unknown[]>("treeCache", { steps });
+    const gets = steps.filter((s) => s[0] === "get");
+    const differs = gets.flatMap((g, i) => (JSON.stringify(ours[i]) === JSON.stringify(theirs[i]) ? [] : [{ step: g.slice(1), bun: theirs[i], rust: ours[i] }]));
+    expect(differs.slice(0, 8)).toEqual([]);
+    expect(ours.length).toBe(theirs.length);
+  });
+
+  const scenarios: { name: string; options: { ttlMs: number; timeoutMs: number; firstWaitMs: number; fallback?: string }; steps: unknown[][] }[] = [
+    { name: "an expired key answers at once, then refreshes behind", options: { ttlMs: 10, timeoutMs: 5000, firstWaitMs: 100 }, steps: [["get", "k"], ["clock", 50], ["source", "k", "ok", 200], ["get", "k"], ["sleep", 500], ["get", "k"], ["loads"]] },
+    { name: "fifty readers on an expired key start one refresh", options: { ttlMs: 10, timeoutMs: 5000, firstWaitMs: 100 }, steps: [["source", "k", "ok", 60], ["get", "k"], ["clock", 100], ["many", "k", 50], ["sleep", 300], ["loads"]] },
+    { name: "a hung key keeps its value and does not slow the others", options: { ttlMs: 10, timeoutMs: 150, firstWaitMs: 100 }, steps: [["get", "slow"], ["get", "fast"], ["source", "slow", "ok", 1500], ["clock", 100], ["get", "slow"], ["get", "fast"], ["sleep", 400], ["clock", 200], ["get", "slow"], ["get", "fast"]] },
+    { name: "cold start takes the fallback and fills in later", options: { ttlMs: 1000, timeoutMs: 60_000, firstWaitMs: 50, fallback: "loading" }, steps: [["source", "k", "ok", 300], ["get", "k"], ["sleep", 600], ["get", "k"], ["delete", "k"], ["get", "k"]] },
+    { name: "cold start without a fallback waits", options: { ttlMs: 1000, timeoutMs: 5000, firstWaitMs: 10 }, steps: [["source", "k", "ok", 80], ["get", "k"]] },
+    { name: "a failed refresh keeps the previous value", options: { ttlMs: 10, timeoutMs: 1000, firstWaitMs: 10 }, steps: [["get", "k"], ["source", "k", "fail", 0], ["clock", 50], ["get", "k"], ["sleep", 100], ["get", "k"]] },
+    { name: "a cold load that fails, with and without patience", options: { ttlMs: 10, timeoutMs: 100, firstWaitMs: 10 }, steps: [["source", "k", "fail", 0], ["get", "k"], ["source", "s", "ok", 600], ["get", "s"]] },
+  ];
+
+  for (const s of scenarios) {
+    test(`stale cache: ${s.name}`, async () => {
+      let clock = 0;
+      let loads = 0;
+      const source = new Map<string, { mode: string; delay: number }>();
+      const cache = createStaleCache<string, string>({
+        ...s.options,
+        fallback: s.options.fallback === undefined ? undefined : () => s.options.fallback!,
+        now: () => clock,
+        load: async (key) => {
+          const { mode, delay } = source.get(key) ?? { mode: "ok", delay: 0 };
+          const n = ++loads;
+          await Bun.sleep(delay);
+          if (mode === "fail") throw new Error("x");
+          return `${key}#${n}`;
+        },
+      });
+      const read = (key: string) => cache.get(key).catch((e: Error) => ({ error: e.message }));
+      const theirs: unknown[] = [];
+      for (const [op, a, b, c] of s.steps as [string, any, any, any][]) {
+        if (op === "clock") clock = a;
+        else if (op === "source") source.set(a, { mode: b, delay: c });
+        else if (op === "sleep") await Bun.sleep(a);
+        else if (op === "delete") cache.delete(a);
+        else if (op === "loads") theirs.push(loads);
+        else if (op === "many") theirs.push(await Promise.all(Array.from({ length: b }, () => read(a))));
+        else theirs.push(await read(a));
+      }
+      expect(await driver.call("stale", { ...s.options, steps: s.steps })).toEqual(theirs);
+    });
+  }
+});
+
+describe("the cases of Bun's own tests: watcher and dev reload", () => {
+  /** The same steps on Bun's watcher, with real folders. */
+  async function bunWatcher(steps: unknown[][]) {
+    const frames: string[] = [];
+    const ctx = { broadcastToAll: (m: { type: string; projectPath: string }) => void (m.type === "files:changed" && frames.push(m.projectPath)) } as never;
+    const out: unknown[] = [];
+    for (const [op, target, a, b] of steps as [string, string, any, string][]) {
+      if (op === "watch") watchProjectFiles(target, ctx);
+      else if (op === "unwatch") unwatchProjectFiles(target);
+      else if (op === "remove") rmSync(target, { recursive: true, force: true });
+      else if (op === "setError") _setWatcherErrorForTests(target, a, b);
+      else if (op === "lastError") {
+        const e = fileWatcherLastError();
+        out.push(e && target === "path" ? e.projectPath : e);
+      } else if (op === "paths") out.push(watchedProjectPaths());
+      else {
+        const before = frames.length;
+        writeFileSync(target, "x");
+        for (let i = 0; i < 100; i++) {
+          await Bun.sleep(50);
+          if (a && frames.length > before) break;
+          if (!a) {
+            await Bun.sleep(600);
+            break;
+          }
+        }
+        await Bun.sleep(400);
+        out.push([...new Set(frames.slice(before))].sort());
+      }
+    }
+    for (const p of watchedProjectPaths()) unwatchProjectFiles(p);
+    return out;
+  }
+
+  test("the cap, the deleted folder, noise, other apps' data and errors", async () => {
+    const [a, b] = [dir(), dir()];
+    const script = (base: string) => {
+      const p = (name: string) => {
+        mkdirSync(join(base, name), { recursive: true });
+        return join(base, name);
+      };
+      const oldest = p("oldest");
+      const gone = p("gone");
+      const rest = Array.from({ length: MAX_WATCHERS - 2 }, (_, i) => p(`p${i}`));
+      const [newest, last] = [p("newest"), p("last")];
+      p("last/node_modules");
+      const home = p("home");
+      const library = p("home/Library");
+      const app = p("home/Projects/app");
+      return {
+        home,
+        steps: [
+          ...[oldest, gone, ...rest].map((d) => ["watch", d]), ["remove", gone], ["watch", newest], ["paths"],
+          ["watch", last], ["paths"], ["write", join(last, "a.txt"), true], ["write", join(last, "node_modules/x"), false],
+          ...[oldest, newest, last, ...rest].map((d) => ["unwatch", d]),
+          ["watch", home], ["watch", library], ["watch", app], ["paths"], ["unwatch", app],
+          ["watch", join(base, "missing")], ["paths"], ["lastError", "path"], ["unwatch", join(base, "missing")],
+          ["setError", oldest, "permission denied", "2026-10-15T10:00:00.000Z"], ["watch", newest], ["lastError"], ["watch", newest], ["paths"],
+        ] as unknown[][],
+      };
+    };
+    const theirsScript = script(a);
+    const savedHome = process.env.HOME;
+    process.env.HOME = theirsScript.home;
+    let theirs: unknown[];
+    try {
+      theirs = await bunWatcher(theirsScript.steps);
+    } finally {
+      process.env.HOME = savedHome;
+    }
+    expect(under(b, await driver.call("watcher", script(b)))).toEqual(under(a, theirs));
+  }, 60_000);
+
+  test("the dev reload: off without the flag, once per new bundle, silent after stop", async () => {
+    const html = (h: string) => `<html><script src="/assets/index-${h}.js"></script><link href="/assets/index-${h}.css"></html>`;
+    const burst = [...Array.from({ length: 5 }, (_, i) => ["write", `chunk-${i}.js`, String(i)]), ["write", "index.html", html("BBB")], ["wait", 900]];
+    const cases: { flag: boolean; steps: unknown[][] }[] = [
+      { flag: false, steps: [["write", "index.html", html("BBB")], ["wait", 500]] },
+      { flag: true, steps: burst },
+      { flag: true, steps: [["write", "index.html", html("AAA")], ["wait", 600], ["write", "index.html", ""], ["wait", 600], ["write", "index.html", html("CCC")], ["wait", 600]] },
+      { flag: true, steps: [["write", "index.html", html("BBB")], ["wait", 40], ["stop"], ["wait", 500]] },
+    ];
+    for (const c of cases) {
+      const [a, b] = twins((d) => {
+        write(join(d, "public/index.html"), html("AAA"));
+        if (c.flag) write(join(d, "topics-dev.json"), "{}");
+      });
+      const sent: string[] = [];
+      const reload = startDevBundleReload({ publicDir: join(a, "public"), stateDir: a, debounceMs: 200, broadcastToAll: (m: any) => sent.push(`${m.type} ${m.rev}`) });
+      let stopped = false;
+      const theirs: unknown[] = [{ rev: reload.getRev() }];
+      for (const [op, x, y] of c.steps as [string, any, string][]) {
+        if (op === "write") writeFileSync(join(a, "public", x), y);
+        else if (op === "stop") {
+          reload.stop();
+          stopped = true;
+        } else {
+          await Bun.sleep(x);
+          theirs.push({ sent: [...sent], rev: stopped ? null : reload.getRev() });
+        }
+      }
+      reload.stop();
+      expect(await driver.call("bundleWatch", { publicDir: join(b, "public"), stateDir: b, steps: c.steps })).toEqual(theirs);
+    }
+    const none = dir();
+    expect(await driver.call("bundleWatch", { publicDir: join(none, "no"), stateDir: none, steps: [] })).toEqual([{ rev: null }]);
+  }, 30_000);
+});
+
+describe("the cases of Bun's own tests: the rest", () => {
+  test("the deferral heartbeat: written, taken back, and never fatal", async () => {
+    const [a, b] = twins(() => {});
+    const content = (d: string) => (existsSync(join(d, "reload-deferred")) ? readFileSync(join(d, "reload-deferred"), "utf8") : null);
+    const run = async (op: "touch" | "clear", sub = "") => {
+      process.env.TOPICS_HOME = join(a, sub);
+      (op === "touch" ? touchReloadDeferred : clearReloadDeferred)();
+      delete process.env.TOPICS_HOME;
+      await driver.call(`${op}Reload`, { home: join(b, sub) });
+    };
+    await run("touch");
+    expect(Math.abs(Number(content(a)) - Number(content(b)))).toBeLessThan(5000);
+    for (const op of ["clear", "clear"] as const) {
+      await run(op);
+      expect([content(a), content(b)]).toEqual([null, null]);
+    }
+    await run("touch", "no/such/home");
+    expect(tree(b)).toEqual(tree(a));
+  });
+
+  test("retention: hand-named copies, siblings, two hashes, the minimum age", async () => {
+    const auto = (hash: string, day: string) => `topics-pre-${hash}-${day}.db`;
+    const old = "topics-pre-6242e44e-266a3e1e-20261120-0947.db";
+    const lists: [string[], number, number][] = [
+      [[auto("aaaaaaa", "20261101"), auto("bbbbbbb", "20261102"), auto("ccccccc", "20261103"), auto("ddddddd", "20261104")], 2, NOW],
+      [["pre-merge-20261117.db", "topics-pre-reasoning-translations.db", "pre-legacy-migration.db", "branches-deleted-20261101.txt", "pre-filter-repo", "canonical-share-recovery-1", auto("aaaaaaa", "20261101"), auto("bbbbbbb", "20261102")], 1, NOW],
+      [[old, `${old}-shm`, auto("bbbbbbb", "20261121"), auto("ccccccc", "20261122")], 2, Date.UTC(2026, 10, 30)],
+      [[auto("aaaaaaa", "20261125"), auto("bbbbbbb", "20261126")], 1, Date.UTC(2026, 10, 27)],
+    ];
+    const restart = ["topics-2026-11-09-0242-pre-03af6f444a.db.zst", "topics-2026-11-17-0033-pre-4c5aa519bb.db.zst", "topics-2026-11-21-1953-pre-2bce11e847.db.zst", "topics-2026-11-25-0420-pre-0abca04261.db.zst", "topics-2026-11-30-1947-pre-51ce1eba92.db", "topics-2026-11-01.db.zst", "topics-2026-11-08-1624-pre-conversazione-condivisa.db.zst", "topics-2026-10-26-pre-465-473.db.zst", "pre-riavvio-2026-10-27-1725.db.zst"];
+    const recent = ["01", "02", "03", "04", "05"].map((h) => `topics-2026-11-29-${h}00-pre-abcdef1234.db`);
+    const pair = ["topics-2026-11-01-0100-pre-abcdef1234.db", "topics-2026-11-01-0100-pre-abcdef1234.db.zst", ...restart.slice(2, 5)];
+    for (const [names, keep, now] of [...lists, [restart, 3, Date.UTC(2026, 11, 1)], [recent, 3, Date.UTC(2026, 11, 1)], [pair, 3, Date.UTC(2026, 11, 1)]] as [string[], number, number][]) {
+      const entries = names.map((name) => ({ id: name, name }));
+      expect(await driver.call("expired", { entries, keep, now })).toEqual(expiredBackupEntries(entries, keep, now));
+      expect(await driver.call("expired", { entries, keep, now, restart: true })).toEqual(expiredRestartCopies(entries, keep, now));
+    }
+  });
+
+  test("media: one copy of an old original and its recent twin, a person's file, nothing outside", async () => {
+    const d = dir();
+    write(join(d, "f/orig.png"), "dup-body", 60);
+    write(join(d, "f/copy.png"), "dup-body", 1);
+    write(join(d, "a/mine.png"), "p3", 90);
+    const inventory = await inventoryMedia(d);
+    const hashes = Object.fromEntries(await Promise.all(inventory.map(async (e) => [e.path, (await sha1OfFile(e.path))!])));
+    for (const personPaths of [[], [join(d, "a/mine.png")]]) {
+      const rule = normalizeRule({ enabled: true });
+      const ctx = { personPaths, livePaths: [], uploadDirs: [] };
+      const theirs = await planCleanup(inventory, { ...ctx, personPaths: new Set(personPaths), livePaths: new Set<string>() }, rule, NOW, async (p) => hashes[p]!);
+      expect(await driver.call("planCleanup", { entries: inventory, ctx, rule, now: NOW, hashes })).toEqual(theirs);
+    }
+    const [a, b] = twins((x) => write(join(x, "trash/elsewhere.png")));
+    for (const base of [a, b]) mkdirSync(join(base, "root"), { recursive: true });
+    const verdicts = (base: string) => [join(base, "trash/elsewhere.png"), join(base, "root"), join(base, "root/gone.png")].map((path) => ({ path, size: 1, reason: "old-proof" as const }));
+    const theirs = await applyCleanup(verdicts(a), join(a, "root"), join(a, "log.json"), async (p) => moveToTrashDir(p, join(a, "bin"), true), NOW);
+    expect(await driver.call("applyCleanup", { verdicts: verdicts(b), root: join(b, "root"), logFile: join(b, "log.json"), trashRoot: join(b, "bin"), now: NOW })).toEqual(theirs);
+    expect(tree(b)).toEqual(tree(a));
+    const unreadable = dir();
+    write(join(unreadable, "media/a/mine.png"), "p", 400);
+    const paths = { mediaDir: join(unreadable, "media"), uploadsDir: join(unreadable, "up"), dataDir: join(unreadable, "data") };
+    writeCleanupRule(paths, normalizeRule({ enabled: true }));
+    new Database(join(unreadable, "empty.db")).close();
+    expect(await failure(() => driver.call("mediaRound", { ...paths, db: join(unreadable, "empty.db"), trashRoot: join(unreadable, "t"), now: NOW }))).toBe("error");
+    expect(await failure(() => runMediaCleanup(new Database(":memory:"), paths))).toBe("error");
+    expect(existsSync(join(unreadable, "media/a/mine.png"))).toBe(true);
+  });
+
+  test("own ignored files: identical copies, precious names, sidecar folders", async () => {
+    const d = dir();
+    write(join(d, "wt/.env"), "A=1\n");
+    write(join(d, "main/.env"), "A=1\n");
+    const same = async (paths: string[], worktree: string, main: string | null) =>
+      expect(await driver.call("firstOwn", { paths, worktree, main })).toEqual(await firstOwnIgnored(paths, worktree, main));
+    await same(["node_modules", "a/dist", "x.log", "b/.DS_Store", "tsconfig.tsbuildinfo", "c/__pycache__"], "/nope", null);
+    await same(["node_modules", ".claude/settings.local.json"], "/nope", null);
+    await same([".open-next", "generated/prisma", "dist-electron", "test-results.json"], "/nope", null);
+    await same(["dist/.env.local"], "/nope", null);
+    await same([".env"], join(d, "wt"), join(d, "main"));
+    write(join(d, "wt/.env"), "A=2\n");
+    await same([".env"], join(d, "wt"), join(d, "main"));
+    const REL = "desktop-tauri/src-tauri/binaries";
+    const sidecars = { server: "S".repeat(4096), bridge: "P".repeat(2048) };
+    const cases: { both: Record<string, string>; extra: Record<string, string>; link?: boolean }[] = [
+      { both: sidecars, extra: {} }, { both: sidecars, extra: { webrtc: "mine" } }, { both: sidecars, extra: { bridge: "Q".repeat(2048) } },
+      { both: sidecars, extra: { bridge: "short" } }, { both: { ...sidecars, ".env": "A=1\n" }, extra: {} }, { both: sidecars, extra: {}, link: true },
+    ];
+    for (const c of cases) {
+      const base = dir();
+      for (const [name, body] of Object.entries(c.both)) for (const side of ["wt", "main"]) write(join(base, side, REL, name), body);
+      for (const [name, body] of Object.entries(c.extra)) write(join(base, "wt", REL, name), body);
+      if (c.link) symlinkSync("/etc/hosts", join(base, "wt", REL, "link"));
+      await same([REL], join(base, "wt"), join(base, "main"));
+      await same([REL], join(base, "wt"), null);
+    }
+    for (const files of [{ "build/out.js": "x", "build/.env": "SECRET=1\n", "node_modules/a/i.js": "x" }, { ".cache/x.sqlite": "db" }, { "node_modules/a/i.js": "x", "build/out.js": "x" }]) {
+      const repo = dir();
+      spawnSync("git", ["-C", repo, "init", "-q"]);
+      write(join(repo, ".gitignore"), "build/\nnode_modules/\n.cache/\n");
+      for (const [name, body] of Object.entries(files)) write(join(repo, name), body);
+      expect(await driver.call("ownIgnored", { worktree: repo, main: null })).toMatchObject({ result: await findOwnIgnoredFile(repo, null) });
+    }
+  });
+
+  test("the trash by default root, the names, and what lsof's end means", async () => {
+    for (const [name, taken] of [["a.txt", ["a.txt", "a 2.txt", "a 3.txt"]], ["LICENSE", ["LICENSE"]]] as const) {
+      expect(await driver.call("trashName", { name, taken })).toBe(uniqueTrashName("/t", name, (p) => (taken as readonly string[]).some((t) => join("/t", t) === p)));
+    }
+    const theirsDir = dir();
+    write(join(theirsDir, "da-cestinare.txt"), "contenuto\n");
+    write(join(root, "home/work/da-cestinare.txt"), "contenuto\n");
+    const saved = process.env.XDG_DATA_HOME;
+    process.env.XDG_DATA_HOME = join(theirsDir, "xdg");
+    const theirs = await moveToTrash(join(theirsDir, "da-cestinare.txt"), { system: false });
+    if (saved === undefined) delete process.env.XDG_DATA_HOME;
+    else process.env.XDG_DATA_HOME = saved;
+    const ours = await driver.call("toTrash", { path: join(root, "home/work/da-cestinare.txt") });
+    expect([ours.ok, ours.via]).toEqual([theirs.ok, theirs.via]);
+    expect(readFileSync(ours.target, "utf8")).toBe(readFileSync(theirs.target!, "utf8"));
+    for (const [status, stdout, timedOut] of [[null, "", true], [null, "", false], [0, "p1\n", false], [0, "", false], [1, "", false], [2, "", false]] as const) {
+      const bun = holdsOpenFile("/x", (() => ({ status, stdout, ...(timedOut ? { error: new Error("ETIMEDOUT") } : {}) })) as never);
+      expect(await driver.call("openVerdict", { code: status, timedOut, stdout })).toBe(bun);
+    }
+  });
+
+  test("saving phase: the hub's own document, boundaries and the cached read", async () => {
+    const UNTIL = "2026-12-06T10:30:00+01:00";
+    const doc = {
+      risparmio: { until: UNTIL }, // allow-non-english: key of the shared budgets.json file
+      projects: {
+        PoP: { match: ["PoP"], priority: "bassa" }, winfleet: { match: ["-home-dev-Projects-winfleet"], priority: "bassa", label: "Winfleet" },
+        jarvis: { match: ["-home-dev--claude-jarvis"], priority: "normale" }, office: { match: ["-home-dev-Projects-office"], priority: "alta" },
+        englishTwin: { match: ["english-twin"], priority: "low" },
+      },
+    };
+    const d = dir();
+    const file = join(d, "budgets.json");
+    const same = async (folder: string, now: number) => {
+      const theirs = { until: savingUntil(readBudgets(file), now), verdict: savingVerdict(folder, now, file) };
+      expect(await driver.call("savingCached", { file, folder, now })).toEqual(theirs);
+    };
+    resetBudgetsCacheForTests();
+    const at = Date.parse("2026-12-05T12:00:00+01:00");
+    await same("/home/dev/Projects/winfleet", at);
+    writeFileSync(file, JSON.stringify(doc));
+    for (const folder of ["/home/dev/Projects/winfleet", "/tmp/PoP-demo", "/tmp/english-twin", "/home/dev/Projects/office", "/home/dev/.claude/jarvis", "/home/dev/Projects/other"]) {
+      for (const now of [at, Date.parse(UNTIL) - 1, Date.parse(UNTIL), Date.parse(UNTIL) + 1000]) await same(folder, now);
+    }
+    writeFileSync(file, JSON.stringify({ ...doc, risparmio: { until: "2027-01-01T00:00:00Z" } })); // allow-non-english: key of the shared budgets.json file
+    utimesSync(file, (Date.now() + 5000) / 1000, (Date.now() + 5000) / 1000);
+    await same("/tmp/PoP-demo", at);
+    rmSync(file);
+    await same("/tmp/PoP-demo", at);
+  });
+
+  test("log buffer: eviction at a tiny cap and a progress bar that never ends", async () => {
+    const steps: unknown[][] = [
+      ...Array.from({ length: 5 }, (_, i) => ["append", `riga-${i}\n`, 20, false]), ["read", 0], ["append", "a\nb\n", 1000000, false], ["read", 2],
+      ...Array.from({ length: 6 }, (_, i) => ["append", `lunga-riga-${i}\n`, 30, false]), ["read", 2], ["read", 999],
+      ["append", "x".repeat(100) + "\n", 10, false], ...Array.from({ length: 1000 }, (_, i) => ["append", `\r${i}%`, 32, false]), ["read", 0], ["flush"],
+    ];
+    const buf: LogBuffer = { output: [], outputBytes: 0, droppedLines: 0, pendingLine: "" };
+    const theirs: unknown[] = [];
+    for (const step of steps) {
+      if (step[0] === "append") appendToLogBuffer(buf, step[1] as string, step[2] as number, step[3] as boolean);
+      else if (step[0] === "flush") flushLogBuffer(buf);
+      else theirs.push(sliceFromCursor(buf, step[1] as number));
+      theirs.push(structuredClone(buf));
+    }
+    expect(await driver.call("logBuffer", { steps })).toEqual(theirs);
+  });
+
+  test("keep awake: release at shutdown is idempotent, an unknown system holds nothing", async () => {
+    for (const platform of ["darwin", "freebsd"]) {
+      const steps: { enabled?: boolean; working?: boolean; release?: boolean }[] = [{ enabled: true, working: true }, { release: true }, { release: true }, { enabled: true, working: true }];
+      let step = steps[0]!;
+      let started = 0;
+      const lines: string[] = [];
+      const awake = createKeepAwake({
+        platform: platform as NodeJS.Platform, serverPid: 7, enabled: () => !!step.enabled, working: async () => !!step.working,
+        start: () => (started++, { kill: () => true, on: () => {}, once: () => {} }) as never,
+        log: (l) => lines.push(l),
+      });
+      const theirs = [];
+      for (step of steps) {
+        const before = lines.length;
+        if (step.release) awake.release();
+        else await awake.tick();
+        theirs.push({ line: lines[before] ?? null, held: awake.held(), started });
+      }
+      expect(await driver.call("keepAwake", { platform, steps })).toEqual(theirs);
+    }
+  });
+
+  test("slow statements of prepare, run and values; a vacuum with nothing to free", async () => {
+    const calls = ["run", "run", "values", "get"].map((method, i) => ({ sql: ["CREATE TABLE t (x)", "INSERT INTO t VALUES (?)", "SELECT x FROM t", "SELECT 42"][i]!, method, ms: 300, rows: method === "values" ? 1 : null, end: (i + 1) * 300 }));
+    const theirs: string[] = [];
+    let call = calls[0]!;
+    let started = false;
+    const statement = { run: () => null, values: () => [1], get: () => null };
+    const fake = { query: () => statement, prepare: () => ({ ...statement }), run: () => null } as never;
+    instrumentSlowStatements(fake, { log: (l) => theirs.push(l), now: () => ((started = !started) ? call.end - call.ms : call.end) });
+    for (call of calls) {
+      if (call.method === "run" && call.sql.startsWith("CREATE")) (fake as any).run(call.sql);
+      else (fake as any).prepare(call.sql)[call.method]();
+    }
+    expect(await driver.call("slowSql", { calls })).toEqual(theirs);
+    const [a, b] = twins((d) => {
+      const db = new Database(join(d, "v.db"));
+      db.run("PRAGMA auto_vacuum = INCREMENTAL");
+      db.run("CREATE TABLE t (x)");
+      db.close();
+    });
+    const db = new Database(join(a, "v.db"));
+    for (const load of [0, 0.9, 1.125, 2.5]) {
+      const outcome = await runIncrementalVacuum({ db, load: () => load, busy: () => null, log: () => {} });
+      expect(await driver.call("vacuum", { db: join(b, "v.db"), load, stepMs: 0 })).toEqual({ outcome, logs: [] });
+    }
+    db.close();
+  });
+
+  test("ui state: thirty snapshots keep twenty four; the repair twice and on an empty table", async () => {
+    const [a, b] = twins((d) => {
+      const db = new Database(join(d, "u.db"));
+      db.run("CREATE TABLE ui_state (key TEXT PRIMARY KEY, value TEXT, payload_version INTEGER, server_seq INTEGER, updated_at TEXT)");
+      db.close();
+    });
+    const rows = (d: string) => new Database(join(d, "u.db")).query("SELECT key, value, payload_version, server_seq FROM ui_state ORDER BY key").all();
+    const none = { value: {}, pairs: [], renames: [], now: NOW };
+    const db = new Database(join(a, "u.db"));
+    const empty = repairCanonicalPaneState(db, (p) => p, NOW);
+    expect(await driver.call("repair", { db: join(b, "u.db"), ...none })).toEqual({ renamed: empty.renamed, dropped: empty.dropped, pairs: 0 });
+    const canon = (p: string) => p.replace("/link/", "/real/");
+    const snapshot = { openProjectPanes: ["/link/p"], panes: { "project:/link/p": { id: "project:/link/p", projectPath: "/link/p" } }, paneOrder: ["project:/link/p"] };
+    const probe = canonicalPaneSnapshot(structuredClone(snapshot), canon, NOW);
+    const renames = projectPanesKeyRenames(probe.pairs);
+    for (const d of [a, b]) {
+      const seed = new Database(join(d, "u.db"));
+      seed.run("INSERT INTO ui_state VALUES ('pane-store-v2',?,1,4,'t')", [JSON.stringify(snapshot)]);
+      for (const r of renames) for (const key of [r.from, r.to]) seed.run("INSERT INTO ui_state VALUES (?,?,1,2,'t')", [key, key]);
+      seed.close();
+    }
+    const first = repairCanonicalPaneState(db, canon, NOW);
+    expect(await driver.call("repair", { db: join(b, "u.db"), value: probe.value, pairs: probe.pairs, renames, now: NOW })).toEqual({ renamed: first.renamed, dropped: first.dropped, pairs: first.pairs.length });
+    expect(rows(b)).toEqual(rows(a));
+    const second = repairCanonicalPaneState(db, canon, NOW);
+    expect(await driver.call("repair", { db: join(b, "u.db"), ...none })).toEqual({ renamed: second.renamed, dropped: second.dropped, pairs: second.pairs.length });
+    expect(rows(b)).toEqual(rows(a));
+    process.env.TOPICS_HOME = a;
+    for (let i = 0; i < 30; i++) {
+      snapshotUiStateNow(db);
+      await driver.call("snapshot", { db: join(b, "u.db"), home: b, now: Date.now() });
+      await Bun.sleep(5);
+    }
+    delete process.env.TOPICS_HOME;
+    db.close();
+    const kept = (d: string) => readdirSync(join(d, "ui-state-backups"));
+    expect(kept(b).length).toBe(kept(a).length);
+    expect(kept(b).length).toBe(24);
+    expect(kept(b).some((n) => n.endsWith(".tmp"))).toBe(false);
+  });
+
+  test("bundle: the state of a broken publish, reachability, siblings and the probe", async () => {
+    const HTML = (assets: string[]) => `<!doctype html><html><head>${assets.map((x) => (x.endsWith(".css") ? `<link rel="stylesheet" href="${x}">` : `<script type="module" src="${x}"></script>`)).join("")}</head><body><div id="root"></div></body></html>\n`;
+    const code = "export default 1;".repeat(50);
+    const fixtures: Record<string, string | Buffer>[] = [
+      { "assets/.keep": "" }, { "index.html": "" }, { "index.html": "<!doctype html><html><head>" }, { "index.html": HTML(["/assets/index-bbb.css"]) },
+      { "index.html": HTML(["/assets/index-aaa.js", "/assets/index-bbb.css"]), "assets/index-aaa.js": "console.log(1)" },
+      { "index-aaa.js": 'import("./lazy-bbb.js")', "lazy-bbb.js": "export default 1", "leftover-ccc.js": "export default 2" },
+      { "index-aaa.js": "1", "index-aaa.css": "@font-face{src:url(/assets/inter-ddd.woff2)}", "inter-ddd.woff2": "font" },
+      { "a-1.js": 'import("./b-2.js")', "b-2.js": 'import("./a-1.js")' }, { "a-1.js": "1", "sub/b-2.js": "2" },
+      { "index-aaa.js": "1", "index-aaa.js.br": "brotli", "index-aaa.js.gz": "gzip", "leftover-ccc.js": "2", "leftover-ccc.js.br": "brotli" },
+      { "index-aaa.js": code, "index-aaa.js.br": brotliCompressSync(Buffer.from(code)), "index-aaa.js.gz": gzipSync(Buffer.from(code)) },
+      { "index-aaa.js": "export default 1;", "index-aaa.js.br": brotliCompressSync(Buffer.from("export default 2;")) },
+      { "orphan-bbb.js.gz": gzipSync(Buffer.from("x")), "index-aaa.js": "export default 1;", "index-aaa.js.gz": "not gzip at all" },
+    ];
+    for (const files of fixtures) {
+      const d = dir();
+      for (const [name, body] of Object.entries(files)) write(join(d, name), body);
+      expect(await driver.call("missing", { dir: d })).toEqual({ missing: missingBundleAssets(d), reason: bundleBreakageReason(d) });
+      for (const roots of [["/assets/index-aaa.js"], ["assets/index-aaa.js", "assets/index-aaa.css"], ["a-1.js"], []]) {
+        expect(await driver.call("unreachable", { dir: d, roots })).toEqual(unreachableAssets(d, roots));
+      }
+      expect(await driver.call("mismatched", { dir: d })).toEqual(mismatchedPrecompressedSiblings(d));
+    }
+    for (const reasons of [[null], [null, "public: index.html"], [null, "public: index.html", "public: index.html", "public: index.html"], [null, "public: index.html", null]]) {
+      let reason: string | null = null;
+      let now = 1000;
+      const lines: string[] = [];
+      const probe = startBundleProbe({ publicDir: "/pub", schedule: false, verify: () => reason, now: () => now, log: (l) => lines.push(l) });
+      const steps = reasons.map((r, i) => ({ reason: r, at: 1000 + i * 60_000 }));
+      steps.push({ reason: reasons.at(-1)!, at: 1000 + reasons.length * 60_000 + 600_000 });
+      const theirs = steps.map((s) => {
+        reason = s.reason;
+        now = s.at;
+        const before = lines.length;
+        const state = probe.check();
+        return { line: lines[before] ?? null, state: { ...state } };
+      });
+      expect(await driver.call("probe", { repeatMs: 600_000, start: 1000, steps })).toEqual(theirs);
     }
   });
 });

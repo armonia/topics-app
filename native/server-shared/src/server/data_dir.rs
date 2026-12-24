@@ -3,7 +3,7 @@
 //! `main` is Bun's `Bun.main`, the entry point, which tells a test run apart.
 //! The Rust server passes an empty string.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use topics_server_files::paths;
 
@@ -18,9 +18,46 @@ fn text(path: &Path) -> String {
     paths::text(path)
 }
 
-/// `join` of `node:path` for a plain name under a base.
+/// `join` of `node:path`: the parts joined by `/`, then normalized by their
+/// text (`.`, `..` and doubled separators go, a relative path stays relative,
+/// a trailing separator stays).
+pub(crate) fn node_join(parts: &[&str]) -> String {
+    let windows = cfg!(windows);
+    let sep = if windows { '\\' } else { '/' };
+    let is_sep = |c: char| c == '/' || (windows && c == '\\');
+    let joined = parts.iter().filter(|p| !p.is_empty()).copied().collect::<Vec<_>>().join(&sep.to_string());
+    if joined.is_empty() {
+        return ".".into();
+    }
+    // A drive letter is kept in front of the normalized rest.
+    let drive = if windows && joined.as_bytes().get(1) == Some(&b':') { 2 } else { 0 };
+    let (prefix, rest) = joined.split_at(drive);
+    let absolute = rest.starts_with(is_sep);
+    let mut out: Vec<&str> = Vec::new();
+    for part in rest.split(is_sep) {
+        match part {
+            "" | "." => {}
+            ".." if out.last().is_some_and(|l| *l != "..") => {
+                out.pop();
+            }
+            ".." if absolute => {}
+            other => out.push(other),
+        }
+    }
+    let mut path = out.join(&sep.to_string());
+    if absolute {
+        path.insert(0, sep);
+    } else if path.is_empty() {
+        path.push('.');
+    }
+    if rest.ends_with(is_sep) && !path.ends_with(sep) {
+        path.push(sep);
+    }
+    format!("{prefix}{path}")
+}
+
 fn join(base: &str, name: &str) -> String {
-    text(&Path::new(base).join(name))
+    node_join(&[base, name])
 }
 
 /// `topicsHome` of `services/daemon-state.ts`.
@@ -84,7 +121,7 @@ pub fn resolve_state_dir(fallback: &str, repo_root: &str, home: &str, env: &Env,
     if std::fs::create_dir_all(&target).is_ok() && writable(&target) {
         return Ok(target);
     }
-    let own = text(&PathBuf::from(home).join(".topics").join("app-data"));
+    let own = node_join(&[home, ".topics", "app-data"]);
     // Last resort: the path is answered anyway, the caller's write says why.
     let _ = std::fs::create_dir_all(&own);
     Ok(own)

@@ -82,6 +82,11 @@ ma non modificare né eseguire. Descrivi cosa faresti e lascia decidere all'uten
     if tool != "bash" {
         return ToolDecision::Allow;
     }
+    // The guards below read POSIX paths only: on Windows they could not tell
+    // what a command removes, so no command passes.
+    if cfg!(windows) {
+        return deny("Refused: the command guards are not available on Windows yet.".into());
+    }
     // `String(input.command ?? "")` throws on some objects: nothing runs then.
     let Some(command) = js::string(input.get("command")) else { return deny("invalid bash command".into()) };
     // Not an autonomy matter: these kill or move what is not ours, at every level.
