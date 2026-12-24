@@ -127,11 +127,16 @@ jobs:
         if: matrix.part == 'without-bun' && !cancelled()
         run: |
           BIN="$PWD/bin/topics-server-rs"
+          dead=""
           for slice in s5 s6 s7 s8 s9 s10 s11 s12; do
             TOPICS_CONTRACT_SLICE=$slice TOPICS_CONTRACT_SERVER_CMD="[\"env\",\"TOPICS_RUST_SOLO=1\",\"$BIN\"]" \
               bun test ./tests/contract/slices.test.ts --timeout 30000 > "solo-$slice.log" 2>&1 || true
             echo "$slice $(grep -E '^ *[0-9]+ (pass|fail)$' "solo-$slice.log" | tr '\n' ' ')" | tee -a "$GITHUB_STEP_SUMMARY"
+            passed=$(grep -E '^ *[0-9]+ pass$' "solo-$slice.log" | awk '{print $1}' | tail -1)
+            [ "${passed:-0}" -gt 0 ] || dead="$dead $slice"
           done
+          # Red cases are the measure; a slice with none passed is a server that never answered.
+          if [ -n "$dead" ]; then echo "::error::no case passed in:$dead"; exit 1; fi
 
       - uses: actions/upload-artifact@v4
         if: matrix.part == 'without-bun' && !cancelled()
