@@ -28,5 +28,15 @@
       "3440": "elenco-messaggi-3440.jpg"
     },
     "reference": "messaggio-fissato-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/ScrollToBottom.tsx",
+    "widths": {
+      "375": "avviso-e-freccia-375.jpg",
+      "768": "avviso-e-freccia-768.jpg",
+      "1440": "avviso-e-freccia-1440.jpg",
+      "3440": "avviso-e-freccia-3440.jpg"
+    },
+    "reference": "avviso-before-375.jpg"
   }
 ]
