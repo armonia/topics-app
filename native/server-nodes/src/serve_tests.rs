@@ -122,18 +122,19 @@ impl Host for Fake {
     fn sweep_run_leftovers(&self, _: &str) -> Result<(), NotWired> {
         Ok(())
     }
-    fn worktrees_ready(&self) -> Result<(), NotWired> {
-        Err(NotWired("plan"))
+    fn worktree_summary(&self) -> Result<Value, NotWired> {
+        Err(NotWired("worktrees"))
     }
-    fn worktree_plan(&self, _: bool) -> Result<Option<Value>, NotWired> {
-        Err(NotWired("plan"))
+    fn worktree_entries(&self) -> Result<Value, NotWired> {
+        Err(NotWired("worktrees"))
+    }
+    fn worktree_plan(&self) -> Result<Option<Value>, NotWired> {
+        Err(NotWired("worktrees"))
     }
     fn worktree_gc(&self) -> Result<Result<Value, String>, NotWired> {
-        Err(NotWired("gc"))
+        Err(NotWired("worktrees"))
     }
-    fn worktree_root(&self) -> Result<(String, Option<f64>), NotWired> {
-        Err(NotWired("root"))
-    }
+    fn forget_worktree_summary(&self) {}
     fn settings(&self) -> Result<Map<String, Value>, NotWired> {
         Ok(Map::new())
     }
