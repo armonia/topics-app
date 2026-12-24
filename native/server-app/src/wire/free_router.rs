@@ -222,3 +222,30 @@ async fn chat(area: Arc<Area>, body: Option<Value>) -> Response {
     }
     response
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use topics_server_core::{rusqlite::Connection, SOLE_WRITER};
+    use topics_server_free_router::{FreeUsageStore, TokenUsage};
+
+    /// The single-threaded runtime: the write must not wait on its own thread.
+    #[tokio::test]
+    async fn the_usage_is_written_from_synchronous_code_and_read_back() {
+        let path = std::env::temp_dir().join(format!("app-free-router-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        Connection::open(&path)
+            .unwrap()
+            .execute_batch(
+                "CREATE TABLE free_router_usage (day TEXT NOT NULL, channel TEXT NOT NULL, requests INTEGER NOT NULL DEFAULT 0,
+                 prompt_tokens INTEGER NOT NULL DEFAULT 0, completion_tokens INTEGER NOT NULL DEFAULT 0,
+                 estimated_tokens INTEGER NOT NULL DEFAULT 0, neurons REAL NOT NULL DEFAULT 0, PRIMARY KEY (day, channel))",
+            )
+            .unwrap();
+        let store = SqlUsageStore::new(Ledger(Db::new(Some(path.clone()), [SOLE_WRITER.to_string()])));
+        store.record("c", Some(TokenUsage { prompt_tokens: 3.0, completion_tokens: 4.0 }), 0.0, "2026-01-01").unwrap();
+        let rows = store.rows("2026-01-01").unwrap();
+        assert_eq!((rows["c"].requests, rows["c"].prompt_tokens, rows["c"].completion_tokens), (1.0, 3.0, 4.0));
+        let _ = std::fs::remove_file(&path);
+    }
+}
