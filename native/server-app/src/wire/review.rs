@@ -6,10 +6,14 @@
 //! comment on the method says which answer it gives and why that one cannot
 //! destroy work or read as a success.
 //!
+//! Cards are read and written through [`Board`] (`TaskService` on the one
+//! writer), the landing columns through `server-landing` (`landing::records`).
+//!
 //! In the registry: [`ReviewHost`], [`ChecksGate`], [`Previews`], [`ChatWiring`]
 //! and [`PreviewTexts`]. Not there on purpose: `PrWaits` (no chat can be woken,
-//! so a wait would be accepted and never answered), `CiPhase`, `ReviewSweep` and
-//! the evidence services that write cards (no `TaskService`).
+//! so a wait would be accepted and never answered), `CiPhase` (no land and no
+//! dispatcher: a card entered in it would never leave) and `ReviewSweep` (no
+//! door to the delivery routes of `server-tasks-api`).
 //!
 //! No route: every route that reaches this crate is in the router of
 //! `server-tasks-api` (card land, preview, checks) or `server-chat-api`
@@ -42,9 +46,16 @@ use topics_server_review::ports::ci;
 use topics_server_review::ports::evidence as ev;
 use topics_server_review::ports::preview as pv;
 use topics_server_system_around::integrations::retry_ceiling::{self, RetryColumns, RetryRecord};
+use topics_server_shared::server::low_priority;
+use topics_server_shared::services::{image_shape, red_bounce, rework_notes};
+use topics_server_shared::shared::{ask_class, error_text, gate_slowdown, media_kind, person_copy, test_time_slack};
+use topics_server_tasks::ports::Clock;
 use topics_server_tasks::pure::{board_contract, board_questions, comment_author};
+use topics_server_tasks::side::misc::dedupe;
+use topics_server_tasks::{AddCommentArgs, CreateTaskInput, ReviewDecisionArgs, Task, TaskError, TaskService, UpdateArgs};
 
-use super::landing::{BoundedRunner, LandingDesk};
+use super::landing::{records, BoundedRunner, LandingDesk};
+use super::tasks::Board;
 use crate::App;
 
 pub(crate) type Previews = preview_api::PreviewManager<ReviewHost>;
@@ -89,6 +100,39 @@ fn claimed_pids(services: &crate::Registry) -> Option<ClaimedPids> {
     Some(ClaimedPids(Arc::new(move || commands.list_running_script_pids())))
 }
 
+/// One write on the board's writer, for a synchronous port on any thread of the
+/// runtime. Refused while this thread holds that writer: it would wait forever.
+pub(super) fn on_board<T: Send + 'static>(
+    board: Arc<Board>,
+    change: impl FnOnce(&TaskService) -> topics_server_tasks::Result<T> + Send + 'static,
+) -> Result<T, String> {
+    if Board::writing() {
+        return Err("the board's writer is already held by this thread".into());
+    }
+    let runtime = tokio::runtime::Handle::try_current().map_err(|e| e.to_string())?;
+    std::thread::scope(|scope| {
+        scope
+            .spawn(move || {
+                let _inside = runtime.enter();
+                board.write(change).map_err(|e| e.to_string())
+            })
+            .join()
+            .map_err(|_| "the write stopped".to_string())?
+    })
+}
+
+/// The `task:updated` frame of a card.
+pub(super) fn updated_frame(task: &Task) -> Value {
+    json!({ "type": "task:updated", "projectId": task.project_id, "task": task })
+}
+
+/// A shape of one module as the shape of another: same field names in JSON.
+macro_rules! reshape {
+    ($value:expr) => {
+        serde_json::to_value($value).and_then(serde_json::from_value).map_err(|e| e.to_string())
+    };
+}
+
 /// Every port of `server-review`. Cheap to clone.
 #[derive(Clone)]
 pub(crate) struct ReviewHost(Arc<Inner>);
@@ -99,11 +143,12 @@ struct Inner {
     ctx: Ctx,
     root: PathBuf,
     runs: Mutex<Vec<Arc<cp::FreezableRun>>>,
+    stale_checks: checks_api::StaleChecksNoter,
 }
 
 impl ReviewHost {
     fn new(app: &Arc<App>) -> Self {
-        Self(Arc::new(Inner { app: Arc::downgrade(app), ctx: app.ctx.clone(), root: app.root.clone(), runs: Mutex::default() }))
+        Self(Arc::new(Inner { app: Arc::downgrade(app), ctx: app.ctx.clone(), root: app.root.clone(), runs: Mutex::default(), stale_checks: Default::default() }))
     }
 
     fn find<T: std::any::Any + Send + Sync>(&self) -> Option<Arc<T>> {
@@ -116,6 +161,57 @@ impl ReviewHost {
 
     fn db(&self) -> &Db {
         &self.0.ctx.db
+    }
+
+    fn board(&self) -> Result<Arc<Board>, String> {
+        self.find::<Board>().ok_or_else(|| not_wired("server-tasks::TaskService (no board)"))
+    }
+
+    /// One write of the board, from a synchronous port.
+    fn change<T: Send + 'static>(&self, change: impl FnOnce(&TaskService) -> topics_server_tasks::Result<T> + Send + 'static) -> Result<T, String> {
+        on_board(self.board()?, change)
+    }
+
+    /// One write of the board, from an async port.
+    async fn write_card<T: Send + 'static>(&self, change: impl FnOnce(&TaskService) -> topics_server_tasks::Result<T> + Send + 'static) -> Result<T, String> {
+        let board = self.board()?;
+        tokio::task::spawn_blocking(move || board.write(change).map_err(|e| e.to_string())).await.map_err(|e| e.to_string())?
+    }
+
+    /// A function of `server-landing` on a card, from an async port.
+    async fn landing<T: Send + 'static>(&self, ask: impl FnOnce(&Arc<Board>) -> Result<T, String> + Send + 'static) -> Result<T, String> {
+        let board = self.board()?;
+        tokio::task::spawn_blocking(move || ask(&board)).await.map_err(|e| e.to_string())?
+    }
+
+    async fn read_card<T: Send + 'static>(&self, ask: impl FnOnce(&TaskService) -> topics_server_tasks::Result<T> + Send + 'static) -> Result<T, String> {
+        let board = self.board()?;
+        tokio::task::spawn_blocking(move || board.read(ask).map_err(|e| e.to_string())).await.map_err(|e| e.to_string())?
+    }
+
+    /// A raw write on a card from a port that may run inside a write of the
+    /// board: then it lands after it.
+    fn sql_on_card(&self, what: &'static str, change: impl FnOnce(&Connection) -> rusqlite::Result<()> + Send + 'static) -> Result<(), String> {
+        let board = self.board()?;
+        if Board::writing() {
+            board.later(what, move |db| {
+                if let Err(error) = change(db) {
+                    eprintln!("[review] {what}: {error}");
+                }
+            });
+            return Ok(());
+        }
+        on_board(board, move |svc| change(svc.db).map_err(TaskError::from))
+    }
+
+    /// Sends the card as it is now to the boards that have it open.
+    fn tell(&self, task_id: &str) {
+        let Ok(board) = self.board() else { return eprintln!("[review] announce {task_id}: {}", not_wired("server-tasks::TaskService::get")) };
+        match board.read(|svc| svc.get(task_id, None)) {
+            Ok(Some(found)) => self.0.ctx.events.publish(updated_frame(&found.task)),
+            Ok(None) => {}
+            Err(error) => eprintln!("[review] announce {task_id}: {error}"),
+        }
     }
 
     /// Asks the landing desk on a blocking thread: its answers run git and `gh`.
@@ -228,14 +324,17 @@ impl cp::CheckWords for ReviewHost {
         Vec::new()
     }
     fn delivery_stopped_note(&self) -> String {
-        not_wired("server-shared::services::rework_notes (DELIVERY_STOPPED_NOTE)")
+        rework_notes::DELIVERY_STOPPED_NOTE.to_string()
     }
-    /// Never words that read as green.
-    fn checks_summary_green(&self, _skipped: &[(String, String)]) -> String {
-        not_wired("server-shared::shared::person_copy (checksSummaryGreen)")
+    fn checks_summary_green(&self, skipped: &[(String, String)]) -> String {
+        let skipped: Vec<_> = skipped
+            .iter()
+            .map(|(name, why)| if why.is_empty() { person_copy::Skipped::Name(name) } else { person_copy::Skipped::Why { name, why } })
+            .collect();
+        person_copy::checks_summary_green(&skipped)
     }
-    fn stale_checks_note(&self, _measured: bool) -> String {
-        not_wired("server-shared::shared::person_copy (staleChecksNote)")
+    fn stale_checks_note(&self, measured: bool) -> String {
+        person_copy::stale_checks_note(measured)
     }
 }
 
@@ -260,9 +359,8 @@ impl cp::Processes for ReviewHost {
     fn kill_tree_and_group(&self, pid: u32) -> cp::BoxFuture<()> {
         Box::pin(topics_server_fleet::processes::tree::kill_process_tree(pid, KILL_GRACE, true))
     }
-    /// `server-shared::server::low_priority` is empty: the command runs at normal priority.
     fn low_priority_argv(&self, argv: Vec<String>) -> Vec<String> {
-        argv
+        low_priority::low_priority_argv(&argv, low_priority::platform(), low_priority::knobs())
     }
     fn pinned_bun_path(&self, cwd: &Path, base_path: Option<&str>) -> (Option<String>, Option<String>) {
         let pinned = topics_server_system_around::processes::probes::pinned_bun_path(&cwd.to_string_lossy(), base_path, &self.0.root.to_string_lossy());
@@ -315,16 +413,14 @@ impl cp::SlotLines for ReviewHost {
     fn find_slot_reacquired(&self, text: &str, run: &str) -> Option<usize> {
         topics_server_capacity::queues::slot_acquired::find_slot_reacquired(text, run).map(|end| byte_at(text, end))
     }
-    /// Not wired: `server-shared::shared::gate_slowdown` is empty.
-    fn parse_gate_slowdown(&self, _text: &str) -> Option<f64> {
-        None
+    fn parse_gate_slowdown(&self, text: &str) -> Option<f64> {
+        gate_slowdown::parse_gate_slowdown(text)
     }
-    /// Not wired: `server-shared::shared::test_time_slack`. 1: no deadline is stretched.
-    fn time_slack(&self, _load: f64, _cores: usize, _forced: Option<&str>) -> f64 {
-        1.0
+    fn time_slack(&self, load: f64, cores: usize, forced: Option<&str>) -> f64 {
+        test_time_slack::time_slack(load, cores as f64, forced)
     }
-    fn time_slack_note(&self, _slack: f64, _load: f64, _cores: usize) -> String {
-        not_wired("server-shared::shared::test_time_slack")
+    fn time_slack_note(&self, slack: f64, load: f64, cores: usize) -> String {
+        test_time_slack::time_slack_note(slack, load, cores as f64)
     }
 }
 
@@ -368,11 +464,20 @@ impl cp::ServerLog for ReviewHost {
 }
 
 impl cp::ChecksLights for ReviewHost {
-    fn clear_stale(&self, _is_live: &dyn Fn(&str) -> bool) -> Result<Vec<String>, String> {
-        refuse("server-tasks::TaskService::clear_stale_checks_runs")
+    fn clear_stale(&self, is_live: &dyn Fn(&str) -> bool) -> Result<Vec<String>, String> {
+        let running = self.read_now(|db| {
+            db.prepare("SELECT id FROM tasks WHERE checks_state = 'running'")?.query_map([], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()
+        })?;
+        // `is_live` cannot travel to the writer: only what it rejected here may
+        // be switched off there, so a run that starts in between stays lit.
+        let dead: Vec<String> = running.into_iter().filter(|id| !is_live(id)).collect();
+        if dead.is_empty() {
+            return Ok(dead);
+        }
+        self.change(move |svc| svc.clear_stale_checks_runs(&move |id| !dead.iter().any(|d| d == id)))
     }
     fn announce(&self, task_id: &str) {
-        eprintln!("[review] announce {task_id}: {}", not_wired("server-tasks::TaskService::get"));
+        self.tell(task_id);
     }
     fn resume(&self, task_id: &str) {
         eprintln!("[review] resume {task_id}: {}", not_wired("server-tasks-api::settleDelivery"));
@@ -403,11 +508,12 @@ impl cp::BounceDesk for ReviewHost {
             .unwrap_or("owner")
             .to_string()
     }
-    fn add_service_comment(&self, _task_id: &str, _content: &str) -> Result<(), String> {
-        refuse("server-tasks::TaskService::add_comment")
+    fn add_service_comment(&self, task_id: &str, content: &str) -> Result<(), String> {
+        let args = AddCommentArgs { task_id: task_id.into(), author: "system".into(), content: content.into(), kind: Some("service".into()), ..Default::default() };
+        self.change(move |svc| svc.add_comment(&args).map(drop))
     }
-    fn clear_land_intent(&self, _task_id: &str) -> Result<(), String> {
-        refuse("server-tasks: no writer of tasks.land_intent for server-landing::Records::set_land_intent")
+    fn clear_land_intent(&self, task_id: &str) -> Result<(), String> {
+        records::set_land_intent(&self.board()?, task_id, None, false).map(drop)
     }
 }
 
@@ -437,7 +543,7 @@ impl cp::ReviewDesk for ReviewHost {
         Box::pin(async { refuse("server-tasks-api::runChecksGate") })
     }
     fn capture_delivery(&self, _task_id: &str) -> cp::BoxFuture<Result<(), String>> {
-        Box::pin(async { refuse("server-tasks: no writer of the delivery for server-landing::capture_delivery") })
+        Box::pin(async { refuse("server-landing::capture_delivery (needs the branch and own-commit questions of server-worktrees)") })
     }
     fn node_measure(&self, _task_id: &str) -> cp::BoxFuture<Result<(), String>> {
         Box::pin(async { refuse("server-landing::NodeDeliveryMeter has no MeterPorts (nodes, tasks)") })
@@ -486,8 +592,13 @@ impl cp::ReviewDesk for ReviewHost {
             commit_ci_green(&RunnerSpawn(desk.runner().clone()), &found.repo_path, &commit).await
         })
     }
-    fn ask_person(&self, _task_id: &str, _project_id: &str, _question: &str) -> Result<(), String> {
-        refuse("server-tasks::TaskService::update")
+    fn ask_person(&self, task_id: &str, project_id: &str, question: &str) -> Result<(), String> {
+        let args: UpdateArgs = reshape!(json!({
+            "taskId": task_id, "actor": "human", "by": "system", "projectId": project_id, "patch": { "humanAsk": question },
+        }))?;
+        let asked = self.change(move |svc| svc.update(&args))?;
+        self.0.ctx.events.publish(updated_frame(&asked));
+        Ok(())
     }
     fn task(&self, task_id: &str) -> Option<cp::SweepTask> {
         self.read_now(|db| sweep_task(db, task_id)).unwrap_or_else(|e| {
@@ -496,10 +607,10 @@ impl cp::ReviewDesk for ReviewHost {
         })
     }
     fn broadcast_updated(&self, _project_id: &str, task_id: &str) {
-        eprintln!("[review] task:updated {task_id}: {}", not_wired("server-tasks::TaskService::get"));
+        self.tell(task_id);
     }
-    fn no_outcome_message(&self, _commit: &str, _tries: i64) -> String {
-        not_wired("server-shared::services::red_bounce (noOutcomeMessage)")
+    fn no_outcome_message(&self, commit: &str, tries: i64) -> String {
+        red_bounce::no_outcome_message(commit, usize::try_from(tries).unwrap_or(0))
     }
     fn remeasure(&self, task_id: &str) -> Result<Option<cp::RemeasureRecord>, String> {
         let found = self.read_now(|db| retry_ceiling::get(db, &REMEASURE_COLUMNS, task_id))?;
@@ -543,10 +654,9 @@ impl ci::Contract for ReviewHost {
     }
 }
 
-/// `server-shared::server::low_priority` is empty: normal priority.
 impl ci::Priority for ReviewHost {
     fn low(&self, argv: &[String]) -> Vec<String> {
-        argv.to_vec()
+        low_priority::low_priority_argv(argv, low_priority::platform(), low_priority::knobs())
     }
 }
 
@@ -578,51 +688,86 @@ impl ci::Pictures for ReviewHost {
     });
 }
 
-const TASKS: &str = "server-tasks::TaskService";
+impl ReviewHost {
+    /// The columns `routes/tasks-ci-phase.ts` writes with its own SQL.
+    async fn card_sql(&self, sql: &'static str, values: Vec<Option<String>>) -> ci::Got<()> {
+        self.write_card(move |svc| svc.db.execute(sql, rusqlite::params_from_iter(values)).map(drop).map_err(TaskError::from)).await
+    }
+}
 
 impl ci::Board for ReviewHost {
-    asynk!(fn get<'a, 'b>(&'z self, _task_id: &'a str, _project_id: Option<&'b str>) -> ci::Got<Option<ci::Card>> {
-        refuse(&format!("{TASKS}::get"))
+    asynk!(fn get<'a, 'b>(&'z self, task_id: &'a str, project_id: Option<&'b str>) -> ci::Got<Option<ci::Card>> {
+        let (id, project) = (task_id.to_string(), project_id.map(str::to_string));
+        let Some(found) = self.read_card(move |svc| svc.get(&id, project.as_deref())).await? else { return Ok(None) };
+        let comments = found.comments.iter().map(serde_json::to_value).collect::<Result<_, _>>().map_err(|e| e.to_string())?;
+        Ok(Some(ci::Card { task: reshape!(found.task)?, comments }))
     });
-    asynk!(fn add_comment<>(&'z self, _comment: ci::NewComment) -> ci::Got<()> {
-        refuse(&format!("{TASKS}::add_comment"))
+    asynk!(fn add_comment<>(&'z self, comment: ci::NewComment) -> ci::Got<()> {
+        let args: AddCommentArgs = reshape!(comment)?;
+        self.write_card(move |svc| svc.add_comment(&args).map(drop)).await
     });
-    asynk!(fn update<>(&'z self, _update: ci::TaskUpdate) -> ci::Got<ci::Task> {
-        refuse(&format!("{TASKS}::update"))
+    asynk!(fn update<>(&'z self, update: ci::TaskUpdate) -> ci::Got<ci::Task> {
+        let args: UpdateArgs = reshape!(update)?;
+        reshape!(self.write_card(move |svc| svc.update(&args)).await?)
     });
-    asynk!(fn set_land_intent<'a, 'b>(&'z self, _task_id: &'a str, _who: Option<&'b str>, _in_ci: bool) -> ci::Got<ci::Task> {
-        refuse("server-tasks: no writer of tasks.land_intent for server-landing::Records::set_land_intent")
+    asynk!(fn set_land_intent<'a, 'b>(&'z self, task_id: &'a str, who: Option<&'b str>, in_ci: bool) -> ci::Got<ci::Task> {
+        let (id, who) = (task_id.to_string(), who.map(str::to_string));
+        reshape!(self.landing(move |board| records::set_land_intent(board, &id, who.as_deref(), in_ci)).await?)
     });
-    asynk!(fn review_decision<'a, 'b, 'c, 'd>(&'z self, _task_id: &'a str, _decision: &'b str, _comment: Option<&'c str>, _project_id: &'d str) -> ci::Got<ci::Task> {
-        refuse("server-tasks-api::review")
+    asynk!(fn review_decision<'a, 'b, 'c, 'd>(&'z self, task_id: &'a str, decision: &'b str, comment: Option<&'c str>, project_id: &'d str) -> ci::Got<ci::Task> {
+        let args = ReviewDecisionArgs {
+            task_id: task_id.into(),
+            by: "system".into(),
+            decision: decision.into(),
+            comment: comment.map(str::to_string),
+            project_id: Some(project_id.into()),
+            ..Default::default()
+        };
+        reshape!(self.write_card(move |svc| svc.review_decision(&args)).await?)
     });
-    asynk!(fn settings<'a>(&'z self, _project_id: &'a str) -> ci::Got<ci::BoardSettings> {
-        refuse(&format!("{TASKS}::get_board_settings"))
+    asynk!(fn settings<'a>(&'z self, project_id: &'a str) -> ci::Got<ci::BoardSettings> {
+        let project = project_id.to_string();
+        reshape!(self.read_card(move |svc| svc.get_board_settings(&project)).await?)
     });
     asynk!(fn rules<'a>(&'z self, project_id: &'a str) -> ci::Got<ci::WorkflowRules> {
         let project = project_id.to_string();
         let rules = self.read(move |db| Ok(topics_server_tasks::side::cards::workflow::read_workflow_rules(db, &project))).await?;
-        let rules = rules.map_err(|e| e.to_string())?;
-        let value = serde_json::to_value(rules).map_err(|e| e.to_string())?;
-        serde_json::from_value(value).map_err(|e| e.to_string())
+        reshape!(rules.map_err(|e| e.to_string())?)
     });
-    asynk!(fn create<>(&'z self, _task: ci::NewTask) -> ci::Got<ci::Task> {
-        refuse(&format!("{TASKS}::create"))
+    asynk!(fn create<>(&'z self, task: ci::NewTask) -> ci::Got<ci::Task> {
+        let input: CreateTaskInput = reshape!(task)?;
+        reshape!(self.write_card(move |svc| svc.create(&input)).await?)
     });
-    asynk!(fn merged_into_twin<'a, 'b, 'c, 'd, 'e>(&'z self, _project_id: &'a str, _text: &'b str, _description: &'c str, _created_by: &'d str, _fingerprint: &'e str) -> ci::Got<bool> {
-        refuse(&format!("{TASKS}::find_open_twin (gateAutomationCard)"))
+    asynk!(fn merged_into_twin<'a, 'b, 'c, 'd, 'e>(&'z self, project_id: &'a str, text: &'b str, description: &'c str, created_by: &'d str, fingerprint: &'e str) -> ci::Got<bool> {
+        let request = dedupe::AutomationCardRequest {
+            project_id: project_id.into(),
+            text: text.into(),
+            description: Some(description.into()),
+            created_by: created_by.into(),
+            fingerprint: Some(fingerprint.into()),
+            ..Default::default()
+        };
+        self.write_card(move |svc| {
+            let verdict = dedupe::gate_automation_card(svc, &request, topics_server_core::js::now_ms(), &dedupe::GateEnv::from_env())?;
+            Ok(matches!(verdict, dedupe::AutomationVerdict::Merged { .. }))
+        })
+        .await
     });
-    asynk!(fn set_wait<'a, 'b, 'c>(&'z self, _task_id: &'a str, _reason: &'b str, _since: &'c str) -> ci::Got<()> {
-        refuse(&format!("{TASKS}::defer_for_wait"))
+    asynk!(fn set_wait<'a, 'b, 'c>(&'z self, task_id: &'a str, reason: &'b str, since: &'c str) -> ci::Got<()> {
+        let sql = "UPDATE tasks SET wait_reason = ?, wait_since = ?, wait_streak = 0 WHERE id = ?";
+        self.card_sql(sql, vec![Some(reason.into()), Some(since.into()), Some(task_id.into())]).await
     });
-    asynk!(fn clear_wait_and_checks<'a>(&'z self, _task_id: &'a str) -> ci::Got<()> {
-        refuse(&format!("{TASKS}::clear_checks_commit"))
+    asynk!(fn clear_wait_and_checks<'a>(&'z self, task_id: &'a str) -> ci::Got<()> {
+        let sql = "UPDATE tasks SET wait_reason = NULL, wait_since = NULL, wait_streak = 0, checks_state = NULL, checks_commit = NULL WHERE id = ?";
+        self.card_sql(sql, vec![Some(task_id.into())]).await
     });
-    asynk!(fn write_ci_after<'a, 'b>(&'z self, _task_id: &'a str, _mark: Option<&'b str>) -> ci::Got<()> {
-        refuse("server-tasks: no writer of tasks.ci_after")
+    asynk!(fn write_ci_after<'a, 'b>(&'z self, task_id: &'a str, mark: Option<&'b str>) -> ci::Got<()> {
+        let sql = "UPDATE tasks SET ci_after = ? WHERE id = ?";
+        self.card_sql(sql, vec![mark.map(str::to_string), Some(task_id.into())]).await
     });
-    asynk!(fn leave_ci_stage<'a>(&'z self, _task_id: &'a str) -> ci::Got<()> {
-        refuse("server-tasks: no writer of tasks.stage")
+    asynk!(fn leave_ci_stage<'a>(&'z self, task_id: &'a str) -> ci::Got<()> {
+        let sql = "UPDATE tasks SET stage = NULL WHERE id = ? AND stage = 'ci'";
+        self.card_sql(sql, vec![Some(task_id.into())]).await
     });
 }
 
@@ -689,8 +834,14 @@ impl ci::Rounds for ReviewHost {
     fn scheduled_review_cmd(&self, _commit: &str) -> String {
         "echo 'not wired: server-metering::review (scheduledReviewCmd)' >&2; exit 97".to_string()
     }
-    asynk!(fn note_stale_checks<'a, 'b, 'c>(&'z self, task_id: &'a str, _checks_commit: Option<&'b str>, _delivery_commit: &'c str) -> () {
-        eprintln!("[review] stale checks note for {task_id}: {}", not_wired("server-tasks::TaskService::add_comment"));
+    asynk!(fn note_stale_checks<'a, 'b, 'c>(&'z self, task_id: &'a str, checks_commit: Option<&'b str>, delivery_commit: &'c str) -> () {
+        self.0.stale_checks.note(self, task_id, checks_commit, delivery_commit, |content| {
+            let added = cp::BounceDesk::add_service_comment(self, task_id, content);
+            if let Err(error) = &added {
+                eprintln!("[review] stale checks note for {task_id}: {error}");
+            }
+            added
+        });
     });
 }
 
@@ -724,7 +875,10 @@ impl ci::LandingPath for ReviewHost {
         STALL_MINUTES
     }
     asynk!(fn record<'a, 'b>(&'z self, task_id: &'a str, event: &'b str) -> () {
-        eprintln!("[review] landing path {task_id} {event}: {}", not_wired("server-tasks: no writer of activity_log for server-landing::record_path_event"));
+        let (id, event) = (task_id.to_string(), event.to_string());
+        if let Err(error) = self.landing(move |board| records::path_mark(board, &id, &event)).await {
+            eprintln!("[review] landing path of {task_id}: {error}");
+        }
     });
     asynk!(fn stalled<'a>(&'z self, now_ms: i64, queued: &'a [(String, String)]) -> ci::Got<Vec<ci::StalledCard>> {
         let queued = queued.to_vec();
@@ -802,7 +956,10 @@ impl ci::Lands for ReviewHost {
         json!({ "error": not_wired(ENQUEUE) })
     });
     asynk!(fn mark_land_pending<'a>(&'z self, task_id: &'a str) -> () {
-        eprintln!("[review] land pending {task_id}: {}", not_wired("server-tasks: no writer of tasks.landing_state for server-landing::Records::record_landing_state"));
+        let id = task_id.to_string();
+        if let Err(error) = self.write_card(move |svc| svc.record_landing_state(&id, "unlanded", &svc.ports.now(), false)).await {
+            eprintln!("[review] land pending {task_id}: {error}");
+        }
     });
     asynk!(fn when_landed<'a>(&'z self, task_id: &'a str) -> Option<ci::Got<Value>> {
         let task_id = task_id.to_string();
@@ -907,34 +1064,30 @@ impl ev::CommentAuthors for ReviewHost {
     }
 }
 
-/// `server-shared::shared::media_kind` is empty. Every path is taken for a
-/// person's own picture, so that an existing one is never photographed over.
 impl ev::MediaPaths for ReviewHost {
-    fn is_delivery_sheet(&self, _path: &str) -> bool {
-        false
+    fn is_delivery_sheet(&self, path: &str) -> bool {
+        media_kind::is_delivery_sheet_path(Some(path))
     }
-    fn is_auto_captured(&self, _path: &str) -> bool {
-        false
+    fn is_auto_captured(&self, path: &str) -> bool {
+        media_kind::is_auto_captured_preview(Some(path))
     }
-    fn is_previewable(&self, _path: &str) -> bool {
-        true
+    fn is_previewable(&self, path: &str) -> bool {
+        media_kind::is_previewable_path(Some(path))
     }
 }
 
 impl ev::AskClasses for ReviewHost {
-    /// Not wired: `server-shared::shared::ask_class` is empty. No class is recognised.
-    fn parse(&self, _raw: Option<&str>) -> Option<String> {
-        None
+    fn parse(&self, raw: Option<&str>) -> Option<String> {
+        ask_class::parse_ask_class(&Value::from(raw?)).map(str::to_string)
     }
-    /// Every class needs a person while the table is missing.
-    fn needs_person(&self, _class: &str) -> Option<bool> {
-        Some(true)
+    fn needs_person(&self, class: &str) -> Option<bool> {
+        ask_class::ask_class_needs_person(class)
     }
     fn system_class(&self) -> String {
-        not_wired("server-shared::shared::ask_class")
+        ask_class::SYSTEM_ASK_CLASS.to_string()
     }
     fn person_classes(&self) -> Vec<String> {
-        Vec::new()
+        ask_class::PERSON_ASK_CLASSES.iter().map(|c| c.to_string()).collect()
     }
     fn block_asks_person(&self, text: &str) -> Option<bool> {
         board_questions::parse_question_block(text).map(|q| board_questions::question_asks_human(Some(&q.options)))
@@ -993,9 +1146,8 @@ impl ev::TaskCards for ReviewHost {
     fn file_exists(&self, path: &str) -> bool {
         Path::new(path).exists()
     }
-    /// Not wired: `server-shared::services::image_shape` is empty.
-    fn image_shape(&self, _path: &str) -> Option<ev::ImageShape> {
-        None
+    fn image_shape(&self, path: &str) -> Option<ev::ImageShape> {
+        image_shape::image_shape(path).map(|s| ev::ImageShape { width: s.width, height: s.height, ratio: s.ratio })
     }
     fn card_max_ratio(&self) -> f64 {
         // `PREVIEW_CARD_MAX_RATIO` of `shared/board-base.ts`; `server-tasks` keeps its copy private.
@@ -1005,13 +1157,29 @@ impl ev::TaskCards for ReviewHost {
     fn last_word_of_thread(&self, _db: &Connection, _task_id: &str) -> Option<String> {
         None
     }
-    fn review_note(&self, _task_id: &str, _content: &str) -> ev::PortResult<()> {
-        refuse("server-tasks::TaskService::add_comment")
+    /// `reviewNote` of `services/tasks/shared-core.ts`: a raw row, so that it
+    /// wakes nobody, and the same words only once on a card.
+    fn review_note(&self, task_id: &str, content: &str) -> ev::PortResult<()> {
+        let board = self.board()?;
+        let (id, content, note, at) = (task_id.to_string(), content.to_string(), board.uuid(), board.now());
+        self.sql_on_card("review note", move |db| {
+            let said = db
+                .query_row("SELECT 1 FROM task_comments WHERE task_id = ? AND kind = 'review-note' AND content = ? LIMIT 1", [&id, &content], |_| Ok(()))
+                .optional()?;
+            if said.is_none() {
+                db.execute(
+                    "INSERT INTO task_comments (id, task_id, author, content, mentions, media, kind, created_at) VALUES (?, ?, 'system', ?, NULL, NULL, 'review-note', ?)",
+                    [&note, &id, &content, &at],
+                )?;
+                db.execute("UPDATE tasks SET updated_at = ? WHERE id = ?", [&at, &id])?;
+            }
+            Ok(())
+        })
     }
-    fn duplicate_preview_note(&self, _other_title: &str) -> String {
-        not_wired("server-shared::shared::person_copy (duplicatePreviewNote)")
+    fn duplicate_preview_note(&self, other_title: &str) -> String {
+        person_copy::duplicate_preview_note(other_title)
     }
-    /// No sheet is drawn while nobody can write it as the card's preview.
+    /// No sheet is drawn while its summary cannot be read (`last_word_of_thread`).
     fn draws_sheets(&self) -> bool {
         false
     }
@@ -1035,18 +1203,21 @@ impl ev::TaskCards for ReviewHost {
         }
         Ok(sheet::write_sheet(&self.0.ctx.data_dir, task_id, svg).map(|path| path.to_string_lossy().into_owned()))
     }
-    fn set_sheet_preview(&self, _task_id: &str, _path: &str) -> ev::PortResult<()> {
-        refuse("server-tasks: no writer of tasks.preview_image")
+    fn set_sheet_preview(&self, task_id: &str, path: &str) -> ev::PortResult<()> {
+        let (id, path, at) = (task_id.to_string(), path.to_string(), self.board()?.now());
+        self.sql_on_card("sheet preview", move |db| db.execute("UPDATE tasks SET preview_image = ?, updated_at = ? WHERE id = ?", [&path, &at, &id]).map(drop))
     }
-    fn set_promoted_preview(&self, _task_id: &str, _path: &str) -> ev::PortResult<()> {
-        refuse("server-tasks: no writer of tasks.preview_image")
+    fn set_promoted_preview(&self, task_id: &str, path: &str) -> ev::PortResult<()> {
+        let (id, path, at) = (task_id.to_string(), path.to_string(), self.board()?.now());
+        self.sql_on_card("promoted preview", move |db| {
+            db.execute("UPDATE tasks SET preview_image = ?, preview_retired_at = NULL, preview_retired_reason = NULL, updated_at = ? WHERE id = ?", [&path, &at, &id]).map(drop)
+        })
     }
 }
 
 impl ev::ChatTexts for ReviewHost {
-    /// Not wired: `server-shared::shared::error_text` is empty. The stored text as it is.
     fn readable_error_text(&self, raw: &str) -> String {
-        raw.to_string()
+        error_text::readable_error_text(raw)
     }
     fn readable_answers(&self, raw: &str) -> String {
         topics_server_chat::resume::shared_open_questions::readable_answers(raw)
@@ -1068,8 +1239,9 @@ impl ev::ChannelBridge for ReviewHost {
         let rows = topics_server_agents::channels::card_threads(&db, card_id);
         rows.as_array().map(|rows| rows.iter().filter_map(|row| serde_json::from_value(row.clone()).ok()).collect()).unwrap_or_default()
     }
-    async fn link_card_topic(&self, _card_id: &str, _topic_id: &str) -> ev::PortResult<()> {
-        refuse("server-tasks: no writer of tasks.channel_topic_id")
+    async fn link_card_topic(&self, card_id: &str, topic_id: &str) -> ev::PortResult<()> {
+        let sql = "UPDATE tasks SET channel_topic_id = ? WHERE id = ? AND channel_topic_id IS NULL";
+        self.card_sql(sql, vec![Some(topic_id.into()), Some(card_id.into())]).await
     }
 }
 
@@ -1282,13 +1454,9 @@ impl pv::PreviewHost for ReviewHost {
     async fn touches_interface(&self, wt: &preview_api::PreviewWorktree) -> pv::HostResult<bool> {
         Ok(preview_api::worktree_touches_interface(self, &wt.abs_path, "main").await)
     }
-    /// A card gets no server: its address could not be written on it. A chat
-    /// gets the command of `TOPICS_PREVIEW_CMD`; a `package.json` script needs
-    /// the project scripts, which no crate has.
-    fn resolve_command(&self, source_id: &str, wt: &preview_api::PreviewWorktree) -> pv::HostResult<Option<preview_api::PreviewCommand>> {
-        if !preview_api::is_chat_source(source_id) {
-            return host_refuse("server-tasks::TaskService::update (output_url of a card)");
-        }
+    /// The command of `TOPICS_PREVIEW_CMD`; a `package.json` script needs the
+    /// project scripts, which are not wired here.
+    fn resolve_command(&self, _source_id: &str, wt: &preview_api::PreviewWorktree) -> pv::HostResult<Option<preview_api::PreviewCommand>> {
         match preview_api::resolve_preview_command(&wt.abs_path, &|name| std::env::var(name).ok(), self) {
             Some(command) if command.cmd.is_empty() => host_refuse("server-shared::server::project_scripts::run_script_argv"),
             command => Ok(command),
@@ -1421,20 +1589,38 @@ impl pv::PreviewHost for ReviewHost {
     async fn current_output_url(&self, task_id: &str) -> pv::HostResult<Option<String>> {
         Ok(self.card_text(task_id, "output_url").await?)
     }
-    async fn set_output_url(&self, _task_id: &str, _url: Option<&str>) -> pv::HostResult<()> {
-        host_refuse("server-tasks::TaskService::update")
+    async fn set_output_url(&self, task_id: &str, url: Option<&str>) -> pv::HostResult<()> {
+        self.verifier_patch(task_id, json!({ "outputUrl": url })).await
     }
     async fn current_preview_image(&self, task_id: &str) -> pv::HostResult<Option<String>> {
         Ok(self.card_text(task_id, "preview_image").await?)
     }
-    async fn set_preview_image(&self, _task_id: &str, _path: &str) -> pv::HostResult<()> {
-        host_refuse("server-tasks::TaskService::update")
+    async fn set_preview_image(&self, task_id: &str, path: &str) -> pv::HostResult<()> {
+        self.verifier_patch(task_id, json!({ "previewImage": path })).await
     }
-    async fn retire_preview(&self, _task_id: &str, _reason: &str) -> pv::HostResult<()> {
-        host_refuse("server-tasks::TaskService (retirePreview)")
+    async fn retire_preview(&self, task_id: &str, reason: &str) -> pv::HostResult<()> {
+        let (id, reason) = (task_id.to_string(), reason.to_string());
+        match self.landing(move |board| records::retire_preview(board, &id, &reason).map(drop)).await {
+            Ok(()) => self.tell(task_id),
+            // Bun says it and goes on.
+            Err(error) => eprintln!("[preview] retirePreview {error}"),
+        }
+        Ok(())
     }
-    async fn add_review_note(&self, _task_id: &str, _note: preview_api::ReviewNote) -> pv::HostResult<()> {
-        host_refuse("server-tasks::TaskService::add_comment")
+    async fn add_review_note(&self, task_id: &str, note: preview_api::ReviewNote) -> pv::HostResult<()> {
+        let kind = match note.kind {
+            preview_api::NoteKind::ReviewNote => "review-note",
+            preview_api::NoteKind::Service => "service",
+        };
+        let args: AddCommentArgs = reshape!(json!({
+            "taskId": task_id, "author": "verifier", "content": note.content, "media": note.media, "kind": kind,
+            "replaces": (!note.replaces.is_empty()).then_some(note.replaces),
+        }))?;
+        match self.write_card(move |svc| svc.add_comment(&args).map(drop)).await {
+            Ok(()) => self.tell(task_id),
+            Err(error) => eprintln!("[preview] addReviewNote {error}"),
+        }
+        Ok(())
     }
     async fn post_chat_message(&self, _topic_id: &str, _content: &str, _media: &[String]) -> pv::HostResult<()> {
         host_refuse("server-prompt::thread::Thread::append_local_message (no Thread ports wired)")
@@ -1465,6 +1651,23 @@ impl pv::PreviewHost for ReviewHost {
 
     fn log(&self, message: &str, error: Option<&str>) {
         eprintln!("{message} {}", error.unwrap_or_default());
+    }
+}
+
+impl ReviewHost {
+    /// `setOutputUrl` and `setPreviewImage` of `boot/preview-delivery.ts`: the
+    /// verifier's patch. A card that is gone or refuses it is only logged.
+    async fn verifier_patch(&self, task_id: &str, patch: Value) -> pv::HostResult<()> {
+        let id = task_id.to_string();
+        let Some(found) = self.read_card(move |svc| svc.get(&id, None)).await? else { return Ok(()) };
+        let args: UpdateArgs = reshape!(json!({
+            "taskId": task_id, "actor": "agent", "by": "verifier", "projectId": found.task.project_id, "patch": patch,
+        }))?;
+        match self.write_card(move |svc| svc.update(&args)).await {
+            Ok(task) => self.0.ctx.events.publish(updated_frame(&task)),
+            Err(error) => eprintln!("[preview] card {task_id} not updated: {error}"),
+        }
+        Ok(())
     }
 }
 
@@ -1602,12 +1805,24 @@ pub fn router(_app: &Arc<App>) -> Router<Ctx> {
 }
 
 /// Said once at start: the watchers Bun arms for this area that stay off here.
-const NOT_ARMED: &str = "[review] not armed: pull request waits (not wired: server-attention::chat_wake); review sweep, auto-land sweep and the watch of main's CI (not wired: server-tasks::TaskService, server-landing::enqueueLand); stale checks lights (not wired: server-tasks::TaskService)";
+const NOT_ARMED: &str = "[review] not armed: pull request waits (not wired: server-attention::chat_wake); review sweep, auto-land sweep and the watch of main's CI (not wired: server-tasks-api::runChecksGate, server-landing::enqueueLand, server-dispatcher); periodic sweep of the checks lights (not wired: server-tasks-api::settleDelivery)";
 
 pub fn start(app: &Arc<App>) {
     static SAID: std::sync::Once = std::sync::Once::new();
     SAID.call_once(|| eprintln!("{NOT_ARMED}"));
+    clear_dead_lights(app);
     arm_orphan_sweep(app, ORPHAN_SWEEP_DELAY);
+}
+
+/// Bun's boot pass of `routes/tasks-checks-delivery.ts`: no run is alive yet, so
+/// every `running` light is a dead process's. Done before anything can start one.
+fn clear_dead_lights(app: &Arc<App>) {
+    let Some(board) = app.services.find::<Board>() else { return };
+    match on_board(board, |svc| svc.clear_stale_checks_runs(&|_| false)) {
+        Ok(off) if !off.is_empty() => println!("[checks] {} 'running' lights of a dead process switched off", off.len()),
+        Ok(_) => {}
+        Err(error) => eprintln!("[checks] boot pass on the 'running' lights failed: {error}"),
+    }
 }
 
 /// The boot sweep of the preview servers a dead server left behind. `None`: not armed.
@@ -1633,7 +1848,8 @@ mod tests {
     use std::sync::atomic::{AtomicU32, Ordering};
 
     use topics_server_review::ports::checks::{BounceDesk, ReviewDesk, SlotLines};
-    use topics_server_review::ports::ci::{Board, Chats, Git, Integration, Lands, RerunStore, Rounds};
+    use topics_server_review::ports::ci::{Board, Chats, Git, Integration, LandingPath, Lands, RerunStore, Rounds};
+    use topics_server_review::ports::evidence::{ChannelBridge, TaskCards};
     use topics_server_review::ports::preview::{PreviewHost, PreviewProcess};
 
     use super::*;
@@ -1729,17 +1945,12 @@ mod tests {
         let app = app(&folder);
         let host = host(&app);
         let said = |e: String| assert!(e.starts_with("not wired: server-"), "{e}");
-        said(Board::get(&*host, "t", None).await.unwrap_err());
-        said(Board::set_land_intent(&*host, "t", None, false).await.unwrap_err());
-        said(Board::leave_ci_stage(&*host, "t").await.unwrap_err());
         said(ReviewDesk::bounce_red(&*host, "p", "t").await.unwrap_err());
-        said(BounceDesk::clear_land_intent(&*host, "t").unwrap_err());
         said(Lands::try_auto_land(&*host, "p", "t").await.unwrap_err());
         // No land was ever queued: there is none to wait for and none to report.
         assert!(Lands::when_landed(&*host, "t").await.is_none());
         assert!(Lands::land_status(&*host, "t").await.is_none());
         said(Chats::wake(&*host, "w", "s", None).await.unwrap_err());
-        said(PreviewHost::set_output_url(&*host, "t", None).await.unwrap_err().0);
         said(PreviewHost::admit_chat_preview(&*host).await.unwrap_err().0);
         // Signatures without an error: the answer that leaves the work where it is.
         assert!(!Rounds::verdict(&*host, &Value::Null, &[], false).bounce);
@@ -1747,6 +1958,145 @@ mod tests {
         let measure = Integration::measure(&*host, "/repo", &[], &[]).await;
         assert_eq!(measure.verdict, "unmeasured");
         assert!(!ReviewDesk::github_ci_green(&*host, &cp::SweepTask::default()).await);
+    }
+
+    fn column(app: &Arc<App>, sql: &str) -> Option<String> {
+        let db = Connection::open(topics_server_db::database_file_path(&app.ctx.data_dir, false)).unwrap();
+        db.busy_timeout(Duration::from_secs(10)).unwrap();
+        db.query_row(sql, [], |r| r.get::<_, Option<String>>(0)).optional().unwrap().flatten()
+    }
+
+    const CARDS: &str = "INSERT INTO tasks (id, project_id, text, status, created_at, updated_at, checks_state, delivery_commit) VALUES
+        ('t1','p','one','review','x','x','running','abc1234567'), ('t2','p','two','review','x','x','running',NULL);";
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_cards_of_the_ci_phase_are_read_and_written_through_the_board() {
+        let folder = Folder::new("ci-board");
+        let app = app(&folder);
+        sql(&app, CARDS.into()).await;
+        let host = host(&app);
+        let h = &*host;
+
+        let card = Board::get(h, "t1", Some("p")).await.unwrap().expect("the card");
+        assert_eq!((card.task.id(), card.task.status()), ("t1", "review"));
+        assert!(Board::get(h, "nope", None).await.unwrap().is_none());
+
+        Board::add_comment(h, ci::NewComment::service("t1", "Fase CI: first").replacing(&["Fase CI:"])).await.unwrap();
+        Board::add_comment(h, ci::NewComment::service("t1", "Fase CI: second").replacing(&["Fase CI:"])).await.unwrap();
+        assert_eq!(column(&app, "SELECT group_concat(content) FROM task_comments WHERE task_id = 't1'").as_deref(), Some("Fase CI: second"));
+        assert_eq!(Board::get(h, "t1", None).await.unwrap().unwrap().comments[0]["content"], "Fase CI: second");
+
+        let intent = Board::set_land_intent(h, "t1", Some("human"), true).await.unwrap();
+        assert_eq!((intent.text("landIntent"), intent.text("stage")), (Some("human"), Some("ci")));
+        assert_eq!(column(&app, "SELECT land_intent_commit FROM tasks WHERE id = 't1'").as_deref(), Some("abc1234567"));
+        assert_eq!(column(&app, "SELECT title FROM activity_log WHERE category = 'landing-path' AND entity_id = 't1'").as_deref(), Some("entered"));
+        // A person's decision is not downgraded.
+        assert_eq!(Board::set_land_intent(h, "t1", Some("auto"), false).await.unwrap().text("landIntent"), Some("human"));
+        Board::leave_ci_stage(h, "t1").await.unwrap();
+        assert_eq!(column(&app, "SELECT stage FROM tasks WHERE id = 't1'"), None);
+        cp::BounceDesk::clear_land_intent(h, "t1").unwrap();
+        assert_eq!(column(&app, "SELECT land_intent FROM tasks WHERE id = 't1'"), None);
+        LandingPath::record(h, "t1", "ci_green").await;
+        assert_eq!(column(&app, "SELECT count(*) || '' FROM activity_log WHERE title = 'ci_green'").as_deref(), Some("1"));
+        Lands::mark_land_pending(h, "t1").await;
+        assert_eq!(column(&app, "SELECT landing_state FROM tasks WHERE id = 't1'").as_deref(), Some("unlanded"));
+
+        Board::set_wait(h, "t1", "red on main: unit", "2026-01-01T00:00:00.000Z").await.unwrap();
+        assert_eq!(column(&app, "SELECT wait_reason FROM tasks WHERE id = 't1'").as_deref(), Some("red on main: unit"));
+        Board::clear_wait_and_checks(h, "t1").await.unwrap();
+        assert_eq!(column(&app, "SELECT wait_reason || checks_state FROM tasks WHERE id = 't1'"), None);
+        Board::write_ci_after(h, "t1", Some("{}")).await.unwrap();
+        assert_eq!(column(&app, "SELECT ci_after FROM tasks WHERE id = 't1'").as_deref(), Some("{}"));
+
+        let update = ci::TaskUpdate {
+            task_id: "t1".into(),
+            actor: "human".into(),
+            by: "system".into(),
+            project_id: Some("p".into()),
+            patch: ci::TaskPatch { human_ask: Some("Which way?".into()), ..Default::default() },
+            status_reason: None,
+        };
+        assert_eq!(Board::update(h, update).await.unwrap().text("humanAsk"), Some("Which way?"));
+        assert!(!Board::settings(h, "p").await.unwrap().review_checks.iter().any(|c| c.cmd.is_empty()));
+        Board::rules(h, "p").await.unwrap();
+
+        let task = ci::NewTask {
+            fingerprint: "main-ci:p".into(),
+            project_id: "p".into(),
+            text: "main is red".into(),
+            status: "todo".into(),
+            created_by: "cron:main-ci".into(),
+            idempotency_key: "k".into(),
+            model: "auto".into(),
+            description: "the log".into(),
+            bar: "main is green".into(),
+        };
+        let made = Board::create(h, task).await.unwrap();
+        assert_eq!(made.status(), "todo");
+        assert!(Board::merged_into_twin(h, "p", "main is red", "again", "cron:main-ci", "main-ci:p").await.unwrap());
+        assert!(!Board::merged_into_twin(h, "p", "another thing", "", "cron:main-ci", "other").await.unwrap());
+
+        let done = Board::review_decision(h, "t2", "approve", None, "p").await.unwrap();
+        assert_eq!(done.status(), "done");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_lights_the_questions_and_the_notes_of_a_card_are_written() {
+        let folder = Folder::new("lights");
+        let app = app(&folder);
+        sql(&app, CARDS.into()).await;
+        let host = host(&app);
+        let h = &*host;
+
+        assert_eq!(cp::ChecksLights::clear_stale(h, &|id| id == "t1").unwrap(), ["t2"]);
+        assert_eq!(column(&app, "SELECT checks_state FROM tasks WHERE id = 't1'").as_deref(), Some("running"));
+        assert_eq!(column(&app, "SELECT checks_state FROM tasks WHERE id = 't2'"), None);
+        cp::ChecksLights::announce(h, "t2");
+
+        ReviewDesk::ask_person(h, "t1", "p", "Read the last line.").unwrap();
+        assert_eq!(column(&app, "SELECT human_ask FROM tasks WHERE id = 't1'").as_deref(), Some("Read the last line."));
+        cp::BounceDesk::add_service_comment(h, "t2", "held").unwrap();
+        assert_eq!(column(&app, "SELECT content FROM task_comments WHERE task_id = 't2'").as_deref(), Some("held"));
+
+        // Once per pair of commits.
+        Rounds::note_stale_checks(h, "t1", Some("old"), "new").await;
+        Rounds::note_stale_checks(h, "t1", Some("old"), "new").await;
+        assert_eq!(column(&app, "SELECT count(*) || '' FROM task_comments WHERE task_id = 't1'").as_deref(), Some("1"));
+
+        TaskCards::review_note(h, "t2", "two previews alike").unwrap();
+        TaskCards::review_note(h, "t2", "two previews alike").unwrap();
+        assert_eq!(column(&app, "SELECT count(*) || '' FROM task_comments WHERE task_id = 't2' AND kind = 'review-note'").as_deref(), Some("1"));
+        TaskCards::set_sheet_preview(h, "t2", "/d/media/task-sheets/t2.svg").unwrap();
+        assert_eq!(column(&app, "SELECT preview_image FROM tasks WHERE id = 't2'").as_deref(), Some("/d/media/task-sheets/t2.svg"));
+        // A sheet is the server's own drawing: it is not retired.
+        PreviewHost::retire_preview(h, "t2", "blank").await.unwrap();
+        assert_eq!(column(&app, "SELECT preview_image FROM tasks WHERE id = 't2'").as_deref(), Some("/d/media/task-sheets/t2.svg"));
+
+        sql(&app, "UPDATE tasks SET status = 'in_progress' WHERE id = 't1';".into()).await;
+        PreviewHost::set_output_url(h, "t1", Some("http://127.0.0.1:4000/")).await.unwrap();
+        assert_eq!(column(&app, "SELECT output_url FROM tasks WHERE id = 't1'").as_deref(), Some("http://127.0.0.1:4000/"));
+        PreviewHost::set_preview_image(h, "t1", "/m/shot.png").await.unwrap();
+        assert_eq!(column(&app, "SELECT preview_image FROM tasks WHERE id = 't1'").as_deref(), Some("/m/shot.png"));
+        PreviewHost::retire_preview(h, "t1", "blank").await.unwrap();
+        assert_eq!(column(&app, "SELECT preview_image FROM tasks WHERE id = 't1'"), None);
+        assert_eq!(column(&app, "SELECT preview_retired_reason FROM tasks WHERE id = 't1'").as_deref(), Some("blank"));
+        TaskCards::set_promoted_preview(h, "t1", "/m/better.png").unwrap();
+        assert_eq!(column(&app, "SELECT preview_retired_reason FROM tasks WHERE id = 't1'"), None);
+        let note = preview_api::ReviewNote { content: "Preview: none".into(), media: Vec::new(), kind: preview_api::NoteKind::ReviewNote, replaces: &[] };
+        PreviewHost::add_review_note(h, "t1", note).await.unwrap();
+        assert_eq!(column(&app, "SELECT author FROM task_comments WHERE content = 'Preview: none'").as_deref(), Some("verifier"));
+        ChannelBridge::link_card_topic(h, "t1", "c1").await.unwrap();
+        ChannelBridge::link_card_topic(h, "t1", "c2").await.unwrap();
+        assert_eq!(column(&app, "SELECT channel_topic_id FROM tasks WHERE id = 't1'").as_deref(), Some("c1"));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_boot_pass_switches_off_the_lights_of_a_dead_process() {
+        let folder = Folder::new("boot-lights");
+        let app = app(&folder);
+        sql(&app, CARDS.into()).await;
+        start(&app);
+        assert_eq!(column(&app, "SELECT count(*) || '' FROM tasks WHERE checks_state IS NULL").as_deref(), Some("2"));
     }
 
     #[tokio::test]
