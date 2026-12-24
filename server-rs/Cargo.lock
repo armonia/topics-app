@@ -4658,11 +4658,13 @@ dependencies = [
 name = "topics-server-voice-call"
 version = "0.1.0"
 dependencies = [
+ "axum",
  "base64 0.22.1",
  "chrono",
  "chrono-tz",
  "regex",
  "serde_json",
+ "tokio",
 ]
 
 [[package]]
