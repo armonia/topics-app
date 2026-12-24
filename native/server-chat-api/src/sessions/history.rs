@@ -5,6 +5,7 @@ use rusqlite::Connection;
 use serde_json::{json, Map, Value};
 use topics_server_core::js;
 
+use crate::topics::previews::machine_row_sql;
 use super::{decoded, js_number, js_string, js_trim, match_route, set, text_of, truthy, Answer};
 use crate::policy::{is_turn_still_live, should_consult_broker, BrokerTurnState, HistoryCleanupInput};
 use crate::ports::{HistoryPorts, MessageColumns};
@@ -13,8 +14,6 @@ use crate::ports::{HistoryPorts, MessageColumns};
 pub const PAGE_MAX_BYTES: usize = 256 * 1024;
 /// `CONTEXT_PREFIX` (`shared/prompt-number.ts`).
 const CONTEXT_PREFIX: &str = "[Chat messages since your last reply";
-/// `MACHINE_ROW_SQL` (`shared/prompt-number.ts`).
-const MACHINE_ROW_SQL: &str = "typeof(blocks) = 'text' AND (blocks LIKE '%\"kind\":\"goal-nudge\"%' OR blocks LIKE '%\"kind\":\"command-wake\"%')";
 /// How many messages after the carrier the tool detail fallback reads.
 const CARRIER_RUN_SCAN_LIMIT: i64 = 500;
 const FIND_BATCH: usize = 16;
@@ -226,7 +225,7 @@ fn answer(ports: &dyn HistoryPorts, db: &Connection, key: &str, query: &[(String
             }
             None => stubs,
         };
-        let machine = ids(db, &format!("SELECT id FROM messages WHERE session_key = ? AND role = 'user' AND {MACHINE_ROW_SQL}"), key)?;
+        let machine = ids(db, &format!("SELECT id FROM messages WHERE session_key = ? AND role = 'user' AND {}", machine_row_sql("blocks")), key)?;
         let numbers = ports.prompt_numbers(&complete, &machine);
         let stream = ports.is_streaming(key);
         let content = stream.as_ref().and_then(|_| ports.stream_content(key));

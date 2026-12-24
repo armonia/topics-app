@@ -9,6 +9,7 @@ pub mod context;
 pub mod jsx;
 pub mod memory_gate;
 pub mod ports;
+pub mod service;
 pub mod thread;
 
 pub use api::*;

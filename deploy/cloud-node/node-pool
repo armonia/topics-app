@@ -50,11 +50,13 @@ tranne la 22 dal Mac: il Mac ci parla da un tunnel ssh (-L 3401 -> 3341 del nodo
 che vuole l'appaiamento; -R 3301 -> 3391 del Mac, il solo proxy dei modelli: sul nodo nessun login di
 Claude).
 """
-import base64, re, shlex, datetime, json, math, os, signal, ssl, subprocess, sys, time, urllib.request
+import atexit, base64, http.client, re, shlex, datetime, json, math, os, signal, socket, ssl, subprocess, sys, time, urllib.request
 
 HOME = os.path.expanduser("~")
 HERE = os.path.dirname(os.path.realpath(__file__))  # realpath: launchd runs a symlink to this file
 API = "https://api.hetzner.cloud/v1"
+# ssh host that forwards to the API when this computer cannot open a connection to it. Empty = direct only.
+API_VIA = os.environ.get("NODE_POOL_API_VIA", "")
 MAC = os.environ.get("NODE_POOL_MAC", "https://127.0.0.1:3333")
 MAC_DB = os.environ.get("NODE_POOL_MAC_DB", os.path.join(HOME, "Projects/topics-app/data/topics.db"))
 APP_DIR = os.environ.get("NODE_POOL_APP_DIR", os.path.join(HOME, "Projects/topics-app"))
@@ -256,11 +258,93 @@ def token():
     return t
 
 
+# ── API reached through an ssh forward when the direct connection fails ─────────
+
+_FORWARD = {}  # the forward of this run: ssh process and local port
+
+
+def close_forward():
+    p = _FORWARD.pop("proc", None)
+    _FORWARD.clear()
+    if p and p.poll() is None:
+        p.terminate()
+        try:
+            p.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            p.wait()
+
+
+def open_forward(host, port):
+    if _FORWARD.get("proc") and _FORWARD["proc"].poll() is None:
+        return _FORWARD["port"]
+    close_forward()
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        local = s.getsockname()[1]
+    # no connection sharing: a shared master would keep the forward open after this run
+    _FORWARD["proc"] = subprocess.Popen(
+        ["ssh", "-N", "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes", "-o", "ConnectTimeout=10",
+         "-o", "ControlMaster=no", "-o", "ControlPath=none", "-L", f"127.0.0.1:{local}:{host}:{port}", API_VIA],
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    _FORWARD["port"] = local
+    atexit.register(close_forward)
+    # a plain SIGTERM would skip atexit and leave ssh behind
+    try:
+        if signal.getsignal(signal.SIGTERM) == signal.SIG_DFL:
+            signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    except ValueError:
+        pass  # not the main thread
+    deadline = time.time() + 15
+    while time.time() < deadline and _FORWARD["proc"].poll() is None:
+        try:
+            socket.create_connection(("127.0.0.1", local), timeout=1).close()
+            log(f"API not reachable directly: going through {API_VIA}")
+            return local
+        except OSError:
+            time.sleep(0.1)
+    close_forward()
+    raise OSError(f"ssh forward through {API_VIA} did not open")
+
+
+class _ViaConnection(http.client.HTTPSConnection):
+    """Only the TCP connection may change route, and it happens before the request is sent, so nothing is ever
+    sent twice. TLS stays end to end: same SNI, Host and certificate check, the ssh host never sees the token."""
+
+    def connect(self):
+        sock = None
+        if not _FORWARD:
+            try:
+                sock = socket.create_connection((self.host, self.port), 5)
+            except OSError:
+                pass
+        if sock is None:
+            sock = socket.create_connection(("127.0.0.1", open_forward(self.host, self.port)), self.timeout)
+        sock.settimeout(self.timeout)
+        self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
+
+
+class _ViaHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(_ViaConnection, req, context=self._context)
+
+
+_API_TLS = None  # None = the system certificates; a test puts its own authority here
+
+
+def api_open(req, timeout=30):
+    if not API_VIA:
+        return urllib.request.urlopen(req, timeout=timeout)
+    # no HTTP proxy here: the connection chooses its own route
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _ViaHandler(context=_API_TLS))
+    return opener.open(req, timeout=timeout)
+
+
 def hz(method, path, body=None):
     req = urllib.request.Request(API + path, method=method, data=json.dumps(body).encode() if body is not None else None,
                                  headers={"Authorization": f"Bearer {token()}", "Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=30) as r:
+        with api_open(req) as r:
             raw = r.read()
             return json.loads(raw) if raw else {}
     except urllib.error.HTTPError as e:
