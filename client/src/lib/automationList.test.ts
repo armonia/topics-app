@@ -1,6 +1,6 @@
 /** @covers AGENTS-ONE-DOOR-02 */
 import { describe, expect, test } from 'bun:test';
-import { automationList, groupItems, matchesItem, needsLook, upNext, type ListSources } from './automationList';
+import { automationList, groupItems, matchesItem, needsLook, saysJobError, upNext, type ListSources } from './automationList';
 import { blankRow } from './automations';
 import type { ScheduledJob } from './scheduledJobs';
 
@@ -65,6 +65,14 @@ describe('one list of automations', () => {
     const list = automationList(sources({ rows: [{ ...blankRow('a', 'mac', 'Alpha'), usage: tokens(10) }, { ...blankRow('b', 'mac', 'Beta'), usage: tokens(900) }] }));
     expect(groupItems(list, 'project')[0]!.items.map((i) => i.title)).toEqual(['Beta', 'Alpha']);
     expect(list.every((item) => matchesItem(item, 'all', 'launchd', 'Mac launchd'))).toBe(true);
+  });
+
+  test('an open row says the error of a job only when it has a Topics job', () => {
+    const list = automationList(sources({ rows: [blankRow('cron:x', 'jarvis', 'Index')], jobs: [job('a')] }));
+    const id = (title: string) => list.find((item) => item.title === title)!.id;
+    expect(saysJobError(list, id('a'))).toBe(true);
+    expect(saysJobError(list, id('Index'))).toBe(false);
+    expect(saysJobError(list, null)).toBe(false);
   });
 
   test('what comes next is in time order, only what is on, inside the window', () => {

@@ -11,7 +11,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CalendarClock, ChevronDown, ChevronUp, CloudOff, Folder, Monitor, Plus, Search } from 'lucide-react';
 import { useT } from '../../hooks/useT';
-import { groupItems, matchesItem, needsLook, type AutomationItem, type ItemFilter, type ItemGrouping } from '../../lib/automationList';
+import { groupItems, matchesItem, needsLook, saysJobError, type AutomationItem, type ItemFilter, type ItemGrouping } from '../../lib/automationList';
 import { AUTOMATION_TARGET_EVENT, peekAutomationTarget, settleAutomationTarget } from '../../state/automationTarget';
 import { Button } from '../../ui/primitives/Button';
 import { TextField } from '../../ui/primitives/Field';
@@ -117,7 +117,7 @@ export function AutomationsView({ page }: { page: AgentsPageData }) {
         {newButton}
       </div>
       {hub.hubDown && <HubDownBand data={hub} clock={clock} />}
-      <ActionNotices page={page} jobError={!making && openId === null} />
+      <ActionNotices page={page} jobError={!making && !saysJobError(items, openId)} />
       {jobs.failing && <p role="alert" className="m-0 mt-2.5 text-mini text-app-text-secondary" data-testid="sj-failing">{tr('sj.failing')}</p>}
       {making && <div className="mt-4"><JobForm initial={emptyDraft()} id={null} data={jobs} onDone={() => setMaking(false)} /></div>}
       {(items.length > 0 || query !== '') && (

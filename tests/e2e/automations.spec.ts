@@ -339,6 +339,11 @@ test.describe("automations", () => {
       // Another place starts clean.
       await pane.getByTestId("agents-place-automations").click();
       await expect(pane.getByTestId("sj-error")).toHaveCount(0);
+
+      // A row of the hub is open: it has no place for the error of a Topics job, so the page says it.
+      await automationHead(row(page, "cron:job-docs")).click();
+      await pane.getByTestId("automation-row").filter({ hasText: "Bandi da accendere" }).getByTestId("automation-toggle").click();
+      await expect(pane.getByTestId("sj-error")).toHaveText("non si accende");
     } finally {
       await page.unrouteAll({ behavior: "ignoreErrors" });
       await request.delete(`${E2E_BASE}/api/scheduled-jobs/${id}`);
