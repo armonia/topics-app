@@ -16,6 +16,10 @@ abitante NON SHALL offrire il menu. Il percorso sopra un file aperto SHALL usare
 gli stessi pezzi (`Shared/BreadcrumbTrail`), e nel suo menu una cartella si apre
 sul posto.
 
+Nella finestra dell'app il percorso lo disegna la pagina, nella riga dei semafori:
+il titolo nativo resta «Topics» e nascosto. A colonna chiusa il percorso SHALL
+cominciare dopo i semafori e il bottone che la riapre.
+
 #### Scenario: da una chat all'altra dello stesso progetto
 - **GIVEN** una chat di un progetto davanti
 - **WHEN** clicco il chevron prima del suo nome

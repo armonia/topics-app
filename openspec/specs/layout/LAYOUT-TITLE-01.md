@@ -8,6 +8,9 @@ che sta a sinistra (il progetto fino alla sola icona, poi la chat madre o la
 cartella) e per ultimo il nome, su una riga coi puntini. In una cella sotto i
 320 px i livelli prima del nome NON SHALL esserci: restano nella colonna.
 
+Ciò che è tagliato si legge intero: col mouse nel suggerimento di quel pezzo, col
+dito tenendo premuto il titolo, in cima al foglio che si apre.
+
 Sul telefono il nome va a capo fino a due righe (`MOBILE-CHROME-15`), sta a 6 px
 dal bottone che apre la colonna, e il progetto è la sua sola icona.
 

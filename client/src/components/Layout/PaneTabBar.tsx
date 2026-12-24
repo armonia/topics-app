@@ -1418,7 +1418,8 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
               pinned && tr('sidebar.pinned'),
               spawnedBrowser && tr('tab.openedBrowser'),
             ].filter(Boolean).join(' · ')}
-            title={isSquareInactive ? label : undefined}
+            // The project before a title may be down to its icon.
+            title={isSquareInactive || crumb ? label : undefined}
             // A browser tab has extra commands that cover the label's tail on
             // hover: the label fades under them (index.css, `.tab-extras`).
             data-tab-extras={pane.type === 'browser' ? '' : undefined}
