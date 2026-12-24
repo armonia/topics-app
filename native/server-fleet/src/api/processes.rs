@@ -21,7 +21,7 @@ pub use crate::processes::snapshot::{read_process_states, read_process_table, re
 pub use crate::processes::spawn::{reap_bounded_groups, run_bounded, set_spawn_env_hook, spawn_bounded, BoundedProcess, Launch, Signal};
 pub use crate::processes::tree::{descendant_pids, kill_process_tree, pid_start_times, read_proc_table_text, PROC_TABLE_DEADLINE};
 pub use crate::processes::wait::{
-    await_process, clamp_wait_timeout, close_watches_of_session, compile_until, is_watched_by_session, open_watch, watches_for_process, WaitOutcome,
+    await_process, clamp_wait_timeout, close_watches_of_session, compile_until, is_watched_by_session, open_watch, watches_for_process, OpenWatch as OpenWatchHandle, WaitOutcome,
     WaitSlice, WallClock, WAIT_DEFAULT_TIMEOUT_MS, WAIT_POLL_MS,
 };
 
@@ -63,3 +63,19 @@ pub fn is_pid_alive(pid: u32) -> bool {
 pub async fn live_pids(pids: &[u32]) -> Vec<u32> {
     liveness().live_pids(pids).await
 }
+
+/// What this area asks of the terminals. The wiring that owns them puts a
+/// [`TerminalsPort`] in the registry; until then the loops that need it say so.
+pub trait Terminals: Send + Sync {
+    /// Every live PTY with a known root pid (`getFleetSessionRefs`).
+    fn fleet_pids(&self) -> Vec<u32>;
+    /// Live agent PTYs, shells excluded (`getClaudeSessionsForDetection`).
+    fn agent_sessions(&self) -> Vec<crate::api::commands::DetectionSession>;
+    /// (id, attached, is sub agent) of the live sessions.
+    fn roster(&self) -> Vec<(String, bool, bool)>;
+    /// Parks orphan sessions.
+    fn park(&self, ids: &[String]);
+}
+
+pub struct TerminalsPort(pub std::sync::Arc<dyn Terminals>);
+pub use crate::processes::readout::{machine_readout_dir, LocalReadout};

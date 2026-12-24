@@ -1,7 +1,7 @@
 //! The reads of `server/routes/nodes.ts` on `/api/nodes/{runs,delegated-runs}/:id`.
 //! The host has checked who calls (see `nodes` in `lib.rs`); only `GET` gets here.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use rusqlite::types::ValueRef;
@@ -11,7 +11,7 @@ use serde_json::{json, Map, Value};
 use crate::{coded, json_answer, match_one, repo, Answer, Body, Env, Request};
 
 /// A column as `bun:sqlite` hands it to `JSON.stringify`.
-fn column(row: &Row, name: &str) -> rusqlite::Result<Value> {
+pub(crate) fn column(row: &Row, name: &str) -> rusqlite::Result<Value> {
     Ok(match row.get_ref(name)? {
         ValueRef::Null => Value::Null,
         ValueRef::Integer(n) => json!(n),
@@ -230,6 +230,29 @@ fn binding(db: &Connection, run: &str) -> Result<Option<Binding>, ()> {
     }
 }
 
+/// Is this binding dead with nobody having recorded it yet?
+pub(crate) fn binding_is_newly_dead(db: &Connection, run: &str) -> bool {
+    binding(db, run).is_err()
+}
+
+pub(crate) fn repository_authorized(db: &Connection, machine: &str, repository: &str) -> bool {
+    db.query_row(
+        "SELECT 1 FROM machine_repository_authorizations WHERE machine_id = ? AND repository_key = ? AND revoked_at IS NULL LIMIT 1",
+        [machine, repository],
+        |_| Ok(()),
+    )
+    .optional()
+    .is_ok_and(|row| row.is_some())
+}
+
+/// The id and board id of a run this delegated credential may touch.
+pub(crate) fn confined_task(db: &Connection, req: &Request, run: &str) -> rusqlite::Result<Option<(String, String)>> {
+    Ok(match confined_run(db, req, run)? {
+        Confined::Run(task) => Some((task.id, task.project)),
+        _ => None,
+    })
+}
+
 /// The run a delegated credential may read: its own, on the authorized repository.
 fn confined_run(db: &Connection, req: &Request, run: &str) -> rusqlite::Result<Confined> {
     let binding = match binding(db, run) {
@@ -237,14 +260,7 @@ fn confined_run(db: &Connection, req: &Request, run: &str) -> rusqlite::Result<C
         Ok(None) => return Ok(Confined::Missing),
         Ok(Some(binding)) => binding,
     };
-    let authorized = db
-        .query_row(
-            "SELECT 1 FROM machine_repository_authorizations WHERE machine_id = ? AND repository_key = ? AND revoked_at IS NULL LIMIT 1",
-            [&binding.machine, &binding.repository],
-            |_| Ok(()),
-        )
-        .optional()
-        .is_ok_and(|row| row.is_some());
+    let authorized = repository_authorized(db, &binding.machine, &binding.repository);
     if req.identity.delegated_authorization_id.as_deref() != Some(binding.authorization.as_str())
         || (req.header)("x-topics-delegated-capability").as_deref() != Some(binding.capability.as_str())
         || !authorized
@@ -378,7 +394,7 @@ fn mime_type(path: &Path) -> String {
 }
 
 /// One attachment of the run's own thread, by its exact path. `None`: Bun's.
-fn media(db: &Connection, req: &Request, task: Option<&Task>) -> rusqlite::Result<Option<Answer>> {
+fn media(db: &Connection, req: &Request, task: Option<&Task>, cwd: Option<&Path>) -> rusqlite::Result<Option<Answer>> {
     let Some(task) = task else { return Ok(Some(not_found())) };
     let wanted = query_value(req.query, "path").unwrap_or_default();
     let attached = !wanted.is_empty()
@@ -388,11 +404,15 @@ fn media(db: &Connection, req: &Request, task: Option<&Task>) -> rusqlite::Resul
     if !attached {
         return Ok(Some(coded(403, "not attached to this run", "forbidden")));
     }
-    let path = Path::new(&wanted);
+    let mut path = PathBuf::from(&wanted);
     // A relative path is relative to Bun's own directory, and Bun serves a range of a file itself.
-    if !path.is_absolute() || (req.header)("range").is_some() {
+    if (!path.is_absolute() && cwd.is_none()) || (req.header)("range").is_some() {
         return Ok(None);
     }
+    if let Some(cwd) = cwd {
+        path = cwd.join(path);
+    }
+    let path = path.as_path();
     Ok(Some(match std::fs::metadata(path) {
         Ok(meta) if meta.is_file() => Answer {
             status: 200,
@@ -410,6 +430,11 @@ enum Read {
 }
 
 pub(crate) fn route(db: &Connection, env: &Env, req: &Request) -> rusqlite::Result<Option<Answer>> {
+    route_from(db, env, req, None)
+}
+
+/// [`route`] with the directory relative attachment paths are read from.
+pub(crate) fn route_from(db: &Connection, env: &Env, req: &Request, cwd: Option<&Path>) -> rusqlite::Result<Option<Answer>> {
     let confined = req.pathname.starts_with("/api/nodes/delegated-runs");
     let base = if confined { "/api/nodes/delegated-runs/:id" } else { "/api/nodes/runs/:id" };
     let routes = [("/bundle", Read::Bundle), ("/media", Read::Media), ("", Read::Report)];
@@ -428,7 +453,7 @@ pub(crate) fn route(db: &Connection, env: &Env, req: &Request) -> rusqlite::Resu
         task(db, &id)?
     };
     match (read, run) {
-        (Read::Media, run) => media(db, req, run.as_ref()),
+        (Read::Media, run) => media(db, req, run.as_ref(), cwd),
         (_, None) => Ok(Some(not_found())),
         (Read::Bundle, Some(task)) => bundle(db, env, &task),
         (Read::Report, Some(task)) => report(db, env, req, task, confined).map(Some),

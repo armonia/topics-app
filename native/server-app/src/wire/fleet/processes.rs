@@ -1,0 +1,82 @@
+//! The `processes` half of `native/server-fleet`: `run_command`, `run_script`,
+//! the registry behind the Processes panel, its watchers and its reapers
+//! (`routes/processes*.ts` of Bun).
+
+mod host;
+mod loops;
+mod machine_readout;
+mod routes;
+
+use std::sync::atomic::AtomicI64;
+use std::sync::Arc;
+
+use axum::Router;
+use topics_server_core::{dirs, Ctx, Db};
+use topics_server_fleet::api::commands::Commands;
+use topics_server_fleet::api::processes::reap_bounded_groups;
+
+use crate::App;
+use host::WireHost;
+
+/// What the routes and the loops of this half share.
+struct Fleet {
+    commands: Arc<Commands>,
+    host: Arc<WireHost>,
+    /// Somebody looks at the panel until this instant: the detector runs fast.
+    interested_until: AtomicI64,
+    detect_now: tokio::sync::Notify,
+}
+
+/// The registry's own handle, for the routes this wiring builds.
+struct Installed(Arc<Fleet>);
+
+pub fn install(app: &Arc<App>) {
+    let host = Arc::new(WireHost::new(app.ctx.clone()));
+    let commands = Commands::new(host.clone(), dirs::state_dir(&app.root).join(".state"));
+    // The neighbours ask the registry: wake state, live commands, card stops.
+    app.services.put(commands.clone());
+    let fleet = Arc::new(Fleet { commands, host, interested_until: AtomicI64::new(0), detect_now: tokio::sync::Notify::new() });
+    app.services.put(Arc::new(Installed(fleet)));
+}
+
+pub fn router(app: &Arc<App>) -> Router<Ctx> {
+    let fleet = app.services.get::<Installed>().0.clone();
+    // A connection of its own for the start of a command: the host reads the
+    // database while the start holds one, and one pool would deadlock.
+    let path = app.ctx.db.read_blocking(|db| Ok(db.path().map(std::path::PathBuf::from))).ok().flatten();
+    let own = Db::new(path, []);
+    routes::router(app, fleet, own).merge(machine_readout::router(app))
+}
+
+pub fn start(app: &Arc<App>) {
+    let fleet = app.services.get::<Installed>().0.clone();
+    let attach = fleet.clone();
+    let db = app.ctx.db.clone();
+    tokio::task::spawn_blocking(move || {
+        attach.commands.attach_router();
+        attach.commands.settle_loaded_runs();
+        if let Err(error) = db.read_blocking(|c| {
+            drop(attach.commands.reconcile_closed_command_processes(c));
+            Ok(())
+        }) {
+            eprintln!("[processes] closed cards not reconciled: {error}");
+        }
+    });
+    loops::start(app, fleet);
+    close_groups_on_shutdown(app.services.get::<Commands>());
+}
+
+/// `reapBoundedGroups` on exit: the groups of bounded spawns do not outlive the
+/// server, and a save of the registry still pending is written.
+fn close_groups_on_shutdown(commands: Arc<Commands>) {
+    #[cfg(unix)]
+    tokio::spawn(async move {
+        use tokio::signal::unix::{signal, SignalKind};
+        let (Ok(mut term), Ok(mut int)) = (signal(SignalKind::terminate()), signal(SignalKind::interrupt())) else { return };
+        let number = tokio::select! { _ = term.recv() => 15, _ = int.recv() => 2 };
+        commands.flush_state();
+        reap_bounded_groups(None);
+        // Listening replaced the default action: exit as the signal would have.
+        std::process::exit(128 + number);
+    });
+}

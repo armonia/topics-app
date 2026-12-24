@@ -17,4 +17,5 @@ pub mod local;
 pub mod phone;
 pub mod protocol;
 pub mod proxy;
+pub mod service;
 pub mod ws;
