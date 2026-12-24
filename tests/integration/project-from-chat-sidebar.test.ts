@@ -11,6 +11,7 @@ import { rmSync } from "node:fs";
 import { cleanupTestDataDir, createTestAppContext, setupTestDataDir, testTmpDir } from "./helpers";
 import { createTopicsRouter } from "../../server/routes/topics";
 import { buildSidebarItems } from "../../client/src/lib/buildSidebarItems";
+import { agentTopicIds } from "../../client/src/lib/agentSessions";
 import type { Topic as ClientTopic } from "../../client/src/types";
 
 const ROOT = testTmpDir("project-from-chat-sidebar");
@@ -65,5 +66,24 @@ describe("a project made from a chat that no tab holds", () => {
     const h = await harness();
     const born = await h.call("POST", "/api/topics", { name: "born", projectPath: `${ROOT}/born` });
     expect(born.listed).toBeUndefined();
+  });
+});
+
+describe("a chat an agent's chat creates for a project", () => {
+  test("sits under that project, not with the agent, and is still there once its turn is over", async () => {
+    const h = await harness();
+    const made = await h.call("POST", "/api/topics", { name: "Jarvis" });
+    h.ctx.saveSingleTopic({ ...h.ctx.getTopicById(made.id)!, projectPath: `${ROOT}/.topics/agents/jarvis` });
+    // The hand-off as an agent sends it: a project and a first message, no tab.
+    const handed = await h.call("POST", "/api/topics", { name: "Fix the build", projectPath: `${ROOT}/handed`, initialMessage: "Pick up the work" });
+    const withAgent = () => agentTopicIds(h.ctx.loadTopics().topics as unknown as Record<string, ClientTopic>);
+
+    expect(h.rows(handed.projectPath)).toEqual([handed.id]);
+    expect(withAgent().has(handed.id)).toBe(false);
+    expect(withAgent().has(made.id)).toBe(true);
+
+    // A later turn and a rename rewrite the row: neither may drop it.
+    await h.call("PATCH", `/api/topics/${handed.id}`, { name: "Fix the build, done" });
+    expect(h.rows(handed.projectPath)).toEqual([handed.id]);
   });
 });

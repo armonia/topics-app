@@ -41,7 +41,7 @@
  * della palette era falso pure lì — a palette aperta ⌘N la CHIUDE. Ogni riga
  * porta invece la sua lettera nuda, che è vera in tutte e due le presentazioni.
  */
-import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Plus, SquarePen, SquarePlus } from 'lucide-react';
 import { useClaudeSkipPermissions } from '../../hooks/useClaudePrefs';
@@ -56,7 +56,7 @@ import { MODAL_BACKDROP, MODAL_PANEL, MODAL_LAYER } from '../../lib/modalStyles'
 import { POPOVER_ITEM, POPOVER_DIVIDER } from '../../lib/popoverStyles';
 import { BAR_GLYPH, BAR_LABEL_TOP, GLYPH_KBD_PADDING, RAISED_CONTROL, ROW_ACTION_BOX, TAB_BUTTON, TAB_BUTTON_SQUARE, tabButton } from '../../lib/selectionStyles';
 import { Menu } from './Menu';
-import { LiveTerminalsLevel } from './LiveTerminalsLevel';
+import { LiveTerminalsLevel } from './liveTerminalsLazy';
 import { loadSettings } from '../../lib/settings';
 import { useExitGhost } from '../../lib/exitGhost';
 import { buildAddMenuItems, type AddMenuItem } from './addMenuItems';
@@ -206,7 +206,7 @@ export function PaneAddMenuItems({
       {withLiveTerminals && loadSettings().showLiveTerminals !== false && (
         <>
           <div className={POPOVER_DIVIDER} />
-          <LiveTerminalsLevel onClose={onClose} />
+          <Suspense fallback={null}><LiveTerminalsLevel onClose={onClose} /></Suspense>
         </>
       )}
     </>
@@ -491,7 +491,6 @@ export function PaneAddMenu({
         open={open && (isMobile || presentation === 'dropdown')}
         anchorRef={buttonRef}
         onClose={close}
-        minWidth={150}
         testId="pane-add-menu"
         ariaLabel="New"
         // From the bottom bar it is one of the doors: the same sheet as

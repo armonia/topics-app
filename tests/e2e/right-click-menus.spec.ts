@@ -240,13 +240,11 @@ test.describe("Right-click across the app (CTXMENU-01)", () => {
     await exerciseMenu(page, row);
   });
 
-  // A menu wider than its `minWidth` opened near the right edge: where it
-  // stands a fixed menu is only as wide as the room to its right, so measured
-  // there it came out squeezed to the floor, was placed for that width, and
-  // then grew past the pointer for a frame or more (1.89px on CI, whose Linux
-  // fonts make the project menu 161.89px wide). The label is widened here so
-  // the case exists on every engine, and the FIRST visible frame is read.
-  test("RC-10 a menu wider than its floor opens at the corner already in place", async ({ page }) => {
+  // The rows of the project menu do not all arrive together (quota, session
+  // defaults). Opened in the corner, the first height is not the last, and a menu
+  // placed for the first one ran past the pointer for a frame. The FIRST frame
+  // that is painted is read, and it is already in place.
+  test("RC-10 a menu that grows after opening stays at the corner in every frame", async ({ page }) => {
     const row = await openProject(page);
     await page.addStyleTag({ content: '[role="menu"]::before { content: "aaaa bbbb cccc dddd eeee ffff"; display: block; }' });
     const vp = page.viewportSize()!;
@@ -255,6 +253,8 @@ test.describe("Right-click across the app (CTXMENU-01)", () => {
       el.dispatchEvent(new MouseEvent("contextmenu", { clientX: p.x, clientY: p.y, bubbles: true, cancelable: true }));
       for (let frame = 0; frame < 30; frame++) {
         const menu = document.querySelector<HTMLElement>('[role="menu"]');
+        // After the frame's own layout work: what was painted, not what was about to be.
+        await new Promise<void>((resolve) => { const c = new MessageChannel(); c.port1.onmessage = () => resolve(); c.port2.postMessage(null); });
         if (menu && getComputedStyle(menu).visibility === "visible") {
           const r = menu.getBoundingClientRect();
           return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width };
@@ -268,8 +268,8 @@ test.describe("Right-click across the app (CTXMENU-01)", () => {
     expect(first!.bottom).toBeLessThanOrEqual(at.y + 1);
     expect(first!.left).toBeGreaterThanOrEqual(0);
     expect(first!.top).toBeGreaterThanOrEqual(0);
-    // Wider than the 160px floor, or the case under test did not happen.
-    expect(first!.width).toBeGreaterThan(200);
+    // The width of its role, whatever is written in it (MENU-01).
+    expect(first!.width).toBe(320);
     await page.keyboard.press("Escape");
     await expect(page.getByRole("menu")).toHaveCount(0);
   });

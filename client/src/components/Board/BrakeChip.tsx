@@ -128,7 +128,7 @@ export function BrakeChip({ band = false }: { band?: boolean } = {}) {
         </span>
         <ChevronDown className={`h-3 w-3 shrink-0 ${band ? 'mt-0.5' : ''}`} aria-hidden="true" />
       </button>
-      <Menu open={open} anchorRef={btnRef} onClose={() => setOpen(false)} align="right" role="dialog" minWidth={340} maxWidth={380} testId="board-brake-pop" ariaLabel={tr('brake.pop.title')}>
+      <Menu open={open} anchorRef={btnRef} onClose={() => setOpen(false)} align="right" role="dialog" width="panel" testId="board-brake-pop" ariaLabel={tr('brake.pop.title')}>
         <div className="px-3 pb-2 pt-2.5">
           <p className="text-compact font-semibold text-app-text-heading">{tr('brake.pop.title')}</p>
           <p data-testid="board-brake-lead" className="mt-0.5 text-mini leading-snug text-app-text-muted">{lead}</p>

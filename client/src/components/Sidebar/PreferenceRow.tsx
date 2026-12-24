@@ -1,7 +1,8 @@
-import type { ReactNode } from 'react';
+import { useContext, type ReactNode } from 'react';
 import { SettingLine } from '../../ui/settings/SettingList';
 import { usePageRows } from '../Shared/rowLook';
 import { Switch } from '../Shared/Switch';
+import { LevelFrameContext } from '../Shared/levelFrameContext';
 
 /**
  * ONE PREFERENCE, ONE LINE: its name on the left, the control on the right.
@@ -9,6 +10,10 @@ import { Switch } from '../Shared/Switch';
  * The levels of the user menu (appearance, notifications, view) are lists of
  * these. A preference that needs more than this line (a key, a URL, a code)
  * does not belong in the menu: it stays in the Settings panel.
+ *
+ * In a level of the `list` width a gloss goes UNDER the line, as wide as the
+ * row: beside a select it was left with 70px and wrapped on seven lines. A
+ * `panel` has room for both, and keeps them side by side.
  *
  * 44px under a finger, like every row of the menus (`menuRowClass`).
  *
@@ -22,13 +27,14 @@ export function PreferenceRow({ label, hint, children, testId, icon, setting, ch
   changed?: ReactNode;
   /** On the page: the control goes under the words when there is no room. */
   wide?: boolean;
-  /** A short second line, for the one preference that needs a gloss. */
+  /** A short gloss, for the one preference that needs it. */
   hint?: ReactNode;
   children: ReactNode;
   testId?: string;
   icon?: ReactNode;
 }) {
   const page = usePageRows();
+  const below = useContext(LevelFrameContext).width === 'list';
   if (page) {
     return (
       <div data-testid={testId}>
@@ -36,14 +42,16 @@ export function PreferenceRow({ label, hint, children, testId, icon, setting, ch
       </div>
     );
   }
+  const gloss = hint && <span className={`block text-mini leading-snug text-app-text-muted${below ? ' basis-full' : ''}`}>{hint}</span>;
   return (
-    <div data-testid={testId} className="flex items-center gap-2 px-3 py-1 text-compact text-app-text coarse:min-h-11 coarse:text-body-lg">
+    <div data-testid={testId} className="flex flex-wrap content-center items-center gap-x-2 px-3 py-1 text-compact text-app-text coarse:min-h-11 coarse:text-body-lg">
       {icon}
       <span className="min-w-0 flex-1">
         <span className="block truncate">{label}</span>
-        {hint && <span className="block text-mini leading-snug text-app-text-muted">{hint}</span>}
+        {!below && gloss}
       </span>
       {children}
+      {below && gloss}
     </div>
   );
 }

@@ -108,40 +108,84 @@ export function isPrivateIpv6(ip: string): boolean {
  * SSRF guard: is `url` safe to fetch server-side? Only http(s), and the host
  * must NOT be (or resolve to) a private/loopback/link-local/reserved address,
  * nor an obvious internal name. `resolver` is injectable for tests.
+ *
+ * @internal The verdict alone, for tests; the probe needs `checkPublicUrl`.
  */
-export async function isSafePublicUrl(
+export async function isSafePublicUrl(url: string, resolver: AddressResolver = systemResolver): Promise<boolean> {
+  return (await checkPublicUrl(url, resolver)) !== null;
+}
+
+type AddressResolver = (host: string) => Promise<{ address: string; family: number }[]>;
+const systemResolver: AddressResolver = (host) => lookup(host, { all: true });
+
+/**
+ * The same guard, keeping what it looked at: the URL and the addresses it
+ * cleared, which are the only ones the request may then be sent to. Null when
+ * the URL is refused.
+ */
+async function checkPublicUrl(
   url: string,
-  resolver: (host: string) => Promise<{ address: string; family: number }[]> =
-    (host) => lookup(host, { all: true }),
-): Promise<boolean> {
-  let host: string;
+  resolver: AddressResolver,
+): Promise<{ url: URL; addresses: { address: string; family: number }[] } | null> {
+  let u: URL;
   try {
-    const u = new URL(url);
-    if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
-    host = u.hostname;
+    u = new URL(url);
   } catch {
-    return false;
+    return null;
   }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+  const host = u.hostname;
   const lh = host.toLowerCase().replace(/^\[|\]$/g, '');
   if (lh === 'localhost' || lh.endsWith('.local') || lh.endsWith('.internal') || lh === 'metadata.google.internal') {
-    return false;
+    return null;
   }
-  const fam = isIP(host.replace(/^\[|\]$/g, ''));
-  if (fam === 4) return !isPrivateIpv4(lh);
-  if (fam === 6) return !isPrivateIpv6(lh);
+  const fam = isIP(lh);
+  if (fam === 4) return isPrivateIpv4(lh) ? null : { url: u, addresses: [{ address: lh, family: 4 }] };
+  if (fam === 6) return isPrivateIpv6(lh) ? null : { url: u, addresses: [{ address: lh, family: 6 }] };
   // Hostname → resolve; block if ANY resolved address is private (a public name
   // that points at an internal IP is the classic SSRF bypass).
   try {
     const addrs = await resolver(host);
-    if (!addrs.length) return false;
+    if (!addrs.length) return null;
     for (const a of addrs) {
-      if (a.family === 4 && isPrivateIpv4(a.address)) return false;
-      if (a.family === 6 && isPrivateIpv6(a.address)) return false;
+      if (a.family === 4 && isPrivateIpv4(a.address)) return null;
+      if (a.family === 6 && isPrivateIpv6(a.address)) return null;
     }
-    return true;
+    return { url: u, addresses: addrs };
   } catch {
-    return false; // DNS failure → unsafe
+    return null; // DNS failure → unsafe
   }
+}
+
+/**
+ * GET a checked URL at a checked address. Fetching by name would resolve it a
+ * second time, and the name may answer differently by then (DNS rebinding):
+ * the address goes in the URL, the name stays in `Host` and in the TLS
+ * handshake, where the certificate is still verified against it.
+ * IPv4 first: a machine with no IPv6 route must not spend the timeout on it.
+ */
+async function fetchPinned(
+  checked: { url: URL; addresses: { address: string; family: number }[] },
+  init: RequestInit,
+  fetchImpl: typeof fetch,
+): Promise<Response> {
+  const { url } = checked;
+  const name = url.hostname.replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  const headers = new Headers(init.headers);
+  headers.set('host', url.host);
+  const serverName = url.protocol === 'https:' && !isIP(name) ? name : undefined;
+  let failure: unknown;
+  for (const { address, family } of [...checked.addresses].sort((a, b) => a.family - b.family)) {
+    const target = new URL(url);
+    target.hostname = family === 6 ? `[${address}]` : address;
+    try {
+      // No keep-alive: a pooled socket to this address may belong to another name.
+      return await fetchImpl(target.toString(), { ...init, headers, keepalive: false, ...(serverName && { tls: { serverName } }) } as RequestInit);
+    } catch (err) {
+      failure = err;
+    }
+  }
+  throw failure;
 }
 
 /**
@@ -153,6 +197,7 @@ export async function isSafePublicUrl(
 export async function probeFraming(
   url: string,
   fetchImpl: typeof fetch = fetch,
+  resolver: AddressResolver = systemResolver,
 ): Promise<boolean> {
   if (!/^https?:\/\//i.test(url)) return false;
   const now = Date.now();
@@ -168,13 +213,14 @@ export async function probeFraming(
     let currentUrl = url;
     let res: Response | null = null;
     for (let hop = 0; hop < 5; hop++) {
-      if (!(await isSafePublicUrl(currentUrl))) { res = null; break; } // blocked hop
-      res = await fetchImpl(currentUrl, {
+      const checked = await checkPublicUrl(currentUrl, resolver);
+      if (!checked) { res = null; break; } // blocked hop
+      res = await fetchPinned(checked, {
         method: 'GET',
         redirect: 'manual',
         signal: deadline,
         headers: { 'User-Agent': PROBE_UA },
-      });
+      }, fetchImpl);
       if (res.status >= 300 && res.status < 400) {
         const loc = res.headers.get('location');
         try { await res.body?.cancel(); } catch { /* noop */ }

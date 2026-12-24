@@ -24,6 +24,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { goToApp } from "./helpers";
 import { hermetic } from "./fixtures/hermetic";
+import { recordVideoIfAllowed } from "./helpers/recording";
 
 hermetic(test);
 // This spec is ABOUT the service worker, so it opts out of the bench default
@@ -164,7 +165,7 @@ test.describe.serial("push · una voce sola ad app aperta", () => {
     test.info().annotations.push({ type: "spec", description: "CHAT-BANNER-01" });
     const ctx = await browser.newContext({
       viewport: { width: 900, height: 480 },
-      recordVideo: { dir: VIDEO_DIR, size: { width: 900, height: 480 } },
+      ...recordVideoIfAllowed({ dir: VIDEO_DIR, size: { width: 900, height: 480 } }),
     });
     const page = await ctx.newPage();
 
