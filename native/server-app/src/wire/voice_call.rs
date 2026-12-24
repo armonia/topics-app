@@ -20,6 +20,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use axum::Router;
 use topics_server_core::rusqlite::{Connection, OptionalExtension};
 use topics_server_core::Ctx;
+use topics_server_providers::api::Provider;
+use topics_server_providers::registry::Registry;
+use topics_server_providers::{ChatMessage, ChatRole, CompletionOptions};
 use topics_server_voice_call::fillers::FillerGuard;
 use topics_server_voice_call::memory::CallMemory;
 
@@ -27,17 +30,55 @@ use crate::App;
 
 type Env = Arc<dyn Fn() -> HashMap<String, String> + Send + Sync>;
 
-/// The provider that thinks for the voice (`tryGetProvider(..).complete` in Bun).
-/// Whoever wires the providers registers a [`BrainPort`]; without one Gemini
-/// thinks alone, as in Bun with no provider up.
-#[allow(dead_code)]
+/// The provider that thinks for the voice (`tryGetProvider(..).complete` in Bun):
+/// the providers' registry, asked when a call starts. A [`BrainPort`] put in the
+/// services replaces it. With no provider Gemini thinks alone, as in Bun.
 pub trait Brain: Send + Sync {
     fn available(&self, provider: &str) -> bool;
     fn complete(&self, provider: String, system: String, user: String, options: serde_json::Value) -> http::Boxed<Result<String, String>>;
 }
 
-#[allow(dead_code)]
 pub struct BrainPort(pub Arc<dyn Brain>);
+
+struct RegistryBrain(Arc<Registry>);
+
+/// `tryGetProvider`: an unset name is the default provider.
+fn named(registry: &Registry, provider: &str) -> Option<Arc<dyn Provider>> {
+    registry.try_get(Some(provider).filter(|p| !p.is_empty()))
+}
+
+impl Brain for RegistryBrain {
+    fn available(&self, provider: &str) -> bool {
+        named(&self.0, provider).is_some()
+    }
+
+    fn complete(&self, provider: String, system: String, user: String, options: serde_json::Value) -> http::Boxed<Result<String, String>> {
+        let found = named(&self.0, &provider);
+        Box::pin(async move {
+            let found = found.ok_or("no provider")?;
+            complete_with(&*found, system, user, options).await
+        })
+    }
+}
+
+/// One turn of thought: `system` then `user`. Like Bun, only the content is read.
+async fn complete_with(provider: &dyn Provider, system: String, user: String, options: serde_json::Value) -> Result<String, String> {
+    let (messages, options) = request_of(system, user, options)?;
+    provider.complete(messages, options).await.map(|r| r.content).map_err(|e| e.0)
+}
+
+fn request_of(system: String, user: String, options: serde_json::Value) -> Result<(Vec<ChatMessage>, CompletionOptions), String> {
+    let messages = vec![ChatMessage { role: ChatRole::System, content: system }, ChatMessage { role: ChatRole::User, content: user }];
+    let options = serde_json::from_value(options).map_err(|e| e.to_string())?;
+    Ok((messages, options))
+}
+
+/// The brain of the next call, so a provider that comes up later is used then.
+fn brain_of(app: &App) -> Option<Arc<BrainPort>> {
+    app.services
+        .find::<BrainPort>()
+        .or_else(|| app.services.find::<Registry>().map(|r| Arc::new(BrainPort(Arc::new(RegistryBrain(r))))))
+}
 
 /// What Bun kept in the memory of this area.
 pub struct VoiceCalls {

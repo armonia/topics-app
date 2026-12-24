@@ -1,0 +1,6 @@
+# A test that hangs is stopped and named: on 24/12 one held the Linux job for 45 minutes, and the
+# contract behind it was never measured.
+[profile.default]
+fail-fast = false
+slow-timeout = { period = "30s", terminate-after = 4 }
+failure-output = "final"
