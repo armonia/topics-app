@@ -357,6 +357,9 @@ impl TopicsPorts for Fake {
         }
         change
     }
+    fn keep_policy_on_move(&self, _topic_id: &str, _dir: &str) -> Option<String> {
+        self.get("keptAutonomy").as_str().map(str::to_string)
+    }
     fn move_topic_pane_to_project(&self, id: &str, context: &str, project: &str) {
         self.record(json!({ "movePane": [id, context, project] }));
     }

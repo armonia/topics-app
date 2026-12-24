@@ -10,6 +10,7 @@ description = "Projects, worktrees and checkpoints of the Topics server (slice S
 topics-server-system-around = { path = "../server-system-around" }
 topics-server-metering = { path = "../server-metering" }
 topics-server-core = { path = "../server-core" }
+topics-server-shared = { path = "../server-shared" }
 topics-server-chat-api = { path = "../server-chat-api" }
 topics-server-chat = { path = "../server-chat" }
 unicode-normalization = "0.1"

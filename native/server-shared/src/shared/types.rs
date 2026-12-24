@@ -1673,8 +1673,12 @@ pub struct Project {
     pub merge_mode: Option<MergeMode>,
     #[serde(rename = "publishMode", default, skip_serializing_if = "Option::is_none")]
     pub publish_mode: Option<PublishMode>,
-    #[serde(rename = "channelChat", default, deserialize_with = "crate::shared::types::present", skip_serializing_if = "Option::is_none")]
-    pub channel_chat: Option<Option<String>>,
+    #[serde(rename = "channelChats", default, skip_serializing_if = "Option::is_none")]
+    pub channel_chats: Option<Vec<String>>,
+    #[serde(rename = "permissionPolicy", default, deserialize_with = "crate::shared::types::present", skip_serializing_if = "Option::is_none")]
+    pub permission_policy: Option<Option<String>>,
+    #[serde(rename = "permissionRules", default, deserialize_with = "crate::shared::types::present", skip_serializing_if = "Option::is_none")]
+    pub permission_rules: Option<Option<String>>,
     #[serde(rename = "createdAt")]
     pub created_at: String,
     #[serde(rename = "updatedAt")]
