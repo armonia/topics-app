@@ -3,6 +3,7 @@
 
 pub(in crate::wire::chat_api) mod host;
 mod ports;
+mod seed;
 
 use std::sync::Arc;
 
@@ -22,6 +23,7 @@ use crate::App;
 pub(super) fn install(_app: &Arc<App>) {}
 
 pub(super) fn router(app: &Arc<App>) -> Router<Ctx> {
+    let seeding = app.clone();
     let app = app.clone();
     let serve = move |ctx: Ctx, req: AxumRequest| {
         let app = app.clone();
@@ -53,6 +55,10 @@ pub(super) fn router(app: &Arc<App>) -> Router<Ctx> {
         "/api/search",
     ] {
         router = router.route(path, post(serve.clone()));
+    }
+    if std::env::var("TOPICS_E2E").is_ok_and(|v| v == "1") {
+        let app = seeding.clone();
+        router = router.route("/api/test/seed-message", post(move |ctx: Ctx, body: Bytes| seed::seed(app.clone(), ctx, body)));
     }
     router
         .route("/api/topics", get(serve.clone()).post(serve.clone()))
