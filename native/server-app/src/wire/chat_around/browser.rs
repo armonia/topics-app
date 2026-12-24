@@ -68,13 +68,13 @@ impl Host {
 
     /// The topic columns the bridge looks at, under their wire names.
     fn topic(&self, column: &str, value: &str) -> Option<Value> {
-        let sql = format!("SELECT id, name, session_key, project_path, browser_state, parent_id, subagent_of, mcp_policy FROM topics WHERE {column} = ?");
+        let sql = format!("SELECT id, name, session_key, project_path, browser_state, parent_id, mcp_policy, EXISTS(SELECT 1 FROM subagents s WHERE s.session_key = topics.session_key) FROM topics WHERE {column} = ?");
         self.read(|db| {
             db.query_row(&sql, [value], |r| {
                 let text = |i: usize| r.get::<_, Option<String>>(i);
                 let state = text(4)?.and_then(|s| serde_json::from_str::<Value>(&s).ok()).unwrap_or(Value::Null);
                 Ok(json!({ "id": text(0)?, "name": text(1)?, "sessionKey": text(2)?, "projectPath": text(3)?, "browserState": state,
-                    "parentId": text(5)?, "subagentOf": text(6)?, "mcpPolicy": text(7)? }))
+                    "parentId": text(5)?, "mcpPolicy": text(6)?, "spawned": r.get::<_, bool>(7)? }))
             })
             .optional()
             .ok()
@@ -132,7 +132,7 @@ impl BrowserHost for Host {
         slug_tab_name(name)
     }
     fn is_agent_owned(&self, topic: &Value) -> bool {
-        filled(&topic["subagentOf"]).is_some() || filled(&topic["parentId"]).is_some() || topic["mcpPolicy"] == "bridge-only"
+        topic["spawned"] == true || filled(&topic["parentId"]).is_some() || topic["mcpPolicy"] == "bridge-only"
     }
     fn browser_host_topic_of(&self, _topic: &Value) -> Option<String> {
         None
@@ -265,7 +265,7 @@ async fn route(state: Arc<(BrowserBridge, Arc<Logins>)>, ctx: Ctx, method: Metho
         return Reply::error(501, &what);
     }
     match answered {
-        Ok(Some(answer)) => super::http::answer(answer.status, answer.body),
+        Ok(Some(answer)) => Reply::json_status(answer.status, answer.body),
         Ok(None) => {
             let mut response = Response::new(axum::body::Body::from("Not Found"));
             *response.status_mut() = axum::http::StatusCode::NOT_FOUND;
