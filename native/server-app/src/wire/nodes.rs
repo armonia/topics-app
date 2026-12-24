@@ -4,6 +4,7 @@
 //! server, this file puts them on HTTP and arms the revocation retry.
 
 mod host;
+mod summary;
 
 use std::net::IpAddr;
 use std::path::PathBuf;
@@ -17,6 +18,10 @@ use axum::http::{header, HeaderName, HeaderValue, StatusCode};
 use axum::response::Response;
 use axum::routing::any;
 use axum::Router;
+use serde_json::Value;
+use topics_server_core::rusqlite::Connection;
+use topics_server_core::js;
+use topics_server_db::{notification_log, SystemEnv};
 use topics_server_core::{Caller, Ctx, Role};
 use topics_server_nodes::{delegated_authorization, Answer, Body, Call, Identity, Nodes};
 
@@ -27,7 +32,30 @@ const BODY_LIMIT: usize = 128 * 1024 * 1024;
 /// The dispatcher's poll, which is what ticks the retry in Bun.
 const RETRY_EVERY: Duration = Duration::from_secs(10);
 
+/// `recordNotification` for the revocations of both halves. A row with a topic
+/// target is never written from here, so the archived-topic gate does not apply.
+pub(crate) fn record_notification(db: &Connection, notification: &Value) {
+    let text = |key: &str| notification[key].as_str().map(str::to_string);
+    let (Some(kind), Some(title), Some(dedupe_key)) = (text("kind"), text("title"), text("dedupeKey")) else {
+        eprintln!("[nodes] a notification without kind, title or key was dropped");
+        return;
+    };
+    let input = notification_log::RecordInput {
+        kind,
+        title,
+        body: text("body"),
+        target_kind: text("targetKind"),
+        target_id: text("targetId"),
+        dedupe_key,
+        group_key: text("groupKey"),
+        source: text("source"),
+        seen: false,
+    };
+    notification_log::record_notification(db, &SystemEnv, &input, js::now_ms());
+}
+
 pub fn install(app: &Arc<App>) {
+    summary::install(app);
     app.services.put(Nodes::new(Arc::new(host::NodeHost::new(app))));
 }
 
@@ -74,7 +102,7 @@ pub fn start(app: &Arc<App>) {
 }
 
 /// `ctx.requestIdentity(req)`.
-fn identity(ctx: &Ctx, caller: &Caller, cookie: Option<&str>, capability: Option<&str>) -> Option<Identity> {
+pub(crate) fn identity(ctx: &Ctx, caller: &Caller, cookie: Option<&str>, capability: Option<&str>) -> Option<Identity> {
     let role = caller.role?;
     let owner = role == Role::Owner;
     // The core's caller does not carry the delegated credential the gate resolved:
@@ -146,4 +174,60 @@ async fn respond(answer: Answer) -> Response {
 
 async fn read_file(path: PathBuf) -> Option<Vec<u8>> {
     tokio::fs::read(path).await.ok()
+}
+
+/// A server on a freshly migrated database in a folder of its own.
+#[cfg(test)]
+pub(crate) fn test_app(name: &str) -> Arc<App> {
+    use topics_server_core::{Bun, Db, Events, SOLE_WRITER};
+    use topics_server_db::{Database, MigrationSource, OpenOptions};
+    let dir = std::env::temp_dir().join(format!("wire-nodes-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let options = OpenOptions { data_dir: dir.clone(), migrations: MigrationSource::default(), retired: false, fenced: false };
+    let database = Database::open(&options, &SystemEnv).expect("schema");
+    let path = database.opened().path.clone();
+    database.close(&SystemEnv).expect("close");
+    let bun = Bun::new(1, "test");
+    let ctx = Ctx {
+        db: Db::new(Some(path), [SOLE_WRITER.to_string()]),
+        home: dir.clone(),
+        data_dir: dir.clone(),
+        caller: Caller::unknown(),
+        bun: bun.clone(),
+        events: Events::new(bun),
+    };
+    App::build(ctx, dir, 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+    use topics_server_nodes::ports::{Host, NewCard};
+
+    /// What a mirrored run writes: the card and its note on the writer already
+    /// held, then the notification.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_mirrored_card_its_note_and_a_notification_are_written() {
+        let app = super::test_app("card");
+        let host = std::sync::Arc::new(super::host::NodeHost::new(&app));
+        let inside = host.clone();
+        let made = app.ctx.db.write(move |db| {
+            let tx = db.unchecked_transaction()?;
+            let card = NewCard { project_id: "p".into(), text: "Mirrored".into(), idempotency_key: "node-run:1".into(), ..Default::default() };
+            let task = inside.create_card(&tx, &card).expect("card");
+            inside.add_service_comment(&tx, task["id"].as_str().expect("id"), "p", "note").expect("note");
+            tx.commit()?;
+            Ok(task)
+        });
+        let task = made.await.expect("write");
+        assert_eq!((task["status"].as_str(), task["machineId"].as_str()), (Some("todo"), None));
+        let notify = host.clone();
+        tokio::task::spawn_blocking(move || notify.notify(json!({ "kind": "task-parked", "title": "t", "dedupeKey": "k" })))
+            .await
+            .expect("thread")
+            .expect("notified");
+        let rows: i64 = app.ctx.db.read(|c| c.query_row("SELECT COUNT(*) FROM notification_log WHERE dedupe_key = 'k'", [], |r| r.get(0))).await.expect("read");
+        assert_eq!(rows, 1);
+    }
 }
