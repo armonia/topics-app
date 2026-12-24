@@ -85,17 +85,23 @@ pub fn default_cdp_port(env: impl Fn(&str) -> Option<String>) -> u16 {
     if port == 0 || port == 3333 { 19222 } else { 19000 + (port % 1000) as u16 }
 }
 
+/// `(context id, url, viewport)`.
+pub type NavigateHook = Arc<dyn Fn(&str, &str, Viewport) + Send + Sync>;
+pub type ResolveHook = Arc<dyn Fn(&str) -> Result<Option<String>, String> + Send + Sync>;
+/// `(context id, rrweb event)`.
+pub type RewriteHook = Arc<dyn Fn(&str, &mut Value) + Send + Sync>;
+
 /// What the server around the engine decides.
 #[derive(Clone)]
 pub struct EngineHooks {
     /// A message for the viewers of one context (`/ws/browser/:id`).
     pub broadcast: Publish,
-    pub on_navigate: Arc<dyn Fn(&str, &str, Viewport) + Send + Sync>,
+    pub on_navigate: NavigateHook,
     pub on_destroy: Arc<dyn Fn(&str) + Send + Sync>,
     /// Local paths become a url the server serves; `Err` is the refusal.
-    pub resolve_url: Arc<dyn Fn(&str) -> Result<Option<String>, String> + Send + Sync>,
+    pub resolve_url: ResolveHook,
     /// DOM mirror events, rewritten for a viewer that cannot reach the page's hosts.
-    pub rewrite_dom_event: Arc<dyn Fn(&str, &mut Value) + Send + Sync>,
+    pub rewrite_dom_event: RewriteHook,
 }
 
 impl Default for EngineHooks {
