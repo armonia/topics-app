@@ -13,7 +13,7 @@ import type { Database } from "bun:sqlite";
 import { isRepeatedWallTime, nextOccurrence, zoneUsedBy, type JobSchedule } from "../../shared/schedule";
 import { deviceTimeZone } from "../lib/device-time-zone";
 import { recordWouldRun } from "./shadow";
-import { parseJob, parseRun, type ScheduledJobRow, type RunRow, type ScheduledJob, type ScheduledRun, type RunStatus, type MissedCause, type JobAction } from "./store";
+import { OPEN_RUNS, parseJob, parseRun, type ScheduledJobRow, type RunRow, type ScheduledJob, type ScheduledRun, type RunStatus, type MissedCause, type JobAction } from "./store";
 
 export const TICK_INTERVAL_MS = 15_000;
 /** A job whose action never reported a process or a turn this long after `starting` did not start. */
@@ -70,10 +70,6 @@ export interface EngineOptions {
   onTick?: (instant: Date) => void;
 }
 
-// The second `status IN` repeats the WHERE of the partial index
-// `scheduled_job_runs_open`: SQLite uses it only on a term written like that,
-// and without it both statements read the whole run history (DBSLOW-07).
-const OPEN_RUNS = "status IN ('pending', 'starting', 'running')";
 export const FAIL_STALE_STARTING_SQL = `UPDATE scheduled_job_runs SET status = 'failed_to_start', finished_at = ?, reason = 'Never started.'
   WHERE status = 'starting' AND ${OPEN_RUNS} AND process_ref IS NULL AND task_id IS NULL AND started_at < ?`;
 export const IN_FLIGHT_COUNT_SQL = `SELECT COUNT(*) AS n FROM scheduled_job_runs WHERE status IN ('starting','running') AND ${OPEN_RUNS}`;
@@ -322,9 +318,9 @@ export function createScheduleEngine(db: Database, options: EngineOptions) {
 
   /** Rows `pending` (taken by this or another engine, not launched yet) move on at every tick, within the cap. */
   function advancePending(instant: Date, out: TickResult) {
-    const pending = db.query("SELECT * FROM scheduled_job_runs WHERE status = 'pending' ORDER BY scheduled_for, id").all() as RunRow[];
+    const pending = db.query(`SELECT * FROM scheduled_job_runs WHERE status = 'pending' AND ${OPEN_RUNS} ORDER BY scheduled_for, id`).all() as RunRow[];
     let open = (db.query(`SELECT COUNT(*) AS n FROM scheduled_job_runs r JOIN scheduled_jobs j ON j.id = r.job_id
-      WHERE r.status IN ('starting','running') AND json_extract(j.action_json, '$.kind') = 'command'`).get() as { n: number }).n;
+      WHERE r.status IN ('starting','running') AND r.${OPEN_RUNS} AND json_extract(j.action_json, '$.kind') = 'command'`).get() as { n: number }).n;
     const cap = maxConcurrent();
     for (const row of pending) {
       const job = readJob(row.job_id);

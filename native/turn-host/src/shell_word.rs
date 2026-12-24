@@ -127,6 +127,22 @@ impl<'a> Scanner<'a> {
         Dollar { text: text.clone(), raw: true, has_expansion: true, part: Some(Part::Command { text, script }) }
     }
 
+    /// `buildHereDocParts`: the expansions of an unquoted heredoc body. Quotes are plain
+    /// text there, and a backslash keeps only `$`, a backtick or another backslash.
+    pub(crate) fn heredoc_expansions(&self, start: usize, end: usize) -> Vec<Part> {
+        let mut body = Scanner::new(self.src, start, end, self.depth);
+        let mut found = Vec::new();
+        while body.pos < end {
+            match body.b[body.pos] {
+                b'\\' if matches!(body.at(body.pos + 1), b'$' | b'`' | b'\\') => body.pos += 2,
+                b'$' => found.extend(body.read_dollar().part),
+                b'`' => found.extend(body.read_backtick().part),
+                _ => body.pos += 1,
+            }
+        }
+        found
+    }
+
     pub(crate) fn read_backtick(&mut self) -> Dollar {
         let start = self.pos + 1;
         self.pos = start;
