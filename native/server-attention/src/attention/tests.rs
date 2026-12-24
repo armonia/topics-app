@@ -1,0 +1,105 @@
+//! The cases of Bun's tests for these files that decide something, on stand-in ports.
+
+use serde_json::{json, Value};
+
+use super::drive;
+use super::fake::Fake;
+use super::store::{AttentionStore, TurnEnd};
+
+fn run(seed: Value, steps: Value) -> Vec<Value> {
+    let out = drive("store", &json!({ "seed": seed, "steps": steps })).unwrap_or_default();
+    out["trace"].as_array().cloned().unwrap_or_default()
+}
+
+fn count(trace: &[Value], kind: &str) -> usize {
+    trace.iter().flat_map(|t| t["effects"].as_array().cloned().unwrap_or_default()).filter(|e| e[0] == kind).count()
+}
+
+fn done(subject: &str, turn: &str) -> Value {
+    json!({ "op": "turnEnded", "subject": subject, "end": { "turnId": turn, "outcome": "done" } })
+}
+
+#[test]
+fn a_new_cause_is_one_epoch_one_row_and_one_push() {
+    let trace = run(json!({}), json!([done("topic:a", "m1"), done("topic:a", "m1"), { "op": "get", "subject": "topic:a" }]));
+    assert_eq!(trace[2]["result"]["epoch"], 1);
+    assert_eq!((count(&trace, "record"), count(&trace, "push")), (1, 1));
+}
+
+#[test]
+fn an_epoch_born_in_front_of_the_person_is_seen_and_pushes_nothing() {
+    let trace = run(json!({}), json!([{ "op": "focus", "socket": "s", "focus": { "subject": "topic:a", "awake": true } }, done("topic:a", "m1"), { "op": "get", "subject": "topic:a" }]));
+    assert_eq!(trace[2]["result"]["lit"], false);
+    assert_eq!((count(&trace, "record"), count(&trace, "push")), (1, 0));
+}
+
+#[test]
+fn the_end_of_the_last_task_waits_the_grace_before_it_announces() {
+    let steps = json!([
+        { "op": "background", "subject": "topic:a", "tasks": { "b": { "kind": "bash", "label": "x", "startedAt": "s" } } },
+        done("topic:a", "m1"),
+        { "op": "finish", "subject": "topic:a", "ids": ["b"] },
+        { "op": "tick" },
+        { "op": "get", "subject": "topic:a" },
+    ]);
+    let trace = run(json!({}), steps);
+    assert_eq!(count(&trace[..3], "push"), 0);
+    assert_eq!(trace[3]["effects"].as_array().map(|e| e.iter().filter(|e| e[0] == "push").count()), Some(1));
+    assert_eq!(trace[4]["result"]["state"], "finished");
+}
+
+#[test]
+fn a_late_report_of_a_turn_closed_under_this_server_still_announces() {
+    let fake = Fake::default();
+    let mut store = AttentionStore::new(Box::new(fake.clone()));
+    let tasks = json!({ "b": { "kind": "bash", "label": "x", "startedAt": "s" } });
+    let tasks = tasks.as_object().cloned().unwrap_or_default();
+    store.turn_ended("topic:a", TurnEnd { turn_id: Some("m1".into()), outcome: Some("done".into()), background: Some(tasks), ..Default::default() });
+    fake.world().log.clear();
+    assert!(store.finish_background_tasks("topic:a", &["b".to_string()], true));
+    assert_eq!(store.get_attention("topic:a")["state"], "working");
+    store.run_timers(i64::MAX);
+    assert_eq!(fake.world().log.iter().filter(|e| e[0] == "push").count(), 1);
+}
+
+#[test]
+fn a_quiet_sub_agent_engaged_by_a_chosen_focus_lights_after_the_dwell() {
+    let steps = json!([
+        done("topic:child", "m1"),
+        { "op": "focus", "socket": "s", "focus": { "subject": "topic:child", "awake": true, "chosen": true } },
+        { "op": "focus", "socket": "s", "focus": { "subject": "topic:other", "awake": true } },
+        { "op": "tick" },
+        { "op": "get", "subject": "topic:child" },
+        { "op": "focus", "socket": "s", "focus": { "subject": "topic:child", "awake": true, "chosen": true } },
+        { "op": "tick" },
+    ]);
+    let trace = run(json!({ "subagents": ["topic:child"] }), steps);
+    assert_eq!(trace[4]["result"]["state"], "idle");
+    assert_eq!(count(&trace[..5], "engage"), 0);
+    assert_eq!(count(&trace, "engage"), 1);
+}
+
+#[test]
+fn a_dead_process_is_an_error_with_its_tasks_counted() {
+    let steps = json!([
+        { "op": "turnStarted", "subject": "terminal:t" },
+        { "op": "changes", "subject": "terminal:t", "changes": [{ "op": "add", "id": "b", "task": { "kind": "bash", "label": "x", "startedAt": "s" } }] },
+        { "op": "terminalExited", "id": "t", "byPerson": false },
+        { "op": "get", "subject": "terminal:t" },
+    ]);
+    let trace = run(json!({}), steps);
+    assert_eq!(trace[3]["result"]["outcome"], "error");
+    assert_eq!(trace[3]["result"]["detail"], "Il processo è finito con 1 compito in volo");
+}
+
+#[test]
+fn a_reader_that_fails_is_reported() {
+    struct Broken;
+    impl super::store::BootReader for Broken {
+        fn cards(&self) -> Result<Vec<Value>, String> {
+            Err("no table".into())
+        }
+    }
+    let mut store = AttentionStore::new(Box::new(Fake::default()));
+    assert_eq!(store.recompose_on_boot(&Broken), Err("no table".to_string()));
+}
