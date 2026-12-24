@@ -400,6 +400,8 @@ impl Page {
         let text = payload.text.as_deref();
         match action {
             RefAction::Click => self.click_selector(&selector, "left", 1, ACTION_TIMEOUT, "click").await,
+            RefAction::DoubleClick => self.click_selector(&selector, "left", 2, ACTION_TIMEOUT, "dblclick").await,
+            RefAction::TripleClick => self.click_selector(&selector, "left", 3, ACTION_TIMEOUT, "click").await,
             RefAction::Hover => self.act("hover", &selector, Step::Hover).await,
             RefAction::Fill => self.fill_selector(&selector, text.unwrap_or(""), ACTION_TIMEOUT, "fill").await,
             RefAction::Clear => self.fill_selector(&selector, "", ACTION_TIMEOUT, "locator.clear").await,
