@@ -75,8 +75,11 @@ export interface ServiceWatchdogDeps {
 }
 
 /**
- * Takes the watchdog variables out of `env`, so no child of the server (agents included) can keep a
- * frozen one alive. A no-op outside a systemd unit with `WatchdogSec`.
+ * Reads the watchdog variables and takes them out of `env`. A no-op outside a systemd unit with `WatchdogSec`.
+ *
+ * The removal does NOT shield the children: `Bun.spawn` without `env` passes on the environment this
+ * process was started with, `NOTIFY_SOCKET` and `WATCHDOG_USEC` included. Only a spawn given
+ * `env: process.env` (or a copy of it) goes without them.
  */
 export function serviceWatchdog(env: Record<string, string | undefined>, deps: ServiceWatchdogDeps = {}): ServiceWatchdog {
   const socket = env.NOTIFY_SOCKET;
@@ -156,21 +159,33 @@ export async function checkPrimary(units: string[], deps: CheckDeps): Promise<st
 }
 
 export interface AlertMemory {
-  /** The problems of the last alert, joined; empty when the last round was clean. */
+  /** The problems of the last alert, joined; empty when none is open. */
   signature: string;
   sentAt: number;
+  /** Failed rounds in a row, up to now. */
+  failedRounds: number;
 }
+
+/** One failed round is what a restart for an update looks like: the alert waits for the next one. */
+export const ALERT_AFTER_FAILED_ROUNDS = 2;
 
 /** How often an unchanged problem is said again. */
 export const ALERT_REPEAT_MS = 60 * 60_000;
 
-/** The message to send this round, if any: a new problem, the same one after an hour, or the recovery. */
+/**
+ * The message to send this round, if any: a problem that lasted two rounds, a different one while an alert
+ * is open, the same one after an hour, or the recovery from an alert.
+ */
 export function alertFor(problems: string[], memory: AlertMemory | null, now: number): { message: string | null; memory: AlertMemory } {
   const signature = problems.join("; ");
   if (!signature) {
     const message = memory?.signature ? "Primary is healthy again" : null;
-    return { message, memory: { signature: "", sentAt: now } };
+    return { message, memory: { signature: "", sentAt: now, failedRounds: 0 } };
   }
-  if (memory?.signature === signature && now - memory.sentAt < ALERT_REPEAT_MS) return { message: null, memory };
-  return { message: `Primary: ${signature}`, memory: { signature, sentAt: now } };
+  const failedRounds = (memory?.failedRounds ?? 0) + 1;
+  const open = memory?.signature ?? "";
+  const quiet: AlertMemory = { signature: open, sentAt: memory?.sentAt ?? now, failedRounds };
+  if (!open && failedRounds < ALERT_AFTER_FAILED_ROUNDS) return { message: null, memory: quiet };
+  if (open === signature && now - quiet.sentAt < ALERT_REPEAT_MS) return { message: null, memory: quiet };
+  return { message: `Primary: ${signature}`, memory: { signature, sentAt: now, failedRounds } };
 }

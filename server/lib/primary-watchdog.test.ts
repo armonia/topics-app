@@ -4,7 +4,7 @@
  * @covers MACHINE-18
  */
 import { afterEach, describe, expect, it } from "bun:test";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join, resolve } from "path";
 import {
@@ -118,9 +118,18 @@ describe("the external check", () => {
     expect(await checkPrimary([], { ...healthy, query: async () => ({ status: 200, body: {} }) })).toHaveLength(1);
   });
 
-  it("alerts once, again after an hour, and says when it is over", () => {
-    const first = alertFor(["x"], null, 0);
+  it("says nothing for a single failed round, as in a restart for an update", () => {
+    const once = alertFor(["x"], null, 0);
+    expect(once.message).toBeNull();
+    const clean = alertFor([], once.memory, 60_000);
+    expect(clean.message).toBeNull();
+    expect(alertFor(["x"], clean.memory, 120_000).message).toBeNull();
+  });
+
+  it("alerts on the second failed round, again after an hour, and says when it is over", () => {
+    const first = alertFor(["x"], alertFor(["x"], null, -60_000).memory, 0);
     expect(first.message).toBe("Primary: x");
+    expect(alertFor(["y"], first.memory, 60_000).message).toBe("Primary: y");
     expect(alertFor(["x"], first.memory, 60_000).message).toBeNull();
     expect(alertFor(["x"], first.memory, ALERT_REPEAT_MS).message).toBe("Primary: x");
     expect(alertFor([], first.memory, 60_000).message).toBe("Primary is healthy again");
@@ -132,7 +141,7 @@ describe("the external check", () => {
     expect(parseWatchdogConfig(JSON.parse(readFileSync(join(ROOT, "deploy/primary/watchdog.example.json"), "utf8"))).units).toContain("topics.service");
   });
 
-  it("a frozen server and a missing unit end in an alert and a non-zero exit", async () => {
+  it("a frozen server and a missing unit end in a non-zero exit, and in an alert on the second round", async () => {
     const dir = tmp();
     const port = join(dir, "port");
     const server = Bun.spawn([process.execPath, "-e",
@@ -153,12 +162,76 @@ describe("the external check", () => {
       units: ["no-such-unit-for-this-test.service"],
       alert: [alert],
     }));
-    const round = Bun.spawn([process.execPath, join(ROOT, "scripts/primary-watchdog.ts"), config], { stderr: "pipe" });
-    expect(await round.exited).toBe(1);
+    const round = () => Bun.spawn([process.execPath, join(ROOT, "scripts/primary-watchdog.ts"), config], { stderr: "pipe" }).exited;
+    expect(await round()).toBe(1);
+    expect(existsSync(join(dir, "sent"))).toBe(false);
+    expect(await round()).toBe(1);
     const sent = readFileSync(join(dir, "sent"), "utf8");
     expect(sent).toContain("the server does not answer");
     expect(sent).toContain("no-such-unit-for-this-test.service is not active");
-  }, 30_000);
+  }, 60_000);
+});
+
+describe("the unit's watchdog window", () => {
+  it("never goes under 300 s: the primary switch blocks the loop for more than a minute", () => {
+    const conf = readFileSync(join(ROOT, "deploy/primary/topics-watchdog.conf"), "utf8");
+    const values = [...conf.matchAll(/^WatchdogSec=(.*)$/gm)].map((m) => m[1]!);
+    expect(values).toHaveLength(1);
+    expect(Number(values[0])).toBeGreaterThanOrEqual(300);
+  });
+});
+
+describe("primary-update.sh", () => {
+  /** A checkout one commit behind origin/main, with fake `bun` and `curl` that write down what they got. */
+  function checkout(bunExit: number) {
+    const dir = tmp();
+    const repo = join(dir, "repo");
+    const bin = join(dir, "bin");
+    const home = join(dir, "home");
+    for (const d of [bin, home]) mkdirSync(d, { recursive: true });
+    const env = {
+      PATH: `${bin}:${process.env.PATH ?? "/usr/bin:/bin"}`, HOME: home, TOPICS_HOME: home,
+      GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null",
+      GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t",
+    };
+    const git = (cwd: string, ...args: string[]) => {
+      const run = Bun.spawnSync(["git", "-C", cwd, ...args], { env });
+      if (run.exitCode !== 0) throw new Error(run.stderr.toString());
+      return run.stdout.toString().trim();
+    };
+    // The origin is a repository of its own: the script fetches its main.
+    const origin = join(dir, "origin");
+    mkdirSync(join(origin, "scripts"), { recursive: true });
+    git(origin, "init", "--quiet", "--initial-branch=main");
+    writeFileSync(join(origin, "scripts/primary-update.sh"), readFileSync(join(ROOT, "scripts/primary-update.sh")), { mode: 0o755 });
+    git(origin, "add", "-A");
+    git(origin, "commit", "--quiet", "-m", "one");
+    git(dir, "clone", "--quiet", origin, repo);
+    const before = git(repo, "rev-parse", "HEAD");
+    git(origin, "commit", "--quiet", "--allow-empty", "-m", "two");
+    const next = git(origin, "rev-parse", "HEAD");
+    writeFileSync(join(home, "daemon-state.json"), JSON.stringify({ token: "ab12".repeat(16) }));
+    writeFileSync(join(bin, "bun"), `#!/bin/sh\nexit ${bunExit}\n`, { mode: 0o755 });
+    writeFileSync(join(bin, "curl"), `#!/bin/sh\necho "$@" > "${join(dir, "argv")}"\ncat > "${join(dir, "stdin")}"\n`, { mode: 0o755 });
+    const run = () => Bun.spawn(["bash", join(repo, "scripts/primary-update.sh"), next], { env, stdout: "pipe", stderr: "pipe" }).exited;
+    const head = () => git(repo, "rev-parse", "HEAD");
+    return { dir, head, before, next, run };
+  }
+
+  it("asks for the restart with the token on stdin, never on the command line", async () => {
+    const c = checkout(0);
+    expect(await c.run()).toBe(0);
+    expect(c.head()).toBe(c.next);
+    expect(readFileSync(join(c.dir, "argv"), "utf8")).not.toContain("ab12");
+    expect(readFileSync(join(c.dir, "stdin"), "utf8")).toBe(`Authorization: Bearer ${"ab12".repeat(16)}\n`);
+  });
+
+  it("goes back to the previous commit, and restarts nothing, when bun install fails", async () => {
+    const c = checkout(1);
+    expect(await c.run()).toBe(1);
+    expect(c.head()).toBe(c.before);
+    expect(existsSync(join(c.dir, "argv"))).toBe(false);
+  });
 });
 
 describe("start-prod.sh on the watchdog's SIGABRT", () => {
