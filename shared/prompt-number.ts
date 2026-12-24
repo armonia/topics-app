@@ -36,9 +36,10 @@ export const CONTEXT_PREFIX = "[Chat messages since your last reply";
 
 /**
  * How a user-role row nobody typed and nobody marked opens: the envelope above,
- * the server's own continuations, and the messages a script sends to restart a
- * chat. Whole sentences, not words, so a person who writes about them is still
- * counted. New machine rows carry a mark; this list is for those that cannot.
+ * the server's own continuations and its board's. Whole sentences, not words, so
+ * a person who writes about them is still counted. Who writes from outside with
+ * an agent's credential, or `fromAgent: true` on `POST /api/chat`, gets the
+ * `agent-message` mark and needs no sentence here.
  */
 export const MACHINE_TEXT_PREFIXES: readonly string[] = [
   CONTEXT_PREFIX,
@@ -46,10 +47,6 @@ export const MACHINE_TEXT_PREFIXES: readonly string[] = [
   "[Topics] Your previous turn was cut by an error before it finished.",
   "Interrupted again (resume #",
   "LAST TURN on `",
-  "Il limite d'uso è passato: riprendi esattamente da dove ti eri fermato", // allow-italian: how a stored row opens, compared, never shown
-  "La sessione si era fermata perché l'uso di Claude era finito", // allow-italian: how a stored row opens, compared, never shown
-  "Il tuo turno precedente su questo task è stato interrotto", // allow-italian: how a stored row opens, compared, never shown
-  "Il tuo turno si è interrotto (processo terminato)", // allow-italian: how a stored row opens, compared, never shown
   "<system-reminder>",
 ];
 

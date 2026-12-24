@@ -457,13 +457,10 @@ export const NOTICE_RESERVE_PROPERTY = '--mobile-notice-reserve';
 export const NOTICE_LIFT_PROPERTY = '--mobile-notice-lift';
 /** What the notices cover of the transcript, on the chat's own root. */
 export const CHAT_NOTICE_PROPERTY = '--chat-notice-h';
-/** The same height past the end of the transcript, from the reader's first scroll on. */
-export const CHAT_NOTICE_ROOM_PROPERTY = '--chat-notice-room';
 /** What the notices cover, for that property: their height, or nothing when they stand elsewhere. */
 export const chatNoticeHeight = (above: boolean): string => above ? 'var(--mobile-transport-h, 0px)' : '0px';
-export const CHAT_NOTICE_ROOM_HEIGHT = `var(${CHAT_NOTICE_ROOM_PROPERTY}, 0px)`;
 /** So far from the pane's foot, and above a notice when there is one. */
-export const aboveChatNotice = (px: number): string => `calc(${px}px + var(${CHAT_NOTICE_PROPERTY}, 0px))`;
+export const aboveChatNotice = (foot: number | string): string => `calc(${typeof foot === 'number' ? `${foot}px` : foot} + var(${CHAT_NOTICE_PROPERTY}, 0px))`;
 /** The buttons' row plus the notices, for every screen but a chat. */
 export const MOBILE_FOOT_HEIGHT = `calc(var(--mobile-chrome-h, 0px) + var(${NOTICE_RESERVE_PROPERTY}, var(--mobile-transport-h, 0px)))`;
 /**
