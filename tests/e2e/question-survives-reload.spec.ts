@@ -250,7 +250,7 @@ test.describe.serial("a question survives a reload", () => {
     const now = Date.now();
     const read = { id: "toolu_fold_read", name: "Read", args: { file_path: "/tmp/fold/config.ts" }, status: "success" as const, result: "export {}", startedAt: now - 9_000, endedAt: now - 8_500 };
     // Two calls before the question: a single command is not folded.
-    const grep = { id: "toolu_fold_grep", name: "Grep", args: { pattern: "cache" }, status: "success" as const, result: "config.ts", startedAt: now - 8_500, endedAt: now - 8_200 };
+    const search = { id: "toolu_fold_grep", name: "Grep", args: { pattern: "cache" }, status: "success" as const, result: "config.ts", startedAt: now - 8_500, endedAt: now - 8_200 };
     const ask = {
       id: askId, name: "AskUserQuestion", args: { questions }, status: "success" as const, startedAt: now - 8_000, endedAt: now - 6_000,
       userInputSchema: { kind: "questions", questions },
@@ -261,8 +261,8 @@ test.describe.serial("a question survives a reload", () => {
     await seedMessage(request, { sessionKey, role: "user", content: "set up the cache" });
     await seedMessage(request, {
       sessionKey, role: "assistant", content: answer,
-      toolCalls: [read, grep, ask, bash],
-      blocks: [{ kind: "tool", toolCall: read }, { kind: "tool", toolCall: grep }, { kind: "tool", toolCall: ask }, { kind: "tool", toolCall: bash }, { kind: "text", text: answer }],
+      toolCalls: [read, search, ask, bash],
+      blocks: [{ kind: "tool", toolCall: read }, { kind: "tool", toolCall: search }, { kind: "tool", toolCall: ask }, { kind: "tool", toolCall: bash }, { kind: "text", text: answer }],
     });
 
     await openChat(page, chatPage);
