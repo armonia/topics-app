@@ -3973,6 +3973,7 @@ name = "topics-server-app"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "serde",
  "serde_json",
  "tokio",
  "topics-server-agents",

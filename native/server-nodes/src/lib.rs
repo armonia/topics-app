@@ -21,6 +21,12 @@ mod worktrees;
 
 pub use serve::{delegated_authorization, Call, Nodes};
 
+/// The device half of `authorizeNodeWorktreeCall`, for the origin's routes of the
+/// same name: a paired server that does not hold this node's channel.
+pub fn worktree_device_refused(db: &Connection, device: &str) -> rusqlite::Result<bool> {
+    Ok(scope::is_node_device(db, device) && !scope::may_drive_node_runs(db, device)?)
+}
+
 use std::ffi::OsString;
 use std::path::PathBuf;
 
