@@ -65,6 +65,9 @@ impl SweepHost for Scripted<'_> {
 }
 
 impl SessionPorts for Scripted<'_> {
+    fn list_only(&self) -> bool {
+        self.args["listOnly"] == true
+    }
     fn chat_active(&self, session_key: &str) -> bool {
         list(&self.args["activeChats"]).iter().any(|k| k == session_key)
     }
@@ -214,6 +217,7 @@ fn rounds(name: &str, args: &Value) -> Option<Value> {
                 now_ms,
                 policy,
                 apply: args["apply"] == true,
+                list_only: &|| args["listOnly"] == true,
                 open_paths: read(&args["open"]).ok(),
                 unlock_topics_locks: args["unlock"] == true,
                 env: &env,

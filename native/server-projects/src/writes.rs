@@ -11,17 +11,19 @@ use topics_server_chat::checks::shared_session_defaults::SessionDefaults;
 use topics_server_chat::ports::DefaultsHost;
 use topics_server_chat_api::api::remove_project_pin_from_ui_state_value;
 use topics_server_files::paths;
+use topics_server_shared::services::permission_policy::{self, PolicyWorld, MAX_PERMISSION_RULES_CHARS};
+use topics_server_shared::services::project_store;
 use topics_server_system_around::api::strip_ctrl;
 use unicode_normalization::UnicodeNormalization;
 
-use crate::{icon, js, pause, projects, quota, rows, visibility, Env, Outcome, Reply, Request};
+use crate::{icon, js, pause, projects, quota, rows, visibility, Env, Outcome, PersonGate, Reply, Request};
 
 const NAME_MAX: usize = 200;
 const ICON_MAX: usize = 16;
 const NOT_FOUND: &str = "Project not found";
 const PROVIDERS_NOT_WIRED: &str = "not wired: providers::listProviders";
 
-pub(crate) fn handle(env: &Env, db: &Connection, request: &Request) -> Option<Outcome> {
+pub(crate) fn handle(env: &Env, db: &Connection, request: &Request, gate: PersonGate) -> Option<Outcome> {
     if let Some((outcome, _)) = pause::handle(env, db, request, &pause::Meter::NotWired) {
         return Some(outcome);
     }
@@ -29,12 +31,12 @@ pub(crate) fn handle(env: &Env, db: &Connection, request: &Request) -> Option<Ou
     let answer = match (request.method, parts.as_slice()) {
         ("GET", ["", "api", "projects", "icon"]) => Ok(icon::get(env, db, request)),
         ("POST", ["", "api", "projects", "icon-versions"]) => Ok(icon::versions(env, db, request)),
-        ("POST", ["", "api", "projects"]) => create(env, db, request),
+        ("POST", ["", "api", "projects"]) => create(env, db, request, gate),
         ("PUT", ["", "api", "projects", id, "session-defaults"]) => with_id(id, |id| put_session_defaults(db, request, id, None)),
-        ("PATCH", ["", "api", "projects", id]) if !id.is_empty() => with_id(id, |id| patch(db, request, id)),
-        ("DELETE", ["", "api", "projects", id]) if !id.is_empty() => with_id(id, |id| delete(db, request, id)),
-        ("POST", ["", "api", "projects", id, "archive"]) => with_id(id, |id| set_archived(db, request, id, true)),
-        ("POST", ["", "api", "projects", id, "restore"]) => with_id(id, |id| set_archived(db, request, id, false)),
+        ("PATCH", ["", "api", "projects", id]) if !id.is_empty() => with_id(id, |id| patch(db, request, id, gate)),
+        ("DELETE", ["", "api", "projects", id]) if !id.is_empty() => with_id(id, |id| delete(db, request, id, gate)),
+        ("POST", ["", "api", "projects", id, "archive"]) => with_id(id, |id| set_archived(db, request, id, true, gate)),
+        ("POST", ["", "api", "projects", id, "restore"]) => with_id(id, |id| set_archived(db, request, id, false, gate)),
         // A read `handle` claims and could not answer: the database failed.
         ("GET", ["", "api", "projects", ..]) if crate::claims(request.method, request.path) => Err(rusqlite::Error::InvalidQuery),
         _ => return None,
@@ -82,11 +84,35 @@ fn is_color(value: &str) -> bool {
 }
 
 fn by(db: &Connection, column: &str, value: &str) -> rusqlite::Result<Option<Value>> {
-    db.query_row(&format!("SELECT * FROM projects WHERE {column} = ?"), [value], rows::project).optional()
+    Ok(rows::projects(db, &format!("SELECT * FROM projects WHERE {column} = ?"), &[&value])?.into_iter().next())
 }
 
 fn text<'a>(row: &'a Value, key: &str) -> &'a str {
     row[key].as_str().unwrap_or_default()
+}
+
+/// `worldRefusal`: 403 when a change to the set of live projects would loosen
+/// any chat and no verified person asked.
+fn world_refusal(db: &Connection, gate: PersonGate, world: &PolicyWorld, what: &str) -> Option<Outcome> {
+    if !permission_policy::world_widens(db, world) {
+        return None;
+    }
+    gate(what).map(|body| Reply::json(403, body).into())
+}
+
+/// `channelsPatch` (`lib/project-channels-patch.ts`): a list to store, nothing,
+/// or why it is refused.
+fn channels_patch(body: &Value) -> Result<Option<Vec<String>>, (u16, &'static str)> {
+    // The single channel is gone: a window from before the list would save into nothing and look done.
+    if body.get("channelChat").is_some() {
+        return Err((409, "A project holds a list of channels now. Reload Topics to change them."));
+    }
+    let Some(chats) = body.get("channelChats") else { return Ok(None) };
+    let valid = |chat: &Value| {
+        let id = chat.as_str()?;
+        ((1..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b"_.:@-".contains(&b))).then(|| id.to_owned())
+    };
+    chats.as_array().and_then(|list| list.iter().map(valid).collect()).map(Some).ok_or((400, "channelChats must be a list of chat ids"))
 }
 
 // ── Frames ──────────────────────────────────────────────────────────────────
@@ -187,7 +213,7 @@ fn owner_of(db: &Connection, path: &str) -> rusqlite::Result<Option<Value>> {
         Some(name) if name == ".git" => common.parent().map(Path::to_path_buf).unwrap_or_else(|| common.clone()),
         _ => common,
     };
-    let found = rows::query(db, "SELECT * FROM projects WHERE archived = 0 ORDER BY updated_at DESC", &[], rows::project)?;
+    let found = rows::projects(db, "SELECT * FROM projects WHERE archived = 0 ORDER BY updated_at DESC", &[])?;
     Ok(found.into_iter().find(|p| paths::real_or_same(Path::new(text(p, "path"))) == main))
 }
 
@@ -234,7 +260,7 @@ fn acting_person(db: &Connection, device: Option<&str>) -> Option<String> {
     first("SELECT person_id FROM installation_owners ORDER BY is_default DESC LIMIT 1", &[]).ok()?
 }
 
-fn create(env: &Env, db: &Connection, request: &Request) -> rusqlite::Result<Outcome> {
+fn create(env: &Env, db: &Connection, request: &Request, gate: PersonGate) -> rusqlite::Result<Outcome> {
     let body = body(request);
     if !js::truthy(&body) {
         return refuse(400, "body required");
@@ -275,6 +301,10 @@ fn create(env: &Env, db: &Connection, request: &Request) -> rusqlite::Result<Out
     let icon = strip_ctrl(field("icon"));
     if icon.as_deref().is_some_and(|i| units(i) > ICON_MAX) {
         return refuse(400, &format!("icon too long (max {ICON_MAX})"));
+    }
+    let world = PolicyWorld { add_projects: vec![(path.clone(), None)], ..Default::default() };
+    if let Some(looser) = world_refusal(db, gate, &world, "registering a project that loosens its chats' permissions") {
+        return Ok(looser);
     }
     let id: String = db.query_row(
         "SELECT lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' || substr(hex(randomblob(2)), 2) || '-' || \
@@ -369,7 +399,7 @@ fn set_family(db: &Connection, id: &str, parent: Option<Option<&str>>, mode: Opt
     Ok(None)
 }
 
-fn patch(db: &Connection, request: &Request, id: &str) -> rusqlite::Result<Outcome> {
+fn patch(db: &Connection, request: &Request, id: &str, gate: PersonGate) -> rusqlite::Result<Outcome> {
     let (current, hidden) = visible(db, request, id)?;
     if hidden {
         return refuse(404, NOT_FOUND);
@@ -379,19 +409,38 @@ fn patch(db: &Connection, request: &Request, id: &str) -> rusqlite::Result<Outco
         return refuse(400, "body required");
     }
     let mut changes: Changes = Vec::new();
-    if let Some(chat) = body.get("channelChat") {
-        let valid = chat.is_null()
-            || chat.as_str().is_some_and(|c| (1..=64).contains(&c.len()) && c.bytes().all(|b| b.is_ascii_alphanumeric() || b"_.:-".contains(&b)));
-        if !valid {
-            return refuse(400, "channelChat must be null or a chat id");
-        }
-        changes.push(("channel_chat", Box::new(chat.as_str().map(str::to_owned))));
-    }
+    let channels = match channels_patch(&body) {
+        Ok(channels) => channels,
+        Err((status, message)) => return refuse(status, message),
+    };
     if let Some(mode) = body.get("publishMode") {
         let Some(mode) = mode.as_str().filter(|m| ["github", "publish-script", "none"].contains(m)) else {
             return refuse(400, "publishMode must be github, publish-script or none");
         };
         changes.push(("publish_mode", Box::new(mode.to_owned())));
+    }
+    // The reviewer's rules and the default belong to the person: an agent must not rewrite its own judge.
+    let (policy, rules) = (body.get("permissionPolicy"), body.get("permissionRules"));
+    if policy.is_some() || rules.is_some() {
+        if let Some(refusal) = gate("changing the permission policy of a project") {
+            return Ok(Reply::json(403, refusal).into());
+        }
+    }
+    if let Some(policy) = policy {
+        if !policy.is_null() && !policy.as_str().is_some_and(permission_policy::is_permission_policy) {
+            return refuse(400, "permissionPolicy must be null, review, ask, auto-apply or yolo");
+        }
+        changes.push(("permission_policy", Box::new(policy.as_str().map(str::to_owned))));
+    }
+    if let Some(rules) = rules {
+        if !rules.is_null() && !rules.is_string() {
+            return refuse(400, "permissionRules must be text or null");
+        }
+        let rules = rules.as_str().map(str::trim).unwrap_or("");
+        if units(rules) > MAX_PERMISSION_RULES_CHARS {
+            return refuse(400, &format!("permissionRules too long (max {MAX_PERMISSION_RULES_CHARS})"));
+        }
+        changes.push(("permission_rules", Box::new(Some(rules.to_owned()).filter(|r| !r.is_empty()))));
     }
     if let Some(incognito) = body.get("incognito") {
         // A strict boolean: this is a visibility lever.
@@ -469,10 +518,11 @@ fn patch(db: &Connection, request: &Request, id: &str) -> rusqlite::Result<Outco
     if current.is_none() {
         return refuse(404, NOT_FOUND);
     }
-    if !changes.is_empty() || !family {
+    if !changes.is_empty() || channels.is_some() || !family {
         // An empty patch still stamps the row, as the store does.
         let mut sets = vec!["updated_at = ?".to_owned()];
-        let mut values: Vec<Box<dyn rusqlite::ToSql>> = vec![Box::new(js::now_iso())];
+        let now = js::now_iso();
+        let mut values: Vec<Box<dyn rusqlite::ToSql>> = vec![Box::new(now.clone())];
         for (column, value) in changes {
             sets.push(format!("{column} = ?"));
             values.push(value);
@@ -480,15 +530,22 @@ fn patch(db: &Connection, request: &Request, id: &str) -> rusqlite::Result<Outco
         values.push(Box::new(id.to_owned()));
         let sql = format!("UPDATE projects SET {} WHERE id = ?", sets.join(", "));
         db.execute(&sql, rusqlite::params_from_iter(values.iter()))?;
+        if let Some(chats) = &channels {
+            project_store::set_channels(db, id, chats, &now)?;
+        }
     }
     let Some(project) = by(db, "id", id)? else { return refuse(404, NOT_FOUND) };
     Ok(told(Reply::ok(project.clone()), Vec::new(), "project:updated", &project))
 }
 
 /// The row only: the folder, its repository and its files stay where they are.
-fn delete(db: &Connection, request: &Request, id: &str) -> rusqlite::Result<Outcome> {
+fn delete(db: &Connection, request: &Request, id: &str, gate: PersonGate) -> rusqlite::Result<Outcome> {
     let (doomed, hidden) = visible(db, request, id)?;
     let Some(doomed) = doomed.filter(|_| !hidden) else { return refuse(404, NOT_FOUND) };
+    let world = PolicyWorld { drop_project_id: Some(id.to_owned()), ..Default::default() };
+    if let Some(looser) = world_refusal(db, gate, &world, "deleting a project that tightens its chats' permissions") {
+        return Ok(looser);
+    }
     let count: i64 = db.query_row("SELECT COUNT(*) FROM worktrees WHERE project_id = ?", [id], |r| r.get(0))?;
     if count > 0 {
         return refuse(409, &format!("Project has {count} worktree(s). Delete them first."));
@@ -507,10 +564,17 @@ fn delete(db: &Connection, request: &Request, id: &str) -> rusqlite::Result<Outc
     Ok(Outcome { frames, unwatch, ..Reply::ok(json!({ "ok": true })).into() })
 }
 
-fn set_archived(db: &Connection, request: &Request, id: &str, archived: bool) -> rusqlite::Result<Outcome> {
+fn set_archived(db: &Connection, request: &Request, id: &str, archived: bool, gate: PersonGate) -> rusqlite::Result<Outcome> {
     let (project, hidden) = visible(db, request, id)?;
-    if project.is_none() || hidden {
-        return refuse(404, NOT_FOUND);
+    let Some(before) = project.filter(|_| !hidden) else { return refuse(404, NOT_FOUND) };
+    let (world, what) = if archived {
+        (PolicyWorld { drop_project_id: Some(id.to_owned()), ..Default::default() }, "archiving a project that tightens its chats' permissions")
+    } else {
+        let back = (text(&before, "path").to_owned(), before["permissionPolicy"].as_str().map(str::to_owned));
+        (PolicyWorld { add_projects: vec![back], ..Default::default() }, "restoring a project that loosens its chats' permissions")
+    };
+    if let Some(looser) = world_refusal(db, gate, &world, what) {
+        return Ok(looser);
     }
     db.execute("UPDATE projects SET archived = ?, updated_at = ? WHERE id = ?", params![archived, js::now_iso(), id])?;
     let Some(project) = by(db, "id", id)? else { return refuse(404, NOT_FOUND) };

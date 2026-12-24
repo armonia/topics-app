@@ -183,6 +183,7 @@ const WRITE_ORDER: &[&str] = &[
     "worktreeDiskFloorGb",
     "cargoTargetMode",
     "gcForeign",
+    "worktreeGcMode",
     "worktreeAbandonDays",
     "claudeWorktreeHooks",
     "worktreeQuarantineDays",

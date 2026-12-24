@@ -116,9 +116,12 @@ impl RunnerPorts for Collector {
     fn names_of_project(&self, project_id: &str) -> Result<Vec<String>, String> {
         self.manager()?.store.names_for_project(project_id).map(|names| names.into_iter().collect()).map_err(|e| e.to_string())
     }
-    fn delete_worktree(&self, id: &str, delete_branch: bool, include_foreign: bool) -> Result<bool, String> {
+    fn delete_worktree(&self, id: &str, delete_branch: bool, include_foreign: bool, held_now: &dyn Fn() -> Option<String>) -> Result<bool, String> {
         let options = wt::DeleteWorktree { delete_branch: Some(delete_branch), include_foreign, discard: false };
-        self.manager()?.delete(id, options).map_err(|e| e.to_string())
+        self.manager()?.delete_unless_held(id, options, held_now).map_err(|e| e.to_string())
+    }
+    fn read_processes(&self) -> wt::ProcessRead {
+        wt::read_process_cwds()
     }
     fn is_materialising(&self, id: &str) -> bool {
         self.manager().map_or(true, |m| m.is_materialising(id))

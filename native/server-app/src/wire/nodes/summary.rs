@@ -97,7 +97,7 @@ fn folders(db: &Db, env: &Arc<topics_server_projects::Env>) -> Result<PlanPayloa
         listed: &listing.listed,
         repo_paths: &listing.repo_paths,
         // Nobody can be asked here: "somebody is" keeps the unserved verdict harmless.
-        live_inside: &|_| true,
+        live_inside: &|_| Some("a live session is inside".into()),
         project_of: &|e| project_of_folder(e, &projects, &listing.listed),
         creator_marked: &|e| has_creator_marker(e, &projects),
         now_ms: now,

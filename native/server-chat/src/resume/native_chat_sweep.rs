@@ -1,7 +1,6 @@
 //! `server/services/native-chat-sweep.ts`: removes the checkouts of native
 //! chats that are idle, clean and pushed.
 
-use super::worktree_salvage::salvage_checkout;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
@@ -15,17 +14,20 @@ pub const NATIVE_CHAT_IDLE_MS: f64 = (12 * 60 * 60_000) as f64;
 pub const NATIVE_CHAT_SWEEP_EVERY_MS: f64 = (60 * 60_000) as f64;
 pub const NATIVE_CHAT_SWEEP_MAX: usize = 150;
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Clone)]
 pub struct SweepOptions {
     pub idle_ms: f64,
     pub max_per_run: usize,
     /// `None`: the clock.
     pub now_ms: Option<f64>,
+    /// `worktree_gc_mode` is `list`: nothing goes. Asked at every run and again
+    /// before each removal; a caller that says nothing gets the harmless answer.
+    pub list_only: std::sync::Arc<dyn Fn() -> bool + Send + Sync>,
 }
 
 impl Default for SweepOptions {
     fn default() -> Self {
-        Self { idle_ms: NATIVE_CHAT_IDLE_MS, max_per_run: NATIVE_CHAT_SWEEP_MAX, now_ms: None }
+        Self { idle_ms: NATIVE_CHAT_IDLE_MS, max_per_run: NATIVE_CHAT_SWEEP_MAX, now_ms: None, list_only: std::sync::Arc::new(|| true) }
     }
 }
 
@@ -115,11 +117,11 @@ pub fn sweep_native_chat_checkouts(git: &dyn Checkouts, locks: &NativeChatLocks,
         }
         // The judgement took a while: a turn may have started. Decide again under the lock.
         let outcome = locks.with_lock(&name, || {
-            if git.list_only() {
+            if (options.list_only)() {
                 return Some("list-only");
             }
-            if let Some(why) = salvage_checkout(git, &path, &repo) {
-                return Some(why);
+            if git.salvage(&path, &repo).is_some() {
+                return Some("commits-not-archived");
             }
             if locks.last_claim(&name) >= run_start {
                 return Some("claimed");
@@ -153,7 +155,7 @@ impl NativeChatSweeper {
     /// `None` when it is not yet time, or a run is going.
     pub fn maybe_sweep(&self, git: &dyn Checkouts, locks: &NativeChatLocks, live: &dyn Fn() -> Vec<String>, options: SweepOptions) -> Option<SweepReport> {
         // Before the clock: the first round after the switch goes to `remove` does not wait an hour.
-        if git.list_only() {
+        if (options.list_only)() {
             return None;
         }
         let now = options.now_ms.unwrap_or_else(|| now_ms() as f64);

@@ -15,7 +15,7 @@ use topics_server_files::paths;
 use super::*;
 use crate::api::{git, Worktree, OWNED_TABLES};
 use crate::cleanup::{real_dirt_paths, Mode};
-use crate::ports::{BaseRef, Dirt, KnownProject, LifecyclePorts, OwnedScript};
+use crate::ports::{OwnIgnored, BaseRef, Dirt, KnownProject, LifecyclePorts, OwnedScript};
 
 /// Every answer of the other slices is a field; what was done is in `acts`.
 #[derive(Default)]
@@ -112,6 +112,9 @@ impl LifecyclePorts for Host {
     }
     fn head_is_merged(&self, path: &Path, _: &Path) -> bool {
         git(path, &["merge-base", "--is-ancestor", "HEAD", "main"]).ok()
+    }
+    fn own_ignored(&self, _: &Path, _: &Path) -> OwnIgnored {
+        OwnIgnored::None
     }
     fn abandon_days(&self) -> f64 {
         7.0

@@ -466,6 +466,16 @@ async fn worktree_policy(Extension(m): St, ctx: Ctx, method: Method, Path(id): P
         Ok(policy) => policy,
         Err(errors) => return answer(400, json!({ "error": "invalid worktree policy", "code": "invalid_input", "errors": errors })),
     };
+    // The node trusts its primary, so the person is asked for here.
+    if !policy.dry_run && policy.fields.get("gcMode").and_then(Value::as_str) == Some("remove") {
+        const WHAT: &str = "letting a machine's cleanup remove worktrees";
+        let Some(app) = m.app.upgrade() else { return answer(501, json!({ "error": "not wired: people::person" })) };
+        let person = crate::wire::chat_around::person::Person::new(&app, &ctx);
+        let target = format!("/api/machines/{id}/worktree-policy");
+        if !tokio::task::block_in_place(|| person.verified(method.as_str(), &target, &headers, &body)) {
+            return answer(403, crate::wire::chat_around::person::Person::only_body(WHAT));
+        }
+    }
     match worktree_node(&m, &id).await {
         Ok((base, token)) => worktree_answer(m.client.put_worktree_policy(&base, &token, &policy.fields, policy.dry_run).await),
         Err(refused) => refused,
