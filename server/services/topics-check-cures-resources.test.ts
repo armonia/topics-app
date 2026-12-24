@@ -30,6 +30,7 @@ function setup(floorActive: boolean) {
   });
   const sample = () => sampleTopics(db, NOW);
   return {
+    db,
     sample,
     setWait: (reason: string) => db.query("UPDATE tasks SET dispatch_error = ? WHERE id = 'a'").run(reason),
     run: (snapshot = sample()) => {
@@ -61,6 +62,17 @@ describe("the resources cause", () => {
       expect(h.run()).toEqual(active
         ? { out: [{ key: "resources:local", outcome: "investigated" }], opened: 1 }
         : { out: [], opened: 0 });
+    } finally { setDispatchBlock(null); }
+  });
+  test("a closed investigation of a full machine does not start an agent again", () => {
+    const h = setup(true);
+    setDispatchBlock({ kind: "resources", reason: "disk under the floor" });
+    try {
+      expect(h.run().opened).toBe(1);
+      h.db.run("UPDATE tasks SET status = 'done', created_at = '2026-11-20T12:00:00.000Z' WHERE claude_task_id LIKE 'topics-check:%'");
+      expect(h.run()).toEqual({ out: [{ key: "resources:local", outcome: "skipped" }], opened: 1 });
+      expect(h.db.query("SELECT COUNT(*) AS n FROM tasks WHERE status != 'done' AND claude_task_id LIKE 'topics-check:%'").get()).toEqual({ n: 0 });
+      expect(h.db.query("SELECT COUNT(*) AS n FROM task_comments WHERE content LIKE 'Ricomparso:%'").get()).toEqual({ n: 1 });
     } finally { setDispatchBlock(null); }
   });
   test("a wait recorded after sampling prevents a stale floor investigation", () => {

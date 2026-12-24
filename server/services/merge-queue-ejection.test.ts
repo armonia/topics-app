@@ -74,6 +74,11 @@ describe("classifyEjection on a red the summary jobs only add up", () => {
       : { ...j, steps: [{ name: "Unit + integration tests", status: "completed", conclusion: "failure" }] });
     expect(classifyEjection(withTest)).toMatchObject({ kind: "own", job: { name: "unit (1)" } });
   });
+  test("a step of the code left unfinished under a failed job is a lost runner", () => {
+    const lost: GithubJob = { id: 1, name: "gates", status: "completed", conclusion: "failure",
+      steps: [{ name: "Set up job", status: "completed", conclusion: "success" }, { name: "Lint", status: "in_progress", conclusion: "" }] };
+    expect(classifyEjection([lost])).toMatchObject({ kind: "environmental", proven: true });
+  });
   test("run 50984141443: gates over its time limit under check and verdict", () => {
     expect(classifyEjection(realJobs(50984141443)).kind).toBe("environmental");
   });

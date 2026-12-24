@@ -185,6 +185,15 @@
   margin-block: -0.15em;
 }
 
+/* THE WORK METER (`WorkMeter.tsx`). The road past the estimate, in the ink of the line. */
+@utility meter-road {
+  background-image: repeating-linear-gradient(90deg, transparent 0 3px, currentColor 3px 5px);
+}
+/* On a narrow card the first figure leaves the words: its hollow mark still says it on the line. */
+@utility meter-first-figure {
+  @container (max-width: 14rem) { display: none; }
+}
+
 /* ── CENTRARE UNA CIFRA SULLA SUA MAIUSCOLA, NON SULLA SCATOLA DEL FONT ─────
  *
  * `items-center` centra la LINE BOX, e dentro la line box il motore posa il
@@ -5107,6 +5116,17 @@ html.windows-acrylic .floating-splits [data-split-card] [data-split-card] {
  * gesto l'attributo non c'è e l'iframe è interattivo come sempre. */
 [data-pane-drag] iframe {
   pointer-events: none;
+}
+
+/* A tab dragged out of the window leaves the outline of its place (WINDOW-01).
+   An outline and not a border: nothing around it moves. */
+[data-drag-away] {
+  background: transparent !important;
+  outline: 1px dashed var(--primary);
+  outline-offset: -1px;
+}
+[data-drag-away] > * {
+  opacity: 0;
 }
 
 /* IL BERSAGLIO SI DICHIARA.

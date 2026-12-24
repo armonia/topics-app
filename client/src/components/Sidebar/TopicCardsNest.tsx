@@ -10,6 +10,8 @@ import { cn } from '@/lib/utils';
 import { Button } from '../../ui/primitives/Button';
 import { TaskActionLoader } from '@/components/Layout/StreamingIndicator';
 import { StatusIcon } from '@/components/Board/atoms';
+import { WorkedMinutes, WorkMeter } from '@/components/Board/WorkMeter';
+import { cardWork } from '@/lib/meterReading';
 import { cardsNestSignal } from './topicCards';
 import { RowCountChip } from './RowCountChip';
 
@@ -95,10 +97,13 @@ function openCardWithChat(taskId: string, topicId: string): void {
  * board.
  */
 export function TopicCardRows({ cards, depth, topicId }: { cards: readonly BoardTask[]; depth: number; topicId: string }) {
+  const tr = useT();
   return (
     <>
       {cards.map((c) => {
         const phase = taskCardPhase(c);
+        const own = cardWork(c);
+        const work = c.status === 'in_progress' && own.state !== 'done' ? own : null;
         return (
           // The same base and the same step as every child row (`rowIndent`, index.css).
           <div
@@ -110,11 +115,18 @@ export function TopicCardRows({ cards, depth, topicId }: { cards: readonly Board
             style={{ marginInline: `var(--row-base-end, ${ROW_INSET}px)`, paddingLeft: `calc(var(--row-base, ${ROW_INSET}px) - var(--row-base-end, ${ROW_INSET}px) + var(--row-px, ${BUTTON_PAD}px) + ${depth * SIDEBAR_INDENT_STEP - BUTTON_PAD}px)` }}
           >
             <Button variant="ghost" size="sm" onClick={() => openCardWithChat(c.id, topicId)} className={cn(NEST_BUTTON, 'flex-1 !shrink')}>
-              <span className="flex min-w-0 items-center" style={{ gap: COLUMN_GAP }}>
+              <span className="flex h-full w-full min-w-0 items-center" style={{ gap: COLUMN_GAP }}>
                 {phase === 'working'
                   ? <TaskActionLoader taskId={c.id} size={12} className="flex-shrink-0" />
                   : <span className="flex-shrink-0 inline-flex"><StatusIcon status={PHASE_GLYPH[phase]} className="h-3 w-3" /></span>}
-                <span className="truncate">{c.text}</span>
+                {/* The line lies under the name without moving it: this row has one line of words, at work or not. */}
+                <span className="relative flex h-full min-w-0 flex-1 items-center">
+                  <span className="truncate">{c.text}</span>
+                  {work && !work.held && <WorkMeter size="column" work={work} className="absolute inset-x-0 bottom-1 md:bottom-0.5 coarse:bottom-1" />}
+                </span>
+                {/* A card that waits says what for in place of the line, beside the name: this row has no second line of words. */}
+                {work?.held && <span data-testid="card-held" data-reason={work.held.reason} title={tr(`meter.why.${work.held.reason}`)} className="shrink-0 whitespace-nowrap text-mini text-app-text-secondary">{tr(`sidebar.cards.held.${work.held.reason}`)}</span>}
+                {work && <WorkedMinutes work={work} />}
               </span>
             </Button>
           </div>
