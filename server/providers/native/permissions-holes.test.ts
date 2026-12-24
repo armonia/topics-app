@@ -222,6 +222,9 @@ describe("4. git spellings of the operations already refused", () => {
     "git restore -- ../..",
     "git restore $PWD",
     'git restore "${PWD}"',
+    "git restore $PWD/",
+    'git restore "$PWD/."',
+    'git checkout -- "$PWD"/*',
     "git -c clean.requireForce=false clean -dx",
     "git -C . -c clean.requireforce=0 clean -d",
   ]) {
@@ -232,7 +235,7 @@ describe("4. git spellings of the operations already refused", () => {
       "git clean -n", "git clean --dry-run -d", "git reset HEAD~1", "git reset --soft HEAD~1", "git checkout main", "git checkout -- src/a.ts",
       "git checkout -b topic", "git restore --staged .", "git restore -S .", "git restore src/a.ts", "git stash", "git stash pop", "git stash list",
       "git commit -m 'reset --hard is gone'",
-      "git checkout -- *.ts", "git restore src/*", "git checkout -- ../a.ts", "git restore $FILE", "git diff ...main", "git -c clean.requireForce=false clean -n", "git -c clean.requireForce=true clean -d", "git log --grep='git stash drop'", "git switch -c topic",
+      "git checkout -- *.ts", "git restore src/*", "git checkout -- ../a.ts", "git restore $FILE", "git restore $PWD/src/a.ts", "git restore $PWDX", "git diff ...main", "git -c clean.requireForce=false clean -n", "git -c clean.requireForce=true clean -d", "git log --grep='git stash drop'", "git switch -c topic",
       "find . -maxdepth 2 -name .git -execdir git status --short \\;", "find . -name '*.ts' -exec git log -1 -- {} \\;", "find . -type f -exec grep -l git {} +", "find . -name git -type d",
     ]) expect(allows(command), command).toBe(true);
   });

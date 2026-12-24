@@ -16,8 +16,8 @@ function wholeTree(pathspec: string): boolean {
 
 /** What a word that is not literal still says as a pathspec: an unquoted `*` of everything, or `$PWD`; null otherwise. */
 export function unreadPathspec(text: string): string | null {
-  if (/^"?\$(PWD|\{PWD\})"?$/.test(text)) return ".";
-  return wholeTree(text) ? text : null;
+  const here = text.replace(/^"?\$(?:PWD\b|\{PWD\})"?/, ".").replaceAll('"', "");
+  return wholeTree(here) ? here : null;
 }
 
 type Args = { longs: string[]; shorts: string; operands: string[]; dashes: boolean };
