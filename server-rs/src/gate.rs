@@ -1,0 +1,220 @@
+//! The access gate in front of the routers (slice S2). The decision is
+//! `native/gate`; here is what a server adds: the request off the wire, the
+//! refusal it sends, and the verdict it hands to Bun.
+//!
+//! The database is opened read-only. What the decision has to write goes to Bun
+//! inside the verdict (`server/routes/access-gate.ts` writes it before routing),
+//! so every table keeps one writer.
+
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use axum::body::Body;
+use axum::extract::{ConnectInfo, State};
+use axum::middleware::Next;
+use hyper::header::{HeaderValue, AUTHORIZATION, CONTENT_TYPE, HOST, ORIGIN, VARY};
+use hyper::{Method, Request, Response, StatusCode, Uri};
+use serde_json::{json, Value};
+use topics_gate::rusqlite::Connection;
+use topics_gate::{Config, Headers, Outcome, Role};
+
+use crate::channel::{Caller, Via};
+use crate::proxy::plain;
+use crate::App;
+
+pub struct Gate {
+    db: Arc<Mutex<Connection>>,
+    db_path: String,
+    state_file: PathBuf,
+    auth_off: bool,
+    allowed_origins: Vec<String>,
+}
+
+/// What the gate found, for the routes a slice answers here.
+#[derive(Clone)]
+pub struct Judged {
+    pub caller: topics_server_core::Caller,
+    /// Nothing is left for Bun to refuse or to write: a slice may answer.
+    pub local: bool,
+}
+
+/// The header Bun reads the decision from.
+#[derive(Clone)]
+pub struct Verdict(pub HeaderValue);
+
+impl Gate {
+    /// From Bun's answer to `/__front/gate`. `None`: switched off, or not able to
+    /// run here, and then Bun decides as it always did.
+    pub fn from_info(info: &Value) -> Option<Self> {
+        if info["enabled"].as_bool() != Some(true) {
+            return None;
+        }
+        let db_path = info["db"].as_str()?.to_string();
+        match topics_gate::open_read_only(db_path.as_ref()) {
+            Ok(db) => {
+                eprintln!("[front] the access gate runs here");
+                Some(Self {
+                    db: Arc::new(Mutex::new(db)),
+                    db_path,
+                    state_file: PathBuf::from(info["stateFile"].as_str()?),
+                    auth_off: info["authOff"].as_bool() == Some(true),
+                    allowed_origins: topics_gate::parse_allowed_origins(info["allowedOrigins"].as_str().unwrap_or("")),
+                })
+            }
+            Err(error) => {
+                eprintln!("[front] the access gate cannot open the database, Bun keeps deciding: {error}");
+                None
+            }
+        }
+    }
+
+    /// `readState` of the daemon: the token only out of a whole state file.
+    fn daemon_token(&self) -> Option<String> {
+        let state: Value = serde_json::from_slice(&std::fs::read(&self.state_file).ok()?).ok()?;
+        let whole = state["pid"].is_number() && state["port"].is_number() && state["startedAt"].is_string();
+        state["token"].as_str().filter(|t| whole && t.len() == 64).map(str::to_string)
+    }
+}
+
+pub async fn layer(State(app): State<Arc<App>>, ConnectInfo(caller): ConnectInfo<Caller>, mut req: Request<Body>, next: Next) -> Response<Body> {
+    let Some(gate) = &app.gate else { return next.run(req).await };
+    let target = req.uri().path_and_query().map(|p| p.as_str()).unwrap_or("/");
+    let Some(pathname) = topics_gate::pathname_of(target.as_bytes()) else { return plain(StatusCode::BAD_REQUEST, "Bad Request") };
+    // What was judged is what gets routed and forwarded: no router sees another spelling.
+    if pathname != req.uri().path() {
+        let rewritten = match req.uri().query() {
+            Some(query) => format!("{pathname}?{query}"),
+            None => pathname.clone(),
+        };
+        let Ok(uri) = Uri::builder().path_and_query(rewritten).build() else { return plain(StatusCode::BAD_REQUEST, "Bad Request") };
+        *req.uri_mut() = uri;
+    }
+    if req.method() == Method::OPTIONS || !topics_gate::is_origin_gated_path(&pathname) {
+        return next.run(req).await;
+    }
+
+    let headers = Headers::from_wire(req.headers().iter().map(|(name, value)| (name.as_str(), value.as_bytes())));
+    let config = Config {
+        auth_off: gate.auth_off,
+        allowed_origins: gate.allowed_origins.clone(),
+        daemon_token: req.headers().contains_key(AUTHORIZATION).then(|| gate.daemon_token()).flatten(),
+        now_ms: SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0),
+    };
+    let method = req.method().as_str().to_string();
+    let decided = {
+        let (db, method, pathname) = (gate.db.clone(), method.clone(), pathname.clone());
+        let peer = caller.addr.ip().to_string();
+        // SQLite waits on a busy database: off the threads that move bytes.
+        tokio::task::spawn_blocking(move || {
+            let db = db.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            let request = topics_gate::Request { method: &method, pathname: &pathname, headers: &headers, peer_ip: Some(&peer), via_tunnel: caller.via == Via::Tunnel };
+            topics_gate::decide(&db, &config, &request)
+        })
+        .await
+    };
+    let outcome = match decided {
+        Ok(Ok(outcome)) => outcome,
+        Ok(Err(error)) => {
+            eprintln!("[front] {method} {pathname}: {error}");
+            return plain(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error");
+        }
+        Err(error) => {
+            eprintln!("[front] {method} {pathname}: the gate stopped: {error}");
+            return plain(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error");
+        }
+    };
+
+    if let Some(refusal) = &outcome.refusal {
+        if pathname.starts_with("/api/") {
+            let said = |name| req.headers().get(name).and_then(|v: &HeaderValue| v.to_str().ok()).unwrap_or("").to_string();
+            eprintln!("[front] refused {method} {pathname}: {} {} (host=\"{}\" origin=\"{}\")", refusal.status, refusal.error, said(HOST), said(ORIGIN));
+        }
+    }
+    // A refusal with nothing for Bun to do is answered here, so that a stranger never reaches
+    // Bun. A known device goes on: Bun writes its effects and stamps its node answers.
+    let known = outcome.identity.as_ref().is_some_and(|id| id.device_id.is_some());
+    if outcome.refusal.is_some() && !known && outcome.effects == Default::default() {
+        return refused(&outcome);
+    }
+    let Some(verdict) = verdict(&method, &pathname, &gate.db_path, &outcome) else { return plain(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error") };
+    let judged = Judged {
+        caller: topics_server_core::Caller::new(outcome.identity.as_ref(), caller.addr.ip(), caller.via == Via::Tunnel),
+        local: outcome.refusal.is_none() && outcome.effects == Default::default(),
+    };
+    req.extensions_mut().insert(judged);
+    req.extensions_mut().insert(Verdict(verdict));
+    next.run(req).await
+}
+
+fn refused(outcome: &Outcome) -> Response<Body> {
+    let Some(refusal) = &outcome.refusal else { return plain(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error") };
+    let mut res = Response::new(Body::from(refusal.body()));
+    *res.status_mut() = StatusCode::from_u16(refusal.status).unwrap_or(StatusCode::FORBIDDEN);
+    res.headers_mut().insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+    if let Some(origin) = outcome.cors_origin.as_deref().and_then(|o| HeaderValue::from_str(o).ok()) {
+        res.headers_mut().insert("access-control-allow-origin", origin);
+        res.headers_mut().insert(VARY, HeaderValue::from_static("Origin"));
+    }
+    res
+}
+
+/// `FrontVerdict` of `server/lib/front-channel.ts`, as one header value.
+fn verdict(method: &str, pathname: &str, db: &str, outcome: &Outcome) -> Option<HeaderValue> {
+    let identity = outcome.identity.as_ref().map(|id| {
+        let mut identity = json!({
+            "role": if id.role == Role::Owner { "owner" } else { "guest" },
+            "deviceId": id.device_id,
+            "principal": id.principal.as_ref().map(|p| json!({
+                "principals": p.principals.iter().map(|one| json!({ "kind": one.kind.as_str(), "id": one.id })).collect::<Vec<_>>(),
+                "confined": p.confined,
+                "rev": p.rev,
+            })),
+        });
+        if let Some(delegated) = &id.delegated {
+            identity["delegatedAuthorizationId"] = json!(delegated.authorization_id);
+            identity["delegatedCapabilityId"] = json!(delegated.capability_id);
+        }
+        identity
+    });
+    let value = json!({
+        "method": method,
+        "path": pathname,
+        "db": db,
+        "identity": identity,
+        "refusal": outcome.refusal.as_ref().map(|r| json!({ "status": r.status, "code": r.code, "error": r.error })),
+        "touch": outcome.effects.touch_last_seen,
+        "markNode": outcome.effects.mark_node,
+    });
+    HeaderValue::from_str(&ascii_json(&value.to_string())).ok()
+}
+
+/// JSON with everything outside printable ASCII escaped: a header holds no more.
+fn ascii_json(json: &str) -> String {
+    let mut out = String::with_capacity(json.len());
+    for unit in json.encode_utf16() {
+        if (0x20..0x7f).contains(&unit) {
+            out.push(unit as u8 as char);
+        } else {
+            out.push_str(&format!("\\u{unit:04x}"));
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_verdict_fits_a_header_whatever_the_names_are() {
+        let escaped = ascii_json(&json!({ "db": "/home/città 🏙/topics.db" }).to_string());
+        assert!(HeaderValue::from_str(&escaped).is_ok());
+        assert_eq!(serde_json::from_str::<Value>(&escaped).unwrap()["db"], "/home/città 🏙/topics.db");
+    }
+
+    #[test]
+    fn switched_off_is_no_gate() {
+        assert!(Gate::from_info(&json!({ "enabled": false, "db": "x", "stateFile": "y" })).is_none());
+    }
+}

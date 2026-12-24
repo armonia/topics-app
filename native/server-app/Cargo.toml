@@ -1,0 +1,52 @@
+[package]
+name = "topics-server-app"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT"
+description = "The Topics server without Bun: every crate of the port, wired to the others."
+
+[dependencies]
+axum = { version = "0.8", default-features = false }
+serde_json = { version = "1", features = ["preserve_order"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "fs", "signal", "process", "time", "sync"] }
+topics-server-agents = { path = "../server-agents" }
+topics-server-agents-around = { path = "../server-agents-around" }
+topics-server-attention = { path = "../server-attention" }
+topics-server-browser = { path = "../server-browser" }
+topics-server-browser-api = { path = "../server-browser-api" }
+topics-server-capacity = { path = "../server-capacity" }
+topics-server-chat = { path = "../server-chat" }
+topics-server-chat-api = { path = "../server-chat-api" }
+topics-server-chat-around = { path = "../server-chat-around" }
+topics-server-claude-code = { path = "../server-claude-code" }
+topics-server-context = { path = "../server-context" }
+topics-server-core = { path = "../server-core" }
+topics-server-db = { path = "../server-db" }
+topics-server-dispatcher = { path = "../server-dispatcher" }
+topics-server-files = { path = "../server-files" }
+topics-server-fleet = { path = "../server-fleet" }
+topics-server-free-router = { path = "../server-free-router" }
+topics-server-hub = { path = "../server-hub" }
+topics-server-landing = { path = "../server-landing" }
+topics-server-machine = { path = "../server-machine" }
+topics-server-mcp = { path = "../server-mcp" }
+topics-server-metering = { path = "../server-metering" }
+topics-server-native-agent = { path = "../server-native-agent" }
+topics-server-nodes = { path = "../server-nodes" }
+topics-server-people = { path = "../server-people" }
+topics-server-prefs = { path = "../server-prefs" }
+topics-server-projects = { path = "../server-projects" }
+topics-server-prompt = { path = "../server-prompt" }
+topics-server-providers = { path = "../server-providers" }
+topics-server-relay = { path = "../server-relay" }
+topics-server-remote-agents = { path = "../server-remote-agents" }
+topics-server-review = { path = "../server-review" }
+topics-server-shared = { path = "../server-shared" }
+topics-server-system-around = { path = "../server-system-around" }
+topics-server-tasks = { path = "../server-tasks" }
+topics-server-tasks-api = { path = "../server-tasks-api" }
+topics-server-terminals = { path = "../server-terminals" }
+topics-server-usage = { path = "../server-usage" }
+topics-server-voice-call = { path = "../server-voice-call" }
+topics-server-worktrees = { path = "../server-worktrees" }

@@ -14,12 +14,41 @@ import { isBillingWebhookPath } from "../routes/billing";
 import { isPrimaryConfirmPath } from "../routes/nodes-primary";
 import { evaluateAuth, isLoopbackAddress, isOriginGatedPath, resolveAllowedOrigins } from "../lib/auth-gate";
 import { isViaTunnel, isLocalTransport } from "../lib/tunnel";
+import { frontVerdict, peerAddress, type FrontVerdict } from "../lib/front-channel";
 import type { Server } from "bun";
 import type { WSData } from "../types";
 import type { AfterHttp } from "../boot/scope";
 
 export function createAccessGate(scope: Pick<AfterHttp, "corsAllowOrigin" | "ctx" | "identityByRequest">) {
   const { corsAllowOrigin, ctx, identityByRequest } = scope;
+  function touchDevice(deviceId: string): void {
+    // Skipped under the primary switch fence (`bestEffortWrite`): the DB is read-only there and the
+    // front door must still answer `primary_moved`.
+    bestEffortWrite(() => { ctx.db.query("UPDATE devices SET last_seen_at = ? WHERE id = ?").run(Date.now(), deviceId); });
+  }
+
+  function learnNode(deviceId: string): void {
+    bestEffortWrite(() => markNodeDevice(ctx.db, deviceId, null, "learned"));
+    console.log(`[auth] device ${deviceId} called the node routes as a Topics server: it is a node credential from now on`);
+  }
+
+  /** The refusal as it is sent: the body, and the CORS the desktop shell needs to read it. */
+  function refusalResponse(req: Request, status: number, error: string | undefined, code: string): Response {
+    const o = corsAllowOrigin(req);
+    return new Response(JSON.stringify({ error, code }), {
+      status,
+      headers: { "content-type": "application/json", ...(o ? { "Access-Control-Allow-Origin": o, Vary: "Origin" } : {}) },
+    });
+  }
+
+  function applyFrontVerdict(req: Request, front: FrontVerdict): Response | undefined {
+    if (front.touch) touchDevice(front.touch);
+    if (front.markNode) learnNode(front.markNode);
+    if (front.identity) identityByRequest.set(req, front.identity);
+    const no = front.refusal;
+    return no ? refusalResponse(req, no.status, no.error, no.code) : undefined;
+  }
+
   return function accessGate(req: Request, server: Server<WSData>, pathname: string, method: string, isApiRequest: boolean): Response | undefined {
     // ── Origin gate — guards /api, /ws, /preview, /media, /uploads.
     // Una sola decisione, e riguarda l'ORIGINE: viene bloccata una richiesta
@@ -36,11 +65,19 @@ export function createAccessGate(scope: Pick<AfterHttp, "corsAllowOrigin" | "ctx
     // Il preflight OPTIONS è esente (gli si risponde sotto). Botola di recupero:
     // TOPICS_AUTH_OFF=1 + kickstart.
     if (method !== "OPTIONS" && isOriginGatedPath(pathname)) {
+      // The Rust front already decided (slice S2): write what it could not, answer as it said.
+      // A verdict about another request or another database is not used; the gate below is.
+      const front = frontVerdict(req);
+      if (front) {
+        if (front.method === method && front.path === pathname && front.db === ctx.db.filename) return applyFrontVerdict(req, front);
+        console.warn(`[front] gate verdict not used on ${method} ${pathname}: decided here`);
+      }
+
       // ── Asse IDENTITA', risolto qui perche' serve il DB (il gate resta puro).
       // Le due sole esenzioni sono i percorsi che SERVONO a ottenere l'identita':
       // esentarne uno di troppo e' un buco, uno di meno un vicolo cieco in cui
       // non ci si puo' appaiare.
-      const peerIp = server.requestIP(req)?.address ?? null;
+      const peerIp = peerAddress(server, req);
       // Il webhook di Stripe non ha — e non può avere — un'identità di
       // dispositivo: arriva da un server, non da un browser appaiato. Si
       // autentica da sé, con un HMAC sul corpo ESATTO (`server/lib/stripe.ts`),
@@ -80,9 +117,7 @@ export function createAccessGate(scope: Pick<AfterHttp, "corsAllowOrigin" | "ctx
             // sorgente di I/O. Un'ora di granularita' basta a dire «visto
             // l'ultima volta…».
             if (r.ok && r.as === "device" && device && (Date.now() - (device.lastSeenAt ?? 0)) > 3_600_000) {
-              // Skipped under the primary switch fence (`bestEffortWrite`): the DB is read-only there and the
-              // front door must still answer `primary_moved`.
-              bestEffortWrite(() => { ctx.db.query("UPDATE devices SET last_seen_at = ? WHERE id = ?").run(Date.now(), device.id); });
+              touchDevice(device.id);
             }
             if (r.ok) {
               // I PRINCIPALI di questo dispositivo: sé stesso, la sua persona,
@@ -113,10 +148,11 @@ export function createAccessGate(scope: Pick<AfterHttp, "corsAllowOrigin" | "ctx
               }
               // A machine credential paired before the node scope existed is marked the first
               // time it calls the run routes as a Topics server (`shouldLearnNodeDevice`).
-              if (io && !io.node && device && shouldLearnNodeDevice(pathname, req.headers.get("user-agent"))) {
-                bestEffortWrite(() => markNodeDevice(ctx.db, device.id, null, "learned"));
+              // Owners only: for a guest the node scope is WIDER (the machine's readouts), and
+              // the user agent is whatever the caller says it is.
+              if (io && !io.node && !io.confined && device && shouldLearnNodeDevice(pathname, req.headers.get("user-agent"))) {
+                learnNode(device.id);
                 io.node = true;
-                console.log(`[auth] device ${device.id} called the node routes as a Topics server: it is a node credential from now on`);
               }
               // The credential a server collected by pairing this node reaches the fleet's
               // routes and nothing else: no command, no topic, no pairing, no settings.
@@ -205,7 +241,6 @@ export function createAccessGate(scope: Pick<AfterHttp, "corsAllowOrigin" | "ctx
               : "";
           console.log(`[HTTP] ✗ ${method} ${pathname} — ${decision.status}: ${decision.reason}${dettaglio}`);
         }
-        const o = corsAllowOrigin(req);
         // Il `code` distingue «non sei appaiato» da «origine forestiera»: e' su
         // quello che il client decide se aprire la schermata di appaiamento o
         // limitarsi a segnalare. Un 401 muto era il difetto per cui il pairing
@@ -216,10 +251,7 @@ export function createAccessGate(scope: Pick<AfterHttp, "corsAllowOrigin" | "ctx
         // does not translate. See `shared/auth-codes.ts`.
         const codiceRifiuto = decision.code
           ?? (decision.reason === "host not allowed" ? "host_not_allowed" : "forbidden");
-        return new Response(JSON.stringify({ error: decision.reason, code: codiceRifiuto }), {
-          status: decision.status,
-          headers: { "content-type": "application/json", ...(o ? { "Access-Control-Allow-Origin": o, Vary: "Origin" } : {}) },
-        });
+        return refusalResponse(req, decision.status, decision.reason, codiceRifiuto);
       }
     }
     return undefined;
