@@ -39,6 +39,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     Body::Json(value) => serde_json::to_vec(&value)?,
                     Body::File(path) => std::fs::read(path)?,
                     Body::Git(args) => std::process::Command::new("git").args(args).output()?.stdout,
+                    Body::Text(text) => text.into_bytes(),
                 };
                 let headers: serde_json::Map<String, Value> = answer.headers.into_iter().map(|(k, v)| (k.into(), json!(v))).collect();
                 json!({ "status": answer.status, "headers": headers, "body": base64::engine::general_purpose::STANDARD.encode(body) })
