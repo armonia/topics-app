@@ -9,3 +9,4 @@ pub use crate::session_status::session_status;
 
 /// No table has Rust as its one writer yet: every write goes through a port.
 pub const OWNED_TABLES: &[&str] = &[];
+pub use crate::stream::{ChatStream, ProviderEvent, ToolDone, TurnInput, Windows};
