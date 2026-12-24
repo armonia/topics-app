@@ -2,56 +2,35 @@
 //!
 //! Signatures first: a body still `todo!()` belongs to a module not yet written.
 
-use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::Value;
 
 // ---- licence (server/lib/licenza.ts) ----
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Plan {
-    Free,
-    Team,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct Entitlement(pub Value);
-
-pub fn verify_license_token(_token: &str, _options: &Value) -> Entitlement {
-    todo!()
-}
-
-pub fn license_token_path(state_dir: &Path) -> PathBuf {
-    state_dir.join("licenza.token")
-}
+pub use crate::security::license::{
+    allowed, load_keys, token_path as license_token_path, verify_token as verify_license_token, Entitlement, LicenseService, LicenseSwitch,
+    Reason as LicenseReason, Request as LicenseRequest,
+};
 
 // ---- secrets (server/lib/secret-store.ts) ----
 
-pub type SecretMap = HashMap<String, String>;
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SecretError(pub String);
-
-pub trait SecretStore: Send + Sync {
-    fn set(&self, name: &str, value: &str) -> Result<(), SecretError>;
-    fn get(&self, name: &str) -> Result<Option<String>, SecretError>;
-    fn delete(&self, name: &str) -> Result<(), SecretError>;
-}
+pub use crate::security::secrets::{create_secret_store, AgeOptions, Allowlist, SecretError, SecretMap, SecretStore};
 
 // ---- what goes out (server/lib/outbound-*.ts) ----
 
-pub type EnvMap = HashMap<String, String>;
+pub use crate::security::outbound_cli::{resolve_cli_path, run_cli, CliRun};
+pub use crate::security::outbound_config::{pick_account, read_google_client, read_google_config, read_mail_config, ConfigError, EnvMap, MailAccount, MailConfig};
+pub use crate::security::outbound_staging::{verify_frozen, FrozenAttachments, Staging};
+pub use crate::security::outbound_summary::{decode_raw_mail, gmail_sends_mail, google_write_summary};
 
-pub fn read_mail_config(_env: &EnvMap) -> Result<Value, String> {
-    todo!()
-}
+// ---- who is who, and who may see what ----
 
-pub fn google_write_summary(_parts: &Value) -> String {
-    todo!()
-}
+pub use crate::security::access::{observer_from_device, sees_project, socket_may_read_topic, socket_may_receive_frame};
+pub use crate::security::identities::{author_for_sender, merge_channel_person, parse_sender, sender_allowed};
+pub use crate::security::person_key::{PersonKeyCode, PersonKeys};
+pub use crate::security::small::{bearer_matches, is_loopback_host, read_json_object, real_path_for_new_entry, strip_ctrl, strip_ctrl_or_null};
 
 // ---- integrations ----
 
