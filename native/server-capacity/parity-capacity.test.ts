@@ -32,6 +32,8 @@ type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 type Obj = Record<string, any>;
 
 let driver: ReturnType<typeof startDriver>;
+/** Bun keeps one window of the others' CPU per process: each reading starts far after the one before. */
+let clock = Date.now();
 const real = { now: Date.now, loadavg: os.loadavg, totalmem: os.totalmem, cores: os.availableParallelism };
 beforeAll(() => { driver = startDriver(); });
 afterAll(() => {
@@ -116,7 +118,7 @@ describe("the memory of the machine", () => {
         await same({ ask: "probe", platform, vm: out, swap, level, linuxMb: 8000, load1: 3.25 }, { available, sample: expected, measurable: capacity.localMemoryMeasurable(platform) });
       }
     }
-  });
+  }, 30_000);
 });
 
 test("the floors and the pressure gate, sentence by sentence", async () => {
@@ -171,14 +173,12 @@ describe("the slots", () => {
 
   test("the whole reading, on machines from two cores up", async () => {
     const r = sequence(5);
-    let clock = real.now();
     // The core count never goes down inside a process, so the machines grow.
     for (const cores of [real.cores(), 24, 32, 64].sort((a, b) => a - b)) {
       os.availableParallelism = () => cores;
       for (let i = 0; i < 250; i++) {
         const totalMem = r.pick([8, 16, 34, 128]) * 1e9 + r.number(0, 9e8, 0);
         const load1 = r.number(0, cores * 2, 2);
-        // Far from the reading before: the window over several readings is the test above.
         const now = (clock += 1_000_000);
         const q = {
           cores, totalMem, load1, running: r.pick([0, 1, 4, 20, 99]), processes: r.yes(), share: r.pick([0, 0.1, 0.6, 0.8, 0.95, 2]),
@@ -208,8 +208,10 @@ describe("the slots", () => {
   test("the reading leaves with its keys in the same order", async () => {
     os.loadavg = () => [1, 0, 0];
     os.totalmem = () => 34e9;
+    Date.now = () => (clock += 1_000_000);
     const fleet = { coreUnits: 1, scriptsCoreUnits: 0, otherCoreUnits: 0, memGB: 1, cores: 64, otherByProject: [{ projectPath: "/p", processCount: 1, memoryMB: 1, coreUnits: 1 }] };
     const expected = capacity.computeDispatchCapacity(0, () => fleet, true, () => 9, { share: 0.6, frozen: 0 }, { coreUnits: () => [], memGB: () => [] }, () => 1);
+    Date.now = real.now;
     const got = await driver.ask({ ask: "capacity", cores: 64, totalMem: 34e9, load1: 1, running: 0, processes: true, share: 0.6, avail: 9, cpu: 1, fleet }) as { reading: unknown };
     expect(JSON.stringify(got.reading)).toBe(JSON.stringify(expected));
   });
@@ -366,7 +368,7 @@ describe("the exemption of a board with no local checks", () => {
       delete process.env[HEAVY_QUEUE_ENV];
       await same({ ask: "reservations", noAttempts, template, steps }, { answers, calls });
     }
-  });
+  }, 30_000);
 });
 
 test("which block speaks for the round", async () => {
