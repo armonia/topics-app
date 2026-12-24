@@ -24,7 +24,7 @@ use topics_server_review::ports::ci::{E2E_CI_CMD, UNIT_CI_CMD};
 use topics_server_shared::api::process_env;
 use topics_server_shared::server::device_time_zone::{clock_hm, day_of, device_time_zone};
 use topics_server_shared::server::provider_hold::{self, HoldRequest, BOARD_HOLD_KEY};
-use topics_server_shared::services::app_settings::{resolve_output_language, resolve_owner_names};
+use topics_server_shared::services::app_settings::resolve_output_language;
 use topics_server_shared::shared::{comment_author, free_models, media_kind, provider_hold as hold_keys};
 use topics_server_tasks::pure::board;
 use topics_server_tasks::pure::task_coding_models::{self, Scope};
@@ -259,7 +259,7 @@ impl FreeRules for DispatcherHost {
             gate_rejections: Some(f64::from(gate_rejections)),
         };
         // With no name of the owner their private boards cannot be told apart: nothing goes free.
-        let owners = resolve_owner_names(&self.app_settings());
+        let owners = self.app.ctx.db.read_blocking(|c| Ok(super::super::owner_names_or_profile(c))).unwrap_or_default();
         if owners.is_empty() {
             return (false, "nessun nome del proprietario (ownerNames): le board private non si riconoscono".into()); // allow-italian: thread note
         }
