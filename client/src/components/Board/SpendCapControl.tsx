@@ -1,9 +1,9 @@
 /**
  * WHAT THE AGENTS HAVE SPENT, and the two caps that are born OFF.
  *
- * TWO THINGS IN ONE PANEL, and the order is not decoration. First the SPEND in
- * dollars, which is always visible and depends on no setting: it is the number
- * that was missing (the board is about 38% of the bill and appeared in no dollar
+ * TWO THINGS IN ONE PANEL, and the order is not decoration. First the
+ * CONSUMPTION, as a share of an account's week, which is always visible and depends on no setting: it is the number
+ * that was missing (the board is about 38% of the bill and appeared in no
  * counter). Then the caps, which stay empty until a person writes a figure.
  *
  * NO SUGGESTED VALUE. The two boxes are born empty and empty means unlimited: a
@@ -13,7 +13,7 @@
  * exist.
  *
  * THE UNPRICED SHARE sits next to the number and not in a tooltip. A model with
- * no price list produces consumption nobody can translate into dollars: if that
+ * no price list produces consumption nobody can translate into a share: if that
  * slice stayed invisible, the total (and the cap resting on it) would make
  * itself look complete while it is not.
  *
@@ -25,7 +25,8 @@ import { useState } from 'react';
 import { useT } from '../../hooks/useT';
 import { formatTokens } from '../../lib/formatTokens';
 import { saveSpendCaps, useGlobalDispatchCap } from '../../state/globalDispatchCap';
-import { capBoxValue, spendLabel } from './spendFormat';
+import { useQuotaRate, useQuotaShare } from '../../state/quotaRate';
+import { capBoxValue, capCentsOf } from './spendFormat';
 
 /** What is being typed into a box right now. `undefined` = nothing is, so the
  *  box shows the cap the store holds. */
@@ -35,6 +36,9 @@ export function SpendCapControl() {
   const tr = useT();
   const s = useGlobalDispatchCap();
   const spend = s.spend;
+  const rate = useQuotaRate();
+  const quotaOf = useQuotaShare();
+  const share = (cents: number) => quotaOf(cents / 100);
   // THE STORE IS THE VALUE, the draft is only what a finger is in the middle of.
   //
   // The boxes are typed into, so the typed text cannot go straight to the server:
@@ -55,8 +59,8 @@ export function SpendCapControl() {
   if (!spend) return null;
 
   const commit = (which: 'task' | 'day', raw: string) => {
-    const dollars = raw.trim() === '' ? 0 : Number(raw);
-    const cents = Number.isFinite(dollars) && dollars > 0 ? Math.round(dollars * 100) : 0;
+    const cents = capCentsOf(raw, capBoxValue(which === 'task' ? spend.capTaskCents : spend.capDayCents, rate), rate);
+    if (cents === null) { setDraft((d) => ({ ...d, [which]: undefined })); return; }
     setSaveFailed(false);
     void saveSpendCaps(which === 'task' ? { perTaskCents: cents } : { perDayCents: cents })
       .then((ok) => { if (!ok) setSaveFailed(true); });
@@ -68,8 +72,8 @@ export function SpendCapControl() {
   const capTask = spend.capTaskCents;
   const capDay = spend.capDayCents;
   const overDay = capDay > 0 && spend.cents24h >= capDay;
-  const perTask = draft.task ?? capBoxValue(capTask);
-  const perDay = draft.day ?? capBoxValue(capDay);
+  const perTask = draft.task ?? capBoxValue(capTask, rate);
+  const perDay = draft.day ?? capBoxValue(capDay, rate);
 
   return (
     <div className="space-y-1" data-testid="spend-cap-control">
@@ -80,10 +84,10 @@ export function SpendCapControl() {
       {/* THE NUMBER, always. The total beside the window: 24 hours says whether
           last night went wrong, the total says what the whole thing has cost. */}
       <p className="text-compact font-medium text-app-text-heading" data-testid="spend-24h">
-        {tr('board.spend.window', { amount: spendLabel(spend.cents24h) })}
+        {tr('board.spend.window', { amount: share(spend.cents24h) })}
         {spend.centsTotal > 0 && (
           <span className="font-normal text-app-text-secondary">
-            {' · '}{tr('board.spend.total', { amount: spendLabel(spend.centsTotal) })}
+            {' · '}{tr('board.spend.total', { amount: share(spend.centsTotal) })}
           </span>
         )}
       </p>
@@ -100,10 +104,11 @@ export function SpendCapControl() {
           <input
             type="number"
             min={0}
+            step="any"
             placeholder={tr('board.spend.capNone')}
             data-testid="spend-cap-task"
             value={perTask}
-            disabled={s.saving}
+            disabled={s.saving || rate === null}
             onChange={(e) => { const v = e.target.value; setDraft((d) => ({ ...d, task: v })); }}
             onBlur={(e) => commit('task', e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter') commit('task', (e.target as HTMLInputElement).value); }}
@@ -115,10 +120,11 @@ export function SpendCapControl() {
           <input
             type="number"
             min={0}
+            step="any"
             placeholder={tr('board.spend.capNone')}
             data-testid="spend-cap-day"
             value={perDay}
-            disabled={s.saving}
+            disabled={s.saving || rate === null}
             onChange={(e) => { const v = e.target.value; setDraft((d) => ({ ...d, day: v })); }}
             onBlur={(e) => commit('day', e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter') commit('day', (e.target as HTMLInputElement).value); }}
@@ -141,13 +147,13 @@ export function SpendCapControl() {
           className={`text-mini leading-snug ${overDay ? 'text-amber-800 dark:text-amber-300' : 'text-app-text-secondary'}`}
         >
           {overDay
-            ? tr('board.spend.overDay', { spent: spendLabel(spend.cents24h), cap: spendLabel(capDay) })
-            : tr('board.spend.leftDay', { amount: spendLabel(Math.max(0, capDay - spend.cents24h)) })}
+            ? tr('board.spend.overDay', { spent: share(spend.cents24h), cap: share(capDay) })
+            : tr('board.spend.leftDay', { amount: share(Math.max(0, capDay - spend.cents24h)) })}
         </p>
       )}
       {capTask > 0 && (
         <p className="text-mini leading-snug text-app-text-secondary" data-testid="spend-cap-task-note">
-          {tr('board.spend.capTaskNote', { cap: spendLabel(capTask) })}
+          {tr('board.spend.capTaskNote', { cap: share(capTask) })}
         </p>
       )}
       {capTask === 0 && capDay === 0 && (

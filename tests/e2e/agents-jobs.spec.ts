@@ -49,8 +49,11 @@ import { openProfileMenu } from "./helpers/open-perf-panel";
 import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
 import { E2E_BASE } from "./helpers/test-server";
 import { VIDEO_ON } from "./video-evidence";
+import { stubQuotaRate } from "./helpers/quota-rate";
 
 hermetic(test);
+
+test.beforeEach(({ page }) => stubQuotaRate(page));
 test.use({ video: VIDEO_ON });
 test.describe.configure({ mode: "serial", timeout: 150_000 });
 
@@ -230,7 +233,7 @@ test.describe("agents and jobs", () => {
     await expect(level).not.toContainText("Jarvis su WhatsApp");
     // The ended session: its estimated cost, and its timeline (the summaries, never the prompt) on demand.
     const ended = level.getByTestId("agents-jobs-row").filter({ hasText: "Opus 5.5 · acme-docs" });
-    await expect(ended).toContainText(/circa [\d,]+\s?€|circa €/);
+    await expect(ended).toContainText(/(≈[\d,.]+%|<0,01%|-) sett\./);
     await ended.getByTestId("agents-jobs-timeline-toggle").click();
     await expect(ended.getByTestId("agents-jobs-timeline")).toHaveText("Ha aggiornato l'indice dei documenti di acme-docs.");
     await expect(level).not.toContainText("PROMPT GREZZO");

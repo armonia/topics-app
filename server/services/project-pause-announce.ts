@@ -6,6 +6,7 @@
  * takes effect.
  */
 import { projectPauseActionBundle } from "../../shared/notify-actions";
+import { quietly } from "./task-dispatcher-spend-cap";
 import { measureText, pauseAlertText, topChatsSummary, type TopChatEntry } from "./project-pause-alerts";
 
 export interface PauseAnnounceDeps {
@@ -14,6 +15,8 @@ export interface PauseAnnounceDeps {
   limitOf: (projectId: string, points24h: number | null) => number | null;
   /** The unit the limit is in (omitted = points). */
   unitOf?: (projectId: string) => "points" | "currency";
+  /** Points per dollar of list price, for a limit saved in currency. */
+  pointsPerUsd?: () => number | null;
   /** The chats or cards weighing most on the project, heaviest first. */
   topChats: (projectId: string) => TopChatEntry[];
   recordNotice: (n: { key: string; cycle: string; title: string; body: string }) => void;
@@ -32,15 +35,18 @@ export function announcePauseOpened(d: PauseAnnounceDeps, projectId: string, poi
   let ranked: TopChatEntry[] = [];
   try { ranked = d.topChats(projectId).slice(0, 2); } catch { /* the words come out without the ranking */ }
   const unit = d.unitOf?.(projectId) ?? "points";
+  const pointsPerUsd = quietly(d.pointsPerUsd);
+  const used = measureText(points24h, unit, pointsPerUsd, "en");
+  const limitText = measureText(limit, unit, pointsPerUsd, "en");
   const heavy = topChatsSummary(ranked);
   const attempt = (f: () => void): void => { try { f(); } catch (err) { console.warn("[project-pause] announce part failed:", (err as Error).message); } };
   attempt(() => d.recordNotice({
     key: `project-pause:${projectId}`,
     cycle: String(Date.now()),
     title: `${name}: paused at its daily limit`,
-    body: `${measureText(points24h, unit)} in 24 hours, limit ${measureText(limit, unit)}.${heavy ? ` Heaviest: ${heavy}.` : ""} Continue, extend or pause until tomorrow from the project.`,
+    body: `${used && limitText ? `${used} in 24 hours, limit ${limitText}` : "Over its 24 hour limit"}.${heavy ? ` Heaviest: ${heavy}.` : ""} Continue, extend or pause until tomorrow from the project.`,
   }));
-  const text = pauseAlertText({ projectName: name, points24h, limit, unit, link, topChats: ranked });
+  const text = pauseAlertText({ projectName: name, points24h, limit, unit, pointsPerUsd, link, topChats: ranked });
   // Each channel answers "did anyone get it": an unknown answer (void) counts as reached,
   // only an explicit refusal or an empty audience triggers the fallback.
   const reached = async (f: () => unknown, ok: (r: unknown) => boolean): Promise<boolean> => {

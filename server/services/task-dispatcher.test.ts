@@ -584,7 +584,7 @@ describe("task-dispatcher", () => {
     h.svc.updateBoardSettings(PID, { autoDispatch: true, dispatchRetryCap: 2 });
     h.svc.setGlobalCap({ auto: false, max: 2 });
     seedTask(h.db, { id: "t1", status: "todo" });
-    h.db.run("UPDATE tasks SET agent_cost_cents = 4210, dispatch_error = 'In attesa: server non raggiungibile alla consegna' WHERE id = 't1'");
+    h.db.run("UPDATE tasks SET agent_cost_cents = 4210, agent_tokens = 2100000, dispatch_error = 'In attesa: server non raggiungibile alla consegna' WHERE id = 't1'");
     const store = createTaskAttemptStore(h.db);
     for (let i = 1; i <= 8; i++) store.finish(store.create({ taskId: "t1", idx: i }).id, { state: "delivered" });
 
@@ -593,7 +593,7 @@ describe("task-dispatcher", () => {
     const stopped = h.task("t1")!;
     expect(h.turns.length).toBe(0);
     expect(stopped.status).toBe("review");
-    expect(stopped.humanAsk).toContain("8 tentativi, $42.10 spesi");
+    expect(stopped.humanAsk).toContain("8 tentativi, 2,1 M token consumati");
     expect(stopped.humanAsk).toContain("server non raggiungibile");
 
     h.svc.update({ taskId: "t1", actor: "human", by: "user", patch: { status: "todo" } });

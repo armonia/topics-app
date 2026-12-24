@@ -66,7 +66,8 @@ describe("spend verdict over heavy messages", () => {
     const db = getDatabase();
     const seen: string[] = [];
     verdicts(tapping(db, (sql) => { seen.push(sql); return sql; }));
-    expect(seen).toHaveLength(CEILINGS.length);
+    // One sum a ceiling, and with no quota rate read yet the tokens of the three in currency.
+    expect(seen).toHaveLength(CEILINGS.length + 3);
     for (const sql of seen) {
       const params = Array.from({ length: sql.split("?").length - 1 }, () => CHILD);
       const plan = (db.query(`EXPLAIN QUERY PLAN ${sql}`).all(...params) as Array<{ detail: string }>).map((r) => r.detail);
@@ -79,8 +80,9 @@ describe("spend verdict over heavy messages", () => {
     const indexed = verdicts(db);
     const fromRows = verdicts(tapping(db, (sql) => sql.replace("FROM messages", "FROM messages NOT INDEXED")));
     expect(indexed).toEqual(fromRows);
-    // Two sessions of two assistant rows at $1.50; the window drops the old row of each.
-    expect(indexed[0]).toContain("$6 spent");
-    expect(indexed[2]).toContain("$3 spent");
+    // Two sessions of two assistant rows, 300 fresh and produced tokens at $1.50 each; the
+    // window drops the old row of each. The ceiling in tokens carries the money summed: 1200 × 0.01 / 6.
+    expect(indexed[0]).toContain("1.2 k tokens (ceiling ≈2 tokens)");
+    expect(indexed[2]).toContain("600 tokens (ceiling ≈2 tokens)");
   });
 });

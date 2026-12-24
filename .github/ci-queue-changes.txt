@@ -196,6 +196,10 @@ merge_group: ink-budget step Frame and idle budgets (full speed) changed
 merge_group: ink-budget step Frame and idle budgets (limited resources, 1 CPU and 2 GB) changed
 push: ink-budget step Frame and idle budgets (full speed) changed
 push: ink-budget step Frame and idle budgets (limited resources, 1 CPU and 2 GB) changed
+
+# The quarantine step fetches HEAD^1 only when it is missing: same history on the queue and on push, where the checkout has depth 1.
+merge_group: unit-shard step Read the CI quarantine changed
+push: unit-shard step Read the CI quarantine changed
 # No step changes here, but on a self-hosted runner check:ink now abstains (exit 2, a warning) instead of measuring: scripts/check-ink-latency.ts. The PR job ink-budget still blocks.
 # The server contract runs as a step of gates, on the queue and on push too (card 2a064bd3).
 merge_group: gates step Server contract (HTTP, WebSocket, SSE) runs differently

@@ -15,6 +15,7 @@ import { declaredProviderName, fallbackModelFor } from "./commandRouting";
 import { createAutoNameRouter } from "./autoname";
 import { createTranscriptImportRouter } from "./transcript-import";
 import { createHistoryRouter, createHistoryFindRouter, createToolDetailRouter } from "./history";
+import { messageQuotaField } from "../usage/project-quota";
 import { blocksForDisk, leanMessagesForWire, toolCallsColumnForRow } from "../../shared/lean-tool-call";
 import { redactDeep } from "../lib/secret-redaction";
 import { goalContinuationForChatRoute, type ChatGoalLoop } from "../services/goal-continuation";
@@ -1290,7 +1291,7 @@ export function createTopicsRouter(
         // A partial goes out whole and `hydrateMessageBodies` does not rebuild its
         // toolCalls from the blocks (the fat read did, for every row).
         for (const m of window) if (m.partial) restoreToolCallsFromBlocks(m);
-        const result = leanMessagesForWire(window);
+        const result = leanMessagesForWire(window).map((m) => ({ ...m, ...messageQuotaField(db, m, topic.provider) }));
 
         return json({ messages: result, total, topicName: topic.name });
       }

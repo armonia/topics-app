@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import type { TimeSeriesPoint } from '../../lib/api';
 import { useT } from '../../hooks/useT';
+import { useQuotaShare } from '../../state/quotaRate';
 
 interface TimeSeriesChartProps {
   points: TimeSeriesPoint[];
@@ -12,6 +13,7 @@ const PADDING = { top: 20, right: 16, bottom: 28, left: 48 };
 
 export function TimeSeriesChart({ points, metric, height = 200 }: TimeSeriesChartProps) {
   const tr = useT();
+  const share = useQuotaShare();
   const containerRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(600);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
@@ -78,7 +80,7 @@ export function TimeSeriesChart({ points, metric, height = 200 }: TimeSeriesChar
 
   // Format Y label
   const formatVal = (v: number): string => {
-    if (metric === 'cost') return `$${v.toFixed(2)}`;
+    if (metric === 'cost') return share(v);
     if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(1)}M`;
     if (v >= 1_000) return `${(v / 1_000).toFixed(1)}K`;
     return v.toFixed(v % 1 === 0 ? 0 : 1);
