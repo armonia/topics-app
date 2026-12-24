@@ -267,11 +267,17 @@ test("the integration rounds: every verdict, every refusal, every error", async 
         soloFails: r.some(cards, 0.04), giveUpFails: r.some(cards, 0.3), abandonFails: r.some(cards, 0.3), wantedFailsAt: byId(0.08, () => r.below(3)),
       } : {}),
     };
+    // The board's own machinery broken for days: only this closes a mark.
+    const broken = r.chance(0.15);
+    if (broken) {
+      Object.assign(world, { landed: true, abandons: r.chance(0.8), wantedFor: {}, conflicting: [], merged: [], direct: [] });
+      world.measures = Object.fromEntries(Array.from({ length: 40 }, (_, n) => [n, { verdict: "unmeasured", fault: "push: killed" }]));
+    }
     // A card asked again as it lands would go round for ever.
     for (const [id, next] of Object.entries(world.onLand!)) if (next.includes(id) || cards.includes(next[0]!)) world.wantedFor![next[0]!] ??= 3;
     // The same cards round after round: that is how the counters of the unmeasured ones grow.
     const again = r.some(cards, 0.5);
-    const rounds = Array.from({ length: 1 + r.below(4) }, () => (r.chance(0.6) ? again : r.some(cards, 0.5)));
+    const rounds = Array.from({ length: broken ? 4 : 1 + r.below(4) }, () => (broken || r.chance(0.6) ? again : r.some(cards, 0.5)));
     const expected = await integrationInBun({ world, rounds });
     for (const event of expected as string[][]) seen.set(event[0]!, (seen.get(event[0]!) ?? 0) + 1);
     await same({ ask: "integration", world, rounds }, expected);
