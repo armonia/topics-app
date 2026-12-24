@@ -126,6 +126,36 @@ pub fn abandon_rewind(c: &mut BrokerCursor) {
     }
 }
 
+/// What [`close_after_tail`] does once no rewind is in flight.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Tail {
+    /// Nothing past the cursor.
+    Now,
+    /// A tail that is not ours to fetch: why.
+    Skip { gap: u64, why: &'static str },
+    Fetch { from: u64, gap: u64 },
+}
+
+/// The decision of [`close_after_tail`], for a caller that drives its own fetch.
+pub fn tail_plan(c: &BrokerCursor, end_offset: Option<u64>) -> Tail {
+    let gap = end_offset.map_or(0, |end| end.saturating_sub(c.consumed_offset));
+    if gap == 0 {
+        return Tail::Now;
+    }
+    let why = if !c.alive {
+        "its process was already given up"
+    } else if c.aborting || c.stopped_exit {
+        "the turn was stopped, and a stopped child's tail is dropped"
+    } else if c.attach_pending {
+        "its first attach had not landed, so there is no cursor of ours to fetch from"
+    } else if c.reattach_live {
+        "its cursor was left inside the history by a scan cut short, and what follows it there is no new turn"
+    } else {
+        return Tail::Fetch { from: c.consumed_offset, gap };
+    };
+    Tail::Skip { gap, why }
+}
+
 /// The child exited: close its turn, after folding what it wrote past our
 /// cursor if we were detached. `close` runs before this returns when nothing is
 /// to be fetched; `fetch` answers whether the daemon still had the store.
@@ -156,31 +186,21 @@ where
         });
         return;
     }
-    let gap = end_offset.map_or(0, |end| end.saturating_sub(c.consumed_offset));
     let was_alive = c.alive;
-    if gap == 0 {
-        drop(held);
-        return close(was_alive);
-    }
-    let skip = if !c.alive {
-        Some("its process was already given up")
-    } else if c.aborting || c.stopped_exit {
-        Some("the turn was stopped, and a stopped child's tail is dropped")
-    } else if c.attach_pending {
-        Some("its first attach had not landed, so there is no cursor of ours to fetch from")
-    } else if c.reattach_live {
-        Some("its cursor was left inside the history by a scan cut short, and what follows it there is no new turn")
-    } else {
-        None
-    };
     let key = c.session_key.clone();
-    if let Some(skip) = skip {
-        drop(held);
-        eprintln!("[claude-code] {key} exited {gap} byte(s) past what we folded, not fetched: {skip}");
-        return close(was_alive);
-    }
+    let (gap, from) = match tail_plan(c, end_offset) {
+        Tail::Now => {
+            drop(held);
+            return close(was_alive);
+        }
+        Tail::Skip { gap, why } => {
+            drop(held);
+            eprintln!("[claude-code] {key} exited {gap} byte(s) past what we folded, not fetched: {why}");
+            return close(was_alive);
+        }
+        Tail::Fetch { from, gap } => (gap, from),
+    };
     c.alive = false;
-    let from = c.consumed_offset;
     let (done, signal) = watch::channel(false);
     c.exit_tail = Some(signal);
     drop(held);
