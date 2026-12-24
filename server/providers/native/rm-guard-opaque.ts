@@ -9,7 +9,7 @@ import { isAbsolute, relative, resolve } from "path";
 import type { ArithmeticExpression, ParameterExpansionPart, Script, TestExpression, Word, WordPart } from "unbash";
 
 /** Stands for every expansion the guard cannot resolve when a word is rebuilt as shell code. */
-const OPAQUE_VARIABLE = "$__opaque__";
+export const OPAQUE_VARIABLE = "$__opaque__";
 
 /**
  * The parts an arithmetic expression expands, in source order: each `$(…)` atom
