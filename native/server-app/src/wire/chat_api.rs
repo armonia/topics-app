@@ -11,7 +11,7 @@ use crate::App;
 mod approvals;
 mod sessions;
 mod topics;
-mod turn;
+pub(crate) mod turn;
 
 pub fn install(app: &Arc<App>) {
     approvals::install(app);

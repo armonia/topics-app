@@ -472,8 +472,21 @@ impl TopicsPorts for Ports<'_> {
     fn requested_chat_tools(&self, tools: Option<&Value>) -> Result<Option<Vec<String>>, ()> {
         chat_tools::requested_chat_tools(tools)
     }
-    fn send_initial_message(&self, _session_key: &str, _content: &str) {
-        self.0.skipped("server-chat-api::turn::send_initial_message");
+    fn send_initial_message(&self, session_key: &str, content: &str) {
+        // Through the chat route, as Bun does, without holding the creation.
+        let (app, session_key) = (self.0.app.clone(), session_key.to_string());
+        let body = json!({ "sessionKey": session_key, "messages": [{ "role": "user", "content": content }] }).to_string();
+        tokio::runtime::Handle::current().spawn(async move {
+            match crate::wire::chat::route::post(&app, "/api/chat", body).await {
+                Ok(response) if response.status().is_success() => {
+                    if let Err(error) = crate::wire::chat::route::drain(response.into_body()).await {
+                        eprintln!("[topics] initial message of {session_key}: {error}");
+                    }
+                }
+                Ok(response) => eprintln!("[topics] initial message of {session_key} refused by the chat route: {}", response.status().as_u16()),
+                Err(error) => eprintln!("[topics] initial message of {session_key}: {error}"),
+            }
+        });
     }
     fn respawn_after_config_change(&self, _topic: &Value, _autonomy_before: &Value, _model_before: &Value, _effort_changed: bool) {
         self.0.skipped("server-claude-code::respawn_after_config_change");
