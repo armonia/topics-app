@@ -69,7 +69,7 @@ pub fn read_lines(path: &Path) -> std::io::Result<Vec<Value>> {
 }
 
 /// `mcp__<server>__<tool>` gives `<server>`.
-fn mcp_server(tool: &str) -> Option<&str> {
+pub(crate) fn mcp_server(tool: &str) -> Option<&str> {
     let rest = tool.strip_prefix("mcp__")?;
     // Lazy, and at least one character before the separator.
     let first = rest.chars().next()?.len_utf8();
@@ -447,7 +447,7 @@ fn remainder(messages: &[&Value], attributed: &[&String]) -> (usize, usize) {
 }
 
 /// One factor so the layers add up to `total`; what rounding leaves goes to the biggest.
-fn scale(estimates: &[f64], total: f64) -> Vec<f64> {
+pub(crate) fn scale(estimates: &[f64], total: f64) -> Vec<f64> {
     let sum: f64 = estimates.iter().sum();
     if estimates.is_empty() || sum <= 0.0 {
         return vec![0.0; estimates.len()];

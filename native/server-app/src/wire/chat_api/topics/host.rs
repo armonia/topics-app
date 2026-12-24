@@ -11,17 +11,16 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::Value;
 use topics_server_chat::checks::global_orchestrator_session as orchestrator;
-use topics_server_chat::external::{chat_tools, thread_skeleton};
-use topics_server_chat::turn::{empty_turn_headstone, shared_empty_turn, shared_message_blob};
+use topics_server_chat::external::chat_tools;
+use topics_server_chat::turn::shared_message_blob;
 use topics_server_chat_around::ports::{BlockRules, ColumnCodec, DetailSchema, TopicPorts, Warnings};
-use topics_server_chat_around::{tool_call_times, tool_output_store};
 use topics_server_core::rusqlite::types::Value as Sql;
-use topics_server_core::rusqlite::{self, Connection, OpenFlags, OptionalExtension};
+use topics_server_core::rusqlite::{self, Connection, OpenFlags};
 use topics_server_core::Ctx;
-use topics_server_prompt::ports::{BlocksColumn, ThreadPorts};
-use topics_server_prompt::thread::{SkeletonEntry, SkeletonRow, Thread, ThreadError};
+use topics_server_prompt::service::PromptService;
+use topics_server_prompt::thread::{Thread, ThreadError};
 use topics_server_shared::server::secret_redaction;
-use topics_server_shared::shared::{lean_tool_call, prompt_number, tool_call_detail};
+use topics_server_shared::shared::{lean_tool_call, tool_call_detail};
 
 use crate::App;
 
@@ -109,10 +108,20 @@ impl Host {
         }
     }
 
+    /// The one holder of the thread codecs and of the running streams.
+    pub fn prompt(&self) -> Option<Arc<PromptService>> {
+        let found = self.app.services.find::<PromptService>();
+        if found.is_none() {
+            self.not_wired("server-prompt::PromptService");
+        }
+        found
+    }
+
     /// Reads of the message thread.
     pub fn thread<T>(&self, work: impl FnOnce(&Thread<'_>) -> Result<T, ThreadError>) -> Option<T> {
+        let prompt = self.prompt()?;
         let db = self.open_reader()?;
-        match work(&Thread::new(&db, &Codec)) {
+        match work(&prompt.thread(&db)) {
             Ok(value) => Some(value),
             Err(error) => {
                 self.fail(error);
@@ -123,7 +132,8 @@ impl Host {
 
     /// Writes of the message thread.
     pub fn thread_write<T: Send + 'static>(&self, work: impl FnOnce(&Thread<'_>) -> Result<T, ThreadError> + Send + 'static) -> Option<T> {
-        match self.write(move |db| Ok(work(&Thread::new(db, &Codec))))? {
+        let prompt = self.prompt()?;
+        match self.write(move |db| Ok(work(&prompt.thread(db))))? {
             Ok(value) => Some(value),
             Err(error) => {
                 self.fail(error);
@@ -179,7 +189,7 @@ impl Host {
     }
 }
 
-/// The codecs of rows and topics: pure functions of the neighbouring crates.
+/// The codecs of topics and stored columns: pure functions of the neighbouring crates.
 pub(in crate::wire::chat_api) struct Codec;
 
 impl TopicPorts for Codec {
@@ -235,109 +245,4 @@ impl Warnings for Codec {
     fn warn_throttled(&self, _key: &str, message: &str) {
         eprintln!("{message}");
     }
-}
-
-impl ThreadPorts for Codec {
-    fn new_id(&self) -> String {
-        uuid_v4()
-    }
-    fn now_ms(&self) -> i64 {
-        topics_server_core::js::now_ms()
-    }
-    fn decode_col(&self, column: &Sql) -> Option<String> {
-        topics_server_db::decode_col(column).ok().flatten()
-    }
-    fn encode_col(&self, text: &str) -> Sql {
-        shared_message_blob::encode_col(Some(text))
-    }
-    fn parse_tool_call_detail(&self, detail: &Value) -> Result<Value, String> {
-        tool_call_detail::parse_tool_call_detail(detail)
-    }
-    fn known_detail_type(&self, kind: &str) -> bool {
-        tool_call_detail::known_detail_types().contains(&kind)
-    }
-    fn redact_deep(&self, value: Value) -> Value {
-        secret_redaction::redact_deep(&value).into_owned()
-    }
-    fn tool_calls_for_disk(&self, calls: Option<&Value>) -> Option<String> {
-        lean_tool_call::tool_calls_for_disk(calls.and_then(Value::as_array).map(Vec::as_slice))
-    }
-    fn tool_calls_column_for_row(&self, calls: Option<&Value>, blocks: Option<&Value>) -> Option<String> {
-        let list = |v: Option<&Value>| v.and_then(Value::as_array).cloned();
-        let (calls, blocks) = (list(calls), list(blocks));
-        lean_tool_call::tool_calls_column_for_row(calls.as_deref(), blocks.as_deref())
-    }
-    fn blocks_for_disk(&self, blocks: &Value) -> Option<String> {
-        lean_tool_call::blocks_for_disk(blocks.as_array().map(Vec::as_slice))
-    }
-    /// The row keeps its tool output: the split is an economy of space, read back either way.
-    fn blocks_column(&self, blocks: Option<&Value>, _is_final: bool) -> BlocksColumn {
-        let value = blocks
-            .and_then(Value::as_array)
-            .and_then(|b| lean_tool_call::blocks_for_disk(Some(b)))
-            .map_or(Sql::Null, |text| shared_message_blob::encode_col(Some(&text)));
-        BlocksColumn { value, split: None }
-    }
-    fn write_split_row(&self, _db: &Connection, _message_id: &str, column: &BlocksColumn, write: &mut dyn FnMut(&Sql) -> Result<(), ThreadError>) -> Result<(), ThreadError> {
-        write(&column.value)
-    }
-    fn restore_from_store(&self, db: &Connection, message_id: &str, blocks: &mut Value) {
-        let Value::Array(blocks) = blocks else { return };
-        let ports = tool_output_store::OutputPorts { codec: &Codec, schema: &Codec, rules: &Codec, warnings: &Codec };
-        if let Err(error) = tool_output_store::restore_from_store(db, ports, message_id, blocks) {
-            eprintln!("[tool-outputs] {message_id}: {error:?}");
-        }
-    }
-    fn walk_active_thread(&self, rows: &[SkeletonRow], active_branch_of: &dyn Fn(&str) -> Option<i64>) -> Vec<SkeletonEntry> {
-        let bare: Vec<_> = rows
-            .iter()
-            .map(|r| thread_skeleton::SkeletonRow { id: r.id.clone(), parent_id: r.parent_id.clone(), branch_index: r.branch_index })
-            .collect();
-        thread_skeleton::walk_active_thread(&bare, active_branch_of, &mut |line| eprintln!("{line}"))
-            .into_iter()
-            .filter_map(|n| Some(SkeletonEntry { row: rows.get(n.row)?.clone(), sibling_count: n.sibling_count, active_branch_index: n.active_branch_index }))
-            .collect()
-    }
-    fn keep_first_times(&self, existing: &Value, incoming: Value) -> Value {
-        tool_call_times::keep_first_times(Some(existing), incoming)
-    }
-    fn has_machine_mark(&self, blocks: Option<&Value>) -> bool {
-        prompt_number::has_machine_mark(blocks)
-    }
-    fn is_reusable_headstone(&self, row: Option<&Value>, now_ms: i64) -> bool {
-        let row = row.map(|r| {
-            let text = |k: &str| r[k].as_str().map(str::to_string);
-            empty_turn_headstone::RowToReuse {
-                role: text("role").unwrap_or_default(),
-                content: text("content").unwrap_or_default(),
-                tool_calls_json: text("toolCallsJson"),
-                blocks_json: text("blocksJson"),
-                timestamp: text("timestamp").unwrap_or_default(),
-                partial: r["partial"].as_bool().unwrap_or_else(|| r["partial"].as_i64().is_some_and(|n| n != 0)),
-            }
-        });
-        empty_turn_headstone::is_reusable_headstone(row.as_ref(), now_ms, empty_turn_headstone::HEADSTONE_WINDOW_MS)
-    }
-    fn is_empty_assistant_turn(&self, message: &Value) -> bool {
-        shared_empty_turn::is_empty_assistant_turn(message)
-    }
-    fn close_questions_answered_by(&self, db: &Connection, session_key: &str, _content: &str) -> Option<String> {
-        // Closing them needs the ask images of the turn owner: only a chat that has some is reported.
-        let open: Option<i64> = db
-            .query_row("SELECT 1 FROM open_questions q JOIN topics t ON t.id = q.topic_id WHERE t.session_key = ? LIMIT 1", [session_key], |r| r.get(0))
-            .optional()
-            .ok()
-            .flatten();
-        if open.is_some() {
-            eprintln!("[solo] not wired: server-chat::close_questions_answered_by (skipped)");
-        }
-        None
-    }
-    fn on_questions_answered(&self, _topic_id: &str) {}
-    // The turn's own gestures: no route of this file holds a turn open.
-    fn release_human_hold(&self, _session_key: &str, _reason: &str) {}
-    fn close_watches_of_session(&self, _session_key: &str) {}
-    fn announce_turn_ended(&self, _session_key: &str) {}
-    fn set_route_turn(&self, _session_key: &str, _on: bool) {}
-    fn note_turn_awaits_human(&self, _session_key: &str) {}
 }
