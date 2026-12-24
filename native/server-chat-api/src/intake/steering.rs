@@ -1,0 +1,236 @@
+//! `chat-steer.ts`: messages that do not get a turn of their own right away.
+
+use std::time::Duration;
+
+use serde_json::{json, Map, Value};
+
+use super::{bump_topic_activity, js, obj, Answer, ChatRequest, IntakeState};
+use crate::ports::IntakePort;
+
+/// A held turn resent meets a chat still answering: how many times, how far apart.
+const HELD_CHAT_TRIES: u32 = 6;
+const HELD_CHAT_RETRY: Duration = Duration::from_millis(5_000);
+
+#[derive(Debug, Clone, Default)]
+pub struct SteerMeta {
+    pub key: Option<String>,
+    pub dispatched: bool,
+    pub dispatched_for: Vec<String>,
+    pub author: Option<Value>,
+    pub into: Option<Value>,
+    /// What the message's own turn needs, if the running turn never reads it.
+    pub replay: Value,
+}
+
+impl SteerMeta {
+    pub fn json(&self) -> Value {
+        json!({ "key": self.key, "dispatched": self.dispatched, "dispatchedFor": self.dispatched_for, "author": self.author, "into": self.into, "replay": self.replay })
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct SteerItem {
+    pub id: String,
+    pub text: String,
+    pub meta: SteerMeta,
+}
+
+impl SteerItem {
+    /// Every steered row carries a key, so writing it twice stores it once.
+    fn key(&self) -> &str {
+        self.meta.key.as_deref().unwrap_or(&self.id)
+    }
+}
+
+pub(crate) fn replay_fields(body: &Value, sent_by_agent: bool, recall_trusted: bool) -> Value {
+    let mut out = Map::new();
+    if recall_trusted && (body["recall"].is_object() || body["recall"].is_array()) {
+        out.insert("recall".into(), body["recall"].clone());
+        out.insert("recallTrusted".into(), true.into());
+    }
+    if sent_by_agent {
+        out.insert("fromAgent".into(), true.into());
+    }
+    for name in ["model", "provider"] {
+        if js::trimmed(&body[name]).is_some() {
+            out.insert(name.into(), body[name].clone());
+        }
+    }
+    if body["fastMode"] == Value::Bool(true) {
+        out.insert("fastMode".into(), true.into());
+    }
+    Value::Object(out)
+}
+
+pub(crate) struct SteerRequest {
+    pub key: Option<String>,
+    pub slot: Option<String>,
+    pub dispatched: bool,
+    pub dispatched_for: Vec<String>,
+    pub live_message_id: Option<Value>,
+    pub sent_by_agent: bool,
+}
+
+/// `None` when the turn takes no messages: the caller answers the usual 409.
+/// The row is written when the loop takes the message, not now.
+pub(crate) fn steer_into_running_turn(port: &impl IntakePort, state: &IntakeState, req: &ChatRequest, body: &Value, session_key: &str, m: SteerRequest) -> Option<Answer> {
+    let last = body["messages"].as_array().and_then(|a| a.last())?;
+    let text = if last["role"] == "user" { last["content"].as_str().unwrap_or("") } else { "" };
+    // A slash command is a command to the route, not words for the model.
+    if js::trim(text).is_empty() || js::trim(text).starts_with('/') {
+        return None;
+    }
+    let meta = SteerMeta {
+        key: m.key, dispatched: m.dispatched, dispatched_for: m.dispatched_for, author: req.author(port),
+        into: m.live_message_id.clone(), replay: replay_fields(body, m.sent_by_agent, false),
+    };
+    let id = port.offer_steer(session_key, text, meta.json())?;
+    if let Some(slot) = m.slot {
+        state.pending().insert(slot, id.clone());
+    }
+    Some(Answer::json(202, json!({ "steered": true, "steerId": id, "messageId": m.live_message_id })))
+}
+
+/// The running turn read the message: its row is written now.
+pub fn steered_taken(port: &impl IntakePort, state: &IntakeState, session_key: &str, item: &SteerItem) {
+    let key = item.key();
+    let slot = format!("{session_key} {key}");
+    state.pending().remove(&slot);
+    let content = Value::from(item.text.as_str());
+    let mut marks: Vec<Value> = port
+        .user_row_marks(json!({ "dispatched": item.meta.dispatched, "commentIds": item.meta.dispatched_for, "repeats": port.repeated_row_marks(session_key, &content) }))
+        .and_then(|m| m.as_array().cloned())
+        .unwrap_or_default();
+    // Read by the turn of `into`, though written after its row.
+    marks.push(port.steered_mark(&item.meta.json()));
+    let marks = Value::Array(marks);
+    let stored = match port.append_local_message(session_key, "user", &content, item.meta.author.as_ref(), Some(&marks), Some(key)) {
+        Ok(stored) => stored,
+        Err(error) => {
+            match port.key_taken_by(&error, session_key, Some(key)) {
+                Some(taken) => port.note_steer_message(session_key, &item.id, &taken),
+                None => eprintln!("[steer] {session_key} {}: taken by the turn, row not written: {error}", item.id),
+            }
+            return;
+        }
+    };
+    let row = js::display_opt(stored.get("id"));
+    port.idempotency_remember(&slot, &row);
+    port.note_steer_message(session_key, &item.id, &row);
+    port.attended_by_steer(session_key, &item.meta.json());
+    if let Some(topic) = port.topic_by_session_key(session_key) {
+        port.broadcast_all(obj(vec![
+            ("type", Some("message:new".into())), ("topicId", topic.get("id").cloned()), ("sessionKey", Some(session_key.into())), ("role", Some("user".into())),
+            ("messageId", stored.get("id").cloned()), ("content", Some(content.clone())), ("preview", Some(js::slice(&item.text, 100).into())),
+            ("blocks", stored.get("blocks").filter(|b| b.as_array().is_some_and(|a| !a.is_empty())).cloned()),
+            ("clientMessageId", item.meta.key.as_ref().filter(|k| !k.is_empty()).map(|k| k.as_str().into())),
+        ]));
+        bump_topic_activity(port, &topic);
+    }
+}
+
+/// The chat route, as a message sent on someone's behalf goes through it again.
+#[allow(async_fn_in_trait)]
+pub trait Route {
+    /// `Err`: the route threw. A successful stream is drained by the route.
+    async fn post(&self, request: ChatRequest) -> Result<Answer, String>;
+}
+
+/// The end of a replay.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReplayOutcome {
+    Sent,
+    ChatGone,
+    AlreadyStored,
+    GaveUp,
+}
+
+/// The ordinary turn of a steered message the running turn did not take: sent
+/// when the session is free, a turn end being the signal and a timer the
+/// backup. Somebody else's turn waits; five other refusals give up.
+pub async fn replay_returned_steer(port: &impl IntakePort, state: &IntakeState, route: &impl Route, session_key: &str, item: &SteerItem) -> ReplayOutcome {
+    let key = item.key().to_string();
+    state.pending().remove(&format!("{session_key} {key}"));
+    let mut payload = if item.meta.replay.is_object() { item.meta.replay.clone() } else { json!({}) };
+    payload["sessionKey"] = session_key.into();
+    payload["messages"] = json!([{ "role": "user", "content": item.text }]);
+    payload["clientMessageId"] = key.as_str().into();
+    if item.meta.dispatched {
+        payload["dispatched"] = true.into();
+    }
+    if !item.meta.dispatched_for.is_empty() {
+        payload["dispatchedFor"] = json!(item.meta.dispatched_for);
+    }
+    let mut failures = 0u32;
+    loop {
+        let wait = if port.is_streaming(session_key).is_some() {
+            5_000
+        } else {
+            // A chat archived or deleted meanwhile gets no turn from the machine.
+            match port.topic_by_session_key(session_key) {
+                Some(topic) if !js::truthy(&topic["archived"]) => {}
+                _ => {
+                    port.note_steer_failed(session_key, &item.id);
+                    return ReplayOutcome::ChatGone;
+                }
+            }
+            let request = ChatRequest {
+                body: Some(payload.clone()),
+                replay_author: Some(item.meta.author.clone()),
+                trusted_recall_replay: item.meta.replay["recallTrusted"] == Value::Bool(true),
+                ..ChatRequest::default()
+            };
+            let refused = match route.post(request).await {
+                Ok(Answer::Sse { .. }) => None,
+                Ok(Answer::Json { status, .. }) if (200..300).contains(&status) => None,
+                Ok(Answer::Json { status: 409, body }) if body["code"] == "duplicate_message" => {
+                    if let Some(row) = body["messageId"].as_str() {
+                        port.note_steer_message(session_key, &item.id, row);
+                    }
+                    return ReplayOutcome::AlreadyStored;
+                }
+                Ok(Answer::Json { status: 409, body }) if body["code"] == "stream_in_flight" => Some(false),
+                Ok(Answer::Json { .. }) | Ok(Answer::Thrown(_)) | Err(_) => Some(true),
+            };
+            match refused {
+                None => {
+                    let slot = format!("{session_key} {key}");
+                    if let Some(row) = port.idempotency_lookup(&slot).or_else(|| port.row_stored_under_key(session_key, &key)) {
+                        port.note_steer_message(session_key, &item.id, &row);
+                    }
+                    return ReplayOutcome::Sent;
+                }
+                Some(false) => 5_000,
+                Some(true) => {
+                    failures += 1;
+                    if failures >= 5 {
+                        port.note_steer_failed(session_key, &item.id);
+                        return ReplayOutcome::GaveUp;
+                    }
+                    60_000.min(2_000 * 2u64.pow(failures))
+                }
+            }
+        };
+        tokio::select! {
+            () = port.turn_ended(session_key) => {}
+            () = tokio::time::sleep(Duration::from_millis(wait)) => {}
+        }
+    }
+}
+
+/// A turn the project pause held, sent again when the project runs.
+pub async fn resend_held_chat(route: &impl Route, session_key: &str, payload: &str) {
+    for _ in 0..HELD_CHAT_TRIES {
+        let body = serde_json::from_str(payload).ok();
+        match route.post(ChatRequest { body, ..ChatRequest::default() }).await {
+            // Busy: the turn in flight ends by itself. Any other 409 is an answer.
+            Ok(Answer::Json { status: 409, body }) if body["code"] == "stream_in_flight" => tokio::time::sleep(HELD_CHAT_RETRY).await,
+            Ok(Answer::Json { status, .. }) if status != 409 && !(200..300).contains(&status) => {
+                eprintln!("[chat] held turn of {session_key} refused on resume: HTTP {status}");
+                return;
+            }
+            _ => return,
+        }
+    }
+    eprintln!("[chat] held turn of {session_key}: the chat stayed busy, not delivered");
+}

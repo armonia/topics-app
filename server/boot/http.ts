@@ -5,13 +5,16 @@ import { join } from "path";
 import { timingSafeEqual } from "crypto";
 import { buildRouteTable } from "../route-table";
 import { isDesktopShellOrigin, isLoopbackAddress } from "../lib/auth-gate";
+import { peerAddress } from "../lib/front-channel";
 import type { AfterBootSweeps } from "./scope";
 
 export async function bootHttp(scope: AfterBootSweeps) {
   const { accountRouter, activityRouter, agentChannelsRouter, agentConfigRouter, agentPermissionsRouter, agentsRouter, appSettingsRouter, authRouter, billingRouter, branchesRouter, browserRouter, calendarRouter, connectionsRouter, checkpointsRouter, claudeHooksRouter, clientTraceRouter, contextPreviewRouter, contextRouter, cronRouter, dashboardRouter, diskSpaceRouter, e2eRouter, externalSessionsRouter, filesRouter, goalsRouter, harnessStartupRouter, toolSourcesRouter, mailRulesRouter, heavySlotRouter, hubRouter, licenseRouter, liveTerminalsRouter, machineWorktreesRouter, machinesRouter, mcpRouter, mediaRouter, memoryRouter, memoryStoresRouter, systemHealthRouter, nodePrimaryRouter, nodeWorktreesRouter, nodesRouter, notificationsRouter, openRouter, orchestratorSessionsRouter, peopleRouter, planRouter, processesRouter, profileRouter, scheduledJobsRouter, projectsRouter, providersRouter, pushRouter, readableViewRouter, reasoningTranslationRouter, rootDir, sessionEnvironmentRouter, statusRouter, tabsRouter, topicsCheckRouter, tasksRouter, terminalRouter, topicsRouter, uiStateRouter, usageRouter, needsYouRouter, digestRouter, viewsRouter, voiceRouter, worktreesRouter } = scope;
-  const tlsCert = join(rootDir, "certs", "fullchain.pem");
+  const certificateDir = process.env.TOPICS_TLS_DIR || join(rootDir, "certs");
 
-  const tlsKey = join(rootDir, "certs", "key.pem");
+  const tlsCert = join(certificateDir, "fullchain.pem");
+
+  const tlsKey = join(certificateDir, "key.pem");
 
   const useTls = !process.env.NO_TLS && await Bun.file(tlsCert).exists() && await Bun.file(tlsKey).exists();
 
@@ -89,7 +92,7 @@ export async function bootHttp(scope: AfterBootSweeps) {
    * before passing it on. See `server/lib/compress-json.ts`.
    */
   function isRemotePeer(req: Request, srv: { requestIP(req: Request): { address: string } | null }): boolean {
-    return !isLoopbackAddress(srv.requestIP(req)?.address ?? null);
+    return !isLoopbackAddress(peerAddress(srv, req));
   }
 
 
