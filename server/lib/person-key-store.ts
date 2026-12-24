@@ -153,14 +153,14 @@ export function adminPromptText(rawKey: string): string {
 }
 
 /** How `osascript` is started; tests stand in for it. No time limit is part of the shape, on purpose. */
-type SpawnOsascript = (options: { cmd: string[]; stdout: "ignore"; stderr: "ignore" }) => { exited: Promise<number> };
+type SpawnPrompt = (options: { cmd: string[]; stdout: "ignore"; stderr: "ignore" }) => { exited: Promise<number> };
 
 /**
  * The installer behind the macOS prompt. No time limit on the process: a limit also counts the wait for the
  * password, so on a slow machine it kills the root command after the person has confirmed, between the
  * temporary file and the rename. One prompt at a time instead, so a waiting one is never doubled.
  */
-export function adminPromptInstaller(spawn: SpawnOsascript = (options) => Bun.spawn(options), platform: string = process.platform): RootInstaller {
+export function adminPromptInstaller(spawn: SpawnPrompt = (options) => Bun.spawn(options), platform: string = process.platform): RootInstaller {
   let open = false;
   return async (path, rawKey, prompt) => {
     if (platform !== "darwin") throw new Error("the administrator prompt exists only on macOS");
