@@ -4,6 +4,7 @@ import { basename, isAbsolute, resolve } from "node:path";
 import type { AppContext, RouteHandler } from "../types";
 import { isInsideDir } from "../lib/path-containment";
 import { realPathForNewEntry } from "../lib/real-path";
+import { reachesProtected } from "../lib/shell-guard";
 import {
   OutboundConfigError,
   pickAccount,
@@ -325,6 +326,8 @@ export function createOutboundRouter(ctx: AppContext, options: OutboundRouterOpt
       if (!isInsideDir(real, root)) {
         return { error: `attachment "${candidate}" resolves outside this session workspace` };
       }
+      // The workspace can be a folder above the secrets: inside it is not enough.
+      if (reachesProtected(real)) return { error: `attachment "${candidate}" is a protected file (secrets or credentials), not attached` };
       if (!existsSync(real)) return { error: `attachment "${candidate}" does not exist in this session workspace` };
       files.push({ path: real, name: basename(real) });
     }

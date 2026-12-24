@@ -16,6 +16,7 @@ import { execFile } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { githubGate, isGithubCall } from "./github-gate";
+import { shellGuardHooks } from "../lib/shell-guard-hook";
 
 export const REVIEW_PR_MODEL = "claude-haiku-5-5";
 const REVIEW_TIMEOUT_MS = 20 * 60_000;
@@ -217,7 +218,7 @@ export const createPrReviewDeps = (
     return { base, head };
   },
   async runReview(prompt, cwd) {
-    return run("claude", ["-p", prompt, "--model", REVIEW_PR_MODEL, "--output-format", "json", "--permission-mode", "bypassPermissions"], {
+    return run("claude", ["-p", prompt, "--model", REVIEW_PR_MODEL, "--output-format", "json", "--permission-mode", "bypassPermissions", "--settings", JSON.stringify({ hooks: shellGuardHooks() })], {
       cwd,
       timeout: REVIEW_TIMEOUT_MS,
       // Without this the Workflow tool detaches a long run into the background, the session ends its

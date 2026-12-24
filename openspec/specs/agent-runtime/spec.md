@@ -461,6 +461,7 @@ Le cartelle protette (`server/lib/protected-app-data.ts`) SHALL restare fuori an
 la cartella di lavoro. Quella che Topics tiene per sé SHALL valere per ogni strumento, shell
 compresa, sul percorso vero e con i nomi confrontati come fa il disco. Una ricerca che parte
 più in alto SHALL continuare e saltarla. Il server e il motore in Rust SHALL rispondere uguale.
+Lo stesso SHALL valere per le credenziali della home e gli altri segreti di Topics (PERMPOL-03).
 
 Una modifica AMBIGUA NON SHALL scrivere niente e SHALL dirlo; una su testo
 ASSENTE SHALL dire che non l'ha trovato; una ricerca senza risultati NON SHALL

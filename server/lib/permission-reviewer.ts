@@ -63,7 +63,7 @@ const maxReviewedChars = (req: ReviewRequest): number => (req.onCard ? MAX_REVIE
 /** Topics' own tool that runs any command line. */
 export const RUN_COMMAND_TOOL = "mcp__topics__run_command";
 /** The tools whose `command` is a free shell line: all judged as a `Bash`. */
-export const SHELL_TOOLS: ReadonlySet<string> = new Set(["Bash", "Monitor", RUN_COMMAND_TOOL]);
+export const SHELL_TOOLS: ReadonlySet<string> = new Set(["Bash", "PowerShell", "Monitor", RUN_COMMAND_TOOL]);
 const READ_ONLY_CLI_TOOLS = new Set(["Read", "Glob", "Grep", "LS", "NotebookRead", "TodoWrite", "ToolSearch"]);
 
 function asRecord(input: unknown): Record<string, unknown> {

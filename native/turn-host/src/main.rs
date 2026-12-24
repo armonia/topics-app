@@ -24,6 +24,8 @@ mod deferral;
 mod delegation;
 mod engine;
 mod folder_guard;
+mod folder_lexer;
+mod folder_places;
 mod keychain;
 mod mcp;
 mod moved_paths;
