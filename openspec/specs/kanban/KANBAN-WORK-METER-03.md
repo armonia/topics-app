@@ -8,6 +8,8 @@ Work taken up again after its agent had stopped SHALL show a cut on the line whe
 
 A sub-agent SHALL show the same line in its chat, in the panel of the card it works for, in the list of agents and in the bell. Where there is only text (a tab's tooltip, the menu bar) the same sentence SHALL be used. No other part of the interface SHALL compute or word an estimate.
 
+A duration SHALL be written in one shape everywhere: «42 s», «7 min», «7 min 05 s», «1 h 02». Tenths SHALL stay only inside a single action of the chat. How long ago something happened is an age, not a duration, and keeps its own.
+
 #### Scenario: a session at 30% of its context
 - **GIVEN** a card at work whose session fills 30% of its window
 - **WHEN** the board shows it

@@ -1,4 +1,4 @@
-import { memo, useState, type MouseEvent } from 'react';
+import { memo, useState } from 'react';
 import { AlarmClock, ExternalLink, Server, Square, SquareTerminal } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { scriptsApi } from '../../lib/api';
@@ -8,7 +8,7 @@ import type { LiveCommandRow, LiveWorkRow } from '../../../../shared/live-work';
 import { useDismissedSubAgents } from '../../state/endedSubAgents';
 import { useLiveWork, visibleRows } from '../../state/liveWork';
 import { CHAT_STRIP_NEUTRAL } from '../../lib/chatStripStyles';
-import { STATUS_ICON, STATUS_INK } from '../../lib/statusVisual';
+import { STATUS_INK } from '../../lib/statusVisual';
 import { openLink, isExternalLinkGesture } from '../../lib/openLink';
 import { DisclosureBody } from './DisclosureBody';
 import { ProcessTail } from './LiveShellTail';

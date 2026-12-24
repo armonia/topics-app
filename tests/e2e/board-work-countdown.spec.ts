@@ -81,7 +81,7 @@ test.describe("Board: countdown and weight of work in progress", () => {
     if (topicId) await deleteTopic(request, topicId).catch(() => {});
   });
 
-  const stages: Record<typeof stage, () => Record<string, unknown>> = {
+  const stages: Record<"working" | "failed" | "delivered" | "closed", () => Record<string, unknown>> = {
     working: () => ({ status: "in_progress", assignedTopicId: topicId, workSince: new Date().toISOString(), estimate: ESTIMATE }),
     // A failed card is parked in Backlog, with no agent on it.
     failed: () => ({ status: "backlog", dispatchState: "failed", dispatchError: "The provider answered with an error twice", assignedTopicId: null, topicId, estimate: ESTIMATE }),

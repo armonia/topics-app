@@ -1,16 +1,9 @@
 import { Gauge } from 'lucide-react';
 import { useT } from '../../hooks/useT';
-import { CONTEXT_WARN_PERCENT } from '../../../../shared/context-thresholds';
 import { sessionWeight, type ContextMeasure } from '../../../../shared/task-countdown';
 import { fmtTok } from './format';
+import { asksForAttention } from '../../lib/contextAttention';
 import { contextLevelInk } from '../../lib/contextLevelInk';
-
-const weigh = (measure: ContextMeasure) => sessionWeight({ ...measure, billableTokens: 0, cacheReadTokens: 0, costCents: 0 });
-
-/** Is this session close enough to compaction to say so unasked? Below it, the figure is in the hover and in the panel. */
-export function asksForAttention(measure: ContextMeasure | null | undefined): measure is ContextMeasure {
-  return !!measure && (weigh(measure).percent ?? 0) >= CONTEXT_WARN_PERCENT;
-}
 
 /**
  * The share of the model window a session fills, as one chip, once it asks for
@@ -21,7 +14,7 @@ export function asksForAttention(measure: ContextMeasure | null | undefined): me
 export function ContextShare({ measure, className = '' }: { measure: ContextMeasure | null | undefined; className?: string }) {
   const tr = useT();
   if (!asksForAttention(measure)) return null;
-  const w = weigh(measure);
+  const w = sessionWeight({ ...measure, billableTokens: 0, cacheReadTokens: 0, costCents: 0 });
   return (
     <span
       data-testid="context-share"
