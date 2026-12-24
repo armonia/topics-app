@@ -13,6 +13,7 @@ pub mod subagent_wake;
 pub mod user_row_marks;
 pub mod steered_row;
 pub mod waiting_ask;
+pub mod tab_inventory;
 pub mod ask_answer_routing;
 pub mod answer_relay;
 pub mod tool_output_store;

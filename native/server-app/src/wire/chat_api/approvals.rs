@@ -1,10 +1,13 @@
 //! `server/routes/permission.ts`, `topics-tool-response.ts` and the move grant:
 //! where a CLI stops to wait for a person.
 
+mod cards;
 mod permission_ports;
+pub(super) mod relay;
 mod tool_response_ports;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::body::Bytes;
 use axum::extract::{Path, Request};
@@ -18,7 +21,9 @@ use topics_server_chat_api::approvals::{permission, tool_response, Answer};
 use topics_server_chat_api::ports::RequestInfo;
 use topics_server_core::js::{iso_time, now_ms};
 use topics_server_core::{Ctx, Reply};
+use topics_server_shared::ports::{Clock, SystemClock};
 use topics_server_shared::server::ask_user_bridge::AskUserBridge;
+use topics_server_shared::server::human_hold_events::HumanHoldEvents;
 
 use crate::wire::chat_around::http::{answer, body_of, with_db};
 use crate::wire::chat_around::person::Person;
@@ -48,23 +53,11 @@ fn always_json(status: u16, body: Value) -> Response {
     Reply::json_status(status, body)
 }
 
-fn not_wired(what: &str) -> Response {
-    eprintln!("[solo] not wired: {what}");
-    Reply::error(501, &format!("not wired: {what}"))
-}
-
 /// The permission router of the crate, which matches its own paths.
 async fn permission_route(app: Arc<App>, ctx: Ctx, request: Request) -> Response {
     let (head, body) = request.into_parts();
     let Ok(body) = axum::body::to_bytes(body, 16 * 1024 * 1024).await else { return Reply::error(413, "body too large") };
     let path = head.uri.path();
-    if path.ends_with("/ask-user") && app.services.find::<AskUserBridge>().is_none() {
-        // A refusal that needs no rendez-vous is still Bun's answer.
-        if body_of(&body).get("questions").and_then(Value::as_array).is_none_or(Vec::is_empty) {
-            return Reply::json_status(400, json!({ "error": "questions (non-empty array) is required" }));
-        }
-        return not_wired("server-shared::AskUserBridge");
-    }
     let ports = Ports::new(&app, ctx);
     let request = info(&head.method, &head.uri, &head.headers, &body);
     match permission::route(&ports, &request, path, &body_of(&body)).await {
@@ -79,13 +72,6 @@ async fn permission_route(app: Arc<App>, ctx: Ctx, request: Request) -> Response
 
 async fn tool_response_route(app: Arc<App>, ctx: Ctx, method: Method, uri: Uri, headers: HeaderMap, body: Bytes) -> Response {
     let parsed = body_of(&body);
-    // A question answer moves the rendez-vous: without it nothing may be written.
-    let answers_a_question = parsed["response"]["kind"] == "questions"
-        && parsed["sessionKey"].as_str().is_some_and(|s| !s.is_empty())
-        && parsed["toolCallId"].as_str().is_some_and(|s| !s.is_empty());
-    if answers_a_question && app.services.find::<AskUserBridge>().is_none() {
-        return not_wired("server-shared::AskUserBridge");
-    }
     let ports = Arc::new(Ports::new(&app, ctx));
     let request = info(&method, &uri, &headers, &body);
     let answered = tool_response::tool_response(ports.clone(), &request, &parsed).await;
@@ -96,10 +82,6 @@ async fn approvable_cards(app: Arc<App>, ctx: Ctx, uri: Uri) -> Response {
     let query = uri.query().unwrap_or_default();
     let get = |name: &str| query_value(query, name);
     let (session_key, ids) = (get("sessionKey"), get("ids"));
-    // Which cards a chat may approve is the board's to say.
-    if session_key.as_deref().is_some_and(|s| !s.is_empty()) && ids.as_deref().is_some_and(|i| !i.is_empty()) {
-        return not_wired("server-tasks::approvableCards");
-    }
     let ports = Ports::new(&app, ctx);
     let answered = tool_response::approvable_cards(&ports, session_key.as_deref(), ids.as_deref());
     finish(&ports, answered, answer)
@@ -143,7 +125,15 @@ async fn write_move_grant(app: Arc<App>, ctx: Ctx, key: String, method: Method, 
     .await
 }
 
-pub(super) fn install(_app: &Arc<App>) {}
+/// The rendez-vous of `ask_user_question` and the relay of the answers whose
+/// asker is gone: both live in the registry, one per process.
+pub(super) fn install(app: &Arc<App>) {
+    let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+    // The chat puts the hold events; without it the bridge keeps its own.
+    let holds = app.services.find::<HumanHoldEvents>().unwrap_or_else(|| Arc::new(HumanHoldEvents::new(clock.clone())));
+    app.services.put(Arc::new(AskUserBridge::new(clock, holds)));
+    relay::install(app);
+}
 
 pub(super) fn router(app: &Arc<App>) -> Router<Ctx> {
     let on = app.clone();
@@ -167,4 +157,19 @@ pub(super) fn router(app: &Arc<App>) -> Router<Ctx> {
         .route("/api/sessions/{sessionKey}/move-grant", get(read_move_grant).put(grant))
 }
 
-pub(super) fn start(_app: &Arc<App>) {}
+pub(super) fn start(app: &Arc<App>) {
+    relay::start(app);
+    let Some(bridge) = app.services.find::<AskUserBridge>() else { return };
+    // The bridge owns no timer. An answer nobody collects expires into a message.
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            if bridge.next_deadline().is_some_and(|due| due <= now_ms()) {
+                let due = bridge.clone();
+                if let Err(error) = tokio::task::spawn_blocking(move || due.run_due()).await {
+                    eprintln!("[ask-user] timers: {error}");
+                }
+            }
+        }
+    });
+}

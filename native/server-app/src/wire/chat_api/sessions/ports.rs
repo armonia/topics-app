@@ -6,18 +6,36 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use tokio::sync::watch;
+use topics_server_chat::transcript_gzip::read_gzipped_transcript;
 use topics_server_chat_api::api::next_of;
 use topics_server_prompt::{adapt_envelope, assemble_topic_context, AdaptOptions, AssembleArgs, Author, HistoryMessage, UserMessage};
+use topics_server_providers::registry::resolve::{resolve_topic_provider, RegistryLookup, TopicChoice};
+use topics_server_providers::registry::snapshot::SnapshotManager;
 use topics_server_providers::registry::Registry;
-use topics_server_providers::{ChatMessage, CompletionOptions, HttpStream, Provider};
+use topics_server_providers::{BrokerTurnState as ProviderTurnState, ChatMessage, CompletionOptions, ConfigRefresh, HttpStream, Provider};
 use topics_server_review::checks::api::{regeneration_prompt_block, EvidenceLimits};
 
 use super::super::turn::gateway;
+use crate::wire::claude_code::ClaudeCodeEngine;
+use crate::wire::providers::ChatRouting;
+use topics_server_claude_code::api::SessionTracker;
+use topics_server_claude_code::session::tracker::Tracker;
+use topics_server_dispatcher::support::summarize_tool_input;
+use topics_server_metering::money::api::HubBudget;
+use topics_server_providers::codex;
+use topics_server_system_around::processes::live_work::{self, LiveWorkInput};
+use topics_server_tasks::pure::board_base::project_id_for_path;
 
 use axum::body::Body;
 use axum::http::HeaderMap;
 use serde_json::{json, Map, Value};
 use topics_server_chat::checks::global_orchestrator_session as orchestrator;
+use topics_server_attention::api::{topic_subject, AttentionStore, TurnEnd};
+use topics_server_fleet::api::commands::Commands;
+use topics_server_native_agent::host::NativeAgent;
+use topics_server_native_agent::session::CompactNow;
+use topics_server_subagents::Subagents;
+use topics_server_terminals::api::TerminalsHandle;
 use topics_server_chat::checks::session_control_core::{self, SwitchTopicResult};
 use topics_server_chat::external::shared_chat_find::{self, ChatFindHit, ChatFindResult};
 use topics_server_chat::external::shared_chat_move::ChatDestination;
@@ -26,19 +44,28 @@ use topics_server_chat::resume::side_question;
 use topics_server_chat::ports::{SideHost, SideTopic, AdoptedChat, ChatMoveHost, DirectProviders, MachineMarks, OrchestratorHost, SessionControlHost, SubagentRow};
 use topics_server_chat::turn::turn_body_flush::TurnBodyFlushers;
 use topics_server_chat::turn::turn_ledger::TurnLedger;
+use topics_server_chat::turn::stream_catchup_frame::{self, CatchupStream};
 use topics_server_chat_api::policy::BrokerTurnState;
 use topics_server_chat_api::ports::{
     CommandPorts, Compaction, EditFailure, EditPorts, ForkPorts, HistoryPorts, MessageColumns, MovePorts, OrchestratorPorts, SessionControlPorts, SessionReply, SessionStore,
 };
 use topics_server_chat_api::topics::projects;
+use topics_server_chat_around::command_routing;
+use topics_server_chat_around::live_work::{live_children_of, live_work_of};
+use topics_server_chat_around::ports::{LiveWorkHost, ProjectKeys, Thrown};
+use topics_server_chat_around::relocate_pane;
 use topics_server_chat_around::utils::topics as topic_rows;
 use topics_server_core::rusqlite::{self, params, Connection, OptionalExtension};
 use topics_server_db::compaction_markers;
 use topics_server_prompt::thread::{LoadOpts, Message};
-use topics_server_shared::shared::{lean_tool_call, prompt_number};
+use topics_server_shared::ports::BoardIds;
+use topics_server_shared::services::{agent_census, project_path_resolver};
+use topics_server_shared::shared::{lean_tool_call, project_keys, prompt_number};
 
 use super::super::topics::host::{uuid_v4, Codec, Host};
+use crate::wire::chat::hub_ports::catchup_stream;
 use crate::wire::chat_around::person::Person;
+use crate::wire::hub::MediaSizesPort;
 
 pub(super) struct Ports<'a> {
     pub host: &'a Host,
@@ -91,6 +118,13 @@ impl Ports<'_> {
             "sessionKey": stream.session_key, "startedAt": stream.started_at, "isThinking": stream.is_thinking,
             "lastActivity": stream.last_activity, "content": stream.content, "thinking": stream.thinking, "messageId": stream.message_id,
         }))
+    }
+
+    /// The live entry of the turn writing this row (`streamOfRow`).
+    fn stream_of_row(&self, session_key: &str, row: &Value) -> Option<CatchupStream> {
+        let prompt = self.host.prompt()?;
+        let streams = prompt.streams();
+        streams.of_row(session_key, row["id"].as_str()?).map(catchup_stream)
     }
 
     fn project_dirs(&self) -> Vec<String> {
@@ -160,9 +194,14 @@ impl HistoryPorts for Ports<'_> {
         let stream = self.streaming(session_key)?;
         Some(json!({ "content": stream["content"], "thinking": stream["thinking"] }))
     }
-    /// The broker of CLI turns is another area: what it holds is not known here.
-    fn broker_turn_state(&self, _session_key: &str) -> BrokerTurnState {
-        BrokerTurnState::Unknown
+    /// `brokerTurnStateFor`: a probe that fails is `unknown`, and it never parks.
+    fn broker_turn_state(&self, session_key: &str) -> BrokerTurnState {
+        let Ok(provider) = self.session_provider(session_key) else { return BrokerTurnState::Unknown };
+        match tokio::runtime::Handle::current().block_on(provider.broker_turn_state(session_key, false)) {
+            Some(ProviderTurnState::Open) => BrokerTurnState::Open,
+            Some(ProviderTurnState::Idle) => BrokerTurnState::Idle,
+            Some(ProviderTurnState::Unknown) | None => BrokerTurnState::Unknown,
+        }
     }
     fn delete_message_reparenting(&self, id: &str) {
         let id = id.to_string();
@@ -203,21 +242,31 @@ impl HistoryPorts for Ports<'_> {
             .map(|(id, n)| (id, json!(n)))
             .collect()
     }
-    fn as_replayed(&self, row: Value, _session_key: &str) -> Value {
-        row
+    fn as_replayed(&self, row: Value, session_key: &str) -> Value {
+        let stream = self.stream_of_row(session_key, &row);
+        stream_catchup_frame::as_replayed(&row, stream.as_ref())
     }
-    fn with_live_tool_tails(&self, row: Value, _session_key: &str) -> Value {
-        row
+    fn with_live_tool_tails(&self, row: Value, session_key: &str) -> Value {
+        match self.stream_of_row(session_key, &row) {
+            Some(stream) => stream_catchup_frame::with_live_tool_tails(&row, &stream.live_tool_tails),
+            None => row,
+        }
     }
     fn lean_row(&self, row: Value) -> Value {
         let wire = [lean_tool_call::lean_message_for_wire(&row).into_owned()];
         lean_tool_call::lean_messages_for_history(&wire).first().cloned().unwrap_or(row)
     }
     fn with_media_sizes(&self, row: Value) -> Value {
-        row
+        match self.host.app.services.find::<MediaSizesPort>() {
+            Some(port) => (port.0)(row),
+            None => {
+                self.host.not_wired("server-chat-around::MediaSizer (MediaSizesPort)");
+                row
+            }
+        }
     }
+    /// No provider of Bun implements `getHistory`: there is nothing to migrate from.
     fn provider_history(&self, _session_key: &str, _limit: f64) -> Result<Option<Value>, String> {
-        self.host.skipped("server-providers::get_history");
         Ok(None)
     }
     fn sessions_dir(&self) -> PathBuf {
@@ -228,14 +277,7 @@ impl HistoryPorts for Ports<'_> {
     fn read_transcript(&self, path: &Path) -> Result<Option<String>, String> {
         match std::fs::read_to_string(path) {
             Ok(text) => Ok(Some(text)),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                let mut packed = path.as_os_str().to_owned();
-                packed.push(".gz");
-                if Path::new(&packed).exists() {
-                    self.host.not_wired("server-chat::read_gzipped_transcript");
-                }
-                Ok(None)
-            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => read_gzipped_transcript(path).map_err(|e| e.to_string()),
             Err(error) => Err(error.to_string()),
         }
     }
@@ -389,7 +431,9 @@ struct NoWaiters;
 impl SubagentWaitEvents for NoWaiters {
     fn note_subagent_wait_changed(&self, parent_session_key: Option<&str>) {
         if let Some(parent) = parent_session_key {
-            eprintln!("[solo] not wired: server-agents-around::note_subagent_wait_changed ({parent})");
+            // The listener of Bun (`boot/tracker.ts`) rewrites the chat's background
+            // task map; no crate of this process offers it.
+            eprintln!("[solo] not wired: server-attention::sync_chat_background_tasks, {parent} keeps its waiting state");
         }
     }
 }
@@ -427,17 +471,20 @@ impl SideHost for Ports<'_> {
     fn is_streaming(&self, session_key: &str) -> bool {
         self.streaming(session_key).is_some()
     }
+    /// `discardEphemeralSession`: the private session and its transcript.
     fn discard_session(&self, session_key: &str) -> Result<(), String> {
-        let registry = self.host.app.services.find::<topics_server_providers::registry::Registry>();
-        let Some(registry) = registry else {
-            self.host.not_wired("server-providers::reset_session");
-            return Err("not wired: server-providers::reset_session".into());
-        };
-        let provider = registry.get(Some("claude-code"))?;
-        tokio::runtime::Handle::current().block_on(provider.reset_session(session_key)).map_err(|e| e.to_string())
+        let engine = self.claude_engine().ok_or("Claude provider cannot discard ephemeral sessions")?;
+        tokio::runtime::Handle::current().block_on(engine.discard_ephemeral_session(session_key)).map_err(|e| e.to_string())
     }
-    fn stop_processes(&self, _topic_id: &str) {
-        self.host.skipped("server-terminals::stop_topic_processes");
+    /// `stopTopicProcessesAndPreview`.
+    fn stop_processes(&self, topic_id: &str) {
+        match self.host.app.services.find::<Commands>() {
+            // TERM is out before the call returns; dropping the handles lets the rest run.
+            Some(commands) => drop(commands.stop_topic_command_processes(topic_id)),
+            None => self.host.skipped("server-fleet::Commands::stop_topic_command_processes"),
+        }
+        // The preview manager is inside the review wiring, which puts nothing to reach it.
+        self.host.skipped("server-review::ChatWiring::stop_topic_preview");
     }
     fn topic(&self, db: &Connection, id: &str) -> Option<SideTopic> {
         db.query_row("SELECT id, session_key, created_at FROM topics WHERE id = ?", [id], |r| {
@@ -505,8 +552,10 @@ impl OrchestratorPorts for Ports<'_> {
     fn present_global_orchestrator_topic(&self, topic: &Value) -> Value {
         self.host.read(|db| Ok(orchestrator::present_global_orchestrator_topic(db, topic.clone()))).unwrap_or_else(|| topic.clone())
     }
-    fn reopen_attention(&self, _topic_id: &str) {
-        self.host.skipped("server-attention::set_closed");
+    fn reopen_attention(&self, topic_id: &str) {
+        self.attention(|store| {
+            store.set_closed(&topic_subject(topic_id), Some(false), None, None);
+        });
     }
 }
 
@@ -541,7 +590,11 @@ impl SessionControlHost for Ports<'_> {
 
 impl SessionControlPorts for Ports<'_> {
     fn terminal_session(&self, session_key: &str) -> Option<Value> {
-        super::super::topics::stored_terminal(self.host, session_key)
+        let Some(terminals) = self.host.app.services.find::<TerminalsHandle>() else {
+            self.host.not_wired("server-terminals::TerminalsHandle");
+            return None;
+        };
+        terminals.0.get(session_key).map(|t| json!({ "id": t.id, "name": t.name }))
     }
     fn switch_topic(&self, current: &Value, target_id: &str) -> Value {
         match session_control_core::switch_topic_core(current, target_id, self) {
@@ -555,15 +608,36 @@ impl SessionControlPorts for Ports<'_> {
             Value::Null
         })
     }
-    fn scaffold_project(&self, _name: &str) -> Result<(String, bool), String> {
-        self.host.not_wired("server-projects::scaffold_project");
-        Err("not wired: server-projects::scaffold_project".into())
+    /// `scaffoldProject`: beside the known projects, else in the workspace.
+    fn scaffold_project(&self, name: &str) -> Result<(String, bool), String> {
+        let ports = super::super::topics::ports(self.host);
+        let workspace = projects::workspace_dir(&ports).to_string_lossy().into_owned();
+        let db = self.host.open_reader().ok_or("the database is not there")?;
+        let known = projects::known_project_paths(&ports, &db).map_err(|e| e.to_string())?;
+        drop(db);
+        let (name, home) = (name.to_string(), self.host.ctx.home.to_string_lossy().into_owned());
+        let done = self.host.write(move |db| Ok(project_path_resolver::scaffold_new_project(&ProjectIds, Some(db), &name, &workspace, &home, &known)));
+        done.ok_or("the database refused the write")?.map(|made| (made.dir, made.exists))
     }
     fn bind_topic_to_project(&self, topic_id: &str, dir: &str, focus: bool, gesture: bool) -> bool {
         projects::bind_topic_to_project(&super::super::topics::ports(self.host), topic_id, dir, focus, gesture)
     }
-    fn move_terminal_pane_to_project(&self, _terminal: &Value, _dir: &str) {
-        self.host.not_wired("server-terminals::move_pane_to_project");
+    fn move_terminal_pane_to_project(&self, terminal: &Value, dir: &str) {
+        let text = |k: &str| terminal[k].as_str().unwrap_or_default().to_string();
+        let (id, name, dir, now) = (text("id"), text("name"), dir.to_string(), topics_server_core::js::now_ms());
+        let frames = self.host.write(move |db| {
+            let mut frames = Vec::new();
+            let moved = relocate_pane::move_terminal_pane_to_project(db, &PaneKeys, &mut |frame| frames.push(frame), &id, Some(&name), &dir, now);
+            Ok((frames, moved.map(drop).map_err(|e| e.to_string())))
+        });
+        let Some((frames, moved)) = frames else { return };
+        for frame in frames {
+            self.host.broadcast(frame);
+        }
+        // Bun throws where the layout cannot be rewritten.
+        if let Err(error) = moved {
+            self.host.fail(error);
+        }
     }
     fn resolve_project_ref(&self, reference: &str, trust_raw_paths: bool) -> Option<String> {
         let db = self.host.open_reader()?;
@@ -572,16 +646,31 @@ impl SessionControlPorts for Ports<'_> {
             None
         })
     }
+    /// Fire and forget: the hub is asked off this thread.
     fn seed_chat_project_unless_card(&self, session_key: &str, name: &str) {
-        let _ = (session_key, name);
-        self.host.skipped("server-tasks::seed_chat_project");
+        // A lookup that fails counts as a chat, as in Bun.
+        let card = self.host.ctx.db.read_blocking(|db| Ok(agent_census::board_task_for_session(db, session_key).ok().flatten()));
+        if card.ok().flatten().is_some() {
+            return;
+        }
+        let Some(hub) = self.host.app.services.find::<HubBudget>() else {
+            self.host.skipped("server-metering::HubBudget::seed_chat_project");
+            return;
+        };
+        let name = name.to_string();
+        tokio::runtime::Handle::current().spawn_blocking(move || {
+            if hub.seed_chat_project(&name) == "failed" {
+                eprintln!("[hub-project-budget] could not register {name} on the hub");
+            }
+        });
     }
 }
 
 impl CommandPorts for Ports<'_> {
-    fn default_model_of_provider(&self, _provider: Option<&str>) -> Option<String> {
-        self.host.skipped("server-providers::default_model");
-        None
+    fn default_model_of_provider(&self, provider: Option<&str>) -> Option<String> {
+        let registry = self.registry()?;
+        let declared = command_routing::declared_provider_name(provider, registry.default_name().as_deref())?;
+        registry.try_get(Some(&declared))?.default_model()
     }
     fn load_local_messages(&self, session_key: &str) -> Vec<Value> {
         self.host.thread(|t| t.load_active_thread(session_key, LoadOpts { with_blocks: true, with_tool_calls: true, with_tool_outputs: true })).map(values).unwrap_or_default()
@@ -597,33 +686,94 @@ impl CommandPorts for Ports<'_> {
         let key = session_key.to_string();
         self.host.write(move |db| chat_fork_store::consume_fork(db, &key));
     }
-    fn clear_action(&self, _session_key: &str) -> String {
-        self.host.not_wired("server-providers::clear_action");
-        "none".into()
+    /// Every provider of this server takes `reset_session` (a no-op for those
+    /// that keep nothing), and none of Bun's has `sendToSession`.
+    fn clear_action(&self, session_key: &str) -> String {
+        match self.session_provider(session_key) {
+            Ok(_) => "reset".into(),
+            Err(why) => {
+                self.host.fail(format!("Command failed: {why}"));
+                "none".into()
+            }
+        }
     }
-    fn reset_provider_session(&self, _session_key: &str) -> Result<(), String> {
-        self.host.not_wired("server-providers::reset_session");
-        Err("not wired: server-providers::reset_session".into())
+    fn reset_provider_session(&self, session_key: &str) -> Result<(), String> {
+        let provider = self.session_provider(session_key)?;
+        tokio::runtime::Handle::current().block_on(provider.reset_session(session_key)).map_err(|e| e.to_string())
     }
+    /// Unreachable: `clear_action` never answers `in-band`.
     fn send_to_session(&self, _session_key: &str, _text: &str) -> Result<(), String> {
-        self.host.not_wired("server-providers::send_to_session");
-        Err("not wired: server-providers::send_to_session".into())
+        Err("no provider takes a command inside its session".into())
     }
-    fn refresh_and_say(&self, _topic: &Value, _what: &str) -> Map<String, Value> {
-        self.host.skipped("server-claude-code::refresh_and_say");
-        Map::new()
+    fn refresh_and_say(&self, topic: &Value, what: &str) -> Map<String, Value> {
+        let mut pending = Map::new();
+        let key = topic["sessionKey"].as_str().unwrap_or_default();
+        let outcome = match self.resolve(Some(topic)) {
+            Ok(provider) => provider.refresh_session_config(key, &[what.to_string()]),
+            Err(why) => {
+                eprintln!("[topics] refreshSessionConfig failed for {key}: {why}");
+                None
+            }
+        };
+        if outcome == Some(ConfigRefresh::DeferredBackground) {
+            pending.insert("pending".into(), "background-work".into());
+            // Nobody puts `BackgroundNotices`: the line in the chat is not written.
+            self.host.skipped("server-shared::BackgroundNotices::notice_owed_changes");
+        }
+        pending
     }
-    fn compact_now(&self, _session_key: &str) -> Option<Compaction> {
-        self.host.not_wired("server-providers::compact_now");
-        None
+    /// Only the native engine compacts on request.
+    fn compact_now(&self, session_key: &str) -> Option<Compaction> {
+        let nothing = |busy, before| Some(Compaction { compacted: false, busy, before, after: before });
+        let provider = match self.session_provider(session_key) {
+            Ok(provider) => provider,
+            Err(why) => {
+                self.host.fail(format!("Command failed: {why}"));
+                return nothing(false, 0.0);
+            }
+        };
+        if provider.name() != "topics" {
+            return None;
+        }
+        let Some(engine) = self.host.app.services.find::<NativeAgent>().and_then(|agent| agent.current()) else {
+            self.host.not_wired("server-native-agent::NativeAgent::current");
+            return nothing(false, 0.0);
+        };
+        match engine.compact_now(session_key) {
+            Ok(CompactNow::Compacted { before, after }) => Some(Compaction { compacted: true, busy: false, before: before as f64, after: after as f64 }),
+            Ok(CompactNow::Busy) => nothing(true, 0.0),
+            Ok(CompactNow::Nothing { before }) => nothing(false, before as f64),
+            Err(why) => {
+                self.host.fail(format!("Command failed: {why}"));
+                nothing(false, 0.0)
+            }
+        }
     }
     fn insert_compaction_marker(&self, marker: Value) -> Value {
-        self.host.not_wired("server-providers::compact_now");
-        marker
+        let text = |v: &Value| v.as_str().map(str::to_string);
+        let input = compaction_markers::NewMarker {
+            session_key: text(&marker["sessionKey"]).unwrap_or_default(),
+            topic_id: text(&marker["topicId"]),
+            after_message_id: text(&marker["afterMessageId"]),
+            trigger: text(&marker["marker"]["trigger"]).unwrap_or_default(),
+            pre_tokens: marker["marker"]["preTokens"].as_f64(),
+            post_tokens: marker["marker"]["postTokens"].as_f64(),
+        };
+        let stored = self.host.write(move |db| {
+            Ok(compaction_markers::insert_compaction_marker_if_new(db, &topics_server_db::SystemEnv, &input).map_err(|e| e.to_string()))
+        });
+        match stored {
+            Some(Ok(stored)) => marker_json(stored),
+            Some(Err(why)) => {
+                self.host.fail(format!("Command failed: {why}"));
+                Value::Null
+            }
+            None => Value::Null,
+        }
     }
-    fn reasoning_message(&self, _provider: Option<&str>) -> String {
-        self.host.not_wired("server-providers::reasoning_elsewhere_message");
-        String::new()
+    fn reasoning_message(&self, provider: Option<&str>) -> String {
+        let default = self.registry().and_then(|r| r.default_name());
+        command_routing::reasoning_elsewhere_message(command_routing::declared_provider_name(provider, default.as_deref()).as_deref())
     }
     fn workspace_projects(&self) -> Vec<String> {
         self.project_dirs()
@@ -631,24 +781,24 @@ impl CommandPorts for Ports<'_> {
     fn project_id_for_topic(&self, topic_id: &str) -> Option<String> {
         projects::project_id_for_topic(&super::super::topics::ports(self.host), topic_id)
     }
+    /// Unreachable: `/api/processes` is registered by the fleet wiring, not here.
     fn topic_command_processes(&self, _topic_id: &str) -> Vec<Value> {
-        self.host.not_wired("server-terminals::command_processes");
+        self.host.not_wired("server-fleet::topic_command_processes");
         Vec::new()
     }
+    /// No provider of Bun implements `listSessions`.
     fn list_provider_sessions(&self, _topic_id: &str) -> Result<Option<Value>, String> {
-        self.host.not_wired("server-providers::list_sessions");
         Ok(None)
     }
     fn subagent_processes(&self, _sessions: &Value) -> Vec<Value> {
         Vec::new()
     }
     fn live_children(&self) -> Value {
-        self.host.not_wired("server-claude-code::live_children");
-        Value::Null
+        live_children_of(&Strip(self))
     }
-    fn live_work(&self, _topic: &Value) -> Value {
-        self.host.not_wired("server-claude-code::live_work");
-        Value::Null
+    fn live_work(&self, topic: &Value) -> Value {
+        let text = |k: &str| topic[k].as_str().unwrap_or_default();
+        live_work_of(text("id"), text("sessionKey"), &Strip(self))
     }
 }
 
@@ -676,17 +826,7 @@ impl ForkPorts for Ports<'_> {
         self.host.read(|db| chat_tools::read_chat_tools(Some(db), session_key)).flatten().is_some()
     }
     fn resolve_fork_provider(&self, topic: &Value) -> Result<String, String> {
-        if let Some(name) = topic["provider"].as_str().filter(|p| !p.is_empty()) {
-            return Ok(name.to_string());
-        }
-        let registry = self.host.app.services.find::<topics_server_providers::registry::Registry>();
-        match registry.and_then(|r| r.default_name()) {
-            Some(name) => Ok(name),
-            None => {
-                self.host.not_wired("server-providers::default_provider");
-                Err("not wired: server-providers::default_provider".into())
-            }
-        }
+        self.resolve(Some(topic)).map(|p| p.name().to_string())
     }
     fn fork_mode_for(&self, provider: &str) -> Option<String> {
         shared_chat_fork::fork_mode_for(Some(provider), self).map(str::to_string)
@@ -700,9 +840,24 @@ impl ForkPorts for Ports<'_> {
     fn requested_chat_tools(&self, tools: &Value) -> Result<Option<Vec<String>>, ()> {
         chat_tools::requested_chat_tools(Some(tools).filter(|t| !t.is_null()))
     }
-    fn fork_point(&self, _session_key: &str, _at_text: Option<&str>) -> Option<Value> {
-        self.host.not_wired("server-claude-code::fork_point");
-        None
+    /// `provider.forkPoint?.(...)`: Claude Code and Codex have one.
+    fn fork_point(&self, session_key: &str, at_text: Option<&str>) -> Option<Value> {
+        let provider = self.session_provider(session_key).map_err(|why| self.host.fail(why)).ok()?;
+        match provider.name() {
+            "claude-code" => {
+                let Some(engine) = self.claude_engine() else {
+                    self.host.not_wired("server-claude-code::ClaudeCodeProvider::fork_point");
+                    return None;
+                };
+                engine.fork_point(session_key, at_text).map(|(id, at, text)| json!({ "ref": id, "at": at, "text": text }))
+            }
+            "codex" => {
+                let root = codex::session::sessions_root(|k| std::env::var(k).ok());
+                let found = tokio::runtime::Handle::current().block_on(codex::fork::fork_point(&self.host.ctx.db, &root, session_key));
+                found.map_err(|e| self.host.fail(e)).ok().flatten().map(|(id, at)| json!({ "ref": id, "at": at }))
+            }
+            _ => None,
+        }
     }
     fn cli_fork_blocker(&self, thread: &[Value], point: usize, last: Option<&Value>) -> Option<String> {
         let last = last.map(|l| chat_fork::TranscriptPoint { uuid: l["uuid"].as_str().unwrap_or_default().into(), text: l["text"].as_str().unwrap_or_default().into() });
@@ -835,13 +990,7 @@ impl EditPorts for Ports<'_> {
         self.ledger(|l| l.is_open(session_key, &[])).unwrap_or(false)
     }
     fn resolve_edit_provider(&self, topic: Option<&Value>) -> Result<String, String> {
-        let registry = self.registry().ok_or("not wired: server-providers::Registry")?;
-        let pinned = topic.and_then(|t| t["provider"].as_str()).filter(|p| !p.is_empty());
-        match pinned {
-            Some(name) => registry.get(Some(name)),
-            None => registry.default_provider(),
-        }
-        .map(|p| p.name().to_string())
+        self.resolve(topic).map(|p| p.name().to_string())
     }
     fn has_stream_http(&self, provider: &str) -> bool {
         // The two of Bun that have `streamHTTP`; the others answer with `complete`.
@@ -929,11 +1078,15 @@ impl EditPorts for Ports<'_> {
             Ok(())
         });
     }
-    fn turn_started(&self, _topic_id: &str) {
-        self.host.skipped("server-attention::turn_started");
+    fn turn_started(&self, topic_id: &str) {
+        self.attention(|store| {
+            store.turn_started(&topic_subject(topic_id), None, None);
+        });
     }
-    fn turn_ended(&self, _topic_id: &str, _outcome: Value) {
-        self.host.skipped("server-attention::turn_ended");
+    fn turn_ended(&self, topic_id: &str, outcome: Value) {
+        self.attention(|store| {
+            store.turn_ended(&topic_subject(topic_id), TurnEnd::from_value(&outcome));
+        });
     }
     fn update_unread_count(&self, topic_id: &str) {
         topics_server_chat_api::ports::TopicsPorts::update_unread_count(&super::super::topics::ports(self.host), topic_id);
@@ -985,8 +1138,176 @@ impl Ports<'_> {
         found
     }
 
+    /// `resolveProvider(topic)` of `createTopicProviderResolver`.
+    fn resolve(&self, topic: Option<&Value>) -> Result<Arc<dyn Provider>, String> {
+        let registry = self.registry().ok_or("not wired: server-providers::Registry")?;
+        let choice = topic.map(|t| TopicChoice {
+            provider: t["provider"].as_str().map(str::to_string),
+            model: t["model"].as_str().map(str::to_string),
+            topics_routing: t["topicsRouting"].as_bool(),
+        });
+        let snapshots = self.host.app.services.find::<SnapshotManager>();
+        let lookup = RegistryLookup { registry: &registry, snapshot: move || snapshots.as_ref().map_or(Value::Null, |s| s.snapshot()) };
+        resolve_topic_provider(choice.as_ref(), &lookup, &ChatRouting).map_err(|e| e.to_string())
+    }
+
+    /// `providerForSessionKey`.
+    fn session_provider(&self, session_key: &str) -> Result<Arc<dyn Provider>, String> {
+        let topic = self.host.topic_by_session_key(session_key);
+        if topic.as_ref().and_then(|t| t["id"].as_str()).is_some_and(|id| self.host.is_global_orchestrator_topic(id)) {
+            if !self.host.is_eligible_orchestrator_session(session_key) {
+                return Err("global coordinator topic invariant violated".into());
+            }
+            // The coordinator never inherits the mutable default.
+            return self.registry().ok_or("not wired: server-providers::Registry")?.get(Some("codex"));
+        }
+        self.resolve(topic.as_ref())
+    }
+
+    fn claude_engine(&self) -> Option<topics_server_claude_code::engine::ClaudeCodeProvider> {
+        self.host.app.services.find::<ClaudeCodeEngine>().and_then(|e| e.get())
+    }
+
+    fn attention(&self, work: impl FnOnce(&mut AttentionStore)) {
+        match self.host.app.services.find::<Mutex<AttentionStore>>() {
+            Some(store) => work(&mut store.lock().unwrap_or_else(|p| p.into_inner())),
+            None => self.host.skipped("server-attention::AttentionStore"),
+        }
+    }
+
     fn provider(&self, name: &str) -> Result<Arc<dyn Provider>, EditFailure> {
         let registry = self.registry().ok_or_else(|| EditFailure::Other("not wired: server-providers::Registry".into()))?;
         registry.get(Some(name)).map_err(EditFailure::Other)
+    }
+}
+
+struct ProjectIds;
+
+impl BoardIds for ProjectIds {
+    fn project_id_for_path(&self, path: &str) -> String {
+        project_id_for_path(path)
+    }
+}
+
+struct PaneKeys;
+
+impl ProjectKeys for PaneKeys {
+    fn project_panes_key(&self, project_dir: &str) -> String {
+        project_keys::project_panes_key(project_dir)
+    }
+}
+
+/// What the strip under a chat reads (`server/routes/live-work.ts`).
+struct Strip<'a>(&'a Ports<'a>);
+
+fn rows(found: Vec<subagent_store::SubagentRow>) -> Vec<Value> {
+    found.into_iter().filter_map(|r| serde_json::to_value(r).ok()).collect()
+}
+
+impl Strip<'_> {
+    fn subagents(&self) -> Option<Arc<Subagents>> {
+        let found = self.0.host.app.services.find::<Subagents>();
+        if found.is_none() {
+            self.0.host.not_wired("server-subagents::Subagents");
+        }
+        found
+    }
+}
+
+impl LiveWorkHost for Strip<'_> {
+    fn live_cli_children(&self, parent_key: &str) -> Vec<Value> {
+        let host = self.0.host;
+        let Some(terminals) = host.app.services.find::<TerminalsHandle>() else {
+            host.not_wired("server-terminals::TerminalsHandle");
+            return Vec::new();
+        };
+        let tracker = host.app.services.find::<Tracker>();
+        let children = terminals.0.list().into_iter().filter(|t| t.parent_session_key.as_deref() == Some(parent_key));
+        children
+            .map(|child| {
+                let row = host.read(|db| Ok(subagent_store::get_subagent(db, &child.id))).flatten();
+                let subagents = self.subagents();
+                let phase = subagents.and_then(|s| match &row {
+                    Some(row) => s
+                        .runtime()
+                        .cli_child_phase_now(&row.id, &row.cwd, row.claude_session_id.as_deref(), row.turns_reported)
+                        .and_then(|p| serde_json::to_value(p).ok()),
+                    None => s.child_phase(&child.id),
+                });
+                let tool = child.claude_session_id.as_deref().and_then(|id| tracker.as_ref()?.get_session(id)?.last_tool);
+                let tool = tool.map(|t| json!({ "name": t["name"], "input": t["input"] }));
+                let (name, created_at, reported_at) = match row {
+                    Some(row) => (row.name, row.created_at, row.reported_at),
+                    None => (child.name, child.created_at, None),
+                };
+                json!({ "id": child.id, "name": name, "createdAt": created_at, "phase": phase, "busy": child.busy, "reportedAt": reported_at, "tool": tool })
+            })
+            .collect()
+    }
+    fn running_subagents(&self, parent_key: Option<&str>) -> Vec<Value> {
+        self.0.host.read(|db| Ok(rows(subagent_store::running_subagents(db, parent_key)))).unwrap_or_default()
+    }
+    fn ended_subagents(&self, parent_key: &str) -> Vec<Value> {
+        let now = topics_server_core::js::now_ms();
+        self.0.host.read(|db| Ok(rows(subagent_store::ended_subagents(db, parent_key, now)))).unwrap_or_default()
+    }
+    fn child_phase(&self, id: &str) -> Option<String> {
+        self.subagents()?.child_phase(id)?.as_str().map(str::to_string)
+    }
+    fn has_unreported_turn(&self, id: &str) -> bool {
+        self.0.host.read(|db| Ok(subagent_store::last_unreported_turn(db, id))).flatten().is_some()
+    }
+    fn subagent(&self, id: &str) -> Option<Value> {
+        self.0.host.read(|db| Ok(subagent_store::get_subagent(db, id))).flatten().and_then(|r| serde_json::to_value(r).ok())
+    }
+    fn live_commands(&self, topic_id: &str) -> Value {
+        match self.0.host.app.services.find::<Commands>() {
+            Some(commands) => Value::Array(commands.live_commands_of(topic_id)),
+            None => {
+                self.0.host.not_wired("server-fleet::Commands::live_commands_of");
+                json!([])
+            }
+        }
+    }
+    fn lean_messages(&self, session_key: &str) -> Result<Vec<Value>, Thrown> {
+        let lean = LoadOpts { with_blocks: false, with_tool_calls: false, with_tool_outputs: false };
+        Ok(self.0.host.thread(|t| t.load_active_thread(session_key, lean)).map(values).unwrap_or_default())
+    }
+    fn hydrate_message(&self, message: &mut Value) -> Result<(), Thrown> {
+        let mut row = objects(std::slice::from_ref(message));
+        self.0.host.thread(|t| t.hydrate_message_bodies(&mut row, true));
+        if let Some(row) = row.pop() {
+            *message = Value::Object(row);
+        }
+        Ok(())
+    }
+    fn summarize_tool_input(&self, name: &str, input: &Value) -> String {
+        summarize_tool_input(name, input).unwrap_or_default()
+    }
+    fn live_work_rows(&self, input: Value) -> Vec<Value> {
+        match serde_json::from_value::<LiveWorkInput>(input) {
+            Ok(input) => live_work::live_work_rows(&input, topics_server_core::js::now_ms(), live_work::ended_ttl_ms()),
+            Err(error) => {
+                self.0.host.fail(error);
+                Vec::new()
+            }
+        }
+    }
+    // Weight and estimate need a `UsagePort` over the transcripts, which no
+    // wiring implements: a row with nothing measured carries neither field.
+    fn native_child_weight(&self, _child: &Value) -> Option<Value> {
+        self.0.host.skipped("server-system-around::UsagePort (child weight)");
+        None
+    }
+    fn cli_child_weight(&self, _child: &Value) -> Option<Value> {
+        self.0.host.skipped("server-system-around::UsagePort (child weight)");
+        None
+    }
+    fn child_estimate(&self, _runtime: &str) -> Option<Value> {
+        self.0.host.skipped("server-system-around::UsagePort (child estimate)");
+        None
+    }
+    fn topic_by_session_key(&self, session_key: &str) -> Option<Value> {
+        self.0.host.topic_by_session_key(session_key)
     }
 }
