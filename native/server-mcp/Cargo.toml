@@ -8,6 +8,7 @@ description = "The tools Topics offers to agents over MCP, the gateway, the list
 
 [dependencies]
 async-trait = "0.1"
+getrandom = "0.3"
 axum = { version = "0.8", default-features = false }
 regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
