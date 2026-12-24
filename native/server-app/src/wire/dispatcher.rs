@@ -9,7 +9,7 @@ use std::time::Duration;
 use axum::Router;
 use topics_server_agents_around::machine::runtime_state::runtime_state_path;
 use topics_server_capacity::api::DispatchHold;
-use topics_server_core::rusqlite::OptionalExtension;
+use topics_server_core::rusqlite::{Connection, OptionalExtension};
 use topics_server_core::{js, Ctx};
 use topics_server_dispatcher::api::Dispatch;
 use topics_server_dispatcher::engine::Handle;
@@ -57,38 +57,38 @@ fn runs_on_nodes(app: &App) -> Option<i64> {
         .ok()
 }
 
-/// What `server/boot/dispatcher.ts` and `governor.ts` do at boot.
 /// Bun has its owner's first name written in the pattern of the private boards;
-/// here it comes from the `ownerNames` setting. Empty, it is filled at boot from
-/// the owner's profile: the first name, and the full one when it is longer.
-fn fill_owner_names(app: &App) {
-    let filled = app.ctx.db.write_blocking(|db| {
-        if !resolve_owner_names(&get_app_settings(db)).is_empty() {
-            return Ok(());
-        }
-        let owner: Option<String> = db
-            .query_row(
-                "SELECT p.display_name FROM installation_owners io JOIN people p ON p.id = io.person_id ORDER BY io.is_default DESC LIMIT 1",
-                [],
-                |r| r.get(0),
-            )
-            .optional()?
-            .flatten();
-        let Some(full) = owner.as_deref().map(str::trim).filter(|name| !name.is_empty()) else { return Ok(()) };
-        let mut names: Vec<&str> = full.split_whitespace().take(1).collect();
-        if names.first() != Some(&full) {
-            names.push(full);
-        }
-        let patch = serde_json::Map::from_iter([("ownerNames".to_string(), serde_json::Value::from(serde_json::Value::from(names).to_string()))]);
-        topics_server_prefs::settings::update(db, &patch, &js::iso_time(js::now_ms()))
-    });
-    if let Err(error) = filled {
-        eprintln!("[dispatcher] ownerNames not filled from the profile: {error}; no board goes to the free models until it is set");
+/// here the names come from the `ownerNames` setting and, empty, from the owner's
+/// profile: the first name, and the full one when it is longer. Read when asked,
+/// never stored: the settings answer what somebody set, as Bun's do.
+fn owner_names_or_profile(db: &Connection) -> Vec<String> {
+    let set = resolve_owner_names(&get_app_settings(db));
+    if !set.is_empty() {
+        return set;
     }
+    let owner = db
+        .query_row(
+            "SELECT p.display_name FROM installation_owners io JOIN people p ON p.id = io.person_id ORDER BY io.is_default DESC LIMIT 1",
+            [],
+            |r| r.get::<_, Option<String>>(0),
+        )
+        .optional();
+    let owner = match owner {
+        Ok(owner) => owner.flatten(),
+        Err(error) => {
+            eprintln!("[dispatcher] the owner's profile cannot be read: {error}; no board goes to the free models until ownerNames is set");
+            return Vec::new();
+        }
+    };
+    let Some(full) = owner.as_deref().map(str::trim).filter(|name| !name.is_empty()) else { return Vec::new() };
+    let mut names: Vec<String> = full.split_whitespace().take(1).map(str::to_string).collect();
+    if names.first().map(String::as_str) != Some(full) {
+        names.push(full.to_string());
+    }
+    names
 }
 
 pub fn start(app: &Arc<App>) {
-    fill_owner_names(app);
     let Ok(runtime) = tokio::runtime::Handle::try_current() else {
         eprintln!("[dispatcher] no runtime at start: no card will be launched");
         return;
@@ -166,8 +166,6 @@ pub fn start(app: &Arc<App>) {
 
 #[cfg(test)]
 mod tests {
-    use topics_server_core::rusqlite::Connection;
-
     use super::*;
 
     #[test]
@@ -177,29 +175,15 @@ mod tests {
         let options = topics_server_db::OpenOptions { data_dir: data.clone(), migrations: topics_server_db::MigrationSource::Embedded, retired: false, fenced: false };
         drop(topics_server_db::Database::open(&options, &topics_server_db::SystemEnv).unwrap());
         let file = topics_server_db::database_file_path(&data, false);
-        let runtime = tokio::runtime::Builder::new_current_thread().build().unwrap();
-        let _inside = runtime.enter();
-        let bun = topics_server_core::Bun::new(1, "test");
-        let ctx = Ctx {
-            db: topics_server_core::Db::new(Some(file.clone()), [topics_server_core::SOLE_WRITER.to_string()]),
-            home: dir.join("home"),
-            data_dir: data,
-            caller: topics_server_core::Caller::unknown(),
-            events: topics_server_core::Events::new(bun.clone()),
-            bun,
-        };
-        let app = App::build(ctx, dir.clone(), 1);
         let db = Connection::open(&file).unwrap();
         db.execute_batch("PRAGMA foreign_keys = OFF; DELETE FROM installation_owners; INSERT OR IGNORE INTO app_settings (id) VALUES (1); UPDATE app_settings SET owner_names_json = NULL").unwrap();
-        let names = || resolve_owner_names(&get_app_settings(&db));
+        let names = || owner_names_or_profile(&db);
 
-        fill_owner_names(&app);
         assert!(names().is_empty(), "no owner, no name");
         db.execute_batch("INSERT INTO people (id, display_name, created_at, origin, rev, updated_at) VALUES ('me', 'Sam Rossi', 1, 'local', 1, 1); INSERT INTO installation_owners (person_id, is_default, added_at) VALUES ('me', 1, 1)").unwrap();
-        fill_owner_names(&app);
         assert_eq!(names(), ["Sam", "Sam Rossi"]);
+        assert!(resolve_owner_names(&get_app_settings(&db)).is_empty(), "nothing is written");
         db.execute_batch("UPDATE app_settings SET owner_names_json = '[\"Ada\"]'").unwrap();
-        fill_owner_names(&app);
         assert_eq!(names(), ["Ada"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
