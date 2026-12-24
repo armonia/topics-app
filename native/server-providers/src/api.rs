@@ -604,4 +604,41 @@ pub trait Provider: Send + Sync {
     fn model_context_windows(&self) -> BTreeMap<String, f64> {
         BTreeMap::new()
     }
+
+    // ---- what the registry and the snapshot ask (`index.ts`, `snapshot-manager.ts`) ----
+
+    /// `None`: the provider has no such probe.
+    fn owns_session(&self, _session_key: &str) -> Option<bool> {
+        None
+    }
+    /// A send in flight or queued, for providers that can tell.
+    async fn has_pending_send(&self, _session_key: &str) -> bool {
+        false
+    }
+    /// `diagnose` for a provider whose probe can fail.
+    async fn try_diagnose(&self) -> Option<Result<Diagnostic, ProviderError>> {
+        self.diagnose().await.map(Ok)
+    }
+    /// The label somebody typed for a configured endpoint.
+    fn label(&self) -> Option<String> {
+        None
+    }
+    fn fast_mode(&self) -> Option<Value> {
+        None
+    }
+    fn languages(&self) -> Option<Value> {
+        None
+    }
+    /// The declared windows as they are written in the snapshot.
+    fn declared_context_windows(&self) -> Option<Value> {
+        let windows = self.model_context_windows();
+        (!windows.is_empty()).then(|| Value::Object(windows.into_iter().map(|(k, v)| (k, Value::from(v))).collect()))
+    }
+    fn model_info(&self, _models: &[String]) -> Option<Value> {
+        None
+    }
+    fn subscription(&self) -> Option<Value> {
+        None
+    }
+    async fn refresh_subscription(&self) {}
 }
