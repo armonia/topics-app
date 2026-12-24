@@ -5,11 +5,11 @@
 //! ends in its `broadcast_to_all`.
 //!
 //! The hub reads by itself what is in the database. What another area holds in
-//! memory it asks for through the ports below: the owner of that state puts the
-//! port in the registry, in any order. A port nobody put is said once in the log
-//! (`not wired: <crate>::<function>`) and its frame is not sent: an invented
-//! empty one would make a window drop what it knows.
+//! memory it asks the registry for when it needs it. What nobody holds yet is
+//! said once in the log (`not wired: <crate>::<function>`) and its frame is not
+//! sent: an invented empty one would make a window drop what it knows.
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -19,79 +19,30 @@ use serde_json::{json, Map, Value};
 use topics_server_attention::api::{is_attention_subject, topic_subject};
 use topics_server_attention::attention::store::{AttentionStore, Focus};
 use topics_server_chat::checks::global_orchestrator_session::present_global_orchestrator_topic;
-use topics_server_chat::ports::AgentActions;
+use topics_server_chat::api::{build_stream_catchup_frame, CatchupStream, TurnBodyFlushers, TurnLedger};
+use topics_server_chat::ports::{AgentActions, LeanToolCall};
 use topics_server_chat::turn::stream_action_feed::StreamActionFeed;
 use topics_server_core::rusqlite::{params_from_iter, Connection, OptionalExtension};
-use topics_server_core::Ctx;
+use topics_server_chat_around::media_size::MediaSizer;
+use topics_server_chat_around::ports::{ImageShape, ImageShapes, MediaPaths};
+use topics_server_chat_around::utils::{paths, Roots};
+use topics_server_core::{dirs, Ctx};
 use topics_server_hub::local::{Grantee, LocalHub, Principals, World};
+use topics_server_prompt::service::PromptService;
 use topics_server_providers::registry::snapshot::SnapshotManager;
+use topics_server_shared::server::provider_hold::ProviderHolds;
+use topics_server_shared::services::image_shape;
+use topics_server_shared::shared::lean_tool_call;
 use topics_server_shared::ports::BoardIds;
 use topics_server_shared::server::{principals, project_identity};
 use topics_server_shared::shared::agent_action::{is_tool_wait_name, stream_frame_action, AgentAction, StreamFrameLite};
 use topics_server_shared::shared::project_keys::project_hash;
+use topics_server_system_around::housekeeping::bundle::BundleReload;
+use topics_server_system_around::integrations::provider_hold::provider_hold_frame;
 use topics_server_system_around::security::{access, ports as security};
 
 use crate::wire::people::{DeviceSockets, DeviceSocketsPort};
 use crate::App;
-
-// --- the ports -----------------------------------------------------------------
-
-/// The frames of what is in force right now, sent between `connected` and
-/// `welcome`: `provider:hold`, `swap-freeze:state`, the memory pressure frame,
-/// `provider:usage`.
-pub struct BannersPort(pub Arc<dyn Fn() -> Vec<Value> + Send + Sync>);
-
-/// The bundle revision of a development server (`ui:bundle-rev`).
-pub struct BundleRevPort(pub Arc<dyn Fn() -> Option<String> + Send + Sync>);
-
-/// The attention store, as a socket needs it.
-pub trait AttentionWindows: Send + Sync {
-    /// `attention:init`.
-    fn init_frame(&self) -> Value;
-    /// `setSocketFocus`: `subject` is already checked.
-    fn set_focus(&self, socket_id: &str, subject: Option<&str>, awake: bool, chosen: bool, guest: bool);
-    fn forget_socket(&self, socket_id: &str);
-}
-pub struct AttentionPort(pub Arc<dyn AttentionWindows>);
-
-/// The attention area registers its store: a socket talks to it directly.
-struct StoreWindows(Arc<Mutex<AttentionStore>>);
-
-impl AttentionWindows for StoreWindows {
-    fn init_frame(&self) -> Value {
-        lock(&self.0).init_frame()
-    }
-
-    fn set_focus(&self, socket_id: &str, subject: Option<&str>, awake: bool, chosen: bool, guest: bool) {
-        let focus = Focus { subject: subject.map(str::to_string), awake, chosen };
-        lock(&self.0).set_socket_focus(socket_id, Some(focus), guest);
-    }
-
-    fn forget_socket(&self, socket_id: &str) {
-        lock(&self.0).forget_socket(socket_id);
-    }
-}
-
-/// `streamCatchupFrames`: the `stream:catchup` of each active stream whose topic is wanted.
-pub trait ActiveStreams: Send + Sync {
-    fn catchup_frames(&self, wanted: &dyn Fn(Option<&str>) -> bool) -> Vec<Value>;
-}
-pub struct CatchupPort(pub Arc<dyn ActiveStreams>);
-
-/// `turnLedger.snapshot()`: an object with `boot`, `asOf`, `open`, `awaiting`, `stopped`.
-pub struct TurnsPort(pub Arc<dyn Fn() -> Value + Send + Sync>);
-
-/// `withMediaSizes`, for `message:new` and `message:media`.
-pub struct MediaSizesPort(pub Arc<dyn Fn(Value) -> Value + Send + Sync>);
-
-/// Who listens to the card frames that go by.
-pub trait CardFrames: Send + Sync {
-    /// `observeCardFrame`: the chat that opened a card hears its outcome.
-    fn observe_card_frame(&self, card: &Value);
-    /// `noteExternalWaitFrame`: every `task:` and `mail-wait:changed` frame.
-    fn note_external_wait_frame(&self, message: &Value);
-}
-pub struct CardFramesPort(pub Arc<dyn CardFrames>);
 
 // --- the world of the hub ------------------------------------------------------
 
@@ -170,11 +121,46 @@ impl AgentActions for Actions {
     }
 }
 
+/// The wire trimming of a tool call that has stopped moving.
+struct Finished;
+
+impl LeanToolCall for Finished {
+    fn strip(&self, call: &Value) -> Option<Value> {
+        let detail = lean_tool_call::strip_detail_text(call);
+        match lean_tool_call::strip_args_text(&detail) {
+            Cow::Owned(lean) => Some(lean),
+            Cow::Borrowed(_) => match detail {
+                Cow::Owned(lean) => Some(lean),
+                Cow::Borrowed(_) => None,
+            },
+        }
+    }
+}
+
+/// The pictures a window may be told the size of: the `/api/media` allowlist.
+struct Pictures(Roots);
+
+impl MediaPaths for Pictures {
+    fn is_path_allowed(&self, file: &str) -> bool {
+        paths::is_path_allowed(file, &self.0)
+    }
+}
+
+struct Headers;
+
+impl ImageShapes for Headers {
+    fn shape(&self, file: &str) -> Option<ImageShape> {
+        let shape = image_shape::image_shape(file)?;
+        Some(ImageShape { width: shape.width, height: shape.height, vector: shape.vector, format: shape.format.map(str::to_string) })
+    }
+}
+
 struct AppWorld {
     /// Weak: the app owns the registry that owns the hub.
     app: Weak<App>,
     feed: Mutex<StreamActionFeed>,
     said: Mutex<HashSet<&'static str>>,
+    media: MediaSizer,
 }
 
 impl AppWorld {
@@ -184,7 +170,8 @@ impl AppWorld {
         }
     }
 
-    fn port<T: std::any::Any + Send + Sync>(&self, missing: &'static str) -> Option<Arc<T>> {
+    /// A neighbour of the registry; `missing` is said once when nobody put it.
+    fn neighbour<T: std::any::Any + Send + Sync>(&self, missing: &'static str) -> Option<Arc<T>> {
         let found = self.app.upgrade()?.services.find::<T>();
         if found.is_none() {
             self.not_wired(missing);
@@ -192,17 +179,8 @@ impl AppWorld {
         found
     }
 
-    /// A port put by the owner, or else its store as the attention wiring registers it.
-    fn attention(&self, missing: &'static str) -> Option<Arc<AttentionPort>> {
-        let app = self.app.upgrade()?;
-        let found = app
-            .services
-            .find::<AttentionPort>()
-            .or_else(|| app.services.find::<Mutex<AttentionStore>>().map(|store| Arc::new(AttentionPort(Arc::new(StoreWindows(store))))));
-        if found.is_none() {
-            self.not_wired(missing);
-        }
-        found
+    fn attention(&self, missing: &'static str) -> Option<Arc<Mutex<AttentionStore>>> {
+        self.neighbour(missing)
     }
 
     /// A read of the database; `None` when it fails, which the log says.
@@ -223,21 +201,38 @@ impl World for AppWorld {
             .unwrap_or_else(|| "0.0.0-unknown".into())
     }
 
+    /// In Bun's order. The frozen trees and the memory pressure have no holder
+    /// a socket can ask.
     fn banners(&self) -> Vec<Value> {
-        self.port::<BannersPort>("server-providers::provider_hold_frame, server-agents-around::SwapFreezeLedger, memory pressure and plan usage frames (BannersPort)")
-            .map(|port| (port.0)())
-            .unwrap_or_default()
+        let mut frames = Vec::new();
+        if let Some(holds) = self.neighbour::<ProviderHolds>("server-shared::ProviderHolds::provider_hold") {
+            let hold = holds.provider_hold(holds.now(), None).and_then(|h| serde_json::to_value(h).ok());
+            let frame = provider_hold_frame(hold.as_ref());
+            if !frame["window"].is_null() {
+                frames.push(frame);
+            }
+        }
+        self.not_wired("server-agents-around::swap_freeze_views (nobody holds the SwapFreezeLedger)");
+        self.not_wired("server-dispatcher: the memory:pressure signal");
+        if let Some(holds) = self.neighbour::<ProviderHolds>("server-shared::ProviderHolds::plan_usage") {
+            if let Some(usage) = holds.plan_usage(holds.now()) {
+                frames.push(json!({ "type": "provider:usage", "fiveHour": usage.five_hour, "sevenDay": usage.seven_day, "observedAtMs": usage.observed_at_ms }));
+            }
+        }
+        frames
     }
 
     fn bundle_rev(&self) -> Option<String> {
         // Without a watcher of the bundle there is no revision to say.
-        self.app.upgrade()?.services.find::<BundleRevPort>().and_then(|port| (port.0)())
+        let reload = self.app.upgrade()?.services.find::<Mutex<BundleReload>>()?;
+        let rev = lock(&reload).rev().map(str::to_string);
+        rev
     }
 
     fn state(&self) -> Vec<Value> {
         let mut frames = Vec::new();
-        if let Some(port) = self.attention("server-attention::AttentionStore::init_frame") {
-            frames.push(port.0.init_frame());
+        if let Some(store) = self.attention("server-attention::AttentionStore::init_frame") {
+            frames.push(lock(&store).init_frame());
         }
         if let Some(app) = self.app.upgrade() {
             let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
@@ -248,20 +243,57 @@ impl World for AppWorld {
                 Err(error) => eprintln!("[hub] ui-state:init: {error}"),
             }
         }
-        if let Some(manager) = self.port::<SnapshotManager>("server-providers::SnapshotManager::snapshot") {
+        if let Some(manager) = self.neighbour::<SnapshotManager>("server-providers::SnapshotManager::snapshot") {
             frames.push(json!({ "type": "providers:snapshot", "snapshot": manager.snapshot() }));
         }
         frames
     }
 
+    /// `streamCatchupFrames`: the replay of each running stream whose topic is wanted.
     fn catchup(&self, wanted: &dyn Fn(Option<&str>) -> bool) -> Vec<Value> {
-        self.port::<CatchupPort>("server-chat::build_stream_catchup_frame (CatchupPort)").map(|port| port.0.catchup_frames(wanted)).unwrap_or_default()
+        let Some(app) = self.app.upgrade() else { return Vec::new() };
+        let Some(prompt) = self.neighbour::<PromptService>("server-prompt::PromptService::streams") else { return Vec::new() };
+        let Some(ledger) = self.neighbour::<Mutex<TurnLedger>>("server-chat::TurnLedger::snapshot") else { return Vec::new() };
+        // A stream runs only inside an open turn.
+        let open = lock(&ledger).snapshot().open;
+        let mut frames = Vec::new();
+        for state in open {
+            let key = state.session_key.as_str();
+            let running = prompt.streams().is_streaming(key).map(|s| CatchupStream {
+                content: s.content.clone(),
+                thinking: s.thinking.clone(),
+                is_thinking: s.is_thinking,
+                message_id: s.message_id.clone(),
+                ..CatchupStream::default()
+            });
+            let Some(stream) = running else { continue };
+            let topic = World::topic_id_of_session(self, key);
+            if !wanted(topic.as_deref()) {
+                continue;
+            }
+            if let Some(flushers) = app.services.find::<TurnBodyFlushers>() {
+                flushers.flush(key);
+            }
+            let id = stream.message_id.clone();
+            let row = self.read("row of a running stream", |db| Ok(prompt.thread(db).get_message_by_id(&id)));
+            let partial = match row {
+                Some(Ok(Some(row))) if row.get("partial") == Some(&Value::Bool(true)) => Value::Object(row),
+                // Bun also drops the stream here; `StreamRegistry` has no public way to.
+                Some(Ok(_)) => continue,
+                _ => {
+                    eprintln!("[hub] stream:catchup of {key}: its row cannot be read, the frame is not sent");
+                    continue;
+                }
+            };
+            frames.push(build_stream_catchup_frame(key, topic.as_deref(), &stream, &partial, &Finished));
+        }
+        frames
     }
 
     fn tail(&self) -> Vec<Value> {
         let mut frames = Vec::new();
-        if let Some(port) = self.port::<TurnsPort>("server-chat::TurnLedger::snapshot") {
-            if let Value::Object(snapshot) = (port.0)() {
+        if let Some(ledger) = self.neighbour::<Mutex<TurnLedger>>("server-chat::TurnLedger::snapshot") {
+            if let Value::Object(snapshot) = lock(&ledger).snapshot().to_json() {
                 let mut frame = Map::new();
                 frame.insert("type".into(), "turn:snapshot".into());
                 frame.extend(snapshot);
@@ -310,22 +342,19 @@ impl World for AppWorld {
     }
 
     fn with_media_sizes(&self, message: Value) -> Value {
-        match self.port::<MediaSizesPort>("server-chat-around::MediaSizes::with_media_sizes") {
-            Some(port) => (port.0)(message),
-            None => message,
-        }
+        let Some(app) = self.app.upgrade() else { return message };
+        let state = dirs::state_dir(&app.root);
+        let roots = Roots::new(&state, state.join("context-files"), dirs::app_data_dir(), dirs::topics_home(), dirs::home(), None);
+        let uploads = state.join("uploads").to_string_lossy().into_owned();
+        self.media.with_media_sizes(message, &uploads, &Pictures(roots), &Headers)
     }
 
-    fn observe_card_frame(&self, card: &Value) {
-        if let Some(port) = self.port::<CardFramesPort>("server-chat-around card outcome wake and server-attention external waits (CardFramesPort)") {
-            port.0.observe_card_frame(card);
-        }
+    fn observe_card_frame(&self, _card: &Value) {
+        self.not_wired("server-tasks::CardOutcomeWake (nobody holds it): a chat is not woken by its card's outcome");
     }
 
-    fn note_external_wait_frame(&self, message: &Value) {
-        if let Some(port) = self.port::<CardFramesPort>("server-chat-around card outcome wake and server-attention external waits (CardFramesPort)") {
-            port.0.note_external_wait_frame(message);
-        }
+    fn note_external_wait_frame(&self, _message: &Value) {
+        self.not_wired("server-attention::ExternalWaits::note_frame (nobody holds the readings)");
     }
 
     fn observe_stream_action(&self, observation: &Value) -> Option<Value> {
@@ -346,19 +375,20 @@ impl World for AppWorld {
     }
 
     fn set_focus(&self, socket_id: &str, frame: &Map<String, Value>, guest: bool) {
-        let Some(port) = self.attention("server-attention::AttentionStore::set_socket_focus") else { return };
+        let Some(store) = self.attention("server-attention::AttentionStore::set_socket_focus") else { return };
         // A window that says `subject` says it itself, `null` included.
         let subject = match frame.get("subject") {
             Some(said) => said.as_str().filter(|s| is_attention_subject(s)).map(str::to_string),
             None => frame.get("topicId").and_then(Value::as_str).filter(|t| !t.is_empty()).map(topic_subject),
         };
         let flag = |name: &str| frame.get(name).and_then(Value::as_bool);
-        port.0.set_focus(socket_id, subject.as_deref(), flag("awake").unwrap_or(true), flag("chosen") == Some(true), guest);
+        let focus = Focus { subject, awake: flag("awake").unwrap_or(true), chosen: flag("chosen") == Some(true) };
+        lock(&store).set_socket_focus(socket_id, Some(focus), guest);
     }
 
     fn forget_socket(&self, socket_id: &str) {
-        if let Some(port) = self.attention("server-attention::AttentionStore::forget_socket") {
-            port.0.forget_socket(socket_id);
+        if let Some(store) = self.attention("server-attention::AttentionStore::forget_socket") {
+            lock(&store).forget_socket(socket_id);
         }
     }
 }
@@ -420,7 +450,7 @@ impl DeviceSockets for HubDevices {
 }
 
 pub fn install(app: &Arc<App>) {
-    let world = AppWorld { app: Arc::downgrade(app), feed: Mutex::default(), said: Mutex::default() };
+    let world = AppWorld { app: Arc::downgrade(app), feed: Mutex::default(), said: Mutex::default(), media: MediaSizer::default() };
     let hub = Arc::new(LocalHub::new(Arc::new(world)));
     app.services.put(Arc::new(DeviceSocketsPort(Arc::new(HubDevices(hub.clone())))));
     app.services.put(hub);
