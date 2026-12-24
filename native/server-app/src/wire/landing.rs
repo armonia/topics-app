@@ -853,7 +853,8 @@ fn arm_production_check(app: &Arc<App>, env: &topics_server_shared::api::Env) ->
 }
 
 
-#[cfg(test)]
+// The fake `git` and `gh` of these tests are shell scripts, so they build only where a shell runs them.
+#[cfg(all(test, unix))]
 mod tests {
     use std::process::Command as Program;
     use std::sync::atomic::{AtomicU32, Ordering};
