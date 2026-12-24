@@ -26,3 +26,17 @@ Raccolto dalle consegne delle card. Una riga esce solo con la prova accanto.
 - La parità di ogni crate sull'albero unito: la CI fa `cargo test`, la parità con Bun oggi si lancia a mano.
 - Migrazione su una copia del database vero, confrontata riga per riga.
 - Una giornata su una copia, con turni veri, riavvii a metà e terminali aperti.
+
+## Database (checked by a second agent, 24/12)
+
+- [ ] **SQLite is older in Rust** (3.50.2, against 3.54.1 in Bun): a REAL turned into text by a
+      migration comes out as `0.3` instead of `0.30000000000000004`, and `floor`, `pow`, `median`
+      and `percentile_cont` are missing. No migration uses them today, but the first one that does
+      stops the start. Cure: the same newer `rusqlite` in every crate, `native/gate` included, then
+      un-ignore the cases in `native/server-db/tests/bun_inputs.rs`.
+- [ ] **Two servers opening the same database together**: one of them dies, and from an empty file
+      tables that should be gone may stay. It also happens in Bun. During the switch the old server
+      must be stopped before the new one opens the file.
+- [ ] **Text that is not UTF-8** made the migrations panic (cured). Other crates that read text with
+      `get::<String>` may still panic: to be searched for on the joined tree.
+- [ ] Not tried yet: a real database copied from a Mac, the migrations on macOS and Windows.
