@@ -1,27 +1,22 @@
 //! `native/server-machine` in the server without Bun: the self-check round's
-//! reading, the mail rules, the engine log, the quota readings and the hub's
+//! reading, the engine log, the quota readings and the hub's
 //! usage. `/api/heavy-slot*` is served by `wire/capacity` (the one queue of the
-//! process), so it is not mounted here.
-//!
-//! The library decides the reads; the writes of the mail rules are those of
-//! `server-attention` (the owner of the rules), which this process may now run
-//! because there is no second writer of `mail_rules` left.
+//! process) and `/api/mail-rules*` by `wire/attention/mail`, so they are not
+//! mounted here.
 
 use std::sync::Arc;
 
 use axum::body::Body;
 use axum::extract::Request;
-use axum::http::{header, HeaderValue, Method, StatusCode};
+use axum::http::{header, HeaderValue, StatusCode};
 use axum::response::Response;
-use axum::routing::{any, get, MethodRouter};
+use axum::routing::{get, MethodRouter};
 use axum::Router;
 use topics_server_core::{Ctx, Reply};
 use topics_server_machine::slice::{self, State};
 use topics_server_machine::Env;
 
 use crate::App;
-
-mod mail_rules;
 
 /// The bodies these routes read are a few fields.
 const MAX_BODY: usize = 1024 * 1024;
@@ -41,15 +36,8 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
         let host = host.clone();
         only(get(move |ctx: Ctx, req: Request| answer(host, ctx, req)))
     };
-    let rules = || {
-        let host = host.clone();
-        any(move |ctx: Ctx, req: Request| mail_rules_route(host, ctx, req))
-    };
     Router::new()
         .route("/api/topics-check", on_get())
-        .route("/api/mail-rules", rules())
-        .route("/api/mail-rules/", rules())
-        .route("/api/mail-rules/{*rest}", rules())
         .route("/api/system/engine-log", on_get())
         .route("/api/quota-readings", on_get())
         .route("/api/hub-usage", on_get())
@@ -69,28 +57,6 @@ fn not_found() -> Response {
 /// Without this a wrong method falls to the stand-in of Bun and answers 501.
 fn only(route: MethodRouter<Ctx>) -> MethodRouter<Ctx> {
     route.fallback(|| async { not_found() })
-}
-
-async fn mail_rules_route(host: Arc<Host>, ctx: Ctx, req: Request) -> Response {
-    // Bun ignores empty segments.
-    let parts: Vec<String> = req.uri().path()["/api/mail-rules".len()..].split('/').filter(|p| !p.is_empty()).map(str::to_owned).collect();
-    let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
-    match (req.method().clone(), parts.as_slice()) {
-        (Method::GET, [] | ["actions"]) => answer(host, ctx, req).await,
-        (Method::POST, []) => mail_rules::create(&host.env, ctx, body(req).await).await,
-        (Method::PATCH, [id]) => {
-            let id = (*id).to_owned();
-            mail_rules::update(&host.env, ctx, &id, body(req).await).await
-        }
-        (Method::DELETE, [id]) => mail_rules::remove(ctx, id).await,
-        _ => not_found(),
-    }
-}
-
-/// `readJsonObject`: anything that is not an object reads as `{}`.
-async fn body(req: Request) -> serde_json::Value {
-    let bytes = axum::body::to_bytes(req.into_body(), MAX_BODY).await.unwrap_or_default();
-    serde_json::from_slice::<serde_json::Value>(&bytes).ok().filter(serde_json::Value::is_object).unwrap_or_else(|| serde_json::json!({}))
 }
 
 async fn answer(host: Arc<Host>, ctx: Ctx, req: Request) -> Response {

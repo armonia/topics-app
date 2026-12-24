@@ -31,7 +31,8 @@ pub(super) fn router(app: &Arc<App>) -> Router<Ctx> {
     for path in ["/api/history/{sessionKey}"] {
         router = router.route(path, get(serve.clone()).post(serve.clone()));
     }
-    for path in ["/api/processes", "/api/live-work", "/api/topics/{id}/live-work", "/api/topics/{id}/project-id", "/api/messages/{messageId}/tool/{toolCallId}/detail"] {
+    // `/api/processes` is in `fleet/processes`, `move-grant` in `approvals.rs`.
+    for path in ["/api/live-work", "/api/topics/{id}/live-work", "/api/topics/{id}/project-id", "/api/messages/{messageId}/tool/{toolCallId}/detail"] {
         router = router.route(path, get(serve.clone()));
     }
     for path in [
@@ -49,7 +50,7 @@ pub(super) fn router(app: &Arc<App>) -> Router<Ctx> {
     ] {
         router = router.route(path, post(serve.clone()));
     }
-    router.route("/api/sessions/{sessionKey}/move-grant", any(serve.clone())).route("/api/topics/{id}/side-question", any(serve.clone())).route("/api/orchestrator-sessions/global/ensure", any(serve.clone()))
+    router.route("/api/topics/{id}/side-question", any(serve.clone())).route("/api/orchestrator-sessions/global/ensure", any(serve.clone()))
 }
 
 pub(super) fn start(_app: &Arc<App>) {}

@@ -14,11 +14,13 @@ use axum::http::{header, StatusCode};
 use axum::response::Response;
 use axum::routing::{delete, get, post};
 use axum::Router;
+use serde_json::{Map, Value};
 use topics_server_chat_api::topics::{dispatch, Answer, Body, Request};
 use topics_server_core::{Ctx, Reply};
 
 use host::Host;
 
+use crate::wire::mcp::TranscriptWriter;
 use crate::App;
 
 pub(in crate::wire::chat_api) use ports::stored_terminal;
@@ -28,7 +30,19 @@ pub(in crate::wire::chat_api) fn ports(host: &Host) -> ports::Ports<'_> {
     ports::Ports(host)
 }
 
-pub(super) fn install(_app: &Arc<App>) {}
+/// The writer of the transcript import, whose route is `server-mcp`'s.
+pub(super) fn install(app: &Arc<App>) {
+    // Weak: the registry lives inside the server it points to.
+    let weak = Arc::downgrade(app);
+    app.services.put(Arc::new(TranscriptWriter(Arc::new(move |key: &str, messages: Vec<Value>| {
+        let app = weak.upgrade().ok_or("the server is closing")?;
+        let host = Host::new(&app, app.ctx.clone());
+        let rows: Vec<Map<String, Value>> = messages.into_iter().filter_map(|m| if let Value::Object(m) = m { Some(m) } else { None }).collect();
+        let key = key.to_owned();
+        host.thread_write(move |t| t.save_local_messages(&key, &rows));
+        host.failure().map_or(Ok(()), |(_, why)| Err(why))
+    }))));
+}
 
 pub(super) fn router(app: &Arc<App>) -> Router<Ctx> {
     let seeding = app.clone();
@@ -62,7 +76,6 @@ pub(super) fn router(app: &Arc<App>) -> Router<Ctx> {
         "/api/sessions/{sessionKey}/move-to-project",
         "/api/search",
         "/api/topics/{id}/auto-name",
-        "/api/transcripts/import",
     ] {
         router = router.route(path, post(serve.clone()));
     }
@@ -85,11 +98,7 @@ async fn answer(app: Arc<App>, ctx: Ctx, req: AxumRequest) -> Response {
     let done = tokio::task::spawn_blocking(move || {
         let host = Host::new(&app, ctx);
         let path = request.path.as_str();
-        let extra = if path == "/api/transcripts/import" {
-            Some(extra::import_transcript(&host, &body))
-        } else {
-            path.ends_with("/auto-name").then(|| extra::auto_name(&host, path))
-        };
+        let extra = path.ends_with("/auto-name").then(|| extra::auto_name(&host, path));
         if let Some((status, body)) = extra {
             let answer = Answer { status, body: Body::Json(body) };
             return (Some(answer), host.failure());
