@@ -213,7 +213,7 @@ impl Wait<'_> {
         let (port, CiInput { cwd, sha, task_id, .. }) = (&*self.deps.port, self.input);
         match reusable_pull_request(port, cwd, repo, task_id, sha).await {
             Err(e) => return Err(self.fault(CiStep::DraftPr, &format!("cannot look up this card's open pull requests: {e}"), true)),
-            Ok(Some(open)) => return Ok(open),
+            Ok(Some(open)) => return Ok(open.pr),
             Ok(None) => {}
         }
         self.push(branch).await?;

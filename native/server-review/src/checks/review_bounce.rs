@@ -93,7 +93,7 @@ pub fn cap_review_bounce(desk: &dyn BounceDesk, db: &Connection, m: &BounceMove)
         .map(|a| trim(a.as_deref().unwrap_or("")))
         .filter(|a| {
             let by_person = desk.recorded_actor("human", Some(a)) == "human" && !is_role(a) && *a != "verifier";
-            !by_person && !(exempt_system && *a == "system")
+            !(by_person || (exempt_system && *a == "system"))
         })
         .count();
     if bounces < MAX_REVIEW_BOUNCES || (exempt_system && signer == "system") {
