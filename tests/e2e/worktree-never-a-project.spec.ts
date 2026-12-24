@@ -10,10 +10,13 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { hermetic } from "./fixtures/hermetic";
 import { goToApp } from "./helpers";
 import { createTopic, seedTopicIntoSidebar } from "./helpers/api-fixtures";
 import { E2E_BASE } from "./helpers/test-server";
 import { projectPanesKey } from "../../shared/project-keys";
+
+hermetic(test);
 
 let base = "";
 const chats: string[] = [];
@@ -24,7 +27,7 @@ const git = (cwd: string, ...args: string[]) =>
 
 function repoWithWorktree(repo: string, worktree: string): void {
   mkdirSync(repo, { recursive: true });
-  execFileSync("git", ["init", "-q", repo], { stdio: "ignore" });
+  git(repo, "init", "-q");
   git(repo, "commit", "-q", "--allow-empty", "-m", "init");
   git(repo, "worktree", "add", "-q", "-b", "work", worktree);
 }
