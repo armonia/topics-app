@@ -73,7 +73,7 @@ pub async fn import(ctx: &Ctx, body: &[u8], ports: Arc<dyn Ports>, host: Arc<dyn
             let imported = messages.len();
             match host.save_local_messages(&session_key, messages).await {
                 Ok(()) => Reply::json(json!({ "sessionKey": session_key, "imported": imported })),
-                Err(e) => Reply::error(500, &e),
+                Err(e) => Reply::error(if e.starts_with("not wired:") { 501 } else { 500 }, &e),
             }
         }
     }

@@ -9,7 +9,7 @@ use topics_server_core::{js, Db};
 use crate::acp::session_store::{ProviderSession, FORGET_SQL, READ_SQL, WRITE_SQL};
 use crate::acp::translate::EngineCommand;
 use crate::acp::AcpHost;
-use crate::host::Deps;
+use crate::adapter::Deps;
 use crate::util::topic_workspace_blocking;
 
 pub struct DbHost {
@@ -35,7 +35,7 @@ impl DbHost {
 
 impl AcpHost for DbHost {
     fn workspace(&self, session_key: &str) -> Option<String> {
-        topic_workspace_blocking(&self.deps.db, self.deps.env_set("HOME"), session_key)
+        topic_workspace_blocking(&self.deps.db, self.deps.env.get("HOME").map(String::as_str), session_key)
     }
 
     fn effort(&self, session_key: &str) -> Option<String> {

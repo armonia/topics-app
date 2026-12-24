@@ -1,4 +1,4 @@
-//! A scratch database, a scripted host and a place for the stubs. No network
+//! A scratch database and a place for the stubs. No network
 //! beyond loopback, no real agent, no real model.
 #![allow(dead_code)]
 
@@ -8,8 +8,8 @@ use std::sync::{Arc, Mutex};
 
 use topics_server_core::{rusqlite, Db, SOLE_WRITER};
 use topics_server_providers::api::{Handler, StreamEvent};
+use topics_server_remote_agents::adapter::Deps;
 use topics_server_remote_agents::commands::EngineCommands;
-use topics_server_remote_agents::host::{BoxFuture, Command, Deps, Host, Output};
 
 pub struct Scratch(pub PathBuf);
 
@@ -32,31 +32,7 @@ impl Drop for Scratch {
     }
 }
 
-/// Answers each command with the first script whose words are all in its argv.
-#[derive(Default)]
-pub struct FakeHost {
-    pub scripts: Vec<(Vec<&'static str>, i32, String)>,
-    pub ran: Mutex<Vec<Vec<String>>>,
-}
-
-impl Host for FakeHost {
-    fn run(&self, command: Command) -> BoxFuture<'_, Output> {
-        self.ran.lock().unwrap().push(command.argv.clone());
-        let found = self.scripts.iter().find(|(words, _, _)| words.iter().all(|w| command.argv.iter().any(|a| a == w)));
-        let output = found.map_or(Output { code: Some(1), ..Default::default() }, |(_, code, out)| Output {
-            code: Some(*code),
-            stdout: out.clone(),
-            ..Default::default()
-        });
-        Box::pin(async move { output })
-    }
-
-    fn newest_claude_id(&self, family: &str) -> String {
-        format!("claude-{family}-newest")
-    }
-}
-
-pub fn deps(scratch: &Scratch, host: FakeHost) -> Deps {
+pub fn deps(scratch: &Scratch) -> Deps {
     let path = scratch.0.join("topics.db");
     let db = rusqlite::Connection::open(&path).unwrap();
     db.execute_batch(
@@ -73,7 +49,6 @@ pub fn deps(scratch: &Scratch, host: FakeHost) -> Deps {
     Deps {
         db: Db::new(Some(path), [SOLE_WRITER.to_string()]),
         env: Arc::new(env),
-        host: Arc::new(host),
         commands: Arc::new(EngineCommands::default()),
     }
 }

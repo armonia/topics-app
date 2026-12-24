@@ -8,16 +8,16 @@ description = "External agents of the Topics server: ACP processes and Claude cl
 
 [dependencies]
 async-trait = "0.1"
-getrandom = "0.3"
 regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
 sha2 = "0.10"
 topics-server-core = { path = "../server-core" }
-topics-server-native-agent = { path = "../server-native-agent" }
 topics-server-providers = { path = "../server-providers" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-util", "io-std", "process", "time", "sync", "fs"] }
+url = "2"
+uuid = { version = "1", features = ["v4"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
@@ -30,4 +30,4 @@ strip = true
 panic = "unwind"
 
 [dev-dependencies]
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "time", "sync"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
