@@ -31,7 +31,7 @@ const PREFIX = "/api/home-files/";
 
 const STATUS: Partial<Record<HomeFileCode, number>> = {
   outside_home: 403, macos_permission: 403, no_access: 403, secret_file: 403, topics_secret: 403,
-  not_found: 404, exists: 409, changed_on_disk: 409, into_itself: 409, other_disk: 409, special_file: 409,
+  not_found: 404, exists: 409, changed_on_disk: 409, into_itself: 409, other_disk: 409, special_file: 409, unfinished_save: 409, no_space: 507,
   too_large: 413, not_text: 415,
 };
 
@@ -125,8 +125,17 @@ export function createHomeFilesRouter(ctx: Pick<AppContext, "db" | "json">, give
     return disk.run("found", root(), within, paths);
   }
 
+  /** Reads a file; if a save of it was cut in half, that is finished first. */
+  async function whole<R>(path: string, act: () => Promise<R>): Promise<R> {
+    try { return await act(); } catch (error) {
+      if (!(error instanceof HomeFileError) || error.code !== "unfinished_save") throw error;
+      await disk.run("finish", root(), path);
+      return act();
+    }
+  }
+
   async function raw(path: string): Promise<Response> {
-    const bytes = await disk.run("bytes", root(), path);
+    const bytes = await whole(path, () => disk.run("bytes", root(), path));
     const type = MIME[extname(path).toLowerCase()];
     return new Response(bytes as Uint8Array<ArrayBuffer>, {
       headers: {
@@ -138,7 +147,7 @@ export function createHomeFilesRouter(ctx: Pick<AppContext, "db" | "json">, give
   }
 
   async function thumbnail(path: string): Promise<Response> {
-    const png = await system.thumbnail(await disk.run("drawable", root(), path), 640);
+    const png = await system.thumbnail(await whole(path, () => disk.run("drawable", root(), path)), 640);
     if (!png) return new Response(null, { status: 204 });
     return new Response(png as Uint8Array<ArrayBuffer>, { headers: { "Content-Type": "image/png", "Cache-Control": "no-store" } });
   }
@@ -147,7 +156,7 @@ export function createHomeFilesRouter(ctx: Pick<AppContext, "db" | "json">, give
     const path = url.searchParams.get("path") ?? "";
     switch (route) {
       case "list": return new Response(await disk.run("list", root(), path, url.searchParams.get("quick") === "1"), { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
-      case "content": return json(await disk.run("text", root(), path, url.searchParams.get("confirmed") === "1"));
+      case "content": return json(await whole(path, () => disk.run("text", root(), path, url.searchParams.get("confirmed") === "1")));
       case "raw": return raw(path);
       case "thumbnail": return thumbnail(path);
       case "search": return json({ entries: await search(path, (url.searchParams.get("q") ?? "").trim()) });

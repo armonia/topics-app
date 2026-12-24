@@ -7,8 +7,10 @@
  * @covers HOME-FILE-08
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, writeFileSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { performHomeOp } from "../lib/home-files-disk";
+import { writeHomeText } from "../lib/home-files-save";
 import { createHomeDisk } from "../lib/home-files-thread";
 import { homeBench, q, type HomeBench } from "./home-files-test-support";
 
@@ -77,6 +79,25 @@ describe("HOME-FILE-04: a copy never takes away what somebody saved meanwhile", 
     expect(readFileSync(at("Projects", "notes.txt"), "utf8")).toBe("hello\n");
     expect(leftovers(at("Projects"))).toEqual([]);
   });
+});
+
+test("HOME-FILE-04: a file whose save was cut in half opens whole, as text and as an attachment", async () => {
+  const cut = (name: string): string => {
+    const path = put(at("Documents", name), "the old text\n");
+    linkSync(path, at("Projects", name));
+    const { version } = (performHomeOp("text", [bench.home, path, true]) as { value: { version: string } }).value;
+    let calls = 0;
+    expect(() => writeHomeText(bench.home, path, path, "THE NEW TEXT, LONGER\n", version, (fd, bytes, offset, _length, position) => {
+      if (calls++) throw Object.assign(new Error("full"), { code: "ENOSPC" });
+      return writeSync(fd, bytes, offset, 6, position);
+    })).toThrow("unfinished_save");
+    expect(readFileSync(path, "utf8")).toBe("THE NE" + "d text\n");
+    return path;
+  };
+  const asText = await bench.app("GET", `/api/home-files/content?path=${q(cut("one.txt"))}`);
+  expect([asText.status, ((await asText.json()) as { content: string }).content]).toEqual([200, "THE NEW TEXT, LONGER\n"]);
+  const attached = await bench.app("GET", `/api/home-files/raw?path=${q(cut("two.txt"))}`);
+  expect([attached.status, await attached.text()]).toEqual([200, "THE NEW TEXT, LONGER\n"]);
 });
 
 test("HOME-FILE-08: a long copy does not keep a short change waiting", async () => {
