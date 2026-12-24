@@ -19,6 +19,7 @@ use topics_server_tasks::side::runs::auto_plan::CodingModel;
 use topics_server_tasks::side::runs::diff_file::{self, BlobReply, DiffFileTarget, PatchOptions, UNQUOTED_PATHS};
 use topics_server_tasks::side::runs::diff_range::{self, Delivery, TaskDiffAnchors, WorktreeAnchor};
 
+use crate::wire::tasks::Board;
 use crate::App;
 
 const UNTRACKED_FILE_CAP: usize = 500;
@@ -180,6 +181,10 @@ impl Changes {
         Self { app }
     }
 
+    fn board(&self) -> Arc<Board> {
+        self.app.services.get::<Board>()
+    }
+
     /// `GET /api/topics/:id/changes`.
     pub(crate) fn summary(&self, cwd: Option<&str>, messages: &[Value], anchors: Option<&Value>) -> Value {
         let anchors = anchors_of(anchors);
@@ -305,15 +310,11 @@ impl ChangesGit for Changes {
     }
 }
 
-/// A method the diff readers never reach.
-fn unreached(what: &str) {
-    eprintln!("[changes] not wired: server-tasks::RunPorts::{what}");
-}
-
+/// The diff readers reach git and the files only: the rest of the port is the
+/// board's answer.
 impl Clock for Changes {
     fn uuid(&self) -> String {
-        unreached("uuid");
-        String::new()
+        self.board().uuid()
     }
 }
 
@@ -345,85 +346,68 @@ impl RunPorts for Changes {
     fn broadcast(&self, frame: Value) {
         self.app.ctx.events.publish(frame);
     }
-    fn workspace_twin_context_id(&self, _context_id: &str) -> String {
-        unreached("workspace_twin_context_id");
-        String::new()
+    fn workspace_twin_context_id(&self, context_id: &str) -> String {
+        self.board().workspace_twin_context_id(context_id)
     }
-    fn task_tab_context_id_of(&self, _context_id: &str) -> String {
-        unreached("task_tab_context_id_of");
-        String::new()
+    fn task_tab_context_id_of(&self, context_id: &str) -> String {
+        self.board().task_tab_context_id_of(context_id)
     }
-    fn is_provider_error(&self, _text: &str) -> bool {
-        unreached("is_provider_error");
-        true
+    fn is_provider_error(&self, text: &str) -> bool {
+        self.board().is_provider_error(text)
     }
-    fn ask_image_path(&self, _image: &str) -> String {
-        unreached("ask_image_path");
-        String::new()
+    fn ask_image_path(&self, image: &str) -> String {
+        self.board().ask_image_path(image)
     }
     fn provider_snapshot(&self) -> Value {
-        unreached("provider_snapshot");
-        Value::Null
+        self.board().provider_snapshot()
     }
     fn codex_models(&self) -> Vec<CodingModel> {
-        unreached("codex_models");
-        Vec::new()
+        self.board().codex_models()
     }
-    fn is_provider_held(&self, _provider: &str) -> bool {
-        unreached("is_provider_held");
-        true
+    fn is_provider_held(&self, provider: &str) -> bool {
+        self.board().is_provider_held(provider)
     }
-    fn provider_hold_key(&self, _provider: &str) -> String {
-        unreached("provider_hold_key");
-        String::new()
+    fn provider_hold_key(&self, provider: &str) -> String {
+        self.board().provider_hold_key(provider)
     }
     fn claude_early_stop(&self) -> bool {
-        unreached("claude_early_stop");
-        true
+        self.board().claude_early_stop()
     }
-    fn claude_model_generations(&self, _models: &[String]) -> HashMap<String, bool> {
-        unreached("claude_model_generations");
-        HashMap::new()
+    fn claude_model_generations(&self, models: &[String]) -> HashMap<String, bool> {
+        self.board().claude_model_generations(models)
     }
-    fn claude_family(&self, _model: &str) -> Option<String> {
-        unreached("claude_family");
-        None
+    fn claude_family(&self, model: &str) -> Option<String> {
+        self.board().claude_family(model)
     }
-    fn complete(&self, _request: &Completion) -> Result<String, String> {
-        unreached("complete");
-        Err("not wired".into())
+    fn complete(&self, request: &Completion) -> Result<String, String> {
+        self.board().complete(request)
     }
-    fn local_files_verdict(&self, _text: &str, _description: Option<&str>, _judge: &Completion) -> Option<bool> {
-        unreached("local_files_verdict");
-        None
+    fn local_files_verdict(&self, text: &str, description: Option<&str>, judge: &Completion) -> Option<bool> {
+        self.board().local_files_verdict(text, description, judge)
     }
-    fn mark_system_chat(&self, _db: &Connection, _topic_id: &str, _kind: &str) {
-        unreached("mark_system_chat");
+    fn mark_system_chat(&self, db: &Connection, topic_id: &str, kind: &str) {
+        self.board().mark_system_chat(db, topic_id, kind)
     }
-    fn attempt_finished(&self, _attempt: &Value) {
-        unreached("attempt_finished");
+    fn attempt_finished(&self, attempt: &Value) {
+        self.board().attempt_finished(attempt)
     }
-    fn board_task_for_session(&self, _db: &Connection, _session_key: &str) -> Option<BoardOwner> {
-        unreached("board_task_for_session");
-        None
+    fn board_task_for_session(&self, db: &Connection, session_key: &str) -> Option<BoardOwner> {
+        self.board().board_task_for_session(db, session_key)
     }
-    fn has_pending_ask(&self, _session_key: &str) -> bool {
-        unreached("has_pending_ask");
-        false
+    fn has_pending_ask(&self, session_key: &str) -> bool {
+        self.board().has_pending_ask(session_key)
     }
-    fn cancel_ask(&self, _session_key: &str, _reason: &str) {
-        unreached("cancel_ask");
+    fn cancel_ask(&self, session_key: &str, reason: &str) {
+        self.board().cancel_ask(session_key, reason)
     }
-    fn ask_comment(&self, _comment: Value) -> Option<String> {
-        unreached("ask_comment");
-        None
+    fn ask_comment(&self, comment: Value) -> Option<String> {
+        self.board().ask_comment(comment)
     }
-    fn ask_deliver(&self, _session_key: &str, _answers: Value) -> Result<bool, String> {
-        unreached("ask_deliver");
-        Err("not wired".into())
+    fn ask_deliver(&self, session_key: &str, answers: Value) -> Result<bool, String> {
+        self.board().ask_deliver(session_key, answers)
     }
-    fn destroy_browser_context(&self, _context_id: &str) {
-        unreached("destroy_browser_context");
+    fn destroy_browser_context(&self, context_id: &str) {
+        self.board().destroy_browser_context(context_id)
     }
 }
 

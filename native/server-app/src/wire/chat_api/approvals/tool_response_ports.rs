@@ -7,15 +7,22 @@ use tokio::task::block_in_place;
 use topics_server_chat::resume::plan_approval;
 use topics_server_chat::ports::PlanWords;
 use topics_server_chat::resume::question_outlives_asker::{self as outlives, AnswerRoute, AskRow as StoredRow, OpenAsk};
+use topics_server_attention::api::MailSender;
 use topics_server_chat_api::ports::{AnswerBinding, ResumeProvider, ToolResponsePorts};
+use topics_server_chat_around::answer_relay::AnswerRelay;
 use topics_server_chat_around::ask_answer_routing::{self, AskRow};
 use topics_server_core::js::now_ms;
 use topics_server_shared::server::ask_user_bridge::{AskUserBridgeOptions, ASK_NOT_CURRENT_LINE};
 use topics_server_shared::server::outbound_gate;
+use topics_server_system_around::integrations::owed_answers;
 use topics_server_tasks::side::cards::chat_approval;
 
 use super::permission_ports::{strings, Ports};
+use super::{cards, relay};
+use super::super::topics::host::Host;
+use crate::wire::chat_api::topics::provider_for;
 use crate::wire::chat_around::person::Person;
+use crate::wire::tasks::Board;
 
 fn column(row: &Value, name: &str) -> Option<String> {
     row[name].as_str().map(str::to_string)
@@ -34,8 +41,10 @@ impl ToolResponsePorts for Ports {
         chat_approval::clean_approve_task_ids(&json!(ids))
     }
 
-    fn approvable_cards(&self, _session_key: &str, _ids: &[String]) -> Option<Value> {
-        None
+    fn approvable_cards(&self, session_key: &str, ids: &[String]) -> Option<Value> {
+        let board = self.board()?;
+        let host = Host::new(self.app(), self.host.ctx.clone());
+        Some(block_in_place(|| cards::approvable(board, host, session_key, ids)))
     }
 
     /// The saving hold opens its panels from the chat route, which does not hold turns here yet.
@@ -87,13 +96,16 @@ impl ToolResponsePorts for Ports {
         self.bridge().is_some_and(|b| b.has_pending_ask(session_key))
     }
 
-    /// The mail ledger sends a confirmation whose turn died; it is not wired, so
-    /// an answer about a waiting mail is refused instead of passing for a tool result.
-    fn answer_mail_from_chat(&self, session_key: &str, _tool_call_id: &str, _questions: &[String], _said: &str) -> String {
-        if outbound_gate::outbound_hold_of_session(session_key, now_ms() as f64) {
-            self.host.not_wired("server-system-around::answerMailFromChat");
-        }
-        "none".into()
+    /// The mail ledger sends a confirmation whose turn died with the server.
+    fn answer_mail_from_chat(&self, session_key: &str, tool_call_id: &str, questions: &[String], said: &str) -> String {
+        let Some(mail) = self.app().services.find::<MailSender>() else {
+            // Without the register only a session with a mail waiting is at stake.
+            if outbound_gate::outbound_hold_of_session(session_key, now_ms() as f64) {
+                self.host.not_wired("server-attention::MailSend");
+            }
+            return "none".into();
+        };
+        block_in_place(|| mail.answer_mail_from_chat(session_key, tool_call_id, questions, said)).as_str().into()
     }
 
     fn open_ask_identity(&self, session_key: &str) -> Option<Value> {
@@ -118,11 +130,7 @@ impl ToolResponsePorts for Ports {
         match route {
             AnswerRoute::Asker => "asker".into(),
             AnswerRoute::NotCurrent => "not-current".into(),
-            AnswerRoute::Message => {
-                // Delivering it as a message runs a turn through the chat route.
-                self.host.not_wired("server-chat-around::AnswerRelay");
-                "message".into()
-            }
+            AnswerRoute::Message => "message".into(),
         }
     }
 
@@ -130,11 +138,42 @@ impl ToolResponsePorts for Ports {
         ASK_NOT_CURRENT_LINE.to_string()
     }
 
-    /// Reached only on the message route, which is answered 501: nothing is written.
-    fn queue_owed_answer(&self, _session_key: &str, _tool_call_id: &str, _row_id: &str, _patch: Value) {}
+    /// The row's mark and its entry in `owed_answers` in one transaction: the
+    /// boot loads owed answers from there, whatever the question's age.
+    fn queue_owed_answer(&self, session_key: &str, tool_call_id: &str, row_id: &str, patch: Value) {
+        if let Value::Object(fields) = patch.clone() {
+            let Some(prompt) = self.host.prompt() else { return };
+            let (session, tool, row) = (session_key.to_string(), tool_call_id.to_string(), row_id.to_string());
+            let at = now_ms();
+            block_in_place(|| {
+                self.host.write(move |db| {
+                    let tx = db.unchecked_transaction()?;
+                    if let Err(error) = prompt.thread(&tx).update_tool_call_fields(&session, &tool, &fields, Some(&row)) {
+                        return Ok(Err(error.to_string()));
+                    }
+                    owed_answers::mark_answer_owed(&tx, &tool, &session, &row, at)?;
+                    tx.commit()?;
+                    Ok(Ok(()))
+                })
+            })
+            .into_iter()
+            .for_each(|done| {
+                if let Err(error) = done {
+                    self.host.fail(error);
+                }
+            });
+        }
+        self.patch_live_tool(session_key, tool_call_id, patch);
+    }
 
-    fn enqueue_answer(&self, _owed: Value) {
-        self.host.not_wired("server-chat-around::AnswerRelay");
+    fn enqueue_answer(&self, owed: Value) {
+        let Some(relay) = self.app().services.find::<AnswerRelay>() else {
+            return self.host.not_wired("server-chat-around::AnswerRelay");
+        };
+        // A row no tool call was found on is still owed, only not in the index.
+        if let Some(owed) = relay::owed_of(&owed) {
+            relay::enqueue(relay, &self.runtime, owed);
+        }
     }
 
     fn question_texts(&self, call: &Value) -> Value {
@@ -146,21 +185,26 @@ impl ToolResponsePorts for Ports {
         outlives::answer_as_next_message(&texts, answers.as_object().unwrap_or(&serde_json::Map::new()))
     }
 
-    /// The board that records an approval is not wired.
     fn can_approve_cards(&self) -> bool {
-        false
+        self.app().services.find::<Board>().is_some()
     }
 
     fn approvals_in_answer(&self, args: &Value, answers: &Value) -> Vec<Value> {
         chat_approval::approvals_in_answer(args, answers).iter().filter_map(|a| serde_json::to_value(a).ok()).collect()
     }
 
-    fn approval_comment(&self, _approval: &Value, _topic_name: Option<&str>) -> String {
-        String::new()
+    fn approval_comment(&self, approval: &Value, topic_name: Option<&str>) -> String {
+        serde_json::from_value(approval.clone()).map(|a| chat_approval::approval_comment(&a, topic_name)).unwrap_or_default()
     }
 
-    async fn approve_card_as_person(&self, _request: Value) -> Result<Value, String> {
-        Err("not wired: server-tasks::approveCardAsPerson".into())
+    /// Only reached after [`ToolResponsePorts::is_person_by_interface`] said yes.
+    async fn approve_card_as_person(&self, request: Value) -> Result<Value, String> {
+        let board = self.board().ok_or("not wired: server-tasks::TaskService")?;
+        let host = Host::new(self.app(), self.host.ctx.clone());
+        let text = |name: &str| request[name].as_str().unwrap_or_default().to_string();
+        let (task, content, session) = (text("taskId"), text("content"), text("sessionKey"));
+        let approved = block_in_place(|| cards::person_ok(board, host).approve_card_as_person(&task, &content, &session))?;
+        serde_json::to_value(approved).map_err(|e| e.to_string())
     }
 
     fn deliver_answer(&self, session_key: &str, answers: Value, binding: AnswerBinding) {
@@ -180,8 +224,12 @@ impl ToolResponsePorts for Ports {
         bridge.deliver_answer(session_key, answers, options);
     }
 
-    /// The provider holds nothing for an answered question beyond the bridge.
-    fn clear_pending_input(&self, _topic: Option<&Value>, _session_key: &str, _tool_call_id: &str) {}
+    /// A reattach replay must not reopen an answered panel.
+    fn clear_pending_input(&self, topic: Option<&Value>, session_key: &str, tool_call_id: &str) {
+        if let Some(provider) = provider_for(self.app(), topic) {
+            provider.clear_pending_input(session_key, tool_call_id);
+        }
+    }
 
     fn is_plan_approval_answer(&self, response: &Value) -> bool {
         // `shared/plan-decision.ts`: stored text, matched as it is shown.
@@ -189,13 +237,18 @@ impl ToolResponsePorts for Ports {
         plan_approval::is_plan_approval_answer(&words, response)
     }
 
-    fn provider_of(&self, _topic: Option<&Value>) -> ResumeProvider {
-        // Elicitations and raw answers go back to the provider that paused.
-        self.host.not_wired("server-providers::resumeWithToolResponse");
-        ResumeProvider { name: "unknown".into(), connected: false, can_resume: false }
+    fn provider_of(&self, topic: Option<&Value>) -> ResumeProvider {
+        match provider_for(self.app(), topic) {
+            Some(p) => ResumeProvider { name: p.name().to_string(), connected: p.connected(), can_resume: p.resumes_tool_responses() },
+            None => {
+                self.host.not_wired("server-providers::resumeWithToolResponse (no provider resolved for this chat)");
+                ResumeProvider { name: "unknown".into(), connected: false, can_resume: false }
+            }
+        }
     }
 
-    async fn resume_with_tool_response(&self, _topic: Option<&Value>, _session_key: &str, _tool_call_id: &str, _response: Value) -> Result<(), String> {
-        Err("not wired: server-providers::resumeWithToolResponse".into())
+    async fn resume_with_tool_response(&self, topic: Option<&Value>, session_key: &str, tool_call_id: &str, response: Value) -> Result<(), String> {
+        let provider = provider_for(self.app(), topic).ok_or("no provider for this chat")?;
+        provider.resume_with_tool_response(session_key, tool_call_id, response).await.map_err(|e| e.0)
     }
 }

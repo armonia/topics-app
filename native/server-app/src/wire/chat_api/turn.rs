@@ -6,12 +6,13 @@
 //! reader of the turn. When the server stops, every live turn's row is written.
 
 mod abort;
+mod around;
 pub(in crate::wire::chat_api) mod gateway;
 mod intake;
 mod ports;
 mod stream;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -50,6 +51,8 @@ pub(crate) struct ServerBuilt;
 struct RouterState {
     intake: IntakeState,
     idempotency: Mutex<HashMap<String, String>>,
+    /// The chats whose browser pane already followed a localhost address.
+    navigated: Mutex<HashSet<String>>,
     /// The turns in flight, to tell them the server is stopping.
     turns: Mutex<Vec<(String, UnboundedSender<TurnMessage>)>>,
 }
@@ -228,7 +231,6 @@ async fn turn(app: Arc<App>, request: ChatRequest, asked: Asked, answer: oneshot
     let context = ports.db("assemble the context", |db| assemble_turn_context(db, ports.prompt.context_ports(), &context_input(&scope)));
     let Some((envelope, messages)) = context else { return drop(answer.send(Reply::error(500, "Internal Server Error"))) };
     let envelope = serde_json::to_value(&envelope).unwrap_or(Value::Null);
-    drop(messages);
     if let Some(reply) = api::resolve_turn_provider(&ports, &mut scope) {
         return drop(answer.send(respond(reply)));
     }
@@ -238,8 +240,8 @@ async fn turn(app: Arc<App>, request: ChatRequest, asked: Asked, answer: oneshot
         return drop(answer.send(respond(api::Answer::Thrown("not wired: server-providers::Registry".into()))));
     };
     if !scope.use_ws {
-        api::end_request(&ports, &scope);
-        return drop(answer.send(respond(api::Answer::Thrown("not wired: server-chat-api::http_fallback (a provider without a live stream)".into()))));
+        let messages: Value = messages.iter().map(|m| json!({ "role": m.role, "content": m.content })).collect();
+        return drop(answer.send(http_fallback(ports, scope, messages).await));
     }
 
     let (inbox, received): (UnboundedSender<TurnMessage>, UnboundedReceiver<TurnMessage>) = unbounded_channel();
@@ -286,6 +288,23 @@ async fn turn(app: Arc<App>, request: ChatRequest, asked: Asked, answer: oneshot
     ports.close_sse();
 }
 
+/// A provider without a live stream: one HTTP answer, piped or whole.
+async fn http_fallback(ports: Ports, scope: TurnScope, messages: Value) -> Response {
+    // Tool events and a stop reach the piped reply through this inbox.
+    let (inbox, received) = unbounded_channel();
+    lock(&ports.live).inbox = Some(inbox);
+    let answered = api::run_http_fallback(&ports, &scope, &messages).await;
+    let (row, http) = {
+        let mut live = lock(&ports.live);
+        (live.gateway.take(), live.http.take())
+    };
+    match (answered, row, http) {
+        (Err(failed), ..) => respond(failed.answer()),
+        (Ok(_), Some(row), Some(http)) => sse_response(gateway::fallback_pipe(ports, scope, row, http, received)),
+        (Ok(reply), ..) => respond(reply),
+    }
+}
+
 fn stream_input(ports: &Ports, scope: &TurnScope) -> api::TurnInput {
     api::TurnInput {
         session_key: scope.session_key.clone(),
@@ -307,9 +326,9 @@ fn stream_input(ports: &Ports, scope: &TurnScope) -> api::TurnInput {
         idempotency_key: scope.idempotency_key.clone().map_or(Value::Null, Value::String),
         sent_epoch: None,
         has_browser_service: false,
-        has_hooks: false,
+        has_hooks: ports.app.services.find::<topics_server_shared::services::lifecycle_hooks::LifecycleHooks>().is_some(),
         native_child_chat: scope.native_child_chat,
-        checkpoint_mark: None,
+        checkpoint_mark: scope.turn_checkpoint_mark.as_ref().map(|(project, label)| json!({ "projectPath": project, "label": label })),
         workspace_dir: topics_server_core::dirs::home().to_string_lossy().into_owned(),
     }
 }

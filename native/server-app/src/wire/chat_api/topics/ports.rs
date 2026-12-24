@@ -2,7 +2,8 @@
 
 use crate::wire::chat::git::Changes;
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use axum::http::{HeaderMap, HeaderName, HeaderValue};
 
@@ -25,6 +26,20 @@ use topics_server_chat_around::project_ref::{self, ProjectRefCandidate};
 use topics_server_chat_around::utils::{self, store, topics as topic_rows};
 use topics_server_chat_around::waiting_ask;
 use topics_server_core::js::iso_time;
+use topics_server_attention::api::{topic_subject, AttentionStore};
+use topics_server_browser::{BrowserEngine, ChromiumEngine};
+use topics_server_chat::api::PermissionBridge;
+use topics_server_chat::external::topic_browser_teardown;
+use topics_server_chat::resume::permission_bridge::PERMISSION_TTL_MS;
+use topics_server_claude_code::api::SessionTracker;
+use topics_server_claude_code::session::tracker::Tracker;
+use topics_server_files::paths;
+use topics_server_providers::registry::Registry;
+use topics_server_providers::Provider;
+use topics_server_shared::services::retirement;
+use topics_server_terminals::api::TerminalsHandle;
+use topics_server_worktrees::cleanup::{worktree_roots_for, Mode};
+use topics_server_worktrees::lifecycle::{self as checkouts, read_owner_marker, WorktreeManager};
 use topics_server_core::rusqlite::{self, params, Connection, OptionalExtension};
 use topics_server_prompt::thread::Author;
 use topics_server_shared::server::ask_user_bridge::AskUserBridge;
@@ -33,18 +48,25 @@ use topics_server_shared::services::app_settings;
 use topics_server_shared::shared::lean_tool_call;
 
 use super::host::{Codec, Host};
+use super::{respawn, slash};
 use crate::wire::chat_around::person::Person;
+use crate::wire::review::ChatWiring;
+use crate::App;
 
 fn project_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<ProjectRow> {
     let text = |name: &str| r.get::<_, Option<String>>(name).map(Option::unwrap_or_default);
     Ok(ProjectRow { id: text("id")?, name: text("name")?, slug: text("slug")?, path: text("path")?, archived: r.get::<_, Option<i64>>("archived")?.unwrap_or(0) != 0 })
 }
 
-/// A row as the object the API answers: the columns in camel case.
+fn worktrees_of(host: &Host) -> checkouts::WorktreeStore {
+    checkouts::WorktreeStore::new(host.ctx.db.clone(), tokio::runtime::Handle::current())
+}
+
 fn changes(host: &Host) -> Changes {
     Changes::new(host.app.clone())
 }
 
+/// A row as the object the API answers: the columns in camel case.
 fn camel_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
     use rusqlite::types::ValueRef;
     let mut out = Map::new();
@@ -126,7 +148,8 @@ impl DefaultsHost for Defaults<'_> {
         self.0.read(|db| Ok(app_settings::get_app_settings(db).task_subagent_model))?
     }
     fn write_project_defaults(&self, _project_id: &str, _defaults: &SessionDefaults) -> Result<(), String> {
-        Err("not wired: server-projects::write_project_defaults".into())
+        // Only the settings of a project write them (`server-projects`); a new chat never does.
+        Err("the creation of a chat writes no project defaults".into())
     }
 }
 
@@ -155,11 +178,11 @@ impl ArchiveHost for &Host {
     fn restore_in_ui_state(&self, topic_id: &str) {
         ui_state::restore_topic_in_ui_state(&Ports(self), topic_id);
     }
-    fn park_claude_session(&self, _session_key: &str) {
-        self.skipped("server-claude-code::park_session");
+    fn park_claude_session(&self, session_key: &str) {
+        Ports(self).park_topic_session(session_key);
     }
-    fn stop_processes(&self, _topic_id: &str) {
-        self.skipped("server-terminals::stop_topic_processes");
+    fn stop_processes(&self, topic_id: &str) {
+        Ports(self).stop_topic_processes(topic_id);
     }
     fn record_retirement(&self, topic_id: &str, at: &str) {
         Ports(self).record_retirement(topic_id, at, "archive");
@@ -178,14 +201,36 @@ impl ArchiveHost for &Host {
     }
 }
 
-/// The live terminals are in the memory of their area. An id the table does not
-/// know has none; one it knows cannot be answered here.
-pub(in crate::wire::chat_api) fn stored_terminal(host: &Host, id: &str) -> Option<Value> {
-    let known = host.read(|db| db.query_row("SELECT 1 FROM terminal_sessions WHERE id = ?", [id], |_| Ok(())).optional()).flatten();
-    if known.is_some() {
-        host.not_wired("server-terminals::terminal_session");
+/// A live terminal tab (`getTerminalSessionById`).
+fn stored_terminal(host: &Host, id: &str) -> Option<Value> {
+    let Some(terminals) = host.app.services.find::<TerminalsHandle>() else {
+        // An id the table does not know has no terminal whoever answers.
+        let known = host.read(|db| db.query_row("SELECT 1 FROM terminal_sessions WHERE id = ?", [id], |_| Ok(())).optional()).flatten();
+        if known.is_some() {
+            host.not_wired("server-terminals::TerminalsHandle");
+        }
+        return None;
+    };
+    let found = terminals.0.get(id)?;
+    Some(json!({
+        "id": found.id, "name": found.name, "cwd": found.cwd, "sessionType": found.session_type,
+        "topicId": found.topic_id, "claudeSessionId": found.claude_session_id,
+    }))
+}
+
+/// The engine of a chat (`resolveProvider`). `None` for a chat routed through
+/// Topics, whose rules are not asked from here, and when there is none.
+pub(in crate::wire::chat_api) fn provider_for(app: &App, topic: Option<&Value>) -> Option<Arc<dyn Provider>> {
+    if topic.is_some_and(|t| t["topicsRouting"] == true) {
+        return None;
     }
-    None
+    let registry = app.services.find::<Registry>()?;
+    let name = topic.and_then(|t| t["provider"].as_str()).filter(|p| !p.is_empty());
+    match name.map(|p| if p == "claude-code-team" { "claude-code" } else { p }) {
+        Some(name) => registry.get(Some(name)),
+        None => registry.default_provider(),
+    }
+    .ok()
 }
 
 fn header_map(req: &topics::Request) -> HeaderMap {
@@ -350,8 +395,23 @@ impl TopicsPorts for Ports<'_> {
             })
             .ok_or_else(|| "ui_state not written".to_string())
     }
-    fn purge_topic_browser_state(&self, _topic_id: &str) {
-        self.0.skipped("server-browser::purge_topic_browser_state");
+    fn purge_topic_browser_state(&self, topic_id: &str) {
+        let ids = vec![topic_id.to_string()];
+        let app = self.0.app.clone();
+        let runtime = tokio::runtime::Handle::current();
+        self.0.write(move |db| {
+            let engine = app.services.find::<ChromiumEngine>();
+            let destroy = |context: &str| match &engine {
+                Some(engine) => {
+                    let (engine, context) = (engine.clone(), context.to_string());
+                    // No such context is the common case, and nothing to say.
+                    runtime.spawn(async move { drop(engine.destroy_context(&context).await) });
+                }
+                None => eprintln!("[topic-browser] context {context} not destroyed: not wired: server-browser::ChromiumEngine"),
+            };
+            topic_browser_teardown::purge_topic_browser_state(db, &ids, &|frame| app.ctx.events.publish(frame), &destroy);
+            Ok(())
+        });
     }
     fn load_unread(&self) -> Value {
         self.0.read(store::load_unread).map(Value::Object).unwrap_or_else(|| json!({}))
@@ -429,11 +489,15 @@ impl TopicsPorts for Ports<'_> {
         let streams = prompt.streams();
         keys.into_iter().filter(|key| streams.is_streaming(key).is_some()).collect()
     }
-    fn pending_input_since(&self, _topic: &Value) -> Option<i64> {
-        None
+    fn pending_input_since(&self, topic: &Value) -> Option<i64> {
+        provider_for(&self.0.app, Some(topic))?.pending_input_since(topic["sessionKey"].as_str()?)
     }
-    fn human_hold_age_ms(&self, _session_key: &str) -> Option<i64> {
-        None
+    /// The longer of the two waits for a person (`humanHoldAgeMs`).
+    fn human_hold_age_ms(&self, session_key: &str) -> Option<i64> {
+        let now = self.now_ms();
+        let asked = self.0.app.services.find::<AskUserBridge>().and_then(|b| b.pending_ask_age_ms(session_key, Some(now)));
+        let permission = self.0.app.services.find::<PermissionBridge>().and_then(|b| b.pending_age_ms(session_key, now));
+        asked.max(permission.filter(|age| *age < PERMISSION_TTL_MS))
     }
     fn latest_row_body(&self, db: &Connection, session_key: &str) -> Option<(Option<String>, Option<String>)> {
         let sql = "SELECT tool_calls, blocks FROM messages WHERE session_key = ? ORDER BY sort_order DESC LIMIT 1";
@@ -447,7 +511,8 @@ impl TopicsPorts for Ports<'_> {
         sessions
     }
     fn command_services(&self) -> Value {
-        self.0.skipped("server-terminals::command_services");
+        // The listen addresses its watcher found are not public.
+        self.0.skipped("server-fleet::command_services");
         json!([])
     }
     fn is_side_question_topic(&self, id: &str) -> bool {
@@ -464,7 +529,7 @@ impl TopicsPorts for Ports<'_> {
     }
     fn declared_provider_name(&self, name: Option<&str>, with_default: bool) -> Option<String> {
         let default = if with_default {
-            let found = self.0.app.services.find::<topics_server_providers::registry::Registry>();
+            let found = self.0.app.services.find::<Registry>();
             if found.is_none() && name.is_none() {
                 self.0.skipped("server-providers::default_provider");
             }
@@ -514,8 +579,8 @@ impl TopicsPorts for Ports<'_> {
             }
         });
     }
-    fn respawn_after_config_change(&self, _topic: &Value, _autonomy_before: &Value, _model_before: &Value, _effort_changed: bool) {
-        self.0.skipped("server-claude-code::respawn_after_config_change");
+    fn respawn_after_config_change(&self, topic: &Value, autonomy_before: &Value, model_before: &Value, effort_changed: bool) {
+        respawn::after_config_change(self.0, topic, autonomy_before, model_before, effort_changed);
     }
 
     fn is_interface_request(&self, req: &topics::Request) -> bool {
@@ -592,30 +657,58 @@ impl TopicsPorts for Ports<'_> {
     fn worktree_names(&self, project_id: &str) -> Vec<String> {
         self.0.read(|db| db.prepare("SELECT name FROM worktrees WHERE project_id = ?")?.query_map([project_id], |r| r.get(0))?.collect()).unwrap_or_default()
     }
-    fn create_worktree(&self, _row: NewWorktree) -> String {
-        self.0.not_wired("server-worktrees::create_worktree");
-        String::new()
-    }
-    fn set_worktree_ready(&self, _id: &str) {
-        self.0.not_wired("server-worktrees::set_worktree_ready");
-    }
-    fn owner_marker(&self, _abs_path: &str) -> Option<OwnerMarker> {
-        self.0.skipped("server-worktrees::owner_marker");
-        None
-    }
-    fn is_inside_worktree_root(&self, _abs_path: &str) -> bool {
-        self.0.skipped("server-worktrees::is_inside_worktree_root");
-        false
-    }
-    fn worktree_roots_for(&self, topic_paths: &[String], _known: &[String]) -> Value {
-        if topic_paths.iter().any(|p| p.contains("worktree")) {
-            self.0.skipped("server-worktrees::worktree_roots_for");
+    /// A checkout somebody else made: the row only says where it is.
+    fn create_worktree(&self, row: NewWorktree) -> String {
+        let new = checkouts::NewWorktree {
+            project_id: row.project_id,
+            name: row.name,
+            base_ref: row.branch.clone(),
+            branch_name: row.branch,
+            mode: Mode::Reuse,
+            abs_path: row.abs_path,
+            source: Some(row.source),
+            session_ref: row.session_ref.flatten(),
+        };
+        match worktrees_of(self.0).create(new) {
+            Ok(made) => made.id,
+            Err(error) => {
+                self.0.fail(error);
+                String::new()
+            }
         }
-        json!({})
     }
-    fn restore_archived_worktree(&self, _id: &str) -> Result<(), String> {
-        self.0.not_wired("server-worktrees::restore_archived_worktree");
-        Err("not wired: server-worktrees::restore_archived_worktree".into())
+    fn set_worktree_ready(&self, id: &str) {
+        let patch = checkouts::WorktreePatch { status: Some("ready"), ..Default::default() };
+        if let Err(error) = worktrees_of(self.0).update(id, patch) {
+            self.0.fail(error);
+        }
+    }
+    fn owner_marker(&self, abs_path: &str) -> Option<OwnerMarker> {
+        let marker = read_owner_marker(Path::new(abs_path))?;
+        let session = marker.session.and_then(|s| s.transcript.or(Some(s.id)));
+        Some(OwnerMarker { creator: marker.creator.unwrap_or_default(), session_ref: session })
+    }
+    fn is_inside_worktree_root(&self, abs_path: &str) -> bool {
+        let Some(env) = self.0.app.services.find::<topics_server_projects::Env>() else {
+            // In doubt a folder nobody registered is not adopted.
+            self.0.not_wired("server-projects::Env");
+            return true;
+        };
+        let root = self.0.read(|db| Ok(topics_server_projects::worktree_root(&env, db)));
+        root.is_none_or(|root| paths::is_inside(Path::new(abs_path), Path::new(&root)))
+    }
+    fn worktree_roots_for(&self, topic_paths: &[String], known: &[String]) -> Value {
+        json!(worktree_roots_for(topic_paths, &known.iter().cloned().collect()))
+    }
+    /// The manager brings a checkout back; nobody builds one in this process yet.
+    fn restore_archived_worktree(&self, id: &str) -> Result<(), String> {
+        match self.0.app.services.find::<WorktreeManager>() {
+            Some(manager) => manager.restore_archived(id).map_err(|e| e.to_string()),
+            None => {
+                self.0.not_wired("server-worktrees::WorktreeManager");
+                Err("not wired: server-worktrees::WorktreeManager".into())
+            }
+        }
     }
     fn list_topic_in_project(&self, topic: &mut Value, gesture: bool) -> bool {
         // `listForProjectGesture` / `listIfOnlyProjectChat` (`server/lib/project-listing.ts`).
@@ -647,31 +740,72 @@ impl TopicsPorts for Ports<'_> {
             self.0.broadcast(frame);
         }
     }
-    fn move_terminal_pane_to_project(&self, _terminal: &Value, _project: &str) -> (String, String) {
-        self.0.not_wired("server-terminals::move_pane_to_project");
-        (String::new(), String::new())
+    fn move_terminal_pane_to_project(&self, terminal: &Value, project: &str) -> (String, String) {
+        let text = |name: &str| terminal[name].as_str().unwrap_or_default().to_string();
+        let (id, name, project, now) = (text("id"), text("name"), project.to_string(), self.now_ms());
+        let moved = self.0.write(move |db| {
+            let mut frames = Vec::new();
+            let moved = relocate_pane::move_terminal_pane_to_project(db, &PaneKeys, &mut |frame| frames.push(frame), &id, Some(&name), &project, now);
+            Ok(moved.map(|keys| (keys, frames)).map_err(|e| e.to_string()))
+        });
+        match moved {
+            Some(Ok((keys, frames))) => {
+                for frame in frames {
+                    self.0.broadcast(frame);
+                }
+                keys
+            }
+            Some(Err(error)) => {
+                self.0.fail(error);
+                (String::new(), String::new())
+            }
+            None => (String::new(), String::new()),
+        }
     }
     fn terminal_session(&self, id: &str) -> Option<Value> {
         stored_terminal(self.0, id)
     }
 
-    fn drop_turn_checkpoints(&self, _project: &str, _session_key: &str) {
-        self.0.skipped("server-projects::drop_turn_checkpoints");
+    /// Fire and forget, as in Bun: a ref that stays does not fail an archive.
+    fn drop_turn_checkpoints(&self, project: &str, session_key: &str) {
+        let (project, session) = (project.to_string(), session_key.to_string());
+        std::thread::spawn(move || topics_server_projects::drop_turn_checkpoints(&project, &session));
     }
-    fn stop_topic_processes(&self, _topic_id: &str) {
-        self.0.skipped("server-terminals::stop_topic_processes");
+    /// The commands and the preview of the chat (`stopTopicProcessesAndPreview`).
+    fn stop_topic_processes(&self, topic_id: &str) {
+        match self.0.app.services.find::<ChatWiring>() {
+            Some(chats) => chats.stop_topic_processes_and_preview(topic_id),
+            None => self.0.skipped("server-review::ChatPreviewWiring"),
+        }
     }
-    fn park_topic_session(&self, _session_key: &str) {
-        self.0.skipped("server-claude-code::park_session");
+    /// `parkTopicSession`: the tracked session goes dormant, no process is touched.
+    fn park_topic_session(&self, session_key: &str) {
+        let Some(tracker) = self.0.app.services.find::<Tracker>() else { return self.0.skipped("server-claude-code::Tracker") };
+        if let Some(state) = SessionTracker::get_session_by_key(&*tracker, session_key).filter(|s| !s.claude_session_id.is_empty()) {
+            SessionTracker::note_dormant(&*tracker, &state.claude_session_id, None);
+        }
     }
-    fn record_retirement(&self, _topic_id: &str, _at: &str, _why: &str) {
-        self.0.skipped("server-attention::record_retirement");
+    fn record_retirement(&self, topic_id: &str, at: &str, why: &str) {
+        let (topic, at, why) = (topic_id.to_string(), at.to_string(), why.to_string());
+        self.0.write(move |db| {
+            if let Err(error) = retirement::record_retirement(db, "topic", &topic, Some(&at), Some(&why)) {
+                eprintln!("[retirement] {topic}: {error}");
+            }
+            Ok(())
+        });
     }
-    fn clear_retirement(&self, _topic_id: &str) {
-        self.0.skipped("server-attention::clear_retirement");
+    fn clear_retirement(&self, topic_id: &str) {
+        let topic = topic_id.to_string();
+        self.0.write(move |db| {
+            if let Err(error) = retirement::clear_retirement(db, "topic", &topic) {
+                eprintln!("[retirement] {topic}: {error}");
+            }
+            Ok(())
+        });
     }
-    fn set_topic_closed(&self, _topic_id: &str, _closed: bool) {
-        self.0.skipped("server-attention::set_closed");
+    fn set_topic_closed(&self, topic_id: &str, closed: bool) {
+        let Some(store) = self.0.app.services.find::<Mutex<AttentionStore>>() else { return self.0.skipped("server-attention::AttentionStore") };
+        store.lock().unwrap_or_else(PoisonError::into_inner).set_closed(&topic_subject(topic_id), Some(closed), None, None);
     }
 
     fn parse_transcript_facts(&self, text: &str) -> TranscriptFacts {
@@ -722,9 +856,8 @@ impl TopicsPorts for Ports<'_> {
         let found = slash_command_source::read_slash_command_source(name, &home, cwd, None)?;
         serde_json::to_value(found).ok()
     }
-    fn slash_menu_entries(&self, _provider: Option<&str>, _session_key: Option<&str>, _project_path: Option<&str>, _cwd: &str) -> Value {
-        self.0.not_wired("server-terminals::slash_menu_host");
-        json!([])
+    fn slash_menu_entries(&self, provider: Option<&str>, session_key: Option<&str>, project_path: Option<&str>, cwd: &str) -> Value {
+        slash::entries(provider, session_key, project_path, cwd, self.0.ctx.home.to_string_lossy().into_owned())
     }
     fn task_for_topic(&self, topic_id: &str) -> Option<Value> {
         self.0.read(|db| db.query_row("SELECT * FROM tasks WHERE assigned_topic_id = ? LIMIT 1", [topic_id], camel_row).optional())?
@@ -750,8 +883,10 @@ impl TopicsPorts for Ports<'_> {
     fn can_start_chat_preview(&self) -> bool {
         true
     }
-    fn start_chat_preview(&self, _topic_id: &str) {
-        self.0.not_wired("server-review::start_chat_preview");
+    fn start_chat_preview(&self, topic_id: &str) {
+        let Some(chats) = self.0.app.services.find::<ChatWiring>() else { return self.0.not_wired("server-review::ChatPreviewWiring") };
+        let topic = topic_id.to_string();
+        tokio::runtime::Handle::current().spawn(async move { chats.ensure_chat_preview(&topic).await });
     }
 }
 
