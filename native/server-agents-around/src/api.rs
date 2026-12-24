@@ -2,31 +2,12 @@
 //! this file keeps the surface.
 #![allow(unused_variables)]
 
-use serde_json::Value;
-
 // --- agents: sub-agents, provider blocks, wakes ------------------------------
 
-pub struct SubagentLaunch {
-    pub model: Option<String>,
-    pub model_source: &'static str,
-    pub model_note: Option<String>,
-    pub agent: Option<String>,
-    pub effort: Option<String>,
-    pub effort_source: &'static str,
-    pub args: Vec<String>,
-}
-pub struct WakeEntry {
-    pub at: f64,
-    pub urgent: bool,
-}
-pub struct WakeWindows {
-    pub urgent_ms: f64,
-    pub quiet_ms: f64,
-    pub max_ms: f64,
-}
-pub fn resolve_subagent_launch(input: &Value) -> SubagentLaunch { unimplemented!() }
-pub fn wake_deadline(entries: &[WakeEntry], windows: &WakeWindows) -> Option<f64> { unimplemented!() }
-pub fn format_sub_agent_exit_message(info: &Value, language: &str) -> String { unimplemented!() }
+pub use crate::agents::subagent_exit::{format_sub_agent_exit_message, ReportLanguage};
+pub use crate::agents::subagent_launch::{resolve_subagent_launch, AgentProfile, LaunchInput, SubagentLaunch};
+pub use crate::agents::wake_breaker::NodeBreakers;
+pub use crate::agents::wake_window::{wake_deadline, WakeEntry, WakeWindows};
 
 // --- terminals: live terminals ----------------------------------------------
 
