@@ -329,7 +329,8 @@ impl MergeMessages for LandingHost {
     }
 }
 
-impl QueueDoor for LandingHost {
+impl LandingHost {
+    /// `owner/name` of the checkout's origin.
     fn repo(&self, cwd: &str) -> Answer<Got<String>> {
         let out = self.runner.git(cwd, &["remote", "get-url", "origin"], timeouts::QUERY);
         if out.code != 0 {
@@ -337,8 +338,11 @@ impl QueueDoor for LandingHost {
         }
         Ok(repo_from_remote(out.stdout.trim()).ok_or_else(|| "origin is not a GitHub repository".to_string()))
     }
+}
+
+impl QueueDoor for LandingHost {
     /// `None`: this port cannot re-enqueue.
-    fn requeue_state(&self, _cwd: &str, _repo: &str, _pr: u64) -> Answer<Option<Got<RequeueFacts>>> {
+    fn requeue_state(&self, _cwd: &str, _pr: u64) -> Answer<Option<Got<RequeueFacts>>> {
         Ok(None)
     }
     fn enqueue(&self, _cwd: &str, _id: &str, _head: &str) -> Answer<Got<String>> {
@@ -348,7 +352,7 @@ impl QueueDoor for LandingHost {
         refuse("server-landing::decide_ejection (merge_queue_hold would read an ejected pull request as free)")
     }
     fn merged_of(&self, cwd: &str, branch: &str) -> Answer<Got<Vec<QueuedPullRequest>>> {
-        let slug = match QueueDoor::repo(self, cwd)? {
+        let slug = match self.repo(cwd)? {
             Ok(slug) => slug,
             Err(why) => return Ok(Err(why)),
         };
@@ -575,7 +579,7 @@ impl LandingDesk {
     /// Is `main` of the card's repository behind GitHub's merge queue.
     pub(crate) fn merge_queue_mode(&self, task_id: &str) -> QueueMode {
         let Some(found) = self.delivery_ref(task_id) else { return QueueMode::Unknown };
-        match QueueDoor::repo(&self.host, &found.repo_path) {
+        match self.host.repo(&found.repo_path) {
             Ok(Ok(repo)) => self.merge_queue.fresh_mode(&found.repo_path, &repo),
             _ => QueueMode::Unknown,
         }
