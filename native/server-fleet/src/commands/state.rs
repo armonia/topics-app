@@ -102,6 +102,11 @@ pub struct ShellMeta {
     pub session_key: String,
     pub topic_id: Option<String>,
     pub stopped: Option<bool>,
+    /// The CLI the shell was last seen under.
+    pub owner_pid: Option<u32>,
+    pub resolve_attempts: u32,
+    /// pid to start time of what runs under the shell, while it lives.
+    pub tree: HashMap<u32, String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
