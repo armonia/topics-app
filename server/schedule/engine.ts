@@ -148,7 +148,9 @@ export function createScheduleEngine(db: Database, options: EngineOptions) {
       return null;
     }
     try {
-      const result = executor.start(job, { ...run, status: "starting" }, at);
+      // The action is written on the run: whoever rewrites the job later does not change a round already started.
+      db.prepare("UPDATE scheduled_job_runs SET action_json = ? WHERE id = ?").run(JSON.stringify(job.action), run.id);
+      const result = executor.start(job, { ...run, status: "starting", action: job.action }, at);
       if (result.status === "ok") {
         db.prepare("UPDATE scheduled_job_runs SET status = 'ok', finished_at = ?, task_id = ?, process_ref = ? WHERE id = ?")
           .run(at.toISOString(), result.taskId ?? null, result.processRef ?? null, run.id);

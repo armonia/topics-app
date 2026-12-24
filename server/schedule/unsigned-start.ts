@@ -11,9 +11,10 @@
  */
 import type { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
-import { basename } from "node:path";
+import { realpathSync } from "node:fs";
+import { basename, resolve } from "node:path";
 import { PRODUCTION_CHECKOUT_ROOT } from "../lib/live-checkout-branch-guard";
-import { isPermissionPolicy, permissionRulesForPath, policyLooseness, projectDefaultPolicy, type PermissionPolicy } from "../lib/permission-policy";
+import { effectivePolicyForTopic, globalPermissionPolicy, isPermissionPolicy, permissionRulesForPath, policyLooseness, projectDefaultPolicy, projectForPath, type PermissionPolicy } from "../lib/permission-policy";
 import { fixedRefusal, reviewPermission, RUN_COMMAND_TOOL, type ReviewVerdict } from "../lib/permission-reviewer";
 import { normalizeCommandAction } from "./command-spec";
 import type { CommandJobAction, JobAction } from "./store";
@@ -55,24 +56,42 @@ export const startRecord = ({ policy, digest }: StartVerdict): string => JSON.st
 const mostStrict = (policies: readonly PermissionPolicy[]): PermissionPolicy =>
   policies.reduce((a, b) => (policyLooseness(b) < policyLooseness(a) ? b : a));
 
-/** The policy of the places the job touches: its project and the folder it names, whichever holds more control. */
-function placePolicy(db: Database, { action, projectPath }: StartSubject): PermissionPolicy {
-  const cwd = action.kind === "command" ? action.cwd : null;
-  return mostStrict([projectPath, cwd ?? projectPath].map((path) => projectDefaultPolicy(db, path)));
+const realPath = (path: string): string => { try { return realpathSync(path); } catch { return resolve(path); } };
+
+/**
+ * Every spelling a folder has among the projects: as named, with `..` and links followed, and under each project
+ * whose own path leads to the same place. Only those some project owns; the path itself when none does.
+ */
+function spellingsOf(db: Database, path: string): string[] {
+  const real = realPath(path);
+  let projects: Array<{ path: string }> = [];
+  try { projects = db.query("SELECT path FROM projects WHERE archived = 0").all() as Array<{ path: string }>; } catch { /* no projects table: only the default counts */ }
+  const under = projects.flatMap((project) => {
+    const base = realPath(project.path);
+    return real === base || real.startsWith(`${base}/`) ? [project.path.replace(/\/+$/, "") + real.slice(base.length)] : [];
+  });
+  const owned = [...new Set([resolve(path), real, ...under])].filter((spelling) => projectForPath(db, spelling) !== null);
+  return owned.length ? owned : [real];
 }
+
+/** The folders the job touches: its project and the one it names. */
+const placesOf = (db: Database, { action, projectPath }: StartSubject): string[] =>
+  [projectPath, action.kind === "command" ? action.cwd : null].flatMap((path) => (path ? spellingsOf(db, path) : []));
+
+/** The policy of those places, whichever holds more control. */
+const placePolicy = (db: Database, subject: StartSubject): PermissionPolicy => {
+  const places = placesOf(db, subject);
+  return places.length ? mostStrict(places.map((path) => projectDefaultPolicy(db, path))) : globalPermissionPolicy(db);
+};
 
 const quoted = (word: string): string => (/^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`);
 const SHELL = /^(ba|z|da|k)?sh$/;
 
-/** The job as the shell lines the rules read: the command with its variables, then what a shell gets from `-c` or from stdin. */
+/** The job as the shell lines the rules read: the command with its variables, then what a shell gets on its stdin. */
 function linesOf(action: CommandJobAction): string[] {
   const { argv, env, stdin } = action;
   const lines = [[...Object.entries(env ?? {}).map(([name, value]) => `${name}=${quoted(value)}`), ...argv.map(quoted)].join(" ")];
-  const shell = argv.findIndex((word) => SHELL.test(basename(word)));
-  if (shell === -1) return lines;
-  const inline = argv.findIndex((word, at) => at > shell && /^-[a-z]*c[a-z]*$/i.test(word));
-  if (inline !== -1 && argv[inline + 1]) lines.push(argv[inline + 1]!);
-  if (stdin) lines.push(stdin);
+  if (stdin && argv.some((word) => SHELL.test(basename(word)))) lines.push(stdin);
   return lines;
 }
 
@@ -104,7 +123,7 @@ export async function judgeUnsignedStart(db: Database, subject: StartSubject, au
     input: { command: linesOf(action)[0], ...(action.stdin ? { stdin: action.stdin } : {}) },
     cwd,
     scope: { productionRoot: options.productionRoot ?? PRODUCTION_CHECKOUT_ROOT },
-    projectRules: [...new Set([permissionRulesForPath(db, projectPath), permissionRulesForPath(db, cwd)])].filter(Boolean).join("\n"),
+    projectRules: [...new Set(placesOf(db, subject).map((path) => permissionRulesForPath(db, path)))].filter(Boolean).join("\n"),
     // Text on stdin is no part of the line a closed list of reads can vouch for.
     newShellIn: cwd === projectPath && !action.stdin ? "agent-folder" : "elsewhere",
   }, options.reviewAsk ? { ask: options.reviewAsk } : {});
@@ -125,6 +144,15 @@ export function commandStartRefusal(db: Database, unsignedStart: string | null, 
   if (!policy || digest !== digestOf(subject)) return "Not started: the command changed without the person's signature and nobody judged it.";
   if (policyLooseness(placePolicy(db, subject)) < policyLooseness(policy)) return "Not started: the permission policy is stricter than when the job was switched on. The person can switch it on again.";
   return fixedRefusalOf(subject.action, cwd, policy, productionRoot);
+}
+
+/** Is this chat looser than the judgement its job starts under? Then the turn needs a chat of its own (PERMPOL-08). */
+export function chatIsLooser(db: Database, unsignedStart: string | null, sessionKey: string): boolean {
+  if (unsignedStart === null) return false;
+  try {
+    const row = db.query("SELECT permission_policy, project_path FROM topics WHERE session_key = ?").get(sessionKey) as { permission_policy: string | null; project_path: string | null } | null;
+    return !!row && policyLooseness(effectivePolicyForTopic(db, row)) > policyLooseness(readRecord(unsignedStart).policy ?? "ask");
+  } catch { return true; }
 }
 
 /** What the chat of an agent job started without the person is pinned to, or null when its own place is already as strict. */

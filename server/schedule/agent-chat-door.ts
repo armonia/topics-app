@@ -21,6 +21,7 @@ import { internalAbortRequest } from "../lib/abort-cause";
 import { resendChainOf } from "../lib/resend-count";
 import { FINESTRA_RIPRESA_MS, MAX_RESUME_ATTEMPTS, sessionHasOpenQuestion } from "../lib/ripresa-boot";
 import type { AgentChatDoor } from "./agent-action";
+import { chatIsLooser } from "./unsigned-start";
 
 export interface AgentChatDoorDeps {
   db: Database;
@@ -101,6 +102,7 @@ export function createAgentChatDoor(deps: AgentChatDoorDeps): AgentChatDoor {
       const agentId = (job.action as { agentId?: string }).agentId;
       return deps.createChat({ name: job.name, projectId: job.projectId, unsignedStart: job.unsignedStart, ...(agentId ? { agentId } : {}) });
     },
+    tooLoose: (sessionKey, job) => chatIsLooser(db, job.unsignedStart, sessionKey),
     turnOpen: (sessionKey) => deps.turnLive(sessionKey) || cutAwaitingResume(sessionKey),
     sent: (sessionKey, clientMessageId) => !!userRowOf(sessionKey, clientMessageId),
     finalText(sessionKey, clientMessageId) {

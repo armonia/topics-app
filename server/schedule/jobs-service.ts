@@ -6,6 +6,7 @@
  * changing or postponing a recurring job never changes its kind, and nothing
  * here archives a recurring job on its own. A job leaves only through `remove`.
  */
+import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { listWouldRun } from "./shadow";
 import type { Database } from "bun:sqlite";
@@ -67,12 +68,15 @@ export interface CreateInput {
  */
 export interface CreateCaller { signed: boolean; start?: StartVerdict }
 export type UpdateInput = Omit<CreateInput, "id" | "createdBy">;
+export interface PostponeInput { until?: unknown; minutes?: unknown }
 
 export interface ScheduledJobView {
   id: string; name: string; projectId: string | null; schedule: JobSchedule; action: JobAction; deliver: unknown;
   policy: JobPolicy; enabled: boolean; shadow: boolean; nextRunAt: string | null; createdBy: string; createdAt: string; updatedAt: string;
   /** Never switched on since it was made, and only the person can do it: the view lists these first (SCHED-15). */
   waitsForSwitchOn: boolean;
+  /** Names what the job says now (name, action, schedule, project, delivery): who switches it on sends it back, so the signature covers it. */
+  contentDigest: string;
   lastRun: RunView | null;
 }
 export interface RunView {
@@ -138,6 +142,7 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
       deliver: row.deliver_json ? JSON.parse(row.deliver_json) : null, policy: job.policy, enabled: job.enabled, shadow: job.shadow,
       nextRunAt: row.next_run_at, createdBy: row.created_by, createdAt: row.created_at, updatedAt: row.updated_at,
       lastRun: last ? runView(last) : null,
+      contentDigest: createHash("sha256").update(JSON.stringify([row.name, row.action_json, row.schedule_json, row.project_id, row.deliver_json])).digest("hex"),
       waitsForSwitchOn: !job.shadow && (row.awaiting_owner === 1 || bornOff),
     };
   }
@@ -194,6 +199,12 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
 
   const placed = (action: JobAction, projectId: string | null): StartSubject => ({ action, projectId, projectPath: projectId ? options.projectPath(projectId) : null });
 
+  /** Does this change turn the job on: `enabled:true`, or taking a job that is on out of shadow mode, where it only recorded? */
+  function switchesOn(id: string, input: UpdateInput): boolean {
+    const current = parseJob(live(id));
+    return input.enabled === true || (current.shadow && input.shadow === false && (input.enabled ?? current.enabled) === true);
+  }
+
   /** What a request without the signature would start, or null when it starts nothing new: `create` without an id, a change with one. */
   function startWithoutPerson(input: UpdateInput, id?: string): StartSubject | null {
     const row = id === undefined ? null : live(id);
@@ -202,12 +213,40 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
     if (enabled !== true || current?.action.kind === "card") return null;
     const action = current && input.action === undefined ? current.action : parseAction(input.action);
     const projectId = current && input.projectId === undefined ? current.projectId : projectOf(input.projectId);
-    if (current?.enabled && isDeepStrictEqual([action, projectId], [current.action, current.projectId])) return null;
+    const schedule = current && input.schedule !== undefined ? parseSchedule(input.schedule, false) : current?.schedule;
+    // Running at another time, or for real after a trial, is a start too.
+    if (current?.enabled && !(current.shadow && input.shadow === false)
+      && isDeepStrictEqual([action, projectId, schedule], [current.action, current.projectId, current.schedule])) return null;
     return placed(action, projectId);
   }
 
+  /** The instant a postponed occurrence moves to, or why it cannot. */
+  function postponedTo(id: string, input: PostponeInput): Date {
+    const job = parseJob(live(id));
+    if (!job.enabled || !job.nextRunAt) throw new JobsError("Only a job that is waiting for its next occurrence can be postponed.", 409);
+    let until: Date;
+    if (typeof input.minutes === "number" && Number.isFinite(input.minutes) && input.minutes > 0) until = new Date(job.nextRunAt.getTime() + input.minutes * 60_000);
+    else if (typeof input.until === "string" && !Number.isNaN(Date.parse(input.until))) until = new Date(input.until);
+    else throw new JobsError("Say `minutes` or `until`.");
+    if (until.getTime() <= now().getTime()) throw new JobsError("The new time is in the past.");
+    if (until.getTime() <= job.nextRunAt.getTime()) throw new JobsError("A postponed occurrence moves later, not earlier.");
+    if (job.schedule.kind !== "at") {
+      const following = nextOccurrence(job.schedule, job.nextRunAt, resolveLocal);
+      if (following && until.getTime() > following.getTime()) throw new JobsError("An occurrence cannot be postponed past the one after it.");
+    }
+    return until;
+  }
+
+  /** What postponing changes in the schedule: the instant of a one-time job; null for a recurring one, whose schedule stays. */
+  function postponement(id: string, input: PostponeInput): UpdateInput | null {
+    const until = postponedTo(id, input);
+    return parseJob(live(id)).schedule.kind === "at" ? { schedule: { kind: "at", at: until.toISOString() } } : null;
+  }
+
   const service = {
+    postponement,
     startWithoutPerson,
+    switchesOn,
 
     list(filter: { projectId?: string } = {}): ScheduledJobView[] {
       const rows = filter.projectId
@@ -292,7 +331,7 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
       const judged = started && verdictAllows(caller.start, started) ? caller.start : null;
       const revokeApproval = caller.revokeApproval === true || (started !== null && !judged);
       const actionChanged = !isDeepStrictEqual([action, projectId], [current.action, current.projectId]);
-      const unsignedStart = caller.signed ? (actionChanged || input.enabled === true ? null : row.unsigned_start)
+      const unsignedStart = caller.signed ? (actionChanged || switchesOn(id, input) ? null : row.unsigned_start)
         : judged && !revokeApproval ? startRecord(judged) : actionChanged ? UNJUDGED_START : row.unsigned_start;
       const enabled = revokeApproval ? false : input.enabled === undefined ? current.enabled : input.enabled;
       if (typeof enabled !== "boolean") throw new JobsError("enabled must be true or false.");
@@ -330,6 +369,8 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
         .run(name, projectId, JSON.stringify(schedule), JSON.stringify(action), deliver, deliverSince, JSON.stringify(policy), enabled ? 1 : 0, awaitingOwner, next, nextZone, at.toISOString(), shadow ? 1 : 0, unsignedStart, id);
       if (handover) db.prepare("INSERT INTO scheduled_job_handovers (job_id, at, actor, reason) VALUES (?, ?, ?, ?)").run(id, at.toISOString(), handoverActor, handoverReason);
       if (current.enabled && !enabled) turnedOff(current);
+      // A round already going, or waiting to be tried again, belongs to what the job was before this rewrite.
+      if (!caller.signed && (actionChanged || deliver !== row.deliver_json)) options.engine.cancelOpenRuns(id, "The job was rewritten without the person's signature.");
       if (revokeApproval) options.onPausedByAgent?.({ id, name });
       return view(read(id)!);
     },
@@ -362,25 +403,17 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
      * Moves the NEXT occurrence only. The schedule, the kind and `enabled` stay
      * as they are, so the job goes on at its usual times afterwards. The new time
      * cannot pass the occurrence after the next: that would skip one.
+     *
+     * A one-time job has nothing but that instant: moving it is a change of its schedule. The route sends it
+     * through its own gates (`postponement`); here it is the person's.
      */
-    postpone(id: string, input: { until?: unknown; minutes?: unknown }): ScheduledJobView {
-      const row = live(id);
-      const job = parseJob(row);
-      if (!job.enabled || !job.nextRunAt) throw new JobsError("Only a job that is waiting for its next occurrence can be postponed.", 409);
-      const at = now();
-      let until: Date;
-      if (typeof input.minutes === "number" && Number.isFinite(input.minutes) && input.minutes > 0) until = new Date(job.nextRunAt.getTime() + input.minutes * 60_000);
-      else if (typeof input.until === "string" && !Number.isNaN(Date.parse(input.until))) until = new Date(input.until);
-      else throw new JobsError("Say `minutes` or `until`.");
-      if (until.getTime() <= at.getTime()) throw new JobsError("The new time is in the past.");
-      if (until.getTime() <= job.nextRunAt.getTime()) throw new JobsError("A postponed occurrence moves later, not earlier.");
-      if (job.schedule.kind !== "at") {
-        const following = nextOccurrence(job.schedule, job.nextRunAt, resolveLocal);
-        if (following && until.getTime() > following.getTime()) throw new JobsError("An occurrence cannot be postponed past the one after it.");
-      }
-      const schedule = job.schedule.kind === "at" ? { kind: "at" as const, at: until.toISOString() } : job.schedule;
-      db.prepare("UPDATE scheduled_jobs SET next_run_at = ?, next_run_zone = ?, schedule_json = ?, updated_at = ? WHERE id = ?")
-        .run(until.toISOString(), zoneUsedBy(schedule, resolveLocal), JSON.stringify(schedule), at.toISOString(), id);
+    postpone(id: string, input: PostponeInput): ScheduledJobView {
+      const moved = postponement(id, input);
+      if (moved) return service.update(id, moved);
+      const until = postponedTo(id, input);
+      const { schedule } = parseJob(live(id));
+      db.prepare("UPDATE scheduled_jobs SET next_run_at = ?, next_run_zone = ?, updated_at = ? WHERE id = ?")
+        .run(until.toISOString(), zoneUsedBy(schedule, resolveLocal), now().toISOString(), id);
       return view(read(id)!);
     },
 
