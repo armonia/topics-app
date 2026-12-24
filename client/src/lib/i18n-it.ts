@@ -2550,6 +2550,8 @@ const IT: Dict = {
   'perf.ptyBridge.reason.notConnected': 'non ancora avviato',
   'perf.ptyBridge.reason.disconnected': 'connessione chiusa',
   'perf.ptyBridge.setting': 'Bridge terminali Rust',
+  'perf.rustFront.setting': 'Server Rust davanti',
+  'perf.rustFront.hint': 'Sperimentale. Un server Rust risponde al posto di Bun, che continua a lavorare dietro. Usa più memoria. Vale dal prossimo avvio del server.',
   'perf.ptyBridge.state': 'Risponde {name}: {reason}. {next}',
   'perf.ptyBridge.since': 'avviato il {date}',
   'perf.ptyBridge.nextStart': 'La modifica vale dal prossimo avvio del bridge.',
