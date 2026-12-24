@@ -82,6 +82,9 @@ describe("the worktree root ledger", () => {
     // A stray file at the day level is not a quarantined folder.
     const dayDir = join(old, "..", "..");
     writeFileSync(join(dayDir, "stray.txt"), "x");
+    // Somebody still works in it: due, and it stays.
+    expect(await purgeQuarantine(root, 7, now, undefined, async (p) => (p === old ? "processo nella cartella: bun" : null))).toBe(0);
+    expect(existsSync(old)).toBe(true);
     expect(await purgeQuarantine(root, 7, now)).toBe(1);
     expect(existsSync(old)).toBe(false);
     expect(existsSync(fresh)).toBe(true);

@@ -1,0 +1,150 @@
+/**
+ * The Topics side of the reconciler's inputs: card rows, git and GitHub turned
+ * into `CardFacts`. READ ONLY, and with no dependency on chat. What cannot be
+ * read is said so (`unknown`), never guessed.
+ */
+import { agentAskInThread, askNeedsPerson } from "../../shared/workflow";
+import { personSpokeSinceReview, scheduledReviewCmd, SCHEDULED_REVIEW_PREFIX } from "./auto-land";
+import { isHeldByBounceCap } from "./tasks/review-bounce";
+import { sameCommit } from "./reconciler/decide";
+import { known, unknown, type CardFacts, type ChecksFact, type Fact, type ReviewFact } from "./reconciler/types";
+import type { FactsPort } from "./reconciler/pass";
+import type { Task, TaskService } from "./tasks";
+
+export interface TopicsFactsDeps {
+  svc: Pick<TaskService, "get" | "list" | "getBoardSettings">;
+  /** Does the board run the scheduled reviewer on deliveries? */
+  reviewRequired(projectId: string): boolean;
+  /** An agent turn or a check round is running on the card; null = cannot tell. */
+  turnAlive(taskId: string): boolean | null;
+  /** Why no new agent can start now; undefined = the gauge is not there to ask. */
+  machineBlock(): string | null | undefined;
+  quotaSpentUntil(): number | null;
+  landPending(taskId: string): boolean;
+  repoOf(task: Task): Promise<string | null>;
+  branchExists(repoPath: string, branch: string): Promise<boolean | null>;
+  onMain(repoPath: string, commit: string): Promise<boolean | null>;
+  /** A read-only git or gh command. */
+  run(argv: string[], cwd: string): Promise<{ code: number; out: string; err: string }>;
+}
+
+type Pr = { state?: string; mergeable?: string; mergeStateStatus?: string; headRefOid?: string };
+
+const NOT_READ = "not read for a card in this state";
+
+async function attempt<T>(read: () => Promise<Fact<T>>): Promise<Fact<T>> {
+  try { return await read(); }
+  catch (err) { return unknown(err instanceof Error ? err.message : String(err)); }
+}
+
+function checksOf(t: Task): ChecksFact {
+  if (t.checksState === "running") return { state: "running", commit: t.deliveryCommit, attempt: 0 };
+  if (t.checksState !== "pass" && t.checksState !== "fail") return { state: "unmeasured", commit: t.checksCommit, attempt: 0 };
+  // The reviewer writes its verdict as a row of the bar: it is read as the review, not as a check.
+  const red = (t.checks ?? []).filter((c) => !c.ok && !(c.cmd ?? "").startsWith(SCHEDULED_REVIEW_PREFIX));
+  const state = t.checksState === "pass" || ((t.checks ?? []).length > 0 && red.length === 0)
+    ? "pass"
+    : red.length > 0 && red.every((c) => c.notMeasured) ? "fail_infra" : "fail";
+  return { state, commit: t.checksCommit, attempt: 0 };
+}
+
+function reviewOf(t: Task): ReviewFact {
+  if (!t.deliveryCommit) return { state: "none", commit: null };
+  const row = (t.checks ?? []).find((c) => c.cmd === scheduledReviewCmd(t.deliveryCommit!));
+  return row ? { state: row.ok ? "pass" : "reject", commit: t.deliveryCommit } : { state: "none", commit: null };
+}
+
+export function createTopicsFacts(deps: TopicsFactsDeps): FactsPort {
+  async function prOf(repo: string, branch: string, commit: string): Promise<CardFacts["pr"]> {
+    const none = known({ state: "none" as const, conflicting: false, behind: false });
+    const origin = await deps.run(["git", "remote", "get-url", "origin"], repo);
+    // No origin, or not on GitHub: there is no pull request to ask about.
+    if (origin.code !== 0) return /no such remote/i.test(origin.err) ? none : unknown("git did not say where origin is");
+    if (!/github\.com/i.test(origin.out)) return none;
+    const r = await deps.run(["gh", "pr", "list", "--head", branch, "--state", "all", "--json", "state,mergeable,mergeStateStatus,headRefOid", "--limit", "10"], repo);
+    if (r.code !== 0) return unknown("GitHub did not answer");
+    const pulls = JSON.parse(r.out) as Pr[];
+    if (pulls.some((p) => p.state === "MERGED" && sameCommit(p.headRefOid, commit))) return known({ state: "merged", conflicting: false, behind: false });
+    const open = pulls.find((p) => p.state === "OPEN");
+    if (open) {
+      if (open.mergeable === "UNKNOWN") return unknown("GitHub is still computing whether the pull request merges");
+      return known({ state: "open", conflicting: open.mergeable === "CONFLICTING", behind: open.mergeStateStatus === "BEHIND" });
+    }
+    return pulls.some((p) => p.state === "CLOSED") ? known({ state: "closed", conflicting: false, behind: false }) : none;
+  }
+
+  async function repoFacts(t: Task): Promise<Pick<CardFacts, "branch" | "pr">> {
+    const commit = t.deliveryCommit;
+    if (t.status !== "review" || !commit) return { branch: unknown(NOT_READ), pr: unknown(NOT_READ) };
+    let repo: string | null = null;
+    let why = "the card's repository was not found";
+    try { repo = await deps.repoOf(t); } catch (err) { why = err instanceof Error ? err.message : String(err); }
+    if (!repo || !t.deliveryBranch) return { branch: unknown(why), pr: unknown(why) };
+    const at = repo;
+    const name = t.deliveryBranch;
+    const branch = await attempt(async () => {
+      const [exists, onMain] = [await deps.branchExists(at, name), await deps.onMain(at, commit)];
+      if (exists === null || onMain === null) return unknown("git did not answer about the branch");
+      return known({ exists, onMain });
+    });
+    return { branch, pr: await attempt(() => prOf(at, name, commit)) };
+  }
+
+  return {
+    openCards(projectId) {
+      return deps.svc.list({ scope: "project", projectId, rootsOnly: true }).filter((t) => t.status !== "done").map((t) => t.id);
+    },
+
+    async read(cardId) {
+      const got = deps.svc.get(cardId);
+      if (!got) return null;
+      const t = got.task;
+      const thread = got.comments;
+      const settings = deps.svc.getBoardSettings(t.projectId);
+      const labels = t.labels.map((l) => l.label);
+      const review = t.status === "review";
+
+      let question: string | null = null;
+      if (askNeedsPerson(t.humanAsk ?? "", t.humanAskClass)) question = t.humanAsk!;
+      else if ((review || t.status === "in_progress") && agentAskInThread(thread)) question = "the agent's last word is a question";
+      else if (review && personSpokeSinceReview(t.reviewAt, thread)) question = "a person wrote on the card after it was delivered";
+      else if (review && (t.dispatchError ?? "").trim()) question = "the run ended on an error: the delivery may be partial";
+      else if (!review && t.dispatchState === "needs_input") question = "the card waits for an answer";
+      else if (t.status === "in_progress" && !t.dispatchState) question = "a person holds the card: no agent was dispatched";
+
+      const intent = t.autoMergeIntent ?? "board";
+      const alive = deps.turnAlive(cardId);
+      const block = deps.machineBlock();
+      const deferred = t.dispatchDeferredUntil ? Date.parse(t.dispatchDeferredUntil) : NaN;
+
+      return {
+        cardId,
+        projectId: t.projectId,
+        status: t.status,
+        archived: !!t.archived,
+        round: t.dispatchAttempts,
+        commit: t.deliveryCommit,
+        holds: {
+          question,
+          bounceCap: isHeldByBounceCap(t.description),
+          deferredUntil: Number.isFinite(deferred) ? deferred : null,
+          blocked: !!t.blockedBy && t.blockedBy.status !== "done" && !t.blockedBy.archived,
+          openSteps: (t.subtaskCount ?? 0) > (t.subtaskDoneCount ?? 0),
+        },
+        policy: {
+          dispatchOn: settings.autoDispatch && !settings.dispatchPaused,
+          checksDeclared: settings.reviewChecks.length > 0,
+          reviewRequired: deps.reviewRequired(t.projectId),
+          mergeApproved: !!t.landIntent || (intent !== "no" && (intent === "yes" || settings.dispatchAutoMerge) && !labels.includes("visibile")),
+        },
+        turn: alive === null ? unknown("no liveness answer") : known(alive ? "live" : "none"),
+        machine: block === undefined ? unknown("the resource gauge is not ready") : known({ block }),
+        quota: known({ spentUntil: deps.quotaSpentUntil() }),
+        ...(await repoFacts(t)),
+        checks: known(checksOf(t)),
+        review: known(reviewOf(t)),
+        land: known(deps.landPending(cardId) || (review && t.stage === "ci") ? "queued" : "idle"),
+      };
+    },
+  };
+}
