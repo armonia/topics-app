@@ -75,6 +75,7 @@ fn unions() -> Value {
     let all = wire![
         t::OutputLanguage, t::DiscordDetailLevel, t::AgentRuntime, t::DiscordConnectionState, t::ToolCallStatus, t::PermissionDecision,
         t::ProviderStatus, t::ClaudeSessionPhase, t::AskEndReason, t::TurnEndCause, t::MachineStopCause, t::AutonomyLevel,
+        t::PermissionPolicy,
         t::PublishMode, t::WorktreeSource, t::ProviderContextStrategy, t::GoalStatus, t::GoalStepStatus, t::GoalLoopState,
         st::MessageEndReason, account::CodiceAccount, agent_action::AgentAction, fallback_engines::FallbackEngine,
         friendship::FriendshipState,
