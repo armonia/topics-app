@@ -52,6 +52,7 @@ import { QUOTA_LIMIT_CHOICES } from "../../shared/usage-shapes";
 import { unpinProjectFromUiState } from "./topics-ui-state";
 import { parseSessionDefaultsPatch, projectSessionDefaults, sessionDefaultsView, writeProjectSessionDefaults } from "../lib/session-defaults";
 import { listProviders } from "../providers";
+import { resolveRequestSigner } from "../lib/request-signer";
 
 /** `project:quota` to everyone (no path or name in the payload, same shape rule as `project:deleted`). */
 export function broadcastQuotaState(ctx: AppContext, projectId: string, points24h: number | null): void {
@@ -598,6 +599,8 @@ export function createProjectsRouter(ctx: AppContext): RouteHandler {
           if (!body) return errorResponse(400, "body required");
           const patch: { name?: string; color?: string | null; icon?: string | null; incognito?: boolean; orgId?: string | null; publishMode?: PublishMode; channelChats?: string[] } = {};
           if (body.channelChats !== undefined) {
+            // As for /api/project-links: the person says which channels sit under a project, never an agent.
+            if (resolveRequestSigner(req, ctx.db).kind !== "human") return errorResponse(403, "Only the person chooses the channels of a project, from the app.");
             if (!Array.isArray(body.channelChats) || !body.channelChats.every((chat: unknown) => typeof chat === "string" && /^[\w.:@-]{1,64}$/.test(chat))) {
               return errorResponse(400, "channelChats must be a list of chat ids");
             }
