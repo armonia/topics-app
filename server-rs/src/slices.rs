@@ -146,9 +146,12 @@ pub fn router(app: Arc<App>) -> Router {
     }
     // The slices written before the shared base bring their own guard and take the app itself.
     let routes = routes
-        .merge(prefs::router(app.clone()).with_state(app.clone()))
-        .merge(terminals::router().with_state(app.clone()))
-        .merge(browser_api::router().with_state(app.clone()));
+        .merge(prefs::router(app.clone()).with_state(app.clone()));
+    // Without Bun these two areas answer from the port itself: the same path twice is a panic.
+    let routes = match app.solo {
+        Some(_) => routes,
+        None => routes.merge(terminals::router().with_state(app.clone())).merge(browser_api::router().with_state(app.clone())),
+    };
     // What no slice claims, and a claimed path asked with another method, is Bun's.
     let routes = routes
         .fallback_service(Router::new().fallback(front_door).with_state(app.clone()))
