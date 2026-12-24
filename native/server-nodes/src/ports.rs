@@ -108,14 +108,17 @@ pub trait Host: Send + Sync {
     fn sweep_run_leftovers(&self, worktree: &str) -> Result<(), NotWired>;
 
     // ---- worktrees of this machine ----
-    /// Can the cleanup preview be built here?
-    fn worktrees_ready(&self) -> Result<(), NotWired>;
+    /// The last measure (`WorktreeSummary`), never waiting: `null` until the
+    /// first one is in, and a stale one starts another.
+    fn worktree_summary(&self) -> Result<Value, NotWired>;
+    /// The folders of that measure, each with what the next pass would do to it.
+    fn worktree_entries(&self) -> Result<Value, NotWired>;
     /// The cleanup preview as `toPlanPayload` shapes it; `None`: it could not be built.
-    fn worktree_plan(&self, weigh: bool) -> Result<Option<Value>, NotWired>;
+    fn worktree_plan(&self) -> Result<Option<Value>, NotWired>;
     /// One cleanup pass, now.
     fn worktree_gc(&self) -> Result<Result<Value, String>, NotWired>;
-    /// The worktree root this machine resolves, and the free GB on its volume.
-    fn worktree_root(&self) -> Result<(String, Option<f64>), NotWired>;
+    /// The folders or the policy changed: the last measure is forgotten.
+    fn forget_worktree_summary(&self);
     /// `getAppSettings()`.
     fn settings(&self) -> Result<Map<String, Value>, NotWired>;
     /// The `PUT /api/app-settings` validation: the patch to store and the errors.
