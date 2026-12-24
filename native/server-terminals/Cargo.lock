@@ -3868,6 +3868,7 @@ dependencies = [
  "sha2 0.10.9",
  "tokio",
  "topics-server-core",
+ "ureq",
 ]
 
 [[package]]
@@ -3945,6 +3946,7 @@ dependencies = [
  "notify",
  "p256",
  "regex",
+ "reqwest",
  "rustls",
  "serde",
  "serde_json",
