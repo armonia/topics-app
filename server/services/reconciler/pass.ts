@@ -12,6 +12,12 @@ import type { ActionKey, CardFacts, Decision, EffectPort } from "./types";
 export const EFFECT_GRACE_MS = 15 * 60_000;
 export const FAILED_RETRY_MS = 5 * 60_000;
 export const MAX_ATTEMPTS = 3;
+/** A merge is retried this many times on one commit, no closer than `MERGE_RETRY_MS` (KANBAN-RECON-07). */
+export const MERGE_MAX_ATTEMPTS = 6;
+export const MERGE_RETRY_MS = 10 * 60_000;
+/** A card that stands still this long gets its reason written on it: with a 10 minute pass, within 30. */
+export const EXPLAIN_AFTER_MS = 10 * 60_000;
+const GAVE_UP = "gave_up: ";
 /** A read that hangs counts as a read that failed. */
 export const READ_TIMEOUT_MS = 90_000;
 
@@ -58,14 +64,16 @@ export function createReconcilerPass(deps: PassDeps) {
     for (const row of ledger.openActions(f.cardId)) {
       const state = effectState(row, f);
       if (state === "present") { ledger.settle(row, "done", at); continue; }
-      if (state === "in_flight") return hold(`${row.step} is in progress`);
+      if (state === "moot") { ledger.settle(row, "dropped", at); continue; }
+      if (state === "in_flight") return { ...hold(`${row.step} is in progress`), busy: true } as Decision;
       if (state === "unknown") {
         const read = decide(f, at);
         const why = read.kind === "wait" && read.reason.startsWith("cannot read") ? read.reason : `cannot tell whether ${row.step} already happened`;
         return hold(why, RETRY_UNREADABLE_MS);
       }
       if (row.state === "sent" && at - row.updatedAt < EFFECT_GRACE_MS) return hold(`${row.step} was requested, waiting to see it`);
-      if (row.state === "failed" && at - row.updatedAt < FAILED_RETRY_MS) return hold(`${row.step} failed, trying again later`, FAILED_RETRY_MS);
+      const retry = row.step === "merge" ? MERGE_RETRY_MS : FAILED_RETRY_MS;
+      if (row.state === "failed" && at - row.updatedAt < retry) return hold(`${row.step} failed, trying again later`, retry);
       absent.push(row);
     }
 
@@ -77,11 +85,29 @@ export function createReconcilerPass(deps: PassDeps) {
       // An unreadable fact gives "wait" without saying the step is gone: keep it open.
       if (!wanted && !(d.kind === "wait" && d.reason.startsWith("cannot read"))) ledger.settle(row, "dropped", at);
     }
+    const person = (reason: string): Decision => ({ kind: "person", reason, resumeAt: at + 24 * 60 * 60_000 });
+    // A merge already given up on this commit stays given up until somebody asks for the land again.
+    if (f.status === "review" && f.commit && !(d.kind === "act" && d.step === "close")) {
+      const merge: ActionKey = { cardId: f.cardId, step: "merge", commit: f.commit, round: 0 };
+      const note = ledger.action(merge)?.note;
+      if (note?.startsWith(GAVE_UP)) {
+        if (!f.policy.landRequested) return person(note.slice(GAVE_UP.length));
+        ledger.reset(merge);
+      }
+    }
     if (d.kind !== "act" || !key) return d;
+    if (effects.can && !effects.can(d.step, f)) return hold(`the next step is ${d.step}, left to the existing automation`);
 
     const prior = ledger.action(key);
-    const person = (reason: string): Decision => ({ kind: "person", reason, resumeAt: at + 24 * 60 * 60_000 });
-    if (prior && prior.state !== "dropped" && prior.attempts >= MAX_ATTEMPTS) return person(`${d.step} was tried ${prior.attempts} times with no effect`);
+    // Dropped rows of a merge still count: a card sent back and forth on one commit must reach the cap.
+    const counts = !!prior && (d.step === "merge" || prior.state !== "dropped");
+    if (counts && prior.attempts >= (d.step === "merge" ? MERGE_MAX_ATTEMPTS : MAX_ATTEMPTS)) {
+      if (d.step !== "merge") return person(`${d.step} was tried ${prior.attempts} times with no effect`);
+      const why = `merge was tried ${prior.attempts} times with no effect${f.landFailure ? `: ${f.landFailure}` : ""}`;
+      await effects.giveUp?.(key, why);
+      ledger.settle(key, "dropped", at, GAVE_UP + why);
+      return person(why);
+    }
     // The card too: an effect that closes it takes it out of the open list, and a restart must still find its key.
     ledger.saveCard(f.cardId, f.projectId, d, JSON.stringify(observe(f)), at);
     // The key is committed BEFORE the effect: a crash between the two is found on the next pass.
@@ -91,7 +117,7 @@ export function createReconcilerPass(deps: PassDeps) {
     } catch (err) {
       const why = err instanceof Error ? err.message : String(err);
       ledger.settle(key, "failed", now(), why);
-      return hold(`${d.step} failed: ${why}`, FAILED_RETRY_MS);
+      return hold(`${d.step} failed: ${why}`, d.step === "merge" ? MERGE_RETRY_MS : FAILED_RETRY_MS);
     }
     ledger.settle(key, "sent", now());
     return d;
@@ -108,17 +134,20 @@ export function createReconcilerPass(deps: PassDeps) {
     }
     if (!f) { ledger.forgetCard(cardId); return; }
     let decision: Decision;
-    if (acting && deps.effects) {
+    const effects = acting ? deps.effects : undefined;
+    if (effects) {
       // The role may have moved while the facts were read.
       if (!deps.isActive()) return;
-      decision = await actOn(f, deps.effects);
+      decision = await actOn(f, effects);
     } else {
       if (prev) for (const d of compare(prev, f, now())) ledger.recordDivergence(d, now());
       decision = decide(f, now());
     }
     const closed = f.status === "done" || f.archived;
-    if (closed && ledger.openActions(cardId).length === 0) ledger.forgetCard(cardId);
-    else ledger.saveCard(cardId, projectId, decision, JSON.stringify(observe(f)), now());
+    if (closed && ledger.openActions(cardId).length === 0) { ledger.forgetCard(cardId); return; }
+    const saved = ledger.saveCard(cardId, projectId, decision, JSON.stringify(observe(f)), now());
+    if (!effects?.explain || (saved.kind !== "wait" && saved.kind !== "person") || (saved.kind === "wait" && saved.busy)) return;
+    if (now() - ledger.card(cardId)!.since >= EXPLAIN_AFTER_MS) await effects.explain(cardId, saved);
   }
 
   async function pass(): Promise<void> {
