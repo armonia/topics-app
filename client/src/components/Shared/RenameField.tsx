@@ -55,10 +55,14 @@ export function RenameField({ value, onSave, onDone, onDraft, ariaLabel, classNa
     row?.focus({ preventScroll: true });
   };
 
-  // React hears no blur from a field it removes, so the removal ends it here.
+  // React hears no blur from a field it removes, so the removal ends it here. Only
+  // the real one: StrictMode runs this cleanup with the field still in the document.
   const latest = useRef(finish);
   useLayoutEffect(() => { latest.current = finish; });
-  useEffect(() => () => latest.current(true, false), []);
+  useEffect(() => {
+    const input = field.current;
+    return () => { if (!input?.isConnected) latest.current(true, false); };
+  }, []);
 
   return (
     <input

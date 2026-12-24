@@ -9,12 +9,12 @@ import { mount } from '../../test/reactHarness';
 import { RenameField } from './RenameField';
 
 /** A field open on `name`, with what it saved and how many times it ended. */
-function open(name: string) {
+function open(name: string, options?: Parameters<typeof mount>[1]) {
   const saved: string[] = [];
   let ended = 0;
   let value = name;
   const Host = () => <RenameField value={value} onSave={(next) => saved.push(next)} onDone={() => { ended += 1; }} ariaLabel="Name" />;
-  const field = mount(<Host />);
+  const field = mount(<Host />, options);
   const input = () => field.last().hosts.find((h) => h.type === 'input')!.props as Record<string, (e: unknown) => void>;
   return {
     saved, ended: () => ended,
@@ -58,6 +58,15 @@ describe('RenameField', () => {
     saved.leave();
     expect(saved.saved).toEqual(['Altro']);
     expect(saved.ended()).toBe(1);
+  });
+
+  test('the rehearsal of StrictMode does not end it: only a field out of the document does', () => {
+    const f = open('Fatture', { strict: true, node: () => ({ isConnected: true, focus() {}, setSelectionRange() {}, value: 'Fatture', parentElement: null }) });
+    expect(f.ended()).toBe(0);
+    f.type('Fatture di dicembre');
+    f.leave();
+    expect(f.saved).toEqual(['Fatture di dicembre']);
+    expect(f.ended()).toBe(1);
   });
 
   test('a name changed elsewhere meanwhile is not put back by an untouched field', () => {
