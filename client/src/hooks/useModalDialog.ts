@@ -43,10 +43,14 @@ export function focusableWithin(panel: HTMLElement): HTMLElement[] {
 /**
  * Dove mandare il focus quando si preme Tab dentro un dialogo.
  *
- * `null` = non intervenire, ci pensa il browser (il focus resta comunque dentro
- * la card). Si interviene solo ai due bordi — e quando il focus è FUORI dagli
- * elementi della card (`active === null`), che è il caso del focus iniziale
- * appoggiato sulla card stessa: da lì il Tab deve ENTRARE, non uscire.
+ * Every step is ours, the ones in the middle too. Leaving those to the browser
+ * assumed Tab stops on each button: WebKit on macOS skips buttons unless the
+ * system's keyboard navigation is on, so from the last button Shift+Tab looked
+ * for a text field and landed in the page under the veil.
+ *
+ * `active === null` = the focus is on none of the card's elements, as when it
+ * rests on the card itself at the opening: Tab goes IN. `null` back = nothing
+ * to focus.
  *
  * Generico e senza DOM apposta: è la regola, e la regola si testa da sola.
  */
@@ -55,9 +59,9 @@ export function nextTrapFocus<T>(items: readonly T[], active: T | null, shiftKey
   const first = items[0];
   const last = items[items.length - 1];
   if (active === null) return shiftKey ? last : first;
-  if (shiftKey && active === first) return last;
-  if (!shiftKey && active === last) return first;
-  return null;
+  const i = items.indexOf(active);
+  if (shiftKey) return i <= 0 ? last : items[i - 1];
+  return i === -1 || i === items.length - 1 ? first : items[i + 1];
 }
 
 export interface UseModalDialogOptions {

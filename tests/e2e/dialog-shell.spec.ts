@@ -147,3 +147,37 @@ test("DIALOG-01c: on the phone a dialog is a sheet on the bottom edge", async ({
     await expect(dialog).toHaveCount(0);
   }
 });
+
+test("DIALOG-01e: the palettes take their width from the same scale", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await goToApp(page);
+  await expect(row(page)).toBeVisible({ timeout: 15_000 });
+  const palettes = [
+    { chord: "Meta+k", card: page.getByTestId("command-palette").locator(".native-occlude"), width: 880 },
+    { chord: "Meta+p", card: page.getByTestId("file-search").getByRole("dialog"), width: 560 },
+    { chord: "Meta+n", card: page.getByTestId("pane-add-menu"), width: 240 },
+  ];
+  for (const { chord, card, width } of palettes) {
+    await page.keyboard.press(chord);
+    await expect(card).toBeVisible();
+    expect(await card.evaluate((el) => (el as HTMLElement).offsetWidth), chord).toBe(width);
+    expect(await card.evaluate((el) => el.scrollWidth - el.clientWidth), chord).toBeLessThanOrEqual(0);
+    await page.keyboard.press("Escape");
+    await expect(card).toHaveCount(0);
+  }
+});
+
+test("DIALOG-01f: the welcome keeps one width through its two steps", async ({ page }) => {
+  for (const [viewport, card] of [[1440, 880], [375, 343]] as const) {
+    await page.setViewportSize({ width: viewport, height: 812 });
+    await goToApp(page);
+    await page.evaluate(() => window.dispatchEvent(new Event("topics:open-first-run")));
+    const welcome = page.getByTestId("first-run");
+    const measure = () => welcome.evaluate((el) => (el as HTMLElement).offsetWidth);
+    await expect(welcome).toHaveAttribute("data-step", "intro");
+    expect(await measure()).toBe(card);
+    await page.getByTestId("first-run-start").click();
+    await expect(welcome).toHaveAttribute("data-step", "setup");
+    expect(await measure()).toBe(card);
+  }
+});
