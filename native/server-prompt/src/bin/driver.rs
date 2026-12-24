@@ -5,7 +5,7 @@
 use std::io::{BufRead, Write};
 
 use serde_json::{json, Value};
-use topics_server_prompt::{agents, context, jsx, memory_gate, thread};
+use topics_server_prompt::{agents, context, jsx, memory_gate};
 
 fn main() {
     let stdin = std::io::stdin();
@@ -16,7 +16,6 @@ fn main() {
         let args = &request["args"];
         let answer = match request["area"].as_str().unwrap_or_default() {
             "context" => context::drive(op, args),
-            "thread" => thread::drive(op, args),
             "memory_gate" => memory_gate::drive(op, args),
             "agents" => agents::drive(op, args),
             other => Err(format!("unknown area {other}")),
