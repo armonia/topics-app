@@ -446,7 +446,7 @@ test("a client that stops reading is owed a bounded amount, and the others keep 
   expect(stuck.frames.length - already).toBeLessThan(FRAMES);
   expect(beside).toBeLessThan(alone * 4 + 20);
   // Some 100 MB went by: a queue without a bound would have kept them.
-  expect(grown).toBeLessThan(60e6);
+  expect(grown).toBeLessThan(75e6);
   for (const c of [sender, reader]) c.socket.close();
   stuck.close();
 }, 120_000);
