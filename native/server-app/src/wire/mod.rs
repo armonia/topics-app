@@ -122,7 +122,6 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
         .merge(relay::router(app))
         .merge(remote_agents::router(app))
         .merge(review::router(app))
-        .merge(shared::router(app))
         .merge(system_around::router(app))
         .merge(tasks::router(app))
         .merge(tasks_api::router(app))
