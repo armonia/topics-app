@@ -114,10 +114,8 @@ test("DIALOG-01h: on the phone a flick asks before it throws a new chat away", a
   await message.fill("Confronta le tre offerte e dimmi quale conviene");
   await expect.poll(still).toEqual({ bottom: 812, moved: "" });
   await flick(dialog);
-  await expect.poll(async () => await question(page).count() + (await dialog.count() ? 0 : 10)).toBeGreaterThan(0);
-  await page.waitForTimeout(400);
-  await shot(page, "strappo-375");
   await expect(question(page)).toBeVisible();
+  await shot(page, "strappo-375");
   await question(page).getByRole("button", { name: "Annulla" }).click();
   await expect(question(page)).toHaveCount(0);
   await expect.poll(still).toEqual({ bottom: 812, moved: "" });
@@ -149,9 +147,8 @@ test("DIALOG-01i: Escape, the veil, the close button and Cancel ask the same que
   ];
   for (const [way, close] of ways) {
     await close();
-    await page.waitForTimeout(300);
-    if (way === "Escape") await shot(page, "strappo-1440");
     await expect(question(page), way).toBeVisible();
+    if (way === "Escape") await shot(page, "strappo-1440");
     await page.keyboard.press("Escape");
     await expect(question(page), way).toHaveCount(0);
     await expect(dialog.locator("textarea"), way).toHaveValue("Confronta le tre offerte");
