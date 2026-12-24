@@ -87,6 +87,9 @@ fn act(dir: &Path, args: &[&str], timeout: Duration, fallback: &str, label: &'st
     Ok(())
 }
 
+// SECURITY (inherited from Bun's `GIT_REF_REGEX`): a name that starts with "-"
+// passes and reaches git as an option. `checkout` with "-f" discards every
+// uncommitted change and answers ok. Refuse the leading dash on both sides.
 fn valid_ref(name: &str) -> bool {
     name.len() <= 200 && !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || "_./-".contains(c))
 }
@@ -119,14 +122,14 @@ fn toplevel(dir: &Path, label: &'static str) -> Result<String, Response> {
 }
 
 #[derive(Clone)]
-struct Entry {
-    path: String,
-    status: String,
+pub(crate) struct Entry {
+    pub(crate) path: String,
+    pub(crate) status: String,
     orig: Option<String>,
 }
 
 /// `status --porcelain -z`. The two characters are read by position: never trimmed.
-fn parse_porcelain(text: &str) -> Vec<Entry> {
+pub(crate) fn parse_porcelain(text: &str) -> Vec<Entry> {
     let mut fields = text.split('\0');
     let mut out = Vec::new();
     while let Some(record) = fields.next() {
@@ -453,15 +456,32 @@ fn compute_status(dir: &Path) -> std::io::Result<Option<String>> {
     Ok(computed.map(Computed::json))
 }
 
+fn status_slot(dir: &Path) -> Arc<Mutex<Slot>> {
+    let mut all = STATUS.lock().unwrap_or_else(|e| e.into_inner());
+    if all.len() >= STATUS_ENTRIES && !all.contains_key(dir) {
+        all.clear();
+    }
+    all.entry(dir.to_path_buf()).or_default().clone()
+}
+
+/// The status a watcher pushes, left in the cache for the poll that follows the
+/// push. `None`: not a repository, or git failed.
+pub fn refresh_status(dir: &Path) -> Option<String> {
+    let slot = status_slot(dir);
+    let mut slot = slot.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((body, at)) = &slot.cached {
+        if at.elapsed() < STATUS_TTL {
+            return Some(body.clone());
+        }
+    }
+    let body = compute_status(dir).ok().flatten()?;
+    slot.cached = Some((body.clone(), Instant::now()));
+    Some(body)
+}
+
 fn status(host: &dyn Host, request: &Request) -> Answer {
     let dir = query_path(host, request)?;
-    let slot = {
-        let mut all = STATUS.lock().unwrap_or_else(|e| e.into_inner());
-        if all.len() >= STATUS_ENTRIES && !all.contains_key(&dir) {
-            all.clear();
-        }
-        all.entry(dir.clone()).or_default().clone()
-    };
+    let slot = status_slot(&dir);
     let mut slot = slot.lock().unwrap_or_else(|e| e.into_inner());
     let answer = |body: String| {
         let headers = vec![("content-type", "application/json".into()), ("cache-control", "no-store".into())];
