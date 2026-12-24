@@ -4071,7 +4071,9 @@ name = "topics-server-chat-api"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "futures-core",
  "getrandom 0.3.4",
+ "regex",
  "rusqlite",
  "serde",
  "serde_json",
