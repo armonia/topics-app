@@ -72,8 +72,15 @@ export async function holdAtCeiling(input: {
 /** The messages a restart found still in line. */
 export function restoreHeldTurns(): void {
   const ceiling = sharedTurnCeiling();
-  if (!ceiling || !sender) return;
-  for (const turn of store?.all() ?? []) park(ceiling, turn, sender);
+  const send = sender;
+  if (!send) return;
+  for (const turn of store?.all() ?? []) {
+    if (ceiling) { park(ceiling, turn, send); continue; }
+    // The ceiling was turned off since they were parked: nothing to wait for.
+    void send(turn.sessionKey, turn.payload)
+      .then(() => store?.delete(turn.id))
+      .catch((err) => console.warn(`[turn-ceiling] the held turn of ${turn.sessionKey} did not start:`, err));
+  }
 }
 
 /** Waits for a place if there is none; `onWait` runs first. True when it had to wait. */

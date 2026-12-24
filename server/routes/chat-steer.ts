@@ -10,6 +10,7 @@ import { keyTakenBy, rowStoredUnderKey } from "../lib/client-message-key";
 import { attendedBySteer, steeredMark } from "../lib/chat-turn-origin";
 import { noteSteerFailed, noteSteerMessage, offerSteer, setSteerSink, type SteerItem, type SteerMeta } from "../lib/turn-steer";
 import { onTurnEnded } from "../lib/turn-ended";
+import { getActiveGoal } from "../services/goals";
 import { autoreDaIdentita } from "../lib/message-author";
 import type { IdempotencyCache } from "../lib/idempotency-cache";
 import type { AppContext, RouteHandler, Topic } from "../types";
@@ -154,6 +155,10 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route }:
    */
   async function resendHeldChat(sessionKey: string, payload: string): Promise<void> {
     for (;;) {
+      if (goalNudgeIsStale(sessionKey, payload)) {
+        console.log(`[chat] goal nudge of ${sessionKey} dropped: its goal is not running any more`);
+        return;
+      }
       const url = new URL("http://localhost/api/chat");
       const resp = await route(new Request(url, { method: "POST", headers: { "content-type": "application/json" }, body: payload }), url, "/api/chat", "POST");
       if (!resp) return;
@@ -171,6 +176,15 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route }:
       if (reader) while (!(await reader.read()).done) { /* drain, so the turn runs to its end */ }
       return;
     }
+  }
+
+  /** A goal nudge that waited: the person may have stopped or replaced the goal meanwhile. */
+  function goalNudgeIsStale(sessionKey: string, payload: string): boolean {
+    const body = JSON.parse(payload) as { goalNudge?: unknown; goalId?: unknown };
+    if (!body.goalNudge || typeof body.goalId !== "string") return false;
+    const topic = ctx.getTopicBySessionKey(sessionKey);
+    const goal = topic ? getActiveGoal(ctx.db as never, topic.id) : null;
+    return goal?.id !== body.goalId || goal.loopState !== "running";
   }
 
   /**

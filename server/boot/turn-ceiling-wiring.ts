@@ -44,6 +44,8 @@ export function wireTurnCeiling(deps: {
   turnLedger: TurnLedger;
   broadcast: (frame: OutboundMessage) => void;
 }): void {
+  // Wired even when the ceiling is off: messages parked before must still go.
+  setHeldTurnStore(heldTurnFile(join(resolveStateDir(process.cwd()), ".state", "held-turns.json")));
   if (process.env.TOPICS_MAX_ACTIVE_TURNS?.trim() === "0" || process.env.TOPICS_E2E === "1") return;
   const cores = machineCores();
   const ceiling = createTurnCeiling({
@@ -56,5 +58,4 @@ export function wireTurnCeiling(deps: {
     },
   }, turnCeilingDefaults(cores));
   setSharedTurnCeiling(ceiling);
-  setHeldTurnStore(heldTurnFile(join(resolveStateDir(process.cwd()), ".state", "held-turns.json")));
 }

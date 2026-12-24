@@ -10,7 +10,9 @@ One machine-wide limit on what works together on the computer: chats and cards c
 
 Topics SHALL keep one count of the turns open on the machine, chats included. A turn that starts by itself (boot resume, wake, mail, cron, sub-agent, agent message) SHALL wait in line while the count is at its ceiling (the number of cores) or the load is over 150% per core, and its chat SHALL say so in one line. A message a person writes SHALL start at once. Admissions SHALL go out in groups, so a restart does not bring every chat back together. With nothing open the head of the line SHALL start whatever the load, and a turn that waited twenty minutes SHALL start with the next group. A card's self-started resume SHALL wait at the dispatcher's door and, held long enough, move to another machine.
 
-Nothing in line SHALL be lost. A wake SHALL NOT count as delivered before its turn starts, and a chat busy when its place comes SHALL get it after that turn. A sub-agent's task SHALL be kept until its turn opens, and a restart SHALL send it again. An agent's message held for the machine SHALL be on disk until it is sent. A parent whose child waited in line SHALL NOT wait a second time for that child's result.
+Nothing in line SHALL be lost. A wake SHALL NOT count as delivered before its turn starts, and a chat busy when its place comes SHALL get it after that turn. A sub-agent's task SHALL be kept until its turn opens, and a restart SHALL send it again. An agent's message held for the machine SHALL be on disk until it is sent. A parent whose child waited in line SHALL NOT wait a second time for that child's result, and what already waited and finds its chat busy SHALL NOT go to the back of the line.
+
+A goal or turn-end hook nudge held for the machine SHALL be on disk too, and a goal nudge SHALL be dropped if its goal no longer runs. A turn a channel posts for a person (`sender.kind: "person"`) SHALL start at once, one it marks `turnKind: "auto"` SHALL wait in line, and one with neither (an older channels service) SHALL start at once. With the ceiling turned off, messages already on disk SHALL be sent.
 
 #### Scenario: twenty cut turns over the ceiling
 - **WHEN** the machine is over its ceiling and twenty chats are due a resume
@@ -31,6 +33,14 @@ Nothing in line SHALL be lost. A wake SHALL NOT count as delivered before its tu
 #### Scenario: a person writes where something is waiting
 - **WHEN** a person's turn is running in the chat when the place comes
 - **THEN** what waited SHALL start after that turn
+
+#### Scenario: a goal nudge in line at a restart
+- **WHEN** the server restarts while a goal's nudge waits its place
+- **THEN** it SHALL be sent after the restart, unless the goal was closed
+
+#### Scenario: a channel's own round
+- **WHEN** a channel posts a cron or job round while the machine is over its ceiling
+- **THEN** it SHALL wait in line, while a person's message on the same channel SHALL start at once
 
 ### Requirement: TURN-CEILING-02 - What a chat leaves running stays on its account
 
