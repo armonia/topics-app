@@ -20,34 +20,21 @@ use topics_server_attention::post::digest::items::{CardDetail, DigestRow, JobSum
 use topics_server_attention::post::digest::render::LocalClock;
 use topics_server_attention::post::digest::state::DigestState;
 use topics_server_attention::post::digest::wiring::TICK_MS;
-use topics_server_core::rusqlite::Connection;
 use topics_server_core::{Ctx, Reply};
 use topics_server_fleet::primary::role::PrimaryRole;
-use topics_server_metering::schedule::agent::Store;
 use topics_server_metering::schedule::deliver::send::{SendRequest, Sender};
 use topics_server_metering::schedule::deliver::settings::{local_clock, DeliverySettings, Destination};
 use topics_server_metering::schedule::digest as schedule;
 use topics_server_metering::schedule::jobs::JobsService;
-use topics_server_metering::schedule::store::Fail;
 use topics_server_metering::schedule::time::parse_date;
 use topics_server_shared::server::instance_files::{instance_entry_path, InstanceDirs, DIGEST_STATE};
 use topics_server_shared::services::project_store;
 use topics_server_tasks::pure::board_questions::{parse_question_block, pending_question_comment, ThreadRow};
 use topics_server_tasks_api::{Request, TasksApi};
 
-use super::notices;
+use super::notices::{self, Register};
 use crate::wire::tasks::Board;
 use crate::App;
-
-/// The delivery register on a connection of the digest: held only around each
-/// write, never while the adapter runs.
-struct Register(Mutex<Connection>);
-
-impl Store for Register {
-    fn with(&self, work: &mut dyn FnMut(&Connection) -> Result<(), Fail>) -> Result<(), Fail> {
-        work(&self.0.lock().unwrap_or_else(|p| p.into_inner()))
-    }
-}
 
 /// What the routes and the timer share.
 struct Digest {
@@ -55,7 +42,7 @@ struct Digest {
     state_file: std::path::PathBuf,
 }
 
-struct Questions;
+pub(super) struct Questions;
 
 impl QuestionRules for Questions {
     fn pending_question_comment(&self, comments: &[Value]) -> Option<Value> {
