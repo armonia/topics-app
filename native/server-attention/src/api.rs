@@ -146,6 +146,7 @@ pub struct NotificationRecordInput {
     pub dedupe_key: String,
     pub group_key: Option<String>,
     pub source: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub seen: Option<bool>,
 }
 
@@ -172,18 +173,17 @@ pub struct DeliverySummary {
     pub failed: usize,
     pub expired: Vec<String>,
 }
-/// `recordNotificationRow`: `None` when nothing was written (duplicate, archived topic).
-pub fn record_notification_row(db: &Connection, input: &NotificationRecordInput, now_ms: i64, topic_archived: &dyn Fn(&str) -> bool) -> Option<Value> {
-    crate::notify::record_notification_row(db, input, now_ms, topic_archived)
-}
-/// `sendPushToAll`: one request per deliverable device.
-pub async fn send_push_to_all(push: &dyn crate::ports::PushPorts, payload: OutgoingPushPayload) -> Result<DeliverySummary, String> {
-    crate::notify::send_push_to_all(push, payload).await
-}
-/// `getVapidPublicKey`, from the keys file at `path` (written when absent).
-pub fn vapid_public_key(path: &std::path::Path) -> Result<String, String> {
-    crate::notify::vapid_public_key(path)
-}
+
+pub use crate::notify::actions::{build_notify_action_bundle, build_notify_actions, decode_notify_action, is_board_action_path, notify_action_request, project_pause_action_bundle, ActionBundle, NotifyAction, NotifyActionRequest, NotifyEvent, NotifyVerb, MAX_NOTIFY_ACTIONS};
+pub use crate::notify::delivery::{deliver_push, DeliveryTarget, PushResponse, PushTransport};
+pub use crate::notify::devices::{deliverable_subscriptions, device_label_from_user_agent, parse_when_open, to_device_view, DeliverableSubscription, PushDeviceRow, PushDeviceView, DEFAULT_WHEN_OPEN};
+pub use crate::notify::land::{is_on_published_main, merge_message_refused, neutralize_refused_merge_message, pre_push_verdict, settle_unpushed_cards, SettleCounts, UnpushedCard, Verdict};
+pub use crate::notify::log::{chat_error_notification_key, chat_notification_key, chat_waiting_notification_key, default_notification_group_key, is_notification_kind, notification_target_url, parse_notification_input, record_notification_row, task_parked_notification_key, task_review_notification_key, NOTIFICATION_DEDUPE_MS, NOTIFICATION_KINDS, NOTIFICATION_MAX_AGE_DAYS, NOTIFICATION_MAX_ROWS, NOTIFICATION_PAGE_SIZE};
+pub use crate::notify::service::{adopt_legacy_vapid_keys, load_vapid, PushService};
+pub use crate::notify::settings::{resolve_dock_count, resolve_finished_seen_after_hours, resolve_finished_session_phrases};
+pub use crate::notify::transport::HttpTransport;
+pub use crate::notify::triggers::{build_announcement, classify_turn_end, is_topic_silenced, read_question, AnnounceFact, Announcement, PushPayload, Question, SilenceableTopic, TurnEndFacts, TurnVerdict};
+pub use crate::notify::webpush::{VapidDetails, VapidKeys};
 // ---- notify end ----
 
 
