@@ -1,7 +1,7 @@
 import { GitBranch } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useT } from '@/hooks/useT';
-import { ON_FILL_TEXT_SOFT, WIDE_ROW_ONLY } from '@/lib/selectionStyles';
+import { ON_FILL_CHIP, WIDE_ROW_ONLY } from '@/lib/selectionStyles';
 import type { WorktreeLabel } from '@/lib/sidebarWorktrees';
 
 /**
@@ -31,7 +31,7 @@ export function WorktreeChip({ worktree, onFill, yields = false }: {
       className={cn(
         'flex-shrink-0 flex items-center gap-1 max-w-24 h-4.5 px-1.5 rounded-md',
         'text-mini leading-none',
-        onFill ? cn(ON_FILL_TEXT_SOFT, 'bg-white/15') : 'text-app-text-secondary bg-app-hover',
+        onFill ? ON_FILL_CHIP : 'text-app-text-secondary bg-app-hover',
       )}
       title={worktree.branchName ? `${name} · ${worktree.branchName}` : name}
       aria-label={tr('sidebar.inWorktree', { nome: name })}

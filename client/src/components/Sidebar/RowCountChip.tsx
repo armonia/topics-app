@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { ON_FILL_CHIP } from '@/lib/selectionStyles';
 import { Button } from '@/ui/primitives/Button';
 
 /*
@@ -12,8 +13,8 @@ import { Button } from '@/ui/primitives/Button';
 const CHIP_BOX = '!h-4.5 !gap-1 !px-1.5 !rounded-md !font-normal leading-none tabular-nums tap-expand-y';
 /* Off a fill: the quiet tint of the worktree chip, held under the pointer. */
 const CHIP_QUIET = 'bg-app-hover hover:!bg-app-hover';
-/* On an attention fill: the row's on-fill ink (`ON_FILL_TEXT_SOFT`), never a fixed colour. */
-const CHIP_ON_FILL = '!text-inherit hover:!text-inherit opacity-70 bg-white/15 hover:!bg-white/15';
+/* On an attention fill: `ON_FILL_CHIP`, held against the button's own ink and hover. */
+const CHIP_ON_FILL = `${ON_FILL_CHIP} !text-inherit hover:!text-inherit hover:!bg-[var(--fill-plate)]`;
 
 /**
  * A SMALL BUTTON INSIDE A SIDEBAR ROW, beside the row's name: the shape every
