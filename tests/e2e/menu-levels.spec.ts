@@ -595,8 +595,8 @@ test("MENU-01e: the choices of the default profile are one column, and one threa
         cut: choices.flatMap((c) => [...c.querySelectorAll("span")]).filter((t) => t.scrollWidth > t.clientWidth).map((t) => t.textContent),
         left: [
           el.querySelector('[data-testid="project-share"] svg')!.getBoundingClientRect().left,
-          textLeft(el.querySelector('[data-testid="project-quota-unit"]')!.previousElementSibling!),
-          el.querySelector('[data-testid="project-quota-unit"]')!.getBoundingClientRect().left,
+          textLeft(el.querySelector('[data-testid="project-quota-limit"]')!.previousElementSibling!),
+          el.querySelector('[data-testid="project-quota-limit"]')!.getBoundingClientRect().left,
           textLeft(profile.querySelector("h3")!),
           ...choices.map((c) => textLeft(c.parentElement!.querySelector("span")!)),
         ],
@@ -626,9 +626,10 @@ test("MENU-02f: the arrows reach every step of the limit, on both lines, and wal
     await expect(step("10%")).toHaveAttribute("aria-checked", "true", { timeout: 15_000 });
     const writes: unknown[] = [];
     page.on("request", (r) => { if (r.method() === "POST" && r.url().includes("/api/projects/quota-limit")) writes.push(r.postDataJSON().limit); });
-    // Down the menu to the control, through its second line, and out of it.
-    await page.getByTestId("project-quota-unit").getByRole("radio", { checked: true }).focus();
-    await page.keyboard.press("ArrowDown");
+    // From the control's first line, through its second, and out of it. The share is the
+    // only unit offered, so no unit control sits above the steps.
+    await expect(page.getByTestId("project-quota-unit")).toHaveCount(0);
+    await step("10%").focus();
     await expect(step("10%")).toBeFocused();
     await page.keyboard.press("ArrowDown");
     await expect(step("75%")).toBeFocused();
