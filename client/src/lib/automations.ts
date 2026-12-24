@@ -24,8 +24,6 @@ import { asRecord, list, num, readHead, readUsage, str, type AutomationUsage, ty
 
 export type AutomationSystem = 'jarvis' | 'mac' | 'github' | 'pc' | 'workflow';
 
-export const AUTOMATION_SYSTEMS: readonly AutomationSystem[] = ['jarvis', 'mac', 'github', 'pc', 'workflow'];
-
 /** The hub's levels: `te` waits on you, `rotto` is broken, `va` runs as it should. */
 export type AutomationLevel = 'te' | 'rotto' | 'va';
 
