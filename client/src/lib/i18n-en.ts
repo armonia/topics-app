@@ -377,7 +377,7 @@ const EN = {
   'personKey.phone_expired.title': 'The phone did not answer',
   'personKey.phone_expired.body': 'The key is not registered. Open Topics on the iPhone and try again.',
   'personKey.failed.title': 'The key was not registered',
-  'personKey.failed.body': 'Try again. If it happens again, close and reopen Topics.',
+  'personKey.failed.body': 'Nothing changed on the Mac. Try again and confirm with your password. If it happens again, close and reopen Topics.',
   'personKey.code.title': 'A code is needed',
   'personKey.code.body': 'I will send it on your verified channel. Type it here to register the key.',
   'personKey.code.label': '6-digit code',

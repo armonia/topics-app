@@ -27,5 +27,12 @@ On macOS the server SHALL read the person's public key only from a root-owned fi
 - **WHEN** the administrator prompt appears, or the change is observed
 - **THEN** the prompt text carries the key's fingerprint and a web push to the paired phone names it, even with the app closed
 
+The install behind the administrator prompt SHALL NOT have a time limit, which would also count the wait for the password; it SHALL open one prompt at a time and remove the temporary file of a cut attempt. The server SHALL say a key or a passkey is registered only after reading the file back.
+
+#### Scenario: confirmed prompt, file not written
+- **GIVEN** an administrator prompt that ends without the file being written
+- **WHEN** the app registers its key
+- **THEN** the answer is an error saying nothing was written
+
 #### Accepted risk
 A process that can read the user's own files and runs as the user can still wait for the person's real approval and race it with another key only if the person approves a fingerprint they did not see; the phone and the admin prompt both show the fingerprint, and the person is told by push of every change. Whoever holds the administrator password, or the unlocked phone holding the passkey, is the person for this system. With no passkey registered, any process can make the administrator prompt appear with its own key: the prompt names the fingerprint and only the person can confirm it.

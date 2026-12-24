@@ -11,7 +11,7 @@
  * The assertion's challenge is the sha256 of the same payload the Mac key signs, so it covers one request only.
  */
 import { createHash, createPublicKey, verify, type KeyObject } from "node:crypto";
-import { readRootFile, writeRootFile } from "./person-key-store";
+import { RootFileNotWritten, readRootFile, writeRootFile } from "./person-key-store";
 
 export const PASSKEY_HEADER = "X-Topics-Passkey";
 const FILE = "person-passkeys";
@@ -82,7 +82,9 @@ export async function installPasskey(passkey: Passkey): Promise<PasskeyRegistrat
   const next = [...readPasskeys().filter((k) => k.credentialId !== passkey.credentialId), passkey];
   try {
     await writeRootFile(FILE, next.map(entryOf).join(","), `Topics: register the passkey of your phone. Passkey fingerprint ${fingerprint}`);
-  } catch { return { ok: false, status: 403, error: "the administrator prompt was not confirmed: nothing was registered" }; }
+  } catch (error) {
+    return { ok: false, status: 403, error: error instanceof RootFileNotWritten ? error.message : "the administrator prompt was not confirmed: nothing was registered" };
+  }
   return { ok: true, fingerprint };
 }
 
