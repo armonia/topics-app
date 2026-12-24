@@ -1,16 +1,234 @@
-//! Not wired yet.
+//! Scheduled jobs and the other scheduler without Bun: `/api/scheduled-jobs*`,
+//! `/api/cron/*`, the engine, the delivery of outcomes and their timers.
+//!
+//! Neighbours are looked up in the registry when they are needed. Where one
+//! offers nothing usable, the call answers `not wired: <crate>::<function>`.
 
-use std::sync::Arc;
+mod ports;
+mod routes;
+mod timers;
+
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 use axum::Router;
+use topics_server_core::rusqlite::{Connection, OpenFlags};
 use topics_server_core::Ctx;
+use topics_server_metering::schedule::agent::{AgentAction, Store};
+use topics_server_metering::schedule::card_action::CardAction;
+use topics_server_metering::schedule::cards::CardsService;
+use topics_server_metering::schedule::chat_door::ChatDoor;
+use topics_server_metering::schedule::command::CommandAction;
+use topics_server_metering::schedule::command_runner::CommandRunner;
+use topics_server_metering::schedule::deliver::adapter::{SpawnAdapter, ADAPTER_TIMEOUT_MS};
+use topics_server_metering::schedule::deliver::owner_alert::OwnerAlert;
+use topics_server_metering::schedule::deliver::run_delivery::RunDelivery;
+use topics_server_metering::schedule::deliver::send::Sender;
+use topics_server_metering::schedule::engine::{Engine, Executor, DEFAULT_MAX_CONCURRENT};
+use topics_server_metering::schedule::jobs::JobsService;
+use topics_server_metering::schedule::ports::{Board, ScheduleHost};
+use topics_server_metering::schedule::store::Fail;
 
 use crate::App;
 
-pub fn install(_app: &Arc<App>) {}
-
-pub fn router(_app: &Arc<App>) -> Router<Ctx> {
-    Router::new()
+/// Everything this group keeps alive.
+struct Schedule {
+    app: Weak<App>,
+    db: SchedDb,
+    host: Arc<dyn ScheduleHost>,
+    board: Arc<dyn Board>,
+    engine: Arc<Engine>,
+    jobs: Arc<JobsService>,
+    agent: Arc<AgentAction>,
+    command: Arc<CommandAction>,
+    delivery: Arc<RunDelivery>,
+    tick_queued: AtomicBool,
+    /// How many syncs of the run history ended, and what the last one answered.
+    cron_sync: Mutex<(u64, Option<routes::SyncAnswer>)>,
 }
 
-pub fn start(_app: &Arc<App>) {}
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// The writing connection of this group. The engine opens its own
+/// transactions and the delivery sweep takes the database only around each
+/// write, which `Db::write` (one `'static` closure) cannot express.
+struct SchedDb {
+    ctx: Ctx,
+    connection: Mutex<Option<Connection>>,
+}
+
+impl SchedDb {
+    fn open(&self) -> Result<Connection, Fail> {
+        let file: String = self
+            .ctx
+            .db
+            .read_blocking(|db| db.query_row("PRAGMA database_list", [], |r| r.get(2)))
+            .map_err(|e| e.to_string())?;
+        let db = Connection::open_with_flags(file, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX).map_err(|e| e.to_string())?;
+        db.busy_timeout(std::time::Duration::from_secs(10)).map_err(|e| e.to_string())?;
+        db.pragma_update(None, "foreign_keys", true).map_err(|e| e.to_string())?;
+        db.pragma_update(None, "synchronous", "NORMAL").map_err(|e| e.to_string())?;
+        Ok(db)
+    }
+
+    fn run<T>(&self, work: impl FnOnce(&Connection) -> Result<T, Fail>) -> Result<T, Fail> {
+        let mut slot = lock(&self.connection);
+        if slot.is_none() {
+            *slot = Some(self.open()?);
+        }
+        let Some(db) = slot.as_ref() else { return Err("no database".into()) };
+        let answer = work(db);
+        // A transaction left open would hold the write lock for everybody.
+        if !db.is_autocommit() {
+            let _ = db.execute_batch("ROLLBACK");
+        }
+        answer
+    }
+}
+
+impl Store for SchedDb {
+    fn with(&self, work: &mut dyn FnMut(&Connection) -> Result<(), Fail>) -> Result<(), Fail> {
+        self.run(|db| work(db))
+    }
+}
+
+impl Schedule {
+    /// One engine tick, then what leaves the database lock.
+    fn tick(self: &Arc<Self>) {
+        // What a tick created is announced by the board's wiring once it exists.
+        if let Err(error) = self.db.run(|db| self.engine.tick(db)) {
+            eprintln!("[scheduled-jobs] tick failed: {error}");
+        }
+        self.after_tick();
+    }
+
+    /// The queued agent turns and the outcomes that leave the app (R22 to R24).
+    fn after_tick(self: &Arc<Self>) {
+        for pump in self.agent.take_pumps() {
+            let me = self.clone();
+            tokio::task::spawn_blocking(move || me.agent.pump(&me.db, &pump));
+        }
+        let me = self.clone();
+        tokio::task::spawn_blocking(move || {
+            if let Err(error) = me.delivery.sweep(&me.db) {
+                eprintln!("[schedule] delivery sweep failed: {error}");
+            }
+        });
+    }
+
+    /// A run closed: a job waiting on it restarts right away (R9), never from
+    /// inside the tick that closed it.
+    fn queue_tick(self: &Arc<Self>) {
+        if self.tick_queued.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let me = self.clone();
+        tokio::task::spawn_blocking(move || {
+            me.tick_queued.store(false, Ordering::SeqCst);
+            me.tick();
+        });
+    }
+}
+
+fn process_env() -> BTreeMap<String, String> {
+    std::env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?))).collect()
+}
+
+/// `withoutGatewayToken`.
+fn child_env() -> BTreeMap<String, String> {
+    let mut env = process_env();
+    env.remove("GATEWAY_TOKEN");
+    env.remove("TOPICS_SECRET_AGE_IDENTITY");
+    env
+}
+
+fn build(app: &Arc<App>) -> Arc<Schedule> {
+    let weak = Arc::downgrade(app);
+    let host: Arc<dyn ScheduleHost> = Arc::new(ports::Host { ctx: app.ctx.clone() });
+    let board: Arc<dyn Board> = Arc::new(ports::NotWiredBoard);
+    let on_closed = |weak: Weak<App>| {
+        Box::new(move || {
+            if let Some(schedule) = weak.upgrade().and_then(|app| app.services.find::<Schedule>()) {
+                schedule.queue_tick();
+            }
+        }) as Box<dyn Fn() + Send + Sync>
+    };
+
+    let sender = Arc::new(Sender {
+        host: host.clone(),
+        runner: Arc::new(SpawnAdapter { timeout_ms: ADAPTER_TIMEOUT_MS, ..SpawnAdapter::default() }),
+        env: child_env(),
+        wait: Box::new(|ms| std::thread::sleep(std::time::Duration::from_millis(ms))),
+    });
+    let bell = Arc::new(ports::Bell { app: weak.clone() });
+    let delivery = Arc::new(RunDelivery::new(OwnerAlert { sender: sender.clone(), bell: bell.clone() }));
+
+    let runner = Arc::new(CommandRunner { registry: Arc::new(ports::Processes { app: weak.clone() }) });
+    let command = Arc::new(CommandAction {
+        host: host.clone(),
+        runner,
+        project_path: Box::new(ports::project_path),
+        on_closed: on_closed(weak.clone()),
+    });
+    let chat = Arc::new(ports::NotWiredChat);
+    let mut agent = AgentAction::new(ChatDoor { runtime: chat, host: host.clone() });
+    agent.on_closed = on_closed(weak.clone());
+    let agent = Arc::new(agent);
+
+    let executors: Vec<(&'static str, Arc<dyn Executor>)> = vec![
+        ("card", Arc::new(CardAction { board: board.clone() })),
+        ("command", Arc::new(ports::CommandExecutor { app: weak.clone(), action: command.clone() })),
+        ("agent", Arc::new(ports::AgentExecutor { action: agent.clone() })),
+    ];
+    let engine = Arc::new(
+        Engine::new(host.clone(), executors)
+            .with_max_concurrent(|| {
+                std::env::var("TOPICS_SCHEDULE_MAX_COMMANDS").ok().and_then(|v| v.trim().parse::<i64>().ok()).filter(|v| *v > 0).unwrap_or(DEFAULT_MAX_CONCURRENT)
+            })
+            // A quiet copy runs no writer of its own.
+            .with_active(|| !ports::quiet("scheduled jobs")),
+    );
+    let jobs = Arc::new(JobsService {
+        host: host.clone(),
+        hooks: Arc::new(ports::Hooks { app: weak.clone(), sender: sender.clone(), agent: agent.clone(), bell }),
+        engine: engine.clone(),
+    });
+
+    // What other areas reach for: the pause switch, the jobs, the board's
+    // recurrences and the owner channel.
+    app.services.put(engine.clone());
+    app.services.put(jobs.clone());
+    app.services.put(Arc::new(CardsService { host: host.clone() }));
+    app.services.put(sender);
+    app.services.put(delivery.clone());
+
+    Arc::new(Schedule {
+        app: weak,
+        db: SchedDb { ctx: app.ctx.clone(), connection: Mutex::new(None) },
+        host,
+        board,
+        engine,
+        jobs,
+        agent,
+        command,
+        delivery,
+        tick_queued: AtomicBool::new(false),
+        cron_sync: Mutex::new((0, None)),
+    })
+}
+
+pub fn install(app: &Arc<App>) {
+    let schedule = build(app);
+    app.services.put(schedule);
+}
+
+pub fn router(app: &Arc<App>) -> Router<Ctx> {
+    routes::router(app.services.get::<Schedule>())
+}
+
+pub fn start(app: &Arc<App>) {
+    timers::start(app.services.get::<Schedule>());
+}
