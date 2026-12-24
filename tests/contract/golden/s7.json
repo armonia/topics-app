@@ -1251,6 +1251,7 @@
     "codexModel": "null",
     "codexReasoningEffort": "null",
     "commandMaxMinutes": "null",
+    "defaultPermissionPolicy": "null",
     "discordDetailLevel": "null",
     "discordPresenceEnabled": "null",
     "dockCount": "null",
@@ -1296,6 +1297,7 @@
     "turnCheckpointsEnabled": "null",
     "worktreeAbandonDays": "null",
     "worktreeDiskFloorGb": "null",
+    "worktreeGcMode": "null",
     "worktreeMaxPerProject": "null",
     "worktreeQuarantineDays": "null",
     "worktreeRoot": "null"
@@ -1565,6 +1567,7 @@
     "codexModel": "null",
     "codexReasoningEffort": "null",
     "commandMaxMinutes": "null",
+    "defaultPermissionPolicy": "null",
     "discordDetailLevel": "null",
     "discordPresenceEnabled": "null",
     "dockCount": "null",
@@ -1610,6 +1613,7 @@
     "turnCheckpointsEnabled": "null",
     "worktreeAbandonDays": "null",
     "worktreeDiskFloorGb": "null",
+    "worktreeGcMode": "null",
     "worktreeMaxPerProject": "null",
     "worktreeQuarantineDays": "null",
     "worktreeRoot": "null"
