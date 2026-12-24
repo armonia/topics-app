@@ -9,10 +9,17 @@
 //! gate verdict carries no pending effect (Bun writes those before routing).
 
 mod capabilities;
+mod ingress;
 mod model_token;
+pub mod ports;
 mod repo;
+mod retry;
 mod runs;
 mod scope;
+mod serve;
+mod worktrees;
+
+pub use serve::{delegated_authorization, Call, Nodes};
 
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -78,6 +85,8 @@ pub enum Body {
     File(PathBuf),
     /// The host streams the standard output of `git` with these arguments.
     Git(Vec<String>),
+    /// Written as it is.
+    Text(String),
 }
 
 #[derive(Debug)]
@@ -178,3 +187,6 @@ fn nodes(db: &Connection, env: &Env, req: &Request) -> rusqlite::Result<Option<A
     }
     runs::route(db, env, req)
 }
+
+#[cfg(test)]
+mod serve_tests;

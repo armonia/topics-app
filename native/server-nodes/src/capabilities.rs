@@ -38,18 +38,20 @@ fn on_path(env: &Env, name: &str) -> bool {
         .any(|dir| suffixes.iter().any(|s| is_executable(&dir.join(format!("{name}{s}")))))
 }
 
-/// Whether the installation lists any secret name. Reading which ones are present
-/// opens the machine's store, which stays Bun's job.
-fn has_secret_names(env: &Env) -> bool {
-    let Ok(raw) = std::fs::read(env.secrets_dir.join("allowed-secret-names.json")) else { return false };
-    let Ok(names) = serde_json::from_slice::<Vec<String>>(&raw) else { return false };
-    names.iter().any(|n| !n.chars().any(|c| c < ' ' || c == '\u{7f}'))
+/// The secret names the installation lists. Which of them are present is for the
+/// machine's secret store to say.
+pub(crate) fn secret_names(env: &Env) -> Vec<String> {
+    let Ok(raw) = std::fs::read(env.secrets_dir.join("allowed-secret-names.json")) else { return Vec::new() };
+    let Ok(names) = serde_json::from_slice::<Vec<String>>(&raw) else { return Vec::new() };
+    names.into_iter().filter(|n| !n.chars().any(|c| c < ' ' || c == '\u{7f}')).collect()
 }
 
+/// `None` when a secret is listed: the caller that cannot read the store leaves it to another.
 pub(crate) fn answer(env: &Env) -> Option<Answer> {
-    if has_secret_names(env) {
-        return None;
-    }
+    secret_names(env).is_empty().then(|| answer_with(env, Vec::new()))
+}
+
+pub(crate) fn answer_with(env: &Env, secrets: Vec<String>) -> Answer {
     let os = if cfg!(target_os = "macos") {
         Some("macos")
     } else if cfg!(target_os = "linux") {
@@ -78,5 +80,5 @@ pub(crate) fn answer(env: &Env) -> Option<Answer> {
             tools.push(tool);
         }
     }
-    Some(json_answer(200, json!({ "os": os, "tools": tools, "secrets": [] })))
+    json_answer(200, json!({ "os": os, "tools": tools, "secrets": secrets }))
 }

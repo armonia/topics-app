@@ -1,5 +1,11 @@
 //! The other computers (node client), memory and disk, boot sweeps.
 
+/// Revokes a delegated capability on the node that holds it, for the area that
+/// revokes capabilities (`revokeRemoteDelegatedCapability`). Found by type.
+pub struct CapabilityRevoker(
+    pub Box<dyn Fn(String) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>> + Send>> + Send + Sync>,
+);
+
 pub use crate::nodes::boot_orphan_tools::{finalize_orphaned_running_tools, INTERRUPTED_MARKER};
 pub use crate::nodes::boot_sweeps::{boot_sweeps, BootHolds};
 pub use crate::nodes::child_spawn::{node_model_of, spawn_remote_child, ChildSpawn, ChildSpawnInput, CHILD_BUNDLE_MARGIN_COMMITS, MAX_CHILD_BUNDLE_BYTES};
