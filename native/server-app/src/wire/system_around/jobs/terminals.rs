@@ -156,8 +156,8 @@ async fn send(Extension(service): Extension<Service>, uri: Uri, body: Bytes) -> 
 pub(super) fn router(app: &Arc<App>) -> Router<Ctx> {
     let service = Service { app: Arc::downgrade(app), list: app.services.get::<Mutex<LiveTerminals>>(), said: Arc::default() };
     Router::new()
-        .route("/api/live-terminals", get(list))
-        .route("/api/live-terminals/{id}/screen", get(screen))
-        .route("/api/live-terminals/{id}/send", post(send))
+        .route("/api/live-terminals", get(list).fallback(super::unmatched))
+        .route("/api/live-terminals/{id}/screen", get(screen).fallback(super::unmatched))
+        .route("/api/live-terminals/{id}/send", post(send).fallback(super::unmatched))
         .layer(Extension(service))
 }
