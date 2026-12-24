@@ -1,0 +1,42 @@
+[package]
+name = "topics-server-system-around"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT"
+description = "Licence, what leaves the machine, secrets, integrations and housekeeping of the Topics server."
+
+[dependencies]
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+base64 = "0.22"
+brotli = "8"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+ed25519-dalek = "2"
+flate2 = "1"
+futures-util = "0.3"
+getrandom = "0.2"
+hmac = "0.12"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["http1", "client"] }
+hyper-util = { version = "0.1", features = ["tokio", "client", "client-legacy", "http1"] }
+icu_collator = "2"
+md-5 = "0.10"
+notify = "8"
+p256 = { version = "0.13", features = ["ecdsa", "pkcs8"] }
+regex = "1"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+sha1 = "0.10"
+sha2 = "0.10"
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "net", "time", "macros", "io-util", "sync"] }
+topics-server-core = { path = "../server-core" }
+topics-server-files = { path = "../server-files" }
+tungstenite = { version = "0.27", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"] }
+url = "2"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
