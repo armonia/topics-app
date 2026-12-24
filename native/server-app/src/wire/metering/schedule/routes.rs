@@ -1,6 +1,6 @@
 //! `routes/scheduled-jobs.ts` and `routes/cron.ts` on the wire.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use axum::extract::Request;
 use axum::http::{header, Method, StatusCode};
@@ -13,7 +13,7 @@ use topics_server_metering::schedule::cron_cli::{sync_cron_runs, SpawnCronCli};
 use topics_server_metering::schedule::ports::{CronCli, CronCliError};
 use topics_server_metering::schedule::routes::{CronRouter, RouteRequest, ScheduledJobsRouter};
 
-use super::ports::RouteHost;
+use super::ports::{connected_models, RouteHost};
 use super::{lock, process_env, Schedule};
 
 const MAX_BODY: usize = 1024 * 1024;
@@ -123,12 +123,18 @@ async fn answer(schedule: Arc<Schedule>, req: Request) -> Response {
     let method = req.method().as_str().to_owned();
     let path = req.uri().path().to_owned();
     let query = query_pairs(req.uri().query().unwrap_or_default());
+    let target = req.uri().path_and_query().map_or_else(|| path.clone(), |p| p.as_str().to_owned());
+    let headers = req.headers().clone();
     let Ok(body) = axum::body::to_bytes(req.into_body(), MAX_BODY).await else { return Reply::error(413, "Payload Too Large") };
     let me = schedule.clone();
     let done = tokio::task::spawn_blocking(move || {
         let request = RouteRequest { method: &method, path: &path, query: &query, body: &body };
         if !path.starts_with("/api/cron/") {
-            let router = ScheduledJobsRouter { jobs: &me.jobs, starts: &me.engine, host: &RouteHost, board: me.board.as_ref() };
+            // Asked only when a model is named.
+            let named = serde_json::from_slice::<Value>(&body).is_ok_and(|b| b["action"]["model"].as_str().is_some_and(|m| !m.trim().is_empty()));
+            let models = if named && (method == "POST" || method == "PATCH") { connected_models(&me.app) } else { Vec::new() };
+            let host = RouteHost { app: me.app.clone(), method: method.clone(), target, headers, body: body.to_vec(), verdict: OnceLock::new(), models };
+            let router = ScheduledJobsRouter { jobs: &me.jobs, starts: &me.engine, host: &host, board: me.board.as_ref() };
             return me.db.run(|db| router.handle(db, &request));
         }
         if method == "POST" && path == "/api/cron/runs/sync" {
