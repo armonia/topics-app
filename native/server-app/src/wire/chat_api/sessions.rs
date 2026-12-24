@@ -7,7 +7,7 @@ mod ports;
 use std::sync::Arc;
 
 use axum::extract::Request as AxumRequest;
-use axum::http::Method;
+use axum::http::{header, HeaderValue, Method, StatusCode};
 use axum::response::Response;
 use axum::routing::{any, get, post};
 use axum::Router;
@@ -36,7 +36,6 @@ pub(super) fn router(app: &Arc<App>) -> Router<Ctx> {
     }
     for path in [
         "/api/history-find",
-        "/api/orchestrator-sessions/global/ensure",
         "/api/sessions/{sessionKey}/switch-topic",
         "/api/sessions/{sessionKey}/new-topic",
         "/api/sessions/{sessionKey}/create-project",
@@ -50,10 +49,17 @@ pub(super) fn router(app: &Arc<App>) -> Router<Ctx> {
     ] {
         router = router.route(path, post(serve.clone()));
     }
-    router.route("/api/sessions/{sessionKey}/move-grant", any(serve.clone())).route("/api/topics/{id}/side-question", any(serve.clone()))
+    router.route("/api/sessions/{sessionKey}/move-grant", any(serve.clone())).route("/api/topics/{id}/side-question", any(serve.clone())).route("/api/orchestrator-sessions/global/ensure", any(serve.clone()))
 }
 
 pub(super) fn start(_app: &Arc<App>) {}
+
+fn not_found() -> Response {
+    let mut response = Response::new(axum::body::Body::from("Not Found"));
+    *response.status_mut() = StatusCode::NOT_FOUND;
+    response.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("text/plain;charset=utf-8"));
+    response
+}
 
 async fn answer(app: Arc<App>, ctx: Ctx, req: AxumRequest) -> Response {
     let (head, body) = req.into_parts();
@@ -61,7 +67,8 @@ async fn answer(app: Arc<App>, ctx: Ctx, req: AxumRequest) -> Response {
     let done = tokio::task::spawn_blocking(move || {
         let host = Host::new(&app, ctx);
         let (method, path) = (head.method.as_str(), head.uri.path());
-        let ports = ports::Ports { host: &host };
+        let target = head.uri.path_and_query().map_or(path, |p| p.as_str());
+        let ports = ports::Ports { host: &host, method, target, body: &body };
         let answered = if let Some(answer) = edit::edit(&ports, method, path, &head.headers, &body) {
             Some(answer.into_response())
         } else {
@@ -78,11 +85,18 @@ async fn answer(app: Arc<App>, ctx: Ctx, req: AxumRequest) -> Response {
                 .or_else(|| commands::commands(&ports, method, path, &query, &body))
                 .or_else(|| chat_move::chat_move(&ports, method, path, &head.headers, &body))
                 .or_else(|| fork::fork(&ports, method, path, &body))
-                .map(|answer| answer.into_response())
+                .map(|answer| {
+                    // Bun refuses this one with `errorResponse`, which sets no `Cache-Control`.
+                    if answer.status == 400 && path.ends_with("/move-grant") {
+                        Reply::error(400, answer.body["error"].as_str().unwrap_or_default())
+                    } else {
+                        answer.into_response()
+                    }
+                })
         };
         match host.failure() {
             Some((status, why)) => Reply::error(status, &why),
-            None => answered.unwrap_or_else(|| Reply::error(404, "Not found")),
+            None => answered.unwrap_or_else(not_found),
         }
     })
     .await;
