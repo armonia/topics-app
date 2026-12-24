@@ -378,6 +378,10 @@ impl ScheduledDoors for Doors<'_> {
         self.approve(&format!("Chiusa dal ripasso a orario senza land: la card non ha un commit e nel thread c'è la prova ({proof}).")) // allow-italian: note on the card
     }
     fn clear(&self, note: &str) {
+        // A row names the commit it clears: with none there is nothing to clear.
+        if self.commit.is_empty() {
+            return;
+        }
         let (id, project) = (&self.scheduled.id, &self.scheduled.project_id);
         let Some(fresh) = self.flow.task(id, Some(project)).filter(|f| text(f, "status") == Some("review")) else { return };
         let mut runs: Vec<Value> = fresh.get("checks").and_then(Value::as_array).cloned().unwrap_or_default();
