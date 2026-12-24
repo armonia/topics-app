@@ -52,10 +52,11 @@ type Lazy = {
 function waitFor(url: string, headers: Record<string, string>, ready: string): void {
   const script = `
     const [url, headers, ready] = process.argv.slice(1);
-    const ok = new Function("body", "res", "return " + ready);
+    const ok = new Function("body", "res", "ms", "return " + ready);
     for (let i = 0; i < 200; i++) {
+      const asked = performance.now();
       const res = await fetch(url, { headers: JSON.parse(headers) });
-      if (ok(await res.text(), res)) process.exit(0);
+      if (ok(await res.text(), res, performance.now() - asked)) process.exit(0);
       await Bun.sleep(100);
     }
     process.exit(1);`;
@@ -99,6 +100,19 @@ export function cases(target: Target, repo: string): Case[] {
     waitFor(target.base + path, auth(), `body.includes(${JSON.stringify(JSON.stringify(marker).slice(1, -1))})`);
     return path;
   };
+  /**
+   * `park` answers before the shell is dead, and until the bridge drops it a revive
+   * gets "already exists" (500). The bridge holds a buffer for as long as it holds
+   * the session: wait for the prompt before the park, so that empty afterwards means
+   * gone. An empty answer after a full second is the server giving up on the bridge.
+   * The waits belong in the `body` of a case: `path` is read again after the answer.
+   */
+  const buffered = (name: string, ready: string) => () => {
+    waitFor(`${target.base}${sessions}/${id(name)}/buffer`, auth(), ready);
+    return {};
+  };
+  const hasOutput = `JSON.parse(body).buffer !== ""`;
+  const isGone = `JSON.parse(body).buffer === "" && ms < 900`;
   const cat = (name: string) => () => ({ name, command: "cat", cwd: repo, cols: 80, rows: 24 });
 
   /** `busy` is true for 1.5 s after a prompt or an echo the server saw late: the speed of the machine, not an answer. */
@@ -158,9 +172,9 @@ export function cases(target: Target, repo: string): Case[] {
     // Park (the test door: what a restart leaves), revive, reload.
     post("revive no dormant session", () => `${sessions}/${unknown}/revive`, () => ({})),
     post("revive a live one", session("shell", "/revive"), () => ({})),
-    post("park the shell", () => `/api/test/terminal/${id("shell")}/park`, () => ({})),
+    post("park the shell", () => `/api/test/terminal/${id("shell")}/park`, buffered("shell", hasOutput)),
     get("dormant after the park", () => `${sessions}/dormant`),
-    post("revive the parked one", session("shell", "/revive"), () => ({})),
+    post("revive the parked one", session("shell", "/revive"), buffered("shell", isGone)),
     get("dormant after the revive", () => `${sessions}/dormant`),
     get("roster after the revive", () => sessions, { match: "shape" }),
     post("reload", session("shell", "/reload"), () => ({})),
