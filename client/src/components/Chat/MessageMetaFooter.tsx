@@ -124,7 +124,7 @@ export function MessageMetaFooter({ latencyMs, latencyTitle, latencyPrefix, prom
           <span className="sr-only">{tr('chat.message.copyAria')}</span>
         </Button>
       )}
-      <Menu open={open} anchorRef={figuresRef} onClose={() => setOpen(false)} role="dialog" minWidth={280} maxWidth={320} ariaLabel={tr('chat.meta.detail')} testId="message-meta-detail">
+      <Menu open={open} anchorRef={figuresRef} onClose={() => setOpen(false)} role="dialog" width="list" ariaLabel={tr('chat.meta.detail')} testId="message-meta-detail">
         <div className="px-3 py-1.5 text-compact text-app-text">
           {amount && (
             <>
