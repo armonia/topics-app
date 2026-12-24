@@ -9,6 +9,9 @@ description = "Claude Code driven by the server: launch, stream, resume, sub-age
 [dependencies]
 base64 = "0.22"
 indexmap = "2"
+# The wall clock of a named zone (`usage-limit.ts` uses `Intl`).
+chrono = { version = "0.4", default-features = false }
+chrono-tz = { version = "0.10", features = ["case-insensitive"] }
 uuid = { version = "1", features = ["v4"] }
 regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
 serde = { version = "1", features = ["derive"] }
