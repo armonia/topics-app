@@ -9,7 +9,7 @@
  *
  * @covers RUSTSRV-01
  */
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -31,6 +31,9 @@ import { createPersonOkLand } from "../../../server/services/person-ok-land";
 import { citedFiles, failLinesOf, sameRedGate, sameRedRefusal } from "../../../server/services/same-red-redelivery";
 import { isMergeWaitAfterFailedLand, MERGE_WAIT_REFUSED } from "../../../server/lib/wait-after-failed-land";
 import { dice, Script, sorted, startDriver, type Json } from "./github-driver";
+
+// Thousands of cases per test, each a round trip to the driver: five seconds are not enough.
+setDefaultTimeout(300_000);
 
 let driver: ReturnType<typeof startDriver>;
 const root = mkdtempSync(join(tmpdir(), "landing-github-parity-"));
