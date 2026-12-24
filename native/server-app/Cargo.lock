@@ -880,6 +880,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "fast-glob"
+version = "1.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2a044ed96eb57253e806d08b74260638af189687e583f04947a5e11e75e0b0d1"
+dependencies = [
+ "arrayvec",
+]
+
+[[package]]
 name = "faster-hex"
 version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2382,6 +2391,8 @@ checksum = "79f7d9f3c5adb32b20c91a75e49ba642d67cf8a0c3df7432e685f2bfefa14b78"
 dependencies = [
  "equivalent",
  "hashbrown 0.17.2",
+ "serde",
+ "serde_core",
 ]
 
 [[package]]
@@ -2434,6 +2445,7 @@ checksum = "175dc66334db3b9ab9985bf8b61cfed50dc16d20964bb47f9e479adcae984a7f"
 dependencies = [
  "jiff-core",
  "jiff-static",
+ "jiff-tzdb",
  "jiff-tzdb-platform",
  "log",
  "portable-atomic",
@@ -4145,6 +4157,8 @@ dependencies = [
 name = "topics-server-dispatcher"
 version = "0.1.0"
 dependencies = [
+ "indexmap",
+ "regex",
  "serde",
  "serde_json",
  "tokio",
@@ -4223,6 +4237,8 @@ dependencies = [
 name = "topics-server-landing"
 version = "0.1.0"
 dependencies = [
+ "chrono",
+ "fast-glob",
  "regex",
  "serde",
  "serde_json",
@@ -4278,6 +4294,7 @@ dependencies = [
  "sha2 0.10.9",
  "tokio",
  "topics-server-core",
+ "ureq",
 ]
 
 [[package]]
@@ -4409,6 +4426,7 @@ name = "topics-server-remote-agents"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "libc",
  "reqwest",
  "serde",
  "serde_json",
@@ -4437,11 +4455,31 @@ dependencies = [
 name = "topics-server-shared"
 version = "0.1.0"
 dependencies = [
+ "aes",
+ "aes-gcm",
+ "base64 0.22.1",
+ "chrono",
+ "ed25519-dalek",
+ "fancy-regex",
+ "getrandom 0.2.17",
+ "icu_collator",
+ "indexmap",
+ "jiff",
  "libc",
+ "p256",
+ "regex",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
+ "subtle",
+ "tokio",
+ "topics-gate",
  "topics-server-core",
  "topics-server-files",
+ "unicode-normalization",
+ "unicode-segmentation",
+ "url",
+ "uuid",
 ]
 
 [[package]]
@@ -4690,6 +4728,12 @@ checksum = "75cd3fb03d5288b3ba9a1ee103ac7e9cbb59f0b03d64f8ddfcc04dd42758a85d"
 dependencies = [
  "tinyvec",
 ]
+
+[[package]]
+name = "unicode-segmentation"
+version = "1.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8d309bcbf7a8c8c9b320728bfe9b8c49c0f177e26fd5bff47528db4cb7df8ddc"
 
 [[package]]
 name = "universal-hash"
