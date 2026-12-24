@@ -1,4 +1,4 @@
-import { build, defineConfig, type Plugin, type Rollup } from 'vite';
+import { build, defineConfig, type Plugin, type Rolldown } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import path from 'path';
@@ -43,11 +43,11 @@ async function compileBoot(): Promise<string> {
       emptyOutDir: false,
       copyPublicDir: false,
       lib: { entry: path.resolve(__dirname, 'src/demo/boot.ts'), formats: ['iife'], name: 'topicsDemoBoot' },
-      rollupOptions: { output: { inlineDynamicImports: true } },
+      rolldownOptions: { output: { codeSplitting: false } },
     },
   });
-  const outputs = (Array.isArray(out) ? out : [out]) as Rollup.RollupOutput[];
-  const chunk = outputs.flatMap((o) => o.output).find((o): o is Rollup.OutputChunk => o.type === 'chunk');
+  const outputs = (Array.isArray(out) ? out : [out]) as Rolldown.RolldownOutput[];
+  const chunk = outputs.flatMap((o) => o.output).find((o): o is Rolldown.OutputChunk => o.type === 'chunk');
   if (!chunk) throw new Error('landing demo: src/demo/boot.ts compiled to nothing');
   // An inline <script> ends at the first "</script", wherever it appears.
   return chunk.code.replace(/<\/script/gi, '<\\/script');
@@ -97,13 +97,17 @@ export default defineConfig({
   build: {
     outDir: '../landing/public/app',
     emptyOutDir: true,
-    rollupOptions: {
+    rolldownOptions: {
       output: {
-        manualChunks: {
-          'react-vendor': ['react', 'react-dom'],
-          'markdown': ['react-markdown', 'remark-gfm'],
-          'editor': ['@codemirror/view', '@codemirror/state', '@codemirror/language', '@codemirror/commands', '@codemirror/theme-one-dark'],
-          'icons': ['lucide-react'],
+        // Same grouping as vite.config.ts, which explains it.
+        codeSplitting: {
+          groups: [
+            { name: 'react-vendor', priority: 4, test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
+            { name: 'markdown', priority: 3, test: /[\\/]node_modules[\\/](react-markdown|remark-gfm)[\\/]/ },
+            { name: 'editor', priority: 2, test: /[\\/]node_modules[\\/]@codemirror[\\/](view|state|language|commands|theme-one-dark)[\\/]/ },
+            { name: 'icons', priority: 1, test: /[\\/]node_modules[\\/]lucide-react[\\/]/ },
+            { name: 'shell', priority: 0, tags: ['$initial'] },
+          ],
         },
       },
     },
