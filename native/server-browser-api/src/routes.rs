@@ -1,8 +1,4 @@
 //! `server/routes/browser.ts`, in its order.
-//!
-//! Left to Bun on purpose, in both halves: `agent/point` and `agent/read-screen`
-//! (an external vision model) and `GET /api/browser/resource` (a token minted in
-//! Bun's memory and a fetch through its live context).
 
 use std::sync::LazyLock;
 
@@ -10,7 +6,7 @@ use regex::Regex;
 use serde_json::{json, Map, Value};
 use chrono::{DateTime, Local, Utc};
 
-use crate::engine::ShotOptions;
+use crate::engine::{Resource, ShotOptions};
 use crate::local_file::decode_component;
 use crate::{loopback, tools, Deps, FramingProbe, Reply, Request};
 
@@ -154,6 +150,10 @@ fn js_number(v: Option<&Value>) -> Option<f64> {
 /// The parameters of `matchRoute`: the segments after `/api/browsers/:id`.
 fn context_route(path: &str) -> Option<(String, &str)> {
     let rest = path.strip_prefix("/api/browsers/")?;
+    // `matchRoute` counts the segments: a trailing slash is one more.
+    if rest.ends_with('/') {
+        return None;
+    }
     let (id, tail) = rest.split_once('/').unwrap_or((rest, ""));
     Some((decode_component(id)?, tail))
 }
@@ -244,6 +244,37 @@ async fn login_apply<'a>(deps: &'a Deps<'a>, id: &'a str) -> Reply {
     })
 }
 
+/// A resource of a DOM mirror the viewer cannot reach (`dom-resource-rewrite.ts`).
+async fn resource<'a>(deps: &'a Deps<'a>, req: &Request) -> Reply {
+    let id = req.param("ctx").filter(|v| !v.is_empty());
+    let target = req.param("u").filter(|v| !v.is_empty());
+    let (Some(id), Some(target)) = (id, target) else { return Reply::error(400, "ctx and an unreachable http(s) u required") };
+    if !deps.dom.is_routable(id, target) {
+        return Reply::error(400, "ctx and an unreachable http(s) u required");
+    }
+    if !deps.dom.has_token(id, req.param("token")) {
+        return Reply::error(404, "resource not found");
+    }
+    let answer = |found: Resource, cache: &str| {
+        let mut reply = Reply::bytes(&found.content_type, Some(cache), found.body);
+        reply.status = found.status;
+        reply
+    };
+    let found = if deps.panes.is_hosting(id) {
+        // No Chromium context by design: this server runs on the Mac and reaches what its pane reaches.
+        let page = deps.panes.hosted_page(id);
+        let referer = page.as_ref().and_then(|p| p["url"].as_str()).filter(|u| u.starts_with("http"));
+        crate::http::get_resource(target, referer).await.map(Some)
+    } else {
+        deps.engine.fetch_resource(id, target).await
+    };
+    match found {
+        Ok(Some(found)) => answer(found, "private, max-age=300"),
+        Ok(None) => Reply::error(404, "browser context not open"),
+        Err(e) => Reply::error(502, &format!("resource fetch failed: {e}")),
+    }
+}
+
 /// Body of an agent route; `strict` ones fail on a body that does not parse.
 fn agent_body(req: &Request, strict: bool) -> Result<Value, String> {
     match serde_json::from_slice(&req.body) {
@@ -256,9 +287,8 @@ fn agent_body(req: &Request, strict: bool) -> Result<Value, String> {
 
 async fn agent<'a>(deps: &'a Deps<'a>, id: &'a str, tool: &str, req: &Request) -> Option<Reply> {
     let strict = match tool {
-        "open" | "act" | "eval" => true,
-        "observe" | "extract" | "screenshot" | "get-text" | "save-state" | "load-state" => false,
-        // `point` and `read-screen` go to a vision model: Bun's.
+        "open" | "act" | "eval" | "point" => true,
+        "observe" | "extract" | "screenshot" | "get-text" | "read-screen" | "save-state" | "load-state" => false,
         _ => return None,
     };
     let body = match agent_body(req, strict) {
@@ -290,6 +320,11 @@ async fn agent<'a>(deps: &'a Deps<'a>, id: &'a str, tool: &str, req: &Request) -
         }
         "extract" => tools::extract(deps, id, body.get("fields"), body.get("schema")).await,
         "screenshot" => tools::screenshot(deps, id, flag("full_page") == Some(true)).await,
+        "point" => match text("description").filter(|d| !d.trim().is_empty()) {
+            Some(description) => tools::point(deps, id, description).await,
+            None => return Some(Reply::json(400, &json!({ "error": "browser_point: description (non-empty string) is required" }))),
+        },
+        "read-screen" => tools::read_screen(deps, id, text("question"), flag("full_page") == Some(true)).await,
         "get-text" => tools::get_text(deps, id, num("ref"), num("max")).await,
         "eval" => match text("expression").filter(|e| !e.trim().is_empty()) {
             Some(expression) => tools::eval(deps, id, expression).await,
@@ -345,7 +380,11 @@ async fn interact_browser<'a>(deps: &'a Deps<'a>, id: &'a str, body: &Value) -> 
     // A non-string action is none of the cases.
     match body["action"].as_str().unwrap_or("") {
         "navigate" if !has("url") => Ok(Reply::error(400, "url required")),
-        "navigate" => Ok(Reply::ok(engine.navigate(id, &js_string(&body["url"])).await?)),
+        "navigate" => {
+            // A fresh page is a fresh vision budget.
+            deps.vision.reset(id);
+            Ok(Reply::ok(engine.navigate(id, &js_string(&body["url"])).await?))
+        }
         "click" | "hover" if !given("x") || !given("y") => Ok(Reply::error(400, "x and y required")),
         "click" => {
             engine.click(id, &body["x"], &body["y"], &body["button"], &body["modifiers"]).await?;
@@ -429,6 +468,7 @@ pub async fn handle_stateful<'a>(deps: &'a Deps<'a>, req: &Request) -> Option<Re
         }
         ("GET", "/api/browsers") => return Some(Reply::ok(Value::Array(engine.list_contexts()))),
         ("GET", "/api/browsers/engines") => return Some(Reply::ok(engine.engine_info())),
+        ("GET", "/api/browser/resource") => return Some(resource(deps, req).await),
         // Claimed by `stateless`, which is asked first.
         (_, "/api/browsers/framable") | ("POST", "/api/browsers/nav-error-log") => return None,
         ("GET", "/api/browsers/port-listening") => return None,
@@ -452,6 +492,8 @@ pub async fn handle_stateful<'a>(deps: &'a Deps<'a>, req: &Request) -> Option<Re
             }
         }
         ("POST", "login-state/apply") => login_apply(deps, id).await,
+        // Bun leaves out a path that merely contains one of these (an id that starts with them).
+        ("GET", "") if ["/snapshot", "/console", "/interact"].iter().any(|word| req.path.contains(word)) => return None,
         ("GET", "") => {
             if deps.panes.is_hosting(id) {
                 // Unknown yet is busy, never 404: a viewer reads 404 as "nothing here".
@@ -468,8 +510,8 @@ pub async fn handle_stateful<'a>(deps: &'a Deps<'a>, req: &Request) -> Option<Re
         }
         ("POST", agent_tool) if agent_tool.starts_with("agent/") => return agent(deps, id, &agent_tool["agent/".len()..], req).await,
         ("DELETE", "cdp-target") => {
-            // The vision counter lives with the vision routes, which stay in Bun.
             deps.caches.clear(id);
+            deps.vision.reset(id);
             Reply::ok(json!({ "ok": true }))
         }
         ("POST", "inspect" | "describe-element") => {
@@ -500,7 +542,14 @@ pub async fn handle_stateful<'a>(deps: &'a Deps<'a>, req: &Request) -> Option<Re
             Err(e) => Reply::error(500, &format!("A11y snapshot failed: {e}")),
         },
         ("GET", "console") => Reply::ok(engine.console_messages(id)),
-        ("DELETE", "") => match engine.destroy_context(id).await {
+        ("DELETE", "") => match {
+            // Bun's `onDestroy` runs only for a context that was open.
+            if engine.url_of(id).is_some() {
+                deps.caches.clear(id);
+                deps.vision.reset(id);
+            }
+            engine.destroy_context(id).await
+        } {
             Ok(()) => {
                 engine.release_engine(id);
                 Reply::ok(json!({ "ok": true }))
