@@ -1202,6 +1202,12 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bun run test:contract
 
+      # THE ACCESS GATE IN RUST (native/gate, RUSTSRV-04), on the truth table the unit test
+      # runs on the Bun gate. It skips itself when neither the crate nor the table changed.
+      - name: Access gate in Rust, on the truth table of the Bun gate
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        uses: ./.github/actions/test-gate-crate
+
       # Il prefisso di una migration non è una scelta libera di chi scrive il
       # file. Col contatore due card in parallelo se lo prendevano uguale senza
       # potersene accorgere: il numero si sceglie alla NASCITA e si verifica
