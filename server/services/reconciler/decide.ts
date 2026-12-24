@@ -11,8 +11,9 @@ export const RETRY_UNREADABLE_MS = 5 * 60_000;
 export const RETRY_BUSY_MS = 5 * 60_000;
 export const RETRY_DEPENDENCY_MS = 30 * 60_000;
 export const PERSON_REMINDER_MS = 24 * 60 * 60_000;
-/** A machine fault is rerun this many times, then a person looks. */
-export const MAX_CI_ATTEMPTS = 3;
+/** A machine fault is rerun this many times per commit, then a person looks (KANBAN-RECON-07). */
+export const MAX_CI_ATTEMPTS = 6;
+export const CI_RETRY_MS = 10 * 60_000;
 
 export function sameCommit(a: string | null | undefined, b: string | null | undefined): boolean {
   if (!a || !b) return false;
@@ -52,7 +53,14 @@ export function decide(f: CardFacts, now: number): Decision {
   }
 
   // Review.
-  if (!f.commit) return person("delivered without a commit: a person closes it");
+  if (!f.commit) {
+    if (!f.noCode) return person("delivered without a commit: a person closes it");
+    if (!f.noCode.known) return unread("the delivery without code", f.noCode);
+    if (f.holds.openSteps) return person("the card still has open steps");
+    const n = f.noCode.value;
+    if (n.verdict === "wait") return wait(n.why, RETRY_DEPENDENCY_MS);
+    return n.verdict === "close" ? act("close", n.why) : person(n.why);
+  }
   if (!f.land.known) return unread("the land queue", f.land);
   if (f.land.value === "queued") return busy("a merge is already in progress");
   if (!f.branch.known) return unread("git", f.branch);
@@ -66,15 +74,23 @@ export function decide(f: CardFacts, now: number): Decision {
   if (f.holds.openSteps) return person("the card still has open steps");
   if (f.pr.value.conflicting) return act("bounce", "the branch conflicts with main");
 
+  // A red of the machine is rerun whether or not the board declares a bar: a merge needs the pull request green.
+  const ci = f.checks.known && sameCommit(f.checks.value.commit, f.commit) ? f.checks.value : null;
+  if (ci && (ci.head || f.policy.checksDeclared) && ci.state === "fail_infra") {
+    if (ci.attempt >= MAX_CI_ATTEMPTS) {
+      return person(`CI failed for a machine reason ${ci.attempt} times on this commit${ci.why ? `: ${ci.why}` : ""}`);
+    }
+    const again = (ci.failedAt ?? 0) + CI_RETRY_MS;
+    if (ci.attempt > 0 && again > now) return until("CI failed for a machine reason: rerun soon", again);
+    return { kind: "act", step: "rerun_ci", commit: ci.head ?? f.commit, round: ci.attempt, reason: "CI failed for a reason outside the code" };
+  }
+  if (ci?.head && ci.state === "running") return busy("CI is running on the pull request");
+
   if (f.policy.checksDeclared) {
     if (!f.checks.known) return unread("the checks", f.checks);
     const c = f.checks.value;
     if (!sameCommit(c.commit, f.commit) || c.state === "unmeasured") return act("measure_checks", "no verdict on the delivered commit");
     if (c.state === "running") return busy("checks are running");
-    if (c.state === "fail_infra") {
-      if (c.attempt >= MAX_CI_ATTEMPTS) return person(`CI failed for a machine reason ${c.attempt} times on this commit`);
-      return act("rerun_ci", "CI failed for a reason outside the code", c.attempt);
-    }
     if (c.state === "fail") return act("bounce", "checks are red on the delivered commit");
   }
 
@@ -122,8 +138,10 @@ export function effectState(key: ActionKey, f: CardFacts): EffectState {
         return r.state === "running" ? "in_flight" : "present";
       });
     case "rerun_ci":
-      if (moved) return "present";
+      // Keyed by the commit the runs are about, which a realigned pull request moves past the delivery.
+      if (closed || f.status !== "review") return "present";
       return from(f.checks, (c) => {
+        if (!sameCommit(c.head ?? c.commit, key.commit)) return "present";
         if (c.state === "running") return "in_flight";
         return c.state === "pass" || c.state === "fail" || c.attempt > key.round ? "present" : "absent";
       });

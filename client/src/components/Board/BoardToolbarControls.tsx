@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertTriangle, ChevronDown, ChevronRight, Target, UploadCloud } from 'lucide-react';
+import { AlertTriangle, ChevronDown, ChevronRight, GitPullRequest, Target, UploadCloud } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { Menu } from '../Shared/Menu';
-import { boardApi, type BoardTask, type PublishProject, type DiffBundle } from '../../lib/board';
+import { boardApi, type PullToMerge, type BoardTask, type PublishProject, type DiffBundle } from '../../lib/board';
 import { useGlobalDispatchCap } from '../../state/globalDispatchCap';
 import { loadAdvice } from './dispatchLoad';
 import { MachineBusyLine } from '../Shared/MachineBusyLine';
@@ -51,6 +51,7 @@ const PUBLISH_ERROR_KEY: Record<string, string> = {
 export function DeliveryControl({ unlanded, onOpen }: { unlanded: BoardTask[]; onOpen: (id: string) => void }) {
   const tr = useT();
   const [projects, setProjects] = useState<PublishProject[] | null>(null);
+  const [pulls, setPulls] = useState<PullToMerge[]>([]);
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -60,6 +61,7 @@ export function DeliveryControl({ unlanded, onOpen }: { unlanded: BoardTask[]; o
   const confirm = useConfirm();
   const refresh = useCallback(() => {
     boardApi.publishStatus().then(setProjects).catch(() => setProjects([]));
+    boardApi.toMerge().then((l) => setPulls(Array.isArray(l) ? l : [])).catch(() => setPulls([]));
   }, []);
   const readDiff = (projectId: string) => {
     boardApi.publishDiff(projectId)
@@ -119,6 +121,7 @@ export function DeliveryControl({ unlanded, onOpen }: { unlanded: BoardTask[]; o
       : 'bg-black/5 dark:bg-white/10 text-app-text-secondary hover:bg-black/10 dark:hover:bg-white/15';
   const title = [
     unlanded.length > 0 ? tr('board.delivery.unlandedTitle', { n: unlanded.length }) : null,
+    pulls.length > 0 ? tr('board.delivery.toMergeTitle', { n: pulls.length }) : null,
     total > 0 ? tr('board.delivery.toPublishTitle', { n: total }) : tr('board.delivery.nothingTitle'),
   ].filter(Boolean).join(' · ');
   return (
@@ -135,6 +138,11 @@ export function DeliveryControl({ unlanded, onOpen }: { unlanded: BoardTask[]; o
         {unlanded.length > 0 && (
           <span data-testid="delivery-unlanded-count" className="flex items-center gap-0.5 rounded bg-rose-500/25 px-1 font-medium tabular-nums text-rose-200">
             <AlertTriangle className="h-3 w-3 shrink-0" />{unlanded.length}
+          </span>
+        )}
+        {pulls.length > 0 && (
+          <span data-testid="delivery-tomerge-count" className="flex items-center gap-0.5 rounded bg-sky-500/20 px-1 font-medium tabular-nums text-sky-800 dark:text-sky-300">
+            <GitPullRequest className="h-3 w-3 shrink-0" />{pulls.length}
           </span>
         )}
         {total > 0 && (
@@ -166,6 +174,20 @@ export function DeliveryControl({ unlanded, onOpen }: { unlanded: BoardTask[]; o
               <p className="px-3 pb-1 pt-1 text-mini leading-snug text-app-text-muted">
                 {tr('board.unlanded.blurb')}
               </p>
+            </div>
+          )}
+          {/* Ready pull requests opened outside the board: no card shows them. */}
+          {pulls.length > 0 && (
+            <div className="border-b border-app-border pb-1">
+              <div className="px-3 pb-1 pt-2 text-mini font-semibold uppercase tracking-wide text-app-text-muted">{tr('board.toMerge.title')}</div>
+              {pulls.map((p) => (
+                <a key={`${p.projectId}:${p.number}`} data-testid="tomerge-item" href={p.url} target="_blank" rel="noreferrer" className={`${POPOVER_ITEM} !items-start`}>
+                  <span className="min-w-0 flex-1 text-left">
+                    <span className="block truncate">#{p.number} {p.title}</span>
+                    <span className="block text-mini text-app-text-muted">{p.owner} · {tr(`board.toMerge.next.${p.next}`)}</span>
+                  </span>
+                </a>
+              ))}
             </div>
           )}
           {/* RUNG 2 - on main, but not yet out. */}

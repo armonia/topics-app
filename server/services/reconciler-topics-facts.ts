@@ -7,6 +7,9 @@ import { agentAskInThread, askNeedsPerson } from "../../shared/workflow";
 import { personSpokeSinceReview, scheduledReviewCmd, SCHEDULED_REVIEW_PREFIX } from "./auto-land";
 import { isHeldByBounceCap } from "./tasks/review-bounce";
 import { sameCommit } from "./reconciler/decide";
+import { readNoCode } from "./reconciler-topics-nocode";
+import { createOpenPulls } from "./reconciler-topics-pulls";
+import type { MachineRed } from "./reconciler-topics-ci";
 import { known, unknown, type CardFacts, type ChecksFact, type Fact, type ReviewFact } from "./reconciler/types";
 import type { FactsPort } from "./reconciler/pass";
 import type { Task, TaskService } from "./tasks";
@@ -25,7 +28,11 @@ export interface TopicsFactsDeps {
   branchExists(repoPath: string, branch: string): Promise<boolean | null>;
   onMain(repoPath: string, commit: string): Promise<boolean | null>;
   /** A commit of the delivered branch that is not on main; null = none, undefined = cannot tell. */
-  outsideMain(repoPath: string, branch: string, commit: string): Promise<string | null | undefined>;
+  outsideMain(repoPath: string, branch: string, commit: string | null): Promise<string | null | undefined>;
+  /** The CI of a pull request head, read for a red of the machine. Absent = not read. */
+  machineRed?(repoPath: string, head: string): Promise<MachineRed>;
+  /** The checkout of a board: where its open pull requests are listed. Absent = not listed. */
+  boardRepo?(projectId: string): string | null | undefined;
   /** Why the last land of the card did not reach main. */
   landFailure?(taskId: string): string | null;
   /** A read-only git or gh command. */
@@ -72,9 +79,26 @@ export function createTopicsFacts(deps: TopicsFactsDeps): FactsPort {
     const open = pulls.find((p) => p.state === "OPEN");
     if (open) {
       if (open.mergeable === "UNKNOWN") return unknown("GitHub is still computing whether the pull request merges");
-      return known({ state: "open", conflicting: open.mergeable === "CONFLICTING", behind: open.mergeStateStatus === "BEHIND" });
+      return known({ state: "open", conflicting: open.mergeable === "CONFLICTING", behind: open.mergeStateStatus === "BEHIND", head: open.headRefOid });
     }
     return pulls.some((p) => p.state === "CLOSED") ? known({ state: "closed", conflicting: false, behind: false }) : none;
+  }
+
+  /** The card's own bar, unless the pull request's CI is red for the machine or running again. */
+  async function checksFact(t: Task, pr: CardFacts["pr"]): Promise<CardFacts["checks"]> {
+    const own = checksOf(t);
+    const head = pr.known && pr.value.state === "open" ? (pr.value as { head?: string }).head : undefined;
+    if (!deps.machineRed || !head || !t.deliveryCommit || own.state === "fail" || own.state === "running") return known(own);
+    return attempt(async () => {
+      const repo = await deps.repoOf(t);
+      if (!repo) return known(own);
+      const red = await deps.machineRed!(repo, head);
+      if (red.kind === "none" || (red.kind === "running" && red.reruns === 0)) return known(own);
+      const ci = { commit: t.deliveryCommit, attempt: red.reruns, head };
+      return known<ChecksFact>(red.kind === "running"
+        ? { ...ci, state: "running" }
+        : { ...ci, state: "fail_infra", failedAt: red.failedAt, why: red.why });
+    });
   }
 
   async function repoFacts(t: Task): Promise<Pick<CardFacts, "branch" | "pr">> {
@@ -99,7 +123,13 @@ export function createTopicsFacts(deps: TopicsFactsDeps): FactsPort {
     return { branch, pr };
   }
 
+  const openPulls = deps.boardRepo
+    ? createOpenPulls({ svc: deps.svc, repoPath: deps.boardRepo, run: deps.run })
+    : undefined;
+
   return {
+    openPulls,
+
     openCards(projectId) {
       // Open columns only: the closed cards of a board only grow, and none has a next step.
       return (["backlog", "todo", "in_progress", "review"] as const)
@@ -138,6 +168,9 @@ export function createTopicsFacts(deps: TopicsFactsDeps): FactsPort {
       const block = deps.machineBlock();
       const deferred = t.dispatchDeferredUntil ? Date.parse(t.dispatchDeferredUntil) : NaN;
 
+      const repoSide = await repoFacts(t);
+      const noCode = review && !t.deliveryCommit ? await attempt(() => readNoCode(cardId, deps)) : undefined;
+
       return {
         cardId,
         projectId: t.projectId,
@@ -164,8 +197,9 @@ export function createTopicsFacts(deps: TopicsFactsDeps): FactsPort {
         turn: alive === null ? unknown("no liveness answer") : known(alive ? "live" : "none"),
         machine: block === undefined ? unknown("the resource gauge is not ready") : known({ block }),
         quota: known({ spentUntil: deps.quotaSpentUntil() }),
-        ...(await repoFacts(t)),
-        checks: known(checksOf(t)),
+        ...repoSide,
+        checks: await checksFact(t, repoSide.pr),
+        noCode,
         review: known(reviewOf(t)),
         land: known(deps.landPending(cardId) || (review && t.stage === "ci") ? "queued" : "idle"),
         landFailure: deps.landFailure?.(cardId) ?? null,
