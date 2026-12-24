@@ -300,17 +300,34 @@ describe("nodo cloud", () => {
     expect(r.reason).toContain(cloud.branch());
   });
 
-  test("push rifiutato con 403: ramo col suffisso mai arrivato, l'account viene ricordato come rifiutato", async () => {
+  const refusedPush = async (events: Array<Record<string, unknown>>, summary: string) => {
     const cloud = fakeCloud();
     const git: GitRun = async () => ({ code: 0, stdout: "", stderr: "" });
     const node = createCloudNodeClient({ api: cloud.api, repoPathOfTask: () => checkout, git });
     const { runId } = await node.createRun({ body: { ...body, originUrl: "https://github.com/o/closed" } });
     await node.readRun({ runId });
-    cloud.events.push({ type: "result", subtype: "success", uuid: "r403", result: `Il push dà 403 sul ramo ${cloud.branch()}-o4u4u3` });
-    const r = await node.readRun({ runId });
-    expect(r.deliveryBranch).toBeNull();
-    expect(r.dispatchError).toBe("cloud_push_denied");
+    for (const ev of events) cloud.events.push(ev as never);
+    cloud.events.push({ type: "result", subtype: "success", uuid: "r403", result: summary });
+    return { node, report: await node.readRun({ runId }) };
+  };
+
+  test("a push GitHub refuses with 403 is remembered against the account", async () => {
+    const { node, report } = await refusedPush([
+      { type: "assistant", uuid: "a1", message: { content: [{ type: "tool_use", id: "t1", name: "Bash", input: { command: "git push -u origin HEAD 2>&1 | tail -5" } }] } },
+      { type: "user", uuid: "u1", message: { content: [{ type: "tool_result", tool_use_id: "t1", content: "fatal: unable to access 'https://github.com/o/closed/': The requested URL returned error: 403" }] } },
+    ], "done, the work is only here");
+    expect(report.deliveryBranch).toBeNull();
+    expect(report.dispatchError).toBe("cloud_push_denied");
     expect(node.repoRefusal("o/closed")).not.toBeNull();
+  });
+
+  test("a summary that only cites a 403 does not take the account off the repository", async () => {
+    const { node, report } = await refusedPush([
+      { type: "assistant", uuid: "a2", message: { content: [{ type: "tool_use", id: "t2", name: "Bash", input: { command: "bun test" } }] } },
+      { type: "user", uuid: "u2", message: { content: [{ type: "tool_result", tool_use_id: "t2", content: "remote: Permission to o/closed denied (a fixture)" }] } },
+    ], "the route now answers 403 to a guest; I did not push");
+    expect(report.dispatchError).toBe("cloud_no_branch");
+    expect(node.repoRefusal("o/closed")).toBeNull();
   });
 
   test("sessione in errore anche dopo aver spinto: review senza ramo, col motivo", async () => {

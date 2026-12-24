@@ -65,6 +65,45 @@ describe.skipIf(!lanNeeded)("a caller from the LAN, not paired", () => {
   });
 });
 
+/**
+ * A device of the LAN that pairs: the server behind a front must see the address
+ * the device called from, not the one the front dials from.
+ */
+describe.skipIf(!lanNeeded)("the real caller, behind whatever is in front", () => {
+  const forged = { "x-forwarded-for": "127.0.0.1", "x-real-ip": "127.0.0.1", forwarded: "for=127.0.0.1" };
+  let cookie = "";
+
+  test("the owner sees the address of the device that asks to pair", async () => {
+    const asked = (await (await fetch(`${target.lanBase}/api/auth/pair/request`, { method: "POST", headers: forged })).json()) as { requestId: string; claim: string };
+    const pending = (await (await fetch(`${target.base}/api/auth/pair/pending`)).json()) as { requests: Array<{ id: string; ip: string }> };
+    expect(pending.requests.find((r) => r.id === asked.requestId)?.ip).toBe(lanAddress()!);
+    const approved = await fetch(`${target.base}/api/auth/pair/approve`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ requestId: asked.requestId }) });
+    expect(approved.status).toBe(200);
+    const status = await fetch(`${target.lanBase}/api/auth/pair/status?requestId=${asked.requestId}&claim=${asked.claim}`);
+    const set = status.headers.getSetCookie();
+    expect(set).toHaveLength(1);
+    expect(set[0]!.replace(/=[^;]+/, "=<secret>")).toBe("topics_device=<secret>; HttpOnly; SameSite=Lax; Path=/; Max-Age=34560000");
+    cookie = set[0]!.split(";")[0]!;
+  });
+
+  test("the paired device gets in as a device, never as this computer", async () => {
+    expect(await (await fetch(`${target.lanBase}/api/auth/session`, { headers: { cookie, ...forged } })).json()).toMatchObject({ paired: true, as: "device" });
+    expect((await fetch(`${target.lanBase}/api/topics`, { headers: { cookie } })).status).toBe(200);
+    const list = (await (await fetch(`${target.base}/api/auth/devices`)).json()) as { devices: Array<{ firstIp: string }> };
+    expect(list.devices.map((d) => d.firstIp)).toEqual([lanAddress()!]);
+  });
+
+  test("the paired device is answered compressed, this computer is not", async () => {
+    const res = await fetch(`${target.lanBase}/api/providers/snapshot`, { headers: { cookie, "accept-encoding": "gzip" }, decompress: false } as RequestInit);
+    expect(res.headers.get("content-encoding")).toBe("gzip");
+    expect(res.headers.get("vary")).toContain("Accept-Encoding");
+    // The header alone would pass a front that sends a broken or a twice compressed body.
+    expect(JSON.parse(new TextDecoder().decode(Bun.gunzipSync(new Uint8Array(await res.arrayBuffer()))))).toBeObject();
+    const local = await fetch(`${target.base}/api/providers/snapshot`, { headers: { "accept-encoding": "gzip" }, decompress: false } as RequestInit);
+    expect(local.headers.get("content-encoding")).toBeNull();
+  });
+});
+
 describe("host and origin", () => {
   test("a rebound host name is refused", async () => {
     expect(await raw("/api/topics", { host: "attacker.example.com" })).toBe(403);
