@@ -11,6 +11,9 @@ TOPICS_CONTRACT_RECORD=1 bun run test:contract                    # rewrite gold
 TOPICS_CONTRACT_SERVER_CMD='["bun","tests/contract/naive-front.ts"]' bun run test:contract   # must fail on the LAN cases
 ```
 
+- `files.test.ts` + `golden-files.json`: every files and git route, on a server
+  of its own because those cases write and commit (`files-cases.ts`). The same
+  cases hold the Rust library: `native/server-files/parity.test.ts`.
 - `golden.json`: status, headers and body (values or types) of every HTTP case.
   Headers include cookies (every attribute, without the secret), CSP, `Vary` and
   CORS (`headersOf` in `normalize.ts`). Recorded on Linux. A change of behaviour
@@ -37,8 +40,8 @@ started with `--no-env-file`; the one program named by an answer, the browser
 engine, is masked). It needs
 `git`, `node` (PTY bridge), `ps` and `make` (slice `s7`) on the PATH.
 
-Not covered yet: POST/PATCH/DELETE of most routes, routes with a parameter in the
-path, `Range` requests on media (206), `/ws/browser`, `/ws/voice`, TLS, the tunnel listener. The coverage
+Not covered yet: the cases each slice declares out of reach at the top of its file,
+`/ws/browser`, `/ws/voice`, TLS, the tunnel listener, guests. The coverage
 per slice is the "under contract" column of
 `openspec/changes/server-on-rust/map.md`.
 
