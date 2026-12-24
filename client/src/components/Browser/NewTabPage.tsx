@@ -449,10 +449,10 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
     void addPictures(waited.pictures).finally(() => setReading(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- pictures pasted before the mount are read once, a new render must not add them again
   }, []);
-  const paid = useRef(false);
+  const enterDone = useRef(false);
   useEffect(() => {
-    if (!owed || reading || paid.current) return;
-    paid.current = true;
+    if (!owed || reading || enterDone.current) return;
+    enterDone.current = true;
     setOwed(undefined);
     if (owed === 'chat') ask(candidates.find((c) => c.kind === 'ask'));
     else submit();
