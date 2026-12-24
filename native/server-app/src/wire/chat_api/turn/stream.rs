@@ -136,6 +136,10 @@ fn merged(snapshot: &Value, current: &Value, phase: MergePhase) -> Value {
 }
 
 impl StreamPorts for Ports {
+    fn effective_policy(&self, topic: &Value) -> Option<&'static str> {
+        self.db("permission policy", |db| Ok(crate::wire::chat_api::effective_policy(db, topic)))?
+    }
+
     fn now_ms(&self) -> i64 {
         self.now()
     }
