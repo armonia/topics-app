@@ -26,9 +26,14 @@ use topics_server_prompt::thread::{LoadOpts, Message};
 use topics_server_shared::shared::{lean_tool_call, prompt_number};
 
 use super::super::topics::host::{uuid_v4, Codec, Host};
+use crate::wire::chat_around::person::Person;
 
 pub(super) struct Ports<'a> {
     pub host: &'a Host,
+    /// Method, path with query and body: what a person's signature covers.
+    pub method: &'a str,
+    pub target: &'a str,
+    pub body: &'a [u8],
 }
 
 fn objects(values: &[Value]) -> Vec<Message> {
@@ -244,12 +249,11 @@ impl MovePorts for Ports<'_> {
     fn agent_auth_ok(&self, headers: &HeaderMap) -> bool {
         self.headers_auth(headers)
     }
-    /// A signed request is kept by the guard in front: none of them is a person here.
-    fn signer_is_human(&self, _headers: &HeaderMap) -> bool {
-        false
+    fn signer_is_human(&self, headers: &HeaderMap) -> bool {
+        Person::new(&self.host.app, &self.host.ctx).signer_is_human(headers)
     }
-    fn is_verified_person(&self, _headers: &HeaderMap) -> bool {
-        false
+    fn is_verified_person(&self, headers: &HeaderMap) -> bool {
+        Person::new(&self.host.app, &self.host.ctx).verified(self.method, self.target, headers, self.body)
     }
     fn person_only_body(&self, action: &str) -> Value {
         json!({ "error": format!("{action} is a control on the agents: only the person can do it, from the Topics app. A request carrying an agent credential is refused"), "code": "person_only" })
@@ -372,8 +376,24 @@ impl OrchestratorHost for Coordinator {
     fn topic_by_id(&self, db: &Connection, id: &str) -> Option<Value> {
         topic_rows::topic_by_id(db, &Codec, id).ok().flatten()
     }
+    /// Inside the registry's transaction, where `save_single_topic` cannot open its own.
     fn save_topic(&self, db: &Connection, topic: &Value) -> Result<(), String> {
-        topic_rows::save_single_topic(db, topic).map_err(|e| e.to_string())
+        if db.is_autocommit() {
+            return topic_rows::save_single_topic(db, topic).map_err(|e| e.to_string());
+        }
+        let text = |k: &str| topic[k].as_str().filter(|t| !t.is_empty());
+        db.execute(
+            "INSERT INTO topics (id, name, slug, session_key, color, icon, system_prompt, project_path, sort_order, autonomy_level, provider, model, archived, created_at, updated_at) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15) \
+             ON CONFLICT(id) DO UPDATE SET name = ?2, slug = ?3, session_key = ?4, color = ?5, icon = ?6, system_prompt = ?7, project_path = ?8, sort_order = ?9, autonomy_level = ?10, provider = ?11, model = ?12, archived = ?13, updated_at = ?15",
+            params![
+                text("id"), text("name"), text("slug"), text("sessionKey"), text("color"), text("icon"), text("systemPrompt"), text("projectPath"),
+                topic["sortOrder"].as_i64().unwrap_or(0), text("autonomyLevel").unwrap_or("auto-apply"), text("provider"), text("model"),
+                topic["archived"] == true, text("createdAt"), text("updatedAt")
+            ],
+        )
+        .map(drop)
+        .map_err(|e| e.to_string())
     }
     fn create_topic(&self) -> Result<Value, String> {
         Ok(self.template.clone())
@@ -434,9 +454,8 @@ impl SessionControlHost for Ports<'_> {
 }
 
 impl SessionControlPorts for Ports<'_> {
-    fn terminal_session(&self, _session_key: &str) -> Option<Value> {
-        self.host.not_wired("server-terminals::terminal_session");
-        None
+    fn terminal_session(&self, session_key: &str) -> Option<Value> {
+        super::super::topics::stored_terminal(self.host, session_key)
     }
     fn switch_topic(&self, current: &Value, target_id: &str) -> Value {
         match session_control_core::switch_topic_core(current, target_id, self) {
