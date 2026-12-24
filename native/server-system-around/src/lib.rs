@@ -5,3 +5,9 @@
 
 pub mod api;
 pub mod ports;
+
+pub mod housekeeping;
+pub mod integrations;
+pub mod processes;
+pub mod product;
+pub mod security;
