@@ -1,29 +1,32 @@
 /**
- * ONE AGENT'S PAGE (AGENTS-02): Activity by default, Configure on its own
- * tab — never both stacked on the same screen, which is what the old
- * `AgentProfiles` view did and what this page replaces.
+ * ONE AGENT'S PAGE (AGENTS-02): what it does now, where it answers and what it
+ * does on its own; how it is made is on its own tab, never on the same screen.
  */
-import { useMemo } from 'react';
-import { ArrowLeft, Bot } from 'lucide-react';
+import { useState } from 'react';
+import { Bot } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { DANGER_TEXT } from '../../lib/popoverStyles';
+import { AutomationRows } from '../Automations/AutomationsView';
+import { Segmented } from '../Shared/Segmented';
+import type { Post } from './AgentConfigPieces';
 import { AgentConfigure } from './AgentConfigure';
+import { AgentSessions } from './AgentSessions';
 import { channelBrand } from './channelBrand';
 import { ChannelMark } from './ChannelMark';
+import { ChannelRows } from './ChannelsView';
 import { CONFIGURE_SECTIONS, type ConfigureSection } from './configureSections';
-import { useConfigSummary } from './configSummary';
-import { scheduleWords } from './scheduleWords';
-import { useAgentActivity, type ActivityTurn } from './useAgentActivity';
+import type { ActivityTurn } from './useAgentActivity';
+import { ActionNotices } from './ActionNotices';
+import type { AgentsPageData } from './useAgentsPage';
 import { useStoppedLog } from './useStoppedLog';
 import type { Registry } from '../../state/agentRegistry';
 
 type Agent = Registry['agents'][number];
-type Post = (kind: string, body: object) => Promise<boolean>;
 
 function Block({ title, testId, children }: { title: string; testId: string; children: React.ReactNode }) {
   return (
-    <section data-testid={testId} className="space-y-1">
-      <h2 className="text-body font-semibold text-app-text">{title}</h2>
+    <section data-testid={testId} className="space-y-2">
+      <h2 className="m-0 text-body font-semibold text-app-text">{title}</h2>
       {children}
     </section>
   );
@@ -43,38 +46,41 @@ function TurnRow({ t }: { t: ActivityTurn }) {
   );
 }
 
-function Activity({ agent, onSection }: { agent: Agent; onSection: (s: ConfigureSection) => void }) {
+interface ActivityProps { id: string; name: string; agent: Agent | null; page: AgentsPageData; post: Post; onSection(s: ConfigureSection): void }
+
+function Activity({ id, name, agent, page, post, onSection }: ActivityProps) {
   const tr = useT();
-  const { rows, turns } = useAgentActivity();
-  const { rows: stopped } = useStoppedLog({ agent: agent.id, pageSize: 5 });
-  const summary = useConfigSummary(agent);
-  const own = turns.filter((t) => t.agent === agent.id);
+  const [openRow, setOpenRow] = useState<string | null>(null);
+  const [openChat, setOpenChat] = useState<string | null>(null);
+  const { rows, turns } = page.activity;
+  const { rows: stopped } = useStoppedLog({ agent: id, pageSize: 5 });
+  const own = turns.filter((t) => t.agent === id);
   const working = own.filter((t) => t.state === 'working');
   const failed = own.filter((t) => t.state === 'failed').slice(0, 10);
-  const counts = rows.filter((r) => r.agent === agent.id);
-  const upcoming = agent.jobs.filter((j) => !j.paused);
+  const counts = rows.filter((r) => r.agent === id);
+  const group = page.groups.find((g) => g.id === id);
+  const chats = page.channels.filter((c) => c.agentId === id);
+  const alone = page.items.filter((item) => item.agent === name);
   return (
-    <div data-testid="agent-activity" className="space-y-5">
+    <div data-testid="agent-activity" className="space-y-7">
+      <ActionNotices page={page} jobError={openRow === null} />
       <Block title={tr('agents.now')} testId="agent-activity-now">
-        {working.length === 0 ? <p className="text-mini text-app-text-muted">{tr('agents.nowNone')}</p> : <ul className="space-y-1">{working.map((t, i) => <TurnRow key={`${t.created}:${i}`} t={t} />)}</ul>}
+        {working.length === 0 && !group && <p className="m-0 text-compact text-app-text-secondary">{tr('agents.nowNone')}</p>}
+        {working.length > 0 && <ul className="m-0 list-none space-y-1 p-0">{working.map((t, i) => <TurnRow key={`${t.created}:${i}`} t={t} />)}</ul>}
+        {group && <AgentSessions group={group} />}
       </Block>
+      {agent && (
+        <Block title={tr('ag.whereAnswers')} testId="agent-activity-channels">
+          {chats.length === 0 ? <p className="m-0 text-compact text-app-text-secondary">{tr('ag.noChannels')}</p> : <ChannelRows rows={chats} page={page} post={post} openId={openChat} onOpen={setOpenChat} />}
+        </Block>
+      )}
+      {agent && (
+        <Block title={tr('ag.alone')} testId="agent-activity-upcoming">
+          {alone.length === 0 ? <p className="m-0 text-compact text-app-text-secondary">{tr('agentConfig.noJobs')}</p> : <AutomationRows items={alone} page={page} openId={openRow} onOpen={setOpenRow} />}
+        </Block>
+      )}
       <Block title={tr('agents.inError')} testId="agent-activity-errors">
         {failed.length === 0 ? <p className="text-mini text-app-text-muted">{tr('agents.inErrorNone')}</p> : <ul className="space-y-1">{failed.map((t, i) => <TurnRow key={`${t.created}:${i}`} t={t} />)}</ul>}
-      </Block>
-      <Block title={tr('agents.upcoming')} testId="agent-activity-upcoming">
-        {upcoming.length === 0 && <p className="text-mini text-app-text-muted">{tr('agentConfig.noJobs')}</p>}
-        <ul className="space-y-1">
-          {upcoming.map((j) => {
-            const w = scheduleWords(j.rawSchedule);
-            const when = tr(w.key, w.key === 'agents.when.weekly' ? { ...w.params, day: tr(`agents.day.${w.params.day}` as 'agents.day.0') } : w.params);
-            return (
-              <li key={j.id} data-testid="agent-activity-job" className="flex items-center justify-between gap-2 rounded border border-app-border-light px-2 py-1 text-mini text-app-text-secondary">
-                <span className="min-w-0 truncate text-app-text">{j.name}</span>
-                <span data-testid="agent-activity-job-when" className="flex-shrink-0">{when}</span>
-              </li>
-            );
-          })}
-        </ul>
       </Block>
       <Block title={tr('agents.activity.title')} testId="agent-activity-turns">
         {counts.length === 0 && <p className="text-mini text-app-text-muted">{tr('agents.activity.none')}</p>}
@@ -103,59 +109,47 @@ function Activity({ agent, onSection }: { agent: Agent; onSection: (s: Configure
         )}
         <button type="button" data-testid="agent-activity-stopped-seeall" onClick={() => onSection('permissions')} className="text-mini text-app-text-secondary hover:text-app-text">{tr('agentConfig.permissions.stopped.seeAll')}</button>
       </Block>
-      <Block title={tr('agents.madeOf')} testId="agent-made-of">
-        <ul className="divide-y divide-app-border-light rounded border border-app-border-light">
-          {CONFIGURE_SECTIONS.map((s) => (
-            <li key={s}>
-              <button type="button" data-testid="agent-made-of-row" onClick={() => onSection(s)} className="flex w-full items-center gap-2 px-2 py-1.5 text-left text-mini hover:bg-app-hover">
-                <span className="min-w-0 flex-1 truncate text-app-text">{tr(`agentConfig.section.${s}` as 'agentConfig.section.identity')}</span>
-                <span className="flex-shrink-0 text-app-text-muted">{summary[s] ?? ''}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      </Block>
     </div>
   );
 }
 
-export function AgentDetail({
-  agent, allAgents, issues, note, post, tab, section, onTab, onSection, onBack,
-}: {
-  agent: Agent; allAgents: { id: string; name: string }[]; issues: { agent: string | null; text: string }[]; note: string | null; post: Post;
+export function AgentDetail({ name, agent, page, note, post, tab, section, onTab, onSection }: {
+  name: string;
+  /** Null for an agent known only by its sessions: there is nothing to configure. */
+  agent: Agent | null;
+  page: AgentsPageData; note: string | null; post: Post;
   tab: 'activity' | 'configure'; section: ConfigureSection;
-  onTab: (t: 'activity' | 'configure') => void; onSection: (s: ConfigureSection) => void; onBack: () => void;
+  onTab: (t: 'activity' | 'configure') => void; onSection: (s: ConfigureSection) => void;
 }) {
   const tr = useT();
-  const safeSection = useMemo(() => (CONFIGURE_SECTIONS.includes(section) ? section : 'identity'), [section]);
-  const ownIssues = issues.filter((i) => i.agent === agent.id || i.agent === null);
+  const id = agent?.id ?? page.groups.find((g) => g.name === name)?.id ?? name;
+  const issues = (page.reg?.issues ?? []).filter((i) => i.agent === id || i.agent === null);
+  const allAgents = (page.reg?.agents ?? []).map((a) => ({ id: a.id, name: a.name }));
   return (
     <div data-testid="agent-detail">
-      <button type="button" data-testid="agent-detail-back" onClick={onBack} className="mb-2 flex items-center gap-1 text-mini text-app-text-secondary hover:text-app-text">
-        <ArrowLeft size={12} aria-hidden="true" />{tr('agents.back')}
-      </button>
-      <h1 className="flex items-center gap-2 text-title font-semibold text-app-text"><Bot size={18} className="text-app-text-secondary" aria-hidden="true" />{agent.name}</h1>
-      {agent.job && <p className="text-prose text-app-text-secondary">{agent.job}</p>}
-      {ownIssues.length > 0 && (
-        <ul data-testid="agent-issues" className="mt-2 space-y-0.5">
-          {ownIssues.map((i) => <li key={i.text} className={`text-mini ${DANGER_TEXT}`}>{i.text}</li>)}
+      <div className="flex flex-wrap items-center gap-3">
+        <Bot size={20} className="flex-none text-app-text-secondary" aria-hidden="true" />
+        <div className="min-w-0 flex-1 basis-48">
+          <h1 className="m-0 text-headline font-semibold text-app-text">{name}</h1>
+          {agent?.job && <p className="m-0 text-compact text-app-text-secondary">{agent.job}</p>}
+        </div>
+        {agent && (
+          <Segmented<'activity' | 'configure'>
+            value={tab} ariaLabel={tr('ag.agentView')} testId="agent-detail-tab" onChange={onTab}
+            options={[{ value: 'activity', label: tr('agents.tab.activity') }, { value: 'configure', label: tr('agents.tab.configure') }]}
+          />
+        )}
+      </div>
+      {issues.length > 0 && (
+        <ul data-testid="agent-issues" className="m-0 mt-2 list-none space-y-0.5 p-0">
+          {issues.map((i) => <li key={i.text} className={`text-mini ${DANGER_TEXT}`}>{i.text}</li>)}
         </ul>
       )}
-      {note && <p data-testid="agent-note" className="mt-2 text-mini text-app-text-secondary">{note}</p>}
-      <div className="mt-3 flex items-center gap-1 border-b border-app-border-light" role="tablist">
-        <button type="button" role="tab" aria-selected={tab === 'activity'} data-testid="agent-detail-tab-activity" onClick={() => onTab('activity')}
-          className={`-mb-px border-b-2 px-3 py-1.5 text-body ${tab === 'activity' ? 'border-primary font-semibold text-app-text' : 'border-transparent text-app-text-secondary hover:text-app-text'}`}>
-          {tr('agents.tab.activity')}
-        </button>
-        <button type="button" role="tab" aria-selected={tab === 'configure'} data-testid="agent-detail-tab-configure" onClick={() => onTab('configure')}
-          className={`-mb-px border-b-2 px-3 py-1.5 text-body ${tab === 'configure' ? 'border-primary font-semibold text-app-text' : 'border-transparent text-app-text-secondary hover:text-app-text'}`}>
-          {tr('agents.tab.configure')}
-        </button>
-      </div>
-      <div className="mt-4">
-        {tab === 'activity'
-          ? <Activity agent={agent} onSection={onSection} />
-          : <AgentConfigure agent={agent} allAgents={allAgents} post={post} section={safeSection} onSection={onSection} />}
+      {note && <p data-testid="agent-note" className="m-0 mt-2 text-mini text-app-text-secondary">{note}</p>}
+      <div className="mt-6">
+        {tab === 'configure' && agent
+          ? <AgentConfigure agent={agent} allAgents={allAgents} post={post} section={CONFIGURE_SECTIONS.includes(section) ? section : 'identity'} onSection={onSection} />
+          : <Activity id={id} name={name} agent={agent} page={page} post={post} onSection={onSection} />}
       </div>
     </div>
   );

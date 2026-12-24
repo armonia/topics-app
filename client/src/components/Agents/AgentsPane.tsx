@@ -1,241 +1,149 @@
 /**
- * AGENTI: the always-on agents' sessions grouped by agent (Jarvis, Visione,
- * any other always-on agent), each with its state, its last activity and how
- * many sessions it holds; sub-agents sit under the session that spawned them.
- * A session opens as from the sidebar. The grouping is `lib/agentSessions`.
+ * AGENTS: one door. «Now», the automations, the channels, then a page for each
+ * agent. The place lives in the address (`agentsNav`), so a link and a reload
+ * open the same one.
  */
-import { useEffect, useState } from 'react';
-import { Bot, ChevronRight, SquareTerminal, TriangleAlert } from 'lucide-react';
-import { ClaudeIcon } from '../Shared/ClaudeIcon';
+import { useEffect, useRef, useState } from 'react';
+import { Activity, Bot, Copy, Hash, Plus, Repeat, Settings2, type LucideIcon } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { addCatalogue } from '../../lib/i18n';
 import AGENTS_IT from '../../lib/i18n-agents-it';
 import AGENTS_EN from '../../lib/i18n-agents-en';
-import { useAgo } from './useAgo';
-import { useAgentGroups, useChannelTitles } from '../../state/agentGroups';
-import { agentSessionName } from '../../lib/agentSessions';
+import AGENTS_JOBS_IT from '../../lib/i18n-agents-jobs-it';
+import AGENTS_JOBS_EN from '../../lib/i18n-agents-jobs-en';
+import AUTOMATIONS_IT from '../../lib/i18n-automations-it';
+import AUTOMATIONS_EN from '../../lib/i18n-automations-en';
 import { apiFetch } from '../../lib/shell/net';
-import { DANGER_TEXT } from '../../lib/popoverStyles';
-import type { AgentSession, AgentSessionState, AgentTerminal } from '../../lib/agentSessions';
-import { STATUS_ICON, STATUS_INK } from '../../lib/statusVisual';
-import { AgentOverview } from './AgentOverview';
+import type { AgentSessionState } from '../../lib/agentSessions';
+import { STATUS_INK } from '../../lib/statusVisual';
+import { RowButton } from '../../ui/primitives/Button';
+import { useScrollFade } from '../../ui/primitives/scrollEdges';
+import { AutomationsView } from '../Automations/AutomationsView';
+import { WithObjectMenu } from '../Shared/WithObjectMenu';
+import { useCopyWithToast } from '../Shared/ObjectMenu';
 import { AgentDetail } from './AgentDetail';
+import { AgentStateGlyph } from './AgentSessions';
+import { ChannelsView } from './ChannelsView';
 import type { ConfigureSection } from './configureSections';
-import { readAgentsRoute, writeAgentsRoute, type AgentsRoute } from './agentsNav';
-import { useAgentRegistry } from '../../state/agentRegistry';
-import { SparkLoader } from '../Layout/StreamingIndicator';
-import { loaderActivityForAction } from '../Layout/loaderState';
-import { openChatWithQuestions } from '../../state/chatQuestions';
-import { QuestionsChip } from '../Sidebar/QuestionsChip';
-import { usePendingReasonKey, useTerminalAction, useTopicAction } from '../../state/agentActionHooks';
-import type { AgentAction } from '../../../../shared/agent-action';
+import { NewAgentForm } from './NewAgentForm';
+import { NowView } from './NowView';
+import { AGENTS_PLACE_EVENT, agentsRouteToHash, readAgentsRoute, writeAgentsRoute, type AgentsRoute } from './agentsNav';
+import { useOnScreen } from '../../hooks/useOnScreen';
+import { useAgentsPage, type AgentsPageData } from './useAgentsPage';
 
-type Tr = ReturnType<typeof useT>;
+// The strings travel with the chunk, before its first render.
+addCatalogue('it', { ...AGENTS_IT, ...AGENTS_JOBS_IT, ...AUTOMATIONS_IT });
+addCatalogue('en', { ...AGENTS_EN, ...AGENTS_JOBS_EN, ...AUTOMATIONS_EN });
 
-addCatalogue('it', AGENTS_IT);
-addCatalogue('en', AGENTS_EN);
-
-// Working is the sky of in_progress, not green: green is "done", and an agent
-// at work is not done (`lib/statusVisual.ts`).
-/** The state glyph of an agent: the same family as the cards (spinning half pie at work, amber alert when it waits on you). */
-function AgentStateGlyph({ state, action }: { state: AgentSessionState; action?: AgentAction }) {
-  // The wrapper names the state, as every other loader slot does (`data-loader-state`): the canvas cannot say it.
-  // `pending`: its turn is closed or sits on a wait tool, it waits on work that is not you (`agentGroups`).
-  if (state === 'pending') return <span data-loader-state="pending" className="inline-flex flex-shrink-0"><SparkLoader size={10} state="pending" /></span>;
-  if (state === 'working') return <span data-loader-state="working" className="inline-flex flex-shrink-0"><SparkLoader size={10} activity={loaderActivityForAction(action) ?? 'think'} /></span>;
-  if (state === 'waiting') return <STATUS_ICON.wait size={10} aria-hidden="true" className={`flex-shrink-0 ${STATUS_INK.wait}`} />;
-  return <span className="h-2 w-2 flex-shrink-0 rounded-full bg-app-border-light" aria-hidden="true" />;
-}
-const TEXT: Record<AgentSessionState, string> = { working: STATUS_INK.working, pending: STATUS_INK.pending, waiting: STATUS_INK.wait, idle: 'text-app-text-muted' };
-
-function openTerminal(id: string, name: string) {
-  window.dispatchEvent(new CustomEvent('topics:open-terminal-pane', { detail: { sessionId: id, name } }));
-}
-
-function PendingReason({ topicId }: { topicId: string }) {
+/** `start` is the place of a tab saved when Automations was a page of its own. */
+export function AgentsPane({ start }: { start?: AgentsRoute }) {
   const tr = useT();
-  return <>{tr(usePendingReasonKey(topicId))}</>;
-}
-
-function SessionRow({ s, depth, tr, ago, name }: { s: AgentSession; depth: number; tr: Tr; ago: (at: number) => string; name: (raw: string, key?: string | null) => string }) {
-  const action = useTopicAction(s.topic.id);
-  return (
-    <>
-      <li>
-        <button
-          type="button"
-          data-testid="agents-session"
-          onClick={() => openChatWithQuestions(s.topic.id)}
-          className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-app-hover"
-          style={{ paddingLeft: 8 + depth * 18 }}
-        >
-          {s.error
-            ? <TriangleAlert size={12} className={`flex-shrink-0 ${DANGER_TEXT}`} aria-hidden="true" />
-            : <AgentStateGlyph state={s.state} action={action} />}
-          <span className="min-w-0 flex-1 truncate text-prose text-app-text">{name(s.topic.name, s.topic.sessionKey)}</span>
-          <QuestionsChip topicIds={[s.topic.id]} ownId={s.topic.id} />
-          {s.error && <span data-testid="agents-session-error" className={`flex-shrink-0 text-mini ${DANGER_TEXT}`}>{tr('agents.error')}</span>}
-          {s.state !== 'idle' && <span data-testid="agents-session-state" className={`flex-shrink-0 text-mini ${TEXT[s.state]}`}>{s.state === 'pending' ? <PendingReason topicId={s.topic.id} /> : tr(`agents.state.${s.state}`)}</span>}
-          <span className="flex-shrink-0 text-mini tabular-nums text-app-text-muted">{ago(s.lastActivity)}</span>
-          <ChevronRight size={12} className="flex-shrink-0 text-app-text-muted" aria-hidden="true" />
-        </button>
-      </li>
-      {s.children.map((c) => <SessionRow key={c.topic.id} s={c} depth={depth + 1} tr={tr} ago={ago} name={name} />)}
-      {s.terminals.map((t) => <TerminalRow key={t.terminal.id} t={t} depth={depth + 1} tr={tr} ago={ago} />)}
-    </>
-  );
-}
-
-/** A sub-agent running in a terminal (the CLI): it opens as a terminal pane. */
-function TerminalRow({ t, depth, tr, ago }: { t: AgentTerminal; depth: number; tr: Tr; ago: (at: number) => string }) {
-  const { id, name, type } = t.terminal;
-  const action = useTerminalAction(id);
-  return (
-    <>
-      <li>
-        <button
-          type="button"
-          data-testid="agents-terminal"
-          onClick={() => openTerminal(id, name)}
-          className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-app-hover"
-          style={{ paddingLeft: 8 + depth * 18 }}
-        >
-          <AgentStateGlyph state={t.state} action={action} />
-          {type === 'claude-code'
-            ? <ClaudeIcon size={12} className="flex-shrink-0 text-app-text-secondary" />
-            : <SquareTerminal size={12} className="flex-shrink-0 text-app-text-secondary" aria-hidden="true" />}
-          <span className="min-w-0 flex-1 truncate text-prose text-app-text">{name}</span>
-          {t.state !== 'idle' && <span className={`flex-shrink-0 text-mini ${TEXT[t.state]}`}>{tr(`agents.state.${t.state}`)}</span>}
-          <span className="flex-shrink-0 text-mini tabular-nums text-app-text-muted">{ago(t.lastActivity)}</span>
-          <ChevronRight size={12} className="flex-shrink-0 text-app-text-muted" aria-hidden="true" />
-        </button>
-      </li>
-      {t.children.map((c) => <TerminalRow key={c.terminal.id} t={c} depth={depth + 1} tr={tr} ago={ago} />)}
-    </>
-  );
-}
-
-/** Sessions shown per agent before «show more»: every agent's header stays in sight. */
-const VISIBLE = 6;
-
-export function AgentsPane() {
-  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
-  const tr = useT();
-  const ago = useAgo();
-  const groups = useAgentGroups();
-  const titles = useChannelTitles();
-  const { reg, load } = useAgentRegistry();
-  const cli = tr('agents.cli');
-  const name = (raw: string, key?: string | null) => agentSessionName(raw, titles, cli, key);
-
-  const [route, setRoute] = useState<AgentsRoute>(() => readAgentsRoute());
+  const root = useRef<HTMLDivElement | null>(null);
+  const page = useAgentsPage(useOnScreen(root));
+  const { reg, registry, groups } = page;
+  const [route, setRoute] = useState<AgentsRoute>(() => start ?? readAgentsRoute());
+  const scroller = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
-    const onHash = () => setRoute(readAgentsRoute());
-    window.addEventListener('hashchange', onHash);
-    return () => window.removeEventListener('hashchange', onHash);
-  }, []);
-  const go = (next: AgentsRoute) => { setRoute(next); writeAgentsRoute(next); };
-
+    if (start) return;
+    const onPlace = () => setRoute(readAgentsRoute());
+    window.addEventListener('hashchange', onPlace);
+    window.addEventListener(AGENTS_PLACE_EVENT, onPlace);
+    return () => { window.removeEventListener('hashchange', onPlace); window.removeEventListener(AGENTS_PLACE_EVENT, onPlace); };
+  }, [start]);
   const [note, setNote] = useState<string | null>(null);
+  const go = (next: AgentsRoute) => {
+    page.hub.clearRefusal(); page.hub.clearFixRefusal(); page.jobs.clearError(); setNote(null);
+    setRoute(next);
+    if (!start) writeAgentsRoute(next);
+    scroller.current?.scrollTo({ top: 0 });
+  };
+
   const post = async (kind: string, body: object): Promise<boolean> => {
     const r = await apiFetch(`/api/agent-config/${kind}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
     const b = await r.json().catch(() => ({}));
     setNote(r.ok ? tr(`agentConfig.saved.${b.service ?? 'live'}`) : `${tr('agentConfig.error')}: ${b.error ?? r.status}`);
-    load();
+    registry.load();
     return r.ok;
   };
 
-  const allAgents = (reg?.agents ?? []).map((a) => ({ id: a.id, name: a.name }));
-  const openAgent = reg?.agents.find((a) => route.view === 'agent' && a.id === route.agentId);
+  // An agent with sessions but no setup of its own still has its page.
+  const agents = [...(reg?.agents ?? []).map((a) => ({ id: a.id, name: a.name })), ...groups.filter((g) => !reg?.agents.some((a) => a.id === g.id)).map((g) => ({ id: g.id, name: g.name }))];
+  const shown = route.view === 'agent' ? agents.find((a) => a.id === route.agentId) : undefined;
 
   return (
-    <div data-testid="agents-pane" className="h-full overflow-y-auto bg-surface">
-      <div className="mx-auto max-w-3xl px-6 py-6">
-        {route.view === 'agent' && openAgent ? (
-          <AgentDetail
-            agent={openAgent}
-            allAgents={allAgents}
-            issues={reg?.issues ?? []}
-            note={note}
-            post={post}
-            tab={route.tab}
-            section={route.tab === 'configure' ? (route.section as ConfigureSection) : 'identity'}
-            onTab={(t) => go(t === 'activity' ? { view: 'agent', agentId: openAgent.id, tab: 'activity' } : { view: 'agent', agentId: openAgent.id, tab: 'configure', section: 'identity' })}
-            onSection={(s) => go({ view: 'agent', agentId: openAgent.id, tab: 'configure', section: s })}
-            onBack={() => go({ view: 'overview' })}
-          />
-        ) : (
-          <>
-            <h1 className="text-title font-semibold text-app-text">{tr('agents.title')}</h1>
-            <p className="mt-1 text-prose text-app-text-secondary">{tr('agents.lede')}</p>
-            {reg && reg.agents.length > 0 && (
-              <AgentOverview
-                reg={reg}
-                reload={load}
-                onOpenAgent={(id, section) => go(section ? { view: 'agent', agentId: id, tab: 'configure', section } : { view: 'agent', agentId: id, tab: 'activity' })}
-              />
-            )}
-            {reg && reg.agents.length > 0 && groups.length > 0 && <h2 className="mt-8 text-body-lg font-semibold text-app-text">{tr('agents.sessionsTitle')}</h2>}
-            {groups.length === 0 && !(reg && reg.agents.length > 0) && <p className="mt-6 text-prose text-app-text-muted">{tr('agents.empty')}</p>}
-            {groups.map((g) => (
-          <section key={g.id} data-testid="agents-group" className="mt-6 rounded-lg border border-app-border-light">
-            <header className="flex items-center gap-2 border-b border-app-border-light px-3 py-2">
-              <Bot size={16} className="text-app-text-secondary" aria-hidden="true" />
-              <h2 className="text-body-lg font-semibold text-app-text">{g.name}</h2>
-              <span data-testid="agents-group-counts" className="flex items-center gap-2 text-mini">
-                {g.waiting > 0 && (
-                  <span className={`flex items-center gap-1 ${STATUS_INK.wait}`}>
-                    <AgentStateGlyph state="waiting" />
-                    {tr('agents.waitingYou', { n: g.waiting })}
-                  </span>
-                )}
-                {g.working > 0 && (
-                  <span className={`flex items-center gap-1 ${STATUS_INK.working}`}>
-                    <AgentStateGlyph state="working" />
-                    {tr('agents.working', { n: g.working })}
-                  </span>
-                )}
-                {g.pending > 0 && (
-                  <span data-testid="agents-group-pending" className={`flex items-center gap-1 ${STATUS_INK.pending}`}>
-                    <AgentStateGlyph state="pending" />
-                    {tr('agents.pending', { n: g.pending })}
-                  </span>
-                )}
-                {g.errors > 0 && (
-                  <span className={`flex items-center gap-1 ${DANGER_TEXT}`}>
-                    <TriangleAlert size={11} aria-hidden="true" />
-                    {tr('agents.errors', { n: g.errors })}
-                  </span>
-                )}
-                {g.waiting === 0 && g.working === 0 && g.pending === 0 && g.errors === 0 && <span className="text-app-text-muted">{tr('agents.state.idle')}</span>}
-              </span>
-              <span className="ml-auto text-mini tabular-nums text-app-text-muted">
-                {g.total === 1 ? tr('agents.sessionsOne') : tr('agents.sessions', { n: g.total })}
-                {' · '}
-                {tr('agents.last', { when: ago(g.lastActivity) })}
-              </span>
-            </header>
-            <ul className="p-1">
-              {(open.has(g.id) ? g.sessions : g.sessions.slice(0, VISIBLE)).map((s) => <SessionRow key={s.topic.id} s={s} depth={0} tr={tr} ago={ago} name={name} />)}
-              {g.terminals.map((t) => <TerminalRow key={t.terminal.id} t={t} depth={0} tr={tr} ago={ago} />)}
-              {!open.has(g.id) && g.sessions.length > VISIBLE && (
-                <li>
-                  <button
-                    type="button"
-                    data-testid="agents-more"
-                    onClick={() => setOpen((o) => new Set(o).add(g.id))}
-                    className="w-full rounded px-2 py-1.5 text-left text-mini text-app-text-secondary hover:bg-app-hover"
-                  >
-                    {tr('agents.more', { n: g.sessions.length - VISIBLE })}
-                  </button>
-                </li>
-              )}
-            </ul>
-          </section>
-            ))}
-          </>
-        )}
+    <div ref={root} data-testid="agents-pane" data-place={route.view} className="@container h-full min-h-0 bg-surface">
+      <div className="flex h-full min-h-0 @max-3xl:flex-col">
+        <PlacesNav page={page} agents={agents} route={route} go={go} />
+        <div ref={scroller} className="min-h-0 min-w-0 flex-1 overflow-y-auto">
+          {/* A reading width, whatever the window: a name and its commands stay together. */}
+          <div className="@container mx-auto max-w-5xl px-8 pb-10 pt-6 @max-3xl:px-4 @max-3xl:pt-4">
+            {route.view === 'automations' ? <AutomationsView page={page} />
+              : route.view === 'channels' ? <ChannelsView page={page} post={post} note={note} />
+                : route.view === 'agent' && shown ? (
+                  <AgentDetail
+                    key={shown.id} name={shown.name} agent={reg?.agents.find((a) => a.id === shown.id) ?? null} page={page} post={post} note={note}
+                    tab={route.tab} section={route.tab === 'configure' ? (route.section as ConfigureSection) : 'identity'}
+                    onTab={(t) => go(t === 'activity' ? { view: 'agent', agentId: shown.id, tab: 'activity' } : { view: 'agent', agentId: shown.id, tab: 'configure', section: 'identity' })}
+                    onSection={(section) => go({ view: 'agent', agentId: shown.id, tab: 'configure', section })}
+                  />
+                ) : <NowView page={page} />}
+          </div>
+        </div>
       </div>
     </div>
+  );
+}
+
+function PlacesNav({ page, agents, route, go }: { page: AgentsPageData; agents: { id: string; name: string }[]; route: AgentsRoute; go(route: AgentsRoute): void }) {
+  const tr = useT();
+  const [making, setMaking] = useState(false);
+  const { attach, style, onScroll } = useScrollFade<HTMLElement>();
+  const copy = useCopyWithToast();
+  const { items, toLook, channels, groups } = page;
+  const current = agentsRouteToHash(route.view === 'agent' ? { view: 'agent', agentId: route.agentId, tab: 'activity' } : route);
+  const waiting = toLook.length + groups.reduce((n, g) => n + g.waiting, 0);
+  const place = (to: AgentsRoute, testId: string, Icon: LucideIcon, label: string, tail?: React.ReactNode, menuTarget?: object) => {
+    const on = agentsRouteToHash(to) === current;
+    return (
+      <RowButton
+        {...menuTarget} key={agentsRouteToHash(to)} data-testid={testId} aria-current={on ? 'page' : undefined} onClick={() => go(to)}
+        className={`flex min-h-8 flex-none items-center gap-2.5 rounded-md px-2.5 text-body @max-3xl:w-auto ${on ? 'bg-app-hover font-semibold text-app-text' : 'text-app-text-secondary hover:text-app-text'}`}
+      >
+        <Icon size={15} className="flex-none" aria-hidden="true" />
+        <span className="min-w-0 flex-1 truncate">{label}</span>
+        {tail}
+      </RowButton>
+    );
+  };
+  const count = (n: number) => (n > 0 ? <span className="text-mini font-normal tabular-nums text-app-text-muted">{n}</span> : null);
+  return (
+    <nav ref={attach} style={style} onScroll={onScroll} aria-label={tr('agents.open')} data-testid="agents-places" className="w-56 flex-none scroll-px-8 overflow-y-auto border-r border-app-border-subtle p-2 @max-3xl:flex @max-3xl:w-full @max-3xl:gap-1 @max-3xl:overflow-x-auto @max-3xl:border-b @max-3xl:border-r-0">
+      {place({ view: 'now' }, 'agents-place-now', Activity, tr('agents.now'), waiting > 0 && <span className={`text-mini font-semibold tabular-nums ${STATUS_INK.wait}`} title={tr('ag.toLook', { n: waiting })}>{waiting}</span>)}
+      {place({ view: 'automations' }, 'agents-place-automations', Repeat, tr('automations.open'), count(items.length))}
+      {place({ view: 'channels' }, 'agents-place-channels', Hash, tr('ag.channels'), count(channels.length))}
+      <p className="m-0 px-2.5 pb-1 pt-4 text-mini text-app-text-muted @max-3xl:hidden">{tr('agents.open')}</p>
+      {agents.map((agent) => {
+        const group = groups.find((g) => g.id === agent.id);
+        const state: AgentSessionState | null = !group ? null : group.waiting > 0 ? 'waiting' : group.working > 0 ? 'working' : group.pending > 0 ? 'pending' : null;
+        const activity: AgentsRoute = { view: 'agent', agentId: agent.id, tab: 'activity' };
+        return (
+          <WithObjectMenu
+            key={agent.id} label={agent.name} testId="agents-place-menu"
+            items={[
+              { id: 'activity', label: tr('agents.tab.activity'), icon: Activity, run: () => go(activity) },
+              page.reg?.agents.some((a) => a.id === agent.id) && { id: 'configure', label: tr('agents.tab.configure'), icon: Settings2, run: () => go({ view: 'agent', agentId: agent.id, tab: 'configure', section: 'identity' }) },
+              { id: 'copy-name', label: tr('objectMenu.copyName'), icon: Copy, run: () => copy(agent.name), separated: true },
+              { id: 'copy-id', label: tr('objectMenu.copyId'), icon: Hash, run: () => copy(agent.id) },
+            ]}
+          >
+            {(menuTarget) => place(activity, 'agents-place-agent', Bot, agent.name, state && <AgentStateGlyph state={state} />, menuTarget)}
+          </WithObjectMenu>
+        );
+      })}
+      <RowButton data-testid="agent-overview-new" aria-expanded={making} onClick={() => setMaking((v) => !v)} className="flex min-h-8 flex-none items-center gap-2.5 rounded-md px-2.5 text-body text-app-text-secondary hover:text-app-text @max-3xl:w-auto">
+        <Plus size={15} aria-hidden="true" /><span className="whitespace-nowrap">{tr('agents.newAgent')}</span>
+      </RowButton>
+      {making && <div className="mt-1 @max-3xl:w-72 @max-3xl:flex-none"><NewAgentForm onCreated={page.registry.load} onClose={() => setMaking(false)} /></div>}
+    </nav>
   );
 }

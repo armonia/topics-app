@@ -314,3 +314,37 @@ describe("SCHED-12: converting an agent job into a card is the person's, on a bo
     expect(stored()).toEqual({ action_json: JSON.stringify(AGENT), project_id: null });
   });
 });
+
+describe("the list a page reads every few seconds", () => {
+  const read = async (tag?: string) => {
+    const url = new URL("http://x/api/scheduled-jobs");
+    return (await router(new Request(url, { headers: tag ? { "If-None-Match": tag } : {} }), url, url.pathname, "GET"))!;
+  };
+
+  test("a list that did not change is answered with no body, a changed one whole", async () => {
+    const { data } = await create();
+    const first = await read();
+    const tag = first.headers.get("ETag")!;
+    expect(first.status).toBe(200);
+    expect((await read(tag)).status).toBe(304);
+    await call("PATCH", `/api/scheduled-jobs/${data.id}`, { name: "Renamed" });
+    const after = await read(tag);
+    expect(after.status).toBe(200);
+    expect((await after.json()).jobs[0].name).toBe("Renamed");
+  });
+
+  test("the rounds of a day travel one entry per outcome and quarter of an hour, with how many they are", async () => {
+    const { data } = await create();
+    const add = (id: string, at: string, status: string) =>
+      db.run("INSERT INTO scheduled_job_runs (id, job_id, occurrence_key, scheduled_for, status, started_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)", [id, data.id, id, at, status, at, at]);
+    for (let minute = 0; minute < 14; minute++) add(`a${minute}`, `2026-01-01T08:${String(minute + 15).padStart(2, "0")}:00.000Z`, "ok");
+    add("bad", "2026-01-01T08:20:30.000Z", "error");
+    add("alone", "2026-01-01T07:05:00.000Z", "ok");
+    const { jobs } = await (await read()).json();
+    expect(jobs[0].day).toEqual([
+      { at: Date.parse("2026-01-01T08:28:00.000Z"), outcome: "ok", n: 14 },
+      { at: Date.parse("2026-01-01T08:20:30.000Z"), outcome: "error" },
+      { at: Date.parse("2026-01-01T07:05:00.000Z"), outcome: "ok" },
+    ]);
+  });
+});

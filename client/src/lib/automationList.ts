@@ -1,0 +1,123 @@
+/**
+ * ONE LIST OF AUTOMATIONS. The usage hub knows the jobs of every system, Topics
+ * runs its own: the two answers become rows of one kind, so the page, «Now»
+ * and an agent's page read, filter and group the same list.
+ */
+import { agentName, MAIN_AGENT } from './agentSessions';
+import { matchesQuery, type AutomationArea, type AutomationLevel, type AutomationRow, type AutomationSystem } from './automations';
+import { usageTotal } from './automationsHead';
+import type { JobRun, ScheduledJob } from './scheduledJobs';
+
+export type ItemKind = 'agent' | 'card' | 'command' | 'app';
+export type ItemFilter = 'all' | 'look' | 'off';
+export type ItemGrouping = 'project' | 'agent' | 'area' | 'system';
+
+export interface AutomationItem {
+  id: string;
+  title: string;
+  kind: ItemKind;
+  level: AutomationLevel;
+  enabled: boolean;
+  running: boolean;
+  /** It fires on one date and never again. */
+  once: boolean;
+  project: string | null;
+  agent: string | null;
+  area: AutomationArea | null;
+  system: AutomationSystem | 'topics';
+  next: number | null;
+  day: AutomationRow['day'];
+  hub: AutomationRow | null;
+  job: ScheduledJob | null;
+}
+
+export interface ListSources {
+  rows: AutomationRow[];
+  /** The computer's own apps. */
+  own: AutomationRow[];
+  jobs: ScheduledJob[];
+  /** Board project id to its name. */
+  projects: ReadonlyMap<string, string>;
+  /** Agent id to its name. */
+  agents: ReadonlyMap<string, string>;
+  /** Job id to the name of the agent whose job it is. */
+  jobAgents: ReadonlyMap<string, string>;
+}
+
+const BAD_STATUS = new Set(['error', 'timeout', 'failed_to_start', 'interrupted', 'missed']);
+
+export const isBadRun = (run: Pick<JobRun, 'status'> | null): boolean => !!run && BAD_STATUS.has(run.status);
+
+function ofHub(row: AutomationRow, app: boolean, { jobAgents }: ListSources): AutomationItem {
+  const agent = row.jobId ? jobAgents.get(row.jobId) ?? agentName(MAIN_AGENT) : null;
+  return {
+    id: row.key, title: row.title, kind: app ? 'app' : agent ? 'agent' : 'command', level: row.level, enabled: row.enabled !== false, running: false, once: false,
+    project: row.project?.name ?? null, agent, area: row.area, system: row.system, next: row.enabled === false ? null : row.next, day: row.day, hub: row, job: null,
+  };
+}
+
+function ofJob(job: ScheduledJob, { projects, agents, jobAgents }: ListSources): AutomationItem {
+  const { action } = job;
+  const agentId = action.kind === 'agent' ? action.agentId ?? null : null;
+  return {
+    id: `job:${job.id}`, title: job.name, kind: action.kind, enabled: job.enabled, running: job.lastRun?.status === 'running', once: job.schedule.kind === 'at',
+    level: job.waitsForSwitchOn ? 'te' : job.enabled && isBadRun(job.lastRun) ? 'rotto' : 'va',
+    project: projects.get(job.projectId ?? '') ?? null,
+    agent: agentId ? agents.get(agentId) ?? agentName(agentId) : jobAgents.get(job.id) ?? null,
+    area: null, system: 'topics', next: job.enabled && job.nextRunAt ? Date.parse(job.nextRunAt) : null, day: job.day ?? [], hub: null, job,
+  };
+}
+
+/** Every automation once: a job both engines know is the hub's row with the job's commands. */
+export function automationList(sources: ListSources): AutomationItem[] {
+  const byId = new Map(sources.jobs.map((job) => [job.id, job]));
+  const hub = sources.rows.map((row) => {
+    const item = ofHub(row, false, sources);
+    const job = row.jobId ? byId.get(row.jobId) : undefined;
+    if (!job) return item;
+    byId.delete(job.id);
+    const own = ofJob(job, sources);
+    return { ...item, job, project: own.project ?? item.project, running: own.running, level: own.level === 'te' ? own.level : item.level, enabled: own.enabled };
+  });
+  return [...hub, ...sources.own.map((row) => ofHub(row, true, sources)), ...[...byId.values()].map((job) => ofJob(job, sources))];
+}
+
+/** Broken, or waiting for the person. The computer's own apps are shown, never counted. */
+export const needsLook = (item: AutomationItem): boolean => item.level !== 'va' && item.kind !== 'app';
+
+/** `systemName` is the engine's name as the person reads it: a search for it finds its rows. */
+export function matchesItem(item: AutomationItem, filter: ItemFilter, query: string, systemName = ''): boolean {
+  if (filter === 'look' && !needsLook(item)) return false;
+  if (filter === 'off' && item.enabled) return false;
+  const q = query.trim().toLocaleLowerCase();
+  // The hub's rows answer as they always did: also by what they do, their model and their system.
+  return !q || (item.hub !== null && matchesQuery(item.hub, query)) || [item.title, item.project, item.agent, systemName].some((text) => text?.toLocaleLowerCase().includes(q));
+}
+
+export interface ItemGroup { id: string; name: string | null; items: AutomationItem[] }
+
+const LAST = ['none', 'once', 'computer'];
+
+function groupOf(item: AutomationItem, by: ItemGrouping): string {
+  if (by === 'system') return item.kind === 'app' ? 'computer' : `system:${item.system}`;
+  if (item.kind === 'app') return 'computer';
+  if (item.once) return 'once';
+  if (by === 'area') return item.area ? `area:${item.area}` : 'none';
+  const name = by === 'agent' ? item.agent : item.project;
+  return name ? `name:${name}` : 'none';
+}
+
+/** In a group what needs a look, what runs, the costliest, what is off. The groups with something to look at first, then the named ones by name, what has none, the one-time jobs and this computer. */
+export function groupItems(items: AutomationItem[], by: ItemGrouping): ItemGroup[] {
+  const groups = new Map<string, AutomationItem[]>();
+  for (const item of items) groups.set(groupOf(item, by), [...(groups.get(groupOf(item, by)) ?? []), item]);
+  const rank = (item: AutomationItem) => (needsLook(item) ? 0 : item.running ? 1 : item.enabled ? 2 : 3);
+  return [...groups]
+    .map(([id, list]) => ({ id, name: id.startsWith('name:') ? id.slice(5) : null, items: [...list].sort((a, b) => rank(a) - rank(b) || usageTotal(b.hub?.usage ?? null) - usageTotal(a.hub?.usage ?? null) || a.title.localeCompare(b.title)) }))
+    .sort((a, b) => Number(b.items.some(needsLook)) - Number(a.items.some(needsLook)) || LAST.indexOf(a.id) - LAST.indexOf(b.id) || (a.name ?? a.id).localeCompare(b.name ?? b.id));
+}
+
+/** What starts from now to `until`, in time order. */
+export function upNext(items: AutomationItem[], now: number, until: number): AutomationItem[] {
+  return items.filter((item) => item.enabled && item.next !== null && item.next >= now && item.next < until).sort((a, b) => a.next! - b.next!);
+}

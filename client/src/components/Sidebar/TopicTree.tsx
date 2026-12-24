@@ -83,7 +83,6 @@ import { SubagentsToggle, type SubagentsToggleState } from './SubagentsToggle';
 
 /** The accordion handler of a row with nothing to open: one stable function. */
 const noToggle = () => {};
-import { AutomationsRow } from './AutomationsRow';
 import { AgentsRow } from './AgentsRow';
 import { Menu } from '@/ui/primitives/Menu';
 import type { MenuItemModel } from '@/ui/primitives/menu-model';
@@ -210,6 +209,8 @@ const ProjectHubMenu = lazy(async () => {
 });
 
 const BOARD_ID = utilityPanelId('board');
+/** The Agents page, and a tab saved when Automations was a page of its own: one tile stands for both. */
+const AGENTS_TABS = [utilityPanelId('agents'), utilityPanelId('automations')];
 /** Nome e glifo NON si riscrivono qui: `PANE_CONFIG` li espone già, ed è la
  *  stessa fonte da cui la barra delle tab e il builder pescano i propri. La
  *  copia a mano che stava qui aveva già DERIVATO — diceva `LayoutGrid` mentre
@@ -432,7 +433,6 @@ export interface TopicTreeProps {
    *  the ONLY sidebar row for the board, so it must show selection like a tab). */
   boardOpen?: boolean;
   /** True while the Automations tab is open: its row above the Board shows selection like a tab. */
-  automationsOpen?: boolean;
   /** True while the Agents tab is open. */
   agentsOpen?: boolean;
   /**
@@ -550,7 +550,6 @@ export function TopicTree({
   onRestorePinned,
   boardTaskCount = 0,
   boardOpen = false,
-  automationsOpen = false,
   agentsOpen = false,
   showBoardRow = true,
   onOpenBoard,
@@ -2357,8 +2356,7 @@ export function TopicTree({
         {/* Automations sit above the Board, with how many need fixing (HUBBR-14). */}
         {/* Automazioni, Agenti and Board on ONE row of equal tiles (NAV_ROW); an empty one is not drawn. */}
         <div className={NAV_ROW} data-testid="sidebar-nav-row">
-          <AutomationsRow open={automationsOpen} focused={focusedTopicId === '__automations__'} onClose={onCloseTab ? () => onCloseTab('__automations__') : undefined} />
-          <AgentsRow open={agentsOpen} focused={focusedTopicId === '__agents__'} onClose={onCloseTab ? () => onCloseTab('__agents__') : undefined} />
+          <AgentsRow open={agentsOpen} focused={AGENTS_TABS.includes(focusedTopicId ?? '')} onClose={onCloseTab ? () => { for (const id of AGENTS_TABS) if (openPanels.includes(id)) onCloseTab(id); } : undefined} />
           {boardRow}
         </div>
 

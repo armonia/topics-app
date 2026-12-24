@@ -340,7 +340,8 @@ const OBJECT_FILES: Record<string, string> = {
   'components/Sidebar/DevicesLevel.tsx': 'a device: open, copy its name',
   'components/Sidebar/MachineSecurityMark.tsx': 'a machine row (this computer, a node): its checks, its name',
   'components/Sidebar/AgentsJobsLevel.tsx': 'an agent or a job: open, copy',
-  'components/Automations/AutomationsPane.tsx': 'an automation: open, run',
+  'components/Automations/AutomationItemRow.tsx': 'an automation: open, run',
+  'components/Agents/AgentsPane.tsx': 'an agent: its activity, configure, copy its name and id',
   'components/Features/FeaturesPane.tsx': 'a feature: open, copy',
   'components/Chat/TaskCardStrip.tsx': 'the task of a chat: open task, copy link',
   'components/Chat/SubAgentResultCard.tsx': 'a sub-agent result: open, copy',
@@ -365,8 +366,6 @@ const NOT_AN_OBJECT: Record<string, string> = {
   'components/Chat/FileMentionMenu.tsx#option': 'a file suggestion while typing @',
   'components/Chat/ResumePicker.tsx#option': 'a choice in the resume picker',
   // View switches: a tab of a segmented control is a filter on the pane, not a thing.
-  'components/Agents/AgentDetail.tsx#tab': 'the view switch of the agent detail',
-  'components/Automations/AutomationsPane.tsx#tab': 'the view switch of the automations pane',
   'components/Features/FeaturesPane.tsx#tab': 'the view switch of the features pane',
   'components/Sidebar/InboxPanel.tsx#tab': 'the view switch of the inbox',
 };

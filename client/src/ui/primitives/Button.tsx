@@ -1,4 +1,4 @@
-import type { ReactNode, Ref } from 'react';
+import type { ComponentPropsWithoutRef, ReactNode, Ref } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import clsx from 'clsx';
 import type { Action } from '../types';
@@ -128,5 +128,20 @@ export function IconButton({ icon: Icon, label, onClick, pressed, children, clas
       <Icon size={15} aria-hidden="true" />
       {children}
     </button>
+  );
+}
+
+/**
+ * A whole row that is one button: it opens a place, or its own details under it
+ * (`aria-expanded`). The layout is the caller's; the hover, the focus ring and
+ * the finger's height are the same on every list.
+ */
+export function RowButton({ className, ...rest }: ComponentPropsWithoutRef<'button'>) {
+  return (
+    <button
+      type="button"
+      {...rest}
+      className={clsx('w-full text-left transition-colors hover:bg-app-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/60 coarse:min-h-11', className)}
+    />
   );
 }
