@@ -1,5 +1,9 @@
-// The full Terminal-Bench run has one jobs dir per sample: the aggregator must
-// count every sample and leave a task out until both arms have all of them.
+/**
+ * The full Terminal-Bench run has one jobs dir per sample: the aggregator must
+ * count every sample and leave a task out until both arms have all of them.
+ *
+ * @covers BENCH-04
+ */
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
