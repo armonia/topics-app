@@ -1,10 +1,9 @@
 /**
  * THE MACHINE'S PROCESSES (hub-smistamento, HUBBR-08 and HUBBR-09).
  *
- * The SESSIONS are the centre, as on the PC's screen (`/schermo`): every card,
- * chat or terminal at work with its model, tokens, speed, clock, CPU and
- * memory, and the processes it launched as the detail INSIDE it
- * (`SessionsPanel`). The machine is the context beside them, read from the
+ * What weighs is the centre, as a tree that adds up to the whole machine:
+ * projects, chats, cards, agents, and the processes they launched INSIDE them
+ * (`ConsumptionTree`). The machine is the context beside it, read from the
  * usage hub through the Topics proxy: the Mac's gauges, the PC, the hub's
  * services and the Claude proxy's log. The Mac's process list exists only
  * folded, read-only, for who wants to see what weighs; the backup is one line
@@ -40,7 +39,7 @@ import {
 } from '../../lib/machineProcesses';
 
 import { SECTION, SECTION_HEAD, FAINT } from './processesStyles';
-import { SessionsPanel } from './SessionConsumption';
+import { ConsumptionTree } from './ConsumptionTree';
 import { Gauge } from './Gauge';
 import { ramLine, meterLevel } from '../../lib/hubSystem';
 import { RemoteMachineSection } from './RemoteMachineSection';
@@ -140,10 +139,10 @@ export function MachineProcessesPane() {
 
         {present && stale && <HubDownBand onRetry={reread} />}
 
-        {/* The sessions are the centre; the machine is the context beside them. */}
+        {/* The tree is the centre; the machine is the context beside it. */}
         <div className={`grid items-start gap-3.5 ${present || remotes.length > 0 ? '@5xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]' : ''}`}>
-          {/* Topics' own sessions: they do not depend on the hub, so they are here even when it is gone. */}
-          <SessionsPanel />
+          {/* Topics' own reading: it does not depend on the hub, so it is here even when that is gone. */}
+          <ConsumptionTree className="mb-3.5" />
           {(present || remotes.length > 0) && (
             <div className="flex min-w-0 flex-col gap-3.5" data-testid="machine-processes-context">
               {present && <MacSection gauges={gauges} rows={rows} onStopped={refresh} />}

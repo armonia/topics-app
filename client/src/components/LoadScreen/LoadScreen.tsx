@@ -7,8 +7,8 @@
  * own pieces below it (`SECTION`, `Gauge`, `ProcessRowView`, `PcStateBadge`, the
  * board's state icon). The CENTRE is the SESSIONS: every card, chat or terminal
  * at work, with its model, tokens, tokens per second, a clock that runs, and the
- * CPU and memory of everything Topics launched for it (`SessionRowView`, the
- * same row the Processes view and the card drawer draw, from the same answer).
+ * CPU and memory of everything Topics launched for it (`ScreenSession`, the
+ * PC's own row: that machine has no tree to read).
  * The machine's own processes are a smaller section on the side: what weighs on
  * the PC, as a detail, not the subject.
  *
@@ -38,7 +38,7 @@ import { readScreenData, readoutRows, screenZoom, sessionsOn, sleepView, type Re
 import { FAINT, SECTION, SECTION_HEAD } from '../Processes/processesStyles';
 import { PcStateBadge, ProcessRowView } from '../Processes/MachineProcessesPane';
 import { Gauge } from '../Processes/Gauge';
-import { ConsumptionNotes, SessionRowView } from '../Processes/SessionConsumption';
+import { ConsumptionNotes, ScreenSession } from './ScreenSession';
 import { useSecondTick, useSessionConsumption } from '../../hooks/useSessionConsumption';
 import { clockOf } from '../../lib/sessionConsumption';
 import type { SessionConsumption } from '../../../../shared/session-consumption';
@@ -291,7 +291,7 @@ function SessionsSection({ sessions, answer, now, read, failing, hostLabel }: {
         </div>
       )}
       <div ref={fitRef} className="flex min-h-0 flex-1 flex-col overflow-hidden" data-testid="load-screen-sessions-list">
-        {shown.map((s) => <SessionRowView key={s.key} session={s} now={now} variant="screen" windowS={answer?.windowS ?? 30} machineLabel={s.machine === null ? hostLabel : null} />)}
+        {shown.map((s) => <ScreenSession key={s.key} session={s} now={now} windowS={answer?.windowS ?? 30} machineLabel={s.machine === null ? hostLabel : null} />)}
       </div>
       {sessions.length > shown.length && (
         <div className={`flex-none border-t border-app-border-subtle px-3 py-1.5 text-compact ${FAINT}`} data-testid="load-screen-sessions-more">{tr('consumption.more', { n: sessions.length - shown.length })}</div>

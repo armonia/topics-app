@@ -151,6 +151,20 @@ function Marks({ line, state }: { line: NonNullable<MeterReading['line']>; state
   );
 }
 
+/** The cell of a table: the time worked against its estimate, the column's line under it. */
+export function WorkCell({ work }: { work: MeterWork }) {
+  const tr = useT();
+  const { reading, heldMin } = useReading(work);
+  const { line, state } = reading;
+  const text = meterText(tr, reading, heldMin);
+  return (
+    <span role="img" aria-label={text.say} title={`${text.say}. ${meterWhy(tr, work, reading)}`} data-testid="work-cell" className="block min-w-0 text-mini leading-4 tabular-nums text-app-text-secondary">
+      <span className="block truncate">{line ? `${text.bare ? bareMinutes(reading.workedMin) : text.spent} ${tr('meter.of')} ${text.total}` : text.spent}</span>
+      {line && <Rail line={line} state={state} size="column" />}
+    </span>
+  );
+}
+
 /**
  * The time worked, alone, on the name's line of a row of the column. A slot of
  * its own width: from 9 to 10 minutes, or from 59 to an hour, the name keeps its

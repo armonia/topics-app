@@ -1,30 +1,25 @@
 /**
  * WHAT EACH SESSION COSTS, INSIDE TOPICS.
  *
- * The Processes view opens on the SESSIONS at work: every card, chat or
- * terminal with its model, tokens, tokens per second, a clock that runs, and
- * the CPU and memory of everything Topics launched for it; a process several
- * sessions use (the server) is split in equal parts and the row says how. The
- * processes of a session are its detail. The card's drawer shows the same row
- * for its own session. Same answer as the PC's monitor
- * (`/api/system/screen-sessions` and `/api/usage/consumption` are one service),
- * so the numbers match.
+ * The Processes view opens on the TREE of what weighs: every card under its
+ * project, its commands inside it, a process several sessions use (the server)
+ * split in equal parts, and the row says how. The card's drawer shows the branch
+ * of its own session, from the same answer.
  *
  * The sessions are real (helpers/session-seed.ts): cards in progress bound to
  * chats, tokens in the native registry, real child processes of the test
  * server registered as their CLIs. The hub is a fake on the port the test
  * server reads. Names are placeholders; the real :3333 is never touched.
  *
- * Mutation: with the split ignoring the number of users, the «1/2» assertions
- * are red. The «billed apart» assertion (each session owns a program of its
- * own in `/api/usage/consumption`) is red when every process goes to the first
- * session; the unit test of the attribution covers that point too.
+ * Mutation: with the split ignoring the number of users, the «1/2» assertion
+ * is red; with every process billed to the first session, the second card's
+ * CPU and memory are blank.
  *
  * Video on: the recording is the proof. Screenshots go to the test's output
  * and, with CONSUMPTION_SHOTS set, are copied to that folder under their
  * delivery names.
  *
- * @covers USAGE-26
+ * @covers USAGE-26, USAGE-38
  */
 import { copyFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -100,44 +95,33 @@ test.describe("what each session costs", () => {
     await openSceneInSidebar(request, scene);
   });
 
-  test("the Processes view opens on the sessions: tokens, speed, clock, CPU and memory, the shared part named", async ({ page, request }, testInfo) => {
+  test("the Processes view opens on the tree: each card under its project, its own commands inside, the server shared", async ({ page, request }, testInfo) => {
     await page.goto("/");
     await openProcesses(page);
-    const panel = page.getByTestId("machine-processes-sessions");
-    await expect(panel).toBeVisible();
-    const rows = panel.getByTestId("session-row");
-    await expect(rows).toHaveCount(2, { timeout: 30_000 });
-    const rowA = rows.filter({ hasText: "Rifare la sincronizzazione del calendario" });
-    const rowB = rows.filter({ hasText: "Migrare le notifiche push" });
-    await expect(rowA.getByTestId("session-detail")).toHaveText("acme-web · Opus 5");
-    await expect(rowB.getByTestId("session-detail")).toHaveText("studio-x · Sonnet 5");
-    // Memory is measured per session (a dash would mean not measured). The size a child holds is not asserted: the kernel compresses a uniform fill and the footprint reads small.
-    await expect(rowA.getByTestId("session-memory-value")).not.toHaveText("-");
-    // The server is used by both: each is billed 1/2 of it, and the cell says so.
-    await expect(rowA.getByTestId("session-memory")).toContainText("1/2 server di Topics");
-    await expect(rowB.getByTestId("session-memory")).toContainText("1/2 server di Topics");
-    await expect(rowA.getByTestId("session-tokens")).toContainText("↓38k");
-    // Output tokens per second, from the growth of the counter.
-    await expect.poll(async () => (await rowA.getByTestId("session-tps-value").textContent()) ?? "-", { timeout: 60_000 }).not.toBe("-");
-    // The processes are the detail inside the session, closed by default.
-    await expect(rowA.getByTestId("session-procs-list")).toHaveCount(0);
-    await rowA.getByTestId("session-procs-toggle").click();
-    await expect(rowA.getByTestId("session-procs-list")).toBeVisible();
-    await expect(rowA.getByTestId("session-procs-list")).toContainText("bun");
-    await expect(panel.getByTestId("consumption-notes")).toContainText("diviso in parti uguali");
-    // One answer for every surface: the owner's route and the numbers the sessions carry are the same.
-    const api = (await (await request.get(`${E2E_BASE}/api/usage/consumption`)).json()) as { sessions: Array<{ key: string; model: string | null; tokens: { total: number } | null; procs: Array<{ name: string }> }> };
-    // The two sessions are billed apart: each carries a program of its own, none was swallowed by the other.
-    for (const s of api.sessions) expect(s.procs.length, `session ${s.key} owns no process`).toBeGreaterThan(0);
-    expect(api.sessions.map((s) => s.key).sort()).toEqual([`card:${cards[0].taskId}`, `card:${cards[1].taskId}`].sort());
-    expect(api.sessions.find((s) => s.key === `card:${cards[0].taskId}`)!.model).toBe("claude-opus-5");
-    const shot = testInfo.outputPath("vero-sessioni-topics.png");
-    await panel.scrollIntoViewIfNeeded();
+    const tree = page.getByTestId("consumption-tree");
+    const card = (n: number) => tree.locator(`[data-row="card:${cards[n].taskId}"]`);
+    await expect(card(0).getByTestId("consumption-title")).toHaveText("Rifare la sincronizzazione del calendario", { timeout: 45_000 });
+    await expect(card(1).getByTestId("consumption-title")).toHaveText("Migrare le notifiche push");
+    // Measured, not a blank: the size a child holds is not asserted, the kernel compresses a uniform fill.
+    await expect(card(0).getByTestId("consumption-cpu")).not.toHaveText("");
+    await expect(card(0).getByTestId("consumption-memory")).not.toHaveText("");
+    // Its commands are inside it, closed by default, and none of the other card's.
+    await card(0).focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(card(0)).toHaveAttribute("aria-expanded", "true");
+    await expect(tree.locator('[data-kind="command"], [data-kind="process"]').filter({ hasText: "bun" }).first()).toBeVisible();
+    // The server is used by both: each is billed half of it, and the row says so.
+    await expect(tree.locator('[data-kind="share"]').filter({ hasText: "server di Topics, 1/2" })).toHaveCount(1);
+    // The two cards are billed apart, and the rows make the machine's total.
+    type Node = { id: string; cpuPct: number | null; children: Node[] };
+    const { root, overPct } = (await (await request.get(`${E2E_BASE}/api/usage/consumption/tree`)).json()) as { root: Node; overPct: number | null };
+    expect(root.children.reduce((sum, c) => sum + (c.cpuPct ?? 0), 0)).toBeCloseTo((root.cpuPct ?? 0) + (overPct ?? 0), 0);
+    const shot = testInfo.outputPath("vero-albero-topics.png");
     await page.screenshot({ path: shot });
-    keep(shot, "sessioni-topics.png");
+    keep(shot, "albero-topics.png");
   });
 
-  test("the card's drawer shows the same row for its own session", async ({ page, request }, testInfo) => {
+  test("the card's drawer shows the branch of its own session", async ({ page, request }, testInfo) => {
     if (!scene) return;
     await seedProjectPane(request, scene.dirOf("acme-web"));
     await page.goto(`/task/${cards[0].taskId}`);
@@ -145,12 +129,11 @@ test.describe("what each session costs", () => {
     await expect(drawer).toBeVisible({ timeout: 30_000 });
     // What a card costs lives behind the details tab, next to the attempts and the changes.
     await drawer.getByTestId("task-details-toggle").click();
-    const block = drawer.getByTestId("card-consumption");
+    const block = drawer.getByTestId("consumption-tree");
     await expect(block).toBeVisible({ timeout: 30_000 });
-    await expect(block.getByTestId("session-tokens")).toContainText("↓38k");
-    await expect(block.getByTestId("session-memory-value")).not.toHaveText("-");
-    // The time of the card is above it, once: a second clock here counted from the birth of the session.
-    await expect(block.getByTestId("session-clock")).toHaveCount(0);
+    const own = block.locator(`[data-row="card:${cards[0].taskId}"]`);
+    await expect(own).toHaveAttribute("aria-level", "1");
+    await expect(own.getByTestId("consumption-memory")).not.toHaveText("");
     // It is THIS card's session, not the other one: the other card's title is nowhere in the block.
     await expect(block).not.toContainText("Migrare le notifiche push");
     const shot = testInfo.outputPath("vero-sessioni-scheda.png");

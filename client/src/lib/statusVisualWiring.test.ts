@@ -122,7 +122,7 @@ describe('statusVisual wiring', () => {
 
     for (const [file, anchor] of [
       ['Board/Card.tsx', "tr('board.card.awaitingYou')"],
-      ['Processes/SessionConsumption.tsx', "tr('board.card.awaitingYou')"],
+      ['LoadScreen/ScreenSession.tsx', "tr('board.card.awaitingYou')"],
     ] as const) {
       const el = elementAround(read(file), anchor);
       expect(el, file).toContain('STATUS_CHIP.wait');
