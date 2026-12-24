@@ -65,21 +65,23 @@ export function AgentsPane({ start }: { start?: AgentsRoute }) {
   const shown = route.view === 'agent' ? agents.find((a) => a.id === route.agentId) : undefined;
 
   return (
-    <div data-testid="agents-pane" data-place={route.view} className="@container flex h-full min-h-0 bg-surface @max-3xl:flex-col">
-      <PlacesNav page={page} agents={agents} route={route} go={go} />
-      <div ref={scroller} className="min-h-0 min-w-0 flex-1 overflow-y-auto">
-        {/* A reading width, whatever the window: a name and its commands stay together. */}
-        <div className="@container mx-auto max-w-5xl px-8 pb-10 pt-6 @max-3xl:px-4 @max-3xl:pt-4">
-          {route.view === 'automations' ? <AutomationsView page={page} />
-            : route.view === 'channels' ? <ChannelsView page={page} post={post} />
-              : route.view === 'agent' && shown ? (
-                <AgentDetail
-                  key={shown.id} name={shown.name} agent={reg?.agents.find((a) => a.id === shown.id) ?? null} page={page} post={post} note={note}
-                  tab={route.tab} section={route.tab === 'configure' ? (route.section as ConfigureSection) : 'identity'}
-                  onTab={(t) => go(t === 'activity' ? { view: 'agent', agentId: shown.id, tab: 'activity' } : { view: 'agent', agentId: shown.id, tab: 'configure', section: 'identity' })}
-                  onSection={(section) => go({ view: 'agent', agentId: shown.id, tab: 'configure', section })}
-                />
-              ) : <NowView page={page} />}
+    <div data-testid="agents-pane" data-place={route.view} className="@container h-full min-h-0 bg-surface">
+      <div className="flex h-full min-h-0 @max-3xl:flex-col">
+        <PlacesNav page={page} agents={agents} route={route} go={go} />
+        <div ref={scroller} className="min-h-0 min-w-0 flex-1 overflow-y-auto">
+          {/* A reading width, whatever the window: a name and its commands stay together. */}
+          <div className="@container mx-auto max-w-5xl px-8 pb-10 pt-6 @max-3xl:px-4 @max-3xl:pt-4">
+            {route.view === 'automations' ? <AutomationsView page={page} />
+              : route.view === 'channels' ? <ChannelsView page={page} post={post} />
+                : route.view === 'agent' && shown ? (
+                  <AgentDetail
+                    key={shown.id} name={shown.name} agent={reg?.agents.find((a) => a.id === shown.id) ?? null} page={page} post={post} note={note}
+                    tab={route.tab} section={route.tab === 'configure' ? (route.section as ConfigureSection) : 'identity'}
+                    onTab={(t) => go(t === 'activity' ? { view: 'agent', agentId: shown.id, tab: 'activity' } : { view: 'agent', agentId: shown.id, tab: 'configure', section: 'identity' })}
+                    onSection={(section) => go({ view: 'agent', agentId: shown.id, tab: 'configure', section })}
+                  />
+                ) : <NowView page={page} />}
+          </div>
         </div>
       </div>
     </div>

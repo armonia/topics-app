@@ -9,12 +9,12 @@
  * the search, Esc closes the open row and gives the focus back to it.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CloudOff, Folder, Monitor, Plus, Search, X } from 'lucide-react';
+import { CalendarClock, CloudOff, Folder, Monitor, Plus, Search, X } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { groupItems, matchesItem, needsLook, type AutomationItem, type ItemFilter, type ItemGrouping } from '../../lib/automationList';
 import { AUTOMATION_TARGET_EVENT, peekAutomationTarget, settleAutomationTarget } from '../../state/automationTarget';
 import { DANGER_TEXT } from '../../lib/popoverStyles';
-import { Button } from '../../ui/primitives/Button';
+import { Button, IconButton } from '../../ui/primitives/Button';
 import { TextField } from '../../ui/primitives/Field';
 import { Segmented } from '../Shared/Segmented';
 import { Select } from '../Shared/Select';
@@ -114,7 +114,7 @@ export function AutomationsView({ page }: { page: AgentsPageData }) {
       {hub.refusal && (
         <div role="alert" data-testid="automations-refusal" className={`mt-2.5 flex items-center gap-2 rounded border border-red-500/30 bg-red-500/10 px-2.5 py-1.5 text-compact ${DANGER_TEXT}`}>
           <span className="min-w-0 flex-1">{tr(`auto.refusal.${hub.refusal.why}`, { what: tr(`auto.what.${hub.refusal.what}`) })}</span>
-          <Button variant="ghost" size="compact" icon={X} onClick={hub.clearRefusal}>{tr('auto.close')}</Button>
+          <IconButton icon={X} label={tr('auto.close')} onClick={hub.clearRefusal} />
         </div>
       )}
       {jobs.failing && <p role="alert" className="m-0 mt-2.5 text-mini text-app-text-secondary" data-testid="sj-failing">{tr('sj.failing')}</p>}
@@ -147,11 +147,11 @@ export function AutomationsView({ page }: { page: AgentsPageData }) {
         const all = query.trim() !== '' || filter !== 'all' || group.items.length <= FOLD_OVER || unfolded.has(group.id);
         const out = all ? group.items : group.items.filter((item, i) => i < FOLD_TO || needsLook(item) || item.running || item.id === openId);
         const rest = group.items.length - out.length;
-        const Icon = group.id === 'computer' ? Monitor : Folder;
+        const Icon = group.id === 'computer' ? Monitor : group.id === 'once' ? CalendarClock : group.id !== 'none' && grouping === 'project' ? Folder : null;
         return (
           <section key={group.id} data-testid="automations-group" data-group={group.id} className="mt-5">
             <h2 className="m-0 mb-2 flex items-center gap-2 text-body font-semibold text-app-text">
-              {(grouping === 'project' || group.id === 'computer') && <Icon size={15} className="text-app-text-secondary" aria-hidden="true" />}
+              {Icon && <Icon size={15} className="text-app-text-secondary" aria-hidden="true" />}
               {groupName(group.id, group.name)}<span className="font-normal tabular-nums text-app-text-muted">{group.items.length}</span>
             </h2>
             <AutomationRows items={out} page={page} openId={openId} onOpen={setOpenId} />

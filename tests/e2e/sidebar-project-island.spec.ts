@@ -541,7 +541,9 @@ test.describe("sidebar: an open project is one card", () => {
       expect(spread(tiles.map((t) => t.w)), `tiles of one width: ${JSON.stringify(tiles)}`).toBeLessThanOrEqual(1);
       // Beside two figures it is the group that is centred, not the glyph.
       const grouped = (t: (typeof tiles)[number]) => t.figures.length === 2;
-      for (const t of tiles.filter((x) => !grouped(x))) expect(Math.abs(t.glyphOffCentre), `${t.id} glyph centred: ${JSON.stringify(t)}`).toBeLessThanOrEqual(1);
+      // Under a finger the closing circle is always drawn: with a figure it is a group too.
+      const beside = (t: (typeof tiles)[number]) => vp.touch && t.circle !== null && t.figures.length > 0;
+      for (const t of tiles.filter((x) => !grouped(x) && !beside(x))) expect(Math.abs(t.glyphOffCentre), `${t.id} glyph centred: ${JSON.stringify(t)}`).toBeLessThanOrEqual(1);
       // Owner, 22/12: a figure on each side of the glyph did not read; the closing circle in the corner was detached.
       expect(tiles.filter(grouped).map((t) => t.id), "the Board tile draws its two figures").toEqual(["sidebar-board-generale"]);
       for (const t of tiles) {
@@ -555,8 +557,10 @@ test.describe("sidebar: an open project is one card", () => {
         }
         if (grouped(t)) expect(Math.abs(t.glyphOffCentre - 7 + (14 + edge) / 2), `${t.id} glyph and figures centred together: ${JSON.stringify(t)}`).toBeLessThanOrEqual(4);
         if (!t.circle) continue;
-        expect(t.circle.from, `${t.id} closing circle beside the glyph: ${JSON.stringify(t)}`).toBeGreaterThanOrEqual(1);
-        expect(t.circle.from, `${t.id} closing circle beside the glyph: ${JSON.stringify(t)}`).toBeLessThanOrEqual(6);
+        // Beside the glyph, or beside the figure under a finger; a mouse's circle takes the figure's place.
+        const from = beside(t) ? t.circle.from - edge : t.circle.from;
+        expect(from, `${t.id} closing circle beside the glyph: ${JSON.stringify(t)}`).toBeGreaterThanOrEqual(1);
+        expect(from, `${t.id} closing circle beside the glyph: ${JSON.stringify(t)}`).toBeLessThanOrEqual(beside(t) ? 8 : 6);
         expect(Math.abs(t.circle.offLine), `${t.id} closing circle on the glyph's middle line: ${JSON.stringify(t)}`).toBeLessThanOrEqual(1);
       }
       expect(tiles.find((t) => t.id === "sidebar-agents")?.circle, "the open Agenti tile has its closing circle").not.toBeNull();
@@ -603,9 +607,11 @@ test.describe("sidebar: an open project is one card", () => {
           const c = circle && getComputedStyle(circle.closest(".row-actions")!).opacity !== "0" ? circle.getBoundingClientRect() : null;
           return Array.from(tileEl.querySelectorAll<HTMLElement>('[data-notification-count], [data-testid="board-count-in_progress"]')).map((m) => {
             const r = m.getBoundingClientRect();
+            // A figure that gave way to the circle is not drawn: nothing covers it.
+            const drawn = getComputedStyle(m).opacity !== "0";
             return {
               id: m.dataset.testid, top: r.top - t.top, h: r.height,
-              onCircle: c ? Math.max(0, Math.min(r.right, c.right) - Math.max(r.left, c.left)) * Math.max(0, Math.min(r.bottom, c.bottom) - Math.max(r.top, c.top)) : 0,
+              onCircle: c && drawn ? Math.max(0, Math.min(r.right, c.right) - Math.max(r.left, c.left)) * Math.max(0, Math.min(r.bottom, c.bottom) - Math.max(r.top, c.top)) : 0,
             };
           });
         }),

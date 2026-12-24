@@ -40,6 +40,9 @@ describe('one list of automations', () => {
     const list = automationList(sources({ jobs: [job('a', { projectId: 'p1' }), job('b', { action: { kind: 'agent', agentId: 'ada' } })] }));
     expect(list.filter((i) => matchesItem(i, 'all', 'HARB')).map((i) => i.title)).toEqual(['a']);
     expect(list.filter((i) => matchesItem(i, 'all', 'ada')).map((i) => i.title)).toEqual(['b']);
+    // A row of the hub is found by who runs it too, as before.
+    const [row] = automationList(sources({ rows: [{ ...blankRow('cron:x', 'jarvis', 'Index'), who: 'Muse Spark, then Sonnet' }] }));
+    expect(matchesItem(row!, 'all', 'muse spark')).toBe(true);
   });
 
   test('by project: named projects first, then no project, the one-time jobs and this computer last', () => {

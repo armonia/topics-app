@@ -75,11 +75,11 @@ function Row({ row, page, post, open, onToggle }: { row: ChannelRow; page: Agent
         <Chevron size={14} className="text-app-text-muted" aria-hidden="true" />
       </RowButton>
       {open && (
-        <div className="space-y-3 px-3 pb-3 pl-10 @max-3xl:pl-3" data-testid="channel-open">
+        <div className="flex flex-col gap-4 px-3 pb-3 pl-10 pt-3 @max-3xl:pl-3" data-testid="channel-open">
           <ul className="m-0 list-none p-0">
             <ChatLeaf
               node={{ chat: row.rules, label: name, threads: row.threads }} channel={row.service} parentLabel={channelBrand(row.service)} baseline={row.baseline}
-              selected onSelect={onToggle} post={post} allAgents={(page.reg?.agents ?? []).map((a) => ({ id: a.id, name: a.name }))}
+              alone selected onSelect={onToggle} post={post} allAgents={(page.reg?.agents ?? []).map((a) => ({ id: a.id, name: a.name }))}
             />
           </ul>
           {last?.error && <p className={`m-0 break-words text-mini ${DANGER_TEXT}`}>{last.error}</p>}
@@ -106,7 +106,7 @@ export function ChannelsView({ page, post }: { page: AgentsPageData; post: Post 
       {down && <p role="status" data-testid="channels-down" className={`m-0 mt-2 text-compact ${WARNING_TEXT}`}>{tr('ag.channelsDown', { why: down })}</p>}
       {channels.length === 0
         ? <p className="mt-4 max-w-prose text-compact text-app-text-secondary" data-testid="channels-empty">{tr('ag.noChannels')}</p>
-        : <div className="mt-3"><ProjectLinksPanel query="" onLinked={() => { void channelProjects.reload(); void page.jobs.reload(); }} /></div>}
+        : <div className="mt-3"><ProjectLinksPanel query="" kind="channel" onLinked={() => { void channelProjects.reload(); void page.jobs.reload(); }} /></div>}
       {groupChannels(channels).map((group) => (
         <section key={group.id} data-testid="channels-group" className="mt-5">
           <h2 className="m-0 mb-2 flex items-center gap-2 text-body font-semibold text-app-text">

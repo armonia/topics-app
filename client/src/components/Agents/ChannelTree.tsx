@@ -14,8 +14,9 @@ import { useMemo, useState } from 'react';
 import { ChevronRight, Pencil } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { Select } from '../Shared/Select';
-import { ChatEditor, FIELD, Switch } from './AgentConfigPieces';
+import { ChatEditor, FIELD } from './AgentConfigPieces';
 import { channelBrand } from './channelBrand';
+import { Switch } from '../Shared/Switch';
 import { ChannelMark } from './ChannelMark';
 import type { Registry } from '../../state/agentRegistry';
 import type { ChannelPlace } from '../../state/agentGroups';
@@ -96,7 +97,7 @@ function InheritedSwitch({ on, label, testId, baseline, parentLabel, onChange }:
   const inherited = baseline !== null && on === baseline;
   return (
     <span className="flex flex-col items-start gap-0.5">
-      <Switch on={on} label={label} testId={testId} onChange={onChange} />
+      <Switch checked={on} label={label} testId={testId} onChange={onChange} />
       <span data-testid="channel-tree-inherit-tag" className="max-w-full break-words text-mini leading-tight text-app-text-muted">
         {inherited ? tr('agentConfig.tree.inherits', { parent: parentLabel }) : tr('agentConfig.tree.own')}
       </span>
@@ -105,10 +106,12 @@ function InheritedSwitch({ on, label, testId, baseline, parentLabel, onChange }:
 }
 
 export function ChatLeaf({
-  node, channel, parentLabel, baseline, selected, onSelect, post, allAgents,
+  node, channel, parentLabel, baseline, selected, onSelect, post, allAgents, alone = false,
 }: {
   node: ChatNode; channel: string; parentLabel: string; baseline: Chat | null; selected: boolean; onSelect: () => void; post: Post;
   allAgents: { id: string; name: string }[];
+  /** Outside the tree, under a row that already names it: no name, and the switches say what they are. */
+  alone?: boolean;
 }) {
   const tr = useT();
   const [editing, setEditing] = useState(false);
@@ -116,19 +119,21 @@ export function ChatLeaf({
   const { name, status } = splitStatusSign(node.label);
   return (
     <li data-testid="channel-tree-chat">
-      <div className={`${ROW_GRID} rounded px-1 py-1 ${selected ? 'bg-app-hover' : 'hover:bg-app-hover'}`}>
-        <button type="button" data-testid="channel-tree-chat-open" onClick={onSelect} className="min-w-0 break-words text-left text-prose text-app-text">
+      <div className={alone ? 'flex flex-wrap items-start gap-x-6 gap-y-2' : `${ROW_GRID} rounded px-1 py-1 ${selected ? 'bg-app-hover' : 'hover:bg-app-hover'}`}>
+        {!alone && <button type="button" data-testid="channel-tree-chat-open" onClick={onSelect} className="min-w-0 break-words text-left text-prose text-app-text">
           {status && <span data-testid="channel-tree-status" title={status} className="mr-1.5 inline-block h-2 w-2 rounded-full bg-primary align-middle" aria-hidden="true" />}
           {name}
-        </button>
+        </button>}
+        {alone && <span className="text-mini text-app-text-secondary">{tr('agentConfig.active')}</span>}
         <InheritedSwitch on={c.active} label={tr('agentConfig.active')} testId="agent-chat-active" baseline={baseline ? baseline.active : null} parentLabel={parentLabel} onChange={(v) => void post('chat', { channel, chat: c.chat, account: c.account, active: v })} />
+        {alone && <span className="text-mini text-app-text-secondary">{tr('agentConfig.mention')}</span>}
         <InheritedSwitch on={c.mention} label={tr('agentConfig.mention')} testId="agent-chat-mention" baseline={baseline ? baseline.mention : null} parentLabel={parentLabel} onChange={(v) => void post('chat', { channel, chat: c.chat, account: c.account, mention: v })} />
         <button type="button" data-testid="agent-chat-edit" aria-label={tr('agentConfig.edit')} title={tr('agentConfig.edit')} onClick={() => setEditing((e) => !e)} className="rounded p-1 text-app-text-muted hover:bg-app-hover hover:text-app-text">
           <Pencil size={12} aria-hidden="true" />
         </button>
       </div>
       {selected && (
-        <div data-testid="channel-tree-detail" className="ml-4 mt-1 space-y-2 rounded border border-app-border-light p-2">
+        <div data-testid="channel-tree-detail" className={alone ? 'mt-3 space-y-2' : 'ml-4 mt-1 space-y-2 rounded border border-app-border-light p-2'}>
           <p className="text-mini text-app-text-secondary">
             {tr('agentConfig.tree.followedBy', { names: c.followedBy.map((id) => allAgents.find((a) => a.id === id)?.name ?? id).join(', ') })}
           </p>
@@ -159,8 +164,9 @@ export function ChatLeaf({
         </div>
       )}
       {node.threads.length > 0 && (
-        <ul className="ml-5 space-y-0.5">
-          {node.threads.map((t) => <li key={t.id} data-testid="channel-tree-thread" className="truncate px-1 text-mini text-app-text-secondary">{t.label}</li>)}
+        <ul className={alone ? 'mt-3 space-y-0.5' : 'ml-5 space-y-0.5'} aria-label={tr('ag.threads')}>
+          {alone && <li className="text-mini font-semibold text-app-text">{tr('ag.threads')}</li>}
+          {node.threads.map((t) => <li key={t.id} data-testid="channel-tree-thread" className={`truncate text-mini text-app-text-secondary ${alone ? '' : 'px-1'}`}>{t.label}</li>)}
         </ul>
       )}
       {editing && <div className="ml-4 mt-1"><ChatEditor c={c} post={post} close={() => setEditing(false)} /></div>}

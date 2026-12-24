@@ -16,6 +16,7 @@ import { Select } from '../Shared/Select';
 import { fallbackTimeZone, isLocalZone, LOCAL_TIME_ZONE } from '../../../../shared/schedule';
 import { modelName } from './displayNames';
 
+import { Switch } from '../Shared/Switch';
 import type { Registry } from '../../state/agentRegistry';
 type Agent = Registry['agents'][number];
 type Chat = Agent['chats'][number];
@@ -84,18 +85,6 @@ export function JobEditor({ j, post, close }: { j: Job; post: Post; close: () =>
   );
 }
 
-export function Switch({ on, label, onChange, testId }: { on: boolean; label: string; onChange: (v: boolean) => void; testId?: string }) {
-  return (
-    <button
-      type="button" role="switch" aria-checked={on} aria-label={label} title={label} data-testid={testId}
-      onClick={() => onChange(!on)}
-      className={`relative h-4 w-7 flex-shrink-0 rounded-full transition-colors ${on ? 'bg-primary' : 'bg-app-text-muted/40'}`}
-    >
-      <span className={`absolute top-0.5 h-3 w-3 rounded-full bg-white shadow transition-transform ${on ? 'translate-x-3.5' : 'translate-x-0.5'}`} />
-    </button>
-  );
-}
-
 export function Section({ icon: Icon, title, aside, children }: { icon: typeof Bot; title: string; aside?: React.ReactNode; children: React.ReactNode }) {
   return (
     <section className="mt-4 rounded-lg border border-app-border-light">
@@ -150,7 +139,7 @@ export function AgentJobsSection({ agent, post }: { agent: Agent; post: Post }) 
                 <span className={`block truncate text-prose ${j.paused ? 'text-app-text-muted' : 'text-app-text'}`}>{j.name}</span>
                 <span className="block truncate text-mini text-app-text-muted">{j.schedule}{j.kind === 'agent' ? ` · ${tr('agentConfig.agentJob')}` : ''}{j.model ? ` · ${modelName(j.model)}` : ''}</span>
               </span>
-              <Switch on={!j.paused} label={tr('agentConfig.jobOn')} testId="agent-job-on" onChange={(v) => void post('job', { id: j.id, paused: !v })} />
+              <Switch checked={!j.paused} label={tr('agentConfig.jobOn')} testId="agent-job-on" onChange={(v) => void post('job', { id: j.id, paused: !v })} />
               <button type="button" data-testid="agent-job-edit" aria-label={tr('agentConfig.editWhen')} title={tr('agentConfig.editWhen')} onClick={() => setEditing(editing === j.id ? null : j.id)} className="rounded p-1 text-app-text-muted hover:bg-app-hover hover:text-app-text"><Pencil size={12} aria-hidden="true" /></button>
             </li>
             {editing === j.id && <li className="px-1 pb-2"><JobEditor j={j} post={post} close={() => setEditing(null)} /></li>}

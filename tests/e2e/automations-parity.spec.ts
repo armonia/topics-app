@@ -142,17 +142,14 @@ test.describe("automations, as the hub told them", () => {
     await page.mouse.move(0, 0);
     await page.screenshot({ path: testInfo.outputPath("vero-automazioni-parita-vista.png") });
 
-    // Status filter: «Ok» hides «Decidi tu», «Problemi» hides the ones in order and «Computer e app».
-    await expect(pane.getByTestId("automations-status-ok")).toContainText("11");
-    await expect(pane.getByTestId("automations-status-problems")).toContainText("4");
-    await pane.getByTestId("automations-status-ok").click();
-    await expect(pane.getByTestId("automations-decide")).toHaveCount(0);
-    await expect(row(page, "cron:job-docs")).toHaveCount(0);
-    await expect(row(page, "cron:job-mail")).toHaveCount(1);
-    await pane.getByTestId("automations-status-problems").click();
+    // «To look at» leaves the ones in order and the computer's apps out, and gives them back.
+    const only = (name: RegExp) => pane.getByTestId("automations-filter").getByRole("radio", { name }).click();
+    await expect(pane.getByTestId("automations-filter")).toContainText("Da guardare 4");
+    await only(/Da guardare/);
+    await expect(row(page, "cron:job-docs")).toHaveCount(1);
     await expect(row(page, "cron:job-mail")).toHaveCount(0);
-    await expect(pane.getByTestId("automations-own")).toHaveCount(0);
-    await pane.getByTestId("automations-status-all").click();
+    await expect(pane.locator('[data-group="computer"]')).toHaveCount(0);
+    await only(/Tutte/);
 
     // The search: by who runs it; «/» brings the focus there, Esc empties it.
     await row(page, "cron:job-mail").focus();
@@ -247,11 +244,11 @@ test.describe("automations, as the hub told them", () => {
     await expect(detail.getByTestId("automation-fact-next")).toContainText("verso le");
 
     // GitHub: the run on GitHub. The gate: no «Fix it», no «Write to Jarvis».
-    await pane.getByTestId("automations-search").fill("nightly");
+    await pane.getByTestId("automations-search").fill("notturne");
     await automationHead(row(page, "gh:acme/acme-web/nightly.yml")).click();
     await detail.getByTestId("automation-tech").locator("summary").click();
     await expect(detail.getByTestId("automation-tech-github")).toHaveAttribute("href", "https://github.com/acme/acme-web/actions/runs/42");
-    await pane.getByTestId("automations-search").fill("release");
+    await pane.getByTestId("automations-search").fill("rilascio");
     await automationHead(row(page, "lobster:release")).click();
     await expect(detail.getByTestId("automation-gate")).toBeVisible();
     await expect(detail.getByTestId("automation-fix")).toHaveCount(0);

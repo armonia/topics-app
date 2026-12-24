@@ -146,6 +146,9 @@ test("now, the list, the channels and an agent, with work in each", async ({ pag
 
   await pane.getByTestId("agents-place-automations").click();
   const list = pane.getByTestId("automations-pane");
+  // No hub in this installation: nothing of it is drawn, not even that it does not answer.
+  await expect(list.getByTestId("automations-hub-state")).toHaveCount(0);
+  await expect(list.getByTestId("automations-hub-down")).toHaveCount(0);
   const group = (id: string) => list.locator(`[data-testid="automations-group"][data-group="${id}"]`);
   await expect(group("name:Sito Orchidea").getByTestId("automation-row")).toHaveCount(2);
   await expect(group("once")).toContainText("Rinnovo del dominio");

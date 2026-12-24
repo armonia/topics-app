@@ -24,7 +24,7 @@ const AUTOMATIONS_IT: Dict = {
   'auto.readAt': 'dati delle {time}',
   'auto.reading': 'Lettura in corso',
   'auto.hubDown': 'Hub fermo dalle {time}: numeri di allora, comandi spenti.',
-  'auto.hubDownNever': "L'hub non risponde: niente automazioni da mostrare.",
+  'auto.hubDownNever': 'L\'hub non risponde: mancano le sue automazioni.',
   'auto.retry': 'Riprova',
   'auto.tab.list': 'Automazioni',
   'auto.tab.calendar': 'Calendario',
