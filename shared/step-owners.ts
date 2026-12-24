@@ -76,6 +76,10 @@ export interface CardOwnership {
   reviewOkCommit: string | null;
   /** The delivered commit seen not to merge while the conflict is a person's. */
   conflictCommit: string | null;
+  /** The AI was sent to resolve a conflict on this card: with `conflict = ai_ask` a person says yes before it lands. */
+  conflictByAi: boolean;
+  /** The delivered commit the automatic land left to a person (a reserved class, or not a technical delivery). */
+  personLookCommit: string | null;
 }
 
 export interface TurnCard {
@@ -93,7 +97,7 @@ export interface TurnCard {
 }
 
 /** A card nobody chose anything about: the AI works, a person approves (the board's merge switch off). */
-export const NO_OWNERSHIP: CardOwnership = { board: {}, card: {}, boardAutoMerge: false, hold: null, changed: {}, reviewOkCommit: null, conflictCommit: null };
+export const NO_OWNERSHIP: CardOwnership = { board: {}, card: {}, boardAutoMerge: false, hold: null, changed: {}, reviewOkCommit: null, conflictCommit: null, conflictByAi: false, personLookCommit: null };
 
 export type TurnReason =
   | "taken"
@@ -109,9 +113,11 @@ export type TurnReason =
   | "review_then_ask"
   | "approval_by_person"
   | "approval_after_verdict"
+  | "approval_reserved"
   | "merging"
   | "conflict_by_ai"
-  | "conflict_by_person";
+  | "conflict_by_person"
+  | "conflict_then_ask";
 
 export interface Turn {
   who: "ai" | "person";
@@ -157,9 +163,12 @@ export function turnOf(c: TurnCard): Turn | null {
   if (step === "conflict") return o.conflict === "person" ? turn("person", step, "conflict_by_person") : turn("ai", step, "conflict_by_ai");
   if (c.checksState === "running") return turn("ai", "review", "checks");
   if (o.review === "person" && !sameCommitPrefix(own.reviewOkCommit, c.deliveryCommit)) return turn("person", "review", "review_by_person");
+  // The reviewer or the land left this commit to a person: no verdict is coming on its own.
+  if (sameCommitPrefix(own.personLookCommit, c.deliveryCommit)) return turn("person", step, "approval_reserved");
   if (step === "review") return turn("ai", "review", "review_by_ai");
   if (o.approval === "person") return turn("person", "approval", "approval_by_person");
   if (o.approval === "ai_ask") return turn("person", "approval", "approval_after_verdict");
   if (o.work === "ai_ask" || o.review === "ai_ask") return turn("person", "approval", "review_then_ask");
+  if (o.conflict === "ai_ask" && own.conflictByAi) return turn("person", "conflict", "conflict_then_ask");
   return turn("ai", "approval", "merging");
 }
