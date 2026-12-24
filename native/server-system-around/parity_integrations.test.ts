@@ -11,7 +11,7 @@
 import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { execFileSync } from "node:child_process";
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -21,12 +21,12 @@ import { startDriver } from "./driver_integrations";
 // both sides get the same fake.
 const bridgeFake = {
   cardOfToken: (t: string) => (t.includes(":") ? t.split(":")[0]! : null),
-  issueCardToken: (cfg: { secret: Buffer }, card: string, _now: number, expires: number) => `${card}:${expires}:${cfg.secret[0]}`,
+  issueCardToken: (cfg: { secret: Buffer }, card: string, _now: number, expires: number) => `${card}:${expires}:${cfg.secret.toString("hex")}`,
   verifyCardToken: (cfg: { secret: Buffer }, token: string, card: string, now: number) => {
     const p = token.split(":");
     const no = (reason: string) => ({ status: 401, reason });
     if (p.length !== 3) return no("malformed token");
-    if (p[2] !== String(cfg.secret[0])) return no("bad signature");
+    if (p[2] !== cfg.secret.toString("hex")) return no("bad signature");
     if (Number(p[1]) < now) return no("expired");
     if (card === "done") return no("card not in progress");
     return { status: 200 };
@@ -101,6 +101,7 @@ function pair(seed: (db: Database) => void): { bun: Database; rust: string } {
   const open = paths.map((p) => {
     copyFileSync(template, p);
     const db = new Database(p);
+    db.run("PRAGMA synchronous = OFF");
     db.run("PRAGMA foreign_keys = OFF");
     seed(db);
     return db;
@@ -696,23 +697,41 @@ describe("rows", () => {
     }
   });
 
-  test("owed answers", async () => {
+  test("owed answers, with the rows the route leaves", async () => {
     const owed = await import("../../server/lib/owed-answers");
+    const call = (id: string, relay: string) => ({
+      id, name: "mcp__topics__ask_user_question", status: "success",
+      args: { questions: [{ question: "Which?", options: [{ label: "main" }, { label: "next" }] }] },
+      userResponse: { kind: "questions", answers: { "Which?": "next" }, submittedAt: "2026-08-20T10:00:00.000Z" }, answerRelay: relay,
+    });
     const seed = (db: Database) => {
-      for (const [id, calls] of [["r1", "queued"], ["r2", "sent"]]) db.run("INSERT INTO messages (id, session_key, role, content, timestamp, tool_calls) VALUES (?, 's', 'assistant', '', '2026-01-01', ?)", [id, calls]);
+      db.run("DELETE FROM owed_answers");
+      const row = (id: string, session: string, calls: string) =>
+        db.run("INSERT INTO messages (id, session_key, role, content, tool_calls, timestamp) VALUES (?, ?, 'assistant', '', ?, '2026-08-20')", [id, session, calls]);
+      row("r-new", "a", JSON.stringify([call("t-new", "queued")]));
+      row("r-old", "a", JSON.stringify([call("t-old", "queued")]));
+      row("r-chat", "chat", JSON.stringify([call("t-same", "queued")]));
+      row("r-fork", "fork", JSON.stringify([call("t-same", "queued")]));
+      row("r-sent", "a", JSON.stringify([call("t-marked-sent", "sent")]));
+      row("r-junk", "a", "{not json");
+      db.run("INSERT INTO messages (id, session_key, role, content, tool_calls, timestamp) VALUES ('r-bad', 'a', 'assistant', '', ?, '2026-08-20')", [new Uint8Array([0x28, 0xb5, 0x2f, 0xfd, 1, 2, 3, 4, 5])]);
     };
     const { bun, rust } = pair(seed);
-    const marks: [string, string, string, number][] = [["t1", "s", "r1", 5], ["t2", "s", "r2", 3], ["t3", "s", "gone", 1], ["t1", "s", "r1", 100], ["t4", "s", "r1", 2]];
+    const marks: [string, string, string, number][] = [
+      ["t-new", "a", "r-new", 200], ["t-old", "a", "r-old", 100], ["t-old", "a", "r-old", 300], ["t-same", "chat", "r-chat", 400], ["t-same", "fork", "r-fork", 500],
+      ["t-marked-sent", "a", "r-sent", 600], ["t-row-gone", "a", "r-deleted", 700], ["t-bad", "a", "r-bad", 50], ["t-junk", "a", "r-junk", 60], ["t-x", "a", "r-new", 1],
+    ];
+    const ids = (list: Array<{ toolCallId: string; rowId: string; sessionKey: string }>) => list.map((o) => [o.toolCallId, o.rowId, o.sessionKey]);
     for (const [toolCallId, sessionKey, rowId, at] of marks) owed.markAnswerOwed(bun, { toolCallId, sessionKey, rowId }, at);
-    owed.markAnswerNotOwed(bun, "s", "t4");
-    owed.loadOwedAnswers(bun);
-    const got = await driver.ask("owed", { db: rust, mark: marks, unmark: [["s", "t4"]] });
-    // What a row owes is the chat's to say: the fake owes exactly the `queued` rows.
-    expect(got).toEqual([{ toolCallId: "t1", sessionKey: "s", rowId: "r1" }]);
-    const sql = "SELECT tool_call_id, row_id, created_at FROM owed_answers ORDER BY tool_call_id";
-    // Bun's reader found no real tool call in these rows, so it drops the queued one too.
-    expect(dump(rust, sql)).toEqual([{ tool_call_id: "t1", row_id: "r1", created_at: 5 }]);
-    expect(dump(bun, sql)).toEqual([]);
+    const rows = "SELECT tool_call_id, session_key, row_id, created_at FROM owed_answers ORDER BY tool_call_id, session_key";
+    for (const unmark of [[], [["fork", "t-same"]]] as Array<Array<[string, string]>>) {
+      for (const [sessionKey, id] of unmark) owed.markAnswerNotOwed(bun, sessionKey, id);
+      const expected = ids(owed.loadOwedAnswers(bun));
+      const got = await driver.ask("owed", { db: rust, mark: unmark.length ? [] : marks, unmark });
+      expect(ids(got)).toEqual(expected);
+      expect(dump(rust, rows)).toEqual(dump(bun, rows));
+    }
+    expect(dump(bun, rows).length).toBeGreaterThan(2);
   });
 
   test("chats parked on a question, across a delta and a full scan", async () => {
@@ -1033,5 +1052,884 @@ describe.skipIf(process.platform === "win32")("WebRTC sidecar", () => {
     await driver.ask("webrtcDo", { do: "shutdown", waitMs: 0 });
     expect(rust).toEqual(bun);
     expect(bun.events.length).toBeGreaterThan(3);
+  }, 30_000);
+});
+
+// ---------------------------------------------------------------------------
+// The cases the Bun tests of these files single out, with the same inputs.
+// Not repeated here: what belongs to another part of the server (the chat route,
+// the task service, the waiting-ask rule, the deploy relay, the board's memory
+// gates) and what needs a real service or a Mac.
+// ---------------------------------------------------------------------------
+
+describe("bun cases: goal loop", () => {
+  test("ends, causes, verdict strings, long messages, providers", async () => {
+    const g = await import("../../server/services/goal-loop");
+    const base = { dispatched: false, end: "end_turn", discarded: false, pendingAsk: false, usedTools: true, lastAssistantText: "ho fatto meta' del lavoro" };
+    const turns = [
+      ...["max_tokens", "cancelled", "error", "refusal"].map((end) => ({ ...base, end })),
+      ...["provider-error", "process-died"].map((cause) => ({ ...base, end: "error", cause })),
+      { ...base, end: "cancelled", cause: "watchdog" }, { ...base, backgroundWork: true }, { ...base, backgroundWork: false },
+      { ...base, end: "error", cause: "tool-budget", discarded: true }, { ...base, end: "error", cause: "tool-budget", dispatched: true },
+    ];
+    const goal = { status: "active", loopState: "running" };
+    for (const turn of turns) for (const resumed of [false, true]) {
+      expect(await driver.ask("goalTurn", { turn, goal, resumed })).toEqual([g.turnCanContinueGoal(turn, goal as never), g.toolBudgetResumeStep(turn, resumed)]);
+    }
+    const report = "Ho estratto i fotogrammi della salita e misurato appoggi e angoli.\n".repeat(40);
+    const lasts = [
+      " continue\n", "blocked_on_user", "continue, it is not met yet", "blocked_on_user - it asked a question, so not continue", "the metrics are unmet", "I cannot answer",
+      "x".repeat(5000), `${report}\n**Da decidere**\n1. Procedo con questo piano (consigliata).\n2. Prima la risalita.\n\nOk / ok ma 2 no?`,
+    ];
+    for (const last of lasts) for (const provider of ["topics", "claude-code", "codex", "openai"]) {
+      const got = await driver.ask("goalTexts", { goal: "portare la barra a verde", steps: [], last, background: false, kind: "achieved", rounds: 300, provider });
+      expect(got).toEqual([
+        g.GOAL_JUDGE_PROMPT({ goal: "portare la barra a verde", steps: [], lastAssistantText: last }), g.parseGoalVerdict(last), g.goalNudgeText("portare la barra a verde"),
+        g.goalStopNotice({ kind: "achieved" }, "portare la barra a verde"), g.toolBudgetStopNotice(300), g.goalJudgeModel(provider) ?? null,
+      ]);
+    }
+  });
+});
+
+describe("bun cases: Discord", () => {
+  const snap = { openSessions: 12, workingSessions: 3, activeTasks: 2, focusProject: "Armonia-CRM", since: 1_700_000_000_000 };
+
+  test("activity levels, singulars, truncation, nothing to say", async () => {
+    const { buildActivity } = await import("../../server/services/discord-activity");
+    const zero = { ...snap, openSessions: 0, workingSessions: 0, activeTasks: 0 };
+    const snapshots = [snap, zero, { ...snap, workingSessions: 0, activeTasks: 0 }, { ...snap, openSessions: 1, workingSessions: 0, activeTasks: 1 },
+      { ...snap, focusProject: null }, { ...snap, focusProject: "x".repeat(400) }, { ...zero, activeTasks: 1 }];
+    for (const snapshot of snapshots) for (const level of ["minimal", "activity", "detailed"]) for (const lang of ["it", "en", "auto"]) {
+      expect(await driver.ask("activity", { snapshot, level, lang, image: "https://x/y.png" })).toEqual(json(buildActivity(snapshot, level as never, lang as never, "https://x/y.png")));
+    }
+  });
+
+  test("an unreadable body, two frames in one chunk, lengths in bytes", async () => {
+    const ipc = await import("../../server/services/discord-ipc");
+    const body = Buffer.from("non-json", "utf8");
+    const head = Buffer.alloc(8);
+    head.writeUInt32LE(ipc.IPC_OP.FRAME, 0);
+    head.writeUInt32LE(body.length, 4);
+    const chunk = [...head, ...body, ...ipc.encodeFrame(1, { evt: "READY" }), ...ipc.encodeFrame(2, { code: 1000 })];
+    const payload = { details: "Attività su Pixê 🌙" };
+    expect(await driver.ask("frames", { chunks: [chunk], op: 1, payload })).toEqual([json(ipc.createFrameDecoder()(new Uint8Array(chunk))), [...ipc.encodeFrame(1, payload)]]);
+  });
+
+  test.skipIf(process.platform === "win32")("handshake: ready, refused, mute, a dead path first, nothing, a connector that explodes", async () => {
+    const ipc = await import("../../server/services/discord-ipc");
+    const servers: net.Server[] = [];
+    const listen = async (name: string, reply: Buffer | null) => {
+      const path = join(root, `hs-${name}.sock`);
+      const server = net.createServer((s) => { s.on("data", () => reply && s.write(reply)); s.on("error", () => {}); });
+      await new Promise<void>((done) => server.listen(path, done));
+      servers.push(server);
+      return path;
+    };
+    const ready = await listen("ready", ipc.encodeFrame(1, { evt: "READY", data: { v: 1, user: { id: "7", username: "pippo" } } }));
+    const refuse = await listen("refuse", ipc.encodeFrame(1, { evt: "ERROR", data: { code: 4000, message: "Invalid Client ID" } }));
+    const mute = await listen("mute", null);
+    const cases: Array<{ candidates: string[]; timeoutMs: number; explode?: boolean }> = [
+      { candidates: [ready], timeoutMs: 2000 }, { candidates: [refuse], timeoutMs: 2000 }, { candidates: [mute], timeoutMs: 120 },
+      { candidates: [join(root, "hs-dead.sock"), ready], timeoutMs: 2000 }, { candidates: [], timeoutMs: 100 }, { candidates: ["/dev/null/nope"], timeoutMs: 100, explode: true },
+    ];
+    for (const c of cases) {
+      const bun = await ipc.handshake({ clientId: "123", ...c, ...(c.explode ? { connect: () => { throw new Error("EACCES"); } } : {}) }).then(
+        (r) => (r.socket.destroy(), { user: r.user, path: r.socketPath }),
+        (e) => ({ code: e.code as string, message: e.message as string }),
+      );
+      const rust = await driver.ask("handshake", { clientId: "123", ...c });
+      expect(rust).toEqual(bun);
+    }
+    for (const s of servers) s.close();
+  });
+
+  test.skipIf(process.platform === "win32")("presence: off, same state once, another level, a refused id slows down, preview", async () => {
+    const { createDiscordPresence } = await import("../../server/services/discord-presence");
+    const ipc = await import("../../server/services/discord-ipc");
+    const run = async (name: string, mode: "ready" | "refuse" | "none", steps: Array<{ level: string; enabled: boolean; now: number }>) => {
+      const seen: Record<string, { connections: number; activities: unknown[] }> = {};
+      const paths: Record<string, string> = {};
+      const servers: net.Server[] = [];
+      for (const side of ["bun", "rust"]) {
+        seen[side] = { connections: 0, activities: [] };
+        paths[side] = join(root, `pr-${name}-${side}.sock`);
+        if (mode === "none") continue;
+        const server = net.createServer((s) => {
+          seen[side]!.connections++;
+          const decode = ipc.createFrameDecoder();
+          s.on("data", (c) => {
+            for (const f of decode(c)) {
+              if (f.op === 0) s.write(mode === "ready" ? ipc.encodeFrame(1, { evt: "READY", data: { user: { username: "pippo" } } }) : ipc.encodeFrame(1, { evt: "ERROR" }));
+              else {
+                seen[side]!.activities.push((f.payload!.args as { activity: unknown }).activity);
+                s.write(ipc.encodeFrame(1, { cmd: "SET_ACTIVITY", data: { name: "Jarvis" } }));
+              }
+            }
+          });
+          s.on("error", () => {});
+        });
+        await new Promise<void>((done) => server.listen(paths[side], done));
+        servers.push(server);
+      }
+      let now = 0;
+      let settings = { enabled: true, level: "activity", language: "it" };
+      const service = createDiscordPresence({ getSnapshot: () => snap, getSettings: () => settings as never, clientId: "test", largeImage: null, candidates: mode === "none" ? [] : [paths.bun!], now: () => now, log: () => {}, handshakeTimeoutMs: 500 });
+      await driver.ask("presenceNew", { clientId: "test", image: null, candidates: mode === "none" ? [] : [paths.rust] });
+      for (const step of steps) {
+        now = step.now;
+        settings = { enabled: step.enabled, level: step.level, language: "it" };
+        const input = { snapshot: snap, settings, now };
+        const [preview, before] = await driver.ask("presencePreview", { ...input, level: "detailed" });
+        expect(preview).toEqual(json(service.preview("detailed")));
+        expect(before.applicationName).toBe(service.status().applicationName);
+        await service.tick();
+        await Bun.sleep(30);
+        const rust = await driver.ask("presenceTick", input);
+        await Bun.sleep(30);
+        const tidy = (s: any) => ({ ...s, lastError: s.lastError === null ? null : String(s.lastError).replaceAll(paths.bun!, "S").replaceAll(paths.rust!, "S") });
+        expect(tidy(rust)).toEqual(tidy(json(service.status())));
+        expect(seen.rust).toEqual(seen.bun!);
+      }
+      await service.stop();
+      for (const s of servers) s.close();
+    };
+    const on = (now: number, level = "activity") => ({ now, level, enabled: true });
+    await run("off", "ready", [{ now: 1, level: "activity", enabled: false }]);
+    await run("same", "ready", [on(1), on(2), on(3), on(4, "detailed"), on(5, "minimal")]);
+    await run("none", "none", [on(1), on(40_000)]);
+    await run("refused", "refuse", [on(0), on(30_000), on(630_000)]);
+  }, 30_000);
+});
+
+describe("bun cases: model follow", () => {
+  const DAY = 86_400_000;
+  const H = 3_600_000;
+  const NOW = Date.parse("2026-12-21T12:00:00Z");
+  const STAMP = "2026-12-01T00:00:00.000Z";
+  const iso = (ms: number) => new Date(ms).toISOString();
+  const live = [["opus-5-6", 1], ["opus-5-5", 70], ["opus-4-8", 200], ["sonnet-5-6", 1], ["sonnet-5-5", 70], ["haiku-5-5", 70], ["haiku-4-5-20251001", 400]]
+    .map(([id, age]) => ({ id: `claude-${id}`, createdAt: iso(NOW - (age as number) * DAY) }));
+  const CLI = ["claude-opus-5-6", "claude-opus-5-5", "claude-sonnet-5-6", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-haiku-4-5"];
+  const CODEX = [{ slug: "gpt-6.2-sol" }, { slug: "gpt-5.6-sol", replacement: "gpt-6.2-sol", listed: false }, { slug: "gpt-6-luna" }, { slug: "gpt-5.6-luna" }];
+  const live57 = [{ id: "claude-opus-5-7", createdAt: iso(NOW + 10 * H) }, ...live];
+
+  const q = (s: string) => `'${s.replaceAll("'", "''")}'`;
+  const topic = (id: string, model: string, provider = "topics", archived = 0, created = STAMP) =>
+    `INSERT INTO topics (id, name, slug, session_key, archived, created_at, updated_at, model, provider) VALUES ('${id}', '${id}', '${id}', 'sk-${id}', ${archived}, '${created}', '${created}', '${model}', '${provider}')`;
+  const card = (id: string, model: string, status: string, topicId: string | null = null, extra: { blockedBy?: string; reuse?: number; archived?: number } = {}) =>
+    `INSERT INTO tasks (id, project_id, text, status, created_at, updated_at, model, assigned_topic_id, blocked_by_task_id, reuse_blocker_context, archived) VALUES ('${id}', 'p1', 'c', '${status}', '${STAMP}', '${STAMP}', '${model}', ${topicId ? q(topicId) : "NULL"}, ${extra.blockedBy ? q(extra.blockedBy) : "NULL"}, ${extra.reuse ?? 0}, ${extra.archived ?? 0})`;
+  const job = (id: string, action: unknown, deleted: string | null = null) =>
+    `INSERT INTO scheduled_jobs (id, name, schedule_json, action_json, created_at, updated_at, deleted_at) VALUES ('${id}', '${id}', '{}', ${q(JSON.stringify(action))}, '${STAMP}', '${STAMP}', ${deleted ? q(deleted) : "NULL"})`;
+  const seedSql = [
+    "INSERT OR IGNORE INTO app_settings (id) VALUES (1)",
+    `UPDATE app_settings SET claude_model = 'claude-opus-5-5[1m]', codex_model = 'gpt-5.6-sol', updated_at = '${STAMP}' WHERE id = 1`,
+    topic("native-opus", "claude-opus-5-5"), topic("cli-opus", "claude-opus-5-5", "claude-code"), topic("older", "claude-opus-4-8"), topic("archived", "claude-opus-5-5", "topics", 1),
+    topic("in-flight", "claude-opus-5-5"), topic("on-card", "claude-opus-5-5"), topic("sonnet", "claude-sonnet-5-5[1m]"), topic("haiku", "claude-haiku-5-5"), topic("codex-luna", "gpt-6-luna", "codex"),
+    card("todo-cli", "claude-code:claude-sonnet-5-5", "todo"), card("done", "claude-opus-5-5", "done"), card("running", "claude-opus-5-5", "in_progress", "on-card"),
+    card("codex", "codex:gpt-5.6-sol", "review"), card("codex-older", "codex:gpt-5.6-luna", "todo"),
+    "INSERT INTO board_settings (project_id, dispatch_model) VALUES ('p1', 'claude-code:claude-sonnet-5-5')",
+    `INSERT INTO agent_profiles (id, name, model_preference, created_at, updated_at) VALUES ('a1', 'a1', 'claude-opus-5-5', '${STAMP}', '${STAMP}')`,
+    `INSERT INTO board_workflow_rules (scope, reviewer_models, updated_at) VALUES ('*', '{"primary":"claude-opus-5-5","fallback":"claude-sonnet-5-5"}', '${STAMP}')`,
+    "INSERT OR REPLACE INTO readable_view_settings (id, fallback_enabled, model) VALUES (1, 1, 'claude-sonnet-5-5')",
+  ];
+  const WIPE = ["model_follow_state", "model_follow_moves", "activity_log", "task_fallback_moves", "tasks", "topics", "board_settings", "agent_profiles", "board_workflow_rules", "scheduled_jobs"];
+  const TABLES = [
+    "SELECT line, followed, pending, history FROM model_follow_state ORDER BY line", "SELECT line, ref, from_value, to_value, moved_at FROM model_follow_moves ORDER BY ref, moved_at, line",
+    "SELECT timestamp, category, level, title, detail, metadata FROM activity_log ORDER BY timestamp", "SELECT claude_model, codex_model, updated_at FROM app_settings", "SELECT id, model, archived, updated_at FROM topics ORDER BY id",
+    "SELECT id, model, updated_at FROM tasks ORDER BY id", "SELECT task_id, from_model, to_model FROM task_fallback_moves ORDER BY task_id", "SELECT dispatch_model FROM board_settings", "SELECT model_preference FROM agent_profiles",
+    "SELECT reviewer_models FROM board_workflow_rules", "SELECT model FROM readable_view_settings", "SELECT id, action_json, updated_at FROM scheduled_jobs ORDER BY id",
+  ];
+
+  interface Step {
+    sql?: string[]; now?: number; live?: typeof live; cli?: string[]; codex?: Array<{ slug: string; replacement?: string; listed?: boolean }>;
+    inFlight?: string[]; probe?: Record<string, number>; probeSql?: string;
+  }
+
+  async function scenario(name: string, steps: Step[]) {
+    const { runModelFollow } = await import("../../server/services/model-follow");
+    const { announce } = await import("../../server/services/model-follow-wiring");
+    const { bun, rust } = pair((db) => {
+      for (const t of WIPE) db.run(`DELETE FROM ${t}`);
+      for (const sql of seedSql) db.run(sql);
+    });
+    for (const [i, step] of steps.entries()) {
+      if (step.sql) {
+        const other = new Database(rust);
+        for (const sql of step.sql) { bun.run(sql); other.run(sql); }
+        other.close();
+      }
+      const now = step.now ?? NOW + i * 60_000;
+      const rows = step.live ?? live;
+      const cli = step.cli ?? (step.live === live57 ? ["claude-opus-5-7", ...CLI] : CLI);
+      const codex = step.codex ?? CODEX;
+      const inFlight = step.inFlight ?? ["sk-in-flight"];
+      const probed: unknown[] = [];
+      const result = await runModelFollow({
+        db: bun, now: () => now, liveRows: async () => rows, cliModels: async () => cli, codexModels: () => codex,
+        inFlightSessionKeys: () => inFlight, log: () => {},
+        probe: async (m) => {
+          probed.push(["probe", m]);
+          if (step.probeSql) bun.run(step.probeSql);
+          return step.probe?.[m] ?? 200;
+        },
+      });
+      const got = await driver.ask("follow", { db: rust, now, live: rows, cli, codex, inFlight, probe: step.probe ?? {}, probeSql: step.probeSql });
+      const where = `${name} #${i}`;
+      expect({ where, ...got.result }).toEqual({ where, ...json(result) });
+      for (const sql of TABLES) expect({ where, rows: dump(rust, sql) }).toEqual({ where, rows: dump(bun, sql) });
+      const frames: unknown[] = [];
+      if (result.applied.length > 0) {
+        const real = (await import("../../server/providers/snapshot-manager")).getSnapshotManager();
+        const invalidate = real.invalidate;
+        (real as any).invalidate = (n: string) => void frames.push(["snapshot", n]);
+        announce({
+          db: bun, inFlightSessionKeys: () => [], getTopicById: (id) => ({ id, provider: null, sessionKey: `s-${id}` }) as never,
+          broadcastToAll: (m) => void frames.push(m), announceTask: (id) => void frames.push(["task", id]), announceBoard: (id) => void frames.push(["board", id]),
+        }, result, (provider, key) => void frames.push(["refresh", provider, key]));
+        (real as any).invalidate = invalidate;
+      }
+      expect({ where, calls: got.calls }).toEqual({ where, calls: [...probed, ...json(frames) as unknown[]] });
+    }
+  }
+
+  const set = (id: string, model: string) => `UPDATE topics SET model = '${model}' WHERE id = '${id}'`;
+
+  test("the previous-newest move, a second run is quiet, a free chat then moves", async () => {
+    await scenario("base", [{}, {}, { sql: ["UPDATE tasks SET status = 'review' WHERE id = 'running'"], inFlight: [] }]);
+    await scenario("kept under the probe", [{ probeSql: set("cli-opus", "claude-opus-4-8") }, { sql: ["DELETE FROM activity_log"] }]);
+    await scenario("picked again", [{}, { sql: [set("native-opus", "claude-opus-5-5")] }]);
+    await scenario("probe refused", [{ probe: { "claude-opus-5-6": 400 } }, {}]);
+    await scenario("old release", [{ live: live.map((r) => ({ ...r, createdAt: iso(NOW - 45 * DAY) })), codex: [] }]);
+    await scenario("cli does not name it", [{ cli: CLI.filter((id) => id !== "claude-sonnet-5-6") }, {}]);
+    await scenario("codex upgrades to nothing listed", [{ codex: [{ slug: "gpt-5.6-sol", replacement: "gpt-7" }, { slug: "gpt-7", listed: false }] }]);
+    await scenario("next release", [
+      {}, { sql: [topic("picked-later", "claude-opus-5-5", "topics", 0, iso(NOW + 60_000))], live: live57, codex: [] },
+    ]);
+  }, 60_000);
+
+  test("cards and their chats move together", async () => {
+    await scenario("archived chats of open cards", [
+      {
+        sql: [topic("review-chat", "claude-sonnet-5-5", "claude-code", 1), card("review-card", "claude-code:claude-sonnet-5-5", "review", "review-chat"),
+          topic("busy-chat", "claude-opus-5-5", "topics", 1), card("busy-card", "claude-opus-5-5", "todo", "busy-chat"),
+          topic("cli-chat", "claude-opus-5-5", "topics", 1), card("cli-card", "claude-code:claude-opus-5-5", "backlog", "cli-chat"),
+          topic("done-chat", "claude-opus-5-5", "topics", 1), card("done-card", "claude-opus-5-5", "done", "done-chat")],
+        inFlight: ["sk-busy-chat"], cli: CLI.filter((id) => id !== "claude-opus-5-6"),
+      },
+      { inFlight: [] },
+    ]);
+    await scenario("riding a done blocker's chat", [
+      { sql: [topic("blocker-chat", "claude-opus-5-5", "topics", 1), card("blocker", "claude-opus-5-5", "done", "blocker-chat"), card("dependent", "claude-opus-5-5", "todo", null, { blockedBy: "blocker", reuse: 1 })] },
+    ]);
+    await scenario("the way back of a fallback", [{
+      sql: [card("fell-back", "claude-sonnet-5-5", "todo"), card("on-codex", "codex:gpt-6.2-sol", "todo"),
+        `INSERT INTO task_fallback_moves (task_id, from_model, engine, to_model, moved_at) VALUES ('fell-back', 'codex:gpt-6-luna', 'codex', 'claude-sonnet-5-5', '${STAMP}')`,
+        `INSERT INTO task_fallback_moves (task_id, from_model, engine, to_model, moved_at) VALUES ('on-codex', 'claude-opus-5-5', 'claude', 'codex:gpt-6.2-sol', '${STAMP}')`],
+    }]);
+  }, 60_000);
+
+  test("archived chats, scheduled jobs and lots", async () => {
+    const followed = `INSERT INTO model_follow_state (line, followed, pending, history, updated_at) VALUES ('claude:opus', 'claude-opus-5-6', '[]', ${q(JSON.stringify([{ from: "claude-opus-5-5", at: iso(NOW - H) }]))}, '${STAMP}')`;
+    const later = NOW + 6 * H;
+    await scenario("archived at the release", [{ sql: [topic("channel", "claude-opus-5-5[1m]", "claude-code", 1)] }]);
+    await scenario("skipped before", [{ sql: [followed, topic("skipped", "claude-opus-5-5", "topics", 1)], now: later, codex: [] }, { now: later + 6 * H, codex: [] }]);
+    await scenario("set back by hand", [{
+      sql: [followed, topic("set-back", "claude-opus-5-5", "topics", 1), topic("never-moved", "claude-opus-5-5", "topics", 1),
+        `INSERT INTO model_follow_moves (line, ref, from_value, to_value, moved_at) VALUES ('claude:opus', 'topics:set-back', 'claude-opus-5-5', 'claude-opus-5-6', '${iso(NOW - H)}')`],
+      now: later, codex: [],
+    }]);
+    await scenario("channel mid-turn", [{ sql: [topic("channel", "claude-opus-5-5", "topics", 1)], inFlight: ["sk-channel"] }, { now: later, inFlight: [] }]);
+    await scenario("scheduled jobs", [{
+      sql: [job("agent-job", { kind: "agent", prompt: "p", chatMode: "fresh", model: "claude-sonnet-5-5" }), job("card-job", { kind: "card", text: "t", status: "todo", labels: [], prompt: "p", model: "claude-code:claude-opus-5-5" }),
+        job("deleted-job", { kind: "agent", prompt: "p", chatMode: "fresh", model: "claude-sonnet-5-5" }, STAMP), job("no-model", { kind: "agent", prompt: "p", chatMode: "keep" }),
+        job("command-job", { kind: "command", command: "echo", args: [], cwd: "/", env: {}, timeoutSec: 60 })],
+    }]);
+    await scenario("many moves in lots", [{
+      sql: [`INSERT INTO topics (id, name, slug, session_key, archived, created_at, updated_at, model, provider) WITH RECURSIVE n(k) AS (SELECT 0 UNION ALL SELECT k + 1 FROM n WHERE k < 1199) SELECT 'bulk-' || k, 'b', 'bulk-' || k, 'sk-bulk-' || k, 1, '${STAMP}', '${STAMP}', 'claude-opus-5-5', 'topics' FROM n`],
+      codex: [],
+    }]);
+  }, 120_000);
+
+  test("closed cards and choices never seen", async () => {
+    const later = NOW + 6 * H;
+    await scenario("archived card reopened", [
+      { sql: [topic("shelved-chat", "claude-sonnet-5-5", "topics", 1), card("shelved", "claude-code:claude-sonnet-5-5", "review", "shelved-chat", { archived: 1 })] },
+      { sql: ["UPDATE tasks SET archived = 0 WHERE id = 'shelved'"], now: later, inFlight: ["sk-shelved-chat"] }, { now: later + 60_000, inFlight: [] },
+    ]);
+    await scenario("set back after the follow", [{}, { sql: [set("native-opus", "claude-opus-5-5")], now: later }]);
+    await scenario("created after the follow", [{}, { sql: [topic("fresh", "claude-opus-5-5", "topics", 1, iso(NOW + 60_000))], now: later }]);
+    await scenario("pending only keeps the history", [{}, { now: NOW + 60_000, inFlight: [] }, { now: later }]);
+    const close = (chat: string, model: string) => [`UPDATE topics SET archived = 1 WHERE id = '${chat}'`, card(`card-${chat}`, model, "done", chat)];
+    const reopen = (chat: string) => `UPDATE tasks SET status = 'review' WHERE id = 'card-${chat}'`;
+    const with57 = (hours: number, sql: string[] = []): Step => ({ now: NOW + hours * H, live: live57, sql: sql.length ? sql : undefined });
+    await scenario("two releases back", [{ sql: close("archived", "claude-opus-5-5") }, with57(12), with57(18, [reopen("archived")])]);
+    await scenario("closed on 5.6", [{}, with57(12, close("native-opus", "claude-opus-5-6")), with57(18, [reopen("native-opus")])]);
+    await scenario("set back before 5.7", [{}, with57(12, [set("native-opus", "claude-opus-5-5")]), with57(18)]);
+    await scenario("a version never followed from", [{ sql: [topic("ancient", "claude-opus-4-8", "topics", 1)] }, with57(12), with57(18)]);
+    await scenario("reopened right before 5.7", [{ sql: close("archived", "claude-opus-5-5") }, with57(12, [reopen("archived")]), with57(18), with57(24)]);
+  }, 120_000);
+});
+
+describe("bun cases: backlog triage", () => {
+  const T0 = Date.parse("2026-07-09T10:00:00.000Z");
+  const DAY = 86_400_000;
+  const at = (ms: number) => new Date(ms).toISOString();
+  const card = (id: string, extra: Record<string, string> = {}, created = at(T0)) => (db: Database) => {
+    db.run("INSERT INTO tasks (id, project_id, text, status, created_at, updated_at) VALUES (?, 'p', ?, 'backlog', ?, ?)", [id, `text ${id}`, created, created]);
+    for (const [k, v] of Object.entries(extra)) db.run(`UPDATE tasks SET ${k} = ? WHERE id = ?`, [v, id]);
+  };
+  const comment = (task: string, author: string, content: string, created = at(T0)) => (db: Database) =>
+    void db.run("INSERT INTO task_comments (id, task_id, author, content, created_at) VALUES (?, ?, ?, ?, ?)", [`c-${task}-${author}`, task, author, content, created]);
+
+  async function scenario(name: string, seed: Array<(db: Database) => void>, rounds: Array<{ verdicts?: unknown[] | null; verify?: string; now?: number; commits?: string[]; second?: boolean; language?: string | null }>) {
+    const { triageBoard } = await import("../../server/services/backlog-triage");
+    const { bun, rust } = pair((db) => {
+      for (const t of ["tasks", "task_comments", "board_settings"]) db.run(`DELETE FROM ${t}`);
+      db.run("INSERT INTO board_settings (project_id) VALUES ('p')");
+      for (const s of seed) s(db);
+    });
+    for (const round of rounds) {
+      if (round.language !== undefined) {
+        const other = new Database(rust);
+        for (const db of [bun, other]) db.run("UPDATE board_settings SET language = ? WHERE project_id = 'p'", [round.language]);
+        other.close();
+      }
+      const now = round.now ?? T0;
+      const commits = round.commits ?? ["abc1234"];
+      const answer = round.verdicts === null ? null : JSON.stringify(round.verdicts ?? []);
+      const seen: unknown[] = [];
+      const result = await triageBoard(bun, {
+        update: (a: unknown) => void seen.push(["update", a]),
+        addComment: (a: unknown) => void seen.push(["comment", a]),
+        archive: (a: { taskId: string }) => void seen.push(["archive", a.taskId]),
+      } as never, "p", {
+        now: () => now,
+        ask: async (prompt, tier) => {
+          seen.push(["ask", tier, prompt]);
+          if (tier === "verify") return round.verify ?? "YES";
+          if (answer === null) throw new Error("no model connected");
+          return answer;
+        },
+        commitOnMain: (_b, sha) => commits.includes(sha),
+        hasSecondModel: () => round.second !== false,
+      });
+      const got = await driver.ask("triageBoard", { db: rust, board: "p", now, triage: [answer], verify: [round.verify ?? "YES"], commits, second: round.second !== false });
+      expect({ name, ...got }).toEqual({ name, result: json(result), calls: json(seen) });
+    }
+  }
+
+  test("verdicts, proofs, parking and languages", async () => {
+    const done = (proof?: string) => [{ id: "c", action: "done", reason: "fixed", proof }];
+    await scenario("three cards", [card("a"), card("b"), card("c")], [{ verdicts: [{ id: "a", action: "todo", reason: "plain code change" }, { id: "b", action: "ask", reason: "spend", question: "Which tier?" }, { id: "c", action: "done", reason: "I think it was fixed" }] }]);
+    await scenario("proved", [card("c")], [{ verdicts: done("commit:abc1234"), verify: "YES, it covers it" }]);
+    await scenario("proof not found", [card("c")], [{ verdicts: done("commit:abc1234"), commits: [] }]);
+    await scenario("proof rejected", [card("c")], [{ verdicts: done("commit:abc1234"), verify: "NO, it covers half" }]);
+    await scenario("yes is a whole word", [card("c")], [{ verdicts: done("commit:abc1234"), verify: "yesterday" }, { verdicts: done("commit:abc1234"), verify: "  Yes." }]);
+    await scenario("no second model", [card("c")], [{ verdicts: done("commit:abc1234"), second: false }]);
+    await scenario("card proof", [card("c"), card("other1234", { status: "done" })], [{ verdicts: done("card:other1234") }, { verdicts: done("card:no-such-card") }, { verdicts: done("card:c") }]);
+    await scenario("open blocker", [card("first", { status: "todo" }), card("c", { blocked_by_task_id: "first" })], [{ verdicts: [{ id: "c", action: "todo", reason: "ok" }] }, { verdicts: [{ id: "c", action: "stay", reason: "idea" }], now: T0 + 30 * DAY }]);
+    await scenario("done blocker", [card("first", { status: "done" }), card("c", { blocked_by_task_id: "first" })], [{ verdicts: [{ id: "c", action: "todo", reason: "blocker is done" }] }]);
+    await scenario("subtask", [card("parent", { status: "in_progress" }), card("c", { parent_task_id: "parent" })], [{ verdicts: [{ id: "c", action: "todo", reason: "workable" }] }]);
+    await scenario("no model", [card("c")], [{ verdicts: null }]);
+    await scenario("silent for 14 days", [card("c")], [{ verdicts: [{ id: "c", action: "stay", reason: "idea not ready" }], now: T0 + 15 * DAY }]);
+    await scenario("threads", [card("fresh", {}, at(T0 - 30 * DAY)), card("old", {}, at(T0 - 30 * DAY)), comment("fresh", "human", "still wanted"), comment("old", "backlog-triage", "Stays in the backlog: idea", at(T0 - DAY))],
+      [{ verdicts: ["fresh", "old"].map((id) => ({ id, action: "stay", reason: "idea not ready" })) }]);
+    await scenario("an ask is never parked", [card("c", {}, at(T0 - 30 * DAY)), comment("c", "backlog-triage", "Serve una persona: Which tier?")], [{ verdicts: [{ id: "c", action: "stay", reason: "idea" }], now: T0 + 30 * DAY }]);
+    await scenario("wake date or channel", [card("later", { wake_at: at(T0 + 40 * DAY) }), card("owned", { channel_topic_id: "chan-1" })], [{ verdicts: [{ id: "later", action: "todo" }, { id: "owned", action: "todo" }], now: T0 + 30 * DAY }]);
+    await scenario("languages", [card("stay"), card("done"), card("todo"), card("ask")], ["French", null, "it", "", "auto", "English"].map((language) => ({
+      language,
+      verdicts: [{ id: "stay", action: "stay", reason: "" }, { id: "done", action: "done", reason: "retry is in", proof: "commit:abc1234" }, { id: "todo", action: "todo", reason: "" }, { id: "ask", action: "ask", reason: "spend", question: "Which price?" }],
+    })));
+  }, 60_000);
+
+  test("slots: off by default, once per slot, nothing before the first", async () => {
+    const { runBacklogTriage } = await import("../../server/services/backlog-triage");
+    const { bun, rust } = pair((db) => {
+      for (const t of ["tasks", "task_comments", "board_settings", "backlog_triage_runs"]) db.run(`DELETE FROM ${t}`);
+      db.run("INSERT INTO board_settings (project_id) VALUES ('p')");
+      card("c")(db);
+    });
+    const svc = { update: () => {}, addComment: () => {}, archive: () => {} } as never;
+    const noon = new Date(2026, 6, 9, 12, 0, 0).getTime();
+    const other = new Database(rust);
+    const run = async (now: number) => {
+      const bunOut = await runBacklogTriage(bun, svc, { now: () => now, ask: async () => "[]" });
+      expect((await driver.ask("triage", { db: rust, now, triage: ["[]"] })).result).toEqual(json(bunOut));
+    };
+    await run(noon);
+    for (const db of [bun, other]) db.run("UPDATE board_settings SET backlog_triage = 1");
+    await run(new Date(2026, 6, 9, 3, 0, 0).getTime());
+    await run(noon);
+    await run(noon + 60_000);
+    await run(new Date(2026, 6, 9, 20, 0, 0).getTime());
+    other.close();
+  });
+
+  test.skipIf(process.platform === "win32")("on main means on the landing base, not on the local branch only", async () => {
+    const t = await import("../../server/services/backlog-triage");
+    const g = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    const origin = join(root, "tri-origin.git");
+    const work = join(root, "tri-work");
+    g(root, "init", "--bare", "-b", "main", origin);
+    g(root, "clone", origin, work);
+    g(work, "commit", "--allow-empty", "-m", "base");
+    g(work, "commit", "--allow-empty", "-m", "published");
+    g(work, "push", "origin", "HEAD:main");
+    const published = g(work, "rev-parse", "HEAD");
+    g(work, "reset", "--hard", "HEAD~1");
+    g(work, "commit", "--allow-empty", "-m", "local only");
+    const localOnly = g(work, "rev-parse", "HEAD");
+    const seed = (db: Database) => {
+      for (const t of ["tasks", "task_comments", "board_settings"]) db.run(`DELETE FROM ${t}`);
+      db.run("INSERT INTO projects (id, path, name, slug, created_at, updated_at) VALUES ('p', ?, 'p', 'p', 'a', 'a')", [work]);
+      db.run("INSERT INTO board_settings (project_id) VALUES ('p')");
+      card("a")(db);
+      card("b")(db);
+    };
+    const { bun, rust } = pair(seed);
+    const closed: string[] = [];
+    await t.triageBoard(bun, { update: (a: any) => void closed.push(a.taskId), addComment: () => {}, archive: () => {} } as never, "p", {
+      now: () => T0, ask: async (_p, tier) => (tier === "verify" ? "YES" : JSON.stringify([{ id: "a", action: "done", proof: `commit:${published}` }, { id: "b", action: "done", proof: `commit:${localOnly}` }])),
+    });
+    const onMain: string[] = [];
+    for (const [id, sha] of [["a", published], ["b", localOnly]]) {
+      if (await driver.ask("commitOnMain", { db: rust, base: "origin/main", board: "p", sha })) onMain.push(id!);
+    }
+    expect(onMain).toEqual(closed);
+    expect(closed).toEqual(["a"]);
+    for (const [board, sha] of [["p", "zzzzzzz"], ["p", "abc"], ["nope", published]]) expect(await driver.ask("commitOnMain", { db: rust, base: "origin/main", board, sha })).toBe(false);
+  });
+
+  test("the model asked", async () => {
+    for (const provider of ["claude-code", "topics"]) for (const tier of ["triage", "verify"]) {
+      const got = await driver.ask("triageOptions", { provider, tier });
+      expect(got).toEqual({ timeoutMs: 120_000, isolated: true, purpose: "backlog-triage", ...(provider === "claude-code" && tier === "triage" ? { model: "claude-haiku-4-5" } : {}) });
+    }
+  });
+});
+
+describe("bun cases: pull request review", () => {
+  const pr = (number: number, headRefOid = `sha${number}`) => ({ number, title: `PR ${number}`, baseRefName: "main", headRefOid });
+
+  test("the directory of a repo, ignoring case", async () => {
+    const { findProjectDirForRepo } = await import("../../server/services/revisione-pr");
+    const remotes: Record<string, string | null> = { "/p/a": "git@github.com:x/y.git", "/p/b": "https://github.com/Own/Name.git", "/p/c": null };
+    for (const [repo, dirs] of [["own/name", ["/p/a", "/p/c", "/p/b"]], ["own/none", ["/p/a", "/p/b"]]] as const) {
+      expect(await driver.ask("findDir", { repo, dirs, remotes })).toBe(await findProjectDirForRepo(repo, [...dirs], async (d) => remotes[d] ?? null));
+    }
+  });
+
+  test("one per tick after switch-on, clean review keeps the verdict, failures given up", async () => {
+    const r = await import("../../server/services/revisione-pr");
+    const clean = '{"result":"{\\"reggono\\":[]}"}';
+    const dirs = [join(root, "pr2-bun"), join(root, "pr2-rust")];
+    const opened = [pr(1, "pushed"), pr(2), pr(3)];
+    const ticks: Array<{ prs: unknown[]; reviews?: Array<string | null> }> = [
+      { prs: [pr(1)] }, { prs: opened, reviews: [clean] }, { prs: opened, reviews: [clean] }, { prs: opened, reviews: [clean] }, { prs: opened },
+      { prs: [pr(4)], reviews: [clean] }, { prs: [pr(4), pr(5)], reviews: ['{"result":"{\\"reggono\\":[{\\"title\\":\\"boom\\"}]}"}'] },
+      { prs: [pr(9)], reviews: [null] }, { prs: [pr(9)], reviews: [null] }, { prs: [pr(9)], reviews: [null] }, { prs: [pr(9)], reviews: [clean] }, { prs: [pr(9), pr(10)], reviews: [clean] },
+    ];
+    for (const tick of ticks) {
+      const result = await r.tickPrReview({ repo: "a/b", workflowPath: "/w.js", dataDir: dirs[0]!, intervalMs: 1 }, {
+        listOpenPrs: async () => tick.prs as never,
+        prepareRefs: async () => ({ base: "base", head: "head" }),
+        runReview: async () => { const a = tick.reviews?.[0]; if (typeof a !== "string") throw new Error("claude offline"); return a; },
+        hasBoard: async () => true, openCard: async () => {}, log: () => {},
+      });
+      const got = await driver.ask("prTick", { ...tick, dir: dirs[1] });
+      expect(got.result).toEqual(result);
+      expect(got.state).toBe(readFileSync(join(dirs[0]!, "reviewed.json"), "utf8"));
+    }
+    expect(readFileSync(join(dirs[1]!, "esito-4-sha4.json"), "utf8")).toBe(readFileSync(join(dirs[0]!, "esito-4-sha4.json"), "utf8"));
+  });
+});
+
+describe("bun cases: integration measure on a real repository", () => {
+  const env = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
+  const fixed = { ...env, GIT_AUTHOR_DATE: "1700000000 +0000", GIT_COMMITTER_DATE: "1700000000 +0000" };
+  const sh = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", env: fixed, stdio: ["ignore", "pipe", "ignore"] }).trim();
+
+  /** Built twice with fixed dates: the same commits, so the same shas, in two places. */
+  function repo(name: string) {
+    const dir = join(root, name);
+    mkdirSync(dir);
+    const origin = join(dir, "origin.git");
+    const work = join(dir, "work");
+    sh(dir, "init", "--quiet", "--bare", "-b", "main", origin);
+    sh(dir, "clone", "--quiet", origin, work);
+    writeFileSync(join(work, "a.ts"), "base\n");
+    sh(work, "add", "."); sh(work, "commit", "--quiet", "-m", "base"); sh(work, "push", "--quiet", "origin", "HEAD:main");
+    const branch = (n: string, file: string, text: string) => {
+      sh(work, "switch", "--quiet", "-c", n, "origin/main");
+      writeFileSync(join(work, file), text);
+      sh(work, "add", "."); sh(work, "commit", "--quiet", "-m", n);
+      return sh(work, "rev-parse", "HEAD");
+    };
+    const one = branch("one", "a.ts", "one\n");
+    const two = branch("two", "b.ts", "two\n");
+    const clash = branch("clash", "a.ts", "clash\n");
+    sh(work, "switch", "--quiet", "main");
+    return { dir, work, one, two, clash };
+  }
+
+  test.skipIf(process.platform === "win32")("merge, clash, landed, rerun, leftovers and a push that fails", async () => {
+    const { measureIntegration } = await import("../../server/services/integration-measure");
+    const run = (name: string, ok: boolean, extra = {}) => ({ name, cmd: `github-ci:${name}`, ok, code: ok ? 0 : 1, ms: 1, timedOut: false, tail: "", ...extra });
+    const checks = [{ name: "unit", cmd: "github-ci:unit" }];
+    let n = 0;
+    type Case = { cards: Array<"one" | "two" | "clash">; ci: Array<{ runs: unknown[]; fault?: [string, string] }>; rerun?: boolean; before?: (r: ReturnType<typeof repo>) => void };
+    const cases: Case[] = [
+      { cards: ["one", "clash", "two"], ci: [{ runs: [run("unit", true)] }] },
+      { cards: ["one"], ci: [{ runs: [run("unit", true)] }], before: (r) => sh(r.work, "push", "--quiet", "origin", `${r.one}:refs/heads/main`) },
+      { cards: ["one"], ci: [{ runs: [run("unit", false)] }] },
+      { cards: ["one"], ci: [{ runs: [run("unit", false, { notMeasured: true })] }] },
+      { cards: ["two"], ci: [{ runs: [run("unit", true)] }], before: (r) => sh(r.work, "push", "--quiet", "origin", `${r.one}:refs/heads/topics/integrazione-deadbeef`) },
+      { cards: ["one"], ci: [{ runs: [run("unit", true)] }], before: (r) => sh(r.work, "worktree", "add", "--quiet", "-b", "left", join(r.dir, "topics-integrazione-left"), r.one) },
+      { cards: ["one"], ci: [{ runs: [run("unit", false)] }, { runs: [run("unit", true)] }], rerun: true },
+      { cards: ["one"], ci: [{ runs: [run("unit", false)] }], rerun: true },
+      { cards: ["one"], ci: [{ runs: [run("unit", false, { notMeasured: true })], fault: ["push", "push failed: hook declined"] }] },
+    ];
+    for (const c of cases) {
+      const sides = [repo(`im-${++n}-bun`), repo(`im-${n}-rust`)];
+      for (const s of sides) c.before?.(s);
+      const r = sides[0]!;
+      const closed: string[] = [];
+      const seen: string[] = [];
+      let ci = 0;
+      const scratch = join(r.dir, "scratch");
+      mkdirSync(scratch);
+      mkdirSync(join(sides[1]!.dir, "scratch"));
+      const cards = c.cards.map((k) => ({ taskId: `card-${k}`, commit: r[k] }));
+      const result = await measureIntegration(r.work, cards, checks, {
+        git: async (cwd, args, e) => {
+          try { return { code: 0, out: execFileSync("git", args, { cwd, encoding: "utf8", env: { ...env, ...e }, stdio: ["ignore", "pipe", "pipe"] }), err: "" }; }
+          catch (err: any) { return { code: err.status ?? 1, out: err.stdout ?? "", err: err.stderr ?? "" }; }
+        },
+        awaitCi: async (i) => { seen.push(i.sha); const a = c.ci[Math.min(ci++, c.ci.length - 1)]!; if (a.fault) i.onFault?.(...a.fault); return a.runs as never; },
+        closeDraft: async (i) => void closed.push(i.branch),
+        rerunFailed: async () => c.rerun === true,
+        describeRed: (runs, sha) => `red ${runs.length} ${sha}`,
+        log: () => {}, scratchRoot: scratch,
+      });
+      // The driver's process carries no git identity of its own.
+      for (const [k, v] of [["user.name", "t"], ["user.email", "t@example.com"]]) sh(sides[1]!.work, "config", k!, v!);
+      const got = await driver.ask("measure", { realGit: true, repo: sides[1]!.work, cards, checks, ci: c.ci, rerun: c.rerun === true, scratch: join(sides[1]!.dir, "scratch") });
+      // A merge commit made under another committer name has another sha.
+      const tidy = (v: unknown) => JSON.parse(JSON.stringify(v).replace(/\b[0-9a-f]{40}\b/g, "SHA").replace(/(integrazione-)(?!deadbeef|left)[0-9a-f]{8}/g, "$1X").replace(/red (\d+) SHA/g, "red $1 SHA"));
+      expect(tidy(got.result)).toEqual(tidy(result));
+      expect(tidy(got.calls.filter((l: string) => l.startsWith("closeDraft")).map((l: string) => l.split(" ")[1]))).toEqual(tidy(closed));
+      expect(got.calls.filter((l: string) => l.startsWith("ci ")).length).toBe(seen.length);
+      const left = (w: string) => [sh(w, "worktree", "list").split("\n").length, sh(w, "branch", "--list", "topics/integrazione-*")];
+      expect(left(sides[1]!.work)).toEqual(left(r.work));
+    }
+  }, 60_000);
+});
+
+describe("bun cases: release", () => {
+  test("lossless restarts, a cap that leaves no marker, docs only", async () => {
+    const { releaseToProduction } = await import("../../server/services/production-release");
+    const variants = [
+      { changed: "server/a.ts", reading: { working: true, unrecoverable: 0, lossless: true } },
+      { changed: "server/a.ts", reading: { working: true, unrecoverable: 1, lossless: false }, cap: 30_000 },
+      { changed: "docs/a.md", reading: { working: false, unrecoverable: 0, lossless: false } },
+    ];
+    let n = 0;
+    for (const v of variants) {
+      const script = [["diff --name-only", { stdout: v.changed }], ["merge-base", { code: 1 }]];
+      const calls: string[] = [];
+      let clock = 0;
+      const result = await releaseToProduction({ checkout: "/prod", commit: "a".repeat(40), publish: () => ({ broken: null }) }, {
+        run: async (argv) => {
+          const line = argv.join(" ");
+          calls.push(line);
+          const rule = script.find((r) => line.includes(r[0] as string))?.[1] as any;
+          return { code: rule?.code ?? 0, stdout: rule?.stdout ?? "" };
+        },
+        bootCommit: "b".repeat(40), reading: async () => v.reading, requestRestart: () => void calls.push("restart"), sleep: async (ms) => void (clock += ms), now: () => clock,
+        log: (l) => void calls.push(`log ${l}`), workDir: join(root, `rl-${++n}-bun`), linkModules: () => void calls.push("link"), windowCapMs: v.cap ?? 60_000, pollMs: 10_000,
+      });
+      const work = join(root, `rl-${n}-rust`);
+      const got = await driver.ask("release", { checkout: "/prod", commit: "a".repeat(40), boot: "b".repeat(40), script, readings: [v.reading], cap: v.cap ?? 60_000, poll: 10_000, work, now: 0 });
+      expect(got.result).toEqual(json(result));
+      expect(got.calls.map((c: string) => c.replaceAll(work, "W"))).toEqual(calls.map((c) => c.replaceAll(join(root, `rl-${n}-bun`), "W")));
+    }
+  });
+
+  test.skipIf(process.platform === "win32")("real checkouts: queued merge, asked once, already current, local ahead", async () => {
+    const d = await import("../../server/lib/release-deploy");
+    const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    const commit = (repo: string, name: string) => { writeFileSync(join(repo, name), name); git(repo, "add", "-A"); git(repo, "commit", "-q", "-m", name); return git(repo, "rev-parse", "HEAD"); };
+    let n = 0;
+    const world = () => {
+      const dir = join(root, `rd-${++n}`);
+      mkdirSync(join(dir, "releases"), { recursive: true });
+      const [origin, live, queue] = ["origin.git", "live", "queue"].map((s) => join(dir, s)) as [string, string, string];
+      git(dir, "init", "-q", "--bare", "-b", "main", origin);
+      git(dir, "init", "-q", "-b", "main", live);
+      git(live, "remote", "add", "origin", origin);
+      const base = commit(live, "base.txt");
+      git(live, "push", "-q", "-u", "origin", "main");
+      git(dir, "clone", "-q", origin, queue);
+      const env = { TOPICS_RELEASE_CMD: join(dir, "release.sh"), TOPICS_LIVE_CHECKOUT: live, TOPICS_RELEASES_DIR: join(dir, "releases") };
+      const merge = (name: string) => { git(queue, "pull", "-q", "--ff-only", "origin", "main"); const sha = commit(queue, name); git(queue, "push", "-q", "origin", "main"); return sha; };
+      return { dir, live, base, env, merge };
+    };
+    const both = async (w: ReturnType<typeof world>, rev: string | null, fresh = false, env = w.env) => {
+      if (fresh) d.resetMainReleaseMemory();
+      const deploys: string[] = [];
+      const result = await d.requestMainRelease(w.live, rev, { env, deploy: (_r, _e, x) => (deploys.push(x), true) });
+      const got = await driver.ask("mainRelease", { env, realGit: true, repo: w.live, commit: rev, home: w.dir, fresh });
+      expect({ result: got.result, deploys: got.calls.map((c: string[]) => c[1]) }).toEqual({ result, deploys });
+    };
+    const off = world();
+    await both(off, null, true, { ...off.env, TOPICS_LIVE_CHECKOUT: "" });
+    const w = world();
+    w.merge("a");
+    await both(w, null, true);
+    await both(w, null);
+    await both(w, w.base);
+    w.merge("b");
+    await both(w, null);
+    const current = world();
+    const merged = current.merge("a");
+    mkdirSync(join(current.dir, "releases", merged));
+    symlinkSync(join(current.dir, "releases", merged), join(current.dir, "releases", "current"));
+    await both(current, null, true);
+    const ahead = world();
+    commit(ahead.live, "local-land.txt");
+    await both(ahead, null, true);
+  }, 30_000);
+});
+
+describe("bun cases: project pause and remote checks", () => {
+  test.skipIf(process.platform === "win32")("the command gets its arguments as argv and the text on stdin", async () => {
+    const { sendOwnerAlert } = await import("../../server/services/project-pause-alerts");
+    const outs = ["bun", "rust"].map((s) => join(root, `alert-${s}`));
+    const argv = (out: string) => ["sh", "-c", `printf '%s|' "$@" > ${out}; cat >> ${out}`, "x", "send-to", "a b", "q'uote"];
+    await sendOwnerAlert(argv(outs[0]!), "ciao\n$HOME");
+    expect(await driver.ask("ownerAlert", { argv: argv(outs[1]!), text: "ciao\n$HOME" })).toBe(true);
+    expect(readFileSync(outs[1]!, "utf8")).toBe(readFileSync(outs[0]!, "utf8"));
+  });
+
+  test("texts of the limit, and an announcement whose parts fail", async () => {
+    const a = await import("../../server/services/project-pause-alerts");
+    const { announcePauseOpened } = await import("../../server/services/project-pause-announce");
+    for (const [n, limit] of [[10.4, 10], [1.4, 1.2]]) {
+      const got = await driver.ask("pauseTexts", { env: {}, top: [], n, limit, unit: "points" });
+      expect(got[3]).toBe(a.pauseAlertText({ projectName: "P", points24h: n!, limit: limit!, unit: "points", link: "http://x" }));
+    }
+    const top = [{ title: "Landing", surface: "chat", points24h: 6.2, model: "opus" }, { title: "Fix login", surface: "card", points24h: 3.1, model: null }, { title: "third", surface: "chat", points24h: 1, model: "sonnet" }];
+    const realNow = Date.now;
+    Date.now = () => 5000;
+    try {
+      for (const v of [{ top: "throw", alert: "throw", points: null }, { top, alert: true, points: 612, unit: "currency", limit: 500 }, { top, alert: false, delivered: 2, points: 10.4 }, { top, alert: false, delivered: 0, points: 10.4 }]) {
+        const calls: any[] = [];
+        await announcePauseOpened({
+          baseUrl: "http://base", nameOf: (p) => `name-${p}`, limitOf: () => (v as any).limit ?? 10, unitOf: () => (((v as any).unit ?? "points") as never),
+          topChats: () => { if (v.top === "throw") throw new Error("no transcripts"); return v.top as never; },
+          recordNotice: (x) => void calls.push(x),
+          sendAlert: (t) => { calls.push(["alert", t]); if (v.alert === "throw") throw new Error("spawn failed"); return v.alert as boolean; },
+          sendPush: (p) => { calls.push(["push", p]); return (v as any).delivered === undefined ? undefined : { delivered: (v as any).delivered }; },
+          onUnreached: (t) => void calls.push(["unreached", t]),
+        }, "acme-1", v.points);
+        const expected = json(calls) as any[];
+        for (const c of expected) if (c[0] === "push") Object.assign(c[1], { actions: ["acme-1"], requests: { p: "acme-1" } });
+        const got = await driver.ask("announcePause", { ...v, limit: (v as any).limit ?? 10, project: "acme-1", now: 5000 });
+        expect(got.calls).toEqual(expected);
+      }
+    } finally {
+      Date.now = realNow;
+    }
+  });
+
+  test("what is heavy, what leaves, a cwd with a placeholder, a cancelled probe", async () => {
+    const c = await import("../../server/lib/remote-check");
+    for (const cmd of ["bun run build", "bun run typecheck", "bun run lint", "bun run test:e2e", "echo test:unit > started; sleep 12"]) {
+      for (const template of ["", "contact-node {cwd} {cmd}", "node {cwd} {cmd}"]) {
+        expect(await driver.ask("runsRemotely", { cmd, template, cwd: "/w/{cmd}" })).toEqual([c.isHeavyCheck(cmd), c.runsRemotely(template, cmd), c.remoteCommand(template, "/w/{cmd}", cmd)]);
+      }
+    }
+    const cancel = new AbortController();
+    const calls: unknown[] = [];
+    const run = { ok: false, code: 143, tail: "" };
+    const exec = c.withRemoteFallback(async (check, o) => { calls.push([check.name, check.cmd, o.timeoutMs]); cancel.abort(); return { ...run } as never; }, "sh -c {cmd}", 30_000, "sleep 1");
+    const check = { name: "unit", cmd: "bun test" };
+    const result = await exec(check, { cwd: "/w", timeoutMs: 1000, signal: cancel.signal });
+    expect(await driver.ask("remote", { template: "sh -c {cmd}", probe: "sleep 1", check, cwd: "/w", runs: [run], aborted: true })).toEqual({ result: json(result), calls });
+  });
+});
+
+describe("bun cases: parked questions", () => {
+  const NOW = 1_800_000_000_000;
+  const TTL = 86_400_000;
+  const asked = (at?: number | null) => JSON.stringify(at === undefined ? {} : { at });
+
+  test("the rule over decoded rows", async () => {
+    const { sessionsParkedOnQuestion } = await import("../../server/lib/parked-asks");
+    const row = (sessionKey: string | null, toolCalls: string | null, archived = false) => ({ sessionKey, toolCalls, blocks: null, archived });
+    const sets = [
+      [], [row("a", asked(NOW - 60_000))], [row("a", asked())], [row("old", asked(NOW - TTL - 1))], [row("a", null), row("a", asked(NOW - 5000))],
+      [row("a", asked(NOW - 1000)), row("a", asked(NOW - 2000)), row("b", asked(NOW - 3000))], [row("n", asked(null))], [row(null, asked(NOW))],
+      [row("arch", asked(NOW - 60_000), true), row("live", asked(NOW - 60_000))],
+    ];
+    for (const rows of sets) expect(await driver.ask("sessionsParked", { rows, now: NOW, ttl: TTL })).toEqual(sessionsParkedOnQuestion(rows, { now: NOW, ttlMs: TTL }));
+  });
+
+  test("only what can change is decoded again, between passes and on the full one", async () => {
+    const { chatsParkedOnQuestion, PARKED_ROW_CACHE_MS } = await import("../../server/lib/parked-asks");
+    const paths = pair((db) => { db.run("DELETE FROM messages"); db.run("DELETE FROM topics"); });
+    paths.bun.close();
+    const db = new Database(paths.rust);
+    const now = Date.now();
+    const iso = (ms: number) => new Date(ms).toISOString();
+    const insert = (id: string, value: string, ts: number) => db.run("INSERT INTO messages (id, session_key, role, content, tool_calls, timestamp) VALUES (?, ?, 'assistant', '', ?, ?)", [id, `s-${id}`, value, iso(ts)]);
+    for (let i = 0; i < 300; i++) insert(`old${i}`, asked(), now - 5 * 3_600_000);
+    db.run("UPDATE messages SET tool_calls = '{\"a\":1}'");
+    const waiting = asked(now - 5 * 3_600_000);
+    insert("ask", waiting, now - 5 * 3_600_000);
+    insert("fresh", '{"a":1}', now - 60_000);
+    // Each side has its own reader and starts from an empty cache.
+    const bunDb = new Database(paths.rust);
+    const both = async (at: number) => {
+      let decodes = 0;
+      const out = chatsParkedOnQuestion(bunDb, (v) => { decodes++; return typeof v === "string" ? v : null; }, { now: at, ttlMs: TTL, fastPathKeys: [] }).sort();
+      const [rust, rustDecodes] = await driver.ask("parked", { db: paths.rust, now: at, ttl: TTL, fast: [], count: true, fresh: at === now });
+      expect([rust, rustDecodes]).toEqual([out, decodes]);
+      return out;
+    };
+    await both(now);
+    await both(now + 1000);
+    db.run("UPDATE messages SET tool_calls = ? WHERE id = 'fresh'", [asked(now - 500)]);
+    await both(now + 2000);
+    await both(now + PARKED_ROW_CACHE_MS + 1000);
+    db.run("UPDATE messages SET tool_calls = ? WHERE id = 'ask'", ['{"x":"' + "y".repeat(waiting.length - 8) + '"}']);
+    await both(now + 2 * PARKED_ROW_CACHE_MS + 2000);
+    insert("gone", asked(now - 1000), now - 5 * 3_600_000);
+    await both(now + 2 * PARKED_ROW_CACHE_MS + 3000);
+    db.run("DELETE FROM messages WHERE id = 'gone'");
+    expect(await both(now + 2 * PARKED_ROW_CACHE_MS + 4000)).toEqual(["s-fresh"]);
+  }, 30_000);
+});
+
+describe("bun cases: reasoning translation", () => {
+  const ENGLISH = "First I need to read the failing test and see what it expects. Then I will check the migration file for the new column.";
+  const ITALIAN = "Prima devo leggere il test che fallisce e vedere cosa si aspetta. Poi controllerò il file di migrazione per la nuova colonna.";
+
+  test("the service's cases, with a scripted translator", async () => {
+    const { ReasoningTranslationService, sqliteTranslationStore } = await import("../../server/reasoning-translation/service");
+    const { splitSentences, isTranslatableSentence } = await import("../../shared/reasoning-sentences");
+    const texts = [ENGLISH, ITALIAN, "ok", "Fine.", "Let me check.", ENGLISH];
+    const languages = Object.fromEntries(texts.map((t) => [t, /\b(the|and|then)\b/i.test(t) ? "en" : "it"]));
+    const split = Object.fromEntries(texts.map((t) => [t, splitSentences(t)]));
+    const translatable = Object.values(split).flat().map((s) => s.trim()).filter(isTranslatableSentence);
+    const variants: any[] = [
+      {}, { detected: { language: "fr", confidence: 1 } }, { detected: { language: "en", confidence: 0.4 } }, { detected: null }, { available: false }, { pairReady: false },
+      { failOn: "migration" }, { target: "en" },
+    ];
+    for (const { target = "it", ...options } of variants) {
+      const { bun, rust } = pair((db) => db.run("DELETE FROM reasoning_translations"));
+      const translated: string[] = [];
+      let detects = 0;
+      const translator = {
+        name: "fake",
+        available: async () => options.available ?? true,
+        detect: async (t: string) => { detects++; return options.detected !== undefined ? options.detected : { language: languages[t]!, confidence: 0.99 }; },
+        pairReady: async () => options.pairReady ?? true,
+        translate: async (t: string) => { translated.push(t); if (options.failOn && t.includes(options.failOn)) throw new Error("boom"); return `«${t}»`; },
+      };
+      const service = new ReasoningTranslationService({ translator, store: sqliteTranslationStore(bun), resolveTarget: () => target });
+      const results = [];
+      for (const t of texts) results.push(await service.translateText(t));
+      const got = await driver.ask("translateFake", { db: rust, options: { ...options, languages }, texts, target, split, translatable });
+      expect(got).toEqual({ results: json(results), translated, detects });
+    }
+  });
+
+  test.skipIf(process.platform === "win32")("the repo's fake helper, and no helper at all", async () => {
+    const { AppleReasoningTranslator } = await import("../../server/reasoning-translation/apple-adapter");
+    const calls: string[][] = [
+      ["available"], ["detect", "Then I will check the migration file."], ["pair", "en", "it"], ["pair", "en", "fr"],
+      ["translate", "After that the answer can be written.", "en", "it"], ["translate", "Something the dictionary does not know.", "en", "it"],
+    ];
+    for (const helper of [join(import.meta.dir, "../../tests/helpers/fake-reasoning-helper.mjs"), "/nonexistent/helper"]) {
+      const a = new AppleReasoningTranslator({ cacheDir: root, helperPath: helper });
+      const out: unknown[] = [];
+      for (const [op, x, y, z] of calls) {
+        out.push(op === "available" ? await a.available() : op === "detect" ? await a.detect(x!) : op === "pair" ? await a.pairReady(x!, y!) : await a.translate(x!, y!, z!).catch(() => ({ rejected: true })));
+      }
+      a.stop();
+      expect(await driver.ask("appleDirect", { helper, calls })).toEqual(json(out));
+    }
+  });
+});
+
+describe("bun cases: relay keys and limits", () => {
+  test("expiry, a card that leaves, the cap, the switch, another run's key", async () => {
+    const { createRelayReader, RELAY_KEY_TTL_MS } = await import("../../server/services/mac-bridge-relay");
+    const dir = join(root, "relay2");
+    mkdirSync(dir);
+    writeFileSync(join(dir, "big"), "y".repeat(3000));
+    const big = join(dir, "big");
+    const T = Date.UTC(2026, 11, 6, 23, 0, 0);
+    const read = (id: string, keyOf: string, extra = {}) => ({ id, keyOf, tool: "read_file", args: { path: big }, ...extra });
+    const cards = ["card-a", "card-b", "past", "far"];
+    const ends = { "card-b": T + 60_000, past: T - 1, far: T + 30 * 86_400_000 };
+    const asks = [
+      read("1", "past"), read("2", "card-b", { at: T + 61_000 }), read("3", "card-a"), read("4", "far", { at: T + RELAY_KEY_TTL_MS }), read("5", "far", { at: T + RELAY_KEY_TTL_MS + 1 }),
+      read("6", "card-a"), read("7", "card-a", { reissue: "card-a" }), { id: "8", keyOf: "card-b", tool: "write_file", args: {}, at: T }, read("9", "card-b"), read("10", "card-b", { kill: true }),
+    ];
+    const seen: unknown[] = [];
+    let clock = T;
+    const reader = createRelayReader({
+      cfg: { enabled: true, secret: Buffer.from("main-secret"), maxFileBytes: 1000, root: dir } as never,
+      cardInProgress: () => true, audit: (a) => void seen.push(a), now: () => clock, maxBytesPerCard: 1500,
+    });
+    const keys = Object.fromEntries(cards.map((c) => [c, reader.issueKey(c, (ends as Record<string, number>)[c])]));
+    const answers = asks.map((raw: any) => {
+      if (raw.at !== undefined) clock = raw.at;
+      if (raw.reissue) reader.issueKey(raw.reissue);
+      if (raw.kill) reader.kill();
+      return reader.answer({ id: raw.id, key: keys[raw.keyOf]!, tool: raw.tool, args: raw.args });
+    });
+    const got = await driver.ask("relay", { root: dir, now: T, cards, ends, asks, maxBytes: 1500, maxFile: 1000 });
+    expect(got.result.answers).toEqual(json(answers));
+    expect(got.calls).toEqual(json(seen));
+    expect(answers.map((a) => a.status)).toEqual([401, 401, 200, 200, 401, 401, 401, 403, 200, 503]);
+  });
+});
+
+describe.skipIf(process.platform === "win32")("bun cases: WebRTC orphans", () => {
+  test("a sidecar of another build is reaped, one of ours is left alive", async () => {
+    const run = async (side: "bun" | "rust", stale: boolean) => {
+      const dir = mkdtempSync(join(root, "rtc-"));
+      const sock = join(dir, "s.sock");
+      const bin = join(dir, "webrtc-bridge");
+      writeFileSync(bin, `#!${process.execPath}
+        const { statSync } = require("node:fs");
+        const build = Math.floor(statSync(__filename).mtimeMs) + ${stale ? 3_600_000 : 0};
+        require("node:net").createServer((s) => { s.on("error", () => {}); s.write(JSON.stringify({ t: "ready", build }) + "\\n"); }).listen(process.argv.at(-1));`);
+      chmodSync(bin, 0o755);
+      const child = Bun.spawn([bin, "--socket", sock], { stdout: "ignore", stderr: "ignore" });
+      for (let i = 0; i < 100 && !existsSync(sock); i++) await Bun.sleep(30);
+      let stop: () => Promise<unknown>;
+      if (side === "bun") {
+        process.env.TOPICS_WEBRTC_BRIDGE_BIN = bin;
+        process.env.TOPICS_WEBRTC_SOCKET = sock;
+        const { createWebrtcBridge } = await import("../../server/webrtc-bridge");
+        const bridge = createWebrtcBridge();
+        delete process.env.TOPICS_WEBRTC_SOCKET;
+        delete process.env.TOPICS_WEBRTC_BRIDGE_BIN;
+        stop = () => bridge.shutdown();
+      } else {
+        await driver.ask("webrtcNew", { bin, sock });
+        stop = () => driver.ask("webrtcDo", { do: "shutdown", waitMs: 0 });
+      }
+      for (let i = 0; i < 40 && child.signalCode === null && child.exitCode === null; i++) await Bun.sleep(50);
+      const alive = child.signalCode === null && child.exitCode === null;
+      await stop();
+      child.kill(9);
+      return alive;
+    };
+    for (const stale of [true, false]) expect([await run("rust", stale), await run("bun", stale)]).toEqual([!stale, !stale]);
   }, 30_000);
 });
