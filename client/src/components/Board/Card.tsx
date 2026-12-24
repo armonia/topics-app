@@ -34,6 +34,7 @@ import { DeliveryFiles } from './DeliveryFiles';
 import { isDeliverySheetPath } from '../../../../shared/media-kind';
 import { TaskChoiceMenu, TaskChoiceRow } from './TaskChoiceRow';
 import { LandingNotice } from './LandingNotice';
+import { CardTurnLine } from './StepOwners';
 import { DispatchLoadGauge, CheckQueueChip } from './DispatchLoadGauge';
 import { landingBand } from './landingBand';
 import { useLandingTicket } from './useLandingTicket';
@@ -53,10 +54,10 @@ import { prefersReducedMotion } from '../../lib/reducedMotion';
 import { PRIORITY_DOT, PRIORITY_LABEL, DISPATCH_CHIP, COMPACT_MD_CLS, COMMENTO_PIEGA_CHARS, RICHIESTA_PIEGA_CHARS, mediaPaneIdFor, type LiveUsage, type OpenTask } from './constants';
 import { copyText } from '../../lib/clipboard';
 import { canOpenTaskSession, shouldExplainMissingSession, type TaskSessionState } from '../../lib/taskSession';
-import { TaskCountdown } from './TaskCountdown';
+import { WorkMeter } from './WorkMeter';
+import { cardIsMetered, cardWork } from '../../lib/meterReading';
 import { TaskContextChip } from './TaskContextChip';
 import { TaskChildrenChip } from './TaskChildrenChip';
-import { cardClock } from '../../../../shared/work-measure';
 import { WorkedTime } from './WorkedTime';
 import { useCardRenderer } from './useCardRenderer';
 import { fmtMs, fmtTok, fmtAttesa, fmtUsd, taskCopyText } from './format';
@@ -763,6 +764,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
   });
   // THE MEASURE BAND is drawn in progress (live) or whenever the turn has a
   // model or a time. «ora» lives inside it then, and alone on the foot otherwise.
+  const metered = cardIsMetered(task);
   const measureShown = (!!live && !live.retry && task.dispatchState === 'working')
     || !!(task.model || task.agentMs > 0 || !!task.workSince || task.agentTokens > 0);
   const updatedAgo = (tone: string) => (
@@ -1700,6 +1702,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
           )}
         </div>
       )}
+      {!titleOnly && <CardTurnLine task={task} locale={locale} />}
       {/* COMPACT: of the whole band only the live facts stay, the ones that say
           the card cannot move (blocker) or that a person is awaited (review age).
           After the band in the source, so the band's chips keep their order. */}
@@ -2012,13 +2015,15 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
             className="flex w-full min-w-0 max-w-full flex-wrap items-center justify-between gap-x-2 gap-y-0.5 rounded-lg bg-black/[0.12] px-2.5 py-1.5 text-compact leading-4 md:text-mini text-app-text-secondary dark:bg-white/[0.16] tabular-nums"
           ><span className="min-w-32 flex-1 break-words" title={measureLine}>{measureLine}</span>{/* THE DOLLARS, when the card has a priced spend: the token figure is the
               cost-weighted volume, this is what it came to. Right side: never wrapped, never cut. The
-              last update closes the band too: «ora» on a line of its own under it was a second row. */}<span className="flex shrink-0 items-center gap-2 whitespace-nowrap"><span className="inline-flex items-center gap-1">{(task.agentMs > 0 || !!task.workSince || costo > 0) && <><Timer size={STATUS_GLYPH_PX} className="shrink-0" aria-hidden /><WorkedTime card={task} />{costo > 0 && ` · ${fmtTok(costo)}`}</>}{task.agentCostCents > 0 && <span data-testid="card-spend"> · {fmtUsd(task.agentCostCents, locale)}</span>}</span>{task.status !== 'in_progress' && updatedAgo('')}</span></span>
+              last update closes the band too: «ora» on a line of its own under it was a second row. */}<span className="flex shrink-0 items-center gap-2 whitespace-nowrap"><span className="inline-flex items-center gap-1">{!metered && (task.agentMs > 0 || !!task.workSince || costo > 0) && <><Timer size={STATUS_GLYPH_PX} className="shrink-0" aria-hidden /><WorkedTime card={task} />{costo > 0 && ' · '}</>}{costo > 0 && fmtTok(costo)}{task.agentCostCents > 0 && <span data-testid="card-spend"> · {fmtUsd(task.agentCostCents, locale)}</span>}</span>{task.status !== 'in_progress' && updatedAgo('')}</span></span>
         ) : null}
-        {/* THE COUNTDOWN AND THE WEIGHT, on a row of their own under the effort chip: inside it they squeezed the
-            description block to one letter per line and ran past the card's edge. Wraps, never overflows. */}
+        {/* TIME AGAINST ESTIMATE: the one place the card says how long, so the band above keeps model and tokens. */}
+        {metered && <WorkMeter size="card" work={cardWork(task)} />}
+        {/* THE WEIGHT, on a row of its own: inside the band it squeezed the description block to one letter per
+            line and ran past the card's edge. Wraps, never overflows. */}
         {task.status === 'in_progress' && (
           <div data-testid="card-work-row" className="flex min-w-0 max-w-full flex-wrap items-center gap-x-2 gap-y-1 overflow-hidden text-compact leading-4 md:text-mini">
-            {task.status === 'in_progress' && task.assignedTopicId && <TaskChildrenChip assignedTopicId={task.assignedTopicId} />}{task.status === 'in_progress' && <TaskContextChip assignedTopicId={task.assignedTopicId} />}{task.status === 'in_progress' && <CardLiveWeightChip taskId={task.id} />}{task.status === 'in_progress' && <TaskCountdown clock={cardClock(task)} />}
+            {task.status === 'in_progress' && task.assignedTopicId && <TaskChildrenChip assignedTopicId={task.assignedTopicId} />}{task.status === 'in_progress' && <TaskContextChip assignedTopicId={task.assignedTopicId} />}{task.status === 'in_progress' && <CardLiveWeightChip taskId={task.id} />}
           </div>
         )}
         {/* WHICH MACHINE it runs on, next to the model it runs with. Only when

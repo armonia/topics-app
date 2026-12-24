@@ -25,12 +25,13 @@
 import { whenArrivalsOpen } from '../../../state/tabArrivals';
 import { useEffect, useRef, type Dispatch, type SetStateAction } from 'react';
 import type { Pane, PaneType, Topic, WSMessage } from '../../../types';
-import { getTerminalSessionFromPaneId, getTerminalTombstones } from '../../../state/pane/adapters';
+import { createPaneId, getTerminalSessionFromPaneId, getTerminalTombstones } from '../../../state/pane/adapters';
 import { normalizeTerminalAgent, TERMINAL_AGENT_LABELS } from '../../../lib/terminalAgents';
 import { createDormantTerminalGuard } from '../../../lib/dormantTerminalGuard';
 import { BOOT_READ_TTL_MS, coalescedFetch } from '../../../lib/coalesceFetch';
 import { decideRestoredTerminalPane } from './terminalReconcile';
 import { ROSTER_RECONCILED_HEADER } from '../../../../../shared/terminal-messages';
+import { isTornOff } from '../spaceHelpers';
 import { subAgentMemorySnapshot, subscribeSubAgentMemory } from '../../../state/endedSubAgents';
 
 interface TerminalRosterEntry { id: string; cwd: string; name: string; type: string }
@@ -198,6 +199,8 @@ export function useProjectTerminalSync({
         const toAdd: Pane[] = [];
         for (const s of projectSessions) {
           if (existingTermIds.has(s.id)) continue;
+          // In a window of its own: a tab of that window, not of this layout.
+          if (isTornOff(createPaneId('terminal', s.id))) continue;
           toAdd.push({
             id: `terminal:${s.id}`,
             type: 'terminal' as PaneType,

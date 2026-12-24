@@ -1,8 +1,9 @@
 /**
  * Writes one message into a listed session by resuming it headless with the
- * Claude CLI (`claude --resume <id> -p <text>`), the same way a person would
- * from a terminal. Argument array, no shell. `TOPICS_CLAUDE_BIN` overrides the
- * binary; the reply is not awaited, the transcript is where it lands.
+ * Claude CLI (`claude --resume <id> -p -- <text>`), the same way a person would
+ * from a terminal. Argument array, no shell, and the text comes after `--`, so
+ * one that starts with a dash is never read as an option. `TOPICS_CLAUDE_BIN`
+ * overrides the binary; the reply is not awaited, the transcript is where it lands.
  *
  * A session written to in the last minutes is open somewhere (a terminal, the
  * app): resuming it would put a second writer next to the first, so the send
@@ -36,7 +37,7 @@ export async function sendToSession(sessionId: string, cwd: string | null, text:
     return { ok: false, live: true, error: "This session is open right now: write in the open session instead of resuming it a second time." };
   }
   return new Promise((resolve) => {
-    const child = spawn(process.env.TOPICS_CLAUDE_BIN || "claude", ["--resume", sessionId, "-p", text], { cwd: cwd ?? undefined, detached: true, stdio: "ignore", timeout: SEND_TIMEOUT_MS });
+    const child = spawn(process.env.TOPICS_CLAUDE_BIN || "claude", ["--resume", sessionId, "-p", "--", text], { cwd: cwd ?? undefined, detached: true, stdio: "ignore", timeout: SEND_TIMEOUT_MS });
     child.once("error", (e) => resolve({ ok: false, error: e.message }));
     child.once("spawn", () => { child.unref(); resolve({ ok: true }); });
   });

@@ -1,6 +1,7 @@
 import { basename, join, resolve, sep } from "node:path";
 import { homeDir } from "./broad-cwd";
 import { isInsideDir } from "./path-containment";
+import { TOPICS_SECRET_FOLDER } from "./topics-secret-path";
 
 /**
  * Other apps' private data: the folders no walk, search or watch of this server
@@ -41,7 +42,8 @@ export const PROTECTED_LIBRARY_DIRS = [
 const MEDIA_LIBRARY_SUFFIXES = [
   ".photoslibrary", ".photolibrary", ".migratedphotolibrary", ".aplibrary", ".musiclibrary", ".tvlibrary",
 ];
-const MEDIA_LIBRARY_NAMES = ["Photo Booth Library"];
+/** Protected by their whole name, wherever they sit: one more library, and the folder Topics keeps for itself. */
+const PROTECTED_NAMES = ["Photo Booth Library", TOPICS_SECRET_FOLDER];
 
 const FOLD_CASE = process.platform === "darwin" || process.platform === "win32";
 /**
@@ -54,10 +56,10 @@ const FOLD_CASE = process.platform === "darwin" || process.platform === "win32";
 const fold = (s: string): string => (FOLD_CASE ? s.normalize("NFKC").toUpperCase().toLowerCase() : s);
 const key = (p: string): string => fold(resolve(p));
 
-function isMediaLibraryName(name: string): boolean {
+function isProtectedName(name: string): boolean {
   const n = fold(name);
   return MEDIA_LIBRARY_SUFFIXES.some((s) => n.endsWith(s))
-    || MEDIA_LIBRARY_NAMES.some((m) => fold(m) === n);
+    || PROTECTED_NAMES.some((m) => fold(m) === n);
 }
 
 /**
@@ -80,7 +82,7 @@ function areasOf(abs: string, home: string, wholeLibrary = true): string[] {
   }
   const parts = resolve(abs).split(sep);
   for (let i = 1; i <= parts.length; i++) {
-    if (isMediaLibraryName(parts[i - 1] ?? "")) out.push(key(parts.slice(0, i).join(sep) || sep));
+    if (isProtectedName(parts[i - 1] ?? "")) out.push(key(parts.slice(0, i).join(sep) || sep));
   }
   return out;
 }
@@ -133,11 +135,11 @@ export function protectedDirExcludes(root: string, home: string = homeDir()): st
     if (r === lib) names.push(...PROTECTED_LIBRARY_DIRS);
     else if (isInsideDir(lib, r)) names.push("Library");
   }
-  const media = new Set<string>([...MEDIA_LIBRARY_SUFFIXES.map((s) => `*${s}`), ...MEDIA_LIBRARY_NAMES]);
+  const media = new Set<string>([...MEDIA_LIBRARY_SUFFIXES.map((s) => `*${s}`), ...PROTECTED_NAMES]);
   names.push(...media);
   const own = basename(resolve(root));
   return names
-    .filter((n) => !(n.startsWith("*") ? isMediaLibraryName(own) : fold(n) === fold(own)))
+    .filter((n) => !(n.startsWith("*") ? isProtectedName(own) : fold(n) === fold(own)))
     // grep compares `--exclude-dir` with case: on a file system that ignores it,
     // `Old.PHOTOSLIBRARY` is the same package and must be excluded too. The
     // Library folders keep their spelling: macOS creates them, a person does not.
