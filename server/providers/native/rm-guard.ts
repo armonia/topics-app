@@ -14,7 +14,7 @@ import { realpathSync, statSync } from "fs";
 import { parse, type Command, type Node, type Redirect, type Script, type Word, type WordPart } from "unbash";
 import type { TurnScope } from "./permissions";
 import { readFind } from "./find-guard";
-import { gitRefusal, gitWorktreePath } from "./git-guard";
+import { gitRefusal, gitWorktreePath, wholeTreeWord } from "./git-guard";
 import { movesOf } from "./moved-paths";
 import { REASON_PUSH, rewritesRemote } from "./push-guard";
 import { REASON_FORCED, REASON_ROOT, legacyRmRefusal, proveSshRm } from "./rm-guard-allow";
@@ -284,11 +284,6 @@ function judgeFind(args: Word[], state: ShellState, cwd: string | null): string 
     if (!targetAllowed(value, cwd, state.scope, state.moves, follow)) return REASON_FORCED;
   }
   return null;
-}
-
-/** A word the shell expands to the whole tree, read as `.`; null for any other. */
-function wholeTreeWord(text: string): string | null {
-  return /^(\*|\.\/\*|\$PWD\/?|\$\{PWD\}\/?|\$\(pwd\)\/?)$/.test(text.replaceAll('"', "")) ? "." : null;
 }
 
 /** What a command leaves behind or loses without rm: git's work, moved and linked paths, new folders. */
