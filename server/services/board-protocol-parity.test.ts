@@ -95,7 +95,7 @@ const REGOLE_CHE_PARLANO_ALL_AGENTE: Array<{ n: string; nel_doc: string; nell_en
   // envelope IMPORTS the string instead of rewriting it: two copies of a rule
   // become two rules the moment somebody edits one.
   { n: "5-ter", nel_doc: "Posta e Google sono STRUMENTI", nell_envelope: /\$\{OUTBOUND_TOOLS_RULE\}/, in_constant: "MAIL AND GOOGLE ARE TOOLS" },
-  { n: "7", nel_doc: "Lavoro futuro fuori scope → task top-level nel backlog", nell_envelope: /top-level task with NO parent/i },
+  { n: "7", nel_doc: "Lavoro futuro fuori scope → task top-level nel backlog", nell_envelope: /top-level task without a parent/i },
 ];
 
 describe("docs/board-protocol.md e l'envelope dicono le stesse regole", () => {
