@@ -34,7 +34,7 @@ import {
   findEmptyDraftPane, forgetDraft, isDraftDisposable, draftTextKey,
   registerProjectNewChat, forgetProjectNewChat, isProjectNewChatEmpty, projectNewChatIds, projectNewChatPath,
 } from '../state/draftPane';
-import { clearPendingFirstSend, savePendingFirstSend } from '../state/pendingFirstSend';
+import { clearPendingFirstSend, returnFirstSend, savePendingFirstSend } from '../state/pendingFirstSend';
 import { carryFirstBubble, draftSessionKey, stageFirstBubble, withdrawFirstBubble } from '../state/firstSend';
 import { notePromotion } from '../state/composerHandoff';
 import {
@@ -134,6 +134,7 @@ import { apiFetch } from '../lib/shell/net';
 import { setPendingTerminalPaste } from '../lib/pendingTerminalPaste';
 import { useNewTabLauncher } from './useNewTabLauncher';
 import { holdArrivals } from '../state/tabArrivals';
+import { appToast } from '../state/appToast';
 import { isAgentOwnedTopic } from '../lib/agentTabs';
 
 /**
@@ -2461,10 +2462,10 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     // On disk before the request: a restart while it is in flight brings the
     // text back into the draft's field (`state/pendingFirstSend.ts`).
     savePendingFirstSend(draftId, firstMessage);
-    // Gives the text back to the field of the draft that stays open.
+    // Gives the text back to the field of the draft that stays open, and says so.
     const returnToField = () => {
-      clearPendingFirstSend(draftId);
-      window.dispatchEvent(new CustomEvent('topics:seed-composer', { detail: { topicId: draftId, text: firstMessage } }));
+      returnFirstSend(draftId, firstMessage);
+      appToast.error(tr('newTab.chatFailed'));
     };
     // The chat is announced to every window: here it waits for the draft to
     // take its name, or the column shows both for a moment.
@@ -2540,7 +2541,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     forgetDraft(draftId);
     clearPendingFirstSend(draftId);
     await sendMessage(topic.sessionKey, firstMessage, { ...options, userMessageId: bubbleId });
-  }, [draftMeta, createTopic, sendMessage, focusedPanelIdRef]);
+  }, [draftMeta, createTopic, sendMessage, focusedPanelIdRef, tr]);
 
   const handleQuickCreateTerminal = useCallback(async (termType: TerminalAgentType = 'shell', skipPermissions = true, opts?: QuickTerminalOptions): Promise<string | null> => {
     const name = TERMINAL_AGENT_LABELS[termType];

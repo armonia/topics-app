@@ -32,6 +32,8 @@ const IT: Dict = {
   ...FIND_IT, ...SESSION_DEFAULTS_IT,
   // The field that waits for the page; the rest travels with it (`components/Browser/NewTabPage`).
   'newTab.title': 'Nuova tab',
+  'newTab.chatFailed': 'La chat non si è aperta. Il testo è ancora qui: riprova.',
+  'browser.newTab.topSites': 'I tuoi siti',
   'newTab.placeholder': 'Scrivi, cerca, incolla',
   'newTab.project.pick': 'Progetto: {name}. Cambia',
   'newTab.project.none': 'Nessun progetto',

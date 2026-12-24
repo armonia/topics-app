@@ -686,6 +686,14 @@ export function TopicTree({
     return m;
   }));
   const paneTitleById = useMemo(() => new Map(Object.entries(browserPaneTitles)), [browserPaneTitles]);
+  // Only where there is no title yet: a navigation between titled pages does
+  // not repaint the tree.
+  const browserPaneUrls = usePaneStore(useShallow((s) => {
+    const m: Record<string, string> = {};
+    for (const p of Object.values(s.panes)) if (p.type === 'browser' && p.url && !p.title?.trim()) m[p.id] = p.url;
+    return m;
+  }));
+  const paneUrlById = useMemo(() => new Map(Object.entries(browserPaneUrls)), [browserPaneUrls]);
   // Durable origin for pinned browsers whose tab is CLOSED — resolved from the
   // origin store ∪ closedStack so the row nests back under its project WITH its
   // title instead of leaking to the top-level Fissati block. Recomputes when a
@@ -718,11 +726,12 @@ export function TopicTree({
     pinnedIds,
     detachedTopicIds,
     paneTitleById,
+    paneUrlById,
     browserOriginById,
     sessionLastActivityById,
     closedRecords,
     closedProjectChatIds: closedProjectChats,
-  }), [topics, workspaceProjects, worktreeRoots, terminalSessions, browserContexts, showArchived, openPanels, projectOpenPanes, litAttention, pinnedIds, detachedTopicIds, paneTitleById, browserOriginById, sessionLastActivityById, closedRecords, closedProjectChats, projectPanesRev]));
+  }), [topics, workspaceProjects, worktreeRoots, terminalSessions, browserContexts, showArchived, openPanels, projectOpenPanes, litAttention, pinnedIds, detachedTopicIds, paneTitleById, paneUrlById, browserOriginById, sessionLastActivityById, closedRecords, closedProjectChats, projectPanesRev]));
 
   // Union of every open pane id — top-level panes AND panes open inside any
   // project window. The sidebar used to check only the top-level `openPanels`,
