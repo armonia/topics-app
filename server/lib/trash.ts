@@ -71,6 +71,11 @@ export function hasTrash(platform: string = process.platform, env: Record<string
   return !!dir && (exists(dir) || !!(env.XDG_CURRENT_DESKTOP || env.DISPLAY || env.WAYLAND_DISPLAY));
 }
 
+export type MoveToTrash = (path: string) => Promise<TrashResult>;
+
+/** This system's Trash, or null where there is none. */
+export const systemTrash = (): MoveToTrash | null => hasTrash() ? (path) => moveToTrash(path) : null;
+
 /**
  * Un nome libero dentro la cartella cestino.
  *
