@@ -9,6 +9,7 @@ use std::io::{BufRead, Write};
 
 use serde_json::{json, Value};
 
+mod flow;
 mod helpers;
 mod launch;
 mod queue_claim;
@@ -23,6 +24,7 @@ async fn route(module: &str, name: &str, args: &Value) -> Answer {
         "launch" => launch::call(name, args).await,
         "queue_claim" => queue_claim::call(name, args).await,
         "resume" => resume::call(name, args).await,
+        "flow" => flow::call(name, args).await,
         _ => None,
     }
 }
