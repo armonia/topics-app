@@ -6,7 +6,7 @@
 import { decide, effectState, RETRY_BUSY_MS, RETRY_UNREADABLE_MS } from "./decide";
 import { compare, observe } from "./compare";
 import type { Ledger } from "./ledger";
-import type { ActionKey, CardFacts, Decision, EffectPort } from "./types";
+import type { ActionKey, CardFacts, Decision, EffectPort, ReadyPull } from "./types";
 
 /** How long an accepted request may stay invisible in the state before it is asked again. */
 export const EFFECT_GRACE_MS = 15 * 60_000;
@@ -26,6 +26,8 @@ export interface FactsPort {
   openCards(projectId: string): string[];
   /** `null` = the card does not exist any more. Must not write anything. */
   read(cardId: string): Promise<CardFacts | null>;
+  /** Ready pull requests no card carries; `null` = cannot tell, keep the last list. */
+  openPulls?(projectId: string): Promise<ReadyPull[] | null>;
 }
 
 export interface PassDeps {
@@ -72,7 +74,7 @@ export function createReconcilerPass(deps: PassDeps) {
         return hold(why, RETRY_UNREADABLE_MS);
       }
       if (row.state === "sent" && at - row.updatedAt < EFFECT_GRACE_MS) return hold(`${row.step} was requested, waiting to see it`);
-      const retry = row.step === "merge" ? MERGE_RETRY_MS : FAILED_RETRY_MS;
+      const retry = row.step === "merge" || row.step === "rerun_ci" ? MERGE_RETRY_MS : FAILED_RETRY_MS;
       if (row.state === "failed" && at - row.updatedAt < retry) return hold(`${row.step} failed, trying again later`, retry);
       absent.push(row);
     }
@@ -162,6 +164,11 @@ export function createReconcilerPass(deps: PassDeps) {
         try { await reconcileCard(id, board.projectId, board.mode === "on"); }
         catch (err) { log(`[reconciler] card ${id.slice(0, 8)}: ${String(err)}`); }
       }
+      if (!facts.openPulls) continue;
+      try {
+        const pulls = await within(facts.openPulls(board.projectId), deps.readTimeoutMs ?? READ_TIMEOUT_MS);
+        if (pulls) ledger.savePulls(board.projectId, pulls, now());
+      } catch (err) { log(`[reconciler] pull requests of ${board.projectId} not read: ${String(err)}`); }
     }
   }
 

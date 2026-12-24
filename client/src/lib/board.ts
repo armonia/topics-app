@@ -1284,6 +1284,9 @@ function listBoardPage(
 /** One delegated sight-ok close, as the server lists it. */
 export interface DelegatedSightOkItem { taskId: string; text: string; note: string; at: string }
 
+/** A ready pull request no card carries: who looks at it and the next step. */
+export interface PullToMerge { projectId: string; number: number; title: string; url: string; owner: string; next: 'review' | 'merge' | 'fix_review'; since: number }
+
 export const boardApi = {
   /** `archived: true` = SOLO l'archivio di questa board (come `list({archived})`
    *  sui progetti). Assente = i vivi, cioè la board di sempre. */
@@ -1418,6 +1421,8 @@ export const boardApi = {
     req<{ projects: BoardProjectRef[]; labelOnly?: BoardProjectRef[]; newProjectDir: string | null; families?: BoardFamilyLink[] }>('/all-boards/projects'),
   /** Per-project commits on the current branch not yet pushed — feeds the Publish control.
    *  `commits` is the exact list a push would ship (newest first, capped at 50). */
+  toMerge: () =>
+    req<{ items: PullToMerge[] }>('/all-boards/to-merge').then(r => r.items),
   publishStatus: () =>
     req<{ projects: PublishProject[] }>('/all-boards/publish-status').then(r => r.projects),
   /** Push a project's current branch to its remote (triggers deploy CI where configured). */

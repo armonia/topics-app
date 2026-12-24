@@ -8,7 +8,7 @@
  * would have decided differently from today's code. None of them is a card table.
  */
 import type { Database } from "bun:sqlite";
-import type { ActionKey, Decision, ReconcilerMode, Step } from "./types";
+import type { ActionKey, Decision, ReadyPull, ReconcilerMode, Step } from "./types";
 
 /**
  * `intent` = key written, outcome of the call unknown (a restart can leave it);
@@ -66,7 +66,31 @@ export function createLedger(db: Database) {
         [projectId, mode, now],
       );
       // A board switched off forgets its snapshots: switching it on again must not compare with old ones.
-      if (mode === "off") db.run("DELETE FROM reconciler_cards WHERE project_id = ?", [projectId]);
+      if (mode === "off") {
+        db.run("DELETE FROM reconciler_cards WHERE project_id = ?", [projectId]);
+        db.run("DELETE FROM reconciler_pulls WHERE project_id = ?", [projectId]);
+      }
+    },
+
+    /** Replaces a board's list; a pull request already on it keeps the time it was first seen ready. */
+    savePulls(projectId: string, pulls: readonly ReadyPull[], now: number): void {
+      db.transaction(() => {
+        const seen = new Map<number, number>(this.pulls(projectId).map((p) => [p.number, p.since]));
+        db.run("DELETE FROM reconciler_pulls WHERE project_id = ?", [projectId]);
+        for (const p of pulls) {
+          db.run(
+            "INSERT OR REPLACE INTO reconciler_pulls (project_id, number, title, url, owner, next_step, since) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            [projectId, p.number, p.title, p.url, p.owner, p.next, seen.get(p.number) ?? now],
+          );
+        }
+      })();
+    },
+    /** Oldest first; every board when none is named. */
+    pulls(projectId?: string): Array<ReadyPull & { projectId: string; since: number }> {
+      return db.query(
+        `SELECT project_id AS projectId, number, title, url, owner, next_step AS next, since
+           FROM reconciler_pulls ${projectId ? "WHERE project_id = ?" : ""} ORDER BY since, number`,
+      ).all(...(projectId ? [projectId] : [])) as Array<ReadyPull & { projectId: string; since: number }>;
     },
     activeBoards(): Array<{ projectId: string; mode: ReconcilerMode }> {
       return (db.query("SELECT project_id AS projectId, mode FROM reconciler_boards WHERE mode <> 'off'").all()) as Array<{ projectId: string; mode: ReconcilerMode }>;
