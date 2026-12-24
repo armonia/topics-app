@@ -502,18 +502,22 @@ export function SingleTerminalPane({ sessionId, onStale, isActive = true }: Sing
     // of several lines goes to the clipboard instead, because each newline
     // would be an Enter.
     let pasteFallback: ReturnType<typeof setTimeout> | null = null;
+    const typeIn = ({ text, run }: { text: string; run: boolean }) => {
+      if (text) term.paste(text);
+      if (text && run) term.input('\r');
+    };
     const pasteWhenReady = () => {
       if (!hasPendingTerminalPaste(sessionId)) return;
       if (term.modes.bracketedPasteMode) {
-        const text = takePendingTerminalPaste(sessionId);
-        if (text) term.paste(text);
+        const left = takePendingTerminalPaste(sessionId);
+        if (left) typeIn(left);
         return;
       }
       pasteFallback ??= setTimeout(() => {
-        const text = takePendingTerminalPaste(sessionId);
-        if (!text) return;
-        if (pasteDecision(text, term.modes.bracketedPasteMode) === 'paste') term.paste(text);
-        else void copyText(text).then(() => toastRef.current.info(sayRef.current('run.pasteCopied'), 6000));
+        const left = takePendingTerminalPaste(sessionId);
+        if (!left?.text) return;
+        if (pasteDecision(left.text, term.modes.bracketedPasteMode) === 'paste') typeIn(left);
+        else void copyText(left.text).then(() => toastRef.current.info(sayRef.current('run.pasteCopied'), 6000));
       }, 1500);
     };
     const coalescer = createWriteCoalescer({

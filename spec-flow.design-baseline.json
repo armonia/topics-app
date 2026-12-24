@@ -308,8 +308,11 @@
       "raw-control": 6,
       "raw-size": 2
     },
+    "client/src/components/Browser/NewTabFrame.tsx": {
+      "raw-control": 1
+    },
     "client/src/components/Browser/NewTabPage.tsx": {
-      "raw-control": 3
+      "raw-control": 1
     },
     "client/src/components/Browser/PaneContextMenu.tsx": {
       "raw-control": 1

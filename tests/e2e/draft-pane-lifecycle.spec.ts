@@ -24,14 +24,10 @@ import { expect, test } from "@playwright/test";
 import { goToApp, ensureTopicVisible } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { mockChatStream, unmockChatStream } from "./helpers/sse-helpers";
+import { newEmptyChat } from "./helpers/new-chat";
 import { hermetic } from "./fixtures/hermetic";
 
 hermetic(test);
-
-/** ⌘T = «una chat nuova, secca» (useKeyboardShortcuts → `topics:new-chat`). */
-async function newChat(page: import("@playwright/test").Page) {
-  await page.keyboard.press("Meta+t");
-}
 
 /** Le tab «New Chat» VISIBILI nella barra: sono le bozze non ancora promosse. */
 function draftTabs(page: import("@playwright/test").Page) {
@@ -65,7 +61,7 @@ test.describe.serial("Bozza · aperta ma non aperta", () => {
     await page.getByRole("treeitem", { name: new RegExp(topicName) }).first().dblclick();
     await expect(page.locator('[role="main"]')).toBeVisible({ timeout: 10_000 });
 
-    await newChat(page);
+    await newEmptyChat(page);
     await expect(draftTabs(page)).toHaveCount(1, { timeout: 10_000 });
 
     // 1. Il fuoco è nel composer della bozza: si può scrivere subito, senza
@@ -75,7 +71,7 @@ test.describe.serial("Bozza · aperta ma non aperta", () => {
     await expect(composer).toBeFocused({ timeout: 5_000 });
 
     // 2. Un secondo ⌘T non apre un secondo foglio bianco.
-    await newChat(page);
+    await newEmptyChat(page);
     await expect(draftTabs(page)).toHaveCount(1);
     await expect(composer).toBeFocused({ timeout: 5_000 });
   });
@@ -92,7 +88,7 @@ test.describe.serial("Bozza · aperta ma non aperta", () => {
     await expect(page.locator('[role="main"]')).toBeVisible({ timeout: 10_000 });
 
     // ── mai toccata → si richiude ───────────────────────────────────────
-    await newChat(page);
+    await newEmptyChat(page);
     await expect(draftTabs(page)).toHaveCount(1, { timeout: 10_000 });
     // Un attimo sulla bozza: una che non ha mai avuto il fuoco non l'hai mai
     // lasciata, e la regola lo dice (DRAFT_MIN_LOOKED_AT_MS). Il fuoco gliel'ha
@@ -109,7 +105,7 @@ test.describe.serial("Bozza · aperta ma non aperta", () => {
     await expect(draftTabs(page)).toHaveCount(0, { timeout: 10_000 });
 
     // ── con del testo → resta, e questo non cambierà mai ────────────────
-    await newChat(page);
+    await newEmptyChat(page);
     await expect(draftTabs(page)).toHaveCount(1, { timeout: 10_000 });
     const composer = page.getByRole("textbox", { name: /Campo del messaggio per New Chat/ });
     await expect(composer).toBeVisible({ timeout: 10_000 });
@@ -162,8 +158,8 @@ test.describe.serial("Bozza · aperta ma non aperta", () => {
       await expect(page.locator('[role="main"]')).toBeVisible({ timeout: 10_000 });
 
       // Il «+» della barra, che è la strada segnalata.
-      await page.getByTitle("Aggiungi un pannello").first().click();
-      await page.getByTestId("pane-add-menu-new-chat").first().click();
+      await page.locator('[role="main"] [data-testid="new-tab-button"]').first().click();
+      await page.getByTestId("new-tab-create-new-chat").first().click();
 
       await expect(draftTabs(page)).toHaveCount(1, { timeout: 5_000 });
       // Ben oltre la finestra della chiusura differita: se rimbalza, muore qui.

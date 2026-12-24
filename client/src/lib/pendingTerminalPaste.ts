@@ -8,8 +8,12 @@
  * `term.paste()`, which wraps it in bracketed-paste markers when the shell
  * asked for them. zsh asks by default: a block of several lines then goes in
  * as one paste and waits on the command line.
+ *
+ * `run` presses Enter after it: a command chosen in the new-tab field
+ * (NEWTAB-ARC-03), where running IS what was asked. One line only: with a
+ * newline inside it would be several commands, and then it just waits.
  */
-const pending = new Map<string, string>();
+const pending = new Map<string, { text: string; run: boolean }>();
 
 /**
  * The text as it may reach a shell: a carriage return becomes a newline, and
@@ -30,8 +34,9 @@ function withoutControlBytes(text: string): string {
   return out;
 }
 
-export function setPendingTerminalPaste(sessionId: string, text: string): void {
-  pending.set(sessionId, withoutControlBytes(text));
+export function setPendingTerminalPaste(sessionId: string, text: string, opts: { run?: boolean } = {}): void {
+  const clean = withoutControlBytes(text);
+  pending.set(sessionId, { text: clean, run: !!opts.run && !clean.includes('\n') });
 }
 
 export function hasPendingTerminalPaste(sessionId: string): boolean {
@@ -39,10 +44,10 @@ export function hasPendingTerminalPaste(sessionId: string): boolean {
 }
 
 /** The text left for this session, once. */
-export function takePendingTerminalPaste(sessionId: string): string | undefined {
-  const text = pending.get(sessionId);
+export function takePendingTerminalPaste(sessionId: string): { text: string; run: boolean } | undefined {
+  const left = pending.get(sessionId);
   pending.delete(sessionId);
-  return text;
+  return left;
 }
 
 /**

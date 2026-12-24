@@ -1,5 +1,4 @@
-import { Suspense, type ComponentProps, type Dispatch, type SetStateAction } from 'react';
-import { Search } from 'lucide-react';
+import { Suspense } from 'react';
 import {
   TITLE_INSET_WITH_CONTROLS_MAC,
   TITLE_INSET_WITH_CONTROLS_WINDOWS,
@@ -10,10 +9,12 @@ import {
 import { windowChrome } from '../lib/shell/windowChrome';
 import { DRAG_REGION, NO_DRAG_REGION } from '../lib/shell/dragRegion';
 import { WindowControls } from '../components/Shared/WindowControls';
-import { PaneAddMenu } from '../components/Shared/PaneAddMenu';
+import { NavArrows } from '../components/Shared/NavArrows';
+import { NewTabButton } from '../components/Shared/NewTabButton';
+import { openNewTab } from '../lib/openNewTab';
 import { SidebarToggleButton } from '../components/Shared/SidebarToggleButton';
 import { shortcut, usesCtrl } from '../lib/shortcutLabel';
-import { GLYPH_KBD_PADDING, ROW_INSET, ROW_PX, TAB_BUTTON, TAB_BUTTON_SQUARE, chromeRowPx, tabButton } from '../lib/selectionStyles';
+import { ROW_INSET, ROW_PX, TAB_BUTTON, TAB_BUTTON_SQUARE, chromeRowPx } from '../lib/selectionStyles';
 import type { useWebSocket } from '../hooks/useWebSocket';
 import type { TopicsMenuState } from './useTopicsMenu';
 import { Inbox } from './lazyHosts';
@@ -35,71 +36,25 @@ interface SidebarHeaderProps {
   tabStrip: boolean;
   topicsMenu: TopicsMenuState;
   onWSMessage: ReturnType<typeof useWebSocket>['onMessage'];
-  setSearchScope: Dispatch<SetStateAction<'all' | 'projects' | 'history'>>;
-  setShowSearch: Dispatch<SetStateAction<boolean>>;
-  handleQuickCreateTopic: () => unknown;
-  handleStandaloneAddPane: ComponentProps<typeof PaneAddMenu>['onAddPane'];
   /** Collapses the column: the toggle before the bell, with the mouse. */
   onToggleSidebar: () => void;
 }
 
 /** The head of the sidebar column: the title, the column's toggle, the bell,
- *  search and the add menu. */
+ *  back and forward, and the new tab. */
 export function SidebarHeader({
   isMobile, tabStrip, topicsMenu, onWSMessage,
-  setSearchScope, setShowSearch, handleQuickCreateTopic, handleStandaloneAddPane,
   onToggleSidebar,
 }: SidebarHeaderProps) {
   const tr = useT();
   const { topicsMenuRef } = topicsMenu;
-  // THE TWO COMMANDS OF THE COLUMN, at the head of the desktop sidebar next to
-  // the title. The phone has its own pair in the bottom row (`MobileChromeBar`).
-  const sidebarSearchButton = (
-    <button
-      onClick={() => { setSearchScope('all'); setShowSearch(true); }}
-      className={`${TAB_BUTTON} gap-1.5 ${tabButton(false)} cursor-pointer app-no-drag`} {...NO_DRAG_REGION}
-      style={{ pointerEvents: 'auto', ...GLYPH_KBD_PADDING }}
-      title={tr('names.search', { keys: shortcut('K') })}
-      aria-label={tr('names.searchPalette')}
-    >
-      {/* 16 and not 14: next to a system icon (WhatsApp's «+» is the yardstick
-          used) a 14 glyph reads as half a control. */}
-      <Search size={16} className="flex-shrink-0" aria-hidden="true" />
-      {/* No label with the finger: the button sits NEXT to the title, in a row
-          where every horizontal pixel is contested, and the magnifier alone
-          reads. The label was for the bar at the foot, where the two commands
-          were alone in a wide band. */}
-      {/* `shortcut('K')` and not the glyph written out: the `title` two lines up
-          is already per-platform, this one was pinned to "⌘K", so on Windows
-          the button said "Ctrl+K" on hover and "⌘K" on its face, naming a key
-          that machine does not have.
-          AND NOT SHOWN AT ALL WHERE THE MODIFIER IS Ctrl, because there the
-          hint costs more than the row has. The sidebar is 255px and the sums
-          are these: "⌘K"/"⌘N" leave 242px of content in 243 available, while
-          "Ctrl+K"/"Ctrl+N" ask for 280, 37px that have to come from somewhere,
-          and they came from the notification bell, pushed out of its own group
-          and underneath the `z-50` one, where it stopped taking clicks (twelve
-          `notification-history` reds on Linux CI, measured 2026-08-26). The
-          `title` keeps saying it on hover, in full and in the right words. */}
-      {/* `kbd-hint`: THE HINT YIELDS BEFORE THE WORDMARK. Inside the sidebar
-          header this class is what a container query switches off once the row
-          is too narrow to hold «Topics» whole as well, see `.sidebar-header`
-          in index.css for the measured threshold. The button stays clickable
-          and its `title` two lines up keeps naming the shortcut. */}
-      {!usesCtrl && <kbd className="kbd kbd-hint flex-shrink-0 hidden md:inline">{shortcut('K')}</kbd>}
-    </button>
-  );
   const sidebarAddMenu = (
-    <PaneAddMenu
-      scope="standalone"
-      presentation="palette"
-      onNewChat={() => handleQuickCreateTopic()}
-      onAddPane={handleStandaloneAddPane}
-      triggerTitle={tr('names.new', { keys: shortcut('N') })}
+    <NewTabButton
+      onNewTab={openNewTab}
+      triggerTitle={`${tr('newTab.title')} (${shortcut('T')})`}
       triggerVariant="header"
-      // Same reason as the `<kbd>` of Search just above: where the modifier is
-      // Ctrl the hint does not fit in the row, and the `title` already says it.
-      triggerKbd={usesCtrl ? undefined : shortcut('N')}
+      // Where the modifier is Ctrl the hint does not fit in the row; the title says it.
+      triggerKbd={usesCtrl ? undefined : shortcut('T')}
     />
   );
 
@@ -310,7 +265,8 @@ export function SidebarHeader({
             </div>
           </div>
 
-          {/* SEARCH AND «+», at the end of the title row.
+          {/* BACK, FORWARD AND «+», at the end of the title row. The magnifier was here:
+              the search is the field that ⌘K, ⌘P and «+» open (NEWTAB-ARC-06).
               They have turned around: they were here, ended up in a bar at the
               foot of the column on the phone (right geometry for the thumb, wrong
               price, two commands detached from the thing they command), then
@@ -337,7 +293,7 @@ export function SidebarHeader({
             // two-pixel gap does not read as a choice, it reads as a mistake.
             style={{ pointerEvents: 'auto', gap: ROW_INSET }}
           >
-            {sidebarSearchButton}
+            <NavArrows />
             {sidebarAddMenu}
           </div>
         </div>

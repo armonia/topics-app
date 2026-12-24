@@ -1205,7 +1205,7 @@ test.describe("Sidebar — creare una tab da una tessera", () => {
     const cella = page.getByTestId("sidebar-pinned-section")
       .locator("div.group\\/cell")
       .filter({ has: page.getByRole("treeitem", { name: "e2e-tile-plus" }) });
-    const piu = cella.getByTestId("pane-add-menu-trigger");
+    const piu = cella.getByTestId("new-tab-button");
 
     // C'è, ma solo al passaggio del mouse: a riposo la tessera resta pulita.
     await expect(piu).toHaveCount(1, { timeout: 15000 });
@@ -1215,7 +1215,7 @@ test.describe("Sidebar — creare una tab da una tessera", () => {
 
     // È il menu VERO, non un bottone che somiglia: apre le stesse voci.
     await piu.click();
-    await expect(page.getByTestId("pane-add-menu")).toBeVisible({ timeout: 10000 });
+    await expect(page.getByTestId("new-tab-create")).toBeVisible({ timeout: 10000 });
     await page.keyboard.press("Escape");
 
     // Una chat fissata non contiene niente: nessun «+» da offrire.
@@ -1223,7 +1223,7 @@ test.describe("Sidebar — creare una tab da una tessera", () => {
       .locator("div.group\\/cell")
       .filter({ has: page.getByRole("treeitem", { name: solo.name }) });
     await cellaChat.hover();
-    await expect(cellaChat.getByTestId("pane-add-menu-trigger")).toHaveCount(0);
+    await expect(cellaChat.getByTestId("new-tab-button")).toHaveCount(0);
   });
 });
 
@@ -1948,7 +1948,7 @@ test.describe("Sidebar — le distanze attorno al «+»", () => {
 
     const cella = page.getByTestId("sidebar-pinned-section").locator("div.group\\/cell").first();
     await cella.hover();
-    const piu = cella.getByTestId("pane-add-menu-trigger");
+    const piu = cella.getByTestId("new-tab-button");
     await expect(piu).toBeVisible({ timeout: 10000 });
 
     const t = (await tiles(page).first().boundingBox())!;

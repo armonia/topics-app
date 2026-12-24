@@ -106,7 +106,7 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
       // come già fa per ⌘N/⌘⇧N.
       { keys: [MOD, 'P'], labelKey: 'shortcuts.row.openFile', native: { chars: ['p'] } },
       { keys: [MOD, SHIFT, 'P'], labelKey: 'shortcuts.row.findProject', native: { chars: ['p'] } },
-      // ⌘T e ⌘⇧T condividono il char "t": la prima apre una chat, la seconda
+      // ⌘T e ⌘⇧T condividono il char "t": la prima apre una tab, la seconda
       // riapre l'ultima tab chiusa (più sotto, in «Panels & tabs»). Il renderer
       // li separa sullo shiftKey, come già fa per ⌘N/⌘⇧N e ⌘P/⌘⇧P.
       { keys: [MOD, 'T'], labelKey: 'shortcuts.row.newChat', native: { chars: ['t'] } },
@@ -157,6 +157,10 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
       // page the chord stays the page's, like the arrows themselves.
       { keys: [ALT, MOD, '←→↑↓'], labelKey: 'shortcuts.row.focusCell' },
       { keys: [MOD, SHIFT, 'T'], alias: [MOD, SHIFT, 'U'], labelKey: 'shortcuts.row.reopenTab', native: { chars: ['t', 'u'], requireShift: true } },
+      // The page of a browser pane first, then the tabs: the app decides, so a
+      // focused native page hands them over.
+      { keys: [MOD, '['], labelKey: 'shortcuts.row.back', native: { chars: ['['] } },
+      { keys: [MOD, ']'], labelKey: 'shortcuts.row.forward', native: { chars: [']'] } },
       // ⌃Tab / ⌃⇧Tab / ⌘⇧Tab key off keyCode 48 — forwarded by the hand-written
       // branch in lib.rs, not by the generated char table.
       { keys: [CTRL, 'Tab'], labelKey: 'shortcuts.row.nextPanel' },

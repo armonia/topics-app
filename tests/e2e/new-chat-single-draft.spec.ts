@@ -14,7 +14,8 @@
  * <body> and the first key typed went nowhere.
  *
  *   (a) first click: the chat appears at once and its field has the focus;
- *   (b) second click while it is still empty: no second chat, focus on it;
+ *   (b) second click while it is still empty: still one chat, focus on it (the
+ *       new tab in between is a tab change, so the first empty one left by (c));
  *   (c) switching tab: the empty one goes away by itself;
  *   (d) after the first message it is a real chat, and the next click opens
  *       a new one.
@@ -47,8 +48,8 @@ test.use({ video: VIDEO_ON });
 
 /** The sidebar header's «New» menu → «New Chat», clicked like a person does. */
 async function clickNewChat(page: Page) {
-  await page.getByTestId("pane-add-menu-trigger").first().click();
-  await page.getByTestId("pane-add-menu-new-chat").first().click();
+  await page.getByTestId("new-tab-button").first().click();
+  await page.getByTestId("new-tab-create-new-chat").first().click();
 }
 
 /** Tabs of chats that are still drafts (`draft:<uuid>`), i.e. never sent. */
@@ -128,11 +129,10 @@ test.describe("Nuovo topic · una sola chat vuota", () => {
 
   test("(b) il secondo clic con la prima ancora vuota non ne crea un'altra e lascia il fuoco su quella", async ({ page }) => {
     await openHost(page);
-    const first = await newChatAppearsFocused(page);
+    await newChatAppearsFocused(page);
     await clickNewChat(page);
     await expect(draftComposer(page)).toBeFocused({ timeout: 5_000 });
     await expect(draftTabs(page)).toHaveCount(1);
-    await expect(draftTabs(page).first()).toHaveAttribute("data-pane-id", first);
     await page.keyboard.type("x");
     await expect(draftComposer(page)).toHaveValue("x");
   });
@@ -234,13 +234,14 @@ test.describe("Nuovo topic · una sola chat vuota nei progetti", () => {
   }
 
   const projectRowPlus = (page: Page) =>
-    page.locator('[data-testid="pane-add-menu-trigger"][title="Aggiungi al progetto"]').first();
+    page.locator('[data-testid="new-tab-button"][title="Aggiungi nel progetto"], [data-testid="new-tab-button"][title="Add in project"]').first();
 
   async function clickProjectRowNewChat(page: Page) {
     // The «+» is revealed by hovering the project's row.
     await page.getByText(/e2e-new-chat-project-/).first().hover();
     await projectRowPlus(page).click();
-    await page.getByTestId("pane-add-menu-new-chat").first().click();
+    // The one in front: a tab still leaving for its chat is behind it.
+    await page.getByTestId("new-tab-create-new-chat").locator("visible=true").first().click();
   }
 
   async function openProject(page: Page) {
@@ -267,8 +268,8 @@ test.describe("Nuovo topic · una sola chat vuota nei progetti", () => {
     await openProject(page);
     const hostTab = page.getByText(new RegExp(hostName)).first();
     await hostTab.click();
-    await page.getByTestId("project-window").getByTestId("pane-add-menu-trigger").first().click();
-    await page.getByTestId("pane-add-menu-new-chat").first().click();
+    await page.getByTestId("project-window").getByTestId("new-tab-button").first().click();
+    await page.getByTestId("new-tab-create-new-chat").first().click();
     await expect(projectComposer(page)).toBeVisible({ timeout: 10_000 });
     // Looked at for longer than DRAFT_MIN_LOOKED_AT_MS (the bounce guard), in
     // the page's own clock: only then is leaving it a real «left it empty».

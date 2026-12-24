@@ -50,26 +50,26 @@ test.describe("INK: click to ink on the everyday gestures", () => {
         await page.waitForSelector('[aria-label="Topics sidebar"]', { state: "visible", timeout: 30_000 });
         if (STALL_MS > 0) await installInkStall(page, STALL_MS);
       };
-      const trigger = () => page.getByTestId("pane-add-menu-trigger").first();
+      const trigger = () => page.getByTestId("new-tab-button").first();
 
-      // menu-open, then menu-close: each sample opens the menu and closes it again with Escape.
+      // menu-open, then menu-close: what «+» opens is the new tab now, and its own command closes it.
       await fresh();
-      const menuRow = page.getByTestId("pane-add-menu-dashboard");
+      const menuRow = page.getByTestId("new-tab-create-dashboard");
       const menuOpen: InkSample[] = [];
       const menuClose: InkSample[] = [];
       for (let i = 0; i < SAMPLES; i++) {
         menuOpen.push(
           await measureInk(page, {
             gesture: "pointerdown",
-            target: { selector: '[data-testid="pane-add-menu-dashboard"]' },
+            target: { selector: '[data-testid="new-tab-create-dashboard"]' },
             act: () => trigger().click(),
           }),
         );
         menuClose.push(
           await measureInk(page, {
-            gesture: "keydown",
-            target: { selector: '[data-testid="pane-add-menu-dashboard"]', gone: true },
-            act: () => page.keyboard.press("Escape"),
+            gesture: "pointerdown",
+            target: { selector: '[data-testid="new-tab-create-dashboard"]', gone: true },
+            act: () => page.locator('[data-testid^="pane-tab-"][data-active="true"]').filter({ visible: true }).last().getByTestId("pane-tab-slot").click(),
           }),
         );
         await expect(menuRow).toHaveCount(0, { timeout: 10_000 });
@@ -96,8 +96,8 @@ test.describe("INK: click to ink on the everyday gestures", () => {
           const warm = await context.newPage();
           await warm.goto("/");
           await warm.waitForSelector('[aria-label="Topics sidebar"]', { state: "visible", timeout: 30_000 });
-          await warm.getByTestId("pane-add-menu-trigger").first().click();
-          await warm.getByTestId("pane-add-menu-dashboard").click();
+          await warm.getByTestId("new-tab-button").first().click();
+          await warm.getByTestId("new-tab-create-dashboard").click();
           await expect(warm.getByTestId("dashboard-pane")).toBeVisible({ timeout: 20_000 });
           // Measure on the SAME page, reloaded: a new page starts a renderer that compiles the chunk again, and
           // that compile (330 ms on the contended merge-queue runner) is page start-up, not the cost of the gesture.
@@ -106,8 +106,8 @@ test.describe("INK: click to ink on the everyday gestures", () => {
           await fresh2.reload();
           await fresh2.waitForSelector('[aria-label="Topics sidebar"]', { state: "visible", timeout: 30_000 });
           if (STALL_MS > 0) await installInkStall(fresh2, STALL_MS);
-          await fresh2.getByTestId("pane-add-menu-trigger").first().click();
-          const row = fresh2.getByTestId("pane-add-menu-dashboard");
+          await fresh2.getByTestId("new-tab-button").first().click();
+          const row = fresh2.getByTestId("new-tab-create-dashboard");
           await expect(row).toBeVisible({ timeout: 10_000 });
           // Wait for a quiet main thread: the previous sample's context is still tearing down on a two-core
           // runner, and that load (not the pane's mount) read as ~100 ms on every sample after the first.

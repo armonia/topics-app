@@ -1,4 +1,5 @@
 import type { TaskCommentAcknowledgement } from '../../../../shared/task-comment-ack';
+import { isComposingKey } from '../../lib/isComposingKey';
 import { STATUS_CHIP } from '@/lib/statusVisual';
 import { Fragment, useMemo, memo } from 'react';
 import { useT } from '../../hooks/useT';
@@ -292,7 +293,7 @@ export function TaskComposer({ dock, agentBusy, attachments, busy, commentCursor
                 onFocus={() => markActiveComposer(commentCursorKey)}
                 aria-label={composerPlaceholder}
                 placeholder={composerPlaceholder}
-                onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }}
+                onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !isComposingKey(e)) { e.preventDefault(); void send(); } }}
                 onPaste={(e) => {
                   const imgs = imagesFromClipboard(e.clipboardData);
                   if (imgs.length) { e.preventDefault(); void uploadFiles(imgs); }

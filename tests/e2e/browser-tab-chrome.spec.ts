@@ -60,10 +60,9 @@ const HOST = "127.0.0.1";
  * (so the tab label has something to shorten), a declared favicon (the icon
  * slot has a real image to swap out), and two console errors (the red cue).
  *
- * IT DECLARES A `<title>` AND THE TAB STILL WRITES THE ADDRESS, which is not a
- * contradiction: nobody reads that title. Measured on 2026-09-14, a pane opened
- * here on this loopback address never navigates by itself and sits on the
- * new-tab page, so the label is the address the store holds. And this site is
+ * IT DECLARES NO `<title>`, so the tab writes the address. It used to declare
+ * one and count on nobody reading it, which was a race: the server loads the
+ * page too, and a pane that is up early enough hears the title from it. This site is
  * NOT framable as far as the server knows: its probe refuses every loopback
  * address (`isSafePublicUrl`), so a scene that needs the page in a real
  * `<iframe>` has to fake that one answer and confirm the address itself (see
@@ -71,7 +70,7 @@ const HOST = "127.0.0.1";
  * BROWSER-TAB-LABEL-01, on a pane whose title is known.
  */
 function pagina(): string {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Rapporto</title>
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%233fb984'/%3E%3Ctext x='16' y='23' font-size='20' font-family='sans-serif' text-anchor='middle' fill='%23fff'%3ER%3C/text%3E%3C/svg%3E">
 <style>
  html,body{height:100%;margin:0}
@@ -676,13 +675,12 @@ test.describe("BROWSER-TAB-CHROME: the tab carries the address, the icon and the
   });
 
   /**
-   * (d) A BLANK PANE OPENS THE DROPDOWN BY ITSELF, and still has no second field.
+   * (d) A BLANK PANE HAS ONE FIELD, and it is the new tab's own.
    *
-   * `RemoteBrowserPanel` auto-focuses the address of a pane that has nowhere to
-   * go. That used to blank the tab's label (the label WAS the input); now the
-   * tab says "New tab" and the panel hangs under it.
+   * The tab's sheet used to open by itself on the address, with a second field
+   * for the same thing a few pixels above the first.
    */
-  test("BROWSER-TAB-LABEL-03: a blank pane opens its address by itself, and the toolbar stays away", async ({ page, request }) => {
+  test("BROWSER-TAB-LABEL-03: a blank pane offers one field, its own, and the tab's sheet stays closed", async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "BROWSER-TAB-LABEL-03" });
     const paneId = `browser:blank-${Date.now()}`;
     // Seeded WITHOUT a title, which is what the product actually writes: a
@@ -708,13 +706,12 @@ test.describe("BROWSER-TAB-CHROME: the tab carries the address, the icon and the
     // in-place editor could not do: it left the label blank.
     // In the app's language: the e2e project runs `it-IT`, and a fresh settings
     // row follows the browser locale.
-    await expect(tab).toContainText(/New tab|Nuova scheda/, { timeout: 30_000 });
-    await expect(page.getByTestId("tab-sheet")).toBeVisible({ timeout: 30_000 });
-    // The pane's ONLY address field is the one in the dropdown.
+    await expect(tab).toContainText(/New tab|Nuova tab/, { timeout: 30_000 });
+    // The pane's ONLY field is the new tab's, and it has the caret.
+    await expect(page.getByTestId("browser-new-tab-input")).toBeFocused({ timeout: 30_000 });
     await expectNoRowAboveThePage(page, "a blank pane has no row above its page");
-    await expect(page.getByTestId("browser-tab-address-input")).toHaveCount(1);
-    // And the tab is still readable while the panel is open.
-    await expect(tab).toContainText(/New tab|Nuova scheda/);
+    await expect(page.getByTestId("tab-sheet")).toHaveCount(0);
+    await expect(page.getByTestId("browser-tab-address-input")).toHaveCount(0);
   });
 
   /**
@@ -943,8 +940,7 @@ test.describe("BROWSER-TAB-CHROME: the tab carries the address, the icon and the
    * click-outside listeners lived in the body: for that window the sheet was
    * deaf. The Esc of the window was lost, and the sheet came up afterwards over
    * whatever came next, taking the caret and the next Esc too. The window is
-   * widest where nothing warmed the chunk - a blank pane opens its sheet by
-   * itself, with no pointer near the tab - and measured on the setup of
+   * widest where nothing warmed the chunk, and measured on the setup of
    * LAYOUT-40 (`pane-zoom.spec.ts`, 2026-09-14) the sheet surfaced under a zoom
    * and took the Esc that was closing it.
    *

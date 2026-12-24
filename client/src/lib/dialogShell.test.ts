@@ -20,10 +20,9 @@ const OUTSIDE_THE_SHELL: Record<string, string> = {
   'components/Board/EvidenceViewer.tsx': 'full-screen viewer of images and videos',
   'components/Shared/ImageLightbox.tsx': 'full-screen viewer of one image',
   'components/FirstRun/FirstRunHost.tsx': 'the welcome page: no close, no Escape, two steps; its width comes from the scale',
-  'components/Shared/DoorSheet.tsx': 'the bottom bar\'s sheet, drawn for `Menu` and the palette',
-  'components/Shared/CommandPalette.tsx': 'a palette: a search field in place of the title, a page on the phone',
-  'components/Shared/PaneAddMenu.tsx': 'the same palette, for ⌘N',
-  'components/Project/FileSearch.tsx': 'the same palette, for files',
+  'components/Shared/DoorSheet.tsx': 'the bottom bar\'s sheet, drawn for `Menu` and the field',
+  'components/Shared/FieldOver.tsx': 'the field of the new tab over the page: a search field in place of the title, a sheet on the phone',
+  'components/Project/FileSearch.tsx': 'a palette: a search field in place of the title, a page on the phone',
 };
 
 /** Hand-drawn `role="dialog"` boxes that are not modal: panels hung from a trigger. */
@@ -42,6 +41,7 @@ const OWN_WIDTH: Record<string, { lines: number; why: string }> = {
   'components/Shared/SidebarUpdateBanner.tsx': { lines: 1, why: 'a hint beside its button' },
   'components/Shared/Toast.tsx': { lines: 1, why: 'a passing notice' },
   'components/Shared/TabSheetBody.tsx': { lines: 2, why: 'as wide as the tab it continues, between 288 and 460' },
+  'components/Shared/FieldOver.tsx': { lines: 1, why: 'the field of the new tab over the page: as wide as in its tab' },
   'components/Shared/TooltipDelegate.tsx': { lines: 1, why: 'the same tooltip' },
   'components/Project/ProjectSidebar.tsx': { lines: 1, why: "the project's column, as a drawer" },
   'components/Project/GitChanges.tsx': { lines: 3, why: 'DEBT: branches and history, moved to `Menu` by #5291' },

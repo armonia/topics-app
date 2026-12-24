@@ -29,7 +29,8 @@
  */
 import { useCallback, useEffect } from 'react';
 import type { Pane, PaneGroup } from '../../../types';
-import { createPaneId } from '../../../state/pane/adapters';
+import { createPaneId, getProjectPathFromPaneId } from '../../../state/pane/adapters';
+import { takeFileForProject } from '../../../lib/newTabLaunch';
 import { basename } from '../../../lib/path-utils';
 import { shouldHandleOpenFile, shouldHandleOpenDiff } from '../fileOpenScope';
 import { openFileRequest, planOpenPane } from './paneOpenPlan';
@@ -159,6 +160,19 @@ export function useProjectFileOpen({
     window.addEventListener('open-file', handler);
     return () => window.removeEventListener('open-file', handler);
   }, [openFile, wrapperPaneId, focusedPanelIdRef]);
+
+  // A file asked of this window from another one (NEWTAB-ARC-05): already
+  // waiting when the window mounts, or announced while it is open.
+  useEffect(() => {
+    const take = () => {
+      const projectPath = getProjectPathFromPaneId(wrapperPaneId);
+      const path = projectPath ? takeFileForProject(projectPath) : undefined;
+      if (path) openFile(path);
+    };
+    take();
+    window.addEventListener('topics:project-file-waiting', take);
+    return () => window.removeEventListener('topics:project-file-waiting', take);
+  }, [openFile, wrapperPaneId]);
 
   useEffect(() => {
     const handler = (e: Event) => {

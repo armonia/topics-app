@@ -8,3 +8,6 @@ visual-phone/home-square.png
 visual-phone/home.png
 visual-phone/settings-calendar.png
 visual-phone/settings-tools.png
+visual-phone/chat.png
+visual-phone/settings-plan.png
+visual-phone/search.png

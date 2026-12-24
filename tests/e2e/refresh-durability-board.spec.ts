@@ -94,8 +94,8 @@ async function seedTask(
 /** La Board GENERALE dal «+» della barra standalone: la chiave dei filtri e'
  *  `board:filters-all`, e la board vede le card di ogni progetto. */
 async function openGeneralBoard(page: Page) {
-  await page.getByTestId("pane-add-menu-trigger").first().click();
-  await page.getByTestId("pane-add-menu-board").click();
+  await page.getByTestId("new-tab-button").first().click();
+  await page.getByTestId("new-tab-create-board").click();
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15000 });
 }
 

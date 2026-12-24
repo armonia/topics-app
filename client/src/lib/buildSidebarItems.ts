@@ -6,6 +6,7 @@ import { attentionOf, type AttentionRows } from '../state/attention';
 import { projectAttentionChildren } from '../state/attentionRollups';
 import { terminalSubject, topicSubject } from '../../../shared/attention';
 import { tryHostname } from './path-utils';
+import { NEW_TAB_LABEL } from './browserTabLabel';
 import { getProjectLabel } from './projectLabel';
 import { agentTerminalIds, agentTopicIds, holdsProjectRow, isAgentPath } from './agentSessions';
 import type { ClosedTabRecord } from '../state/pane/adapters/closedTabRecord';
@@ -158,13 +159,14 @@ function terminalLastActivity(ts: TerminalSessionInfo, sessionLastActivityById: 
  */
 const STRAY_VIEW_TYPES = new Set(['file', 'files', 'git', 'kanban', 'dashboard', 'process-log']);
 
-function readProjectPaneEntries(projectPath: string): { ids: string[]; browserTitles: Map<string, string> } {
+function readProjectPaneEntries(projectPath: string): { ids: string[]; browserTitles: Map<string, string>; browserUrls: Map<string, string> } {
   const browserTitles = new Map<string, string>();
+  const browserUrls = new Map<string, string>();
   try {
     const raw = localStorage.getItem(projectPanesLocalKey(projectPath));
-    if (!raw) return { ids: [], browserTitles };
+    if (!raw) return { ids: [], browserTitles, browserUrls };
     const parsed = JSON.parse(raw) as {
-      nonChatPanes?: { id: string; title?: string }[];
+      nonChatPanes?: { id: string; title?: string; url?: string }[];
       openChatTopicIds?: string[];
     };
     const ids: string[] = [];
@@ -180,6 +182,7 @@ function readProjectPaneEntries(projectPath: string): { ids: string[]; browserTi
         if (p.id.startsWith('browser:') && typeof p.title === 'string' && p.title.trim()) {
           browserTitles.set(p.id, p.title.trim());
         }
+        if (p.id.startsWith('browser:') && typeof p.url === 'string' && p.url) browserUrls.set(p.id, p.url);
       }
     }
     if (Array.isArray(parsed.openChatTopicIds)) {
@@ -187,9 +190,9 @@ function readProjectPaneEntries(projectPath: string): { ids: string[]; browserTi
         if (typeof tid === 'string') ids.push(`chat:${tid}`);
       }
     }
-    return { ids, browserTitles };
+    return { ids, browserTitles, browserUrls };
   } catch {
-    return { ids: [], browserTitles };
+    return { ids: [], browserTitles, browserUrls };
   }
 }
 
@@ -226,6 +229,9 @@ interface BuildSidebarItemsOpts {
    *  unchanged doesn't repaint the tree. Covers top-level panes; project-internal
    *  ones are lifted from localStorage inside the builder. */
   paneTitleById?: Map<string, string>;
+  /** The address of those panes, for the ones without a title: a page the server
+   *  does not know is still called by where it is, as its tab is. */
+  paneUrlById?: Map<string, string>;
   /** Durable origin for pinned browser paneIds whose tab is CLOSED, keyed by
    *  pane id (`browser:<ctx>`). Resolved by the caller from browserOriginStore
    *  ∪ closedStack (`resolvePinnedBrowserOrigin`). A project-inner browser is
@@ -342,7 +348,7 @@ function sidebarTopicIndex(allTopics: Record<string, Topic>, worktreeRoots: Read
 
 export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
   const { liveTopics, index: topicIndex } = sidebarTopicIndex(opts.topics, opts.worktreeRoots ?? NO_WORKTREE_ROOTS);
-  const { workspaceProjects = [], terminalSessions: allTerminals = [], browserContexts = [], showArchived, openPanels = [], projectOpenPanes = {}, attention = new Map(), pinnedIds = new Set<string>(), detachedTopicIds = new Map<string, { windowId: string; windowLabel?: string }>(), paneTitleById = new Map<string, string>(), browserOriginById = new Map<string, BrowserOrigin>(), sessionLastActivityById = new Map<string, number>() } = opts;
+  const { workspaceProjects = [], terminalSessions: allTerminals = [], browserContexts = [], showArchived, openPanels = [], projectOpenPanes = {}, attention = new Map(), pinnedIds = new Set<string>(), detachedTopicIds = new Map<string, { windowId: string; windowLabel?: string }>(), paneTitleById = new Map<string, string>(), paneUrlById = new Map<string, string>(), browserOriginById = new Map<string, BrowserOrigin>(), sessionLastActivityById = new Map<string, number>() } = opts;
   // Their terminal sub-agents go with them: here they would have no parent row.
   const agentTerms = agentTopicIds(opts.topics).size === 0 ? null : agentTerminalIds(opts.topics, allTerminals);
   const terminalSessions = agentTerms?.size ? allTerminals.filter((t) => !agentTerms.has(t.id)) : allTerminals;
@@ -362,6 +368,7 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
   // Project-internal browser titles, filled from each project's localStorage as
   // the loop visits it (populated before buildBrowserItem runs for that project).
   const projectBrowserTitles = new Map<string, string>();
+  const projectBrowserUrls = new Map<string, string>();
   // `tabAperta`: la pane di questo browser è aperta ADESSO? I chiamanti lo
   // sanno per costruzione (chi arriva da `internalPaneIds` sì, chi arriva dai
   // fissati a tab chiusa no); il top-level lo chiede a `openPanelSet`. Serve
@@ -379,16 +386,18 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
     const closedRecord = projectPath ? undefined : closedById.get(paneId);
     // Resolution order: persisted page title (store for top-level panes, else the
     // project-localStorage lift) → durable origin title → server context title →
-    // hostname → "Browser". The persisted title is what the tab bar shows, so
+    // hostname → the new tab's name. The persisted title is what the tab bar shows, so
     // leading with it keeps the sidebar row and the tab in sync for native panes
     // the server can't title.
     const persistedTitle = paneTitleById.get(paneId) || projectBrowserTitles.get(paneId) || origin?.title || closedRecord?.pane.title || '';
-    const url = bc?.url || origin?.url || closedRecord?.pane.url || '';
-    const hostname = url && url !== 'about:blank' ? tryHostname(url) : '';
+    // The server's «about:blank» is a page it has not followed yet, not an address.
+    const url = [bc?.url, paneUrlById.get(paneId), projectBrowserUrls.get(paneId), origin?.url, closedRecord?.pane.url]
+      .find((u) => u && u !== 'about:blank') || '';
+    const hostname = tryHostname(url) || url;
     return {
       id: paneId,
       type: 'browser',
-      name: persistedTitle || bc?.title || hostname || 'Browser',
+      name: persistedTitle || bc?.title || hostname || NEW_TAB_LABEL,
       icon: 'globe',
       lastActivity: bc?.lastActivity || 0,
       // A browser pane has no attention subject: nothing lights it, on the
@@ -616,8 +625,9 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
     // Collect the set of pane IDs open inside this project's ProjectWindow
     // Merge callback data (live) with persisted localStorage (for initial load)
     const callbackPanes = projectOpenPanes[pp] || [];
-    const { ids: persistedPanes, browserTitles: persistedBrowserTitles } = readProjectPaneEntries(pp);
+    const { ids: persistedPanes, browserTitles: persistedBrowserTitles, browserUrls: persistedBrowserUrls } = readProjectPaneEntries(pp);
     for (const [pid, title] of persistedBrowserTitles) projectBrowserTitles.set(pid, title);
+    for (const [pid, address] of persistedBrowserUrls) projectBrowserUrls.set(pid, address);
     const internalPaneIds = new Set([...callbackPanes, ...persistedPanes]);
 
     // Project pane open as a top-level tab?

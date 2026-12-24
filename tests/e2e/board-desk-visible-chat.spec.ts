@@ -63,7 +63,7 @@ async function openDrawer(page: Page, request: APIRequestContext, taskId: string
   if ((await section.count()) > 0 && (await section.getAttribute('aria-expanded')) === 'false') await section.click();
   await projectRow(page, /e2e-desk-visible-chat/).click();
   await expect(page.getByTestId('project-window')).toBeVisible({ timeout: 10_000 });
-  const item = await openAddMenuItem(page, 'pane-add-menu-kanban');
+  const item = await openAddMenuItem(page, 'new-tab-create-kanban');
   await item.click();
   await expect(page.getByTestId('kanban-board')).toBeVisible({ timeout: 10_000 });
   if (status === 'in_progress') await request.post(`/api/test/tasks/${taskId}/dispatch-state`, { data: { state: 'working' } });

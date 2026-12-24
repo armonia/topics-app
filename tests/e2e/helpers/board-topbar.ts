@@ -166,8 +166,8 @@ export async function openProjectBoard(page: Page) {
  * zero at 1440 - which is the fallback, and that is what TOPBAR-07 measures.
  */
 export async function openGlobalBoard(page: Page) {
-  await page.getByTestId("pane-add-menu-trigger").first().click();
-  await page.getByTestId("pane-add-menu-board").click();
+  await page.getByTestId("new-tab-button").first().click();
+  await page.getByTestId("new-tab-create-board").click();
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15000 });
   await expect(page.getByTestId("filter-project-chip")).toBeVisible({ timeout: 10000 });
 }

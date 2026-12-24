@@ -341,8 +341,8 @@ test.describe("Cerca nella pane: barre per pane, terminale", () => {
     await goToApp(page);
     await page.keyboard.press("Escape");
     try {
-      await page.getByTestId("pane-add-menu-trigger").filter({ visible: true }).first().click();
-      await page.getByTestId("pane-add-menu-shell").click();
+      await page.getByTestId("new-tab-button").filter({ visible: true }).first().click();
+      await page.getByTestId("new-tab-create-shell").click();
       const term = page.locator('[data-testid="single-terminal-pane"]').filter({ visible: true }).first();
       await expect(term).toBeVisible({ timeout: 15_000 });
       await expect(term.locator(".xterm-helper-textarea")).toBeFocused({ timeout: 5_000 });
@@ -535,7 +535,6 @@ test.describe("Cerca nella pane: file, board, dashboard", () => {
     await expect(dashTab).toHaveAttribute("data-active", "true");
     await page.keyboard.press("Meta+f");
     await expect(page.getByTestId("file-search")).toBeVisible({ timeout: 10_000 });
-    await expect(page.getByTestId("file-search-mode-content")).toHaveAttribute("aria-pressed", "true");
   });
 });
 

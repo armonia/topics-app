@@ -85,7 +85,7 @@ test.describe("Command Palette, opening and typing", () => {
 
     await goToApp(page);
     await commandPalettePage.search(name);
-    await expect(commandPalettePage.overlay.getByRole("option", { name: new RegExp(name) })).toBeVisible();
+    await expect(commandPalettePage.overlay.locator('[data-kind="chat"]').filter({ hasText: name })).toBeVisible();
     await page.keyboard.press("Enter");
     await expect(page.locator(`[data-pane-shell="${cold.id}"] [data-testid="chat-message"]`).filter({ hasText: "PAL-COLD-END" })).toBeVisible({ timeout: 20_000 });
 
@@ -142,20 +142,21 @@ test.describe("Command Palette, opening and typing", () => {
       const b = (box ?? document.documentElement).getBoundingClientRect();
       return r.top >= b.top - 1 && r.bottom <= b.bottom + 1;
     });
-    for (let i = 0; i < 20; i++) await page.keyboard.press("ArrowDown");
-    await expect(selected).toHaveAttribute("data-cmd-idx", "20");
+    const selectedAt = () => commandPalettePage.overlay.getByRole("option").evaluateAll((els) => els.findIndex((el) => el.getAttribute("aria-selected") === "true"));
+    for (let i = 0; i < 21; i++) await page.keyboard.press("ArrowDown");
+    await expect.poll(selectedAt).toBe(21);
     expect(await inView(), "after 20 x ArrowDown the selected row is in view").toBe(true);
 
     // Back on the first row, the results scrolled down by the trackpad (the
     // pointer has not moved, so it takes no selection), then one keystroke:
     // the selection is the first row, and the first row is on screen.
-    for (let i = 0; i < 20; i++) await page.keyboard.press("ArrowUp");
-    await expect(selected).toHaveAttribute("data-cmd-idx", "0");
-    await commandPalettePage.overlay.locator('section[role="listbox"]').evaluate((el) => { el.scrollTop = el.scrollHeight; });
+    for (let i = 0; i < 21; i++) await page.keyboard.press("ArrowUp");
+    await expect.poll(selectedAt).toBe(0);
+    await commandPalettePage.overlay.getByTestId("browser-new-tab").evaluate((el) => { el.scrollTop = el.scrollHeight; });
     expect(await inView(), "scrolled down, the first row is out of view").toBe(false);
     await page.keyboard.type("-");
     await expect(commandPalettePage.searchInput).toHaveValue(`${prefix}-`);
-    await expect(selected).toHaveAttribute("data-cmd-idx", "0");
+    await expect.poll(selectedAt).toBe(0);
     await expect.poll(inView, { message: "after a keystroke the selected first row is in view" }).toBe(true);
   });
 
@@ -227,11 +228,11 @@ test.describe("Command Palette, opening and typing", () => {
       await expect(commandPalettePage.overlay.locator("[data-spinner]"), "the message search is over").toHaveCount(0);
       // A phone marks no row as selected (MOBILE-CHROME-13): the row a tap or ↵
       // would reach first is the one at index 0, so that is the anchor read.
-      const first = commandPalettePage.overlay.locator('[role="option"][data-cmd-idx="0"]');
+      const first = commandPalettePage.overlay.getByRole("option").first();
       await expect(first).toBeAttached();
       const chosen = (await first.textContent()) ?? "";
       // The phone's list is one scroller holding both columns.
-      const list = first.locator("xpath=ancestor::*[contains(@class,'overflow-y-auto')][1]");
+      const list = commandPalettePage.overlay.getByTestId("browser-new-tab");
       const bottom = await list.evaluate((el) => { el.scrollTop = el.scrollHeight; return el.scrollTop; });
       expect(bottom, "the results are long enough to scroll").toBeGreaterThan(200);
       // What moved the list, if it moves: the scrolls and the list's DOM changes, in order.

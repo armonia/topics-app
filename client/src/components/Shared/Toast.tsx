@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useMemo, createContext, useContext } from 'react';
 import { createPortal } from 'react-dom';
+import { setAppToast } from '../../state/appToast';
 import { useT } from '../../hooks/useT';
 import { Check, X, AlertTriangle, Info } from 'lucide-react';
 import { Z_NOTICE } from '../../lib/popoverStyles';
@@ -47,7 +48,7 @@ interface Toast {
  * mittenti non si ri-renderizzano più per colpa di un toast altrui), e la lista
  * viaggia su `ToastStateContext`, che ha un solo consumatore, l'outlet.
  */
-interface ToastApi {
+export interface ToastApi {
   toast: (type: ToastType, message: string, duration?: number, action?: ToastAction) => void;
   success: (message: string, duration?: number, action?: ToastAction) => void;
   error: (message: string, duration?: number, action?: ToastAction) => void;
@@ -185,6 +186,11 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     removeToast,
     registerOutlet,
   }), [addToast, removeToast, registerOutlet]);
+
+  useEffect(() => {
+    setAppToast(api);
+    return () => setAppToast(null);
+  }, [api]);
 
   const state = useMemo<ToastState>(() => ({ toasts, scopedOutletCount }), [toasts, scopedOutletCount]);
 

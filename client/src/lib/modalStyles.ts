@@ -45,7 +45,7 @@ export const MODAL_OVERLAY =
 
 /**
  * Standalone backdrop layer, for modals that render the dimming div separately
- * from the flex container (e.g. CommandPalette, NewTopicModal, TopicSettingsModal).
+ * from the flex container (e.g. FieldOver, NewTopicModal, TopicSettingsModal).
  */
 export const MODAL_BACKDROP = 'fixed inset-0 bg-black/30 dark:bg-black/50 backdrop-blur-sm modal-backdrop-enter';
 
