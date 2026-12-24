@@ -281,6 +281,9 @@ describe("KANBAN-RECON-03: where the approval is a person's, no agent approves",
     for (const headers of agents()) {
       expect((await approve(id, headers))!.status).toBe(403);
       expect((await rawCall(router, "POST", `/api/boards/pX/tasks/${id}/review`, { decision: "approve" }, headers))!.status).toBe(403);
+      for (const comment of ["Landa su main", "Landa e pubblica"]) {
+        expect((await rawCall(router, "POST", `/api/boards/pX/tasks/${id}/review`, { decision: "reject", comment }, headers))!.status).toBe(403);
+      }
       expect((await rawCall(router, "POST", `/api/boards/pX/tasks/${id}/land`, {}, headers))!.status).toBe(403);
       expect((await rawCall(router, "PATCH", `/api/boards/pX/tasks/${id}`, { status: "done" }, headers))!.status).toBe(403);
       expect((await rawCall(router, "POST", `/api/boards/pX/tasks/${id}/comments`, { content: "Landa su main" }, headers))!.status).toBe(403);

@@ -723,7 +723,9 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
       const archived = refuseArchived(svc.get(bReview.taskId, { projectId: bReview.projectId }), json);
       if (archived) return archived;
       // A card a person took is not sent back by an agent either: nothing automatic touches it.
-      if (decision === "approve" || isHeld(ctx.db, bReview.taskId)) {
+      // The land and publish labels merge under any decision, a "reject" included.
+      const saysLand = isLandActionLabel(body?.comment) || isPublishActionLabel(body?.comment);
+      if (decision === "approve" || saysLand || isHeld(ctx.db, bReview.taskId)) {
         const refused = personsApproval(req, bReview.taskId);
         if (refused) return refused;
       }
