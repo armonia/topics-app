@@ -36,8 +36,8 @@ const loadMobileIdentityMenuItems = async () => {
 
 export const MobileIdentityMenuItems = lazyWarm(loadMobileIdentityMenuItems, (m) => m.MobileIdentityMenuItems);
 
-// The state rows at the foot of the same sheet: on the desktop they already
-// travel with the user card's menu.
+// The state block at the foot of the same sheet: with its Performance level it
+// was the last piece of this menu in the eager entry.
 const loadSidebarSystemMenu = async () => {
   const { SidebarSystemMenu: Body } = await import('./SidebarSystemMenu');
   return { SidebarSystemMenu: Body };

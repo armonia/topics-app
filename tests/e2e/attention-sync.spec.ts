@@ -24,13 +24,14 @@ import { installSlowTurnCli } from "./helpers/fake-claude-cli";
 import { recordAttentionFrames, runChatTurn, setAwake, stubBannersAndWindow, type AttentionFrames } from "./helpers/attention";
 import { E2E_BASE } from "./helpers/test-server";
 import { topicSubject } from "../../shared/attention";
+import { recordVideoIfAllowed } from "./helpers/recording";
 
 hermetic(test);
 
 /** A window's video, when the run films (`E2E_VIDEO=1`): one file per context, final once it closes. */
 function videoOptions(): { recordVideo?: { dir: string; size: { width: number; height: number } } } {
   if (process.env.E2E_VIDEO !== "1") return {};
-  return { recordVideo: { dir: test.info().outputPath("windows"), size: { width: 1280, height: 800 } } };
+  return { ...recordVideoIfAllowed({ dir: test.info().outputPath("windows"), size: { width: 1280, height: 800 } }) };
 }
 
 async function openWindow(browser: Browser): Promise<{ ctx: BrowserContext; page: Page }> {

@@ -19,9 +19,10 @@ import { goToApp, openTopic } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { seedMessage } from "./helpers/seed-messages";
 import { interceptWebSocket } from "./helpers/ws-helpers";
+import { videoIfAllowed } from "./helpers/recording";
 
 hermetic(test);
-test.use({ serviceWorkers: "block", viewport: { width: 784, height: 700 }, video: { mode: "on", size: { width: 784, height: 700 } } });
+test.use({ serviceWorkers: "block", viewport: { width: 784, height: 700 }, video: videoIfAllowed({ mode: "on", size: { width: 784, height: 700 } }) });
 
 type Sample = { top: number; h: number; bottom: number; anchor: number | null };
 

@@ -6,7 +6,8 @@ import type { useSidebarState } from '../hooks/useSidebarState';
 import { SheetGrabber } from '../components/Shared/SheetGrabber';
 import { MobileIdentityMenuItems, SidebarSystemMenu, TopicsMenuItems } from '../components/Sidebar/topicsMenuItemsLazy';
 import { TopicsBackRow, TopicsEntryRow } from '../components/Sidebar/UserMenuTopicsNav';
-import { MOBILE_SHEET_MAX_H, POPOVER_SURFACE, POPOVER_MARGIN, POPOVER_SHEET, Z_POPOVER, Z_POPOVER_SCRIM } from '../lib/popoverStyles';
+import { MOBILE_SHEET_MAX_H, POPOVER_SURFACE, POPOVER_MARGIN, POPOVER_SHEET, Z_POPOVER, Z_POPOVER_SCRIM, menuWidthCss } from '../lib/popoverStyles';
+import { LevelFrame } from '../components/Shared/LevelFrame';
 import type { TopicsMenuState } from './useTopicsMenu';
 
 interface TopicsMenuPortalProps {
@@ -61,7 +62,7 @@ export function TopicsMenuPortal({
               // Under 768px this is THE phone's menu: the account lives here too,
               // so it must reach the thumb.
               ? `fixed bottom-0 left-0 right-0 ${POPOVER_SHEET} overflow-y-auto overscroll-contain`
-              : `${POPOVER_SURFACE} min-w-50 overflow-y-auto overscroll-contain`
+              : `${POPOVER_SURFACE} overflow-y-auto overscroll-contain`
           }
           style={
             isMobile
@@ -72,6 +73,7 @@ export function TopicsMenuPortal({
                 }
               : {
                   position: 'fixed',
+                  width: menuWidthCss('list'),
                   top: topicsMenuPos.top,
                   left: Math.max(POPOVER_MARGIN, topicsMenuPos.left),
                   maxHeight: `calc(100vh - ${topicsMenuPos.top + POPOVER_MARGIN}px)`,
@@ -83,6 +85,7 @@ export function TopicsMenuPortal({
           {/* A question asked in here (a form's «remove?», «sign out?») is part
               of the menu: the dialog leaves it open (`useConfirm`). */}
           <ConfirmInsidePopoverContext.Provider value={true}>
+          <LevelFrame width="list">
           {/* WHO YOU ARE, at the top, as on the desktop card: the account, the
               people, the groups and the devices are the same component in
               both hosts (USERMENU-09). Before, the phone reached sign-in,
@@ -154,6 +157,7 @@ export function TopicsMenuPortal({
               </Suspense>
             </>
           )}
+          </LevelFrame>
           </ConfirmInsidePopoverContext.Provider>
         </div>
         </>,

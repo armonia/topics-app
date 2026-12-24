@@ -159,6 +159,7 @@ describe("la forma della richiesta", () => {
     };
     const bare = (msgs: unknown) => JSON.parse(JSON.stringify(msgs, (k, v) => (k === "cache_control" ? undefined : v)));
 
+    /** @covers CHAT-LANG-REMIND-01 */
     test("chiude il messaggio della persona e ogni giro di risultati", async () => {
       const { sent } = await turn({ reminder: R }, readRound, healthyRound);
       expect(lastBlock(sent[0]!).text).toBe(R);
