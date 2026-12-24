@@ -1,0 +1,12 @@
+/home/user/topics-app/native/server-prompt/target/debug/deps/gix_parallel-c0e1d461376d3636.d: /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-parallel-0.50.2/src/lib.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-parallel-0.50.2/src/threading.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-parallel-0.50.2/src/serial.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-parallel-0.50.2/src/in_order.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-parallel-0.50.2/src/eager_iter.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-parallel-0.50.2/src/reduce.rs
+
+/home/user/topics-app/native/server-prompt/target/debug/deps/libgix_parallel-c0e1d461376d3636.rlib: /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-parallel-0.50.2/src/lib.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-parallel-0.50.2/src/threading.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-parallel-0.50.2/src/serial.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-parallel-0.50.2/src/in_order.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-parallel-0.50.2/src/eager_iter.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-parallel-0.50.2/src/reduce.rs
+
+/home/user/topics-app/native/server-prompt/target/debug/deps/libgix_parallel-c0e1d461376d3636.rmeta: /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-parallel-0.50.2/src/lib.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-parallel-0.50.2/src/threading.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-parallel-0.50.2/src/serial.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-parallel-0.50.2/src/in_order.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-parallel-0.50.2/src/eager_iter.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-parallel-0.50.2/src/reduce.rs
+
+/root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-parallel-0.50.2/src/lib.rs:
+/root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-parallel-0.50.2/src/threading.rs:
+/root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-parallel-0.50.2/src/serial.rs:
+/root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-parallel-0.50.2/src/in_order.rs:
+/root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-parallel-0.50.2/src/eager_iter.rs:
+/root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-parallel-0.50.2/src/reduce.rs:

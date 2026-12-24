@@ -1,0 +1,11 @@
+/home/user/topics-app/native/server-prompt/target/debug/deps/gix_transport-99dd0c26926695f5.d: /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-transport-0.61.0/src/lib.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-transport-0.61.0/src/client/mod.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-transport-0.61.0/src/client/traits.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-transport-0.61.0/src/client/capabilities.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-transport-0.61.0/src/client/non_io_types.rs
+
+/home/user/topics-app/native/server-prompt/target/debug/deps/libgix_transport-99dd0c26926695f5.rlib: /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-transport-0.61.0/src/lib.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-transport-0.61.0/src/client/mod.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-transport-0.61.0/src/client/traits.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-transport-0.61.0/src/client/capabilities.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-transport-0.61.0/src/client/non_io_types.rs
+
+/home/user/topics-app/native/server-prompt/target/debug/deps/libgix_transport-99dd0c26926695f5.rmeta: /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-transport-0.61.0/src/lib.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-transport-0.61.0/src/client/mod.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-transport-0.61.0/src/client/traits.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-transport-0.61.0/src/client/capabilities.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-transport-0.61.0/src/client/non_io_types.rs
+
+/root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-transport-0.61.0/src/lib.rs:
+/root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-transport-0.61.0/src/client/mod.rs:
+/root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-transport-0.61.0/src/client/traits.rs:
+/root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-transport-0.61.0/src/client/capabilities.rs:
+/root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-transport-0.61.0/src/client/non_io_types.rs:
