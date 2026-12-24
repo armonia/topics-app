@@ -11,7 +11,7 @@ import clsx from 'clsx';
 
 const KNOB = 16;
 
-export function Slider({ value, min, max, step = 1, onChange, label, valueText, disabled, title, className }: {
+export function Slider({ value, min, max, step = 1, onChange, label, valueText, disabled, title, className, bare }: {
   value: number;
   min: number;
   max: number;
@@ -24,6 +24,8 @@ export function Slider({ value, min, max, step = 1, onChange, label, valueText, 
   disabled?: boolean;
   title?: string;
   className?: string;
+  /** Only the handling, with no rail and no knob: the caller draws the value, and the rail runs edge to edge. */
+  bare?: boolean;
 }) {
   const span = max - min;
   const ratio = span > 0 ? Math.min(1, Math.max(0, (value - min) / span)) : 0;
@@ -37,9 +39,10 @@ export function Slider({ value, min, max, step = 1, onChange, label, valueText, 
 
   const fromPointer = (e: PointerEvent<HTMLDivElement>) => {
     const box = e.currentTarget.getBoundingClientRect();
-    const travel = box.width - KNOB;
+    const knob = bare ? 0 : KNOB;
+    const travel = box.width - knob;
     if (travel <= 0) return;
-    const at = Math.min(1, Math.max(0, (e.clientX - box.left - KNOB / 2) / travel));
+    const at = Math.min(1, Math.max(0, (e.clientX - box.left - knob / 2) / travel));
     set(min + at * span);
   };
 
@@ -85,17 +88,21 @@ export function Slider({ value, min, max, step = 1, onChange, label, valueText, 
         className,
       )}
     >
-      <span aria-hidden="true" className="relative block h-1.5 w-full rounded-full bg-[rgba(120,120,128,0.28)]">
-        <span
-          className="absolute inset-y-0 left-0 rounded-full bg-primary"
-          style={{ width: `calc((100% - ${KNOB}px) * ${ratio} + ${KNOB / 2}px)` }}
-        />
-      </span>
-      <span
-        aria-hidden="true"
-        className="pointer-events-none absolute top-1/2 h-4 w-4 -translate-y-1/2 rounded-full border-2 border-white bg-primary shadow-[0_1px_3px_rgba(0,0,0,0.2)] group-focus-visible:ring-2 group-focus-visible:ring-primary/60 dark:border-[var(--border-input)]"
-        style={{ left: `calc((100% - ${KNOB}px) * ${ratio})` }}
-      />
+      {!bare && (
+        <>
+          <span aria-hidden="true" className="relative block h-1.5 w-full rounded-full bg-[rgba(120,120,128,0.28)]">
+            <span
+              className="absolute inset-y-0 left-0 rounded-full bg-primary"
+              style={{ width: `calc((100% - ${KNOB}px) * ${ratio} + ${KNOB / 2}px)` }}
+            />
+          </span>
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute top-1/2 h-4 w-4 -translate-y-1/2 rounded-full border-2 border-white bg-primary shadow-[0_1px_3px_rgba(0,0,0,0.2)] group-focus-visible:ring-2 group-focus-visible:ring-primary/60 dark:border-[var(--border-input)]"
+            style={{ left: `calc((100% - ${KNOB}px) * ${ratio})` }}
+          />
+        </>
+      )}
     </div>
   );
 }

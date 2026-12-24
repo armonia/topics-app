@@ -9,6 +9,7 @@ import { isDesktop } from '../../lib/shell';
 import { fetchOutputLanguage, pushOutputLanguage, failedLocales, subscribeCatalogues, type LocalePreference } from '../../lib/i18n';
 import { useProvidersSnapshot } from '../../hooks/useProvidersSnapshot';
 import { shortcut } from '../../lib/shortcutLabel';
+import { WIDTH_FULL, WIDTH_MAX, WIDTH_MIN, WIDTH_STEP, stepToWidth, widthToStep } from '../../lib/chatWidth';
 import { useT } from '@/hooks/useT';
 import { Segmented } from '../Shared/Segmented';
 import { Stepper } from '../Shared/Stepper';
@@ -27,25 +28,6 @@ const LANGUAGE_OPTIONS: ReadonlyArray<SelectOption<LocalePreference>> = [
 ];
 
 const FONT_RANGE = { min: 12, max: 18, step: 1 };
-
-/**
- * The chat width as a stepper: 600 to 1300 px in steps of 20, and one step
- * past the widest is «Full» (stored as `0`, no ceiling). Full is the widest a
- * column can be, so it sits at the top end, where «+» leads.
- */
-const WIDTH_MIN = 600;
-const WIDTH_MAX = 1300;
-const WIDTH_STEP = 20;
-const WIDTH_FULL = WIDTH_MAX + WIDTH_STEP;
-
-function widthToStep(chatMaxWidth: number): number {
-  if (chatMaxWidth <= 0) return WIDTH_FULL;
-  return Math.min(WIDTH_MAX, Math.max(WIDTH_MIN, chatMaxWidth));
-}
-
-function stepToWidth(step: number): number {
-  return step > WIDTH_MAX ? 0 : step;
-}
 
 export function AppearanceLevelBody({ preferences, isMobile, onClose }: {
   preferences: MenuPreferences;
@@ -149,7 +131,7 @@ export function AppearanceLevelBody({ preferences, isMobile, onClose }: {
  * when the server answered and has nothing, so it never overwrites a choice
  * made later in another window.
  */
-function LanguageRow({ value, onChange }: {
+export function LanguageRow({ value, onChange }: {
   value: LocalePreference;
   onChange: (v: LocalePreference) => void;
 }) {
@@ -183,6 +165,7 @@ function LanguageRow({ value, onChange }: {
   return (
     <PreferenceRow
       label={tr('appearance.language')}
+      setting="language"
       hint={
         <>
           <span data-testid="settings-language-support" className={support.tone}>{tr(support.key, support.params)}</span>

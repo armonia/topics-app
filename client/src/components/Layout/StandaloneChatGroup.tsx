@@ -14,7 +14,7 @@ import { ChatPanel } from './ChatPanel';
 import { TopicColorDot } from '../Shared/TopicColorDot';
 import { LazyPane } from './LazyPane';
 import { lazyWarm } from '../../lib/lazyWarm';
-import { loadBoard, loadBrowser, loadAutomations, loadAgents, loadSystem, loadAccountQuotas, loadFeatures, loadDashboard, loadMachineProcesses, loadProfile, loadTerminal } from '../../state/pane/panePreload';
+import { loadBoard, loadBrowser, loadAutomations, loadAgents, loadSystem, loadAccountQuotas, loadFeatures, loadDashboard, loadMachineProcesses, loadProfile, loadSettings, loadTerminal } from '../../state/pane/panePreload';
 import { SidebarToggleButton } from '../Shared/SidebarToggleButton';
 import { AutomationsPhoneBell, AutomationsPhoneGlyph } from '../Sidebar/AutomationsRow';
 import { DND_TYPES, STANDALONE_SCOPE, dragMatchesScope } from '../../lib/dndTypes';
@@ -95,6 +95,7 @@ const AccountQuotasPane = lazyWarm(loadAccountQuotas, (m) => m.AccountQuotasPane
 const AutomationsPane = lazyWarm(loadAutomations, (m) => m.AutomationsPane);
 const AgentsPane = lazyWarm(loadAgents, (m) => m.AgentsPane);
 const SystemPane = lazyWarm(loadSystem, (m) => m.SystemPane);
+const SettingsPane = lazyWarm(loadSettings, (m) => m.SettingsPane);
 const FeaturesPane = lazyWarm(loadFeatures, (m) => m.FeaturesPane);
 
 
@@ -1045,6 +1046,7 @@ export function StandaloneChatGroup({
           {utilityType === 'automations' && <AutomationsPane />}
           {utilityType === 'agents' && <AgentsPane />}
           {utilityType === 'system-page' && <SystemPane />}
+          {utilityType === 'settings' && <SettingsPane />}
           {utilityType === 'features' && <FeaturesPane />}
         </LazyPane>
       );

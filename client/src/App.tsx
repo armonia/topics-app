@@ -3,6 +3,8 @@ import { useGlobalBoard } from './hooks/useGlobalBoard';
 import { useWorktrees } from './hooks/useWorktrees';
 import { useTaskTopicIndex } from './hooks/useTaskTopicIndex';
 import { useMenuPreferences } from './hooks/useUserMenuHost';
+import { useSettingsPageHost } from './hooks/useSettingsPageHost';
+import { SettingsPageContext } from './components/SettingsPage/settingsPageContext';
 import { SidebarToggleButton } from './components/Shared/SidebarToggleButton';
 import { TooltipDelegate } from './components/Shared/TooltipDelegate';
 import type { PaneType } from './types';
@@ -405,6 +407,7 @@ function App() {
   // declared BEFORE usePanelLifecycle so the pin predicate can feed its
   // archive-on-close guards (ref-backed, stays a stable identity).
   const sidebar = useSidebarState(onWSMessage);
+  const settingsPageState = useSettingsPageHost(menuPreferences, sidebar);
 
   // The archive is not in the boot list (1,535 of 1,554 topics on the
   // workspace this was measured on): the two surfaces that draw closed chats
@@ -694,6 +697,7 @@ function App() {
   return (
     <TopicsProvider topics={topics} terminalSessions={terminalSessions} terminalRosterAuthoritative={terminals.rosterAuthoritative} workspaceProjects={workspaceProjects} topicsPending={topicsLoading && Object.keys(topics).length === 0}>
     <UnsentContext.Provider value={unsent}>
+    <SettingsPageContext.Provider value={settingsPageState}>
     <TabNotificationProvider>
     <SplitPositionProvider>
     <ToastProvider>
@@ -1181,6 +1185,7 @@ function App() {
     </ToastProvider>
     </SplitPositionProvider>
     </TabNotificationProvider>
+    </SettingsPageContext.Provider>
     </UnsentContext.Provider>
     </TopicsProvider>
   );

@@ -697,6 +697,8 @@ export default defineConfig({
         "**/hub-off.spec.ts",
         // A project a sub-agent made stays in the column: the desktop shell is WebKit.
         "**/sidebar-subagent-project.spec.ts",
+        // Settings: radios, sliders and switches driven by keyboard, on the engine of the desktop shell.
+        "**/settings-page.spec.ts",
         // System > Memories: the page is filmed and shot on the engine the desktop app ships in.
         "**/system-memory-handoff.spec.ts",
         // The provisional chat tab of a project window: the clip of the gesture

@@ -1,0 +1,462 @@
+[
+  {
+    "component": "client/src/components/Accounts/AccountInsights.tsx",
+    "widths": {
+      "375": "agents-375.jpg",
+      "768": "agents-768.jpg",
+      "1440": "agents-1440.jpg",
+      "3440": "agents-3440.jpg"
+    },
+    "reference": "design-agents-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Accounts/AccountSections.tsx",
+    "widths": {
+      "375": "agents-375.jpg",
+      "768": "agents-768.jpg",
+      "1440": "agents-1440.jpg",
+      "3440": "agents-3440.jpg"
+    },
+    "reference": "design-agents-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Automations/AutomationMarks.tsx",
+    "widths": {
+      "375": "agents-375.jpg",
+      "768": "agents-768.jpg",
+      "1440": "agents-1440.jpg",
+      "3440": "agents-3440.jpg"
+    },
+    "reference": "design-agents-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Settings/AgentRuntimeChoice.tsx",
+    "widths": {
+      "375": "agents-375.jpg",
+      "768": "agents-768.jpg",
+      "1440": "agents-1440.jpg",
+      "3440": "agents-3440.jpg"
+    },
+    "reference": "design-agents-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Settings/BehaviorToggle.tsx",
+    "widths": {
+      "375": "agents-375.jpg",
+      "768": "agents-768.jpg",
+      "1440": "agents-1440.jpg",
+      "3440": "agents-3440.jpg"
+    },
+    "reference": "design-agents-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Settings/KeepAwakeChoice.tsx",
+    "widths": {
+      "375": "agents-375.jpg",
+      "768": "agents-768.jpg",
+      "1440": "agents-1440.jpg",
+      "3440": "agents-3440.jpg"
+    },
+    "reference": "design-agents-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Settings/MediaCleanupChoice.tsx",
+    "widths": {
+      "375": "agents-375.jpg",
+      "768": "agents-768.jpg",
+      "1440": "agents-1440.jpg",
+      "3440": "agents-3440.jpg"
+    },
+    "reference": "design-agents-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Settings/ProviderDetail.tsx",
+    "widths": {
+      "375": "agents-375.jpg",
+      "768": "agents-768.jpg",
+      "1440": "agents-1440.jpg",
+      "3440": "agents-3440.jpg"
+    },
+    "reference": "design-agents-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Settings/ReadableViewChoice.tsx",
+    "widths": {
+      "375": "agents-375.jpg",
+      "768": "agents-768.jpg",
+      "1440": "agents-1440.jpg",
+      "3440": "agents-3440.jpg"
+    },
+    "reference": "design-agents-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Settings/SessionDefaultsSection.tsx",
+    "widths": {
+      "375": "agents-375.jpg",
+      "768": "agents-768.jpg",
+      "1440": "agents-1440.jpg",
+      "3440": "agents-3440.jpg"
+    },
+    "reference": "design-agents-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Settings/SettingSelect.tsx",
+    "widths": {
+      "375": "agents-375.jpg",
+      "768": "agents-768.jpg",
+      "1440": "agents-1440.jpg",
+      "3440": "agents-3440.jpg"
+    },
+    "reference": "design-agents-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Settings/ToggleRow.tsx",
+    "widths": {
+      "375": "sidebar-375.jpg",
+      "768": "sidebar-768.jpg",
+      "1440": "sidebar-1440.jpg",
+      "3440": "sidebar-3440.jpg"
+    },
+    "reference": "design-sidebar-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Settings/TurnCheckpointsChoice.tsx",
+    "widths": {
+      "375": "agents-375.jpg",
+      "768": "agents-768.jpg",
+      "1440": "agents-1440.jpg",
+      "3440": "agents-3440.jpg"
+    },
+    "reference": "design-agents-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Settings/UpdateRelaunchChoice.tsx",
+    "widths": {
+      "375": "agents-375.jpg",
+      "768": "agents-768.jpg",
+      "1440": "agents-1440.jpg",
+      "3440": "agents-3440.jpg"
+    },
+    "reference": "design-agents-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Settings/WorktreesMachines.tsx",
+    "widths": {
+      "375": "copies-375.jpg",
+      "768": "copies-768.jpg",
+      "1440": "copies-1440.jpg",
+      "3440": "copies-3440.jpg"
+    },
+    "reference": "design-agents-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Settings/WorktreesPreview.tsx",
+    "widths": {
+      "375": "copies-375.jpg",
+      "768": "copies-768.jpg",
+      "1440": "copies-1440.jpg",
+      "3440": "copies-3440.jpg"
+    },
+    "reference": "design-agents-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Settings/WorktreesSection.tsx",
+    "widths": {
+      "375": "copies-375.jpg",
+      "768": "copies-768.jpg",
+      "1440": "copies-1440.jpg",
+      "3440": "copies-3440.jpg"
+    },
+    "reference": "design-agents-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/AgentSettings.tsx",
+    "widths": {
+      "375": "agents-375.jpg",
+      "768": "agents-768.jpg",
+      "1440": "agents-1440.jpg",
+      "3440": "agents-3440.jpg"
+    },
+    "reference": "design-agents-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/AppearanceSettings.tsx",
+    "widths": {
+      "375": "appearance-375.jpg",
+      "768": "appearance-768.jpg",
+      "1440": "appearance-1440.jpg",
+      "3440": "appearance-3440.jpg"
+    },
+    "reference": "design-appearance-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/Changed.tsx",
+    "widths": {
+      "375": "appearance-375.jpg",
+      "768": "appearance-768.jpg",
+      "1440": "appearance-1440.jpg",
+      "3440": "appearance-3440.jpg"
+    },
+    "reference": "design-appearance-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/NotificationSettings.tsx",
+    "widths": {
+      "375": "notifications-375.jpg",
+      "768": "notifications-768.jpg",
+      "1440": "notifications-1440.jpg",
+      "3440": "notifications-3440.jpg"
+    },
+    "reference": "notifications-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/SettingSpot.tsx",
+    "widths": {
+      "375": "appearance-375.jpg",
+      "768": "appearance-768.jpg",
+      "1440": "appearance-1440.jpg",
+      "3440": "appearance-3440.jpg"
+    },
+    "reference": "design-appearance-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/SettingsPane.tsx",
+    "widths": {
+      "375": "appearance-375.jpg",
+      "768": "appearance-768.jpg",
+      "1440": "appearance-1440.jpg",
+      "3440": "appearance-3440.jpg"
+    },
+    "reference": "design-appearance-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/SidebarSettings.tsx",
+    "widths": {
+      "375": "sidebar-375.jpg",
+      "768": "sidebar-768.jpg",
+      "1440": "sidebar-1440.jpg",
+      "3440": "sidebar-3440.jpg"
+    },
+    "reference": "design-sidebar-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/agents/FreeModelsRow.tsx",
+    "widths": {
+      "375": "agents-375.jpg",
+      "768": "agents-768.jpg",
+      "1440": "agents-1440.jpg",
+      "3440": "agents-3440.jpg"
+    },
+    "reference": "design-agents-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/agents/ProjectLimits.tsx",
+    "widths": {
+      "375": "agents-375.jpg",
+      "768": "agents-768.jpg",
+      "1440": "agents-1440.jpg",
+      "3440": "agents-3440.jpg"
+    },
+    "reference": "design-agents-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/agents/ProviderRows.tsx",
+    "widths": {
+      "375": "agents-375.jpg",
+      "768": "agents-768.jpg",
+      "1440": "agents-1440.jpg",
+      "3440": "agents-3440.jpg"
+    },
+    "reference": "design-agents-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/agents/WorkCopies.tsx",
+    "widths": {
+      "375": "copies-375.jpg",
+      "768": "copies-768.jpg",
+      "1440": "copies-1440.jpg",
+      "3440": "copies-3440.jpg"
+    },
+    "reference": "design-agents-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/FreeUsage/FreeUsageNote.tsx",
+    "widths": {
+      "375": "agents-375.jpg",
+      "768": "agents-768.jpg",
+      "1440": "agents-1440.jpg",
+      "3440": "agents-3440.jpg"
+    },
+    "reference": "design-agents-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/ModelSelector/GroupQuota.tsx",
+    "widths": {
+      "375": "selector-375.jpg",
+      "768": "selector-768.jpg",
+      "1440": "selector-1440.jpg",
+      "3440": "selector-3440.jpg"
+    },
+    "reference": "selector-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/ModelSelector/ModelList.tsx",
+    "widths": {
+      "375": "selector-375.jpg",
+      "768": "selector-768.jpg",
+      "1440": "selector-1440.jpg",
+      "3440": "selector-3440.jpg"
+    },
+    "reference": "selector-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/QuotaBar.tsx",
+    "widths": {
+      "375": "agents-375.jpg",
+      "768": "agents-768.jpg",
+      "1440": "agents-1440.jpg",
+      "3440": "agents-3440.jpg"
+    },
+    "reference": "design-agents-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/SubmenuItem.tsx",
+    "widths": {
+      "375": "notifications-375.jpg",
+      "768": "notifications-768.jpg",
+      "1440": "notifications-1440.jpg",
+      "3440": "notifications-3440.jpg"
+    },
+    "reference": "notifications-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/AppearanceLevelBody.tsx",
+    "widths": {
+      "375": "menu-375.jpg",
+      "768": "menu-768.jpg",
+      "1440": "menu-1440.jpg",
+      "3440": "menu-3440.jpg"
+    },
+    "reference": "menu-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/NotificationsLevelBody.tsx",
+    "widths": {
+      "375": "notifications-375.jpg",
+      "768": "notifications-768.jpg",
+      "1440": "notifications-1440.jpg",
+      "3440": "notifications-3440.jpg"
+    },
+    "reference": "notifications-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/PinnedTile.tsx",
+    "widths": {
+      "375": "sidebar-375.jpg",
+      "768": "sidebar-768.jpg",
+      "1440": "sidebar-1440.jpg",
+      "3440": "sidebar-3440.jpg"
+    },
+    "reference": "design-sidebar-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/PreferenceRow.tsx",
+    "widths": {
+      "375": "appearance-375.jpg",
+      "768": "appearance-768.jpg",
+      "1440": "appearance-1440.jpg",
+      "3440": "appearance-3440.jpg"
+    },
+    "reference": "design-appearance-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/TimeZoneRow.tsx",
+    "widths": {
+      "375": "appearance-375.jpg",
+      "768": "appearance-768.jpg",
+      "1440": "appearance-1440.jpg",
+      "3440": "appearance-3440.jpg"
+    },
+    "reference": "design-appearance-1440.jpg"
+  },
+  {
+    "component": "client/src/ui/primitives/Bare.tsx",
+    "widths": {
+      "375": "appearance-375.jpg",
+      "768": "appearance-768.jpg",
+      "1440": "appearance-1440.jpg",
+      "3440": "appearance-3440.jpg"
+    },
+    "reference": "design-appearance-1440.jpg"
+  },
+  {
+    "component": "client/src/ui/primitives/Slider.tsx",
+    "widths": {
+      "375": "appearance-375.jpg",
+      "768": "appearance-768.jpg",
+      "1440": "appearance-1440.jpg",
+      "3440": "appearance-3440.jpg"
+    },
+    "reference": "design-appearance-1440.jpg"
+  },
+  {
+    "component": "client/src/ui/settings/AppPreview.tsx",
+    "widths": {
+      "375": "appearance-375.jpg",
+      "768": "appearance-768.jpg",
+      "1440": "appearance-1440.jpg",
+      "3440": "appearance-3440.jpg"
+    },
+    "reference": "design-appearance-1440.jpg"
+  },
+  {
+    "component": "client/src/ui/settings/Appearance.tsx",
+    "widths": {
+      "375": "appearance-375.jpg",
+      "768": "appearance-768.jpg",
+      "1440": "appearance-1440.jpg",
+      "3440": "appearance-3440.jpg"
+    },
+    "reference": "design-appearance-1440.jpg"
+  },
+  {
+    "component": "client/src/ui/settings/FloorBar.tsx",
+    "widths": {
+      "375": "copies-375.jpg",
+      "768": "copies-768.jpg",
+      "1440": "copies-1440.jpg",
+      "3440": "copies-3440.jpg"
+    },
+    "reference": "design-agents-1440.jpg"
+  },
+  {
+    "component": "client/src/ui/settings/ListSetting.tsx",
+    "widths": {
+      "375": "copies-375.jpg",
+      "768": "copies-768.jpg",
+      "1440": "copies-1440.jpg",
+      "3440": "copies-3440.jpg"
+    },
+    "reference": "design-agents-1440.jpg"
+  },
+  {
+    "component": "client/src/ui/settings/SettingList.tsx",
+    "widths": {
+      "375": "appearance-375.jpg",
+      "768": "appearance-768.jpg",
+      "1440": "appearance-1440.jpg",
+      "3440": "appearance-3440.jpg"
+    },
+    "reference": "design-appearance-1440.jpg"
+  },
+  {
+    "component": "client/src/ui/settings/ThresholdBar.tsx",
+    "widths": {
+      "375": "agents-375.jpg",
+      "768": "agents-768.jpg",
+      "1440": "agents-1440.jpg",
+      "3440": "agents-3440.jpg"
+    },
+    "reference": "design-agents-1440.jpg"
+  }
+]

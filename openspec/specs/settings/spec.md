@@ -527,8 +527,12 @@ stessa superficie non contano come porte. Un test unitario SHALL elencare le
 chiavi di `AppSettings` e fallire se una chiave non ha una casa dichiarata o ne
 ha due.
 
-NON SHALL esistere un pannello o una finestra Impostazioni, né una riga o una
-pill che ne apra uno, né una sezione «Impostazioni» in nessun posto. Le
+La casa di Aspetto, Colonna e tab, Notifiche e Agenti SHALL essere la tab
+Impostazioni (SETPAGE-01; emendamento del 23/12, che supera il divieto del 03/10:
+quel divieto toglieva una finestra senza indirizzi né ricerca, la tab ha
+entrambi). I livelli del menu utente che mostrano le stesse preferenze restano
+una via breve, SHALL scrivere con gli stessi comandi della pagina e se ne
+vanno col riordino del menu. Le
 preferenze di tutti i giorni (Aspetto, Notifiche, Vista) e i due moduli che
 SONO l'account e le sue macchine (Piano, sotto l'account; Macchine, dentro
 Dispositivi: aggiungere un nodo, MACHINE-02, e le richieste da altri computer)

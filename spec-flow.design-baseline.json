@@ -21,7 +21,10 @@
       "raw-control": 1
     },
     "client/src/components/Accounts/AccountQuotasPane.tsx": {
-      "raw-control": 12,
+      "raw-control": 1
+    },
+    "client/src/components/Accounts/AccountSections.tsx": {
+      "raw-control": 11,
       "raw-size": 1
     },
     "client/src/components/Accounts/ClaudeAccountCard.tsx": {
@@ -77,8 +80,7 @@
       "raw-control": 1
     },
     "client/src/components/Automations/AutomationMarks.tsx": {
-      "raw-size": 2,
-      "raw-color": 1
+      "raw-size": 2
     },
     "client/src/components/Automations/AutomationRunsPart.tsx": {
       "raw-size": 1,

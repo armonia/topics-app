@@ -15,6 +15,7 @@ export function KeepAwakeChoice({
 }) {
   return (
     <BehaviorToggle
+      setting="keepAwake"
       i18nKey="settings.keepAwake"
       field="keepAwakeEnabled"
       value={settings.keepAwakeEnabled !== false}
