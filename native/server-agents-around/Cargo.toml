@@ -1,0 +1,25 @@
+[package]
+name = "topics-server-agents-around"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT"
+description = "Sub-agents, provider blocks, deferred commands, live terminals and system skills of the Topics server, in Rust."
+
+[dependencies]
+base64 = "0.22"
+regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
+ryu-js = "1"
+rusqlite = { version = "0.37", features = ["bundled", "hooks"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "unwind"
+strip = true
