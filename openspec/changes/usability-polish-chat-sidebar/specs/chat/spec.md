@@ -16,6 +16,12 @@ Ogni turno dell'assistente SHALL avere una testata su una riga con: l'agente (no
 - **THEN** la testata non va a capo e mostra almeno agente, durata ed esito
 - **AND** un tap sulla testata mostra anche modello e titolo
 
+#### Scenario: Una testata sola per più righe di azioni
+- **GIVEN** un turno finito con modello, durata e due o più righe «N azioni»
+- **WHEN** viene letto
+- **THEN** agente, modello, durata del turno ed esito compaiono solo sulla prima riga
+- **AND** le altre righe dicono solo i propri comandi
+
 ### Requirement: CHAT-USAB-02 — Il comando di shell sta in cima alla riga e si spiega all'hover
 
 Una riga Shell SHALL mostrare il comando eseguito (senza il `cd` iniziale) come testo principale, monospaziato, con la descrizione dell'agente come testo secondario. All'hover o al focus sul comando SHALL aprirsi un riquadro tipo IntelliSense che spiega il programma, le opzioni riconosciute, la cartella di lavoro e il codice d'uscita.

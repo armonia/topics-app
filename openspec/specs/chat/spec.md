@@ -2240,6 +2240,15 @@ A finished turn SHALL fold only its runs of two or more tool calls that precede
 the answer, each into one closed row where the run happened. Texts and reasoning
 SHALL stay in sight, in the order they were written.
 
+The head of the turn (agent, model, duration of the whole turn, outcome) SHALL
+be said once, on its first closed row; every other row SHALL say its own
+commands alone (CHAT-USAB-01).
+
+#### Scenario: One head for many rows
+- **GIVEN** a finished turn with a model, a duration and two or more closed rows
+- **WHEN** it is read
+- **THEN** agent, model, turn duration and outcome SHALL appear on the first row only
+
 A translation that changes the height of a reasoning starting above the screen
 SHALL NOT move the text being read below it.
 

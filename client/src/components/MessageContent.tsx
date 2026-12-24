@@ -1100,7 +1100,7 @@ export const MessageContent = memo(function MessageContent({ content, role, thin
         {ripreso && <RipresoBanner />}
         {woken.map((w, i) => <WokenBanner key={i} woken={w} />)}
         {turnFold ? turnFold.map((part) => (part.folded ? (
-          <TurnWorkRow key={`g-fold-${part.tools[0]!.id}`} tools={part.tools} messageId={messageId}>
+          <TurnWorkRow key={`g-fold-${part.tools[0]!.id}`} tools={part.tools} messageId={messageId} head={part === turnFold.find((p) => p.folded)}>
             {part.groups.map(renderGroup)}
           </TurnWorkRow>
         ) : renderGroup(part.group))) : blockGroups.map(renderGroup)}
