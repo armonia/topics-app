@@ -303,7 +303,9 @@ impl DeliveryProbes for GitProbes<'_> {
         // 2. The tip a reject sent back.
         if let Some(prior) = card.prior_commit.as_deref().filter(|c| is_hex(c, 7..=64) && repo.resolves(c)) {
             let ahead = repo.ahead_of(&main, prior).is_some();
-            if ahead && !card.earlier_branches.iter().any(|b| sent_in_a_merged_pull(b, prior)) {
+            // GitHub is asked even for a tip that is not ahead.
+            let carried = card.earlier_branches.iter().any(|b| sent_in_a_merged_pull(b, prior));
+            if ahead && !carried {
                 let home = card.earlier_branches.first().map(|b| format!(" (ramo `{b}`)")).unwrap_or_default(); // allow-italian: refusal shown on the board
                 return Ok(Some(format!("il commit {} consegnato in precedenza{home}", head(prior, 12)))); // allow-italian: refusal shown on the board
             }
