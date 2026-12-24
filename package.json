@@ -49,6 +49,7 @@
     "deploy:landing:dry": "bun run build:site && bun run check:demo && bunx wrangler@latest deploy --dry-run",
     "gen:shortcuts": "bun run scripts/gen-shortcuts.ts",
     "test:cli": "bun test tests/integration/cli-topics.test.ts",
+    "rust-port:files-bench": "bun run scripts/rust-port/files-bench.ts",
     "rust-port:load": "bun run scripts/rust-port/load.ts",
     "rust-port:map": "bun run scripts/rust-port/map.ts",
     "test:contract": "bun test ./tests/contract/ --timeout ${TOPICS_TEST_TIMEOUT_MS:-30000}",

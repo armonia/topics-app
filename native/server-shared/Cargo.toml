@@ -1,0 +1,43 @@
+[package]
+name = "topics-server-shared"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT"
+description = "The files the whole Topics server shares: data folders, safe writes, settings, project identity, types."
+
+[dependencies]
+uuid = { version = "1", features = ["v4"] }
+icu_collator = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+topics-server-core = { path = "../server-core" }
+topics-server-files = { path = "../server-files" }
+# The access gate: headers as Bun presents them, principal types, session cookie.
+topics-gate = { path = "../gate" }
+# Relay envelopes, host proof and person signatures (RustCrypto / dalek).
+aes = "0.8"
+aes-gcm = "0.10"
+ed25519-dalek = "2"
+getrandom = "0.2"
+p256 = { version = "0.13", features = ["ecdsa", "pkcs8"] }
+sha2 = "0.10"
+subtle = "2"
+base64 = "0.22"
+# `new URL()` as Bun reads it.
+url = "2"
+regex = "1"
+# Lookarounds of the JavaScript patterns.
+fancy-regex = "0.14"
+tokio = { version = "1", features = ["rt", "process", "io-util", "time", "macros", "sync"] }
+unicode-segmentation = "1"
+indexmap = { version = "2", features = ["serde"] }
+unicode-normalization = "0.1"
+# The IANA time zones `Intl` knows: the bundled database, as ICU bundles its own.
+jiff = { version = "0.2", features = ["tzdb-bundle-always"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(not(unix))'.dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock"] }

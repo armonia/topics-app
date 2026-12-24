@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 720" width="1200" height="720" role="img">
+  <style>
+    text {{ font-family: ui-sans-serif, -apple-system, "Segoe UI", Roboto, sans-serif; }}
+    .h {{ fill: #6f7787; font-size: 30px; letter-spacing: 6px; }}
+    .id {{ fill: #4d5464; font-size: 30px; }}
+    .t {{ fill: #eef1f6; font-size: 52px; font-weight: 600; }}
+    .n {{ fill: #eef1f6; font-size: 84px; font-weight: 700; }}
+    .add {{ fill: #6ee7a8; }}
+    .del {{ fill: #f4a2a2; }}
+    .k {{ fill: #8b93a3; font-size: 28px; }}
+    .b {{ fill: #9fb4ff; font-size: 32px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }}
+    .chip {{ fill: #232833; }}
+    .chiptext {{ fill: #aab3c4; font-size: 24px; }}
+    .foot {{ fill: #5b6273; font-size: 24px; }}
+  </style>
+  <rect width="1200" height="720" fill="#0f1116"/>
+  <rect x="18" y="18" width="1164" height="684" rx="28" fill="#171a21" stroke="#272c37" stroke-width="2"/>
+  <text x="72" y="110" class="h">SCHEDA DI CONSEGNA</text>
+  <text x="1128" y="110" class="id" text-anchor="end">#{id}</text>
+  <rect x="72" y="140" width="1056" height="2" fill="#272c37"/>
+  {title}
+  <rect x="72" y="{RULE_Y}" width="1056" height="2" fill="#272c37"/>{body}
+  {state}
+  {chips}
+  {steps}
+  <text x="72" y="668" class="foot">Disegnata dal server: questa consegna non ha una superficie da fotografare.</text>
+</svg>
