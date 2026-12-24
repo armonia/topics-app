@@ -56,6 +56,45 @@ pub trait WorktreePorts: Clock {
 // around one card (side/cards/).
 // ---------------------------------------------------------------------------
 pub trait CardPorts: Clock {
+    /// A frame for every connected client.
+    fn broadcast(&self, frame: serde_json::Value);
+    fn record_activity(&self, entry: serde_json::Value);
+    /// Inserts one `messages` row (the chat slice is the writer of that table).
+    fn insert_chat_message(&self, row: serde_json::Value) -> Result<(), String>;
+    /// `machineStore.upsertLocal().id`; `None` without a store.
+    fn local_machine_id(&self) -> Result<Option<String>, String>;
+    fn machine_base_url(&self, machine_id: &str) -> Result<Option<String>, String>;
+    /// `effectiveSlots(machine, running)` of the overflow.
+    fn machine_seats(&self, machine: &serde_json::Value, running: i64) -> i64;
+    /// `MODEL_SKIP_MS` of the overflow.
+    fn model_skip_ms(&self) -> i64;
+    /// The internal `DELETE` on the tasks router, marked with the stop cause `superseded`.
+    fn delegated_delete(&self, path: &str) -> serde_json::Value;
+    /// The launches of a card, oldest first: `{ error, summary }`.
+    fn attempts_of(&self, task_id: &str) -> Result<Vec<serde_json::Value>, String>;
+    fn is_chat_busy(&self, session_key: &str) -> bool;
+    fn session_key_of_topic(&self, topic_id: &str) -> Option<String>;
+    /// `"wake"`, `"wait"` or `"row"`.
+    fn can_wake(&self, session_key: &str, task_id: &str) -> String;
+    fn paused_project(&self, session_key: &str) -> Option<String>;
+    /// The holder calls `CardOutcomeWake::resume(session_key)` when the project resumes.
+    fn hold_until_resumed(&self, project_id: &str, session_key: &str);
+    /// `POST /api/chat`: the status answered, `None` when the call failed.
+    fn post_chat(&self, body: serde_json::Value) -> Option<u16>;
+    /// `owner/name` of the repository at `cwd`.
+    fn github_repo(&self, cwd: &str) -> Result<String, String>;
+    fn run_command(&self, argv: &[String], cwd: &str) -> crate::side::cards::pull_request::Ran;
+    /// Repository slug, ejection evidence and `decideEjection` of the landing slice.
+    fn queue_ejection(&self, request: serde_json::Value) -> serde_json::Value;
+    fn enqueue_pull_request(&self, number: i64, head: &str) -> Result<String, String>;
+    /// `{ repoPath, branch }` of a card's delivery.
+    fn delivery_ref(&self, task_id: &str) -> Option<(String, String)>;
+    fn publish_mode_of(&self, repo_path: &str) -> Option<String>;
+    fn published_by_origin(&self, card: &serde_json::Value) -> bool;
+    /// `publishDeliveryBranch`: `{ refusal, prUrl }`.
+    fn publish_delivery_branch(&self, request: serde_json::Value) -> serde_json::Value;
+    /// The transcript file of a session (`resolveTopicCwd` and `claudeTranscriptPath`).
+    fn transcript_file(&self, session_key: &str, claude_session_id: &str) -> Option<String>;
 }
 
 // ---------------------------------------------------------------------------
