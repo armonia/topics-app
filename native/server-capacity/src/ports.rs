@@ -391,3 +391,162 @@ pub trait HeavySlotMachine {
     fn pressure(&self) -> crate::queues::heavy_slot::HeavyPressure;
     fn alive(&self, pid: i64) -> bool;
 }
+
+/// What the default heavy-slot machine needs besides the capacity readings.
+pub trait HeavySlotHost: CapacityMachine {
+    /// `os.freemem()`.
+    fn free_mem_bytes(&self) -> f64;
+}
+
+/// `scripts/heavy-slot-client.ts`, which no slice lists: the line of the server, over HTTP.
+pub trait HeavySlotClient: Send + Sync + 'static {
+    type Lease: Send + 'static;
+    /// `resolveHeavyBase({ port })`.
+    fn resolve_base(&self, port: &str) -> impl std::future::Future<Output = Result<Option<String>, PortError>> + Send;
+    /// `acquireHeavySlot`, for the pid of this process. `None` = the command just runs.
+    fn acquire(&self, base: &str, label: &str, max_wait_ms: f64) -> impl std::future::Future<Output = Option<Self::Lease>> + Send;
+    /// `lease.release()`: it also stops the renewal.
+    fn release(&self, lease: Self::Lease) -> impl std::future::Future<Output = ()> + Send;
+}
+
+/// What the integration queue asks of the board (tasks), of git and of the CI (worktree).
+/// The defaults are the optional dependencies of Bun left out.
+///
+/// An `Err` where Bun has no `catch` ends the round of the project, and [`IntegrationBoard::crashed`] says so.
+pub trait IntegrationBoard: Send + Sync + 'static {
+    /// Build the integration commit for these cards, in order, and measure it with the CI.
+    fn measure(
+        &self,
+        project_id: &str,
+        task_ids: &[String],
+    ) -> impl std::future::Future<Output = Result<crate::queues::integration::IntegrationMeasure, PortError>> + Send;
+    /// The usual land, awaited until it settles.
+    fn land(&self, project_id: &str, task_id: &str) -> impl std::future::Future<Output = Result<(), PortError>> + Send;
+    /// Back to the agent with `why`, intent kept.
+    fn bounce(&self, project_id: &str, task_id: &str, why: &str) -> impl std::future::Future<Output = Result<(), PortError>> + Send;
+    /// Is the card still waiting for this? Read before every step.
+    fn still_wanted(&self, project_id: &str, task_id: &str) -> Result<bool, PortError>;
+    /// A card whose own delivery has no green bar is measured alone.
+    fn solo(&self, _project_id: &str, _task_id: &str) -> Result<bool, PortError> {
+        Ok(false)
+    }
+    /// The phase stops for this card and a person decides. `None` = nobody to ask: a note instead.
+    fn give_up(&self, _project_id: &str, _task_id: &str, _why: &str) -> Option<Result<(), PortError>> {
+        None
+    }
+    /// Is [`IntegrationBoard::abandon`] there? The queue logs before it calls it.
+    fn abandons(&self) -> bool {
+        false
+    }
+    /// A landed card the board could not measure, round after round: its mark is closed.
+    fn abandon(&self, _project_id: &str, _task_id: &str, _why: &str) -> Result<(), PortError> {
+        Ok(())
+    }
+    /// A card the queue stops waiting for, called once as it leaves the lane.
+    fn dropped(&self, _project_id: &str, _task_id: &str) {}
+    fn note(&self, _task_id: &str, _text: &str) {}
+    /// A card measured green and still wanted: the `ci_green` mark.
+    fn on_green(&self, _task_id: &str) {}
+    fn log(&self, _line: &str) {}
+    /// True when the repo's merge queue is certainly on: its merge group is the measure.
+    fn via_merge_queue(&self, _project_id: &str, _task_id: &str) -> impl std::future::Future<Output = Result<bool, PortError>> + Send {
+        async { Ok(false) }
+    }
+    /// True when the card's work is already on main through its merged pull request.
+    fn already_merged(&self, _project_id: &str, _task_id: &str) -> impl std::future::Future<Output = Result<bool, PortError>> + Send {
+        async { Ok(false) }
+    }
+    /// The cards are already on main: the measure reads main as it is.
+    fn landed(&self) -> bool {
+        false
+    }
+    /// Who broke a red landed batch of more than one card. `None` = no answer.
+    fn bisect(
+        &self,
+        _project_id: &str,
+        _task_ids: &[String],
+        _why: &str,
+    ) -> impl std::future::Future<Output = Result<Option<crate::queues::integration::Guilty>, PortError>> + Send {
+        async { Ok(None) }
+    }
+    /// The round ended on an error nobody catches: an unhandled rejection in Bun.
+    fn crashed(&self, project_id: &str, error: &str) {
+        eprintln!("[integration] {project_id}: {error}");
+    }
+}
+
+/// `TurnEndInfo` (providers), the fields the late lane reads.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct TurnEnd {
+    pub end: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cause: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+}
+
+/// The words and the rules of a turn's end: `providers/stop-reason.ts` (providers),
+/// and `cancelled-notice.ts`, `abort-cause.ts`, `final-text-tail.ts`, which no slice lists.
+pub trait TurnEndRules {
+    /// `classifyTurnError(error, "provider-error")`.
+    fn classify(&self, error: &str) -> TurnEnd;
+    /// `avvisoPerTurno(info, { haProdotto: true, riprendeDaSolo })`.
+    fn notice(&self, info: &TurnEnd, resumes: bool) -> Option<String>;
+    /// `resumesByItself`. `direct_answer` reads the database: only when it is needed.
+    fn resumes_by_itself(&self, cause: Option<&str>, blocks: &[serde_json::Value], direct_answer: &dyn Fn() -> bool) -> bool;
+    /// `outageCutNotResent`.
+    fn outage_cut_not_resent(&self, cause: Option<&str>, blocks: &[serde_json::Value], direct_answer: &dyn Fn() -> bool) -> bool;
+    /// `isWantedStop`.
+    fn is_wanted_stop(&self, cause: Option<&str>) -> bool;
+    /// `missingFinalText`; empty when the row lacks nothing.
+    fn missing_final_text(&self, content: &str, blocks: &[serde_json::Value], final_text: &str) -> String;
+}
+
+/// The row of a closed turn as the database has it (chat).
+#[derive(Debug, Clone, Default, PartialEq, serde::Deserialize)]
+#[serde(default)]
+pub struct ClosedRow {
+    pub content: Option<String>,
+    pub thinking: Option<String>,
+    pub blocks: Option<Vec<serde_json::Value>>,
+}
+
+/// The turn of the chat route a late answer grows (chat): its row, its text, its
+/// timeline and its throttled write.
+pub trait LateTurn {
+    fn now_ms(&self) -> i64 {
+        topics_server_core::js::now_ms()
+    }
+    fn session_key(&self) -> &str;
+    fn topic_id(&self) -> Option<&str>;
+    /// The turn's own row, born after the lane.
+    fn row_id(&self) -> String;
+    fn direct_answer(&self) -> bool;
+    fn is_closed(&self) -> bool;
+    fn read_row(&self) -> Result<Option<ClosedRow>, PortError>;
+    fn blocks(&self) -> Vec<serde_json::Value>;
+    fn set_blocks(&mut self, blocks: Vec<serde_json::Value>);
+    fn push_block(&mut self, block: serde_json::Value);
+    /// The size of `JSON.stringify(blocks)`, which the throttle reads.
+    fn set_blocks_bytes(&mut self, bytes: usize);
+    fn content(&self) -> String;
+    fn set_content(&mut self, content: String);
+    fn thinking(&self) -> String;
+    fn set_thinking(&mut self, thinking: String);
+    fn append_text_block(&mut self, text: &str);
+    fn append_thinking_block(&mut self, text: &str);
+    /// The throttled write of content, thinking and blocks; `force` writes now.
+    fn save(&mut self, force: bool) -> Result<(), PortError>;
+    /// A frame for the chat's clients.
+    fn broadcast(&mut self, frame: serde_json::Value);
+    /// The whole final text the end message carries.
+    fn final_text(&self, message: &serde_json::Value) -> Option<String>;
+    /// Deltas between two saves.
+    fn save_every(&self) -> u64;
+    fn on_open(&mut self);
+    fn on_close(&mut self);
+    fn warn(&mut self, line: &str, error: Option<&str>) {
+        eprintln!("{line} {}", error.unwrap_or_default());
+    }
+}
