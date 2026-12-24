@@ -388,6 +388,8 @@ version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7f8f80099a98041a3d1622845c271458a2d73e688351bf3cb999266764b81d48"
 
+
+
 [[package]]
 name = "cpufeatures"
 version = "0.2.17"
@@ -3361,6 +3363,13 @@ dependencies = [
  "sha2 0.10.9",
  "topics-gate",
  "topics-server-core",
+name = "topics-server-browser-api"
+ "base64",
+ "bytes",
+ "chrono",
+ "getrandom 0.3.4",
+ "hyper-rustls",
+ "rustls",
  "url",
 ]
 
@@ -3416,6 +3425,7 @@ dependencies = [
  "topics-server-usage",
  "topics-server-machine",
  "topics-server-terminals",
+ "topics-server-browser-api",
  "tower",
  "url",
 ]
@@ -3840,6 +3850,8 @@ checksum = "5a6580f308b1fad9207618087a65c04e7a10bc77e02c8e84e9b00dd4b12fa0bb"
 name = "webpki-roots"
 version = "1.0.12"
 checksum = "7265c9301c16a8711c992c2d8da90ee77ef54b1ed51482d6dfeb00dc756b1297"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+dependencies = [
  "rustls-pki-types",
 ]
 

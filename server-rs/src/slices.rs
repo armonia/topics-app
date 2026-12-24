@@ -95,6 +95,8 @@ mod prefs;
 
 mod terminals;
 
+mod browser_api;
+
 pub fn router(app: Arc<App>) -> Router {
     let mut routes: Router = Router::new();
     if let Some(enabled) = &app.slices {
@@ -114,6 +116,7 @@ pub fn router(app: Arc<App>) -> Router {
         // .merge(files::router())
         .merge(prefs::router(app.clone()))
         .merge(terminals::router())
+        .merge(browser_api::router())
         .fallback(front_door)
         // A claimed path asked with another method is still Bun's to answer.
         .method_not_allowed_fallback(front_door)
