@@ -16,6 +16,7 @@ use serde_json::{json, Value};
 
 mod checkpoints;
 mod icon;
+mod icon_watch;
 mod js;
 pub mod pause;
 mod projects;
@@ -29,7 +30,8 @@ mod worktrees;
 pub use roots::worktree_root;
 mod writes;
 
-pub use writes::session_defaults_put;
+pub use icon_watch::{IconChange, IconSeen, IconWatch};
+pub use writes::{session_defaults_put, write_project_defaults};
 
 pub use turns::{capture_turn_checkpoint, drop_turn_checkpoints, TurnCheckpoint};
 
@@ -172,6 +174,15 @@ pub struct Outcome {
     pub frames: Vec<Value>,
     /// A body that is not JSON: content type, extra headers, bytes. `reply.body` is ignored.
     pub raw: Option<Raw>,
+    /// A frame with a whole project row (`ctx.broadcastProject`): its type and
+    /// the row. After `frames`, and never to everyone alike: each window gets
+    /// the row or a retraction, by what it may see.
+    pub project: Option<(&'static str, Value)>,
+    /// A folder that is no project's any more: its watchers go (`unwatchGitDir`,
+    /// `unwatchProjectFiles`).
+    pub unwatch: Option<String>,
+    /// The icons this request resolved, for [`IconWatch::observe`].
+    pub icons: Vec<IconSeen>,
 }
 
 #[derive(Debug)]
@@ -182,7 +193,7 @@ pub struct Raw {
 
 impl From<Reply> for Outcome {
     fn from(reply: Reply) -> Self {
-        Outcome { reply, frames: Vec::new(), raw: None }
+        Outcome { reply, frames: Vec::new(), raw: None, project: None, unwatch: None, icons: Vec::new() }
     }
 }
 
@@ -190,7 +201,13 @@ impl From<Reply> for Outcome {
 /// the writer connection, so this server must be the only writer of the tables.
 /// `None`: nothing here answers this request.
 pub fn write(env: &Env, db: &Connection, request: &Request) -> Option<Outcome> {
-    writes::handle(env, db, request).or_else(|| restore::handle(env, db, request))
+    write_while(env, db, request, &|_| false)
+}
+
+/// [`write`] in a server that knows which sessions are streaming (`activeStreams`):
+/// a restore is refused for them.
+pub fn write_while(env: &Env, db: &Connection, request: &Request, streaming: &dyn Fn(&str) -> bool) -> Option<Outcome> {
+    writes::handle(env, db, request).or_else(|| restore::handle(env, db, request, streaming))
 }
 
 /// `Ok(None)` and `Err` both leave the request to Bun.
