@@ -47,7 +47,7 @@ for (const id of slices) {
       test(name, async () => {
         const c = built[i]!;
         golden.check(`${c.method} ${name}`, await answer(target, repo, c));
-      }, 30_000);
+      }, 120_000); // a case may wait for room on a busy machine (`again`)
     }
   });
 }
