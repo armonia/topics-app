@@ -132,6 +132,10 @@ pub fn router(app: Arc<App>) -> Router {
         if ported.has_routes() {
             routes = routes.merge(ported.with_state(solo.ctx.clone()).route_layer(axum::middleware::from_fn_with_state(app.clone(), guard)));
         }
+        // Route groups served without Bun by this crate, each in its own file.
+        routes = routes
+            .merge(crate::solo_files::router(&app))
+            .merge(crate::solo_hub::router(&app));
     }
     if let Some(enabled) = &app.slices {
         for slice in &enabled.slices {
@@ -169,7 +173,7 @@ async fn front_door(State(app): State<Arc<App>>, ConnectInfo(caller): ConnectInf
 }
 
 /// In front of every route a slice claims: may it answer this request?
-async fn guard(State(app): State<Arc<App>>, ConnectInfo(caller): ConnectInfo<Caller>, mut req: Request<Body>, next: Next) -> Response<Body> {
+pub(crate) async fn guard(State(app): State<Arc<App>>, ConnectInfo(caller): ConnectInfo<Caller>, mut req: Request<Body>, next: Next) -> Response<Body> {
     let judged = req.extensions().get::<Judged>().cloned();
     let allowed = match &judged {
         Some(judged) => judged.local,
