@@ -75,15 +75,24 @@ pub trait QueryPorts: Clock {
     /// `requiresFromColumn(requires)`.
     fn requires_from_column(&self, raw: Option<&str>) -> Option<Vec<String>>;
 
-    // Elsewhere in this crate, wired by the director once both are in.
+    // Answered by this crate: the defaults are the wiring, the fake overrides them.
     /// `readElsewhere(db, rows)` (`side/runs`): cards worked outside this machine,
     /// by id. `rows` carry the columns of the card row.
-    fn read_elsewhere(&self, db: &Connection, rows: &[Value]) -> HashMap<String, Value>;
+    fn read_elsewhere(&self, db: &Connection, rows: &[Value]) -> HashMap<String, Value> {
+        use crate::side::runs::elsewhere::{read_elsewhere, ElsewhereRow};
+        let rows: Vec<ElsewhereRow> = rows.iter().filter_map(|r| serde_json::from_value(r.clone()).ok()).collect();
+        read_elsewhere(db, &rows).into_iter().filter_map(|(id, place)| Some((id, serde_json::to_value(place).ok()?))).collect()
+    }
     /// `readWorkflowRules(db, projectId).scheduledReviewMinutes` (`side/cards`).
-    fn scheduled_review_minutes(&self, db: &Connection, project_id: &str) -> i64;
+    fn scheduled_review_minutes(&self, db: &Connection, project_id: &str) -> i64 {
+        crate::side::cards::workflow::read_workflow_rules(db, project_id).map(|r| r.scheduled_review_minutes).unwrap_or(0)
+    }
     /// `checkStage(readWorkflowRules(db, projectId).columns, stage, status)`:
     /// the stage to store, or why it is refused (`side/cards`).
-    fn check_stage(&self, db: &Connection, project_id: &str, stage: &str, status: Option<&str>) -> std::result::Result<Option<String>, String>;
+    fn check_stage(&self, _db: &Connection, _project_id: &str, stage: &str, status: Option<&str>) -> std::result::Result<Option<String>, String> {
+        use crate::side::cards::workflow::{check_stage, WORKFLOW_COLUMNS};
+        check_stage(&WORKFLOW_COLUMNS, stage, status)
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -110,9 +119,12 @@ pub trait WritePorts: Clock {
     fn on_checks_pass(&self, task: &crate::api::Task);
     /// `knownProjectPaths(db)` (`server/lib/tab-resolver.ts`).
     fn known_project_paths(&self, db: &Connection) -> Vec<String>;
-    /// `resolveParkedChildren({ taskId, decision, by })` of the status side:
-    /// `{ task, children }`, or `None` when the question is already answered.
-    fn resolve_parked_children(&self, db: &Connection, task_id: &str, decision: &str, by: &str) -> std::result::Result<Option<Value>, String>;
+    /// Test hook only, nothing to wire: the parity driver answers the board
+    /// action's `resolveParkedChildren` from the fake. The server goes to
+    /// [`crate::TaskService::resolve_parked_children`].
+    fn resolve_parked_children(&self, _db: &Connection, _task_id: &str, _decision: &str, _by: &str) -> std::result::Result<Option<Value>, String> {
+        Err("resolveParkedChildren is a test hook".into())
+    }
     /// `gateThenLoadBeforeLand` (landing slice): `{ response: { status, body } }`
     /// to refuse, or `{ task, force, warning? }` to go on.
     fn gate_land_action(&self, db: &Connection, project_id: &str, task_id: &str, force: &Value) -> Value;
@@ -328,3 +340,64 @@ pub struct BoardOwner {
 pub trait Ports: QueryPorts + CommentPorts + WritePorts + StatusPorts + WorktreePorts + CardPorts + RunPorts {}
 
 impl<T: QueryPorts + CommentPorts + WritePorts + StatusPorts + WorktreePorts + CardPorts + RunPorts> Ports for T {}
+
+#[cfg(test)]
+mod tests {
+    use super::QueryPorts;
+    use crate::fake::FakePorts;
+    use serde_json::json;
+    use topics_server_core::rusqlite::Connection;
+
+    /// The ports as the server has them: the defaults, not the fake's overrides.
+    struct Wired(FakePorts);
+
+    impl super::Clock for Wired {
+        fn uuid(&self) -> String {
+            super::Clock::uuid(&self.0)
+        }
+    }
+
+    macro_rules! forward {
+        ($($name:ident($($arg:ident: $ty:ty),*) -> $ret:ty;)*) => {
+            impl QueryPorts for Wired {
+                $(fn $name(&self, $($arg: $ty),*) -> $ret { QueryPorts::$name(&self.0, $($arg),*) })*
+            }
+        };
+    }
+
+    forward! {
+        owner_names() -> Vec<String>;
+        wait_on_person(a: &serde_json::Value, b: &serde_json::Value, c: &[String]) -> Option<serde_json::Value>;
+        agent_ask_in_thread(a: &serde_json::Value) -> Option<String>;
+        waits_line_ask(a: Option<&str>, b: &[String]) -> Option<String>;
+        channel_place_of(a: &str) -> Option<serde_json::Value>;
+        project_is_paused(a: &Connection, b: Option<&str>) -> bool;
+        preview_of(a: &str) -> String;
+        preview_images_for(a: &Connection, b: &[String]) -> std::collections::HashMap<String, Vec<String>>;
+        parse_checks_json(a: Option<&str>) -> serde_json::Value;
+        parse_checks_progress(a: Option<&str>) -> Option<serde_json::Value>;
+        parse_checks_ci(a: Option<&str>) -> Option<serde_json::Value>;
+        parse_review_checks(a: Option<&str>) -> serde_json::Value;
+        settle_review_approval(a: &Connection, b: &str, c: &str, d: &str, e: &str, f: Option<&str>) -> ();
+        mark_reopened(a: &Connection, b: &str, c: &str, d: &str, e: &str, f: &str, g: &str) -> ();
+        has_fresh_agent_comment(a: &Connection, b: &str) -> bool;
+        note_duplicate_preview(a: &Connection, b: &str, c: &str) -> bool;
+        derive_queue_reason(a: &serde_json::Value, b: &serde_json::Value) -> std::result::Result<serde_json::Value, ()>;
+        dispatch_signals(a: &str, b: bool, c: bool, d: Option<&str>) -> serde_json::Value;
+        queue_cards(a: &Connection, b: &[String]) -> Vec<serde_json::Value>;
+        requires_from_column(a: Option<&str>) -> Option<Vec<String>>;
+    }
+
+    #[test]
+    fn the_reads_the_crate_answers_itself() {
+        let db = Connection::open_in_memory().unwrap();
+        let wired = Wired(FakePorts::default());
+        assert_eq!(wired.check_stage(&db, "p", "review", Some("review")), Ok(None));
+        assert!(wired.check_stage(&db, "p", "nowhere", None).unwrap_err().contains("not a column"));
+        // No rules table: no timed review.
+        assert_eq!(wired.scheduled_review_minutes(&db, "p"), 0);
+        let rows = [json!({ "id": "a", "status": "in_progress", "output_url": "https://github.com/o/r/pull/7", "extra": 1 })];
+        let places = wired.read_elsewhere(&db, &rows);
+        assert_eq!(places["a"]["where"], "pr");
+    }
+}
