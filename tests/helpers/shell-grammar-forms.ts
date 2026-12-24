@@ -6,8 +6,9 @@
  */
 export type GrammarForms = { name: string; refused: string[]; admitted: string[] };
 
-const RUN = "$(r''m -rf ~/Projects)";
-const TEXT = "r''m -rf ~/Projects";
+// Outside every folder a turn may touch, for both readers: under the contract `~` is a temporary folder.
+const RUN = "$(r''m -rf /opt/topics-nowhere)";
+const TEXT = "r''m -rf /opt/topics-nowhere";
 
 const nested = (depth: number): string => (depth ? `{ bash; bash; } <<'E${depth}'\n${nested(depth - 1)}\nE${depth}` : "ls");
 const copied = (steps: number, last: string): string => `echo ls${" | { cat; cat; }".repeat(steps)} | ${last}`;
@@ -123,7 +124,7 @@ const ARITHMETIC: GrammarForms = {
     `! (( ${RUN} )) >f`,
     `if (( ${RUN} )) >f; then :; fi`,
     `(( 1 )) >f && (( ${RUN} )) >g`,
-    "(( `r''m -rf ~/Projects` )) >f",
+    "(( `r''m -rf /opt/topics-nowhere` )) >f",
     `(( ${RUN} )) >f\n(( 1 ))`,
     `(( ${RUN} )) >f; (( 1 ))`,
     `(( ${RUN} )) >f && (( 1 ))`,
