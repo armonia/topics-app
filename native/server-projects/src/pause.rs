@@ -274,7 +274,7 @@ fn not_wired() -> (Outcome, Effects) {
 }
 
 fn done(body: Value, frames: Vec<Value>, effects: Effects) -> (Outcome, Effects) {
-    (Outcome { reply: Reply::ok(body), frames, raw: None }, effects)
+    (Outcome { frames, ..Reply::ok(body).into() }, effects)
 }
 
 fn set_limit(env: &Env, db: &Connection, request: &Request, meter: &Meter) -> rusqlite::Result<(Outcome, Effects)> {
