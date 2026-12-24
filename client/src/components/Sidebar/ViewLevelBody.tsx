@@ -3,6 +3,7 @@
  * never the one a click would bring. The row that opens it is in
  * `TopicsMenuItems`.
  */
+import '../../lib/i18n-settings-words';
 import { PanelLeft, PanelTop } from 'lucide-react';
 import type { SidebarViewMode } from '@/hooks/useSidebarState';
 import { useMobile } from '@/hooks/useMobile';
