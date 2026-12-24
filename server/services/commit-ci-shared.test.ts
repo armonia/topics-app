@@ -31,4 +31,18 @@ describe.skipIf(process.platform === "win32")("the shared list of CI runs", () =
     expect((await ci(dir, "b".repeat(40))).state).toBe("unlisted");
     expect(calls()).toEqual(["--workflow", "--commit"]);
   });
+
+  test("a commit the list once carried is asked on its own after it falls off", async () => {
+    const commit = "c".repeat(40);
+    const ci = createSharedCommitCi(0);
+    const listed = (shas: string[]) => writeFileSync(join(dir, "runs.json"), JSON.stringify(shas.map((headSha) => ({ databaseId: 1, headSha, status: "in_progress" }))));
+    writeFileSync(join(dir, "calls.log"), "");
+    listed([]);
+    await ci(dir, commit);
+    listed([commit]);
+    expect((await ci(dir, commit)).state).toBe("running");
+    listed([]);
+    await ci(dir, commit);
+    expect(calls().filter((c) => c === "--commit")).toHaveLength(2);
+  });
 });

@@ -119,8 +119,9 @@ export function createSharedCommitCi(shareMs: number) {
     // A list GitHub refused (the hourly limit) is not asked again one commit at a time.
     if (!runs) return { state: "unread" };
     const run = runs.find((r) => isRunOf(r, commit));
-    if (run) return read(repo, run);
     const key = `${repo}:${commit}`;
+    // Listed once, it can also fall off the list again: then it is asked on its own.
+    if (run) { unlisted.delete(key); return read(repo, run); }
     if (unlisted.has(key)) return { state: "unlisted" };
     const own = await commitCi(repo, commit, read);
     if (own.state === "unlisted") unlisted.add(key);
