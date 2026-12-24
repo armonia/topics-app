@@ -57,7 +57,7 @@ import { ColumnsToggle, DensitySlider, DoneToggle, GroupSelectors, ViewSelector 
 import { BoardColumn } from './BoardColumn';
 import { MERGED_COLUMN, mergeInColumnOrder, viewHasColumns } from './columnsMode';
 import { GroupedBoard } from './GroupedBoard';
-import { GoalCard } from './GoalCard';
+import { GoalCard, GoalsLoadError } from './GoalCard';
 import { GoalPanel, NewGoalPanel } from './GoalPanel';
 import { areaByTask, gatheredIds, looksForCards } from './goals';
 import { useGoals } from './useGoals';
@@ -576,7 +576,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
     return m;
   }, [tasks]);
   // The open goals of the Plan: their cards, and the linked ones they stand for.
-  const { tree: planTree, goals, forecasts, readForecasts, actions: goalActions } = useGoals({ projectId: mode === 'all' ? undefined : projectId, tasksById, onMessage });
+  const { tree: planTree, goals, forecasts, readForecasts, actions: goalActions, loadFailed: goalsFailed, reload: reloadGoals } = useGoals({ projectId: mode === 'all' ? undefined : projectId, tasksById, onMessage });
   const areaOf = useMemo(() => areaByTask(planTree), [planTree]);
   const [gathering, setGathering] = useGoalGathering(mode === 'all' ? 'all' : projectId);
   const [openGoal, setOpenGoal] = useState<{ key: string } | 'new' | null>(null);
@@ -971,13 +971,13 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
       />
     );
   }, [tasksById, openTask, refetch, onOpenTopic, cardError, onCardError, resolveSession, projectId, settings, projectPathById, liveUsage, awaitingHuman, cardDensity]);
-  const goalCards = useMemo(() => (goalsShown && goals.length > 0 ? goals.map((goal) => (
+  const goalCards = useMemo(() => (goalsShown && goalsFailed && goals.length === 0 ? <GoalsLoadError key="goals-failed" onRetry={() => void reloadGoals()} /> : goalsShown && goals.length > 0 ? goals.map((goal) => (
     <GoalCard
       key={goal.key} goal={goal} forecast={forecasts.get(goal.key)} showProject={mode === 'all'}
       open={openGoal !== null && openGoal !== 'new' && openGoal.key === goal.key}
       onOpen={(key) => { setSelectedId(null); setOpenGoal({ key }); }}
     />
-  )) : null), [goalsShown, goals, forecasts, mode, openGoal, setSelectedId]);
+  )) : null), [goalsShown, goalsFailed, reloadGoals, goals, forecasts, mode, openGoal, setSelectedId]);
   const shownGoal = openGoal && openGoal !== 'new' ? goals.find((g) => g.key === openGoal.key) ?? null : null;
   // Closing gives the focus back to the card that opened the panel.
   const closeGoal = () => {

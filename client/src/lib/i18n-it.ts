@@ -2119,6 +2119,7 @@ const IT: Dict = {
   'board.goal.brake.queued': 'la coda per partire',
   'board.goal.brake.backlog': 'le card non avviate',
   'board.goal.brake.stalled': 'le card ferme',
+  'board.goal.loadFailed': 'Non riesco a leggere gli obiettivi.',
   'board.goal.hideCards': 'Nascondi le card degli obiettivi',
   'board.goal.showCards': 'Mostra anche le card degli obiettivi',
   'board.groupBy.area': 'Area',

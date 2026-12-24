@@ -2383,6 +2383,7 @@ const EN = {
   'board.goal.brake.queued': 'the queue to start',
   'board.goal.brake.backlog': 'cards not started',
   'board.goal.brake.stalled': 'cards standing still',
+  'board.goal.loadFailed': 'Goals could not be read.',
   'board.goal.hideCards': 'Hide the cards inside goals',
   'board.goal.showCards': 'Show the cards inside goals',
   'board.groupBy.area': 'Area',
