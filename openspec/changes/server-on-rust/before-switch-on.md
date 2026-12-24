@@ -12,11 +12,19 @@ Raccolto dalle consegne delle card. Una riga esce solo con la prova accanto.
 - **Date non ISO.** Attenzione e posta in uscita leggono solo il formato ISO: una data in un altro formato, per esempio da Exchange, non viene letta.
 - **Push.** L'invio ignora `HTTP(S)_PROXY`.
 
+- **Dispositivi abbinati.** HEAD, richieste firmate e richieste che il cancello deve annotare (`touch`, `markNode`) finiscono nel 501: un telefono abbinato smetterebbe di funzionare. Sta in `server-rs`, letto nel codice e in parte non provato.
+- **Eventi ai client.** `ctx.events` va collegato a `server-hub`, altrimenti gli aggiornamenti dal vivo si perdono.
+
 ## Difetti di Bun riprodotti, da correggere nei due server
 
 - `isPrivateHost` del ponte del Mac lascia passare `[::ffff:127.0.0.1]`.
 - `framable` risolve il nome due volte, e il controllo si può aggirare fra l'una e l'altra.
 - Una chiave Ed25519 di ordine piccolo, se registrata, accetta una firma fissa.
+- Un `admin` di un'organizzazione può diventare `owner` e retrocedere il proprietario.
+- Un'identità non ospite può cambiare nome ed email di chiunque.
+- `POST /api/connections` salva comandi eseguiti dal server senza chiedere una persona.
+- Appaiamento: due approvazioni creano due dispositivi, e un `personId` sconosciuto ne crea uno `owner` senza persona.
+- Il webhook di pagamento accetta firme con data nel futuro.
 - Corretto: cancellazione dentro `(( … ))` prima di una redirezione (#5438).
 - Corretto: un ospite imparato come nodo dal nome del programma (#5405).
 
