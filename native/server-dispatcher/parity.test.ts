@@ -15,6 +15,7 @@ import { startDriver } from "./driver";
 import { helperCases } from "./parity/helpers";
 import { launchCases } from "./parity/launch";
 import { queueClaimCases } from "./parity/queue_claim";
+import { resumeCases } from "./parity/resume";
 
 const driver = startDriver();
 afterAll(() => driver.stop());
@@ -22,3 +23,4 @@ afterAll(() => driver.stop());
 helperCases(driver);
 launchCases(driver);
 queueClaimCases(driver);
+resumeCases(driver);
