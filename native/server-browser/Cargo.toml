@@ -1,0 +1,25 @@
+[package]
+name = "topics-server-browser"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT"
+description = "Browser pane engine of the Topics server (slice S10): Chromium over CDP."
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+async-trait = "0.1"
+base64 = "0.22"
+futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "fs", "process", "time", "sync"] }
+tokio-tungstenite = { version = "0.27", default-features = false, features = ["connect", "handshake"] }
+url = "2"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[workspace]
