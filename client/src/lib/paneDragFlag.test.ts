@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { isPaneTabDrag, PANE_DRAG_ATTR } from './paneDragFlag';
+import { isPaneTabDrag, PANE_DRAG_ATTR, trackDragOutside } from './paneDragFlag';
 import { DND_TYPES, paneTabScopeType } from './dndTypes';
 
 /**
@@ -46,5 +46,45 @@ describe('PANE_DRAG_ATTR', () => {
     // Se questo cambia senza toccare `index.css`, il flag si accende e non
     // succede niente: il gesto tornerebbe morto in silenzio.
     expect(PANE_DRAG_ATTR).toBe('data-pane-drag');
+  });
+});
+
+/** @covers WINDOW-01 */
+describe('trackDragOutside', () => {
+  const start = () => {
+    const said: boolean[] = [];
+    // What the document shows: only the changes.
+    const track = trackDragOutside((out) => { if (out !== (said.at(-1) ?? false)) said.push(out); });
+    return { said, track };
+  };
+
+  it('going from one element to the next is not leaving', () => {
+    const { said, track } = start();
+    track.enter('grid');
+    track.over();
+    track.enter('pane');
+    track.leave('grid');
+    track.over();
+    expect(said).toEqual([]);
+  });
+
+  it('leaving the last element entered is leaving the page, and coming back undoes it', () => {
+    const { said, track } = start();
+    track.enter('grid');
+    track.enter('pane');
+    track.leave('grid');
+    track.leave('pane');
+    expect(said).toEqual([true]);
+    track.enter('pane');
+    expect(said).toEqual([true, false]);
+  });
+
+  it('the shell can say it first, and the end of the drag clears it', () => {
+    const { said, track } = start();
+    track.enter('grid');
+    track.away();
+    track.leave('grid');
+    track.end();
+    expect(said).toEqual([true, false]);
   });
 });

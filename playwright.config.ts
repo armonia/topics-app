@@ -699,6 +699,7 @@ export default defineConfig({
         "**/unsaved-text.spec.ts",
         "**/window-restart.spec.ts",
         "**/window-elsewhere.spec.ts",
+        "**/drag-outside.spec.ts",
         // A project a sub-agent made stays in the column: the desktop shell is WebKit.
         "**/sidebar-subagent-project.spec.ts",
         // System > Memories: the page is filmed and shot on the engine the desktop app ships in.
