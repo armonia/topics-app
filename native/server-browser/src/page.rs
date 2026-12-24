@@ -16,6 +16,7 @@ use crate::keys;
 const INJECTED: &str = include_str!("../vendor/injected-script.js");
 const UTILITY_WORLD: &str = "__topics_utility";
 const ACTION_TIMEOUT: Duration = Duration::from_secs(15);
+type Answer = tokio::sync::oneshot::Receiver<EngineResult<Value>>;
 
 #[derive(Debug, Clone)]
 pub enum NavSignal {
@@ -119,10 +120,10 @@ impl Page {
         let wrapped = format!("(async()=>JSON.stringify(await ({expression})))()");
         let res = self.send("Runtime.evaluate", json!({ "expression": wrapped, "returnByValue": true, "awaitPromise": true })).await?;
         if let Some(details) = res.get("exceptionDetails") {
-            return Err(exception("page.evaluate", details));
+            return Err(exception("evaluate", details));
         }
         match res.pointer("/result/value").and_then(Value::as_str) {
-            Some(text) => serde_json::from_str(text).map(Some).map_err(|e| err(format!("page.evaluate: {e}"))),
+            Some(text) => serde_json::from_str(text).map(Some).map_err(|e| err(format!("evaluate: {e}"))),
             None => Ok(None),
         }
     }
@@ -398,24 +399,24 @@ impl Page {
         }
         let text = payload.text.as_deref();
         match action {
-            RefAction::Click => self.click_selector(&selector, "left", 1, ACTION_TIMEOUT, "locator.click").await,
-            RefAction::Hover => self.act("locator.hover", &selector, Step::Hover).await,
-            RefAction::Fill => self.fill_selector(&selector, text.unwrap_or(""), ACTION_TIMEOUT, "locator.fill").await,
+            RefAction::Click => self.click_selector(&selector, "left", 1, ACTION_TIMEOUT, "click").await,
+            RefAction::Hover => self.act("hover", &selector, Step::Hover).await,
+            RefAction::Fill => self.fill_selector(&selector, text.unwrap_or(""), ACTION_TIMEOUT, "fill").await,
             RefAction::Clear => self.fill_selector(&selector, "", ACTION_TIMEOUT, "locator.clear").await,
             RefAction::Type => {
-                self.act("locator.pressSequentially", &selector, Step::Focus).await?;
+                self.act("pressSequentially", &selector, Step::Focus).await?;
                 for c in text.unwrap_or("").chars() {
                     self.type_char(c).await?;
                     tokio::time::sleep(Duration::from_millis(10)).await;
                 }
                 Ok(())
             }
-            RefAction::Select => self.act("locator.selectOption", &selector, Step::Select(payload.value.as_deref().or(text).unwrap_or(""))).await,
-            RefAction::Check => self.act("locator.check", &selector, Step::Check(true)).await,
-            RefAction::Uncheck => self.act("locator.uncheck", &selector, Step::Check(false)).await,
-            RefAction::Focus => self.act("locator.focus", &selector, Step::Focus).await,
+            RefAction::Select => self.act("selectOption", &selector, Step::Select(payload.value.as_deref().or(text).unwrap_or(""))).await,
+            RefAction::Check => self.act("check", &selector, Step::Check(true)).await,
+            RefAction::Uncheck => self.act("uncheck", &selector, Step::Check(false)).await,
+            RefAction::Focus => self.act("focus", &selector, Step::Focus).await,
             RefAction::Press => {
-                self.act("locator.press", &selector, Step::Focus).await?;
+                self.act("press", &selector, Step::Focus).await?;
                 self.press(payload.key.as_deref().unwrap_or("Enter")).await
             }
         }
@@ -423,17 +424,18 @@ impl Page {
 
     /// `locator(selector).first().innerText()`.
     pub async fn inner_text(&self, selector: &str, timeout: Duration) -> EngineResult<String> {
-        self.retry("locator.innerText", selector, timeout, Step::InnerText).await
+        self.retry("innerText", selector, timeout, Step::InnerText).await
     }
 
     /// `locator("body").ariaSnapshot()`.
     pub async fn aria_snapshot(&self) -> EngineResult<String> {
-        self.retry("locator.ariaSnapshot", "body", Duration::from_secs(30), Step::Aria).await
+        self.retry("ariaSnapshot", "body", Duration::from_secs(30), Step::Aria).await
     }
 
     // ── Mouse and keyboard ──
 
-    async fn mouse_event(&self, kind: &str, button: &str, extra: Value) -> EngineResult<()> {
+    /// Queue a mouse event; the answer is awaited by the caller.
+    fn mouse_event(&self, kind: &str, button: &str, extra: Value) -> Answer {
         let (x, y, buttons, modifiers) = {
             let m = lock(&self.input);
             (m.x, m.y, m.buttons, m.modifiers)
@@ -442,10 +444,10 @@ impl Page {
         if let (Some(p), Value::Object(extra)) = (params.as_object_mut(), extra) {
             p.extend(extra);
         }
-        self.send("Input.dispatchMouseEvent", params).await.map(|_| ())
+        self.conn.post(Some(&self.session), "Input.dispatchMouseEvent", params)
     }
 
-    pub async fn mouse_move(&self, x: f64, y: f64) -> EngineResult<()> {
+    fn move_event(&self, x: f64, y: f64) -> Answer {
         let held = {
             let mut m = lock(&self.input);
             m.x = x;
@@ -457,33 +459,50 @@ impl Page {
                 _ => "none",
             }
         };
-        self.mouse_event("mouseMoved", held, json!({ "force": if held == "none" { 0.0 } else { 0.5 } })).await
+        self.mouse_event("mouseMoved", held, json!({ "force": if held == "none" { 0.0 } else { 0.5 } }))
     }
 
+    async fn answered(sent: Vec<Answer>) -> EngineResult<()> {
+        for answer in sent {
+            match tokio::time::timeout(ACTION_TIMEOUT, answer).await {
+                Ok(Ok(result)) => drop(result?),
+                Ok(Err(_)) => return Err(err("Target page, context or browser has been closed")),
+                // A dialog opened by the click holds the answer until it is handled.
+                Err(_) => return Err(err("Input.dispatchMouseEvent: timeout")),
+            }
+        }
+        Ok(())
+    }
+
+    pub async fn mouse_move(&self, x: f64, y: f64) -> EngineResult<()> {
+        Self::answered(vec![self.move_event(x, y)]).await
+    }
+
+    /// Move, press and release are sent in one go, as `mouse.click` does.
     pub async fn click_at(&self, x: f64, y: f64, button: &str, count: u32) -> EngineResult<()> {
         let bit = match button {
             "left" => 1,
             "right" => 2,
             "middle" => 4,
-            other => return Err(err(format!("mouse.click: unsupported button \"{other}\""))),
+            other => return Err(err(format!("click: unsupported button \"{other}\""))),
         };
-        self.mouse_move(x, y).await?;
+        let mut sent = vec![self.move_event(x, y)];
         for n in 1..=count {
             lock(&self.input).buttons |= bit;
-            self.mouse_event("mousePressed", button, json!({ "clickCount": n, "force": 0.5 })).await?;
+            sent.push(self.mouse_event("mousePressed", button, json!({ "clickCount": n, "force": 0.5 })));
             lock(&self.input).buttons &= !bit;
-            self.mouse_event("mouseReleased", button, json!({ "clickCount": n })).await?;
+            sent.push(self.mouse_event("mouseReleased", button, json!({ "clickCount": n })));
         }
-        Ok(())
+        Self::answered(sent).await
     }
 
     pub async fn wheel(&self, delta_x: f64, delta_y: f64) -> EngineResult<()> {
-        self.mouse_event("mouseWheel", "none", json!({ "deltaX": delta_x, "deltaY": delta_y })).await
+        Self::answered(vec![self.mouse_event("mouseWheel", "none", json!({ "deltaX": delta_x, "deltaY": delta_y }))]).await
     }
 
     async fn key_event(&self, name: &str, down: bool) -> EngineResult<()> {
         let shift = lock(&self.input).modifiers & 8 != 0;
-        let key = keys::lookup(name, shift).ok_or_else(|| err(format!("keyboard.press: Unknown key: \"{name}\"")))?;
+        let key = keys::lookup(name, shift).ok_or_else(|| err(format!("press: Unknown key: \"{name}\"")))?;
         let bit = keys::modifier_bit(&key.key);
         let modifiers = {
             let mut m = lock(&self.input);
@@ -571,20 +590,24 @@ impl Page {
         let run = async {
             let res = self.send("Page.navigate", json!({ "url": url, "frameId": self.frame_id, "referrerPolicy": "unsafeUrl" })).await?;
             if let Some(e) = res.get("errorText").and_then(Value::as_str).filter(|e| !e.is_empty()) {
-                return Err(err(format!("page.goto: {e} at {url}")));
+                return Err(err(format!("goto: {e} at {url}")));
             }
             if res.get("isDownload").and_then(Value::as_bool) == Some(true) {
-                return Err(err("page.goto: Download is starting"));
+                return Err(err("goto: Download is starting"));
             }
-            // No loader id: a same-document navigation, already done.
-            if let Some(loader) = res.get("loaderId").and_then(Value::as_str).filter(|_| !commit) {
-                Self::wait_dom(signals, Some(loader)).await;
+            match res.get("loaderId").and_then(Value::as_str) {
+                Some(loader) if !commit => Self::wait_dom(signals, Some(loader)).await,
+                Some(_) => {}
+                // Same document: wait until the new url has been recorded.
+                None => {
+                    let _ = tokio::time::timeout(Duration::from_secs(1), Self::wait_dom(signals, None)).await;
+                }
             }
             Ok(())
         };
         match tokio::time::timeout(timeout, run).await {
             Ok(done) => done,
-            Err(_) => Err(err(format!("page.goto: Timeout {}ms exceeded.\nCall log:\n  - navigating to \"{url}\"", timeout.as_millis()))),
+            Err(_) => Err(err(format!("goto: Timeout {}ms exceeded.\nCall log:\n  - navigating to \"{url}\"", timeout.as_millis()))),
         }
     }
 
