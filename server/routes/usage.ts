@@ -16,6 +16,7 @@ import { listNativeUsage } from "../providers/native-usage-registry";
 import { unknownPricedModels } from "../usage/pricing";
 import { projectUsage, type ProjectUsageResult } from "../usage/project-usage";
 import { getSessionConsumption } from "../services/session-consumption-wiring";
+import { getConsumptionTree } from "../services/consumption-tree-wiring";
 // THE ANSWER IS TYPED AT THE DOOR, not just described in a comment. The shape
 // says the thing this route must never be read as - `absentMeansUnmeasured`,
 // and a `cacheWrite1hTokens` that is a SUBSET and not another addend - so the
@@ -124,6 +125,12 @@ export function createUsageRouter(ctx: AppContext, deps: { waiting?: WaitingStor
      */
     if (method === "GET" && pathname === "/api/usage/consumption") {
       return json(await getSessionConsumption(ctx).read());
+    }
+
+    // GET /api/usage/consumption/tree[?session=<key>]: the whole Mac as a tree, or one session's branch.
+    // Computed only when somebody asks; the first reading after a pause has no window, so no CPU yet.
+    if (method === "GET" && pathname === "/api/usage/consumption/tree") {
+      return json(await getConsumptionTree(ctx).read(url.searchParams.get("session")));
     }
 
     // GET /api/usage/live-weights: what every card in flight weighs, measured
@@ -256,7 +263,8 @@ export function createUsageRouter(ctx: AppContext, deps: { waiting?: WaitingStor
       try {
         const reading = await sharedProjectQuotaAsync(db);
         if (!reading) return ctx.errorResponse(503, "Project quota is still being computed");
-        const body: ProjectQuotaResponse = { cachedAt: new Date(reading.at).toISOString(), ...withLimits(db, reading.data) };
+        const { chatPoints24h: _perChat, ...table } = withLimits(db, reading.data);
+        const body: ProjectQuotaResponse = { cachedAt: new Date(reading.at).toISOString(), ...table };
         return json(body);
       } catch (err) {
         console.error("[Usage] project quota failed:", err);

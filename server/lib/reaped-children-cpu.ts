@@ -1,0 +1,101 @@
+/**
+ * THE CPU OF PROCESSES THAT ARE ALREADY GONE.
+ *
+ * Two readings of the process table see only who is alive at both ends. A `tsc`,
+ * a `git` call or a test shard started and finished in between is in neither,
+ * and on 24/12 1,500 processes were born every 20 seconds: the fleet read 2.7
+ * cores on a Mac with load 58. The kernel keeps their time on the parent that
+ * waited for them (`cutime`/`cstime` on Linux, `ri_child_*_time` on macOS):
+ * the growth of that counter is the CPU the snapshots missed.
+ *
+ * A child that was alive at the previous reading was already counted up to then:
+ * what it had is taken off its parent's growth.
+ */
+import { readFileSync } from "node:fs";
+
+export interface ReapRow { pid: number; ppid: number; cpuSeconds: number }
+
+/** Linux counts process times in ticks of 1/100 s (`USER_HZ`). */
+const LINUX_TICKS_PER_SECOND = 100;
+
+/** CPU seconds of the children `pid` has waited for, or null where the kernel does not say. */
+export const readChildCpuSeconds: (pid: number) => number | null = (() => {
+  if (process.platform === "linux") {
+    return (pid: number): number | null => {
+      try {
+        const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+        // The fields after the command name, which may hold spaces: cutime and cstime are the 14th and 15th.
+        const f = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+        const ticks = Number(f[13]) + Number(f[14]);
+        return Number.isFinite(ticks) ? ticks / LINUX_TICKS_PER_SECOND : null;
+      } catch { return null; }
+    };
+  }
+  if (process.platform !== "darwin") return () => null;
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports -- bun:ffi loaded inside the try, so a runtime without it reads null
+    const { dlopen, FFIType } = require("bun:ffi") as typeof import("bun:ffi");
+    const lib = dlopen("/usr/lib/libSystem.dylib", {
+      proc_pid_rusage: { args: [FFIType.i32, FFIType.i32, FFIType.ptr], returns: FFIType.i32 },
+      mach_timebase_info: { args: [FFIType.ptr], returns: FFIType.i32 },
+    });
+    // The times are in mach units, not nanoseconds: 125/3 on Apple silicon, 1/1 on Intel.
+    const timeBase = new Uint32Array(2);
+    lib.symbols.mach_timebase_info(timeBase);
+    const nsPerUnit = timeBase[1] ? timeBase[0]! / timeBase[1] : 1;
+    const buffer = new BigUint64Array(64);
+    const view = new DataView(buffer.buffer);
+    return (pid: number): number | null => {
+      try {
+        // rusage_info_v2: ri_child_user_time at 96, ri_child_system_time at 104.
+        if (lib.symbols.proc_pid_rusage(pid, 2, buffer) !== 0) return null;
+        const units = view.getBigUint64(96, true) + view.getBigUint64(104, true);
+        return (Number(units) * nsPerUnit) / 1e9;
+      } catch { return null; }
+    };
+  } catch {
+    return () => null;
+  }
+})();
+
+interface Seen { ppid: number; own: number; children: number }
+
+/**
+ * CPU seconds spent since the previous reading by processes that are gone, keyed
+ * by the live pid that reaped them: the reaper is whose work it was.
+ */
+export function createReapedByPid(read: (pid: number) => number | null = readChildCpuSeconds) {
+  let prev = new Map<number, Seen>();
+  return {
+    reset() { prev = new Map(); },
+    observe(rows: readonly ReapRow[]): Map<number, number> {
+      const now = new Map<number, Seen>();
+      for (const r of rows) {
+        const children = read(r.pid);
+        if (children != null) now.set(r.pid, { ppid: r.ppid, own: r.cpuSeconds, children });
+      }
+      // What the vanished ones had already been counted for, billed to their nearest surviving ancestor.
+      const already = new Map<number, number>();
+      // The same process as before: its counters only grow (a recycled pid starts again; an `exec` keeps them).
+      const alive = (pid: number) => {
+        const n = now.get(pid), p = prev.get(pid);
+        return !!n && !!p && n.own >= p.own && n.children >= p.children;
+      };
+      for (const [pid, p] of prev) {
+        if (alive(pid)) continue;
+        let up = p.ppid;
+        for (let i = 0; i < 64 && prev.has(up) && !alive(up); i++) up = prev.get(up)!.ppid;
+        already.set(up, (already.get(up) ?? 0) + p.own + p.children);
+      }
+      const out = new Map<number, number>();
+      for (const [pid, n] of now) {
+        const p = prev.get(pid);
+        if (!p || !alive(pid)) continue;
+        const seconds = n.children - p.children - (already.get(pid) ?? 0);
+        if (seconds > 0) out.set(pid, seconds);
+      }
+      prev = now;
+      return out;
+    },
+  };
+}
