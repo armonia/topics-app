@@ -21,7 +21,7 @@ pub use fallback::{gateway_done, gateway_stream_end, run_http_fallback, Fallback
 pub use gate::{intake, steer_status, ChatRequest, IntakeState, Outcome};
 pub use notices::{background_for_attention, bump_topic_activity, end_turn_attention, finalize_turn_activity, start_turn_attention, supersede_open_questions, close_crashed_turn};
 pub use prepare::{prepare_turn_messages, take_turn_checkpoint};
-pub use provider::{finish_scope, resolve_turn_provider};
+pub use provider::{end_request, finish_scope, resolve_turn_provider};
 pub use run::{drive_outcome, prepare_send, DriveEnd, SendMode, SendPlan, setup_failed};
 pub use saving::{paint_panel, settle_panel, store_user_row};
 pub use steering::{replay_returned_steer, resend_held_chat, steered_taken, ReplayOutcome, Route, SteerItem, SteerMeta};
