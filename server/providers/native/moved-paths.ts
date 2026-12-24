@@ -5,10 +5,18 @@
  */
 
 import { lstatSync, statSync } from "fs";
-import { basename, dirname, isAbsolute, join, relative, resolve } from "path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "path";
 
 /** `dest` will lead to (`link`) or hold what is at `src` now; `src` is null when nobody can tell what. */
-export type Move = { dest: string; src: string | null; link: boolean };
+export type Move = { dest: string; src: string | null; link: boolean; prefix?: string };
+
+/**
+ * A name only partly known (`/tmp/b-$ID`, `src/*`) is written `dir/pre*`: it is
+ * somewhere in `dir`, starting with `pre`. As a destination it gives `prefix`.
+ */
+function unnamed(path: string): boolean {
+  return basename(path).endsWith("*");
+}
 
 function isFolder(path: string): boolean {
   try {
@@ -51,13 +59,15 @@ export function movesOf(name: "mv" | "ln", values: (string | null)[], cwd: strin
   const absolute = (path: string, from: string | null) => (isAbsolute(path) ? resolve(path) : from ? resolve(from, path) : null);
   const target = last === null || last === undefined ? null : absolute(last, cwd);
   if (target === null) return [];
-  const asFolder = into !== undefined || operands.length > 1 || last!.endsWith("/") || isFolder(target);
-  if (fed) return [{ dest: target, src: null, link }];
+  const partial = unnamed(target) ? { prefix: basename(target).slice(0, -1) } : {};
+  const folder = unnamed(target) ? dirname(target) : target;
+  const asFolder = !unnamed(target) && (into !== undefined || operands.length > 1 || last!.endsWith("/") || isFolder(target));
+  if (fed) return [{ dest: folder, src: null, link, ...partial }];
   return operands.map((source) => {
-    const dest = asFolder && source !== null && isFolder(target) ? join(target, basename(source)) : target;
+    const dest = asFolder && source !== null && !unnamed(source) && isFolder(folder) ? join(folder, basename(source)) : folder;
     // A relative link target is read from the folder that holds the link.
     const src = source === null || source.includes("{}") ? null : absolute(source, link ? dirname(dest) : cwd);
-    return { dest, src, link };
+    return { dest, src, link, ...partial };
   });
 }
 
@@ -72,6 +82,12 @@ function below(path: string, folder: string): boolean {
  * `follow` is a delete that goes through a link written as the target itself.
  */
 export function reachedThrough(move: Move, abs: string, follow: boolean): (string | null)[] {
+  if (move.prefix !== undefined && below(abs, move.dest)) {
+    // What was moved is one entry of `dest`: only a path through a name it can have reaches it.
+    const [first, ...rest] = relative(move.dest, abs).split(sep);
+    if (!first!.startsWith(move.prefix) || (move.link && rest.length === 0 && !follow)) return [];
+    return [move.src === null ? null : join(move.src, ...rest)];
+  }
   if (below(abs, move.dest) || (abs === move.dest && (!move.link || follow))) {
     return [move.src === null ? null : join(move.src, relative(move.dest, abs))];
   }
@@ -91,6 +107,10 @@ export function missing(path: string): boolean {
 /** Whether an earlier link or move of the command already holds something at `path`, which the disk does not show yet. */
 export function heldByMove(path: string, moves: Move[]): boolean {
   return moves.some((move, i) =>
-    reachedThrough(move, path, true).some((src) => src === null || !missing(src) || heldByMove(src, moves.slice(0, i))),
+    reachedThrough(move, path, true).some((src) => {
+      // An unknown name is looked for as its folder.
+      const at = src?.replace(/\/[^/]*\*(?=\/|$)/g, "");
+      return at === undefined || !missing(at) || heldByMove(at, moves.slice(0, i));
+    }),
   );
 }

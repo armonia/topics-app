@@ -125,3 +125,25 @@ function parameterValue(part: WordPart, leading: boolean, state: ShellState): st
   if (name === "$" && !leading) return PID_PLACEHOLDER;
   return name !== null && leading ? envValue(name, state) : null;
 }
+
+/**
+ * `dir/pre*` for a word whose name is only partly known (`/tmp/b-$ID`, `src/*`),
+ * or null when not even the folder it starts in can be read.
+ */
+export function partialWord(word: Word, state: ShellState): string | null {
+  const parts: WordPart[] = word.parts ?? [{ type: "Literal", value: word.value, text: word.text }];
+  const pieces = parts.flatMap((part): WordPart[] => (part.type === "DoubleQuoted" ? part.parts : [part]));
+  let known = "";
+  for (const piece of pieces) {
+    const value = piece.type === "Literal" && /[*?[]/.test(piece.value) ? null : literalPart(piece, known === "", state);
+    if (value !== null) { known += value; continue; }
+    // A glob still says where it starts; an expansion with nothing before it can be anything.
+    if (piece.type === "Literal" && !piece.value.startsWith("~")) known += piece.value.slice(0, piece.value.search(/[*?[]/));
+    else if (known === "") return null;
+    break;
+  }
+  if (word.text.includes("..")) return null;
+  const slash = known.lastIndexOf("/");
+  const folder = slash < 0 ? "." : known.slice(0, slash) || "/";
+  return `${folder === "/" ? "" : folder}/${known.slice(slash + 1)}*`;
+}

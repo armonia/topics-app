@@ -20,7 +20,7 @@ import { REASON_PUSH, rewritesRemote } from "./push-guard";
 import { REASON_FORCED, REASON_ROOT, legacyRmRefusal, proveSshRm } from "./rm-guard-allow";
 import { arithmeticWord, assignsArray, evaluatedArgumentCode, evaluatesArguments, hiddenCode, literalCode, looksDestructive, nestedScripts, opaqueCommandIndex, opaqueParts, plainEscapes, sshRemoteWords, strandedSubstitution, testArithmeticWords, testWords, wordSkeleton } from "./rm-guard-opaque";
 import { namesStdin, outputFeed, redirectFeeds, redirectWords } from "./rm-guard-stdin";
-import { envValue, literalWord, mentionsRm, plainParameter, wordValues, type ShellState } from "./rm-guard-words";
+import { envValue, literalWord, mentionsRm, partialWord, plainParameter, wordValues, type ShellState } from "./rm-guard-words";
 import { absoluteTarget, followsLast, globAllowed, globTarget, isRootOrHome, targetAllowed, type GlobTarget } from "./rm-guard-targets";
 
 const REASON_UNRESOLVED = "rm con un bersaglio o un'opzione che non si risolve in un percorso letterale";
@@ -295,7 +295,8 @@ function judgeFindRuns(args: Word[], state: ShellState, cwd: string | null): str
     const words = values.slice(run.at + 1, run.end);
     const from = plan.execdir ? null : cwd;
     // Where the found things land, whatever their names: the destination of a move fed by others.
-    const found = (name === "mv" || name === "ln") && words.includes("{}") ? movesOf(name, words, from, true) : [];
+    const named = words.map((v, i) => v ?? partialWord(args[run.at + 1 + i]!, state));
+    const found = (name === "mv" || name === "ln") && words.includes("{}") ? movesOf(name, named, from, true) : [];
     if (found.length === 0 || basename(found[0]!.dest) === "{}") {
       const verdict = judgeEffects(name, args.slice(run.at + 1, run.end), state, from, false);
       if (verdict) return verdict;
@@ -303,7 +304,7 @@ function judgeFindRuns(args: Word[], state: ShellState, cwd: string | null): str
     }
     for (const at of plan.roots.length ? plan.roots : [null]) {
       const glob = at !== null && values[at] === null ? globTarget(args[at]!) : null;
-      const root = at === null ? "." : values[at] ?? (glob && `${glob.dir}/.`);
+      const root = at === null ? "." : values[at] ?? (glob && `${glob.dir}/${glob.prefix}*`);
       const src = root === null ? null : absoluteTarget(root, cwd);
       state.moves.push(...found.map((move) => ({ ...move, src })));
     }
@@ -324,9 +325,7 @@ function judgeEffects(name: string, args: Word[], state: ShellState, cwd: string
     return gitRefusal(values);
   }
   if (name === "mv" || name === "ln") {
-    // A source glob (`mv src/* x`) moves what is in its folder, written `src/.`.
-    const sources = args.map((w, i) => values[i] ?? (globTarget(w) ? `${globTarget(w)!.dir}/.` : null));
-    state.moves.push(...movesOf(name, sources, cwd, fed));
+    state.moves.push(...movesOf(name, args.map((w, i) => values[i] ?? partialWord(w, state)), cwd, fed));
     return null;
   }
   if (name === "mkdir" && state.made) {

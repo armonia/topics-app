@@ -79,7 +79,8 @@ fn owned(path: &str, scope: Option<&Scope>, include_created: bool) -> bool {
     }
     s.created.iter().any(|c| {
         let c = c.to_string_lossy();
-        c == path || real_target(&c, false).as_deref() == Some(path)
+        // `made/*` as the source of a move: what is inside a folder the turn made.
+        c == path || real_target(&c, false).as_deref() == Some(path) || (basename(path).ends_with('*') && c == crate::js_path::dirname(path))
     })
 }
 
@@ -108,7 +109,7 @@ pub fn target_followed(t: &str, cwd: Option<&str>, scope: Option<&Scope>, moves:
 
 pub struct Glob {
     pub dir: String,
-    prefix: String,
+    pub prefix: String,
 }
 
 /// `globTarget`: an unquoted glob that only widens the last component past a literal prefix.

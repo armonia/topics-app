@@ -184,6 +184,39 @@ fn parameter_value(part: &Part, leading: bool, st: &St) -> Option<String> {
     }
 }
 
+/// `partialWord`: `dir/pre*` for a word whose name is only partly known, or none when not even its folder is.
+pub fn partial_word(w: &Word, st: &St) -> Option<String> {
+    let parts = parts_of(w);
+    let pieces = parts.iter().flat_map(|p| match p {
+        Part::Double { parts, .. } => parts.iter().collect::<Vec<_>>(),
+        other => vec![other],
+    });
+    let mut known = String::new();
+    for piece in pieces {
+        let glob = matches!(piece, Part::Literal { value, .. } if value.contains(['*', '?', '[']));
+        if let Some(value) = (!glob).then(|| literal_part(piece, known.is_empty(), st)).flatten() {
+            known.push_str(&value);
+            continue;
+        }
+        // A glob still says where it starts; an expansion with nothing before it can be anything.
+        match piece {
+            Part::Literal { value, .. } if !value.starts_with('~') => known.push_str(&value[..value.find(['*', '?', '[']).unwrap_or(0)]),
+            _ if known.is_empty() => return None,
+            _ => {}
+        }
+        break;
+    }
+    if w.text.contains("..") {
+        return None;
+    }
+    let (folder, name) = match known.rfind('/') {
+        Some(0) => ("", &known[1..]),
+        Some(at) => (&known[..at], &known[at + 1..]),
+        None => (".", known.as_str()),
+    };
+    Some(format!("{folder}/{name}*"))
+}
+
 fn harmful_option(option: &str) -> bool {
     if !option.starts_with("--") {
         return !(option.len() > 1 && option[1..].bytes().all(|c| matches!(c, b'i' | b'd' | b'v' | b'I')));
@@ -479,8 +512,7 @@ pub fn judge_effects(name: &str, args: &[Word], st: &St, cwd: Option<&str>, fed:
         return crate::git_guard::refusal(&values);
     }
     if name == "mv" || name == "ln" {
-        // A source glob (`mv src/* x`) moves what is in its folder, written `src/.`.
-        let sources: Vec<Option<String>> = args.iter().zip(values).map(|(w, v)| v.or_else(|| glob_target(w).map(|g| format!("{}/.", g.dir)))).collect();
+        let sources: Vec<Option<String>> = args.iter().zip(values).map(|(w, v)| v.or_else(|| partial_word(w, st))).collect();
         let found = moves_of(name, &sources, cwd, fed);
         st.moves.borrow_mut().extend(found);
         return None;
