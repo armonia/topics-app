@@ -164,6 +164,8 @@ export async function startTarget(options: TargetOptions = {}): Promise<Target> 
       if (process.platform === "win32") execFileSync("powershell", ["-NoProfile", "-Command", `Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match '${daemons}' -and $_.ProcessId -ne $PID } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }`], { stdio: "ignore" });
       else execFileSync("pkill", ["-KILL", "-f", daemons], { stdio: "ignore" });
     } catch { /* none, or nothing to look with */ }
+    // The sockets and their pid and log files live in /tmp, outside `root`: a daemon killed outright leaves them.
+    for (const kind of ["pty", "ai"]) for (const ext of ["sock", "pid", "log"]) rmSync(`/tmp/contract-${kind}-${port}.${ext}`, { force: true });
     // A process that outlived its tree still holds a file there: Windows refuses the removal.
     try { rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch (err) { if (process.platform !== "win32") throw err; }
   };
