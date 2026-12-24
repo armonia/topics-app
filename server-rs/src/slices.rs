@@ -35,6 +35,9 @@ mod people;
 pub fn all() -> Vec<Box<dyn Slice>> {
     vec![Box::new(files_slice::Files::default()), Box::new(people::People)]
     vec![Box::new(files_slice::Files::default()), Box::new(topics_server_usage::UsageSlice::default())]
+mod machine;
+
+    vec![Box::new(files_slice::Files::default()), Box::new(machine::Machine::default())]
 }
 
 pub struct Enabled {
