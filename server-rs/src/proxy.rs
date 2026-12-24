@@ -35,6 +35,12 @@ impl Proxy {
         Self { client, authority: format!("127.0.0.1:{port}"), secret }
     }
 
+    /// Where Bun listens and the secret it believes, for a slice that keeps its own link to it.
+    pub fn channel(&self) -> (u16, &str) {
+        let port = self.authority.rsplit(':').next().and_then(|port| port.parse().ok()).unwrap_or(0);
+        (port, self.secret.to_str().unwrap_or_default())
+    }
+
     pub async fn forward(&self, mut req: Request<Body>, caller: Caller) -> Response<Body> {
         let path = req.uri().path_and_query().map(|p| p.as_str()).unwrap_or("/");
         let uri = match Uri::builder().scheme("http").authority(self.authority.as_str()).path_and_query(path).build() {
