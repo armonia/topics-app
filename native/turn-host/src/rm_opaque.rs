@@ -91,7 +91,7 @@ pub fn skeleton(w: &Word) -> String {
 
 /// `sshRemoteWords`: what ssh hands the remote shell, past the host and the options on either side of it.
 pub fn ssh_remote_words<'w>(args: &'w [Word], literal: impl Fn(&Word) -> Option<String>) -> Vec<&'w Word> {
-    const VALUE_OPTIONS: &str = "BbcDEeFIiJLlmOopQRSWw";
+    const VALUE_OPTIONS: &str = "BbcDEeFIiJLlmOoPpQRSWw";
     let mut host = false;
     let mut i = 0;
     while i < args.len() {

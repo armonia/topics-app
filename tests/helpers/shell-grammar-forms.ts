@@ -167,7 +167,7 @@ const EXPANSIONS: GrammarForms = {
 /** What ssh sends to the remote shell: its words joined, past the options on either side of the host. */
 const REMOTE: GrammarForms = {
   name: "remote",
-  refused: [`ssh host ${TEXT}`, `ssh host -t '${TEXT}'`, `ssh -p 22 host -v -- ${TEXT}`, `ssh host cd /opt '&&' ${TEXT}`],
+  refused: [`ssh host ${TEXT}`, `ssh host -t '${TEXT}'`, `ssh -p 22 host -v -- ${TEXT}`, `ssh -P tag host ${TEXT}`, `ssh host cd /opt '&&' ${TEXT}`],
   admitted: ["ssh host uptime", "ssh -i key host -t 'ls -la /var/log'", `ssh host echo ${TEXT}`],
 };
 
