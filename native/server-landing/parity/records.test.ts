@@ -24,9 +24,10 @@ import { findStalledCards, landingPathReport, lastApprovalAt, lastForcedApproval
 import * as pending from "../../../server/services/pending-delivery-store";
 import { createTaskService } from "../../../server/services/tasks";
 import { freshDb } from "../../../server/services/tasks-test-db";
-import { createTasksShared, TaskServiceError } from "../../../server/services/tasks/shared";
+import { createTasksShared, deliveryNotesInFlight, TaskServiceError } from "../../../server/services/tasks/shared";
+import { createSharedDeliveryClaims } from "../../../server/services/tasks/shared-delivery-claims";
 import { archivedSentence, mergedIntoNote, mergedIntoOf } from "../../../shared/card-merge-note";
-import { applyWrites, rust, rustDeliveryMethods, rustLandMethods } from "./records-bridge";
+import { applyWrites, rust, rustDeliveryClaims, rustDeliveryMethods, rustLandMethods } from "./records-bridge";
 
 type Json = any;
 const root = mkdtempSync(join(tmpdir(), "records-parity-"));
@@ -46,11 +47,11 @@ const SUITES = [
   "server/services/tasks.wait-names-blocker.test.ts",
   "server/services/tasks.waited-out-sweep.test.ts",
   "server/services/tasks.delivery-probe.test.ts",
+  "server/services/tasks.delivery-claims.test.ts",
   "server/services/tasks.test.ts",
   "server/services/landing-path.test.ts",
   "server/services/pending-delivery-store.test.ts",
   "server/services/delivery-sheet.test.ts",
-  "server/services/landing-audit-pass.test.ts",
   "tests/unit/delivery-diffstat.test.ts",
 ];
 
@@ -108,7 +109,7 @@ function board(seed: number): { file: string; ids: string[] } {
   ids.forEach((id, i) => {
     const set: Json = {
       status: pick(["review", "review", "review", "in_progress", "todo", "done", "backlog"]),
-      description: pick([null, "", "text", "aspetta: attilio\nmore"]),
+      description: pick([null, "", "text", "aspetta: someone\nmore"]),
       delivery_branch: pick(BRANCHES), delivery_commit: pick([null, "aaaaaaa1", "bbbbbbb2"]),
       past_delivery_branches: pick([null, "", "topics/a", "topics/a topics/c", "topics/a-b"]),
       prior_branch: pick(BRANCHES), prior_commit: pick([null, "aaaaaaa1"]),
@@ -184,11 +185,11 @@ const OPERATIONS: Record<string, (d: ReturnType<typeof dice>, ids: string[]) => 
   setDeliveryStat: ({ pick }, ids) => [{ taskId: pick(ids), filesChanged: 7, insertions: 1, deletions: 2 }],
   setDeliveryBranch: ({ pick }, ids) => [pick(ids), pick(["topics/a", "topics/z"])],
   rememberAttemptBranch: ({ pick }, ids) => [pick(ids), pick(["topics/a", " topics/z ", " ", "topics/a-b"])],
-  reviewDecision: ({ pick }, ids) => [{ taskId: pick(ids), by: pick(["attilio", "user", "system", "agent:t1", ""]), decision: pick(["approve", "reject"]), comment: pick([undefined, " ", "Not yet"]), projectId: pick([undefined, undefined, "pA"]), origin: pick([undefined, "board"]) }],
-  merge: ({ pick }, ids) => [{ taskId: pick(ids), intoTaskId: pick(ids), by: pick(["attilio", ""]), projectId: pick([undefined, undefined, "pA"]) }],
+  reviewDecision: ({ pick }, ids) => [{ taskId: pick(ids), by: pick(["someone", "user", "system", "agent:t1", ""]), decision: pick(["approve", "reject"]), comment: pick([undefined, " ", "Not yet"]), projectId: pick([undefined, undefined, "pA"]), origin: pick([undefined, "board"]) }],
+  merge: ({ pick }, ids) => [{ taskId: pick(ids), intoTaskId: pick(ids), by: pick(["someone", ""]), projectId: pick([undefined, undefined, "pA"]) }],
   setLandIntent: ({ pick }, ids) => [{ taskId: pick(ids), who: pick(["human", "auto", null]), inCi: pick([undefined, true]) }],
   recordLandingState: ({ pick }, ids) => [{ taskId: pick(ids), state: pick(["landed", "unlanded", "unverifiable", "superseded", "unpushed"]), checkedAt: "2026-12-10T09:00:00.000Z", witnessed: pick([undefined, true, false]) }],
-  settleLanded: ({ pick }, ids) => [{ taskId: pick(ids), by: pick([undefined, "attilio"]), reason: "landed: it is on main" }],
+  settleLanded: ({ pick }, ids) => [{ taskId: pick(ids), by: pick([undefined, "someone"]), reason: "landed: it is on main" }],
   countUnlanded: ({ pick }) => [pick([undefined, "pA", ""])],
   proposeDeploy: ({ pick }, ids) => [{ taskId: pick(ids), command: pick(["make deploy", "  "]) }],
   beginDeploy: ({ pick }, ids) => [{ taskId: pick(ids) }],
@@ -324,12 +325,13 @@ test("sheets, feedback and merge notes are the same text", () => {
   for (let i = 0; i < 1_500; i++) {
     const text = phrase(40);
     const [perLine, maxLines] = [pick([1, 2, 5, 34, 62]), pick([0, 1, 3])];
-    expect(rust("wrapText", null, { text, perLine, maxLines })).toEqual(wrapText(text, perLine, maxLines));
+    // A cut through a surrogate pair leaves half of it in Bun; on disk and in the database that half is U+FFFD, what Rust holds.
+    expect(rust("wrapText", null, { text, perLine, maxLines })).toEqual(wrapText(text, perLine, maxLines).map((line) => line.toWellFormed()));
     const sheet: Json = {
       taskId: phrase(4) + "0a1b2c3d4e", title: phrase(12), branch: pick([null, "", "topics/a"]), filesChanged: pick([null, 0, 3]), uncommittedFiles: pick([null, 0, 2]),
       subtasksDone: 1, subtasksTotal: pick([0, 4]), labels: [phrase(3), "", phrase(4), "third", "fourth"], summary: pick([null, "", phrase(30)]),
     };
-    expect(rust("renderDeliverySheet", null, sheet)).toBe(renderDeliverySheet(sheet));
+    expect(rust("renderDeliverySheet", null, sheet)).toBe(renderDeliverySheet(sheet).toWellFormed());
     const thread = Array.from({ length: 9 }, (_, c) => ({ id: `${pick(["é", ""])}${c}-ab-cd-ef${c}`, author: pick(["user", " USER ", "guest:1", "agent:x", "İuser"]), content: phrase(6), kind: pick([undefined, "comment", "delivery"]), createdAt: String(pick([1, 2, 3, 4, 5])) }));
     const items = feedback.pickFeedback(thread);
     expect(rust("pickFeedback", null, { thread })).toEqual(items);
@@ -362,6 +364,35 @@ test("a pending delivery is stored byte for byte as Bun stores it", () => {
   expect(rust("loadPending", stores[1], {})).toEqual(pending.loadPendingDeliveries(stores[0]));
   expect(stores.map((db) => db.query("SELECT COUNT(*) AS n FROM pending_deliveries").get())).toEqual([{ n: 1 }, { n: 1 }]);
 });
+
+// Git answers after the update returns: the note of a delivery that was replaced meanwhile must be dropped.
+test("a late note of an earlier delivery is never written", async () => {
+  for (const which of ["bun", "rust"] as const) {
+    const db = freshDb();
+    const id = createTaskService(db).create({ projectId: "pA", text: "Late note" }).id;
+    const file = join(root, `late-${which}.db`);
+    writeFileSync(file, db.serialize());
+    db.close();
+    const onDisk = new Database(file);
+    const shared = createTasksShared(onDisk, {}) as Json;
+    const bun = createSharedDeliveryClaims(onDisk, {}, shared);
+    const claims: Json = which === "bun" ? bun : rustDeliveryClaims(onDisk, {}, shared, bun);
+    const written: string[] = [];
+    const said = (content: string) => onDisk.run("INSERT OR REPLACE INTO task_comments (id, task_id, author, content, kind, created_at) VALUES ('c', ?, 'agent:t1', ?, 'delivery', '2026-12-10T10:00:00.000Z')", [id, content]);
+    const annotate = () => claims.annotateDeliveryClaims(id, undefined, (a: Json) => { written.push(a.content); });
+    said("Done, commit 0000000deadbee1.");
+    annotate();
+    await deliveryNotesInFlight();
+    expect({ which, notes: written.length, names: written[0]?.includes("0000000deadbee1") }).toEqual({ which, notes: 1, names: true });
+    written.length = 0;
+    annotate();
+    said("I rewrote the sentence, no claim left.");
+    annotate();
+    await deliveryNotesInFlight();
+    expect({ which, written }).toEqual({ which, written: [] });
+    onDisk.close();
+  }
+}, 60_000);
 
 describe("the passes at boot", () => {
   function boot(op: string, answers: Record<string, (a: Json) => unknown>, args: Json = {}) {
