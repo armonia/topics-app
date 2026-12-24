@@ -2,12 +2,15 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 
-use axum::extract::Request;
+use axum::extract::{Extension, Request};
 use axum::response::Response;
 use axum::routing::get;
 use axum::Router;
 use serde_json::{json, Map, Value};
+use topics_server_attention::api::AttentionStore;
+use topics_server_attention::attention::wire::pane_tombstoned;
 use topics_server_core::rusqlite::{self, Connection};
 use topics_server_core::{dirs, js, Ctx};
 use topics_server_prefs::js::{decode_uri_component, query_param};
@@ -16,8 +19,10 @@ use topics_server_prefs::ui_state;
 use topics_server_system_around::api::{compute_cascade, known_project_dirs, real_path_for_new_entry};
 use topics_server_system_around::product::ports::ProjectDirSources;
 use topics_server_system_around::product::projects::{project_path_tokens_in, topic_project_paths_of};
+use topics_server_terminals::api::TerminalsHandle;
 
 use super::http;
+use crate::App;
 
 const PROJECT_PATH_ERROR: &str = "path must be inside a known project";
 
@@ -163,9 +168,13 @@ fn refused_token(db: &Connection, serialized: &str, home: &Path) -> Option<Strin
     })
 }
 
-/// What a closed tab takes with it, which only other areas can do.
-fn not_wired(what: &str, id: &str) {
-    eprintln!("[retirement] not wired: {what} ({id})");
+/// What a closed tab takes with it, which only other areas can do. It is done
+/// after the facts have committed, never from inside the write.
+#[derive(Debug, PartialEq)]
+enum Consequence {
+    ArchiveTopic(String),
+    /// The tombstone of the terminal's pane, then the retirement of its session.
+    RetireTerminal(String),
 }
 
 fn retired_panes(db: &Connection) -> rusqlite::Result<Vec<String>> {
@@ -191,7 +200,8 @@ fn close_archives(db: &Connection) -> bool {
 }
 
 /// `applyPaneCascade`: the facts of a closed or reopened tab.
-fn apply_cascade(db: &Connection, previous: &Value, next: &Value) -> rusqlite::Result<()> {
+fn apply_cascade(db: &Connection, previous: &Value, next: &Value) -> rusqlite::Result<Vec<Consequence>> {
+    let mut out = Vec::new();
     let already: Vec<String> = retired_panes(db)?;
     let decision = compute_cascade(previous, next, &already);
     for reopened in decision["reopen"].as_array().into_iter().flatten() {
@@ -212,22 +222,50 @@ fn apply_cascade(db: &Connection, previous: &Value, next: &Value) -> rusqlite::R
             if orchestrator {
                 clear(db, "topic", Some(topic))?;
             } else if close_archives(db) && record(db, "topic", topic, &at)? {
-                not_wired("server-chat::archive_topic", topic);
+                out.push(Consequence::ArchiveTopic(topic.to_string()));
             }
         }
         if let Some(terminal) = retired["terminalSessionId"].as_str().filter(|t| !t.is_empty()) {
             record(db, "terminal", terminal, &at)?;
-            not_wired("server-attention::pane_tombstoned", terminal);
-            not_wired("server-terminals::retire_terminal_session", terminal);
+            out.push(Consequence::RetireTerminal(terminal.to_string()));
         }
     }
-    Ok(())
+    Ok(out)
 }
 
 /// After the write has committed: a failure here never fails the PUT.
-async fn cascade(ctx: &Ctx, previous: Value, next: Value) {
-    if let Err(why) = ctx.db.write(move |db| apply_cascade(db, &previous, &next)).await {
-        eprintln!("[ui-state] the retirement cascade failed: {why}");
+async fn cascade(app: &App, ctx: &Ctx, previous: Value, next: Value) {
+    let consequences = match ctx.db.write(move |db| apply_cascade(db, &previous, &next)).await {
+        Ok(found) => found,
+        Err(why) => return eprintln!("[ui-state] the retirement cascade failed: {why}"),
+    };
+    for consequence in consequences {
+        match consequence {
+            // The chat area keeps its `ArchiveHost` to itself: the retirement row
+            // stays divergent and the boot reconciliation finds it.
+            Consequence::ArchiveTopic(topic) => eprintln!("[retirement] not wired: server-chat::external::archive_topic::archive_topic_fully ({topic})"),
+            Consequence::RetireTerminal(terminal) => retire_terminal(app, terminal).await,
+        }
+    }
+}
+
+async fn retire_terminal(app: &App, terminal: String) {
+    match app.services.find::<Mutex<AttentionStore>>() {
+        Some(store) => {
+            let pane = format!("terminal:{terminal}");
+            let done = tokio::task::spawn_blocking(move || pane_tombstoned(&mut store.lock().unwrap_or_else(PoisonError::into_inner), &pane)).await;
+            if let Err(why) = done {
+                eprintln!("[retirement] the attention subject of {terminal} was not closed: {why}");
+            }
+        }
+        None => eprintln!("[retirement] not wired: server-attention::api::AttentionStore ({terminal})"),
+    }
+    match app.services.find::<TerminalsHandle>() {
+        // `false` is a session already gone: nothing to retire.
+        Some(terminals) => {
+            terminals.0.close(&terminal).await;
+        }
+        None => eprintln!("[retirement] not wired: server-terminals::api::TerminalsHandle ({terminal})"),
     }
 }
 
@@ -246,7 +284,7 @@ fn with_source(mut frame: Value, source: Option<String>) -> Value {
     frame
 }
 
-async fn put(ctx: Ctx, request: Request) -> Response {
+async fn put(ctx: Ctx, Extension(app): Extension<Arc<App>>, request: Request) -> Response {
     let Some(key) = key_of(request.uri().path()) else { return http::failed("ui-state", "URI malformed") };
     let source = source_client(&request);
     let base = query_param(request.uri().query(), "base").filter(|b| !b.is_empty() && b.bytes().all(|c| c.is_ascii_digit())).map(|b| b.parse::<i64>().unwrap_or(i64::MAX));
@@ -289,7 +327,7 @@ async fn put(ctx: Ctx, request: Request) -> Response {
         Ok(Put::Stale { server_seq }) => http::json(409, json!({ "error": "stale_base", "server_seq": server_seq })),
         Ok(Put::Written { server_seq, previous }) => {
             if key == PANE_STORE_KEY {
-                cascade(&ctx, previous, sanitized.clone()).await;
+                cascade(&app, &ctx, previous, sanitized.clone()).await;
             }
             ctx.events.publish(with_source(json!({ "type": "ui-state:updated", "key": key, "value": sanitized, "payload_version": 2, "server_seq": server_seq }), source));
             http::ok(json!({ "ok": true, "payload_version": 2, "server_seq": server_seq }))
@@ -305,7 +343,7 @@ enum Refused {
     Total(usize),
 }
 
-async fn bulk(ctx: Ctx, request: Request) -> Response {
+async fn bulk(ctx: Ctx, Extension(app): Extension<Arc<App>>, request: Request) -> Response {
     let source = source_client(&request);
     let (parts, bytes) = match http::read(request, http::BODY_CAP).await {
         Ok(read) => read,
@@ -364,7 +402,7 @@ async fn bulk(ctx: Ctx, request: Request) -> Response {
         Err(why) => return http::db_failed(why),
     };
     if let Some((_, next, _)) = cleaned.iter().find(|(k, _, _)| k == PANE_STORE_KEY) {
-        cascade(&ctx, previous, next.clone()).await;
+        cascade(&app, &ctx, previous, next.clone()).await;
     }
     let (mut entries, mut server_seqs) = (Map::new(), Map::new());
     for ((key, sanitized, _), server_seq) in cleaned.into_iter().zip(sequences) {
@@ -374,4 +412,26 @@ async fn bulk(ctx: Ctx, request: Request) -> Response {
     // A delta with the keys this request changed, not the whole table.
     ctx.events.publish(with_source(json!({ "type": "ui-state:patch", "entries": entries }), source));
     http::ok(json!({ "ok": true, "server_seqs": server_seqs }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_closed_tab_hands_its_chat_and_terminal_on_once() {
+        let db = Connection::open_in_memory().expect("memory database");
+        db.execute_batch(
+            "CREATE TABLE retirements (kind TEXT, ref_id TEXT, retired_at TEXT, reason TEXT, PRIMARY KEY (kind, ref_id));
+             CREATE TABLE global_orchestrator_sessions (scope TEXT, topic_id TEXT);
+             CREATE TABLE ui_state (key TEXT PRIMARY KEY, value TEXT, payload_version INTEGER, server_seq INTEGER);",
+        )
+        .expect("schema");
+        db.execute("INSERT INTO ui_state (key, value, payload_version) VALUES (?, '{\"closeArchives\":true}', 2)", [writes::SETTINGS_KEY]).expect("settings");
+        let previous = json!({ "panes": { "a": { "topicId": "t1" }, "b": { "terminalSessionId": "s1" } } });
+        let next = json!({ "panes": {}, "tombstones": { "a": 1000, "b": { "at": 2000 } } });
+        let found = apply_cascade(&db, &previous, &next).expect("cascade");
+        assert_eq!(found, [Consequence::ArchiveTopic("t1".into()), Consequence::RetireTerminal("s1".into())]);
+        assert!(apply_cascade(&db, &previous, &next).expect("again").is_empty());
+    }
 }
