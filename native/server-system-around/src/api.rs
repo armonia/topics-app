@@ -55,8 +55,17 @@ pub fn google_write_summary(_parts: &Value) -> String {
 
 // ---- integrations ----
 
-pub fn discord_activity(_input: &Value) -> Value {
-    todo!()
+pub use crate::integrations::decide_yourself::decide_yourself_question;
+pub use crate::integrations::discord_activity::{build_activity, PresenceSnapshot};
+pub use crate::integrations::discord_presence::{Presence, PresenceConfig, PresenceSettings, PresenceSource};
+pub use crate::integrations::goals_routes::handle as handle_goals_route;
+pub use crate::integrations::model_follow::{run_model_follow, FollowResult};
+
+/// `input` is `{snapshot, level, lang, image}`; `Null` when there is nothing to publish.
+pub fn discord_activity(input: &Value) -> Value {
+    let Ok(snapshot) = serde_json::from_value::<PresenceSnapshot>(input["snapshot"].clone()) else { return Value::Null };
+    let text = |k: &str, fallback: &'static str| input[k].as_str().unwrap_or(fallback).to_string();
+    build_activity(&snapshot, &text("level", "activity"), &text("lang", "auto"), input["image"].as_str()).unwrap_or(Value::Null)
 }
 
 // ---- processes and terminals ----
