@@ -10,6 +10,7 @@ mod routes_delegated;
 mod routes_primary;
 mod services;
 mod timers;
+mod version;
 
 use std::sync::Arc;
 
