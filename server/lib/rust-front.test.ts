@@ -1,5 +1,5 @@
 /**
- * @covers RUSTSRV-02
+ * @covers RUSTSRV-03
  */
 import { expect, test } from "bun:test";
 import { rustFrontEnabled } from "./rust-front";

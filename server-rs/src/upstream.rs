@@ -59,8 +59,6 @@ pub async fn connect(config: &Config) -> Result<Upstream, Error> {
         .env("BUN_PORT", port.to_string())
         .env("TOPICS_FRONT_SECRET", &secret)
         .env("TOPICS_FRONT_PUBLIC_PORT", config.port.to_string())
-        // Never a front behind a front.
-        .env("TOPICS_RUST_FRONT", "0")
         .stdin(Stdio::null())
         .spawn()
         .map_err(|e| format!("cannot start Bun ({program}): {e}"))?;
