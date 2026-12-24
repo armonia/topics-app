@@ -192,6 +192,13 @@ export function createResume(ctx: DispatcherCtx) {
       await ctx.events.cancelDelegatedTask(t, "delegated_authority_invalid");
       return;
     }
+    // "I'll take it" and `work = person` hold every resume, a person's message included: it stays
+    // in the thread and is read when the card is given back (KANBAN-RECON-04).
+    if (deps.svc.agentBarred(taskId)) {
+      ctx.runs.clearSlotWait(taskId, false);
+      personWrote.delete(taskId);
+      return;
+    }
     if (inFlight.has(taskId)) {
       // Turn still live (winding down): buffer, onTurnEnd delivers it.
       //

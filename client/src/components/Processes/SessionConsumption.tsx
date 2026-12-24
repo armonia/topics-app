@@ -244,7 +244,7 @@ export function SessionsPanel() {
   );
 }
 
-/** The card drawer's block: the same row, numbers only, for the one session of this card. */
+/** The card drawer's block: the same row, numbers only. No clock: this one ran from the birth of the session and denied the card's own time, above it. */
 export function CardConsumption({ cardId }: { cardId: string }) {
   const tr = useT();
   const { answer } = useSessionConsumption('/api/usage/consumption', 5_000);
@@ -256,7 +256,6 @@ export function CardConsumption({ cardId }: { cardId: string }) {
       <div className={SECTION_HEAD}>
         <Zap size={14} className="flex-none text-app-text-secondary" aria-hidden="true" />
         <span className="text-compact font-semibold text-app-text-heading">{tr('consumption.drawer')}</span>
-        {session.startedAt !== null && <span className="min-w-0 flex-1 text-right text-body-lg font-semibold tabular-nums text-app-text-heading" data-testid="session-clock">{clockOf(now - session.startedAt)}</span>}
       </div>
       <SessionRowView session={session} now={now} variant="drawer" windowS={answer?.windowS ?? 30} />
       {answer && <ConsumptionNotes answer={{ ...answer, sessions: [session], idle: { sessions: 0, memMB: 0 }, unattributed: { memMB: 0, cpuPct: null, processes: 0 } }} compact />}

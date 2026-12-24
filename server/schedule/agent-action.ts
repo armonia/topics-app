@@ -36,7 +36,7 @@ import { internalRequest } from "../lib/abort-cause";
 import { waitPlace } from "../lib/turn-ceiling-door";
 import type { Database } from "bun:sqlite";
 import type { ActionExecutor } from "./engine";
-import { parseJob, parseRun, type AgentJobAction, type RunRow, type ScheduledJob, type ScheduledJobRow, type ScheduledRun } from "./store";
+import { OPEN_RUNS, parseJob, parseRun, type AgentJobAction, type RunRow, type ScheduledJob, type ScheduledJobRow, type ScheduledRun } from "./store";
 import { sleep } from "../lib/unref-sleep";
 import { dispatchBrakes } from "../lib/provider-hold";
 import { providerHoldKey } from "../../shared/provider-hold";
@@ -170,7 +170,7 @@ export function createAgentAction(db: Database, door: AgentEngineDoor, options: 
     return row ? parseJob(row) : null;
   };
   const openAgentRuns = (): ScheduledRun[] => (db.query(`SELECT r.* FROM scheduled_job_runs r JOIN scheduled_jobs j ON j.id = r.job_id
-    WHERE r.status = 'running' AND json_extract(j.action_json, '$.kind') = 'agent'`).all() as RunRow[]).map(parseRun);
+    WHERE r.status = 'running' AND r.${OPEN_RUNS} AND json_extract(j.action_json, '$.kind') = 'agent'`).all() as RunRow[]).map(parseRun);
 
   /**
    * The chat of a job's last agent run, whatever that run's status: `keep`

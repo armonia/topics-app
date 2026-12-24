@@ -1,0 +1,10 @@
+### Requirement: WINDOW-07: A torn-off window has a button to bring its tab back
+
+At the top right of a torn-off window a "Riporta" button SHALL move the tab in front
+to the main window, as the entry of the tab's menu does. The main window and the
+window of a user's group SHALL NOT have it.
+
+#### Scenario: one of two tabs
+- **GIVEN** a torn-off window with two tabs
+- **WHEN** the user presses "Riporta"
+- **THEN** the tab in front SHALL be in the main window, and the other SHALL stay
