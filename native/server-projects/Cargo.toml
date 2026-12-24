@@ -1,0 +1,23 @@
+[package]
+name = "topics-server-projects"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT"
+description = "Projects, worktrees and checkpoints of the Topics server (slice S9): the routes that only read, plus the manual checkpoint."
+
+[dependencies]
+regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"
+# Git and path rules come from the files slice: one engine, not two.
+topics-server-files = { path = "../server-files" }
+url = "2"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "unwind"
+strip = true
