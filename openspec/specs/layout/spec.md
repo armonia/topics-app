@@ -3630,23 +3630,17 @@ sulla board.
 ### Requirement: LAYOUT-34 — «Ingrandisci» ha tre inneschi, e nessuno dei tre ruba un gesto gia' assegnato
 
 Una conversazione SHALL poter riempire la superficie di tiling con un gesto, e
-tornare indietro con lo stesso gesto. Gli inneschi SHALL essere tre: il doppio
-clic sulla linguetta della tab, la voce «Ingrandisci» / «Riduci» nel menu
-contestuale della tab (nella sezione degli split, dietro lo stesso cancello di
-«Dividi a destra»), e ⌘E. NON SHALL esserci un bottone nuovo nella barra tab:
-un'icona permanente su ogni barra e' chrome che si paga per sempre per un gesto
-che si impara una volta. I tre inneschi GEMELLI che ingrandiscono la sola cella,
+tornare indietro con lo stesso gesto. Gli inneschi SHALL essere tre: la voce
+«Ingrandisci» / «Riduci» nel menu contestuale della tab (nella sezione degli
+split, dietro lo stesso cancello di «Dividi a destra»), ⌘E, e il bottone nella
+testata di una cella divisa con le tab di lato (`SPLIT-03`). La barra delle tab
+in alto NON SHALL avere un bottone: un'icona permanente su ogni barra e' chrome
+che si paga per sempre per un gesto che si impara una volta. I tre inneschi GEMELLI che ingrandiscono la sola cella,
 col modificatore, stanno in LAYOUT-40: sono lo stesso comando con un ambito piu'
 piccolo, non un secondo comando.
 
-Il doppio clic SHALL essere **stratificato sotto** il fissaggio dell'anteprima
-che quel gesto ha gia': su una tab in anteprima fissa e basta, e solo su una tab
-gia' fissata ingrandisce. Il significato dichiarato del gesto non cambia, scala:
-la fissi, poi la isoli.
-
-Una BOZZA non e' un'anteprima. E' aperta permanente, quindi `preview` e' falso, e
-senza una regola esplicita cadrebbe nel ramo dell'ingrandimento mentre oggi il
-doppio clic la marca soltanto. Una pane bozza NON SHALL essere ingrandibile.
+Il doppio clic sulla linguetta NON SHALL ingrandire: fissa un'anteprima e apre
+il nome (`LAYOUT-TITLE-03`, 23/12). Una pane bozza NON SHALL essere ingrandibile.
 
 Su una tab NON attiva il gesto fa DUE cose, e vanno dichiarate entrambe perche'
 una prova che ne veda una sola e' verde per la ragione sbagliata: il primo dei
@@ -3662,7 +3656,7 @@ una chat con due browser e il terminale di un sotto-agente in una griglia a quat
 celle copre gia' tutto, e la funzione si spegnerebbe da sola nel suo caso migliore.
 
 Quando il set derivato copre gia' tutte le celle vive il comando NON SHALL
-sparire: DEGRADA. Il doppio clic semplice e la voce «Ingrandisci» fanno allora
+sparire: DEGRADA. ⌘E e la voce «Ingrandisci» fanno allora
 quello che farebbe il modificatore di LAYOUT-40, cioe' ingrandiscono la sola cella
 dell'ancora. L'innesco non e' mai un no-op silenzioso: o restringe la superficie a
 qualcosa di piu' piccolo di quello che si vede adesso, o non c'e' proprio niente da
@@ -3677,37 +3671,32 @@ la degradazione toglie, rimesso dentro in piccolo.
 Resta un caso solo in cui non si offre, ed e' quello in cui non esiste nessuna
 cella da togliere: una superficie a cella sola. Li' il comando NON SHALL essere
 offerto in nessuno dei suoi inneschi, col modificatore o senza. «Non offerto» NON
-vuol dire «gesto inerte»: il doppio clic sulla linguetta SHALL continuare a fare
-quello che fa oggi, cioe' fissare una tab in anteprima (TAB-SYNC-03) e marcare una
-bozza come toccata. Quello e' il livello sotto, non e' mai stato dello zoom, ed e'
-gia' coperto da contratti vivi che una superficie a cella sola esercita per
-costruzione.
+tocca il doppio clic, che non e' dello zoom e fa la stessa cosa ovunque.
 
 Sotto i 768px il comando NON SHALL esistere: li' una cella sola e' gia' la vista
 di default, e il ramo desktop non viene nemmeno reso. Il predicato e' lo stesso
 di LAYOUT-PRED-01.
 
-#### Scenario: il gesto stratificato non ruba il fissaggio
+#### Scenario: il doppio clic fissa e rinomina, non ingrandisce
 - **GIVEN** una tab in ANTEPRIMA
 - **WHEN** si fa doppio clic sulla sua linguetta
-- **THEN** la tab SHALL essere fissata
-- **AND** NON SHALL ingrandirsi
+- **THEN** la tab SHALL essere fissata e il suo nome SHALL aprirsi per scriverci
+- **AND** NON SHALL ingrandirsi, ne' lei ne' una tab gia' fissata
 
-#### Scenario: una tab gia' fissata
-- **GIVEN** una tab fissata e non-bozza in un layout a piu' celle
-- **WHEN** si fa doppio clic sulla sua linguetta
+#### Scenario: ⌘E su una tab
+- **GIVEN** una tab non-bozza davanti in un layout a piu' celle
+- **WHEN** si preme ⌘E
 - **THEN** la cella che la ospita SHALL riempire la superficie meno la cornice
 - **AND** ripetendo il gesto SHALL tornare la griglia di prima
 
 #### Scenario: una BOZZA non e' un'anteprima
 - **GIVEN** una tab bozza, aperta permanente, con `preview` falso
 - **WHEN** si fa doppio clic sulla sua linguetta
-- **THEN** la bozza SHALL essere marcata come toccata, come oggi
-- **AND** NON SHALL ingrandirsi, e il testo nel campo SHALL restare
+- **THEN** NON SHALL ingrandirsi, e il testo nel campo SHALL restare
 
-#### Scenario: doppio clic su una tab di un'ALTRA cella
+#### Scenario: una tab di un'ALTRA cella
 - **GIVEN** il fuoco su una cella diversa e un badge non letto sulla tab bersaglio
-- **WHEN** si fa doppio clic su quella linguetta
+- **WHEN** si clicca quella linguetta e si preme ⌘E
 - **THEN** la pane SHALL diventare attiva
 - **AND** il badge SHALL sparire
 - **AND** solo dopo la sua cella SHALL ingrandirsi
@@ -3716,13 +3705,12 @@ di LAYOUT-PRED-01.
 - **GIVEN** una superficie a cella sola
 - **THEN** ne' «Ingrandisci» ne' «Ingrandisci solo questa» SHALL comparire nel menu della tab
 - **AND** ⌘E e ⌥⌘E NON SHALL ingrandire niente: la superficie SHALL restare senza cornice
-- **AND** il doppio clic sulla linguetta, col modificatore o senza, SHALL fare quello che fa oggi: fissare una tab in anteprima, marcare una bozza come toccata
 
 #### Scenario: il set copre gia' tutte le celle vive, e il gesto DEGRADA
 - **GIVEN** una griglia a quattro celle vive dove una chat, le sue due browser e il terminale di un suo sotto-agente le occupano tutte
 - **THEN** la voce «Ingrandisci» SHALL comparire nel menu della tab della chat
 - **AND** accanto a lei SHALL comparire anche «Ingrandisci solo questa», che qui fa la stessa cosa
-- **WHEN** si fa doppio clic su quella linguetta
+- **WHEN** si preme ⌘E su quella tab
 - **THEN** SHALL restare visibile la SOLA cella che ospita la chat
 - **AND** SHALL sparire le altre tre
 - **AND** ripetendo il gesto SHALL tornare la griglia di prima
@@ -3730,7 +3718,6 @@ di LAYOUT-PRED-01.
 #### Scenario: sotto i 768px
 - **GIVEN** una finestra sotto la soglia delle colonne
 - **THEN** il comando NON SHALL esistere in nessuno dei suoi inneschi, col modificatore o senza
-- **AND** il doppio clic sulla linguetta SHALL fare quello che fa oggi
 
 ### Requirement: LAYOUT-35 — Ingrandire cambia i PESI, non la forma dell'albero
 
@@ -4097,9 +4084,8 @@ pane di sfondo di quante il tetto ne ammetta, e SHALL asserire per id.
 ### Requirement: LAYOUT-40 — Ingrandimento della sola cella: un modificatore, e un solo stato di zoom
 
 Un modificatore sul gesto SHALL ingrandire la SOLA cella che ospita la tab,
-ignorando il set derivato di LAYOUT-36. Gli inneschi SHALL essere tre, gemelli di
-quelli di LAYOUT-34: ⌥ tenuto durante il doppio clic sulla linguetta, ⌥⌘E da
-tastiera, e una voce di menu contestuale DISTINTA, «Ingrandisci solo questa»,
+ignorando il set derivato di LAYOUT-36. Gli inneschi SHALL essere due, gemelli di
+quelli di LAYOUT-34: ⌥⌘E da tastiera, e una voce di menu contestuale DISTINTA, «Ingrandisci solo questa»,
 accanto a «Ingrandisci».
 
 La ragione sta nella richiesta, che dice «soltanto per quella chat, EVENTUALMENTE
@@ -4134,12 +4120,9 @@ legge dallo schermo: si tornerebbe indietro con un gesto diverso da quello con c
 si e' entrati. Chi vuole cambiare ambito esce e rientra col gesto che vuole: due
 gesti, nessuno stato nascosto.
 
-Il modificatore NON SHALL scavalcare nessuno dei cancelli di LAYOUT-34. La
-stratificazione sul fissaggio dell'anteprima viene prima: su una tab in anteprima
-anche ⌥ + doppio clic FISSA e basta. Una bozza NON SHALL essere ingrandibile
-nemmeno col modificatore. Sotto i 768px il comando non esiste. Su una superficie a
-cella sola non si offre, e li' ⌥ + doppio clic fa quello che farebbe il doppio
-clic da solo: il livello sotto, cioe' fissare un'anteprima o marcare una bozza.
+Il modificatore NON SHALL scavalcare nessuno dei cancelli di LAYOUT-34. Una
+bozza NON SHALL essere ingrandibile nemmeno col modificatore. Sotto i 768px il
+comando non esiste. Su una superficie a cella sola non si offre.
 
 Il modificatore SHALL restare distinguibile su OGNI percorso che consegna la
 chord, compreso il monitor nativo che la inoltra oltre una pane browser a fuoco,
@@ -4158,13 +4141,12 @@ ancora di guardare la propria tabella, perche' Alt e' del sistema e del menu, e
 allargare quel varco per una scorciatoia di comodo costerebbe piu' di quanto renda.
 Li', con una pane browser NATIVA a fuoco, ⌥⌘E non raggiunge il renderer e non
 ingrandisce niente: la chord passa alla pagina, com'e' sempre stato. L'ambito di
-sola cella si chiede allora col ⌥ + doppio clic o con la voce di menu, che valgono
-su ogni piattaforma e non passano da nessuna tabella nativa. E' una delle ragioni
-per cui il modificatore ha tre inneschi e non uno.
+sola cella si chiede allora con la voce di menu, che vale su ogni piattaforma e
+non passa da nessuna tabella nativa: e' la ragione per cui gli inneschi sono due.
 
 #### Scenario: il modificatore ingrandisce la sola cella
 - **GIVEN** una chat che ha fatto aprire all'agente una pane browser in una cella accanto, in una griglia a piu' celle
-- **WHEN** si fa doppio clic sulla linguetta della chat tenendo ⌥
+- **WHEN** si preme ⌥⌘E con la chat davanti
 - **THEN** SHALL restare visibile la sola cella che ospita la chat
 - **AND** SHALL sparire anche la cella della browser
 - **AND** ripetendo il gesto, col modificatore o senza, SHALL tornare la griglia di prima
@@ -4182,12 +4164,9 @@ per cui il modificatore ha tre inneschi e non uno.
 - **WHEN** si sceglie una qualunque delle due
 - **THEN** il menu SHALL offrire la sola voce «Riduci»
 
-#### Scenario: il modificatore non ruba il fissaggio e non tocca le bozze
-- **GIVEN** una tab in ANTEPRIMA e, nella stessa barra, una tab bozza
-- **WHEN** si fa ⌥ + doppio clic sulla linguetta dell'anteprima
-- **THEN** la tab SHALL essere fissata e NON SHALL ingrandirsi
-- **WHEN** si fa ⌥ + doppio clic sulla linguetta della bozza
-- **THEN** la bozza SHALL essere marcata come toccata, NON SHALL ingrandirsi, e il testo nel campo SHALL restare
+#### Scenario: il modificatore non tocca le bozze
+- **GIVEN** una tab bozza in una griglia a piu' celle
+- **THEN** il suo menu NON SHALL offrire ne' «Ingrandisci» ne' «Ingrandisci solo questa»
 
 #### Scenario: una tab che nasce mentre si guarda la sola cella
 - **GIVEN** lo zoom di sola cella attivo su una chat
@@ -4210,7 +4189,7 @@ per cui il modificatore ha tre inneschi e non uno.
 - **GIVEN** la decisione di inoltro della sponda Windows, interrogata sulla chord dello zoom con Alt premuto
 - **THEN** SHALL lasciare la chord alla pagina, senza inoltrarla e senza ingoiarla
 - **AND** la chord col modificatore SHALL comunque risultare dichiarata nel registro delle scorciatoie
-- **AND** il ⌥ + doppio clic e la voce «Ingrandisci solo questa» SHALL restare disponibili
+- **AND** la voce «Ingrandisci solo questa» SHALL restare disponibile
 
 ### Requirement: LAYOUT-41 — La chord dello zoom SHALL attraversare una pane browser nativa, e l'elenco che lo decide e' UNO
 
@@ -4610,10 +4589,10 @@ With the tabs on the side the title of the pane in front SHALL be its tab, in a 
 
 #### Scenario: a project's window has only its title
 - **GIVEN** the tabs on the side and a project in front, with a chat open inside and its column closed
-- **THEN** the window shows no tab of its own, the project's commands sit on the title row and no "+" does
-- **WHEN** the pointer is on the title
-- **THEN** the title takes the tab's fill
-- **WHEN** the title is dragged to the right edge of a chat beside it
+- **THEN** the title is the chat's tab after the project's (`LAYOUT-TITLE-02`), the project's commands sit on the title row and no "+" does
+- **WHEN** the pointer is on the project's piece
+- **THEN** it takes the tab's fill
+- **WHEN** that piece is dragged to the right edge of a chat beside it
 - **THEN** the project lands on the right of that chat
 
 #### Scenario: the column open keeps the commands on the title

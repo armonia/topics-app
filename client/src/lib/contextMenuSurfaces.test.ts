@@ -41,7 +41,7 @@ const TAB_SHEET = /<TabSheet\b/;
 const TAB_SHEET_SURFACES = new Set([
   'components/Layout/PaneTabBar.tsx',
   'components/Browser/TopicBrowserWindow.tsx',
-  'components/Layout/StandaloneChatGroup.tsx',
+  'components/Layout/PhoneTitle.tsx',
 ]);
 
 /** Does `code`, the source of `file`, render a menu the rule accepts? */
@@ -243,7 +243,7 @@ describe('right-click surfaces (CTXMENU-01)', () => {
     const planted = [
       { file: 'components/Layout/PaneTabBar.tsx', text: takes },
       { file: 'components/Browser/TopicBrowserWindow.tsx', text: takes },
-      { file: 'components/Layout/StandaloneChatGroup.tsx', text: takes },
+      { file: 'components/Layout/PhoneTitle.tsx', text: takes },
       // Any other file, the file editor's tabs included, needs the cursor menu.
       { file: 'components/Project/EditorTabs.tsx', text: takes },
       { file: 'components/Planted/Elsewhere.tsx', text: takes },

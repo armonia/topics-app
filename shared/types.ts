@@ -1323,6 +1323,10 @@ export type PermissionPolicy = 'review' | 'ask' | 'auto-apply' | 'yolo';
 export interface Topic {
   id: string;
   name: string;
+  /** 'auto' = the machine wrote the name and may better it (`shared/chat-name.ts`). Absent = the person's. */
+  nameSource?: "auto" | "user";
+  /** How many times the AI settled an automatic name. */
+  nameRounds?: number;
   slug: string;
   parentId: string | null;
   links: string[];

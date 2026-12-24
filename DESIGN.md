@@ -159,7 +159,9 @@ barra dei menu.
   Chi la segue, Workflow» con icone; etichette e campo di ricerca seguono la larghezza della board.
 - La finestra di un progetto con le tab di lato (25/11 «Sì, va bene»): solo il titolo, che al
   passaggio prende il fondo della tab e si trascina nello split; i comandi del progetto a destra
-  sulla stessa riga; nessun «+» lì, resta quello sulla riga del progetto nella colonna.
+  sulla stessa riga; nessun «+» lì, resta quello sulla riga del progetto nella colonna. Superata il
+  23/12 («breadcrumb interattivo top come fa anche tipo vs code») nel solo titolo: dice progetto ›
+  chat madre o cartella › nome, e il progetto è il primo pezzo, che si trascina come prima.
 - Il titolo come tab vera e le isole del progetto (25/11 «Va bene», #1684): con le tab di lato il
   titolo è la tab in primo piano (icona, menu, X col conto alla rovescia, badge, indirizzo intero
   del browser) e la striscia non torna nemmeno a colonna chiusa; i comandi del progetto restano sul
@@ -170,7 +172,7 @@ barra dei menu.
   di focus sulle righe.
 - La tab del browser nel titolo e la grammatica delle righe (26/11 «Approvato», #1688 e #1695):
   dentro un progetto il browser in primo piano è il titolo, alto una riga e largo quanto la tab
-  attiva della striscia (300 il browser, 150 le altre) con l'indirizzo, e la sua pagina è un'isola
+  attiva della striscia (300 il browser, 190 la board; le altre, dal 23/12, quanto il loro nome) con l'indirizzo, e la sua pagina è un'isola
   coi quattro angoli; righe, intestazioni delle isole e piede della colonna alti 34 e senza fondo a
   riposo; ogni tab, anche chiusa, prende il fondo al passaggio.
 - La testata della colonna (26/11 «Approvato», #1695): semafori, «Topics» (sparisce intera quando

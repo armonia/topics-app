@@ -32,3 +32,9 @@ export function useInlineRename(id: string): Save | null {
   const read = () => (current?.id === id ? current.save : null);
   return useSyncExternalStore(subscribe, read, read);
 }
+
+/** The id being renamed, for a host that draws many objects and cannot ask for each. */
+export function useInlineRenameId(): string | null {
+  const read = () => current?.id ?? null;
+  return useSyncExternalStore(subscribe, read, read);
+}
