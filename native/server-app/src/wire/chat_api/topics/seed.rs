@@ -8,10 +8,10 @@ use axum::response::Response;
 use serde_json::{json, Value};
 use topics_server_core::rusqlite::{params, OptionalExtension};
 use topics_server_core::{Ctx, Reply};
-use topics_server_prompt::ports::ThreadPorts;
 use topics_server_shared::server::secret_redaction;
+use topics_server_shared::shared::lean_tool_call;
 
-use super::host::{uuid_v4, Codec};
+use super::host::uuid_v4;
 use crate::App;
 
 pub(super) async fn seed(_app: Arc<App>, ctx: Ctx, raw: Bytes) -> Response {
@@ -46,8 +46,8 @@ pub(super) async fn seed(_app: Arc<App>, ctx: Ctx, raw: Bytes) -> Response {
                     role,
                     body["content"].as_str().unwrap_or_default(),
                     body["thinking"].as_str().filter(|t| !t.is_empty()),
-                    Codec.tool_calls_column_for_row(Some(&calls), Some(&body["blocks"])),
-                    Codec.blocks_for_disk(&blocks),
+                    lean_tool_call::tool_calls_column_for_row(calls.as_array().map(Vec::as_slice), body["blocks"].as_array().map(Vec::as_slice)),
+                    lean_tool_call::blocks_for_disk(blocks.as_array().map(Vec::as_slice)),
                     (!body["media"].is_null()).then(|| topics_server_core::js::stringify(&body["media"])),
                     timestamp,
                     sort_order,
