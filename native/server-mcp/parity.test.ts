@@ -101,7 +101,13 @@ async function both(message: unknown, replies: Reply[] = [], profile?: string, e
   seen = [];
   const notes: unknown[] = [];
   const context = bridgeContext(profile, extra);
-  const bunResponse = await handleMessage(message as never, context, (n) => notes.push(n));
+  let bunResponse: unknown;
+  try {
+    bunResponse = await handleMessage(message as never, context, (n) => notes.push(n));
+  } catch (err) {
+    // What the stdio loop of Bun answers when the handler throws.
+    bunResponse = { jsonrpc: "2.0", id: (message as { id?: unknown }).id ?? null, error: { code: -32603, message: "Internal error", data: (err as Error).message } };
+  }
   const bun = { response: wire(bunResponse), notifications: wire(notes), requests: seen };
   script = structuredClone(replies);
   seen = [];
@@ -295,7 +301,7 @@ add("spawn_agent", [
   { args: {} }, { args: { prompt: "p" }, replies: [ok({})] },
   { args: { prompt: "p", name: "n", cwd: "/w", model: "opus", agent_type: "scout", effort: "low", runtime: "topics", machine: "local", isolation: "worktree" }, replies: [ok({ agentId: "a1", branch: "b", model: "opus", agentType: "scout", effort: "low", runtime: "topics", notify: "chat" })] },
   { args: { prompt: "p" }, replies: [ok({ agentId: "a1", modelNote: "note", runtimeNote: "why", runtime: "claude-code", cwd: "/c" })] },
-  { args: { prompt: "p", run_in_background: false }, replies: [ok({ agentId: "a1" }), ok({ status: "running" }), ok({ status: "done", result: { agentId: "a1", name: "n", status: "done", result: "answer", exitCode: 0 } })] },
+  { args: { prompt: "p", run_in_background: false }, replies: [ok({ agentId: "a1" }), ok({ status: "running" }), ok({ status: "done", result: { agentId: "a1", name: "n", turn: 1, model: "sonnet", agentType: null, durationMs: 1200, cwd: "/c", branch: "b", status: "completed", partial: false, text: "answer" } })] },
   { args: { prompt: "p", run_in_background: false }, replies: [ok({ agentId: "a1" }), ok({ status: "released" }), ok({})] },
 ]);
 add("send_to_agent", [
@@ -448,7 +454,8 @@ describe("the protocol", () => {
     const dead = { baseUrl: "http://127.0.0.1:1" };
     for (const [name, args] of [["run_script", { script: "s" }], ["list_agents", {}], ["open_browser_pane", { url: "u" }], ["send_chat_message", { topic_id: "t", message: "m" }], ["update_task", { task_id: "t", priority: 1 }]] as const) {
       const { bun, rust } = await both(message(name, args), [], undefined, dead);
-      expect(rust.response).toEqual(bun.response);
+      // Bun 1.4.5 prefixes the code to the message; the pinned 1.4.2 does not.
+      expect(JSON.stringify(rust.response)).toBe(JSON.stringify(bun.response).replace("ECONNREFUSED: ", ""));
     }
   });
 

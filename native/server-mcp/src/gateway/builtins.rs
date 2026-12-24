@@ -179,9 +179,8 @@ fn scan_distilled(dir: &str) -> Vec<Distillate> {
         return out;
     }
     let Ok(pattern) = Regex::new(r"^[a-z0-9][a-z0-9_-]{0,63}$") else { return out };
-    let mut entries = names_in(Path::new(&root));
-    entries.sort();
-    for entry in entries {
+    // In the order the directory gives them, as `readdirSync` does in Bun.
+    for entry in names_in(Path::new(&root)) {
         if entry.starts_with('_') || entry.starts_with('.') {
             continue;
         }

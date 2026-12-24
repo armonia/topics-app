@@ -54,11 +54,11 @@ impl McpConnection for Child {
     fn tools(&self) -> Vec<Value> {
         self.tools.clone()
     }
-    async fn call(&self, tool: &str, args: Value) -> Result<String, String> {
+    async fn call(&self, tool: &str, args: Value) -> Result<Value, String> {
         let r = ask("mcpCall", json!([self.name, tool, args]));
         match r.get("error") {
             Some(e) => Err(text(e.clone())),
-            None => Ok(topics_server_mcp::js::stringify(&r)),
+            None => Ok(r),
         }
     }
     fn close(&self) {

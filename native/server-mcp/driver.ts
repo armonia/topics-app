@@ -77,7 +77,14 @@ export function startDriver(fakes: Fakes = {}) {
       return;
     }
     const fn = PORTS[message.port] ?? (fakes as Record<string, (...a: unknown[]) => unknown>)[message.port];
-    send({ reply: fn ? (await fn(...(message.args ?? []))) ?? null : null });
+    // A helper that throws must not leave the driver waiting.
+    let reply: unknown = null;
+    try {
+      if (fn) reply = (await fn(...(message.args ?? []))) ?? null;
+    } catch (err) {
+      reply = { error: String(err) };
+    }
+    send({ reply });
   });
   let queue: Promise<unknown> = Promise.resolve();
   return {
