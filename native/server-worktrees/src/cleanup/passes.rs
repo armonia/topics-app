@@ -3,7 +3,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::decide::BranchState;
+use super::decide::{normalize_keep_reason, BranchState};
+use super::pin::FolderBranch;
+use super::runner::GcRunSummary;
 use super::root_gc::RootPlanEntry;
 use super::sweep::{sweep_worktrees, SweepSummary};
 use crate::ports::*;
@@ -22,6 +24,9 @@ pub struct GcSettings {
     pub gc_foreign: GcForeign,
     pub max_per_project: usize,
     pub quarantine_days: i64,
+    /// Work out the plan and log it, remove nothing.
+    #[serde(default)]
+    pub list_only: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -76,8 +81,14 @@ impl CleanupPorts for DryRun<'_> {
     fn is_busy(&self, task_id: &str) -> bool {
         self.0.is_busy(task_id)
     }
-    fn live_inside(&self, wt: &GcWorktree) -> bool {
+    fn live_inside(&self, wt: &GcWorktree) -> Option<String> {
         self.0.live_inside(wt)
+    }
+    fn held_now(&self, wt: &GcWorktree) -> Option<String> {
+        self.0.held_now(wt)
+    }
+    fn folder_branch(&self, wt: &GcWorktree) -> Option<FolderBranch> {
+        self.0.folder_branch(wt)
     }
     fn foreign(&self, wt: &GcWorktree) -> bool {
         self.0.foreign(wt)
@@ -178,4 +189,35 @@ pub struct GcPlan {
     pub scan_ms: f64,
     pub over_cap: Vec<OverCap>,
     pub settings: GcSettings,
+}
+
+/// A list-only pass: the plan, logged, in the shape of a pass that kept everything.
+pub fn list_only_summary(plan: &GcPlan, log: &dyn Fn(&str)) -> GcRunSummary {
+    use super::root_gc::RootAction;
+    let mut sweep = SweepSummary { total: plan.entries.len(), kept: plan.entries.len(), ..SweepSummary::default() };
+    let mut would_go = 0;
+    for e in &plan.entries {
+        let goes = match (&e.planned, e.entry.verdict.action) {
+            (Some(planned), RootAction::Judge) => !matches!(planned.action, PlannedAction::Keep | PlannedAction::Error),
+            (_, action) => matches!(action, RootAction::Quarantine | RootAction::Purge | RootAction::CloseRow),
+        };
+        let reason = if goes {
+            would_go += 1;
+            let how = match &e.planned {
+                Some(planned) if e.entry.verdict.action == RootAction::Judge => format!("{:?}", planned.action),
+                _ => format!("{:?}", e.entry.verdict.action),
+            };
+            log(&format!("[worktree-gc] list only, would go: {} ({how})", e.entry.abs_path));
+            "solo elenco: si toglierebbe".to_owned()
+        } else {
+            let said = e.planned.as_ref().map(|p| p.reason.as_str()).filter(|r| !r.is_empty());
+            normalize_keep_reason(said.unwrap_or(&e.entry.verdict.reason))
+        };
+        match sweep.kept_reasons.iter_mut().find(|(known, _)| *known == reason) {
+            Some(entry) => entry.1 += 1,
+            None => sweep.kept_reasons.push((reason, 1)),
+        }
+    }
+    log(&format!("[worktree-gc] list only: {would_go} of {} would go, nothing removed", sweep.total));
+    GcRunSummary { sweep, root: None, foreign_removed: None, capped: None, list_only: true }
 }

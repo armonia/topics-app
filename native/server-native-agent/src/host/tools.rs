@@ -222,6 +222,10 @@ struct Git {
 }
 
 impl topics_server_chat::ports::Checkouts for Git {
+    /// This host only makes checkouts, it never sweeps them.
+    fn salvage(&self, _: &std::path::Path, _: &std::path::Path) -> Option<String> {
+        Some("this host removes no checkout".into())
+    }
     fn git(&self, cwd: &Path, args: &[&str]) -> topics_server_chat::ports::GitOut {
         let (code, stdout, _) = git(cwd, args);
         topics_server_chat::ports::GitOut { code, stdout }

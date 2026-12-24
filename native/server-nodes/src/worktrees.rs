@@ -15,11 +15,12 @@ use crate::{coded, json_answer, scope};
 const GC_ANSWER_WAIT: Duration = Duration::from_secs(5);
 
 /// Wire name and setting of each policy field.
-const FIELDS: [(&str, &str); 6] = [
+const FIELDS: [(&str, &str); 7] = [
     ("root", "worktreeRoot"),
     ("maxPerProject", "worktreeMaxPerProject"),
     ("diskFloorGb", "worktreeDiskFloorGb"),
     ("gcForeign", "gcForeign"),
+    ("gcMode", "worktreeGcMode"),
     ("abandonDays", "worktreeAbandonDays"),
     ("cargoTargetMode", "cargoTargetMode"),
 ];
@@ -164,6 +165,14 @@ impl Nodes {
                 if dry_run {
                     settings.extend(patch);
                     return Ok(json_answer(200, json!({ "ok": true, "dryRun": true, "before": before, "after": current_policy(&settings) })));
+                }
+                // The primary asked the person before sending it; anybody else on this machine is an agent until signed.
+                let from_primary = match call.device().map(str::to_string) {
+                    Some(device) => self.read(move |db| Ok(scope::is_node_device(db, &device)))?,
+                    None => false,
+                };
+                if patch.get("worktreeGcMode").and_then(Value::as_str) == Some("remove") && !from_primary && !self.host.is_verified_person(call)? {
+                    return Ok(json_answer(403, self.host.person_only_body("letting the cleanup remove worktrees")?));
                 }
                 self.host.apply_settings(patch)?;
                 self.host.forget_worktree_summary();

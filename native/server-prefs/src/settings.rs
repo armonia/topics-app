@@ -50,6 +50,7 @@ const FIELDS: &[(&str, &str, bool)] = &[
     ("worktreeDiskFloorGb", "worktree_disk_floor_gb", false),
     ("cargoTargetMode", "cargo_target_mode", false),
     ("gcForeign", "gc_foreign", false),
+    ("worktreeGcMode", "worktree_gc_mode", false),
     ("worktreeAbandonDays", "worktree_abandon_days", false),
     ("claudeWorktreeHooks", "claude_worktree_hooks", false),
     ("worktreeQuarantineDays", "worktree_quarantine_days", false),

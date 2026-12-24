@@ -4,6 +4,7 @@
 use serde::Serialize;
 
 use super::decide::*;
+use super::holders::LIVE_SESSION_REASON;
 use crate::ports::{CleanupPorts, GcWorktree, NoteKind, TaskRef};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -58,7 +59,11 @@ impl Sweep<'_> {
             return Ok(false);
         }
         let branch = wt.branch_name.as_deref().filter(|b| !b.is_empty());
-        if let (Some(task), Some(branch)) = (task, branch) {
+        // A folder moved to another branch: the note names it, and a stored branch
+        // that no longer exists is neither stamped nor offered as the way back.
+        let moved = task.and_then(|_| self.host.folder_branch(wt));
+        let stored_gone = moved.as_ref().is_some_and(|m| m.stored_gone);
+        if let (Some(task), Some(branch), false) = (task, branch, stored_gone) {
             if let Err(error) = self.host.stamp_delivery_branch(task, branch) {
                 self.host.log(&format!("[worktree-gc] timbro del ramo fallito per {task}: {error}"));
             }
@@ -68,7 +73,17 @@ impl Sweep<'_> {
         }
         self.summary.freed += 1;
         self.host.log(&format!("[worktree-gc] checkout liberato {} — {reason} (branch conservato)", Self::name(wt))); // allow-emdash: log line kept identical to Bun
-        if let (Some(task), Some(branch)) = (task, branch) {
+        if let (Some(task), Some(moved)) = (task, &moved) {
+            let also = match branch.filter(|_| !moved.stored_gone) {
+                Some(branch) => format!(" Resta anche il ramo della card, `{branch}`."),
+                None => String::new(),
+            };
+            let other = &moved.branch;
+            let note = format!(
+                "Cartella del worktree liberata per fare spazio: {reason}. Era sul ramo `{other}`, che è intatto e non risulta su main (`git switch {other}` per riprenderlo).{also}"
+            );
+            self.host.note_on_task(task, &note, NoteKind::Plain);
+        } else if let (Some(task), Some(branch)) = (task, branch) {
             let note = note.unwrap_or_else(|| {
                 format!(
                     "🧹 Cartella del worktree liberata per fare spazio: {reason}. \
@@ -95,12 +110,27 @@ impl Sweep<'_> {
         }
     }
 
+    /// Why the folder must stay for what only it has; a failed read keeps it, a missing folder holds none.
+    fn own_file(&self, wt: &GcWorktree) -> Option<String> {
+        if !self.host.disk_present(&wt.abs_path) {
+            return None;
+        }
+        self.host.own_ignored(wt).unwrap_or_else(|_| Some("file ignorati illeggibili".into()))
+    }
+
+    /// Somebody holds the folder right now.
+    fn held_now(&self, wt: &GcWorktree) -> Option<String> {
+        self.host.disk_present(&wt.abs_path).then(|| self.host.held_now(wt)).flatten()
+    }
+
     fn one(&mut self, wt: &GcWorktree, now_ms: i64) -> Result<(), String> {
         let host = self.host;
         let name = Self::name(wt).to_owned();
-        let held = if host.live_inside(wt) {
-            Some("sessione viva nella cartella")
-        } else if host.foreign(wt) {
+        if let Some(inside) = host.live_inside(wt) {
+            self.summary.keep(if inside.is_empty() { LIVE_SESSION_REASON } else { &inside });
+            return Ok(());
+        }
+        let held = if host.foreign(wt) {
             Some("cartella fuori dai worktree di Topics")
         } else if host.locked_by_others(wt) {
             Some("worktree bloccato da un altro (git worktree lock)")
@@ -129,6 +159,10 @@ impl Sweep<'_> {
         };
         let landed = |id: &str| host.delivery_landed(id, wt).unwrap_or(None);
         if wt.mode == Mode::Branch && branch == BranchState::Gone {
+            if let Some(stays) = self.held_now(wt).or_else(|| self.own_file(wt)) {
+                self.summary.keep(&stays);
+                return Ok(());
+            }
             let landed = task_id.and_then(landed);
             let ghost = decide_ghost_row(status, archived, landed);
             if let (Some(id), GhostAction::Park, true) = (task_id, ghost.task, host.can_abandon()) {
@@ -199,6 +233,17 @@ impl Sweep<'_> {
             idle_days,
             abandon_after_days: host.abandon_after_days(),
         });
+        // Every action but `keep` ends with the folder gone: asked before anything is
+        // committed, archived or parked for it. Held by somebody: not even slimmed.
+        if decided.action != ReapAction::Keep {
+            if let Some(holder) = self.held_now(wt) {
+                self.summary.keep(&holder);
+                return Ok(());
+            }
+            if let Some(own) = self.own_file(wt) {
+                decided = ReapDecision { action: ReapAction::Keep, reason: own };
+            }
+        }
         if decided.action == ReapAction::CommitResidue {
             if host.commit_residue(wt).unwrap_or(false) {
                 self.summary.residue_committed += 1;
@@ -226,11 +271,6 @@ impl Sweep<'_> {
             ReapAction::FreeCheckout => {
                 let mut note = None;
                 if reason == REVIEW_ON_MAIN_REASON {
-                    if let Some(own) = host.own_ignored(wt)? {
-                        self.summary.keep(&own);
-                        self.slim_kept(wt, status, archived, present);
-                        return Ok(());
-                    }
                     let branch = wt.branch_name.as_deref().unwrap_or("null");
                     note = Some(format!(
                         "🧹 Cartella del worktree liberata: il ramo `{branch}` è già in origin/main, la cartella era una copia in più. Per ripartire: `git switch {branch}` (il ramo è intatto)."

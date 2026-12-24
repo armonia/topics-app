@@ -87,6 +87,7 @@ fn fields() -> Vec<(&'static str, Rule)> {
         ("worktreeDiskFloorGb", Dial(|n| worktrees::clamp_into(Some(n), worktrees::DISK_FLOOR_GB))),
         ("cargoTargetMode", OneOf(&worktrees::CARGO_TARGET_MODES)),
         ("gcForeign", OneOf(&worktrees::GC_FOREIGN_MODES)),
+        ("worktreeGcMode", OneOf(&topics_server_worktrees::api::WORKTREE_GC_MODES)),
         ("worktreeAbandonDays", Dial(|n| worktrees::clamp_into(Some(n), worktrees::ABANDON_DAYS))),
         ("claudeWorktreeHooks", OneOf(&worktrees::CLAUDE_WORKTREE_HOOK_MODES)),
         ("commandMaxMinutes", Dial(|n| (n.floor() as i64).clamp(0, 24 * 60))),
@@ -282,6 +283,14 @@ pub fn loosens_guard(current: &Map<String, Value>, patch: &Map<String, Value>, _
     if patch.contains_key("codexApprovalMode") {
         let mode = |row| resolved(row, "codexApprovalMode", "CODEX_APPROVAL_MODE").filter(|m| m == "auto" || m == "full-access").unwrap_or_else(|| "auto".into());
         if mode_rank(&CODEX_MODE_RANK, Some(&mode(&after))) > mode_rank(&CODEX_MODE_RANK, Some(&mode(current))) {
+            return true;
+        }
+    }
+    // From listing to removing folders: a removal cannot be undone. Back to `list` stays free.
+    if patch.contains_key("worktreeGcMode") {
+        let env = |name: &str| std::env::var(name).ok();
+        let mode = |row: &Map<String, Value>| topics_server_worktrees::api::resolve_worktree_gc_mode(row.get("worktreeGcMode").and_then(Value::as_str), &env);
+        if mode(current) == topics_server_worktrees::api::GcMode::List && mode(&after) == topics_server_worktrees::api::GcMode::Remove {
             return true;
         }
     }
