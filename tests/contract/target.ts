@@ -164,7 +164,11 @@ export async function startTarget(options: TargetOptions = {}): Promise<Target> 
 
   const deadline = Date.now() + 90_000;
   for (;;) {
-    try { if ((await fetch(`${base}/api/topics`, anyCertificate)).ok) break; } catch { /* not listening yet */ }
+    try {
+      const answer = await fetch(`${base}/api/topics`, anyCertificate);
+      // 501: the Rust server without Bun is up, and this route is not wired yet. Its cases must run all the same.
+      if (answer.ok || answer.status === 501) break;
+    } catch { /* not listening yet */ }
     if (child.exitCode !== null || Date.now() > deadline) {
       await stop();
       throw new Error(`the server under contract did not answer (${command.join(" ")}):\n${log.slice(-4000)}`);
