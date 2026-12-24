@@ -88,6 +88,12 @@ describe("saved in full", () => {
     expect(await ask()).toBeNull();
   });
 
+  test("installed dependencies do not hold it, at any depth", async () => {
+    own("node_modules/.bin/acorn");
+    own("client/node_modules/pkg/index.js");
+    expect(await ask()).toBeNull();
+  });
+
   const KEEPS: [string, string, () => void | Parameters<typeof gate>[0]][] = [
     ["a changed file", "file non salvati: a.txt", () => writeFileSync(join(wt, "a.txt"), "changed\n")],
     ["a file git never saw", "file non salvati: new.txt", () => writeFileSync(join(wt, "new.txt"), "x")],

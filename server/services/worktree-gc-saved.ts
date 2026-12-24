@@ -102,7 +102,8 @@ export const isKeptByStatus = (line: string): boolean => line.trim() !== "" && !
  * `build/` and `*.log` are regenerable only until a person puts a video in there. Tool leftovers count too.
  */
 export async function fileOnlyInFolder(path: string, git: GitRunner): Promise<string | null> {
-  const status = await git(path, ["--no-optional-locks", "status", "--porcelain=v1", "--ignored", "--untracked-files=all", "--ignore-submodules=none"]);
+  // `matching`: the path the ignore rule names (`client/node_modules/`), neither each file inside it nor the folder above.
+  const status = await git(path, ["--no-optional-locks", "status", "--porcelain=v1", "--ignored=matching", "--ignore-submodules=none"]);
   if (status.code !== 0) return "git non risponde";
   const lines = status.stdout.split("\n").filter(isKeptByStatus);
   const changed = lines.find((l) => !l.startsWith("!! "));
