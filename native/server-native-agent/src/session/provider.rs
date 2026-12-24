@@ -1368,6 +1368,10 @@ impl NativeProvider {
         self.deps().host.claude_subscription()
     }
 
+    pub async fn refresh_subscription(&self) {
+        self.deps().host.refresh_claude_subscription().await;
+    }
+
     pub async fn diagnose(&self) -> Value {
         let auth = &self.deps().access.auth;
         let present = auth.read_credentials_off_loop().await.is_some();

@@ -18,6 +18,7 @@ pub mod gate;
 pub mod http;
 mod js;
 pub mod keychain;
+pub mod mac_bridge;
 pub mod node;
 pub mod origin;
 pub mod permission_policy;

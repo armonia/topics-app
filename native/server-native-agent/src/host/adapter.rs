@@ -188,6 +188,12 @@ impl contract::Provider for Contract {
     fn model_context_windows(&self) -> std::collections::BTreeMap<String, f64> {
         self.0.context_windows().into_iter().collect()
     }
+    fn subscription(&self) -> Option<Value> {
+        Some(self.0.subscription()).filter(|v| !v.is_null())
+    }
+    async fn refresh_subscription(&self) {
+        self.0.refresh_subscription().await;
+    }
     async fn diagnose(&self) -> Option<contract::Diagnostic> {
         serde_json::from_value(self.0.diagnose().await).ok()
     }
