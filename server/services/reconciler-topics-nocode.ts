@@ -1,7 +1,8 @@
 /**
  * A DELIVERY WITH NO COMMIT: what closes it (KANBAN-RECON-01). Two proofs only:
  * the agent's own words carry one (`judgeNoCode`), or name a card of the same
- * board that already did the work and is done. Never while any commit of the
+ * board that already did the work and is done (a done card with no commit
+ * proves nothing by itself). Never while any commit of the
  * card's branches is outside main, and never over a person.
  */
 import { earlierBranchesOf } from "./approve-delivery-guard";
@@ -20,6 +21,22 @@ export interface NoCodeDeps {
 
 /** The agent saying its card repeats another one, by id. */
 const DUPLICATE_OF = /\b(?:doppione|duplicat[oa]|duplicate)\s+(?:di|della|del|of)\s+(?:(?:la\s+)?card\s+)?`?([0-9a-f]{8}(?:-[0-9a-f]{4}){0,3}(?:-[0-9a-f]{12})?)/i; // allow-italian: matches the agent's words
+const DENIAL = /(?:\b(?:non|not|no|n[eé]|nemmeno|neanche|neppure|never|nessun[oa]?)\b|n['’]t\b)/i; // allow-italian: matches the agent's words
+
+/** The card the agent's latest words on the subject call this one a copy of; a denial withdraws it. */
+function duplicateSaid(agentLines: string[]): string | undefined {
+  for (const content of [...agentLines].reverse()) {
+    let denied = false;
+    for (const sentence of content.split(/[.!?;\n]+/)) {
+      const m = DUPLICATE_OF.exec(sentence);
+      if (!m) continue;
+      if (!DENIAL.test(sentence.slice(0, m.index))) return m[1];
+      denied = true;
+    }
+    if (denied) return undefined;
+  }
+  return undefined;
+}
 
 const person = (why: string): Fact<NoCodeFact> => known({ verdict: "person", why });
 
@@ -36,7 +53,7 @@ async function outsideCheck(t: Task, deps: NoCodeDeps): Promise<Fact<NoCodeFact>
   return null;
 }
 
-async function duplicateOf(t: Task, id: string, deps: NoCodeDeps): Promise<Fact<NoCodeFact>> {
+async function duplicateOf(t: Task, id: string, proof: string | null, deps: NoCodeDeps): Promise<Fact<NoCodeFact>> {
   const short = id.slice(0, 8);
   const twin = (["done", "review", "in_progress", "todo", "backlog"] as const)
     .flatMap((status) => deps.svc.list({ scope: "project", projectId: t.projectId, rootsOnly: true, status }))
@@ -44,7 +61,9 @@ async function duplicateOf(t: Task, id: string, deps: NoCodeDeps): Promise<Fact<
   if (!twin) return person(`said to duplicate card ${short}, which is not on this board`);
   const waiting = known<NoCodeFact>({ verdict: "wait", why: `duplicate of card ${short}, which is not done on main yet` });
   if (twin.status !== "done") return waiting;
-  if (twin.deliveryCommit) {
+  if (!twin.deliveryCommit) {
+    if (!proof) return person(`said to duplicate card ${short}, which is done with no commit: a person closes it`);
+  } else {
     const repo = await deps.repoOf(twin);
     const landed = repo ? await deps.onMain(repo, twin.deliveryCommit) : null;
     if (landed === null) return unknown(`cannot tell whether card ${short} is on main`);
@@ -64,11 +83,11 @@ export async function readNoCode(cardId: string, deps: NoCodeDeps): Promise<Fact
   const thread = threadLinesOf(got.comments);
   const verdict = judgeNoCode({ title: t.text, description: t.description ?? "", humanAsk: t.humanAsk ?? "", thread, reviewAt: t.reviewAt ?? null });
   if (verdict.kind === "person") return person(`delivered without a commit, a person decides: ${verdict.why}`);
-  const said = thread.filter((l) => l.role === "agent").slice(-3).map((l) => DUPLICATE_OF.exec(l.content)?.[1]).filter(Boolean).pop();
+  const said = duplicateSaid(thread.filter((l) => l.role === "agent").slice(-3).map((l) => l.content));
   if (!said && verdict.kind !== "close") return person("delivered without a commit and without proof: a person closes it");
 
   const outside = await outsideCheck(t, deps);
   if (outside) return outside;
-  if (said) return duplicateOf(t, said, deps);
+  if (said) return duplicateOf(t, said, verdict.kind === "close" ? verdict.proof : null, deps);
   return known({ verdict: "close", why: verdict.kind === "close" ? verdict.proof : "" });
 }

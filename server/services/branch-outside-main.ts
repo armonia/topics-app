@@ -6,8 +6,31 @@
  * while a second piece of it was still outside main. So every tip of the branch
  * (local and on origin) and the delivered commit must each be inside main, or
  * inside the head of a pull request merged into it (a squash leaves no ancestor).
+ * A merge that only brings main into the branch (the board's realign before a
+ * land) is no work of the card: its first parent is judged instead.
  */
 export type GitCall = (argv: string[], cwd: string) => Promise<{ code: number; out: string; err: string }>;
+
+/** Rewritten by the board itself inside a realign merge (`refreshMigrationsManifest`). */
+const REGENERATED_IN_MERGE = new Set(["server/db/migrations-embedded.ts"]);
+
+/** The first parent of `sha` when it is a merge that adds nothing but main to it; null otherwise. */
+async function behindMainMerge(run: GitCall, repoPath: string, sha: string, mainRef: string): Promise<string | null> {
+  const listed = await run(["git", "rev-list", "--parents", "-n", "1", sha], repoPath);
+  const [, first, second, ...more] = listed.out.trim().split(/\s+/);
+  if (listed.code !== 0 || !first || !second || more.length) return null;
+  if ((await run(["git", "merge-base", "--is-ancestor", second, mainRef], repoPath)).code !== 0) return null;
+  // What git merges by itself: a commit that differs carries something a hand wrote (a conflict resolved, an edit).
+  const auto = await run(["git", "merge-tree", "--write-tree", "--name-only", first, second], repoPath);
+  if (auto.code !== 0 && auto.code !== 1) return null;
+  const [tree, ...rest] = auto.out.split("\n");
+  const end = rest.indexOf("");
+  const conflicted = auto.code === 1 ? rest.slice(0, end < 0 ? rest.length : end) : [];
+  const differs = await run(["git", "diff", "--name-only", tree!.trim(), `${sha}^{tree}`], repoPath);
+  if (differs.code !== 0) return null;
+  const own = [...conflicted, ...differs.out.split("\n")].map((f) => f.trim()).filter(Boolean);
+  return own.every((f) => REGENERATED_IN_MERGE.has(f)) ? first : null;
+}
 
 /** The first commit found outside main; null = all of it is on main; undefined = cannot tell. */
 export async function commitOutsideMain(
@@ -43,18 +66,22 @@ export async function commitOutsideMain(
   };
 
   for (const tip of tips) {
-    const inMain = await run(["git", "merge-base", "--is-ancestor", tip, mainRef], repoPath);
-    if (inMain.code === 0) continue;
-    const merged = await mergedHeads();
-    if (!merged) return undefined;
-    if (merged.includes(tip)) continue;
-    let covered = false;
-    for (const head of merged) {
-      if ((await run(["git", "merge-base", "--is-ancestor", tip, head], repoPath)).code === 0) { covered = true; break; }
+    for (let at: string = tip; ; ) {
+      const inMain = await run(["git", "merge-base", "--is-ancestor", at, mainRef], repoPath);
+      if (inMain.code === 0) break;
+      const merged = await mergedHeads();
+      if (!merged) return undefined;
+      if (merged.includes(at)) break;
+      let covered = false;
+      for (const head of merged) {
+        if ((await run(["git", "merge-base", "--is-ancestor", at, head], repoPath)).code === 0) { covered = true; break; }
+      }
+      if (covered) break;
+      const before = await behindMainMerge(run, repoPath, at, mainRef);
+      if (before) { at = before; continue; }
+      // 1 = verified "not an ancestor"; anything else is git not knowing the commit.
+      return inMain.code === 1 ? tip : undefined;
     }
-    if (covered) continue;
-    // 1 = verified "not an ancestor"; anything else is git not knowing the commit.
-    return inMain.code === 1 ? tip : undefined;
   }
   return null;
 }

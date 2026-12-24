@@ -191,8 +191,9 @@ export function createTopicsFacts(deps: TopicsFactsDeps): FactsPort {
           checksDeclared: settings.reviewChecks.length > 0,
           // A person who asked for the land does not wait for the scheduled reviewer.
           reviewRequired: t.landIntent !== "human" && deps.reviewRequired(t.projectId),
-          mergeApproved: !!t.landIntent || (intent !== "no" && (intent === "yes" || settings.dispatchAutoMerge) && !labels.includes("visibile")),
-          landRequested: !!t.landIntent,
+          // A card marked "no" never merges by itself, whatever land was asked before the mark.
+          mergeApproved: intent !== "no" && (!!t.landIntent || ((intent === "yes" || settings.dispatchAutoMerge) && !labels.includes("visibile"))),
+          landRequested: intent !== "no" && !!t.landIntent,
         },
         turn: alive === null ? unknown("no liveness answer") : known(alive ? "live" : "none"),
         machine: block === undefined ? unknown("the resource gauge is not ready") : known({ block }),
