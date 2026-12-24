@@ -562,6 +562,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "gethostname"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1bd49230192a3797a9a4d6abe9b3eed6f7fa4c8a8a4947977c6f80025f92cbd8"
+dependencies = [
+ "rustix",
+ "windows-link 0.2.1",
+]
+
+[[package]]
 name = "getrandom"
 version = "0.2.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2398,7 +2408,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
@@ -2558,6 +2568,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "topics-server-people"
+version = "0.1.0"
+dependencies = [
+ "form_urlencoded",
+ "gethostname",
+ "percent-encoding",
+ "serde_json",
+ "sha2 0.10.9",
+ "topics-gate",
+ "topics-server-core",
+ "url",
+]
+
+[[package]]
 name = "topics-server-rs"
 version = "0.1.0"
 dependencies = [
@@ -2581,6 +2605,7 @@ dependencies = [
  "topics-gate",
  "topics-server-core",
  "topics-server-files",
+ "topics-server-people",
  "tower",
  "url",
 ]
