@@ -20,6 +20,14 @@ const TOMBSTONE_KEYS: [&str; 3] = ["tombstones", "tombstoneSeqs", "tombstoneArch
 #[derive(Debug)]
 pub struct NotOurs;
 
+/// How a stored row is read: `Front` gives up on what it is not sure of (Bun
+/// answers), `Bun` reads as Bun does when there is nobody to hand over to.
+#[derive(Clone, Copy, PartialEq)]
+enum Reading {
+    Front,
+    Bun,
+}
+
 impl From<rusqlite::Error> for NotOurs {
     fn from(_: rusqlite::Error) -> Self {
         NotOurs
@@ -161,13 +169,45 @@ fn canonical_snapshot(value: Value, home: &Path, now: i64) -> (Value, Vec<(Strin
     (Value::Object(out), renames)
 }
 
-fn parse(value: &Value) -> Result<Value, NotOurs> {
-    serde_json::from_str(value.as_str().ok_or(NotOurs)?).map_err(|_| NotOurs)
+fn parse(value: &Value, reading: Reading) -> Result<Value, NotOurs> {
+    let parsed = value.as_str().and_then(|raw| serde_json::from_str(raw).ok());
+    match (parsed, reading) {
+        (Some(parsed), _) => Ok(parsed),
+        // `parseStoredValue`: what does not parse is served as it is.
+        (None, Reading::Bun) => Ok(value.clone()),
+        (None, Reading::Front) => Err(NotOurs),
+    }
 }
 
 /// `GET /api/ui-state`: every key.
 pub fn all(db: &Connection, home: &Path, now: i64) -> Result<Value, NotOurs> {
-    let rows = db::rows(db, "SELECT key, value, payload_version, server_seq FROM ui_state", [])?;
+    envelope(db, "SELECT key, value, payload_version, server_seq FROM ui_state", &[], home, now, Reading::Front)
+}
+
+/// The message of Bun's 500 for a row without its version or sequence.
+pub const MISSING_VERSION: &str = "migration 012 not applied: payload_version column missing. Run `bun run db:migrate`.";
+
+/// `GET /api/ui-state` without Bun. `Err` is the 500 of `assertMigration012`.
+pub fn all_served(db: &Connection, home: &Path, now: i64) -> Result<Value, NotOurs> {
+    envelope(db, "SELECT key, value, payload_version, server_seq FROM ui_state", &[], home, now, Reading::Bun)
+}
+
+/// Rows the `ui-state:init` frame leaves out: one per task or topic, or a dev
+/// probe's result, each read back by its own GET.
+pub const INIT_EXCLUDED_PREFIXES: [&str; 6] =
+    ["task-browser-tabs:", "task-browser-layout:", "topic-browser:", "dev-heap-probe-result", "dev-layout-probe-result", "dev-storage-probe-result"];
+
+/// `loadAllUiState`: the `{ data, meta }` a new socket receives. It never fails:
+/// an unreadable table is an empty one.
+pub fn init_envelope(db: &Connection, home: &Path, now: i64) -> Value {
+    let filter = INIT_EXCLUDED_PREFIXES.iter().map(|_| "key NOT LIKE ?").collect::<Vec<_>>().join(" AND ");
+    let params: Vec<String> = INIT_EXCLUDED_PREFIXES.iter().map(|p| format!("{p}%")).collect();
+    let sql = format!("SELECT key, value, COALESCE(payload_version, 1), COALESCE(server_seq, 0) FROM ui_state WHERE {filter}");
+    envelope(db, &sql, &params, home, now, Reading::Bun).unwrap_or_else(|_| json!({ "data": {}, "meta": {} }))
+}
+
+fn envelope(db: &Connection, sql: &str, params: &[String], home: &Path, now: i64, reading: Reading) -> Result<Value, NotOurs> {
+    let rows = db::rows(db, sql, rusqlite::params_from_iter(params))?;
     let mut data = Map::new();
     let mut meta = Map::new();
     for row in rows {
@@ -175,7 +215,7 @@ pub fn all(db: &Connection, home: &Path, now: i64) -> Result<Value, NotOurs> {
             return Err(NotOurs);
         }
         let key = row[0].as_str().ok_or(NotOurs)?.to_string();
-        data.insert(key.clone(), parse(&row[1])?);
+        data.insert(key.clone(), parse(&row[1], reading)?);
         meta.insert(key, json!({ "payload_version": row[2], "server_seq": row[3] }));
     }
     if let Some(store) = data.get(PANE_STORE_KEY).cloned() {
@@ -199,12 +239,21 @@ pub fn all(db: &Connection, home: &Path, now: i64) -> Result<Value, NotOurs> {
 
 /// `GET /api/ui-state/:key`, the key already decoded. A key never written reads as null.
 pub fn one(db: &Connection, key: &str, home: &Path, now: i64) -> Result<Value, NotOurs> {
+    single(db, key, home, now, Reading::Front)
+}
+
+/// `GET /api/ui-state/:key` without Bun.
+pub fn one_served(db: &Connection, key: &str, home: &Path, now: i64) -> Result<Value, NotOurs> {
+    single(db, key, home, now, Reading::Bun)
+}
+
+fn single(db: &Connection, key: &str, home: &Path, now: i64, reading: Reading) -> Result<Value, NotOurs> {
     const SELECT: &str = "SELECT value, payload_version, server_seq FROM ui_state WHERE key = ?";
     let mut row = db::rows(db, SELECT, params![key])?.pop();
     if row.is_none() && key != PANE_STORE_KEY && key.starts_with(PROJECT_PANES_PREFIX) {
         // The client asks by the canonical name while the row still has the raw one.
         if let Some(store) = db::rows(db, SELECT, params![PANE_STORE_KEY])?.pop() {
-            let renames = canonical_snapshot(parse(&store[0])?, home, now).1;
+            let renames = canonical_snapshot(parse(&store[0], reading)?, home, now).1;
             if let Some((from, _)) = renames.iter().find(|r| r.1 == key) {
                 row = db::rows(db, SELECT, params![from])?.pop();
             }
@@ -214,7 +263,7 @@ pub fn one(db: &Connection, key: &str, home: &Path, now: i64) -> Result<Value, N
     if row[1].is_null() || row[2].is_null() {
         return Err(NotOurs);
     }
-    let value = parse(&row[0])?;
+    let value = parse(&row[0], reading)?;
     let value = if key == PANE_STORE_KEY { canonical_snapshot(value, home, now).0 } else { value };
     Ok(json!({ "value": value, "payload_version": row[1], "server_seq": row[2] }))
 }
