@@ -30,6 +30,7 @@
 import { getTabId } from './pane/middleware/syncCrossTab';
 import { topicBrowserKeyFor as keyFor, topicIdFromKey } from './topicBrowserKey';
 import { createUiStatePersister } from './uiStatePersist';
+import { publishTopicPages } from './topicBrowserPages';
 import { apiFetch } from '../lib/shell/net';
 import { subscribeRestoredProjectBrowserPanes } from './pane/adapters/projectBrowserPanes';
 import { releaseArrivedSheetFromLayout } from '../components/Browser/reclaimFromLayout';
@@ -511,6 +512,7 @@ async function hydrate(topicId: string): Promise<void> {
     const sanitized = sanitizeTopicBrowserWindow(read?.value);
     if (sanitized) {
       cache.set(topicId, sanitized);
+      publishTopicPages(topicId, sanitized.tabs);
       writes.noteApplied(keyFor(topicId), read?.seq ?? null);
       // A device that was away when another one took a page back still holds
       // that page in its layout record. If its project window has already
@@ -530,6 +532,7 @@ function commit(topicId: string, next: TopicBrowserWindowState, delayMs?: number
   const cur = getTopicWindow(topicId);
   if (next === cur) return;
   cache.set(topicId, next);
+  publishTopicPages(topicId, next.tabs);
   loaded.add(topicId);
   writes.put(keyFor(topicId), next, delayMs ?? (next.tabs.length || next.promoted.length ? 800 : 0));
   notify();
@@ -546,6 +549,7 @@ function adopt(topicId: string, value: unknown): boolean {
   const cur = cache.get(topicId);
   if (cur && JSON.stringify(cur) === JSON.stringify(sanitized)) return false;
   cache.set(topicId, sanitized);
+  publishTopicPages(topicId, sanitized.tabs);
   announceArrivals(cur, sanitized);
   return true;
 }
@@ -640,6 +644,7 @@ export async function reloadTopicWindowsFromServer(snapshot?: Record<string, unk
     if (writes.readIsStale(key, seen[i]!, read.seq)) return;
     if (read.value === null) {
       writes.noteApplied(key, read.seq);
+      publishTopicPages(id, []);
       if (cache.delete(id)) changed = true;
       return;
     }
@@ -662,6 +667,7 @@ async function rereadTopicWindow(topicId: string): Promise<void> {
   if (writes.wroteSince(key, token) || hasPendingWrite(topicId)) return;
   if (writes.readIsStale(key, seen, read.seq)) return;
   if (read.value === null) {
+    publishTopicPages(topicId, []);
     if (cache.delete(topicId)) notify();
     return;
   }
@@ -683,6 +689,7 @@ export function forgetTopicWindow(topicId: string): void {
   if (!topicId) return;
   writes.cancel(keyFor(topicId));
   loaded.delete(topicId);
+  publishTopicPages(topicId, []);
   if (cache.delete(topicId)) notify();
 }
 

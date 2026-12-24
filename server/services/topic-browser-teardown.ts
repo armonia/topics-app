@@ -82,6 +82,51 @@ function sheetContextIds(value: string): string[] {
 }
 
 /**
+ * A sub-agent's page is a sheet of its PARENT's window, on the child's own
+ * context: archiving the child takes that sheet away and leaves the rest of the
+ * window. Returns the contextIds taken out.
+ */
+function dropSheetsElsewhere(deps: TopicBrowserTeardownDeps, topicIds: readonly string[]): string[] {
+  const gone = new Set(topicIds);
+  const taken: string[] = [];
+  const changed: { key: string; value: unknown }[] = [];
+  try {
+    deps.db
+      .transaction(() => {
+        for (const id of topicIds) {
+          const rows = deps.db
+            .query(`SELECT key, value FROM ui_state WHERE key LIKE ? AND instr(value, ?) > 0`)
+            .all(`${TOPIC_BROWSER_PREFIX}%`, id) as { key: string; value: string }[];
+          for (const row of rows) {
+            if (!sheetContextIds(row.value).includes(id)) continue;
+            const state = JSON.parse(row.value) as { tabs: { contextId?: string }[]; mode?: string; activeContextId?: string | null };
+            state.tabs = state.tabs.filter((t) => !gone.has(t?.contextId ?? ""));
+            if (!state.tabs.length) state.mode = "hidden";
+            if (gone.has(state.activeContextId ?? "")) state.activeContextId = state.tabs[0]?.contextId ?? null;
+            deps.db.run(
+              `UPDATE ui_state SET value = ?, server_seq = (SELECT COALESCE(MAX(server_seq), 0) + 1 FROM ui_state), updated_at = ? WHERE key = ?`,
+              [JSON.stringify(state), new Date().toISOString(), row.key],
+            );
+            changed.push({ key: row.key, value: state });
+            taken.push(id);
+          }
+        }
+      })
+      .immediate();
+  } catch (err) {
+    console.error(`[topic-browser] sheet removal failed for topicIds=${topicIds.join(",")}:`, err instanceof Error ? err.message : err);
+    return [];
+  }
+  for (const { key, value } of changed) {
+    const row = deps.db.query(`SELECT server_seq FROM ui_state WHERE key = ?`).get(key) as { server_seq: number } | null;
+    try {
+      deps.broadcastToAll?.({ type: "ui-state:updated", key, value, payload_version: 2, server_seq: row?.server_seq ?? 0 });
+    } catch { /* best-effort */ }
+  }
+  return taken;
+}
+
+/**
  * Drop the browser window of the given topics and release the contexts behind
  * their sheets. Synchronous on the database (one IMMEDIATE transaction, like
  * every `ui_state` write), best-effort on everything else.
@@ -119,9 +164,9 @@ export function purgeTopicBrowserState(
     return { ...EMPTY_REPORT };
   }
 
-  if (!found.length) return { ...EMPTY_REPORT };
-
   const contexts = found.flatMap((row) => sheetContextIds(row.value));
+  contexts.push(...dropSheetsElsewhere(deps, ids));
+  if (!found.length && !contexts.length) return { ...EMPTY_REPORT };
   for (const contextId of contexts) {
     try { deps.broadcastToAll?.({ type: "browser:close-pane", contextId }); } catch { /* best-effort */ }
     try {

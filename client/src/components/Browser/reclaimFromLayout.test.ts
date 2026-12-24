@@ -3,6 +3,7 @@
  * (`releaseArrivedSheetFromLayout`). Asked by identity, so a page nobody here
  * holds is left alone.
  * @covers TOPIC-BROWSER-01
+ * @covers TOPIC-BROWSER-06
  */
 import { describe, test, expect, beforeEach, afterEach } from 'bun:test';
 import { releaseArrivedSheetFromLayout } from './reclaimFromLayout';
@@ -44,6 +45,22 @@ describe('releaseArrivedSheetFromLayout (a page put back elsewhere)', () => {
     const state = usePaneStore.getState();
     expect(state.panes['browser:ctx-w']).toBeUndefined();
     expect(state.closedStack.some((c) => c.pane.id === 'browser:ctx-w')).toBe(false);
+  });
+
+  test('under 768 px the tab stays: there is no window to show the page in', () => {
+    usePaneStore.getState().dispatch({
+      type: 'OPEN_PANE',
+      payload: { id: 'browser:ctx-phone', type: 'browser', title: 'P', groupId: 'g1' },
+    });
+    const previous = Object.getOwnPropertyDescriptor(globalThis, 'window');
+    Object.defineProperty(globalThis, 'window', { configurable: true, value: { innerWidth: 390 } });
+    try {
+      expect(releaseArrivedSheetFromLayout('ctx-phone')).toBe(false);
+    } finally {
+      if (previous) Object.defineProperty(globalThis, 'window', previous);
+      else delete (globalThis as { window?: unknown }).window;
+    }
+    expect(usePaneStore.getState().panes['browser:ctx-phone']).toBeDefined();
   });
 
   test('a page no layout here holds touches nothing', () => {
