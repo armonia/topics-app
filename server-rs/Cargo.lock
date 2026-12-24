@@ -3086,6 +3086,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "topics-server-agents"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "libc",
+ "regex",
+ "rusqlite",
+ "serde_json",
+ "tokio",
+ "topics-server-core",
+ "unicode-normalization",
+ "url",
+]
+
+[[package]]
 name = "topics-server-core"
 version = "0.1.0"
 dependencies = [
@@ -3171,6 +3186,7 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "topics-gate",
+ "topics-server-agents",
  "topics-server-core",
  "topics-server-files",
  "topics-server-people",
