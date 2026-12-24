@@ -19,6 +19,7 @@ struct Round<T> {
 }
 
 struct State<T> {
+    /// Tree, walk time and place in insertion order (kept when rewalked, as a JavaScript Map).
     cache: HashMap<Key, (Arc<T>, i64, u64)>,
     in_flight: HashMap<Key, Round<T>>,
     watched: HashSet<String>,
@@ -72,11 +73,12 @@ impl<T> FileTreeCache<T> {
             state.in_flight.remove(&key);
             if let Ok(tree) = &walked {
                 if state.cache.len() >= MAX_ENTRIES && !state.cache.contains_key(&key) {
-                    if let Some(oldest) = state.cache.iter().min_by_key(|(_, (_, at, id))| (*at, *id)).map(|(k, _)| k.clone()) {
+                    if let Some(oldest) = state.cache.iter().min_by_key(|(_, (_, at, place))| (*at, *place)).map(|(k, _)| k.clone()) {
                         state.cache.remove(&oldest);
                     }
                 }
-                state.cache.insert(key, (tree.clone(), now(), id));
+                let place = state.cache.get(&key).map_or(id, |held| held.2);
+                state.cache.insert(key, (tree.clone(), now(), place));
             }
         }
         drop(state);
