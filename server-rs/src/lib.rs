@@ -17,6 +17,7 @@ pub mod listen;
 pub mod proxy;
 pub mod slices;
 pub mod solo;
+mod solo_static;
 mod solo_files;
 mod solo_hub;
 pub mod upstream;

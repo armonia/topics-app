@@ -40,7 +40,7 @@ fn extension(path: &str) -> String {
     }
 }
 
-fn mime_type(path: &str) -> String {
+pub fn mime_type(path: &str) -> String {
     let found = match extension(path).as_str() {
         "png" => "image/png",
         "jpg" | "jpeg" => "image/jpeg",
@@ -105,7 +105,7 @@ fn removed(host: &dyn Host, request: &Request) -> Answer {
 // SECURITY (inherited from `isPathAllowed`): the real path is checked only for
 // secrets, not for staying inside a media folder, so a symlink planted in one
 // (an agent's workspace) is served wherever it points.
-fn is_media_path(host: &dyn Host, path: &Path) -> bool {
+pub(crate) fn is_media_path(host: &dyn Host, path: &Path) -> bool {
     let shown = paths::text(path);
     !paths::is_secret(&shown)
         && host.media_dirs().iter().any(|dir| paths::is_inside(path, dir))
