@@ -18,9 +18,12 @@ use hyper::{Request, Response};
 use crate::channel::Caller;
 use crate::{gate, App};
 
+mod agents;
+
 pub fn router(app: Arc<App>) -> Router {
     let routes = Router::new()
         // .merge(files::router())
+        .merge(agents::router(&app))
         .fallback(front_door)
         // A claimed path asked with another method is still Bun's to answer.
         .method_not_allowed_fallback(front_door)
@@ -29,7 +32,7 @@ pub fn router(app: Arc<App>) -> Router {
     Router::new().fallback_service(routes).layer(axum::middleware::from_fn_with_state(app, gate::layer))
 }
 
-async fn front_door(State(app): State<Arc<App>>, ConnectInfo(caller): ConnectInfo<Caller>, req: Request<Body>) -> Response<Body> {
+pub(crate) async fn front_door(State(app): State<Arc<App>>, ConnectInfo(caller): ConnectInfo<Caller>, req: Request<Body>) -> Response<Body> {
     let uri = req.uri();
     match app.assets.answer(req.method(), uri.path(), uri.query(), req.headers()).await {
         Some(res) => res,
