@@ -423,6 +423,18 @@ pub struct AddCommentArgs {
     pub agent_note: Option<bool>,
 }
 
+/// The decision on a card in review. `decision` is `approve` or `reject`.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ReviewDecisionArgs {
+    pub task_id: String,
+    pub by: String,
+    pub decision: String,
+    pub comment: Option<String>,
+    pub project_id: Option<String>,
+    pub origin: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TaskDetail {
@@ -711,5 +723,28 @@ impl TaskService<'_> {
     }
     pub fn agent_spend(&self) -> Result<Value> {
         crate::service::status::agent_spend(self)
+    }
+    pub fn review_decision(&self, args: &ReviewDecisionArgs) -> Result<Task> {
+        crate::service::land::review_decision(self, args)
+    }
+    pub fn merge(&self, task_id: &str, into_task_id: &str, by: &str, project_id: Option<&str>) -> Result<MergeOutcome> {
+        crate::service::land::merge(self, task_id, into_task_id, by, project_id)
+    }
+    pub fn set_delivery_branch(&self, task_id: &str, branch: &str) -> Result<()> {
+        crate::service::land::set_delivery_branch(self, task_id, branch)
+    }
+    pub fn record_landing_state(&self, task_id: &str, state: &str, checked_at: &str, witnessed: bool) -> Result<()> {
+        crate::service::land::record_landing_state(self, task_id, state, checked_at, witnessed)
+    }
+    /// The card as it is when the command is blank; `None` when there is none.
+    pub fn propose_deploy(&self, task_id: &str, command: &str) -> Result<Option<Task>> {
+        crate::service::land::propose_deploy(self, task_id, command)
+    }
+    /// The command to run, once per proposal.
+    pub fn begin_deploy(&self, task_id: &str) -> Result<Option<String>> {
+        crate::service::land::begin_deploy(self, task_id)
+    }
+    pub fn finish_deploy(&self, task_id: &str, ok: bool, detail: &str) -> Result<Task> {
+        crate::service::land::finish_deploy(self, task_id, ok, detail)
     }
 }
