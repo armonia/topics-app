@@ -73,6 +73,10 @@ export interface TurnCeiling {
   admit(sessionKey: string): Promise<void>;
   /** Admits at once if it may, without ever queueing. */
   tryAdmit(sessionKey: string): boolean;
+  /** A child of this session waited in line: the turn that hands it the result does not wait a second time. */
+  credit(sessionKey: string): void;
+  /** Uses the credit, if the session has one and holds no place already. */
+  useCredit(sessionKey: string): void;
   /** Why a new self-started turn would wait now, or null. */
   full(): string | null;
   /** The sessions in line, first one first. */
@@ -90,6 +94,7 @@ export function createTurnCeiling(deps: TurnCeilingDeps, config: TurnCeilingConf
   const clearTimer = deps.clearTimer ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>));
   const line: Waiter[] = [];
   const reserved = new Map<string, number>();
+  const credits = new Set<string>();
   let wave: number[] = [];
   let timer: unknown = null;
 
@@ -159,6 +164,12 @@ export function createTurnCeiling(deps: TurnCeilingDeps, config: TurnCeilingConf
 
   return {
     tryAdmit,
+    credit: (sessionKey) => { credits.add(sessionKey); },
+    useCredit(sessionKey) {
+      if (holdsPlace(sessionKey) || !credits.delete(sessionKey)) return;
+      // Outside the group window: it takes over the place its child gave back.
+      reserved.set(sessionKey, now());
+    },
     admit(sessionKey) {
       const waiting = line.find((w) => w.sessionKey === sessionKey);
       if (waiting) return waiting.promise;
@@ -177,11 +188,17 @@ export function createTurnCeiling(deps: TurnCeilingDeps, config: TurnCeilingConf
       if (timer != null) { clearTimer(timer); timer = null; }
       line.length = 0;
       reserved.clear();
+      credits.clear();
     },
   };
 }
 
 let shared: TurnCeiling | null = null;
+/** How the person knows the computer the server runs on. */
+export function machineNoun(platform: string = process.platform): "Mac" | "computer" {
+  return platform === "darwin" ? "Mac" : "computer";
+}
+
 /** The server's ceiling, set once at boot. Null (tests, tools): nothing waits. */
 export function sharedTurnCeiling(): TurnCeiling | null { return shared; }
 export function setSharedTurnCeiling(ceiling: TurnCeiling | null): void { shared = ceiling; }

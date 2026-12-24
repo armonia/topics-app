@@ -1553,7 +1553,7 @@ const turnSnapshotSchema = z.looseObject({
 });
 
 /** A chat entered or left the line of the machine's turn ceiling: its own turn waits for room. */
-const turnQueuedSchema = z.looseObject({ type: z.literal('turn:queued'), sessionKey: z.string(), queued: z.boolean() });
+const turnQueuedSchema = z.looseObject({ type: z.literal('turn:queued'), sessionKey: z.string(), queued: z.boolean(), machine: z.optional(z.string()) });
 
 /**
  * A session's named background work changed (a task listed or gone, a Monitor

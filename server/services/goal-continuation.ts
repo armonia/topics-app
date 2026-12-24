@@ -26,6 +26,7 @@
  * we wanted to do AFTER it.
  */
 
+import { internalRequest } from "../lib/abort-cause";
 import { sessionAwaitsCardOutcome } from "../lib/card-outcome-registry";
 import type { Database } from "bun:sqlite";
 import type { OutboundMessage } from "../../shared/ws-outbound";
@@ -591,7 +592,7 @@ export function goalContinuationForChatRoute(deps: {
     // `hookNudge` draws the line of the hook that asked for the turn.
     const marks = continuationMarkFields(mark, attempt);
     const resp = await route(
-      new Request(url, {
+      internalRequest(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ sessionKey, messages: [{ role: "user", content: text }], ...marks }),

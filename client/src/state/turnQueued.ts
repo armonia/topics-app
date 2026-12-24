@@ -9,18 +9,19 @@
 import { useSyncExternalStore } from 'react';
 import { subscribeFrames } from '../lib/wsFrameBus';
 
-const queued = new Set<string>();
+/** Session to the name of the server's computer. */
+const queued = new Map<string, string>();
 const listeners = new Set<() => void>();
 let wired = false;
 
 function adopt(frame: unknown): void {
-  const f = frame as { type?: string; sessionKey?: string; queued?: boolean } | null;
+  const f = frame as { type?: string; sessionKey?: string; queued?: boolean; machine?: string } | null;
   if (f?.type === 'turn:snapshot') {
     if (queued.size === 0) return;
     queued.clear();
   } else if (f?.type === 'turn:queued' && typeof f.sessionKey === 'string') {
     if (queued.has(f.sessionKey) === !!f.queued) return;
-    if (f.queued) queued.add(f.sessionKey);
+    if (f.queued) queued.set(f.sessionKey, f.machine ?? 'computer');
     else queued.delete(f.sessionKey);
   } else return;
   for (const cb of listeners) cb();
@@ -40,8 +41,9 @@ function subscribe(cb: () => void): () => void {
   return () => { listeners.delete(cb); };
 }
 
-export function useTurnQueued(sessionKey: string | null): boolean {
-  return useSyncExternalStore(subscribe, () => !!sessionKey && queued.has(sessionKey), () => false);
+/** The computer's name while the chat waits, null when it does not. */
+export function useTurnQueued(sessionKey: string | null): string | null {
+  return useSyncExternalStore(subscribe, () => (sessionKey ? queued.get(sessionKey) ?? null : null), () => null);
 }
 
 /** @internal Test seam: feed a frame as the socket would. */

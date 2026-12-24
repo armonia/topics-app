@@ -53,4 +53,16 @@ describe("turn ceiling", () => {
     state.now += 61_000;
     expect(ceiling.full()).toBeNull();
   });
+
+  test("a parent whose child waited passes once, over the ceiling and ahead of the line", () => {
+    const { ceiling, state } = rig({ maxActive: 1 });
+    state.active = ["other"];
+    void ceiling.admit("in-line");
+    ceiling.credit("parent");
+    ceiling.useCredit("parent");
+    expect(ceiling.tryAdmit("parent")).toBe(true);
+    state.now += 61_000;
+    ceiling.useCredit("parent");
+    expect(ceiling.tryAdmit("parent")).toBe(false);
+  });
 });

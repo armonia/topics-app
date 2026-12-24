@@ -5,10 +5,26 @@
  * what its turns are about.
  */
 import os from "node:os";
+import { join } from "node:path";
+import { writeFileAtomic } from "../lib/atomic-write";
+import { resolveStateDir } from "../lib/data-dir";
+import { readJsonStateFile } from "../lib/state-file";
+import { setHeldTurnStore, type HeldTurn, type HeldTurnStore } from "../lib/turn-ceiling-door";
 import { machineCores } from "../lib/machine-cores";
-import { createTurnCeiling, setSharedTurnCeiling, turnCeilingDefaults } from "../services/turn-ceiling";
+import { createTurnCeiling, machineNoun, setSharedTurnCeiling, turnCeilingDefaults } from "../services/turn-ceiling";
 import type { TurnLedger } from "../lib/turn-ledger";
 import type { OutboundMessage } from "../../shared/ws-outbound";
+
+/** The messages in line that nobody else keeps, in one JSON file: the server restarts often. */
+export function heldTurnFile(path: string): HeldTurnStore {
+  const all = (): HeldTurn[] => (readJsonStateFile(path, "held-turns") as HeldTurn[] | null) ?? [];
+  const write = (turns: HeldTurn[]) => writeFileAtomic(path, JSON.stringify(turns));
+  return {
+    all,
+    put: (turn) => write([...all().filter((t) => t.id !== turn.id), turn]),
+    delete: (id) => write(all().filter((t) => t.id !== id)),
+  };
+}
 
 /** Open turns: the route's streams and the turns the CLI opened by itself. A boot hold is not a turn. */
 export function openTurnSessions(activeStreams: { keys(): Iterable<string> }, ledger: TurnLedger): Set<string> {
@@ -19,8 +35,8 @@ export function openTurnSessions(activeStreams: { keys(): Iterable<string> }, le
   return open;
 }
 
-export function queuedTurnFrame(sessionKey: string, queued: boolean): { type: "turn:queued"; sessionKey: string; queued: boolean } {
-  return { type: "turn:queued", sessionKey, queued };
+export function queuedTurnFrame(sessionKey: string, queued: boolean): { type: "turn:queued"; sessionKey: string; queued: boolean; machine: string } {
+  return { type: "turn:queued", sessionKey, queued, machine: machineNoun() };
 }
 
 export function wireTurnCeiling(deps: {
@@ -40,4 +56,5 @@ export function wireTurnCeiling(deps: {
     },
   }, turnCeilingDefaults(cores));
   setSharedTurnCeiling(ceiling);
+  setHeldTurnStore(heldTurnFile(join(resolveStateDir(process.cwd()), ".state", "held-turns.json")));
 }

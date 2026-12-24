@@ -10,6 +10,8 @@ One machine-wide limit on what works together on the computer: chats and cards c
 
 Topics SHALL keep one count of the turns open on the machine, chats included. A turn that starts by itself (boot resume, wake, mail, cron, sub-agent, agent message) SHALL wait in line while the count is at its ceiling (the number of cores) or the load is over 150% per core, and its chat SHALL say so in one line. A message a person writes SHALL start at once. Admissions SHALL go out in groups, so a restart does not bring every chat back together. With nothing open the head of the line SHALL start whatever the load, and a turn that waited twenty minutes SHALL start with the next group. A card's self-started resume SHALL wait at the dispatcher's door and, held long enough, move to another machine.
 
+Nothing in line SHALL be lost. A wake SHALL NOT count as delivered before its turn starts, and a chat busy when its place comes SHALL get it after that turn. A sub-agent's task SHALL be kept until its turn opens, and a restart SHALL send it again. An agent's message held for the machine SHALL be on disk until it is sent. A parent whose child waited in line SHALL NOT wait a second time for that child's result.
+
 #### Scenario: twenty cut turns over the ceiling
 - **WHEN** the machine is over its ceiling and twenty chats are due a resume
 - **THEN** none SHALL start together, and each SHALL be told it is in line
@@ -21,6 +23,14 @@ Topics SHALL keep one count of the turns open on the machine, chats included. A 
 #### Scenario: room comes back
 - **WHEN** the machine drops under its ceiling
 - **THEN** the waiting chats SHALL start a group at a time, and a chat written in meanwhile SHALL NOT be resent
+
+#### Scenario: the server restarts with work in line
+- **WHEN** a wake, a sub-agent's task or an agent's message is waiting and the server restarts
+- **THEN** it SHALL still be owed, and SHALL be sent after the restart
+
+#### Scenario: a person writes where something is waiting
+- **WHEN** a person's turn is running in the chat when the place comes
+- **THEN** what waited SHALL start after that turn
 
 ### Requirement: TURN-CEILING-02 - What a chat leaves running stays on its account
 

@@ -2,14 +2,49 @@
  * THE MACHINE CEILING AT THE CHAT ROUTE'S DOOR (`services/turn-ceiling.ts`).
  *
  * A request the server built for itself (a wake, a resume, a sub-agent's prompt)
- * waits here until it may start: nobody is holding a socket open for it. A
- * request from outside (an agent's `send_chat_message`, a channel) is answered
- * at once with `held` and sent again when its turn comes, as a paused project
- * does: an HTTP call left without bytes for minutes is cut by the server.
+ * waits here until it may start: nobody is holding a socket open for it, and its
+ * sender keeps its own durable copy until the route answers. A request from
+ * outside (an agent's `send_chat_message`, a channel) is answered at once with
+ * `held` and sent again when its turn comes: an HTTP call left without bytes for
+ * minutes is cut by the server. Its copy is the one here, written to disk, so a
+ * restart does not lose it.
  */
 import { sharedTurnCeiling, type TurnCeiling } from "../services/turn-ceiling";
 
+export interface HeldTurn { id: string; sessionKey: string; payload: string }
+
+export interface HeldTurnStore {
+  put(turn: HeldTurn): void;
+  delete(id: string): void;
+  all(): HeldTurn[];
+}
+
+type SendHeld = (sessionKey: string, payload: string) => Promise<void>;
+
 const waiting = new Set<string>();
+let store: HeldTurnStore | null = null;
+let sender: SendHeld | null = null;
+
+export function setHeldTurnStore(next: HeldTurnStore | null): void { store = next; }
+/** The chat router's own way to send a held message again. */
+export function registerHeldSender(send: SendHeld): void { sender = send; }
+
+function park(ceiling: TurnCeiling, turn: HeldTurn, send: SendHeld): void {
+  if (waiting.has(turn.id)) return;
+  waiting.add(turn.id);
+  void ceiling.admit(turn.sessionKey)
+    .then(() => {
+      // Out before the send: a send the route parks again takes the entry back.
+      waiting.delete(turn.id);
+      return send(turn.sessionKey, turn.payload);
+    })
+    .then(() => { if (!waiting.has(turn.id)) store?.delete(turn.id); })
+    .catch((err) => {
+      // Still on disk: the next boot sends it.
+      waiting.delete(turn.id);
+      console.warn(`[turn-ceiling] the held turn of ${turn.sessionKey} did not start:`, err);
+    });
+}
 
 /** True when the request was parked: the route answers 202 and starts nothing. */
 export async function holdAtCeiling(input: {
@@ -18,7 +53,9 @@ export async function holdAtCeiling(input: {
   internal: boolean;
   /** Identifies a message, so a repeated send is parked once. */
   key: string;
-  resend: () => Promise<void>;
+  /** The request body to send again. */
+  payload: string;
+  send: SendHeld;
 }): Promise<boolean> {
   const { ceiling, sessionKey, internal } = input;
   if (!ceiling || ceiling.tryAdmit(sessionKey)) return false;
@@ -26,22 +63,27 @@ export async function holdAtCeiling(input: {
     await ceiling.admit(sessionKey);
     return false;
   }
-  const parked = `${sessionKey}\u0000${input.key}`;
-  if (!waiting.has(parked)) {
-    waiting.add(parked);
-    void ceiling.admit(sessionKey)
-      .then(input.resend)
-      .catch((err) => console.warn(`[turn-ceiling] the held turn of ${sessionKey} did not start:`, err))
-      .finally(() => waiting.delete(parked));
-  }
+  const turn = { id: `${sessionKey}\u0000${input.key}`, sessionKey, payload: input.payload };
+  store?.put(turn);
+  park(ceiling, turn, input.send);
   return true;
 }
 
+/** The messages a restart found still in line. */
+export function restoreHeldTurns(): void {
+  const ceiling = sharedTurnCeiling();
+  if (!ceiling || !sender) return;
+  for (const turn of store?.all() ?? []) park(ceiling, turn, sender);
+}
+
 /** Waits for a place if there is none; `onWait` runs first. True when it had to wait. */
-export async function waitPlace(sessionKey: string, onWait: () => void): Promise<boolean> {
+export async function waitPlace(sessionKey: string, onWait: () => void = () => {}): Promise<boolean> {
   const ceiling = sharedTurnCeiling();
   if (!ceiling || ceiling.tryAdmit(sessionKey)) return false;
   onWait();
   await ceiling.admit(sessionKey);
   return true;
 }
+
+/** @internal Test seam: what a restart forgets. */
+export function _forgetHeldTurns(): void { waiting.clear(); }

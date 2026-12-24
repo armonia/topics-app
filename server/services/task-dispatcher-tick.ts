@@ -1,7 +1,7 @@
 /**
  * task-dispatcher-tick.ts: the dispatch pass over one board.
  */
-import { MACHINE_TURNS_FULL } from "./task-dispatcher-resume";
+import { MACHINE_TURNS_FULL } from "./dispatch-block-signal";
 import { UNASSIGNED_PROJECT_ID, type Task } from "./tasks";
 import { MAX_FANOUT, UNRESOLVED_PROJECT_PARK_REASON } from "../../shared/board";
 import { publishDispatchBlock } from "./dispatch-block-signal";

@@ -7,7 +7,7 @@
 import { LAND_ACTION_LABEL, type Task } from "./tasks";
 import { ACCEPTANCE_BAR_RULE, PREVIEW_RULE, REAL_DATA_RULE, RECOMMENDED_OPTION_RULE, REVIEW_CARD_RULE } from "../../shared/board";
 import { type ResourceFloorKind } from "./dispatch-capacity";
-import { daySpendSentence, heldResumeBlock, setHeldResumeBlock, type DispatchBlockKind } from "./dispatch-block-signal";
+import { daySpendSentence, heldResumeBlock, MACHINE_TURNS_FULL, setHeldResumeBlock, type DispatchBlockKind } from "./dispatch-block-signal";
 import { classifyTurnError, type TurnEndInfo } from "../providers/stop-reason";
 import { runWithDelegatedDeadline } from "./task-dispatcher-delegated";
 import { isMirrorCard, userClockLine, WAITING_MEMORY, RESUME_SLOT_RETRY_MS, HELD_RESUME_REFRESH_MS, holdKey, RESUME_WAIT_OPENINGS, CHIP_QUEUED, CHIP_WORKING } from "./task-dispatcher-support";
@@ -15,9 +15,6 @@ import { cloudPaceReleaseMs } from "./task-dispatcher-remote-node";
 import { warnIfBusy } from "../lib/sqlite-busy";
 import { onProjectResumed, type TurnOrigin } from "./turn-gate";
 import type { DispatcherCtx } from "./task-dispatcher-context";
-
-/** Why a card waits under the machine-wide turn ceiling, on the card and in its thread. */
-export const MACHINE_TURNS_FULL = "Il Mac è pieno: troppi turni al lavoro insieme. Riparte appena si libera un posto, o passa a un'altra macchina."; // allow-italian: task queue reason
 
 export function createResume(ctx: DispatcherCtx) {
   const { attemptCap, beginDelegated, clock, delegatedPolicy, deps, heldWritten, inFlight, log, noCheckExemptions, recordDelegated, slotWaits, waitingForSlot, shared } = ctx.core;

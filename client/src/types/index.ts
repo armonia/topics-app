@@ -458,6 +458,8 @@ export interface WSTurnStateMessage extends ServerTurnState {
 /** A chat entered or left the line of the machine's turn ceiling (`state/turnQueued.ts`). */
 export interface WSTurnQueuedMessage {
   type: 'turn:queued';
+  /** "Mac" or "computer": the server's own. */
+  machine?: string;
   sessionKey: string;
   queued: boolean;
 }
