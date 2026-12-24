@@ -7,9 +7,21 @@ license = "MIT"
 description = "Usage, ceilings and scheduled jobs of the Topics server."
 
 [dependencies]
+axum = { version = "0.8", default-features = false }
+base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+chrono-tz = "0.10"
+getrandom = "0.3"
+hmac = "0.12"
+regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
+sha2 = "0.10"
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "sync", "time", "macros", "process", "io-util", "fs"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 topics-server-core = { path = "../server-core" }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 [profile.release]
 panic = "unwind"
