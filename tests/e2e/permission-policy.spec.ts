@@ -55,6 +55,7 @@ const BASE = E2E_BASE;
  *
  * @covers PERMPOL-01
  * @covers PERMPOL-06
+ * @covers TDRAFT-01
  */
 test.use({ video: VIDEO_ON });
 
@@ -127,7 +128,7 @@ test("a request the reviewer cannot approve reaches the person: banner, bell and
 test.describe.serial("Permission policy", () => {
   const stamp = Date.now();
   const projectPath = canonicalTmpDir(`e2e-permission-policy-${stamp}`);
-  const projectName = `e2e-policy-${stamp}`;
+  const projectName = "Travel desk";
   const topicName = `policy-${stamp}`;
   let projectId = "";
   let topicId = "";
@@ -190,10 +191,19 @@ test.describe.serial("Permission policy", () => {
     const override = block.getByRole("combobox", { name: new RegExp(`^${IT["permissionPolicy.project.label"]}: `) });
     await choose(page, override, IT["permissionPolicy.review.label"]);
     await block.getByLabel(IT["permissionPolicy.rules.label"]).fill(RULES);
+
+    // Half-written rules are a draft: still there after a reload, before any save.
+    await page.reload();
+    await goToApp(page);
+    await page.keyboard.press("Escape");
+    await (await openHomePanel(page, "tools")).getByTestId("settings-permission-policy-toggle").click();
+    if ((await projectPicker.count()) > 0) await choose(page, projectPicker, projectName);
+    const rules = block.getByLabel(IT["permissionPolicy.rules.label"]);
+    await expect(rules).toHaveValue(RULES);
+    await proofShots(page, "settings-permissions", rules);
     await block.getByTestId("permission-rules-save").click();
 
     await expect.poll(async () => (await projectFromServer(page))?.permissionPolicy, { timeout: 10_000 }).toBe("review");
-    await proofShots(page, "settings-permissions");
     await expect.poll(async () => (await projectFromServer(page))?.permissionRules, { timeout: 10_000 }).toBe(RULES);
   });
 
