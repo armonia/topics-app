@@ -10,6 +10,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{json, Map, Value};
 use topics_server_core::rusqlite::{types::ValueRef, Connection};
 
+use super::FakeClock;
 use crate::ports::*;
 use crate::routes::terminal_shared as term;
 use crate::server::{
@@ -75,31 +76,6 @@ fn operation(op: &Value) -> (&str, &[Value]) {
 }
 
 // ── fakes ────────────────────────────────────────────────────────────────
-
-#[derive(Default)]
-struct FakeClock(AtomicI64);
-impl Clock for FakeClock {
-    fn now_ms(&self) -> i64 {
-        self.0.load(Ordering::SeqCst)
-    }
-}
-
-struct Now;
-impl BusyWrites for Now {
-    fn write_when_free(&self, _label: &str, mut write: Box<dyn FnMut() -> Result<(), String> + Send>) {
-        let _ = write();
-    }
-}
-
-/// A zone at a fixed offset in minutes.
-struct Offset(i64);
-impl ZonedClock for Offset {
-    fn zoned_parts(&self, ms: f64) -> WallTime {
-        let iso = topics_server_core::js::iso_time(ms as i64 + self.0 * 60_000);
-        let n = |from: usize, len: usize| iso.get(from..from + len).and_then(|p| p.parse::<u32>().ok()).unwrap_or(0);
-        WallTime { year: i64::from(n(0, 4)), month: n(5, 2), day: n(8, 2), hour: n(11, 2), minute: n(14, 2) }
-    }
-}
 
 #[derive(Default)]
 struct Permissions {
@@ -201,28 +177,16 @@ impl IdSource for Counter {
 
 /// The answers of other cards, computed by Bun and handed in.
 struct Given<'a>(&'a Value);
+impl QuestionBlocks for Given<'_> {
+    fn parse_question_block(&self, _text: &str) -> Option<(String, Vec<String>)> {
+        Some((self.0.get("question")?.as_str()?.to_string(), Vec::new()))
+    }
+}
 impl BoardQuestions for Given<'_> {
     fn pending_question_comment(&self, _comments: &[Value]) -> Option<String> {
         self.0.get("comment").and_then(Value::as_str).map(str::to_string)
     }
-    fn parse_question_block(&self, _text: &str) -> Option<String> {
-        self.0.get("question").and_then(Value::as_str).map(str::to_string)
-    }
 }
-impl WaitAskClasses for Given<'_> {
-    fn has_ask_class(&self, _raw: Option<&str>) -> bool {
-        self.0.get("askClass") == Some(&Value::Bool(true))
-    }
-    fn read_list(&self, _raw: &str) -> Vec<Value> {
-        self.0.get("list").and_then(Value::as_array).cloned().unwrap_or_default()
-    }
-}
-impl Workflow for Given<'_> {
-    fn awaits_human(&self, _task: &Value) -> bool {
-        self.0.get("awaitsHuman") == Some(&Value::Bool(true))
-    }
-}
-
 struct Roster<'a>(&'a Value);
 impl TerminalRoster for Roster<'_> {
     fn sessions(&self) -> Vec<Value> {
@@ -279,11 +243,11 @@ fn pure(name: &str, a: &[Value]) -> Answer {
         "planModeFor" => autonomy::plan_mode_for(first.as_bool(), opt(a, 1)).into(),
         "cancelledNotice" => to(cancelled::cancelled_notice(&info(first)?)),
         "abortLogTitle" => cancelled::abort_log_title(&info(first)?).into(),
-        "avvisoPerTurno" => to(cancelled::avviso_per_turno(&info(first)?, arg(a, 1) == &json!(true), arg(a, 2) == &json!(true), &Offset(int(a, 3)))),
+        "avvisoPerTurno" => to(cancelled::avviso_per_turno(&info(first)?, arg(a, 1) == &json!(true), arg(a, 2) == &json!(true), s(a, 3))),
         "eCartelloDiInterruzione" => cancelled::e_cartello_di_interruzione(opt(a, 0)).into(),
         "isRestartNotice" => cancelled::is_restart_notice(opt(a, 0)).into(),
         "noticePromisesResume" => cancelled::notice_promises_resume(s(a, 0)).into(),
-        "rateLimitNotice" => cancelled::rate_limit_notice(opt(a, 0), &Offset(int(a, 1))).into(),
+        "rateLimitNotice" => cancelled::rate_limit_notice(opt(a, 0), s(a, 1)).into(),
         "isResumableCause" => cancelled::is_resumable_cause(first).into(),
         "isOutsideCause" => cancelled::is_outside_cause(first).into(),
         "isOutage" => cancelled::is_outage(first).into(),
@@ -355,13 +319,12 @@ fn pure(name: &str, a: &[Value]) -> Answer {
             let agents: Vec<live_work::ChildAgentRow> = parse(first)?;
             to(live_work::agents_at_work_breakdown(&agents, s(a, 1)))
         }
-        "parseOwnerNames" => to(waits::parse_owner_names(first, &Given(arg(a, 1)))),
+        "parseOwnerNames" => to(waits::parse_owner_names(first)),
         "waitsLine" => to(waits::waits_line(opt(a, 0), &strings(arg(a, 1)).unwrap_or_default())),
         "waitsLineAsk" => to(waits::waits_line_ask(opt(a, 0), &strings(arg(a, 1)).unwrap_or_default())),
         "waitOnPerson" => {
-            let given = Given(arg(a, 3));
-            let deps = waits::WaitDeps { questions: &given, classes: &given, workflow: &given };
-            to(waits::wait_on_person(first, &[], &strings(arg(a, 1)).unwrap_or_default(), int(a, 2), &deps))
+            let questions = Given(arg(a, 3));
+            to(waits::wait_on_person(first, &[], &strings(arg(a, 1)).unwrap_or_default(), int(a, 2), &questions))
         }
         "terminalFrame" => {
             let out: Arc<Mutex<Vec<Value>>> = Arc::default();
@@ -389,7 +352,7 @@ fn ask_scenario(ops: &[Value]) -> Value {
     let clock = Arc::new(FakeClock::default());
     clock.0.store(1_000_000, Ordering::SeqCst);
     let holds_events = Arc::new(events::HumanHoldEvents::new(clock.clone()));
-    let bridge = ask::AskUserBridge::new(clock.clone(), holds_events.clone(), Arc::new(Now));
+    let bridge = ask::AskUserBridge::new(clock.clone(), holds_events.clone());
     let permissions = Permissions::default();
     let log: Log = Arc::default();
     let sink = log.clone();
@@ -486,12 +449,16 @@ fn ask_scenario(ops: &[Value]) -> Value {
 fn hold_scenario(setup: &Value) -> Value {
     let field = |k: &str| setup.get(k).unwrap_or(&Value::Null);
     let reading: Arc<Mutex<Option<FiveHourReading>>> = Arc::default();
+    let zone = field("zone").as_str().unwrap_or("UTC").to_string();
     let log: Log = Arc::default();
     let fresh = || {
         let memo = holds::ProviderHolds::new(
             Arc::new(FakeClock::default()),
             holds::ProviderHoldDeps {
-                zone: Arc::new(Offset(field("offset").as_i64().unwrap_or(0))),
+                zone: {
+                    let zone = zone.clone();
+                    Arc::new(move || zone.clone())
+                },
                 quota: Arc::new(Quota(reading.clone())),
                 base_url: Arc::new(BaseUrl(field("baseUrl").as_str().unwrap_or("").to_string())),
             },
@@ -725,12 +692,25 @@ fn db_script(path: &str, ops: &[Value]) -> Answer {
 }
 
 struct CanWake<'a>(&'a Value);
+
+/// The real memo of holds, with `held` put on hold.
+fn holds_with(held: Option<&str>) -> holds::ProviderHolds {
+    let memo = holds::ProviderHolds::new(
+        Arc::new(FakeClock::default()),
+        holds::ProviderHoldDeps {
+            zone: Arc::new(|| "UTC".to_string()),
+            quota: Arc::new(Quota::default()),
+            base_url: Arc::new(BaseUrl(String::new())),
+        },
+    );
+    if let Some(provider) = held {
+        memo.hold_for_billing_failure(provider, memo.now());
+    }
+    memo
+}
 impl wake::CanWakeDeps for CanWake<'_> {
     fn topic_by_session_key(&self, _key: &str) -> Option<wake::WakeTopic> {
         parse(self.0.get("topic")?).ok()
-    }
-    fn is_provider_held(&self, provider: &str) -> bool {
-        self.0.get("held").and_then(Value::as_str) == Some(provider)
     }
     fn default_provider(&self) -> Option<String> {
         self.0.get("default").and_then(Value::as_str).map(str::to_string)
@@ -874,7 +854,8 @@ fn db_op(db: &Connection, wait: &Wait, ids: &Counter, name: &str, a: &[Value]) -
         }
         "launchingChatCanWake" => {
             let launch: Option<wake::WakeLaunch> = parse(arg(a, 2))?;
-            wake::launching_chat_can_wake(db, &CanWake(arg(a, 0)), s(a, 1), launch.as_ref()).into()
+            let holds = holds_with(arg(a, 0).get("held").and_then(Value::as_str));
+            wake::launching_chat_can_wake(db, &CanWake(arg(a, 0)), &holds, s(a, 1), launch.as_ref()).into()
         }
 
         "listAgentStartCapabilities" => to(delegated::list_agent_start_capabilities(db, id).map_err(said)?),

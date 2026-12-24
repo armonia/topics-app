@@ -8,6 +8,7 @@ use regex::Regex;
 use serde_json::{json, Map, Value};
 
 use crate::ports::ToolDetailDeps;
+use crate::shared::plan_file::is_plan_file;
 use crate::shared::views::{normalize_view_spec, view_id_from_result};
 use crate::shared::views_util::*;
 
@@ -257,7 +258,7 @@ pub fn derive_tool_detail(
         let path = first(a, &["file_path", "filePath", "path"]).unwrap_or_default();
         let content = s(a, "content");
         // A write into `.claude/plans/` is the plan.
-        if let Some(content) = content.filter(|_| deps.is_plan_file(path)) {
+        if let Some(content) = content.filter(|_| is_plan_file(path)) {
             return Ok(Detail::new("plan").with("text", content).done());
         }
         return Ok(Detail::new("write").with("filePath", path).opt("content", content).done());
@@ -459,9 +460,6 @@ mod tests {
     struct Fake;
 
     impl ToolDetailDeps for Fake {
-        fn is_plan_file(&self, path: &str) -> bool {
-            path.contains("/plans/")
-        }
         fn batch_edit_unified_diff(&self, edits: &[Value]) -> Result<String, String> {
             Ok(format!("{} edits", edits.len()))
         }
@@ -473,7 +471,7 @@ mod tests {
     #[test]
     fn the_dependencies_decide_plan_diff_and_card() {
         let derive = |name, args: Value| derive_tool_detail(&Fake, name, Some(&args), None, false);
-        assert_eq!(derive("Write", json!({ "file_path": "/h/plans/a.md", "content": "p" })), Ok(json!({ "type": "plan", "text": "p" })));
+        assert_eq!(derive("Write", json!({ "file_path": "/h/.claude/plans/a.md", "content": "p" })), Ok(json!({ "type": "plan", "text": "p" })));
         assert_eq!(
             derive("MultiEdit", json!({ "file_path": "a", "edits": [{}, {}] })),
             Ok(json!({ "type": "edit", "filePath": "a", "unifiedDiff": "2 edits" }))

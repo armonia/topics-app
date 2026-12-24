@@ -3,6 +3,7 @@
 
 use serde_json::Value;
 
+use super::QuestionBlocks;
 
 /// The injected clock of the in-memory state.
 pub trait Clock: Send + Sync {
@@ -17,27 +18,6 @@ impl Clock for SystemClock {
     fn now_ms(&self) -> i64 {
         topics_server_core::js::now_ms()
     }
-}
-
-/// `server/lib/sqlite-busy.ts` (`writeWhenFree`): run `write` now and, if the
-/// database is busy, again later.
-pub trait BusyWrites: Send + Sync {
-    fn write_when_free(&self, label: &str, write: Box<dyn FnMut() -> Result<(), String> + Send>);
-}
-
-/// The wall clock of an instant in the person's zone.
-#[derive(Clone, Copy, Debug)]
-pub struct WallTime {
-    pub year: i64,
-    pub month: u32,
-    pub day: u32,
-    pub hour: u32,
-    pub minute: u32,
-}
-
-/// `server/lib/device-time-zone.ts` (`zonedParts` in `deviceTimeZone()`).
-pub trait ZonedClock: Send + Sync {
-    fn zoned_parts(&self, ms: f64) -> WallTime;
 }
 
 /// `server/lib/permission-bridge.ts`.
@@ -103,25 +83,10 @@ pub trait WorktreeBranches: Send + Sync {
     fn branch_at(&self, abs_path: &str) -> Result<Option<String>, String>;
 }
 
-/// `shared/board-questions.ts` (`pendingQuestionComment`, `parseQuestionBlock`).
-pub trait BoardQuestions {
+/// `shared/board-questions.ts` (`pendingQuestionComment`).
+pub trait BoardQuestions: QuestionBlocks {
     /// The `content` of the pending question comment.
     fn pending_question_comment(&self, comments: &[Value]) -> Option<String>;
-    /// The `question` of the block in `text`.
-    fn parse_question_block(&self, text: &str) -> Option<String>;
-}
-
-/// `shared/ask-class.ts` (group g3 of this crate).
-pub trait WaitAskClasses {
-    /// `parseAskClass(raw) !== null`.
-    fn has_ask_class(&self, raw: Option<&str>) -> bool;
-    /// `readList`.
-    fn read_list(&self, raw: &str) -> Vec<Value>;
-}
-
-/// `shared/workflow.ts` (group g5 of this crate).
-pub trait Workflow {
-    fn awaits_human(&self, task: &Value) -> bool;
 }
 
 /// `crypto.randomUUID()`.

@@ -15,7 +15,8 @@ import { bunSide, startDriver } from "./harness";
 
 const REPO = resolve(import.meta.dir, "../../..");
 const root = mkdtempSync(join(tmpdir(), "parity-g6-"));
-const OFFSET = 330;
+// The zone of `TZ` below, which the Rust side is handed by name.
+const ZONE = "Asia/Kolkata";
 Object.assign(process.env, { HOME: root, TOPICS_HOME: root, DATA_DIR: root, TZ: "Asia/Kolkata" });
 
 // ── fakes of what other cards own ───────────────────────────────────────────
@@ -67,8 +68,6 @@ const liveWork = await import("../../../shared/live-work");
 const waits = await import("../../../shared/waits-on-person");
 const terminal = await import("../../../server/routes/terminal-shared");
 const board = await import("../../../shared/board");
-const askClass = await import("../../../shared/ask-class");
-const workflow = await import("../../../shared/workflow");
 
 let driver: ReturnType<typeof startDriver>;
 const template = join(root, "template.db");
@@ -94,7 +93,6 @@ async function rust(fn: string, ...args: unknown[]): Promise<any> {
 }
 
 // ── pure functions ──────────────────────────────────────────────────────────
-const offset = OFFSET;
 const PURE: Record<string, (...a: any[]) => unknown> = {
   isMachineStop: (c) => abort.isMachineStop(c),
   isWantedStop: (c) => abort.isWantedStop(c),
@@ -182,17 +180,14 @@ const PURE: Record<string, (...a: any[]) => unknown> = {
 type Case = [string, ...unknown[]];
 /** What Rust needs beyond Bun's arguments. */
 function forRust([name, ...args]: Case): Case {
-  if (name === "avvisoPerTurno") return [name, ...args, offset];
-  if (name === "rateLimitNotice") return [name, ...args, offset];
-  if (name === "parseOwnerNames") return [name, ...args, { list: typeof args[0] === "string" ? askClass.readList(args[0]) : [] }];
+  if (name === "avvisoPerTurno") return [name, ...args, ZONE];
+  if (name === "rateLimitNotice") return [name, ...args, ZONE];
   if (name === "waitOnPerson") {
     const [t, names, now] = args as [any, string[], number];
     const q = board.pendingQuestionComment(t.__comments ?? []);
     const given = {
       comment: q?.content ?? null,
       question: q ? (board.parseQuestionBlock(q.content)?.question ?? null) : null,
-      askClass: askClass.parseAskClass(t.human_ask_class) !== null,
-      awaitsHuman: workflow.awaitsHuman(t),
     };
     return [name, t, names, now, given];
   }
@@ -527,7 +522,7 @@ async function sameHolds(ops: Op[], base = "https://api.anthropic.com") {
   const want = await holdsBun({ path: join(root, `bun-${n}`, "hold.json"), baseUrl: base, ops });
   const rustPath = join(root, `rust-${n}`, "hold.json");
   // `write` needs the folder both sides start without.
-  const got = await rust("g6.holds", { path: rustPath, baseUrl: base, offset: OFFSET, ops });
+  const got = await rust("g6.holds", { path: rustPath, baseUrl: base, zone: ZONE, ops });
   expect(got).toEqual(want);
 }
 

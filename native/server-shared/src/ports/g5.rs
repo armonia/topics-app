@@ -4,8 +4,14 @@
 use serde_json::Value;
 use topics_server_core::rusqlite::Connection;
 
+/// `parseQuestionBlock` of `shared/board-questions.ts` (card of the tasks).
+pub trait QuestionBlocks {
+    /// The question and its options.
+    fn parse_question_block(&self, text: &str) -> Option<(String, Vec<String>)>;
+}
+
 /// `shared/board*.ts` (card of the tasks).
-pub trait BoardText {
+pub trait BoardText: QuestionBlocks {
     /// `HUMAN_AUTHOR`.
     fn human_author(&self) -> &str;
     /// `TASK_STATUSES`, in board order.
@@ -14,8 +20,6 @@ pub trait BoardText {
     fn parse_status_event(&self, content: &str) -> Option<(String, String)>;
     /// `isThreadSpeech` for a comment of this `kind`.
     fn is_thread_speech(&self, kind: Option<&str>) -> bool;
-    /// `parseQuestionBlock`: the question and its options.
-    fn parse_question_block(&self, text: &str) -> Option<(String, Vec<String>)>;
     /// `questionAsksHuman` for a parsed block with these options.
     fn question_asks_human(&self, options: &[String]) -> bool;
     /// `normalizeActionLabel`.
@@ -24,38 +28,6 @@ pub trait BoardText {
     fn land_action_label(&self) -> &str;
     /// `PLAN_REVISE_LABEL`.
     fn plan_revise_label(&self) -> &str;
-}
-
-/// `shared/comment-author.ts` (module `shared::comment_author`, another group).
-pub trait CommentAuthors {
-    /// `commentAuthorLabel(author).kind`.
-    fn comment_author_kind(&self, author: Option<&str>) -> String;
-}
-
-/// `shared/ask-class.ts` (module `shared::ask_class`, another group).
-pub trait AskClasses {
-    /// `askClassNeedsPerson(parseAskClass(raw))`; `None` when the words decide.
-    fn ask_class_needs_person(&self, raw: Option<&str>) -> Option<bool>;
-}
-
-/// `shared/tab-link.ts` (module `shared::tab_link`, another group).
-pub trait TabLinks {
-    /// `parseTabRef`: `{kind, key, projectPath?, taskId?}`.
-    fn parse_tab_ref(&self, reference: &str) -> Option<TabTargetRef>;
-    /// `describeTabTarget`.
-    fn describe_tab_target(&self, target: &TabTargetRef) -> String;
-}
-
-/// `TabTarget` of `shared/tab-link.ts`.
-#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TabTargetRef {
-    pub kind: String,
-    pub key: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub project_path: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub task_id: Option<String>,
 }
 
 /// `server/lib/task-id-prefix.ts` (card of the tasks).

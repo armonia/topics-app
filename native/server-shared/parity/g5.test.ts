@@ -25,9 +25,8 @@ import { PLAN_SOURCE_KINDS } from "../../../shared/plan";
 import * as family from "../../../shared/project-family";
 import * as workflow from "../../../shared/workflow";
 import * as board from "../../../shared/board";
-import { commentAuthorLabel } from "../../../shared/comment-author";
-import { askClassNeedsPerson, parseAskClass } from "../../../shared/ask-class";
-import { parseTabRef, describeTabTarget, buildTabPath } from "../../../shared/tab-link";
+import { parseTabRef, buildTabPath } from "../../../shared/tab-link";
+import { taskIdFromSegment } from "../../../shared/task-slug";
 import * as scripts from "../../../server/lib/project-scripts";
 import * as red from "../../../server/services/red-bounce";
 import * as rework from "../../../server/services/rework-notes";
@@ -238,11 +237,7 @@ describe("workflow", () => {
     "cost", "ricostruire", "clienti", "persona", "", "   ", "?", "... ?", "Approvo, procedo", "ux.", "UI", "Kelvin K", "ſpend"];
 
   test("approval words and who a question is for", async () => {
-    const fake = { ...fakeBoard(), classes: {} as Record<string, boolean | null> };
-    for (const cls of [null, "money", "system", "ui", "nonsense", "public", "people"]) {
-      const parsed = parseAskClass(cls);
-      fake.classes[cls ?? ""] = parsed ? askClassNeedsPerson(parsed) : null;
-    }
+    const fake = fakeBoard();
     for (const t of TEXTS) {
       await same(driver, "workflow.asks_only_approval", [t, fake], () => workflow.asksOnlyApproval(t));
       for (const cls of [null, "money", "system", "ui", "nonsense"]) {
@@ -280,8 +275,7 @@ describe("workflow", () => {
     const r = noise(19);
     const contents = ["plain words", "```question\nQuale colore?\n- rosso\n- blu\n```", "```question\nOk?\n- Landa su main\n```", "```question\nOk?\n```", "```question Which one? - a - b```", "```question\nLandiamo?\n- Landa su main\n- Da rivedere\n```"];
     const authors = [null, "user", "system", "dispatcher", "verifier", "agent", "guest", "Claude (topic)", "topics-app"];
-    const authorKinds = Object.fromEntries(authors.map((a) => [a ?? "", commentAuthorLabel(a).kind]));
-    const fake = { ...fakeBoard(contents), authorKinds };
+    const fake = fakeBoard(contents);
     for (let i = 0; i < 300; i++) {
       const comments = Array.from({ length: r.next() % 5 }, () => ({ author: r.pick(authors), content: r.pick(contents), kind: r.pick([null, "comment", "status", "service", "delivery"]) }));
       await same(driver, "workflow.agent_ask", [comments, fake], () => workflow.agentAskInThread(comments));
@@ -951,6 +945,12 @@ describe("tab resolver", () => {
     { kind: "task", key: "11111111-1111-1111-1111-111111111111" }, { kind: "task", key: "11111111" }, { kind: "task", key: "22222222" }, { kind: "task", key: "99999999" },
   ];
 
+  /** Bun's `taskIdFromSegment` for the one permalink form that carries a slug. */
+  const slugsOf = (ref: string) => {
+    const segment = ref.startsWith("/task/") ? ref.slice("/task/".length) : null;
+    return segment ? { [segment]: taskIdFromSegment(segment) } : {};
+  };
+
   test("every kind of permalink over many states of the app", async () => {
     for (let variant = 0; variant < 60; variant++) {
       const p = pair((db) => seed(db, variant));
@@ -974,7 +974,7 @@ describe("tab resolver", () => {
             taskRefs[parsed.key] = resolveTaskIdRef(p.bun, parsed.key);
           } catch { /* thrown on both sides */ }
         }
-        const fake = { targets: { [ref]: parsed }, describe: describeTabTarget(parsed), taskRefs, deps: extra };
+        const fake = { slugs: slugsOf(ref), taskRefs, deps: extra };
         await same(driver, "tabs.resolve", [p.rustPath, ref, fake], () => tabs.resolveTabRef(ref, deps));
       }
       p.bun.close();
@@ -998,7 +998,7 @@ describe("tab resolver", () => {
       const parsed = parseTabRef(ref)!;
       const taskRefs: Record<string, unknown> = {};
       if (parsed.kind === "task") taskRefs[parsed.key] = resolveTaskIdRef(p.bun, parsed.key);
-      await same(driver, "tabs.resolve", [p.rustPath, ref, { targets: { [ref]: parsed }, describe: describeTabTarget(parsed), taskRefs, deps: {} }], () => tabs.resolveTabRef(ref, { db: p.bun }));
+      await same(driver, "tabs.resolve", [p.rustPath, ref, { slugs: slugsOf(ref), taskRefs, deps: {} }], () => tabs.resolveTabRef(ref, { db: p.bun }));
     }
     // Read only: not a row of `ui_state` moved.
     expect(dump(p.rustPath, ["ui_state"])).toEqual(dump(p.bunPath, ["ui_state"]));
@@ -1012,8 +1012,7 @@ describe("tab resolver", () => {
     await same(driver, "tabs.resolve", [p.rustPath, "ciao", {}], () => tabs.resolveTabRef("ciao", { db: p.bun }));
     for (const target of targets) {
       const ref = buildTabPath(target)!;
-      const parsed = parseTabRef(ref)!;
-      const fake = { targets: { [ref]: parsed }, describe: describeTabTarget(parsed), deps: {} };
+      const fake = { slugs: slugsOf(ref), deps: {} };
       await same(driver, "tabs.resolve", [p.rustPath, ref, fake], () => tabs.resolveTabRef(ref, { db: p.bun }));
     }
   });

@@ -5,7 +5,6 @@ import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpa
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { initDatabase, closeDatabase, getDatabase } from "../../../server/db";
-import { spawn } from "node:child_process";
 import { bunSide, startDriver, type Answer } from "./harness";
 
 export const REPO = resolve(import.meta.dir, "../../..");
@@ -81,30 +80,9 @@ export function dump(path: string, tables: string[]) {
   return stable(out);
 }
 
-/**
- * The harness's driver, read line by line on `\n` alone: its `readline` also
- * breaks a line at U+2028, which JSON leaves unescaped inside a string.
- */
+/** The harness's driver in the home the tests own. */
 export function driverWith(env: Record<string, string> = {}) {
-  startDriver().stop(); // builds the binary
-  const target = process.env.CARGO_TARGET_DIR ?? join(import.meta.dir, "..", "target");
-  const child = spawn(join(target, "debug", "driver"), [], { env: { ...process.env, HOME: home, ...env }, stdio: ["pipe", "pipe", "inherit"] });
-  const waiting: Array<(line: string) => void> = [];
-  let buffer = "";
-  child.stdout!.setEncoding("utf8").on("data", (chunk: string) => {
-    const lines = (buffer + chunk).split("\n");
-    buffer = lines.pop()!;
-    for (const line of lines) waiting.shift()?.(line);
-  });
-  return {
-    call(fn: string, ...args: unknown[]): Promise<Answer> {
-      return new Promise((done) => {
-        waiting.push((line) => done(JSON.parse(line)));
-        child.stdin!.write(JSON.stringify({ fn, args }) + "\n");
-      });
-    },
-    stop: () => child.kill(),
-  };
+  return startDriver({ HOME: home, ...env });
 }
 
 export type Driver = ReturnType<typeof driverWith>;

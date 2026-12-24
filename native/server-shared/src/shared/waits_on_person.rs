@@ -4,8 +4,10 @@ use regex::Regex;
 use serde::Serialize;
 use serde_json::Value;
 
+use super::ask_class::{parse_ask_class, read_list};
 use super::provider_hold::{is_js_space, js_date_parse, js_trim, truthy};
-use crate::ports::{WaitAskClasses, BoardQuestions, Workflow};
+use super::workflow::awaits_human;
+use crate::ports::BoardQuestions;
 
 /// `PARKED_WAITED_OUT` of `shared/board-base.ts` (card of the board).
 const PARKED_WAITED_OUT: &str = "waited_out";
@@ -27,9 +29,9 @@ fn answer(reason: WaitReason, detail: Option<String>) -> Option<WaitOnPerson> {
 }
 
 /// The `ownerNames` setting as a clean list.
-pub fn parse_owner_names(raw: &Value, classes: &dyn WaitAskClasses) -> Vec<String> {
+pub fn parse_owner_names(raw: &Value) -> Vec<String> {
     let list = match raw {
-        Value::String(s) => classes.read_list(s),
+        Value::String(s) => read_list(s),
         Value::Array(items) => items.clone(),
         _ => Vec::new(),
     };
@@ -83,35 +85,28 @@ fn review_is_persons(t: &Value, now: f64) -> bool {
     since.is_finite() && now - since > REVIEW_STALE_INTERVALS * every
 }
 
-/// What the rule needs of code owned elsewhere.
-pub struct WaitDeps<'a> {
-    pub questions: &'a dyn BoardQuestions,
-    pub classes: &'a dyn WaitAskClasses,
-    pub workflow: &'a dyn Workflow,
-}
-
 /// `task` carries the fields of `WaitTask`, under their TypeScript names.
-pub fn wait_on_person(t: &Value, comments: &[Value], owner_names: &[String], now: i64, deps: &WaitDeps<'_>) -> Option<WaitOnPerson> {
+pub fn wait_on_person(t: &Value, comments: &[Value], owner_names: &[String], now: i64, questions: &dyn BoardQuestions) -> Option<WaitOnPerson> {
     let status = text(t, "status");
     if status == Some("done") {
         return None;
     }
     let reviewer_on = t.get("reviewIntervalMinutes").and_then(Value::as_f64).unwrap_or(0.0) > 0.0;
-    if let Some(question) = deps.questions.pending_question_comment(comments).and_then(|c| deps.questions.parse_question_block(&c)) {
+    if let Some((question, _)) = questions.pending_question_comment(comments).and_then(|c| questions.parse_question_block(&c)) {
         return answer("question", Some(question));
     }
     if truthy(t.get("awaitingAnswer")) {
         return answer("question", None);
     }
     if let Some(ask) = text(t, "human_ask").map(js_trim).filter(|a| !a.is_empty()) {
-        if deps.classes.has_ask_class(text(t, "human_ask_class")) || !(reviewer_on && status == Some("review")) {
+        if t.get("human_ask_class").and_then(parse_ask_class).is_some() || !(reviewer_on && status == Some("review")) {
             return answer("human_ask", Some(ask.to_string()));
         }
     }
     if let Some(waits) = waits_line(text(t, "description"), owner_names) {
         return answer("waits", Some(waits).filter(|w| !w.is_empty()));
     }
-    if deps.workflow.awaits_human(t) {
+    if awaits_human(status.unwrap_or(""), text(t, "stage")) {
         return if !reviewer_on || review_is_persons(t, now as f64) { answer("review", None) } else { None };
     }
     if status == Some("backlog") && text(t, "dispatch_state") == Some(PARKED_WAITED_OUT) {
