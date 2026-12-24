@@ -4,13 +4,18 @@ const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
 const HEX = /\b[0-9a-f]{7,64}\b/g;
 const ISO = /\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?/g;
 
-/** A date keeps its form and loses its value: "T" or a space, the fraction and the zone are part of the contract. */
-const timeForm = (date: string): string => `<time ${date.replace(/\d/g, "d")}>`;
+/**
+ * A date keeps its form and loses its value: "T" or a space, the fraction and the zone are part of the contract.
+ * UTC is one form: git writes it `+00:00` or `Z` depending on its version, not on the server being judged.
+ */
+const timeForm = (date: string): string => `<time ${date.replace(/\+00:00$/, "Z").replace(/\d/g, "d")}>`;
 
 export function normalizeString(value: string, scratch: string[]): string {
   let out = value;
   for (const path of scratch) out = out.split(path).join("<scratch>");
   // A session key is `topic:` plus eight hex digits, which can all be figures: matched by its form, not by its letters.
+  // What one run of one server names after its clock: an upload, and the commit git reports.
+  out = out.replace(/\b1\d{12}(?=-)/g, "<ms>").replace(/\[([\w./-]+) [0-9a-f]{7,40}\]/g, "[$1 <hex>]");
   return out.replace(UUID, "<uuid>").replace(/\btopic:[0-9a-f]{8}\b/g, "topic:<id>").replace(ISO, timeForm).replace(HEX, (run) => (/\d/.test(run) && /[a-f]/.test(run) ? "<hex>" : run));
 }
 

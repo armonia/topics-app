@@ -1,0 +1,66 @@
+//! The base of the Rust server: what a slice gets and how it plugs in.
+//!
+//! A slice is a [`Slice`]: an id and a `Router<Ctx>`. Its handlers take [`Ctx`]
+//! as an argument (never `State<Ctx>`, which does not know the caller), read
+//! through [`Db::read`], write through [`Db::write`] only the tables it owns, ask
+//! Bun to write everything else with [`Bun::call`], and answer with [`Reply`].
+
+mod bun;
+mod caller;
+mod db;
+pub mod dirs;
+mod events;
+pub mod js;
+mod reply;
+pub mod settings;
+
+use std::convert::Infallible;
+use std::path::PathBuf;
+
+use axum::extract::FromRequestParts;
+use axum::http::request::Parts;
+
+pub use bun::{Bun, BunError, BunReply};
+pub use caller::{Caller, Role};
+pub use db::{Db, DbError, SOLE_WRITER};
+pub use events::Events;
+pub use reply::Reply;
+pub use rusqlite;
+/// The path boundary of slice S3: resolve, join, "is this inside that folder".
+pub use topics_server_files::paths;
+
+/// Everything a handler can reach.
+#[derive(Clone)]
+pub struct Ctx {
+    pub db: Db,
+    /// The home folder of the user running the server.
+    pub home: PathBuf,
+    /// Bun's `DATA_DIR`.
+    pub data_dir: PathBuf,
+    pub caller: Caller,
+    pub bun: Bun,
+    pub events: Events,
+}
+
+impl FromRequestParts<Ctx> for Ctx {
+    type Rejection = Infallible;
+
+    async fn from_request_parts(parts: &mut Parts, state: &Ctx) -> Result<Self, Infallible> {
+        let mut ctx = state.clone();
+        if let Some(caller) = parts.extensions.get::<Caller>() {
+            ctx.caller = caller.clone();
+        }
+        Ok(ctx)
+    }
+}
+
+/// One ported part of the server. Off unless it is switched on by its id.
+pub trait Slice: Send + Sync {
+    fn id(&self) -> &str;
+    fn router(&self) -> axum::Router<Ctx>;
+    /// The tables this slice is the one writer of. [`Db::write`] refuses any
+    /// other, and two slices cannot claim the same one.
+    fn owned_tables(&self) -> &'static [&'static str] {
+        &[]
+    }
+}

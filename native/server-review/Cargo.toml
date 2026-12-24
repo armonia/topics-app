@@ -1,0 +1,46 @@
+[package]
+name = "topics-server-review"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT"
+description = "Delivery checks, CI evidence, previews and visual proof of the Topics server (review card of the Rust port)."
+
+# One feature per group, so that a group builds and tests on its own.
+[features]
+default = ["ci", "checks", "preview", "evidence"]
+ci = []
+checks = []
+preview = []
+evidence = []
+
+[dependencies]
+async-trait = "0.1"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+libc = "0.2"
+uuid = { version = "1", features = ["v4"] }
+regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
+# JavaScript regular expressions, for the patterns carried over from Bun (group `evidence`).
+regress = "0.12"
+md-5 = "0.10"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+tokio = { version = "1", features = ["rt", "sync", "time", "macros", "process", "io-util"] }
+topics-server-core = { path = "../server-core" }
+url = "2"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "test-util"] }
+
+[[bin]]
+name = "driver_ci"
+required-features = ["ci"]
+[[bin]]
+name = "driver_checks"
+required-features = ["checks"]
+[[bin]]
+name = "driver_preview"
+required-features = ["preview"]
+[[bin]]
+name = "driver_evidence"
+required-features = ["evidence"]
