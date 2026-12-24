@@ -18,10 +18,12 @@ import { registerNewTabLauncher, type NewTabTarget } from '../../lib/newTabLaunc
 
 const ORIGIN = 'http://127.0.0.1:13333';
 
-const styles = Object.getOwnPropertyDescriptor(globalThis, 'getComputedStyle');
+const GLOBALS = ['getComputedStyle', 'document'] as const;
+const before = GLOBALS.map((name) => Object.getOwnPropertyDescriptor(globalThis, name));
 
 function setWindow(): void {
   Object.defineProperty(globalThis, 'getComputedStyle', { configurable: true, value: () => ({ getPropertyValue: () => '' }) });
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: { documentElement: {}, activeElement: null, addEventListener: () => {}, removeEventListener: () => {} } });
   (globalThis as { window?: unknown }).window = {
     location: { hostname: '127.0.0.1', protocol: 'http:', origin: ORIGIN },
     addEventListener: () => {}, removeEventListener: () => {}, dispatchEvent: () => true,
@@ -29,7 +31,10 @@ function setWindow(): void {
 }
 
 afterEach(() => {
-  if (styles) Object.defineProperty(globalThis, 'getComputedStyle', styles); else delete (globalThis as { getComputedStyle?: unknown }).getComputedStyle;
+  GLOBALS.forEach((name, i) => {
+    const was = before[i];
+    if (was) Object.defineProperty(globalThis, name, was); else Reflect.deleteProperty(globalThis, name);
+  });
   registerNewTabLauncher(null); delete (globalThis as { window?: unknown }).window; });
 
 const field = (h: Harness) => {

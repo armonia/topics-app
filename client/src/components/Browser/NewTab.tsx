@@ -1,5 +1,5 @@
 /** The field where it is mounted: in a browser pane and over the page (see `lib/newTabChunk`). */
-import { useEffect, useState, type ComponentProps } from 'react';
+import { createElement, useEffect, useState, type ComponentProps } from 'react';
 import { loadedFieldOver, loadedNewTabPage, loadNewTabPage } from '../../lib/newTabChunk';
 import type { NewTabPage } from './NewTabPage';
 import type { FieldOver } from '../Shared/FieldOver';
@@ -25,10 +25,11 @@ function useLoaded<T>(read: () => T | null): T | null {
 
 export function NewTab(props: ComponentProps<typeof NewTabPage>) {
   const Page = useLoaded(loadedNewTabPage);
-  return Page ? <Page {...props} /> : <div className="min-h-0 flex-1 bg-app-bg" data-testid="new-tab-loading" />;
+  // A loaded component is the same one at every render: `createElement`, or the lint takes it for a new one.
+  return Page ? createElement(Page, props) : <div className="min-h-0 flex-1 bg-app-bg" data-testid="new-tab-loading" />;
 }
 
 export function FieldOverHost(props: ComponentProps<typeof FieldOver>) {
   const Over = useLoaded(loadedFieldOver);
-  return Over && <Over {...props} />;
+  return Over && createElement(Over, props);
 }

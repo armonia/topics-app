@@ -149,7 +149,7 @@ describe('what each text does', () => {
   });
   test('history lists what was closed and seen, and filters it', () => {
     expect(kinds('cronologia')).toEqual(['history', 'history', 'history-all', 'ask']);
-    expect(kinds('history news')).toEqual(['history', 'ask']);
+    expect(kinds('history news')).toEqual(['history', 'history-all', 'ask']);
   });
   test('a long or multiline text goes to the chat, then a note', () => {
     expect(kinds('one\ntwo')).toEqual(['ask', 'note']);

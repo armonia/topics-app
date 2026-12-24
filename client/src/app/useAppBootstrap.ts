@@ -16,7 +16,6 @@ import { boardNotificationDeps } from '../lib/notify/boardActionDeps';
 import { isTauri } from '../lib/shell';
 import { tauriInvoke } from '../lib/shell/tauri';
 import { loadNewTabPage } from '../lib/newTabChunk';
-import { prefetchLiveTerminals } from '../components/Shared/liveTerminalsLazy';
 
 /**
  * The mount-time side effects of the app root that read no state: dev probes,
@@ -93,7 +92,6 @@ export function useAppBootstrap(): ComponentType | null {
     const warm = () => {
       // Its first letter must find the field already there (NEWTAB-ARC-01).
       void loadNewTabPage().catch(reportLoadFailure);
-      prefetchLiveTerminals();
     };
     const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
     if (ric) { const id = ric(warm, { timeout: 3000 }); return () => (window as unknown as { cancelIdleCallback?: (h: number) => void }).cancelIdleCallback?.(id); }

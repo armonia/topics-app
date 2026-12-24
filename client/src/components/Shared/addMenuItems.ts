@@ -71,13 +71,6 @@ export interface BuildAddMenuItemsArgs {
   availableTypes?: readonly PaneType[];
   onNewChat?: () => void;
   onAddPane?: (type: PaneType, subType?: string) => void;
-  /** Il picker di sistema «Apri / Crea progetto». La voce compare solo dove ha
-   *  senso — variante STANDALONE (da dentro un progetto non se ne apre un
-   *  altro) e solo su desktop (serve il dialogo del sistema operativo) — e
-   *  quella regola la applica QUESTO modulo, non chi chiama. Finché stava nel
-   *  chiamante, ⌘K passava la callback senza condizioni e offriva la voce
-   *  anche sul web, dove `selectDirectory` ritorna null: un no-op silenzioso.
-   *  Trovato dal gate di parità ADD-09. */
 }
 
 /** Ordine curato. `getAddableTypesForScope` restituisce i tipi nell'ordine di
