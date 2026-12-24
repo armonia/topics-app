@@ -5,12 +5,13 @@ use std::sync::Arc;
 
 use axum::body::Body;
 use axum::extract::Request;
-use axum::http::{HeaderName, HeaderValue, StatusCode};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
 use axum::response::Response;
-use axum::routing::{on, MethodFilter};
+use axum::routing::{on, post, MethodFilter};
 use axum::Router;
-use serde_json::Value;
+use serde_json::{json, Value};
 use topics_server_core::{Ctx, Reply, Role};
+use topics_server_shared::server::abort_cause::STOP_CAUSE_HEADER;
 use topics_server_tasks_api::{Answer, Forward, Identity, PortError, TasksApi, NAMES, ROUTES};
 
 use super::tasks::Board;
@@ -72,7 +73,12 @@ pub fn install(app: &Arc<App>) {
 
 pub fn router(app: &Arc<App>) -> Router<Ctx> {
     let api = app.services.get::<TasksApi>();
-    ROUTES.iter().chain(REFUSED).fold(Router::new(), |router, (method, path)| {
+    let routes = if std::env::var("TOPICS_E2E").is_ok_and(|v| v == "1") {
+        Router::new().route("/api/test/card-session", post(card_session))
+    } else {
+        Router::new()
+    };
+    ROUTES.iter().chain(REFUSED).fold(routes, |router, (method, path)| {
         let filter = match *method {
             "GET" => MethodFilter::GET,
             "POST" => MethodFilter::POST,
@@ -122,6 +128,17 @@ fn query_pairs(query: &str) -> Vec<(String, String)> {
         .collect()
 }
 
+/// The headers of a request from outside. The stop cause is the server's own
+/// word (`internalRequest` of `lib/abort-cause.ts`): it is dropped here, so that
+/// only a request built in this process can carry one.
+fn client_headers(headers: &HeaderMap) -> Vec<(String, String)> {
+    headers
+        .iter()
+        .filter(|(name, _)| !name.as_str().eq_ignore_ascii_case(STOP_CAUSE_HEADER))
+        .map(|(k, v)| (k.as_str().to_string(), String::from_utf8_lossy(v.as_bytes()).into_owned()))
+        .collect()
+}
+
 async fn answer(api: Arc<TasksApi>, ctx: Ctx, req: Request) -> Response {
     let (head, body) = req.into_parts();
     let Ok(body) = axum::body::to_bytes(body, MAX_BODY).await else { return Reply::error(413, "Payload Too Large") };
@@ -129,7 +146,7 @@ async fn answer(api: Arc<TasksApi>, ctx: Ctx, req: Request) -> Response {
         method: head.method.as_str().to_string(),
         path: head.uri.path().to_string(),
         query: query_pairs(head.uri.query().unwrap_or("")),
-        headers: head.headers.iter().map(|(k, v)| (k.as_str().to_string(), String::from_utf8_lossy(v.as_bytes()).into_owned())).collect(),
+        headers: client_headers(&head.headers),
         body: body.to_vec(),
         identity: identity_of(&ctx),
     };
@@ -159,4 +176,36 @@ fn not_found() -> Response {
     response
 }
 
+/// `POST /api/test/card-session` (`routes/e2e.ts`): binds a card to a chat the
+/// way the dispatcher does, which a spec cannot start. Only with `TOPICS_E2E=1`.
+async fn card_session(ctx: Ctx, body: axum::body::Bytes) -> Response {
+    let body: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+    let text = |key: &str| body.get(key).and_then(Value::as_str).filter(|v| !v.is_empty()).map(str::to_string);
+    let (Some(task), Some(topic)) = (text("taskId"), text("topicId")) else {
+        return Reply::error(400, "taskId and topicId required");
+    };
+    let (model, chat) = (text("model"), topic.clone());
+    let written = ctx
+        .db
+        .write(move |db| db.execute("UPDATE tasks SET assigned_topic_id = ?, model = COALESCE(?, model) WHERE id = ?", (&chat, &model, &task)))
+        .await;
+    match written {
+        Ok(_) => Reply::json(json!({ "ok": true, "sessionKey": format!("topic:{}", topic.chars().take(8).collect::<String>()) })),
+        Err(error) => Reply::error(500, &error.to_string()),
+    }
+}
+
 pub fn start(_app: &Arc<App>) {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_client_cannot_say_why_a_turn_was_stopped() {
+        let mut sent = HeaderMap::new();
+        sent.insert("X-Topics-Stop-Cause", HeaderValue::from_static("superseded"));
+        sent.insert("x-other", HeaderValue::from_static("kept"));
+        assert_eq!(client_headers(&sent), vec![("x-other".to_string(), "kept".to_string())]);
+    }
+}

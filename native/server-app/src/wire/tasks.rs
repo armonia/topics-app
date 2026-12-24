@@ -7,13 +7,17 @@ use std::sync::Arc;
 use axum::Router;
 use topics_server_core::rusqlite::{self, Connection};
 use topics_server_core::{Ctx, Db};
+use topics_server_landing::records::DeliveryGenerations;
 use topics_server_tasks::ports::Clock;
 use topics_server_tasks::{TaskError, TaskService};
 
 use crate::App;
 
+mod around;
 mod cards;
+mod claims;
 mod comment;
+mod evidence;
 mod query;
 mod runs;
 mod status;
@@ -42,6 +46,8 @@ pub struct Board {
     /// inside a read or a write of the first one, and waiting for one of its four
     /// readers from there can deadlock. Nothing run here nests again.
     side: Db,
+    /// How many times each card was delivered, for the claim note that waits on git.
+    claims: Arc<DeliveryGenerations>,
 }
 
 impl Board {
@@ -52,7 +58,7 @@ impl Board {
             .read_blocking(|c| c.query_row("SELECT file FROM pragma_database_list WHERE name = 'main'", [], |r| r.get::<_, String>(0)))
             .ok()
             .filter(|p| !p.is_empty());
-        Self { app, side: Db::new(path.map(Into::into), Vec::new()) }
+        Self { app, side: Db::new(path.map(Into::into), Vec::new()), claims: Arc::default() }
     }
 
     /// One read. Blocks: call it off the async threads.

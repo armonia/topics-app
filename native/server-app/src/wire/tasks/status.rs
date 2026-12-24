@@ -5,15 +5,16 @@ use std::process::{Command, Stdio};
 use serde_json::{json, Value};
 use topics_server_core::rusqlite::{self, Connection, OptionalExtension};
 use topics_server_review::checks::api::{cap_review_bounce, BounceMove, CapOutcome};
-use topics_server_review::evidence::api::{read_thread_media, run_zone_check, ZoneCheckOutcome};
+use topics_server_review::evidence::api::{open_review_thread, read_review_thread_config, read_thread_media, run_zone_check, ReviewThreadCard, ZoneCheckOutcome};
 use topics_server_review::ports::checks::BounceDesk;
-use topics_server_review::ports::evidence::{PngCodec, Raster};
 use topics_server_tasks::ports::{BounceCap, Clock, QueryPorts, StatusPorts, ZoneRed};
 use topics_server_tasks::pure::comment_author::{recorded_actor, GUEST_AUTHOR_PREFIX};
 use topics_server_tasks::side::cards::workflow::read_workflow_rules;
 use topics_server_tasks::{AddCommentArgs, TaskService};
 
+use super::around::not_wired;
 use super::Board;
+use crate::wire::review::ReviewHost;
 
 /// Everything the review bounce cap asks, on the connection of the move.
 struct Desk<'a> {
@@ -52,19 +53,6 @@ impl BounceDesk for Desk<'_> {
             )
             .map(drop)
             .map_err(|e| e.to_string())
-    }
-}
-
-/// No PNG codec in this binary: a zone that needs pictures cannot be measured.
-struct NoPng;
-
-impl PngCodec for NoPng {
-    fn decode(&self, _bytes: &[u8]) -> Result<Raster, String> {
-        eprintln!("[tasks] not wired: server_review::ports::evidence::PngCodec (zone check skipped)");
-        Err("no PNG codec".into())
-    }
-    fn encode(&self, _raster: &Raster) -> Result<Vec<u8>, String> {
-        Err("no PNG codec".into())
     }
 }
 
@@ -138,8 +126,12 @@ impl StatusPorts for Board {
     }
 
     fn zone_check(&self, db: &Connection, task_id: &str) -> Option<ZoneRed> {
+        let Some(codec) = self.find::<ReviewHost>() else {
+            not_wired("server-review::ports::evidence::PngCodec (zone check skipped)");
+            return None;
+        };
         let thread = read_thread_media(db, task_id).map_err(|e| eprintln!("[tasks] zone check: {e}")).ok()?;
-        match run_zone_check(&NoPng, &thread) {
+        match run_zone_check(&*codec, &thread) {
             ZoneCheckOutcome::Red { reason, map_path, before, after } => {
                 Some(ZoneRed { reason, files: [Some(before), Some(after), map_path].into_iter().flatten().collect() })
             }
@@ -147,8 +139,26 @@ impl StatusPorts for Board {
         }
     }
 
-    fn open_review_thread(&self, _db: &Connection, _card: &Value) {
-        eprintln!("[tasks] not wired: server_review::evidence::review_thread::open_review_thread");
+    fn open_review_thread(&self, _db: &Connection, card: &Value) {
+        let config = read_review_thread_config(|name| std::env::var(name).ok());
+        // Off until it is configured.
+        if config.command.is_empty() {
+            return;
+        }
+        let Ok(card) = serde_json::from_value::<ReviewThreadCard>(card.clone()) else {
+            eprintln!("[tasks] review thread: unreadable card");
+            return;
+        };
+        self.detach("review thread", move |board| {
+            let Some(host) = board.find::<ReviewHost>() else {
+                not_wired("server-review::evidence::review_thread::open_review_thread (no ReviewHost)");
+                return;
+            };
+            let db = board.app.ctx.db.clone();
+            if let Some(Err(error)) = board.wait(open_review_thread(&db, &*host, &*host, &card, &config)) {
+                eprintln!("[tasks] review thread: {error}");
+            }
+        });
     }
 
     fn cap_review_bounce(&self, db: &Connection, task_id: &str, row: &Value, status: &str, description: &str, actor: &str, by: &str) -> Option<BounceCap> {
@@ -283,18 +293,8 @@ impl StatusPorts for Board {
     }
 
     /// `branchAheadOfMain` of the card's worktree.
-    fn branch_ahead(&self, _task_id: &str, _project_id: Option<&str>, topic_id: &str) -> Option<String> {
-        let (worktree, project) = self.side(|c| {
-            c.query_row(
-                "SELECT w.abs_path, t.project_path FROM topics t LEFT JOIN worktrees w ON w.id = t.worktree_id WHERE t.id = ?",
-                [topic_id],
-                |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<String>>(1)?)),
-            )
-            .optional()
-        })??;
-        // The worktree may be reaped: the topic still knows its repository. A card
-        // without a topic path would need the project resolver, which is not translated.
-        let root = [worktree, project].into_iter().flatten().find(|p| !p.is_empty() && std::path::Path::new(p).exists())?;
+    fn branch_ahead(&self, _task_id: &str, project_id: Option<&str>, topic_id: &str) -> Option<String> {
+        let root = self.repo_root_for(project_id, Some(topic_id))?;
         let branch = git(&root, &["rev-parse", "--abbrev-ref", "HEAD"])?;
         if matches!(branch.as_str(), "" | "HEAD" | "main" | "master") {
             return None;

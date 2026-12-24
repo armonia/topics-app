@@ -14,6 +14,8 @@ use topics_server_prompt::StreamRegistry;
 use topics_server_tasks_api::{Answer, PortError};
 
 use crate::wire::tasks_api::{not_wired, Env};
+use topics_server_prompt::service::PromptService;
+use topics_server_worktrees::lifecycle::{DeleteWorktree, WorktreeManager};
 
 struct Topics;
 
@@ -69,6 +71,18 @@ pub(super) fn stream(env: &Env, session_key: &str) -> Answer {
             "lastActivity": s.last_activity, "content": s.content, "thinking": s.thinking, "messageId": s.message_id,
         })
     }))
+}
+
+pub(super) fn message_by_id(env: &Env, id: &str) -> Answer {
+    let prompt = env.app.services.find::<PromptService>().ok_or_else(|| not_wired("server-prompt::PromptService"))?;
+    let found = env.app.ctx.db.read_blocking(|db| Ok(prompt.thread(db).get_message_by_id(id).map_err(|e| e.to_string()))).map_err(database)?;
+    Ok(found.map_err(PortError::new)?.map_or(Value::Null, Value::Object))
+}
+
+/// Git, setup and ports of the checkout go with the row: the manager's work.
+pub(super) fn worktree_delete(env: &Env, id: &str) -> Answer {
+    let manager = env.app.services.find::<WorktreeManager>().ok_or_else(|| not_wired("server-worktrees::WorktreeManager::delete"))?;
+    manager.delete(id, DeleteWorktree::default()).map(|done| json!(done)).map_err(|e| PortError::new(e.to_string()))
 }
 
 fn machines(env: &Env, what: &str) -> Result<(std::sync::Arc<MachineStore>, tokio::runtime::Handle), PortError> {

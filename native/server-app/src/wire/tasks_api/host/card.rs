@@ -11,15 +11,18 @@ use serde_json::{json, Value};
 use topics_server_agents_around::ports::{GitOutput, WorkRefRunner};
 use topics_server_agents_around::services::work_ref_gate;
 use topics_server_core::rusqlite::OptionalExtension;
+use topics_server_landing::history::released_delivery::{released_delivery_safe, ListedWorktree, ReleasedDeliveryDeps};
 use topics_server_review::api::ci::{self, Capped, Gh};
 use topics_server_review::ports::ci::Priority;
 use topics_server_tasks::side::cards::worktree_of::{worktree_of_task, TaskWorktreeDeps};
 use topics_server_tasks_api::{Answer, PortError};
+use topics_server_worktrees::api::{branch_status_from_repo, commit_is_ancestor, list_repo_worktrees, BranchStatus, WorktreeManager};
 
-use super::{block, board_path, git, read, Env};
+use super::{block, board_path, git, not_wired, read, Env};
 
 #[derive(Clone)]
 struct Worktree {
+    id: String,
     mode: String,
     branch: Option<String>,
     project_id: String,
@@ -37,8 +40,8 @@ fn of_task(env: &Env, task_id: &str) -> Option<Worktree> {
     };
     let worktree = |id: &str| {
         read(env, |c| {
-            c.query_row("SELECT mode, branch_name, project_id, abs_path FROM worktrees WHERE id = ?", [id], |r| {
-                Ok(Worktree { mode: r.get(0)?, branch: r.get(1)?, project_id: r.get(2)?, path: r.get(3)? })
+            c.query_row("SELECT mode, branch_name, project_id, abs_path, id FROM worktrees WHERE id = ?", [id], |r| {
+                Ok(Worktree { mode: r.get(0)?, branch: r.get(1)?, project_id: r.get(2)?, path: r.get(3)?, id: r.get(4)? })
             })
             .optional()
         })
@@ -200,6 +203,80 @@ pub(super) fn dirt_probe(env: &Env, task_id: &str, timeout: &Value) -> Value {
     bounded(timeout, move || probe(&wt.path))
 }
 
+fn project_path(env: &Env, project_id: &str) -> Option<String> {
+    let row = read(env, |c| c.query_row("SELECT path FROM projects WHERE id = ?", [project_id], |r| r.get::<_, Option<String>>(0)).optional());
+    row.flatten().flatten().filter(|p| !p.is_empty())
+}
+
+/// `taskBranchStatus`: the branch against main, read by content; `null` when
+/// there is no branch worktree to protect.
+pub(super) fn branch_status(env: &Env, task_id: &str) -> Value {
+    let Some(wt) = branch_worktree(env, task_id) else { return Value::Null };
+    let (Some(branch), Some(repo)) = (wt.branch.filter(|b| !b.is_empty()), project_path(env, &wt.project_id)) else { return Value::Null };
+    json!(branch_status_from_repo(Path::new(&repo), Some(&branch), "main"))
+}
+
+/// `deleteTaskWorktree`: worktree, branch and row, through the manager.
+pub(super) fn delete_worktree(env: &Env, task_id: &str) -> Answer {
+    let Some(wt) = of_task(env, task_id) else { return Ok(json!(false)) };
+    let Some(manager) = env.app.services.find::<WorktreeManager>() else {
+        return Err(not_wired("server-worktrees::WorktreeManager::delete"));
+    };
+    manager.delete(&wt.id, Default::default()).map(|gone| json!(gone)).map_err(|e| PortError::new(e.to_string()))
+}
+
+/// The git questions of `releasedDeliverySafe`, on one repository.
+struct Released {
+    repo: PathBuf,
+}
+
+impl Released {
+    fn on_main(&self, commit: &str) -> Option<bool> {
+        match commit_is_ancestor(&self.repo, commit, "main") {
+            Some(true) => Some(true),
+            _ => commit_is_ancestor(&self.repo, commit, "origin/main"),
+        }
+    }
+}
+
+impl ReleasedDeliveryDeps for Released {
+    fn commit_in_main(&self, commit: &str) -> Option<bool> {
+        self.on_main(commit)
+    }
+    fn branch_in_main(&self, branch: &str) -> bool {
+        self.on_main(&format!("refs/heads/{branch}")) == Some(true) || branch_status_from_repo(&self.repo, Some(branch), "main") == BranchStatus::Merged
+    }
+    fn worktrees(&self) -> Option<Vec<ListedWorktree>> {
+        let listed = list_repo_worktrees(&self.repo)?;
+        Some(listed.into_iter().map(|w| ListedWorktree { path: w.path, branch: w.branch, head: w.head }).collect())
+    }
+    fn dirt(&self, path: &str) -> Option<Vec<String>> {
+        let found = probe(path);
+        (found["ok"] == json!(true)).then(|| serde_json::from_value(found["paths"].clone()).ok()).flatten()
+    }
+}
+
+/// `taskReleasedDeliverySafe`: a released card goes to review only when its
+/// delivery is on main and nothing uncommitted is left on it.
+pub(super) fn released_delivery(env: &Env, task_id: &str, project_id: &str, timeout: &Value) -> Value {
+    let Some(repo) = board_path(env, project_id) else { return json!(false) };
+    let row = read(env, |c| {
+        c.query_row("SELECT delivery_commit, delivery_branch FROM tasks WHERE id = ?", [task_id], |r| {
+            Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<String>>(1)?))
+        })
+        .optional()
+    })
+    .flatten();
+    let (commit, branch) = match row {
+        Some((commit, branch)) => (commit, branch.or_else(|| of_task(env, task_id).and_then(|w| w.branch))),
+        None => (None, None),
+    };
+    bounded(timeout, move || {
+        let deps = Released { repo: PathBuf::from(&repo) };
+        json!(released_delivery_safe(&deps, Some(&repo), commit.as_deref(), branch.as_deref()))
+    })
+}
+
 pub(super) struct DeliveryRef {
     pub repo_path: String,
 }
@@ -208,8 +285,7 @@ pub(super) struct DeliveryRef {
 /// written on the card.
 pub(super) fn delivery_ref(env: &Env, task_id: &str) -> Option<DeliveryRef> {
     if let Some(wt) = branch_worktree(env, task_id).filter(|w| w.branch.as_deref().is_some_and(|b| !b.is_empty())) {
-        let store = read(env, |c| c.query_row("SELECT path FROM projects WHERE id = ?", [&wt.project_id], |r| r.get::<_, Option<String>>(0)).optional());
-        if let Some(repo_path) = store.flatten().flatten().filter(|p| !p.is_empty()) {
+        if let Some(repo_path) = project_path(env, &wt.project_id) {
             return Some(DeliveryRef { repo_path });
         }
     }
@@ -242,7 +318,7 @@ impl Priority for Low {
     }
 }
 
-fn spawner() -> Arc<Capped> {
+pub(super) fn spawner() -> Arc<Capped> {
     Arc::new(Capped { priority: Arc::new(Low) })
 }
 

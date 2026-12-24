@@ -4,9 +4,10 @@
 
 use serde_json::{json, Value};
 use topics_server_chat::checks::global_orchestrator_session as orchestrator;
+use topics_server_shared::server::abort_cause;
 use topics_server_tasks_api::{Answer, PortError};
 
-use super::{arg, not_wired, Env};
+use super::{arg, Env};
 
 mod delegated;
 mod grants;
@@ -43,8 +44,8 @@ fn people(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {
         "is_person_by_interface" => Ok(json!(signer::is_person_by_interface(env, &headers()))),
         "person_only_body" => Ok(signer::person_only_body(text(args, 0))),
         "session_proof" => signer::session_proof(&headers(), text(args, 1)).map(|p| json!(p.as_str())),
-        // The mark of a machine's stop lives on requests the server builds, never on HTTP ones.
-        "stop_cause_of" => Ok(json!("user")),
+        // `true`: the HTTP door drops the header, so one that is here was built by the server.
+        "stop_cause_of" => Ok(json!(abort_cause::stop_cause_of(true, arg(args, 1)))),
         "resolve_created_by" => Ok(json!(signer::resolve_created_by(&headers(), arg(args, 1)))),
         "resolve_created_source" => Ok(json!(signer::resolve_created_source(&headers(), arg(args, 1)))),
         "known_topic_id" => store::read(env, |db| {
@@ -76,14 +77,12 @@ fn stores(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {
         "archive_topic" => store::archive_topic(env, arg(args, 0).clone()),
         "stream_of" => store::stream(env, text(args, 0)),
         "streaming_message_id" => store::stream(env, text(args, 0)).map(|s| s["messageId"].clone()),
-        // Reading a message needs the thread ports of the chat area.
-        "message_by_id" => Err(not_wired("server-prompt::Thread::get_message_by_id")),
+        "message_by_id" => store::message_by_id(env, text(args, 0)),
         "machine_get" => store::machine_get(env, text(args, 0)),
         "machine_upsert_local_id" => store::local_machine_id(env).map(|id| json!(id)),
         "is_node_card" => store::is_node_card(env, arg(args, 0)),
         "worktree_get" => store::worktree_get(env, text(args, 0)),
-        // Git, setup and ports of the checkout go with the row: the manager's work.
-        "worktree_delete" => Err(not_wired("server-worktrees::WorktreeManager::delete")),
+        "worktree_delete" => store::worktree_delete(env, text(args, 0)),
         "project_store_path" => store::project_store_path(env, text(args, 0)),
         "terminal_session_cwd" => store::terminal_session_cwd(env, text(args, 0)),
         "is_global_orchestrator_session" => {

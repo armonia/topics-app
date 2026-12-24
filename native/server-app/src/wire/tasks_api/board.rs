@@ -69,13 +69,16 @@ fn write<T: Send + 'static>(env: &Env, f: impl FnOnce(&Connection) -> topics_ser
     tokio::runtime::Handle::current().block_on(env.app.ctx.db.write(f)).map_err(failed)
 }
 
-/// The card service on the writer's connection, for what takes both.
+/// The card service on the writer's connection, for what takes both. Through
+/// [`Board::write`], which marks the thread: a port that would write on its own
+/// waits for this one instead of deadlocking on the one writer.
 fn with_service<T: Send + 'static>(
     env: &Env,
     f: impl FnOnce(&Connection, &TaskService, &Board) -> Result<T, TaskError> + Send + 'static,
 ) -> Result<T, PortError> {
     let board: Arc<Board> = env.board();
-    write(env, move |c| Ok(f(c, &TaskService::new(c, &*board), &board)))?.map_err(task_error)
+    let ports = board.clone();
+    board.write(move |svc| f(svc.db, svc, &ports)).map_err(task_error)
 }
 
 /// One column of the settings row.
