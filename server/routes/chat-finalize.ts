@@ -676,6 +676,7 @@ export function createFinalizeStream(turn: ChatTurnScope): void {
                 sessionKey,
                 subagentChat: turn.nativeChildChat === true,
                 text: verdict.continueWith,
+                askedBy: verdict.askedBy,
                 chainLength,
                 turnLastRowId,
                 endedCleanly: goalTurn.end === "end_turn" && !goalTurn.discarded && !turnError,
