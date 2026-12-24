@@ -44,6 +44,11 @@ export interface ListSources {
   jobAgents: ReadonlyMap<string, string>;
 }
 
+/** The open row says a failed switch by itself: only one with a Topics job, a row of the hub has no place for it. */
+export function saysJobError(items: readonly AutomationItem[], openId: string | null): boolean {
+  return items.some((item) => item.id === openId && item.job !== null);
+}
+
 const BAD_STATUS = new Set(['error', 'timeout', 'failed_to_start', 'interrupted', 'missed']);
 
 export const isBadRun = (run: Pick<JobRun, 'status'> | null): boolean => !!run && BAD_STATUS.has(run.status);

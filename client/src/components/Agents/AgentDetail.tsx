@@ -5,6 +5,7 @@
 import { useState } from 'react';
 import { Bot } from 'lucide-react';
 import { useT } from '../../hooks/useT';
+import { saysJobError } from '../../lib/automationList';
 import { DANGER_TEXT } from '../../lib/popoverStyles';
 import { AutomationRows } from '../Automations/AutomationsView';
 import { Segmented } from '../Shared/Segmented';
@@ -63,7 +64,7 @@ function Activity({ id, name, agent, page, post, onSection }: ActivityProps) {
   const alone = page.items.filter((item) => item.agent === name);
   return (
     <div data-testid="agent-activity" className="space-y-7">
-      <ActionNotices page={page} jobError={openRow === null} />
+      <ActionNotices page={page} jobError={!saysJobError(alone, openRow)} />
       <Block title={tr('agents.now')} testId="agent-activity-now">
         {working.length === 0 && !group && <p className="m-0 text-compact text-app-text-secondary">{tr('agents.nowNone')}</p>}
         {working.length > 0 && <ul className="m-0 list-none space-y-1 p-0">{working.map((t, i) => <TurnRow key={`${t.created}:${i}`} t={t} />)}</ul>}
