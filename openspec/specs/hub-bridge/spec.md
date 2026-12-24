@@ -75,6 +75,16 @@ The client SHALL show nothing of the hub where the hub is absent or down: no sta
 - **WHEN** the hub stops answering, and starts again later
 - **THEN** no request SHALL go to `/api/hub/` while the hub is known to be down, not even on «Riprova», which asks Topics alone, and the rows SHALL come back without a reload
 
+#### Scenario: Icons across a hub that comes back
+- **GIVEN** a window whose rows name projects with an icon of the hub, and the hub known to be down
+- **WHEN** the hub answers again
+- **THEN** no icon SHALL have been asked while it was down, and the icons SHALL appear without a reload
+
+#### Scenario: Usage with the hub down and the accounts' proxy alive
+- **GIVEN** «Consumi» open, the hub known to be down and the accounts' proxy answering
+- **WHEN** the person changes the window or exports the CSV
+- **THEN** the figures of the new window and the CSV SHALL be read from the proxy
+
 #### Scenario: No hub
 - **GIVEN** nobody answers on the hub's address
 - **WHEN** the app opens on the desktop and on a 390px phone
@@ -165,14 +175,14 @@ The section «Rotazione e tetti» of «Account e quote» SHALL show the Claude p
 - **WHEN** the week cap of every account is set to 90%
 - **THEN** the proxy SHALL receive the cap, and the row SHALL show 90% as read again from the proxy
 
-### Requirement: HUBBR-12 — Consumi in the Dashboard: hub sections only with the hub, amounts in euro, savings only for Claude
+### Requirement: HUBBR-12 — Consumi in the Dashboard: hub sections only with the hub, consumption as a share of an account's week, what the plans return only for Claude
 
-The menu with your name SHALL carry a row «Consumi» that opens the Dashboard; where the hub is part of the installation its tail SHALL say today's Claude tokens and their list price in euro. «Consumo per progetto» SHALL leave the System level and live in the Dashboard. Where the hub is, the Dashboard SHALL be «Consumi» and show, for the window chosen among Oggi, Settimana and 30 g: at the top, under «Decidi tu», a project past the week cap you set, with «Alza a N%» written to the hub and read back; the Claude tokens of the window, their cost at the API list price, what the plans cost for the window, the saving against the list price and the jobs given to Muse; the tokens per model over time; per model, per account (Claude from the proxy with five hours and week, Codex and Muse read-only from the hub) and per project (Claude, Codex and Muse as a share of the week, with your cap as a marker); the saving against the list price, for Claude only, and what Muse took off Claude; the board's work in one compact box. Every amount SHALL be in euro with the proxy's dollar to euro rate. The proxy's rows SHALL be summed by the Topics server (`GET /api/hub-usage`), never sent whole to a window, and a window the proxy's history does not cover SHALL say from when the data starts. Without the hub the Dashboard SHALL be the board's numbers as before, with «Consumo per progetto», and no hub section, no error.
+The menu with your name SHALL carry a row «Consumi» that opens the Dashboard; where the hub is part of the installation its tail SHALL say today's Claude tokens and their share of an account's week. «Consumo per progetto» SHALL leave the System level and live in the Dashboard. Where the hub is, the Dashboard SHALL be «Consumi» and show, for the window chosen among Oggi, Settimana and 30 g: at the top, under «Decidi tu», a project past the week cap you set, with «Alza a N%» written to the hub and read back; the Claude tokens of the window, their share of an account's week, how many plans carried them, how many times the plans paid for themselves against the API and the jobs given to Muse; the tokens per model over time; per model, per account (Claude from the proxy with five hours and week, Codex and Muse read-only from the hub) and per project (Claude, Codex and Muse as a share of the week, with your cap as a marker); what the plans return, for Claude only, and what Muse took off Claude; the board's work in one compact box. No consumption SHALL be written in money (CHAT-USAB-05). The proxy's rows SHALL be summed by the Topics server (`GET /api/hub-usage`), never sent whole to a window, and a window the proxy's history does not cover SHALL say from when the data starts. Without the hub the Dashboard SHALL be the board's numbers as before, with «Consumo per progetto», and no hub section, no error.
 
 #### Scenario: Consumi with the hub
 - **GIVEN** a hub with a project past its cap and the proxy's rows of the week
 - **WHEN** «Consumi» opens from the menu with your name
-- **THEN** the Dashboard SHALL show «Decidi tu» with that project, the five numbers in euro, per model, per account and per project, and the saving for Claude only; «Alza a N%» SHALL reach the hub as the project's new cap
+- **THEN** the Dashboard SHALL show «Decidi tu» with that project, the five numbers, none in money, per model, per account and per project, and what the plans return for Claude only; «Alza a N%» SHALL reach the hub as the project's new cap
 
 #### Scenario: No hub
 - **GIVEN** nobody answers on the hub's address

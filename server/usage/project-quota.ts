@@ -20,6 +20,7 @@
 import type { Database } from "bun:sqlite";
 import { QUOTA_SURFACES, USAGE_FAMILIES, type UsageFamily, type ProjectQuotaResult, type ProjectQuotaRow, type QuotaChatRow, type QuotaPoints, type QuotaSurface } from "../../shared/usage-shapes";
 import { HOUR_MS, pointsPerHour, readHistory, splitPoints, usageHistoryFile } from "./person-usage";
+import { messageQuotaPct, messageSpend, quotaHours, quotaRates, type QuotaRates } from "./message-quota";
 import { collectProjectCalls, type TranscriptFile } from "./project-calls";
 import { buildFolderResolver } from "./project-folders";
 import { limitContext, noteAgentHomeProject, readProjectLimitSetting } from "./project-limit";
@@ -31,6 +32,9 @@ export interface ProjectQuotaOptions {
   /** Where the worktree manager keeps worktrees; the server's own root by default. */
   worktreesRoot?: string;
 }
+
+/** The table, plus the hourly factors a single message is priced with. The factors stay on the server. */
+export interface ProjectQuotaReading extends ProjectQuotaResult { rates?: QuotaRates | null }
 
 const TOP_CHATS = 5;
 
@@ -50,7 +54,7 @@ interface ProjectTotals extends Bucket {
 }
 
 /** Points in the last 24h and last 7d, per project, from the quota history's hourly rise split by call weight. */
-export function projectQuota(db: Database, o: ProjectQuotaOptions = {}): ProjectQuotaResult {
+export function projectQuota(db: Database, o: ProjectQuotaOptions = {}): ProjectQuotaReading {
   const untilMs = o.now ?? Date.now();
   const sinceMs = untilMs - 7 * 24 * HOUR_MS;
   const since24hMs = untilMs - 24 * HOUR_MS;
@@ -58,7 +62,9 @@ export function projectQuota(db: Database, o: ProjectQuotaOptions = {}): Project
   const calls = collectProjectCalls(db, folders, { sinceMs, untilMs, listTranscripts: o.listTranscripts });
   const history = readHistory(o.historyFile ?? usageHistoryFile());
   const quotaHistory = !!history;
-  if (history) splitPoints(calls, pointsPerHour(history, sinceMs, untilMs));
+  const hourPoints = history ? pointsPerHour(history, sinceMs, untilMs) : null;
+  if (hourPoints) splitPoints(calls, hourPoints);
+  const rates = history && hourPoints ? quotaRates([...messageSpend(db, sinceMs, untilMs), ...calls.filter((c) => !c.onMessage)], hourPoints, quotaHours(history), sinceMs, untilMs) : null;
 
   const OUTSIDE = "\u0000outside";
   const byProject = new Map<string, ProjectTotals>();
@@ -109,14 +115,14 @@ export function projectQuota(db: Database, o: ProjectQuotaOptions = {}): Project
     };
   }).sort((a, b) => (b.points7d ?? b.weighted7d) - (a.points7d ?? a.weighted7d));
 
-  return withLimits(db, { quotaHistory, projects: rows });
+  return withLimits(db, { quotaHistory, projects: rows, rates });
 }
 
 /**
  * Each row's current limit. Apart from the count so a caller that reuses a
  * minute-old count (the route) still shows a limit changed a second ago.
  */
-export function withLimits(db: Database, result: ProjectQuotaResult): ProjectQuotaResult {
+export function withLimits<T extends ProjectQuotaResult>(db: Database, result: T): T {
   limitContext(db); // one read of the context (defaults, agent-home exemptions) for the whole table
   return {
     ...result,
@@ -138,13 +144,13 @@ export function withLimits(db: Database, result: ProjectQuotaResult): ProjectQuo
  */
 export const PROJECT_QUOTA_TTL_MS = 5 * 60_000;
 
-interface Reading { at: number; data: ProjectQuotaResult }
+interface Reading { at: number; data: ProjectQuotaReading }
 interface ReadingSlot { reading: Reading | null; stale: boolean; pending: Promise<Reading | null> | null }
 
 const slots = new WeakMap<Database, ReadingSlot>();
 
 /** Computes a fresh `projectQuota` somewhere other than the caller's thread. */
-export type ProjectQuotaRunner = (db: Database, now: number) => Promise<ProjectQuotaResult>;
+export type ProjectQuotaRunner = (db: Database, now: number) => Promise<ProjectQuotaReading>;
 
 const QUOTA_WORKER_TIMEOUT_MS = 120_000;
 
@@ -159,12 +165,12 @@ const workerRunner: ProjectQuotaRunner = (db, now) => {
   const dbPath = db.filename;
   // An in-memory database cannot be opened by another thread: only tests have one.
   if (!dbPath || dbPath === ":memory:") return Promise.resolve().then(() => projectQuota(db, { now }));
-  return new Promise<ProjectQuotaResult>((resolve, reject) => {
+  return new Promise<ProjectQuotaReading>((resolve, reject) => {
     const worker = new Worker(quotaWorkerSpec());
     const done = (fn: () => void) => { clearTimeout(timer); worker.terminate(); fn(); };
     const timer = setTimeout(() => done(() => reject(new Error("project quota worker timed out"))), QUOTA_WORKER_TIMEOUT_MS);
     (worker as unknown as { unref?: () => void }).unref?.();
-    worker.onmessage = (e: MessageEvent<{ data?: ProjectQuotaResult; error?: string }>) => {
+    worker.onmessage = (e: MessageEvent<{ data?: ProjectQuotaReading; error?: string }>) => {
       const m = e.data;
       done(() => (m.data ? resolve(m.data) : reject(new Error(m.error ?? "project quota worker failed"))));
     };
@@ -220,6 +226,31 @@ export function sharedProjectQuota(db: Database, now: number = Date.now()): Read
   const fresh = !!hit && !slot.stale && now >= hit.at && now - hit.at < PROJECT_QUOTA_TTL_MS;
   if (!fresh) void refreshProjectQuota(db, now);
   return hit;
+}
+
+/**
+ * Points of an account's week per dollar of list price, from the last reading;
+ * `null` without a rise in the last 7 days. It waits for the first reading: the
+ * client asks again only after five minutes, so a `null` given at boot kept a
+ * new device on tokens for that long.
+ */
+export async function quotaPointsPerUsd(db: Database): Promise<number | null> {
+  return (await sharedProjectQuotaAsync(db))?.data.rates?.pointsPerUsd ?? null;
+}
+
+/** The same rate from the last reading, for a sentence written now: it never waits, so `null` until the first reading. */
+export function lastPointsPerUsd(db: Database): number | null {
+  return sharedProjectQuota(db)?.data.rates?.pointsPerUsd ?? null;
+}
+
+/**
+ * `{ quotaPct }` to spread on a message or on a frame, empty when it cannot be
+ * told. From the last reading, without starting one: every history page and
+ * every usage frame asks, and the pause sweep already keeps the reading warm.
+ */
+export function messageQuotaField(db: Database, m: Parameters<typeof messageQuotaPct>[0], provider: string | null | undefined): { quotaPct?: number } {
+  const pct = messageQuotaPct(m, slots.get(db)?.reading?.data.rates, provider);
+  return pct === null ? {} : { quotaPct: Math.round(pct * 10_000) / 10_000 };
 }
 
 /**

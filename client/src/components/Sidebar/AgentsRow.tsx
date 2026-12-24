@@ -17,7 +17,7 @@ import { ROW_ACTION_BOX, ROW_GLYPH, NAV_TILE_LABEL, NAV_TILE_BADGE, NAV_TILE_SID
 import { NotificationBadge } from '@/components/Shared/NotificationBadge';
 import { TileCount, TileGlyph } from './TileCount';
 import { DoorRow } from './DoorRow';
-import { useInboxBadge } from './Inbox';
+import { InboxCount, useInboxBadge } from './Inbox';
 
 export function AgentsRow({ open, focused = false, onClose }: { open: boolean; focused?: boolean; onClose?: () => void }) {
   const tr = useT();
@@ -80,7 +80,7 @@ export function AgentsPhoneGlyph() {
 
 export function AgentsPhoneBell() {
   const tr = useT();
-  const { badge, label, variant } = useInboxBadge();
+  const { label } = useInboxBadge();
   return (
     <button
       type="button"
@@ -91,7 +91,7 @@ export function AgentsPhoneBell() {
       className={`relative ml-auto mr-1.5 ${ROW_ACTION_BOX} tap-expand-y flex-shrink-0 flex items-center justify-center rounded text-app-text-muted hover:text-app-text hover:bg-app-hover transition-colors app-no-drag`}
     >
       <Bell size={16} aria-hidden="true" />
-      <NotificationBadge count={badge.count} variant={variant} ariaLabel={label} className="absolute -top-1 -right-1" testId="agents-phone-bell-count" />
+      <InboxCount isMobile testId="agents-phone-bell-count" />
     </button>
   );
 }

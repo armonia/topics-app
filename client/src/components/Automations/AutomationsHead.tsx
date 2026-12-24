@@ -13,7 +13,7 @@
  * place a silence given by mistake can be found again.
  */
 import { useState } from 'react';
-import { CircleDashed, Coins, EyeOff, RefreshCw, TriangleAlert } from 'lucide-react';
+import { ArrowUpDown, CircleDashed, EyeOff, RefreshCw, TriangleAlert } from 'lucide-react';
 import { useLocale, useT } from '../../hooks/useT';
 import { WARNING_TEXT } from '../../lib/popoverStyles';
 import { silentSources } from '../../lib/automationsHead';
@@ -58,7 +58,7 @@ function Pills({ data }: { data: AutomationsData }) {
       )}
       {providers.map((p) => (
         <span key={p} className={PILL} title={tr('auto.pill.tokensWhy')} data-testid="automations-pill-tokens" data-provider={p}>
-          <Coins size={12} aria-hidden="true" />
+          <ArrowUpDown size={12} aria-hidden="true" />
           <b className="font-semibold text-app-text">{providerName(p)}</b>
           {tr('auto.pill.tokens', { d1: tokenWords(u!.d1[p] ?? 0, locale), d7: tokenWords(u!.d7[p] ?? 0, locale) })}
         </span>

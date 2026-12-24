@@ -15,7 +15,7 @@ const AGENTS_IT: Dict = {
   'agents.activity.title': 'Ultimi 7 giorni, per canale',
   'agents.activity.none': 'Nessun messaggio gestito negli ultimi 7 giorni',
   'agents.activity.counts': '{handled} gestiti · {failed} falliti · {quota} fermati per quota · {merged} uniti',
-  'agents.activity.noCost': 'Costo e tempi non sono registrati dal motore dei canali, quindi non si mostrano.',
+  'agents.activity.noCost': 'Consumo e tempi non sono registrati dal motore dei canali, quindi non si mostrano.',
   'agents.activityTitle': 'Attività',
   'agents.filter.working': 'Al lavoro',
   'agents.filter.failed': 'In errore',

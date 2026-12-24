@@ -5,7 +5,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTopics, useTerminalSessions } from '../contexts/TopicsContext';
 import { agentsJobs, type AgentsJobsView } from '../lib/agentsJobs';
-import { exchangeRateOf } from '../lib/hubUsage';
 import { readJson } from '../lib/readJson';
 import { attentionOf, terminalSubject, topicSubject, useAttentionRows } from './attention';
 import { startVisibleInterval } from './documentVisibility';
@@ -26,8 +25,6 @@ interface HubReads {
   /** The hub's board and live agents: who works outside Topics. */
   board: unknown;
   live: unknown;
-  /** The proxy's dollar to euro rate, for a session's cost. */
-  rate: number;
   /** reading: nothing answered yet; ok: the hub answered; down: it did not. */
   state: 'reading' | 'ok' | 'down';
   /** The hub's last answer, kept on screen while it is silent. */
@@ -43,19 +40,13 @@ interface HubReads {
  * weigh most of a megabyte, so they are read once a minute, not every round.
  */
 function useHubJobs(enabled: boolean): HubReads & { reread: () => void } {
-  const [reads, setReads] = useState<HubReads>({ queue: null, diary: null, proxy: null, automations: null, board: null, live: null, rate: exchangeRateOf(null), state: 'reading', okAt: null, downSince: null });
+  const [reads, setReads] = useState<HubReads>({ queue: null, diary: null, proxy: null, automations: null, board: null, live: null, state: 'reading', okAt: null, downSince: null });
   const alive = useRef(true);
   const round = useRef(0);
   const read = useCallback(async (force = false) => {
-    const first = round.current === 0;
     if (force || round.current++ % AUTOMATIONS_EVERY === 0) {
       void readJson('/api/hub/automations', NO_STORE).then((automations) => {
         if (alive.current && automations !== null) setReads((r) => ({ ...r, automations }));
-      });
-    }
-    if (first) {
-      void readJson('/api/switchboard/settings', NO_STORE).then((settings) => {
-        if (alive.current && settings !== null) setReads((r) => ({ ...r, rate: exchangeRateOf(settings) }));
       });
     }
     const [queue, diary, proxy, board, live] = await Promise.all([

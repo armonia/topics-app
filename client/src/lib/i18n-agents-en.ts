@@ -15,7 +15,7 @@ const AGENTS_EN: Dict = {
   'agents.activity.title': 'Last 7 days, by channel',
   'agents.activity.none': 'No messages handled in the last 7 days',
   'agents.activity.counts': '{handled} handled · {failed} failed · {quota} stopped by quota · {merged} merged',
-  'agents.activity.noCost': 'Cost and timing are not recorded by the channel bridge, so they are not shown.',
+  'agents.activity.noCost': 'Usage and timing are not recorded by the channel bridge, so they are not shown.',
   'agents.activityTitle': 'Activity',
   'agents.filter.working': 'At work',
   'agents.filter.failed': 'In error',
