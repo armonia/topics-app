@@ -311,12 +311,19 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test(flavor = "multi_thread")]
     async fn a_send_stopped_while_the_previous_child_dies_writes_nothing() {
-        let (_dir, bin) = script("muse-slow-", "trap '' INT\nsleep 1 >/dev/null 2>&1");
+        // Speaks once SIGINT is ignored: a Stop sent before that would just kill it.
+        let ready = r#"echo '{"payload_type":"run.output.delta","payload":{"text":"ready"}}'"#;
+        let (_dir, bin) = script("muse-slow-", &format!("trap '' INT\n{ready}\nsleep 1 >/dev/null 2>&1"));
         let host = FakeHost { bin: Some(bin), workspace: Some("/tmp".into()), ..Default::default() };
         let env = Env::from([("PATH".into(), "/usr/bin:/bin".into())]);
         let provider = MuseProvider::new(MuseConfig::default(), Arc::new(host), Arc::new(FakeStore::default()), env);
         let quiet: Handler = Arc::new(|_: StreamEvent| {});
-        provider.send_chat("k", "one", quiet.clone(), Default::default()).await.unwrap();
+        let (tx, mut heard) = tokio::sync::mpsc::unbounded_channel();
+        let first: Handler = Arc::new(move |event: StreamEvent| {
+            let _ = tx.send(event);
+        });
+        provider.send_chat("k", "one", first, Default::default()).await.unwrap();
+        heard.recv().await.unwrap();
         assert_eq!(provider.is_turn_process_alive("k"), Some(true));
         provider.abort("k", None, AbortReason::User).await.unwrap();
         let waiting = provider.clone();
