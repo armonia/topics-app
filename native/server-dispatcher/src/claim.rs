@@ -264,7 +264,7 @@ impl Engine {
             let reserved = self.core.shared.borrow().reserved_slots as f64;
             let claim_cap = pass.effective_cap - reserved - f64::from(pass.gate_runs) - (f64::from(fan_out) - 1.0);
             if !remote && claim_cap < 1.0 {
-                let alive = self.ports.live_agents(Some(None)).ok();
+                let alive = self.ports.live_agents(None).ok();
                 let seats = (pass.effective_cap - reserved - f64::from(pass.gate_runs)).max(0.0);
                 for rest in todos.iter().skip(index) {
                     let taken = self.core.in_flight.borrow().contains_key(rest.id()) || self.core.grace_timers.borrow().contains_key(rest.id());
@@ -395,7 +395,7 @@ impl Engine {
                         continue;
                     }
                     // A full cap lasts and is said; a lost race is not.
-                    let alive = self.ports.live_agents(Some(None)).ok();
+                    let alive = self.ports.live_agents(None).ok();
                     if alive.is_none_or(|alive| f64::from(alive) >= claim_cap) {
                         self.note_cap_full(&mut pass, &task, alive, None);
                     }
@@ -564,5 +564,162 @@ impl Engine {
             object.insert("model".into(), model.into());
         }
         launch
+    }
+}
+
+/// Tests that start a card go through `launch` (another part of the crate).
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use serde_json::{json, Value};
+
+    use crate::fake::{with_engine, Fake};
+    use crate::overflow::OverflowRound;
+    use crate::ports_overflow::FakeOverflow;
+    use crate::ports_remote::Bridge;
+    use crate::ports_tick::FakeMachine;
+
+    async fn settle() {
+        for _ in 0..10 {
+            tokio::task::yield_now().await;
+        }
+    }
+
+    fn comments(fake: &Fake, id: &str) -> Vec<String> {
+        let state = fake.state();
+        state.comments.get(id).into_iter().flatten().filter_map(|c| c["content"].as_str().map(str::to_string)).collect()
+    }
+
+    #[test]
+    fn two_engines_and_a_restart_start_each_card_once() {
+        with_engine(Fake::new(), |first, fake| async move {
+            fake.add_card("a", "p", json!({}));
+            fake.add_card("b", "p", json!({}));
+            let second = crate::engine::Engine::new(fake.clone());
+            tokio::join!(first.tick("p"), second.tick("p"));
+            settle().await;
+            // A restart in the middle: a new engine with empty memory on the same rows.
+            drop((first, second));
+            let restarted = crate::engine::Engine::new(fake.clone());
+            restarted.tick("p").await;
+            settle().await;
+            assert_eq!(fake.state().turns.len(), 2);
+            for id in ["a", "b"] {
+                assert_eq!(fake.card(id)["dispatchAttempts"], 1);
+                assert_eq!(fake.card(id)["status"], "in_progress");
+            }
+        });
+    }
+
+    #[test]
+    fn a_full_cap_is_said_once_and_loses_no_card() {
+        with_engine(Fake::new(), |engine, fake| async move {
+            fake.state().global_cap = json!({ "auto": false, "max": 1 });
+            fake.add_card("a", "p", json!({}));
+            fake.add_card("b", "p", json!({}));
+            for _ in 0..3 {
+                engine.tick("p").await;
+                settle().await;
+            }
+            assert_eq!(fake.state().turns.len(), 1);
+            assert_eq!(comments(&fake, "b").len(), 1);
+            assert_eq!(fake.card("b")["status"], "todo");
+            assert_eq!(fake.card("b")["dispatchAttempts"], 0);
+        });
+    }
+
+    #[test]
+    fn a_heavy_weight_read_at_launch_requeues_once_without_spending_an_attempt() {
+        with_engine(Fake::new(), |engine, fake| async move {
+            fake.add_card("a", "p", json!({ "status": "in_progress", "dispatchAttempts": 1, "assignedTopicId": "t" }));
+            let card = fake.card("a");
+            assert!(engine.absorb_weight(&card, Some("heavy")));
+            let card = fake.card("a");
+            assert_eq!((&card["status"], &card["dispatchAttempts"]), (&json!("todo"), &json!(0)));
+            assert!(!engine.absorb_weight(&card, Some("heavy")));
+            assert!(!engine.absorb_weight(&card, Some("light")));
+            assert_eq!(fake.card("a")["dispatchWeight"], "heavy");
+        });
+    }
+
+    fn fake_with_node() -> Arc<Fake> {
+        let fake = Fake::new();
+        let machine = fake.other::<FakeMachine>();
+        let mut readings = machine.readings();
+        readings.node = Some(Arc::new(Bridge::new(|name, _| match name {
+            "local_machine_id" => json!({ "ok": "mac" }),
+            "base_url_of" => json!({ "ok": "http://node" }),
+            "origin_url_of" => json!({ "ok": "git@github.com:o/r.git" }),
+            _ => json!({ "ok": Value::Null }),
+        })));
+        readings.machines = Some(vec![json!({ "id": "pc", "name": "PC", "kind": "node", "online": true, "slots": 1 })]);
+        drop(readings);
+        fake.other::<FakeOverflow>().knobs().eligible = true;
+        fake
+    }
+
+    #[test]
+    fn a_card_overflows_once_and_the_full_seat_takes_no_second_one() {
+        with_engine(fake_with_node(), |engine, fake| async move {
+            fake.add_card("a", "p", json!({}));
+            fake.add_card("b", "p", json!({}));
+            let settings = fake.state().board_settings.clone();
+            let mut round = OverflowRound::default();
+            // The origin is unknown in the first round: nothing moves on a guess.
+            assert!(!engine.overflow_card_to_free_seat(&fake.card("a"), &settings, &mut round, None));
+            settle().await;
+            assert!(engine.overflow_card_to_free_seat(&fake.card("a"), &settings, &mut round, None));
+            assert!(engine.is_remote_task(&fake.card("a")));
+            assert!(!engine.overflow_card_to_free_seat(&fake.card("b"), &settings, &mut round, None));
+            assert_eq!((round.moved, engine.machine_load("pc")), (1, 1.0));
+            assert!(engine.pinned_machine_full(&fake.card("b")) || fake.card("b")["machineId"].is_null());
+            assert_eq!(comments(&fake, "a"), vec!["moved to PC"]);
+        });
+    }
+
+    #[test]
+    fn a_resume_with_no_pushed_branch_stays_here() {
+        with_engine(fake_with_node(), |engine, fake| async move {
+            fake.add_card("a", "p", json!({ "status": "in_progress" }));
+            let settings = fake.state().board_settings.clone();
+            let mut round = OverflowRound::default();
+            assert!(!engine.overflow_card_to_free_seat(&fake.card("a"), &settings, &mut round, Some("  ")));
+            assert!(fake.card("a")["machineId"].is_null());
+        });
+    }
+
+    #[test]
+    fn a_floor_episode_is_counted_and_logged_once() {
+        with_engine(Fake::new(), |engine, fake| async move {
+            fake.other::<FakeMachine>().readings().floor = Some(json!({ "reason": "Memoria quasi finita", "kind": "memory", "memoryFirstCardExempt": false })); // allow-italian: fixture
+            fake.add_card("a", "p", json!({}));
+            for _ in 0..3 {
+                engine.tick("p").await;
+            }
+            assert_eq!(engine.core.shared.borrow().admission_hold_episodes, 1);
+            assert_eq!(fake.state().logs.iter().filter(|l| l.contains("coda ferma")).count(), 1);
+            assert_eq!(fake.card("a")["dispatchError"], "waiting-memory");
+            fake.other::<FakeMachine>().readings().floor = None;
+            engine.tick("p").await;
+            settle().await;
+            assert_eq!(engine.core.shared.borrow().admission_hold_since, None);
+            assert_eq!(fake.state().turns.len(), 1);
+        });
+    }
+
+    #[test]
+    fn two_presses_of_start_anyway_start_one_agent() {
+        with_engine(Fake::new(), |engine, fake| async move {
+            fake.other::<FakeMachine>().readings().floor = Some(json!({ "reason": "Memoria quasi finita", "kind": "memory", "memoryFirstCardExempt": false })); // allow-italian: fixture
+            fake.add_card("a", "p", json!({ "dispatchState": "queued", "dispatchError": "waiting-memory" }));
+            fake.add_card("b", "p", json!({ "dispatchState": "queued", "dispatchError": "waiting-memory" }));
+            let (first, second, other) = tokio::join!(engine.start_anyway("p", "a"), engine.start_anyway("p", "a"), engine.start_anyway("p", "b"));
+            settle().await;
+            assert!(first.ok && second.ok);
+            assert_eq!(other.code.as_deref(), Some("memory_slot_busy"));
+            assert_eq!(fake.state().turns.len(), 1);
+            assert_eq!(engine.start_anyway("p", "missing").await.code.as_deref(), Some("not_found"));
+        });
     }
 }
