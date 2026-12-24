@@ -54,7 +54,7 @@ import { PRIORITY_DOT, PRIORITY_LABEL, DISPATCH_CHIP, COMPACT_MD_CLS, COMMENTO_P
 import { copyText } from '../../lib/clipboard';
 import { canOpenTaskSession, shouldExplainMissingSession, type TaskSessionState } from '../../lib/taskSession';
 import { WorkMeter } from './WorkMeter';
-import { cardWork } from '../../lib/meterReading';
+import { cardIsMetered, cardWork } from '../../lib/meterReading';
 import { TaskContextChip } from './TaskContextChip';
 import { TaskChildrenChip } from './TaskChildrenChip';
 import { WorkedTime } from './WorkedTime';
@@ -763,10 +763,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
   });
   // THE MEASURE BAND is drawn in progress (live) or whenever the turn has a
   // model or a time. «ora» lives inside it then, and alone on the foot otherwise.
-  // At work the meter says the time even without an estimate; closed, only against one.
-  const metered = task.status === 'in_progress'
-    ? task.agentMs > 0 || !!task.workSince || !!task.workHeld || !!task.estimate
-    : (task.status === 'review' || task.status === 'done') && !!task.estimate && task.agentMs > 0;
+  const metered = cardIsMetered(task);
   const measureShown = (!!live && !live.retry && task.dispatchState === 'working')
     || !!(task.model || task.agentMs > 0 || !!task.workSince || task.agentTokens > 0);
   const updatedAgo = (tone: string) => (
