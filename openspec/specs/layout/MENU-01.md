@@ -5,7 +5,8 @@ Ogni menu, tendina e sottomenu SHALL prendere la larghezza da una scala sola
 i suoi livelli, 320 px una lista con ricerca o un modulo breve, 420 px un
 pannello. Nessun menu SHALL superare la finestra meno 16 px. Una `Select` SHALL
 seguire il suo grilletto fra 160 e 320 px. Le altre eccezioni SHALL essere
-dichiarate nella scala con il loro perché: la tabella della board, il foglio dei
+dichiarate nella scala con il loro perché: la tendina della board di un progetto,
+232 px, che resta dentro la colonna a ogni sua larghezza, la tabella della board, il foglio dei
 provider, il visore dei file. Un livello SHALL avere la larghezza del menu che lo
 ospita, salvo che sia un modulo o un pannello di dati.
 
