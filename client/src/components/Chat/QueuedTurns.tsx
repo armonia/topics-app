@@ -39,6 +39,7 @@ import { useT } from '../../hooks/useT';
 import type { QueuedTurn } from '../../state/chatQueue';
 import { carriesAnswer, joinOpenQuestionParts, splitOpenQuestionAnswers } from '../../../../shared/open-questions';
 import { MessageWithAnswers } from './QuestionAnswer';
+import { useTextDraft } from '../../hooks/useTextDraft';
 
 export interface QueuedTurnsProps {
   turns: QueuedTurn[];
@@ -153,7 +154,7 @@ function QueuedBubble({
   };
 
   const editable = (text: string, index: number) => (editing === index ? (
-    <QueuedField initial={text} onCommit={(next) => commit(index, next)} onCancel={() => setEditing(null)} />
+    <QueuedField draftKey={`queued:${turn.id}:${index}`} initial={text} onCommit={(next) => commit(index, next)} onCancel={() => setEditing(null)} />
   ) : (
     <button
       type="button"
@@ -216,8 +217,8 @@ function QueuedBubble({
  * The draft is its own: a queue updated from another window does not take away
  * what is being written.
  */
-function QueuedField({ initial, onCommit, onCancel }: { initial: string; onCommit: (text: string) => void; onCancel: () => void }) {
-  const [draft, setDraft] = useState(initial);
+function QueuedField({ draftKey, initial, onCommit, onCancel }: { draftKey: string; initial: string; onCommit: (text: string) => void; onCancel: () => void }) {
+  const [draft, setDraft, clearDraft] = useTextDraft(draftKey, initial);
   const ref = useRef<HTMLTextAreaElement>(null);
   /** Esc unmounts the field, and the blur that follows must not save it. */
   const closed = useRef(false);
@@ -233,6 +234,7 @@ function QueuedField({ initial, onCommit, onCancel }: { initial: string; onCommi
     if (closed.current) return;
     closed.current = true;
     if (save) onCommit(draft.trim()); else onCancel();
+    clearDraft();
   };
 
   return (

@@ -11,6 +11,8 @@
  * file takes it over only when its owner is gone: it closed (it let go of it),
  * or nobody answers for it any more (its window died). Reading takes nothing
  * away. An entry ends in two ways only: saved, or thrown away by the person.
+ *
+ * A file that holds secrets by its name is never copied to storage.
  */
 import { generateUUID } from '../utils/uuid';
 
@@ -40,6 +42,9 @@ export interface UnsavedEntry {
 /** The editor turns CRLF into LF: that alone is not an edit. */
 const sameText = (a: string, b: string) => a === b || a.replace(/\r\n?/g, '\n') === b.replace(/\r\n?/g, '\n');
 
+/** Files that hold passwords or keys by their name. */
+const SECRET_FILE = /(^|\/)(\.env(rc|\.[^/]*)?|\.npmrc|\.netrc|id_(rsa|ecdsa|ed25519)|terraform\.tfvars|kubeconfig|auth\.json|[^/]*\.(pem|key|p12|pfx)|([^/]*[._-])?(secrets?|credentials?)([._-][^/]*)?)$/i;
+
 const keyOf = (owner: string, openAs: string) => `${PREFIX}${owner}:${openAs}`;
 
 function parse(raw: string | null): UnsavedEntry | null {
@@ -68,6 +73,8 @@ function allEntries(): UnsavedEntry[] {
 const told = () => { if (typeof window !== 'undefined') window.dispatchEvent(new Event(CHANGED_HERE)); };
 
 function put(entry: UnsavedEntry): boolean {
+  // Both names: a harmless link may point at a file of secrets.
+  if (SECRET_FILE.test(entry.openAs) || SECRET_FILE.test(entry.file)) return false;
   const key = keyOf(entry.owner, entry.openAs);
   const value = JSON.stringify(entry);
   try {

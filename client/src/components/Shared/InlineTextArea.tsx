@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { autoGrow } from '../../lib/autoGrow';
+import { useTextDraft } from '../../hooks/useTextDraft';
 
 /**
  * A text edited where it stands: leaving the field saves, Esc gives up.
@@ -12,15 +13,17 @@ import { autoGrow } from '../../lib/autoGrow';
  * the same key and closes: it listens on the window, and by then this field is
  * already gone.
  */
-export function InlineTextArea({ value, onDone, label, placeholder }: {
+export function InlineTextArea({ value, onDone, label, placeholder, draftKey }: {
   value: string;
-  onDone: (next: string | null) => void;
+  /** Answering `false` means the write failed: the draft is kept. */
+  onDone: (next: string | null) => void | Promise<boolean>;
+  draftKey: string;
   /** Accessible name: in place, nothing around the field names it. */
   label: string;
   placeholder: string;
 }) {
   const [start] = useState(() => value.trim());
-  const [draft, setDraft] = useState(value);
+  const [draft, setDraft, clearDraft] = useTextDraft(draftKey, value);
   const cancelled = useRef(false);
   return (
     <textarea
@@ -28,7 +31,10 @@ export function InlineTextArea({ value, onDone, label, placeholder }: {
       onChange={(e) => { setDraft(e.target.value); autoGrow(e.currentTarget); }}
       onBlur={() => {
         const next = draft.trim();
-        onDone(cancelled.current || next === start ? null : next);
+        const sent = cancelled.current || next === start ? null : next;
+        const written = onDone(sent);
+        if (sent === null) clearDraft();
+        else void Promise.resolve(written).then((ok) => { if (ok !== false) clearDraft(sent); });
       }}
       onKeyDown={(e) => {
         if (e.key !== 'Escape') return;

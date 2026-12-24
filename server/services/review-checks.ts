@@ -168,6 +168,7 @@ export const STATIC_RAILS_CHECK: ReviewCheck = {
     "bun run check:sleeps",
     "bun run check:test-skips",
     "bun run check:ui-language",
+    "bun run check:text-drafts",
     "bun run check:ui-fixtures",
     "bun run check:ui-isolation",
     "bun run check:bloat",

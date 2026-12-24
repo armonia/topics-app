@@ -7,7 +7,7 @@ import { getMediaUrl } from '../../lib/api';
 import { MAX_ATTACHMENTS, type StagedAttachment, dragCarriesFiles, filesFromDrop, imagesFromClipboard } from '../../lib/attachments';
 import { isResolvedParkedQuestion } from '../../../../shared/parked-question';
 import { type TaskSessionState, canOpenTaskSession } from '../../lib/taskSession';
-import { isThreadSpeech, parseQuestionBlock, boardDrafts, type BoardTask, type TaskComment } from '../../lib/board';
+import { isThreadSpeech, parseQuestionBlock, type BoardTask, type TaskComment } from '../../lib/board';
 import { taskActionWord } from './taskActionWords';
 import { type TimelineItem } from './taskTimeline';
 import { ChevronRight, X, Paperclip, ArrowUp, Square, StickyNote } from 'lucide-react';
@@ -129,7 +129,7 @@ export const SessionRun = memo(function SessionRun({ items, sessionKey }: {
     && item.hasThreadReply === next.items[index].hasThreadReply
     && item.foldProgress === next.items[index].foldProgress));
 
-export function TaskComposer({ dock, agentBusy, attachments, busy, commentCursorKey, commentRef, composerAreaRef, composerPlaceholder, composerSendTitle, draft, error, fileDragOver, fileInputRef, canSendToAgent, sendToAgentWord, isAgentReview, isMobile, load, loadFailedMessage, onOpenTopic, saveCommentCursor, send, sending, sessionState, sessionTopic, setAttachments, setDraft, setError, setFileDragOver, shownEffort, stopAgent, task, taskId, tr, twoCol, uploadFiles, uploading, workspaceOpen }: {
+export function TaskComposer({ dock, agentBusy, attachments, busy, commentCursorKey, commentRef, composerAreaRef, composerPlaceholder, composerSendTitle, draft, error, fileDragOver, fileInputRef, canSendToAgent, sendToAgentWord, isAgentReview, isMobile, load, loadFailedMessage, onOpenTopic, saveCommentCursor, send, sending, sessionState, sessionTopic, setAttachments, setDraft, setError, setFileDragOver, shownEffort, stopAgent, task, tr, twoCol, uploadFiles, uploading, workspaceOpen }: {
   dock?: ReactNode;
   agentBusy: boolean;
   attachments: StagedAttachment[];
@@ -162,7 +162,6 @@ export function TaskComposer({ dock, agentBusy, attachments, busy, commentCursor
   shownEffort: string | null;
   stopAgent: () => Promise<void>;
   task: BoardTask;
-  taskId: string;
   tr: (key: string, vars?: Record<string, string | number>) => string;
   twoCol: boolean;
   uploadFiles: (files: FileList | File[]) => Promise<void>;
@@ -276,10 +275,6 @@ export function TaskComposer({ dock, agentBusy, attachments, busy, commentCursor
                 ref={commentRef}
                 data-testid="task-reply-input"
                 value={draft} onChange={(e) => {
-                  // A responsive remount can precede the save effect. Preserve
-                  // the edit in the local draft cache before that can happen;
-                  // network persistence remains debounced by boardDrafts.
-                  boardDrafts.putTaskDraft(taskId, e.target.value);
                   setDraft(e.target.value);
                   saveCommentCursor();
                 }} rows={1}

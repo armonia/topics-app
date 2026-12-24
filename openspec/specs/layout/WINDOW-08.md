@@ -18,6 +18,15 @@ them, and SHALL choose. While an editor holds text not saved, its pane SHALL NOT
 unmounted to make room. If there is no room to keep the text, the
 person SHALL be told at once.
 
+The text of a file that holds secrets by its name (environment files, keys,
+credentials, kubeconfig, auth.json) SHALL never be copied to storage: the person SHALL
+be told that only a save keeps it.
+
+#### Scenario: a file of secrets
+- **GIVEN** an environment file open in an editor
+- **WHEN** text is typed in it
+- **THEN** nothing of it SHALL be written to storage, and the editor SHALL say so
+
 #### Scenario: a project dragged out
 - **GIVEN** a project with text not saved in one of its files
 - **WHEN** the project is dragged into a window, and that window is closed
