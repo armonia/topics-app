@@ -126,6 +126,16 @@ pub fn rules_for_path(db: &Connection, path: Option<&str>) -> String {
     .collect()
 }
 
+/// The effective policy of a session's topic: what a CLI is started with.
+/// `None` without a topic, or on a database that has no policy yet.
+pub fn session_policy(db: &Connection, session_key: &str) -> Option<Policy> {
+    let row: Option<(Option<String>, Option<String>)> = db
+        .query_row("SELECT permission_policy, project_path FROM topics WHERE session_key = ? LIMIT 1", [session_key], |r| Ok((r.get(0)?, r.get(1)?)))
+        .optional()
+        .unwrap_or_default();
+    row.map(|(policy, path)| effective_policy(db, policy.as_deref(), path.as_deref()))
+}
+
 /// `readDispatchBinding(…).dispatched`: a board card's agent works in this session.
 pub fn is_card_session(db: &Connection, session_key: &str) -> bool {
     let topic: Option<String> = db.query_row("SELECT id FROM topics WHERE session_key = ? LIMIT 1", [session_key], |r| r.get(0)).optional().unwrap_or_default();
