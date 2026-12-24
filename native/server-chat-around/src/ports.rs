@@ -557,8 +557,8 @@ pub trait LiveWorkHost {
     fn live_work_rows(&self, input: Value) -> Vec<Value>;
     fn native_child_weight(&self, child: &Value) -> Option<Value>;
     fn cli_child_weight(&self, child: &Value) -> Option<Value>;
-    /// `{departureMs, historyMs}`.
-    fn child_estimate(&self, runtime: &str) -> Option<Value>;
+    /// `{firstMs, reviseAtMs, revisedMs}`, written when the sub-agent was born.
+    fn subagent_plan(&self, id: &str) -> Option<Value>;
     fn topic_by_session_key(&self, session_key: &str) -> Option<Value>;
 }
 

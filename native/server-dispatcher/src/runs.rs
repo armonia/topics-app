@@ -186,6 +186,12 @@ impl Engine {
         }
         let project_id = text(task, "projectId").unwrap_or("");
         self.broadcast_awaiting_human(&task_id, project_id, held, source);
+        let key = format!("{source}:{session_key}");
+        if held {
+            self.hold_work(&task_id, &key, if source == "ask" { "question" } else { "permission" });
+        } else {
+            self.release_work(&task_id, &key);
+        }
     }
 
     pub fn unsubscribe_human_hold(self: &Rc<Self>) {
@@ -221,13 +227,13 @@ mod tests {
             engine.begin_run("c1", "topic:one");
             engine.on_human_hold_change("topic:other", true, "ask");
             engine.on_human_hold_change("topic:one", true, "ask");
-            assert_eq!(
-                fake.state().broadcasts,
-                vec![json!({ "type": "task:awaiting-human", "projectId": "p", "taskId": "c1", "waiting": true, "source": "ask" })]
-            );
+            let announced = || fake.state().broadcasts.iter().filter(|m| m["type"] == "task:awaiting-human").cloned().collect::<Vec<_>>();
+            assert_eq!(announced(), vec![json!({ "type": "task:awaiting-human", "projectId": "p", "taskId": "c1", "waiting": true, "source": "ask" })]);
+            // The wait is not work.
+            assert!(fake.state().calls.iter().any(|c| c[0] == "holdWork" && c[1]["reason"] == "question"));
             engine.unsubscribe_human_hold();
             engine.on_human_hold_change("topic:one", false, "ask");
-            assert_eq!(fake.state().broadcasts.len(), 1);
+            assert_eq!(announced().len(), 1);
         });
     }
 

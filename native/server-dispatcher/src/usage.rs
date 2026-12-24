@@ -1,19 +1,48 @@
 //! `task-dispatcher-usage.ts`: the monotonic token ledger of a card, the live
 //! per-turn ticker, the triage markers and the machine-block note of a wait.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 
+use indexmap::IndexMap;
 use serde_json::{json, Value};
 
 use crate::api::Task;
+use crate::core::parse_iso;
+use crate::ports::PortResult;
 use crate::engine::Engine;
 use crate::launch::{num, put};
 use crate::spend_cap::{book_session_cost, SessionLedger};
 use crate::support::{self, RESUME_WAIT_OPENINGS};
 use crate::types::{text, FrameMark, LiveTurn, SessionUsage, TaskExt, TaskLedger};
 
+/// How long a question taken up after a restart holds the clock without its
+/// panel being back (`ASK_BUFFER_TTL_MS` of the ask bridge).
+const ASK_BUFFER_TTL_MS: i64 = 2 * 60 * 1000;
+
+/// What holds a card is counted by source: a question and a freeze can overlap,
+/// and the clock goes on only when the last of them is gone. In memory on
+/// purpose: after a restart a freeze is gone, and a question is taken up again
+/// from the card (`adopt_hold`).
 #[derive(Default)]
-pub struct UsageState {}
+pub struct UsageState {
+    /// Task id, then source, then reason.
+    holds: RefCell<IndexMap<String, IndexMap<String, String>>>,
+    adopted: RefCell<IndexMap<String, AdoptedHold>>,
+}
+
+#[derive(Clone)]
+struct AdoptedHold {
+    session_key: String,
+    source: String,
+    until: i64,
+}
+
+/// `cpu:<pid>` and `swap:<pid>` are the two freezers'.
+fn frozen_pid(source: &str) -> Option<i64> {
+    let pid = source.strip_prefix("cpu:").or_else(|| source.strip_prefix("swap:"))?;
+    pid.parse().ok().filter(|p| *p > 0)
+}
 
 fn field(value: &Value, key: &str) -> f64 {
     value.get(key).and_then(Value::as_f64).unwrap_or(0.0)
@@ -111,11 +140,110 @@ impl Engine {
         }
     }
 
-    /// The turn's wall clock, the only additive half: it belongs to whoever owned the turn.
-    pub fn record_turn_ms(self: &Rc<Self>, task_id: &str, t0: i64) {
-        let args = json!({ "taskId": task_id, "addMs": self.clock() - t0, "addTokens": 0, "addCacheReadTokens": 0 });
-        if let Ok(card) = self.ports.record_agent_usage(args) {
-            self.emit(&card);
+    fn tell(self: &Rc<Self>, task_id: &str, what: &str, done: PortResult<Option<Value>>) {
+        match done {
+            Ok(Some(card)) => self.emit(&card),
+            Ok(None) => {}
+            Err(err) => self.log_error(&format!("work clock of {task_id} not {what}"), &err),
+        }
+    }
+
+    fn drop_holds(self: &Rc<Self>, task_id: &str) {
+        self.usage.holds.borrow_mut().shift_remove(task_id);
+        self.usage.adopted.borrow_mut().shift_remove(task_id);
+    }
+
+    pub fn start_work(self: &Rc<Self>, task_id: &str) {
+        self.drop_holds(task_id);
+        let done = self.ports.start_work(task_id, None);
+        self.tell(task_id, "started", done);
+    }
+
+    pub fn stop_work(self: &Rc<Self>, task_id: &str) {
+        self.drop_holds(task_id);
+        let done = self.ports.stop_work(task_id, None);
+        self.tell(task_id, "stopped", done);
+    }
+
+    /// Nothing on a card with no run in flight.
+    pub fn hold_work(self: &Rc<Self>, task_id: &str, source: &str, reason: &str) {
+        if !self.core.in_flight.borrow().contains_key(task_id) {
+            return;
+        }
+        let first = {
+            let mut holds = self.usage.holds.borrow_mut();
+            let held = holds.entry(task_id.to_string()).or_default();
+            held.insert(source.to_string(), reason.to_string());
+            held.len() == 1
+        };
+        if first {
+            let done = self.ports.hold_work(task_id, reason);
+            self.tell(task_id, "held", done);
+        }
+    }
+
+    pub fn release_work(self: &Rc<Self>, task_id: &str, source: &str) {
+        let reason = {
+            let mut holds = self.usage.holds.borrow_mut();
+            let Some(held) = holds.get_mut(task_id) else { return };
+            let Some(reason) = held.shift_remove(source) else { return };
+            if !held.is_empty() {
+                return;
+            }
+            reason
+        };
+        self.drop_holds(task_id);
+        let done = self.ports.start_work(task_id, Some(if reason == "load" { "load" } else { "answered" }));
+        self.tell(task_id, "resumed", done);
+    }
+
+    /// The turn goes on across the restart, its question too: the bridge asks
+    /// again within its grace, and the wait is the same one. True = the clock
+    /// stays stopped.
+    fn adopt_hold(self: &Rc<Self>, task: &Task, session_key: &str) -> bool {
+        let reason = task.get("workHeld").and_then(|h| h.get("reason")).and_then(Value::as_str);
+        let (Some(reason @ ("question" | "permission")), id) = (reason, task.id()) else { return false };
+        let source = format!("{}:{session_key}", if reason == "question" { "ask" } else { "permission" });
+        self.usage.holds.borrow_mut().insert(id.to_string(), IndexMap::from([(source.clone(), reason.to_string())]));
+        let until = self.clock() + ASK_BUFFER_TTL_MS;
+        self.usage.adopted.borrow_mut().insert(id.to_string(), AdoptedHold { session_key: session_key.to_string(), source, until });
+        true
+    }
+
+    /// Each pass: book the open stretches, and stop the clocks no run owns any more.
+    pub fn keep_work(self: &Rc<Self>) {
+        let held: Vec<(String, String)> =
+            self.usage.holds.borrow().iter().flat_map(|(task, sources)| sources.keys().map(|s| (task.clone(), s.clone()))).collect();
+        for (task_id, source) in held {
+            if frozen_pid(&source).is_some_and(|pid| !self.ports.process_alive(pid)) {
+                self.release_work(&task_id, &source);
+            }
+        }
+        let adopted: Vec<(String, AdoptedHold)> = self.usage.adopted.borrow().iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+        for (task_id, hold) in adopted {
+            if self.clock() > hold.until && !self.ports.is_human_hold(&hold.session_key) {
+                self.release_work(&task_id, &hold.source);
+            }
+        }
+        let local: Vec<String> = self.core.in_flight.borrow().iter().filter(|(_, slot)| slot.node.is_none()).map(|(id, _)| id.clone()).collect();
+        for task_id in local {
+            let done = self.ports.book_work(&task_id, false);
+            self.tell(&task_id, "booked", done);
+        }
+        // Two servers can share the database during a switch: the one that
+        // stepped down does not know the runs of the other.
+        if !self.ports.is_active() {
+            return;
+        }
+        let running: Vec<String> = self.core.in_flight.borrow().keys().cloned().collect();
+        match self.ports.stop_forgotten_work(&running) {
+            Ok(stopped) => {
+                for card in stopped {
+                    self.usage.holds.borrow_mut().shift_remove(card.id());
+                    self.emit(&card);
+                }
+            }
+            Err(err) => self.log_error("work clocks not kept", &err),
         }
     }
 
@@ -157,12 +285,20 @@ impl Engine {
                     live.triage = false;
                 }
             }
-            self.ports.broadcast(json!({
+            // The time comes off the card's own clock, the one the countdown reads.
+            let clock = self.ports.work_clock_of(&task_id).ok().flatten();
+            let since = clock.as_ref().and_then(|c| text(c, "since")).and_then(parse_iso);
+            let base = clock.as_ref().map_or(turn.base_ms, |c| field(c, "bookedMs"));
+            let mut message = json!({
                 "type": "task:usage-live", "projectId": turn.project_id, "taskId": task_id,
-                "turnStartedAt": turn.turn_started_at, "baseMs": num(turn.base_ms), "liveTokens": num(live), "model": turn.model,
+                "turnStartedAt": since.unwrap_or(turn.turn_started_at), "baseMs": num(base), "liveTokens": num(live), "model": turn.model,
                 "triage": triage,
                 "lastTool": self.live_tool(&turn.session_key),
-            }));
+            });
+            if clock.as_ref().and_then(|c| c.get("held")).and_then(Value::as_bool) == Some(true) {
+                put(&mut message, "held", Some(Value::Bool(true)));
+            }
+            self.ports.broadcast(message);
         }
     }
 
@@ -208,7 +344,7 @@ impl Engine {
         }));
     }
 
-    pub fn start_live_turn(self: &Rc<Self>, task: &Task, session_key: &str, t0: i64, usage0: Option<SessionUsage>, model: Option<&str>) {
+    pub fn start_live_turn(self: &Rc<Self>, task: &Task, session_key: &str, t0: i64, usage0: Option<SessionUsage>, model: Option<&str>, adopted: bool) {
         let frame = if field(task, "agentMs") == 0.0 { self.framing_snapshot(task.id()) } else { None };
         let turn = LiveTurn {
             project_id: task.project_id().to_string(),
@@ -222,6 +358,9 @@ impl Engine {
             frame,
         };
         self.core.live_turns.borrow_mut().insert(task.id().to_string(), turn);
+        if !adopted || !self.adopt_hold(task, session_key) {
+            self.start_work(task.id());
+        }
         if self.core.shared.borrow().usage_ticker.is_none() {
             let ticker = self.set_interval(self.ports.usage_tick_ms(), |engine| engine.broadcast_live_usage());
             self.core.shared.borrow_mut().usage_ticker = Some(ticker);
@@ -231,6 +370,7 @@ impl Engine {
 
     pub fn end_live_turn(self: &Rc<Self>, task_id: &str) {
         let turn = self.core.live_turns.borrow_mut().shift_remove(task_id);
+        self.stop_work(task_id);
         if self.core.live_turns.borrow().is_empty() {
             let ticker = self.core.shared.borrow_mut().usage_ticker.take();
             drop(ticker);
@@ -242,5 +382,49 @@ impl Engine {
             "turnStartedAt": turn.turn_started_at, "baseMs": num(turn.base_ms), "liveTokens": num(turn.base_tokens), "model": turn.model,
             "ended": true,
         }));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{json, Value};
+
+    use crate::fake::{with_engine, Fake};
+
+    fn clock_calls(fake: &Fake) -> Vec<(String, Value)> {
+        let named = ["startWork", "holdWork", "stopWork"];
+        fake.state().calls.iter().filter(|c| named.iter().any(|n| c[0] == *n)).map(|c| (c[0].as_str().unwrap_or_default().to_string(), c[1]["reason"].clone())).collect()
+    }
+
+    #[test]
+    fn the_clock_goes_on_only_when_the_last_hold_is_gone() {
+        with_engine(Fake::new(), |engine, fake| async move {
+            fake.add_card("c1", "p", json!({ "status": "in_progress" }));
+            engine.hold_work("c1", "cpu:41", "load");
+            assert!(clock_calls(&fake).is_empty(), "nothing on a card with no run in flight");
+            engine.begin_run("c1", "topic:one");
+            engine.hold_work("c1", "ask:topic:one", "question");
+            engine.hold_work("c1", "cpu:41", "load");
+            engine.release_work("c1", "ask:topic:one");
+            engine.release_work("c1", "ask:topic:one");
+            assert_eq!(clock_calls(&fake), [("holdWork".to_string(), json!("question"))]);
+            engine.release_work("c1", "cpu:41");
+            assert_eq!(clock_calls(&fake)[1], ("startWork".to_string(), json!("load")));
+        });
+    }
+
+    #[test]
+    fn a_pass_releases_a_frozen_command_that_died_and_books_the_local_runs() {
+        with_engine(Fake::new(), |engine, fake| async move {
+            fake.add_card("c1", "p", json!({ "status": "in_progress" }));
+            engine.begin_run("c1", "topic:one");
+            engine.hold_work("c1", "swap:77", "load");
+            fake.state().script = json!({ "deadPids": [77] });
+            engine.keep_work();
+            assert_eq!(clock_calls(&fake).last(), Some(&("startWork".to_string(), json!("load"))));
+            let calls = fake.state().calls.clone();
+            assert!(calls.iter().any(|c| c[0] == "bookWork" && c[1]["taskId"] == "c1"));
+            assert!(calls.iter().any(|c| c[0] == "stopForgottenWork" && c[1]["running"] == json!(["c1"])));
+        });
     }
 }

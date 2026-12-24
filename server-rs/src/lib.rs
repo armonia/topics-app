@@ -21,6 +21,7 @@ mod solo_static;
 mod solo_files;
 mod solo_hub;
 pub mod upstream;
+pub mod watchdog;
 
 use std::sync::Arc;
 

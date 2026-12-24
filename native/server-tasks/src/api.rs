@@ -128,6 +128,15 @@ pub struct Task {
     pub preview_rejected: Vec<String>,
     pub plan_first: bool,
     pub agent_ms: i64,
+    /// Start of the open stretch of the work clock; absent while it is stopped.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub work_since: Option<String>,
+    /// `{ since, reason }`: the run is open and waits.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub work_held: Option<Value>,
+    /// `{ firstMs, reviseAtMs, revisedMs }`, what the card left with.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub estimate: Option<Value>,
     pub agent_tokens: i64,
     pub agent_cache_read_tokens: i64,
     pub agent_cost_cents: f64,
@@ -483,6 +492,15 @@ impl TaskService<'_> {
     pub fn get(&self, task_id:&str, project_id:Option<&str>) -> Result<Option<TaskDetail>> {
         crate::service::query::get(self, task_id, project_id)
     }
+    /// `releaseWaitsOnBlocker`: the one place that wakes the cards waiting on another.
+    pub fn release_waits_on_blocker(&self, blocker_id:&str, at:&str) -> Result<()> {
+        crate::service::core::release_waits_on_blocker(self, blocker_id, at)
+    }
+    /// The card's preview, the one write of it. `promoted`: the picture takes the
+    /// place of a retired one.
+    pub fn set_preview_image(&self, task_id:&str, path:&str, at:&str, promoted:bool) -> Result<()> {
+        crate::service::core::set_preview_image(self, task_id, path, at, promoted)
+    }
     pub fn cards_by_ids(&self, ids:&[String]) -> Result<Vec<Task>> {
         crate::service::query::cards_by_ids(self, ids)
     }
@@ -684,8 +702,23 @@ impl TaskService<'_> {
     pub fn bind_topic(&self, task_id:&str, topic_id:&str, fresh_session:bool, own_chat:bool) -> Result<Task> {
         crate::service::worktree::bind_topic(self, task_id, topic_id, fresh_session, own_chat)
     }
-    pub fn record_agent_usage(&self, args:&Value) -> Result<Task> {
-        crate::service::worktree::record_agent_usage(self, args)
+    pub fn start_work(&self, task_id:&str, reason:Option<&str>) -> Result<Option<Task>> {
+        crate::service::work_clock::start_work(self, task_id, reason)
+    }
+    pub fn book_work(&self, task_id:&str, went_on:bool) -> Result<Option<Task>> {
+        crate::service::work_clock::book_work(self, task_id, went_on)
+    }
+    pub fn hold_work(&self, task_id:&str, reason:&str) -> Result<Option<Task>> {
+        crate::service::work_clock::hold_work(self, task_id, reason)
+    }
+    pub fn stop_work(&self, task_id:&str, last_alive_at:Option<i64>) -> Result<Option<Task>> {
+        crate::service::work_clock::stop_work(self, task_id, last_alive_at)
+    }
+    pub fn work_clock_of(&self, task_id:&str) -> Result<Option<Value>> {
+        crate::service::work_clock::work_clock_of(self, task_id)
+    }
+    pub fn stop_forgotten_work(&self, running:&dyn Fn(&str) -> bool) -> Result<Vec<Task>> {
+        crate::service::work_clock::stop_forgotten_work(self, running)
     }
     pub fn raise_agent_usage(&self, args:&Value) -> Result<Task> {
         crate::service::worktree::raise_agent_usage(self, args)
