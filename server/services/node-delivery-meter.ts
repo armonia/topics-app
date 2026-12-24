@@ -83,7 +83,8 @@ interface NodeDeliveryMeterDeps {
    * of that wait on the card (`node-review-gate.ts`). Absent = it queues for a slot straight away.
    */
   beforeSlot?: {
-    ci(taskId: string): Promise<DeliveryCi>;
+    /** `fresh` = ask GitHub about this commit now, not the list shared by the waiting deliveries. */
+    ci(taskId: string, opts?: { fresh?: boolean }): Promise<DeliveryCi>;
     wait: ReviewWaitStore;
     /**
      * Pushes the delivered branch to origin. A node sends a bundle, so GitHub lists no run for a commit nobody
@@ -120,11 +121,16 @@ type MeasureOutcome = string | null | undefined | typeof LEFT;
 const SLOT_MARK = "#slot";
 /** A push that has not answered by now is left behind: the CI wait and the queue go on without it. */
 const PUBLISH_CEILING_MS = 3 * 60_000;
-/** Polls a pushed commit may stay without a listed run before it counts as having no CI. */
+/** Reads a pushed commit may stay without a listed run before it counts as having no CI. */
 const UNLISTED_POLLS = 2;
+/** A run appears seconds after the push: those reads do not wait the whole poll. */
+const UNLISTED_SETTLE_MS = 60_000;
 
-/** How often a CI still running on the delivered commit is read again. */
-const CI_WAIT_POLL_MS = 60_000;
+/**
+ * How often each delivery reads a CI still running on its commit again. At one a minute, 60 deliveries
+ * waiting spent more than GitHub's 5000 requests an hour.
+ */
+export const CI_WAIT_POLL_MS = 3 * 60_000;
 
 /** A measure waiting for its slot: whoever asks for the same card meanwhile joins it. */
 interface QueuedMeasure {
@@ -349,11 +355,17 @@ export function createNodeDeliveryMeter(deps: NodeDeliveryMeterDeps) {
     let unlistedSince: number | undefined;
     let published = !gate.publish;
     const poll = gate.pollMs ?? CI_WAIT_POLL_MS;
+    const settle = Math.min(poll, UNLISTED_SETTLE_MS);
+    let first = true;
+    let until: number | undefined;
     for (;;) {
       const task = deps.readTask(taskId);
       if (!task?.deliveryCommit || !inDelivery(task)) return { done: undefined };
       const commit = task.deliveryCommit;
-      const ci = await gate.ci(taskId).catch((err: unknown): DeliveryCi => {
+      // The first answer, and the one at the ceiling, are about this commit as it stands now.
+      const fresh = first || (until !== undefined && Date.now() >= until);
+      first = false;
+      const ci = await gate.ci(taskId, { fresh }).catch((err: unknown): DeliveryCi => {
         log(`[node-meter] ${taskId.slice(0, 8)}: CI di GitHub non letta: ${err instanceof Error ? err.message : String(err)}`);
         return { state: "absent" };
       });
@@ -375,7 +387,7 @@ export function createNodeDeliveryMeter(deps: NodeDeliveryMeterDeps) {
         gate.wait.clear(taskId);
         return { done: ci.red };
       }
-      const until = waitDeadline(taskId, ceilingMs);
+      until = waitDeadline(taskId, ceilingMs);
       if (until !== undefined && Date.now() >= until) {
         const state = ci.state === "running" ? "è ancora in corso" : "non dà un esito";
         giveUp(taskId, `attesa prima della review oltre il tetto: la CI di GitHub su \`${short}\` ${state}, va in review senza la misura`);
@@ -383,14 +395,15 @@ export function createNodeDeliveryMeter(deps: NodeDeliveryMeterDeps) {
       }
       if (ci.state === "unlisted") unlistedSince ??= Date.now();
       // A commit just pushed has no run listed for a few seconds: not yet a commit with no CI.
-      const notYetListed = ci.state === "unlisted" && Date.now() - unlistedSince! < UNLISTED_POLLS * poll;
+      const notYetListed = ci.state === "unlisted" && Date.now() - unlistedSince! < UNLISTED_POLLS * settle;
       if (ci.state !== "running" && !notYetListed) return { queue: until };
       if (ci.state === "running" && !waitSaid) {
         waitSaid = true;
         const end = until === undefined ? "" : ` fino alle ${new Date(until).toISOString().slice(11, 16)}Z`;
         giveUp(taskId, `CI di GitHub in corso su \`${short}\`: la aspetto senza occupare un posto di misura${end}`);
       }
-      await new Promise((r) => setTimeout(r, until === undefined ? poll : Math.max(0, Math.min(poll, until - Date.now()))));
+      const pause = notYetListed ? settle : poll;
+      await new Promise((r) => setTimeout(r, until === undefined ? pause : Math.max(0, Math.min(pause, until - Date.now()))));
     }
   }
 
