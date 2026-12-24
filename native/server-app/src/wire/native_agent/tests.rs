@@ -1,5 +1,10 @@
 //! The guards, joined to the tools of the server as it is built: a turn of the
-//! "topics" provider against a stub API that asks for destructive calls.
+//! "topics" provider, in the real turn host under the real broker daemon,
+//! against a stub API that asks for destructive calls.
+//!
+//! Needs `node` and the turn host binary (`TOPICS_TURN_HOST_BIN`, or
+//! `native/turn-host/target/release/turn-host`); without them it says so and
+//! fails.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -8,6 +13,8 @@ use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use topics_server_core::{Bun, Caller, Ctx, Db, Events, SOLE_WRITER};
 use topics_server_db::{Database, MigrationSource, OpenOptions, SystemEnv};
+use topics_server_claude_code::bridge::client::ClientConfig;
+use topics_server_claude_code::bridge::daemon_argv::Launch;
 use topics_server_providers::api::{SendOptions, StreamEvent};
 use topics_server_providers::registry::config::ProviderConfig;
 
@@ -99,7 +106,7 @@ fn app(base: &Path) -> Arc<App> {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_turn_in_the_built_server_cannot_destroy_and_can_still_work() {
     // Not under the system temp folder: `rm` is allowed there.
-    let base = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target").join(format!("guard-{}", std::process::id()));
+    let base: PathBuf = std::env::current_exe().unwrap().parent().unwrap().join(format!("guard-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
     let (work, outside, live) = (base.join("work"), base.join("outside"), base.join("live"));
     for dir in [&work, &outside, &live, &base.join("home/.claude"), &base.join("root")] {
@@ -134,7 +141,21 @@ async fn a_turn_in_the_built_server_cannot_destroy_and_can_still_work() {
     std::env::set_var("NODE_ENV", "test");
     std::env::remove_var("TOPICS_SWITCHBOARD_URL");
 
+    let checkout = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap();
+    if std::env::var_os("TOPICS_TURN_HOST_BIN").is_none() {
+        let built = checkout.join("native/turn-host/target/release/turn-host");
+        assert!(built.is_file(), "build the turn host first, or name it in TOPICS_TURN_HOST_BIN");
+        set("TOPICS_TURN_HOST_BIN", &built);
+    }
     let app = app(&base);
+    // The broker the Claude Code area builds, on a socket of this run.
+    if app.services.find::<AiBridgeClient>().is_none() {
+        // A socket path has a short limit: the system temp folder, not `base`.
+        let socket = std::env::temp_dir().join(format!("guard-{}.sock", std::process::id()));
+        let script = checkout.join("server/ai-bridge.mjs").to_string_lossy().into_owned();
+        let launch = Launch { cmd: "node".into(), args: vec![script] };
+        app.services.put(Arc::new(AiBridgeClient::new(ClientConfig::new(socket.to_string_lossy().into_owned(), base.join("bridge"), launch))));
+    }
     let config = ProviderConfig::new("native").with("defaultWorkspace", Some(work.to_string_lossy().into_owned()));
     let provider = build_provider(&app, &config).unwrap();
     assert_eq!(provider.name(), "topics");
@@ -187,6 +208,9 @@ async fn a_turn_in_the_built_server_cannot_destroy_and_can_still_work() {
         assert!(response.starts_with(&format!("HTTP/1.1 {status}")) && response.contains(part), "{path}: {response}");
     }
 
+    if let Some(pid) = app.services.find::<AiBridgeClient>().and_then(|c| c.daemon_pid()) {
+        let _ = std::process::Command::new("kill").arg(pid.to_string()).status();
+    }
     let _ = sleeper.kill();
     let _ = sleeper.wait();
     let _ = std::fs::remove_dir_all(&base);

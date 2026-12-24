@@ -1,4 +1,4 @@
-//! `tools::deps` and the ports of the tools and guards, over the real services.
+//! The ports of the tools and guards, over the real services.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -12,11 +12,10 @@ use topics_server_chat::resume::native_chat_lock::NativeChatLocks;
 use topics_server_core::Db;
 
 use super::facts;
-use crate::api::{AbortSignal, StreamHandler, ToolSpec};
+use crate::api::{AbortSignal, ToolSpec};
 use crate::ports::{
-    ChatCheckouts, CommandRegistry, HeavyLease, HeavySlots, LiveCheckout, NativeCommand, ProtectedRoots, ServerAddress, TopicsHandlers,
+    ChatCheckouts, CommandRegistry, HeavyLease, HeavySlots, LiveCheckout, NativeCommand, ProcessTree, ProtectedRoots, ServerAddress, TopicsHandlers,
 };
-use crate::tools::deps::{Guards, HostedTurnResult, OnUsage, SearchRoot, TurnRunner};
 use crate::tools::topics::TopicsArgs;
 
 /// `liveCheckoutRefusal`, the turn host's copy of it.
@@ -29,44 +28,11 @@ impl LiveCheckout for LiveGuard {
     }
 }
 
-struct Protected;
+pub struct Protected;
 
 impl ProtectedRoots for Protected {
     fn is_protected_root(&self, root: &str, workspace: &str, home: &str) -> bool {
         topics_server_agents_around::machine::protected_app_data::is_protected_root(root, workspace, home)
-    }
-}
-
-/// The three guards the tools stand on: signals, search root, write roots.
-pub struct NativeGuards;
-
-impl Guards for NativeGuards {
-    fn guarded_command(&self, command: &str, workspace: &Path) -> Option<String> {
-        crate::guard::guarded_command(command, &workspace.to_string_lossy())
-            .map_err(|e| eprintln!("[native] the signal guard cannot be written, the command does not run: {e}"))
-            .ok()
-    }
-
-    fn resolve_search_root(&self, workspace: &Path, root: &Path) -> SearchRoot {
-        use crate::guard::SearchRoot as Found;
-        match crate::guard::resolve_search_root(&workspace.to_string_lossy(), &root.to_string_lossy(), &Protected) {
-            Found::Ok { root, home } => SearchRoot::Ok { root: PathBuf::from(root), home },
-            Found::Refused { reason, missing } => SearchRoot::Refused { reason, missing },
-        }
-    }
-
-    fn write_roots(&self, workspace: &Path) -> Option<Vec<String>> {
-        Some(crate::guard::load_write_roots(&workspace.to_string_lossy(), &crate::guard::default_write_roots_file()))
-    }
-}
-
-/// The detached turn is not ported: nothing here asks for one.
-pub struct NoTurnHost;
-
-#[async_trait]
-impl TurnRunner for NoTurnHost {
-    async fn run_detached_turn(&self, _: Value, _: Arc<dyn StreamHandler>, _: Option<AbortSignal>, _: OnUsage) -> Result<HostedTurnResult, String> {
-        Err("not wired: server-native-agent::run_detached_turn (detached-turn.ts is not ported)".into())
     }
 }
 
@@ -357,5 +323,26 @@ impl ChatCheckouts for Checkouts {
     }
     fn worktree_repo_of(&self, dir: &str) -> Option<String> {
         topics_server_tasks::side::cards::worktree_discard::worktree_repo_of(Path::new(dir)).map(|p| p.to_string_lossy().into_owned())
+    }
+}
+
+/// `killProcessTree`, without waiting for it.
+pub struct Tree;
+
+impl ProcessTree for Tree {
+    fn kill_tree(&self, pid: u32) {
+        match tokio::runtime::Handle::try_current() {
+            Ok(runtime) => {
+                runtime.spawn(topics_server_fleet::processes::tree::kill_process_tree(pid, std::time::Duration::from_secs(5), true));
+            }
+            // Never leave a command running for want of a runtime.
+            Err(_) => {
+                #[cfg(unix)]
+                if let Ok(group) = i32::try_from(pid) {
+                    // SAFETY: a plain signal to the group of a command this agent started.
+                    unsafe { libc::kill(-group, libc::SIGKILL) };
+                }
+            }
+        }
     }
 }

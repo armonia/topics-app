@@ -2,16 +2,16 @@
 //! the "topics" provider and the permissions screen.
 //!
 //! In the registry: `NativeAgent` (provider, shared checkout locks, running
-//! commands, provider hold), `McpFleet` and `McpOAuth` for the MCP routes.
-//! It asks for `TurnSteer`, which the chat route owns.
+//! commands, provider hold), `Access`, `McpFleet` and `McpOAuth`. It asks for
+//! `AiBridgeClient` (Claude Code area), `TurnSteer` and `StrayAnswers` (chat).
 //!
 //! `/api/agent-permissions*` is answered by `server-agents` and mounted HERE:
 //! whoever wires the rest of that crate must not register these two again.
 //!
 //! Not wired: native sub-agents (`SubagentStore`, `NativeHost`, `RuntimeHost`,
-//! `ChildTranscripts`, `SpendHost`) and the detached turn.
+//! `ChildTranscripts`, `SpendHost`).
 
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use axum::extract::Request as Asked;
 use axum::http::{header, HeaderName};
@@ -19,20 +19,43 @@ use axum::response::Response;
 use axum::routing::get;
 use axum::Router;
 use topics_server_agents::{Env, Request, Routes};
-use topics_server_chat::api::TurnSteer;
+use topics_server_chat::api::{StrayAnswers, TurnSteer};
+use topics_server_claude_code::bridge::client::AiBridgeClient;
 use topics_server_core::{Ctx, Reply, Role};
-use topics_server_native_agent::host::{NativeAgent, NativeProvider};
+use topics_server_native_agent::access::Access;
+use topics_server_native_agent::host::adapter::Contract;
+use topics_server_native_agent::host::{NativeAgent, Neighbours};
 use topics_server_native_agent::mcp::{McpFleet, McpOAuth};
+use topics_server_native_agent::session::ProviderConfig as NativeConfig;
 use topics_server_providers::api::Provider;
 use topics_server_providers::registry::config::ProviderConfig;
 
 use crate::App;
 
+/// Weak: the registry holds the agent, which must not hold the app back.
+struct Around(Weak<App>);
+
+impl Around {
+    fn find<T: std::any::Any + Send + Sync>(&self) -> Option<Arc<T>> {
+        self.0.upgrade()?.services.find::<T>()
+    }
+}
+
+impl Neighbours for Around {
+    fn broker(&self) -> Option<AiBridgeClient> {
+        self.find::<AiBridgeClient>().map(|s| (*s).clone())
+    }
+    fn steer(&self) -> Option<TurnSteer> {
+        self.find::<TurnSteer>().map(|s| (*s).clone())
+    }
+    fn stray_answers(&self) -> Option<StrayAnswers> {
+        self.find::<StrayAnswers>().map(|s| (*s).clone())
+    }
+}
+
 pub fn install(app: &Arc<App>) {
-    // Weak: the registry holds the agent, which must not hold the app back.
-    let weak = Arc::downgrade(app);
-    let steer = Box::new(move || weak.upgrade()?.services.find::<TurnSteer>().map(|s| (*s).clone()));
-    let agent = NativeAgent::new(app.ctx.db.clone(), app.root.clone(), app.port, steer);
+    let agent = NativeAgent::new(app.ctx.db.clone(), app.root.clone(), app.port, Arc::new(Around(Arc::downgrade(app))));
+    app.services.put::<Access>(agent.access.clone());
     app.services.put::<McpFleet>(Arc::new(agent.fleet.clone()));
     app.services.put::<McpOAuth>(Arc::new(agent.oauth()));
     app.services.put(agent);
@@ -71,15 +94,20 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
     })
 }
 
-/// The timers of this area (the eviction of idle sessions, the keep-alive) and
-/// the MCP warm-up belong to the provider and start with it, as in Bun.
-pub fn start(_app: &Arc<App>) {}
+/// `bootTurnHost`. The eviction of idle sessions, the keep-alive and the MCP
+/// warm-up belong to the provider and start with it, as in Bun.
+pub fn start(app: &Arc<App>) {
+    if let Some(agent) = app.services.find::<NativeAgent>() {
+        agent.boot_turn_host();
+    }
+}
 
 /// What `wire/providers.rs` asks when it builds one of this area's providers.
 pub(crate) fn build_provider(app: &Arc<App>, config: &ProviderConfig) -> Result<Arc<dyn Provider>, String> {
     let agent = app.services.find::<NativeAgent>().ok_or("the native agent is not installed")?;
-    let text = |key: &str| config.text(key).map(str::to_string);
-    Ok(Arc::new(NativeProvider::new(agent, text("defaultWorkspace"), text("model"))))
+    let text = |key: &str| config.text(key).map(str::to_string).filter(|v| !v.is_empty());
+    let config = NativeConfig { default_workspace: text("defaultWorkspace"), model: text("model") };
+    Ok(Arc::new(Contract(agent.provider(config))))
 }
 
 #[cfg(test)]

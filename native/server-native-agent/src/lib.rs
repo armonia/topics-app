@@ -15,6 +15,7 @@ pub mod session;
 pub mod shell;
 pub mod subagent;
 pub mod tools;
+pub mod wiring;
 pub mod host;
 
 // Files of the turn host (`native/turn-host`), the other Rust home of these
@@ -23,18 +24,12 @@ pub mod host;
 #[path = "../../turn-host/src/heavy.rs"]
 #[allow(dead_code)]
 mod heavy;
-#[path = "../../turn-host/src/hooks.rs"]
-#[allow(dead_code)]
-mod hooks;
 #[path = "../../turn-host/src/js_path.rs"]
 #[allow(dead_code)]
 mod js_path;
 #[path = "../../turn-host/src/js_text.rs"]
 #[allow(dead_code)]
 mod js_text;
-#[path = "../../turn-host/src/json_text.rs"]
-#[allow(dead_code)]
-mod json_text;
 #[path = "../../turn-host/src/live_checkout.rs"]
 #[allow(dead_code)]
 mod live_checkout;
@@ -54,13 +49,6 @@ pub(crate) struct Env {
     pub home: std::path::PathBuf,
     pub topics_home: std::path::PathBuf,
     pub worktrees_dir: Option<String>,
-}
-
-/// `auth::home` of the turn host.
-mod auth {
-    pub fn home() -> std::path::PathBuf {
-        crate::platform::home_var().map(std::path::PathBuf::from).unwrap_or_else(|| "/".into())
-    }
 }
 
 /// `lock` of the turn host: a poisoned mutex still holds its value.
