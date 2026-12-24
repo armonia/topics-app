@@ -143,8 +143,9 @@ export function partialWord(word: Word, state: ShellState): string | null {
     else if (known === "") return null;
     break;
   }
-  // A `..` written after the unknown part can climb anywhere; one inside `$(…)` says nothing about the path.
-  if (pieces.slice(read).some((piece) => "value" in piece && String(piece.value).includes(".."))) return null;
+  // A `..` folder written after the unknown part can climb anywhere; `$A..$B` or one inside `$(…)` climbs nothing.
+  const rest = pieces.slice(read).map((piece) => ("value" in piece ? String(piece.value) : "_")).join("");
+  if (rest.split("/").includes("..")) return null;
   const slash = known.lastIndexOf("/");
   const folder = slash < 0 ? "." : known.slice(0, slash) || "/";
   return `${folder === "/" ? "" : folder}/${known.slice(slash + 1)}*`;
