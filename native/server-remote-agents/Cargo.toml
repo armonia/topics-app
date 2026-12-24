@@ -13,6 +13,8 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
 sha2 = "0.10"
+topics-server-core = { path = "../server-core" }
+topics-server-providers = { path = "../server-providers" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-util", "io-std", "process", "time", "sync", "fs"] }
 url = "2"
 uuid = { version = "1", features = ["v4"] }
@@ -26,3 +28,6 @@ lto = "thin"
 codegen-units = 4
 strip = true
 panic = "unwind"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }

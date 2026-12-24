@@ -3886,6 +3886,7 @@ dependencies = [
  "axum",
  "libc",
  "regex",
+ "reqwest",
  "rusqlite",
  "serde_json",
  "tokio",
@@ -4099,13 +4100,16 @@ dependencies = [
 name = "topics-server-claude-code"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "base64 0.22.1",
  "chrono",
  "chrono-tz",
+ "futures-util",
  "indexmap",
  "libc",
  "md-5",
  "regex",
+ "reqwest",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -4266,14 +4270,25 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "axum",
+ "base64 0.22.1",
+ "futures-core",
  "getrandom 0.3.4",
  "regex",
  "reqwest",
  "serde",
  "serde_json",
  "tokio",
+ "topics-server-agents-around",
+ "topics-server-chat-around",
  "topics-server-core",
  "topics-server-files",
+ "topics-server-fleet",
+ "topics-server-metering",
+ "topics-server-prompt",
+ "topics-server-relay",
+ "topics-server-review",
+ "topics-server-system-around",
+ "topics-server-tasks",
  "url",
 ]
 
@@ -4302,6 +4317,7 @@ name = "topics-server-native-agent"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "axum",
  "base64 0.22.1",
  "futures-util",
  "getrandom 0.3.4",
@@ -4329,7 +4345,10 @@ dependencies = [
  "topics-server-metering",
  "topics-server-prompt",
  "topics-server-providers",
+ "topics-server-relay",
+ "topics-server-review",
  "topics-server-shared",
+ "topics-server-system-around",
  "topics-server-tasks",
  "windows-sys 0.61.2",
 ]
@@ -4458,10 +4477,16 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "libc",
+ "regex",
  "reqwest",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tokio",
+ "topics-server-core",
+ "topics-server-providers",
+ "url",
+ "uuid",
 ]
 
 [[package]]
