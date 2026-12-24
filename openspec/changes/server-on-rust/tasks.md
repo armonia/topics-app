@@ -80,7 +80,8 @@ Misurato il 24/12 in un container Linux (NO_TLS, client sulla stessa macchina):
   `/api/all-boards/tasks` 0,47 -> 0,65.
 
 Costo di S1: circa 1.000 righe di Rust, circa 300 aggiunte al server TypeScript
-e 370 di test; circa un'ora e mezza di una sessione di agente.
+e 370 di test; circa un'ora e mezza di una sessione di agente, più circa un'ora e mezza di un secondo giro
+(rientro di tutte le porte a Bun e i suoi test).
 
 ### S2. Cancello di accesso
 - [ ] Host, Origin, identità, ospite, schermo e nodo decisi in Rust; `devices`
