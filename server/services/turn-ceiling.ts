@@ -216,4 +216,6 @@ export function machineNoun(platform: string = process.platform): "Mac" | "compu
 
 /** The server's ceiling, set once at boot. Null (tests, tools): nothing waits. */
 export function sharedTurnCeiling(): TurnCeiling | null { return shared; }
+/** A turn of this session waits its place: work to come, although no turn is open yet. */
+export function turnInLine(sessionKey: string): boolean { return shared?.queued().includes(sessionKey) ?? false; }
 export function setSharedTurnCeiling(ceiling: TurnCeiling | null): void { shared = ceiling; }
