@@ -214,6 +214,8 @@ export interface TasksRouterOpts {
   /** `insideLand`: asked from within a land, which does not count itself. */
   liveTurnCount?: (opts?: { insideLand?: boolean }) => number | Promise<number>;
   autoLandPollMs?: number;
+  /** How often a CI still running on a node delivery's commit is read again before review. Absent = a minute. */
+  nodeCiPollMs?: number;
   /**
    * A delivery planted from another machine has a branch and no worktree: a
    * throwaway checkout of it, so the board's bar can be measured on the commit

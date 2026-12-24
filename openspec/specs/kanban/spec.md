@@ -4147,6 +4147,20 @@ git vero, e il chip del nodo sopravvive al reload.
 - **THEN** `refs/heads/<branch>` SHALL esistere in questo checkout
 - **AND** `delivery_branch` e `delivery_commit` SHALL essere registrati
 
+#### Scenario: CI già verde sul commit consegnato
+- **GIVEN** una consegna di nodo il cui commit ha la CI di GitHub verde e i posti di misura tutti occupati
+- **THEN** la card SHALL entrare in `review` senza chiedere un posto
+- **AND** una CI verde su un altro commit SHALL NOT valere
+
+#### Scenario: CI rossa per colpa della card
+- **GIVEN** una consegna di nodo il cui commit ha la CI rossa, non ereditata da main
+- **THEN** la card SHALL tornare all'agente col nome del controllo, contando nei rimandi
+
+#### Scenario: l'attesa prima della review ha un tetto
+- **GIVEN** una consegna che aspetta la CI o un posto di misura
+- **THEN** il tetto SHALL essere scritto sulla riga della card e SHALL NOT ripartire al riavvio
+- **AND** allo scadere la card SHALL andare in `review` col motivo, dopo aver riletto la CI
+
 #### Scenario: il repository che il nodo non ha
 - **GIVEN** una origine git che nessun progetto del nodo conosce
 - **THEN** la risposta SHALL essere `no_such_repo`
