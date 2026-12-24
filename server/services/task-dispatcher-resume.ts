@@ -16,6 +16,9 @@ import { warnIfBusy } from "../lib/sqlite-busy";
 import { onProjectResumed, type TurnOrigin } from "./turn-gate";
 import type { DispatcherCtx } from "./task-dispatcher-context";
 
+/** Why a card waits under the machine-wide turn ceiling, on the card and in its thread. */
+export const MACHINE_TURNS_FULL = "Il Mac è pieno: troppi turni al lavoro insieme. Riparte appena si libera un posto, o passa a un'altra macchina."; // allow-italian: task queue reason
+
 export function createResume(ctx: DispatcherCtx) {
   const { attemptCap, beginDelegated, clock, delegatedPolicy, deps, heldWritten, inFlight, log, noCheckExemptions, recordDelegated, slotWaits, waitingForSlot, shared } = ctx.core;
 
@@ -146,9 +149,12 @@ export function createResume(ctx: DispatcherCtx) {
     const card = ctx.admission.spendBrake.taskBlock(t.agentCostCents);
     if (card) return { reason: card, kind: null };
     const pressure = ctx.admission.pressureBlock();
-    return pressure && !(shared.lastPressureAxis === "memory" && ctx.admission.lightMemoryPass(t))
-      ? { reason: pressure, kind: "pressure" }
-      : null;
+    if (pressure && !(shared.lastPressureAxis === "memory" && ctx.admission.lightMemoryPass(t))) return { reason: pressure, kind: "pressure" };
+    // LAST, because asking takes a place. `pressure`, so a card held here long enough moves to another machine.
+    if (!personWrote && t.assignedTopicId && deps.machineTurns?.hold("topic:" + t.assignedTopicId.slice(0, 8))) {
+      return { reason: MACHINE_TURNS_FULL, kind: "pressure" };
+    }
+    return null;
   }
 
   /**

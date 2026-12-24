@@ -38,6 +38,7 @@ import { isSqliteBusy, writeWhenFree } from "./sqlite-busy";
 import { engineToolsOfProfile } from "./subagent-tool-policy";
 import { sleep } from "./unref-sleep";
 import { recordChildTurnUsage, spendCapVerdict } from "./native-subagent-spend";
+import { waitPlace } from "./turn-ceiling-door";
 import { newestClaudeId } from "../providers/native/model-catalog";
 
 type ChatRoute = (req: Request, url: URL, pathname: string, method: string) => Response | null | Promise<Response | null>;
@@ -656,12 +657,18 @@ async function runDrivenTurn(id: string, text: string, opts: { refusalIsResult: 
   noteChildSeeded(id, { working: true });
   let routeError: string | null = null;
   let status = 0;
+  let refusalIsResult = opts.refusalIsResult;
   capHits.delete(id);
   const stopWatching = watchSpend(id);
   try {
     // A chat whose children already spent its ceiling starts no other one.
     const pre = spendCapVerdict(db, sessionKey);
     if (pre.over) throw new Error(pre.detail);
+    // Over the machine ceiling the child waits its turn (`services/turn-ceiling.ts`). Whoever sent the
+    // message is answered now, not minutes later, so a later refusal reaches them as the turn's result.
+    if (await waitPlace(sessionKey, () => { answered({ ok: true }); refusalIsResult = true; })) {
+      if (getSubagent(db, id)?.state === "stopped") throw new Error("stopped while waiting for a place on the machine");
+    }
     const url = new URL("http://localhost/api/chat");
     const resp = await d.route(
       internalRequest(url, {
@@ -694,7 +701,7 @@ async function runDrivenTurn(id: string, text: string, opts: { refusalIsResult: 
     routeError = err instanceof Error ? err.message : String(err);
   }
   try {
-    if (routeError && !opts.refusalIsResult) {
+    if (routeError && !refusalIsResult) {
       // Nothing was sent: the parent hears it from its own call, and the child
       // goes back to how it was, unless another turn holds its chat now.
       answered({ ok: false, status: status >= 400 ? status : 502, error: routeError });

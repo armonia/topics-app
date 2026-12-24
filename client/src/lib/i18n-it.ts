@@ -1242,6 +1242,7 @@ const IT: Dict = {
   // above the composer as well, with these very words: two copies of the same
   // queue two centimetres apart. The one that stayed is the one sitting where
   // the message will end up once it leaves, and every action went with it.
+  'chat.turnQueued': 'Il Mac è pieno: questa chat è in fila e parte da sola. Un messaggio che scrivi tu parte subito.',
   'chat.queue.waiting': 'da inviare',
   'chat.queue.waitingTitle': 'Non è ancora partito. Parte quando il turno finisce.',
   'chat.queue.sendNow': 'Invia subito',

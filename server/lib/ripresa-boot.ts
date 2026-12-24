@@ -55,6 +55,7 @@
  */
 import { NOT_STEERED_ROW } from "./steered-row";
 import { automation, holdUntilResumed, projectIdOfTopic, turnGate } from "../services/turn-gate";
+import { placeForResume, resumesInLine } from "./resume-line";
 import type { ContentBlock } from "../types";
 import { cancelled } from "../providers/stop-reason";
 import { readTurnEnd, type RecordedTurnEnd } from "../providers/turn-end-registry";
@@ -1211,6 +1212,9 @@ export async function riprendiTurniInterrotti(
     ctx.decided?.([]);
     return;
   }
+  // A chat still in line from an earlier sweep is not judged twice: its trace is written only when it starts.
+  const inLine = candidati.filter((c) => !resumesInLine.has(c.sessionKey));
+  candidati.splice(0, candidati.length, ...inLine);
   ctx.decided?.(candidati.map((c) => c.sessionKey));
   if (candidati.length === 0) return;
   console.log(`[ripresa] ${candidati.length} turno/i interrotto/i da riprendere`);
@@ -1227,6 +1231,7 @@ export async function riprendiTurniInterrotti(
   await Promise.all(candidati.map((c) => resumeOne(c)));
 
   async function resumeOne(c: (typeof candidati)[number]): Promise<void> {
+    if (!(await placeForResume(ctx.db, c.sessionKey, c.idTurno, () => ctx.resendStarted?.(c.sessionKey)))) return;
     // LA TRACCIA PRIMA DEL LAVORO. Se il rimando fallisce a metà — o il server
     // muore di nuovo mentre lo fa — la traccia c'è comunque, e il boot dopo non
     // lo riprende una seconda volta. Al contrario si costruirebbe un ciclo che

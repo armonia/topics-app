@@ -30,6 +30,7 @@ import { listRunningScriptPids } from "../routes/processes-snapshot";
 import { getFleetSessionRefs } from "../routes/terminal-queries";
 import { getListeningPorts } from "../lib/listening-ports";
 import { quietSkip } from "../lib/quiet-mode";
+import { startChatLeftoverSweep } from "./chat-leftovers-wiring";
 import { nativeDetachedEnabled, nativeTurnsInServer } from "../providers/native/detached-turn";
 import { BROKER_OFF_MESSAGE, bootTurnHost } from "../providers/native/turn-host-binary";
 import type { AfterRelay } from "./scope";
@@ -238,6 +239,11 @@ export function bootPostListen(scope: AfterRelay) {
     }));
     // Hourly memory reading of the live install: one line an hour, one card over the threshold.
     startMemoryWatch(dispatcherSvc, (t) => taskDispatcher.emitTask(t));
+  }
+
+  // What a stopped chat left listening, unused for 12 hours, is closed with a line in the chat.
+  if (process.env.TOPICS_E2E !== "1" && !quietSkip("closing previews left by chats")) {
+    startChatLeftoverSweep(ctx, (sk) => scope.activeStreams.has(sk) || scope.turnLedger.isOpen(sk));
   }
 
   // Standing attachments cleanup: does nothing until the rule is turned on in Settings; useless files go to the Trash.

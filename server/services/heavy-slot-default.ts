@@ -8,10 +8,11 @@
  * Everything here fails open: a broker error means the command just starts.
  */
 import os from "node:os";
-import { createHeavySlotBroker, type HeavySlotBroker } from "./heavy-slot";
+import { createHeavySlotBroker, heavySlotsFor, type HeavySlotBroker } from "./heavy-slot";
 import { acquireHeavySlot, resolveHeavyBase } from "../../scripts/heavy-slot-client";
 import { availableMemGB } from "./dispatch-capacity";
 import { machineCpuPct } from "../lib/machine-cpu";
+import { machineCores } from "../lib/machine-cores";
 
 function pidAlive(pid: number): boolean {
   try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === "EPERM"; }
@@ -28,9 +29,11 @@ export function createDefaultHeavySlotBroker(): HeavySlotBroker {
       mem ??= os.freemem() / 1e9;
       let cpu: number | null = null;
       try { cpu = machineCpuPct(null); } catch { /* not measured */ }
-      return { availableMemGB: mem, cpuPct: cpu };
+      // Zero on Windows means "not measured", and reads as no block.
+      const load = os.loadavg()[0] ?? 0;
+      return { availableMemGB: mem, cpuPct: cpu, loadPerCore: load > 0 ? load / Math.max(1, machineCores()) : null };
     },
-  });
+  }, { maxSlots: heavySlotsFor(machineCores()) });
 }
 
 let shared: HeavySlotBroker | null = null;
