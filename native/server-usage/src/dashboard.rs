@@ -20,7 +20,8 @@ pub fn cost_from_task() -> String {
 
 /// The single figure of a one-row query, `?? 0`.
 fn one(db: &Connection, query: &str) -> rusqlite::Result<f64> {
-    db.query_row(query, [], |row| Ok(sql::figure(row, 0)))
+    // Prepared once per connection, as Bun prepares them at start.
+    db.prepare_cached(query)?.query_row([], |row| Ok(sql::figure(row, 0)))
 }
 
 fn hundredths(x: f64) -> Value {
@@ -81,7 +82,7 @@ pub fn series(db: &Connection, metric: &str, range: &str) -> rusqlite::Result<Op
         "errors" => ("SELECT date(updated_at) AS date, COUNT(*) AS value FROM tasks WHERE dispatch_attempts > 0 AND (dispatch_state = 'failed' OR dispatch_error IS NOT NULL) AND updated_at >= date('now', ? || ' days') GROUP BY date(updated_at) ORDER BY date(updated_at)".to_string(), 1),
         _ => return Ok(None),
     };
-    let mut statement = db.prepare(&query)?;
+    let mut statement = db.prepare_cached(&query)?;
     let points = statement
         .query_map(params_from_iter(std::iter::repeat_n(days, binds)), |row| Ok(json!({ "date": sql::value(row, 0), "value": hundredths(sql::figure(row, 1)) })))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
