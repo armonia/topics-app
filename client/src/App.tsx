@@ -473,7 +473,12 @@ function App() {
     setPendingProjectFocus, setPendingProjectPane, setPanelInitialTab,
   } = panelLifecycle.handlers;
 
-  const { paneSpaceById, goToSpace, activeSpaceWindow, spaceScoped } = useSpaceGroups(openPanels, activeSpaceId);
+  const { paneSpaceById, ungroupedRows, strayPanes, goToSpace, activeSpaceWindow, spaceScoped } = useSpaceGroups(openPanels, activeSpaceId);
+  const rowPanes = useMemo(() => {
+    const all: Record<string, string[]> = { ...projectOpenPanes };
+    for (const [path, ids] of Object.entries(strayPanes)) all[path] = [...new Set([...(all[path] ?? []), ...ids])];
+    return all;
+  }, [projectOpenPanes, strayPanes]);
 
   // WHERE THE TABS ARE, decided once for the strip and the column, so the two
   // can never both list them (or both leave them out). The strip shows the
@@ -850,7 +855,7 @@ function App() {
             focusedTopicId={focusedPanelId}
             projectActiveTopics={projectActiveTopics}
             previewPanelId={previewPanelId}
-            openPanels={spaceScoped ? openPanels : visiblePanels}
+            openPanels={spaceScoped ? openPanels : ungroupedRows}
             onTopicClick={handleTopicClick}
             onTopicDoubleClick={handleTopicDoubleClick}
             onTopicContextMenu={handleTopicContextMenu}
@@ -879,7 +884,7 @@ function App() {
             showArchived={sidebar.showArchived}
             expandedProjects={expandedProjects}
             onToggleProject={setExpandedProjects}
-            projectOpenPanes={projectOpenPanes}
+            projectOpenPanes={rowPanes}
             pinnedItems={sidebar.pinnedItems}
             onTogglePin={handleTogglePin}
             pinnedLayout={sidebar.pinnedLayout}
