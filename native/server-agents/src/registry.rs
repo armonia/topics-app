@@ -128,8 +128,9 @@ pub fn slug(text: &str) -> String {
 /// `POST /api/agents`: `Ok` is the new record, `Err` the message of the 400.
 /// The caller serializes the calls: `engine.json` has this one writer.
 pub fn create(env: &Env, body: &Value) -> Option<Result<Value, String>> {
+    // Bun reads the name of `null` inside its own `try`: the engine's words are the answer.
     if body.is_null() {
-        return None;
+        return Some(Err("null is not an object (evaluating 'body.name')".into()));
     }
     let given = |key: &str| present(body.get(key)).map(|v| js::string(Some(v))).unwrap_or_default();
     let character = body.get("character").map(|v| js::string(Some(v)));

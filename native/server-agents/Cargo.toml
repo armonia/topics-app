@@ -5,15 +5,16 @@ edition = "2021"
 publish = false
 license = "MIT"
 
-# The agent routes of the Topics server (part of slice S8 of the Rust port), with no
-# transport: whoever listens hands over a `Request` and writes back the `Reply`.
+# The agent routes of the Topics server (part of slice S8 of the Rust port), on top of
+# `server-core`: the logic in the modules, the hook into the server in `src/slice.rs`.
 
 [dependencies]
-brotli = "8"
-flate2 = "1"
+axum = { version = "0.8", default-features = false }
 regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
 rusqlite = { version = "0.37", features = ["bundled"] }
 serde_json = { version = "1", features = ["preserve_order"] }
+tokio = { version = "1", features = ["rt", "sync"] }
+topics-server-core = { path = "../server-core" }
 unicode-normalization = "0.1"
 url = "2"
 
