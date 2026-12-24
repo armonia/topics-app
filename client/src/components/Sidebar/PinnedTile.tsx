@@ -11,7 +11,7 @@ import { ProjectFavicon } from '../Shared/ProjectFavicon';
 import { FoldChevron } from './FoldChevron';
 import { useProjectIcon } from '../Shared/projectIconStore';
 import { useTileNumbers } from './rowNumbers';
-import { QuestionsChip } from './QuestionsChip';
+import { QuestionsChip, QuestionsSign } from './QuestionsChip';
 import { NotificationBadge } from '../Shared/NotificationBadge';
 import { getPaneConfig, getTerminalSessionFromPaneId } from '../../state/pane/adapters/paneConfig';
 import { useTerminalAttentionFill, useTopicAttentionFill } from '../../state/signals';
@@ -76,6 +76,8 @@ const TINT_SURFACE = 0.1;
 
 /** What a grid tile shows only once it has room for it beside its icon. */
 const WIDE_TILE_ONLY = 'hidden @min-[76px]/tile:flex';
+/** Its complement: what stands in for it on a tile down to its icon. */
+const NARROW_TILE_ONLY = 'flex @min-[76px]/tile:hidden';
 
 /**
  * Una tessera dei Fissati.
@@ -639,6 +641,7 @@ export function PinnedTile({
             // cose ferme. Solo mentre sonda — un progetto che risulta senza
             // icona torna a zero ingombro, che è la decisione già presa.
             : <span aria-hidden="true" className="block w-4.5" />}
+        {!isRow && <QuestionsSign topicIds={askingChats} ownId={item.topic?.id} className={`absolute -bottom-1.5 -right-2 ${NARROW_TILE_ONLY}`} />}
       </span>
 
       {/* THE MEASURING BOX (see `pinnedLabelFit`): the whole name in a box of
@@ -727,7 +730,7 @@ export function PinnedTile({
         // It disappears under the pointer because the "+" lands in that very
         // spot, and two things on top of each other do not read.
         // The questions' chip leads the number, as on a row; a tile too narrow
-        // for it keeps its icon, and its own fill says that someone waits.
+        // for it keeps its icon, with the questions' sign on it, or here when it has no icon.
         <span
           className={`flex flex-shrink-0 items-center gap-1 group-hover/cell:invisible ${
             isRow ? 'relative' : 'pinned-tile-count'
@@ -738,6 +741,7 @@ export function PinnedTile({
               <QuestionsChip topicIds={askingChats} ownId={item.topic?.id} onFill={!!tier} />
             </span>
           )}
+          {!isRow && !hasIdentityIcon && !iconProbing && <QuestionsSign topicIds={askingChats} className={NARROW_TILE_ONLY} />}
           <NotificationBadge count={shownCount} className="flex-shrink-0" />
         </span>
       )}

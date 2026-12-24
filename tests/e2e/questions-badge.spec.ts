@@ -101,13 +101,17 @@ const box = (l: Locator) => l.evaluate((el) => {
 
 /** How many letters of the row's name are read, the ellipsis taken off; all of them when it is whole. */
 const lettersRead = (l: Locator) => l.locator("[data-row-name]").first().evaluate((el) => {
-  const text = el.firstChild as Text;
-  const box = el.getBoundingClientRect();
-  const upTo = (n: number) => { const range = document.createRange(); range.setStart(text, 0); range.setEnd(text, n); return range.getBoundingClientRect().right; };
-  if (upTo(text.length) <= box.right + 0.5) return text.length;
+  // On a copy that nothing cuts: WebKit stops the rects of a cut text at its ellipsis, and 11 letters read as 18.
+  const whole = el.cloneNode(true) as HTMLElement;
+  whole.style.cssText = "position:fixed;left:0;top:0;width:max-content;max-width:none;overflow:visible;visibility:hidden";
+  el.parentElement!.append(whole);
+  const text = whole.firstChild as Text;
+  const upTo = (n: number) => { const range = document.createRange(); range.setStart(text, 0); range.setEnd(text, n); return range.getBoundingClientRect().width; };
+  const room = el.getBoundingClientRect().width;
   const ellipsis = parseFloat(getComputedStyle(el).fontSize);
   let n = text.length;
-  while (n > 0 && upTo(n) > box.right - ellipsis) n -= 1;
+  if (upTo(n) > room + 0.5) while (n > 0 && upTo(n) > room - ellipsis) n -= 1;
+  whole.remove();
   return n;
 });
 
@@ -363,6 +367,37 @@ test("a pinned tile and a closed group say the questions of what they hold", asy
   }
 });
 
+test("pinned tiles down to their icon still say which chat asks", async ({ page, request }) => {
+  await pin(request, PINNED, QUESTIONS[0]!);
+  const extra = [await createTopic(request, "Foto di copertina", { projectPath: dir }), await createTopic(request, "Mappa del sito", { projectPath: dir })];
+  const ids = [...[PINNED, STOPPED, QUIET].map((n) => chat[n]!.id), ...extra.map((t) => t.id)];
+  await resetPaneStore(request, []);
+  const pinned = (pinnedItems: string[]) => page.request.put(`${E2E_BASE}/api/ui-state/sidebar-state`, { data: { viewMode: "timeline", showArchived: false, expandedNodes: [], pinnedItems, pinnedLayout: pinnedItems.length ? [{ keys: pinnedItems, widths: pinnedItems.map(() => 1 / pinnedItems.length) }] : [] } });
+  await pinned(ids);
+  try {
+    await goToApp(page);
+    const tiles = page.getByTestId("pinned-tile");
+    await expect(tiles).toHaveCount(ids.length, { timeout: 20_000 });
+    for (const w of await tiles.evaluateAll((all) => all.map((el) => el.getBoundingClientRect().width))) expect(w).toBeLessThan(76);
+    const asking = page.locator(`[data-pinned-tile="${ids[0]}"]`);
+    await expect(chip(asking)).toBeHidden();
+    // The question stops nobody, so no fill says it in its place.
+    await expect(asking).not.toHaveClass(/animate-awaiting/);
+    const sign = asking.getByRole("img", { name: /^1 domanda$/ });
+    await expect(sign).toBeVisible();
+    await expect(page.getByTestId("questions-sign").filter({ visible: true })).toHaveCount(1);
+    const [s, t] = [(await sign.boundingBox())!, (await asking.boundingBox())!];
+    expect(s.x).toBeGreaterThanOrEqual(t.x);
+    expect(s.x + s.width).toBeLessThanOrEqual(t.x + t.width);
+    expect(s.y + s.height).toBeLessThanOrEqual(t.y + t.height);
+    expect(await drawnContrast(sign)).toBeGreaterThanOrEqual(AA_GRAFICA);
+    await shot(page, "quadratini-1440");
+  } finally {
+    await pinned([]);
+    for (const t of extra) await deleteTopic(request, t.id).catch(() => {});
+  }
+});
+
 test("a chat folded away under its mother asks from the mother's row, and from its own once unrolled", async ({ page, request }) => {
   await pin(request, NESTED, QUESTIONS[0]!);
   await openSidebar(page, request);
@@ -433,7 +468,7 @@ for (const theme of ["light", "dark"] as const) for (const [width, height] of [[
     const ws = await openSidebar(page, request, [QUIET, PINNED, STOPPED]);
     const header = page.locator(".row-card", { has: page.getByTestId(`project-toggle-${PROJECT}`) });
     const weak: string[] = [];
-    for (const [fill, state] of [["amber", { state: "needs-you", reason: "question", detail: BLOCKING }], ["blue", { state: "finished" }], ["red", { state: "finished", outcome: "error" }]] as const) {
+    for (const [fill, state] of [["amber", { state: "needs-you", reason: "question", detail: BLOCKING }], ["blue", { state: "finished", unread: 1 }], ["red", { state: "finished", outcome: "error", unread: 1 }]] as const) {
       const light = () => stageAttention(ws, attentionUpdated(`topic:${chat[PINNED]!.id}`, state));
       for (const scope of [row(page, PINNED), header]) {
         await light();
@@ -451,6 +486,11 @@ for (const theme of ["light", "dark"] as const) for (const [width, height] of [[
         }
       }
       await light();
+      // Lit, the name is bold and shares the line with the number of news too.
+      if (fill !== "amber") await expect(row(page, PINNED).locator("[data-notification-count]")).toBeVisible();
+      await waitForLayoutSettled(page, '[aria-label="Topics sidebar"]');
+      const letters = await lettersRead(row(page, PINNED));
+      if (letters < 12) weak.push(`${fill}: ${letters} letters of the name`);
       await shot(page, `tinta-${fill}-${theme}-${width}`);
     }
     expect(weak).toEqual([]);
