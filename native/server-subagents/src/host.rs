@@ -9,9 +9,9 @@ use topics_server_native_agent::ports::{PortFuture, RuntimeHost};
 use topics_server_native_agent::subagent::types::{ChildRef, ExitInfo, SubAgentResult};
 use topics_server_shared::server::subagent_store as rows;
 
-use super::{discovery, lock, write, Inner, Term};
-use crate::agents::subagent_births::ChildRoom;
-use crate::ports::SubagentRows;
+use crate::{discovery, lock, write, Inner, Term};
+use topics_server_agents_around::agents::subagent_births::ChildRoom;
+use topics_server_agents_around::ports::SubagentRows;
 
 const STALE_RESULT_MS: i64 = 15 * 60_000;
 const STALE_SWEEP_MS: i64 = 60_000;

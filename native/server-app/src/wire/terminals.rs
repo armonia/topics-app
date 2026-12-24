@@ -20,7 +20,7 @@ use topics_server_browser::ChromiumEngine;
 use topics_server_claude_code::api::SessionTracker;
 use topics_server_claude_code::session::tracker::Tracker;
 use topics_server_core::{dirs, Ctx};
-use topics_server_agents_around::subagents::{Subagents, Term};
+use topics_server_subagents::{Subagents, Term};
 use topics_server_shared::server::swap_freeze_hold::SwapFreezeHold;
 use topics_server_shared::services::daemon_state;
 use topics_server_terminals::api::{TerminalPort, TerminalsHandle};

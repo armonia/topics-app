@@ -11,7 +11,7 @@ use topics_server_native_agent::subagent::types::{NewSubagent, SubAgentResult, S
 use topics_server_shared::ports::SubagentWaitEvents;
 use topics_server_shared::server::subagent_store as rows;
 
-use super::{write, Server};
+use crate::{write, Server};
 
 pub(crate) struct Store {
     pub(crate) db: Db,
@@ -26,7 +26,7 @@ struct Noted(std::sync::Mutex<Vec<String>>);
 impl SubagentWaitEvents for Noted {
     fn note_subagent_wait_changed(&self, parent_session_key: Option<&str>) {
         if let Some(parent) = parent_session_key.filter(|p| !p.is_empty()) {
-            super::lock(&self.0).push(parent.to_string());
+            crate::lock(&self.0).push(parent.to_string());
         }
     }
 }

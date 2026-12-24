@@ -7,9 +7,9 @@ use std::time::Duration;
 
 use topics_server_native_agent::subagent::types::ChildRef;
 
-use super::{discovery, Inner};
-use crate::agents::subagent_seed::{composer_holds_prompt, prompt_as_paste, trust_dialog_showing, trust_dialog_step, TrustStep};
-use crate::terminals::terminal_suspend_key::without_suspend_key;
+use crate::{discovery, Inner};
+use topics_server_agents_around::agents::subagent_seed::{composer_holds_prompt, prompt_as_paste, trust_dialog_showing, trust_dialog_step, TrustStep};
+use topics_server_agents_around::terminals::terminal_suspend_key::without_suspend_key;
 
 const READY_HINTS: [&str; 5] = ["for shortcuts", "│ >", "╭─", "Bypassing", "Welcome to Claude"];
 
@@ -18,7 +18,7 @@ async fn sleep(ms: u64) {
 }
 
 impl Inner {
-    fn alive(&self, id: &str) -> Option<super::Term> {
+    fn alive(&self, id: &str) -> Option<crate::Term> {
         self.terminals.get(id).ok().flatten()
     }
 

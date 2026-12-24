@@ -43,6 +43,7 @@ topics-server-relay = { path = "../server-relay" }
 topics-server-remote-agents = { path = "../server-remote-agents" }
 topics-server-review = { path = "../server-review" }
 topics-server-shared = { path = "../server-shared" }
+topics-server-subagents = { path = "../server-subagents" }
 topics-server-system-around = { path = "../server-system-around" }
 topics-server-tasks = { path = "../server-tasks" }
 topics-server-tasks-api = { path = "../server-tasks-api" }

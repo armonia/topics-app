@@ -17,7 +17,7 @@ const EARLY_BYTES: u64 = 131_072;
 pub const SNIPPET_LENGTH: usize = 80;
 
 fn normalize(s: &str) -> String {
-    s.split(crate::machine::js_space).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ").to_lowercase()
+    s.split(topics_server_agents_around::machine::js_space).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ").to_lowercase()
 }
 
 /// The first characters of a normalised prompt, counted as JavaScript counts them.

@@ -21,7 +21,7 @@ use axum::Router;
 use serde_json::Value;
 use tokio::runtime::Handle;
 use topics_server_agents_around::agents::subagent_births::ChildRoom;
-use topics_server_agents_around::subagents::{authorized, Answer, Call, Gate, Launcher, Pending, Refusal, Server, Subagents, Term, Terminals, Verb};
+use topics_server_subagents::{authorized, Answer, Call, Gate, Launcher, Pending, Refusal, Server, Subagents, Term, Terminals, Verb};
 use topics_server_chat::checks::session_defaults::resolve_subagent_model_for;
 use topics_server_chat::checks::shared_session_defaults::SessionDefaults;
 use topics_server_chat::external::claude_transcript_path::{claude_transcript_path, find_claude_transcript};
@@ -71,7 +71,7 @@ const NO_TERMINALS: &str = "server-terminals::TerminalsHandle";
 
 impl Ptys {
     fn handle(&self) -> Result<Arc<TerminalsHandle>, Refusal> {
-        self.0.upgrade().and_then(|app| app.services.find::<TerminalsHandle>()).ok_or_else(|| topics_server_agents_around::subagents::not_wired(NO_TERMINALS))
+        self.0.upgrade().and_then(|app| app.services.find::<TerminalsHandle>()).ok_or_else(|| topics_server_subagents::not_wired(NO_TERMINALS))
     }
 }
 
@@ -305,7 +305,7 @@ impl Server for Neighbours {
             None => Ok(None),
             Some(task) if task.is_child => Ok(Some((429, "sub-agent depth limit (1) reached: a board sub-agent cannot spawn its own".into()))),
             // The cap of the board and the machine's admission are the dispatcher's.
-            Some(_) => Err(topics_server_agents_around::subagents::not_wired("server-capacity::board_spawn_refusal (this session works a board card)")),
+            Some(_) => Err(topics_server_subagents::not_wired("server-capacity::board_spawn_refusal (this session works a board card)")),
         }
     }
 
