@@ -202,10 +202,9 @@ pub struct QueueHold {
 
 /// `ci-evidence.ts` and `card-pull-request.ts`.
 pub trait QueueDoor: Send + Sync {
-    /// `owner/name` of the checkout's origin.
-    fn repo(&self, cwd: &str) -> Answer<Got<String>>;
-    /// `None` = this port cannot re-enqueue.
-    fn requeue_state(&self, cwd: &str, repo: &str, pr: u64) -> Answer<Option<Got<RequeueFacts>>>;
+    /// `None` = this port cannot re-enqueue, and GitHub was not asked. An origin
+    /// whose `owner/name` cannot be read is asked as an empty name.
+    fn requeue_state(&self, cwd: &str, pr: u64) -> Answer<Option<Got<RequeueFacts>>>;
     fn enqueue(&self, cwd: &str, id: &str, head: &str) -> Answer<Got<String>>;
     fn merge_queue_hold(&self, repo: &str, branch: &str, tip: Option<&str>, rearm: &Rearm<'_>) -> Answer<Option<QueueHold>>;
     /// Every merged pull request of the branch.

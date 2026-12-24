@@ -24,9 +24,10 @@ import { findStalledCards, landingPathReport, lastApprovalAt, lastForcedApproval
 import * as pending from "../../../server/services/pending-delivery-store";
 import { createTaskService } from "../../../server/services/tasks";
 import { freshDb } from "../../../server/services/tasks-test-db";
-import { createTasksShared, TaskServiceError } from "../../../server/services/tasks/shared";
+import { createTasksShared, deliveryNotesInFlight, TaskServiceError } from "../../../server/services/tasks/shared";
+import { createSharedDeliveryClaims } from "../../../server/services/tasks/shared-delivery-claims";
 import { archivedSentence, mergedIntoNote, mergedIntoOf } from "../../../shared/card-merge-note";
-import { applyWrites, rust, rustDeliveryMethods, rustLandMethods } from "./records-bridge";
+import { applyWrites, rust, rustDeliveryClaims, rustDeliveryMethods, rustLandMethods } from "./records-bridge";
 
 type Json = any;
 const root = mkdtempSync(join(tmpdir(), "records-parity-"));
@@ -46,6 +47,7 @@ const SUITES = [
   "server/services/tasks.wait-names-blocker.test.ts",
   "server/services/tasks.waited-out-sweep.test.ts",
   "server/services/tasks.delivery-probe.test.ts",
+  "server/services/tasks.delivery-claims.test.ts",
   "server/services/tasks.test.ts",
   "server/services/landing-path.test.ts",
   "server/services/pending-delivery-store.test.ts",
@@ -362,6 +364,35 @@ test("a pending delivery is stored byte for byte as Bun stores it", () => {
   expect(rust("loadPending", stores[1], {})).toEqual(pending.loadPendingDeliveries(stores[0]));
   expect(stores.map((db) => db.query("SELECT COUNT(*) AS n FROM pending_deliveries").get())).toEqual([{ n: 1 }, { n: 1 }]);
 });
+
+// Git answers after the update returns: the note of a delivery that was replaced meanwhile must be dropped.
+test("a late note of an earlier delivery is never written", async () => {
+  for (const which of ["bun", "rust"] as const) {
+    const db = freshDb();
+    const id = createTaskService(db).create({ projectId: "pA", text: "Late note" }).id;
+    const file = join(root, `late-${which}.db`);
+    writeFileSync(file, db.serialize());
+    db.close();
+    const onDisk = new Database(file);
+    const shared = createTasksShared(onDisk, {}) as Json;
+    const bun = createSharedDeliveryClaims(onDisk, {}, shared);
+    const claims: Json = which === "bun" ? bun : rustDeliveryClaims(onDisk, {}, shared, bun);
+    const written: string[] = [];
+    const said = (content: string) => onDisk.run("INSERT OR REPLACE INTO task_comments (id, task_id, author, content, kind, created_at) VALUES ('c', ?, 'agent:t1', ?, 'delivery', '2026-12-10T10:00:00.000Z')", [id, content]);
+    const annotate = () => claims.annotateDeliveryClaims(id, undefined, (a: Json) => { written.push(a.content); });
+    said("Done, commit 0000000deadbee1.");
+    annotate();
+    await deliveryNotesInFlight();
+    expect({ which, notes: written.length, names: written[0]?.includes("0000000deadbee1") }).toEqual({ which, notes: 1, names: true });
+    written.length = 0;
+    annotate();
+    said("I rewrote the sentence, no claim left.");
+    annotate();
+    await deliveryNotesInFlight();
+    expect({ which, written }).toEqual({ which, written: [] });
+    onDisk.close();
+  }
+}, 60_000);
 
 describe("the passes at boot", () => {
   function boot(op: string, answers: Record<string, (a: Json) => unknown>, args: Json = {}) {
