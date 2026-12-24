@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use topics_server_core::js::{iso_time, now_ms};
 use topics_server_files::paths;
 
+use super::owner::worktree_admin_dir;
 use super::owner::{canonical_path, list_repo_worktrees, write_owner_marker, ListedWorktree, OwnerMarker};
 use super::{DeleteWorktree, NewWorktree, WorktreeError, WorktreeManager, WorktreePatch};
 use crate::api::{git, GitResult, Worktree};
@@ -123,7 +124,13 @@ fn surely_absent(path: &Path) -> bool {
 }
 
 /// Git refuses to move or remove such a worktree. A failed answer counts as yes.
-fn has_initialized_submodules(path: &Path) -> bool {
+/// Their repositories live in the worktree's admin folder and outlast a switch to
+/// a branch without them.
+pub fn has_initialized_submodules(path: &Path) -> bool {
+    let modules = worktree_admin_dir(path).map(|admin| admin.join("modules"));
+    if modules.is_some_and(|m| std::fs::read_dir(m).is_ok_and(|mut entries| entries.next().is_some())) {
+        return true;
+    }
     if !path.join(".gitmodules").exists() {
         return false;
     }

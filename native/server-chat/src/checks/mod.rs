@@ -19,6 +19,7 @@ pub mod topics_agent_prompt;
 pub mod topics_check;
 pub mod topics_check_cures;
 pub mod topics_check_daily;
+pub mod topics_check_green_review;
 pub mod topics_check_perf;
 pub mod topics_hook_script;
 pub mod topics_hooks;

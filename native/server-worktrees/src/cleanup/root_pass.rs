@@ -9,7 +9,7 @@ use serde::Serialize;
 
 use super::decide::MIN_REMOVAL_AGE_MS;
 use super::disk::{canonical_text, inside};
-use super::ledger::{list_quarantine, mark_folder_owned, purge_quarantine, slug_and_name};
+use super::ledger::{list_quarantine, mark_folder_owned, purge_quarantine_unless, slug_and_name};
 use super::root_gc::*;
 use crate::api::git;
 use crate::lifecycle::{read_lock_off_disk, ListedWorktree};
@@ -17,10 +17,12 @@ use crate::ports::{RunnerPorts, StoredRow};
 
 /// "Is somebody in this folder?"
 pub trait LiveInside {
-    /// Asked now, of everybody.
-    fn now(&self, path: &str) -> bool;
+    /// Who is in the folder, as of the pass's read.
+    fn seen(&self, path: &str) -> Option<String>;
+    /// The same question read again, right before a folder is moved or deleted.
+    fn held_now(&self, path: &str) -> Option<String>;
     /// For many folders in a row: the lists are read once.
-    fn burst(&self) -> Box<dyn Fn(&str) -> bool + '_>;
+    fn burst(&self) -> Box<dyn Fn(&str) -> Option<String> + '_>;
 }
 
 pub struct RootPass<'a> {
@@ -140,7 +142,8 @@ impl RootPass<'_> {
             }
         }
         let days = self.quarantine_days;
-        let purged = g.roots.iter().map(|root| purge_quarantine(Path::new(root), days, self.now_ms).unwrap_or(0)).sum();
+        let held = |path: &Path| self.live.held_now(&path.to_string_lossy()).is_some();
+        let purged = g.roots.iter().map(|root| purge_quarantine_unless(Path::new(root), days, self.now_ms, &held).unwrap_or(0)).sum();
         if purged > 0 {
             self.host.log(&format!("[worktree-gc] {purged} quarantined folders deleted after {days} days"));
         }
@@ -164,7 +167,7 @@ impl RootPass<'_> {
 
     fn quarantine(&self, entry: &RootPlanEntry, roots: &[String]) -> bool {
         // Asked again at the last moment: somebody may have walked in since the scan.
-        if self.live.now(&entry.abs_path) {
+        if self.live.seen(&entry.abs_path).is_some() || self.live.held_now(&entry.abs_path).is_some() {
             return false;
         }
         let Some(root) = roots.iter().find(|root| inside(&entry.abs_path, &canonical_text(root))) else { return false };
@@ -188,6 +191,8 @@ pub trait ForeignHost {
     fn held(&self, row: &StoredRow) -> bool;
     fn merged_and_clean(&self, row: &StoredRow) -> Result<bool, String>;
     fn own_ignored(&self, row: &StoredRow) -> Option<String>;
+    /// Why somebody still holds the folder, read right before it goes.
+    fn held_now(&self, row: &StoredRow) -> Option<String>;
     fn on_kept(&mut self, id: &str, reason: &str);
     fn remove(&mut self, id: &str) -> Result<bool, String>;
     fn log(&self, message: &str);
@@ -206,7 +211,7 @@ pub fn remove_merged_foreign(rows: &[StoredRow], host: &mut dyn ForeignHost, now
                 return Ok(false);
             }
             // `git worktree remove` deletes ignored files without a word.
-            if let Some(own) = host.own_ignored(row) {
+            if let Some(own) = host.own_ignored(row).or_else(|| host.held_now(row)) {
                 host.on_kept(&row.id, &own);
                 host.log(&format!("[worktree-gc] worktree esterno {} tenuto: {own}", row.abs_path));
                 return Ok(false);

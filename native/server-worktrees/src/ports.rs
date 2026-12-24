@@ -10,7 +10,7 @@ use serde_json::Value;
 
 use crate::api::Worktree;
 use crate::branches::ProjectRow;
-use crate::cleanup::{BranchState, GcSettings, Mode, NewRow, OwnedRoots, TaskStatus};
+use crate::cleanup::{BranchState, FolderBranch, GcSettings, Mode, NewRow, OwnedRoots, ProcessRead, TaskStatus};
 
 /// Needed by [`crate::git`].
 pub trait GitPorts: Send + Sync {
@@ -106,6 +106,8 @@ pub trait LifecyclePorts: Send + Sync {
     /// `headStatusOfCheckout` of a detached checkout is `merged`.
     fn head_is_merged(&self, path: &Path, repo: &Path) -> bool;
     fn abandon_days(&self) -> f64;
+    /// `findOwnIgnoredFile`: the ignored files only the checkout has.
+    fn own_ignored(&self, path: &Path, repo: &Path) -> OwnIgnored;
 
     // branches
     /// A card of the board names this branch (`readBranchLives`).
@@ -176,7 +178,12 @@ pub enum NoteKind {
 pub trait CleanupPorts: Send + Sync {
     fn resolve_task(&self, worktree_id: &str) -> Result<Option<TaskRef>, String>;
     fn is_busy(&self, task_id: &str) -> bool;
-    fn live_inside(&self, wt: &GcWorktree) -> bool;
+    /// Who is in the folder, as of the pass's read.
+    fn live_inside(&self, wt: &GcWorktree) -> Option<String>;
+    /// The same question READ AGAIN right before the folder goes.
+    fn held_now(&self, wt: &GcWorktree) -> Option<String>;
+    /// The other local branch the folder sits on, with commits main lacks.
+    fn folder_branch(&self, wt: &GcWorktree) -> Option<FolderBranch>;
     fn foreign(&self, wt: &GcWorktree) -> bool;
     fn locked_by_others(&self, wt: &GcWorktree) -> bool;
     fn disk_present(&self, abs_path: &str) -> bool;
@@ -208,6 +215,10 @@ pub trait CleanupPorts: Send + Sync {
 
 // ---- what the cleanup asks of its neighbours in this crate ----
 
+/// Prefixes of the keep reasons that name a file.
+pub const OWN_FILE_REASON: &str = "file ignorato suo: ";
+pub const HIDDEN_FILE_REASON: &str = "file nascosto a git: ";
+
 /// `findOwnIgnoredFile` of `own-ignored-file.ts`.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -222,7 +233,7 @@ impl OwnIgnored {
     pub fn reason(&self) -> Option<String> {
         match self {
             OwnIgnored::None => None,
-            OwnIgnored::File(path) => Some(format!("file ignorato suo: {path}")),
+            OwnIgnored::File(path) => Some(format!("{OWN_FILE_REASON}{path}")),
             OwnIgnored::Unreadable => Some("file ignorati illeggibili: git non ha risposto".into()),
         }
     }
@@ -305,7 +316,10 @@ pub trait RunnerPorts: Send + Sync {
     /// Creates a `ready` row and answers its id.
     fn register_row(&self, row: &NewRow) -> Result<String, String>;
     fn names_of_project(&self, project_id: &str) -> Result<Vec<String>, String>;
-    fn delete_worktree(&self, id: &str, delete_branch: bool, include_foreign: bool) -> Result<bool, String>;
+    /// The manager asks `held_now` again inside its queue, where a removal can wait.
+    fn delete_worktree(&self, id: &str, delete_branch: bool, include_foreign: bool, held_now: &dyn Fn() -> Option<String>) -> Result<bool, String>;
+    /// Where every process of the machine works.
+    fn read_processes(&self) -> ProcessRead;
     fn is_materialising(&self, id: &str) -> bool;
     fn roots(&self) -> Option<OwnedRoots>;
     fn external_active(&self, path: &str) -> bool;
@@ -335,6 +349,8 @@ pub trait RunnerPorts: Send + Sync {
 
 /// Needed by the reaper of finished sessions.
 pub trait SessionPorts: Send + Sync {
+    /// The cleanup only lists: nothing is removed and no process is stopped.
+    fn list_only(&self) -> bool;
     fn chat_active(&self, session_key: &str) -> bool;
     /// `beginArchivedWorktreeRemoval`: stamps the checkout ref before the folder goes.
     fn begin_removal(&self, row_id: &str, checkout_ref: &str) -> Result<(), String>;

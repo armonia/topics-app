@@ -239,22 +239,28 @@ fn each_doubt_alone_keeps_a_folder_out_of_quarantine() {
 
 struct Live(Vec<String>);
 impl LiveInside for Live {
-    fn now(&self, path: &str) -> bool {
-        self.0.iter().any(|p| Path::new(p) == Path::new(path))
+    fn seen(&self, path: &str) -> Option<String> {
+        self.0.iter().any(|p| Path::new(p) == Path::new(path)).then(|| "a live session is inside".into())
     }
-    fn burst(&self) -> Box<dyn Fn(&str) -> bool + '_> {
-        Box::new(|path| self.now(path))
+    fn held_now(&self, path: &str) -> Option<String> {
+        self.seen(path)
+    }
+    fn burst(&self) -> Box<dyn Fn(&str) -> Option<String> + '_> {
+        Box::new(|path| self.seen(path))
     }
 }
 
 /// Somebody walks in between the scan and the move.
 struct LateLive;
 impl LiveInside for LateLive {
-    fn now(&self, _: &str) -> bool {
-        true
+    fn seen(&self, _: &str) -> Option<String> {
+        None
     }
-    fn burst(&self) -> Box<dyn Fn(&str) -> bool + '_> {
-        Box::new(|_| false)
+    fn held_now(&self, _: &str) -> Option<String> {
+        Some("processo nella cartella: sh".into())
+    }
+    fn burst(&self) -> Box<dyn Fn(&str) -> Option<String> + '_> {
+        Box::new(|_| None)
     }
 }
 
@@ -586,6 +592,97 @@ fn each_protection_alone_keeps_a_foreign_worktree() {
     assert_eq!(removed(&b, json!({}), json!({})), (Some(0), 0), "commits on a detached HEAD");
 }
 
+// ---- list only, holders, what only the folder has ----
+
+fn listing_settings() -> Value {
+    json!({ "settings": { "abandonDays": 7, "gcForeign": "merged", "maxPerProject": 0, "quarantineDays": 7, "listOnly": true } })
+}
+
+#[test]
+fn a_list_only_pass_says_what_would_go_and_removes_nothing() {
+    let b = Bench::new();
+    let folder = ghost(&b);
+    let host = Arc::new(scripted(&b, listing_settings()));
+    let runner = GcRunner::new(host.clone(), Arc::new(stand_in(done_task())), b.db());
+    let summary = runner.run_worktree_gc().expect("a pass");
+    assert!(summary.list_only);
+    assert_eq!((summary.sweep.reaped, summary.sweep.freed, runner.enforce_cap(None)), (0, 0, 0));
+    assert!(summary.sweep.kept_reasons.iter().any(|(r, _)| r == "solo elenco: si toglierebbe"), "{summary:?}");
+    let acts = host.taken();
+    assert!(deletes(&acts).is_empty(), "{acts:?}");
+    assert!(acts.iter().any(|a| a.contains("list only, would go")), "{acts:?}");
+    assert!(folder.exists() && b.wt.exists());
+}
+
+#[test]
+fn a_process_an_open_chat_or_an_unreadable_list_keeps_the_worktree() {
+    let cases = [
+        ("a process of the machine", "processo nella cartella: python3"),
+        ("an open chat", "chat non archiviata sulla cartella"),
+        ("processes nobody can read", "processi non leggibili (Windows): nel dubbio resta"),
+    ];
+    for (name, reason) in cases {
+        let b = Bench::new();
+        let host = match name {
+            "a process of the machine" => json!({ "processes": [["python3", text(&b.wt.join("src"))]] }),
+            "an open chat" => {
+                b.sql(&format!("INSERT INTO topics (id, project_path, archived) VALUES ('c', '{}', 0)", b.listed()));
+                json!({})
+            }
+            _ => json!({ "processesUnread": "Windows" }),
+        };
+        let (summary, acts) = collect(&b, host, done_task());
+        assert!(deletes(&acts).is_empty(), "{name}: {acts:?}");
+        assert_eq!(summary.sweep.kept_reasons, vec![(reason.to_owned(), 1)], "{name}");
+    }
+}
+
+#[test]
+fn another_branch_with_work_is_pinned_before_the_folder_goes() {
+    let b = Bench::new();
+    sh(&b.wt, &["checkout", "-q", "-b", "other"]);
+    commit(&b.wt, "elsewhere.txt");
+    let tip = sh(&b.wt, &["rev-parse", "HEAD"]);
+    let (summary, acts) = collect(&b, json!({}), done_task());
+    assert_eq!((summary.sweep.archived, summary.sweep.freed), (1, 1), "{summary:?}");
+    assert_eq!(deletes(&acts), ["delete w branch=false foreign=false"]);
+    assert!(!sh(&b.repo, &["for-each-ref", "--points-at", &tip, "refs/topics/archive/custody"]).is_empty());
+}
+
+#[test]
+fn commits_only_the_folder_reaches_are_put_under_one_ref_once() {
+    let b = Bench::new();
+    sh(&b.wt, &["checkout", "-q", "--detach"]);
+    commit(&b.wt, "alone.txt");
+    let lost = sh(&b.wt, &["rev-parse", "HEAD"]);
+    sh(&b.wt, &["checkout", "-q", "work"]);
+    let refs = || sh(&b.repo, &["for-each-ref", "--format=%(refname)", "refs/topics/archive/salvage"]);
+    assert_eq!(salvage_folder("w", &b.wt, &b.repo), None);
+    let written = refs();
+    assert!(written.starts_with("refs/topics/archive/salvage/w/"), "{written}");
+    sh(&b.repo, &["merge-base", "--is-ancestor", &lost, &written]);
+    assert_eq!(salvage_folder("w", &b.wt, &b.repo), None);
+    assert_eq!(refs(), written, "asked twice it writes once");
+}
+
+#[test]
+fn a_file_hidden_from_git_keeps_the_folder() {
+    let b = Bench::new();
+    sh(&b.wt, &["update-index", "--skip-worktree", "a.txt"]);
+    write(b.wt.join("a.txt"), "local only");
+    assert_eq!(hidden_file_reason(&b.wt).as_deref(), Some("file nascosto a git: a.txt"));
+    let (summary, acts) = collect(&b, json!({}), done_task());
+    assert!(deletes(&acts).is_empty(), "{acts:?}");
+    assert_eq!(summary.sweep.kept_reasons, vec![("file nascosto a git: a.txt".to_owned(), 1)]);
+}
+
+#[test]
+fn an_idle_round_that_only_lists_counts_and_keeps_the_folder() {
+    let b = Bench::new();
+    let report = sweep_after(&b, &Night::default(), 30, |o| o.list_only = &|| true);
+    assert!(!report.apply && report.removed.count == 1 && b.wt.exists(), "{report:?}");
+}
+
 // ---- the cap ----
 
 #[test]
@@ -656,6 +753,7 @@ fn sweep_after(b: &Bench, host: &Night, days: i64, change: impl FnOnce(&mut Swee
         apply: true,
         open_paths: Some(vec![]),
         unlock_topics_locks: false,
+        list_only: &|| false,
         env: &env,
         switch_dir: Some(b.dir.path().to_path_buf()),
     };
@@ -772,11 +870,15 @@ fn the_card_of_a_worktree_is_found_by_row_and_by_branch() {
 
 #[derive(Default)]
 struct Sessions {
+    list_only: bool,
     active: Vec<String>,
     acts: Mutex<Vec<String>>,
 }
 
 impl SessionPorts for Sessions {
+    fn list_only(&self) -> bool {
+        self.list_only
+    }
     fn chat_active(&self, key: &str) -> bool {
         self.active.iter().any(|k| k == key)
     }
@@ -891,6 +993,9 @@ fn each_protection_alone_keeps_the_worktree_of_a_session() {
     let s = Session::new();
     write(s.b.dir.path().join("disabled"), "");
     s.kept("switched off", "off");
+    let mut s = Session::new();
+    s.host.list_only = true;
+    s.kept("the cleanup only lists", "list-only");
 }
 
 #[test]

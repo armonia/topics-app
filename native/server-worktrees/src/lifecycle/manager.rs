@@ -18,7 +18,7 @@ use super::ready::{copy_worktree_includes, read_worktree_project_config, run_wor
 use super::{generate_worktree_name, is_valid_worktree_name, NewWorktree, WorktreeError, WorktreePatch, WorktreeStore};
 use crate::api::{git, run_git, GitResult, Worktree, LONG};
 use crate::branches::{guard_branch_delete, worktree_has_uncommitted, BranchCustody};
-use crate::cleanup::Mode;
+use crate::cleanup::{salvage_row, Mode};
 use crate::ports::LifecyclePorts;
 
 type Result<T> = std::result::Result<T, WorktreeError>;
@@ -444,6 +444,31 @@ impl WorktreeManager {
     /// Folder, then branch, then row. `false`: there was nothing to delete, or
     /// the checkout is archived. The caller broadcasts.
     pub fn delete(&self, id: &str, options: DeleteWorktree) -> Result<bool> {
+        self.delete_unless_held(id, options, &|| None)
+    }
+
+    /// Asked before the processes inside are stopped and right before the folder
+    /// goes. `repo`: this removal takes the folder.
+    fn still_held(&self, row: &Worktree, repo: Option<&Path>, discard: bool, held_now: &dyn Fn() -> Option<String>) -> Result<bool> {
+        let folder = Path::new(&row.abs_path);
+        if !folder.exists() {
+            return Ok(false);
+        }
+        if let Some(why) = held_now() {
+            self.log(&format!("{} stays: {why}", row.abs_path));
+            return Ok(true);
+        }
+        // Here and not in the callers: a new road to `delete` cannot forget it.
+        let Some(repo) = repo.filter(|_| !discard) else { return Ok(false) };
+        let own = || self.ports.own_ignored(folder, repo).reason();
+        match salvage_row(&row.id, folder, repo, own) {
+            Some(unsaved) => Err(WorktreeError::operation(format!("{unsaved} ({})", row.abs_path), unsaved)),
+            None => Ok(false),
+        }
+    }
+
+    /// `delete`, asking `held_now` for a reason to keep the folder after all.
+    pub fn delete_unless_held(&self, id: &str, options: DeleteWorktree, held_now: &dyn Fn() -> Option<String>) -> Result<bool> {
         let Some(row) = self.store.get(id)? else { return Ok(false) };
         let project = self.ports.project(&row.project_id);
         let repo = project.as_ref().map(|p| Path::new(&p.path));
@@ -454,7 +479,11 @@ impl WorktreeManager {
             return Ok(false);
         }
         let roots = self.ports.owned_roots(&self.store.list(None, None)?);
-        let Some(root) = roots.iter().find(|root| paths::is_inside(folder, root)) else {
+        let ours = roots.iter().find(|root| paths::is_inside(folder, root));
+        if self.still_held(&row, repo.filter(|_| ours.is_some() || options.include_foreign), options.discard, held_now)? {
+            return Ok(false);
+        }
+        let Some(root) = ours else {
             // Not ours: the folder and its branch belong to whoever made them.
             if let Some(repo) = repo.filter(|_| options.include_foreign && folder.exists()) {
                 must(repo, &["worktree", "remove", &row.abs_path])?;
@@ -469,7 +498,9 @@ impl WorktreeManager {
                 ));
             }
             if folder.exists() {
-                self.remove_checkout(repo, &row, options.discard)?;
+                if !self.remove_checkout(repo, &row, options.discard, held_now)? {
+                    return Ok(false);
+                }
             } else if let Err(error) = must(repo, &["worktree", "prune"]) {
                 // Without the prune git still holds the branch of a folder deleted by hand.
                 self.log(&format!("git worktree prune failed for {}: {}", repo.display(), error.detail()));
@@ -485,7 +516,7 @@ impl WorktreeManager {
         Ok(removed)
     }
 
-    fn remove_checkout(&self, repo: &Path, row: &Worktree, discard: bool) -> Result<()> {
+    fn remove_checkout(&self, repo: &Path, row: &Worktree, discard: bool, held_now: &dyn Fn() -> Option<String>) -> Result<bool> {
         let path = row.abs_path.as_str();
         let folder = Path::new(path);
         let branch = row.branch_name.as_deref().filter(|_| row.mode == "branch");
@@ -502,7 +533,10 @@ impl WorktreeManager {
             self.log(&format!("archive script {{ worktree: {}, status: {:?}, output: {} }}", row.id, ran.status, ran.output.join(" | ")));
         }
         self.evict_owned_scripts(folder);
-        let Err(error) = must(repo, &["worktree", "remove", path, "--force"]) else { return Ok(()) };
+        if self.still_held(row, Some(repo), discard, held_now)? {
+            return Ok(false);
+        }
+        let Err(error) = must(repo, &["worktree", "remove", path, "--force"]) else { return Ok(true) };
         let cause = error.detail();
         self.log(&format!("git worktree remove failed for {path}: {cause}"));
         if removal_means_alive(None, &cause, cfg!(windows)) {
@@ -512,7 +546,7 @@ impl WorktreeManager {
         if cause.to_lowercase().contains("locked working tree") {
             return Err(WorktreeError::operation(format!("worktree is locked by someone else: {path}"), cause));
         }
-        self.remove_folder_ourselves(repo, path, &cause)
+        self.remove_folder_ourselves(repo, path, &cause).map(|()| true)
     }
 
     /// Commits that are only here get a custody ref first; a doubt keeps the branch.
