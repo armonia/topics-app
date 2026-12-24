@@ -67,12 +67,7 @@ pub fn live_work_rows(_input: &Value, _now_ms: i64, _ttl_ms: i64) -> Vec<Value> 
 
 // ---- housekeeping ----
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct TrashResult(pub Value);
-
-pub fn move_to_trash(_path: &Path, _system: bool) -> Result<TrashResult, String> {
-    todo!()
-}
+pub use crate::housekeeping::trash::{move_to_trash, TrashResult};
 
 // ---- plan, views, panes ----
 
