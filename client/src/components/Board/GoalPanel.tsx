@@ -21,12 +21,13 @@ import type { GoalActions } from './useGoals';
 // A long waiting list would push the groups out of sight: the rest is one click away.
 const WAITING_PREVIEW = 5;
 const DRAG_TYPE = 'application/x-topics-goal-card';
-const ICON_BUTTON = 'grid h-7 w-7 shrink-0 place-items-center rounded text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-40 coarse:h-11 coarse:w-11';
+const GROUP_DRAG_TYPE = 'application/x-topics-goal-group';
+const ICON_BUTTON = 'grid h-7 w-7 shrink-0 place-items-center rounded-sm text-app-text-secondary hover:bg-app-hover disabled:opacity-40 coarse:h-11 coarse:w-11';
 // Row actions show on hover and focus; a touch screen has neither, so there they always show.
-const ROW_ACTIONS = 'flex shrink-0 items-center opacity-0 focus-within:opacity-100 group-hover:opacity-100 coarse:opacity-100';
-const INPUT = 'min-w-0 flex-1 rounded-md border border-app-border bg-surface px-2.5 py-1.5 text-body-lg leading-5 text-app-text coarse:min-h-11';
-const PRIMARY = 'shrink-0 rounded-md bg-sky-700 px-3 py-1.5 text-compact font-medium text-white hover:bg-sky-800 disabled:opacity-50 coarse:min-h-11';
-const QUIET = 'rounded-md px-2 py-1.5 text-compact text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/10 coarse:min-h-11';
+const ROW_ACTIONS = 'hidden shrink-0 items-center group-focus-within:flex group-hover:flex coarse:flex';
+const INPUT = 'min-w-0 flex-1 rounded-sm border border-app-border bg-surface px-2.5 py-1.5 text-body-lg leading-5 text-app-text coarse:min-h-11';
+const PRIMARY = 'shrink-0 rounded-sm bg-sky-700 px-3 py-1.5 text-compact font-medium text-white hover:bg-sky-800 disabled:opacity-50 coarse:min-h-11';
+const QUIET = 'rounded-sm px-2 py-1.5 text-compact text-app-text-secondary hover:bg-app-hover coarse:min-h-11';
 const SHEET = 'pane-frost pane-sheet outline-none flex flex-col border-app-border absolute inset-0 z-40 w-full pb-[var(--mobile-band-own-h,0px)] lg:relative lg:inset-auto lg:z-auto lg:w-96 lg:max-w-[75%] lg:shrink-0 lg:border-l';
 
 function Sheet({ label, hidden, onClose, children }: { label: string; hidden?: boolean; onClose: () => void; children: ReactNode }) {
@@ -77,11 +78,11 @@ function PickMenu<T>({ label, icon, items, itemLabel, onPick }: {
   const anchor = useRef<HTMLButtonElement>(null);
   return <>
     <button ref={anchor} type="button" className={ICON_BUTTON} aria-label={label} title={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)}>{icon}</button>
-    <Menu open={open} anchorRef={anchor} onClose={() => setOpen(false)} align="right" minWidth={240} maxWidth={360} ariaLabel={label}>
+    <Menu open={open} anchorRef={anchor} onClose={() => setOpen(false)} align="right" minWidth={288} maxWidth={288} ariaLabel={label}>
       <div className="max-h-72 overflow-y-auto py-1">
         {items.length === 0 && <p className="px-3 py-1.5 text-compact text-app-text-secondary">{tr('board.goal.nothingToPick')}</p>}
         {items.map((item, i) => (
-          <button key={i} type="button" role="menuitem" className="block w-full break-words px-3 py-1.5 text-left text-compact text-app-text hover:bg-black/5 dark:hover:bg-white/10 coarse:min-h-11" onClick={() => { setOpen(false); onPick(item); }}>{itemLabel(item)}</button>
+          <button key={i} type="button" role="menuitem" className="block w-full break-words px-3 py-1.5 text-left text-compact text-app-text hover:bg-app-hover coarse:min-h-11" onClick={() => { setOpen(false); onPick(item); }}>{itemLabel(item)}</button>
         ))}
       </div>
     </Menu>
@@ -194,7 +195,7 @@ export function GoalPanel({ goal, forecast, tree, actions, hidden, onClose, onOp
     <li
       key={card.id} data-testid="goal-row" data-task-id={card.id}
       draggable={!!group} onDragStart={(e) => e.dataTransfer.setData(DRAG_TYPE, card.id)}
-      className="group flex items-start gap-1 rounded-md hover:bg-black/5 dark:hover:bg-white/5"
+      className="group flex items-start gap-1 rounded-sm hover:bg-app-hover"
     >
       <button type="button" className="flex min-w-0 flex-1 items-start gap-2 px-2 py-1.5 text-left coarse:min-h-11" onClick={() => onOpenTask(card.id)}>
         <StatusIcon status={card.status} className="mt-0.5 h-3.5 w-3.5 shrink-0" />
@@ -277,16 +278,26 @@ export function GoalPanel({ goal, forecast, tree, actions, hidden, onClose, onOp
               return (
                 <li
                   key={group.milestoneId} data-testid="goal-group"
-                  className={`rounded-md border ${dropOn === group.milestoneId ? 'border-sky-500' : 'border-app-border'}`}
-                  onDragOver={(e) => { if (e.dataTransfer.types.includes(DRAG_TYPE)) { e.preventDefault(); setDropOn(group.milestoneId); } }}
+                  className={`rounded-sm border ${dropOn === group.milestoneId ? 'border-sky-500' : 'border-app-border'}`}
+                  onDragOver={(e) => { if (e.dataTransfer.types.includes(DRAG_TYPE) || e.dataTransfer.types.includes(GROUP_DRAG_TYPE)) { e.preventDefault(); setDropOn(group.milestoneId); } }}
                   onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropOn(null); }}
                   onDrop={(e) => {
                     const id = e.dataTransfer.getData(DRAG_TYPE);
                     setDropOn(null);
+                    const moved = goal.groups.find((g) => g.milestoneId === e.dataTransfer.getData(GROUP_DRAG_TYPE));
+                    if (moved && moved !== group) {
+                      e.preventDefault();
+                      const order = goal.groups.filter((g) => g !== moved);
+                      order.splice(index, 0, moved);
+                      void run(actions.reorderAreas(order));
+                    }
                     if (id && !group.cards.some((c) => c.id === id)) { e.preventDefault(); void run(actions.link(id, group.milestoneId)); }
                   }}
                 >
-                  <div className="group flex items-center gap-1 pr-1">
+                  <div
+                    className="group flex items-center gap-1 pr-1" draggable={goal.groups.length > 1}
+                    onDragStart={(e) => e.dataTransfer.setData(GROUP_DRAG_TYPE, group.milestoneId)}
+                  >
                     <button type="button" aria-expanded={expanded} onClick={() => toggle(group.milestoneId)} className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5 text-left coarse:min-h-11">
                       <ChevronRight className={`h-3.5 w-3.5 shrink-0 text-app-text-secondary ${expanded ? 'rotate-90' : ''}`} aria-hidden="true" />
                       <span className="min-w-0 flex-1 break-words text-body-lg text-app-text">{group.areaName}</span>
@@ -301,7 +312,6 @@ export function GoalPanel({ goal, forecast, tree, actions, hidden, onClose, onOp
                           <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
                         </button>
                       </>}
-                    </span>
                     <PickMenu
                       label={tr('board.goal.addCard')} icon={<Plus className="h-3.5 w-3.5" aria-hidden="true" />}
                       items={loose} itemLabel={(c) => c.text}
@@ -315,6 +325,7 @@ export function GoalPanel({ goal, forecast, tree, actions, hidden, onClose, onOp
                         }}
                       ><Trash2 className="h-3.5 w-3.5" aria-hidden="true" /></button>
                     )}
+                    </span>
                   </div>
                   {expanded && (
                     <ul className="border-t border-app-border p-1">

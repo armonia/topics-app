@@ -3,8 +3,8 @@ import { Layers, Target } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { TOOLBAR_CONTROL_H, TOOLBAR_ICON_W } from './constants';
 
-const BUTTON = `grid ${TOOLBAR_CONTROL_H} ${TOOLBAR_ICON_W} shrink-0 place-items-center rounded`;
-const IDLE = 'text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/5';
+const BUTTON = `grid ${TOOLBAR_CONTROL_H} ${TOOLBAR_ICON_W} shrink-0 place-items-center rounded-sm`;
+const IDLE = 'text-app-text-secondary hover:bg-app-hover';
 
 export function GoalToolbar({ hasGoals, gathering, onGathering, onNew }: {
   hasGoals: boolean; gathering: boolean; onGathering: (next: boolean) => void; onNew: () => void;

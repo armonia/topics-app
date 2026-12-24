@@ -9,6 +9,15 @@ import { req, type BoardTask } from '../../lib/board';
 import { goalsFromPlan, type Goal, type GoalForecast } from './goals';
 
 const REREAD_MS = 600;
+const CACHE = 'topics.board.goals';
+type Cached = { tree: PlanTree | null; forecasts: [string, GoalForecast | null][] };
+const recall = (key: string): Cached => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(key) ?? '') as Cached;
+    if (Array.isArray(saved.tree?.projects)) return saved;
+  } catch { /* nothing saved yet */ }
+  return { tree: null, forecasts: [] };
+};
 const post = (body: unknown) => ({ method: 'POST', body: JSON.stringify(body) });
 const patch = (body: unknown) => ({ method: 'PATCH', body: JSON.stringify(body) });
 
@@ -18,8 +27,10 @@ export function useGoals({ projectId, tasksById, onMessage }: {
   tasksById: ReadonlyMap<string, BoardTask>;
   onMessage?: (handler: (msg: unknown) => void) => (() => void) | void;
 }) {
-  const [tree, setTree] = useState<PlanTree | null>(null);
-  const [forecasts, setForecasts] = useState<ReadonlyMap<string, GoalForecast | null>>(new Map());
+  const cacheKey = `${CACHE}:${projectId ?? 'all'}`;
+  const [first] = useState(() => recall(cacheKey));
+  const [tree, setTree] = useState<PlanTree | null>(first.tree);
+  const [forecasts, setForecasts] = useState<ReadonlyMap<string, GoalForecast | null>>(() => new Map(first.forecasts));
   const [loadFailed, setLoadFailed] = useState(false);
   const round = useRef(0);
 
@@ -59,6 +70,10 @@ export function useGoals({ projectId, tasksById, onMessage }: {
   }, []);
 
   useEffect(() => { void reload(); }, [reload]);
+  useEffect(() => {
+    if (!tree) return;
+    try { localStorage.setItem(cacheKey, JSON.stringify({ tree, forecasts: [...forecasts] })); } catch { /* full or private: the next load reads the server */ }
+  }, [cacheKey, tree, forecasts]);
   useEffect(() => { if (asked) void readForecasts(); }, [asked, readForecasts]);
 
   useEffect(() => {
@@ -101,6 +116,13 @@ export function useGoals({ projectId, tasksById, onMessage }: {
       swapAreas: (a: { areaId: string; areaPosition: number }, b: { areaId: string; areaPosition: number }) => write(async () => {
         await req(`/plan/areas/${a.areaId}`, patch({ position: b.areaPosition }));
         await req(`/plan/areas/${b.areaId}`, patch({ position: a.areaPosition }));
+      }),
+      // The same positions, dealt out again in the new order.
+      reorderAreas: (order: { areaId: string; areaPosition: number }[]) => write(async () => {
+        const positions = order.map((g) => g.areaPosition).sort((a, b) => a - b);
+        for (const [i, g] of order.entries()) {
+          if (g.areaPosition !== positions[i]) await req(`/plan/areas/${g.areaId}`, patch({ position: positions[i] }));
+        }
       }),
       link: (taskId: string, milestoneId: string) => write(() => req(`/plan/links/${taskId}`, { method: 'PUT', body: JSON.stringify({ milestoneId }) })),
       unlink: (taskId: string) => write(() => req(`/plan/links/${taskId}`, { method: 'DELETE' })),
