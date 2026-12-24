@@ -13,7 +13,6 @@ import { boardAccountFor } from '../../../lib/accountInsights';
 import { quotaLines, type QuotaLine } from '../../../lib/quotaLines';
 import { weekForecast } from '../../../lib/weekForecast';
 import { modelDisplayLabel } from '../../../lib/modelLabel';
-import { FOCUS_RING } from '../../../ui/shell/pressable';
 import type { PlanUsage } from '../../../../../shared/provider-hold';
 import { ClaudeCard } from '../../Accounts/ClaudeAccountCard';
 import { LoginCard } from '../../Accounts/AccountInsights';
@@ -29,13 +28,15 @@ import { CodexIcon } from '../../Shared/CodexIcon';
 import { contextWindowFor, formatContextWindow } from '../../../../../shared/context-window';
 import { buildModelCatalog, signInCommand, type CatalogRow } from '../../Shared/ModelSelector/useModelCatalog';
 import { QuotaBar } from '../../Shared/QuotaBar';
+import { CLAUDE_INK } from '../../Shared/brandInk';
+import { PressArea } from '../../../ui/primitives/Bare';
 
 type Providers = ReturnType<typeof useProvidersState>;
 type Accounts = ReturnType<typeof useAccountQuotas>;
 
 /** One set of columns for the heading and for every row, so the bars line up down the whole list. */
-const COLUMNS = '@3xl:grid @3xl:grid-cols-[10rem_minmax(0,1fr)_1rem] @3xl:items-center @3xl:gap-x-4';
-const LINE = 'grid grid-cols-2 items-center gap-x-4 gap-y-1 @3xl:grid-cols-[9.5rem_minmax(0,1fr)_minmax(0,1fr)_9rem]';
+const COLUMNS = '@3xl:grid @3xl:grid-cols-[--spacing(40)_minmax(0,1fr)_--spacing(4)] @3xl:items-center @3xl:gap-x-4';
+const LINE = 'grid grid-cols-2 items-center gap-x-4 gap-y-1 @3xl:grid-cols-[--spacing(38)_minmax(0,1fr)_minmax(0,1fr)_--spacing(36)]';
 
 const DOT = { ok: 'bg-emerald-500', warn: 'bg-amber-500', bad: 'bg-red-500', quiet: 'bg-app-text-tertiary' } as const;
 const STATUS_TONE = { ready: 'ok', loading: 'quiet', error: 'bad', unavailable: 'warn' } as const satisfies Record<ProviderCard['status'], keyof typeof DOT>;
@@ -45,7 +46,7 @@ function Mark({ card }: { card: ProviderCard }) {
   const Icon = Generic[card.kind];
   return (
     <span className="flex h-8 w-8 flex-none items-center justify-center rounded-lg border border-app-border bg-surface text-app-text">
-      {card.name === 'claude-code' || card.name === 'claude' ? <ClaudeIcon size={16} className="text-[#d97757]" />
+      {card.name === 'claude-code' || card.name === 'claude' ? <ClaudeIcon size={16} className={CLAUDE_INK} />
         : card.name === 'codex' ? <CodexIcon size={16} />
           : <Icon size={15} aria-hidden="true" />}
     </span>
@@ -90,10 +91,10 @@ export function ProviderRows({ providers, accounts, plan, now, onSignIn }: {
         const panel = `settings-provider-${card.name}`;
         return (
           <div key={card.name} data-testid="settings-provider" data-provider={card.name} data-open={isOpen}>
-            <button
-              type="button" aria-expanded={isOpen} aria-controls={isOpen ? panel : undefined} onClick={() => toggle(card.name)}
+            <PressArea
+              aria-expanded={isOpen} aria-controls={isOpen ? panel : undefined} onClick={() => toggle(card.name)}
               aria-label={tr(isOpen ? 'settingsPage.agents.close' : 'settingsPage.agents.open', { name: card.label })}
-              className={`relative block w-full px-3.5 py-2.5 text-left transition-colors hover:bg-app-hover ${FOCUS_RING} ${COLUMNS}`}
+              className={`relative block w-full px-3.5 py-2.5 text-left transition-colors hover:bg-app-hover ${COLUMNS}`}
             >
               <span className="flex min-w-0 items-center gap-2.5 pr-6 @3xl:pr-0">
                 <Mark card={card} />
@@ -122,7 +123,7 @@ export function ProviderRows({ providers, accounts, plan, now, onSignIn }: {
               {isOpen
                 ? <ChevronDown size={15} aria-hidden="true" className="absolute right-3.5 top-4.5 text-app-text-muted @3xl:static" />
                 : <ChevronRight size={15} aria-hidden="true" className="absolute right-3.5 top-4.5 text-app-text-muted @3xl:static" />}
-            </button>
+            </PressArea>
             {isOpen && (
               <div id={panel} role="region" aria-label={card.label} className="@container flex flex-col gap-4 border-t border-app-border bg-app-inset px-3.5 py-3.5">
                 <AccountCards provider={card.name} accounts={accounts} />
@@ -199,9 +200,9 @@ function Models({ provider, providers }: { provider: string; providers: Provider
         ))}
         {past.length > 0 && !older && (
           <li>
-            <button type="button" onClick={() => setOlder(true)} className={`flex min-h-9 w-full items-center px-3 text-left text-compact text-app-text-secondary hover:text-app-text coarse:min-h-11 ${FOCUS_RING}`}>
+            <PressArea onClick={() => setOlder(true)} className={`flex min-h-9 w-full items-center px-3 text-left text-compact text-app-text-secondary hover:text-app-text coarse:min-h-11`}>
               {tr('settingsPage.agents.models.older', { n: past.length })}
-            </button>
+            </PressArea>
           </li>
         )}
       </ul>

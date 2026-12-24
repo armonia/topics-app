@@ -12,6 +12,7 @@ import { Changed } from './Changed';
 import { SettingSpot } from './SettingSpot';
 import { useSettingsPageState } from './settingsPageContext';
 import { usePreviewRows, usePreviewWords, useThemeOnScreen } from './usePreview';
+import { PREVIEW_CLOSE } from '../../ui/settings/previewLook';
 
 type Flag = 'showBoardRow' | 'showLiveTerminals' | 'closeArchives' | 'pinnedClosable';
 
@@ -80,7 +81,7 @@ export function SidebarSettings() {
         role="img" aria-label={tr('settingsPage.columnPreview')} data-testid="settings-column-preview"
         className="order-1 h-80 overflow-hidden rounded-lg bg-black/10 px-5 pt-5 @3xl:sticky @3xl:top-4 @3xl:order-2 @3xl:h-140 dark:bg-black/30"
       >
-        <div aria-hidden="true" className="mx-auto h-full max-w-66 overflow-hidden rounded-t-lg shadow-lg" style={{ fontSize: '10px' }}>
+        <div aria-hidden="true" className="mx-auto h-full max-w-66 overflow-hidden rounded-t-lg shadow-lg" style={{ fontSize: PREVIEW_CLOSE }}>
           <PreviewColumn theme={theme} rows={tabs === 'top' ? rows.filter((r) => r.kind === 'project' || r.closed || r.kind === 'archived') : rows} words={words} board={settings.showBoardRow} width="100%" />
         </div>
       </div>

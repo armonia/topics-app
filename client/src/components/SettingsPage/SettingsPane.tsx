@@ -16,12 +16,12 @@ import SETTINGS_IT from '../../lib/i18n-settings-page-it';
 import SETTINGS_EN from '../../lib/i18n-settings-page-en';
 import { shortcut } from '../../lib/shortcutLabel';
 import { registerFindFallback, useFindPaneId } from '../../state/findRegistry';
-import { FOCUS_RING } from '../../ui/shell/pressable';
 import { PageRowsContext } from '../Shared/rowLook';
 import { AppearanceSettings } from './AppearanceSettings';
 import { NotificationSettings } from './NotificationSettings';
 import { SidebarSettings } from './SidebarSettings';
 import { SETTINGS_SECTIONS, searchSettings, settingsPlaceFromHash, writeSettingsPlace, type SettingHit, type SettingsPlace, type SettingsSection } from './settingsNav';
+import { PressArea, SearchInput } from '../../ui/primitives/Bare';
 
 addCatalogue('it', SETTINGS_IT);
 addCatalogue('en', SETTINGS_EN);
@@ -74,7 +74,7 @@ export function SettingsPane() {
 
   const setting = place?.setting ?? null;
   useEffect(() => {
-    if (!setting) { setLit(null); return; }
+    if (!setting) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     // The row can arrive after the page (a lazy section, an answer from the
     // server): wait for it instead of missing it.
@@ -131,13 +131,12 @@ export function SettingsPane() {
   const search = (
     <label className="flex h-8.5 items-center gap-2 rounded-lg border border-app-border bg-app-inset px-2.5 text-app-text-secondary focus-within:ring-2 focus-within:ring-primary/60 coarse:h-11">
       <Search size={14} aria-hidden="true" className="flex-none" />
-      <input
-        ref={searchField} type="search" value={query} data-testid="settings-search"
-        role="combobox" aria-expanded={!!query.trim()} aria-controls="settings-search-results" aria-autocomplete="list"
+      <SearchInput
+        ref={searchField} value={query} data-testid="settings-search"
+        aria-expanded={!!query.trim()} aria-controls="settings-search-results"
         aria-activedescendant={query.trim() && hits[cursor] ? `settings-hit-${hits[cursor].id}` : undefined}
         aria-label={tr('settingsPage.search')} placeholder={tr('settingsPage.search')}
         onChange={(e) => { setQuery(e.target.value); setCursor(0); }} onKeyDown={onSearchKey}
-        className="min-w-0 flex-1 bg-transparent text-prose text-app-text outline-none placeholder:text-app-text-placeholder coarse:text-title [&::-webkit-search-cancel-button]:hidden"
       />
       {!isMobile && !query && <kbd className="kbd" aria-hidden="true">{shortcut('F')}</kbd>}
     </label>
@@ -154,14 +153,14 @@ export function SettingsPane() {
             {SETTINGS_SECTIONS.map((s) => {
               const Icon = SECTION_ICON[s];
               return (
-                <button key={s} type="button" data-testid={`settings-nav-${s}`} onClick={() => go({ section: s, setting: null })} className={`flex min-h-14 w-full items-center gap-3 px-0.5 text-left ${FOCUS_RING}`}>
+                <PressArea key={s} data-testid={`settings-nav-${s}`} onClick={() => go({ section: s, setting: null })} className={`flex min-h-14 w-full items-center gap-3 px-0.5 text-left`}>
                   <Icon size={18} aria-hidden="true" className="flex-none text-app-text-secondary" />
                   <span className="min-w-0 flex-1">
                     <span className="block text-body-lg text-app-text">{tr(`settingsPage.section.${s}`)}</span>
                     <span className="block text-compact text-app-text-secondary">{tr(`settingsPage.sectionHint.${s}`)}</span>
                   </span>
                   <ChevronRight size={16} aria-hidden="true" className="flex-none text-app-text-muted" />
-                </button>
+                </PressArea>
               );
             })}
           </nav>
@@ -174,23 +173,23 @@ export function SettingsPane() {
   const shown = roomy ? NEIGHBORS.find((group) => group.includes(current)) ?? [current] : [current];
   return (
     <div ref={root} tabIndex={-1} data-testid="settings-pane" data-place={current} className="@container h-full overflow-hidden bg-surface outline-none">
-      <div className="flex h-full min-h-0 flex-col @min-[56rem]:flex-row">
+      <div className="flex h-full min-h-0 flex-col @4xl:flex-row">
         {!isMobile && (
-          <div className="flex-none px-5 pt-3 @min-[56rem]:w-58 @min-[56rem]:overflow-y-auto @min-[56rem]:border-r @min-[56rem]:border-app-border @min-[56rem]:px-2 @min-[56rem]:pb-3">
+          <div className="flex-none px-5 pt-3 @4xl:w-58 @4xl:overflow-y-auto @4xl:border-r @4xl:border-app-border @4xl:px-2 @4xl:pb-3">
             {search}
             {results ?? (
-              <nav aria-label={tr('settingsPage.index')} className="mt-2.5 flex gap-1 @min-[56rem]:flex-col @min-[56rem]:gap-0.5">
+              <nav aria-label={tr('settingsPage.index')} className="mt-2.5 flex gap-1 @4xl:flex-col @4xl:gap-0.5">
                 {SETTINGS_SECTIONS.map((s) => {
                   const Icon = SECTION_ICON[s];
                   const on = s === current;
                   return (
-                    <button
-                      key={s} type="button" data-testid={`settings-nav-${s}`} aria-current={on ? 'page' : undefined} onClick={() => go({ section: s, setting: null })}
-                      className={`flex min-h-8.5 min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-lg px-2.5 py-1.5 text-compact transition-colors @min-[56rem]:flex-none @min-[56rem]:flex-row @min-[56rem]:justify-start @min-[56rem]:gap-2.5 @min-[56rem]:py-0 @min-[56rem]:text-prose ${FOCUS_RING} ${on ? 'bg-app-hover font-medium text-app-text' : 'text-app-text hover:bg-app-hover'}`}
+                    <PressArea
+                      key={s} data-testid={`settings-nav-${s}`} aria-current={on ? 'page' : undefined} onClick={() => go({ section: s, setting: null })}
+                      className={`flex min-h-8.5 min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-lg px-2.5 py-1.5 text-compact transition-colors @4xl:flex-none @4xl:flex-row @4xl:justify-start @4xl:gap-2.5 @4xl:py-0 @4xl:text-prose ${on ? 'bg-app-hover font-medium text-app-text' : 'text-app-text hover:bg-app-hover'}`}
                     >
                       <Icon size={15} aria-hidden="true" className="flex-none text-app-text-secondary" />
                       <span className="max-w-full truncate">{tr(`settingsPage.section.${s}`)}</span>
-                    </button>
+                    </PressArea>
                   );
                 })}
               </nav>
@@ -200,16 +199,16 @@ export function SettingsPane() {
         <div data-testid="settings-body" className="min-h-0 min-w-0 flex-1 overflow-y-auto">
           <div className={shown.length > 1 ? 'grid min-h-full auto-cols-fr grid-flow-col divide-x divide-app-border' : 'mx-auto w-full max-w-250'}>
             {shown.map((s) => (
-              <section key={s} aria-label={tr(`settingsPage.section.${s}`)} data-testid={`settings-section-${s}`} className="@container mx-auto w-full min-w-0 px-4 pb-16 pt-4 md:px-5 @min-[56rem]:px-8 @min-[56rem]:pt-5.5">
+              <section key={s} aria-label={tr(`settingsPage.section.${s}`)} data-testid={`settings-section-${s}`} className="@container mx-auto w-full min-w-0 px-4 pb-16 pt-4 md:px-5 @4xl:px-8 @4xl:pt-5.5">
                 <div className="mb-4 flex items-center gap-1">
                   {isMobile && (
-                    <button type="button" data-testid="settings-back" aria-label={tr('settingsPage.back')} onClick={() => go(null)} className={`-ml-3 flex h-11 w-11 items-center justify-center rounded-lg text-app-text ${FOCUS_RING}`}>
+                    <PressArea data-testid="settings-back" aria-label={tr('settingsPage.back')} onClick={() => go(null)} className={`-ml-3 flex h-11 w-11 items-center justify-center rounded-lg text-app-text`}>
                       <ChevronLeft size={20} aria-hidden="true" />
-                    </button>
+                    </PressArea>
                   )}
                   <h1 className="text-title font-semibold text-app-text">{tr(`settingsPage.section.${s}`)}</h1>
                 </div>
-                <PageRowsContext.Provider value={{ lit }}>
+                <PageRowsContext.Provider value={{ lit: setting ? lit : null }}>
                   <div className="flex flex-col gap-7">
                     {s === 'appearance' && <AppearanceSettings />}
                     {s === 'sidebar' && <SidebarSettings />}
