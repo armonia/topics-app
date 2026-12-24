@@ -213,12 +213,13 @@ impl TopicsPorts for Ports<'_> {
     fn create_adopted_topic(&self, topic: &Value, session: &AdoptedSession, messages: &[Value]) -> Result<(), String> {
         let (topic, session) = (topic.clone(), session.clone());
         let messages: Vec<Map<String, Value>> = messages.iter().filter_map(|m| m.as_object().cloned()).collect();
+        let prompt = self.0.prompt().ok_or("not wired: server-prompt::PromptService")?;
         self.0
             .write(move |db| {
                 topic_rows::save_single_topic(db, &topic)?;
                 let transaction = db.unchecked_transaction()?;
                 bind_session(&transaction, &session)?;
-                let thread = topics_server_prompt::thread::Thread::new(&transaction, &Codec);
+                let thread = prompt.thread(&transaction);
                 if let Err(error) = thread.append_imported_messages(&session.session_key, &messages) {
                     transaction.rollback()?;
                     db.execute("DELETE FROM topics WHERE id = ?", [topic["id"].as_str().unwrap_or_default()])?;
@@ -372,8 +373,13 @@ impl TopicsPorts for Ports<'_> {
     }
 
     fn active_stream_keys(&self) -> Vec<String> {
-        self.0.not_wired("server-prompt::StreamRegistry");
-        Vec::new()
+        let Some(prompt) = self.0.prompt() else { return Vec::new() };
+        let keys: Vec<String> = self
+            .0
+            .read(|db| db.prepare("SELECT session_key FROM topics")?.query_map([], |r| r.get::<_, Option<String>>(0))?.filter_map(Result::transpose).collect())
+            .unwrap_or_default();
+        let streams = prompt.streams();
+        keys.into_iter().filter(|key| streams.is_streaming(key).is_some()).collect()
     }
     fn pending_input_since(&self, _topic: &Value) -> Option<i64> {
         None
@@ -393,7 +399,7 @@ impl TopicsPorts for Ports<'_> {
         sessions
     }
     fn command_services(&self) -> Value {
-        self.0.not_wired("server-terminals::command_services");
+        self.0.skipped("server-terminals::command_services");
         json!([])
     }
     fn is_side_question_topic(&self, id: &str) -> bool {
@@ -676,7 +682,7 @@ impl TopicsPorts for Ports<'_> {
         (501, Vec::new(), Vec::new())
     }
     fn can_start_chat_preview(&self) -> bool {
-        false
+        true
     }
     fn start_chat_preview(&self, _topic_id: &str) {
         self.0.not_wired("server-review::start_chat_preview");
