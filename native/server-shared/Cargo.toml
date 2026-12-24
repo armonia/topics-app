@@ -8,9 +8,12 @@ description = "The files the whole Topics server shares: data folders, safe writ
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["preserve_order"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 topics-server-core = { path = "../server-core" }
 topics-server-files = { path = "../server-files" }
+regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
+unicode-segmentation = "1"
+url = "2"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
