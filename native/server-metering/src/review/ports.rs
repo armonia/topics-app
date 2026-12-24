@@ -1,1 +1,114 @@
 //! What the review area needs from other parts of the server.
+
+use std::path::{Path, PathBuf};
+
+use serde_json::Value;
+
+use super::api::{InspectionReport, OutcomeRecord, ReplayComment, ScheduledReviewCard, SenseOptions, SenseVerdict, ThreadLine};
+
+/// Pure rules owned elsewhere: the automatic land (`auto-land.ts`), the
+/// workflow rules, the ask classes, the comment authors, the board's words and
+/// the model catalog.
+pub trait ReviewPolicy {
+    /// `personPlace`: why a person must look at this path, or `None`.
+    fn person_place(&self, path: &str, extra: &[Value]) -> Option<String>;
+    /// `sameCommit`.
+    fn same_commit(&self, a: Option<&str>, b: Option<&str>) -> bool;
+    /// `personSpokeSinceReview`.
+    fn person_spoke_since_review(&self, review_at: Option<&str>, thread: &[ReplayComment]) -> bool;
+    /// `asksOnlyApproval`.
+    fn asks_only_approval(&self, text: &str) -> bool;
+    /// `effectiveReviewerCovers`.
+    fn effective_reviewer_covers(&self, covers: &[String]) -> Vec<String>;
+    /// `PERSON_ASK_CLASSES`.
+    fn person_ask_classes(&self) -> Vec<String>;
+    /// `isThreadSpeech`.
+    fn is_thread_speech(&self, comment: &ReplayComment) -> bool;
+    /// `isPersonSpeech`.
+    fn is_person_speech(&self, comment: &ReplayComment) -> bool;
+    /// `commentAuthorLabel(author).kind`.
+    fn comment_author_kind(&self, author: &str) -> String;
+    /// `REAL_DATA_RULE`.
+    fn real_data_rule(&self) -> String;
+    /// `newestClaudeId(family)`.
+    fn newest_claude_id(&self, family: &str) -> String;
+}
+
+/// The doors of one review pass (`ScheduledReviewDeps`). The calls block: the
+/// integrator runs a pass off the async threads. An `Err` is what `String(e)`
+/// of the rejected promise reads in Bun.
+pub trait ReviewDoors {
+    /// `Ok(None)`: git could not say.
+    fn files(&mut self, card: &ScheduledReviewCard) -> Result<Option<Vec<String>>, String>;
+    fn person_paths(&mut self, project_id: &str) -> Vec<Value>;
+    fn inspect(&mut self, card: &ScheduledReviewCard, files: &[String]) -> Result<InspectionReport, String>;
+    fn false_main_claims(&mut self, card: &ScheduledReviewCard) -> Result<Option<Vec<String>>, String>;
+    fn on_main(&mut self, card: &ScheduledReviewCard) -> Result<Option<bool>, String>;
+    fn bounced_before(&mut self, card: &ScheduledReviewCard) -> Option<String>;
+    fn sense(&mut self, card: &ScheduledReviewCard, files: &[String], options: Option<&SenseOptions>) -> Result<SenseVerdict, String>;
+    fn covers(&mut self, _project_id: &str) -> Vec<String> {
+        Vec::new()
+    }
+    fn diff_chunks(&mut self, _card: &ScheduledReviewCard) -> Result<Option<u32>, String> {
+        Ok(None)
+    }
+    /// Whether there is a thread door at all.
+    fn reads_threads(&self) -> bool {
+        false
+    }
+    fn thread(&mut self, _card: &ScheduledReviewCard) -> Result<Option<Vec<ThreadLine>>, String> {
+        Ok(None)
+    }
+    fn record(&mut self, _entry: OutcomeRecord) -> Result<(), String> {
+        Ok(())
+    }
+    fn turn_is_live(&mut self, card: &ScheduledReviewCard) -> bool;
+    fn decided_since(&mut self, _card: &ScheduledReviewCard) -> bool {
+        false
+    }
+    fn bounce(&mut self, card: &ScheduledReviewCard, why: &str) -> bool;
+    fn answer(&mut self, card: &ScheduledReviewCard, text: &str) -> bool;
+    fn clear(&mut self, card: &ScheduledReviewCard, note: &str);
+    fn land(&mut self, card: &ScheduledReviewCard) -> bool;
+    fn close(&mut self, card: &ScheduledReviewCard, proof: &str) -> bool;
+    fn close_with_proof(&mut self, _card: &ScheduledReviewCard, _proof: &str) -> bool {
+        false
+    }
+    fn stamp(&mut self, card: &ScheduledReviewCard, at_iso: &str);
+    fn log(&mut self, _line: &str) {}
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct GitResult {
+    pub code: i32,
+    pub stdout: String,
+    pub stderr: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct ProcessRequest {
+    pub argv: Vec<String>,
+    pub cwd: PathBuf,
+    /// Added over the environment of the server.
+    pub env: Vec<(String, String)>,
+    pub stdin: Option<String>,
+    pub timeout_ms: u64,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ProcessResult {
+    pub spawn_failed: bool,
+    pub spawn_error: Option<String>,
+    pub timed_out: bool,
+    pub exit_code: Option<i32>,
+    pub stdout: String,
+    pub stderr: String,
+}
+
+/// The machine: `runGit`, `runBounded`, `resolveClaudeBin`, `ensureScratchDir`.
+pub trait ReviewSystem {
+    fn run_git(&self, cwd: &Path, args: &[&str], timeout_ms: u64, env: &[(&str, &str)]) -> GitResult;
+    fn run(&self, request: ProcessRequest) -> ProcessResult;
+    fn claude_bin(&self) -> Option<String>;
+    fn scratch_dir(&self, name: &str) -> Result<PathBuf, String>;
+}
