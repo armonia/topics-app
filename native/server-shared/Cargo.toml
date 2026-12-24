@@ -8,7 +8,7 @@ description = "The files the whole Topics server shares: data folders, safe writ
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["preserve_order"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 topics-server-core = { path = "../server-core" }
 topics-server-files = { path = "../server-files" }
 # The access gate: headers as Bun presents them, principal types, session cookie.
@@ -28,6 +28,7 @@ regex = "1"
 # Lookarounds of the JavaScript patterns.
 fancy-regex = "0.14"
 tokio = { version = "1", features = ["rt", "time"] }
+unicode-segmentation = "1"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
