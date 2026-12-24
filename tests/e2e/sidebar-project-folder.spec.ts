@@ -10,7 +10,8 @@
 import { test as base, expect, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { hermetic } from "./fixtures/hermetic";
-import { resetPaneStore } from "./helpers/api-fixtures";
+import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
+import { seedMessage } from "./helpers/seed-messages";
 import { setPins } from "./helpers/pinned-calendar-tile";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
 import { projectRow } from "./helpers/project-row";
@@ -26,7 +27,8 @@ const ROOT = `${canonicalTmpRoot()}/e2e-folder-${STAMP}`;
 const FOLDER = "e2e-folder-box";
 const KIDS = ["e2e-folder-alpha", "e2e-folder-beta", "e2e-folder-gamma"];
 const rowIds: Record<string, string> = {};
-const pathOf = (name: string) => `${ROOT}/${name}-dir`;
+// The folder reads as its directory like any first-level row; its projects' directories are not called like them.
+const pathOf = (name: string) => `${ROOT}/${name === FOLDER ? name : `${name}-dir`}`;
 
 const exactly = (name: string) => new RegExp(`^${name}$`);
 const member = (page: Page, name: string) => page.locator(`[data-folder-member="${name}"]`);
@@ -42,7 +44,6 @@ async function openSidebar(page: Page) {
 test.describe("Project folder in the sidebar", () => {
   test.beforeAll(async ({ request }) => {
     for (const name of [FOLDER, ...KIDS]) {
-      // The directory is not called like the project: the folder must show the project's name.
       const path = pathOf(name);
       mkdirSync(path, { recursive: true });
       writeFileSync(`${path}/README.md`, `# ${name}\n`);
@@ -118,6 +119,82 @@ test.describe("Project folder in the sidebar", () => {
       await expect(inside).toHaveCount(0);
     } finally {
       await setPins(page, []);
+    }
+  });
+
+  test("TOPIC-FOLDER-01: a chat waiting inside the folder is among the waiting rows, listed and pinned", async ({ page, request }) => {
+    const [kid] = KIDS;
+    const chat = await createTopic(request, `waits-${STAMP}`, { projectPath: pathOf(kid!) });
+    const topics = (await (await request.get(`${E2E_BASE}/api/topics`)).json()) as { topics: Record<string, { sessionKey: string }> };
+    const sessionKey = topics.topics[chat.id]!.sessionKey;
+    const questions = [{ question: "Which branch?", header: "Branch", options: [{ label: "main", description: "" }, { label: "feat", description: "" }], multiSelect: false }];
+    try {
+      expect((await request.post(`${E2E_BASE}/api/test/streams/partial`, { data: { sessionKey } })).ok()).toBe(true);
+      await seedMessage(request, {
+        sessionKey,
+        role: "assistant",
+        content: "I need a choice:",
+        toolCalls: [{ id: `ask-${STAMP}`, name: "mcp__topics__ask_user_question", args: { questions }, status: "waiting_for_input", startedAt: Date.now() - 2_000, userInputSchema: { kind: "questions", questions } }],
+      });
+      // One leg of the ask bridge is enough: it parks the question on the session.
+      await request.post(`${E2E_BASE}/api/sessions/${encodeURIComponent(sessionKey)}/ask-user`, { data: { questions, legMs: 1000 } });
+      await resetPaneStore(page.request, []);
+      await page.request.put(`${E2E_BASE}/api/ui-state/sidebar-state`, {
+        data: { viewMode: "state", showArchived: false, expandedNodes: [], pinnedItems: [], pinnedLayout: [] },
+      });
+      await page.goto("/");
+      const waiting = page.locator('[data-testid="sidebar-state-section-needs-you"]');
+      await expect(waiting.locator('[data-row-name="chat"]')).toHaveText(chat.name, { timeout: 20_000 });
+
+      await setPins(page, [`project:${pathOf(FOLDER)}`]);
+      await page.reload();
+      await expect(page.locator(`[data-pinned-tile="project:${pathOf(FOLDER)}"]`)).toBeVisible({ timeout: 15_000 });
+      // Pressed again until the reloaded page has its attention snapshot.
+      await expect(async () => {
+        await page.keyboard.press("Meta+j");
+        await expect(page.getByText("I need a choice:")).toBeVisible({ timeout: 2_000 });
+      }).toPass({ timeout: 20_000 });
+    } finally {
+      await setPins(page, []);
+      await deleteTopic(request, chat.id).catch(() => {});
+    }
+  });
+
+  test("TOPIC-FOLDER-02: dropping on a project that only has a worktree merges nothing", async ({ page, request }) => {
+    const repo = `${ROOT}/e2e-folder-repo`;
+    const tree = `${ROOT}/e2e-folder-tree`;
+    const mover = `${ROOT}/e2e-folder-mover`;
+    for (const path of [repo, tree, mover]) mkdirSync(path, { recursive: true });
+    // A `.git` file under `worktrees/` is what makes a folder a linked worktree to the server.
+    writeFileSync(`${tree}/.git`, `gitdir: ${repo}/.git/worktrees/e2e-folder-tree\n`);
+    const ids: string[] = [];
+    const chats: string[] = [];
+    try {
+      for (const path of [repo, tree, mover]) {
+        const name = path.slice(path.lastIndexOf("/") + 1);
+        const res = await request.post(`${E2E_BASE}/api/projects`, { data: { name, slug: `${name}-${STAMP}`, path } });
+        expect(res.ok(), await res.text()).toBe(true);
+        ids.push(((await res.json()) as { id: string }).id);
+      }
+      const merged = await request.patch(`${E2E_BASE}/api/projects/${ids[1]}`, { data: { parentId: ids[0], mergeMode: "accorpa" } });
+      expect(merged.ok(), await merged.text()).toBe(true);
+      for (const path of [repo, mover]) chats.push((await createTopic(request, `drop-${chats.length}-${STAMP}`, { projectPath: path })).id);
+
+      const patches: unknown[] = [];
+      page.on("request", (r) => {
+        if (r.method() === "PATCH" && r.url().includes("/api/projects/")) patches.push(r.postDataJSON());
+      });
+      await page.goto("/");
+      await openSidebar(page);
+      const moving = projectRow(page, exactly("e2e-folder-mover"));
+      await moving.dragTo(projectRow(page, exactly("e2e-folder-repo")));
+      // A drop that does merge, to wait on: it must be the only one sent.
+      await moving.dragTo(projectRow(page, exactly(FOLDER)));
+      await expect.poll(() => patches.length).toBeGreaterThan(0);
+      expect(patches).toEqual([expect.objectContaining({ parentId: rowIds[FOLDER] })]);
+    } finally {
+      for (const id of chats) await deleteTopic(request, id).catch(() => {});
+      for (const id of [...ids].reverse()) await request.delete(`${E2E_BASE}/api/projects/${id}`).catch(() => {});
     }
   });
 });
