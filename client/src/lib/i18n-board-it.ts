@@ -101,6 +101,11 @@ const BOARD_TOOLS_IT: Dict = {
   'board.settings.workflow.pathsHint': '(un percorso per riga, «percorso # perché»)',
   'board.settings.workflow.pathsTitle': 'Una card che tocca questi percorsi aspetta una persona prima di atterrare. Dipendenze, CI, file di interfaccia, sicurezza e soldi ci sono già per ogni board; qui vanno i percorsi di questo repo. I test non contano mai.',
   'board.settings.sec.delivery': 'Alla consegna',
+  'board.settings.autonomy.title': 'Card spedite dal motore e chiuse negli ultimi 7 giorni. Senza nessuna persona = ogni passaggio dopo la partenza è firmato, e nessuno da una persona (una chat o un agente revisore può aver agito). I passaggi senza una firma certa si contano a parte.',
+  'board.settings.autonomy.line': 'Ultimi 7 giorni, {total} card finite: {noPerson} senza nessuna persona · {unattributed} non attribuibili · {person} con firma di persona',
+  'board.settings.autonomy.empty': 'Ultimi 7 giorni: nessuna card finita',
+  'board.settings.autonomy.loading': 'Conto chi è intervenuto sulle card finite…',
+  'board.settings.autonomy.failed': 'Interventi sulle card finite: dato non disponibile',
   'board.publish.toPublish': 'Su main, non ancora pubblicato',
   // WHAT HAPPENS AFTER THE PUSH, said BEFORE the click. On this repo a push to
   // main is no save: CI runs and, when green, the auto-bump builds the installers
