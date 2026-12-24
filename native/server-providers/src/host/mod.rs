@@ -6,6 +6,7 @@
 //! costs.
 
 pub mod bins;
+pub mod cloud;
 pub mod codex;
 pub mod endpoints;
 pub mod fetch;
