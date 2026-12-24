@@ -1,0 +1,1 @@
+/bin/sh -c 'if [ -e "$1" ]; then exit 143; fi; shift; exec "$@"' _

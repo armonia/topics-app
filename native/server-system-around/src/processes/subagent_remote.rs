@@ -1,0 +1,115 @@
+//! `lib/subagent-remote-decision.ts` and `subagent-remote-run.ts`.
+
+use std::sync::LazyLock;
+
+use regex::Regex;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use super::ports::NodeClientPort;
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RemoteSpawnRequest {
+    pub runtime: Option<String>,
+    pub is_git_repo: bool,
+    pub mac_only_resource: Option<String>,
+    pub machine: Option<String>,
+    pub local_place: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct RemoteSpawnDecision {
+    pub remote: bool,
+    pub reason: String,
+}
+
+fn resource_label(resource: &str) -> &str {
+    match resource {
+        "macos" => "macOS itself",
+        "browser" => "a live browser pane",
+        "session" => "a live session",
+        "jarvis" => "Jarvis, which only runs here",
+        "gh" => "the GitHub CLI's login, a local credential no node is known to share",
+        _ => "undefined",
+    }
+}
+
+/// Whether a `spawn_agent` child may run on a paired node, and why.
+pub fn decide_remote_spawn(request: &RemoteSpawnRequest) -> RemoteSpawnDecision {
+    let decision = |remote, reason: String| RemoteSpawnDecision { remote, reason };
+    if request.runtime.as_deref() == Some("claude-code") {
+        return decision(false, "runtime \"claude-code\" opens a PTY on this machine: no CLI road on a node yet".into());
+    }
+    if request.machine.as_deref() == Some("local") {
+        return decision(false, "the caller pinned the child to this machine".into());
+    }
+    if let Some(resource) = request.mac_only_resource.as_deref().filter(|r| !r.is_empty()) {
+        return decision(false, format!("needs {}, the same reason a card's stayLocal keeps it here", resource_label(resource)));
+    }
+    if request.machine.as_deref() != Some("node") {
+        if let Some(place) = request.local_place.as_deref().filter(|p| !p.is_empty()) {
+            return decision(false, format!("{place}: a node does not have it"));
+        }
+    }
+    if !request.is_git_repo {
+        return decision(false, "cwd is not a git repository: a node has nothing to clone or push".into());
+    }
+    decision(true, "cwd is a git repository (GitHub origin or local-only): a node can clone and push to it".into())
+}
+
+fn is_inside(child: &str, root: &str) -> bool {
+    let root = root.trim_end_matches('/');
+    !root.is_empty() && (child == root || child.strip_prefix(root).is_some_and(|rest| rest.starts_with('/')))
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct LocalPlaceInput {
+    pub cwd: String,
+    pub prompt: String,
+    pub own_checkout: String,
+    pub data_dirs: Vec<String>,
+    pub scratch_dirs: Vec<String>,
+}
+
+/// What ties a spawn to this machine without anyone saying so.
+pub fn local_place_of(input: &LocalPlaceInput) -> Option<&'static str> {
+    static LOOPBACK: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?i)(?-u:\b)127\.0\.0\.1(?-u:\b)|(?-u:\b)localhost(?-u:\b)|\[::1\]").expect("static pattern")
+    });
+    if is_inside(&input.cwd, &input.own_checkout) {
+        return Some("cwd is this server's own checkout");
+    }
+    if input.data_dirs.iter().any(|d| is_inside(&input.cwd, d)) {
+        return Some("cwd is inside this machine's data folder");
+    }
+    if input.scratch_dirs.iter().any(|d| is_inside(&input.cwd, d)) {
+        return Some("cwd is a scratch folder of this machine");
+    }
+    LOOPBACK.is_match(&input.prompt).then_some("the prompt names 127.0.0.1, a service of this machine")
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChildNodeCandidate {
+    pub machine_id: String,
+    pub name: String,
+    pub online: bool,
+    pub slots: i64,
+    pub load: i64,
+}
+
+/// The first online node with a free seat; `None` means this machine.
+pub fn pick_node_for_child(nodes: &[ChildNodeCandidate]) -> Option<&ChildNodeCandidate> {
+    nodes.iter().find(|n| n.online && n.load < n.slots)
+}
+
+/// Starts the child's run on the node picked. `Err` is a failure of the call,
+/// `Ok(Err(..))` a node with no address or token.
+pub fn start_remote_child_run(node: &ChildNodeCandidate, body: &Value, client: &dyn NodeClientPort) -> Result<Result<String, &'static str>, String> {
+    let base_url = client.base_url_of(&node.machine_id).filter(|u| !u.is_empty());
+    let token = client.token_of(&node.machine_id).filter(|t| !t.is_empty());
+    let (Some(base_url), Some(token)) = (base_url, token) else { return Ok(Err("node address or token unavailable")) };
+    Ok(Ok(client.create_run(&base_url, &token, body)?))
+}

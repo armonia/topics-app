@@ -12,7 +12,8 @@ import type { WSData } from "../types";
 import { topicsHome, listenWithSquatterFallback, PortTakenError, daemonStateFile } from "../services/daemon-state";
 import { setLocalFileServing } from "../browser-local-file-url";
 import { markViaTunnel, tunnelPort, httpTunnelPort } from "../lib/tunnel";
-import { adoptFrontCaller, answerFrontGate, answerFrontPing, answerFrontPublish, closeChannel, frontPublicPort, openChannel, type FrontGateInfo } from "../lib/front-channel";
+import { answerFrontHub } from "../lib/front-hub";
+import { adoptFrontCaller, answerFrontGate, answerFrontPing, answerFrontPublish, askedByFront, closeChannel, frontPublicPort, openChannel, type FrontGateInfo } from "../lib/front-channel";
 import { rustFrontBinary, rustFrontEnabled, rustGateEnabled, startRustFront } from "../lib/rust-front";
 import { nodeStateHeaders, stampNodeState } from "../lib/primary-boot-hold";
 import { compressJson } from "../lib/compress-json";
@@ -147,6 +148,8 @@ export async function bootListen(scope: AfterFront) {
     const ping = answerFrontPing(req) ?? answerFrontGate(req, frontGateInfo)
       ?? answerFrontPublish(req, (frame) => ctx.broadcastToAll(frame as Parameters<typeof ctx.broadcastToAll>[0]));
     if (ping) return ping;
+    const hub = answerFrontHub(req, askedByFront(req, "/__front/hub"), srv as never);
+    if (hub) return hub.response;
     adoptFrontCaller(req);
     const stale = getPrimaryRole()?.rejectStale(req);
     if (stale) return stale;

@@ -73,3 +73,61 @@ impl Bun {
         tokio::time::timeout(TIMEOUT, exchange).await.map_err(|_| BunError("timed out".into()))?
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::sync::mpsc;
+
+    /// A server that keeps what it was sent and answers `answer`.
+    async fn stand_in(answer: &'static str) -> (u16, mpsc::UnboundedReceiver<String>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (seen, requests) = mpsc::unbounded_channel();
+        tokio::spawn(async move {
+            while let Ok((stream, _)) = listener.accept().await {
+                let seen = seen.clone();
+                tokio::spawn(async move {
+                    let mut text = Vec::new();
+                    let mut chunk = [0u8; 1024];
+                    loop {
+                        stream.readable().await.unwrap();
+                        match stream.try_read(&mut chunk) {
+                            Ok(0) => return,
+                            Ok(n) => text.extend_from_slice(&chunk[..n]),
+                            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => continue,
+                            Err(_) => return,
+                        }
+                        if text.ends_with(b"}") {
+                            break;
+                        }
+                    }
+                    seen.send(String::from_utf8_lossy(&text).to_lowercase()).unwrap();
+                    stream.writable().await.unwrap();
+                    stream.try_write(answer.as_bytes()).unwrap();
+                });
+            }
+        });
+        (port, requests)
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_call_carries_the_secret_and_frames_leave_in_order() {
+        let (port, mut requests) = stand_in("HTTP/1.1 201 Created\r\nConnection: close\r\nContent-Length: 8\r\n\r\n{\"id\":1}").await;
+        let bun = Bun::new(port, "hidden");
+        let reply = bun.call("POST", "/api/tasks?x=1", serde_json::json!({ "n": 1.0 })).await.unwrap();
+        assert_eq!((reply.status, reply.body["id"].as_u64()), (201, Some(1)));
+        let sent = requests.recv().await.unwrap();
+        assert!(sent.starts_with("post /api/tasks?x=1 ") && sent.contains("x-topics-front: hidden") && sent.ends_with(r#"{"n":1}"#), "{sent}");
+        assert!(!sent.contains("x-topics-front-peer"));
+
+        let events = crate::Events::new(bun);
+        for n in 0..3 {
+            events.publish(serde_json::json!({ "n": n }));
+        }
+        for n in 0..3 {
+            let sent = requests.recv().await.unwrap();
+            assert!(sent.starts_with("post /__front/publish ") && sent.ends_with(&format!(r#"{{"n":{n}}}"#)), "{sent}");
+        }
+    }
+}

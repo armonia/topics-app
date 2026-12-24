@@ -42,6 +42,12 @@ impl From<rusqlite::Error> for DbError {
     }
 }
 
+/// The pragmas a writer may run with an argument.
+const SCHEMA_READS: [&str; 5] = ["table_info", "table_xinfo", "index_list", "index_info", "foreign_key_list"];
+
+/// Handed to [`Db::new`] in place of the tables, when no other process writes them.
+pub const SOLE_WRITER: &str = "*";
+
 #[derive(Clone)]
 pub struct Db {
     inner: Arc<Inner>,
@@ -174,13 +180,16 @@ fn open_writer(path: &PathBuf, owned: Arc<HashSet<String>>, refused: Arc<Mutex<O
             | AuthAction::Savepoint { .. }
             | AuthAction::Recursive => return Authorization::Allow,
             AuthAction::Pragma { pragma_value: None, .. } => return Authorization::Allow,
+            // These take a table or an index as their value and only read the schema.
+            AuthAction::Pragma { pragma_name, .. } if SCHEMA_READS.contains(&pragma_name) => return Authorization::Allow,
             // Schema changes, attached files and settings of the connection.
             _ => {
                 *lock(&refused) = Some("(schema or connection)".into());
                 return Authorization::Deny;
             }
         };
-        if owned.contains(&table.to_ascii_lowercase()) {
+        // Without Bun this process is the one writer of every table (`SOLE_WRITER`).
+        if owned.contains(SOLE_WRITER) || owned.contains(&table.to_ascii_lowercase()) {
             Authorization::Allow
         } else {
             *lock(&refused) = Some(table.to_string());
