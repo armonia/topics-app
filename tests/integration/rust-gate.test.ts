@@ -6,7 +6,7 @@
  * Runs only with `TOPICS_RUST_FRONT_BIN` pointing at a built `server-rs`, on a
  * machine with a LAN address: from loopback every caller is this computer.
  *
- * @covers RUSTSRV-03
+ * @covers RUSTSRV-04
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { lanAddress, startTarget, type Target } from "../contract/target";

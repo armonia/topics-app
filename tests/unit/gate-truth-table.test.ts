@@ -6,7 +6,7 @@
  *
  * Record: `TOPICS_GATE_RECORD=1 bun test tests/unit/gate-truth-table.test.ts`.
  *
- * @covers RUSTSRV-03
+ * @covers RUSTSRV-04
  */
 import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
