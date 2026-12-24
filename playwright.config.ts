@@ -732,6 +732,7 @@ export default defineConfig({
         "**/dashboard-consumi.spec.ts",
         // Cut text and its fade: ellipsis, `scrollLeft` and masks are where WebKit and Chromium differ.
         "**/hover-text.spec.ts",
+        "**/pane-usage-tooltip.spec.ts",
         // The project row with the hub's state and its menu, same reason as the bell.
         "**/project-row-hub.spec.ts",
         // The menus and their levels: hover, placement and the frosted panels are read on the engine that ships.
