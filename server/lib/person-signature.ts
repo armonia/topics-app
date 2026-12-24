@@ -165,10 +165,12 @@ export function isPersonByInterface(req: Request, db: Database | null | undefine
 }
 
 /**
- * Is this request the person's, for a setting of their own that gives the agents nothing (where the notices go)?
+ * Is this request the person's, for a setting of their own (where the notices go, the weekly budgets)?
  * With a key registered, `isVerifiedPerson`. With none, the interface is enough: registering a key behind the
  * root anchor needs a paired phone, and a fresh Mac without one could never change the setting. An agent cannot
  * bring that case back, the key file is root's. `TOPICS_REQUIRE_PERSON_SIGNATURE=1` still asks for the signature.
+ * The weekly budgets use it too, though a cap does give agents something: the person keeps the key off and takes
+ * the risk that a local process copying the interface mark, with no credential, passes.
  */
 export async function isPersonForOwnSetting(req: Request, db: Database | null | undefined, home: string = topicsHome()): Promise<boolean> {
   if (await isVerifiedPerson(req, db, home)) return true;

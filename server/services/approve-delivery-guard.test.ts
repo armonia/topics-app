@@ -6,7 +6,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createGitDeliveryProbe, createGitPriorWorkProbe, type BranchPull, type PullsOfBranch } from "./approve-delivery-guard";
+import { createGitDeliveryProbe, createGitPriorWorkProbe, deliveryMissingReason, type BranchPull, type PullsOfBranch } from "./approve-delivery-guard";
 
 const root = mkdtempSync(join(tmpdir(), "approve-delivery-guard-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -45,6 +45,12 @@ writeFileSync(join(repo, "burly.txt"), "the real work");
 git(repo, "add", "."); git(repo, "commit", "-m", "burly work");
 const burly = git(repo, "rev-parse", "HEAD");
 git(repo, "push", "origin", `${burly}:refs/pull/4203/head`);
+// Card b570d9b4: the delivered commit is on main, a second piece of the same branch is not.
+git(repo, "checkout", "-b", "topics/two-pieces", "main");
+writeFileSync(join(repo, "second.txt"), "second piece");
+git(repo, "add", "."); git(repo, "commit", "-m", "second piece");
+const second = git(repo, "rev-parse", "HEAD");
+git(repo, "push", "origin", "topics/two-pieces");
 // An earlier branch still on origin, never landed.
 git(repo, "checkout", "-b", "topics/kept", "main");
 writeFileSync(join(repo, "kept.txt"), "kept");
@@ -79,6 +85,11 @@ describe("createGitDeliveryProbe", () => {
   });
   test("commit già su main", async () => {
     expect((await probe("p", "topics/fugitive-cricket", onMain)).commitInMain).toBe(true);
+  });
+  test("b570d9b4: consegnato su main, un secondo commit del ramo no: l'approvazione è rifiutata", async () => {
+    const card = { projectId: "p", deliveryBranch: "topics/two-pieces", deliveryCommit: onMain };
+    expect((await probe("p", "topics/two-pieces", onMain)).outsideMain).toBe(second);
+    expect(await deliveryMissingReason(card, probe)).toContain(second.slice(0, 12));
   });
   test("nessun checkout: tutto sconosciuto", async () => {
     expect(await createGitDeliveryProbe(() => null)("p", "topics/pushed", onBranch))

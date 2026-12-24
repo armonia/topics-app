@@ -148,7 +148,7 @@ describe("buildClaudeArgs — gli schemi dei tool che il differimento non tocca"
     expect(i).toBeGreaterThan(-1);
     // Il valore è UNA stringa sola. `--disallowed-tools A B C` è variadico e in
     // mezzo all'argv si mangerebbe la flag successiva.
-    expect(args[i + 1]).toBe("Workflow,Artifact,ReportFindings,ListAgents,AskUserQuestion,Agent");
+    expect(args[i + 1]).toBe("Workflow,Artifact,ReportFindings,ListAgents,AskUserQuestion,Agent,Read(//**/.topics-secrets/**)");
     expect(args[i + 2]).toStartWith("--");
   });
 
@@ -160,7 +160,7 @@ describe("buildClaudeArgs — gli schemi dei tool che il differimento non tocca"
     const args = buildClaudeArgs({ ...BASE, toolTrim: "chat" } as never);
     const i = args.indexOf("--disallowed-tools");
     expect(i).toBeGreaterThan(-1);
-    expect(args[i + 1]).toBe("Artifact,ReportFindings,ListAgents,AskUserQuestion,Agent,Workflow");
+    expect(args[i + 1]).toBe("Artifact,ReportFindings,ListAgents,AskUserQuestion,Agent,Workflow,Read(//**/.topics-secrets/**)");
     expect(args[i + 2]).toStartWith("--");
   });
 
@@ -178,7 +178,7 @@ describe("buildClaudeArgs — gli schemi dei tool che il differimento non tocca"
 
   test("trim off: the registry stays whole, except the built-in question and the native delegation", () => {
     for (const args of [buildClaudeArgs({ ...BASE }), buildClaudeArgs({ ...BASE, toolTrim: null } as never)]) {
-      expect(args[args.indexOf("--disallowed-tools") + 1]).toBe("AskUserQuestion,Agent,Workflow");
+      expect(args[args.indexOf("--disallowed-tools") + 1]).toBe("AskUserQuestion,Agent,Workflow,Read(//**/.topics-secrets/**)");
     }
   });
 
@@ -233,11 +233,11 @@ describe("buildClaudeArgs — gli schemi dei tool che il differimento non tocca"
     // L'assertion che chiude il giro: la stessa funzione che lo spawn chiama,
     // infilata nella stessa funzione che costruisce l'argv.
     const chat = buildClaudeArgs({ ...BASE, toolTrim: resolveToolTrim({ dispatched: false, env: {} }) } as never);
-    expect(chat[chat.indexOf("--disallowed-tools") + 1]).toBe("Artifact,ReportFindings,ListAgents,AskUserQuestion,Agent,Workflow");
+    expect(chat[chat.indexOf("--disallowed-tools") + 1]).toBe("Artifact,ReportFindings,ListAgents,AskUserQuestion,Agent,Workflow,Read(//**/.topics-secrets/**)");
     const agente = buildClaudeArgs({ ...BASE, toolTrim: resolveToolTrim({ dispatched: true, env: {} }) } as never);
-    expect(agente[agente.indexOf("--disallowed-tools") + 1]).toBe("Workflow,Artifact,ReportFindings,ListAgents,AskUserQuestion,Agent");
+    expect(agente[agente.indexOf("--disallowed-tools") + 1]).toBe("Workflow,Artifact,ReportFindings,ListAgents,AskUserQuestion,Agent,Read(//**/.topics-secrets/**)");
     const spento = buildClaudeArgs({ ...BASE, toolTrim: resolveToolTrim({ dispatched: true, env: { TOPICS_TOOL_TRIM: "off" } }) } as never);
-    expect(spento[spento.indexOf("--disallowed-tools") + 1]).toBe("AskUserQuestion,Agent,Workflow");
+    expect(spento[spento.indexOf("--disallowed-tools") + 1]).toBe("AskUserQuestion,Agent,Workflow,Read(//**/.topics-secrets/**)");
   });
 
   test("`Read` is in neither trim list: the trim only drops what the session cannot use", () => {
@@ -338,7 +338,7 @@ describe("buildClaudeArgs — la fotografia", () => {
       "--mcp-config", "/tmp/topics-mcp/topic-7.json",
       "--strict-mcp-config",
       "--permission-prompt-tool", "mcp__topics__approval_prompt",
-      "--disallowed-tools", "AskUserQuestion,Agent,Workflow",
+      "--disallowed-tools", "AskUserQuestion,Agent,Workflow,Read(//**/.topics-secrets/**)",
       "--append-system-prompt", "<prompt di sistema>",
       "--input-format", "stream-json",
       "--output-format", "stream-json",

@@ -432,6 +432,11 @@ Gli strumenti SHALL essere confinati alla cartella di lavoro, e il confine SHALL
 essere calcolato per PERCORSO RELATIVO: una cartella vicina con lo stesso
 prefisso di nome resta FUORI.
 
+Le cartelle protette (`server/lib/protected-app-data.ts`) SHALL restare fuori anche dentro
+la cartella di lavoro. Quella che Topics tiene per sé SHALL valere per ogni strumento, shell
+compresa, sul percorso vero e con i nomi confrontati come fa il disco. Una ricerca che parte
+più in alto SHALL continuare e saltarla. Il server e il motore in Rust SHALL rispondere uguale.
+
 Una modifica AMBIGUA NON SHALL scrivere niente e SHALL dirlo; una su testo
 ASSENTE SHALL dire che non l'ha trovato; una ricerca senza risultati NON SHALL
 essere un errore.
