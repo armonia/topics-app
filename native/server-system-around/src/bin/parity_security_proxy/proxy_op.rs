@@ -3,10 +3,10 @@
 use std::sync::{Arc, Mutex};
 
 use futures_util::future::BoxFuture;
-use futures_util::FutureExt;
+use futures_util::{FutureExt, StreamExt};
 use http_body_util::BodyExt;
 use serde_json::{json, Value};
-use topics_server_system_around::security::model_proxy::{listen, ModelProxy};
+use topics_server_system_around::security::model_proxy::{listen, ModelProxy, RejectStale};
 use topics_server_system_around::security::ports::{bytes_type::Bytes, ModelUpstream, UpstreamResponse};
 
 struct Scripted {
@@ -43,7 +43,7 @@ impl ModelUpstream for Scripted {
             Ok(UpstreamResponse {
                 status: step["status"].as_u64().unwrap_or(200) as u16,
                 headers: step["headers"].as_object().into_iter().flatten().map(|(k, v)| (k.clone(), v.as_str().unwrap_or("").to_string())).collect(),
-                body: axum::body::Body::from(step["body"].as_str().unwrap_or("").to_string()),
+                body: body_of(&step),
             })
         }
         .boxed()
@@ -53,13 +53,36 @@ impl ModelUpstream for Scripted {
     }
 }
 
+/// The body whole, or `chunks` sent `gapMs` apart.
+fn body_of(step: &Value) -> axum::body::Body {
+    let Some(chunks) = step["chunks"].as_array() else { return axum::body::Body::from(step["body"].as_str().unwrap_or("").to_string()) };
+    let gap = std::time::Duration::from_millis(step["gapMs"].as_u64().unwrap_or(0));
+    let chunks: Vec<String> = chunks.iter().filter_map(|c| c.as_str().map(str::to_string)).collect();
+    axum::body::Body::from_stream(futures_util::stream::iter(chunks.into_iter().enumerate()).then(move |(i, chunk)| async move {
+        if i > 0 {
+            tokio::time::sleep(gap).await;
+        }
+        Ok::<_, std::io::Error>(chunk)
+    }))
+}
+
 pub async fn run(a: &Value) -> Value {
     let upstream = Arc::new(Scripted { script: a["script"].clone(), sent: Mutex::default() });
     let proxy = ModelProxy {
         state_dir: a["stateDir"].as_str().unwrap_or("").into(),
         upstream: upstream.clone(),
         max_body_bytes: a["cap"].as_u64().unwrap_or(1024) as usize,
-        reject_stale: None,
+        reject_stale: a["script"]["staleBelow"].as_u64().map(|current| -> RejectStale {
+            Arc::new(move |headers| {
+                let epoch = headers.get("x-epoch")?.to_str().ok()?.parse::<u64>().ok()?;
+                (epoch < current).then(|| {
+                    let mut response = axum::response::Response::new(axum::body::Body::from("stale"));
+                    *response.status_mut() = hyper::StatusCode::CONFLICT;
+                    response.headers_mut().insert("content-type", hyper::header::HeaderValue::from_static("text/plain"));
+                    response
+                })
+            })
+        }),
     };
     let Ok((port, server)) = listen(0, proxy).await else { return json!("no listener") };
     let client = hyper_util::client::legacy::Client::builder(hyper_util::rt::TokioExecutor::new()).build_http::<axum::body::Body>();
@@ -78,7 +101,18 @@ pub async fn run(a: &Value) -> Value {
         .filter(|(k, _)| !["date", "content-length", "transfer-encoding", "connection"].contains(&k.as_str()))
         .map(|(k, v)| (k.to_string(), String::from_utf8_lossy(v.as_bytes()).into_owned().into()))
         .collect();
-    let body = answer.into_body().collect().await.map(|b| String::from_utf8_lossy(&b.to_bytes()).into_owned()).unwrap_or_default();
+    // The time between the first and the last piece: kept apart only if not buffered.
+    let mut stream = answer.into_body();
+    let (mut all, mut first, mut last) = (Vec::new(), None, std::time::Instant::now());
+    while let Some(Ok(frame)) = stream.frame().await {
+        if let Ok(data) = frame.into_data() {
+            last = std::time::Instant::now();
+            first.get_or_insert(last);
+            all.extend_from_slice(&data);
+        }
+    }
+    let spread = first.map_or(0, |f| last.duration_since(f).as_millis() as u64);
+    let body = String::from_utf8_lossy(&all).into_owned();
     let sent = upstream.sent.lock().unwrap_or_else(|p| p.into_inner()).clone();
-    json!({ "status": status, "headers": headers, "body": body, "sent": sent })
+    json!({ "status": status, "headers": headers, "body": body, "sent": sent, "incremental": a["timed"].as_bool().map(|_| spread > 400) })
 }
