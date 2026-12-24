@@ -47,9 +47,9 @@ export const TIER_ERROR_BG = 'bg-[#ff3b30]';
 export const AWAITING_INPUT_SURFACE =
   `${TIER_INPUT_BG} text-black [--fill-plate:rgb(255_255_255/0.3)] animate-awaiting-attention`;
 export const DONE_UNSEEN_SURFACE =
-  `${TIER_DONE_BG} text-white [--fill-plate:rgb(0_0_0/0.35)] animate-awaiting-pulse`;
+  `${TIER_DONE_BG} text-white [--fill-plate:rgb(0_0_0/0.5)] animate-awaiting-pulse`;
 export const ERROR_UNSEEN_SURFACE =
-  `${TIER_ERROR_BG} text-white [--fill-plate:rgb(0_0_0/0.35)] animate-awaiting-pulse`;
+  `${TIER_ERROR_BG} text-white [--fill-plate:rgb(0_0_0/0.5)] animate-awaiting-pulse`;
 
 /** The fill class for an attention tier: 'needs-you' → loud amber, 'error' → red, 'done' → calm blue. */
 export function attentionSurface(tier: AttentionTier): string {
