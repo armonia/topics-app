@@ -48,25 +48,56 @@ impl GitResult {
     }
 }
 
-/// `git <args>` in `cwd`: a process that did not start or did not finish is code -1.
-pub fn git(cwd: &Path, args: &[&str], timeout: Duration) -> GitResult {
-    match exec::git(cwd, args, timeout) {
-        Ok(out) => GitResult { code: out.code.unwrap_or(-1), stdout: out.stdout, stderr: out.stderr },
-        Err(error) => GitResult { code: -1, stdout: String::new(), stderr: error.to_string() },
+/// Deadlines of `server/lib/bounded-spawn.ts`.
+pub const QUERY: Duration = exec::QUERY;
+pub const LONG: Duration = Duration::from_secs(600);
+/// The exit code of a git stopped by its deadline.
+pub const TIMEOUT_CODE: i32 = 124;
+
+/// `runGit` of `server/lib/run-git.ts`: `git -C <cwd> <args>`, never an error.
+pub fn run_git(cwd: &Path, args: &[&str], env: Vec<(String, String)>, timeout: Duration) -> GitResult {
+    // The folder is the process folder, not `-C`, so that the ceiling guard of
+    // `exec` still finds the subcommand.
+    if !cwd.is_dir() {
+        let stderr = format!("fatal: cannot change to '{}': No such file or directory\n", cwd.display());
+        return GitResult { code: 128, stdout: String::new(), stderr };
     }
+    let argv: Vec<&str> = std::iter::once("git").chain(args.iter().copied()).collect();
+    match exec::run(&argv, exec::Run { cwd: Some(cwd.to_path_buf()), env, stdin: None }, timeout) {
+        Ok(out) => GitResult {
+            code: out.code.unwrap_or(TIMEOUT_CODE),
+            stderr: if out.stderr.is_empty() && out.timed_out { "timeout".into() } else { out.stderr },
+            stdout: out.stdout,
+        },
+        Err(error) => GitResult { code: 1, stdout: String::new(), stderr: error.to_string() },
+    }
+}
+
+/// A question to git with the query deadline.
+pub fn git(cwd: &Path, args: &[&str]) -> GitResult {
+    run_git(cwd, args, Vec::new(), QUERY)
+}
+
+/// A git write that may sign a commit: the fallback identity where git has none.
+pub fn git_signed(cwd: &Path, args: &[&str]) -> GitResult {
+    run_git(cwd, args, exec::identity_env(cwd), LONG)
 }
 
 /// The tables this slice is the one writer of.
 pub const OWNED_TABLES: &[&str] = &["worktrees"];
 
 // ---- git: status, diffs, checkpoints ----
+#[allow(ambiguous_glob_reexports)]
 pub use crate::git::*;
 
 // ---- branches: custody, delivery, what is on main ----
+#[allow(ambiguous_glob_reexports)]
 pub use crate::branches::*;
 
 // ---- lifecycle: create, register, relocate, delete ----
+#[allow(ambiguous_glob_reexports)]
 pub use crate::lifecycle::*;
 
 // ---- cleanup: collection, slimming, quarantine ----
+#[allow(ambiguous_glob_reexports)]
 pub use crate::cleanup::*;
