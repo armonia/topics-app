@@ -10,15 +10,23 @@ import { LAYOUT_MOBILE_WIDTH } from "../../../client/src/hooks/useMobile";
  * A finger where the context has one, a click where it does not: several
  * phone-width specs run in projects without `hasTouch`, and `tap()` throws
  * there. Idempotent: with the head already on screen it is not toggled.
+ *
+ * ON SCREEN means with the drawer closed. When the Profile pane is the only one
+ * the server remembers, a new device opens on the list (the drawer, right) with
+ * that pane under it: `isVisible()` says yes, the head is covered, and every
+ * press on it lands on the drawer. That was the «drawer in front of the menu»
+ * seen now and then: which of the two came first, the pane or this check.
  */
 export async function openPhoneHomeTools(page: Page): Promise<Locator> {
   const tools = page.getByTestId("profile-home-tools");
-  if (await tools.isVisible()) return tools;
+  const drawer = page.locator('[data-sidebar][data-drawer="open"]');
+  if (await tools.isVisible() && await drawer.count() === 0) return tools;
   const door = page.getByTestId("mobile-chrome-profile");
   const touch = await page.evaluate(() => navigator.maxTouchPoints > 0);
   if (touch) await door.tap();
   else await door.click();
   await expect(tools).toBeVisible({ timeout: 15_000 });
+  await expect(drawer).toHaveCount(0);
   return tools;
 }
 
