@@ -49,6 +49,10 @@ const READABLE_FIELDS = [
 export const I18N_CATALOGUES = new Set([
   "client/src/lib/i18n.ts",
   "client/src/lib/i18n-it.ts",
+  "client/src/lib/i18n-board-it.ts",
+  "client/src/lib/i18n-code-it.ts",
+  "client/src/lib/i18n-first-run-it.ts",
+  "client/src/lib/i18n-settings-it.ts",
   "client/src/lib/i18n-en.ts",
   "client/src/lib/i18n-types.ts",
   "client/src/lib/i18n-mail-waits-it.ts", "client/src/lib/i18n-mail-rules-it.ts", "client/src/lib/i18n-mail-rules-en.ts", "client/src/lib/i18n-mail-waits-en.ts",
