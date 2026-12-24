@@ -4099,11 +4099,13 @@ dependencies = [
 name = "topics-server-capacity"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "regex",
  "serde",
  "serde_json",
  "tokio",
  "topics-server-core",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4786,8 +4788,12 @@ version = "0.1.0"
 dependencies = [
  "libc",
  "regex",
+ "rusqlite",
  "serde",
  "serde_json",
+ "sha1",
+ "sha2 0.10.9",
+ "tokio",
  "topics-server-core",
  "topics-server-files",
 ]
