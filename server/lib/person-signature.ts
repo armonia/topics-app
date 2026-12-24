@@ -117,6 +117,18 @@ async function decide(req: Request, db: Database | null | undefined, home: strin
 }
 
 /**
+ * Is this request signed with the key of the desktop app, and with nothing less?
+ * For what belongs to THIS machine alone (its home folder, HOME-FILE-02): the
+ * channels `isVerifiedPerson` also accepts, a paired phone, its passkey, a machine
+ * where no key was registered yet, prove the person or nothing, never the app here.
+ */
+export async function isSignedByThisApp(req: Request, db: Database | null | undefined, home: string = topicsHome(), now: number = Date.now()): Promise<boolean> {
+  if (resolveRequestSigner(req, db, home).kind !== "human") return false;
+  const registered = await currentPersonKey(home);
+  return !!registered && signatureIsValid(req, registered.key, now);
+}
+
+/**
  * Without a registered key, are the reserved actions refused? Always behind the root anchor (macOS): there
  * "no key" is either a fresh install (the app registers one) or a deleted file (an attack), and neither may
  * open the door, whatever the environment says. Elsewhere the old compat door stays unless

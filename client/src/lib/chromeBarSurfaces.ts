@@ -210,6 +210,8 @@ export const CHROME_BAR_SURFACES: readonly ChromeBarSurface[] = [
       'agents',
       'system-page',
       'features',
+      'home-files',
+      'home-file',
     ],
     cellBg: 'bg-surface',
     scrollsUnderChrome: false,

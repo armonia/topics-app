@@ -102,7 +102,7 @@ import { useT } from './useT';
 
 import { utilityPanelId } from '../components/Layout/UtilityPanel';
 import { forgetProjectPersistence } from '../components/Layout/hooks/projectPersistence';
-import { UTILITY_PANEL_TYPES, type UtilityPanelType } from '../state/pane/adapters/utilityPanelId';
+import { UTILITY_PANEL_TYPES, utilityPanelName, type UtilityPanelType } from '../state/pane/adapters/utilityPanelId';
 import type { SendMessageOptions } from '@/hooks/useChat';
 import { DEFAULT_TOPIC_ICON } from '../lib/topicIcons';
 import { primeWebNotificationPermission } from '../lib/shell/app';
@@ -1142,8 +1142,8 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
 
   // ---- handleOpenAsPage ----
   type UtilityPageType = UtilityPanelType;
-  const handleOpenAsPage = useCallback((type: UtilityPageType) => {
-    const id = utilityPanelId(type);
+  const handleOpenAsPage = useCallback((type: UtilityPageType, subject?: string) => {
+    const id = utilityPanelId(type, subject);
     // Register in the pane store BEFORE pushing into openPanels —
     // otherwise Effect A reconciles openPanels back to the store-known
     // ids and silently drops the new utility id (same trap that
@@ -1153,7 +1153,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
       // lowercase type string — the tab bar reads pane.title directly in some
       // surfaces (drag ghost, sidebar), so a stored "dashboard" would leak the
       // untitled-case label there even though the standalone bar recomputes it.
-      { id, type: type as PaneType, title: getPaneConfig(type as PaneType).label },
+      { id, type: type as PaneType, title: utilityPanelName(id, getPaneConfig(type as PaneType).label) },
       { groupId: 'group:default' },
     );
     if (isMobile) {
@@ -1180,12 +1180,15 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
   useEffect(() => {
     const VALID = new Set<UtilityPageType>(UTILITY_PANEL_TYPES);
     const onOpenUtility = (e: Event) => {
-      const type = (e as CustomEvent<{ type?: string }>).detail?.type as UtilityPageType | undefined;
+      const detail = (e as CustomEvent<{ type?: string; path?: string }>).detail;
+      const type = detail?.type as UtilityPageType | undefined;
+      // A page of one file is nothing without its file.
+      if (type === 'home-file' && !detail?.path) return;
       // The old Automations page is a place of Agents: every link to it lands there.
       if (type === 'automations') {
         setAgentsPlace({ view: 'automations' });
         handleOpenAsPage('agents');
-      } else if (type && VALID.has(type)) handleOpenAsPage(type);
+      } else if (type && VALID.has(type)) handleOpenAsPage(type, type === 'home-file' ? detail?.path : undefined);
     };
     window.addEventListener('topics:open-utility', onOpenUtility as EventListener);
     return () => window.removeEventListener('topics:open-utility', onOpenUtility as EventListener);

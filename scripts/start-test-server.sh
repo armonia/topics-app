@@ -278,4 +278,4 @@ fi
 # The argument is a name tag, and server.ts ignores it: after `exec` this
 # script's name is gone from the process, and the tests' port guard
 # (tests/e2e/helpers/port-guard.ts) kills a listener only if it is a test server.
-exec bun run server.ts --started-by=start-test-server
+exec bun run --preload ./tests/setup/file-person-key.ts server.ts --started-by=start-test-server

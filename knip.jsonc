@@ -151,6 +151,8 @@
         "scripts/project-quota-check.ts",
         // Started as a Worker by URL (`quotaWorkerSpec` in server/usage/project-quota.ts), so no import reaches it.
         "server/usage/project-quota-worker.ts",
+        // The same, by `homeFilesWorkerSpec` in server/lib/home-files-thread.ts: it ships (scripts/build-server-sidecar.sh).
+        "server/lib/home-files-worker.ts!",
         // `bun run scripts/terminal-attach-latency.ts` - how long a terminal
         // pane stays mute after a reload (socket open, `replay-end`, and the
         // server's roster warming window). Run by hand against its own server
