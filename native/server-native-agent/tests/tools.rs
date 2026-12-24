@@ -1,0 +1,189 @@
+//! What the parity test cannot see: the unwired defaults, the parts that talk to
+//! other ports, and the death of a command's tree when its caller goes away.
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use async_trait::async_trait;
+use serde_json::{json, Map, Value};
+use topics_server_native_agent::api::{AbortSignal, ToolContext, ToolResult};
+use topics_server_native_agent::ports::{CommandRegistry, HeavyLease, HeavySlots, NativeCommand};
+use topics_server_native_agent::tools::{deps, execute_tool, execute_tool_with, glob_files, ToolDeps};
+
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new(name: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("topics-tools-test-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("ws")).unwrap();
+        Scratch(dir)
+    }
+
+    fn ws(&self) -> PathBuf {
+        self.0.join("ws")
+    }
+
+    fn ctx(&self) -> ToolContext {
+        ToolContext { workspace: self.ws().to_string_lossy().into_owned(), ..ToolContext::default() }
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// A guard that lets commands through and declares no extra root.
+struct Open;
+
+impl deps::Guards for Open {
+    fn guarded_command(&self, command: &str, _: &Path) -> Option<String> {
+        Some(command.into())
+    }
+    fn resolve_search_root(&self, _: &Path, root: &Path) -> deps::SearchRoot {
+        deps::SearchRoot::Ok { root: root.into(), home: String::new() }
+    }
+    fn write_roots(&self, _: &Path) -> Option<Vec<String>> {
+        Some(Vec::new())
+    }
+}
+
+fn open() -> ToolDeps {
+    ToolDeps { guards: Arc::new(Open), ..ToolDeps::default() }
+}
+
+fn input(v: Value) -> Map<String, Value> {
+    v.as_object().cloned().unwrap()
+}
+
+async fn run(deps: &ToolDeps, name: &str, args: Value, ctx: &ToolContext) -> ToolResult {
+    execute_tool_with(deps, name, &input(args), ctx).await
+}
+
+#[tokio::test]
+async fn unwired_nothing_runs_and_nothing_is_written_outside() {
+    let s = Scratch::new("closed");
+    let ctx = s.ctx();
+    let outside = s.0.join("outside.txt");
+    for (name, args) in [
+        ("bash", json!({"command": format!("touch '{}'", outside.display())})),
+        ("write_file", json!({"path": outside, "content": "x"})),
+        ("edit_file", json!({"path": outside, "old": "a", "new": "b"})),
+        ("grep", json!({"pattern": "x"})),
+        ("glob", json!({"pattern": "*"})),
+    ] {
+        // The process-wide wiring is the closed one too.
+        let got = execute_tool(name, &input(args), &ctx).await;
+        assert_eq!(got.is_error, Some(true), "{name}: {}", got.content);
+    }
+    assert!(!outside.exists());
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&s.0, s.ws().join("up")).unwrap();
+        let got = run(&ToolDeps::default(), "write_file", json!({"path": "up/outside.txt", "content": "x"}), &ctx).await;
+        assert_eq!(got.content, "percorso fuori dalla workspace: up/outside.txt");
+        assert!(!outside.exists());
+    }
+    let inside = run(&ToolDeps::default(), "write_file", json!({"path": "in.txt", "content": "x"}), &ctx).await;
+    assert_eq!(inside.content, "scritto in.txt (1 byte)");
+}
+
+#[tokio::test]
+async fn dropping_the_call_kills_the_whole_tree() {
+    let s = Scratch::new("drop");
+    let ctx = s.ctx();
+    let command = "(sleep 1; echo late > late) & echo > started; sleep 30";
+    let deps = open();
+    let args = json!({ "command": command });
+    let call = run(&deps, "bash", args, &ctx);
+    assert!(tokio::time::timeout(Duration::from_millis(500), call).await.is_err());
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert!(s.ws().join("started").exists());
+    assert!(!s.ws().join("late").exists(), "a child outlived the dropped call");
+}
+
+#[tokio::test]
+async fn an_abort_kills_a_child_that_left_the_group() {
+    let s = Scratch::new("setsid");
+    let mut ctx = s.ctx();
+    let signal = AbortSignal::default();
+    ctx.signal = Some(signal.clone());
+    let later = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        signal.abort(None);
+    });
+    let got = run(&open(), "bash", json!({"command": "setsid sh -c 'sleep 2; echo late > late' & sleep 30"}), &ctx).await;
+    later.await.unwrap();
+    assert!(got.content.contains("turno è stato annullato"), "{}", got.content);
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    assert!(!s.ws().join("late").exists());
+}
+
+type Held = Arc<Mutex<Vec<NativeCommand>>>;
+
+struct Registry(Held, Arc<Mutex<u32>>);
+
+impl CommandRegistry for Registry {
+    fn register(&self, command: NativeCommand) -> Box<dyn FnOnce() + Send> {
+        self.0.lock().unwrap().push(command);
+        let forgotten = self.1.clone();
+        Box::new(move || *forgotten.lock().unwrap() += 1)
+    }
+}
+
+struct Lease(Arc<Mutex<Vec<&'static str>>>);
+
+impl HeavyLease for Lease {}
+
+impl Drop for Lease {
+    fn drop(&mut self) {
+        self.0.lock().unwrap().push("released");
+    }
+}
+
+struct Line(Arc<Mutex<Vec<&'static str>>>);
+
+#[async_trait]
+impl HeavySlots for Line {
+    async fn acquire(&self, _: &str, _: Option<AbortSignal>) -> Option<Box<dyn HeavyLease>> {
+        self.0.lock().unwrap().push("acquired");
+        Some(Box::new(Lease(self.0.clone())))
+    }
+}
+
+#[tokio::test]
+async fn a_freeze_pauses_the_deadline_and_the_thaw_says_so() {
+    let s = Scratch::new("freeze");
+    let mut ctx = s.ctx();
+    ctx.session_key = Some("topic:t".into());
+    let held: Held = Arc::default();
+    let forgotten = Arc::new(Mutex::new(0));
+    let line = Arc::new(Mutex::new(Vec::new()));
+    let deps = ToolDeps { commands: Arc::new(Registry(held.clone(), forgotten.clone())), heavy: Arc::new(Line(line.clone())), ..open() };
+    let freezer = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        (held.lock().unwrap()[0].on_freeze)();
+        tokio::time::sleep(Duration::from_millis(900)).await;
+        (held.lock().unwrap()[0].on_thaw)(900);
+    });
+    // 900 ms of deadline, 1.2 s of command: it survives only because 900 of them were frozen.
+    let got = run(&deps, "bash", json!({"command": "sleep 1.2; echo done", "timeout": 900}), &ctx).await;
+    freezer.await.unwrap();
+    assert!(got.content.contains("done") && got.content.contains("[fermo 1 s:"), "{}", got.content);
+    assert_eq!(got.is_error, None);
+    assert_eq!(*forgotten.lock().unwrap(), 1);
+    assert_eq!(*line.lock().unwrap(), ["acquired", "released"]);
+}
+
+#[test]
+fn a_cancelled_walk_says_so() {
+    let s = Scratch::new("walk");
+    std::fs::write(s.ws().join("a"), "").unwrap();
+    let signal = AbortSignal::default();
+    signal.abort(None);
+    let options = glob_files::GlobOptions { signal: Some(signal), ..Default::default() };
+    assert_eq!(glob_files::glob_files(&Open, &s.ws(), "*", &options), Err("search cancelled".into()));
+}
