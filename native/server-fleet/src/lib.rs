@@ -9,3 +9,4 @@ pub mod nodes;
 pub mod ports;
 pub mod primary;
 pub mod processes;
+pub mod wiring;
