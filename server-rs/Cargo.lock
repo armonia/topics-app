@@ -2581,8 +2581,17 @@ dependencies = [
  "topics-gate",
  "topics-server-core",
  "topics-server-files",
+ "topics-server-tasks-api",
  "tower",
  "url",
+]
+
+[[package]]
+name = "topics-server-tasks-api"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "topics-server-core",
 ]
 
 [[package]]
