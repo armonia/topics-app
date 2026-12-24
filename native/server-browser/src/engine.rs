@@ -87,11 +87,20 @@ pub struct DialogInfo {
     pub handled: String,
 }
 
+/// `chromium` is the user's own Chromium (sidecar), reached over `cdp_endpoint`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum EngineKind {
+    #[default]
+    Default,
+    Chromium { cdp_endpoint: String },
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct CreateOptions {
     pub viewport: Option<Viewport>,
     pub persist_cookies: bool,
     pub device_scale_factor: Option<f64>,
+    pub engine: EngineKind,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -270,7 +279,15 @@ pub trait BrowserEngine: Send + Sync {
     async fn act_by_ref(&self, id: &str, reference: u64, action: RefAction, payload: ActPayload) -> EngineResult<()>;
     async fn get_text(&self, id: &str, reference: Option<u64>, max: Option<u64>) -> EngineResult<TextResult>;
     async fn extract_fields(&self, id: &str, fields: Value) -> EngineResult<Value>;
+    /// `page.evaluate(expression)`: the raw value, `null` for `undefined`.
     async fn evaluate(&self, id: &str, expression: &str) -> EngineResult<Value>;
+    /// `evalOnPage`: `{result}` capped at 8000 characters, statements allowed.
+    async fn eval_expression(&self, id: &str, expression: &str) -> EngineResult<Value>;
+    /// Engine a context is (re)created on from now; `Default` clears it.
+    fn set_engine_hint(&self, id: &str, engine: EngineKind);
+    /// DOM co-browse: the bootstrap events, `None` where the page cannot be mirrored.
+    async fn enable_dom_mode(&self, id: &str) -> EngineResult<Option<Vec<Value>>>;
+    async fn set_dom_emit(&self, id: &str, on: bool);
     /// Wait, bounded, for the network to go quiet after a mutating action.
     async fn settle(&self, id: &str, timeout_ms: u64) -> EngineResult<()>;
     async fn accessibility_snapshot(&self, id: &str) -> EngineResult<AriaSnapshot>;
