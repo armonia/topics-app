@@ -7,6 +7,9 @@
 //! roster is reconciled (`boot_child_sweep`) and the runtime the native engine
 //! is built on (`runtime`).
 
+mod board;
+mod waits;
+
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, Weak};
@@ -30,6 +33,8 @@ use topics_server_chat::turn::turn_gate::{project_folder_of_topic, turn_gate, Ga
 use topics_server_chat_around::ports::SubagentExit;
 use topics_server_chat_around::subagent_watch::SubagentWatcher;
 use topics_server_core::{dirs, js, rusqlite, Ctx, Reply};
+use topics_server_metering::money::api::{budget_folder_for_launch, weekly_budget_refusal, HubBudget};
+use topics_server_metering::money::hub_budget::take_pass;
 use topics_server_metering::money::ports::Workspace;
 use topics_server_metering::money::project_quota::project_id_of_folder;
 use topics_server_native_agent::subagent::types::ExitInfo;
@@ -190,11 +195,15 @@ impl Workspace for Boards {
     }
 }
 
-struct Brake(Arc<Boards>);
+struct Brake {
+    boards: Arc<Boards>,
+    app: Weak<App>,
+    runtime: Handle,
+}
 
 impl Brake {
     fn project_of(&self, db: &rusqlite::Connection, folder: &str) -> Result<String, String> {
-        project_id_of_folder(db, self.0.clone(), &self.0.ctx.home, folder).map_err(|e| e.to_string())
+        project_id_of_folder(db, self.boards.clone(), &self.boards.ctx.home, folder).map_err(|e| e.to_string())
     }
 }
 
@@ -203,19 +212,31 @@ impl QuotaBrake for Brake {
         topics_server_shared::services::project_pause::project_is_paused(db, Some(project_id), now_ms)
     }
 
-    fn budget_folder_for_launch(&self, _db: &rusqlite::Connection, _session_key: Option<&str>, folder: Option<&str>, _target: Option<&str>) -> Option<String> {
-        folder.map(str::to_string)
+    fn budget_folder_for_launch(&self, db: &rusqlite::Connection, session_key: Option<&str>, folder: Option<&str>, target: Option<&str>) -> Option<String> {
+        let coordinators = std::env::var("TOPICS_COORDINATOR_FOLDERS").unwrap_or_default();
+        budget_folder_for_launch(db, &*self.boards, session_key, folder, target, &coordinators)
     }
 
-    /// The weekly budgets come from a hub, which this server does not read yet:
-    /// no budget is known, as on a machine with no hub.
-    fn weekly_budget_overrun(&self, _db: &rusqlite::Connection, _folder: Option<&str>, _now_ms: i64) -> Option<(String, String)> {
-        say_once("not wired: server-metering::weekly_budget_overrun (no hub budget is checked)");
-        None
+    /// The snapshot is the hub's last reading: the route refreshes it first.
+    fn weekly_budget_overrun(&self, db: &rusqlite::Connection, folder: Option<&str>, now_ms: i64) -> Option<(String, String)> {
+        let Some(hub) = self.app.upgrade().and_then(|app| app.services.find::<HubBudget>()) else {
+            say_once("not wired: server-metering::HubBudget (no hub budget is checked)");
+            return None;
+        };
+        let over = hub.weekly_overrun(folder, now_ms as f64, Some(db))?;
+        let refusal = weekly_budget_refusal(&over);
+        Some((over.name, refusal))
     }
 
-    fn take_pass(&self, _db: &rusqlite::Connection, _project_name: &str, _now_ms: i64) -> bool {
-        false
+    /// The gate reads on a read only connection: the pass is consumed on the writer.
+    fn take_pass(&self, _db: &rusqlite::Connection, project_name: &str, now_ms: i64) -> bool {
+        let (db, name) = (self.boards.ctx.db.clone(), project_name.to_string());
+        let work = async move { db.write(move |c| Ok(take_pass(Some(c), &name, now_ms as f64))).await };
+        let done = match Handle::try_current() {
+            Ok(_) => tokio::task::block_in_place(|| self.runtime.block_on(work)),
+            Err(_) => self.runtime.block_on(work),
+        };
+        done.map_err(|e| eprintln!("[subagents] budget pass not read: {e}")).unwrap_or(false)
     }
 
     fn project_id_of_folder(&self, db: &rusqlite::Connection, folder: &str) -> Result<Option<String>, String> {
@@ -235,17 +256,24 @@ impl DefaultsHost for Defaults {
     fn task_subagent_model(&self) -> Option<String> {
         self.0.clone()
     }
+    /// Never called: resolving a sub-agent's model only reads. The write is the
+    /// route of `server-projects`.
     fn write_project_defaults(&self, _project_id: &str, _defaults: &SessionDefaults) -> Result<(), String> {
-        Err("not wired: server-projects::write_project_defaults".into())
+        Err("the sub-agents never write project defaults".into())
     }
 }
 
 struct Neighbours {
     app: Weak<App>,
     boards: Arc<Boards>,
+    runtime: Handle,
 }
 
 impl Neighbours {
+    fn brake(&self) -> Brake {
+        Brake { boards: self.boards.clone(), app: self.app.clone(), runtime: self.runtime.clone() }
+    }
+
     fn read<T>(&self, query: impl FnOnce(&rusqlite::Connection) -> T) -> Option<T> {
         self.boards.ctx.db.read_blocking(|c| Ok(query(c))).map_err(|e| eprintln!("[subagents] read failed: {e}")).ok()
     }
@@ -262,7 +290,7 @@ impl Neighbours {
 
 impl Server for Neighbours {
     fn launch_gate(&self, source: &str, who: &Launcher<'_>, target_folder: Option<&str>) -> Gate {
-        let brake = Brake(self.boards.clone());
+        let brake = self.brake();
         let answer = self.read(|db| {
             let project = self.launcher_project(db, &brake, who);
             let folder = project_folder_of_topic(db, who.topic_id).or_else(|| who.parent_cwd.or(who.fallback_cwd).map(str::to_string));
@@ -277,7 +305,7 @@ impl Server for Neighbours {
     }
 
     fn folder_allowed(&self, folder: &str) -> bool {
-        let brake = Brake(self.boards.clone());
+        let brake = self.brake();
         self.read(|db| {
             let project = brake.project_of(db, folder).ok();
             turn_gate(db, &brake, &TurnOrigin::Automation("agent-spawn".into()), project.as_deref(), js::now_ms(), &GateScope::default()).allowed
@@ -286,7 +314,7 @@ impl Server for Neighbours {
     }
 
     fn task_subagent_model(&self, cwd: &str, who: &Launcher<'_>) -> Option<String> {
-        let brake = Brake(self.boards.clone());
+        let brake = self.brake();
         self.read(|db| {
             let project = brake.project_of(db, cwd).ok().or_else(|| self.launcher_project(db, &brake, who));
             let global = topics_server_shared::services::app_settings::resolve_task_subagent_model(
@@ -301,18 +329,13 @@ impl Server for Neighbours {
         let task = self
             .read(|db| topics_server_shared::services::agent_census::board_task_for_session(db, parent_key).ok().flatten())
             .flatten();
-        match task {
-            None => Ok(None),
-            Some(task) if task.is_child => Ok(Some((429, "sub-agent depth limit (1) reached: a board sub-agent cannot spawn its own".into()))),
-            // The cap of the board and the machine's admission are the dispatcher's.
-            Some(_) => Err(topics_server_subagents::not_wired("server-capacity::board_spawn_refusal (this session works a board card)")),
-        }
+        let Some(task) = task else { return Ok(None) };
+        let Some(app) = self.app.upgrade() else { return Ok(None) };
+        board::refusal(&app, &self.boards.ctx, parent_key, &task)
     }
 
-    /// The dispatcher's preview is not connected: unmeasured, so five per parent.
     fn machine_room(&self) -> Option<ChildRoom> {
-        say_once("not wired: server-dispatcher::child_admission_preview (memory unmeasured: five children per parent)");
-        None
+        board::machine_room(&*self.app.upgrade()?)
     }
 
     fn natives(&self) -> Option<Arc<NativeSubagents>> {
@@ -343,8 +366,14 @@ impl Server for Neighbours {
         })
     }
 
-    fn wait_changed(&self, _parent_session_key: &str) {
-        say_once("not wired: server-attention::note_subagent_wait_changed");
+    /// Announced from inside the runtime's turn: applied on a thread of its own.
+    fn wait_changed(&self, parent_session_key: &str) {
+        let (app, key) = (self.app.clone(), parent_session_key.to_string());
+        self.runtime.spawn_blocking(move || {
+            if let Some(app) = app.upgrade() {
+                waits::sync(&app, &key);
+            }
+        });
     }
 }
 
@@ -402,7 +431,16 @@ struct Asked {
     body: Bytes,
 }
 
-async fn agents(subagents: Arc<Subagents>, asked: Asked) -> Response {
+/// `refreshHubProjectBudget` before a spawn or a message to a child: at most
+/// once a minute, and a hub that is away blocks nobody.
+async fn refresh_hub(app: &Weak<App>) {
+    let Some(hub) = app.upgrade().and_then(|app| app.services.find::<HubBudget>()) else { return };
+    if let Err(error) = tokio::task::spawn_blocking(move || hub.refresh(js::now_ms() as f64)).await {
+        eprintln!("[subagents] hub budget not read: {error}");
+    }
+}
+
+async fn agents(subagents: Arc<Subagents>, app: Weak<App>, asked: Asked) -> Response {
     // `decodeURIComponent` of Bun throws on a bad escape.
     let Ok(Segments(mut parts)) = asked.parts else { return Reply::error(500, "Internal server error") };
     let call = Call {
@@ -413,12 +451,15 @@ async fn agents(subagents: Arc<Subagents>, asked: Asked) -> Response {
         body: serde_json::from_slice(&asked.body).ok(),
         authorized: authorized(asked.headers.iter().map(|(k, v)| (k.as_str(), v.as_bytes())), &dirs::topics_home().to_string_lossy()),
     };
+    if call.authorized && matches!(call.verb, Verb::Spawn | Verb::Send) {
+        refresh_hub(&app).await;
+    }
     respond(subagents.answer(call).await)
 }
 
 pub fn install(app: &Arc<App>) {
     let boards = Arc::new(Boards { ctx: app.ctx.clone() });
-    let server = Arc::new(Neighbours { app: Arc::downgrade(app), boards });
+    let server = Arc::new(Neighbours { app: Arc::downgrade(app), boards, runtime: Handle::current() });
     let ptys = Arc::new(Ptys(Arc::downgrade(app)));
     app.services.put(Arc::new(TopicsPtys { app: Arc::downgrade(app), runtime: Handle::current() }));
     app.services.put(Subagents::new(app.ctx.db.clone(), app.ctx.home.clone(), ptys, server, Handle::current()));
@@ -427,9 +468,9 @@ pub fn install(app: &Arc<App>) {
 pub fn router(app: &Arc<App>) -> Router<Ctx> {
     let subagents = app.services.get::<Subagents>();
     let route = |verb: Verb| {
-        let subagents = subagents.clone();
+        let (subagents, app) = (subagents.clone(), Arc::downgrade(app));
         move |parts: Result<Segments<HashMap<String, String>>, PathRejection>, Query(query): Query<HashMap<String, String>>, headers: HeaderMap, body: Bytes| {
-            agents(subagents.clone(), Asked { verb, parts, query, headers, body })
+            agents(subagents.clone(), app.clone(), Asked { verb, parts, query, headers, body })
         }
     };
     let base = "/api/sessions/{sessionKey}/agents";
@@ -459,4 +500,62 @@ pub fn start(app: &Arc<App>) {
             subagents.report_child_end(&term(ended.clone()), exit_code, "exited");
         }
     }));
+}
+
+#[cfg(test)]
+mod tests {
+    use topics_server_core::SOLE_WRITER;
+    use topics_server_core::{Caller, Db, Events};
+    use topics_server_db::{Database, MigrationSource, OpenOptions, SystemEnv};
+    use topics_server_metering::money::hub_budget::{allow_once, HubProject};
+
+    use super::*;
+
+    fn app(base: &std::path::Path) -> Arc<App> {
+        let data = base.join("data");
+        let options = OpenOptions { data_dir: data.clone(), migrations: MigrationSource::default(), retired: false, fenced: false };
+        let database = Database::open(&options, &SystemEnv).unwrap();
+        let path = database.opened().path.clone();
+        database.close(&SystemEnv).unwrap();
+        let bun = topics_server_core::Bun::new(1, "test");
+        let ctx = Ctx {
+            db: Db::new(Some(path), [SOLE_WRITER.to_string()]),
+            home: base.to_path_buf(),
+            data_dir: data,
+            caller: Caller::new(None, std::net::IpAddr::from([127, 0, 0, 1]), false),
+            events: Events::new(bun.clone()),
+            bun,
+        };
+        App::build(ctx, base.join("root"), 1)
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_spent_week_refuses_a_spawn_and_a_pass_lets_one_through() {
+        let base = std::env::temp_dir().join(format!("agents-around-budget-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join("root")).unwrap();
+        let app = app(&base);
+        let now = js::now_ms() as f64;
+        let spent = HubProject {
+            name: "acme".into(),
+            match_list: vec!["acme".into()],
+            budget_pct: 10.0,
+            claude_pct: 20.0,
+            budget_source: "set".into(),
+            client: false,
+        };
+        app.services.get::<HubBudget>().set_snapshot(Some(vec![spent]), now);
+        let boards = Arc::new(Boards { ctx: app.ctx.clone() });
+        let server = Arc::new(Neighbours { app: Arc::downgrade(&app), boards, runtime: Handle::current() });
+        let ask = || {
+            let who = Launcher { parent_key: "terminal-1", topic_id: None, parent_cwd: Some("/work/acme"), fallback_cwd: None };
+            server.launch_gate("agent-spawn", &who, Some("/work/acme"))
+        };
+        let refused = ask();
+        assert_eq!((refused.allowed, refused.reason.as_deref()), (false, Some("project-over-budget")));
+        app.ctx.db.write(move |db| allow_once(db, "acme", now)).await.unwrap();
+        assert!(ask().allowed);
+        assert!(!ask().allowed);
+        let _ = std::fs::remove_dir_all(&base);
+    }
 }
