@@ -22,7 +22,7 @@ use axum::http::request::Parts;
 
 pub use bun::{Bun, BunError, BunReply};
 pub use caller::{Caller, Role};
-pub use db::{Db, DbError};
+pub use db::{Db, DbError, SOLE_WRITER};
 pub use events::Events;
 pub use reply::Reply;
 pub use rusqlite;
