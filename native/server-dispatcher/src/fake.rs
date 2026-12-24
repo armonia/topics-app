@@ -433,7 +433,7 @@ impl TaskStore for Fake {
         Ok(self.state().cards.values().filter(|c| arg(c, "blockedByTaskId") == task_id).cloned().collect())
     }
     fn live_agents(&self, scope: Option<Option<&str>>) -> PortResult<u32> {
-        Ok(self.state().live(scope.map(|p| p.unwrap_or(""))))
+        Ok(self.state().live(scope.flatten()))
     }
     fn memory_waiter_ids(&self) -> PortResult<Vec<String>> {
         Ok(Vec::new())

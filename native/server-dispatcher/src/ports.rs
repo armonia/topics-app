@@ -92,7 +92,7 @@ pub trait TaskStore: Send + Sync {
     fn has_heavy_in_flight(&self) -> PortResult<bool>;
     fn is_dispatch_blocked(&self, task_id: &str) -> PortResult<bool>;
     fn list_blocked_by(&self, task_id: &str) -> PortResult<Vec<Value>>;
-    /// `scope`: `None` = every board, `Some(None)` = the cards with no project.
+    /// `scope`: `None` and `Some(None)` = every board (Bun reads a null project as no filter).
     fn live_agents(&self, scope: Option<Option<&str>>) -> PortResult<u32>;
     fn memory_waiter_ids(&self) -> PortResult<Vec<String>>;
     fn project_paused(&self, project_id: Option<&str>) -> PortResult<bool>;
