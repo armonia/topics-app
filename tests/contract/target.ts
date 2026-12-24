@@ -164,7 +164,11 @@ export async function startTarget(options: TargetOptions = {}): Promise<Target> 
 
   const deadline = Date.now() + 90_000;
   for (;;) {
-    try { if ((await fetch(`${base}/api/topics`, anyCertificate)).ok) break; } catch { /* not listening yet */ }
+    // Up is up: a server still being ported answers 501 by name, and its cases must be counted.
+    try {
+      const up = await fetch(`${base}/api/topics`, anyCertificate);
+      if (up.ok || up.status === 501) break;
+    } catch { /* not listening yet */ }
     if (child.exitCode !== null || Date.now() > deadline) {
       await stop();
       throw new Error(`the server under contract did not answer (${command.join(" ")}):\n${log.slice(-4000)}`);
