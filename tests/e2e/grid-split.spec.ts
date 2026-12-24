@@ -223,17 +223,17 @@ test.describe("Grid Split System", () => {
       // `body.textContent()` per le parole "Terminal"/"Browser"/"Git" — passava
       // anche col menu chiuso, perché quelle parole stanno pure altrove nella
       // pagina. Ora si asserisce il menu vero e le sue righe vere.
-      const addBtn = page.locator('[role="main"] [data-testid="pane-add-menu-trigger"]').first();
+      const addBtn = page.locator('[role="main"] [data-testid="new-tab-button"]').first();
       await expect(addBtn).toBeVisible({ timeout: 10_000 });
       await addBtn.click();
 
-      const menu = page.locator('[data-testid="pane-add-menu"]').last();
+      const menu = page.locator('[data-testid="new-tab-create"]').last();
       await expect(menu).toBeVisible({ timeout: 5000 });
 
       // Un tipo utility può mancare se è già presente nel gruppo (i singleton
       // vengono filtrati da availableTypesForGroup) — se ne pretende almeno uno.
       const utilityRows = menu.locator(
-        '[data-testid="pane-add-menu-terminal"], [data-testid="pane-add-menu-browser"], [data-testid="pane-add-menu-git"]',
+        '[data-testid="new-tab-create-terminal"], [data-testid="new-tab-create-browser"], [data-testid="new-tab-create-git"]',
       );
       await expect
         .poll(() => utilityRows.count(), {

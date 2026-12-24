@@ -51,6 +51,9 @@ export function normalizeTerminalAgent(subType?: string): TerminalAgentType {
     : 'shell';
 }
 
+/** The agent started last from any menu: the new tab offers it first. */
+export const LAST_AGENT_KEY = 'topics:last-terminal-agent:v1';
+
 /**
  * Build the POST /api/terminal/sessions JSON body for an agent type.
  * `skipPermissions` is a Claude-only flag (--dangerously-skip-permissions);

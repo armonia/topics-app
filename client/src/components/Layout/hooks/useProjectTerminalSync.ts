@@ -22,6 +22,7 @@
  *    censiscono soltanto: aprire un progetto non deve riaccendere tutti i
  *    processi che il parcheggio per inattività ha appena spento.
  */
+import { whenArrivalsOpen } from '../../../state/tabArrivals';
 import { useEffect, useRef, type Dispatch, type SetStateAction } from 'react';
 import type { Pane, PaneType, Topic, WSMessage } from '../../../types';
 import { createPaneId, getTerminalSessionFromPaneId, getTerminalTombstones } from '../../../state/pane/adapters';
@@ -254,7 +255,9 @@ export function useProjectTerminalSync({
     const stopRoster = onWSMessage((msg: WSMessage) => {
       const m = msg as unknown as { type?: string; sessions?: unknown };
       if (m.type === 'terminal:sessions' && Array.isArray(m.sessions)) {
-        syncTerminals(m.sessions as TerminalRosterEntry[], (msg as { reconciled?: boolean }).reconciled === true);
+        // Not while an empty tab is becoming a terminal: the roster names the
+        // new session before the tab is it, and a second tab would open.
+        whenArrivalsOpen(() => syncTerminals(m.sessions as TerminalRosterEntry[], (msg as { reconciled?: boolean }).reconciled === true));
       }
     });
     return () => { guard.dispose(); stopEnded(); stopRoster(); };

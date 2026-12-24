@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { goToApp, ensureTopicVisible } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { installSlowTurnCli } from "./helpers/fake-claude-cli";
+import { newEmptyChat } from "./helpers/new-chat";
 import { hermetic } from "./fixtures/hermetic";
 import { EASE, MOTION } from "../../client/src/lib/motion";
 import { VIDEO_ON } from "./video-evidence";
@@ -718,7 +719,7 @@ test.describe("First send in a new topic", () => {
       p.frames = []; p.mutations = []; p.running = true;
     });
     await page.evaluate((ms) => { (window as unknown as { __firstSend: Probe }).__firstSend.sendBusyMs = ms; }, sendBusyMs);
-    await page.keyboard.press("Meta+t");
+    await newEmptyChat(page);
     const composer = page.getByRole("textbox", { name: /Campo del messaggio per New Chat/ });
     await expect(composer).toBeFocused({ timeout: 10_000 });
     const block = page.locator('[data-testid="chat-input-area"]').filter({ has: composer });

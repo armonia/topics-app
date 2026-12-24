@@ -130,26 +130,6 @@
     "reference": "before-1440.jpg"
   },
   {
-    "component": "client/src/components/Shared/CommandPalette.tsx",
-    "widths": {
-      "375": "dialogs-375.jpg",
-      "768": "dialogs-768.jpg",
-      "1440": "dialogs-1440.jpg",
-      "3440": "dialogs-3440.jpg"
-    },
-    "reference": "before-1440.jpg"
-  },
-  {
-    "component": "client/src/components/Shared/PaneAddMenu.tsx",
-    "widths": {
-      "375": "dialogs-375.jpg",
-      "768": "dialogs-768.jpg",
-      "1440": "dialogs-1440.jpg",
-      "3440": "dialogs-3440.jpg"
-    },
-    "reference": "before-1440.jpg"
-  },
-  {
     "component": "client/src/components/Sidebar/TopicTree.tsx",
     "widths": {
       "375": "dialogs-375.jpg",

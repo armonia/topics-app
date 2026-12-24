@@ -133,7 +133,7 @@ const BoardGlyph = BOXED[getPaneConfig('board').icon] ?? SquareKanban;
 export interface MobileChromeBarProps {
   /** Apre la palette di ricerca (⌘K). */
   onSearch: () => void;
-  /** Il «+»: arriva già montato da App, perché è lo STESSO `PaneAddMenu` del
+  /** Il «+»: arriva già montato da App, perché è lo STESSO `NewTabButton` del
    *  desktop — un secondo menu «aggiungi» sarebbe un secondo elenco di cose
    *  creabili, e divergerebbe al primo tipo di pane che si aggiunge. */
   addSlot: ReactNode;
@@ -441,7 +441,7 @@ function PortaProfilo({ onClick, forma, loadAlarm }: { onClick: () => void; form
  * etichetta sotto.
  *
  * L'etichetta non è decorazione. Due icone sole in mezzo a una fascia larga
- * sono un indovinello — è la ragione per cui `PaneAddMenu` ha `triggerLabel` —
+ * sono un indovinello — è la ragione per cui la matita ha la sua parola —
  * e qui le stanze sono cinque, di cui una cambia faccia: senza la parola,
  * «Task»/«Tab» sarebbero due glifi che si alternano senza dire perché.
  *

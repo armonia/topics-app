@@ -32,6 +32,19 @@ const IT: Dict = {
   ...CHAT_MOVE_IT,
   ...DIALOGS_IT,
   ...FIND_IT, ...SESSION_DEFAULTS_IT,
+  // The field that waits for the page; the rest travels with it (`components/Browser/NewTabPage`).
+  'nav.back': 'Indietro',
+  'nav.forward': 'Avanti',
+  'nav.backTo': 'Torna a',
+  'nav.forwardTo': 'Vai a',
+  'nav.newChat': 'Nuova chat',
+  'nav.ofProject': '{name} di {project}',
+  'newTab.title': 'Nuova tab',
+  'newTab.chatFailed': 'La chat non si è aperta. Il testo è ancora qui: riprova.',
+  'browser.newTab.topSites': 'I tuoi siti',
+  'newTab.placeholder': 'Scrivi, cerca, incolla',
+  'newTab.project.pick': 'Progetto: {name}. Cambia',
+  'newTab.project.none': 'Nessun progetto',
   ...ATTENTION_IT,
   ...SYSTEM_HEALTH_IT,
   ...PROCESSES_IT,
@@ -40,7 +53,6 @@ const IT: Dict = {
   // The files of this computer (HOME-FILE-07); the page's own strings come with its chunk (`i18n-home-files-it.ts`).
   'homeFiles.open.mac': 'File del Mac',
   'homeFiles.open.other': 'File del computer',
-  'homeFiles.openHint': 'La tua cartella Inizio: documenti, scrivania, download',
   // The row, the card's quota and the palette entry of «Account e quote»;
   // the view's own strings come with its chunk (`i18n-accounts-it.ts`).
   'accounts.open': 'Account e quote',
@@ -84,34 +96,23 @@ const IT: Dict = {
   'agents.more': 'Mostra le altre {n}',
   'agents.sessionsTitle': 'Sessioni',
   'agentConfig.healthy': 'Canali in salute',
-  'agentConfig.issues': 'Da sistemare nella configurazione',
-  'agentConfig.moreIssues': 'e altre {n}',
-  'agentConfig.persona': 'Personalità',
   'agentConfig.undo': 'Annulla',
   'agentConfig.save': 'Salva',
   'agentConfig.model': 'Modello e account',
   'agentConfig.engine': 'Ripiego (turni senza regola)',
   'agentConfig.everyone': 'tutti',
-  'agentConfig.chats': 'Canali e chat',
-  'agentConfig.chatsAside': '{n} regole',
   'agentConfig.filter': 'Cerca una chat',
   'agentConfig.active': 'Risponde',
   'agentConfig.mention': 'Solo se citato',
-  'agentConfig.allChats': 'Tutte le altre chat {channel}',
-  'agentConfig.senders': '{n} possono scrivere',
-  'agentConfig.denied': '{n} esclusi',
-  'agentConfig.ownRules': 'istruzioni proprie',
   'agentConfig.jobs': 'Lavori programmati',
   'agentConfig.jobsAside': '{on} attivi su {n}',
   'agentConfig.agentJob': 'turno dell’agente',
   'agentConfig.jobOn': 'Attivo',
-  'agentConfig.footer': 'Ogni modifica salva una copia del file in jarvis-channels/backups prima di scrivere.',
   'agentConfig.edit': 'Istruzioni e chi può scrivere',
   'agentConfig.editWhen': 'Cambia quando gira',
   'agentConfig.chatSystem': 'Istruzioni per questa chat',
   'agentConfig.chatSenders': 'Chi può scrivere (vuoto = tutti)',
   'agentConfig.chatSendersHint': 'id separati da virgola',
-  'agentConfig.twoAgents': 'due agenti, voluto',
   'agentConfig.when.cron': 'Orario (cron)',
   'agentConfig.when.every': 'Ogni',
   'agentConfig.when.minutes': 'minuti',
@@ -1075,8 +1076,6 @@ const IT: Dict = {
   'swapFreeze.title': 'Comando: {command} ({gb} GB). Topics lo ha fermato perché il Mac era in swap e rileggeva {rate} pagine al secondo dal disco. Riprende da solo entro 10 minuti, o prima se si libera memoria. Un test o una richiesta con un timeout in corso può scadere alla ripresa.',
   'swapFreeze.short': 'pausa',
   'swapFreeze.rowLine': 'In pausa: poca memoria',
-  'swapFreeze.frozenShort': 'in pausa',
-  'swapFreeze.thawed': 'Ripreso: il Mac è uscito dallo swap',
   'board.card.liveToolTitle': 'Sta eseguendo {tool} da {since}',
   'board.task.deliveryBand': 'Consegna',
   'board.task.deliveryDetails': 'Dettagli',
@@ -2378,14 +2377,7 @@ const IT: Dict = {
   'minimap.position': 'Posizione nel layout',
   // ── Ricerca file (⌘P / ⇧⌘F). Il `placeholder` non è un ancoraggio: lo dice il
   //    commento nel componente, e per quello c'è `data-testid`.
-  'fileSearch.modeGroup': 'Modo di ricerca',
-  'fileSearch.byNameTitle': 'Per nome (⌘P)',
-  'fileSearch.byName': 'nome',
-  'fileSearch.inContentTitle': 'Nel contenuto (⇧⌘F)',
-  'fileSearch.inContent': 'contenuto',
-  'fileSearch.dialogOpen': 'Apri un file',
   'fileSearch.dialogSearch': 'Cerca nei file',
-  'fileSearch.placeholderOpen': 'Apri un file in {scope}…',
   'fileSearch.placeholderSearch': 'Cerca in {scope}…',
   'fileSearch.failed': 'Ricerca non riuscita. Il progetto è ancora raggiungibile?',
   'fileSearch.partialFailure': 'Nessuna risposta da {projects}: questi risultati non li comprendono.',
@@ -2551,17 +2543,6 @@ const IT: Dict = {
   // RAM genuinely occupied is the smaller figure.
   'perf.verdict.mostlySwapped': 'Il {pct}% e\' gia\' compresso o in swap: in RAM adesso {mb} MB.',
   'perf.verdict.loaded': 'Processo Topics sotto carico',
-  // ── Scheda vuota del browser (NewTabPage).
-  'browser.newTab.title': 'Nuova scheda',
-  'browser.newTab.searchPlaceholder': 'Cerca o digita un indirizzo',
-  'browser.newTab.topSites': 'I tuoi siti',
-  'browser.newTab.empty': 'I siti che apri più spesso compaiono qui.',
-  'browser.newTab.forget': 'Togli {host} dai tuoi siti',
-  'browser.newTab.openTabs': 'Schede aperte',
-  'browser.newTab.recent': 'Recenti',
-  'browser.newTab.commands': 'Comandi',
-  'browser.newTab.createFile': 'Crea nota con questo testo',
-  'browser.newTab.createFailed': 'Non riesco a creare la nota',
   // -- Development bar of the browser pane: zoom, device and the console
   //    dropdown. The per level chip labels live in
   //    `Browser/consoleLogModel.ts` next to the rule they filter by, and that
@@ -2615,7 +2596,6 @@ const IT: Dict = {
   // ── Barra di stato in fondo alla colonna. `statusBar.agents.awaitingInput`
   //    tiene il valore IT alla lettera: `turn-awaiting-input.spec.ts` ancora
   //    «in attesa di una tua risposta» nel `title`.
-  'statusBar.perfTitle': 'Performance e stato sistema · apri per FPS live',
   // The number in the bar is the footprint (the "Memory" column of Activity
   // Monitor): it includes whatever the system has already compressed or pushed
   // into swap. This row says how much of it is REALLY taken, right on the
@@ -2623,7 +2603,6 @@ const IT: Dict = {
   'statusBar.residenteInline': 'di cui in RAM adesso: {mb} MB (il resto e\' gia\' compresso o in swap)',
   'statusBar.agents.awaitingInput': '· {n} in attesa di una tua risposta',
   'statusBar.agents.toLookAt': '· {n} da guardare (turno finito o in pausa)',
-  'statusBar.presenceTitle': 'Lo stesso riepilogo che Topics pubblica sulla presence Discord. Sessioni aperte, quante lavorano adesso, task della board in corso.',
   'ws.phase.connecting': 'Connessione al server',
   'ws.phase.reconnecting': 'Connessione persa, riprovo',
   'ws.phase.offline': 'Server irraggiungibile',
@@ -2660,13 +2639,6 @@ const IT: Dict = {
   'statusBar.planUsage.remaining': 'La quota rimanente è condivisa tra chat e agenti Claude.',
   'statusBar.degraded.fix': 'Avvia un server locale',
   'statusBar.degraded.fixFailed': "Non ci sono riuscito: elimina il file a mano e riapri Topics.",
-  // THE DOT NEXT TO «Topics». Three sentences and not one with a number in it:
-  // the word says where we are, the numbers say by how much. Somebody hovering
-  // a tint expects the word first.
-  'statusBar.load.calmo': 'Il Mac è occupato {pctAl}: tutto tranquillo',
-  'statusBar.load.caldo': 'Il Mac è occupato {pctAl}: comincia a scaldarsi',
-  'statusBar.load.carico': 'Il Mac è occupato {pctAl}: è carico',
-  'statusBar.load.unknown': 'Occupazione del Mac non misurabile da qui: la vede solo l’app desktop.',
   'statusBar.devBuildTitle': 'Build di sviluppo (Vite dev server / hot reload). In produzione questo badge sparisce.',
   // The two sentences the badge next to the number cannot hold: what a
   // development install is, and which number an update actually replaces.
@@ -2674,10 +2646,6 @@ const IT: Dict = {
   'statusBar.shellGapTitle': 'A schermo gira il client v{client}, l\'app installata e\' la v{shell}. L\'aggiornamento sostituisce l\'app, non il client.',
   'statusBar.lastCodeUpdateAgo': ' Ultimo aggiornamento codice: {t} fa.',
   'statusBar.lastCodeUpdate': 'Ultimo aggiornamento codice: {t} fa',
-  // Il nome dello stato, per chi non vede l'icona: da quando il badge e' solo
-  // un glifo, questa e' la sua unica voce per uno screen reader.
-  'statusBar.autoUpdate': 'Auto-aggiornamento attivo',
-  'statusBar.autoUpdateTitle': 'Auto-aggiornamento attivo: le finestre si ricaricano da sole ai nuovi build, senza popup. (Spegni rimuovendo topics-dev.json dallo STATE_DIR e riavviando il server.)',
   'statusBar.restartApp': "Riavvia l'app",
   'statusBar.updateAvailable': 'Aggiornamento disponibile',
   'statusBar.reload': 'Ricarica',
@@ -2694,7 +2662,6 @@ const IT: Dict = {
   'statusBar.signals.open': '{n} sessioni aperte',
   'statusBar.agents.title': 'Agenti attivi',
   'statusBar.system.title': 'Sistema',
-  'statusBar.system.loadTitle': 'Carico del sistema: {n}%',
   'statusBar.system.performance': 'Prestazioni',
   'statusBar.version.title': 'Versione',
   // THE PANELS the three chips open. The chip gives the short answer, the
@@ -2714,7 +2681,6 @@ const IT: Dict = {
   'statusBar.orgs.manageAll': 'Gestisci le organizzazioni',
   // THE SUBJECT AT ZERO. The chip stays even with no group at all, and this is
   // the only place that explains what an organisation is to somebody in none.
-  'statusBar.orgs.noneTitle': 'Nessuna organizzazione',
   'statusBar.orgs.noneHint': 'Le organizzazioni raccolgono le persone con cui lavori. Entri in una quando qualcuno ti invita.',
   // THE ONE CARD holding every group. It is the panel title when the groups
   // are more than one: with a single group the title is that group's name,
@@ -3368,10 +3334,8 @@ const IT: Dict = {
   'weeklyBudget.raise': 'Alza a {pct}% fino a fine settimana',
   'weeklyBudget.leave': 'Lascia fermo',
   'objectMenu.open': 'Apri',
-  'objectMenu.openInBoard': 'Apri nella board',
   'objectMenu.openTask': 'Apri task',
   'objectMenu.openSession': 'Apri sessione',
-  'objectMenu.openChat': 'Apri chat',
   'objectMenu.copyLink': 'Copia link',
   'objectMenu.copyId': 'Copia ID',
   'objectMenu.copyName': 'Copia nome',
@@ -3379,25 +3343,12 @@ const IT: Dict = {
   'objectMenu.copyCommand': 'Copia comando',
   'objectMenu.copyPath': 'Copia percorso',
   'objectMenu.markRead': 'Segna come letta',
-  'objectMenu.archive': 'Archivia',
-  'objectMenu.restore': 'Ripristina',
-  'objectMenu.mute': 'Silenzia',
-  'objectMenu.unmute': 'Riattiva notifiche',
-  'objectMenu.close': 'Chiudi',
-  'objectMenu.delete': 'Elimina',
   'objectMenu.edit': 'Modifica',
-  'objectMenu.rename': 'Rinomina',
   'objectMenu.run': 'Esegui',
-  'objectMenu.runNow': 'Esegui ora',
   'objectMenu.stop': 'Ferma',
-  'objectMenu.pause': 'Metti in pausa',
-  'objectMenu.resume': 'Riprendi',
-  'objectMenu.retry': 'Riprova',
   'objectMenu.enable': 'Attiva',
   'objectMenu.disable': 'Disattiva',
-  'objectMenu.disconnect': 'Disconnetti',
   'objectMenu.details': 'Dettagli',
-  'objectMenu.reply': 'Rispondi',
   'objectMenu.expand': 'Espandi',
   'objectMenu.collapse': 'Comprimi',
   'objectMenu.showMore': 'Mostra altri',
@@ -3423,9 +3374,7 @@ const IT: Dict = {
   'names.skillNotRecorded': 'Nessuna istruzione registrata per questa skill.',
   'names.nothingToShow': 'Niente da mostrare: questa azione non ha né argomenti né risultato.',
   'names.approxDuration': 'Il server si è riavviato durante il turno: la durata è un minimo.',
-  'names.addPane': 'Aggiungi un pannello',
   'names.terminalWorking': 'Il terminale sta scrivendo',
-  'names.addToProject': 'Aggiungi al progetto',
   'names.closeTerminal': 'Chiudi terminale',
   'names.undoClose': 'Annulla chiusura',
   'names.archiveProject': 'Archivia progetto',
@@ -3433,7 +3382,6 @@ const IT: Dict = {
   'names.closeBrowser': 'Chiudi browser',
   'names.pullCount': 'Commit da scaricare (pull): {n}',
   'names.pushCount': 'Commit da inviare (push): {n}',
-  'names.newMenu': 'Nuovo',
   'names.aboutTokens': 'circa {n} token',
   'names.excluded': 'escluso',
   'names.openColumn': 'Apri la colonna ({keys})',
@@ -3470,9 +3418,6 @@ const IT: Dict = {
   'names.restore': 'Ripristina',
   'names.maximize': 'Ingrandisci',
   'names.unread': 'Non letti: {n}',
-  'names.projects': 'Progetti',
-  'names.noProjects': 'Nessun progetto',
-  'names.palette': 'Cerca e comandi',
   'names.contextInspector': 'Contesto della chat',
   'names.loading': 'Caricamento',
   'names.scrollToBottom': 'Vai all’ultimo messaggio',
@@ -3489,9 +3434,6 @@ const IT: Dict = {
   'names.pinned': 'Fissati',
   'names.section': 'sezione {label}',
   'names.fold': 'Comprimi',
-  'names.search': 'Cerca ({keys})',
-  'names.searchPalette': 'Cerca e comandi',
-  'names.new': 'Nuovo ({keys})',
 };
 
 

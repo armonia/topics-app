@@ -196,14 +196,14 @@ export async function clickAddShell(page: Page): Promise<void> {
   const projectHeader = page.locator(projectRowSelector()).first();
   // The "+" is `opacity-0` until the row is hovered.
   await projectHeader.hover();
-  const addBtn = projectHeader.locator("..").locator(labeledButton("Aggiungi al progetto")).first();
+  const addBtn = projectHeader.locator("..").locator(labeledButton("Aggiungi nel progetto")).first();
   await addBtn.waitFor({ state: "visible", timeout: 5000 });
   await addBtn.click();
 
   // Testid and not `getByRole("button", { name: "Shell" })`: PaneAddMenu rows
   // declare `role="menuitem"` inside a `role="menu"`, so the implicit button
   // role no longer exists. The testid is the stable contract.
-  const shellBtn = page.getByTestId("pane-add-menu-shell");
+  const shellBtn = page.getByTestId("new-tab-create-shell");
   await shellBtn.waitFor({ state: "visible", timeout: 5000 });
   await shellBtn.click();
 }

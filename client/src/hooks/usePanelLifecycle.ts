@@ -33,10 +33,10 @@
 import { setAgentsPlace } from '../components/Agents/agentsNav';
 import { ownWords, provisionalName, UNNAMED_CHAT } from '../../../shared/chat-name';
 import {
-  findEmptyDraftPane, forgetDraft, isDraftDisposable, draftTextKey,
+  findEmptyDraftPane, forgetDraft, isDraftDisposable,
   registerProjectNewChat, forgetProjectNewChat, isProjectNewChatEmpty, projectNewChatIds, projectNewChatPath,
 } from '../state/draftPane';
-import { clearPendingFirstSend, savePendingFirstSend } from '../state/pendingFirstSend';
+import { carryDraftText, clearPendingFirstSend, returnFirstSend, savePendingFirstSend } from '../state/pendingFirstSend';
 import { carryFirstBubble, draftSessionKey, stageFirstBubble, withdrawFirstBubble } from '../state/firstSend';
 import { notePromotion } from '../state/composerHandoff';
 import {
@@ -139,6 +139,9 @@ import { useShallow } from 'zustand/react/shallow';
 import { tracePaneAttach } from '../lib/paneAttachTrace';
 import { apiFetch } from '../lib/shell/net';
 import { setPendingTerminalPaste } from '../lib/pendingTerminalPaste';
+import { useNewTabLauncher } from './useNewTabLauncher';
+import { holdArrivals } from '../state/tabArrivals';
+import { appToast } from '../state/appToast';
 import { isAgentOwnedTopic } from '../lib/agentTabs';
 
 /**
@@ -360,7 +363,7 @@ export interface UsePanelLifecycleReturn {
     handleProjectOpenPanesChange: (projectPath: string, paneIds: string[]) => void;
     handlePendingBrowserPaneConsumed: () => void;
     handlePendingSoloConsumed: () => void;
-    openBrowserPane: (contextId: string) => void;
+    openBrowserPane: (contextId: string, opts?: { inRow?: boolean }) => void;
     setNextPanelMode: Dispatch<SetStateAction<'side' | 'below'>>;
     setExpandedProjects: Dispatch<SetStateAction<string[]>>;
     setContextMenu: Dispatch<SetStateAction<ContextMenuState | null>>;
@@ -892,7 +895,8 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     if (!owner) return null;
     return openPanelsRef.current.includes(createPaneId('project', owner)) ? owner : null;
   }, [projectOpenPanesRef, openPanelsRef]);
-  const openBrowserPane = useCallback((contextId: string) => {
+  /** `inRow`: a tab of the main row (the new tab), not a cell of its own beside what is open. */
+  const openBrowserPane = useCallback((contextId: string, opts?: { inRow?: boolean }) => {
     const paneId = `browser:${contextId}`;
     // If this browser pane is already open somewhere (standalone group or
     // a solo split cell), don't queue another `pendingBrowserPane` — that
@@ -1010,7 +1014,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
       return;
     }
     setPendingBrowserPane(contextId);
-    setPendingSoloPanelId(paneId);
+    if (!opts?.inRow) setPendingSoloPanelId(paneId);
     if (isMobile) {
       setSidebarCollapsed(true);
     }
@@ -2485,11 +2489,14 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     // On disk before the request: a restart while it is in flight brings the
     // text back into the draft's field (`state/pendingFirstSend.ts`).
     savePendingFirstSend(draftId, firstMessage);
-    // Gives the text back to the field of the draft that stays open.
+    // Gives the text back to the field of the draft that stays open, and says so.
     const returnToField = () => {
-      clearPendingFirstSend(draftId);
-      window.dispatchEvent(new CustomEvent('topics:seed-composer', { detail: { topicId: draftId, text: firstMessage } }));
+      returnFirstSend(draftId, firstMessage);
+      appToast.error(tr('newTab.chatFailed'));
     };
+    // The chat is announced to every window: here it waits for the draft to
+    // take its name, or the column shows both for a moment.
+    const release = holdArrivals();
     const topic = await createTopic({
       // Born with its first words: the AI's name comes after the first answer.
       name: provisionalName(ownWords(firstMessage)) || UNNAMED_CHAT,
@@ -2498,6 +2505,8 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
       color: '#0066ff',
       projectPath: meta.projectPath,
     });
+    // After the rename below, which is synchronous from here on.
+    queueMicrotask(release);
     if (!topic) {
       withdrawFirstBubble(draftKey, bubbleId);
       returnToField();
@@ -2537,6 +2546,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     // Into the topic's session, id and all, before anything renders the pane
     // with its new topic: it finds its row already there.
     carryFirstBubble(draftKey, topic.sessionKey);
+    carryDraftText(draftId, topic.id, firstMessage);
     setOpenPanels(prev => prev.map(id => id === draftId ? topic.id : id));
     // Split-layout remap: PanelGrid keys its solo split cells (and their grid
     // slots) by pane id. Announce the promotion so a draft living in a split
@@ -2557,11 +2567,10 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
       try { localStorage.removeItem(`draft-content-${draftId}`); } catch { /* draft content may already be gone */ }
       return next;
     });
-    try { localStorage.removeItem(draftTextKey(draftId)); } catch { /* draft text may already be gone */ }
     forgetDraft(draftId);
     clearPendingFirstSend(draftId);
     await sendMessage(topic.sessionKey, firstMessage, { ...options, userMessageId: bubbleId });
-  }, [draftMeta, createTopic, sendMessage, focusedPanelIdRef]);
+  }, [draftMeta, createTopic, sendMessage, focusedPanelIdRef, tr]);
 
   const handleQuickCreateTerminal = useCallback(async (termType: TerminalAgentType = 'shell', skipPermissions = true, opts?: QuickTerminalOptions): Promise<string | null> => {
     const name = TERMINAL_AGENT_LABELS[termType];
@@ -2923,8 +2932,8 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
   const clickPage = useCallback((type: UtilityPageType) => {
     if (!goElsewhere(utilityPanelId(type), () => handleOpenAsPage(type))) handleOpenAsPage(type);
   }, [goElsewhere, handleOpenAsPage]);
-  const clickBrowser = useCallback((contextId: string) => {
-    if (!goElsewhere(`browser:${contextId}`, () => openBrowserPane(contextId))) openBrowserPane(contextId);
+  const clickBrowser = useCallback((contextId: string, opts?: { inRow?: boolean }) => {
+    if (!goElsewhere(`browser:${contextId}`, () => openBrowserPane(contextId, opts))) openBrowserPane(contextId, opts);
   }, [goElsewhere, openBrowserPane]);
 
   // ---- 21. Cross-window presence announce ----
@@ -3039,6 +3048,24 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     announcePresenceRef.current();
     announceSubscriptionRef.current();
   }), [announcePresenceRef, announceSubscriptionRef]);
+
+  // The new tab becomes what was asked, where it stands (NEWTAB-ARC-05).
+  useNewTabLauncher({
+    createTopic, sendMessage, promoteDraft, terminalOps, focusedPanelIdRef, settleOtherEmptyChats,
+    setOpenPanels, setFocusedPanelId, setDraftMeta,
+    openProject: handleProjectClick,
+    openNewChat: handleQuickCreateTopic,
+    reopenClosedTab: handleReopenClosedTab,
+    focusChatInProject: (projectPath, topicId) => setPendingProjectFocus({ projectPath, topicId }),
+    showTerminalInProject: (projectPath, sessionId) => setPendingProjectPane({ projectPath, type: 'terminal', terminalSessionId: sessionId }),
+    showTerminal: (sessionId) => {
+      const id = createPaneId('terminal', sessionId);
+      ensurePaneRegistered({ id, type: 'terminal', terminalSessionId: sessionId });
+      setOpenPanels(prev => prev.includes(id) ? prev : [...prev, id]);
+      setFocusedPanelId(id);
+    },
+    openView: handleAddProjectPane,
+  });
 
   return {
     state: {

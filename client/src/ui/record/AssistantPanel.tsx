@@ -1,4 +1,5 @@
 import { ChevronDown, CircleCheck, CircleDashed, MessageSquare, Send } from 'lucide-react';
+import { isComposingKey } from '../../lib/isComposingKey';
 import { useState, type ReactNode } from 'react';
 import type { UiCopy } from '../copy/types';
 import clsx from 'clsx';
@@ -45,7 +46,7 @@ export function AssistantPanel({ assistant, copy, onOpenSource, message = '', on
         readOnly={!onMessageChange}
         onChange={(e) => onMessageChange?.(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === 'Enter' && !e.nativeEvent.isComposing && onSend) {
+          if (e.key === 'Enter' && !isComposingKey(e) && onSend) {
             e.preventDefault();
             onSend();
           }

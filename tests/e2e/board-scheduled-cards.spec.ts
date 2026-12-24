@@ -29,7 +29,7 @@ async function openBoard(page: import("@playwright/test").Page) {
   if (await projects.count()) if (await projects.getAttribute("aria-expanded") === "false") await projects.click();
   await projectRow(page, /e2e-scheduled-cards/).click();
   await expect(page.getByTestId("project-window")).toBeVisible({ timeout: 10000 });
-  const item = await openAddMenuItem(page, "pane-add-menu-kanban");
+  const item = await openAddMenuItem(page, "new-tab-create-kanban");
   await item.click();
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 10000 });
 }

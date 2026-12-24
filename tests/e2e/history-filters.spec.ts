@@ -15,7 +15,6 @@
  */
 import { test, expect, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import { closeAllBrowserContexts, seedPaneStore } from "./helpers/api-fixtures";
-import { openProfileMenu } from "./helpers/open-perf-panel";
 import { hermetic } from "./fixtures/hermetic";
 
 hermetic(test);
@@ -77,16 +76,17 @@ async function seedPages(page: Page, visits: Visit[]): Promise<void> {
 }
 
 async function openFullHistory(page: Page): Promise<Locator> {
-  await openProfileMenu(page);
-  // On the phone the Topics rows live on the second floor (A1): when the
-  // entry down is there (sheet at the root), take it. On the desktop there
-  // is none and nothing happens — presence, not viewport, decides.
-  const entry = page.getByTestId("user-menu-topics-entry");
-  if ((await entry.count()) > 0) await entry.click();
-  await page.getByTestId("topics-menu-history").click();
-  await page.getByTestId("topics-menu-history-all").click();
+  // The user menu has no history any more: the word for it, in the field, opens all of it.
   const palette = page.getByTestId("command-palette");
-  await expect(palette).toHaveAttribute("data-scope", "history");
+  await expect(async () => {
+    await page.keyboard.press("Meta+k");
+    await expect(palette).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
+  const field = palette.getByTestId("browser-new-tab-input");
+  await field.fill("cronologia");
+  await palette.locator('[data-testid="new-tab-row"][data-kind="history-all"]').click();
+  await expect(palette.getByTestId("palette-history-count")).toBeVisible();
+  await expect(field).toHaveValue("");
   return palette;
 }
 
@@ -126,7 +126,7 @@ test.describe("full history: filters on top of the panel", () => {
     await palette.getByTestId("history-filter-kind-page").click();
 
     await expect(palette.getByRole("option")).toHaveCount(3);
-    await expect(palette.getByTestId("history-row-page")).toHaveCount(3);
+    await expect(palette.locator('[data-kind="history"][data-value^="page:"]')).toHaveCount(3);
     await expect(palette.getByTestId("palette-history-count")).toHaveText("3");
     await pressed(palette.getByTestId("history-filter-kind-page"), "true");
     await pressed(palette.getByTestId("history-filter-kind-all"), "false");
@@ -191,7 +191,7 @@ test.describe("full history: filters on top of the panel", () => {
     ]);
     await page.goto("/");
     const palette = await openFullHistory(page);
-    await expect(palette.getByRole("option").first()).toHaveAttribute("data-testid", "history-row-tab");
+    await expect(palette.getByRole("option").first()).toHaveAttribute("data-value", /^tab:/);
     // The selection moves off the first row before the filter: after it, it
     // has to start again from the top, or Enter opens the second page.
     await page.keyboard.press("ArrowDown");
@@ -199,8 +199,8 @@ test.describe("full history: filters on top of the panel", () => {
 
     await palette.getByTestId("history-filter-kind-page").click();
 
-    await expect(palette.getByRole("textbox")).toBeFocused();
-    await expect(palette.getByRole("option").first()).toHaveAttribute("data-testid", "history-row-page");
+    await expect(palette.getByTestId("browser-new-tab-input")).toBeFocused();
+    await expect(palette.getByRole("option").first()).toHaveAttribute("data-value", /^page:/);
     await page.keyboard.press("Enter");
     await expect(palette).toBeHidden();
     const browserTab = page.getByTestId("panel-tab-bar").locator('[data-pane-id^="browser:"]');
@@ -217,7 +217,7 @@ test.describe("full history: filters on top of the panel", () => {
 
     const palette = page.getByTestId("command-palette");
     await expect(palette).toHaveAttribute("data-scope", "projects");
-    await expect(palette.getByRole("textbox")).toBeVisible();
+    await expect(palette.getByTestId("browser-new-tab-input")).toBeVisible();
     await expect(palette.getByTestId("history-filters")).toHaveCount(0);
   });
 
@@ -234,11 +234,10 @@ test.describe("full history on a phone", () => {
     await seedPages(page, [visit("https://uno.example/", Date.now() - 2 * MINUTE, "Uno")]);
     await page.goto("/");
     const palette = await openFullHistory(page);
-    // On a phone the field is a search input (MOBILE-CHROME-13): role searchbox.
-    const field = palette.getByRole("searchbox");
+    const field = palette.getByTestId("browser-new-tab-input");
     // The person has closed the software keyboard. A focus() inside the tap
     // is what brings it back on iOS, over the list the tap just filtered.
-    await field.evaluate((el) => (el as HTMLInputElement).blur());
+    await field.evaluate((el) => (el as HTMLElement).blur());
     await expect(field).not.toBeFocused();
 
     await palette.getByTestId("history-filter-kind-tab").tap();
@@ -298,7 +297,7 @@ test.describe("full history: one search over the whole list", () => {
     await expect(palette.getByRole("option")).toHaveCount(45);
     await expect(palette.getByTestId("palette-history-count")).toHaveText("45");
 
-    await palette.getByRole("textbox").fill("quarantacinque");
+    await palette.getByTestId("browser-new-tab-input").fill("quarantacinque");
     await expect(palette.getByRole("option")).toHaveCount(1);
     await expect(palette.getByRole("option")).toContainText("quarantacinque.example");
   });
@@ -314,7 +313,7 @@ test.describe("full history: one search over the whole list", () => {
     const palette = await openFullHistory(page);
     await expect(palette.getByRole("option")).toHaveCount(2);
 
-    await palette.getByRole("textbox").fill("github pull");
+    await palette.getByTestId("browser-new-tab-input").fill("github pull");
 
     await expect(palette.getByRole("option")).toHaveCount(1);
     await expect(palette.getByRole("option")).toContainText("Pull request");
@@ -335,10 +334,10 @@ test.describe("full history: one search over the whole list", () => {
     ]);
     await page.goto("/");
     const palette = await openFullHistory(page);
-    await expect(palette.getByTestId("history-row-tab")).toHaveCount(3);
-    await expect(palette.getByTestId("history-row-tab").first()).toContainText("fa");
+    await expect(palette.locator('[data-kind="history"][data-value^="tab:"]')).toHaveCount(3);
+    await expect(palette.locator('[data-kind="history"][data-value^="tab:"]').first()).toContainText("fa");
 
-    await palette.getByRole("textbox").fill("fa");
+    await palette.getByTestId("browser-new-tab-input").fill("fa");
 
     await expect(palette.getByRole("option")).toHaveCount(0);
     // Only a query is active: the plain «no results», with nothing to reset.
@@ -355,12 +354,12 @@ test.describe("full history: one search over the whole list", () => {
     ]);
     await page.goto("/");
     const palette = await openFullHistory(page);
-    await expect(palette.getByTestId("history-row-tab")).toHaveCount(2);
+    await expect(palette.locator('[data-kind="history"][data-value^="tab:"]')).toHaveCount(2);
 
-    await palette.getByRole("textbox").fill("esempio.dev");
+    await palette.getByTestId("browser-new-tab-input").fill("esempio.dev");
 
     await expect(palette.getByRole("option")).toHaveCount(1);
-    await expect(palette.getByTestId("history-row-tab")).toContainText("Guida");
+    await expect(palette.locator('[data-kind="history"][data-value^="tab:"]')).toContainText("Guida");
   });
 
   test("⌘K searches the whole history too, not its 40 newest rows", async ({ page }) => {
@@ -373,11 +372,12 @@ test.describe("full history: one search over the whole list", () => {
     const palette = page.getByTestId("command-palette");
     await expect(palette).toHaveAttribute("data-scope", "all");
     await expect(palette.getByTestId("history-filters")).toHaveCount(0);
-    // Without a query ⌘K keeps its cap of 40: the whole list is the panel's.
-    await expect(palette.getByTestId("history-row-page")).toHaveCount(40);
-    await palette.getByRole("textbox").fill("quarantacinque");
+    // Without a query ⌘K resumes the last few: the whole list is the panel's.
+    await expect(palette.getByTestId("new-tab-resume").locator('[data-kind="history"]').first()).toBeVisible();
+    await expect(palette.getByText("quarantacinque.example")).toHaveCount(0);
+    await palette.getByTestId("browser-new-tab-input").fill("quarantacinque");
 
-    await expect(palette.getByTestId("history-row-page").filter({ hasText: "quarantacinque.example" })).toHaveCount(1);
+    await expect(palette.locator('[data-kind="history"][data-value^="page:"]').filter({ hasText: "quarantacinque.example" })).toHaveCount(1);
   });
 });
 
@@ -392,7 +392,7 @@ test.describe("full history: the empty state and the ⇧⌘T hint", () => {
     ]);
     await page.goto("/");
     const palette = await openFullHistory(page);
-    const field = palette.getByRole("textbox");
+    const field = palette.getByTestId("browser-new-tab-input");
     await field.fill("github");
     await expect(palette.getByRole("option")).toHaveCount(2);
 
@@ -408,7 +408,7 @@ test.describe("full history: the empty state and the ⇧⌘T hint", () => {
     await palette.getByTestId("history-filter-reset").click();
 
     await expect(palette.getByRole("option")).toHaveCount(2);
-    await expect(palette.getByTestId("history-row-page")).toHaveCount(2);
+    await expect(palette.locator('[data-kind="history"][data-value^="page:"]')).toHaveCount(2);
     await pressed(palette.getByTestId("history-filter-kind-all"), "true");
     await pressed(palette.getByTestId("history-filter-range-all"), "true");
     await pressed(palette.getByTestId("history-filter-range-today"), "false");
@@ -464,14 +464,14 @@ test.describe("full history: the empty state and the ⇧⌘T hint", () => {
     await expect(rows).toHaveCount(3);
 
     await expect(rows.first()).toContainText("Pagina recente");
-    await expect(rows.first().locator("kbd")).toHaveCount(0);
-    await expect(rows.filter({ hasText: "Tab recente" }).locator("kbd")).toHaveCount(1);
-    await expect(rows.filter({ hasText: "Tab di ieri" }).locator("kbd")).toHaveCount(0);
+    await expect(rows.first().getByTestId("new-tab-row-keys")).toHaveCount(0);
+    await expect(rows.filter({ hasText: "Tab recente" }).getByTestId("new-tab-row-keys")).toHaveCount(1);
+    await expect(rows.filter({ hasText: "Tab di ieri" }).getByTestId("new-tab-row-keys")).toHaveCount(0);
 
     await palette.getByTestId("history-filter-range-yesterday").click();
 
     await expect(rows).toHaveCount(1);
     await expect(rows.first()).toContainText("Tab di ieri");
-    await expect(rows.first().locator("kbd")).toHaveCount(0);
+    await expect(rows.first().getByTestId("new-tab-row-keys")).toHaveCount(0);
   });
 });

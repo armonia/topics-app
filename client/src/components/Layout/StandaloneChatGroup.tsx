@@ -1,4 +1,5 @@
 import { useState, useCallback, useMemo, useRef, useEffect, useLayoutEffect, lazy, Suspense, type RefObject } from 'react';
+import { NavArrow } from '../Shared/NavArrows';
 import { useT } from '../../hooks/useT';
 import { Search } from 'lucide-react';
 import type { TerminalAgentType } from '../../../../shared/terminal-session-types';
@@ -7,7 +8,7 @@ import type { GestureOptions } from '../../lib/shell/personGesture';
 import { useTopics, useTerminalSessions } from '../../contexts/TopicsContext';
 import { PaneTabBar } from './PaneTabBar';
 import { PhoneProjectCrumb, PhoneTitle } from './PhoneTitle';
-import { PaneAddMenu } from '../Shared/PaneAddMenu';
+import { NewTabButton } from '../Shared/NewTabButton';
 import { ChatPanel } from './ChatPanel';
 import { LazyPane } from './LazyPane';
 import { useShallow } from 'zustand/react/shallow';
@@ -16,7 +17,7 @@ import { ProjectToolPane } from './ProjectToolPane';
 import { ReattachButton } from './ReattachButton';
 import { isStrayProjectPane } from '../../lib/projectPanes';
 import { lazyWarm } from '../../lib/lazyWarm';
-import { loadBoard, loadBrowser, loadAgents, loadSystem, loadAccountQuotas, loadFeatures, loadHomeFile, loadHomeFiles, loadDashboard, loadMachineProcesses, loadProfile, loadTerminal } from '../../state/pane/panePreload';
+import { loadBoard, loadAgents, loadSystem, loadAccountQuotas, loadFeatures, loadHomeFile, loadHomeFiles, loadDashboard, loadMachineProcesses, loadProfile, loadTerminal } from '../../state/pane/panePreload';
 import { SidebarToggleButton } from '../Shared/SidebarToggleButton';
 import { AgentsPhoneBell, AgentsPhoneGlyph } from '../Sidebar/AgentsRow';
 import { DND_TYPES, STANDALONE_SCOPE, dragMatchesScope } from '../../lib/dndTypes';
@@ -68,6 +69,7 @@ import type { SendMessageOptions } from '@/hooks/useChat';
 import { SubjectInFront, useSeenFocusedPane } from '../../state/paneSeen';
 import { topicSubject } from '../../../../shared/attention';
 import { BrowserIsland } from '../Browser/BrowserIsland';
+import { BrowserPanel } from '../Browser/BrowserPanel';
 
 // `lazyWarm`, not `lazy`, for the pane bodies: their chunks are asked for at
 // boot from the local pane-store snapshot (`state/pane/panePreload`), and a
@@ -80,7 +82,6 @@ const NO_PANE_TYPES: never[] = [];
 /** One tab alone has nowhere to move to. */
 const noReorder = () => {};
 
-const RemoteBrowserPanel = lazyWarm(loadBrowser, (m) => m.RemoteBrowserPanel);
 const SingleTerminalPane = lazyWarm(loadTerminal, (m) => m.SingleTerminalPane);
 
 const TopicSettingsModal = lazy(() => import('../Modals/TopicSettingsModal').then(m => ({ default: m.TopicSettingsModal })));
@@ -100,7 +101,6 @@ const SystemPane = lazyWarm(loadSystem, (m) => m.SystemPane);
 const FeaturesPane = lazyWarm(loadFeatures, (m) => m.FeaturesPane);
 const HomeFilesPane = lazyWarm(loadHomeFiles, (m) => m.HomeFilesPane);
 const HomeFilePane = lazyWarm(loadHomeFile, (m) => m.HomeFilePane);
-
 
 interface StandaloneChatGroupProps {
   topicIds: string[];
@@ -841,7 +841,6 @@ export function StandaloneChatGroup({
       onCloseImmediate={onClosePanelImmediate}
       onAddPane={handleAddPane}
       availableTypes={title ? NO_PANE_TYPES : availableTypes}
-      addMenuScope="standalone"
       groupId={gridItemKey}
       // Every top-level group (the main standalone group and any solo split
       // cells) shares the standalone scope, so tabs reorder/merge freely among
@@ -926,7 +925,7 @@ export function StandaloneChatGroup({
           {/* An island on the window's ground with the tabs at the side, as in a
               project (`BrowserIsland`); a split cell keeps its own card. */}
           <BrowserIsland on={!mobile && !tabStrip && !inSplit}>
-          <RemoteBrowserPanel
+          <BrowserPanel
             contextId={ctx}
             // Restore the tab to its last page after a window restart (the
             // browser analogue of a chat tab restoring its conversation).
@@ -959,6 +958,7 @@ export function StandaloneChatGroup({
             // A chat-driven pane's context IS its topic: a new-tab note lands
             // in that topic's folder, when it has one (NEWTAB-ARC-04).
             projectPath={topics[ctx]?.projectPath ?? usePaneStore.getState().panes[paneId]?.projectPath}
+            newTab={{ paneId }}
           />
           </BrowserIsland>
         </LazyPane>
@@ -1003,6 +1003,7 @@ export function StandaloneChatGroup({
           pendingTerminalSessionId={pendingProjectPane && pendingProjectPane.projectPath === projectPath ? pendingProjectPane.terminalSessionId : undefined}
           pendingTerminalType={pendingProjectPane && pendingProjectPane.projectPath === projectPath ? pendingProjectPane.terminalType : undefined}
           pendingNearPaneId={pendingProjectPane && pendingProjectPane.projectPath === projectPath ? pendingProjectPane.nearPaneId : undefined}
+          pendingPaneRequest={pendingProjectPane}
           onPendingPaneConsumed={onPendingProjectPaneConsumed}
           onNewChat={onNewChatInProject ? (groupId?: string, opts?: { companion?: boolean }) => onNewChatInProject(projectPath, groupId, opts) : undefined}
           // Il pin della sidebar scende fin qui: dentro il progetto il menu
@@ -1147,7 +1148,10 @@ export function StandaloneChatGroup({
             // the left the strip kept clear of the command: the row empties, it
             // does not move. Inside a project the name is the pane's, and the
             // project stands before it (LAYOUT-TITLE-02).
-            <div className={`flex-1 flex items-center min-w-0 overflow-hidden ${onToggleSidebar ? `${CHROME_ROW_ACTION_RESERVE_LEFT} column-toggle-room` : 'pl-1.5'}`}>
+            <div className={`flex-1 flex items-center min-w-0 overflow-hidden ${onToggleSidebar ? `${CHROME_ROW_ACTION_RESERVE_LEFT} max-md:pl-14 column-toggle-room` : 'pl-1.5'}`}>
+              <span className="-ml-1.5 mr-0.5 flex flex-shrink-0">
+                <NavArrow way="back" />
+              </span>
               {projectInTitle && projectTitleTaken && <PhoneProjectCrumb projectPath={getProjectPathFromPaneId(surfaceInFront.id) ?? ''} />}
               {projectInTitle && <div ref={setTitleTabSlot} className="flex flex-1 items-center min-w-0 empty:hidden" data-testid="title-inner-tab" />}
               {surfaceInFront && !(projectInTitle && projectTitleTaken) && (
@@ -1191,14 +1195,7 @@ export function StandaloneChatGroup({
                     <CellHeaderCommands paneId={activePaneId} canZoom={canZoom} isZoomed={isZoomed} onToggleZoom={onToggleZoom} onReattach={handleUnsolo} />
                   )}
                   {/* No "+" on a project's title: its row in the column adds into it (25/11). */}
-                  {!projectInTitle && (newChatInCell || availableTypes.length > 0) && <PaneAddMenu
-                    scope="standalone"
-                    onNewChat={newChatInCell}
-                    onAddPane={handleAddPane}
-                    availableTypes={availableTypes}
-                    noElectronDrag
-                    triggerVariant="tab"
-                  />}
+                  {!projectInTitle && (newChatInCell || availableTypes.length > 0) && <NewTabButton onNewTab={() => { handleAddPane('browser'); }} noElectronDrag triggerVariant="tab" />}
                 </div>
               )}
             </div>

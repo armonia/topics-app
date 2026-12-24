@@ -1,4 +1,5 @@
 import { useState, useCallback, useEffect, useRef, useMemo, lazy, Suspense, type HTMLAttributes } from 'react';
+import { NEW_TAB_LABEL } from '../../lib/browserTabLabel';
 import { createPortal } from 'react-dom';
 import { useT } from '../../hooks/useT';
 import { chatStopTarget, parentLabel, useConfirmSubagentStop, useConfirmTerminalStop } from '../../lib/subagentStopGuard';
@@ -15,7 +16,7 @@ import {
 } from '../../contexts/PendingActionContext';
 import { PendingActionRing } from '../Shared/PendingActionRing';
 import { PendingActionProgressOverlay } from '../Shared/PendingActionProgressOverlay';
-import { PaneAddMenu, PaneAddMenuItems } from '../Shared/PaneAddMenu';
+import { NewTabButton } from '../Shared/NewTabButton';
 import { TopicItem } from './TopicItem';
 import { createPaneId, getProjectPathFromPaneId, getTerminalSessionFromPaneId, pinKeyFromPaneId, resolvePinnedBrowserOrigin, useClosedTabs, type BrowserOrigin } from '@/state/pane/adapters';
 import { PinnedTiles, type PinnedExternalTouch, type PinnedTileMeta } from './PinnedTiles';
@@ -568,11 +569,6 @@ export function TopicTree({
   const tr = useT();
   const toast = useToast();
   const hubPresent = useHubEverRead();
-  // Claude "yolo" toggle state lives inside <PaneAddMenu> now (via
-  // useClaudeSkipPermissions in PaneAddMenuItems). No longer threaded
-  // through here. The legacy `projectAddMenu` / `addBtnRef` state is
-  // also gone — the canonical <PaneAddMenu> component owns its own
-  // button ref and open/close state.
   const [projectContextMenu, setProjectContextMenu] = useState<{ x: number; y: number; projectPath: string; projectName: string; allArchived: boolean; unseenSubjects: string[]; pinned: boolean; muted: boolean; hubKnown: boolean; closeTab?: () => void; forgetClosed?: () => void } | null>(null);
   // In its place when the hub was known as the menu opened (`hubKnown`), at the
   // end of the menu when it is heard after: a row already drawn never moves.
@@ -686,6 +682,14 @@ export function TopicTree({
     return m;
   }));
   const paneTitleById = useMemo(() => new Map(Object.entries(browserPaneTitles)), [browserPaneTitles]);
+  // Only where there is no title yet: a navigation between titled pages does
+  // not repaint the tree.
+  const browserPaneUrls = usePaneStore(useShallow((s) => {
+    const m: Record<string, string> = {};
+    for (const p of Object.values(s.panes)) if (p.type === 'browser' && p.url && !p.title?.trim()) m[p.id] = p.url;
+    return m;
+  }));
+  const paneUrlById = useMemo(() => new Map(Object.entries(browserPaneUrls)), [browserPaneUrls]);
   // Durable origin for pinned browsers whose tab is CLOSED — resolved from the
   // origin store ∪ closedStack so the row nests back under its project WITH its
   // title instead of leaking to the top-level Fissati block. Recomputes when a
@@ -718,11 +722,12 @@ export function TopicTree({
     pinnedIds,
     detachedTopicIds,
     paneTitleById,
+    paneUrlById,
     browserOriginById,
     sessionLastActivityById,
     closedRecords,
     closedProjectChatIds: closedProjectChats,
-  }), [topics, workspaceProjects, worktreeRoots, terminalSessions, browserContexts, showArchived, openPanels, projectOpenPanes, litAttention, pinnedIds, detachedTopicIds, paneTitleById, browserOriginById, sessionLastActivityById, closedRecords, closedProjectChats, projectPanesRev]));
+  }), [topics, workspaceProjects, worktreeRoots, terminalSessions, browserContexts, showArchived, openPanels, projectOpenPanes, litAttention, pinnedIds, detachedTopicIds, paneTitleById, paneUrlById, browserOriginById, sessionLastActivityById, closedRecords, closedProjectChats, projectPanesRev]));
 
   // Union of every open pane id — top-level panes AND panes open inside any
   // project window. The sidebar used to check only the top-level `openPanels`,
@@ -1411,7 +1416,8 @@ export function TopicTree({
       <BrowserSidebarItem
         key={item.id}
         bc={bc}
-        itemName={item.name}
+        itemName={item.name === NEW_TAB_LABEL ? tr('newTab.title') : item.name}
+        isNewTab={item.name === NEW_TAB_LABEL}
         depth={depth}
         isFocused={isFocused}
         isOpen={isOpen}
@@ -2061,7 +2067,7 @@ export function TopicTree({
         if (!sfissa || !sfissaDalDito(x, y) || !pinnedIds.has(key)) return;
         sfissaConRete(key, sfissa);
       }}
-      // Il «+» della tessera: la STESSA `PaneAddMenu` della riga del progetto,
+      // Il «+» della tessera: lo STESSO tasto della riga del progetto,
       // con gli stessi callback. Solo per i progetti — sono l'unica cosa
       // fissabile che contiene tab: un «+» su una chat fissata non avrebbe
       // niente da creare dentro. Su touch niente, come per la riga: lì il menu
@@ -2087,12 +2093,7 @@ export function TopicTree({
          */
         const pp = item.projectPath;
         return (
-          <PaneAddMenu
-            scope="project"
-            onNewChat={onNewTopicInProject ? () => onNewTopicInProject(pp) : undefined}
-            onAddPane={onAddProjectPane ? (type, subType) => onAddProjectPane(pp, type, subType) : undefined}
-            triggerTitle={tr('names.addToProject')}
-          />
+          <NewTabButton onNewTab={() => { onAddProjectPane?.(pp, 'browser'); }} triggerTitle={tr('sidebar.newInProject')} />
         );
       }}
       // Serve a disegnare l'anteprima con la cosa VERA, e quindi deve cercare
@@ -2957,8 +2958,6 @@ function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount 
 interface TouchProjectAddMenuProps {
   pp: string;
   allArchived: boolean;
-  // Note: claudeSkipPermissions state is owned inside PaneAddMenuItems via
-  // useClaudeSkipPermissions(); we don't thread it through here anymore.
   onNewTopicInProject?: (projectPath: string) => void;
   onAddProjectPane?: (projectPath: string, type: PaneType, subType?: string) => void;
   onArchiveProject?: (projectPath: string, archive: boolean) => Promise<boolean>;
@@ -2997,14 +2996,12 @@ function TouchProjectAddMenu({ pp, allArchived, onNewTopicInProject, onAddProjec
         <Plus size={14} />
       </button>
       <DropdownPortal open={open} anchorRef={overflowBtnRef} onClose={close}>
-        {/* Add-pane rows: same shared component as the desktop "+" menu so a
-            new pane type added to PANE_CONFIG appears here automatically. */}
-        <PaneAddMenuItems
-          scope="project"
-          onNewChat={onNewTopicInProject ? () => onNewTopicInProject(pp) : undefined}
-          onAddPane={onAddProjectPane ? (type, subType) => onAddProjectPane(pp, type, subType) : undefined}
-          onClose={close}
-        />
+        {onAddProjectPane && (
+          <button onClick={(e) => { e.stopPropagation(); onAddProjectPane(pp, 'browser'); close(); }} className={POPOVER_ITEM} data-testid="project-new-tab">
+            <Plus size={14} className="flex-shrink-0" />
+            <span className="flex-1 text-left">{tr('newTab.title')}</span>
+          </button>
+        )}
         {/* Divider before project-level actions — only when both halves render. */}
         {hasAddItems && hasProjectActions && <div className="h-px bg-app-border mx-2 my-1" />}
         {/* `POPOVER_ITEM`, non le sue classi ricopiate: erano la stessa stringa
@@ -3136,12 +3133,7 @@ function ProjectRowActions({
           isExpanded && (
             /* Same canonical add-pane affordance as the top tab bar's "+" —
                single component, single rendering contract. */
-            <PaneAddMenu
-              scope="project"
-              onNewChat={onNewTopicInProject ? () => onNewTopicInProject(pp) : undefined}
-              onAddPane={onAddProjectPane ? (type, subType) => onAddProjectPane(pp, type, subType) : undefined}
-              triggerTitle={tr('names.addToProject')}
-            />
+            <NewTabButton onNewTab={() => { onAddProjectPane?.(pp, 'browser'); }} triggerTitle={tr('sidebar.newInProject')} />
           )
         )
       )}
@@ -3183,6 +3175,8 @@ function ProjectRowPendingOverlay({ projectPath, paneId }: { projectPath: string
 interface BrowserSidebarItemProps {
   bc: BrowserContextInfo;
   itemName: string;
+  /** Never been anywhere: a «+», not a page's globe. */
+  isNewTab: boolean;
   depth: number;
   isFocused: boolean;
   isOpen: boolean;
@@ -3196,7 +3190,7 @@ interface BrowserSidebarItemProps {
   tab?: 'open' | 'closed';
 }
 
-function BrowserSidebarItem({ bc, itemName, depth, isFocused, isOpen, pinned, onOpenBrowser, onCloseBrowser, onTogglePin, onArchiveClosed, tab }: BrowserSidebarItemProps) {
+function BrowserSidebarItem({ bc, itemName, isNewTab, depth, isFocused, isOpen, pinned, onOpenBrowser, onCloseBrowser, onTogglePin, onArchiveClosed, tab }: BrowserSidebarItemProps) {
   const tr = useT();
   // v3 sidebar↔topbar sync: also check `close-tab:browser:<id>` so the
   // sidebar browser row shows the countdown when the close is initiated
@@ -3253,7 +3247,7 @@ function BrowserSidebarItem({ bc, itemName, depth, isFocused, isOpen, pinned, on
           contavano sull'assenza del gap — e non ci contano più, stanno fuori dal
           flusso. */}
       <span className={ROW_GLYPH_SLOT} data-row-glyph-slot="glyph">
-        <Globe size={ROW_GLYPH} className="opacity-60" />
+        {isNewTab ? <Plus size={ROW_GLYPH} className="opacity-60" /> : <Globe size={ROW_GLYPH} className="opacity-60" />}
       </span>
       <span data-row-name="browser" className="flex-1 truncate" title={bc.url}>
         {itemName}

@@ -90,25 +90,23 @@ test.describe("Panels & Views", () => {
     await goToApp(page);
     await openTopic(page, /Web Search Test/);
 
-    const addPaneBtn = page.getByTitle("Aggiungi un pannello");
+    const addPaneBtn = page.locator('[role="main"] [data-testid="new-tab-button"]');
     await expect(addPaneBtn).toBeVisible({ timeout: 10000 });
     await addPaneBtn.click();
 
     // Il menu e' portalato su document.body (PaneAddMenu.tsx:525): si asserisce
     // sul suo testid stabile e sulle voci che lo scope standalone offre sempre
     // (Shell = terminal, PaneAddMenu.tsx:223; Browser, PaneAddMenu.tsx:286).
-    const addMenu = page.getByTestId("pane-add-menu");
+    const addMenu = page.getByTestId("new-tab-create");
     await expect(addMenu).toBeVisible({ timeout: 5000 });
-    await expect(addMenu.getByTestId("pane-add-menu-shell")).toBeVisible();
-    await expect(addMenu.getByTestId("pane-add-menu-browser")).toBeVisible();
+    await expect(addMenu.getByTestId("new-tab-create-shell")).toBeVisible();
+    await expect(addMenu.getByTestId("new-tab-create-browser")).toBeVisible();
 
     // Ci si ferma al menu SENZA creare davvero il pannello: la creazione vera
     // lascerebbe un PTY / una sessione browser viva in una suite seriale e non
     // ermetica, ed e' gia' coperta altrove — browser-add-empty.spec.ts (scope
     // standalone) e layout-navigation.spec.ts, test "LAYOUT-04" (scope
     // progetto: apre il menu e clicca davvero la prima voce).
-    await page.keyboard.press("Escape");
-    await expect(addMenu).toBeHidden({ timeout: 5000 });
   });
 
   // Qui c'era "terminal section exists": verificava che la riga di un terminale

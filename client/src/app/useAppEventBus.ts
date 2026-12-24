@@ -28,10 +28,8 @@ export function useAppEventBus({
   handleQuickCreateTerminal, handleOpenBoard, claudeSkipPermissions, topicsRef,
 }: AppEventBusArgs) {
   // Open / create a project via the native folder picker (select an existing
-  // folder OR create a new one in the OS dialog). Shared by CommandPalette
-  // (onNewProject) and PaneAddMenu's open/create project items, the latter
-  // firing a window event so the action needs no prop-threading through every
-  // menu host. Shell-resolved: Electron IPC dialog OR Tauri dialog plugin; no-op
+  // folder OR create a new one in the OS dialog). The field asks for it
+  // with a window event, so nothing is threaded down to it. Shell-resolved: Electron IPC dialog OR Tauri dialog plugin; no-op
   // (null) on web. Previously read electronAPI directly → dead under Tauri.
   const handleOpenProjectPicker = useCallback(async () => {
     // Guard the native dialog: a rejected/cancelled call must not bubble up as

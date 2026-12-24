@@ -375,10 +375,10 @@ test.describe("Sidebar — Unified Timeline", () => {
   }) => {
     await goToApp(page);
 
-    // Search launcher lives in the header (opens the ⌘K command palette).
-    await expect(
-      page.getByRole("button", { name: /Cerca e comandi/ })
-    ).toBeVisible({ timeout: 5000 });
+    // Back, forward and the «+», which opens the field that searches too.
+    for (const id of ["nav-back", "nav-forward", "new-tab-button"]) {
+      await expect(page.locator(".sidebar-header").getByTestId(id)).toBeVisible({ timeout: 5000 });
+    }
 
     // View-mode + archive toggles live in the menu under the user card (the
     // one door of the chrome since card 022db87b; on the phone the same rows
@@ -960,8 +960,8 @@ test.describe("Sidebar — i due comandi in testa alla colonna", () => {
         };
       };
       return {
-        piu: read(side.querySelector('[data-testid="pane-add-menu-trigger"]')),
-        cerca: read(side.querySelector('button[aria-label^="Cerca"]')),
+        piu: read(side.querySelector('[data-testid="new-tab-button"]')),
+        cerca: read(side.querySelector('button[aria-label^="Search"]')),
       };
     });
 
@@ -996,8 +996,8 @@ test.describe("Sidebar — i due comandi in testa alla colonna", () => {
       const r = (el: Element | null) => (el ? parseFloat(getComputedStyle(el).borderTopLeftRadius) : -1);
       const riga = side.querySelector('[role="treeitem"]');
       return {
-        piu: r(side.querySelector('[data-testid="pane-add-menu-trigger"]')),
-        cerca: r(side.querySelector('button[aria-label^="Cerca"]')),
+        piu: r(side.querySelector('[data-testid="new-tab-button"]')),
+        cerca: r(side.querySelector('button[aria-label^="Search"]')),
         riga: r(riga),
       };
     });

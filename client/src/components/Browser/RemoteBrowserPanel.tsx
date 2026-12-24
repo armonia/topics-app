@@ -12,7 +12,8 @@ import { autoFollowsViewers, domHostAccepted, subscribeDomHostAccepted } from '.
 import { SelectElementOverlay } from './SelectElementOverlay';
 import { NativeBrowserPlaceholder } from './NativeBrowserPlaceholder';
 import { ParkedPane } from './ParkedPane';
-import { NewTabPage } from './NewTabPage';
+import { NewTab } from './NewTab';
+import type { NewTabSeat } from '../../lib/newTabLaunch';
 import { BrowserNoticeStrip } from './BrowserNoticeStrip';
 import { deadLoopbackNotice } from './navErrorMessage';
 import { BrowserPageWait } from './BrowserPageWait';
@@ -103,6 +104,9 @@ interface RemoteBrowserPanelProps {
   /** The project folder a new-tab note is written to (NEWTAB-ARC-04). Absent
    *  where the host has no project — there the note door stays shut. */
   projectPath?: string;
+  /** The tab this pane is, when it can become something else (NEWTAB-ARC-05).
+   *  Absent in a topic's own browser window, whose tabs are only pages. */
+  newTab?: NewTabSeat;
 }
 
 /**
@@ -142,7 +146,7 @@ function writeShareMode(contextId: string, mode: ShareMode): void {
   } catch { /* private mode / no storage — in-memory state still drives the switch */ }
 }
 
-export function RemoteBrowserPanel({ contextId, initialUrl, navigateUrl, onUrlChange, onTitleChange, onNavigateConsumed, isVisible: isVisibleProp = true, onFocusPanel, topics, onSelfFocus, hasFocus, projectPath, silenced }: RemoteBrowserPanelProps) {
+export function RemoteBrowserPanel({ contextId, initialUrl, navigateUrl, onUrlChange, onTitleChange, onNavigateConsumed, isVisible: isVisibleProp = true, onFocusPanel, topics, onSelfFocus, hasFocus, projectPath, newTab, silenced }: RemoteBrowserPanelProps) {
   /**
    * TWO QUESTIONS, NOT ONE (NATIVEPARK-02).
    *
@@ -241,6 +245,7 @@ export function RemoteBrowserPanel({ contextId, initialUrl, navigateUrl, onUrlCh
         shareMode={mode}
         onToggleShare={onToggleShare}
         projectPath={projectPath}
+        newTab={newTab}
         silenced={silenced}
       />
     );
@@ -267,6 +272,7 @@ export function RemoteBrowserPanel({ contextId, initialUrl, navigateUrl, onUrlCh
       shareMode={isTauri ? mode : undefined}
       onToggleShare={isTauri ? onToggleShare : undefined}
       projectPath={projectPath}
+      newTab={newTab}
     />
   );
 }
@@ -286,7 +292,7 @@ export function RemoteBrowserPanel({ contextId, initialUrl, navigateUrl, onUrlCh
  * Every command is optional in the snapshot, so the sheet shows only what this
  * path actually wired and there are never dead buttons.
  */
-function TauriBrowserPanelInner({ contextId, initialUrl, navigateUrl, onUrlChange, onTitleChange, onNavigateConsumed, isVisible = true, onFocusPanel, topics, onSelfFocus, hasFocus, shared, shareMode, onToggleShare, projectPath, silenced }: RemoteBrowserPanelProps) {
+function TauriBrowserPanelInner({ contextId, initialUrl, navigateUrl, onUrlChange, onTitleChange, onNavigateConsumed, isVisible = true, onFocusPanel, topics, onSelfFocus, hasFocus, shared, shareMode, onToggleShare, projectPath, newTab, silenced }: RemoteBrowserPanelProps) {
   const tr = useT();
   const toast = useToast();
   const browser = useTauriBrowser(contextId, initialUrl, isVisible, onSelfFocus, hasFocus ?? isVisible, silenced);
@@ -396,6 +402,7 @@ function TauriBrowserPanelInner({ contextId, initialUrl, navigateUrl, onUrlChang
     loading: browser.loading,
     canGoBack: browser.canGoBack ?? true,
     canGoForward: browser.canGoForward ?? true,
+    historyKnown: browser.canGoBack !== undefined,
     consoleSummary: browser.consoleSummary,
     downloads: downloads.items.length,
     downloadsStarted: downloads.startedCount,
@@ -416,6 +423,7 @@ function TauriBrowserPanelInner({ contextId, initialUrl, navigateUrl, onUrlChang
     commands: chromeCommands,
   });
   const focusUrlBar = chromeBridge.focusAddress;
+  const [blankFocus, setBlankFocus] = useState(0);
 
   // Surface URL changes to the layout (tab title / persisted pane url) + record
   // in per-topic history. browser.url now tracks in-page nav via the poll.
@@ -455,16 +463,15 @@ function TauriBrowserPanelInner({ contextId, initialUrl, navigateUrl, onUrlChang
     // eslint-disable-next-line react-hooks/exhaustive-deps -- fire only when navigateUrl changes
   }, [navigateUrl]);
 
-  // Fresh/EMPTY pane → put the caret in the URL bar so the user can type
-  // immediately (audit 2026-07-11: opening a browser tab focused NOTHING —
-  // activeElement stayed on the "+" trigger). A pane with a page loaded keeps
-  // focus wherever the user put it. The 50ms defer lets the tab's sheet mount
-  // its input after first paint.
+  // An EMPTY pane → the caret in the new tab's field, so the user can type at
+  // once. The page takes it by itself when it mounts; this asks again for the
+  // moments below, when a native view took the keyboard after that. A pane
+  // with a page loaded keeps the focus wherever the user put it.
   //
   // BECOMING VISIBLE AGAIN IS NOT A GESTURE. Until card c4d48d3e this re-armed
   // on every visibility change, and a change of LAYOUT is one: leaving a pane
   // zoom hands the hidden panes their cells back, and ~50ms later an empty
-  // browser pane opened its own address sheet over whatever the user was
+  // browser pane took the keyboard from whatever the user was
   // doing next - eating the Esc meant for the zoom (the intermittent red of
   // `pane-zoom.spec.ts`, "si esce allo stesso modo nei due ambiti"). Armed
   // once per pane instead: hiding no longer re-arms, so the first time it
@@ -502,14 +509,15 @@ function TauriBrowserPanelInner({ contextId, initialUrl, navigateUrl, onUrlChang
     }
     if (!isVisible || urlBarAutoFocusedRef.current) return;
     urlBarAutoFocusedRef.current = true;
-    const t = setTimeout(() => focusUrlBar(), 50);
+    const t = setTimeout(() => setBlankFocus((n) => n + 1), 50);
     return () => clearTimeout(t);
-  }, [isVisible, browser.url, knownPaneUrl, browser.ready, focusUrlBar]);
+  }, [isVisible, browser.url, knownPaneUrl, browser.ready]);
 
   // Keyboard shortcuts (Chrome parity), mirroring the Electron native panel:
-  // Cmd+L focus url · Cmd+R reload · Cmd+[ back · Cmd+] forward ·
+  // Cmd+L focus url · Cmd+R reload ·
   // Cmd+(+/-/0) zoom. Cmd+F is not here: it opens the find bar of the FOCUSED
-  // pane from the global handler (BROWSER-FIND-02). Skip when typing in a
+  // pane from the global handler (BROWSER-FIND-02). Nor are Cmd+[ and Cmd+]:
+  // they go on to the previous tab when the page is out (`state/navTrail`). Skip when typing in a
   // text field: the sheet's own address field stops its keys before they get
   // here.
   useEffect(() => {
@@ -524,8 +532,6 @@ function TauriBrowserPanelInner({ contextId, initialUrl, navigateUrl, onUrlChang
       if (e.altKey && k === 'i') { e.preventDefault(); void browser.toggleDevTools(); }
       else if (!e.altKey && !e.shiftKey && k === 'l') { e.preventDefault(); focusUrlBar(); }
       else if (!e.altKey && !e.shiftKey && k === 'r') { e.preventDefault(); void browser.reload(); }
-      else if (!e.altKey && !e.shiftKey && e.key === '[') { e.preventDefault(); void browser.goBack(); }
-      else if (!e.altKey && !e.shiftKey && e.key === ']') { e.preventDefault(); void browser.goForward(); }
       else if (!e.shiftKey && (e.key === '+' || e.key === '=')) { e.preventDefault(); void browser.setZoom(0.5); }
       else if (!e.shiftKey && e.key === '-') { e.preventDefault(); void browser.setZoom(-0.5); }
       else if (!e.shiftKey && e.key === '0') { e.preventDefault(); void browser.setZoom('reset'); }
@@ -606,7 +612,7 @@ function TauriBrowserPanelInner({ contextId, initialUrl, navigateUrl, onUrlChang
         // la stessa ragione del parcheggio qui sopra. La view nativa nasce fuori
         // schermo (browser_open a x=-100000) e senza placeholder nessuno le
         // spinge un rettangolo: resta lì finché non si naviga davvero.
-        <NewTabPage onNavigate={(u) => { void browser.navigate(u); }} projectPath={projectPath} />
+        <NewTab onNavigate={(u) => { void browser.navigate(u); }} projectPath={projectPath} seat={newTab} active={isVisible} focusRequest={blankFocus} />
       ) : (
         <NativeBrowserPlaceholder browser={browser} isVisible={isVisible} />
       )}
@@ -642,7 +648,7 @@ function TauriBrowserPanelInner({ contextId, initialUrl, navigateUrl, onUrlChang
   );
 }
 
-function RemoteBrowserPanelStreaming({ contextId, initialUrl, navigateUrl, onUrlChange, onTitleChange, onNavigateConsumed, onFocusPanel, topics, isVisible = true, shared, shareMode, onToggleShare, projectPath }: RemoteBrowserPanelProps) {
+function RemoteBrowserPanelStreaming({ contextId, initialUrl, navigateUrl, onUrlChange, onTitleChange, onNavigateConsumed, onFocusPanel, topics, isVisible = true, shared, shareMode, onToggleShare, projectPath, newTab }: RemoteBrowserPanelProps) {
   // isVisible gates the screencast: only the visible pane streams frames (keeps
   // the single-WKWebView Tauri renderer's memory in check — see useRemoteBrowser).
   const tr = useT();
@@ -792,7 +798,7 @@ function RemoteBrowserPanelStreaming({ contextId, initialUrl, navigateUrl, onUrl
     // in is a dead door, and the tab hides the glyph that would open it anyway.
     takeControl: browser.agentActive ? takeControlFromAgent : undefined,
   }), [browser, contextId, sharedCanForget, onToggleShare, backToSpawner, returnToTopicWindow, useIframe, takeControlFromAgent, layoutChoice]);
-  const chromeBridge = useBrowserChromeBridge(contextId, {
+  useBrowserChromeBridge(contextId, {
     url: browser.url,
     // The store's url, which on a restored pane is already right while
     // `browser.url` is still `about:blank`. See `urlToShow` in the bridge.
@@ -802,6 +808,7 @@ function RemoteBrowserPanelStreaming({ contextId, initialUrl, navigateUrl, onUrl
     // session history); enabled while it has not said, as before.
     canGoBack: arrowEnabled(browser.canGoBack),
     canGoForward: arrowEnabled(browser.canGoForward),
+    historyKnown: !useIframe && browser.canGoBack !== undefined,
     // The server page's console: the tallies for the tab, the rows for the
     // sheet. The iframe branch shows this device's own page, whose console the
     // server does not see.
@@ -833,19 +840,6 @@ function RemoteBrowserPanelStreaming({ contextId, initialUrl, navigateUrl, onUrl
     downloadsMenu: streamDownloads,
     commands: sharedCommands,
   });
-  const focusUrlBar = chromeBridge.focusAddress;
-
-  // Same fresh/empty-pane URL-bar autofocus as the Tauri branch — see the
-  // comment there. Wired through the toolbar's onRegisterFocus below.
-  const urlBarAutoFocusedRef = useRef(false);
-  useEffect(() => {
-    const empty = !isRealUrl(browser.url) && !isRealUrl(knownPaneUrl);
-    if (!empty) { urlBarAutoFocusedRef.current = false; return; }
-    if (!isVisible || urlBarAutoFocusedRef.current) return;
-    urlBarAutoFocusedRef.current = true;
-    const t = setTimeout(() => focusUrlBar(), 50);
-    return () => clearTimeout(t);
-  }, [isVisible, browser.url, knownPaneUrl, focusUrlBar]);
 
   const { deadLoopback, retryDeadLoopback, dismissDeadLoopback } = useSeedPaneUrl({
     contextId,
@@ -1114,7 +1108,10 @@ function RemoteBrowserPanelStreaming({ contextId, initialUrl, navigateUrl, onUrl
         data-browser-page={contextId}
         className="flex-1 min-h-0 overflow-hidden relative bg-surface focus-within:ring-1 focus-within:ring-primary/30"
         tabIndex={0}
-        onKeyDown={browser.onKeyDown}
+        // Only a page takes the keys. On a blank pane they belong to the new
+        // tab's field, inside this element: relayed, every letter typed there
+        // was swallowed and sent to an empty page.
+        onKeyDown={isRealUrl(browser.url) ? browser.onKeyDown : undefined}
       >
         {/* Navigation error strip (BRW-REL-02) — a failed goto/launch used to
             be invisible (pane stayed on the previous page / infinite
@@ -1223,7 +1220,9 @@ function RemoteBrowserPanelStreaming({ contextId, initialUrl, navigateUrl, onUrl
             active) or a native <iframe> (framable URLs). Underneath: an error+Riprova
             if WebRTC couldn't be established, the empty-URL prompt, or a spinner while
             the shared session negotiates. */}
-        {browser.renderMode === 'video' && browser.webrtcError ? (
+        {/* Not on a blank pane: there is no page to stream, and the notice took
+            the new tab's field away from whoever was typing in it. */}
+        {browser.renderMode === 'video' && browser.webrtcError && (isRealUrl(browser.url) || urlPending) ? (
           <div className="flex items-center justify-center h-full" data-testid="browser-webrtc-error">
             <div className="text-center max-w-xs px-4">
               <AlertTriangle size={30} className="mx-auto mb-3 text-red-500" />
@@ -1273,7 +1272,7 @@ function RemoteBrowserPanelStreaming({ contextId, initialUrl, navigateUrl, onUrl
                 onDismiss={dismissDeadLoopback}
               />
             )}
-            <NewTabPage onNavigate={(u) => { browser.navigate(u); }} projectPath={projectPath} />
+            <NewTab onNavigate={(u) => { browser.navigate(u); }} projectPath={projectPath} seat={newTab} active={isVisible} />
           </div>
         ) : (browser.webrtcActive || browser.renderMode === 'dom') ? null : (
           // DOM mode renders nothing HERE on purpose: DomCoBrowse above owns this

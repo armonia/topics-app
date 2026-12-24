@@ -20,10 +20,13 @@ export interface WsMessage {
  * Set up WebSocket interception that passes messages through but captures them.
  * Messages flow normally between client and server while being logged.
  * Must be called before page.goto().
+ *
+ * The app's own bus and no other: a browser pane opens `/ws/browser/<id>` of
+ * its own, and the last socket taken is the one `send` speaks on.
  */
 export async function interceptWebSocket(
   page: Page,
-  urlPattern: string | RegExp = /\/ws/
+  urlPattern: string | RegExp = /\/ws(?:\?|$)/
 ) {
   const messages: { direction: "client" | "server"; data: string }[] = [];
   let wsRoute: WebSocketRoute | null = null;
