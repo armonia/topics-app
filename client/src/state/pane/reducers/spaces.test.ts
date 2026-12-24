@@ -314,6 +314,13 @@ describe("mergeSpaces (per-id LWW, tombstone-wins, anti-clobber)", () => {
     expect(merged[DEFAULT_SPACE_ID]).toBeUndefined();
   });
 
+  test("the cap drops deleted records before a live group, however old", () => {
+    const live = { "space:mine": { id: "space:mine", name: "Mine", order: 0, updatedAt: 1 } };
+    const gone: Parameters<typeof mergeSpaces>[1] = {};
+    for (let i = 0; i < SPACES_MAX + 5; i++) gone![`space:window-${i}`] = { id: `space:window-${i}`, name: "", order: 1, updatedAt: 100 + i, deleted: true };
+    expect(mergeSpaces(live, gone)["space:mine"]).toBeDefined();
+  });
+
   test("caps at SPACES_MAX keeping the most-recently-updated", () => {
     const remote: Record<string, SpaceMeta> = {};
     for (let i = 0; i < SPACES_MAX + 10; i++) {

@@ -110,6 +110,9 @@ const MAIN_JOBS_OF_CHECK: Record<string, RegExp> = {
   "e2e-ci": /^e2e(?: \(\d+\))?$/,
   "gates-ci": /^gates(?:-\d+)?$/,
   "gates:fast": /^gates(?:-\d+)?$/,
+  // The pull request's own jobs of ci.yml: main runs the same tests and guards under other names.
+  "pr-unit": /^unit(?: \(\d+\))?$/,
+  "pr-guards": /^gates-2$/,
 };
 
 /** True when one of main's red jobs is the one this card check runs in. */

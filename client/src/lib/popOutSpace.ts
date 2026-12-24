@@ -48,7 +48,11 @@ export function spaceWindowUrl(spaceId: string, origin = window.location.origin)
  * nata (o è stata riusata). Nessun effetto sul pane-store: la membership delle
  * tab non cambia, cambia solo CHI la disegna.
  */
-export async function popOutSpace(spaceId: string): Promise<boolean> {
+export async function popOutSpace(
+  spaceId: string,
+  /** Desktop app only: where, how big, and whether it may take the focus. */
+  place?: { x: number; y: number; width?: number; height?: number; focus?: boolean },
+): Promise<boolean> {
   if (!spaceId) return false;
   // Se lo si stacca, non è più "voglio tenerlo qui".
   claimedSpaces.delete(spaceId);
@@ -57,7 +61,7 @@ export async function popOutSpace(spaceId: string): Promise<boolean> {
     // the new window asks for them, so it gets the same native views.
     beginNativeViewMovesToAnotherWindow();
     try {
-      const label = await tauriInvoke<string>('window_detach_space', { space: spaceId });
+      const label = await tauriInvoke<string>('window_detach_space', { space: spaceId, ...place });
       const ok = typeof label === 'string' && label.length > 0;
       if (!ok) console.error('[space] detach: risposta vuota dal guscio', label);
       return ok;

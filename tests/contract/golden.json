@@ -1223,6 +1223,7 @@
    "families": [],
    "labelOnly": [],
    "newProjectDir": "string",
+   "orphanedMembers": [],
    "projects": [
     {
      "name": "string",

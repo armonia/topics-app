@@ -26,7 +26,10 @@ const DATA_VOLUME: &str = "/System/Volumes/Data";
 const PROTECTED_LIBRARY_DIRS: &[&str] = &["Containers", "Group Containers", "Mail", "Messages", "Safari", "Calendars"];
 /// Media library packages: protected wherever they sit.
 const MEDIA_LIBRARY_SUFFIXES: &[&str] = &[".photoslibrary", ".photolibrary", ".migratedphotolibrary", ".aplibrary", ".musiclibrary", ".tvlibrary"];
-const MEDIA_LIBRARY_NAMES: &[&str] = &["Photo Booth Library"];
+/// The folder Topics keeps for itself (`topics-secret-path.ts`).
+pub const TOPICS_FOLDER: &str = ".topics-secrets";
+/// Protected by their whole name, wherever they sit.
+const PROTECTED_NAMES: &[&str] = &["Photo Booth Library", TOPICS_FOLDER];
 /// Folders a wildcard does not enter: version control plus `HEAVY_DIRS` of `file-tree.ts`.
 const SKIPPED_DIRS: &[&str] = &[
     ".git", "node_modules", ".next", "dist", "build", "__pycache__", ".cache", ".turbo", ".vercel", ".output", "coverage", ".nyc_output", ".parcel-cache", "target",
@@ -99,9 +102,9 @@ fn inside(child: &str, dir: &str) -> bool {
     child == dir || dir == "/" || child.strip_prefix(dir).is_some_and(|rest| rest.starts_with('/'))
 }
 
-fn is_media_library_name(name: &str) -> bool {
+fn is_protected_name(name: &str) -> bool {
     let n = fold(name);
-    MEDIA_LIBRARY_SUFFIXES.iter().any(|s| n.ends_with(s)) || MEDIA_LIBRARY_NAMES.iter().any(|m| fold(m) == n)
+    MEDIA_LIBRARY_SUFFIXES.iter().any(|s| n.ends_with(s)) || PROTECTED_NAMES.iter().any(|m| fold(m) == n)
 }
 
 /// Every protected area `abs` lies in, as its case-folded root (`areasOf`).
@@ -125,7 +128,7 @@ fn areas_of(abs: &Path, home: &str, whole_library: bool) -> Vec<String> {
     let resolved = text(&lexical(abs));
     let parts: Vec<&str> = resolved.split('/').collect();
     for i in 1..=parts.len() {
-        if is_media_library_name(parts[i - 1]) {
+        if is_protected_name(parts[i - 1]) {
             let joined = parts[..i].join("/");
             out.push(fold(if joined.is_empty() { "/" } else { &joined }));
         }
@@ -163,12 +166,12 @@ fn protected_dir_excludes(root: &Path, home: &str) -> Vec<String> {
         }
     }
     let mut media: Vec<String> = MEDIA_LIBRARY_SUFFIXES.iter().map(|s| format!("*{s}")).collect();
-    media.extend(MEDIA_LIBRARY_NAMES.iter().map(|s| s.to_string()));
+    media.extend(PROTECTED_NAMES.iter().map(|s| s.to_string()));
     names.extend(media.iter().cloned());
     let own = lexical(root).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     names
         .into_iter()
-        .filter(|n| if n.starts_with('*') { !is_media_library_name(&own) } else { fold(n) != fold(&own) })
+        .filter(|n| if n.starts_with('*') { !is_protected_name(&own) } else { fold(n) != fold(&own) })
         .map(|n| if FOLD_CASE && media.contains(&n) { caseless(&n) } else { n })
         .collect()
 }
@@ -203,10 +206,12 @@ fn root_of(p: &Path) -> PathBuf {
 
 /// `p` with every link resolved by `lstat` + `readlink`, refused as soon as a prefix is one `stop` names.
 fn follow_links(p: &Path, stop: &dyn Fn(&Path) -> bool) -> Followed {
-    let abs = lexical(p);
+    // Not folded first when it is whole already: a `..` after a link is the kernel's to take.
+    let abs = if p.is_absolute() { p.to_path_buf() } else { lexical(p) };
     let mut cur = root_of(&abs);
     let mut rest: std::collections::VecDeque<String> = abs.components().filter_map(|c| match c {
         Component::Normal(n) => Some(n.to_string_lossy().into_owned()),
+        Component::ParentDir => Some("..".to_string()),
         _ => None,
     }).collect();
     let mut hops = 0;
@@ -256,6 +261,17 @@ fn follow_links(p: &Path, stop: &dyn Fn(&Path) -> bool) -> Followed {
         }
     }
     Followed::Path(cur)
+}
+
+/// Is this path, as it is written, in the folder Topics keeps for itself (`isTopicsSecretPath`)? In any case, on every system.
+pub fn names_topics_folder(p: &Path) -> bool {
+    text(p).split(['/', '\\']).any(|part| part.to_uppercase().to_lowercase() == TOPICS_FOLDER)
+}
+
+/// Does this path, with its links and its `..` followed, go through that folder (`reachesTopicsFolder`)?
+pub fn reaches_topics_folder(p: &Path) -> bool {
+    let there = |prefix: &Path| names_topics_folder(prefix) && !matches!(std::fs::symlink_metadata(prefix), Err(e) if e.kind() == std::io::ErrorKind::NotFound);
+    matches!(follow_links(p, &there), Followed::Refused)
 }
 
 /// Our own folders (workspace, HOME): real path when there is one.
@@ -682,6 +698,26 @@ mod tests {
         if FOLD_CASE {
             assert!(is_protected_root(Path::new("/home/x/library/containerſ/a"), Path::new("/home/x/p"), home));
         }
+    }
+
+    #[test]
+    fn a_protected_name_is_followed_through_links_and_parents() {
+        let base = std::env::temp_dir().join(format!("turn-host-protected-{}", std::process::id()));
+        let kept = base.join("a").join(TOPICS_FOLDER);
+        std::fs::create_dir_all(&kept).unwrap();
+        std::fs::create_dir_all(base.join("notes")).unwrap();
+        assert!(reaches_topics_folder(&kept.join("not-there-yet")));
+        assert!(reaches_topics_folder(&base.join("notes/../a").join(TOPICS_FOLDER)));
+        assert!(!reaches_topics_folder(&base.join("a")));
+        // The name where there is no such folder is only a name.
+        assert!(!reaches_topics_folder(&base.join("notes").join(TOPICS_FOLDER)));
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&kept, base.join("notes/other")).unwrap();
+            assert!(reaches_topics_folder(&base.join("notes/other/x")));
+        }
+        assert!(is_protected_from_walk(&kept, &base, ""));
+        std::fs::remove_dir_all(&base).unwrap();
     }
 
     #[test]

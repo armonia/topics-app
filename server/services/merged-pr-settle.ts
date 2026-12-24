@@ -9,7 +9,7 @@
  * This pass asks GitHub, for every open card that delivered a branch (and every card whose land is
  * marked "unlanded"), about the branch's newest pull request. MERGED into the default branch: the
  * landing is witnessed as `landed`, the thread names the commit on main, and the card closes as done.
- * Open, closed or GitHub silent: the card is left exactly as it was.
+ * Open, closed or GitHub silent, or a commit of the branch still outside main: the card is left as it was.
  */
 import type { Got } from "./ci-evidence";
 import { mergedOnGithub, type CardPullRequest, type CardPullRequestReader } from "./card-pull-request";
@@ -74,13 +74,20 @@ export async function settleMergedPullRequests(deps: {
   cards: MergedPrCandidate[];
   readPullRequest: CardPullRequestReader;
   onMerged(card: MergedPrCandidate, pr: CardPullRequest & { mergeCommit: string }): void;
+  /** A commit of the card's branch that is not on main (null = none, undefined = cannot tell). */
+  outsideMain(card: MergedPrCandidate): Promise<string | null | undefined>;
 }): Promise<{ merged: number; open: number; unknown: number }> {
   const out = { merged: 0, open: 0, unknown: 0 };
   for (const card of deps.cards) {
     const got = await deps.readPullRequest(card.repoPath, card.branch)
       .catch((e: unknown): Got<CardPullRequest | null> => ({ ok: false, error: String(e) }));
     if (!got.ok) { out.unknown += 1; continue; }
-    if (mergedOnGithub(got) && mergedPrIsCards(card, got.value)) { out.merged += 1; deps.onMerged(card, got.value); continue; }
+    if (mergedOnGithub(got) && mergedPrIsCards(card, got.value)) {
+      // The pull request entered main; the card closes only if the whole branch did.
+      const outside = await deps.outsideMain(card).catch(() => undefined);
+      if (outside === undefined) { out.unknown += 1; continue; }
+      if (outside === null) { out.merged += 1; deps.onMerged(card, got.value); continue; }
+    }
     out.open += 1;
   }
   return out;

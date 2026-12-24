@@ -97,6 +97,7 @@ import { coalescedFetch } from './coalesceFetch';
 import { uiGet, uiPutDebounced } from './boardDraftsIO';
 import { serverHttpBase, apiFetch } from './shell/net';
 import type { GestureInit } from './shell/personGesture';
+import type { CardOwnership, Step, StepChoices, StepOwner } from '../../../shared/step-owners';
 import type { DiffRevs } from '../../../shared/diff-revs';
 import type { ChangeSet, ChangeSetFile } from '../../../shared/change-set';
 
@@ -709,7 +710,9 @@ export interface BoardTask extends CardWorkFields {
    * switch off), `'no'` (stay in review even with the switch on). Absent on an
    * older server reads the same as `'board'`.
    */
-  autoMergeIntent?: 'board' | 'yes' | 'no';
+  autoMergeIntent?: 'board' | 'yes' | 'no' | 'ai_ask';
+  /** Who does each step (`shared/step-owners.ts`); absent = the defaults. */
+  ownership?: CardOwnership;
   /** Who opened the card: `human`, `agent:<name>`, `cron:<name>` (`shared/created-by.ts`); absent/null = born before the field. */
   createdBy?: string | null;
   /** Channel or session the card was opened from; absent on old cards. */
@@ -1007,7 +1010,7 @@ export interface UpdateTaskBody {
   /** "This Mac only": the overflow never moves the card when the Mac is full. */
   stayLocal?: boolean;
   /** Per-card override of the board's auto-merge switch; see `BoardTask.autoMergeIntent`. */
-  autoMergeIntent?: 'board' | 'yes' | 'no';
+  autoMergeIntent?: 'board' | 'yes' | 'no' | 'ai_ask';
   /** Gate: don't dispatch until this root task is done; null clears it. */
   blockedByTaskId?: string | null;
   /** When blocked, hand the new agent the blocker's session context. */
@@ -1284,6 +1287,15 @@ function listBoardPage(
 /** One delegated sight-ok close, as the server lists it. */
 export interface DelegatedSightOkItem { taskId: string; text: string; note: string; at: string }
 
+/** A write that carries something the person just chose: a refusal may ask for their signature. */
+function personWrite(method: string, body: unknown, gesture: boolean): RequestInit {
+  const init: RequestInit & { personGesture?: true } = { method, body: JSON.stringify(body), ...(gesture ? { personGesture: true as const } : {}) };
+  return init;
+}
+
+/** A ready pull request no card carries: who looks at it and the next step. */
+export interface PullToMerge { projectId: string; number: number; title: string; url: string; owner: string; next: 'review' | 'merge' | 'fix_review'; since: number }
+
 export const boardApi = {
   /** `archived: true` = SOLO l'archivio di questa board (come `list({archived})`
    *  sui progetti). Assente = i vivi, cioè la board di sempre. */
@@ -1351,7 +1363,7 @@ export const boardApi = {
     req<{ children: BoardTask[] }>(`/boards/${enc(projectId)}/tasks/${enc(taskId)}?fields=children`)
       .then(r => r.children ?? []),
   update: (projectId: string, taskId: string, patch: UpdateTaskBody) =>
-    req<BoardTask>(`/boards/${enc(projectId)}/tasks/${enc(taskId)}`, { method: 'PATCH', body: JSON.stringify(patch) }),
+    req<BoardTask>(`/boards/${enc(projectId)}/tasks/${enc(taskId)}`, personWrite('PATCH', patch, 'autoMergeIntent' in patch)),
   archive: (projectId: string, taskId: string) =>
     req<{ ok: boolean }>(`/boards/${enc(projectId)}/tasks/${enc(taskId)}`, { method: 'DELETE' }),
   /** Il ritorno dalla DELETE: riporta la card sulla board, col suo sottoalbero e
@@ -1418,6 +1430,8 @@ export const boardApi = {
     req<{ projects: BoardProjectRef[]; labelOnly?: BoardProjectRef[]; newProjectDir: string | null; families?: BoardFamilyLink[]; orphanedMembers?: string[] }>('/all-boards/projects'),
   /** Per-project commits on the current branch not yet pushed — feeds the Publish control.
    *  `commits` is the exact list a push would ship (newest first, capped at 50). */
+  toMerge: () =>
+    req<{ items: PullToMerge[] }>('/all-boards/to-merge').then(r => r.items),
   publishStatus: () =>
     req<{ projects: PublishProject[] }>('/all-boards/publish-status').then(r => r.projects),
   /** Push a project's current branch to its remote (triggers deploy CI where configured). */
@@ -1461,6 +1475,19 @@ export const boardApi = {
     req<BoardWorkflowView>(`/boards/${enc(projectId)}/workflow`, { method: 'PUT', body: JSON.stringify(patch) }),
   updateSettings: (projectId: string, patch: BoardSettingsPatch) =>
     req<BoardSettings>(`/boards/${enc(projectId)}/settings`, { method: 'PATCH', personGesture: true, body: JSON.stringify(patch) }),
+  /** Who does each step (KANBAN-RECON-03, 04). Everything here is the person's own gesture. */
+  boardStepOwners: (projectId: string) =>
+    req<{ choices: StepChoices; autoMerge: boolean }>(`/boards/${enc(projectId)}/step-owners`),
+  setBoardStepOwner: (projectId: string, step: Step, owner: StepOwner | null) =>
+    req<{ choices: StepChoices; autoMerge: boolean }>(`/boards/${enc(projectId)}/step-owners`, personWrite('PUT', { step, owner }, true)),
+  setStepOwner: (projectId: string, taskId: string, step: Step, owner: StepOwner | null) =>
+    req<BoardTask>(`/boards/${enc(projectId)}/tasks/${enc(taskId)}/step-owners`, personWrite('PUT', { step, owner }, true)),
+  takeCard: (projectId: string, taskId: string) =>
+    req<BoardTask>(`/boards/${enc(projectId)}/tasks/${enc(taskId)}/take`, personWrite('POST', {}, true)),
+  giveCardBack: (projectId: string, taskId: string) =>
+    req<BoardTask>(`/boards/${enc(projectId)}/tasks/${enc(taskId)}/give-back`, personWrite('POST', {}, true)),
+  clearReview: (projectId: string, taskId: string) =>
+    req<BoardTask>(`/boards/${enc(projectId)}/tasks/${enc(taskId)}/review-ok`, personWrite('POST', {}, true)),
   /**
    * Lo stato della modalità notturna di una board: accesa sì, ma sta dispacciando
    * o aspettando, e perché. Passa dallo STESSO calcolo del gate del dispatcher,
