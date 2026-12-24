@@ -249,11 +249,6 @@
       "trascorso",
       "uguale"
     ],
-    "client/src/components/Chat/MessageMetaFooter.tsx": [
-      "contesto",
-      "costo",
-      "parti"
-    ],
     "client/src/components/Chat/ToolCards.tsx": [
       "LspCard",
       "armato"
@@ -329,7 +324,6 @@
       "sondaRef"
     ],
     "client/src/components/Context/CostProbePanel.tsx": [
-      "dollari",
       "milioni"
     ],
     "client/src/components/Dashboard/TimeSeriesChart.tsx": [
@@ -3942,7 +3936,6 @@
     "server/routes/public-profile.ts": [
       "cifra",
       "compatto",
-      "mostraCosto",
       "sparklineSvg"
     ],
     "server/routes/push.test.ts": [
@@ -4368,13 +4361,11 @@
     "server/services/profile-banner.test.ts": [
       "benFormato",
       "errori",
-      "senzaIncerte",
       "testo"
     ],
     "server/services/profile-banner.ts": [
       "TEMI",
       "celle",
-      "costo",
       "riquadri"
     ],
     "server/services/profile-stats.test.ts": [

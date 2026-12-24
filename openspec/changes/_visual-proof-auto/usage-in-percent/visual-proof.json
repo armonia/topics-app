@@ -1,0 +1,272 @@
+[
+  {
+    "component": "client/src/components/Accounts/AccountInsights.tsx",
+    "widths": {
+      "375": "account-375.jpg",
+      "768": "account-768.jpg",
+      "1440": "account-1440.jpg",
+      "3440": "account-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Accounts/AccountQuotasPane.tsx",
+    "widths": {
+      "375": "account-375.jpg",
+      "768": "account-768.jpg",
+      "1440": "account-1440.jpg",
+      "3440": "account-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Accounts/ClaudeAccountCard.tsx",
+    "widths": {
+      "375": "account-375.jpg",
+      "768": "account-768.jpg",
+      "1440": "account-1440.jpg",
+      "3440": "account-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/BrakeChip.tsx",
+    "widths": {
+      "375": "card-375.jpg",
+      "768": "card-768.jpg",
+      "1440": "card-1440.jpg",
+      "3440": "card-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/Card.tsx",
+    "widths": {
+      "375": "card-375.jpg",
+      "768": "card-768.jpg",
+      "1440": "card-1440.jpg",
+      "3440": "card-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/DispatchLoadGauge.tsx",
+    "widths": {
+      "375": "card-375.jpg",
+      "768": "card-768.jpg",
+      "1440": "card-1440.jpg",
+      "3440": "card-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/SessionPeek.tsx",
+    "widths": {
+      "375": "card-375.jpg",
+      "768": "card-768.jpg",
+      "1440": "card-1440.jpg",
+      "3440": "card-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/SessionWeight.tsx",
+    "widths": {
+      "375": "card-375.jpg",
+      "768": "card-768.jpg",
+      "1440": "card-1440.jpg",
+      "3440": "card-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/SpendCapControl.tsx",
+    "widths": {
+      "375": "caps-375.jpg",
+      "768": "caps-768.jpg",
+      "1440": "caps-1440.jpg",
+      "3440": "caps-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/MessageBubble.tsx",
+    "widths": {
+      "375": "chat-actions-375.jpg",
+      "768": "chat-actions-768.jpg",
+      "1440": "chat-actions-1440.jpg",
+      "3440": "chat-actions-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/ToolCallRow.tsx",
+    "widths": {
+      "375": "chat-actions-375.jpg",
+      "768": "chat-actions-768.jpg",
+      "1440": "chat-actions-1440.jpg",
+      "3440": "chat-actions-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/ToolGroupRow.tsx",
+    "widths": {
+      "375": "chat-actions-375.jpg",
+      "768": "chat-actions-768.jpg",
+      "1440": "chat-actions-1440.jpg",
+      "3440": "chat-actions-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Context/CostProbePanel.tsx",
+    "widths": {
+      "375": "usage-panel-375.jpg",
+      "768": "usage-panel-768.jpg",
+      "1440": "usage-panel-1440.jpg",
+      "3440": "usage-panel-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Dashboard/HubUsageBoxes.tsx",
+    "widths": {
+      "375": "consumi-375.jpg",
+      "768": "consumi-768.jpg",
+      "1440": "consumi-1440.jpg",
+      "3440": "consumi-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Dashboard/HubUsageMore.tsx",
+    "widths": {
+      "375": "consumi-375.jpg",
+      "768": "consumi-768.jpg",
+      "1440": "consumi-1440.jpg",
+      "3440": "consumi-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Dashboard/HubUsageSection.tsx",
+    "widths": {
+      "375": "consumi-375.jpg",
+      "768": "consumi-768.jpg",
+      "1440": "consumi-1440.jpg",
+      "3440": "consumi-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Dashboard/KPICardGrid.tsx",
+    "widths": {
+      "375": "dashboard-375.jpg",
+      "768": "dashboard-768.jpg",
+      "1440": "dashboard-1440.jpg",
+      "3440": "dashboard-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Dashboard/TimeSeriesChart.tsx",
+    "widths": {
+      "375": "dashboard-375.jpg",
+      "768": "dashboard-768.jpg",
+      "1440": "dashboard-1440.jpg",
+      "3440": "dashboard-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Settings/ProfileStatsSection.tsx",
+    "widths": {
+      "375": "profile-375.jpg",
+      "768": "profile-768.jpg",
+      "1440": "profile-1440.jpg",
+      "3440": "profile-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Settings/QuotaDefaultSection.tsx",
+    "widths": {
+      "375": "consumi-375.jpg",
+      "768": "consumi-768.jpg",
+      "1440": "consumi-1440.jpg",
+      "3440": "consumi-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/UsageAmount.tsx",
+    "widths": {
+      "375": "consumi-375.jpg",
+      "768": "consumi-768.jpg",
+      "1440": "consumi-1440.jpg",
+      "3440": "consumi-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/AgentsJobsLevel.tsx",
+    "widths": {
+      "375": "consumi-375.jpg",
+      "768": "consumi-768.jpg",
+      "1440": "consumi-1440.jpg",
+      "3440": "consumi-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/ProjectQuotaMenu.tsx",
+    "widths": {
+      "375": "project-limit-375.jpg",
+      "768": "project-limit-768.jpg",
+      "1440": "project-limit-1440.jpg",
+      "3440": "project-limit-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/ProjectUsagePanel.tsx",
+    "widths": {
+      "375": "usage-by-project-375.jpg",
+      "768": "usage-by-project-768.jpg",
+      "1440": "usage-by-project-1440.jpg",
+      "3440": "usage-by-project-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/UsageRow.tsx",
+    "widths": {
+      "375": "consumi-375.jpg",
+      "768": "consumi-768.jpg",
+      "1440": "consumi-1440.jpg",
+      "3440": "consumi-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/Segmented.tsx",
+    "widths": {
+      "375": "project-limit-375.jpg",
+      "768": "project-limit-768.jpg",
+      "1440": "project-limit-1440.jpg",
+      "3440": "project-limit-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/ProjectQuotaTable.tsx",
+    "widths": {
+      "375": "usage-by-project-375.jpg",
+      "768": "usage-by-project-768.jpg",
+      "1440": "usage-by-project-1440.jpg",
+      "3440": "usage-by-project-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  }
+]

@@ -111,7 +111,7 @@ const AGENTS_JOBS_IT: Dict = {
   'agentsJobs.meta.onCommand': 'aspetta un comando',
   'agentsJobs.meta.idle': 'in attesa di input da {t}',
   'agentsJobs.meta.week': '{n}% della settimana',
-  'agentsJobs.meta.cost': 'circa {eur}',
+  'agentsJobs.meta.cost': '{share} sett.',
   'agentsJobs.meta.queuedFor': 'in coda da {t}',
   'agentsJobs.meta.paused': 'in pausa: {why}',
   'agentsJobs.act.read': 'Legge un file',

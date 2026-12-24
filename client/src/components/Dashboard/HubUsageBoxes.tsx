@@ -16,11 +16,11 @@ import { WARNING_TEXT } from '../../lib/popoverStyles';
 import { Bar, Box, CHIP, FIGURE_COL, LINE, MoreRows, NAME_COL } from './hubUsageUi';
 import { HOT_AT, modelName, pctText, toneAt, tokensShort, whenText, type Tr } from './hubUsageFormat';
 
-type Money = (usd: number) => string;
+type QuotaOf = (usd: number) => string;
 
-const MONEY_COL = 'w-14 flex-none text-right text-mini text-app-text-muted';
+const SHARE_COL = 'w-14 flex-none text-right text-mini text-app-text-muted';
 
-export function ByModel({ usage, money, tr }: { usage: HubUsage | null; money: Money; tr: Tr }) {
+export function ByModel({ usage, quotaOf, tr }: { usage: HubUsage | null; quotaOf: QuotaOf; tr: Tr }) {
   const locale = useLocale();
   // Every model, as the hub listed them: the ones past the fourth share the chart's last tone.
   const rows = usage ? usage.models : [];
@@ -34,7 +34,7 @@ export function ByModel({ usage, money, tr }: { usage: HubUsage | null; money: M
           </span>
           <Bar pct={usage ? sharePct(m, usage) : 0} tone={toneAt(i).bg} />
           <span className={FIGURE_COL}><b className="font-semibold text-app-text">{usage ? sharePct(m, usage) : 0}%</b> · {tokensShort(m.tokens, locale)}</span>
-          <span className={MONEY_COL} data-testid="hub-usage-model-money" title={tr('hubUsage.listTitle')}>{money(m.listUsd)}</span>
+          <span className={SHARE_COL} data-testid="hub-usage-model-share" title={tr('hubUsage.listTitle')}>{quotaOf(m.listUsd)}</span>
         </div>
       ))}
     </Box>
@@ -55,7 +55,7 @@ function QuotaRow({ label, pct }: { label: string; pct: number | null }) {
 
 const windowPct = (w: QuotaWindow | null) => (w ? w.pct : null);
 
-export function ByAccount({ profiles, usage, pace, gates, money, tr, readings = null }: { readings?: QuotaReadingRow[] | null; profiles: unknown; usage: HubUsage | null; pace: unknown; gates: unknown; money: Money; tr: Tr }) {
+export function ByAccount({ profiles, usage, pace, gates, quotaOf, tr, readings = null }: { readings?: QuotaReadingRow[] | null; profiles: unknown; usage: HubUsage | null; pace: unknown; gates: unknown; quotaOf: QuotaOf; tr: Tr }) {
   const locale = useLocale();
   // Switched-off and removed accounts stay: what they carried is part of the window's whole.
   const accounts = accountShares(profiles, usage, readings).filter((a) => !a.disabled || a.tokens > 0);
@@ -84,7 +84,7 @@ export function ByAccount({ profiles, usage, pace, gates, money, tr, readings = 
           </div>
           {a.tokens > 0 && (
             <div className="flex h-5 items-center gap-1 text-mini tabular-nums text-app-text-muted" data-testid="hub-usage-account-carried">
-              {tr('hubUsage.carried', { tokens: tokensShort(a.tokens, locale), money: money(a.listUsd), n: a.requests.toLocaleString(locale === 'it' ? 'it-IT' : 'en-US') })}
+              {tr('hubUsage.carried', { tokens: tokensShort(a.tokens, locale), share: quotaOf(a.listUsd), n: a.requests.toLocaleString(locale === 'it' ? 'it-IT' : 'en-US') })}
             </div>
           )}
           <QuotaRow label={tr('hubUsage.fiveH')} pct={windowPct(a.fiveH)} />
@@ -169,7 +169,7 @@ export function ByProject({ live, details, tr }: { live: unknown; details: Map<s
 }
 
 /** The list price summed day by day against what the plans cost so far: where the plans paid for themselves. */
-function SavingCurve({ usage, planUsd, money, tr }: { usage: HubUsage; planUsd: number; money: Money; tr: Tr }) {
+function SavingCurve({ usage, planUsd, tr }: { usage: HubUsage; planUsd: number; tr: Tr }) {
   const curve = savingCurve(usage, planUsd);
   if (curve.length === 0) return null;
   const W = 600;
@@ -178,7 +178,6 @@ function SavingCurve({ usage, planUsd, money, tr }: { usage: HubUsage; planUsd: 
   const x = (i: number) => (curve.length <= 1 ? W / 2 : (i / (curve.length - 1)) * W);
   const y = (v: number) => H - 3 - (v / top) * (H - 8);
   const line = (k: 'list' | 'plan') => curve.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p[k]).toFixed(1)}`).join(' ');
-  const last = curve[curve.length - 1]!;
   return (
     <div data-testid="hub-usage-saving-curve" className="border-t border-app-border-subtle px-3 pb-2 pt-2">
       <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="block h-24 w-full" role="img" aria-label={tr('hubUsage.curve.aria')}>
@@ -186,28 +185,27 @@ function SavingCurve({ usage, planUsd, money, tr }: { usage: HubUsage; planUsd: 
         <path d={line('plan')} fill="none" className="stroke-app-text-muted" strokeWidth={1.5} strokeDasharray="4 3" vectorEffect="non-scaling-stroke" />
       </svg>
       <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-mini tabular-nums text-app-text-muted">
-        <span className="inline-flex items-center gap-1"><i className={`inline-block h-0.5 w-3 ${toneAt(0).bg}`} />{tr('hubUsage.curve.list', { money: money(last.list) })}</span>
-        <span className="inline-flex items-center gap-1"><i className="inline-block h-0 w-3 border-t border-dashed border-app-text-muted" />{tr('hubUsage.curve.plan', { money: money(last.plan) })}</span>
-        <span>{tr('hubUsage.curve.saved')} <b className="font-semibold text-emerald-600 dark:text-emerald-400">{money(Math.max(0, last.list - last.plan))}</b></span>
+        <span className="inline-flex items-center gap-1"><i className={`inline-block h-0.5 w-3 ${toneAt(0).bg}`} />{tr('hubUsage.curve.list')}</span>
+        <span className="inline-flex items-center gap-1"><i className="inline-block h-0 w-3 border-t border-dashed border-app-text-muted" />{tr('hubUsage.curve.plan')}</span>
       </div>
     </div>
   );
 }
 
-export function Saving({ usage, planCost, saved, museTokens, money, tr }: {
-  usage: HubUsage | null; planCost: PlanCost | null; saved: number | null; museTokens: number | null; money: Money; tr: Tr;
+export function Saving({ usage, planCost, ratio, museTokens, quotaOf, tr }: {
+  usage: HubUsage | null; planCost: PlanCost | null; ratio: string | null; museTokens: number | null; quotaOf: QuotaOf; tr: Tr;
 }) {
   const locale = useLocale();
   const m = museTokens === null ? null : tokenParts(museTokens, locale);
   let curve: ReactNode = null;
-  if (usage && planCost) curve = <SavingCurve usage={usage} planUsd={planCost.usd} money={money} tr={tr} />;
+  if (usage && planCost) curve = <SavingCurve usage={usage} planUsd={planCost.usd} tr={tr} />;
   return (
     <Box testId="hub-usage-saving" icon={<PiggyBank size={13} />} title={tr('hubUsage.saving')} meta={tr('hubUsage.savingMeta')}>
       <div className="grid grid-cols-2 gap-4 px-3 py-2.5 tabular-nums @max-2xl:grid-cols-1">
         <div>
           <div className="text-mini text-app-text-muted">{tr('hubUsage.savingClaude')}</div>
-          <div className="text-title font-semibold text-app-text">{saved === null ? '-' : money(saved)} <span className="text-mini font-normal text-app-text-muted">{tr('hubUsage.saved')}</span></div>
-          {usage && planCost && <div className="text-mini text-app-text-muted">{tr('hubUsage.savingLine', { list: money(usage.totals.listUsd), paid: money(planCost.usd) })}</div>}
+          <div className="text-title font-semibold text-app-text">{ratio ?? '-'} <span className="text-mini font-normal text-app-text-muted">{tr('hubUsage.saved')}</span></div>
+          {usage && planCost && <div className="text-mini text-app-text-muted">{tr('hubUsage.savingLine', { share: quotaOf(usage.totals.listUsd), n: planCost.plans })}</div>}
           {planCost && planCost.unpriced > 0 && <div className="text-mini text-app-text-muted">{tr('hubUsage.unpriced', { n: planCost.unpriced })}</div>}
         </div>
         <div>
