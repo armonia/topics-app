@@ -441,13 +441,16 @@ is on `main` or because its tip is archived, and an open card (review, or idle p
 the abandonment threshold) SHALL keep it. The note SHALL name the branch the folder
 was on; a stored branch that no longer exists SHALL NOT be stamped.
 
-A folder may also be the only one to remember some commits: its HEAD reflog, the
-autostash of a stopped rebase, its private refs (`refs/worktree`, `refs/bisect`). Right
+A folder may also be the only one to remember some commits: its detached HEAD, its HEAD
+reflog, the autostash of a stopped rebase, its private refs (`refs/worktree`,
+`refs/bisect`). The HEAD of the folder itself, or of another worktree, SHALL NOT count as
+keeping a commit; the main checkout's does. Right
 before the removal, inside the manager's queue, the sweep SHALL pin those no ref reaches
 under ONE ref `refs/topics/archive/salvage/<row>/<commit>`, so that `git gc --prune=now`
 keeps them, and then the folder SHALL go. When they cannot be read or the ref cannot be
 written the folder SHALL stay and the plan SHALL say so. A submodule keeps its own
-repository in the worktree's private folder: a folder that ever initialised one SHALL stay.
+repository in the worktree's private folder: a folder that ever initialised one SHALL stay,
+and so SHALL one with an ignored file only it has, on every automatic removal.
 
 A free-checkout that fails SHALL fall back to keeping the worktree.
 
