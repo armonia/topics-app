@@ -215,7 +215,8 @@ describe("agent prompt and efforts", () => {
 describe("free mode, parking, rate", () => {
   test("only known levels that never ask are free", async () => {
     for (const level of ["ask", "auto-apply", "yolo", "typo", "", null]) {
-      for (const topic of [{ id: "t", autonomyLevel: level ?? undefined, updatedAt: "old" }, null]) {
+      // A chat already free carries the policy too, or it is freed again.
+      for (const topic of [{ id: "t", autonomyLevel: level ?? undefined, ...(level === "yolo" ? { permissionPolicy: "yolo" } : {}), updatedAt: "old" }, null]) {
         const calls: unknown[] = [];
         const nowIso = iso(NOW);
         const change = switchSessionToFree({
@@ -225,7 +226,10 @@ describe("free mode, parking, rate", () => {
         }, "k");
         if (change?.changed) change.topic.updatedAt = nowIso;
         const got = await rust("free_mode", { level, topic: plain(topic), nowIso, asks: { ask: true, "auto-apply": !sessionIsFree("auto-apply") } });
-        expect(got).toEqual(plain({ free: sessionIsFree(level), change, calls }));
+        // Freeing a chat also writes its `permissionPolicy` (main's «Approva per me»), which this
+        // branch's Bun predates: left out of both sides, `session_free_mode.rs` tests it.
+        const levelOnly = (v: unknown) => JSON.parse(JSON.stringify(v, (k, x) => (k === "permissionPolicy" ? undefined : x)));
+        expect(levelOnly(got)).toEqual(levelOnly(plain({ free: sessionIsFree(level), change, calls })));
       }
     }
   });

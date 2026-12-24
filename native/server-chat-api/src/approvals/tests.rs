@@ -95,3 +95,84 @@ async fn a_codex_pane_captures_the_id_of_its_rollout() {
     tokio::time::sleep(std::time::Duration::from_secs(5)).await;
     assert!(fake.names().iter().any(|n| n == "updateResumePointer"));
 }
+
+/// A chat on «Approva per me», with a row to paint the panel on.
+fn reviewing(extra: Value) -> Scripted {
+    let mut script = json!({
+        "sessionPolicy": [{ "reviewing": true, "free": false, "projectPath": "/work/repo", "agentCwd": "/work/repo" }],
+        "beginPermission": [true],
+        "recentActiveRows": [[{ "id": "r1" }]],
+        "rowCarryingTool": ["r1"],
+        "decidePermissionPaint": [{ "targetId": "t" }],
+        "waitForDecision": [{ "$throw": "leg", "code": "timeout" }],
+    });
+    script.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+    Scripted::new(&script)
+}
+
+fn asked(tool: &str, id: &str) -> Value {
+    json!({ "toolName": tool, "toolUseId": id, "input": { "command": "bun test", "cwd": "sub" } })
+}
+
+#[tokio::test]
+async fn the_reviewers_allow_and_deny_are_final_and_asked_once() {
+    let fake = reviewing(json!({ "reviewPermission": [{ "verdict": "allow" }] }));
+    for _ in 0..2 {
+        assert_eq!(post(&fake, "/api/sessions/rv-allow/permission", asked("Edit", "a1")).await.body["decision"], "allow");
+    }
+    assert_eq!(fake.names().iter().filter(|n| *n == "reviewPermission").count(), 1);
+    let fake = reviewing(json!({ "reviewPermission": [{ "verdict": "deny", "reason": "leaks a key" }] }));
+    let answer = post(&fake, "/api/sessions/rv-deny/permission", asked("Edit", "d1")).await;
+    assert_eq!(answer.body["reason"], "permission for Edit refused by the reviewer: leaks a key");
+    assert!(!fake.names().iter().any(|n| n == "waitForDecision"));
+}
+
+#[tokio::test]
+async fn a_flag_asks_the_person_with_the_reviewers_note_and_refuses_on_a_card() {
+    let flag = json!({ "reviewPermission": [{ "verdict": "flag", "reason": "a deploy" }] });
+    let fake = reviewing(flag.clone());
+    assert_eq!(post(&fake, "/api/sessions/rv-flag/permission", asked("Bash", "f1")).await.body["pending"], true);
+    let frame = fake.calls().into_iter().find(|c| c[1]["type"] == "stream:tool_permission_required").unwrap();
+    assert_eq!(frame[1]["request"]["reviewerNote"], "a deploy");
+    let mut card = flag;
+    card["dispatched"] = json!([true]);
+    let fake = reviewing(card);
+    let answer = post(&fake, "/api/sessions/rv-card/permission", asked("Bash", "f2")).await;
+    assert!(answer.body["reason"].as_str().unwrap().contains("nobody can approve it here: a deploy"));
+}
+
+#[tokio::test]
+async fn a_saved_consent_does_not_switch_the_reviewer_off_and_a_fixed_rule_beats_both() {
+    let fake = reviewing(json!({ "decideGrantForTool": ["allow"], "reviewPermission": [{ "verdict": "deny", "reason": "no" }] }));
+    for (tool, id) in [("Bash", "g1"), ("Read", "g2")] {
+        assert_eq!(post(&fake, "/api/sessions/rv-grant/permission", asked(tool, id)).await.body["cancelled"], true);
+    }
+    assert!(!fake.names().iter().any(|n| n == "decideGrantForTool"));
+    assert_eq!(post(&fake, "/api/sessions/rv-grant/permission", asked("Edit", "g3")).await.body["decision"], "allow");
+    let fake = reviewing(json!({ "decideGrantForTool": ["allow"], "fixedRefusal": ["not yours"] }));
+    let answer = post(&fake, "/api/sessions/rv-fixed/permission", asked("Edit", "x1")).await;
+    assert_eq!(answer.body["reason"], "permission for Edit refused by a fixed rule: not yours");
+}
+
+#[tokio::test]
+async fn a_run_command_is_judged_in_its_own_folder_and_remembered_for_its_start() {
+    let fake = reviewing(json!({ "confineCommandCwd": ["/work/repo", "/work/repo/sub"], "fixedRefusal": [null], "reviewPermission": [{ "verdict": "allow" }] }));
+    post(&fake, "/api/sessions/rv-run/permission", asked("mcp__topics__run_command", "c1")).await;
+    // The first confine is the asked folder, the second the agent's: they differ here.
+    let remembered = fake.calls().into_iter().find(|c| c[0] == "rememberReviewedCommand").unwrap();
+    assert_eq!(remembered, json!(["rememberReviewedCommand", "rv-run", "bun test", "/work/repo"]));
+}
+
+#[tokio::test]
+async fn a_grant_for_the_project_is_the_persons_and_is_written_with_the_tool_on_the_row() {
+    let fake = Scripted::new(&json!({ "personOnlyBody": [{ "error": "person only" }] }));
+    let body = json!({ "toolCallId": "t", "decision": "allow_always_project" });
+    assert_eq!(post(&fake, "/api/sessions/a/permission-response", body.clone()).await.status, 403);
+    let fake = Scripted::new(&json!({
+        "isVerifiedPerson": [true], "isPermissionDecision": [true], "resolvePendingPermission": ["t"],
+        "recentActiveRows": [[{ "id": "r1" }]], "rowCarryingTool": ["r1"], "toolNameOnRow": ["Edit"],
+    }));
+    assert_eq!(post(&fake, "/api/sessions/a/permission-response", body).await.status, 200);
+    assert!(fake.calls().contains(&json!(["addProjectToolGrant", "a", "Edit"])));
+    assert!(!fake.names().iter().any(|n| n == "addToolGrant"));
+}
