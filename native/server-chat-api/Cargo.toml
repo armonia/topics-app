@@ -1,0 +1,18 @@
+[package]
+name = "topics-server-chat-api"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT"
+description = "The chat routes of the Rust server."
+
+[dependencies]
+axum = { version = "0.8", default-features = false, features = ["query"] }
+rusqlite = { version = "0.37", features = ["bundled", "hooks"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+topics-server-core = { path = "../server-core" }
+tokio = { version = "1", features = ["rt", "sync", "time", "macros"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
