@@ -21,7 +21,9 @@ Both arms stopped on a refusal in `break-filter-js-from-html` and
 `crack-7z-hash`, and both hit the task time limit in `caffe-cifar-10`. Only
 Claude Code passed `build-pmars`, `chess-best-move` and `db-wal-recovery`;
 only Topics passed `configure-git-webserver`. Topics did not beat or tie Claude
-Code, so the full run (5 samples) is not planned.
+Code on this single sample. The full run that followed (3 samples) is in
+`bench/results/terminal-bench-rerun-full-20261224.json`, its table in
+`bench/README.md`: Topics 42/60, Claude Code 40/60.
 
 The one-task dry run of 2026-12-21
 (`bench/results/terminal-bench-dryrun-20261221.json`) predates the resume after
@@ -105,8 +107,8 @@ only those tasks.
 
 - Dataset: `terminal-bench@2.0` (89 tasks). There is no `terminal-bench@4.1.0`
   in the Harbor registry; 2.0 is the current official version.
-- n = 20 tasks, one sample each, no repeats: a difference of one or two tasks
-  is noise.
+- n = 20 tasks. The pilot took one sample each, the full run 3: in both a
+  difference of one or two is noise.
 - Effort: Harbor's `--effort` for Claude Code (`CLAUDE_CODE_EFFORT_LEVEL`);
   for Topics the same tier set on the topic, which the native engine maps to
   its thinking config. Same word, two implementations.

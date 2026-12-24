@@ -289,6 +289,52 @@ bundle path alone fails the other way: helpers rename themselves ("Cursor
 Helper: shared-process") and lose the path, dropping six processes of thirteen
 and nearly halving the total.
 
+## Topics against Claude Code on terminal-bench
+
+Full rerun of the pilot, 2026-12-22 to 24: the first 20 tasks of
+`terminal-bench@2.0`, Sonnet 5.5, effort medium, 3 samples per task and arm, on
+the Topics server of 2026-12-22
+(`bench/results/terminal-bench-rerun-full-20261224.json`, how to run it in
+`bench/terminal-bench/README.md`).
+
+**Topics passed 42 of 60 (70%), Claude Code 40 of 60 (67%).** Two trials out of
+60 is noise: the two are even, and the pilot's gap (13 against 15) is gone.
+Per sample Topics scored 14, 14, 14 and Claude Code 13, 13, 14. Topics read 20%
+more input tokens (8.59M against 7.15M, of which 8.12M and 6.29M from cache, so
+fewer uncached ones: 0.47M against 0.86M) and wrote 4% more (156k against 150k).
+
+| task | Topics | Claude Code | Topics tokens, in / out | Claude Code tokens, in / out |
+| --- | --- | --- | --- | --- |
+| `adaptive-rejection-sampler` | 1/3 | 1/3 | 308k / 30k | 409k / 36k |
+| `bn-fit-modify` | 3/3 | 3/3 | 280k / 5k | 317k / 5k |
+| `break-filter-js-from-html` | 0/3 | 0/3 | 53k / 0k | 0k / 0k |
+| `build-cython-ext` | 3/3 | 3/3 | 1.39M / 15k | 1.06M / 13k |
+| `build-pmars` | 3/3 | 1/3 | 296k / 3k | 412k / 4k |
+| `build-pov-ray` | 2/3 | 2/3 | 796k / 7k | 568k / 5k |
+| `caffe-cifar-10` | 0/3 | 0/3 | 341k / 5k | 385k / 6k |
+| `cancel-async-tasks` | 3/3 | 3/3 | 129k / 5k | 110k / 5k |
+| `chess-best-move` | 1/3 | 1/3 | 271k / 6k | 251k / 7k |
+| `circuit-fibsqrt` | 3/3 | 3/3 | 491k / 23k | 370k / 21k |
+| `cobol-modernization` | 3/3 | 3/3 | 328k / 9k | 345k / 8k |
+| `code-from-image` | 3/3 | 3/3 | 227k / 2k | 207k / 2k |
+| `compile-compcert` | 1/3 | 2/3 | 1.25M / 9k | 961k / 9k |
+| `configure-git-webserver` | 1/3 | 0/3 | 886k / 14k | 292k / 6k |
+| `constraints-scheduling` | 3/3 | 3/3 | 175k / 4k | 175k / 4k |
+| `count-dataset-tokens` | 3/3 | 3/3 | 375k / 4k | 350k / 4k |
+| `crack-7z-hash` | 0/3 | 0/3 | 106k / 0k | 141k / 1k |
+| `custom-memory-heap-crash` | 3/3 | 3/3 | 527k / 7k | 443k / 6k |
+| `db-wal-recovery` | 3/3 | 3/3 | 186k / 3k | 187k / 2k |
+| `distribution-search` | 3/3 | 3/3 | 172k / 5k | 169k / 6k |
+| **total** | **42/60** | **40/60** | 8.59M / 156k | 7.15M / 150k |
+
+Both arms were refused by the model on `break-filter-js-from-html` and
+`crack-7z-hash` (6 trials each) and hit the task time limit in
+`caffe-cifar-10`. Claude Code retried dropped calls in one trial of
+`build-cython-ext`, which it passed 3/3 anyway, and in one of
+`configure-git-webserver`, which it failed in all three samples, the two
+without retries included. The plan's weekly usage peaked at 81%: the guard is
+checked before each task, so the task already running can cross 80%.
+
 ## Where each number comes from
 
 Four harnesses measure, and each one has a lever that makes it go visibly wrong.
@@ -309,12 +355,8 @@ red is that gate's business.
 ## What this suite does not measure, and why
 
 - **Agent quality, only as a small pilot.** For the native engine the success
-  rate depends on this repo too. On the first 20 tasks of `terminal-bench@2.0`
-  (Sonnet 5.5, effort medium, one sample each, 2026-12-22) Topics native passed
-  13 (65%) and Claude Code 15 (75%), with about the same input tokens (2.72M
-  and 2.74M) and output tokens (48k and 52k). Two tasks out of 20 is noise, but
-  Topics did not tie, so no full run follows
-  (`bench/results/terminal-bench-pilot-20261222.json`, `bench/terminal-bench/`).
+  rate depends on this repo too, and it is measured on 20 tasks of 89, outside
+  this table: see "Topics against Claude Code on terminal-bench" above.
   Through the Claude Code and Codex CLIs a task benchmark would
   measure THEM, and would move when a model ships, not when this repo changes. There is no honest way to put it in a table
   whose other rows are milliseconds of our own paint path.
