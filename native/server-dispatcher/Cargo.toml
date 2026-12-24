@@ -6,8 +6,16 @@ publish = false
 license = "MIT"
 description = "Which agent takes a board card, where it runs, what happens when it dies."
 
+[[bin]]
+name = "parity"
+path = "src/bin/parity/main.rs"
+required-features = ["fake"]
+
 [features]
 # The in-memory ports, for tests outside this crate and for the parity driver.
+# On by default so a plain `cargo build` gives the driver them; a server depends
+# on this crate with `default-features = false`.
+default = ["fake"]
 fake = []
 
 [dependencies]

@@ -1,0 +1,279 @@
+//! A restart in the middle of work: the engine is dropped and built again on the
+//! same store. No card is lost and none starts twice. These cross every part
+//! (tick, claim, launch, admission, queue, turn end).
+
+use std::sync::{Arc, PoisonError};
+use std::time::Duration;
+
+use serde_json::{json, Value};
+
+use crate::fake::{with_engine, Fake};
+use crate::ports_resume::FakeResume;
+use crate::types::ResumeOpts;
+
+const CARDS: [&str; 3] = ["c1", "c2", "c3"];
+const TOPIC: &str = "abcdefgh-topic";
+const SESSION: &str = "topic:abcdefgh";
+
+async fn settle() {
+    tokio::time::sleep(Duration::from_millis(100)).await;
+}
+
+fn turns(fake: &Fake) -> Vec<String> {
+    fake.state().turns.iter().map(|t| t.0.clone()).collect()
+}
+
+fn reattached(fake: &Fake) -> Vec<String> {
+    fake.other::<FakeResume>().reattached.lock().unwrap_or_else(PoisonError::into_inner).clone()
+}
+
+fn sorted(mut keys: Vec<String>) -> Vec<String> {
+    keys.sort();
+    keys
+}
+
+/// A card the dispatcher left `in_progress` on its own topic.
+fn add_at_work(fake: &Fake, id: &str, chip: &str) {
+    fake.add_card(id, "p", json!({ "status": "in_progress", "assignedTopicId": TOPIC, "dispatchState": chip, "dispatchAttempts": 1 }));
+}
+
+/// First life: three cards claimed, their turns running.
+fn three_turns_running() -> (Arc<Fake>, Vec<String>) {
+    let fake = Fake::new();
+    for id in CARDS {
+        fake.add_card(id, "p", json!({}));
+    }
+    with_engine(fake.clone(), |engine, fake| async move {
+        for _ in 0..CARDS.len() {
+            engine.tick("p").await;
+            settle().await;
+        }
+        assert_eq!(turns(&fake).len(), CARDS.len());
+    });
+    let sessions = sorted(turns(&fake));
+    (fake, sessions)
+}
+
+fn assert_each_card_once(fake: &Fake) {
+    for id in CARDS {
+        let card = fake.card(id);
+        assert_eq!(card["status"], "in_progress", "{id}");
+        assert_eq!(card["dispatchState"], "working", "{id}");
+        assert_eq!(card["dispatchAttempts"], 1, "{id}");
+    }
+    assert_eq!(fake.state().topics_created, CARDS.len() as u64);
+}
+
+#[test]
+fn turns_that_survived_the_restart_are_adopted_and_nothing_starts_again() {
+    let (fake, sessions) = three_turns_running();
+    fake.other::<FakeResume>().live_sessions.lock().unwrap_or_else(PoisonError::into_inner).extend(sessions.iter().cloned());
+    with_engine(fake, |engine, fake| async move {
+        engine.reconcile(true).await;
+        engine.reconcile(false).await;
+        engine.tick("p").await;
+        settle().await;
+        assert_eq!(sorted(reattached(&fake)), sessions);
+        assert_eq!(turns(&fake).len(), CARDS.len(), "no turn from scratch");
+        assert_each_card_once(&fake);
+    });
+}
+
+#[test]
+fn turns_that_died_with_the_server_resume_once_on_their_own_session() {
+    let (fake, sessions) = three_turns_running();
+    with_engine(fake, |engine, fake| async move {
+        engine.reconcile(true).await;
+        engine.reconcile(true).await;
+        engine.reconcile(false).await;
+        settle().await;
+        assert_eq!(sorted(turns(&fake).split_off(CARDS.len())), sessions);
+        assert_each_card_once(&fake);
+        assert!(reattached(&fake).is_empty());
+    });
+}
+
+#[test]
+fn a_restart_between_claim_and_turn_loses_no_card() {
+    let fake = Fake::new();
+    for id in CARDS {
+        fake.add_card(id, "p", json!({}));
+    }
+    // The engine goes away as soon as the pass returns: the launches are cut wherever they are.
+    with_engine(fake.clone(), |engine, _| async move { engine.tick("p").await });
+    let before = turns(&fake).len();
+    with_engine(fake, |engine, fake| async move {
+        for _ in 0..CARDS.len() {
+            engine.reconcile(true).await;
+            settle().await;
+        }
+        assert_eq!(turns(&fake).len() - before, CARDS.len(), "one turn per card after the restart");
+        for id in CARDS {
+            assert_eq!(fake.card(id)["status"], "in_progress", "{id}");
+            assert_eq!(fake.card(id)["dispatchAttempts"], 1, "{id}");
+        }
+    });
+}
+
+#[test]
+fn a_claim_with_no_session_goes_back_to_the_queue_and_starts_once() {
+    let fake = Fake::new();
+    fake.add_card("c1", "p", json!({ "status": "in_progress", "dispatchState": "starting", "dispatchAttempts": 1 }));
+    with_engine(fake, |engine, fake| async move {
+        engine.reconcile(true).await;
+        settle().await;
+        engine.reconcile(false).await;
+        settle().await;
+        assert_eq!(turns(&fake).len(), 1);
+        assert_eq!(fake.state().topics_created, 1);
+        assert_eq!(fake.card("c1")["dispatchAttempts"], 1);
+    });
+}
+
+#[test]
+fn a_resume_pending_at_the_restart_runs_once_after_it() {
+    let fake = Fake::new();
+    add_at_work(&fake, "c1", "working");
+    with_engine(fake.clone(), |engine, fake| async move {
+        engine.core.shared.borrow_mut().draining = Some("deploy".into());
+        engine.resume("c1", "fix the title", ResumeOpts::default()).await;
+        // The live wait is not an orphan: the poll leaves it alone.
+        engine.reconcile(false).await;
+        assert!(turns(&fake).is_empty());
+        assert_eq!(fake.card("c1")["dispatchState"], "queued");
+        assert_eq!(engine.core.slot_waits.borrow().len(), 1);
+    });
+    with_engine(fake, |engine, fake| async move {
+        engine.reconcile(true).await;
+        engine.reconcile(false).await;
+        settle().await;
+        assert_eq!(turns(&fake), vec![SESSION.to_string()]);
+        assert_eq!(fake.state().topics_created, 0);
+        assert_eq!(fake.card("c1")["status"], "in_progress");
+        assert_eq!(fake.card("c1")["dispatchAttempts"], 1);
+    });
+}
+
+#[test]
+fn with_dispatch_off_the_session_is_held_and_said_once() {
+    let fake = Fake::new();
+    add_at_work(&fake, "c1", "working");
+    fake.state().board_settings["autoDispatch"] = Value::Bool(false);
+    with_engine(fake, |engine, fake| async move {
+        engine.reconcile(true).await;
+        engine.reconcile(false).await;
+        settle().await;
+        assert!(turns(&fake).is_empty());
+        assert_eq!(fake.card("c1")["dispatchState"], "queued");
+        assert_eq!(fake.card("c1")["assignedTopicId"], TOPIC);
+        assert_eq!(fake.state().comments.get("c1").map_or(0, Vec::len), 1);
+        fake.state().board_settings["autoDispatch"] = Value::Bool(true);
+        engine.reconcile(false).await;
+        settle().await;
+        assert_eq!(turns(&fake), vec![SESSION.to_string()]);
+    });
+}
+
+#[test]
+fn cards_a_person_moved_are_left_be_and_a_stale_queued_chip_goes_out() {
+    let fake = Fake::new();
+    fake.add_card("dragged", "p", json!({ "status": "in_progress", "assignedTopicId": TOPIC, "dispatchState": "needs_input" }));
+    fake.add_card("parked", "p", json!({ "status": "backlog", "dispatchState": "queued" }));
+    with_engine(fake, |engine, fake| async move {
+        engine.reconcile(true).await;
+        settle().await;
+        assert!(turns(&fake).is_empty());
+        assert_eq!(fake.card("dragged")["dispatchState"], "needs_input");
+        assert_eq!(fake.card("parked")["dispatchState"], Value::Null);
+    });
+}
+
+#[test]
+fn an_adopted_turn_closes_the_attempt_its_launch_opened() {
+    let fake = Fake::new();
+    add_at_work(&fake, "c1", "working");
+    let data = fake.other::<FakeResume>();
+    data.live_sessions.lock().unwrap_or_else(PoisonError::into_inner).insert(SESSION.into());
+    let row = json!({ "id": "a1", "state": "running", "topicId": TOPIC });
+    data.attempts.lock().unwrap_or_else(PoisonError::into_inner).insert("c1".into(), vec![row]);
+    with_engine(fake, |engine, fake| async move {
+        engine.reconcile(true).await;
+        settle().await;
+        fake.finish_turns();
+        settle().await;
+        let finished = fake.other::<FakeResume>().finished_attempts.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        assert_eq!(finished.len(), 1);
+        assert_eq!((finished[0].0.as_str(), finished[0].1["state"].as_str()), ("a1", Some("delivered")));
+    });
+}
+
+#[test]
+fn the_nudge_and_the_envelope_say_what_to_do() {
+    let envelope = crate::resume::resume_prompt("t1", " \u{a0} ", false, "CLOCK");
+    assert!(envelope.starts_with("Human update on task `t1`:\n(no text, carry on with your own judgement)\n\n"));
+    assert!(envelope.contains("\nCLOCK\n") && !envelope.contains(crate::resume_rules::ACCEPTANCE_BAR_RULE));
+    assert!(crate::resume::continue_nudge("t1", true).starts_with("LAST TURN on `t1`"));
+    assert!(crate::resume::continue_nudge("t1", false).starts_with("Your previous turn"));
+}
+
+#[test]
+fn an_adopted_turn_whose_process_dies_is_buried_after_two_sweeps() {
+    let fake = Fake::new();
+    add_at_work(&fake, "c1", "working");
+    fake.other::<FakeResume>().live_sessions.lock().unwrap_or_else(PoisonError::into_inner).insert(SESSION.into());
+    with_engine(fake, |engine, fake| async move {
+        engine.reconcile(true).await;
+        settle().await;
+        fake.other::<FakeResume>().dead_sessions.lock().unwrap_or_else(PoisonError::into_inner).insert(SESSION.into());
+        fake.advance(61_000);
+        engine.reconcile(false).await;
+        assert!(engine.core.in_flight.borrow().contains_key("c1"), "one sweep is not a death");
+        engine.reconcile(false).await;
+        let notes = fake.state().comments.get("c1").cloned().unwrap_or_default();
+        let dead = notes.iter().filter(|c| c["replaces"] == "La sessione dell'agent è morta").count(); // allow-italian: note on the card
+        assert_eq!(dead, 1);
+    });
+}
+
+#[test]
+fn claimed_running_and_pending_together_each_start_once_after_the_restart() {
+    let fake = Fake::new();
+    fake.add_card("running", "p", json!({}));
+    with_engine(fake.clone(), |engine, fake| async move {
+        engine.tick("p").await;
+        settle().await;
+        add_at_work(&fake, "pending", "working");
+        engine.core.shared.borrow_mut().draining = Some("deploy".into());
+        engine.resume("pending", "one more thing", ResumeOpts::default()).await;
+        fake.add_card("claimed", "p", json!({ "status": "in_progress", "dispatchState": "starting", "dispatchAttempts": 1 }));
+        assert_eq!(turns(&fake).len(), 1);
+    });
+    let first = turns(&fake);
+    with_engine(fake, |engine, fake| async move {
+        engine.reconcile(true).await;
+        settle().await;
+        engine.reconcile(false).await;
+        engine.tick("p").await;
+        settle().await;
+        let after = sorted(turns(&fake).split_off(first.len()));
+        let mut distinct = after.clone();
+        distinct.dedup();
+        assert_eq!((after.len(), distinct.len()), (3, 3), "{after:?}");
+        assert!(after.contains(&first[0]) && after.contains(&SESSION.to_string()));
+        for id in ["running", "pending", "claimed"] {
+            assert_eq!(fake.card(id)["status"], "in_progress", "{id}");
+            assert_eq!(fake.card(id)["dispatchAttempts"], 1, "{id}");
+        }
+    });
+}
+
+#[test]
+fn the_empty_run_blocks_are_read_back_at_boot() {
+    let file = std::env::temp_dir().join(format!("dispatcher-empty-blocks-{}.json", std::process::id()));
+    std::fs::write(&file, r#"{"c1":"no tools here"}"#).expect("test file");
+    let handle = crate::engine::Handle::spawn(Fake::new()).expect("engine thread");
+    handle.persist_empty_run_blocks(file.clone());
+    let read = handle.call(|e| e.remote_lane().empty_run_blocks.borrow().get("c1").map(str::to_string)).flatten();
+    let _ = std::fs::remove_file(file);
+    assert_eq!(read.as_deref(), Some("no tools here"));
+}
