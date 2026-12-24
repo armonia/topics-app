@@ -21,10 +21,10 @@ import { systemSubject } from "../../shared/attention";
 const openCycles = new Map<string, string>();
 
 /** A one-off system notice (a held restart, a folder the GC cannot remove). One row per `cycle`. */
-export function recordSystemNotice(n: { key: string; cycle: string; title: string; body?: string }): void {
+export function recordSystemNotice(n: { key: string; cycle: string; title: string; body?: string }): boolean {
   const dedupeKey = `system:${n.key}:${n.cycle}`;
-  if (updateNotificationByDedupeKey(dedupeKey, { title: n.title, body: n.body })) return;
-  recordHistoryRow({ kind: "system", title: n.title, body: n.body ?? "", targetKind: null, targetId: null, groupKey: systemSubject(n.key), dedupeKey, source: "push" });
+  if (updateNotificationByDedupeKey(dedupeKey, { title: n.title, body: n.body })) return true;
+  return recordHistoryRow({ kind: "system", title: n.title, body: n.body ?? "", targetKind: null, targetId: null, groupKey: systemSubject(n.key), dedupeKey, source: "push" }) !== null;
 }
 
 /** A cycle starts (a freeze): its row is written. */

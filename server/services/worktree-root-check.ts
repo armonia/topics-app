@@ -128,7 +128,8 @@ export function worktreeGcModeOfDatabase(dbPath: string | null, env: NodeJS.Proc
     const db = new Database(dbPath, { readonly: true });
     try {
       const row = db.prepare("SELECT worktree_gc_mode AS mode FROM app_settings LIMIT 1").get() as { mode: string | null } | null;
-      return resolveWorktreeGcMode({ worktreeGcMode: row?.mode ?? null }, env);
+      // No row at all is not a person who never chose: it is a database this command does not understand.
+      return row ? resolveWorktreeGcMode({ worktreeGcMode: row.mode }, env) : "list";
     } finally {
       db.close();
     }
