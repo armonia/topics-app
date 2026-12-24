@@ -18,9 +18,12 @@ use hyper::{Request, Response};
 use crate::channel::Caller;
 use crate::{gate, App};
 
+mod browser_api;
+
 pub fn router(app: Arc<App>) -> Router {
     let routes = Router::new()
         // .merge(files::router())
+        .merge(browser_api::router())
         .fallback(front_door)
         // A claimed path asked with another method is still Bun's to answer.
         .method_not_allowed_fallback(front_door)
