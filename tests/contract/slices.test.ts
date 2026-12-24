@@ -46,7 +46,7 @@ for (const id of slices) {
     for (const [i, name] of names.entries()) {
       test(name, async () => {
         const c = built[i]!;
-        golden.check(`${c.method} ${name}`, await answer(target, repo, c));
+        golden.check(`${c.method} ${name}`, await answer(target, repo, c), c.match);
       }, 30_000);
     }
   });
