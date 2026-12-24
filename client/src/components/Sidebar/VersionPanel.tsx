@@ -12,6 +12,7 @@
  * pane. What is left here is the CONTENT, which is all this file ever was
  * about.
  */
+import '../../lib/i18n-settings-words';
 import { useState } from 'react';
 import { Download, RefreshCw, Check, AlertCircle, Rocket, Sparkles, ChevronRight, RotateCcw } from 'lucide-react';
 import { updateTitle, useUpdater } from '@/lib/updater';

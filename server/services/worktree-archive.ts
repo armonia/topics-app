@@ -23,10 +23,13 @@ export async function archiveBranchRef(
 ): Promise<boolean> {
   const tip = (await gitOut(repoPath, ["rev-parse", "--verify", `refs/heads/${branch}^{commit}`], run)).trim();
   if (!tip) return false;
-  const ref = `${ARCHIVE_REF_PREFIX}${taskId}`;
-  if ((await gitExit(repoPath, ["update-ref", ref, tip], run)) !== 0) return false;
-  const back = (await gitOut(repoPath, ["rev-parse", "--verify", ref], run)).trim();
-  return back === tip;
+  return writeArchiveRef(repoPath, `${ARCHIVE_REF_PREFIX}${taskId}`, tip, run);
+}
+
+/** Point an archive ref at `sha`. True only when it reads back that commit. */
+export async function writeArchiveRef(repoPath: string, ref: string, sha: string, run?: GitRunner): Promise<boolean> {
+  if ((await gitExit(repoPath, ["update-ref", ref, sha], run)) !== 0) return false;
+  return (await gitOut(repoPath, ["rev-parse", "--verify", ref], run)).trim() === sha;
 }
 
 /**
