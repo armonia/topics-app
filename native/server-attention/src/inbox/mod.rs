@@ -9,7 +9,7 @@ pub mod imap;
 pub mod imap_watch;
 #[allow(clippy::module_inception)]
 pub mod inbox;
-mod js;
+pub(crate) mod js;
 pub mod mailboxes;
 pub mod read;
 pub mod rules;

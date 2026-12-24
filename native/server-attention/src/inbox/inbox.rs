@@ -4,7 +4,6 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use serde_json::Value;
 use topics_server_core::{Db, DbError};
 
 use super::abort::Abort;
@@ -141,12 +140,8 @@ impl Inbox {
             .db
             .write(move |c| {
                 let round = CommitRound { mailbox: &mailbox.name, messages: &messages, cursor: cursor.as_deref(), now_ms, lease_owner: Some(&owner) };
-                let as_value = serde_json::to_value(&mailbox).unwrap_or(Value::Null);
                 Ok(store::commit_round(c, &round, &|from| is_own_address(&mailbox, from), &|db, fresh| match &hooks {
-                    Some(hooks) => {
-                        let fresh: Vec<Value> = fresh.iter().filter_map(|m| serde_json::to_value(m).ok()).collect();
-                        hooks.on_stored(db, &as_value, &fresh)
-                    }
+                    Some(hooks) => hooks.on_stored(db, &mailbox, fresh),
                     None => Ok(()),
                 }))
             })

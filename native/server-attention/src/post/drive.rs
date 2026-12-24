@@ -190,7 +190,7 @@ pub fn drive(op: &str, input: &Value) -> Result<Value, String> {
         }
         "senderFits" => out(store::sender_fits(text(&input["criterion"]), text(&input["from"]))),
         "senderVerified" => out(store::sender_verified(input["authResults"].as_str(), text(&input["trusted"]), text(&input["from"]))),
-        "addressOf" => out(super::address_shim::sender_address_of(text(input))),
+        "addressOf" => out(crate::inbox::address::sender_address_of(text(input))),
         "deliveryKey" => out(ledger::mail_delivery_key(input)),
         "messageId" => out(ledger::message_id_of(text(input))),
         "shortSubject" => out(send::short_subject(text(input))),
