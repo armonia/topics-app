@@ -60,7 +60,7 @@ describe("replica dell'envelope di dispatch", () => {
     expect(k).toContain("corpo");
     expect(k.trimEnd().endsWith("Start now.")).toBe(true);
     // Nessun blocco plan-first: la replica dichiara planFirst=false.
-    expect(k).not.toContain("PLAN FIRST");
+    expect(k).not.toContain("Plan first:");
   });
 });
 

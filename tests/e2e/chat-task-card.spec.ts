@@ -21,6 +21,8 @@ import { createTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { seedMessage } from "./helpers/seed-messages";
 import { E2E_BASE } from "./helpers/test-server";
 import { videoAt } from "./video-evidence";
+import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
+import { canonicalTmpRoot } from "./helpers/test-server";
 
 hermetic(test);
 test.use({ video: videoAt("on", { width: 1440, height: 900 }), viewport: { width: 1440, height: 900 } });
@@ -29,7 +31,7 @@ test.use({ video: videoAt("on", { width: 1440, height: 900 }), viewport: { width
 const EVIDENCE_DIR = process.env.CHAT_TASK_CARD_EVIDENCE_DIR ?? join(homedir(), ".topics", "media", "card-in-chat-214ac2a7");
 
 /** Ad-hoc board id, so the card does not land in anybody else's column. */
-const BOARD_ID = "cardchat-e2e001";
+const BOARD_ID = boardIdFor(`${canonicalTmpRoot()}/e2e-cardchat`);
 
 async function sessionKeyOf(request: APIRequestContext, topicId: string): Promise<string> {
   const res = await request.get(`${E2E_BASE}/api/topics`);
@@ -46,6 +48,7 @@ test("the card in the transcript and the waiting line follow the board without a
 
   const title = `Chat card ${stamp}`;
   // The board API takes the chat as the opener: the same stamp `create_task` leaves.
+  await ensureBoardProject(request, BOARD_ID);
   const created = await request.post(`${E2E_BASE}/api/boards/${BOARD_ID}/tasks`, { data: { text: title, status: "todo", originTopicId: topic.id } });
   expect(created.ok(), "the board API refused to open the card").toBe(true);
   const { id } = (await created.json()) as { id: string };
@@ -153,6 +156,7 @@ test("the card and the sub-agent card, side by side at four widths", async ({ pa
   const cardTopic = await createTopic(request, `Card chat wide ${stamp}`);
   const cardKey = await sessionKeyOf(request, cardTopic.id);
   const title = `Add the export button to the report ${stamp}`;
+  await ensureBoardProject(request, BOARD_ID);
   const created = await request.post(`${E2E_BASE}/api/boards/${BOARD_ID}/tasks`, { data: { text: title, status: "in_progress", originTopicId: cardTopic.id } });
   expect(created.ok(), "the board API refused to open the card").toBe(true);
   const { id } = (await created.json()) as { id: string };
@@ -178,6 +182,7 @@ test("the card tools say the card's title, not its id", async ({ page, request }
   const topic = await createTopic(request, `Card titles ${stamp}`);
   const sessionKey = await sessionKeyOf(request, topic.id);
   const open = async (title: string) => {
+    await ensureBoardProject(request, BOARD_ID);
     const created = await request.post(`${E2E_BASE}/api/boards/${BOARD_ID}/tasks`, { data: { text: title, status: "backlog" } });
     expect(created.ok(), "the board API refused to open the card").toBe(true);
     return ((await created.json()) as { id: string }).id;

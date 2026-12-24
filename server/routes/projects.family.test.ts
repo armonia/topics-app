@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AppContext } from "../types";
 import { createProjectsRouter } from "./projects";
+import { PROJECT_LINKS_DDL } from "../db/test-schema";
 import { createProjectStore } from "../services/project-store";
 
 function matchRoute(pathname: string, pattern: string): Record<string, string> | null {
@@ -36,9 +37,10 @@ beforeEach(() => {
   db.run(`CREATE TABLE projects (
     id TEXT PRIMARY KEY, name TEXT NOT NULL, slug TEXT NOT NULL UNIQUE, path TEXT NOT NULL,
     color TEXT, icon TEXT, archived INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
-    org_id TEXT, owner_person_id TEXT, incognito INTEGER NOT NULL DEFAULT 0
+    org_id TEXT, owner_person_id TEXT, incognito INTEGER NOT NULL DEFAULT 0, permission_policy TEXT, permission_rules TEXT
   )`);
   db.run("CREATE TABLE worktrees (id TEXT PRIMARY KEY, project_id TEXT)");
+  db.exec(PROJECT_LINKS_DDL);
   db.run(readFileSync(join(import.meta.dir, "../db/migrations/20261124110000-projects-parent-merge.sql"), "utf8"));
   db.run(readFileSync(join(import.meta.dir, "../db/migrations/20261210060000-project-publish-mode.sql"), "utf8"));
   const projectStore = createProjectStore(db);

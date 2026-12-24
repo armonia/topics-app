@@ -7,6 +7,7 @@
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { startTarget, type Target } from "./target";
+import { openShell } from "./runner";
 
 let target: Target;
 beforeAll(async () => { target = await startTarget(); }, 120_000);
@@ -18,8 +19,8 @@ const json = { "content-type": "application/json" };
 interface Device { id: string; cookie: string }
 
 /** Pair from the LAN, approve on this computer, collect the cookie. */
-async function pair(approval: Record<string, unknown> = {}, userAgent = "Mozilla/5.0 (iPhone; contract)"): Promise<Device> {
-  const asked = (await (await fetch(`${target.lanBase}/api/auth/pair/request`, { method: "POST", headers: { "user-agent": userAgent } })).json()) as { requestId: string; claim: string };
+async function pair(approval: Record<string, unknown> = {}, userAgent = "Mozilla/5.0 (iPhone; contract)", headers: Record<string, string> = {}): Promise<Device> {
+  const asked = (await (await fetch(`${target.lanBase}/api/auth/pair/request`, { method: "POST", headers: { "user-agent": userAgent, ...headers } })).json()) as { requestId: string; claim: string };
   const approved = await fetch(`${target.base}/api/auth/pair/approve`, { method: "POST", headers: json, body: JSON.stringify({ requestId: asked.requestId, ...approval }) });
   expect(approved.status).toBe(200);
   const { deviceId } = (await approved.json()) as { deviceId: string };
@@ -30,6 +31,9 @@ async function pair(approval: Record<string, unknown> = {}, userAgent = "Mozilla
 const asOwner = () => pair();
 const asGuest = () => pair({ personName: "Contract guest" });
 const asNode = () => pair({}, "Topics/9.9.9 (contract-primary)");
+/** The server that holds this node's channel: it names its machine when it pairs. */
+const asPrimary = () => pair({}, "Topics/9.9.9 (contract-primary)", { "x-topics-machine-id": "contract-primary" });
+const asGuestServer = () => pair({ personName: "Contract guest" }, "Topics/9.9.9 (contract-primary)");
 const asScreen = () => pair({ scope: "screen" });
 
 function call(device: Device, method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<Response> {
@@ -74,25 +78,6 @@ async function socketOf(device: Device, path = "/ws"): Promise<Live> {
 async function createTopic(name: string): Promise<string> {
   const res = await fetch(`${target.base}/api/topics`, { method: "POST", headers: json, body: JSON.stringify({ name }) });
   return ((await res.json()) as { id: string }).id;
-}
-
-/**
- * A terminal on this computer. The first one of a server also starts the PTY
- * bridge: on a cold machine that outlasts the route's wait, which answers 502
- * and expects the client to ask again.
- */
-async function openTerminal(): Promise<string> {
-  const headers = { ...json, "x-idempotency-key": crypto.randomUUID() };
-  const deadline = Date.now() + 30_000;
-  for (;;) {
-    const res = await fetch(`${target.base}/api/terminal/sessions`, { method: "POST", headers, body: JSON.stringify({ cwd: target.home, cols: 80, rows: 24 }) });
-    if (res.status === 502 && Date.now() < deadline) {
-      await Bun.sleep(250);
-      continue;
-    }
-    expect(res.status).toBe(200);
-    return ((await res.json()) as { id: string }).id;
-  }
 }
 
 const revoke = (device: Device) => fetch(`${target.base}/api/auth/devices/${device.id}`, { method: "DELETE" });
@@ -146,12 +131,20 @@ describe.skipIf(!lanNeeded)("guest", () => {
     live.socket.close();
   });
 
-  test("calling itself a Topics server does not turn a guest into a node", async () => {
+  test("keeps the guest rules on the node routes", async () => {
     const guest = await asGuest();
     const server = { "user-agent": "Topics/9.9.9 (contract-primary)" };
     await (await call(guest, "GET", "/api/nodes/runs/x", undefined, server)).body?.cancel();
     expect(await role(guest)).toBe("guest");
     expect(await verdict(guest, "GET", "/api/system/machine-security")).toBe("403 guest_forbidden");
+  });
+
+  test("a server paired for another person keeps the guest rules", async () => {
+    const guest = await asGuestServer();
+    expect(await verdict(guest, "GET", "/api/system/machine-security")).toBe("403 guest_forbidden");
+    expect(await verdict(guest, "GET", "/api/providers/snapshot")).toBe("403 guest_forbidden");
+    expect(await verdict(guest, "GET", "/api/nodes/runs/x")).toBe("403 guest_forbidden");
+    expect(await verdict(guest, "GET", "/api/auth/shared")).toBe("200");
   });
 });
 
@@ -165,6 +158,29 @@ describe.skipIf(!lanNeeded)("node", () => {
     expect(await verdict(node, "POST", "/api/terminal/sessions", {})).toBe("403 node_scope");
     expect(await verdict(node, "POST", "/api/auth/pair/approve", { requestId: "x" })).toBe("403 node_scope");
     expect((await socketOf(node)).opened).toBe(false);
+  });
+
+  test("an owner's node stays a node, call after call and when it pairs again", async () => {
+    const server = { "user-agent": "Topics/9.9.9 (contract-primary)" };
+    for (let pairing = 0; pairing < 2; pairing++) {
+      const node = await asPrimary();
+      for (let round = 0; round < 2; round++) {
+        // 404: the run does not exist, and the caller was let in to ask.
+        expect((await call(node, "GET", "/api/nodes/runs/x", undefined, server)).status).toBe(404);
+        expect(await verdict(node, "GET", "/api/system/machine-security")).toBe("200");
+        expect(await verdict(node, "GET", "/api/topics")).toBe("403 node_scope");
+        expect(await role(node)).toBe("node");
+      }
+    }
+  });
+
+  test("a node moved to another person follows the guest rules", async () => {
+    const node = await asNode();
+    expect(await verdict(node, "GET", "/api/version")).toBe("200");
+    const moved = await fetch(`${target.base}/api/auth/devices/${node.id}`, { method: "PATCH", headers: json, body: JSON.stringify({ personId: null }) });
+    expect(moved.status).toBe(200);
+    expect(await verdict(node, "GET", "/api/version")).toBe("403 guest_forbidden");
+    expect(await verdict(node, "GET", "/api/system/machine-security")).toBe("403 guest_forbidden");
   });
 });
 
@@ -189,7 +205,7 @@ describe.skipIf(!lanNeeded)("revocation while a socket is open", () => {
     {
       name: "owner, terminal socket",
       make: asOwner,
-      path: async () => `/ws/terminal/${await openTerminal()}`,
+      path: async () => `/ws/terminal/${await openShell(target)}`,
     },
   ];
   for (const c of sockets) {

@@ -945,7 +945,7 @@ person in its own channel. A chat that is not a child keeps the tool.
 
 ### Requirement: SUBAGENT-24 — A session that can delegate is told when, and reminded after a long inline run
 
-A headless Topics session (claude-code chat or card, native engine chat with a project) that can call `spawn_agent` SHALL carry the delegation policy (`server/lib/delegation-policy.ts`) in its system prompt: delegate exploring, reading logs and running suites; send independent pieces 2-4 at once; give each child a self-contained mandate; ask for paths, line ranges and exit codes back. After 25 inline work calls (shell, read, search, process output) in a row without a delegation, on a context of at least 120k tokens, the session SHALL get one reminder in its tool results: through a synchronous `PostToolUse` hook on the CLI, as a text block on the native engine, the count carried across a detached turn. A delegation SHALL reset the count. A child at the depth cap, the global coordinator, a chat with no project and an interactive terminal pane SHALL get neither. `TOPICS_DELEGATION_NUDGE=off` turns the reminder off.
+A headless Topics session (claude-code chat or card, native engine chat with a project) that can call `spawn_agent` SHALL carry the delegation policy (`server/lib/delegation-policy.ts`) in its system prompt: delegate when it pays (exploring, reading logs, running suites), while a few reads or a small edit stay in the session; send independent pieces 2-4 at once; give each child a self-contained mandate; ask for paths, line ranges and exit codes back. After 25 inline work calls (shell, read, search, process output) in a row without a delegation, on a context of at least 120k tokens, the session SHALL get one reminder in its tool results: through a synchronous `PostToolUse` hook on the CLI, as a text block on the native engine, the count carried across a detached turn. The reminder SHALL NOT state a token count. A delegation SHALL reset the count. A child at the depth cap, the global coordinator, a chat with no project and an interactive terminal pane SHALL get neither. `TOPICS_DELEGATION_NUDGE=off` turns the reminder off.
 
 #### Scenario: A long inline run on a big context
 - **GIVEN** a headless session at 200k tokens of context
@@ -1318,6 +1318,13 @@ A `PATCH /api/topics/:id` that moves `autonomyLevel` toward less control (`ask` 
 #### Scenario: A standing permission is asked unsigned
 - **WHEN** an unsigned response says `allow_always` or `allow_free`, or an unsigned POST adds a tool grant
 - **THEN** it answers 403 and a plain `allow` of the same request still passes
+
+No other write SHALL leave a chat looser than it was without that signature: archived chats count, because a card's chat is born archived. A write nobody can sign (an automatic project registration, a card moved to another board, auto-naming) SHALL go through and leave each chat it would loosen on the policy it had.
+
+#### Scenario: A card moves to a looser board
+- **GIVEN** a card whose chat follows a project at `ask`
+- **WHEN** the card is moved to a board whose project says `yolo`
+- **THEN** the chat moves with it and stays at `ask`
 
 ### Requirement: TITLES-CACHE-01 — A failed channel-titles fetch is retried by the next mount
 

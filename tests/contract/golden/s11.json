@@ -8,7 +8,7 @@
   },
   "body": {
    "archived": "boolean",
-   "channelChat": "null",
+   "channelChats": [],
    "color": "null",
    "createdAt": "string",
    "icon": "null",
@@ -20,6 +20,8 @@
    "ownerPersonId": "string",
    "parentId": "null",
    "path": "string",
+   "permissionPolicy": "null",
+   "permissionRules": "null",
    "publishMode": "string",
    "slug": "string",
    "updatedAt": "string"

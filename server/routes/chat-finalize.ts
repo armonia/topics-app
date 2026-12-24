@@ -9,6 +9,7 @@ import { abortLogTitle, avvisoPerTurno, outageCutNotResent, resumesByItself } fr
 import { rowCarriesWork } from "./crashedTurnNotice";
 import { findPlanAwaitingApproval, planApprovalSchema, shouldAskPlanApproval } from "../lib/plan-approval";
 import { permissionModeForAutonomy } from "../lib/autonomy-mode";
+import { effectivePolicyForTopic } from "../lib/permission-policy";
 import { planApprovalOpened } from "../attention/wire";
 import { toolOutcomeAtTurnEnd } from "../lib/tool-finalize-status";
 import { mergeReattachedRow } from "./reattachMerge";
@@ -26,6 +27,17 @@ import { resolveTurnCheckpointsEnabled } from "../services/app-settings";
 import { captureTurnCheckpoint } from "../services/turn-checkpoints";
 import type { ChatTurnScope } from "./chat-turn-scope";
 import { onChatTurnEnd } from "../boot/chat-preview";
+
+/** The persisted blocks minus the thinking ones; unreadable JSON is left as it is. */
+function withoutThinkingBlocks(json: string | null): string | null {
+  if (!json) return json;
+  try {
+    const parsed = JSON.parse(json);
+    return Array.isArray(parsed) ? JSON.stringify(parsed.filter((b) => b?.kind !== "thinking")) : json;
+  } catch {
+    return json;
+  }
+}
 
 /** Builds `finalizeStream`, the one place a streamed turn ends. */
 export function createFinalizeStream(turn: ChatTurnScope): void {
@@ -90,9 +102,6 @@ export function createFinalizeStream(turn: ChatTurnScope): void {
         : reason === "aborted"
         ? { end: "cancelled" }
         : { end: "end_turn" });
-    // Depositata PRIMA di chiudere l'SSE: chi guida un turno headless la
-    // ritira appena il drain finisce, e il drain finisce con `[DONE]`.
-    recordTurnEnd(sessionKey, { ...endInfo, turnId });
     // A land, a delegation's deadline, the stall judge (lib/abort-cause.ts).
     // The silence cap shares `wall-clock` but ends through `onError`.
     const wantedByMachine = reason === "aborted" && isMachineStop(endInfo.cause);
@@ -165,7 +174,7 @@ export function createFinalizeStream(turn: ChatTurnScope): void {
     const pendingPlan = findPlanAwaitingApproval(blocks);
     const askingPlanApproval = shouldAskPlanApproval({
       reason,
-      permissionMode: permissionModeForAutonomy(matchedTopic?.autonomyLevel),
+      permissionMode: permissionModeForAutonomy(matchedTopic ? effectivePolicyForTopic(db as never, { permission_policy: matchedTopic.permissionPolicy, project_path: matchedTopic.projectPath }) : undefined),
       plan: pendingPlan,
     });
     if (askingPlanApproval && pendingPlan) {
@@ -335,7 +344,22 @@ export function createFinalizeStream(turn: ChatTurnScope): void {
     const cutNotice = reason === "done" && (endInfo.end === "max_tokens" || endInfo.end === "refusal" || endInfo.end === "error")
       ? avvisoPerTurno(endInfo, { haProdotto: turn.fullContent.trim().length > 0 || rowHasWorkAfterMerge(), riprendeDaSolo: resumesOnItsOwn })
       : null;
-    if (reason === "done" && !cutNotice && !turn.fullContent.trim() && !rowHasWorkAfterMerge() && !askingPlanApproval && !onlyCompaction && !(isReattach && !reusedRow)) {
+    // Thinking alone is not an answer: no text and no tool is an empty response.
+    // Except on a sub-agent's results, where reading them is all there may be to do.
+    const answeredAfterMerge = () => {
+      if (trackedToolCallIds.length > 0 || blocks.some((b) => b.kind !== "thinking")) return true;
+      const row = readRowForNotice(partialMsg.id) ?? { toolCallsJson: null, blocksJson: null };
+      return rowCarriesWork({ ...row, content: "", blocksJson: withoutThinkingBlocks(row.blocksJson ?? null) });
+    };
+    const emptyResponse = reason === "done" && !cutNotice && !turn.fullContent.trim() && !(body.subagentResults ? rowHasWorkAfterMerge() : answeredAfterMerge()) && !askingPlanApproval && !onlyCompaction && !(isReattach && !reusedRow);
+    // Deposited BEFORE the SSE closes: whoever drives a headless turn takes it
+    // as soon as the drain ends on `[DONE]`. Decided after the merge, because an
+    // empty response is recorded as such and not as a finished turn. Nothing
+    // above awaits, so no reader can get in between.
+    recordTurnEnd(sessionKey, emptyResponse && !isWoken
+      ? { end: "error", cause: "provider-error", detail: "empty response: no text and no tool call", turnId }
+      : { ...endInfo, turnId });
+    if (emptyResponse) {
       const emptyErrorMsg = "⚠️ Nessuna risposta: il turno si è chiuso senza produrre niente. Il tuo messaggio è ancora qui: «Riprova» lo rimanda.";
       turn.fullContent = emptyErrorMsg;
       blocks.push({ kind: "error", text: "Nessuna risposta: il turno si è chiuso senza produrre niente." });

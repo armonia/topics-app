@@ -15,7 +15,7 @@ import { describe, expect, test, beforeAll, afterAll, beforeEach } from "bun:tes
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, readdirSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { initDatabase, closeDatabase } from "../db";
+import { initDatabase, closeDatabase, getDatabase } from "../db";
 import { DEFAULT_AGENT_RUNTIME } from "../../shared/types";
 import {
   getAppSettings,
@@ -36,6 +36,7 @@ import {
   resolveTaskSubagentModel,
   readAppSettings,
 } from "./app-settings";
+import { resolveWorktreeGcMode } from "./worktree-gc-mode";
 
 let tmpRoot: string;
 const ENV_KEYS = [
@@ -76,7 +77,7 @@ beforeEach(() => {
     agentRuntime: null,
     firstRunDoneAt: null,
     worktreeRoot: null, worktreeMaxPerProject: null, worktreeDiskFloorGb: null,
-    cargoTargetMode: null, gcForeign: null, worktreeAbandonDays: null, worktreeQuarantineDays: null,
+    cargoTargetMode: null, gcForeign: null, worktreeGcMode: null, worktreeAbandonDays: null, worktreeQuarantineDays: null,
   });
 });
 
@@ -307,6 +308,25 @@ describe("worktree settings (worktree-standard T1)", () => {
     expect(resolveCargoTargetMode()).toBe("per-worktree");
     expect(resolveGcForeign()).toBe("merged");
     expect(resolveWorktreeAbandonDays()).toBe(14);
+  });
+
+  test("the cleanup only lists until somebody says `remove`; the env counts while the setting is empty", () => {
+    expect(resolveWorktreeGcMode(undefined, {})).toBe("list");
+    expect(resolveWorktreeGcMode(undefined, { TOPICS_WORKTREE_GC_MODE: "remove" })).toBe("remove");
+    updateAppSettings({ worktreeGcMode: "remove" });
+    expect(resolveWorktreeGcMode(undefined, {})).toBe("remove");
+    updateAppSettings({ worktreeGcMode: "junk" });
+    expect(resolveWorktreeGcMode(undefined, { TOPICS_WORKTREE_GC_MODE: "remove" })).toBe("list");
+  });
+
+  test("settings that cannot be read are not «never set»: the env cannot turn the removal on", () => {
+    updateAppSettings({ worktreeGcMode: "list" });
+    getDatabase().run("ALTER TABLE app_settings RENAME TO app_settings_away");
+    try {
+      expect(resolveWorktreeGcMode(undefined, { TOPICS_WORKTREE_GC_MODE: "remove" })).toBe("list");
+    } finally {
+      getDatabase().run("ALTER TABLE app_settings_away RENAME TO app_settings");
+    }
   });
 
   test("a root written by hand that is relative, empty or in /tmp is ignored", () => {

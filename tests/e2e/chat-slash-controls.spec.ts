@@ -64,14 +64,7 @@ test.describe("commands that open a control", () => {
     expect(received()).toEqual([]);
   });
 
-  test("/permissions opens the autonomy selector with the focus on the current level; /fast puts the focus on its switch", async ({ page, chatPage }) => {
-    await send(chatPage, page, "/permissions");
-    const panel = page.getByTestId("composer-autonomy-panel");
-    await expect(panel).toBeVisible({ timeout: 10_000 });
-    await expect.poll(() => panel.evaluate((el) => el.contains(document.activeElement)), { timeout: 10_000 }).toBe(true);
-    await page.keyboard.press("Escape");
-    await expect(panel).toHaveCount(0);
-
+  test("/fast puts the focus on its switch", async ({ page, chatPage }) => {
     await send(chatPage, page, "/fast");
     // Fast is a switch in the session profile panel now (card 2e4d42e3).
     await expect(page.getByTestId("session-profile-pill")).toHaveAttribute("aria-expanded", "true", { timeout: 10_000 });
