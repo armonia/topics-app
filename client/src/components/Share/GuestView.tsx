@@ -1,3 +1,4 @@
+import '../../lib/i18n-settings-words';
 import { useCallback, useEffect, useState } from 'react';
 import { useT } from '../../hooks/useT';
 import { useWebSocket } from '../../hooks/useWebSocket';
