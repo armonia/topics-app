@@ -333,7 +333,7 @@ export function BoardSettingsPanel({ projectId, settings: s, dispatchOn, models,
         </div>
         <DelegatedSightOkList projectId={projectId} />
         <ReviewChecksField projectId={projectId} checks={s.reviewChecks} onSave={(reviewChecks) => patch({ reviewChecks })} />
-        <KickoffRulesField value={s.kickoffRules ?? ''} onSave={(kickoffRules) => patch({ kickoffRules })} />
+        <KickoffRulesField projectId={projectId} value={s.kickoffRules ?? ''} onSave={(kickoffRules) => patch({ kickoffRules })} />
         <DeployCommandField
           value={s.deployCommand}
           suggestion={(s as { deployCommandSuggestion?: string | null }).deployCommandSuggestion ?? null}
@@ -350,14 +350,14 @@ export function BoardSettingsPanel({ projectId, settings: s, dispatchOn, models,
  * The working rules of this board, carried into the kickoff of every agent it
  * starts. Free text, one rule per line; saved on blur like the checks above.
  */
-function KickoffRulesField({ value, onSave }: { value: string; onSave: (v: string) => void }) {
+function KickoffRulesField({ projectId, value, onSave }: { projectId: string; value: string; onSave: (v: string) => Promise<boolean> }) {
   const tr = useT();
-  const [draft, setDraft] = useState<string | null>(null);
-  const text = draft ?? value;
+  const [text, setText, clearText] = useTextDraft(`board:${projectId}:kickoff-rules`, value);
+  const dirty = text !== value;
   const commit = () => {
-    if (draft === null) return;
-    setDraft(null);
-    if (draft.trim() !== value.trim()) onSave(draft.trim());
+    if (!dirty) return;
+    if (text.trim() === value.trim()) { clearText(); return; }
+    void onSave(text.trim()).then((ok) => { if (ok) clearText(text); });
   };
   return (
     <div className="space-y-1" title={tr('board.settings.kickoffRulesTitle')}>
@@ -367,11 +367,11 @@ function KickoffRulesField({ value, onSave }: { value: string; onSave: (v: strin
         filled
         value={text}
         maxLength={8000}
-        onChange={setDraft}
+        onChange={setText}
         onBlur={commit}
         rows={Math.min(8, Math.max(2, text.split('\n').length))}
       />
-      {draft !== null && <p className="text-mini text-app-text-muted">{tr('board.settings.saveOnBlur')}</p>}
+      {dirty && <p className="text-mini text-app-text-muted">{tr('board.settings.saveOnBlur')}</p>}
     </div>
   );
 }
