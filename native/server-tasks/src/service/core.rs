@@ -133,7 +133,8 @@ pub(crate) fn has_column(db: &Connection, table: &str, column: &str) -> bool {
 
 /// Empty when there is no such table.
 pub(crate) fn columns(db: &Connection, table: &str) -> Vec<String> {
-    rows(db, &format!("PRAGMA table_info({table})"), &[]).map(|r| r.iter().filter_map(|r| text(r, "name")).collect()).unwrap_or_default()
+    // Not `PRAGMA table_info`: the authorizer of `Db::write` refuses a pragma that takes an argument.
+    db.prepare(&format!("SELECT * FROM {table} LIMIT 0")).map(|s| s.column_names().iter().map(|n| n.to_string()).collect()).unwrap_or_default()
 }
 
 /// `new Date(at).getTime()` of an ISO instant.
