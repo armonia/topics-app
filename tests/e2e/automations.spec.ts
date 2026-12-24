@@ -391,6 +391,11 @@ test.describe("automations", () => {
       // the list's bell, never the automations' own count.
       const bell = page.getByTestId("agents-phone-bell");
       await expect(bell).toBeVisible();
+      // The number stays inside the bell's button: above it, the window's edge cut it.
+      const chip = (await page.getByTestId("agents-phone-bell-count").boundingBox())!;
+      const button = (await bell.boundingBox())!;
+      expect(chip.y).toBeGreaterThanOrEqual(button.y);
+      expect(chip.x + chip.width).toBeLessThanOrEqual(button.x + button.width + 0.5);
       const bellName = await bell.getAttribute("aria-label");
       expect(bellName).not.toBeNull();
       const listBell = page.getByTestId("inbox-button");

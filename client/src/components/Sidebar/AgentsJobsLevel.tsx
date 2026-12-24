@@ -39,7 +39,7 @@ import { useSharedNow } from '../../state/useSharedNow';
 import { ChildWorkMeter } from '../Board/ChildWorkMeter';
 import { openAutomation, openAutomationsCalendar } from '../../state/automationTarget';
 import { peekAgentsJobsFilter, takeAgentsJobsFilter } from '../../lib/agentsJobsLink';
-import { formatCurrency } from '../../lib/hubUsage';
+import { useQuotaShare } from '../../state/quotaRate';
 import { JobProjectIcon } from './JobProjectIcon';
 import { jobRowTitle, openJobRow } from './jobRowWords';
 import { useAgentsJobsView } from '../../state/agentsJobsView';
@@ -134,15 +134,15 @@ function pct(n: number, locale: string): string {
 }
 
 /** Tokens and share of the week, the cost of a row: the same words for every source. */
-function spend(tr: Tr, row: JobRow, locale: string, rate: number): string[] {
+function spend(tr: Tr, row: JobRow, locale: string, quotaOf: (usd: number) => string): string[] {
   const parts: string[] = [];
   if (row.tokens) parts.push(tr('agentsJobs.meta.tokens', { n: shortTokens(row.tokens, locale) }));
   if (row.weekPct) parts.push(tr('agentsJobs.meta.week', { n: pct(row.weekPct, locale) }));
-  if (row.costUsd && row.tone !== 'live') parts.push(tr('agentsJobs.meta.cost', { eur: formatCurrency(row.costUsd, rate, locale) }));
+  if (row.costUsd && row.tone !== 'live') parts.push(tr('agentsJobs.meta.cost', { share: quotaOf(row.costUsd) }));
   return parts;
 }
 
-function metaOf(tr: Tr, row: JobRow, locale: string, now: number, rate: number): string {
+function metaOf(tr: Tr, row: JobRow, locale: string, now: number, quotaOf: (usd: number) => string): string {
   const parts: string[] = [];
   if (row.source === 'topic' || row.source === 'terminal') {
     parts.push(tr(row.source === 'topic' ? 'agentsJobs.src.topic' : 'agentsJobs.src.terminal'));
@@ -154,7 +154,7 @@ function metaOf(tr: Tr, row: JobRow, locale: string, now: number, rate: number):
     if (row.model) parts.push(row.model);
     if (row.project && row.title) parts.push(row.project);
     if (row.onCommand) parts.push(tr('agentsJobs.meta.onCommand'));
-    parts.push(...spend(tr, row, locale, rate));
+    parts.push(...spend(tr, row, locale, quotaOf));
   } else if (row.source === 'proxy') {
     parts.push(tr('agentsJobs.src.proxy'));
     if (row.account) parts.push(row.account);
@@ -163,7 +163,7 @@ function metaOf(tr: Tr, row: JobRow, locale: string, now: number, rate: number):
     if (row.idleSince) parts.push(tr('agentsJobs.meta.idle', { t: elapsed(tr, now - row.idleSince) }));
     else if (row.activity) parts.push(row.activity.file ? tr(`agentsJobs.act.${row.activity.verb}.file`, { file: row.activity.file }) : tr(`agentsJobs.act.${row.activity.verb}`));
     if (row.requests) parts.push(row.requests === 1 ? tr('agentsJobs.meta.requestsOne') : tr('agentsJobs.meta.requests', { n: row.requests }));
-    parts.push(...spend(tr, row, locale, rate));
+    parts.push(...spend(tr, row, locale, quotaOf));
     if (row.tone === 'ok' && row.durationMs) parts.push(elapsed(tr, row.durationMs));
   } else if (row.source === 'queue') {
     // A job still in line has no executor yet: it is the hub's, and says so.
@@ -195,7 +195,7 @@ function metaOf(tr: Tr, row: JobRow, locale: string, now: number, rate: number):
       parts.push(row.steps.length === 1 ? tr('agentsJobs.meta.phasesOne') : tr('agentsJobs.meta.phases', { n: row.steps.length }));
     }
     if (row.agents) parts.push(row.agents === 1 ? tr('agentsJobs.meta.agentsOne') : tr('agentsJobs.meta.agents', { n: row.agents }));
-    parts.push(...spend(tr, row, locale, rate));
+    parts.push(...spend(tr, row, locale, quotaOf));
     if (row.tone !== 'live' && row.tone !== 'you' && row.durationMs) parts.push(elapsed(tr, row.durationMs));
   }
   return parts.join(' · ');
@@ -238,6 +238,7 @@ export interface AgentsJobsLevelProps {
 
 export function AgentsJobsLevel({ onNavigate }: AgentsJobsLevelProps) {
   const tr = useT();
+  const quotaOf = useQuotaShare();
   const locale = useLocale();
   const { isMobile } = useMobile();
   const now = useSharedNow();
@@ -365,7 +366,7 @@ export function AgentsJobsLevel({ onNavigate }: AgentsJobsLevelProps) {
                 row={row}
                 tr={tr}
                 isMobile={isMobile}
-                meta={metaOf(tr, row, locale, now, hub.rate)}
+                meta={metaOf(tr, row, locale, now, quotaOf)}
                 right={rightOf(tr, row, clock, now)}
                 onAutomation={row.automationKey ? () => { onNavigate?.(); openAutomation(row.automationKey!); } : undefined}
                 timelineOpen={timelineOpen === row.key}

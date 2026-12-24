@@ -2602,6 +2602,7 @@ export function MessageList({
         bottomInset={inputAreaHeight}
         sessionKey={topic.sessionKey}
         topicId={topic.id}
+        provider={topic.provider}
         onMessage={onMessage}
       />
       {/* Scrolled up during a turn, the live dock sits on the bottom edge: the button goes above it. */}

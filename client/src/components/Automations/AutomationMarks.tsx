@@ -7,29 +7,27 @@
 import { FileStack, MessageCircle, Sparkles, Terminal } from 'lucide-react';
 import { ClaudeIcon } from '../Shared/ClaudeIcon';
 import { CodexIcon } from '../Shared/CodexIcon';
-import { serverHttpBase } from '../../lib/shell/net';
+import { useHubIcon } from '../../state/hubIcons';
 import type { AutomationRow, FlowNode } from '../../lib/automations';
 
 /** The hub's icon path (`/api/project-icon?name=`) through the Topics bridge (`/api/hub/…`). */
 function bridged(icon: string): string | null {
-  return icon.startsWith('/api/') ? `${serverHttpBase()}/api/hub/${icon.slice('/api/'.length)}` : null;
+  return icon.startsWith('/api/') ? `/api/hub/${icon.slice('/api/'.length)}` : null;
 }
 
 export function ProjectMark({ project }: { project: AutomationRow['project'] }) {
-  const src = project?.icon ? bridged(project.icon) : null;
+  const src = useHubIcon(project?.icon ? bridged(project.icon) : null);
   if (!project || !src) return null;
   return (
     <img
       src={src}
       alt=""
       title={project.name}
-      loading="lazy"
       width={14}
       height={14}
       className="h-3.5 w-3.5 flex-none rounded-[3px] object-contain"
       data-testid="automation-project"
       data-project={project.name}
-      onError={(e) => { e.currentTarget.style.display = 'none'; }}
     />
   );
 }
