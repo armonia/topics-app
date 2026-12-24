@@ -43,12 +43,38 @@ pub fn clamp_wait_timeout(raw: &Value) -> u64 {
     (n.floor().max(1_000.0) as u64).min(WAIT_MAX_TIMEOUT_MS)
 }
 
+/// The common syntax errors in the words Bun's engine writes them.
+fn bun_words(pattern: &str, error: &str) -> String {
+    let unmatched_close = || {
+        let mut open = 0i32;
+        let mut chars = pattern.chars();
+        while let Some(c) = chars.next() {
+            match c {
+                '\\' => drop(chars.next()),
+                '(' => open += 1,
+                ')' if open == 0 => return true,
+                ')' => open -= 1,
+                _ => {}
+            }
+        }
+        false
+    };
+    match error {
+        "Unbalanced parenthesis" if unmatched_close() => "unmatched parentheses".into(),
+        "Unbalanced parenthesis" => "missing )".into(),
+        "Unbalanced bracket" => "missing terminating ] for character class".into(),
+        "Invalid atom character" if pattern.contains(['*', '+', '?']) => "nothing to repeat".into(),
+        "Incomplete escape" if pattern.ends_with('\\') => "\\ at end of pattern".into(),
+        other => other.to_string(),
+    }
+}
+
 /// `compileUntil`: the pattern is JavaScript's, written by a model.
 pub fn compile_until(pattern: &Value) -> Result<Option<regress::Regex>, String> {
     let Some(pattern) = pattern.as_str().filter(|p| !p.is_empty()) else { return Ok(None) };
     regress::Regex::with_flags(pattern, "i")
         .map(Some)
-        .map_err(|e| format!("until: not a valid regular expression (Invalid regular expression: {e})"))
+        .map_err(|e| format!("until: not a valid regular expression (Invalid regular expression: {})", bun_words(pattern, &e.to_string())))
 }
 
 #[derive(Debug, Clone, Default)]
