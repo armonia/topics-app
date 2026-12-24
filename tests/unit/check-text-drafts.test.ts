@@ -37,6 +37,14 @@ export function Other() {
     expect(findings(scanSource('probe.tsx', twin), {}).bare.map((f) => f.line)).toEqual([3]);
   });
 
+  test('one declared reason does not cover a second field with the same value', () => {
+    const two = `${BARE}
+${BARE.replace('Probe', 'Other')}`;
+    const fields = scanSource('probe.tsx', two);
+    expect(findings(fields, { 'probe.tsx': { note: 'why' } }).bare).toHaveLength(2);
+    expect(findings(fields, { 'probe.tsx': { note: { reason: 'why', count: 2 } } }).bare).toEqual([]);
+  });
+
   test('a field that is read only for a while still needs a draft', () => {
     const later = BARE.replace('<textarea ', '<textarea readOnly={!loaded} ');
     expect(findings(scanSource('probe.tsx', later), {}).bare).toHaveLength(1);

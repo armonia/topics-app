@@ -133,11 +133,19 @@ export function scanFrom(entry: string, root = ROOT): Field[] {
   return fields;
 }
 
-export type Exceptions = Record<string, Record<string, string>>;
+/** A reason covers one field; several with the same value in a file state their count. */
+export type Exceptions = Record<string, Record<string, string | { reason: string; count: number }>>;
 
 export function findings(fields: Field[], exceptions: Exceptions): { bare: Field[]; stale: string[] } {
   const open = fields.filter((f) => !f.drafted);
-  const bare = open.filter((f) => !exceptions[f.file]?.[f.field]);
+  const seen = new Map<string, number>();
+  for (const f of open) seen.set(`${f.file}  ${f.field}`, (seen.get(`${f.file}  ${f.field}`) ?? 0) + 1);
+  // More fields than declared: all of them are named, no telling which is the new one.
+  const bare = open.filter((f) => {
+    const entry = exceptions[f.file]?.[f.field];
+    const declared = !entry ? 0 : typeof entry === 'string' ? 1 : entry.count;
+    return seen.get(`${f.file}  ${f.field}`)! > declared;
+  });
   const used = new Set(open.map((f) => `${f.file}  ${f.field}`));
   const stale = Object.entries(exceptions)
     .flatMap(([file, entries]) => Object.keys(entries).map((field) => `${file}  ${field}`))

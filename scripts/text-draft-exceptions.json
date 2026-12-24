@@ -25,7 +25,7 @@
     "text": "kept by askDraft (components/Chat/askDraft.ts) until the request is answered"
   },
   "client/src/ui/primitives/Field.tsx": {
-    "value": "primitive: the caller owns the state and is checked where it uses it",
+    "value": { "reason": "primitive: the caller owns the state and is checked where it uses it", "count": 2 },
     "query": "primitive: the caller owns the state and is checked where it uses it"
   },
   "client/src/components/Chat/ChatInput.tsx": {
@@ -79,7 +79,7 @@
     "draft.cwd": "path or address, not a sentence"
   },
   "client/src/components/Settings/IdentitySection.tsx": {
-    "bozzaNome": "name or email address, not a sentence",
+    "bozzaNome": { "reason": "name or email address, not a sentence", "count": 2 },
     "bozzaEmail": "name or email address, not a sentence",
     "nuovo.nome": "name or email address, not a sentence",
     "nuovo.email": "name or email address, not a sentence",

@@ -22,7 +22,7 @@ The system SHALL save on every change the text of each field where a person writ
 
 ### Requirement: TDRAFT-02 - A new free-text field without a draft fails the checks
 
-The system SHALL fail `check:text-drafts` on a field mounted by the app that keeps no draft and is not listed, with its reason, in `scripts/text-draft-exceptions.json`, and on an exception that no longer matches a field.
+The system SHALL fail `check:text-drafts` on a field mounted by the app that keeps no draft and is not listed, with its reason, in `scripts/text-draft-exceptions.json`, and on an exception that no longer matches a field. A listed reason SHALL cover one field: more fields with the same value in a file fail unless the entry states their count.
 
 #### Scenario: A bare field
 
