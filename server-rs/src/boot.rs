@@ -275,6 +275,17 @@ pub async fn run(mut config: Config) -> Result<(), Error> {
         }
     }
 
+    // Who really answers on our port: a more specific IPv4 bind of another
+    // program takes the connections without any bind failing. Said, never killed.
+    tokio::spawn(async move {
+        use topics_server_mcp::squatter::{probe_port, verdict_message, RealProbeDeps};
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        let outcome = probe_port(port, &RealProbeDeps { own_pid: std::process::id().into() }).await;
+        if let Some(message) = verdict_message(port, &outcome) {
+            eprintln!("{message}");
+        }
+    });
+
     let _ = stop.subscribe().wait_for(|asked| *asked).await;
     shutdown(&solo_app, doors, &home).await;
     std::process::exit(0);
