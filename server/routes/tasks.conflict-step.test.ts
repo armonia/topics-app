@@ -6,12 +6,14 @@
  * mechanical cure of the migrations list; the pull request of a redone base.
  */
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
 import { createTasksRouter } from "./tasks";
 import { freshDb, makeCtx } from "./tasks-test-support";
+import { branch, card, commit, dropRepos, git, moveMain, repo } from "./conflict-repo-test-support";
+import { resolveDeliveryBranch } from "../services/delivery-branch-ref";
+import { redoneBranch } from "../services/conflict-step";
 import { createTaskService } from "../services/tasks";
 import { createTaskAutoMerge } from "../services/task-automerge";
 import { deliveryPointer } from "../services/own-commits";
@@ -22,56 +24,6 @@ import type { GithubPort } from "../services/ci-evidence";
 import { decide } from "../services/reconciler/decide";
 import { known, type CardFacts } from "../services/reconciler/types";
 import { scheduledReviewCmd } from "../services/auto-land";
-
-const root = mkdtempSync(join(tmpdir(), "conflict-step-"));
-afterAll(() => { rmSync(root, { recursive: true, force: true }); });
-
-function git(cwd: string, ...args: string[]): string {
-  const r = Bun.spawnSync(["git", "-C", cwd, ...args], { stdout: "pipe", stderr: "pipe", env: gitEnv() });
-  if (r.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr.toString()}`);
-  return r.stdout.toString().trim();
-}
-function commit(dir: string, file: string, text: string, message = file): string {
-  mkdirSync(dirname(join(dir, file)), { recursive: true });
-  writeFileSync(join(dir, file), text);
-  git(dir, "add", file);
-  git(dir, "commit", "-q", "-m", message);
-  return git(dir, "rev-parse", "HEAD");
-}
-let serial = 0;
-function repo(files: Record<string, string>): string {
-  const remote = join(root, `o${++serial}.git`);
-  git(root, "init", "-q", "--bare", "-b", "main", remote);
-  const dir = join(root, `w${serial}`);
-  git(root, "clone", "-q", remote, dir);
-  git(dir, "config", "user.name", "t");
-  git(dir, "config", "user.email", "t@example.com");
-  git(dir, "checkout", "-q", "-B", "main");
-  for (const [f, text] of Object.entries(files)) commit(dir, f, text);
-  git(dir, "push", "-q", "origin", "main");
-  return dir;
-}
-/** A branch off main with one change, published; main stays checked out. */
-function branch(dir: string, name: string, file: string, text: string, from = "main"): string {
-  git(dir, "checkout", "-q", "-b", name, from);
-  const sha = commit(dir, file, text);
-  git(dir, "push", "-q", "origin", name);
-  git(dir, "checkout", "-q", "main");
-  return sha;
-}
-function moveMain(dir: string, file: string, text: string, message = file): string {
-  const sha = commit(dir, file, text, message);
-  git(dir, "push", "-q", "origin", "main");
-  return sha;
-}
-
-/** A card in review carrying `branchName` at `sha`. */
-function card(db: ReturnType<typeof freshDb>, text: string, branchName: string, sha: string) {
-  const svc = createTaskService(db);
-  const t = svc.create({ projectId: "pX", text });
-  db.prepare("UPDATE tasks SET status='review', delivery_branch=?, delivery_commit=? WHERE id = ?").run(branchName, sha, t.id);
-  return t.id;
-}
 
 function step(db: ReturnType<typeof freshDb>, dir: string, extra: Partial<Parameters<typeof createConflictStep>[0]> = {}) {
   const svc = createTaskService(db);
@@ -96,6 +48,8 @@ function step(db: ReturnType<typeof freshDb>, dir: string, extra: Partial<Parame
 }
 
 const thread = (db: ReturnType<typeof freshDb>, id: string) => createTaskService(db).get(id)!.comments.map((c) => c.content);
+
+afterAll(dropRepos);
 
 describe("two cards on the same file", () => {
   test("the second goes back to its author with the files and the card, and reaches main with no person", async () => {
@@ -151,8 +105,22 @@ describe("two cards on the same file", () => {
     git(dir, "push", "-q", "-u", "origin", "topics/b-r2");
     const redone = git(dir, "rev-parse", "HEAD");
     git(dir, "switch", "-q", "main");
-    svc.recordDelivery({ taskId: idB, branch: "topics/b-r2", commit: redone, stat: null });
-    db.prepare("UPDATE tasks SET status='review' WHERE id = ?").run(idB);
+    // Back in review the board puts the old name on the card again (`prior_branch`), and there is no live
+    // folder to read: the real read finds the branch the step ordered.
+    db.prepare("UPDATE tasks SET status='review', delivery_branch=prior_branch WHERE id = ?").run(idB);
+    expect(svc.get(idB)!.task.deliveryBranch).toBe("topics/b");
+    const ref = await resolveDeliveryBranch({
+      worktreeOfTask: () => null,
+      storeRepoPath: () => null,
+      recordedDelivery: (id) => ({ projectId: "pX", deliveryBranch: svc.get(id)!.task.deliveryBranch ?? null }),
+      boardRepoPath: () => dir,
+      branchExists: async (path, name) => Bun.spawnSync(["git", "-C", path, "rev-parse", "--verify", "--quiet", `refs/heads/${name}`], { env: gitEnv() }).exitCode === 0,
+      redoneAs: (id, from) => redoneBranch(db, id, from),
+    }, idB);
+    expect(ref?.branch).toBe("topics/b-r2");
+    const pointer = await deliveryPointer(ref!.repoPath, ref!.branch, { mainRef: "origin/main" });
+    svc.recordDelivery({ taskId: idB, branch: ref!.branch, commit: pointer!.commit, stat: null });
+    expect(svc.get(idB)!.task.deliveryCommit).toBe(redone);
     const row = (name: string, cmd: string) => ({ name, cmd, ok: true, code: 0, ms: 1, timedOut: false, tail: "" });
     svc.recordChecks({ taskId: idB, state: "pass", commit: redone, runs: [row("ok", "true")] });
     // The content changed: the bar alone is not enough, a review of THIS commit is needed.

@@ -17,6 +17,8 @@ export interface LandConflictDeps {
   opts: TasksRouterOpts | undefined;
   capture(taskId: string): Promise<boolean>;
   turnIsLive(task: Task): boolean;
+  /** The card's runs happen on another machine. */
+  onNode(task: Task): boolean;
   broadcast: TasksCore["broadcastToAll"];
   /** Sends a card in review back to its agent with these words; false = the board kept it. */
   bounce(projectId: string, taskId: string, message: string): boolean;
@@ -32,6 +34,7 @@ export function createLandConflicts(deps: LandConflictDeps) {
     capture: deps.capture,
     regenerate: (cwd) => runRepoScript(cwd, ["scripts/gen-migrations-manifest.ts"]),
     switchBranch: opts?.switchTaskBranch,
+    onNode: deps.onNode,
     github: opts?.conflictGithub,
     changed: (taskId) => {
       const fresh = svc.get(taskId)?.task;
@@ -83,8 +86,10 @@ export function createLandConflicts(deps: LandConflictDeps) {
     const conflictOwner = cardOwners(db, taskId, svc.getBoardSettings(projectId).dispatchAutoMerge).conflict;
     const personsTurn = conflictOwner === "person" || svc.agentBarred(taskId);
     // The conflict step first: it cures a generated list itself, names the cards and counts the rounds.
-    const inReview = svc.get(taskId, { projectId })?.task.status === "review";
-    const plan: ConflictPlan | null = !inReview || nowClosedByHuman || personsTurn ? null
+    // A merge can start from `done` too: a card the machine closed gets the same step.
+    const status = svc.get(taskId, { projectId })?.task.status;
+    const reachable = status === "review" || status === "done";
+    const plan: ConflictPlan | null = !reachable || nowClosedByHuman || personsTurn ? null
       : await step.plan(taskId, { files, force: true }).catch((err: unknown) => ({ kind: "wait" as const, why: String(err) }));
     if (!nowClosedByHuman && personsTurn) {
       markConflictForPerson(db, taskId, toMerge);
@@ -96,7 +101,12 @@ export function createLandConflicts(deps: LandConflictDeps) {
           ? `Il ramo era indietro di ${rc.behind} commit su main e riportare main dentro il ramo ha fatto conflitto su ${files.length} file: ${fileNames}. Non ho landato niente. La card resta chiusa (l'ha chiusa una persona): landa a mano dal branch, o riapri tu stesso la card se va rifatta.`
           : `${prConflictLine}La card resta chiusa (l'ha chiusa una persona): landa a mano dal branch, o riapri tu stesso la card se va rifatta.`,
       });
-    } else if (plan?.kind !== "refreshed" && plan?.kind !== "exhausted") {
+    } else if (plan?.kind === "refreshed" || plan?.kind === "exhausted") {
+      // Not merged: the card waits in review, to be landed again or taken by a person.
+      if (status === "done") {
+        svc.update({ taskId, actor: "human", by: "system", projectId, patch: { status: "review" }, statusReason: "il land ha fatto conflitto con main" });
+      }
+    } else {
       if (conflictOwner === "ai_ask") markConflictResolvedByAi(db, taskId);
       const sentBack = svc.update({
         taskId, actor: "human", by: "system", projectId,

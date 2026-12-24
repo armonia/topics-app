@@ -85,6 +85,8 @@ export type Refresh =
   | { kind: "nothing" }
   /** The merge needs somebody who knows the code. */
   | { kind: "needs_author"; files: string[] }
+  /** The local branch cannot follow: nothing was published, and only its author can sort it out. */
+  | { kind: "blocked"; why: string }
   | { kind: "failed"; why: string };
 
 /**
@@ -123,6 +125,8 @@ export async function refreshBase(
     }
     const head = (await git(dir, ["rev-parse", "HEAD"])).stdout.trim();
     if (!head || head === before) return { kind: "nothing" };
+    // Asked before publishing: a push the local branch cannot follow would leave every later round failing.
+    if (!await canMoveBranch(git, repo, branch, commit, head)) return { kind: "blocked", why: `the local branch ${branch} cannot be moved` };
     if ((await git(repo, ["remote", "get-url", "origin"])).code === 0) {
       const push = await git(repo, ["push", "origin", `${head}:refs/heads/${branch}`], SPAWN_TIMEOUT.long);
       if (push.code !== 0) return { kind: "failed", why: `git push: ${(push.stderr ?? "").trim().slice(-200)}` };
@@ -132,14 +136,30 @@ export async function refreshBase(
   } finally { await drop(); }
 }
 
+/** The local branch, where it is and the checkout that holds it, if any. */
+async function localBranch(git: Git, repo: string, branch: string): Promise<{ ref: string; at: string; checkout: string | null }> {
+  const ref = `refs/heads/${branch}`;
+  const at = (await git(repo, ["rev-parse", "--verify", "--quiet", ref])).stdout.trim();
+  const trees = (await git(repo, ["worktree", "list", "--porcelain"])).stdout.split("\n\n");
+  const checkout = trees.find((w) => w.split("\n").includes(`branch ${ref}`))?.split("\n")[0]?.replace(/^worktree /, "") ?? null;
+  return { ref, at, checkout };
+}
+
+/** Would `moveBranch` succeed? Read only: a dry run tells whether a checkout would lose files. */
+async function canMoveBranch(git: Git, repo: string, branch: string, from: string, to: string): Promise<boolean> {
+  const { at, checkout } = await localBranch(git, repo, branch);
+  if (!at) return true;
+  if (at !== from) return false;
+  if (!checkout) return true;
+  await git(checkout, ["update-index", "-q", "--refresh"]);
+  return (await git(checkout, ["read-tree", "-m", "-u", "--dry-run", from, to], SPAWN_TIMEOUT.write)).code === 0;
+}
+
 /** Fast-forwards the local branch; a checkout of it is moved along, and refuses when its files would be lost. */
 async function moveBranch(git: Git, repo: string, branch: string, from: string, to: string): Promise<boolean> {
-  const local = `refs/heads/${branch}`;
-  const at = (await git(repo, ["rev-parse", "--verify", "--quiet", local])).stdout.trim();
-  if (!at) return (await git(repo, ["update-ref", local, to])).code === 0;
+  const { ref, at, checkout } = await localBranch(git, repo, branch);
+  if (!at) return (await git(repo, ["update-ref", ref, to])).code === 0;
   if (at !== from) return false;
-  const trees = (await git(repo, ["worktree", "list", "--porcelain"])).stdout.split("\n\n");
-  const checkout = trees.find((w) => w.split("\n").includes(`branch ${local}`))?.split("\n")[0]?.replace(/^worktree /, "");
   if (checkout) return (await git(checkout, ["merge", "--ff-only", "--quiet", to], SPAWN_TIMEOUT.write)).code === 0;
-  return (await git(repo, ["update-ref", local, to, from])).code === 0;
+  return (await git(repo, ["update-ref", ref, to, from])).code === 0;
 }

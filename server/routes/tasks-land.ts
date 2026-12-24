@@ -1,6 +1,7 @@
 /**
  * Landing a task on main: the queue, the auto lander, the land itself, deploy and publish.
  */
+import { isNodeCard } from "../lib/node-card";
 import { cardOwners, deliveryWaitsOnPerson, isHeld, landOwners, markConflictForPerson, markPersonLook, reviewChosenOnCard } from "../services/step-owners";
 import { branchHead, syncBranchHead } from "../services/branch-head";
 import { sameCommitPrefix } from "../../shared/step-owners";
@@ -68,7 +69,7 @@ export interface LandRunOpts {
 }
 
 export function createTasksLand(core: TasksCore, late: TasksLate) {
-  const { opts, svc, attempts, db, broadcastToAll, dispatcher } = core;
+  const { ctx, opts, svc, attempts, db, broadcastToAll, dispatcher } = core;
   const { runningAttempts, cardTurnIsLive, closeOrphanAttempts } = createAttemptLiveness(core);
   const reapAfterLand: TasksLate["reapAfterLand"] = (...args) => late.reapAfterLand(...args);
   const sweepRemoteDelivery: TasksLate["sweepRemoteDelivery"] = (...args) => late.sweepRemoteDelivery(...args);
@@ -347,6 +348,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
 
   const { conflictStep, returnConflict, landConflict } = createLandConflicts({
     db, svc, opts, capture: capturaConsegna, turnIsLive: cardTurnIsLive, broadcast: broadcastToAll,
+    onNode: (task) => isNodeCard(ctx.machineStore, task),
     bounce: (projectId, taskId, message) => ciPhase.bounceWithReason(projectId, taskId, message),
     sendBack: sendBackAfterLand,
   });
@@ -660,7 +662,10 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
       if (isHeld(db, t.id)) continue;
       if (!cardTurnIsLive(t) && await rereadPersonsBranch(t).catch(() => false)) continue;
       // A new delivery: the earlier yes and the pull request are settled before anything lands it.
-      if (!cardTurnIsLive(t) && !svc.agentBarred(t.id) && !deliveryWaitsOnPerson(db, t.id, t.deliveryCommit ?? "") && await conflictStep.settle(t.id).catch(() => false)) continue;
+      // With the merge switch off («no») nothing lands, and a conflict is still the AI's: its redelivery is settled too.
+      const settles = !cardTurnIsLive(t) && !svc.agentBarred(t.id)
+        && (!deliveryWaitsOnPerson(db, t.id, t.deliveryCommit ?? "") || (t.autoMergeIntent === "no" && cardOwners(db, t.id, false).conflict !== "person"));
+      if (settles && await conflictStep.settle(t.id).catch(() => false)) continue;
       // A card the bounce cap handed to a person is left alone: no bounce, no pass, no land, unless a person asked to land it since.
       // Read from the row: the list carries a preview of the description.
       if (t.landIntent !== "human" && isHeldByBounceCap((db.query("SELECT description FROM tasks WHERE id = ?").get(t.id) as { description?: string | null } | null)?.description)) continue;

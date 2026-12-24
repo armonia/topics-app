@@ -25,7 +25,7 @@ export interface GateCard {
 }
 
 /**
- * The message for the agent when `branch` does not merge into origin's main, or null. With a card the round
+ * THE NODE DOOR: the message for the run when `branch` does not merge into origin's main, or null. With a card the round
  * is counted like at the other doors; at the cap the delivery enters review, where the step stops the card.
  */
 export async function conflictRefusalForBranch(repoPath: string, branch: string, card?: GateCard, git: Git = defaultGit): Promise<string | null> {
@@ -40,12 +40,10 @@ export async function conflictRefusalForBranch(repoPath: string, branch: string,
   const who = await changedBy(git, repoPath, "origin/main", commit, files, (sha) => card
     ? card.db.query("SELECT id, text AS title FROM tasks WHERE delivery_commit = ? LIMIT 1").get(sha) as { id: string; title: string } | null
     : null);
-  if (!card) return conflictInstructions({ files, who, newBranch: null, switched: false });
-  const round = conflictRounds(card.db, card.taskId, card.svc.get(card.taskId)?.comments ?? []);
-  if (round >= MAX_CONFLICT_ROUNDS) return null;
+  const message = conflictInstructions({ files, who, newBranch: null, switched: false, node: true });
+  if (!card) return message;
+  if (conflictRounds(card.db, card.taskId, card.svc.get(card.taskId)?.comments ?? []) >= MAX_CONFLICT_ROUNDS) return null;
   recordConflictRound(card.db, card.taskId, commit);
   if (card.askAfter) markConflictResolvedByAi(card.db, card.taskId);
-  // The node's branch is on origin: redoing the base goes on a new one.
-  const stem = branch.replace(/^origin\//, "").replace(/-r\d+$/, "");
-  return conflictInstructions({ files, who, newBranch: `${stem}-r${round + 2}`, switched: false });
+  return message;
 }

@@ -8,13 +8,14 @@
  *  - after `MAX_CONFLICT_ROUNDS` the card stops with the reason and is a person's;
  *  - on redelivery an earlier yes holds only when the work is the same, and the
  *    card's pull request is put on the delivered commit.
- * The rounds live in `card_step_log`, so a restart loses none.
+ * The rounds and the branch names it orders live in `card_step_log`, so a restart loses none.
  */
 import type { Database } from "bun:sqlite";
 import { githubPort, type GithubPort } from "./ci-evidence";
+import { SPAWN_TIMEOUT } from "../lib/bounded-spawn";
 import { changedBy, defaultGit, mainRefOf, probeMerge, refreshBase, sameWork, type ChangedBy, type Git, MIGRATIONS_MANIFEST } from "./conflict-git";
 import { isPersonWord } from "./red-bounce";
-import { markConflictForPerson, reviewOkCommit, setReviewOk } from "./step-owners";
+import { hasStepOwnerTables, markConflictForPerson, reviewOkCommit, setReviewOk } from "./step-owners";
 import { sameCommit } from "./reconciler/decide";
 import type { Task, TaskService } from "./tasks";
 
@@ -30,6 +31,8 @@ export interface ConflictStepDeps {
   regenerate(cwd: string): Promise<{ code: number }>;
   /** The card's live local worktree, moved to a branch of this name; false = it has none. */
   switchBranch?(taskId: string, branch: string): Promise<boolean>;
+  /** The card's runs happen on another machine, each born on a branch of its own. */
+  onNode?(task: Task): boolean;
   git?: Git;
   github?: () => GithubPort;
   changed(taskId: string): void;
@@ -73,6 +76,36 @@ export function stuckConflictCommit(db: Database, cardId: string): string | null
   return rows(db, cardId, "conflict_exhausted").at(-1)?.quote ?? null;
 }
 
+/** The branch this card's work moved to from `from`, as the step ordered it (`owner` = from, `quote` = to). */
+export function redoneBranch(db: Database, cardId: string, from: string): string {
+  if (!hasStepOwnerTables(db)) return from;
+  const orders = rows(db, cardId, "conflict_branch");
+  const seen = new Set([from]);
+  let name = from;
+  for (;;) {
+    const next = orders.filter((o) => o.owner === name).at(-1)?.quote;
+    if (!next || seen.has(next)) return name;
+    seen.add(next);
+    name = next;
+  }
+}
+
+const orderBranch = (db: Database, cardId: string, from: string, to: string) => write(db, cardId, "conflict_branch", to, from);
+
+/** Drops the branches left behind by a redone base: their tip is a delivery sent back for its conflict. */
+export async function withoutRedoneBranches<T extends { branch: string }>(
+  db: Database, cardId: string, worktree: string, stray: readonly T[], git: Git = defaultGit,
+): Promise<T[]> {
+  if (!hasStepOwnerTables(db)) return [...stray];
+  const sentBack = rows(db, cardId, "conflict_round").map((r) => r.quote);
+  const kept: T[] = [];
+  for (const s of stray) {
+    const tip = (await git(worktree, ["rev-parse", "--verify", "--quiet", `refs/heads/${s.branch}`])).stdout.trim();
+    if (!sentBack.some((commit) => sameCommit(commit, tip))) kept.push(s);
+  }
+  return kept;
+}
+
 const fileList = (files: readonly string[]) => files.slice(0, 20).map((f) => `- ${f}`).join("\n");
 
 const whoLines = (who: readonly ChangedBy[]) => who.map((w) => `- ${w.card ? `card ${w.card}: ` : ""}${w.title}`).join("\n");
@@ -84,11 +117,15 @@ export interface Instructions {
   newBranch: string | null;
   /** The worktree already sits on `newBranch`. */
   switched: boolean;
+  /** A run on another machine: it must stay on its branch, and the board publishes it. */
+  node?: boolean;
 }
 
 /** What the author reads: the files, who changed them, and how to redo the base. */
-export function conflictInstructions({ files, who, newBranch, switched }: Instructions): string {
-  const branch = newBranch
+export function conflictInstructions({ files, who, newBranch, switched, node }: Instructions): string {
+  const branch = node
+    ? "La corsa nasce già su un ramo nuovo: resta su quello, senza cambiarlo né pubblicarlo a mano. " // allow-italian: the message the agent reads
+    : newBranch
     ? (switched
       ? `Il tuo worktree è già sul ramo nuovo \`${newBranch}\`: resta lì. ` // allow-italian: the message the agent reads
       : `Lavora su un ramo nuovo: \`git switch -c ${newBranch}\`. `) // allow-italian: the message the agent reads
@@ -116,9 +153,19 @@ export function createConflictStep(deps: ConflictStepDeps) {
     deps.changed(taskId);
   };
 
-  /** A name no branch of the card has had, here or on origin. */
-  function nextBranch(task: Task, round: number): string {
-    return `${task.deliveryBranch!.replace(/-r\d+$/, "")}-r${round + 1}`;
+  /** A name past every `-rN` the card has, here or on origin: the rounds restart, the names never do. */
+  async function nextBranch(repo: string, task: Task): Promise<string> {
+    const stem = task.deliveryBranch!.replace(/-r\d+$/, "");
+    const here = await git(repo, ["for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes/origin"]);
+    const there = await git(repo, ["ls-remote", "--heads", "origin", `refs/heads/${stem}-r*`], SPAWN_TIMEOUT.write);
+    const names = [task.deliveryBranch!, ...(task.pastDeliveryBranches ?? []), ...`${here.stdout}\n${there.stdout}`.split("\n")]
+      .map((line) => line.trim().replace(/^.*\s/, "").replace(/^refs\/(heads|remotes\/origin)\//, ""));
+    const taken = names
+      .filter((name) => name.startsWith(`${stem}-r`))
+      .map((name) => name.slice(stem.length + 2))
+      .filter((n) => /^\d+$/.test(n))
+      .map(Number);
+    return `${stem}-r${Math.max(1, ...taken) + 1}`;
   }
 
   function exhaust(task: Task, files: readonly string[]): ConflictPlan {
@@ -132,10 +179,11 @@ export function createConflictStep(deps: ConflictStepDeps) {
     return { kind: "exhausted" };
   }
 
-  const send = (task: Task, message: string): ConflictPlan => ({
+  const send = (task: Task, message: string, newBranch: string | null = null): ConflictPlan => ({
     kind: "send",
     message,
     sent: () => {
+      if (newBranch) orderBranch(db, task.id, task.deliveryBranch!, newBranch);
       // A person's "land it" was about this content: it waits to see what comes back.
       const held = task.landIntent === "human" ? "human" : null;
       if (recordConflictRound(db, task.id, task.deliveryCommit!, held) && held) svc.setLandIntent({ taskId: task.id, who: null });
@@ -166,7 +214,8 @@ export function createConflictStep(deps: ConflictStepDeps) {
 
       if (files.every((f) => f === MIGRATIONS_MANIFEST) && probe.state !== "unknown") {
         const fresh = await refreshBase(git, repo, base, task.deliveryBranch, commit, deps.regenerate);
-        if (fresh.kind === "failed") return { kind: "wait", why: fresh.why };
+        // A cure that fails while a merge is being made counts as a round: the author takes it.
+        if (fresh.kind === "failed" && !opts.force) return { kind: "wait", why: fresh.why };
         if (fresh.kind === "needs_author") files = fresh.files;
         else if (fresh.kind === "nothing" && !opts.force) return { kind: "wait", why: "main is already in the branch" };
         else if (fresh.kind === "refreshed") {
@@ -182,11 +231,12 @@ export function createConflictStep(deps: ConflictStepDeps) {
 
       const round = conflictRounds(db, taskId, got!.comments);
       if (round >= MAX_CONFLICT_ROUNDS) return exhaust(task, files);
-      const published = (await git(repo, ["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${task.deliveryBranch}`])).code === 0;
-      const newBranch = published ? nextBranch(task, round + 1) : null;
+      const node = deps.onNode?.(task) ?? false;
+      const published = !node && (await git(repo, ["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${task.deliveryBranch}`])).code === 0;
+      const newBranch = published ? await nextBranch(repo, task) : null;
       const switched = newBranch ? await deps.switchBranch?.(taskId, newBranch).catch(() => false) ?? false : false;
       const who = await changedBy(git, repo, base, commit, files, cardOfCommit);
-      return send(task, conflictInstructions({ files, who, newBranch, switched }));
+      return send(task, conflictInstructions({ files, who, newBranch, switched, node }), newBranch);
     },
 
     /**
@@ -254,6 +304,7 @@ export function createConflictStep(deps: ConflictStepDeps) {
       await git(repo, ["branch", "--force", fresh, commit]);
       await deps.switchBranch?.(task.id, fresh).catch(() => false);
       svc.setDeliveryBranch(task.id, fresh);
+      orderBranch(db, task.id, branch, fresh);
       olds.push(current.value.number);
       branch = fresh;
     }

@@ -214,6 +214,31 @@ Rilanci di un check e di un'unione SHALL avere ciascuno un tetto di 6 tentativi 
 - **WHEN** the delivery still conflicts
 - **THEN** no other round SHALL start, and the card SHALL show the reason and that it is a person's
 
+#### Scenario: the conflict of a run on another machine
+- **GIVEN** a delivery from a run on another machine that does not merge
+- **WHEN** it goes back to its author
+- **THEN** the message SHALL NOT ask for another branch or a push, and what the run redoes on its own branch SHALL be delivered
+
+#### Scenario: the new branch has a name of its own
+- **GIVEN** a card whose branch names with a number are already taken
+- **WHEN** another round starts, also after a person wrote on it
+- **THEN** the new branch SHALL have a number past every taken one, and the delivery SHALL be read from it even when the card and its worktree still name the old one
+
+#### Scenario: a merge that starts from a closed card
+- **GIVEN** a card in `done` that no person closed
+- **WHEN** its merge hits a conflict
+- **THEN** it SHALL go through the same conflict step as a card in review
+
+#### Scenario: the mechanical cure cannot finish during a merge
+- **GIVEN** a cure that fails or whose local branch cannot follow
+- **WHEN** a merge met the conflict
+- **THEN** nothing SHALL be published that the local branch cannot follow, and the round SHALL count and go to the author
+
+#### Scenario: the merge switch is off
+- **GIVEN** a card that nothing merges on its own
+- **WHEN** its delivery conflicts
+- **THEN** the conflict SHALL still go to its author, and nothing SHALL reach main
+
 ### Requirement: KANBAN-RECON-08 — Nessuna card ferma senza motivo e ora di ripresa
 
 Ogni card aperta che non ha un passo in corso SHALL avere un motivo leggibile e un'ora di ripresa, scritti entro 30 minuti. All'ora di ripresa il riconciliatore SHALL rivalutarla. Una causa sconosciuta SHALL essere scritta come tale, con ripresa. La soglia di 30 minuti vale anche per la nota di BOARD-UNSTICK-01, modificata in questa change (era di 60).

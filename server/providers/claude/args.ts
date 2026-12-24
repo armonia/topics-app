@@ -23,6 +23,7 @@
 
 import { mergeHooks, topicsHooksSettings, topicsWorktreeHooksSettings, type HooksBlock } from "../../lib/topics-hooks";
 import { LIVE_CHECKOUT_GUARD_SETTINGS } from "../../lib/live-checkout-branch-guard";
+import { TOPICS_SECRET_CLI_RULE } from "../../lib/topics-secret-path";
 
 /** Ciò che serve per montare l'argv di una sessione di chat persistente. */
 export interface ClaudeSpawnArgsOptions {
@@ -458,6 +459,7 @@ export function buildClaudeArgs(opts: ClaudeSpawnArgsOptions): string[] {
       ...(opts.toolTrim ? trimmedTools(opts.toolTrim) : []),
       ...HEADLESS_DISALLOWED_TOOLS,
       ...NATIVE_DELEGATION_TOOLS,
+      TOPICS_SECRET_CLI_RULE,
     ])].join(","),
     // Gli schemi dei tool MCP viaggiano nel PREFISSO, cioè nella parte di prompt
     // che ogni richiesta del turno ripaga: un turno da 4 round-trip li paga 4

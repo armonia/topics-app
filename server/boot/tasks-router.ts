@@ -21,6 +21,7 @@ import { branchStatusFromRepo, commitIsAncestor, publishedMainRef, resolveCommit
 import { commitOutsideMain } from "../services/branch-outside-main";
 import { landedMergeRange } from "../services/task-diff-range";
 import { resolveDeliveryBranch } from "../services/delivery-branch-ref";
+import { withoutRedoneBranches } from "../services/conflict-step";
 import { realMainCiPort } from "../services/main-ci-watch";
 import { buildProjectCandidates, resolveProjectPath } from "../services/project-path-resolver";
 import { classifyWorktreeSource } from "../services/worktree-manager";
@@ -82,6 +83,8 @@ function sweepThrowawayCheckouts(nodeChecks: ReturnType<typeof createNodeCheckWo
 }
 
 export function bootTasksRouter(scope: AfterPreviewDelivery) {
+  /** A card sent back for a conflict works on a new branch: the registry learns it before anything reads it. */
+  const followRedoneBranch = (taskId: string) => resolveDeliveryBranch(deliveryBranchDeps(), taskId).catch(() => null);
   const worktreeIdOfPath = (absPath: string) => ctx.worktreeStore.list().find((w) => w.absPath === absPath)?.id;
   const { DISPATCH_WORKSPACE_DIR, abortHeadlessTurn, activeStreams, auditOneLanding, autoLandTurnCount, browserService, ctx, db, deliveryBranchDeps, dispatchExtraPaths, dispatcherSvc, landingQueue, listKnownDeliveryRepoRoots, listSelectableProjectDirs, memSignal, repoRootForCard, scheduledCards, taskAutoMerge, taskCheckoutRef, taskDeliveryRef, taskDispatcher, worktreeOfTask } = scope;
 
@@ -160,15 +163,18 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
     taskStrayBranches: async (taskId) => {
       const wt = worktreeOfTask(taskId);
       if (!wt || wt.mode !== "branch" || !wt.branchName) return null;
-      const stray = await strayBranches(wt.absPath, wt.branchName);
-      return stray && stray.length > 0 ? strayBranchesReason(wt.branchName, stray) : null;
+      await followRedoneBranch(taskId);
+      const branch = worktreeOfTask(taskId)?.branchName ?? wt.branchName;
+      const found = await strayBranches(wt.absPath, branch);
+      const stray = found && await withoutRedoneBranches(ctx.db, taskId, wt.absPath, found);
+      return stray && stray.length > 0 ? strayBranchesReason(branch, stray) : null;
     },
     taskWorkRef: async (taskId) => {
       const wt = worktreeOfTask(taskId);
       if (!wt || wt.mode !== "branch") return null;
       return workRefRefusal(wt.absPath);
     },
-    taskPublishBranch: (taskId) => publishCardBranch(taskId),
+    taskPublishBranch: async (taskId) => { await followRedoneBranch(taskId); return publishCardBranch(taskId); },
     switchTaskBranch: async (taskId, branch) => {
       const wt = worktreeOfTask(taskId);
       if (!wt || wt.mode !== "branch") return false;
