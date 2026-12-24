@@ -9,9 +9,12 @@
  *   session spends: a card's chat running in an agent home shows the strip of
  *   its board's project (`usage/budget-attribution.ts`).
  * - `POST /api/usage/weekly-budgets/:project/continue | raise | leave`: the
- *   three answers to the brake. They act on the next gate, no restart.
+ *   three answers to the brake. They act on the next gate, no restart. They are
+ *   the person's: an agent that could POST here would lift its own brake. The
+ *   same rule covers the hub's `project-settings` write (`routes/hub.ts`).
  */
 import type { Database } from "bun:sqlite";
+import { isPersonForOwnSetting, personOnlyBody } from "../lib/person-signature";
 import {
   allowOnce, effectiveBudgetPct, hubBudgetProjects, hubProjectOfFolder, leaveStopped, raiseUntil,
   refreshHubProjectBudget, suggestedRaisePct, weekEndMs,
@@ -50,6 +53,7 @@ export async function weeklyBudgetsRoute(db: Database, req: Request, method: str
   }
   const m = /^\/api\/usage\/weekly-budgets\/([^/]+)\/(continue|raise|leave)$/.exec(pathname);
   if (!m || method !== "POST") return null;
+  if (!(await isPersonForOwnSetting(req, db))) return json(personOnlyBody("answering the weekly budget brake"), 403);
   const project = decodeURIComponent(m[1]!);
   if (m[2] === "continue") { allowOnce(db, project); return json({ ok: true }); }
   if (m[2] === "leave") { leaveStopped(db, project); return json({ ok: true }); }

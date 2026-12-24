@@ -8,6 +8,7 @@
 import { realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve, sep } from "node:path";
+import { isTopicsSecretPath } from "./topics-secret-path";
 
 /** One component of a path that says it holds a secret. A false match costs a model call, nothing else. */
 const SECRET_NAME = new RegExp(
@@ -38,7 +39,8 @@ export function opensOwnPath(path: string, agentFolder: string | null, onlyFiles
   const places = [agentFolder, "/tmp"].flatMap((p) => (p ? [{ written: p, real: realPath(p) }] : []));
   const inside = places.map((p) => (p.real === null ? null : below(real, p.real))).find((rest) => rest !== null);
   const written = places.map((p) => below(path, p.written) ?? below(path, p.real ?? p.written)).find((rest) => rest !== null) ?? path;
-  return inside !== undefined && inside !== null && !namesSecret(inside) && !namesSecret(written) && (!onlyFiles || statSync(real).isFile());
+  // The whole path, not only the part below the agent's folder.
+  return inside !== undefined && inside !== null && !isTopicsSecretPath(real) && !namesSecret(inside) && !namesSecret(written) && (!onlyFiles || statSync(real).isFile());
 }
 
 /** A `glob` of the Grep tool that can only match source files: a pattern on a name also opens hidden files. */
@@ -53,6 +55,8 @@ export function readToolNeedsReview(tool: string, input: Record<string, unknown>
 
   const home = realPath(homedir()) ?? homedir();
   const root = agentFolder ? realPath(agentFolder) ?? resolve(agentFolder) : null;
+  // A search that names no folder starts in the agent's own.
+  if ((tool === "Grep" || tool === "Glob") && text("path") === null && root !== null && isTopicsSecretPath(root)) return true;
   return [text("file_path"), text("notebook_path"), text("path")].some((given) => {
     if (given === null) return false;
     const path = resolve(agentFolder ?? sep, given.trim().replace(/^~(?=\/|$)/, homedir()));
@@ -62,7 +66,7 @@ export function readToolNeedsReview(tool: string, input: Record<string, unknown>
     if (tool === "Grep" && own === null && (real === null || statSync(real).isDirectory())) return true;
     return [path, real ?? path].some((p) => {
       const inOwn = (root === null ? null : below(p, root)) ?? (agentFolder ? below(p, resolve(agentFolder)) : null);
-      return namesSecret(inOwn ?? p) || HOME_STATE.test(below(p, home) ?? below(p, homedir()) ?? "");
+      return isTopicsSecretPath(p) || namesSecret(inOwn ?? p) || HOME_STATE.test(below(p, home) ?? below(p, homedir()) ?? "");
     });
   });
 }
