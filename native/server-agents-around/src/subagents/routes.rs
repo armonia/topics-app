@@ -526,6 +526,7 @@ impl Subagents {
         })?;
         cwd = session.cwd.clone();
         let fingerprint = discovery::normalize_prompt_snippet(&without_suspend_key(Some(&session.session_type), &prompt));
+        inner.terminals.set_prompt_snippet(&id, &fingerprint);
         // The row that outlives the terminal: launch, name, limits, resume.
         let at = if session.created_at.is_empty() { js::iso_time(js::now_ms()) } else { session.created_at.clone() };
         let row = rows::NewSubagent {
@@ -761,6 +762,8 @@ impl Subagents {
             "claudeSessionId": row.claude_session_id, "parentSessionKey": key, "nameSource": "user",
         });
         inner.terminals.create(request).await.map_err(|(_, message)| failed(message))?;
+        // Running again: its next exit is news.
+        lock(&inner.stopped_here).remove(&row.id);
         let id = row.id.clone();
         write(&inner.db, &tokio::runtime::Handle::current(), move |c| c.execute("UPDATE terminal_sessions SET status = 'active' WHERE id = ?", [id]));
         inner.runtime.note_child_seeded(&row.id, true);
