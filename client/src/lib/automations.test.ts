@@ -148,8 +148,6 @@ describe('commands only on the Jarvis jobs', () => {
 });
 
 describe('what needs fixing', () => {
-  const rows = readAutomations(MODEL)!.rows;
-
   test('the sidebar row counts the broken plus the ones to decide, never the «ok»', () => {
     expect(toFixCount({ needsYou: 1, broken: 2, ok: 81 })).toBe(3);
     expect(toFixCount({ needsYou: 0, broken: 0, ok: 81 })).toBe(0);

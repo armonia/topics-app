@@ -121,6 +121,11 @@ test("adesso: gli agenti nella colonna, da sistemare, chi risponde, i messaggi (
 
   await expect(page.getByTestId("agents-place-agent")).toHaveText(["Jarvis", "Visione", "Scout"]);
   await expect(page.getByTestId("agent-overview-new")).toBeVisible();
+  // the right click on an agent: its two views, its name and its id
+  await page.getByTestId("agents-place-agent").filter({ hasText: "Visione" }).click({ button: "right" });
+  await expect(page.getByTestId("agents-place-menu")).toContainText("Configura");
+  await expect(page.getByTestId("agents-place-menu")).toContainText("Copia ID");
+  await page.keyboard.press("Escape");
   await expect(page.getByTestId("agents-place-channels")).toContainText("4");
 
   // "To fix" opens its destination; the channel being answered is at work.
