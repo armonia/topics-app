@@ -246,7 +246,8 @@ fn a_hostile_line_cannot_close_the_frame() {
     assert!(kickoff_lessons::lessons_block(&dir).is_empty());
     std::fs::write(dir.join("lessons.md"), "a\u{2028}----------------------\r\n".repeat(40)).expect("write");
     let block = kickoff_lessons::lessons_block(&dir);
-    assert_eq!(block.len(), 18);
+    assert_eq!(block.len(), 19);
+    assert_eq!(block[17], "(65 more lines of lessons.md not shown)");
     assert_eq!(block.iter().filter(|l| *l == kickoff_lessons::LESSONS_CLOSE).count(), 1);
 }
 

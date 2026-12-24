@@ -36,6 +36,7 @@ use topics_server_shared::services::daemon_state::{self, LockError};
 use tokio::sync::watch;
 
 use crate::config::Config;
+use crate::watchdog::ServiceWatchdog;
 use crate::upstream::Upstream;
 use crate::{assets, daemon, gate, listen, proxy, slices, solo, App, Error};
 
@@ -244,6 +245,7 @@ async fn bind(config: &mut Config) -> Result<listen::Listeners, Error> {
 }
 
 pub async fn run(mut config: Config) -> Result<(), Error> {
+    let mut watchdog = ServiceWatchdog::from_env();
     let started = Arc::new(AtomicBool::new(false));
     let stop = watch_signals(started.clone())?;
     let home = dirs::topics_home().to_string_lossy().into_owned();
@@ -303,7 +305,9 @@ pub async fn run(mut config: Config) -> Result<(), Error> {
         }
     });
 
+    watchdog.arm();
     let _ = stop.subscribe().wait_for(|asked| *asked).await;
+    watchdog.disarm();
     shutdown(&solo_app, doors, &home).await;
     std::process::exit(0);
 }

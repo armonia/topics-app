@@ -4,9 +4,8 @@ Raccolto dalle consegne delle card. Una riga esce solo con la prova accanto.
 
 ## Bloccanti
 
-- **Board private e modelli gratuiti.** Bun tiene lontane dai modelli gratuiti le board del proprietario con un nome scritto nel codice. In Rust il nome arriva dall'impostazione `ownerNames`: vuota, quelle board non risultano private. All'avvio va riempita dal profilo del proprietario, e senza nome nessuna board va ai modelli gratuiti.
 - **Attese che non scadono.** `AskUserBridge`, `BackgroundNotices` e l'attenzione non hanno timer propri: chi collega chiama `run_due()`, `next_timer()` e `run_timers()`.
-- **Un solo scrittore.** `projects`, `project_quota`, `tasks`, `ui_state`, `topics` e `app_settings` le scrivono più crate. Con un processo solo il database regge, ma ogni invariante deve stare in un punto solo.
+- **Un solo scrittore.** `projects`, `project_quota`, `tasks`, `ui_state`, `topics` e `app_settings` le scrivono più crate. Con un processo solo il database regge, ma ogni invariante deve stare in un punto solo. Unificati il risveglio delle card in attesa di un'altra (dispatcher) e la scrittura dell'anteprima (tasks): `TaskService::release_waits_on_blocker` e `set_preview_image`. Restano SQL proprie in `wire/landing/records.rs`, `wire/landing/flow.rs`, `wire/review.rs`, `wire/attention/mail.rs`, `wire/tasks_api*`.
 - **Decimali.** `server-shared` attiva `float_roundtrip` su `serde_json`, senza il quale alcuni decimali escono diversi da Bun. Da decidere per tutti i crate, in un punto solo.
 - **Un lucchetto con `pid: 0` risulta vivo** e il server non parte. Difetto di Bun riprodotto: qui si corregge.
 - **Date non ISO.** Attenzione e posta in uscita leggono solo il formato ISO: una data in un altro formato, per esempio da Exchange, non viene letta.
@@ -14,7 +13,9 @@ Raccolto dalle consegne delle card. Una riga esce solo con la prova accanto.
 
 - **Dispositivi abbinati.** HEAD, richieste firmate e richieste che il cancello deve annotare (`touch`, `markNode`) finiscono nel 501: un telefono abbinato smetterebbe di funzionare. Sta in `server-rs`, letto nel codice e in parte non provato.
 - **Allarme della pagina.** Il controllo dell'app servita guarda `server-rs/public` invece di `TOPICS_PUBLIC_DIR`: dà l'allarme anche quando la pagina risponde.
-- **Eventi ai client.** `ctx.events` va collegato a `server-hub`, altrimenti gli aggiornamenti dal vivo si perdono.
+- **Orologio delle card e congelamenti.** Il governor della CPU e il congelatore di memoria non sono collegati in Rust: quando lo saranno devono chiamare `Handle::work_frozen` e `work_thawed`, altrimenti un comando congelato conta come lavoro.
+- **Stima dei sotto-agenti.** Rust legge le colonne `estimate_*` di `subagents` ma nessuno le scrive alla nascita (`lib/subagent-store.ts` di main).
+- **Spostare una card può allargare i permessi di una chat.** Manca il gemello di `writeKeepingPolicies` (`lib/permission-policy.ts`) attorno all'`UPDATE topics` di `move_to_project`.
 
 ## Difetti di Bun riprodotti, da correggere nei due server
 
@@ -28,6 +29,11 @@ Raccolto dalle consegne delle card. Una riga esce solo con la prova accanto.
 - Il webhook di pagamento accetta firme con data nel futuro.
 - Corretto: cancellazione dentro `(( … ))` prima di una redirezione (#5438).
 - Corretto: un ospite imparato come nodo dal nome del programma (#5405).
+## Chiusi, con la prova
+
+- **Board private e modelli gratuiti.** `ownerNames` vuoto si riempie all'avvio dal profilo del proprietario; senza nome nessuna card va ai modelli gratuiti (`wire/dispatcher.rs`, `engine_ports/rules.rs`). Prova: `cargo test --manifest-path native/server-app/Cargo.toml the_owner_names`.
+- **Eventi ai client.** Erano già collegati. Prova del 24/12: server Rust senza Bun, una card creata con `POST /api/boards/_none/tasks` arriva come `task:created` su `/ws`.
+
 
 ## Da misurare
 

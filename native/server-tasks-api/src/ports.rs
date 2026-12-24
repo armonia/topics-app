@@ -307,6 +307,9 @@ ports! {
     fn record_path_event(task_id, event);
     fn resolve_task_id_ref(reference, scope);
     fn is_merge_wait_after_failed_land(comments, reason);
+    /// `{mode, cards, divergences}` of the card reconciler on one board.
+    fn reconciler_view(project_id);
+    fn reconciler_set_mode(project_id, mode);
     fn delegated_sight_approvals(project_id);
     fn scheduled_cards_list(project_id);
     fn scheduled_cards_create(input);

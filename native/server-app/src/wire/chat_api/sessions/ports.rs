@@ -1299,8 +1299,8 @@ impl LiveWorkHost for Strip<'_> {
             }
         }
     }
-    // Weight and estimate need a `UsagePort` over the transcripts, which no
-    // wiring implements: a row with nothing measured carries neither field.
+    // Weight needs a `UsagePort` over the transcripts, which no wiring
+    // implements: a row with nothing measured carries no field.
     fn native_child_weight(&self, _child: &Value) -> Option<Value> {
         self.0.host.skipped("server-system-around::UsagePort (child weight)");
         None
@@ -1309,9 +1309,17 @@ impl LiveWorkHost for Strip<'_> {
         self.0.host.skipped("server-system-around::UsagePort (child weight)");
         None
     }
-    fn child_estimate(&self, _runtime: &str) -> Option<Value> {
-        self.0.host.skipped("server-system-around::UsagePort (child estimate)");
-        None
+    fn subagent_plan(&self, id: &str) -> Option<Value> {
+        self.0.host.read(|db| {
+            Ok(db
+                .query_row(
+                    "SELECT estimate_first_ms, estimate_revise_at_ms, estimate_revised_ms FROM subagents WHERE id = ?",
+                    [id],
+                    |r| Ok((r.get::<_, Option<i64>>(0)?, r.get::<_, Option<i64>>(1)?, r.get::<_, Option<i64>>(2)?)),
+                )
+                .ok()
+                .and_then(|(first, at, revised)| first.filter(|ms| *ms != 0).map(|first| json!({ "firstMs": first, "reviseAtMs": at, "revisedMs": revised }))))
+        })?
     }
     fn topic_by_session_key(&self, session_key: &str) -> Option<Value> {
         self.0.host.topic_by_session_key(session_key)
