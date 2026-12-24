@@ -59,7 +59,7 @@ pub fn person_place(path: &str, extra: &[PersonPath]) -> Option<String> {
     if let Some((_, why)) = GENERIC_PLACES.iter().find(|(pattern, _)| pattern.is_match(path.as_bytes())) {
         return Some((*why).to_owned());
     }
-    extra.iter().find(|p| fast_glob::glob_match(&p.pattern, path)).map(|p| p.why.clone())
+    extra.iter().find(|p| bun_glob::matches(&p.pattern, path)).map(|p| p.why.clone())
 }
 
 pub fn may_land_alone_by_place(path: &str, extra: &[PersonPath]) -> bool {

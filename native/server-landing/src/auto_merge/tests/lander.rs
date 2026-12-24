@@ -1,4 +1,6 @@
-use std::sync::{Arc, Mutex};
+use std::collections::HashSet;
+use std::sync::{Arc, Barrier, Condvar, Mutex};
+use std::thread::ThreadId;
 use std::time::Duration;
 
 use super::world::{OTHER, TIP};
@@ -27,6 +29,10 @@ struct Deps {
     now: Mutex<Board>,
     lands: Mutex<Vec<BeforeMerge>>,
     said: Mutex<Vec<String>>,
+    logged: Mutex<Vec<String>>,
+    /// Two asks are sent together: the threads that have read the card so far.
+    pair: Mutex<Option<HashSet<ThreadId>>>,
+    seen: Condvar,
 }
 
 fn row(cmd: &str) -> CardCheck {
@@ -70,6 +76,15 @@ impl Deps {
     fn change(&self, change: impl FnOnce(&mut Board)) {
         change(&mut self.now.lock().expect("the board"));
     }
+    /// The first of the two to decide holds here until the other is inside its
+    /// ask: without this, one can be over before the other has started.
+    fn until_both_ask(&self) {
+        let pair = self.pair.lock().expect("the pair");
+        let alone = |readers: &mut Option<HashSet<ThreadId>>| readers.as_ref().is_some_and(|r| r.len() < 2);
+        let (pair, wait) = self.seen.wait_timeout_while(pair, Duration::from_secs(10), alone).expect("the pair");
+        drop(pair);
+        assert!(!wait.timed_out(), "the second ask never arrived");
+    }
     fn lands(&self) -> usize {
         self.lands.lock().expect("lands").len()
     }
@@ -82,6 +97,15 @@ impl Deps {
 
 impl AutoLandDeps for Deps {
     fn read(&self, _: &str, _: &str) -> Answer<Option<CardReading>> {
+        let second = match self.pair.lock().expect("the pair").as_mut() {
+            Some(readers) => readers.insert(std::thread::current().id()) && readers.len() == 2,
+            None => false,
+        };
+        if second {
+            self.seen.notify_all();
+            // Its verdict comes late: the first may be done deciding by then.
+            std::thread::sleep(Duration::from_millis(2));
+        }
         let now = self.now();
         if now.unreadable {
             return Err(Thrown("locked".into()));
@@ -103,7 +127,11 @@ impl AutoLandDeps for Deps {
         self.said.lock().expect("notes").push("stale checks".into());
         Ok(())
     }
+    fn log(&self, line: &str) {
+        self.logged.lock().expect("log").push(line.into());
+    }
     fn files(&self, _: &str, _: &str) -> Answer<Option<Vec<String>>> {
+        self.until_both_ask();
         Ok(self.now().files)
     }
     fn referenced(&self, _: &str, _: &str, _: &[String]) -> Answer<Option<Vec<String>>> {
@@ -167,9 +195,58 @@ impl StallCounter for Never {
 }
 
 fn lander(board: Board) -> (AutoLander, Arc<Deps>) {
-    let deps = Arc::new(Deps { now: Mutex::new(board), lands: Mutex::default(), said: Mutex::default() });
+    let deps = Arc::new(Deps {
+        now: Mutex::new(board),
+        lands: Mutex::default(),
+        said: Mutex::default(),
+        logged: Mutex::default(),
+        pair: Mutex::default(),
+        seen: Condvar::new(),
+    });
     let options = AutoLandOptions { poll: Duration::from_millis(5), max_wait: Duration::from_secs(60) };
     (AutoLander::new(deps.clone(), Arc::new(Rules(deps.clone())), Arc::new(Never), options), deps)
+}
+
+/// Two threads ask about the same card at the same instant.
+fn both(lander: &AutoLander, deps: &Deps) -> Vec<AutoLandOutcome> {
+    let start = Barrier::new(2);
+    *deps.pair.lock().expect("the pair") = Some(HashSet::new());
+    let mut answers: Vec<AutoLandOutcome> = std::thread::scope(|scope| {
+        let ask = || {
+            start.wait();
+            lander.try_land("p", "0123456789", false).expect("an outcome")
+        };
+        let asks = [scope.spawn(ask), scope.spawn(ask)];
+        asks.map(|a| a.join().expect("an ask")).into()
+    });
+    *deps.pair.lock().expect("the pair") = None;
+    answers.sort_by_key(|a| *a != AutoLandOutcome::Queued);
+    answers
+}
+
+/// As in Bun: the second of two finds the first in flight and says nothing.
+#[test]
+fn of_two_asks_at_once_one_queues_and_the_other_waits_without_a_word() {
+    for round in 0..300 {
+        let (lander, deps) = lander(Board::default());
+        assert_eq!(both(&lander, &deps), [AutoLandOutcome::Queued, AutoLandOutcome::Waiting], "round {round}");
+        assert_eq!(deps.lands(), 1, "round {round}");
+        assert!(deps.logged.lock().expect("log").is_empty(), "round {round}");
+    }
+}
+
+/// The first is turned away before it is ever in flight: in Bun the second is
+/// asked like any other, and both say why.
+#[test]
+fn two_asks_at_once_about_an_offered_commit_are_both_refused_aloud() {
+    for round in 0..300 {
+        let (lander, deps) = lander(Board::default());
+        lander.try_land("p", "0123456789", false).expect("an outcome");
+        // Nobody gets to the files here, so nobody waits for the other.
+        assert_eq!(both(&lander, &deps), [AutoLandOutcome::Refused; 2], "round {round}");
+        let line = "[auto-land] 01234567 resta in review: this commit was already offered to the land"; // allow-italian: the line Bun logs
+        assert_eq!(*deps.logged.lock().expect("log"), [line, line], "round {round}");
+    }
 }
 
 fn outcome(change: impl FnOnce(&mut Board)) -> AutoLandOutcome {

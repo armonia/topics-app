@@ -51,8 +51,7 @@ impl MergePorts {
         let tip = self.word(repo, &["rev-parse", "--verify", "--quiet", &format!("{branch}^{{commit}}")]).unwrap_or(None);
         let enqueue = |pr: u64, head: &str| -> Answer<Result<String, EnqueueRefused>> {
             let refused = |error: String| Ok(Err(EnqueueRefused { error, later: None }));
-            let slug = self.pulls.repo(repo)?.unwrap_or_default();
-            let state = match self.pulls.requeue_state(repo, &slug, pr)? {
+            let state = match self.pulls.requeue_state(repo, pr)? {
                 None => return refused("the port cannot re-enqueue".into()),
                 Some(Err(error)) => return refused(error),
                 Some(Ok(state)) => state,
@@ -92,7 +91,9 @@ impl TaskAutoMerge {
         choose_merge_target(live, declared, &|repo| self.ports.card.default_branch_of(repo))
     }
 
-    /// Lands the card's branch on main. Waits for its turn on the repository.
+    /// Lands the card's branch on main. Waits for its turn on the repository,
+    /// taken once the card is read: two threads landing together never overlap,
+    /// but which goes first is theirs to decide.
     pub fn try_merge(&self, task_id: &str, title: &str, delivery: Option<&DeliverySnapshot>) -> Answer<AutoMergeResult> {
         let ports = self.ports.as_ref();
         let nothing_delivered = DeliverySnapshot::default();
@@ -209,15 +210,6 @@ impl TaskAutoMerge {
         })
     }
 
-    /// Runs `then` once everything queued on `repo` by now is over. Returns at once.
-    pub fn when_idle(&self, repo: &str, then: impl FnOnce() + Send + 'static) {
-        let place = self.queue.enter(repo);
-        std::thread::spawn(move || {
-            place.wait();
-            then();
-        });
-    }
-
     /// The checkout a land would merge into, without running git.
     pub fn resolve_repo_path(&self, task_id: &str) -> Answer<Option<String>> {
         let live = self.ports.card.resolve_task_merge(task_id)?;
@@ -230,7 +222,8 @@ impl TaskAutoMerge {
         if let Some(repo) = self.resolve_repo_path(task_id)? {
             return Ok(Some(repo));
         }
-        Ok(self.ports.card.declared_delivery(task_id)?.and_then(|d| filled(d.repo_path.as_deref()).map(str::to_owned)))
+        // Bun's `?? null` keeps a declared path of blanks, as the empty string.
+        Ok(self.ports.card.declared_delivery(task_id)?.and_then(|d| d.repo_path.as_deref().map(|repo| trim(repo).to_owned())))
     }
 
     /// The branch of the card whose merged pull request carries `sha`: after a

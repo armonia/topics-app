@@ -21,7 +21,7 @@ const RECORD: char = '\u{1e}';
 static ASSISTANT_TRAILER: LazyLock<Regex> = LazyLock::new(|| {
     let same_line = r"[^\n\r\u{2028}\u{2029}]*";
     Regex::new(&format!(
-        r"(?i)(?:^|[\n\r\u{{2028}}\u{{2029}}])[\s\u{{feff}}]*(?:co-authored-by:{same_line}(?:claude|anthropic)|{same_line}generated with \[?claude)"
+        r"(?i)(?:^|[\n\r\u{{2028}}\u{{2029}}])[\s\u{{feff}}--\u{{85}}]*(?:co-authored-by:{same_line}(?:claude|anthropic)|{same_line}generated with \[?claude)"
     ))
     .expect("constant pattern")
 });
