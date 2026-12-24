@@ -14,4 +14,6 @@ pub mod runner;
 pub mod stale_note;
 pub mod stale_stream;
 pub mod sweep;
+#[cfg(test)]
+mod tests;
 mod text;
