@@ -55,6 +55,8 @@ test.describe("Board: countdown and weight of work in progress", () => {
   let sessionKey = "";
   /** Agent time of the running card, ms: grows between feed reads. */
   let runningMs = 5 * MIN;
+  /** Where the feed says the card is: a failed one is back in Todo, with no agent on it. */
+  let failed = false;
 
   async function seed(request: APIRequestContext, text: string, status: string): Promise<string> {
     const res = await request.post(`${E2E_BASE}/api/boards/${BOARD_ID}/tasks`, { data: { text, status } });
@@ -79,6 +81,10 @@ test.describe("Board: countdown and weight of work in progress", () => {
     if (topicId) await deleteTopic(request, topicId).catch(() => {});
   });
 
+  const clock = () => failed
+    ? { status: "todo", dispatchState: "failed", dispatchError: "The provider answered with an error twice", assignedTopicId: null, topicId }
+    : { status: "in_progress", assignedTopicId: topicId, workSince: new Date().toISOString() };
+
   /** The feed as the server sends it, with the closed cards' times, and the running card on its topic and clock. */
   async function answerFeed(page: Page): Promise<void> {
     await page.route(/\/api\/all-boards\/tasks(\?|$)/, async (route) => {
@@ -86,7 +92,7 @@ test.describe("Board: countdown and weight of work in progress", () => {
       let closed = 0;
       const tasks = body.tasks.map((t) => {
         if (t.id === runningId) {
-          return { ...t, status: "in_progress", assignedTopicId: topicId, agentMs: runningMs, workSince: new Date().toISOString(), estimate: ESTIMATE, agentTokens: 180_000, agentCostCents: 240, subtaskCount: 0, subtaskDoneCount: 0 };
+          return { ...t, agentMs: runningMs, ...clock(), estimate: ESTIMATE, agentTokens: 180_000, agentCostCents: 240, subtaskCount: 0, subtaskDoneCount: 0 };
         }
         if (created.includes(t.id) && t.id !== runningId) return { ...t, status: "done", agentMs: (10 + 5 * closed++) * MIN };
         return t;
@@ -97,7 +103,7 @@ test.describe("Board: countdown and weight of work in progress", () => {
     await page.route(new RegExp(`/api/(all-boards|boards/[^/]+)/tasks/${runningId}(\\?.*)?$`), async (route) => {
       if (route.request().method() !== "GET") return route.continue();
       const body = (await (await route.fetch()).json()) as Record<string, unknown>;
-      const own = { status: "in_progress", assignedTopicId: topicId, agentMs: runningMs, workSince: new Date().toISOString(), estimate: ESTIMATE, agentTokens: 180_000, agentCostCents: 240 };
+      const own = { agentMs: runningMs, ...clock(), estimate: ESTIMATE, agentTokens: 180_000, agentCostCents: 240 };
       const inner = body.task as Record<string, unknown> | null | undefined;
       await route.fulfill({ json: inner ? { ...body, task: { ...inner, ...own } } : { ...body, ...own } });
     });
@@ -181,6 +187,30 @@ test.describe("Board: countdown and weight of work in progress", () => {
     await expect.poll(() => minutesLeft(page), { timeout: 15_000 }).toBe(5);
     await card.screenshot({ path: `${SHOTS}/card-over-1440.png` });
     runningMs = 30 * MIN;
+  });
+
+  test("a card that failed is back in Todo with a red dot where it stopped", async ({ page }) => {
+    failed = true;
+    runningMs = 14 * MIN;
+    try {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await openBoard(page);
+      const card = page.locator(`[data-task-card="${runningId}"]`);
+      const line = card.getByTestId("work-line");
+      await expect(line).toHaveAttribute("data-state", "failed");
+      const [r, g, b] = await line.locator('[data-part="now"]').evaluate((el) => {
+        const px = Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d")!;
+        px.fillStyle = getComputedStyle(el).backgroundColor;
+        px.fillRect(0, 0, 1, 1);
+        return [...px.getImageData(0, 0, 1, 1).data];
+      });
+      expect(r, `rgb ${r} ${g} ${b}`).toBeGreaterThan(2 * Math.max(g, b));
+      await card.scrollIntoViewIfNeeded();
+      await card.screenshot({ path: `${SHOTS}/card-failed-1440.png` });
+    } finally {
+      failed = false;
+      runningMs = 30 * MIN;
+    }
   });
 
   test("the drawer weighs the session exactly and counts the child in", async ({ page }) => {

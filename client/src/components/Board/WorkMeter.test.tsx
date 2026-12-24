@@ -73,6 +73,13 @@ describe('the drawing', () => {
     expect(out).not.toContain('data-part="road"');
   });
 
+  test('failed work has a red dot, whatever the estimate says', () => {
+    const dot = (work: MeterWork) => html(work).match(/data-part="now" class="([^"]*)"/)?.[1] ?? '';
+    expect(dot(worked(18, { state: 'failed' }))).toContain('text-red-');
+    expect(dot(worked(52, { state: 'failed' }))).toContain('text-red-');
+    expect(dot(worked(52))).not.toContain('text-red-');
+  });
+
   test('nothing on it moves by itself', () => {
     expect(html(worked(52), 'detail')).not.toMatch(/animate-|transition/);
   });

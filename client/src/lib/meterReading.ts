@@ -81,10 +81,24 @@ export function meterStepMs(clock: WorkClock): number {
   return !longest ? MIN : [MIN, 30_000, 20_000].find((step) => step <= longest * 0.005) ?? 10_000;
 }
 
+type MeterCard = CardWorkFields & { status: string; dispatchState?: string | null };
+
+/**
+ * Does a card show its time? At work even without an estimate; delivered,
+ * closed or failed only against one. A failed card is back in Todo or in
+ * Backlog, so its column does not say it: the dispatch state does.
+ */
+export function cardIsMetered(card: MeterCard): boolean {
+  const worked = (card.agentMs ?? 0) > 0;
+  if (card.status === 'in_progress') return worked || !!card.workSince || !!card.workHeld || !!card.estimate;
+  return worked && !!card.estimate && (card.status === 'review' || card.status === 'done' || card.dispatchState === 'failed');
+}
+
 /** A card as the meter reads it. */
-export function cardWork(card: CardWorkFields & { status: string; dispatchState?: string | null }): MeterWork {
-  const state: MeterState = card.dispatchState === 'failed' ? 'failed'
-    : card.status === 'review' || card.status === 'done' ? 'done'
-      : card.workSince && !card.workHeld ? 'working' : 'still';
+export function cardWork(card: MeterCard): MeterWork {
+  const state: MeterState = card.status === 'done' ? 'done'
+    : card.dispatchState === 'failed' ? 'failed'
+      : card.status === 'review' ? 'done'
+        : card.workSince && !card.workHeld ? 'working' : 'still';
   return { clock: cardClock(card), state, held: card.workHeld ?? null };
 }

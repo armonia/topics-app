@@ -1,8 +1,8 @@
 ### Requirement: KANBAN-WORK-METER-01 — Time against estimate is one line with a dot, the same wherever it shows
 
-A card at work, a card finished with an estimate and the details of a card SHALL show the time worked against its estimate with one component: a line where the dot is now, the full mark is the estimate in force and the hollow mark is the first one. The figures SHALL read the same way: time worked, of the first estimate and the revised one, and how much is left or how much it is over. The word «revised» SHALL NOT be the only sign of a revision; the hover or the caption SHALL say when it moved and why.
+A card at work, a card finished or failed with an estimate and the details of a card SHALL show the time worked against its estimate with one component: a line where the dot is now, the full mark is the estimate in force and the hollow mark is the first one. The figures SHALL read the same way: time worked, of the first estimate and the revised one, and how much is left or how much it is over. The word «revised» SHALL NOT be the only sign of a revision; the hover or the caption SHALL say when it moved and why.
 
-The line SHALL NOT read as work done: past the estimate it goes on, dotted. Only the stretch past the FIRST estimate SHALL be amber. A wait SHALL hollow the dot and say since when and what for. Finished work SHALL be held against the first estimate. Without an estimate there SHALL be no line, only the time worked, and nothing SHALL be made up.
+The line SHALL NOT read as work done: past the estimate it goes on, dotted. Only the stretch past the FIRST estimate SHALL be amber. A wait SHALL hollow the dot and say since when and what for. Failed work SHALL have a red dot and say it failed, wherever the board puts its card back. Finished work SHALL be held against the first estimate. Without an estimate there SHALL be no line, only the time worked, and nothing SHALL be made up.
 
 On one surface the time worked SHALL be written once: the band of a card at work keeps the model and the tokens.
 
@@ -17,6 +17,11 @@ Nothing on the line SHALL animate, and it SHALL be redrawn only when a figure or
 - **GIVEN** the same card
 - **WHEN** it has worked 52
 - **THEN** the stretch from 40 to 52 SHALL be amber, and the card SHALL NOT say it is over
+
+#### Scenario: the card failed
+- **GIVEN** a card estimated 40 minutes whose agent stopped at 18 with an error
+- **WHEN** the board puts it back in Todo or in Backlog
+- **THEN** it SHALL read «18 di 40 min» and «fermato», with the dot red
 
 #### Scenario: no history
 - **GIVEN** a card of a project with fewer than five finished cards
