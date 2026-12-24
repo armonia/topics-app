@@ -457,3 +457,47 @@ impl Engine {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use crate::fake::{with_engine, Fake};
+
+    #[test]
+    fn the_parks_that_announce_themselves_keep_their_chip() {
+        with_engine(Fake::new(), |engine, fake| async move {
+            for (id, status, chip) in [("c1", "backlog", "stopped"), ("c2", "backlog", "waited_out"), ("c3", "todo", "waiting")] {
+                fake.add_card(id, "p", json!({ "status": status, "dispatchState": chip }));
+                engine.on_turn_end(id, None, Some(json!({ "end": "cancelled", "cause": "user" })), false);
+                assert_eq!(fake.card(id)["dispatchState"], chip);
+            }
+            assert!(fake.state().comments.is_empty());
+        });
+    }
+
+    /// Crosses the queue part.
+    #[test]
+    fn a_delivery_is_not_rejected_by_a_message_that_never_saw_it() {
+        with_engine(Fake::new(), |engine, fake| async move {
+            fake.add_card("c1", "p", json!({ "status": "review", "assignedTopicId": "abcdefgh-1" }));
+            fake.state().comments.insert("c1".into(), vec![json!({ "author": "agent", "kind": "comment", "content": "Done." })]);
+            let message = crate::types::Pending { text: "and also".into(), at: 0, comment_ids: Vec::new() };
+            engine.core.pending_resume.borrow_mut().insert("c1".into(), vec![message]);
+            engine.on_turn_end("c1", None, None, false);
+            assert_eq!(fake.card("c1")["status"], "review");
+            assert_eq!(fake.card("c1")["dispatchState"], "delivered");
+        });
+    }
+
+    /// Crosses the queue part.
+    #[test]
+    fn a_turn_that_fell_short_resumes_on_the_same_session_and_is_charged_once() {
+        with_engine(Fake::new(), |engine, fake| async move {
+            fake.add_card("c1", "p", json!({ "status": "in_progress", "assignedTopicId": "abcdefgh-1", "dispatchAttempts": 1 }));
+            engine.on_turn_end("c1", Some(5), Some(json!({ "end": "max_tokens" })), false);
+            assert_eq!(fake.card("c1")["dispatchAttempts"], 2);
+            assert!(engine.core.retry_waits.borrow().contains_key("c1"));
+        });
+    }
+}
