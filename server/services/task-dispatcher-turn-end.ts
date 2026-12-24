@@ -176,6 +176,11 @@ export function createTurnEnd(ctx: DispatcherCtx) {
     // who is about to open it anyway.
     const queued = pendingResume.get(taskId) ?? [];
     pendingResume.delete(taskId);
+    // Taken mid-turn (the take cut it): the card stays as it is, with its topic and worktree.
+    if (cur.status === "in_progress" && deps.svc.agentBarred(taskId)) {
+      try { ctx.queue.emit(deps.svc.setDispatchState({ taskId, state: null })); } catch { /* best-effort */ }
+      return;
+    }
     if (queued.length && cur.assignedTopicId) {
       if (cur.status === "review") {
         const answering = reviewChipFor(taskId) === CHIP_NEEDS_INPUT;
