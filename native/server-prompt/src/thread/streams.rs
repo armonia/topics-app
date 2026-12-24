@@ -28,6 +28,17 @@ pub struct ActiveStream {
     pub survives_restart: bool,
     pub broker_keeps: bool,
     pub shadowed: Option<Box<ActiveStream>>,
+    /// The wait on the provider, as the catch-up shows it.
+    pub retry: Option<Value>,
+    pub slow: bool,
+    /// Opened by a machine wake: nobody is there to answer a question.
+    pub unattended: bool,
+    /// Tool calls whose question panel was left on screen.
+    pub panels: HashSet<String>,
+    /// Live output of the tools still running, by tool call id.
+    pub live_tool_tails: HashMap<String, String>,
+    /// On a re-adopted turn, the replay so far.
+    pub replayed_blocks: Option<Vec<Value>>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -78,6 +89,12 @@ impl StreamRegistry {
                 survives_restart,
                 broker_keeps,
                 shadowed,
+                retry: None,
+                slow: false,
+                unattended: false,
+                panels: HashSet::new(),
+                live_tool_tails: HashMap::new(),
+                replayed_blocks: None,
             },
         );
         thread.ports.set_route_turn(session_key, true);
@@ -108,6 +125,30 @@ impl StreamRegistry {
     /// The turn in flight, for as long as its entry exists: no clock here.
     pub fn is_streaming(&self, session_key: &str) -> Option<&ActiveStream> {
         self.active.get(session_key)
+    }
+
+    /// The entry of the session, for what only lives in memory.
+    pub fn entry_mut(&mut self, session_key: &str) -> Option<&mut ActiveStream> {
+        self.active.get_mut(session_key)
+    }
+
+    /// The entry writing `row_id`: the session's, or one it shadows.
+    pub fn of_row(&self, session_key: &str, row_id: &str) -> Option<&ActiveStream> {
+        let mut entry = self.active.get(session_key);
+        while let Some(stream) = entry.filter(|s| s.message_id != row_id) {
+            entry = stream.shadowed.as_deref();
+        }
+        entry
+    }
+
+    /// Every stream in flight.
+    pub fn all(&self) -> Vec<ActiveStream> {
+        self.active.values().cloned().collect()
+    }
+
+    /// Forgets an entry whose row is closed already: nothing is written.
+    pub fn forget(&mut self, session_key: &str) {
+        self.active.remove(session_key);
     }
 
     /// Ends a stream and returns the tool calls it interrupted. A question stays

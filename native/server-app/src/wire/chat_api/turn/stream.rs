@@ -9,22 +9,32 @@ use topics_server_chat::turn::interrupted_turn_block;
 use topics_server_chat::external::chat_turn_origin;
 use topics_server_chat::turn::shared_message_blob::decode_col;
 use topics_server_chat_api::api::TurnMessage;
+use topics_server_chat_api::intake as notices;
 use topics_server_chat_api::ports::{StreamPorts, TurnBody};
+use topics_server_chat_around::goal_continuation::{self, GoalContinuation, TurnEnd as GoalTurnEnd};
+use topics_server_chat_around::hook_continuation::{continue_after_turn_end_hook, goal_bought_turn, HookContinuationInput};
 use topics_server_chat_around::ports::{AbortCauses, RowCodec};
+use topics_server_chat_around::subagent_watch::SubagentWatcher;
+use topics_server_chat_around::{control_tools, goals};
+use topics_server_chat_around::live_tool_tail::cap_live_tool_tail;
 use topics_server_chat_around::reattach_merge::{self, MergePhase, ReattachProduced, RowSnapshot};
 use topics_server_chat_around::{crashed_turn_notice, final_text_tail, soft_timer_suspension, tool_call_times, tool_finalize_status, user_row_marks};
 use topics_server_core::js::{iso_time, stringify};
 use topics_server_core::rusqlite::types::ValueRef;
 use topics_server_core::rusqlite::{self, OptionalExtension};
-use topics_server_db::compaction_markers::{insert_compaction_marker_if_new, NewMarker};
+use topics_server_db::activity_log;
+use topics_server_db::compaction_markers::{backfill_post_tokens, insert_compaction_marker_if_new, NewMarker};
 use topics_server_db::session_context::{record_session_context, Measure};
 use topics_server_db::SystemEnv;
 use topics_server_metering::money::api::TurnUsage;
 use topics_server_metering::money::pricing;
 use topics_server_prompt::{EndStreamOpts, Message};
 use topics_server_providers::{AbortReason, Capability, StopCause};
+use topics_server_shared::server::provider_hold::{HoldRequest, ProviderHolds};
 use topics_server_shared::server::{abort_cause, cancelled_notice};
+use topics_server_shared::services::lifecycle_hooks::LifecycleHooks;
 
+use super::{around, background};
 use super::ports::{lock, skipped, Ports, Writer};
 use crate::wire::chat::TurnEnds;
 
@@ -52,8 +62,8 @@ impl AbortCauses for Stops {
 struct Details;
 
 impl topics_server_shared::ports::ToolDetailDeps for Details {
-    fn batch_edit_unified_diff(&self, _edits: &[Value]) -> Result<String, String> {
-        Err("not wired: server-worktrees::batch_edit_unified_diff".into())
+    fn batch_edit_unified_diff(&self, edits: &[Value]) -> Result<String, String> {
+        Ok(topics_server_worktrees::git::batch_edit_unified_diff(edits))
     }
 
     fn task_tool_call(&self, _name: &str, _args: Option<&Value>, _result: Option<&str>) -> Option<Value> {
@@ -191,33 +201,49 @@ impl StreamPorts for Ports {
         self.prompt.streams().update_stream_activity(self.now(), session_key, None);
     }
 
-    fn set_stream_slow(&self, _session_key: &str, _slow: bool) {
-        skipped("server-prompt::StreamRegistry slow flag");
+    fn set_stream_slow(&self, session_key: &str, slow: bool) {
+        if let Some(stream) = self.prompt.streams().entry_mut(session_key) {
+            stream.slow = slow;
+        }
     }
 
-    fn set_stream_retry(&self, _session_key: &str, _retry: Option<Value>) {
-        skipped("server-prompt::StreamRegistry retry");
+    fn set_stream_retry(&self, session_key: &str, retry: Option<Value>) {
+        if let Some(stream) = self.prompt.streams().entry_mut(session_key) {
+            stream.retry = retry;
+        }
     }
 
-    fn set_stream_unattended(&self, _session_key: &str) {
-        skipped("server-prompt::StreamRegistry unattended");
+    fn set_stream_unattended(&self, session_key: &str) {
+        if let Some(stream) = self.prompt.streams().entry_mut(session_key) {
+            stream.unattended = true;
+        }
     }
 
-    fn stream_unattended(&self, _session_key: &str) -> bool {
-        false
+    fn stream_unattended(&self, session_key: &str) -> bool {
+        self.prompt.streams().is_streaming(session_key).is_some_and(|s| s.unattended)
     }
 
-    fn keep_stream_panel(&self, _session_key: &str, _tool_call_id: &str) {}
-
-    fn take_stream_panel(&self, _session_key: &str, _tool_call_id: &str) -> bool {
-        false
+    fn keep_stream_panel(&self, session_key: &str, tool_call_id: &str) {
+        if let Some(stream) = self.prompt.streams().entry_mut(session_key) {
+            stream.panels.insert(tool_call_id.to_string());
+        }
     }
 
-    fn remember_live_tool_tail(&self, _session_key: &str, _tool_call_id: &str, _partial: &str) {
-        skipped("server-chat-around::live_tool_tail");
+    fn take_stream_panel(&self, session_key: &str, tool_call_id: &str) -> bool {
+        self.prompt.streams().entry_mut(session_key).is_some_and(|s| s.panels.remove(tool_call_id))
     }
 
-    fn forget_live_tool_tail(&self, _session_key: &str, _tool_call_id: &str) {}
+    fn remember_live_tool_tail(&self, session_key: &str, tool_call_id: &str, partial: &str) {
+        if let Some(stream) = self.prompt.streams().entry_mut(session_key) {
+            stream.live_tool_tails.insert(tool_call_id.to_string(), cap_live_tool_tail(partial).to_string());
+        }
+    }
+
+    fn forget_live_tool_tail(&self, session_key: &str, tool_call_id: &str) {
+        if let Some(stream) = self.prompt.streams().entry_mut(session_key) {
+            stream.live_tool_tails.remove(tool_call_id);
+        }
+    }
 
     fn close_kept_partials(&self, session_key: &str) {
         let Some(kept) = self.app.services.find::<KeptPartials>() else { return skipped("server-chat::KeptPartials") };
@@ -329,6 +355,11 @@ impl StreamPorts for Ports {
         }
         // Halfway through a replay the row must not shrink under what it held.
         if let Some(snapshot) = body.reattach_snapshot {
+            // A window that connects now is shown the replay so far.
+            let replayed = reattach_merge::replayed_view(Some(&snapshot_of(snapshot)), body.blocks);
+            if let Some(stream) = self.prompt.streams().entry_mut(body.session_key).filter(|s| s.message_id == body.row_id) {
+                stream.replayed_blocks = Some(replayed);
+            }
             let current = json!({ "content": body.content, "thinking": body.thinking, "trackedTools": body.tracked_tools, "blocks": body.blocks });
             let whole = merged(snapshot, &current, MergePhase::Progress);
             patch["blocks"] = whole["blocks"].clone();
@@ -390,10 +421,7 @@ impl StreamPorts for Ports {
         };
         let written = self.db("compaction marker", |db| Ok(insert_compaction_marker_if_new(db, &SystemEnv, &marker)))?;
         match written {
-            Ok(m) => Some(json!({
-                "id": m.id, "topicId": m.topic_id, "sessionKey": m.session_key, "afterMessageId": m.after_message_id,
-                "trigger": m.trigger, "preTokens": m.pre_tokens, "postTokens": m.post_tokens, "createdAt": m.created_at,
-            })),
+            Ok(m) => Some(marker_value(&m)),
             Err(error) => {
                 eprintln!("[chat] compaction of {session_key} not written: {error}");
                 None
@@ -401,11 +429,12 @@ impl StreamPorts for Ports {
         }
     }
 
-    fn backfill_post_tokens(&self, session_key: &str, _tokens: f64) -> Option<Value> {
-        if self.open_compaction(session_key) {
-            skipped("server-db::compaction_markers backfill of post tokens");
-        }
-        None
+    fn backfill_post_tokens(&self, session_key: &str, tokens: f64) -> Option<Value> {
+        self.db("post tokens of a compaction", |db| {
+            Ok(backfill_post_tokens(db, &SystemEnv, session_key, tokens).map_err(|e| eprintln!("[compaction] {e}")).ok().flatten())
+        })
+        .flatten()
+        .map(|m| marker_value(&m))
     }
 
     fn record_session_context(&self, row: Value) {
@@ -437,16 +466,19 @@ impl StreamPorts for Ports {
         topics_server_chat_api::ports::IntakePort::update_unread_count(self, topic_id);
     }
 
-    fn watch_subagents(&self, _topic_id: &str, _session_key: &str) {
-        skipped("server-chat-around::subagent_watch");
+    fn watch_subagents(&self, topic_id: &str, session_key: &str) {
+        match self.app.services.find::<SubagentWatcher>() {
+            Some(watcher) => watcher.watch(topic_id, session_key),
+            None => skipped("server-chat-around::SubagentWatcher"),
+        }
     }
 
-    fn detect_localhost(&self, _scan_window: &str, _topic: Option<&Value>) {
-        skipped("server-browser-api::detect_localhost_auto_nav");
+    fn detect_localhost(&self, scan_window: &str, topic: Option<&Value>) {
+        self.localhost_auto_nav(scan_window, topic);
     }
 
-    fn auto_bind_project(&self, _topic: &Value) {
-        skipped("server-projects::auto_bind_project");
+    fn auto_bind_project(&self, topic: &Value) {
+        around::auto_bind(self, topic);
     }
 
     fn resolve_topic_cwd(&self, topic: &Value) -> Option<String> {
@@ -459,16 +491,22 @@ impl StreamPorts for Ports {
             .is_some_and(|id| topics_server_chat_api::ports::IntakePort::running_task_owns_topic(self, &id))
     }
 
-    fn attach_media(&self, _request: Value) {
-        skipped("server-chat::attach_media_of_turn");
+    fn attach_media(&self, request: Value) {
+        around::attach_media(self, &request);
     }
 
-    fn get_active_goal(&self, _topic_id: &str) -> Option<Value> {
-        None
+    fn get_active_goal(&self, topic_id: &str) -> Option<Value> {
+        self.db("active goal", |db| Ok(goals::get_active_goal(db, topic_id).map_err(|e| eprintln!("[goal] {e:?}")).ok().flatten())).flatten()
     }
 
-    fn replace_goal_steps(&self, _goal_id: &str, _steps: Value) {
-        skipped("server-chat-around::goals");
+    fn replace_goal_steps(&self, goal_id: &str, steps: Value) {
+        let steps = steps.as_array().cloned().unwrap_or_default();
+        self.db("goal steps", |db| {
+            if let Err(error) = goals::replace_steps(db, goal_id, &steps, self.now()) {
+                eprintln!("[goal] steps of {goal_id}: {error:?}");
+            }
+            Ok(())
+        });
     }
 
     fn session_has_open_question(&self, session_key: &str) -> bool {
@@ -476,27 +514,56 @@ impl StreamPorts for Ports {
     }
 
     fn chat_is_open(&self, _topic_id: Option<&str>) -> bool {
+        // The hub does not say which chats its windows have open.
+        skipped("server-hub::LocalHub::chat_is_open (a wake's question is not shown to who watches)");
         false
     }
 
-    fn start_turn_attention(&self, _topic: Option<&Value>, _board_agent: bool) {
-        skipped("server-attention::turn_started");
+    fn start_turn_attention(&self, topic: Option<&Value>, board_agent: bool) {
+        notices::start_turn_attention(self, topic, board_agent);
     }
 
-    fn end_turn_attention(&self, _topic: &Value, _frame: Value, _extra: Value) {
-        skipped("server-attention::turn_ended");
+    fn end_turn_attention(&self, topic: &Value, frame: Value, extra: Value) {
+        let background = Some(extra["background"].clone()).filter(|b| !b.is_null());
+        notices::end_turn_attention(self, Some(topic), &frame, background, extra["preview"].as_str());
     }
 
-    fn background_for_attention(&self, _session_key: &str, _own_wake: Option<&str>) -> Option<Value> {
-        None
+    fn background_for_attention(&self, session_key: &str, own_wake: Option<&str>) -> Option<Value> {
+        let provider = self.provider().map(|p| p.name().to_string()).unwrap_or_default();
+        topics_server_chat_api::api::background_for_attention(self, &provider, session_key, own_wake)
     }
 
-    fn plan_approval_opened(&self, session_key: &str, tool_call_id: &str, _text: &str) {
-        eprintln!("[solo] not wired: server-chat::plan_approval_opened ({session_key}, {tool_call_id})");
+    fn plan_approval_opened(&self, session_key: &str, tool_call_id: &str, text: &str) {
+        around::plan_opened(self, session_key, tool_call_id, text);
     }
 
-    fn log_stream(&self, _kind: &str, _entry: Value) {
-        skipped("server-db::activity_log");
+    fn log_stream(&self, kind: &str, entry: Value) {
+        let text = |name: &str| entry[name].as_str().map(str::to_string);
+        let number = |name: &str| entry[name].as_f64();
+        let context = activity_log::StreamContext {
+            session_key: text("sessionKey").unwrap_or_default(),
+            topic_id: text("topicId"),
+            duration_ms: number("durationMs"),
+            tool_call_count: number("toolCallCount"),
+            sub_agent_parent_count: number("subAgentParentCount"),
+            prompt_tokens: number("promptTokens"),
+            completion_tokens: number("completionTokens"),
+            cost_cents: number("costCents"),
+            error_message: text("errorMessage"),
+            extra: entry["extra"].as_object().cloned().unwrap_or_default(),
+        };
+        self.db("activity log", |db| {
+            match kind {
+                "soft_timeout" => activity_log::log_stream_soft_timeout(db, &SystemEnv, &context),
+                "hard_timeout" => activity_log::log_stream_hard_timeout(db, &SystemEnv, &context),
+                "error" => activity_log::log_stream_error(db, &SystemEnv, &context),
+                "complete" => activity_log::log_stream_complete(db, &SystemEnv, &context),
+                "aborted" => activity_log::log_stream_aborted(db, &SystemEnv, &context, text("title").as_deref()),
+                "recovered" => activity_log::log_stream_recovered(db, &SystemEnv, &context),
+                other => eprintln!("[chat] unknown activity kind {other}"),
+            }
+            Ok(())
+        });
     }
 
     fn classify_shell(&self, _detail: Option<&Value>, _result: &str, _is_error: bool) -> Option<Value> {
@@ -566,26 +633,39 @@ impl StreamPorts for Ports {
         true
     }
 
-    fn is_passthrough_provider(&self, _provider: &str) -> bool {
-        false
+    fn is_passthrough_provider(&self, provider: &str) -> bool {
+        super::intake::passthrough(provider)
     }
 
-    fn is_control_tool(&self, _name: &str) -> bool {
-        false
+    fn is_control_tool(&self, name: &str) -> bool {
+        control_tools::is_control_tool(name)
     }
 
-    fn dispatch_browser_tool(&self, _tool_call_id: &str, _name: &str, _args: &Value, _topic: &Value) {}
+    fn dispatch_browser_tool(&self, _tool_call_id: &str, name: &str, _args: &Value, _topic: &Value) {
+        eprintln!("[chat] not wired: server-browser::dispatch_browser_tool_call, {name} is not run");
+    }
 
-    fn dispatch_control_tool(&self, _tool_call_id: &str, _name: &str, _args: &Value, _topic: &Value) {}
+    fn dispatch_control_tool(&self, tool_call_id: &str, name: &str, args: &Value, topic: &Value) {
+        let outcome = around::control_tool(self, name, args, topic);
+        if let Some(inbox) = lock(&self.live).inbox.clone() {
+            // A closed inbox is a turn that is over.
+            let _ = inbox.send(TurnMessage::ControlToolDone { id: tool_call_id.to_string(), outcome });
+        }
+    }
 
     fn browser_context_id(&self, topic: &Value) -> String {
         topic["id"].as_str().unwrap_or_default().to_string()
     }
 
-    fn mark_browser_navigated(&self, _topic_id: &str) {}
+    fn mark_browser_navigated(&self, topic_id: &str) {
+        lock(&super::router_state(&self.app).navigated).insert(topic_id.to_string());
+    }
 
-    fn clear_runtime_hold(&self, _provider: &str) {
-        skipped("server-shared::ProviderHolds");
+    fn clear_runtime_hold(&self, provider: &str) {
+        match self.app.services.find::<ProviderHolds>() {
+            Some(holds) => holds.clear_runtime_hold(provider),
+            None => skipped("server-shared::ProviderHolds"),
+        }
     }
 
     fn parse_codex_usage_limit(&self, _error: &str) -> Option<Value> {
@@ -596,8 +676,15 @@ impl StreamPorts for Ports {
         None
     }
 
-    fn set_provider_hold(&self, _hold: Value) {
-        skipped("server-shared::ProviderHolds");
+    fn set_provider_hold(&self, hold: Value) {
+        let Some(holds) = self.app.services.find::<ProviderHolds>() else { return skipped("server-shared::ProviderHolds") };
+        let request = HoldRequest {
+            until_ms: hold["untilMs"].as_f64().unwrap_or_default(),
+            window: hold["window"].as_str().unwrap_or_default(),
+            reason: hold["reason"].as_str().unwrap_or_default(),
+            provider: hold["provider"].as_str(),
+        };
+        holds.set_provider_hold(request, holds.now());
     }
 
     fn remember_codex_hold_login(&self) {}
@@ -614,9 +701,12 @@ impl StreamPorts for Ports {
         topics_server_providers::registry::small::is_billing_failed_error(Some(error))
     }
 
-    fn hold_for_billing_failure(&self, _provider: &str) -> Value {
-        skipped("server-shared::ProviderHolds");
-        Value::Null
+    fn hold_for_billing_failure(&self, provider: &str) -> Value {
+        let Some(holds) = self.app.services.find::<ProviderHolds>() else {
+            skipped("server-shared::ProviderHolds");
+            return Value::Null;
+        };
+        serde_json::to_value(holds.hold_for_billing_failure(provider, holds.now())).unwrap_or(Value::Null)
     }
 
     fn apply_usage_fallback(&self, _error: &str, _current: &str, _topic: &Value) -> Option<(String, Value)> {
@@ -899,33 +989,120 @@ impl StreamPorts for Ports {
         json!({ "usage": { "used": tokens, "size": window.unwrap_or(200_000.0) }, "model": model.or(fallback), "estimated": window.is_none() })
     }
 
-    fn background_of_turn(&self, _session_key: &str, _own_wake: Option<&str>) -> Value {
-        json!({ "backgroundRunning": false })
+    fn background_of_turn(&self, session_key: &str, own_wake: Option<&str>) -> Value {
+        use crate::wire::chat_around::wakes;
+        let state = wakes::engine_background(&self.app, session_key);
+        let card = if wakes::awaits_card(&self.app, session_key) { "running" } else { "none" };
+        let command = background::command_wake(self, session_key, own_wake);
+        let subagent = background::subagent_wake(self, session_key);
+        let (work, wake_only) = goal_continuation::background_of_turn(state, false, command, subagent, card);
+        json!({ "backgroundWork": work, "backgroundWakeOnly": wake_only })
     }
 
-    fn on_chat_turn_end(&self, _topic_id: &str, _clean: bool) {
-        skipped("server-tasks::on_chat_turn_end");
+    fn on_chat_turn_end(&self, topic_id: &str, clean: bool) {
+        match self.app.services.find::<crate::wire::review::ChatWiring>() {
+            Some(previews) => previews.on_chat_turn_end(topic_id, clean),
+            None => skipped("server-review::ChatPreviewWiring"),
+        }
     }
 
-    fn hook_chain(&self, _session_key: &str) -> Value {
-        json!({ "chainLength": 0, "turnLastRowId": null })
+    fn hook_chain(&self, session_key: &str) -> Value {
+        around::hook_chain(self, session_key)
     }
 
-    fn goal_on_turn_end(&self, _turn: Value) {
-        skipped("server-chat-around::goal_continuation");
+    fn goal_on_turn_end(&self, turn: Value) {
+        let Some(goals) = self.app.services.find::<GoalContinuation>() else { return skipped("server-chat-around::GoalContinuation") };
+        let text = |name: &str| turn[name].as_str().unwrap_or_default().to_string();
+        let flag = |name: &str| turn[name] == true;
+        let info = GoalTurnEnd {
+            session_key: text("sessionKey"),
+            topic_id: text("topicId"),
+            dispatched: flag("dispatched"),
+            end: text("end"),
+            cause: turn["cause"].as_str().map(str::to_string),
+            discarded: flag("discarded"),
+            pending_ask: flag("pendingAsk"),
+            background_work: flag("backgroundWork"),
+            background_wake_only: flag("backgroundWakeOnly"),
+            from_human: flag("fromHuman"),
+            woken: flag("woken"),
+            used_tools: flag("usedTools"),
+            last_assistant_text: text("lastAssistantText"),
+        };
+        lock(&self.live).goal = Some(tokio::spawn(async move { goals.on_turn_end(info).await }));
     }
 
-    fn run_turn_end_hook(&self, _event: Value) {
-        skipped("server-chat-around::hooks");
+    fn run_turn_end_hook(&self, event: Value) {
+        let Some(hooks) = self.app.services.find::<LifecycleHooks>() else { return skipped("server-shared::LifecycleHooks") };
+        let (goal, inbox) = {
+            let mut live = lock(&self.live);
+            (live.goal.take(), live.inbox.clone())
+        };
+        let Some(inbox) = inbox else { return };
+        tokio::spawn(async move {
+            let payload = event.as_object().cloned().unwrap_or_default();
+            let answer = hooks.run("turn-end", &payload).await;
+            let mut verdict = json!({ "ok": answer.ok });
+            if let Some(reason) = answer.reason {
+                verdict["reason"] = reason.into();
+            }
+            if let Some(text) = answer.continue_with {
+                verdict["continueWith"] = text.into();
+            }
+            // One turn per turn end: the hook yields only when the goal loop bought one.
+            let goal_bought = match goal {
+                Some(outcome) => outcome.await.is_ok_and(|o| goal_bought_turn(&o)),
+                None => false,
+            };
+            let _ = inbox.send(TurnMessage::HookVerdict { verdict, goal_bought_turn: goal_bought });
+        });
     }
 
-    fn continue_after_turn_end_hook(&self, _request: Value) {}
+    fn continue_after_turn_end_hook(&self, request: Value) {
+        let text = |name: &str| request[name].as_str().map(str::to_string);
+        let flag = |name: &str| request[name] == true;
+        let input = HookContinuationInput {
+            session_key: text("sessionKey").unwrap_or_default(),
+            subagent_chat: flag("subagentChat"),
+            text: text("text").unwrap_or_default(),
+            chain_length: request["chainLength"].as_u64().unwrap_or(0) as usize,
+            turn_last_row_id: text("turnLastRowId"),
+            ended_cleanly: flag("endedCleanly"),
+            pending_ask: flag("pendingAsk"),
+            goal_owns_turn: flag("goalOwnsTurn"),
+        };
+        let app = self.app.clone();
+        tokio::spawn(async move {
+            let db = app.ctx.db.clone();
+            continue_after_turn_end_hook(&input, &db, Arc::new(Columns), &around::Resender(app)).await;
+        });
+    }
 
     fn checkpoints_enabled(&self) -> bool {
-        false
+        around::checkpoints_enabled(self)
     }
 
-    fn capture_turn_checkpoint(&self, _project_path: &str, _session_key: &str, _label: &str) {}
+    fn capture_turn_checkpoint(&self, project_path: &str, session_key: &str, label: &str) {
+        // Not awaited: a slow git never delays the end of the turn.
+        match around::checkpoint(&self.app, project_path, session_key, label, "after") {
+            Ok(task) => {
+                let key = session_key.to_string();
+                tokio::spawn(async move {
+                    if let Ok(Err(error)) = task.await {
+                        eprintln!("[Chat] end-of-turn checkpoint failed for {key}: {error}");
+                    }
+                });
+            }
+            Err(error) => eprintln!("[solo] {error}"),
+        }
+    }
+}
+
+fn marker_value(m: &topics_server_db::compaction_markers::Marker) -> Value {
+    json!({
+        "id": m.id, "topicId": m.topic_id, "sessionKey": m.session_key, "afterMessageId": m.after_message_id,
+        "trigger": m.trigger, "preTokens": m.pre_tokens, "postTokens": m.post_tokens, "createdAt": m.created_at,
+    })
 }
 
 fn crashed_row(row: &Value) -> crashed_turn_notice::CrashedTurnRow {

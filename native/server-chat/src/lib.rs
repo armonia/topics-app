@@ -9,4 +9,5 @@ pub mod driver;
 pub mod external;
 pub mod ports;
 pub mod resume;
+pub mod transcript_gzip;
 pub mod turn;

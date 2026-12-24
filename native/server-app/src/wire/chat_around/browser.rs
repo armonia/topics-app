@@ -1,9 +1,10 @@
 //! `server/routes/browser-bridge.ts`: the routes a CLI drives the browser pane
-//! with. This server has no browser service wired, so no page is ever live:
-//! what drives one answers 501, what only names or closes a pane is answered.
+//! with, over the engine and the pane sockets of the browser wiring. What would
+//! run a browser tool (`browser-tool-dispatcher.ts` has no port) answers 501.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use axum::body::Bytes;
 use axum::http::{HeaderMap, Method, Uri};
@@ -12,18 +13,28 @@ use axum::routing::{any, post};
 use axum::Router;
 use serde_json::{json, Value};
 use tokio::task::block_in_place;
+use topics_server_attention::api::AttentionStore;
+use topics_server_browser::socket::PaneHub;
+use topics_server_browser::{BrowserEngine as _, ChromiumEngine};
 use topics_server_chat::checks::global_orchestrator_session as orchestrator;
-use topics_server_chat_around::browser_bridge::{Announce, BrowserBridge};
+use topics_server_chat_around::browser_bridge::{wait_for_attached_pane, Announce, BrowserBridge, PANE_WAIT_MS};
+use topics_server_chat_around::tab_inventory::{fallback_label, tabs_answer, task_prefix_of, Tab, TabKind};
 use topics_server_chat_around::ports::{BrowserHost, OpenPaneOutcome, OpenPaneRequest, Request, RouteAnswer, TerminalRef, Thrown};
 use topics_server_core::js::now_ms;
 use topics_server_core::rusqlite::{Connection, OptionalExtension};
 use topics_server_core::{Ctx, Reply};
+use topics_server_mcp::api::login_notice_input;
+use topics_server_prompt::api::find_topic_id_by_browser_context_id;
 use topics_server_prompt::{slug_tab_name, task_tab_context_id};
+use topics_server_terminals::api::TerminalsHandle;
 
 use super::http::topic_by_session_key;
 use crate::App;
 
-const NO_SERVICE: &str = "not wired: server-browser::BrowserService";
+const NO_DISPATCH: &str = "not wired: server-browser::dispatch_browser_tool_call_by_context";
+const NO_TASK_TAB: &str = "not wired: server-browser::persist_task_tab";
+const NO_RESOLVE: &str = "not wired: server-browser-api::LocalFiles (resolve_agent_nav_url has no files to serve from)";
+const NO_PANES: &str = "not wired: server-browser::socket::PaneHub";
 
 /// The tools of the browser spec that are served over MCP, by endpoint.
 const BRIDGED: [&str; 17] = [
@@ -33,6 +44,9 @@ const BRIDGED: [&str; 17] = [
 
 /// How long a detached login is remembered without a `login-done`.
 const DETACHED_TTL_MS: i64 = 31 * 60_000;
+
+/// How long a native pane has to say which page it shows.
+const STATUS_WAIT: Duration = Duration::from_millis(2000);
 
 /// Topics with a login popped out into its own window: its tabs and since when.
 #[derive(Default)]
@@ -49,6 +63,7 @@ impl Logins {
 }
 
 struct Host {
+    app: Arc<App>,
     ctx: Ctx,
     logins: Arc<Logins>,
     headers: HeaderMap,
@@ -60,6 +75,14 @@ impl Host {
         eprintln!("[solo] {what}");
         self.unwired.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get_or_insert_with(|| what.to_string());
         what.to_string()
+    }
+
+    fn hub(&self) -> Option<Arc<PaneHub>> {
+        self.app.services.find::<PaneHub>()
+    }
+
+    fn engine(&self) -> Option<Arc<ChromiumEngine>> {
+        self.app.services.find::<ChromiumEngine>()
     }
 
     fn read<T: Default>(&self, query: impl FnOnce(&Connection) -> T) -> T {
@@ -82,6 +105,31 @@ impl Host {
         })
     }
 
+    /// `labelForContext`: topic, task, terminal, then whatever the page says.
+    fn label_of_context(&self, context_id: &str, url: &str, title: &str) -> (String, TabKind) {
+        let topic = self.topic("id", context_id).or_else(|| {
+            let id = self.read(|db| find_topic_id_by_browser_context_id(db, context_id).ok().flatten());
+            self.topic("id", &id?)
+        });
+        if let Some(topic) = topic {
+            return (topic["name"].as_str().unwrap_or_default().to_string(), TabKind::Topic);
+        }
+        if let Some(prefix) = task_prefix_of(context_id) {
+            let like = format!("{prefix}%");
+            let task = self.read(|db| db.query_row("SELECT text FROM tasks WHERE id LIKE ? LIMIT 1", [like], |r| r.get::<_, Option<String>>(0)).optional().ok().flatten());
+            if let Some(text) = task {
+                let label = text.filter(|t| !t.is_empty()).map_or_else(|| "Task".to_string(), |t| format!("Task: {t}"));
+                return (label, TabKind::Other);
+            }
+        }
+        if let Some(term) = context_id.strip_prefix("term-").and_then(|id| self.terminal_session(id)) {
+            let dir = term.cwd.split('/').rfind(|part| !part.is_empty()).unwrap_or(&term.cwd);
+            let label = if dir.is_empty() { term.name.clone() } else { format!("{} · {dir}", term.name) };
+            return (label, TabKind::Terminal);
+        }
+        (fallback_label(context_id, url, title), TabKind::Other)
+    }
+
     /// `announceLoginDone`: was the topic popped out for this tab?
     fn login_over(&self, context_id: &str, reason: &str, topic_id: &str) -> bool {
         let mut all = self.logins.live(topic_id, now_ms());
@@ -100,7 +148,7 @@ fn filled(value: &Value) -> Option<&str> {
 }
 
 impl BrowserHost for Host {
-    /// The service of this build exists; it holds no context until it is wired.
+    /// As in Bun: the service of this build exists.
     fn has_service(&self) -> bool {
         true
     }
@@ -116,8 +164,12 @@ impl BrowserHost for Host {
     fn topic_by_session_key(&self, session_key: &str) -> Option<Value> {
         self.topic("session_key", session_key)
     }
-    fn terminal_session(&self, _id: &str) -> Option<TerminalRef> {
-        None
+    fn terminal_session(&self, id: &str) -> Option<TerminalRef> {
+        let Some(terminals) = self.app.services.find::<TerminalsHandle>() else {
+            eprintln!("[solo] not wired: server-terminals::TerminalPort::get");
+            return None;
+        };
+        terminals.0.get(id).map(|t| TerminalRef { id: t.id, name: t.name, cwd: t.cwd })
     }
     fn context_id_for_topic(&self, topic: &Value) -> String {
         topic["browserState"]["contextId"].as_str().or_else(|| topic["id"].as_str()).unwrap_or_default().to_string()
@@ -140,10 +192,10 @@ impl BrowserHost for Host {
     fn mark_navigated(&self, _topic_id: &str) {}
     /// Only the open of a task's tab saves, and opening is not wired.
     fn save_topic(&self, _topic: &Value) -> Result<(), Thrown> {
-        Err(Thrown(self.missing(NO_SERVICE)))
+        Err(Thrown(self.missing(NO_TASK_TAB)))
     }
     fn persist_task_tab(&self, _task_id: &str, _context_id: &str, _url: &str, _title: &str) {
-        self.missing(NO_SERVICE);
+        self.missing(NO_TASK_TAB);
     }
     fn attach_login_handle(&self, _context_id: &str, _handle: &str) {}
     fn broadcast(&self, frame: Value) {
@@ -152,39 +204,93 @@ impl BrowserHost for Host {
     fn now_ms(&self) -> i64 {
         now_ms()
     }
-    fn pane_attached(&self, _context_id: &str) -> bool {
-        false
+    fn pane_attached(&self, context_id: &str) -> bool {
+        self.hub().is_some_and(|hub| hub.pane_attached(context_id))
     }
-    fn native_pane(&self, _context_id: &str) -> bool {
-        false
+    fn native_pane(&self, context_id: &str) -> bool {
+        self.hub().is_some_and(|hub| hub.delegates().is_delegated(context_id))
     }
     /// Which addresses an agent may open is the browser's to say.
     fn resolve_agent_url(&self, _url: &str) -> Result<String, String> {
-        Err(self.missing(NO_SERVICE))
+        Err(self.missing(NO_RESOLVE))
     }
     async fn open_pane(&self, _request: OpenPaneRequest) -> Result<OpenPaneOutcome, Thrown> {
-        Err(Thrown(self.missing(NO_SERVICE)))
+        Err(Thrown(self.missing(NO_DISPATCH)))
     }
-    async fn focus_pane(&self, _context_id: &str) -> Result<bool, Thrown> {
-        Ok(false)
+    /// `makeFocusPaneFlow`: when nobody attaches, the primary window is nudged
+    /// to mount the pane, seeded with the page's current address.
+    async fn focus_pane(&self, context_id: &str) -> Result<bool, Thrown> {
+        if self.hub().is_none() {
+            return Err(Thrown(self.missing(NO_PANES)));
+        }
+        let wait = Duration::from_millis(PANE_WAIT_MS);
+        self.broadcast(json!({ "type": "browser:focus-pane", "contextId": context_id }));
+        if wait_for_attached_pane(self, context_id, wait).await {
+            return Ok(true);
+        }
+        let page = self.engine().and_then(|engine| engine.url_of(context_id)).map(|info| json!(info));
+        let url = page.as_ref().and_then(|p| p["url"].as_str()).unwrap_or_default();
+        self.broadcast(json!({ "type": "browser:force-open", "contextId": context_id, "url": url }));
+        Ok(wait_for_attached_pane(self, context_id, wait).await)
     }
-    async fn destroy_context(&self, _context_id: &str) -> Result<(), String> {
-        Ok(())
+    async fn destroy_context(&self, context_id: &str) -> Result<(), String> {
+        match self.engine() {
+            Some(engine) => engine.destroy_context(context_id).await.map_err(|e| e.0),
+            None => Err("not wired: server-browser::ChromiumEngine".into()),
+        }
     }
     fn bridged_tool(&self, endpoint: &str) -> Option<String> {
         BRIDGED.contains(&endpoint).then(|| format!("browser_{}", endpoint.replace('-', "_")))
     }
     async fn dispatch_tool(&self, _tool: &str, _args: Value, _context_id: &str) -> Result<Value, String> {
-        Err(self.missing(NO_SERVICE))
+        Err(self.missing(NO_DISPATCH))
     }
     async fn auto_open_for_page_op(&self, _tool: &str, _topic: &Value, _context_id: &str, _is_task_topic: bool, _last_attempt: Option<i64>, _announce: Announce) -> Result<Option<i64>, Thrown> {
         Ok(None)
     }
+    /// `collectLiveContextIds`: the native panes, then the engine's contexts.
     fn live_context_ids(&self) -> Vec<String> {
-        Vec::new()
+        let mut ids = self.hub().map(|hub| hub.delegates().list_delegated()).unwrap_or_default();
+        for context in self.engine().map(|engine| engine.list_contexts()).unwrap_or_default() {
+            if !ids.contains(&context.id) {
+                ids.push(context.id);
+            }
+        }
+        ids
     }
-    async fn list_tabs(&self, _own: Option<&str>) -> Result<Value, String> {
-        Ok(json!([]))
+    /// `listBrowserTabs`: every live context, with its page and its owner.
+    async fn list_tabs(&self, own: Option<&str>) -> Result<Value, String> {
+        let contexts = self.engine().map(|engine| engine.list_contexts()).unwrap_or_default();
+        let hub = self.hub();
+        // A native pane is asked for its page, all at once and never for long.
+        let asked: Vec<_> = self
+            .live_context_ids()
+            .into_iter()
+            .map(|id| {
+                let pane = hub.clone().filter(|hub| hub.delegates().is_delegated(&id));
+                tokio::spawn(async move {
+                    let status = match pane {
+                        Some(hub) => tokio::time::timeout(STATUS_WAIT, hub.delegates().delegate_op(&id, "browser_status", json!({}))).await.ok().filter(|s| s.get("error").is_none()),
+                        None => None,
+                    };
+                    (id, status)
+                })
+            })
+            .collect();
+        let mut tabs = Vec::new();
+        for one in asked {
+            let (id, status) = one.await.map_err(|e| e.to_string())?;
+            let text = |key: &str| status.as_ref().and_then(|s| s[key].as_str()).unwrap_or_default().to_string();
+            let (mut url, mut title) = (text("url"), text("title"));
+            if url.is_empty() && title.is_empty() {
+                if let Some(row) = contexts.iter().find(|c| c.id == id) {
+                    (url, title) = (row.url.clone(), row.title.clone());
+                }
+            }
+            let (label, kind) = self.label_of_context(&id, &url, &title);
+            tabs.push(Tab { context_id: id, url, title, label, kind });
+        }
+        Ok(tabs_answer(tabs, own))
     }
     fn token_ok(&self, _request: &Request) -> bool {
         let path = topics_server_core::dirs::topics_home().join("daemon-state.json");
@@ -213,11 +319,17 @@ impl BrowserHost for Host {
             }
         }
         let mut frame = json!({ "type": "browser:login-request", "contextId": context_id, "url": "", "detached": detached && !open });
-        if let Some(topic) = topic {
-            frame["topicId"] = topic.into();
+        if let Some(topic) = &topic {
+            frame["topicId"] = topic.clone().into();
         }
         self.broadcast(frame);
-        eprintln!("[solo] not wired: server-attention::recordHistoryRow (login notice)");
+        match self.app.services.find::<Mutex<AttentionStore>>() {
+            Some(attention) => {
+                let notice = login_notice_input(context_id, "", topic.as_deref());
+                block_in_place(|| attention.lock().unwrap_or_else(std::sync::PoisonError::into_inner).record_history_row(&notice));
+            }
+            None => eprintln!("[solo] not wired: server-attention::AttentionStore (login notice)"),
+        }
         Ok(())
     }
     async fn login_done(&self, request: &Request) -> Result<Option<RouteAnswer>, Thrown> {
@@ -252,14 +364,14 @@ impl BrowserHost for Host {
     }
 }
 
-async fn route(state: Arc<(BrowserBridge, Arc<Logins>)>, ctx: Ctx, method: Method, uri: Uri, headers: HeaderMap, body: Bytes) -> Response {
+async fn route(app: Arc<App>, state: Arc<(BrowserBridge, Arc<Logins>)>, ctx: Ctx, method: Method, uri: Uri, headers: HeaderMap, body: Bytes) -> Response {
     let request = Request {
         method: method.as_str().to_string(),
         path: uri.path().to_string(),
         headers: headers.iter().filter_map(|(n, v)| Some((n.as_str().to_string(), v.to_str().ok()?.to_string()))).collect(),
         body: body.to_vec(),
     };
-    let host = Host { ctx, logins: state.1.clone(), headers, unwired: Mutex::default() };
+    let host = Host { app, ctx, logins: state.1.clone(), headers, unwired: Mutex::default() };
     let answered = state.0.handle(&request, &host).await;
     if let Some(what) = host.unwired.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take() {
         return Reply::error(501, &what);
@@ -276,11 +388,12 @@ async fn route(state: Arc<(BrowserBridge, Arc<Logins>)>, ctx: Ctx, method: Metho
     }
 }
 
-pub(super) fn router(_app: &Arc<App>) -> Router<Ctx> {
+pub(super) fn router(app: &Arc<App>) -> Router<Ctx> {
     let mut bridge = BrowserBridge::default();
     bridge.task_browser_disabled = std::env::var("TOPICS_TASK_BROWSER").is_ok_and(|v| v == "0");
     let state = Arc::new((bridge, Arc::new(Logins::default())));
-    let serve = move |ctx: Ctx, method: Method, uri: Uri, headers: HeaderMap, body: Bytes| route(state.clone(), ctx, method, uri, headers, body);
+    let app = app.clone();
+    let serve = move |ctx: Ctx, method: Method, uri: Uri, headers: HeaderMap, body: Bytes| route(app.clone(), state.clone(), ctx, method, uri, headers, body);
     Router::new()
         .route("/api/topics/{id}/browser", any(serve.clone()))
         .route("/api/sessions/{sessionKey}/browser", any(serve.clone()))

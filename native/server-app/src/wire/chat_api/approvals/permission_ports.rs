@@ -26,9 +26,11 @@ use topics_server_db::SystemEnv;
 use topics_server_prompt::service::PromptService;
 use topics_server_shared::server::ask_user_bridge::{AskIdentity, AskUserBridge, AskUserBridgeOptions, ASK_LEG_MS};
 use topics_server_shared::server::{autonomy_mode, outbound_gate, subagent_tool_policy};
+use topics_server_tasks::AddCommentArgs;
 
 use super::super::topics::host::{Codec, Host};
 use crate::wire::chat_around::person::Person;
+use crate::wire::tasks::Board;
 use crate::App;
 
 /// How many rows of the active thread an answer looks at.
@@ -37,6 +39,8 @@ const RECENT_ROWS: u32 = 20;
 pub(super) struct Ports {
     pub host: Host,
     app: Arc<App>,
+    /// Kept: a late answer reaches the ports from a timer's thread too.
+    pub runtime: tokio::runtime::Handle,
 }
 
 struct Columns;
@@ -91,7 +95,7 @@ impl FreeModeHost for FreeMode<'_> {
 
 impl Ports {
     pub fn new(app: &Arc<App>, ctx: Ctx) -> Self {
-        Self { host: Host::new(app, ctx), app: app.clone() }
+        Self { host: Host::new(app, ctx), app: app.clone(), runtime: tokio::runtime::Handle::current() }
     }
 
     pub fn app(&self) -> &Arc<App> {
@@ -100,6 +104,14 @@ impl Ports {
 
     pub fn person(&self) -> Person {
         Person::new(&self.app, &self.host.ctx)
+    }
+
+    pub fn board(&self) -> Option<Arc<Board>> {
+        let found = self.app.services.find::<Board>();
+        if found.is_none() {
+            self.host.not_wired("server-tasks::TaskService");
+        }
+        found
     }
 
     pub fn bridge(&self) -> Option<Arc<AskUserBridge>> {
@@ -257,7 +269,7 @@ impl PermissionPorts for Ports {
         outbound_gate::outbound_hold_of_session(session_key, now_ms() as f64)
     }
 
-    /// A question of a card's session is routed to its thread by the board, which is not wired:
+    /// A question of a card's session is routed to its thread by the board, which no crate has:
     /// the panel in the chat stays, as in Bun when the thread refuses it.
     fn route_ask_to_task_thread(&self, session_key: &str, _questions: &Value, _comment: &CardComment<'_>) -> Result<Option<RoutedAsk>, String> {
         let card = self.read(|db| db.query_row("SELECT 1 FROM tasks t JOIN topics p ON p.id = t.topic_id WHERE p.session_key = ?", [session_key], |_| Ok(())).is_ok());
@@ -276,12 +288,17 @@ impl PermissionPorts for Ports {
         false
     }
 
-    fn add_task_comment(&self, _comment: Value) -> Result<Option<Value>, String> {
-        Err("not wired: server-tasks::addComment".into())
+    fn add_task_comment(&self, comment: Value) -> Result<Option<Value>, String> {
+        let board = self.board().ok_or("not wired: server-tasks::TaskService")?;
+        let args: AddCommentArgs = serde_json::from_value(comment).map_err(|e| e.to_string())?;
+        let written = block_in_place(|| board.write(move |svc| svc.add_comment(&args))).map_err(|e| e.message)?;
+        serde_json::to_value(written).map(Some).map_err(|e| e.to_string())
     }
 
-    fn get_task(&self, _task_id: &str, _project_id: &str) -> Result<Option<Value>, String> {
-        Err("not wired: server-tasks::get".into())
+    fn get_task(&self, task_id: &str, project_id: &str) -> Result<Option<Value>, String> {
+        let board = self.board().ok_or("not wired: server-tasks::TaskService")?;
+        let found = block_in_place(|| board.read(|svc| svc.get(task_id, Some(project_id).filter(|p| !p.is_empty())))).map_err(|e| e.message)?;
+        found.map(|d| serde_json::to_value(d.task).map_err(|e| e.to_string())).transpose()
     }
 
     fn take_buffered_decision(&self, session_key: &str, tool_use_id: &str) -> Option<String> {
