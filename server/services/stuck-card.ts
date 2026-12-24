@@ -165,10 +165,10 @@ export function sweepStuckCards(deps: StuckSweepDeps): Array<{ id: string; reque
   const spoke: Array<{ id: string; requeued: boolean }> = [];
   const cards = [...deps.svc.list({ scope: "all", status: "todo" }), ...deps.svc.list({ scope: "all", status: "in_progress" })];
   for (const card of cards) {
-    // A card a person holds, or whose work is a person's, is not stuck: it is theirs.
-    if (deps.svc.agentBarred?.(card.id)) continue;
     const verdict = diagnoseStuckCard(card, deps);
     if (!verdict) continue;
+    // A card a person holds, or whose work is a person's, is not stuck: it is theirs.
+    if (deps.svc.agentBarred?.(card.id)) continue;
     const thread = deps.svc.get(card.id);
     if (!thread) continue;
     // The one-note-ever rule only covers the NOTE: a card already told "the
