@@ -7,10 +7,14 @@ use topics_server_core::rusqlite::{self, types::Value as Sql, Connection};
 use topics_server_core::Db;
 use topics_server_prompt::ports::thread::{BlocksColumn, ThreadPorts};
 use topics_server_prompt::thread::{LoadOpts, SkeletonEntry, SkeletonRow, Thread, ThreadError};
+use topics_server_providers::openai::ports::{Compacted, HandoffSource};
 
 use super::access::Holds;
 use super::redaction;
+use crate::api::AgentMessage;
 use crate::engine::deps::ImageNotes;
+use crate::engine::history_rehydrate::rehydrate_history;
+use crate::engine::{compact_to_budget, estimate_tokens, wire, DROPPED};
 use crate::ports::{EngineHost, ThinkingConfig, ThreadStore};
 
 pub struct Host {
@@ -229,5 +233,37 @@ impl ThreadStore for Threads {
             .map_err(|e| e.to_string())?;
         let rows = crate::lock(&loaded).take().unwrap_or_else(|| Err("the thread was not read".into()))?;
         Ok(rows.into_iter().map(|m| json!(m)).collect())
+    }
+}
+
+/// `HandoffSource` of the command-line providers over the engine's own rules.
+pub struct Handoff {
+    pub db: Db,
+    pub host: Host,
+}
+
+fn agent_messages(messages: &[Value]) -> Vec<AgentMessage> {
+    messages.iter().filter_map(|m| serde_json::from_value(m.clone()).ok()).collect()
+}
+
+impl HandoffSource for Handoff {
+    fn rehydrate(&self, session_key: &str, message_rows: u64) -> Vec<Value> {
+        let threads = Threads(self.db.clone());
+        let rows = usize::try_from(message_rows).unwrap_or(usize::MAX);
+        let history = rehydrate_history(Some(&threads), session_key, rows, None, &self.host, &self.host);
+        history.iter().map(wire::message).collect()
+    }
+
+    fn compact_to_budget(&self, messages: &[Value], budget_tokens: f64) -> Compacted {
+        let done = compact_to_budget(&agent_messages(messages), budget_tokens.max(0.0) as u64, &self.host);
+        Compacted { messages: done.messages.iter().map(wire::message).collect(), dropped_messages: done.dropped_messages as u64 }
+    }
+
+    fn estimate_tokens(&self, messages: &[Value]) -> f64 {
+        estimate_tokens(&agent_messages(messages), None, &self.host) as f64
+    }
+
+    fn dropped_marker(&self) -> String {
+        DROPPED.into()
     }
 }

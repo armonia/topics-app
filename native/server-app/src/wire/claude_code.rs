@@ -3,9 +3,8 @@
 //!
 //! What it takes from other areas is looked up in the registry when used:
 //! - `Mutex<AttentionStore>` (`topics_server_attention::api`): the attention area.
-//! - [`TrackerImportSink`]: whoever wires the chat thread (`server-prompt`).
-//! - [`TerminalHookSink`]: the terminals area.
-//!
+//! - `PromptService` (the chat thread the import sweep writes), `TerminalsHandle`,
+//!   `Subagents`, `PermissionBridge`, `Fleet`.
 //! - `Access` (native agent), `Plugs` and `SnapshotManager` (providers), and,
 //!   when somebody puts them there, `ProviderHolds`, `AskUserBridge`,
 //!   `HumanHoldEvents` (`server-shared`) and [`EngineObserverSink`] (the chat).
@@ -13,6 +12,9 @@
 //! Routes this area leaves to others: `/api/transcripts/import` (`server-mcp`),
 //! `/api/topics/adopt-claude` and `/resumable-sessions` (`server-chat-api`),
 //! `/api/external-sessions` (`server-chat`).
+
+mod guard;
+mod import;
 
 use std::collections::BTreeMap;
 use std::fs::File;
@@ -29,6 +31,12 @@ use axum::Router;
 use serde_json::{json, Map, Value};
 use tokio::runtime::Handle;
 use topics_server_agents_around::agents::background_bash_record::BashRecords;
+use topics_server_chat::resume::permission_bridge::PermissionBridge;
+use topics_server_metering::machine::fleet::Fleet;
+use topics_server_prompt::service::PromptService;
+use topics_server_shared::utils::path_env::augment_path;
+use topics_server_subagents::Subagents;
+use topics_server_terminals::api::TerminalsHandle;
 use topics_server_agents_around::agents::delegation_policy::{delegation_hook_script, DELEGATION_NUDGE};
 use topics_server_agents_around::agents::hook_order::{self, HookOrderVerdict};
 use topics_server_agents_around::agents::jsonl_tail_window;
@@ -116,24 +124,6 @@ use topics_server_shared::shared::effort::EFFORT_TIERS;
 use topics_server_tasks::side::cards::chat_approval::clean_approve_task_ids;
 
 use crate::App;
-
-/// Where the import sweep writes. Put in the registry by the owner of the chat
-/// thread; without it the sweep is not armed.
-#[allow(dead_code)]
-pub(crate) struct TrackerImportSink(pub Arc<dyn ImportSink>);
-
-/// What a Claude Code hook tells the terminals (`routes/terminal.ts`).
-pub(crate) trait TerminalHooks: Send + Sync {
-    /// `noteClaudeHookSession`
-    fn note_hook_session(&self, claude_session_id: &str);
-    /// `noteSubAgentStopHook`
-    fn note_sub_agent_stop(&self, claude_session_id: &str);
-    /// `autoNameClaudeSession`
-    fn auto_name(&self, claude_session_id: &str, transcript_path: Option<&str>);
-}
-
-#[allow(dead_code)]
-pub(crate) struct TerminalHookSink(pub Arc<dyn TerminalHooks>);
 
 /// The Bash calls the hooks reported, for whoever freezes background shells.
 pub(crate) struct HookBashRecords(pub Mutex<BashRecords>);
@@ -343,33 +333,7 @@ impl Transcripts for TranscriptFiles {
     }
 }
 
-// ---------------------------------------------------------------- import, host
-
-struct Sink(Weak<App>);
-
-impl Sink {
-    fn neighbour(&self) -> Result<Arc<TrackerImportSink>, Error> {
-        self.0.upgrade().and_then(|app| app.services.find::<TrackerImportSink>()).ok_or_else(|| Error("not wired: server-prompt::thread::Thread::append_imported_messages".into()))
-    }
-}
-
-impl ImportSink for Sink {
-    fn last_message_id(&self, session_key: &str) -> Result<Option<String>, Error> {
-        self.neighbour()?.0.last_message_id(session_key)
-    }
-    fn append_messages(&self, session_key: &str, messages: &[Value]) -> Result<(), Error> {
-        self.neighbour()?.0.append_messages(session_key, messages)
-    }
-    fn resolve_tool_result(&self, session_key: &str, resolution: &ToolResolution) -> Result<(), Error> {
-        self.neighbour()?.0.resolve_tool_result(session_key, resolution)
-    }
-    fn topic_id_for_session_key(&self, session_key: &str) -> Result<Option<String>, Error> {
-        self.neighbour()?.0.topic_id_for_session_key(session_key)
-    }
-    fn announce_thread_changed(&self, session_key: &str) -> Result<(), Error> {
-        self.neighbour()?.0.announce_thread_changed(session_key)
-    }
-}
+// ---------------------------------------------------------------- host
 
 struct TrackerHost(Ctx, Weak<App>);
 
@@ -388,8 +352,23 @@ impl TrackerHost {
     }
 }
 
+impl TrackerHost {
+    fn terminals(&self) -> Option<Arc<TerminalsHandle>> {
+        service::<TerminalsHandle>(&self.1, "server-terminals TerminalsHandle")
+    }
+
+    /// The live pane running this conversation, before what its row says.
+    fn live_terminal(&self, claude_session_id: &str) -> Option<String> {
+        let panes = self.terminals()?.0.agent_cli_pids();
+        let found = panes.iter().find(|p| p["claudeSessionId"].as_str() == Some(claude_session_id))?;
+        found["sessionId"].as_str().map(str::to_owned)
+    }
+}
+
 impl Host for TrackerHost {
-    // `pty_idle_ms` keeps its default: the pty table belongs to the terminals.
+    fn pty_idle_ms(&self, claude_session_id: &str) -> Option<i64> {
+        self.terminals()?.0.claude_pty_idle_ms(claude_session_id)
+    }
     fn is_session_locally_driven(&self, session_key: &str) -> bool {
         let engine = self.1.upgrade().and_then(|app| app.services.find::<ClaudeCodeEngine>()).and_then(|e| e.get());
         engine.is_some_and(|e| e.is_turn_process_alive(session_key))
@@ -398,7 +377,8 @@ impl Host for TrackerHost {
         Some(match session_key.filter(|k| !k.is_empty()) {
             Some(key) => self.id("SELECT id FROM topics WHERE session_key = ?", key).map_or_else(|| format!("session:{key}"), |id| attention::topic_subject(&id)),
             None => self
-                .id("SELECT id FROM terminal_sessions WHERE claude_session_id = ? LIMIT 1", claude_session_id)
+                .live_terminal(claude_session_id)
+                .or_else(|| self.id("SELECT id FROM terminal_sessions WHERE claude_session_id = ? LIMIT 1", claude_session_id))
                 .map_or_else(|| format!("claude:{claude_session_id}"), |id| attention::terminal_subject(&id)),
         })
     }
@@ -408,12 +388,13 @@ impl Host for TrackerHost {
 
 struct ServerBridge {
     state_dir: PathBuf,
+    /// The broker's socket, for the fleet: metering is installed after this area.
+    socket: std::sync::OnceLock<String>,
 }
 
 impl BridgeHost for ServerBridge {
     fn augment_path(&self) -> String {
-        not_wired("augmentPath (server/utils/path-env.ts) for the ai-bridge daemon");
-        std::env::var("PATH").unwrap_or_default()
+        augment_path(&std::env::var("PATH").unwrap_or_default())
     }
     fn state_dir(&self) -> PathBuf {
         self.state_dir.clone()
@@ -421,20 +402,28 @@ impl BridgeHost for ServerBridge {
     fn env_data_dir(&self) -> Option<String> {
         ["DATA_DIR", "TOPICS_DATA_DIR"].iter().find_map(|k| std::env::var(k).ok().filter(|v| !v.is_empty()))
     }
-    fn register_fleet_socket(&self, _socket_path: &str) {
-        not_wired("registerFleetSocket (server-usage)");
+    fn register_fleet_socket(&self, socket_path: &str) {
+        let _ = self.socket.set(socket_path.to_owned());
     }
 }
 
-/// The daemon: our binary next to the server, else Bun's script under `node`.
+struct BrokerSocket(String);
+
+/// Where the daemon can be: our binary next to the server, or Bun's script
+/// under `node` in the checkout (`root`: `TOPICS_FRONT_ROOT`, else the folder
+/// the server was started in). An installed server has only the first.
+fn daemon_places(root: &Path) -> (Option<PathBuf>, PathBuf) {
+    let name = if cfg!(windows) { "topics-ai-bridge.exe" } else { "topics-ai-bridge" };
+    (std::env::current_exe().ok().map(|exe| exe.with_file_name(name)), root.join("server").join("ai-bridge.mjs"))
+}
+
 /// Never the server binary itself: it does not take the daemon flag, and would
 /// start a second server.
 fn daemon_launch(root: &Path) -> Option<Launch> {
-    let sibling = std::env::current_exe().ok()?.with_file_name(if cfg!(windows) { "topics-ai-bridge.exe" } else { "topics-ai-bridge" });
-    if sibling.is_file() {
+    let (sibling, script) = daemon_places(root);
+    if let Some(sibling) = sibling.filter(|s| s.is_file()) {
         return Some(Launch { cmd: sibling.to_string_lossy().into_owned(), args: Vec::new() });
     }
-    let script = root.join("server").join("ai-bridge.mjs");
     script.is_file().then(|| Launch { cmd: "node".into(), args: vec![script.to_string_lossy().into_owned()] })
 }
 
@@ -451,10 +440,16 @@ pub fn install(app: &Arc<App>) {
     app.services.put(Arc::new(ClaudeCodeEngine::default()));
     match daemon_launch(&app.root) {
         Some(launch) => {
-            let host = ServerBridge { state_dir: dirs::state_dir(&app.root) };
+            let host = ServerBridge { state_dir: dirs::state_dir(&app.root), socket: Default::default() };
             app.services.put(Arc::new(AiBridgeClient::new(ClientConfig::for_server(&host, launch))));
+            if let Some(socket) = host.socket.into_inner() {
+                app.services.put(Arc::new(BrokerSocket(socket)));
+            }
         }
-        None => not_wired("the ai-bridge daemon (no topics-ai-bridge binary and no server/ai-bridge.mjs)"),
+        None => {
+            let (sibling, script) = daemon_places(&app.root);
+            eprintln!("[claude-code] not wired: the ai-bridge daemon, neither {sibling:?} nor {script:?} exists");
+        }
     }
     let Ok(runtime) = Handle::try_current() else {
         eprintln!("[claude-code] no tokio runtime: the session tracker is not built");
@@ -465,13 +460,13 @@ pub fn install(app: &Arc<App>) {
         db: app.ctx.db.clone(),
         runtime: runtime.clone(),
         frames: Arc::new(app.ctx.events.clone()),
-        scheduler: Arc::new(TokioScheduler(runtime)),
+        scheduler: Arc::new(TokioScheduler(runtime.clone())),
         now: system_clock(),
         attention: Arc::new(attention.clone()),
         hooks: Arc::new(Ordering),
         transcripts: Arc::new(TranscriptFiles),
         host: Arc::new(TrackerHost(app.ctx.clone(), Arc::downgrade(app))),
-        import_sink: Some(Arc::new(Sink(Arc::downgrade(app)))),
+        import_sink: Some(Arc::new(import::Sink { app: Arc::downgrade(app), runtime: runtime.clone() })),
     };
     let tracker = Tracker::new(deps, Options::new(app.ctx.home.to_string_lossy().into_owned()));
     // For the neighbours that park, feed or read sessions.
@@ -480,17 +475,31 @@ pub fn install(app: &Arc<App>) {
 }
 
 pub fn start(app: &Arc<App>) {
+    if let Some(socket) = app.services.find::<BrokerSocket>() {
+        match app.services.find::<Fleet>() {
+            Some(fleet) => fleet.register_socket("ai-bridge", &socket.0),
+            None => not_wired("server-metering::machine::fleet::Fleet::register_socket"),
+        }
+    }
     let Some(wired) = app.services.find::<Wired>() else { return };
     wired.attention.observe();
     let tracker = wired.tracker.clone();
     tokio::task::spawn_blocking(move || tracker.recover_from_jsonl(None));
     wired.tracker.start_reaper(None);
     wired.tracker.start_jsonl_tail(None);
-    if app.services.find::<TrackerImportSink>().is_some() {
+    if app.services.find::<PromptService>().is_some() {
         wired.tracker.start_import_sweep(None);
     } else {
-        not_wired("the import sweep of adopted sessions (no TrackerImportSink)");
+        not_wired("the import sweep of adopted sessions (no server-prompt::service::PromptService)");
     }
+}
+
+/// `sessionHasBackgroundWork`, for the neighbours. `None`: no engine is built
+/// yet (providers start after this area), so nobody can say.
+#[allow(dead_code)] // for the attention wire
+pub(crate) fn session_has_background_work(app: &App, session_key: &str) -> Option<bool> {
+    let engine = app.services.find::<ClaudeCodeEngine>()?.get()?;
+    Some(engine.has_background_work(session_key))
 }
 
 // ---------------------------------------------------------------- routes
@@ -528,6 +537,9 @@ fn boot_hook_files(app: &App) -> String {
         (scripts::delegation_hook_path(&home), delegation_hook_script(DELEGATION_NUDGE)),
         (scripts::worktree_hook_path(&home), WORKTREE_HOOK_SCRIPT.to_owned()),
     ];
+    if let Err(error) = guard::write_header(&home, &token) {
+        eprintln!("[claude-hooks] the checkout guard will refuse git, its header file was not written: {error}");
+    }
     for (path, content) in files {
         if let Err(error) = scripts::write_hook_script(&path, &content, &ScriptFiles) {
             eprintln!("[claude-hooks] Failed to write the hook script {error}");
@@ -590,21 +602,21 @@ fn ingest(app: &App, wired: &Wired, event: String, headers: &HeaderMap, body: &[
             _ => {}
         }
     }
-    let terminals = app.services.find::<TerminalHookSink>();
-    if terminals.is_none() {
-        not_wired("noteClaudeHookSession/noteSubAgentStopHook/autoNameClaudeSession (routes/terminal.ts)");
-    }
+    let weak = wired.attention.app.clone();
+    let terminals = service::<TerminalsHandle>(&weak, "server-terminals TerminalsHandle (note_claude_hook_session, auto_name_claude)");
     // Before the hook lands: a `/clear` moves the pane to the new session id.
     if let Some(t) = &terminals {
-        t.0.note_hook_session(&sid);
+        t.0.note_claude_hook_session(&sid);
     }
     let result = wired.tracker.ingest_hook(&payload, Some(arrived_at));
-    if let Some(t) = &terminals {
-        if event == "Stop" {
-            t.0.note_sub_agent_stop(&sid);
+    if event == "Stop" {
+        if let Some(subagents) = service::<Subagents>(&weak, "server-subagents Subagents::note_stop_hook") {
+            subagents.note_stop_hook(&sid);
         }
-        if event == "UserPromptSubmit" || event == "Stop" {
-            t.0.auto_name(&sid, text("transcript_path"));
+    }
+    if event == "UserPromptSubmit" || event == "Stop" {
+        if let Some(t) = &terminals {
+            t.0.auto_name_claude(&sid, text("transcript_path"));
         }
     }
     Reply::json(json!({ "ok": true, "result": result_kind(&result) }))
@@ -654,6 +666,11 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
                 })
             }),
         );
+    let judge = wired.clone();
+    router = router.route(
+        guard::PATH,
+        post(move |headers: HeaderMap, body: Bytes| async move { blocking(move || guard::answer(&headers, &body, judge.hook_token.get().map(String::as_str))).await }),
+    );
     // `routes/e2e.ts`: one reaper pass with its clock in the future.
     if std::env::var("TOPICS_E2E").is_ok_and(|v| v == "1") {
         let reaper = wired.tracker.clone();
@@ -1052,8 +1069,14 @@ impl EngineHost for Around {
     fn is_human_hold(&self, session_key: &str) -> bool {
         self.server.ctx.plugs.is_human_hold(session_key)
     }
-    fn release_human_hold(&self, _session_key: &str, _why: &str) {
-        not_wired("lib/human-hold releaseHumanHold (no PermissionBridge in this process)");
+    fn release_human_hold(&self, session_key: &str, why: &str) {
+        // `releaseHumanHold`: the open question and the open permissions.
+        if let Some(asks) = service::<AskUserBridge>(&self.app, "server-shared AskUserBridge") {
+            asks.cancel_ask(session_key, Some(why));
+        }
+        if let Some(permissions) = service::<PermissionBridge>(&self.app, "server-chat PermissionBridge") {
+            permissions.cancel_session(session_key, why);
+        }
     }
     fn end_ask(&self, session_key: &str) {
         if let Some(asks) = service::<AskUserBridge>(&self.app, "server-shared AskUserBridge") {
@@ -1161,7 +1184,7 @@ impl McpHost for Around {
             }
         }
         // The CLI reports a server that does not start: better than a second Topics server.
-        not_wired("the Topics MCP bridge (needs bun and the checkout: the server binary does not take --topics-mcp-bridge)");
+        not_wired("the Topics MCP bridge without bun: server-rs/src/main.rs must answer --topics-mcp-bridge with topics_server_mcp::run_stdio");
         ("topics-mcp-bridge-not-wired".into(), flags.to_vec())
     }
     fn resolve_inherited_mcp(&self) -> InheritedMcp {
@@ -1247,24 +1270,12 @@ struct Hooks {
     checkout_guard: Value,
 }
 
-/// Bun's guard is JavaScript that Bun runs: the command is taken from Bun's own
-/// module, so both servers refuse the same. Where that cannot be done, every
-/// command that names git is refused: nothing Bun refuses gets through.
-fn checkout_guard(root: &Path) -> Value {
-    const REFUSE_GIT: &str = "if grep -q git; then echo 'Refused: the live checkout guard cannot run in this server (no bun or no checkout), so git commands are refused to board agents.' >&2; exit 2; fi";
-    let module = root.join("server").join("lib").join("live-checkout-branch-guard.ts");
-    let env = |name: &str| std::env::var(name).ok();
-    let exported = which("bun", &env).filter(|_| module.is_file()).and_then(|bun| {
-        let script = format!("process.stdout.write((await import({})).LIVE_CHECKOUT_GUARD_CMD)", Value::from(module.to_string_lossy().as_ref()));
-        let out = std::process::Command::new(bun).args(["--no-env-file", "-e", &script]).stdin(std::process::Stdio::null()).output().ok()?;
-        let command = String::from_utf8(out.stdout).ok()?;
-        (out.status.success() && command.starts_with("bun -e ")).then_some(command)
-    });
-    let command = exported.unwrap_or_else(|| {
-        not_wired("live-checkout-branch-guard without bun: board agents are refused every git command");
-        REFUSE_GIT.to_owned()
-    });
-    json!({ "PreToolUse": [{ "matcher": "Bash", "hooks": [{ "type": "command", "command": command }] }] })
+/// This server on the loopback, with the scheme its listener has (as `server-rs` decides it).
+fn loopback_base(app: &App) -> String {
+    let certs = std::env::var_os("TOPICS_TLS_DIR").filter(|v| !v.is_empty()).map_or_else(|| app.root.join("certs"), PathBuf::from);
+    let no_tls = std::env::var_os("NO_TLS").is_some_and(|v| !v.is_empty());
+    let tls = !no_tls && certs.join("fullchain.pem").is_file() && certs.join("key.pem").is_file();
+    format!("{}://127.0.0.1:{}", if tls { "https" } else { "http" }, app.port)
 }
 
 impl ClaudeHooks for Hooks {
@@ -1281,7 +1292,7 @@ impl ClaudeHooks for Hooks {
 
 fn claude_code(app: &Arc<App>, config: &ProviderConfig) -> Result<Arc<dyn Provider>, String> {
     let runtime = Handle::try_current().map_err(|_| "claude-code needs a tokio runtime")?;
-    let broker = app.services.find::<AiBridgeClient>().ok_or("not wired: the ai-bridge daemon (no binary and no server/ai-bridge.mjs)")?;
+    let broker = app.services.find::<AiBridgeClient>().ok_or("not wired: the ai-bridge daemon (no topics-ai-bridge next to the server, no server/ai-bridge.mjs under its root)")?;
     let plugs = app.services.find::<Plugs>().ok_or("not wired: server-providers Plugs")?;
     let state_dir = dirs::state_dir(&app.root);
     let host = HostContext {
@@ -1309,7 +1320,7 @@ fn claude_code(app: &Arc<App>, config: &ProviderConfig) -> Result<Arc<dyn Provid
         dispatch: around.clone(),
         holds: around.clone(),
         stops: around.clone(),
-        hooks: Arc::new(Hooks { checkout_guard: checkout_guard(&app.root) }),
+        hooks: Arc::new(Hooks { checkout_guard: guard::hooks(&loopback_base(app), &guard::header_path(&dirs::topics_home())) }),
         agent_env: around.clone(),
         api_hold: around.clone(),
         credentials: around,
@@ -1342,44 +1353,12 @@ pub(crate) fn build_provider(app: &Arc<App>, config: &ProviderConfig) -> Result<
 mod tests {
     use super::*;
 
-    fn command_of(hooks: &Value) -> String {
-        hooks["PreToolUse"][0]["hooks"][0]["command"].as_str().unwrap_or_default().to_owned()
-    }
-
-    /// The exit code of a hook command handed `tool_input.command` run in `cwd`.
-    fn run(hook: &str, cwd: &Path, command: &str) -> Option<i32> {
-        use std::io::Write;
-        let mut child = std::process::Command::new("sh").args(["-c", hook]).stdin(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).spawn().ok()?;
-        let input = json!({ "tool_input": { "command": command }, "cwd": cwd }).to_string();
-        child.stdin.take()?.write_all(input.as_bytes()).ok()?;
-        child.wait().ok()?.code()
-    }
-
-    #[cfg(unix)]
     #[test]
-    fn without_buns_guard_every_git_command_is_refused() {
-        let hook = command_of(&checkout_guard(Path::new("/nonexistent")));
-        let here = std::env::temp_dir();
-        assert_eq!(run(&hook, &here, "git checkout -b x"), Some(2));
-        assert_eq!(run(&hook, &here, "x=$(git stash)"), Some(2));
-        assert_eq!(run(&hook, &here, "ls -la"), Some(0));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn with_bun_and_the_checkout_the_guard_is_buns() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let hook = command_of(&checkout_guard(&root));
-        // Without bun the fallback is the other test's.
-        if !hook.starts_with("bun -e ") {
-            return;
-        }
-        let repo = std::env::temp_dir().join(format!("live-guard-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&repo);
-        let made = std::process::Command::new("git").args(["init", "-q"]).arg(&repo).status().is_ok_and(|s| s.success());
-        assert!(made);
-        assert_eq!(run(&hook, &repo, "git checkout -b x"), Some(2));
-        assert_eq!(run(&hook, &repo, "git status"), Some(0));
-        let _ = std::fs::remove_dir_all(&repo);
+    fn the_daemon_of_a_checkout_runs_under_node_and_a_bare_folder_has_none() {
+        let checkout = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let launch = daemon_launch(&checkout).expect("a checkout has the script");
+        assert_eq!(launch.cmd, "node");
+        assert!(launch.args[0].ends_with("ai-bridge.mjs"));
+        assert!(daemon_launch(Path::new("/nonexistent")).is_none());
     }
 }

@@ -13,9 +13,12 @@
 //! announce, for the «/» menu) and `Arc<CloudLane>` (node, gate, rotation, pace
 //! brake, where the API answers) for the dispatcher and the fleet.
 //!
-//! Not wired, each says so in the log when it matters: the machine store
-//! (server-fleet installs none yet), the system notices (server-attention) and
-//! the Mac bridge (`TOPICS_MAC_BRIDGE=1`).
+//! The «Cloud Claude» machine row is written through the `MachineStore` of the
+//! registry, or one over the same database when the fleet puts none there.
+//!
+//! The Mac bridge (`TOPICS_MAC_BRIDGE=1`) sends the files a card names and its
+//! token; its two halves that are not here say so: the headless shot and the
+//! live reads through the relay.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -28,9 +31,15 @@ use axum::response::Response;
 use axum::routing::post;
 use axum::Router;
 use serde_json::{json, Value};
+use topics_server_agents_around::ports::Shooter;
+use topics_server_attention::api::AttentionStore;
+use topics_server_attention::attention::wire::SystemNotices;
+use topics_server_attention::ports::NoticeLog;
 use topics_server_core::rusqlite::OptionalExtension;
 use topics_server_core::{dirs, js, Ctx, Reply};
+use topics_server_db::{notification_log::update_notification_by_dedupe_key, SystemEnv};
 use topics_server_fleet::machine::store::MachineStore;
+use topics_server_fleet::ports::machine::CpuGate;
 use topics_server_metering::money::cloud::{cloud_launch_accounts, cloud_seats, CloudPaceBrake, CloudSeat};
 use topics_server_metering::money::history::{usage_history_file, ReadingsCache};
 use topics_server_metering::money::hub_budget::HubBudget;
@@ -48,7 +57,8 @@ use topics_server_remote_agents::cloud::creds::{AccountCredentials, CloudEnv, Lo
 use topics_server_remote_agents::cloud::gate::{CloudGate, CloudGateDeps};
 use topics_server_remote_agents::cloud::http::{Http, ReqwestHttp};
 use topics_server_remote_agents::cloud::keychain::{cloud_credentials_probe, default_keychain_unlocked, CloudProbe};
-use topics_server_remote_agents::cloud::node::{CloudNode, CloudNodeDeps, CLOUD_NODE_BASE_URL, CLOUD_NODE_HOST, CLOUD_NODE_NAME};
+use topics_server_remote_agents::cloud::mac_bridge::{MacBridge, MacBridgeDeps};
+use topics_server_remote_agents::cloud::node::{CloudBridge, CloudNode, CloudNodeDeps, Notice, CLOUD_NODE_BASE_URL, CLOUD_NODE_HOST, CLOUD_NODE_NAME};
 use topics_server_remote_agents::cloud::origin::ModelCatalog;
 use topics_server_remote_agents::cloud::provider::{ClaudeCloudDeps, ClaudeCloudProvider};
 use topics_server_remote_agents::cloud::usage::USAGE_URL;
@@ -75,6 +85,8 @@ pub(crate) struct CloudLane {
 
 struct Services {
     deps: Deps,
+    /// The machine rows when the fleet puts no store in the registry.
+    machines: MachineStore,
     /// Why there is no cloud: no HTTP client could be built.
     cloud: Result<Arc<CloudLane>, String>,
 }
@@ -247,11 +259,9 @@ fn build_cloud(app: &Arc<App>) -> Result<Arc<CloudLane>, String> {
     let account = var("TOPICS_CLAUDE_CLOUD_ACCOUNT");
     let creds = Arc::new(AccountCredentials { logins: logins.clone(), account });
     let api = Arc::new(CloudApi::new(base.clone(), creds, http.clone()));
-    if var("TOPICS_MAC_BRIDGE").as_deref() == Some("1") {
-        eprintln!("[claude-cloud] not wired: services/mac-bridge (TOPICS_MAC_BRIDGE=1): cloud cards get no bridge");
-    }
+    let bridge = mac_bridge(app, clock.clone());
 
-    let repo_ctx = ctx.clone();
+    let (repo_ctx, notice_app) = (ctx.clone(), weak.clone());
     let (choose_ctx, choose_app, choose_brake, choose_rotation) = (ctx.clone(), weak.clone(), brake.clone(), rotation.clone());
     let (wait_app, wait_brake) = (weak.clone(), brake.clone());
     let node = CloudNode::new(CloudNodeDeps {
@@ -265,13 +275,11 @@ fn build_cloud(app: &Arc<App>) -> Result<Arc<CloudLane>, String> {
         now: clock,
         stall_ms: None,
         state_path: Some(dirs::state_dir(&app.root).join(".state/claude-cloud-runs.json")),
-        notify: Some(Arc::new(|notice| {
-            eprintln!("[claude-cloud] not wired: server-attention::record_system_notice ({}: {})", notice.title, notice.body);
-        })),
+        notify: Some(Arc::new(move |notice| system_notice(&notice_app, notice))),
         repo_refusal_ms: None,
         slots_every_ms: None,
         slots_hold_ms: None,
-        bridge: None,
+        bridge,
         rotation: rotation.clone().map(|r| r as Arc<dyn AccountRotation>),
         // The pace brake of the launch (`cloudLaunchAccounts`).
         choose_accounts: Some(Arc::new(move |task_id, accounts, load_of| {
@@ -332,6 +340,69 @@ fn build_cloud(app: &Arc<App>) -> Result<Arc<CloudLane>, String> {
     Ok(Arc::new(CloudLane { base, node, gate, rotation, brake, logins, http }))
 }
 
+/// `playwrightShooter`: a shot needs a headless browser that cuts every request
+/// to this machine and the LAN, redirects included. Without that interception
+/// no page is loaded at all.
+struct NoShooter;
+
+impl Shooter for NoShooter {
+    fn shoot(&self, _: &str, _: &std::path::Path) -> Result<(), String> {
+        Err("not wired: headless browser shooter with a private host filter".into())
+    }
+}
+
+fn mac_bridge(app: &Arc<App>, now: Clock) -> Option<Arc<dyn CloudBridge>> {
+    // Quiet mode turns the bridge off too.
+    if var("TOPICS_MAC_BRIDGE").as_deref() != Some("1") || quiet("Mac bridge relay") {
+        return None;
+    }
+    let ctx = app.ctx.clone();
+    let built = MacBridge::new(MacBridgeDeps {
+        env: process_env(),
+        home: ctx.home.to_string_lossy().into_owned(),
+        out_dir: dirs::state_dir(&app.root).join("mac-bridge"),
+        repo_path_of_task: Arc::new(move |task_id| project_path(&ctx, &card(&ctx, task_id)?.0?).map(PathBuf::from)),
+        shooter: Arc::new(NoShooter),
+        now,
+    });
+    match built {
+        Ok(bridge) => bridge.map(|b| Arc::new(b) as Arc<dyn CloudBridge>),
+        Err(why) => {
+            eprintln!("[mac-bridge] off: {why}");
+            None
+        }
+    }
+}
+
+/// The log of the system notices: whether the row of this cycle was rewritten.
+struct Rewritten(bool);
+
+impl NoticeLog for Rewritten {
+    fn update_by_dedupe_key(&self, _: &str, _: &str, _: Option<&str>) -> bool {
+        self.0
+    }
+}
+
+/// `recordSystemNotice`: one row per cause, rewritten while it lasts.
+fn system_notice(app: &Weak<App>, notice: Notice) {
+    let Some(app) = app.upgrade() else { return };
+    tokio::spawn(async move {
+        const KEY: &str = "claude-cloud";
+        let (dedupe, title, body) = (format!("system:{KEY}:{}", notice.key), notice.title.clone(), notice.body.clone());
+        let rewritten = app.ctx.db.write(move |c| Ok(update_notification_by_dedupe_key(c, &SystemEnv, &dedupe, &title, Some(&body)))).await;
+        let Some(store) = app.services.find::<Mutex<AttentionStore>>() else {
+            eprintln!("[claude-cloud] {}: {}", notice.title, notice.body);
+            return;
+        };
+        let log = Rewritten(rewritten.unwrap_or(false));
+        // The store reads and writes the database: off the async threads.
+        let _ = tokio::task::spawn_blocking(move || {
+            SystemNotices::default().record(&mut lock(&store), &log, KEY, &notice.key, &notice.title, Some(&notice.body));
+        })
+        .await;
+    });
+}
+
 /// What the tray reads on the cloud row, for whoever serves the machines.
 #[allow(dead_code)]
 pub(crate) fn cloud_capacity_input(app: &Arc<App>) -> Option<CloudCapacityInput> {
@@ -369,15 +440,23 @@ pub(crate) fn cloud_capacity_input(app: &Arc<App>) -> Option<CloudCapacityInput>
     })
 }
 
-fn store(app: &Arc<App>) -> Result<Arc<MachineStore>, &'static str> {
-    app.services.find::<MachineStore>().ok_or("not wired: server-fleet::machine::store::MachineStore")
+struct CpuRule;
+
+impl CpuGate for CpuRule {
+    fn closed(&self, busy_percent: f64, was_closed: bool) -> bool {
+        topics_server_capacity::overflow::machines::cpu_gate_closed(busy_percent, was_closed)
+    }
+}
+
+fn store(app: &Arc<App>) -> Arc<MachineStore> {
+    app.services.find::<MachineStore>().unwrap_or_else(|| Arc::new(app.services.get::<Services>().machines.clone()))
 }
 
 /// `ensureCloudRow`: the machine row exists only where the cloud does. A paired
 /// node that is really called «claude-cloud» keeps its address.
 async fn ensure_row(app: &Arc<App>) {
     let result = async {
-        let store = store(app)?;
+        let store = store(app);
         let existing = store.get_by_hostname(CLOUD_NODE_HOST).await.map_err(|_| "the machine row could not be read")?;
         let row = existing.and_then(|m| serde_json::to_value(m).ok());
         if row.as_ref().is_some_and(|r| !r["baseUrl"].as_str().is_some_and(|u| u.starts_with(CLOUD_NODE_BASE_URL))) {
@@ -402,7 +481,7 @@ async fn beat(app: &Arc<App>, lane: &Arc<CloudLane>, offline: &mut Option<String
     if !lane.gate.enabled() {
         return;
     }
-    let Ok(store) = store(app) else { return ensure_row(app).await };
+    let store = store(app);
     let Some(cloud) = store.get_by_hostname(CLOUD_NODE_HOST).await.ok().flatten().and_then(|m| serde_json::to_value(m).ok()) else {
         return;
     };
@@ -440,13 +519,12 @@ async fn play_cloud(app: Arc<App>, body: Bytes) -> Response {
     }
     let asked: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
     let lane = app.services.get::<Services>().cloud.clone();
-    let written = match (&lane, store(&app)) {
-        (Ok(lane), Ok(store)) => {
+    let written = match &lane {
+        Ok(lane) => {
             lane.base.set(asked["apiBase"].as_str());
-            store.upsert_node(CLOUD_NODE_HOST, CLOUD_NODE_NAME, CLOUD_NODE_BASE_URL, None).await.map_err(|_| "the cloud machine row could not be written".to_string())
+            store(&app).upsert_node(CLOUD_NODE_HOST, CLOUD_NODE_NAME, CLOUD_NODE_BASE_URL, None).await.map_err(|_| "the cloud machine row could not be written".to_string())
         }
-        (Err(why), _) => Err(why.clone()),
-        (_, Err(why)) => Err(why.to_string()),
+        Err(why) => Err(why.clone()),
     };
     match written {
         Ok(machine) => Reply::json(json!({"ok": true, "machine": machine})),
@@ -463,7 +541,8 @@ pub fn install(app: &Arc<App>) {
         Ok(lane) => app.services.put(lane.clone()),
         Err(why) => eprintln!("[claude-cloud] off: {why}"),
     }
-    app.services.put(Arc::new(Services { deps, cloud }));
+    let machines = MachineStore::new(app.ctx.db.clone(), app.root.clone(), Arc::new(CpuRule));
+    app.services.put(Arc::new(Services { deps, machines, cloud }));
 }
 
 pub fn router(app: &Arc<App>) -> Router<Ctx> {

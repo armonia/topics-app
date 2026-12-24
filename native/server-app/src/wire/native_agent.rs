@@ -3,13 +3,15 @@
 //!
 //! In the registry: `NativeAgent` (provider, shared checkout locks, running
 //! commands, provider hold), `Access`, `McpFleet` and `McpOAuth`. It asks for
-//! `AiBridgeClient` (Claude Code area), `TurnSteer` and `StrayAnswers` (chat).
+//! `AiBridgeClient` (Claude Code area), `TurnSteer` and `StrayAnswers` (chat),
+//! and the `ProviderHolds` that `wire/providers.rs` puts there.
 //!
 //! `/api/agent-permissions*` is answered by `server-agents` and mounted HERE:
 //! whoever wires the rest of that crate must not register these two again.
 //!
-//! Not wired: native sub-agents (`SubagentStore`, `NativeHost`, `RuntimeHost`,
-//! `ChildTranscripts`, `SpendHost`).
+//! Not wired: native sub-agents (`NativeSubagents`). Store, runtime host and
+//! transcripts are in `server-subagents`; nothing implements `NativeHost` and
+//! `SpendHost` yet.
 
 use std::sync::{Arc, Weak};
 
@@ -29,6 +31,7 @@ use topics_server_native_agent::mcp::{McpFleet, McpOAuth};
 use topics_server_native_agent::session::ProviderConfig as NativeConfig;
 use topics_server_providers::api::Provider;
 use topics_server_providers::registry::config::ProviderConfig;
+use topics_server_shared::server::provider_hold::ProviderHolds;
 
 use crate::App;
 
@@ -50,6 +53,9 @@ impl Neighbours for Around {
     }
     fn stray_answers(&self) -> Option<StrayAnswers> {
         self.find::<StrayAnswers>().map(|s| (*s).clone())
+    }
+    fn provider_holds(&self) -> Option<Arc<ProviderHolds>> {
+        self.find::<ProviderHolds>()
     }
 }
 
