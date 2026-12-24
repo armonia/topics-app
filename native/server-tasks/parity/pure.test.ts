@@ -255,8 +255,6 @@ describe("countdown estimates", () => {
     const samples = (ms: number[]) => [ms.map((agentMs) => ({ agentMs }))];
     const long = Array.from({ length: 70 }, (_, i) => (i * 7919) % 100003);
     await same("estimateBasis", [samples([]), samples([1, 2, 3, 4]), samples([5, 0, -1, 4, 3, 2, 1]), samples([10, 20, 30, 40, 50]), samples(long), samples(long.slice(20, 29))]);
-    const bases = [long, [10, 20, 30, 40, 50], [1, 1, 1, 1, 1], [100, 200, 300, 400, 500, 10000]].map((xs) => countdown.estimateBasis(xs.map((agentMs) => ({ agentMs })))!);
-    await same("revisedEstimate", bases.flatMap((b) => [0, 1, 15, 33, 40, 76, 500, 5000, 1e6, 1e12].map((e) => [b, e])));
   });
 });
 

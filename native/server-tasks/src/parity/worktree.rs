@@ -11,7 +11,6 @@ pub(crate) fn call(svc: &TaskService, name: &str, args: &Value) -> Answer {
     let patch = |k: &str| args.get(k).map(Value::as_str);
     Some(match name {
         "bindTopic" => svc.bind_topic(s("taskId"), s("topicId"), flag("freshSession"), flag("ownChat")).and_then(to_value),
-        "recordAgentUsage" => svc.record_agent_usage(args).and_then(to_value),
         "raiseAgentUsage" => svc.raise_agent_usage(args).and_then(to_value),
         "nodeRunOf" => svc.node_run_of(s("taskId")).and_then(to_value),
         "nodeRunBriefedAt" => svc.node_run_briefed_at(s("taskId")).and_then(to_value),

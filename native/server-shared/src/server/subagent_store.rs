@@ -5,6 +5,8 @@
 //! Every read and write is best effort, as in Bun: a database without the table
 //! gives the fallback. `at` is `new Date().toISOString()` of the caller.
 
+use crate::services::daemon_state::date_parse;
+use topics_server_core::estimate::{estimate_basis, estimate_plan, EstimatePlan, HISTORY_CAP};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use topics_server_core::js;
@@ -145,11 +147,45 @@ pub fn insert_subagent(db: &Connection, wait: &dyn SubagentWaitEvents, row: &New
     if runtime == "topics" {
         mark_system_chat(db, &row.id, "subagent", at);
     }
+    write_estimate(db, &row.id, runtime);
     // Its own statement: a database without the column still gets the row.
     if let Some(reason) = row.runtime_reason.as_deref().filter(|r| !r.is_empty()) {
         run(db, "UPDATE subagents SET runtime_reason = ? WHERE id = ?", params![reason, row.id]);
     }
     wait.note_subagent_wait_changed(Some(&row.parent_session_key));
+}
+
+/// The estimate it leaves with, once: read again later it would move with every
+/// child that finishes. From the children of its runtime that finished (created
+/// to ended), the most recent first; none below the sample floor.
+fn write_estimate(db: &Connection, id: &str, runtime: &str) {
+    let durations = || -> rusqlite::Result<Vec<f64>> {
+        db.prepare(
+            "SELECT created_at, ended_at FROM subagents WHERE COALESCE(runtime, 'claude-code') = ? \
+             AND ended_at IS NOT NULL AND state IN ('retired', 'stopped') ORDER BY ended_at DESC LIMIT ?",
+        )?
+        .query_map(params![runtime, HISTORY_CAP as i64], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+        .map(|row| row.map(|(created, ended)| date_parse(&ended) - date_parse(&created)))
+        .collect()
+    };
+    let Some(basis) = estimate_basis(&durations().unwrap_or_default()) else { return };
+    let plan = estimate_plan(&basis);
+    run(
+        db,
+        "UPDATE subagents SET estimate_first_ms = ?, estimate_revise_at_ms = ?, estimate_revised_ms = ? WHERE id = ?",
+        params![plan.first_ms as i64, plan.revise_at_ms.map(|v| v as i64), plan.revised_ms.map(|v| v as i64), id],
+    );
+}
+
+/// The estimate a child left with; none for one born before it was written, or with no history.
+pub fn subagent_plan(db: &Connection, id: &str) -> Option<EstimatePlan> {
+    one(db, "SELECT estimate_first_ms, estimate_revise_at_ms, estimate_revised_ms FROM subagents WHERE id = ?", [id], |r| {
+        Ok((r.get::<_, Option<i64>>(0)?, r.get::<_, Option<i64>>(1)?, r.get::<_, Option<i64>>(2)?))
+    })
+    .and_then(|(first, at, revised)| {
+        let first = first.filter(|ms| *ms != 0)?;
+        Some(EstimatePlan { first_ms: first as f64, revise_at_ms: at.map(|v| v as f64), revised_ms: revised.map(|v| v as f64) })
+    })
 }
 
 pub fn subagent_runtime_reason(db: &Connection, id: &str) -> Option<SubagentRuntimeReason> {

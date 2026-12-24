@@ -407,6 +407,7 @@ impl RemoteNodeLane {
         }
         // The engine reads `fails` while the mirror awaits.
         self.keep_node(task_id, node);
+        self.host.keep_remote_clock(task_id, &report);
         self.mirror_node_report(task_id, node, &report).await;
         let running = task.as_ref().filter(|t| string(t, "status") == "in_progress");
         let chip = string(&report, "dispatchState");

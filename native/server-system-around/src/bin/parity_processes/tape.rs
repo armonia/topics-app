@@ -246,9 +246,6 @@ impl UsagePort for Measured<'_> {
     fn read_transcript(&self, _: &str) -> (SessionUsage, Option<ContextSize>) {
         (from(&self.0["usage"]), from(&self.0["context"]))
     }
-    fn estimate_basis(&self, _: &[f64]) -> Option<Value> {
-        None
-    }
 }
 
 pub fn child_weight(a: &Value) -> Value {

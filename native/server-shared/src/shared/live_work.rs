@@ -40,10 +40,9 @@ pub struct LiveAgentRow {
     pub gone_in_ms: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub weight: Option<WorkWeight>,
+    /// The estimate it left with; read against the time since `started_at`, waits included.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub estimate_ms: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub estimate_history_ms: Option<Vec<f64>>,
+    pub estimate: Option<topics_server_core::estimate::EstimatePlan>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]

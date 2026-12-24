@@ -14,10 +14,8 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { childEstimate } from "../../server/lib/child-weight";
 import { encodeAsPsWould } from "../../server/lib/agent-tool-children";
 import { swapReasonIt, swapSigns } from "../../server/services/mem-signal";
-import { estimateBasis } from "../../shared/task-countdown";
 import { runBun, runRust, type Case } from "./driver_processes";
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "parity-processes-")));
@@ -243,21 +241,6 @@ describe("live work and load", () => {
       { usage: usage(0, 0), context: null }, { usage: usage(0, 0), context: { used: 1, size: 2, estimated: true } },
       { usage: usage(3, 0, 0.125), context: null }, { usage: usage(0, 4, 0.015), context: null },
     ])]);
-  });
-  test("the finished children of a runtime", async () => {
-    const path = join(root, "subagents.db");
-    const db = new Database(path);
-    db.exec("CREATE TABLE subagents (created_at TEXT, ended_at TEXT, state TEXT, runtime TEXT)");
-    for (let i = 0; i < 70; i++) {
-      db.query("INSERT INTO subagents VALUES (?, ?, ?, ?)").run("2026-10-01T10:00:00.000Z", `2026-10-01T10:${String(i % 60).padStart(2, "0")}:07.000Z`, ["retired", "stopped", "running"][i % 3]!, i % 2 ? "topics" : null);
-    }
-    db.close();
-    for (const runtime of ["claude-code", "topics", "none"]) {
-      const [durations] = await runRust([{ op: "childEstimate", args: { db: path, runtime } }]);
-      const read = new Database(path, { readonly: true });
-      expect(estimateBasis((durations as number[]).map((agentMs) => ({ agentMs }))) ?? undefined).toEqual(childEstimate(read, runtime as any));
-      read.close();
-    }
   });
   test("who is burning the machine", async () => {
     const ps = "  1 0 0.0 /sbin/launchd\n 10 1 50.5 bun run server.ts\n 11 10 2.5 /usr/bin/git status\n 12 1 0.5 /x/claude --a\n 13 12 200.5 yes\n 14 12 200.5 yes\n 15 99 0.25 odd\nbad\n 16 1 3 dir/\n";

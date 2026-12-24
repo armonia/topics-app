@@ -164,6 +164,26 @@ impl RemoteNodeHost for EngineHost {
     fn close_node_run(&self, task_id: &str) -> PortResult<()> {
         self.ports.close_node_run(task_id)
     }
+    /// No turn opens here for such a card, so nothing else books its time. Before
+    /// the mirror on purpose: the first estimate asks for a card nobody has
+    /// worked on yet, and the mirror writes the tokens the run already spent.
+    fn keep_remote_clock(&self, task_id: &str, report: &Value) {
+        let working = report["status"] == "in_progress"
+            && report["dispatchState"] == crate::support::CHIP_WORKING
+            && report["archived"] != true;
+        let booked = if working {
+            // `went_on`: this server may have been away, the run was not.
+            let open = self.ports.get(task_id, None).ok().flatten().is_some_and(|f| f["task"]["workSince"].is_string());
+            if open { self.ports.book_work(task_id, true) } else { self.ports.start_work(task_id, "next-turn") }
+        } else {
+            self.ports.stop_work(task_id, report["aliveAt"].as_f64().map(|ms| ms as i64))
+        };
+        match booked {
+            Ok(Some(card)) => self.emit(&card),
+            Ok(None) => {}
+            Err(err) => self.ports.log(&dispatcher_log_line(&format!("node: work clock of {task_id} not kept")), Some(&err.message)),
+        }
+    }
     fn set_dispatch_state(&self, args: &Value) -> PortResult<Value> {
         self.ports.set_dispatch_state(args.clone())
     }
