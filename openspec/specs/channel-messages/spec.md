@@ -141,3 +141,15 @@ Without a board configuration, the check SHALL only report its thresholds.
 - **GIVEN** Topics replies with a JSON array to a card creation or status update
 - **WHEN** the check runs with board sync enabled
 - **THEN** it reports the sync error and exits with status 2 without recording that transition as successful
+
+### Requirement: CHANNELS-CLI-01 — A command line call with no text starts no turn
+
+`agent` and `gateway call agent` SHALL refuse a missing, empty or
+whitespace-only message with exit code 2 and one line on stderr, before any
+turn starts. `--help` and `-h` SHALL print the usage and exit 0 without
+starting a turn.
+
+#### Scenario: a script calls the agent with nothing to say
+- **GIVEN** a call with no message, a blank one, or a request for help
+- **WHEN** the command runs
+- **THEN** no turn reaches any chat

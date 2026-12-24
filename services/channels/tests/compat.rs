@@ -381,6 +381,7 @@ fn a_script_note_for_a_group_runs_in_the_group_chat_not_the_private_one() {
     assert_eq!(posted_to(&seen), ["sk-gruppo"], "la nota va nella chat del gruppo, non in quella del proprietario né in quelle dei lavori");
 }
 
+/// @covers CHANNELS-CLI-01
 #[test]
 fn an_empty_message_is_refused_before_any_turn_starts() {
     let (port, seen) = fake_topics();
@@ -404,6 +405,7 @@ fn an_empty_message_is_refused_before_any_turn_starts() {
     assert!(posted_to(&seen).is_empty(), "nessun turno deve partire");
 }
 
+/// @covers CHANNELS-CLI-01
 #[test]
 fn agent_help_prints_usage_and_starts_no_turn() {
     let (port, seen) = fake_topics();
@@ -420,6 +422,7 @@ fn agent_help_prints_usage_and_starts_no_turn() {
     assert!(posted_to(&seen).is_empty(), "nessun turno deve partire");
 }
 
+/// @covers CHANNELS-CLI-01
 #[test]
 fn a_real_message_still_starts_its_turn() {
     let (port, seen) = fake_topics();
