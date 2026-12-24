@@ -2,7 +2,7 @@
  * `/api/project-links`: scheduled jobs and channels that have no project yet.
  *
  *   GET   the subjects, each with the project its name or folder says (never applied)
- *   POST  { link?, refuse?, undo?, unrefuse? }: the person's answers; what is gone or already placed comes back in `skipped`
+ *   POST  { link?, refuse?, undo?, reconsider? }: the person's answers; what is gone or already placed comes back in `skipped`
  *
  * The answers are meant for the person: a request with an agent's credential, or without the interface's mark, gets
  * 403. That is not a proof (an agent can also place a job with `PATCH /api/scheduled-jobs/:id`, a channel with
@@ -62,8 +62,8 @@ export function createProjectLinksRouter(ctx: AppContext, jobs: ReturnType<typeo
     // The interface's mark and no agent credential, as for the approval of a card. It is a header, not a proof of the
     // person: no signature is asked, because the choice can be taken back.
     if (resolveRequestSigner(req, ctx.db).kind !== "human") return json({ error: "Only the person places a job or a channel, from the app." }, 403);
-    const [link, refuse, undo, unrefuse] = [refsOf(body.link), refsOf(body.refuse), refsOf(body.undo), refsOf(body.unrefuse)];
-    if (!link || !refuse || !undo || !unrefuse) return json({ error: "link, refuse, undo and unrefuse are lists of { kind, id, projectId }." }, 400);
+    const [link, refuse, undo, reconsider] = [refsOf(body.link), refsOf(body.refuse), refsOf(body.undo), refsOf(body.reconsider)];
+    if (!link || !refuse || !undo || !reconsider) return json({ error: "link, refuse, undo and reconsider are lists of { kind, id, projectId }." }, 400);
 
     const outcome: ProjectLinksOutcome = { linked: [], skipped: [] };
     const touched = new Set<string>();
@@ -76,7 +76,7 @@ export function createProjectLinksRouter(ctx: AppContext, jobs: ReturnType<typeo
         if (ref.kind === "channel") touched.add(project.id);
       }
       for (const ref of refuse) if (byId.has(ref.projectId)) links.refuse(ref);
-      for (const ref of unrefuse) if (byId.has(ref.projectId)) links.unrefuse(ref);
+      for (const ref of reconsider) if (byId.has(ref.projectId)) links.reconsider(ref);
       for (const ref of undo) {
         const project = byId.get(ref.projectId);
         if (!project) continue;
