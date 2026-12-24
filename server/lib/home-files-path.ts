@@ -12,7 +12,6 @@ import {
   closeSync, constants, copyFileSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync,
   readlinkSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, symlinkSync, unlinkSync, type Stats,
 } from "node:fs";
-import { randomBytes } from "node:crypto";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { makeCopyFolder } from "./home-files-copies";
 import { isInsideDir } from "./path-containment";
