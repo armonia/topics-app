@@ -34,6 +34,29 @@ verdict is about another database (after a primary switch).
 
 ## Porting a slice
 
-Add a module with its `Router` and merge it in `src/slices.rs`. A path or method
-nobody claims goes to the bundle and then to Bun. A gated path may be answered
-here only while the gate is on.
+`native/server-core` is what a slice builds on:
+
+| what | how |
+| --- | --- |
+| the request | a handler takes `Ctx` (never `State<Ctx>`, which has no caller): `db`, `home`, `data_dir`, `caller`, `bun`, `events` |
+| reading | `ctx.db.read(\|c\| ..)`, off the async threads, on connections that cannot write |
+| writing | `ctx.db.write(\|c\| ..)`, only the tables in `Slice::owned_tables` |
+| the other tables | `ctx.bun.call(method, path, json)`: Bun, their one writer, is asked |
+| sockets | `ctx.events.publish(frame)`: in order, to every client |
+| answers | `Reply::json`, `Reply::json_status`, `Reply::error`, as `ctx.json` and `ctx.errorResponse` |
+| JavaScript | `js::iso_time`, `js::stringify`, `js::number`; `settings::read`; `dirs`; `paths` of S3 |
+
+Implement `Slice` (an id and a `Router<Ctx>`) and add one line to `all()` in
+`src/slices.rs`. A crate under `native/server-*` is built and tested by the
+workflow without being listed there.
+
+A slice is off unless the `rustSlices` setting (a list of ids) or
+`TOPICS_RUST_SLICES` (ids by comma, `all` for every one; it wins when set)
+names it. It is read at start: take the id out, restart, and Bun answers again.
+A claimed route still goes to Bun when the gate is off (on a gated path), when
+the gate has something to refuse or to write, for `HEAD`, and for a request
+signed by a person.
+
+The first slice is `files` (`src/files_slice.rs` over `native/server-files`).
+Not done here yet: the refusals of a server that handed the primary over
+(`server/lib/primary-fence.ts`) apply only to what Bun answers.
