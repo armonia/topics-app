@@ -39,6 +39,7 @@ pub mod ports_turn_end;
 pub mod ports_usage;
 
 pub mod admission;
+pub mod boot_launch;
 pub mod claim;
 pub mod core;
 pub mod events;
