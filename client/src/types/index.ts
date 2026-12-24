@@ -833,6 +833,8 @@ export interface WSStreamCatchupMessage {
   thinking?: string;
   isThinking?: boolean;
   messageId?: string;
+  /** A turn re-adopted after a restart, mid-replay: replace the bubble, do not merge into it. */
+  reattached?: boolean;
   /**
    * Tool calls already attached to the partial message in DB. Without these
    * the late joiner sees text-only content and loses any tools that ran
