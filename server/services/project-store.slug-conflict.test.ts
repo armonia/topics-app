@@ -12,6 +12,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
+import { PROJECT_LINKS_DDL } from "../db/test-schema";
 import { createProjectStore, SlugConflictError } from "./project-store";
 
 function freshStore() {
@@ -23,6 +24,7 @@ function freshStore() {
     parent_id TEXT, merge_mode TEXT, publish_mode TEXT, channel_chat TEXT, permission_policy TEXT, permission_rules TEXT
   )`);
   db.run("CREATE TABLE worktrees (id TEXT PRIMARY KEY, project_id TEXT)");
+  db.exec(PROJECT_LINKS_DDL);
   return createProjectStore(db);
 }
 

@@ -14,7 +14,7 @@
  */
 import type { Database } from "bun:sqlite";
 import type { ActionExecutor } from "./engine";
-import { parseJob, parseRun, type RunRow, type ScheduledJob, type ScheduledJobRow, type ScheduledRun } from "./store";
+import { OPEN_RUNS, parseJob, parseRun, type RunRow, type ScheduledJob, type ScheduledJobRow, type ScheduledRun } from "./store";
 import { normalizeCommandAction } from "./command-spec";
 import type { CommandLife } from "./command-life";
 
@@ -80,7 +80,7 @@ export function createCommandAction(db: Database, door: CommandEngineDoor, optio
     return row ? parseRun(row) : null;
   };
   const openCommandRuns = () => (db.query(`SELECT r.* FROM scheduled_job_runs r JOIN scheduled_jobs j ON j.id = r.job_id
-    WHERE r.status = 'running' AND json_extract(j.action_json, '$.kind') = 'command'`).all() as RunRow[]).map(parseRun);
+    WHERE r.status = 'running' AND r.${OPEN_RUNS} AND json_extract(j.action_json, '$.kind') = 'command'`).all() as RunRow[]).map(parseRun);
 
   function tailsOf(processId: string) {
     const { stdout, stderr } = runner.tails(processId);
