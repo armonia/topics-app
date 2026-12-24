@@ -7,6 +7,8 @@
 import type { Dict } from './i18n-types';
 
 const HOME_FILES_EN: Dict = {
+  'breadcrumb.empty': 'Empty',
+  'breadcrumb.beside': 'What stands beside {name}',
   'homeFiles.where': 'Where you are',
   'homeFiles.places': 'Places',
   'homeFiles.pin': 'Pin to places',
