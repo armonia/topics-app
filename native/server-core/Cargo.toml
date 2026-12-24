@@ -12,7 +12,7 @@ http-body-util = "0.1"
 hyper = { version = "1", features = ["http1", "client"] }
 hyper-util = { version = "0.1", features = ["tokio", "client", "client-legacy", "http1"] }
 # `hooks`: the authorizer that keeps every table to one writer.
-rusqlite = { version = "0.37", features = ["bundled", "hooks"] }
+rusqlite = { version = "0.44", features = ["bundled", "hooks"] }
 # The number format of `JSON.stringify`.
 ryu-js = "1"
 serde = "1"

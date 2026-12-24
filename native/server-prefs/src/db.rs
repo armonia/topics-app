@@ -11,7 +11,7 @@ pub fn column(row: &Row<'_>, index: usize) -> rusqlite::Result<Value> {
         ValueRef::Null => Value::Null,
         ValueRef::Integer(n) => Value::from(n),
         ValueRef::Real(f) => Value::from(f),
-        ValueRef::Text(t) => Value::from(std::str::from_utf8(t).map_err(rusqlite::Error::Utf8Error)?),
+        ValueRef::Text(t) => Value::from(std::str::from_utf8(t).map_err(|e| rusqlite::Error::Utf8Error(index, e))?),
         ValueRef::Blob(_) => return Err(rusqlite::Error::InvalidQuery),
     })
 }

@@ -29,7 +29,7 @@ cbc = "0.1"
 pbkdf2 = "0.12"
 sha1 = "0.10"
 sha2 = "0.10"
-rusqlite = { version = "0.37", features = ["bundled", "hooks"] }
+rusqlite = { version = "0.44", features = ["bundled", "hooks"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 tokio = { version = "1", features = ["rt", "net", "io-util", "time", "sync", "macros"] }
