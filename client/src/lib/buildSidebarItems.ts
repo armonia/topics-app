@@ -680,12 +680,13 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
     const projectTerminals = terminalsByProject.get(pp) || [];
     // Collect the set of pane IDs open inside this project's ProjectWindow
     // Merge callback data (live) with persisted localStorage (for initial load)
+    const callbackPanes = new Set<string>();
     const internalPaneIds = new Set<string>();
     for (const folder of [pp, ...(foldersByProject.get(pp) ?? [])]) {
       const { ids: persistedPanes, browserTitles: persistedBrowserTitles } = readProjectPaneEntries(folder);
       for (const [pid, title] of persistedBrowserTitles) projectBrowserTitles.set(pid, title);
-      for (const id of projectOpenPanes[folder] ?? []) internalPaneIds.add(id);
-      for (const id of persistedPanes) internalPaneIds.add(id);
+      for (const id of projectOpenPanes[folder] ?? []) callbackPanes.add(id);
+      for (const id of [...(projectOpenPanes[folder] ?? []), ...persistedPanes]) internalPaneIds.add(id);
     }
 
     // Project pane open as a top-level tab?
