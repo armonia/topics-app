@@ -13,6 +13,10 @@ use topics_server_core::Ctx;
 use crate::App;
 
 mod boot;
+mod cards;
+mod census;
+mod discord;
+mod follow;
 mod terminals;
 mod timers;
 mod translation;
