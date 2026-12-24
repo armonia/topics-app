@@ -30,7 +30,12 @@ export async function answer(target: Target, repo: string, c: Case): Promise<unk
     body = "<stream>";
   } else if (type.includes("json")) {
     const parsed = await res.json();
-    c.keep?.(parsed);
+    try {
+      c.keep?.(parsed);
+    } catch (error) {
+      // An answer without what the later cases need: say what came instead of it.
+      throw new Error(`${c.method} ${c.path} answered ${res.status} ${JSON.stringify(parsed).slice(0, 1_000)}`, { cause: error });
+    }
     body = c.match === "value" ? normalize(c.unordered ? sortLists(parsed) : parsed, scratch) : c.match === "shape" ? shapeOf(parsed) : Object.keys(parsed).sort();
   } else {
     const text = await res.text();
@@ -39,6 +44,19 @@ export async function answer(target: Target, repo: string, c: Case): Promise<unk
   // Which route this answers, for the coverage column of the map.
   const request = `${c.method} ${normalizeString(decodeURIComponent(c.path.split("?")[0]!), scratch)}`;
   return { request, status: res.status, headers, body };
+}
+
+/** Opens a `/bin/sh` through the PTY bridge and returns its id. A refusal is told with its status and body. */
+export async function openShell(target: Target): Promise<string> {
+  const res = await fetch(`${target.base}/api/terminal/sessions`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ cwd: target.home, cols: 80, rows: 24 }),
+  });
+  const text = await res.text();
+  if (!res.ok) throw new Error(`POST /api/terminal/sessions answered ${res.status} ${text.slice(0, 1_000)}`);
+  const body = JSON.parse(text) as { id?: string; session?: { id: string } };
+  return body.id ?? body.session!.id;
 }
 
 /** The recorded answers of one file. A golden taken from the server being judged judges nothing: `record` is for Bun only. */

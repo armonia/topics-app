@@ -3855,6 +3855,7 @@ const EN = {
   'weeklyBudget.strip.detail': "This project's new sub-agents stay stopped until you choose.",
   'weeklyBudget.strip.passed': 'The next turn within the hour goes through, the ones after it stop again.',
   'weeklyBudget.strip.failed': 'Server unreachable. Try again.',
+  'weeklyBudget.personOnly': 'Your signature is needed: choose from the Topics app on your Mac and confirm when it asks, or from your phone with the passkey.',
   'weeklyBudget.continue': 'Continue this time',
   'weeklyBudget.raise': 'Raise to {pct}% until the end of the week',
   'weeklyBudget.leave': 'Leave it stopped',

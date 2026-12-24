@@ -20,10 +20,16 @@
  * the new chat's id and put at origin/main (only the files that differ are
  * written), so two chats never share a folder. The old chat, if it comes back,
  * gets a fresh checkout, exactly as after a sweep. Nothing to take: a full checkout, as before.
+ *
+ * A session's folder can be there WITHOUT being a checkout (a tool recreated it after a
+ * removal). git then refuses `worktree add`, and `worktree move` puts the moved checkout
+ * INSIDE it: every resume swallowed one more idle checkout of another chat. So the folder
+ * is freed first (`freeTakenPath`, nothing deleted) and nothing is ever moved onto an
+ * existing path.
  */
 import { existsSync, realpathSync } from "node:fs";
-import { readdir } from "node:fs/promises";
-import { join } from "node:path";
+import { readdir, rename, rmdir } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
 import { ensureScratchDir, scratchId } from "../../services/worktree-scratch";
 import { spawnBounded } from "../../lib/bounded-spawn";
 import { claimNativeChat, isNativeChatLive, lastNativeChatClaim, withNativeChatLock } from "../../services/native-chat-lock";
@@ -68,6 +74,8 @@ async function adoptIdleCheckout(path: string, productionRoot: string, git: Isol
     // Judging took seconds: decide again under the candidate's lock, as the sweep does.
     const taken = await withNativeChatLock(name, async () => {
       if (isNativeChatLive(name) || lastNativeChatClaim(name) > since) return false;
+      // Onto an existing folder git would move the checkout INSIDE it.
+      if (existsSync(path)) return false;
       if ((await git(repo, ["worktree", "move", from, path])).code !== 0) return false;
       for (const ref of ["origin/main", "main"]) {
         if ((await git(path, ["checkout", "-q", "--detach", ref])).code === 0) return true;
@@ -79,6 +87,48 @@ async function adoptIdleCheckout(path: string, productionRoot: string, git: Isol
     if (taken) return true;
   }
   return false;
+}
+
+/** A folder name the chat checkouts use (`scratchId`). */
+const CHECKOUT_ID = /^[0-9a-f]{16}$/;
+
+/** The first `{path}.aside-{n}` nothing sits at. */
+function asidePath(path: string): string {
+  let n = 1;
+  while (existsSync(`${path}.aside-${n}`)) n++;
+  return `${path}.aside-${n}`;
+}
+
+/** The checkouts directly inside `dir`. */
+async function worktreesInside(dir: string): Promise<{ name: string; repo: string }[]> {
+  let names: string[];
+  try { names = await readdir(dir); } catch { return []; }
+  return names.flatMap((name) => {
+    const repo = worktreeRepoOf(join(dir, name));
+    return repo ? [{ name, repo }] : [];
+  });
+}
+
+/**
+ * Frees `path`, which holds something that is not a checkout. Nothing is deleted:
+ * a chat checkout moved in by mistake goes back to its own folder (or beside it,
+ * if that was made again), with its uncommitted work; what is left is renamed
+ * aside, and the registrations of any checkout still in it are repaired.
+ */
+async function freeTakenPath(path: string, git: IsolationGit): Promise<void> {
+  if (!existsSync(path)) return;
+  for (const { name, repo } of await worktreesInside(path)) {
+    if (!CHECKOUT_ID.test(name) || name === basename(path)) continue;
+    await withNativeChatLock(name, async () => {
+      const home = join(dirname(path), name);
+      // A refusal (a locked worktree) leaves it inside: it then goes aside with the folder.
+      await git(repo, ["worktree", "move", join(path, name), existsSync(home) ? asidePath(home) : home]);
+    });
+  }
+  try { await rmdir(path); return; } catch { /* not empty */ }
+  const aside = asidePath(path);
+  await rename(path, aside);
+  for (const { name, repo } of await worktreesInside(aside)) await git(repo, ["worktree", "repair", join(aside, name)]);
 }
 
 function same(a: string, b: string): boolean {
@@ -121,6 +171,7 @@ export async function ensureIsolatedWorkspace(
     claimNativeChat(id);
     if (existsSync(join(path, ".git"))) return path;
     const git = opts.git ?? defaultGit;
+    await freeTakenPath(path, git);
     if (await adoptIdleCheckout(path, productionRoot!, git, Date.now()).catch(() => false)) return path;
     let r = await git(productionRoot!, ["worktree", "add", "--detach", path, "origin/main"]);
     if (r.code !== 0) r = await git(productionRoot!, ["worktree", "add", "--detach", path, "main"]);
