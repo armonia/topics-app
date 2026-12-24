@@ -35,6 +35,8 @@ topics-server-prompt = { path = "../server-prompt" }
 topics-server-providers = { path = "../server-providers" }
 topics-server-shared = { path = "../server-shared" }
 topics-server-tasks = { path = "../server-tasks" }
+topics-server-claude-code = { path = "../server-claude-code" }
+topics-server-fleet = { path = "../server-fleet" }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["test-util"] }

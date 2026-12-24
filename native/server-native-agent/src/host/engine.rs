@@ -1,5 +1,4 @@
-//! `ports::EngineHost` and the other things the loop asks for: the delegation
-//! tracker, the user's hooks and the stored thread.
+//! `ports::EngineHost` and the stored thread.
 
 use std::sync::{Arc, Mutex};
 
@@ -11,13 +10,14 @@ use topics_server_prompt::thread::{LoadOpts, SkeletonEntry, SkeletonRow, Thread,
 
 use super::access::Holds;
 use super::redaction;
-use crate::ports::{DelegationTracker, EngineHost, HookOutcome, HookRunner, ThinkingConfig, ThreadStore};
+use crate::engine::deps::ImageNotes;
+use crate::ports::{EngineHost, ThinkingConfig, ThreadStore};
 
 pub struct Host {
     pub holds: Arc<Holds>,
 }
 
-struct Ids;
+pub(crate) struct Ids;
 
 impl topics_server_providers::openai::ports::ApproveTaskIds for Ids {
     fn clean(&self, raw: &Value) -> Vec<String> {
@@ -99,56 +99,12 @@ impl EngineHost for Host {
     }
 }
 
-/// One session's delegation counter.
-pub struct Delegation(pub topics_server_agents_around::agents::delegation_policy::DelegationTracker);
-
-impl Delegation {
-    pub fn new() -> Self {
-        use topics_server_agents_around::agents::delegation_policy as policy;
-        Self(policy::DelegationTracker::new(policy::DELEGATION_NUDGE, None))
+impl ImageNotes for Host {
+    fn image_size(&self, head: &[u8]) -> Option<(u64, u64)> {
+        EngineHost::image_size(self, head)
     }
-}
-
-impl Default for Delegation {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl DelegationTracker for Delegation {
-    fn observe(&mut self, tool_names: &[String], context_tokens: u64) -> Option<String> {
-        let names: Vec<&str> = tool_names.iter().map(String::as_str).collect();
-        self.0.observe(&names, context_tokens)
-    }
-}
-
-/// The user's `hooks.json`, run by the turn host's runner.
-pub struct Hooks;
-
-#[async_trait::async_trait]
-impl HookRunner for Hooks {
-    fn declares_session_start(&self) -> bool {
-        crate::hooks::declares(&crate::hooks::Event::SessionStart)
-    }
-    async fn run(&self, event: &str, payload: Value) -> HookOutcome {
-        use crate::hooks::Event;
-        let proceed = HookOutcome { ok: true, ..HookOutcome::default() };
-        let event = match event {
-            "pre-tool" => Event::PreTool,
-            "post-tool" => Event::PostTool,
-            "session-start" => Event::SessionStart,
-            _ => return proceed,
-        };
-        let text = |k: &str| payload[k].as_str().unwrap_or("").to_string();
-        let (session, cwd) = (text("session_id"), text("cwd"));
-        let tool = payload["tool_name"].as_str().map(|name| (name, &payload["tool_input"]));
-        let out = crate::hooks::run(event, &session, &cwd, tool).await;
-        HookOutcome {
-            ok: out.veto.is_none(),
-            reason: out.veto.unwrap_or_default(),
-            additional_context: out.additional_context,
-            updated_input: out.updated_input.and_then(|v| v.as_object().cloned()),
-        }
+    fn image_caption_path(&self, text: &str) -> Option<String> {
+        crate::tools::image_normalize::path_from_image_caption(text).map(str::to_owned)
     }
 }
 
