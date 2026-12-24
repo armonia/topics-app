@@ -449,7 +449,7 @@ const ISO = /^20[2-9]\d-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/;
 function normalize(value: any, key: string, started: number): any {
   if (typeof value === "number") {
     if (value > 1.6e12 && value < 3e12) return `+${Math.round((value - started) / 10_000) * 10}s`;
-    if (key === "agentMs" || key === "addMs") return value < 5000 ? "a moment" : value;
+    if (key === "agentMs" || key === "addMs") return value < 5000 ? "a moment" : Math.round(value / 1000) * 1000;
     return value;
   }
   if (typeof value === "string") return ISO.test(value) && value !== "2026-01-01T00:00:00.000Z" ? "an instant" : value;
