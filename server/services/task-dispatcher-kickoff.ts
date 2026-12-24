@@ -5,6 +5,7 @@
  */
 import { FEEDBACK_ANSWER_RULE, pickFeedback } from "./delivery-feedback";
 import { LAND_ACTION_LABEL, type Task } from "./tasks";
+import { HAND_BACK_NOTE_PREFIX } from "../../shared/step-owner-notes";
 import { COMMENT_AUDIENCE_RULE, REVIEW_CARD_FIELDS, REVIEW_CARD_NO_DECISION, GENERIC_GATES_RULE, ACCEPTANCE_BAR_RULE, acceptanceBarLine, E2E_CI_CHECK, UNIT_CI_CHECK, isCiEvidenceCheck, MAIN_CLAIM_RULE, MAIN_SYNC_RULE, REAL_DATA_RULE, PLAN_APPROVE_LABEL, PLAN_REVISE_LABEL, OUTBOUND_TOOLS_RULE, WORK_REF_RULE, formatKickoffRules } from "../../shared/board";
 import { languageDirective } from "../lib/topics-agent-prompt";
 import { resolveOutputLanguage } from "./app-settings";
@@ -138,6 +139,11 @@ export function createKickoff(ctx: DispatcherCtx) {
       const feedback = pickFeedback(deps.svc.get(task.id)?.comments ?? []);
       if (feedback.length) parts.push("", `${FEEDBACK_ANSWER_RULE} Tags to answer: ${feedback.map((f) => f.tag).join(" ")}. The text of each feedback is in the thread (get_task); a refusal lists the ones still missing.`);
     } catch { /* thread unreadable: the gate at delivery still holds */ }
+    // The card was in a person's hands and came back (KANBAN-RECON-04): what they did meanwhile is part of the brief.
+    try {
+      const back = (deps.svc.get(task.id)?.comments ?? []).filter((c) => c.content.startsWith(HAND_BACK_NOTE_PREFIX)).pop();
+      if (back) parts.push("", back.content);
+    } catch { /* thread unreadable: the task text still stands on its own */ }
     return parts;
   }
 

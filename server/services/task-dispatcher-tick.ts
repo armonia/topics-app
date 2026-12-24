@@ -128,6 +128,8 @@ export function createTick(ctx: DispatcherCtx) {
     // A card a scheduled run outside Topics works is not part of this queue at
     // all: no claim, no queue chip, no parking. The run does the work.
     todos = todos.filter((task) => !task.scheduled);
+    // Taken by a person, or its work is a person's (KANBAN-RECON-03): no chip, no claim, no parking.
+    todos = todos.filter((task) => !deps.svc.agentBarred(task.id));
     const nowIso = new Date().toISOString();
     // Budget dei tentativi finito = NON riproverà MAI più, e finché lo si scarta
     // in silenzio la card resta in colonna «coda» fingendosi lavorabile: nessun

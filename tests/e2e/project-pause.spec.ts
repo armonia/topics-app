@@ -47,9 +47,10 @@ import { projectRow } from "./helpers/project-row";
 import { E2E_BASE, E2E_DATA_DIR, canonicalTmpRoot } from "./helpers/test-server";
 import { projectIdForPath } from "../../shared/board";
 import { openAddMenuItem } from "./helpers/add-menu";
+import { videoIfAllowed } from "./helpers/recording";
 
 hermetic(test);
-test.use({ video: "on" });
+test.use({ video: videoIfAllowed("on") });
 test.describe.configure({ mode: "serial", timeout: 150_000 });
 
 const WIDTHS = [375, 1440, 3440] as const;

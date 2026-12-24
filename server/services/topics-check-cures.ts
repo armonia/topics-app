@@ -52,6 +52,8 @@ export interface CureDeps {
 
 /** Author of the investigation cards for the automation gate (`cron:` + a fingerprint = monitored cause). */
 const INVESTIGATION_CREATOR = "cron:topics-check";
+/** Causes that are a wait on purpose or a scarce resource: investigated once, never reopened. */
+const RECURRING_WAITS: ReadonlySet<StuckCause> = new Set(["resources", "chain-parked", "parent-idle"]);
 
 /** What a bounce is, for the title of its investigation card (no stuck cause describes it). */
 const BOUNCE_TEXT = "la card rimbalza fra i nodi"; // allow-italian: board card title
@@ -327,6 +329,16 @@ export function createCures(deps: CureDeps) {
     if (!inv.boardId) return "off";
     const day = today();
     if (investigated(p, inv.boardId)) return "skipped";
+    // A closed investigation of a wait (a chain, a parent, a full machine) does not start an agent again:
+    // the recurrence is written on the card that was closed.
+    if ((RECURRING_WAITS as ReadonlySet<string>).has(p.cause)) {
+      const closed = db.query("SELECT id FROM tasks WHERE project_id = ? AND fingerprint = ? ORDER BY created_at DESC LIMIT 1")
+        .get(inv.boardId, `${INVESTIGATION_KEY}${p.key}`) as { id: string } | null;
+      if (closed) {
+        svc.addComment({ taskId: closed.id, author: "topics-check", kind: "service", once: true, replaces: "Ricomparso:", content: `Ricomparso: la card ${p.taskId} è di nuovo ferma per lo stesso motivo. Nessun agente nuovo.` }); // allow-italian: board comment
+        return "skipped";
+      }
+    }
     const opened = openedToday(inv.boardId, day);
     if (opened >= inv.perDay) {
       // The cap is in the report only: a line on the card was noise on cards in review.
@@ -417,7 +429,9 @@ export function createCures(deps: CureDeps) {
         const state = raw.cause === "bounce" && read0.personPin && systemPlaced(read0.task) ? { ...read0, personPin: false } : read0;
         // A hung node is one problem for the node, however many cards sit on it.
         // The memory and the disk/RAM floors are the machine's, not the card's: one problem per machine (queued cards carry no pin, so they share "local").
-        const key = raw.cause === "hung-node" && state.task.machineId ? `hung-node:${state.task.machineId}`
+        // The green cards nobody lands are one problem: whoever takes the card goes through the whole review column.
+        const key = raw.cause === "green-unqueued" ? raw.cause
+          : raw.cause === "hung-node" && state.task.machineId ? `hung-node:${state.task.machineId}`
           : raw.cause === "memory" || raw.cause === "resources" ? `${raw.cause}:${state.task.machineId ?? "local"}`
           : raw.key;
         if (seen.has(key)) continue;

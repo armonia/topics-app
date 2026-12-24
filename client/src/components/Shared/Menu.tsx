@@ -2,7 +2,7 @@ import { useRef, useState, useEffect, useLayoutEffect, useCallback } from 'react
 import { createPortal } from 'react-dom';
 import { useMobile } from '../../hooks/useMobile';
 import { useDismissable } from '../../hooks/useDismissable';
-import { firstMenuItem, useMenuKeyboard } from '../../hooks/useMenuKeyboard';
+import { firstMenuItem, openingField, useMenuKeyboard } from '../../hooks/useMenuKeyboard';
 import { useSheetDrag } from '../../hooks/useSheetDrag';
 import { SheetGrabber } from './SheetGrabber';
 import { DoorSheet, DoorSheetBody, DoorSheetHeader } from './DoorSheet';
@@ -13,7 +13,9 @@ import { DoorSheet, DoorSheetBody, DoorSheetHeader } from './DoorSheet';
 // una riga.
 import { computeMenuPosition } from '../../lib/popoverPosition';
 import { toFixed } from '../../lib/fixedFrame';
-import { MOBILE_SHEET_MAX_H, POPOVER_SURFACE, POPOVER_SHEET, Z_POPOVER } from '../../lib/popoverStyles';
+import { MOBILE_SHEET_MAX_H, POPOVER_SURFACE, POPOVER_SHEET, Z_POPOVER, menuWidthCss, type MenuWidth } from '../../lib/popoverStyles';
+import { LevelFrame } from './LevelFrame';
+import { LevelInsideContext } from './levelFrameContext';
 import { useExitGhost } from '../../lib/exitGhost';
 import { keepSystemMenuOffPanel } from '../../lib/contextMenuOrigin';
 
@@ -56,14 +58,9 @@ export interface MenuProps {
   /** Container role — 'menu' for action menus, 'listbox' for pickers, 'dialog'
    *  for a panel that holds a form (fields are not menu items). Default 'menu'. */
   role?: 'menu' | 'listbox' | 'dialog';
-  /** Desktop min panel width in px (default 150). */
-  minWidth?: number;
-  /** Desktop max panel width in px. Unset by default: most panels are meant
-   *  to fill whatever `minWidth` floor they were handed (the anti-staircase
-   *  rule in `SubmenuItem`). A panel of fixed-format rows (`label · value`,
-   *  not a list of names) needs the opposite: a ceiling, so a wide sidebar
-   *  column does not stretch its rows into a mostly-empty card. */
-  maxWidth?: number;
+  /** Desktop width, a role of the one scale (`MENU_WIDTH`, default 'menu'). On
+   *  the phone the panel is a sheet and takes the whole width. */
+  width?: MenuWidth;
   /** Extra class names appended to the desktop panel. */
   className?: string;
   /** Let the panel own its focus + keyboard (e.g. a search field + custom list).
@@ -71,6 +68,9 @@ export interface MenuProps {
   unmanagedFocus?: boolean;
   /** Return focus to the trigger on close (default true). */
   restoreFocus?: boolean;
+  /** Return it to `anchorRef` itself, whatever had the focus on open: a level
+   *  goes back to the row it was opened from. */
+  restoreToAnchor?: boolean;
   /** Extra nodes that count as "inside" for dismissal (nested panels/menus). */
   extraRefs?: Array<React.RefObject<HTMLElement | null>>;
   /** `data-testid` sul pannello. Serve ai call-site il cui pannello è già un
@@ -92,7 +92,7 @@ export interface MenuProps {
   initialFocus?: 'panel' | 'first';
   /** The panel hosting this one as a level, when it is not a `Menu`: a press
    *  there does not close this panel (`useDismissable` `hostRefs`). */
-  hostRefs?: Array<React.RefObject<HTMLElement | null>>;
+  hostRefs?: ReadonlyArray<{ readonly current: HTMLElement | null }>;
   /** Phone only: 'fit' hugs the content (default, every menu), 'door' is the
    *  one sheet of the bottom bar's doors (`DoorSheet`): fixed height, inset,
    *  concentric corners. */
@@ -113,11 +113,11 @@ export function Menu({
   side = 'bottom',
   gap,
   role = 'menu',
-  minWidth = 150,
-  maxWidth,
+  width = 'menu',
   className = '',
   unmanagedFocus = false,
   restoreFocus = true,
+  restoreToAnchor = false,
   extraRefs,
   testId,
   ariaLabel,
@@ -144,6 +144,7 @@ export function Menu({
     onClose,
     refs: [anchorRef, panelRef, ...(extraRefs ?? [])],
     restoreFocus,
+    restoreToAnchor,
     exclusive,
     hostRefs,
   });
@@ -210,8 +211,10 @@ export function Menu({
   const placed = pos !== null;
   useEffect(() => {
     if (!open || unmanagedFocus || isMobile || !placed) return;
-    const target = initialFocus === 'first' && panelRef.current ? firstMenuItem(panelRef.current) : null;
-    (target ?? panelRef.current)?.focus({ preventScroll: true });
+    const panel = panelRef.current;
+    if (!panel) return;
+    const target = openingField(panel) ?? (initialFocus === 'first' ? firstMenuItem(panel) : null);
+    (target ?? panel).focus({ preventScroll: true });
   }, [open, unmanagedFocus, isMobile, placed, initialFocus]);
 
   const onKeyDown = useMenuKeyboard({ panelRef, enabled: !unmanagedFocus });
@@ -223,6 +226,7 @@ export function Menu({
   useExitGhost(scrimRef, open && isMobile, 'modal');
 
   if (!open) return null;
+  const content = <LevelInsideContext.Provider value={false}><LevelFrame width={width}>{children}</LevelFrame></LevelInsideContext.Provider>;
 
   return createPortal(
     <>
@@ -254,9 +258,9 @@ export function Menu({
           {sheetTitle ? (
             <>
               <DoorSheetHeader title={sheetTitle} onClose={onClose} closeLabel={closeLabel} />
-              <DoorSheetBody className={`py-1 ${className}`}>{children}</DoorSheetBody>
+              <DoorSheetBody className={`py-1 ${className}`}>{content}</DoorSheetBody>
             </>
-          ) : children}
+          ) : content}
         </DoorSheet>
       ) : (
       <div
@@ -301,7 +305,7 @@ export function Menu({
             // generato, non quello nell'attributo. Lo stile inline non ha
             // questa ambiguita'.
             ? `fixed bottom-0 left-0 right-0 ${POPOVER_SHEET} outline-none overscroll-contain ${className}`
-            : `${POPOVER_SURFACE} outline-none ${className}`
+            : `${POPOVER_SURFACE} wrap-break-word outline-none ${className}`
         }
         style={
           isMobile
@@ -315,8 +319,7 @@ export function Menu({
                 position: 'fixed',
                 top: pos?.top ?? -9999,
                 left: pos?.left ?? -9999,
-                minWidth,
-                maxWidth,
+                width: menuWidthCss(width),
                 zIndex: Z_POPOVER,
                 // Hidden for the one layout pass before we've measured, so the
                 // menu never flashes at the guess position.
@@ -325,7 +328,7 @@ export function Menu({
         }
       >
         {isMobile && <SheetGrabber />}
-        {children}
+        {content}
       </div>
       )}
     </>,
