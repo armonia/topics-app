@@ -2,6 +2,7 @@
 //! the brakes and the capacity reading.
 
 use serde_json::{json, Map, Value};
+use topics_server_shared::server::provider_hold::ProviderHolds;
 use topics_server_capacity::api::{self as capacity, BudgetKnob, CapacityMeter};
 use topics_server_core::js::{iso_time, now_ms};
 use topics_server_tasks::pure::js_text;
@@ -22,8 +23,8 @@ pub(super) fn call(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {
         "has_dispatch_default_patch" => Ok(json!(capacity::has_dispatch_default_patch(arg(args, 0)))),
         "apply_dispatch_default_patch" => apply_defaults(env, arg(args, 0)),
         // The holds of the providers and the plan reading live nowhere in this server yet.
-        "dispatch_brakes" => missing("server-providers::provider_hold::dispatch_brakes"),
-        "lift_claude_early_stop" => missing("server-providers::provider_hold::lift_claude_early_stop"),
+        "dispatch_brakes" => dispatch_brakes(env),
+        "lift_claude_early_stop" => lift_claude_early_stop(env),
         "claude_five_hour_utilization" => missing("server-providers::provider_hold::plan_usage"),
         "dispatch_capacity" => dispatch_capacity(env, arg(args, 0), arg(args, 1)),
         _ => return None,
@@ -137,6 +138,21 @@ fn person_paths(raw: &Value) -> Option<Value> {
         out.push(object([("pattern", json!(pattern)), ("why", json!(if why.is_empty() { "this board" } else { why }))]));
     }
     Some(Value::Array(out))
+}
+
+/// The one memo of the provider holds: whoever records them puts it in the registry.
+fn holds(env: &Env) -> Result<std::sync::Arc<ProviderHolds>, PortError> {
+    env.app.services.find::<ProviderHolds>().ok_or_else(|| super::not_wired("server-shared::provider_hold::ProviderHolds"))
+}
+
+fn dispatch_brakes(env: &Env) -> Answer {
+    let holds = holds(env)?;
+    value!(holds.dispatch_brakes(holds.now()))
+}
+
+fn lift_claude_early_stop(env: &Env) -> Answer {
+    let holds = holds(env)?;
+    Ok(json!(holds.lift_claude_early_stop(holds.now())))
 }
 
 fn defaults_store(env: &Env) -> Result<std::sync::Arc<BoardDispatchDefaults>, PortError> {

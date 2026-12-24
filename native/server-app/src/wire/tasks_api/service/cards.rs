@@ -52,21 +52,6 @@ fn write(env: &Env, f: impl FnOnce(&TaskService) -> Done<Value> + Send + 'static
     env.board().write(f).map_err(port_error)
 }
 
-/// A card that just became runnable: said, because no dispatcher will take it.
-fn queued(task: &Value) {
-    if task["status"] == json!("todo") {
-        let id = task["id"].as_str().unwrap_or("?");
-        eprintln!("[tasks] not wired: server-dispatcher::on_enter_todo (card {id} is in todo, nothing will launch it)");
-    }
-}
-
-fn announced(answer: Answer, moves_to_todo: bool) -> Answer {
-    if let (true, Ok(task)) = (moves_to_todo, &answer) {
-        queued(task);
-    }
-    answer
-}
-
 pub(super) fn call(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {
     if let Some(method) = name.strip_prefix("attempts_") {
         return attempt(env, method, args);
@@ -111,14 +96,11 @@ fn service(env: &Env, method: &str, args: &[Value]) -> Answer {
         "create" => {
             // `machineId: null` is "this machine", not "the board's default".
             let new = parsed!(CreateTaskInput, input(&first, &["machineId"]));
-            let answer = write(env, move |s| shaped!(s.create(&new)?));
-            announced(answer, true)
+            write(env, move |s| shaped!(s.create(&new)?))
         }
         "update" => {
             let change = parsed!(UpdateArgs, input(&first, &[]));
-            let to_todo = change.patch.status.as_deref() == Some("todo");
-            let answer = write(env, move |s| shaped!(s.update(&change)?));
-            announced(answer, to_todo)
+            write(env, move |s| shaped!(s.update(&change)?))
         }
         "add_comment" => {
             let comment = parsed!(AddCommentArgs, input(&first, &[]));
@@ -163,14 +145,11 @@ fn service(env: &Env, method: &str, args: &[Value]) -> Answer {
             write(env, move |s| shaped!(s.restore(&task, project.as_deref())?))
         }
         "release" => {
-            let requeue = first["requeue"] == json!(true);
-            let answer = write(env, move |s| shaped!(s.release(&first)?));
-            announced(answer, requeue)
+            write(env, move |s| shaped!(s.release(&first)?))
         }
         "move_to_project" => {
             let (task, to, project) = (field("taskId"), field("toProjectId"), project());
-            let answer = write(env, move |s| shaped!(s.move_to_project(&task, &to, project.as_deref())?));
-            announced(answer, true)
+            write(env, move |s| shaped!(s.move_to_project(&task, &to, project.as_deref())?))
         }
         "assert_archivable" => {
             let (task, project) = (field("taskId"), project());

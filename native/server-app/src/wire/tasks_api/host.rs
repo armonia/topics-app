@@ -1,9 +1,8 @@
 //! The host options of the routes (`server/boot/tasks-router.ts`), land,
 //! publish, diff and run leftovers.
 //!
-//! What is not translated yet answers `not_wired`, and `host_has` says no to
-//! the doors behind it, so the routes skip them as they do in a Bun host that
-//! does not wire them.
+//! Neighbours are looked up in the registry when used. What none of them offers
+//! yet answers `not_wired`.
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -13,42 +12,86 @@ use std::time::Duration;
 use topics_server_core::rusqlite::OptionalExtension;
 use serde_json::{json, Value};
 use topics_server_core::rusqlite::{self, Connection};
+use topics_server_landing::api::LandingTicket;
+use topics_server_review::api::preview::PrepareOptions;
+use topics_server_shared::services::lifecycle_hooks::LifecycleHooks;
+use topics_server_worktrees::api::WorktreeManager;
 use topics_server_tasks::pure::board_base::{is_agent_working, project_id_for_path};
 use topics_server_tasks::pure::board_contract::{ci_verdict_missing, CheckRun};
 use topics_server_tasks_api::{Answer, PortError};
 
+use super::super::landing::LandingDesk;
+use super::super::review::{ChatWiring, Previews};
 use super::{arg, not_wired, Env};
 
 mod card;
 mod git;
+mod pr_waits;
+pub(super) use pr_waits::arm as arm_pr_waits;
 
-/// Is this optional door really open? `hooks`, `preparePreview`,
-/// `taskPublishBranch`, `taskReleasedDeliverySafe`, `taskBranchStatus`,
-/// `deleteTaskWorktree`, `dispatcher` and `namingProvider` have nothing behind
-/// them yet. The two kinds of waits are open once their area has built them.
+/// Is this optional door really open? `taskPublishBranch` only refuses (nothing
+/// here can push). The doors that need a neighbour are open once it is built.
 fn host_has(env: &Env, door: &str) -> bool {
+    pr_waits::arm(&env.app);
+    let services = &env.app.services;
     match door {
-        "workspaceDir" | "scheduledCards" | "hooks" | "taskPublishBranch" | "namingProvider" | "taskCheckoutRef" | "taskStrayBranches" | "taskWorkRef" | "taskWorktreeDirtProbe" | "integrationRepo" => true,
-        "mailWaits" => env.app.services.find::<topics_server_attention::api::MailWaits>().is_some(),
-        "prWaits" => env.app.services.find::<topics_server_review::api::ci::PrWaits>().is_some(),
+        "workspaceDir" | "scheduledCards" | "hooks" | "taskPublishBranch" | "namingProvider" | "taskCheckoutRef" | "taskStrayBranches" | "taskWorkRef" | "taskWorktreeDirtProbe" | "integrationRepo" | "taskReleasedDeliverySafe" | "taskBranchStatus" => true,
+        "dispatcher" => services.find::<topics_server_dispatcher::engine::Handle>().is_some(),
+        "preparePreview" => services.find::<Previews>().is_some(),
+        "deleteTaskWorktree" => services.find::<WorktreeManager>().is_some(),
+        "mailWaits" => services.find::<topics_server_attention::api::MailWaits>().is_some(),
+        "prWaits" => services.find::<topics_server_review::api::ci::PrWaits>().is_some(),
         _ => false,
     }
 }
 
-/// Nothing here can run a hook yet (`server-shared::services::lifecycle_hooks`).
-/// With no `task-deliver` hook declared Bun lets the delivery through; with one,
-/// the delivery is refused rather than passed without running it.
-fn deliver_hook_verdict() -> Value {
-    let declared = std::fs::read_to_string(topics_server_core::dirs::topics_home().join("hooks.json"))
-        .ok()
-        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-        .and_then(|file| file["hooks"].as_array().map(|hooks| hooks.iter().any(|h| h["event"] == "task-deliver" && h["cmd"].as_str().is_some_and(|c| !c.trim().is_empty()))))
-        .unwrap_or(false);
-    if !declared {
-        return json!({ "ok": true });
+/// The user's `task-deliver` hook: `{ok, reason?}`, or `"timeout"` while it
+/// goes on by itself (`withinDeadline` does not stop it).
+fn deliver_hook(env: &Env, payload: &Value, timeout_ms: &Value) -> Answer {
+    let Some(hooks) = env.app.services.find::<LifecycleHooks>() else {
+        return Err(not_wired("server-shared::services::lifecycle_hooks::LifecycleHooks"));
+    };
+    let payload = payload.as_object().cloned().unwrap_or_default();
+    let ceiling = timeout_ms.as_u64();
+    let outcome = block(async move {
+        let run = tokio::spawn(async move { hooks.run("task-deliver", &payload).await });
+        match ceiling {
+            Some(ms) => tokio::time::timeout(Duration::from_millis(ms), run).await.ok(),
+            None => Some(run.await),
+        }
+    })?;
+    let Some(outcome) = outcome else { return Ok(json!("timeout")) };
+    let outcome = outcome.map_err(|e| PortError::new(e.to_string()))?;
+    let mut verdict = json!({ "ok": outcome.ok });
+    if let Some(reason) = outcome.reason {
+        verdict["reason"] = json!(reason);
     }
-    let reason = not_wired("server-shared::services::lifecycle_hooks (hooks.json declares a task-deliver hook)").message;
-    json!({ "ok": false, "reason": reason })
+    Ok(verdict)
+}
+
+// ── Previews (`services/preview-manager.ts`) ──
+
+/// Started, not awaited. Without a preview manager Bun does nothing.
+fn teardown_preview(env: &Env, task_id: String) -> Answer {
+    let Some(previews) = env.app.services.find::<Previews>() else { return Ok(Value::Null) };
+    let runtime = tokio::runtime::Handle::try_current().map_err(|e| PortError::new(e.to_string()))?;
+    runtime.spawn(async move { previews.teardown(&task_id).await });
+    Ok(Value::Null)
+}
+
+/// Waited for, except for the fan-out pick, which says `background`.
+fn prepare_preview(env: &Env, task_id: String, options: &Value) -> Answer {
+    let Some(previews) = env.app.services.find::<Previews>() else {
+        return Err(not_wired("server-review::PreviewManager::prepare_for_review"));
+    };
+    let prepare = PrepareOptions { explain: options["explain"] == json!(true), signal: None };
+    if options["background"] == json!(true) {
+        let runtime = tokio::runtime::Handle::try_current().map_err(|e| PortError::new(e.to_string()))?;
+        runtime.spawn(async move { previews.prepare_for_review(&task_id, prepare).await });
+    } else {
+        block(previews.prepare_for_review(&task_id, prepare))?;
+    }
+    Ok(Value::Null)
 }
 
 /// `publishCardBranch`, as far as it goes without the push: `null` where Bun has
@@ -91,14 +134,14 @@ pub(super) fn call(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {
         "stop_card_processes" => stop_processes(env, &text(0), false),
         "stop_topic_processes" => stop_processes(env, &text(0), true),
         "teardown_task_browser_state" => teardown_browser_state(env, text(0)),
-        "teardown_preview" => Err(not_wired("server-review::PreviewManager::teardown")),
+        "teardown_preview" => teardown_preview(env, text(0)),
         // Bun never sets `stepTimeoutMs`: `null` is its own answer.
         "step_timeout_ms" => Ok(Value::Null),
-        "prepare_preview" => Err(not_wired("server-review::PreviewManager::prepare_for_review")),
+        "prepare_preview" => prepare_preview(env, text(0), arg(args, 1)),
         // `opts.taskModelSnapshot?.() ?? null`: until the providers area registers a
         // snapshot there is no catalogue, and Bun then accepts any model name.
         "task_model_snapshot" => Ok(env.app.services.find::<topics_server_providers::registry::snapshot::SnapshotManager>().map_or(Value::Null, |m| m.snapshot())),
-        "hooks_task_deliver" => Ok(deliver_hook_verdict()),
+        "hooks_task_deliver" => deliver_hook(env, arg(args, 0), arg(args, 1)),
         "task_checkout_ref" => Ok(card::checkout_ref(env, &text(0), arg(args, 1))),
         "repo_root_for" => Ok(repo_root_for(env, arg(args, 0))),
         "task_stray_branches" => Ok(card::stray_branches(env, &text(0), arg(args, 1))),
@@ -106,26 +149,26 @@ pub(super) fn call(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {
         "task_publish_branch" => Ok(publish_refusal(env, &text(0), arg(args, 1))),
         "task_worktree_dirt_probe" => Ok(card::dirt_probe(env, &text(0), arg(args, 1))),
         "task_has_branch_attempt" => Ok(card::has_branch_attempt(env, &text(0))),
-        "task_released_delivery_safe" => Err(not_wired("server-worktrees::branch_status_from_repo")),
-        "task_branch_status" => Err(not_wired("server-worktrees::branch_status_from_repo")),
-        "delete_task_worktree" => Err(not_wired("server-worktrees::delete_worktree")),
+        "task_released_delivery_safe" => Ok(card::released_delivery(env, &text(0), &text(1), arg(args, 2))),
+        "task_branch_status" => Ok(card::branch_status(env, &text(0))),
+        "delete_task_worktree" => card::delete_worktree(env, &text(0)),
         "integration_repo" => Ok(card::delivery_ref(env, &text(0)).map_or(Value::Null, |r| json!(r.repo_path))),
         "read_pr_checks_now" => card::read_pr_checks_now(env, &text(0), &text(1)),
         "close_delivery" => card::close_delivery(env, arg(args, 0)),
 
         // ── Land, publish and diff ──
         "cut_live_turn" => cut_live_turn(env, arg(args, 0)),
-        "enqueue_land" => Err(not_wired("server-landing::enqueue_land")),
+        "enqueue_land" => enqueue_land(env, &text(0), &text(1), arg(args, 2)),
         "land_direct" => Err(not_wired("server-landing::land_direct")),
         "enqueue_land_on_done" => Err(not_wired("server-landing::enqueue_land_on_done")),
         "hold_done_for_silent_ci" => hold_done_for_silent_ci(env, &text(0), &text(1)),
         "enter_ci_phase" => enter_ci_phase(env, &text(0), &text(1)),
         "after_delivery" => after_delivery(env, &text(0), &text(1)),
-        // The land queue lives in memory and nothing here can put a card in it
-        // (`enqueue_land` above): "no ticket" and "nothing pending" are what
-        // Bun's empty queue answers.
-        "land_when_settled" | "landing_status" => Ok(Value::Null),
-        "landing_pending" => Ok(json!([])),
+        // The queue of the landing desk; without a desk no land was ever queued.
+        "land_when_settled" => Ok(ticket(env, |desk| desk.queue.when_settled(&text(0)))),
+        "landing_status" => Ok(ticket(env, |desk| desk.status(&text(0)))),
+        // The lane of a project is its id; Bun answers how many lands wait in it.
+        "landing_pending" => Ok(json!(env.app.services.find::<LandingDesk>().map_or(0, |desk| desk.queue.pending(&text(0))))),
         "resolve_task_diff_range" => git::resolve_range(env, arg(args, 0)),
         "diff_file_patch" => Ok(git::file_patch(env, &text(0), &text(1), &text(2), arg(args, 3))),
         "diff_bundle" => Ok(git::diff_bundle(&text(0), &text(1), arg(args, 2).as_bool().unwrap_or(false))),
@@ -301,14 +344,19 @@ fn repo_root_for(env: &Env, input: &Value) -> Value {
 
 /// `stopCardCommandProcesses` / `stopTopicProcessesAndPreview`: started, not awaited.
 fn stop_processes(env: &Env, id: &str, topic: bool) -> Answer {
-    let Some(commands) = env.app.services.find::<topics_server_fleet::api::commands::Commands>() else {
-        return Err(not_wired("server-fleet::Commands::stop_command_processes"));
-    };
-    // TERM is out before the call returns; dropping the handles lets the rest run.
-    drop(if topic { commands.stop_topic_command_processes(id) } else { commands.stop_card_command_processes(id) });
     if topic {
-        eprintln!("[tasks] not wired: server-review::PreviewManager::teardown (preview of chat {id})");
+        // The chat wiring stops the commands and the preview together.
+        let Some(chats) = env.app.services.find::<ChatWiring>() else {
+            return Err(not_wired("server-review::ChatPreviewWiring::stop_topic_processes_and_preview"));
+        };
+        chats.stop_topic_processes_and_preview(id);
+        return Ok(Value::Null);
     }
+    let Some(commands) = env.app.services.find::<topics_server_fleet::api::commands::Commands>() else {
+        return Err(not_wired("server-fleet::Commands::stop_card_command_processes"));
+    };
+    // TERM is out before the call returns; dropping the handle lets the rest run.
+    drop(commands.stop_card_command_processes(id));
     Ok(Value::Null)
 }
 
@@ -322,6 +370,19 @@ fn teardown_browser_state(env: &Env, task_id: String) -> Answer {
 }
 
 // ── Land ──
+
+fn enqueue_land(env: &Env, project_id: &str, task_id: &str, options: &Value) -> Answer {
+    let Some(desk) = env.app.services.find::<LandingDesk>() else {
+        return Err(not_wired("server-landing::enqueue_land"));
+    };
+    let queued = desk.enqueue_land(project_id, task_id, options["force"] == json!(true), options["signer"].as_str().unwrap_or(""));
+    serde_json::to_value(queued.map_err(PortError::new)?).map_err(|e| PortError::new(e.to_string()))
+}
+
+/// A ticket of the desk's queue, `null` when the card has none.
+fn ticket(env: &Env, ask: impl FnOnce(&LandingDesk) -> Option<LandingTicket>) -> Value {
+    json!(env.app.services.find::<LandingDesk>().and_then(|desk| ask(&desk)))
+}
 
 fn card_of(env: &Env, project_id: &str, task_id: &str) -> Result<Value, PortError> {
     let got = env.board().read(|svc| svc.get(task_id, Some(project_id))).map_err(|e| PortError::new(e.to_string()))?;
@@ -431,3 +492,6 @@ fn describe_leftovers(found: &Value) -> Answer {
     let found: Vec<Leftover> = serde_json::from_value(found.clone()).map_err(|e| PortError::new(e.to_string()))?;
     Ok(json!(describe_leftovers(&found)))
 }
+
+#[cfg(test)]
+mod tests;

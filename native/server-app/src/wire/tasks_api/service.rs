@@ -1,5 +1,5 @@
 //! The port groups that are the card service itself: constants, `TaskService`,
-//! fan-out attempts, the dispatcher (which is not translated), the pure readers
+//! fan-out attempts, the dispatcher, the pure readers
 //! of `shared/*` and the event stream.
 
 use serde_json::Value;
@@ -22,7 +22,7 @@ pub(super) fn call(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {
         return Some(Ok(Value::Null));
     }
     cards::call(env, name, args)
-        .or_else(|| dispatcher::call(name, args))
+        .or_else(|| dispatcher::call(env, name, args))
         .or_else(|| rules::call(env, name, args))
 }
 
