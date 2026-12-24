@@ -15,11 +15,11 @@ import { parse, type Command, type Node, type Redirect, type Script, type Word, 
 import type { TurnScope } from "./permissions";
 import { readFind } from "./find-guard";
 import { gitRefusal, gitWorktreePath } from "./git-guard";
-import { movesOf, type Move } from "./moved-paths";
+import { movesOf } from "./moved-paths";
 import { REASON_PUSH, rewritesRemote } from "./push-guard";
 import { REASON_FORCED, REASON_ROOT, legacyRmRefusal, proveSshRm } from "./rm-guard-allow";
 import { arithmeticWord, assignsArray, evaluatedArgumentCode, evaluatesArguments, hiddenCode, literalCode, looksDestructive, nestedScripts, opaqueCommandIndex, opaqueParts, plainEscapes, sshRemoteWords, strandedSubstitution, testArithmeticWords, testWords, wordSkeleton } from "./rm-guard-opaque";
-import { namesStdin, outputFeed, redirectFeeds, redirectWords, type Feed } from "./rm-guard-stdin";
+import { namesStdin, outputFeed, redirectFeeds, redirectWords } from "./rm-guard-stdin";
 import { envValue, literalWord, mentionsRm, plainParameter, wordValues, type ShellState } from "./rm-guard-words";
 import { absoluteTarget, followsLast, globAllowed, globTarget, isRootOrHome, targetAllowed, type GlobTarget } from "./rm-guard-targets";
 
