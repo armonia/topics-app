@@ -187,3 +187,6 @@ fn nodes(db: &Connection, env: &Env, req: &Request) -> rusqlite::Result<Option<A
     }
     runs::route(db, env, req)
 }
+
+#[cfg(test)]
+mod serve_tests;
