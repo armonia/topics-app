@@ -38,10 +38,11 @@ export function ThresholdBar({ rows, value, min, max, step = 1, onChange, label,
   const at = (n: number) => `${Math.min(100, Math.max(0, (n / max) * 100))}%`;
   return (
     <div className="relative px-3.5 pb-3 pt-2">
-      {/* The line lives in the bars' own column, so it lands on them whatever the width of the page. */}
-      <div aria-hidden="true" className={clsx(COLUMNS, 'pointer-events-none absolute inset-x-3.5 bottom-3 top-2')}>
+      {/* The line lives in the bars' own column, so it lands on them whatever the width of the page.
+          Where the words sit above the bars it would cross them: there each bar carries its own piece. */}
+      <div aria-hidden="true" className={clsx(COLUMNS, 'pointer-events-none absolute inset-x-3.5 bottom-3 top-2 @max-2xl:hidden')}>
         <span className="relative col-span-full h-full @2xl:col-span-1 @2xl:col-start-2">
-          <span className="absolute bottom-0 top-6 w-0.5 -translate-x-1/2 bg-primary" style={{ left: at(value) }} />
+          <span data-testid="threshold-line" className="absolute bottom-0 top-6 w-0.5 -translate-x-1/2 bg-primary" style={{ left: at(value) }} />
         </span>
       </div>
       <div className={COLUMNS}>
@@ -61,6 +62,7 @@ export function ThresholdBar({ rows, value, min, max, step = 1, onChange, label,
           <span className="order-1 min-w-0 truncate" title={r.label}>{r.label}</span>
           <span className="relative order-4 col-span-full h-1.5 rounded-full bg-black/[0.08] @2xl:order-2 @2xl:col-span-1 dark:bg-white/[0.1]">
             {r.value !== null && <i className={clsx('block h-full rounded-full', r.over ? 'bg-amber-500' : 'bg-app-text-tertiary')} style={{ width: at(r.value) }} />}
+            <span aria-hidden="true" data-testid="threshold-piece" className="absolute -bottom-1 -top-1 w-0.5 -translate-x-1/2 bg-primary @2xl:hidden" style={{ left: at(value) }} />
             {r.mark !== null && <span className="absolute -bottom-1 -top-1 w-0.5 rounded-full bg-app-text" style={{ left: at(r.mark) }} />}
           </span>
           <span className="order-2 text-right font-medium tabular-nums @2xl:order-3">{r.say}</span>

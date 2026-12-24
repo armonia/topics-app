@@ -389,6 +389,11 @@ for (const [width, height] of [[375, 812], [768, 1024], [1440, 900], [3440, 1440
       for (const place of ["appearance", "sidebar", "notifications", "agents", "agents/rustBuild"]) {
         await openSettings(page, place);
         await expect(page.getByTestId("settings-pane")).toHaveAttribute("data-place", place.split("/")[0]);
+        // In a narrow page the words sit above the bars: one line down the list would cross the numbers.
+        if (place === "agents") {
+          await expect(page.getByTestId("threshold-piece").first()).toBeVisible({ visible: width < 1440 });
+          await expect(page.getByTestId("threshold-line")).toBeVisible({ visible: width >= 1440 });
+        }
         if (place.includes("/")) await expect(setting(page, "rustBuild")).toBeVisible();
         // The archived row is the palest thing the picture draws: it has to be read too.
         const archived = page.getByTestId("settings-archived");
