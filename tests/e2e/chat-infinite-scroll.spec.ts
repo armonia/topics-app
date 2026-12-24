@@ -677,17 +677,51 @@ test.describe("Infinite scroll della chat", () => {
     await page.screenshot({ path: test.info().outputPath("vai-in-fondo.png") });
   });
 
+  /** The test server has no quota history: the share is added to the page it serves, as the real server does. */
+  async function withQuotaShare(page: Page): Promise<void> {
+    await page.route("**/api/history/**", async (route) => {
+      const res = await route.fetch();
+      const body = await res.json().catch(() => null);
+      for (const m of body?.messages ?? []) if (m.usagePromptTokens) Object.assign(m, { quotaPct: 0.31, model: "claude-opus-5-6" });
+      await route.fulfill({ response: res, ...(body ? { json: body } : {}) });
+    });
+  }
+
+  test("la riga di stato da tastiera: Tab la raggiunge, Invio apre i dettagli, Esc li chiude (tema scuro)", async ({ page, request }) => {
+    test.info().annotations.push({ type: "spec", description: "CHAT-USAB-05" });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await withQuotaShare(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openOnTail(page, request);
+    const row = page.locator(SCROLLER).first().locator('[data-testid="message-meta-row"]').last();
+    const figures = row.getByTestId("message-figures");
+    await expect(figures).toBeVisible();
+    await page.mouse.move(2, 2);
+    // Up from the composer, as a person at the keyboard reaches the last message.
+    await page.getByTestId("chat-input-area").locator("textarea").first().focus();
+    await expect.poll(async () => {
+      if (await figures.evaluate((el) => el === document.activeElement)) return true;
+      await page.keyboard.press("Shift+Tab");
+      return figures.evaluate((el) => el === document.activeElement);
+    }, { intervals: [50], timeout: 15_000, message: "Shift+Tab from the composer never reached the figures" }).toBe(true);
+    // Focus alone shows what the pointer would.
+    await expect(row.getByTestId("message-meta-extras")).toHaveCSS("opacity", "1");
+    await page.screenshot({ path: test.info().outputPath("riga-tastiera-scuro-1440.png") });
+    await page.keyboard.press("Enter");
+    const detail = page.getByTestId("message-meta-detail");
+    await expect(detail).toBeVisible();
+    await expect(figures).toHaveAttribute("aria-expanded", "true");
+    await page.screenshot({ path: test.info().outputPath("riga-dettaglio-scuro-1440.png") });
+    await page.keyboard.press("Escape");
+    await expect(detail).toHaveCount(0);
+    await expect(figures).toBeFocused();
+  });
+
   // CHAT-USAB-05: time, duration and consumption always in sight, the rest on hover in the same line, the account on click.
   for (const [name, width, height] of [["1440", 1440, 900], ["375", 375, 812]] as const) {
     test(`la riga di stato: poche cose a riposo, il resto al passaggio (${name})`, async ({ page, request }) => {
       test.info().annotations.push({ type: "spec", description: "CHAT-USAB-05" });
-      // The test server has no quota history: the share is added to the page it serves, as the real server does.
-      await page.route("**/api/history/**", async (route) => {
-        const res = await route.fetch();
-        const body = await res.json().catch(() => null);
-        for (const m of body?.messages ?? []) if (m.usagePromptTokens) Object.assign(m, { quotaPct: 0.31, model: "claude-opus-5-6" });
-        await route.fulfill({ response: res, ...(body ? { json: body } : {}) });
-      });
+      await withQuotaShare(page);
       // Open at desktop width (the pane tab does not exist in the phone layout), then narrow the viewport.
       await openOnTail(page, request);
       await page.setViewportSize({ width, height });

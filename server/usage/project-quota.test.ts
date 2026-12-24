@@ -4,6 +4,7 @@
  * spellings, one-shot calls), the surfaces, the limit, and the sum.
  * @covers USAGE-31
  * @covers HUBBR-12
+ * @covers CHAT-USAB-05
  */
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
@@ -15,7 +16,8 @@ import type { ProjectQuotaRow } from "../../shared/usage-shapes";
 import { createUsageRouter } from "../routes/usage";
 import { sampleQuotaOnce } from "./quota-sampler";
 import { callWeight, listTranscripts } from "./project-calls";
-import { pointsPerHour, type QuotaHistorySample } from "./person-usage";
+import { messageQuotaPct } from "./message-quota";
+import { HOUR_MS, pointsPerHour, type QuotaHistorySample } from "./person-usage";
 import { PROJECT_QUOTA_TTL_MS, freshProjectQuota, projectQuota, refreshProjectQuota, setProjectQuotaRunnerForTests, sharedProjectQuota, type ProjectQuotaRunner } from "./project-quota";
 import { PROJECT_QUOTA_SCHEMA } from "../../tests/helpers/project-quota-schema";
 
@@ -544,4 +546,58 @@ describe("sharedProjectQuota", () => {
       db.close();
     } finally { rmSync(dir, { recursive: true, force: true }); }
   }, 30_000);
+});
+
+describe("a message has a share only where the accounts were read", () => {
+  /** `sinceStart` hours after HOUR_START, twenty minutes in. */
+  const at = (hours: number) => HOUR_START + hours * HOUR_MS + 20 * 60_000;
+  /** One history line per [hour, series, value]: the series as the sampler writes them. */
+  const reads = (rows: Array<[number, string, number]>): string => {
+    const file = join(scratch, `reads-${Math.random().toString(36).slice(2)}.jsonl`);
+    writeFileSync(file, rows.map(([h, k, v]) => JSON.stringify({ t: at(h) / 1000 + 600, s: { [k]: v } })).join("\n"));
+    return file;
+  };
+  const A = "claude|a@example.com|7d";
+  /** The same message in every hour of `hours`, then the share of each, read `until` hours after the start. */
+  function shares(historyFile: string, hours: number[], until: number): Array<number | null> {
+    const db = makeDb();
+    const sk = topic(db, "tA", { provider: "topics" });
+    for (const h of hours) nativeCall(db, sk, "claude-opus-5-5", 100_000, 0, at(h));
+    const { rates } = projectQuota(db, { now: at(until) + 15 * 60_000, historyFile, listTranscripts: () => [] });
+    return hours.map((h) => messageQuotaPct({ timestamp: new Date(at(h)).toISOString(), model: "claude-opus-5-5", usagePromptTokens: 100_000, usageCompletionTokens: 0 }, rates, "topics"));
+  }
+
+  test("a history just born: nothing for the hour of its first reading, nor before it", () => {
+    expect(shares(reads([[2, A, 10], [3, A, 14], [4, A, 14]]), [1, 2, 3], 4)).toEqual([null, null, 4]);
+  });
+
+  test("only Codex was read: no share of a Claude week", () => {
+    const codex = "codex|a@example.com|7d";
+    expect(shares(reads([[0, codex, 10], [1, codex, 12], [2, codex, 15], [3, codex, 15]]), [1, 2], 3)).toEqual([null, null]);
+  });
+
+  test("readings stopped for hours: nothing in the hole, nor for the hour that gets all its points at once", () => {
+    const file = reads([[0, A, 10], [1, A, 11], [2, A, 12], [7, A, 24], [8, A, 26], [9, A, 26]]);
+    expect(shares(file, [1, 2, 4, 7, 8], 9)).toEqual([1, 1, null, null, 2]);
+  });
+
+  test("one account unread for hours while the others are: its jump is nobody's hour", () => {
+    const B = "claude|b@example.com|7d";
+    const file = reads([[0, A, 10], [0, B, 5], [1, A, 11], [2, A, 12], [3, A, 13], [4, A, 14], [4, B, 17], [5, A, 15], [5, B, 17], [6, A, 15]]);
+    expect(shares(file, [1, 3, 4, 5], 6)).toEqual([1, 1, null, 1]);
+  });
+
+  test("an hour read with no rise is priced at the last day's rate, not at zero", () => {
+    const [risen, flat] = shares(reads([[0, A, 10], [1, A, 14], [2, A, 14], [3, A, 14]]), [1, 2], 3);
+    // Four points over two equal messages in the hours read.
+    expect(risen).toBe(4);
+    expect(flat).toBeCloseTo(2, 10);
+  });
+
+  test("the running hour: priced while the hour before was read, silent once the readings stop", () => {
+    expect(shares(reads([[0, A, 10], [1, A, 14], [2, A, 14]]), [1, 3], 3)[1]).toBeGreaterThan(0);
+    expect(shares(reads([[0, A, 10], [1, A, 14], [2, A, 14]]), [1, 6], 6)[1]).toBeNull();
+    // Back after a hole, in this very hour.
+    expect(shares(reads([[0, A, 10], [1, A, 14], [2, A, 14], [6, A, 26]]), [1, 6], 6)[1]).toBeNull();
+  });
 });

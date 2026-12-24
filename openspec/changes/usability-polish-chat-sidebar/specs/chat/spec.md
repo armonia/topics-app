@@ -73,7 +73,7 @@ se è venuto prima (riquadro P3).
 
 La riga di stato di un messaggio finito SHALL mostrare a riposo ora, durata e consumo, ciascuno con la sua icona (per il consumo il marchio di chi ha fatto il modello) e separati solo da spazio, senza hover, focus o tap, su desktop e touch. Al passaggio o al focus SHALL comparire sulla stessa riga modello, token letti, token prodotti e velocità, senza cambiare altezza né spostare niente. Un clic sui numeri SHALL aprire il dettaglio, che sul telefono è un foglio. La riga SHALL offrire la copia solo sui messaggi senza barra delle azioni (i raggruppati), dove niente altro copia.
 
-Il consumo SHALL essere la percentuale stimata della settimana di un account; senza storico della quota SHALL essere in token; solo su una chiave API a consumo SHALL essere in valuta. L'unità SHALL sceglierla un componente solo (`UsageAmount`). La quota di un messaggio SHALL essere i punti persi dagli account in quell'ora per il suo peso diviso il peso di tutta l'ora; nell'ora in corso SHALL valere il rapporto delle ultime 24 ore.
+Il consumo SHALL essere la percentuale stimata della settimana di un account; senza storico della quota SHALL essere in token; solo su una chiave API a consumo SHALL essere in valuta. L'unità SHALL sceglierla un componente solo (`UsageAmount`). La quota di un messaggio SHALL essere i punti persi dagli account in quell'ora per il suo peso diviso il peso di tutta l'ora; nell'ora in corso SHALL valere il rapporto delle ultime 24 ore. Senza letture non c'è numero: un'ora in cui nessun account Claude è stato letto, la prima dopo un buco e quella in cui un account torna letto dopo ore SHALL restare senza quota; un'ora letta senza salita SHALL usare il rapporto delle ultime 24 ore, mai zero. Un endpoint diretto a consumo SHALL NOT contare nella settimana di un account, qualunque modello serva.
 
 #### Scenario: Riga di stato a riposo
 - **GIVEN** un turno finito in 5,3s che ha preso lo 0,31% della settimana di un account
@@ -128,6 +128,15 @@ Il consumo SHALL essere la percentuale stimata della settimana di un account; se
 - **THEN** il tetto salvato resta identico
 - **WHEN** si scrive una quota diversa
 - **THEN** il tetto viene salvato in centesimi al rapporto di quel momento
+
+#### Scenario: Senza letture la riga tace
+- **GIVEN** uno storico appena nato, con le sole letture di Codex, o con le letture ferme da ore
+- **WHEN** un messaggio Claude cade in un'ora non letta, o nella prima dopo il buco
+- **THEN** la riga dice i token, mai «<0,01% sett.» né i punti di tutto il buco
+
+#### Scenario: La riga da tastiera
+- **WHEN** Tab porta il fuoco sui numeri della riga
+- **THEN** compaiono le voci del passaggio, Invio apre il dettaglio, Esc lo chiude e il fuoco torna sui numeri
 
 #### Scenario: Le quote di un'ora tornano
 - **GIVEN** più messaggi Claude nella stessa ora, anche di chat senza transcript collegato

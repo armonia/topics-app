@@ -20,7 +20,7 @@
 import type { Database } from "bun:sqlite";
 import { QUOTA_SURFACES, USAGE_FAMILIES, type UsageFamily, type ProjectQuotaResult, type ProjectQuotaRow, type QuotaChatRow, type QuotaPoints, type QuotaSurface } from "../../shared/usage-shapes";
 import { HOUR_MS, pointsPerHour, readHistory, splitPoints, usageHistoryFile } from "./person-usage";
-import { messageQuotaPct, messageSpend, quotaRates, type QuotaRates } from "./message-quota";
+import { messageQuotaPct, messageSpend, quotaHours, quotaRates, type QuotaRates } from "./message-quota";
 import { collectProjectCalls, type TranscriptFile } from "./project-calls";
 import { buildFolderResolver } from "./project-folders";
 import { limitContext, noteAgentHomeProject, readProjectLimitSetting } from "./project-limit";
@@ -64,7 +64,7 @@ export function projectQuota(db: Database, o: ProjectQuotaOptions = {}): Project
   const quotaHistory = !!history;
   const hourPoints = history ? pointsPerHour(history, sinceMs, untilMs) : null;
   if (hourPoints) splitPoints(calls, hourPoints);
-  const rates = hourPoints ? quotaRates([...messageSpend(db, sinceMs, untilMs), ...calls.filter((c) => !c.onMessage)], hourPoints, sinceMs, untilMs) : null;
+  const rates = history && hourPoints ? quotaRates([...messageSpend(db, sinceMs, untilMs), ...calls.filter((c) => !c.onMessage)], hourPoints, quotaHours(history), sinceMs, untilMs) : null;
 
   const OUTSIDE = "\u0000outside";
   const byProject = new Map<string, ProjectTotals>();
