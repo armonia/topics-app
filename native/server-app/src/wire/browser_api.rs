@@ -3,11 +3,11 @@
 //! the panes of the Mac and the services of the neighbours.
 //!
 //! The engine and the panes are asked to the registry when a request arrives:
-//! `wire/browser.rs` owns them.
+//! `wire/browser.rs` owns them and installs them before the listener opens.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use axum::body::Body;
 use axum::http::{header, HeaderName, HeaderValue, Request, StatusCode};
@@ -16,17 +16,23 @@ use axum::routing::any;
 use axum::Router;
 use serde_json::{json, Value};
 use topics_server_agents_around::api::{has_dom_resource_token, routed_resource_url, Moondream, Viewport as VisionViewport};
+use topics_server_agents_around::machine::broad_cwd::is_broad_cwd;
 use topics_server_agents_around::machine::process_env;
 use topics_server_agents_around::ports::{VisionReply, VisionTransport};
 use topics_server_browser::{ActPayload, BrowserEngine as _, ChromiumEngine, EngineError, EngineKind, ImageFormat, InputKind, InputPayload, Point, RefAction, ScreenshotOptions, Viewport};
 use topics_server_browser_api::engine::{Ariasnapshot, ForgetResult, Result, ShotOptions};
 use topics_server_browser_api::snapshot::Snapshot;
 use topics_server_browser_api::{
-    async_trait, handle_stateful, servable_url, stateless, BrowserEngine, Deps, DomResources, EngineSupport, FramingProbe, LocalFiles, NativePanes, PanesHandle, Reply, Resource,
+    async_trait, handle_stateful, servable_url, stateless, BrowserEngine, Deps, DomResources, EngineSupport, FramingProbe, LocalFiles, PanesHandle, Reply, Resource,
     ToolCaches, Vision,
 };
+use topics_server_chat_around::ports::ProjectDirPorts;
+use topics_server_chat_around::utils::paths::KnownDirs;
 use topics_server_chat_around::utils::{paths, Roots};
 use topics_server_core::{dirs, rusqlite, Ctx};
+use topics_server_shared::services::project_path_resolver::scan_workspace_projects;
+use topics_server_system_around::product::ports::ProjectDirSources;
+use topics_server_system_around::product::projects::{known_project_dirs, topic_project_paths_of};
 
 use crate::App;
 
@@ -47,6 +53,8 @@ struct State {
     caches: Arc<ToolCaches>,
     vision: Arc<Moondream>,
     probe: FramingProbe,
+    /// The project allowlist of `resolveProjectPath`, with its window of validity.
+    projects: Mutex<KnownDirs>,
 }
 
 pub fn install(app: &Arc<App>) {
@@ -108,15 +116,8 @@ async fn answer(app: Arc<App>, req: Request<Body>) -> Response {
     if let Some(reply) = stateless(&request, &state.probe, &db).await {
         return respond(reply);
     }
-    let Some(chromium) = app.services.find::<ChromiumEngine>() else {
-        return not_ported(&request, "not wired: server-browser::ChromiumEngine");
-    };
-    let engine = Engine(chromium);
-    let panes = app.services.find::<PanesHandle>();
-    let panes: &dyn NativePanes = match &panes {
-        Some(handle) => &*handle.0,
-        None => &NoPanes,
-    };
+    let engine = Engine(app.services.get::<ChromiumEngine>());
+    let panes = app.services.get::<PanesHandle>();
     let files = Files::new(&app);
     let vision = SharedVision(state.vision.clone());
     let deps = Deps {
@@ -124,7 +125,7 @@ async fn answer(app: Arc<App>, req: Request<Body>) -> Response {
         topics_home: dirs::topics_home(),
         external_states_dir: external_states_dir(),
         engine: &engine,
-        panes,
+        panes: &*panes.0,
         local_files: Some(&files),
         caches: &state.caches,
         vision: &vision,
@@ -133,15 +134,17 @@ async fn answer(app: Arc<App>, req: Request<Body>) -> Response {
     };
     match handle_stateful(&deps, &request).await {
         Some(reply) => respond(reply),
-        None => not_ported(&request, "no such route"),
+        None => not_found(),
     }
 }
 
-/// The line and the status of the stand-in of `server-rs`, for a path under a claimed prefix.
-fn not_ported(request: &topics_server_browser_api::Request, why: &str) -> Response {
-    let line = format!("{} {}", request.method, request.path);
-    eprintln!("[solo] not ported: {line} ({why})");
-    respond(Reply::error(501, &format!("not ported: {line} ({why})")))
+/// What Bun's front door answers when no router took an `/api/` request
+/// (`server/routes/front-door.ts`).
+fn not_found() -> Response {
+    let mut response = Response::new(Body::from("Not Found"));
+    *response.status_mut() = StatusCode::NOT_FOUND;
+    response.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("text/plain;charset=utf-8"));
+    response
 }
 
 fn respond(reply: Reply) -> Response {
@@ -164,18 +167,19 @@ fn external_states_dir() -> Option<PathBuf> {
 
 /// `setLocalFileServing` of `server/boot/listen.ts`.
 struct Files {
+    app: Arc<App>,
     roots: Roots,
     origin: String,
 }
 
 impl Files {
-    fn new(app: &App) -> Self {
+    fn new(app: &Arc<App>) -> Self {
         let state_dir = dirs::state_dir(&app.root);
         let roots = Roots::new(&state_dir, state_dir.join("context-files"), dirs::app_data_dir(), dirs::topics_home(), app.ctx.home.clone(), None);
         // The scheme follows the listener, as `server-rs` decides it.
         let certs = std::env::var_os("TOPICS_TLS_DIR").filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| app.root.join("certs"));
         let tls = std::env::var_os("NO_TLS").is_none_or(|v| v.is_empty()) && certs.join("fullchain.pem").is_file() && certs.join("key.pem").is_file();
-        Self { roots, origin: format!("{}://127.0.0.1:{}", if tls { "https" } else { "http" }, app.port) }
+        Self { app: app.clone(), roots, origin: format!("{}://127.0.0.1:{}", if tls { "https" } else { "http" }, app.port) }
     }
 }
 
@@ -185,8 +189,15 @@ impl LocalFiles for Files {
     fn is_path_allowed(&self, path: &str) -> bool {
         paths::is_path_allowed(path, &self.roots)
     }
-    fn resolve_project_path(&self, _: &str) -> Result<Option<String>> {
-        Err("not wired: server-chat-around::KnownDirs::resolve_project_path (the project folders)".into())
+    fn resolve_project_path(&self, path: &str) -> Result<Option<String>> {
+        let state = self.app.services.get::<State>();
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
+        // The sources are read from SQLite and from disk: off the threads that move bytes.
+        let found = tokio::task::block_in_place(|| {
+            let mut known = state.projects.lock().unwrap_or_else(PoisonError::into_inner);
+            known.resolve_project_path(&Projects(&self.app), path, &self.app.ctx.home, now)
+        });
+        Ok(found.map(|p| p.to_string_lossy().into_owned()))
     }
     fn exists(&self, path: &str) -> bool {
         Path::new(path).exists()
@@ -196,26 +207,56 @@ impl LocalFiles for Files {
     }
 }
 
-/// No `/ws/browser`: there is no viewer, no host and no delegate to speak of.
-struct NoPanes;
+/// The six sources of `knownProjectDirs` (`server/services/known-project-dirs.ts`).
+struct Projects<'a>(&'a App);
 
-#[async_trait]
-impl NativePanes for NoPanes {
-    fn viewer_count(&self, _: &str) -> u64 {
-        0
+impl Projects<'_> {
+    fn column(&self, sql: &str) -> std::result::Result<Vec<Value>, ()> {
+        self.0
+            .ctx
+            .db
+            .read_blocking(|db| db.prepare(sql)?.query_map([], |r| Ok(json!(r.get::<_, Option<String>>(0)?)))?.collect())
+            .map_err(|error| eprintln!("[browser] project folders: {error}"))
     }
-    fn is_hosting(&self, _: &str) -> bool {
-        false
+}
+
+impl ProjectDirPorts for Projects<'_> {
+    fn known_project_dirs(&self) -> (Vec<PathBuf>, Vec<String>) {
+        let mut inputs = Vec::new();
+        let dirs = known_project_dirs(self, &mut inputs);
+        (dirs, inputs)
     }
-    fn hosted_page(&self, _: &str) -> Option<Value> {
+    /// Only `resolveTopicCwd` asks, and no route here does.
+    fn ready_worktree_path(&self, _: &str) -> Option<String> {
         None
     }
-    fn host_command(&self, _: &str, _: Value) {}
-    fn is_delegated(&self, _: &str) -> bool {
-        false
+}
+
+impl ProjectDirSources for Projects<'_> {
+    fn project_store_paths(&self) -> std::result::Result<Vec<Value>, ()> {
+        self.column("SELECT path FROM projects")
     }
-    async fn delegate_op(&self, _: &str, _: &str, _: Value) -> Result<Value> {
-        Err("not wired: server-browser::NativePanes::delegate_op".into())
+    fn topic_project_paths(&self) -> std::result::Result<Vec<Value>, ()> {
+        let found = self.0.ctx.db.read_blocking(topic_project_paths_of).map_err(|error| eprintln!("[browser] project folders: {error}"))?;
+        Ok(found.into_iter().map(Value::from).collect())
+    }
+    fn worktree_paths(&self) -> std::result::Result<Vec<Value>, ()> {
+        self.column("SELECT abs_path FROM worktrees")
+    }
+    fn terminal_cwds(&self) -> std::result::Result<Vec<Value>, ()> {
+        self.column("SELECT DISTINCT cwd FROM terminal_sessions")
+    }
+    fn ui_state_values(&self) -> std::result::Result<Vec<Value>, ()> {
+        self.column("SELECT value FROM ui_state")
+    }
+    fn workspace_projects(&self) -> std::result::Result<Vec<String>, ()> {
+        Ok(scan_workspace_projects(&dirs::app_data_dir().join("workspace").to_string_lossy()))
+    }
+    fn home_dir(&self) -> String {
+        self.0.ctx.home.to_string_lossy().into_owned()
+    }
+    fn is_broad_cwd(&self, dir: &str, home: &str) -> bool {
+        is_broad_cwd(dir, home)
     }
 }
 
@@ -433,7 +474,8 @@ impl BrowserEngine for Engine {
         serde_json::from_value(raw).map_err(|e| format!("snapshot: {e}"))
     }
     async fn act_by_ref(&self, id: &str, reference: f64, action: &str, text: Option<&str>, value: Option<&str>, key: Option<&str>) -> Result<()> {
-        let Some(action) = RefAction::parse(action) else { return Err(format!("not wired: server-browser::RefAction has no \"{action}\"")) };
+        // Every `RefAction` of Bun parses; the words are its exhaustiveness guard's.
+        let Some(action) = RefAction::parse(action) else { return Err(format!("actByRef: unsupported action {action}")) };
         let Some(target) = element(reference) else { return Err(format!("ref {reference} not found on the page (stale snapshot? call browser_observe again, then act)")) };
         let payload = ActPayload { text: text.map(str::to_owned), value: value.map(str::to_owned), key: key.map(str::to_owned) };
         self.0.act_by_ref(id, target, action, payload).await.map_err(message)
