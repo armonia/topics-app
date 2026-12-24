@@ -40,6 +40,8 @@ pub trait ResumePorts: Send + Sync {
 pub struct FakeResume {
     /// Sessions whose turn lives in a process that survives the engine.
     pub live_sessions: std::sync::Mutex<std::collections::BTreeSet<String>>,
+    /// Sessions whose process is gone.
+    pub dead_sessions: std::sync::Mutex<std::collections::BTreeSet<String>>,
     /// Sessions adopted by `reattach`, in order.
     pub reattached: std::sync::Mutex<Vec<String>>,
     pub attempts: std::sync::Mutex<std::collections::BTreeMap<String, Vec<Value>>>,
