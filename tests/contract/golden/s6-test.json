@@ -1,0 +1,2677 @@
+{
+ "POST reset before any checkpoint": {
+  "request": "POST /api/test/reset",
+  "status": 409,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "no_checkpoint",
+   "path": "<scratch>/e2e-baseline.json"
+  }
+ },
+ "POST a topic the checkpoint holds": {
+  "request": "POST /api/topics",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "archived",
+   "color",
+   "contextFiles",
+   "createdAt",
+   "icon",
+   "id",
+   "links",
+   "name",
+   "parentId",
+   "pinnedMessages",
+   "provider",
+   "sessionKey",
+   "slug",
+   "sortOrder",
+   "systemPrompt",
+   "updatedAt"
+  ]
+ },
+ "POST checkpoint the database": {
+  "request": "POST /api/test/checkpoint",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": "boolean",
+   "path": "string",
+   "rows": "number",
+   "tables": "number"
+  }
+ },
+ "POST a topic written after the checkpoint": {
+  "request": "POST /api/topics",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "archived",
+   "color",
+   "contextFiles",
+   "createdAt",
+   "icon",
+   "id",
+   "links",
+   "name",
+   "parentId",
+   "pinnedMessages",
+   "provider",
+   "sessionKey",
+   "slug",
+   "sortOrder",
+   "systemPrompt",
+   "updatedAt"
+  ]
+ },
+ "POST reset to the checkpoint": {
+  "request": "POST /api/test/reset",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "missing": [],
+   "ok": "boolean",
+   "rows": "number",
+   "tables": "number",
+   "takenAt": "string"
+  }
+ },
+ "GET topics after the reset": {
+  "request": "GET /api/topics",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "topics": [
+    "Contract kept"
+   ]
+  }
+ },
+ "GET session of the kept topic": {
+  "request": "GET /api/topics/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "topic"
+  ]
+ },
+ "POST hold the dispatch reconcile": {
+  "request": "POST /api/test/dispatch-hold",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true,
+   "until": "<ms>"
+  }
+ },
+ "PATCH board without auto dispatch": {
+  "request": "PATCH /api/boards/contract/settings",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "autoDispatch",
+   "backlogTriage",
+   "delegateSightOk",
+   "deployCommand",
+   "dispatchAutoMerge",
+   "dispatchClientBoard",
+   "dispatchEffort",
+   "dispatchFallbackOrder",
+   "dispatchFanOut",
+   "dispatchIdleMin",
+   "dispatchMachineId",
+   "dispatchMcp",
+   "dispatchModel",
+   "dispatchOverflow",
+   "dispatchPaused",
+   "dispatchPlacement",
+   "dispatchRetryBackoffS",
+   "dispatchRetryCap",
+   "dispatchStayLocal",
+   "dispatchTimeoutMin",
+   "dispatchTopicsRouting",
+   "dispatchUseWorktree",
+   "kickoffRules",
+   "language",
+   "nightMode",
+   "nightModeStartedAt",
+   "nightModeUntil",
+   "projectId",
+   "requireApprovalForDone",
+   "requireReviewBeforeDone",
+   "reviewChecks"
+  ]
+ },
+ "POST aim the bridge health at a missing socket": {
+  "request": "POST /api/test/system/pty-bridge",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true,
+   "socketPath": "<scratch>/no-bridge.sock"
+  }
+ },
+ "GET health with the bridge aimed away": {
+  "request": "GET /api/system/health",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ptyBridge": {
+    "params": {
+     "path": "<scratch>/no-bridge.sock"
+    },
+    "reason": "socket-missing",
+    "state": "error"
+   }
+  }
+ },
+ "POST a socket path that is not a string": {
+  "request": "POST /api/test/system/pty-bridge",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "socketPath must be a string or null"
+  }
+ },
+ "POST arm a route fault": {
+  "request": "POST /api/test/route-fault",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "armed": {
+    "delayMs": "<n>",
+    "pathPrefix": "/api/unread"
+   },
+   "ok": true
+  }
+ },
+ "POST disarm the route fault": {
+  "request": "POST /api/test/route-fault",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "armed": null,
+   "ok": true
+  }
+ },
+ "POST open a shell, parked": {
+  "request": "POST /api/terminal/sessions",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "claudeSessionId",
+   "command",
+   "createdAt",
+   "cwd",
+   "id",
+   "name",
+   "type"
+  ]
+ },
+ "POST give the bridge health back": {
+  "request": "POST /api/test/system/pty-bridge",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true,
+   "socketPath": null
+  }
+ },
+ "GET health with the bridge given back": {
+  "request": "GET /api/system/health",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ptyBridge": {
+    "state": "ok"
+   }
+  }
+ },
+ "POST park sweep with a shell open": {
+  "request": "POST /api/test/terminal/park-idle",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true,
+   "parked": [],
+   "skipped": [
+    {
+     "id": "<uuid>",
+     "reason": "not-resumable-type"
+    }
+   ]
+  }
+ },
+ "POST park sweep with no body": {
+  "request": "POST /api/test/terminal/park-idle",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true,
+   "parked": [],
+   "skipped": [
+    {
+     "id": "<uuid>",
+     "reason": "not-resumable-type"
+    }
+   ]
+  }
+ },
+ "POST park a shell that left with a code": {
+  "request": "POST /api/test/terminal/<uuid>/park",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "id": "<uuid>",
+   "ok": true
+  }
+ },
+ "POST park it a second time": {
+  "request": "POST /api/test/terminal/<uuid>/park",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "no live session with this id"
+  }
+ },
+ "GET dormant sessions after the park": {
+  "request": "GET /api/terminal/sessions/dormant",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   {
+    "cwd": "<scratch>",
+    "id": "<uuid>",
+    "type": "shell"
+   }
+  ]
+ },
+ "POST open a shell, orphaned": {
+  "request": "POST /api/terminal/sessions",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "claudeSessionId",
+   "command",
+   "createdAt",
+   "cwd",
+   "id",
+   "name",
+   "type"
+  ]
+ },
+ "POST orphan a shell": {
+  "request": "POST /api/test/terminal/<uuid>/orphan",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "id": "<uuid>",
+   "ok": true
+  }
+ },
+ "POST orphan a session that is not there": {
+  "request": "POST /api/test/terminal/nothing-here/orphan",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "no live session with this id"
+  }
+ },
+ "GET roster after the orphan": {
+  "request": "GET /api/terminal/sessions",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   {
+    "id": "<uuid>",
+    "type": "claude-code"
+   }
+  ]
+ },
+ "POST an organisation": {
+  "request": "POST /api/auth/orgs",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "id",
+   "name",
+   "ok"
+  ]
+ },
+ "POST a second person in the organisation": {
+  "request": "POST /api/test/orgs/<hex>/members",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true,
+   "personId": "<hex>"
+  }
+ },
+ "POST a member without a name": {
+  "request": "POST /api/test/orgs/nothing-here/members",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "name required"
+  }
+ },
+ "POST a member of an organisation that is not there": {
+  "request": "POST /api/test/orgs/nothing-here/members",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "unknown_org"
+  }
+ },
+ "GET members of the organisation": {
+  "request": "GET /api/auth/orgs/<hex>/members",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "members": [
+    {
+     "name": "Proprietario",
+     "role": "owner"
+    },
+    {
+     "name": "Second Person",
+     "role": "member"
+    }
+   ]
+  }
+ },
+ "POST a background shell starts": {
+  "request": "POST /api/test/background-shell",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true,
+   "processId": "shell:topic:<id>:shell-1"
+  }
+ },
+ "GET output of the running shell": {
+  "request": "GET /api/scripts/shell:topic:<id>:shell-1/output",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "exitCode": null,
+   "output": "[shell in background dell'agente, id shell-1]",
+   "status": "running"
+  }
+ },
+ "POST the background shell ends": {
+  "request": "POST /api/test/background-shell",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true,
+   "processId": "shell:topic:<id>:shell-1"
+  }
+ },
+ "GET output of the ended shell": {
+  "request": "GET /api/scripts/shell:topic:<id>:shell-1/output",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "exitCode": 0,
+   "output": "[shell in background dell'agente, id shell-1]\ndone\n\n[shell conclusa]",
+   "status": "done"
+  }
+ },
+ "GET how the shell ended": {
+  "request": "GET /api/scripts/shell:topic:<id>:shell-1/end",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "completedAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "exitCode": 0,
+   "processId": "shell:topic:<id>:shell-1",
+   "startedAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "status": "done"
+  }
+ },
+ "POST a background shell without its ids": {
+  "request": "POST /api/test/background-shell",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "sessionKey and shellId required"
+  }
+ },
+ "POST create the card bound": {
+  "request": "POST /api/boards/contract/tasks",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "agentCacheReadTokens",
+   "agentCostCents",
+   "agentMs",
+   "agentTokens",
+   "archived",
+   "assignedTo",
+   "assignedTopicId",
+   "autoMergeIntent",
+   "awaitingAnswer",
+   "blockedBy",
+   "blockedByTaskId",
+   "checks",
+   "checksAt",
+   "checksCommit",
+   "checksState",
+   "createdAt",
+   "createdBy",
+   "createdMissing",
+   "deliveredBy",
+   "deliveredReason",
+   "deliveryBranch",
+   "deliveryCommit",
+   "deliveryDeletions",
+   "deliveryFilesChanged",
+   "deliveryInsertions",
+   "deliveryUncommittedFiles",
+   "deployState",
+   "description",
+   "descriptionPreview",
+   "dispatchAttempts",
+   "dispatchDeferredUntil",
+   "dispatchError",
+   "dispatchState",
+   "dispatchWeight",
+   "doneActor",
+   "effort",
+   "id",
+   "kanbanOrder",
+   "labels",
+   "landingState",
+   "machineId",
+   "model",
+   "parentTaskId",
+   "planFirst",
+   "previewImage",
+   "previewRejected",
+   "previewRetiredAt",
+   "previewRetiredReason",
+   "priority",
+   "priorityAuto",
+   "projectId",
+   "queueReason",
+   "recentComments",
+   "reopenedActor",
+   "reopenedAt",
+   "reopenedBy",
+   "reuseBlockerContext",
+   "reviewAt",
+   "status",
+   "stayLocal",
+   "subtaskCount",
+   "subtaskDoneCount",
+   "subtaskWork",
+   "text",
+   "topicId",
+   "topicsRouting",
+   "updatedAt",
+   "urlProbeStatus",
+   "userCommentCount",
+   "waitReason",
+   "waitSince",
+   "waitStreak",
+   "waitingOnCount"
+  ]
+ },
+ "POST bind a card to a session": {
+  "request": "POST /api/test/card-session",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true,
+   "sessionKey": "topic:<id>"
+  }
+ },
+ "POST a card session without its ids": {
+  "request": "POST /api/test/card-session",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "taskId and topicId required"
+  }
+ },
+ "GET card bound to a session": {
+  "request": "GET /api/all-boards/tasks/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "task": {
+    "assignedTopicId": "<uuid>",
+    "model": "contract-model"
+   }
+  }
+ },
+ "POST tokens of a session": {
+  "request": "POST /api/test/session-usage",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true,
+   "pid": null
+  }
+ },
+ "POST stop a session with no process": {
+  "request": "POST /api/test/session-usage",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true,
+   "stopped": false
+  }
+ },
+ "POST usage without a session": {
+  "request": "POST /api/test/session-usage",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "sessionKey required"
+  }
+ },
+ "GET usage of the session": {
+  "request": "GET /api/usage/sessions",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "sessions": [
+    {
+     "billableTokens": 120,
+     "cacheReadTokens": 5,
+     "cacheWrite1hTokens": 0,
+     "cacheWriteTokens": 0,
+     "inputTokens": 100,
+     "outputTokens": 20,
+     "sessionKey": "topic:<id>"
+    }
+   ]
+  }
+ },
+ "POST freeze one tree": {
+  "request": "POST /api/test/swap-freeze",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true,
+   "views": 1
+  }
+ },
+ "POST thaw every tree": {
+  "request": "POST /api/test/swap-freeze",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true,
+   "views": 0
+  }
+ },
+ "POST a freeze that is not a list": {
+  "request": "POST /api/test/swap-freeze",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true,
+   "views": 0
+  }
+ },
+ "POST a Mac out of memory": {
+  "request": "POST /api/test/mac-memory-pressure",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "cause": "swap",
+   "ok": true,
+   "reason": "Memoria sotto pressione (swap): lo swap è cresciuto di 3,9 GB negli ultimi 15 minuti, ora 29,3 GB su 31,3, sopra la soglia di 1,0 GB. Non ammetto altre card finché non rientra. Niente è andato perso.",
+   "staged": true
+  }
+ },
+ "POST a Mac with nothing read": {
+  "request": "POST /api/test/mac-memory-pressure",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "cause": null,
+   "ok": true,
+   "reason": null,
+   "staged": true
+  }
+ },
+ "POST clear the memory reading": {
+  "request": "POST /api/test/mac-memory-pressure",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "cause": null,
+   "ok": true,
+   "reason": null,
+   "staged": false
+  }
+ },
+ "POST one reaper pass": {
+  "request": "POST /api/test/claude-sessions/reap",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "changed": 0,
+   "ok": true
+  }
+ },
+ "POST one reaper pass with no body": {
+  "request": "POST /api/test/claude-sessions/reap",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "changed": 0,
+   "ok": true
+  }
+ },
+ "POST cut the stale stream clock": {
+  "request": "POST /api/test/stale-stream-clock",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true,
+   "tickMs": "<n>",
+   "timeoutMs": "<n>"
+  }
+ },
+ "POST stale stream clock below the floor": {
+  "request": "POST /api/test/stale-stream-clock",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true,
+   "tickMs": null,
+   "timeoutMs": null
+  }
+ },
+ "POST cut the ended row lifetime": {
+  "request": "POST /api/test/live-work-ttl",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true,
+   "ttlMs": "<n>"
+  }
+ },
+ "POST give the ended row lifetime back": {
+  "request": "POST /api/test/live-work-ttl",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true,
+   "ttlMs": null
+  }
+ },
+ "POST set the phase of a child": {
+  "request": "POST /api/test/subagent-phase",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "POST a phase nobody knows": {
+  "request": "POST /api/test/subagent-phase",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "id and a known phase required"
+  }
+ },
+ "POST sweep the ended children": {
+  "request": "POST /api/test/sweep-ended-children",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "archived": 0,
+   "ok": true
+  }
+ },
+ "POST sweep the ended children with no body": {
+  "request": "POST /api/test/sweep-ended-children",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "archived": 0,
+   "ok": true
+  }
+ },
+ "POST register the native runtime": {
+  "request": "POST /api/test/native-runtime",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "connected": false,
+   "ok": true
+  }
+ },
+ "GET providers with the native runtime": {
+  "request": "GET /api/providers",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "topics": 1
+  }
+ },
+ "POST remove the native runtime": {
+  "request": "POST /api/test/native-runtime",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "connected": false,
+   "ok": true
+  }
+ },
+ "GET providers without the native runtime": {
+  "request": "GET /api/providers",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "topics": 0
+  }
+ },
+ "POST a fake reasoning helper": {
+  "request": "POST /api/test/reasoning-helper",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "POST a translation with the missing helper": {
+  "request": "POST /api/reasoning/translate",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "available": false,
+   "sentences": [],
+   "target": "it"
+  }
+ },
+ "POST give the reasoning helper back": {
+  "request": "POST /api/test/reasoning-helper",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "POST a spent plan window": {
+  "request": "POST /api/test/plan-usage",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "GET brakes with a spent window": {
+  "request": "GET /api/dispatch/brakes",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "brakes": [
+    {
+     "provider": "claude",
+     "untilMs": "<ms>",
+     "utilization": 100,
+     "window": "five_hour"
+    }
+   ],
+   "claudeFiveHour": 100
+  }
+ },
+ "POST clear the plan window": {
+  "request": "POST /api/test/plan-usage",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "cleared": true,
+   "ok": true
+  }
+ },
+ "GET brakes with the window cleared": {
+  "request": "GET /api/dispatch/brakes",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "brakes": [],
+   "claudeFiveHour": null
+  }
+ },
+ "POST a hold without an end": {
+  "request": "POST /api/test/provider-hold",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "untilMs required"
+  }
+ },
+ "POST hold codex": {
+  "request": "POST /api/test/provider-hold",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "GET brakes with codex held": {
+  "request": "GET /api/dispatch/brakes",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "brakes": [
+    {
+     "provider": "codex",
+     "untilMs": "<ms>",
+     "utilization": null,
+     "window": "seven_day"
+    }
+   ],
+   "claudeFiveHour": null
+  }
+ },
+ "POST release codex": {
+  "request": "POST /api/test/provider-hold",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "cleared": true,
+   "ok": true
+  }
+ },
+ "GET brakes with codex released": {
+  "request": "GET /api/dispatch/brakes",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "brakes": [],
+   "claudeFiveHour": null
+  }
+ },
+ "POST write a row with blocks": {
+  "request": "POST /api/test/topics/<uuid>/session-row",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "message": {
+    "authorDeviceId": "null",
+    "authorPersonId": "null",
+    "blocks": [
+     {
+      "text": "string",
+      "type": "string"
+     }
+    ],
+    "branchIndex": "number",
+    "content": "string",
+    "endReason": "string",
+    "id": "string",
+    "parentId": "null",
+    "role": "string",
+    "timestamp": "string"
+   },
+   "ok": "boolean"
+  }
+ },
+ "POST a row for a topic that is not there": {
+  "request": "POST /api/test/topics/<uuid>/session-row",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Topic not found"
+  }
+ },
+ "GET messages with the staged row": {
+  "request": "GET /api/topics/<uuid>/messages",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "messages": [
+    {
+     "blocks": [
+      "text"
+     ],
+     "content": "Staged row.",
+     "partial": null,
+     "role": "assistant",
+     "tools": 0
+    }
+   ]
+  }
+ },
+ "POST a turn in flight": {
+  "request": "POST /api/test/streams/partial",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "messageId": "topic<id>-a",
+   "ok": true,
+   "toolCalls": 3
+  }
+ },
+ "POST a turn in flight without a session": {
+  "request": "POST /api/test/streams/partial",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "sessionKey required"
+  }
+ },
+ "GET messages with the turn in flight": {
+  "request": "GET /api/topics/<uuid>/messages",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "messages": [
+    {
+     "blocks": [],
+     "content": "question",
+     "partial": null,
+     "role": "user",
+     "tools": 0
+    },
+    {
+     "blocks": [
+      "tool",
+      "tool",
+      "tool"
+     ],
+     "content": "half of an answer",
+     "partial": true,
+     "role": "assistant",
+     "tools": 3
+    }
+   ]
+  }
+ },
+ "POST create the card anchored": {
+  "request": "POST /api/boards/contract/tasks",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "agentCacheReadTokens",
+   "agentCostCents",
+   "agentMs",
+   "agentTokens",
+   "archived",
+   "assignedTo",
+   "assignedTopicId",
+   "autoMergeIntent",
+   "awaitingAnswer",
+   "blockedBy",
+   "blockedByTaskId",
+   "checks",
+   "checksAt",
+   "checksCommit",
+   "checksState",
+   "createdAt",
+   "createdBy",
+   "createdMissing",
+   "deliveredBy",
+   "deliveredReason",
+   "deliveryBranch",
+   "deliveryCommit",
+   "deliveryDeletions",
+   "deliveryFilesChanged",
+   "deliveryInsertions",
+   "deliveryUncommittedFiles",
+   "deployState",
+   "description",
+   "descriptionPreview",
+   "dispatchAttempts",
+   "dispatchDeferredUntil",
+   "dispatchError",
+   "dispatchState",
+   "dispatchWeight",
+   "doneActor",
+   "effort",
+   "id",
+   "kanbanOrder",
+   "labels",
+   "landingState",
+   "machineId",
+   "model",
+   "parentTaskId",
+   "planFirst",
+   "previewImage",
+   "previewRejected",
+   "previewRetiredAt",
+   "previewRetiredReason",
+   "priority",
+   "priorityAuto",
+   "projectId",
+   "queueReason",
+   "recentComments",
+   "reopenedActor",
+   "reopenedAt",
+   "reopenedBy",
+   "reuseBlockerContext",
+   "reviewAt",
+   "status",
+   "stayLocal",
+   "subtaskCount",
+   "subtaskDoneCount",
+   "subtaskWork",
+   "text",
+   "topicId",
+   "topicsRouting",
+   "updatedAt",
+   "urlProbeStatus",
+   "userCommentCount",
+   "waitReason",
+   "waitSince",
+   "waitStreak",
+   "waitingOnCount"
+  ]
+ },
+ "POST an anchored comment": {
+  "request": "POST /api/test/tasks/<uuid>/anchored-comment",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "comment": {
+    "author": "agent",
+    "content": "Anchored words.",
+    "kind": "comment",
+    "messageId": "contract-message"
+   },
+   "ok": true
+  }
+ },
+ "POST an anchored comment without its message": {
+  "request": "POST /api/test/tasks/<uuid>/anchored-comment",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "content and messageId required"
+  }
+ },
+ "GET thread with the anchored comment": {
+  "request": "GET /api/boards/contract/tasks/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "comments": [
+    {
+     "author": "agent",
+     "content": "Anchored words.",
+     "kind": "comment",
+     "messageId": "contract-message"
+    }
+   ]
+  }
+ },
+ "POST create the card working": {
+  "request": "POST /api/boards/contract/tasks",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "agentCacheReadTokens",
+   "agentCostCents",
+   "agentMs",
+   "agentTokens",
+   "archived",
+   "assignedTo",
+   "assignedTopicId",
+   "autoMergeIntent",
+   "awaitingAnswer",
+   "blockedBy",
+   "blockedByTaskId",
+   "checks",
+   "checksAt",
+   "checksCommit",
+   "checksState",
+   "createdAt",
+   "createdBy",
+   "createdMissing",
+   "deliveredBy",
+   "deliveredReason",
+   "deliveryBranch",
+   "deliveryCommit",
+   "deliveryDeletions",
+   "deliveryFilesChanged",
+   "deliveryInsertions",
+   "deliveryUncommittedFiles",
+   "deployState",
+   "description",
+   "descriptionPreview",
+   "dispatchAttempts",
+   "dispatchDeferredUntil",
+   "dispatchError",
+   "dispatchState",
+   "dispatchWeight",
+   "doneActor",
+   "effort",
+   "id",
+   "kanbanOrder",
+   "labels",
+   "landingState",
+   "machineId",
+   "model",
+   "parentTaskId",
+   "planFirst",
+   "previewImage",
+   "previewRejected",
+   "previewRetiredAt",
+   "previewRetiredReason",
+   "priority",
+   "priorityAuto",
+   "projectId",
+   "queueReason",
+   "recentComments",
+   "reopenedActor",
+   "reopenedAt",
+   "reopenedBy",
+   "reuseBlockerContext",
+   "reviewAt",
+   "status",
+   "stayLocal",
+   "subtaskCount",
+   "subtaskDoneCount",
+   "subtaskWork",
+   "text",
+   "topicId",
+   "topicsRouting",
+   "updatedAt",
+   "urlProbeStatus",
+   "userCommentCount",
+   "waitReason",
+   "waitSince",
+   "waitStreak",
+   "waitingOnCount"
+  ]
+ },
+ "POST bind a card to a topic as working": {
+  "request": "POST /api/test/tasks/<uuid>/bind-topic",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true,
+   "task": {
+    "assignedTopicId": "<uuid>",
+    "dispatchState": "working"
+   }
+  }
+ },
+ "POST bind without a topic": {
+  "request": "POST /api/test/tasks/<uuid>/bind-topic",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "topicId required"
+  }
+ },
+ "GET card bound as working": {
+  "request": "GET /api/all-boards/tasks/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "task": {
+    "assignedTopicId": "<uuid>",
+    "dispatchState": "working"
+   }
+  }
+ },
+ "POST set the dispatch chip": {
+  "request": "POST /api/test/tasks/<uuid>/dispatch-state",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true,
+   "task": {
+    "dispatchError": "Contract failure",
+    "dispatchState": "failed"
+   }
+  }
+ },
+ "POST dispatch chip of a card that is not there": {
+  "request": "POST /api/test/tasks/<uuid>/dispatch-state",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "task <uuid> not found"
+  }
+ },
+ "GET card with the dispatch chip": {
+  "request": "GET /api/all-boards/tasks/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "task": {
+    "dispatchError": "Contract failure",
+    "dispatchState": "failed"
+   }
+  }
+ },
+ "POST create the card gated": {
+  "request": "POST /api/boards/contract/tasks",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "agentCacheReadTokens",
+   "agentCostCents",
+   "agentMs",
+   "agentTokens",
+   "archived",
+   "assignedTo",
+   "assignedTopicId",
+   "autoMergeIntent",
+   "awaitingAnswer",
+   "blockedBy",
+   "blockedByTaskId",
+   "checks",
+   "checksAt",
+   "checksCommit",
+   "checksState",
+   "createdAt",
+   "createdBy",
+   "createdMissing",
+   "deliveredBy",
+   "deliveredReason",
+   "deliveryBranch",
+   "deliveryCommit",
+   "deliveryDeletions",
+   "deliveryFilesChanged",
+   "deliveryInsertions",
+   "deliveryUncommittedFiles",
+   "deployState",
+   "description",
+   "descriptionPreview",
+   "dispatchAttempts",
+   "dispatchDeferredUntil",
+   "dispatchError",
+   "dispatchState",
+   "dispatchWeight",
+   "doneActor",
+   "effort",
+   "id",
+   "kanbanOrder",
+   "labels",
+   "landingState",
+   "machineId",
+   "model",
+   "parentTaskId",
+   "planFirst",
+   "previewImage",
+   "previewRejected",
+   "previewRetiredAt",
+   "previewRetiredReason",
+   "priority",
+   "priorityAuto",
+   "projectId",
+   "queueReason",
+   "recentComments",
+   "reopenedActor",
+   "reopenedAt",
+   "reopenedBy",
+   "reuseBlockerContext",
+   "reviewAt",
+   "status",
+   "stayLocal",
+   "subtaskCount",
+   "subtaskDoneCount",
+   "subtaskWork",
+   "text",
+   "topicId",
+   "topicsRouting",
+   "updatedAt",
+   "urlProbeStatus",
+   "userCommentCount",
+   "waitReason",
+   "waitSince",
+   "waitStreak",
+   "waitingOnCount"
+  ]
+ },
+ "POST hold a card at the gate": {
+  "request": "POST /api/test/tasks/<uuid>/dispatch-gate",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true,
+   "task": {
+    "dispatchAttempts": 2,
+    "dispatchState": "waiting",
+    "waitReason": "contract wait"
+   }
+  }
+ },
+ "POST gate of a card that is not there": {
+  "request": "POST /api/test/tasks/<uuid>/dispatch-gate",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "task_not_found"
+  }
+ },
+ "GET card held at the gate": {
+  "request": "GET /api/all-boards/tasks/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "task": {
+    "dispatchAttempts": 2,
+    "dispatchState": "waiting",
+    "status": "todo",
+    "waitReason": "contract wait"
+   }
+  }
+ },
+ "POST create the card asleep": {
+  "request": "POST /api/boards/contract/tasks",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "agentCacheReadTokens",
+   "agentCostCents",
+   "agentMs",
+   "agentTokens",
+   "archived",
+   "assignedTo",
+   "assignedTopicId",
+   "autoMergeIntent",
+   "awaitingAnswer",
+   "blockedBy",
+   "blockedByTaskId",
+   "checks",
+   "checksAt",
+   "checksCommit",
+   "checksState",
+   "createdAt",
+   "createdBy",
+   "createdMissing",
+   "deliveredBy",
+   "deliveredReason",
+   "deliveryBranch",
+   "deliveryCommit",
+   "deliveryDeletions",
+   "deliveryFilesChanged",
+   "deliveryInsertions",
+   "deliveryUncommittedFiles",
+   "deployState",
+   "description",
+   "descriptionPreview",
+   "dispatchAttempts",
+   "dispatchDeferredUntil",
+   "dispatchError",
+   "dispatchState",
+   "dispatchWeight",
+   "doneActor",
+   "effort",
+   "id",
+   "kanbanOrder",
+   "labels",
+   "landingState",
+   "machineId",
+   "model",
+   "parentTaskId",
+   "planFirst",
+   "previewImage",
+   "previewRejected",
+   "previewRetiredAt",
+   "previewRetiredReason",
+   "priority",
+   "priorityAuto",
+   "projectId",
+   "queueReason",
+   "recentComments",
+   "reopenedActor",
+   "reopenedAt",
+   "reopenedBy",
+   "reuseBlockerContext",
+   "reviewAt",
+   "status",
+   "stayLocal",
+   "subtaskCount",
+   "subtaskDoneCount",
+   "subtaskWork",
+   "text",
+   "topicId",
+   "topicsRouting",
+   "updatedAt",
+   "urlProbeStatus",
+   "userCommentCount",
+   "waitReason",
+   "waitSince",
+   "waitStreak",
+   "waitingOnCount"
+  ]
+ },
+ "PATCH put a card to sleep": {
+  "request": "PATCH /api/boards/contract/tasks/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "agentCacheReadTokens",
+   "agentCostCents",
+   "agentMs",
+   "agentTokens",
+   "archived",
+   "assignedTo",
+   "assignedTopicId",
+   "autoMergeIntent",
+   "awaitingAnswer",
+   "blockedBy",
+   "blockedByTaskId",
+   "checks",
+   "checksAt",
+   "checksCommit",
+   "checksState",
+   "createdAt",
+   "createdBy",
+   "createdMissing",
+   "deliveredBy",
+   "deliveredReason",
+   "deliveryBranch",
+   "deliveryCommit",
+   "deliveryDeletions",
+   "deliveryFilesChanged",
+   "deliveryInsertions",
+   "deliveryUncommittedFiles",
+   "deployState",
+   "description",
+   "descriptionPreview",
+   "dispatchAttempts",
+   "dispatchDeferredUntil",
+   "dispatchError",
+   "dispatchState",
+   "dispatchWeight",
+   "doneActor",
+   "effort",
+   "id",
+   "kanbanOrder",
+   "labels",
+   "landingState",
+   "machineId",
+   "model",
+   "parentTaskId",
+   "planFirst",
+   "previewImage",
+   "previewRejected",
+   "previewRetiredAt",
+   "previewRetiredReason",
+   "priority",
+   "priorityAuto",
+   "projectId",
+   "queueReason",
+   "recentComments",
+   "reopenedActor",
+   "reopenedAt",
+   "reopenedBy",
+   "reuseBlockerContext",
+   "reviewAt",
+   "status",
+   "stayLocal",
+   "subtaskCount",
+   "subtaskDoneCount",
+   "subtaskWork",
+   "text",
+   "topicId",
+   "topicsRouting",
+   "updatedAt",
+   "urlProbeStatus",
+   "userCommentCount",
+   "waitReason",
+   "waitSince",
+   "waitStreak",
+   "waitingOnCount",
+   "wakeAt"
+  ]
+ },
+ "GET card asleep": {
+  "request": "GET /api/all-boards/tasks/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "task": {
+    "status": "backlog",
+    "wakeAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>"
+   }
+  }
+ },
+ "POST advance with a date that is not one": {
+  "request": "POST /api/test/scheduled-cards/advance",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "now must be an ISO date or null"
+  }
+ },
+ "POST advance past the wake time": {
+  "request": "POST /api/test/scheduled-cards/advance",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "created": [],
+   "ok": true,
+   "skipped": [],
+   "started": []
+  }
+ },
+ "GET card woken by the clock": {
+  "request": "GET /api/all-boards/tasks/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "task": {
+    "status": "todo"
+   }
+  }
+ },
+ "POST give the scheduler clock back": {
+  "request": "POST /api/test/scheduled-cards/advance",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true,
+   "reset": true
+  }
+ },
+ "POST create the card delivered": {
+  "request": "POST /api/boards/contract/tasks",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "agentCacheReadTokens",
+   "agentCostCents",
+   "agentMs",
+   "agentTokens",
+   "archived",
+   "assignedTo",
+   "assignedTopicId",
+   "autoMergeIntent",
+   "awaitingAnswer",
+   "blockedBy",
+   "blockedByTaskId",
+   "checks",
+   "checksAt",
+   "checksCommit",
+   "checksState",
+   "createdAt",
+   "createdBy",
+   "createdMissing",
+   "deliveredBy",
+   "deliveredReason",
+   "deliveryBranch",
+   "deliveryCommit",
+   "deliveryDeletions",
+   "deliveryFilesChanged",
+   "deliveryInsertions",
+   "deliveryUncommittedFiles",
+   "deployState",
+   "description",
+   "descriptionPreview",
+   "dispatchAttempts",
+   "dispatchDeferredUntil",
+   "dispatchError",
+   "dispatchState",
+   "dispatchWeight",
+   "doneActor",
+   "effort",
+   "id",
+   "kanbanOrder",
+   "labels",
+   "landingState",
+   "machineId",
+   "model",
+   "parentTaskId",
+   "planFirst",
+   "previewImage",
+   "previewRejected",
+   "previewRetiredAt",
+   "previewRetiredReason",
+   "priority",
+   "priorityAuto",
+   "projectId",
+   "queueReason",
+   "recentComments",
+   "reopenedActor",
+   "reopenedAt",
+   "reopenedBy",
+   "reuseBlockerContext",
+   "reviewAt",
+   "status",
+   "stayLocal",
+   "subtaskCount",
+   "subtaskDoneCount",
+   "subtaskWork",
+   "text",
+   "topicId",
+   "topicsRouting",
+   "updatedAt",
+   "urlProbeStatus",
+   "userCommentCount",
+   "waitReason",
+   "waitSince",
+   "waitStreak",
+   "waitingOnCount"
+  ]
+ },
+ "POST a delivery": {
+  "request": "POST /api/test/tasks/<uuid>/delivery",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "POST delivery of a card that is not there": {
+  "request": "POST /api/test/tasks/<uuid>/delivery",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "GET card with a delivery": {
+  "request": "GET /api/all-boards/tasks/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "task": {
+    "deliveryBranch": "contract/branch",
+    "deliveryCommit": "0000000000000000000000000000000000000001",
+    "deliveryDeletions": 1,
+    "deliveryFilesChanged": 2,
+    "deliveryInsertions": 10
+   }
+  }
+ },
+ "POST a landing verdict": {
+  "request": "POST /api/test/tasks/<uuid>/landing",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true,
+   "task": {
+    "deliveryCommit": "0000000000000000000000000000000000000002",
+    "deliveryFilesChanged": null,
+    "landingState": "unlanded"
+   }
+  }
+ },
+ "POST a landing verdict nobody knows": {
+  "request": "POST /api/test/tasks/<uuid>/landing",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "state must be landed | unlanded | unverifiable | null"
+  }
+ },
+ "GET card with a landing verdict": {
+  "request": "GET /api/all-boards/tasks/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "task": {
+    "deliveryCommit": "0000000000000000000000000000000000000002",
+    "deliveryFilesChanged": null,
+    "landingState": "unlanded"
+   }
+  }
+ },
+ "POST create the card reviewed": {
+  "request": "POST /api/boards/contract/tasks",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "agentCacheReadTokens",
+   "agentCostCents",
+   "agentMs",
+   "agentTokens",
+   "archived",
+   "assignedTo",
+   "assignedTopicId",
+   "autoMergeIntent",
+   "awaitingAnswer",
+   "blockedBy",
+   "blockedByTaskId",
+   "checks",
+   "checksAt",
+   "checksCommit",
+   "checksState",
+   "createdAt",
+   "createdBy",
+   "createdMissing",
+   "deliveredBy",
+   "deliveredReason",
+   "deliveryBranch",
+   "deliveryCommit",
+   "deliveryDeletions",
+   "deliveryFilesChanged",
+   "deliveryInsertions",
+   "deliveryUncommittedFiles",
+   "deployState",
+   "description",
+   "descriptionPreview",
+   "dispatchAttempts",
+   "dispatchDeferredUntil",
+   "dispatchError",
+   "dispatchState",
+   "dispatchWeight",
+   "doneActor",
+   "effort",
+   "id",
+   "kanbanOrder",
+   "labels",
+   "landingState",
+   "machineId",
+   "model",
+   "parentTaskId",
+   "planFirst",
+   "previewImage",
+   "previewRejected",
+   "previewRetiredAt",
+   "previewRetiredReason",
+   "priority",
+   "priorityAuto",
+   "projectId",
+   "queueReason",
+   "recentComments",
+   "reopenedActor",
+   "reopenedAt",
+   "reopenedBy",
+   "reuseBlockerContext",
+   "reviewAt",
+   "status",
+   "stayLocal",
+   "subtaskCount",
+   "subtaskDoneCount",
+   "subtaskWork",
+   "text",
+   "topicId",
+   "topicsRouting",
+   "updatedAt",
+   "urlProbeStatus",
+   "userCommentCount",
+   "waitReason",
+   "waitSince",
+   "waitStreak",
+   "waitingOnCount"
+  ]
+ },
+ "POST when the card entered review": {
+  "request": "POST /api/test/tasks/<uuid>/review-at",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "POST a review time that is not a date": {
+  "request": "POST /api/test/tasks/<uuid>/review-at",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "at must be an ISO date"
+  }
+ },
+ "GET card with its review time": {
+  "request": "GET /api/all-boards/tasks/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "task": {
+    "reviewAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>"
+   }
+  }
+ },
+ "POST checks that failed": {
+  "request": "POST /api/test/tasks/<uuid>/checks",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true,
+   "task": {
+    "checksState": "fail"
+   }
+  }
+ },
+ "POST a check state nobody knows": {
+  "request": "POST /api/test/tasks/<uuid>/checks",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "state must be running | pass | fail"
+  }
+ },
+ "GET card with failed checks": {
+  "request": "GET /api/all-boards/tasks/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "task": {
+    "checksState": "fail"
+   }
+  }
+ },
+ "POST create the card system": {
+  "request": "POST /api/boards/contract/tasks",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "agentCacheReadTokens",
+   "agentCostCents",
+   "agentMs",
+   "agentTokens",
+   "archived",
+   "assignedTo",
+   "assignedTopicId",
+   "autoMergeIntent",
+   "awaitingAnswer",
+   "blockedBy",
+   "blockedByTaskId",
+   "checks",
+   "checksAt",
+   "checksCommit",
+   "checksState",
+   "createdAt",
+   "createdBy",
+   "createdMissing",
+   "deliveredBy",
+   "deliveredReason",
+   "deliveryBranch",
+   "deliveryCommit",
+   "deliveryDeletions",
+   "deliveryFilesChanged",
+   "deliveryInsertions",
+   "deliveryUncommittedFiles",
+   "deployState",
+   "description",
+   "descriptionPreview",
+   "dispatchAttempts",
+   "dispatchDeferredUntil",
+   "dispatchError",
+   "dispatchState",
+   "dispatchWeight",
+   "doneActor",
+   "effort",
+   "id",
+   "kanbanOrder",
+   "labels",
+   "landingState",
+   "machineId",
+   "model",
+   "parentTaskId",
+   "planFirst",
+   "previewImage",
+   "previewRejected",
+   "previewRetiredAt",
+   "previewRetiredReason",
+   "priority",
+   "priorityAuto",
+   "projectId",
+   "queueReason",
+   "recentComments",
+   "reopenedActor",
+   "reopenedAt",
+   "reopenedBy",
+   "reuseBlockerContext",
+   "reviewAt",
+   "status",
+   "stayLocal",
+   "subtaskCount",
+   "subtaskDoneCount",
+   "subtaskWork",
+   "text",
+   "topicId",
+   "topicsRouting",
+   "updatedAt",
+   "urlProbeStatus",
+   "userCommentCount",
+   "waitReason",
+   "waitSince",
+   "waitStreak",
+   "waitingOnCount"
+  ]
+ },
+ "POST delivered by the system": {
+  "request": "POST /api/test/tasks/<uuid>/system-delivery",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true,
+   "task": {
+    "deliveredBy": "system",
+    "status": "review"
+   }
+  }
+ },
+ "POST a cause nobody knows": {
+  "request": "POST /api/test/tasks/<uuid>/system-delivery",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "cause must be retries_exhausted | model_refused | fanout"
+  }
+ },
+ "GET card delivered by the system": {
+  "request": "GET /api/all-boards/tasks/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "task": {
+    "deliveredBy": "system",
+    "status": "review"
+   }
+  }
+ },
+ "POST create the card fanned": {
+  "request": "POST /api/boards/contract/tasks",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "agentCacheReadTokens",
+   "agentCostCents",
+   "agentMs",
+   "agentTokens",
+   "archived",
+   "assignedTo",
+   "assignedTopicId",
+   "autoMergeIntent",
+   "awaitingAnswer",
+   "blockedBy",
+   "blockedByTaskId",
+   "checks",
+   "checksAt",
+   "checksCommit",
+   "checksState",
+   "createdAt",
+   "createdBy",
+   "createdMissing",
+   "deliveredBy",
+   "deliveredReason",
+   "deliveryBranch",
+   "deliveryCommit",
+   "deliveryDeletions",
+   "deliveryFilesChanged",
+   "deliveryInsertions",
+   "deliveryUncommittedFiles",
+   "deployState",
+   "description",
+   "descriptionPreview",
+   "dispatchAttempts",
+   "dispatchDeferredUntil",
+   "dispatchError",
+   "dispatchState",
+   "dispatchWeight",
+   "doneActor",
+   "effort",
+   "id",
+   "kanbanOrder",
+   "labels",
+   "landingState",
+   "machineId",
+   "model",
+   "parentTaskId",
+   "planFirst",
+   "previewImage",
+   "previewRejected",
+   "previewRetiredAt",
+   "previewRetiredReason",
+   "priority",
+   "priorityAuto",
+   "projectId",
+   "queueReason",
+   "recentComments",
+   "reopenedActor",
+   "reopenedAt",
+   "reopenedBy",
+   "reuseBlockerContext",
+   "reviewAt",
+   "status",
+   "stayLocal",
+   "subtaskCount",
+   "subtaskDoneCount",
+   "subtaskWork",
+   "text",
+   "topicId",
+   "topicsRouting",
+   "updatedAt",
+   "urlProbeStatus",
+   "userCommentCount",
+   "waitReason",
+   "waitSince",
+   "waitStreak",
+   "waitingOnCount"
+  ]
+ },
+ "POST two attempts": {
+  "request": "POST /api/test/tasks/<uuid>/attempts",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "attempts": [
+    {
+     "agentMs": "number",
+     "agentTokens": "number",
+     "branch": "null",
+     "commit": "null",
+     "createdAt": "string",
+     "deletions": {
+      "<either>": [
+       "null",
+       "number"
+      ]
+     },
+     "endedAt": "string",
+     "error": {
+      "<either>": [
+       "null",
+       "string"
+      ]
+     },
+     "filesChanged": {
+      "<either>": [
+       "null",
+       "number"
+      ]
+     },
+     "id": "string",
+     "idx": "number",
+     "insertions": {
+      "<either>": [
+       "null",
+       "number"
+      ]
+     },
+     "model": "string",
+     "selectedAt": "null",
+     "state": "string",
+     "summary": {
+      "<either>": [
+       "null",
+       "string"
+      ]
+     },
+     "taskId": "string",
+     "topicId": "null",
+     "worktreeId": "null"
+    }
+   ],
+   "ok": "boolean"
+  }
+ },
+ "POST no attempts": {
+  "request": "POST /api/test/tasks/<uuid>/attempts",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "attempts required"
+  }
+ },
+ "GET attempts of the card": {
+  "request": "GET /api/boards/contract/tasks/<uuid>/attempts",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "attempts": [
+    {
+     "error": null,
+     "filesChanged": 1,
+     "idx": 1,
+     "model": "contract-model",
+     "state": "delivered",
+     "summary": "First"
+    },
+    {
+     "error": "Second failed",
+     "filesChanged": null,
+     "idx": 2,
+     "model": "contract-model",
+     "state": "failed",
+     "summary": null
+    }
+   ]
+  }
+ },
+ "POST pair a node": {
+  "request": "POST /api/test/machines",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "machine": {
+    "acknowledgedWarnings": {},
+    "arch": "string",
+    "baseUrl": "string",
+    "createdAt": "string",
+    "daemonVersion": "string",
+    "hostname": "string",
+    "id": "string",
+    "lastHeartbeatAt": "string",
+    "lastSeenAt": "string",
+    "name": "string",
+    "platform": "string",
+    "slots": "null",
+    "status": "string",
+    "updatedAt": "string"
+   },
+   "ok": "boolean"
+  }
+ },
+ "POST pair a silent node": {
+  "request": "POST /api/test/machines",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "machine": {
+    "acknowledgedWarnings": {},
+    "arch": "string",
+    "baseUrl": "string",
+    "createdAt": "string",
+    "daemonVersion": "string",
+    "hostname": "string",
+    "id": "string",
+    "lastHeartbeatAt": "string",
+    "lastSeenAt": "string",
+    "name": "string",
+    "platform": "string",
+    "slots": "null",
+    "status": "string",
+    "updatedAt": "string"
+   },
+   "ok": "boolean"
+  }
+ },
+ "POST a node without a name": {
+  "request": "POST /api/test/machines",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "name required"
+  }
+ },
+ "POST a node in a state nobody knows": {
+  "request": "POST /api/test/machines",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "status must be online | offline"
+  }
+ },
+ "GET nodes after the pairing": {
+  "request": "GET /api/machines",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "machines": [
+    {
+     "baseUrl": "https://contract-node.test:3333",
+     "name": "Contract Node",
+     "status": "online"
+    },
+    {
+     "baseUrl": "https://silent-node.test:3333",
+     "name": "Silent Node",
+     "status": "offline"
+    }
+   ]
+  }
+ },
+ "POST play the Claude cloud": {
+  "request": "POST /api/test/claude-cloud",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "machine": {
+    "acknowledgedWarnings": {},
+    "arch": "string",
+    "baseUrl": "string",
+    "createdAt": "string",
+    "daemonVersion": "string",
+    "hostname": "string",
+    "id": "string",
+    "lastHeartbeatAt": "string",
+    "lastSeenAt": "string",
+    "name": "string",
+    "platform": "string",
+    "slots": "null",
+    "status": "string",
+    "updatedAt": "string"
+   },
+   "ok": "boolean"
+  }
+ },
+ "GET nodes with the cloud": {
+  "request": "GET /api/machines",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "machines": [
+    {
+     "baseUrl": "claude-cloud://",
+     "name": "Cloud Claude",
+     "status": "online"
+    },
+    {
+     "baseUrl": "https://contract-node.test:3333",
+     "name": "Contract Node",
+     "status": "online"
+    },
+    {
+     "baseUrl": "https://silent-node.test:3333",
+     "name": "Silent Node",
+     "status": "offline"
+    }
+   ]
+  }
+ },
+ "POST release the dispatch reconcile": {
+  "request": "POST /api/test/dispatch-hold",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true,
+   "until": 0
+  }
+ }
+}
