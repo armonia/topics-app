@@ -78,6 +78,12 @@ pub async fn connect(config: &Config) -> Result<Upstream, Error> {
 }
 
 impl Upstream {
+    /// What Bun says about the access gate. `None` when it does not say: the gate
+    /// then stays Bun's, which is always there behind.
+    pub async fn gate_info(&self) -> Option<serde_json::Value> {
+        ask(self.port, &self.secret, "/__front/gate", |body| serde_json::from_str::<serde_json::Value>(body).ok().filter(|v| v.get("enabled").is_some())).await
+    }
+
     /// Returns when the front has to end.
     pub async fn supervise(self) -> Result<(), Error> {
         let stop = stop_signal();
@@ -165,25 +171,32 @@ fn new_secret() -> Result<String, Error> {
 
 /// Bun answers its pid to whoever holds the secret, and nothing to anybody else.
 async fn ping(port: u16, secret: &str) -> Option<u32> {
-    let ask = async {
+    let pid = |body: &str| body.split_once("front-pid=").and_then(|(_, rest)| rest.split_once(';')).and_then(|(pid, _)| pid.parse().ok());
+    ask(port, secret, "/__front/ping", pid).await
+}
+
+/// A question of the front itself to Bun: the secret and no caller. Reads the
+/// body until `parse` understands it.
+async fn ask<T>(port: u16, secret: &str, path: &str, parse: impl Fn(&str) -> Option<T>) -> Option<T> {
+    let exchange = async {
         let mut stream = TcpStream::connect(("127.0.0.1", port)).await.ok()?;
-        let request = format!("GET /__front/ping HTTP/1.1\r\nHost: 127.0.0.1\r\nx-topics-front: {secret}\r\nConnection: close\r\n\r\n");
+        let request = format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nx-topics-front: {secret}\r\nConnection: close\r\n\r\n");
         stream.write_all(request.as_bytes()).await.ok()?;
         let mut answer = Vec::new();
-        let mut chunk = [0u8; 512];
+        let mut chunk = [0u8; 2048];
         loop {
             let read = stream.read(&mut chunk).await.ok()?;
             answer.extend_from_slice(&chunk[..read]);
             let text = String::from_utf8_lossy(&answer);
-            if let Some(pid) = text.split_once("front-pid=").and_then(|(_, rest)| rest.split_once(';')) {
-                return pid.0.parse().ok();
+            if let Some(found) = text.split_once("\r\n\r\n").and_then(|(_, body)| parse(body)) {
+                return Some(found);
             }
-            if read == 0 || answer.len() > 4096 {
+            if read == 0 || answer.len() > 65_536 {
                 return None;
             }
         }
     };
-    tokio::time::timeout(Duration::from_secs(2), ask).await.ok().flatten()
+    tokio::time::timeout(Duration::from_secs(2), exchange).await.ok().flatten()
 }
 
 /// Next to the daemon's own state file, one per public port.
