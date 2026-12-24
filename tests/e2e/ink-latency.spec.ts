@@ -47,11 +47,13 @@ import { seedMessage } from "./helpers/seed-messages";
 import { beginChunk, endChunk, installStreamWorkProbe } from "./helpers/stream-work-probe";
 import { E2E_BASE } from "./helpers/test-server";
 import { interceptWebSocket } from "./helpers/ws-helpers";
+import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
+import { canonicalTmpRoot } from "./helpers/test-server";
 
 hermetic(test);
 
 /** Ad-hoc board id: the general board aggregates every board, on disk or not (BOARD-07). */
-const BOARD_ID = "inkbench-e2e001";
+const BOARD_ID = boardIdFor(`${canonicalTmpRoot()}/e2e-inkbench-latency`);
 /** Samples per gesture. Odd, so the median is a measured value and not the average of two. */
 const SAMPLES = 5;
 /** Main-thread stall injected on every gesture — the falsification lever. */
@@ -107,6 +109,7 @@ test.describe("INK — click → ink on the three most frequent gestures", () =>
     await seedMessage(request, { sessionKey: sessionKeyOf(topicB.id), role: "user", content: seededB });
     for (let i = 0; i < SAMPLES; i++) {
       const text = `Ink card ${i} ${stamp}`;
+      await ensureBoardProject(request, BOARD_ID);
       const res = await request.post(`${E2E_BASE}/api/boards/${BOARD_ID}/tasks`, {
         data: { text, status: "todo" },
       });
