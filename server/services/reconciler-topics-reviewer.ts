@@ -15,11 +15,11 @@ import { failedTestNames } from "./scheduled-review-inspect";
 import type { ScreensReading } from "./reconciler-topics-e2e-screens";
 import type { PersonPath } from "../../shared/workflow";
 
-export interface TestRun { exit: number; output: string; timedOut?: boolean }
+export interface ProbeRun { exit: number; output: string; timedOut?: boolean }
 
 export interface Checkout {
   /** Run one test file with `bun test`, on the delivery or on its merge base. `null` = it could not start. */
-  test(file: string, at: "delivery" | "base"): Promise<TestRun | null>;
+  test(file: string, at: "delivery" | "base"): Promise<ProbeRun | null>;
   /** A file of the delivered commit; `null` = not there. */
   read(file: string): string | null;
   /** Write a probe file in both checkouts. */
