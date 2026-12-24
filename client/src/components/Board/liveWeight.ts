@@ -20,13 +20,6 @@ export function liveWeightMemMB(w: CardLiveWeight): number {
   return w.memMB + (w.checkMB ?? 0);
 }
 
-/** The chip's words: memory, and the CPU when it was measured. */
-export function liveWeightLabel(w: CardLiveWeight): string {
-  const cpu = w.cpuPct == null ? null : `${w.cpuPct < 10 ? w.cpuPct.toFixed(1) : Math.round(w.cpuPct)}% CPU`;
-  const mem = fmtMem(liveWeightMemMB(w));
-  return cpu ? `${mem} · ${cpu}` : mem;
-}
-
 /** The sum over the cards in flight, for the gauge. */
 export function liveWeightTotal(a: CardLiveWeightsAnswer): { memMB: number; peakMB: number; cpuPct: number | null; cards: number } {
   let memMB = 0, peakMB = 0, cpu: number | null = null;

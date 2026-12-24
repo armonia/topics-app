@@ -14,7 +14,7 @@
  * The video is the proof for the countdown; the screenshots are the proof for
  * the layout.
  *
- * @covers KANBAN-63, KANBAN-WORK-METER-01
+ * @covers KANBAN-63, KANBAN-WORK-METER-01, KANBAN-WORK-METER-03
  */
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
@@ -81,7 +81,7 @@ test.describe("Board: countdown and weight of work in progress", () => {
     if (topicId) await deleteTopic(request, topicId).catch(() => {});
   });
 
-  const stages = {
+  const stages: Record<typeof stage, () => Record<string, unknown>> = {
     working: () => ({ status: "in_progress", assignedTopicId: topicId, workSince: new Date().toISOString(), estimate: ESTIMATE }),
     // A failed card is parked in Backlog, with no agent on it.
     failed: () => ({ status: "backlog", dispatchState: "failed", dispatchError: "The provider answered with an error twice", assignedTopicId: null, topicId, estimate: ESTIMATE }),
@@ -90,7 +90,10 @@ test.describe("Board: countdown and weight of work in progress", () => {
     // Closed, from before anybody wrote estimates.
     closed: () => ({ status: "done", assignedTopicId: null, topicId, estimate: undefined }),
   };
-  const clock = () => stages[stage]();
+  // The server derived its reason from the seeded row: it holds for a card nobody works on, not for this one.
+  const clock = () => ({ queueReason: undefined, ...stages[stage]() });
+  /** What the provider measured on the session, in tokens of a 1M window. */
+  let contextTokens = 300_000;
 
   /** The feed as the server sends it, with the closed cards' times, and the running card on its topic and clock. */
   async function answerFeed(page: Page): Promise<void> {
@@ -116,7 +119,7 @@ test.describe("Board: countdown and weight of work in progress", () => {
     });
     // What the provider measured on the session: 30% of a 1M window.
     await page.route(/\/api\/context\/live\?/, (route) => route.fulfill({
-      json: { context: { usage: { used: 300_000, size: 1_000_000 }, percent: 30, level: "critical", reason: "cost", estimated: false, model: "claude-sonnet-5" } },
+      json: { context: { usage: { used: contextTokens, size: 1_000_000 }, percent: contextTokens / 10_000, level: "critical", reason: "cost", estimated: false, model: "claude-sonnet-5" } },
     }));
     // One sub-agent working for the card's chat.
     await page.route(/\/api\/live-work(\?|$)/, (route) => route.fulfill({
@@ -166,9 +169,11 @@ test.describe("Board: countdown and weight of work in progress", () => {
     await expect(card.getByTestId("work-line-spent")).toHaveText("5");
     const first = await minutesLeft(page);
     expect(first).toBe(19);
-    // The exact context, from the provider: 30% and the child the card launched.
-    await expect(card.getByTestId("context-share")).toContainText("30%");
-    await expect(card.getByTestId("card-children")).toBeVisible();
+    // On the face, only what a glance can act on: the child it launched, not a context at 30%, which is in the hover.
+    await expect(card.getByTestId("card-children")).toHaveText("1");
+    await expect(card.getByTestId("context-share")).toHaveCount(0);
+    await expect(line).toHaveAttribute("title", /Contesto 30% \(300k\)/);
+    await expect(card.getByTestId("card-live-weight")).toHaveCount(0);
     // Ten more minutes of work reach the card through the feed: the countdown drops, it never rises.
     for (const advance of [5, 5]) {
       runningMs += advance * MIN;
@@ -212,6 +217,9 @@ test.describe("Board: countdown and weight of work in progress", () => {
         return [...px.getImageData(0, 0, 1, 1).data];
       });
       expect(r, `rgb ${r} ${g} ${b}`).toBeGreaterThan(2 * Math.max(g, b));
+      // One word for it, on the line, and the reason under it.
+      await expect(card.getByText("fallito", { exact: true })).toHaveCount(1);
+      await expect(card.getByTestId("card-dispatch-error")).toHaveText("The provider answered with an error twice");
       await card.scrollIntoViewIfNeeded();
       await card.screenshot({ path: `${SHOTS}/card-failed-1440.png` });
     } finally {
@@ -252,14 +260,56 @@ test.describe("Board: countdown and weight of work in progress", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await openBoard(page);
     await page.locator(`[data-task-card="${runningId}"]`).click();
-    // The weight sits in the details panel, closed by default.
+    // The usage sits in the details panel, closed by default.
     await page.getByTestId("task-details-toggle").click();
     const weight = page.getByTestId("session-weight");
     await expect(weight).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId("session-weight-context")).toContainText("30%");
-    // Room before compaction: from the shared threshold, 90% of 1M minus the 300k in use.
-    await expect(page.getByTestId("session-weight-compaction")).toBeVisible();
-    await expect(weight).toContainText("1");
+    // Room before compaction, in the hover: from the shared threshold, 90% of 1M minus the 300k in use.
+    await expect(weight.locator("li", { has: page.getByTestId("session-weight-context") })).toHaveAttribute("title", /600k/);
+    await expect(page.getByTestId("session-weight-tokens")).toHaveText("180k");
+    // The sub-agent with its own line, the row its chat shows.
+    const agents = page.getByTestId("task-agents");
+    await expect(agents.getByTestId("subagent-row")).toHaveCount(1);
+    await expect(agents.getByTestId("work-line")).toHaveAttribute("aria-label", /^4 min di 12 min, ancora ~8 min$/);
+    await agents.scrollIntoViewIfNeeded();
+    await page.getByTestId("task-detail-drawer").screenshot({ path: `${SHOTS}/panel-usage-1440.png` });
+  });
+
+  test("a second attempt, a cut where the first one stopped, and a context that asks for attention", async ({ page }) => {
+    const before = stages.working;
+    stages.working = () => ({ ...before(), dispatchAttempts: 2, workCuts: [9 * MIN] });
+    contextTokens = 780_000;
+    runningMs = 14 * MIN;
+    try {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await openBoard(page);
+      const card = page.locator(`[data-task-card="${runningId}"]`);
+      await expect(card.getByTestId("card-attempts")).toHaveText("2° tentativo");
+      await expect(card.getByTestId("context-share")).toHaveText("78%");
+      const [spent, resumed] = await Promise.all(["spent", "resumed"].map((part) => card.locator(`[data-part="${part}"]`).boundingBox()));
+      expect(resumed!.x - (spent!.x + spent!.width), "the gap between the two attempts").toBeCloseTo(3, 0);
+      await card.screenshot({ path: `${SHOTS}/card-resumed-1440.png` });
+    } finally {
+      stages.working = before;
+      contextTokens = 300_000;
+      runningMs = 30 * MIN;
+    }
+  });
+
+  test("a stopped card says so once: the line that it is stopped, the chip why", async ({ page }) => {
+    const before = stages.working;
+    stages.working = () => ({ ...before(), workSince: undefined, queueReason: { kind: "no_agent", tone: "stalled", key: "board.queue.noAgent.minutes", params: { n: 7 } } });
+    try {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await openBoard(page);
+      const card = page.locator(`[data-task-card="${runningId}"]`);
+      await expect(card.getByTestId("work-line-note")).toHaveText("fermo");
+      await expect(card.getByTestId("queue-reason-chip")).toHaveText("nessun agente da 7 min");
+      await card.screenshot({ path: `${SHOTS}/card-stopped-1440.png` });
+    } finally {
+      stages.working = before;
+    }
   });
 
   for (const scheme of ["light", "dark"] as const) {
@@ -274,7 +324,7 @@ test.describe("Board: countdown and weight of work in progress", () => {
         await card.scrollIntoViewIfNeeded();
         // Nothing the card draws may spill out of the card, at any width.
         const box = await card.boundingBox();
-        const chips = await card.locator('[data-testid="work-line"], [data-testid="context-share"], [data-testid="card-children"]').evaluateAll(
+        const chips = await card.locator('[data-testid="work-line"], [data-testid="card-children"]').evaluateAll(
           (els) => els.map((e) => e.getBoundingClientRect().right),
         );
         expect(box).not.toBeNull();
@@ -358,7 +408,8 @@ test.describe("Board: countdown and weight of work in progress", () => {
         await openTopic(page, new RegExp(chatTopic.name));
         const strip = page.getByTestId("subagents-strip");
         await expect(strip).toBeVisible({ timeout: 15_000 });
-        await expect(strip.getByTestId("work-meter")).toBeVisible();
+        await expect(strip.getByTestId("work-line")).toHaveAttribute("aria-label", /^4 min di 12 min/);
+        await expect(strip.getByTestId("context-share")).toHaveCount(0);
         await page.screenshot({ path: `${SHOTS}/chat-subagents-${width}-${scheme}.png` });
         await deleteTopic(page.request, chatTopicId).catch(() => {});
       });

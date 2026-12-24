@@ -72,6 +72,7 @@ export function createTasksShared(db: Database, opts: ServiceOpts) {
     idParam: merged.idParam,
     isParentAlive: merged.isParentAlive,
     labelsFor: merged.labelsFor,
+    workCutsFor: merged.workCutsFor,
     lastTurnStart: merged.lastTurnStart,
     lastWordOfThread: merged.lastWordOfThread,
     liveCardGaps: merged.liveCardGaps,
