@@ -2,6 +2,7 @@
 //! machine, the person's keys, the connections registry and the model proxy.
 
 pub mod access;
+pub mod billing;
 pub mod connections;
 pub mod identities;
 pub mod js;
@@ -17,4 +18,6 @@ pub mod ports;
 pub mod public_profile;
 pub mod revocation;
 pub mod secrets;
+pub mod services;
 pub mod small;
+pub mod upstream;
