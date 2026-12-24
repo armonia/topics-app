@@ -19,13 +19,21 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-uti
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 tokio-tungstenite = { version = "0.27", default-features = false, features = ["connect", "handshake"] }
 url = "2"
-# Only `src/slice.rs`: the server context the engine is built from.
+# Only `src/slice.rs` and `src/socket/`: the server context and the caller.
 topics-server-core = { path = "../server-core" }
+# Only `src/socket/` (`/ws/browser/:contextId`), and what it reuses from the other slices.
+axum = { version = "0.8", default-features = false, features = ["tokio", "http1", "ws"] }
+getrandom = "0.3"
+topics-server-agents-around = { path = "../server-agents-around" }
+topics-server-browser-api = { path = "../server-browser-api" }
+topics-server-chat = { path = "../server-chat" }
+topics-server-shared = { path = "../server-shared" }
+topics-server-system-around = { path = "../server-system-around" }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
 [dev-dependencies]
-tokio = { version = "1", features = ["io-std"] }
+tokio = { version = "1", features = ["io-std", "test-util"] }
 
 [workspace]
