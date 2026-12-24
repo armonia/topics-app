@@ -1,6 +1,6 @@
 /** @covers KANBAN-WORK-METER-01 */
 import { describe, expect, test } from 'bun:test';
-import { cardWork, meterReading, meterStepMs, type MeterWork } from './meterReading';
+import { cardIsMetered, cardWork, meterReading, meterStepMs, type MeterWork } from './meterReading';
 
 const MIN = 60_000;
 const NOW = Date.parse('2026-12-24T12:00:00Z');
@@ -50,4 +50,18 @@ test('a card says its state from its column, its dispatch and its clock', () => 
   expect(state({ status: 'in_progress' })).toBe('still');
   expect(state({ status: 'in_progress', dispatchState: 'failed' })).toBe('failed');
   expect(state({ status: 'review' })).toBe('done');
+  // Closed by hand after a failure: it is done, like `taskCardPhase` says.
+  expect(state({ status: 'done', dispatchState: 'failed' })).toBe('done');
+});
+
+test('a card that failed shows its time where the board puts it back', () => {
+  for (const status of ['todo', 'backlog']) {
+    expect(cardIsMetered({ status, dispatchState: 'failed', agentMs: 18 * MIN, estimate: plan })).toBe(true);
+    expect(cardWork({ status, dispatchState: 'failed', agentMs: 18 * MIN, estimate: plan }).state).toBe('failed');
+    // Queued again, or never sent: its old time is not a piece of work going on.
+    expect(cardIsMetered({ status, dispatchState: 'queued', agentMs: 18 * MIN, estimate: plan })).toBe(false);
+    expect(cardIsMetered({ status, dispatchState: 'failed', agentMs: 18 * MIN })).toBe(false);
+  }
+  expect(cardIsMetered({ status: 'in_progress' })).toBe(false);
+  expect(cardIsMetered({ status: 'in_progress', workSince: new Date(NOW).toISOString() })).toBe(true);
 });
