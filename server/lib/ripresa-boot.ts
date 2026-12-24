@@ -56,6 +56,7 @@
 import { NOT_STEERED_ROW } from "./steered-row";
 import { automation, holdUntilResumed, projectIdOfTopic, turnGate } from "../services/turn-gate";
 import { placeForResume, resumesInLine } from "./resume-line";
+import { internalRequest } from "./abort-cause";
 import type { ContentBlock } from "../types";
 import { cancelled } from "../providers/stop-reason";
 import { readTurnEnd, type RecordedTurnEnd } from "../providers/turn-end-registry";
@@ -1279,7 +1280,7 @@ export async function riprendiTurniInterrotti(
       });
       const answered = await withDeadline(
         Promise.resolve(router(
-          new Request(url, { method: "POST", headers: { "Content-Type": "application/json" }, body }),
+          internalRequest(url, { method: "POST", headers: { "Content-Type": "application/json" }, body }),
           url, "/api/chat", "POST",
         )),
         responseCeilingMs,

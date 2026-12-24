@@ -30,6 +30,8 @@
  *    memory only: across a restart the owed mark wakes it when the board emits
  *    the card again.
  */
+import { internalRequest } from "../lib/abort-cause";
+import { waitPlace } from "../lib/turn-ceiling-door";
 import type { TaskStatus } from "../../shared/board";
 import type { WakeLaunch } from "../lib/wake-adoption";
 import { holdUntilResumed } from "./turn-gate";
@@ -204,6 +206,8 @@ export function createCardOutcomeWake(deps: CardOutcomeWakeDeps) {
         deps.log?.(`${sessionKey}: the project is paused, ${live.length} card outcome(s) wait for Continua`);
         return;
       }
+      // Over the machine ceiling the outcomes wait their place, still queued, and every check above runs again.
+      if (verdicts.includes("wake") && await waitPlace(sessionKey)) continue;
       // A card whose chat cannot take a turn is dropped; the others go together.
       const batch = live.filter((_, i) => verdicts[i] === "wake");
       live.forEach((x, i) => { if (verdicts[i] !== "wake") drop(sessionKey, x.frame.id); });
@@ -213,7 +217,7 @@ export function createCardOutcomeWake(deps: CardOutcomeWakeDeps) {
       let resp: Response | null = null;
       try {
         resp = await deps.route(
-          new Request(url, {
+          internalRequest(url, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({

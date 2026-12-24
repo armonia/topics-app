@@ -1242,7 +1242,7 @@ const IT: Dict = {
   // above the composer as well, with these very words: two copies of the same
   // queue two centimetres apart. The one that stayed is the one sitting where
   // the message will end up once it leaves, and every action went with it.
-  'chat.turnQueued': 'Il Mac è pieno: questa chat è in fila e parte da sola. Un messaggio che scrivi tu parte subito.',
+  'chat.turnQueued': 'Il {machine} è pieno: questa chat è in fila e parte da sola. Un messaggio che scrivi tu parte subito.',
   'chat.queue.waiting': 'da inviare',
   'chat.queue.waitingTitle': 'Non è ancora partito. Parte quando il turno finisce.',
   'chat.queue.sendNow': 'Invia subito',
@@ -2886,6 +2886,9 @@ const IT: Dict = {
   'board.queue.resourcePressure.head': 'in attesa',
   'board.queue.resourcePressure.detail': 'la macchina è occupata',
   'board.queue.resourcePressure.title': 'Il tetto è impostato per risorse e il Mac è più occupato della quota che hai scelto, quindi non parte nessun agente nuovo. Riparte da sé appena il Mac si libera, e la quota si sposta dalle impostazioni della board. {reason}',
+  'board.queue.machineTurns.head': 'in attesa',
+  'board.queue.machineTurns.detail': 'troppi turni insieme',
+  'board.queue.machineTurns.title': 'Il {machine} è pieno: troppi turni al lavoro insieme. Riparte appena si libera un posto, o passa a un\'altra macchina.',
   'board.queue.nodeWaking.head': 'sveglio {node}',
   'board.queue.nodeWaking.detail': '{node} è spento: provo a svegliarlo, prossima prova alle {clock}',
   'board.queue.nodeWaking.title': '{node} è spento. Il dispatcher prova a svegliarlo, prossima prova alle {clock}; intanto la card aspetta un altro posto e va su {node} solo quando batte.',

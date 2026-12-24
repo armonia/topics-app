@@ -32,6 +32,8 @@
  *    chat archived, and so does a job's last chat once it is disabled or
  *    deleted (R20).
  */
+import { internalRequest } from "../lib/abort-cause";
+import { waitPlace } from "../lib/turn-ceiling-door";
 import type { Database } from "bun:sqlite";
 import type { ActionExecutor } from "./engine";
 import { parseJob, parseRun, type AgentJobAction, type RunRow, type ScheduledJob, type ScheduledJobRow, type ScheduledRun } from "./store";
@@ -212,7 +214,7 @@ export function createAgentAction(db: Database, door: AgentEngineDoor, options: 
     let resp: Response | null;
     try {
       resp = await chat.route(
-        new Request(url, {
+        internalRequest(url, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -296,8 +298,11 @@ export function createAgentAction(db: Database, door: AgentEngineDoor, options: 
     const alreadySent = chat.sent(sessionKey, key);
     if (alreadySent && chat.turnOpen(sessionKey) && nowMs - state.turnStartedAt >= limit) { stopOverLimit(run, sessionKey, limit); return; }
     if (!alreadySent) {
-      state.turnStartedAt = nowMs;
-      const outcome = await sendTurn(sessionKey, key, job, run, nowMs + limit);
+      // The machine ceiling first: the job's time limit counts from when its turn may start.
+      if (await waitPlace(sessionKey) && !openAgentRuns().some((open) => open.id === run.id)) return;
+      const sentAt = clock().getTime();
+      state.turnStartedAt = sentAt;
+      const outcome = await sendTurn(sessionKey, key, job, run, sentAt + limit);
       if (outcome === "busy") return; // not a fault: the next sweep tries again (R9, R18).
       if (outcome === "error") { retryOrClose(run, job, state, "The turn could not be sent."); return; }
       // The drain already stopped the turn at the cap: close from its outcome, whatever row the abort left behind.

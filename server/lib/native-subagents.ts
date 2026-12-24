@@ -28,7 +28,7 @@ import { childPolicyPin, effectivePolicyForTopic, legacyAutonomyForPolicy } from
 import type { StoredMessage, Topic } from "../types";
 import type { SubAgentOutcome } from "./subagent-result";
 import { cancelled, type TurnEndInfo } from "../providers/stop-reason";
-import { claimTurnReport, endedNativeChildren, getSubagent, getSubagentBySessionKey, insertSubagent, isAdoptedSubagent, isSubagentEngaged, lastReportedTurnStatus, lastUnreportedTurn, moveSubagentToEngine, recordTurnStarted, runningSubagents, setSubagentState, subagentRuntimeReason, SUBAGENT_RESUME_WINDOW_MS, turnWasReported, type SubagentRow } from "./subagent-store";
+import { claimTurnReport, endedNativeChildren, getSubagent, getSubagentBySessionKey, insertSubagent, isAdoptedSubagent, isSubagentEngaged, lastReportedTurnStatus, lastUnreportedTurn, moveSubagentToEngine, recordTurnStarted, runningSubagents, setSubagentState, subagentRuntimeReason, SUBAGENT_RESUME_WINDOW_MS, turnWasReported, type SubagentRow, queuedPromptOf, setQueuedPrompt } from "./subagent-store";
 import { migratedChildPromptFor } from "./subagent-migration";
 import { childPhase, cliChildPhaseNow, noteChildSeeded, reportNativeChildTurn, setChildPhase, subagentWakeOwed } from "./subagent-runtime";
 import { onTurnEnd, onTurnStart, type TurnStartMeta } from "../providers/turn-end-registry";
@@ -39,6 +39,7 @@ import { engineToolsOfProfile } from "./subagent-tool-policy";
 import { sleep } from "./unref-sleep";
 import { recordChildTurnUsage, spendCapVerdict } from "./native-subagent-spend";
 import { waitPlace } from "./turn-ceiling-door";
+import { sharedTurnCeiling } from "../services/turn-ceiling";
 import { newestClaudeId } from "../providers/native/model-catalog";
 
 type ChatRoute = (req: Request, url: URL, pathname: string, method: string) => Response | null | Promise<Response | null>;
@@ -262,6 +263,8 @@ export function childRuntimeFor(asked: unknown, place: () => ReturnType<typeof n
 
 /** Children whose turn this process is sending (`send_to_agent`, the spawn): a second send is refused. */
 const driving = new Set<string>();
+/** Children whose task waits its place (the machine's ceiling, or the chat busy after that): no turn of theirs is open yet. */
+const taskInLine = new Set<string>();
 /** The key each driven turn carries in its request (`clientMessageId`): only that turn is the driven one. */
 const drivenKeys = new Map<string, string>();
 /** Driven keys whose turn the chat route opened: a route that answered without one sent nothing. */
@@ -604,6 +607,9 @@ export function nativeTurnOutcome(input: {
   return { status: "failed", partial: true, text, reason: { code: "api-error", detail: input.end.detail ? `${input.end.end}: ${input.end.detail}` : input.end.end } };
 }
 
+/** `retryBusy`: a task sent again after a restart waits out a turn already open on the chat. */
+type DriveOpts = { refusalIsResult: boolean; retryBusy?: boolean };
+
 type RouteAnswer = { ok: true } | { ok: false; status: number; error: string };
 
 /**
@@ -634,14 +640,14 @@ function watchSpend(id: string): () => void {
   return () => clearInterval(timer);
 }
 
-function driveTurn(id: string, text: string, opts: { refusalIsResult: boolean }): Promise<RouteAnswer> {
+function driveTurn(id: string, text: string, opts: DriveOpts): Promise<RouteAnswer> {
   let answered!: (a: RouteAnswer) => void;
   const answer = new Promise<RouteAnswer>((r) => { answered = r; });
   void runDrivenTurn(id, text, opts, answered);
   return answer;
 }
 
-async function runDrivenTurn(id: string, text: string, opts: { refusalIsResult: boolean }, answered: (a: RouteAnswer) => void): Promise<void> {
+async function runDrivenTurn(id: string, text: string, opts: DriveOpts, answered: (a: RouteAnswer) => void): Promise<void> {
   const d = deps;
   const db = getDatabase();
   const row0 = getSubagent(db, id);
@@ -658,26 +664,46 @@ async function runDrivenTurn(id: string, text: string, opts: { refusalIsResult: 
   let routeError: string | null = null;
   let status = 0;
   let refusalIsResult = opts.refusalIsResult;
+  let waited = false;
+  // Kept until the chat opens the turn: a restart sends it again (`adoptNativeChildrenAtBoot`).
+  setQueuedPrompt(db, id, text);
+  if (opts.retryBusy) taskInLine.add(id);
   capHits.delete(id);
   const stopWatching = watchSpend(id);
   try {
     // A chat whose children already spent its ceiling starts no other one.
     const pre = spendCapVerdict(db, sessionKey);
     if (pre.over) throw new Error(pre.detail);
-    // Over the machine ceiling the child waits its turn (`services/turn-ceiling.ts`). Whoever sent the
-    // message is answered now, not minutes later, so a later refusal reaches them as the turn's result.
-    if (await waitPlace(sessionKey, () => { answered({ ok: true }); refusalIsResult = true; })) {
-      if (getSubagent(db, id)?.state === "stopped") throw new Error("stopped while waiting for a place on the machine");
-    }
     const url = new URL("http://localhost/api/chat");
-    const resp = await d.route(
-      internalRequest(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sessionKey, messages: [{ role: "user", content: text }], clientMessageId: key }),
-      }),
-      url, "/api/chat", "POST",
-    );
+    let resp: Response | null;
+    for (;;) {
+      // Over the machine ceiling the child waits its turn (`services/turn-ceiling.ts`). Whoever sent the
+      // message is answered now, not minutes later, so a later refusal reaches them as the turn's result.
+      if (await waitPlace(sessionKey, () => {
+        waited = true;
+        taskInLine.add(id);
+        answered({ ok: true });
+        refusalIsResult = true;
+        // The parent has paid this line: the turn that brings it the result does not queue again.
+        sharedTurnCeiling()?.credit(row0.parentSessionKey);
+      })) {
+        if (getSubagent(db, id)?.state === "stopped") throw new Error("stopped while waiting for a place on the machine");
+      }
+      resp = await d.route(
+        internalRequest(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ sessionKey, messages: [{ role: "user", content: text }], clientMessageId: key }),
+        }),
+        url, "/api/chat", "POST",
+      );
+      // A person wrote in the child's chat while its task was in line: the task goes after that turn.
+      if (resp?.status !== 409 || !(waited || opts.retryBusy)) break;
+      const code = ((await resp.clone().json().catch(() => null)) as { code?: unknown } | null)?.code;
+      if (code !== "stream_in_flight") break;
+      do { await sleep(d.waitPollMs ?? 1_000); } while (d.isBusy(sessionKey));
+      if (getSubagent(db, id)?.state === "stopped") throw new Error("stopped while waiting for the chat to be free");
+    }
     status = resp?.status ?? 0;
     if (!resp?.ok) {
       const body = resp ? await resp.json().catch(() => null) as { error?: unknown } | null : null;
@@ -700,6 +726,8 @@ async function runDrivenTurn(id: string, text: string, opts: { refusalIsResult: 
   } catch (err) {
     routeError = err instanceof Error ? err.message : String(err);
   }
+  // Answered, well or badly: nothing is left to send again. A shutdown never gets here with it unsent.
+  setQueuedPrompt(db, id, null);
   try {
     if (routeError && !refusalIsResult) {
       // Nothing was sent: the parent hears it from its own call, and the child
@@ -733,6 +761,7 @@ async function runDrivenTurn(id: string, text: string, opts: { refusalIsResult: 
     // Never left behind: an id stuck here refused every later send with a 409.
     stopWatching();
     driving.delete(id);
+    taskInLine.delete(id);
     drivenKeys.delete(id);
     startedKeys.delete(key);
   }
@@ -1045,7 +1074,9 @@ function onNativeChildChatTurnStart(sessionKey: string, turnId: string, meta: Tu
   const row = getSubagentBySessionKey(db, sessionKey);
   if (!row || row.runtime !== "topics") return;
   const driven = driving.has(row.id) && meta.key != null && meta.key === drivenKeys.get(row.id);
-  if (driven) startedKeys.add(meta.key!);
+  // The task is still in line: whatever else opens on the chat is not its turn, and reports nothing.
+  if (!driven && taskInLine.has(row.id)) return;
+  if (driven) { startedKeys.add(meta.key!); taskInLine.delete(row.id); setQueuedPrompt(db, row.id, null); }
   openTurn.set(row.id, { turnId, driven });
   recordTurnStarted(db, row.id, turnId);
   if (row.state === "stopped") {
@@ -1163,6 +1194,13 @@ export async function adoptNativeChildrenAtBoot(opts: { waitMs?: number; pollMs?
   for (const row of rows) adopting.add(row.id);
   await Promise.all(rows.map(async (row) => {
     const sessionKey = row.sessionKey!;
+    // Its task never opened a turn (in line at the machine ceiling): it is sent again.
+    const queued = queuedPromptOf(db, row.id);
+    if (queued != null) {
+      if (!adopting.delete(row.id)) return;
+      await driveTurn(row.id, queued, { refusalIsResult: true, retryBusy: true });
+      return;
+    }
     // Only a turn its parent never heard of can be at work after a restart.
     // One that reported and waits on its own work is drawn waiting from the
     // first look, not `working` for the adoption's minute and beyond.
@@ -1248,6 +1286,7 @@ export function readNativeChildOutput(row: SubagentRow, since: number): { events
 /** @internal Test seam: forget what this process drives. */
 export function _resetNativeSubagents(): void {
   driving.clear();
+  taskInLine.clear();
   drivenKeys.clear();
   startedKeys.clear();
   removedEngineTurns.clear();
