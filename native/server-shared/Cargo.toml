@@ -11,6 +11,12 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 topics-server-core = { path = "../server-core" }
 topics-server-files = { path = "../server-files" }
+regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
+unicode-normalization = "0.1"
+# The IANA time zones `Intl` knows: the bundled database, as ICU bundles its own.
+jiff = { version = "0.2", features = ["tzdb-bundle-always"] }
+getrandom = "0.3"
+tokio = { version = "1", features = ["rt", "process", "io-util", "time", "macros"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
