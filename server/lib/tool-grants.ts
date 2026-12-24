@@ -69,10 +69,10 @@ export function grantMatches(pattern: string, toolName: string): boolean {
  * esattamente il guasto che stiamo chiudendo — uno strumento che sparisce senza
  * che nessuno lo veda. Un no lo dice una persona, e si vede.
  */
-export function decideGrant(opts: { toolName: string; patterns: readonly string[] }): GrantDecision {
+export function decideGrant(opts: { toolName: string; patterns: readonly string[]; builtIn?: boolean }): GrantDecision {
   const name = opts.toolName?.trim() ?? '';
   if (!name) return 'ask';
-  if (name.startsWith(TOPICS_BRIDGE_PREFIX) && !ASKED_BRIDGE_TOOLS.has(name)) return 'allow';
+  if (opts.builtIn !== false && name.startsWith(TOPICS_BRIDGE_PREFIX) && !ASKED_BRIDGE_TOOLS.has(name)) return 'allow';
   return opts.patterns.some((p) => grantMatches(p, name)) ? 'allow' : 'ask';
 }
 
@@ -164,9 +164,9 @@ export function addProjectToolGrant(projectId: string, pattern: string, sessionK
   }
 }
 
-/** The decision with the project's own grants added to the global ones. */
-export function decideGrantForToolInProject(toolName: string, projectId: string | null | undefined): GrantDecision {
+/** The decision with the project's own grants added to the global ones. `builtIn: false`: saved ones only. */
+export function decideGrantForToolInProject(toolName: string, projectId: string | null | undefined, opts: { builtIn?: boolean } = {}): GrantDecision {
   const patterns = listGrantPatterns();
   if (projectId) patterns.push(...listProjectGrantPatterns(projectId));
-  return decideGrant({ toolName, patterns });
+  return decideGrant({ toolName, patterns, builtIn: opts.builtIn });
 }

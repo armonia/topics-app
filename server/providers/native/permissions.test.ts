@@ -22,7 +22,7 @@ import { homedir, tmpdir } from "node:os";
 import { makeProtectedTree } from "../../../tests/helpers/protected-folder-forms";
 import { REASON_FOLDER } from "./folder-guard";
 import { REASON_PUSH } from "./push-guard";
-import { decide, levelFor, DEFAULT_AUTONOMY, turnTempDir, pathsCreatedBy, recordTurnCreatedPaths } from "./permissions";
+import { decide, levelFor, DEFAULT_AUTONOMY, turnTempDir, pathsCreatedBy, watchTurnCreations } from "./permissions";
 
 describe("the refusals that hold at every level", () => {
   test("a line that names a protected folder, from the call's folder or from the home when it has none", () => {
@@ -695,35 +695,39 @@ describe("the kill and live-checkout guards hold in yolo, and only for bash", ()
   });
 });
 
-describe("recordTurnCreatedPaths", () => {
-  const ws = "/work/space";
-
-  test("write_file and edit_file own their path, relative to the workspace", () => {
+describe("watchTurnCreations", () => {
+  const ws = realpathSync(mkdtempSync(join(tmpdir(), "turn-created-")));
+  /** The claim of one call, with `paths` made between before and after, as the tool would. */
+  const claim = (tool: string, input: Record<string, unknown>, ...paths: string[]) => {
     const created = new Set<string>();
-    recordTurnCreatedPaths(created, "write_file", { path: "out/a.txt" }, ws);
-    recordTurnCreatedPaths(created, "edit_file", { path: "/abs/b.txt" }, ws);
-    expect([...created]).toEqual(["/work/space/out/a.txt", "/abs/b.txt"]);
+    const settle = watchTurnCreations(tool, input, ws);
+    for (const path of paths) mkdirSync(join(ws, path), { recursive: true });
+    settle(created);
+    return [...created];
+  };
+
+  test("write_file and edit_file own the new path, relative to the workspace", () => {
+    expect(claim("write_file", { path: "out/a.txt" }, "out/a.txt")).toEqual([join(ws, "out/a.txt")]);
+    expect(claim("edit_file", { path: join(ws, "b.txt") }, "b.txt")).toEqual([join(ws, "b.txt")]);
   });
 
-  test("a write without a path owns nothing", () => {
-    const created = new Set<string>();
-    recordTurnCreatedPaths(created, "write_file", {}, ws);
-    expect(created.size).toBe(0);
+  test("a write without a path, or over something that was there, owns nothing", () => {
+    expect(claim("write_file", {})).toEqual([]);
+    mkdirSync(join(ws, "old"));
+    expect(claim("write_file", { path: "old" })).toEqual([]);
+    expect(claim("bash", { command: "mkdir -p old" })).toEqual([]);
   });
 
   test("bash owns what it created, resolved against its own cwd", () => {
-    const created = new Set<string>();
-    recordTurnCreatedPaths(created, "bash", { command: "mkdir -p build", cwd: "sub" }, ws);
-    recordTurnCreatedPaths(created, "bash", { command: "mkdir dist", cwd: "/elsewhere" }, ws);
-    recordTurnCreatedPaths(created, "bash", { command: "mkdir tmp1" }, ws);
-    expect([...created]).toEqual(["/work/space/sub/build", "/elsewhere/dist", "/work/space/tmp1"]);
+    expect(claim("bash", { command: "mkdir -p build", cwd: "sub" }, "sub/build")).toEqual([join(ws, "sub/build")]);
+    expect(claim("bash", { command: "mkdir tmp1" }, "tmp1")).toEqual([join(ws, "tmp1")]);
+    // Named but never made (a `mkdir` that did not run) is not owned.
+    expect(claim("bash", { command: "true || mkdir never" })).toEqual([]);
   });
 
   test("other tools own nothing, even with a path or a command", () => {
-    const created = new Set<string>();
-    recordTurnCreatedPaths(created, "read_file", { path: "a.txt", command: "mkdir x" }, ws);
-    recordTurnCreatedPaths(created, "bash", {}, ws);
-    expect(created.size).toBe(0);
+    expect(claim("read_file", { path: "r.txt", command: "mkdir x" }, "r.txt", "x")).toEqual([]);
+    expect(claim("bash", {})).toEqual([]);
   });
 });
 

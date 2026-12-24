@@ -47,9 +47,9 @@ export function fakeRunner() {
   return { runner, processes, started, log };
 }
 
-export function buildEngine(db: Database, runner: CommandRunner, clock: { now: Date }) {
+export function buildEngine(db: Database, runner: CommandRunner, clock: { now: Date }, productionRoot?: string) {
   const door = { closeIfOpen: (...args: Parameters<ReturnType<typeof createScheduleEngine>["closeIfOpen"]>) => engine.closeIfOpen(...args) };
-  const action = createCommandAction(db, door, { runner, projectPath: (projectId) => projectId ? "/work/project" : null, now: () => clock.now });
+  const action = createCommandAction(db, door, { runner, projectPath: (projectId) => projectId ? "/work/project" : null, now: () => clock.now, productionRoot });
   const engine = createScheduleEngine(db, { executors: { command: action.executor }, now: () => clock.now });
   return { engine, action };
 }

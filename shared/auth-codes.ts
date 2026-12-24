@@ -77,6 +77,10 @@ export const CODICI_AUTH = [
   // ── I GRUPPI.
   /** Non sei `owner` né `admin` di questo gruppo. */
   'not_org_admin',
+  /** Giving or taking the `owner` role, deleting the group included, takes an `owner`. */
+  'not_org_owner',
+  /** Somebody else's name and email are the server owner's to change. */
+  'not_server_owner',
   /** Il gruppo di questa installazione non si cancella: è l'ancora di `/api/auth/me`. */
   'installation_org_undeletable',
   /** Toglierti dal tuo gruppo lascerebbe la macchina senza nessuno che la possiede. */
@@ -110,6 +114,8 @@ export const CODICI_AUTH = [
 
   // ── L'APPAIAMENTO.
   'pairing_expired',
+  /** Denying a request that was already approved: the device exists. */
+  'pairing_already_approved',
   'too_many_requests',
   /** A pairing that hands this node's channel over, approved from anywhere but
    *  a session on this computer (MACHINE-01). */

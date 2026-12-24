@@ -269,12 +269,14 @@ fn nested_assignments_cost_linear_time() {
 }
 
 #[test]
-fn a_path_is_split_on_javascript_spaces_only() {
-    // U+0085 is not a JavaScript space: the server records one path, never the pre-existing `/abs/precious`.
+fn a_created_path_is_the_word_bash_reads() {
+    // Neither U+0085 nor U+FEFF separates words in bash: one path each, never the pre-existing `/abs/precious`.
     assert_eq!(paths_created_by("mkdir -p \u{85}/abs/precious", "/w"), vec![PathBuf::from("/w/\u{85}/abs/precious")]);
-    assert_eq!(paths_created_by("mkdir -p a\u{FEFF}b", "/w"), vec![PathBuf::from("/w/a"), PathBuf::from("/w/b")]);
-    assert_eq!(paths_created_by("git worktree add\u{FEFF}../wt", "/w/p"), vec![PathBuf::from("/w/wt")]);
-    // No argument is no path: the server skips the empty word, it never owns the cwd.
+    assert_eq!(paths_created_by("mkdir -p a\u{FEFF}b", "/w"), vec![PathBuf::from("/w/a\u{FEFF}b")]);
+    // The word `mkdir` searched or printed creates nothing, and `cd` moves where it lands.
+    assert!(paths_created_by("grep -rn mkdir src; echo mkdir /home/x", "/w").is_empty());
+    assert_eq!(paths_created_by("cd src && sudo mkdir -m 755 new", "/w"), vec![PathBuf::from("/w/src/new")]);
+    // No argument is no path: the server never owns the cwd.
     assert!(paths_created_by("git worktree add || true", "/w/p").is_empty());
 }
 

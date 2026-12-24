@@ -111,7 +111,7 @@ export const QUEUE_REASON_MESSAGE_KEYS: Record<QueueReasonKind, string[]> = {
   heavy_hold: ['board.queue.heavyHold.alone', 'board.queue.heavyHold.blocking'],
   heavy_busy: ['board.queue.heavyBusy'],
   resource_floor: ['board.queue.resourceFloor', 'board.queue.memory.measured', 'board.queue.memory.measuring'],
-  resource_pressure: ['board.queue.resourcePressure'],
+  resource_pressure: ['board.queue.resourcePressure', 'board.queue.machineTurns'],
   spend_cap: ['board.queue.spendCap'],
   node_unreachable: ['board.queue.nodeUnreachable'],
   'project-paused': ['board.queue.projectPaused'],
@@ -203,7 +203,8 @@ export interface QueueContext {
    * For a resume held in the In-progress column it is the block of THAT hold,
    * not the published one (`heldResumeBlock` in `dispatch-block-signal.ts`).
    */
-  dispatchBlock?: { kind: 'resources' | 'pressure' | 'spend' | 'plan' | 'paused'; reason: string } | null;
+  /** `machine` marks the block of the turn ceiling, and names the computer ("Mac" or "computer"). */
+  dispatchBlock?: { kind: 'resources' | 'pressure' | 'spend' | 'plan' | 'paused'; reason: string; machine?: string } | null;
   /** A sleeping node is being woken for this card (a probe, never a card move): its name and the next probe instant (ISO). */
   nodeWaking?: { node: string; nextAt: string } | null;
   /** The cloud spend pace holds this card in the local queue: the sentence that says why. */
@@ -680,6 +681,7 @@ function machineBlockReason(
   // whatever is busy stops. Tone `waiting`, not `stalled`: nobody has to do
   // anything, unlike a full disk or a spend cap a person has to raise.
   if (block.kind === 'paused') return PROJECT_PAUSED_REASON;
+  if (block.machine) return { kind: 'resource_pressure', tone: 'waiting', key: 'board.queue.machineTurns', params: { machine: block.machine } };
   const kind: QueueReasonKind =
     block.kind === 'spend' ? 'spend_cap'
       : block.kind === 'pressure' ? 'resource_pressure'

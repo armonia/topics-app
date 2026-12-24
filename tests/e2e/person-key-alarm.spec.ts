@@ -10,6 +10,7 @@
  * The shell is faked by `helpers/fake-tauri-shell.ts`. @covers PERSONKEY-ALARM-01
  * @covers PERSON-GESTURE-01
  */
+import { createHash } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
 import { openTopic } from "./helpers";
@@ -187,4 +188,27 @@ test("closed while it prepares the key and opened again: the late answer starts 
   held.slice(before).forEach((go) => go());
   await expect(dialog).toHaveAttribute("data-step", "phone");
   expect(posts).toHaveLength(1);
+});
+
+// @covers PERSON-SIG-12
+test("the Mac reads the phone's request and approves that passkey", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  let ask: (() => void) | null = null;
+  await page.routeWebSocket(/\/ws(\?|$)/, (ws) => {
+    ws.connectToServer();
+    ask = () => ws.send(JSON.stringify({ type: "person-key:enroll-requested", fingerprint: "0123456789abcdef", kind: "passkey" }));
+  });
+  await macWithKey(page, { enrolled: true, fingerprint: createHash("sha256").update(Buffer.from(LOCAL_KEY, "base64")).digest("hex").slice(0, 16) });
+  const approved: unknown[] = [];
+  await page.route("**/api/person-passkey/approve", (route) => {
+    approved.push(route.request().postDataJSON());
+    return route.fulfill({ json: { approved: true } });
+  });
+  await start(page);
+  await expect.poll(() => ask !== null).toBe(true);
+  ask!();
+  await expect(page.getByTestId("person-key-approve-fingerprint")).toHaveText("0123 4567 89ab cdef");
+  await page.screenshot({ path: "test-results/visual-proof/person-passkey-approve-1440.png" });
+  await page.getByRole("alertdialog").getByRole("button").last().click();
+  await expect.poll(() => approved).toEqual([{ fingerprint: "0123456789abcdef" }]);
 });

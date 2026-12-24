@@ -675,7 +675,7 @@ jobs:
   # Process groups are a POSIX contract, so keep the focused real-process tests
   # on both supported CI operating systems instead of relying on Linux alone.
   #
-  # Skipped when nothing the four test files import has changed (a client-only
+  # Skipped when nothing the five test files import has changed (a client-only
   # or docs-only change). The board does not read this job by name.
   process-groups:
     # Every step keeps a 5 min ceiling (the job ran 0.7-1.3 min in 97 runs): a hung test fails fast.
@@ -752,6 +752,29 @@ jobs:
       - name: Card status process cleanup tests
         timeout-minutes: 5
         run: bun test server/routes/tasks.process-groups.test.ts --timeout 500000
+
+      # GitHub's machines carry Rust, our own runners do not (the queue runs there).
+      # Asked by running it: a cargo without a toolchain is as good as none.
+      - name: Look for cargo
+        id: cargo
+        timeout-minutes: 5
+        run: |
+          export PATH="$HOME/.cargo/bin:$PATH"
+          if cargo --version; then echo "found=true" >> "$GITHUB_OUTPUT"; else echo "found=false" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Install Rust where it is missing
+        if: ${{ steps.cargo.outputs.found != 'true' }}
+        timeout-minutes: 5
+        uses: dtolnay/rust-toolchain@stable
+
+      # The real cargo on both systems: the lock it takes is the system's own.
+      - name: Rust build folders tests
+        timeout-minutes: 5
+        env:
+          TOPICS_REQUIRE_CARGO_PROOF: "1"
+        run: |
+          export PATH="$HOME/.cargo/bin:$PATH"
+          bun test server/services/disk-space-rust.test.ts --timeout 500000
 
   # EVERY MEASUREMENT THAT IS NOT THE UNIT SUITE, STARTED WITH THE UNIT JOBS.
   #

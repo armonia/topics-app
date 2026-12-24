@@ -20,7 +20,8 @@ import type { AppContext, RouteHandler } from "../types";
 import { JobsError, type createJobsService } from "../schedule/jobs-service";
 import { readJsonObject } from "../lib/json-body";
 import { ConvertError, convertAgentJobToCard } from "../schedule/convert-agent-job";
-import { isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
+import { isPersonByInterface, isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
+import { currentPersonKey } from "../lib/person-key-store";
 
 export interface StartsControl {
   pauseStarts(): void;
@@ -53,8 +54,12 @@ export function createScheduledJobsRouter(
         if (method === "GET") return conditionalJson(req, { jobs: jobs.list({ projectId: url.searchParams.get("projectId") ?? undefined }), ...state() });
         if (method === "POST") {
           const input = await body(req);
-          // What runs by itself runs unseen: a job nobody verified is born off, and the person switches it on.
-          if (!(await isVerifiedPerson(req, ctx.db))) input.enabled = false;
+          // What runs by itself runs unseen. With a key registered the person asking for a running job is told to
+          // sign (the app and the PWA retry on `person_only`); any other job is born off and the person switches it on.
+          if (!(await isVerifiedPerson(req, ctx.db))) {
+            if (input.enabled !== false && isPersonByInterface(req, ctx.db) && (await currentPersonKey())) return json(personOnlyBody("creating a scheduled job that runs"), 403);
+            input.enabled = false;
+          }
           await checkModel(input);
           return json(jobs.create(input), 201);
         }
