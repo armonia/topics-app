@@ -16,6 +16,8 @@ use serde_json::{json, Value};
 use topics_server_core::rusqlite::Connection;
 
 pub use pairing::Pairing;
+/// The HTTP client of [`account`] and [`github`].
+pub use reqwest;
 
 /// One request, as the gate judged it.
 #[derive(Debug, Clone, Default)]
@@ -114,6 +116,37 @@ pub fn handle(db: &Connection, here: &Here, ask: &Ask) -> Option<Done> {
         return access::people(db, here, ask);
     }
     None
+}
+
+/// `decodeURIComponent`; `None` where JavaScript throws.
+pub fn decode(raw: &str) -> Option<String> {
+    crate::js::decode_uri_component(raw)
+}
+
+/// `url.searchParams.get(name)`.
+pub fn query_value(query: Option<&str>, name: &str) -> Option<String> {
+    crate::js::param(query, name)
+}
+
+/// `POST /api/test/orgs/:id/members` of `routes/e2e.ts`: the caller has checked
+/// that this is the test environment.
+pub fn test_member(db: &Connection, now_ms: i64, ask: &Ask) -> Done {
+    let org = ask.path.strip_prefix("/api/test/orgs/").and_then(|r| r.strip_suffix("/members")).and_then(decode);
+    let Some(org) = org else { return Done::error(500, "Internal Server Error") };
+    let name = cut(text(&ask.body, "name").unwrap_or(""), 80);
+    if name.is_empty() {
+        return Done::refuse(400, "name required");
+    }
+    let run = || -> topics_server_core::rusqlite::Result<Done> {
+        if !crate::db::exists(db, "SELECT 1 FROM orgs WHERE id = ? AND revoked_at IS NULL", [&org])? {
+            return Ok(Done::refuse(404, "unknown_org"));
+        }
+        let Ok(person) = short_uuid() else { return Ok(Done::error(500, "Internal Server Error")) };
+        db.execute("INSERT INTO people (id, display_name, created_at, origin, rev, updated_at) VALUES (?,?,?,'local',1,?)", topics_server_core::rusqlite::params![person, name, now_ms, now_ms])?;
+        db.execute("INSERT INTO org_members (org_id, person_id, role, joined_at, rev, updated_at) VALUES (?,?,'member',?,1,?)", topics_server_core::rusqlite::params![org, person, now_ms, now_ms])?;
+        Ok(Done::ok(json!({ "ok": true, "personId": person })))
+    };
+    run().unwrap_or_else(|_| Done::error(500, "Internal Server Error"))
 }
 
 /// `decodeURIComponent` of what follows `prefix`; the error is Bun's 500.
