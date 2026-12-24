@@ -718,6 +718,9 @@ export default defineConfig({
         // The provisional chat tab of a project window: the clip of the gesture
         // is filmed on the engine the desktop app ships in.
         "**/tab-anteprima.spec.ts",
+        // Every dialog: the focus, the sheet and the popover over the card, on the shell's engine.
+        "**/dialog-shell.spec.ts",
+        "**/dialog-guards.spec.ts",
         // The bell in groups, with the hub's items beside the waits of Topics.
         "**/bell-groups.spec.ts",
         // The Claude proxy's activity in the bell (the hub's Activity page), same reason as the bell.

@@ -36,7 +36,7 @@ import { modelCommandSuggestions } from '../Shared/ModelSelector/modelCommand';
 import { ContextRing } from '../Shared/ContextRing';
 import { useContextInspector } from '../../hooks/useContextInspector';
 import { useRealContext, formatTokens } from '../../hooks/useRealContext';
-import { POPOVER_PANEL, POPOVER_SHEET, Z_POPOVER, Z_POPOVER_SCRIM } from '@/lib/popoverStyles';
+import { menuWidthCss, menuWidthPx, POPOVER_PANEL, POPOVER_SHEET, Z_POPOVER, Z_POPOVER_SCRIM } from '@/lib/popoverStyles';
 import { useDismissable } from '@/hooks/useDismissable';
 import { useExitGhost } from '@/lib/exitGhost';
 import { useSheetDrag } from '@/hooks/useSheetDrag';
@@ -707,7 +707,7 @@ export function ChatInput({
       panel.style.height = `${Math.min(wanted, opensAbove ? above : below)}px`;
       panel.style.bottom = opensAbove ? `${frame.bottom - rect.top + 6}px` : 'auto';
       panel.style.top = opensAbove ? 'auto' : `${rect.bottom + 6 - frame.top}px`;
-      panel.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - 380 - 8)) - frame.left}px`;
+      panel.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - menuWidthPx('panel') - 8)) - frame.left}px`;
       panel.style.visibility = 'visible';
     };
     place();
@@ -1995,7 +1995,7 @@ export function ChatInput({
           style={{
             zIndex: Z_POPOVER,
             visibility: 'hidden',
-            width: 380,
+            width: menuWidthCss('panel'),
             height: 'min(60vh, 560px)',
           }}
         >
