@@ -13,7 +13,7 @@ use topics_server_core::js;
 use topics_server_core::rusqlite::{self, params, Connection, OptionalExtension};
 
 use super::jsx;
-use super::ports::Triage;
+use super::ports::{Git, Triage};
 
 pub const OWNED_TABLE: &str = "backlog_triage_runs";
 const BATCH_SIZE: usize = 10;
@@ -29,6 +29,32 @@ const NEEDS_EN: &str = "Needs a person: ";
 
 pub fn cheap_model(provider: &str) -> Option<&'static str> {
     (provider == "claude-code").then_some("claude-haiku-4-5")
+}
+
+/// The options of `makeTriageAsk`: only the first pass takes the cheap model.
+pub fn triage_options(provider: &str, tier: &str) -> Value {
+    let mut options = json!({ "timeoutMs": MODEL_TIMEOUT_MS, "isolated": true, "purpose": "backlog-triage" });
+    if let Some(model) = cheap_model(provider).filter(|_| tier == "triage") {
+        options["model"] = json!(model);
+    }
+    options
+}
+
+/// `defaultCommitOnMain`: is `sha` on the branch the board lands on?
+/// `landing_base` is `resolveLandingBase(.., "main")` of the worktree owner.
+pub fn commit_on_main(db: &Connection, git: &dyn Git, landing_base: &dyn Fn(&str, &str) -> Result<String, String>, board: &str, sha: &str) -> Result<bool, String> {
+    let path = db
+        .query_row("SELECT path FROM projects WHERE id = ?", [board], |r| r.get::<_, Option<String>>(0))
+        .optional()
+        .map_err(|e| e.to_string())?
+        .flatten()
+        .filter(|p| !p.is_empty());
+    let Some(path) = path else { return Ok(false) };
+    if !(7..=40).contains(&sha.len()) || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Ok(false);
+    }
+    let base = landing_base(&path, "main")?;
+    Ok(git.git(&path, &["merge-base", "--is-ancestor", sha, &base], &[])?.code == 0)
 }
 
 #[derive(Debug, Clone, Serialize)]

@@ -6,7 +6,7 @@ use std::time::Duration;
 use serde::Serialize;
 use topics_server_core::rusqlite::{self, Connection};
 
-use super::util::js_round;
+use super::util::{js_round, to_fixed2};
 
 pub const VACUUM_EVERY: Duration = Duration::from_secs(10 * 60);
 pub const VACUUM_STEP_PAGES: i64 = 512;
@@ -71,7 +71,7 @@ pub fn run_incremental_vacuum(
     log: impl Fn(&str),
 ) -> rusqlite::Result<VacuumOutcome> {
     if load > limits.max_load {
-        return Ok(VacuumOutcome::Skipped { reason: format!("load {load:.2} per core > {}", topics_server_core::js::number(limits.max_load)) });
+        return Ok(VacuumOutcome::Skipped { reason: format!("load {} per core > {}", to_fixed2(load), topics_server_core::js::number(limits.max_load)) });
     }
     let mode = pragma(db, "auto_vacuum")?;
     if mode != AUTO_VACUUM_INCREMENTAL {
