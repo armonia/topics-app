@@ -59,12 +59,7 @@ pub use crate::processes::swap_freeze::{SwapFreezeView, SwapFreezer};
 
 // ---- housekeeping ----
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct TrashResult(pub Value);
-
-pub fn move_to_trash(_path: &Path, _system: bool) -> Result<TrashResult, String> {
-    todo!()
-}
+pub use crate::housekeeping::trash::{move_to_trash, TrashResult};
 
 // ---- plan, views, panes ----
 
