@@ -254,19 +254,15 @@ async fn run(
         String::from_utf8_lossy(&bytes).into_owned()
     }
     let finished = async { tokio::join!(feed, drain(stdout), drain(stderr), child.wait()) };
-    tokio::pin!(finished);
-    let (timed_out, (_, stdout, stderr, status)) = tokio::select! {
-        done = &mut finished => (false, done),
-        () = tokio::time::sleep(timeout) => {
-            group.kill();
-            (true, finished.await)
-        }
+    let Ok((_, stdout, stderr, status)) = tokio::time::timeout(timeout, finished).await else {
+        group.kill();
+        // Off Unix there is no group: the child at least dies.
+        let _ = child.kill().await;
+        group.0 = None;
+        return Err(Error("Completion timed out".into()));
     };
     // Reaped: its pid may be someone else's now.
     group.0 = None;
-    if timed_out {
-        return Err(Error("Completion timed out".into()));
-    }
     let code = status.map_err(|e| Error(e.to_string()))?.code();
     if code != Some(0) {
         let code = code.map_or_else(|| "null".into(), |c| c.to_string());
