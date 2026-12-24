@@ -46,6 +46,12 @@ pub enum TranscriptImport {
     Refused { status: u16, error: String },
 }
 
+pub use crate::bridge_argv::{topics_mcp_bridge_launch, TOPICS_MCP_BRIDGE_FLAG};
 pub use crate::catalog::{is_tool_allowed_for_profile, tools_for_profile};
+pub use crate::gateway::{gateway_server_spec, GatewayHttp, McpGateway};
 pub use crate::http::{read_daemon_token, ToolError};
+pub use crate::listening::{parse_lsof, parse_ss, ports_in_use, ListeningPorts};
+pub use crate::port_owner::{check_port_ownership, format_port_warning, RealPortOwnerDeps};
 pub use crate::server::{node_platform, parse_args, run_stdio, Bridge, Emit, Progress, Timings};
+pub use crate::squatter::{probe_port, verdict_message, RealProbeDeps};
+pub use crate::transcript::{parse_claude_transcript, parse_transcript_delta, read_transcript};

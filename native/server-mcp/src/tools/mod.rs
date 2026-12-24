@@ -12,3 +12,8 @@ mod schedule;
 mod view;
 pub mod login;
 pub mod task_lines;
+
+/// A random id, as `crypto.randomUUID` writes it.
+pub(crate) fn uuid() -> crate::http::Tool {
+    prompt::uuid_v4()
+}

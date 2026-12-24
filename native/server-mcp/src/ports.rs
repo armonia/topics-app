@@ -89,3 +89,12 @@ pub trait Ports: Send + Sync {
     /// `parseCodexRollout` (slice `providers`).
     fn parse_codex_rollout(&self, text: &str) -> Vec<Value>;
 }
+
+/// What the two HTTP routes of this slice need beyond [`Ports`].
+#[async_trait]
+pub trait RoutePorts: Send + Sync {
+    /// `agentAuthOk`: the daemon token the gateway asks for.
+    fn agent_auth_ok(&self, headers: &axum::http::HeaderMap) -> bool;
+    /// `saveLocalMessages`: `messages` has one writer, and it is not this crate.
+    async fn save_local_messages(&self, session_key: &str, messages: Vec<Value>) -> Result<(), String>;
+}
