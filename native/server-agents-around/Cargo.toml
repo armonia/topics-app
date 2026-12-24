@@ -10,6 +10,9 @@ description = "Sub-agents, provider blocks, deferred commands, live terminals an
 base64 = "0.22"
 indexmap = "2"
 md-5 = "0.10"
+fancy-regex = "0.14"
+getrandom = "0.3"
+hmac = "0.12"
 regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
 ryu-js = "1"
 topics-native = { path = "..", default-features = false }
@@ -26,6 +29,8 @@ serde_json = { version = "1", features = ["preserve_order"] }
 tokio = { version = "1", features = ["rt", "net", "io-util", "time", "sync", "macros"] }
 # The VT parser; the grid it drives is in terminals/terminal_screen.rs.
 vte = "0.15"
+ureq = "3"
+url = "2"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
