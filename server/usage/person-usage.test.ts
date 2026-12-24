@@ -165,6 +165,12 @@ describe("(c) person-usage", () => {
     const total = [...pointsPerHour(lines, H0, H0 + HOUR_MS).values()].reduce((a, b) => a + b, 0);
     expect(total).toBe(0);
   });
+  test("a single false zero (55 -> 0 -> 56) does not charge the week again", () => {
+    const t = (ms: number) => ms / 1000;
+    const lines = [55, 0, 56, 57].map((v, i) => ({ t: t(H0 + i * 60_000), s: { "claude|a|7d": v } }));
+    const total = [...pointsPerHour(lines, H0 - 1, H0 + HOUR_MS).values()].reduce((a, b) => a + b, 0);
+    expect(total).toBe(2);
+  });
   test("un reset vero 100 -> 2 conta 2", () => {
     const t = (ms: number) => ms / 1000;
     const points = pointsPerHour([
