@@ -285,7 +285,7 @@ pub(super) async fn run_command(
             },
             _ = sleep_until(deadline) => {
                 deadline = None;
-                tree.stop();
+                tree.stop(deps.processes.as_ref());
                 let note = owner.kill_note.map(|note| format!("\n{note}")).unwrap_or_default();
                 collected.append(&format!("\n[comando ucciso dopo {timeout_ms}ms]{note}")); // allow-italian: text the model reads
                 finish_at = Some(Instant::now() + GRACE_AFTER_KILL);
@@ -293,7 +293,7 @@ pub(super) async fn run_command(
             _ = aborted(signal), if !cancelled => {
                 cancelled = true;
                 deadline = None;
-                tree.stop();
+                tree.stop(deps.processes.as_ref());
                 collected.append(&format!("\n{CANCELLED}"));
                 finish_at = Some(Instant::now() + GRACE_AFTER_KILL);
             },
