@@ -494,14 +494,6 @@ pub fn start(app: &Arc<App>) {
     }
 }
 
-/// `sessionHasBackgroundWork`, for the neighbours. `None`: no engine is built
-/// yet (providers start after this area), so nobody can say.
-#[allow(dead_code)] // for the attention wire
-pub(crate) fn session_has_background_work(app: &App, session_key: &str) -> Option<bool> {
-    let engine = app.services.find::<ClaudeCodeEngine>()?.get()?;
-    Some(engine.has_background_work(session_key))
-}
-
 // ---------------------------------------------------------------- routes
 
 struct ScriptFiles;
