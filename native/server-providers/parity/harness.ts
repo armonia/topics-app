@@ -2,7 +2,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { createInterface } from "node:readline";
 
 export const DRIVER = process.env.TOPICS_PROVIDERS_DRIVER
   ?? join(import.meta.dir, "../target/release", process.platform === "win32" ? "driver.exe" : "driver");
@@ -13,7 +12,13 @@ export function startDriver(env: Record<string, string | undefined> = process.en
   if (!existsSync(DRIVER)) throw new Error(`no driver at ${DRIVER}: cargo build --release --manifest-path native/server-providers/Cargo.toml`);
   const child: ChildProcess = spawn(DRIVER, [], { env: env as NodeJS.ProcessEnv, stdio: ["pipe", "pipe", "inherit"] });
   const waiting: Array<(line: string) => void> = [];
-  createInterface({ input: child.stdout! }).on("line", (line) => waiting.shift()?.(line));
+  // Split on "\n" only: `readline` also splits on U+2028, which a JSON string may carry raw.
+  let pending = "";
+  child.stdout!.setEncoding("utf8").on("data", (chunk: string) => {
+    const lines = (pending + chunk).split("\n");
+    pending = lines.pop()!;
+    for (const line of lines) waiting.shift()?.(line);
+  });
   return {
     ask: (op: string, input: unknown = null) => new Promise<Answer>((done) => {
       waiting.push((line) => done(JSON.parse(line) as Answer));
