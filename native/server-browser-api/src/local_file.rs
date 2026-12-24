@@ -84,7 +84,11 @@ pub fn resolve_agent_nav_url(url: &str, tool: &str, relative: bool, files: Optio
     }
     if let Some(path) = local_path_of(&url) {
         let Some(files) = files else { return Err(format!("{tool}: local files can't be served: this server has no media allowlist wired")) };
-        let allowed = if files.is_path_allowed(&path) { Some(path.clone()) } else { files.resolve_project_path(&path) };
+        let allowed = if files.is_path_allowed(&path) {
+            Some(path.clone())
+        } else {
+            files.resolve_project_path(&path).map_err(|e| format!("{tool}: {e}"))?
+        };
         let Some(allowed) = allowed else {
             return Err(format!(
                 "{tool}: \"{path}\" is outside the paths this server may serve. Local files are shown over http (/api/media), never as file://. Copy it under ~/.topics/media (an allowed media folder) and open it from there, or open the project it belongs to."
