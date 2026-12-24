@@ -10,7 +10,7 @@ description = "The files the whole Topics server shares: data folders, safe writ
 uuid = { version = "1", features = ["v4"] }
 icu_collator = "2"
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+serde_json = { version = "1", features = ["preserve_order"] }
 topics-server-core = { path = "../server-core" }
 topics-server-files = { path = "../server-files" }
 # The access gate: headers as Bun presents them, principal types, session cookie.

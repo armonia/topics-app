@@ -1,6 +1,7 @@
 //! [`PermissionPorts`] on the bridges of the chat and shared crates. Port
 //! methods are synchronous: each one that reaches the database blocks in place.
 
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -14,7 +15,14 @@ use topics_server_chat::resume::shared_permission_decision as decisions;
 use topics_server_chat::checks::session_free_mode;
 use topics_server_chat::ports::{ActingPerson, FreeModeHost};
 use topics_server_chat::turn::message_author;
-use topics_server_chat_api::ports::{CardComment, ChatRows, PermissionPaint, PermissionPorts, RequestInfo, RoutedAsk, WaitError};
+use topics_server_chat_api::ports::{CardComment, ChatRows, PermissionPaint, PermissionPorts, RequestInfo, Reviewed, RoutedAsk, SessionPolicy, WaitError};
+use topics_server_fleet::api::commands::confine_command_cwd;
+use topics_server_native_agent::guard::review;
+use topics_server_native_agent::host::facts;
+use topics_server_providers::registry::Registry;
+use topics_server_providers::{ChatMessage, ChatRole, CompletionOptions};
+use topics_server_shared::server::permission_policy::{self, Policy};
+use topics_server_system_around::integrations::backlog_triage;
 use topics_server_chat_around::ask_answer_routing::{self, AskRow};
 use topics_server_chat_around::ports::{ColumnCodec, RowCodec};
 use topics_server_chat_around::tool_grants;
@@ -174,6 +182,71 @@ impl ChatRows for Ports {
     }
 }
 
+/// The project of the folder a chat is bound to.
+fn project_of_session(db: &Connection, session_key: &str) -> Option<String> {
+    let path: Option<String> = db.query_row("SELECT project_path FROM topics WHERE session_key = ? LIMIT 1", [session_key], |r| r.get(0)).optional().ok()??;
+    permission_policy::project_for_path(db, path.as_deref()).map(|p| p.id)
+}
+
+impl Ports {
+    /// The request as the reviewer judges it: where the CLI actually runs (a
+    /// card's worktree sits outside the project folder), and the server's checkout.
+    fn review_request(&self, session_key: &str, tool_name: &str, input: &Value) -> review::ReviewRequest {
+        let (cwd, rules, on_card) = self.read(|db| {
+            let found: Option<(Option<String>, Option<String>)> = db
+                .query_row(
+                    "SELECT w.abs_path, t.project_path FROM topics t LEFT JOIN worktrees w ON w.id = t.worktree_id AND w.status = 'ready' WHERE t.session_key = ? LIMIT 1",
+                    [session_key],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()
+                .unwrap_or_default();
+            let (worktree, project) = found.unwrap_or_default();
+            let rules = permission_policy::rules_for_path(db, project.as_deref());
+            (worktree.or(project).filter(|p| !p.is_empty()), rules, permission_policy::is_card_session(db, session_key))
+        });
+        // `run_command` names its own folder, and starts there: the rules read that one.
+        let runs = cwd.as_deref().filter(|_| tool_name == review::RUN_COMMAND_TOOL).map(|agent| {
+            let folder = confine_command_cwd(Path::new(agent), None);
+            (confine_command_cwd(Path::new(agent), input.get("cwd")), folder)
+        });
+        let (cwd, new_shell_in) = match runs {
+            Some((run, folder)) => {
+                let shell = if run.is_some() && run == folder { review::NewShellIn::AgentFolder } else { review::NewShellIn::Elsewhere };
+                (run.map(|p| p.to_string_lossy().into_owned()).or(cwd), Some(shell))
+            }
+            None => (cwd, None),
+        };
+        let production_root = block_in_place(|| facts::production_root(&self.app.root));
+        review::ReviewRequest { tool_name: tool_name.to_string(), input: input.clone(), cwd, project_rules: Some(rules), production_root, on_card, new_shell_in }
+    }
+
+    /// `makeReviewerAsk`: the cheap model first, then the provider's default.
+    async fn ask_reviewer(&self, prompt: String) -> Result<String, String> {
+        let registry = self.app.services.find::<Registry>().ok_or("no model connected")?;
+        let provider = registry.get(None).map_err(|e| e.to_string())?;
+        if !provider.connected() {
+            return Err("no model connected".into());
+        }
+        let cheap = backlog_triage::cheap_model(provider.name()).map(str::to_string);
+        let mut models = vec![None];
+        if cheap.is_some() {
+            models.insert(0, cheap);
+        }
+        let mut failed = String::from("model failed");
+        for model in models {
+            let message = ChatMessage { role: ChatRole::User, content: prompt.clone() };
+            let options = CompletionOptions { model, timeout_ms: Some(20_000), isolated: Some(true), purpose: Some("permission-reviewer".into()), ..Default::default() };
+            match provider.complete(vec![message], options).await {
+                Ok(answer) if answer.error.is_none() && !answer.content.trim_start().starts_with("Error:") => return Ok(answer.content),
+                Ok(answer) => failed = answer.error.unwrap_or(failed),
+                Err(error) => failed = error.to_string(),
+            }
+        }
+        Err(failed)
+    }
+}
+
 impl PermissionPorts for Ports {
     fn spawned_child_of(&self, session_key: &str) -> bool {
         self.read(|db| subagent_tool_policy::spawned_child_of(db, session_key).is_some())
@@ -192,6 +265,49 @@ impl PermissionPorts for Ports {
 
     fn session_is_free(&self, autonomy_level: Option<&str>) -> bool {
         session_free_mode::session_is_free(autonomy_level, &FreeMode(self))
+    }
+
+    fn permission_policy(&self, session_key: &str) -> Option<SessionPolicy> {
+        let topic = self.topic_by_session_key(session_key);
+        let pinned = topic.as_ref().and_then(|t| column(t, "permissionPolicy"));
+        let policy = self.read(|db| {
+            let row: Option<(Option<String>, Option<String>)> = db
+                .query_row("SELECT permission_policy, project_path FROM topics WHERE session_key = ? LIMIT 1", [session_key], |r| Ok((r.get(0)?, r.get(1)?)))
+                .optional()
+                .unwrap_or_default();
+            row.map(|(stored, path)| permission_policy::effective_policy(db, pinned.as_deref().or(stored.as_deref()), path.as_deref()))
+        })?;
+        // The effective policy decides, not a leftover legacy level.
+        Some(SessionPolicy { reviewing: policy == Policy::Review, free: policy == Policy::Yolo })
+    }
+
+    fn fixed_refusal(&self, session_key: &str, tool_name: &str, input: &Value, free: bool, reviewed: bool) -> Option<String> {
+        if !review::is_shell_tool(tool_name) {
+            return None;
+        }
+        let request = self.review_request(session_key, tool_name, input);
+        block_in_place(|| review::fixed_refusal(&request, review::Chat { free, reviewed }))
+    }
+
+    async fn review_permission(&self, session_key: &str, tool_name: &str, input: &Value) -> Reviewed {
+        let request = self.review_request(session_key, tool_name, input);
+        let verdict = review::review_permission(&request, |prompt| self.ask_reviewer(prompt)).await;
+        match verdict.verdict {
+            review::Verdict::Allow => Reviewed::Allow,
+            review::Verdict::Deny => Reviewed::Deny(verdict.reason),
+            review::Verdict::Flag => Reviewed::Flag(verdict.reason),
+        }
+    }
+
+    fn is_card_session(&self, session_key: &str) -> bool {
+        self.read(|db| permission_policy::is_card_session(db, session_key))
+    }
+
+    fn add_project_tool_grant(&self, session_key: &str, pattern: &str) -> bool {
+        let (session, pattern) = (session_key.to_string(), pattern.to_string());
+        self.write(move |db| {
+            project_of_session(db, &session).is_some_and(|project| tool_grants::add_project_tool_grant(db, &project, &pattern, Some(&session), now_ms()))
+        })
     }
 
     async fn is_verified_person(&self, request: &RequestInfo) -> bool {
@@ -305,8 +421,11 @@ impl PermissionPorts for Ports {
         self.permissions()?.take_buffered(session_key, tool_use_id, now_ms())
     }
 
-    fn grant_allows(&self, tool_name: &str) -> bool {
-        self.read(|db| tool_grants::decide_grant_for_tool(db, tool_name) == "allow")
+    fn grant_allows(&self, session_key: &str, tool_name: &str) -> bool {
+        self.read(|db| {
+            let project = project_of_session(db, session_key);
+            tool_grants::decide_grant_in_project(db, tool_name, project.as_deref()) == "allow"
+        })
     }
 
     fn begin_permission(&self, session_key: &str, tool_use_id: &str, label: &str) -> bool {

@@ -24,11 +24,14 @@ pub struct FreeModeChange {
 pub fn switch_session_to_free(host: &dyn FreeModeHost, session_key: &str, now_iso: &str) -> Result<Option<FreeModeChange>, String> {
     let Some(mut topic) = host.topic_by_session_key(session_key) else { return Ok(None) };
     let previous = text(&topic, "autonomyLevel").map(str::to_string);
-    if previous.as_deref() == Some(FREE_AUTONOMY_LEVEL) {
+    if previous.as_deref() == Some(FREE_AUTONOMY_LEVEL) && text(&topic, "permissionPolicy") == Some(FREE_AUTONOMY_LEVEL) {
         return Ok(Some(FreeModeChange { topic, previous, changed: false }));
     }
     let Some(object) = topic.as_object_mut() else { return Ok(None) };
     object.insert("autonomyLevel".into(), FREE_AUTONOMY_LEVEL.into());
+    // The permission policy sits above the level: without this a topic that
+    // follows «Approva per me» would keep meeting the reviewer once freed.
+    object.insert("permissionPolicy".into(), FREE_AUTONOMY_LEVEL.into());
     object.insert("updatedAt".into(), now_iso.into());
     host.save_topic(&topic)?;
     host.broadcast(serde_json::json!({ "type": "topic:updated", "topic": topic }));

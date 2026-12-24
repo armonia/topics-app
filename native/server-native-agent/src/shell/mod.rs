@@ -8,8 +8,8 @@
 //! `LICENSE.unbash` next to this file.
 //!
 //! Strings are UTF-16 code units, so every offset matches JavaScript's.
-//! Not ported: the printer, the parts of unquoted heredoc bodies (no guard reads
-//! them), `shebang`.
+//! Not ported: the printer, `shebang`. Of an unquoted heredoc body only the
+//! expansions are read (`Redirect::body_expansions`).
 
 mod ansi_c;
 mod arith;
@@ -73,7 +73,7 @@ pub(crate) fn blow() {
     BLOWN.with(|b| b.set(true));
 }
 
-pub(crate) fn charge(units: usize) {
+pub fn charge(units: usize) {
     WORK.with(|w| {
         w.set(w.get().saturating_add(units as u64 + 1));
         if w.get() > MAX_WORK {
