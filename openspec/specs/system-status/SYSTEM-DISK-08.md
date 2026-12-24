@@ -25,6 +25,9 @@ Le cache da cui i programmi girano (npx, bun, uv, pnpm) SHALL essere solo mostra
 può viverci senza lasciare segni. Un programma avviato con npm o Go da più di un'ora NON SHALL
 contare come installazione in corso.
 
+Uno strumento installato SHALL restare in elenco anche con la cache vuota o assente, con peso zero e
+il suo interruttore. SHALL uscire dall'elenco solo se non è installato.
+
 Uno strumento installato che non risponde SHALL restare in elenco come non misurato ed essere
 richiesto dopo un'ora. Non SHALL valere come non installato.
 
@@ -35,6 +38,10 @@ manca. Un disco pieno NON SHALL impedire di liberare.
 #### Scenario: prima installazione
 - **GIVEN** nessuna scelta salvata
 - **THEN** nessun comando di pulizia SHALL partire, per quanto a lungo il server giri
+
+#### Scenario: accendi, libera, spegni
+- **GIVEN** una voce accesa e appena liberata, la cui cartella non esiste più
+- **THEN** SHALL restare in elenco con zero, accesa, e SHALL potersi spegnere
 
 #### Scenario: un agente prova ad accendere o a liberare
 - **GIVEN** una richiesta col token di un agente, anche vestita da interfaccia

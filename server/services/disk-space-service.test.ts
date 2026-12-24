@@ -63,7 +63,22 @@ describe("where a cache is", () => {
   });
 
   test("on a machine with no tool there is nothing to locate", async () => {
-    for (const e of spaceEntries(folders(), noTool)) expect({ id: e.id, found: await e.locate() }).toEqual({ id: e.id, found: "absent" });
+    for (const e of spaceEntries(folders(), noTool)) expect({ id: e.id, found: await e.locate() }).toEqual({ id: e.id, found: e.kind === "topics" ? "empty" : "absent" });
+  });
+
+  test("a tool that is installed stays with zero when it has no cache, whichever it is", async () => {
+    const run: RunTool = async (argv) => ({ outcome: "ok", stdout: argv[0] === "deno" ? JSON.stringify({ denoDir: join(root, "none") }) : join(root, "none") });
+    const space = service(spaceEntries(folders(), run));
+    await space.measureAll();
+    const all = spaceEntries(folders(), run).map((e) => e.id);
+    expect(space.state().entries.map((e) => [e.id, e.bytes])).toEqual(all.map((id) => [id, 0]));
+  });
+
+  test("a folder that is there and cannot be a cache is not measured, never zero", async () => {
+    const run: RunTool = async (argv) => (argv[0] === "uv" ? { outcome: "ok", stdout: home } : { outcome: "missing", stdout: "" });
+    const space = service(spaceEntries(folders(), run));
+    await space.measureAll();
+    expect(space.state().entries.find((e) => e.id === "uv")).toMatchObject({ bytes: null });
   });
 });
 
