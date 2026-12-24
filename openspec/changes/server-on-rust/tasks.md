@@ -84,11 +84,16 @@ e 370 di test; circa un'ora e mezza di una sessione di agente, più circa un'ora
 (rientro di tutte le porte a Bun e i suoi test).
 
 ### S2. Cancello di accesso
-- [ ] Host, Origin, identità, ospite, schermo e nodo decisi in Rust; `devices`
-      resta scritta solo da Bun.
-- [ ] Nuovi casi per ogni ruolo (proprietario, ospite, nodo, schermo) sul token
-      appaiato e sulla revoca a socket aperto.
-- [ ] Tabella di verità del cancello eseguita identica sui due.
+- [x] Host, Origin, identità, ospite, schermo e nodo decisi in Rust
+      (`native/gate` dietro `server-rs/src/gate.rs`, spento di default:
+      impostazione `rustGateEnabled`); `devices` resta scritta solo da Bun.
+- [x] Nuovi casi per ogni ruolo (proprietario, ospite, nodo, schermo) sul token
+      appaiato e sulla revoca a socket aperto (`tests/contract/roles.test.ts`).
+- [x] Tabella di verità del cancello eseguita identica sui due
+      (`tests/gate-table`; `scripts/rust-port/gate-diff.ts` confronta richieste
+      casuali).
+- [ ] Carico (`load.ts`) sui due, con i numeri. In un contenitore Linux il
+      turno di chat di `load.ts` finisce in `provider-error` già con il solo Bun.
 
 ### S3. File e git
 - [ ] 56 rotte su 56 a contratto, compresi percorsi fuori progetto, symlink e
