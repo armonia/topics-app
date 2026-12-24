@@ -23,7 +23,7 @@ topics-server-claude-code = { path = "../server-claude-code" }
 topics-server-context = { path = "../server-context" }
 topics-server-core = { path = "../server-core" }
 topics-server-db = { path = "../server-db" }
-topics-server-dispatcher = { path = "../server-dispatcher" }
+topics-server-dispatcher = { path = "../server-dispatcher", default-features = false }
 topics-server-files = { path = "../server-files" }
 topics-server-fleet = { path = "../server-fleet" }
 topics-server-free-router = { path = "../server-free-router" }
