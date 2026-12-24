@@ -1,0 +1,13 @@
+[package]
+name = "topics-server-landing"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT"
+description = "Merging a delivery into main: queue, merge queue, verdicts and protections."
+
+[dependencies]
+regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+topics-server-core = { path = "../server-core" }
