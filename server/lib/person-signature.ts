@@ -24,7 +24,7 @@ import { topicsHome } from "../services/daemon-state";
 import { isInternalRequest } from "./abort-cause";
 import { codeChannelConfigured, consumePersonKeyCode } from "./person-key-code";
 import { announceEnrollRequest, consumePersonKeyApproval, mayAnnounceEnrollRequest } from "./person-key-approval";
-import { currentPersonKey, keyFingerprint, observePersonKey, personKeyStore, rootAnchorPath, toPublicKey } from "./person-key-store";
+import { RootFileNotWritten, currentPersonKey, keyFingerprint, observePersonKey, personKeyStore, rootAnchorPath, toPublicKey } from "./person-key-store";
 import { PASSKEY_HEADER, passkeyAssertionIsValid, readPasskeys } from "./person-passkey";
 import { leggiRelayUrl } from "../services/relay-config";
 import { resolveRequestSigner } from "./request-signer";
@@ -230,7 +230,12 @@ export async function enrollPersonKey(home: string, publicKey: unknown, replaceS
   }
   // The root anchor writes only if the person confirms the administrator prompt: an agent cannot.
   // A refused prompt with nobody to ask answers 409: the app stops instead of asking again, one prompt per gesture.
-  try { await personKeyStore(home).write(next, !!current); } catch { return { ok: false, status: anchored && !promptAlone ? 403 : 409, error: anchored ? "the key was not installed: it needs the person at the administrator prompt" : "a key was registered a moment ago: retry" }; }
+  try { await personKeyStore(home).write(next, !!current); } catch (error) {
+    const why = !anchored ? "a key was registered a moment ago: retry"
+      : error instanceof RootFileNotWritten ? error.message
+      : "the key was not installed: it needs the person at the administrator prompt";
+    return { ok: false, status: anchored && !promptAlone ? 403 : 409, error: why };
+  }
   observePersonKey(next);
   return { ok: true, replaced: !!current };
 }

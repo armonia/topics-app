@@ -316,7 +316,7 @@ const IT: Dict = {
   'personKey.phone_expired.title': 'Il telefono non ha risposto',
   'personKey.phone_expired.body': 'La chiave non è registrata. Apri Topics sull\'iPhone e riprova.',
   'personKey.failed.title': 'La chiave non è stata registrata',
-  'personKey.failed.body': 'Riprova. Se succede ancora, chiudi e riapri Topics.',
+  'personKey.failed.body': 'Sul Mac non è cambiato niente. Riprova e conferma con la password. Se succede ancora, chiudi e riapri Topics.',
   'personKey.code.title': 'Serve un codice',
   'personKey.code.body': 'Te lo mando sul tuo canale verificato. Scrivilo qui per registrare la chiave.',
   'personKey.code.label': 'Codice a 6 cifre',

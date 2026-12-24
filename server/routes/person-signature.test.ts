@@ -23,7 +23,7 @@ import { internalRequest } from "../lib/abort-cause";
 import { hashToken } from "../lib/device-auth";
 import { enrollPersonKey, isVerifiedPerson } from "../lib/person-signature";
 import { resetPersonKeyCodeForTests } from "../lib/person-key-code";
-import { adminPromptText, keyFingerprint, onPersonKeyChange, setRootAnchorForTests, setRootInstallerForTests, trustFileOwnerForTests } from "../lib/person-key-store";
+import { adminPromptInstaller, adminPromptText, keyFingerprint, onPersonKeyChange, setRootAnchorForTests, setRootInstallerForTests, trustFileOwnerForTests } from "../lib/person-key-store";
 import { approvePersonKey, resetPersonKeyApprovalForTests } from "../lib/person-key-approval";
 import { clearTestKey, enrollTestKey, INTERFACE_MARK, newKey, newSecureEnclaveKey, personRequest, replaceProof, signatureHeader, type SignOptions } from "../lib/person-signature-test-support";
 import { topicsHome } from "../services/daemon-state";
@@ -422,6 +422,15 @@ describe("PERSON-SIG-11: the public key is anchored in a file only root can writ
     expect(prompts).toBe(0);
   });
 
+  test("a prompt that ends without the file is never «done»: the answer says nothing was written", async () => {
+    personConfirmsPrompt();
+    setRootInstallerForTests(async () => {}); // confirmed, then cut before the rename
+    const res = await call("/api/person-key", INTERFACE_MARK, { publicKey: newSecureEnclaveKey().raw });
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { error: string }).error).toContain("was not written");
+    expect(existsSync(anchor)).toBe(false);
+  });
+
   test("with no passkey nobody could approve: the first key goes to the administrator prompt, refused is 409", async () => {
     const mine = newSecureEnclaveKey();
     expect((await call("/api/person-key", INTERFACE_MARK, { publicKey: mine.raw })).status).toBe(409);
@@ -617,4 +626,22 @@ describe("PERSON-SIG-12: the phone signs with a passkey kept in a root-owned fil
       expect(await at(assertion("/x"))).toBe(true);
     });
   });
+});
+
+test("the administrator prompt has no time limit, clears what a cut attempt left, and is opened once at a time", async () => {
+  const spawned: Array<{ cmd: string[]; timeout?: number }> = [];
+  let answer = (_code: number) => {};
+  const install = adminPromptInstaller((options) => {
+    spawned.push(options);
+    return { exited: new Promise<number>((resolve) => { answer = resolve; }) };
+  }, "darwin");
+  const first = install("/tmp/anchor/person-key.pub", "abc=");
+  await expect(install("/tmp/anchor/person-key.pub", "abc=")).rejects.toThrow("already open");
+  answer(0);
+  await first;
+  expect(spawned).toHaveLength(1);
+  expect(spawned[0]!.timeout).toBeUndefined();
+  const script = spawned[0]!.cmd.at(-1)!;
+  expect(script.indexOf("rm -f")).toBeGreaterThan(-1);
+  expect(script.indexOf("rm -f")).toBeLessThan(script.indexOf("printf"));
 });
