@@ -2,7 +2,7 @@ import type { AppContext, RouteHandler, Topic } from "../types";
 import type { AIProvider } from "../providers";
 import { isGlobalOrchestratorTopic } from "../services/global-orchestrator-session";
 import { chatNamePrompt, isLongTalk, readChatName } from "../services/chat-name";
-import { chatNameDue } from "../../shared/chat-name";
+import { chatNameDue, nextNameRounds } from "../../shared/chat-name";
 
 export interface AutoNameDeps {
   resolveProvider: (topic?: Topic | null) => AIProvider;
@@ -28,22 +28,23 @@ export function createAutoNameRouter(ctx: AppContext, deps: AutoNameDeps): Route
 
   async function nameChat(topic: Topic, messages: { role: string; content: string }[]): Promise<void> {
     const round = topic.nameRounds ?? 0;
+    let name: string | null = null;
     try {
       const prompt = chatNamePrompt(messages, round > 0 ? topic.name : undefined);
       const result = await resolveProvider(topic).complete([{ role: "user", content: prompt }], { purpose: "chat-name" });
-      const name = readChatName(result.content || "");
-      // The first round without a name is asked again another time; the second is the last look, whatever it says.
-      if (!name && round === 0) { console.log("[AutoName] no usable name:", (result.content || "").slice(0, 100)); return; }
+      name = readChatName(result.content || "");
+      if (!name && round <= 0) console.log("[AutoName] no usable name:", (result.content || "").slice(0, 100));
+    } catch (err) { console.warn("[AutoName] AI call failed:", err); }
+    try {
       // Read again right before writing: in the seconds of the call the person
       // may have named it, and their name wins.
       const fresh = getTopicById(topic.id);
       if (!fresh || fresh.nameSource !== "auto" || (fresh.nameRounds ?? 0) !== round) return;
-      // Named from the whole of a long talk, there is no second look to take.
-      fresh.nameRounds = isLongTalk(messages) ? 2 : round + 1;
+      fresh.nameRounds = nextNameRounds(round, name !== null, isLongTalk(messages));
       if (name) { fresh.name = name; fresh.slug = slugify(name); }
       saveSingleTopic(fresh);
       broadcastToAll({ type: "topic:updated", topic: fresh });
-    } catch (err) { console.warn("[AutoName] AI call failed:", err); }
+    } catch (err) { console.warn("[AutoName] could not save the name:", err); }
   }
 
   return async function autoNameRouter(_req: Request, _url: URL, pathname: string, method: string): Promise<Response | null> {

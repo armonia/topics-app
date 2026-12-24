@@ -19,18 +19,30 @@ describe("chatNameDue", () => {
     expect(chatNameDue({ nameSource: "auto", nameRounds: 1 }, long)).toBe(true);
     expect(chatNameDue({ nameSource: "auto", nameRounds: 2 }, long)).toBe(false);
   });
+  test("a first try that gave no name leaves one more", () => {
+    expect(chatNameDue({ nameSource: "auto", nameRounds: -1 }, [say("user"), say("assistant")])).toBe(true);
+  });
 });
 
 describe("readChatName", () => {
   test("a name comes out clean", () => {
-    expect(readChatName("🚀 Rimborsi clienti di dicembre.")).toBe("Rimborsi clienti di dicembre");
-    expect(readChatName('Title: "Fix the login page"')).toBe("Fix the login page");
+    expect(readChatName("<chat-name>🚀 Rimborsi clienti di dicembre.</chat-name>")).toBe("Rimborsi clienti di dicembre");
+    expect(readChatName('Here it is:\n<chat-name>\nTitle: "Fix the login page"\n</chat-name>\nAnything else?')).toBe("Fix the login page");
   });
   test("what is not a name is refused", () => {
-    expect(readChatName("SAME")).toBeNull();
+    expect(readChatName("<chat-name>SAME</chat-name>")).toBeNull();
     expect(readChatName("")).toBeNull();
-    expect(readChatName("Error: CLI exited with code 1")).toBeNull();
-    expect(readChatName("Ecco una proposta di nome che spiega molto bene tutto il contenuto della chat")).toBeNull();
+    expect(readChatName("<chat-name></chat-name>")).toBeNull();
+    expect(readChatName("<chat-name>Error: CLI exited with code 1</chat-name>")).toBeNull();
+    expect(readChatName("<chat-name>Ecco una proposta di nome che spiega molto bene tutto il contenuto della chat</chat-name>")).toBeNull();
+  });
+  test("without both signs there is no name, however short and clean the text is", () => {
+    for (const said of ["service error HTTP 500", "Rimborsi clienti di dicembre", "SAME", "<chat-name>Rimborsi clienti", "Rimborsi clienti</chat-name>"]) expect(readChatName(said)).toBeNull();
+  });
+  test("an error that quotes the request back is not a name either", () => {
+    const asked = [say("user", "Correggi la fattura"), say("assistant", "Fatto")];
+    expect(readChatName(`Bad request: ${chatNamePrompt(asked)}`)).toBeNull();
+    expect(readChatName(`Bad request: ${chatNamePrompt(asked, "Fattura da correggere")}`)).toBeNull();
   });
 });
 
