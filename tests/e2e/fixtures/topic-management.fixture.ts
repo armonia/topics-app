@@ -53,6 +53,11 @@ export class TopicManagementPage {
     await menu.getByRole("menuitem", { name }).click();
   }
 
+  /** The question asked before archiving a chat. */
+  get archiveDialog() {
+    return this.page.getByRole("dialog", { name: "Archiviare il topic?" });
+  }
+
   /** Get the new topic dialog */
   get newTopicDialog() {
     return this.page.getByRole("dialog");
