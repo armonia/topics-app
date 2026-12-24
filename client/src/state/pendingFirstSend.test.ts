@@ -30,6 +30,12 @@ test('refused: the text is under the key the field is drawn from, before anyone 
   expect(m.has('first-send:draft:2')).toBe(false);
   expect(isDraftPaneEmpty('draft:2')).toBe(false);
 });
+test('something else written meanwhile: the two texts together, the first one first', () => {
+  savePendingFirstSend('draft:4', 'ciao');
+  m.set(draftTextKey('draft:4'), 'e poi');
+  returnFirstSend('draft:4', 'ciao');
+  expect(m.get(draftTextKey('draft:4'))).toBe('ciao\n\ne poi');
+});
 test('left by a restart, it is given back once', () => {
   m.set('first-send:draft:3', 'ciao');
   expect(takePendingFirstSend('draft:3')).toBe('ciao');

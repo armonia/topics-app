@@ -26,18 +26,32 @@ export function clearPendingFirstSend(draftId: string): void {
   try { localStorage.removeItem(pendingKey(draftId)); } catch { /* nothing stored */ }
 }
 
+export function joinTexts(first: string, then: string | null): string {
+  return then?.trim() ? `${first.replace(/\s+$/, '')}\n\n${then}` : first;
+}
+
+/** The chat was born: what was written while it was being made goes with it. */
+export function carryDraftText(draftId: string, topicId: string, sent: string): void {
+  try {
+    const text = localStorage.getItem(draftTextKey(draftId));
+    if (text?.trim() && text !== sent) localStorage.setItem(draftTextKey(topicId), text);
+    localStorage.removeItem(draftTextKey(draftId));
+  } catch { /* storage refused: nothing was kept under either name */ }
+}
+
 /**
  * The chat was not born: the text goes back to the draft's field. On disk
  * first, under the key the field is drawn from: a refusal can land before the
- * pane exists, when nobody hears the event yet.
+ * pane exists, when nobody hears the event yet. What was written meanwhile
+ * stays, after it.
  */
 export function returnFirstSend(draftId: string, text: string): void {
   let kept = false;
-  try { localStorage.setItem(draftTextKey(draftId), text); kept = true; } catch { /* storage refused: the event below is all there is */ }
+  try { localStorage.setItem(draftTextKey(draftId), joinTexts(text, localStorage.getItem(draftTextKey(draftId)))); kept = true; } catch { /* storage refused: the event below is all there is */ }
   if (kept) clearPendingFirstSend(draftId);
   else inFlight.delete(draftId);
   setDraftDirty(draftId, true);
-  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('topics:seed-composer', { detail: { topicId: draftId, text } }));
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('topics:seed-composer', { detail: { topicId: draftId, text, mode: 'prepend' } }));
 }
 
 /** The unsent first message of a draft, removed from storage as it is read (the draft text key takes over). */
