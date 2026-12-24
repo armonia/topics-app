@@ -73,6 +73,7 @@ import { sessionBackgroundState, sessionHasBackgroundWork } from "../providers/b
 import { runningScripts } from "../routes/processes-state";
 import { subagentWakeState } from "../lib/subagent-runtime";
 import { configureNativeSubagents } from "../lib/native-subagents";
+import { wireTurnCeiling } from "./turn-ceiling-wiring";
 import { defaultLifecycleHooks } from "../services/lifecycle-hooks";
 import { topicSubject } from "../../shared/attention";
 import type { Complete } from "../services/voice-call/brain";
@@ -96,6 +97,9 @@ export function bootRoutersFirst(scope: AfterTracker) {
   // yes (browser-viewer-count.ts, `hasAttachedPane`). `open-pane` also uses it to
   // arm the `browser:force-open` fallback and to answer `visible` truthfully.
   const paneAttachedTo = (contextId: string): boolean => hasAttachedPane(browserWsClients.get(contextId));
+
+  // Before any route can start a turn: self-started turns wait their place on the machine.
+  wireTurnCeiling({ activeStreams, turnLedger, broadcast: (frame) => broadcastToAll(frame) });
 
   const topicsRouter = createTopicsRouter(ctx, browserService, paneAttachedTo, {
     hooks: defaultLifecycleHooks(),
