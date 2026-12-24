@@ -22,7 +22,7 @@ import {
 } from 'lucide-react';
 import { BrowserFavicon } from './BrowserFavicon';
 import { KeyHint, NewTabForget, NewTabOption, NewTabSpace, type NewTabRow } from './NewTabRows';
-import { NewTabFrame, useFieldHeight } from './NewTabFrame';
+import { NewTabFrame } from './NewTabFrame';
 import { NewTabProject } from './NewTabProject';
 import { AddMenuIcon } from '../Shared/AddMenuIcon';
 import { buildAddMenuItems, type AddMenuItem } from '../Shared/addMenuItems';
@@ -57,6 +57,7 @@ import { closeTabSheet } from '../../state/tabSheet';
 import { isUtilityPanelType } from '../../state/pane/adapters/utilityPanelId';
 import { usePaneStore } from '../../state/pane/store';
 import { NEW_TAB_PLACES, noteProjectFile, useNewTabIndex, type NewTabPlaceId } from '../../hooks/useNewTabIndex';
+import { useFieldHeight } from '../../hooks/useFieldHeight';
 import { useProvidersSnapshot } from '../../hooks/useProvidersSnapshot';
 import { useT } from '../../hooks/useT';
 

@@ -15,8 +15,9 @@ import { isEditable, keepText, keptProject, keptText, leaveForPage, picturesOf, 
 import type { NewTabSeat } from '../../lib/newTabLaunch';
 import { isComposingKey } from '../../lib/isComposingKey';
 import { familyLabelForPath } from '../../lib/boardProjectsStore';
+import { useFieldHeight } from '../../hooks/useFieldHeight';
 import { useT } from '../../hooks/useT';
-import { NewTabFrame, NewTabProjectButton, useFieldHeight } from './NewTabFrame';
+import { NewTabFrame, NewTabProjectButton } from './NewTabFrame';
 
 interface WaitingProps {
   load: () => Promise<unknown>;

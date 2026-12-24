@@ -16,7 +16,7 @@ import { boardNotificationDeps } from '../lib/notify/boardActionDeps';
 import { isTauri } from '../lib/shell';
 import { tauriInvoke } from '../lib/shell/tauri';
 import { importCommandPalette } from './commandPaletteChunk';
-import { loadBlankPanel } from '../components/Browser/BrowserPanel';
+import { loadBlankPanel } from '../lib/blankPanel';
 import { prefetchLiveTerminals } from '../components/Shared/liveTerminalsLazy';
 
 /**
