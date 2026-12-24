@@ -4,6 +4,9 @@
 use crate::js_path::{basename, from_bash, inside, join, relative, resolve, resolve_abs};
 use std::path::Path;
 
+/// `MAX_MOVES`: a delete behind more moves than this is refused unread, since the cost doubles with every one.
+pub const MAX_MOVES: usize = 12;
+
 /// `dest` will lead to (`link`) or hold what is at `src` now; `src` is none when nobody can tell what.
 #[derive(Clone)]
 pub struct Move {
@@ -143,7 +146,7 @@ pub fn missing(path: &Path) -> bool {
 
 /// `heldByMove`: whether an earlier link or move of the command already holds something at `path`.
 pub fn held_by_move(path: &str, moves: &[Move]) -> bool {
-    moves.iter().enumerate().any(|(i, mv)| {
+    moves.len() > MAX_MOVES || moves.iter().enumerate().any(|(i, mv)| {
         reached_through(mv, path, true).iter().any(|src| {
             // An unknown name is looked for as its folder.
             let at = src.as_deref().map(|s| s.split('/').filter(|c| !c.ends_with('*')).collect::<Vec<_>>().join("/"));

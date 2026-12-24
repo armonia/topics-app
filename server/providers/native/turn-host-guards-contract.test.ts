@@ -218,6 +218,7 @@ describe("turn host gate, rm guard", () => {
  * The four ways a command got past the guard (`permissions-holes.test.ts`): the host judges each
  * form as the server does. `ghost` calls run nothing.
  */
+const manyMoves = (n: number, name: string) => Array.from({ length: n }, (_, i) => `mv /tmp/${name}-m/f${i} /tmp/${name}-m/`).join("; ");
 const HOLE_FORMS = [
   `ln -s ${nowhere} /tmp/${tag}-l && rm -rf /tmp/${tag}-l/src`, `ln -sfn ${nowhere} /tmp/${tag}-l; rm -rf /tmp/${tag}-l/*`, `ln -s ${nowhere} /tmp/${tag}-l && rm -rf /tmp/${tag}-l`,
   `mv ${nowhere}/src /tmp/${tag}-x && rm -rf /tmp/${tag}-x`, `mv src /tmp/${tag}-x && mv /tmp/${tag}-x /tmp/${tag}-y && rm -rf /tmp/${tag}-y`, `mv -t /tmp src && rm -rf /tmp/src`, `mv src/* /tmp/${tag}-x/ && rm -rf /tmp/${tag}-x`, `mv src/* /tmp/ && rm -f /tmp/${tag}.ts`,
@@ -231,6 +232,7 @@ const HOLE_FORMS = [
   `mv src /tmp/${tag}-d/diff-$A..$B && rm -rf /tmp/${tag}-d`, `mv /tmp/${tag}-d/$V..bak /tmp/${tag}-d/p && rm -rf /tmp/${tag}-d`, `mv src /tmp/${tag}-d/$N/../x && rm -rf /tmp/${tag}-d`,
   `mv src /tmp/${tag}-d/$NAME && rm -rf /tmp/${tag}-d`, `mv src "/tmp/${tag}-d/b-$STAMP"; rm -rf /tmp/${tag}-d`, `mv src /tmp/${tag}-b-$ID && rm -rf /tmp/${tag}-b-*`, `ln -s ${nowhere} /tmp/${tag}-d/$NAME && rm -rf /tmp/${tag}-d/*`,
   `mv /tmp/${tag}-d/tool-$(uname -m) /tmp/${tag}-d/tool && rm -rf /tmp/${tag}-d`, `cd /tmp/${tag}-d && mv tool-$V tool && rm -rf /tmp/${tag}-d`, `mv /tmp/${tag}-x-* /tmp/${tag}-o/ && rm -rf /tmp/${tag}-o`, `mv notes.txt /tmp/${tag}-n-$(date +%s) && rm -rf /tmp/${tag}-work`, `find src -type f -exec mv {} /tmp/${tag}-d/$D/ \\; && rm -rf /tmp/${tag}-d`,
+  ...[12, 13, 22].map((n) => `${manyMoves(n, tag)}; rm -rf /tmp/${tag}-m`), manyMoves(22, tag),
 ];
 
 /**

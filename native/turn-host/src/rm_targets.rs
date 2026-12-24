@@ -4,7 +4,7 @@
 
 use crate::guards::Scope;
 use crate::js_path::{basename, exists, from_bash, in_windows_temp, inside, join, realpath, resolve, resolve_abs};
-use crate::moved_paths::{reached_through, Move};
+use crate::moved_paths::{reached_through, Move, MAX_MOVES};
 use crate::rm_floor::{build_output_in_worktree, under_erasable_folder};
 use crate::rm_guard::{home, parts_of};
 use crate::shell_lexer::{Part, Word};
@@ -91,7 +91,7 @@ pub fn target_allowed(t: &str, cwd: Option<&str>, scope: Option<&Scope>, moves: 
 }
 
 pub fn target_followed(t: &str, cwd: Option<&str>, scope: Option<&Scope>, moves: &[Move], follow: bool) -> bool {
-    if t.split('/').any(|s| s == "..") {
+    if moves.len() > MAX_MOVES || t.split('/').any(|s| s == "..") {
         return false;
     }
     let Some(abs) = absolute_target(t, cwd) else { return false };
@@ -102,7 +102,10 @@ pub fn target_followed(t: &str, cwd: Option<&str>, scope: Option<&Scope>, moves:
     // Each move is judged against the ones before it only, so a move back and forth ends.
     moves.iter().enumerate().all(|(i, mv)| {
         let mut reached = reached_through(mv, &abs, follow);
-        reached.extend(reached_through(mv, &real, follow));
+        // The same path asked twice would triple the cost of each move instead of doubling it.
+        if real != abs {
+            reached.extend(reached_through(mv, &real, follow));
+        }
         reached.iter().all(|src| src.as_deref().is_some_and(|s| target_followed(s, None, scope, &moves[..i], follow)))
     })
 }
@@ -141,7 +144,7 @@ pub fn glob_target(w: &Word) -> Option<Glob> {
 }
 
 pub fn glob_allowed(g: &Glob, cwd: Option<&str>, scope: Option<&Scope>, moves: &[Move]) -> bool {
-    if g.dir.split('/').any(|s| s == "..") {
+    if moves.len() > MAX_MOVES || g.dir.split('/').any(|s| s == "..") {
         return false;
     }
     let Some(dir) = absolute_target(&g.dir, cwd) else { return false };

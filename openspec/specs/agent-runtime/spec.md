@@ -329,6 +329,15 @@ valere la cartella personale, mai un nome relativo.
 #### Scenario: il comando remoto di ssh
 - **GIVEN** `ssh` con opzioni prima o dopo l'host
 - **THEN** le parole del comando remoto SHALL essere unite e lette una volta sola
+
+#### Scenario: molti spostamenti in fila
+- **GIVEN** più di dodici `mv` o `ln -s` in un comando
+- **WHEN** lo stesso comando cancella qualcosa dopo
+- **THEN** SHALL restare bloccato senza seguirli; senza cancellazioni SHALL passare
+
+#### Scenario: push seguito da un altro comando
+- **GIVEN** un `git push` non forzato e un `-f` di un altro comando sulla stessa riga
+- **THEN** SHALL passare
 ### Requirement: RT-08 — Una sessione ferma si sfratta, un turno vivo MAI
 
 Le sessioni tenute in memoria SHALL essere SFRATTATE dopo un tempo di inattività:

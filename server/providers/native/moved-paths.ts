@@ -7,6 +7,12 @@
 import { lstatSync, statSync } from "fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "path";
 
+/**
+ * A delete behind more moves than this is refused unread: each move is judged
+ * against the ones before it, so the cost doubles with every one.
+ */
+export const MAX_MOVES = 12;
+
 /** `dest` will lead to (`link`) or hold what is at `src` now; `src` is null when nobody can tell what. */
 export type Move = { dest: string; src: string | null; link: boolean; prefix?: string };
 
@@ -106,6 +112,7 @@ export function missing(path: string): boolean {
 
 /** Whether an earlier link or move of the command already holds something at `path`, which the disk does not show yet. */
 export function heldByMove(path: string, moves: Move[]): boolean {
+  if (moves.length > MAX_MOVES) return true;
   return moves.some((move, i) =>
     reachedThrough(move, path, true).some((src) => {
       // An unknown name is looked for as its folder.

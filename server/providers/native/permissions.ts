@@ -122,7 +122,7 @@ const FORCED_PUSH = "git push forzato";
 const DESTRUCTIVE = [
   { re: /\bgit\s+reset\s+--hard\b/, what: "git reset --hard" },
   { re: /\bgit\s+clean\s+-[a-zA-Z]*f/, what: "git clean -f" },
-  { re: /\bgit\s+push\b.*(--force\b|-f\b)/, what: FORCED_PUSH },
+  { re: /\bgit\s+push\b[^;&|\n]*(--force\b|-f\b)/, what: FORCED_PUSH },
   { re: /\bgit\s+branch\s+-D\b/, what: "cancellazione forzata di un ramo" },
   { re: /\b(mkfs|dd)\s/, what: "scrittura diretta su disco" },
   { re: /\bchmod\s+-R\s+777\b/, what: "chmod -R 777" },

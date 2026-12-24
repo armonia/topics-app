@@ -9,7 +9,7 @@ import { existsSync, realpathSync } from "fs";
 import { homedir } from "os";
 import type { Word, WordPart } from "unbash";
 import type { TurnScope } from "./permissions";
-import { reachedThrough, type Move } from "./moved-paths";
+import { MAX_MOVES, reachedThrough, type Move } from "./moved-paths";
 import { buildOutputInWorktree, insideDir, underErasableFolder } from "./rm-guard-allow";
 
 const TEMP_ROOT = /^(\/tmp|\/private\/tmp|\/var\/folders|\/private\/var\/folders)\/.+$/;
@@ -72,17 +72,20 @@ function owned(path: string, scope?: TurnScope, includeCreated = true): boolean 
  * same holds for a link or a move the command itself makes first (`moves`).
  */
 export function targetAllowed(target: string, cwd: string | null, scope?: TurnScope, moves: Move[] = [], follow = followsLast(target)): boolean {
-  if (target.split("/").includes("..")) return false;
+  if (moves.length > MAX_MOVES || target.split("/").includes("..")) return false;
   const abs = absoluteTarget(target, cwd);
   if (abs === null) return false;
   const real = realTarget(abs, follow);
   if (real === null || !owned(abs, scope) || !owned(real, scope)) return false;
   // Each move is judged against the ones before it only, so a move back and forth ends.
-  return moves.every((move, i) =>
-    [...reachedThrough(move, abs, follow), ...reachedThrough(move, real, follow)].every(
+  return moves.every((move, i) => {
+    const reached = reachedThrough(move, abs, follow);
+    // The same path asked twice would triple the cost of each move instead of doubling it.
+    if (real !== abs) reached.push(...reachedThrough(move, real, follow));
+    return reached.every(
       (source) => source !== null && targetAllowed(source, null, scope, moves.slice(0, i), follow),
-    ),
-  );
+    );
+  });
 }
 
 export type GlobTarget = { dir: string; prefix: string };
@@ -110,7 +113,7 @@ export function globTarget(word: Word): GlobTarget | null {
 
 /** A glob target passes when its literal prefix sits under a temp root or the turn folder, symlinks followed. */
 export function globAllowed(glob: GlobTarget, cwd: string | null, scope?: TurnScope, moves: Move[] = []): boolean {
-  if (glob.dir.split("/").includes("..")) return false;
+  if (moves.length > MAX_MOVES || glob.dir.split("/").includes("..")) return false;
   const dir = absoluteTarget(glob.dir, cwd);
   if (dir === null) return false;
   const realDir = realTarget(dir, true);
