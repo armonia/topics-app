@@ -28,6 +28,7 @@ topics-server-agents = { path = "../native/server-agents" }
 topics-server-browser = { path = "../native/server-browser" }
 topics-server-context = { path = "../native/server-context" }
 topics-server-app = { path = "../native/server-app" }
+topics-server-worktrees = { path = "../native/server-worktrees" }
 topics-server-core = { path = "../native/server-core" }
 topics-server-db = { path = "../native/server-db" }
 # What the start of the server without Bun calls on its own.
