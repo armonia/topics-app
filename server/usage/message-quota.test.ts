@@ -27,8 +27,10 @@ rows.forEach(([provider, m], i) => {
   db.run("INSERT INTO messages VALUES (?, 'assistant', ?, ?, ?, ?, ?, ?, ?)", [`s${i}`, m.timestamp, m.model, m.usagePromptTokens, m.usageCompletionTokens, m.cacheReadTokens, m.cacheCreationTokens, m.cacheCreation1hTokens]);
 });
 const hourOf = (hoursAgo: number) => Math.floor((NOW - hoursAgo * HOUR_MS) / HOUR_MS);
+/** Every hour of the window read; the holes are tested on a history file, in project-quota.test.ts. */
+const ALL_WEEK = new Set(Array.from({ length: 7 * 24 + 2 }, (_, i) => hourOf(i)));
 const spend = messageSpend(db, SINCE, NOW);
-const rates = quotaRates(spend, new Map([[hourOf(3), 4], [hourOf(5), 1]]), SINCE, NOW);
+const rates = quotaRates(spend, new Map([[hourOf(3), 4], [hourOf(5), 1]]), { read: ALL_WEEK, jumped: new Set() }, SINCE, NOW);
 const pct = (i: number) => messageQuotaPct(rows[i]![1], rates, rows[i]![0]);
 
 describe("messageQuotaPct", () => {
@@ -51,6 +53,11 @@ describe("messageQuotaPct", () => {
     expect(pct(2)).toBeNull();
     expect(pct(3)).toBeNull();
     expect(messageQuotaPct({ timestamp: at(3), model: "claude-opus-5-5" }, rates, "topics")).toBeNull();
+  });
+
+  test("a Claude model through a direct endpoint is on that endpoint's bill, not in an account's week", () => {
+    expect(spendOf(rows[0][1], "direct-openrouter")).toBeNull();
+    expect(messageQuotaPct(rows[0][1], rates, "direct-openrouter")).toBeNull();
   });
 
   test("a one-hour cache write weighs as a write, not as fresh input", () => {
