@@ -130,6 +130,46 @@
     "reference": "before-1440.jpg"
   },
   {
+    "component": "client/src/components/Chat/TurnWorkRow.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/MessageContent.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/ScrollToBottom.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/ReasoningRow.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
     "component": "client/src/components/Chat/ToolInputForm.tsx",
     "widths": {
       "375": "review-375.jpg",
@@ -141,16 +181,6 @@
   },
   {
     "component": "client/src/components/Chat/QuestionsDeck.tsx",
-    "widths": {
-      "375": "review-375.jpg",
-      "768": "review-768.jpg",
-      "1440": "review-1440.jpg",
-      "3440": "review-3440.jpg"
-    },
-    "reference": "before-1440.jpg"
-  },
-  {
-    "component": "client/src/components/Chat/ReasoningRow.tsx",
     "widths": {
       "375": "review-375.jpg",
       "768": "review-768.jpg",
@@ -208,35 +238,5 @@
       "3440": "review-3440.jpg"
     },
     "reference": "before-1440.jpg"
-  },
-  {
-    "component": "client/src/components/Chat/TurnWorkRow.tsx",
-    "widths": {
-      "375": "review-375.jpg",
-      "768": "review-768.jpg",
-      "1440": "review-1440.jpg",
-      "3440": "review-3440.jpg"
-    },
-    "reference": "before-1440.jpg"
-  },
-  {
-    "component": "client/src/components/MessageContent.tsx",
-    "widths": {
-      "375": "review-375.jpg",
-      "768": "review-768.jpg",
-      "1440": "review-1440.jpg",
-      "3440": "review-3440.jpg"
-    },
-    "reference": "before-1440.jpg"
-  },
-  {
-    "component": "client/src/components/Shared/ScrollToBottom.tsx",
-    "widths": {
-      "375": "scroll-to-bottom-hit-area.svg",
-      "768": "scroll-to-bottom-hit-area.svg",
-      "1440": "scroll-to-bottom-hit-area.svg",
-      "3440": "scroll-to-bottom-hit-area.svg"
-    },
-    "reference": "The arrow looks the same: only the area that answers a finger grows from 32 to 44 px. Diagram, not a screenshot."
   }
 ]
