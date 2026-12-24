@@ -12,14 +12,14 @@ import { createTopic, deleteTopic, deleteTask, resetPaneStore } from "./helpers/
 import { seedMessage } from "./helpers/seed-messages";
 import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
-import { projectIdForPath } from "../../shared/board";
 import { canonicalTmpRoot } from "./helpers/file-project";
+import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
 
 hermetic(test);
 
 const STAMP = Date.now();
 const PROJECT_PATH = `${canonicalTmpRoot()}/e2e-taskhead-${STAMP}`;
-const PROJECT_ID = projectIdForPath(PROJECT_PATH);
+const PROJECT_ID = boardIdFor(PROJECT_PATH);
 const CARD_TITLE = `Rifinitura testata ${STAMP}`;
 
 test.describe("La testata del lavoro nella chat di una card", () => {
@@ -60,6 +60,7 @@ test.describe("La testata del lavoro nella chat di una card", () => {
       });
     }
     await seedMessage(request, { sessionKey, role: "assistant", content: "Fatto: il modulo e' sistemato.", model: "claude-sonnet-4-5" });
+    await ensureBoardProject(request, PROJECT_ID);
     const res = await request.post(`${E2E_BASE}/api/boards/${PROJECT_ID}/tasks`, { data: { text: CARD_TITLE } });
     expect(res.ok()).toBe(true);
     taskId = ((await res.json()) as { id: string }).id;

@@ -29,13 +29,13 @@ import { resetPaneStore } from "./helpers/api-fixtures";
 import { openSceneInSidebar, seedScene, type Scene } from "./helpers/shot-scene";
 import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
 import { E2E_BASE, canonicalTmpRoot } from "./helpers/test-server";
-import { projectIdForPath as boardIdForPath } from "../../shared/board";
+import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
 
 hermetic(test);
 test.describe.configure({ mode: "serial", timeout: 120_000 });
 
 const BOARD_PATH = `${realpathSync("/tmp")}/e2e-sidebar-names-${Date.now().toString(36)}`;
-const BOARD_ID = boardIdForPath(BOARD_PATH);
+const BOARD_ID = boardIdFor(BOARD_PATH);
 
 async function openAt(page: Page, width: number): Promise<void> {
   await page.addInitScript((w: number) => {
@@ -78,6 +78,7 @@ test.describe("sidebar utility names", () => {
       return snap.automations?.data !== undefined;
     }, { timeout: 30_000 }).toBe(true);
     for (const status of ["backlog", "todo", "todo", "in_progress", "review", "review"]) {
+      await ensureBoardProject(request, BOARD_ID);
       const res = await request.post(`${E2E_BASE}/api/boards/${BOARD_ID}/tasks`, { data: { text: `names ${status}`, status } });
       expect(res.ok()).toBe(true);
     }

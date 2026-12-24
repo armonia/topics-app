@@ -152,7 +152,9 @@ if [ "$interattivo" = "1" ]; then
   # Cosi' invece si resta finche' non ci uccidono, che e' come si comporta una
   # CLI interattiva, e si esce ZERO se qualcuno chiude con garbo.
   trap 'exit 0' TERM INT HUP
-  while :; do sleep 3600 & wait $!; done
+  # Ma non per sempre: se il suo file sparisce o muore chi l'ha lanciata esce,
+  # o resta orfana a girare dopo la fine del giro.
+  while [ -e "$0" ] && kill -0 "$PPID" 2>/dev/null; do sleep 5 & wait $!; done
 fi
 
 # Turno di chat: una riga in stream-json e via.

@@ -1,4 +1,4 @@
-import type { ComponentProps, Dispatch, ReactNode, RefObject, SetStateAction } from 'react';
+import { useLayoutEffect, useRef, type ComponentProps, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from 'react';
 import { ErrorBoundary } from '../components/Shared/ErrorBoundary';
 import { PaneAddMenu } from '../components/Shared/PaneAddMenu';
 import { SidebarStatusBar, MobileTransportBand } from '../components/Sidebar/SidebarStatusBar';
@@ -57,6 +57,19 @@ export function AppSidebar({
   handleReopenClosedTab, openHistoryUrl, handleQuickCreateTopic, handleStandaloneAddPane,
   boardInFront, handleMobileBoardToggle, waitingCount, children,
 }: AppSidebarProps) {
+  // The foot floats over the end of the list, and its height changes with what
+  // it has to say (a banner, an alarm): the list reserves what it measures.
+  const footRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const foot = footRef.current;
+    const column = sidebarRef.current;
+    if (isMobile || !foot || !column) return;
+    const measure = () => column.style.setProperty('--sidebar-foot-h', `${foot.offsetHeight}px`);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(foot);
+    return () => { observer.disconnect(); column.style.removeProperty('--sidebar-foot-h'); };
+  }, [isMobile, sidebarRef]);
   return (
     <>
       {/* Sidebar */}
@@ -70,6 +83,10 @@ export function AppSidebar({
         // swipe, the pinned tiles and the topic rows are all born from a still
         // finger on a line of text, which is what iOS reads as "select this".
         data-sidebar=""
+        // Nothing under the header or the foot until the list says so
+        // (`ScrollThumb` takes them off): constants, so React never puts them back.
+        data-at-top=""
+        data-at-bottom=""
         // `group/sidebar`: some sidebar affordances light up only when you hover
         // over it (the "+" of the groups at the bottom). The hover group lives
         // HERE and not on the single bar because the hidden target would
@@ -151,11 +168,12 @@ export function AppSidebar({
           // already ends one step above the list. With the strip it is 40 and
           // their ink ends 3px above: the list adds the other half of the
           // column's step. Either way the painted gap under the header is one
-          // step, as between two cards (HDRGAP-01).
+          // step, as between two cards (HDRGAP-01). The header floats over
+          // the list, so its own height is part of that room.
           paddingTop: isMobile ? 0 : 'var(--sat)',
           [SIDEBAR_SCROLL_TOP_PROPERTY as string]: isMobile
             ? `calc(var(--sat, 0px) + ${COLUMN_GAP}px)`
-            : `${(COLUMN_GAP - (chromeRowPx(tabStrip) - TAB_BUTTON_PX) / 2)}px`,
+            : `${chromeRowPx(tabStrip) + COLUMN_GAP - (chromeRowPx(tabStrip) - TAB_BUTTON_PX) / 2}px`,
           // The column is `fixed inset-y-0`: it escapes the root's padding, so
           // it reserves the bottom band itself. And it reserves it INSIDE the
           // scroller, not as the column's padding: the button row has no
@@ -165,7 +183,9 @@ export function AppSidebar({
           // scrolling the tabs pass under them instead of being cut in half
           // on the edge.
           paddingBottom: 0,
-          [SIDEBAR_SCROLL_BOTTOM_PROPERTY as string]: 'calc(var(--mobile-chrome-h, 0px) + var(--mobile-transport-h, 0px))',
+          [SIDEBAR_SCROLL_BOTTOM_PROPERTY as string]: isMobile
+            ? 'calc(var(--mobile-chrome-h, 0px) + var(--mobile-transport-h, 0px))'
+            : 'var(--sidebar-foot-h, 0px)',
         }}
       >
 
@@ -201,6 +221,7 @@ export function AppSidebar({
             this slot, or the banner sits BEHIND the row. Measured 04/10 at
             390x844: only its eyebrow and the X peeked out, and a tap on the
             centre of the reload button landed on the search button. */}
+        <div ref={footRef} className={isMobile ? 'contents' : 'sidebar-float sidebar-float-bottom bottom-0'}>
         <div
           data-update-slot
           className="flex flex-shrink-0 flex-col gap-1.5 empty:hidden"
@@ -247,6 +268,7 @@ export function AppSidebar({
           />
         </ErrorBoundary>
         )}
+        </div>
       </div>
 
       {/* THE PHONE'S FIVE DOORS, search · pencil · task · waiting · profile.

@@ -1,6 +1,7 @@
 /**
  * The system health list (`GET /api/system/agents-health`, T7) as a hook, for
- * the number next to «Sistema» in the sidebar and for the Health section.
+ * the bell's group «Sistema», the number on the menu's entry and the Health
+ * section.
  * Nothing is kept between reads: a problem that was fixed is absent from the
  * next answer, so the number goes down by itself at the next round.
  */
@@ -44,7 +45,9 @@ export function reloadSystemHealth(fresh = false): Promise<void> {
   inFlight ??= (async () => {
     try {
       const next = parseHealth(await readJson(`/api/system/agents-health${fresh ? '?fresh=1' : ''}`, { cache: 'no-store' }));
-      if (next) { current = next; emit(); }
+      // An unchanged list keeps its identity: the bell's ledger reads it, and a
+      // new array every round would re-render everything that shows a badge.
+      if (next && JSON.stringify(next) !== JSON.stringify(current)) { current = next; emit(); }
     } finally {
       inFlight = null;
     }
