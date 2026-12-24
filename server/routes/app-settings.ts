@@ -4,7 +4,7 @@ import { parseReservedAskClasses } from "../../shared/ask-class";
 import { parseOwnerNames } from "../../shared/waits-on-person";
 import type { AppContext, RouteHandler } from "../types";
 import { getAppSettings, readAppSettings, updateAppSettings, resolveClaudeCodePermissionMode, resolveCodexApprovalMode, type AppSettings } from "../services/app-settings";
-import { resolveWorktreeGcMode } from "../services/worktree-gc-mode";
+import { worktreeGcModeLoosens } from "../services/worktree-gc-mode";
 import { DEFAULT_PERMISSION_MODE } from "../lib/autonomy-mode";
 import { CODEX_MODE_RANK, claudeModeLoosens, modeRank } from "../lib/agent-guard-rank";
 import { parseDeliverySettings } from "../schedule/deliver/settings";
@@ -82,8 +82,8 @@ function loosensAgentGuard(patch: Partial<AppSettings>): boolean {
     const control = ["ask", "review", "auto-apply", "yolo"];
     if (control.indexOf(patch.defaultPermissionPolicy ?? "review") > control.indexOf(before.defaultPermissionPolicy ?? "review")) return true;
   }
-  // From listing to removing folders: a removal cannot be undone. Back to `list` stays free.
-  if ("worktreeGcMode" in patch && resolveWorktreeGcMode() === "list" && resolveWorktreeGcMode(after) === "remove") return true;
+  // Letting the cleanup remove more folders: a removal cannot be undone. Toward `list` stays free.
+  if ("worktreeGcMode" in patch && worktreeGcModeLoosens(before, after)) return true;
   // `ask` to `auto` lets agents start jobs alone, and a new receiver or sending command moves what the person
   // approved. Compared on the values in force, not on the text: removing one and the rest of that JSON stay free.
   if ("scheduledDelivery" in patch) {

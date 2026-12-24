@@ -20,8 +20,6 @@ export interface Case {
   unordered?: boolean;
   /** Keeps a figure of the answer for later paths, e.g. the id of what was created. */
   keep?: (body: any) => void;
-  /** The body to ask again with while the server says "wait" (a busy machine), or null once it answered. */
-  again?: (body: any) => unknown;
 }
 
 /** A repository with one commit, one staged change and one untracked file, the same on every run. */

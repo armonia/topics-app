@@ -17,9 +17,9 @@
  * Also not reachable from loopback: the 403 "owner only" of the usage writes.
  *
  * Needs `make` on the PATH (the fixture scripts are Makefile targets: `npm run`
- * and `bun run` print banners of their own version), and a machine with room for
- * one heavy command: under 85% CPU and over 1.5 GB free. While `heavy-slot/acquire`
- * answers "waiting" the case asks again with the place it got.
+ * and `bun run` print banners of their own version), and a server that
+ * does not measure the machine (`TOPICS_HEAVY_SLOT_PRESSURE=off`, target.ts): over 85%
+ * CPU or load per core `heavy-slot/acquire` answers "waiting".
  *
  * Common addition wanted: `make` in the list of needed programs of README.md.
  *
@@ -149,7 +149,7 @@ export function cases(target: Target, _repo: string): Case[] {
     later({ name: "output of the command", method: "GET", path: scoped("command", "output"), match: "value" }),
 
     // ── heavy slot ──────────────────────────────────────────────────────────
-    { ...post("acquire a heavy slot", "/api/heavy-slot/acquire", { label: "contract" }, "shape"), keep: keep("slot", (b) => b.id), again: (b) => (b.state === "waiting" ? { label: "contract", id: b.id } : null) },
+    { ...post("acquire a heavy slot", "/api/heavy-slot/acquire", { label: "contract" }, "shape"), keep: keep("slot", (b) => b.id) },
     get("the slot is held", "/api/heavy-slot", "shape"),
     later({ name: "renew the slot", method: "POST", path: () => "/api/heavy-slot/renew", body: () => ({ id: kept.slot }), match: "value" }),
     later({ name: "release the slot", method: "POST", path: () => "/api/heavy-slot/release", body: () => ({ id: kept.slot }), match: "value" }),
