@@ -1,0 +1,263 @@
+//! A question asked inside a card goes out in the card's thread
+//! (`server/services/board-ask-routing.ts`). The registry of who is waiting is
+//! process memory: [`RoutedAsks`], one per server.
+
+use std::sync::{Mutex, MutexGuard};
+
+use serde::Serialize;
+use serde_json::{json, Map, Value};
+use topics_server_core::rusqlite::Connection;
+
+use super::text;
+use crate::ports::RunPorts;
+
+/// How long the card is held for an owner that stopped coming back.
+const OWNER_HEARTBEAT_MS: i64 = 120_000;
+
+const SUPERSEDED_LINE: &str = "La domanda qui sopra non aspetta più una risposta: la sostituisce quella qui sotto.";
+const SUPERSEDED_CANCEL: &str = "the question was replaced on the card: nobody was waiting on it any more";
+pub const DEAD_QUESTION_LINE: &str =
+    "Il blocco qui sopra non aspettava piu' una risposta: questo clic non e' stato consegnato a nessuno e non e' partito niente.";
+pub const ENDED_LINE: &str = "La domanda qui sopra non aspetta piu' una risposta: chi l'aveva posta non c'e' piu'.";
+
+#[derive(Debug, Clone)]
+struct RoutedAsk {
+    task_id: String,
+    ask_id: String,
+    session_key: String,
+    project_id: String,
+    question_key: String,
+    text: String,
+    options: Vec<String>,
+    is_child: bool,
+    asked_at: i64,
+    touched_at: i64,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct Ask {
+    pub key: String,
+    pub text: String,
+    pub options: Vec<String>,
+    /// Pictures of the question and of its options, as the agent wrote them.
+    pub images: Vec<String>,
+    /// Which option carries which picture.
+    pub option_images: Vec<(String, String)>,
+}
+
+fn filled(value: &Value) -> Option<&str> {
+    value.as_str().filter(|s| !text::trim(s).is_empty())
+}
+
+/// The first question of an `ask_user_question`.
+pub fn normalize_ask(questions: &[Value]) -> Option<Ask> {
+    let q = questions.first()?;
+    let question = text::trim(q["question"].as_str()?);
+    if question.is_empty() {
+        return None;
+    }
+    let named = |v: &Value| v.as_str().filter(|s| !s.is_empty()).map(str::to_string);
+    let key = named(&q["key"]).or_else(|| named(&q["header"])).unwrap_or_else(|| "answer".into());
+    let choices = q["options"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let options = choices.iter().filter_map(|o| filled(if o.is_string() { o } else { &o["label"] })).map(|l| text::trim(l).to_string()).collect();
+    let option_images: Vec<(String, String)> = choices
+        .iter()
+        .filter_map(|o| Some((text::trim(o["label"].as_str()?).to_string(), text::trim(filled(&o["image"])?).to_string())))
+        .collect();
+    let mut images: Vec<String> = Vec::new();
+    let of_question = q["images"].as_array().map(Vec::as_slice).unwrap_or_default().iter().filter_map(filled).map(|i| text::trim(i).to_string());
+    for image in of_question.chain(option_images.iter().map(|(_, i)| i.clone())) {
+        if !images.contains(&image) {
+            images.push(image);
+        }
+    }
+    Some(Ask { key, text: question.to_string(), options, images, option_images })
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Busy {
+    pub session_key: String,
+    pub asked_at: i64,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoutedAskOutcome {
+    pub task_id: String,
+    pub project_id: String,
+    /// The question is in the thread.
+    pub shown: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ask_id: Option<String>,
+    /// This call wrote the row.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub created: Option<bool>,
+    /// The card is taken by a question somebody is still polling for.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub busy: Option<Busy>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Stale {
+    #[serde(rename = "askId")]
+    pub ask_id: String,
+    pub open: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct RoutedAnswer {
+    pub delivered: bool,
+    /// The answer named another question: not delivered.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stale: Option<Stale>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Pending {
+    pub session_key: String,
+    pub is_child: bool,
+    pub ask_id: String,
+}
+
+#[derive(Default)]
+pub struct RoutedAsks {
+    /// One per card, in the order they were opened.
+    open: Mutex<Vec<RoutedAsk>>,
+}
+
+fn comment(ports: &dyn RunPorts, task_id: &str, project_id: &str, content: &str, options: &[String], media: &[String], session_key: &str) -> Option<String> {
+    let mut args = Map::new();
+    args.insert("taskId".into(), task_id.into());
+    args.insert("projectId".into(), project_id.into());
+    args.insert("content".into(), content.into());
+    args.insert("options".into(), json!(options));
+    if !media.is_empty() {
+        args.insert("media".into(), json!(media));
+    }
+    args.insert("sessionKey".into(), session_key.into());
+    ports.ask_comment(Value::Object(args)).filter(|id| !id.is_empty())
+}
+
+impl RoutedAsks {
+    fn lock(&self) -> MutexGuard<'_, Vec<RoutedAsk>> {
+        self.open.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    fn take(&self, matches: impl Fn(&RoutedAsk) -> bool) -> Option<RoutedAsk> {
+        let mut open = self.lock();
+        let at = open.iter().position(matches)?;
+        Some(open.remove(at))
+    }
+
+    fn of(&self, task_id: &str) -> Option<RoutedAsk> {
+        self.lock().iter().find(|r| r.task_id == task_id).cloned()
+    }
+
+    /// The question goes out in the thread of the session's card; `None` when
+    /// the session has no card. One question per card.
+    pub fn route(&self, db: &Connection, ports: &dyn RunPorts, session_key: &str, questions: &[Value]) -> Option<RoutedAskOutcome> {
+        let owner = ports.board_task_for_session(db, session_key)?;
+        let q = normalize_ask(questions)?;
+        let now = ports.now_ms();
+        let outcome = |shown: bool, ask_id: Option<String>, created: Option<bool>, busy: Option<Busy>| RoutedAskOutcome {
+            task_id: owner.task_id.clone(),
+            project_id: owner.project_id.clone(),
+            shown,
+            ask_id,
+            created,
+            busy,
+        };
+        if let Some(open) = self.of(&owner.task_id) {
+            // The same question again: this leg is the heartbeat.
+            if open.session_key == session_key && open.question_key == q.key && open.text == q.text {
+                self.lock().iter_mut().filter(|r| r.task_id == owner.task_id).for_each(|r| r.touched_at = now);
+                return Some(outcome(true, Some(open.ask_id), Some(false), None));
+            }
+            if now - open.touched_at < OWNER_HEARTBEAT_MS && ports.has_pending_ask(&open.session_key) {
+                return Some(outcome(false, None, None, Some(Busy { session_key: open.session_key, asked_at: open.asked_at })));
+            }
+            comment(ports, &owner.task_id, &owner.project_id, SUPERSEDED_LINE, &[], &[], &open.session_key);
+            self.take(|r| r.task_id == owner.task_id);
+            // Not on the same session: the rendez-vous is keyed by session.
+            if open.session_key != session_key {
+                ports.cancel_ask(&open.session_key, SUPERSEDED_CANCEL);
+            }
+        }
+        let intro = if owner.is_child { "Una sessione di lavoro di questo task chiede:" } else { "Domanda a meta' turno:" };
+        let pictures = if q.option_images.is_empty() {
+            String::new()
+        } else {
+            let list: Vec<String> = q
+                .option_images
+                .iter()
+                .map(|(label, image)| format!("{label} = n. {}", q.images.iter().position(|i| i == image).map_or(0, |p| p + 1)))
+                .collect();
+            format!("\n\nImmagini: {}", list.join(", "))
+        };
+        let media: Vec<String> = q.images.iter().map(|i| ports.ask_image_path(i)).collect();
+        let content = format!("{intro}\n\n{}{pictures}", q.text);
+        let Some(ask_id) = comment(ports, &owner.task_id, &owner.project_id, &content, &q.options, &media, session_key) else {
+            return Some(outcome(false, None, None, None));
+        };
+        let mut open = self.lock();
+        open.retain(|r| r.task_id != owner.task_id);
+        open.push(RoutedAsk {
+            task_id: owner.task_id.clone(),
+            ask_id: ask_id.clone(),
+            session_key: session_key.into(),
+            project_id: owner.project_id.clone(),
+            question_key: q.key,
+            text: q.text,
+            options: q.options,
+            is_child: owner.is_child,
+            asked_at: now,
+            touched_at: now,
+        });
+        drop(open);
+        Some(outcome(true, Some(ask_id), Some(true), None))
+    }
+
+    pub fn pending(&self, task_id: &str) -> Option<Pending> {
+        self.of(task_id).map(|r| Pending { session_key: r.session_key, is_child: r.is_child, ask_id: r.ask_id })
+    }
+
+    /// The open question offers the confirm word: a send confirmation.
+    pub fn is_confirmation(&self, task_id: &str) -> bool {
+        self.of(task_id).is_some_and(|r| r.options.iter().any(|o| o == "Conferma"))
+    }
+
+    /// A person answered in the thread. The yes belongs to the question read.
+    pub fn answer(&self, ports: &dyn RunPorts, task_id: &str, answer: &str, ask_id: Option<&str>) -> RoutedAnswer {
+        let nothing = RoutedAnswer { delivered: false, stale: None };
+        let Some(open) = self.of(task_id) else { return nothing };
+        let named = text::trim(ask_id.unwrap_or(""));
+        if !named.is_empty() && named != open.ask_id {
+            return RoutedAnswer { delivered: false, stale: Some(Stale { ask_id: named.into(), open: open.ask_id }) };
+        }
+        self.take(|r| r.task_id == task_id);
+        let body = text::trim(answer);
+        if body.is_empty() {
+            return nothing;
+        }
+        let mut answers = Map::new();
+        answers.insert(open.question_key, body.into());
+        RoutedAnswer { delivered: ports.ask_deliver(&open.session_key, Value::Object(answers)).unwrap_or(false), stale: None }
+    }
+
+    /// My question is over: drop it, writing nothing.
+    pub fn clear(&self, ask_id: &str) {
+        if !ask_id.is_empty() {
+            self.lock().retain(|r| r.ask_id != ask_id);
+        }
+    }
+
+    /// My question is over and nobody answered it in the thread: say so there.
+    pub fn close(&self, ports: &dyn RunPorts, ask_id: Option<&str>, line: &str) -> bool {
+        let Some(ask_id) = ask_id.filter(|a| !a.is_empty()) else { return false };
+        let Some(open) = self.take(|r| r.ask_id == ask_id) else { return false };
+        comment(ports, &open.task_id, &open.project_id, line, &[], &[], &open.session_key);
+        true
+    }
+}
