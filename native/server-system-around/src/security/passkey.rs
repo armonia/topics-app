@@ -1,0 +1,120 @@
+//! `lib/person-passkey.ts`: the phone's passkey (WebAuthn, ES256). Only public
+//! keys are kept, in a root-owned file next to the Mac key.
+
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+use p256::ecdsa::signature::Verifier;
+use p256::ecdsa::{Signature, VerifyingKey};
+use p256::pkcs8::DecodePublicKey;
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+
+use super::{js, person_key::PersonKeys};
+
+pub const PASSKEY_HEADER: &str = "X-Topics-Passkey";
+const FILE: &str = "person-passkeys";
+const WINDOW_MS: f64 = 60_000.0;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Passkey {
+    pub credential_id: String,
+    pub public_key: String,
+    pub rp_id: String,
+}
+
+fn is_host(text: &str) -> bool {
+    (1..=253).contains(&text.len()) && text.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
+}
+
+pub fn read_passkeys(keys: &PersonKeys) -> Vec<Passkey> {
+    let Some(text) = keys.read_root_file(FILE) else { return vec![] };
+    text.split(',')
+        .filter_map(|entry| {
+            let mut parts = entry.split(':');
+            let (credential_id, public_key, rp_id) = (parts.next()?, parts.next()?, parts.next()?);
+            (js::is_base64url(credential_id) && js::is_base64url(public_key) && is_host(rp_id))
+                .then(|| Passkey { credential_id: credential_id.into(), public_key: public_key.into(), rp_id: rp_id.into() })
+        })
+        .collect()
+}
+
+/// What both the Mac prompt and the phone show.
+pub fn passkey_fingerprint(credential_id: &str) -> String {
+    js::hex(&Sha256::digest(js::base64_lenient(credential_id)))[..16].to_string()
+}
+
+fn to_key(public_key: &str) -> Option<VerifyingKey> {
+    VerifyingKey::from_public_key_der(&js::base64_lenient(public_key)).ok()
+}
+
+fn json_of(base64url: &str) -> Option<Value> {
+    serde_json::from_str(&String::from_utf8_lossy(&js::base64_lenient(base64url))).ok()
+}
+
+/// `new URL(origin).hostname`.
+fn hostname(origin: &str) -> Option<String> {
+    let url = url::Url::parse(origin).ok()?;
+    Some(url.host_str().unwrap_or("").to_string())
+}
+
+/// Adds or replaces a passkey behind the administrator prompt. Blocking.
+pub fn register_passkey(keys: &PersonKeys, input: &Value) -> Value {
+    let refuse = |status: u16, error: &str| json!({ "ok": false, "status": status, "error": error });
+    let field = |k: &str| input[k].as_str().filter(|v| js::is_base64url(v));
+    let shape = "credentialId, publicKey and clientDataJSON must be base64url";
+    let (Some(id), Some(public_key), Some(client)) = (field("credentialId"), field("publicKey"), field("clientDataJSON")) else {
+        return refuse(400, shape);
+    };
+    if id.len() > 1024 || public_key.len() > 512 {
+        return refuse(400, shape);
+    }
+    if to_key(public_key).is_none() {
+        return refuse(400, "only an ES256 (P-256) passkey is accepted");
+    }
+    let rp_id = json_of(client)
+        .filter(|d| d["type"] == "webauthn.create")
+        .and_then(|d| d["origin"].as_str().and_then(hostname));
+    let Some(rp_id) = rp_id else { return refuse(400, "clientDataJSON is not a passkey registration") };
+    if !is_host(&rp_id) {
+        return refuse(400, "unusable origin");
+    }
+    let fingerprint = passkey_fingerprint(id);
+    let mut next: Vec<Passkey> = read_passkeys(keys).into_iter().filter(|k| k.credential_id != id).collect();
+    next.push(Passkey { credential_id: id.into(), public_key: public_key.into(), rp_id });
+    let text = next.iter().map(|k| format!("{}:{}:{}", k.credential_id, k.public_key, k.rp_id)).collect::<Vec<_>>().join(",");
+    if keys.write_root_file(FILE, &text, &format!("Topics: register the passkey of your phone. Passkey fingerprint {fingerprint}")).is_err() {
+        return refuse(403, "the administrator prompt was not confirmed: nothing was registered");
+    }
+    json!({ "ok": true, "fingerprint": fingerprint })
+}
+
+/// A valid passkey signature over exactly this request; answers the nonce, which
+/// the caller spends.
+pub fn passkey_assertion_nonce(keys: &PersonKeys, header: &str, payload: &str, ts: f64, now_ms: f64) -> Option<String> {
+    let parts: Vec<&str> = js::trim(header).split('.').collect();
+    let [ts_text, nonce, credential_id, auth_data, client_data, signature] = parts.as_slice() else { return None };
+    if js::trim(ts_text).parse::<f64>().ok()? != ts || (now_ms - ts).abs() > WINDOW_MS {
+        return None;
+    }
+    if ![credential_id, auth_data, client_data, signature].iter().all(|p| js::is_base64url(p)) {
+        return None;
+    }
+    let entry = read_passkeys(keys).into_iter().find(|k| k.credential_id == *credential_id)?;
+    let key = to_key(&entry.public_key)?;
+    let auth = js::base64_lenient(auth_data);
+    // rpIdHash (32), flags (1), signCount (4): user present and user verified.
+    if auth.len() < 37 || auth[..32] != Sha256::digest(&entry.rp_id)[..] || auth[32] & 0x05 != 0x05 {
+        return None;
+    }
+    let client = js::base64_lenient(client_data);
+    let data = json_of(client_data)?;
+    if data["type"] != "webauthn.get" || data["challenge"].as_str()? != URL_SAFE_NO_PAD.encode(Sha256::digest(payload)) {
+        return None;
+    }
+    if hostname(data["origin"].as_str()?)? != entry.rp_id {
+        return None;
+    }
+    let signature = Signature::from_der(&js::base64_lenient(signature)).ok()?;
+    let signed = [&auth[..], &Sha256::digest(&client)].concat();
+    key.verify(&signed, &signature).ok()?;
+    Some(nonce.to_string())
+}
