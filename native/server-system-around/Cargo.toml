@@ -10,3 +10,11 @@ description = "Licence, what leaves the machine, secrets, integrations and house
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 topics-server-core = { path = "../server-core" }
+# area: product
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+flate2 = "1"
+futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
+icu_collator = "2"
+regex = "1"
+tokio = { version = "1", features = ["rt", "sync", "time", "macros"] }
+url = "2"
