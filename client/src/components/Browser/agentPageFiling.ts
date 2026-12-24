@@ -8,7 +8,7 @@ import { registerUnmountedChatFiler, openInTopicWindow, topicWindowOnScreen } fr
 import { resolveBrowserNavigateUrl } from '../../lib/browserNavUrl';
 import { loadTopicWindowStore } from './topicBrowserWindowLazy';
 import { releaseArrivedSheetFromLayout } from './reclaimFromLayout';
-import { holdOffscreenPage, releaseOffscreenPages } from '../../state/offscreenAgentPages';
+import { holdOffScreenPage, releaseOffScreenPages } from '../../state/offScreenAgentPages';
 
 export interface AgentPageDeps {
   /** Too narrow for a chat window: the page stays a tab. */
@@ -36,7 +36,7 @@ export function installUnmountedChatFiler(deps: () => AgentPageDeps): () => void
       }
       // Not held if the chat came on screen meanwhile, or the page is on loan.
       if (holdsNativeView?.(topicId) && !topicWindowOnScreen(topicId) && s.findTopicHoldingSheet(sheet.contextId, topicId) === topicId) {
-        holdOffscreenPage({ topicId, contextId: sheet.contextId, url: sheet.url });
+        holdOffScreenPage({ topicId, contextId: sheet.contextId, url: sheet.url });
       }
     });
     return true;
@@ -59,7 +59,7 @@ export function claimAgentPage(
 
 /** The agent closed its page: its sheet goes too, wherever the window is. */
 export async function closeAgentSheet(contextId: string, hostTopicId?: string): Promise<void> {
-  releaseOffscreenPages((p) => p.contextId === contextId);
+  releaseOffScreenPages((p) => p.contextId === contextId);
   const s = await loadTopicWindowStore();
   const owner = hostTopicId ?? contextId;
   await s.ensureTopicWindowLoaded(owner);

@@ -4,7 +4,7 @@
  * On the desktop app a page is drawn by a native view that exists only while a
  * panel is mounted; a sheet filed for a chat nobody opened would otherwise be
  * driven on the server's invisible browser, a different page from the one the
- * person later opens. These pages are mounted off screen (`OffscreenAgentPages`)
+ * person later opens. These pages are mounted off screen (`OffScreenAgentPages`)
  * until their chat takes them, moved and not reloaded (TOPIC-BROWSER-06).
  */
 import { beginNativeViewMove } from '../lib/shell/nativeBrowserViews';
@@ -28,18 +28,18 @@ function set(next: readonly HeldPage[]): void {
   for (const listener of listeners) listener();
 }
 
-export function holdOffscreenPage(page: HeldPage): void {
+export function holdOffScreenPage(page: HeldPage): void {
   if (held.some((p) => p.contextId === page.contextId)) return;
   set([...held, page].slice(-MAX_HELD_PAGES));
 }
 
-export function releaseOffscreenPages(match: (page: HeldPage) => boolean): void {
+export function releaseOffScreenPages(match: (page: HeldPage) => boolean): void {
   if (held.some(match)) set(held.filter((p) => !match(p)));
 }
 
-export const getOffscreenPages = (): readonly HeldPage[] => held;
+export const getOffScreenPages = (): readonly HeldPage[] => held;
 
-export function subscribeOffscreenPages(listener: () => void): () => void {
+export function subscribeOffScreenPages(listener: () => void): () => void {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
 }
@@ -48,11 +48,11 @@ export function subscribeOffscreenPages(listener: () => void): () => void {
 // letting go here must not close it.
 onTopicWindowDoor((topicId) => {
   for (const page of held) if (page.topicId === topicId) beginNativeViewMove(page.contextId);
-  releaseOffscreenPages((p) => p.topicId === topicId);
+  releaseOffScreenPages((p) => p.topicId === topicId);
 });
 
 // A sheet closed or moved elsewhere (another device, an archive) lets its view go.
 subscribeTopicPages((topicId) => {
   const tabs = getTopicPages().get(topicId) ?? [];
-  releaseOffscreenPages((p) => p.topicId === topicId && !tabs.some((t) => t.contextId === p.contextId));
+  releaseOffScreenPages((p) => p.topicId === topicId && !tabs.some((t) => t.contextId === p.contextId));
 });

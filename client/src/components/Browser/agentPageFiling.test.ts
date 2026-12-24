@@ -6,7 +6,7 @@ import { openInTopicWindow } from '../../lib/topicWindowDoor';
 import { claimAgentPage, closeAgentSheet, installUnmountedChatFiler, reuniteDoubledPages, type AgentPageDeps } from './agentPageFiling';
 import { loadTopicWindowStore } from './topicBrowserWindowLazy';
 import { __resetTopicWindows } from '../../state/topicBrowserWindow';
-import { getOffscreenPages, releaseOffscreenPages } from '../../state/offscreenAgentPages';
+import { getOffScreenPages, releaseOffScreenPages } from '../../state/offScreenAgentPages';
 
 const CHAT = 'chat-off-screen';
 const PROJECT_CHAT = 'project-chat-off-screen';
@@ -35,7 +35,7 @@ afterEach(() => {
   uninstall();
   globalThis.fetch = originalFetch;
   __resetTopicWindows();
-  releaseOffscreenPages(() => true);
+  releaseOffScreenPages(() => true);
 });
 
 async function sheetsOf(topicId: string) {
@@ -98,9 +98,9 @@ describe('an agent page belongs to its chat, on screen or not', () => {
     claimAgentPage({ contextId: 'child', hostTopicId: PARENT, url: 'https://example.test/c' }, deps);
     await sheetsOf(PARENT);
     await sheetsOf(CHAT);
-    expect(getOffscreenPages().map((p) => p.contextId)).toEqual([CHAT]);
+    expect(getOffScreenPages().map((p) => p.contextId)).toEqual([CHAT]);
     await closeAgentSheet(CHAT);
-    expect(getOffscreenPages()).toEqual([]);
+    expect(getOffScreenPages()).toEqual([]);
   });
 
   it('follows a filed page without bringing it to the front again', async () => {

@@ -1,18 +1,18 @@
-/** Mounts, out of sight, the pages `offscreenAgentPages` holds (TOPIC-BROWSER-06). */
+/** Mounts, out of sight, the pages `offScreenAgentPages` holds (TOPIC-BROWSER-06). */
 import { lazy, Suspense, useSyncExternalStore } from 'react';
-import { getOffscreenPages, subscribeOffscreenPages } from '../../state/offscreenAgentPages';
+import { getOffScreenPages, subscribeOffScreenPages } from '../../state/offScreenAgentPages';
 import { loadTopicWindowStore } from './topicBrowserWindowLazy';
 
 const RemoteBrowserPanel = lazy(() => import('./RemoteBrowserPanel').then((m) => ({ default: m.RemoteBrowserPanel })));
 
-export function OffscreenAgentPages() {
-  const pages = useSyncExternalStore(subscribeOffscreenPages, getOffscreenPages, getOffscreenPages);
+export function OffScreenAgentPages() {
+  const pages = useSyncExternalStore(subscribeOffScreenPages, getOffScreenPages, getOffScreenPages);
   if (!pages.length) return null;
   const update = (topicId: string, contextId: string, patch: { url?: string; title?: string }) => {
     void loadTopicWindowStore().then((s) => s.topicBrowserWindow.updateSheet(topicId, contextId, patch));
   };
   return (
-    <div style={{ display: 'none' }} aria-hidden="true" data-testid="offscreen-agent-pages">
+    <div style={{ display: 'none' }} aria-hidden="true" data-testid="off-screen-agent-pages">
       {pages.map((p) => (
         <Suspense key={p.contextId} fallback={null}>
           <RemoteBrowserPanel
