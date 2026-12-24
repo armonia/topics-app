@@ -4,7 +4,7 @@ import { MODAL_BACKDROP, MODAL_LAYER, MODAL_PANEL, MODAL_SHEET } from '../../lib
 import { DIALOG_COLUMNS_H, DIALOG_MAX_H, MOBILE_SHEET_MAX_H, dialogWidthCss, type DialogWidth } from '../../lib/popoverStyles';
 import { DialogLayerContext } from '../../lib/dialogLayer';
 import { useExitGhost } from '../../lib/exitGhost';
-import { useConfirm } from '../../hooks/useConfirm';
+import { useConfirm } from '../../hooks/confirmContext';
 import { useModalDialog } from '../../hooks/useModalDialog';
 import { useMobile } from '../../hooks/useMobile';
 import { useSheetDrag } from '../../hooks/useSheetDrag';
