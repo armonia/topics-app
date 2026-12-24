@@ -1,6 +1,3 @@
-use std::sync::mpsc;
-use std::time::Duration;
-
 use super::world::*;
 use crate::auto_merge::LandSkipCode as Code;
 use crate::auto_merge::*;
@@ -414,18 +411,6 @@ fn a_build_that_left_no_bundle_is_never_a_success() {
     assert_eq!(build(vec![(0, broken()), (0, None)]), (0, None, 1));
     assert_eq!(build(vec![(0, broken()), (0, broken())]), (2, broken(), 1));
     assert_eq!(build(vec![(1, None), (1, None)]), (1, None, 1));
-}
-
-#[test]
-fn when_idle_waits_for_what_is_queued() {
-    let (service, asked, _) = World::default().service();
-    service.try_merge("0123456789", "a title", None).expect("a land");
-    let before = asked.lock().expect("git log").len();
-    let (said, heard) = mpsc::channel();
-    service.when_idle("/repo", move || {
-        let _ = said.send(());
-    });
-    assert!(heard.recv_timeout(Duration::from_secs(5)).is_ok() && before > 0);
 }
 
 #[test]
