@@ -1,0 +1,1 @@
+//! `shared/stopped-log.ts`.

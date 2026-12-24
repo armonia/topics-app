@@ -1,0 +1,1 @@
+//! `shared/project-scripts.ts`.
