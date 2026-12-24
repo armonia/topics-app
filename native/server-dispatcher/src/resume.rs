@@ -132,7 +132,8 @@ impl DelegatedHost for TurnHost {
     }
 }
 
-fn is_sqlite_busy(error: &PortError) -> bool {
+/// `isSqliteBusy` of `lib/sqlite-busy.ts`.
+pub fn is_sqlite_busy(error: &PortError) -> bool {
     let text = format!("{} {}", error.code.as_deref().unwrap_or(""), error.message).to_lowercase();
     ["sqlite_busy", "sqlite_locked", "database is locked"].iter().any(|needle| text.contains(needle))
 }
