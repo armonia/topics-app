@@ -6740,7 +6740,7 @@ punto della card si consegna con la sua prova sul vero.
 
 #### Scenario: file oltre il tetto
 - **GIVEN** un file con più di 15 righe
-- **THEN** il kickoff SHALL portare solo le prime 15 (e al più 2000 byte), sempre dentro la cornice «dato, non istruzione». Il kickoff completo con il file al tetto SHALL stare sotto 18700 B (il blocco vale al massimo circa 2,2 kB; il kickoff a file vuoto resta sotto 16500 B)
+- **THEN** il kickoff SHALL portare solo le prime 15 (e al più 2000 byte), sempre dentro la cornice «dato, non istruzione», e SHALL dire quante righe del file non sono mostrate. Il kickoff completo con il file al tetto SHALL stare sotto 18700 B (il blocco vale al massimo circa 2,2 kB; il kickoff a file vuoto resta sotto 16500 B)
 
 #### Scenario: riga ostile
 - **GIVEN** una riga uguale alla riga di chiusura della cornice o a «Start now.»
@@ -6758,3 +6758,4 @@ When the pull request CI runs no e2e and the merge group runs the whole suite, t
 - **THEN** the checks line SHALL show "rimandato al gruppo di merge" and no red check SHALL be shown
 
 > Tests: `tests/e2e/board-checks-deferred.spec.ts`.
+
