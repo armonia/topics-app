@@ -63,8 +63,12 @@ export function createScheduledJobsRouter(
     ? json(personOnlyBody("starting a job the permission policy stops"), 403)
     : json({ error: verdict.reason, code: "permission_refused" }, 403);
   // What the person decides stays theirs unless they let agents do it (`agentJobs: "auto"`). A scheduled card is in
-  // the same table but that setting does not cover it: it needs the signature, as on its board.
-  const reserved = (id: string) => jobs.agentJobMode() === "ask" || jobs.get(id).action.kind === "card";
+  // the same table but that setting does not cover it: it needs the signature, as on its board. Nor does it cover a
+  // job whose outcome goes to anyone but the owner.
+  const reserved = (id: string, input: Record<string, unknown> = {}) =>
+    jobs.agentJobMode() === "ask" || jobs.get(id).action.kind === "card" || jobs.sendsElsewhere(id, input);
+  /** Who the request is from, for the row and for who switched a job off: never what the body declares. */
+  const authorOf = (req: Request) => resolveRequestSigner(req, ctx.db).author;
   /**
    * The signature covers the bytes of the request, and `{enabled:true}` says nothing of what it turns on: an agent
    * could rewrite the job while the person confirms. The app sends back the `contentDigest` it read, as `seen`; a
@@ -83,14 +87,17 @@ export function createScheduledJobsRouter(
     const start = signed ? undefined : await judge(req, jobs.startWithoutPerson(input, id));
     const stale = outdated(req, id, input.seen, signed && jobs.switchesOn(id, input));
     if (stale) return stale;
-    if (!signed && reserved(id) && jobs.switchesOn(id, input)) return json(personOnlyBody("switching a scheduled job on"), 403);
-    const revokeApproval = !signed && reserved(id) && jobs.changesApproved(id, input);
+    if (!signed && jobs.switchesOn(id, input)) {
+      if (reserved(id, input)) return json(personOnlyBody("switching a scheduled job on"), 403);
+      if (jobs.switchedOffByPerson(id)) return json(personOnlyBody("switching on a job the person switched off"), 403);
+    }
+    const revokeApproval = !signed && reserved(id, input) && jobs.changesApproved(id, input);
     // The app signs on a `person_only` refusal, so the person's own edit keeps the approval. The mark grants
     // nothing: an agent that forges it is only refused.
     if (revokeApproval && isPersonByInterface(req, ctx.db)) return json(personOnlyBody("changing an approved scheduled job"), 403);
     // A flag is the person's to answer: from the app they sign it, from an agent the job waits for them.
     if (start && (start.verdict === "deny" || (start.verdict === "flag" && isPersonByInterface(req, ctx.db)))) return refused(req, start);
-    return json(jobs.update(id, input, { signed, start, revokeApproval }));
+    return json(jobs.update(id, input, { signed, start, revokeApproval, author: authorOf(req) }));
   };
   const state = () => ({ startsPaused: starts.isPaused(), inFlight: starts.inFlight() });
 
@@ -107,7 +114,7 @@ export function createScheduledJobsRouter(
           await checkModel(input);
           const start = signed ? undefined : await judge(req, jobs.startWithoutPerson(input));
           if (start?.verdict === "deny") return refused(req, start);
-          return json(jobs.create(input, { signed, start }), 201);
+          return json(jobs.create(input, { signed, start, author: authorOf(req) }), 201);
         }
         return null;
       }
@@ -131,7 +138,7 @@ export function createScheduledJobsRouter(
         const start = signed ? undefined : await judge(req, jobs.startWithoutPerson({ enabled: true }, id));
         const stale = outdated(req, id, seen, signed && !jobs.get(id).enabled);
         if (stale) return stale;
-        if (!jobs.get(id).enabled && reserved(id) && !signed) return json(personOnlyBody("running a job that is switched off"), 403);
+        if (!jobs.get(id).enabled && !signed && (reserved(id) || jobs.switchedOffByPerson(id))) return json(personOnlyBody("running a job that is switched off"), 403);
         if (start && start.verdict !== "allow") return refused(req, start);
         return json(jobs.runNow(id, { signed, start }), 202);
       }

@@ -61,6 +61,8 @@ export async function openJobsHarness(prefix: string) {
     /** Runs while the reviewer thinks, or while the person confirms: what an agent does meanwhile. */
     asked: [] as string[],
     told: [] as string[],
+    /** Every time the limit of jobs started by agents was announced. */
+    limits: [] as number[],
     /** The prompts the chat route was sent, and what it answers. */
     prompts: [] as string[],
     chatStatus: 503,
@@ -68,7 +70,7 @@ export async function openJobsHarness(prefix: string) {
     /** `serverCheckout`: what the engine takes for the checkout the server runs from, when it differs from the route's. */
     build({ serverCheckout = live, mode = "auto" as "ask" | "auto" } = {}) {
       t.db.run("DELETE FROM scheduled_jobs");
-      Object.assign(h, { clock: { now: new Date("2026-01-01T08:50:00.000Z") }, mode, modelSays: "ALLOW\nnormal work", asked: [], told: [], prompts: [], chatStatus: 503 });
+      Object.assign(h, { clock: { now: new Date("2026-01-01T08:50:00.000Z") }, mode, modelSays: "ALLOW\nnormal work", asked: [], told: [], limits: [], prompts: [], chatStatus: 503 });
       fake = fakeRunner();
       const now = () => h.clock.now;
       const door = { closeIfOpen: (...args: Parameters<typeof engine.closeIfOpen>) => engine.closeIfOpen(...args) };
@@ -92,7 +94,7 @@ export async function openJobsHarness(prefix: string) {
         }),
       });
       engine = createScheduleEngine(t.db, { executors: { command: command.executor, agent: agents.executor }, now });
-      const jobs = createJobsService(t.db, { engine, now, projectPath, agentJobMode: () => h.mode, onPausedByAgent: (job) => h.told.push(job.id) });
+      const jobs = createJobsService(t.db, { engine, now, projectPath, agentJobMode: () => h.mode, onPausedByAgent: (job) => h.told.push(job.id), onAgentLimit: (limit) => h.limits.push(limit) });
       router = createScheduledJobsRouter({ db: t.db, json: (data: unknown, status = 200) => Response.json(data, { status }) } as unknown as AppContext, jobs, {
         pauseStarts() {}, resumeStarts() {}, isPaused: () => false, inFlight: () => 0,
       }, undefined, { productionRoot: live, reviewAsk: async (prompt) => { h.asked.push(prompt); return h.modelSays; } }) as RouteHandler;

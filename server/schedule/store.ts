@@ -62,6 +62,8 @@ export interface ScheduledJobRow {
   id: string; name: string; project_id: string | null; schedule_json: string; action_json: string;
   deliver_json: string | null; policy_json: string; enabled: number; next_run_at: string | null; next_run_zone: string | null;
   created_by: string; created_at: string; updated_at: string; deleted_at: string | null;
+  /** Who switched it off, while it is off: `user` = the person (PERSON-SIG-16). */
+  switched_off_by: string | null;
   /** 1 while a job made without the person waits for them to turn it on (R26). */
   awaiting_owner: number;
   /** When the job got its delivery block: older runs are never delivered. */

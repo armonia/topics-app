@@ -54,12 +54,29 @@ describe("letting agents start their own jobs is the person's", () => {
     expect(stored()).toBe('{"agentJobs":"ask"}');
   });
 
-  test("auto to ask, clearing, and every other change of the JSON stay open", async () => {
-    expect(await gated(JSON.stringify(OWNER))).toBe(200);
+  test("a new or different owner or sending command needs the signature, in both modes (PERSON-SIG-16)", async () => {
+    const adapter = { argv: ["/opt/send", "{chat}"] };
+    for (const agentJobs of ["ask", "auto"]) {
+      const before = JSON.stringify({ ...OWNER, adapter, agentJobs });
+      updateAppSettings({ scheduledDelivery: before });
+      for (const change of [{ owner: { channel: "c", chat: "a stranger", thread: "" } }, { adapter: { argv: ["/tmp/mine"] } }, { adapter: { ...adapter, env: { TOKEN_FILE: "/tmp/x" } } }]) {
+        expect(await gated(JSON.stringify({ ...OWNER, adapter, agentJobs, ...change }))).toBe(403);
+      }
+      expect(stored()).toBe(before);
+    }
+    const first = JSON.stringify({ adapter });
+    updateAppSettings({ scheduledDelivery: null });
+    for (const after of [JSON.stringify(OWNER), first]) expect(await gated(after)).toBe(403);
+    expect(await gated(first, true)).toBe(200);
+    expect(stored()).toBe(first);
+  });
+
+  test("auto to ask, removing, clearing, and every other change of the JSON stay open", async () => {
+    updateAppSettings({ scheduledDelivery: JSON.stringify(OWNER) });
     expect(await gated(JSON.stringify({ ...OWNER, agentJobs: "ask", digest: { hours: [9] } }))).toBe(200);
-    for (const after of [JSON.stringify({ ...OWNER, agentJobs: "ask" }), JSON.stringify(OWNER), null]) {
+    for (const after of [JSON.stringify({ ...OWNER, agentJobs: "ask" }), "{}", null]) {
       updateAppSettings({ scheduledDelivery: AUTO });
-      expect(await gated(JSON.stringify({ agentJobs: "auto", digest: { hours: [9] } }))).toBe(200);
+      expect(await gated(JSON.stringify({ ...OWNER, agentJobs: "auto", digest: { hours: [9] } }))).toBe(200);
       expect(await gated(after)).toBe(200);
       expect(stored()).toBe(after);
     }

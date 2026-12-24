@@ -1,4 +1,5 @@
 import { isAbsolute } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { parseReservedAskClasses } from "../../shared/ask-class";
 import { parseOwnerNames } from "../../shared/waits-on-person";
 import type { AppContext, RouteHandler } from "../types";
@@ -83,10 +84,15 @@ function loosensAgentGuard(patch: Partial<AppSettings>): boolean {
   }
   // From listing to removing folders: a removal cannot be undone. Back to `list` stays free.
   if ("worktreeGcMode" in patch && resolveWorktreeGcMode() === "list" && resolveWorktreeGcMode(after) === "remove") return true;
-  // `ask` to `auto` lets agents start jobs alone. Compared on the value in force, not on the text: the rest of that JSON stays free.
-  if ("scheduledDelivery" in patch
-    && parseDeliverySettings(before.scheduledDelivery).agentJobs === "ask"
-    && parseDeliverySettings(after.scheduledDelivery).agentJobs === "auto") return true;
+  // `ask` to `auto` lets agents start jobs alone, and a new receiver or sending command moves what the person
+  // approved. Compared on the values in force, not on the text: removing one and the rest of that JSON stay free.
+  if ("scheduledDelivery" in patch) {
+    const was = parseDeliverySettings(before.scheduledDelivery);
+    const next = parseDeliverySettings(after.scheduledDelivery);
+    if (was.agentJobs === "ask" && next.agentJobs === "auto") return true;
+    if (next.owner && !isDeepStrictEqual(next.owner, was.owner)) return true;
+    if (next.adapter && !isDeepStrictEqual(next.adapter, was.adapter)) return true;
+  }
   return false;
 }
 
