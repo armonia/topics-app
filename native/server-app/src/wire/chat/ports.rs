@@ -1,7 +1,5 @@
 //! The port traits of `native/server-chat` answered with other crates' functions.
 
-use std::process::Command;
-
 use serde_json::Value;
 use topics_server_chat::external::chat_tools::{limited_chat_keys, read_chat_tools};
 use topics_server_chat::ports::{Blobs, Notices, ResumeRole};
@@ -100,13 +98,5 @@ impl TopicPorts for Topics {
     }
     fn chat_tools(&self, db: &Connection, session_key: &str) -> rusqlite::Result<Option<Vec<String>>> {
         read_chat_tools(Some(db), session_key)
-    }
-}
-
-/// `git` in a folder, for the sweeps of the checkouts.
-pub(crate) fn run_git(cwd: &std::path::Path, args: &[&str]) -> (i32, String) {
-    match Command::new("git").arg("-C").arg(cwd).args(args).output() {
-        Ok(out) => (out.status.code().unwrap_or(-1), String::from_utf8_lossy(&out.stdout).into_owned()),
-        Err(error) => (-1, error.to_string()),
     }
 }
