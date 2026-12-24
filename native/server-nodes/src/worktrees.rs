@@ -1,21 +1,18 @@
-//! `server/routes/nodes-worktrees.ts`, the policy shape of
-//! `services/worktree-policy.ts` and the summary of `services/worktree-summary.ts`:
-//! this machine's worktrees as its primary sees them.
+//! `server/routes/nodes-worktrees.ts` and the policy shape of
+//! `services/worktree-policy.ts`: this machine's worktrees as its primary sees them.
 
 use std::sync::mpsc::{self, RecvTimeoutError};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{json, Map, Value};
 
 use crate::ports::SettingError;
-use crate::serve::{now_ms, Call, Nodes, Routed};
+use crate::serve::{Call, Nodes, Routed};
 use crate::{coded, json_answer, scope};
 
 /// How long a cleanup pass is waited for before the route answers `started`.
 const GC_ANSWER_WAIT: Duration = Duration::from_secs(5);
-/// How long a measure stays current.
-const SUMMARY_TTL_MS: i64 = 10 * 60_000;
 
 /// Wire name and setting of each policy field.
 const FIELDS: [(&str, &str); 6] = [
@@ -26,60 +23,6 @@ const FIELDS: [(&str, &str); 6] = [
     ("abandonDays", "worktreeAbandonDays"),
     ("cargoTargetMode", "cargoTargetMode"),
 ];
-
-/// The last measure, served without waiting; a stale one is taken again in the
-/// background, one at a time.
-#[derive(Default)]
-pub struct SummaryCache(Mutex<Measure>);
-
-#[derive(Default)]
-struct Measure {
-    /// Summary, folders, when.
-    last: Option<(Value, Value, i64)>,
-    running: bool,
-    /// Bumped by `invalidate`: an older measure must not land over the new state.
-    generation: u64,
-}
-
-impl SummaryCache {
-    fn lock(&self) -> MutexGuard<'_, Measure> {
-        self.0.lock().unwrap_or_else(|p| p.into_inner())
-    }
-
-    pub fn invalidate(&self) {
-        let mut measure = self.lock();
-        measure.generation += 1;
-        measure.last = None;
-    }
-}
-
-/// `summarizePlan`.
-fn summarize(plan: &Value, root: &str, free_gb: Option<f64>, at_ms: i64) -> Value {
-    let none = Vec::new();
-    let entries = plan["entries"].as_array().unwrap_or(&none);
-    let of = |cls: &str| entries.iter().filter(|e| e["cls"] == cls).count();
-    let weighed: Vec<f64> = entries.iter().filter(|e| e["cls"] != "foreign").filter_map(|e| e["bytes"].as_f64()).collect();
-    json!({
-        "root": root,
-        "count": of("tracked") + of("orphan"),
-        "bytes": (!weighed.is_empty()).then(|| weighed.iter().sum::<f64>() as i64),
-        "rootFreeGb": free_gb.map(|gb| number((gb * 10.0).round() / 10.0)),
-        "foreign": plan["foreignCount"],
-        "ghosts": of("ghost"),
-        "orphans": of("orphan"),
-        "scanMs": plan["scanMs"],
-        "at": topics_server_core::js::iso_time(at_ms),
-    })
-}
-
-/// A JavaScript number: a whole one prints without a point.
-fn number(n: f64) -> Value {
-    if n.fract() == 0.0 && n.abs() < 9e15 {
-        json!(n as i64)
-    } else {
-        json!(n)
-    }
-}
 
 /// `parsePolicyShape`: the fields given, and whether it is a preview.
 fn parse_policy(body: Option<&Value>) -> Result<(Map<String, Value>, bool), Vec<SettingError>> {
@@ -138,37 +81,6 @@ fn invalid_policy(errors: Vec<SettingError>) -> Value {
 }
 
 impl Nodes {
-    /// The last measure and its folders, never waiting.
-    fn summary(self: &Arc<Self>) -> (Value, Value) {
-        let mut measure = self.summary.lock();
-        let stale = measure.last.as_ref().is_none_or(|(.., at)| now_ms() - at >= SUMMARY_TTL_MS);
-        if stale && !measure.running {
-            measure.running = true;
-            let (nodes, generation) = (self.clone(), measure.generation);
-            std::thread::spawn(move || nodes.measure(generation));
-        }
-        match &measure.last {
-            Some((summary, entries, _)) => (summary.clone(), entries.clone()),
-            None => (Value::Null, Value::Null),
-        }
-    }
-
-    fn measure(&self, generation: u64) {
-        let taken = self.host.worktree_plan(true).and_then(|plan| {
-            let Some(plan) = plan else { return Ok(None) };
-            let (root, free) = self.host.worktree_root()?;
-            let at = now_ms();
-            Ok(Some((summarize(&plan, &root, free, at), plan["entries"].clone(), at)))
-        });
-        let mut measure = self.summary.lock();
-        measure.running = false;
-        match taken {
-            Ok(Some(taken)) if measure.generation == generation => measure.last = Some(taken),
-            Ok(_) => {}
-            Err(missing) => eprintln!("[worktree-summary] the measure failed: not wired: {}", missing.0),
-        }
-    }
-
     pub(crate) fn worktrees(self: &Arc<Self>, call: &Call) -> Routed {
         // A delegated credential first: it is scoped to one run, not to this disk.
         if call.delegated_id().is_some() {
@@ -195,12 +107,10 @@ impl Nodes {
                 if method != "GET" {
                     return not_allowed();
                 }
-                self.host.worktrees_ready()?;
-                let (summary, entries) = self.summary();
+                let summary = self.host.worktree_summary()?;
                 let mut out = json!({ "worktreeStandard": 1, "summary": summary });
                 if call.query_value("list").as_deref() == Some("1") {
-                    // The folders come from the same measure, asked twice as in Bun.
-                    out["entries"] = entries;
+                    out["entries"] = self.host.worktree_entries()?;
                 }
                 Ok(json_answer(200, out))
             }
@@ -208,9 +118,8 @@ impl Nodes {
                 if method != "POST" {
                     return not_allowed();
                 }
-                self.host.worktrees_ready()?;
                 if call.query_value("dryRun").as_deref() == Some("1") {
-                    return Ok(match self.host.worktree_plan(false)? {
+                    return Ok(match self.host.worktree_plan()? {
                         Some(plan) => json_answer(200, json!({ "dryRun": true, "plan": plan })),
                         None => coded(500, "the preview could not be built", "internal"),
                     });
@@ -219,7 +128,7 @@ impl Nodes {
                 let nodes = self.clone();
                 std::thread::spawn(move || {
                     let result = nodes.host.worktree_gc();
-                    nodes.summary.invalidate();
+                    nodes.host.forget_worktree_summary();
                     // A failure after the answer has nobody left to hear it.
                     match &result {
                         Ok(Err(error)) => eprintln!("[worktree-gc] pass asked by the primary failed: {error}"),
@@ -257,7 +166,7 @@ impl Nodes {
                     return Ok(json_answer(200, json!({ "ok": true, "dryRun": true, "before": before, "after": current_policy(&settings) })));
                 }
                 self.host.apply_settings(patch)?;
-                self.summary.invalidate();
+                self.host.forget_worktree_summary();
                 Ok(json_answer(200, json!({ "ok": true, "before": before, "after": current_policy(&self.host.settings()?) })))
             }
         }

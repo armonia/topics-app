@@ -20,7 +20,6 @@ use topics_server_system_around::security::ports::{NodeRevoker, Notifications};
 use topics_server_system_around::security::revocation::RevocationRetry;
 use topics_server_system_around::security::small::strip_ctrl;
 
-use super::ports::not_wired;
 use super::routes::{answer, coded, internal, node_failure, not_found, ok, read_json, repository_key_of_folder, St};
 use super::services::{Client, Machines};
 
@@ -42,11 +41,12 @@ impl NodeRevoker for Revoker {
     }
 }
 
-struct Bell;
+/// The bell, on the connection of the round.
+struct Bell<'a>(&'a Connection);
 
-impl Notifications for Bell {
-    fn record(&self, _: Value) {
-        not_wired("attention::record_notification (a blocked revocation is only logged)");
+impl Notifications for Bell<'_> {
+    fn record(&self, notification: Value) {
+        crate::wire::nodes::record_notification(self.0, &notification);
     }
 }
 
@@ -66,7 +66,7 @@ pub async fn tick_revocations(m: &Arc<Machines>, request_id: Option<String>, for
         let db = open(&m).map_err(|e| e.to_string())?;
         let node = Revoker { client: m.client.clone(), runtime };
         // The node's half cancels cards on the board: the tasks area owns that.
-        let retry = RevocationRetry { node: Some(&node), board: None, notify: &Bell, now_ms: &js::now_ms, backoff_ms: 10_000 };
+        let retry = RevocationRetry { node: Some(&node), board: None, notify: &Bell(&db), now_ms: &js::now_ms, backoff_ms: 10_000 };
         retry.tick(&m.revocations, &db, request_id.as_deref(), force).map(drop).map_err(|e| e.to_string())
     })
     .await
