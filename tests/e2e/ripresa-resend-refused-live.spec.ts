@@ -53,6 +53,7 @@ import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures
 import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
 import { openTwoDevices } from "./helpers/multi-client";
+import { recordVideoIfAllowed } from "./helpers/recording";
 
 hermetic(test);
 test.describe.configure({ timeout: 180_000 });
@@ -129,7 +130,7 @@ test.describe("a resend the chat route refused, with the chat open in two window
 
     const devices = await openTwoDevices(browser, {
       seed: (r) => resetPaneStore(r, [a]),
-      contextOptions: { recordVideo: { dir: test.info().outputPath("videos") } },
+      contextOptions: { ...recordVideoIfAllowed({ dir: test.info().outputPath("videos") }) },
     });
     try {
       const { pageA, pageB } = devices;

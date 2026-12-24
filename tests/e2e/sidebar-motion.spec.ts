@@ -79,7 +79,10 @@ async function sampleDuring(
           const el = all.find((e) => { const r = e.getBoundingClientRect(); return r.width > 0 || r.height > 0; }) ?? all[0];
           if (!el) return null;
           const r = el.getBoundingClientRect();
-          return { x: r.x, y: r.y, w: r.width, h: r.height, o: Number(getComputedStyle(el).opacity) };
+          // As it is seen: a fold fades its body, not each row inside it.
+          let o = 1;
+          for (let n: Element | null = el; n; n = n.parentElement) o *= Number(getComputedStyle(n).opacity);
+          return { x: r.x, y: r.y, w: r.width, h: r.height, o };
         };
         const tick = () => {
           const now = performance.now();
@@ -295,8 +298,8 @@ test.describe("Sidebar motion contract", () => {
       const menu = page.getByRole("menu");
       await menu.waitFor({ state: "visible" });
       await menu.getByRole("menuitem", { name: /Archivia/ }).click();
-      await expect(menu.getByText(/Archiviare il topic/)).toBeVisible({ timeout: 3000 });
-      const confirm = menu.locator("button", { hasText: "Archivia" });
+      const confirm = page.getByRole("dialog", { name: "Archiviare il topic?" }).getByRole("button", { name: "Archivia" });
+      await expect(confirm).toBeVisible({ timeout: 3000 });
 
       // `head` is the project header, which is not a treeitem: whichever side
       // of `top` it sits on, it must not jump under the copy either.
