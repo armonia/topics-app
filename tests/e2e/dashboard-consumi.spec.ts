@@ -105,6 +105,7 @@ test.describe("consumi in the dashboard", () => {
       ...recordVideoIfAllowed({ dir: testInfo.outputPath("phone-video"), size: { width: 390, height: 844 } }),
     });
     const page = await ctx.newPage();
+    await stubQuotaRate(page);
     try {
       await page.goto("/");
       await expect(page.getByTestId("mobile-chrome-bar")).toBeVisible({ timeout: 30_000 });
@@ -113,6 +114,7 @@ test.describe("consumi in the dashboard", () => {
       await expect(pane.getByTestId("hub-usage-section")).toBeVisible({ timeout: 20_000 });
       await expect(pane.getByTestId("hub-usage-decide")).toBeVisible({ timeout: 20_000 });
       await expect(pane.getByTestId("hub-usage-model-row")).toHaveCount(3, { timeout: 20_000 });
+      await expect(pane.getByTestId("hub-usage-kpi-list")).toContainText(/≈[\d,]+%/);
       const widths = await page.evaluate(() => ({
         doc: document.documentElement.scrollWidth,
         pane: document.querySelector<HTMLElement>('[data-testid="dashboard-pane"]')!.scrollWidth,
