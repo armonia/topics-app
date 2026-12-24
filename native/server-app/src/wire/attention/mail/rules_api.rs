@@ -1,18 +1,20 @@
-//! The writes of `/api/mail-rules` (`server/routes/mail-rules.ts`): create, change, move, delete.
+//! `/api/mail-rules` (`server/routes/mail-rules.ts`): the rules, their history and their writes.
+//! The reads are `server-machine`'s queries, mounted here.
 
 use std::path::Path as FsPath;
 use std::sync::Arc;
 
 use axum::body::Bytes;
-use axum::extract::Path;
+use axum::extract::{Path, Query};
 use axum::response::Response;
-use axum::routing::{patch, post};
+use axum::routing::{get, patch};
 use axum::Router;
 use serde_json::{json, Value};
 use topics_server_attention::api::{create_mail_rule, current_mailboxes, list_mail_rules, move_mail_rule, remove_mail_rule, update_mail_rule, Refused};
 use topics_server_attention::ports::inbox::{BridgeThreads, MailSettings};
 use topics_server_core::rusqlite::Connection;
 use topics_server_core::{js, Ctx, Reply, Role};
+use topics_server_machine::mail_rules as queries;
 
 use super::Settings;
 use crate::wire::attention::notices::open_connection;
@@ -91,11 +93,33 @@ async fn write(ctx: Ctx, settings: Arc<Settings>, board: Option<Arc<Board>>, wri
     }
 }
 
+async fn read(ctx: Ctx, query: impl FnOnce(&Connection) -> topics_server_core::rusqlite::Result<Value> + Send + 'static) -> Response {
+    if ctx.caller.role == Some(Role::Guest) {
+        return Reply::error(403, "Forbidden");
+    }
+    match ctx.db.read(query).await {
+        Ok(value) => Reply::json(value),
+        Err(error) => {
+            eprintln!("[mail-rules] {error}");
+            Reply::error(500, "Internal server error")
+        }
+    }
+}
+
+async fn list(ctx: Ctx) -> Response {
+    read(ctx, queries::list).await
+}
+
+async fn actions(ctx: Ctx, Query(params): Query<Vec<(String, String)>>) -> Response {
+    let limit = params.into_iter().find(|(key, _)| key == "limit").map(|(_, value)| value);
+    read(ctx, move |db| queries::actions(db, limit.as_deref())).await
+}
+
 pub fn router(app: &Arc<App>) -> Router<Ctx> {
     let Some(db) = open_connection(app) else { return Router::new() };
     let settings = Arc::new(Settings { db: Arc::new(std::sync::Mutex::new(db)) });
     let board = app.services.find::<Board>();
-    let create = post({
+    let create = axum::routing::post({
         let (settings, board) = (settings.clone(), board.clone());
         move |ctx: Ctx, body: Bytes| write(ctx, settings, board, Write::Create(object(&body)))
     });
@@ -104,5 +128,12 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
         move |ctx: Ctx, Path(id): Path<String>, body: Bytes| write(ctx, settings, None, Write::Change(id, object(&body)))
     };
     let delete = move |ctx: Ctx, Path(id): Path<String>| write(ctx, settings, None, Write::Delete(id));
-    Router::new().route("/api/mail-rules", create.clone()).route("/api/mail-rules/", create).route("/api/mail-rules/{id}", patch(change).delete(delete))
+    let collection = get(list).merge(create);
+    // Bun ignores empty segments.
+    Router::new()
+        .route("/api/mail-rules", collection.clone())
+        .route("/api/mail-rules/", collection)
+        .route("/api/mail-rules/actions", get(actions))
+        .route("/api/mail-rules/actions/", get(actions))
+        .route("/api/mail-rules/{id}", patch(change).delete(delete))
 }
