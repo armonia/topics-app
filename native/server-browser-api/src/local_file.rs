@@ -71,6 +71,32 @@ fn media_ref_of_own_origin(raw: &str, files: Option<&dyn LocalFiles>) -> Option<
     Some(format!("{MEDIA_REF_PREFIX}{}", encode_component(&path)))
 }
 
+/// A path or a `file:` URL as the `/api/media` reference that serves it; `None`
+/// for anything else. The refusal says why, without naming who asked.
+fn serve_local_path<'a>(url: &str, files: Option<&'a dyn LocalFiles>) -> Result<Option<(String, &'a dyn LocalFiles)>, String> {
+    let Some(path) = local_path_of(url) else { return Ok(None) };
+    let Some(files) = files else { return Err("local files can't be served: this server has no media allowlist wired".into()) };
+    let allowed = if files.is_path_allowed(&path) { Some(path.clone()) } else { files.resolve_project_path(&path)? };
+    let Some(allowed) = allowed else {
+        return Err(format!(
+            "\"{path}\" is outside the paths this server may serve. Local files are shown over http (/api/media), never as file://. Copy it under ~/.topics/media (an allowed media folder) and open it from there, or open the project it belongs to."
+        ));
+    };
+    if !files.exists(&allowed) {
+        return Err(format!("\"{allowed}\" does not exist"));
+    }
+    Ok(Some((format!("{MEDIA_REF_PREFIX}{}", encode_component(&allowed)), files)))
+}
+
+/// `toServableUrl` for the engine's own navigations: the URL to load instead of
+/// a local file, `None` to go on with `url` as it is.
+pub fn servable_url(url: &str, files: &dyn LocalFiles) -> Result<Option<String>, String> {
+    if url.starts_with(MEDIA_REF_PREFIX) {
+        return Ok(None);
+    }
+    Ok(serve_local_path(url, Some(files))?.map(|(reference, files)| format!("{}{reference}", files.origin().trim_end_matches('/'))))
+}
+
 /// Where the pane really goes for the URL an agent asked for. `relative` is for
 /// a pane with an origin of its own.
 pub fn resolve_agent_nav_url(url: &str, tool: &str, relative: bool, files: Option<&dyn LocalFiles>, allow_all_schemes: bool) -> Result<String, String> {
@@ -82,18 +108,8 @@ pub fn resolve_agent_nav_url(url: &str, tool: &str, relative: bool, files: Optio
             _ => url,
         });
     }
-    if let Some(path) = local_path_of(&url) {
-        let Some(files) = files else { return Err(format!("{tool}: local files can't be served: this server has no media allowlist wired")) };
-        let allowed = if files.is_path_allowed(&path) { Some(path.clone()) } else { files.resolve_project_path(&path) };
-        let Some(allowed) = allowed else {
-            return Err(format!(
-                "{tool}: \"{path}\" is outside the paths this server may serve. Local files are shown over http (/api/media), never as file://. Copy it under ~/.topics/media (an allowed media folder) and open it from there, or open the project it belongs to."
-            ));
-        };
-        if !files.exists(&allowed) {
-            return Err(format!("{tool}: \"{allowed}\" does not exist"));
-        }
-        let reference = format!("{MEDIA_REF_PREFIX}{}", encode_component(&allowed));
+    if let Some(served) = serve_local_path(&url, files).map_err(|reason| format!("{tool}: {reason}"))? {
+        let (reference, files) = served;
         return Ok(if relative { reference } else { absolute(&reference, files) });
     }
     if !allow_all_schemes {

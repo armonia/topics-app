@@ -180,3 +180,10 @@ pub(crate) fn collect(host: &Host, policy: Option<&str>) -> Option<Value> {
         "servers": out,
     }))
 }
+
+/// What a session is launched with: the servers to scope it to (`None`: no
+/// scoping) and the ones left out. `None`: the settings could not be read.
+#[allow(clippy::type_complexity)]
+pub(crate) fn scoped(host: &Host) -> Option<(Option<Vec<(String, Value)>>, Vec<(String, &'static str)>)> {
+    resolve(host).map(|fleet| (fleet.servers, fleet.excluded))
+}

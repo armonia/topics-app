@@ -17,6 +17,13 @@ regex = { version = "1", default-features = false, features = ["std", "unicode",
 ryu-js = "1"
 topics-native = { path = "..", default-features = false }
 topics-server-files = { path = "../server-files" }
+topics-server-chat = { path = "../server-chat" }
+topics-server-claude-code = { path = "../server-claude-code" }
+topics-gate = { path = "../gate" }
+topics-server-core = { path = "../server-core" }
+topics-server-native-agent = { path = "../server-native-agent" }
+topics-server-shared = { path = "../server-shared" }
+uuid = { version = "1", features = ["v4"] }
 unicode-normalization = "0.1.25"
 aes = "0.8"
 cbc = "0.1"
@@ -43,4 +50,5 @@ panic = "unwind"
 strip = true
 
 [dev-dependencies]
+topics-server-db = { path = "../server-db" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "test-util"] }
