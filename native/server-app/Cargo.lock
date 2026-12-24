@@ -4293,6 +4293,7 @@ dependencies = [
  "sha2 0.10.9",
  "tokio",
  "topics-server-core",
+ "ureq",
 ]
 
 [[package]]
