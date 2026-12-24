@@ -1,4 +1,4 @@
-// @covers OSLINK-02
+// @covers OSLINK-02 SWCACHE-01
 /**
  * One navigation, one request on the server, with the shipped service worker in
  * control. The worker turns navigation preload on: a navigation it does not answer
@@ -11,6 +11,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { hermetic } from './fixtures/hermetic';
+import { serviceWorkerActivated } from './helpers/service-worker';
 
 hermetic(test);
 
@@ -20,11 +21,11 @@ const WORKER = readFileSync(join(__dirname, '../../client/public/sw.js'), 'utf8'
 const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 const ZIP = Buffer.alloc(3_000_000, 'topics');
 
-interface CountingServer { origin: string; seen: string[]; build: string; down: boolean; refused: number; finishSlow: () => void; stop: () => Promise<void> }
+interface CountingServer { origin: string; seen: string[]; build: string; scripted: boolean; down: boolean; refused: number; finishSlow: () => void; stop: () => Promise<void> }
 
 async function startServer(): Promise<CountingServer> {
   let slow: ServerResponse | undefined;
-  const state = { seen: [] as string[], build: 'first build', down: false, refused: 0 } as CountingServer;
+  const state = { seen: [] as string[], build: 'first build', scripted: false, down: false, refused: 0 } as CountingServer;
   const answer = (request: IncomingMessage, response: ServerResponse) => {
     if (state.down) {
       state.refused += 1;
@@ -50,7 +51,12 @@ async function startServer(): Promise<CountingServer> {
       return;
     }
     if (/^\/(api|chat|ws)/.test(path)) return send('text/html', '<p>document</p>', { 'X-Kept': 'yes', 'Content-Security-Policy': 'sandbox allow-same-origin' });
-    send('text/html', `<div id="root">${state.build}</div>`);
+    // `no-store`: the browser has no copy of its own, so only the worker's can open the page.
+    if (path === '/app.js') return send('text/javascript', `import('/lazy.js').then(({ text }) => { document.getElementById('root').textContent = text; });`, { 'Cache-Control': 'no-store' });
+    if (path === '/lazy.js') return send('text/javascript', `export const text = '${state.build}';`, { 'Cache-Control': 'no-store' });
+    if (state.scripted) return send('text/html', '<div id="root"></div><script src="/app.js"></script>', { 'X-Bundle-Rev': state.build });
+    // The real server names the bundle of the page in this header (`appShellResponse`).
+    send('text/html', `<div id="root">${state.build}</div>`, { 'X-Bundle-Rev': state.build });
   };
   const server = createServer(answer);
   await new Promise<void>((ready) => server.listen(0, '127.0.0.1', ready));
@@ -64,12 +70,24 @@ let server: CountingServer;
 test.beforeEach(async () => { server = await startServer(); });
 test.afterEach(async () => { await server.stop(); });
 
-async function openWithWorker(page: Page): Promise<void> {
+/** The first visit: the page that installs the worker is not served by it. */
+async function visitOnce(page: Page): Promise<void> {
   await page.goto(server.origin);
-  await page.evaluate(async () => { await navigator.serviceWorker.register('/sw.js'); await navigator.serviceWorker.ready; });
+  await page.evaluate(async () => { await navigator.serviceWorker.register('/sw.js'); });
+  await serviceWorkerActivated(page);
+}
+
+/** The copy is taken after the page has its answer, so the page is no sign of it. */
+const offlineCopyHolds = (page: Page, build: string) =>
+  expect.poll(() => page.evaluate(async () => (await caches.match('/'))?.text())).toContain(build);
+
+async function openWithWorker(page: Page): Promise<void> {
+  await visitOnce(page);
   await page.reload();
   await page.waitForFunction(() => navigator.serviceWorker.controller?.state === 'activated');
   expect(await page.evaluate(async () => (await (await navigator.serviceWorker.ready).navigationPreload.getState()).enabled)).toBe(true);
+  // Its request would otherwise land in what the test counts next.
+  await offlineCopyHolds(page, server.build);
 }
 
 test('every address opened in a tab reaches the server once', async ({ context, page }) => {
@@ -126,7 +144,42 @@ test('a server that restarts serves the new page, one that stays down the offlin
   server.down = false;
   await navigation;
   await expect(page.locator('#root')).toHaveText('second build');
+  await offlineCopyHolds(page, 'second build');
   server.down = true;
   await page.goto(`${server.origin}/task/any`);
   await expect(page.locator('#root')).toHaveText('second build');
+});
+
+test('with the server down the app never opens in pieces: whole after two visits, not at all after one', async ({ context, page }) => {
+  // Each navigation waits out the worker's retries, about 7 s.
+  test.slow();
+  server.scripted = true;
+  await visitOnce(page);
+  await expect(page.locator('#root')).toHaveText('first build');
+  server.down = true;
+  // In a tab of its own: Chromium loads its error page after the failure, and that
+  // would interrupt the next navigation of the same tab.
+  const tab = await context.newPage();
+  await expect(tab.goto(`${server.origin}/task/any`)).rejects.toThrow();
+  await tab.close();
+
+  server.down = false;
+  await page.goto(server.origin);
+  await expect(page.locator('#root')).toHaveText('first build');
+  await expect.poll(() => page.evaluate(async () => Promise.all(['/', '/app.js', '/lazy.js'].map(async (path) => Boolean(await caches.match(path)))))).toEqual([true, true, true]);
+  server.down = true;
+  await page.goto(`${server.origin}/task/any`);
+  await expect(page.locator('#root')).toHaveText('first build');
+});
+
+test('a new build renews the offline copy, with one request of its own', async ({ page }) => {
+  await openWithWorker(page);
+  server.build = 'second build';
+  server.seen.length = 0;
+  await page.goto(`${server.origin}/tab/panel/board`);
+  await expect(page.locator('#root')).toHaveText('second build');
+  await offlineCopyHolds(page, 'second build');
+  await page.goto(`${server.origin}/task/any`);
+  // The copy is a request for `/`: each address opened still arrives once.
+  expect(server.seen).toEqual(['/tab/panel/board', '/', '/task/any']);
 });

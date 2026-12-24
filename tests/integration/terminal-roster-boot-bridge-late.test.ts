@@ -7,7 +7,7 @@
  * reconcile is the only thing that promotes the roster, and until it does the
  * warming gate answers 503 to DELETE, resize, send, rename and reload. The
  * reconcile used to hang off the `.then` of the first connect, so a bridge that
- * took longer than the 3s spawn deadline skipped it for good: the bridge came
+ * took longer than the spawn deadline (3s then) skipped it for good: the bridge came
  * up a moment later, the next POST connected to it and created sessions, and
  * every DELETE on those sessions answered 503 until the process died.
  *
@@ -17,8 +17,8 @@
  * and every later spec file red at 0 ms.
  *
  * HOW THE LATE BRIDGE IS BUILT. `TOPICS_PTY_BRIDGE_BIN` points at a script that
- * sleeps and never opens the socket: a bridge still booting, which is what the
- * CI runner had. Once the router has given up on it, a fake bridge starts
+ * ends without ever opening the socket, so the first connect fails without waiting
+ * the whole start deadline. Once the router has given up on it, a fake bridge starts
  * listening on the same socket, the way the real one did a few seconds later.
  * The bar is the same request the warming test uses: an id nobody created must
  * go from 503 to 404, and only a reconcile can make it.
@@ -76,8 +76,8 @@ beforeAll(async () => {
   setupTestDataDir(TEST_DATA);
   delete process.env.TOPICS_DISABLE_PTY_BRIDGE;
   delete process.env.TOPICS_EMBEDDED;
-  // Started, silent, no socket: `ensureBridge` waits its whole deadline for it.
-  fs.writeFileSync(SLOW_BRIDGE_BIN, "#!/bin/sh\nexec sleep 6\n", { mode: 0o755 });
+  // Started, silent, no socket, gone: `ensureBridge` starts it once more and gives up.
+  fs.writeFileSync(SLOW_BRIDGE_BIN, "#!/bin/sh\nexec sleep 1\n", { mode: 0o755 });
   process.env.TOPICS_PTY_BRIDGE_BIN = SLOW_BRIDGE_BIN;
   errorSpy = spyOn(console, "error");
 
@@ -109,7 +109,7 @@ afterAll(async () => {
 describe("a bridge that misses the boot deadline and comes up afterwards", () => {
   test("the roster still gets reconciled: an unknown id goes from 503 to 404", async () => {
     // The CI precondition, asserted rather than assumed: the first connect
-    // really gave up on a bridge that was still booting.
+    // really gave up on the bridge.
     const bootDeadline = Date.now() + 10_000;
     while (Date.now() < bootDeadline && !bootFailureLogged()) {
       await new Promise((r) => setTimeout(r, 20));

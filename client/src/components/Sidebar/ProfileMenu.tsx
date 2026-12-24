@@ -51,8 +51,7 @@
  * signed in with, the way in when there is no account, the names of the people
  * behind the chips, the exact numbers behind the dot.
  */
-import { useLayoutEffect, useState } from 'react';
-import { MenuWidthProvider } from '../Shared/SubmenuItem';
+import { useState } from 'react';
 import { PresencePopover } from './PresencePopover';
 import { TopicsMenuItems, type TopicsMenuItemsProps } from './TopicsMenuItems';
 import { SidebarSystemMenu } from './SidebarSystemMenu';
@@ -69,46 +68,6 @@ import { ConfirmInsidePopoverContext } from '@/hooks/confirmInsidePopover';
 export type SidebarCommands = Omit<TopicsMenuItemsProps, 'isMobile' | 'onClose'> & {
   onOpenChangelog: (version: string) => void;
 };
-
-/**
- * THE PANEL IS AS WIDE AS THE COLUMN IT HANGS FROM, and never narrower than
- * this.
- *
- * It was a constant, 288. That was fine while the column measured 256: the
- * panel overhung by a little and nobody noticed. But the column drags between
- * 180 and 400 (`useSidebarAndLayout`), and at 400 the ratio inverts - a 288
- * menu hanging off a 388 card reads as a small window, which is exactly the
- * defect that was reported.
- *
- * THE ANCHOR IS MEASURED, not the state. The real width lives in a `useState`
- * of `App` that nobody in this chain can read, and it is persisted to
- * `app-settings` one round late: while the column is being dragged the measure
- * exists only in the DOM. The card that opens the menu is `w-full` inside the
- * column, so its rect IS the column, always, and with no new props. Same
- * precedent as `Select`, which measures its trigger's rect on open.
- *
- * THE FLOOR STAYS 288 because this panel holds an email field and a code
- * field: under 300 an address is typed into a two-word window. With a narrow
- * column the menu is therefore wider than the column, and that is right - it
- * is the case the number was chosen for.
- */
-const MIN_WIDTH = 288;
-
-/** The anchor's width, measured before paint and measured again while it is
- *  dragged: the `ResizeObserver` costs one call per gesture and removes the
- *  question "what if the column changes while the menu is open". */
-function useAnchorWidth(anchorEl: HTMLElement | null, floor: number): number {
-  const [width, setWidth] = useState(floor);
-  useLayoutEffect(() => {
-    if (!anchorEl) return;
-    const measure = () => setWidth(Math.max(floor, Math.round(anchorEl.getBoundingClientRect().width)));
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(anchorEl);
-    return () => observer.disconnect();
-  }, [anchorEl, floor]);
-  return width;
-}
 
 export function ProfileMenu({
   anchorEl, onClose, identity, signals, commands, openLevel = null, focusFirstRow = false, focusRequest = 0,
@@ -127,7 +86,6 @@ export function ProfileMenu({
   /** Changes when the menu is asked for again while open: focus it again. */
   focusRequest?: number;
 }) {
-  const width = useAnchorWidth(anchorEl, MIN_WIDTH);
   // The pinned foot the version row is drawn into (`SidebarSystemMenu`).
   const [versionHost, setVersionHost] = useState<HTMLDivElement | null>(null);
 
@@ -136,7 +94,8 @@ export function ProfileMenu({
       anchorEl={anchorEl}
       onClose={onClose}
       testId="profile-menu"
-      width={width}
+      // Not the plain menu's role: the account block holds an email and a code field.
+      width="list"
       focusFirstRow={focusFirstRow}
       focusRequest={focusRequest}
     >
@@ -144,14 +103,10 @@ export function ProfileMenu({
           in here now, and the account block plus the performance panel opened
           is taller than a small laptop screen. The popover flips above the card
           by itself; what it cannot do is shrink, so the cap lives here. */}
-      {/* THE MEASURE GOES DOWN TO THE LEVELS. Without it a 400 host opens
-          sublevels at 230 and the menu becomes a staircase: the number written
-          at each call site stays as the floor, and this raises it. */}
       {/* A QUESTION ASKED IN HERE IS PART OF THE MENU. The forms ask before
           they destroy («remove the licence?», «sign out?»): the dialog leaves
           the menu open behind it, and answering is not a press outside. */}
       <ConfirmInsidePopoverContext.Provider value={true}>
-      <MenuWidthProvider width={width}>
       {/* The body is capped and scrolls; the VERSION stays below it, pinned
           (18/12: with «Sistema» in here the body passed 560 and the last rows,
           the version among them, ended below the fold of the panel). 640 fits
@@ -161,7 +116,7 @@ export function ProfileMenu({
         <PlanRows onClose={onClose} openLevel={openLevel} />
 
         <div className="border-t border-app-border" />
-        <PeopleRows data={identity} width={width} onClose={onClose} />
+        <PeopleRows data={identity} onClose={onClose} />
 
         <div className="border-t border-app-border" />
         <TopicsMenuItems
@@ -181,7 +136,7 @@ export function ProfileMenu({
           versionHost={versionHost}
           beforeVersion={(
             <>
-              <MachineRows data={identity} width={width} onClose={onClose} openLevel={openLevel} />
+              <MachineRows data={identity} onClose={onClose} openLevel={openLevel} />
               <div className="border-t border-app-border" />
               <FirstRunRow onClose={onClose} />
               <SupportRow onClose={onClose} />
@@ -190,7 +145,6 @@ export function ProfileMenu({
         />
       </div>
       <div ref={setVersionHost} data-testid="profile-menu-foot" className="border-t border-app-border" />
-      </MenuWidthProvider>
       </ConfirmInsidePopoverContext.Provider>
     </PresencePopover>
   );
