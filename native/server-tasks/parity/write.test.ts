@@ -459,6 +459,39 @@ describe("board actions", () => {
     w.close();
   }
 
+  // No stub on either side: the reply to a parked question reaches the status change itself.
+  test("the parked question answered by the real service", async () => {
+    const { createTaskService } = await import("../../../server/services/tasks");
+    const { interceptBoardAction } = await import("../../../server/services/board-actions");
+    for (const label of [labels.REQUEUE_PARKED_LABEL, labels.PROMOTE_PARKED_LABEL]) {
+      const w = await open((db) => {
+        card(db, "root", { status: "review" });
+        card(db, "kid", { status: "backlog", parent_task_id: "root" });
+      });
+      calls = [];
+      let n = 0;
+      const reply = await interceptBoardAction(
+        {
+          svc: createTaskService(w.pair.bun, { now: () => NOW, uuid: () => `id-${++n}` }),
+          by: "owner",
+          dispatcher: { onEnterTodo: () => {} },
+          broadcast: () => {},
+          json: (body: unknown, status = 200) => ({ status, body }) as never,
+        } as never,
+        { projectId: PID, taskId: "root" },
+        label,
+        {},
+      );
+      const args = { by: "owner", projectId: PID, taskId: "root", text: label, force: null };
+      const got = await rust.ask({ fn: "write.interceptBoardActionLive", args, db: w.pair.rustPath, now: NOW });
+      expect(got.err).toBeUndefined();
+      expect((reply as unknown as { status: number }).status).toBe(200);
+      expect(got.ok).toEqual(JSON.parse(JSON.stringify(reply)));
+      w.sameRows();
+      w.close();
+    }
+  });
+
   const task = (id: string, status: string) => ({ id, status });
 
   test("every reserved reply, and what is not one", async () => {

@@ -18,9 +18,15 @@ pub trait CardWrites {
     fn find_closed_twin(&self, project_id: &str, fingerprint: &str, since_ms: i64, roots_only: bool) -> Result<Option<Task>>;
     fn find_duplicates(&self, project_id: &str, text: &str, limit: usize, roots_only: bool) -> Result<Vec<Value>>;
     fn add_comment(&self, args: &AddCommentArgs) -> Result<TaskComment>;
+    /// `{ task, children }`, or `None` when the question is already answered.
+    fn resolve_parked_children(&self, task_id: &str, decision: &str, by: &str) -> Result<Option<Value>>;
 }
 
 impl CardWrites for TaskService<'_> {
+    fn resolve_parked_children(&self, task_id: &str, decision: &str, by: &str) -> Result<Option<Value>> {
+        let outcome = TaskService::resolve_parked_children(self, task_id, decision, Some(by))?;
+        outcome.map(serde_json::to_value).transpose().map_err(|e| crate::api::TaskError::new("internal", e.to_string()))
+    }
     fn get(&self, task_id: &str, project_id: Option<&str>) -> Result<Option<TaskDetail>> {
         TaskService::get(self, task_id, project_id)
     }
