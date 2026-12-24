@@ -1,6 +1,8 @@
 //! The `provider` area: the SDK provider (`providers/claude.ts`), the model
 //! catalog of the installed CLI, its argv, launch and stream decoding.
 
+pub mod anthropic_http;
+pub mod api_adapter;
 pub mod api_outage;
 pub mod args;
 pub mod claude_api;
