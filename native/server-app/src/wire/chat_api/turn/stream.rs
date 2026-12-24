@@ -1,0 +1,921 @@
+//! `StreamPorts`: everything the streaming half of a turn does to the server.
+
+use std::sync::Arc;
+
+use serde_json::{json, Map, Value};
+use topics_server_chat::api::KeptPartials;
+use topics_server_chat::resume::{plan_approval, resume_sweep_clock};
+use topics_server_chat::turn::interrupted_turn_block;
+use topics_server_chat::external::chat_turn_origin;
+use topics_server_chat::turn::shared_message_blob::decode_col;
+use topics_server_chat_api::api::TurnMessage;
+use topics_server_chat_api::ports::{StreamPorts, TurnBody};
+use topics_server_chat_around::ports::{AbortCauses, RowCodec};
+use topics_server_chat_around::reattach_merge::{self, MergePhase, ReattachProduced, RowSnapshot};
+use topics_server_chat_around::{crashed_turn_notice, final_text_tail, soft_timer_suspension, tool_call_times, tool_finalize_status, user_row_marks};
+use topics_server_core::js::{iso_time, stringify};
+use topics_server_core::rusqlite::types::ValueRef;
+use topics_server_core::rusqlite::{self, OptionalExtension};
+use topics_server_db::compaction_markers::{insert_compaction_marker_if_new, NewMarker};
+use topics_server_db::session_context::{record_session_context, Measure};
+use topics_server_db::SystemEnv;
+use topics_server_metering::money::api::TurnUsage;
+use topics_server_metering::money::pricing;
+use topics_server_prompt::{EndStreamOpts, Message};
+use topics_server_providers::{AbortReason, Capability, StopCause};
+use topics_server_shared::server::{abort_cause, cancelled_notice};
+
+use super::ports::{lock, skipped, Ports};
+use crate::wire::chat::TurnEnds;
+
+/// How a row's compressed columns are read.
+pub(super) struct Columns;
+
+impl RowCodec for Columns {
+    fn decompress(&self, blob: &[u8]) -> Result<String, String> {
+        decode_col(ValueRef::Blob(blob)).map(Option::unwrap_or_default)
+    }
+
+    fn machine_row_kinds(&self) -> Vec<String> {
+        topics_server_shared::shared::prompt_number::MACHINE_ROW_KINDS.iter().map(|k| k.to_string()).collect()
+    }
+}
+
+struct Stops;
+
+impl AbortCauses for Stops {
+    fn machine_stop_tool_error(&self, cause: &str) -> Option<String> {
+        abort_cause::machine_stop_tool_error(cause).map(str::to_string)
+    }
+}
+
+struct Details;
+
+impl topics_server_shared::ports::ToolDetailDeps for Details {
+    fn batch_edit_unified_diff(&self, _edits: &[Value]) -> Result<String, String> {
+        Err("not wired: server-worktrees::batch_edit_unified_diff".into())
+    }
+
+    fn task_tool_call(&self, _name: &str, _args: Option<&Value>, _result: Option<&str>) -> Option<Value> {
+        None
+    }
+}
+
+fn map(value: Value) -> Message {
+    match value {
+        Value::Object(map) => map,
+        _ => Map::new(),
+    }
+}
+
+/// The calls kept on a row, changed in place.
+pub(super) fn patch_tool_calls(ports: &Ports, session_key: &str, row_id: &str, change: impl FnOnce(&mut Vec<Value>)) {
+    let row = ports.thread("tool calls of a row", |t| t.get_message_by_id(row_id)).flatten();
+    let mut calls = row.and_then(|r| r.get("toolCalls").and_then(Value::as_array).cloned()).unwrap_or_default();
+    change(&mut calls);
+    let updates = map(json!({ "toolCalls": calls }));
+    ports.thread("write tool calls", |t| t.update_last_message(session_key, &updates, Some(row_id)));
+}
+
+/// Merges a patch into one tool call; a `null` removes the key.
+pub(super) fn patch_tool(ports: &Ports, session_key: &str, tool_call_id: &str, patch: Value, row_id: Option<&str>) {
+    let row_id = match row_id {
+        Some(row) => Some(row.to_string()),
+        None => StreamPorts::last_message_id(ports, session_key),
+    };
+    let Some(row_id) = row_id else { return };
+    patch_tool_calls(ports, session_key, &row_id, |calls| {
+        for call in calls.iter_mut().filter(|c| c["id"] == tool_call_id) {
+            let (Some(call), Some(patch)) = (call.as_object_mut(), patch.as_object()) else { continue };
+            for (key, value) in patch {
+                match value {
+                    Value::Null => call.remove(key),
+                    value => call.insert(key.clone(), value.clone()),
+                };
+            }
+        }
+    });
+}
+
+fn snapshot_of(row: &Value) -> RowSnapshot {
+    let text = |name: &str| row[name].as_str().map(str::to_string);
+    RowSnapshot { content: text("content").unwrap_or_default(), thinking: text("thinking"), tool_calls_json: text("toolCallsJson"), blocks_json: text("blocksJson") }
+}
+
+fn merged(snapshot: &Value, current: &Value, phase: MergePhase) -> Value {
+    let produced = ReattachProduced {
+        content: current["content"].as_str().unwrap_or_default().to_string(),
+        thinking: current["thinking"].as_str().map(str::to_string),
+        tracked_tools: current["trackedTools"].as_u64().unwrap_or(0) as usize,
+        blocks: current["blocks"].as_array().cloned().unwrap_or_default(),
+    };
+    let merge = reattach_merge::merge_reattached_row(&snapshot_of(snapshot), &produced, phase);
+    let mut out = current.clone();
+    out["content"] = merge.content.into();
+    match merge.thinking {
+        Some(thinking) => out["thinking"] = thinking.into(),
+        None => out["thinking"] = Value::Null,
+    }
+    if let Some(blocks) = merge.blocks {
+        out["blocks"] = Value::Array(blocks);
+    }
+    if let Some(calls) = merge.tool_calls_json.and_then(|c| serde_json::from_str::<Value>(&c).ok()) {
+        out["toolCalls"] = calls;
+    }
+    out
+}
+
+impl StreamPorts for Ports {
+    fn now_ms(&self) -> i64 {
+        self.now()
+    }
+
+    fn server_cwd(&self) -> String {
+        self.app.root.to_string_lossy().into_owned()
+    }
+
+    fn broadcast_all(&self, frame: Value) {
+        self.publish(frame);
+    }
+
+    fn broadcast_topic(&self, _topic_id: &str, frame: Value) {
+        self.publish(frame);
+    }
+
+    fn sse(&self, data: &str) {
+        self.queue_sse(format!("data: {data}\n\n").into_bytes());
+    }
+
+    fn stop_ping(&self) {
+        if let Some(ping) = lock(&self.live).ping.take() {
+            ping.abort();
+        }
+    }
+
+    fn close_client(&self) {
+        self.close_sse();
+    }
+
+    fn is_streaming(&self, session_key: &str) -> bool {
+        self.prompt.streams().is_streaming(session_key).is_some()
+    }
+
+    fn start_stream(&self, session_key: &str, message_id: &str, survives_restart: bool, broker_keeps: bool) {
+        let inbox = lock(&self.live).inbox.clone();
+        let abort = inbox.map(|inbox| {
+            Arc::new(move || {
+                let _ = inbox.send(TurnMessage::ExternalAbort);
+            }) as Arc<dyn Fn() + Send + Sync>
+        });
+        self.thread("start stream", |t| {
+            self.prompt.streams().start_stream(t, session_key, message_id, abort, survives_restart, broker_keeps);
+            Ok(())
+        });
+    }
+
+    fn end_stream(&self, session_key: &str, row_id: &str, keep_awaiting: &[String]) -> Vec<Value> {
+        let opts = EndStreamOpts { keep_awaiting: keep_awaiting.to_vec(), row_id: Some(row_id.to_string()), ..EndStreamOpts::default() };
+        self.thread("end stream", |t| Ok(self.prompt.streams().end_stream(t, session_key, &opts))).unwrap_or_default()
+    }
+
+    fn update_stream_content(&self, session_key: &str, content: &str, thinking: &str) {
+        self.prompt.streams().update_stream_content(self.now(), session_key, content, thinking);
+    }
+
+    fn update_stream_activity(&self, session_key: &str) {
+        self.prompt.streams().update_stream_activity(self.now(), session_key, None);
+    }
+
+    fn set_stream_slow(&self, _session_key: &str, _slow: bool) {
+        skipped("server-prompt::StreamRegistry slow flag");
+    }
+
+    fn set_stream_retry(&self, _session_key: &str, _retry: Option<Value>) {
+        skipped("server-prompt::StreamRegistry retry");
+    }
+
+    fn set_stream_unattended(&self, _session_key: &str) {
+        skipped("server-prompt::StreamRegistry unattended");
+    }
+
+    fn stream_unattended(&self, _session_key: &str) -> bool {
+        false
+    }
+
+    fn keep_stream_panel(&self, _session_key: &str, _tool_call_id: &str) {}
+
+    fn take_stream_panel(&self, _session_key: &str, _tool_call_id: &str) -> bool {
+        false
+    }
+
+    fn remember_live_tool_tail(&self, _session_key: &str, _tool_call_id: &str, _partial: &str) {
+        skipped("server-chat-around::live_tool_tail");
+    }
+
+    fn forget_live_tool_tail(&self, _session_key: &str, _tool_call_id: &str) {}
+
+    fn close_kept_partials(&self, session_key: &str) {
+        let Some(kept) = self.app.services.find::<KeptPartials>() else { return skipped("server-chat::KeptPartials") };
+        self.db("kept partials", |db| kept.close_kept_partials(db, session_key));
+    }
+
+    fn open_partial_row(&self, session_key: &str, kind: &str) -> Value {
+        let row = self.thread("open partial row", |t| match kind {
+            "reattach" => t.reuse_or_create_partial_for_reattach(session_key),
+            "woken" => t.reuse_headstone_or_create(session_key),
+            _ => t.create_partial_message(session_key, "assistant"),
+        });
+        let Some(mut row) = row else { return Value::Null };
+        if let Some(born) = row.get("timestamp").and_then(Value::as_str).map(topics_server_shared::services::daemon_state::date_parse).filter(|t| t.is_finite()) {
+            row.insert("timestamp".into(), json!(born as i64));
+        }
+        Value::Object(row)
+    }
+
+    fn read_row_body(&self, row_id: &str) -> Option<Value> {
+        let row = self.db("row body", |db| {
+            db.query_row("SELECT content, thinking, tool_calls, blocks FROM messages WHERE id = ?", [row_id], |r| {
+                let text = |i: usize| -> rusqlite::Result<Option<String>> { Ok(decode_col(r.get_ref(i)?).ok().flatten()) };
+                Ok((text(0)?, text(1)?, text(2)?, text(3)?))
+            })
+            .optional()
+        })??;
+        let (content, thinking, tool_calls, blocks) = row;
+        // The output of a tool is stored apart: put it back before anyone merges.
+        let blocks = blocks.map(|text| match serde_json::from_str::<Value>(&text) {
+            Ok(mut blocks) => {
+                self.db("tool output of a row", |db| {
+                    self.prompt.thread_ports().restore_from_store(db, row_id, &mut blocks);
+                    Ok(())
+                });
+                stringify(&blocks)
+            }
+            Err(_) => text,
+        });
+        Some(json!({ "content": content.unwrap_or_default(), "thinking": thinking, "toolCallsJson": tool_calls, "blocksJson": blocks }))
+    }
+
+    fn last_message_id(&self, session_key: &str) -> Option<String> {
+        self.db("last row", |db| db.query_row("SELECT id FROM messages WHERE session_key = ? ORDER BY sort_order DESC LIMIT 1", [session_key], |r| r.get(0)).optional())?
+    }
+
+    fn update_message(&self, session_key: &str, patch: Value, row_id: Option<&str>) -> Option<Value> {
+        let mut patch = map(patch);
+        if patch.shift_remove("clearsPartial").is_some() {
+            patch.insert("partial".into(), Value::Bool(false));
+            patch.insert("streamedAt".into(), Value::Null);
+        }
+        self.thread("update row", |t| t.update_last_message(session_key, &patch, row_id))?.map(Value::Object)
+    }
+
+    fn close_row_as_error(&self, row_id: &str) {
+        topics_server_chat_api::ports::IntakePort::close_crashed_row(self, row_id, None);
+    }
+
+    fn set_row_tool_calls(&self, row_id: &str, tool_calls_json: Value) {
+        let text = match tool_calls_json {
+            Value::String(text) => Some(text),
+            Value::Null => None,
+            other => Some(stringify(&other)),
+        };
+        self.db("tool calls of a row", |db| db.execute("UPDATE messages SET tool_calls = ? WHERE id = ?", rusqlite::params![text, row_id]));
+    }
+
+    fn add_tool_call(&self, session_key: &str, tool_call: Value, row_id: &str) {
+        patch_tool_calls(self, session_key, row_id, |calls| calls.push(tool_call));
+    }
+
+    fn update_tool_result(&self, session_key: &str, tool_call_id: &str, result: &str, error: Option<&str>, ended_at: i64, row_id: &str) {
+        let status = if error.is_some() { "error" } else { "done" };
+        let mut patch = json!({ "result": result, "status": status, "endedAt": ended_at });
+        if let Some(error) = error {
+            patch["error"] = error.into();
+        }
+        patch_tool(self, session_key, tool_call_id, patch, Some(row_id));
+    }
+
+    fn update_tool_fields(&self, session_key: &str, tool_call_id: &str, patch: Value, row_id: &str) {
+        patch_tool(self, session_key, tool_call_id, patch, Some(row_id));
+    }
+
+    fn discard_if_empty_turn(&self, session_key: &str, message: Option<Value>) -> Option<String> {
+        topics_server_chat_api::ports::IntakePort::discard_if_empty_turn(self, session_key, message.as_ref())
+    }
+
+    fn append_assistant_message(&self, session_key: &str, content: &str) -> Value {
+        topics_server_chat_api::ports::IntakePort::append_local_message(self, session_key, "assistant", &content.into(), None, None, None).unwrap_or_else(|error| {
+            eprintln!("[chat] a notice of {session_key} was not written: {error}");
+            Value::Null
+        })
+    }
+
+    fn persist_body(&self, body: TurnBody<'_>, with_text: bool, _blocks_bytes: usize, _force: bool) {
+        // Every call is written: nothing waits in memory for a throttle to fire.
+        let mut patch = json!({ "blocks": body.blocks });
+        if with_text {
+            patch["content"] = body.content.into();
+            if !body.thinking.is_empty() {
+                patch["thinking"] = body.thinking.into();
+            }
+        }
+        // Halfway through a replay the row must not shrink under what it held.
+        if let Some(snapshot) = body.reattach_snapshot {
+            let current = json!({ "content": body.content, "thinking": body.thinking, "trackedTools": body.tracked_tools, "blocks": body.blocks });
+            let whole = merged(snapshot, &current, MergePhase::Progress);
+            patch["blocks"] = whole["blocks"].clone();
+            if with_text {
+                patch["content"] = whole["content"].clone();
+            }
+        }
+        let patch = map(patch);
+        self.thread("persist the turn", |t| t.update_last_message(body.session_key, &patch, Some(body.row_id)));
+    }
+
+    fn dispose_body(&self) {}
+
+    fn register_body_flush(&self, _session_key: &str) {}
+
+    fn release_body_flush(&self, _session_key: &str) {}
+
+    fn stop_turn_body(&self, _row_id: &str) {}
+
+    fn late_answer_open(&self) -> bool {
+        false
+    }
+
+    fn open_compaction(&self, session_key: &str) -> bool {
+        self.db("open compaction", |db| {
+            db.query_row("SELECT 1 FROM compaction_markers WHERE session_key = ? AND post_tokens IS NULL LIMIT 1", [session_key], |_| Ok(())).optional()
+        })
+        .flatten()
+        .is_some()
+    }
+
+    fn insert_compaction(&self, session_key: &str, topic_id: Option<&str>, after_message_id: Option<&str>, marker: Value) -> Option<Value> {
+        let marker = NewMarker {
+            session_key: session_key.to_string(),
+            topic_id: topic_id.map(str::to_string),
+            after_message_id: after_message_id.map(str::to_string),
+            trigger: marker["trigger"].as_str().unwrap_or("unknown").to_string(),
+            pre_tokens: marker["preTokens"].as_f64(),
+            post_tokens: marker["postTokens"].as_f64(),
+        };
+        let written = self.db("compaction marker", |db| Ok(insert_compaction_marker_if_new(db, &SystemEnv, &marker)))?;
+        match written {
+            Ok(m) => Some(json!({
+                "id": m.id, "topicId": m.topic_id, "sessionKey": m.session_key, "afterMessageId": m.after_message_id,
+                "trigger": m.trigger, "preTokens": m.pre_tokens, "postTokens": m.post_tokens, "createdAt": m.created_at,
+            })),
+            Err(error) => {
+                eprintln!("[chat] compaction of {session_key} not written: {error}");
+                None
+            }
+        }
+    }
+
+    fn backfill_post_tokens(&self, session_key: &str, _tokens: f64) -> Option<Value> {
+        if self.open_compaction(session_key) {
+            skipped("server-db::compaction_markers backfill of post tokens");
+        }
+        None
+    }
+
+    fn record_session_context(&self, row: Value) {
+        let measure = Measure {
+            session_key: row["sessionKey"].as_str().unwrap_or_default().to_string(),
+            used_tokens: row["usedTokens"].as_f64().unwrap_or(0.0),
+            window_tokens: row["windowTokens"].as_f64().unwrap_or(0.0),
+            estimated: row["estimated"] == true,
+            model: row["model"].as_str().map(str::to_string),
+        };
+        self.db("context size", |db| {
+            record_session_context(db, &SystemEnv, &measure);
+            Ok(())
+        });
+    }
+
+    fn finalize_turn_activity(&self, topic: &Value, _visible: Option<bool>) {
+        let Some(id) = topic["id"].as_str() else { return };
+        if let Some(fresh) = topics_server_chat_api::ports::IntakePort::touch_topic_activity(self, id, &iso_time(self.now())) {
+            self.publish(json!({ "type": "topic:updated", "topic": fresh }));
+        }
+    }
+
+    fn save_topic(&self, topic: &Value) {
+        topics_server_chat_api::ports::IntakePort::save_topic(self, topic);
+    }
+
+    fn update_unread(&self, topic_id: &str) {
+        topics_server_chat_api::ports::IntakePort::update_unread_count(self, topic_id);
+    }
+
+    fn watch_subagents(&self, _topic_id: &str, _session_key: &str) {
+        skipped("server-chat-around::subagent_watch");
+    }
+
+    fn detect_localhost(&self, _scan_window: &str, _topic: Option<&Value>) {
+        skipped("server-browser-api::detect_localhost_auto_nav");
+    }
+
+    fn auto_bind_project(&self, _topic: &Value) {
+        skipped("server-projects::auto_bind_project");
+    }
+
+    fn resolve_topic_cwd(&self, topic: &Value) -> Option<String> {
+        topics_server_chat_api::ports::IntakePort::resolve_topic_cwd(self, topic)
+    }
+
+    fn board_owns_session(&self, session_key: &str) -> bool {
+        self.topic_by_session_key(session_key)
+            .and_then(|t| t["id"].as_str().map(str::to_string))
+            .is_some_and(|id| topics_server_chat_api::ports::IntakePort::running_task_owns_topic(self, &id))
+    }
+
+    fn attach_media(&self, _request: Value) {
+        skipped("server-chat::attach_media_of_turn");
+    }
+
+    fn get_active_goal(&self, _topic_id: &str) -> Option<Value> {
+        None
+    }
+
+    fn replace_goal_steps(&self, _goal_id: &str, _steps: Value) {
+        skipped("server-chat-around::goals");
+    }
+
+    fn session_has_open_question(&self, session_key: &str) -> bool {
+        topics_server_chat_api::ports::IntakePort::open_questions(self, session_key).is_ok_and(|q| !q.is_empty())
+    }
+
+    fn chat_is_open(&self, _topic_id: Option<&str>) -> bool {
+        false
+    }
+
+    fn start_turn_attention(&self, _topic: Option<&Value>, _board_agent: bool) {
+        skipped("server-attention::turn_started");
+    }
+
+    fn end_turn_attention(&self, _topic: &Value, _frame: Value, _extra: Value) {
+        skipped("server-attention::turn_ended");
+    }
+
+    fn background_for_attention(&self, _session_key: &str, _own_wake: Option<&str>) -> Option<Value> {
+        None
+    }
+
+    fn plan_approval_opened(&self, session_key: &str, tool_call_id: &str, _text: &str) {
+        eprintln!("[solo] not wired: server-chat::plan_approval_opened ({session_key}, {tool_call_id})");
+    }
+
+    fn log_stream(&self, _kind: &str, _entry: Value) {
+        skipped("server-db::activity_log");
+    }
+
+    fn classify_shell(&self, _detail: Option<&Value>, _result: &str, _is_error: bool) -> Option<Value> {
+        None
+    }
+
+    fn register_shell(&self, _shell: Value) {}
+
+    fn note_shell_output(&self, _session_key: &str, _shell_id: &str, _output: Value) {}
+
+    fn close_shell(&self, _session_key: &str, _shell_id: &str) {}
+
+    fn session_cli_pid(&self, _session_key: &str) -> Option<i64> {
+        None
+    }
+
+    fn provider_has_capability(&self, capability: &str) -> bool {
+        let wanted: Option<Capability> = serde_json::from_str(&Value::from(capability).to_string()).ok();
+        wanted.is_some_and(|c| self.provider().is_some_and(|p| p.capabilities().contains(&c)))
+    }
+
+    fn provider_process_alive(&self) -> bool {
+        false
+    }
+
+    fn provider_resync(&self, _session_key: &str) {
+        skipped("server-providers::resync");
+    }
+
+    fn provider_unregister_handler(&self, session_key: &str) {
+        let (provider, handler) = {
+            let live = lock(&self.live);
+            (live.provider.clone(), live.handler.clone())
+        };
+        if let Some(provider) = provider {
+            provider.unregister_stream_handler(session_key, handler.as_ref());
+        }
+    }
+
+    fn provider_abort(&self, session_key: &str, reason: &str) {
+        let Some(provider) = self.provider() else { return };
+        let reason = match reason {
+            "watchdog" => AbortReason::Watchdog,
+            "wall-clock" => AbortReason::WallClock,
+            "stall" => AbortReason::Stall,
+            "server-shutdown" => AbortReason::ServerShutdown,
+            "superseded" => AbortReason::Superseded,
+            _ => AbortReason::User,
+        };
+        let key = session_key.to_string();
+        tokio::spawn(async move {
+            if let Err(error) = provider.abort(&key, None, reason).await {
+                eprintln!("[chat] abort of {key} failed: {error}");
+            }
+        });
+    }
+
+    fn provider_survives_restart(&self) -> bool {
+        self.provider().is_some_and(|p| p.reattaches())
+    }
+
+    fn turn_survives_restart(&self, provider_reattaches: bool, board_card: bool) -> bool {
+        topics_server_chat_api::ports::IntakePort::turn_survives_restart(self, provider_reattaches, board_card)
+    }
+
+    fn runs_browser_tools_itself(&self, _provider: &str) -> bool {
+        true
+    }
+
+    fn is_passthrough_provider(&self, _provider: &str) -> bool {
+        false
+    }
+
+    fn is_control_tool(&self, _name: &str) -> bool {
+        false
+    }
+
+    fn dispatch_browser_tool(&self, _tool_call_id: &str, _name: &str, _args: &Value, _topic: &Value) {}
+
+    fn dispatch_control_tool(&self, _tool_call_id: &str, _name: &str, _args: &Value, _topic: &Value) {}
+
+    fn browser_context_id(&self, topic: &Value) -> String {
+        topic["id"].as_str().unwrap_or_default().to_string()
+    }
+
+    fn mark_browser_navigated(&self, _topic_id: &str) {}
+
+    fn clear_runtime_hold(&self, _provider: &str) {
+        skipped("server-shared::ProviderHolds");
+    }
+
+    fn parse_codex_usage_limit(&self, _error: &str) -> Option<Value> {
+        None
+    }
+
+    fn parse_claude_usage_limit(&self, _error: &str) -> Option<Value> {
+        None
+    }
+
+    fn set_provider_hold(&self, _hold: Value) {
+        skipped("server-shared::ProviderHolds");
+    }
+
+    fn remember_codex_hold_login(&self) {}
+
+    fn hold_label(&self, until_ms: &Value) -> String {
+        until_ms.as_i64().map(iso_time).unwrap_or_default()
+    }
+
+    fn provider_hold_key(&self, provider: &str) -> String {
+        topics_server_providers::registry::small::provider_hold_key(provider).unwrap_or(provider).to_string()
+    }
+
+    fn is_billing_failed(&self, error: &str) -> bool {
+        topics_server_providers::registry::small::is_billing_failed_error(Some(error))
+    }
+
+    fn hold_for_billing_failure(&self, _provider: &str) -> Value {
+        skipped("server-shared::ProviderHolds");
+        Value::Null
+    }
+
+    fn apply_usage_fallback(&self, _error: &str, _current: &str, _topic: &Value) -> Option<(String, Value)> {
+        None
+    }
+
+    fn fallback_notice(&self, from: &str, to: &str) -> String {
+        topics_server_providers::registry::small::fallback_notice(from, to)
+    }
+
+    fn trailing_fallback_notice(&self, error: &str) -> Option<String> {
+        Some(topics_server_providers::registry::small::trailing_fallback_notice(error).to_string()).filter(|n| !n.is_empty())
+    }
+
+    fn nudge_resume_soon(&self) {
+        resume_sweep_clock::nudge_resume_soon();
+    }
+
+    fn cancelled(&self, cause: &str, detail: Option<&str>) -> Value {
+        let mut end = json!({ "end": "cancelled", "cause": cause });
+        if let Some(detail) = detail {
+            end["detail"] = detail.into();
+        }
+        end
+    }
+
+    fn record_turn_start(&self, _session_key: &str, _turn_id: &str, _by_person: bool, _key: &Value) {
+        skipped("server-chat::turn starts");
+    }
+
+    fn record_turn_end(&self, session_key: &str, info: Value) {
+        match self.app.services.find::<TurnEnds>() {
+            Some(ends) => ends.record(session_key, info.clone()),
+            None => skipped("server-chat::TurnEnds"),
+        }
+        if let Some(ledger) = self.ledger() {
+            lock(&ledger).note_end(session_key, topics_server_chat::api::TurnEnd { stopped: info["cause"] == "user", awaits_human: false });
+        }
+        if let Some(ended) = self.turn_ends() {
+            ended.announce(session_key);
+        }
+    }
+
+    fn read_turn_end(&self, session_key: &str) -> Option<Value> {
+        let (info, at) = self.app.services.find::<TurnEnds>()?.read(session_key)?;
+        Some(json!({ "info": info, "atMs": at }))
+    }
+
+    fn classify_turn_error(&self, message: &str) -> Value {
+        serde_json::to_value(topics_server_providers::core::stop_reason::classify_turn_error(message, None::<StopCause>)).unwrap_or(Value::Null)
+    }
+
+    fn is_machine_stop(&self, cause: Option<&str>) -> bool {
+        cause.is_some_and(|c| abort_cause::machine_stop_tool_error(c).is_some())
+    }
+
+    fn is_acp_stop_reason(&self, end: &str) -> bool {
+        matches!(end, "end_turn" | "max_tokens" | "max_turn_requests" | "refusal" | "cancelled")
+    }
+
+    fn append_interrupted_verdict(&self, blocks: &[Value], text: &str, cause: &str) -> Value {
+        let mut blocks = blocks.to_vec();
+        interrupted_turn_block::append_interrupted_verdict(&mut blocks, text, cause, &iso_time(self.now()));
+        Value::Array(blocks)
+    }
+
+    fn cancelled_notice(&self, info: &Value, _has_produced: bool, _resumes_by_itself: bool) -> Option<String> {
+        let info: cancelled_notice::TurnEndInfo = serde_json::from_str(&info.to_string()).ok()?;
+        cancelled_notice::cancelled_notice(&info).map(str::to_string)
+    }
+
+    fn outage_cut_picked_up(&self, _session_key: &str, _row_id: &str, _topic_id: Option<&str>) -> bool {
+        false
+    }
+
+    fn outage_cut_not_resent(&self, cause: Option<&str>, blocks: &[Value], direct_answer: &dyn Fn() -> bool) -> bool {
+        cancelled_notice::outage_cut_not_resent(&cause.map_or(Value::Null, Value::from), Some(blocks), direct_answer)
+    }
+
+    fn resumes_by_itself(&self, cause: Option<&str>, blocks: &[Value], direct_answer: &dyn Fn() -> bool) -> bool {
+        cancelled_notice::resumes_by_itself(&cause.map_or(Value::Null, Value::from), Some(blocks), direct_answer)
+    }
+
+    fn abort_log_title(&self, info: &Value) -> String {
+        let title = if info["cause"] == "user" { cancelled_notice::USER_ABORT_LOG_TITLE } else { cancelled_notice::STOP_PRESSED_LOG_TITLE };
+        title.to_string()
+    }
+
+    fn readable_error(&self, error: &str) -> String {
+        topics_server_shared::shared::error_text::readable_error_text(error)
+    }
+
+    fn row_carries_work(&self, row: &Value) -> bool {
+        crashed_turn_notice::row_carries_work(Some(&crashed_row(row)))
+    }
+
+    fn send_failure_notice(&self, row: Option<&Value>, error: &str) -> Option<String> {
+        crashed_turn_notice::send_failure_notice(row.map(crashed_row).as_ref(), error)
+    }
+
+    fn short_error_detail(&self, error: &str) -> String {
+        crashed_turn_notice::short_error_detail(error)
+    }
+
+    fn find_plan_awaiting_approval(&self, blocks: &[Value]) -> Option<Value> {
+        plan_approval::find_plan_awaiting_approval(blocks).map(|(id, text)| json!({ "toolCallId": id, "text": text }))
+    }
+
+    fn permission_mode(&self, autonomy: Option<&str>) -> Value {
+        topics_server_shared::server::autonomy_mode::permission_mode_for_autonomy(autonomy).into()
+    }
+
+    fn should_ask_plan_approval(&self, reason: &str, permission_mode: &Value, plan: Option<&Value>) -> bool {
+        plan_approval::should_ask_plan_approval(reason, permission_mode.as_str().unwrap_or_default(), plan.is_some())
+    }
+
+    fn plan_approval_schema(&self) -> Value {
+        let words = topics_server_chat::ports::PlanWords {
+            approve_label: "Approva ed esegui".into(),
+            reject_label: "Rifiuta e riprova".into(),
+            question: "Approvo questo piano?".into(), // allow-italian: text Bun stores
+        };
+        plan_approval::plan_approval_schema(&words)
+    }
+
+    fn tool_outcome_at_turn_end(&self, reason: &str, turn_end: Option<&Value>, error: Option<&str>) -> Value {
+        let text = |name: &str| turn_end.and_then(|e| e[name].as_str());
+        let outcome = tool_finalize_status::tool_outcome_at_turn_end(&Stops, reason, text("end"), text("cause"), error);
+        let mut out = json!({ "status": outcome.status });
+        if let Some(error) = outcome.error {
+            out["error"] = error.into();
+        }
+        out
+    }
+
+    fn merge_reattached_row(&self, snapshot: &Value, current: Value) -> Value {
+        merged(snapshot, &current, MergePhase::Final)
+    }
+
+    fn replayed_view(&self, snapshot: Option<&Value>, blocks: &[Value]) -> Value {
+        Value::Array(reattach_merge::replayed_view(snapshot.map(snapshot_of).as_ref(), blocks))
+    }
+
+    fn derive_tool_detail(&self, name: &str, args: Option<&Value>, result: Option<&str>, failed: Option<bool>) -> Value {
+        topics_server_shared::shared::tool_detail::derive_tool_detail(&Details, name, args, result, failed.unwrap_or(false)).unwrap_or(Value::Null)
+    }
+
+    fn failed_tool_text(&self, result: &str, name: Option<&str>) -> String {
+        tool_finalize_status::failed_tool_text(result, name)
+    }
+
+    fn tools_suspend_soft_timer(&self, announced: usize, executing: usize, signals_exec_start: bool) -> bool {
+        soft_timer_suspension::tools_suspend_soft_timer(announced as i64, executing as i64, signals_exec_start)
+    }
+
+    fn is_awaiting_human(&self, status: Option<&str>) -> bool {
+        matches!(status, Some("waiting_for_input" | "waiting_for_approval"))
+    }
+
+    fn woken_banner(&self, source: &Value) -> Vec<Value> {
+        topics_server_claude_code::turn::woken::woken_banner(true, source)
+    }
+
+    fn command_wake_banner(&self, process_exit: &Value) -> Vec<Value> {
+        topics_server_claude_code::turn::woken::command_wake_banner(process_exit)
+    }
+
+    fn tool_times_of_row(&self, blocks_json: &Value, tool_calls_json: &Value) -> Value {
+        let times = tool_call_times::tool_times_of_row(blocks_json.as_str(), tool_calls_json.as_str());
+        Value::Object(times.into_iter().map(|(id, t)| (id, times_value(&t))).collect())
+    }
+
+    fn first_times(&self, on_timeline: Option<&Value>, adopted: Option<&Value>) -> Value {
+        let of = |v: Option<&Value>| v.map(|v| tool_call_times::ToolTimes { started_at: v["startedAt"].as_f64(), ended_at: v["endedAt"].as_f64() });
+        times_value(&tool_call_times::first_times(&[of(on_timeline), of(adopted)]))
+    }
+
+    fn is_automatic_wake(&self, body: &Value) -> bool {
+        chat_turn_origin::is_automatic_wake(body)
+    }
+
+    fn is_nudge(&self, body: &Value) -> bool {
+        chat_turn_origin::is_nudge(body)
+    }
+
+    fn answers_wake_row(&self, session_key: &str, resend_of: Option<&str>) -> bool {
+        self.db("wake row", |db| Ok(user_row_marks::answers_wake_row(db, &Columns, session_key, resend_of))).unwrap_or(false)
+    }
+
+    fn extract_final_text(&self, message: &Value) -> Option<String> {
+        topics_server_metering::money::turn_capture::extract_final_text(message)
+    }
+
+    fn native_result_text(&self, provider: &str, message: &Value) -> Option<String> {
+        final_text_tail::native_result_text(Some(provider), Some(message))
+    }
+
+    fn missing_final_text(&self, content: &str, blocks: &[Value], final_text: Option<&str>) -> String {
+        final_text_tail::missing_final_text(content, blocks, final_text)
+    }
+
+    fn capture_provider_usage(&self, message: &Value) -> Value {
+        let usage = &message["usage"];
+        let count = |names: [&str; 3]| names.iter().find_map(|n| usage[n].as_f64());
+        let input = count(["input_tokens", "inputTokens", "prompt_tokens"]);
+        let output = count(["output_tokens", "outputTokens", "completion_tokens"]);
+        let cache = |name: &str| usage[name].as_f64().unwrap_or(0.0);
+        let (read, written) = (cache("cacheRead"), cache("cacheCreation"));
+        if [input.unwrap_or(0.0), output.unwrap_or(0.0), read, written].iter().all(|n| *n == 0.0) {
+            return json!({});
+        }
+        let mut out = json!({});
+        let number = |n: f64| serde_json::Number::from_f64(n).map_or(Value::Null, |_| json!(n as i64));
+        if let Some(input) = input {
+            out["usagePromptTokens"] = number(input);
+            let long = cache("cacheCreation1h").min(written);
+            out["cacheReadTokens"] = number(read.min(input));
+            out["cacheCreationTokens"] = number(written - long);
+            out["cacheCreation1hTokens"] = number(long);
+        }
+        if let Some(output) = output {
+            out["usageCompletionTokens"] = number(output);
+        }
+        if let Some(model) = message["model"].as_str() {
+            out["usageModel"] = model.into();
+        }
+        if let Some(usd) = usage["costUsd"].as_f64() {
+            out["costCents"] = number((usd * 100.0).round());
+        }
+        out
+    }
+
+    fn undo_inline_mark(&self) {}
+
+    fn human_wait_open(&self, tool_call_id: &str, at: i64) {
+        lock(&self.live).wait.open(tool_call_id, at);
+    }
+
+    fn human_wait_close(&self, tool_call_id: &str, at: i64) {
+        lock(&self.live).wait.close(tool_call_id, at);
+    }
+
+    fn human_wait_close_all(&self, at: i64) {
+        lock(&self.live).wait.close_all(at);
+    }
+
+    fn human_wait_total_ms(&self) -> i64 {
+        lock(&self.live).wait.total_ms()
+    }
+
+    fn empty_turn_usage(&self) -> Value {
+        serde_json::to_value(TurnUsage::default()).unwrap_or(Value::Null)
+    }
+
+    fn accumulate_turn_usage(&self, live: &Value, call: &Value) -> Value {
+        let previous = serde_json::from_str(&live.to_string()).unwrap_or_default();
+        let call = serde_json::from_str(&call.to_string()).unwrap_or_default();
+        serde_json::to_value(pricing::accumulate_turn_usage(previous, &call)).unwrap_or(Value::Null)
+    }
+
+    fn turn_usage_wire(&self, live: &Value) -> Value {
+        let usage = serde_json::from_str(&live.to_string()).unwrap_or_default();
+        serde_json::to_value(pricing::turn_usage_wire(&usage)).unwrap_or(Value::Null)
+    }
+
+    fn calls_cost_usd(&self, calls: &[Value], model: &str) -> Option<f64> {
+        let calls: Vec<_> = calls
+            .iter()
+            .filter_map(|c| Some((serde_json::from_str(&c.to_string()).ok()?, c["model"].as_str().map(str::to_string))))
+            .collect();
+        pricing::model_price(model)?;
+        Some(pricing::calls_cost_usd(&calls, model))
+    }
+
+    fn build_context_update(&self, tokens: f64, model: Option<&str>, fallback: Option<&str>, window: Option<f64>) -> Value {
+        let window = window.or_else(|| {
+            let model = model.or(fallback)?;
+            self.provider()?.model_context_windows().get(model).copied()
+        });
+        json!({ "usage": { "used": tokens, "size": window.unwrap_or(200_000.0) }, "model": model.or(fallback), "estimated": window.is_none() })
+    }
+
+    fn background_of_turn(&self, _session_key: &str, _own_wake: Option<&str>) -> Value {
+        json!({ "backgroundRunning": false })
+    }
+
+    fn on_chat_turn_end(&self, _topic_id: &str, _clean: bool) {
+        skipped("server-tasks::on_chat_turn_end");
+    }
+
+    fn hook_chain(&self, _session_key: &str) -> Value {
+        json!({ "chainLength": 0, "turnLastRowId": null })
+    }
+
+    fn goal_on_turn_end(&self, _turn: Value) {
+        skipped("server-chat-around::goal_continuation");
+    }
+
+    fn run_turn_end_hook(&self, _event: Value) {
+        skipped("server-chat-around::hooks");
+    }
+
+    fn continue_after_turn_end_hook(&self, _request: Value) {}
+
+    fn checkpoints_enabled(&self) -> bool {
+        false
+    }
+
+    fn capture_turn_checkpoint(&self, _project_path: &str, _session_key: &str, _label: &str) {}
+}
+
+fn crashed_row(row: &Value) -> crashed_turn_notice::CrashedTurnRow {
+    let text = |names: [&str; 2]| names.iter().find_map(|n| row[n].as_str().map(str::to_string));
+    crashed_turn_notice::CrashedTurnRow {
+        content: row["content"].as_str().unwrap_or_default().to_string(),
+        tool_calls_json: text(["toolCallsJson", "tool_calls"]),
+        blocks_json: text(["blocksJson", "blocks"]),
+    }
+}
+
+fn times_value(times: &tool_call_times::ToolTimes) -> Value {
+    let mut out = json!({});
+    if let Some(at) = times.started_at {
+        out["startedAt"] = at.into();
+    }
+    if let Some(at) = times.ended_at {
+        out["endedAt"] = at.into();
+    }
+    out
+}

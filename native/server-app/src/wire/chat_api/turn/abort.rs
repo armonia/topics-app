@@ -1,0 +1,195 @@
+//! `AbortPorts`: `POST /api/chat/abort`.
+
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
+
+use axum::http::HeaderMap;
+use serde_json::{json, Value};
+use topics_server_chat::turn::shared_clear_messages_policy::should_honor_clear_messages;
+use topics_server_chat_api::ports::{AbortPorts, ActiveStreamView, IntakePort, SessionStore, StreamPorts};
+use topics_server_prompt::EndStreamOpts;
+use topics_server_shared::server::abort_cause;
+
+use super::ports::{lock, skipped, Ports};
+
+fn token(message_id: &str, started_at: &str) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    (message_id, started_at).hash(&mut hasher);
+    hasher.finish()
+}
+
+impl SessionStore for Ports {
+    fn topic_by_id(&self, id: &str) -> Option<Value> {
+        Ports::topic_by_id(self, id)
+    }
+
+    fn topic_by_session_key(&self, session_key: &str) -> Option<Value> {
+        Ports::topic_by_session_key(self, session_key)
+    }
+
+    fn save_topic(&self, topic: &Value) {
+        IntakePort::save_topic(self, topic);
+    }
+
+    fn broadcast(&self, frame: Value) {
+        self.publish(frame);
+    }
+
+    fn is_global_orchestrator_session(&self, session_key: &str) -> bool {
+        self.host().is_global_orchestrator_session(session_key)
+    }
+
+    fn is_eligible_global_orchestrator_session(&self, session_key: &str) -> bool {
+        self.host().is_eligible_orchestrator_session(session_key)
+    }
+
+    fn is_global_orchestrator_topic(&self, topic_id: &str) -> bool {
+        self.host().is_global_orchestrator_topic(topic_id)
+    }
+}
+
+impl AbortPorts for Ports {
+    fn active_stream(&self, session_key: &str) -> Option<ActiveStreamView> {
+        self.prompt.streams().is_streaming(session_key).map(|s| ActiveStreamView {
+            token: token(&s.message_id, &s.started_at),
+            message_id: Some(s.message_id.clone()),
+            content: s.content.clone(),
+            thinking: s.thinking.clone(),
+        })
+    }
+
+    fn abort_provider_connected(&self, session_key: &str, coordinator: bool) -> Result<bool, String> {
+        let registry = self.registry()?;
+        let pinned = || Ports::topic_by_session_key(self, session_key).and_then(|t| t["provider"].as_str().map(str::to_string));
+        let name = if coordinator { Some("codex".to_string()) } else { pinned() };
+        let provider = match registry.session_owner(session_key) {
+            Some(owner) => owner,
+            None => registry.get(name.as_deref())?,
+        };
+        let connected = provider.connected();
+        lock(&self.live).provider = Some(provider);
+        Ok(connected)
+    }
+
+    fn stops_subagents(&self, headers: &HeaderMap, cause: &Value) -> bool {
+        AbortPorts::stop_cause(self, headers, cause) == "user"
+    }
+
+    fn stop_cause(&self, _headers: &HeaderMap, cause: &Value) -> String {
+        let cause = abort_cause::stop_cause_of(self.internal, cause);
+        format!("{cause:?}").chars().enumerate().flat_map(|(i, c)| (c.is_uppercase() && i > 0).then_some('-').into_iter().chain(c.to_lowercase())).collect()
+    }
+
+    fn is_machine_stop(&self, cause: &str) -> bool {
+        abort_cause::machine_stop_tool_error(cause).is_some()
+    }
+
+    fn machine_stop_tool_error(&self, cause: &str) -> String {
+        abort_cause::machine_stop_tool_error(cause).unwrap_or_default().to_string()
+    }
+
+    fn write_queued_wakes_as_rows(&self, _session_key: &str) {
+        skipped("server-chat-around::subagent_wake");
+    }
+
+    fn stop_native_children_of(&self, _session_key: &str) -> i64 {
+        skipped("server-native-agent::stop_children");
+        0
+    }
+
+    fn stop_background_only(&self, _session_key: &str, _cause: &str) -> Option<Value> {
+        None
+    }
+
+    fn message_parent_id(&self, message_id: &str) -> Option<String> {
+        self.db("parent row", |db| db.query_row("SELECT parent_id FROM messages WHERE id = ?", [message_id], |r| r.get::<_, Option<String>>(0))).flatten()
+    }
+
+    fn record_turn_cancelled(&self, session_key: &str, cause: &str, turn_id: Option<&str>) {
+        let mut info = json!({ "end": "cancelled", "cause": cause, "detail": "POST /api/chat/abort" });
+        if let Some(turn_id) = turn_id {
+            info["turnId"] = turn_id.into();
+        }
+        StreamPorts::record_turn_end(self, session_key, info);
+    }
+
+    fn note_ledger_stopped(&self, _session_key: &str) {}
+
+    fn log_stop_pressed(&self, _session_key: &str, _topic_id: Option<&str>) {
+        skipped("server-db::activity_log");
+    }
+
+    fn log_machine_stop(&self, _session_key: &str, _topic_id: Option<&str>, _cause: &str, _message_id: &str) {
+        skipped("server-db::activity_log");
+    }
+
+    fn provider_abort(&self, session_key: &str, cause: &str) {
+        // The turn closes first: the provider's own "aborted" must find it so.
+        super::stop_live(&self.app, session_key);
+        StreamPorts::provider_abort(self, session_key, cause);
+        StreamPorts::provider_unregister_handler(self, session_key);
+    }
+
+    fn abort_stream_controller(&self, session_key: &str, wanted: u64) {
+        let abort = self.prompt.streams().is_streaming(session_key).filter(|s| token(&s.message_id, &s.started_at) == wanted).and_then(|s| s.abort.clone());
+        if let Some(abort) = abort {
+            abort();
+        }
+    }
+
+    fn release_human_hold(&self, session_key: &str, why: &str) {
+        topics_server_prompt::ports::ThreadPorts::release_human_hold(self.prompt.thread_ports(), session_key, why);
+    }
+
+    fn load_local_messages(&self, session_key: &str) -> Vec<Value> {
+        self.thread("load chat", |t| t.load_thread_skeleton(session_key, false)).unwrap_or_default().into_iter().map(Value::Object).collect()
+    }
+
+    fn count_messages(&self, session_key: &str) -> i64 {
+        self.thread("count rows", |t| t.count_messages_by_session(session_key)).unwrap_or(0)
+    }
+
+    fn should_honor_clear(&self, stored: &[Value], count: i64) -> Value {
+        json!({ "shouldWipe": should_honor_clear_messages(stored, usize::try_from(count).ok()).should_wipe })
+    }
+
+    fn save_local_messages(&self, session_key: &str, messages: &[Value]) {
+        let messages: Vec<_> = messages.iter().filter_map(|m| m.as_object().cloned()).collect();
+        self.thread("save chat", |t| t.save_local_messages(session_key, &messages));
+    }
+
+    fn reset_provider_session_if_resettable(&self, session_key: &str) {
+        let Some(provider) = self.provider() else { return };
+        let key = session_key.to_string();
+        tokio::spawn(async move {
+            if let Err(error) = provider.reset_session(&key).await {
+                eprintln!("[Abort] {key}: the provider session did not reset: {error}");
+            }
+        });
+    }
+
+    fn finalize_stopped_row(&self, session_key: &str, row_id: &str, content: &str, thinking: Option<&str>) -> Option<Value> {
+        let mut patch = json!({ "content": content, "partial": false, "streamedAt": null, "endReason": "stopped" });
+        if let Some(thinking) = thinking {
+            patch["thinking"] = thinking.into();
+        }
+        StreamPorts::update_message(self, session_key, patch, Some(row_id))
+    }
+
+    fn discard_if_empty_turn(&self, session_key: &str, row: Option<&Value>) -> Option<String> {
+        IntakePort::discard_if_empty_turn(self, session_key, row)
+    }
+
+    fn end_stream(&self, session_key: &str, closed_because: Option<&str>, cancel_questions: bool) -> Vec<Value> {
+        let opts = EndStreamOpts { closed_because: closed_because.map(str::to_string), cancel_questions, ..EndStreamOpts::default() };
+        self.thread("end stream", |t| Ok(self.prompt.streams().end_stream(t, session_key, &opts))).unwrap_or_default()
+    }
+
+    fn leave_machine_stop_notice(&self, session_key: &str, _topic_id: &str, cause: &str, _answered_message_id: &str) {
+        eprintln!("[solo] not wired: server-chat::machine stop notice ({session_key}, {cause})");
+    }
+
+    fn turn_ended(&self, _topic_id: &str) {
+        skipped("server-attention::turn_ended");
+    }
+}
