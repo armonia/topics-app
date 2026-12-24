@@ -184,7 +184,13 @@ pub struct StreamEvent {
 }
 
 pub trait StreamSink: Send + Sync {
+    /// Only queues: it must not call back into the provider.
     fn emit(&self, event: StreamEvent);
+    /// Whether this handler implements an optional callback: the provider
+    /// behaves differently without some of them.
+    fn handles(&self, _method: &str) -> bool {
+        true
+    }
 }
 
 pub type Sink = Arc<dyn StreamSink>;
