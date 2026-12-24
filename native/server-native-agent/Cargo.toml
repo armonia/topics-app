@@ -11,6 +11,7 @@ async-trait = "0.1"
 base64 = "0.22"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 getrandom = "0.3"
+hyper = { version = "1", features = ["http1"] }
 regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "json", "http2"] }
 serde = { version = "1", features = ["derive"] }
@@ -19,6 +20,7 @@ sha2 = "0.10"
 thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "io-std", "fs", "process", "signal", "time", "sync"] }
 tokio-util = { version = "0.7", features = ["io"] }
+topics-native = { path = "..", default-features = false }
 topics-server-core = { path = "../server-core" }
 
 [target.'cfg(unix)'.dependencies]
