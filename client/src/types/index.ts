@@ -21,6 +21,7 @@ import type {
 } from '../../../shared/types';
 import type { WSOpenQuestionsUpdatedMessage } from '../../../shared/open-questions';
 import type { NotificationRow } from '../../../shared/notification-log';
+import type { NoticeSound } from '../../../shared/notice-routing';
 import type { AttentionAnnounce, AttentionSnapshot } from '../../../shared/attention';
 
 // ─── Entità di dominio: dichiarate in shared/, non qui ─────────────────
@@ -1293,7 +1294,17 @@ export interface WSAttentionHistoryMessage {
   row: NotificationRow;
 }
 
+/** «Send a test»: the window that draws it answers how it went. */
+export interface WSNoticeTestMessage {
+  type: 'notice:test';
+  id: string;
+  title: string;
+  body: string;
+  sound: NoticeSound | null;
+}
+
 export type WSMessage =
+  | WSNoticeTestMessage
   | WSAttentionInitMessage
   | WSAttentionUpdatedMessage
   | WSAttentionHistoryMessage

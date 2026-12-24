@@ -297,14 +297,19 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
       };
       const objects = await must(["rev-parse", "--path-format=absolute", "--git-common-dir"], repo, "checkout illeggibile");
       const localHead = await must(["rev-parse", "HEAD"], repo, "HEAD del checkout");
-      await must(["init", "--bare", "-q", dir], tmpdir(), "repo temporaneo");
+      // In the throwaway repo only: no automatic maintenance and none of the user's hooks. It borrows
+      // the whole checkout, and a `reference-transaction` hook run per ref costs thousands of processes.
+      const scratch = ["-c", "maintenance.auto=false", "-c", "core.hooksPath=/dev/null"];
+      const inScratch = (args: string[], what: string) => must([...scratch, ...args], dir, what);
+      await must([...scratch, "init", "--bare", "-q", dir], tmpdir(), "repo temporaneo");
       await writeFile(join(dir, "objects/info/alternates"), join(objects, "objects") + "\n");
-      await must(["fetch", "-q", run.originUrl, `+refs/heads/${branch}:refs/heads/${branch}`], dir, `fetch del ramo ${branch}`);
-      const base = await must(["merge-base", `refs/heads/${branch}`, localHead], dir, "il ramo non ha storia in comune col checkout");
-      const tip = await must(["rev-parse", `refs/heads/${branch}`], dir, "punta del ramo");
+      // `--no-tags`: with the objects already borrowed, git would follow every tag of the repo.
+      await inScratch(["fetch", "-q", "--no-tags", run.originUrl, `+refs/heads/${branch}:refs/heads/${branch}`], `fetch del ramo ${branch}`);
+      const base = await inScratch(["merge-base", `refs/heads/${branch}`, localHead], "il ramo non ha storia in comune col checkout");
+      const tip = await inScratch(["rev-parse", `refs/heads/${branch}`], "punta del ramo");
       if (tip === base) return { base, result: { empty: true } };
       const file = join(dir, "out.bundle");
-      await must(["bundle", "create", file, `refs/heads/${branch}`, `^${base}`], dir, "bundle");
+      await inScratch(["bundle", "create", file, `refs/heads/${branch}`, `^${base}`], "bundle");
       return { base, result: { empty: false, bytes: new Uint8Array(await readFile(file)) } };
     } finally {
       await rm(dir, { recursive: true, force: true });
