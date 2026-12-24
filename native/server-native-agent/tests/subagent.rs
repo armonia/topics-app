@@ -312,3 +312,31 @@ async fn an_engine_removal_fails_the_open_and_the_cut_turns() {
     settle(500).await;
     assert_eq!(notices(&r)[0]["outcome"]["reason"]["detail"], "error: the Topics engine was removed");
 }
+
+#[tokio::test(start_paused = true)]
+async fn the_watch_retires_an_idle_child_and_resends_nothing_without_cause() {
+    let (_d, r) = setup(Timings::default());
+    add_child(&r, "idle", "unused", "topic:p", "running");
+    r.fake.store.exec("UPDATE subagents SET runtime = 'claude-code', session_key = NULL, turns_reported = 1, reported_at = ? WHERE id = 'idle'", &[&js::iso_time(js::now_ms())]);
+    let child = ChildRef { id: "idle".into(), name: "idle".into(), cwd: "/p".into(), ..ChildRef::default() };
+    {
+        let mut world = lock(&r.fake.world);
+        world.live = vec![child];
+        world.park_ok = true;
+    }
+    r.runtime.set_child_phase("idle", Phase::Finished);
+    r.runtime.start_child_watch();
+    settle(60_000).await;
+    assert_eq!(state_of(&r, "idle"), "running");
+    settle(RETIRE_IDLE_MS as u64).await;
+    assert_eq!(state_of(&r, "idle"), "retired");
+    assert!(notices(&r).is_empty());
+}
+
+#[test]
+fn a_hold_can_be_taken_from_a_thread_outside_the_runtime() {
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let (_d, r) = runtime.block_on(async { setup(Timings::default()) });
+    r.runtime.hold_foreground("x", "topic:p", 1_000);
+    assert!(r.runtime.awaits_foreground_child("topic:p"));
+}

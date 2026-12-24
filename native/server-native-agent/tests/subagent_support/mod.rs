@@ -476,6 +476,11 @@ fn completed(text: &str) -> Outcome {
     Outcome { status: "completed".into(), partial: false, text: text.into(), reason: None }
 }
 
+/// The first assistant record that names a model.
+fn model_of(lines: &[String]) -> Option<String> {
+    lines.iter().filter_map(|l| serde_json::from_str::<Value>(l).ok()).find_map(|v| v.pointer("/message/model").and_then(Value::as_str).map(str::to_string))
+}
+
 struct Tally {
     path: String,
     read: u64,
@@ -495,7 +500,7 @@ impl ChildTally for Tally {
         turns(&self.lines).len() as i64
     }
     fn model(&self) -> Option<String> {
-        None
+        model_of(&self.lines)
     }
     fn awaits_background(&self) -> bool {
         false
@@ -530,14 +535,17 @@ impl ChildTranscripts for FakeTranscripts {
             return None;
         }
         let turn = count.max(1);
+        // The two cuts the scenarios have, as `cutOutcome` words them.
+        let cut = |status: &str, code: &str| Outcome { status: status.into(), partial: false, text: String::new(), reason: Some(Reason::code(code)) };
         let outcome = match all.last() {
             Some(Some(text)) => completed(text),
-            _ => Outcome { status: "stopped".into(), partial: true, text: String::new(), reason: None },
+            _ if lines.is_none() => cut(if e.ending == "lost" { "lost" } else { "stopped" }, "no-transcript"),
+            _ => cut("stopped", "tab-closed"),
         };
         Some((turn, outcome))
     }
-    fn child_model(&self, _lines: &[String]) -> Option<String> {
-        None
+    fn child_model(&self, lines: &[String]) -> Option<String> {
+        model_of(lines)
     }
     fn turn_duration_ms(&self, _lines: &[String], _turn: i64) -> Option<i64> {
         None
