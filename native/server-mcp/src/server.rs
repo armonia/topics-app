@@ -25,7 +25,12 @@ pub struct Progress<'a> {
     emit: &'a Emit<'a>,
 }
 
-impl Progress<'_> {
+impl<'a> Progress<'a> {
+    /// For a caller that asked for no notifications.
+    pub fn silent(emit: &'a Emit<'a>) -> Self {
+        Progress { token: None, emit }
+    }
+
     pub fn beat(&self, leg: u64, message: &str) {
         if let Some(token) = &self.token {
             (self.emit)(json!({ "jsonrpc": "2.0", "method": "notifications/progress", "params": { "progressToken": token, "progress": leg, "message": message } }));

@@ -5,8 +5,12 @@
 pub mod api;
 pub mod bridge_argv;
 pub mod catalog;
+pub mod extras;
 pub mod gateway;
+pub mod held;
+pub mod host;
 pub mod http;
+pub mod inventory;
 pub mod js;
 pub mod listening;
 pub mod port_owner;
