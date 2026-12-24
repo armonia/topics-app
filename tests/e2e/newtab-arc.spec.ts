@@ -782,10 +782,14 @@ test.describe("newtab-arc", () => {
     await page.keyboard.press("Meta+k");
     const input = over(page).getByTestId("browser-new-tab-input");
     const action = (id: string) => over(page).locator(`[data-testid="new-tab-row"][data-kind="action"][data-value="${id}"]`);
-    for (const [text, id] of [["tema", "theme"], ["pannelli", "reset-panels"], ["worktree", "home-worktrees"], ["regole", "home-mailRules"], ["provider", "home-providers"]] as const) {
+    for (const [text, id] of [["tema", "theme"], ["pannelli", "reset-panels"], ["worktree", "home-worktrees"], ["regole", "home-mailRules"]] as const) {
       await input.fill(text);
       await expect(action(id), text).toHaveCount(1);
     }
+    // One that is a page of the list too is there once, as the page.
+    await input.fill("provider");
+    await expect(over(page).locator('[data-testid="new-tab-row"][data-kind="place"][data-value="providers"]')).toHaveCount(1);
+    await expect(action("home-providers")).toHaveCount(0);
     await input.fill("cambia tema");
     const hint = action("theme");
     const was = await hint.textContent();

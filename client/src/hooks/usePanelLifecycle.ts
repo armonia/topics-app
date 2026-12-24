@@ -2921,8 +2921,8 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
   const clickPage = useCallback((type: UtilityPageType) => {
     if (!goElsewhere(utilityPanelId(type), () => handleOpenAsPage(type))) handleOpenAsPage(type);
   }, [goElsewhere, handleOpenAsPage]);
-  const clickBrowser = useCallback((contextId: string) => {
-    if (!goElsewhere(`browser:${contextId}`, () => openBrowserPane(contextId))) openBrowserPane(contextId);
+  const clickBrowser = useCallback((contextId: string, opts?: { inRow?: boolean }) => {
+    if (!goElsewhere(`browser:${contextId}`, () => openBrowserPane(contextId, opts))) openBrowserPane(contextId, opts);
   }, [goElsewhere, openBrowserPane]);
 
   // ---- 21. Cross-window presence announce ----
