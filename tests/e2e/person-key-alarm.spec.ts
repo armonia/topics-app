@@ -209,6 +209,6 @@ test("the Mac reads the phone's request and approves that passkey", async ({ pag
   ask!();
   await expect(page.getByTestId("person-key-approve-fingerprint")).toHaveText("0123 4567 89ab cdef");
   await page.screenshot({ path: "test-results/visual-proof/person-passkey-approve-1440.png" });
-  await page.getByRole("alertdialog").getByRole("button").last().click();
+  await page.getByRole("dialog", { name: "Registrare la passkey del telefono?" }).getByRole("button").last().click();
   await expect.poll(() => approved).toEqual([{ fingerprint: "0123456789abcdef" }]);
 });
