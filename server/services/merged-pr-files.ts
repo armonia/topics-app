@@ -34,6 +34,8 @@ export interface MergedPrDifference {
   files: string[];
   /** Main took the merged changes to these files back afterwards (a revert). */
   reverted?: boolean;
+  /** The branch took main after the merge: the files are compared with main, not with the merge commit. */
+  tookMain?: boolean;
 }
 
 export type MergedPrVerdict =
@@ -170,7 +172,7 @@ export async function checkMergedPr(
       if (undone.length === 0) return { state: "on-main", pr: pr.number, mergeCommit: merge };
       return { state: "differs", pr: pr.number, mergeCommit: merge, files: undone, reverted: true };
     }
-    if (verdict.state === "unknown") verdict = { state: "differs", pr: pr.number, mergeCommit: merge, files };
+    if (verdict.state === "unknown") verdict = { state: "differs", pr: pr.number, mergeCommit: merge, files, tookMain };
   }
   return verdict;
 }
@@ -180,6 +182,7 @@ export function differenceNote(d: MergedPrDifference): string {
   const shown = d.files.slice(0, 10).map((f) => `\`${f}\``).join(", ");
   const rest = d.files.length > 10 ? ` e altri ${d.files.length - 10}` : "";
   if (d.reverted) return `la PR #${d.pr} è unita (\`${d.mergeCommit.slice(0, 10)}\`), ma main non contiene più le sue modifiche a: ${shown}${rest}`;
+  if (d.tookMain) return `la PR #${d.pr} è unita (\`${d.mergeCommit.slice(0, 10)}\`) e il ramo ha poi ripreso main, ma main non ha le sue modifiche a: ${shown}${rest}`;
   return `la PR #${d.pr} è unita (\`${d.mergeCommit.slice(0, 10)}\`), ma ${d.files.length === 1 ? "questo file è diverso" : "questi file sono diversi"} dal commit di unione: ${shown}${rest}`;
 }
 

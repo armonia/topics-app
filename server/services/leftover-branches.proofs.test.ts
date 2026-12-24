@@ -32,6 +32,11 @@ describe("the leftover branches of squash-merged pull requests", () => {
     db.run("CREATE TABLE topics (id TEXT PRIMARY KEY, effort TEXT, session_key TEXT, worktree_id TEXT, project_path TEXT, archived INTEGER NOT NULL DEFAULT 1)");
     for (const ddl of [TASKS_DDL, TASKS_FK_STUBS_DDL, TASK_LABELS_DDL]) db.run(ddl);
     db.run("CREATE TABLE messages (session_key TEXT, timestamp TEXT)");
+    db.run(`CREATE TABLE task_comments (
+      id TEXT PRIMARY KEY, task_id TEXT NOT NULL, author TEXT NOT NULL DEFAULT 'user',
+      content TEXT NOT NULL, mentions TEXT, media TEXT, created_at TEXT NOT NULL,
+      kind TEXT NOT NULL DEFAULT 'comment', message_id TEXT
+    )`);
     rows = new Map();
     pr = fx.squashedBranch();
   });
@@ -126,20 +131,22 @@ describe("the leftover branches of squash-merged pull requests", () => {
     expect(fx.branchExists(pr.branch)).toBe(true);
   });
 
-  for (const tookMain of [false, true]) {
-    test(`main reverted the merge${tookMain ? " and the branch took it" : ""}: kept, and the card says which files`, async () => {
-      fx.git("revert", "--no-commit", "-X", "theirs", pr.mergeCommit);
-      fx.git("commit", "-qm", "revert");
-      if (tookMain) {
+  for (const took of ["never", "before the revert", "after the revert"] as const) {
+    test(`main reverted the merge, the branch took main ${took}: kept, and the card says which files`, async () => {
+      const takeMain = () => {
         fx.git("checkout", "-q", pr.branch);
         fx.git("merge", "-q", "-X", "theirs", "-m", "take main", "main");
         fx.git("checkout", "-q", "main");
-      }
+      };
+      if (took === "before the revert") takeMain();
+      fx.git("revert", "--no-commit", "-X", "theirs", pr.mergeCommit);
+      fx.git("commit", "-qm", "revert");
+      if (took === "after the revert") takeMain();
       db.run("INSERT INTO tasks (id, project_id, text, status, delivery_branch, created_at, updated_at) VALUES ('t1', 'proj-1', 'card', 'done', ?, '2026-12-01', '2026-12-01')", [pr.branch]);
       expect((await sweep()).leftoverBranches).toEqual([]);
       expect(fx.branchExists(pr.branch)).toBe(true);
       const notes = (db.prepare("SELECT content FROM task_comments").all() as Array<{ content: string }>).map((c) => c.content).join("\n");
-      expect(notes).toContain("non contiene più");
+      expect(notes).toMatch(/main non (contiene più|ha) le sue modifiche/);
       expect(notes).toContain("`b.txt`");
     });
   }
