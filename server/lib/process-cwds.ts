@@ -141,8 +141,8 @@ function isSessionManager(p: Refused, reader: string): boolean {
 
 /** What one process of ours holds open besides its directory. A descriptor that closed meanwhile is nobody's. */
 async function openFiles(proc: string, pid: string, command: string): Promise<ProcessCwd[]> {
-  const fds = await readdir(`${proc}/${pid}/fd`).catch(() => [] as string[]);
-  const links = await Promise.all([`${proc}/${pid}/exe`, ...fds.map((n) => `${proc}/${pid}/fd/${n}`)].map((l) => readlink(l).catch(() => "")));
+  const descriptors = await readdir(`${proc}/${pid}/fd`).catch(() => [] as string[]);
+  const links = await Promise.all([`${proc}/${pid}/exe`, ...descriptors.map((n) => `${proc}/${pid}/fd/${n}`)].map((l) => readlink(l).catch(() => "")));
   return links.filter((l) => l.startsWith("/")).map((cwd) => ({ command, cwd }));
 }
 
@@ -155,8 +155,8 @@ async function readProc(proc: string, uid: number, pause: () => Promise<unknown>
   const pids = (await readdir(proc)).filter((n) => /^\d+$/.test(n));
   const seen: ProcessCwd[] = [];
   if (files) {
-    const comm = (pid: string) => readFile(`${proc}/${pid}/comm`, "utf8").then((t) => t.trim(), () => "");
-    for (const held of await Promise.all(pids.map(async (pid) => openFiles(proc, pid, await comm(pid))))) seen.push(...held);
+    const nameOf = (pid: string) => readFile(`${proc}/${pid}/comm`, "utf8").then((t) => t.trim(), () => "");
+    for (const held of await Promise.all(pids.map(async (pid) => openFiles(proc, pid, await nameOf(pid))))) seen.push(...held);
   }
   const heldOpen = seen.length;
   let waiting: Array<{ p: Refused; looks: number }> = [];
