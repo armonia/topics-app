@@ -600,6 +600,8 @@ export function createProjectsRouter(ctx: AppContext): RouteHandler {
           const body = await readJSON(req);
           if (!body) return errorResponse(400, "body required");
           const patch: { name?: string; color?: string | null; icon?: string | null; incognito?: boolean; orgId?: string | null; publishMode?: PublishMode; channelChats?: string[]; permissionPolicy?: PermissionPolicy | null; permissionRules?: string | null } = {};
+          // The single channel is gone: a window from before the list would save into nothing and look done.
+          if (body.channelChat !== undefined) return errorResponse(409, "A project holds a list of channels now. Reload Topics to change them.");
           if (body.channelChats !== undefined) {
             if (!Array.isArray(body.channelChats) || !body.channelChats.every((chat: unknown) => typeof chat === "string" && /^[\w.:@-]{1,64}$/.test(chat))) {
               return errorResponse(400, "channelChats must be a list of chat ids");

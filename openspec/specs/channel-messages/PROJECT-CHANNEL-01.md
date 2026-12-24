@@ -12,6 +12,10 @@ A project SHALL have a list of chat channels, empty by default, chosen among the
 - **WHEN** the person removes one
 - **THEN** the other stays linked
 
+#### Scenario: a window from before the list
+- **WHEN** a project is patched with the old single `channelChat`
+- **THEN** the server answers 409 asking to reload, and keeps the stored list
+
 #### Scenario: only a list of chat ids is accepted
 - **WHEN** a project is patched with a `channelChats` that is not a list of chat ids
 - **THEN** the server answers 400 and keeps the stored list

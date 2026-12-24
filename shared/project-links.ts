@@ -16,5 +16,6 @@ export interface ProjectLinkSubject {
 }
 
 export interface ProjectLinksView { projects: Array<{ id: string; name: string }>; subjects: ProjectLinkSubject[] }
-export interface ProjectLinksAnswer { link?: ProjectLinkRef[]; refuse?: ProjectLinkRef[]; undo?: ProjectLinkRef[] }
+/** `undo` takes back a link, `unrefuse` a refusal: one never touches the other. */
+export interface ProjectLinksAnswer { link?: ProjectLinkRef[]; refuse?: ProjectLinkRef[]; undo?: ProjectLinkRef[]; unrefuse?: ProjectLinkRef[] }
 export interface ProjectLinksOutcome { linked: ProjectLinkRef[]; skipped: ProjectLinkRef[] }
