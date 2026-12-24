@@ -195,6 +195,9 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
     el.style.overflowY = el.scrollHeight > max ? 'auto' : 'hidden';
   }, []);
   useLayoutEffect(grow, [grow, text, asked]);
+  // The rows scroll under the field: a new text starts from its first row, which is the chosen one.
+  // Not on any change of the list: a chat updated meanwhile must not move what a finger scrolled.
+  useLayoutEffect(() => { if (over && rootRef.current) rootRef.current.scrollTop = 0; }, [over, text, asked, historyFilter]);
   useLayoutEffect(() => {
     const el = rootRef.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
@@ -708,10 +711,9 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
         {over && !asked && messages.failed && <p role="alert" className="px-4 pt-3 text-compact text-app-text-muted" data-testid="palette-search-error">{tr('palette.searchFailed')}</p>}
         {nothing && (
           <EmptyState
-            variant="panel"
             title={tr(asked === 'history' && index.sources.history.length === 0 ? 'palette.noHistory' : asked === 'history' && filtered ? 'palette.historyFiltered' : 'palette.noResults')}
             action={asked === 'history' && filtered && index.sources.history.length > 0
-              ? <Button variant="ghost" testId="history-filter-reset" onClick={() => { setHistoryFilter({ kind: undefined, range: 'all' }); focusField(); }}>{tr('palette.historyShowAll')}</Button>
+              ? <Button variant="ghost" testId="history-filter-reset" onClick={() => { setHistoryFilter({ kind: undefined, range: 'all' }); if (!isMobile) focusField(); }}>{tr('palette.historyShowAll')}</Button>
               : undefined}
           />
         )}

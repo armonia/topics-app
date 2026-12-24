@@ -8,6 +8,7 @@
 import { expect, test } from "@playwright/test";
 import { goToApp } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
+import { newEmptyChat } from "./helpers/new-chat";
 import { hermetic } from "./fixtures/hermetic";
 
 hermetic(test);
@@ -32,7 +33,7 @@ test.describe.serial("Draft survives a restart", () => {
   test("typed text is still there after a reload, and so is an unanswered first send", async ({ page }) => {
     await goToApp(page);
     await page.keyboard.press("Escape");
-    await page.keyboard.press("Meta+t");
+    await newEmptyChat(page);
     const composer = () => page.getByRole("textbox", { name: /Campo del messaggio per New Chat/ });
     await expect(composer()).toBeVisible({ timeout: 10_000 });
 
