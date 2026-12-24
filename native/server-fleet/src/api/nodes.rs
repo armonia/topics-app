@@ -14,8 +14,10 @@ pub use crate::nodes::client::{
     NodeCallError, NodeClient, NodeError, NodeFailureReason, NodeRunReport, NodeVersion, NodeWorktreeReport, OpenedRequest,
     PairRequestResult, PairWaitResult, Run, RunUsage, NODE_RUN_BODY_LIMIT_BYTES, NODE_SESSION_COOKIE,
 };
-pub use crate::nodes::disk_entries::{usable_cache_dir, Places, RunTool, SpaceEntry, SystemTools, SPACE_ENTRIES};
-pub use crate::nodes::disk_service::{disk_usage, DiskSpaceService, Sizer};
+pub use crate::nodes::disk_entries::{usable_cache_dir, Located, Outcome as ToolOutcome, Places, RunOptions, RunTool, SpaceEntry, SystemTools, ToolAnswer, SPACE_ENTRIES};
+pub use crate::nodes::disk_service::{disk_usage, Choice, DiskSpaceService, Sizer};
+pub use crate::nodes::disk_target::{clear_target, ClearRule, ClearTarget};
+pub use crate::nodes::disk_use::{is_held, is_tool_busy, read_machine_use, MachineUse, RunningCommand};
 pub use crate::nodes::heartbeat::{NodeProbe, ProbeClient, PROBE_RUN_ID};
 pub use crate::nodes::mem_signal::{
     format_memory_signal_line, held_memory, parse_swap_total_mb, parse_swap_used_mb, signed, swap_reason_it, swap_signs,
