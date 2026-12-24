@@ -22,7 +22,12 @@ permissions:
 jobs:
   build:
     name: build (${{ matrix.os }})
-    timeout-minutes: 45
+    timeout-minutes: 75
+    # One test binary per crate and per test file: with LTO the three systems spent their whole
+    # budget linking them and never ran a test (runs 51578709220, 51586057091).
+    env:
+      CARGO_PROFILE_RELEASE_LTO: "false"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
     strategy:
       fail-fast: false
       matrix:
@@ -34,55 +39,76 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: nextest
+
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: server-rs
           key: ${{ matrix.os }}
+          # A cold run that dies on the clock must still leave its work to the next one.
+          cache-on-failure: true
 
       - name: Build
         run: cargo build --release --locked
         working-directory: server-rs
-
-      # The contract below runs this binary: the next step builds it again with every crate's features.
-      - name: Keep the binary
-        shell: bash
-        run: mkdir -p bin && cp server-rs/target/release/topics-server-rs* bin/
 
       # Every crate, found by name, in one workspace: one lock and one build for all of them.
       - name: Tests of the server and of every crate
         shell: bash
         run: |
           python3 scripts/rust-port/one-workspace.py
-          cargo test --release --workspace --no-fail-fast --manifest-path server-rs/Cargo.toml
+          cargo nextest run --release --workspace --manifest-path server-rs/Cargo.toml --config-file server-rs/.config/nextest.toml
+
+  # Beside the tests, not behind them: one hanging test used to leave the contract unmeasured.
+  # It needs `sh` stubs and `ps`: Linux only, where its golden was recorded.
+  contract:
+    name: contract (${{ matrix.part }})
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [with-bun, without-bun]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server-rs
+          key: ubuntu-latest
+
+      - name: Build
+        run: |
+          cargo build --release --locked --manifest-path server-rs/Cargo.toml
+          mkdir -p bin && cp server-rs/target/release/topics-server-rs bin/
 
       - uses: actions/upload-artifact@v4
+        if: matrix.part == 'without-bun'
         with:
-          name: topics-server-rs-${{ runner.os }}
-          path: |
-            bin/topics-server-rs
-            bin/topics-server-rs.exe
+          name: topics-server-rs-Linux
+          path: bin/topics-server-rs
           retention-days: 7
 
-      # The contract needs `sh` stubs and `ps`: Linux only, where its golden was recorded.
-      - if: matrix.os == 'ubuntu-latest'
-        uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: .bun-version
 
-      - if: matrix.os == 'ubuntu-latest'
-        uses: actions/setup-node@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 20
 
       - name: Server dependencies
-        if: matrix.os == 'ubuntu-latest'
         run: |
           bun install --frozen-lockfile --ignore-scripts
           npm rebuild node-pty
           bun run scripts/fix-node-pty-exec-bit.ts
 
       - name: Contract on the Rust binary, then with the setting on
-        if: matrix.os == 'ubuntu-latest'
+        if: matrix.part == 'with-bun'
         run: |
           BIN="$PWD/bin/topics-server-rs"
           TOPICS_CONTRACT_SERVER_CMD="[\"$BIN\"]" bun run test:contract
@@ -94,7 +120,7 @@ jobs:
       # How much of the contract the server answers without Bun. A measure while the areas are
       # being wired, not a gate: it becomes one when the count reaches the whole contract.
       - name: Contract without Bun, by slice
-        if: matrix.os == 'ubuntu-latest' && !cancelled()
+        if: matrix.part == 'without-bun' && !cancelled()
         run: |
           BIN="$PWD/bin/topics-server-rs"
           for slice in s5 s6 s7 s8 s9 s10 s11 s12; do
@@ -104,7 +130,7 @@ jobs:
           done
 
       - uses: actions/upload-artifact@v4
-        if: matrix.os == 'ubuntu-latest' && !cancelled()
+        if: matrix.part == 'without-bun' && !cancelled()
         with:
           name: contract-without-bun
           path: solo-*.log
