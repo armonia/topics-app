@@ -10,3 +10,4 @@ pub mod attention;
 pub mod inbox;
 pub mod notify;
 pub mod post;
+pub mod wiring;
