@@ -52,6 +52,12 @@ export function parseRequires(raw: unknown): { ok: true; value: string[] | null 
   return { ok: true, value: [...out].sort() };
 }
 
+/** A node's answer: anything that is not a list of capability tokens reads as undeclared. */
+export function requiresFromWire(raw: unknown): string[] | null {
+  const parsed = parseRequires(raw);
+  return parsed.ok ? parsed.value : null;
+}
+
 /** Reads the stored column back: a value that does not parse is "undeclared", never a guess. */
 export function requiresFromColumn(raw: string | null | undefined): string[] | null {
   if (raw == null || raw === "") return null;

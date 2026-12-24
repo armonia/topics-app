@@ -90,8 +90,18 @@ PROBE_MAX = int(os.environ.get("CI_PROBE_MAX", "1"))          # riprese per dato
 # The broker's empty long-poll answer is 236-244 bytes; a real message (a job, a label change) is 326 or more (measured
 # on 1240 and 120 wakes, 22-25/11). A real one is never held to the probe budget: see wake_on_data().
 REAL_MSG_MIN = int(os.environ.get("CI_REAL_MSG_MIN", "300"))
+# DATA UNDER HEAVY LOAD (21/12/2026, card 3d0803f9): a real message (326+ bytes) woke a paused Listener even at load1 40+, the
+# job then ran on top of the overload (01:42:47 pause, 01:43:02 wake for 328 bytes). Above DATA_LOAD_CAP a data wake waits
+# DATA_DEFER_S after the pause (a job assigned to a frozen Listener waits ~10 min before GitHub gives up, measured 23/11),
+# then wakes anyway so the job is never lost. Annulla: CI_DATA_LOAD_CAP=100000 nel drop-in, o cp del .bak-20261221.
+DATA_LOAD_CAP = float(os.environ.get("CI_DATA_LOAD_CAP", "32"))
+DATA_DEFER_S = int(os.environ.get("CI_DATA_DEFER_S", "240"))
 HOLD_S = int(os.environ.get("CI_HOLD_S", "12"))               # dopo una ripresa per dato in arrivo non si ferma per 12 s (il Worker parte in 1-3 s)
 QUIET_S = int(os.environ.get("CI_QUIET_S", "8"))              # un Listener che ha scritto nel log meno di cosi' fa non si ferma
+# An acknowledged job holds its Listener this long even with a silent log (17/12): on 15/12 16:42:50Z hetzner-runner@org
+# acknowledged a job, acquirejob answered 503 and the runner retried silently until 16:44:51Z; paused at 16:42:59
+# (9 s > QUIET_S) it lost the job (Conflict) and the guard put the old governor back. 120 s HTTP timeout + margin.
+ACQUIRE_S = int(os.environ.get("CI_ACQUIRE_S", "150"))
 # esenti, nel formato <prefisso>:<n> (es. ci-runner:0 = il servizio del runner di preparazione, leggero)
 # GitHub's queue (07/12, card 78ffd8b4). A paused Listener is offline for GitHub, so a job queued for it is never offered
 # to it: before this, the only ways back were a message reaching its socket (only if it arrived within ~58 s of the pause,
@@ -275,8 +285,9 @@ def decide(runners, load1, now, last_awake, max_jobs=MAX_JOBS, load_cap=LOAD_CAP
     runner (its own repo has the next job queued) gives its place up to a wanted runner of a better tier, never the
     other way round. A Worker is never touched: a better tier only gets the next place that frees. None = one tier.
     RELEASE (10/12): `urgent` = units a queued job labelled RELEASE_LABEL waits for (a PR being shipped, see
-    scripts/light-placement.sh). They rank before every tier, so they beat the rotation, starvation and other repos for
-    the next free place, and an awake idle runner of another repo gives its place up to them. Since 11/12 (merge queue,
+    scripts/light-placement.sh). They rank first WITHIN their own tier (17/12: before, at -1, they beat every tier, and
+    the client runners of practice-flows, tier 0, gave their place up to topics-app's merge queue, tier 2): a better
+    tier never gives its place up to them, nor waits behind them for the next free place. Since 11/12 (merge queue,
     pn- booking labels too, see is_urgent_job) they ignore the LOAD cap: load from outside the runners (offload scripts)
     must not hold every merge on main. MAX_JOBS still holds.
     HELD (12/12, verifier of #3195): `held` {unit: admitted_at} (dict modified here) = urgent units admitted over the load
@@ -293,7 +304,7 @@ def decide(runners, load1, now, last_awake, max_jobs=MAX_JOBS, load_cap=LOAD_CAP
     tier = tier or (lambda u: 0)
     if urgent:
         base, urgent = tier, set(urgent)
-        tier = lambda u: -1 if u in urgent else base(u)
+        tier = lambda u: base(u) - 0.5 if u in urgent else base(u)   # first in its own tier, never above a better one
     # JOB IN MANO: un Listener fermo che ha un Worker, o che ha dati non letti (r["pending"]: il job gli e' arrivato mentre lo si
     # fermava), va ripreso subito e senza guardare i posti: il job e' gia' assegnato da GitHub e fermo il Listener lo perde.
     # Un Listener sveglio con dati in arrivo o riletto da poco (pending) o appena ripreso (hold) non si ferma in questo giro.
@@ -404,7 +415,7 @@ def decide(runners, load1, now, last_awake, max_jobs=MAX_JOBS, load_cap=LOAD_CAP
 
 
 def wake_on_data(nbytes, since_pause, probes, probe_window=PROBE_WINDOW, probe_max=PROBE_MAX, real_min=REAL_MSG_MIN,
-                 queue_known=False):
+                 queue_known=False, load1=0.0, data_load_cap=DATA_LOAD_CAP, defer_s=DATA_DEFER_S):
     """Does data waiting in a paused Listener's socket wake it? A real message always does; the empty long-poll answer
     only once per pause and inside the probe window, or every paused Listener would wake each minute for nothing.
     QUEUE KNOWN (12/12, verifier of #3227): with a fresh view of GitHub's queue the empty answer never wakes. It carries
@@ -413,6 +424,8 @@ def wake_on_data(nbytes, since_pause, probes, probe_window=PROBE_WINDOW, probe_m
     12 s later: 374 of 482 data wakes in 24 h (11-12/12) were empty answers, 303 re-paused within a minute."""
     if not nbytes:
         return False
+    if load1 > data_load_cap and since_pause < defer_s:
+        return False                        # overloaded node: the data waits, see DATA_LOAD_CAP
     if nbytes >= real_min:
         return True
     return not queue_known and since_pause <= probe_window and probes < probe_max
@@ -423,10 +436,12 @@ def yielding(units, wanted, urgent, tier):
     GitHub hands an awake runner its next job about 1 s after the last one (Runner_ log 11:45:47 -> 11:45:48Z), always
     inside QUIET_S, so a worse-tier runner chaining jobs never looked free to decide() and kept its place: practice-flows
     (tier 0) waited 11:33-12:42Z behind four topics-app runners (tier 2). For these units only a job being taken
-    (taking_job) holds them, not any fresh log line. Urgent units never yield and an urgent wanted unit ranks -1, as in
-    decide(). No view of the queue, or nobody waiting: nobody yields and everything works as before."""
-    best = min((-1 if w in urgent else tier(w) for w in (wanted or ())), default=None)
-    return {u for u in units if best is not None and u not in urgent and tier(u) > best}
+    (taking_job) holds them, not any fresh log line. Only the tier counts (17/12): an urgent unit (pn-, release) of a worse
+    tier yields too, and an urgent wanted unit makes nobody of a better tier yield. Before, urgent ranked -1, so the
+    client runners (tier 0) yielded to topics-app's merge queue (tier 2) and its runners never yielded to them.
+    No view of the queue, or nobody waiting: nobody yields and everything works as before."""
+    best = min((tier(w) for w in (wanted or ())), default=None)
+    return {u for u in units if best is not None and tier(u) > best}
 
 
 def match_queue(jobs, runners, ident, absorbed=(), by_unit=None):
@@ -848,11 +863,13 @@ def selftest():
     assert wake_on_data(568, 10, 1), "a job message after the one probe must wake the Listener"
     assert wake_on_data(328, 600, 3), "a real message outside the probe window must wake the Listener"
     assert not wake_on_data(0, 10, 0)
-    # YIELD (15/12): only worse tiers than the best waiting unit yield; urgent units never; no queue view, nobody
+    assert not wake_on_data(328, 15, 0, load1=40) and not wake_on_data(570, 239, 0, load1=40), "load alto: il dato aspetta"
+    assert wake_on_data(570, 241, 0, load1=40) and wake_on_data(328, 15, 0, load1=20), "scaduta l'attesa o load basso: sveglia"
+    # YIELD (15/12, 17/12): only worse tiers than the best waiting unit yield, urgent or not; no queue view, nobody
     Ty = {"ci-runner@1": 2, "hetzner-runner@org2": 0, "zenocms-runner@1": 0, "quadra-runner@1": 1}.get
     assert yielding({"ci-runner@1", "zenocms-runner@1", "quadra-runner@1"}, ["hetzner-runner@org2"], set(), Ty) == {"ci-runner@1", "quadra-runner@1"}
-    assert yielding({"ci-runner@1"}, ["hetzner-runner@org2"], {"ci-runner@1"}, Ty) == set(), "an urgent (pn-, release) unit never yields"
-    assert yielding({"zenocms-runner@1"}, ["ci-runner@1"], {"ci-runner@1"}, Ty) == {"zenocms-runner@1"}, "an urgent wanted unit ranks -1"
+    assert yielding({"ci-runner@1"}, ["hetzner-runner@org2"], {"ci-runner@1"}, Ty) == {"ci-runner@1"}, "an urgent unit of a worse tier yields to a client"
+    assert yielding({"zenocms-runner@1", "hetzner-runner@org2"}, ["ci-runner@1"], {"ci-runner@1"}, Ty) == set(), "a client never yields to an urgent topics-app unit"
     assert yielding({"ci-runner@1"}, ["quadra-runner@1"], set(), Ty) == {"ci-runner@1"}
     assert yielding({"ci-runner@1"}, None, set(), Ty) == set() and yielding({"ci-runner@1"}, [], set(), Ty) == set()
     # QUEUE (07/12 20:04, card 78ffd8b4): 0 jobs, load 1.6, cap 5, five runners awake for nothing after blind wakes, the org
@@ -1102,6 +1119,11 @@ def selftest():
             open(d + "/_diag/Runner_x.log", "a").write("Acknowledging runner request 'c'\n")
             os.utime(d + "/_diag/Runner_x.log", (time.time() - 60,) * 2)
             assert not taking_job(os.getpid(), 8), "a stale acknowledgement does not hold: never longer than recent_log"
+            assert acquiring(os.getpid()), "acknowledged 60 s ago, log silent (acquirejob retrying): still held"
+            os.utime(d + "/_diag/Runner_x.log", (time.time() - ACQUIRE_S - 5,) * 2)
+            assert not acquiring(os.getpid()), "past ACQUIRE_S a silent acknowledgement no longer pins the runner"
+            open(d + "/_diag/Runner_x.log", "a").write("Skipping message Job. Job message already acquired 'c'\n")
+            assert not acquiring(os.getpid()), "an acquisition GitHub refused ends the hold"
         finally:
             os.chdir(old); import shutil; shutil.rmtree(d, ignore_errors=True)
     t = {"ci-runner": 75, "ci-probe-runner": 1}
@@ -1132,7 +1154,12 @@ def selftest():
     assert "rel" not in co, (st, co)                   # without the priority the release waits behind the client tier
     st, co = decide(rs, 8, N, {"zi": N - 30}, served={"zs": N - 5000}, wanted=["zs", "rel"], covered={"zi"},
                     max_jobs=5, load_cap=16, tier=lambda u: Tr(u, 1), urgent={"rel"})
-    assert st == ["zi"] and co == ["rel"], (st, co)    # first in, cap still 5
+    assert st == [] and co == [], (st, co)             # 17/12: zi (tier 0, covered) never gives up for a tier-2 release
+    # the release still goes first within its own tier: same cap, a tier-2 PR runner and the release wanted, one place
+    rs2 = {"z1": P(1, 0), "z2": P(1, 0), "q1": P(1, 0), "q2": P(1, 0), "pr": P(0, 1), "rel": P(0, 1)}
+    st, co = decide(rs2, 8, N, {}, served={}, wanted=["pr", "rel"], covered=set(), max_jobs=5, load_cap=16,
+                    tier=lambda u: 2, urgent={"rel"})
+    assert co == ["rel"], (st, co)
     # the load cap does not hold a release (11/12): over it the release still gets a place under max_jobs
     st, co = decide(rs, 30, N, {"zi": N - 30}, served={}, wanted=["rel"], covered=set(), max_jobs=5, load_cap=16, urgent={"rel"})
     assert co == ["rel"], (st, co)
@@ -1496,7 +1523,19 @@ def taking_job(pid, secs=None, tail=65536):
             s = fh.read().decode("utf-8", "replace")
     except (OSError, ValueError):
         return True
-    return s.rfind("Acknowledging runner request") > max(s.rfind("Worker finished for job"), s.rfind("Unable to renew job request"))
+    return s.rfind("Acknowledging runner request") > max(s.rfind("Worker finished for job"), s.rfind("Unable to renew job request"),
+                                                         s.rfind("Skipping message Job"))
+
+
+def acquiring(pid):
+    """A job acknowledged and not started nor dropped, with the log written in the last ACQUIRE_S: never pause it."""
+    return taking_job(pid, ACQUIRE_S)
+
+
+def busy_check(yields_place):
+    """What holds a Listener from a pause: for a unit that yields, only a job being taken; for the others any fresh log
+    line too. Both hold through a slow acquisition (ACQUIRE_S)."""
+    return acquiring if yields_place else (lambda pid: recent_log(pid) or acquiring(pid))
 
 
 def proc_state(pid):
@@ -1717,20 +1756,21 @@ def main():
                 probes.pop(u, None)
             elif r["stopped"]:                      # congelato: un dato arrivato dopo la pausa e' la risposta del broker
                 r["pending"] = wake_on_data(pending_data(r["listener"]), now - paused_at.get(u, 0), probes.get(u, 0),
-                                            queue_known=wanted is not None)
+                                            queue_known=wanted is not None, load1=load1)
             else:
-                r["pending"] = pending_data(r["listener"]) or (taking_job if u in yields else recent_log)(r["listener"])
+                r["pending"] = pending_data(r["listener"]) or busy_check(u in yields)(r["listener"])
         extra = manual_suites()
         stop, cont = decide(gov, load1, now, last_awake, extra=extra, served=served, granted=granted, wanted=wanted, covered=covered,
                              tier=tier_of, urgent=urgent, held=held, cap_state=cap_state, mem_tight=mem_tight)
         for u in stop:
             fresh = scan().get(u)                   # ultimo sguardo prima di congelare: il job puo' essere arrivato adesso
-            busy = taking_job if u in yields else recent_log
+            busy = busy_check(u in yields)
             if fresh and (fresh["worker"] or pending_data(fresh["listener"]) or busy(fresh["listener"])):
                 log(f"non pauso {u}: sta prendendo un job (load1 {load1:.1f})")
                 hold_until[u] = now + HOLD_S
                 continue
-            why = " per lasciare il posto a chi ha un job in coda" if wanted and u not in (covered or ()) else ""
+            why = (" per lasciare il posto a chi ha un job in coda" if wanted and u not in (covered or ())
+                   else " fra due job, per un runner con precedenza migliore in coda" if u in yields else "")
             log(f"pausa {u}{why} (job in corso {sum(r['worker'] for r in gov.values())}+{extra} a mano/{MAX_JOBS}, load1 {load1:.1f})")
             if not dry and not freeze(gov[u]["listener"], busy=busy):
                 log(f"pausa di {u} annullata subito: nel momento del congelamento e' arrivato un dato (sta prendendo un job)")
@@ -1745,6 +1785,8 @@ def main():
             elif r["stopped"] and r["pending"]:
                 n = pending_data(r['listener'])
                 motivo = f" per {n} byte arrivati dopo la pausa (puo' essere un job)"
+                if load1 > DATA_LOAD_CAP:
+                    motivo = f" per {n} byte in attesa da {int(now - paused_at.get(u, now))} s, limite di attesa col carico alto"
                 hold_until[u] = now + HOLD_S
                 if n < REAL_MSG_MIN:                # only the empty answer spends the probe budget
                     probes[u] = probes.get(u, 0) + 1

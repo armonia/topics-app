@@ -16,9 +16,10 @@
     "10/12: accettato css-what (3 avvisi moderate, solo landing). Arriva da svgo via css-select, che chiedono ^7; la correzione e' nella 8.x. Parser di selettori usato dal build della landing su file nostri, mai su input di un utente. Si toglie quando svgo accetta la 8.",
     "15/12: tolti i 3 avvisi css-what: risolti, non nascosti. Il commit 3d45bae833 porta css-what 8.1.0 nella landing con un override e l'audit non li riporta piu'.",
     "15/12: accettato semver GHSA-rfgr-cjwv-66j6 (ReDoS moderato nel parsing dei range; radice, client, landing). Arriva solo da tooling di build e lint (astro, sharp, typescript-auto-import-cache, eslint), mai dal runtime ne' da range scritti da un utente, condizione dell'avviso. Si toglie quando la card b013cdd7 porta semver a 7.8.6 / 6.3.2 / 5.7.3 con un override.",
-    "21/12: accettato parse5 GHSA-wp8c-jm64-5g84 (DoS alto, client e landing) per sbloccare le consegne, rosso anche su main. Si toglie con la card 27b79491 che aggiorna parse5."
+    "21/12: accettato parse5 GHSA-wp8c-jm64-5g84 (DoS alto, client e landing) per sbloccare le consegne, rosso anche su main. Si toglie con la card 27b79491 che aggiorna parse5.",
+    "23/12: tolto parse5 GHSA-wp8c-jm64-5g84, risolto dalla PR #5059."
   ],
-  "updated": "2026-12-21",
+  "updated": "2026-12-23",
   "advisories": {
     ".": [
       {
@@ -38,13 +39,6 @@
         "url": "https://github.com/advisories/GHSA-238p-pmpm-9mq7"
       },
       {
-        "package": "parse5",
-        "id": 1253787,
-        "severity": "high",
-        "title": "parse5: denial of service through incorrect low-surrogate pairing",
-        "url": "https://github.com/advisories/GHSA-wp8c-jm64-5g84"
-      },
-      {
         "package": "source-map-js",
         "id": 1241209,
         "severity": "high",
@@ -53,13 +47,6 @@
       }
     ],
     "landing": [
-      {
-        "package": "parse5",
-        "id": 1253787,
-        "severity": "high",
-        "title": "parse5: denial of service through incorrect low-surrogate pairing",
-        "url": "https://github.com/advisories/GHSA-wp8c-jm64-5g84"
-      },
       {
         "package": "sharp",
         "id": 1241331,

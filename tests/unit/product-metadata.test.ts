@@ -98,7 +98,7 @@ function undeclaredBackticks(markdown: string, declared: Set<string>): string[] 
 }
 
 /** The compiled binaries in the installers. Their own names are not components. */
-const SIDECARS = ["topics-server", "pty-bridge", "webrtc-bridge"] as const;
+const SIDECARS = ["topics-server", "pty-bridge", "webrtc-bridge", "turn-host"] as const;
 
 /** Any license token a notice would legitimately use to discharge the credit. */
 const LICENSE = /\b(MIT|Apache-2\.0|BSD[- ][23][- ]Clause|LGPL[\w.+-]*|GPL[\w.+-]*|MPL-2\.0|ISC|Zlib|CC0)\b/;

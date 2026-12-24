@@ -3,7 +3,7 @@ export const PR_WAIT_TOOLS = [
 {
   name: "wait_for_pr",
   description:
-    "Declare that this chat resumes when a GitHub pull request reaches an event, instead of polling it with long commands. `until`: merged (landed), dequeued (thrown out of the merge queue) or checks_done (the head commit's checks finished). A merged or closed pull request ends any wait. The deadline is required (at most 30 days). The server watches GitHub and gives you ONE message in this chat with the outcome and the last queue state, or when the deadline passes. No model turn runs while it waits: end your turn after calling it.",
+    "Declare that this chat resumes when a GitHub pull request reaches an event, instead of polling it with long commands. `until`: merged (landed), dequeued (thrown out of the merge queue) or checks_done (no check of the head commit is queued or running any more). The outcome on checks is the required checks' one, and the message names every check that is not green. A merged or closed pull request ends any wait. The deadline is required (at most 30 days). The server watches GitHub and gives you ONE message in this chat with the outcome and the last queue state, or when the deadline passes. No model turn runs while it waits: end your turn after calling it.",
   inputSchema: {
     type: "object",
     properties: {

@@ -51,7 +51,10 @@ function ChecksChip({ task, tr }: { task: BoardTask; tr: Tr }) {
  * (`expandedDetails` / `expandedDelivery`) in a capped region, so the thread
  * never leaves the screen.
  */
-export function TaskHeadStrip({ deliveryOpen, detailsOpen, expandedDelivery, expandedDetails, hasDelivery, machines, modelLine, outcome, scrollRequestedRef, setDeliveryOpen, setDetailsOpen, stickRef, task, tr }: {
+export function TaskHeadStrip({ phoneLead, deliveryOpen, detailsOpen, expandedDelivery, expandedDetails, hasDelivery, machines, modelLine, outcome, scrollRequestedRef, setDeliveryOpen, setDetailsOpen, stickRef, task, tr }: {
+  /** A phone judging a delivery: one row, led by this node, so the risk has room over the question.
+   *  Node and model stay under «More». */
+  phoneLead?: ReactNode;
   deliveryOpen: boolean;
   detailsOpen: boolean;
   expandedDelivery: ReactNode;
@@ -80,6 +83,7 @@ export function TaskHeadStrip({ deliveryOpen, detailsOpen, expandedDelivery, exp
     <div className="shrink-0 border-b border-app-border" data-testid="task-head-strip">
       <div className="flex items-center gap-1.5 px-3 py-1.5" data-testid="task-head-details">
         <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto scrollbar-topbar">
+          {phoneLead ? <>{phoneLead}<ChecksChip task={task} tr={tr} /></> : <>
           <span data-testid="task-head-node" className={CHIP}>
             <Server className="h-3 w-3 shrink-0 text-app-text-muted" />
             <span className="truncate">{task.machineId ? machineLabel(machines, task.machineId) : tr('board.task.node.chipLocal')}</span>
@@ -88,12 +92,13 @@ export function TaskHeadStrip({ deliveryOpen, detailsOpen, expandedDelivery, exp
             <Sparkles className="h-3 w-3 shrink-0 text-app-text-muted" />
             <span className="truncate">{modelLine}</span>
           </span>
+          </>}
         </div>
-        {!hasDelivery && deliveryToggle}
+        {(!hasDelivery || !!phoneLead) && deliveryToggle}
         <MoreToggle open={detailsOpen} onClick={() => toggle('details')} testId="task-details-toggle" label={tr('board.task.moreLabel')} />
       </div>
       {expandedDetails}
-      {hasDelivery && (
+      {hasDelivery && !phoneLead && (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 border-t border-app-border-subtle px-3 py-1.5" data-testid="task-head-delivery">
           {outcome && <p data-testid="task-head-outcome" className="min-w-0 flex-1 basis-40 truncate text-compact leading-4 text-app-text-heading" title={outcome}>{outcome}</p>}
           <ChecksChip task={task} tr={tr} />

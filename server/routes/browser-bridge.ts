@@ -601,7 +601,7 @@ export function createBrowserBridgeRouter(
             "browser_import_chrome",
             { domains, profile, dry_run: dryRun, browser },
             target.contextId,
-            browserService,
+            browserService, req.signal,
           ) as { error?: string };
           if (result?.error) {
             warnBridgeServerError("browser_import_chrome", target.contextId, 502, result.error);
@@ -646,7 +646,7 @@ export function createBrowserBridgeRouter(
           // Validate against the live inventory: an unknown contextId would
           // otherwise make getOrCreateContext upsert a phantom headless context.
           const live = collectLiveContextIds(buildTabDeps(browserService));
-          if (!live.has(override)) {
+          if (!live.has(override) && !nativeDelegateRegistry.paneState(override)) {
             return json({
               error: `unknown contextId '${override}'. Live tabs: ${[...live].join(", ") || "(none)"}. Call browser_list_tabs for the current list.`,
             }, 404);
@@ -664,7 +664,7 @@ export function createBrowserBridgeRouter(
             const host = deps.browserHostTopicOf?.(ownTopic);
             await maybeOpenPaneForPageOp(
               {
-                paneAttachedTo,
+                paneAttachedTo: (id) => !!nativeDelegateRegistry.paneState(id) || paneAttachedTo(id), // NATDEL-05: no remount
                 openPaneFlow,
                 markNavigated: (id) => browserNavigatedTopics.add(id),
                 // A task dispatch's tab lives in the task drawer (forceOpen:
@@ -695,7 +695,7 @@ export function createBrowserBridgeRouter(
             toolName,
             body,
             contextId,
-            browserService,
+            browserService, req.signal,
           ) as Record<string, unknown> & { error?: string };
           if (result?.error) {
             warnBridgeServerError(toolName, contextId, 502, result.error);

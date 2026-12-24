@@ -21,18 +21,13 @@ import { taskCardPhase, PHASE_GLYPH } from '../../lib/taskCardState';
 import { useMachines, machineLabel } from '../../state/machinesStore';
 import type { BoardTask } from '../../lib/board';
 import type { ToolCallDetail } from '../../types';
-import { buildToolDisplayLabel } from './toolDetail';
+import { findByTaskRef, taskTitleIn } from '../../../../shared/task-tool';
 import { TaskActionLoader } from '../Layout/StreamingIndicator';
 
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|svg)$/i;
 
 /** The agent's own state while the card is being worked, as the dispatcher reports it. */
 const AGENT_STATES = new Set(['queued', 'starting', 'working', 'needs_input']);
-
-function titleOf(task: BoardTask | undefined, args: Record<string, unknown> | undefined, fallback: string): string {
-  if (task) return task.text;
-  return typeof args?.text === 'string' && args.text ? args.text : fallback;
-}
 
 function Ci({ task }: { task: BoardTask }) {
   const tr = useT();
@@ -59,16 +54,17 @@ export function TaskToolCard({ detail, isRunning, isError, error }: {
   const tasks = useBoardTasks();
   const machines = useMachines();
   useEffect(() => { if (!hasLoadedBoardTasks()) requestBoardTasksRefresh(); }, []);
-  const task = detail.taskId ? tasks.find((t) => t.id === detail.taskId) : undefined;
+  const task = findByTaskRef(tasks, detail.taskId);
+  // The call may name the card by its short id: everything below uses the full one.
+  const taskId = task?.id ?? detail.taskId;
   const phase = task ? taskCardPhase(task) : undefined;
   const refused = isError || !!error;
-  const title = titleOf(task, detail.args, tr('chat.taskCard.title'));
-  const showTitle = !!task && title !== buildToolDisplayLabel(detail).summary;
-  const open = () => { if (detail.taskId) openTaskInApp({ taskId: detail.taskId }); };
+  const title = task?.text ?? (typeof detail.args?.text === 'string' && detail.args.text ? detail.args.text : taskTitleIn(detail.result) ?? tr('chat.taskCard.title'));
+  const open = () => { if (taskId) openTaskInApp({ taskId }); };
   const agent = task?.dispatchState && AGENT_STATES.has(task.dispatchState) ? task.dispatchState : null;
   const machine = task?.machineId ? machineLabel(machines, task.machineId) : task?.runComputerName ?? null;
   const preview = task?.previewImage && IMAGE_EXT.test(task.previewImage) ? getMediaUrl(task.previewImage) : null;
-  const canOpen = !!detail.taskId && !refused;
+  const canOpen = !!taskId && !refused;
   const copy = useCopyWithToast();
   // Same verbs as the board card's own «open», plus the deep-link: a card the
   // call refused (no task) keeps the system menu.
@@ -78,7 +74,7 @@ export function TaskToolCard({ detail, isRunning, isError, error }: {
     enabled: canOpen,
     items: [
       { id: 'open', label: tr('objectMenu.openTask'), icon: ExternalLink, run: open },
-      !!detail.taskId && { id: 'copy-link', label: tr('objectMenu.copyLink'), icon: LinkIcon, run: () => copy(buildTaskLink(detail.taskId!, task?.text)) },
+      !!taskId && { id: 'copy-link', label: tr('objectMenu.copyLink'), icon: LinkIcon, run: () => copy(buildTaskLink(taskId!, task?.text)) },
     ],
   });
 
@@ -86,7 +82,7 @@ export function TaskToolCard({ detail, isRunning, isError, error }: {
     <div
       {...taskMenu.target}
       data-testid="task-tool-card"
-      data-task-id={detail.taskId}
+      data-task-id={taskId}
       data-phase={phase}
       data-action={detail.action}
       role={canOpen ? 'button' : undefined}
@@ -99,9 +95,7 @@ export function TaskToolCard({ detail, isRunning, isError, error }: {
       <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
         {refused
           ? <Ban size={12} className={`flex-shrink-0 ${DANGER_TEXT}`} />
-          : phase ? (PHASE_GLYPH[phase] === 'in_progress' ? <TaskActionLoader taskId={detail.taskId} size={12} className="flex-shrink-0" /> : <StatusIcon status={PHASE_GLYPH[phase]} className="h-3 w-3" />) : <ListTodo size={12} className="flex-shrink-0 text-app-text-muted" />}
-        {/* The row above carries the title; it comes again only when the board knows the card by another one. */}
-        {showTitle && <span className="min-w-0 max-w-full grow basis-24 truncate font-medium text-app-text" data-testid="task-card-title">{title}</span>}
+          : phase ? (PHASE_GLYPH[phase] === 'in_progress' ? <TaskActionLoader taskId={taskId} size={12} className="flex-shrink-0" /> : <StatusIcon status={PHASE_GLYPH[phase]} className="h-3 w-3" />) : <ListTodo size={12} className="flex-shrink-0 text-app-text-muted" />}
         <span className="flex-shrink-0 text-app-text-secondary" data-testid="task-card-phase">
           {refused ? tr('chat.taskCard.refused') : phase ? tr(`chat.taskCard.phase.${phase}`) : isRunning ? tr('chat.taskCard.loading') : tr('chat.taskCard.unknown')}
         </span>

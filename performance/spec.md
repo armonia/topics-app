@@ -27,7 +27,7 @@ The four, and what each one blocks on:
 |---|---|---|---|
 | Bundle size | `check:bundle` | over budget | never (deterministic: same bytes on any machine) |
 | Route latency | `check:route-latency` | over budget | pipe out of scale, or no baseline for this runner |
-| Click-to-ink | `check:ink` | over budget | the probe produced no number |
+| Click-to-ink | `check:ink` | over budget | the probe produced no number, or the runner is self-hosted (most merge groups): there the budget binds in the pull request's `ink-budget` job, on a GitHub-hosted runner, where exit 2 blocks too |
 | Long-session growth | `check:growth` | growth ratio over budget | too few cycles, or heap unreadable |
 
 The two that are NOT in CI, and why (2026-10-23):

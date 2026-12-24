@@ -10,8 +10,8 @@ use std::process::{Command, Stdio};
 struct Rig {
     port: u16,
     fake: u16,
-    tmp: std::path::PathBuf,
     _procs: Vec<Proc>,
+    tmp: TmpDir,
 }
 
 fn rig(name: &str, keys: &str, secrets: &str) -> Rig {
@@ -25,15 +25,13 @@ fn rig(name: &str, keys: &str, secrets: &str) -> Rig {
     write(&tmp.join("api-accounts.json"), keys);
     write(&tmp.join("api-keys.json"), secrets);
     let port = free_port();
-    let s = Proc(
+    let s = Proc(spawn(
         Command::new(env!("CARGO_BIN_EXE_hub-service"))
             .args(["--port", &port.to_string(), "--state"])
             .arg(&tmp)
             .args(["--upstream", &format!("http://127.0.0.1:{fake}"), "--oauth-url", &format!("http://127.0.0.1:{fake}/v1/oauth/token")])
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap(),
-    );
+            .stderr(Stdio::null()),
+    ));
     wait_up(port);
     Rig { port, fake, tmp, _procs: vec![f, s] }
 }
@@ -47,12 +45,6 @@ impl Rig {
     fn calls_with_key(&self, prefix: &str) -> usize {
         let log: serde_json::Value = serde_json::from_str(&http(self.fake, "GET", "/_log", None, 5).unwrap().body).unwrap();
         log.as_array().unwrap().iter().filter(|e| e["headers"]["x-api-key"].as_str().is_some_and(|k| k.starts_with(prefix))).count()
-    }
-}
-
-impl Drop for Rig {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.tmp);
     }
 }
 

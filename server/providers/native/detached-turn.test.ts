@@ -5,20 +5,20 @@
  * @covers CCLI-04
  *
  * Real pieces: the AI broker daemon (isolated socket and store), the real
- * `turn-host.ts` process, the real agent loop. Only the model is fake
+ * turn host (the Rust binary, `native/turn-host`). Only the model is fake
  * (`tests/e2e/helpers/fake-anthropic-api.ts`), streaming its answer in pieces.
  * "The server dies" is the broker client going away mid-answer; the new server
  * is a fresh client that reattaches.
  */
 import { describe, test, expect, beforeAll, afterAll } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { stopOwnAiBridges } from "../../../scripts/stray-ai-bridges";
+import { stopOwnAiBridges, testBridgeSocket } from "../../../scripts/stray-ai-bridges";
 import { startFakeAnthropic, installFakeAnthropic, pieceTexts, type FakeAnthropic } from "../../../tests/e2e/helpers/fake-anthropic-api";
 import type { StreamHandler } from "../types";
 
-const SOCK = join(tmpdir(), `native-detached-${process.pid}.sock`);
+const SOCK = testBridgeSocket("native-detached");
 const envKeys = ["TOPICS_AI_BRIDGE_SOCKET", "TOPICS_DATA_DIR", "TOPICS_AI_BRIDGE", "HOME", "TOPICS_CREDENTIALS_KEYCHAIN", "TOPICS_NATIVE_DETACHED", "ANTHROPIC_BASE_URL"] as const;
 const previousEnv = Object.fromEntries(envKeys.map((key) => [key, process.env[key]]));
 const dataDir = mkdtempSync(join(tmpdir(), "native-detached-data-"));
@@ -34,10 +34,11 @@ delete process.env.TOPICS_NATIVE_DETACHED;
 delete process.env.ANTHROPIC_BASE_URL;
 
 const { runDetachedTurn, reattachDetachedTurn, abortDetachedTurn, liveDetachedSessions, awaitStrayTurn, brokerIdFor, forwardHostLog, steerDetachedTurn } = await import("./detached-turn");
+const { turnHostBinary, TurnHostStartError } = await import("./turn-host-binary");
 const { offerSteer, openSteerTarget, resetTurnSteer, setSteerSink, steerState } = await import("../../lib/turn-steer");
 const { __resetAiBridgeClientForTests, getAiBridgeClient } = await import("../../lib/ai-bridge-client");
 const { clearProviderHold, holdForApiDown, providerHold, setProviderHold } = await import("../../lib/provider-hold");
-import type { TurnSpec } from "./turn-host";
+import type { TurnSpec } from "./turn-spec";
 import type { AgentMessage } from "./agent-loop";
 
 const PIECES = 12;
@@ -386,29 +387,80 @@ describe("detached native turn", () => {
     }
   }, 30_000);
 
-  test("the host's stdout holds only journal lines; its round lines reach the server's stdout log", async () => {
-    const host = Bun.spawn([process.execPath, join(import.meta.dir, "turn-host.ts")], {
+  test("the host's stdout holds only journal lines, tagged with the turn's id", async () => {
+    const host = Bun.spawn([turnHostBinary(), "--pool"], {
       stdin: "pipe", stdout: "pipe", stderr: "pipe", env: process.env as Record<string, string>,
     });
-    host.stdin.write(JSON.stringify(spec("topic:dt000014", "short")) + "\n");
+    host.stdin.write(`t1\t${JSON.stringify(spec("topic:dt000014", "short"))}\n`);
     await host.stdin.flush();
-    const [out, err] = await Promise.all([new Response(host.stdout).text(), new Response(host.stderr).text()]);
+    const decoder = new TextDecoder();
+    let out = "";
+    const reader = host.stdout.getReader();
+    while (!out.includes("t1\t\x01exit")) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      out += decoder.decode(value, { stream: true });
+    }
+    host.stdin.end();
+    reader.releaseLock();
     await host.exited;
-    const lines = out.split("\n").filter((l) => l.trim());
-    const notJson = lines.filter((l) => { try { JSON.parse(l); return false; } catch { return true; } });
+    const payloads = out.split("\n").filter((l) => l.trim()).map((l) => {
+      expect(l.startsWith("t1\t")).toBe(true);
+      return l.slice(3);
+    });
+    expect(payloads.at(-1)).toBe("\x01exit 0");
+    const notJson = payloads.slice(0, -1).filter((l) => { try { JSON.parse(l); return false; } catch { return true; } });
     expect(notJson).toEqual([]);
-    expect(err).toContain("[native] round:");
+    expect(payloads.some((l) => l.includes('"e":"end"'))).toBe(true);
+  }, 30_000);
 
+  test("the host's log lines reach the server's logs, a round line on stdout, whole across chunks", () => {
     const toStdout: string[] = [];
     const toStderr: string[] = [];
     const forward = forwardHostLog("native:topic:x", { out: (l) => toStdout.push(l), err: (l) => toStderr.push(l) });
-    const round = err.split("\n").find((l) => l.startsWith("[native] round:"))!;
+    const round = "[native] round: in=10 out=20";
     const bytes = Buffer.from(`[turn-host 1] start\n${round}\n`);
     // Two lines in one chunk, the second cut across two chunks.
     forward(bytes.subarray(0, bytes.length - 10));
     forward(bytes.subarray(bytes.length - 10));
     expect(toStdout).toEqual([`[native-detached] native:topic:x: ${round}`]);
     expect(toStderr).toEqual(["[native-detached] native:topic:x: [turn-host 1] start"]);
+  });
+
+  test("no binary on disk: the turn fails with the path and how to build it, nothing is spawned", async () => {
+    const sk = "topic:dt000015";
+    const missing = join(dataDir, "no-such-turn-host");
+    const r = recorder();
+    const env = { ...process.env, TOPICS_TURN_HOST_BIN: missing } as Record<string, string>;
+    const err = await runDetachedTurn(spec(sk, "short"), r.handler, { env }).then(() => null, (e: unknown) => e);
+    expect(err).toBeInstanceOf(TurnHostStartError);
+    expect((err as Error).message).toContain(missing);
+    expect((err as Error).message).toContain("scripts/ensure-turn-host.sh");
+    expect((await getAiBridgeClient().list()).find((x) => x.id === brokerIdFor(sk))).toBeUndefined();
+  }, 30_000);
+
+  // Windows runs no script by its first line: there the case below is the one that can happen.
+  test.skipIf(process.platform === "win32")("a binary that starts and dies at once: the chat gets the exit, not a turn that never answers", async () => {
+    const broken = join(dataDir, "turn-host-dies");
+    writeFileSync(broken, "#!/bin/sh\nexit 3\n");
+    chmodSync(broken, 0o755);
+    const r = recorder();
+    const env = { ...process.env, TOPICS_TURN_HOST_BIN: broken } as Record<string, string>;
+    await runDetachedTurn(spec("topic:dt000017", "short"), r.handler, { env });
+    expect(r.events.filter((e) => e.startsWith("error:"))).toEqual(["error:the turn's process ended without finishing (exit 3)"]);
+  }, 30_000);
+
+  test("a binary the broker cannot run: the turn fails with the reason, it does not hang", async () => {
+    const sk = "topic:dt000016";
+    const broken = join(dataDir, "turn-host-not-executable");
+    writeFileSync(broken, "not a program\n");
+    chmodSync(broken, 0o644);
+    const r = recorder();
+    const env = { ...process.env, TOPICS_TURN_HOST_BIN: broken } as Record<string, string>;
+    const err = await runDetachedTurn(spec(sk, "short"), r.handler, { env }).then(() => null, (e: unknown) => e);
+    expect(err).toBeInstanceOf(TurnHostStartError);
+    expect((err as Error).message).toContain(broken);
+    expect((err as Error).message).toContain("did not run");
   }, 30_000);
 });
 
@@ -420,8 +472,8 @@ describe("pooled hosts", () => {
 
   test("turns share host processes up to the cap, and a Stop ends only its own turn", async () => {
     const keys = ["topic:pl000001", "topic:pl000002", "topic:pl000003", "topic:pl000004", "topic:pl000005", "topic:pl000006"];
-    const prevMax = process.env.TOPICS_NATIVE_HOST_POOL_MAX;
-    process.env.TOPICS_NATIVE_HOST_POOL_MAX = "5";
+    const prevMax = process.env.TOPICS_TURN_HOST_POOL_MAX;
+    process.env.TOPICS_TURN_HOST_POOL_MAX = "5";
     try {
       const recorders = keys.map(() => recorder());
       const runs = keys.map((k, i) => runDetachedTurn(spec(k, "long"), recorders[i].handler, {}));
@@ -437,7 +489,7 @@ describe("pooled hosts", () => {
       for (const r of others) expect(r.terminal?.e).toBe("done");
       for (const one of recorders.slice(1)) expect(one.text()).toBe(pieceTexts(PIECES).join(""));
     } finally {
-      if (prevMax === undefined) delete process.env.TOPICS_NATIVE_HOST_POOL_MAX; else process.env.TOPICS_NATIVE_HOST_POOL_MAX = prevMax;
+      if (prevMax === undefined) delete process.env.TOPICS_TURN_HOST_POOL_MAX; else process.env.TOPICS_TURN_HOST_POOL_MAX = prevMax;
     }
   }, 40_000);
 

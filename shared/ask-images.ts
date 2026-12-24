@@ -52,3 +52,13 @@ export function questionImageRefs(questions: readonly QuestionWithImages[]): str
   }
   return [...seen];
 }
+
+// Picture nouns, Italian and English. Glued to a path, a slug or an extension
+// they name a file, not something to look at.
+const PICTURE_WORD =
+  /(?<![\p{L}\p{N}_./-])(?:foto|fotografi[ae]|schermat[ae]|screenshots?|scatt[oi]|immagin[ei]|photos?|pictures?|images?)(?![\p{L}\p{N}_/-]|\.\w)/iu; // allow-italian: the words being matched
+
+/** Whether a question speaks of photos or screenshots. Code spans and links do not count. */
+export function talksAboutPictures(texts: ReadonlyArray<unknown>): boolean {
+  return texts.some((t) => typeof t === "string" && PICTURE_WORD.test(t.replace(/```[\s\S]*?```|`[^`]*`|\bhttps?:\/\/\S+/g, " ")));
+}

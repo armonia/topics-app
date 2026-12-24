@@ -197,7 +197,31 @@ export const REVIEW_CARD_FIELDS = [
 export const REVIEW_CARD_NO_DECISION = "nessuna: atterra da sola"; // allow-italian: shown verbatim to the reviewer
 
 export const REVIEW_CARD_RULE =
-  `THE DELIVERY SUMMARY IS THE REVIEW CARD. The \`summary\` you send with status="review" must let the reviewer decide from the card alone, without opening the diff, the thread or the PR. Write it in the reviewer's words, no jargon, as five short lines, each starting with its bold heading verbatim and in this order: ${REVIEW_CARD_FIELDS[0]} (1-2 sentences: what changes for the person and why) · ${REVIEW_CARD_FIELDS[1]} (command and exit code, CI link, screenshot or video already attached) · ${REVIEW_CARD_FIELDS[2]} (one gesture, when it takes the human eye; otherwise say none is needed) · ${REVIEW_CARD_FIELDS[3]} (what could break and how to undo it: plain revert, migration, setting) · ${REVIEW_CARD_FIELDS[4]} (one line, your pick first; or "${REVIEW_CARD_NO_DECISION}" when the card is technical). A missing heading gets a warning note on the thread, to fix at the next delivery.`; // allow-italian: the headings are quoted verbatim
+  `THE DELIVERY SUMMARY IS THE REVIEW CARD. The \`summary\` you send with status="review" must let the reviewer decide from the card alone, without opening the diff, the thread or the PR. Write it in the reviewer's words, no jargon, as five short lines, each starting with its bold heading verbatim and in this order: ${REVIEW_CARD_FIELDS[0]} (1-2 sentences: what changes for the person and why, in plain words: no hashes, PR numbers, commands or file names, and a risk that would change their choice goes here too. It is the only line in view, the rest sits under «Details») · ${REVIEW_CARD_FIELDS[1]} (command and exit code, CI link, screenshot or video already attached) · ${REVIEW_CARD_FIELDS[2]} (one gesture, when it takes the human eye; otherwise say none is needed) · ${REVIEW_CARD_FIELDS[3]} (what could break and how to undo it: plain revert, migration, setting) · ${REVIEW_CARD_FIELDS[4]} (one line, your pick first; or "${REVIEW_CARD_NO_DECISION}" when the card is technical). A missing heading gets a warning note on the thread, to fix at the next delivery.`; // allow-italian: the headings are quoted verbatim
+
+/**
+ * The parts of a delivery summary that can stay in view: «what changes», the
+ * risk, and the decision line unless there is nothing to decide. Null when the text
+ * does not carry the first heading: then it is shown whole.
+ */
+export function splitDeliverySummary(text: string): { change: string; risk: string | null; decision: string | null } | null {
+  const section = (heading: string): string => {
+    const at = text.indexOf(heading);
+    if (at < 0) return "";
+    const from = at + heading.length;
+    const ends = REVIEW_CARD_FIELDS.map((h) => text.indexOf(h, from)).filter((i) => i >= 0);
+    return text.slice(from, ends.length ? Math.min(...ends) : text.length).replace(/^\s*:/, "").trim();
+  };
+  const change = section(REVIEW_CARD_FIELDS[0]);
+  if (!change) return null;
+  const decision = section(REVIEW_CARD_FIELDS[4]);
+  const risk = section(REVIEW_CARD_FIELDS[3]) || null;
+  return { change, risk, decision: /^(nessuna|none)\b/i.test(decision) ? null : decision || null };
+}
+
+/** Who reads a comment: said by whoever writes it, never guessed from the text. */
+export const COMMENT_AUDIENCE_RULE =
+  "WHO READS YOUR COMMENT: a plain comment_task is a note between agents and the card folds it under «Details» (an approving verdict, progress, a wait). Pass `for_person: true` (`forPerson` over HTTP) when the person must see it: a review that sends the card back, or anything they have to answer.";
 
 /** Headings of `REVIEW_CARD_FIELDS` the text does not contain, in order. */
 export function missingReviewCardFields(text: string): string[] {

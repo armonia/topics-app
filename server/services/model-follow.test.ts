@@ -11,7 +11,8 @@ import { tmpdir } from "os";
 import { join } from "path";
 import type { Database } from "bun:sqlite";
 import { closeDatabase, getDatabase, initDatabase } from "../db";
-import { movedValue, planCodex, runModelFollow, splitPin, type CodexRow, type FollowDeps, type LiveRow } from "./model-follow";
+import { lotsOf, movedValue, planCodex, runModelFollow, splitPin, type CodexRow, type FollowDeps, type LiveRow, type Move } from "./model-follow";
+import { announce, type ModelFollowWiring } from "./model-follow-wiring";
 
 const DAY = 24 * 60 * 60_000;
 const NOW = Date.parse("2026-12-22T12:00:00Z");
@@ -54,7 +55,7 @@ const CODEX: CodexRow[] = [
 ];
 
 function seed(): void {
-  for (const t of ["model_follow_state", "model_follow_moves", "activity_log", "task_fallback_moves", "tasks", "topics", "board_settings", "agent_profiles", "board_workflow_rules"]) db.run(`DELETE FROM ${t}`);
+  for (const t of ["model_follow_state", "model_follow_moves", "activity_log", "task_fallback_moves", "tasks", "topics", "board_settings", "agent_profiles", "board_workflow_rules", "scheduled_jobs"]) db.run(`DELETE FROM ${t}`);
   db.run("INSERT OR IGNORE INTO app_settings (id) VALUES (1)");
   db.run("UPDATE app_settings SET claude_model = 'claude-opus-5-5[1m]', codex_model = 'gpt-5.6-sol', updated_at = ? WHERE id = 1", [STAMP]);
   const topic = (id: string, model: string, provider: string | null, archived = 0) =>
@@ -105,7 +106,7 @@ function deps(over: Partial<FollowDeps> = {}): FollowDeps & { probed: string[] }
 beforeEach(seed);
 
 describe("successor follow", () => {
-  test("moves the previous-newest choices in every table, and leaves older, archived, busy and other-family ones", async () => {
+  test("moves the previous-newest choices in every table, archived chats too, and leaves older, busy and other-family ones", async () => {
     const d = deps();
     const result = await runModelFollow(d);
 
@@ -116,7 +117,7 @@ describe("successor follow", () => {
     expect(topicModel("cli-opus")).toBe("claude-opus-5-6");
     expect(topicModel("sonnet")).toBe("claude-sonnet-5-6[1m]");
     expect(topicModel("older")).toBe("claude-opus-4-8");
-    expect(topicModel("archived")).toBe("claude-opus-5-5");
+    expect(topicModel("archived")).toBe("claude-opus-5-6");
     expect(topicModel("in-flight")).toBe("claude-opus-5-5");
     expect(topicModel("on-card")).toBe("claude-opus-5-5");
     expect(topicModel("haiku")).toBe("claude-haiku-5-5");
@@ -136,7 +137,7 @@ describe("successor follow", () => {
     expect((db.query("SELECT COUNT(*) AS n FROM topics WHERE updated_at != ?").get(STAMP) as { n: number }).n).toBe(0);
     expect((db.query("SELECT COUNT(*) AS n FROM tasks WHERE updated_at != ?").get(STAMP) as { n: number }).n).toBe(0);
 
-    expect(result.counts).toEqual({ app_settings: 2, topics: 3, tasks: 2, board_settings: 1, agent_profiles: 1, board_workflow_rules: 2, readable_view_settings: 1 });
+    expect(result.counts).toEqual({ app_settings: 2, topics: 4, tasks: 2, board_settings: 1, agent_profiles: 1, board_workflow_rules: 2, readable_view_settings: 1 });
     // One summary row: counts only, the from/to live in model_follow_moves.
     const audit = db.query("SELECT category, metadata FROM activity_log").all() as Array<{ category: string; metadata: string }>;
     expect(audit).toHaveLength(1);
@@ -154,7 +155,7 @@ describe("successor follow", () => {
     }));
     const kept = () => db.query("SELECT line, ref, from_value, to_value, moved_at FROM model_follow_moves ORDER BY id").all() as Array<Record<string, string>>;
     const rows = kept();
-    expect(rows.map((r) => ({ ref: r.ref, from: r.from_value, to: r.to_value }))).toEqual(result.applied);
+    expect(rows.map((r) => ({ ref: r.ref, from: r.from_value, to: r.to_value }))).toEqual(result.applied.map(({ ref, from, to }) => ({ ref, from, to })));
     const at = new Date(NOW).toISOString();
     expect(rows).toContainEqual({ line: "claude:opus", ref: "app_settings:claude_model", from_value: "claude-opus-5-5[1m]", to_value: "claude-opus-5-6[1m]", moved_at: at });
     expect(rows).toContainEqual({ line: "claude:sonnet", ref: "tasks:todo-cli", from_value: "claude-code:claude-sonnet-5-5", to_value: "claude-code:claude-sonnet-5-6", moved_at: at });
@@ -306,21 +307,114 @@ describe("a card and the chats it runs in move together", () => {
   });
 });
 
-describe("a choice the follow never saw (hidden at the follow, visible again later)", () => {
+describe("archived chats follow too", () => {
   const LATER = NOW + 6 * 60 * 60_000;
   const at = (ms: number) => () => ms;
   const moveRows = (ref: string) => (db.query("SELECT line, from_value, to_value FROM model_follow_moves WHERE ref = ?").all(ref) as Array<{ line: string; from_value: string; to_value: string }>);
-  const reopenTopic = (id: string) => db.run("UPDATE topics SET archived = 0 WHERE id = ?", [id]);
+  const archivedChat = (id: string, model: string, provider = "topics") =>
+    db.run("INSERT INTO topics (id, name, slug, session_key, archived, created_at, updated_at, model, provider) VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?)",
+      [id, id, id, `sk-${id}`, STAMP, STAMP, model, provider]);
+  // The state an earlier rule left on 22/12: the line followed 5.5 -> 5.6 an hour before, archived chats untouched.
+  const followedBefore = () => {
+    db.run("INSERT INTO model_follow_state (line, followed, pending, history, updated_at) VALUES ('claude:opus', 'claude-opus-5-6', '[]', ?, ?)",
+      [JSON.stringify([{ from: "claude-opus-5-5", at: new Date(NOW - 60 * 60_000).toISOString() }]), STAMP]);
+  };
 
-  test("a chat archived at the follow and reopened later moves, and gets its move row", async () => {
-    await runModelFollow(deps());
-    expect(topicModel("archived")).toBe("claude-opus-5-5");
-    reopenTopic("archived");
-    const result = await runModelFollow(deps({ now: at(LATER) }));
-    expect(topicModel("archived")).toBe("claude-opus-5-6");
-    expect(result.applied.map((a) => a.ref)).toContain("topics:archived");
-    expect(moveRows("topics:archived")).toEqual([{ line: "claude:opus", from_value: "claude-opus-5-5", to_value: "claude-opus-5-6" }]);
+  test("an archived chat moves at the release, quietly: no frame, no updated_at, no session started", async () => {
+    archivedChat("channel", "claude-opus-5-5[1m]", "claude-code");
+    const result = await runModelFollow(deps());
+    expect(topicModel("channel")).toBe("claude-opus-5-6[1m]");
+    expect(moveRows("topics:channel")).toEqual([{ line: "claude:opus", from_value: "claude-opus-5-5[1m]", to_value: "claude-opus-5-6[1m]" }]);
+    expect(db.query("SELECT archived, updated_at FROM topics WHERE id = 'channel'").get()).toEqual({ archived: 1, updated_at: STAMP });
+
+    const frames: unknown[] = [];
+    const refreshed: string[] = [];
+    const wiring: ModelFollowWiring = {
+      db, inFlightSessionKeys: () => [], getTopicById: () => { throw new Error("an archived chat is not read again"); },
+      broadcastToAll: (m) => frames.push(m), announceTask: () => undefined, announceBoard: () => undefined,
+    };
+    announce(wiring, { ...result, applied: result.applied.filter((a) => a.chat?.archived) }, (_p, key) => refreshed.push(key));
+    expect(frames).toEqual([]);
+    // Only an idle pooled process, if one is loaded, is dropped (the provider's own no-op otherwise).
+    expect(refreshed.sort()).toEqual(["sk-archived", "sk-channel"]);
   });
+
+  test("an archived chat an earlier follow skipped is caught up from the history, still archived", async () => {
+    followedBefore();
+    archivedChat("skipped", "claude-opus-5-5");
+    const result = await runModelFollow(deps({ now: at(LATER), codexModels: () => [] }));
+    expect(topicModel("skipped")).toBe("claude-opus-5-6");
+    expect(topicModel("archived")).toBe("claude-opus-5-6");
+    expect(moveRows("topics:skipped")).toEqual([{ line: "claude:opus", from_value: "claude-opus-5-5", to_value: "claude-opus-5-6" }]);
+    expect((db.query("SELECT archived FROM topics WHERE id = 'skipped'").get() as { archived: number }).archived).toBe(1);
+    expect(result.applied.map((a) => a.ref)).toContain("topics:skipped");
+    // A second check moves nothing and spends no request.
+    const again = deps({ now: at(LATER + 6 * 60 * 60_000), codexModels: () => [] });
+    expect((await runModelFollow(again)).applied).toEqual([]);
+    expect(again.probed).toEqual([]);
+  });
+
+  test("an archived chat set back by hand stays, the one beside it never moved follows", async () => {
+    followedBefore();
+    archivedChat("set-back", "claude-opus-5-5");
+    db.run("INSERT INTO model_follow_moves (line, ref, from_value, to_value, moved_at) VALUES ('claude:opus', 'topics:set-back', 'claude-opus-5-5', 'claude-opus-5-6', ?)", [new Date(NOW - 60 * 60_000).toISOString()]);
+    archivedChat("never-moved", "claude-opus-5-5");
+    await runModelFollow(deps({ now: at(LATER), codexModels: () => [] }));
+    expect(topicModel("set-back")).toBe("claude-opus-5-5");
+    expect(topicModel("never-moved")).toBe("claude-opus-5-6");
+  });
+
+  test("an archived chat mid-turn (a channel answering) waits, and moves once the turn is over", async () => {
+    archivedChat("channel", "claude-opus-5-5");
+    await runModelFollow(deps({ inFlightSessionKeys: () => ["sk-channel"] }));
+    expect(topicModel("channel")).toBe("claude-opus-5-5");
+    await runModelFollow(deps({ now: at(LATER), inFlightSessionKeys: () => [] }));
+    expect(topicModel("channel")).toBe("claude-opus-5-6");
+  });
+
+  test("a scheduled job's fixed model follows, with its move row; a deleted job and a job with no model do not", async () => {
+    const job = (id: string, action: Record<string, unknown>, deleted: string | null = null) =>
+      db.run("INSERT INTO scheduled_jobs (id, name, schedule_json, action_json, created_at, updated_at, deleted_at) VALUES (?, ?, '{}', ?, ?, ?, ?)",
+        [id, id, JSON.stringify(action), STAMP, STAMP, deleted]);
+    job("agent-job", { kind: "agent", prompt: "p", chatMode: "fresh", model: "claude-sonnet-5-5" });
+    job("card-job", { kind: "card", text: "t", status: "todo", labels: [], prompt: "p", model: "claude-code:claude-opus-5-5" });
+    job("deleted-job", { kind: "agent", prompt: "p", chatMode: "fresh", model: "claude-sonnet-5-5" }, STAMP);
+    job("no-model", { kind: "agent", prompt: "p", chatMode: "keep" });
+    job("command-job", { kind: "command", command: "echo", args: [], cwd: "/", env: {}, timeoutSec: 60 });
+    const action = (id: string) => db.query("SELECT action_json, updated_at FROM scheduled_jobs WHERE id = ?").get(id) as { action_json: string; updated_at: string };
+
+    const result = await runModelFollow(deps());
+    expect(JSON.parse(action("agent-job").action_json)).toEqual({ kind: "agent", prompt: "p", chatMode: "fresh", model: "claude-sonnet-5-6" });
+    expect(JSON.parse(action("card-job").action_json).model).toBe("claude-code:claude-opus-5-6");
+    expect(action("agent-job").updated_at).toBe(STAMP);
+    expect(JSON.parse(action("deleted-job").action_json).model).toBe("claude-sonnet-5-5");
+    expect(JSON.parse(action("no-model").action_json)).toEqual({ kind: "agent", prompt: "p", chatMode: "keep" });
+    expect(result.counts.scheduled_jobs).toBe(2);
+    expect(moveRows("scheduled_jobs:agent-job:model")).toEqual([{ line: "claude:sonnet", from_value: "claude-sonnet-5-5", to_value: "claude-sonnet-5-6" }]);
+  });
+
+  test("many moves land in lots, a group never split, one summary row", async () => {
+    const moves = (name: string, n: number, group?: string): Move[] => Array.from({ length: n }, (_, k) => ({
+      pin: { ref: `topics:${name}-${k}`, table: "topics", key: `${name}-${k}`, value: "claude-opus-5-5", runtime: "native", ...(group ? { group } : {}) },
+      line: "claude:opus", to: "claude-opus-5-6",
+    }));
+    // Four alone, then a group of three that does not fit the first lot of six, then four more alone.
+    const lots = lotsOf([...moves("a", 4), ...moves("g", 3, "card:a"), ...moves("b", 4)], 6);
+    expect(lots.map((l) => l.length)).toEqual([4, 6, 1]);
+    expect(lots.findIndex((l) => l.some((m) => m.pin.group === "card:a"))).toBe(1);
+
+    const insert = db.prepare("INSERT INTO topics (id, name, slug, session_key, archived, created_at, updated_at, model, provider) VALUES (?, ?, ?, ?, 1, ?, ?, 'claude-opus-5-5', 'topics')");
+    db.transaction(() => { for (let k = 0; k < 1_200; k++) insert.run(`bulk-${k}`, "b", `bulk-${k}`, `sk-bulk-${k}`, STAMP, STAMP); })();
+    const result = await runModelFollow(deps({ codexModels: () => [] }));
+    expect(result.counts.topics).toBe(1_200 + 4);
+    expect((db.query("SELECT COUNT(*) AS n FROM topics WHERE id LIKE 'bulk-%' AND model = 'claude-opus-5-6'").get() as { n: number }).n).toBe(1_200);
+    expect((db.query("SELECT COUNT(*) AS n FROM activity_log").get() as { n: number }).n).toBe(1);
+  });
+});
+
+describe("a closed card's chat waits for its card", () => {
+  const LATER = NOW + 6 * 60 * 60_000;
+  const at = (ms: number) => () => ms;
 
   test("a card archived at the follow and reopened later moves with its chat, and waits with it", async () => {
     db.run("INSERT INTO topics (id, name, slug, session_key, archived, created_at, updated_at, model, provider) VALUES ('shelved-chat', 'c', 'c', 'sk-shelved-chat', 1, ?, ?, 'claude-sonnet-5-5', 'topics')", [STAMP, STAMP]);
@@ -339,35 +433,26 @@ describe("a choice the follow never saw (hidden at the follow, visible again lat
     await runModelFollow(deps());
     expect(topicModel("native-opus")).toBe("claude-opus-5-6");
     db.run("UPDATE topics SET model = 'claude-opus-5-5' WHERE id = 'native-opus'");
-    reopenTopic("archived");
     await runModelFollow(deps({ now: at(LATER) }));
     expect(topicModel("native-opus")).toBe("claude-opus-5-5");
-    expect(topicModel("archived")).toBe("claude-opus-5-6");
   });
 
-  test("a chat created after the follow on the old version stays there", async () => {
+  test("a chat created after the follow on the old version stays there, archived or not", async () => {
     await runModelFollow(deps());
-    db.run("INSERT INTO topics (id, name, slug, session_key, archived, created_at, updated_at, model, provider) VALUES ('fresh', 'f', 'f', 'sk-fresh', 0, ?, ?, 'claude-opus-5-5', 'topics')",
+    db.run("INSERT INTO topics (id, name, slug, session_key, archived, created_at, updated_at, model, provider) VALUES ('fresh', 'f', 'f', 'sk-fresh', 1, ?, ?, 'claude-opus-5-5', 'topics')",
       [new Date(NOW + 60_000).toISOString(), new Date(NOW + 60_000).toISOString()]);
-    reopenTopic("archived");
     await runModelFollow(deps({ now: at(LATER) }));
     expect(topicModel("fresh")).toBe("claude-opus-5-5");
-    expect(topicModel("archived")).toBe("claude-opus-5-6");
   });
 
-  test("a check that only settles pending choices keeps the previous version, and a second check moves nothing", async () => {
+  test("a check that only settles pending choices keeps the history, and a second check moves nothing", async () => {
     await runModelFollow(deps());
-    // The chat that was mid-turn moves at the next check: a pending-only step must not forget `previous`.
     await runModelFollow(deps({ now: at(NOW + 60_000), inFlightSessionKeys: () => [] }));
     expect(topicModel("in-flight")).toBe("claude-opus-5-6");
     expect(JSON.parse((db.query("SELECT history FROM model_follow_state WHERE line = 'claude:opus'").get() as { history: string }).history))
       .toEqual([{ from: "claude-opus-5-5", at: new Date(NOW).toISOString() }]);
-    reopenTopic("archived");
-    const first = await runModelFollow(deps({ now: at(LATER) }));
-    expect(first.applied.map((a) => a.ref)).toEqual(["topics:archived"]);
-    const again = deps({ now: at(LATER + 6 * 60 * 60_000) });
-    const second = await runModelFollow(again);
-    expect(second.applied).toEqual([]);
+    const again = deps({ now: at(LATER) });
+    expect((await runModelFollow(again)).applied).toEqual([]);
     expect(again.probed).toEqual([]);
   });
 });
@@ -378,26 +463,32 @@ describe("a choice the follow never saw, several releases later", () => {
   const LIVE_57 = [{ id: "claude-opus-5-7", createdAt: new Date(NOW + 10 * H).toISOString() }, ...LIVE];
   const CLI_57 = ["claude-opus-5-7", ...CLI];
   const with57 = (ms: number, over: Partial<FollowDeps> = {}) => deps({ now: at(ms), liveRows: async () => LIVE_57, cliModels: async () => CLI_57, ...over });
-  const setArchived = (id: string, archived: number) => db.run("UPDATE topics SET archived = ? WHERE id = ?", [archived, id]);
   const fromValues = (ref: string) => (db.query("SELECT from_value, to_value FROM model_follow_moves WHERE ref = ? ORDER BY id").all(ref) as Array<{ from_value: string; to_value: string }>);
+  // A closed card holds its chat back: a card and its chat are what stays hidden through releases now.
+  const closeOn = (chat: string, model: string) => {
+    db.run("UPDATE topics SET archived = 1 WHERE id = ?", [chat]);
+    db.run("INSERT INTO tasks (id, project_id, text, status, created_at, updated_at, model, assigned_topic_id) VALUES (?, 'p1', 'c', 'done', ?, ?, ?, ?)", [`card-${chat}`, STAMP, STAMP, model, chat]);
+  };
+  const reopen = (chat: string) => db.run("UPDATE tasks SET status = 'review' WHERE id = ?", [`card-${chat}`]);
 
-  test("two releases back: archived on 5.5 through 5.6 and 5.7, reopened, goes straight to 5.7", async () => {
+  test("two releases back: a closed card's chat on 5.5 through 5.6 and 5.7, reopened, goes straight to 5.7", async () => {
+    closeOn("archived", "claude-opus-5-5");
     await runModelFollow(deps());
     await runModelFollow(with57(NOW + 12 * H));
     expect(topicModel("archived")).toBe("claude-opus-5-5");
-    setArchived("archived", 0);
+    reopen("archived");
     await runModelFollow(with57(NOW + 18 * H));
-    expect(topicModel("archived")).toBe("claude-opus-5-7");
+    expect([topicModel("archived"), taskModel("card-archived")]).toEqual(["claude-opus-5-7", "claude-opus-5-7"]);
     expect(fromValues("topics:archived")).toEqual([{ from_value: "claude-opus-5-5", to_value: "claude-opus-5-7" }]);
   });
 
-  test("moved to 5.6, archived on 5.6 through the 5.7 follow, reopened: goes to 5.7", async () => {
+  test("moved to 5.6, closed on 5.6 through the 5.7 follow, reopened: goes to 5.7", async () => {
     await runModelFollow(deps());
     expect(topicModel("native-opus")).toBe("claude-opus-5-6");
-    setArchived("native-opus", 1);
+    closeOn("native-opus", "claude-opus-5-6");
     await runModelFollow(with57(NOW + 12 * H));
     expect(topicModel("native-opus")).toBe("claude-opus-5-6");
-    setArchived("native-opus", 0);
+    reopen("native-opus");
     await runModelFollow(with57(NOW + 18 * H));
     expect(topicModel("native-opus")).toBe("claude-opus-5-7");
   });
@@ -406,27 +497,24 @@ describe("a choice the follow never saw, several releases later", () => {
     await runModelFollow(deps());
     db.run("UPDATE topics SET model = 'claude-opus-5-5' WHERE id = 'native-opus'");
     await runModelFollow(with57(NOW + 12 * H));
-    setArchived("archived", 0);
     await runModelFollow(with57(NOW + 18 * H));
     expect(topicModel("native-opus")).toBe("claude-opus-5-5");
     expect(topicModel("archived")).toBe("claude-opus-5-7");
   });
 
-  test("a chat on a version the line never followed from stays, reopened or not", async () => {
+  test("a chat on a version the line never followed from stays, archived or not", async () => {
     db.run("INSERT INTO topics (id, name, slug, session_key, archived, created_at, updated_at, model, provider) VALUES ('ancient', 'a', 'a', 'sk-ancient', 1, ?, ?, 'claude-opus-4-8', 'topics')", [STAMP, STAMP]);
     await runModelFollow(deps());
     await runModelFollow(with57(NOW + 12 * H));
-    setArchived("ancient", 0);
-    setArchived("archived", 0);
     await runModelFollow(with57(NOW + 18 * H));
     expect(topicModel("ancient")).toBe("claude-opus-4-8");
     expect(topicModel("older")).toBe("claude-opus-4-8");
-    expect(topicModel("archived")).toBe("claude-opus-5-7");
   });
 
   test("reopened right before the check that brings 5.7: on 5.7 within two checks, then nothing moves", async () => {
+    closeOn("archived", "claude-opus-5-5");
     await runModelFollow(deps());
-    setArchived("archived", 0);
+    reopen("archived");
     await runModelFollow(with57(NOW + 12 * H));
     await runModelFollow(with57(NOW + 18 * H));
     expect(topicModel("archived")).toBe("claude-opus-5-7");

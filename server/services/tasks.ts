@@ -1,5 +1,6 @@
 
 import type { Database } from "bun:sqlite";
+import { writeKeepingPolicies } from "../lib/permission-policy";
 
 import { parseReviewChecks, serializeReviewChecks } from "./review-checks";
 
@@ -20,7 +21,9 @@ import { createCommentsMethods } from "./tasks/comments";
 import { createLandMethods } from "./tasks/land";
 import { createDeliveryMethods } from "./tasks/delivery";
 import { createWorktreeMethods } from "./tasks/worktree";
+import { createWorkClockMethods } from "./tasks/work-clock";
 import { createStatusMethods } from "./tasks/status";
+import { createDispatchSettingsMethods } from "./tasks/dispatch-settings";
 
 // The statuses and the thread's shape live in `shared/board.ts`, so the client
 // reads them from the same declaration instead of rewriting them. `export type
@@ -40,6 +43,7 @@ import { allWideRows } from "../lib/wide-rows";
 import type { Task, CreateTaskInput, ListTasksInput } from "./task-shapes";
 import { inheritedSettingsBoardId } from "../../shared/project-family";
 import { loadFamilyRows } from "./project-family-rows";
+import { readQueueCards } from "./tasks/queue-cards";
 import { createListQueries } from "./tasks/list-filter";
 import { readBoardSettingsRow } from "./board-settings-row";
 
@@ -236,7 +240,9 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
     ...createLandMethods(db, opts, shared),
     ...createDeliveryMethods(db, opts, shared),
     ...createWorktreeMethods(db, opts, shared),
+    ...createWorkClockMethods(db, opts, shared),
     ...createStatusMethods(db, opts, shared),
+    ...createDispatchSettingsMethods(db, shared),
     create(input: CreateTaskInput): Task {
       const text = (input.text ?? "").trim();
       if (!text) throw new TaskServiceError("invalid_input", "task text is required");
@@ -365,6 +371,13 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
       const [task] = withSubtaskCounts([rowToTask(row)]);
       return { task, comments: comments.map(rowToComment), children: childrenOf(taskId) };
     },
+
+    cardsByIds(ids) {
+      if (ids.length === 0) return [];
+      return withSubtaskCounts(rowsToTasks(db.query("SELECT * FROM tasks WHERE id IN (SELECT value FROM json_each(?))").all(idParam(ids))));
+    },
+
+    queueCards: (ids) => readQueueCards(db, ids),
 
     framingMark(taskId) {
       const row = db.query("SELECT text, priority_auto FROM tasks WHERE id = ?").get(taskId) as { text: string; priority_auto: number | null } | null;
@@ -623,7 +636,8 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
       // changes, so the topic id (Discord thread, callbacks) stays intact.
       const targetPath = (db.prepare("SELECT path FROM projects WHERE id = ?").get(target) as { path: string | null } | undefined)?.path;
       if (targetPath) {
-        db.prepare(
+        // Nobody signs a card move: a chat it would loosen keeps its policy.
+        writeKeepingPolicies(db, () => db.prepare(
           `WITH RECURSIVE subtree(id) AS (
              SELECT id FROM tasks WHERE id = ?
              UNION ALL
@@ -631,7 +645,7 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
            )
            UPDATE topics SET project_path = ?
             WHERE id IN (SELECT assigned_topic_id FROM tasks WHERE id IN (SELECT id FROM subtree) AND assigned_topic_id IS NOT NULL)`,
-        ).run(taskId, targetPath);
+        ).run(taskId, targetPath));
       }
       // Re-append the root at the end of the target board; children keep their
       // relative order (kanban_order is just a per-board sort key).
@@ -821,6 +835,11 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
         const from = inheritedSettingsBoardId(loadFamilyRows(db), projectId);
         return from ? readBoardSettingsRow(db, from)?.language ?? null : null;
       })();
+      // Default engine and fallback order: a board with no value of its own
+      // takes the global ones, on the reserved '*' row.
+      const global = readBoardSettingsRow(db, GLOBAL_SETTINGS_KEY);
+      const fallbackOrder = (r?.dispatch_fallback_order || global?.dispatch_fallback_order || "")
+        .split(",").map(s => s.trim()).filter(Boolean);
       return {
         projectId,
         autoDispatch: readGlobalDispatch(),
@@ -836,7 +855,7 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
         // this is the passive stall detector's silence threshold, not a kill timer.
         dispatchIdleMin: r?.dispatch_idle_min ?? 5,
         dispatchMcp: r?.dispatch_mcp ?? "bridge-only",
-        dispatchModel: r?.dispatch_model ?? "auto",
+        dispatchModel: r?.dispatch_model || global?.dispatch_model || "auto",
         // AICTRL-05: default board dello switch; NULL = nessuna scelta su questa board (ordine di risoluzione in shared/board.ts). allow-italian: dice cosa significa NULL in colonna
         dispatchTopicsRouting: r?.dispatch_topics_routing == null ? null : !!r.dispatch_topics_routing,
         dispatchMachineId: r?.dispatch_machine_id ?? null,
@@ -844,7 +863,7 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
         dispatchOverflow: r?.dispatch_overflow == null ? true : !!r.dispatch_overflow,
         dispatchStayLocal: !!r?.dispatch_stay_local,
         dispatchPlacement: r?.dispatch_placement === "mac_first" ? "mac_first" : "cloud_first",
-        dispatchFallbackOrder: r?.dispatch_fallback_order ? r.dispatch_fallback_order.split(",").map(s => s.trim()).filter(Boolean) : null,
+        dispatchFallbackOrder: fallbackOrder.length ? fallbackOrder : null,
         dispatchClientBoard: !!r?.dispatch_client_board,
         backlogTriage: !!r?.backlog_triage,
         language: r?.language ?? inheritedLanguage ?? "inherit",
@@ -907,7 +926,7 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
       if (patch.dispatchTimeoutMin !== undefined) { sets.push("dispatch_timeout_min = ?"); params.push(clampInt(patch.dispatchTimeoutMin, 1, 120)); }
       if (patch.dispatchIdleMin !== undefined) { sets.push("dispatch_idle_min = ?"); params.push(clampInt(patch.dispatchIdleMin, 1, 60)); }
       if (patch.dispatchMcp !== undefined) { sets.push("dispatch_mcp = ?"); params.push(patch.dispatchMcp); }
-      // 'auto' (or empty) collapses to NULL so the classifier keeps picking; any other
+      // 'auto' (or empty) collapses to NULL: the board takes the global default, or the classifier picks; any other
       // string pins the board to that model id. No allowlist here — the model set is
       // provider-driven (see /api/claude/models); an unknown id simply fails at spawn.
       if (patch.dispatchModel !== undefined) { sets.push("dispatch_model = ?"); params.push(patch.dispatchModel && patch.dispatchModel !== "auto" ? patch.dispatchModel : null); }

@@ -81,6 +81,7 @@ exports[`createAppContext shape returns the same members with the same kind and 
   "saveUnreadEntries:function/1",
   "searchTranscripts:function/1",
   "sendToDevice:function/2",
+  "sendToPerson:function/2",
   "setGuestBroadcastFilter:function/1",
   "setTopicBrowserState:function/2",
   "slugify:function/1",

@@ -37,7 +37,7 @@ echo "crate=$CRATE cores=$cores legs=[$LEGS] giri=$ROUNDS"
 # quella della compilazione Rust, che è ciò che `-j` governa.
 triple="$(rustc -vV | sed -n 's/host: //p')"
 mkdir -p "$CRATE/binaries"
-for s in topics-server pty-bridge webrtc-bridge; do
+for s in topics-server pty-bridge webrtc-bridge turn-host; do
   [ -e "$CRATE/binaries/$s-$triple" ] || { touch "$CRATE/binaries/$s-$triple"; echo "stub: binaries/$s-$triple"; }
 done
 

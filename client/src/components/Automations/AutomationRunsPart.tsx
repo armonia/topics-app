@@ -12,7 +12,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { CircleCheck, CircleX } from 'lucide-react';
 import { useLocale, useT } from '../../hooks/useT';
-import { apiFetch } from '../../lib/shell/net';
+import { hubFetch } from '../../state/hubLive';
 import { DANGER_TEXT, SUCCESS_TEXT } from '../../lib/popoverStyles';
 import { todayRuns, type AutomationRow, type RunOutcome } from '../../lib/automations';
 import { prettyModel, readCronRuns, readRunCost, runsSummary, type CronRun } from '../../lib/automationRuns';
@@ -75,7 +75,7 @@ export function RunsPart({ row, now, clock, part, partTitle, partRest }: { row: 
     if (!row.jobId) return () => {};
     let alive = true;
     setRuns('reading');
-    apiFetch(`/api/hub/automations/runs?key=${encodeURIComponent(row.key)}`)
+    hubFetch(`/api/hub/automations/runs?key=${encodeURIComponent(row.key)}`)
       .then((r) => (r.ok ? r.json() : null))
       .catch(() => null)
       .then((b: unknown) => { if (alive) setRuns(readCronRuns(b)); });
@@ -145,7 +145,7 @@ function RunCost({ runId, fallback }: { runId: string; fallback: string | null }
       className="truncate text-left text-app-text-body underline decoration-app-border underline-offset-2 hover:text-app-text"
       data-testid="automation-run-cost-ask"
       onClick={() => {
-        void apiFetch(`/api/hub/automations/run/${encodeURIComponent(runId)}`)
+        void hubFetch(`/api/hub/automations/run/${encodeURIComponent(runId)}`)
           .then((r) => (r.ok ? r.json() : null))
           .catch(() => null)
           .then((b: unknown) => {

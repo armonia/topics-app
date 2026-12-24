@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/ui/primitives/Button';
@@ -13,6 +14,42 @@ const CHIP_BOX = '!h-4.5 !gap-1 !px-1.5 !rounded-md !font-normal leading-none ta
 const CHIP_QUIET = 'bg-app-hover hover:!bg-app-hover';
 /* On an attention fill: the row's on-fill ink (`ON_FILL_TEXT_SOFT`), never a fixed colour. */
 const CHIP_ON_FILL = '!text-inherit hover:!text-inherit opacity-70 bg-white/15 hover:!bg-white/15';
+
+/**
+ * A SMALL BUTTON INSIDE A SIDEBAR ROW, beside the row's name: the shape every
+ * chip of a row shares, whatever it opens (a chat's children, a project's
+ * board). `label` is its name and its tooltip: the figures inside are drawn
+ * for the eye and hidden from a screen reader.
+ */
+export function RowChip({ label, onPress, expanded, onFill, testId, className, children }: {
+  label: string;
+  onPress: () => void;
+  /** Only for a chip that opens something under its row. */
+  expanded?: boolean;
+  onFill: boolean;
+  testId: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    // The span keeps the press on the chip: the row around it selects the tab
+    // on a click and renames it on a double click.
+    <span className="contents" onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+      <Button
+        variant="ghost"
+        size="sm"
+        onClick={onPress}
+        expanded={expanded}
+        title={label}
+        testId={testId}
+        className={cn(CHIP_BOX, onFill ? CHIP_ON_FILL : CHIP_QUIET, className)}
+      >
+        {children}
+        <span className="sr-only">{label}</span>
+      </Button>
+    </span>
+  );
+}
 
 /**
  * THE COUNT OF A ROW'S CHILDREN, as a chip beside the row's name: a glyph that
@@ -37,22 +74,9 @@ export function RowCountChip({ icon: Icon, count, label, ink, open, onToggle, on
   signal?: string;
 }) {
   return (
-    // The span keeps the press on the chip: the row around it selects the tab
-    // on a click and renames it on a double click.
-    <span className="contents" onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
-      <Button
-        variant="ghost"
-        size="sm"
-        onClick={onToggle}
-        expanded={open}
-        title={label}
-        testId={testId}
-        className={cn(CHIP_BOX, onFill ? CHIP_ON_FILL : CHIP_QUIET)}
-      >
-        <Icon size={11} aria-hidden="true" className={cn('flex-shrink-0', !onFill && ink)} />
-        <span aria-hidden="true" data-count={count} data-signal={signal}>{count}</span>
-        <span className="sr-only">{label}</span>
-      </Button>
-    </span>
+    <RowChip label={label} onPress={onToggle} expanded={open} onFill={onFill} testId={testId}>
+      <Icon size={11} aria-hidden="true" className={cn('flex-shrink-0', !onFill && ink)} />
+      <span aria-hidden="true" data-count={count} data-signal={signal}>{count}</span>
+    </RowChip>
   );
 }

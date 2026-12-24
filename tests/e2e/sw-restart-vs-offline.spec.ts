@@ -103,6 +103,13 @@ async function bootWithControllingSW(page: import("@playwright/test").Page) {
   await page.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 15000 });
 }
 
+/** `context.route` never sees the browser's own preload request, only the worker's
+ *  fetches: with preload on, the two route-based cases below would refuse nothing.
+ *  A server that really goes down, preload on: `sw-navigation-preload.spec.ts`. */
+async function turnPreloadOff(page: import("@playwright/test").Page) {
+  await page.evaluate(async () => (await navigator.serviceWorker.ready).navigationPreload.disable());
+}
+
 /** Semina nella cache del SW, sotto la chiave canonica `/`, una shell che finge
  *  di essere di una build PRECEDENTE. È esattamente ciò che il vecchio fallback
  *  serviva durante un riavvio. */
@@ -144,6 +151,7 @@ test.describe("service worker: riavvio-server non serve la shell vecchia", () =>
   }) => {
     test.info().annotations.push({ type: "spec", description: "SWCACHE-01" });
     await bootWithControllingSW(page);
+    await turnPreloadOff(page);
     await seedStaleShell(page);
 
     // Il server "si riavvia": rifiuta le connessioni per 150ms, poi torna su —
@@ -185,6 +193,7 @@ test.describe("service worker: riavvio-server non serve la shell vecchia", () =>
   }) => {
     test.info().annotations.push({ type: "spec", description: "SWCACHE-01" });
     await bootWithControllingSW(page);
+    await turnPreloadOff(page);
     await seedStaleShell(page);
     const navRetries = await swNavRetries(page);
 

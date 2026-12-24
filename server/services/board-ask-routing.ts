@@ -359,8 +359,8 @@ export function pendingRoutedAsk(taskId: string): { sessionKey: string; isChild:
 }
 
 /**
- * Is the open question a send/write confirmation (it offers the confirm word)? Its answer is the person's,
- * signed: the board's comment route reads this before it lets a reply count as the yes.
+ * Is the open question a send/write confirmation (it offers the confirm word)? Its answer comes from the
+ * interface: the board's comment route reads this before it lets a reply count as the yes.
  */
 export function routedAskIsConfirmation(taskId: string): boolean {
   return routed.get(taskId)?.options.includes("Conferma") ?? false;

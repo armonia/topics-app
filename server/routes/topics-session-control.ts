@@ -130,7 +130,7 @@ export function createSessionControlRoutes(
           );
         }
         if (cur) {
-          if (!projects.bindTopicToProject(cur.id, targetDir, { focus: true })) {
+          if (!projects.bindTopicToProject(cur.id, targetDir, { focus: true, gesture: true })) {
             return json({ error: "topic not found for this session", code: "project_created_unbound", projectPath: targetDir }, 404);
           }
         } else if (term) {
@@ -158,7 +158,7 @@ export function createSessionControlRoutes(
         const dir = projects.resolveProjectRef(ref, { trustRawPaths: false });
         if (!dir) return json({ error: "project not found (must be a project Topics already knows)" }, 404);
         if (cur) {
-          if (!projects.bindTopicToProject(cur.id, dir, { focus: true })) {
+          if (!projects.bindTopicToProject(cur.id, dir, { focus: true, gesture: true })) {
             return json({ error: "topic not found for this session" }, 404);
           }
         } else if (term) {

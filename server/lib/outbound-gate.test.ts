@@ -113,7 +113,19 @@ describe("confirmOutbound", () => {
     expect(comments).toHaveLength(0);
   });
 
-  test("nessuna card e nessuna riga: si RIFIUTA subito invece di aspettare uno che non vede", async () => {
+  test("a tool row that lands after the request is waited for, and the question is asked on it", async () => {
+    const { deps, paints } = makeDeps({ card: false });
+    const sessionKey = "chat-late-row";
+    let reads = 0;
+    deps.lastToolRow = () => (++reads < 3 ? null : runningRow("tool-late"));
+    // Asked and not answered: the leg ends pending. Nothing is granted by the wait itself.
+    const outcome = await confirmOutbound(deps, { ...request(sessionKey), legMs: 600 });
+    expect(outcome.state).toBe("pending");
+    expect(paints.map((p) => p.toolCallId)).toEqual(["tool-late"]);
+    cancelAsk(sessionKey, "test over");
+  });
+
+  test("nessuna card e nessuna riga: si RIFIUTA, dopo un'attesa limitata, invece di aspettare uno che non vede", async () => {
     const { deps } = makeDeps({ card: false, row: null });
     const sessionKey = "chat-session-2";
     const outcome = await confirmOutbound(deps, request(sessionKey));

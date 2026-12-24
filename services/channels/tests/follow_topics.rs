@@ -673,3 +673,51 @@ async fn a_newer_owner_message_on_another_channel_supersedes_the_follow() {
     assert_eq!(statuses(&db), ["done", "done"]);
     assert_eq!(said(&db, "dm7"), [FOLLOW_LINE, "risposta: seconda"]);
 }
+
+/// A follow-up round is written by the system: on a person's turn it must not reach Topics signed as a person, or an
+/// automatic text would count as that person speaking. The same turn without the extra round is the control.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_automatic_round_on_a_person_turn_is_not_sent_as_a_person() {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let (tx, rx) = std::sync::mpsc::channel::<serde_json::Value>();
+    std::thread::spawn(move || {
+        for mut c in listener.incoming().flatten() {
+            let mut got = Vec::new();
+            let mut chunk = [0u8; 4096];
+            let (head, body) = loop {
+                let n = c.read(&mut chunk).unwrap_or(0);
+                got.extend_from_slice(&chunk[..n]);
+                let text = String::from_utf8_lossy(&got).to_string();
+                if let Some((head, body)) = text.split_once("\r\n\r\n") {
+                    let len = head.lines().find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").and_then(|v| v.trim().parse::<usize>().ok())).unwrap_or(0);
+                    if body.len() >= len || n == 0 {
+                        break (head.to_string(), body.to_string());
+                    }
+                }
+                if n == 0 {
+                    break (text, String::new());
+                }
+            };
+            let (ctype, out) = if head.starts_with("POST /api/chat ") {
+                let _ = tx.send(serde_json::from_str(&body).unwrap_or_default());
+                ("text/event-stream", "data: {\"turn\":{\"messageId\":\"m1\"}}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: [DONE]\n\n".to_string())
+            } else {
+                ("application/json", serde_json::json!({"message": {"content": "ok"}}).to_string())
+            };
+            let _ = write!(c, "HTTP/1.1 200 x\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{out}", out.len());
+        }
+    });
+    let home = engine_home("auto-round", &url);
+    let meta = Meta { agent: "main".into(), owner: true, person: true, sender_id: "7".into(), sender_name: "Tizio".into(), ..Default::default() };
+
+    engine::run(&home, &follow_turn(&meta)).await.unwrap();
+    let own = rx.recv_timeout(Duration::from_secs(5)).expect("the turn is posted");
+    assert_eq!(own["sender"]["kind"], "person", "{own}");
+
+    engine::follow_up(&home, &follow_turn(&meta), "send the result").await.unwrap();
+    let automatic = rx.recv_timeout(Duration::from_secs(5)).expect("the extra round is posted");
+    std::fs::remove_dir_all(&home).ok();
+    assert!(automatic["sender"].is_object() && automatic["sender"].get("kind").is_none(), "{automatic}");
+}

@@ -93,6 +93,8 @@ export function useContextInspector(
 
   return {
     sources: analysis?.sources || [],
+    /** Null until the first answer lands: a layer with no number is not a layer that weighs zero. */
+    layers: analysis?.layers ?? null,
     totalTokens: analysis?.totalTokens || 0,
     // Fallback = il default condiviso, non un 200k cablato: l'analisi arriva
     // con la finestra del modello del topic, e mentre non c'e' ancora si assume
