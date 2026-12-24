@@ -111,6 +111,7 @@ import { ProjectQuotaMeter } from './ProjectQuotaMeter';
 import { useMoveChat } from '@/hooks/useMoveChat';
 import { useRefMirror } from '@/hooks/useRefMirror';
 import { chatsBelow } from '@/lib/chatMove';
+import { WorktreeChip } from './WorktreeChip';
 
 /**
  * Le sezioni della vista per STATO, nell'ordine in cui si leggono: il tier
@@ -502,6 +503,11 @@ export interface TopicTreeProps {
 }
 
 const EMPTY_ORDER: readonly string[] = [];
+
+/** The sign of a row that works in a worktree of its project: the folder's name. */
+function folderChip(item: SidebarItem): WorktreeLabel | null {
+  return item.worktreeFolder ? { id: item.worktreeFolder, name: item.worktreeFolder, branchName: null } : null;
+}
 
 // ── Main Component ─────────────────────────────────────────────────────────────
 
@@ -1211,7 +1217,7 @@ export function TopicTree({
         : openInProject
           ? () => closeInnerChat(topic.projectPath!, topic.id)
           : undefined;
-    const worktree = opts?.chip === false ? null : worktreeChipFor(topic, worktreesById);
+    const worktree = opts?.chip === false ? null : worktreeChipFor(topic, worktreesById) ?? folderChip(item);
     // Focused directly, OR the active inner chat of the focused project.
     const isFocused = focusedTopicId === topic.id
       || isActiveInnerChild(topic.projectPath, createPaneId('chat', topic.id));
@@ -1357,6 +1363,7 @@ export function TopicTree({
       <TerminalSidebarItem
         key={item.id}
         session={ts}
+        worktree={folderChip(item)}
         isFocused={isFocused}
         isOpen={isOpen}
         notificationCount={item.notificationCount}
@@ -1412,6 +1419,7 @@ export function TopicTree({
         key={item.id}
         bc={bc}
         itemName={item.name}
+        worktree={folderChip(item)}
         depth={depth}
         isFocused={isFocused}
         isOpen={isOpen}
@@ -2699,6 +2707,8 @@ export function TopicTree({
 // ── Terminal sidebar item ──────────────────────────────────────────────────────
 
 interface TerminalSidebarItemProps {
+  /** The worktree of the project the row lives in, when it does. */
+  worktree?: WorktreeLabel | null;
   session: TerminalSessionInfo;
   /** Currently-viewed terminal → blue accent (mirrors chat rows). */
   isFocused: boolean;
@@ -2732,7 +2742,7 @@ interface TerminalSidebarItemProps {
   subagents?: SubagentsToggleState;
 }
 
-function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount = 0, isTouch, depth = 0, projectName, pinned, lastActivity, onTerminalClick, onCloseTerminal, onOpenAsProject, onTogglePin, onArchiveClosed, tab, subagents }: TerminalSidebarItemProps) {
+function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount = 0, isTouch, depth = 0, projectName, pinned, lastActivity, onTerminalClick, onCloseTerminal, onOpenAsProject, onTogglePin, onArchiveClosed, tab, subagents, worktree }: TerminalSidebarItemProps) {
   const tr = useT();
   // UN menu solo, da tutte e tre le porte: tasto destro, «tieni premuto», «...».
   // null = chiuso; posizionato sul cursore, agganciato al viewport come quello
@@ -2825,6 +2835,7 @@ function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount 
             number, same noise we already stripped from the project header
             (see the comment near the project row). The live socket count is
             still available server-side if a surface ever genuinely needs it. */}
+        {worktree && <WorktreeChip worktree={worktree} onFill={onFill} />}
       </button>
 
       {/* Split schematic - same placement and same treatment as every other
@@ -3180,6 +3191,8 @@ function ProjectRowPendingOverlay({ projectPath, paneId }: { projectPath: string
  * parent's render, which violates the rules of hooks across re-renders.
  */
 interface BrowserSidebarItemProps {
+  /** The worktree of the project the row lives in, when it does. */
+  worktree?: WorktreeLabel | null;
   bc: BrowserContextInfo;
   itemName: string;
   depth: number;
@@ -3195,7 +3208,7 @@ interface BrowserSidebarItemProps {
   tab?: 'open' | 'closed';
 }
 
-function BrowserSidebarItem({ bc, itemName, depth, isFocused, isOpen, pinned, onOpenBrowser, onCloseBrowser, onTogglePin, onArchiveClosed, tab }: BrowserSidebarItemProps) {
+function BrowserSidebarItem({ bc, itemName, depth, isFocused, isOpen, pinned, onOpenBrowser, onCloseBrowser, onTogglePin, onArchiveClosed, tab, worktree }: BrowserSidebarItemProps) {
   const tr = useT();
   // v3 sidebar↔topbar sync: also check `close-tab:browser:<id>` so the
   // sidebar browser row shows the countdown when the close is initiated
@@ -3257,6 +3270,7 @@ function BrowserSidebarItem({ bc, itemName, depth, isFocused, isOpen, pinned, on
       <span data-row-name="browser" className="flex-1 truncate" title={bc.url}>
         {itemName}
       </span>
+      {worktree && <WorktreeChip worktree={worktree} onFill={false} />}
       {/* Split schematic. It was MISSING here, and a browser is exactly the
           pane one splits the grid for: the row said nothing about where its
           cell is while the chat row next to it did. The pane is published under

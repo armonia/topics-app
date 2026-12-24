@@ -17,6 +17,7 @@ import { createContext, useContext } from 'react';
 import type { SidebarItem } from '@/lib/buildSidebarItems';
 import { topicBySessionKey } from '@/lib/topicList';
 import type { Topic } from '../../types';
+import { projectRootOf } from '../../state/projectRoots';
 
 export interface ColumnRow {
   /** What the row asks its share by; absent for what draws no chip (a tab of the strip says its own). */
@@ -88,7 +89,7 @@ export function climbFrom(
     const mother = topic.subagentOf ?? topic.adoptedBy;
     return [
       ...(mother ? [topicBySessionKey(topics, mother)?.id ?? `terminal:${mother}`] : []),
-      ...(topic.projectPath ? [`project:${topic.projectPath}`] : []),
+      ...(topic.projectPath ? [`project:${projectRootOf(topic.projectPath)}`] : []),
       ...space(id),
     ];
   };

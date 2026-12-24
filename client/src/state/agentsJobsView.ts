@@ -11,6 +11,8 @@ import { startVisibleInterval } from './documentVisibility';
 import { useHubEverRead } from './hubLive';
 import { useActiveAgentRows } from './signals';
 import { useSharedNow } from './useSharedNow';
+import { resolveProjectRoot } from '../lib/projectRoot';
+import { useProjectRoots } from './projectRoots';
 
 /** Hub polls must never be answered from the HTTP cache. */
 const NO_STORE: RequestInit = { cache: 'no-store' };
@@ -83,14 +85,15 @@ export function useAgentsJobsView() {
   const attention = useAttentionRows();
   // What a row waiting on you asks, and since when it works, waits or finished: the attention
   // store has it, one line. A chat's project is its folder: its icon and its name.
+  const roots = useProjectRoots();
   const topics = useMemo(() => {
     const withState = (r: (typeof rows.working)[number]) => {
       const a = attentionOf(attention, r.kind === 'topic' ? topicSubject(r.id) : terminalSubject(r.id));
       const t = r.kind === 'topic' ? topicsById[r.id] : undefined;
-      return { ...r, question: a.detail, since: a.since || null, projectPath: t && !t.standalone ? t.projectPath ?? null : null };
+      return { ...r, question: a.detail, since: a.since || null, projectPath: t && !t.standalone && t.projectPath ? resolveProjectRoot(t.projectPath, roots) : null };
     };
     return { working: rows.working.map(withState), awaitingInput: rows.awaitingInput.map(withState), finished: rows.finished.map(withState) };
-  }, [rows, attention, topicsById]);
+  }, [rows, attention, topicsById, roots]);
   const view: AgentsJobsView = useMemo(
     () => agentsJobs({ topics, queue: hub.queue, diary: hub.diary, proxy: hub.proxy, automations: hub.automations, board: hub.board, live: hub.live, now }),
     [topics, hub.queue, hub.diary, hub.proxy, hub.automations, hub.board, hub.live, now],

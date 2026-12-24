@@ -497,7 +497,8 @@ export function createTopicsRouter(
       }
       const liveTopics = loadTopics({ archived: false, listShape: true }).topics;
       const workspaceProjects = getWorkspaceProjects();
-      const known = new Set<string>(workspaceProjects);
+      // A registered project claims its worktrees even with no live chat of its own.
+      const known = new Set<string>([...workspaceProjects, ...ctx.projectStore.list().map((p) => p.path)]);
       const topicPaths: string[] = [];
       for (const t of Object.values(liveTopics)) if (t.projectPath) { topicPaths.push(t.projectPath); known.add(t.projectPath); }
       return json({ topics: listShape(liveTopics), workspaceProjects, worktreeRoots: await worktreeRootsFor(topicPaths, known) });
