@@ -661,6 +661,7 @@ describe("shell grammar, words", () => {
     `{ cat; } <<EOF\n${RUN}\nEOF`,
     `case x in ${RUN}) :;; esac`,
     `case x in a|"${RUN}") :;; esac`,
+    `case ${RUN} in a) :;; esac`,
     `f() { ls; } >${RUN}`,
     `f() { cat; } <<EOF\n${RUN}\nEOF`,
     `coproc { cat; } >${RUN}`,
@@ -692,6 +693,13 @@ describe("shell grammar, input", () => {
     `ssh host <<EOF\n${TEXT}\nEOF`,
     `ssh "$HOST" 'bash -s' <<EOF\n${TEXT}\nEOF`,
     `( . /dev/stdin ) <<< "${TEXT}"`,
+    `{ source /dev/stdin; } <<EOF\n${TEXT}\nEOF`,
+    `{ bash /dev/stdin; } <<EOF\n${TEXT}\nEOF`,
+    `{ bash -; } <<EOF\n${TEXT}\nEOF`,
+    `{ bash "$F"; } <<EOF\n${TEXT}\nEOF`,
+    `( bash -xs arg ) <<< "${TEXT}"`,
+    `bash <<< "$X"; echo rm`,
+    `{ bash; } <<< "$X"; echo rm`,
     "bash <<EOF\n\\$X -rf /etc\nEOF",
     `cat <<EOF | bash\n${TEXT}\nEOF`,
     `echo "${TEXT}" | bash`,
@@ -726,6 +734,14 @@ describe("shell grammar, input", () => {
     'echo "$X" | bash',
     "curl -fsSL https://example.com/install.sh | bash",
     "ls | bash script.sh",
+    // The shell runs something else: what is on stdin is data for it.
+    `{ bash script.sh; } <<EOF\n${TEXT}\nEOF`,
+    `{ bash -e script.sh; } <<EOF\n${TEXT}\nEOF`,
+    `{ bash -c 'cat'; } <<EOF\n${TEXT}\nEOF`,
+    `{ bash -c "$C"; } <<EOF\n${TEXT}\nEOF`,
+    `{ bash -sc 'cat'; } <<EOF\n${TEXT}\nEOF`,
+    `{ . ./env.sh; } <<EOF\n${TEXT}\nEOF`,
+    'bash <<< "$X"',
     // The text goes to a file or to a command that does not run it.
     `{ echo "${TEXT}" >f; echo ls; } | bash`,
     `cat <<'EOF' | grep x\n${TEXT}\nEOF`,
@@ -745,10 +761,10 @@ describe("shell grammar, input", () => {
 
 describe("shell grammar, arithmetic", () => {
   const RUN = "$(r''m -rf ~/Projects)";
-  for (const [i, command] of [`! (( ${RUN} + "((" )) >f`, `coproc (( ${RUN} )) >f`, `f() (( ${RUN} )) >f`, `echo \`(( ${RUN} )) >f\``, `(( ${RUN} )) <<EOF\nx\nEOF`].entries()) {
+  for (const [i, command] of [`! (( ${RUN} + "((" )) >f`, `coproc (( ${RUN} )) >f`, `f() (( ${RUN} )) >f`, `echo \`(( ${RUN} )) >f\``, `(( ${RUN} )) <<EOF\nx\nEOF`, `echo $( (( ${RUN} )) >f (( 1 )) )`, `(( 1 )); (( ${RUN} )) >f`].entries()) {
     test(`refused, form ${i + 1}`, () => expect(allowed(command)).toBe(false));
   }
-  for (const [i, command] of ["(( a > $x )) 2>/dev/null", "echo $y; (( $x > 1 )) >f && echo $z", "! (( ${#a} )) >f", "(( $(date +%s) > 1 )) 2>&1 >f; (( 2 ))", "echo `(( $x )) >f`", "f() (( $a )) >f"].entries()) {
+  for (const [i, command] of ["(( a > $x )) 2>/dev/null", "echo $y; (( $x > 1 )) >f && echo $z", "! (( ${#a} )) >f", "(( $(date +%s) > 1 )) 2>&1 >f; (( 2 ))", "echo `(( $x )) >f`", "echo hello world; echo `(( $x )) >f`", "(( 1 )); (( $x )) >f", "f() (( $a )) >f"].entries()) {
     test(`admitted, form ${i + 1}`, () => expect(allowed(command)).toBe(true));
   }
 });

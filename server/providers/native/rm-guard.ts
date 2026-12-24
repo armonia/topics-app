@@ -9,17 +9,16 @@
  * floor stopped it (card 41206288).
  */
 
-import { basename, dirname, isAbsolute, join, resolve } from "path";
-import { existsSync, realpathSync, statSync } from "fs";
+import { basename, isAbsolute, resolve } from "path";
+import { realpathSync, statSync } from "fs";
 import { parse, type Command, type Node, type Redirect, type Script, type Word, type WordPart } from "unbash";
 import { homedir } from "os";
 import type { TurnScope } from "./permissions";
 import { REASON_PUSH, rewritesRemote } from "./push-guard";
-import { REASON_FORCED, REASON_ROOT, buildOutputInWorktree, insideDir, legacyRmRefusal, proveSshRm, underErasableFolder } from "./rm-guard-allow";
+import { REASON_FORCED, REASON_ROOT, legacyRmRefusal, proveSshRm } from "./rm-guard-allow";
 import { arithmeticWord, assignsArray, evaluatedArgumentCode, evaluatesArguments, hiddenCode, literalCode, looksDestructive, nestedScripts, opaqueCommandIndex, opaqueParts, plainEscapes, sshRemoteWords, strandedSubstitution, testArithmeticWords, testWords, wordSkeleton } from "./rm-guard-opaque";
 import { namesStdin, outputFeed, redirectFeeds, redirectWords, type Feed } from "./rm-guard-stdin";
-
-const TEMP_ROOT = /^(\/tmp|\/private\/tmp|\/var\/folders|\/private\/var\/folders)\/.+$/;
+import { globAllowed, globTarget, isRootOrHome, targetAllowed, type GlobTarget } from "./rm-guard-targets";
 
 const REASON_UNRESOLVED = "rm con un bersaglio o un'opzione che non si risolve in un percorso letterale";
 const REASON_OPAQUE = "comando dal nome non letterale con opzioni -r/-f o bersagli fuori dal progetto: non si sa cosa esegue";
@@ -159,108 +158,6 @@ function parameterValue(part: WordPart, leading: boolean, state: ShellState): st
   return name !== null && leading ? envValue(name, state) : null;
 }
 
-/**
- * The real path `rm` acts on: symlinks in the parent folders followed, and the
- * last component followed too when the target ends in `/` or `/.` (that is how
- * `rm -r link/` empties the folder the link points to). The part that does not
- * exist yet is appended as written. Null when the filesystem refuses to answer.
- */
-function realTarget(abs: string, followLast: boolean): string | null {
-  let head = abs;
-  const tail: string[] = [];
-  if (!followLast && abs !== "/") { tail.push(basename(abs)); head = dirname(abs); }
-  while (head !== "/" && !existsSync(head)) { tail.unshift(basename(head)); head = dirname(head); }
-  try {
-    return join(realpathSync(head), ...tail);
-  } catch {
-    return null;
-  }
-}
-
-/** A trailing `/` or `/.` makes rm act on what the last component points to. */
-function followsLast(target: string): boolean {
-  return /\/\.?$/.test(target);
-}
-
-function absoluteTarget(target: string, cwd: string | null): string | null {
-  if (isAbsolute(target)) return resolve(target);
-  return cwd ? resolve(cwd, target) : null;
-}
-
-function owned(path: string, scope?: TurnScope, includeCreated = true): boolean {
-  if (TEMP_ROOT.test(path)) return true;
-  if (includeCreated && (buildOutputInWorktree(path, scope?.worktreeRoot) || underErasableFolder(path, scope?.deletableFolders))) return true;
-  if (scope?.tempDir) {
-    if (insideDir(path, scope.tempDir)) return true;
-    // The real folder counts only while it is still a temp folder (macOS: /var -> /private/var).
-    const realTemp = realTarget(resolve(scope.tempDir), true);
-    if (realTemp && TEMP_ROOT.test(realTemp) && insideDir(path, realTemp)) return true;
-  }
-  if (!includeCreated) return false;
-  for (const created of scope?.createdPaths ?? []) {
-    if (created === path || realTarget(created, false) === path) return true;
-  }
-  return false;
-}
-
-/**
- * True when `target` is something this turn is allowed to remove: a path
- * under the generic `/tmp`-style roots, under THIS turn's own temp folder, or
- * a path this turn itself created (tracked in `scope.createdPaths`).
- *
- * A relative target is resolved against the shell's cwd at that point of the
- * command (the bash call's own cwd, moved by any `cd` before it). Both the
- * written path and the real one (symlinks followed) must qualify: a link in
- * /tmp that points at a project does not make the project a temp folder.
- */
-function targetAllowed(target: string, cwd: string | null, scope?: TurnScope): boolean {
-  if (target.split("/").includes("..")) return false;
-  const abs = absoluteTarget(target, cwd);
-  if (abs === null) return false;
-  const real = realTarget(abs, followsLast(target));
-  return real !== null && owned(abs, scope) && owned(real, scope);
-}
-
-type GlobTarget = { dir: string; prefix: string };
-
-/**
- * An unquoted glob that only widens the LAST component past a literal prefix
- * (`/tmp/build-*`, `/tmp/mywork/*`): every match is `<dir>/<prefix>…`, so the
- * prefix is what is judged. Anything else (a glob in a folder, a bare `*`, a dot prefix that can
- * match `..`, braces, extglobs, `~`) is not one.
- */
-function globTarget(word: Word): GlobTarget | null {
-  const parts: WordPart[] = word.parts ?? [{ type: "Literal", value: word.value, text: word.text }];
-  if (!parts.every((p) => p.type === "Literal")) return null;
-  const value = parts.map((p) => (p as { value: string }).value).join("");
-  if (value.includes("~") || value.endsWith("/")) return null;
-  const slash = value.lastIndexOf("/");
-  const dir = slash < 0 ? "." : value.slice(0, slash) || "/";
-  const last = value.slice(slash + 1);
-  const glob = last.search(/[*?[]/);
-  // An empty prefix (`/tmp/mywork/*`) leaves the folder itself to be judged: `/tmp/*` is not a temp folder.
-  if (/[*?[]/.test(dir) || glob < 0) return null;
-  const prefix = last.slice(0, glob);
-  return prefix.startsWith(".") ? null : { dir, prefix };
-}
-
-/** A glob target passes when its literal prefix sits under a temp root or the turn folder, symlinks followed. */
-function globAllowed(glob: GlobTarget, cwd: string | null, scope?: TurnScope): boolean {
-  if (glob.dir.split("/").includes("..")) return false;
-  const dir = absoluteTarget(glob.dir, cwd);
-  if (dir === null) return false;
-  const realDir = realTarget(dir, true);
-  if (realDir === null) return false;
-  return owned(join(dir, glob.prefix), scope, false) && owned(join(realDir, glob.prefix), scope, false);
-}
-
-function isRootOrHome(target: string, cwd: string | null): boolean {
-  const abs = absoluteTarget(target, cwd);
-  if (abs === null) return false;
-  const home = resolve(process.env.HOME ?? homedir());
-  return [abs, realTarget(abs, followsLast(target))].some((p) => p === "/" || p === home);
-}
-
 /** Whether an rm option removes more than plain `rm` would: recursive, forced, or unknown. */
 function harmfulOption(option: string): boolean {
   if (!option.startsWith("--")) return !HARMLESS_SHORT.test(option);
@@ -393,13 +290,13 @@ function judgeRedirected(redirects: Redirect[], state: ShellState, run: () => st
  * the real one is always among those.
  */
 function judgeDisplacedArithmetic(state: ShellState): string | null {
-  const before = state.redirectAt === null ? "" : state.source.slice(0, state.redirectAt).trimEnd();
+  const before = state.source.slice(0, state.redirectAt ?? 0).trimEnd();
   let found = false;
-  for (let at = before.endsWith("))") ? before.lastIndexOf("((") : -1; at >= 0; at = at > 0 ? before.lastIndexOf("((", at - 1) : -1) {
+  for (let at = before.lastIndexOf("(("); at >= 0; at = at > 0 ? before.lastIndexOf("((", at - 1) : -1) {
     const text = before.slice(at);
     const script = parse(text);
     const node = script.commands[0]?.command;
-    if (script.errors?.length || script.commands.length !== 1 || node?.type !== "ArithmeticCommand" || node.end !== text.length) continue;
+    if (script.errors?.length || node?.type !== "ArithmeticCommand" || node.end !== text.length) continue;
     found = true;
     const verdict = judgeScript(script, { ...state, source: text, redirectAt: null });
     if (verdict) return verdict;
@@ -635,6 +532,7 @@ function judgeNode(node: Node, state: ShellState): string | null {
     case "TestCommand":
       return judgeNested(testWords(node.expression), state) ?? (testArithmeticWords(node.expression).some(literalCode) ? REASON_UNPARSED : null) ?? mentionsRmIn(node, state);
     case "ArithmeticCommand":
+      // Past the redirect another `((` may start there, in code whose errors only the nested script knows.
       if (!state.source.startsWith("((", node.pos) || (state.redirectAt !== null && node.pos >= state.redirectAt)) return judgeDisplacedArithmetic(state);
       return judgeNested([arithmeticWord(node.expression, node.body)], state) ?? mentionsRmIn(node, state);
     case "Function":
@@ -665,6 +563,21 @@ function assignsGuardVariable(command: string): boolean {
   return /\b(HOME|TMPDIR|TMP)\b/.test(command.replace(/\$\{?(HOME|TMPDIR|TMP)\b/g, ""));
 }
 
+/** The shell as the command finds it. */
+function startingState(command: string, scope?: TurnScope): ShellState {
+  return {
+    cwd: scope?.cwd ? resolve(scope.cwd) : null,
+    envTainted: assignsGuardVariable(command),
+    source: command,
+    root: command,
+    arrays: 0,
+    stdin: [],
+    fed: { count: 0 },
+    redirectAt: null,
+    scope,
+  };
+}
+
 /**
  * Why this `bash` command must not run in `auto-apply` because of an rm in it,
  * or null. The command is parsed as the shell would parse it (`unbash`), so
@@ -677,18 +590,7 @@ function rmRefusal(command: string, scope?: TurnScope): string | null {
   const script = parse(command);
   // Fail-closed: what the parser cannot read, this guard cannot judge.
   if (script.errors?.length) return REASON_UNPARSED;
-  const state: ShellState = {
-    cwd: scope?.cwd ? resolve(scope.cwd) : null,
-    envTainted: assignsGuardVariable(command),
-    source: command,
-    root: command,
-    arrays: 0,
-    stdin: [],
-    fed: { count: 0 },
-    redirectAt: null,
-    scope,
-  };
-  return judgeScript(script, state);
+  return judgeScript(script, startingState(command, scope));
 }
 
 /** Words that carry no code: literals, quotes, plain `$x`, plain braces. */
@@ -862,7 +764,7 @@ function provenSafe(command: string, scope?: TurnScope): boolean {
   const script = parse(command);
   if (script.errors?.length) return false;
   const proof: Proof = {
-    shell: { cwd: scope?.cwd ? resolve(scope.cwd) : null, envTainted: assignsGuardVariable(command), source: command, root: command, arrays: 0, stdin: [], fed: { count: 0 }, redirectAt: null, scope },
+    shell: startingState(command, scope),
     spans: [],
   };
   if (!script.commands.every((statement) => proveNode(statement, proof, false))) return false;

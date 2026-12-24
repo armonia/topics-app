@@ -42,7 +42,8 @@
         "server/services/dispatch-card-weight.ts",
         "server/services/dispatch-topic-identity.ts",
         "server/providers/native/permissions.ts",
-        "server/providers/native/rm-guard.ts"
+        "server/providers/native/rm-guard.ts",
+        "server/providers/native/rm-guard-targets.ts"
       ],
       "tests": [
         "server/services/landing-verdict.test.ts",
