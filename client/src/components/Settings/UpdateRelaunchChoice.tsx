@@ -1,3 +1,4 @@
+import '../../lib/i18n-settings-words';
 import { useEffect, useState } from 'react';
 import { isTauri } from '@/lib/shell/index';
 import { tauriInvoke } from '@/lib/shell/tauri';

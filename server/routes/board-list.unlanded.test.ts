@@ -19,8 +19,25 @@ import { freshDb, svc } from "../services/tasks-test-db";
 import type { TaskService } from "../services/tasks-service-types";
 import { boardIdOfRow } from "../../shared/project-family";
 import { showsLandingDebt } from "../../shared/board-questions";
-import { estimatesByProject, HISTORY_CAP, MIN_ESTIMATE_SAMPLES } from "../../shared/task-countdown";
+import { estimateBasis, HISTORY_CAP, MIN_ESTIMATE_SAMPLES, type EstimateBasis } from "../../shared/task-countdown";
 import { boardListBody } from "./board-list";
+
+/** What a page opened before the estimate travelled on the card does with the list: one estimate per project, from its closed cards. */
+function estimatesByProject(tasks: Iterable<{ status: string; projectId: string; agentMs: number; completedAt?: string | null }>): Map<string, EstimateBasis> {
+  const byProject = new Map<string, Array<{ agentMs: number; at: number }>>();
+  for (const t of tasks) {
+    if (t.status !== "done" || !(t.agentMs > 0)) continue;
+    const xs = byProject.get(t.projectId) ?? [];
+    xs.push({ agentMs: t.agentMs, at: t.completedAt ? Date.parse(t.completedAt) || 0 : 0 });
+    byProject.set(t.projectId, xs);
+  }
+  const out = new Map<string, EstimateBasis>();
+  for (const [id, xs] of byProject) {
+    const e = estimateBasis(xs.sort((a, b) => b.at - a.at));
+    if (e) out.set(id, e);
+  }
+  return out;
+}
 
 const PATH = "/w/Shop/landing-app";
 const BOARD = boardIdOfRow({ path: PATH });

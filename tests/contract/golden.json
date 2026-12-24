@@ -931,6 +931,7 @@
     "turnCheckpointsEnabled": "null",
     "worktreeAbandonDays": "null",
     "worktreeDiskFloorGb": "null",
+    "worktreeGcMode": "null",
     "worktreeMaxPerProject": "null",
     "worktreeQuarantineDays": "null",
     "worktreeRoot": "null"
@@ -1431,6 +1432,7 @@
     "turnCheckpointsEnabled": "null",
     "worktreeAbandonDays": "null",
     "worktreeDiskFloorGb": "null",
+    "worktreeGcMode": "null",
     "worktreeMaxPerProject": "null",
     "worktreeQuarantineDays": "null",
     "worktreeRoot": "null"
