@@ -42,42 +42,11 @@ pub fn to_fixed(n: f64, digits: usize) -> String {
     format!("{n:.digits$}")
 }
 
-/// `decodeURIComponent`. `None` where JavaScript throws `URIError`.
+/// `decodeURIComponent`. `None` where JavaScript throws `URIError`: an escape
+/// that is not two hex digits, or bytes that are not UTF-8.
 pub fn decode_uri_component(s: &str) -> Option<String> {
-    fn escaped(bytes: &[u8], at: usize) -> Option<u8> {
-        if bytes.get(at) != Some(&b'%') {
-            return None;
-        }
-        let hex = |b: &u8| (*b as char).to_digit(16);
-        Some((hex(bytes.get(at + 1)?)? * 16 + hex(bytes.get(at + 2)?)?) as u8)
-    }
-    let bytes = s.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] != b'%' {
-            out.push(bytes[i]);
-            i += 1;
-            continue;
-        }
-        let first = escaped(bytes, i)?;
-        i += 3;
-        let len = match first {
-            0x00..=0x7f => 1,
-            0xc0..=0xdf => 2,
-            0xe0..=0xef => 3,
-            0xf0..=0xf7 => 4,
-            _ => return None,
-        };
-        let mut sequence = vec![first];
-        for _ in 1..len {
-            sequence.push(escaped(bytes, i)?);
-            i += 3;
-        }
-        std::str::from_utf8(&sequence).ok()?;
-        out.extend_from_slice(&sequence);
-    }
-    String::from_utf8(out).ok()
+    let whole = s.split('%').skip(1).all(|after| after.len() >= 2 && after.bytes().take(2).all(|b| b.is_ascii_hexdigit()));
+    whole.then(|| percent_encoding::percent_decode_str(s).decode_utf8().ok().map(|d| d.into_owned()))?
 }
 
 /// `url.searchParams.get(name)`: the first value.
@@ -120,5 +89,6 @@ mod tests {
         assert_eq!(match_id("/api/people/", "/api/people/:id"), Ok(Some(String::new())));
         assert_eq!(match_id("/api/people/a/b", "/api/people/:id"), Ok(None));
         assert_eq!(match_id("/api/people/%zz", "/api/people/:id"), Err(()));
+        assert_eq!((decode_uri_component("%C3%A9%2F"), decode_uri_component("%C3"), decode_uri_component("%4")), (Some("é/".into()), None, None));
     }
 }
