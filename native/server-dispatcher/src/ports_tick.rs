@@ -13,8 +13,6 @@ pub trait TickPorts: Send + Sync {
     fn publish_dispatch_block(&self, floor: Option<&str>, day_spend: Option<&str>, pressure: Option<&str>) -> Option<String>;
     /// `isNodeChildRun` of `node-child-run.ts`.
     fn is_node_child_run(&self, task: &Value) -> bool;
-    /// `deps.attempts` is there (the fan out needs it).
-    fn has_attempts(&self) -> bool;
 }
 
 #[cfg(any(test, feature = "fake"))]
@@ -27,8 +25,5 @@ impl TickPorts for crate::fake::Fake {
     }
     fn is_node_child_run(&self, task: &Value) -> bool {
         task.get("claudeTaskId").and_then(Value::as_str).is_some_and(|id| id.starts_with("node-child:"))
-    }
-    fn has_attempts(&self) -> bool {
-        false
     }
 }
