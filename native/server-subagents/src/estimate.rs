@@ -4,7 +4,8 @@
 
 use topics_server_core::rusqlite::{self, params, Connection};
 use topics_server_native_agent::subagent::parse_iso;
-use topics_server_tasks::pure::task_countdown::{estimate_basis, EstimateBasis, HISTORY_CAP, MIN_ESTIMATE_SAMPLES, REVISION_SHARE};
+use topics_server_tasks::pure::task_countdown::{estimate_basis, EstimateBasis, HISTORY_CAP, MIN_ESTIMATE_SAMPLES};
+use topics_server_tasks::pure::work_measure::REVISION_SHARE;
 
 /// Where in the first estimate the work is checked, once.
 const REVISE_AT: f64 = 0.75;
