@@ -114,6 +114,8 @@ export async function fakeTauriShell<A = undefined>(
   page: Page,
   setup: (arg: A) => TauriInvoke,
   arg?: A,
+  /** The window's label: `space-…` for a window that holds a group of tabs. */
+  label = "main",
 ): Promise<void> {
   const context = page.context();
   await context.route(LIVE_APP_HTTP, (route) => route.abort("blockedbyclient"));
@@ -123,7 +125,7 @@ export async function fakeTauriShell<A = undefined>(
   await page.addInitScript({
     content: [
       sendProxyHomeScript(),
-      `(${installShell.toString()})((${setup.toString()})(${arg === undefined ? "undefined" : JSON.stringify(arg)}));`,
+      `(${installShell.toString()})((${setup.toString()})(${arg === undefined ? "undefined" : JSON.stringify(arg)}), ${JSON.stringify(label)});`,
     ].join("\n"),
   });
 }
@@ -169,9 +171,9 @@ function sendProxyHome(proxyHost: string): void {
 }
 
 /** Page side: the global the app reads to decide it runs in the shell. */
-function installShell(invoke: TauriInvoke): void {
+function installShell(invoke: TauriInvoke, label: string): void {
   (window as unknown as { __TAURI_INTERNALS__: unknown }).__TAURI_INTERNALS__ = {
-    metadata: { currentWindow: { label: "main" } },
+    metadata: { currentWindow: { label } },
     invoke: (cmd: string, args?: unknown) => {
       try {
         return Promise.resolve(invoke(cmd, args));

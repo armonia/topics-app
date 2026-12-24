@@ -159,6 +159,8 @@ function terminalLastActivity(ts: TerminalSessionInfo, sessionLastActivityById: 
  * explicitly — this function only fills the initial-render gap before the
  * first `projectOpenPanes` update lands.
  */
+const STRAY_VIEW_TYPES = new Set(['file', 'files', 'git', 'kanban', 'dashboard', 'process-log']);
+
 function readProjectPaneEntries(projectPath: string): { ids: string[]; browserTitles: Map<string, string> } {
   const browserTitles = new Map<string, string>();
   try {
@@ -793,6 +795,18 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
       if (!paneId.startsWith('browser:')) continue;
       projectInternalBrowserIds.add(paneId);
       children.push(buildBrowserItem(paneId, pp, true));
+    }
+
+    // A file, the board or another view of this project that lives in another
+    // window: no strip here shows it, so this row is the way to it (WINDOW-06).
+    for (const paneId of callbackPanes) {
+      const type = paneId.slice(0, paneId.indexOf(':'));
+      if (!openPanelSet.has(paneId) || !STRAY_VIEW_TYPES.has(type)) continue;
+      const config = getPaneConfig(type as PaneType);
+      children.push({
+        id: paneId, type: 'utility', name: paneTitleById.get(paneId) || config.label, icon: config.icon,
+        lastActivity: 0, notificationCount: 0, archived: false, projectPath: pp,
+      });
     }
 
     // Pinned project browsers whose tab is CLOSED — nested back under their

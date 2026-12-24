@@ -1601,7 +1601,12 @@ pub(crate) async fn window_detach_space(
     space: String,
     width: Option<f64>,
     height: Option<f64>,
+    x: Option<f64>,
+    y: Option<f64>,
+    // `false` when the app reopens its windows by itself: nothing takes the focus.
+    focus: Option<bool>,
 ) -> Result<String, String> {
+    let focus = focus.unwrap_or(true);
     if space.trim().is_empty() {
         return Err("no space to detach".into());
     }
@@ -1638,6 +1643,7 @@ pub(crate) async fn window_detach_space(
             .into_iter()
             .find(|(label, _)| label.starts_with("space-") && window_space_of(label) == Some(space.clone()));
         if let Some((label, win)) = existing {
+            if !focus { return Ok(label); }
             let _ = app.run_on_main_thread(move || {
                 let _ = no_abort("window_detach_space/raise", || { ensure_window_visible(&win); Ok(()) });
             });
@@ -1678,13 +1684,20 @@ pub(crate) async fn window_detach_space(
     let (tx, rx) = std::sync::mpsc::channel::<Result<String, String>>();
     let label_for_main = label.clone();
     let app_for_main = app.clone();
+    let space_for_main = space.clone();
+    let order = std::sync::Arc::new(window_spaces::Order::default());
+    let order_for_main = order.clone();
     app.run_on_main_thread(move || {
+        if !order_for_main.start() {
+            return;
+        }
         let out = no_abort("window_detach_space", || {
             let label = label_for_main;
             let build = tauri::WebviewWindowBuilder::new(&app_for_main, &label, tauri::WebviewUrl::App(url.into()))
                 .title("Topics")
                 .inner_size(w, h)
                 .min_inner_size(480.0, 400.0)
+                .focused(focus)
                 .resizable(true)
                 .transparent(true)
                 // WINDOWS: no system title bar. The app draws its own (App.tsx,
@@ -1704,17 +1717,33 @@ pub(crate) async fn window_detach_space(
                 .hidden_title(true);
 
             let win = build.build().map_err(|e| format!("build space window: {e}"))?;
+            if let (Some(x), Some(y)) = (x, y) {
+                window_spaces::place(&win.as_ref().window(), x, y, w, h);
+            }
+            window_spaces::remember(&app_for_main, &space_for_main, &win.as_ref().window());
 
             // Stessa ragione di `window_detach`: le pane browser di questa
             // finestra vanno svuotate mentre è ancora intera, e vale su ogni
             // piattaforma. Qui pesa di più: una finestra-gruppo apre e chiude
             // tab come la principale, quindi è quella che ne accumula di più.
             {
-                let app_for_evict = app_for_main.clone();
-                let label_for_evict = label.clone();
+                let app_for_event = app_for_main.clone();
+                let label_for_event = label.clone();
+                let space_for_event = space_for_main.clone();
                 win.on_window_event(move |event| {
-                    if matches!(event, tauri::WindowEvent::CloseRequested { .. }) {
-                        evict_panes_of_window(&app_for_evict, &label_for_evict);
+                    use tauri::Manager;
+                    match event {
+                        tauri::WindowEvent::CloseRequested { api, .. } if !QUITTING.load(Ordering::Relaxed) => {
+                            api.prevent_close();
+                            window_spaces::close(&app_for_event, &space_for_event, &label_for_event);
+                        }
+                        tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_) => {
+                            if let Some(w) = app_for_event.get_window(&label_for_event) {
+                                window_spaces::remember(&app_for_event, &space_for_event, &w);
+                            }
+                        }
+                        tauri::WindowEvent::Focused(true) => window_spaces::used(&app_for_event, &space_for_event),
+                        _ => {}
                     }
                 });
             }
@@ -1764,7 +1793,13 @@ pub(crate) async fn window_detach_space(
     // Attesa con tetto: se il main thread è bloccato, meglio un errore che un
     // comando appeso per sempre (e la mappa ripulita, o il gruppo resterebbe
     // "già aperto" su una finestra che non esiste).
-    match rx.recv_timeout(std::time::Duration::from_secs(15)) {
+    // An error sends the tab back to its place, so past the limit the window is
+    // not built any more; one already being built is waited for.
+    let answer = match rx.recv_timeout(std::time::Duration::from_secs(15)) {
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) if !order.give_up() => rx.recv().map_err(|e| e.to_string()),
+        other => other.map_err(|e| e.to_string()),
+    };
+    match answer {
         Ok(res) => {
             match &res {
                 Ok(l) => eprintln!("[space] finestra creata: {l}"),
