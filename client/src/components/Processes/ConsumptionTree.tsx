@@ -19,7 +19,7 @@ import { useConsumptionTree } from '../../hooks/useConsumptionTree';
 import { useT } from '../../hooks/useT';
 import { chatApi } from '../../lib/api';
 import { boardApi } from '../../lib/board';
-import { isSession, moveInTree, stopTarget, treePct, treeRows, treeStatus, treeTitle, type StopTarget, type TreeKind, type TreeNode, type TreeRow, type TreeStatus } from '../../lib/consumptionTree';
+import { isSession, memoryPastTotal, moveInTree, stopTarget, treePct, treeRows, treeStatus, treeTitle, type StopTarget, type TreeKind, type TreeNode, type TreeRow, type TreeStatus } from '../../lib/consumptionTree';
 import { minutesText } from '../../lib/etaText';
 import { addCatalogue } from '../../lib/i18n';
 import CONSUMPTION_EN from '../../lib/i18n-consumption-en';
@@ -94,13 +94,21 @@ function Since({ at }: { at: number }) {
   return <span className={`text-mini ${QUIET}`}>{minutesText(tr, minutes)}</span>;
 }
 
+/** A hint only where the text is cut: over a word read whole it says nothing and covers the row below. Set before the app's tooltip looks for it. */
+function hintIfCut(e: PointerEvent) {
+  const text = (e.target as HTMLElement).closest<HTMLElement>('[data-cut-hint]');
+  if (!text) return;
+  if (text.scrollWidth > text.clientWidth + 1) text.title = text.textContent ?? '';
+  else text.removeAttribute('title');
+}
+
 const BAR_INK: Partial<Record<TreeKind, string>> = { topics: 'text-primary', unattributed: WARNING_TEXT };
 
 function Bar({ row }: { row: TreeRow }) {
   const { node: n, side } = row;
   const unknown = n.kind === 'unattributed' || n.kind === 'collected' || (n.kind === 'ended' && row.parent?.kind === 'service');
   return (
-    <span aria-hidden="true" className="h-1.5 w-11 flex-none overflow-hidden rounded-full bg-black/10 dark:bg-white/15 @max-3xl/consumption:hidden">
+    <span aria-hidden="true" data-testid="consumption-bar" className="consumption-bar h-1.5 flex-none overflow-hidden rounded-full bg-black/10 dark:bg-white/15">
       <span className={`block h-full rounded-full ${BAR_INK[side] ?? QUIET} ${unknown ? 'consumption-unknown' : 'bg-current'}`} style={{ width: `${Math.min(100, n.cpuPct ?? 0)}%` }} />
     </span>
   );
@@ -131,17 +139,17 @@ function Row({ row, active, subject, branch, onToggle, onFocus, onAsk }: {
       className={`consumption-grid group/row relative min-h-7.5 border-b border-app-border-subtle pl-2 pr-3 text-compact tabular-nums text-app-text outline-none last:border-b-0 hover:bg-app-hover focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary @max-md/consumption:py-0.75 pointer-coarse:min-h-11.5 ${open === null ? '' : 'cursor-pointer'} ${gone ? 'opacity-60' : ''}`}
     >
       <span role="gridcell" className="flex min-w-0 items-center self-stretch">
-        {Array.from({ length: level }, (_, i) => <span key={i} aria-hidden="true" className="ml-2.25 w-1.75 flex-none self-stretch border-l border-app-border @max-md/consumption:ml-1 @max-md/consumption:w-1.25" />)}
+        {Array.from({ length: level }, (_, i) => <span key={i} aria-hidden="true" className="ml-2.25 w-1.75 flex-none self-stretch border-l border-app-border @max-3xl/consumption:ml-1.5 @max-3xl/consumption:w-1.5 @max-md/consumption:ml-1 @max-md/consumption:w-1.25" />)}
         <ChevronRight size={14} aria-hidden="true" className={`mx-0.75 flex-none ${QUIET} ${open === null ? 'invisible' : open ? 'rotate-90' : ''}`} />
         <Icon size={15} aria-hidden="true" className={`mr-1.75 flex-none ${unknown ? WARNING_TEXT : QUIET}`} />
         <span className="min-w-0">
-          <span className={`block truncate ${level === 0 ? 'text-body' : ''} ${strong ? 'font-semibold' : ''} ${unknown ? WARNING_TEXT : n.kind === 'light' || n.state === 'idle' ? QUIET : ''}`} title={title} data-testid="consumption-title">{title}</span>
+          <span className={`block truncate ${level === 0 ? 'text-body' : ''} ${strong ? 'font-semibold' : ''} ${unknown ? WARNING_TEXT : n.kind === 'light' || n.state === 'idle' ? QUIET : ''}`} data-cut-hint data-testid="consumption-title">{title}</span>
           {status && <span className={`hidden truncate text-mini @max-md/consumption:block ${look!.ink}`}>{word}</span>}
         </span>
       </span>
-      <span role="gridcell" data-testid="consumption-state" className={`flex min-w-0 items-center gap-1.25 @max-md/consumption:hidden ${look?.ink ?? ''}`}>
+      <span role="gridcell" data-testid="consumption-state" className={`flex min-w-0 items-center gap-1.25 @max-md/consumption:hidden ${look?.ink ?? ''} ${show || stop ? 'group-focus-within/row:opacity-0 group-hover/row:opacity-0' : ''}`}>
         {look?.icon && <look.icon size={13} aria-hidden="true" className="flex-none @max-xl/consumption:hidden" />}
-        {status && <span className="truncate" title={word ?? undefined}>{word}</span>}
+        {status && <span className="truncate" data-cut-hint>{word}</span>}
       </span>
       <span role="gridcell" data-testid="consumption-time" className="min-w-0 @max-xl/consumption:hidden">{!gone && <TimeCell node={n} subject={subject} />}</span>
       <span role="gridcell" className="flex items-center justify-end gap-1.75">
@@ -151,9 +159,9 @@ function Row({ row, active, subject, branch, onToggle, onFocus, onAsk }: {
       <span role="gridcell" data-testid="consumption-memory" className={`truncate text-right ${QUIET} @max-md/consumption:hidden`}>{n.memMB === null ? '' : formatMem(n.memMB)}</span>
       <span role="gridcell" data-testid="consumption-quota" className={`truncate text-right ${QUIET} @max-xl/consumption:hidden`}>{treePct(n.quotaPct)}</span>
       {(show || stop) && (
-        <span role="gridcell" className="invisible absolute inset-y-0 right-1 flex items-center gap-1 bg-surface pl-1 group-focus-within/row:visible group-hover/row:visible">
-          {show && <button type="button" tabIndex={active ? 0 : -1} className={ACTION} aria-label={tr('consumption.openTitle', { title })} onClick={(e) => { e.stopPropagation(); show(); }} data-testid="consumption-open"><ArrowUpRight size={13} aria-hidden="true" /><span className="@max-3xl/consumption:hidden">{tr('consumption.open')}</span></button>}
-          {stop && <button type="button" tabIndex={active ? 0 : -1} className={ACTION} aria-label={tr('consumption.stopTitle', { title })} onClick={(e) => { e.stopPropagation(); onAsk(n.id); }} data-testid="session-stop"><Square size={12} aria-hidden="true" /><span className="@max-3xl/consumption:hidden">{tr('consumption.stop')}</span></button>}
+        <span role="gridcell" className="consumption-actions @max-md/consumption:bg-surface invisible flex items-center gap-1 group-focus-within/row:visible group-hover/row:visible">
+          {show && <button type="button" tabIndex={active ? 0 : -1} className={ACTION} aria-label={tr('consumption.openTitle', { title })} title={tr('consumption.openTitle', { title })} onClick={(e) => { e.stopPropagation(); show(); }} data-testid="consumption-open"><ArrowUpRight size={13} aria-hidden="true" /><span className="@max-3xl/consumption:hidden">{tr('consumption.open')}</span></button>}
+          {stop && <button type="button" tabIndex={active ? 0 : -1} className={ACTION} aria-label={tr('consumption.stopTitle', { title })} onClick={(e) => { e.stopPropagation(); onAsk(n.id); }} data-testid="session-stop"><Square size={12} aria-hidden="true" />{tr('consumption.stop')}</button>}
         </span>
       )}
     </div>
@@ -196,6 +204,7 @@ export function ConsumptionTree({ session = null, className = '' }: { session?: 
   const tr = useT();
   const { state, dispatch, failing, read, over } = useConsumptionTree(session);
   const rows = useMemo(() => treeRows(state), [state]);
+  const memoryOver = memoryPastTotal(state.root);
   const subjectOf = useSubjects();
   const list = useRef<HTMLDivElement>(null);
   const reading = useRef({ pointer: false, keys: false, touch: undefined as ReturnType<typeof setTimeout> | undefined });
@@ -246,7 +255,7 @@ export function ConsumptionTree({ session = null, className = '' }: { session?: 
       {!state.root && !failing && <div className={`px-3 py-3 text-compact ${QUIET}`}>{tr(read ? 'consumption.unreadable' : 'consumption.reading')}</div>}
       {state.root && (
         <div
-          ref={list} role="treegrid" aria-label={title} onKeyDown={onKeyDown} onPointerDown={onTouch}
+          ref={list} role="treegrid" aria-label={title} onKeyDown={onKeyDown} onPointerDown={onTouch} onPointerOver={hintIfCut}
           onPointerEnter={(e) => { if (e.pointerType === 'mouse') hold({ pointer: true }); }}
           onPointerLeave={(e) => { if (e.pointerType === 'mouse') hold({ pointer: false, keys: false }); }}
           onBlur={(e) => { if (reading.current.keys && !e.currentTarget.contains(e.relatedTarget)) hold({ keys: false }); }}
@@ -270,6 +279,7 @@ export function ConsumptionTree({ session = null, className = '' }: { session?: 
         </div>
       )}
       {session === null && state.root && over >= OVER_POINTS && <div className={`border-t border-app-border-subtle px-3 py-1.5 text-mini ${WARNING_TEXT}`} data-testid="consumption-over">{tr('consumption.over', { n: treePct(over) })}</div>}
+      {memoryOver !== null && <div className={`border-t border-app-border-subtle px-3 py-1.5 text-mini ${QUIET}`} data-testid="consumption-memory-over">{tr('consumption.memoryOver', { n: formatMem(memoryOver) })}</div>}
     </section>
   );
 }

@@ -101,6 +101,7 @@ test("every row says what it is, and what nobody can claim is written", async ({
   await expect(row(page, "calendar").getByTestId("consumption-quota")).toHaveText("2,4%");
   await expect(page.getByTestId("consumption-tree")).not.toContainText("$");
   await expect(page.getByTestId("consumption-over")).toHaveCount(0);
+  await expect(page.getByTestId("consumption-memory-over")).toHaveCount(0);
 });
 
 test("rows that go past the measured total are said, not hidden", async ({ page }) => {
@@ -123,6 +124,28 @@ test("Stop asks first, names the card, and a refusal is said", async ({ page }) 
   await page.getByTestId("session-stop-confirm-yes").click();
   await expect(page.getByTestId("session-stop-failed")).toContainText("Non si è fermata");
   expect(stops).toEqual(["POST"]);
+});
+
+test("a hint is there only for a name that is cut", async ({ page }) => {
+  await open(page, { root: machine(12, 6, 3), reads: 0 });
+  const [state, name] = [row(page, "calendar").getByTestId("consumption-state").locator("[data-cut-hint]"), row(page, "asks").getByTestId("consumption-title")];
+  // The app's own tooltip takes the title over while the pointer is on it: either of the two would be a hint.
+  const hint = (el: typeof name) => el.evaluate((e) => e.getAttribute("title") ?? e.getAttribute("data-tip"));
+  await state.dispatchEvent("pointerover", { pointerType: "mouse" });
+  expect(await hint(state)).toBeNull();
+  await name.dispatchEvent("pointerover", { pointerType: "mouse" });
+  expect(await hint(name)).toBeNull();
+  await name.evaluate((e) => { e.style.width = "60px"; });
+  await name.dispatchEvent("pointerover", { pointerType: "mouse" });
+  expect(await hint(name)).toBe("Scegliere il fornitore delle mappe");
+});
+
+test("memory that goes past the total is said, and what nobody claims stays blank", async ({ page }) => {
+  const root = machine(12, 6, 3);
+  root.memMB = 300;
+  await open(page, { root, reads: 0 });
+  await expect(page.getByTestId("consumption-memory-over")).toContainText("Memoria: le righe superano il totale di 60 MB");
+  await expect(row(page, "unattributed").getByTestId("consumption-memory")).toHaveText("");
 });
 
 test("the keys walk the tree, open and close it; no axe violation, light and dark", async ({ page }) => {
@@ -162,7 +185,24 @@ for (const width of [375, 768, 1440, 3440]) {
     const asks = row(page, "asks");
     await expect(asks.getByTestId("consumption-state")).toBeVisible({ visible: width >= 700 });
     await expect(asks.getByText("Aspetta te").filter({ visible: true })).toHaveCount(1);
-    await expect(row(page, "calendar").getByTestId("consumption-cpu")).toBeVisible();
+    const calendar = row(page, "calendar");
+    await expect(calendar.getByTestId("consumption-cpu")).toBeVisible();
+    // The bar follows the width of the list: 40rem of it are enough.
+    const listWidth = (await tree.boundingBox())!.width;
+    await expect(calendar.getByTestId("consumption-bar")).toBeVisible({ visible: listWidth >= 642 });
+    // Under the pointer the commands take the state's place: no number is covered, and Stop is read as a word.
+    await calendar.hover();
+    const stop = calendar.getByTestId("session-stop");
+    await expect(stop).toBeVisible();
+    await expect(stop).toHaveText("Ferma");
+    const boxes = await Promise.all([calendar.getByTestId("consumption-open"), stop].map((b) => b.boundingBox()));
+    for (const id of ["consumption-time", "consumption-cpu", "consumption-memory", "consumption-quota"]) {
+      const number = await calendar.getByTestId(id).boundingBox();
+      if (!number || number.width === 0) continue;
+      for (const b of boxes) expect(b!.x + b!.width <= number.x + 0.5 || b!.x >= number.x + number.width, `${id} is covered at ${width}`).toBe(true);
+    }
+    await page.screenshot({ path: testInfo.outputPath(`tree-${width}-hover.png`) });
+    await page.mouse.move(2, 2);
     await page.screenshot({ path: testInfo.outputPath(`tree-${width}.png`) });
   });
 }

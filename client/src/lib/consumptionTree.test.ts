@@ -6,7 +6,7 @@
  */
 import { describe, expect, test } from 'bun:test';
 import type { ConsumptionNode, ConsumptionNodeKind } from '../../../shared/consumption-tree';
-import { emptyTree, moveInTree, stopTarget, treePct, treeReducer, treeRows, treeStatus, treeTitle, type TreeState } from './consumptionTree';
+import { emptyTree, memoryPastTotal, moveInTree, stopTarget, treePct, treeReducer, treeRows, treeStatus, treeTitle, type TreeState } from './consumptionTree';
 
 type Extra = Partial<Omit<ConsumptionNode, 'id' | 'kind'>>;
 const node = (id: string, kind: ConsumptionNodeKind, cpuPct: number | null, extra: Extra = {}): ConsumptionNode => ({
@@ -115,6 +115,18 @@ describe('what is gathered and what never is', () => {
     expect(row(s, 'service:ended').node.cpuPct).toBeNull();
     expect(treeTitle(tr, row(s, 'service:ended'))).toBe('consumption.kind.endedNobody');
     expect(ids(s).at(-1)).toBe('unattributed');
+  });
+
+  test('rows heavier than the memory in use say by how much, and what nobody claims is blank, not zero', () => {
+    const fits = machine([chat('a', 9)]);
+    fits.memMB = 30;
+    expect(memoryPastTotal(fits)).toBeNull();
+    const past = { ...fits, memMB: 25 };
+    expect(memoryPastTotal(past)).toBe(5);
+    const s = read(emptyTree(), past);
+    expect(memoryPastTotal(s.root)).toBe(5);
+    expect(row(s, 'unattributed').node.memMB).toBeNull();
+    expect(memoryPastTotal(chat('a', 9))).toBeNull();
   });
 
   test('the sessions elsewhere are the last row of Topics, counted and not summed', () => {

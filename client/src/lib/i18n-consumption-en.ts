@@ -52,6 +52,7 @@ const CONSUMPTION_EN: Dict = {
   'consumption.branch': 'What it is using',
   'consumption.held': 'Order held while you read',
   'consumption.over': 'The rows go past the measured total by {n}: this reading does not add up',
+  'consumption.memoryOver': 'Memory: the rows go past the total by {n}, because they count compressed or shared memory in full',
   'consumption.unreadable': 'Processes cannot be read on this system',
   'consumption.open': 'Open',
   'consumption.openTitle': 'Open {title}',
