@@ -12,6 +12,28 @@ pub use crate::queues::slot_acquired::{
     SLOT_WAITING_PREFIX,
 };
 
+// --- overflow ---
+pub use crate::overflow::board_machine::{check_dispatch_machine, DispatchMachineCheck, DispatchMachineRefusal};
+pub use crate::overflow::card_rules::{effective_requires, BridgeCovers, OverflowBoard, OverflowCard, RepoPlace};
+pub use crate::overflow::format_clock;
+pub use crate::overflow::machines::{
+    cpu_gate_closed, default_slots, machine_forbidden, machine_mute, DiskUnderFloor, MachineInputs, MachineKind, OverflowMachine, OverflowMachineRow,
+    SentLedger, MACHINE_MUTE_MS, MODEL_SKIP_MS, NODE_CARD_PRICE_MB, NODE_CPU_CLOSE_PERCENT, NODE_CPU_REOPEN_PERCENT, NODE_READING_MAX_AGE_MS,
+    NODE_SAFETY_CEILING, NODE_STEP_PER_READING, OVERFLOW_MAX_PER_ROUND,
+};
+pub use crate::overflow::notes::{overflow_note_immediate, pin_bound_note, reassign_note, text_hold_note, verdict_hold_note, TEXT_HOLD_OPENING};
+pub use crate::overflow::pick::{cloud_runs_model, github_origin_from, is_model_unavailable, OverflowChoice, WakeChoice};
+pub use crate::overflow::queue_cards::{read_queue_cards, QueueCard};
+pub use crate::overflow::queue_reason::{
+    derive_queue_reason, project_paused_reason, queue_reason_message_keys, queue_reason_unknown, Blocker, CloudRefusal, DispatchBlock, Elsewhere,
+    MemoryWait, NodeWaking, QueueContext, QueueReason, QueueReasonKind, QueueTask, QueueTone, NODE_UNREACHABLE_ERROR, WAITING_MEMORY_REASON,
+};
+pub use crate::overflow::queue_reason_text::{queue_reason_text, QueueReasonText};
+pub use crate::overflow::topic_identity::{
+    dispatch_topic_binding, dispatch_topic_is_live, resolve_dispatch_topic_identity, DispatchTopicIdentity, TopicBinding, TopicRequest,
+};
+pub use crate::overflow::Overflow;
+
 // --- capacity ---
 pub use crate::capacity::block_signal::{day_spend_sentence, BlockSignal};
 pub use crate::capacity::card_weight::{CardWeightMeter, CardWeightStore, FileCardWeightStore, WeighedTurn};

@@ -42,6 +42,9 @@ impl From<rusqlite::Error> for DbError {
     }
 }
 
+/// Handed to [`Db::new`] in place of the tables, when no other process writes them.
+pub const SOLE_WRITER: &str = "*";
+
 #[derive(Clone)]
 pub struct Db {
     inner: Arc<Inner>,
@@ -180,7 +183,8 @@ fn open_writer(path: &PathBuf, owned: Arc<HashSet<String>>, refused: Arc<Mutex<O
                 return Authorization::Deny;
             }
         };
-        if owned.contains(&table.to_ascii_lowercase()) {
+        // Without Bun this process is the one writer of every table (`SOLE_WRITER`).
+        if owned.contains(SOLE_WRITER) || owned.contains(&table.to_ascii_lowercase()) {
             Authorization::Allow
         } else {
             *lock(&refused) = Some(table.to_string());
