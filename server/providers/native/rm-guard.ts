@@ -210,12 +210,13 @@ function rmVerdict(args: Word[], state: ShellState, cwd: string | null, feeder: 
 /** Every `$(…)`, backtick and `<(…)` in these words runs too, in arithmetic and `[[ ]]` as well: each judged as on its own. */
 function judgeNested(words: (Word | undefined)[], state: ShellState): string | null {
   const scripts: Script[] = [];
-  for (const word of words) if (word) nestedScripts(word.parts, scripts);
+  const reread: string[] = [];
+  for (const word of words) if (word) nestedScripts(word.parts, scripts, reread);
   for (const script of scripts) {
     const verdict = judgeScript(script, { ...state });
     if (verdict) return verdict;
   }
-  for (const source of words.map((w) => w && strandedSubstitution(w))) {
+  for (const source of [...reread, ...words.map((w) => w && strandedSubstitution(w))]) {
     const verdict = source ? judgeSource(source, state) : null;
     if (verdict) return verdict;
   }
@@ -480,9 +481,8 @@ function judgeInvocation(name: string, args: Word[], state: ShellState, cwd: str
 }
 
 /**
- * `ssh [options] host command…`: the remote shell joins the arguments with spaces and parses them again, so
- * they go through the same parser and floor as a local command. Where the host ends is not read (options
- * take values), so every suffix of the arguments is judged: the host itself is a harmless command word.
+ * `ssh [options] host command…`: the remote shell joins the command's words with spaces and parses them again, so
+ * they go through the same parser and floor as a local command, once.
  * The remote machine owns none of this turn's folders, so no allowance of the local scope applies there;
  * the one way through is `proveSshRm`, a closed list of plain absolute paths under a listed folder.
  */
@@ -501,14 +501,10 @@ function judgeSsh(args: Word[], state: ShellState, mayProve: boolean): string | 
     const verdict = remoteWords.length ? judgeOpaqueSource(remoteWords, remote) : null;
     return verdict === REASON_OPAQUE || state.stdin.length ? verdict : null;
   }
-  for (let k = 0; k < words.length; k++) {
-    const source = words.slice(k).join(" ");
-    const script = parse(source);
-    if (script.errors?.length) return REASON_UNPARSED;
-    const verdict = judgeScript(script, { ...remote, source });
-    if (verdict) return verdict;
-  }
-  return null;
+  const source = remoteWords.map((w) => literalWord(w, state)).join(" ");
+  const script = parse(source);
+  if (script.errors?.length) return REASON_UNPARSED;
+  return judgeScript(script, { ...remote, source });
 }
 
 function judgeCommand(command: Command, state: ShellState): string | null {
