@@ -19,6 +19,8 @@
  * desktop card needs it for the card itself, the phone only while its menu is
  * open. This module is the menu's body, loaded with the menu.
  */
+import '../../lib/i18n-first-run-words';
+import '../../lib/i18n-settings-words';
 import { useCallback, useState } from 'react';
 import { Building2, Compass, LifeBuoy, Users, Wrench } from 'lucide-react';
 import { SubmenuItem } from '../Shared/SubmenuItem';

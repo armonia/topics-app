@@ -1,5 +1,6 @@
 
 import type { Database } from "bun:sqlite";
+import { writeKeepingPolicies } from "../lib/permission-policy";
 
 import { parseReviewChecks, serializeReviewChecks } from "./review-checks";
 
@@ -20,7 +21,9 @@ import { createCommentsMethods } from "./tasks/comments";
 import { createLandMethods } from "./tasks/land";
 import { createDeliveryMethods } from "./tasks/delivery";
 import { createWorktreeMethods } from "./tasks/worktree";
+import { createWorkClockMethods } from "./tasks/work-clock";
 import { createStatusMethods } from "./tasks/status";
+import { createDispatchSettingsMethods } from "./tasks/dispatch-settings";
 
 // The statuses and the thread's shape live in `shared/board.ts`, so the client
 // reads them from the same declaration instead of rewriting them. `export type
@@ -237,7 +240,9 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
     ...createLandMethods(db, opts, shared),
     ...createDeliveryMethods(db, opts, shared),
     ...createWorktreeMethods(db, opts, shared),
+    ...createWorkClockMethods(db, opts, shared),
     ...createStatusMethods(db, opts, shared),
+    ...createDispatchSettingsMethods(db, shared),
     create(input: CreateTaskInput): Task {
       const text = (input.text ?? "").trim();
       if (!text) throw new TaskServiceError("invalid_input", "task text is required");
@@ -631,7 +636,8 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
       // changes, so the topic id (Discord thread, callbacks) stays intact.
       const targetPath = (db.prepare("SELECT path FROM projects WHERE id = ?").get(target) as { path: string | null } | undefined)?.path;
       if (targetPath) {
-        db.prepare(
+        // Nobody signs a card move: a chat it would loosen keeps its policy.
+        writeKeepingPolicies(db, () => db.prepare(
           `WITH RECURSIVE subtree(id) AS (
              SELECT id FROM tasks WHERE id = ?
              UNION ALL
@@ -639,7 +645,7 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
            )
            UPDATE topics SET project_path = ?
             WHERE id IN (SELECT assigned_topic_id FROM tasks WHERE id IN (SELECT id FROM subtree) AND assigned_topic_id IS NOT NULL)`,
-        ).run(taskId, targetPath);
+        ).run(taskId, targetPath));
       }
       // Re-append the root at the end of the target board; children keep their
       // relative order (kanban_order is just a per-board sort key).

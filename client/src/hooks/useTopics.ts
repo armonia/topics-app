@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { pruneBrowserHistory } from '../lib/browserHistoryPrune';
 import type { Topic, CreateTopicRequest, UpdateTopicRequest } from '../types';
 import { ApiError, topicsApi } from '../lib/api';
+import type { GestureOptions } from '../lib/shell/personGesture';
 import { createThrottledLocalWriter } from '../lib/throttledLocalWrite';
 import { useRefMirror } from './useRefMirror';
 import {
@@ -299,10 +300,10 @@ export function useTopics() {
     }
   }, []);
 
-  const updateTopic = useCallback(async (id: string, data: UpdateTopicRequest): Promise<Topic | null> => {
+  const updateTopic = useCallback(async (id: string, data: UpdateTopicRequest, options?: GestureOptions): Promise<Topic | null> => {
     try {
       setError(null);
-      const topic = await topicsApi.update(id, data);
+      const topic = await topicsApi.update(id, data, options);
       setBuckets(prev => upsertTopics(prev, [topic]));
       return topic;
     } catch (err) {
