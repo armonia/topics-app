@@ -5,6 +5,7 @@
 //! The database functions take a connection: call them inside `Db::read` or
 //! `Db::write`. The one table written is [`OWNED_TABLES`].
 
+use topics_server_shared::server::permission_policy;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -266,6 +267,9 @@ pub fn get_topic_spawn_overrides_for_session(db: &Connection, session_key: &str,
     // A model stored under another provider must not reach `--model`.
     let ours = matches!(provider.as_deref(), None | Some("claude-code" | "claude-code-team"));
     let model = model.filter(|m| ours && model_shape(m));
+    // The policy in force, not the stored level: a chat under «Approva per me»
+    // must start with a CLI that asks.
+    let autonomy = permission_policy::session_policy(db, session_key).map(|p| p.as_str().to_string()).or(autonomy);
     SpawnOverrides { effort, model, mcp_policy, autonomy, dispatched }
 }
 
