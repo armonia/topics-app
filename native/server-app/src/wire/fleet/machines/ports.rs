@@ -295,7 +295,48 @@ impl MachineSettings for Settings {
     }
 
     fn security_alerts_project_id(&self) -> Option<String> {
-        setting(&self.0, "security_alerts_project_id")
+        setting(&self.0, "security_alerts_project_id").map(|reference| alert_board(&self.0, reference))
+    }
+}
+
+/// The setting may hold the project's own id: cards filed under it sit on a board with no folder.
+fn alert_board(db: &Db, reference: String) -> String {
+    let projects: Vec<(String, Option<String>)> = db
+        .read_blocking(|c| {
+            let mut statement = c.prepare("SELECT id, path FROM projects")?;
+            let rows = statement.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            rows.collect()
+        })
+        .unwrap_or_default();
+    resolve_alert_board(&projects, reference)
+}
+
+/// `resolveAlertProject(db, ref)?.id ?? ref` of `boot/dependency-audit-alert.ts`.
+fn resolve_alert_board(projects: &[(String, Option<String>)], reference: String) -> String {
+    let board = |path: &str| topics_server_tasks::pure::board_base::project_id_for_path(path);
+    let folder = |path: &Option<String>| path.clone().filter(|p| !p.is_empty());
+    let row = projects
+        .iter()
+        .find(|(id, _)| *id == reference)
+        .or_else(|| projects.iter().find(|(_, path)| folder(path).is_some_and(|p| board(&p) == reference)));
+    match row {
+        Some((id, path)) => folder(path).map_or_else(|| id.clone(), |p| board(&p)),
+        None => reference,
+    }
+}
+
+#[cfg(test)]
+mod alert_board_tests {
+    use super::*;
+
+    #[test]
+    fn a_project_own_id_is_turned_into_the_board_of_its_folder() {
+        let projects = vec![("p1".to_string(), Some("/work/alpha".to_string())), ("p2".to_string(), None)];
+        let board = topics_server_tasks::pure::board_base::project_id_for_path("/work/alpha");
+        assert_eq!(resolve_alert_board(&projects, "p1".into()), board);
+        assert_eq!(resolve_alert_board(&projects, board.clone()), board);
+        assert_eq!(resolve_alert_board(&projects, "p2".into()), "p2");
+        assert_eq!(resolve_alert_board(&projects, "unknown".into()), "unknown");
     }
 }
 
