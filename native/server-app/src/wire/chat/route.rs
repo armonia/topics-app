@@ -15,9 +15,14 @@ use crate::App;
 
 /// `POST path` with a JSON body, as a caller on this machine.
 pub(crate) async fn post(app: &Arc<App>, path: &str, body: String) -> Result<Response<Body>, String> {
+    send(app, Method::POST, path, body).await
+}
+
+/// The same with any method.
+pub(crate) async fn send(app: &Arc<App>, method: Method, path: &str, body: String) -> Result<Response<Body>, String> {
     let router = app.router().with_state(app.ctx.clone());
     let mut request = Request::builder()
-        .method(Method::POST)
+        .method(method)
         .uri(path)
         .header(header::CONTENT_TYPE, "application/json")
         .body(Body::from(body))
