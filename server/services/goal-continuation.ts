@@ -37,6 +37,7 @@ type ChatRouteLike = (
   req: Request, url: URL, pathname: string, method: string,
 ) => Promise<Response | null>;
 import { closeGoal, getActiveGoal, setGoalLoop } from "./goals";
+import type { HookAsker } from "./lifecycle-hooks";
 import {
   GOAL_JUDGE_PROMPT,
   goalJudgeModel,
@@ -95,6 +96,8 @@ export interface GoalContinuationDeps {
      * (`services/hook-continuation.ts`), drawn as the hook's own line.
      */
     mark?: ContinuationMark;
+    /** With `hook-nudge`: which hook asked, kept on the row. */
+    askedBy?: HookAsker;
   }) => Promise<void>;
   /** Push the topic's current goal to every client (`goal:updated`). */
   announce: (topicId: string) => void;
@@ -580,7 +583,7 @@ export function goalContinuationForChatRoute(deps: {
   // THE ONE DOOR BACK INTO THE CHAT, shared by the goal loop and the user's
   // `turn-end` hook (`services/hook-continuation.ts`): both send a MESSAGE, and
   // the route does what it always does with one (see the header).
-  const resend: GoalContinuationDeps["resend"] = async ({ sessionKey, text, attempt, mark }) => {
+  const resend: GoalContinuationDeps["resend"] = async ({ sessionKey, text, attempt, mark, askedBy }) => {
     if (!route) return;
     const url = new URL("http://localhost/api/chat");
     // The mark is what keeps the row honest: the message has to be a `user`
@@ -594,7 +597,7 @@ export function goalContinuationForChatRoute(deps: {
       new Request(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sessionKey, messages: [{ role: "user", content: text }], ...marks }),
+        body: JSON.stringify({ sessionKey, messages: [{ role: "user", content: text }], ...marks, ...(askedBy ? { hookAsker: askedBy } : {}) }),
       }),
       url, "/api/chat", "POST",
     );
