@@ -4,6 +4,7 @@
 
 pub mod api;
 pub mod claude_api_adapter;
+pub mod claude_code_adapter;
 pub mod codex;
 pub mod core;
 pub mod host;

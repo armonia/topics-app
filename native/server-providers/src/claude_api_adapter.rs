@@ -40,7 +40,7 @@ impl StreamSink for Forward {
     }
 }
 
-fn messages(list: Vec<server::ChatMessage>) -> Vec<ChatMessage> {
+pub(crate) fn messages(list: Vec<server::ChatMessage>) -> Vec<ChatMessage> {
     let role = |r: server::ChatRole| match r {
         server::ChatRole::System => "system",
         server::ChatRole::User => "user",
@@ -49,7 +49,7 @@ fn messages(list: Vec<server::ChatMessage>) -> Vec<ChatMessage> {
     list.into_iter().map(|m| ChatMessage { role: role(m.role).into(), content: m.content }).collect()
 }
 
-fn completion_options(options: &server::CompletionOptions) -> CompletionOptions {
+pub(crate) fn completion_options(options: &server::CompletionOptions) -> CompletionOptions {
     CompletionOptions {
         model: options.model.clone(),
         reasoning_effort: options.reasoning_effort.clone(),
