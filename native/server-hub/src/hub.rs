@@ -10,7 +10,6 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::io;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -19,20 +18,12 @@ use serde_json::{json, Value};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::sync::{mpsc, watch};
-use tokio::time::{interval_at, Instant};
 
 use crate::inbound::{self, Action};
 use crate::presence::{self, Window};
+use crate::transport::{self, write_loop, Control, Link, Outbox};
 use crate::wire::{self, Decoder, Message};
 
-/// `backpressureLimit` of `Bun.serve`: past it a new frame is dropped.
-const BACKPRESSURE: usize = 16 * 1024 * 1024;
-/// `WS_HEARTBEAT_INTERVAL_MS` and `WS_TIMEOUT_MS` of `server/boot/terminals-ws.ts`.
-const HEARTBEAT: Duration = Duration::from_secs(30);
-const SILENCE: Duration = Duration::from_secs(90);
-/// How long a closing handshake, and the last bytes of a socket, are waited for.
-const CLOSE_GRACE: Duration = Duration::from_secs(5);
-const FLUSH_GRACE: Duration = Duration::from_secs(1);
 /// Bun's payload limit holds for the channel too: a longer record goes in pieces.
 const CHUNK: usize = 512 * 1024;
 const FROM_BUN_LIMIT: usize = 256 * 1024 * 1024;
@@ -43,29 +34,6 @@ enum State {
     On,
     /// Bun refused the channel.
     Off,
-}
-
-enum Control {
-    /// Bun closes this socket; the close frame is already queued.
-    Closing(u16, String),
-    Kill,
-}
-
-/// The sending side of one socket.
-#[derive(Clone)]
-struct Outbox {
-    frames: mpsc::UnboundedSender<Bytes>,
-    queued: Arc<AtomicUsize>,
-}
-
-impl Outbox {
-    fn push(&self, frame: Bytes) {
-        if self.queued.load(Ordering::Relaxed) > BACKPRESSURE {
-            return;
-        }
-        self.queued.fetch_add(frame.len(), Ordering::Relaxed);
-        let _ = self.frames.send(frame);
-    }
 }
 
 struct Socket {
@@ -199,16 +167,6 @@ impl Inner {
     }
 }
 
-async fn write_loop<W: AsyncWrite + Unpin>(mut socket: W, mut frames: mpsc::UnboundedReceiver<Bytes>, queued: Arc<AtomicUsize>) {
-    while let Some(frame) = frames.recv().await {
-        if socket.write_all(&frame).await.is_err() || socket.flush().await.is_err() {
-            return;
-        }
-        queued.fetch_sub(frame.len().min(queued.load(Ordering::Relaxed)), Ordering::Relaxed);
-    }
-    let _ = socket.shutdown().await;
-}
-
 /// What the socket was admitted with: the `WSData` Bun built for it.
 struct Admitted {
     id: String,
@@ -252,100 +210,33 @@ impl Hub {
         S: AsyncRead + AsyncWrite + Send + 'static,
     {
         let Some(Admitted { id, guest }) = admitted(&data) else { return };
-        let (mut read, write) = tokio::io::split(stream);
-        let (frames, queue) = mpsc::unbounded_channel();
-        let (control, mut controls) = mpsc::unbounded_channel();
-        let out = Outbox { frames, queued: Arc::default() };
-        let mut writer = tokio::spawn(write_loop(write, queue, out.queued.clone()));
+        let (read, write) = tokio::io::split(stream);
+        let Link { out, controls, writer } = transport::open(write);
         let seq = {
             let mut sockets = lock(&self.inner.sockets);
             let seq = sockets.next;
             sockets.next += 1;
             sockets.seq_of.insert(id.clone(), seq);
-            sockets.by_seq.insert(seq, Socket { id: id.clone(), guest, deflate, closing: false, window: None, out: out.clone(), control });
+            sockets.by_seq.insert(seq, Socket { id: id.clone(), guest, deflate, closing: false, window: None, out: out.clone(), control: controls.sender.clone() });
             // Registered first: Bun's greeting must find the socket.
             self.inner.to_bun(json!(["open"]), data.as_bytes());
             seq
         };
 
-        let mut decoder = Decoder::new(true, deflate, wire::MAX_CLIENT_MESSAGE);
-        let mut heartbeat = interval_at(Instant::now() + HEARTBEAT, HEARTBEAT);
-        let mut heard = Instant::now();
-        let mut server_close: Option<(u16, String, Instant)> = None;
-        // Without a close frame, the socket just broke.
-        let mut ended = (1006, String::new());
-        let mut broken = false;
-        'socket: loop {
-            let deadline = server_close.as_ref().map(|c| c.2);
-            tokio::select! {
-                read = read.read_buf(&mut decoder.buffer) => {
-                    if !matches!(read, Ok(n) if n > 0) {
-                        break;
-                    }
-                    loop {
-                        match decoder.next_message() {
-                            Ok(None) => break,
-                            Ok(Some(message)) => {
-                                heard = Instant::now();
-                                match message {
-                                    Message::Data(data) if server_close.is_none() => self.inner.receive(&id, &data),
-                                    Message::Ping(payload) => out.push(wire::encode(wire::PONG, &payload, false, false)),
-                                    Message::Data(_) | Message::Pong => {}
-                                    Message::Close(code, reason) => {
-                                        if server_close.is_none() {
-                                            let _ = out.frames.send(wire::close_frame(code, "", false));
-                                        }
-                                        ended = (code, reason);
-                                        break 'socket;
-                                    }
-                                }
-                            }
-                            Err(violation) => {
-                                ended = (1006, violation.0.to_string());
-                                broken = true;
-                                break 'socket;
-                            }
-                        }
-                    }
-                }
-                _ = heartbeat.tick() => {
-                    if heard.elapsed() > SILENCE {
-                        let _ = out.frames.send(wire::close_frame(1001, "Connection timeout", false));
-                        ended = (1001, "Connection timeout".to_string());
-                        break;
-                    }
-                    out.push(wire::encode(wire::PING, &[], false, false));
-                }
-                Some(control) = controls.recv() => match control {
-                    Control::Closing(code, reason) => server_close = Some((code, reason, Instant::now() + CLOSE_GRACE)),
-                    Control::Kill => {
-                        broken = true;
-                        break;
-                    }
-                },
-                _ = tokio::time::sleep_until(deadline.unwrap_or_else(Instant::now)), if deadline.is_some() => {
-                    if let Some((code, reason, _)) = server_close.take() {
-                        ended = (code, reason);
-                    }
-                    break;
-                }
-            }
-        }
+        let ended = transport::read_loop(read, deflate, &out, controls, |data| self.inner.receive(&id, &data)).await;
 
         let roster = {
             let mut sockets = lock(&self.inner.sockets);
             sockets.seq_of.remove(&id);
             let window = sockets.by_seq.remove(&seq).and_then(|s| s.window);
-            self.inner.to_bun(json!(["close", id, ended.0, ended.1]), b"");
+            self.inner.to_bun(json!(["close", id, ended.code, ended.reason]), b"");
             window.filter(|w| !w.window_id.is_empty()).map(|_| sockets.roster())
         };
         if let Some(roster) = roster {
             self.inner.publish(&roster);
         }
         drop(out);
-        if broken || tokio::time::timeout(FLUSH_GRACE, &mut writer).await.is_err() {
-            writer.abort();
-        }
+        transport::finish(writer, ended.broken).await;
     }
 }
 
@@ -436,20 +327,5 @@ mod tests {
         assert!(!guest(r#"{"id":"a","deviceId":"d","principal":{"confined":false}}"#));
         assert!(guest(r#"{"id":"a","deviceId":"d","principal":{"confined":true}}"#));
         assert!(guest(r#"{"id":"a","deviceId":"d","principal":null}"#));
-    }
-
-    #[test]
-    fn a_full_queue_drops_new_frames() {
-        let (frames, mut queue) = mpsc::unbounded_channel();
-        let out = Outbox { frames, queued: Arc::default() };
-        let frame = Bytes::from(vec![0; 1024 * 1024]);
-        for _ in 0..64 {
-            out.push(frame.clone());
-        }
-        let mut held = 0;
-        while queue.try_recv().is_ok() {
-            held += 1;
-        }
-        assert_eq!(held, BACKPRESSURE / frame.len() + 1);
     }
 }

@@ -5,7 +5,7 @@
 
 use axum::body::Body;
 use axum::extract::Request;
-use axum::http::{header, HeaderValue, StatusCode};
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::Response;
 use axum::routing::{on, MethodFilter};
 use axum::Router;
@@ -94,12 +94,18 @@ async fn run(ctx: &Ctx, asked: Asked, github: Option<Value>) -> Option<people::O
     done.map_err(|error| eprintln!("[front] people: {error}")).ok()
 }
 
+/// Every `Cookie` line, joined as the gate and Bun's `Headers` read them.
+fn cookies(headers: &HeaderMap) -> Option<String> {
+    let all: Vec<_> = headers.get_all(header::COOKIE).iter().map(|v| String::from_utf8_lossy(v.as_bytes())).collect();
+    (!all.is_empty()).then(|| all.join("; "))
+}
+
 async fn answer(ctx: Ctx, req: Request) -> Response {
     let asked = Asked {
         method: req.method().as_str().to_string(),
         path: req.uri().path().to_string(),
         query: req.uri().query().map(str::to_string),
-        cookie: req.headers().get(header::COOKIE).map(|v| String::from_utf8_lossy(v.as_bytes()).into_owned()),
+        cookie: cookies(req.headers()),
         device: ctx.caller.device.clone(),
         loopback: !ctx.caller.via_tunnel && ctx.caller.is_loopback(),
     };
@@ -134,4 +140,18 @@ fn response(reply: people::Reply) -> Response {
         res.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static(cache));
     }
     res
+}
+
+#[cfg(test)]
+mod cookie_tests {
+    use super::*;
+
+    #[test]
+    fn a_session_in_a_second_cookie_line_is_read() {
+        let mut headers = HeaderMap::new();
+        assert_eq!(cookies(&headers), None);
+        headers.append(header::COOKIE, "a=b".parse().unwrap());
+        headers.append(header::COOKIE, "topics_device=t".parse().unwrap());
+        assert_eq!(cookies(&headers).as_deref(), Some("a=b; topics_device=t"));
+    }
 }
