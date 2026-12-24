@@ -2,6 +2,7 @@
  * THE CONTENT OF THE NOTIFICATIONS LEVEL (USERMENU-03), loaded when the level
  * opens. The row that opens it is `NotificationsLevel`.
  */
+import '../../lib/i18n-settings-words';
 import { useEffect, useRef, useState } from 'react';
 import { AlertCircle, BellOff, Check, Moon, Smartphone } from 'lucide-react';
 import type { AppSettings } from '../../types';

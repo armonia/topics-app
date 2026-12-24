@@ -1,3 +1,4 @@
+import '../../lib/i18n-code-words';
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useT } from '../../hooks/useT';
 import { ChevronDown, ChevronRight, FileCode, ImageOff, MessageSquarePlus, Trash2 } from 'lucide-react';

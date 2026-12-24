@@ -1,3 +1,4 @@
+import '../../lib/i18n-settings-words';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Check, Clock3, Link2, ShieldCheck, Trash2, X } from 'lucide-react';
 import { useLocale, useT } from '../../hooks/useT';

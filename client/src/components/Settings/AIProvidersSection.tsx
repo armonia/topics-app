@@ -12,6 +12,8 @@
  * app settings, the programs and the endpoints the server knows, and the test
  * of a provider with its 15 s watchdog.
  */
+import '../../lib/i18n-first-run-words';
+import '../../lib/i18n-settings-words';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ProviderSnapshotEntry } from '../../types';
 import { providersApi, appSettingsApi, type AppBehaviorSettings, type CliAgentPresence } from '../../lib/api';

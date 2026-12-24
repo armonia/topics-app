@@ -1,3 +1,4 @@
+import '../../lib/i18n-settings-words';
 import { useCallback, useEffect, useState } from 'react';
 import { Plug, RefreshCw, Sparkles, SquareTerminal, Trash2, Unplug } from 'lucide-react';
 import { ICON_BUTTON, ROW, TEXT_BUTTON } from '../Sidebar/menuRowStyles';
