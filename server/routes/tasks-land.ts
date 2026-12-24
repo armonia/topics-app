@@ -1,7 +1,7 @@
 /**
  * Landing a task on main: the queue, the auto lander, the land itself, deploy and publish.
  */
-import { cardOwners, isHeld, landOwners, markConflictForPerson, markConflictResolvedByAi, reviewChosenOnCard } from "../services/step-owners";
+import { cardOwners, isHeld, landOwners, markConflictForPerson, markConflictResolvedByAi, markPersonLook, reviewChosenOnCard } from "../services/step-owners";
 import { branchHead } from "../services/branch-head";
 import { ciNoVerdictLandNote, realignedMeasuredNote } from "../../shared/person-copy";
 import { hostname } from "node:os";
@@ -216,6 +216,15 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
       && (t.labels.some((l) => l.label === "invisibile") || sightDelegatedNow(svc, t.projectId, t.id));
     return reviewChosenOnCard(db, t.id) || wouldMerge ? VERDICT_REVIEW_MINUTES : 0;
   };
+  const reviewerCleared = (taskId: string, commit: string): boolean =>
+    !!db.query("SELECT 1 FROM tasks, json_each(tasks.checks_json) r WHERE tasks.id = ? AND json_extract(r.value, '$.cmd') = ? AND json_extract(r.value, '$.ok') = 1")
+      .get(taskId, scheduledReviewCmd(commit));
+  /** The land will not take this commit: the card says it is a person's turn. */
+  const leftToPerson = (taskId: string, commit: string | null): void => {
+    if (!markPersonLook(db, taskId, commit)) return;
+    const fresh = svc.get(taskId)?.task;
+    if (fresh) broadcastToAll({ type: "task:updated", projectId: fresh.projectId, task: fresh });
+  };
   const waitStall = createLandStall({ maxMs: opts?.landWaitCapMs ?? 3 * 60 * 60_000 });
   const handToPerson = landHandToPerson(svc, broadcastToAll);
   const autoLander = createAutoLander({
@@ -242,6 +251,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
       const repo = await opts.integrationRepo(taskId);
       return repo ? branchHead(repo, task.deliveryBranch) : undefined;
     },
+    leftToPerson: (taskId, commit) => leftToPerson(taskId, commit),
     headMoved: (taskId) => {
       void capturaConsegna(taskId)
         .then(() => { const fresh = svc.get(taskId)?.task; if (fresh) broadcastToAll({ type: "task:updated", projectId: fresh.projectId, task: fresh }); })
@@ -421,7 +431,10 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     void runScheduledPass(t, card)
       .then((outcome) => {
         // The reviewer handed this delivery to a person: the card says so (`waitOnPerson`) for as long as it holds this commit.
-        if (outcome === "person" && card.deliveryCommit) db.run("UPDATE tasks SET ai_review_person_commit = ? WHERE id = ?", [card.deliveryCommit, t.id]);
+        if (outcome === "person" && card.deliveryCommit) {
+          db.run("UPDATE tasks SET ai_review_person_commit = ? WHERE id = ?", [card.deliveryCommit, t.id]);
+          leftToPerson(t.id, card.deliveryCommit);
+        }
         if (outcome !== "unmeasured") { unmeasuredPasses.delete(t.id); return; }
         const count = tries && tries.commit === (card.deliveryCommit ?? "") ? tries.count + 1 : 1;
         unmeasuredPasses.set(t.id, { commit: card.deliveryCommit ?? "", count });
@@ -646,7 +659,12 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
       // clearing row is what lets the automatic land's verdict say yes, for a card with the label or without.
       const reviewOn = scheduledMinutes(t.projectId) > 0;
       if (t.checksState === "pass") startScheduledPass(t);
-      if (!(reviewOn || sightDelegatedNow(svc, t.projectId, t.id) ? t.checksState === "pass" : t.labels.some((l) => l.label === "invisibile") && t.checksState === "pass")) continue;
+      if (!(reviewOn || sightDelegatedNow(svc, t.projectId, t.id) ? t.checksState === "pass" : t.labels.some((l) => l.label === "invisibile") && t.checksState === "pass")) {
+        // Judged fit by the reviewer, yet not a delivery that lands alone: a person's turn.
+        // The row's bar only: reading the whole card here would load every thread of the column.
+        if (t.checksState === "pass" && t.deliveryCommit && reviewerCleared(t.id, t.deliveryCommit)) leftToPerson(t.id, t.deliveryCommit);
+        continue;
+      }
       asked += 1;
       await autoLander.tryLand(t.projectId, t.id, { quiet: true });
     }

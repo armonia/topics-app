@@ -120,7 +120,7 @@ function tasksColumnChain(): Column[] {
         cols.push(...parseColumnList(added[1]!, file));
         continue;
       }
-      // A rebuilt column (20261223180000): added aside, the old one dropped, then renamed.
+      // A rebuilt column (20261224040000): added aside, the old one dropped, then renamed.
       const renamed = stmt.match(/ALTER TABLE\s+tasks\s+RENAME COLUMN\s+(\w+)\s+TO\s+(\w+)/i);
       if (renamed) {
         const [, from, to] = renamed as unknown as [string, string, string];
