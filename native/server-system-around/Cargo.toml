@@ -1,0 +1,12 @@
+[package]
+name = "topics-server-system-around"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT"
+description = "Licence, what leaves the machine, secrets, integrations and housekeeping of the Topics server."
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+topics-server-core = { path = "../server-core" }
