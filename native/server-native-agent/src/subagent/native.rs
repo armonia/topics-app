@@ -357,11 +357,20 @@ impl NativeSubagents {
                 topic.insert(key.into(), value);
             }
         };
-        put("autonomyLevel", parent.filter(|p| flag(p, "autonomyLevel")).and_then(|p| p.get("autonomyLevel").cloned()));
         put("worktreeId", s.worktree_id.as_deref().filter(|w| !w.is_empty()).map(|w| json!(w)));
         // The child stands where the parent stands.
         put("projectPath", s.project_path.as_deref().filter(|p| !p.is_empty()).map(|p| json!(p)));
         put("standalone", parent.filter(|p| flag(p, "standalone")).map(|_| json!(true)));
+        // A child never outranks its creator: it is pinned to the parent's policy when that is tighter than its own default.
+        if let Some(parent) = parent {
+            match self.host().child_policy(parent, s.project_path.as_deref().filter(|p| !p.is_empty())) {
+                Some((pin, level)) => {
+                    put("permissionPolicy", pin.map(|p| json!(p)));
+                    put("autonomyLevel", Some(json!(level)));
+                }
+                None => put("autonomyLevel", Some(parent).filter(|p| flag(p, "autonomyLevel")).and_then(|p| p.get("autonomyLevel").cloned())),
+            }
+        }
         self.host().save_topic(&topic, true)?;
         if s.migrate {
             self.store().move_to_engine(&s.id, &session_key, s.tools.as_deref(), s.model.as_deref());

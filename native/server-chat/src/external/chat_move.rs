@@ -8,6 +8,7 @@ use topics_server_core::rusqlite::{self, params, Connection, OptionalExtension};
 
 use super::shared_chat_move::ChatDestination;
 use super::util::truthy;
+use crate::checks::permission_policy::{effective_policies, widened_chats, PolicyRow};
 use crate::ports::{AdoptedChat, ChatMoveHost};
 
 /// Who asks. An agent is named by its own session key.
@@ -85,8 +86,17 @@ fn move_refusal(db: &Connection, host: &dyn ChatMoveHost, actor: &MoveActor, cha
     None
 }
 
-/// `now` is `new Date().toISOString()`.
-pub fn move_chat(db: &Connection, host: &dyn ChatMoveHost, actor: &MoveActor, topic_id: &str, to: &ChatDestination, now: &str) -> Result<Moved, MoveError> {
+/// Would moving `chat` from `before` to `after` hand it a looser policy than the one it has?
+fn move_widens(db: &Connection, chat: &Value, before: Option<&str>, after: Option<&str>) -> bool {
+    let row = |path: Option<&str>| {
+        let policy = chat.get("permissionPolicy").and_then(Value::as_str).map(str::to_string);
+        [PolicyRow { id: str_of(chat, "id").to_string(), policy, project_path: path.map(str::to_string) }]
+    };
+    !widened_chats(&effective_policies(db, &row(before)), &effective_policies(db, &row(after))).is_empty()
+}
+
+/// `now` is `new Date().toISOString()`. `may_widen`: a verified person asked.
+pub fn move_chat(db: &Connection, host: &dyn ChatMoveHost, actor: &MoveActor, topic_id: &str, to: &ChatDestination, may_widen: bool, now: &str) -> Result<Moved, MoveError> {
     let Some(chat) = host.topic_by_id(topic_id).or_else(|| host.topic_by_session_key(topic_id)) else {
         return Err(refuse(404, "chat_not_found", format!("chat {topic_id} not found")));
     };
@@ -135,6 +145,13 @@ pub fn move_chat(db: &Connection, host: &dyn ChatMoveHost, actor: &MoveActor, to
     let parent_key: Option<Option<String>> = want.map(|_| parent.as_ref().map(|p| str_of(p, "sessionKey").to_string()));
     let parent_changes = parent_key.as_ref().is_some_and(|k| *k != before_parent);
 
+    let new_path = to.project_path.clone();
+    let project_changes = new_path.as_ref().is_some_and(|p| *p != before_path);
+    // A new project can hand the chat a looser policy than the one it had: only a verified person may do that.
+    if project_changes && !may_widen && move_widens(db, &chat, before_path.as_deref(), new_path.clone().flatten().as_deref()) {
+        return Err(refuse(403, "person_only", "moving this chat would loosen its permissions: only a verified person can do that"));
+    }
+
     // Standing alone, the row goes: a turn at work or a result on its way would be lost with it.
     if let (true, Some(None), Some(row)) = (parent_changes, &parent_key, &row) {
         if row.state == "running" {
@@ -165,8 +182,6 @@ pub fn move_chat(db: &Connection, host: &dyn ChatMoveHost, actor: &MoveActor, to
         }
     }
 
-    let new_path = to.project_path.clone();
-    let project_changes = new_path.as_ref().is_some_and(|p| *p != before_path);
     let leaves_parent = parent_changes && matches!(parent_key, Some(None));
     // Only a child's chat: one that was nobody's child was archived on purpose.
     if leaves_parent && archived {

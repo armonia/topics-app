@@ -6,6 +6,7 @@ use serde_json::{json, Value};
 use topics_server_capacity::overflow::card_rules::{OverflowCard, RepoPlace};
 use topics_server_capacity::overflow::Overflow;
 use topics_server_capacity::ports as capacity;
+use topics_server_chat::checks::permission_policy::child_policy_pin;
 use topics_server_chat::checks::session_control_core::{create_detached_topic, DetachedTopicOptions};
 use topics_server_chat::external::client_chat::{any_live_client_chat, ChatFacts};
 use topics_server_chat::ports::{ClientHub, SessionControlHost};
@@ -77,6 +78,9 @@ impl SessionControlHost for Chats<'_> {
     }
     fn count_topics(&self) -> i64 {
         self.host.app.ctx.db.read_blocking(topic_rows::count_topics).unwrap_or(0)
+    }
+    fn child_policy_pin(&self, parent_policy: Option<&str>, parent_project: Option<&str>, child_project: Option<&str>) -> Option<&'static str> {
+        self.host.app.ctx.db.read_blocking(|db| Ok::<_, topics_server_core::rusqlite::Error>(child_policy_pin(db, parent_policy, parent_project, child_project))).ok().flatten()
     }
     fn live_topics(&self) -> Vec<Value> {
         Vec::new()

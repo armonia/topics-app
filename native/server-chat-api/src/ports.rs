@@ -156,6 +156,12 @@ pub trait IntakePort {
     fn is_machine_body(&self, body: &Value) -> bool;
     fn is_person_sender(&self, body: &Value) -> bool;
     fn plan_mode_for(&self, turn_flag: bool, autonomy: Option<&str>) -> bool;
+    /// The permission policy in force for this chat (`lib/permission-policy.ts`);
+    /// `None` on a database without policies, where the stored level decides.
+    fn effective_policy(&self, _topic: &serde_json::Value) -> Option<&'static str> {
+        None
+    }
+
     fn is_side_question_topic(&self, topic_id: &str) -> bool;
     fn readable_answers(&self, text: &str) -> String;
     fn last_user_text(&self, messages: &Value) -> String;
@@ -399,6 +405,12 @@ pub trait TopicsPorts: Send + Sync {
     // Who is asking and the coordinator.
     fn is_interface_request(&self, req: &crate::topics::Request) -> bool;
     fn is_verified_person(&self, req: &crate::topics::Request) -> bool;
+    /// The permission policy in force for this chat (`lib/permission-policy.ts`);
+    /// `None` on a database without policies, where the stored level decides.
+    fn effective_policy(&self, _topic: &serde_json::Value) -> Option<&'static str> {
+        None
+    }
+
     fn person_only_body(&self, what: &str) -> serde_json::Value;
     fn client_project_path_refused(&self, req: &crate::topics::Request, path: &str) -> bool;
     fn client_project_path_error(&self) -> &str;
@@ -614,6 +626,12 @@ pub trait StreamPorts: Send + Sync {
     fn short_error_detail(&self, error: &str) -> String;
     fn find_plan_awaiting_approval(&self, blocks: &[Value]) -> Option<Value>;
     fn permission_mode(&self, autonomy: Option<&str>) -> Value;
+    /// The permission policy in force for this chat (`lib/permission-policy.ts`);
+    /// `None` on a database without policies, where the stored level decides.
+    fn effective_policy(&self, _topic: &serde_json::Value) -> Option<&'static str> {
+        None
+    }
+
     fn should_ask_plan_approval(&self, reason: &str, permission_mode: &Value, plan: Option<&Value>) -> bool;
     fn plan_approval_schema(&self) -> Value;
     /// `{status, error?}`.
@@ -1110,7 +1128,8 @@ pub trait MovePorts: SessionStore {
     fn client_project_path_refusal(&self, headers: &HeaderMap, path: &str) -> Option<String>;
     fn canonical_project_path(&self, path: &str) -> String;
     /// `moveChat`: `{ok, status, error, code}` or `{ok: true, topic, undo, changed}`.
-    fn move_chat(&self, actor: &Value, topic_id: &str, to: &Value) -> Value;
+    /// `may_widen`: a verified person asked, so the move may loosen the chat's permissions.
+    fn move_chat(&self, actor: &Value, topic_id: &str, to: &Value, may_widen: bool) -> Value;
     fn has_move_grant(&self, session_key: &str) -> bool;
     fn set_move_grant(&self, session_key: &str, granted: bool, by: &str);
 }

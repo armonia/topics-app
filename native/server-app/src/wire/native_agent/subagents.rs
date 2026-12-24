@@ -17,6 +17,7 @@ use serde_json::{json, Value};
 use tokio::runtime::Handle;
 use topics_server_chat::api::{TurnEnded, TurnLedger};
 use topics_server_chat::checks::global_orchestrator_session::list_global_orchestrator_topic_ids;
+use topics_server_chat::checks::permission_policy;
 use topics_server_chat::external::chat_tools;
 use topics_server_chat_around::ports::TopicPorts;
 use topics_server_chat_around::utils::topics::{save_single_topic, topic_by_session_key};
@@ -192,6 +193,19 @@ impl NativeHost for Host {
             Value::Object(map) => Some(map),
             _ => None,
         }))
+    }
+
+    fn child_policy(&self, parent: &Topic, child_project: Option<&str>) -> Option<(Option<&'static str>, &'static str)> {
+        let text = |key: &str| parent.get(key).and_then(Value::as_str);
+        self.read(|c| {
+            Ok(permission_policy::has_policy_columns(c).then(|| {
+                let pin = permission_policy::child_policy_pin(c, text("permissionPolicy"), text("projectPath"), child_project);
+                let policy = pin.unwrap_or_else(|| permission_policy::effective_policy_for_topic(c, None, child_project));
+                (pin, permission_policy::legacy_autonomy_for_policy(policy))
+            }))
+        })
+        .ok()
+        .flatten()
     }
 
     fn save_topic(&self, topic: &Topic, created: bool) -> Result<(), HostError> {
