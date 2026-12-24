@@ -107,8 +107,11 @@ test.describe("Drafts of a card and of a worktree", () => {
         absPath = row.absPath;
         return row.status;
       }, { timeout: 20_000 }).toBe("ready");
-      writeFileSync(`${absPath}/count.txt`, "one\ntwo\nTHREE\nfour\n");
-      git(absPath, "commit", "-qam", "count up to four");
+      // Only the card's own: the same commit on both branches reads as work that is already elsewhere.
+      if (worktrees.length === 1) {
+        writeFileSync(`${absPath}/count.txt`, "one\ntwo\nTHREE\nfour\n");
+        git(absPath, "commit", "-qam", "count up to four");
+      }
       topics.push((await createTopic(request, name, { projectPath: repo, worktreeId: id })).id);
     }
     const task = await request.post(`${API}/boards/${board}/tasks`, {
@@ -332,6 +335,9 @@ test("the instructions of an agent's chat", async ({ page, request }) => {
     await expect(card.or(configure).first()).toBeVisible();
     if (!(await configure.isVisible())) await card.click();
     await configure.click();
+    // On a phone the sections and their content take turns.
+    const back = page.getByTestId("agent-configure-back");
+    if (await back.isVisible()) await back.click();
     await page.getByTestId("agent-configure-section").filter({ hasText: "Canali e chat" }).click();
     await page.getByTestId("channel-tree-chat").first().getByTestId("agent-chat-edit").click();
     await expect(field).toBeVisible();
