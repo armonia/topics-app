@@ -28,3 +28,4 @@ pub mod task_session_peek;
 pub mod task_similarity;
 pub mod task_slug;
 pub mod task_tool;
+pub mod work_measure;

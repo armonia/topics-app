@@ -116,7 +116,7 @@ async fn a_card_in_review_gets_the_attached_picture() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_chat_row_is_written_and_a_land_is_never_answered_as_queued() {
+async fn a_chat_row_is_written_and_a_land_goes_to_the_landing_desk() {
     let board = board("rows");
     tokio::task::spawn_blocking(move || {
         let row = json!({
@@ -130,7 +130,8 @@ async fn a_chat_row_is_written_and_a_land_is_never_answered_as_queued() {
 
         let gate = board.gate_land_action(&db, "p", "t", &json!(false));
         assert_eq!(gate["response"]["status"], 501);
-        assert_eq!(board.enqueue_land("p", "t", false, "me")["error"], "not wired: server-landing::enqueueLand");
+        // The desk takes the ticket; the queue then says the card is not there.
+        assert!(board.enqueue_land("p", "t", false, "me")["error"].is_null());
 
         let node = json!({ "id": "n", "name": "n", "kind": "node", "online": true, "slots": 3 });
         assert_eq!(board.machine_seats(&node, 0), 3);
@@ -162,4 +163,71 @@ async fn a_new_delivery_drops_the_old_claim_note() {
     })
     .await
     .unwrap();
+}
+
+/// `tests/unit/reconciler-shadow.test.ts`: on the real schema and the real task
+/// service: what it reads, what it records, and that it writes on no card.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_reconciler_reads_the_board_records_its_reason_and_writes_on_no_card() {
+    use std::sync::{Arc as Shared, Mutex};
+    use topics_server_tasks::reconciler::{Decision, Ledger, ReconcilerMode, ReconcilerPass, READ_TIMEOUT_MS};
+
+    use super::reconciler::{Deps, TopicsFacts};
+
+    let board = board("reconciler");
+    let app = board.app.clone();
+    let commit = "c".repeat(40);
+    let at = commit.clone();
+    app.ctx
+        .db
+        .write(move |db| {
+            db.execute_batch(&format!(
+                "INSERT INTO tasks (id, project_id, text, status, created_at, updated_at, delivery_commit, delivery_branch)
+                 VALUES ('r', 'p', 'a card', 'review', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', '{at}', 'topics/x');"
+            ))?;
+            Ledger(db).set_mode("p", ReconcilerMode::Shadow, 0)
+        })
+        .await
+        .unwrap();
+    let asked: Shared<Mutex<Vec<String>>> = Shared::default();
+    let commands = asked.clone();
+    let facts = TopicsFacts(Deps {
+        board,
+        review_required: Box::new(|_| Ok(false)),
+        turn_alive: Box::new(|_| Some(false)),
+        machine_block: Box::new(|| Some(None)),
+        quota_spent_until: Box::new(|| None),
+        land_pending: Box::new(|_| false),
+        repo_of: Box::new(|_, _| Some("/repo".into())),
+        branch_exists: Box::new(|_, _| Some(true)),
+        on_main: Box::new(|_, _| Some(false)),
+        run: Box::new(move |argv, _| {
+            commands.lock().unwrap().push(argv.join(" "));
+            match argv[0] {
+                "gh" => (1, String::new(), "timeout".into()),
+                _ => (0, "git@github.com:o/r.git\n".into(), String::new()),
+            }
+        }),
+    });
+    let pass = ReconcilerPass {
+        db: app.ctx.db.clone(),
+        facts: Shared::new(facts),
+        effects: None,
+        is_active: Box::new(|| true),
+        now: Box::new(|| 1_000_000),
+        log: Box::new(|line| panic!("{line}")),
+        read_timeout_ms: READ_TIMEOUT_MS,
+        running: Mutex::default(),
+    };
+    let rows = "SELECT group_concat(quote(status) || quote(updated_at) || quote(dispatch_state) || quote(stage)) FROM tasks";
+    let cards = || app.ctx.db.read_blocking(|db| db.query_row(rows, [], |r| r.get::<_, String>(0))).unwrap();
+    let before = cards();
+    tokio::task::spawn_blocking(move || pass.run()).await.unwrap();
+    assert_eq!(cards(), before);
+    let decision = app.ctx.db.read_blocking(|db| Ledger(db).card("r")).unwrap().unwrap().decision;
+    assert!(matches!(&decision, Decision::Wait { reason, .. } if reason == "cannot read GitHub: GitHub did not answer"), "{decision:?}");
+    assert_eq!(
+        *asked.lock().unwrap(),
+        ["git remote get-url origin", "gh pr list --head topics/x --state all --json state,mergeable,mergeStateStatus,headRefOid --limit 10"]
+    );
 }

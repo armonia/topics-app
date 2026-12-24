@@ -1,6 +1,6 @@
 //! `tasks-intake.ts`: where a new card is born, and its readable title.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{json, Value};
 
@@ -175,3 +175,78 @@ pub(crate) fn resolve_board_id(call: &Call, project_id: &str, text: &Value, desc
     }
 }
 
+
+/// Every board that has a folder on this host, with the directory name; empty
+/// when the host cannot list projects.
+fn boards_with_folder(call: &Call) -> Result<BTreeMap<String, String>, PortError> {
+    let mut boards = BTreeMap::new();
+    let dirs = call.project_dirs();
+    if dirs.is_empty() {
+        return Ok(boards);
+    }
+    let registered = call.ports.db().read_blocking(|db| {
+        let mut read = db.prepare("SELECT path FROM projects")?;
+        let rows = read.query_map([], |r| r.get::<_, Option<String>>(0))?;
+        rows.collect::<Result<Vec<_>, _>>()
+    });
+    let workspace = string(&call.ports.workspace_dir()?);
+    let catch_all = Some(workspace)
+        .filter(|w| !w.is_empty())
+        .map(|w| std::path::Path::new(&w).join("generale"))
+        .filter(|dir| dir.exists())
+        .map(|dir| dir.to_string_lossy().into_owned());
+    for raw in dirs.into_iter().chain(registered.unwrap_or_default().into_iter().flatten()).chain(catch_all) {
+        if !raw.starts_with('/') {
+            continue;
+        }
+        let path = without_slashes(&raw);
+        if !path.is_empty() {
+            boards.insert(call.project_id_for(path)?, path.rsplit('/').next().unwrap_or("").to_string());
+        }
+    }
+    Ok(boards)
+}
+
+/// A board with no folder that somebody configured on purpose (`*` holds the
+/// global settings).
+fn is_configured_board(call: &Call, board_id: &str) -> bool {
+    if board_id == "*" {
+        return false;
+    }
+    let id = board_id.to_string();
+    let found = call.ports.db().read_blocking(move |db| db.query_row("SELECT 1 FROM board_settings WHERE project_id = ?", [id], |_| Ok(())));
+    found.is_ok()
+}
+
+/// `targetBoard`: the board a caller NAMES as the destination of a card. A short
+/// project name resolves to the real id; a name that fits no project, or
+/// several, is refused, or the card would sit on a board that cannot dispatch.
+pub(crate) fn target_board(call: &Call, raw: &str) -> Result<String, PortError> {
+    let id = board_of_project_row(call, raw)?;
+    let unassigned = call.text("UNASSIGNED_PROJECT_ID")?;
+    if id == unassigned {
+        return Ok(id);
+    }
+    let boards = boards_with_folder(call)?;
+    if boards.is_empty() || boards.contains_key(&id) {
+        return Ok(id);
+    }
+    let wanted = id.to_lowercase();
+    let named: Vec<&str> = boards.iter().filter(|(_, name)| name.to_lowercase() == wanted).map(|(board, _)| board.as_str()).collect();
+    if let [only] = named[..] {
+        return Ok(only.to_string());
+    }
+    if named.is_empty() && is_configured_board(call, &id) {
+        return Ok(id);
+    }
+    let reason = if named.is_empty() { "does not match any project" } else { "names more than one project" };
+    let mut choices = if named.is_empty() { boards.keys().map(String::as_str).collect() } else { named };
+    choices.sort_unstable();
+    let auto = call.text("AUTO_PROJECT_ID")?;
+    Err(PortError {
+        name: "TaskServiceError".into(),
+        message: format!("board \"{id}\" {reason}. Use one of: {}, {auto}, {unassigned}", choices.join(", ")),
+        code: Some("invalid_input".into()),
+        status: None,
+    })
+}
