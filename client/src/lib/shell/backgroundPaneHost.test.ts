@@ -3,12 +3,13 @@ import { describe, expect, test } from 'bun:test';
 import { createBackgroundPaneHosts } from './backgroundPaneHost';
 import { nativeViewHolders, releaseNativeViewHolder, retainNativeView } from './nativeBrowserViews';
 
-function setup(max?: number) {
+function setup(max?: number, onCall?: (cmd: string) => void) {
   const calls: Array<[string, Record<string, unknown> | undefined]> = [];
   const sockets: Array<{ id: string; stopped: boolean; sent: string[]; runOp: (t: string, a: unknown) => Promise<unknown> }> = [];
   const hosts = createBackgroundPaneHosts({
     invoke: async (cmd, args) => {
       calls.push([cmd, args]);
+      onCall?.(cmd);
       return cmd === 'browser_eval_js' ? 'https://example.com/next' : { reused: false };
     },
     windowLabel: () => 'main',
@@ -66,5 +67,27 @@ describe('background pane host', () => {
     await hosts.host('task-e', '');
     expect(hosts.hosted()).toEqual(['task-e']);
     hosts.release('task-e');
+  });
+
+  test('a release while the page is being parked leaves no hold and no executor', async () => {
+    let releaseOn = '';
+    const ctx = setup(undefined, (cmd) => { if (cmd === releaseOn) ctx.hosts.release('task-f'); });
+    await ctx.hosts.host('task-f', '');
+    ctx.calls.length = 0;
+    releaseOn = 'browser_set_bounds';
+    // Asked again for a page it already hosts.
+    await ctx.hosts.host('task-f', '');
+    expect(ctx.calls.filter(([c, a]) => c === 'browser_background_hold' && a?.hold === true)).toEqual([]);
+    expect(ctx.sockets.length).toBe(1);
+    expect(ctx.hosts.hosted()).toEqual([]);
+  });
+
+  test('a pane that mounts while the page is being parked keeps its bounds', async () => {
+    const ctx = setup(undefined, (cmd) => { if (cmd === 'browser_open') retainNativeView('task-g'); });
+    await ctx.hosts.host('task-g', '');
+    expect(ctx.names()).toEqual(['browser_open']);
+    expect(ctx.sockets.length).toBe(0);
+    releaseNativeViewHolder('task-g');
+    ctx.hosts.release('task-g');
   });
 });
