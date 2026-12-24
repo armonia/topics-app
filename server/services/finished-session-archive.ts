@@ -18,11 +18,8 @@
  */
 import type { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
-import { existsSync } from "node:fs";
 import { deriveToolDetail } from "../../shared/tool-detail";
 import type { TopicVerdict } from "../close-state/service";
-import type { GitRunner } from "./own-commits";
-import { realDirtPaths } from "./worktree-junk";
 import type { GitRunner } from "./own-commits";
 import { realDirtPaths } from "./worktree-junk";
 
@@ -117,30 +114,6 @@ export function hasOpenTodos(db: Database, sessionKey: string): boolean {
   if (!todo) return false;
   const detail = deriveToolDetail(todo.name!, todo.args);
   return detail.type === "todo" && detail.items.some((i) => i.status !== "completed");
-}
-
-/**
- * The sessions, among the chats about to be archived, whose own checkout still
- * holds uncommitted work. A chat with no checkout of its own works in the shared
- * project folder, where a change cannot be told to be its own: not read.
- * A git that does not answer counts as unsaved.
- */
-export async function sessionsWithUnsavedWork(
-  db: Database,
-  verdicts: ReadonlyMap<string, ArchiveVerdict>,
-  git: GitRunner,
-): Promise<Set<string>> {
-  const rows = db.query(
-    "SELECT t.id AS topicId, t.session_key AS sessionKey, w.abs_path AS path FROM topics t JOIN worktrees w ON w.id = t.worktree_id WHERE t.archived = 0",
-  ).all() as Array<{ topicId: string; sessionKey: string; path: string }>;
-  const unsaved = new Set<string>();
-  for (const row of rows) {
-    // A folder that is gone holds nothing to lose.
-    if (!verdicts.get(row.topicId)?.archivable || !existsSync(row.path)) continue;
-    const status = await git(row.path, ["--no-optional-locks", "status", "--porcelain", "--untracked-files=normal"]).catch(() => null);
-    if (status?.code !== 0 || realDirtPaths(status.stdout).length > 0) unsaved.add(row.sessionKey);
-  }
-  return unsaved;
 }
 
 /**
