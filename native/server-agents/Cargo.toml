@@ -1,0 +1,29 @@
+[package]
+name = "topics-server-agents"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT"
+
+# The agent routes of the Topics server (part of slice S8 of the Rust port), on top of
+# `server-core`: the logic in the modules, the hook into the server in `src/slice.rs`.
+
+[dependencies]
+axum = { version = "0.8", default-features = false }
+regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+tokio = { version = "1", features = ["rt", "sync"] }
+topics-server-core = { path = "../server-core" }
+unicode-normalization = "0.1"
+url = "2"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "unwind"
+strip = true

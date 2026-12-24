@@ -1177,6 +1177,12 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bun run test:contract
 
+      # THE ACCESS GATE IN RUST (native/gate, RUSTSRV-04), on the truth table the unit test
+      # runs on the Bun gate. It skips itself when neither the crate nor the table changed.
+      - name: Access gate in Rust, on the truth table of the Bun gate
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        uses: ./.github/actions/test-gate-crate
+
       # Il prefisso di una migration non è una scelta libera di chi scrive il
       # file. Col contatore due card in parallelo se lo prendevano uguale senza
       # potersene accorgere: il numero si sceglie alla NASCITA e si verifica
@@ -3517,6 +3523,7 @@ jobs:
             desktop-tauri/src-tauri
             desktop-tauri/pty-bridge
             native
+            native/server-files
           key: ${{ matrix.os }}
 
       - name: Build native addon
@@ -3535,6 +3542,17 @@ jobs:
         # does not expand `${VAR:-default}`.
         shell: bash
         run: bun test --timeout ${TOPICS_TEST_TIMEOUT_MS:-30000} native/parity.test.ts server/lib/git-status.native.test.ts
+
+      # The files and git slice of the Rust port: built on the three systems, and
+      # held on Linux to what Bun answered (the contract record is taken there).
+      - name: Rust files and git
+        shell: bash
+        run: |
+          cargo test --release --manifest-path native/server-files/Cargo.toml
+          if [ "$RUNNER_OS" = Linux ]; then
+            cargo build --release --manifest-path native/server-files/Cargo.toml
+            bun test --timeout ${TOPICS_TEST_TIMEOUT_MS:-30000} ./native/server-files/parity.test.ts
+          fi
 
       - name: Install Bun x64 compile runtime
         if: runner.os == 'macOS'
