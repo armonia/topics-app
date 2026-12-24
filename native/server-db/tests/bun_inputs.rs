@@ -182,3 +182,41 @@ fn a_registry_name_that_is_not_utf8_is_left_alone() {
         .unwrap();
     assert_eq!(upgrade(&db), Ok(()));
 }
+
+/// Open difference: Bun links SQLite 3.54.1, the crate 3.50.2, and they write a
+/// REAL as text with a different precision. The migration keeps an entry of
+/// `tool_calls` that is a bare number through `json(value)`.
+#[test]
+#[ignore = "red: needs the SQLite of rusqlite (shared with native/gate) to match Bun's"]
+fn a_real_turned_into_text_by_a_migration_reads_as_in_bun() {
+    let (_folder, db) = before("reprice-5-5-history.sql");
+    db.execute_batch(
+        "INSERT INTO messages (id, session_key, role, content, timestamp, sort_order,
+           model, cost_cents, usage_prompt_tokens, usage_completion_tokens,
+           cache_read_tokens, tool_calls)
+         VALUES ('f', 'f', 'assistant', '', '2020', 1, 'claude-opus-5-5', 5, 10000, 0, 0,
+           '[{\"costCents\":5},0.30000000000000004]')",
+    )
+    .unwrap();
+    assert_eq!(upgrade(&db), Ok(()));
+    assert_eq!(
+        one(&db, "SELECT tool_calls FROM messages WHERE id = 'f'"),
+        text("[{\"costCents\":4},0.30000000000000004]")
+    );
+}
+
+/// Open difference, latent: no migration calls these yet, but one that does
+/// runs in Bun and stops the Rust server at boot.
+#[test]
+#[ignore = "red: the bundled SQLite is built without math functions and percentile"]
+fn a_migration_may_use_the_functions_bun_has() {
+    let folder = Folder::new();
+    std::fs::write(
+        folder.0.join("001-x.sql"),
+        "CREATE TABLE t AS SELECT floor(1.5) AS a, pow(2, 3) AS b, median(1) AS c;",
+    )
+    .unwrap();
+    let db = Connection::open(folder.0.join("db.sqlite")).unwrap();
+    let source = MigrationSource::Dir(folder.0.clone());
+    run_migrations(&db, &source, &Quiet).unwrap();
+}
