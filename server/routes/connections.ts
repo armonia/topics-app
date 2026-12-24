@@ -3,6 +3,7 @@
  * `POST /api/connections` add a row (commands only, never a secret).
  * `DELETE /api/connections/:id` remove a row.
  * `POST /api/connections/:id/renew` the «Rinnova» button: renew now.
+ * Those three are reserved to the person, like the answer below.
  * `GET /api/connection-requests` the pending requests to the person (CONN-05).
  * `POST /api/connection-requests/:id/(approve|refuse)` the person's answer:
  * reserved to the person, an agent gets 403 with any header.
@@ -97,6 +98,8 @@ export function createConnectionsRouter(ctx: AppContext, opts: ConnectionsRouter
       return json({ connections: loadConnections(opts.connectionsFile).map(publicRow) });
     }
     if (pathname === "/api/connections" && method === "POST") {
+      // Both commands are later run by the server: only the person writes them. Asked before the body is read.
+      if (!(await isVerifiedPerson(req, ctx.db))) return json(personOnlyBody("adding a connection"), 403);
       const row = newConnection(await req.json().catch(() => null));
       if (!row) return json({ ok: false, error: "expected name, checkCommand and renewCommand" }, 400);
       saveConnections([...loadConnections(opts.connectionsFile), row], opts.connectionsFile);
@@ -104,6 +107,10 @@ export function createConnectionsRouter(ctx: AppContext, opts: ConnectionsRouter
     }
     const m = pathname.match(/^\/api\/connections\/([^/]+)(\/renew)?$/);
     if (!m) return null;
+    // Renewing runs a command and removing drops a check: both are the person's.
+    if (method === (m[2] ? "POST" : "DELETE") && !(await isVerifiedPerson(req, ctx.db))) {
+      return json(personOnlyBody(m[2] ? "renewing a connection" : "removing a connection"), 403);
+    }
     const rows = loadConnections(opts.connectionsFile);
     const idx = rows.findIndex((r) => r.id === m[1]);
     if (idx < 0) return json({ ok: false, error: "not found" }, 404);
