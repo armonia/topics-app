@@ -23,6 +23,7 @@ import { createDeliveryMethods } from "./tasks/delivery";
 import { createWorktreeMethods } from "./tasks/worktree";
 import { createWorkClockMethods } from "./tasks/work-clock";
 import { createStatusMethods } from "./tasks/status";
+import { createDispatchSettingsMethods } from "./tasks/dispatch-settings";
 
 // The statuses and the thread's shape live in `shared/board.ts`, so the client
 // reads them from the same declaration instead of rewriting them. `export type
@@ -241,6 +242,7 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
     ...createWorktreeMethods(db, opts, shared),
     ...createWorkClockMethods(db, opts, shared),
     ...createStatusMethods(db, opts, shared),
+    ...createDispatchSettingsMethods(db, shared),
     create(input: CreateTaskInput): Task {
       const text = (input.text ?? "").trim();
       if (!text) throw new TaskServiceError("invalid_input", "task text is required");
