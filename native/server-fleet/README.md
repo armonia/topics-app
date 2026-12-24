@@ -34,17 +34,21 @@ there:
   database file) and `server-rs::restart`: a server retired while it runs keeps
   its database writable and does not restart. The fence and the boot wait cover
   the routes of this area only;
-- the agents of the overview (`services/machine-agents.ts` is not ported) and
-  this machine's worktree summary (no cleanup planner yet).
+- the agents of the overview (`services/machine-agents.ts` is not ported).
 
 The sweeps of `nodes` other than the offload rounds are not started: they need
 the chat, tasks and UI state ports.
 
 The node side (`wire/nodes`) creates the mirrored cards, writes the revocation
-notifications, lists the secret names and sweeps a cut run's processes. Still
-`not wired`: `dispatcher::on_enter_todo` (**a mirrored run stays queued in
-`todo`**), `worktrees::plan_worktree_gc`, `run_worktree_gc`, `worktrees_dir`
-and `prefs::settings::rules::validate` (private).
+notifications, lists the secret names, sweeps a cut run's processes and measures
+this machine's worktrees. Still not wired:
+
+- no `server_dispatcher::engine::Handle` is installed, so **a mirrored run is
+  accepted and stays queued in `todo`**;
+- the worktree list and the cleanup (`plan_worktree_gc`, `run_worktree_gc`): they
+  must know who is inside a folder, and nobody can be asked yet;
+- `prefs::settings::rules::validate` is private, so the worktree policy is not
+  written.
 
 ## Not ported
 
