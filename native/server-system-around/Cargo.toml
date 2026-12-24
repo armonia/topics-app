@@ -10,3 +10,15 @@ description = "Licence, what leaves the machine, secrets, integrations and house
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 topics-server-core = { path = "../server-core" }
+# housekeeping
+brotli = "8"
+flate2 = "1"
+libc = "0.2"
+notify = "8"
+regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
+sha1 = "0.10"
+tokio = { version = "1", features = ["rt", "sync", "time", "macros"] }
+topics-server-files = { path = "../server-files" }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
