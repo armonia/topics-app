@@ -1,0 +1,203 @@
+//! `TaskService` on this process's database, and the fan-out attempts.
+
+use serde_json::{json, Value};
+use topics_server_tasks::side::runs::attempts;
+use topics_server_tasks::{Actor, AddCommentArgs, CreateTaskInput, ListTasksInput, TaskError, TaskService, UpdateArgs};
+use topics_server_tasks_api::{Answer, PortError};
+
+use super::super::{arg, not_wired, Env};
+use super::text;
+
+type Done<T> = topics_server_tasks::Result<T>;
+
+/// A service error as the routes read it. A database failure keeps the name of
+/// Bun's, so that a broken CHECK still reads as the 400 it is.
+fn port_error(error: TaskError) -> PortError {
+    let name = if error.code == "database" { "SQLiteError" } else { "TaskServiceError" };
+    PortError { name: name.into(), message: error.message, code: Some(error.code), status: None }
+}
+
+/// An answer of the service as the JSON the routes read, `null` for `None`.
+/// A macro: this crate has no `serde` to name the bound of a function with.
+macro_rules! shaped {
+    ($value:expr) => {
+        serde_json::to_value($value).map_err(|e| TaskError::new("internal", e.to_string()))
+    };
+}
+
+/// The object a route passed, without its `null` keys (`undefined` and `null`
+/// read alike for every field but the ones named in `keep`).
+fn input(raw: &Value, keep: &[&str]) -> Value {
+    let mut out = raw.clone();
+    if let Some(map) = out.as_object_mut() {
+        map.retain(|k, v| !v.is_null() || keep.contains(&k.as_str()));
+    }
+    out
+}
+
+macro_rules! parsed {
+    ($t:ty, $value:expr) => {
+        match serde_json::from_value::<$t>($value) {
+            Ok(value) => value,
+            Err(e) => return Err(PortError::new(e.to_string())),
+        }
+    };
+}
+
+fn read(env: &Env, f: impl FnOnce(&TaskService) -> Done<Value>) -> Answer {
+    env.board().read(f).map_err(port_error)
+}
+
+fn write(env: &Env, f: impl FnOnce(&TaskService) -> Done<Value> + Send + 'static) -> Answer {
+    env.board().write(f).map_err(port_error)
+}
+
+/// A card that just became runnable: said, because no dispatcher will take it.
+fn queued(task: &Value) {
+    if task["status"] == json!("todo") {
+        let id = task["id"].as_str().unwrap_or("?");
+        eprintln!("[tasks] not wired: server-dispatcher::on_enter_todo (card {id} is in todo, nothing will launch it)");
+    }
+}
+
+fn announced(answer: Answer, moves_to_todo: bool) -> Answer {
+    if let (true, Ok(task)) = (moves_to_todo, &answer) {
+        queued(task);
+    }
+    answer
+}
+
+pub(super) fn call(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {
+    if let Some(method) = name.strip_prefix("attempts_") {
+        return attempt(env, method, args);
+    }
+    let method = name.strip_prefix("svc_")?;
+    Some(service(env, method, args))
+}
+
+fn attempt(env: &Env, method: &str, args: &[Value]) -> Option<Answer> {
+    let id = text(args, 0);
+    Some(match method {
+        "list" => read(env, |s| shaped!(attempts::list(s.db, &id)?)),
+        "get" => read(env, |s| shaped!(attempts::get(s.db, &id)?)),
+        "running_count" => read(env, |s| Ok(json!(attempts::running_count(s.db, &id)?))),
+        "select" => {
+            let attempt = text(args, 1);
+            write(env, move |s| shaped!(attempts::select(s.db, s.ports, &id, &attempt)?))
+        }
+        _ => return None,
+    })
+}
+
+fn service(env: &Env, method: &str, args: &[Value]) -> Answer {
+    let first = arg(args, 0).clone();
+    let id = text(args, 0);
+    // The fields of an `input` object.
+    let field = |key: &str| first[key].as_str().unwrap_or_default().to_string();
+    let project = || first["projectId"].as_str().map(String::from);
+    match method {
+        "get" => {
+            let project = arg(args, 1).as_str().filter(|p| !p.is_empty()).map(String::from);
+            read(env, |s| shaped!(s.get(&id, project.as_deref())?))
+        }
+        "list" => {
+            let query = parsed!(ListTasksInput, input(&first, &[]));
+            read(env, |s| shaped!(s.list(&query)?))
+        }
+        "count_done" => {
+            let query = parsed!(ListTasksInput, input(&first, &[]));
+            read(env, |s| Ok(json!(s.count_done(&query)?)))
+        }
+        "create" => {
+            // `machineId: null` is "this machine", not "the board's default".
+            let new = parsed!(CreateTaskInput, input(&first, &["machineId"]));
+            let answer = write(env, move |s| shaped!(s.create(&new)?));
+            announced(answer, true)
+        }
+        "update" => {
+            let change = parsed!(UpdateArgs, input(&first, &[]));
+            let to_todo = change.patch.status.as_deref() == Some("todo");
+            let answer = write(env, move |s| shaped!(s.update(&change)?));
+            announced(answer, to_todo)
+        }
+        "add_comment" => {
+            let comment = parsed!(AddCommentArgs, input(&first, &[]));
+            write(env, move |s| shaped!(s.add_comment(&comment)?))
+        }
+        "set_labels" => {
+            let (task, source, project) = (field("taskId"), field("source"), project());
+            let actor = if first["actor"] == json!("agent") { Actor::Agent } else { Actor::Human };
+            let labels: Vec<String> = first["labels"].as_array().into_iter().flatten().filter_map(|l| l.as_str().map(String::from)).collect();
+            write(env, move |s| shaped!(s.set_labels(&task, &labels, actor, &source, project.as_deref())?))
+        }
+        "bind_topic" => {
+            let (task, topic) = (field("taskId"), field("topicId"));
+            let (fresh, own) = (first["freshSession"] == json!(true), first["ownChat"] == json!(true));
+            write(env, move |s| shaped!(s.bind_topic(&task, &topic, fresh, own)?))
+        }
+        "task_id_of_topic" => read(env, |s| Ok(json!(s.task_id_of_topic(&id)?))),
+        "get_global_auto_dispatch" => read(env, |s| Ok(json!(s.get_global_auto_dispatch()?))),
+        "set_global_auto_dispatch" => {
+            let on = first == json!(true);
+            write(env, move |s| Ok(json!(s.set_global_auto_dispatch(on)?)))
+        }
+        "get_global_cap" => read(env, |s| s.get_global_cap()),
+        "set_global_cap" => write(env, move |s| s.set_global_cap(&first)),
+        "get_checks_mem_floor_gb" => read(env, |s| Ok(json!(s.get_checks_mem_floor_gb()?))),
+        "set_checks_mem_floor_gb" => {
+            let Some(gb) = first.as_f64() else { return Err(PortError::new("checksMemFloorGB must be a number")) };
+            write(env, move |s| Ok(json!(s.set_checks_mem_floor_gb(gb)?)))
+        }
+        "get_spend_caps" => read(env, |s| s.get_spend_caps()),
+        "agent_spend" => read(env, |s| s.agent_spend()),
+        "set_spend_caps" => write(env, move |s| s.set_spend_caps(&first)),
+        "get_board_settings" => read(env, |s| s.get_board_settings(&id)),
+        "update_board_settings" => {
+            let patch = arg(args, 1).clone();
+            write(env, move |s| s.update_board_settings(&id, &patch))
+        }
+        "defer_for_wait" => write(env, move |s| shaped!(s.defer_for_wait(&first)?)),
+        "record_checks" => write(env, move |s| shaped!(s.record_checks(&first)?)),
+        "restore" => {
+            let (task, project) = (field("taskId"), project());
+            write(env, move |s| shaped!(s.restore(&task, project.as_deref())?))
+        }
+        "release" => {
+            let requeue = first["requeue"] == json!(true);
+            let answer = write(env, move |s| shaped!(s.release(&first)?));
+            announced(answer, requeue)
+        }
+        "move_to_project" => {
+            let (task, to, project) = (field("taskId"), field("toProjectId"), project());
+            let answer = write(env, move |s| shaped!(s.move_to_project(&task, &to, project.as_deref())?));
+            announced(answer, true)
+        }
+        "assert_archivable" => {
+            let (task, project) = (field("taskId"), project());
+            let detaching = first["detachingOpenChildren"] == json!(true);
+            read(env, |s| s.assert_archivable(&task, project.as_deref(), detaching).map(|()| Value::Null))
+        }
+        "detach_open_children" => {
+            let (task, project) = (field("taskId"), project());
+            write(env, move |s| Ok(json!(s.detach_open_children(&task, project.as_deref())?)))
+        }
+        "archive" => {
+            let (task, project) = (field("taskId"), project());
+            let keep: Vec<String> = first["excludeDependentIds"].as_array().into_iter().flatten().filter_map(|i| i.as_str().map(String::from)).collect();
+            write(env, move |s| shaped!(s.archive(&task, project.as_deref(), &keep)?))
+        }
+        "bound_root_of" => read(env, |s| shaped!(s.bound_root_of(&id)?)),
+        "board_project_for_topic" => read(env, |s| Ok(json!(s.board_project_for_topic(&id)?))),
+        "set_url_probe_status" => {
+            let (task, at) = (field("taskId"), field("checkedAt"));
+            let status = first["status"].as_str().map(String::from).unwrap_or_else(|| first["status"].to_string());
+            write(env, move |s| shaped!(s.set_url_probe_status(&task, &status, &at)?))
+        }
+        // `tasks/land.ts` and `setDeliveryBranch` of `tasks/delivery.ts`:
+        // `TaskService` has no such method yet.
+        "review_decision" | "merge" | "set_delivery_branch" | "record_landing_state" | "begin_deploy" | "propose_deploy" | "finish_deploy" => {
+            Err(not_wired(&format!("server-tasks::TaskService::{method}")))
+        }
+        _ => Err(not_wired(&format!("server-tasks::TaskService::{method}"))),
+    }
+}
