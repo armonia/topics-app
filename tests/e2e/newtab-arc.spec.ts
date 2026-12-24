@@ -29,41 +29,17 @@ import {
   deleteAllTerminalSessions,
 } from "./helpers/api-fixtures";
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
+import { fixtureSnapshot, pastePicture, recordChat, TAB_DOCS, TAB_GUIDE } from "./helpers/newtab-field";
 import { hermetic } from "./fixtures/hermetic";
 
 // Hermetic boundary: this file starts from the globalSetup baseline, not from
 // whatever the previous specs left behind. See fixtures/hermetic.ts.
 hermetic(test);
 
-const TAB_GUIDE = { id: "browser:arc-tab-guide", url: "https://example.com/guide", title: "Example Guide" };
-const TAB_DOCS = { id: "browser:arc-tab-docs", url: "https://docs.arc.test/x", title: "Arc Docs" };
 /** New for every test: a tab that became something else releases its browser
  *  for good, and the same id seeded again would be swept as closed. */
 let EMPTY_CONTEXT = "";
 let EMPTY_INNER_ID = "";
-
-interface FixtureSnapshot {
-  sites: { host: string; url: string; title: string; favicon: string; visits: number; lastVisit: number }[];
-  pages: { url: string; title: string; favicon: string; at: number }[];
-}
-
-function fixtureSnapshot(): FixtureSnapshot {
-  const now = Date.now();
-  return {
-    sites: [
-      // Excluded from the top list by the tabs rule: its url is an open tab.
-      { host: "example.com", url: TAB_GUIDE.url, title: "Example Guide", favicon: "", visits: 9, lastVisit: now - 2000 },
-      { host: "example.net", url: "https://example.net/", title: "Example Net", favicon: "", visits: 5, lastVisit: now - 1000 },
-      { host: "other.test", url: "https://other.test/", title: "Other", favicon: "", visits: 1, lastVisit: now - 3_600_000 },
-    ],
-    pages: [
-      // The dedupe witness: the same url as an open tab, shown once, in tabs.
-      { url: TAB_GUIDE.url, title: "Example Guide", favicon: "", at: now - 1000 },
-      { url: "https://example.org/news", title: "Example News", favicon: "", at: now - 2000 },
-      { url: "https://unrelated.test/x", title: "Unrelated", favicon: "", at: now - 3000 },
-    ],
-  };
-}
 
 test.describe("newtab-arc", () => {
   let topicId = "";
@@ -159,25 +135,6 @@ test.describe("newtab-arc", () => {
   /** The tabs of the project window, in the order they are drawn. */
   const tabsOf = (page: Page) => page.getByTestId("project-window").locator('[data-testid^="pane-tab-"][data-pane-id]')
     .evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.paneId ?? ""));
-
-  /** A one-pixel picture, pasted in the field. */
-  const pastePicture = (input: Locator) => input.evaluate((el) => {
-      const png = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="), (c) => c.charCodeAt(0));
-      const data = new DataTransfer();
-      data.items.add(new File([png], "shot.png", { type: "image/png" }));
-      el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
-    });
-
-  /** Every message that leaves for a chat, answered so no provider is called. */
-  async function recordChat(page: Page): Promise<{ sent: string[] }> {
-    const out = { sent: [] as string[] };
-    await page.route("**/api/chat", async (route) => {
-      if (route.request().method() !== "POST") return route.fallback();
-      out.sent.push(route.request().postData() ?? "");
-      // Never answered: the turn stays in flight, as it does with an engine.
-    });
-    return out;
-  }
 
   test("NEWTAB-ARC-01: a fresh tab has the caret, no sheet, and room for a long text", async ({ page, browserProcessPageV2 }) => {
     test.info().annotations.push({ type: "spec", description: "NEWTAB-ARC-01" });
