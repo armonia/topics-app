@@ -3355,6 +3355,7 @@ const IT: Dict = {
   'weeklyBudget.strip.detail': 'I nuovi sottoagenti di questo progetto restano fermi finché non scegli.',
   'weeklyBudget.strip.passed': "Il prossimo turno entro un'ora passa, quelli dopo si fermano di nuovo.",
   'weeklyBudget.strip.failed': 'Server non raggiungibile. Riprova.',
+  'weeklyBudget.personOnly': "Serve la tua firma: scegli dall'app Topics sul Mac e conferma quando la chiede, o dal telefono con la passkey.",
   'weeklyBudget.continue': 'Prosegui questa volta',
   'weeklyBudget.raise': 'Alza a {pct}% fino a fine settimana',
   'weeklyBudget.leave': 'Lascia fermo',
