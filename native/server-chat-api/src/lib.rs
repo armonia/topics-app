@@ -13,3 +13,6 @@ pub mod intake;
 pub mod topics;
 
 pub mod stream;
+
+pub mod approvals;
+pub mod terminal;
