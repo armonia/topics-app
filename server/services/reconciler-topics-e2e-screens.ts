@@ -3,6 +3,7 @@
  * with `continue-on-error`, so its green mark hides failed tests: the reviewer
  * reads the Playwright summary of its log instead.
  */
+import { stripVTControlCharacters } from "node:util";
 import { githubPort, type GithubPort } from "./ci-evidence";
 
 export type ScreensReading =
@@ -13,7 +14,6 @@ export type ScreensReading =
   | { kind: "counted"; passed: number; failed: number; flaky: number; failures: string[] };
 
 const JOB = /^e2e screens( \(pull request\))?$/;
-const ANSI = /\u001b\[[0-9;]*m/g;
 const STAMP = /^\d{4}-\d{2}-\d{2}T[\d:.]+Z /;
 
 /** The Playwright `line` summaries of a job log, summed: the specs can run in more than one batch. */
@@ -22,7 +22,7 @@ export function parseScreensLog(log: string): Extract<ScreensReading, { kind: "n
   const failures = new Set<string>();
   let summaries = 0;
   for (const raw of log.split(/\r?\n/)) {
-    const line = raw.replace(ANSI, "").replace(STAMP, "");
+    const line = stripVTControlCharacters(raw).replace(STAMP, "");
     const count = /^\s{2}(\d+) (passed|failed|flaky)\b/.exec(line);
     if (count) { counts[count[2] as keyof typeof counts] += Number(count[1]); summaries += 1; continue; }
     const failure = /^\s+(?:\d+\) )?\[[^\]]+\] › (\S+?):\d+:\d+ › (.+?)\s*─*$/.exec(line);

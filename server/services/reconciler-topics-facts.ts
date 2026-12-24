@@ -225,7 +225,8 @@ export function createTopicsFacts(deps: TopicsFactsDeps): FactsPort {
         noCode,
         review: known(t.deliveryCommit && sameCommit(t.ownership?.reviewOkCommit, t.deliveryCommit)
           ? { state: "pass", commit: t.deliveryCommit }
-          : ownReview(t)),
+          // The AI's verdict does not stand in for a review somebody left to a person.
+          : owners.review === "person" ? { state: "none", commit: null } : ownReview(t)),
         land: known(deps.landPending(cardId) || (review && t.stage === "ci") ? "queued" : "idle"),
         landFailure: deps.landFailure?.(cardId) ?? null,
       };

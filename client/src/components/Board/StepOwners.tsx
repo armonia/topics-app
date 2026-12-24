@@ -162,7 +162,7 @@ function OwnersMenu({ turn, task, projectId, locale, onChanged, onError }: {
           <ChevronDown className="h-3 w-3 shrink-0" aria-hidden="true" />
         </span>
       </Button>
-      <Menu open={open} anchorRef={anchor} onClose={() => setOpen(false)} role="dialog" minWidth={320} maxWidth={360} align="right" unmanagedFocus testId="task-owners">
+      <Menu open={open} anchorRef={anchor} onClose={() => setOpen(false)} role="dialog" width="list" align="right" unmanagedFocus testId="task-owners">
         <div className="flex flex-col gap-2 px-2.5 py-2">
           <div className="flex text-compact leading-4 text-app-text"><TurnText turn={turn} locale={locale} /></div>
           <div className="flex flex-wrap gap-1.5">
