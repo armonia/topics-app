@@ -1,0 +1,20 @@
+/** The words of a channel's reading tab; loaded with the tab. */
+export default {
+  'channel.none': 'No channel to read',
+  'channel.noneWhy': 'Open a channel from the column, under its project. Which channels sit in a project is chosen in Agents, Channels.',
+  'channel.choose': 'Choose the channels',
+  'channel.quiet': 'Nobody has written here yet.',
+  'channel.failed': 'This channel cannot be read.',
+  'channel.retry': 'Try again',
+  'channel.today': 'Today',
+  'channel.yesterday': 'Yesterday',
+  'channel.newOne': '1 new',
+  'channel.new': '{n} new',
+  'channel.in': 'in {thread}',
+  'channel.answersFrom': 'Answers can be read from here on: before this there are only the messages received',
+  'channel.answering': '{who} is answering',
+  'channel.answeringSomeone': 'Answering',
+  'channel.readOnly': 'This is for reading. To answer, go to the channel.',
+  'channel.openIn': 'Open in {service}',
+  'channel.someone': 'Someone',
+};

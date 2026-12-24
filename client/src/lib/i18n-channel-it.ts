@@ -1,0 +1,20 @@
+/** The words of a channel's reading tab; loaded with the tab. */
+export default {
+  'channel.none': 'Nessun canale da leggere',
+  'channel.noneWhy': 'Apri un canale dalla colonna, sotto il suo progetto. Quali canali stanno in un progetto si sceglie in Agenti, Canali.',
+  'channel.choose': 'Scegli i canali',
+  'channel.quiet': 'Qui non ha ancora scritto nessuno.',
+  'channel.failed': 'Non riesco a leggere questo canale.',
+  'channel.retry': 'Riprova',
+  'channel.today': 'Oggi',
+  'channel.yesterday': 'Ieri',
+  'channel.newOne': '1 nuovo',
+  'channel.new': '{n} nuovi',
+  'channel.in': 'in {thread}',
+  'channel.answersFrom': 'Le risposte si leggono da qui in poi: prima ci sono solo i messaggi ricevuti',
+  'channel.answering': '{who} sta rispondendo',
+  'channel.answeringSomeone': 'Sta rispondendo',
+  'channel.readOnly': 'Qui si legge. Per rispondere vai nel canale.',
+  'channel.openIn': 'Apri in {service}',
+  'channel.someone': 'Qualcuno',
+};

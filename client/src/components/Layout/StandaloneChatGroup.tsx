@@ -1,3 +1,4 @@
+import { useChannelLabel } from '@/hooks/useChannelLabel';
 import { useState, useCallback, useMemo, useRef, useEffect, useLayoutEffect, lazy, Suspense, type RefObject } from 'react';
 import { useT } from '../../hooks/useT';
 import { Search } from 'lucide-react';
@@ -14,7 +15,7 @@ import { ChatPanel } from './ChatPanel';
 import { TopicColorDot } from '../Shared/TopicColorDot';
 import { LazyPane } from './LazyPane';
 import { lazyWarm } from '../../lib/lazyWarm';
-import { loadBoard, loadBrowser, loadAgents, loadSystem, loadAccountQuotas, loadFeatures, loadDashboard, loadMachineProcesses, loadProfile, loadTerminal } from '../../state/pane/panePreload';
+import { loadBoard, loadBrowser, loadAgents, loadChannel, loadSystem, loadAccountQuotas, loadFeatures, loadDashboard, loadMachineProcesses, loadProfile, loadTerminal } from '../../state/pane/panePreload';
 import { SidebarToggleButton } from '../Shared/SidebarToggleButton';
 import { AgentsPhoneBell, AgentsPhoneGlyph } from '../Sidebar/AgentsRow';
 import { DND_TYPES, STANDALONE_SCOPE, dragMatchesScope } from '../../lib/dndTypes';
@@ -93,6 +94,7 @@ const ProfilePane = lazyWarm(loadProfile, (m) => m.ProfilePane);
 const MachineProcessesPane = lazyWarm(loadMachineProcesses, (m) => m.MachineProcessesPane);
 const AccountQuotasPane = lazyWarm(loadAccountQuotas, (m) => m.AccountQuotasPane);
 const AgentsPane = lazyWarm(loadAgents, (m) => m.AgentsPane);
+const ChannelPane = lazyWarm(loadChannel, (m) => m.ChannelPane);
 const AUTOMATIONS_PLACE = { view: 'automations' } as const;
 const SystemPane = lazyWarm(loadSystem, (m) => m.SystemPane);
 const FeaturesPane = lazyWarm(loadFeatures, (m) => m.FeaturesPane);
@@ -476,6 +478,7 @@ export function StandaloneChatGroup({
   // nome in cima e quello nella colonna non possono divergere: sono la stessa
   // stringa passata per due strade.
   const surfaceInFront = panes.find((p) => p.id === activePaneId);
+  const channelLabel = useChannelLabel();
   // The Agents page carries its glyph and the bell in the phone's header (HUBBR-14).
   const agentsInFront = !!activePaneId && isUtilityPanelId(activePaneId) && ['agents', 'automations'].includes(parseUtilityPanelType(activePaneId) ?? '');
   // A browser pane's `title` is now the RAW page title, so the same rule the
@@ -483,7 +486,7 @@ export function StandaloneChatGroup({
   // blank on a page that declares no title.
   const titleSurface = (surfaceInFront?.type === 'browser'
     ? browserTabLabel({ title: surfaceInFront.title, titleSource: surfaceInFront.titleSource, url: surfaceInFront.url })
-    : surfaceInFront?.title) ?? '';
+    : surfaceInFront?.type === 'channel' && channelLabel ? channelLabel : surfaceInFront?.title) ?? '';
 
   // Build tab notification badge map from context. Project tabs inherit their
   // children's badges via the central rollup (getProjectBadgeCount); other
@@ -1045,6 +1048,7 @@ export function StandaloneChatGroup({
           {/* A tab saved when Automations was a page of its own. */}
           {utilityType === 'automations' && <AgentsPane start={AUTOMATIONS_PLACE} />}
           {utilityType === 'agents' && <AgentsPane />}
+          {utilityType === 'channel' && <ChannelPane />}
           {utilityType === 'system-page' && <SystemPane />}
           {utilityType === 'features' && <FeaturesPane />}
         </LazyPane>

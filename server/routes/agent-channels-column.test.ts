@@ -1,0 +1,68 @@
+/**
+ * The channels under the projects the asker sees, and the reading of one.
+ *
+ * @covers CHANNEL-ROW-01
+ * @covers CHANNEL-ROW-02
+ */
+import { Database } from "bun:sqlite";
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { ChannelHealth } from "../services/channel-feed";
+import { createAgentChannelsRouter } from "./agent-channels";
+
+let dir: string;
+let path: string;
+let health: ChannelHealth | null;
+let projects: Array<{ path: string; channelChats: string[]; orgId?: string | null }>;
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "channel-column-"));
+  path = join(dir, "c.sqlite");
+  health = { ok: true, text: "ok" };
+  projects = [{ path: "/w/site", channelChats: ["7", "9"] }, { path: "/w/none", channelChats: [] }];
+  const db = new Database(path);
+  db.run("CREATE TABLE turns (id INTEGER PRIMARY KEY, channel TEXT, chat TEXT, thread TEXT, chat_type TEXT, text TEXT, status TEXT, created INTEGER, meta TEXT)");
+  db.run(`INSERT INTO turns VALUES (1, 'discord', '7', '', 'group', 'ciao', 'pending', 5000, '{"chat_title":"#lancio","sender_name":"Marta","agent":"ada"}')`);
+  db.close();
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+async function get(route: string) {
+  const ctx = {
+    json: (body: unknown, status = 200) => new Response(JSON.stringify(body), { status }),
+    db: new Database(":memory:"), requestIdentity: () => null, projectStore: { list: () => projects },
+  };
+  const router = createAgentChannelsRouter(ctx as never, () => path, { health: async () => health, agentName: (id) => id.toUpperCase() });
+  const url = new URL(`http://x/api/agent-channels/${route}`);
+  const res = (await router(new Request(url), url, url.pathname, "GET"))!;
+  return { status: res.status, body: await res.json() };
+}
+
+test("a row per linked channel, with who is answering; one nobody wrote in is there too", async () => {
+  const { body } = await get("column");
+  expect(body.rows).toEqual([
+    { projectPath: "/w/site", chat: "7", service: "discord", name: "#lancio", last: 5000, state: "working", arrivals: [5000], down: false, why: null },
+    { projectPath: "/w/site", chat: "9", service: "", name: null, last: 0, state: null, arrivals: [], down: false, why: null },
+  ]);
+});
+
+test("no channel under any project: nothing, and the service is not even asked", async () => {
+  projects = [{ path: "/w/none", channelChats: [] }];
+  health = null;
+  expect((await get("column")).body).toEqual({ rows: [] });
+});
+
+test("the service down, or its file gone: the rows stay and say so", async () => {
+  health = { ok: false, text: "⚠ Discord scollegato da 2 ore" };
+  expect((await get("column")).body.rows[0]).toMatchObject({ chat: "7", down: true, why: "Discord scollegato da 2 ore", state: null });
+  path = join(dir, "gone.sqlite"); health = null;
+  expect((await get("column")).body.rows.map((r: { down: boolean; why: string | null }) => [r.down, r.why])).toEqual([[true, null], [true, null]]);
+});
+
+test("the reading says who is answering by name", async () => {
+  const { body } = await get("conversation?chat=7");
+  expect(body.answering).toBe("ADA");
+  expect(body.lines.map((l: { who: string; text: string }) => [l.who, l.text])).toEqual([["Marta", "ciao"]]);
+});

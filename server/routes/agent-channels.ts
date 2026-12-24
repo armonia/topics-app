@@ -13,9 +13,14 @@
 import { Database } from "bun:sqlite";
 import { existsSync } from "fs";
 import { readAgentActivity, readAgentTurns, readChannelMessages, type AgentActivityRow, type AgentTurn } from "../services/agent-activity";
+import { osservatoreDaDispositivo, vedeProgetto, visibilitaDi } from "../lib/project-visibility";
+import { readAgents, registryHome } from "../agents/registry";
+import { channelIsDown, readChannelConversation, readChannelFacts, type ChannelHealth } from "../services/channel-feed";
+import { readChannelHealth } from "../services/channel-health";
 import { readChannelPlacesById } from "../services/channel-place";
 import { channelsDbPath } from "../services/channels-db-path";
 import { botFetch, queryStaleThreads } from "../services/stale-threads";
+import type { ChannelColumn, ChannelColumnRow } from "../../shared/channel-column";
 import type { AppContext, RouteHandler } from "../types";
 
 export { channelsDbPath };
@@ -107,11 +112,57 @@ export function readCardThreads(path: string, cardId: string): OpenedThread[] {
   }
 }
 
-export function createAgentChannelsRouter(ctx: Pick<AppContext, "json">, path: () => string = () => channelsDbPath()): RouteHandler {
+type ChannelsContext = Pick<AppContext, "json"> & Partial<Pick<AppContext, "db" | "projectStore" | "requestIdentity">>;
+interface ChannelsSources { health: () => Promise<ChannelHealth | null>; agentName: (id: string) => string }
+
+export function createAgentChannelsRouter(ctx: ChannelsContext, path: () => string = () => channelsDbPath(), sources: ChannelsSources = {
+  health: () => readChannelHealth(registryHome()),
+  agentName: (id) => readAgents(registryHome()).find((agent) => agent.id === id)?.name ?? id,
+}): RouteHandler {
   let cache: { at: number; titles: Record<string, string> } | null = null;
   let activityCache: { at: number; rows: AgentActivityRow[]; turns: AgentTurn[] } | null = null;
   let placesCache: { at: number; places: ReturnType<typeof readChannelPlacesById> } | null = null;
+  const titlesNow = () => (cache && Date.now() - cache.at <= CACHE_MS ? cache : (cache = { at: Date.now(), titles: readChannelTitles(path()) })).titles;
+  const placesNow = () => (placesCache && Date.now() - placesCache.at <= CACHE_MS ? placesCache : (placesCache = { at: Date.now(), places: readChannelPlacesById(path()) })).places;
+  /** The linked channels, each marked with whether the asker may see its project. */
+  const linked = (req: Request): { projectPath: string; chat: string; seen: boolean }[] => {
+    const asker = osservatoreDaDispositivo(ctx.db as never, ctx.requestIdentity?.(req)?.deviceId ?? null);
+    return (ctx.projectStore?.list() ?? []).filter((project) => !project.archived).flatMap((project) => (project.channelChats ?? []).map((chat) => ({ projectPath: project.path, chat, seen: vedeProgetto(asker, visibilitaDi(project)) })));
+  };
   return async function agentChannelsRouter(_req, _url, pathname, method) {
+    // `GET /api/agent-channels/column`: the channels under the projects the asker sees. A channel the service says
+    // nothing of keeps its row: it is down, not gone.
+    if (pathname === "/api/agent-channels/column" && method === "GET") {
+      const mine = linked(_req).filter((link) => link.seen);
+      if (mine.length === 0) return ctx.json({ rows: [] } satisfies ChannelColumn);
+      const facts = readChannelFacts(path(), mine.map((link) => link.chat));
+      const health = await sources.health();
+      const titles = titlesNow();
+      const rows = mine.map(({ projectPath, chat }): ChannelColumnRow => {
+        const fact = facts?.get(chat);
+        const service = fact?.service ?? "";
+        const down = facts === null || channelIsDown(service, health);
+        return {
+          projectPath, chat, service, name: titles[chat] ?? null, last: fact?.last ?? 0, state: down ? null : fact?.state ?? null, arrivals: fact?.arrivals ?? [],
+          down, why: down && health && !health.ok ? health.text.replace(/^[^\p{L}\p{N}]+/u, "") : null,
+        };
+      });
+      return ctx.json({ rows } satisfies ChannelColumn);
+    }
+    // `GET /api/agent-channels/conversation?chat=<id>`: both sides of one channel. One that sits only under projects
+    // the asker cannot see does not exist for them.
+    if (pathname === "/api/agent-channels/conversation" && method === "GET") {
+      const chat = _url.searchParams.get("chat") ?? "";
+      const links = linked(_req).filter((link) => link.chat === chat);
+      if (links.length > 0 && !links.some((link) => link.seen)) return ctx.json({ error: "unknown channel" }, 404);
+      const talk = readChannelConversation(path(), chat);
+      const places = placesNow();
+      return ctx.json({
+        ...talk,
+        answering: talk.answering === null ? null : talk.answering && sources.agentName(talk.answering),
+        lines: talk.lines.map((line) => (line.thread ? { ...line, thread: places[`${chat}:${line.thread}`]?.thread ?? line.thread } : line)),
+      });
+    }
     // `GET /api/agent-channels/card/<id>`: the Discord threads opened for that card, with their links.
     const card = /^\/api\/agent-channels\/card\/([\w-]+)$/.exec(pathname);
     if (card && method === "GET") return ctx.json({ threads: readCardThreads(path(), card[1]) });
@@ -136,8 +187,7 @@ export function createAgentChannelsRouter(ctx: Pick<AppContext, "json">, path: (
     // `GET /api/agent-channels/places`: the server/channel/thread each chat lives in — the Agents
     // channel tree (Configure › Canali e chat) groups chats under their Discord server with it.
     if (pathname === "/api/agent-channels/places" && method === "GET") {
-      if (!placesCache || Date.now() - placesCache.at > CACHE_MS) placesCache = { at: Date.now(), places: readChannelPlacesById(path()) };
-      return ctx.json({ places: placesCache.places });
+      return ctx.json({ places: placesNow() });
     }
     // `GET /api/agent-channels/activity`: what each agent handled in the last 7 days, per channel.
     if (pathname === "/api/agent-channels/activity" && method === "GET") {
@@ -145,7 +195,6 @@ export function createAgentChannelsRouter(ctx: Pick<AppContext, "json">, path: (
       return ctx.json({ days: 7, rows: activityCache.rows, turns: activityCache.turns });
     }
     if (pathname !== "/api/agent-channels" || method !== "GET") return null;
-    if (!cache || Date.now() - cache.at > CACHE_MS) cache = { at: Date.now(), titles: readChannelTitles(path()) };
-    return ctx.json({ titles: cache.titles });
+    return ctx.json({ titles: titlesNow() });
   };
 }

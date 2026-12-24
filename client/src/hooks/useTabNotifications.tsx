@@ -1,3 +1,5 @@
+import { channelName, channelsWithNews } from '../lib/channelColumn';
+import { useProjectChannels } from '../state/channelColumn';
 import { Suspense, createContext, lazy, useContext, useCallback, useMemo, useEffect, useState, type ReactNode } from 'react';
 import { attentionOf, useAttentionRows, useAttentionStore } from '../state/attention';
 import { boardLitCards, describeProjectAttention, projectAttention, projectAttentionChildren } from '../state/attentionRollups';
@@ -97,18 +99,22 @@ export function TabNotificationProvider({ children }: { children: ReactNode }) {
     return 0;
   }, [attention]);
 
+  const channels = useProjectChannels();
   // Project tab badge = its lit children, computed centrally (no per-window
   // report-up). Children belong to a project via topic.projectPath or
   // terminal cwd: the same walk the sidebar's project row does.
   const getProjectBadgeCount = useCallback(
-    (projectPath: string): number => projectAttention(attention, projectPath, topics, terminalSessions).count,
-    [attention, topics, terminalSessions],
+    (projectPath: string): number => projectAttention(attention, projectPath, topics, terminalSessions).count + channelsWithNews(channels.get(projectPath) ?? []).length,
+    [attention, topics, terminalSessions, channels],
   );
 
   const describeProjectBadge = useCallback((projectPath: string): string => describeProjectAttention(
-    projectAttentionChildren(attention, projectPath, topics, terminalSessions),
+    [
+      ...projectAttentionChildren(attention, projectPath, topics, terminalSessions),
+      ...channelsWithNews(channels.get(projectPath) ?? []).map((channel) => ({ name: channelName(channel.name ?? '') || tr('channelRow.unnamed') })),
+    ],
     { lookAt: (n) => tr('attention.project.lookAt', { n }), more: (n) => tr('attention.project.more', { n }) },
-  ), [attention, topics, terminalSessions, tr]);
+  ), [attention, topics, terminalSessions, channels, tr]);
 
   // THE BOARD'S WORK, in the same call. The tray is the only surface left when
   // the window is hidden, and it used to list only the chats waiting for a reply:

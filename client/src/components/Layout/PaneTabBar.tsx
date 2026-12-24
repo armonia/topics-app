@@ -1,3 +1,4 @@
+import { useChannelLabel } from '@/hooks/useChannelLabel';
 import { Fragment, useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo, useSyncExternalStore } from 'react';
 import { MessageSquare, FolderTree, Globe, Terminal, GitBranch, Activity, BookOpen, Cpu, FileCode, BarChart3, Kanban, Workflow, UserRound, Gauge, Blocks } from 'lucide-react';
 import { usePanePendingStatus } from '../../contexts/PendingActionContext';
@@ -589,9 +590,11 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
   // `PANE_CONFIG`), e una chat senza nome è «New Chat», non il suo id. La regola
   // la applica anche il render, più sotto: qui serve perché l'anteprima del
   // trascinamento deve dire la STESSA parola che sta scritta sulla tab.
+  const channelLabel = useChannelLabel();
   const etichettaTab = useCallback((pane: Pane | undefined, paneId: string): string => {
     if (!pane) return paneId;
     const config = getPaneConfig(pane.type);
+    if (pane.type === 'channel' && channelLabel) return channelLabel;
     // A BROWSER TAB WRITES THE PAGE TITLE, whether it is the active one or not.
     // The address is not on the label any more: it is on the hover card and in
     // the sheet the tab opens under itself (`TabSheet`), so the tab
@@ -611,7 +614,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
     }
     return (isUtilityPanelId(pane.id) ? config.label : pane.title)
       || (pane.type === 'chat' ? 'New Chat' : config.label);
-  }, [tr]);
+  }, [tr, channelLabel]);
 
   const handleTabDragStart = useCallback((paneId: string) => (e: React.DragEvent) => {
     if (!onReorderPanes) return;
