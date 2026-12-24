@@ -292,6 +292,160 @@ pub trait McpChildEnv: Send + Sync {
 
 // ---- session (provider, detached turns) ------------------------------------
 
+/// What the broker is asked to start (`SpawnOpts` of `ai-bridge-client.ts`).
+#[derive(Debug, Clone, Default)]
+pub struct SpawnRequest {
+    pub cli_path: String,
+    pub args: Vec<String>,
+    pub cwd: String,
+    pub env: std::collections::BTreeMap<String, String>,
+    pub pool: Option<HostPool>,
+}
+
+/// How turn hosts are shared.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HostPool {
+    pub key: String,
+    pub max: f64,
+    pub lifetime: f64,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum SpawnError {
+    /// `BridgeSpawnRefused`: the broker is up and will not start it.
+    Refused(String),
+    /// The broker itself is out of reach.
+    Broker(String),
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Attached {
+    pub alive: bool,
+    pub missing: bool,
+    pub exit_code: Option<i64>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct BrokerSession {
+    pub id: String,
+    pub alive: bool,
+    pub end_offset: u64,
+    pub created_at: Option<i64>,
+}
+
+/// The frames of one session, as the broker hands them over. Called in the
+/// order they arrive; an implementation must not call back while holding a
+/// lock the caller of `write` or `kill` needs.
+pub trait BrokerSink: Send + Sync {
+    fn on_data(&self, chunk: &[u8], offset: u64);
+    fn on_stderr(&self, chunk: &[u8]);
+    fn on_exit(&self, code: Option<i64>, end_offset: Option<u64>);
+}
+
+/// The server's AI broker client (`lib/ai-bridge-client.ts`).
+#[async_trait::async_trait]
+pub trait Broker: Send + Sync {
+    async fn ensure_connected(&self) -> Result<(), String>;
+    fn register_handlers(&self, id: &str, sink: std::sync::Arc<dyn BrokerSink>);
+    fn unregister(&self, id: &str);
+    /// The pid; `None` when the broker acked without a process.
+    async fn spawn(&self, id: &str, request: SpawnRequest) -> Result<Option<u32>, SpawnError>;
+    fn write(&self, id: &str, line: &str) -> Result<(), String>;
+    fn kill(&self, id: &str);
+    fn detach(&self, id: &str);
+    /// `attachWhole`: replays the store from `offset` into the sink, then follows.
+    async fn attach_whole(&self, id: &str, offset: u64, tries: Option<u32>) -> Result<Attached, String>;
+    async fn has_live_session(&self, id: &str) -> Result<bool, String>;
+    async fn list(&self) -> Result<Vec<BrokerSession>, String>;
+    /// The answer removes the hook.
+    fn on_reconnect(&self, hook: Box<dyn Fn() + Send + Sync>) -> Box<dyn FnOnce() + Send>;
+}
+
+/// One turn's steering target (`openSteerTarget` of `lib/turn-steer.ts`).
+pub trait SteerTarget: Send + Sync {
+    /// What waits and what comes later goes to `forward`.
+    fn forward_to(&self, forward: Box<dyn Fn(serde_json::Value) + Send + Sync>);
+    fn close(&self, stopped_by_person: bool, journal_lost: bool);
+}
+
+/// The registry's part in one turn: who owns the workspace decides the MCP
+/// filter and the compaction ceiling.
+pub struct AgentTurnProfile {
+    /// `compactAtTokensFor`; `None` on a continuation and for the coordinator.
+    pub compact_at_tokens: Option<f64>,
+    /// `turnToolSpecsFor(workspace, agents, settings, status, specs)`, composed at every round.
+    #[allow(clippy::type_complexity)]
+    pub filter: std::sync::Arc<dyn Fn(&serde_json::Value, Vec<crate::api::ToolSpec>) -> Vec<crate::api::ToolSpec> + Send + Sync>,
+}
+
+/// A sub-agent's profile (`lib/subagent-tool-policy.ts`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SubagentPolicy {
+    pub allowed: Option<Vec<String>>,
+    pub no_delegation: bool,
+}
+
+/// What the provider calls in files outside this crate. Each method names the
+/// TypeScript function it stands for.
+pub trait SessionHost: Send + Sync {
+    // lib/topics-agent-prompt.ts, lib/delegation-policy.ts, services/app-settings.ts, lib/native-parity.ts
+    /// `CLAUDE_NEWEST.sonnet`, the model a turn found again is priced with when nobody knows it.
+    fn newest_sonnet(&self) -> String;
+    fn language_directive(&self) -> String;
+    fn language_reminder(&self) -> String;
+    fn delegation_policy(&self) -> String;
+    /// `createDelegationTracker(undefined, from).state()`.
+    fn delegation_state(&self, from: Option<&serde_json::Value>) -> serde_json::Value;
+    fn resolve_claude_effort(&self, topic_effort: Option<&str>) -> Option<String>;
+    fn resolve_claude_model(&self) -> Option<String>;
+    /// `clampMaxTokens(resolveClaudeMaxTokens())`.
+    fn turn_max_tokens(&self) -> u64;
+    /// `nativeModelId` of `shared/task-coding-models.ts`.
+    fn native_model_id(&self, model: &str) -> String;
+    // lib/agent-workspace.ts, production-isolation.ts, host-guards.ts, permissions.ts
+    /// `getTopicWorkspaceForSession`.
+    fn topic_workspace(&self, session_key: &str) -> Option<String>;
+    /// `sessionWorkspace(bound, sessionKey, PRODUCTION_CHECKOUT_ROOT)`.
+    fn session_workspace(&self, bound: Option<&str>, session_key: &str) -> Option<String>;
+    /// `ensureIsolatedWorkspace`; `Err` is the message of what it threw.
+    fn ensure_isolated_workspace(&self, bound: Option<&str>, session_key: &str) -> Result<(), String>;
+    /// `hostGuards()` as the spec carries it.
+    fn host_guards(&self) -> serde_json::Value;
+    /// `levelFor`.
+    fn level_for(&self, raw: Option<&str>) -> String;
+    // services/global-orchestrator-session.ts, lib/session-token.ts
+    fn is_global_orchestrator_session(&self, session_key: &str) -> Result<bool, String>;
+    fn is_eligible_global_orchestrator_session(&self, session_key: &str) -> Result<bool, String>;
+    fn issue_session_token_file(&self, topics_home: &str, session_key: &str) -> Result<(), String>;
+    // agents/*, lib/agent-*-settings.ts, lib/subagent-tool-policy.ts
+    fn agent_turn(&self, workspace: Option<&str>, fleet_allowed: bool, global_orchestrator: bool, continuation: bool) -> AgentTurnProfile;
+    fn subagent_policy(&self, session_key: &str) -> Option<SubagentPolicy>;
+    fn tool_allowed_by_policy(&self, policy: &SubagentPolicy, name: &str) -> bool;
+    // provider-hold, registries, pricing, turn-steer, stray answers, boot
+    /// `providerHold()` as JSON, `null` when none.
+    fn provider_hold(&self) -> serde_json::Value;
+    fn open_steer_target(&self, session_key: &str) -> std::sync::Arc<dyn SteerTarget>;
+    fn steer_taken(&self, session_key: &str, items: &serde_json::Value);
+    fn steer_left_by_host(&self, session_key: &str, items: &serde_json::Value, stopped_by_person: bool);
+    fn record_turn_usage(&self, session_key: &str, usage: crate::tools::deps::RoundUsage, model: &str);
+    /// `recordTurnEnd(sessionKey, info)`.
+    fn record_turn_end(&self, session_key: &str, info: serde_json::Value);
+    /// `apiCallCostUsd`.
+    fn api_call_cost_usd(&self, model: &str, usage: crate::tools::deps::RoundUsage) -> Option<f64>;
+    fn final_text_of_history(&self, history: Option<&[serde_json::Value]>) -> Option<String>;
+    fn deliver_stray_answer(&self, session_key: &str, text: &str, started_at: Option<i64>);
+    /// `deadStoreIsOpenRowsTurn`.
+    fn dead_store_is_open_rows_turn(&self, end_offset: u64, created_at: Option<i64>, row_since: Option<i64>) -> bool;
+    /// `detectUserInputRequest` of `providers/ask-user-detector.ts`.
+    fn detect_user_input_request(&self, name: &str, input: &serde_json::Value) -> Option<serde_json::Value>;
+    /// `aiBridgeEnabled()`.
+    fn ai_bridge_enabled(&self) -> bool;
+    /// `quietSkip("MCP fleet warm-up")`.
+    fn quiet_skip(&self, what: &str) -> bool;
+    /// `readClaudeSubscription()` as JSON.
+    fn claude_subscription(&self) -> serde_json::Value;
+}
+
 
 
 // ---- sub-agents ------------------------------------------------------------
