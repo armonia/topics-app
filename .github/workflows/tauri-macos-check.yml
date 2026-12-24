@@ -8,14 +8,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        kind: [shots-before, shots-after]
+        kind: [checks, chromium, webkit]
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     steps:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-          ref: ${{ matrix.kind == 'shots-before' && '56f96fa97914b169f9ea43c87805aee85caa5446' || matrix.kind == 'shots-after' && github.sha || '6a0fc77a6f6fc01313cd3d9ed69afdecc567a3af' }}
+          ref: ${{ matrix.kind == 'shots-before' && '56f96fa97914b169f9ea43c87805aee85caa5446' || matrix.kind == 'shots-after' && github.sha || '60bbfa2a3b1dd77f72ad7b2da1a616221894de67' }}
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: .bun-version
