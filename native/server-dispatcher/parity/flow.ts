@@ -334,6 +334,20 @@ function bunWorld(s: Scenario) {
     };
   }
   if (script.floor) deps.resourceBlock = () => clone(script.floor);
+  if (script.probe) {
+    deps.resumeProbe = async (ref: Row) => {
+      note("resumeProbe", ref);
+      if (script.probe.throw) throw thrown(script.probe.throw);
+      return typeof script.probe === "object" ? clone(script.probe) : null;
+    };
+  }
+  if (script.revive) {
+    deps.reviveWorktree = async (store: string, branch: string, opts: Row) => {
+      note("reviveWorktree", [store, branch, opts]);
+      if (script.revive.throw) throw thrown(script.revive.throw);
+      return clone(script.revive);
+    };
+  }
   if (script.catchAllPath) {
     deps.catchAllProjectPath = script.catchAllPath;
     deps.catchAllTaskDir = (id: string) => `/catch/${id}`;
