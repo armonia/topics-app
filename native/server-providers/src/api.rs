@@ -513,6 +513,13 @@ impl std::fmt::Display for ProviderError {
 
 impl std::error::Error for ProviderError {}
 
+/// What `streamHTTP` answers: the response to hand on to the client.
+pub struct HttpStream {
+    pub status: u16,
+    pub headers: Vec<(&'static str, &'static str)>,
+    pub body: futures_util::stream::BoxStream<'static, Result<Vec<u8>, ProviderError>>,
+}
+
 /// `AIProvider`. The methods Bun declares optional have the default of a
 /// provider that does not implement them; [`Provider::reattaches`] and
 /// [`Provider::resumes_tool_responses`] say whether one does, where the caller
@@ -535,6 +542,13 @@ pub trait Provider: Send + Sync {
     async fn send_chat(&self, session_key: &str, message: &str, handler: Handler, options: SendOptions) -> Result<SendOutcome, ProviderError>;
 
     async fn complete(&self, messages: Vec<ChatMessage>, options: CompletionOptions) -> Result<CompletionResult, ProviderError>;
+
+    /// The answer as server-sent events, for when the chat cannot use the
+    /// callbacks. `None`: the provider has no such form. Dropping the body
+    /// cancels the request.
+    async fn stream_http(&self, _messages: Vec<ChatMessage>) -> Option<Result<HttpStream, ProviderError>> {
+        None
+    }
 
     fn register_stream_handler(&self, _session_key: &str, _run_id: Option<&str>, _handler: Handler) {}
     /// Unregisters only if `handler` is still the owner, when given.
