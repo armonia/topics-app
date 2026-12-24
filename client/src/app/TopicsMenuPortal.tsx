@@ -4,8 +4,7 @@ import { ConfirmInsidePopoverContext } from '../hooks/confirmInsidePopover';
 import type { useMenuPreferences } from '../hooks/useUserMenuHost';
 import type { useSidebarState } from '../hooks/useSidebarState';
 import { SheetGrabber } from '../components/Shared/SheetGrabber';
-import { SidebarSystemMenu } from '../components/Sidebar/SidebarSystemMenu';
-import { MobileIdentityMenuItems, TopicsMenuItems } from '../components/Sidebar/topicsMenuItemsLazy';
+import { MobileIdentityMenuItems, SidebarSystemMenu, TopicsMenuItems } from '../components/Sidebar/topicsMenuItemsLazy';
 import { TopicsBackRow, TopicsEntryRow } from '../components/Sidebar/UserMenuTopicsNav';
 import { MOBILE_SHEET_MAX_H, POPOVER_SURFACE, POPOVER_MARGIN, POPOVER_SHEET, Z_POPOVER, Z_POPOVER_SCRIM } from '../lib/popoverStyles';
 import type { TopicsMenuState } from './useTopicsMenu';
@@ -144,6 +143,7 @@ export function TopicsMenuPortal({
           {(!isMobile || !mobileSheetTopics) && (
             <>
               <div className="my-1 border-t border-app-border" />
+              <Suspense fallback={null}>
               <SidebarSystemMenu
                 key={topicsMenuRequest.n}
                 isMobile={isMobile}
@@ -151,6 +151,7 @@ export function TopicsMenuPortal({
                 onNavigate={() => setShowTopicsMenu(false)}
                 onOpenChangelog={(version) => { setShowTopicsMenu(false); setShowChangelogFromMenu(version); }}
               />
+              </Suspense>
             </>
           )}
           </ConfirmInsidePopoverContext.Provider>
