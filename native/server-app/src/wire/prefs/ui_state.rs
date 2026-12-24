@@ -23,9 +23,9 @@ const PROJECT_PATH_ERROR: &str = "path must be inside a known project";
 
 pub fn router() -> Router<Ctx> {
     Router::new()
-        .route("/api/ui-state", get(all).put(bulk))
+        .route("/api/ui-state", get(all).put(bulk).fallback(http::unmatched))
         // POST is the same write: `navigator.sendBeacon` cannot PUT.
-        .route("/api/ui-state/{key}", get(one).put(put).post(put))
+        .route("/api/ui-state/{key}", get(one).put(put).post(put).fallback(http::unmatched))
 }
 
 async fn all(ctx: Ctx) -> Response {

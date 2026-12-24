@@ -20,9 +20,9 @@ use crate::App;
 
 pub fn router() -> Router<Ctx> {
     Router::new()
-        .route("/api/app-settings", get(read).put(write))
-        .route("/api/app-settings/profile-token", post(publish_token).delete(revoke_token))
-        .route("/api/session-defaults", get(session_defaults))
+        .route("/api/app-settings", get(read).put(write).fallback(http::unmatched))
+        .route("/api/app-settings/profile-token", post(publish_token).delete(revoke_token).fallback(http::unmatched))
+        .route("/api/session-defaults", get(session_defaults).fallback(http::unmatched))
 }
 
 async fn row(ctx: &Ctx) -> Result<Map<String, Value>, DbError> {

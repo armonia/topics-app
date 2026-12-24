@@ -22,12 +22,12 @@ use crate::App;
 
 pub fn router() -> Router<Ctx> {
     Router::new()
-        .route("/api/connection-requests", get(requests))
-        .route("/api/connection-requests/{id}/approve", post(answer))
-        .route("/api/connection-requests/{id}/refuse", post(answer))
-        .route("/api/connections", get(list).post(add))
-        .route("/api/connections/{id}", delete(remove))
-        .route("/api/connections/{id}/renew", post(renew))
+        .route("/api/connection-requests", get(requests).fallback(http::unmatched))
+        .route("/api/connection-requests/{id}/approve", post(answer).fallback(http::unmatched))
+        .route("/api/connection-requests/{id}/refuse", post(answer).fallback(http::unmatched))
+        .route("/api/connections", get(list).post(add).fallback(http::unmatched))
+        .route("/api/connections/{id}", delete(remove).fallback(http::unmatched))
+        .route("/api/connections/{id}/renew", post(renew).fallback(http::unmatched))
 }
 
 async fn requests(ctx: Ctx) -> Response {

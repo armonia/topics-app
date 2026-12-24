@@ -48,6 +48,14 @@ pub fn refusal(status: u16, headers: &[(&'static str, &'static str)], body: Stri
     response
 }
 
+/// A method these routes do not answer: Bun's last word on it.
+pub async fn unmatched() -> Response {
+    let mut response = Response::new(Body::from("Not Found"));
+    *response.status_mut() = StatusCode::NOT_FOUND;
+    response.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("text/plain;charset=utf-8"));
+    response
+}
+
 pub fn no_content() -> Response {
     let mut response = Response::new(Body::empty());
     *response.status_mut() = StatusCode::NO_CONTENT;
