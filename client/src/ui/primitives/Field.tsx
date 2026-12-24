@@ -501,9 +501,7 @@ export function Toggle({ checked, onChange, label, description, disabled, title 
   );
 }
 
-/** A tick box with its words; the native input underneath keeps the semantics.
- * @knipignore used by the ui kit and its gallery, outside the production graph
- */
+/** A tick box with its words; the native input underneath keeps the semantics. */
 export function Checkbox({ checked, onChange, label, disabled, title }: {
   checked: boolean;
   onChange: (next: boolean) => void;
