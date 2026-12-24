@@ -11,6 +11,7 @@ import { join } from "node:path";
 import type { CheckStatus, MachineSecurity } from "../../shared/machine-health";
 import { createTaskService } from "../services/tasks";
 import { freshDb, PID } from "../services/tasks-test-db";
+import { projectIdForPath } from "../../shared/board";
 import { createSecurityAlertsRound } from "./machine-security-alerts";
 
 let db: Database;
@@ -69,5 +70,16 @@ test("with no board chosen no card is born", async () => {
   const { round, cards } = setup(null);
   await round(machines("problem"));
   expect(cards()).toEqual([]);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+/** @covers KANBAN-BOARD-TARGET-01 */
+test("a setting that holds the project's own id still files the card on the project's board", async () => {
+  const rowId = "11111111-2222-3333-4444-555555555555";
+  db.query("INSERT INTO projects (id, slug, path) VALUES (?, 'app', '/srv/app')").run(rowId);
+  const { round } = setup(rowId);
+  await round(machines("problem"));
+  const row = db.query("SELECT project_id FROM tasks WHERE claude_task_id LIKE 'security:%'").get() as { project_id: string };
+  expect(row.project_id).toBe(projectIdForPath("/srv/app"));
   rmSync(dir, { recursive: true, force: true });
 });
