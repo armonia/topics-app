@@ -133,7 +133,8 @@ test.describe("Plain reasoning and readable questions", () => {
   });
 
   test("a translation landing above the reader does not move the answer", async ({ page, request, chatPage }) => {
-    const name = "Read while it translates";
+    // One chat per attempt: a failed one is left behind with the same name.
+    const name = `Read while it translates ${test.info().project.name} ${test.info().retry}`;
     const { id } = await createTopic(request, name);
     const full = await (await request.get(`/api/topics/${id}`)).json();
     const sessionKey: string = full.sessionKey ?? full.topic?.sessionKey;
