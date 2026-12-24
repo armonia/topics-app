@@ -232,6 +232,7 @@ pub trait StreamSeam {
     /// `writeTurnEnd({ end: "error" })`.
     async fn write_turn_end_error(&mut self);
     async fn close_client(&mut self);
+}
 
 // --- topics (`topics.ts`, `topics-update.ts`, `topics-projects.ts`, `topics-ui-state.ts`) ---
 
@@ -460,8 +461,8 @@ pub trait TopicsPorts: Send + Sync {
     fn serve_diff_blob(&self, target: &DiffTarget, file: &str, blob: &str) -> (u16, Vec<(String, String)>, Vec<u8>);
     fn can_start_chat_preview(&self) -> bool;
     fn start_chat_preview(&self, topic_id: &str);
+}
 
-use serde_json::Value;
 
 /// What the streaming half of a chat turn (`stream`) needs: the turn state of
 /// the sister card, the message writers, the providers, usage, attention.
@@ -676,6 +677,7 @@ pub struct TurnBody<'a> {
     pub thinking: &'a str,
     pub tracked_tools: usize,
     pub reattach_snapshot: Option<&'a Value>,
+}
 
 // ---- approvals: permission.ts and topics-tool-response.ts --------------------
 
@@ -809,7 +811,7 @@ pub trait PermissionPorts: ChatRows {
 
 /// The provider of a topic, as far as resuming a paused tool goes.
 #[derive(Debug, Clone)]
-pub struct ProviderInfo {
+pub struct ResumeProvider {
     pub name: String,
     pub connected: bool,
     pub can_resume: bool,
@@ -863,7 +865,7 @@ pub trait ToolResponsePorts: ChatRows {
     /// `clearPendingInput` of the topic's provider; errors are swallowed.
     fn clear_pending_input(&self, topic: Option<&serde_json::Value>, session_key: &str, tool_call_id: &str);
     fn is_plan_approval_answer(&self, response: &serde_json::Value) -> bool;
-    fn provider_of(&self, topic: Option<&serde_json::Value>) -> ProviderInfo;
+    fn provider_of(&self, topic: Option<&serde_json::Value>) -> ResumeProvider;
     fn resume_with_tool_response(
         &self,
         topic: Option<&serde_json::Value>,
