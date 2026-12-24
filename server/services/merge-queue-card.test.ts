@@ -62,6 +62,20 @@ const landOn = (dir: string, extra: Partial<AutoMergeDeps>) =>
   createTaskAutoMerge({ resolveTaskMerge: () => ({ repoPath: dir, branch: BRANCH, defaultBranch: "main" }), ...extra });
 
 describe("a card whose pull request GitHub's merge queue holds or merged", () => {
+  test("a merged PR closes nothing while a commit of the branch is outside main, or git cannot say", async () => {
+    const db = freshDb(); const svc = createTaskService(db);
+    const id = svc.create({ projectId: "pX", text: "Due pezzi" }).id;
+    db.prepare("UPDATE tasks SET status = 'review', delivery_branch = ? WHERE id = ?").run("topics/ruby-kingdom", id);
+    const card = { id, status: "review", landingState: null, branch: "topics/ruby-kingdom", repoPath: "/nowhere", deliveryCommit: "abc4097" };
+    for (const [outside, expected] of [["d".repeat(40), { merged: 0, open: 1, unknown: 0 }], [undefined, { merged: 0, open: 0, unknown: 1 }]] as const) {
+      const out = await settleMergedPullRequests({
+        cards: [card], outsideMain: async () => outside, readPullRequest: github(MERGED), onMerged: (c, pr) => closeCardMergedOnGithub(svc, c, pr),
+      });
+      expect(out).toEqual(expected);
+      expect(svc.get(id)!.task.status).toBe("review");
+    }
+  });
+
   test("(1) an in-progress card with its PR MERGED into main closes as done, the main commit in its thread", async () => {
     const db = freshDb(); const svc = createTaskService(db);
     const id = svc.create({ projectId: "pX", text: "Banner della chiave" }).id;
