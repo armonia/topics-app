@@ -11,6 +11,8 @@
 //!
 //! The access gate (slice S2, `gate.rs`) is layered in front of all of it.
 
+pub mod browser;
+
 use std::collections::HashMap;
 use std::io::Write;
 use std::sync::Arc;
@@ -27,11 +29,31 @@ use topics_server_core::{dirs, settings, Bun, Caller as Asker, Ctx, Db, Events, 
 use crate::channel::{Caller, Via};
 use crate::config::Config;
 use crate::gate::Judged;
-use crate::{files_slice, gate, App};
+use crate::{files_slice, gate, metering_slice, tasks_api_slice, App};
+
+mod people;
+mod machine;
+#[path = "mcp_slice.rs"]
+mod mcp_slice;
+
+#[path = "chat_api_slice.rs"]
+mod chat_api_slice;
 
 /// Every slice this binary has: one line each.
 pub fn all() -> Vec<Box<dyn Slice>> {
-    vec![Box::new(files_slice::Files::default())]
+    let mut slices: Vec<Box<dyn Slice>> = vec![
+        Box::new(files_slice::Files::default()),
+        Box::new(people::People),
+        Box::new(topics_server_usage::UsageSlice::default()),
+        Box::new(machine::Machine::default()),
+        Box::new(topics_server_agents::slice::Agents),
+        Box::new(metering_slice::Metering),
+        Box::new(chat_api_slice::ChatApi),
+        Box::new(tasks_api_slice::Tasks::default()),
+        Box::new(hub::Sockets),
+    ];
+    slices.extend(mcp_slice::wired());
+    slices
 }
 
 pub struct Enabled {
@@ -82,14 +104,51 @@ pub fn switch_on(available: Vec<Box<dyn Slice>>, config: &Config, info: Option<&
     Some(Enabled { slices, ctx })
 }
 
+mod prefs;
+
+mod terminals;
+
+mod browser_api;
+mod hub;
+
+/// What the routes get without Bun: this process writes every table.
+pub fn sole_context(config: &Config, database: std::path::PathBuf, port: u16, secret: &str) -> Ctx {
+    let bun = Bun::new(port, secret);
+    Ctx {
+        db: Db::new(Some(database), [topics_server_core::SOLE_WRITER.to_string()]),
+        home: dirs::home(),
+        data_dir: dirs::data_dir(&config.root),
+        caller: Asker::unknown(),
+        events: Events::new(bun.clone()),
+        bun,
+    }
+}
+
 pub fn router(app: Arc<App>) -> Router {
     let mut routes: Router = Router::new();
+    if let Some(solo) = &app.solo {
+        let ported = solo.router();
+        // A layer on a router without routes is a panic.
+        if ported.has_routes() {
+            routes = routes.merge(ported.with_state(solo.ctx.clone()).route_layer(axum::middleware::from_fn_with_state(app.clone(), guard)));
+        }
+    }
     if let Some(enabled) = &app.slices {
         for slice in &enabled.slices {
+            // The app socket needs the proxy and no guard: Bun decides who opens it.
+            if slice.id() == hub::ID {
+                routes = routes.merge(hub::router(&app).with_state(app.clone()));
+                continue;
+            }
             let router = slice.router().with_state(enabled.ctx.clone());
             routes = routes.merge(router.route_layer(axum::middleware::from_fn_with_state(app.clone(), guard)));
         }
     }
+    // The slices written before the shared base bring their own guard and take the app itself.
+    let routes = routes
+        .merge(prefs::router(app.clone()).with_state(app.clone()))
+        .merge(terminals::router().with_state(app.clone()))
+        .merge(browser_api::router().with_state(app.clone()));
     // What no slice claims, and a claimed path asked with another method, is Bun's.
     let routes = routes
         .fallback_service(Router::new().fallback(front_door).with_state(app.clone()))
