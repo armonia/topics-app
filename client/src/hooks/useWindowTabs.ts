@@ -9,6 +9,7 @@ import { usePaneStore } from '../state/pane/store';
 import { isLiveSpaceId, resolvePaneSpace } from '../state/pane/reducers/spaces';
 import { DEFAULT_SPACE_ID, type Pane } from '../state/pane/types';
 import { spaceWindowsNow } from '../state/windowPresence';
+import { expectWindow, giveUpWindow, learnShell, windowsSettled } from '../state/tornOffWindows';
 import { createPaneId, getProjectPathFromPaneId, isDraftPaneId } from '../state/pane/adapters/paneConfig';
 import { asStray, findProjectPane, isStrayProjectPane } from '../lib/projectPanes';
 import { bringPaneIntoSpace, movePaneToSpace, releaseStray } from '../components/Layout/spaceHelpers';
@@ -16,13 +17,13 @@ import { clearPanelGridStorage } from '../components/Layout/usePanelGridPersiste
 import { DND_TYPES } from '../lib/dndTypes';
 import { draggedPaneId, onPaneDragStart } from '../lib/dragPayload';
 import { endDragPreview } from '../lib/dragPreview';
-import { popOutSpace } from '../lib/popOutSpace';
+import { claimSpaceLocally, popOutSpace } from '../lib/popOutSpace';
 import { beginNativeViewMovesToAnotherWindow, carryNativeViews } from '../lib/shell/nativeBrowserViews';
 import { isTauri, isTauriMac } from '../lib/shell/index';
 import { currentWindowLabel, tauriInvoke } from '../lib/shell/tauri';
 import { spaceWindowId } from '../lib/windowRole';
 import {
-  GO_TO_PANE_EVENT, SHOW_PANE_EVENT, createWindowSpaceId, isWindowSpace, letGoOfRow, onTearOffRequest, showPaneInWindow, splitSaved, windowHolding,
+  GO_TO_PANE_EVENT, SHOW_PANE_EVENT, canMoveTabs, createWindowSpaceId, isWindowSpace, letGoOfRow, onTearOffRequest, savedWindows, showPaneInWindow, splitSaved, windowHolding,
   type SavedFrame, type ShowPaneDetail,
 } from '../lib/windowTabs';
 import { useRefMirror } from './useRefMirror';
@@ -130,16 +131,22 @@ export function useWindowTabs(args: WindowTabsArgs) {
    *  the tab is opened here by `otherwise`. */
   const goElsewhere = useCallback((id: string, otherwise: () => void): boolean => {
     const holder = holderOf(id);
-    if (!holder) return false;
+    const { panes, spaces } = usePaneStore.getState();
+    const torn = resolvePaneSpace(panes[id], spaces);
+    if (!holder) {
+      if (isWindowSpace(torn) && torn !== spaceWindowId()) giveUpWindow(torn);
+      return false;
+    }
     void showPaneInWindow(holder.label, holder.paneId).then((shown) => {
       if (shown) return;
       const s = usePaneStore.getState();
       const space = resolvePaneSpace(s.panes[id], s.spaces);
-      if (isWindowSpace(space)) bringHome(space);
+      if (isWindowSpace(space)) giveUpWindow(space);
+      else claimSpaceLocally(space);
       otherwise();
     });
     return true;
-  }, [holderOf, bringHome]);
+  }, [holderOf]);
 
   const tearOff = useCallback(async (paneIds: string[], at?: { x: number; y: number }) => {
     const { topicsRef, opensAsProjectPane } = latest.current;
@@ -163,6 +170,7 @@ export function useWindowTabs(args: WindowTabsArgs) {
     if (isWindowSpace(own) && membersOf(own!).every((id) => ids.includes(id))) return;
     const from = new Map(ids.filter((id) => !incoming.has(id)).map((id) => [id, resolvePaneSpace(store.panes[id], store.spaces)]));
     const spaceId = createWindowSpaceId();
+    expectWindow(spaceId);
     const first = ids[0]!;
     store.dispatch({ type: 'SPACE_UPSERT', payload: { space: { id: spaceId, name: topicsRef.current[first]?.name ?? (incoming.get(first) ?? store.panes[first])?.title ?? '' } } });
     for (const id of ids) {
@@ -179,6 +187,8 @@ export function useWindowTabs(args: WindowTabsArgs) {
   }, [latest, bringHome]);
 
   useEffect(() => (isDetached ? undefined : onTearOffRequest((d) => { void tearOff(d.paneIds, d.at); })), [isDetached, tearOff]);
+
+  useEffect(() => { void learnShell(); }, []);
 
   // ── The drag ──────────────────────────────────────────────────────────────
   const dragged = useRef<HTMLElement | null>(null);
@@ -203,6 +213,7 @@ export function useWindowTabs(args: WindowTabsArgs) {
       e.stopImmediatePropagation();
     };
     const stop = onPaneDragStart((raw) => {
+      if (!canMoveTabs()) return;
       const id = plainId(raw);
       const s = usePaneStore.getState();
       const { tr: t, topicsRef } = latest.current;
@@ -339,7 +350,8 @@ export function useWindowTabs(args: WindowTabsArgs) {
     // for its window, which has not announced itself yet.
     const homeless = new Set(Object.keys(usePaneStore.getState().spaces).filter(isWindowSpace));
     void (async () => {
-      const saved = await tauriInvoke<Record<string, SavedFrame>>('window_spaces_saved').catch(() => ({}));
+      const saved = await savedWindows();
+      if (!saved) return;
       const forget = (space: string) => { void tauriInvoke('window_space_forget', { space }).catch(() => {}); };
       const live = ([space]: [string, SavedFrame]) => isLiveSpaceId(space, usePaneStore.getState().spaces) && membersOf(space).length > 0;
       const all = Object.entries(saved);
@@ -352,11 +364,13 @@ export function useWindowTabs(args: WindowTabsArgs) {
         forget(space);
       }
       for (const [space, f] of reopen) {
+        expectWindow(space);
         if (await popOutSpace(space, { x: f.x, y: f.y, width: f.w, height: f.h, focus: false })) homeless.delete(space);
       }
       setTimeout(() => {
         const open = spaceWindowsNow();
         for (const id of homeless) if (!open.has(id)) bringHome(id);
+        windowsSettled();
       }, HOMELESS_GRACE_MS);
     })();
   }, [inMain, ready, bringHome]);

@@ -16,8 +16,10 @@ export const WINDOWS = { platform: "Win32", brand: "Windows" };
  * An empty page, ready to be a window: the app loads at the first `goto`. For a
  * restart open the new one BEFORE closing the last: Playwright's WebKit, left with
  * no page, now and then fails every request of the next ("internal error").
+ *
+ * `saved: null` is an app from before the window commands: it rejects them.
  */
-export async function openWindow(context: BrowserContext, label: string, saved: Record<string, unknown> = {}, system = MAC): Promise<Page> {
+export async function openWindow(context: BrowserContext, label: string, saved: Record<string, unknown> | null = {}, system = MAC): Promise<Page> {
   const page = await context.newPage();
   await fakeTauriShell(page, ({ value, system }) => {
     Object.defineProperty(navigator, "platform", { get: () => system.platform });
@@ -27,9 +29,10 @@ export async function openWindow(context: BrowserContext, label: string, saved: 
     w.__calls = [];
     return (cmd: string, args?: unknown) => {
       w.__calls.push({ cmd, args: (args ?? {}) as Record<string, unknown> });
+      if (!value && /^window_(spaces_saved|space_forget|show_pane|drag_track|drag_ended)$/.test(cmd)) return Promise.reject(`Command ${cmd} not found`);
       if (cmd === "window_drag_track") return new Promise((done) => { w.__endDrag = done; });
       if (cmd === "window_detach_space") return document.documentElement.dataset.noWindows ? "" : "space-1";
-      if (cmd === "window_show_pane" || cmd === "window_focus_label") return true;
+      if (cmd === "window_show_pane" || cmd === "window_focus_label") return !document.documentElement.dataset.noWindows;
       if (cmd === "window_spaces_saved") return value;
       return null;
     };

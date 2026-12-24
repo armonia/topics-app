@@ -47,3 +47,11 @@ person SHALL be told at once.
 - **GIVEN** text not saved in a file
 - **WHEN** the window goes below 768 px and back
 - **THEN** the text SHALL be in the file at both widths
+
+The title and the new subtask of a card SHALL be kept in the same way. An editor nobody
+touches SHALL NOT read the store: it looks again when another window writes or ends.
+
+#### Scenario: a card half written
+- **GIVEN** a card with its title in edit and a subtask half typed
+- **WHEN** its window goes and the card is opened in another one
+- **THEN** both SHALL be there, and the card SHALL be as it was until the person confirms
