@@ -21,7 +21,7 @@ import { join } from "node:path";
 import { createHash, generateKeyPairSync, randomBytes, sign, type KeyObject } from "node:crypto";
 import { internalRequest } from "../lib/abort-cause";
 import { hashToken } from "../lib/device-auth";
-import { enrollPersonKey, isVerifiedPerson } from "../lib/person-signature";
+import { enrollPersonKey, isVerifiedPerson, PERSON_SIGNATURE_HEADER } from "../lib/person-signature";
 import { resetPersonKeyCodeForTests } from "../lib/person-key-code";
 import { adminPromptText, keyFingerprint, onPersonKeyChange, setRootAnchorForTests, setRootInstallerForTests, trustFileOwnerForTests } from "../lib/person-key-store";
 import { approvePersonKey, resetPersonKeyApprovalForTests } from "../lib/person-key-approval";
@@ -553,5 +553,42 @@ describe("PERSON-SIG-12: the phone signs with a passkey kept in a root-owned fil
       expect((await register({ cookie: pair("phone-ok", "owner-person").cookie })).status).toBe(200);
       expect(await at(assertion("/x"))).toBe(true);
     });
+  });
+});
+
+describe("PERSON-SIG-13: a key of small order is not a key", () => {
+  // @covers PERSON-SIG-13
+  // The seven encodings of the low-order points (the list libsodium refuses); the sign bit doubles each.
+  const lowOrder = [
+    "00".repeat(32), "01" + "00".repeat(31),
+    "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+    "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
+    "ec" + "ff".repeat(30) + "7f", "ed" + "ff".repeat(30) + "7f", "ee" + "ff".repeat(30) + "7f",
+  ].flatMap((hex) => {
+    const plain = Buffer.from(hex, "hex");
+    const signed = Buffer.from(plain);
+    signed[31]! |= 0x80;
+    return [plain, signed];
+  });
+  /** R = the identity, S = 0: needs no private key at all. */
+  const fixed = Buffer.concat([Buffer.from([1]), Buffer.alloc(63)]);
+  const identity = lowOrder[2]!.toString("base64");
+
+  test("registration refuses every one of them and writes nothing", async () => {
+    const accepted: string[] = [];
+    for (const raw of lowOrder) {
+      const outcome = await enrollPersonKey(topicsHome(), raw.toString("base64"), undefined);
+      if (outcome.ok || outcome.status !== 400) accepted.push(raw.toString("hex"));
+      clearTestKey();
+    }
+    expect(accepted).toEqual([]);
+  });
+
+  test("a weak key already in the file does not verify the fixed signature", async () => {
+    process.env.TOPICS_REQUIRE_PERSON_SIGNATURE = "1";
+    writeFileSync(join(topicsHome(), "person-key.pub"), `${identity}\n`);
+    const header = `${Date.now()}.${randomBytes(16).toString("hex")}.${fixed.toString("base64")}`;
+    const req = await personRequest("PUT", "/x", { headers: { ...INTERFACE_MARK, [PERSON_SIGNATURE_HEADER]: header } });
+    expect(await verified(req)).toBe(false);
   });
 });
