@@ -13,8 +13,9 @@
  *   - the server itself (`internalRequest`: the digest replies, the board's own calls);
  *   - a paired device of the owner (its cookie, not a screen, a node or a guest);
  *   - the app, with a valid signature;
- *   - anyone, while no key is registered, but only off macOS and unless `TOPICS_REQUIRE_PERSON_SIGNATURE=1`
- *     (`noKeyRefuses` says why macOS has no such regime).
+ *   - anyone, while no key is registered, unless `TOPICS_REQUIRE_PERSON_SIGNATURE=1`. On macOS only where the
+ *     owner of the Mac chose it: a root-owned file `person-protection` that says `off`, next to the key's anchor
+ *     (`noKeyRefuses` says why it takes root). With a key registered that file counts for nothing.
  *
  * Signature v2 covers method, path with query, the body's digest, a time and a
  * nonce usable once, so a header copied off one request signs nothing else.
@@ -27,7 +28,7 @@ import { readSessionCookie } from "./device-auth";
 import { resolveIdentity } from "./identity";
 import { codeChannelConfigured, consumePersonKeyCode } from "./person-key-code";
 import { announceEnrollRequest, consumePersonKeyApproval, mayAnnounceEnrollRequest } from "./person-key-approval";
-import { currentPersonKey, keyFingerprint, observePersonKey, personKeyStore, rootAnchorPath, toPublicKey } from "./person-key-store";
+import { currentPersonKey, keyFingerprint, observePersonKey, personKeyStore, readRootFile, rootAnchorPath, toPublicKey } from "./person-key-store";
 import { PASSKEY_HEADER, passkeyAssertionIsValid } from "./person-passkey";
 import { leggiRelayUrl } from "../services/relay-config";
 import { resolveRequestSigner } from "./request-signer";
@@ -128,14 +129,18 @@ async function decide(req: Request, db: Database | null | undefined, home: strin
   return signatureIsValid(req, registered.key, now);
 }
 
+/** The file, in the folder of the root anchor, where the owner of the machine says `off`. */
+const PROTECTION_FILE = "person-protection";
+
 /**
- * Without a registered key, are the reserved actions refused? Always behind the root anchor (macOS): there
+ * Without a registered key, are the reserved actions refused? Behind the root anchor (macOS) yes: there
  * "no key" is either a fresh install (the app registers one) or a deleted file (an attack), and neither may
- * open the door, whatever the environment says. Elsewhere the old compat door stays unless
- * `TOPICS_REQUIRE_PERSON_SIGNATURE=1`.
+ * open the door, whatever the environment says. The one way out is a choice only root can write: the file
+ * `person-protection`, holding `off`, under the same checks as the key (`readRootFile`). No route writes it.
+ * Where it is valid, and off macOS, the old compat door holds unless `TOPICS_REQUIRE_PERSON_SIGNATURE=1`.
  */
 function noKeyRefuses(): boolean {
-  if (rootAnchorPath() !== null) return true;
+  if (rootAnchorPath() !== null && readRootFile(PROTECTION_FILE) !== "off") return true;
   return process.env.TOPICS_REQUIRE_PERSON_SIGNATURE === "1";
 }
 
