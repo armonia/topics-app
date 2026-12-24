@@ -54,12 +54,8 @@ export function createTaskAutoMerge(deps: merge.AutoMergeDeps): merge.TaskAutoMe
   const steps = recordedSteps(instance, deps);
   const real = merge.createTaskAutoMerge({ ...deps, ...steps, runGit: bunGit(instance, deps.runGit ?? merge.defaultRunGit) });
   const rust = engine === "rust";
-  const idle = new Map<number, () => void>();
   if (rust) {
-    instances.set(instance, {
-      ...mergePorts(instance, deps, steps),
-      "merge.idle": port(([token]: [number]) => idle.get(token)?.()),
-    });
+    instances.set(instance, mergePorts(instance, deps, steps));
     callSync(undefined, instance, "merge.new", []);
   }
   const promise = <R>(op: string, args: unknown[], bun: () => Promise<R>, ports: Ports = {}, wired: unknown[] = args): Promise<R> =>
@@ -78,12 +74,8 @@ export function createTaskAutoMerge(deps: merge.AutoMergeDeps): merge.TaskAutoMe
     landedPullRequestProof: (taskId, sha) => promise("merge.landed_pull_request_proof", [taskId, sha], () => real.landedPullRequestProof(taskId, sha)),
     resolveRepoPath: (taskId) => plainly("merge.resolve_repo_path", [taskId], () => real.resolveRepoPath(taskId)),
     landRepoPath: (taskId) => plainly("merge.land_repo_path", [taskId], () => real.landRepoPath(taskId)),
-    whenIdle(repo, then) {
-      if (!rust) return real.whenIdle(repo, then);
-      const token = idle.size + 1;
-      idle.set(token, then);
-      callSync(undefined, instance, "merge.when_idle", [repo, token]);
-    },
+    // Nobody calls it: not translated.
+    whenIdle: real.whenIdle,
   };
 }
 
