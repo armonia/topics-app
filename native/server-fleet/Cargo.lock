@@ -1585,6 +1585,7 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "tower-service",
+ "webpki-roots",
 ]
 
 [[package]]
@@ -2583,6 +2584,7 @@ dependencies = [
  "sha2 0.10.9",
  "tokio",
  "topics-server-core",
+ "unicode-normalization",
  "url",
  "webpki-roots",
  "windows-sys 0.60.2",
