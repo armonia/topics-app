@@ -396,6 +396,17 @@ afterAll(async () => {
   modelRecorder?.stop(true);
 });
 
+/**
+ * The Trash of a started server, by the road a Linux desktop has it: `$XDG_DATA_HOME/Trash` exists. Without it
+ * (a CI runner) no folder ever goes, and neither a) nor d) would prove anything. macOS always has its own.
+ */
+function linuxTrash(name: string, present: boolean): { env: Record<string, string>; files: string } {
+  const data = path.join(ROOT, `xdg-${name}`);
+  fs.mkdirSync(present ? path.join(data, "Trash") : data, { recursive: true });
+  return { env: { XDG_DATA_HOME: data }, files: path.join(data, "Trash", "files") };
+}
+const REMOVE_SQL = "UPDATE app_settings SET auto_dispatch = 0, worktree_gc_mode = 'remove'";
+
 describe("a started copy of the production DB", () => {
   test("c) CONTROL: without quiet and without lease the cut turn is resumed", async () => {
     const r = await scenario("control", {});
@@ -405,7 +416,10 @@ describe("a started copy of the production DB", () => {
   }, slackMs(90_000));
 
   test("a) TOPICS_QUIET=1: nothing goes out, the DB and the cards are untouched", async () => {
-    const r = await scenario("quiet", { TOPICS_QUIET: "1", [BOOT_TIMER_ENV]: String(QUIET_TIMER_MS) }, { watchMs: QUIET_WATCH_MS, outside: true });
+    const r = await scenario("quiet", { TOPICS_QUIET: "1", [BOOT_TIMER_ENV]: String(QUIET_TIMER_MS), ...linuxTrash("quiet", true).env }, {
+      // The same mode and Trash as d): only quiet may be what keeps the folder.
+      watchMs: QUIET_WATCH_MS, outside: true, sql: "UPDATE app_settings SET worktree_gc_mode = 'remove'",
+    });
     const quietLines = r.log.split("\n").filter((l) => l.includes("[quiet] "));
     if (r.outbound.length || r.relay.length || r.stubs.length || r.after !== r.before || !quietLines.length) console.log(tail(r));
     expect(quietLines.length).toBeGreaterThan(0);
@@ -427,19 +441,27 @@ describe("a started copy of the production DB", () => {
 
   test("d) CONTROL: without quiet the same cleanups remove what a) keeps", async () => {
     // Auto-dispatch off keeps d about the GC: the dispatcher would otherwise start the seeded cards.
-    const r = await scenario("gc-control", { [BOOT_TIMER_ENV]: String(QUIET_TIMER_MS) }, {
-      watchMs: QUIET_WATCH_MS, outside: true, sql: "UPDATE app_settings SET auto_dispatch = 0, worktree_gc_mode = 'remove'",
-    });
+    const trash = linuxTrash("gc-control", true);
+    const r = await scenario("gc-control", { [BOOT_TIMER_ENV]: String(QUIET_TIMER_MS), ...trash.env }, { watchMs: QUIET_WATCH_MS, outside: true, sql: REMOVE_SQL });
     const o = r.outside!;
     expect(o.before.worktreeRow).not.toBeNull();
     expect(o.before.deliveryRef && o.before.carryRef && o.before.offloadRound).toBe(true);
     if (o.after.worktreeFolder) console.log(r.log.split("\n").filter((l) => /\[(worktree-gc|process-cwds)/.test(l)).join("\n"));
     expect(o.after.worktreeFolder).toBe(false);
     expect(o.after.worktreeRow).toBeNull();
+    if (process.platform === "linux") expect(fs.readdirSync(trash.files)).toHaveLength(1);
     expect(o.after.scratch).toEqual([{ folder: false, registered: false }, { folder: false, registered: false }]);
     expect(o.after.deliveryRef).toBe(false);
     expect(o.after.carryRef).toBe(false);
     expect(o.after.offloadRound).toBe(false);
+  }, slackMs(90_000));
+
+  test.skipIf(process.platform !== "linux")("e) the same without a Trash: the folder and its row stay, and the log says why", async () => {
+    const r = await scenario("gc-no-trash", { [BOOT_TIMER_ENV]: String(QUIET_TIMER_MS), ...linuxTrash("gc-no-trash", false).env }, { watchMs: QUIET_WATCH_MS, outside: true, sql: REMOVE_SQL });
+    const o = r.outside!;
+    expect(o.after.worktreeFolder).toBe(true);
+    expect(o.after.worktreeRow).toEqual(o.before.worktreeRow);
+    expect(r.log).toMatch(/\[worktree-gc\].*nessun Cestino/);
   }, slackMs(90_000));
 
   test("b) not quiet, lease configured but broken: not primary, no provider call", async () => {
