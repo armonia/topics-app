@@ -137,8 +137,12 @@ export function PerfSection() {
     ? tr('perf.ptyBridge.since', { date: new Date(startedAt).toLocaleDateString(locale, { day: 'numeric', month: 'numeric' }) })
     : null;
   const [rustBridgeEnabled, setRustBridgeEnabled] = useState(() => loadSettings().rustPtyBridgeEnabled);
+  const [rustFrontEnabled, setRustFrontEnabled] = useState(() => loadSettings().rustFrontEnabled);
   useEffect(() => {
-    const update = () => setRustBridgeEnabled(loadSettings().rustPtyBridgeEnabled);
+    const update = () => {
+      setRustBridgeEnabled(loadSettings().rustPtyBridgeEnabled);
+      setRustFrontEnabled(loadSettings().rustFrontEnabled);
+    };
     window.addEventListener(SETTINGS_CHANGED_EVENT, update);
     return () => window.removeEventListener(SETTINGS_CHANGED_EVENT, update);
   }, []);
@@ -519,6 +523,13 @@ export function PerfSection() {
           testId="perf-rust-pty-bridge"
         />;
       })()}
+      <SwitchRow
+        label={tr('perf.rustFront.setting')}
+        hint={tr('perf.rustFront.hint')}
+        checked={rustFrontEnabled}
+        onChange={(checked) => saveSettings({ ...loadSettings(), rustFrontEnabled: checked })}
+        testId="perf-rust-front"
+      />
     </div>
   );
 }
