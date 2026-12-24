@@ -20,3 +20,10 @@ bun test ./native/server-db/parity.test.ts
 
 Not here: `db-slow-log` (a wrapper around Bun's statements) and
 `test-schema.ts` / `migration-indexes-test-support.ts` (helpers of Bun's tests).
+
+Open differences from Bun, reproduced by the ignored tests
+(`cargo test ... -- --ignored`), both from the bundled SQLite being older and
+built with fewer options than Bun's (3.50.2 against 3.54.1 with Bun 1.4.5):
+
+- a REAL turned into text keeps 15 digits where Bun writes up to 17;
+- `floor`, `pow`, `log`, `median`, `percentile_cont` and the like are missing.
