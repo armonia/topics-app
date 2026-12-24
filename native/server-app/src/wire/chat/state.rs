@@ -2,11 +2,12 @@
 //!
 //! `Mutex<TurnLedger>`, `TurnSteer`, `TurnBodyFlushers`, `TurnEnded`,
 //! `HeldTurns`, `StrayAnswers`, `PermissionBridge`, `KeptPartials`,
-//! `NativeChatLocks` and [`TurnEnds`].
+//! `NativeChatLocks`, `HumanHoldEvents` (of `server-shared`, which keeps none of
+//! its own) and [`TurnEnds`].
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, Weak};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use serde_json::{json, Value};
 use topics_server_chat::api::{
@@ -15,6 +16,7 @@ use topics_server_chat::api::{
 use topics_server_chat::ports::{HoldChange, HumanHold};
 use topics_server_chat::resume::native_chat_lock::NativeChatLocks;
 use topics_server_core::js::now_ms;
+use topics_server_shared::ports::SystemClock;
 use topics_server_shared::server::human_hold_events::{HumanHoldChange, HumanHoldEvents};
 
 use crate::App;
@@ -74,15 +76,11 @@ impl TurnEnds {
 }
 
 /// Who waits for a person is told to the shared events of the server.
-struct Hold(Weak<App>);
+struct Hold(Arc<HumanHoldEvents>);
 
 impl HumanHold for Hold {
     fn changed(&self, change: HoldChange) {
-        let Some(events) = self.0.upgrade().and_then(|app| app.services.find::<HumanHoldEvents>()) else {
-            eprintln!("[chat] not wired: server-shared::HumanHoldEvents, a hold of {} is not announced", change.session_key);
-            return;
-        };
-        events.emit_human_hold_change(&HumanHoldChange {
+        self.0.emit_human_hold_change(&HumanHoldChange {
             session_key: change.session_key,
             phase: if change.held { "held" } else { "released" },
             source: change.source,
@@ -117,7 +115,9 @@ pub(super) fn install(app: &Arc<App>) {
     app.services.put(Arc::new(TurnEnded::default()));
     app.services.put(Arc::new(HeldTurns::default()));
     app.services.put(Arc::new(StrayAnswers::default()));
-    app.services.put(Arc::new(PermissionBridge::new(Arc::new(Hold(Arc::downgrade(app))))));
+    let holds = Arc::new(HumanHoldEvents::new(Arc::new(SystemClock)));
+    app.services.put(holds.clone());
+    app.services.put(Arc::new(PermissionBridge::new(Arc::new(Hold(holds)))));
     app.services.put(Arc::new(KeptPartials::default()));
     app.services.put(Arc::new(NativeChatLocks::default()));
     app.services.put(Arc::new(TurnEnds::default()));
