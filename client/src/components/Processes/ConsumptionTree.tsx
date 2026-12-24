@@ -38,6 +38,8 @@ addCatalogue('it', CONSUMPTION_IT);
 addCatalogue('en', CONSUMPTION_EN);
 
 const QUIET = 'text-app-text-secondary';
+/** Past this many points the excess is said: under it, it is the two counters read a moment apart. */
+const OVER_POINTS = 1;
 /** A finger has no «leaves»: the list stays still this long after the last touch. */
 const TOUCH_HOLD_MS = 10_000;
 
@@ -104,10 +106,10 @@ function Bar({ row }: { row: TreeRow }) {
   );
 }
 
-const ACTION = 'inline-flex h-6 items-center gap-1 rounded-sm bg-black/[0.05] px-2 text-compact text-app-text hover:bg-black/[0.1] disabled:opacity-60 dark:bg-white/[0.1] dark:hover:bg-white/[0.2] @max-md/consumption:h-9 @max-md/consumption:px-3';
+const ACTION = 'inline-flex h-6 items-center gap-1 rounded-sm bg-black/[0.05] px-2 text-compact text-app-text hover:bg-black/[0.1] disabled:opacity-60 dark:bg-white/[0.1] dark:hover:bg-white/[0.2] pointer-coarse:h-9 pointer-coarse:px-3';
 
-function Row({ row, active, subject, isRoot, onToggle, onFocus, onAsk }: {
-  row: TreeRow; active: boolean; subject: Subject; isRoot: boolean; onToggle: (id: string) => void; onFocus: (id: string) => void; onAsk: (id: string) => void;
+function Row({ row, active, subject, branch, onToggle, onFocus, onAsk }: {
+  row: TreeRow; active: boolean; subject: Subject; branch: boolean; onToggle: (id: string) => void; onFocus: (id: string) => void; onAsk: (id: string) => void;
 }) {
   const tr = useT();
   const { node: n, level, open, gone } = row;
@@ -116,9 +118,9 @@ function Row({ row, active, subject, isRoot, onToggle, onFocus, onAsk }: {
   const status = treeStatus(row);
   const look = status && LOOKS[status.look];
   const word = status && tr(status.key, status.vars);
-  const show = isRoot ? null : opener(n, subject);
+  const show = branch && level === 0 ? null : opener(n, subject);
   const stop = gone ? null : stopTarget(n);
-  const strong = level <= 1 && !row.gone;
+  const strong = level <= (branch ? 0 : 1) && !gone;
   const unknown = n.kind === 'unattributed';
   return (
     <div
@@ -126,7 +128,7 @@ function Row({ row, active, subject, isRoot, onToggle, onFocus, onAsk }: {
       data-row={n.id} data-kind={n.kind} data-state={n.state ?? undefined} data-gone={gone || undefined} data-testid="consumption-row"
       onFocus={(e) => { if (e.target === e.currentTarget) onFocus(n.id); }}
       onClick={() => { if (open !== null) onToggle(n.id); }}
-      className={`consumption-grid group/row relative min-h-7.5 border-b border-app-border-subtle pl-2 pr-3 text-compact tabular-nums text-app-text outline-none last:border-b-0 hover:bg-app-hover focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary @max-md/consumption:min-h-11.5 ${open === null ? '' : 'cursor-pointer'} ${gone ? 'opacity-60' : ''}`}
+      className={`consumption-grid group/row relative min-h-7.5 border-b border-app-border-subtle pl-2 pr-3 text-compact tabular-nums text-app-text outline-none last:border-b-0 hover:bg-app-hover focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary @max-md/consumption:py-0.75 pointer-coarse:min-h-11.5 ${open === null ? '' : 'cursor-pointer'} ${gone ? 'opacity-60' : ''}`}
     >
       <span role="gridcell" className="flex min-w-0 items-center self-stretch">
         {Array.from({ length: level }, (_, i) => <span key={i} aria-hidden="true" className="ml-2.25 w-1.75 flex-none self-stretch border-l border-app-border @max-md/consumption:ml-1 @max-md/consumption:w-1.25" />)}
@@ -192,7 +194,7 @@ function StopConfirm({ target, title, onClose }: { target: StopTarget; title: st
 
 export function ConsumptionTree({ session = null, className = '' }: { session?: string | null; className?: string }) {
   const tr = useT();
-  const { state, dispatch, failing, read } = useConsumptionTree(session);
+  const { state, dispatch, failing, read, over } = useConsumptionTree(session);
   const rows = useMemo(() => treeRows(state), [state]);
   const subjectOf = useSubjects();
   const list = useRef<HTMLDivElement>(null);
@@ -261,12 +263,13 @@ export function ConsumptionTree({ session = null, className = '' }: { session?: 
             const id = row.node.id;
             const target = asking === id ? stopTarget(row.node) : null;
             return [
-              <Row key={id} row={row} active={id === active} isRoot={session !== null && row.level === 0} subject={subjectOf(row.node)} onToggle={(x) => dispatch({ type: 'toggle', id: x })} onFocus={setChosen} onAsk={setAsking} />,
+              <Row key={id} row={row} active={id === active} branch={session !== null} subject={subjectOf(row.node)} onToggle={(x) => dispatch({ type: 'toggle', id: x })} onFocus={setChosen} onAsk={setAsking} />,
               target && <StopConfirm key={`${id}:stop`} target={target} title={treeTitle(tr, row)} onClose={() => setAsking(null)} />,
             ];
           })}
         </div>
       )}
+      {session === null && state.root && over >= OVER_POINTS && <div className={`border-t border-app-border-subtle px-3 py-1.5 text-mini ${WARNING_TEXT}`} data-testid="consumption-over">{tr('consumption.over', { n: treePct(over) })}</div>}
     </section>
   );
 }

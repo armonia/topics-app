@@ -74,6 +74,10 @@ function withFixedRows(root: ConsumptionNode): TreeNode {
 const weight = (n: TreeNode) => (n.cpuPct ?? 0) * 1e9 + (n.memMB ?? 0);
 const byWeight = (a: TreeNode, b: TreeNode) => weight(b) - weight(a) || a.id.localeCompare(b.id);
 
+/** What has a place of its own whatever it weighs: Topics first, then the rest, then what nobody claims; the work elsewhere closes its list. */
+const PLACES: Partial<Record<TreeKind, number>> = { topics: -1, unattributed: 1, far: 1 };
+const place = (n: TreeNode) => PLACES[n.kind] ?? 0;
+
 /** Somebody has to answer here, or it stands in line: never gathered, at any depth. */
 const needsEyes = (n: TreeNode): boolean =>
   n.state === 'queued' || (n.state === 'waiting' && isSession(n.kind)) || n.children.some(needsEyes);
@@ -98,9 +102,7 @@ function keepSlot(before: Slot, children: readonly TreeNode[]): Slot {
 }
 
 function sortSlot(n: TreeNode, branch: boolean): Slot {
-  // The machine keeps its order (Topics, the rest, what nobody claims), and the work elsewhere closes its list.
-  const sorted = n.kind === 'machine' ? n.children
-    : [...n.children].sort((a, b) => Number(a.kind === 'far') - Number(b.kind === 'far') || byWeight(a, b));
+  const sorted = [...n.children].sort((a, b) => place(a) - place(b) || byWeight(a, b));
   const light = branch ? [] : sorted.filter(isLight);
   const gathered = new Set(light.length > 1 ? light.map((c) => c.id) : []);
   return { shown: sorted.filter((c) => !gathered.has(c.id)).map((c) => c.id), light: [...gathered] };
