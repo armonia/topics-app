@@ -2,4 +2,3 @@
 # __screenshots__ (e.g. visual-phone/board.png). The CI regenerates only these;
 # a changed png outside this list leaves screens red and the baselines untouched.
 # Empty on main: the CI bot clears the lines in the same commit that rewrites the baselines.
-visual-phone/chat.png
