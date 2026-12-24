@@ -115,6 +115,15 @@ function world(s: Scenario) {
 
     get_task: (id) => (task(id) ? clone({ task: task(id), comments: comments.get(id) ?? [] }) : null),
     node_run_of: (id) => runs.get(id)?.runId ?? null,
+    start_work: (id) => { note("start_work", id); return task(id) ? patchCard(id, { workSince: new Date(NOW).toISOString() }) : null; },
+    book_work: (id, wentOn) => { note("book_work", id, wentOn); return null; },
+    stop_work: (id, lastAliveAt) => {
+      note("stop_work", id, lastAliveAt ?? null);
+      if (!task(id)?.workSince) return null;
+      const { workSince: _since, ...card } = task(id);
+      cards.set(id, card);
+      return clone(card);
+    },
     set_node_run: (id, runId, briefedAt) => {
       note("set_node_run", id, runId ?? null, briefedAt ?? null);
       answer("set_node_run", null);
@@ -241,6 +250,9 @@ function bunLane(w: ReturnType<typeof world>) {
   };
   const svc = {
     get: (id: string) => p.get_task(id), nodeRunOf: p.node_run_of,
+    startWork: (a: Any) => p.start_work(a.taskId),
+    bookWork: (a: Any) => p.book_work(a.taskId, a.wentOn ?? false),
+    stopWork: (a: Any) => p.stop_work(a.taskId, a.lastAliveAt ?? null),
     setNodeRun: (id: string, runId: string | null, briefedAt?: string) => p.set_node_run(id, runId, briefedAt),
     nodeRunBriefedAt: p.node_run_briefed_at, nodeRunIsOpen: p.node_run_is_open, closeNodeRun: p.close_node_run,
     setDispatchState: p.set_dispatch_state, addComment: p.add_comment, update: p.update, projectPaused: p.project_paused, isArchived: p.is_archived,
