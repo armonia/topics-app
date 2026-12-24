@@ -4,6 +4,7 @@
 //! areas, `routes*` answer HTTP and `timers` run the rounds. What no area gives
 //! yet is named `not wired: <area>::<function>` where it would be used.
 
+mod agents;
 mod memory;
 mod ports;
 mod routes;
