@@ -1,0 +1,1 @@
+_topics_end=$(( $(date +%s) + 3 )); while :; do kill "$!" 2>/dev/null || break; jobs >/dev/null 2>&1; kill -0 "$!" 2>/dev/null || break; [ "$(date +%s)" -ge "$_topics_end" ] && break; done; exit 0
