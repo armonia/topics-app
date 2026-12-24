@@ -12,7 +12,6 @@ use topics_server_native_agent::subagent::types::ExitInfo;
 use topics_server_native_agent::subagent::NativeSubagents;
 
 use super::*;
-use crate::services::mac_bridge::tests::Scratch;
 
 #[derive(Default)]
 struct Fake {
@@ -77,7 +76,7 @@ impl Server for Plain {
     fn board_refusal(&self, _: &str) -> Result<Option<(u16, String)>, Refusal> {
         Ok(None)
     }
-    fn machine_room(&self) -> Option<crate::agents::subagent_births::ChildRoom> {
+    fn machine_room(&self) -> Option<topics_server_agents_around::agents::subagent_births::ChildRoom> {
         None
     }
     fn natives(&self) -> Option<Arc<NativeSubagents>> {
@@ -217,4 +216,21 @@ fn a_prompt_is_recognised_in_a_transcript_and_its_file_found() {
     let held = ["minted".to_string()].into();
     assert_eq!(discovery::discover_subagent_session_id(&home.0, "/work/there", &snippet, 0.0, &held), None);
     assert!(discovery::transcript_has_prompt(&[line], &snippet));
+}
+
+/// A folder of its own, removed at the end of the test.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new(name: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("subagents-{name}-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).expect("scratch");
+        Self(std::fs::canonicalize(&dir).expect("scratch"))
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }

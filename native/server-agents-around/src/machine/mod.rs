@@ -33,7 +33,7 @@ pub fn process_env(name: &str) -> Option<String> {
 }
 
 /// What `\s` and `String.prototype.trim` call white space: not U+0085, but U+FEFF.
-pub(crate) fn js_space(c: char) -> bool {
+pub fn js_space(c: char) -> bool {
     c != '\u{85}' && (c.is_whitespace() || c == '\u{feff}')
 }
 
