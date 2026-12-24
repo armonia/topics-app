@@ -134,7 +134,10 @@ export function useWindowTabs(args: WindowTabsArgs) {
     const { panes, spaces } = usePaneStore.getState();
     const torn = resolvePaneSpace(panes[id], spaces);
     if (!holder) {
-      if (isWindowSpace(torn) && torn !== spaceWindowId()) giveUpWindow(torn);
+      // No window of this app has it: the click is what shows it here.
+      if (torn === spaceWindowId()) return false;
+      if (isWindowSpace(torn)) giveUpWindow(torn);
+      else if (spaceWindowsNow().has(torn)) claimSpaceLocally(torn);
       return false;
     }
     void showPaneInWindow(holder.label, holder.paneId).then((shown) => {

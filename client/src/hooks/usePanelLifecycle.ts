@@ -520,9 +520,9 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     const target = shownSpace(resolvePaneSpace(s.panes[focusedPanelId], s.spaces));
     // The only tab of this window, torn off, still has its focus. Its group is
     // drawn in another window: going there and being sent back (`useSpaceGroups`)
-    // went round until React stopped the app. Only for a window of this app: a
-    // phone or a browser tab has none to leave the tab to.
-    if (isWindowSpace(target) || (isTauri && spaceWindowsNow().has(target) && !isSpaceClaimedLocally(target))) return;
+    // went round until React stopped the app. On a phone or a browser
+    // tab a torn-off tab is of the main group, and a click takes the group.
+    if (isWindowSpace(target) || (spaceWindowsNow().has(target) && !isSpaceClaimedLocally(target))) return;
     if (target !== s.activeSpaceId) {
       // Push the focus into the STORE first: Effect C (React→store focus) is
       // gated by storeSyncInternalRef and may not have run yet, so the
