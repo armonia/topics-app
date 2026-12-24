@@ -4,7 +4,6 @@
  */
 import { spawn, spawnSync } from "node:child_process";
 import { join, resolve } from "node:path";
-import { createInterface } from "node:readline";
 
 const CRATE = resolve(import.meta.dir, "..");
 
@@ -19,7 +18,14 @@ export function startDriver(env: Record<string, string> = {}) {
     stdio: ["pipe", "pipe", "inherit"],
   });
   const waiting: Array<(line: string) => void> = [];
-  createInterface({ input: child.stdout! }).on("line", (line) => waiting.shift()?.(line));
+  // Split on "\n" alone: readline also breaks on U+2028 and U+2029, which JSON carries raw.
+  let rest = "";
+  child.stdout!.setEncoding("utf8");
+  child.stdout!.on("data", (chunk: string) => {
+    const lines = (rest + chunk).split("\n");
+    rest = lines.pop()!;
+    for (const line of lines) waiting.shift()?.(line);
+  });
   return {
     call(fn: string, ...args: unknown[]): Promise<Answer> {
       return new Promise((done) => {

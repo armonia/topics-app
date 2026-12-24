@@ -7,6 +7,8 @@ license = "MIT"
 description = "The files the whole Topics server shares: data folders, safe writes, settings, project identity, types."
 
 [dependencies]
+uuid = { version = "1", features = ["v4"] }
+icu_collator = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 topics-server-core = { path = "../server-core" }
@@ -36,3 +38,6 @@ jiff = { version = "0.2", features = ["tzdb-bundle-always"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+[target.'cfg(not(unix))'.dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
