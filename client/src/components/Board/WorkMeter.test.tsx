@@ -96,6 +96,15 @@ describe('a row of the column', () => {
     expect(row({ estimate: plan, agentMs: 90 * MIN })).toContain('data-over="true"');
   });
 
+  test('the chat a card failed in keeps its line, with the red dot', () => {
+    const failed = { status: 'todo', dispatchState: 'failed', assignedTopicId: null, topicId: 'chat', estimate: plan };
+    expect(row(failed)).toContain('data-state="failed"');
+    expect(row(failed)).toMatch(/data-part="now" class="[^"]*text-red-/);
+    // Sent back to work, or closed by hand: not a failure to show any more.
+    expect(row({ ...failed, dispatchState: 'queued' })).not.toContain('work-line');
+    expect(row({ ...failed, status: 'done' })).not.toContain('work-line');
+  });
+
   test('no estimate, or a card no longer at work: no line', () => {
     expect(row({})).not.toContain('work-line');
     expect(row({ estimate: plan, status: 'review' })).not.toContain('work-line');

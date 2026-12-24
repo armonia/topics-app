@@ -33,7 +33,7 @@ const MIN = 60_000;
 const SHOTS = "test-results/countdown-shots";
 
 /** Minutes worked, first estimate, revised one, what the clock does. Real spread: most early, some late, one with no history. */
-type Work = { name: string; min: number; first?: number; revised?: number; still?: "question" | "load" };
+type Work = { name: string; min: number; first?: number; revised?: number; still?: "question" | "load"; failed?: true };
 const WORKS: Work[] = [
   { name: "Rifare la pagina dei prezzi", min: 28, first: 40, revised: 65 },
   { name: "Modulo di iscrizione alla newsletter", min: 0, first: 35 },
@@ -48,8 +48,8 @@ const WORKS: Work[] = [
   { name: "Promemoria ai clienti", min: 3, first: 18 },
   { name: "Pagina dei contatti", min: 11, first: 15 },
   { name: "Tariffe per i gruppi", min: 52, first: 40, revised: 65 },
-  { name: "Copia di sicurezza notturna", min: 19, first: 45, still: "load" },
-  { name: "Traduzioni in tedesco", min: 34, first: 90 },
+  { name: "Copia di sicurezza del sito", min: 18, first: 40, failed: true },
+  { name: "Traduzioni in tedesco", min: 34, first: 90, still: "load" },
   { name: "Statistiche delle vendite", min: 71, first: 80, revised: 140 },
   { name: "Accesso con il telefono", min: 25, first: 50 },
   { name: "Buoni regalo", min: 8, first: 33 },
@@ -90,7 +90,7 @@ test.describe("the column with twenty pieces of work", () => {
       const now = Date.now();
       const cards = o.working && model ? WORKS.map((w, i) => ({
         ...model, id: `${cardId.slice(0, -2)}${String(i).padStart(2, "0")}`, text: w.name, status: "in_progress", assignedTopicId: topics[i], ...(o.openedBy ? { openerTopicId: o.openedBy } : {}), agentMs: w.min * MIN,
-        ...(w.still ? { workHeld: { since: new Date(now - 12 * MIN).toISOString(), reason: w.still } } : o.clocks === false ? {} : { workSince: new Date(now).toISOString() }),
+        ...(w.failed ? { status: "todo", dispatchState: "failed", assignedTopicId: null, topicId: topics[i] } : w.still ? { workHeld: { since: new Date(now - 12 * MIN).toISOString(), reason: w.still } } : o.clocks === false ? {} : { workSince: new Date(now).toISOString() }),
         ...(w.first ? { estimate: { firstMs: w.first * MIN, reviseAtMs: w.revised ? w.first * 0.7 * MIN : null, revisedMs: w.revised ? w.revised * MIN : null } } : {}),
       })) : [];
       await route.fulfill({ json: { ...body, tasks: [...body.tasks, ...cards] } });
@@ -103,6 +103,15 @@ test.describe("the column with twenty pieces of work", () => {
     if (o.working) await expect(sidebar.getByTestId("work-line")).toHaveCount(WORKS.filter((w) => w.first).length, { timeout: 20_000 });
     return sidebar;
   }
+
+  /** What the eye reads: the painted colour, whatever syntax the engine gives it back in. */
+  const inkOf = (dot: Locator) => dot.evaluate((el) => {
+    const px = Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d")!;
+    px.fillStyle = getComputedStyle(el).backgroundColor;
+    px.fillRect(0, 0, 1, 1);
+    const [r, g, b] = px.getImageData(0, 0, 1, 1).data;
+    return r > 2 * Math.max(g, b) ? "red" : r > 180 && g > 90 && b < 90 ? "amber" : `rgb ${r} ${g} ${b}`;
+  });
 
   const boxes = (sidebar: Locator) => sidebar.evaluate((root, ids) => ids.map((id) => {
     const row = root.querySelector(`[data-order-id="${id}"] .row-card`)!;
@@ -130,6 +139,10 @@ test.describe("the column with twenty pieces of work", () => {
     await expect(row(3).getByTestId("work-line")).toHaveAttribute("data-over", "true");
     await expect(row(3).locator('[data-part="late"]')).toBeVisible();
     await expect(row(4).getByTestId("work-line")).toHaveAttribute("data-state", "still");
+    const failed = WORKS.findIndex((w) => w.failed);
+    await expect(row(failed).getByTestId("work-line")).toHaveAttribute("data-state", "failed");
+    expect(await inkOf(row(failed).locator('[data-part="now"]')), "the dot of a failed work is red").toBe("red");
+    expect(await inkOf(row(3).locator('[data-part="now"]')), "the dot of a late one is amber").toBe("amber");
     // On time and re-estimated is not late: no amber.
     await expect(row(0).locator('[data-part="late"]')).toHaveCount(0);
   });
@@ -139,7 +152,8 @@ test.describe("the column with twenty pieces of work", () => {
     const sidebar = await open(page, request, { working: true, openedBy: topics[0] });
     await sidebar.locator(`[data-order-id="${topics[0]}"]`).getByTestId("topic-cards-chip").click();
     const rows = sidebar.getByTestId("topic-card-row");
-    await expect(rows).toHaveCount(WORKS.length);
+    // A failed card is not nested under its chat: the board keeps it.
+    await expect(rows).toHaveCount(WORKS.filter((w) => !w.failed).length);
     await expect(rows.first().getByTestId("work-line")).toBeVisible();
     await expect(rows.first().getByTestId("row-work-time")).toHaveText("28 min");
     const off = await rows.evaluateAll((els) => els.map((el) => {
@@ -151,11 +165,33 @@ test.describe("the column with twenty pieces of work", () => {
     await sidebar.screenshot({ path: `${SHOTS}/column-cards-under-chat.png` });
   });
 
+  test("a sub-agent's row under its chat has its own line", async ({ page, request }) => {
+    const child = await createTopic(request, "Revisore dei testi", { parentId: topics[7] });
+    try {
+      await page.setViewportSize({ width: 1440, height: 1000 });
+      await page.route(/\/api\/live-work(\?|$)/, (route) => route.fulfill({ json: { agents: [{
+        kind: "agent", id: child.id, name: "Revisore dei testi", runtime: "topics", state: "working", preview: null, parentTopicId: topics[7],
+        startedAt: new Date(Date.now() - 4 * MIN - 5_000).toISOString(), estimate: { firstMs: 12 * MIN, reviseAtMs: null, revisedMs: null },
+      }] } }));
+      const sidebar = await open(page, request, { working: false });
+      await sidebar.locator(`[data-order-id="${topics[7]}"]`).getByTestId("subagents-accordion").click();
+      const row = sidebar.locator(".row-card", { hasText: "Revisore dei testi" });
+      const line = row.getByTestId("work-line");
+      await expect(line).toHaveAttribute("data-state", "working");
+      await expect(line).toHaveAttribute("aria-label", /^4 min di 12 min, ancora ~8 min$/);
+      await expect(row.getByTestId("row-work-time")).toHaveText("4 min");
+      await sidebar.screenshot({ path: `${SHOTS}/column-sub-agent.png` });
+    } finally {
+      await deleteTopic(request, child.id).catch(() => {});
+    }
+  });
+
   /** What the page does in `ms`: changes under the rows, layouts and style passes, main thread time. */
   async function cost(page: Page, sidebar: Locator, ms: number) {
-    const cdp = await page.context().newCDPSession(page);
-    await cdp.send("Performance.enable");
-    const read = async () => Object.fromEntries((await cdp.send("Performance.getMetrics")).metrics.map((m) => [m.name, m.value])) as Record<string, number>;
+    // Layouts and thread time have a channel in Chromium only: WebKit gives the frames, the changes and the animations.
+    const cdp = page.context().browser()?.browserType().name() === "chromium" ? await page.context().newCDPSession(page) : null;
+    await cdp?.send("Performance.enable");
+    const read = async (): Promise<Record<string, number>> => cdp ? Object.fromEntries((await cdp.send("Performance.getMetrics")).metrics.map((m) => [m.name, m.value])) : {};
     const a = await read();
     const seen = await sidebar.evaluate((root, wait) => new Promise<{ changes: number; frames: number; slowest: number; animations: number }>((done) => {
       let changes = 0; let frames = 0; let slowest = 0; let last = performance.now();
@@ -166,6 +202,7 @@ test.describe("the column with twenty pieces of work", () => {
       requestAnimationFrame(tick);
     }), ms);
     const b = await read();
+    if (!cdp) return seen;
     const spent = (k: string) => Math.round((b[k] - a[k]) * 1000);
     return { ...seen, layouts: b.LayoutCount - a.LayoutCount, styles: b.RecalcStyleCount - a.RecalcStyleCount, layoutMs: spent("LayoutDuration"), scriptMs: spent("ScriptDuration"), taskMs: spent("TaskDuration") };
   }
