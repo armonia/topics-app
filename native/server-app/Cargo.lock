@@ -4468,6 +4468,7 @@ dependencies = [
  "topics-server-core",
  "topics-server-files",
  "topics-server-metering",
+ "topics-server-shared",
  "topics-server-system-around",
  "unicode-normalization",
  "url",

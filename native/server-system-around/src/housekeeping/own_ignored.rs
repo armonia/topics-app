@@ -19,7 +19,7 @@ const GIT_TIMEOUT: Duration = Duration::from_secs(30);
 pub fn is_disposable(path: &str) -> bool {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        Regex::new(r"(^|/)(node_modules|\.next|\.turbo|target|dist|build|out|coverage|test-results|playwright-report|\.venv|venv|__pycache__|\.pytest_cache|\.cache|\.parcel-cache|\.svelte-kit|\.astro|\.vercel|\.wrangler|\.open-next|generated/prisma|dist-[^/]+)(/|$)|test-results\.json$|\.DS_Store$|\.tsbuildinfo$|\.log$|\.pyc$")
+        Regex::new(r"(^|/)(node_modules|\.next|\.turbo|target|dist|build|out|coverage|test-results|playwright-report|\.venv|venv|__pycache__|\.pytest_cache|\.cache|\.parcel-cache|\.svelte-kit|\.astro|\.vercel|\.wrangler|\.open-next|generated/prisma|dist-[^/]+|\.build-client|reports/mutation)(/|$)|(^|/)openspec/coverage-map\.json$|(^|/)design-conformity\.json$|test-results\.json$|\.DS_Store$|\.tsbuildinfo$|\.log$|\.pyc$")
             .expect("static pattern")
     })
     .is_match(path)
@@ -139,17 +139,39 @@ fn git(argv: &[&str]) -> Option<String> {
     (done.code == Some(0) && !done.timed_out).then_some(done.stdout)
 }
 
+/// The git options that ask about this folder, or `None` when nobody can. With the
+/// registration lost git exits 128 in there for good: the main checkout's git dir
+/// reads the same tree. With no `.git` at all git would answer about a parent.
+fn git_for(worktree: &Path, main: Option<&Path>) -> Option<Vec<String>> {
+    let dot_git = worktree.join(".git");
+    if !dot_git.exists() {
+        return None;
+    }
+    let base = vec!["-C".to_owned(), worktree.to_string_lossy().into_owned()];
+    let admin = std::fs::read_to_string(&dot_git).ok().and_then(|text| text.lines().find_map(|l| l.strip_prefix("gitdir:")).map(|l| l.trim().to_owned()));
+    if admin.is_none_or(|admin| worktree.join(admin).exists()) {
+        return Some(base);
+    }
+    let main = main?.to_string_lossy().into_owned();
+    let common = git(&["git", "-C", &main, "rev-parse", "--path-format=absolute", "--git-common-dir"])?;
+    Some([base, vec![format!("--git-dir={}", common.trim()), format!("--work-tree={}", worktree.display())]].concat())
+}
+
 pub fn find_own_ignored_file(worktree: &Path, main: Option<&Path>) -> OwnIgnored {
-    let dir = worktree.to_string_lossy();
-    let Some(status) = git(&["git", "--no-optional-locks", "-C", &dir, "status", "--porcelain", "--ignored=matching"]) else { return OwnIgnored::Unreadable };
+    let Some(at) = git_for(worktree, main) else { return OwnIgnored::Unreadable };
+    let argv = |args: &[&'static str]| -> Vec<String> {
+        ["git", "--no-optional-locks"].iter().map(|a| (*a).to_owned()).chain(at.iter().cloned()).chain(args.iter().map(|a| (*a).to_owned())).collect()
+    };
+    let run = |argv: Vec<String>| git(&argv.iter().map(String::as_str).collect::<Vec<_>>());
+    let Some(status) = run(argv(&["status", "--porcelain", "--ignored=matching"])) else { return OwnIgnored::Unreadable };
     if let Some(own) = first_own_ignored(&ignored_paths(&status), worktree, main) {
         return OwnIgnored::Found(Some(own));
     }
     // Second question, precious names only: it enters the folders status sums up as `!! build/`.
     let specs: Vec<String> = PRECIOUS_GLOBS.iter().map(|g| format!(":(glob)**/{g}")).collect();
-    let mut argv = vec!["git", "-C", &dir, "ls-files", "-o", "-i", "--exclude-standard", "-z", "--"];
-    argv.extend(specs.iter().map(String::as_str));
-    let Some(listed) = git(&argv) else { return OwnIgnored::Unreadable };
+    let mut ls = argv(&["ls-files", "-o", "-i", "--exclude-standard", "-z", "--"]);
+    ls.extend(specs);
+    let Some(listed) = run(ls) else { return OwnIgnored::Unreadable };
     let found = listed.split('\0').filter(|f| !f.is_empty()).find(|f| !main.is_some_and(|m| one_file_is_copy(&worktree.join(f), &m.join(f))));
     OwnIgnored::Found(found.map(str::to_owned))
 }

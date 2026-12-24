@@ -576,14 +576,14 @@ impl Shared {
             Err(format!("{what}: {}", if why.is_empty() { format!("exit {}", r.code) } else { why.to_owned() }))
         };
         let list = |args: &[&str]| args.iter().map(|a| (*a).to_owned()).collect::<Vec<_>>();
+        // In the throwaway repo only: no automatic maintenance and none of the user's hooks. It borrows
+        // the whole checkout, and a `reference-transaction` hook run per ref costs thousands of processes.
+        let scratch = |args: &[&str]| list(&[&["-c", "maintenance.auto=false", "-c", "core.hooksPath=/dev/null"], args].concat());
         let tip_ref = format!("refs/heads/{branch}");
         let dir_text = work.to_string_lossy().into_owned();
 
         let objects = must(list(&["rev-parse", "--path-format=absolute", "--git-common-dir"]), repo.clone(), "checkout illeggibile".into()).await?;
         let local_head = must(list(&["rev-parse", "HEAD"]), repo, "HEAD del checkout".into()).await?;
-        // In the throwaway repo only: no automatic maintenance and none of the user's hooks. It borrows
-        // the whole checkout, and a `reference-transaction` hook run per ref costs thousands of processes.
-        let scratch = |args: &[&str]| list(&[&["-c", "maintenance.auto=false", "-c", "core.hooksPath=/dev/null"], args].concat());
         must(scratch(&["init", "--bare", "-q", &dir_text]), self.deps.temp_dir.clone(), "repo temporaneo".into()).await?;
         let alternates = format!("{}\n", Path::new(&objects).join("objects").display());
         std::fs::write(work.join("objects").join("info").join("alternates"), alternates).map_err(|e| e.to_string())?;
