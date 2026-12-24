@@ -36,8 +36,8 @@ export function TopicsCheckRow({ check }: { check: TopicsCheck }) {
         onClick={() => setOpen((v) => !v)}
         data-testid="topics-check-toggle"
       >
-        <ChevronRight size={12} className={open ? 'rotate-90' : ''} aria-hidden="true" />
-        {voices.map((v) => v.detail).join(' · ')}
+        <ChevronRight size={12} className={`flex-none ${open ? 'rotate-90' : ''}`} aria-hidden="true" />
+        <span className="block min-w-0 first-letter:uppercase">{voices.map((v) => v.detail).join(' · ')}</span>
       </button>
       {daily && (
         <p className={`px-2 pl-6 text-compact ${dailyState === 'red' ? DANGER_TEXT : dailyState === 'green' ? SUCCESS_TEXT : 'text-app-text-tertiary'}`} data-testid="topics-check-daily" data-state={dailyState}>
