@@ -3,19 +3,25 @@
 //! turn does not own; the text floor stays under it, so a form the parser
 //! misreads never gets through where the floor stopped it.
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use super::js::{self, re};
+use super::push::{self, REASON_PUSH};
 use super::rm_allow::{self, REASON_FORCED, REASON_ROOT};
 use super::rm_opaque as opaque;
+use super::rm_stdin::{self as stdin, Feed};
 use super::TurnScope;
-use crate::shell::{self, parse, s, u, Command, List, Node, NodeKind, Part, Script, Statement, Word, U};
+use crate::shell::{self, parse, s, u, Command, List, Node, NodeKind, Part, Redirect, Script, Statement, Word, U};
 
 const REASON_UNRESOLVED: &str = "rm con un bersaglio o un'opzione che non si risolve in un percorso letterale"; // allow-italian: the refusal the model reads
 const REASON_OPAQUE: &str = "comando dal nome non letterale con opzioni -r/-f o bersagli fuori dal progetto: non si sa cosa esegue"; // allow-italian: the refusal the model reads
 pub const REASON_UNPARSED: &str = "comando che non si riesce ad analizzare"; // allow-italian: the refusal the model reads
 /// Array assignments handed to a command, each read again inside the one before.
 const MAX_ARRAY_NESTING: u32 = 4;
+/// How many times one command may hand text on stdin to a shell: each is judged
+/// again, and shells inside that text multiply.
+const MAX_FED_SHELLS: u32 = 64;
 /// Values one word may expand to through braces: past it the word is not read
 /// (JavaScript would run out of memory there).
 const MAX_BRACE_VALUES: usize = 4096;
@@ -46,6 +52,12 @@ struct State<'a> {
     /// The command as the agent wrote it.
     root: &'a str,
     arrays: u32,
+    /// The text on stdin at this point, as far as the command shows it.
+    stdin: Rc<[Feed]>,
+    /// Shells fed from stdin so far, one count for the whole command.
+    fed: Rc<Cell<u32>>,
+    /// Where the nearest redirect list after a compound command starts.
+    redirect_at: Option<usize>,
     scope: Option<&'a TurnScope>,
 }
 
@@ -434,9 +446,7 @@ fn judge_opaque_source(words: &[Word], state: &State) -> Verdict {
     let script = parse(&source);
     let mut verdict = None;
     if script.errors.is_empty() {
-        let mut inner = state.clone();
-        inner.source = source.into();
-        verdict = judge_script(&script, &mut inner);
+        verdict = judge_script(&script, &mut state.clone());
     }
     verdict.or_else(|| (words.iter().any(|w| literal_word(w, state).is_none()) && mentions_rm(state)).then_some(REASON_UNRESOLVED))
 }
@@ -448,9 +458,96 @@ fn judge_source(source: &[u16], state: &State) -> Verdict {
     if !script.errors.is_empty() {
         return Some(REASON_UNPARSED);
     }
-    let mut inner = state.clone();
-    inner.source = source.into();
-    judge_script(&script, &mut inner)
+    judge_script(&script, &mut state.clone())
+}
+
+fn without_stdin() -> Rc<[Feed]> {
+    Rc::from([])
+}
+
+/// The text a shell reads from stdin, judged as the commands it is. Text the
+/// guard could not read in full is judged for what it shows, and refused when
+/// the command names rm, quotes and backslashes inside the name put aside.
+fn judge_stdin(state: &State) -> Verdict {
+    for feed in state.stdin.iter() {
+        state.fed.set(state.fed.get().saturating_add(1));
+        if state.fed.get() > MAX_FED_SHELLS || feed.too_long {
+            return Some(REASON_UNPARSED);
+        }
+        let Some(_frame) = shell::enter() else { return Some(REASON_UNPARSED) };
+        let script = parse(&feed.source);
+        if !script.errors.is_empty() {
+            if feed.known {
+                return Some(REASON_UNPARSED);
+            }
+        } else {
+            let mut inner = state.clone();
+            inner.stdin = without_stdin();
+            if let Some(v) = judge_script(&script, &mut inner) {
+                return Some(v);
+            }
+        }
+        if !feed.known && has_rm(&state.root.replace(['\'', '"', '\\'], "")) {
+            return Some(REASON_UNRESOLVED);
+        }
+    }
+    None
+}
+
+/// Judges what runs under these redirects: their own words, then `run` with the
+/// text they put on stdin.
+fn judge_redirected<'a>(redirects: &[Redirect], state: &mut State<'a>, run: impl FnOnce(&mut State<'a>) -> Verdict) -> Verdict {
+    let words = stdin::redirect_words(redirects);
+    if let Some(v) = judge_nested(&words.iter().map(Some).collect::<Vec<_>>(), state) {
+        return Some(v);
+    }
+    // `state` is shared with what follows (a `cd` in a group stays): put back what is only true in here.
+    let (stdin_before, redirect_before) = (state.stdin.clone(), state.redirect_at);
+    if let Some(own) = stdin::redirect_feeds(redirects, &|w| literal_word(w, state)) {
+        state.stdin = own.into();
+    }
+    state.redirect_at = redirects.first().map(|r| r.pos).or(redirect_before);
+    let inside = run(state);
+    state.stdin = stdin_before;
+    state.redirect_at = redirect_before;
+    inside
+}
+
+/// `(( … )) > f`: the parser gives such a node the position and the text of what
+/// follows the redirect. The real one ends where the redirects start, so every
+/// `((` before them that reads as one arithmetic command up to there is judged:
+/// the real one is always among those.
+fn judge_displaced_arithmetic(state: &State) -> Verdict {
+    let mut before = shell::slice(&state.source, 0, state.redirect_at.unwrap_or(0));
+    while let Some((&last, rest)) = before.split_last() {
+        if !shell::js_space(last) {
+            break;
+        }
+        before = rest;
+    }
+    let mut found = false;
+    for at in (0..before.len().saturating_sub(1)).rev() {
+        if before.get(at..at + 2) != Some(&[40, 40]) {
+            continue;
+        }
+        let text = before.get(at..).unwrap_or(&[]);
+        let script = parse(text);
+        if shell::blown() {
+            return Some(REASON_UNPARSED);
+        }
+        let real = script.errors.is_empty()
+            && script.commands.first().is_some_and(|st| matches!(st.command.kind, NodeKind::ArithmeticCommand { .. }) && st.command.end == text.len());
+        if !real {
+            continue;
+        }
+        found = true;
+        let mut inner = state.clone();
+        inner.redirect_at = None;
+        if let Some(v) = judge_script(&script, &mut inner) {
+            return Some(v);
+        }
+    }
+    (!found).then_some(REASON_UNPARSED)
 }
 
 fn change_dir(args: &[Word], state: &mut State, name: &str) {
@@ -474,9 +571,11 @@ fn change_dir(args: &[Word], state: &mut State, name: &str) {
     };
 }
 
-/// Where a shell's own options end and whether `-c` was among them.
-fn shell_operand(args: &[Word], state: &State) -> (usize, bool) {
+/// Where a shell's own options end and whether `-c` was among them; with `-s`
+/// the operands are only arguments and the code comes from stdin.
+fn shell_operand(args: &[Word], state: &State) -> (usize, bool, bool) {
     let mut inline = false;
+    let mut reads_stdin = false;
     let mut i = 0;
     while let Some(word) = args.get(i) {
         let Some(value) = literal_word(word, state) else { break };
@@ -497,19 +596,28 @@ fn shell_operand(args: &[Word], state: &State) -> (usize, bool) {
         if re!(r"^-[a-zA-Z]*c").is_match(&value) {
             inline = true;
         }
+        if re!(r"^-[a-zA-Z]*s").is_match(&value) {
+            reads_stdin = true;
+        }
         if value.ends_with(['o', 'O']) {
             i += 1;
         }
         i += 1;
     }
-    (i, inline)
+    (i, inline, reads_stdin && !inline)
 }
 
 fn judge_shell(args: &[Word], state: &State) -> Verdict {
-    let (index, inline) = shell_operand(args, state);
-    let operand = args.get(index)?;
+    let (index, inline, reads_stdin) = shell_operand(args, state);
+    let Some(operand) = args.get(index) else { return judge_stdin(state) };
+    let value = literal_word(operand, state);
+    if reads_stdin || (!inline && value.as_deref().is_none_or(stdin::names_stdin)) {
+        if let Some(v) = judge_stdin(state) {
+            return Some(v);
+        }
+    }
     // `bash -c "$C"`, `bash <(echo rm …)`: the code that will run is not in the command.
-    let Some(value) = literal_word(operand, state) else {
+    let Some(value) = value else {
         return if inline {
             judge_opaque_source(std::slice::from_ref(operand), state)
         } else {
@@ -560,8 +668,12 @@ fn judge_invocation(name: &str, args: &[Word], state: &State, cwd: Option<&str>,
         };
     }
     if SOURCE_COMMANDS.contains(&name) {
-        let unread = args.first().is_some_and(|w| literal_word(w, state).is_none());
-        return (unread && mentions_rm(state)).then_some(REASON_UNRESOLVED);
+        let Some(first) = args.first() else { return None };
+        return match literal_word(first, state) {
+            Some(file) if stdin::names_stdin(&file) => judge_stdin(&with_cwd(state, cwd)),
+            Some(_) => None,
+            None => mentions_rm(state).then_some(REASON_UNRESOLVED),
+        };
     }
     if opaque::evaluated_argument_code(name, args) {
         return Some(REASON_UNPARSED);
@@ -626,17 +738,24 @@ fn judge_ssh(args: &[Word], state: &State, may_prove: bool) -> Verdict {
     let words: Vec<Option<String>> = args.iter().map(|w| literal_word(w, state)).collect();
     let mut remote = state.clone();
     remote.cwd = None;
+    remote.redirect_at = None;
     remote.scope = None;
+    let remote_words = opaque::ssh_remote_words(args, &|w| literal_word(w, state));
+    // With no command the remote login shell runs what it reads.
+    if remote_words.is_empty() {
+        if let Some(v) = judge_stdin(&remote) {
+            return Some(v);
+        }
+    }
     if words.iter().any(Option::is_none) {
         if mentions_rm(state) {
             return Some(REASON_UNRESOLVED);
         }
-        // Only an opaque command word on the remote side is judged here.
-        let remote_words = opaque::ssh_remote_words(args, &|w| literal_word(w, state));
+        // Only an opaque command word on the remote side is judged here, and the text sent to it.
         if remote_words.is_empty() {
             return None;
         }
-        return judge_opaque_source(remote_words, &remote).filter(|v| *v == REASON_OPAQUE);
+        return judge_opaque_source(remote_words, &remote).filter(|v| *v == REASON_OPAQUE || !state.stdin.is_empty());
     }
     let words: Vec<U> = words.into_iter().flatten().map(|w| u(&w)).collect();
     for k in 0..words.len() {
@@ -645,9 +764,7 @@ fn judge_ssh(args: &[Word], state: &State, may_prove: bool) -> Verdict {
         if !script.errors.is_empty() || shell::blown() {
             return Some(REASON_UNPARSED);
         }
-        let mut inner = remote.clone();
-        inner.source = source.into();
-        if let Some(v) = judge_script(&script, &mut inner) {
+        if let Some(v) = judge_script(&script, &mut remote.clone()) {
             return Some(v);
         }
     }
@@ -668,12 +785,13 @@ fn judge_command(command: &Command, state: &mut State) -> Verdict {
         .collect();
     // `x=($(…))`: the elements of an array are expanded when it is assigned.
     let elements: Vec<&Word> = command.prefix.iter().flat_map(|a| a.array.iter().flatten()).collect();
+    let redirected = stdin::redirect_words(&command.redirects);
     let words: Vec<Option<&Word>> = std::iter::once(command.name.as_ref())
         .chain(command.suffix.iter().map(Some))
         .chain(command.prefix.iter().map(|a| a.value.as_ref()))
         .chain(indexes.iter().map(Option::as_ref))
         .chain(elements.iter().map(|w| Some(*w)))
-        .chain(command.redirects.iter().map(|r| r.target.as_ref()))
+        .chain(redirected.iter().map(Some))
         .collect();
     // An index, or an element `[i]=v`, is arithmetic: text with code in it is not read.
     let evaluated = indexes.iter().any(|w| opaque::literal_code(w.as_ref()))
@@ -685,10 +803,19 @@ fn judge_command(command: &Command, state: &mut State) -> Verdict {
         return nested;
     }
     let name_word = command.name.as_ref()?;
+    if !state.scope.is_some_and(|s| s.leased_push_is_reviewed) {
+        let typed: Vec<String> = std::iter::once(name_word).chain(command.suffix.iter()).map(|w| s(&w.value())).collect();
+        if push::rewrites_remote(&typed) {
+            return Some(REASON_PUSH);
+        }
+    }
     // A command word that is not a literal can be anything, rm included.
     let Some(name_value) = literal_word(name_word, state) else {
         return if has_rm_units(shell::slice(&state.source, command.pos, command.end)) {
             Some(REASON_UNRESOLVED)
+        } else if name_word.text == u("[") {
+            // A lone `[` is `test`.
+            None
         } else {
             judge_opaque_run(&command.suffix, state, state.cwd.as_deref())
         };
@@ -699,20 +826,14 @@ fn judge_command(command: &Command, state: &mut State) -> Verdict {
         change_dir(args, state, name);
         return None;
     }
-    if SHELLS.contains(&name) || name == "eval" || SOURCE_COMMANDS.contains(&name) {
-        for redirect in &command.redirects {
-            let content = redirect.content.borrow().clone();
-            if let Some(content) = content {
-                if let Some(v) = judge_source(&content, state) {
-                    return Some(v);
-                }
-            }
-        }
+    let mut fed = state.clone();
+    if let Some(own) = stdin::redirect_feeds(&command.redirects, &|w| literal_word(w, state)) {
+        fed.stdin = own.into();
     }
     if name == "ssh" {
-        return judge_ssh(args, state, command.redirects.is_empty());
+        return judge_ssh(args, &fed, command.redirects.is_empty());
     }
-    judge_invocation(name, args, state, state.cwd.as_deref(), false)
+    judge_invocation(name, args, &fed, state.cwd.as_deref(), false)
 }
 
 /// A shell at the end of a pipe runs whatever the pipe writes.
@@ -724,7 +845,7 @@ fn shell_fed_by_pipe(node: &Node, state: &State) -> bool {
     if !SHELLS.contains(&name) && !SOURCE_COMMANDS.contains(&name) {
         return false;
     }
-    let (index, inline) = shell_operand(&command.suffix, state);
+    let (index, inline, _) = shell_operand(&command.suffix, state);
     let reads_stdin = !inline && (command.suffix.get(index).is_none() || SOURCE_COMMANDS.contains(&name));
     reads_stdin && mentions_rm(state)
 }
@@ -759,8 +880,7 @@ fn judge_statements(statements: &[Statement], state: &mut State) -> Verdict {
 
 fn judge_statement(st: &Statement, state: &mut State) -> Verdict {
     let Some(_frame) = shell::enter() else { return Some(REASON_UNPARSED) };
-    let targets: Vec<Option<&Word>> = st.redirects.iter().map(|r| r.target.as_ref()).collect();
-    judge_nested(&targets, state).or_else(|| judge_node(&st.command, state))
+    judge_redirected(&st.redirects, state, |state| judge_node(&st.command, state))
 }
 
 fn judge_node(node: &Node, state: &mut State) -> Verdict {
@@ -770,12 +890,18 @@ fn judge_node(node: &Node, state: &mut State) -> Verdict {
         NodeKind::Statement(st) => judge_statement(st, state),
         NodeKind::Command(command) => judge_command(command, state),
         NodeKind::Pipeline { commands, .. } => {
+            let mut piped = state.stdin.clone();
             for (i, element) in commands.iter().enumerate() {
                 if i > 0 && shell_fed_by_pipe(element, state) {
                     return Some(REASON_UNRESOLVED);
                 }
-                if let Some(v) = judge_node(element, &mut state.clone()) {
+                let mut each = state.clone();
+                each.stdin = piped.clone();
+                if let Some(v) = judge_node(element, &mut each) {
                     return Some(v);
+                }
+                if i + 1 < commands.len() {
+                    piped = Rc::from([stdin::output_feed(element, &piped, &|w| literal_word(w, state))]);
                 }
             }
             None
@@ -795,7 +921,8 @@ fn judge_node(node: &Node, state: &mut State) -> Verdict {
         }
         NodeKind::Case { word, items } => {
             let bodies: Vec<Body> = items.iter().map(|i| Body::List(&i.body)).collect();
-            judge_nested(&[Some(word)], state).or_else(|| judge_branches(&bodies, state))
+            let patterns: Vec<Option<&Word>> = items.iter().flat_map(|i| i.pattern.iter().map(Some)).collect();
+            judge_nested(&[Some(word)], state).or_else(|| judge_nested(&patterns, state)).or_else(|| judge_branches(&bodies, state))
         }
         NodeKind::ArithmeticFor { initialize, test, update, body } => {
             let header: Vec<Word> = [initialize, test, update]
@@ -815,16 +942,17 @@ fn judge_node(node: &Node, state: &mut State) -> Verdict {
                 .or_else(|| mentions_rm_in(node.pos, node.end, state))
         }
         NodeKind::ArithmeticCommand { expression } => {
-            // `(( … )) > f`: the parser, like the one it was translated from, reads the body from after the
-            // redirect, so an expansion in the real one was never seen.
+            // Past the redirect another `((` may start there, in code whose errors only the nested script knows.
             let opens = shell::slice(&state.source, node.pos, node.pos + 2) == u("((");
-            if !opens && state.source.iter().any(|&c| c == u16::from(b'$') || c == u16::from(b'`')) {
-                return Some(REASON_UNPARSED);
+            if !opens || state.redirect_at.is_some_and(|at| node.pos >= at) {
+                return judge_displaced_arithmetic(state);
             }
             let word = arithmetic_word(expression.get(), expression.body().to_vec());
             judge_nested(&[Some(&word)], state).or_else(|| mentions_rm_in(node.pos, node.end, state))
         }
-        NodeKind::Function { body, .. } | NodeKind::Coproc { body, .. } => judge_branches(&[Body::Node(body)], state),
+        NodeKind::Function { body, redirects, .. } | NodeKind::Coproc { body, redirects, .. } => {
+            judge_redirected(redirects, state, |state| judge_branches(&[Body::Node(body)], state))
+        }
     }
 }
 
@@ -835,6 +963,11 @@ fn arithmetic_word(tree: Option<&shell::Arith>, text: U) -> Word {
 }
 
 fn judge_script(script: &Script, state: &mut State) -> Verdict {
+    // A script with a text of its own (a string judged again, escaped backticks): positions index that.
+    if !Rc::ptr_eq(&state.source, &script.source) {
+        state.source = script.source.clone();
+        state.redirect_at = None;
+    }
     judge_statements(&script.commands, state)
 }
 
@@ -851,6 +984,9 @@ fn initial<'a>(command: &'a str, source: &[u16], scope: Option<&'a TurnScope>) -
         source: source.into(),
         root: command,
         arrays: 0,
+        stdin: without_stdin(),
+        fed: Rc::new(Cell::new(0)),
+        redirect_at: None,
         scope,
     }
 }
