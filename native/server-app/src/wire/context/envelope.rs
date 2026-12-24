@@ -125,8 +125,13 @@ async fn topic(app: &App, column: &'static str, value: String) -> Result<Option<
         .map_err(|e| Reply::error(500, &e.to_string()))
 }
 
+/// The routes of the context refuse with `ctx.json`, not `errorResponse`: never stored either.
+fn refuse(status: u16, message: &str) -> Response {
+    Reply::json_status(status, json!({ "error": message }))
+}
+
 pub(super) async fn live(app: Arc<App>, query: Option<String>) -> Response {
-    let Some(session) = param(&query, "sessionKey").filter(|s| !s.is_empty()) else { return Reply::error(400, "sessionKey required") };
+    let Some(session) = param(&query, "sessionKey").filter(|s| !s.is_empty()) else { return refuse(400, "sessionKey required") };
     let key = session.clone();
     let row = match app.ctx.db.read(move |db| Ok(get_session_context(db, &key).map_err(|e| e.to_string()))).await {
         Ok(Ok(row)) => row,
@@ -190,10 +195,10 @@ fn layer(id: &str) -> usize {
 }
 
 pub(super) async fn analyze(app: Arc<App>, query: Option<String>) -> Response {
-    let Some(id) = param(&query, "topicId").filter(|s| !s.is_empty()) else { return Reply::error(400, "topicId parameter required") };
+    let Some(id) = param(&query, "topicId").filter(|s| !s.is_empty()) else { return refuse(400, "topicId parameter required") };
     let topic = match topic(&app, "id", id).await {
         Ok(Some(topic)) => topic,
-        Ok(None) => return Reply::error(404, "Topic not found"),
+        Ok(None) => return refuse(404, "Topic not found"),
         Err(response) => return response,
     };
     let provider = match provider(&app, topic.provider.as_deref()) {
@@ -250,7 +255,7 @@ pub(super) async fn analyze(app: Arc<App>, query: Option<String>) -> Response {
 
 /// The chat of a preview or snapshot route, refused for the global coordinator.
 async fn guarded(app: &Arc<App>, id: &str, what: &str) -> Result<Topic, Response> {
-    let topic = topic(app, "id", id.to_string()).await?.ok_or_else(|| Reply::error(404, "Topic not found"))?;
+    let topic = topic(app, "id", id.to_string()).await?.ok_or_else(|| refuse(404, "Topic not found"))?;
     let chat = id.to_string();
     let coordinator = app.ctx.db.read(move |db| Ok(is_global_orchestrator_topic(db, &chat))).await.map_err(|e| Reply::error(500, &e.to_string()))?;
     if coordinator {

@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 
 export const DRIVER = process.env.TOPICS_DB_DRIVER
-  ?? join(import.meta.dir, "target/release", process.platform === "win32" ? "driver.exe" : "driver");
+  ?? join(import.meta.dir, "target/release", process.platform === "win32" ? "driver_db.exe" : "driver_db");
 
 /** Lines cut at `\n` only: `readline` also cuts at U+2028, which JSON leaves bare. */
 function onLines(stream: NodeJS.ReadableStream, line: (text: string) => void) {
