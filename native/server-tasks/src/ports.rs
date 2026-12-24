@@ -104,6 +104,26 @@ pub trait CommentPorts: Clock {
 // Creating and editing cards (service/write.rs).
 // ---------------------------------------------------------------------------
 pub trait WritePorts: Clock {
+    /// `serializeReviewChecks(checks)` (review slice): the text to store.
+    fn serialize_review_checks(&self, checks: &Value) -> Option<String>;
+    /// `opts.onChecksPass`: a card whose checks went green.
+    fn on_checks_pass(&self, task: &crate::api::Task);
+    /// `knownProjectPaths(db)` (`server/lib/tab-resolver.ts`).
+    fn known_project_paths(&self, db: &Connection) -> Vec<String>;
+    /// `resolveParkedChildren({ taskId, decision, by })` of the status side:
+    /// `{ task, children }`, or `None` when the question is already answered.
+    fn resolve_parked_children(&self, db: &Connection, task_id: &str, decision: &str, by: &str) -> std::result::Result<Option<Value>, String>;
+    /// `gateThenLoadBeforeLand` (landing slice): `{ response: { status, body } }`
+    /// to refuse, or `{ task, force, warning? }` to go on.
+    fn gate_land_action(&self, db: &Connection, project_id: &str, task_id: &str, force: &Value) -> Value;
+    /// `enqueueLand(projectId, taskId, { force, signer })`: the ticket.
+    fn enqueue_land(&self, project_id: &str, task_id: &str, force: bool, signer: &str) -> Value;
+    /// A frame for every connected client, from a board action.
+    fn board_broadcast(&self, frame: Value);
+    fn on_enter_todo(&self, project_id: &str, task_id: &str);
+    /// The ids of the closed browser tabs (`teardownTaskBrowserState`).
+    fn teardown_task_browser_state(&self, task_id: &str) -> Vec<String>;
+    fn stop_card_processes(&self, task_id: &str);
 }
 
 // ---------------------------------------------------------------------------
