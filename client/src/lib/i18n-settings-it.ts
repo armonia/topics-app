@@ -344,6 +344,7 @@ const SETTINGS_IT: Dict = {
   'connections.add.account': 'Account (facoltativo)',
   'connections.add.submit': 'Aggiungi',
   'connections.add.failed': 'Non si è salvata: controlla nome e comandi.',
+  'connections.needsSignature': 'Serve la tua firma: questa azione è riservata a te.',
   'connections.request.title': '{service}: serve la tua conferma',
   'connections.request.titleAccount': '{service} ({account}): serve la tua conferma',
   'connections.request.hint': "L'accesso non si rinnova da solo. Approva per riprovare il rinnovo o rifiuta.",
