@@ -293,7 +293,9 @@ test.describe.serial("chat turn end → OS banner, whatever the runtime", () => 
     }
   });
 
-  test("the row of a chat held by another window drops its 'done' mark when clicked, though the chat opens over there", async ({ page, request }) => {
+  // The page updates by itself, the app does not: the one from before the window
+  // commands is asked for the window only, the new one for the tab in it.
+  for (const command of ["window_focus_label", "window_show_pane"]) test(`the row of a chat held by another window drops its 'done' mark when clicked, though the chat opens over there (${command})`, async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "CHAT-DONE-01" });
     const stamp = Date.now();
     const nameX = `Detached Chat ${stamp}`;
@@ -308,13 +310,14 @@ test.describe.serial("chat turn end → OS banner, whatever the runtime", () => 
       // The desktop shell, faked through the one helper that keeps its network
       // on the test server. Its only job here: say the other window came
       // forward, and record that the row asked for it.
-      await fakeTauriShell(page, () => {
+      await fakeTauriShell(page, (command) => {
         window.__shellCalls = [];
         return (cmd: string) => {
           window.__shellCalls!.push(cmd);
-          return cmd === "window_show_pane" ? true : null;
+          if (cmd === "window_spaces_saved" && command === "window_show_pane") return {};
+          return cmd === command ? true : null;
         };
-      });
+      }, command);
       // Another window holds X. X has no tab here, so being held elsewhere is
       // also what gives it a row.
       await routeStreamFrames(page, {
@@ -335,7 +338,7 @@ test.describe.serial("chat turn end → OS banner, whatever the runtime", () => 
       // The click brings the other window forward and opens nothing here: the
       // chat never mounts a pane in this window, and the mark still goes.
       await rowX.click();
-      await expect.poll(() => page.evaluate(() => window.__shellCalls ?? []), { timeout: 10_000 }).toContain("window_show_pane");
+      await expect.poll(() => page.evaluate(() => window.__shellCalls ?? []), { timeout: 10_000 }).toContain(command);
       await expect(rowX, "the row kept its 'done' mark after the click").not.toHaveAttribute("data-attention", /.+/, { timeout: 10_000 });
       await expect(page.locator('[role="tab"][data-pane-id]', { hasText: nameX })).toHaveCount(0);
     } finally {

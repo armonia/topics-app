@@ -20,9 +20,6 @@ const CHANNEL = 'unsaved-text';
 /** Only for a page without Web Locks (plain http from another device). One that is
  *  stuck longer still has its text in memory and writes it again. */
 const ANSWER_MS = 2000;
-/** A window that closes is alive when it says so and dead a moment later, with
- *  no word in between: whoever waits for its text looks again. */
-const LOOK_AGAIN_MS = 1500;
 
 export interface UnsavedEntry {
   /** The real path: two links to one file are one file. */
@@ -264,13 +261,32 @@ export function createUnsavedText(place: string | null = null): UnsavedText {
       return () => { watchers.delete(tell); };
     },
     onFreed(tell) {
-      const onStorage = (e: StorageEvent) => { if (e.key?.startsWith(PREFIX) && parse(e.newValue)?.free) tell(); };
+      // A window can die without a word. The browser lets go of its lock then, and
+      // hands it to whoever is in line: no clock, and nothing read meanwhile.
+      const inLine = new Set<string>();
+      const stop = new AbortController();
+      const waitFor = (entry: UnsavedEntry | null) => {
+        if (!entry || entry.free || entry.owner === owner || inLine.has(entry.owner)) return;
+        inLine.add(entry.owner);
+        locks()?.request(PREFIX + entry.owner, { mode: 'shared', signal: stop.signal }, () => {})
+          .then(() => { if (!stop.signal.aborted) tell(); }, () => { /* no longer waiting */ });
+      };
+      const onStorage = (e: StorageEvent) => {
+        if (!e.key?.startsWith(PREFIX)) return;
+        const entry = parse(e.newValue);
+        if (entry?.free) tell();
+        else waitFor(entry);
+      };
+      // Without locks nobody says that a window died: coming back here is when to look.
+      const onFocus = () => { if (!locks()) tell(); };
       window.addEventListener('storage', onStorage);
+      window.addEventListener('focus', onFocus);
       window.addEventListener(CHANGED_HERE, tell);
-      const again = setInterval(() => { if (allEntries().some((e) => e.owner !== owner)) tell(); }, LOOK_AGAIN_MS);
+      allEntries().forEach(waitFor);
       return () => {
-        clearInterval(again);
+        stop.abort();
         window.removeEventListener('storage', onStorage);
+        window.removeEventListener('focus', onFocus);
         window.removeEventListener(CHANGED_HERE, tell);
       };
     },

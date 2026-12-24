@@ -8,6 +8,7 @@ import { useGoToSpace } from '../components/Sidebar/useSpaceCards';
 import { spaceWindowId } from '../lib/windowRole';
 import { isSpaceClaimedLocally } from '../lib/popOutSpace';
 import { isWindowSpace } from '../lib/windowTabs';
+import { isTauri } from '../lib/shell/index';
 import { isStrayProjectPane } from '../lib/projectPanes';
 import { groupChromeActive, isDetachedWindow, firstOtherLiveSpace, tabsPerSpace } from '../components/Layout/spaceHelpers';
 
@@ -74,7 +75,8 @@ export function useSpaceGroups(openPanels: string[], activeSpaceId: string) {
   // itself, if it fired, the window would run away from its own home.
   const pinnedSpaceForHandoff = spaceWindowId();
   useEffect(() => {
-    if (!activeSpaceWindow || pinnedSpaceForHandoff) return;
+    // Off the app there is no window to leave the group to.
+    if (!isTauri || !activeSpaceWindow || pinnedSpaceForHandoff) return;
     // If the user said "I want it here" (the fallback of a click on the card,
     // when that window was not responding), the old presence does not send it
     // back.

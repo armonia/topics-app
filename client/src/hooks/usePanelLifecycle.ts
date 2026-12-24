@@ -115,6 +115,7 @@ import { isWindowSpace } from '../lib/windowTabs';
 import { spaceWindowsNow } from '../state/windowPresence';
 import { isSpaceClaimedLocally } from '../lib/popOutSpace';
 import { useWindowTabs } from './useWindowTabs';
+import { shownSpace, useShownSpace } from '../state/tornOffWindows';
 import { markTabPermanent, markTabRestored, restoreSlot, insertAtRestoreSlot } from '../lib/previewTabs';
 import { pushUndo } from '../contexts/UndoContext';
 import { subscribeLifecycle } from '../lib/wsFrameBus';
@@ -465,8 +466,9 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
   // Iscriversi al RISULTATO con `useShallow` toglie il problema alla radice:
   // il selettore rigira comunque, ma lo snapshot cambia solo quando cambia
   // l'insieme delle pane VISIBILI. Uno scroll non lo tocca.
+  useShownSpace();
   const visibleFromStore = usePaneStore(
-    useShallow((s) => filterVisiblePaneIds(openPanels, s.panes, s.spaces, s.activeSpaceId)),
+    useShallow((s) => filterVisiblePaneIds(openPanels, s.panes, s.spaces, s.activeSpaceId, shownSpace)),
   );
   const visiblePanels = isDetached ? openPanels : visibleFromStore;
   const storeHydrated = usePaneStore((s) => s.lastSeq > 0);
@@ -515,11 +517,12 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     if (!openPanels.includes(focusedPanelId)) return;
     if (visiblePanels.includes(focusedPanelId)) return;
     const s = usePaneStore.getState();
-    const target = resolvePaneSpace(s.panes[focusedPanelId], s.spaces);
+    const target = shownSpace(resolvePaneSpace(s.panes[focusedPanelId], s.spaces));
     // The only tab of this window, torn off, still has its focus. Its group is
     // drawn in another window: going there and being sent back (`useSpaceGroups`)
-    // went round until React stopped the app.
-    if (isWindowSpace(target) || (spaceWindowsNow().has(target) && !isSpaceClaimedLocally(target))) return;
+    // went round until React stopped the app. Only for a window of this app: a
+    // phone or a browser tab has none to leave the tab to.
+    if (isWindowSpace(target) || (isTauri && spaceWindowsNow().has(target) && !isSpaceClaimedLocally(target))) return;
     if (target !== s.activeSpaceId) {
       // Push the focus into the STORE first: Effect C (React→store focus) is
       // gated by storeSyncInternalRef and may not have run yet, so the
@@ -529,6 +532,9 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
       // the target space and leaves it alone.
       s.dispatch({ type: 'FOCUS_PANE', payload: { id: focusedPanelId } });
       s.dispatch({ type: 'SET_ACTIVE_SPACE', payload: { id: target } });
+      // A tab drawn here for want of its window is not of this group for the
+      // reducer, which hands the focus to another one.
+      if (usePaneStore.getState().focusedPaneId !== focusedPanelId) s.dispatch({ type: 'FOCUS_PANE', payload: { id: focusedPanelId } });
     }
   }, [isDetached, pinnedSpaceId, focusedPanelId, openPanels, visiblePanels]);
 
@@ -559,7 +565,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
       // restano solo le letture. Entrambi gli intenti passano dalla stessa
       // scadenza — un deep-link difende la sua pane per la finestra di boot, non
       // per il resto della sessione.
-      const visibleOrder = filterVisiblePaneIds(storeOrder, s.panes, s.spaces, s.activeSpaceId);
+      const visibleOrder = filterVisiblePaneIds(storeOrder, s.panes, s.spaces, s.activeSpaceId, shownSpace);
       const boardIntent = liveFocusIntent(deepLinkFocusRef.current);
       const tabIntent = liveFocusIntent(deepLinkTabFocusRef.current);
       setFocusedPanelId(prev => resolveStoreFocus({
@@ -1886,7 +1892,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
         // the focus-follow effect switch the whole window. Closing the last
         // visible tab focuses null (the space stays, rendered empty).
         const s = usePaneStore.getState();
-        const visNext = filterVisiblePaneIds(next, s.panes, s.spaces, s.activeSpaceId);
+        const visNext = filterVisiblePaneIds(next, s.panes, s.spaces, s.activeSpaceId, shownSpace);
         const visIndex = prev
           .slice(0, panelIndex)
           .filter(id => visNext.includes(id)).length;
@@ -2088,7 +2094,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
         // Spazi: hand focus to the last VISIBLE pane, not a hidden one (which
         // would drag the window to another space via focus-follow).
         const s = usePaneStore.getState();
-        const visNext = filterVisiblePaneIds(next, s.panes, s.spaces, s.activeSpaceId);
+        const visNext = filterVisiblePaneIds(next, s.panes, s.spaces, s.activeSpaceId, shownSpace);
         setFocusedPanelId(visNext.length > 0 ? visNext[visNext.length - 1] : null);
       }
       return next;

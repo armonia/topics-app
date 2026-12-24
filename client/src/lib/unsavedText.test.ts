@@ -13,19 +13,21 @@ const storage = {
 };
 /** The browser's locks: held until their work ends, or their window dies. */
 let held = new Set<string>();
+let inLine: (() => void)[] = [];
 type Work = (lock: object | null) => unknown;
 const locks = {
-  request: async (name: string, how: Work | { mode?: string }, work?: Work) => {
+  request: async (name: string, how: Work | { mode?: string; ifAvailable?: boolean }, work?: Work) => {
     const run = typeof how === 'function' ? how : work!;
     await Promise.resolve();
-    if (held.has(name)) return run(null);
+    if (held.has(name) && typeof how !== 'function' && !how.ifAvailable) await new Promise<void>((go) => { inLine.push(go); });
+    else if (held.has(name)) return run(null);
     if (typeof how !== 'function' && how.mode === 'shared') return run({});
     held.add(name);
     try {
       const done = await run({});
       await Promise.resolve();
       return done;
-    } finally { held.delete(name); }
+    } finally { held.delete(name); inLine.splice(0).forEach((go) => go()); }
   },
 };
 const ownLocks = Object.getOwnPropertyDescriptor(navigator, 'locks');
@@ -37,7 +39,7 @@ afterAll(() => {
   if (ownLocks) Object.defineProperty(navigator, 'locks', ownLocks);
   else delete (navigator as { locks?: unknown }).locks;
 });
-beforeEach(() => { store = new Map(); full = false; held = new Set(); withLocks(locks); });
+beforeEach(() => { store = new Map(); full = false; held = new Set(); inLine = []; withLocks(locks); });
 
 const FILE = '/sito/appunti.txt';
 const entries = () => [...store.values()].map((v) => JSON.parse(v) as { text: string; base: string; free: boolean });
@@ -85,6 +87,27 @@ describe('text not saved yet', () => {
     expect(told).toBe(1);
     expect(await second.takeOver(FILE, FILE)).toMatchObject({ text: 'mine', base: 'a' });
     expect(entries()).toHaveLength(1);
+  });
+
+  test('is looked for when its window dies, and not before', async () => {
+    const first = createUnsavedText();
+    // Its window holds the lock, and this page does not know the window.
+    let die = () => {};
+    first.typed(FILE, FILE, 'a', 'mine');
+    const owner = [...store.values()].map((v) => (JSON.parse(v) as { owner: string }).owner)[0];
+    void locks.request(`unsaved-text:${owner}`, () => new Promise<void>((done) => { die = done; }));
+    await new Promise((r) => setTimeout(r));
+    let told = 0;
+    const second = createUnsavedText();
+    second.hold();
+    const stop = second.onFreed(() => { told++; });
+    await new Promise((r) => setTimeout(r));
+    expect(told).toBe(0);
+    die();
+    await new Promise((r) => setTimeout(r));
+    expect(told).toBe(1);
+    expect(await second.takeOver(FILE, FILE)).toMatchObject({ text: 'mine' });
+    stop();
   });
 
   test('of a window that died without a word goes to the next one', async () => {

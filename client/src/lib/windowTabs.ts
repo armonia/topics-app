@@ -10,6 +10,7 @@
  */
 import type { Pane, SpaceMeta } from '../state/pane/types';
 import { resolvePaneSpace } from '../state/pane/reducers/spaces';
+import { usePaneStore } from '../state/pane/store';
 import { generateUUID } from '../utils/uuid';
 import { isTauri, isTauriMac } from './shell/index';
 import { beginNativeViewMovesToAnotherWindow } from './shell/nativeBrowserViews';
@@ -46,6 +47,27 @@ export function splitSaved(saved: [string, SavedFrame][]): { reopen: [string, Sa
   const byUse = [...saved].sort(([, a], [, b]) => (b.used ?? 0) - (a.used ?? 0));
   return { reopen: byUse.slice(0, REOPENED_WINDOWS), closed: byUse.slice(REOPENED_WINDOWS).map(([space]) => space) };
 }
+
+let saved: Promise<Record<string, SavedFrame> | null> | null = null;
+let shellMovesTabs = false;
+
+/**
+ * The windows of the last stop, `null` from an app that does not know them. The
+ * page updates by itself and the app does not, so this is also how the page
+ * learns, once and here only, whether the app has the window commands.
+ */
+export function savedWindows(): Promise<Record<string, SavedFrame> | null> {
+  saved ??= !isTauri ? Promise.resolve(null) : tauriInvoke<Record<string, SavedFrame> | null>('window_spaces_saved')
+    .then((answer) => {
+      shellMovesTabs = typeof answer === 'object' && answer !== null;
+      return shellMovesTabs ? answer : null;
+    })
+    .catch(() => null);
+  return saved;
+}
+
+/** Can the app follow a tab from one window to another? */
+export const canMoveTabs = () => shellMovesTabs;
 
 interface Whereabouts {
   panes: Record<string, Pane>;
@@ -93,7 +115,11 @@ export function letGoOfRow(): void {
 export async function showPaneInWindow(label: string, paneId: string, adopt = false, data: Pane | null = null): Promise<boolean> {
   if (!isTauri || !label) return false;
   try {
-    const shown = (await tauriInvoke<boolean>('window_show_pane', { label, pane: paneId, adopt, data })) === true;
+    const knows = !!(await savedWindows());
+    if (!knows && adopt) return false;
+    const shown = (await (knows
+      ? tauriInvoke<boolean>('window_show_pane', { label, pane: paneId, adopt, data })
+      : tauriInvoke<boolean>('window_focus_label', { label }))) === true;
     if (shown) letGoOfRow();
     return shown;
   } catch {
@@ -101,10 +127,10 @@ export async function showPaneInWindow(label: string, paneId: string, adopt = fa
   }
 }
 
-/** Ask this window to move these tabs into a new one. `false` anywhere but on
- *  the Mac app, where the caller keeps its own pop-out. */
+/** Ask this window to move these tabs into a new one. `false` anywhere but on a
+ *  Mac app that can: the caller keeps its own pop-out. */
 export function requestTearOff(paneIds: string[]): boolean {
-  if (!isTauriMac || paneIds.length === 0) return false;
+  if (!isTauriMac || !shellMovesTabs || paneIds.length === 0) return false;
   return !window.dispatchEvent(new CustomEvent<TearOffDetail>(TEAR_OFF_EVENT, { detail: { paneIds }, cancelable: true }));
 }
 
@@ -121,5 +147,10 @@ export function onTearOffRequest(handle: (detail: TearOffDetail) => void): () =>
 /** A tab of a torn-off window goes back to the main one. */
 export function reattachPane(paneId: string): void {
   beginNativeViewMovesToAnotherWindow();
-  void showPaneInWindow('main', paneId, true);
+  void showPaneInWindow('main', paneId, true).then((shown) => {
+    if (shown) return;
+    // The main window cannot be asked: the tab goes back through the shared store.
+    usePaneStore.getState().dispatch({ type: 'UPDATE_PANE', payload: { id: paneId, updates: { spaceId: undefined } } });
+    void tauriInvoke('window_focus_label', { label: 'main' }).catch(() => {});
+  });
 }
