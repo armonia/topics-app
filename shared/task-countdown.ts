@@ -133,13 +133,3 @@ export function foldChildren(rows: readonly ChildWeightRow[]): { count: number; 
   }
   return { count: rows.length, billableTokens, costCents };
 }
-
-/**
- * A card's own share of its counter. `tasks.agent_tokens` already carries the
- * children (the dispatcher's ledger reads them with the parent), so the own
- * part is what is left after taking them out: summing the children again on
- * top of the counter would count them twice.
- */
-export function ownOfCounter(counter: number, childrenShare: number): number {
-  return Math.max(0, counter - childrenShare);
-}

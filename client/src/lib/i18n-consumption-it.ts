@@ -49,8 +49,6 @@ const CONSUMPTION_IT: Dict = {
   'consumption.idle': '{n} sessioni aperte e ferme · {mem}',
   'consumption.unattributed': 'Fuori da ogni sessione · {mem}',
   'consumption.more': 'e altre {n} al lavoro',
-  'consumption.drawer': 'Consumo della sessione',
-  'consumption.drawerNone': 'Nessuna lettura: la card non ha una sessione al lavoro',
   'consumption.details': 'Dettaglio',
 };
 

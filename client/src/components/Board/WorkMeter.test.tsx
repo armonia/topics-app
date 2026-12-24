@@ -2,7 +2,7 @@
  * What the line says at every moment of a piece of work, read from its markup
  * (no DOM in this project: `renderToStaticMarkup`, like `TopicsLoadDot.test.tsx`).
  *
- * @covers KANBAN-WORK-METER-01, KANBAN-WORK-METER-02
+ * @covers KANBAN-WORK-METER-01, KANBAN-WORK-METER-02, KANBAN-WORK-METER-03
  */
 import { describe, expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -10,7 +10,8 @@ import type { MeterWork } from '../../lib/meterReading';
 import IT from '../../lib/i18n-it';
 import EN from '../../lib/i18n-en';
 import { meterReading } from '../../lib/meterReading';
-import { meterText, meterWhy } from '../../lib/meterText';
+import { meterSentence, meterText, meterWhy, runningSentence } from '../../lib/meterText';
+import { ContextShare } from './ContextShare';
 import { WorkMeter } from './WorkMeter';
 import type { BoardTask } from '../../lib/board';
 import { __resetBoardTasks, setBoardTasks } from '../../lib/boardTasksStore';
@@ -62,8 +63,21 @@ describe('the words', () => {
   });
 });
 
+describe('the places with only text', () => {
+  test('a tab and the tray get the sentence of the line', () => {
+    expect(meterSentence(tr, worked(31), 0)).toBe(say(worked(31)));
+    const held = worked(18, { state: 'still', held: { since: new Date(0).toISOString(), reason: 'load' } });
+    expect(meterSentence(tr, held, 12 * MIN)).toBe('18 min di 40 min, fermo da 12 min');
+  });
+
+  test('a board says when the first is done and how many are over, and nothing it does not know', () => {
+    expect(runningSentence(tr, { count: 3, nearestLeftMs: 7 * MIN, over: 1 })).toBe('la prima fra ~7 min · 1 oltre la stima');
+    expect(runningSentence(tr, { count: 2, nearestLeftMs: null, over: 0 })).toBe('');
+  });
+});
+
 describe('the drawing', () => {
-  const html = (work: MeterWork, size: 'card' | 'detail' = 'card') => renderToStaticMarkup(<WorkMeter size={size} work={work} />);
+  const html = (work: MeterWork, size: 'row' | 'card' | 'detail' = 'card') => renderToStaticMarkup(<WorkMeter size={size} work={work} />);
 
   test('without an estimate there is no line, only the time', () => {
     const out = html(worked(14, { clock: { bookedMs: 14 * MIN } }));
@@ -90,6 +104,25 @@ describe('the drawing', () => {
     expect(dot(worked(18, { state: 'failed' }))).toContain('text-red-');
     expect(dot(worked(52, { state: 'failed' }))).toContain('text-red-');
     expect(dot(worked(52))).not.toContain('text-red-');
+  });
+
+  test('taken up again, the line shows a cut for each stop and the time does not start over', () => {
+    const out = html(worked(20, { cuts: [5 * MIN, 12 * MIN] }));
+    expect(out.match(/data-part="resumed"/g)).toHaveLength(2);
+    expect(out).toContain('>20</span>');
+    expect(html(worked(20))).not.toContain('data-part="resumed"');
+  });
+
+  test('a row says the time worked and of how much; without an estimate only the time', () => {
+    const text = (work: MeterWork) => html(work, 'row').replace(/<[^>]*>/g, '');
+    expect(text(worked(4))).toBe('4 di 40 min');
+    expect(text(worked(4, { clock: { bookedMs: 4 * MIN } }))).toBe('4 min');
+  });
+
+  test('the context shows itself only when it asks for attention', () => {
+    const share = (usedTokens: number) => renderToStaticMarkup(<ContextShare measure={{ usedTokens, windowTokens: 1_000_000, estimated: false }} />);
+    expect(share(300_000)).toBe('');
+    expect(share(700_000)).toContain('70%');
   });
 
   test('nothing on it moves by itself', () => {

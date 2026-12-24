@@ -137,7 +137,7 @@ test.describe("what each session costs", () => {
     keep(shot, "sessioni-topics.png");
   });
 
-  test("the card's drawer shows the same row for its own session", async ({ page, request }, testInfo) => {
+  test("the card's drawer shows the same figures for its own session", async ({ page, request }, testInfo) => {
     if (!scene) return;
     await seedProjectPane(request, scene.dirOf("acme-web"));
     await page.goto(`/task/${cards[0].taskId}`);
@@ -145,10 +145,12 @@ test.describe("what each session costs", () => {
     await expect(drawer).toBeVisible({ timeout: 30_000 });
     // What a card costs lives behind the details tab, next to the attempts and the changes.
     await drawer.getByTestId("task-details-toggle").click();
-    const block = drawer.getByTestId("card-consumption");
+    const block = drawer.getByTestId("session-weight");
     await expect(block).toBeVisible({ timeout: 30_000 });
-    await expect(block.getByTestId("session-tokens")).toContainText("↓38k");
-    await expect(block.getByTestId("session-memory-value")).not.toHaveText("-");
+    // The same answer, one figure per line; what goes in and out is in the hover of the Processes view.
+    await expect(block.getByTestId("session-weight-tokens")).not.toHaveText("");
+    await expect(block.getByTestId("session-weight-memory")).toHaveText(/MB|GB/);
+    await expect(block.getByTestId("session-weight-started")).toHaveText(/^\d{2}:\d{2}$|,/);
     // The time of the card is above it, once: a second clock here counted from the birth of the session.
     await expect(block.getByTestId("session-clock")).toHaveCount(0);
     // It is THIS card's session, not the other one: the other card's title is nowhere in the block.

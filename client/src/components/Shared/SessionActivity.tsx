@@ -20,7 +20,7 @@ import { useT } from '../../hooks/useT';
 import { useSessionActivity, useSubjectLastActivity, useProjectWorkStart, useTopicWaitingOn, type SessionActivitySignal } from '../../state/signals';
 import { useTopicAction } from '../../state/agentActionHooks';
 import { loaderActivityForAction } from '../Layout/loaderState';
-import { minutesText } from '../../lib/etaText';
+import { minutesText } from '../../lib/minutesText';
 import type { MeterWork } from '../../lib/meterReading';
 import { useSharedNow, useSharedNowSelect } from '../../state/useSharedNow';
 import { useSubjectWork } from '../../state/subjectWork';

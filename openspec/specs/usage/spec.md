@@ -959,7 +959,7 @@ A process belongs to the nearest session head above it. A process several sessio
 #### Scenario: The card's own drawer
 - **GIVEN** a card in progress
 - **WHEN** its drawer opens on the details
-- **THEN** it SHALL show the same row, from the same answer
+- **THEN** it SHALL show that session's figures (model, tokens, memory, processor, start), one per line, from the same answer
 
 ### Requirement: USAGE-27 — Who spent the weekly quota is read per person, from the sender each channel declares
 

@@ -25,7 +25,7 @@ import type { SharedCardRead } from "./shared-card-read";
 import { requiresFromColumn } from "../machine-capabilities";
 
 
-export function createSharedTaskMapping(db: Database, _opts: ServiceOpts, { heavyInFlight, idParam, liveCardGaps, now, readGlobalDispatch, tasksHaveStage }: SharedCore, { previewImagesFor, previewOf, rejectedPaths }: SharedPreviews, { awaitingAnswerFor, cardCommentsFor, drawsCardComments, labelsFor, rankQueue, resolveSubtaskWork, topicsHasEffort, topicsHasModel }: SharedCardRead) {
+export function createSharedTaskMapping(db: Database, _opts: ServiceOpts, { heavyInFlight, idParam, liveCardGaps, now, readGlobalDispatch, tasksHaveStage }: SharedCore, { previewImagesFor, previewOf, rejectedPaths }: SharedPreviews, { awaitingAnswerFor, cardCommentsFor, drawsCardComments, labelsFor, workCutsFor, rankQueue, resolveSubtaskWork, topicsHasEffort, topicsHasModel }: SharedCardRead) {
 
 
 /** The scheduled review interval of every board that has a card in review; a schema with no rules table reads as «no reviewer». */
@@ -46,6 +46,7 @@ function buildBatch(rows: readonly any[], opts: { reasonsOnly?: boolean } = {}):
     const b: TaskBatch = {
       nowIso: new Date().toISOString(),
       labels: light ? new Map() : labelsFor(ids),
+      workCuts: light ? new Map() : workCutsFor(ids),
       waitingOn: new Map(),
       topics: new Map(),
       blockers: new Map(),
@@ -403,6 +404,7 @@ function mapRow(r: any, b: TaskBatch): Task {
       ...(r.work_since && r.status === "in_progress" ? { workSince: r.work_since } : {}),
       ...(r.work_held_at && r.status === "in_progress" ? { workHeld: { since: r.work_held_at, reason: r.work_hold_reason } } : {}),
       ...(r.estimate_first_ms ? { estimate: { firstMs: r.estimate_first_ms, reviseAtMs: r.estimate_revise_at_ms, revisedMs: r.estimate_revised_ms } } : {}),
+      ...(b.workCuts.has(r.id) ? { workCuts: b.workCuts.get(r.id) } : {}),
       agentTokens: r.agent_tokens ?? 0,
       agentCacheReadTokens: r.agent_cache_read_tokens ?? 0,
       agentCostCents: r.agent_cost_cents ?? 0,

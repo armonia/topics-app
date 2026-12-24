@@ -250,7 +250,8 @@ const QUEUE_TONE_CLS: Record<QueueTone, string> = {
  * the server sends `key` and `params`, the client writes them in the chosen
  * language, and whoever decided still decides.
  */
-export function QueueReasonChip({ reason }: { reason: QueueReason }) {
+/** `stateSaid`: the card's meter already says it is stopped, so a stall says here only why. */
+export function QueueReasonChip({ reason, stateSaid = false }: { reason: QueueReason; stateSaid?: boolean }) {
   const tr = useT();
   const { head, detail, title } = queueReasonText(reason, tr);
   return (
@@ -261,7 +262,7 @@ export function QueueReasonChip({ reason }: { reason: QueueReason }) {
       className={`inline-flex min-w-0 shrink items-center rounded px-1.5 py-0.5 text-compact leading-4 md:text-mini ${QUEUE_TONE_CLS[reason.tone]}`}
       title={title}
     >
-      <span className="truncate">{head} · {detail}</span>
+      <span className="truncate">{stateSaid && reason.kind === 'no_agent' && reason.tone === 'stalled' ? detail : `${head} · ${detail}`}</span>
     </span>
   );
 }
