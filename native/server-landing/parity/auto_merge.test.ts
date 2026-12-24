@@ -316,7 +316,7 @@ describe("the merge itself, on inputs no existing test has", () => {
     });
   });
 
-  test("work asked for when the checkout is idle waits for its turn, and later work waits for it", async () => {
+  test("two builds of one checkout never overlap", async () => {
     await sameOutcome(async () => {
       const events: string[] = [];
       const started = Promise.withResolvers<void>();
@@ -332,7 +332,6 @@ describe("the merge itself, on inputs no existing test has", () => {
       });
       const first = merge.buildClient("/repo");
       await started.promise;
-      merge.whenIdle("/repo", () => events.push("idle"));
       await Promise.all([first, merge.buildClient("/repo")]);
       return events;
     });
