@@ -2,21 +2,16 @@
 //!
 //! `handle` answers the routes this crate has taken over from
 //! `server/routes/{context,memory,memory-stores,harness-startup,tool-sources}.ts`.
-//! It returns `None` for anything else, which the front hands to Bun.
+//! It returns `None` for anything else.
 //!
-//! Left to Bun, because the answer lives in its memory:
-//! - `/api/context/live`: the default model of the chat's provider;
-//! - `/api/context/analyze`, `/api/topics/:id/context-preview`: context assembly
-//!   and the provider registry;
-//! - `/api/topics/:id/context-snapshots`: the ring of sent envelopes;
-//! - `GET /api/tool-sources`: the usage index its own timer fills;
-//! - `GET /api/harness-startup?harness=` other than `claude-code`: the newest
-//!   envelope and the contradictions of the agent registry.
+//! Not here, because the answer needs the context assembly (`server-app`):
+//! `/api/context/{live,analyze}` and the preview and snapshot routes of a topic.
 
 mod context;
 mod docs;
 mod handoffs;
 mod harness;
+mod harnesses;
 mod js;
 mod json_edit;
 mod memory;
@@ -25,6 +20,9 @@ pub mod slice;
 mod startup;
 mod stores;
 mod tools;
+mod usage;
+
+pub use harnesses::RuleConflict;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -105,6 +103,15 @@ pub trait Host: Sync {
     /// The context windows the providers declare, by lower-case model name. They
     /// live in Bun's memory, so the host asks Bun.
     fn declared_windows(&self) -> HashMap<String, u64>;
+    /// The last envelope a turn sent, as JSON, and the size of the tool list
+    /// offered on it. A host that assembles no turn has none.
+    fn latest_envelope(&self) -> Option<(Value, usize)> {
+        None
+    }
+    /// The rule contradictions the agent registry check reports.
+    fn rule_conflicts(&self) -> Vec<RuleConflict> {
+        Vec::new()
+    }
 }
 
 #[derive(Default)]
@@ -159,9 +166,15 @@ pub struct State {
     docs: Mutex<docs::DocsIndex>,
     cards: stores::CardCache,
     startups: harness::StartupCache,
+    usage: usage::ToolUsage,
 }
 
 impl State {
+    /// One round of the tool usage scan, for the timer of the host.
+    pub fn scan_tool_usage(&self, paths: &Paths) {
+        self.usage.scan_round(&paths.claude_home);
+    }
+
     /// The answer of a route taken over, or `None` for Bun to give it.
     pub fn handle<H: Host>(&self, host: &H, req: &Request) -> Option<Reply> {
         let path = req.path.as_str();
@@ -175,6 +188,8 @@ impl State {
             stores::handle(self, host, req)
         } else if path.starts_with("/api/harness-startup") {
             harness::handle(self, host, req)
+        } else if path == "/api/tool-sources" && req.method == "GET" {
+            Some(usage::sources(&self.usage, host).unwrap_or_else(|e| fail(500, e.to_string())))
         } else if path.starts_with("/api/tool-sources") {
             tools::handle(host, req)
         } else {
