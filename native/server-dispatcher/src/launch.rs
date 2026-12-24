@@ -568,7 +568,7 @@ impl Engine {
         let turn_opts = json!({ "timeoutMs": minutes("timeoutMin"), "idleMs": minutes("idleMin"), "contextMode": "full" });
         let t0 = self.clock();
         let usage0 = self.anchor_usage(task_id, &session_key, model.as_deref());
-        self.start_live_turn(&task, &session_key, t0, usage0.clone(), model.as_deref());
+        self.start_live_turn(&task, &session_key, t0, usage0.clone(), model.as_deref(), false);
         // The kickoff is the one turn that needs the full context envelope.
         let turn = {
             let (ports, key) = (ports.clone(), session_key.clone());
@@ -597,7 +597,6 @@ impl Engine {
             return Ok(());
         }
         self.end_live_turn(task_id);
-        self.record_turn_ms(task_id, t0);
         // The stats come before on_turn_end, whose nudge is dropped while this run holds the slot.
         let mut stats = None;
         if let (Some(_), Some(worktree)) = (&setup.attempt_id, &setup.worktree_id) {

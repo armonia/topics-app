@@ -152,6 +152,15 @@ impl RemoteNodeHost for EngineHost {
     fn node_run_of(&self, task_id: &str) -> Option<String> {
         self.ports.node_run_of(task_id)
     }
+    fn start_work(&self, task_id: &str) -> PortResult<Option<Value>> {
+        self.ports.start_work(task_id, None)
+    }
+    fn book_work(&self, task_id: &str, went_on: bool) -> PortResult<Option<Value>> {
+        self.ports.book_work(task_id, went_on)
+    }
+    fn stop_work(&self, task_id: &str, last_alive_at: Option<i64>) -> PortResult<Option<Value>> {
+        self.ports.stop_work(task_id, last_alive_at)
+    }
     fn set_node_run(&self, task_id: &str, run_id: Option<&str>, briefed_at: Option<&str>) -> PortResult<()> {
         self.ports.set_node_run(task_id, run_id, briefed_at)
     }

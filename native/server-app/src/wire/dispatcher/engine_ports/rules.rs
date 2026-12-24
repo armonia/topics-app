@@ -24,7 +24,7 @@ use topics_server_review::ports::ci::{E2E_CI_CMD, UNIT_CI_CMD};
 use topics_server_shared::api::process_env;
 use topics_server_shared::server::device_time_zone::{clock_hm, day_of, device_time_zone};
 use topics_server_shared::server::provider_hold::{self, HoldRequest, BOARD_HOLD_KEY};
-use topics_server_shared::services::app_settings::resolve_output_language;
+use topics_server_shared::services::app_settings::{resolve_output_language, resolve_owner_names};
 use topics_server_shared::shared::{comment_author, free_models, media_kind, provider_hold as hold_keys};
 use topics_server_tasks::pure::board;
 use topics_server_tasks::pure::task_coding_models::{self, Scope};
@@ -167,6 +167,9 @@ impl UsagePorts for DispatcherHost {
     fn day_spend_sentence(&self, day_block: &str) -> String {
         topics_server_capacity::api::day_spend_sentence(day_block)
     }
+    fn process_alive(&self, pid: i64) -> bool {
+        topics_server_capacity::queues::heavy_slot_default::pid_alive(pid)
+    }
 }
 
 impl KickoffPorts for DispatcherHost {
@@ -255,8 +258,12 @@ impl FreeRules for DispatcherHost {
             description: description.map(str::to_string),
             gate_rejections: Some(f64::from(gate_rejections)),
         };
-        // Bun names no owner here: the private boards are told by their own words.
-        let verdict = free_models::free_route_verdict(&input, &[]);
+        // With no name of the owner their private boards cannot be told apart: nothing goes free.
+        let owners = resolve_owner_names(&self.app_settings());
+        if owners.is_empty() {
+            return (false, "nessun nome del proprietario (ownerNames): le board private non si riconoscono".into()); // allow-italian: thread note
+        }
+        let verdict = free_models::free_route_verdict(&input, &owners);
         (verdict.free, verdict.reason)
     }
     fn task_model_value(&self, provider: &str, model: &str) -> String {

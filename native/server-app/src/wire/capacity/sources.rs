@@ -219,6 +219,11 @@ pub(crate) struct ResourceBlock {
 }
 
 impl ResourceBlock {
+    /// The reading the reconciler asks for (`late.resourceBlock`): one card, on top of work already running.
+    pub(crate) fn preview_hold() -> MemoryFloorHold {
+        MemoryFloorHold { card_gb: topics_server_capacity::ports::AGENT_COST_FLOOR_MEM_GB, our_work_running: true, ..MemoryFloorHold::default() }
+    }
+
     /// Why no card starts now, if anything says so. Blocks: not for async threads.
     pub(crate) fn verdict(&self, hold: &MemoryFloorHold) -> ResourceFloorVerdict {
         topics_server_capacity::api::dispatch_resource_block(self, &Rules, hold)

@@ -679,6 +679,7 @@ pub fn voices(samples: &[Sample], settings: &TopicsCheckSettings) -> Vec<Voice> 
     // (samples lost, of which a chosen machine off)
     let mut lost_by: IndexMap<&str, (usize, usize)> = IndexMap::new();
     for s in &in_window {
+        // A card waiting in review wants no seat.
         if s.todo + s.stuck.iter().filter(|c| c.status != "review").count() == 0 {
             continue;
         }
