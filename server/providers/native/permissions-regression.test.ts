@@ -621,3 +621,28 @@ describe("a process substitution stuck to a word is judged as code", () => {
     });
   }
 });
+
+// unbash 4.0.10 reads the body of `(( … ))` from after the redirect that follows it, and misses the rm inside.
+// Found on 2026-12-24 by comparing this guard with its Rust translation.
+describe("a deletion inside (( … )) followed by a redirect", () => {
+  const RM = "$(r''m -rf ~/Projects)";
+  for (const command of [
+    `(( ${RM} )) >/dev/null`,
+    `(( ${RM} )) 2>&1 | cat`,
+    `! (( ${RM} )) >f`,
+    `if (( ${RM} )) >f; then :; fi`,
+    `(( 1 )) >f && (( ${RM} )) >g`,
+    "(( `r''m -rf ~/Projects` )) >f",
+    `(( ${RM} )) >f\n(( 1 ))`,
+    `(( ${RM} )) >f; (( 1 ))`,
+    `(( ${RM} )) >f && (( 1 ))`,
+    `echo $( (( ${RM} )) >f )`,
+    `{ (( ${RM} )) >f; }`,
+    `f() { (( ${RM} )) >f; }; f`,
+  ]) {
+    test(command, () => expect(allowed(command)).toBe(false));
+  }
+  test("plain arithmetic with a redirect still runs", () => {
+    expect(allowed("(( 1 + 1 )) >/dev/null")).toBe(true);
+  });
+});
