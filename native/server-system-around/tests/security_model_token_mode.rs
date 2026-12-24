@@ -15,7 +15,13 @@ fn an_interrupted_mint_leaves_no_readable_hash_file() {
         libc::signal(libc::SIGXFSZ, libc::SIG_IGN);
         libc::setrlimit(libc::RLIMIT_FSIZE, &libc::rlimit { rlim_cur: 0, rlim_max: libc::RLIM_INFINITY });
     }
-    assert!(model_proxy::mint_model_token(&dir, "node-1").is_err());
+    let minted = model_proxy::mint_model_token(&dir, "node-1");
+    // Given back at once: the test report itself may be going to a file.
+    // SAFETY: as above.
+    unsafe {
+        libc::setrlimit(libc::RLIMIT_FSIZE, &libc::rlimit { rlim_cur: libc::RLIM_INFINITY, rlim_max: libc::RLIM_INFINITY });
+    }
+    assert!(minted.is_err());
     let file = model_proxy::model_token_path(&dir, "node-1").unwrap();
     let mode = std::fs::metadata(file).map(|m| m.permissions().mode() & 0o777);
     let _ = std::fs::remove_dir_all(&dir);
