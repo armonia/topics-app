@@ -219,6 +219,21 @@ pub fn is_person_by_interface(headers: &Headers, db: Option<&Connection>, home: 
     resolve_request_signer(headers, db, home, port) == RequestSigner::Human
 }
 
+/// `isPersonForOwnSetting`: a setting of the person's own that gives the agents
+/// nothing (where the notices go). With a key registered, `is_verified_person`.
+/// With none the interface is enough: a key behind the root anchor needs a paired
+/// phone, and a fresh Mac without one could never change the setting.
+/// `TOPICS_REQUIRE_PERSON_SIGNATURE=1` still asks for the signature.
+pub async fn is_person_for_own_setting(req: &PersonRequest, ctx: &PersonContext<'_>, port: &impl PersonPort) -> bool {
+    if is_verified_person(req, ctx, port).await {
+        return true;
+    }
+    if ctx.require_signature == Some("1") || !is_person_by_interface(&req.headers, ctx.db, ctx.home, port) {
+        return false;
+    }
+    port.current_person_key(ctx.home).await.is_none()
+}
+
 /// `personOnlyBody`: `relay_url` is `leggiRelayUrl` of the relay configuration.
 pub fn person_only_body(what: &str, relay_url: Option<&str>) -> Value {
     let error = format!("{what} is a control on the agents: only the person can do it, from the Topics app. A request carrying an agent credential is refused");
