@@ -17,7 +17,8 @@ regex = { version = "1", default-features = false, features = ["std", "unicode",
 sha2 = "0.10"
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "sync", "time", "macros", "process", "io-util", "fs"] }
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["preserve_order"] }
+# `float_roundtrip`: a number read back is the number Bun read, to the last bit.
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 topics-server-core = { path = "../server-core" }
 
 [target.'cfg(unix)'.dependencies]
