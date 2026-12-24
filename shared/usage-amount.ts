@@ -9,6 +9,9 @@
  */
 export type UsageUnit = 'quota' | 'currency' | 'tokens';
 
+/** How the board's engines are paid for (`server/providers/machine-payment.ts`): dollars exist only where some work is billed per call. */
+export type MachinePayment = 'plan' | 'metered' | 'mixed' | 'unknown';
+
 export interface UsageFigures {
   /** Estimated points of an account's week (100 = the whole week). */
   quotaPct?: number | null;
@@ -25,9 +28,9 @@ export interface UsageFigures {
 const positive = (n: number | null | undefined): n is number => typeof n === 'number' && Number.isFinite(n) && n > 0;
 
 /** The only money format of a model's work: two decimals, «<» under a cent. */
-function money(cents: number, locale: string): string {
+export function money(cents: number, locale: string): string {
   const fmt = (v: number) => new Intl.NumberFormat(locale, { style: 'currency', currency: 'USD', currencyDisplay: 'narrowSymbol', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v);
-  return cents < 0.5 ? `<${fmt(0.01)}` : fmt(cents / 100);
+  return cents > 0 && cents < 0.5 ? `<${fmt(0.01)}` : fmt(cents / 100);
 }
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;

@@ -24,7 +24,7 @@ const hasError = () => harness!.last().hosts.some((h) => h.props['data-testid'] 
 
 function drive(status: number) {
   adoptQuotaRate(0.05);
-  adoptSpend({ agentCostCapCents: 0, agentCostCapCents24h: 0, agentSpendCents24h: 120, agentSpendCentsTotal: 900 });
+  adoptSpend({ agentPayment: 'plan', agentCostCapCents: 0, agentCostCapCents24h: 0, agentSpendCents24h: 120, agentSpendCentsTotal: 900 });
   globalThis.fetch = (async () => new Response(
     JSON.stringify(status === 200 ? { agentCostCapCents24h: 500 } : { error: 'boom' }),
     { status, headers: { 'content-type': 'application/json' } },
@@ -54,7 +54,7 @@ describe('SpendCapControl · a cap with no quota history', () => {
   test('the cap is said to be there, never as «none», a dash or dollars, and can be taken off', async () => {
     const sent: string[] = [];
     adoptQuotaRate(null);
-    adoptSpend({ agentCostCapCents: 0, agentCostCapCents24h: 500, agentSpendCents24h: 120, agentSpendCentsTotal: 900 });
+    adoptSpend({ agentPayment: 'plan', agentCostCapCents: 0, agentCostCapCents24h: 500, agentSpendCents24h: 120, agentSpendCentsTotal: 900 });
     globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
       if (init?.body) sent.push(String(init.body));
       return new Response(JSON.stringify({ agentCostCapCents24h: 0 }), { headers: { 'content-type': 'application/json' } });
@@ -76,7 +76,7 @@ describe('SpendCapControl · a cap with no quota history', () => {
 
   test('«Remove» is outside the label, whose click would press it', () => {
     adoptQuotaRate(null);
-    adoptSpend({ agentCostCapCents: 300, agentCostCapCents24h: 500, agentSpendCents24h: 120, agentSpendCentsTotal: 900 });
+    adoptSpend({ agentPayment: 'plan', agentCostCapCents: 300, agentCostCapCents24h: 500, agentSpendCents24h: 120, agentSpendCentsTotal: 900 });
     harness = mount(React.createElement(SpendCapControl));
     const inside = (node: unknown): string[] => {
       if (Array.isArray(node)) return node.flatMap(inside);
