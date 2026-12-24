@@ -999,6 +999,14 @@ const taskUpdatedSchema = z.looseObject({
   task: taskObjectShape,
 });
 
+/** A big card's forecast changed. `forecast` is the body of `GET /api/plan/forecast` (`shared/plan-forecast.ts`). */
+const planForecastSchema = z.looseObject({
+  type: z.literal('plan:forecast'),
+  projectId: z.string(),
+  title: z.string(),
+  forecast: z.looseObject({ computedAt: z.string(), failed: z.boolean() }),
+});
+
 /** A wait for a mail was made, withdrawn or answered: the screens that show waits read them again. */
 const mailWaitChangedSchema = z.looseObject({
   type: z.literal('mail-wait:changed'),
@@ -1675,6 +1683,7 @@ const OUTBOUND_SCHEMAS = {
   'memory:updated': memoryUpdatedSchema,
   'goal:updated': goalUpdatedSchema,
   'open-questions:updated': openQuestionsUpdatedSchema,
+  'plan:forecast': planForecastSchema,
   'open-project': openProjectSchema,
   'open-tab': openTabSchema,
   'topics:reordered': topicsReorderedSchema,
@@ -1773,6 +1782,7 @@ export const OUTBOUND_FRAME_CLASSES: Record<OutboundType, OutboundFrameClass> = 
   'git:status': 'project',
   'goal:updated': 'global',
   'open-questions:updated': 'global',
+  'plan:forecast': 'board',
   'machine:deleted': 'global',
   'machine:updated': 'global',
   'primary:hold': 'global',

@@ -1437,6 +1437,58 @@
         }
       },
       {
+        "name": "big_card",
+        "description": "BIG CARDS of your project's Plan: one result worked on by several areas (the milestones with the same title, one branch per area), whose progress and expected end Topics computes by itself. With no `branches` and no `new_title` it READS: all big cards, or the one named by `title`. Otherwise it creates or edits the card `title`: a branch you name gets exactly the `cards` you give (omit `cards` to leave them), a branch you do not name is left alone, `remove` drops a branch. Cards are only linked and unlinked, never created, deleted or moved on the board: make them first with create_task.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "title": {
+              "type": "string",
+              "description": "The big card's name. Required to create or edit; matching ignores case."
+            },
+            "new_title": {
+              "type": "string",
+              "description": "Rename it (every branch at once)."
+            },
+            "branches": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "area": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Area name (created if new). null = the branch of cards with no area."
+                  },
+                  "cards": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Task ids (8-character short ids work): the FULL set of this branch."
+                  },
+                  "remove": {
+                    "type": "boolean",
+                    "description": "Drop this branch; its cards stay on the board."
+                  }
+                },
+                "required": [
+                  "area"
+                ]
+              }
+            }
+          }
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
         "name": "label_task",
         "description": "Set the labels on a task. Two families, and they do different things. KIND — `bugfix` `feature` `chore` `misura` — is how the board is filtered and read; set whichever fits. The CLOSER family decides WHO CLOSES the card and you do not get to declare it: the server derives it from the files YOUR commits touched — `visibile` (touches client/src outside tests), `decisione` (only docs/openspec/*.md, or no code at all), `invisibile` (code nobody sees: server, shared, scripts, tests). You may set `visibile` or `decisione` — both are RAISING YOUR HAND, handing the card to a person. `invisibile` is refused (403): marking your own work invisible would be signing your own release. Replaces the whole set, so send every label you want kept.",
         "inputSchema": {
@@ -4184,6 +4236,58 @@
         }
       },
       {
+        "name": "big_card",
+        "description": "BIG CARDS of your project's Plan: one result worked on by several areas (the milestones with the same title, one branch per area), whose progress and expected end Topics computes by itself. With no `branches` and no `new_title` it READS: all big cards, or the one named by `title`. Otherwise it creates or edits the card `title`: a branch you name gets exactly the `cards` you give (omit `cards` to leave them), a branch you do not name is left alone, `remove` drops a branch. Cards are only linked and unlinked, never created, deleted or moved on the board: make them first with create_task.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "title": {
+              "type": "string",
+              "description": "The big card's name. Required to create or edit; matching ignores case."
+            },
+            "new_title": {
+              "type": "string",
+              "description": "Rename it (every branch at once)."
+            },
+            "branches": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "area": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Area name (created if new). null = the branch of cards with no area."
+                  },
+                  "cards": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Task ids (8-character short ids work): the FULL set of this branch."
+                  },
+                  "remove": {
+                    "type": "boolean",
+                    "description": "Drop this branch; its cards stay on the board."
+                  }
+                },
+                "required": [
+                  "area"
+                ]
+              }
+            }
+          }
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
         "name": "label_task",
         "description": "Set the labels on a task. Two families, and they do different things. KIND — `bugfix` `feature` `chore` `misura` — is how the board is filtered and read; set whichever fits. The CLOSER family decides WHO CLOSES the card and you do not get to declare it: the server derives it from the files YOUR commits touched — `visibile` (touches client/src outside tests), `decisione` (only docs/openspec/*.md, or no code at all), `invisibile` (code nobody sees: server, shared, scripts, tests). You may set `visibile` or `decisione` — both are RAISING YOUR HAND, handing the card to a person. `invisibile` is refused (403): marking your own work invisible would be signing your own release. Replaces the whole set, so send every label you want kept.",
         "inputSchema": {
@@ -6733,6 +6837,58 @@
         }
       },
       {
+        "name": "big_card",
+        "description": "BIG CARDS of your project's Plan: one result worked on by several areas (the milestones with the same title, one branch per area), whose progress and expected end Topics computes by itself. With no `branches` and no `new_title` it READS: all big cards, or the one named by `title`. Otherwise it creates or edits the card `title`: a branch you name gets exactly the `cards` you give (omit `cards` to leave them), a branch you do not name is left alone, `remove` drops a branch. Cards are only linked and unlinked, never created, deleted or moved on the board: make them first with create_task.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "title": {
+              "type": "string",
+              "description": "The big card's name. Required to create or edit; matching ignores case."
+            },
+            "new_title": {
+              "type": "string",
+              "description": "Rename it (every branch at once)."
+            },
+            "branches": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "area": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Area name (created if new). null = the branch of cards with no area."
+                  },
+                  "cards": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Task ids (8-character short ids work): the FULL set of this branch."
+                  },
+                  "remove": {
+                    "type": "boolean",
+                    "description": "Drop this branch; its cards stay on the board."
+                  }
+                },
+                "required": [
+                  "area"
+                ]
+              }
+            }
+          }
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
         "name": "label_task",
         "description": "Set the labels on a task. Two families, and they do different things. KIND — `bugfix` `feature` `chore` `misura` — is how the board is filtered and read; set whichever fits. The CLOSER family decides WHO CLOSES the card and you do not get to declare it: the server derives it from the files YOUR commits touched — `visibile` (touches client/src outside tests), `decisione` (only docs/openspec/*.md, or no code at all), `invisibile` (code nobody sees: server, shared, scripts, tests). You may set `visibile` or `decisione` — both are RAISING YOUR HAND, handing the card to a person. `invisibile` is refused (403): marking your own work invisible would be signing your own release. Replaces the whole set, so send every label you want kept.",
         "inputSchema": {
@@ -9021,6 +9177,58 @@
           "destructiveHint": false,
           "idempotentHint": true,
           "openWorldHint": true
+        }
+      },
+      {
+        "name": "big_card",
+        "description": "BIG CARDS of your project's Plan: one result worked on by several areas (the milestones with the same title, one branch per area), whose progress and expected end Topics computes by itself. With no `branches` and no `new_title` it READS: all big cards, or the one named by `title`. Otherwise it creates or edits the card `title`: a branch you name gets exactly the `cards` you give (omit `cards` to leave them), a branch you do not name is left alone, `remove` drops a branch. Cards are only linked and unlinked, never created, deleted or moved on the board: make them first with create_task.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "title": {
+              "type": "string",
+              "description": "The big card's name. Required to create or edit; matching ignores case."
+            },
+            "new_title": {
+              "type": "string",
+              "description": "Rename it (every branch at once)."
+            },
+            "branches": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "area": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Area name (created if new). null = the branch of cards with no area."
+                  },
+                  "cards": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Task ids (8-character short ids work): the FULL set of this branch."
+                  },
+                  "remove": {
+                    "type": "boolean",
+                    "description": "Drop this branch; its cards stay on the board."
+                  }
+                },
+                "required": [
+                  "area"
+                ]
+              }
+            }
+          }
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
         }
       },
       {
@@ -11353,6 +11561,58 @@
         }
       },
       {
+        "name": "big_card",
+        "description": "BIG CARDS of your project's Plan: one result worked on by several areas (the milestones with the same title, one branch per area), whose progress and expected end Topics computes by itself. With no `branches` and no `new_title` it READS: all big cards, or the one named by `title`. Otherwise it creates or edits the card `title`: a branch you name gets exactly the `cards` you give (omit `cards` to leave them), a branch you do not name is left alone, `remove` drops a branch. Cards are only linked and unlinked, never created, deleted or moved on the board: make them first with create_task.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "title": {
+              "type": "string",
+              "description": "The big card's name. Required to create or edit; matching ignores case."
+            },
+            "new_title": {
+              "type": "string",
+              "description": "Rename it (every branch at once)."
+            },
+            "branches": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "area": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Area name (created if new). null = the branch of cards with no area."
+                  },
+                  "cards": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Task ids (8-character short ids work): the FULL set of this branch."
+                  },
+                  "remove": {
+                    "type": "boolean",
+                    "description": "Drop this branch; its cards stay on the board."
+                  }
+                },
+                "required": [
+                  "area"
+                ]
+              }
+            }
+          }
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
         "name": "label_task",
         "description": "Set the labels on a task. Two families, and they do different things. KIND — `bugfix` `feature` `chore` `misura` — is how the board is filtered and read; set whichever fits. The CLOSER family decides WHO CLOSES the card and you do not get to declare it: the server derives it from the files YOUR commits touched — `visibile` (touches client/src outside tests), `decisione` (only docs/openspec/*.md, or no code at all), `invisibile` (code nobody sees: server, shared, scripts, tests). You may set `visibile` or `decisione` — both are RAISING YOUR HAND, handing the card to a person. `invisibile` is refused (403): marking your own work invisible would be signing your own release. Replaces the whole set, so send every label you want kept.",
         "inputSchema": {
@@ -13560,6 +13820,58 @@
         }
       },
       {
+        "name": "big_card",
+        "description": "BIG CARDS of your project's Plan: one result worked on by several areas (the milestones with the same title, one branch per area), whose progress and expected end Topics computes by itself. With no `branches` and no `new_title` it READS: all big cards, or the one named by `title`. Otherwise it creates or edits the card `title`: a branch you name gets exactly the `cards` you give (omit `cards` to leave them), a branch you do not name is left alone, `remove` drops a branch. Cards are only linked and unlinked, never created, deleted or moved on the board: make them first with create_task.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "title": {
+              "type": "string",
+              "description": "The big card's name. Required to create or edit; matching ignores case."
+            },
+            "new_title": {
+              "type": "string",
+              "description": "Rename it (every branch at once)."
+            },
+            "branches": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "area": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Area name (created if new). null = the branch of cards with no area."
+                  },
+                  "cards": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Task ids (8-character short ids work): the FULL set of this branch."
+                  },
+                  "remove": {
+                    "type": "boolean",
+                    "description": "Drop this branch; its cards stay on the board."
+                  }
+                },
+                "required": [
+                  "area"
+                ]
+              }
+            }
+          }
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
         "name": "label_task",
         "description": "Set the labels on a task. Two families, and they do different things. KIND — `bugfix` `feature` `chore` `misura` — is how the board is filtered and read; set whichever fits. The CLOSER family decides WHO CLOSES the card and you do not get to declare it: the server derives it from the files YOUR commits touched — `visibile` (touches client/src outside tests), `decisione` (only docs/openspec/*.md, or no code at all), `invisibile` (code nobody sees: server, shared, scripts, tests). You may set `visibile` or `decisione` — both are RAISING YOUR HAND, handing the card to a person. `invisibile` is refused (403): marking your own work invisible would be signing your own release. Replaces the whole set, so send every label you want kept.",
         "inputSchema": {
@@ -15037,6 +15349,7 @@
     "approval_prompt",
     "ask_open_question",
     "ask_user_question",
+    "big_card",
     "browser_act",
     "browser_console",
     "browser_eval",
@@ -15115,6 +15428,7 @@
       "approval_prompt",
       "ask_open_question",
       "ask_user_question",
+      "big_card",
       "browser_act",
       "browser_console",
       "browser_eval",
@@ -15186,6 +15500,7 @@
     "dispatch": [
       "approval_prompt",
       "ask_user_question",
+      "big_card",
       "browser_act",
       "browser_console",
       "browser_eval",
@@ -15242,6 +15557,7 @@
     "codex-dispatch": [
       "approval_prompt",
       "ask_user_question",
+      "big_card",
       "browser_act",
       "browser_console",
       "browser_eval",

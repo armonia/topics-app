@@ -50,6 +50,7 @@ import { createSessionEnvironmentRouter } from "../routes/session-environment";
 import { createCheckpointsRouter } from "../routes/checkpoints";
 import { createGoalsRouter } from "../routes/goals";
 import { createPlanRouter } from "../routes/plan";
+import { startPlanForecast } from "./plan-forecast";
 import { createContextPreviewRouter } from "../routes/context-preview";
 import { listOwnedScripts, commandWakeState, createProcessesRouter, stopCommandWakesOf, stopQuietCommandsOf } from "../routes/processes";
 import { ensureChatPreview, stopTopicPreview, stopTopicProcessesAndPreview } from "./chat-preview";
@@ -184,7 +185,7 @@ export function bootRoutersFirst(scope: AfterTracker) {
   const goalsRouter = createGoalsRouter(ctx);
 
   // The same list the board index uses, so the Plan names projects the way the Kanban does.
-  const planRouter = createPlanRouter(ctx, { listProjectDirs: () => listSelectableProjectDirs() });
+  const planRouter = createPlanRouter(ctx, { listProjectDirs: () => listSelectableProjectDirs(), forecaster: startPlanForecast(ctx) });
 
   // Always-on: serves /api/topics/:id/context-preview and /context-snapshots.
   // Independent of which provider is the default — every provider benefits
