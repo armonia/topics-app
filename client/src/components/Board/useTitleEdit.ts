@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { useUnsavedField } from '../../hooks/useUnsavedText';
+import { isComposingKey } from '../../lib/composingKey';
 
 /**
  * The title of a card, in edit. What the person typed ends in two ways only:
@@ -65,6 +66,8 @@ export function useTitleEdit(taskId: string, shown: string | undefined, write: (
     if (draftNow.current.trim() === text) { setBase(null); setEditing(false); } else setBase(text);
   };
   const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
+    // Nor for the card, which closes on Escape.
+    if (isComposingKey(e.nativeEvent)) { e.stopPropagation(); return; }
     if (e.key === 'Escape') { e.preventDefault(); cancelled.current = true; e.currentTarget.blur(); }
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void save(true); }
   };

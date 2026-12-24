@@ -1,4 +1,5 @@
 import { WorkMeter } from './WorkMeter';
+import { isComposingKey } from '../../lib/composingKey';
 import { cardWork } from '../../lib/meterReading';
 import { useState } from 'react';
 import { useT } from '../../hooks/useT';
@@ -540,7 +541,7 @@ export function SubtasksCard({ addSubtask, addingSub, children, doneCount, onOpe
                 value={subDraft} disabled={addingSub}
                 autoFocus={subtaskComposerOpen && children.length === 0}
                 onChange={(e) => setSubDraft(e.target.value)}
-                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addSubtask(); } }}
+                onKeyDown={(e) => { if (e.key === 'Enter' && !isComposingKey(e.nativeEvent)) { e.preventDefault(); addSubtask(); } }}
                 placeholder={tr('board.task.addSubtaskPlaceholder')}
                 className="w-full rounded bg-black/5 dark:bg-white/5 px-2 py-1 text-compact leading-4 text-app-text outline-none placeholder:text-app-placeholder disabled:opacity-60"
               />
