@@ -9,7 +9,7 @@
 const port = Number(process.env.PORT);
 const behind = port + 1 > 65535 ? port - 1 : port + 1;
 
-const server = Bun.spawn(["bun", "server.ts"], {
+const server = Bun.spawn(["bun", "--no-env-file", "server.ts"], {
   env: { ...process.env, PORT: String(behind), BUN_PORT: String(behind), SERVER_HOST: "127.0.0.1" },
   stdout: "inherit",
   stderr: "inherit",
