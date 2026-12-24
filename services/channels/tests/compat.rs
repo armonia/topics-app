@@ -426,10 +426,10 @@ fn agent_help_prints_usage_and_starts_no_turn() {
 #[test]
 fn a_real_message_still_starts_its_turn() {
     let (port, seen) = fake_topics();
-    let h = topics_home("pieno", port, &[("proprietario:privato", "sk-owner")]);
+    let h = topics_home("pieno", port, &[("cli:main", "sk-cli")]);
     assert_eq!(out(&run(&h, &["agent", "-m", "ricorda"])).trim(), "nota fatta");
     out(&run(&h, &["gateway", "call", "agent", "--params", "{\"message\": \"usa --help\"}"]));
-    assert_eq!(posted_to(&seen), ["sk-owner", "sk-owner"]);
+    assert_eq!(posted_to(&seen), ["sk-cli", "sk-cli"]);
 }
 
 #[test]
@@ -471,7 +471,7 @@ fn a_hand_picked_recipient_is_found_by_number_and_without_turns_keeps_the_old_ow
     // un numero mai visto: come prima di T1, giro del proprietario, non un errore
     let o = run(&h, &["agent", "--session-key", "agent:main:main", "--channel", "whatsapp", "--to", "+39000", "-m", "ricorda"]);
     assert_eq!(out(&o).trim(), "nota fatta", "{}", String::from_utf8_lossy(&o.stderr));
-    assert_eq!(posted_to(&seen), ["sk-owner", "sk-owner"]);
+    assert_eq!(posted_to(&seen), ["sk-cli", "sk-cli"]);
 }
 
 #[test]
