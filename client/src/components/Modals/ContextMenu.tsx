@@ -254,9 +254,12 @@ function MoveLevel({ topic, parentKey, targets, onMove }: {
   for (const t of Object.values(targets.topics)) {
     if (t.projectPath && !t.standalone && !names.has(t.projectPath)) names.set(t.projectPath, familyLabelForPath(t.projectPath));
   }
+  // The index may arrive after the level opens: what it adds goes after the
+  // projects already listed, never between them.
+  const [atOpening] = useState(() => new Set(names.keys()));
   const projects = [...names.entries()]
     .filter(([path, name]) => path !== topic.projectPath && (!needle || name.toLowerCase().includes(needle)))
-    .sort((a, b) => a[1].localeCompare(b[1]));
+    .sort((a, b) => Number(atOpening.has(b[0])) - Number(atOpening.has(a[0])) || a[1].localeCompare(b[1]));
 
   return (
     <div data-testid="chat-move-menu">
@@ -277,6 +280,9 @@ function MoveLevel({ topic, parentKey, targets, onMove }: {
         {parentKey && (
           <MenuItem icon={Unlink} label={tr('chatMove.picker.detach')} onClick={() => onMove({ parent: null })} />
         )}
+        {topic.projectPath && (
+          <MenuItem icon={MessageSquare} label={tr('chatMove.picker.outOfProjects')} onClick={() => onMove({ projectPath: null })} />
+        )}
         <div className="px-3 pt-1 pb-1 text-mini text-app-text-muted">{tr('chatMove.picker.underChat')}</div>
         {chats.slice(0, MOVE_LIST_MAX).map((t) => (
           <MenuItem key={t.id} icon={CornerDownRight} label={t.name} onClick={() => onMove({ parent: t.sessionKey }, t.name)} />
@@ -292,9 +298,6 @@ function MoveLevel({ topic, parentKey, targets, onMove }: {
             <MenuItem key={path} icon={Folder} label={name} onClick={() => onMove({ projectPath: path })} />
           ))}
         </>}
-        {topic.projectPath && (
-          <MenuItem icon={MessageSquare} label={tr('chatMove.picker.outOfProjects')} onClick={() => onMove({ projectPath: null })} />
-        )}
       </div>
     </div>
   );
@@ -311,7 +314,6 @@ function MoveGrantItem({ sessionKey, label }: { sessionKey: string; label: strin
       .catch((err: unknown) => { if (live) toast.error(tr('chatMove.grant.readFailed', { error: err instanceof Error ? err.message : String(err) })); });
     return () => { live = false; };
   }, [sessionKey, toast, tr]);
-  if (granted === null) return null;
   const flip = (next: boolean) => { setGranted(next); void setMoveGrant(sessionKey, next).catch((err: unknown) => {
     setGranted(!next);
     toast.error(tr('chatMove.grant.writeFailed', { error: err instanceof Error ? err.message : String(err) }));
@@ -319,7 +321,11 @@ function MoveGrantItem({ sessionKey, label }: { sessionKey: string; label: strin
   return (
     <div className={`${POPOVER_ITEM} justify-between`} data-testid="move-grant-row">
       <span>{label}</span>
-      <Switch checked={granted} label={label} onChange={flip} testId="move-grant-switch" />
+      {/* The row is there from the start and only the switch waits for the
+          answer: drawn on arrival, it made every open chat menu a row taller. */}
+      {granted === null
+        ? <span className="invisible" aria-hidden="true"><Switch checked={false} label={label} onChange={() => {}} disabled /></span>
+        : <Switch checked={granted} label={label} onChange={flip} testId="move-grant-switch" />}
     </div>
   );
 }
