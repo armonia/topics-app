@@ -2375,6 +2375,7 @@ const EN = {
   'board.goal.decide.waits': 'Do your part',
   'board.goal.decide.review': 'Approve or send back',
   'board.goal.decide.parked': 'Restart or archive',
+  'board.goal.showAllWaiting': 'Show all {count}',
   'board.goal.hideCards': 'Hide the cards inside goals',
   'board.goal.showCards': 'Show the cards inside goals',
   'board.groupBy.area': 'Area',

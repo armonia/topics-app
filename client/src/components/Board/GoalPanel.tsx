@@ -9,6 +9,7 @@ import { ArrowDown, ArrowUp, ChevronRight, MoveRight, Pencil, Plus, RotateCcw, T
 import type { PlanCard, PlanSignal, PlanTree } from '../../../../shared/plan';
 import { useLocale, useT } from '../../hooks/useT';
 import { useConfirm } from '../../hooks/useConfirm';
+import { stripMarkdown } from '../../lib/stripMarkdown';
 import { Menu } from '../Shared/Menu';
 import { Select } from '../Shared/Select';
 import { StatusIcon } from './atoms';
@@ -17,6 +18,8 @@ import { GoalDateLine, GoalProgress } from './goalBits';
 import { goalKey, goalState, type Goal, type GoalForecast, type GoalGroup } from './goals';
 import type { GoalActions } from './useGoals';
 
+// A long waiting list would push the groups out of sight: the rest is one click away.
+const WAITING_PREVIEW = 5;
 const DRAG_TYPE = 'application/x-topics-goal-card';
 const ICON_BUTTON = 'grid h-7 w-7 shrink-0 place-items-center rounded text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-40 coarse:h-11 coarse:w-11';
 // Row actions show on hover and focus; a touch screen has neither, so there they always show.
@@ -24,7 +27,7 @@ const ROW_ACTIONS = 'flex shrink-0 items-center opacity-0 focus-within:opacity-1
 const INPUT = 'min-w-0 flex-1 rounded-md border border-app-border bg-surface px-2.5 py-1.5 text-body-lg leading-5 text-app-text coarse:min-h-11';
 const PRIMARY = 'shrink-0 rounded-md bg-sky-700 px-3 py-1.5 text-compact font-medium text-white hover:bg-sky-800 disabled:opacity-50 coarse:min-h-11';
 const QUIET = 'rounded-md px-2 py-1.5 text-compact text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/10 coarse:min-h-11';
-const SHEET = 'pane-frost pane-sheet flex flex-col border-app-border absolute inset-0 z-40 w-full pb-[var(--mobile-band-own-h,0px)] lg:relative lg:inset-auto lg:z-auto lg:w-96 lg:max-w-[75%] lg:shrink-0 lg:border-l';
+const SHEET = 'pane-frost pane-sheet outline-none flex flex-col border-app-border absolute inset-0 z-40 w-full pb-[var(--mobile-band-own-h,0px)] lg:relative lg:inset-auto lg:z-auto lg:w-96 lg:max-w-[75%] lg:shrink-0 lg:border-l';
 
 function Sheet({ label, hidden, onClose, children }: { label: string; hidden?: boolean; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -168,6 +171,7 @@ export function GoalPanel({ goal, forecast, tree, actions, hidden, onClose, onOp
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const [dropOn, setDropOn] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  const [allWaiting, setAllWaiting] = useState(false);
   const state = goalState(goal, forecast);
   const project = tree?.projects.find((p) => p.projectId === goal.projectId);
   const loose = (project?.unplaced.tasks ?? []).filter((c) => c.status !== 'done');
@@ -194,7 +198,7 @@ export function GoalPanel({ goal, forecast, tree, actions, hidden, onClose, onOp
         <StatusIcon status={card.status} className="mt-0.5 h-3.5 w-3.5 shrink-0" />
         <span className="min-w-0 flex-1 break-words text-body-lg leading-5 text-app-text">
           {card.text}
-          {note && <span className="mt-0.5 block text-compact text-app-text-secondary">{note}</span>}
+          {note && <span title={stripMarkdown(note)} className="mt-0.5 line-clamp-2 text-compact text-app-text-secondary">{stripMarkdown(note)}</span>}
         </span>
       </button>
       {group && (
@@ -250,11 +254,16 @@ export function GoalPanel({ goal, forecast, tree, actions, hidden, onClose, onOp
           <section aria-label={tr('board.goal.waitingTitle')}>
             <h3 className="text-compact font-semibold text-app-text">{tr('board.goal.waitingTitle')} · {goal.waiting.length}</h3>
             <ul className="mt-1">
-              {goal.waiting.map((t) => cardRow({
+              {(allWaiting ? goal.waiting : goal.waiting.slice(0, WAITING_PREVIEW)).map((t) => cardRow({
                 id: t.id, text: t.text, status: t.status, stage: null, dispatchState: null, projectId: t.projectId,
                 assignedTopicId: null, originTopicId: null, updatedAt: '', signals: [], sources: [],
               }, null, t.waitOnPerson?.detail ?? tr(`board.goal.decide.${t.waitOnPerson?.reason ?? 'review'}`)))}
             </ul>
+            {!allWaiting && goal.waiting.length > WAITING_PREVIEW && (
+              <button type="button" data-testid="goal-all-waiting" className={QUIET} onClick={() => setAllWaiting(true)}>
+                {tr('board.goal.showAllWaiting', { count: goal.waiting.length })}
+              </button>
+            )}
           </section>
         )}
 

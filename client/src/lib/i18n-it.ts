@@ -2111,6 +2111,7 @@ const IT: Dict = {
   'board.goal.decide.waits': 'Fai la tua parte',
   'board.goal.decide.review': 'Approva o rimanda',
   'board.goal.decide.parked': 'Riavvia o archivia',
+  'board.goal.showAllWaiting': 'Mostra tutte ({count})',
   'board.goal.hideCards': 'Nascondi le card degli obiettivi',
   'board.goal.showCards': 'Mostra anche le card degli obiettivi',
   'board.groupBy.area': 'Area',

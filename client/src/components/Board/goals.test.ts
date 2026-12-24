@@ -37,6 +37,14 @@ describe('goals of the board', () => {
     expect(goals[0]!.attention.map((c) => c.id)).toEqual(['asks']);
   });
 
+  test('the finished and the empty goals sink below the ones that move', () => {
+    const area = tree.projects[0]!.areas[0]!;
+    const three = { ...tree, projects: [{ ...tree.projects[0]!, areas: [{ ...area, milestones: [
+      milestone('f', 'Finished', [card('x', 'done')]), milestone('e', 'Empty', []), milestone('o', 'Open', [card('y', 'todo')]),
+    ] }] }] } as unknown as PlanTree;
+    expect(goalsFromPlan(three, new Map()).map((g) => g.title)).toEqual(['Open', 'Empty', 'Finished']);
+  });
+
   test('every linked card leaves the columns but the ones that wait for the person', () => {
     expect([...gatheredIds(goalsFromPlan(tree, tasks), tasks)].sort()).toEqual(['closed', 'quiet']);
     expect(areaByTask(tree).get('quiet')).toBe('Server');

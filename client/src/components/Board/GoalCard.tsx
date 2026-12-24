@@ -15,14 +15,19 @@ export function GoalCard({ goal, forecast, showProject, open, onOpen }: {
   const locale = useLocale();
   const state = goalState(goal, forecast);
   const waiting = goal.waiting.length;
+  // Nothing to follow (no card yet, or all done): one line, so the goals that move are seen first.
+  const quiet = (state.kind === 'finished' || state.kind === 'empty') && waiting === 0;
   return (
     <button
       type="button" data-testid="goal-card" data-goal-state={state.kind} aria-expanded={open} data-goal-key={goal.key}
       onClick={() => onOpen(goal.key)}
-      className={`block w-full shrink-0 rounded-lg border border-app-border p-3 text-left shadow-sm hover:bg-black/5 dark:hover:bg-white/5 ${open ? 'bg-black/5 dark:bg-white/10' : 'bg-surface'}`}
+      className={`block w-full shrink-0 rounded-lg border border-app-border ${quiet ? 'px-3 py-2' : 'p-3'} text-left shadow-sm hover:bg-black/5 dark:hover:bg-white/5 ${open ? 'bg-black/5 dark:bg-white/10' : 'bg-surface'}`}
     >
       {showProject && <span title={goal.projectName} className="block truncate text-mini text-app-text-muted">{goal.projectName}</span>}
-      <span className="block break-words text-title font-semibold leading-snug text-app-text">{goal.title}</span>
+      <span className={`block break-words leading-snug text-app-text ${quiet ? 'text-body-lg' : 'text-title font-semibold'}`}>{goal.title}</span>
+      {quiet ? (
+        <span className="mt-0.5 block text-compact"><GoalDateLine state={state} locale={locale} /></span>
+      ) : <>
       <GoalProgress done={goal.done} total={goal.total} />
       <span className="mt-2 block text-body-lg leading-5"><GoalDateLine state={state} locale={locale} /></span>
       {forecast?.brake && state.kind !== 'finished' && (
@@ -35,6 +40,7 @@ export function GoalCard({ goal, forecast, showProject, open, onOpen }: {
           {tr(waiting === 1 ? 'board.goal.waitingOne' : 'board.goal.waitingMany', { count: waiting })}
         </span>
       )}
+      </>}
     </button>
   );
 }
