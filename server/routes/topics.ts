@@ -1,3 +1,4 @@
+import { insertChatTools, LIMITED_CHAT_PROVIDER, requestedChatTools } from "../lib/chat-tools";
 import { restoreToolCallsFromBlocks } from "../utils";
 import { worktreeRootsFor } from "../lib/worktree-roots";
 import { canonicalProjectPath } from "../lib/canonical-project-path";
@@ -302,7 +303,7 @@ export function createTopicsRouter(
 
   // Auto-naming endpoint extracted to its own router  // Auto-naming endpoint extracted to its own router; it needs two closure
   // helpers injected (they close over this scope), so it's instantiated here.
-  const autoNameRouter = createAutoNameRouter(ctx, { resolveProvider, detectProjectPathFromMessages });
+  const autoNameRouter = createAutoNameRouter(ctx, { resolveProvider, detectProjectPathFromMessages, bindTopicToProject });
   const transcriptImportRouter = createTranscriptImportRouter(ctx);
   const historyRouter = createHistoryRouter(ctx, { matchHistoryRoute, providerForSessionKey });
   // Il rovescio dello sfoltimento di `/api/history`: la riga di tool arriva col
@@ -711,6 +712,19 @@ export function createTopicsRouter(
         if (born.effort) topic.effort = born.effort;
         if (born.fast) topic.fastMode = true;
       }
+      // CHAT-FORK-06: a chat born limited to these tools; an empty list = none.
+      const tools = requestedChatTools(body.tools);
+      if (tools === undefined) return json({ error: "tools must be an array of tool names" }, 400);
+      if (tools) {
+        let engine: string;
+        try { engine = resolveProvider(topic).name; }
+        catch (err) { return json({ error: (err as Error).message, code: "fork_unsupported" }, 409); }
+        if (engine !== LIMITED_CHAT_PROVIDER) {
+          return json({ error: `${engine} cannot limit the tools of one chat`, code: "fork_unsupported" }, 409);
+        }
+        topic.provider = LIMITED_CHAT_PROVIDER;
+        topic.tools = tools;
+      }
       // Optional binding to a Worktree (Phase A · TOPIC-WT-01).
       // Validate the FK before persistence — the DB-level FK would also
       // reject the insert, but a friendly 400 is nicer than a 500.
@@ -737,7 +751,11 @@ export function createTopicsRouter(
       // sessions and sub-agents are created elsewhere and stay unlisted.
       if (topic.projectPath && (initialMessage || body.listed === true)) topic.listed = true;
       topic.sessionKey = "topic:" + id.slice(0, 8);
-      saveSingleTopic(topic);
+      // One transaction: a chat asked with a limit is never there without it.
+      ctx.db.transaction(() => {
+        saveSingleTopic(topic);
+        if (tools) insertChatTools(ctx.db, topic.sessionKey, tools, topic.createdAt);
+      })();
       broadcastToAll({ type: "topic:created", topic });
       if (initialMessage) void sendInitialMessage(topic.sessionKey, initialMessage);
       return json(topic, 201);

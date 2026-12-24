@@ -19,6 +19,8 @@ export interface TopSession {
   shareOfProject: number;
   /** One session does at least half of a project that has several. */
   dominatesProject: boolean;
+  /** The chat of Topics that runs this session, when there is one: what «Open» opens. */
+  topicId?: string;
   /** Open for more than 24 h and doing at least half of everything. */
   hog: boolean;
 }

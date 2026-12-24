@@ -138,6 +138,28 @@ fn values_end_on_the_same_x_whatever_their_length() {
     }
 }
 
+/// A paragraph takes the style of its first character, and a row starts with an icon: one without the stops left
+/// the columns to AppKit's own 28 point steps, in some processes and not in others.
+#[test]
+fn every_character_of_a_row_carries_its_columns_icons_included() {
+    for state in ["▸ 2", "☾ 23 g", "–"] {
+        unsafe {
+            let row = project_row("Topics", state);
+            let title = row_title(&row);
+            let len: usize = msg_send![title, length];
+            let without: Vec<usize> = (0..len)
+                .filter(|&at| {
+                    let para: id = msg_send![title, attribute: ns("NSParagraphStyle"), atIndex: at, effectiveRange: std::ptr::null_mut::<objc2_foundation::NSRange>()];
+                    let stops: id = if para == nil { nil } else { msg_send![para, tabStops] };
+                    let count: usize = if stops == nil { 0 } else { msg_send![stops, count] };
+                    count != row.tabs.len()
+                })
+                .collect();
+            assert!(without.is_empty(), "«{state}»: no columns on characters {without:?} of {len}");
+        }
+    }
+}
+
 #[test]
 fn a_real_project_name_is_whole_and_an_endless_one_gives_way_to_the_numbers() {
     let text = |name: &str| unsafe { string_of(msg_send![row_title(&project_row(name, "☾ 23 g")), string]).unwrap() };

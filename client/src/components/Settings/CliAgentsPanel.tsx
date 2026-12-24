@@ -1,3 +1,4 @@
+import '../../lib/i18n-settings-words';
 import { useEffect, useRef, useState } from 'react';
 import { AlertCircle, Check, Copy, ExternalLink } from 'lucide-react';
 import { providersApi, type CliAgentPresence } from '../../lib/api';

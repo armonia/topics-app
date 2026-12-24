@@ -36,6 +36,7 @@ describe("worktree GC busy check in a burst", () => {
       deliveryIsOnMain: async () => null,
       previewList: () => [],
       previewTeardown: async () => undefined,
+      readProcesses: async () => [],
     } as unknown as WorktreeGcDeps;
     const runner = createWorktreeGcRunner(deps);
     const answers = rows.map((r) => runner.isBusyInside(r.absPath));
