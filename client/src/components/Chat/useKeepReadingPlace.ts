@@ -4,8 +4,8 @@ import { scrollParent } from '../../hooks/useLoadOnReach';
 /**
  * Keeps the text under the reader still when a block above the top of the
  * transcript changes height because its wording was swapped (a translation
- * landing, «Original»). The list turns scroll anchoring off on its scroller, and
- * WebKit has none at all, so nothing else does.
+ * landing, «Original»). The list excludes its messages from scroll anchoring, and
+ * WebKit has none at all, so no browser does it here.
  *
  * Only inside the message the reader is on: a message wholly above the screen is
  * the list's own business, and correcting it here too would move it twice.
@@ -30,8 +30,7 @@ export function useKeepReadingPlace(el: HTMLElement | null, content: string, sho
     if (before.content !== content || before.height === 0 || grown === 0) return;
     const scroller = scrollParent(el);
     const item = el.closest('[data-item-index]');
-    // A scroller that anchors by itself must not be corrected twice. WebKit answers nothing here.
-    if (!scroller || !item || getComputedStyle(scroller).overflowAnchor === 'auto') return;
+    if (!scroller || !item) return;
     const top = scroller.getBoundingClientRect().top;
     if (el.getBoundingClientRect().top < top && item.getBoundingClientRect().bottom > top) scroller.scrollTop += grown;
   }, [el, content, shown]);
