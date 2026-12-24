@@ -13,8 +13,28 @@
 import { afterAll } from "bun:test";
 import { startDriver } from "./driver";
 import { helperCases } from "./parity/helpers";
+import { launchCases } from "./parity/launch";
+import { queueClaimCases } from "./parity/queue_claim";
+import { resumeCases } from "./parity/resume";
+import { launchFlowCases } from "./parity/launch_flow";
+import { fanoutCases } from "./parity/fanout";
+import { fallbackCases } from "./parity/fallback";
+import { usageCases } from "./parity/usage";
+import { eventsCases } from "./parity/events";
+import { turnEndCases } from "./parity/turn_end";
+import { tickCases } from "./parity/tick";
 
 const driver = startDriver();
 afterAll(() => driver.stop());
 
 helperCases(driver);
+launchCases(driver);
+queueClaimCases(driver);
+resumeCases(driver);
+turnEndCases(driver);
+eventsCases(driver);
+usageCases(driver);
+fallbackCases(driver);
+tickCases(driver);
+fanoutCases(driver);
+launchFlowCases(driver);

@@ -1,6 +1,5 @@
 //! The task dispatcher: the side-effect layer that turns a card in `todo` into
 //! a headless agent turn (`server/services/task-dispatcher*.ts`).
-//! Who owns which file and how the parts call each other: `SKELETON.md`.
 
 pub mod api;
 pub mod support;
@@ -39,6 +38,7 @@ pub mod ports_turn_end;
 pub mod ports_usage;
 
 pub mod admission;
+pub mod boot_launch;
 pub mod claim;
 pub mod core;
 pub mod events;
@@ -51,6 +51,7 @@ pub mod overflow;
 pub mod queue;
 pub mod reconcile;
 pub mod resume;
+pub mod resume_rules;
 pub mod runs;
 pub mod tick;
 pub mod turn_end;
@@ -58,3 +59,5 @@ pub mod usage;
 
 #[cfg(test)]
 mod concurrency_test;
+#[cfg(test)]
+mod restart_test;
