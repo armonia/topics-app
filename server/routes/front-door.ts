@@ -7,10 +7,11 @@ import { gatedRefusal } from "../lib/primary-fence";
 import { dispatchRouteTable } from "../route-table";
 import { WS_TRANSPORT_OPTIONS } from "../lib/websocket-options";
 import { isWebSocketPath } from "../lib/auth-gate";
-import { upgradeWebSocket } from "../lib/ws-upgrade";
+import { createFrontHub, upgradeOrAdmit } from "../lib/front-hub";
 import { isThisMachine, openInDesktopApp } from "../lib/desktop-handoff";
 import { OPEN_IN_APP_PATH } from "../../shared/desktop-handoff";
 import { isViaTunnel } from "../lib/tunnel";
+import { peerAddress } from "../lib/front-channel";
 import { VOICE_BRIDGE_PATH } from "../services/voice-call/bridge";
 import { currentRouteFault, applyRouteFault } from "../lib/route-fault";
 import type { WSData } from "../types";
@@ -106,7 +107,7 @@ export function createFrontDoor(scope: AfterHttp) {
         if (pathname === VOICE_BRIDGE_PATH && identityByRequest.get(req)?.role !== "owner") {
           return new Response(JSON.stringify({ error: "voice bridge: owner only", code: "forbidden" }), { status: 403, headers: { "content-type": "application/json" } });
         }
-        const wsUpgrade = upgradeWebSocket(
+        const wsUpgrade = upgradeOrAdmit(
           req, pathname, server, identityByRequest.get(req) ?? null, isRemotePeer(req, server),
         );
         if (wsUpgrade !== null) return wsUpgrade;
@@ -123,7 +124,7 @@ export function createFrontDoor(scope: AfterHttp) {
 
       // Asked here and not in a router: it needs the peer address of the connection.
       if (pathname === OPEN_IN_APP_PATH && method === "POST") {
-        const fromThisMachine = !isViaTunnel(req) && isThisMachine(server.requestIP(req)?.address ?? null);
+        const fromThisMachine = !isViaTunnel(req) && isThisMachine(peerAddress(server, req));
         return openInDesktopApp(req, { fromThisMachine, sockets: wsClients });
       }
 
@@ -158,9 +159,7 @@ export function createFrontDoor(scope: AfterHttp) {
        * `ui-state:init` is 86,222 B and gzips to 20,872 (4.13x), `unread:init` is
        * 81,713 and gzips to 24,936 (3.28x), for about 1.5 ms of CPU in total.
        */
-      ...wsOpen,
-      ...wsMessage,
-      ...wsClose,
+      ...createFrontHub({ ...wsOpen, ...wsMessage, ...wsClose }, scope),
     },
     // `satisfies` e non un'annotazione: tiene la tipizzazione contestuale dei
     // gestori (che senza il generico di `Bun.serve` si perde, e `req`, `ws`,
