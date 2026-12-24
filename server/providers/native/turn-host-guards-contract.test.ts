@@ -25,8 +25,9 @@ import { gitEnv } from "../../../tests/setup/bun-test-preload";
 import { bracketForms } from "../../../tests/helpers/bracket-forms";
 import { ORDINARY_PUSHES, FORCED_PUSHES } from "../../../tests/helpers/push-forms";
 import { SHELL_GRAMMAR } from "../../../tests/helpers/shell-grammar-forms";
+import { fileCalls, linesAllowed, linesRefused, makeProtectedTree, MARK, searchesAbove, type ProtectedTree } from "../../../tests/helpers/protected-folder-forms";
 
-const TOOLS = CODING_TOOLS.filter((t) => ["read_file", "write_file", "edit_file", "bash"].includes(t.name));
+const TOOLS = CODING_TOOLS.filter((t) => ["read_file", "write_file", "edit_file", "grep", "glob", "bash"].includes(t.name));
 const newDir = (prefix: string) => realpathSync(mkdtempSync(join(tmpdir(), prefix)));
 /**
  * A folder outside the OS temp folders and /tmp, which every rm and every write
@@ -56,8 +57,8 @@ function guardSpec(key: string, scen: string, workspace: string, extra: Record<s
 }
 
 /** One turn through the pool, to its exit frame: the tool results in call order. */
-async function runTurn(fake: FakeAnthropic, scen: string, workspace: string, extra: Record<string, unknown>, env: Record<string, string> = {}) {
-  const h = startHost({ fakeApi: fake, env });
+async function runTurn(fake: FakeAnthropic, scen: string, workspace: string, extra: Record<string, unknown>, env: Record<string, string> = {}, prepare?: (home: string) => void) {
+  const h = startHost({ fakeApi: fake, env, ...(prepare ? { prepare } : {}) });
   h.send(`t1\t${guardSpec(`topic:${scen}`, scen, workspace, extra)}`);
   await h.until(() => h.of("t1").includes("\x01exit 0"), 60_000);
   const results = events(h.of("t1")).filter((e: Ev) => e.e === "tool_result") as Array<{ r: string; err?: boolean }>;
@@ -316,6 +317,43 @@ describe("turn host gate, live checkout", () => {
     const { results, home } = await runTurn(fake, "live-yolo", live, { autonomy: "yolo", guards });
     expectSameVerdicts(results, serverVerdicts(calls, "yolo", live, guards, home));
     expect(results[0]!.r).toContain(`(${live} is the checkout the Topics server runs from.)`);
+  }, 90_000);
+});
+
+/**
+ * @covers CCLI-04
+ * @covers RT-11
+ */
+describe("turn host gate, protected folders", () => {
+  let fake: FakeAnthropic;
+  let tree: ProtectedTree;
+  const lines = () => [...linesRefused(tree), ...linesAllowed()].map(bash);
+  const files = () => [...fileCalls(tree), ...searchesAbove()];
+  beforeAll(async () => {
+    tree = makeProtectedTree(newDir("turn-host-guards-protected-"));
+    fake = await startFakeAnthropic({
+      "protected-files": [{ tools: files() }, { text: "ran" }],
+      "protected-lines": [{ tools: lines() }, { text: "ran" }],
+    });
+  });
+  afterAll(async () => { await fake.close(); rmSync(tree.home, { recursive: true, force: true }); });
+
+  test("the file tools answer as the server's do", async () => {
+    const { results } = await runTurn(fake, "protected-files", tree.home, { autonomy: "auto-apply" });
+    expect(results.length).toBe(files().length);
+    for (const [i, call] of files().entries()) {
+      const out = await executeTool(call.name, call.input, { workspace: tree.home });
+      expect({ call, r: results[i]!.r, err: results[i]!.err ?? false }).toEqual({ call, r: out.content, err: out.isError ?? false });
+      expect({ call, kept: results[i]!.r.includes(MARK) }).toEqual({ call, kept: false });
+    }
+    expect(readFileSync(tree.file, "utf-8")).toBe(`${MARK}\n`);
+  }, 90_000);
+
+  test("a shell line gets the server's verdict, at every level", async () => {
+    const { results } = await runTurn(fake, "protected-lines", tree.home, { autonomy: "yolo" }, {}, (home) => symlinkSync(tree.topics, join(home, ".topics")));
+    const expected = serverVerdicts(lines(), "yolo", tree.home, {}, tree.home);
+    expect(expected.map((v) => v !== null)).toEqual([...linesRefused(tree).map(() => true), ...linesAllowed().map(() => false)]);
+    expectSameVerdicts(results, expected);
   }, 90_000);
 });
 

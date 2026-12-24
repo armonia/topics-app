@@ -1,9 +1,13 @@
-import { useState, useEffect, useCallback, useImperativeHandle, forwardRef, useRef, Suspense } from 'react';
+import { useState, useEffect, useCallback, useImperativeHandle, forwardRef, lazy, Suspense } from 'react';
 import { copyText } from '../../lib/clipboard';
 import { X, File, Copy, Check, Pin } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { filesApi } from '../../lib/api';
+import { openFile as readFile, openLeft, saveFile, saveOver, throwAway, typed, type FileNotice, type FileSource } from '../../lib/fileEdits';
+import { hasUnsavedText } from '../../lib/unsavedText';
+import { basename } from '../../lib/path-utils';
+import { useUnsavedText } from '../../hooks/useUnsavedText';
+import { useRefMirror } from '../../hooks/useRefMirror';
 import { getFileIconDef } from '../../lib/fileIcons';
 import { markdownComponents } from '../MessageContent';
 import { BreadcrumbNav } from './BreadcrumbNav';
@@ -23,6 +27,11 @@ import { CopyPathBtn, WrapBtn, PreviewBtn } from './ToolbarButtons';
 // `lazyWarm`, same reason as in `FilePane`: this module is itself warmed from
 // the boot snapshot, and a bare `lazy()` here would put the spinner one hop
 // further down instead of removing it.
+// Asked for only when there is something to say: most files never need it.
+const UnsavedNotice = lazy(async () => {
+  const { UnsavedNotice } = await import('./UnsavedNotice');
+  return { default: UnsavedNotice };
+});
 const CodeEditor = lazyWarm(loadCodeEditor, (m) => m.CodeEditor);
 
 export interface TabInfo {
@@ -30,6 +39,9 @@ export interface TabInfo {
   name: string;
   content: string;
   originalContent: string;
+  /** The file as it was read: without it nothing can be typed. */
+  source?: FileSource;
+  notice?: FileNotice | null;
   loading?: boolean;
   preview?: boolean;
   lineNumber?: number;
@@ -71,12 +83,22 @@ export const EditorTabs = forwardRef<EditorTabsHandle, EditorTabsProps>(function
   const [mdPreviewTabs, setMdPreviewTabs] = useState<Record<string, boolean>>({});
   const [htmlPreviewTabs, setHtmlPreviewTabs] = useState<Record<string, boolean>>({});
   const [cursorPos, setCursorPos] = useState({ line: 1, col: 1 });
-  const fetchAbortRef = useRef<AbortController | null>(null);
-
-  // Abort any in-flight fetch when component unmounts
-  useEffect(() => {
-    return () => { fetchAbortRef.current?.abort(); };
+  // What was typed in any of these files and not saved (WINDOW-08).
+  const unsaved = useUnsavedText(`files:${projectPath}`);
+  const tabsRef = useRefMirror(tabs);
+  const patchTab = useCallback((path: string, patch: Partial<TabInfo>) => {
+    setTabs(prev => prev.map(t => t.path === path ? { ...t, ...patch } : t));
   }, []);
+  // Each file is read on its own: opening one must not call off another.
+  const load = useCallback((path: string, html = false) => {
+    readFile(unsaved, path, html).then(({ source, text, notice }) => {
+      if (!tabsRef.current.some(t => t.path === path)) { unsaved.letGo(path); return; }
+      patchTab(path, { source, notice, content: text, originalContent: source.base, loadError: undefined, loading: false });
+    }).catch((err: unknown) => {
+      const message = err instanceof Error ? err.message : String(err);
+      patchTab(path, { content: '', originalContent: '', source: undefined, loadError: message || 'Caricamento del file fallito', loading: false });
+    });
+  }, [unsaved, tabsRef, patchTab]);
 
   useEffect(() => {
     const check = () => setDarkMode(document.documentElement.classList.contains('dark'));
@@ -102,7 +124,9 @@ export const EditorTabs = forwardRef<EditorTabsHandle, EditorTabsProps>(function
     const mediaType = getMediaType(name);
     const skipFetch = mediaType !== 'text' || isHtmlFile(name);
 
-    let shouldFetch = false;
+    // Decided here and not inside `setTabs`: with several files opened at once
+    // React runs that later, and the second one was never read.
+    const shouldFetch = !skipFetch && !tabsRef.current.some(t => t.path === path);
 
     setTabs(prev => {
       const existing = prev.findIndex(t => t.path === path);
@@ -114,9 +138,6 @@ export const EditorTabs = forwardRef<EditorTabsHandle, EditorTabsProps>(function
         }
         return prev;
       }
-
-      // New tab needed — fetch only if it's a text file we can edit
-      shouldFetch = !skipFetch;
 
       // If there's an existing preview tab, replace it
       const previewIndex = prev.findIndex(t => t.preview);
@@ -134,28 +155,47 @@ export const EditorTabs = forwardRef<EditorTabsHandle, EditorTabsProps>(function
       return [...prev, newTab];
     });
 
-    // Fetch content OUTSIDE setTabs — cancel any previous in-flight fetch (prevents stale content on rapid opens)
-    if (shouldFetch) {
-      if (fetchAbortRef.current) fetchAbortRef.current.abort();
-      const controller = new AbortController();
-      fetchAbortRef.current = controller;
-
-      filesApi.content(path).then(content => {
-        if (controller.signal.aborted) return; // Discard if overtaken by newer open
-        setTabs(t => t.map(tab => tab.path === path ? { ...tab, content, originalContent: content, loadError: undefined, loading: false } : tab));
-      }).catch((err: unknown) => {
-        if (controller.signal.aborted) return;
-        const message = err instanceof Error ? err.message : String(err);
-        setTabs(t => t.map(tab => tab.path === path ? { ...tab, content: '', originalContent: '', loadError: message || 'Caricamento del file fallito', loading: false } : tab));
-      });
+    // Read OUTSIDE setTabs. An HTML page with text not saved opens on its source,
+    // or the preview would hide it.
+    if (shouldFetch) load(path);
+    else if (isHtmlFile(name) && hasUnsavedText(path)) {
+      setHtmlPreviewTabs(prev => ({ ...prev, [path]: false }));
+      load(path, true);
     }
-  }, [projectPath]);
+  }, [projectPath, load, tabsRef]);
 
   const pinTab = useCallback((path: string) => {
     setTabs(prev => prev.map(t => t.path === path ? { ...t, preview: false } : t));
   }, []);
 
   useImperativeHandle(ref, () => ({ openFile, pinTab }), [openFile, pinTab]);
+
+  // The files left unsaved here by a window that is gone, or by a tab moved
+  // here: all of them come back, not only the one that was on show.
+  useEffect(() => {
+    let gone = false;
+    const bring = async () => {
+      for (const { openAs } of await unsaved.leftHere()) {
+        if (gone) return;
+        if (!tabsRef.current.some(t => t.path === openAs)) openFile(openAs, basename(openAs) || openAs, undefined, false);
+      }
+    };
+    void bring();
+    const stop = unsaved.onFreed(() => {
+      void bring();
+      for (const tab of tabsRef.current) {
+        const { source, path } = tab;
+        if (!source || tab.content !== source.base) continue;
+        void openLeft(unsaved, source, true).then((left) => {
+          if (!left) return;
+          const now = tabsRef.current.find(t => t.path === path);
+          if (gone || now?.source !== source || now.content !== source.base) unsaved.letGo(path);
+          else patchTab(path, { source: left.source, notice: left.notice, content: left.text, originalContent: left.source.base });
+        });
+      }
+    });
+    return () => { gone = true; stop(); };
+  }, [unsaved, tabsRef, openFile, patchTab]);
 
   const closeTab = useCallback(async (index: number, e?: React.MouseEvent) => {
     e?.stopPropagation();
@@ -165,6 +205,7 @@ export const EditorTabs = forwardRef<EditorTabsHandle, EditorTabsProps>(function
     const closing = tabs[index];
     if (closing && !closing.loadError && closing.content !== closing.originalContent) {
       if (!await confirm({ title: `"${closing.name}" ha modifiche non salvate.`, body: 'Chiudere senza salvare?', confirmLabel: 'Chiudi senza salvare' })) return;
+      unsaved.settle(closing.path);
     }
     setTabs(prev => {
       const next = prev.filter((_, i) => i !== index);
@@ -175,28 +216,33 @@ export const EditorTabs = forwardRef<EditorTabsHandle, EditorTabsProps>(function
       });
       return next;
     });
-  }, [tabs, confirm]);
+  }, [tabs, confirm, unsaved]);
 
   const handleContentChange = useCallback((path: string, newContent: string) => {
-    setTabs(prev => prev.map(t => t.path === path ? { ...t, content: newContent, preview: false } : t));
-  }, []);
+    const tab = tabsRef.current.find(t => t.path === path);
+    const notice = tab?.source ? typed(unsaved, tab.source, newContent, tab.notice ?? null) : null;
+    patchTab(path, { content: newContent, preview: false, notice });
+  }, [unsaved, tabsRef, patchTab]);
 
-  const handleSave = useCallback(async (content: string) => {
+  const write = useCallback(async (path: string, source: FileSource, save: Promise<FileNotice | null>) => {
+    try {
+      const notice = await save;
+      patchTab(path, { originalContent: source.base, notice });
+      if (notice) return;
+      setSaveStatus(prev => ({ ...prev, [path]: 'saved' }));
+      setTimeout(() => setSaveStatus(prev => { const n = { ...prev }; delete n[path]; return n; }), 2000);
+    } catch {
+      setSaveStatus(prev => ({ ...prev, [path]: 'error' }));
+    }
+  }, [patchTab]);
+  const handleSave = useCallback((content: string) => {
     const tab = tabs[activeIndex];
-    if (!tab) return;
     // Difesa in profondità: il render non monta l'editor su un tab in errore, ma un
     // salvataggio non deve poter partire comunque — è il percorso che distruggeva
     // il file.
-    if (tab.loadError) return;
-    try {
-      await filesApi.save(tab.path, content);
-      setTabs(prev => prev.map(t => t.path === tab.path ? { ...t, content, originalContent: content } : t));
-      setSaveStatus(prev => ({ ...prev, [tab.path]: 'saved' }));
-      setTimeout(() => setSaveStatus(prev => { const n = { ...prev }; delete n[tab!.path]; return n; }), 2000);
-    } catch {
-      setSaveStatus(prev => ({ ...prev, [tab.path]: 'error' }));
-    }
-  }, [tabs, activeIndex]);
+    if (!tab?.source || tab.loadError) return;
+    void write(tab.path, tab.source, saveFile(unsaved, tab.source, content));
+  }, [tabs, activeIndex, unsaved, write]);
 
   const toggleWrap = useCallback(() => {
     setWordWrap(prev => {
@@ -219,19 +265,11 @@ export const EditorTabs = forwardRef<EditorTabsHandle, EditorTabsProps>(function
     // Use /preview/ endpoint (no 100KB limit) since HTML files can easily be larger.
     const goingToSource = htmlPreviewTabs[tab.path] !== false; // default true, so toggling goes to source
     setHtmlPreviewTabs(prev => ({ ...prev, [tab.path]: !(prev[tab.path] ?? true) }));
-    if (goingToSource && !tab.content && !tab.loading) {
-      setTabs(prev => prev.map(t => t.path === tab.path ? { ...t, loading: true } : t));
-      fetch(`/preview${tab.path}`)
-        .then(r => r.ok ? r.text() : Promise.reject(new Error(`HTTP ${r.status}`)))
-        .then(content => {
-          setTabs(prev => prev.map(t => t.path === tab.path ? { ...t, content, originalContent: content, loadError: undefined, loading: false } : t));
-        })
-        .catch((err: unknown) => {
-          const message = err instanceof Error ? err.message : String(err);
-          setTabs(prev => prev.map(t => t.path === tab.path ? { ...t, content: '', originalContent: '', loadError: message || 'Caricamento del file fallito', loading: false } : t));
-        });
+    if (goingToSource && !tab.source && !tab.loading) {
+      patchTab(tab.path, { loading: true });
+      load(tab.path, true);
     }
-  }, [tabs, activeIndex, htmlPreviewTabs]);
+  }, [tabs, activeIndex, htmlPreviewTabs, load, patchTab]);
 
   const activeTab = tabs[activeIndex];
   const activeIsMd = activeTab ? /\.(md|mdx|markdown)$/i.test(activeTab.name) : false;
@@ -334,8 +372,22 @@ export const EditorTabs = forwardRef<EditorTabsHandle, EditorTabsProps>(function
         } />
       )}
 
+      {activeTab?.source && activeTab.notice && (
+        <Suspense fallback={null}>
+          <UnsavedNotice
+            key={activeTab.path}
+            notice={activeTab.notice}
+            text={activeTab.content}
+            filename={activeTab.name}
+            darkMode={darkMode}
+            onSave={() => { const { path, source, notice, content } = activeTab; void write(path, source!, saveOver(unsaved, source!, notice!, content)); }}
+            onThrowAway={() => { const text = throwAway(unsaved, activeTab.source!, activeTab.notice ?? null); patchTab(activeTab.path, { content: text, originalContent: text, notice: null }); }}
+          />
+        </Suspense>
+      )}
+
       {/* Editor */}
-      <div className="flex-1 overflow-hidden">
+      <div className="flex-1 overflow-hidden peer-data-[comparing=true]/unsaved:hidden">
         {activeTab?.loading ? (
           <div className="flex items-center justify-center h-full">
             <Spinner size="md" />
@@ -361,7 +413,7 @@ export const EditorTabs = forwardRef<EditorTabsHandle, EditorTabsProps>(function
                 {t('editor.loadFailed')}
               </p>
               <button
-                onClick={() => { const p = activeTab.path; setTabs(prev => prev.map(t => t.path === p ? { ...t, loadError: undefined, loading: true } : t)); filesApi.content(p).then(content => setTabs(prev => prev.map(t => t.path === p ? { ...t, content, originalContent: content, loadError: undefined, loading: false } : t))).catch((err: unknown) => setTabs(prev => prev.map(t => t.path === p ? { ...t, loadError: err instanceof Error ? err.message : String(err), loading: false } : t))); }}
+                onClick={() => { patchTab(activeTab.path, { loadError: undefined, loading: true }); load(activeTab.path, activeIsHtml); }}
                 className="text-compact text-primary hover:underline"
               >
                 {t('common.retry')}
@@ -374,7 +426,7 @@ export const EditorTabs = forwardRef<EditorTabsHandle, EditorTabsProps>(function
               key={activeTab.path}
               content={activeTab.content}
               filename={activeTab.name}
-              readOnly={false}
+              readOnly={!activeTab.source}
               darkMode={darkMode}
               onSave={handleSave}
               onChange={(c) => handleContentChange(activeTab.path, c)}
