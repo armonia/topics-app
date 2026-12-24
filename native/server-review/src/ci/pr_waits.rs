@@ -1,0 +1,393 @@
+//! The wait of a chat for an event of a pull request. No model turn runs while
+//! it waits, and the state lives in `pr_waits`: a restart loses nothing.
+//!
+//! This is the one writer of the table.
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use async_trait::async_trait;
+use serde::Serialize;
+use serde_json::Value;
+use topics_server_core::js::{iso_time, now_ms};
+use topics_server_core::rusqlite::{params, Connection, OptionalExtension, Row};
+use topics_server_core::{Db, DbError};
+
+use super::js;
+use super::pr_checks::{judge_checks, read_head_checks, ChecksVerdict};
+use super::spawn::{argv, Spawn, CALL_TIMEOUT_MS};
+use crate::ports::ci::{Chats, Got, Wake};
+
+pub const PR_UNTIL: [&str; 3] = ["merged", "dequeued", "checks_done"];
+pub const PR_WAITS_TABLE: &str = "pr_waits";
+const MAX_WAIT_MS: i64 = 30 * 24 * 3_600_000;
+const BEAT_MS: u64 = 30_000;
+
+/// What one look at GitHub says about the pull request.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, serde::Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct PrSnapshot {
+    /// `OPEN`, `CLOSED` or `MERGED`.
+    pub state: String,
+    pub merge_commit: Option<String>,
+    pub in_merge_queue: bool,
+    pub queue_state: Option<String>,
+    pub queue_position: Option<i64>,
+    /// Open, out of the queue, and the last queue event a removal: its reason.
+    pub ejected_reason: Option<String>,
+    /// `judge_checks`; UNKNOWN when they could not be read, `None` when there are none.
+    pub checks: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub check_notes: Option<String>,
+}
+
+#[async_trait]
+pub trait PrReader: Send + Sync {
+    /// A failed call is an error, never "no change"; `None`: no such pull request.
+    async fn read(&self, repo: &str, number: i64) -> Got<Option<PrSnapshot>>;
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrWait {
+    pub id: String,
+    pub session_key: String,
+    pub repo: String,
+    pub pr_number: i64,
+    pub until: String,
+    pub expires_at: String,
+    /// `open`, `matched`, `expired` or `cancelled`.
+    pub state: String,
+    pub wake_text: Option<String>,
+    /// `none`, `pending`, `delivered` or `dropped`.
+    pub wake_state: String,
+    pub last_seen: Option<String>,
+}
+
+fn to_wait(row: &Row) -> topics_server_core::rusqlite::Result<PrWait> {
+    Ok(PrWait {
+        id: row.get("id")?,
+        session_key: row.get("session_key")?,
+        repo: row.get("repo")?,
+        pr_number: row.get("pr_number")?,
+        until: row.get("until_event")?,
+        expires_at: row.get("expires_at")?,
+        state: row.get("state")?,
+        wake_text: row.get("wake_text")?,
+        wake_state: row.get("wake_state")?,
+        last_seen: row.get("last_seen")?,
+    })
+}
+
+#[derive(Debug)]
+pub enum PrWaitError {
+    /// The request is wrong: the words go back to who asked.
+    Refused(String),
+    Db(DbError),
+}
+
+impl std::fmt::Display for PrWaitError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            PrWaitError::Refused(why) => f.write_str(why),
+            PrWaitError::Db(e) => e.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for PrWaitError {}
+
+impl From<DbError> for PrWaitError {
+    fn from(e: DbError) -> Self {
+        PrWaitError::Db(e)
+    }
+}
+
+/// One line, at most `max` long: what came from GitHub goes into a chat message.
+fn flat(text: &str, max: usize) -> String {
+    let spaced: String = text.chars().map(|c| if c < ' ' || matches!(c, '\u{7f}' | '\u{2028}' | '\u{2029}') { ' ' } else { c }).collect();
+    js::cut(js::trim(&spaced), max)
+}
+
+fn describe(s: &PrSnapshot) -> String {
+    let queue = if s.in_merge_queue {
+        let place = s.queue_position.map(|n| format!(", position {n}")).unwrap_or_default();
+        format!("in the merge queue ({}{place})", s.queue_state.as_deref().unwrap_or("state unknown"))
+    } else if let Some(reason) = &s.ejected_reason {
+        let reason = flat(reason, 80);
+        format!("thrown out of the merge queue ({})", if reason.is_empty() { "no reason given" } else { &reason })
+    } else {
+        "not in the merge queue".into()
+    };
+    let filled = |text: &Option<String>| text.clone().filter(|t| !t.is_empty());
+    let merge = filled(&s.merge_commit).map(|c| format!(", merge commit {}", js::cut(&c, 12))).unwrap_or_default();
+    let notes = filled(&s.check_notes).map(|n| format!("; {n}")).unwrap_or_default();
+    format!("{}, {queue}{merge}, checks {}{notes}", s.state, s.checks.as_deref().unwrap_or("none"))
+}
+
+/// The outcome when the event happened, `None` while the wait goes on. A merged
+/// or closed pull request ends every wait.
+pub fn outcome_of(until: &str, s: &PrSnapshot) -> Option<String> {
+    match (s.state.as_str(), until) {
+        ("MERGED", _) => Some("merged".into()),
+        ("CLOSED", _) => Some("closed without merging".into()),
+        (_, "dequeued") => (!s.in_merge_queue && s.ejected_reason.is_some()).then(|| "dequeued".into()),
+        (_, "checks_done") => s.checks.as_deref().filter(|c| !matches!(*c, "" | "PENDING" | "EXPECTED" | "UNKNOWN")).map(|c| format!("checks done ({c})")),
+        _ => None,
+    }
+}
+
+pub struct NewPrWait {
+    pub session_key: String,
+    pub repo: String,
+    /// As the caller sent it: a fraction is refused.
+    pub pr_number: f64,
+    pub until: String,
+    pub expires_at: String,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Swept {
+    pub matched: u32,
+    pub expired: u32,
+    pub delivered: u32,
+}
+
+pub struct PrWaits {
+    db: Db,
+    read: Arc<dyn PrReader>,
+    chats: Arc<dyn Chats>,
+    /// Hears the id of every wait that changed.
+    on_changed: Arc<dyn Fn(&str) + Send + Sync>,
+    now: Arc<dyn Fn() -> i64 + Send + Sync>,
+    timer: Mutex<Option<tokio::task::JoinHandle<()>>>,
+}
+
+fn is_repo(text: &str) -> bool {
+    let part = |p: &str| !p.is_empty() && p.bytes().all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b));
+    text.split_once('/').is_some_and(|(owner, name)| part(owner) && part(name))
+}
+
+fn waits(db: &Connection, filter: &str) -> topics_server_core::rusqlite::Result<Vec<PrWait>> {
+    db.prepare(&format!("SELECT * FROM pr_waits WHERE {filter}"))?.query_map([], to_wait)?.collect()
+}
+
+impl PrWaits {
+    pub fn new(db: Db, read: Arc<dyn PrReader>, chats: Arc<dyn Chats>, on_changed: Arc<dyn Fn(&str) + Send + Sync>) -> Self {
+        Self::at(db, read, chats, on_changed, Arc::new(now_ms))
+    }
+
+    /// With a clock of the caller's.
+    pub fn at(db: Db, read: Arc<dyn PrReader>, chats: Arc<dyn Chats>, on_changed: Arc<dyn Fn(&str) + Send + Sync>, now: Arc<dyn Fn() -> i64 + Send + Sync>) -> Self {
+        Self { db, read, chats, on_changed, now, timer: Mutex::new(None) }
+    }
+
+    pub async fn get(&self, id: &str) -> Result<Option<PrWait>, DbError> {
+        let id = id.to_string();
+        self.db.read(move |db| db.query_row("SELECT * FROM pr_waits WHERE id = ?", [id], to_wait).optional()).await
+    }
+
+    pub async fn create(&self, input: NewPrWait) -> Result<PrWait, PrWaitError> {
+        let refuse = |why: String| Err(PrWaitError::Refused(why));
+        if !is_repo(&input.repo) {
+            return refuse("'repo' must be owner/name".into());
+        }
+        if !(input.pr_number.is_finite() && input.pr_number.fract() == 0.0 && input.pr_number > 0.0) {
+            return refuse("'number' must be a positive integer".into());
+        }
+        if !PR_UNTIL.contains(&input.until.as_str()) {
+            return refuse(format!("'until' must be one of {}", PR_UNTIL.join(", ")));
+        }
+        let now = (self.now)();
+        let Some(deadline) = js::date_parse(&input.expires_at) else { return refuse("a deadline is required (a valid time)".into()) };
+        if deadline <= now {
+            return refuse("the deadline is already past".into());
+        }
+        if deadline - now > MAX_WAIT_MS {
+            return refuse("the deadline is at most 30 days away".into());
+        }
+        let wait = PrWait {
+            id: uuid::Uuid::new_v4().to_string(),
+            session_key: input.session_key,
+            repo: input.repo,
+            pr_number: input.pr_number as i64,
+            until: input.until,
+            expires_at: iso_time(deadline),
+            state: "open".into(),
+            wake_text: None,
+            wake_state: "none".into(),
+            last_seen: None,
+        };
+        let w = wait.clone();
+        self.db
+            .write(move |db| {
+                let sql = "INSERT INTO pr_waits (id, session_key, repo, pr_number, until_event, expires_at, created_at) VALUES (?,?,?,?,?,?,?)";
+                db.execute(sql, params![w.id, w.session_key, w.repo, w.pr_number, w.until, w.expires_at, iso_time(now)])
+            })
+            .await?;
+        (self.on_changed)(&wait.id);
+        Ok(wait)
+    }
+
+    pub async fn cancel(&self, id: &str) -> Result<bool, DbError> {
+        let of = id.to_string();
+        let changed = self.db.write(move |db| db.execute("UPDATE pr_waits SET state = 'cancelled' WHERE id = ? AND state = 'open'", [of])).await? > 0;
+        if changed {
+            (self.on_changed)(id);
+        }
+        Ok(changed)
+    }
+
+    async fn close(&self, id: &str, state: &'static str, text: String) -> Result<(), DbError> {
+        let of = id.to_string();
+        let sql = "UPDATE pr_waits SET state = ?, wake_text = ?, wake_state = 'pending' WHERE id = ? AND state = 'open'";
+        if self.db.write(move |db| db.execute(sql, params![state, text, of])).await? > 0 {
+            (self.on_changed)(id);
+        }
+        Ok(())
+    }
+
+    /// One round: every open wait looked at, the ones that ended closed, the
+    /// wakes owed delivered.
+    pub async fn sweep(&self) -> Result<Swept, DbError> {
+        let mut out = Swept::default();
+        for w in self.db.read(|db| waits(db, "state = 'open'")).await? {
+            if !self.chats.is_open(&w.session_key).await {
+                self.cancel(&w.id).await?;
+                continue;
+            }
+            let pull = format!("{}#{}", w.repo, w.pr_number);
+            let mut last = w.last_seen.clone();
+            if let Ok(Some(seen)) = self.read.read(&w.repo, w.pr_number).await {
+                let (id, words) = (w.id.clone(), describe(&seen));
+                last = Some(words.clone());
+                self.db.write(move |db| db.execute("UPDATE pr_waits SET last_seen = ? WHERE id = ?", [words, id])).await?;
+                if let Some(outcome) = outcome_of(&w.until, &seen) {
+                    let text = format!("Pull request {pull}: {outcome} (wait {}). Last state: {}. You decide what to do now.", w.id, describe(&seen));
+                    self.close(&w.id, "matched", text).await?;
+                    out.matched += 1;
+                    continue;
+                }
+            }
+            if js::date_parse(&w.expires_at).is_some_and(|at| at <= (self.now)()) {
+                let last = last.as_deref().unwrap_or("never read");
+                let text = format!(
+                    "The wait for pull request {pull} ({}) reached its deadline without the event (wait {}). Last state seen: {last}. You decide what to do now.",
+                    w.until, w.id
+                );
+                self.close(&w.id, "expired", text).await?;
+                out.expired += 1;
+            }
+        }
+        for w in self.db.read(|db| waits(db, "wake_state = 'pending'")).await? {
+            let verdict = self.chats.wake(&w.id, &w.session_key, w.wake_text.as_deref()).await.unwrap_or_else(|e| {
+                eprintln!("[pr-wait] wake of {} failed: {e}", w.id);
+                Wake::Retry
+            });
+            let state = match verdict {
+                Wake::Retry => continue,
+                Wake::Done => "delivered",
+                Wake::Gone => "dropped",
+            };
+            self.db.write(move |db| db.execute("UPDATE pr_waits SET wake_state = ? WHERE id = ? AND wake_state = 'pending'", [state, &w.id])).await?;
+            out.delivered += u32::from(verdict == Wake::Done);
+        }
+        Ok(out)
+    }
+
+    /// A round every 30 seconds, never two at once.
+    pub fn start(self: &Arc<Self>) {
+        let mut timer = self.timer.lock().unwrap_or_else(|p| p.into_inner());
+        if timer.is_some() {
+            return;
+        }
+        let waits = Arc::downgrade(self);
+        *timer = Some(tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(Duration::from_millis(BEAT_MS)).await;
+                let Some(waits) = waits.upgrade() else { return };
+                if let Err(e) = waits.sweep().await {
+                    eprintln!("[pr-wait] round failed: {e}");
+                }
+            }
+        }));
+    }
+
+    pub fn stop(&self) {
+        if let Some(timer) = self.timer.lock().unwrap_or_else(|p| p.into_inner()).take() {
+            timer.abort();
+        }
+    }
+}
+
+impl Drop for PrWaits {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+const QUERY: &str = "query($o:String!,$n:String!,$num:Int!){repository(owner:$o,name:$n){pullRequest(number:$num){state mergeCommit{oid} mergeQueueEntry{state position} commits(last:1){nodes{commit{statusCheckRollup{state}}}} timelineItems(last:10,itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT]){nodes{__typename ... on RemovedFromMergeQueueEvent{reason}}}}}}";
+
+/// The production reader: one GraphQL call; the checks are read one by one only
+/// when the rollup cannot be trusted.
+pub struct GhPrReader {
+    pub spawn: Arc<dyn Spawn>,
+    pub cwd: String,
+}
+
+impl GhPrReader {
+    async fn judge(&self, rollup: &str, repo: &str, number: i64) -> ChecksVerdict {
+        match read_head_checks(repo, number, &*self.spawn, &self.cwd).await {
+            Ok(head) => judge_checks(rollup, &head, |name| flat(name, 80)),
+            // A failed second read never hides a merge or a removal from the queue.
+            Err(e) => ChecksVerdict { checks: Some("UNKNOWN".into()), notes: format!("checks unreadable: {}", flat(&e, 200)) },
+        }
+    }
+}
+
+#[async_trait]
+impl PrReader for GhPrReader {
+    async fn read(&self, repo: &str, number: i64) -> Got<Option<PrSnapshot>> {
+        let mut parts = repo.split('/');
+        let (owner, name) = (parts.next().unwrap_or("undefined"), parts.next().unwrap_or("undefined"));
+        let query = argv(&["gh", "api", "graphql", "-f", &format!("query={QUERY}"), "-f", &format!("o={owner}"), "-f", &format!("n={name}"), "-F", &format!("num={number}")]);
+        let r = self.spawn.run(&query, &self.cwd, CALL_TIMEOUT_MS).await;
+        if r.code != 0 {
+            let said = if r.err.is_empty() { &r.out } else { &r.err };
+            return Err(format!("gh api graphql exited {}: {}", r.code, js::cut(js::trim(said), 300)));
+        }
+        let answer: Value = serde_json::from_str(&r.out).map_err(|e| format!("gh api graphql: unreadable answer ({e})"))?;
+        let pr = &answer["data"]["repository"]["pullRequest"];
+        if pr.is_null() {
+            return Ok(None);
+        }
+        let text = |v: &Value| v.as_str().map(str::to_string);
+        let state = match pr["state"].as_str() {
+            Some(state @ ("MERGED" | "CLOSED")) => state,
+            _ => "OPEN",
+        };
+        let open = state == "OPEN";
+        let entry = &pr["mergeQueueEntry"];
+        let queued = open && !entry.is_null();
+        let last = pr["timelineItems"]["nodes"].as_array().and_then(|nodes| nodes.last());
+        let ejected = last.filter(|e| open && !queued && e["__typename"] == "RemovedFromMergeQueueEvent");
+        let rollup = text(&pr["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["state"]);
+        let (checks, check_notes) = match rollup.as_deref() {
+            Some(red) if matches!(red, "FAILURE" | "ERROR") || (!matches!(red, "" | "SUCCESS") && !open) => {
+                let judged = self.judge(red, repo, number).await;
+                (judged.checks, Some(judged.notes))
+            }
+            _ => (rollup, None),
+        };
+        Ok(Some(PrSnapshot {
+            state: state.into(),
+            merge_commit: text(&pr["mergeCommit"]["oid"]),
+            in_merge_queue: queued,
+            queue_state: text(&entry["state"]),
+            queue_position: entry["position"].as_f64().map(|n| n as i64),
+            ejected_reason: ejected.map(|e| text(&e["reason"]).unwrap_or_default()),
+            checks,
+            check_notes,
+        }))
+    }
+}
