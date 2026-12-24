@@ -180,6 +180,8 @@ impl Files {
 }
 
 impl LocalFiles for Files {
+    // SECURITY (as in Bun): containment is checked on the path as written, so a
+    // link inside an allowed folder that points outside it can be shown.
     fn is_path_allowed(&self, path: &str) -> bool {
         paths::is_path_allowed(path, &self.roots)
     }
