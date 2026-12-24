@@ -109,14 +109,21 @@ fn model_spoke(port: &impl IntakePort, scope: &TurnScope, heard: &mut bool, mess
     }
 }
 
+/// A sleep the runtime's workers own. Polling a timer directly from a thread
+/// that outlives the runtime panics; a task is just dropped, and says so here.
+async fn nap(wait: Duration) -> bool {
+    tokio::spawn(tokio::time::sleep(wait)).await.is_ok()
+}
+
 /// Drives a started turn to its end: provider events, timers and what the send
-/// settles with. Returns when nothing is left to do for it, or after a shutdown.
+/// settles with (`None`: the runtime is stopping). Returns when nothing is left
+/// to do for it, or after a shutdown.
 pub async fn drive_turn(
     mut stream: ChatStream,
     port: &impl IntakePort,
     mut scope: TurnScope,
     plan: SendPlan,
-    send: impl Future<Output = DriveEnd>,
+    send: impl Future<Output = Option<DriveEnd>>,
     mut inbox: mpsc::UnboundedReceiver<TurnMessage>,
 ) {
     // From here the turn's end decides for the answers it carries, not the route's exit.
@@ -148,6 +155,8 @@ pub async fn drive_turn(
                 None => open = false,
             },
             end = &mut send, if !settled => {
+                // The row is as the writer of a stop leaves it: nothing to judge.
+                let Some(end) = end else { return };
                 settled = true;
                 while let Ok(message) = inbox.try_recv() {
                     model_spoke(port, &scope, &mut heard, &message);
@@ -155,7 +164,10 @@ pub async fn drive_turn(
                 }
                 drive_outcome(port, &mut stream, &scope, &plan, &row_id, end).await;
             }
-            () = tokio::time::sleep(wait.unwrap_or_default()), if wait.is_some() => {
+            alive = nap(wait.unwrap_or_default()), if wait.is_some() => {
+                if !alive {
+                    return;
+                }
                 let now = stream.ports.now_ms();
                 stream.advance(now);
             }
@@ -179,4 +191,9 @@ impl futures_core::Stream for Queued {
 /// A response body fed by a channel, one frame per chunk, nothing held back.
 pub fn sse_body(chunks: mpsc::UnboundedReceiver<Vec<u8>>) -> axum::body::Body {
     axum::body::Body::from_stream(Queued(chunks))
+}
+
+/// The next item of a provider's body, for a caller that does not name `Stream`.
+pub async fn next_of<S: futures_core::Stream + Unpin>(stream: &mut S) -> Option<S::Item> {
+    std::future::poll_fn(|cx| std::pin::Pin::new(&mut *stream).poll_next(cx)).await
 }

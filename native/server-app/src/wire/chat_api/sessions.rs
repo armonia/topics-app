@@ -68,7 +68,7 @@ async fn answer(app: Arc<App>, ctx: Ctx, req: AxumRequest) -> Response {
         let host = Host::new(&app, ctx);
         let (method, path) = (head.method.as_str(), head.uri.path());
         let target = head.uri.path_and_query().map_or(path, |p| p.as_str());
-        let ports = ports::Ports { host: &host, method, target, body: &body };
+        let ports = ports::Ports { host: &host, method, target, body: &body, reply: Default::default() };
         let answered = if let Some(answer) = edit::edit(&ports, method, path, &head.headers, &body) {
             Some(answer.into_response())
         } else {
