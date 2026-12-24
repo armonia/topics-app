@@ -12,6 +12,8 @@ import { _forgetHeldTurns, restoreHeldTurns, setHeldTurnStore } from "../lib/tur
 import { deliverProcessExit } from "../lib/process-exit-wake";
 import { chatWake } from "../mail/waits/chat-wake";
 import { createSubagentWake } from "../services/subagent-wake";
+import { goalContinuationForChatRoute } from "../services/goal-continuation";
+import { closeGoal, getActiveGoal, setGoal } from "../services/goals";
 import { createTurnCeiling, setSharedTurnCeiling, turnCeilingDefaults, type TurnCeiling } from "../services/turn-ceiling";
 import type { AIProvider, StreamHandler } from "../providers/types";
 import type { AppContext, Topic } from "../types";
@@ -155,6 +157,129 @@ describe("a wake in line under the machine ceiling", () => {
       .toEqual({ settled: false, exit: undefined, sent: 0 });
     // The card is in the chat while the turn waits.
     expect(seen.rows).toBe(1);
+  });
+});
+
+describe("a wake that found its chat busy", () => {
+  test("keeps its place: it does not go to the back of the line", async () => {
+    const { sessionKey } = newChat("busy-kept");
+    const seen = subagentWake(sessionKey);
+    await until(() => ceiling.queued().includes(sessionKey));
+    await personWrites(sessionKey, "a question of mine");
+    room();
+    await Bun.sleep(200);
+    // The machine is full again when the person's turn ends.
+    busyElsewhere = ["elsewhere"];
+    end(sessionKey);
+    await until(() => seen.settled);
+    expect(said(sessionKey, "CHILD-RESULT")).toBe(1);
+    end(sessionKey);
+  });
+});
+
+/** The goal loop of a server process, its judge always saying `continue`. */
+function goalLoop() {
+  const loop = goalContinuationForChatRoute({
+    ctx,
+    resolveProvider: () => ({ name: "fake", complete: async () => ({ content: "continue" }) }),
+  });
+  loop.useRoute(async (...a) => route(...a));
+  return loop;
+}
+const turnEnded = (sessionKey: string, topicId: string) =>
+  ({ sessionKey, topicId, dispatched: false, end: "end_turn" as const, discarded: false, pendingAsk: false, usedTools: true, lastAssistantText: "half done" });
+
+describe("a goal nudge in line under the machine ceiling", () => {
+  test("is on disk, and a restart still sends it", async () => {
+    const store = heldTurnFile(`${ROOT}/held-goal.json`);
+    setHeldTurnStore(store);
+    const { sessionKey, topicId } = newChat("goal");
+    setGoal(ctx.db, { topicId, content: "GOAL-TEXT" });
+    await goalLoop().onTurnEnd(turnEnded(sessionKey, topicId));
+    expect(store.all()).toHaveLength(1);
+    expect(said(sessionKey, "GOAL-TEXT")).toBe(0);
+
+    freshCeiling();
+    _forgetHeldTurns();
+    restoreHeldTurns();
+    room();
+    await until(() => said(sessionKey, "GOAL-TEXT") === 1);
+    end(sessionKey);
+    await until(() => store.all().length === 0);
+    closeGoal(ctx.db, getActiveGoal(ctx.db, topicId)!.id, "abandoned");
+  });
+
+  test("is dropped when its goal is closed before its place comes", async () => {
+    const store = heldTurnFile(`${ROOT}/held-closed-goal.json`);
+    setHeldTurnStore(store);
+    const { sessionKey, topicId } = newChat("closed-goal");
+    setGoal(ctx.db, { topicId, content: "CLOSED-GOAL" });
+    await goalLoop().onTurnEnd(turnEnded(sessionKey, topicId));
+    expect(store.all()).toHaveLength(1);
+    closeGoal(ctx.db, getActiveGoal(ctx.db, topicId)!.id, "abandoned");
+    room();
+    await until(() => store.all().length === 0);
+    expect(said(sessionKey, "CLOSED-GOAL")).toBe(0);
+  });
+});
+
+/** What services/channels posts: always `dispatched`, a `sender` when somebody is behind it. */
+describe("a channel's turn over the machine ceiling", () => {
+  const sender = { channel: "whatsapp", id: "39000", name: "Guest", owner: false };
+
+  test("a person's message starts at once, owner or not", async () => {
+    const { sessionKey } = newChat("channel-person");
+    const resp = await post(sessionKey, "hello", { dispatched: true, sender: { ...sender, kind: "person" } });
+    expect(resp.status).toBe(200);
+    resp.body?.cancel().catch(() => {});
+    await until(() => open.has(sessionKey));
+    end(sessionKey);
+  });
+
+  test("a turn no person wrote waits in line, and starts when there is room", async () => {
+    setHeldTurnStore(heldTurnFile(`${ROOT}/held-channel.json`));
+    const { sessionKey } = newChat("channel-auto");
+    for (let i = 0; i < 2; i++) {
+      // The channel sends the same key again while it is told to wait.
+      const resp = await post(sessionKey, "CRON-ROUND", { dispatched: true, turnKind: "auto", clientMessageId: "channels:1" });
+      expect(resp.status).toBe(202);
+    }
+    expect(ceiling.queued()).toEqual([sessionKey]);
+    room();
+    await until(() => said(sessionKey, "CRON-ROUND") === 1);
+    end(sessionKey);
+  });
+
+  test("an older channels service sends no mark: it starts at once", async () => {
+    const { sessionKey } = newChat("channel-old");
+    const resp = await post(sessionKey, "who knows", { dispatched: true, sender });
+    expect(resp.status).toBe(200);
+    resp.body?.cancel().catch(() => {});
+    await until(() => open.has(sessionKey));
+    end(sessionKey);
+  });
+
+  test("an automatic steer with no room is refused, not parked a second time", async () => {
+    const { sessionKey } = newChat("channel-steer");
+    const resp = await post(sessionKey, "a job's word", { dispatched: true, turnKind: "auto", steer: true, deliverWhenIdle: true });
+    expect(resp.status).toBe(409);
+    expect(ceiling.queued()).toEqual([]);
+  });
+});
+
+describe("the ceiling turned off after a restart", () => {
+  test("messages already on disk are sent", async () => {
+    const store = heldTurnFile(`${ROOT}/held-off.json`);
+    setHeldTurnStore(store);
+    const { sessionKey } = newChat("off");
+    expect((await post(sessionKey, "PARKED-BEFORE", { fromAgent: true })).status).toBe(202);
+    ceiling.stop();
+    setSharedTurnCeiling(null);
+    _forgetHeldTurns();
+    restoreHeldTurns();
+    await until(() => said(sessionKey, "PARKED-BEFORE") === 1);
+    end(sessionKey);
+    await until(() => store.all().length === 0);
   });
 });
 

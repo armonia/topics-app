@@ -77,6 +77,8 @@ export interface TurnCeiling {
   credit(sessionKey: string): void;
   /** Uses the credit, if the session has one and holds no place already. */
   useCredit(sessionKey: string): void;
+  /** The session's automatic turn is opening: the place it waited for is used up. */
+  started(sessionKey: string): void;
   /** Why a new self-started turn would wait now, or null. */
   full(): string | null;
   /** The sessions in line, first one first. */
@@ -95,6 +97,11 @@ export function createTurnCeiling(deps: TurnCeilingDeps, config: TurnCeilingConf
   const line: Waiter[] = [];
   const reserved = new Map<string, number>();
   const credits = new Set<string>();
+  /**
+   * Sessions that already waited their turn and have not opened it yet: one that
+   * finds its chat busy does not go to the back of the line.
+   */
+  const waited = new Map<string, number>();
   let wave: number[] = [];
   let timer: unknown = null;
 
@@ -140,6 +147,7 @@ export function createTurnCeiling(deps: TurnCeilingDeps, config: TurnCeilingConf
       if (!already && (!waveRoom() || (full() != null && now() - head.since < config.maxWaitMs))) break;
       line.shift();
       if (!already) grant(head.sessionKey);
+      waited.set(head.sessionKey, now());
       deps.onQueued?.(head.sessionKey, false);
       head.resolve();
     }
@@ -157,6 +165,11 @@ export function createTurnCeiling(deps: TurnCeilingDeps, config: TurnCeilingConf
 
   function tryAdmit(sessionKey: string): boolean {
     if (holdsPlace(sessionKey)) return true;
+    const releasedAt = waited.get(sessionKey);
+    if (releasedAt != null && now() - releasedAt < config.maxWaitMs) {
+      reserved.set(sessionKey, now());
+      return true;
+    }
     if (line.length > 0 || !waveRoom() || full() != null) return false;
     grant(sessionKey);
     return true;
@@ -170,6 +183,7 @@ export function createTurnCeiling(deps: TurnCeilingDeps, config: TurnCeilingConf
       // Outside the group window: it takes over the place its child gave back.
       reserved.set(sessionKey, now());
     },
+    started: (sessionKey) => { waited.delete(sessionKey); },
     admit(sessionKey) {
       const waiting = line.find((w) => w.sessionKey === sessionKey);
       if (waiting) return waiting.promise;
@@ -189,6 +203,7 @@ export function createTurnCeiling(deps: TurnCeilingDeps, config: TurnCeilingConf
       line.length = 0;
       reserved.clear();
       credits.clear();
+      waited.clear();
     },
   };
 }
