@@ -274,6 +274,9 @@ test("the tab, the Agents page and the board card draw the same chip", async ({ 
   const chipBox = (scope: Locator) => chip(scope).evaluate((el) => ({ h: el.getBoundingClientRect().height, radius: getComputedStyle(el).borderRadius, svg: el.querySelector("svg")!.innerHTML }));
 
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "agents" } })));
+  // The sessions are on the agent's own page; the first one of Agents is «Now».
+  await expect(page.getByTestId("agents-pane")).toBeVisible({ timeout: 15_000 });
+  await page.evaluate(() => { window.location.hash = "#agenti/jarvis"; });
   const session = page.getByTestId("agents-pane").getByTestId("agents-session").filter({ hasText: AGENT });
   await expect(count(session)).toHaveText("1", { timeout: 15_000 });
   const inAgents = await chipBox(session);
