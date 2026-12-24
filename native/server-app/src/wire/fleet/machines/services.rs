@@ -8,6 +8,8 @@ use std::time::Duration;
 use serde_json::{json, Value};
 use topics_server_core::rusqlite::{Connection, OpenFlags, OptionalExtension};
 use topics_server_core::{dirs, js, Db, Events};
+use topics_server_agents_around::machine::runtime_state::runtime_state_path;
+use topics_server_fleet::nodes::mem_signal::{FileMemSampleStore, MemSignal};
 use topics_server_fleet::api::nodes::CapabilityRevoker;
 use topics_server_fleet::api::machine::{shared_tooling_dir, HealthDeps, MachineHealth, MachineSecurityRoute, MachineStore, MACHINES_HEALTH_FILE};
 use topics_server_fleet::machine::alerts::SecurityAlertsRound;
@@ -130,6 +132,11 @@ fn build(app: &Arc<App>) -> Result<Machines, String> {
         .map_err(|e| e.to_string())?
         .ok_or("the database has no path")?;
     let state_dir = dirs::state_dir(&app.root);
+    // The two-minute memory window (`boot/dispatch-prep.ts`), parked on disk
+    // between restarts. Capacity takes the samples and reads them.
+    let samples = runtime_state_path(&state_dir.to_string_lossy(), "mem-samples.json");
+    let measurable = cfg!(any(target_os = "linux", target_os = "macos"));
+    app.services.put(Arc::new(MemSignal::new(measurable, Some(Arc::new(FileMemSampleStore(samples.into()))), None)));
     let app_data_dir = dirs::app_data_dir();
     let tooling_dir = shared_tooling_dir();
     let store = MachineStore::new(db.clone(), app.root.clone(), Arc::new(ports::Cpu));
