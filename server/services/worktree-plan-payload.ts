@@ -19,6 +19,12 @@ export function toPlanPayload(plan: GcPlan, projectName: (projectId: string) => 
     bytes: e.bytes,
     from: e.from ?? null,
   }));
+  for (const b of plan.branches ?? []) {
+    entries.push({
+      absPath: `${b.repoPath}/${b.branch}`, projectId: b.projectId, projectName: b.projectId ? projectName(b.projectId) : null,
+      rowId: null, cls: "branch", rootAction: "delete-branch", plannedAction: null, reason: `pull request #${b.pr} merged`, bytes: null, from: null,
+    });
+  }
   return {
     entries,
     foreignCount: entries.filter((e) => e.cls === "foreign").length,

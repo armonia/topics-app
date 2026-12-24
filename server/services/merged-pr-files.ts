@@ -13,6 +13,10 @@
  * (main had edited other lines of the same file, or renamed it). The WHOLE tree:
  * the replay moves later work to the new name, out of reach of the branch's own
  * list of files. One differing file and the branch stays, with that file named.
+ *
+ * A branch that took main again AFTER the merge is compared with the point it
+ * shares with main: what main brought in is not the branch's own. And a merge
+ * whose changes main no longer holds (a revert) keeps the branch, files named.
  * A lookup that fails proves nothing.
  */
 import { fetchMergedPullRequests } from "./merged-pr-proof";
@@ -28,6 +32,8 @@ export interface MergedPrDifference {
   pr: number;
   mergeCommit: string;
   files: string[];
+  /** Main took the merged changes to these files back afterwards (a revert). */
+  reverted?: boolean;
 }
 
 export type MergedPrVerdict =
@@ -65,6 +71,58 @@ async function stillDiffering(run: GitRunner, repoPath: string, rev: string, mer
   return replay.code === 1 && files.length === 0 ? atTip : files;
 }
 
+/** A fixed author and date, so the probe below is one object however often it is asked. */
+const PROBE_ENV = {
+  GIT_AUTHOR_NAME: "topics", GIT_AUTHOR_EMAIL: "topics@localhost", GIT_AUTHOR_DATE: "@0 +0000",
+  GIT_COMMITTER_NAME: "topics", GIT_COMMITTER_EMAIL: "topics@localhost", GIT_COMMITTER_DATE: "@0 +0000",
+};
+
+/**
+ * The files whose merged change main no longer holds. Merging a revert of `merge`
+ * into main changes nothing for such a file; a file main edited elsewhere still
+ * changes, and one it rewrote conflicts. `null` when git could not tell.
+ */
+async function undoneOnMain(run: GitRunner, repoPath: string, merge: string, main: string): Promise<string[] | null> {
+  const merged = await diffNames(run, repoPath, [`${merge}^`, merge]);
+  const probe = await run(repoPath, ["commit-tree", `${merge}^^{tree}`, "-p", merge, "-m", "revert probe"], { env: PROBE_ENV });
+  if (!merged || probe.code !== 0) return null;
+  const replay = await run(repoPath, ["merge-tree", "--write-tree", "--name-only", "-z", main, probe.stdout.trim()]);
+  if (replay.code !== 0 && replay.code !== 1) return null;
+  const [tree, ...rest] = replay.stdout.split("\0");
+  const conflicted = new Set(rest.slice(0, rest.indexOf("")));
+  const undoable = await diffNames(run, repoPath, [main, tree!.trim()]);
+  // A file main renamed is under its new name, not taken back.
+  const moves = await run(repoPath, ["-c", "core.precomposeunicode=false", "diff", "--name-status", "-z", "-M", "--diff-filter=R", merge, main]);
+  if (!undoable || moves.code !== 0) return null;
+  const renamed = new Set(moves.stdout.split("\0").filter((_, i) => i % 3 === 1));
+  const changes = new Set(undoable);
+  return merged.filter((f) => !changes.has(f) && !conflicted.has(f) && !renamed.has(f));
+}
+
+/** The branch's own files when it took main after the merge: those that differ from the point it shares with main. */
+async function ownFilesSinceMain(run: GitRunner, repoPath: string, tip: string, main: string): Promise<string[] | null> {
+  const shared = await run(repoPath, ["merge-base", main, tip]);
+  return shared.code === 0 ? diffNames(run, repoPath, [shared.stdout.trim(), tip]) : null;
+}
+
+/** The files of the branch the squash did not put on main; `null` when git cannot say. */
+async function missingFromMerge(run: GitRunner, repoPath: string, tip: string, merge: string, head: string | null): Promise<string[] | null> {
+  const base = await run(repoPath, ["merge-base", `${merge}^`, tip]);
+  if (base.code !== 0) return null;
+  const from = base.stdout.trim();
+  const onBranch = await diffNames(run, repoPath, [from, tip]);
+  if (!onBranch) return null;
+  // Also what the merged head had changed: a commit added later that takes a change
+  // back leaves that file equal to the base, and absent from the list above.
+  const onHead = head ? (await diffNames(run, repoPath, [from, head])) ?? [] : [];
+  const changed = [...new Set([...onBranch, ...onHead])];
+  // An empty list is not a proof.
+  if (changed.length === 0) return null;
+  const atTip = await diffNames(run, repoPath, [tip, merge], changed);
+  if (!atTip || atTip.length === 0) return atTip;
+  return stillDiffering(run, repoPath, await replayed(run, repoPath, tip, head), merge, atTip);
+}
+
 /**
  * What to replay: the branch, or the merged head when the branch is only behind it
  * (commits added to the pull request elsewhere are not work missing from main).
@@ -100,23 +158,18 @@ export async function checkMergedPr(
     if (pr.state !== "MERGED" || pr.intoDefault !== true || !pr.mergeCommit) continue;
     const merge = pr.mergeCommit;
     if (!(await mergeCommitOnMain(run, repoPath, merge))) continue;
-    const base = await run(repoPath, ["merge-base", `${merge}^`, tip]);
-    if (base.code !== 0) continue;
-    const from = base.stdout.trim();
-    const onBranch = await diffNames(run, repoPath, [from, tip]);
-    if (!onBranch) continue;
-    // Also what the merged head had changed: a commit added later that takes a change
-    // back leaves that file equal to the base, and absent from the list above.
-    const onHead = pr.headRefOid ? (await diffNames(run, repoPath, [from, pr.headRefOid])) ?? [] : [];
-    const changed = [...new Set([...onBranch, ...onHead])];
-    // An empty list is not a proof.
-    if (changed.length === 0) continue;
-    const atTip = await diffNames(run, repoPath, [tip, merge], changed);
-    if (!atTip) continue;
-    const files = atTip.length === 0
-      ? atTip
-      : await stillDiffering(run, repoPath, await replayed(run, repoPath, tip, pr.headRefOid), merge, atTip);
-    if (files.length === 0) return { state: "on-main", pr: pr.number, mergeCommit: merge };
+    const main = await publishedMainRef(repoPath, run);
+    const tookMain = (await run(repoPath, ["merge-base", "--is-ancestor", merge, tip])).code === 0;
+    const files = tookMain
+      ? await ownFilesSinceMain(run, repoPath, tip, main)
+      : await missingFromMerge(run, repoPath, tip, merge, pr.headRefOid);
+    if (!files) continue;
+    if (files.length === 0) {
+      const undone = await undoneOnMain(run, repoPath, merge, main);
+      if (!undone) continue;
+      if (undone.length === 0) return { state: "on-main", pr: pr.number, mergeCommit: merge };
+      return { state: "differs", pr: pr.number, mergeCommit: merge, files: undone, reverted: true };
+    }
     if (verdict.state === "unknown") verdict = { state: "differs", pr: pr.number, mergeCommit: merge, files };
   }
   return verdict;
@@ -126,6 +179,7 @@ export async function checkMergedPr(
 export function differenceNote(d: MergedPrDifference): string {
   const shown = d.files.slice(0, 10).map((f) => `\`${f}\``).join(", ");
   const rest = d.files.length > 10 ? ` e altri ${d.files.length - 10}` : "";
+  if (d.reverted) return `la PR #${d.pr} è unita (\`${d.mergeCommit.slice(0, 10)}\`), ma main non contiene più le sue modifiche a: ${shown}${rest}`;
   return `la PR #${d.pr} è unita (\`${d.mergeCommit.slice(0, 10)}\`), ma ${d.files.length === 1 ? "questo file è diverso" : "questi file sono diversi"} dal commit di unione: ${shown}${rest}`;
 }
 

@@ -166,7 +166,7 @@ export type GcRunSummary = WorktreeGcSummary & {
   capped?: number;
   /** The pass only worked out the plan: nothing was removed. */
   listOnly?: true;
-  /** Branches with no worktree deleted because their merged pull request holds them. */
+  /** Branches with no worktree whose merged pull request holds them: deleted, or in a list-only pass the ones that would be. */
   leftoverBranches?: string[];
 };
 
@@ -716,12 +716,23 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
   });
   const canScanRoot = (): boolean => (!!deps.roots || !!deps.worktreeManager.worktreesDir) && !!deps.projectStore.list && !!deps.worktreeStore.create;
 
+  /** The pass over the branches with no worktree (`leftover-branches.ts`). */
+  const leftover = (opts?: { listOnly?: boolean }) => leftoverSweep(leftoverRepos({
+    db: deps.db, worktrees: deps.worktreeStore.list(), projects: deps.projectStore.list?.() ?? [],
+    svc: deps.svc, announce: annuncia,
+  }), opts);
+
   // `null` when the pass failed: the `catch` below turns the failure into a result
   // instead of a rejection, so a timer that starts a pass has nothing to handle.
   async function sweepOnce(): Promise<GcRunSummary | null> {
     try {
       const settings = readSettings();
-      if (settings.listOnly) return listOnlySummary(await previewPass(passesCtx));
+      if (settings.listOnly) {
+        const listed = listOnlySummary(await previewPass(passesCtx));
+        const branches = await leftover({ listOnly: true });
+        for (const b of branches) console.log(`[worktree-gc] list only, would go: branch ${b.branch} of ${b.repoPath} (PR #${b.pr} merged)`);
+        return { ...listed, leftoverBranches: branches.map((b) => b.branch) };
+      }
       await holders.refresh();
       // The disk first: register orphans, remove ghosts, prune what git forgot.
       const root = canScanRoot() ? await runRootPass(rootPassDeps()) : null;
@@ -730,10 +741,7 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
       if (root) { const { plan: _plan, ...rest } = root; summary.root = rest; }
       if (settings.gcForeign === "merged") summary.foreignRemoved = await foreignPass(passesCtx);
       summary.capped = await enforceCap();
-      summary.leftoverBranches = await leftoverSweep(leftoverRepos({
-        db: deps.db, worktrees: deps.worktreeStore.list(), projects: deps.projectStore.list?.() ?? [],
-        svc: deps.svc, announce: annuncia,
-      }));
+      summary.leftoverBranches = (await leftover()).map((b) => b.branch);
       return summary;
     } catch (err) {
       console.error("[worktree-gc] sweep failed", err);
@@ -790,7 +798,12 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
 
   async function planWorktreeGc(opts: { weigh?: boolean } = {}): Promise<GcPlan | null> {
     try {
-      return await previewPass(passesCtx, opts);
+      const plan = await previewPass(passesCtx, opts);
+      // Asked with the weights, that is by somebody who opened the list: the first read of the pull requests is slow.
+      if (!opts.weigh) return plan;
+      const projectOf = new Map((deps.projectStore.list?.() ?? []).map((p) => [p.path, p.id]));
+      const branches = (await leftover({ listOnly: true })).map((b) => ({ ...b, projectId: projectOf.get(b.repoPath) ?? null }));
+      return { ...plan, branches };
     } catch (err) {
       console.error("[worktree-gc] preview failed", err);
       return null;

@@ -416,6 +416,28 @@ server down with it.
 - **AND** a project in a subfolder of its repository SHALL be judged on the same
   files as one at its root
 
+#### Scenario: the branch took main again after the merge
+- **GIVEN** a merged pull request whose merge commit is an ancestor of the branch
+- **THEN** only what differs from the point the branch shares with `main` SHALL
+  count as the branch's own: nothing of its own counts as on `main`, and one
+  such file keeps the branch
+
+#### Scenario: main took the merged changes back
+- **GIVEN** a merged pull request and a later commit on `main` that restores a
+  file to what it was before the merge
+- **THEN** the branch SHALL be kept and that file named
+
+#### Scenario: list-only mode and the branches with no worktree
+- **GIVEN** `worktree_gc_mode` is `list`
+- **THEN** no such branch SHALL be deleted
+- **AND** the ones that would be SHALL appear in the pass log and in the cleanup preview
+
+#### Scenario: the cleanup deletes a branch and no work goes with it
+- **GIVEN** a commit added after the merge, an untracked or ignored file, a
+  detached HEAD, a stash, a branch another open card names, or a GitHub that does
+  not answer
+- **THEN** after the pass the work SHALL still be reachable
+
 #### Scenario: the probe cannot answer
 - **GIVEN** a worktree whose `git status` exits non-zero
 - **THEN** it SHALL be treated as dirty, and kept with a reason

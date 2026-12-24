@@ -85,12 +85,14 @@ export function WorktreesPreview() {
 
   const lines = plan ? [...plan.entries].sort(byWeight) : [];
   const visible = all ? lines : lines.slice(0, FIRST_LINES);
+  // A branch with no folder is a line of the list, not a folder of the count.
+  const folders = plan ? plan.entries.filter((e) => e.cls !== 'branch').length : 0;
 
   return (
     <div className="space-y-2 border-t border-app-border pt-3" data-testid="worktrees-preview">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="min-w-0 text-compact text-app-text-muted" data-testid="worktrees-preview-summary">
-          {plan ? t(plan.entries.length === 1 ? 'worktrees.preview.summaryOne' : 'worktrees.preview.summary', { n: String(plan.entries.length), foreign: String(plan.foreignCount) }) : ''}
+          {plan ? t(folders === 1 ? 'worktrees.preview.summaryOne' : 'worktrees.preview.summary', { n: String(folders), foreign: String(plan.foreignCount) }) : ''}
         </span>
         <button
           type="button"

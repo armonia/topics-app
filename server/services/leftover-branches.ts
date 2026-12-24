@@ -12,9 +12,16 @@
 import type { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import { guardBranchDelete } from "./branch-custody";
-import { checkMergedPr, differenceNote, type MergedPrDifference } from "./merged-pr-files";
+import { checkMergedPr, differenceNote, type MergedPrDifference, type MergedPrVerdict } from "./merged-pr-files";
 import { createMergedPrIndex, type MergedPrIndex } from "./merged-pr-index";
 import { defaultRunGit, type GitRunner } from "./own-commits";
+
+/** A branch the pass removed, or would remove. */
+export interface LeftoverBranch {
+  repoPath: string;
+  branch: string;
+  pr: number;
+}
 
 /** A branch that answered "keep" is judged again only after this long, unless its tip or pull request changes. */
 const ASK_AGAIN_MS = 24 * 3600_000;
@@ -83,11 +90,14 @@ export function createLeftoverBranchSweep(deps: LeftoverBranchDeps = {}) {
   const now = deps.now ?? Date.now;
   const log = deps.log ?? ((line: string) => console.log(line));
   const index = deps.index ?? createMergedPrIndex();
-  const asked = new Map<string, number>();
+  const asked = new Map<string, { at: number; verdict: MergedPrVerdict }>();
 
-  /** Deletes what the rule allows; returns the branches removed. */
-  return async function sweep(repos: LeftoverRepo[]): Promise<string[]> {
-    const removed: string[] = [];
+  /**
+   * Deletes what the rule allows and returns it. With `listOnly` it deletes and
+   * writes nothing, and returns what would go.
+   */
+  return async function sweep(repos: LeftoverRepo[], { listOnly = false }: { listOnly?: boolean } = {}): Promise<LeftoverBranch[]> {
+    const gone: LeftoverBranch[] = [];
     for (const { repoPath, held, onDiffers } of repos) {
       const refs = await run(repoPath, ["for-each-ref", "--format=%(refname:short)%09%(objectname)", "refs/heads/topics/"]);
       const trees = await run(repoPath, ["worktree", "list", "--porcelain"]);
@@ -104,33 +114,43 @@ export function createLeftoverBranchSweep(deps: LeftoverBranchDeps = {}) {
       const fetchOnce: GitRunner = (cwd, args, opts) => (args[0] === "fetch" ? (fetched ??= run(cwd, args, opts)) : run(cwd, args, opts));
       const cursor = (await run(repoPath, ["config", "--local", "--get", CURSOR_KEY])).stdout.trim();
       free.sort(([a], [b]) => (a < b ? -1 : 1));
-      const next = Math.max(0, free.findIndex(([b]) => b > cursor));
+      // A list starts from the top every time: what it already judged costs nothing.
+      const next = listOnly ? 0 : Math.max(0, free.findIndex(([b]) => b > cursor));
       let judged = 0;
       let last = "";
       for (const [branch, tip] of [...free.slice(next), ...free.slice(0, next)]) {
         const pulls = merged.value.get(branch);
         if (!pulls) continue;
         const key = `${repoPath}\0${branch}\0${tip}\0${pulls[0]!.number}`;
-        const at = asked.get(key);
-        if (at !== undefined && now() - at < ASK_AGAIN_MS) continue;
-        if (judged === PER_PASS) { await run(repoPath, ["config", "--local", CURSOR_KEY, last]); break; }
-        judged += 1;
-        last = branch;
-        asked.set(key, now());
-        const verdict = await checkMergedPr(repoPath, branch, { lookup: async () => ({ ok: true, value: pulls }), run: fetchOnce });
-        if (verdict.state === "differs") {
-          log(`[worktree-gc] ramo ${branch} tenuto: diverso dalla PR #${verdict.pr} unita (${verdict.files.join(", ")})`);
-          onDiffers?.(branch, verdict);
+        const before = asked.get(key);
+        // A "keep" is trusted for a day. A "goes" is judged again before anything is
+        // deleted (main may have taken the work back), and only a list reuses it.
+        const fresh = before && now() - before.at < ASK_AGAIN_MS && (listOnly || before.verdict.state !== "on-main");
+        let verdict: MergedPrVerdict;
+        if (fresh) verdict = before.verdict;
+        else {
+          // The bound: the rest waits for the next pass, which starts after `last`.
+          if (judged === PER_PASS) {
+            if (!listOnly) await run(repoPath, ["config", "--local", CURSOR_KEY, last]);
+            break;
+          }
+          judged += 1;
+          last = branch;
+          verdict = await checkMergedPr(repoPath, branch, { lookup: async () => ({ ok: true, value: pulls }), run: fetchOnce });
+          asked.set(key, { at: now(), verdict });
+          if (verdict.state === "differs") log(`[worktree-gc] ramo ${branch} tenuto: ${differenceNote(verdict)}`);
         }
+        if (verdict.state === "differs" && !listOnly) onDiffers?.(branch, verdict);
         if (verdict.state !== "on-main") continue;
+        if (listOnly) { gone.push({ repoPath, branch, pr: verdict.pr }); continue; }
         const guard = await guardBranchDelete({ repoPath, branch, run });
         if (guard.verdict === "refuse") { log(`[worktree-gc] ramo ${branch} tenuto: ${guard.reason}`); continue; }
         // The expected old value makes this a no-op if the branch moved meanwhile.
         if ((await run(repoPath, ["update-ref", "-d", `refs/heads/${branch}`, tip])).code !== 0) continue;
-        removed.push(branch);
+        gone.push({ repoPath, branch, pr: verdict.pr });
         log(`[worktree-gc] ramo ${branch} rimosso: la PR #${verdict.pr} è unita e i file coincidono con ${verdict.mergeCommit.slice(0, 10)}`);
       }
     }
-    return removed;
+    return gone;
   };
 }
