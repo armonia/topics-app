@@ -116,17 +116,6 @@ impl Engine {
         !self.core.in_flight.borrow().contains_key(task_id) && !self.core.grace_timers.borrow().contains_key(task_id)
     }
 
-    /// Copies what another part wrote on the row (the Bun code mutates the object).
-    fn reread_model(self: &Rc<Self>, task: &mut Task) {
-        let Ok(Some(found)) = self.ports.get(task.id(), None) else { return };
-        let (Some(row), Some(object)) = (found.get("task"), task.as_object_mut()) else { return };
-        for key in ["model", "assignedTopicId"] {
-            if let Some(value) = row.get(key) {
-                object.insert(key.into(), value.clone());
-            }
-        }
-    }
-
     pub async fn prepare_pass(self: &Rc<Self>, project_id: &str) -> Option<TickPlan> {
         // Before any return: a round that ends early held nothing by memory.
         let overflow_round_no = self.begin_overflow_round(project_id);
@@ -226,8 +215,7 @@ Il motivo di ogni tentativo è nel thread, in fondo.", // allow-italian: user-fa
                 told_exhausted = true;
             }
         }
-        self.give_back(&todos);
-        self.reread_models(&mut todos);
+        self.give_back_mut(&mut todos);
         todos.retain(|t| t.assigned_topic_id().is_none() && attempts_of(t) < retry_cap);
         // Deferral and dependency gates, the same predicates the claim CAS applies.
         todos.retain(|t| !deferred(t, &now_iso));
@@ -236,8 +224,7 @@ Il motivo di ogni tentativo è nel thread, in fondo.", // allow-italian: user-fa
         for mut task in todos {
             let mut wait = self.task_plan_wait(&task, self.model_on_board(&task, &settings).as_deref(), true, false);
             // A wall of days moves the card to an engine with quota.
-            if wait.as_ref().is_some_and(|w| self.on_wall(&task, w) == Some("moved")) {
-                self.reread_model(&mut task);
+            if wait.as_ref().is_some_and(|w| self.on_wall_mut(&mut task, w) == Some("moved")) {
                 wait = self.task_plan_wait(&task, self.model_on_board(&task, &settings).as_deref(), true, false);
             }
             let Some(wait) = wait else {
@@ -474,22 +461,6 @@ Il motivo di ogni tentativo è nel thread, in fondo.", // allow-italian: user-fa
             overflow_round: OverflowRound { no: overflow_round_no, moved: 0, by_machine: IndexMap::new() },
             why_full: None,
         })
-    }
-
-    /// `give_back` rewrites the model of a card whose engine is back: one read
-    /// for the whole list brings it in.
-    fn reread_models(self: &Rc<Self>, todos: &mut [Task]) {
-        if todos.is_empty() {
-            return;
-        }
-        let ids: Vec<String> = todos.iter().map(|t| t.id().to_string()).collect();
-        let Ok(rows) = self.ports.cards_by_ids(&ids) else { return };
-        for task in todos {
-            let row = rows.iter().find(|r| r.id() == task.id());
-            if let (Some(model), Some(object)) = (row.and_then(|r| r.get("model")), task.as_object_mut()) {
-                object.insert("model".into(), model.clone());
-            }
-        }
     }
 
     /// «No free seat», written on the card with the numbers that say so.
