@@ -90,7 +90,7 @@ pub fn install(app: &Arc<App>) {
     app.services.put(Arc::new(Mutex::new(DispatchUsageReader::default())));
     app.services.put(Arc::new(Box::new(MeteringContext) as Box<dyn ContextTable>));
     app.services.put(Arc::new(Box::new(MeteringClock { db }) as Box<dyn DeviceClock>));
-    app.services.put(Arc::new(Box::new(MeteringLogin::default()) as Box<dyn PlanLogin>));
+    app.services.put(Arc::new(Box::new(MeteringLogin::new(app)) as Box<dyn PlanLogin>));
     app.services.put(Arc::new(MoneyServices { hub_budget, quota, sampler, history_file }));
 }
 
