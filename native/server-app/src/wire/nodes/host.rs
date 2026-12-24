@@ -2,26 +2,60 @@
 //! area has installed yet, or keeps private, answers `not wired`.
 
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::sync::{Arc, Weak};
+use std::time::Duration;
 
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 use tokio::runtime::Handle;
 use topics_server_core::rusqlite::Connection;
 use topics_server_core::{dirs, Db};
+use topics_server_dispatcher::api::Dispatch;
+use topics_server_dispatcher::engine::Handle as Dispatcher;
 use topics_server_fleet::machine::store::MachineStore;
 use topics_server_fleet::ports::machine::CpuGate;
 use topics_server_fleet::primary::role::PrimaryRole;
 use topics_server_nodes::ports::{BoardReply, CardError, Headers, Host, NewCard, NotWired, SettingError};
 use topics_server_nodes::Env;
 use topics_server_providers::registry::snapshot::SnapshotManager;
+use topics_server_shared::services::app_settings::update_app_settings;
+use topics_server_system_around::processes::ports::ProcessTreePort;
+use topics_server_system_around::processes::run_leftovers;
+use topics_server_system_around::security::services::Secrets;
+use topics_server_tasks::api::{AddCommentArgs, CreateTaskInput};
 use topics_server_tasks::pure::task_coding_models::{self as models, ProvidersSnapshot};
+use topics_server_tasks::{TaskError, TaskService};
 use topics_server_tasks_api::{Identity, Request, TasksApi};
+use topics_server_worktrees::cleanup::SummarySource;
 
+use crate::wire::tasks::Board;
 use crate::App;
 
-const BOARD_CREATE: NotWired = NotWired("tasks::TaskService::create");
-const BOARD_COMMENT: NotWired = NotWired("tasks::TaskService::add_comment");
-const PLAN: NotWired = NotWired("worktrees::plan_worktree_gc");
+const BOARD: &str = "tasks::Board";
+const PLAN: NotWired = NotWired("server-worktrees::plan_worktree_gc");
+
+/// The tree kill the sweep asks of the system area (`lib/process-tree.ts`).
+struct KillTree(Handle);
+
+impl ProcessTreePort for KillTree {
+    fn kill_process_tree(&self, pid: i64) {
+        if let Ok(pid) = u32::try_from(pid) {
+            self.0.spawn(topics_server_fleet::processes::tree::kill_process_tree(pid, Duration::from_secs(5), false));
+        }
+    }
+    /// Not asked by the sweep, which reads the table itself.
+    fn read_proc_table_text(&self, _argv: &[&str], _timeout_ms: u64) -> Option<String> {
+        None
+    }
+}
+
+fn card_input<T: serde::de::DeserializeOwned>(value: Value) -> Result<T, CardError> {
+    serde_json::from_value(value).map_err(|e| CardError::Task { code: "database".into(), message: e.to_string() })
+}
+
+fn card_error(error: TaskError) -> CardError {
+    CardError::Task { code: error.code, message: error.message }
+}
 
 pub struct NodeHost {
     /// Weak: the app holds the registry, the registry holds this.
@@ -103,15 +137,27 @@ impl Host for NodeHost {
     }
 
     fn board_ready(&self) -> Result<(), NotWired> {
-        Err(BOARD_CREATE)
+        self.service::<Board>(BOARD).map(drop)
     }
 
-    fn create_card(&self, _db: &Connection, _card: &NewCard) -> Result<Value, CardError> {
-        Err(BOARD_CREATE.into())
+    // The two writes use the caller's connection: the one writer is already held.
+    // Neither reaches a port of the board that writes on its own.
+    fn create_card(&self, db: &Connection, card: &NewCard) -> Result<Value, CardError> {
+        let board = self.service::<Board>(BOARD)?;
+        // `machineId: null`: a mirror never goes out again to the board's machine.
+        let input: CreateTaskInput = card_input(json!({
+            "projectId": card.project_id, "machineId": null, "text": card.text, "description": card.description,
+            "status": "todo", "model": card.model, "idempotencyKey": card.idempotency_key, "baseBranch": card.base_branch,
+        }))?;
+        let task = TaskService::new(db, &*board).create(&input).map_err(card_error)?;
+        serde_json::to_value(task).map_err(|e| CardError::Task { code: "database".into(), message: e.to_string() })
     }
 
-    fn add_service_comment(&self, _db: &Connection, _task_id: &str, _project_id: &str, _content: &str) -> Result<(), CardError> {
-        Err(BOARD_COMMENT.into())
+    fn add_service_comment(&self, db: &Connection, task_id: &str, project_id: &str, content: &str) -> Result<(), CardError> {
+        let board = self.service::<Board>(BOARD)?;
+        let note: AddCommentArgs =
+            card_input(json!({ "taskId": task_id, "author": "system", "kind": "service", "content": content, "projectId": project_id }))?;
+        TaskService::new(db, &*board).add_comment(&note).map(drop).map_err(card_error)
     }
 
     fn delete_card(&self, project_id: &str, task_id: &str) -> Result<Option<BoardReply>, NotWired> {
@@ -132,8 +178,10 @@ impl Host for NodeHost {
         Ok(Some(BoardReply { status: outcome.reply.status, body }))
     }
 
-    fn on_enter_todo(&self, _project_id: &str, _task_id: &str) -> Result<(), NotWired> {
-        Err(NotWired("dispatcher::on_enter_todo"))
+    fn on_enter_todo(&self, project_id: &str, task_id: &str) -> Result<(), NotWired> {
+        // Nothing installs a dispatcher yet: once one does, mirrored runs reach it.
+        self.service::<Dispatcher>("server-dispatcher::Engine::spawn (no dispatcher installed)")?.on_enter_todo(project_id, task_id);
+        Ok(())
     }
 
     fn task_models(&self) -> Result<Vec<String>, NotWired> {
@@ -175,32 +223,72 @@ impl Host for NodeHost {
         machine.id.as_str().map(str::to_string).ok_or(MISSING)
     }
 
-    fn secrets_present(&self, _names: &[String]) -> Result<Vec<String>, NotWired> {
-        Err(NotWired("system_around::SecretStore::list"))
+    /// `presentSecretNames`: names only. A store that cannot be read holds none.
+    fn secrets_present(&self, names: &[String]) -> Result<Vec<String>, NotWired> {
+        let mut present: Vec<String> = if cfg!(target_os = "macos") {
+            // The attribute lookup, without `-w`: no value leaves the keychain.
+            let held = |name: &&String| {
+                let found = Command::new("security").args(["find-generic-password", "-s", "topics-secrets", "-a", name.as_str()]).stdout(Stdio::null()).stderr(Stdio::null()).status();
+                found.is_ok_and(|status| status.success())
+            };
+            names.iter().filter(held).cloned().collect()
+        } else {
+            let store = self.service::<Secrets>("system_around::Secrets")?;
+            match store.open().unpack() {
+                Ok(held) => names.iter().filter(|n| held.iter().any(|(name, _)| name == *n)).cloned().collect(),
+                Err(_) => Vec::new(),
+            }
+        };
+        present.sort();
+        Ok(present)
     }
 
-    fn notify(&self, _notification: Value) -> Result<(), NotWired> {
-        Err(NotWired("attention::record_notification_row"))
+    fn notify(&self, notification: Value) -> Result<(), NotWired> {
+        let written = Handle::current().block_on(self.db.write(move |db| {
+            super::record_notification(db, &notification);
+            Ok(())
+        }));
+        written.map_err(|_| NotWired("attention::record_notification_row"))
     }
 
-    fn sweep_run_leftovers(&self, _worktree: &str) -> Result<(), NotWired> {
-        Err(NotWired("system_around::sweep_run_leftovers"))
+    fn sweep_run_leftovers(&self, worktree: &str) -> Result<(), NotWired> {
+        let (path, runtime) = (worktree.to_string(), Handle::current());
+        // Not waited for, as in Bun.
+        std::thread::spawn(move || {
+            let mut own = vec![i64::from(std::process::id())];
+            #[cfg(unix)]
+            own.push(i64::from(std::os::unix::process::parent_id()));
+            let kill = KillTree(runtime);
+            run_leftovers::sweep_run_leftovers(&path, &[], &own, &mut run_leftovers::SystemSweep(&kill));
+        });
+        Ok(())
     }
 
-    fn worktrees_ready(&self) -> Result<(), NotWired> {
+    fn worktree_summary(&self) -> Result<Value, NotWired> {
+        const MISSING: &str = "server-worktrees::SummarySource";
+        serde_json::to_value(self.service::<SummarySource>(MISSING)?.current()).map_err(|_| NotWired(MISSING))
+    }
+
+    // The three below say what a pass does to each folder, which depends on who
+    // is inside it (terminals, chats, sub-agents, scripts, outside sessions) and
+    // on the cards with a turn in flight. No `RunnerPorts` answers that here, and
+    // a pass that deletes never runs on a guess.
+    fn worktree_entries(&self) -> Result<Value, NotWired> {
         Err(PLAN)
     }
 
-    fn worktree_plan(&self, _weigh: bool) -> Result<Option<Value>, NotWired> {
+    fn worktree_plan(&self) -> Result<Option<Value>, NotWired> {
         Err(PLAN)
     }
 
     fn worktree_gc(&self) -> Result<Result<Value, String>, NotWired> {
-        Err(NotWired("worktrees::run_worktree_gc"))
+        Err(NotWired("server-worktrees::run_worktree_gc"))
     }
 
-    fn worktree_root(&self) -> Result<(String, Option<f64>), NotWired> {
-        Err(NotWired("worktrees::worktrees_dir"))
+    fn forget_worktree_summary(&self) {
+        if let Ok(source) = self.service::<SummarySource>("server-worktrees::SummarySource") {
+            source.invalidate();
+        }
     }
 
     fn settings(&self) -> Result<Map<String, Value>, NotWired> {
@@ -208,10 +296,12 @@ impl Host for NodeHost {
     }
 
     fn validate_settings(&self, _body: Map<String, Value>) -> Result<(Map<String, Value>, Vec<SettingError>), NotWired> {
-        Err(NotWired("prefs::validate_settings_patch"))
+        Err(NotWired("prefs::settings::rules::validate"))
     }
 
-    fn apply_settings(&self, _patch: Map<String, Value>) -> Result<(), NotWired> {
-        Err(NotWired("prefs::update_app_settings"))
+    fn apply_settings(&self, patch: Map<String, Value>) -> Result<(), NotWired> {
+        const MISSING: NotWired = NotWired("shared::update_app_settings");
+        let written = Handle::current().block_on(self.db.write(move |db| Ok(update_app_settings(db, &patch).map(drop))));
+        written.ok().and_then(Result::ok).ok_or(MISSING)
     }
 }

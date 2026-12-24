@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use axum::body::{Body, Bytes};
 use axum::extract::{Extension, Path, Request, State};
-use axum::http::{header, HeaderValue, Method, StatusCode};
+use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::Response;
 use axum::routing::{any, post};
@@ -24,8 +24,10 @@ use topics_server_fleet::machine::providers::{self, match_server, Whereabouts};
 use topics_server_fleet::machine::{health, host};
 use topics_server_fleet::nodes::client::normalize_node_base_url;
 use topics_server_fleet::nodes::transport::{FetchRequest, Transport};
+use topics_server_remote_agents::cloud::capacity::cloud_capacity;
 use topics_server_system_around::security::model_proxy::{mint_model_token, revoke_model_token};
 use topics_server_system_around::security::small::strip_ctrl;
+use topics_server_worktrees::cleanup::SummarySource;
 
 use super::ports::{self, is_cloud_base_url, not_wired};
 use super::services::{Machines, Pairing};
@@ -137,15 +139,18 @@ async fn list(Extension(m): St, method: Method) -> Response {
         Ok(rows) => rows,
         Err(error) => return internal(error),
     };
+    let app = m.app.upgrade();
     let machines: Vec<Value> = rows
         .into_iter()
         .map(|row| {
-            if is_cloud_base_url(text(&row.base_url)) {
-                not_wired("remote-agents::read_cloud_capacity (the cloud row has no `cloud` figures)");
-            }
             let beat = topics_server_fleet::machine::calendar::parse_instant(text(&row.last_heartbeat_at)).filter(|ms| *ms != 0);
             let mut out = serde_json::to_value(&row).unwrap_or_else(|_| json!({}));
             out["lastHeartbeatMs"] = json!(beat);
+            if is_cloud_base_url(text(&row.base_url)) {
+                // `null` while the server has no cloud, as Bun without a registered reader.
+                let input = app.as_ref().and_then(crate::wire::remote_agents::cloud_capacity_input);
+                out["cloud"] = json!(input.map(|i| cloud_capacity(i, row.slots.as_i64())));
+            }
             out
         })
         .collect();
@@ -353,8 +358,27 @@ async fn nodes(m: &Machines) -> Result<Vec<Machine>, StoreError> {
     Ok(all.into_iter().filter(|n| !text(&n.base_url).is_empty() && !is_cloud_base_url(text(&n.base_url))).collect())
 }
 
-async fn worktrees(Extension(m): St, ctx: Ctx, method: Method) -> Response {
-    if let Some(refused) = refuse_guest(&ctx) {
+/// `authorizeNodeWorktreeCall`: who may read or steer the worktrees. A paired
+/// server that does not hold this node's channel is refused too.
+async fn refuse_worktree_caller(m: &Machines, ctx: &Ctx, headers: &HeaderMap) -> Option<Response> {
+    let header = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
+    let identity = crate::wire::nodes::identity(ctx, &ctx.caller, header("cookie"), header("x-topics-delegated-capability"))?;
+    if identity.delegated_authorization_id.is_some() {
+        return Some(coded(403, "delegated_scope", "a delegated credential cannot reach this machine's worktrees"));
+    }
+    if !identity.owner {
+        return refuse_guest(ctx).or_else(|| Some(coded(403, "guest_forbidden", "not available to a guest")));
+    }
+    let device = identity.device_id?;
+    match m.db.read(move |c| topics_server_nodes::worktree_device_refused(c, &device)).await {
+        Ok(false) => None,
+        Ok(true) => Some(coded(403, "node_scope", "only the primary holding this node's channel steers its worktrees")),
+        Err(error) => Some(internal(error)),
+    }
+}
+
+async fn worktrees(Extension(m): St, ctx: Ctx, method: Method, headers: HeaderMap) -> Response {
+    if let Some(refused) = refuse_worktree_caller(&m, &ctx, &headers).await {
         return refused;
     }
     if method != Method::GET {
@@ -364,9 +388,12 @@ async fn worktrees(Extension(m): St, ctx: Ctx, method: Method) -> Response {
         let local = m.store.get_by_hostname(&host::hostname()).await?;
         let mut lines = Vec::new();
         if let Some(local) = &local {
-            // This machine's summary is built by the worktree cleanup planner.
-            not_wired("worktrees::current_summary (this machine's line has no summary)");
-            lines.push(json!({ "machineId": local.id, "name": local.name, "status": local.status, "local": true, "supported": true, "summary": null }));
+            // The measure the node routes serve too: the last one, `null` until the first is in.
+            let summary = m.app.upgrade().and_then(|app| app.services.find::<SummarySource>()).map(|source| source.current());
+            if summary.is_none() {
+                not_wired("server-worktrees::SummarySource (this machine's line has no summary)");
+            }
+            lines.push(json!({ "machineId": local.id, "name": local.name, "status": local.status, "local": true, "supported": true, "summary": summary.flatten() }));
         }
         for node in nodes(&m).await? {
             if local.as_ref().is_some_and(|l| l.id == node.id) {
@@ -424,8 +451,8 @@ fn worktree_answer(result: Result<Value, NodeCallError>) -> Response {
     }
 }
 
-async fn worktree_policy(Extension(m): St, ctx: Ctx, method: Method, Path(id): Path<String>, body: Bytes) -> Response {
-    if let Some(refused) = refuse_guest(&ctx) {
+async fn worktree_policy(Extension(m): St, ctx: Ctx, method: Method, Path(id): Path<String>, headers: HeaderMap, body: Bytes) -> Response {
+    if let Some(refused) = refuse_worktree_caller(&m, &ctx, &headers).await {
         return refused;
     }
     if method != Method::PUT {
@@ -443,7 +470,7 @@ async fn worktree_policy(Extension(m): St, ctx: Ctx, method: Method, Path(id): P
 }
 
 async fn worktree_gc(Extension(m): St, ctx: Ctx, method: Method, Path(id): Path<String>, req: Request) -> Response {
-    if let Some(refused) = refuse_guest(&ctx) {
+    if let Some(refused) = refuse_worktree_caller(&m, &ctx, req.headers()).await {
         return refused;
     }
     if method != Method::POST {

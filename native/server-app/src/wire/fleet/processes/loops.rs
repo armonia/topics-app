@@ -17,12 +17,13 @@ use topics_server_system_around::api::{ListenAddress, ServiceWatch};
 use topics_server_system_around::processes::command_services::{is_service_candidate, ServiceCommand, ServiceProbes, ServiceRow};
 
 use super::host::{block, guard, Probes};
-use super::Fleet;
+use super::{terminals, Fleet};
 use crate::App;
 
 const SERVICE_WATCH_MIN: Duration = Duration::from_millis(2_000);
 const NICE_EVERY: Duration = Duration::from_secs(20);
-const CENSUS_EVERY: Duration = Duration::from_secs(10 * 60);
+const CENSUS_FIRST: Duration = Duration::from_secs(15 * 60);
+const CENSUS_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 
 /// `TOPICS_QUIET=1`: nothing that reaches outside starts.
 fn quiet(what: &str) -> bool {
@@ -189,7 +190,7 @@ fn detection_pass(app: &App, fleet: &Fleet, ghost_probed_at: &mut i64) -> bool {
     if changed {
         fleet.commands.broadcast_scripts_update();
     }
-    let Some(terminals) = app.services.find::<TerminalsPort>() else { return changed };
+    let Some(terminals) = terminals::find(app) else { return changed };
     let sessions = terminals.0.agent_sessions();
     let interested = js::now_ms() < fleet.interested_until.load(Ordering::Relaxed);
     let mut ghosts = false;
@@ -208,8 +209,8 @@ fn detection_pass(app: &App, fleet: &Fleet, ghost_probed_at: &mut i64) -> bool {
 
 fn detect(app: Arc<App>, fleet: Arc<Fleet>) {
     tokio::spawn(async move {
-        if app.services.find::<TerminalsPort>().is_none() {
-            eprintln!("[detect] not wired: terminals::agent_sessions; servers started in a terminal are not listed");
+        if terminals::find(&app).is_none() {
+            eprintln!("[detect] not wired: terminals::TerminalsHandle; servers started in a terminal are not listed");
         }
         let mut wait = DETECTION_INTERVAL_MS;
         let mut ghost_probed_at = 0;
@@ -274,7 +275,7 @@ fn nice_sweep(app: Arc<App>) {
         loop {
             every.tick().await;
             let mut pids: Vec<u32> = topics_server_providers::core::procs::list_session_cli_pids().into_values().collect();
-            if let Some(terminals) = app.services.find::<TerminalsPort>() {
+            if let Some(terminals) = terminals::find(&app) {
                 pids.extend(terminals.0.agent_sessions().iter().map(|s| s.pty_pid));
             }
             machine::sweep_fleet_nice(&pids, &Capture, &Nice).await;
@@ -297,8 +298,9 @@ impl ports::Census for CensusPorts {
         self.db
             .read_blocking(|db| {
                 let mut statement = db.prepare("SELECT value FROM ui_state")?;
-                let values = statement.query_map([], |r| r.get::<_, Option<String>>(0))?.map(|v| v.map(Option::unwrap_or_default)).collect();
-                values
+                let values: Vec<String> = statement.query_map([], |r| r.get::<_, Option<String>>(0))?.map(|v| v.map(Option::unwrap_or_default)).collect::<Result<_, _>>()?;
+                // `.filter(Boolean)`: an empty row is no layout that was read.
+                Ok(values.into_iter().filter(|v| !v.is_empty()).collect())
             })
             .unwrap_or_default()
     }
@@ -338,13 +340,13 @@ impl ports::Census for CensusPorts {
 
 fn census(app: Arc<App>) {
     tokio::spawn(async move {
-        let Some(terminals) = app.services.find::<TerminalsPort>() else {
-            eprintln!("[orphan-census] not wired: terminals::roster; the census is off");
+        let Some(terminals) = terminals::find(&app) else {
+            eprintln!("[orphan-census] not wired: terminals::TerminalsHandle; the census is off");
             return;
         };
         let enabled = std::env::var("TOPICS_ORPHAN_PARK").unwrap_or_else(|_| "1".into()).trim() != "0";
         let mut runner = machine::OrphanCensusRunner::new(CensusPorts { db: app.ctx.db.clone(), terminals }, enabled);
-        let mut every = tokio::time::interval_at(tokio::time::Instant::now() + CENSUS_EVERY, CENSUS_EVERY);
+        let mut every = tokio::time::interval_at(tokio::time::Instant::now() + CENSUS_FIRST, CENSUS_EVERY);
         loop {
             every.tick().await;
             let done = tokio::task::spawn_blocking(move || {
@@ -400,8 +402,8 @@ fn reaper(app: Arc<App>, fleet: Arc<Fleet>) {
         return;
     }
     // Without the terminals' pids it could signal what a terminal runs.
-    let Some(terminals) = app.services.find::<TerminalsPort>() else {
-        eprintln!("[process-reaper] not wired: terminals::fleet_pids; the reaper is off");
+    let Some(terminals) = terminals::find(&app) else {
+        eprintln!("[process-reaper] not wired: terminals::TerminalsHandle; the reaper is off");
         return;
     };
     let facts = ReaperFacts { db: app.ctx.db.clone(), fleet, terminals, port: app.port };
