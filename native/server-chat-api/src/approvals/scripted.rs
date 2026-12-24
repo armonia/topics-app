@@ -92,6 +92,14 @@ impl Scripted {
         self.lock().calls.push(Value::Array(call));
     }
 
+    /// [`Self::call`], silent for a name the script does not hold.
+    fn scripted(&self, name: &str, args: Value) -> Value {
+        if !self.lock().script.contains_key(name) {
+            return Value::Null;
+        }
+        self.call(name, args)
+    }
+
     fn call(&self, name: &str, args: Value) -> Value {
         self.record(name, args);
         let mut state = self.lock();
@@ -136,6 +144,44 @@ impl PermissionPorts for Scripted {
     }
     fn session_is_free(&self, level: Option<&str>) -> bool {
         yes(self.call("sessionIsFree", json!([level])))
+    }
+    // The policy reads are recorded only when a script speaks of them: without one the
+    // chat does not review, and the calls are those of a chat before the policy.
+    fn permission_session(&self, sk: &str) -> PermissionSession {
+        let found = self.scripted("sessionPolicy", json!([sk]));
+        PermissionSession {
+            project_path: opt_str(found["projectPath"].clone()),
+            reviewing: yes(found["reviewing"].clone()),
+            policy_free: found["free"].as_bool(),
+            agent_cwd: opt_str(found["agentCwd"].clone()),
+        }
+    }
+    fn confine_command_cwd(&self, root: &str, asked: Option<&Value>) -> Option<String> {
+        opt_str(self.scripted("confineCommandCwd", json!([root, asked])))
+    }
+    fn fixed_refusal(&self, judged: &Judged, free: bool, reviewed: bool) -> Option<String> {
+        opt_str(self.scripted("fixedRefusal", json!([judged.tool_name, judged.cwd, free, reviewed])))
+    }
+    fn grant_allows_in_project(&self, tool: &str, _project: Option<&str>) -> bool {
+        self.call("decideGrantForTool", json!([tool])) == "allow"
+    }
+    fn add_project_tool_grant(&self, sk: &str, pattern: &str) {
+        self.record("addProjectToolGrant", json!([sk, pattern]));
+    }
+    fn dispatched(&self, sk: &str) -> bool {
+        yes(self.scripted("dispatched", json!([sk])))
+    }
+    async fn review(&self, judged: &Judged, on_card: bool, _project: Option<&str>) -> Reviewed {
+        let found = self.call("reviewPermission", json!([judged.tool_name, judged.cwd, on_card]));
+        let reason = found["reason"].as_str().unwrap_or_default().to_string();
+        match found["verdict"].as_str() {
+            Some("allow") => Reviewed::Allow,
+            Some("deny") => Reviewed::Deny(reason),
+            _ => Reviewed::Flag(reason),
+        }
+    }
+    fn remember_reviewed_command(&self, sk: &str, command: &str, cwd: &str) {
+        self.record("rememberReviewedCommand", json!([sk, command, cwd]));
     }
     async fn is_verified_person(&self, _request: &RequestInfo) -> bool {
         yes(self.call("isVerifiedPerson", json!([])))
@@ -203,9 +249,6 @@ impl PermissionPorts for Scripted {
     fn take_buffered_decision(&self, sk: &str, tool: &str) -> Option<String> {
         opt_str(self.call("takeBufferedDecision", json!([sk, tool])))
     }
-    fn grant_allows(&self, tool: &str) -> bool {
-        self.call("decideGrantForTool", json!([tool])) == "allow"
-    }
     fn begin_permission(&self, sk: &str, tool: &str, label: &str) -> bool {
         yes(self.call("beginPermission", json!([sk, tool, label])))
     }
@@ -248,10 +291,10 @@ impl PermissionPorts for Scripted {
         opt_str(self.call("toolNameOnRow", json!([row, tool])))
     }
     fn is_permission_decision(&self, value: &Value) -> bool {
-        matches!(value.as_str(), Some("allow" | "allow_always" | "deny" | "allow_free"))
+        matches!(value.as_str(), Some("allow" | "allow_always" | "allow_always_project" | "deny" | "allow_free"))
     }
     fn cli_decision_for(&self, decision: &str) -> String {
-        if decision == "allow_free" { "allow".into() } else { decision.into() }
+        if decision == "allow_free" || decision == "allow_always_project" { "allow".into() } else { decision.into() }
     }
     fn decision_frees_session(&self, decision: &str) -> bool {
         decision == "allow_free"
