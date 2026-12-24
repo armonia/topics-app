@@ -5,8 +5,8 @@
 
 use serde_json::{json, Value};
 
-/// `SEND_NOW_STOP_CAUSE` of `shared/types.ts` (group g1 of this crate).
-const SEND_NOW_STOP_CAUSE: &str = "send-now";
+use crate::shared::types::SEND_NOW_STOP_CAUSE;
+
 
 pub const MACHINE_STOP_CAUSE_LIST: [&str; 3] = ["stall", "superseded", "wall-clock"];
 

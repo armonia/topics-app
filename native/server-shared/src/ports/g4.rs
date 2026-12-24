@@ -1,8 +1,6 @@
 //! What the g4 modules ask of code owned elsewhere. Each method names the
 //! TypeScript file it stands for; whoever ports that file wires it.
 
-use std::collections::HashSet;
-
 use topics_server_core::rusqlite::types::ValueRef;
 
 /// `projectIdForPath` of `shared/board.ts` (card of the board).
@@ -30,14 +28,6 @@ pub enum Dial {
 /// TypeScript imports one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Choice {
-    /// `OUTPUT_LANGUAGES` of `shared/types.ts`.
-    OutputLanguage,
-    /// `DISCORD_DETAIL_LEVELS` of `shared/types.ts`.
-    DiscordDetailLevel,
-    /// `AGENT_RUNTIMES` and `DEFAULT_AGENT_RUNTIME` of `shared/types.ts`.
-    AgentRuntime,
-    /// `SUBAGENT_MODELS` of `server/lib/subagent-launch.ts`.
-    SubagentModel,
     /// `CARGO_TARGET_MODES` of `shared/worktree-settings.ts`.
     CargoTargetMode,
     /// `GC_FOREIGN_MODES` of `shared/worktree-settings.ts`.
@@ -56,10 +46,6 @@ pub trait SettingsRules {
     fn normalize_worktree_root(&self, raw: &str) -> Option<String>;
     /// `normalizePreJobAwakeMinutes` of `server/services/power-schedule.ts`.
     fn normalize_pre_job_awake_minutes(&self, raw: Option<f64>) -> f64;
-    /// `parseOwnerNames` of `shared/waits-on-person.ts`.
-    fn parse_owner_names(&self, raw: Option<&str>) -> Vec<String>;
-    /// `parseReservedAskClasses` of `shared/ask-class.ts`.
-    fn parse_reserved_ask_classes(&self, raw: Option<&str>) -> Vec<String>;
     /// `warnDeprecatedEnv` of `server/lib/env-alias.ts`.
     fn warn_deprecated_env(&self, old: &str, new: &str);
 }
@@ -86,9 +72,7 @@ pub trait CliBin {
 /// What the guard of a client project path asks about one request.
 pub trait ClientPathGate {
     /// `ctx.requestIdentity?.(req)?.deviceId` is set.
-    fn from_device(&self) -> bool;
-    /// `agentAuthOk` of `server/lib/agent-auth.ts`.
-    fn agent_auth_ok(&self) -> bool;
+    fn is_from_device(&self) -> bool;
     /// `isClientProjectPathAccepted` of `server/lib/broad-cwd.ts`, with the
     /// context's `resolveProjectPath`.
     fn is_client_project_path_accepted(&self, path: &str) -> bool;
@@ -97,12 +81,6 @@ pub trait ClientPathGate {
 /// `decodeCol` of `shared/message-blob.ts`. `Err` is what it would throw.
 pub trait MessageBlob {
     fn decode_col(&self, value: ValueRef<'_>) -> Result<Option<String>, String>;
-}
-
-/// `server/lib/slash-command-source.ts`.
-pub trait SkillSources {
-    fn skill_dirs(&self, home: &str) -> Vec<String>;
-    fn disabled_skill_names(&self, home: &str, cwd: &str) -> HashSet<String>;
 }
 
 /// `thinkingGenerationOf` of `server/lib/thinking-generation.ts`: `legacy`,

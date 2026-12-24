@@ -5,7 +5,7 @@ use regex::Regex;
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::ports::ZonedClock;
+use crate::server::device_time_zone::zoned_parts;
 use crate::shared::provider_hold::{is_js_space, js_date_parse, js_trim};
 
 /// `TurnEndInfo` of `server/providers/stop-reason.ts` (card of the providers).
@@ -53,7 +53,7 @@ pub const USER_ABORT_LOG_TITLE: &str = "stream aborted by user";
 pub const STOP_PRESSED_LOG_TITLE: &str = "stop pressed by user";
 
 /// `avvisoPerTurno`: the whole notice, the reason plus what the reader can do.
-pub fn avviso_per_turno(info: &TurnEndInfo, ha_prodotto: bool, riprende_da_solo: bool, zone: &dyn ZonedClock) -> Option<String> {
+pub fn avviso_per_turno(info: &TurnEndInfo, ha_prodotto: bool, riprende_da_solo: bool, zone: &str) -> Option<String> {
     let error = info.end == "error";
     match info.cause.as_deref() {
         Some("rate-limit") if error => return Some(rate_limit_notice(info.detail.as_deref(), zone)),
@@ -180,16 +180,16 @@ pub const RATE_LIMIT_NOTICE: &str =
 
 /// The rate-limit notice with the hour on it, when `detail` says it. Only the
 /// ISO forms of a date are read.
-pub fn rate_limit_notice(detail: Option<&str>, zone: &dyn ZonedClock) -> String {
+pub fn rate_limit_notice(detail: Option<&str>, zone: &str) -> String {
     const WORD: &str = r"resets at ([^\t\n\x0B\x0C\r \u{a0}\u{1680}\u{2000}-\u{200a}\u{2028}\u{2029}\u{202f}\u{205f}\u{3000}\u{feff}]+)";
     let at = Regex::new(WORD)
         .ok()
         .and_then(|re| re.captures(detail.unwrap_or("")).and_then(|c| c.get(1)).map(|m| js_date_parse(m.as_str())))
         .unwrap_or(f64::NAN);
-    if !at.is_finite() {
+    // `zone` is the device's: an instant it cannot place leaves the hour out.
+    let Some(wall) = at.is_finite().then(|| zoned_parts(at as i64, zone).ok()).flatten() else {
         return RATE_LIMIT_NOTICE.to_string();
-    }
-    let wall = zone.zoned_parts(at);
+    };
     format!(
         "⚠️ Turno interrotto: il limite di richieste dell'API è esaurito fino alle {:02}:{:02} (finestra di utilizzo del piano). Riprende da solo dopo quell'ora.",
         wall.hour, wall.minute

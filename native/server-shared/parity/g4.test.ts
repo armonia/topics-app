@@ -41,7 +41,6 @@ const dbModule = await server<typeof import("../../../server/db")>("server/db.ts
 const types = await server<typeof import("../../../shared/types")>("shared/types.ts");
 const worktreeSettings = await server<typeof import("../../../shared/worktree-settings")>("shared/worktree-settings.ts");
 const memGate = await server<typeof import("../../../shared/memory-gate-settings")>("shared/memory-gate-settings.ts");
-const subagents = await server<typeof import("../../../server/lib/subagent-launch")>("server/lib/subagent-launch.ts");
 const rootSetting = await server<typeof import("../../../server/lib/worktree-root-setting")>("server/lib/worktree-root-setting.ts");
 const boot = await server<typeof import("../../../server/lib/boot-timer-delay")>("server/lib/boot-timer-delay.ts");
 const childEnv = await server<typeof import("../../../server/lib/child-env")>("server/lib/child-env.ts");
@@ -232,8 +231,9 @@ const SETTING_ROWS: Array<Record<string, unknown>> = [
   {
     ai_provider: "", claude_model: "", codex_approval_mode: "nope", output_language: "fr", discord_detail_level: "x", agent_runtime: "typo",
     command_max_minutes: -1, worktree_root: "   ", cargo_target_mode: "", task_subagent_model: "stale", agent_runtime_x: undefined,
+    owner_names_json: '["Ada"," ada ","",3,"José"]', reserved_ask_classes_json: '["money","x","visual","money"]',
   },
-  { agent_runtime: "  ", claude_max_tokens: -3, pre_job_awake_minutes: -5, command_max_minutes: 0, worktree_root: "relative" },
+  { agent_runtime: "  ", claude_max_tokens: -3, pre_job_awake_minutes: -5, command_max_minutes: 0, worktree_root: "relative", owner_names_json: "Ada, ada , José", reserved_ask_classes_json: " visual , PUBLIC,x" },
 ];
 
 const SETTING_ENVS: Array<Record<string, string>> = [
@@ -263,9 +263,8 @@ function rules(settings: any) {
   const w = worktreeSettings, m = memGate;
   const raw = settings.worktreeRoot;
   return {
-    OutputLanguage: types.OUTPUT_LANGUAGES, DiscordDetailLevel: types.DISCORD_DETAIL_LEVELS, AgentRuntime: types.AGENT_RUNTIMES,
-    SubagentModel: subagents.SUBAGENT_MODELS, CargoTargetMode: w.CARGO_TARGET_MODES, GcForeign: w.GC_FOREIGN_MODES, ClaudeWorktreeHooks: w.CLAUDE_WORKTREE_HOOK_MODES,
-    defaults: { AgentRuntime: types.DEFAULT_AGENT_RUNTIME, CargoTargetMode: w.DEFAULT_CARGO_TARGET_MODE, GcForeign: w.DEFAULT_GC_FOREIGN_MODE, ClaudeWorktreeHooks: w.DEFAULT_CLAUDE_WORKTREE_HOOK_MODE },
+    CargoTargetMode: w.CARGO_TARGET_MODES, GcForeign: w.GC_FOREIGN_MODES, ClaudeWorktreeHooks: w.CLAUDE_WORKTREE_HOOK_MODES,
+    defaults: { CargoTargetMode: w.DEFAULT_CARGO_TARGET_MODE, GcForeign: w.DEFAULT_GC_FOREIGN_MODE, ClaudeWorktreeHooks: w.DEFAULT_CLAUDE_WORKTREE_HOOK_MODE },
     dials: {
       WorktreeMaxPerProject: d(w.WORKTREE_MAX_PER_PROJECT_RANGE, w.DEFAULT_WORKTREE_MAX_PER_PROJECT),
       WorktreeDiskFloorGb: d(w.WORKTREE_DISK_FLOOR_RANGE, w.DEFAULT_WORKTREE_DISK_FLOOR_GB),
@@ -347,8 +346,7 @@ describe("app settings", () => {
         const got = await ok("app_settings.resolve", s, env, rules(s));
         const { owners, classes, warned, ...rest } = got;
         expect(rest).toEqual(JSON.parse(JSON.stringify(bun, (_k, v) => (v === undefined ? null : v))));
-        // The two parsers belong to other files: what matters is that they get the stored text.
-        expect([owners, classes]).toEqual([[`owners:${s.ownerNames}`], [`classes:${s.reservedAskClasses}`]]);
+        expect([owners, classes]).toEqual([app.resolveOwnerNames(s), app.resolveReservedAskClasses(s)]);
         expect(warned).toEqual(!s.claudeModel && env.CLAUDE_CODE_MODEL ? ["CLAUDE_CODE_MODEL>CLAUDE_MODEL"] : []);
       }
     }
@@ -428,8 +426,13 @@ describe("small helpers", () => {
     expect(spec.windowsDirs).toEqual([join("/u", ".local/bin"), join("/u", ".bun/bin"), "/n", join("/u", "AppData/Local/Microsoft/WinGet/Links")]);
     expect([spec.agentId, spec.binary, spec.envVar]).toEqual(["claude-code", "claude", "CLAUDE_BIN"]);
     expect(await ok("small.resolve_claude_bin")).toBe("/fake/home/.local/bin/claude");
+    const agentHome = join(ROOT, "agent-home");
+    const token = "cd34".repeat(16);
+    mkdirSync(agentHome, { recursive: true });
+    writeFileSync(join(agentHome, "daemon-state.json"), JSON.stringify({ pid: 1, port: 1, token, startedAt: "x" }));
     for (const device of [true, false]) for (const agent of [true, false]) for (const path of ["/p", "/q"]) {
-      expect(await ok("small.client_path_refused", device, agent, "/p", path)).toBe(device && !agent && path !== "/p");
+      const headers = { "x-daemon-token": agent ? token : "0".repeat(64) };
+      expect(await ok("small.client_path_refused", device, headers, agentHome, "/p", path)).toBe(device && !agent && path !== "/p");
     }
     expect(await ok("small.client_path_error")).toBe("path must be inside a known project");
   });
@@ -823,12 +826,11 @@ describe("native parity", () => {
     dir("np", "skills-home", ".agents", "skills", "no-file");
     symlinkSync(join(hub, "beta"), join(hub, "linked"));
     file(join(own, ".claude", "settings.json"), JSON.stringify({ skillOverrides: { off: "off" } }));
-    const dirs = slash.skillDirs(own), off = [...slash.disabledSkillNames(own, own)];
-    expect(off).toContain("off");
-    await same("native_parity.skills", [own, own, dirs, off], () => native.listSkills(own, own));
-    await same("native_parity.skills_block", [own, dirs, off], () => native.skillsBlock(own));
+    expect([...slash.disabledSkillNames(own, own)]).toContain("off");
+    await same("native_parity.skills", [own, own], () => native.listSkills(own, own));
+    await same("native_parity.skills_block", [own], () => native.skillsBlock(own));
     const bare = dir("np", "bare");
-    await same("native_parity.skills_block", [bare, slash.skillDirs(bare), []], () => native.skillsBlock(bare));
+    await same("native_parity.skills_block", [bare], () => native.skillsBlock(bare));
     for (const head of ["description:", "description:   \nnext: 1", "x description: no\ndescription: yes", "description: 'a\"", "description: |\nnot indented", "description:|-\n a\n b\n\n c"]) {
       await same("native_parity.description", [head], () => native.descriptionFromFrontMatter(head));
     }

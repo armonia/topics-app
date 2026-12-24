@@ -2,14 +2,20 @@
 //! their answers from the request; nothing here reaches a file or the network
 //! except the databases the test names (opened read-only).
 
-use std::collections::{BTreeMap, VecDeque};
-use std::sync::Mutex;
+use std::collections::VecDeque;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Value};
 use topics_gate::{Headers, Principal};
 use topics_server_core::rusqlite::{Connection, OpenFlags};
+use topics_server_core::Db;
 
+use super::FakeClock;
 use crate::ports::*;
+use crate::server::ask_user_bridge::{AskUserBridge, AskUserBridgeOptions};
+use crate::server::human_hold_events::HumanHoldEvents;
 use crate::server::{agent_auth, front_channel, orgs, outbound_gate, path_containment, person_signature, principals, request_signer};
 use crate::shared::*;
 
@@ -51,12 +57,6 @@ impl Fake<'_> {
     }
 }
 
-impl DaemonTokenPort for Fake<'_> {
-    fn daemon_token(&self) -> Option<String> {
-        self.0["token"].as_str().map(str::to_string)
-    }
-}
-
 impl RequestSignerPort for Fake<'_> {
     fn carries_agent_credential(&self, headers: &Headers) -> bool {
         ["authorization", "x-daemon-token", "x-gateway-token", "x-agent-token"]
@@ -71,10 +71,6 @@ impl RequestSignerPort for Fake<'_> {
     }
     fn session_proof_valid(&self, _: &Headers, _: &str, _: &str) -> bool {
         self.0["sessionValid"].as_bool().unwrap_or(false)
-    }
-    fn agent_author(&self, id: &str) -> String {
-        let clean: String = id.chars().filter(|c| !relay_http::is_js_space(*c)).collect();
-        format!("agent:{}", if clean.is_empty() { "unknown" } else { &clean })
     }
 }
 
@@ -123,25 +119,119 @@ impl PersonPort for Fake<'_> {
 struct Gate<'a> {
     step: &'a Value,
     rows: Mutex<VecDeque<Value>>,
-    trace: Mutex<Vec<Value>>,
+    trace: Trace,
     ticks: Mutex<f64>,
 }
 
 impl Gate<'_> {
     fn log(&self, entry: Value) {
-        if let Ok(mut trace) = self.trace.lock() {
-            trace.push(entry);
+        note(&self.trace, entry);
+    }
+}
+
+type Trace = Arc<Mutex<Vec<Value>>>;
+
+fn note(trace: &Trace, entry: Value) {
+    if let Ok(mut trace) = trace.lock() {
+        trace.push(entry);
+    }
+}
+
+/// The board the gate reads: every session of a step belongs to the card
+/// `step.card`; `cardThrows` is a database with no tables.
+struct Board(PathBuf);
+
+impl Board {
+    fn new(step: &Value) -> Result<Self, String> {
+        let path = std::env::temp_dir().join(format!("topics-gate-{}.db", std::process::id()));
+        let board = Board(path);
+        let _ = std::fs::remove_file(&board.0);
+        let db = Connection::open(&board.0).map_err(|e| e.to_string())?;
+        if step["cardThrows"].as_bool() != Some(true) {
+            db.execute_batch(
+                "CREATE TABLE tasks (id TEXT, project_id TEXT, assigned_topic_id TEXT, archived INTEGER);
+                 CREATE TABLE terminal_sessions (id TEXT, parent_session_key TEXT);",
+            )
+            .map_err(|e| e.to_string())?;
+            if let Some(card) = step["card"].as_str() {
+                db.execute("INSERT INTO tasks VALUES (?, 'p', 'abc', 0)", [card]).map_err(|e| e.to_string())?;
+                let session = step["request"]["sessionKey"].as_str().unwrap_or_default();
+                db.execute("INSERT INTO terminal_sessions VALUES (?, 'topic:abc')", [session]).map_err(|e| e.to_string())?;
+            }
+        }
+        Ok(board)
+    }
+}
+
+impl Drop for Board {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// What the person, or time, does to the question the leg is waiting on, as
+/// `step.wait` scripts it.
+fn answer_ask(asks: &AskUserBridge, clock: &FakeClock, session: &str, step: &Value) {
+    let w = &step["wait"];
+    let message = w["message"].as_str().unwrap_or_default();
+    match w["code"].as_str() {
+        Some("timeout") => {
+            clock.advance(step["request"]["legMs"].as_i64().unwrap_or(0));
+            asks.run_due();
+        }
+        Some("superseded") => asks.wait_for_answer(session, AskUserBridgeOptions::default(), |_| {}),
+        Some(_) => asks.cancel_ask(session, Some(message.trim_start_matches("ask_user_question: "))),
+        None => {
+            let answers = w.get("answers").cloned().unwrap_or_else(|| json!({}));
+            asks.deliver_answer(session, answers, AskUserBridgeOptions::default());
+        }
+    }
+}
+
+/// One leg over the real rendez-vous; the trace records what reached it.
+async fn outbound_leg(gate: &Gate<'_>, request: &outbound_gate::ConfirmRequest) -> Result<Result<outbound_gate::ConfirmOutcome, String>, String> {
+    let board = Board::new(gate.step)?;
+    let db = Db::new(Some(board.0.clone()), []);
+    let clock = Arc::new(FakeClock::default());
+    let events = Arc::new(HumanHoldEvents::new(clock.clone()));
+    let trace = gate.trace.clone();
+    events.on_human_hold_change(move |change| {
+        if change.phase == "held" {
+            note(&trace, json!(["begin"]));
+        }
+    });
+    let asks = AskUserBridge::new(clock.clone(), events);
+    let session = request.session_key.as_str();
+
+    // A poll an earlier leg left behind: a cancel reaches it, a new wait
+    // supersedes it.
+    let superseded = Arc::new(AtomicBool::new(false));
+    let (seen, trace) = (superseded.clone(), gate.trace.clone());
+    asks.wait_for_answer(session, AskUserBridgeOptions::default(), move |settled| match settled {
+        Err(e) if e.code == "superseded" => seen.store(true, Ordering::SeqCst),
+        Err(e) if e.code == "cancelled" => note(&trace, json!(["cancel", e.message.trim_start_matches("ask_user_question: ")])),
+        _ => {}
+    });
+
+    let mut leg = std::pin::pin!(outbound_gate::confirm_outbound(gate, &asks, &db, request));
+    let mut answered = false;
+    loop {
+        tokio::select! {
+            biased;
+            outcome = &mut leg => return Ok(outcome),
+            () = tokio::task::yield_now() => {
+                if !answered && superseded.load(Ordering::SeqCst) {
+                    answered = true;
+                    let identity = asks.open_ask_identity(session).unwrap_or_default();
+                    note(&gate.trace, json!(["wait", identity.tool_call_id]));
+                    answer_ask(&asks, &clock, session, gate.step);
+                }
+            }
         }
     }
 }
 
 impl OutboundGatePort for Gate<'_> {
-    fn board_task_for_session(&self, _: &str) -> Result<Option<String>, String> {
-        if self.step["cardThrows"].as_bool() == Some(true) {
-            return Err("db".into());
-        }
-        Ok(self.step["card"].as_str().map(str::to_string))
-    }
     fn route_ask_to_task_thread(&self, _: &str, question: &Value) -> Result<Option<RoutedAsk>, String> {
         self.log(json!(["route", question]));
         if self.step["routeThrows"].as_bool() == Some(true) {
@@ -157,21 +247,6 @@ impl OutboundGatePort for Gate<'_> {
     }
     fn close_routed_ask(&self, ask_id: &str, line: &str) {
         self.log(json!(["close", ask_id, line]));
-    }
-    fn begin_ask(&self, _: &str) {
-        self.log(json!(["begin"]));
-    }
-    fn cancel_ask(&self, _: &str, reason: &str) {
-        self.log(json!(["cancel", reason]));
-    }
-    async fn wait_for_answer(&self, _: &str, _: f64, tool_call_id: Option<&str>) -> Result<BTreeMap<String, Value>, AskWaitFailure> {
-        self.log(json!(["wait", tool_call_id]));
-        let w = &self.step["wait"];
-        if let Some(code) = w["code"].as_str() {
-            let message = w["message"].as_str().unwrap_or_default().to_string();
-            return Err(AskWaitFailure { timeout: code == "timeout", message });
-        }
-        Ok(serde_json::from_value(w["answers"].clone()).unwrap_or_default())
     }
     fn last_tool_row(&self, _: &str, _: &str) -> Result<Option<outbound_gate::ToolRowColumns>, String> {
         let row = match self.rows.lock() {
@@ -223,10 +298,10 @@ fn outbound_scenario(steps: &[Value]) -> Answer {
         let gate = Gate {
             step,
             rows: Mutex::new(step["rows"].as_array().cloned().unwrap_or_default().into()),
-            trace: Mutex::default(),
+            trace: Trace::default(),
             ticks: Mutex::new(0.0),
         };
-        let outcome = block_on(outbound_gate::confirm_outbound(&gate, &request))?;
+        let outcome = block_on(outbound_leg(&gate, &request))??;
         let mut answer = match outcome {
             Ok(o) => serde_json::to_value(o).map_err(|e| e.to_string())?,
             Err(e) => json!({ "threw": e }),
@@ -236,7 +311,7 @@ fn outbound_scenario(steps: &[Value]) -> Answer {
             answer["hold"] = json!("TOKEN");
         }
         tokens.push(token);
-        let trace = gate.trace.into_inner().unwrap_or_default();
+        let trace = gate.trace.lock().map(|t| t.clone()).unwrap_or_default();
         out.push(json!({ "outcome": answer, "trace": trace }));
     }
     Ok(Value::Array(out))
@@ -361,8 +436,7 @@ fn run(name: &str, a: &[Value], arg: &dyn Fn(usize) -> Value) -> Answer {
         }
 
         "agent_auth.agentAuthOk" => {
-            let world = arg(1);
-            json!(agent_auth::agent_auth_ok(&headers(&arg(0)), &Fake(&world, Mutex::default())))
+            json!(agent_auth::agent_auth_ok(&headers(&arg(0)), &text(1)?))
         }
 
         "principals.resolvePrincipals" => principals_value(principals::resolve_principals(&db(&arg(0))?, &text(1)?)?),

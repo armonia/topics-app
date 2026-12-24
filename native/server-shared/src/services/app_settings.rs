@@ -10,6 +10,10 @@ use topics_server_core::rusqlite::{params_from_iter, Connection, OptionalExtensi
 
 use crate::api::{env_value, Env};
 use crate::ports::{Choice, Dial, SettingsRules};
+use crate::shared::ask_class::parse_reserved_ask_classes;
+use crate::shared::subagent_models::SUBAGENT_MODELS;
+use crate::shared::types::{AgentRuntime, DiscordDetailLevel, OutputLanguage, DEFAULT_AGENT_RUNTIME};
+use crate::shared::waits_on_person::parse_owner_names;
 
 /// The tables [`update_app_settings`] writes.
 pub const OWNED_TABLES: &[&str] = &["app_settings"];
@@ -438,29 +442,29 @@ pub fn setting_codex_reasoning_effort(s: &AppSettings) -> Option<String> {
 }
 
 /// The stored word, trimmed and lowercased, when the list has it.
-fn known(raw: Option<&str>, choice: Choice, rules: &dyn SettingsRules) -> Option<String> {
+fn known(raw: Option<&str>, has: impl Fn(&str) -> bool) -> Option<String> {
     let raw = js_trim(raw.unwrap_or("")).to_lowercase();
-    rules.choices(choice).contains(&raw).then_some(raw)
+    has(&raw).then_some(raw)
 }
 
-pub fn resolve_output_language(s: &AppSettings, rules: &dyn SettingsRules) -> String {
-    known(s.output_language.as_deref(), Choice::OutputLanguage, rules).unwrap_or_else(|| "auto".into())
+pub fn resolve_output_language(s: &AppSettings) -> String {
+    known(s.output_language.as_deref(), |w| OutputLanguage::parse(w).is_some()).unwrap_or_else(|| "auto".into())
 }
 
 pub fn resolve_discord_presence_enabled(s: &AppSettings) -> bool {
     s.discord_presence_enabled == Some(true)
 }
 
-pub fn resolve_discord_detail_level(s: &AppSettings, rules: &dyn SettingsRules) -> String {
-    known(s.discord_detail_level.as_deref(), Choice::DiscordDetailLevel, rules).unwrap_or_else(|| "activity".into())
+pub fn resolve_discord_detail_level(s: &AppSettings) -> String {
+    known(s.discord_detail_level.as_deref(), |w| DiscordDetailLevel::parse(w).is_some()).unwrap_or_else(|| "activity".into())
 }
 
 /// Nobody wrote anything: the default. Something unreadable was written: `cli`.
-pub fn resolve_agent_runtime(s: &AppSettings, env: &Env, rules: &dyn SettingsRules) -> String {
+pub fn resolve_agent_runtime(s: &AppSettings, env: &Env) -> String {
     let written = s.agent_runtime.as_ref().or_else(|| env.get("TOPICS_AGENT_RUNTIME"));
     match written.filter(|w| !js_trim(w).is_empty()) {
-        None => rules.default_choice(Choice::AgentRuntime),
-        Some(word) => known(Some(word), Choice::AgentRuntime, rules).unwrap_or_else(|| "cli".into()),
+        None => DEFAULT_AGENT_RUNTIME.as_str().to_string(),
+        Some(word) => known(Some(word), |w| AgentRuntime::parse(w).is_some()).unwrap_or_else(|| "cli".into()),
     }
 }
 
@@ -480,12 +484,12 @@ pub fn resolve_schedule_wake_enabled(s: &AppSettings) -> bool {
     s.schedule_wake_enabled == Some(true)
 }
 
-pub fn resolve_task_subagent_model(s: &AppSettings, rules: &dyn SettingsRules) -> Option<String> {
+pub fn resolve_task_subagent_model(s: &AppSettings) -> Option<String> {
     let raw = js_trim(s.task_subagent_model.as_deref().unwrap_or(""));
     if raw.is_empty() {
         return None;
     }
-    known(Some(raw), Choice::SubagentModel, rules)
+    known(Some(raw), |w| SUBAGENT_MODELS.contains(&w))
 }
 
 pub fn resolve_worktree_root_setting(s: &AppSettings, rules: &dyn SettingsRules) -> Option<String> {
@@ -528,7 +532,7 @@ pub fn resolve_mac_memory_gate_thresholds(s: &AppSettings, rules: &dyn SettingsR
 
 /// The stored word when the list has it, else the list's default.
 fn chosen(raw: Option<&str>, choice: Choice, rules: &dyn SettingsRules) -> String {
-    known(raw, choice, rules).unwrap_or_else(|| rules.default_choice(choice))
+    known(raw, |w| rules.choices(choice).iter().any(|c| c == w)).unwrap_or_else(|| rules.default_choice(choice))
 }
 
 pub fn resolve_cargo_target_mode(s: &AppSettings, rules: &dyn SettingsRules) -> String {
@@ -539,12 +543,13 @@ pub fn resolve_gc_foreign(s: &AppSettings, rules: &dyn SettingsRules) -> String 
     chosen(s.gc_foreign.as_deref(), Choice::GcForeign, rules)
 }
 
-pub fn resolve_owner_names(s: &AppSettings, rules: &dyn SettingsRules) -> Vec<String> {
-    rules.parse_owner_names(s.owner_names.as_deref())
+pub fn resolve_owner_names(s: &AppSettings) -> Vec<String> {
+    s.owner_names.as_deref().map_or_else(Vec::new, |raw| parse_owner_names(&raw.into()))
 }
 
-pub fn resolve_reserved_ask_classes(s: &AppSettings, rules: &dyn SettingsRules) -> Vec<String> {
-    rules.parse_reserved_ask_classes(s.reserved_ask_classes.as_deref())
+pub fn resolve_reserved_ask_classes(s: &AppSettings) -> Vec<String> {
+    let Some(raw) = s.reserved_ask_classes.as_deref() else { return Vec::new() };
+    parse_reserved_ask_classes(&raw.into()).into_iter().map(str::to_string).collect()
 }
 
 pub const DEFAULT_COMMAND_MAX_MINUTES: f64 = 10.0;

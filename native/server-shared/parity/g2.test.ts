@@ -34,8 +34,7 @@ import * as format from "../../../shared/views-format";
 import { rankColumns } from "../../../shared/views-table";
 import { groupStepsByDay } from "../../../shared/views-timeline";
 import * as util from "../../../shared/views-util";
-import { startDriver } from "./g2-driver";
-import { bunSide, type Answer } from "./harness";
+import { bunSide, startDriver, type Answer } from "./harness";
 
 let driver: ReturnType<typeof startDriver>;
 const root = realpathSync(mkdtempSync(join(tmpdir(), "parity-g2-")));

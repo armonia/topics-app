@@ -8,9 +8,10 @@ use std::path::Path;
 use serde_json::{json, Map, Value};
 use topics_server_core::rusqlite::{Connection, Params};
 
-use crate::ports::{js_text, BoardIds, TabLinks, TabTargetRef, TaskIdRef, TaskIds};
+use crate::ports::{js_text, BoardIds, TaskIdRef, TaskIds, TaskSlug};
 use crate::services::project_store::rows;
 use crate::shared::project_keys::{project_panes_key, PROJECT_PANES_PREFIX};
+use crate::shared::tab_link::{describe_tab_target, parse_tab_ref, TabTarget};
 
 type Row = Map<String, Value>;
 
@@ -30,7 +31,7 @@ pub struct BrowserContext {
 pub struct TabResolverDeps<'a> {
     pub db: &'a Connection,
     pub board_ids: &'a dyn BoardIds,
-    pub links: &'a dyn TabLinks,
+    pub slugs: &'a dyn TaskSlug,
     pub task_ids: &'a dyn TaskIds,
     /// Absent: no information, not "no live browser".
     pub list_browser_contexts: Option<&'a dyn Fn() -> Vec<BrowserContext>>,
@@ -287,11 +288,11 @@ fn base_name(path: &str) -> &str {
     path.split('/').rfind(|p| !p.is_empty()).unwrap_or(path)
 }
 
-fn project_of(target: &TabTargetRef) -> Option<&str> {
+fn project_of(target: &TabTarget) -> Option<&str> {
     target.project_path.as_deref().filter(|p| !p.is_empty())
 }
 
-fn absolute_file_path(target: &TabTargetRef) -> String {
+fn absolute_file_path(target: &TabTarget) -> String {
     if target.key.starts_with('/') {
         return target.key.clone();
     }
@@ -330,12 +331,12 @@ fn project_subject_exists(db: &Connection, project_path: &str) -> bool {
 
 /// `None` when the reference is not a permalink.
 pub fn resolve_tab_ref(reference: &str, deps: &TabResolverDeps) -> Option<ResolvedTab> {
-    Some(resolve_tab_target(&deps.links.parse_tab_ref(reference)?, deps))
+    Some(resolve_tab_target(&parse_tab_ref(deps.slugs, reference)?, deps))
 }
 
-pub fn resolve_tab_target(target: &TabTargetRef, deps: &TabResolverDeps) -> ResolvedTab {
+pub fn resolve_tab_target(target: &TabTarget, deps: &TabResolverDeps) -> ResolvedTab {
     let index = build_project_key_index(deps.db);
-    let fallback = deps.links.describe_tab_target(target);
+    let fallback = describe_tab_target(target);
     match target.kind.as_str() {
         "chat" => resolve_chat(target, deps, &index, fallback),
         "terminal" => resolve_terminal(target, deps, &index, fallback),
@@ -348,7 +349,7 @@ pub fn resolve_tab_target(target: &TabTargetRef, deps: &TabResolverDeps) -> Reso
     }
 }
 
-fn tab(target: &TabTargetRef, title: Value, state: &'static str, surface: String, pointers: Map<String, Value>, next: TabNextStep) -> ResolvedTab {
+fn tab(target: &TabTarget, title: Value, state: &'static str, surface: String, pointers: Map<String, Value>, next: TabNextStep) -> ResolvedTab {
     ResolvedTab { kind: target.kind.clone(), key: target.key.clone(), title, state, surface, pointers, next, conflict: None }
 }
 
@@ -370,7 +371,7 @@ fn pane_is(pane: &Value, key: &str, expected: &str) -> bool {
     pane[key].as_str() == Some(expected)
 }
 
-fn resolve_chat(target: &TabTargetRef, deps: &TabResolverDeps, index: &KeyIndex, fallback: String) -> ResolvedTab {
+fn resolve_chat(target: &TabTarget, deps: &TabResolverDeps, index: &KeyIndex, fallback: String) -> ResolvedTab {
     let topic_id = target.key.as_str();
     let topic = load_topic(deps.db, topic_id);
     let chat_pane = format!("chat:{topic_id}");
@@ -399,7 +400,7 @@ fn resolve_chat(target: &TabTargetRef, deps: &TabResolverDeps, index: &KeyIndex,
     tab(target, title, state, surface_of(presence.as_ref()), pointers, step("read_chat_messages", json!({ "topic_id": topic_id })))
 }
 
-fn resolve_terminal(target: &TabTargetRef, deps: &TabResolverDeps, index: &KeyIndex, fallback: String) -> ResolvedTab {
+fn resolve_terminal(target: &TabTarget, deps: &TabResolverDeps, index: &KeyIndex, fallback: String) -> ResolvedTab {
     let session_id = target.key.as_str();
     let pane_id = format!("terminal:{session_id}");
     let presence = find_presence(
@@ -431,7 +432,7 @@ fn resolve_terminal(target: &TabTargetRef, deps: &TabResolverDeps, index: &KeyIn
     tab(target, title, state, surface_of(presence.as_ref()), pointers, next)
 }
 
-fn resolve_browser(target: &TabTargetRef, deps: &TabResolverDeps, index: &KeyIndex, fallback: String) -> ResolvedTab {
+fn resolve_browser(target: &TabTarget, deps: &TabResolverDeps, index: &KeyIndex, fallback: String) -> ResolvedTab {
     let context_id = target.key.as_str();
     let pane_id = format!("browser:{context_id}");
     let presence = find_presence(
@@ -499,7 +500,7 @@ fn encode_uri_component(text: &str) -> String {
     out
 }
 
-fn resolve_project(target: &TabTargetRef, deps: &TabResolverDeps, index: &KeyIndex) -> ResolvedTab {
+fn resolve_project(target: &TabTarget, deps: &TabResolverDeps, index: &KeyIndex) -> ResolvedTab {
     let path = target.key.as_str();
     // An old pane may carry the path unencoded.
     let encoded = format!("project:{}", encode_uri_component(path));
@@ -523,7 +524,7 @@ fn resolve_project(target: &TabTargetRef, deps: &TabResolverDeps, index: &KeyInd
     tab(target, title, state, surface_of(presence.as_ref()), pointers, step("Bash", json!({ "cwd": path })))
 }
 
-fn resolve_file(target: &TabTargetRef, deps: &TabResolverDeps, index: &KeyIndex, fallback: String) -> ResolvedTab {
+fn resolve_file(target: &TabTarget, deps: &TabResolverDeps, index: &KeyIndex, fallback: String) -> ResolvedTab {
     let want_diff = target.kind == "diff";
     let absolute = absolute_file_path(target);
     let relative = match project_of(target) {
@@ -571,7 +572,7 @@ fn resolve_file(target: &TabTargetRef, deps: &TabResolverDeps, index: &KeyIndex,
     tab(target, title.into(), state, surface, pointers, step("Read", json!({ "file_path": absolute })))
 }
 
-fn resolve_panel(target: &TabTargetRef, deps: &TabResolverDeps, index: &KeyIndex) -> ResolvedTab {
+fn resolve_panel(target: &TabTarget, deps: &TabResolverDeps, index: &KeyIndex) -> ResolvedTab {
     let panel = target.key.as_str();
     let pane_id = format!("__{panel}__");
     let presence = find_presence(deps.db, index, |p| pane_is(p, "id", &pane_id), Search::default());
@@ -588,7 +589,7 @@ fn resolve_panel(target: &TabTargetRef, deps: &TabResolverDeps, index: &KeyIndex
     tab(target, title.into(), state, surface_of(presence.as_ref()), Map::new(), step(tool, json!({})))
 }
 
-fn resolve_task(target: &TabTargetRef, deps: &TabResolverDeps, fallback: String) -> ResolvedTab {
+fn resolve_task(target: &TabTarget, deps: &TabResolverDeps, fallback: String) -> ResolvedTab {
     let read = |id: &str| safe_get(deps.db, "SELECT id, text, archived, project_id, assigned_topic_id FROM tasks WHERE id = ?", [id]);
     let mut task_id = target.key.clone();
     let mut task = read(&task_id);

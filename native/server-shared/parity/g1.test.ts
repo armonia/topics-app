@@ -27,12 +27,11 @@ import * as merge from "../../../shared/modelMergeKey";
 import { providerLabel } from "../../../shared/provider-labels";
 import { SUBAGENT_EFFORTS, SUBAGENT_MODELS } from "../../../shared/subagent-models";
 import * as types from "../../../shared/types";
-import { startLineDriver } from "./g1-driver";
-import { bunSide, type Answer } from "./harness";
+import { bunSide, startDriver, type Answer } from "./harness";
 import { declarations, fieldsOf, interfaceFields, ofType, ROOT, stringArray, variants, type Field, type Mode } from "./g1-samples";
 
-let driver: ReturnType<typeof startLineDriver>;
-beforeAll(() => { driver = startLineDriver(); }, 600_000);
+let driver: ReturnType<typeof startDriver>;
+beforeAll(() => { driver = startDriver(); }, 600_000);
 afterAll(() => driver?.stop());
 
 /** Every input through both; the failures are listed together. */
@@ -519,7 +518,7 @@ describe("model maker and merge key", () => {
 });
 
 test("an owner name keeps a board off the free models", async () => {
-  const driver = startLineDriver();
+  const driver = startDriver();
   const board = { id: "notes-ada-x1" };
   expect(await driver.call("free_models.is_private_board", board)).toEqual({ ok: false });
   expect(await driver.call("free_models.is_private_board", board, ["Ada"])).toEqual({ ok: true });

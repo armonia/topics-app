@@ -7,7 +7,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use serde_json::{Map, Value};
 use topics_server_core::js;
 
-use crate::ports::{AnthropicBaseUrl, Clock, QuotaReadings, ZonedClock};
+use crate::ports::{AnthropicBaseUrl, Clock, QuotaReadings};
+use crate::server::device_time_zone::zoned_parts;
 use crate::shared::provider_hold::{
     provider_hold_key, read_declared_reset, DispatchBrake, PlanUsage, PlanUsageWindow, ProviderHold, PLAN_CLIENT_MARGIN_AT,
     PLAN_DISPATCH_HOLD_AT,
@@ -24,7 +25,8 @@ const ROTATION_PROBE_TTL_MS: f64 = 60_000.0;
 
 /// What the memo reads of code owned elsewhere.
 pub struct ProviderHoldDeps {
-    pub zone: Arc<dyn ZonedClock>,
+    /// The name `device_time_zone` answers now, from the settings the host holds.
+    pub zone: Arc<dyn Fn() -> String + Send + Sync>,
     pub quota: Arc<dyn QuotaReadings>,
     pub base_url: Arc<dyn AnthropicBaseUrl>,
 }
@@ -407,7 +409,8 @@ impl ProviderHolds {
     pub fn hold_until_label(&self, until_ms: f64, now: f64) -> String {
         const INVALID: &str = "Invalid Date";
         // Beyond this a JavaScript `Date` is invalid.
-        let valid = |ms: f64| (ms.is_finite() && ms.abs() <= 8.64e15).then(|| self.deps.zone.zoned_parts(ms));
+        let zone = (self.deps.zone)();
+        let valid = |ms: f64| (ms.is_finite() && ms.abs() <= 8.64e15).then(|| zoned_parts(ms as i64, &zone).ok()).flatten();
         let (until, today) = (valid(until_ms), valid(now));
         let time = until.map_or(INVALID.to_string(), |w| format!("{:02}:{:02}", w.hour, w.minute));
         if until.map(|w| (w.year, w.month, w.day)) == today.map(|w| (w.year, w.month, w.day)) {

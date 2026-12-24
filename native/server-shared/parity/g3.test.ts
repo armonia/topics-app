@@ -385,14 +385,12 @@ describe("agent gate and request signer", () => {
     const values = ["", token, token.toUpperCase(), `Bearer ${token}`, `bearer  ${token}`, `BEARER\t${token}`, `Bearer\u00a0${token}`, `Bearer${token}`, `Bearer ${token} x`, `Bearer ${token.slice(1)}`, `Bearer ${token}a`, `Basic ${token}`, `Bearer ${"0".repeat(64)}`, `Bearer ${token.toUpperCase()}`, `x Bearer ${token}`, ` Bearer ${token} `, "Bearer ", `Bearer ${token}, Bearer ${token}`];
     for (const stored of [token, token.toUpperCase(), "short", "", undefined]) {
       writeFileSync(join(home, "daemon-state.json"), JSON.stringify({ pid: process.pid, port: 1, token: stored, startedAt: 1 }));
-      const { readState } = await import("../../../server/services/daemon-state");
-      const read = readState()?.token ?? null;
       for (const value of values) {
         for (const name of ["authorization", "x-daemon-token", "x-gateway-token"]) {
           let headers: Headers;
           try { headers = new Headers({ [name]: value }); } catch { continue; }
           const sent = { [name]: headers.get(name)! };
-          await same("agent_auth.agentAuthOk", () => agentAuthOk(new Request("http://t.test/", { headers })), sent, { token: read });
+          await same("agent_auth.agentAuthOk", () => agentAuthOk(new Request("http://t.test/", { headers })), sent, home);
         }
       }
     }
@@ -769,13 +767,14 @@ describe("outbound gate", () => {
     const row = (status = "running") => ({ id: "r1", tool_calls: JSON.stringify([{ id: "c1", name: "send_mail", status }]), blocks: null });
     const routed = (more: Record<string, unknown> = {}) => ({ taskId: "t", projectId: "p", shown: true, askId: "a1", created: true, ...more });
     const yes = { answers: { [key]: "Conferma" } };
-    const timeout = { code: "timeout", message: "leg expired" };
+    // The messages are the ones the rendez-vous itself writes.
+    const timeout = { code: "timeout", message: "ask_user_question: poll leg expired" };
     const one = (more: Record<string, unknown>) => [{ request: request(), card: "t", routed: routed(), rows: [row()], wait: yes, ...more }];
     const scenarios: Record<string, unknown>[][] = [
       one({}), one({ wait: { answers: { [question]: " CONFERMA " } } }), one({ wait: { answers: { [key]: "Annulla" } } }), one({ wait: { answers: { [key]: "  maybe " } } }),
       one({ wait: { answers: { [gate.confirmKey("9999")]: "Conferma" } } }), one({ wait: { answers: {} } }), one({ wait: { answers: { [key]: ["Conferma"] } } }),
       one({ wait: { answers: { [key]: null, [question]: "Conferma" } } }), one({ wait: { answers: { [key]: 1, [question]: "Conferma" } } }),
-      one({ wait: { code: "cancelled", message: "cancelled by the person" } }), one({ wait: { code: "superseded", message: "superseded" } }), one({ wait: timeout }),
+      one({ wait: { code: "cancelled", message: "ask_user_question: cancelled by the person" } }), one({ wait: { code: "superseded", message: "ask_user_question: superseded by a newer question" } }), one({ wait: timeout }),
       one({ unattended: true }), one({ card: null, routed: null }), one({ card: null, routed: null, rows: [] }), one({ cardThrows: true, routed: null }),
       one({ routed: routed({ created: false }) }), one({ routed: routed({ shown: false, busy: { sessionKey: "o", askedAt: 1 } }) }), one({ routed: routed({ askId: undefined }) }),
       one({ routed: routed({ shown: false }) }), one({ routed: routed({ shown: false }), rows: [] }), one({ routeThrows: true }), one({ routeThrows: true, rows: [] }),

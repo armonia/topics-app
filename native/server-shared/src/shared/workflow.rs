@@ -7,7 +7,9 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde_json::{Map, Value};
 
-use crate::ports::{js_text, AskClasses, BoardText, CommentAuthors};
+use crate::ports::{js_text, BoardText};
+use crate::shared::ask_class::{ask_class_needs_person, parse_ask_class};
+use crate::shared::comment_author::{comment_author_label, CommentAuthorKind};
 
 #[derive(Clone, Debug, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -201,16 +203,16 @@ pub struct ThreadComment {
 }
 
 /// The question an agent left as the thread's last word.
-pub fn agent_ask_in_thread(board: &dyn BoardText, authors: &dyn CommentAuthors, comments: &[ThreadComment]) -> Option<String> {
+pub fn agent_ask_in_thread(board: &dyn BoardText, comments: &[ThreadComment]) -> Option<String> {
     for c in comments.iter().rev() {
         if !board.is_thread_speech(c.kind.as_deref()) {
             continue;
         }
-        let who = authors.comment_author_kind(c.author.as_deref());
-        if matches!(who.as_str(), "system" | "dispatcher" | "verifier") {
+        let who = comment_author_label(c.author.as_deref()).kind;
+        if matches!(who, CommentAuthorKind::System | CommentAuthorKind::Dispatcher | CommentAuthorKind::Verifier) {
             continue;
         }
-        if who != "agent" {
+        if who != CommentAuthorKind::Agent {
             return None;
         }
         let (question, options) = board.parse_question_block(&c.content)?;
@@ -247,12 +249,13 @@ static PERSON_OWNED: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(&words.map(|w| format!(r"(?-u:\b){w}(?-u:\b)")).join("|")).ok()
 });
 
-pub fn ask_needs_person(board: &dyn BoardText, classes: &dyn AskClasses, text: &str, ask_class: Option<&str>) -> bool {
+pub fn ask_needs_person(board: &dyn BoardText, text: &str, ask_class: Option<&str>) -> bool {
     let t = js_text::trim(text);
     if t.is_empty() {
         return false;
     }
-    if let Some(by_class) = classes.ask_class_needs_person(ask_class) {
+    let class = ask_class.and_then(|raw| parse_ask_class(&Value::from(raw)));
+    if let Some(by_class) = class.and_then(ask_class_needs_person) {
         return by_class;
     }
     // The `i` flag without `u` folds ASCII letters only.

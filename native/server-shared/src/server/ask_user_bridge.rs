@@ -10,7 +10,8 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::human_hold_events::{HumanHoldChange, HumanHoldEvents};
-use crate::ports::{BusyWrites, Clock};
+use crate::ports::Clock;
+use crate::server::sqlite_busy::{is_sqlite_busy, write_when_free, BUSY_RETRY_DELAYS_MS};
 
 /// `Record<string, string>` of the person's answers.
 pub type Answers = Value;
@@ -32,7 +33,7 @@ pub struct AskWaitError {
 }
 
 pub type WaitSettled = Box<dyn FnOnce(Result<Answers, AskWaitError>) + Send>;
-/// `Err` is what the delivery threw; a busy database is retried by [`BusyWrites`].
+/// `Err` is what the delivery threw; a busy database is retried later.
 pub type OnUnclaimed = Arc<dyn Fn(&Answers) -> Result<(), String> + Send + Sync>;
 
 /// `AskUserBridgeOptions`.
@@ -131,13 +132,12 @@ pub fn pending_ask_verdict(ask_age_ms: Option<i64>, child_alive: Option<bool>) -
 pub struct AskUserBridge {
     clock: Arc<dyn Clock>,
     holds: Arc<HumanHoldEvents>,
-    writes: Arc<dyn BusyWrites>,
     state: Mutex<State>,
 }
 
 impl AskUserBridge {
-    pub fn new(clock: Arc<dyn Clock>, holds: Arc<HumanHoldEvents>, writes: Arc<dyn BusyWrites>) -> Self {
-        Self { clock, holds, writes, state: Mutex::default() }
+    pub fn new(clock: Arc<dyn Clock>, holds: Arc<HumanHoldEvents>) -> Self {
+        Self { clock, holds, state: Mutex::default() }
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -222,7 +222,17 @@ impl AskUserBridge {
 
     fn hand_on(&self, session_key: &str, on_unclaimed: Option<OnUnclaimed>, answers: Answers) {
         let Some(on_unclaimed) = on_unclaimed else { return };
-        self.writes.write_when_free(&format!("unclaimed answer of {session_key}"), Box::new(move || on_unclaimed(&answers)));
+        let label = format!("unclaimed answer of {session_key}");
+        let written = write_when_free(
+            label.clone(),
+            move || on_unclaimed(&answers),
+            |error: &String| is_sqlite_busy("", error),
+            BUSY_RETRY_DELAYS_MS,
+            |message, error| eprintln!("{message} {error}"),
+        );
+        if let Err(error) = written {
+            eprintln!("[ask-user] {label}: {error}");
+        }
     }
 
     /// `true`: a blocked handler, or the next leg, picks the answer up. Bun
