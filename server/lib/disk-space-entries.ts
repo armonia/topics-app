@@ -4,16 +4,16 @@
  * One entry per developer-tool cache or Topics folder: where it lives, what
  * happens when it goes, whether it regenerates, and which command clears it.
  *
- * A tool cache is located by ASKING THE TOOL, or by its documented variable: a
- * cache moved with `npm config set cache` or `UV_CACHE_DIR` is still found, and
- * a tool that is not installed has no entry. The command is the tool's own, so
- * what "clear" means is what its documentation says. A tool with no command
- * that removes only regenerable files is shown and never cleared, with the
- * reason.
+ * A tool cache is located by ASKING THE TOOL: a cache moved with `npm config set
+ * cache` or `GOCACHE` is still found, and a tool that is not installed has no
+ * entry. A tool that is installed and does not answer is neither: it is asked
+ * again later. What may be cleared, and how, is `disk-space-target.ts`; every
+ * other entry is only shown, with the reason.
  */
-import { existsSync, statSync } from "node:fs";
+import { existsSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
-import { spawnBounded } from "./bounded-spawn";
+import { runBounded } from "./bounded-spawn";
+import { CLEAR_RULES, clearTarget, NPM_KEEP_LOGS, type ClearRule, type ClearTarget } from "./disk-space-target";
 
 /** What clearing costs: a slower next install, a slower next build, nothing, or a trip to the Trash. */
 type SpaceEffect = "redownload" | "rebuild" | "none" | "trash";
@@ -22,17 +22,24 @@ type SpaceEffect = "redownload" | "rebuild" | "none" | "trash";
 type ShownOnlyReason =
   /** The tool clears its own cache with time, and its manual command is still experimental. */
   | "tool-cleans-itself"
-  /** The tool's command also removes things that do not come back (old versions, stored data). */
+  /** The tool's command also removes things outside this cache, or that do not come back. */
   | "command-removes-more"
-  /** Installed projects link into this cache: clearing it would break them. */
-  | "projects-link-here"
+  /** Programs run from this cache, and one that does cannot always be seen. */
+  | "programs-run-from-here"
   /** Programs need these files at run time and do not fetch them again by themselves. */
   | "needed-at-run-time"
+  /** The folder the tool names holds something else, is a link, or is shared with another account. */
+  | "not-recognized"
   /** Another rule already owns this folder. */
   | "own-rule";
 
-interface ToolAnswer { ok: boolean; stdout: string }
-export type RunTool = (argv: string[]) => Promise<ToolAnswer>;
+/** `missing`: not installed. `failed`: installed, with no good answer in time. */
+interface ToolAnswer { outcome: "ok" | "missing" | "failed"; stdout: string }
+interface RunOptions { timeoutMs?: number; env?: Record<string, string>; lowPriority?: boolean }
+export type RunTool = (argv: string[], opts?: RunOptions) => Promise<ToolAnswer>;
+
+/** Where an entry is now. `silent`: the tool is here and did not say. */
+export type Located = { paths: string[]; target: ClearTarget | null } | "absent" | "silent";
 
 export interface SpaceEntry {
   id: string;
@@ -46,49 +53,52 @@ export interface SpaceEntry {
   shownOnly?: ShownOnlyReason;
   /** The route of the rule that owns the folder, for `own-rule`. */
   managedBy?: string;
-  /** The folders it occupies now; empty when the tool is missing or the cache does not exist. */
-  locate: () => Promise<string[]>;
-  /** A reason found on this machine that turns a clearable entry into a shown one. */
-  blockedHere?: (paths: readonly string[]) => ShownOnlyReason | null;
+  /** Asked again every time: `target` is there only while the folder passes the rule. */
+  locate: () => Promise<Located>;
 }
+
+/** Clearing hundreds of thousands of files on a busy disk takes minutes. */
+export const CLEAR_TIMEOUT_MS = 15 * 60 * 1000;
 
 export function homeDir(): string {
   return process.env.HOME || process.env.USERPROFILE || "/";
 }
 
-/** Runs a tool with a deadline. A missing binary or a timeout is "no answer", never an exception. */
-const runTool: RunTool = async (argv) => {
+/** Runs a tool with a deadline. A missing binary or a timeout is an answer, never an exception. */
+export const runTool: RunTool = async (argv, opts = {}) => {
   const binary = Bun.which(argv[0]!, { PATH: process.env.PATH ?? "" });
-  if (!binary) return { ok: false, stdout: "" };
-  try {
-    const child = spawnBounded([binary, ...argv.slice(1)], {
-      // A question about the machine must not pick up a project's configuration.
-      cwd: homeDir(),
-      // A corepack shim must answer from what is installed, not download a tool only to measure it.
-      env: { ...process.env, COREPACK_ENABLE_NETWORK: "0" },
-      timeoutMs: 20_000,
-    });
-    const stdout = await new Response(child.stdout).text();
-    return { ok: (await child.exited) === 0, stdout: stdout.trim() };
-  } catch {
-    return { ok: false, stdout: "" };
-  }
+  if (!binary) return { outcome: "missing", stdout: "" };
+  const command = [binary, ...argv.slice(1)];
+  const r = await runBounded(opts.lowPriority && process.platform !== "win32" ? ["nice", "-n", "19", ...command] : command, {
+    // A question about the machine must not pick up a project's configuration.
+    cwd: homeDir(),
+    // A corepack shim must answer from what is installed, not download a tool only to measure it.
+    env: { ...process.env, COREPACK_ENABLE_NETWORK: "0", ...opts.env },
+    timeoutMs: opts.timeoutMs ?? 20_000,
+  });
+  return { outcome: r.exitCode === 0 ? "ok" : "failed", stdout: r.stdout.trim() };
 };
 
 /**
- * A folder a tool names is believed only when it can be a cache: an existing
- * directory that neither is nor contains the home folder. A tool configured
- * with `cache=/` or `cache=~` must not have the whole home counted as cache.
+ * The folder to measure, resolved: `du` on a link would weigh the link. Null
+ * when it does not exist, or when it is or contains the home folder: a tool
+ * configured with `cache=/` must not have the whole home counted as cache.
  */
 export function usableCacheDir(path: string, home: string = homeDir()): string | null {
   if (!isAbsolute(path)) return null;
-  const dir = resolve(path);
-  const fromDir = relative(dir, resolve(home));
-  if (fromDir === "" || !(fromDir === ".." || fromDir.startsWith("../") || fromDir.startsWith("..\\"))) return null;
-  try { return statSync(dir).isDirectory() ? dir : null; } catch { return null; }
+  try {
+    const dir = realpathSync(path);
+    const fromDir = relative(dir, existsSync(home) ? realpathSync(home) : resolve(home));
+    if (fromDir === "" || !(fromDir === ".." || fromDir.startsWith("../") || fromDir.startsWith("..\\"))) return null;
+    return statSync(dir).isDirectory() ? dir : null;
+  } catch { return null; }
 }
 
-const only = (dir: string | null): string[] => (dir ? [dir] : []);
+/** An entry that is only shown: the folders that exist, and nothing to clear. */
+const shown = (...paths: (string | null)[]): Located => {
+  const there = paths.filter((path) => path !== null);
+  return there.length > 0 ? { paths: there, target: null } : "absent";
+};
 
 export interface TopicsFolders {
   mediaDir: string;
@@ -98,53 +108,62 @@ export interface TopicsFolders {
 
 export function spaceEntries(folders: TopicsFolders, run: RunTool = runTool): SpaceEntry[] {
   /** The path a tool prints, on its last line: some print a notice above it. */
-  const ask = (argv: string[], ...parts: string[]) => async (): Promise<string[]> => {
+  async function named(argv: string[]): Promise<{ path: string } | "absent" | "silent"> {
     const answer = await run(argv);
-    const base = answer.ok ? answer.stdout.split("\n").at(-1)?.trim() : "";
-    return base && isAbsolute(base) ? only(usableCacheDir(join(base, ...parts))) : [];
+    if (answer.outcome === "missing") return "absent";
+    const path = answer.stdout.split("\n").at(-1)?.trim() ?? "";
+    if (answer.outcome === "failed" || path === "") return "silent";
+    // `GOCACHE=off`: the tool answered, and it has no cache.
+    return isAbsolute(path) ? { path } : "absent";
+  }
+  const ask = (argv: string[], ...parts: string[]) => async (): Promise<Located> => {
+    const answer = await named(argv);
+    return typeof answer === "string" ? answer : shown(usableCacheDir(join(answer.path, ...parts)));
   };
-  const inHome = (...parts: string[]) => only(usableCacheDir(join(homeDir(), ...parts)));
+  const askToClear = (argv: string[], rule: ClearRule) => async (): Promise<Located> => {
+    const answer = await named(argv);
+    if (typeof answer === "string") return answer;
+    const target = await clearTarget(answer.path, rule);
+    return target ? { paths: [target.dir], target } : shown(usableCacheDir(join(answer.path, rule.folder ?? "")));
+  };
+  const npmCache = ["npm", "config", "get", "cache", NPM_KEEP_LOGS];
   const cache = { kind: "tool-cache", regenerates: true } as const;
+  const onlyShown = { ...cache, effect: "redownload", command: null } as const;
   return [
-    { ...cache, id: "npm", label: "npm", effect: "redownload", command: ["npm", "cache", "clean", "--force"],
-      locate: ask(["npm", "config", "get", "cache"], "_cacache") },
-    { ...cache, id: "npx", label: "npx", effect: "redownload", command: ["npm", "cache", "npx", "rm"],
-      locate: ask(["npm", "config", "get", "cache"], "_npx") },
-    { ...cache, id: "pnpm", label: "pnpm", effect: "redownload", command: ["pnpm", "store", "prune"],
-      locate: ask(["pnpm", "store", "path"]) },
-    { ...cache, id: "bun", label: "bun", effect: "redownload", command: ["bun", "pm", "cache", "rm"],
+    { ...cache, id: "npm", label: "npm", effect: "redownload", command: ["npm", "cache", "clean", "--force"], locate: askToClear(npmCache, CLEAR_RULES.npm) },
+    { ...cache, id: "pip", label: "pip", effect: "redownload", command: ["pip3", "cache", "purge"], locate: askToClear(["pip3", "cache", "dir"], CLEAR_RULES.pip) },
+    { ...cache, id: "go-build", label: "Go", effect: "rebuild", command: ["go", "clean", "-cache"], locate: askToClear(["go", "env", "GOCACHE"], CLEAR_RULES["go-build"]) },
+    // A program started with npx runs from here, and may rename its process.
+    { ...onlyShown, id: "npx", label: "npx", shownOnly: "programs-run-from-here", locate: ask(npmCache, "_npx") },
+    // With no `node_modules`, `bun file.ts` runs its packages from here. Its command also removes every `bunx-*` in the temp folder.
+    { ...onlyShown, id: "bun", label: "bun", shownOnly: "programs-run-from-here",
       // `bun pm cache` refuses to answer outside a project: its documented variables and default are read instead.
-      locate: async () => only(usableCacheDir(process.env.BUN_INSTALL_CACHE_DIR
-        || join(process.env.BUN_INSTALL || join(homeDir(), ".bun"), "install", "cache"))),
-      // With bun's global virtual store every project links into `<cache>/links`.
-      blockedHere: (paths) => (paths.some((p) => existsSync(join(p, "links"))) ? "projects-link-here" : null) },
-    { ...cache, id: "uv", label: "uv", effect: "redownload", command: ["uv", "cache", "prune"],
-      locate: ask(["uv", "cache", "dir"]) },
-    { ...cache, id: "pip", label: "pip", effect: "redownload", command: ["pip3", "cache", "purge"],
-      locate: ask(["pip3", "cache", "dir"]) },
-    { ...cache, id: "go-build", label: "Go", effect: "rebuild", command: ["go", "clean", "-cache"],
-      locate: ask(["go", "env", "GOCACHE"]) },
-    { ...cache, id: "cargo", label: "Cargo", effect: "redownload", command: null, shownOnly: "tool-cleans-itself",
-      locate: async () => ["registry", "git"].flatMap((name) => only(usableCacheDir(join(process.env.CARGO_HOME || join(homeDir(), ".cargo"), name)))) },
-    { ...cache, id: "homebrew", label: "Homebrew", effect: "redownload", command: null, shownOnly: "command-removes-more",
-      locate: ask(["brew", "--cache"]) },
-    { ...cache, id: "deno", label: "Deno", regenerates: false, effect: "redownload", command: null, shownOnly: "command-removes-more",
+      locate: async () => shown(usableCacheDir(process.env.BUN_INSTALL_CACHE_DIR
+        || join(process.env.BUN_INSTALL || join(process.env.XDG_CACHE_HOME || homeDir(), ".bun"), "install", "cache"))) },
+    // `uvx` programs and linked `.venv` run from here. Its command also removes whatever it does not know at the top of the folder.
+    { ...onlyShown, id: "uv", label: "uv", shownOnly: "programs-run-from-here", locate: ask(["uv", "cache", "dir"]) },
+    // `pnpm dlx` programs link into the store, and `store prune` also empties the dlx cache, elsewhere.
+    { ...onlyShown, id: "pnpm", label: "pnpm", shownOnly: "programs-run-from-here", locate: ask(["pnpm", "store", "path"]) },
+    { ...onlyShown, id: "cargo", label: "Cargo", shownOnly: "tool-cleans-itself",
+      locate: async () => shown(...["registry", "git"].map((name) => usableCacheDir(join(process.env.CARGO_HOME || join(homeDir(), ".cargo"), name)))) },
+    { ...onlyShown, id: "homebrew", label: "Homebrew", shownOnly: "command-removes-more", locate: ask(["brew", "--cache"]) },
+    { ...onlyShown, id: "deno", label: "Deno", regenerates: false, shownOnly: "command-removes-more",
       locate: async () => {
-        try {
-          const info = JSON.parse((await run(["deno", "info", "--json"])).stdout) as { denoDir?: unknown };
-          return only(usableCacheDir(String(info.denoDir ?? "")));
-        } catch { return []; }
+        const answer = await run(["deno", "info", "--json"]);
+        if (answer.outcome === "missing") return "absent";
+        try { return shown(usableCacheDir(String((JSON.parse(answer.stdout) as { denoDir?: unknown }).denoDir ?? ""))); }
+        catch { return "silent"; }
       } },
-    { ...cache, id: "playwright", label: "Playwright", regenerates: false, effect: "redownload", command: null, shownOnly: "needed-at-run-time",
+    { ...onlyShown, id: "playwright", label: "Playwright", regenerates: false, shownOnly: "needed-at-run-time",
       locate: async () => {
         const custom = process.env.PLAYWRIGHT_BROWSERS_PATH;
-        if (custom && custom !== "0") return only(usableCacheDir(custom));
-        return process.platform === "darwin" ? inHome("Library", "Caches", "ms-playwright") : inHome(".cache", "ms-playwright");
+        if (custom && custom !== "0") return shown(usableCacheDir(custom));
+        return shown(usableCacheDir(join(homeDir(), ...(process.platform === "darwin" ? ["Library", "Caches"] : [".cache"]), "ms-playwright")));
       } },
     { id: "attachments", label: "attachments", kind: "topics", regenerates: false, effect: "trash", command: null,
       shownOnly: "own-rule", managedBy: "/api/media-cleanup",
-      locate: async () => (existsSync(folders.mediaDir) ? [folders.mediaDir] : []) },
+      locate: async () => shown(existsSync(folders.mediaDir) ? folders.mediaDir : null) },
     { id: "topics-temp", label: "topics-temp", kind: "topics", regenerates: true, effect: "none", command: null, shownOnly: "own-rule",
-      locate: async () => folders.tempFolders() },
+      locate: async () => shown(...folders.tempFolders()) },
   ];
 }

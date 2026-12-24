@@ -1,21 +1,22 @@
 /**
  * @covers SYSTEM-DISK-07
  */
+import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spaceEntries, usableCacheDir, type RunTool, type SpaceEntry } from "../lib/disk-space-entries";
 import { createDiskSpaceRouter } from "../routes/disk-space";
 import { createDiskSpaceService, diskUsage } from "./disk-space-service";
 
-const ENV_NAMES = ["HOME", "BUN_INSTALL", "BUN_INSTALL_CACHE_DIR", "CARGO_HOME", "PLAYWRIGHT_BROWSERS_PATH"] as const;
+const ENV_NAMES = ["HOME", "XDG_CACHE_HOME", "BUN_INSTALL", "BUN_INSTALL_CACHE_DIR", "CARGO_HOME", "PLAYWRIGHT_BROWSERS_PATH"] as const;
 let root: string;
 let home: string;
 let saved: Record<string, string | undefined>;
 
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), "disk-space-"));
+  root = realpathSync(mkdtempSync(join(tmpdir(), "disk-space-")));
   home = join(root, "home");
   mkdirSync(home);
   saved = Object.fromEntries(ENV_NAMES.map((k) => [k, process.env[k]]));
@@ -34,9 +35,10 @@ function folder(...parts: string[]): string {
   return dir;
 }
 const folders = () => ({ mediaDir: join(root, "media"), tempFolders: () => [] });
-const noTool: RunTool = async () => ({ ok: false, stdout: "" });
+const noTool: RunTool = async () => ({ outcome: "missing", stdout: "" });
+const at = (...paths: string[]) => ({ paths, target: { dir: paths[0]!, argv: ["a", "clean"], env: {} } });
 const entry = (over: Partial<SpaceEntry>): SpaceEntry => ({
-  id: "a", label: "a", kind: "tool-cache", effect: "redownload", regenerates: true, command: ["a", "clean"], locate: async () => ["/a"], ...over,
+  id: "a", label: "a", kind: "tool-cache", effect: "redownload", regenerates: true, command: ["a", "clean"], locate: async () => at("/a"), ...over,
 });
 const service = (entries: SpaceEntry[], over: Partial<Parameters<typeof createDiskSpaceService>[0]> = {}) => createDiskSpaceService({
   dataDir: join(root, "data"), entries, lowBelowGb: () => 30, measureDir: async () => 1000, volume: () => ({ freeGb: 50, pct: 90 }), ...over,
@@ -44,10 +46,11 @@ const service = (entries: SpaceEntry[], over: Partial<Parameters<typeof createDi
 
 describe("where a cache is", () => {
   test("the folder the tool names is the one measured, wherever it was moved", async () => {
-    const moved = folder(root, "elsewhere", "_cacache");
-    const run: RunTool = async (argv) => (argv[0] === "npm" ? { ok: true, stdout: `npm notice\n${join(root, "elsewhere")}` } : { ok: false, stdout: "" });
+    const moved = join(root, "elsewhere", "_cacache");
+    folder(moved, "content-v2", "sha512");
+    const run: RunTool = async (argv) => (argv[0] === "npm" ? { outcome: "ok", stdout: `npm notice\n${join(root, "elsewhere")}` } : { outcome: "missing", stdout: "" });
     const npm = spaceEntries(folders(), run).find((e) => e.id === "npm")!;
-    expect(await npm.locate()).toEqual([moved]);
+    expect(await npm.locate()).toMatchObject({ paths: [moved], target: { dir: moved } });
   });
 
   test("the home folder, or one that contains it, is never taken for a cache", () => {
@@ -60,7 +63,7 @@ describe("where a cache is", () => {
   });
 
   test("on a machine with no tool there is nothing to locate", async () => {
-    for (const e of spaceEntries(folders(), noTool)) expect({ id: e.id, paths: await e.locate() }).toEqual({ id: e.id, paths: [] });
+    for (const e of spaceEntries(folders(), noTool)) expect({ id: e.id, found: await e.locate() }).toEqual({ id: e.id, found: "absent" });
   });
 });
 
@@ -72,15 +75,11 @@ describe("what may be cleared", () => {
     }
   });
 
-  test("bun's cache is only shown when projects link into it", async () => {
-    const cache = folder(home, ".bun", "install", "cache");
+  test("a cache programs run from has no command, wherever it is", async () => {
+    folder(home, ".bun", "install", "cache");
     const space = service(spaceEntries(folders(), noTool));
-    const bun = () => space.state().entries.find((e) => e.id === "bun")!;
     await space.measureAll();
-    expect(bun().command).toBe("bun pm cache rm");
-    mkdirSync(join(cache, "links"));
-    await space.measureAll();
-    expect(bun()).toMatchObject({ command: null, shownOnly: "projects-link-here" });
+    expect(space.state().entries.find((e) => e.id === "bun")).toMatchObject({ bytes: 1000, command: null, shownOnly: "programs-run-from-here" });
   });
 });
 
@@ -100,8 +99,21 @@ describe("measuring", () => {
     expect(space.state().entries[0]!.bytes).toBeNull();
   });
 
+  test("a tool that does not answer stays, not measured, and is asked again after an hour", async () => {
+    let asked = 0;
+    let clock = 1_000_000_000_000;
+    const space = service([entry({ locate: async () => { asked++; return "silent"; } })], { now: () => clock });
+    await space.measureNext();
+    expect(space.state().entries).toMatchObject([{ id: "a", bytes: null }]);
+    await space.measureNext();
+    expect(asked).toBe(1);
+    clock += 60 * 60 * 1000;
+    await space.measureNext();
+    expect(asked).toBe(2);
+  });
+
   test("a missing tool disappears, one not read yet is listed without a size", async () => {
-    const space = service([entry({}), entry({ id: "gone", locate: async () => [] })]);
+    const space = service([entry({}), entry({ id: "gone", locate: async () => "absent" })]);
     expect(space.state().entries.map((e) => [e.id, e.bytes])).toEqual([["a", null], ["gone", null]]);
     await space.measureAll();
     expect(space.state().entries.map((e) => [e.id, e.bytes])).toEqual([["a", 1000]]);
@@ -110,7 +122,7 @@ describe("measuring", () => {
   test("the entry read longest ago goes first, one per tick, also after a restart", async () => {
     const seen: string[] = [];
     let clock = 1_000_000_000_000;
-    const entries = ["a", "b"].map((id) => entry({ id, locate: async () => { seen.push(id); return [`/${id}`]; } }));
+    const entries = ["a", "b"].map((id) => entry({ id, locate: async () => { seen.push(id); return at(`/${id}`); } }));
     const over = { now: () => clock };
     await service(entries, over).measureNext();
     clock += 1000;
@@ -142,7 +154,7 @@ test("the disk is low under the floor, and an unreadable volume is not called lo
 
 test("the routes: read, measure now, and nothing else", async () => {
   const space = service([entry({})]);
-  const route = createDiskSpaceRouter({ json: (body: unknown, status = 200) => Response.json(body, { status }) }, space);
+  const route = createDiskSpaceRouter({ db: new Database(":memory:"), json: (body: unknown, status = 200) => Response.json(body, { status }), readJSON: async () => null }, space);
   const call = (method: string, path: string) => route(new Request(`http://x${path}`, { method }), new URL(`http://x${path}`), path, method);
   expect((await call("POST", "/api/disk-space/measure"))!.status).toBe(202);
   while (space.state().measuring) await Bun.sleep(1);
