@@ -195,7 +195,11 @@ async fn card_session(ctx: Ctx, body: axum::body::Bytes) -> Response {
     }
 }
 
-pub fn start(_app: &Arc<App>) {}
+/// The pull request waits of an earlier run are checked from boot, as in Bun,
+/// not from the first board request.
+pub fn start(app: &Arc<App>) {
+    host::arm_pr_waits(app);
+}
 
 #[cfg(test)]
 mod tests {
