@@ -210,6 +210,7 @@ describe('outbound registry contract', () => {
       'browser:close-pane',
       'browser:focus-pane',
       'browser:force-open',
+      'browser:host-background',
       'browser:login-done',
       'browser:login-request',
       'browser:navigate',
@@ -479,8 +480,10 @@ describe('outbound registry contract', () => {
   // 118 -> 119: `notice:test`, a test notice a window draws and answers (NOTIF-ROUTE-03).
   // Sender `server/notices/test-notice.ts`, listener `useCompletionNotifier.tsx`.
   // 119 -> 120: `turn:queued`, a chat in line under the machine's turn ceiling (`server/services/turn-ceiling.ts`).
-  test('all 120 v3 outbound types are present', () => {
-    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(120);
+  // 120 -> 121: `browser:host-background`, a card tab's native page asked of the desktop app.
+  // Sender `server/browser-background-host.ts`, listener `useBackgroundBrowserHosts.ts`.
+  test('all 121 v3 outbound types are present', () => {
+    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(121);
   });
 });
 

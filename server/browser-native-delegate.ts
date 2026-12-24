@@ -312,9 +312,14 @@ export function handleNativeDelegationFrame(
   registry: NativeDelegateRegistry,
   owner?: unknown,
   isOwnerAlive?: () => boolean,
-): 'registered' | 'rejected' | 'result' | null {
+): 'registered' | 'rejected' | 'result' | 'released' | null {
   if (!raw || typeof raw !== 'object') return null;
   const m = raw as { type?: string; opId?: string; result?: unknown; error?: string };
+  if (m.type === 'release_native_executor') {
+    // Let go on purpose: nothing to wait for (contrast `drop`).
+    if (owner !== undefined) registry.unregister(contextId, owner);
+    return 'released';
+  }
   if (m.type === 'register_native_executor') {
     // 'rejected' quando un esecutore vivo serve gia questo contextId: chi
     // chiama deve poterlo dire al socket invece di credersi registrato.
@@ -329,6 +334,7 @@ export function handleNativeDelegationFrame(
 
 const NATIVE_DELEGATE_FRAME_TYPES = new Set([
   'register_native_executor',
+  'release_native_executor',
   'browser_op_result',
   'take_control',
   'native_dom_host',

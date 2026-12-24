@@ -52,6 +52,7 @@ import { useSignalsSync } from './state/useSignalsSync';
 import { useSeenFocusedPane } from './state/paneSeen';
 import { useWaitingQueueStore } from './state/waitingQueue';
 import { useTaskBrowserTabsSync } from './hooks/useTaskBrowserTabsSync';
+import { useBackgroundBrowserHosts } from './hooks/useBackgroundBrowserHosts';
 import { lazyWarm } from './lib/lazyWarm';
 import { loadPanelGrid } from './state/pane/panePreload';
 import { ROW_INSET, BAND_OWN_PROPERTY, MOBILE_FOOT_HEIGHT, SIDEBAR_SCROLL_TOP_PROPERTY, STRIP_TOGGLE_SURFACE, trafficLightsRowPx } from './lib/selectionStyles';
@@ -332,6 +333,8 @@ function App() {
   // in its task's in-drawer group, never the global layout. App-level so it's
   // captured whichever drawer is open. See useTaskBrowserTabsSync.
   useTaskBrowserTabsSync(onWSMessage);
+  // Native pages for card tabs no window is showing (main Mac window only).
+  useBackgroundBrowserHosts(onWSMessage);
 
   // Voice loop board: announces a task reaching review out loud and, outside
   // `'off'` (what App passes, see VOICE_LOOP_MODE), listens for a spoken reply. No toast

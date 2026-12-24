@@ -1,6 +1,9 @@
 /**
  * The first batch of API routers (topics, files, browser, terminal, auth, billing, ...) and the guest/identity wiring they share.
  */
+import { createBackgroundPaneRequester, setBackgroundPaneRequester } from "../browser-background-host";
+import { nativeDelegateRegistry } from "../browser-native-delegate";
+import { findTaskTabOwner } from "../services/task-tab-persist";
 import { join } from "path";
 import { instanceEntryPath, WAITING_ITEMS } from "../lib/instance-files";
 import { announceTurnEnded } from "../lib/turn-ended";
@@ -108,6 +111,17 @@ export function bootRoutersFirst(scope: AfterTracker) {
     stopTopicProcesses: stopTopicProcessesAndPreview,
     ensureChatPreview,
   });
+
+  // A card tab no window is showing gets a native page from the desktop app of
+  // this Mac instead of the headless Chromium (browser-background-host.ts).
+  setBackgroundPaneRequester(createBackgroundPaneRequester({
+    registry: nativeDelegateRegistry,
+    sockets: () => wsClients,
+    platform: process.platform,
+    urlFor: (contextId) => browserService.listContexts().find((c) => c.id === contextId)?.url
+      || findTaskTabOwner(ctx.db, contextId)?.tab.url
+      || "about:blank",
+  }));
 
   const orchestratorSessionsRouter = createOrchestratorSessionsRouter(ctx);
 

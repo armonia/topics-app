@@ -427,6 +427,8 @@ export function sendBrowserWsMessage<T extends { send: (data: string) => void }>
  * a navigation sent in between would drive a headless context, not the pane.
  */
 export const NATIVE_EXECUTOR_PARAM = 'executor';
+/** An executor with no surface behind it: it is not an attached pane, and a real pane takes over from it. */
+export const BACKGROUND_HOST_PARAM = 'background';
 
 /** Viewer remembers that this context was hosted before the server restarted. */
 export const NATIVE_HOST_PARAM = 'host';

@@ -1,6 +1,6 @@
 import type { Server } from "bun";
 import type { WSData } from "../types";
-import { NATIVE_EXECUTOR_PARAM, NATIVE_HOST_PARAM } from "../../shared/browser-ws-messages";
+import { BACKGROUND_HOST_PARAM, NATIVE_EXECUTOR_PARAM, NATIVE_HOST_PARAM } from "../../shared/browser-ws-messages";
 import { VOICE_BRIDGE_PATH } from "../services/voice-call/config";
 import { inflatesFragmentsBadly } from "./ws-compression";
 import { isDesktopShellOrigin } from "./auth-gate";
@@ -44,6 +44,7 @@ export function upgradeWebSocket(
       browserContextId,
       clientId: paneClientId(params),
       expectsExecutor: params.get(NATIVE_EXECUTOR_PARAM) === "1",
+      backgroundHost: params.get(BACKGROUND_HOST_PARAM) === "1",
       expectsNativeHost: params.get(NATIVE_HOST_PARAM) === "native",
     };
   } else if (pathname === VOICE_BRIDGE_PATH) {
