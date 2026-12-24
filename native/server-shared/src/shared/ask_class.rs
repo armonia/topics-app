@@ -1,0 +1,1 @@
+//! `shared/ask-class.ts`.

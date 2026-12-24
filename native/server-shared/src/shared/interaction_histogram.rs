@@ -1,0 +1,1 @@
+//! `shared/interaction-histogram.ts`.

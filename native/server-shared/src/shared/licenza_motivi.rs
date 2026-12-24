@@ -1,0 +1,1 @@
+//! `shared/licenza-motivi.ts`.
