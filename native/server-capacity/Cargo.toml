@@ -1,0 +1,21 @@
+[package]
+name = "topics-server-capacity"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT"
+
+# Free slots, wait reasons, queues and cloud overflow (slice "capacity" of the Rust port).
+
+[dependencies]
+regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+topics-server-core = { path = "../server-core" }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "unwind"
+strip = true
