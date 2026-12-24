@@ -22,7 +22,12 @@ permissions:
 jobs:
   build:
     name: build (${{ matrix.os }})
-    timeout-minutes: 45
+    timeout-minutes: 75
+    # One test binary per crate and per test file: with LTO the three systems spent their whole
+    # budget linking them and never ran a test (runs 51578709220, 51586057091).
+    env:
+      CARGO_PROFILE_RELEASE_LTO: "false"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
     strategy:
       fail-fast: false
       matrix:
@@ -42,6 +47,8 @@ jobs:
         with:
           workspaces: server-rs
           key: ${{ matrix.os }}
+          # A cold run that dies on the clock must still leave its work to the next one.
+          cache-on-failure: true
 
       - name: Build
         run: cargo build --release --locked
