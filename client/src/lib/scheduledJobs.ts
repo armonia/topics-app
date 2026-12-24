@@ -57,6 +57,15 @@ export function listedJobs<T extends Pick<ScheduledJob, 'name' | 'waitsForSwitch
     .sort((a, b) => Number(b.waitsForSwitchOn) - Number(a.waitsForSwitchOn));
 }
 
+/** Who made a job, as the row words it: the person, an agent (with its short id when known), or the name stored. */
+export function jobAuthor(createdBy: string): { kind: 'you' | 'agent' | 'importer' | 'named'; name: string } {
+  if (createdBy === 'user') return { kind: 'you', name: '' };
+  if (createdBy === 'importer') return { kind: 'importer', name: '' };
+  if (!createdBy.startsWith('agent:')) return { kind: 'named', name: createdBy };
+  const id = createdBy.slice('agent:'.length);
+  return { kind: 'agent', name: id === 'unknown' || id === 'unidentified' ? '' : id.slice(0, 8) };
+}
+
 /** The version of a job as the list on screen holds it. */
 export const shownVersion = (jobs: Array<Pick<ScheduledJob, 'id' | 'contentDigest'>> | null, id: string): string | undefined =>
   jobs?.find((job) => job.id === id)?.contentDigest;
