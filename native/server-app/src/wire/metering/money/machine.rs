@@ -2,7 +2,7 @@
 //! quota pause sweep and the resume of sessions stopped on the plan limit.
 
 use std::path::PathBuf;
-use std::sync::{Arc, Weak};
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::Value;
@@ -10,12 +10,12 @@ use topics_server_agents_around::terminals::fleet_summary as summary;
 use topics_server_core::rusqlite::Connection;
 use topics_server_core::{dirs, Ctx};
 use topics_server_metering::api::{
-    set_active_budget_governor, signal_process_tree, start_external_limit_resume, BudgetGovernor,
-    Fleet, HostSystem, JobQuota, QuotaSweep, Signal, StoppedSession,
+    set_active_budget_governor, start_external_limit_resume, BudgetGovernor, Fleet, HostSystem, JobQuota, QuotaSweep,
+    StoppedSession,
 };
 use topics_server_metering::machine::fleet::PsRow;
 use topics_server_metering::machine::ports::{
-    FleetHost, FleetSummaryInput, GovernorHost, LimitResumeBoot, LimitResumeHost, ProcessTree, QuotaHost, QuotaSweepHost,
+    FleetHost, FleetSummaryInput, LimitResumeBoot, LimitResumeHost, ProcessTree, QuotaSweepHost,
 };
 use topics_server_metering::machine::quota_sweep::{PauseChange, ProjectRow};
 use topics_server_metering::money::project_limit;
@@ -23,9 +23,11 @@ use topics_server_shared::ports::{LimitContext, ProjectLimits};
 use topics_server_shared::services::project_pause::{self, PauseTransition};
 use topics_server_chat::turn::turn_gate::HeldTurns;
 
-use super::host::{topic_key_matches_sql, MeteringWorkspace};
+use super::alerts::Owner;
+use super::governor::{Governed, Quota};
+use super::host::MeteringWorkspace;
 use super::services::MoneyServices;
-use super::{boot_timer_delay, e2e, not_wired, quiet_skip};
+use super::{boot_timer_delay, e2e, quiet_skip};
 use crate::App;
 
 /// The beat the governor and the job quota share with the dispatcher.
@@ -111,77 +113,14 @@ impl FleetHost for FleetMachine {
     }
 }
 
-struct Quota;
-
-impl QuotaHost for Quota {
-    fn read_task_weight(&self, stored: Option<&str>) -> Option<String> {
-        topics_server_tasks::pure::board_base::read_task_weight(stored).map(str::to_string)
-    }
-
-    /// The crate then sizes by 3, which counts only while no agent is live.
-    fn concurrency_cap(&self, _db: &Connection) -> Option<f64> {
-        not_wired("server-capacity::read_global_cap (no CapacityRules outside its tests)");
-        None
-    }
-
-    fn topic_session_key_matches_sql(&self, column: &str, topic_id: &str) -> String {
-        topic_key_matches_sql(column, topic_id)
-    }
-
-    fn topics_home(&self) -> String {
-        dirs::topics_home().to_string_lossy().into_owned()
-    }
-
-    fn worktree_cargo_env(&self, _db: &Connection, _session_key: &str) -> Vec<(String, String)> {
-        not_wired("server-worktrees::worktree_cargo_env");
-        Vec::new()
-    }
-}
-
 /// `getDescendantPids` with a fresh table. Called from blocking threads.
-struct Descendants;
+pub(super) struct Descendants;
 
 impl ProcessTree for Descendants {
     fn descendants(&self, pid: i32) -> Vec<i32> {
         let Ok(pid) = u32::try_from(pid) else { return Vec::new() };
         let found = tokio::runtime::Handle::current().block_on(topics_server_fleet::processes::tree::descendant_pids(pid, true));
         found.into_iter().filter_map(|p| i32::try_from(p).ok()).collect()
-    }
-}
-
-struct Governed {
-    ctx: Ctx,
-}
-
-impl GovernorHost for Governed {
-    /// `None` freezes nothing. Only a budget "by resources" is measured, and
-    /// that needs the running turns and the memory signal of other areas.
-    fn read(&self) -> Option<(f64, f64, Option<f64>)> {
-        let mode = self.ctx.db.read_blocking(|db| {
-            db.query_row("SELECT max_agents_mode FROM board_settings WHERE project_id = '*'", [], |r| r.get::<_, Option<String>>(0))
-        });
-        if mode.ok().flatten().as_deref() == Some("resources") {
-            not_wired("server-capacity::CapacityMeter::governor_read (running turns, server-nodes memory signal)");
-        }
-        None
-    }
-
-    fn signal_tree(&self, pid: i32, signal: Signal) -> Result<(), String> {
-        signal_process_tree(pid, signal, &Descendants);
-        Ok(())
-    }
-
-    fn log(&self, message: &str) {
-        println!("[budget] {message}");
-    }
-
-    fn note(&self, _task_id: &str, _text: &str) {
-        not_wired("server-tasks::add_comment");
-    }
-
-    /// Without the ledger a stopped tree would stay stopped after a crash.
-    fn record(&self, _id: &str, _pid: i32) -> Result<(), String> {
-        Err(not_wired("server-agents-around::swap_freeze_ledger"))
     }
 }
 
@@ -244,8 +183,8 @@ impl LimitResumeBoot for Resume {
 }
 
 /// The limits as `server-shared`'s pause rules ask for them, out of this crate's book.
-struct PauseLimits {
-    money: Arc<MoneyServices>,
+pub(super) struct PauseLimits {
+    pub(super) money: Arc<MoneyServices>,
     home: PathBuf,
 }
 
@@ -281,23 +220,22 @@ impl ProjectLimits for PauseLimits {
 
 /// The opener of project pauses: the rules are `server-shared`'s.
 struct Sweep {
-    limits: PauseLimits,
-    ctx: Ctx,
-    app: Weak<App>,
+    owner: Owner,
 }
 
 impl QuotaSweepHost for Sweep {
     fn project_rows(&self, _db: &Connection, now: f64) -> Result<Option<Vec<ProjectRow>>, String> {
-        let Some(reading) = self.limits.money.quota.shared(now) else { return Ok(None) };
+        let Some(reading) = self.owner.limits.money.quota.shared(now) else { return Ok(None) };
         serde_json::from_value(reading.data["projects"].clone()).map(Some).map_err(|e| e.to_string())
     }
 
     fn note_agent_home(&self, project_id: &str, project_path: Option<&str>) {
-        self.limits.money.limits().note_agent_home(project_id, project_path);
+        self.owner.limits.money.limits().note_agent_home(project_id, project_path);
     }
 
     fn reconcile_pause(&self, db: &Connection, project_id: &str, points: Option<f64>, now: f64) -> Result<Option<PauseChange>, String> {
-        let change = project_pause::reconcile_pause(db, &self.limits, project_id, points, now as i64).map_err(|e| e.to_string())?;
+        let limits = self.owner.limits.as_ref();
+        let change = project_pause::reconcile_pause(db, limits, project_id, points, now as i64).map_err(|e| e.to_string())?;
         Ok(change.map(|c| match c {
             PauseTransition::Opened => PauseChange::Opened,
             PauseTransition::Closed => PauseChange::Closed,
@@ -313,36 +251,34 @@ impl QuotaSweepHost for Sweep {
     }
 
     fn pause_info(&self, project_id: &str, points: Option<f64>) -> Value {
-        let read = self.ctx.db.read_blocking(|db| {
-            Ok(project_pause::project_pause_info(db, &self.limits, project_id, points, now() as i64))
+        let limits = self.owner.limits.as_ref();
+        let read = self.owner.ctx.db.read_blocking(|db| {
+            Ok(project_pause::project_pause_info(db, limits, project_id, points, now() as i64))
         });
         read.ok().and_then(|info| serde_json::to_value(info).ok()).unwrap_or(Value::Null)
     }
 
     fn broadcast(&self, frame: Value) {
-        self.ctx.events.publish(frame);
+        self.owner.ctx.events.publish(frame);
     }
 
-    fn announce_opened(&self, _project_id: &str, _points: Option<f64>) -> Option<String> {
-        not_wired("server-system-around::project_pause_announce");
+    /// Announced behind, so never `Some`: the fallback runs there too.
+    fn announce_opened(&self, project_id: &str, points: Option<f64>) -> Option<String> {
+        self.owner.announce(project_id, points);
         None
     }
 
-    fn deliver_pause_to_owner(&self, _project_id: &str, _title: &str, _text: &str) -> bool {
-        not_wired("server-system-around::deliver_pause_to_owner");
-        false
+    fn deliver_pause_to_owner(&self, project_id: &str, title: &str, text: &str) -> bool {
+        self.owner.deliver(project_id, title, text)
     }
 
-    fn record_notice(&self, _key: &str, _cycle: &str, _title: &str, _body: &str) {
-        not_wired("server-attention::record_system_notice");
+    fn record_notice(&self, key: &str, cycle: &str, title: &str, body: &str) {
+        self.owner.record_notice(key, cycle, title, body);
     }
 
     fn resumed(&self, project_id: &str) {
-        match self.app.upgrade().and_then(|app| app.services.find::<HeldTurns>()) {
-            Some(gate) => gate.fire_project_resumed(project_id),
-            None => {
-                not_wired("server-chat::turn::turn_gate::HeldTurns");
-            }
+        if let Some(gate) = self.owner.app.upgrade().and_then(|app| app.services.find::<HeldTurns>()) {
+            gate.fire_project_resumed(project_id);
         }
     }
 }
@@ -377,8 +313,8 @@ pub fn install(app: &Arc<App>) {
         .unwrap_or_default()
     });
     app.services.put(fleet);
-    app.services.put(Arc::new(JobQuota::new(Arc::new(Quota), &app.ctx.home.to_string_lossy())));
-    app.services.put(Arc::new(BudgetGovernor::new(Arc::new(Governed { ctx: app.ctx.clone() }))));
+    app.services.put(Arc::new(JobQuota::new(Arc::new(Quota { app: Arc::downgrade(app) }), &app.ctx.home.to_string_lossy())));
+    app.services.put(Arc::new(BudgetGovernor::new(Arc::new(Governed::new(app)))));
     app.services.put(Arc::new(review_system(app)));
 }
 
@@ -412,7 +348,7 @@ fn start_resume(app: &Arc<App>) {
     }
     // Without the sessions Topics runs itself, one of them would be resumed twice.
     let Some(tracker) = app.services.find::<topics_server_claude_code::session::tracker::Tracker>() else {
-        not_wired("server-claude-code::session::tracker::Tracker");
+        eprintln!("[external-limit-resume] off: the session tracker was not built");
         return;
     };
     let projects = app.ctx.home.join(".claude").join("projects");
@@ -422,7 +358,9 @@ fn start_resume(app: &Arc<App>) {
 pub fn start(app: &Arc<App>) {
     if !quiet_skip("project quota sweep (owner alerts)") {
         let limits = PauseLimits { money: app.services.get::<MoneyServices>(), home: app.ctx.home.clone() };
-        let sweep = Sweep { limits, ctx: app.ctx.clone(), app: Arc::downgrade(app) };
+        let runtime = tokio::runtime::Handle::current();
+        let owner = Owner { app: Arc::downgrade(app), ctx: app.ctx.clone(), limits: Arc::new(limits), runtime };
+        let sweep = Sweep { owner };
         let sweep = Arc::new(QuotaSweep::new(Arc::new(sweep)));
         app.services.put(sweep.clone());
         start_sweep(app.services.get::<MoneyServices>(), app.ctx.clone(), sweep);
