@@ -165,18 +165,6 @@ export function isPersonByInterface(req: Request, db: Database | null | undefine
 }
 
 /**
- * Is this request the person's, for a setting of their own that gives the agents nothing (where the notices go)?
- * With a key registered, `isVerifiedPerson`. With none, the interface is enough: registering a key behind the
- * root anchor needs a paired phone, and a fresh Mac without one could never change the setting. An agent cannot
- * bring that case back, the key file is root's. `TOPICS_REQUIRE_PERSON_SIGNATURE=1` still asks for the signature.
- */
-export async function isPersonForOwnSetting(req: Request, db: Database | null | undefined, home: string = topicsHome()): Promise<boolean> {
-  if (await isVerifiedPerson(req, db, home)) return true;
-  if (process.env.TOPICS_REQUIRE_PERSON_SIGNATURE === "1" || !isPersonByInterface(req, db, home)) return false;
-  return (await currentPersonKey(home)) === null;
-}
-
-/**
  * The 403 an agent gets on a reserved action. What holds differs: signed actions need the person's key, while
  * the confirmation of a mail or a Google write only refuses a request carrying an agent credential. A local
  * process imitating the interface is NOT refused there, by choice (one click, no signature).

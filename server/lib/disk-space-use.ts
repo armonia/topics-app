@@ -2,86 +2,101 @@
  * WHO IS USING A CACHE RIGHT NOW. Asked just before clearing, and "I do not
  * know" always reads as "in use": a cache kept one more day costs nothing, one
  * pulled from under a running program breaks it.
+ *
+ * A reading that failed, was cut short or misses one of our own processes is
+ * "I do not know", never a shorter list.
  */
-import { spawnBounded } from "./bounded-spawn";
+import { basename } from "node:path";
+import { runBounded } from "./bounded-spawn";
+
+interface RunningCommand {
+  command: string;
+  /** Started less than an hour ago. */
+  lately: boolean;
+}
 
 export interface MachineUse {
-  /** Every running command line. */
-  commands: string[];
-  /** The command lines started less than an hour ago. */
-  startedLately: string[];
+  commands: RunningCommand[];
   /** Every path a process holds: open files, working folders, loaded programs. */
   heldPaths: string[];
 }
 
-async function lines(argv: string[], timeoutMs: number): Promise<string[] | null> {
-  try {
-    const child = spawnBounded(argv, { timeoutMs });
-    const out = await new Response(child.stdout).text();
-    await child.exited;
-    // lsof exits 1 over a single process it may not read: the list is still good. A cut one is not.
-    return child.timedOut || out.trim() === "" ? null : out.split("\n");
-  } catch {
-    return null;
-  }
+interface ProcessRow extends RunningCommand { pid: string; ours: boolean }
+
+/** The whole answer of a command that ended well by itself, or null. */
+async function answer(argv: string[], timeoutMs: number): Promise<string | null> {
+  const r = await runBounded(argv, { timeoutMs, env: { ...process.env } });
+  return r.exitCode === 0 && r.stdout.endsWith("\n") ? r.stdout : null;
 }
 
-/** One reading of the whole machine, or null when either half is missing. */
+async function processes(): Promise<ProcessRow[] | null> {
+  // `-ww`: a `COLUMNS` in the environment would cut the command lines.
+  const out = await answer(["ps", "-ww", "-Ao", "pid=,uid=,stat=,etime=,command="], 20_000);
+  if (out === null) return null;
+  const uid = String(process.getuid?.());
+  return out.split("\n").flatMap((l) => {
+    const row = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(\S+)\s+(.*)$/.exec(l);
+    // A process that ended and waits for its parent holds nothing, and lsof does not list it.
+    if (!row || row[3]!.startsWith("Z")) return [];
+    // `ps` writes the age as mm:ss, and adds the hours only from the first one on.
+    return [{ pid: row[1]!, ours: row[2] === uid, lately: /^\d+:\d+$/.test(row[4]!), command: row[5]!.trim() }];
+  });
+}
+
+/** lsof writes the bytes it cannot print as `\xc3\xa8`: with no locale, as under launchd, every accent. */
+function readable(path: string): string {
+  return path.replace(/(?:\\x[0-9a-f]{2})+/gi, (run) => Buffer.from(run.replaceAll("\\x", ""), "hex").toString());
+}
+
+/** One reading of the whole machine, or null when any part of it is missing. */
 export async function readMachineUse(): Promise<MachineUse | null> {
   if (process.platform === "win32") return null;
-  const [processes, held] = await Promise.all([
-    lines(["ps", "-Ao", "etime=,command="], 20_000),
-    lines(["lsof", "-nP", "-Fn"], 60_000),
-  ]);
-  if (!processes || !held) return null;
-  const rows = processes.flatMap((l) => {
-    const row = /^\s*(\S+)\s+(.*)$/.exec(l);
-    return row ? [{ age: row[1]!, command: row[2]!.trim() }] : [];
-  });
-  const heldPaths = held.filter((l) => l.startsWith("n/")).map((l) => l.slice(1));
-  // This server alone holds dozens of files: a list with none is a reading that failed.
-  return heldPaths.length === 0 ? null : {
-    commands: rows.map((r) => r.command),
-    // `ps` writes the age as mm:ss, and adds the hours only from the first one on.
-    startedLately: rows.filter((r) => /^\d+:\d+$/.test(r.age)).map((r) => r.command),
-    heldPaths,
+  const before = await processes();
+  const held = before && await answer(["lsof", "-nP", "-Fpn"], 60_000);
+  const after = held && await processes();
+  if (!before || !held || !after) return null;
+  const lines = held.split("\n");
+  const seen = new Set(lines.filter((l) => l.startsWith("p")).map((l) => l.slice(1)));
+  // Ours and alive both before and after: lsof must have looked at it.
+  const alive = new Set(after.map((p) => p.pid));
+  if (before.some((p) => p.ours && alive.has(p.pid) && !seen.has(p.pid))) return null;
+  return {
+    commands: [...before, ...after].map(({ command, lately }) => ({ command, lately })),
+    heldPaths: lines.filter((l) => l.startsWith("n/")).map((l) => readable(l.slice(1))),
   };
 }
 
-const inside = (path: string, dir: string) => path === dir || path.startsWith(`${dir}/`);
-
-/** True when a process holds something under `dir`, or names it in its command line. */
+/** True when a process holds something under `dir` (a resolved path), or names it in its command line. */
 export function isHeld(dir: string, use: MachineUse): boolean {
-  // macOS lists `/tmp` and `/var` files under `/private`.
-  const names = [dir, `/private${dir}`, dir.replace(/^\/private(?=\/)/, "")];
-  return use.heldPaths.some((p) => names.some((d) => inside(p, d)))
-    || use.commands.some((c) => names.some((d) => c.includes(`${d}/`) || c.endsWith(d) || c.includes(`${d} `)));
+  return use.heldPaths.some((p) => p === dir || p.startsWith(`${dir}/`)) || use.commands.some((c) => c.command.includes(dir));
 }
 
-/** The words with which each tool fills its cache: an install halfway reads files it has not opened yet. */
-const INSTALLING: Record<string, RegExp> = {
-  npm: /(^|[/\s])(npm|npm-cli\.js)\s+(.*\s)?(install|i|ci|add|update)(\s|$)/,
-  pnpm: /(^|[/\s])(pnpm|pnpm\.c?js)\s+(.*\s)?(install|i|add|update|up|fetch)(\s|$)/,
-  bun: /(^|[/\s])bun\s+(.*\s)?(install|i|add|update|ci)(\s|$)/,
-  uv: /(^|[/\s])uv\s+(.*\s)?(sync|pip|add|venv|build)(\s|$)/,
-  pip: /(^|[/\s])pip3?(\.\d+)?\s+(.*\s)?(install|download|wheel)(\s|$)/,
-  "go-build": /(^|[/\s])go\s+(build|run|test|install|vet)(\s|$)/,
-};
-
 /**
- * The words that install a program and then stay alive as long as it runs. They
- * count only in their first hour: a dev server started days ago with `npx`
- * would otherwise keep the cache "in use" for ever.
+ * How each tool looks among the processes. An install halfway reads files it has
+ * not opened yet, so the tool alive is enough, whatever it was asked to do.
+ * `launches` are the words that start a program and then only wait for it: they
+ * count in their first hour, or a dev server would keep the cache for ever.
  */
-const LAUNCHING: Record<string, RegExp> = {
-  npm: /(^|[/\s])((npm|npm-cli\.js)\s+(.*\s)?(exec|x)|npx|npx-cli\.js)(\s|$)/,
-  pnpm: /(^|[/\s])((pnpm|pnpm\.c?js)\s+(.*\s)?dlx|pnpx)(\s|$)/,
-  bun: /(^|[/\s])(bun\s+(.*\s)?x|bunx)(\s|$)/,
-  uv: /(^|[/\s])(uv\s+(.*\s)?(run|tool)|uvx)(\s|$)/,
+const TOOLS: Record<string, { name: RegExp; launches?: RegExp }> = {
+  npm: { name: /^(npm|npx|npm-cli\.js|npx-cli\.js)$/, launches: /^(exec|x|run|run-script|start|test)$/ },
+  pip: { name: /^(pip[\d.]*|pipx|__pip-runner__\.py)$/ },
+  "go-build": { name: /^go$/, launches: /^(run|tool)$/ },
 };
 
-/** True when the tool of this entry may be filling its cache right now. */
-export function isFilling(id: string, use: MachineUse): boolean {
-  return use.commands.some((c) => INSTALLING[id]?.test(c) === true)
-    || use.startedLately.some((c) => LAUNCHING[id]?.test(c) === true);
+/** What may stand before the tool on a command line: an interpreter, a wrapper, their options. Anything else is a program that only mentions it. */
+const BEFORE_THE_TOOL = /^(-.*|\d+|\w+=.*|(node|bun|python[\d.]*|sh|bash|zsh|sudo|nice|env)$)/i;
+
+/** True when the tool of this entry may be reading or filling its cache right now. An entry with no such rule is always busy. */
+export function isToolBusy(id: string, use: MachineUse): boolean {
+  const tool = TOOLS[id];
+  if (!tool) return true;
+  return use.commands.some(({ command, lately }) => {
+    // `npm ci`, `node …/npm-cli.js ci`, `python3 -I -m pip install`.
+    const words = command.split(/\s+/);
+    const at = words.findIndex((w) => !BEFORE_THE_TOOL.test(basename(w)));
+    if (at < 0 || !tool.name.test(basename(words[at]!))) return false;
+    const asked = words.slice(at + 1).find((w) => !w.startsWith("-")) ?? "";
+    const launcher = /^npx/.test(basename(words[at]!)) || tool.launches?.test(asked) === true;
+    return lately || !launcher;
+  });
 }

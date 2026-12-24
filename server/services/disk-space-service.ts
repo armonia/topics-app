@@ -3,8 +3,8 @@
  * left, and clears an entry when a person asks or has turned it on.
  *
  * NOTHING IS CLEARED UNTIL SOMEONE CHOOSES: with no saved choice every entry is
- * off. Only an entry that regenerates and has a command of its tool can go, and
- * never while a process holds it or the tool is filling it.
+ * off. Only an entry that passes the one rule of `lib/disk-space-target.ts` can
+ * go, and never while a process holds it or its tool is alive.
  *
  * One entry at a time, at the lowest priority, in a child process: a cache can
  * hold a million files, and walking it inside the server would stop every
@@ -12,19 +12,18 @@
  * one read longest ago, so a restart or a slow entry never sends the round back
  * to the start.
  */
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { spawnBounded } from "../lib/bounded-spawn";
-import { CLEAR_TIMEOUT_MS, homeDir, runTool, type RunTool, type SpaceEntry } from "../lib/disk-space-entries";
-import { isFilling, isHeld, readMachineUse, type MachineUse } from "../lib/disk-space-use";
+import { CLEAR_TIMEOUT_MS, homeDir, runTool, type Located, type RunTool, type SpaceEntry } from "../lib/disk-space-entries";
+import { isHeld, isToolBusy, readMachineUse, type MachineUse } from "../lib/disk-space-use";
 import { getPrimaryRole } from "../lib/primary-role";
 import { readVolume } from "../lib/worktree-disk";
 
 interface Measure {
   /** Null when the last reading failed or ran out of time: "not measured", never zero. */
   bytes: number | null;
-  /** False when the tool is not installed or its cache does not exist. */
+  /** False when the tool is not installed or its cache does not exist. A tool that did not answer is still here, with no size. */
   present: boolean;
   shownOnly: SpaceEntry["shownOnly"] | null;
   measuredAt: string;
@@ -33,11 +32,11 @@ interface Measure {
 /** Why an entry was left alone, or `cleared`. */
 type ClearResult =
   | "cleared"
-  /** Pieces in use stayed, the rest went. */
-  | "cleared-in-part"
   | "in-use"
   /** Who uses it could not be read: treated as in use. */
   | "use-unknown"
+  /** The tool is installed and did not say where its cache is. */
+  | "tool-silent"
   | "shown-only"
   | "not-here"
   | "command-failed";
@@ -50,7 +49,6 @@ interface ClearRecord {
   result: ClearResult;
   /** The weight before minus the weight after; null when either reading failed. */
   freedBytes: number | null;
-  keptInUse: number;
 }
 
 interface DiskSpaceDeps {
@@ -67,6 +65,8 @@ interface DiskSpaceDeps {
 }
 
 const STALE_MS = 6 * 60 * 60 * 1000;
+/** A tool too slow to answer, a cache in use: worth asking again soon, not at every tick. */
+const RETRY_MS = 60 * 60 * 1000;
 const TICK_MS = 2 * 60 * 1000;
 const AUTO_EVERY_MS = 24 * 60 * 60 * 1000;
 const LOG_KEPT = 200;
@@ -108,80 +108,78 @@ export function createDiskSpaceService(deps: DiskSpaceDeps) {
   /** The reading under way. Everything that measures goes through it, so two never overlap. */
   let busy: Promise<unknown> | null = null;
 
-  const save = () => {
-    mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(`${file}.tmp`, JSON.stringify({ measures, auto, log }));
-    renameSync(`${file}.tmp`, file);
+  /** False when it could not be written. A full disk is when clearing matters most: a reading or a line lost must not stop it. */
+  const save = (): boolean => {
+    try {
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(`${file}.tmp`, JSON.stringify({ measures, auto, log }));
+      renameSync(`${file}.tmp`, file);
+      return true;
+    } catch (e) {
+      console.warn("[disk-space] state not saved:", e instanceof Error ? e.message : e);
+      return false;
+    }
   };
   const readAt = (e: SpaceEntry) => Date.parse(measures[e.id]?.measuredAt ?? "") || 0;
   const oldestFirst = () => [...deps.entries].sort((a, b) => readAt(a) - readAt(b));
 
-  async function measure(entry: SpaceEntry): Promise<void> {
-    let bytes: number | null = 0;
-    let present = true;
+  /** Where an entry is; a failure to look is the tool not answering. */
+  async function locate(entry: SpaceEntry): Promise<Located> {
+    try { return await entry.locate(); }
+    catch (e) {
+      console.warn(`[disk-space] ${entry.id} not located:`, e instanceof Error ? e.message : e);
+      return "silent";
+    }
+  }
+
+  async function measure(entry: SpaceEntry): Promise<Located> {
+    const found = await locate(entry);
+    let bytes: number | null = found === "silent" ? null : 0;
     let shownOnly = entry.shownOnly ?? null;
-    try {
-      const paths = await entry.locate();
-      present = paths.length > 0;
-      shownOnly ??= entry.blockedHere?.(paths) ?? null;
-      for (const path of paths) {
+    if (typeof found !== "string") {
+      if (!found.target) shownOnly ??= "not-recognized";
+      for (const path of found.paths) {
         const size = await measureDir(path);
         bytes = size === null || bytes === null ? null : bytes + size;
       }
-    } catch (e) {
-      console.warn(`[disk-space] ${entry.id} not measured:`, e instanceof Error ? e.message : e);
-      bytes = null;
     }
-    measures[entry.id] = { bytes, present, shownOnly, measuredAt: new Date(now()).toISOString() };
+    measures[entry.id] = { bytes, present: found !== "absent", shownOnly, measuredAt: new Date(now()).toISOString() };
     save();
+    return found;
   }
 
-  /** The tool's own command. bun answers only inside a project, so it gets an empty one. */
-  async function runCommand(entry: SpaceEntry): Promise<boolean> {
-    const cwd = mkdtempSync(join(tmpdir(), "topics-space-"));
-    try {
-      writeFileSync(join(cwd, "package.json"), "{}");
-      return (await run([...entry.command!], { cwd, timeoutMs: CLEAR_TIMEOUT_MS })).ok;
-    } finally {
-      rmSync(cwd, { recursive: true, force: true });
-    }
-  }
-
-  async function clearEntry(entry: SpaceEntry): Promise<{ result: ClearResult; keptInUse: number }> {
-    const left = (result: ClearResult) => ({ result, keptInUse: 0 });
-    if (!entry.regenerates || !entry.command || entry.shownOnly) return left("shown-only");
-    const paths = await entry.locate();
-    if (paths.length === 0) return left("not-here");
-    if (entry.blockedHere?.(paths)) return left("shown-only");
-    // Read here and not at the start of the round: measuring took minutes.
+  /** The last look before the command: the folder must still be the one just measured, and nobody may use it. */
+  async function clearEntry(entry: SpaceEntry, measured: Located): Promise<ClearResult> {
+    if (!entry.regenerates || !entry.command || entry.shownOnly) return "shown-only";
+    const found = await locate(entry);
+    if (found === "silent" || measured === "silent") return "tool-silent";
+    if (found === "absent" || measured === "absent") return "not-here";
+    const { target } = found;
+    if (!target || target.dir !== measured.target?.dir) return "shown-only";
     const use = await readUse();
-    if (!use) return left("use-unknown");
-    if (isFilling(entry.id, use)) return left("in-use");
-    if (entry.clearPieces) {
-      const { ok, keptInUse } = await entry.clearPieces(paths, (dir) => isHeld(dir, use));
-      return { result: !ok ? "command-failed" : keptInUse > 0 ? "cleared-in-part" : "cleared", keptInUse };
-    }
-    if (paths.some((dir) => isHeld(dir, use))) return left("in-use");
-    return left(await runCommand(entry) ? "cleared" : "command-failed");
+    if (!use) return "use-unknown";
+    if (isToolBusy(entry.id, use) || isHeld(target.dir, use)) return "in-use";
+    const { outcome } = await run(target.argv, { env: target.env, timeoutMs: CLEAR_TIMEOUT_MS, lowPriority: true });
+    return outcome === "ok" ? "cleared" : "command-failed";
   }
 
   async function clear(entry: SpaceEntry, by: ClearRecord["by"]): Promise<void> {
-    await measure(entry);
+    const measured = await measure(entry);
     const before = measures[entry.id]?.bytes ?? null;
-    let outcome: { result: ClearResult; keptInUse: number };
-    try { outcome = await clearEntry(entry); }
+    let result: ClearResult;
+    try { result = await clearEntry(entry, measured); }
     catch (e) {
       console.warn(`[disk-space] ${entry.id} not cleared:`, e instanceof Error ? e.message : e);
-      outcome = { result: "command-failed", keptInUse: 0 };
+      result = "command-failed";
     }
     // A command that failed halfway may have freed something: only an entry left alone skips the second reading.
-    const touched = ["cleared", "cleared-in-part", "command-failed"].includes(outcome.result);
+    const touched = result === "cleared" || result === "command-failed";
     if (touched) await measure(entry);
     const after = measures[entry.id]?.bytes ?? null;
     const freedBytes = !touched ? 0 : before === null || after === null ? null : Math.max(0, before - after);
-    log = [...log, { id: entry.id, at: new Date(now()).toISOString(), by, ...outcome, freedBytes }].slice(-LOG_KEPT);
+    log = [...log, { id: entry.id, at: new Date(now()).toISOString(), by, result, freedBytes }].slice(-LOG_KEPT);
     save();
-    console.log(`[disk-space] ${entry.id}: ${outcome.result}, ${freedBytes === null ? "freed not measured" : `${(freedBytes / 1048576).toFixed(0)} MB freed`}${outcome.keptInUse ? `, ${outcome.keptInUse} kept in use` : ""}`);
+    console.log(`[disk-space] ${entry.id}: ${result}, ${freedBytes === null ? "freed not measured" : `${(freedBytes / 1048576).toFixed(0)} MB freed`}`);
   }
 
   const canClear = (entry: SpaceEntry) =>
@@ -197,14 +195,19 @@ export function createDiskSpaceService(deps: DiskSpaceDeps) {
     return "started";
   }
 
-  /** The person's choice for one entry. Turning one on clears nothing by itself: the next daily round does. */
-  function setAuto(id: string, on: boolean): "saved" | "unknown" | "shown-only" {
+  /**
+   * The person's choice for one entry. Turning one on clears it within minutes, at the next tick, then once a
+   * day. A choice that cannot be written is refused, and one turned off stays off until the restart anyway.
+   */
+  function setAuto(id: string, on: boolean): "saved" | "not-saved" | "unknown" | "shown-only" {
     const entry = deps.entries.find((e) => e.id === id);
     if (!entry) return "unknown";
     if (on && !canClear(entry)) return "shown-only";
-    auto = on ? [...new Set([...auto, id])] : auto.filter((x) => x !== id);
-    save();
-    return "saved";
+    const others = auto.filter((x) => x !== id);
+    auto = on ? [...others, id] : others;
+    if (save()) return "saved";
+    if (on) auto = others;
+    return "not-saved";
   }
 
   /** The chosen entry cleared longest ago, when a day has passed. One left in use is asked again an hour later. */
@@ -214,7 +217,7 @@ export function createDiskSpaceService(deps: DiskSpaceDeps) {
     const dueAt = (id: string) => {
       const r = last(id);
       if (!r) return 0;
-      return Date.parse(r.at) + (r.result === "in-use" || r.result === "use-unknown" ? 60 * 60 * 1000 : AUTO_EVERY_MS);
+      return Date.parse(r.at) + (["in-use", "use-unknown", "tool-silent"].includes(r.result) ? RETRY_MS : AUTO_EVERY_MS);
     };
     const next = deps.entries.filter((e) => auto.includes(e.id) && canClear(e) && dueAt(e.id) <= now())
       .sort((a, b) => dueAt(a.id) - dueAt(b.id))[0];
@@ -223,16 +226,16 @@ export function createDiskSpaceService(deps: DiskSpaceDeps) {
     return true;
   }
 
-  function exclusive(work: () => Promise<void>): Promise<void> {
+  function exclusive(work: () => Promise<unknown>): Promise<unknown> {
     const running = work().finally(() => { busy = null; });
     busy = running;
     return running;
   }
 
-  /** One reading: the entry read longest ago, when it is stale. */
+  /** One reading: the entry read longest ago, among those that are stale. One with no size is stale sooner. */
   async function measureNext(): Promise<void> {
-    const next = oldestFirst()[0];
-    if (busy || !next || now() - readAt(next) < STALE_MS) return;
+    const next = oldestFirst().find((e) => now() - readAt(e) >= (measures[e.id]?.bytes === null ? RETRY_MS : STALE_MS));
+    if (busy || !next) return;
     await exclusive(() => measure(next));
   }
 
