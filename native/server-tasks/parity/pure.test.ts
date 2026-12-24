@@ -15,6 +15,7 @@ import { hasCodeToLand } from "../../../shared/board";
 import * as authors from "../../../shared/comment-author";
 import { parseClaudeModelId } from "../../../shared/claude-model-id";
 import * as coding from "../../../shared/task-coding-models";
+import * as countdown from "../../../shared/task-countdown";
 import * as labels from "../../../shared/task-labels";
 import * as peek from "../../../shared/task-session-peek";
 import * as attempt from "../../../shared/task-attempt";
