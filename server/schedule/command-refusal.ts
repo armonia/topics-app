@@ -25,7 +25,7 @@ function shellLines(argv: readonly string[], stdin: string | null): string[] {
 }
 
 /** Why the command may not start, or null. */
-export function scheduledCommandRefusal(run: { argv: readonly string[]; stdin: string | null; cwd: string; productionRoot: string }): string | null {
+export function scheduledCommandRefusal(run: { argv: readonly string[]; stdin: string | null; cwd: string; productionRoot?: string }): string | null {
   for (const command of shellLines(run.argv, run.stdin)) {
     const refusal = fixedRefusal(
       { toolName: RUN_COMMAND_TOOL, input: { command }, cwd: run.cwd, scope: { productionRoot: run.productionRoot } },
