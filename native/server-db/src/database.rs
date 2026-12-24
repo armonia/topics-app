@@ -150,7 +150,7 @@ impl Database {
     pub fn is_fenced_write_error(&self, error: &Error) -> bool {
         self.fenced
             && matches!(error, Error::Sqlite(rusqlite::Error::SqliteFailure(e, _))
-                if e.extended_code == rusqlite::ffi::SQLITE_READONLY)
+                if e.extended_code.get() == rusqlite::ffi::SQLITE_READONLY)
     }
 
     /// A write that is only bookkeeping around a request: skipped under the

@@ -15,7 +15,7 @@ path = "src/bin/driver.rs"
 
 [dependencies]
 # Same major as `native/gate`: one `libsqlite3-sys` may be linked into the server.
-rusqlite = { version = "0.37", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 getrandom = "0.3"
 zstd = "0.13"

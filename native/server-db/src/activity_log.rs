@@ -332,8 +332,7 @@ pub fn list_activity(db: &Connection, env: &dyn Env, opts: &ListOptions) -> Vec<
         let mut statement = db.prepare(&sql)?;
         let names: Vec<String> = statement
             .column_names()
-            .iter()
-            .map(|n| n.to_string())
+            .map(str::to_string)
             .collect();
         let rows = statement.query_map(params_from_iter(args), |r| {
             let columns = names

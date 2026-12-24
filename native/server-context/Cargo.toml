@@ -11,7 +11,7 @@ license = "MIT"
 
 [dependencies]
 regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
-rusqlite = { version = "0.37", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
 serde = "1"
 serde_json = { version = "1", features = ["preserve_order"] }
 url = "2"
