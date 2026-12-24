@@ -177,6 +177,8 @@ pub enum InputKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RefAction {
     Click,
+    DoubleClick,
+    TripleClick,
     Type,
     Fill,
     Select,
@@ -192,6 +194,8 @@ impl RefAction {
     pub fn parse(s: &str) -> Option<Self> {
         Some(match s {
             "click" => Self::Click,
+            "dblclick" => Self::DoubleClick,
+            "triple_click" => Self::TripleClick,
             "type" => Self::Type,
             "fill" => Self::Fill,
             "select" => Self::Select,
