@@ -12,10 +12,12 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use axum::extract::RawQuery;
+use axum::http::header;
+use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::Router;
 use serde_json::{json, Value};
-use topics_server_core::{dirs, js, Ctx, Reply};
+use topics_server_core::{dirs, js, Ctx};
 use topics_server_fleet::api::machine::{machine_cores, MachineStore};
 use topics_server_fleet::api::processes::LocalReadout;
 use topics_server_fleet::nodes::transport::{FetchRequest, HttpTransport, Transport};
@@ -115,6 +117,11 @@ fn hostname() -> String {
     std::process::Command::new("hostname").output().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default()
 }
 
+/// `Response.json`, which this route answers with instead of `ctx.json`.
+fn plain_json(body: Value) -> Response {
+    ([(header::CONTENT_TYPE, "application/json;charset=utf-8")], js::stringify(&body)).into_response()
+}
+
 pub(super) fn router(app: &Arc<App>) -> Router<Ctx> {
     let readouts = Arc::new(Readouts {
         app: app.clone(),
@@ -127,7 +134,7 @@ pub(super) fn router(app: &Arc<App>) -> Router<Ctx> {
         "/api/system/machine-readout",
         get(move |RawQuery(raw): RawQuery| {
             let readouts = readouts.clone();
-            async move { Reply::json(readouts.answer(query_of(raw).remove("machine")).await) }
+            async move { plain_json(readouts.answer(query_of(raw).remove("machine")).await) }
         }),
     )
 }
