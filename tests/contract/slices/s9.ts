@@ -78,10 +78,14 @@ function maskPorts(body: any): void {
   for (const row of [body, ...(body?.worktrees ?? [])]) if (typeof row?.port === "number") row.port = "<port>";
 }
 
-/** A checkpoint ref carries the chat's eight hex digits, which can all be figures and slip past the runner's mask. */
-function maskRefs(body: any): void {
+/**
+ * A checkpoint ref carries the chat's eight hex digits, which can all be figures and slip past the runner's mask.
+ * Its date is git's `iso-strict`, which writes UTC as `+00:00` or as `Z` depending on the git version.
+ */
+function maskPoints(body: any): void {
   for (const point of [body?.checkpoint, ...(body?.checkpoints ?? [])]) {
     if (typeof point?.ref === "string") point.ref = point.ref.replace(/topic-[0-9a-f]{8}/, "topic-<id>");
+    if (typeof point?.createdAt === "string") point.createdAt = point.createdAt.replace(/\+00:00$/, "Z");
   }
 }
 
@@ -229,11 +233,11 @@ export function cases(target: Target, repo: string): Case[] {
     send("POST", "checkpoint of a chat that is not there", `/api/topics/${NOBODY}/checkpoints`, {}),
     on("POST", "plan of the checkpoint", () => `${topic()}/checkpoints/0/plan`),
     on("POST", "plan of a checkpoint that is not there", () => `${topic()}/checkpoints/9/plan`),
-    on("GET", "turn checkpoints after the manual one", () => `${topic()}/turn-checkpoints`, undefined, "value", { keep: maskRefs }),
-    on("POST", "plan of the newest turn checkpoint", () => `${topic()}/turn-checkpoints/plan`, {}, "value", { keep: maskRefs }),
+    on("GET", "turn checkpoints after the manual one", () => `${topic()}/turn-checkpoints`, undefined, "value", { keep: maskPoints }),
+    on("POST", "plan of the newest turn checkpoint", () => `${topic()}/turn-checkpoints/plan`, {}, "value", { keep: maskPoints }),
     on("POST", "turn plan with a body that is not an object", () => `${topic()}/turn-checkpoints/plan`, "[]"),
     send("POST", "turn plan of a chat that is not there", `/api/topics/${NOBODY}/turn-checkpoints/plan`, {}),
-    on("POST", "restore the newest turn checkpoint", () => `${topic()}/turn-checkpoints/restore`, {}, "value", { keep: maskRefs }),
+    on("POST", "restore the newest turn checkpoint", () => `${topic()}/turn-checkpoints/restore`, {}, "value", { keep: maskPoints }),
     on("POST", "turn restore without a folder", () => `${bare()}/turn-checkpoints/restore`, {}),
     get("turn checkpoints of a chat that is not there", `/api/topics/${NOBODY}/turn-checkpoints`),
     on("POST", "roll back to the checkpoint", () => `${topic()}/checkpoints/0/rollback`),
@@ -294,7 +298,9 @@ export function cases(target: Target, repo: string): Case[] {
 
     open("ask to run", "authorization", "authorization"),
     on("POST", "approve the authorization", () => `${request("authorization")}/approve`, () => ({ projectId: kept.project })),
-    on("GET", "claim the authorization", () => claimed("authorization"), undefined, "value"),
+    // The cookie's Max-Age is the whole seconds left to the grant: a claim in the same millisecond as the
+    // approval reads one more than a later one. The pause makes it always the later one.
+    on("GET", "claim the authorization", () => (Bun.sleepSync(20), claimed("authorization")), undefined, "value"),
     on("DELETE", "revoke without the right to", () => `/api/nodes/delegated-requests/${NOBODY}`),
     on("DELETE", "revoke by claim", () => `${request("catalog")}?claim=${kept.catalogClaim}`),
     on("GET", "claim after the revocation", () => claimed("catalog")),
