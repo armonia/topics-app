@@ -5,7 +5,7 @@
  * @covers RT-07, RT-12
  */
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { decide, levelFor, watchTurnCreations } from "./permissions";
 
@@ -53,6 +53,26 @@ describe("1. only what did not exist before is the turn's own", () => {
     const created = turn("bash", { command: "true || mkdir later" });
     expect(allows("rm -rf later", created)).toBe(false);
   });
+  test("what a link or a move of the same command already holds is not made by it", () => {
+    for (const [command, effect, rm] of [
+      ["ln -s src alias && mkdir -p alias/sub", () => symlinkSync(join(project, "src"), join(project, "alias")), "rm -rf alias/sub"],
+      ["mv src lib && mkdir -p lib", () => renameSync(join(project, "src"), join(project, "lib")), "rm -rf lib"],
+      ["mv src a && mv a b && mkdir -p b", () => renameSync(join(project, "src"), join(project, "b")), "rm -rf b"],
+    ] as const) {
+      mkdirSync(join(project, "src", "sub"), { recursive: true });
+      const created = turn("bash", { command }, effect);
+      expect(allows(rm, created), command).toBe(false);
+      rmSync(join(project, "alias"), { force: true });
+      for (const moved of ["lib", "b"]) if (existsSync(join(project, moved))) renameSync(join(project, moved), join(project, "src"));
+    }
+    const made = turn("bash", { command: "ln -s src alias && mkdir -p alias/fresh" }, () => {
+      symlinkSync(join(project, "src"), join(project, "alias"));
+      mkdirSync(join(project, "alias", "fresh"));
+    });
+    expect(allows("rm -rf alias/fresh", made)).toBe(true);
+    rmSync(join(project, "src", "fresh"), { recursive: true });
+    rmSync(join(project, "alias"));
+  });
   test("what the turn really made stays its own", () => {
     for (const [command, path] of [["mkdir -p made/deep", "made/deep"], ["cd src && mkdir inner", "src/inner"], ["sudo mkdir -m 755 other", "other"], ["git worktree add -b topic wt", "wt"]] as const) {
       const full = join(project, path);
@@ -83,6 +103,11 @@ describe("2. links and moves made by the same command", () => {
     `sudo mv src ${tmp}/x && rm -rf ${tmp}/x*`,
     `mv src/* ${tmp}/ && rm -f ${tmp}/keep.txt`,
     `cd ${tmp}/old-link && find . -delete`,
+    `find src -name '*.txt' -exec mv {} ${tmp}/q/ \\; && rm -rf ${tmp}/q`,
+    `find src -type f -exec mv -t ${tmp}/q {} + && rm -rf ${tmp}/q`,
+    `find . -maxdepth 1 -name src -exec sudo mv {} ${tmp}/q \\; && rm -rf ${tmp}/q`,
+    `find src -maxdepth 0 -exec ln -s ${project}/src ${tmp}/fl \\; && rm -rf ${tmp}/fl/`,
+    `find ${project}/src -maxdepth 0 -exec ln -s {} ${tmp}/fl \\; && rm -rf ${tmp}/fl/`,
   ]) {
     test(`refused: ${command.replaceAll(base, "$B").replaceAll(tmp, "$T")}`, () => expect(allows(command)).toBe(false));
   }
@@ -94,6 +119,8 @@ describe("2. links and moves made by the same command", () => {
       `mv ${tmp}/a ${tmp}/b && rm -rf ${tmp}/b`,
       `mv ${tmp}/gen/out.ts src/out.ts && rm -rf ${tmp}/gen`,
       `mv notes.txt notes.old && rm -rf ${tmp}/x`,
+      `find ${tmp}/logs -name '*.log' -exec mv {} ${tmp}/q/ \\; && rm -rf ${tmp}/q`,
+      "find . -name '*.orig' -exec mv {} /tmp/orig/ \\;",
     ]) expect(allows(command), command).toBe(true);
   });
 });
@@ -152,6 +179,10 @@ describe("4. git spellings of the operations already refused", () => {
     "git -C . stash drop -q stash@{0}",
     "sudo git -C . clean -fd",
     "bash -c 'git -C . reset --hard'",
+    "find . -maxdepth 0 -exec git reset -q --hard \\;",
+    "find . -name .git -execdir git clean -d --force \\;",
+    "find . -maxdepth 0 -exec git -C {} stash clear \\;",
+    "find . -maxdepth 0 -exec env git -C . restore -q . \\;",
   ]) {
     test(`refused: ${command}`, () => expect(allows(command)).toBe(false));
   }
@@ -160,6 +191,7 @@ describe("4. git spellings of the operations already refused", () => {
       "git clean -n", "git clean --dry-run -d", "git reset HEAD~1", "git reset --soft HEAD~1", "git checkout main", "git checkout -- src/a.ts",
       "git checkout -b topic", "git restore --staged .", "git restore -S .", "git restore src/a.ts", "git stash", "git stash pop", "git stash list",
       "git commit -m 'reset --hard is gone'", "git log --grep='git stash drop'", "git switch -c topic",
+      "find . -maxdepth 2 -name .git -execdir git status --short \\;", "find . -name '*.ts' -exec git log -1 -- {} \\;", "find . -type f -exec grep -l git {} +", "find . -name git -type d",
     ]) expect(allows(command), command).toBe(true);
   });
 });

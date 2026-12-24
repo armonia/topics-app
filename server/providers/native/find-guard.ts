@@ -17,13 +17,17 @@ export type FindPlan = {
   extras: number[];
   embedded: boolean;
   execdir: boolean;
+  /** The git, mv and ln each `-exec` runs: the index of the command word and the end of its words. */
+  runs: { at: number; end: number }[];
 };
 
 const EXEC = new Set(["-exec", "-execdir", "-ok", "-okdir"]);
-const BEFORE_RM = new Set(["sudo", "doas", "env", "nice", "nohup", "timeout", "command", "ionice", "stdbuf"]);
+/** Commands an `-exec` runs that lose or move work without being rm. */
+const EFFECTS = new Set(["git", "mv", "ln"]);
+const BEFORE_COMMAND = new Set(["sudo", "doas", "env", "nice", "nohup", "timeout", "command", "ionice", "stdbuf"]);
 
 export function readFind(values: (string | null)[], texts: string[]): FindPlan {
-  const plan: FindPlan = { roots: [], follow: false, followAll: false, deletes: false, onlyEmpty: false, extras: [], embedded: false, execdir: false };
+  const plan: FindPlan = { roots: [], follow: false, followAll: false, deletes: false, onlyEmpty: false, extras: [], embedded: false, execdir: false, runs: [] };
   let i = 0;
   for (; i < values.length; i++) {
     const v = values[i] ?? "";
@@ -50,7 +54,10 @@ export function readFind(values: (string | null)[], texts: string[]): FindPlan {
       let end = i + 1;
       while (end < values.length && values[end] !== ";" && !(values[end] === "+" && values[end - 1] === "{}")) end++;
       let at = i + 1;
-      if (BEFORE_RM.has(basename(values[at] ?? ""))) while (at < end && basename(values[at] ?? "") !== "rm") at++;
+      if (BEFORE_COMMAND.has(basename(values[at] ?? ""))) {
+        while (at < end && basename(values[at] ?? "") !== "rm" && !EFFECTS.has(basename(values[at] ?? ""))) at++;
+      }
+      if (at < end && EFFECTS.has(basename(values[at] ?? ""))) plan.runs.push({ at, end });
       if (at < end && basename(values[at] ?? "") === "rm") {
         plan.deletes = true;
         unguarded ||= !empty;

@@ -15,7 +15,7 @@ import { parse, type Command, type Node, type Redirect, type Script, type Word, 
 import type { TurnScope } from "./permissions";
 import { readFind } from "./find-guard";
 import { gitRefusal, gitWorktreePath } from "./git-guard";
-import { movesOf } from "./moved-paths";
+import { heldByMove, movesOf } from "./moved-paths";
 import { REASON_PUSH, rewritesRemote } from "./push-guard";
 import { REASON_FORCED, REASON_ROOT, legacyRmRefusal, proveSshRm } from "./rm-guard-allow";
 import { arithmeticWord, assignsArray, evaluatedArgumentCode, evaluatesArguments, hiddenCode, literalCode, looksDestructive, nestedScripts, opaqueCommandIndex, opaqueParts, plainEscapes, sshRemoteWords, strandedSubstitution, testArithmeticWords, testWords, wordSkeleton } from "./rm-guard-opaque";
@@ -286,12 +286,37 @@ function judgeFind(args: Word[], state: ShellState, cwd: string | null): string 
   return null;
 }
 
+/** `find … -exec git|mv|ln`: judged as the command it runs, `{}` standing for anything under the starting folders. */
+function judgeFindRuns(args: Word[], state: ShellState, cwd: string | null): string | null {
+  const values = args.map((w) => literalWord(w, state));
+  const plan = readFind(values, args.map((w) => w.text));
+  for (const run of plan.runs) {
+    const name = basename(values[run.at]!);
+    const words = values.slice(run.at + 1, run.end);
+    const from = plan.execdir ? null : cwd;
+    // Where the found things land, whatever their names: the destination of a move fed by others.
+    const found = (name === "mv" || name === "ln") && words.includes("{}") ? movesOf(name, words, from, true) : [];
+    if (found.length === 0 || basename(found[0]!.dest) === "{}") {
+      const verdict = judgeEffects(name, args.slice(run.at + 1, run.end), state, from, false);
+      if (verdict) return verdict;
+      continue;
+    }
+    for (const at of plan.roots.length ? plan.roots : [null]) {
+      const glob = at !== null && values[at] === null ? globTarget(args[at]!) : null;
+      const root = at === null ? "." : values[at] ?? (glob && `${glob.dir}/.`);
+      const src = root === null ? null : absoluteTarget(root, cwd);
+      state.moves.push(...found.map((move) => ({ ...move, src })));
+    }
+  }
+  return null;
+}
+
 /** What a command leaves behind or loses without rm: git's work, moved and linked paths, new folders. */
 function judgeEffects(name: string, args: Word[], state: ShellState, cwd: string | null, fed: boolean): string | null {
   const values = args.map((w) => literalWord(w, state));
   const made = (path: string) => {
     const abs = absoluteTarget(path, cwd);
-    if (abs !== null) state.made!.push(abs);
+    if (abs !== null && !heldByMove(abs, state.moves)) state.made!.push(abs);
   };
   if (name === "git") {
     const worktree = gitWorktreePath(values);
@@ -336,7 +361,7 @@ function judgeInvocation(name: string, args: Word[], state: ShellState, cwd: str
   if (evaluatedArgumentCode(name, args)) return REASON_UNPARSED;
   if (EFFECT_COMMANDS.has(name)) return judgeEffects(name, args, state, cwd, feeder);
   if (name === "find") {
-    const found = judgeFind(args, state, cwd);
+    const found = judgeFind(args, state, cwd) ?? judgeFindRuns(args, state, cwd);
     if (found) return found;
   }
   if (!LAUNCHERS.has(name)) return null;

@@ -12,10 +12,14 @@ pub struct Plan {
     pub extras: Vec<usize>,
     pub embedded: bool,
     pub execdir: bool,
+    /// The git, mv and ln each `-exec` runs: the index of the command word and the end of its words.
+    pub runs: Vec<(usize, usize)>,
 }
 
 const EXEC: &[&str] = &["-exec", "-execdir", "-ok", "-okdir"];
-const BEFORE_RM: &[&str] = &["sudo", "doas", "env", "nice", "nohup", "timeout", "command", "ionice", "stdbuf"];
+/// Commands an `-exec` runs that lose or move work without being rm.
+const EFFECTS: &[&str] = &["git", "mv", "ln"];
+const BEFORE_COMMAND: &[&str] = &["sudo", "doas", "env", "nice", "nohup", "timeout", "command", "ionice", "stdbuf"];
 
 pub fn read(values: &[Option<String>], texts: &[&str]) -> Plan {
     let mut plan = Plan::default();
@@ -62,11 +66,15 @@ pub fn read(values: &[Option<String>], texts: &[&str]) -> Plan {
                     end += 1;
                 }
                 let is_rm = |k: usize| basename(value(k).unwrap_or("")) == "rm";
+                let is_effect = |k: usize| EFFECTS.contains(&basename(value(k).unwrap_or("")));
                 let mut at = i + 1;
-                if BEFORE_RM.contains(&basename(value(at).unwrap_or(""))) {
-                    while at < end && !is_rm(at) {
+                if BEFORE_COMMAND.contains(&basename(value(at).unwrap_or(""))) {
+                    while at < end && !is_rm(at) && !is_effect(at) {
                         at += 1;
                     }
+                }
+                if at < end && is_effect(at) {
+                    plan.runs.push((at, end));
                 }
                 if at < end && is_rm(at) {
                     plan.deletes = true;

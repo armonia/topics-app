@@ -219,16 +219,12 @@ pub fn absent_creations(tool: &str, input: &serde_json::Value, workspace: &Path,
         }
         _ => Vec::new(),
     };
-    named.into_iter().filter(|p| missing(p)).collect()
+    named.into_iter().filter(|p| crate::moved_paths::missing(p)).collect()
 }
 
 /// Second half, after a SUCCESSFUL call: the turn owns what is there now.
 pub fn record_created(created: &mut HashSet<PathBuf>, absent: Vec<PathBuf>) {
-    created.extend(absent.into_iter().filter(|p| !missing(p)));
-}
-
-fn missing(path: &Path) -> bool {
-    std::fs::symlink_metadata(path).is_err()
+    created.extend(absent.into_iter().filter(|p| !crate::moved_paths::missing(p)));
 }
 
 /// `pathsCreatedBy`: the paths a `bash` call sets out to create (`mkdir`, `git worktree add`), absolute.
