@@ -1,10 +1,8 @@
-//! `POST /api/topics/:id/auto-name` (`server/routes/autoname.ts`) and
-//! `POST /api/transcripts/import` (`server/routes/transcript-import.ts`).
+//! `POST /api/topics/:id/auto-name` (`server/routes/autoname.ts`).
 
 use std::future::Future;
-use std::path::Path;
 
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 use topics_server_chat_api::ports::TopicsPorts;
 use topics_server_chat_around::autoname::handle_auto_name;
 use topics_server_chat_around::ports::{AutoNameHost, Request, Thrown};
@@ -59,49 +57,4 @@ pub(super) fn auto_name(host: &Host, path: &str) -> (u16, Value) {
         Ok(None) => (404, json!({ "error": "Not found" })),
         Err(why) => (500, json!({ "error": why.0 })),
     }
-}
-
-pub(super) fn import_transcript(host: &Host, raw: &[u8]) -> (u16, Value) {
-    let body: Value = serde_json::from_slice(raw).unwrap_or(Value::Null);
-    let text = |k: &str| body[k].as_str().unwrap_or_default().to_string();
-    let (provider, file) = (text("provider"), text("path"));
-    let refused = |status: u16, error: String| (status, json!({ "error": error }));
-    let store: &[&str] = match provider.as_str() {
-        "claude-code" => &[".claude", "projects"],
-        "jcode" => &[".jcode", "sessions"],
-        "codex" => &[".codex", "sessions"],
-        _ => return refused(400, format!("unknown provider: {provider}")),
-    };
-    if file.is_empty() || !Path::new(&file).exists() {
-        return refused(404, "transcript not found".into());
-    }
-    let (Ok(real), Ok(root)) = (std::fs::canonicalize(&file), std::fs::canonicalize(&host.ctx.home)) else {
-        return refused(404, "transcript not found".into());
-    };
-    let root = store.iter().fold(root, |p, part| p.join(part));
-    if real == root || !real.starts_with(&root) {
-        return refused(400, "transcript is outside the provider's session store".into());
-    }
-    let content = match std::fs::read(&real) {
-        Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
-        Err(error) => return refused(500, error.to_string()),
-    };
-    let messages = match provider.as_str() {
-        "claude-code" => topics_server_mcp::transcript::parse_claude_transcript(&content),
-        "jcode" => topics_server_mcp::transcript::parse_jcode_journal(&content, None),
-        _ => {
-            host.not_wired("server-mcp::parse_codex_rollout");
-            return (501, Value::Null);
-        }
-    };
-    let key = Some(text("sessionKey")).filter(|k| !k.is_empty()).unwrap_or_else(|| {
-        let name = real.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let name = [".journal.jsonl", ".jsonl", ".json"].iter().find_map(|end| name.strip_suffix(end)).unwrap_or(&name).to_string();
-        format!("external:{provider}:{name}")
-    });
-    let rows: Vec<Map<String, Value>> = messages.iter().filter_map(|m| m.as_object().cloned()).collect();
-    let count = rows.len();
-    let target = key.clone();
-    host.thread_write(move |t| t.save_local_messages(&target, &rows));
-    (200, json!({ "sessionKey": key, "imported": count }))
 }
