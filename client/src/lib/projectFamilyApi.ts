@@ -32,7 +32,7 @@ export async function setProjectChannels(id: string, channelChats: string[]): Pr
   const res = await apiFetch(`/api/projects/${encodeURIComponent(id)}`, {
     method: 'PATCH',
     credentials: 'same-origin',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', 'X-Topics-Action-Origin': 'interface' },
     body: JSON.stringify({ channelChats }),
   });
   const body = (await res.json().catch(() => null)) as (Project & { error?: string }) | null;

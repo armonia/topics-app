@@ -130,6 +130,56 @@
     "reference": "before-1440.jpg"
   },
   {
+    "component": "client/src/components/Automations/AutomationDetail.tsx",
+    "widths": {
+      "375": "automations-375.jpg",
+      "768": "automations-768.jpg",
+      "1440": "automations-1440.jpg",
+      "3440": "automations-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Automations/AutomationFacts.tsx",
+    "widths": {
+      "375": "automations-375.jpg",
+      "768": "automations-768.jpg",
+      "1440": "automations-1440.jpg",
+      "3440": "automations-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Automations/AutomationMarks.tsx",
+    "widths": {
+      "375": "automations-375.jpg",
+      "768": "automations-768.jpg",
+      "1440": "automations-1440.jpg",
+      "3440": "automations-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Automations/AutomationsHead.tsx",
+    "widths": {
+      "375": "automations-375.jpg",
+      "768": "automations-768.jpg",
+      "1440": "automations-1440.jpg",
+      "3440": "automations-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Automations/TopicsCheckRow.tsx",
+    "widths": {
+      "375": "automations-375.jpg",
+      "768": "automations-768.jpg",
+      "1440": "automations-1440.jpg",
+      "3440": "automations-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
     "component": "client/src/components/Agents/AgentConfigPieces.tsx",
     "widths": {
       "375": "channels-375.jpg",
