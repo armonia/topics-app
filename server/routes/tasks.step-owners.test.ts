@@ -15,6 +15,7 @@ import { writeWorkflowRules } from "../services/board-workflow";
 import { cardOwners, isHeld } from "../services/step-owners";
 import { turnOf } from "../../shared/step-owners";
 import { call, freshDb, makeCtx, rawCall } from "./tasks-test-support";
+import { gitEnv } from "../../tests/setup/bun-test-preload";
 
 const PERSON = { "X-Topics-Action-Origin": "interface" };
 const AGENT = { "X-Topics-Action-Origin": "interface", Authorization: "Bearer gateway-token" };
@@ -25,7 +26,7 @@ let merges: string[]; let resumed: Array<[string, string]>; let aborted: string[
 let sweep: () => Promise<number>;
 let router: ReturnType<typeof createTasksRouter>;
 
-const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, encoding: "utf8" }).trim();
+const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, env: gitEnv(), encoding: "utf8" }).trim();
 /** A commit on the card's branch; returns its sha. */
 function commit(file: string, content: string): string {
   writeFileSync(join(repo, file), content);
