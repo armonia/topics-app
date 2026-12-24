@@ -15,6 +15,7 @@ mod message;
 mod mirror;
 mod pane;
 pub mod serve;
+mod standing;
 mod timer;
 mod wait_host;
 mod webrtc;
@@ -34,6 +35,7 @@ use topics_server_browser_api::NativePanes;
 
 pub use delegate::{uuid, Delegates, Executor, PaneState, PaneWait, OP_TIMEOUT, RETURN_TIMEOUT};
 pub use handoff::{merge_storage_state, Handoff};
+pub use standing::STANDING_EVERY;
 pub use pane::{ChromiumPane, PaneBrowser, PaneResult};
 pub use webrtc::{sidecar as webrtc_sidecar, PeerHandler, WebRtc};
 
@@ -202,6 +204,7 @@ pub struct PaneHub {
     laid: handoff::Laid,
     store: StateStore,
     browser: OnceLock<Arc<dyn PaneBrowser>>,
+    devices: OnceLock<topics_server_core::Db>,
     bridge: Option<Arc<dyn WebRtc>>,
     next: AtomicU64,
     heartbeat: AtomicBool,
@@ -217,6 +220,7 @@ impl PaneHub {
             laid: Default::default(),
             store,
             browser: OnceLock::new(),
+            devices: OnceLock::new(),
             bridge,
             next: AtomicU64::new(1),
             heartbeat: AtomicBool::new(false),
@@ -329,6 +333,7 @@ impl PaneHub {
         eprintln!("[WS][browser] Open: {} -> ctx {context}", socket.id);
         hub.run_cast(&socket, cast_rx);
         hub.run_jobs(&socket, job_rx);
+        self.watch_standing(&socket);
         let mut state = lock(&self.state);
         // Arrival order decides the viewport until somebody uses the page.
         state.arbiter.note_connect(&context, &claimant_of(&socket.viewport_socket()));

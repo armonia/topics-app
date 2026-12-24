@@ -17,7 +17,8 @@ engine; the routes of the pane are `server-browser-api`.
 - The macOS background priority of the shared Chromium.
 - Boot warm-up (`TOPICS_BROWSER_RESTORE_MAX`, 0 by default in Bun).
 - Per-message compression on the socket.
-- Closing the sockets of a revoked device: `PaneHub::close_device` has no caller.
+- Closing at once the sockets of a revoked device: `PaneHub::close_device` has no
+  caller, so each paired socket checks its device every two seconds.
 
 ## Differences from Bun
 

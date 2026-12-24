@@ -386,3 +386,29 @@ fn the_login_the_shared_session_has_wins_over_the_native_one() {
     assert_eq!(merged["origins"][0]["localStorage"], json!([{ "name": "t", "value": "1" }, { "name": "k", "value": "3" }]));
     assert_eq!(merged["origins"][0]["indexedDB"], json!([1]));
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_revoked_device_loses_its_socket_and_the_others_keep_theirs() {
+    use topics_server_core::rusqlite::Connection;
+    let path = std::env::temp_dir().join(format!("topics-standing-{}.db", uuid()));
+    let writer = Connection::open(&path).expect("a database");
+    writer
+        .execute_batch(
+            "CREATE TABLE devices (id TEXT, person_id TEXT, revoked_at INTEGER);
+             CREATE TABLE people (id TEXT, revoked_at INTEGER);
+             CREATE TABLE installation_owners (person_id TEXT);
+             INSERT INTO devices VALUES ('phone', NULL, NULL), ('tablet', NULL, NULL);",
+        )
+        .expect("the schema");
+    let (hub, _) = setup();
+    hub.watch_devices(topics_server_core::Db::new(Some(path.clone()), []));
+    let mut phone = viewer(&hub, "phone");
+    let mut tablet = viewer(&hub, "tablet");
+    pass(5_000).await;
+    assert!(phone.socket.is_open() && tablet.socket.is_open());
+    writer.execute("UPDATE devices SET revoked_at = 1 WHERE id = 'phone'", []).expect("revoked");
+    pass(2_100).await;
+    assert!(phone.take().iter().any(|f| f["code"] == 4003));
+    assert!(tablet.take().iter().all(|f| f["type"] != "closed") && tablet.socket.is_open());
+    let _ = std::fs::remove_file(path);
+}
