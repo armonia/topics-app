@@ -108,6 +108,11 @@ pub fn start(_app: &Arc<App>) {
     eprintln!("[solo] worktree cleanup not armed: its protections cannot all be answered ({NOT_ARMED})");
 }
 
+/// `installWorktreeDeps` for a land, through the ports of the lifecycle. Blocks.
+pub(super) fn install_deps(app: &Arc<App>, dir: &Path) -> wt::InstallResult {
+    wt::install_worktree_deps(&lifecycle::Lifecycle(host::Neighbours::new(app)), dir, wt::INSTALL_TIMEOUT)
+}
+
 /// A kept reason that says a turn is running, when nobody can tell, says that.
 fn honest(reason: &str) -> String {
     if reason == wt::normalize_keep_reason(IN_FLIGHT) {

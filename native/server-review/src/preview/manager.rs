@@ -174,6 +174,11 @@ impl<H: PreviewHost> PreviewManager<H> {
         signal.settled().await;
     }
 
+    /// The cards that have a live preview.
+    pub fn list_tasks(&self) -> Vec<String> {
+        lock(&self.0.live).iter().filter(|p| !is_chat_source(&p.source_id)).map(|p| p.source_id.clone()).collect()
+    }
+
     pub fn list_chats(&self) -> Vec<ChatPreview> {
         lock(&self.0.live)
             .iter()
