@@ -70,6 +70,10 @@ pub mod fake_impl {
             Ok(self.attempts().into_iter().filter(|r| r["taskId"] == task_id).collect())
         }
         fn attempt_create(&self, input: Value) -> PortResult<Value> {
+            self.note("attemptCreate", input.clone());
+            if let Some(fail) = self.take("attemptCreate").filter(|f| !f.is_null()) {
+                return Err(crate::fake::thrown(&fail));
+            }
             let data = self.other::<AttemptData>();
             let mut rows = data.rows.lock().unwrap_or_else(PoisonError::into_inner);
             let mut row = json!({ "id": format!("attempt-{}", rows.len() + 1), "state": "running" });
@@ -78,14 +82,17 @@ pub mod fake_impl {
             Ok(row)
         }
         fn attempt_bind(&self, id: &str, patch: Value) -> PortResult<()> {
+            self.note("attemptBind", json!([id, patch]));
             self.edit_attempt(id, &patch);
             Ok(())
         }
         fn attempt_finish(&self, id: &str, patch: Value) -> PortResult<()> {
+            self.note("attemptFinish", json!([id, patch]));
             self.edit_attempt(id, &patch);
             Ok(())
         }
         fn attempt_clear(&self, task_id: &str) -> PortResult<()> {
+            self.note("attemptClear", json!(task_id));
             self.other::<AttemptData>().rows.lock().unwrap_or_else(PoisonError::into_inner).retain(|r| r["taskId"] != task_id);
             Ok(())
         }
@@ -102,6 +109,9 @@ pub mod fake_impl {
             attempt["commit"].as_str().is_some_and(|c| !c.is_empty()) && attempt["filesChanged"].as_f64().unwrap_or(0.0) > 0.0
         }
         fn format_fanout_comment(&self, rows: &[Value]) -> String {
+            if !self.script("sentinel").is_null() {
+                return format!("\u{a7}fanout\u{a7}{}", Value::from(rows.to_vec()));
+            }
             format!("fan-out: {}", rows.len())
         }
     }
