@@ -89,7 +89,7 @@ describe("the conversation", () => {
       said("discord", "7", 13 * MIN, "Sistema", "riavvio"),
       "INSERT INTO threads VALUES ('7', '71', 'Prezzi', 'https://chat.example/g/71', NULL)",
     ]);
-    const c = readChannelConversation(path, "7");
+    const c = readChannelConversation(path, "7")!;
     expect(c.lines.map((l) => [l.who, l.by, l.text])).toEqual([
       ["Marta", "person", "prima del registro"],
       ["Marta", "person", "va bene?"],
@@ -102,11 +102,21 @@ describe("the conversation", () => {
     expect(c.link).toBe("https://chat.example/g/7");
   });
 
+  test("a message the log does not have is there all the same, once; one joined to the next is not said twice", () => {
+    write([
+      said("discord", "7", 10 * MIN, "Marta (12345)", "prima riga e seconda riga"),
+      turn(1, "7", 10 * MIN, { sender_name: "Marta" }, { text: "prima riga", status: "unito" }),
+      turn(2, "7", 12 * MIN, { sender_name: "Leo" }, { text: "si sente?", status: "failed" }),
+      said("discord", "7", 13 * MIN, "Ada", "eccomi"),
+    ]);
+    expect(readChannelConversation(path, "7")!.lines.map((l) => [l.who, l.text])).toEqual([["Marta", "prima riga e seconda riga"], ["Leo", "si sente?"], ["Ada", "eccomi"]]);
+  });
+
   test("a service that keeps no answers still gives what was received", () => {
     write(["DROP TABLE chat_log", "DROP TABLE threads", turn(1, "7", MIN, { sender_name: "Marta" })]);
-    const c = readChannelConversation(path, "7");
+    const c = readChannelConversation(path, "7")!;
     expect(c.lines).toHaveLength(1);
     expect(c).toMatchObject({ answersFrom: null, answering: null, link: null });
-    expect(readChannelConversation(join(dir, "none.sqlite"), "7").lines).toEqual([]);
+    expect(readChannelConversation(join(dir, "none.sqlite"), "7")).toBeNull();
   });
 });

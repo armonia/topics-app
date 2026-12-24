@@ -6,7 +6,8 @@
  * `turns` keeps every message received; `chat_log` keeps both sides, answers
  * included, for a couple of days. A service with neither gives nothing.
  */
-import { Database } from "bun:sqlite";
+import { openChannelsDb } from "./channels-db";
+import type { Database } from "bun:sqlite";
 import { existsSync } from "fs";
 import type { ChannelConversation, ChannelLine } from "../../shared/channel-column";
 
@@ -14,6 +15,8 @@ const ARRIVALS_MAX = 99;
 const LINES_MAX = 200;
 /** Two agents that hear the same channel both log a message, a moment apart. */
 const SAME_MS = 5_000;
+/** How far apart the log and the register can date the same message. */
+const LOGGED_MS = 5 * 60_000;
 /** The name the service signs its own notices with. */
 const SERVICE_NAME = "Sistema"; // allow-italian: the channel service's wire value
 
@@ -28,7 +31,7 @@ export function readChannelFacts(path: string, chats: readonly string[]): Map<st
   if (!existsSync(path)) return null;
   let db: Database | null = null;
   try {
-    db = new Database(path, { readonly: true });
+    db = openChannelsDb(path);
     const turns = columnsOf(db, "turns");
     if (!turns.has("chat") || !turns.has("created")) return null;
     const status = turns.has("status") ? "status" : "'done'";
@@ -53,7 +56,8 @@ export function readChannelFacts(path: string, chats: readonly string[]): Map<st
       });
     }
     return out;
-  } catch {
+  } catch (error) {
+    console.warn("[channel-feed] the channel service's file cannot be read:", (error as Error).message);
     return null;
   } finally {
     db?.close();
@@ -65,7 +69,7 @@ export function feedSignature(path: string): string {
   if (!existsSync(path)) return "";
   let db: Database | null = null;
   try {
-    db = new Database(path, { readonly: true });
+    db = openChannelsDb(path);
     const turns = columnsOf(db, "turns");
     if (!turns.has("id")) return "";
     const last = (db.query("SELECT max(id) AS id FROM turns").get() as { id: number | null }).id ?? 0;
@@ -96,13 +100,12 @@ function signature(who: string): { who: string; by: ChannelLine["by"] } {
   return { who: m[1]!, by: m[2]?.trim() === "bot" ? "agent" : "person" };
 }
 
-/** One channel, oldest first: both sides as far back as the answers are kept, before that what was received. */
-export function readChannelConversation(path: string, chat: string, limit = LINES_MAX): ChannelConversation {
-  const none: ChannelConversation = { lines: [], answersFrom: null, answering: null, link: null };
-  if (!existsSync(path) || !chat) return none;
+/** One channel, oldest first: both sides as far back as the answers are kept, before that what was received. Null: it cannot be read, which is not an empty channel. */
+export function readChannelConversation(path: string, chat: string, limit = LINES_MAX): ChannelConversation | null {
+  if (!existsSync(path)) return null;
   let db: Database | null = null;
   try {
-    db = new Database(path, { readonly: true });
+    db = openChannelsDb(path);
     const turns = columnsOf(db, "turns");
     const lines: ChannelLine[] = [];
     if (columnsOf(db, "chat_log").has("t")) {
@@ -117,20 +120,24 @@ export function readChannelConversation(path: string, chat: string, limit = LINE
     }
     const answersFrom = lines[0]?.t ?? null;
     const received = turns.has("chat_type") ? "AND coalesce(chat_type, '') <> 'cron'" : "";
-    const before = db.query(`SELECT id, thread, text, created, json_extract(meta, '$.sender_name') AS sender FROM turns WHERE chat = ? AND created < ? ${received} ORDER BY id DESC LIMIT ?`)
-      .all(chat, answersFrom ?? Number.MAX_SAFE_INTEGER, Math.max(0, limit - lines.length)) as { id: number; thread: string | null; text: string; created: number; sender: string | null }[];
-    const older = before.reverse().map((r): ChannelLine => ({ id: `t${r.id}`, who: r.sender ? String(r.sender) : "", by: "person", text: String(r.text).slice(0, 2000), t: Number(r.created), thread: r.thread || null }));
+    const asked = db.query(`SELECT id, thread, text, created, json_extract(meta, '$.sender_name') AS sender FROM turns WHERE chat = ? ${received} ORDER BY id DESC LIMIT ?`)
+      .all(chat, limit) as { id: number; thread: string | null; text: string; created: number; sender: string | null }[];
+    // What was received and the log does not have (a turn that failed at once) is shown all the same; a message joined
+    // to the next one is inside that one's words.
+    const logged = (r: { text: string; created: number }) => lines.some((line) => Math.abs(line.t - r.created) < LOGGED_MS && line.text.includes(String(r.text).trim().slice(0, 120)));
+    const older = asked.reverse().filter((r) => answersFrom === null || r.created < answersFrom || !logged(r)).map((r): ChannelLine => ({ id: `t${r.id}`, who: r.sender ? String(r.sender) : "", by: "person", text: String(r.text).slice(0, 2000), t: Number(r.created), thread: r.thread || null }));
     const last = turns.has("status") ? db.query("SELECT status, json_extract(meta, '$.agent') AS agent FROM turns WHERE chat = ? ORDER BY id DESC LIMIT 1").get(chat) as { status: string; agent: string | null } | null : null;
     const known = columnsOf(db, "threads").has("link") ? db.query("SELECT link FROM threads WHERE chat = ? AND link LIKE 'https://%' ORDER BY rowid DESC LIMIT 1").get(chat) as { link: string } | null : null;
     return {
-      lines: [...older, ...lines].slice(-limit),
+      lines: [...older, ...lines].sort((a, b) => a.t - b.t).slice(-limit),
       answersFrom,
       answering: last?.status === "pending" ? last.agent ?? "" : null,
       // A thread's address is its channel's with the last part changed.
       link: known ? known.link.replace(/\/[^/]+\/?$/, `/${encodeURIComponent(chat)}`) : null,
     };
-  } catch {
-    return none;
+  } catch (error) {
+    console.warn("[channel-feed] this channel cannot be read:", (error as Error).message);
+    return null;
   } finally {
     db?.close();
   }

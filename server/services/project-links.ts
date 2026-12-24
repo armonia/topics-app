@@ -6,7 +6,8 @@
  * A one-time job is a card to come, not an automation, and a card job already
  * has its board: neither is listed. Private chats stay out as well.
  */
-import { Database } from "bun:sqlite";
+import { openChannelsDb } from "./channels-db";
+import type { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import { projectIdForPath } from "../../shared/board-base";
 import { commandPaths, suggestProject, type ProjectSuggestion } from "../../shared/project-suggest";
@@ -20,7 +21,7 @@ export interface GroupChat { chat: string; title: string; service: string }
 /** The group chats the channel service answers in, by their own last title (never a thread's). No database: none. */
 export function readGroupChats(path: string): GroupChat[] {
   if (!existsSync(path)) return [];
-  const db = new Database(path, { readonly: true });
+  const db = openChannelsDb(path);
   try {
     return (db.query(
       `SELECT chat, channel, json_extract(meta, '$.chat_title') AS title FROM turns WHERE id IN (

@@ -100,13 +100,13 @@ function Reading({ channel }: { channel: Channel }) {
   const name = channel.name ? channelName(channel.name) : tr('channelRow.unnamed');
   return (
     <div data-testid="channel-pane" data-chat={chat} className="@container flex h-full min-h-0 flex-col bg-surface">
-      <header className="flex-none border-b border-app-border-subtle py-2.5">
+      <div className="flex-none border-b border-app-border-subtle py-2.5">
         <div className={`${WIDTH} flex items-center gap-2`}>
           <ChannelMark channel={channel.service} className="h-4 w-4 flex-none text-app-text-secondary" />
           <h1 className="m-0 min-w-0 truncate text-body font-semibold text-app-text"><span className="font-normal text-app-text-secondary">{getProjectLabel(channel.projectPath)} › </span>{name}</h1>
           {down && <span className={`ml-auto flex flex-none items-center gap-1 text-mini ${WARNING_TEXT}`} title={channel.why ?? tr('channelRow.downWhy')}><Unplug size={12} aria-hidden="true" />{tr('channelRow.down')}</span>}
         </div>
-      </header>
+      </div>
       <div ref={scroller} onScroll={settle} tabIndex={0} role="log" aria-label={name} className="min-h-0 flex-1 overflow-y-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/60">
         <div className={`${WIDTH} pb-6 pt-4`}>
           {failed && !talk && (
@@ -121,12 +121,12 @@ function Reading({ channel }: { channel: Channel }) {
           )}
         </div>
       </div>
-      <footer className="flex-none border-t border-app-border-subtle py-2">
+      <div className="flex-none border-t border-app-border-subtle py-2">
         <div className={`${WIDTH} flex min-h-7 items-center gap-3`}>
           <p className="m-0 min-w-0 flex-1 text-mini text-app-text-secondary">{tr('channel.readOnly')}</p>
           {talk?.link && <Button icon={ExternalLink} variant="outline" size="compact" testId="channel-open-link" className="coarse:min-h-11" onClick={() => openLink(talk.link!)}>{tr('channel.openIn', { service: channelBrand(channel.service) })}</Button>}
         </div>
-      </footer>
+      </div>
     </div>
   );
 }

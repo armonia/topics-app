@@ -66,3 +66,16 @@ test("the reading says who is answering by name", async () => {
   expect(body.answering).toBe("ADA");
   expect(body.lines.map((l: { who: string; text: string }) => [l.who, l.text])).toEqual([["Marta", "ciao"]]);
 });
+
+test("a file that cannot be read is an error, not an empty channel", async () => {
+  path = join(dir, "gone.sqlite");
+  expect((await get("conversation?chat=7")).status).toBe(503);
+});
+
+test("a message changes the next answer: the shared reading is never an old one", async () => {
+  expect((await get("column")).body.rows[0].last).toBe(5000);
+  const db = new Database(path);
+  db.run(`INSERT INTO turns VALUES (2, 'discord', '7', '', 'group', 'ancora', 'done', 9000, '{}')`);
+  db.close();
+  expect((await get("column")).body.rows[0].last).toBe(9000);
+});

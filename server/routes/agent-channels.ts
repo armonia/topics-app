@@ -10,12 +10,13 @@
  * No database there (another machine, a fresh install): an empty map, never
  * an error, and the view keeps the stored names.
  */
-import { Database } from "bun:sqlite";
+import { openChannelsDb } from "../services/channels-db";
+import type { Database } from "bun:sqlite";
 import { existsSync } from "fs";
 import { readAgentActivity, readAgentTurns, readChannelMessages, type AgentActivityRow, type AgentTurn } from "../services/agent-activity";
 import { osservatoreDaDispositivo, vedeProgetto, visibilitaDi } from "../lib/project-visibility";
 import { readAgents, registryHome } from "../agents/registry";
-import { channelIsDown, readChannelConversation, readChannelFacts, type ChannelHealth } from "../services/channel-feed";
+import { channelIsDown, feedSignature, readChannelConversation, readChannelFacts, type ChannelHealth } from "../services/channel-feed";
 import { readChannelHealth } from "../services/channel-health";
 import { readChannelPlacesById } from "../services/channel-place";
 import { channelsDbPath } from "../services/channels-db-path";
@@ -30,7 +31,7 @@ const CACHE_MS = 60_000;
 /** The channel names the bridge recorded on its turns (empty when the column or the file is missing). */
 export function readTurnChannels(path: string): string[] {
   if (!existsSync(path)) return [];
-  const db = new Database(path, { readonly: true });
+  const db = openChannelsDb(path);
   try {
     const hasChannel = (db.query("PRAGMA table_info(turns)").all() as { name: string }[]).some((c) => c.name === "channel");
     if (!hasChannel) return [];
@@ -50,7 +51,7 @@ export function readTurnChannels(path: string): string[] {
  */
 export function readChannelTitles(path: string): Record<string, string> {
   if (!existsSync(path)) return {};
-  const db = new Database(path, { readonly: true });
+  const db = openChannelsDb(path);
   try {
     const out: Record<string, string> = {};
     const titled = `json_extract(meta, '$.chat_title') <> ''`;
@@ -102,7 +103,7 @@ function openedThreads(db: Database): OpenedThread[] {
 /** The Discord threads tied to a card (by full id or 8-char prefix), newest last. */
 export function readCardThreads(path: string, cardId: string): OpenedThread[] {
   if (!existsSync(path) || !cardId) return [];
-  const db = new Database(path, { readonly: true });
+  const db = openChannelsDb(path);
   try {
     return openedThreads(db).filter((t) => !!t.card && (cardId.startsWith(t.card) || t.card.startsWith(cardId)));
   } catch {
@@ -122,6 +123,14 @@ export function createAgentChannelsRouter(ctx: ChannelsContext, path: () => stri
   let cache: { at: number; titles: Record<string, string> } | null = null;
   let activityCache: { at: number; rows: AgentActivityRow[]; turns: AgentTurn[] } | null = null;
   let placesCache: { at: number; places: ReturnType<typeof readChannelPlacesById> } | null = null;
+  // Every window asks at the same moment, when a channel moves: one reading answers them all.
+  let factsCache: { key: string; facts: ReturnType<typeof readChannelFacts> } | null = null;
+  const factsNow = (chats: string[]) => {
+    const signature = feedSignature(path());
+    const key = `${path()}|${signature}|${chats.join()}`;
+    if (!signature || factsCache?.key !== key) factsCache = { key, facts: readChannelFacts(path(), chats) };
+    return factsCache.facts;
+  };
   const titlesNow = () => (cache && Date.now() - cache.at <= CACHE_MS ? cache : (cache = { at: Date.now(), titles: readChannelTitles(path()) })).titles;
   const placesNow = () => (placesCache && Date.now() - placesCache.at <= CACHE_MS ? placesCache : (placesCache = { at: Date.now(), places: readChannelPlacesById(path()) })).places;
   /** The linked channels, each marked with whether the asker may see its project. */
@@ -135,7 +144,7 @@ export function createAgentChannelsRouter(ctx: ChannelsContext, path: () => stri
     if (pathname === "/api/agent-channels/column" && method === "GET") {
       const mine = linked(_req).filter((link) => link.seen);
       if (mine.length === 0) return ctx.json({ rows: [] } satisfies ChannelColumn);
-      const facts = readChannelFacts(path(), mine.map((link) => link.chat));
+      const facts = factsNow(mine.map((link) => link.chat));
       const health = await sources.health();
       const titles = titlesNow();
       const rows = mine.map(({ projectPath, chat }): ChannelColumnRow => {
@@ -156,6 +165,7 @@ export function createAgentChannelsRouter(ctx: ChannelsContext, path: () => stri
       const links = linked(_req).filter((link) => link.chat === chat);
       if (links.length > 0 && !links.some((link) => link.seen)) return ctx.json({ error: "unknown channel" }, 404);
       const talk = readChannelConversation(path(), chat);
+      if (!talk) return ctx.json({ error: "the channel service's data cannot be read" }, 503);
       const places = placesNow();
       return ctx.json({
         ...talk,
