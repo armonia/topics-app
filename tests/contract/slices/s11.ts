@@ -137,9 +137,12 @@ export function cases(target: Target, repo: string): Case[] {
     });
   const seed = (name: string, topicName: string, role: string, content: string, order: number, extra: object = {}): Case =>
     at(`seed ${name}`, "POST", "/api/test/seed-message", () => ({ id: `contract-${name}`, sessionKey: id(`${topicName}Key`), role, content, sortOrder: order, timestamp: WHEN, ...extra }));
-  /** A leg of a question nobody answers: it also gives a turn in flight the time to end. */
+  /**
+   * A leg of a question nobody answers: it also gives a turn in flight the time to end. The model is served by
+   * this process, so nothing here may block on the turn: the time is wide, for a machine under load.
+   */
   const wait = (name: string): Case =>
-    at(`a pause, ${name}`, "POST", `/api/sessions/${encodeURIComponent("contract-pause")}/permission`, { toolName: "ContractPause", toolUseId: `pause-${name}`, legMs: 1500 });
+    at(`a pause, ${name}`, "POST", `/api/sessions/${encodeURIComponent("contract-pause")}/permission`, { toolName: "ContractPause", toolUseId: `pause-${name}`, legMs: 4000 });
   const chat = (topicName: string, text: string, extra: object = {}) => () => ({ sessionKey: id(`${topicName}Key`), messages: [{ role: "user", content: text }], ...extra });
 
   return [
