@@ -154,7 +154,6 @@ export function TopicsMenuItems({
         icon={Eye}
         label={tr('app.viewGroup')}
         testId="topics-menu-view"
-        minWidth={260}
         defaultOpen={openLevel === 'view'}
         tail={
           <span data-testid="topics-menu-view-tail" className="flex-shrink-0 text-mini text-app-text-tertiary">
@@ -197,7 +196,6 @@ export function TopicsMenuItems({
           icon={LayoutTemplate}
           label={tr('app.panelsGroup')}
           testId="topics-menu-panels"
-          minWidth={230}
         >
           {/* The same per-window action the palette and the tab-bar context
               menu expose (the shared `topics:reset-split-layout` bus): every
@@ -250,7 +248,6 @@ export function TopicsMenuItems({
         icon={History}
         label={tr('palette.history')}
         testId="topics-menu-history"
-        minWidth={260}
       >
         {historyRows.length === 0 ? (
           <div className="px-3 py-2 text-mini text-app-text-secondary">{tr('palette.noHistory')}</div>

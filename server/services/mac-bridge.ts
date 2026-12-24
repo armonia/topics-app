@@ -30,6 +30,8 @@ import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, normalize, relative, resolve, sep } from "node:path";
+import { isPrivateIpv4, isPrivateIpv6 } from "../browser-framing";
+import { ipv4ToInt } from "../lib/ipv6";
 
 export interface BridgeConfig {
   enabled: boolean;
@@ -326,13 +328,11 @@ export type ActionResult =
  * of the Topics server (`tunnel.ts`), and the LAN is not the cloud's business.
  */
 export function isPrivateHost(host: string): boolean {
-  const h = host.replace(/^\[|\]$/g, "").toLowerCase();
+  const h = host.replace(/^\[|\]$/g, "").replace(/\.$/, "").toLowerCase();
   if (h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".internal")) return true;
-  if (h === "::1" || h === "::" || h.startsWith("fe80:") || h.startsWith("fc") || h.startsWith("fd")) return true;
-  const m = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(h);
-  if (!m) return false;
-  const [a, b] = [Number(m[1]), Number(m[2])];
-  return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127);
+  // Only a literal is judged by range: a name that starts with "fd" or "fc" is not a unique-local address.
+  if (h.includes(":")) return isPrivateIpv6(h);
+  return ipv4ToInt(h) !== null && isPrivateIpv4(h);
 }
 
 /**

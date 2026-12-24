@@ -108,6 +108,7 @@ describe("la cartella non registrata, su git vero", () => {
       branchStatus: (wt) => branchStatusFromRepo(repo, wt.branchName),
       commitResidue: async (wt) => (await commitWorktreeResidue(wt.absPath)).ok,
       freeCheckout: async (id) => { removeFolder(trees.get(id)!); trees.delete(id); return true; },
+      ownIgnored: async () => null,
       reap: async (id) => {
         const wt = trees.get(id)!;
         removeFolder(wt);

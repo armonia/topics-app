@@ -101,8 +101,14 @@ replacement for the nightly, which stays the full measurement: a spec that
 measures a surface without naming it is still invisible to the selection.
 
 Config: [`../../playwright.config.ts`](../../playwright.config.ts) —
-`baseURL` `http://localhost:13334`, `video: "on"`, sequential
+`baseURL` `http://localhost:13334`, sequential
 (`fullyParallel: false`) to avoid races on the shared DB.
+
+A WebKit clip: `E2E_VIDEO=1 npx playwright test <spec> --project=webkit`. On a Mac
+nothing records without that variable, and nothing at all while the screen is
+locked or off ([`helpers/recording.ts`](./helpers/recording.ts)): film it on the
+Linux node or in CI (`clip-consegna.yml`). In a spec, ask for video through
+`videoAt`, `videoIfAllowed` or `recordVideoIfAllowed`, never by hand.
 
 ### La porta non è sempre 13334
 

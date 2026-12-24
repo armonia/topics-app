@@ -4327,7 +4327,8 @@ lo chiude. Le frecce su e giù, Home ed End SHALL muovere il fuoco nel livello;
 freccia destra, Invio e Spazio su una riga di livello SHALL aprirlo e portarci il
 fuoco; freccia sinistra SHALL chiuderlo e rendere il fuoco alla sua riga; Esc
 SHALL chiudere un livello per pressione, e il foglio quando non ne resta nessuno.
-Sotto i 768 px un livello SHALL aprirsi come foglio dal basso.
+Dove di lato non c'è posto, e sotto i 768 px, un livello SHALL aprirsi dentro il
+foglio con «‹ Titolo» in cima (`MENU-02`).
 
 Un clic su zoom o dispositivo della pagina NON SHALL chiudere il livello: sono
 comandi che si premono due volte di seguito. Un clic su una voce d'azione SHALL
@@ -4720,7 +4721,8 @@ i contatori per stato della tab Board del progetto. Il nome ha la precedenza: se
 i contatori non ci stanno tutti, il tastino SHALL mostrare il glifo e il più
 urgente (aspetta te, poi in lavorazione, poi in attesa) e aprire una tendina con
 il dettaglio di tutti e «Apri Board»; se ci stanno, un clic apre la kanban
-filtrata su quel progetto. Un numero non SHALL mai essere tagliato, i comandi
+filtrata su quel progetto. La tendina SHALL stare dentro la colonna della barra
+laterale: una voce lunga va a capo. Un numero non SHALL mai essere tagliato, i comandi
 della riga non SHALL mai coprire il tastino, e al tocco la sua area di 44 px non
 SHALL prendere spazio al nome. Automazioni,
 Agenti e Board SHALL stare su UNA riga di bersagli uguali, alti e larghi almeno

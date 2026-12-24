@@ -324,10 +324,9 @@ test.describe("il menu utente apre i livelli di lato", () => {
     await expect(level.getByText("stai qui")).toHaveCount(1);
   });
 
-  test("il livello della versione non segue una colonna larga, e il numero non ha un tooltip né un secondo evidenziato", async ({ page }) => {
-    // The column at its widest drag: the host panel follows it, and every
-    // level of names follows the host. The version level holds fixed
-    // `label · value` rows, so it stops at 300 instead of stretching them apart.
+  test("il menu e il livello della versione non seguono una colonna larga, e il numero non ha un tooltip né un secondo evidenziato", async ({ page }) => {
+    // The column at its widest drag: the menu keeps the width of its role, and
+    // its levels keep the menu's (MENU-01).
     await page.addInitScript(() => {
       const raw = localStorage.getItem("app-settings");
       const settings: Record<string, unknown> = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
@@ -338,7 +337,9 @@ test.describe("il menu utente apre i livelli di lato", () => {
     await goToApp(page);
     const menu = await openProfileMenu(page);
     const host = await box(menu);
-    expect(host.right - host.left, "the column did not widen, so this proves nothing").toBeGreaterThan(300);
+    const card = await box(page.getByTestId("identity-me-profile"));
+    expect(card.right - card.left, "the column did not widen, so this proves nothing").toBeGreaterThan(340);
+    expect(host.right - host.left).toBe(320);
 
     // The number carried a tooltip repeating what the level says one click away.
     const anchor = menu.locator("[data-version-anchor]");
@@ -355,9 +356,7 @@ test.describe("il menu utente apre i livelli di lato", () => {
     // trigger: one row, one highlight.
     await expect.soft(anchor).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     const own = await box(level);
-    const width = own.right - own.left;
-    expect(width, `the version level is ${width}px`).toBeLessThanOrEqual(300);
-    expect(width, `the version level is ${width}px`).toBeGreaterThanOrEqual(260);
+    expect(own.right - own.left).toBe(320);
   });
 
   test("nessuna riga Impostazioni né Provider, Strumenti, Calendario: il menu tiene chi sei e com'è l'app", async ({ page }) => {

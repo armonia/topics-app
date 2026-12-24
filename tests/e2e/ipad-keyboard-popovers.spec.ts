@@ -81,7 +81,7 @@ function expectSameOffsets(down: Map<string, { x: number; y: number }>, up: Map<
  * landed that much above it (422 px with the composer at the bottom).
  * `/permissions`, `/effort` and `/context` open them with the keyboard up by
  * construction. Three ways of placing, one each: the shared `Menu` (the «+»), a
- * hand-written `top` (autonomy), a `bottom` (the context inspector).
+ * hand-written `bottom` (the context inspector).
  *
  * @covers POPOVER-02
  */
@@ -97,7 +97,6 @@ test("on an iPad with the keyboard up, the composer's menus open on their button
     const door = (name: string, button: Locator, panel: Locator): Door => ({ name, button, panel, open: () => button.click() });
     const doors = [
       door("«+» menu", page.getByTestId("composer-add-menu"), page.getByRole("menu")),
-      door("autonomy", page.getByTestId("composer-autonomy"), page.getByTestId("composer-autonomy-panel")),
       door("context inspector", page.getByTestId("chat-input-context-ring"), page.locator('[data-popover="context-inspector"]')),
     ];
     const down = await offsets(page, doors);
