@@ -1,4 +1,4 @@
-//! `native/server-chat` in the server without Bun. Not wired yet.
+//! `native/server-chat` in the server without Bun.
 
 use std::sync::Arc;
 
@@ -7,7 +7,13 @@ use topics_server_core::Ctx;
 
 use crate::App;
 
-pub fn install(_app: &Arc<App>) {}
+mod state;
+
+pub(crate) use state::{announce_turn, set_turn, TurnEnds};
+
+pub fn install(app: &Arc<App>) {
+    state::install(app);
+}
 
 pub fn router(_app: &Arc<App>) -> Router<Ctx> {
     Router::new()
