@@ -2,18 +2,21 @@
  * RENAMING IN PLACE: the name of an object becomes a field where it is written,
  * with the whole name selected. Enter saves, Escape puts the old name back, and
  * leaving the field saves, because clicking elsewhere is how most people finish.
+ * So does a field taken away while it is open (its chat gave way to another):
+ * left pending, the rename would open again on return and eat the next message.
  *
  * It takes the box of the text it replaces, so nothing around it moves. The
  * host is a row that opens, drags and answers keys: none of the gestures made in
  * the field reach it.
  */
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 const stop = (e: React.SyntheticEvent) => e.stopPropagation();
+const tidy = (name: string) => name.replace(/\s+/g, ' ').trim();
 
 export function RenameField({ value, onSave, onDone, onDraft, ariaLabel, className = '' }: {
   value: string;
-  /** Called with a name that is not empty and not the old one. */
+  /** Called with a name the person typed: not empty, and not the one the field opened with. */
   onSave: (name: string) => unknown;
   /** The field is over, saved or not. `byKey`: ended from the keyboard, so the
    *  focus is still here to be handed back. */
@@ -24,8 +27,11 @@ export function RenameField({ value, onSave, onDone, onDraft, ariaLabel, classNa
   className?: string;
 }) {
   const [draft, setDraft] = useState(value);
+  // The AI may rename the chat meanwhile: an untouched field must not put the
+  // old name back, signed by the person.
+  const [opened] = useState(value);
   const field = useRef<HTMLInputElement>(null);
-  // Unmounting a focused field blurs it: the end must count once.
+  // Several gestures end it, and the field goes away after each: it counts once.
   const over = useRef(false);
 
   // In the layout phase: the menu that asked for the rename gives the focus back
@@ -42,12 +48,17 @@ export function RenameField({ value, onSave, onDone, onDraft, ariaLabel, classNa
   const finish = (save: boolean, byKey: boolean) => {
     if (over.current) return;
     over.current = true;
-    const name = draft.replace(/\s+/g, ' ').trim();
+    const name = tidy(draft);
     const row = byKey ? field.current?.parentElement?.closest<HTMLElement>('[tabindex]') : null;
-    if (save && name && name !== value) onSave(name);
+    if (save && name && name !== tidy(opened)) onSave(name);
     onDone(byKey);
     row?.focus({ preventScroll: true });
   };
+
+  // React hears no blur from a field it removes, so the removal ends it here.
+  const latest = useRef(finish);
+  useLayoutEffect(() => { latest.current = finish; });
+  useEffect(() => () => latest.current(true, false), []);
 
   return (
     <input

@@ -7,7 +7,7 @@
 import { test, expect, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { createTopic, deleteTopic, fetchTopic, resetPaneStore, seedProjectInnerChats, seedProjectInnerPanes, seedProjectPane } from "./helpers/api-fixtures";
+import { archiveTopic, createTopic, deleteTopic, fetchTopic, patchTopic, resetPaneStore, seedProjectInnerChats, seedProjectInnerPanes, seedProjectPane } from "./helpers/api-fixtures";
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
 import { openTabSheet, revealInTabSheet } from "./helpers/tab-sheet";
 import { projectRow } from "./helpers/project-row";
@@ -314,6 +314,87 @@ test.describe("the window's title", () => {
     } finally {
       await ctx.close();
     }
+  });
+
+  test("LAYOUT-TITLE-03d: changing chat from the keyboard saves a half-typed name and closes the field, in the title and in the column", async ({ page, request }) => {
+    test.info().annotations.push({ type: "spec", description: "LAYOUT-TITLE-03" });
+    const id = await chat(request, "Preventivi da rivedere");
+    const next = await chat(request, "Ordini di gennaio");
+    await resetPaneStore(request, [id, next]);
+    await page.goto(`/topic/${id}?windowChrome=mac`);
+    await expect(titleLabel(page)).toHaveText("Preventivi da rivedere", { timeout: 20_000 });
+    const field = page.getByTestId("rename-field");
+    const composer = page.getByTestId("chat-message-input").locator("visible=true").first();
+
+    await titleTab(page).dblclick();
+    await expect(field).toBeFocused();
+    await field.fill("Preventivi del magaz");
+    await page.keyboard.press("Control+Tab");
+    await expect(titleLabel(page)).toHaveText("Ordini di gennaio");
+    await expect.poll(async () => (await fetchTopic(request, id))?.name).toBe("Preventivi del magaz");
+    await page.keyboard.press("Control+Tab");
+    await expect(titleLabel(page)).toHaveText("Preventivi del magaz");
+    await expect(field, "the field does not open again by itself").toHaveCount(0);
+    await expect(composer, "what is typed next is a message").toBeFocused();
+
+    // The row of the column stays on screen while the chat changes.
+    const row = page.locator("[data-sidebar]").getByRole("treeitem", { name: /Preventivi del magaz/ }).or(page.locator(`[data-sidebar] [data-topic-id="${id}"]`)).first();
+    await row.click({ button: "right" });
+    await page.getByRole("menuitem", { name: /Rinomina/ }).click();
+    await expect(field).toBeFocused();
+    await field.fill("Preventivi del magazzino");
+    await page.keyboard.press("Control+Tab");
+    await expect(titleLabel(page)).toHaveText("Ordini di gennaio");
+    await expect(field).toHaveCount(0);
+    await expect.poll(async () => (await fetchTopic(request, id))?.name).toBe("Preventivi del magazzino");
+    await expect(composer).toBeFocused();
+  });
+
+  test("LAYOUT-TITLE-03e: an untouched field never takes back the name the AI gave meanwhile", async ({ page, request }) => {
+    test.info().annotations.push({ type: "spec", description: "LAYOUT-TITLE-03" });
+    test.info().annotations.push({ type: "spec", description: "CHAT-NAME-01" });
+    const id = await chat(request, "New Chat");
+    const next = await chat(request, "Ordini di gennaio");
+    await resetPaneStore(request, [id, next]);
+    await page.goto(`/topic/${id}?windowChrome=mac`);
+    await expect(titleLabel(page)).toHaveText("New Chat", { timeout: 20_000 });
+    const field = page.getByTestId("rename-field");
+    const column = page.locator("[data-sidebar]");
+    const saves: string[] = [];
+    page.on("request", (sent) => {
+      if (sent.method() === "PATCH" && sent.url().includes(`/api/topics/${id}`) && sent.postData()?.includes('"name"')) saves.push(sent.postData()!);
+    });
+    for (const [name, leave] of [
+      ["Rimborsi di dicembre", () => page.getByTestId("chat-message-input").locator("visible=true").first().click()],
+      ["Rimborsi dei clienti", () => page.keyboard.press("Control+Tab")],
+    ] as const) {
+      await titleTab(page).dblclick();
+      await expect(field).toBeFocused();
+      await patchTopic(request, id, { name, nameSource: "auto" });
+      await expect(column.getByText(name, { exact: true }).first()).toBeVisible();
+      await leave();
+      await expect(field).toHaveCount(0);
+      // A save leaves with the gesture, before the field is gone.
+      expect(saves, "the page saved a name nobody typed").toEqual([]);
+      expect(await fetchTopic(request, id)).toMatchObject({ name, nameSource: "auto" });
+    }
+  });
+
+  test("LAYOUT-TITLE-03f: a chat archived elsewhere while its name is being typed keeps the name and stays archived", async ({ page, request }) => {
+    test.info().annotations.push({ type: "spec", description: "LAYOUT-TITLE-03" });
+    const id = await chat(request, "Volantino della fiera");
+    const next = await chat(request, "Ordini di febbraio");
+    await resetPaneStore(request, [next, id]);
+    await page.goto(`/topic/${next}?windowChrome=mac`);
+    await expect(titleLabel(page)).toHaveText("Ordini di febbraio", { timeout: 20_000 });
+    await page.locator("[data-sidebar]").getByText("Volantino della fiera", { exact: true }).first().click({ button: "right" });
+    await page.getByRole("menuitem", { name: /Rinomina/ }).click();
+    const field = page.getByTestId("rename-field");
+    await expect(field).toBeFocused();
+    await field.fill("Volantino di marzo");
+    await archiveTopic(request, id);
+    await expect(field).toHaveCount(0, { timeout: 10_000 });
+    await expect.poll(() => fetchTopic(request, id)).toMatchObject({ name: "Volantino di marzo", archived: true });
   });
 
   test("LAYOUT-TITLE-03b: Rename in the title's sheet opens the same field", async ({ page, request }) => {

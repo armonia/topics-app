@@ -24,6 +24,7 @@ import { isDesktop, isTauri } from '../lib/shell';
 import { reloadAllWindows } from '../lib/shell/app';
 import { hasOpenModalSurface } from '../lib/modalSurface';
 import { openUserMenu } from '../lib/openUserMenu';
+import { leaveRenameField } from '../state/inlineRename';
 import type { Topic } from '../types';
 import { undo as undoUndo, redo as undoRedo, isTextInputFocused, isRawKeySurfaceFocused } from '../contexts/UndoContext';
 import { cancelLatestPendingClose } from '../contexts/PendingActionContext';
@@ -606,6 +607,7 @@ export function useKeyboardShortcuts(args: UseKeyboardShortcutsArgs): void {
           const dir = e.shiftKey ? -1 : 1; // ⇧ → previous, else next
           const base = idx < 0 ? 0 : idx;
           const nextId = panels[(base + dir + panels.length) % panels.length];
+          leaveRenameField();
           setFocusedPanelId(nextId);
         }
         return;
@@ -623,6 +625,7 @@ export function useKeyboardShortcuts(args: UseKeyboardShortcutsArgs): void {
         // so the inner project's Cmd+N never races with the global mapping.
         e.stopImmediatePropagation();
         const target = flat[idx];
+        leaveRenameField();
         setFocusedPanelId(target.panelId);
         if (target.innerPaneId) {
           // Hop into the project window's inner pane. ProjectWindow listens

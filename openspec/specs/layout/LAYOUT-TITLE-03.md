@@ -8,8 +8,18 @@ file e una vista non hanno un nome da dare: lì il doppio clic non fa altro. Il
 campo SHALL crescere col testo fino ai comandi a destra, senza spostare ciò che
 gli sta accanto. Il campo del messaggio NON SHALL prendersi il fuoco mentre un nome si scrive.
 
+Un campo che sparisce mentre è aperto (cambio chat, la chat che si chiude o si
+archivia) SHALL salvare ciò che è scritto e chiudere la rinomina, e cambiare chat
+da tastiera SHALL chiuderla anche nella colonna. Un nome vuoto o non toccato NON
+SHALL salvarsi, neanche se intanto la AI ha cambiato quello della chat.
+
 #### Scenario: rinominare dal titolo
 - **WHEN** faccio doppio clic sul titolo di una chat, scrivo un nome e premo Invio
 - **THEN** il titolo e la riga della colonna portano il nome nuovo
 - **WHEN** rifaccio doppio clic, scrivo e premo Esc
 - **THEN** il nome resta quello di prima
+
+#### Scenario: cambio chat a metà nome
+- **GIVEN** la rinomina aperta e un nome scritto a metà
+- **WHEN** premo ⌃Tab
+- **THEN** la chat di prima prende quel nome, e tornando il campo è chiuso e il fuoco è nel messaggio

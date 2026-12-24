@@ -31,17 +31,25 @@ const RULES =
 /** Whether the talk has gone on enough to be read from both ends. */
 export const isLongTalk = (messages: readonly Said[]): boolean => messages.filter((m) => m.role === "user").length >= SECOND_LOOK_AT;
 
+/** The two signs the name is asked between. An error comes back as text too, and
+ *  «service error HTTP 500» is as short and clean as a name. */
+const [OPEN, CLOSE] = ["<chat-name>", "</chat-name>"];
+
 /** `current` set = the second look: the answer SAME keeps the name. */
 export function chatNamePrompt(messages: readonly Said[], current?: string): string {
   const ask = current
-    ? `This chat is called «${current}». If that still says what the work is about, reply only SAME. If the talk has moved to a different subject, reply only with a new name.`
-    : "Give this chat a name. Reply only with the name.";
+    ? `This chat is called «${current}». If that still says what the work is about, reply only ${OPEN}SAME${CLOSE}. If the talk has moved to a different subject, reply only with a new name, written as ${OPEN}...${CLOSE}.`
+    : `Give this chat a name. Reply only with the name, written as ${OPEN}...${CLOSE}.`;
   return `${ask}\n${RULES}\n\nDo not answer the messages below, they are only what the chat is about.\n<chat>\n${talk(messages, isLongTalk(messages))}\n</chat>`;
 }
 
-/** The model's answer as a name, or null when it is not one (an error, a sentence, a list). */
+/** The name between the two signs, or null when there is none (an error, a sentence, a list). */
 export function readChatName(raw: string): string | null {
-  const plain = (raw ?? "").replace(/\p{Extended_Pictographic}|\u200d|\ufe0f/gu, "");
+  // The last pair: whoever thinks aloud gets to the name at the end.
+  const said = (raw ?? "").split(OPEN).at(-1)!;
+  const end = said.indexOf(CLOSE);
+  if (end < 0 || !raw.includes(OPEN)) return null;
+  const plain = said.slice(0, end).replace(/\p{Extended_Pictographic}|\u200d|\ufe0f/gu, "");
   const name = ripulisci(plain)?.replace(/\s+/g, " ").replace(/[.,;:]+$/, "").trim();
   if (!name || /^same$/i.test(name)) return null;
   return name.length <= 60 && name.split(" ").length <= 9 ? name : null;

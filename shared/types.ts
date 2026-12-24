@@ -1325,7 +1325,7 @@ export interface Topic {
   name: string;
   /** 'auto' = the machine wrote the name and may better it (`shared/chat-name.ts`). Absent = the person's. */
   nameSource?: "auto" | "user";
-  /** How many times the AI settled an automatic name. */
+  /** Where the AI stands with an automatic name (`nextNameRounds` in `shared/chat-name.ts`). */
   nameRounds?: number;
   slug: string;
   parentId: string | null;
