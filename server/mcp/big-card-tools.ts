@@ -52,11 +52,11 @@ export async function callBigCard(
   const title = typeof toolArgs.title === "string" ? toolArgs.title.trim() : "";
   if (toolArgs.branches === undefined && !toolArgs.new_title) {
     const path = title ? `${base}?title=${encodeURIComponent(title)}` : base;
-    const { bigCards } = await httpJson<{ bigCards: BigCardView[] }>(args, "GET", path, undefined, fetchImpl);
+    const bigCards = (await httpJson<{ bigCards: BigCardView[] }>(args, "GET", path, undefined, fetchImpl))?.bigCards ?? [];
     return bigCards.length ? bigCards.map(lines).join("\n\n") : "No big card found on this board.";
   }
   if (!title) throw new Error("big_card: 'title' (string) is required to create or edit");
   const body = { title, newTitle: toolArgs.new_title, branches: toolArgs.branches };
-  const { bigCard } = await httpJson<{ bigCard: BigCardView | null }>(args, "PUT", base, body, fetchImpl);
+  const bigCard = (await httpJson<{ bigCard: BigCardView | null }>(args, "PUT", base, body, fetchImpl))?.bigCard;
   return bigCard ? lines(bigCard) : `Big card «${title}» has no branches left.`;
 }
