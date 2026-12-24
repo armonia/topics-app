@@ -215,6 +215,16 @@ async fn a_delta_goes_to_who_holds_the_topic_and_a_topic_opened_late_is_caught_u
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_frame_to_a_person_skips_guests_and_a_person_gets_their_own_announce() {
+    let (hub, _) = hub();
+    let mut guest = Peer::guest(&hub).await;
+    guest.drain().await;
+    assert_eq!(hub.send_to_person(&json!({ "type": "notice:test", "id": "1" }), |_| true), 0);
+    hub.broadcast_to_all_with(json!({ "type": "attention:updated", "n": 1 }), |_| Some(json!({ "type": "attention:updated", "n": 2 })));
+    assert!(guest.drain().await.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_guest_hears_only_the_granted_and_a_revoked_device_is_closed() {
     let (hub, world) = hub();
     lock(&world.grants).push(("task".into(), "mine".into()));

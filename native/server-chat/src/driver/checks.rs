@@ -81,6 +81,9 @@ impl FreeModeHost for Fake {
     fn permission_mode_asks(&self, level: &str) -> bool {
         self.args["asks"][level].as_bool().unwrap_or(false)
     }
+    fn has_permission_policies(&self) -> bool {
+        false
+    }
     fn topic_by_session_key(&self, _key: &str) -> Option<Value> {
         self.args["topic"].is_object().then(|| self.args["topic"].clone())
     }
@@ -115,6 +118,9 @@ impl SessionControlHost for Fake {
     }
     fn count_topics(&self) -> i64 {
         self.args["topics"].as_array().map_or(0, |a| a.len() as i64)
+    }
+    fn child_policy_pin(&self, _parent_policy: Option<&str>, _parent_project: Option<&str>, _child_project: Option<&str>) -> Option<&'static str> {
+        None
     }
     fn live_topics(&self) -> Vec<Value> {
         self.args["topics"].as_array().map(|a| a.iter().filter(|t| t["archived"] != true).cloned().collect()).unwrap_or_default()
