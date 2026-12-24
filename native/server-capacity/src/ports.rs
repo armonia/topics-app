@@ -262,6 +262,126 @@ pub trait DispatchDefaultsStore {
 
 // --- overflow ---
 
+/// What a machine reports it has (`server/services/machine-capabilities.ts`, slice `nodes`).
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct MachineCapabilities {
+    /// `macos`, `linux`, `windows`, or nothing.
+    pub os: Option<String>,
+    pub tools: Vec<String>,
+    pub secrets: Vec<String>,
+}
+
+/// The capability grammar of slice `nodes`.
+pub trait NodeCapabilities {
+    /// `missingCapabilities`.
+    fn missing(&self, capabilities: Option<&MachineCapabilities>, requires: &[String]) -> Vec<String>;
+    /// `osOfPlatform`.
+    fn os_of_platform(&self, platform: Option<&str>) -> Option<String>;
+}
+
+/// `server/services/mac-bridge.ts`, which no slice of `ownership.json` lists.
+pub trait CitedAttachments {
+    /// `citedCardAttachments`.
+    fn cited_card_attachments(&self, text: &str) -> Option<String>;
+}
+
+/// `{ provider?, model? }` as `taskModelSelection` splits a stored value.
+#[derive(Debug, Clone, Default, PartialEq, serde::Deserialize)]
+#[serde(default)]
+pub struct ModelSelection {
+    pub provider: Option<String>,
+    pub model: Option<String>,
+}
+
+/// `shared/task-coding-models.ts`, slice `tasks`.
+pub trait TaskModels {
+    /// `taskModelSelection`.
+    fn selection(&self, value: Option<&str>) -> ModelSelection;
+    /// `CLAUDE_CODING_PROVIDERS.includes`.
+    fn is_claude_provider(&self, provider: &str) -> bool;
+}
+
+/// The scopes a dispatched topic asks about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RouteScope {
+    Task,
+    TaskSession,
+}
+
+/// `TopicsRoute`, without the reason of a direct one: nobody here reads it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TopicsRoute {
+    Topics,
+    Direct,
+    Pending,
+}
+
+/// The errors of the model rules (`TaskProviderPendingError` and the refusals).
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct TaskModelError {
+    pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
+}
+
+/// `topicsRoute(stored, target, snapshot, scope, modelValue, taskCreatedAt)`.
+#[derive(Debug, Clone, Copy)]
+pub struct RouteQuestion<'a> {
+    pub stored: Option<bool>,
+    pub provider: Option<&'a str>,
+    pub model: Option<&'a str>,
+    pub scope: RouteScope,
+    pub model_value: Option<&'a str>,
+    pub task_created_at: Option<&'a str>,
+}
+
+/// Who runs a dispatched topic: `shared/task-coding-models.ts` and
+/// `automaticTaskProvider` of `task-auto-model.ts`, slice `tasks`.
+pub trait TopicRoutes: TaskModels {
+    /// `ProvidersSnapshot`: handed through, never read here.
+    type Snapshot: ?Sized;
+    /// `effectiveTopicsRouting`.
+    fn effective_routing(&self, stored: Option<bool>, value: Option<&str>, scope: RouteScope, created_at: Option<&str>) -> bool;
+    /// `topicsRoute`.
+    fn route(&self, question: RouteQuestion<'_>, snapshot: Option<&Self::Snapshot>) -> TopicsRoute;
+    /// `taskProviderForModel`.
+    fn provider_for_model(&self, value: Option<&str>, snapshot: Option<&Self::Snapshot>, routing: bool) -> Result<String, TaskModelError>;
+    /// `automaticTaskProvider`.
+    fn automatic_provider(&self, provider: &str, model: Option<&str>, snapshot: Option<&Self::Snapshot>) -> Result<String, TaskModelError>;
+    /// `new TaskProviderPendingError(provider)`.
+    fn pending(&self, provider: &str) -> TaskModelError;
+}
+
+/// The words of a card row (`shared/board-base.ts`, slice `tasks`).
+pub trait CardWords {
+    /// `isAgentWorking`.
+    fn is_agent_working(&self, dispatch_state: Option<&str>) -> bool;
+    /// `readTaskWeight` on the text of the column.
+    fn weight(&self, raw: Option<&str>) -> Option<String>;
+}
+
+/// What a board may be pointed at, of one row of `machines`.
+#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BoardMachine {
+    pub id: String,
+    pub name: String,
+    pub base_url: Option<String>,
+}
+
+/// The machine store and the bounded spawn, both of slice `nodes`. `Err` is what Bun throws.
+pub trait BoardMachines {
+    /// `machines.get`.
+    fn get(&self, id: &str) -> Result<Option<BoardMachine>, String>;
+    /// `machines.upsertLocal().id`: it writes this machine's row.
+    fn upsert_local(&self) -> Result<String, String>;
+    /// `spawnBounded(argv, { stderr: "ignore", timeoutMs: SPAWN_TIMEOUT.query })`: exit code and standard output.
+    fn query(&self, argv: &[&str]) -> impl std::future::Future<Output = Result<(i32, Vec<u8>), String>> + Send;
+}
+
 // --- queues ---
 
 /// The clock, the machine and the process table the heavy-slot broker reads.
