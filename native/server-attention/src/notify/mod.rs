@@ -1,18 +1,21 @@
-//! See the facade in `crate::api`.
+//! Notices and web push: the notification log door, the push devices, the
+//! sender, the words of an epoch, and the two services around a land. The public
+//! names are in `crate::api`, the needs in `crate::ports`.
 
-use serde_json::Value;
+pub mod actions;
+pub mod delivery;
+pub mod devices;
+pub mod land;
+pub mod log;
+pub mod service;
+pub mod settings;
+mod text;
+pub mod transport;
+pub mod triggers;
+pub mod webpush;
 
-pub(crate) fn record_notification_row(_db: &topics_server_core::rusqlite::Connection, _input: &crate::api::NotificationRecordInput, _now_ms: i64, _archived: &dyn Fn(&str) -> bool) -> Option<Value> {
-    todo!()
-}
-pub(crate) async fn send_push_to_all(_push: &dyn crate::ports::PushPorts, _payload: crate::api::OutgoingPushPayload) -> Result<crate::api::DeliverySummary, String> {
-    todo!()
-}
-pub(crate) fn vapid_public_key(_path: &std::path::Path) -> Result<String, String> {
-    todo!()
-}
+mod driver;
+#[cfg(test)]
+mod tests;
 
-/// Parity driver: one operation of this area, on JSON input.
-pub fn drive(op: &str, _input: &Value) -> Result<Value, String> {
-    Err(format!("unknown operation {op}"))
-}
+pub use driver::drive;
