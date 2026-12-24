@@ -1,0 +1,102 @@
+[
+  {
+    "component": "client/src/components/Agents/AgentConfigPieces.tsx",
+    "widths": {
+      "375": "agent-chat-375.jpg",
+      "768": "agent-chat-768.jpg",
+      "1440": "agent-chat-1440.jpg",
+      "3440": "agent-chat-3440.jpg"
+    },
+    "reference": "agent-chat-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/TaskFiles.tsx",
+    "widths": {
+      "375": "diff-note-375.jpg",
+      "768": "diff-note-768.jpg",
+      "1440": "diff-note-1440.jpg",
+      "3440": "diff-note-3440.jpg"
+    },
+    "reference": "diff-note-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/TaskMetadata.tsx",
+    "widths": {
+      "375": "card-description-375.jpg",
+      "768": "card-description-768.jpg",
+      "1440": "card-description-1440.jpg",
+      "3440": "card-description-3440.jpg"
+    },
+    "reference": "card-description-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/UnifiedDiff.tsx",
+    "widths": {
+      "375": "diff-note-375.jpg",
+      "768": "diff-note-768.jpg",
+      "1440": "diff-note-1440.jpg",
+      "3440": "diff-note-3440.jpg"
+    },
+    "reference": "diff-note-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Browser/NewTabPage.tsx",
+    "widths": {
+      "375": "new-tab-375.jpg",
+      "768": "new-tab-768.jpg",
+      "1440": "new-tab-1440.jpg",
+      "3440": "new-tab-3440.jpg"
+    },
+    "reference": "new-tab-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Editor/EditorTabs.tsx",
+    "widths": {
+      "375": "editor-375.jpg",
+      "768": "editor-768.jpg",
+      "1440": "editor-1440.jpg",
+      "3440": "editor-3440.jpg"
+    },
+    "reference": "editor-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Modals/NewTopicModal.tsx",
+    "widths": {
+      "375": "new-topic-375.jpg",
+      "768": "new-topic-768.jpg",
+      "1440": "new-topic-1440.jpg",
+      "3440": "new-topic-3440.jpg"
+    },
+    "reference": "new-topic-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Modals/TopicSettingsModal.tsx",
+    "widths": {
+      "375": "chat-settings-375.jpg",
+      "768": "chat-settings-768.jpg",
+      "1440": "chat-settings-1440.jpg",
+      "3440": "chat-settings-3440.jpg"
+    },
+    "reference": "chat-settings-before-3440.jpg"
+  },
+  {
+    "component": "client/src/components/Share/GuestCard.tsx",
+    "widths": {
+      "375": "guest-card-375.jpg",
+      "768": "guest-card-768.jpg",
+      "1440": "guest-card-1440.jpg",
+      "3440": "guest-card-3440.jpg"
+    },
+    "reference": "guest-card-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/InlineTextArea.tsx",
+    "widths": {
+      "375": "card-description-375.jpg",
+      "768": "card-description-768.jpg",
+      "1440": "card-description-1440.jpg",
+      "3440": "card-description-3440.jpg"
+    },
+    "reference": "card-description-before-1440.jpg"
+  }
+]

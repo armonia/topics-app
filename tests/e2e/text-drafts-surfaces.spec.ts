@@ -67,10 +67,11 @@ async function shoot(page: Page, name: string, field: Locator, reopen: () => Pro
     await page.setViewportSize(size);
     await expect(async () => {
       if (!(await stays(field))) await reopen();
-      // Only when it is out of sight: scrolling to a wide editor would also move it sideways.
+      // Only when it is out of sight, a dialog that scrolls inside included: scrolling to a wide editor would also move it sideways.
       await field.evaluate((el) => {
-        const { top, bottom } = el.getBoundingClientRect();
-        if (top < 0 || bottom > window.innerHeight) el.scrollIntoView({ block: "center" });
+        const { left, top, width, height } = el.getBoundingClientRect();
+        const hit = document.elementFromPoint(left + width / 2, top + height / 2);
+        if (!hit || !el.contains(hit)) el.scrollIntoView({ block: "center" });
       }, undefined, { timeout: 2_000 });
       await expect(field, `${name} at ${size.width}px`).toBeVisible({ timeout: 2_000 });
     }).toPass({ timeout: 40_000 });
@@ -319,7 +320,7 @@ test("the instructions of an agent's chat", async ({ page, request }) => {
     hasSystem: true, system: "Answer in one line.", routed: false, twoAgents: false, followedBy: ["main"],
   };
   const agent = {
-    id: "main", name: "Alpha", job: "", workspace: "/tmp/alpha", persona: { "IDENTITY.md": "# Alpha", "SOUL.md": "" },
+    id: "main", name: "Alpha", job: "", workspace: "/srv/alpha", persona: { "IDENTITY.md": "# Alpha", "SOUL.md": "" },
     accounts: [{ channel: "discord", account: "default", token: "store" }], chats: [chat], jobs: [], model: { engine: null, perChannel: {} },
   };
   await page.route("**/api/agent-config", (r) => r.fulfill(json({ health: { ok: true, text: "ok" }, issues: [], routes: [], agents: [agent] })));
