@@ -36,6 +36,7 @@ export const SETTINGS_HOMES: Record<keyof AppSettings, readonly SettingSurface[]
   keepLiveSites: ['user-menu/system/performance'],
   rustPtyBridgeEnabled: ['user-menu/system/performance'],
   rustFrontEnabled: ['user-menu/system/performance'],
+  rustGateEnabled: ['user-menu/system/performance'],
   sidebarWidth: ['sidebar-column'],
   sidebarCollapsed: ['sidebar-column'],
   sidebarWidthExpanded: ['sidebar-column'],

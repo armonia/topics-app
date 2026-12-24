@@ -2,7 +2,7 @@
  * @covers RUSTSRV-02
  */
 import { expect, test } from "bun:test";
-import { adoptFrontCaller, answerFrontPing, closeChannel, openChannel, peerAddress, publicUrl } from "./front-channel";
+import { adoptFrontCaller, answerFrontGate, answerFrontPing, closeChannel, frontVerdict, openChannel, peerAddress, publicUrl } from "./front-channel";
 import { isViaTunnel } from "./tunnel";
 
 const loopback = { requestIP: () => ({ address: "127.0.0.1" }) };
@@ -36,4 +36,26 @@ test("with no channel open nothing is believed, not even an empty secret", () =>
   const req = from(claim(""));
   adoptFrontCaller(req);
   expect(peerAddress(loopback, req)).toBe("127.0.0.1");
+});
+
+test("the front's own questions are answered, the requests it forwards are not", () => {
+  const secret = openChannel();
+  const info = () => ({ enabled: true, db: "db", stateFile: "state", authOff: false, allowedOrigins: "" });
+  const gate = (url: string, headers: Record<string, string>) => answerFrontGate(new Request(url, { headers }), info);
+  expect(answerFrontPing(from({ "x-topics-front": secret }))).not.toBeNull();
+  expect(gate("http://topics.local/__front/gate", { "x-topics-front": secret })).not.toBeNull();
+  // Forwarded: the front stamps the secret and the caller on everything it passes on.
+  expect(answerFrontPing(from(claim(secret)))).toBeNull();
+  expect(gate("http://topics.local/__front/gate", claim(secret))).toBeNull();
+  expect(gate("http://topics.local/api/topics?x=/__front/gate", { "x-topics-front": secret })).toBeNull();
+});
+
+test("a verdict is believed with the secret only", () => {
+  const verdict = JSON.stringify({ method: "GET", path: "/api/topics", db: "db", identity: null, refusal: null, touch: null, markNode: null });
+  const secret = openChannel();
+  for (const [presented, believed] of [[secret, true], ["guess", false]] as const) {
+    const req = from({ ...claim(presented), "x-topics-front-gate": verdict });
+    adoptFrontCaller(req);
+    expect(frontVerdict(req) !== null).toBe(believed);
+  }
 });
