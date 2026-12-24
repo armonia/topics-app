@@ -14,10 +14,14 @@ const EARLY = [SHOW_PANE_EVENT, GO_TO_PANE_EVENT, 'topics:space-window-closed', 
 /** The chunk did not come: without it the tabs of a closed window stay away. */
 const RETRY_MS = 2_000;
 
-export function useWindowTabs(args: WindowTabsArgs) {
-  const { isDetached, ready } = args;
+export function useWindowTabs(args: Omit<WindowTabsArgs, 'hadTabs'> & { shown: number }) {
+  const { isDetached, ready, shown } = args;
   const tr = useT();
-  const latest = useRefMirror({ ...args, tr });
+  // Seen from the first render: the last tab may leave before the chunk is here,
+  // and its window would stay open, empty.
+  const hadTabs = useRef(false);
+  useEffect(() => { if (shown) hadTabs.current = true; }, [shown]);
+  const latest = useRefMirror({ ...args, tr, hadTabs });
   const [tabs, setTabs] = useState<WindowTabs | null>(null);
   const waiting = useRef<((now: WindowTabs) => void)[]>([]);
 

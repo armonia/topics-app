@@ -2874,6 +2874,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
   const { goElsewhere } = useWindowTabs({
     isDetached,
     ready: !topicsLoading && storeHydrated,
+    shown: visiblePanels.length,
     topicsRef,
     opensAsProjectPane,
     handleTopicClick,

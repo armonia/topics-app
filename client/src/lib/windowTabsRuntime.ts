@@ -44,6 +44,8 @@ export interface WindowTabsArgs {
   releaseFocusIntents: () => void;
   setFocusedPanelId: (paneId: string) => void;
   workspaceProjectsRef: { current: Iterable<string> };
+  /** Did this window show a tab before this chunk came? */
+  hadTabs: { current: boolean };
 }
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
@@ -376,7 +378,7 @@ export function startWindowTabs(latest: { current: WindowTabsArgs & { tr: Transl
   // A torn-off window with no tab left has nothing to show: it closes, and the
   // close tells the main window, which drops the empty group.
   if (isWindowSpace(own)) {
-    let hadTabs = false;
+    let hadTabs = latest.current.hadTabs.current;
     const count = () => {
       if (membersOf(own!).length > 0) { hadTabs = true; return; }
       if (!hadTabs) return;
