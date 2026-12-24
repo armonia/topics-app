@@ -5,6 +5,7 @@
 
 pub mod api;
 pub mod bridge;
+pub mod engine;
 pub mod ports;
 pub mod provider;
 pub mod session;
