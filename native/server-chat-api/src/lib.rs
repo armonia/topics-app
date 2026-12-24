@@ -11,3 +11,5 @@ pub mod session_status;
 pub mod intake;
 
 pub mod topics;
+
+pub mod stream;

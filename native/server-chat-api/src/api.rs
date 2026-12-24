@@ -24,3 +24,5 @@ pub use crate::topics::ui_state::{
     restore_topic_in_ui_state, retract_topic_tombstone_from_ui_state_value, unpin_project_from_ui_state,
 };
 pub use crate::topics::update::parent_id_of;
+
+pub use crate::stream::{ChatStream, ProviderEvent, ToolDone, TurnInput, Windows};
