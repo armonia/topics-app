@@ -268,3 +268,29 @@ async fn the_collectors_notes_and_the_branch_stamp_reach_the_card() {
     let branch: String = db.query_row("SELECT delivery_branch FROM tasks WHERE id = 't1'", [], |r| r.get(0)).unwrap();
     assert_eq!(branch, "topics/work");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_idle_days_of_a_card_follow_the_newest_trace_of_work() {
+    let scratch = Scratch::new("idle");
+    let app = app(&scratch);
+    sql(
+        &app,
+        "PRAGMA foreign_keys = OFF;
+         INSERT INTO topics (id, name, slug, session_key, created_at, updated_at) VALUES ('c1','a','a','s1','x','x');
+         INSERT INTO tasks (id, project_id, text, created_at, updated_at, assigned_topic_id) VALUES ('t1','p','x','x','x','c1'), ('t2','p','x','x','x',NULL);
+         INSERT INTO task_comments (id, task_id, author, content, kind, created_at) VALUES ('m1','t1','user','old','comment','2020-01-01T00:00:00.000Z'), ('m2','t1','system','new','service','2099-01-01T00:00:00.000Z'), ('m3','t2','dispatcher','x','status','2020-01-01T00:00:00.000Z');",
+    );
+    let collector = collector::Collector(host::Neighbours::new(&app));
+    // The bookkeeping of the server is not work.
+    assert!(collector.idle_days("t1").unwrap() > 1000.0);
+    // No trace at all, or no card: unknown.
+    assert_eq!(collector.idle_days("t2"), None);
+    assert_eq!(collector.idle_days("gone"), None);
+    // A transcript written now is the newest sign of life, wherever it was filed.
+    let folder = app.ctx.home.join(".claude/projects/-somewhere");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("abc-1.jsonl"), "{}").unwrap();
+    sql(&app, "PRAGMA foreign_keys = OFF; INSERT INTO claude_code_sessions (session_key, claude_session_id, created_at, updated_at) VALUES ('s1','abc-1','x','x');");
+    assert!(collector.idle_days("t1").unwrap() < 0.01);
+    assert!(collector.previews().is_empty());
+}
