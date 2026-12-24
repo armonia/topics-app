@@ -5,17 +5,19 @@ use std::path::Path;
 
 use topics_server_files::paths;
 
+use crate::server::data_dir::node_join;
+use crate::services::app_settings::js_trim;
+
 /// `home` is the user's home folder.
 pub fn canonical_project_path(raw: &str, home: &str) -> String {
-    // `String.prototype.trim` also strips the byte order mark.
-    let raw = raw.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
+    let raw = js_trim(raw);
     if raw.is_empty() {
         return String::new();
     }
     let expanded = if raw == "~" {
         home.to_string()
     } else if let Some(rest) = raw.strip_prefix("~/") {
-        paths::text(&paths::join(Path::new(home), rest))
+        node_join(&[home, rest])
     } else {
         raw.to_string()
     };
