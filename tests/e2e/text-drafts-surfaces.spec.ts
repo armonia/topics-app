@@ -194,9 +194,11 @@ test.describe("Drafts of a card and of a worktree", () => {
     const field = page.getByRole("dialog").getByPlaceholder("What do you want the agent to do first?");
     const openDialog = async () => {
       const add = page.getByTestId(`worktree-new-topic-${worktrees[0]}`);
-      if (!(await add.waitFor({ state: "attached", timeout: 5_000 }).then(() => true, () => false))) {
-        await page.locator('[data-testid^="project-toggle-"]').first().click();
-      }
+      // The project may still be loading: a single click on its toggle can fold it shut.
+      await expect(async () => {
+        if (!(await add.count())) await page.locator('[data-testid^="project-toggle-"]').first().click();
+        await expect(add).toBeAttached({ timeout: 3_000 });
+      }).toPass({ timeout: 30_000 });
       await add.locator("xpath=ancestor::*[@data-worktree-header]").hover();
       await add.click();
       await expect(page.getByRole("dialog")).toBeVisible();
