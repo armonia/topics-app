@@ -537,8 +537,9 @@ pub trait Provider: Send + Sync {
     /// Returns once the children it owns have exited.
     async fn stop(&self) {}
 
-    /// Sends one turn and streams it to `handler`; returns when the provider
-    /// has taken it, and the events follow.
+    /// Sends one turn and streams it to `handler`. When it returns depends on
+    /// the provider, as in Bun: the OpenAI ones return once the stream has
+    /// ended. A caller that must not block spawns it and reads the events.
     async fn send_chat(&self, session_key: &str, message: &str, handler: Handler, options: SendOptions) -> Result<SendOutcome, ProviderError>;
 
     async fn complete(&self, messages: Vec<ChatMessage>, options: CompletionOptions) -> Result<CompletionResult, ProviderError>;
