@@ -55,6 +55,7 @@
  */
 import { NOT_STEERED_ROW } from "./steered-row";
 import { automation, holdUntilResumed, projectIdOfTopic, turnGate } from "../services/turn-gate";
+import { turnSlots } from "../services/turn-slots";
 import type { ContentBlock } from "../types";
 import { cancelled } from "../providers/stop-reason";
 import { readTurnEnd, type RecordedTurnEnd } from "../providers/turn-end-registry";
@@ -1038,6 +1039,9 @@ function holdForPause(ctx: CtxRipresa, router: RouterChat, ceilings: ResumeCeili
   } catch { return false; }
 }
 
+/** Chats whose resume is waiting for a place under the machine ceiling. */
+const queuedResumes = new Set<string>();
+
 /**
  * I TURNI CHE ABBIAMO UCCISO NOI, RIPRESI DA NOI.
  *
@@ -1076,6 +1080,8 @@ export async function riprendiTurniInterrotti(
     const righe = lastRecentMessages(ctx.db, ora).filter((f) => !only || f.sk === only);
     const bootedAtMs = ctx.bootedAtMs ?? ora - process.uptime() * 1000;
     for (const found of righe) {
+      // Already in line from an earlier sweep: that one resends it.
+      if (queuedResumes.has(found.sk)) continue;
       const assessed = await assessLastRow(ctx, found, ora);
       if (!assessed) { ctx.abandonCut?.(found.sk); continue; }
       const { r, blocks, topic, lastUser, chain, continuation, continuationByError, row } = assessed;
@@ -1226,7 +1232,28 @@ export async function riprendiTurniInterrotti(
   // is as long as the slowest one instead of their sum.
   await Promise.all(candidati.map((c) => resumeOne(c)));
 
+  /** After a wait in line: nothing was written or closed in the chat meanwhile. */
+  function stillOwed(c: (typeof candidati)[number]): boolean {
+    const last = ctx.db.query(
+      `SELECT id FROM messages WHERE session_key = ? AND ${NOT_STEERED_ROW} ORDER BY rowid DESC LIMIT 1`,
+    ).get(c.sessionKey) as { id: string } | null;
+    const topic = ctx.getTopicBySessionKey(c.sessionKey);
+    return last?.id === c.idTurno && !!topic && !topic.archived && !holdForPause(ctx, router, ceilings, c.sessionKey, topic.id);
+  }
+
   async function resumeOne(c: (typeof candidati)[number]): Promise<void> {
+    // THE MACHINE CEILING, before the trace: a resume still in line spends no
+    // attempt, so a restart while it waits resumes it again.
+    if (turnSlots().wouldWait(c.sessionKey)) {
+      // The boot hold goes first: whoever writes in this chat meanwhile starts at once.
+      ctx.resendStarted?.(c.sessionKey);
+      queuedResumes.add(c.sessionKey);
+      try { await turnSlots().admit(c.sessionKey, "boot-resume"); }
+      finally { queuedResumes.delete(c.sessionKey); }
+      if (!stillOwed(c)) return;
+    } else {
+      await turnSlots().admit(c.sessionKey, "boot-resume");
+    }
     // LA TRACCIA PRIMA DEL LAVORO. Se il rimando fallisce a metà — o il server
     // muore di nuovo mentre lo fa — la traccia c'è comunque, e il boot dopo non
     // lo riprende una seconda volta. Al contrario si costruirebbe un ciclo che

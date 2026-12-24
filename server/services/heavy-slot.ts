@@ -25,12 +25,15 @@
  * stopped renewing; both at the wall-clock cap. A waiter that stopped polling is
  * dropped from the line, so a killed harness cannot hold the queue.
  */
+import { machineCores } from "../lib/machine-cores";
 
 export interface HeavyPressure {
   /** Gigabytes really available, or null when not measured (never blocks). */
   availableMemGB: number | null;
   /** Machine-wide busy percentage, or null when not measured (never blocks). */
   cpuPct: number | null;
+  /** One-minute load per core; counts like `cpuPct` (1.0 = 100%). Absent or null never blocks. */
+  loadPerCore?: number | null;
 }
 
 export interface HeavySlotConfig {
@@ -54,8 +57,13 @@ export interface HeavySlotConfig {
   waiterTtlMs: number;
 }
 
+/** A heavy command is multi-threaded (tsc, cargo, test shards): one place every two cores. */
+export function heavySlotsFor(cores: number): number {
+  return Math.max(2, Math.floor(cores / 2));
+}
+
 export const HEAVY_SLOT_DEFAULTS: HeavySlotConfig = {
-  maxSlots: 50,
+  maxSlots: heavySlotsFor(machineCores()),
   memFloorGB: 6,
   criticalMemGB: 1.5,
   checkCostGB: 4,
@@ -88,6 +96,10 @@ export function admits(held: number, p: HeavyPressure, cfg: HeavySlotConfig, war
   // our own leases) can already have the machine over it.
   if (p.cpuPct != null && p.cpuPct > cfg.cpuCeilingPct) {
     return { ok: false, reason: `cpu busy (${Math.round(p.cpuPct)}%)` };
+  }
+  // A CPU at 80% with sixty processes queued on it is not room.
+  if (p.loadPerCore != null && p.loadPerCore * 100 > cfg.cpuCeilingPct) {
+    return { ok: false, reason: `load high (${p.loadPerCore.toFixed(1)} per core)` };
   }
   if (held === 0) return { ok: true, reason: "idle" };
   if (p.availableMemGB != null && p.availableMemGB < cfg.memFloorGB) {

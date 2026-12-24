@@ -3,7 +3,7 @@
  * @covers KANBAN-114
  */
 import { describe, expect, test } from "bun:test";
-import { createHeavySlotBroker, type HeavyPressure } from "./heavy-slot";
+import { createHeavySlotBroker, heavySlotsFor, type HeavyPressure } from "./heavy-slot";
 import { acquireHeavySlot, resolveHeavyBase } from "../../scripts/heavy-slot-client";
 
 function rig(pressure: HeavyPressure = { availableMemGB: 20, cpuPct: 10 }, maxSlots = 2) {
@@ -174,5 +174,20 @@ describe("heavy slot client", () => {
     const lease = await acquireHeavySlot({ base, label: "x", pid: 1, maxWaitMs: 30_000, fetchFn, now: () => t });
     expect(lease).toBeNull();
     expect(calls.at(-1)).toBe("release");
+  });
+});
+
+describe("heavy slot and the processes in line", () => {
+  test("load per core counts like the CPU percentage", () => {
+    const { broker, state } = rig({ availableMemGB: 20, cpuPct: 40, loadPerCore: 7.5 }, 6);
+    const first = broker.request({ label: "tsc" });
+    expect(first.state).toBe("waiting");
+    state.pressure = { availableMemGB: 20, cpuPct: 40, loadPerCore: 0.5 };
+    expect(broker.request({ label: "tsc", id: first.id }).state).toBe("granted");
+  });
+
+  test("the places come from the cores", () => {
+    expect(heavySlotsFor(12)).toBe(6);
+    expect(heavySlotsFor(2)).toBe(2);
   });
 });
