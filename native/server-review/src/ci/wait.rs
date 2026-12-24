@@ -10,7 +10,7 @@ use topics_server_core::js::now_ms;
 
 use super::evidence::{latest_ci_run, read_ci_evidence, row_kind, run_attempt, run_red_elsewhere, visual_runs, CiEvidence, JobsOfRun, RowKind, VISUAL_WORKFLOW};
 use super::fail_log::red_log_rows;
-use super::fault::{report_step_fault, CiStep};
+use super::fault::{report_step_fault, CiStep, OnFault};
 use super::github::{GithubJob, GithubPort, GithubRun, PullRequestRef, Pushed};
 use super::js;
 use super::port::CI_BASE_BRANCH;
@@ -59,7 +59,6 @@ pub struct CiWaitLinks {
 }
 
 type OnWait = Arc<dyn Fn(CiWaitLinks) + Send + Sync>;
-type OnFault = Arc<dyn Fn(CiStep, &str) + Send + Sync>;
 
 #[derive(Clone)]
 pub struct AwaitCi {
@@ -100,7 +99,7 @@ pub struct CiInput {
     pub checks: Vec<ReviewCheck>,
     /// The branch the checkout was planted on, used only when it has none itself.
     pub branch: Option<String>,
-    pub on_fault: Option<OnFault>,
+    pub on_fault: Option<Arc<OnFault>>,
 }
 
 struct Page {

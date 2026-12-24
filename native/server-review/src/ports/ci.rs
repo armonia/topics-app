@@ -277,9 +277,9 @@ pub struct BounceVerdict {
     pub exhausted: bool,
 }
 
-/// `red-bounce.ts`, `review-checks.ts`, `same-red-redelivery.ts`, `auto-land.ts`,
-/// `scheduled-review-sense.ts` and `stale-checks-note.ts`: how a red and a thread
-/// are read, and the words written about them.
+/// `red-bounce.ts`, `review-checks.ts`, `same-red-redelivery.ts`, `auto-land.ts`
+/// and `stale-checks-note.ts`: how a red and a thread are read, and the words
+/// written about them.
 #[async_trait]
 pub trait Rounds: Send + Sync {
     fn max_auto_bounces(&self) -> i64;
@@ -311,11 +311,23 @@ pub trait Rounds: Send + Sync {
     fn scheduled_review_cmd(&self, commit: &str) -> String;
     /// `createStaleChecksNoter`: one note per pair of commits.
     async fn note_stale_checks(&self, task_id: &str, checks_commit: Option<&str>, delivery_commit: &str);
-    /// The note about a commit wrongly said to be on main, when the last words of
-    /// the delivery say so (`deliveryClaimWords`, `claimedMainShas`,
-    /// `falseMainClaims`, `landIsDeniedInWords`, `commitsSinceMain`,
-    /// `mainClaimReviewNote`). `None`: nothing to say, or git could not tell.
-    async fn false_main_claim(&self, repo: &str, commit: &str, comments: &[Value]) -> Option<String>;
+}
+
+/// `scheduled-review-sense.ts`: what the last words of a delivery claim about main.
+#[async_trait]
+pub trait Claims: Send + Sync {
+    /// `deliveryClaimWords`.
+    fn words(&self, comments: &[Value]) -> String;
+    /// `claimedMainShas`.
+    fn claimed_shas(&self, words: &str) -> Vec<String>;
+    /// `landIsDeniedInWords`.
+    fn denies_the_land(&self, words: &str) -> bool;
+    /// `falseMainClaims`; `None`: git could not tell.
+    async fn false_claims(&self, repo: &str, words: &str) -> Option<Vec<String>>;
+    /// `commitsSinceMain`: `(commits, files)`; `None`: git could not tell.
+    async fn since_main(&self, repo: &str, commit: &str) -> Option<(i64, i64)>;
+    /// `mainClaimReviewNote`.
+    fn note(&self, claims: &[String], commits: i64, files: i64) -> String;
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -333,7 +345,7 @@ pub trait LandingPath: Send + Sync {
     fn stall_minutes(&self) -> i64;
     /// Best-effort by contract.
     async fn record(&self, task_id: &str, event: &str);
-    /// `queued`: `(project, card)` still in the CI queue.
+    /// `queued`: the `(project, card)` pairs the CI queue still holds.
     async fn stalled(&self, now_ms: i64, queued: &[(String, String)]) -> Got<Vec<StalledCard>>;
 }
 
@@ -369,7 +381,8 @@ pub struct Culprits {
     pub why: HashMap<String, String>,
 }
 
-/// What the queue asks of whoever makes it (`IntegrationQueueDeps`).
+/// What the queue asks of whoever makes it (`IntegrationQueueDeps`, without
+/// `log`: the queue writes its own lines in the server log).
 #[async_trait]
 pub trait QueueHooks: Send + Sync {
     /// The batch is already on main: no split, no merge-queue shortcut.
