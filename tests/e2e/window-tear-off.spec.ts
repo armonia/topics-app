@@ -176,11 +176,11 @@ test("a restart reopens the window without the focus, and forgets a group that i
   await dragRow(main, CHAT, { kind: "outside", x: 1200, y: 300 });
   const { page: torn, spaceId } = await openAsked(context, main);
   await expect(tabOf(torn, chatId)).toBeAttached({ timeout: 15_000 });
-  await torn.close();
-  await main.close();
 
   const frame = { x: 10, y: 20, w: 900, h: 700 };
   const again = await openWindow(context, "main", { [spaceId]: frame, "space:window-gone": frame });
+  await torn.close();
+  await main.close();
   await goToApp(again);
   await expect.poll(() => calls(again, "window_detach_space"), { timeout: 15_000 })
     .toEqual([{ space: spaceId, x: 10, y: 20, width: 900, height: 700, focus: false }]);
@@ -203,9 +203,9 @@ test("a group whose window did not come back returns to the main window", async 
   await dragRow(main, CHAT, { kind: "outside", x: 1200, y: 300 });
   const { page: torn } = await openAsked(context, main);
   await expect(tabOf(torn, chatId)).toBeAttached({ timeout: 15_000 });
+  const again = await openWindow(context, "main");
   await torn.close();
   await main.close();
-  const again = await openWindow(context, "main");
   await goToApp(again);
   await expect(tabOf(again, chatId)).toBeAttached({ timeout: 30_000 });
 });

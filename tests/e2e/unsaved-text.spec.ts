@@ -251,9 +251,9 @@ test("the window goes the moment after the last key, and the app quits: the text
   await expect(editorOf(torn)).toContainText("Prima riga", { timeout: 15_000 });
   await type(torn, "ultima riga prima di uscire");
   // Quit: no window is told anything.
+  const again = await openWindow(context, "main");
   await torn.close();
   await main.close();
-  const again = await openWindow(context, "main");
   await goToApp(again);
   const back = await openWindow(context, "space-1");
   await back.goto(`/?space=${encodeURIComponent(spaceId)}`);
