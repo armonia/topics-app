@@ -23,6 +23,7 @@ import { SparkLoader } from '../Layout/StreamingIndicator';
 import { jobRowTitle, openJobRow } from '../Sidebar/jobRowWords';
 import { healthSentence } from '../System/healthSentence';
 import { healthTarget, openHealthTarget, openSystemPlace } from '../System/systemNav';
+import { ActionNotices } from './ActionNotices';
 import { ActivityList } from './ActivityList';
 import { ChannelMark } from './ChannelMark';
 import { useAgentsHealth } from './useAgentsHealth';
@@ -105,7 +106,7 @@ export function NowView({ page }: { page: AgentsPageData }) {
   const fix = (item: AutomationItem) => item.hub?.votable && (
     hub.fixing.has(item.hub.key)
       ? <span className="text-mini text-primary">{tr('auto.fix.already')}</span>
-      : <Button variant="outline" size="compact" className="coarse:min-h-11" testId="now-fix" onClick={hub.hubDown ? false : () => { void hub.fix(item.hub!.key); }}>{tr('auto.fix.go')}</Button>
+      : <Button variant="outline" size="compact" className="coarse:min-h-11" testId="now-fix" onClick={hub.hubDown ? false : () => { void hub.fixFromRow(item.hub!.key); }}>{tr('auto.fix.go')}</Button>
   );
   const retry = (item: AutomationItem) => actions.blocked(item) === null && (
     <Button variant="ghost" size="compact" className="coarse:min-h-11" testId="now-retry" onClick={() => actions.run(item)}>{tr('auto.cmd.retry')}</Button>
@@ -114,6 +115,7 @@ export function NowView({ page }: { page: AgentsPageData }) {
   return (
     <div data-testid="agents-now">
       <h1 className="m-0 text-headline font-semibold text-app-text">{tr('agents.now')}</h1>
+      <ActionNotices page={page} />
       <div className="mt-4 grid grid-cols-2 items-start gap-x-6 gap-y-6 @max-3xl:grid-cols-1">
         <Box title={tr('ag.now.waits')} count={asked.length + waits.length} testId="now-waits" empty={tr('ag.now.waitsNone')}>
           {asked.map((row) => <Line key={row.key} icon={<Hand size={15} className={WARNING_TEXT} />} title={jobRowTitle(tr, row)} detail={row.question} onOpen={row.target ? () => openJobRow(row) : row.automationKey ? () => openAutomation(row.automationKey!) : undefined} />)}

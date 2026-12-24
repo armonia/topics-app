@@ -221,6 +221,80 @@ test("117 automations: what needs a look stays out, the rest folds, the search f
   await expect(list.getByTestId("automation-row")).toHaveCount(117);
 });
 
+test("on an agent's page a row's switch that fails says why", async ({ page }) => {
+  await fakeChannels(page);
+  const at = new Date().toISOString();
+  const job = {
+    id: "scout-round", name: "Giro di Scout", projectId: null, schedule: { kind: "cron", expr: "0 9 * * *", tz: "UTC" }, action: { kind: "agent", prompt: "controlla", agentId: "scout" },
+    deliver: null, policy: {}, enabled: false, shadow: false, nextRunAt: null, createdBy: "user", createdAt: at, updatedAt: at, waitsForSwitchOn: false, lastRun: null, day: [],
+  };
+  const json = (status: number, body: unknown) => ({ status, contentType: "application/json", body: JSON.stringify(body) });
+  await page.route((url) => url.pathname === "/api/scheduled-jobs", (r) => r.fulfill(json(200, { jobs: [job], startsPaused: false })));
+  await page.route((url) => url.pathname === "/api/scheduled-jobs/scout-round", (r) => r.fulfill(json(500, { error: "non si accende" })));
+  await goToApp(page);
+  await openAgentsPlace(page, "now");
+  await openAgentPage(page, "Scout");
+  await page.getByTestId("agent-activity-upcoming").getByTestId("automation-toggle").click();
+  await expect(page.getByTestId("agent-activity").getByTestId("sj-error")).toHaveText("non si accende");
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
+test("who follows a channel is chosen from its line, and the choice is what the server is asked", async ({ page }) => {
+  await fakeChannels(page);
+  const asked: unknown[] = [];
+  let refuse = false;
+  await page.route((url) => url.pathname === "/api/agent-config/route", (r) => {
+    asked.push(r.request().postDataJSON());
+    return r.fulfill({ status: refuse ? 500 : 200, contentType: "application/json", body: JSON.stringify(refuse ? { error: "config not writable" } : { ok: true, service: "live" }) });
+  });
+  await goToApp(page);
+  const pane = await openAgentsPlace(page, "channels");
+  const launch = pane.locator('[data-testid="channel-row"][data-chat="700"]');
+  await launch.getByRole("button").first().click();
+  await expect(launch.getByTestId("channel-agent")).toContainText("Ada");
+  await launch.getByTestId("channel-agent").click();
+  await page.getByRole("option", { name: "Scout", exact: true }).click();
+  await expect.poll(() => asked).toEqual([{ channel: "discord", chat: "700", agent: "scout" }]);
+  // Refused: said on this page, where it was chosen.
+  refuse = true;
+  await launch.getByTestId("channel-agent").click();
+  await page.getByRole("option", { name: "Scout", exact: true }).click();
+  await expect(pane.getByTestId("agent-note")).toContainText("config not writable");
+});
+
+test("on a phone the row of places scrolls sideways and says there is more; a row opens in place", async ({ page }) => {
+  await fakeChannels(page);
+  await makeJob(page, "Indice a 375");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await goToApp(page);
+  await openAutomations(page);
+  await page.setViewportSize({ width: 375, height: 800 });
+  const places = page.getByTestId("agents-places");
+  await expect.poll(() => places.evaluate((el) => el.scrollWidth > el.clientWidth && getComputedStyle(el).maskImage !== "none")).toBe(true);
+  await places.evaluate((el) => { el.scrollLeft = el.scrollWidth; });
+  await expect(page.getByTestId("agent-overview-new")).toBeInViewport({ ratio: 0.9 });
+  const item = page.getByTestId("automation-row").filter({ hasText: "Indice a 375" });
+  await expect(async () => {
+    if ((await item.getAttribute("data-open")) !== "true") await automationHead(item).click();
+    await expect(item.getByTestId("sj-more")).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
+  await item.getByTestId("sj-more").click();
+  await expect(page.getByTestId("sj-delete")).toBeInViewport({ ratio: 1 });
+});
+
+test("a tab saved when Automations was a page: the tile is lit, and its X closes it, after a reload too", async ({ page }) => {
+  await fakeChannels(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await resetPaneStore(page.request, ["__automations__"]);
+  await goToApp(page);
+  await page.reload();
+  await expect(page.getByTestId("automations-pane")).toBeVisible({ timeout: 20_000 });
+  const tile = page.getByTestId("sidebar-agents");
+  await tile.hover();
+  await tile.getByRole("button", { name: /Chiudi/ }).click();
+  await expect(page.getByTestId("automations-pane")).toHaveCount(0);
+});
+
 test("the channels not answering are said in «Now» and on their page", async ({ page }) => {
   await fakeChannels(page, { registry: { ...REGISTRY, health: { ok: false, text: "⚠ WhatsApp scollegato da 2 ore" } } });
   await goToApp(page);

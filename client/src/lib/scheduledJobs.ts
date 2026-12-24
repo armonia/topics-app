@@ -5,6 +5,7 @@
  * schedules with, so the three occurrences shown are the ones that will happen.
  */
 import { firstOccurrence, nextOccurrence, ScheduleError, validateSchedule, type JobSchedule } from '../../../shared/schedule';
+import { requestIfChanged } from './apiBase';
 import { apiFetch } from './shell/net';
 import type { GestureInit } from './shell/personGesture';
 
@@ -44,7 +45,7 @@ export interface ScheduledJob {
   createdBy: string;
   lastRun: JobRun | null;
   /** The rounds of the last 24 hours, newest first; absent on an older server. */
-  day?: Array<{ at: number; outcome: 'ok' | 'error' | 'skipped' }>;
+  day?: Array<{ at: number; outcome: 'ok' | 'error' | 'skipped'; n?: number }>;
   /** Made without the person and never switched on: it waits for them. */
   waitsForSwitchOn: boolean;
 }
@@ -76,7 +77,8 @@ async function call<T>(path: string, init?: GestureInit): Promise<T> {
 }
 
 export const scheduledJobsApi = {
-  list: () => call<{ jobs: ScheduledJob[]; startsPaused: boolean }>(BASE),
+  /** Null when the list is still the one `etag` names. */
+  listIfChanged: (etag: string | null) => requestIfChanged<{ jobs: ScheduledJob[]; startsPaused: boolean }>('/scheduled-jobs', etag),
   create: (input: JobInput) => call<ScheduledJob>(BASE, { method: 'POST', body: JSON.stringify(input) }),
   update: (id: string, input: Partial<JobInput>) => call<ScheduledJob>(`${BASE}/${encodeURIComponent(id)}`, { method: 'PATCH', personGesture: true, body: JSON.stringify(input) }),
   remove: (id: string) => call<{ ok: boolean }>(`${BASE}/${encodeURIComponent(id)}`, { method: 'DELETE' }),

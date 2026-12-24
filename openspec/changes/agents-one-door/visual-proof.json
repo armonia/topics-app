@@ -238,5 +238,15 @@
       "3440": "channels-3440.jpg"
     },
     "reference": "before-agents-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Agents/ActionNotices.tsx",
+    "widths": {
+      "375": "now-375.jpg",
+      "768": "now-768.jpg",
+      "1440": "now-1440.jpg",
+      "3440": "now-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
   }
 ]

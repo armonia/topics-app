@@ -66,8 +66,8 @@ export interface ScheduledJobView {
   /** Never switched on since it was made, and only the person can do it: the view lists these first (SCHED-15). */
   waitsForSwitchOn: boolean;
   lastRun: RunView | null;
-  /** In a list only: the rounds of the last 24 hours, newest first. */
-  day?: Array<{ at: number; outcome: "ok" | "error" | "skipped" }>;
+  /** In a list only: the last 24 hours, newest first. One entry per outcome and quarter of an hour, `n` rounds in it (absent: one). */
+  day?: Array<{ at: number; outcome: "ok" | "error" | "skipped"; n?: number }>;
 }
 export interface RunView {
   id: string; jobId: string; occurrenceKey: string; scheduledFor: string; status: string; cause: string | null; reason: string | null;
@@ -187,7 +187,16 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
     const since = new Date(now().getTime() - 86_400_000).toISOString();
     const runs = db.query("SELECT status, coalesce(started_at, created_at) AS at FROM scheduled_job_runs WHERE job_id = ? AND created_at >= ? AND status NOT IN ('pending', 'starting', 'running') ORDER BY created_at DESC LIMIT 1440")
       .all(jobId, since) as Array<{ status: string; at: string }>;
-    return runs.map((run) => ({ at: Date.parse(run.at), outcome: run.status === "ok" ? "ok" : run.status === "skipped" || run.status === "would_run" ? "skipped" : "error" }));
+    // A job of every minute has 1440 rounds a day, and the list is read every few seconds: what is drawn is one cell an hour.
+    const slots = new Map<string, { at: number; outcome: "ok" | "error" | "skipped"; n?: number }>();
+    for (const run of runs) {
+      const at = Date.parse(run.at);
+      const outcome = run.status === "ok" ? "ok" : run.status === "skipped" || run.status === "would_run" ? "skipped" : "error";
+      const key = `${outcome}${Math.floor(at / 900_000)}`;
+      const slot = slots.get(key);
+      if (slot) slot.n = (slot.n ?? 1) + 1; else slots.set(key, { at, outcome });
+    }
+    return [...slots.values()];
   }
 
   const service = {

@@ -251,3 +251,9 @@ describe('runs, fixes and the calendar', () => {
     expect(workflowTitle('revisione_di-acme')).toBe('Revisione di acme');
   });
 });
+
+test('the strip counts every round of an entry that stands for several', () => {
+  const now = 100 * 3_600_000;
+  const strip = dayStrip([{ at: now - 60_000, outcome: 'ok', n: 14 }, { at: now - 120_000, outcome: 'error', n: 2 }, { at: now - 7_200_000, outcome: 'ok' }], now);
+  expect([strip.runs, strip.failed]).toEqual([17, 2]);
+});

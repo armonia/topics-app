@@ -16,6 +16,7 @@ import { ChannelMark } from './ChannelMark';
 import { ChannelRows } from './ChannelsView';
 import { CONFIGURE_SECTIONS, type ConfigureSection } from './configureSections';
 import type { ActivityTurn } from './useAgentActivity';
+import { ActionNotices } from './ActionNotices';
 import type { AgentsPageData } from './useAgentsPage';
 import { useStoppedLog } from './useStoppedLog';
 import type { Registry } from '../../state/agentRegistry';
@@ -62,6 +63,7 @@ function Activity({ id, name, agent, page, post, onSection }: ActivityProps) {
   const alone = page.items.filter((item) => item.agent === name);
   return (
     <div data-testid="agent-activity" className="space-y-7">
+      <ActionNotices page={page} jobError={openRow === null} />
       <Block title={tr('agents.now')} testId="agent-activity-now">
         {working.length === 0 && !group && <p className="m-0 text-compact text-app-text-secondary">{tr('agents.nowNone')}</p>}
         {working.length > 0 && <ul className="m-0 list-none space-y-1 p-0">{working.map((t, i) => <TurnRow key={`${t.created}:${i}`} t={t} />)}</ul>}
