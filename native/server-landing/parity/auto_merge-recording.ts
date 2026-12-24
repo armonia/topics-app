@@ -128,10 +128,13 @@ class Names {
     return `<sha ${at + 1}, ${text.length} long>`;
   }
 
+  /** `name` ends with the six random characters of `mkdtemp`, or carries `-wt` after them: a worktree made next to it. */
   private dir(name: string): string {
-    let at = this.dirs.indexOf(name);
-    if (at < 0) at = this.dirs.push(name) - 1;
-    return `<tmp>/${name.slice(0, -6)}<${at + 1}>`;
+    const beside = name.endsWith("-wt") ? "-wt" : "";
+    const made = name.slice(0, name.length - beside.length);
+    let at = this.dirs.indexOf(made);
+    if (at < 0) at = this.dirs.push(made) - 1;
+    return `<tmp>/${made.slice(0, -6)}<${at + 1}>${beside}`;
   }
 
   /** A random id, whole: left to `sha`, the groups in its middle would stay as they are. */
