@@ -15,7 +15,7 @@ use tokio::runtime::Handle;
 use tokio::task::JoinHandle;
 use topics_server_chat::api::{TurnEnded, TurnLedger, TurnSource};
 use topics_server_chat::resume::question_outlives_asker::{self as outlives, AskRow};
-use topics_server_chat_around::answer_relay::{owed_answer_of, AnswerRelay, OwedAnswer};
+use topics_server_chat_around::answer_relay::{owed_answer_of, AnswerRelay, Carry, OwedAnswer};
 use topics_server_chat_around::ports::{PortFuture, QuestionText, RelayHost, RouteReply};
 use topics_server_core::js::now_ms;
 use topics_server_core::rusqlite::types::Value as Sql;
@@ -189,6 +189,25 @@ impl AnswerRows for Rows {
 pub(super) fn owed_of(value: &Value) -> Option<OwedAnswer> {
     let text = |name: &str| value[name].as_str().map(str::to_string);
     Some(OwedAnswer { session_key: text("sessionKey")?, tool_call_id: text("toolCallId")?, row_id: text("rowId"), content: text("content")? })
+}
+
+/// A carry as the turn engine holds it (`Carry` of `lib/answer-relay.ts`).
+pub(in crate::wire::chat_api) fn carry_value(carry: &Carry) -> Value {
+    let answers: Vec<Value> = carry
+        .answers
+        .iter()
+        .map(|o| json!({ "sessionKey": o.session_key, "toolCallId": o.tool_call_id, "rowId": o.row_id, "content": o.content }))
+        .collect();
+    json!({ "id": carry.id, "sessionKey": carry.session_key, "answers": answers, "turnStarted": carry.turn_started })
+}
+
+pub(in crate::wire::chat_api) fn carry_of(value: &Value) -> Option<Carry> {
+    Some(Carry {
+        id: value["id"].as_u64()?,
+        session_key: value["sessionKey"].as_str()?.to_string(),
+        answers: value["answers"].as_array()?.iter().filter_map(owed_of).collect(),
+        turn_started: value["turnStarted"] == true,
+    })
 }
 
 pub(super) fn install(app: &Arc<App>) {

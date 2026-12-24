@@ -10,6 +10,8 @@ description = "Turns, messages and resume of the chat: the `chat` files of the R
 base64 = "0.22"
 # `blocks` and `tool_calls` are zstd blobs above 512 bytes (shared/message-blob.ts).
 zstd = { version = "0.13", default-features = false }
+# Old transcripts are kept as `.jsonl.gz` (server/lib/transcript-retention.ts).
+flate2 = "1"
 getrandom = "0.3"
 regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
 serde = { version = "1", features = ["derive"] }

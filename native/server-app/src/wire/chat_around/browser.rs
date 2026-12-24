@@ -18,11 +18,13 @@ use topics_server_browser::socket::PaneHub;
 use topics_server_browser::{BrowserEngine as _, ChromiumEngine};
 use topics_server_chat::checks::global_orchestrator_session as orchestrator;
 use topics_server_chat_around::browser_bridge::{wait_for_attached_pane, Announce, BrowserBridge, PANE_WAIT_MS};
+use topics_server_chat_around::tab_inventory::{fallback_label, tabs_answer, task_prefix_of, Tab, TabKind};
 use topics_server_chat_around::ports::{BrowserHost, OpenPaneOutcome, OpenPaneRequest, Request, RouteAnswer, TerminalRef, Thrown};
 use topics_server_core::js::now_ms;
 use topics_server_core::rusqlite::{Connection, OptionalExtension};
 use topics_server_core::{Ctx, Reply};
 use topics_server_mcp::api::login_notice_input;
+use topics_server_prompt::api::find_topic_id_by_browser_context_id;
 use topics_server_prompt::{slug_tab_name, task_tab_context_id};
 use topics_server_terminals::api::TerminalsHandle;
 
@@ -30,7 +32,6 @@ use super::http::topic_by_session_key;
 use crate::App;
 
 const NO_DISPATCH: &str = "not wired: server-browser::dispatch_browser_tool_call_by_context";
-const NO_TABS: &str = "not wired: server-browser::list_browser_tabs";
 const NO_TASK_TAB: &str = "not wired: server-browser::persist_task_tab";
 const NO_RESOLVE: &str = "not wired: server-browser-api::LocalFiles (resolve_agent_nav_url has no files to serve from)";
 const NO_PANES: &str = "not wired: server-browser::socket::PaneHub";
@@ -43,6 +44,9 @@ const BRIDGED: [&str; 17] = [
 
 /// How long a detached login is remembered without a `login-done`.
 const DETACHED_TTL_MS: i64 = 31 * 60_000;
+
+/// How long a native pane has to say which page it shows.
+const STATUS_WAIT: Duration = Duration::from_millis(2000);
 
 /// Topics with a login popped out into its own window: its tabs and since when.
 #[derive(Default)]
@@ -99,6 +103,31 @@ impl Host {
             .ok()
             .flatten()
         })
+    }
+
+    /// `labelForContext`: topic, task, terminal, then whatever the page says.
+    fn label_of_context(&self, context_id: &str, url: &str, title: &str) -> (String, TabKind) {
+        let topic = self.topic("id", context_id).or_else(|| {
+            let id = self.read(|db| find_topic_id_by_browser_context_id(db, context_id).ok().flatten());
+            self.topic("id", &id?)
+        });
+        if let Some(topic) = topic {
+            return (topic["name"].as_str().unwrap_or_default().to_string(), TabKind::Topic);
+        }
+        if let Some(prefix) = task_prefix_of(context_id) {
+            let like = format!("{prefix}%");
+            let task = self.read(|db| db.query_row("SELECT text FROM tasks WHERE id LIKE ? LIMIT 1", [like], |r| r.get::<_, Option<String>>(0)).optional().ok().flatten());
+            if let Some(text) = task {
+                let label = text.filter(|t| !t.is_empty()).map_or_else(|| "Task".to_string(), |t| format!("Task: {t}"));
+                return (label, TabKind::Other);
+            }
+        }
+        if let Some(term) = context_id.strip_prefix("term-").and_then(|id| self.terminal_session(id)) {
+            let dir = term.cwd.split('/').rfind(|part| !part.is_empty()).unwrap_or(&term.cwd);
+            let label = if dir.is_empty() { term.name.clone() } else { format!("{} · {dir}", term.name) };
+            return (label, TabKind::Terminal);
+        }
+        (fallback_label(context_id, url, title), TabKind::Other)
     }
 
     /// `announceLoginDone`: was the topic popped out for this tab?
@@ -229,8 +258,39 @@ impl BrowserHost for Host {
         }
         ids
     }
-    async fn list_tabs(&self, _own: Option<&str>) -> Result<Value, String> {
-        Err(self.missing(NO_TABS))
+    /// `listBrowserTabs`: every live context, with its page and its owner.
+    async fn list_tabs(&self, own: Option<&str>) -> Result<Value, String> {
+        let contexts = self.engine().map(|engine| engine.list_contexts()).unwrap_or_default();
+        let hub = self.hub();
+        // A native pane is asked for its page, all at once and never for long.
+        let asked: Vec<_> = self
+            .live_context_ids()
+            .into_iter()
+            .map(|id| {
+                let pane = hub.clone().filter(|hub| hub.delegates().is_delegated(&id));
+                tokio::spawn(async move {
+                    let status = match pane {
+                        Some(hub) => tokio::time::timeout(STATUS_WAIT, hub.delegates().delegate_op(&id, "browser_status", json!({}))).await.ok().filter(|s| s.get("error").is_none()),
+                        None => None,
+                    };
+                    (id, status)
+                })
+            })
+            .collect();
+        let mut tabs = Vec::new();
+        for one in asked {
+            let (id, status) = one.await.map_err(|e| e.to_string())?;
+            let text = |key: &str| status.as_ref().and_then(|s| s[key].as_str()).unwrap_or_default().to_string();
+            let (mut url, mut title) = (text("url"), text("title"));
+            if url.is_empty() && title.is_empty() {
+                if let Some(row) = contexts.iter().find(|c| c.id == id) {
+                    (url, title) = (row.url.clone(), row.title.clone());
+                }
+            }
+            let (label, kind) = self.label_of_context(&id, &url, &title);
+            tabs.push(Tab { context_id: id, url, title, label, kind });
+        }
+        Ok(tabs_answer(tabs, own))
     }
     fn token_ok(&self, _request: &Request) -> bool {
         let path = topics_server_core::dirs::topics_home().join("daemon-state.json");

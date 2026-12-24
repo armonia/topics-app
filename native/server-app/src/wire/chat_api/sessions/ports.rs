@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use tokio::sync::watch;
+use topics_server_chat::transcript_gzip::read_gzipped_transcript;
 use topics_server_chat_api::api::next_of;
 use topics_server_prompt::{adapt_envelope, assemble_topic_context, AdaptOptions, AssembleArgs, Author, HistoryMessage, UserMessage};
 use topics_server_providers::registry::resolve::{resolve_topic_provider, RegistryLookup, TopicChoice};
@@ -43,6 +44,7 @@ use topics_server_chat::resume::side_question;
 use topics_server_chat::ports::{SideHost, SideTopic, AdoptedChat, ChatMoveHost, DirectProviders, MachineMarks, OrchestratorHost, SessionControlHost, SubagentRow};
 use topics_server_chat::turn::turn_body_flush::TurnBodyFlushers;
 use topics_server_chat::turn::turn_ledger::TurnLedger;
+use topics_server_chat::turn::stream_catchup_frame::{self, CatchupStream};
 use topics_server_chat_api::policy::BrokerTurnState;
 use topics_server_chat_api::ports::{
     CommandPorts, Compaction, EditFailure, EditPorts, ForkPorts, HistoryPorts, MessageColumns, MovePorts, OrchestratorPorts, SessionControlPorts, SessionReply, SessionStore,
@@ -61,7 +63,9 @@ use topics_server_shared::services::{agent_census, project_path_resolver};
 use topics_server_shared::shared::{lean_tool_call, project_keys, prompt_number};
 
 use super::super::topics::host::{uuid_v4, Codec, Host};
+use crate::wire::chat::hub_ports::catchup_stream;
 use crate::wire::chat_around::person::Person;
+use crate::wire::hub::MediaSizesPort;
 
 pub(super) struct Ports<'a> {
     pub host: &'a Host,
@@ -114,6 +118,13 @@ impl Ports<'_> {
             "sessionKey": stream.session_key, "startedAt": stream.started_at, "isThinking": stream.is_thinking,
             "lastActivity": stream.last_activity, "content": stream.content, "thinking": stream.thinking, "messageId": stream.message_id,
         }))
+    }
+
+    /// The live entry of the turn writing this row (`streamOfRow`).
+    fn stream_of_row(&self, session_key: &str, row: &Value) -> Option<CatchupStream> {
+        let prompt = self.host.prompt()?;
+        let streams = prompt.streams();
+        streams.of_row(session_key, row["id"].as_str()?).map(catchup_stream)
     }
 
     fn project_dirs(&self) -> Vec<String> {
@@ -231,18 +242,28 @@ impl HistoryPorts for Ports<'_> {
             .map(|(id, n)| (id, json!(n)))
             .collect()
     }
-    fn as_replayed(&self, row: Value, _session_key: &str) -> Value {
-        row
+    fn as_replayed(&self, row: Value, session_key: &str) -> Value {
+        let stream = self.stream_of_row(session_key, &row);
+        stream_catchup_frame::as_replayed(&row, stream.as_ref())
     }
-    fn with_live_tool_tails(&self, row: Value, _session_key: &str) -> Value {
-        row
+    fn with_live_tool_tails(&self, row: Value, session_key: &str) -> Value {
+        match self.stream_of_row(session_key, &row) {
+            Some(stream) => stream_catchup_frame::with_live_tool_tails(&row, &stream.live_tool_tails),
+            None => row,
+        }
     }
     fn lean_row(&self, row: Value) -> Value {
         let wire = [lean_tool_call::lean_message_for_wire(&row).into_owned()];
         lean_tool_call::lean_messages_for_history(&wire).first().cloned().unwrap_or(row)
     }
     fn with_media_sizes(&self, row: Value) -> Value {
-        row
+        match self.host.app.services.find::<MediaSizesPort>() {
+            Some(port) => (port.0)(row),
+            None => {
+                self.host.not_wired("server-chat-around::MediaSizer (MediaSizesPort)");
+                row
+            }
+        }
     }
     /// No provider of Bun implements `getHistory`: there is nothing to migrate from.
     fn provider_history(&self, _session_key: &str, _limit: f64) -> Result<Option<Value>, String> {
@@ -256,14 +277,7 @@ impl HistoryPorts for Ports<'_> {
     fn read_transcript(&self, path: &Path) -> Result<Option<String>, String> {
         match std::fs::read_to_string(path) {
             Ok(text) => Ok(Some(text)),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                let mut packed = path.as_os_str().to_owned();
-                packed.push(".gz");
-                if Path::new(&packed).exists() {
-                    self.host.not_wired("server-chat::read_gzipped_transcript");
-                }
-                Ok(None)
-            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => read_gzipped_transcript(path).map_err(|e| e.to_string()),
             Err(error) => Err(error.to_string()),
         }
     }
