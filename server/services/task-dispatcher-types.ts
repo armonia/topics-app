@@ -605,9 +605,8 @@ export interface DispatcherDeps {
   /** The board's project belongs to a client: its cards start on a tight quota. Absent: none does. */
   isClientProject?: (projectId: string) => boolean;
   /**
-   * When the session's last chat row was written (ms), or null: where a
-   * restart finds the start of the silence a command wait is bounded by.
-   * Absent: the wait starts at the boot.
+   * When the session's last chat row was written (ms), or null: where a restart finds the start of the
+   * silence a command wait is bounded by. Absent: the wait starts at the boot.
    */
   lastSessionRowAt?: (sessionKey: string) => number | null;
 }
