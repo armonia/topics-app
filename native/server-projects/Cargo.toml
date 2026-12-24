@@ -16,7 +16,7 @@ unicode-normalization = "0.1"
 sha1 = "0.10"
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
-rusqlite = { version = "0.37", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.10"
 # Git and path rules come from the files slice: one engine, not two.

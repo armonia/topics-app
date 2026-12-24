@@ -728,7 +728,7 @@ fn db_op(db: &Connection, wait: &Wait, ids: &Counter, name: &str, a: &[Value]) -
         }
         "select" => {
             let mut statement = db.prepare(id).map_err(said)?;
-            let names: Vec<String> = statement.column_names().iter().map(|n| n.to_string()).collect();
+            let names: Vec<String> = statement.column_names().map(str::to_string).collect();
             let rows = statement
                 .query_map([], |r| {
                     let mut row = Map::new();
