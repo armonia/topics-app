@@ -7,13 +7,13 @@ use crate::{coded, match_one, Answer};
 const RUN_KEY_PREFIX: &str = "node-run:";
 
 /// A missing table (schema older than the migration) is "no".
-fn is_node_device(db: &Connection, device: &str) -> bool {
+pub(crate) fn is_node_device(db: &Connection, device: &str) -> bool {
     db.query_row("SELECT 1 FROM node_devices WHERE device_id = ?", [device], |_| Ok(()))
         .optional()
         .is_ok_and(|row| row.is_some())
 }
 
-fn may_drive_node_runs(db: &Connection, device: &str) -> rusqlite::Result<bool> {
+pub(crate) fn may_drive_node_runs(db: &Connection, device: &str) -> rusqlite::Result<bool> {
     let channel: Option<String> = db
         .query_row("SELECT channel_device_id FROM primary_state WHERE id = 1", [], |r| r.get(0))
         .optional()?
@@ -31,7 +31,7 @@ fn may_drive_node_runs(db: &Connection, device: &str) -> rusqlite::Result<bool> 
     Ok(origin.as_deref() != Some("paired") || live.len() == 1)
 }
 
-fn owns_node_run(db: &Connection, task: &str, device: &str) -> rusqlite::Result<bool> {
+pub(crate) fn owns_node_run(db: &Connection, task: &str, device: &str) -> rusqlite::Result<bool> {
     let key: Option<String> = db
         .query_row("SELECT claude_task_id FROM tasks WHERE id = ?", [task], |r| r.get(0))
         .optional()?
@@ -53,6 +53,19 @@ fn owns_node_run(db: &Connection, task: &str, device: &str) -> rusqlite::Result<
         .optional()?
         .flatten();
     Ok(caller_machine.is_some() && mine == caller_machine)
+}
+
+/// `recordNodeRunCaller`.
+pub(crate) fn record_node_run_caller(db: &Connection, task: &str, device: &str, now: i64) -> rusqlite::Result<()> {
+    let machine: Option<String> = db
+        .query_row("SELECT machine_id FROM node_devices WHERE device_id = ?", [device], |r| r.get(0))
+        .optional()?
+        .flatten();
+    db.execute(
+        "INSERT OR REPLACE INTO node_run_callers (task_id, device_id, machine_id, created_at) VALUES (?, ?, ?, ?)",
+        rusqlite::params![task, device, machine, now],
+    )?;
+    Ok(())
 }
 
 pub(crate) fn refuse_foreign_node_run(db: &Connection, pathname: &str, device: Option<&str>) -> rusqlite::Result<Option<Answer>> {
