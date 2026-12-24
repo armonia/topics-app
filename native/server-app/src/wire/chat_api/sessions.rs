@@ -36,7 +36,6 @@ pub(super) fn router(app: &Arc<App>) -> Router<Ctx> {
     }
     for path in [
         "/api/history-find",
-        "/api/orchestrator-sessions/global/ensure",
         "/api/sessions/{sessionKey}/switch-topic",
         "/api/sessions/{sessionKey}/new-topic",
         "/api/sessions/{sessionKey}/create-project",
@@ -50,7 +49,7 @@ pub(super) fn router(app: &Arc<App>) -> Router<Ctx> {
     ] {
         router = router.route(path, post(serve.clone()));
     }
-    router.route("/api/sessions/{sessionKey}/move-grant", any(serve.clone())).route("/api/topics/{id}/side-question", any(serve.clone()))
+    router.route("/api/sessions/{sessionKey}/move-grant", any(serve.clone())).route("/api/topics/{id}/side-question", any(serve.clone())).route("/api/orchestrator-sessions/global/ensure", any(serve.clone()))
 }
 
 pub(super) fn start(_app: &Arc<App>) {}
@@ -86,7 +85,14 @@ async fn answer(app: Arc<App>, ctx: Ctx, req: AxumRequest) -> Response {
                 .or_else(|| commands::commands(&ports, method, path, &query, &body))
                 .or_else(|| chat_move::chat_move(&ports, method, path, &head.headers, &body))
                 .or_else(|| fork::fork(&ports, method, path, &body))
-                .map(|answer| answer.into_response())
+                .map(|answer| {
+                    // Bun refuses this one with `errorResponse`, which sets no `Cache-Control`.
+                    if answer.status == 400 && path.ends_with("/move-grant") {
+                        Reply::error(400, answer.body["error"].as_str().unwrap_or_default())
+                    } else {
+                        answer.into_response()
+                    }
+                })
         };
         match host.failure() {
             Some((status, why)) => Reply::error(status, &why),
