@@ -9,6 +9,7 @@ import { aiBridgeEnabled } from "../providers/claude-code";
 import { nativeDetachedEnabled } from "../providers/native/detached-turn";
 import { isAllowedHost, isLoopbackAddress, resolveAllowedOrigins } from "../lib/auth-gate";
 import { isLocalTransport } from "../lib/tunnel";
+import { getDatabase } from "../db";
 import type { Server } from "bun";
 import type { WSData } from "../types";
 import type { AfterHttp } from "../boot/scope";
@@ -59,7 +60,18 @@ export function createDaemonControl(scope: Pick<AfterHttp, "BOOT_COMMIT" | "abor
       }
       if (method === "GET" && pathname === "/__daemon/healthz") {
         const bundle = bundleProbe.check();
+        // `?query=1` also reads the database: the external check of the primary (MACHINE-18).
+        let db: "ok" | "failed" | undefined;
+        if (url.searchParams.get("query") === "1") {
+          try {
+            getDatabase().query("SELECT id FROM tasks LIMIT 1").all();
+            db = "ok";
+          } catch {
+            db = "failed";
+          }
+        }
         return new Response(JSON.stringify({
+          db,
           pid: fresh.pid,
           startedAt: fresh.startedAt,
           uptime_ms: uptimeMsSince(fresh.startedAt),
@@ -72,7 +84,7 @@ export function createDaemonControl(scope: Pick<AfterHttp, "BOOT_COMMIT" | "abor
           losslessRestart: aiBridgeEnabled() && nativeDetachedEnabled(),
           // The commit this process booted on: what a client publish waits for.
           commit: BOOT_COMMIT,
-        }), { status: 200, headers: { "content-type": "application/json" } });
+        }), { status: db === "failed" ? 503 : 200, headers: { "content-type": "application/json" } });
       }
       if (method === "POST" && pathname === "/__daemon/shutdown") {
         // Reply first so the caller sees 202; SIGTERM ourselves a tick

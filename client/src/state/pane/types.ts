@@ -44,6 +44,8 @@ export const PANE_TYPES = [
   'system-page',
   'settings',
   'features',
+  'home-files',
+  'home-file',
 ] as const;
 
 export type PaneType = (typeof PANE_TYPES)[number];

@@ -29,6 +29,7 @@ const LABELS: Record<AddMenuItemId, string> = {
   board: getPaneConfig('board').label,
   dashboard: getPaneConfig('dashboard').label,
   profile: getPaneConfig('profile').label,
+  'home-files': getPaneConfig('home-files').label,
   'open-project': 'Progetto…',
 };
 
@@ -111,7 +112,9 @@ describe('mnemonics del menu "New…"', () => {
   });
 
   it('ogni riga costruita negli scope esiste nella mappa, e viceversa', () => {
-    const built = new Set<string>([...rowsFor('project'), ...rowsFor('standalone')]);
+    // Outside the desktop app the files of the computer have no row (HOME-FILE-02), and this bench is outside.
+    expect(rowsFor('standalone')).not.toContain('home-files');
+    const built = new Set<string>([...rowsFor('project'), ...rowsFor('standalone'), 'home-files']);
     expect([...built].sort()).toEqual(Object.keys(ADD_MENU_MNEMONICS).sort());
   });
 });

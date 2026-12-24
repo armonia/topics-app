@@ -19,13 +19,14 @@ import { ProjectToolPane } from './ProjectToolPane';
 import { ReattachButton } from './ReattachButton';
 import { isStrayProjectPane } from '../../lib/projectPanes';
 import { lazyWarm } from '../../lib/lazyWarm';
-import { loadBoard, loadBrowser, loadAutomations, loadAgents, loadSystem, loadAccountQuotas, loadFeatures, loadDashboard, loadMachineProcesses, loadProfile, loadSettings, loadTerminal } from '../../state/pane/panePreload';
+import { loadBoard, loadBrowser, loadAutomations, loadAgents, loadSystem, loadAccountQuotas, loadFeatures, loadHomeFile, loadHomeFiles, loadDashboard, loadMachineProcesses, loadProfile, loadSettings, loadTerminal } from '../../state/pane/panePreload';
 import { SidebarToggleButton } from '../Shared/SidebarToggleButton';
 import { AutomationsPhoneBell, AutomationsPhoneGlyph } from '../Sidebar/AutomationsRow';
 import { DND_TYPES, STANDALONE_SCOPE, dragMatchesScope } from '../../lib/dndTypes';
 import { CHROME_BAR, CHROME_BAR_H_VAR, CHROME_BAR_SIDE, CHROME_BAR_SIDE_STYLE, CHROME_ROW_ACTION_RESERVE_LEFT, CHROME_ROW_TAB_RESERVE_LEFT, ROW_ACTION_BOX, ROW_INSET, STRIP_TOGGLE_SURFACE, TAB_GAP_CLASS, TITLE_LABEL } from '../../lib/selectionStyles';
 import { CONTENT_CHROME_INSET_PROPERTY } from '../../lib/shell/windowControlsGeometry';
 import { isUtilityPanelId, parseUtilityPanelType } from './UtilityPanel';
+import { utilityPanelName, utilityPanelSubject } from '../../state/pane/adapters/utilityPanelId';
 import {
   PANE_CONFIG,
   getAddableTypesForScope,
@@ -102,6 +103,8 @@ const AgentsPane = lazyWarm(loadAgents, (m) => m.AgentsPane);
 const SystemPane = lazyWarm(loadSystem, (m) => m.SystemPane);
 const SettingsPane = lazyWarm(loadSettings, (m) => m.SettingsPane);
 const FeaturesPane = lazyWarm(loadFeatures, (m) => m.FeaturesPane);
+const HomeFilesPane = lazyWarm(loadHomeFiles, (m) => m.HomeFilesPane);
+const HomeFilePane = lazyWarm(loadHomeFile, (m) => m.HomeFilePane);
 
 
 interface StandaloneChatGroupProps {
@@ -455,7 +458,7 @@ export function StandaloneChatGroup({
         return {
           id,
           type: paneType,
-          title: config?.label || 'Panel',
+          title: utilityPanelName(id, config?.label || 'Panel'),
           preview: isPreview,
         };
       }
@@ -1061,6 +1064,8 @@ export function StandaloneChatGroup({
           {utilityType === 'system-page' && <SystemPane />}
           {utilityType === 'settings' && <SettingsPane />}
           {utilityType === 'features' && <FeaturesPane />}
+          {utilityType === 'home-files' && <HomeFilesPane />}
+          {utilityType === 'home-file' && <HomeFilePane path={utilityPanelSubject(paneId) ?? ''} />}
         </LazyPane>
       );
     }
