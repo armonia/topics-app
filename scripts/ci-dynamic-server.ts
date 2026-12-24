@@ -374,14 +374,14 @@ export async function listRunners(cfg: Config, ghToken: string, f: Fetch = fetch
  * on. Nothing puts them back (scripts/ci-permanent-reserve.sh restores only the permanent node's). Safe to repeat.
  */
 export async function drainRunners(cfg: Config, ghToken: string, f: Fetch = fetch): Promise<number> {
-  const labelled = (await listRunners(cfg, ghToken, f)).filter((x) => x.labels.length > 0);
+  const withLabels = (await listRunners(cfg, ghToken, f)).filter((x) => x.labels.length > 0);
   const refused: string[] = [];
-  for (const x of labelled) {
+  for (const x of withLabels) {
     const d = await f(`https://api.github.com/repos/${cfg.repo}/actions/runners/${x.id}/labels`, { method: "DELETE", headers: { Authorization: `Bearer ${ghToken}` } });
     if (!d.ok && d.status !== 404) refused.push(`${x.name} ${d.status}`);
   }
   if (refused.length) throw new Error(`github runner labels delete: ${refused.join(", ")}`);
-  return labelled.length;
+  return withLabels.length;
 }
 
 /** The jobs a server is running, as the log reports them. */
