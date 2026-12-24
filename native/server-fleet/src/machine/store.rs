@@ -186,7 +186,7 @@ fn daemon_version(base_dir: &std::path::Path) -> String {
 }
 
 /// A random version 4 UUID.
-fn uuid() -> String {
+pub fn random_uuid() -> String {
     let mut b = [0u8; 16];
     if getrandom::fill(&mut b).is_err() {
         b[..8].copy_from_slice(&js::now_ms().to_le_bytes());
@@ -274,7 +274,7 @@ impl MachineStore {
                         id
                     }
                     None => {
-                        let id = uuid();
+                        let id = random_uuid();
                         db.execute(
                             "INSERT INTO machines (id, name, hostname, arch, platform, daemon_version, status, last_heartbeat_at, last_seen_at, acknowledged_warnings, created_at, updated_at) VALUES (?1, ?2, ?2, ?3, ?4, ?5, 'online', ?6, ?6, NULL, ?6, ?6)",
                             params![id, host, host::arch(), host::platform(), version, now],
@@ -325,7 +325,7 @@ impl MachineStore {
                         id
                     }
                     None => {
-                        let id = uuid();
+                        let id = random_uuid();
                         db.execute(
                             "INSERT INTO machines (id, name, hostname, arch, platform, daemon_version, status, last_heartbeat_at, last_seen_at, acknowledged_warnings, base_url, created_at, updated_at) VALUES (?1, ?2, ?3, '', '', '0.0.0', 'online', ?4, ?4, NULL, ?5, ?4, ?4)",
                             params![id, name, host, now, base_url],
