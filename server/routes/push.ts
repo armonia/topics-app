@@ -1,4 +1,5 @@
 import type { AppContext, RouteHandler } from "../types";
+import { noticePersonOf } from "../notices/preferences";
 import { getVapidPublicKey } from "../push-service";
 import {
   deviceLabelFromUserAgent,
@@ -9,6 +10,12 @@ import {
 
 export function createPushRouter(ctx: AppContext): RouteHandler {
   const { db, json, readJSON } = ctx;
+
+  /** Is this subscription of the person asking? Each one sees and switches their own devices only. */
+  function isOwn(req: Request, authDeviceId: string | null): boolean {
+    const who = ctx.requestIdentity?.(req) ?? null;
+    return noticePersonOf(db, authDeviceId) === noticePersonOf(db, who?.deviceId, who?.role);
+  }
 
   return async function pushRouter(req: Request, url: URL, pathname: string, method: string): Promise<Response | null> {
 
@@ -45,11 +52,11 @@ export function createPushRouter(ctx: AppContext): RouteHandler {
         );
       }
       const rows = db.query(
-        `SELECT endpoint, device_id, device_label, enabled, when_open, user_agent, created_at, last_seen_at
+        `SELECT endpoint, device_id, device_label, enabled, when_open, user_agent, created_at, last_seen_at, auth_device_id
            FROM push_subscriptions
           ORDER BY datetime(COALESCE(last_seen_at, created_at)) DESC`
-      ).all() as PushDeviceRow[];
-      return json({ devices: rows.map(r => toDeviceView(r, thisDeviceId)) });
+      ).all() as (PushDeviceRow & { auth_device_id: string | null })[];
+      return json({ devices: rows.filter(r => isOwn(req, r.auth_device_id)).map(r => toDeviceView(r, thisDeviceId)) });
     }
 
     // POST /api/push/subscribe
@@ -73,7 +80,7 @@ export function createPushRouter(ctx: AppContext): RouteHandler {
       // localStorage: tiene insieme le righe di uno stesso browser e dice
       // «questo sei tu» nell'elenco, ma chi scrive la richiesta lo sceglie,
       // quindi non può reggere una revoca. Questo sì: è `devices.id`, ed è ciò
-      // su cui `sendPushToAll` verifica che il dispositivo sia ancora vivo.
+      // su cui `sendNotice` verifica che il dispositivo sia ancora vivo.
       // `null` = loopback (questa macchina) o nessuna identità risolta.
       const authDeviceId = ctx.requestIdentity?.(req)?.deviceId ?? null;
 
@@ -140,13 +147,16 @@ export function createPushRouter(ctx: AppContext): RouteHandler {
       if (sets.length === 0) return json({ error: "nothing to update" }, 400);
 
       const where = typeof deviceId === "string" ? "device_id = ?" : "endpoint = ?";
-      args.push(typeof deviceId === "string" ? deviceId : (endpoint as string));
+      const target = typeof deviceId === "string" ? deviceId : (endpoint as string);
+      const found = db.query(`SELECT auth_device_id FROM push_subscriptions WHERE ${where}`).get(target) as { auth_device_id: string | null } | null;
+      if (!found || !isOwn(req, found.auth_device_id)) return json({ error: "device not found" }, 404);
+      args.push(target);
       db.run(`UPDATE push_subscriptions SET ${sets.join(", ")} WHERE ${where}`, args);
 
       const row = db.query(
         `SELECT endpoint, device_id, device_label, enabled, when_open, user_agent, created_at, last_seen_at
            FROM push_subscriptions WHERE ${where}`
-      ).get(args[args.length - 1] as string) as PushDeviceRow | null;
+      ).get(target) as PushDeviceRow | null;
       if (!row) return json({ error: "device not found" }, 404);
 
       return json({ ok: true, device: toDeviceView(row, typeof deviceId === "string" ? deviceId : row.device_id) });

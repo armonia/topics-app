@@ -144,7 +144,7 @@ export interface RootFacts {
   standaloneRepo?: boolean;
   inGitList: boolean;
   isSymlink: boolean;
-  liveInside: boolean;
+  liveInside: boolean | string | null;
   /** Age of the folder, or of the row when there is no folder. */
   ageMs: number;
   /** A known project could be named for it (needed to register an orphan). */
@@ -197,7 +197,7 @@ export function classifyRootEntry(f: RootFacts): RootVerdict {
   }
   // No proof that Topics made it: somebody's folder, listed and never touched.
   if (!f.owned) return { cls: "ghost", action: "inventory", reason: "no .git and no Topics marker: not known to be Topics', listed only" };
-  if (f.liveInside) return { cls: "ghost", action: "wait", reason: "a live session is inside" };
+  if (f.liveInside) return { cls: "ghost", action: "wait", reason: typeof f.liveInside === "string" ? f.liveInside : "a live session is inside" };
   if (f.ageMs < MIN_REMOVAL_AGE_MS) return { cls: "ghost", action: "wait", reason: "no .git and not listed by git, younger than 24 h" };
   return { cls: "ghost", action: "quarantine", reason: "made by Topics, no .git, not listed by git, nobody inside: moved to quarantine" };
 }
@@ -233,7 +233,7 @@ export interface RootPlanInput {
   /** Paths of the main checkouts, which `git worktree list` also names. */
   repoPaths: ReadonlySet<string>;
   folderPresent: (absPath: string) => boolean;
-  liveInside: (absPath: string) => boolean;
+  liveInside: (absPath: string) => boolean | string | null;
   projectOf: (entry: RootEntry) => string | null;
   /** The folder carries a v2 owner marker naming its creator (see `RootFacts.creatorMarked`). */
   creatorMarked?: (entry: RootEntry) => boolean;
