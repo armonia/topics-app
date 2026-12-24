@@ -194,7 +194,7 @@ struct Machine {
     trace: RefCell<Vec<Value>>,
 }
 
-fn execute(argv: &[String], cwd: Option<&Path>, env: &[(String, String)], stdin: Option<&str>, timeout: Duration) -> ProcessResult {
+pub(super) fn execute(argv: &[String], cwd: Option<&Path>, env: &[(String, String)], stdin: Option<&str>, timeout: Duration) -> ProcessResult {
     let failed = |error: String| ProcessResult { spawn_failed: true, spawn_error: Some(error), ..Default::default() };
     let Some((program, rest)) = argv.split_first() else { return failed("empty argv".into()) };
     let mut command = Command::new(program);
