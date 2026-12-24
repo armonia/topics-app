@@ -1,6 +1,6 @@
 //! What JavaScript does to numbers, strings and dates, where an answer shows it.
 
-use chrono::{DateTime, Local, NaiveDate, NaiveDateTime, SecondsFormat, TimeZone, Utc};
+use chrono::{DateTime, Local, NaiveDate, NaiveDateTime, TimeZone};
 use serde_json::Value;
 
 /// A number as `JSON.stringify` writes it: no `.0` on whole values, `null` for NaN and infinities.
@@ -110,13 +110,6 @@ pub fn parse_int(text: &str) -> Option<f64> {
     (digits > 0).then_some(sign * value)
 }
 
-/// `new Date(ms).toISOString()`.
-pub fn iso(ms: i64) -> String {
-    DateTime::<Utc>::from_timestamp_millis(ms)
-        .unwrap_or_default()
-        .to_rfc3339_opts(SecondsFormat::Millis, true)
-}
-
 /// `Date.parse` of the ISO forms the database and the transcripts hold.
 pub fn date_parse(text: &str) -> Option<i64> {
     if let Ok(at) = DateTime::parse_from_rfc3339(text) {
@@ -183,7 +176,6 @@ mod tests {
 
     #[test]
     fn dates_and_escapes() {
-        assert_eq!(iso(0), "1970-01-01T00:00:00.000Z");
         assert_eq!(date_parse("1970-01-01T00:00:01Z"), Some(1000));
         assert_eq!(date_parse("nonsense"), None);
         assert_eq!(decode_uri_component("a%20b").as_deref(), Some("a b"));
