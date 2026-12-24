@@ -31,11 +31,11 @@
  */
 
 import { killGuardReason } from "./kill-guard";
+import { missing } from "./moved-paths";
 import { createdByCommand, rmGuardRefusal } from "./rm-guard";
 import { liveCheckoutRefusal } from "../../lib/live-checkout-branch-guard";
 import { isAbsolute, resolve } from "path";
 import { tmpdir } from "os";
-import { lstatSync } from "fs";
 import type { AutonomyLevel } from "../../../shared/types";
 
 export type ToolDecision =
@@ -210,15 +210,6 @@ export function decide(
 /** Il livello di una topic, normalizzato. Un valore sconosciuto cade sul default. */
 export function levelFor(raw: string | null | undefined): AutonomyLevel {
   return raw === "ask" || raw === "auto-apply" || raw === "yolo" ? raw : DEFAULT_AUTONOMY;
-}
-
-function missing(path: string): boolean {
-  try {
-    lstatSync(path);
-    return false;
-  } catch {
-    return true;
-  }
 }
 
 /**

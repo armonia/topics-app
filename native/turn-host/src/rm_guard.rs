@@ -4,13 +4,14 @@
 //! does not own, wherever it sits; the FLOOR (`rm_floor.rs`) is the older text
 //! guard, and a command it refuses passes only when `rm_proof.rs` proves it safe.
 
+use crate::rm_find::{judge_find, judge_find_runs};
 use crate::guards::Scope;
 use crate::js_path::{basename, from_bash, resolve, resolve_abs};
-use crate::moved_paths::{moves_of, Move};
+use crate::moved_paths::{held_by_move, moves_of, Move};
 use crate::rm_floor::{legacy_refusal, REASON_FORCED, REASON_ROOT};
 use crate::rm_opaque::{evaluated_argument_code, evaluates_arguments, hidden_code, literal_code, looks_destructive, opaque_command_index, opaque_parts, skeleton, ssh_remote_words};
 use crate::rm_stdin::{names_stdin, output_feed, redirect_feeds, redirect_words, Feed};
-use crate::rm_targets::{absolute_target, follows_last, glob_allowed, glob_target, has_glob, is_root_or_home, target_allowed, target_followed, Glob};
+use crate::rm_targets::{absolute_target, glob_allowed, glob_target, has_glob, is_root_or_home, target_allowed, Glob};
 use crate::shell_lexer::{Part, Word};
 use crate::shell_parser::{nested_scripts, parse, Command, Node, Redirect, Script};
 use regex::Regex;
@@ -458,64 +459,14 @@ fn judge_env_split(args: &[Word], st: &St) -> Option<Reason> {
     Some(judge_source(&joined.join(" "), st))
 }
 
-/// `find … -delete` and `find … -exec rm`: an rm of everything under the starting folders.
-fn judge_find(args: &[Word], st: &St, cwd: Option<&str>) -> Reason {
-    let values: Vec<Option<String>> = args.iter().map(|w| literal_word(w, st)).collect();
-    let texts: Vec<&str> = args.iter().map(|w| w.text.as_str()).collect();
-    let plan = crate::find_guard::read(&values, &texts);
-    if !plan.deletes || st.made.is_some() {
-        return None;
-    }
-    if plan.embedded || (plan.follow_all && !plan.only_empty) {
-        return Some(REASON_UNRESOLVED);
-    }
-    let moves = st.moves.borrow();
-    for &at in &plan.extras {
-        let Some(value) = values[at].as_deref() else { return Some(REASON_UNRESOLVED) };
-        if is_root_or_home(value, cwd) {
-            return Some(REASON_ROOT);
-        }
-        // `-execdir` runs in each folder found: a relative operand lands somewhere nobody wrote.
-        if (plan.execdir && !value.starts_with('/')) || !target_allowed(value, cwd, st.scope, &moves) {
-            return Some(REASON_FORCED);
-        }
-    }
-    if plan.only_empty {
-        return None;
-    }
-    let roots: Vec<Option<&Word>> = if plan.roots.is_empty() { vec![None] } else { plan.roots.iter().map(|&i| Some(&args[i])).collect() };
-    for word in roots {
-        let value = match word {
-            Some(w) => match literal_word(w, st) {
-                Some(v) => v,
-                None => {
-                    let Some(glob) = glob_target(w) else { return Some(REASON_UNRESOLVED) };
-                    if !glob_allowed(&glob, cwd, st.scope, &moves) {
-                        return Some(REASON_FORCED);
-                    }
-                    continue;
-                }
-            },
-            None => ".".to_string(),
-        };
-        if is_root_or_home(&value, cwd) {
-            return Some(REASON_ROOT);
-        }
-        // `.` is where the shell is, through a link if it went in by one.
-        let follow = plan.follow || value == "." || follows_last(&value);
-        if !target_followed(&value, cwd, st.scope, &moves, follow) {
-            return Some(REASON_FORCED);
-        }
-    }
-    None
-}
-
 /// What a command leaves behind or loses without rm: git's work, moved and linked paths, new folders.
-fn judge_effects(name: &str, args: &[Word], st: &St, cwd: Option<&str>, fed: bool) -> Reason {
+pub fn judge_effects(name: &str, args: &[Word], st: &St, cwd: Option<&str>, fed: bool) -> Reason {
     let values: Vec<Option<String>> = args.iter().map(|w| literal_word(w, st)).collect();
     let make = |path: &str| {
         if let (Some(made), Some(abs)) = (&st.made, absolute_target(path, cwd)) {
-            made.borrow_mut().push(abs);
+            if !held_by_move(&abs, &st.moves.borrow()) {
+                made.borrow_mut().push(abs);
+            }
         }
     };
     if name == "git" {
@@ -581,7 +532,7 @@ fn judge_invocation(name: &str, args: &[Word], st: &St, cwd: Option<&str>, feede
         return judge_effects(name, args, st, cwd, feeder);
     }
     if name == "find" {
-        if let Some(v) = judge_find(args, st, cwd) {
+        if let Some(v) = judge_find(args, st, cwd).or_else(|| judge_find_runs(args, st, cwd)) {
             return Some(v);
         }
     }

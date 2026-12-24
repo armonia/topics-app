@@ -118,3 +118,14 @@ pub fn reached_through(mv: &Move, abs: &str, follow: bool) -> Vec<Option<String>
         Vec::new()
     }
 }
+
+pub fn missing(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_err()
+}
+
+/// `heldByMove`: whether an earlier link or move of the command already holds something at `path`.
+pub fn held_by_move(path: &str, moves: &[Move]) -> bool {
+    moves.iter().enumerate().any(|(i, mv)| {
+        reached_through(mv, path, true).iter().any(|src| src.as_deref().is_none_or(|s| !missing(Path::new(s)) || held_by_move(s, &moves[..i])))
+    })
+}

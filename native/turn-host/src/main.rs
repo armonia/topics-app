@@ -30,6 +30,7 @@ mod partial_args;
 mod platform;
 mod push_guard;
 mod retry;
+mod rm_find;
 mod rm_floor;
 mod rm_guard;
 mod rm_opaque;

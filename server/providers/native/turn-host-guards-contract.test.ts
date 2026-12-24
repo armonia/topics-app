@@ -14,7 +14,7 @@
 import { describe, test, expect, beforeAll, afterAll } from "bun:test";
 import { events, startHost } from "./turn-host-harness";
 import { startFakeAnthropic, type FakeAnthropic } from "../../../tests/e2e/helpers/fake-anthropic-api";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -225,6 +225,8 @@ const HOLE_FORMS = [
   "find . -delete", "find -delete", "find . -type f -exec rm {} +", "find . -type f -execdir rm {} \\;", "find . -delete -empty", "find . -type d -empty -delete", "find . -name '*.ts'", `find /tmp/${tag} -delete`, `find /tmp/${tag} -exec rm ${nowhere} \\;`, "find ~ -delete", "find . -type f -exec grep -l rm {} +",
   "git clean -d -f", "git clean --force -d", "git -C . clean -fd", "git clean -n", "git reset -q --hard", "git -C . reset --hard", "git reset HEAD~1", "git checkout -- .", "git checkout -q -f HEAD", "git checkout -- src/a.ts", "git switch --force main",
   "git restore .", "git restore --staged .", "git -C . restore -- .", "git stash drop", "git stash && git stash clear", "git stash pop", "sudo git -C . clean -fd",
+  `find src -type f -exec mv {} /tmp/${tag}-q/ \\; && rm -rf /tmp/${tag}-q`, `find src -type f -exec mv -t /tmp/${tag}-q {} + && rm -rf /tmp/${tag}-q`, `find src -maxdepth 0 -exec ln -s ${nowhere} /tmp/${tag}-f \\; && rm -rf /tmp/${tag}-f/`,
+  `find /tmp/${tag}-logs -exec mv {} /tmp/${tag}-q/ \\; && rm -rf /tmp/${tag}-q`, "find . -maxdepth 0 -exec git reset -q --hard \\;", "find . -name .git -execdir git clean -d --force \\;", "find . -maxdepth 0 -exec git -C {} stash clear \\;", "find . -name .git -execdir git status --short \\;",
 ];
 
 /**
@@ -233,11 +235,11 @@ const HOLE_FORMS = [
 describe("turn host gate, links, moves, find and git", () => {
   let fake: FakeAnthropic;
   let ownWs: string;
-  const own: Call[] = [bash("mkdir -p src"), ghost("rm -rf __WS__/src"), bash("grep -rn mkdir kept || true"), ghost("rm -rf __WS__/kept")];
+  const own: Call[] = [bash("mkdir -p src"), ghost("rm -rf __WS__/src"), bash("grep -rn mkdir kept || true"), ghost("rm -rf __WS__/kept"), bash("ln -s kept alias && mkdir -p alias/sub"), ghost("rm -rf __WS__/alias/sub")];
   const inWs = (ws: string) => own.map((c) => ({ ...c, input: { ...c.input, command: String(c.input.command).replace("__WS__", ws) } }));
   beforeAll(async () => {
     ownWs = outsideTemp("ws-");
-    for (const d of ["src", "kept"]) mkdirSync(join(ownWs, d));
+    for (const d of ["src", "kept", "kept/sub"]) mkdirSync(join(ownWs, d));
     fake = await startFakeAnthropic({
       "holes": [{ tools: HOLE_FORMS.map(ghost) }, { text: "ran" }],
       "holes-own": [...inWs(ownWs).map((c) => ({ tools: [c] })), { text: "ran" }],
@@ -256,8 +258,12 @@ describe("turn host gate, links, moves, find and git", () => {
 
   test("a folder that was already there never becomes the turn's own", async () => {
     const { results, home } = await runTurn(fake, "holes-own", ownWs, { autonomy: "auto-apply" });
-    const expected = serverVerdicts(inWs(ownWs), "auto-apply", ownWs, {}, home);
-    expect(expected.map((v) => !!v)).toEqual([false, true, false, true]);
+    // The server judges the same calls on the folder as the host found it: without the link yet.
+    rmSync(join(ownWs, "alias"));
+    const expected = serverVerdicts(inWs(ownWs), "auto-apply", ownWs, {}, home, (c) => {
+      if (String(c.input.command).startsWith("ln ")) symlinkSync(join(ownWs, "kept"), join(ownWs, "alias"));
+    });
+    expect(expected.map((v) => !!v)).toEqual([false, true, false, true, false, true]);
     expectSameVerdicts(results, expected);
   }, 90_000);
 });

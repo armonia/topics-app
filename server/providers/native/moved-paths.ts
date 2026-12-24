@@ -4,7 +4,7 @@
  * those places is judged on what it will really reach.
  */
 
-import { statSync } from "fs";
+import { lstatSync, statSync } from "fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "path";
 
 /** `dest` will lead to (`link`) or hold what is at `src` now; `src` is null when nobody can tell what. */
@@ -77,4 +77,20 @@ export function reachedThrough(move: Move, abs: string, follow: boolean): (strin
   }
   // Removing a folder above a moved thing removes it; above a link it removes only the link.
   return !move.link && below(move.dest, abs) ? [move.src] : [];
+}
+
+export function missing(path: string): boolean {
+  try {
+    lstatSync(path);
+    return false;
+  } catch {
+    return true;
+  }
+}
+
+/** Whether an earlier link or move of the command already holds something at `path`, which the disk does not show yet. */
+export function heldByMove(path: string, moves: Move[]): boolean {
+  return moves.some((move, i) =>
+    reachedThrough(move, path, true).some((src) => src === null || !missing(src) || heldByMove(src, moves.slice(0, i))),
+  );
 }
