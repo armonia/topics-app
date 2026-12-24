@@ -9,6 +9,7 @@
  * groups, and when the window closes its tabs go back to the main one.
  */
 import type { Pane } from '../state/pane/types';
+import { isTauriMac } from './shell/index';
 
 /** In the ID and not in a new field: the id crosses every older client's
  *  whitelist, a new field would be erased by the first one that syncs. */
@@ -31,3 +32,10 @@ export interface ShowPaneDetail {
   pane?: Pane | null;
 }
 export interface TearOffDetail { paneIds: string[]; at?: { x: number; y: number } }
+
+/** Ask this window to move these tabs into a new one. `false` anywhere but on
+ *  the Mac app, where the caller keeps its own pop-out. */
+export function requestTearOff(paneIds: string[]): boolean {
+  if (!isTauriMac || paneIds.length === 0) return false;
+  return !window.dispatchEvent(new CustomEvent<TearOffDetail>(TEAR_OFF_EVENT, { detail: { paneIds }, cancelable: true }));
+}

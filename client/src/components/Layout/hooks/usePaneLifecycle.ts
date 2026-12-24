@@ -29,7 +29,7 @@ import { teardownNativeBrowserPane } from '../../../lib/nativeBrowserTeardown';
 import { normalizeTerminalAgent } from '../../../lib/terminalAgents';
 import type { UsePaneLifecycleArgs, UsePaneLifecycleReturn } from './standaloneTypes';
 import { popOutTopic, popOutTopics } from '../../../lib/popOutTopic';
-import { requestTearOff } from '../../../lib/moveTab';
+import { requestTearOff } from '../../../lib/windowTabs';
 import { apiFetch } from '../../../lib/shell/net';
 
 /**

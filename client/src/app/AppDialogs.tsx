@@ -7,7 +7,7 @@ import type { useTheme } from '../hooks/useTheme';
 import type { useClosedTabs } from '../state/pane/adapters';
 import { createPaneId } from '../state/pane/adapters';
 import { popOutTopic } from '../lib/popOutTopic';
-import { requestTearOff } from '../lib/moveTab';
+import { requestTearOff } from '../lib/windowTabs';
 import { CommandPaletteHost, FileSearch, KeyboardShortcuts, NewTopicModal, TopicContextMenu } from './lazyHosts';
 import { requestSplit } from '../lib/splitCommands';
 
