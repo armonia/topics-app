@@ -34,3 +34,8 @@ pub fn start(app: &Arc<App>) {
     topics::start(app);
     turn::start(app);
 }
+
+/// A new id for a row of `messages` (`crypto.randomUUID`).
+pub(crate) fn new_row_id() -> String {
+    topics::host::uuid_v4()
+}
