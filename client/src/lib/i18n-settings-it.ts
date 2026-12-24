@@ -375,7 +375,7 @@ const SETTINGS_IT: Dict = {
   'worktrees.floor.hint': 'Disco libero. Sotto questa soglia non parte niente di nuovo e non si perde niente: le card riprendono quando torna spazio.',
   'worktrees.abandon': 'Un ramo è fermo dopo',
   'worktrees.abandon.hint': 'Giorni senza attività su un ramo mai unito.',
-  'worktrees.quarantine': 'Le cartelle avanzate si cancellano dopo',
+  'worktrees.quarantine': 'Le cartelle avanzate vanno nel Cestino dopo',
   'worktrees.quarantine.hint': 'La pulizia non cancella mai subito una cartella avanzata: la sposta in .quarantine nella cartella delle worktree, da dove si può rimettere a posto.',
   'worktrees.deletable': 'Cartelle che gli agenti possono cancellare',
   'worktrees.deletable.hint': 'Una cartella assoluta per riga, ad esempio /srv/scratch. Gli agenti possono fare rm -r di tutto ciò che sta sotto, anche in un comando ssh <host> rm -r, mai la cartella stessa. Non valgono: /, la tua home, una cartella che la contiene o che contiene quella dei worktree, i percorsi relativi. Aggiungerne una richiede la tua firma. Vuoto = solo le cartelle rigenerabili (node_modules, dist, …) dentro un worktree.',

@@ -101,6 +101,7 @@ export async function startTarget(): Promise<Target> {
       NO_TLS: "1",
       TOPICS_E2E: "1",
       TOPICS_AUTOMATION_GATE: "off",
+      TOPICS_HEAVY_SLOT_PRESSURE: "off",
       TOPICS_LIVE_TERMINAL_APP: "0",
       TOPICS_PTY_SOCKET: `/tmp/contract-pty-${port}.sock`,
       TOPICS_AI_BRIDGE_SOCKET: `/tmp/contract-ai-${port}.sock`,
