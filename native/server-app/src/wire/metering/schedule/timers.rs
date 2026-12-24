@@ -45,7 +45,12 @@ pub fn start(schedule: Arc<Schedule>) {
             loop {
                 every.tick().await;
                 let (me, scheduler) = (schedule.clone(), scheduler.clone());
-                let _ = tokio::task::spawn_blocking(move || lock(&scheduler).tick(&Wake(me))).await;
+                let _ = tokio::task::spawn_blocking(move || {
+                    let mut scheduler = lock(&scheduler);
+                    scheduler.tick(&Wake(me.clone()));
+                    *lock(&me.wake_status) = scheduler.status();
+                })
+                .await;
             }
         });
     }
