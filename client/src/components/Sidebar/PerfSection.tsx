@@ -525,7 +525,9 @@ export function PerfSection() {
       })()}
       <SwitchRow
         label={tr('perf.rustFront.setting')}
-        hint={tr('perf.rustFront.hint')}
+        hint={status?.server.rustFront
+          ? tr('perf.rustFront.state', { name: status.server.rustFront === 'serving' ? 'Rust' : 'Bun', reason: tr(`perf.rustFront.reason.${status.server.rustFront}`) })
+          : tr('perf.rustFront.hint')}
         checked={rustFrontEnabled}
         onChange={(checked) => saveSettings({ ...loadSettings(), rustFrontEnabled: checked })}
         testId="perf-rust-front"

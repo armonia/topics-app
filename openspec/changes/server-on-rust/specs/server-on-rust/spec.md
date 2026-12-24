@@ -83,3 +83,11 @@ serve every door the front was holding.
 - **WHEN** the server gives it up
 - **THEN** Bun SHALL answer on the public port and on the tunnel ports, and who
   enters from a tunnel SHALL NOT be the owner
+
+The server SHALL report who answers on the public port and why, and the panel
+SHALL show it beside the switch.
+
+#### Scenario: the switch is on and Bun is answering
+- **GIVEN** the setting on and a front that does not stay up
+- **WHEN** the system status is read
+- **THEN** it SHALL report that the front was given up, or that it never started
