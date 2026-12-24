@@ -37,3 +37,11 @@ fn a_switch_javascript_reads_as_zero_stays_off() {
         assert_eq!(answer(&db, "/api/people/x", None).0, 404, "show_profile = {off:?}");
     }
 }
+
+/// `String.prototype.trim` also strips U+FEFF, which `str::trim` keeps.
+#[test]
+fn an_account_url_behind_a_byte_order_mark_is_configured() {
+    let db = Connection::open_in_memory().unwrap();
+    let (_, body) = answer(&db, "/api/auth/account", Some("\u{feff}https://accounts.example.invalid"));
+    assert_eq!(body["configured"], true);
+}
