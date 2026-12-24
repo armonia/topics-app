@@ -1,0 +1,52 @@
+[
+  {
+    "component": "client/src/components/Board/WorkMeter.tsx",
+    "widths": {
+      "375": "card-375.jpg",
+      "768": "card-768.jpg",
+      "1440": "card-1440.jpg",
+      "3440": "card-3440.jpg"
+    },
+    "reference": "approved.jpg"
+  },
+  {
+    "component": "client/src/components/Board/Card.tsx",
+    "widths": {
+      "375": "card-375.jpg",
+      "768": "card-768.jpg",
+      "1440": "card-1440.jpg",
+      "3440": "card-3440.jpg"
+    },
+    "reference": "approved.jpg"
+  },
+  {
+    "component": "client/src/components/Board/CardLive.tsx",
+    "widths": {
+      "375": "card-375.jpg",
+      "768": "card-768.jpg",
+      "1440": "card-1440.jpg",
+      "3440": "card-3440.jpg"
+    },
+    "reference": "approved.jpg"
+  },
+  {
+    "component": "client/src/components/Board/TaskMetadata.tsx",
+    "widths": {
+      "375": "drawer-375.jpg",
+      "768": "drawer-768.jpg",
+      "1440": "drawer-1440.jpg",
+      "3440": "drawer-3440.jpg"
+    },
+    "reference": "approved.jpg"
+  },
+  {
+    "component": "client/src/components/Processes/SessionConsumption.tsx",
+    "widths": {
+      "375": "drawer-375.jpg",
+      "768": "drawer-768.jpg",
+      "1440": "drawer-1440.jpg",
+      "3440": "drawer-3440.jpg"
+    },
+    "reference": "approved.jpg"
+  }
+]
