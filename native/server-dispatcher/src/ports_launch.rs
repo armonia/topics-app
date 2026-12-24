@@ -34,6 +34,9 @@ mod fake_impl {
 
     impl LaunchPorts for Fake {
         fn classify_turn_error(&self, message: &str) -> Value {
+            if let Some(end) = self.script("classify").get(message) {
+                return end.clone();
+            }
             serde_json::json!({ "end": "error", "cause": "provider-error", "detail": message })
         }
         fn reused_session_routing(&self, _value: Option<&str>, session: &Value, stored: Option<bool>) -> bool {
@@ -46,10 +49,10 @@ mod fake_impl {
             session.is_some()
         }
         fn has_topic_model_selection(&self) -> bool {
-            false
+            !self.script("topicModels").is_null()
         }
         fn has_abort_turn(&self) -> bool {
-            false
+            !self.script("abortTurn").is_null()
         }
         fn is_human_hold(&self, _session_key: &str) -> bool {
             false
