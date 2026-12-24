@@ -4463,11 +4463,17 @@ name = "topics-server-remote-agents"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "getrandom 0.3.4",
  "libc",
+ "regex",
  "reqwest",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tokio",
+ "topics-server-core",
+ "topics-server-native-agent",
+ "topics-server-providers",
 ]
 
 [[package]]
