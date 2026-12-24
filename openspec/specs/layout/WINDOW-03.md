@@ -3,7 +3,7 @@
 A tab lives in one window. Clicking its row, whatever its kind, SHALL bring
 forward the window that holds it, with that tab selected, and SHALL NOT open a
 copy. The row SHALL carry the "in another window" mark. If that window cannot be
-reached, the tab SHALL be opened here, a chat after asking.
+reached, the tab SHALL be opened here.
 
 #### Scenario: a tab in a torn-off window
 - **GIVEN** the board in a torn-off window

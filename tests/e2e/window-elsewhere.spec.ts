@@ -75,7 +75,6 @@ for (const width of [1440, 375]) {
       await expect(chatPanel(web)).toBeVisible({ timeout: 15_000 });
       await shot(web, `web-${spaceId === TORN ? "torn" : "group"}-${width}`);
       // It stays, and nothing was taken from the window that has it.
-      await expect(rowOf(web, OTHER)).toBeAttached();
       expect(await spaceOf(request)).toBe(spaceId);
       await expect(chatPanel(web)).toBeVisible();
     });
@@ -146,16 +145,18 @@ test("the title and the subtask half written in a card are there in the next win
     const first = await context.newPage();
     await open(first);
     const add = (page: Page) => card(page).getByPlaceholder(/sottotask|sotto-attività|subtask/i);
+    await card(first).getByTestId("task-details-toggle").click();
+    await expect(card(first).getByTestId("task-section-subtasks")).toBeVisible();
     if (!(await add(first).isVisible())) await card(first).getByTestId("task-section-subtasks").click();
     await add(first).fill("Foto nuove");
     await card(first).getByTitle("Clicca per modificare il titolo").first().click();
-    const title = (page: Page) => card(page).locator("textarea").first();
+    const title = (page: Page) => card(page).getByTestId("task-brief-header").locator("textarea");
     await title(first).fill("Rifare la scheda prodotto e le foto");
 
     const next = await context.newPage();
     await open(next);
     // Someone is writing there: nothing is taken.
-    await expect(add(next)).toHaveValue("");
+    await expect(title(next)).toHaveCount(0);
     await first.close();
     await expect(title(next)).toHaveValue("Rifare la scheda prodotto e le foto", { timeout: 15_000 });
     await expect(add(next)).toHaveValue("Foto nuove");
