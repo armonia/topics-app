@@ -1,10 +1,5 @@
 //! Public types and functions of the crate.
-//!
-//! Signatures first: a body still `todo!()` belongs to a module not yet written.
 
-use std::path::Path;
-
-use serde::Serialize;
 use serde_json::Value;
 
 // ---- licence (server/lib/licenza.ts) ----
