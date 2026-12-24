@@ -13,6 +13,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 # The `Stream` an SSE body is built from (already in the tree through axum).
 futures-core = "0.3"
+topics-server-chat = { path = "../server-chat" }
 topics-server-core = { path = "../server-core" }
 getrandom = "0.3"
 regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }

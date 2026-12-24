@@ -92,6 +92,9 @@ bridged! {
         // `svc` (`TaskService`).
         fn get_task(task_id: &str) -> Option<Value>;
         fn node_run_of(task_id: &str) -> Option<String>;
+        fn start_work(task_id: &str) -> PortResult<Option<Value>>;
+        fn book_work(task_id: &str, went_on: bool) -> PortResult<Option<Value>>;
+        fn stop_work(task_id: &str, last_alive_at: Option<i64>) -> PortResult<Option<Value>>;
         fn set_node_run(task_id: &str, run_id: Option<&str>, briefed_at: Option<&str>) -> PortResult<()>;
         fn node_run_briefed_at(task_id: &str) -> Option<String>;
         fn node_run_is_open(task_id: &str) -> bool;

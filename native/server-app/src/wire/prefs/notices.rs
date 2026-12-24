@@ -1,0 +1,200 @@
+//! `server/routes/notice-preferences.ts`: where the notices of whoever asks go,
+//! and the test of a type. The person is always the request's own identity.
+//!
+//! Changing the preferences is the person's; the test only refuses an agent.
+
+use std::sync::{Arc, OnceLock};
+
+use axum::extract::{Extension, Path, Request};
+use axum::response::Response;
+use axum::routing::{get, post, put};
+use axum::Router;
+use serde_json::{json, Map, Value};
+use topics_server_attention::api::PushService;
+use topics_server_attention::notices::preferences::{patch_notice_preference, preference_json, read_notice_preference, write_notice_preference};
+use topics_server_attention::notices::test_notice::{NoticeTester, Test};
+use topics_server_attention::notices::types::{NoticeType, NOTICE_SOUND_IDS, NOTICE_TYPES};
+use topics_server_attention::notify::service::NoticeAudience;
+use topics_server_core::rusqlite::Connection;
+use topics_server_core::{js, Ctx, Role};
+use topics_server_hub::local::LocalHub;
+
+use super::http;
+use super::push::person_of;
+use crate::wire::chat_around::person::Person;
+use crate::App;
+
+fn tester() -> &'static NoticeTester {
+    static TESTER: OnceLock<NoticeTester> = OnceLock::new();
+    TESTER.get_or_init(NoticeTester::default)
+}
+
+pub fn router() -> Router<Ctx> {
+    Router::new()
+        .route("/api/notifications/preferences", get(list).fallback(http::unmatched))
+        .route("/api/notifications/preferences/{type}", put(change).fallback(http::unmatched))
+        .route("/api/notifications/test", post(test).fallback(http::unmatched))
+        .route("/api/notifications/test/{id}/answer", post(answer).fallback(http::unmatched))
+}
+
+async fn person(ctx: &Ctx) -> Result<String, Response> {
+    let (device, guest) = (ctx.caller.device.clone(), ctx.caller.role == Some(Role::Guest));
+    ctx.db.read(move |db| Ok(person_of(db, device.as_deref(), guest))).await.map_err(http::db_failed)
+}
+
+fn view(db: &Connection, person: &str, notice: NoticeType) -> Value {
+    let mut out = Map::new();
+    out.insert("type".into(), notice.as_str().into());
+    out.extend(preference_json(&read_notice_preference(db, person, notice)));
+    Value::Object(out)
+}
+
+async fn list(ctx: Ctx) -> Response {
+    let me = match person(&ctx).await {
+        Ok(me) => me,
+        Err(response) => return response,
+    };
+    match ctx.db.read(move |db| Ok(NOTICE_TYPES.map(|t| view(db, &me, t)))).await {
+        Ok(types) => http::ok(json!({ "types": types, "sounds": NOTICE_SOUND_IDS })),
+        Err(why) => http::db_failed(why),
+    }
+}
+
+/// `isPersonForOwnSetting`: the signature when a key is registered, the interface
+/// when none is, unless the signature is asked for.
+fn person_for_own_setting(person: &Person, parts: &axum::http::request::Parts, body: &[u8]) -> bool {
+    let target = parts.uri.path_and_query().map_or("", |p| p.as_str());
+    if tokio::task::block_in_place(|| person.verified(parts.method.as_str(), target, &parts.headers, body)) {
+        return true;
+    }
+    if std::env::var("TOPICS_REQUIRE_PERSON_SIGNATURE").is_ok_and(|v| v == "1") || !person.by_interface(&parts.headers) {
+        return false;
+    }
+    tokio::task::block_in_place(|| person.keys().read()).is_none()
+}
+
+fn refused(what: &str) -> Response {
+    http::json(403, Person::only_body(what))
+}
+
+async fn change(ctx: Ctx, Extension(app): Extension<Arc<App>>, Path(kind): Path<String>, request: Request) -> Response {
+    let (parts, bytes) = match http::read(request, http::BODY_CAP).await {
+        Ok(read) => read,
+        Err(response) => return response,
+    };
+    if !person_for_own_setting(&Person::new(&app, &ctx), &parts, &bytes) {
+        return refused("choosing where the person's notices go");
+    }
+    let Some(notice) = NoticeType::parse(&kind) else { return http::error(404, "unknown notice type") };
+    let me = match person(&ctx).await {
+        Ok(me) => me,
+        Err(response) => return response,
+    };
+    let body = http::parse(&bytes).unwrap_or(Value::Null);
+    let written = ctx.db.write(move |db| {
+        let next = match patch_notice_preference(&read_notice_preference(db, &me, notice), &body) {
+            Ok(next) => next,
+            Err(why) => return Ok(Err(why)),
+        };
+        write_notice_preference(db, &me, notice, &next, &js::iso_time(js::now_ms()))?;
+        Ok(Ok(view(db, &me, notice)))
+    });
+    match written.await {
+        Ok(Ok(view)) => http::ok(view),
+        Ok(Err(why)) => http::error(400, &why),
+        Err(why) => http::db_failed(why),
+    }
+}
+
+async fn test(ctx: Ctx, Extension(app): Extension<Arc<App>>, request: Request) -> Response {
+    let (parts, bytes) = match http::read(request, http::BODY_CAP).await {
+        Ok(read) => read,
+        Err(response) => return response,
+    };
+    if !Person::new(&app, &ctx).by_interface(&parts.headers) {
+        return refused("testing the person's notices");
+    }
+    let body = http::parse(&bytes).unwrap_or(Value::Null);
+    let Some(notice) = body["type"].as_str().and_then(NoticeType::parse) else { return http::error(400, "type must be a notice type") };
+    let me = match person(&ctx).await {
+        Ok(me) => me,
+        Err(response) => return response,
+    };
+    let owner = me.clone();
+    let read = ctx.db.read(move |db| {
+        let setting = db.query_row("SELECT time_zone FROM app_settings WHERE id = 1", [], |r| r.get::<_, Option<String>>(0)).ok().flatten();
+        Ok((read_notice_preference(db, &owner, notice), topics_server_prefs::zone::device(setting.as_deref()).name().to_string()))
+    });
+    let (preference, zone) = match read.await {
+        Ok(read) => read,
+        Err(why) => return http::db_failed(why),
+    };
+    let hub = app.services.find::<LocalHub>();
+    let to_person = |person: &str, frame: Value| {
+        let Some(hub) = &hub else { return 0 };
+        // Which of the connected devices are the person's is read before the frame is queued.
+        hub.send_to_windows(&frame, &|device| ctx.db.read_blocking(|db| Ok(person_of(db, device, false))).is_ok_and(|p| p == person))
+    };
+    let sender = app.services.get::<PushService>();
+    let push = |notice, payload, channel| {
+        let (sender, person_id) = (sender.clone(), me.clone());
+        async move { sender.send_notice(notice, payload, Some(NoticeAudience { person_id, channel })).await }
+    };
+    let test = Test { person_id: &me, notice, preference, now_ms: js::now_ms(), device_zone: &zone };
+    match tester().send(test, to_person, push).await {
+        Ok(channels) => http::ok(json!({ "type": notice.as_str(), "channels": channels })),
+        Err(many) => http::json(429, json!({ "error": "too many tests", "code": "rate_limited", "retryAfterMs": many.retry_after_ms })),
+    }
+}
+
+async fn answer(ctx: Ctx, Extension(app): Extension<Arc<App>>, Path(id): Path<String>, request: Request) -> Response {
+    let (parts, bytes) = match http::read(request, http::BODY_CAP).await {
+        Ok(read) => read,
+        Err(response) => return response,
+    };
+    if !Person::new(&app, &ctx).by_interface(&parts.headers) {
+        return refused("testing the person's notices");
+    }
+    let me = match person(&ctx).await {
+        Ok(me) => me,
+        Err(response) => return response,
+    };
+    let body = http::parse(&bytes).unwrap_or(Value::Null);
+    if tester().answer(&me, &id, &body["banner"], &body["sound"]) {
+        http::ok(json!({ "ok": true }))
+    } else {
+        http::error(404, "no test waits for this answer")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::net::{IpAddr, Ipv4Addr};
+
+    use topics_server_core::{Bun, Caller, Db, Events, SOLE_WRITER};
+    use topics_server_db::{Database, MigrationSource, OpenOptions, SystemEnv};
+
+    use super::*;
+
+    /// The route is served by the whole app, with the defaults of a person who
+    /// chose nothing (and of a database with no table of preferences yet).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_five_types_are_listed_with_their_defaults() {
+        let dir = std::env::temp_dir().join(format!("wire-notices-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let options = OpenOptions { data_dir: dir.clone(), migrations: MigrationSource::default(), retired: false, fenced: false };
+        let database = Database::open(&options, &SystemEnv).unwrap();
+        let path = database.opened().path.clone();
+        database.close(&SystemEnv).unwrap();
+        let bun = Bun::new(1, "test");
+        let ctx = Ctx { db: Db::new(Some(path), [SOLE_WRITER.to_string()]), home: dir.clone(), data_dir: dir.clone(), caller: Caller::unknown(), bun: bun.clone(), events: Events::new(bun) };
+        let app = App::build(ctx, dir, 0);
+        let owner = Caller { role: Some(Role::Owner), address: IpAddr::V4(Ipv4Addr::LOCALHOST), via_tunnel: false, ..Caller::unknown() };
+        let (status, body) = topics_server_attention::inprocess::get(app.router(), app.ctx.clone(), owner, "/api/notifications/preferences").await.unwrap();
+        assert_eq!(status, 200);
+        assert_eq!(body["sounds"], json!(["classic", "rise", "low"]));
+        assert_eq!(body["types"].as_array().map(Vec::len), Some(5));
+        assert_eq!(body["types"][0], json!({ "type": "decide", "mac": true, "phone": true, "sound": { "id": "classic", "volume": 50, "repeat": 1, "on": true, "quietHours": null } }));
+    }
+}

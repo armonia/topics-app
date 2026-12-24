@@ -103,3 +103,11 @@ fn a_dev_server_address_is_followed_unless_it_is_the_server_itself() {
     assert_eq!(nav("https://localhost:8080/x", 3333).as_deref(), Some("https://localhost:8080"));
     assert_eq!(nav("localhost:3333 and localhost:123456", 3333), None);
 }
+
+#[test]
+fn a_bind_that_would_loosen_keeps_the_autonomy_of_the_chat() {
+    let fake = Fake::new(json!({ "topics": { "a": topic("a") }, "keptAutonomy": "ask" }));
+    assert!(projects::bind_topic_to_project(&fake, "a", "/nowhere/new", false, false));
+    let saved = fake.effects().iter().find_map(|e| e.get("save").cloned()).unwrap();
+    assert_eq!((&saved["autonomyLevel"], &saved["projectPath"]), (&json!("ask"), &json!("/nowhere/new")));
+}

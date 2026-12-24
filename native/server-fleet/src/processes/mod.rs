@@ -1,6 +1,7 @@
 //! See `api::processes`.
 
 pub mod census;
+pub mod cwds;
 pub mod executable;
 pub mod exit_wake;
 pub mod liveness;

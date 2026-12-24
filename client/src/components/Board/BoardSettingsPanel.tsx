@@ -13,11 +13,13 @@
  * Le RIGHE del pannello stanno un gradino piu' sotto, in `BoardSettingsSections.tsx`:
  * questo file tiene la struttura e le sezioni, non i singoli interruttori.
  */
+import '../../lib/i18n-board-words';
 import { useRef, useState } from 'react';
 import { CalendarClock, ChevronDown, ChevronRight, Laptop, PauseCircle, Sparkles } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { Select } from '../Shared/Select';
 import { Switch } from '../Shared/Switch';
+import { TextArea } from '../../ui/primitives/Field';
 import { MAX_CHECKS, boardApi, personPathsFromText, personPathsToText, type BoardSettings, type BoardSettingsPatch, type BoardTask, type BoardWorkflowView, type ReviewCheck } from '../../lib/board';
 import { DelegatedSightOkList } from './DelegatedSightOkList';
 import { NightModeCard } from './NightModeCard';
@@ -330,6 +332,7 @@ export function BoardSettingsPanel({ projectId, settings: s, dispatchOn, models,
         </div>
         <DelegatedSightOkList projectId={projectId} />
         <ReviewChecksField checks={s.reviewChecks} onSave={(reviewChecks) => patch({ reviewChecks })} />
+        <KickoffRulesField value={s.kickoffRules ?? ''} onSave={(kickoffRules) => patch({ kickoffRules })} />
         <DeployCommandField
           value={s.deployCommand}
           suggestion={(s as { deployCommandSuggestion?: string | null }).deployCommandSuggestion ?? null}
@@ -338,6 +341,36 @@ export function BoardSettingsPanel({ projectId, settings: s, dispatchOn, models,
       </SettingsSection>
       </div>
       </details>
+    </div>
+  );
+}
+
+/**
+ * The working rules of this board, carried into the kickoff of every agent it
+ * starts. Free text, one rule per line; saved on blur like the checks above.
+ */
+function KickoffRulesField({ value, onSave }: { value: string; onSave: (v: string) => void }) {
+  const tr = useT();
+  const [draft, setDraft] = useState<string | null>(null);
+  const text = draft ?? value;
+  const commit = () => {
+    if (draft === null) return;
+    setDraft(null);
+    if (draft.trim() !== value.trim()) onSave(draft.trim());
+  };
+  return (
+    <div className="space-y-1" title={tr('board.settings.kickoffRulesTitle')}>
+      <TextArea
+        testId="board-kickoff-rules"
+        label={<>{tr('board.settings.kickoffRules')} <span className="text-app-text-muted">{tr('board.settings.kickoffRulesHint')}</span></>}
+        filled
+        value={text}
+        maxLength={8000}
+        onChange={setDraft}
+        onBlur={commit}
+        rows={Math.min(8, Math.max(2, text.split('\n').length))}
+      />
+      {draft !== null && <p className="text-mini text-app-text-muted">{tr('board.settings.saveOnBlur')}</p>}
     </div>
   );
 }

@@ -56,7 +56,8 @@ import { canOpenTaskSession, shouldExplainMissingSession, type TaskSessionState 
 import { TaskCountdown } from './TaskCountdown';
 import { TaskContextChip } from './TaskContextChip';
 import { TaskChildrenChip } from './TaskChildrenChip';
-import type { EstimateBasis } from '../../../../shared/task-countdown';
+import { cardClock } from '../../../../shared/work-measure';
+import { WorkedTime } from './WorkedTime';
 import { useCardRenderer } from './useCardRenderer';
 import { fmtMs, fmtTok, fmtAttesa, fmtUsd, taskCopyText } from './format';
 import { UpdatedAgo } from './UpdatedAgo';
@@ -520,7 +521,6 @@ type CardDragProps = {
 
 type CardProps = {
   /** Estimate learned from the project's closed cards; null = none. */
-  estimate?: EstimateBasis | null;
   task: BoardTask; onOpen: OpenTask; showProject: boolean;
   /** The card cannot be picked up (the merged column: no status to move between); a click still opens it. */
   dragDisabled?: boolean;
@@ -566,7 +566,7 @@ type CardProps = {
   density?: BoardDensity;
 };
 
-const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showProject: showProjectOwn, error, onError, onRefetch, onOpenTopic, sessionState = 'unknown', parentTitle, projectPath, live, awaiting, justMovedTo, justCreated, archived = false, density = 'full', paneBoardId: _paneBoardId, paneSettings: _paneSettings, setNodeRef, dragDisabled = false, dragAttributes: attributes, dragListeners: listeners, isDragging, dragTransform, dragTransition: transition, boardTopicsRoutingDefault }: CardProps & CardDragProps & { boardTopicsRoutingDefault: boolean | null }) {
+const CardBody = memo(function CardBody({ task, onOpen, showProject: showProjectOwn, error, onError, onRefetch, onOpenTopic, sessionState = 'unknown', parentTitle, projectPath, live, awaiting, justMovedTo, justCreated, archived = false, density = 'full', paneBoardId: _paneBoardId, paneSettings: _paneSettings, setNodeRef, dragDisabled = false, dragAttributes: attributes, dragListeners: listeners, isDragging, dragTransform, dragTransition: transition, boardTopicsRoutingDefault }: CardProps & CardDragProps & { boardTopicsRoutingDefault: boolean | null }) {
   // MSEL-01: subscribed, so a snapshot that lands after the first paint adds
   // «· via Topics»; the boolean re-renders the card only when it flips.
   const getRunsThroughTopics = () => cardRunsThroughTopics(task, getProvidersSnapshotState().snapshot, boardTopicsRoutingDefault);
@@ -764,7 +764,7 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
   // THE MEASURE BAND is drawn in progress (live) or whenever the turn has a
   // model or a time. «ora» lives inside it then, and alone on the foot otherwise.
   const measureShown = (!!live && !live.retry && task.dispatchState === 'working')
-    || !!(task.model || task.agentMs > 0 || task.agentTokens > 0);
+    || !!(task.model || task.agentMs > 0 || !!task.workSince || task.agentTokens > 0);
   const updatedAgo = (tone: string) => (
     <span
       className={`shrink-0 whitespace-nowrap text-compact leading-4 md:text-mini ${tone}`}
@@ -1983,7 +1983,7 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
             still closes the row, on the right. */}
         {live && !live.retry && task.dispatchState === 'working' ? (
           <LiveEffortChip usage={live} label={measureLine} trailing={updatedAgo('')} taskId={task.id} />
-        ) : (task.model || task.agentMs > 0 || task.agentTokens > 0) ? (
+        ) : (task.model || task.agentMs > 0 || !!task.workSince || task.agentTokens > 0) ? (
           // The model always lives here, in the time/effort chip — never as a
           // second standalone chip. Before the agent has logged any time we
           // show just the model; once it runs we prepend it to the timer effort,
@@ -2012,13 +2012,13 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
             className="flex w-full min-w-0 max-w-full flex-wrap items-center justify-between gap-x-2 gap-y-0.5 rounded-lg bg-black/[0.12] px-2.5 py-1.5 text-compact leading-4 md:text-mini text-app-text-secondary dark:bg-white/[0.16] tabular-nums"
           ><span className="min-w-32 flex-1 break-words" title={measureLine}>{measureLine}</span>{/* THE DOLLARS, when the card has a priced spend: the token figure is the
               cost-weighted volume, this is what it came to. Right side: never wrapped, never cut. The
-              last update closes the band too: «ora» on a line of its own under it was a second row. */}<span className="flex shrink-0 items-center gap-2 whitespace-nowrap"><span className="inline-flex items-center gap-1">{(task.agentMs > 0 || costo > 0) && <><Timer size={STATUS_GLYPH_PX} className="shrink-0" aria-hidden />{fmtMs(task.agentMs)}{costo > 0 && ` · ${fmtTok(costo)}`}</>}{task.agentCostCents > 0 && <span data-testid="card-spend"> · {fmtUsd(task.agentCostCents, locale)}</span>}</span>{task.status !== 'in_progress' && updatedAgo('')}</span></span>
+              last update closes the band too: «ora» on a line of its own under it was a second row. */}<span className="flex shrink-0 items-center gap-2 whitespace-nowrap"><span className="inline-flex items-center gap-1">{(task.agentMs > 0 || !!task.workSince || costo > 0) && <><Timer size={STATUS_GLYPH_PX} className="shrink-0" aria-hidden /><WorkedTime card={task} />{costo > 0 && ` · ${fmtTok(costo)}`}</>}{task.agentCostCents > 0 && <span data-testid="card-spend"> · {fmtUsd(task.agentCostCents, locale)}</span>}</span>{task.status !== 'in_progress' && updatedAgo('')}</span></span>
         ) : null}
         {/* THE COUNTDOWN AND THE WEIGHT, on a row of their own under the effort chip: inside it they squeezed the
             description block to one letter per line and ran past the card's edge. Wraps, never overflows. */}
         {task.status === 'in_progress' && (
           <div data-testid="card-work-row" className="flex min-w-0 max-w-full flex-wrap items-center gap-x-2 gap-y-1 overflow-hidden text-compact leading-4 md:text-mini">
-            {task.status === 'in_progress' && task.assignedTopicId && <TaskChildrenChip assignedTopicId={task.assignedTopicId} />}{task.status === 'in_progress' && <TaskContextChip assignedTopicId={task.assignedTopicId} />}{task.status === 'in_progress' && <CardLiveWeightChip taskId={task.id} />}{task.status === 'in_progress' && <TaskCountdown basis={estimate} elapsedMs={task.agentMs} stepsDone={task.subtaskDoneCount} stepsTotal={task.subtaskCount} />}
+            {task.status === 'in_progress' && task.assignedTopicId && <TaskChildrenChip assignedTopicId={task.assignedTopicId} />}{task.status === 'in_progress' && <TaskContextChip assignedTopicId={task.assignedTopicId} />}{task.status === 'in_progress' && <CardLiveWeightChip taskId={task.id} />}{task.status === 'in_progress' && <TaskCountdown clock={cardClock(task)} />}
           </div>
         )}
         {/* WHICH MACHINE it runs on, next to the model it runs with. Only when

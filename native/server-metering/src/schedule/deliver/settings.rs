@@ -96,6 +96,14 @@ fn digest_of(value: &Value) -> Option<DigestSettings> {
     })
 }
 
+/// Two clocks and a time zone (absent = the device's). `None` when any of them cannot be read.
+pub fn parse_quiet_hours(raw: &Value) -> Option<QuietHours> {
+    let zone = text(&raw["tz"]);
+    let (from, to) = (text(&raw["from"]), text(&raw["to"]));
+    let valid = clock_minutes(&from).is_some() && clock_minutes(&to).is_some() && (zone.is_empty() || zone_is_valid(&zone));
+    valid.then(|| QuietHours { from, to, tz: (!zone.is_empty()).then_some(zone) })
+}
+
 /// `env_command`: the value of `TOPICS_OWNER_ALERT_COMMAND`, a JSON argv.
 pub fn parse_delivery_settings(raw: Option<&str>, env_command: Option<&str>) -> DeliverySettings {
     let value: Value = raw.filter(|r| !r.is_empty()).and_then(|r| serde_json::from_str(r).ok()).unwrap_or(Value::Null);
@@ -114,14 +122,10 @@ pub fn parse_delivery_settings(raw: Option<&str>, env_command: Option<&str>) -> 
     } else {
         from_env.as_ref().map(|_| Destination::default())
     };
-    let quiet = &value["quietHours"];
-    let zone = text(&quiet["tz"]);
-    let (from, to) = (text(&quiet["from"]), text(&quiet["to"]));
-    let valid = clock_minutes(&from).is_some() && clock_minutes(&to).is_some() && (zone.is_empty() || zone_is_valid(&zone));
     DeliverySettings {
         adapter: configured.or(from_env),
         owner,
-        quiet_hours: valid.then(|| QuietHours { from, to, tz: (!zone.is_empty()).then_some(zone) }),
+        quiet_hours: parse_quiet_hours(&value["quietHours"]),
         agent_jobs: if value["agentJobs"] == "auto" { "auto" } else { "ask" },
         digest: digest_of(&value["digest"]),
     }

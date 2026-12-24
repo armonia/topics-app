@@ -156,15 +156,8 @@ pub(crate) fn call(name: &str, args: &Value) -> Answer {
         "taskModelMatchesSession" => json!(coding::task_model_matches_session(s, maybe::<coding::Session>(b).as_ref(), c.as_bool())),
 
         "estimateBasis" => json!(task_countdown::estimate_basis(&of::<Vec<Value>>(a).iter().map(|d| d["agentMs"].as_f64().unwrap_or(f64::NAN)).collect::<Vec<_>>())),
-        "revisedEstimate" => {
-            let basis = task_countdown::EstimateBasis {
-                departure_ms: a["departureMs"].as_f64().unwrap_or(0.0),
-                history_ms: of(&a["historyMs"]),
-            };
-            json!(task_countdown::revised_estimate(&basis, b.as_f64().unwrap_or(0.0)))
-        }
 
-        "isTaskLabel" => json!(s.is_some_and(task_labels::is_task_label)),
+                "isTaskLabel" => json!(s.is_some_and(task_labels::is_task_label)),
         "isCloserLabel" => json!(s.is_some_and(task_labels::is_closer_label)),
         "isKindLabel" => json!(s.is_some_and(task_labels::is_kind_label)),
         "isUserVisibleFile" => json!(task_labels::is_user_visible_file(text(a))),

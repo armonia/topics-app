@@ -452,7 +452,6 @@ impl Engine {
             return false;
         }
         self.end_live_turn(task_id);
-        self.record_turn_ms(task_id, t0);
         self.on_turn_end(task_id, Some(self.clock() - t0), turn_end.cloned(), false);
         true
     }
@@ -499,7 +498,7 @@ impl Engine {
         let (timeout_ms, idle_ms) = self.turn_limits(t, policy);
         let t0 = self.clock();
         let usage0 = self.anchor_usage(task_id, session_key, t.model());
-        self.start_live_turn(t, session_key, t0, usage0, t.model());
+        self.start_live_turn(t, session_key, t0, usage0, t.model(), false);
         // The nudge goes through the claim on the task, a resume never does.
         let content = if opts.continuation {
             let last_chance = t.get("dispatchAttempts").and_then(Value::as_u64).is_some_and(|n| n >= u64::from(self.attempt_cap(t)));
@@ -605,7 +604,7 @@ impl Engine {
         let (timeout_ms, idle_ms) = self.turn_limits(t, policy);
         let t0 = self.clock();
         let usage0 = self.anchor_usage(task_id, session_key, t.model());
-        self.start_live_turn(t, session_key, t0, usage0, t.model());
+        self.start_live_turn(t, session_key, t0, usage0, t.model(), true);
         let options = json!({ "timeoutMs": timeout_ms, "idleMs": idle_ms });
         let run = async {
             match self.ports.reattach(session_key, options) {

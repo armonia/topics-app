@@ -199,7 +199,7 @@ impl MovePorts for Fake {
     fn canonical_project_path(&self, path: &str) -> String {
         path.to_string()
     }
-    fn move_chat(&self, actor: &Value, topic_id: &str, to: &Value) -> Value {
+    fn move_chat(&self, actor: &Value, topic_id: &str, to: &Value, _may_widen: bool) -> Value {
         self.log("move_chat", json!([actor, topic_id, to]));
         self.r("move_chat", topic_id)
     }

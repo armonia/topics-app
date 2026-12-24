@@ -19,6 +19,7 @@ mod icon;
 mod icon_watch;
 mod js;
 pub mod pause;
+pub mod project_links;
 mod projects;
 mod quota;
 mod restore;
@@ -207,7 +208,18 @@ pub fn write(env: &Env, db: &Connection, request: &Request) -> Option<Outcome> {
 /// [`write`] in a server that knows which sessions are streaming (`activeStreams`):
 /// a restore is refused for them.
 pub fn write_while(env: &Env, db: &Connection, request: &Request, streaming: &dyn Fn(&str) -> bool) -> Option<Outcome> {
-    writes::handle(env, db, request).or_else(|| restore::handle(env, db, request, streaming))
+    // Nobody to verify a person with: what only the person may do is refused.
+    let gate = |what: &str| Some(topics_server_shared::server::person_signature::person_only_body(what, None));
+    write_gated(env, db, request, streaming, &gate)
+}
+
+/// `isVerifiedPerson`, asked only when an action needs it: `None` for the
+/// person, else the 403 body naming the action (`personOnlyBody`).
+pub type PersonGate<'a> = &'a dyn Fn(&str) -> Option<Value>;
+
+/// [`write_while`] in a server that can verify the person.
+pub fn write_gated(env: &Env, db: &Connection, request: &Request, streaming: &dyn Fn(&str) -> bool, gate: PersonGate) -> Option<Outcome> {
+    writes::handle(env, db, request, gate).or_else(|| restore::handle(env, db, request, streaming))
 }
 
 /// `Ok(None)` and `Err` both leave the request to Bun.

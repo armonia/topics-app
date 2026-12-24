@@ -12,6 +12,8 @@ use super::background::TaskChange;
 use super::compose::*;
 use super::entry::{Entry, LiveCard, LiveInputs, SavedRow};
 use super::js::{iso, or_null, parse_date, string_of, text, truthy};
+use crate::notices::routing::{route_notice, NoticePreference};
+use crate::notices::types::notice_type_of_subject;
 use crate::api::{is_attention_subject, task_id_of_subject, terminal_id_of_subject, topic_id_of_subject};
 use crate::ports::AttentionPorts;
 
@@ -650,7 +652,8 @@ impl AttentionStore {
                 description.get_or_insert_with(Map::new).extend(words);
             }
             let spoken = if composition.state == "idle" { self.compose(i, true) } else { composition.clone() };
-            let words = self.fact_of(subject, &spoken, &self.entries.list[i].row, description.as_ref()).and_then(|fact| self.ports.build_announcement(&fact));
+            let fact = self.fact_of(subject, &spoken, &self.entries.list[i].row, description.as_ref());
+            let words = fact.as_ref().and_then(|fact| self.ports.build_announcement(fact));
             if let Some(words) = words {
                 // The row is written always, born seen when the subject was in front.
                 let mut record = words["record"].clone();
@@ -664,19 +667,24 @@ impl AttentionStore {
                         None
                     }
                 };
-                if !description.as_ref().is_some_and(|d| truthy(d.get("silenced"))) {
+                let kind = fact.as_ref().and_then(|f| f["kind"].as_str()).unwrap_or("");
+                let notice = notice_type_of_subject(subject, kind != "finished" && kind != "error", kind == "error");
+                let silenced = description.as_ref().is_some_and(|d| truthy(d.get("silenced")));
+                // Silenced and born seen are facts of the subject; the channels are each person's.
+                let route = route_notice(silenced, born_seen, &NoticePreference::default(), self.ports.now_ms(), "UTC");
+                if route.announce {
                     let push = &words["push"];
-                    let mut out = json!({ "title": push["title"], "body": push["body"], "tag": subject, "url": push.get("url").filter(|u| !u.is_null()).cloned().unwrap_or(json!("/")) });
+                    let mut out = json!({ "title": push["title"], "body": push["body"], "tag": subject, "url": push.get("url").filter(|u| !u.is_null()).cloned().unwrap_or(json!("/")), "noticeType": notice });
                     for key in ["actions", "requests"] {
                         if truthy(push.get(key)) {
                             out[key] = push[key].clone();
                         }
                     }
                     announce = Some(out);
-                    if !born_seen {
+                    if route.push {
                         let mut payload = push.clone();
                         payload["badge"] = json!(self.push_badge_count());
-                        if let Err(error) = self.ports.send_push(payload) {
+                        if let Err(error) = self.ports.send_push(payload, notice) {
                             eprintln!("[attention] push failed: {error}");
                         }
                     }

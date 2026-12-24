@@ -130,11 +130,17 @@ impl Assets {
         if headers.get("sec-fetch-site").is_some_and(|v| v == "same-origin") {
             html = html.replacen("<head>", "<head><meta name=\"topics-from-inside\">", 1);
         }
-        Some(response(html.into_bytes(), &[
+        let mut head = vec![
             ("content-type", "text/html; charset=utf-8"),
             ("cache-control", "no-store"),
             ("content-security-policy", FRAME_ANCESTORS),
-        ]))
+        ];
+        // By it the service worker knows whether its offline copy is current
+        // without reading the page (SWCACHE-01).
+        if !rev.is_empty() {
+            head.push(("x-bundle-rev", rev.as_str()));
+        }
+        Some(response(html.into_bytes(), &head))
     }
 }
 
@@ -277,6 +283,16 @@ mod tests {
     fn the_rev_names_the_entry_files_once_and_sorted() {
         let html = r#"<script src="/assets/index-b.js"></script><link href="/assets/index-a.css"><i>/assets/index-b.js</i>"#;
         assert_eq!(bundle_rev(html), "/assets/index-a.css,/assets/index-b.js");
+    }
+
+    #[tokio::test]
+    async fn the_shell_names_its_bundle_in_a_header() {
+        let dir = std::env::temp_dir().join(format!("shell-rev-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("index.html"), r#"<head><script src="/assets/index-b.js"></script>"#).unwrap();
+        let shell = Assets::new(dir.clone(), 3333).shell(&HeaderMap::new(), false).await.unwrap();
+        assert_eq!(shell.headers().get("x-bundle-rev").unwrap(), "/assets/index-b.js");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

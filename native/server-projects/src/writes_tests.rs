@@ -34,7 +34,7 @@ fn world(name: &str) -> World {
     db.execute_batch(
         "CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT NOT NULL, slug TEXT NOT NULL UNIQUE, path TEXT NOT NULL, color TEXT, icon TEXT,
             archived INTEGER NOT NULL DEFAULT 0, org_id TEXT, owner_person_id TEXT, incognito INTEGER NOT NULL DEFAULT 0, parent_id TEXT,
-            merge_mode TEXT, publish_mode TEXT, channel_chat TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+            merge_mode TEXT, publish_mode TEXT, permission_policy TEXT, permission_rules TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
             session_default_provider TEXT, session_default_model TEXT, session_default_effort TEXT, session_default_fast INTEGER,
             session_default_subagent_model TEXT);
          CREATE TABLE worktrees (id TEXT, project_id TEXT, abs_path TEXT);
@@ -45,7 +45,8 @@ fn world(name: &str) -> World {
          CREATE TABLE orgs (id TEXT, revoked_at TEXT, created_at TEXT);
          CREATE TABLE org_members (org_id TEXT, person_id TEXT, revoked_at TEXT, local_blocked_at TEXT);
          CREATE TABLE ui_state (key TEXT PRIMARY KEY, value TEXT, payload_version INTEGER, server_seq INTEGER, updated_at TEXT);
-         CREATE TABLE topics (id TEXT, project_path TEXT);
+         CREATE TABLE project_channels (project_id TEXT, chat TEXT, created_at TEXT, PRIMARY KEY (project_id, chat));
+         CREATE TABLE topics (id TEXT, project_path TEXT, permission_policy TEXT, autonomy_level TEXT);
          CREATE TABLE terminal_sessions (cwd TEXT);
          CREATE TABLE app_settings (id INTEGER, quota_default_limit REAL, quota_default_unit TEXT);
          CREATE TABLE project_quota (project_id TEXT PRIMARY KEY, limit_24h_pct REAL, limit_none INTEGER NOT NULL DEFAULT 0, limit_unit TEXT,
@@ -335,4 +336,50 @@ fn quota_limit_choices() {
     assert_eq!(set(json!({ "path": path, "limit": 7 })).reply.body, json!({ "error": "limit must be one of , 5, 10, 20, 30, 40, 50, 75, 100" }));
     assert_eq!(set(json!({ "limit": 20 })).reply.body, json!({ "error": "path required" }));
     assert_eq!(set(json!({ "path": path, "limit": 20, "unit": "x" })).reply.status, 400);
+}
+
+#[test]
+fn a_patch_takes_a_list_of_channels_and_refuses_the_single_one() {
+    let w = world("channels");
+    let id = w.project("Repo", &w.folder("repo"));
+    let one = format!("/api/projects/{id}");
+    let old = w.ask("PATCH", &one, json!({ "channelChat": null }));
+    assert_eq!(old.reply.status, 409);
+    for bad in [json!(null), json!("a"), json!(["ok", "no space"]), json!([1])] {
+        assert_eq!(w.ask("PATCH", &one, json!({ "channelChats": bad })).reply.status, 400);
+    }
+    let set = w.ask("PATCH", &one, json!({ "channelChats": ["-100", "a@b.c", "-100"] }));
+    assert_eq!(set.reply.body["channelChats"], json!(["-100", "a@b.c"]), "{:?}", set.reply.body);
+    let renamed = w.ask("PATCH", &one, json!({ "name": "Other" }));
+    assert_eq!(renamed.reply.body["channelChats"], json!(["-100", "a@b.c"]));
+    assert_eq!(w.ask("PATCH", &one, json!({ "channelChats": [] })).reply.body["channelChats"], json!([]));
+}
+
+#[test]
+fn what_loosens_a_chat_needs_the_person() {
+    let w = world("policy");
+    let path = w.folder("repo");
+    let id = w.project("Repo", &path);
+    let one = format!("/api/projects/{id}");
+    let by_person = |method: &str, at: &str, body: Value| {
+        let bytes = body.to_string().into_bytes();
+        let request = Request { method, path: at, query: "", body: &bytes, device_id: None };
+        crate::write_gated(&w.env, &w.db, &request, &|_| false, &|_| None).expect("a projects route")
+    };
+    let body = json!({ "permissionPolicy": "ask", "permissionRules": "  never deploy  " });
+    let refused = w.ask("PATCH", &one, body.clone());
+    assert_eq!((refused.reply.status, &refused.reply.body["code"]), (403, &json!("person_only")));
+    let set = by_person("PATCH", &one, body);
+    assert_eq!((&set.reply.body["permissionPolicy"], &set.reply.body["permissionRules"]), (&json!("ask"), &json!("never deploy")));
+    assert_eq!(by_person("PATCH", &one, json!({ "permissionPolicy": "loose" })).reply.status, 400);
+    assert_eq!(by_person("PATCH", &one, json!({ "permissionRules": "x".repeat(2001) })).reply.status, 400);
+
+    // A chat of this project: dropping the project would lift it from ask to review.
+    w.db.execute("INSERT INTO topics (id, project_path) VALUES ('t', ?)", [&path]).unwrap();
+    for (method, at) in [("DELETE", one.clone()), ("POST", format!("{one}/archive"))] {
+        assert_eq!(w.ask(method, &at, Value::Null).reply.status, 403, "{method} {at}");
+    }
+    assert_eq!(by_person("POST", &format!("{one}/archive"), Value::Null).reply.status, 200);
+    // Restoring tightens, so it is free.
+    assert_eq!(w.ask("POST", &format!("{one}/restore"), Value::Null).reply.status, 200);
 }

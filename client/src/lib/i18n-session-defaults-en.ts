@@ -21,7 +21,7 @@ const SESSION_DEFAULTS_EN: Dict = {
   'sessionDefaults.profile': 'Let the profile decide',
   'sessionDefaults.on': 'On',
   'sessionDefaults.off': 'Off',
-  'sessionDefaults.follows': 'Follows global: {value}',
+  'sessionDefaults.follows': 'Global: {value}',
   'sessionDefaults.saveFailed': 'Could not save.',
 };
 

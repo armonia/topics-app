@@ -144,6 +144,12 @@ impl Host for Fake {
     fn apply_settings(&self, _: Map<String, Value>) -> Result<(), NotWired> {
         Err(NotWired("apply"))
     }
+    fn is_verified_person(&self, _: &crate::Call) -> Result<bool, NotWired> {
+        Ok(false)
+    }
+    fn person_only_body(&self, what: &str) -> Result<Value, NotWired> {
+        Ok(json!({ "error": what }))
+    }
 }
 
 const ORIGIN: &str = "https://example.invalid/tests/nodes.git";
@@ -290,4 +296,16 @@ async fn a_delegated_run_lives_and_dies_with_its_authorization() {
     assert_eq!(count(&fake, "SELECT COUNT(*) FROM delegated_node_requests WHERE last_error = 'blocked:blocks_live_dependent'"), 1);
     let (status, _, _) = send(&nodes, "GET", &report, Value::Null, delegated, &capability).await;
     assert_eq!(status, 404);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn letting_the_cleanup_remove_needs_the_person() {
+    let (_fake, nodes) = setup("gc-mode");
+    // The fake host signs nobody: a preview passes, the write is refused before it is applied.
+    let ask = json!({ "gcMode": "remove" });
+    let (status, body, _) = send(&nodes, "PUT", "/api/nodes/worktree-policy", ask, owner(), &[]).await;
+    assert_eq!((status, body["error"].as_str()), (403, Some("letting the cleanup remove worktrees")), "{body}");
+    // Back to `list` is free: it reaches the write.
+    let (status, _, _) = send(&nodes, "PUT", "/api/nodes/worktree-policy", json!({ "gcMode": "list" }), owner(), &[]).await;
+    assert_eq!(status, 501);
 }

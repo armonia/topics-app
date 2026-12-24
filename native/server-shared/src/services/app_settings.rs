@@ -107,6 +107,7 @@ settings! {
     worktree_disk_floor_gb: num => "worktreeDiskFloorGb", "worktree_disk_floor_gb",
     cargo_target_mode: text => "cargoTargetMode", "cargo_target_mode",
     gc_foreign: text => "gcForeign", "gc_foreign",
+    worktree_gc_mode: text => "worktreeGcMode", "worktree_gc_mode",
     worktree_abandon_days: num => "worktreeAbandonDays", "worktree_abandon_days",
     claude_worktree_hooks: text => "claudeWorktreeHooks", "claude_worktree_hooks",
     worktree_quarantine_days: num => "worktreeQuarantineDays", "worktree_quarantine_days",
@@ -132,6 +133,7 @@ settings! {
     machine_health: text => "machineHealth", "machine_health_json",
     process_reaper: text => "processReaper", "process_reaper_json",
     agent_deletable_folders: text => "agentDeletableFolders", "agent_deletable_folders",
+    default_permission_policy: text => "defaultPermissionPolicy", "default_permission_policy",
     mem_gate_compressor_pct: num => "memGateCompressorPct", "mem_gate_compressor_pct",
     mem_gate_pressure_level: num => "memGatePressureLevel", "mem_gate_pressure_level",
     mem_gate_free_mb: num => "memGateFreeMb", "mem_gate_free_mb",
@@ -181,6 +183,7 @@ const WRITE_ORDER: &[&str] = &[
     "worktreeDiskFloorGb",
     "cargoTargetMode",
     "gcForeign",
+    "worktreeGcMode",
     "worktreeAbandonDays",
     "claudeWorktreeHooks",
     "worktreeQuarantineDays",
@@ -239,9 +242,16 @@ fn read_flag(v: ValueRef<'_>) -> Option<bool> {
     }
 }
 
+const NEWER_COLUMNS: [&str; 2] = ["worktree_gc_mode", "default_permission_policy"];
+
 /// The row, or an error when it cannot be read. A missing row is all-null.
 pub fn read_app_settings(db: &Connection) -> topics_server_core::rusqlite::Result<AppSettings> {
-    let columns: Vec<&str> = COLUMNS.iter().map(|c| c.1).collect();
+    // A database from before the newest migrations reads them as never touched.
+    let there: Vec<String> = db.prepare("SELECT name FROM pragma_table_info('app_settings')")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
+    let columns: Vec<String> = COLUMNS
+        .iter()
+        .map(|c| if NEWER_COLUMNS.contains(&c.1) && !there.iter().any(|t| t == c.1) { format!("NULL AS {}", c.1) } else { c.1.to_string() })
+        .collect();
     let sql = format!("SELECT {} FROM app_settings WHERE id = 1", columns.join(", "));
     Ok(db.query_row(&sql, [], from_row).optional()?.unwrap_or_default())
 }

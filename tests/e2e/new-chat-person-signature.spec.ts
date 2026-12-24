@@ -36,55 +36,46 @@ async function macWithNoKey(page: Page): Promise<string[]> {
   return refused;
 }
 
+const composerOf = (page: Page) => page.getByRole("textbox", { name: /Campo del messaggio per New Chat/ });
+
+/** The composer names a policy only when the chat has one of its own, and offers no level to pick. */
+async function expectNoLevelOfItsOwn(page: Page) {
+  await expect(page.getByTestId("composer-permission-policy")).toHaveCount(0);
+  await expect(page.getByTestId("composer-autonomy")).toHaveCount(0);
+}
+
 async function openNewChat(page: Page) {
   await goToApp(page);
   await page.keyboard.press("Escape");
   await page.getByTestId("pane-add-menu-trigger").first().click();
   await page.getByTestId("pane-add-menu").getByTestId("pane-add-menu-new-chat").click();
-  const level = page.getByTestId("composer-autonomy").last();
-  await expect(level).toBeVisible({ timeout: 15_000 });
-  return level;
+  await expect(composerOf(page)).toBeVisible({ timeout: 15_000 });
 }
 
-/** Sends the first message and waits for the chat the server made. Returns its autonomy there. */
-async function sendFirst(page: Page): Promise<string | undefined> {
+/** Sends the first message and waits for the chat the server made. Returns what it may do there. */
+async function sendFirst(page: Page): Promise<{ level?: string; policy: string | null }> {
   await mockChatStream(page, { chunks: ["eccomi"], userMessage: FIRST_MESSAGE });
   const born = page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/topics");
-  const composer = page.getByRole("textbox", { name: /Campo del messaggio per New Chat/ });
+  const composer = composerOf(page);
   await composer.fill(FIRST_MESSAGE);
   await composer.press("Enter");
   const { id } = (await (await born).json()) as { id: string };
   await expect(page.getByText("eccomi").first()).toBeVisible({ timeout: 15_000 });
-  const all = (await (await page.request.get("/api/topics")).json()) as { topics: Record<string, { autonomyLevel?: string }> };
-  return all.topics[id]?.autonomyLevel;
+  const all = (await (await page.request.get("/api/topics")).json()) as { topics: Record<string, { autonomyLevel?: string; permissionPolicy?: string | null }> };
+  return { level: all.topics[id]?.autonomyLevel, policy: all.topics[id]?.permissionPolicy ?? null };
 }
 
-test("a new chat after «Libero»: no refused write, no notice, and the level it really has", async ({ page }, info) => {
+test("a new chat after «Libero»: no refused write, no notice, and it follows the default policy", async ({ page }, info) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.addInitScript(() => localStorage.setItem("autonomy:last", "yolo"));
   const refused = await macWithNoKey(page);
-  const level = await openNewChat(page);
-  const onDraft = await level.getAttribute("data-level");
+  await openNewChat(page);
+  await expectNoLevelOfItsOwn(page);
   const onServer = await sendFirst(page);
   await page.screenshot({ path: `test-results/visual-proof/new-chat-person-signature-${info.project.name}.png` });
 
   expect(refused, "nothing is sent to be refused").toEqual([]);
   await expect(page.getByTestId("person-key-notice"), "opening a chat asks nobody for a signature").toHaveCount(0);
-  expect(onDraft, "the draft says what the chat will be").toBe("auto-apply");
-  expect(onServer).toBe("auto-apply");
-  await expect(level).toHaveAttribute("data-level", "auto-apply");
-});
-
-test("«Libero» picked on a chat not sent yet is refused there, with a reason, and never at its birth", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  const refused = await macWithNoKey(page);
-  const level = await openNewChat(page);
-  await level.click();
-  await page.getByTestId("composer-autonomy-yolo").last().click();
-  await expect(page.getByText(/«Libero» non è disponibile/)).toBeVisible();
-  await expect(level).toHaveAttribute("data-level", "auto-apply");
-
-  expect(await sendFirst(page)).toBe("auto-apply");
-  expect(refused).toEqual([]);
-  await expect(page.getByTestId("person-key-notice")).toHaveCount(0);
+  expect(onServer, "it follows the default, with nothing of its own").toEqual({ level: "auto-apply", policy: null });
+  await expectNoLevelOfItsOwn(page);
 });

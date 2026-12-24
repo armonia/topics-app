@@ -276,10 +276,10 @@ export const MIRROR_CANCEL_TIMEOUT_MS = 10_000;
 /** How long a node that does not answer keeps its card's run after a restart before the card goes back to the queue. */
 export const NODE_REATTACH_PATIENCE_MS = 30 * 60_000;
 
-/** The node never answered: no route, or no answer in time. A node that answered with any status did. */
-function nodeDidNotAnswer(err: unknown): boolean {
-  if (isNodeError(err)) return err.status === null && err.reason === "unreachable";
-  return err instanceof Error && /^no answer in \d+ ms$/.test(err.message);
+/** Only «not found» says the run is gone. No route, a 429, a 500 or an unreadable login say nothing about it. */
+function runIsGone(err: unknown): boolean {
+  const status = (err as { status?: unknown } | null)?.status;
+  return status === 404 || status === 410;
 }
 
 /** How long a mirror the node refused (an HTTP verdict, e.g. 409) waits before the sweep asks again. */
@@ -1875,6 +1875,26 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
     return true;
   }
 
+  /**
+   * The work clock of a card that runs elsewhere, from what the run reports. No
+   * turn opens here for it, so nothing ever booked its time: 165 of the 193
+   * cards other machines closed by 23/12 read zero. Before the mirror on
+   * purpose: the first estimate asks for a card nobody has worked on yet, and
+   * the mirror writes the tokens the run already spent.
+   */
+  function keepRemoteClock(taskId: string, report: NodeRunReport): void {
+    try {
+      if (report.status === "in_progress" && report.dispatchState === CHIP_WORKING && !report.archived) {
+        // `wentOn`: this server may have been away, the run was not.
+        if (svc.get(taskId)?.task.workSince) svc.bookWork({ taskId, wentOn: true });
+        else { const started = svc.startWork({ taskId }); if (started) emit(started); }
+        return;
+      }
+      const stopped = svc.stopWork({ taskId, lastAliveAt: report.aliveAt ?? undefined });
+      if (stopped) emit(stopped);
+    } catch (err) { log(`node: work clock of ${taskId} not kept`, err); }
+  }
+
   async function poll(): Promise<void> {
     const client = host.client;
     if (!client) return;
@@ -1981,6 +2001,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
         }
         continue;
       }
+      keepRemoteClock(taskId, report);
       await mirrorNodeReport(taskId, node, report);
       // The agent on the node DECLARED a wait (`wait_for_condition`): there the card went back to
       // `todo` with the chip `waiting`, but here the mirror only ever received the chip and the
@@ -2283,11 +2304,11 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
       // after it CANCELLED the run that was still working on the node, to start
       // it over. Measured: b8599947, e6e7045a, 9921f549 lost their run at every
       // restart from 04/12 to 05/12, never once because the node said it was
-      // closed. So a node that did not answer keeps the card's run: the next
-      // reconcile asks again, and only past `NODE_REATTACH_PATIENCE_MS` of silence
-      // does the card go back to the queue. A node that ANSWERED (404, a closed
-      // status, below) is believed at once, as before.
-      if (nodeDidNotAnswer(err)) {
+      // closed. So any error but «not found» keeps the card's run: the next
+      // reconcile asks again, and only past `NODE_REATTACH_PATIENCE_MS` of it
+      // does the card go back to the queue. A 404 (or a closed status, below)
+      // is believed at once, as before.
+      if (!runIsGone(err)) {
         const t = (host.now ?? Date.now)();
         const since = unansweredSince.get(task.id) ?? t;
         if (!unansweredSince.has(task.id)) {

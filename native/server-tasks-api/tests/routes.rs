@@ -195,3 +195,55 @@ fn own_commits_and_own_changes_leave_out_what_main_brought_in() {
     // git that cannot say: `None`, never an empty list.
     assert_eq!(own_commit_files(&ports, cwd, "main").unwrap(), None);
 }
+
+#[test]
+fn a_move_names_a_real_board_or_changes_nothing() {
+    let moved: Calls = Calls::default();
+    let seen = moved.clone();
+    let call = move |name: &str, args: Vec<Value>| -> Answer {
+        Ok(match name {
+            "constants" => json!({ "TASK_STATUSES": ["backlog", "todo"], "AUTO_PROJECT_ID": "_auto", "UNASSIGNED_PROJECT_ID": "_none" }),
+            "host_has" => json!(false),
+            "list_project_dirs" => json!(["/w/Alpha", "/w/beta", "/other/beta"]),
+            "workspace_dir" => json!(""),
+            "project_id_for_path" => json!(format!("id:{}", args[0].as_str().unwrap_or(""))),
+            "svc_move_to_project" => {
+                seen.lock().unwrap().push(args[0]["toProjectId"].as_str().unwrap_or("").to_string());
+                json!({ "id": "c", "projectId": "p", "status": "backlog" })
+            }
+            _ => Value::Null,
+        })
+    };
+    let api = TasksApi::new(Arc::new(Forward { call, db: Db::new(None, []) }));
+    let send = |to: &str| {
+        let body = json!({ "toProjectId": to }).to_string().into_bytes();
+        let request = Request { method: "POST".into(), path: "/api/boards/p/tasks/c/move".into(), body, ..Request::default() };
+        let reply = api.handle(&request).unwrap().reply;
+        (reply.status, String::from_utf8(reply.body).unwrap())
+    };
+    assert_eq!(send(" alpha ").0, 200);
+    let (status, body) = send("beta");
+    assert_eq!(status, 400);
+    assert!(body.contains("names more than one project. Use one of: id:/other/beta, id:/w/beta, _auto, _none"), "{body}");
+    assert!(send("gamma").1.contains("does not match any project"));
+    assert_eq!(send("_none").0, 200);
+    assert_eq!(*moved.lock().unwrap(), ["id:/w/Alpha", "_none"]);
+}
+
+/// `tests/unit/reconciler-route.test.ts`: `on` is refused and nothing is written for it.
+#[test]
+fn the_reconciler_switch_takes_off_and_shadow_only() {
+    let calls = Calls::default();
+    let api = api(json!({ "mode": "shadow" }), calls.clone());
+    let send = |method: &str, body: &str| {
+        let request = Request { method: method.into(), path: "/api/boards/p/reconciler".into(), body: body.as_bytes().to_vec(), ..Request::default() };
+        api.handle(&request).unwrap().reply.status
+    };
+    assert_eq!(send("GET", ""), 200);
+    for body in [r#"{"mode":"on"}"#, "{}", "{", ""] {
+        assert_eq!(send("PUT", body), 400, "{body}");
+    }
+    assert!(!calls.lock().unwrap().iter().any(|c| c == "reconciler_set_mode"));
+    assert_eq!(send("PUT", r#"{"mode":"shadow"}"#), 200);
+    assert!(calls.lock().unwrap().iter().any(|c| c == "reconciler_set_mode"));
+}

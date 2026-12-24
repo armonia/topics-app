@@ -76,14 +76,19 @@ export function bootGovernor(scope: AfterListen) {
       name: oneLine(root.command, 60),
       taskId: root.taskId ?? undefined,
       startedAt,
-      ...(root.kind === "native" ? {
-        onFreeze: () => { governorFrozenAt.set(root.pid, Date.now()); nativeCommandByPid(root.pid)?.onFreeze(); },
-        onThaw: () => {
-          const at = governorFrozenAt.get(root.pid);
-          governorFrozenAt.delete(root.pid);
-          nativeCommandByPid(root.pid)?.onThaw(at === undefined ? 0 : Date.now() - at);
-        },
-      } : {}),
+      onFreeze: () => {
+        if (root.taskId) taskDispatcher.holdWork(root.taskId, `cpu:${root.pid}`, "load");
+        if (root.kind !== "native") return;
+        governorFrozenAt.set(root.pid, Date.now());
+        nativeCommandByPid(root.pid)?.onFreeze();
+      },
+      onThaw: () => {
+        if (root.taskId) taskDispatcher.releaseWork(root.taskId, `cpu:${root.pid}`);
+        if (root.kind !== "native") return;
+        const at = governorFrozenAt.get(root.pid);
+        governorFrozenAt.delete(root.pid);
+        nativeCommandByPid(root.pid)?.onThaw(at === undefined ? 0 : Date.now() - at);
+      },
     }));
   }
 
@@ -235,12 +240,14 @@ export function bootGovernor(scope: AfterListen) {
       catch { /* a note that cannot be written must not stop the freeze */ }
     },
     onFreezeTree: (root) => {
+      if (root.taskId) taskDispatcher.holdWork(root.taskId, `swap:${root.pid}`, "load");
       if (root.kind === "native") { try { nativeCommandByPid(root.pid)?.onFreeze(); } catch { /* the freeze holds anyway */ } return; }
       // The agent is told through the file its own `BashOutput` reads, and the
       // path has to be resolved while the shell is still there to be asked.
       void stdoutFileOf(root.pid).then((path) => { if (path) frozenShellOutputs.set(root.pid, path); }).catch(() => {});
     },
     onThawTree: (root, frozenMs) => {
+      if (root.taskId) taskDispatcher.releaseWork(root.taskId, `swap:${root.pid}`);
       if (root.kind === "native") { try { nativeCommandByPid(root.pid)?.onThaw(frozenMs); } catch { /* it resumes anyway */ } return; }
       const path = frozenShellOutputs.get(root.pid);
       frozenShellOutputs.delete(root.pid);

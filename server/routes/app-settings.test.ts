@@ -349,7 +349,7 @@ describe("worktree settings (worktree-standard T1)", () => {
   beforeEach(() => {
     updateAppSettings({
       worktreeRoot: null, worktreeMaxPerProject: null, worktreeDiskFloorGb: null,
-      cargoTargetMode: null, gcForeign: null, worktreeAbandonDays: null, worktreeQuarantineDays: null,
+      cargoTargetMode: null, gcForeign: null, worktreeGcMode: null, worktreeAbandonDays: null, worktreeQuarantineDays: null,
     });
   });
 
@@ -429,6 +429,14 @@ describe("worktree settings (worktree-standard T1)", () => {
     expect(bad.status).toBe(400);
     expect(bad.body.errors[0].field).toBe("cargoTargetMode");
     expect((await put({ gcForeign: "all" })).status).toBe(400);
+  });
+
+  test("worktree_gc_mode: list or remove, nothing else", async () => {
+    expect((await put({ worktreeGcMode: "list" })).status).toBe(200);
+    expect(getAppSettings().worktreeGcMode).toBe("list");
+    // A valid value, but the person's to set: 403 and not 400 (signed: see the agent guard suite below).
+    expect((await put({ worktreeGcMode: "remove" })).status).toBe(403);
+    expect((await put({ worktreeGcMode: "delete" })).status).toBe(400);
   });
 
   test("claude_worktree_hooks: off or topics, nothing else (WORKTREE-STD-13)", async () => {
@@ -681,6 +689,15 @@ describe("loosening an agent guard is the person's (card 8a595bf8)", () => {
     updateAppSettings({ claudeCodePermissionMode: "plan" });
     expect(await gated({ claudeCodePermissionMode: null })).toBe(403);
     expect(getAppSettings().claudeCodePermissionMode).toBe("plan");
+  });
+
+  test("worktreeGcMode: remove unsigned is 403 and keeps list, signed passes, back to list is free", async () => {
+    updateAppSettings({ worktreeGcMode: null });
+    expect(await gated({ worktreeGcMode: "remove" })).toBe(403);
+    expect(getAppSettings().worktreeGcMode).toBeNull();
+    expect(await gated({ worktreeGcMode: "remove" }, true)).toBe(200);
+    expect(await gated({ worktreeGcMode: "list" })).toBe(200);
+    expect(getAppSettings().worktreeGcMode).toBe("list");
   });
 
   test("a single step looser (default to acceptEdits) is still a loosening", async () => {

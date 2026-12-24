@@ -238,6 +238,9 @@ impl SessionReap<'_> {
         if idle_sweep_off_reason(self.env, &dir).is_some() {
             return Err("off".into());
         }
+        if self.host.list_only() {
+            return Err("list-only".into());
+        }
         let (code, top) = quiet_git(cwd, &["rev-parse", "--show-toplevel"]);
         if code != 0 || top.is_empty() {
             return Err("not-a-worktree".into());
@@ -274,6 +277,7 @@ impl SessionReap<'_> {
                 now_ms: self.now(),
                 policy: NO_WAIT,
                 apply: true,
+                list_only: &|| self.host.list_only(),
                 open_paths: Some(Vec::new()),
                 unlock_topics_locks: true,
                 env: self.env,

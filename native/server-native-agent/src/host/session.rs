@@ -11,6 +11,7 @@ use topics_server_chat::api::{StrayAnswer, SteerItem, TurnSteer};
 use topics_server_chat::checks::global_orchestrator_session as orchestrator;
 use topics_server_chat::checks::topics_agent_prompt as prompt;
 use topics_server_core::rusqlite::Connection;
+use topics_server_chat::checks::permission_policy;
 use topics_server_providers::core::turn_end::TURN_ENDS;
 use topics_server_providers::registry::small::{TurnUsage, NATIVE_USAGE};
 
@@ -194,9 +195,28 @@ impl SessionHost for Sessions {
     fn record_turn_usage(&self, session_key: &str, usage: RoundUsage, model: &str) {
         NATIVE_USAGE.record(session_key, turn_usage(usage), Some(model), &Prices);
     }
+    fn policy_autonomy(&self, session_key: &str) -> Option<String> {
+        self.0.db.read_blocking(|c| {
+            Ok(permission_policy::has_policy_columns(c)
+                .then(|| permission_policy::session_row(c, session_key))
+                .flatten()
+                .map(|(_, policy, project)| {
+                    let effective = permission_policy::effective_policy_for_topic(c, policy.as_deref(), project.as_deref());
+                    permission_policy::legacy_autonomy_for_policy(effective).to_string()
+                }))
+        })
+        .ok()
+        .flatten()
+    }
     fn record_turn_end(&self, session_key: &str, info: Value) {
         match serde_json::from_value(info) {
             Ok(info) => TURN_ENDS.record_end(session_key, info),
+            Err(e) => eprintln!("[native] {session_key}: the end of the turn cannot be read: {e}"),
+        }
+    }
+    fn record_turn_end_unless_deposited(&self, session_key: &str, info: Value) {
+        match serde_json::from_value(info) {
+            Ok(info) => TURN_ENDS.record_unless_deposited(session_key, info),
             Err(e) => eprintln!("[native] {session_key}: the end of the turn cannot be read: {e}"),
         }
     }

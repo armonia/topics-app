@@ -1,11 +1,14 @@
 //! `server/services/project-store.ts`: the `projects` table. Also written by
 //! Bun's `session-defaults.ts` and `project-family-backfill.ts`.
 
+use std::collections::HashMap;
+
 use serde_json::{Map, Value};
 use topics_server_core::js;
 use topics_server_core::rusqlite::{self, named_params, params, Connection, Params};
 
 use crate::ports::BoardIds;
+use crate::services::permission_policy;
 use crate::shared::project_family::{refuse_parent, FamilyRow, MergeMode};
 
 #[derive(Debug)]
@@ -90,7 +93,9 @@ pub struct Project {
     pub parent_id: Option<String>,
     pub merge_mode: MergeMode,
     pub publish_mode: String,
-    pub channel_chat: Option<String>,
+    pub channel_chats: Vec<String>,
+    pub permission_policy: Option<String>,
+    pub permission_rules: Option<String>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -108,7 +113,18 @@ fn merge_mode_of(row: &Map<String, Value>) -> MergeMode {
     if text(row, "merge_mode").as_deref() == Some("separa") { MergeMode::Separa } else { MergeMode::Accorpa }
 }
 
-fn row_to_project(row: &Map<String, Value>) -> Project {
+/// Every link at once: a list of projects reads them in one query.
+fn channels_by_project(db: &Connection) -> rusqlite::Result<HashMap<String, Vec<String>>> {
+    let mut statement = db.prepare("SELECT project_id, chat FROM project_channels ORDER BY created_at, rowid")?;
+    let mut by_project: HashMap<String, Vec<String>> = HashMap::new();
+    let mut cursor = statement.query([])?;
+    while let Some(row) = cursor.next()? {
+        by_project.entry(row.get(0)?).or_default().push(row.get(1)?);
+    }
+    Ok(by_project)
+}
+
+fn row_to_project(row: &Map<String, Value>, channels: &HashMap<String, Vec<String>>) -> Project {
     let publish = text(row, "publish_mode").filter(|m| m == "publish-script" || m == "none");
     Project {
         id: text(row, "id").unwrap_or_default(),
@@ -124,7 +140,9 @@ fn row_to_project(row: &Map<String, Value>) -> Project {
         parent_id: text(row, "parent_id"),
         merge_mode: merge_mode_of(row),
         publish_mode: publish.unwrap_or_else(|| "github".into()),
-        channel_chat: text(row, "channel_chat"),
+        channel_chats: text(row, "id").and_then(|id| channels.get(&id).cloned()).unwrap_or_default(),
+        permission_policy: text(row, "permission_policy").filter(|p| permission_policy::is_permission_policy(p)),
+        permission_rules: text(row, "permission_rules"),
         created_at: text(row, "created_at").unwrap_or_default(),
         updated_at: text(row, "updated_at").unwrap_or_default(),
     }
@@ -132,7 +150,8 @@ fn row_to_project(row: &Map<String, Value>) -> Project {
 
 fn one(db: &Connection, column: &str, value: &str) -> Result<Option<Project>, ProjectStoreError> {
     let sql = format!("SELECT * FROM projects WHERE {column} = ?");
-    Ok(rows(db, &sql, [value])?.first().map(row_to_project))
+    let Some(row) = rows(db, &sql, [value])?.into_iter().next() else { return Ok(None) };
+    Ok(Some(row_to_project(&row, &channels_by_project(db)?)))
 }
 
 /// Best-effort slug from a name; uniqueness is the caller's to check.
@@ -192,6 +211,12 @@ pub fn create(db: &Connection, input: &NewProject) -> Result<Project, ProjectSto
     one(db, "id", &id)?.ok_or(ProjectStoreError::RowMissing)
 }
 
+/// [`create`] for a registration nobody signed: a chat the new project would
+/// loosen keeps its policy.
+pub fn create_keeping_policies(db: &Connection, input: &NewProject) -> Result<Project, ProjectStoreError> {
+    permission_policy::write_keeping_policies(db, || create(db, input))
+}
+
 pub fn get(db: &Connection, id: &str) -> Result<Option<Project>, ProjectStoreError> {
     one(db, "id", id)
 }
@@ -208,7 +233,8 @@ pub fn get_by_path(db: &Connection, path: &str) -> Result<Option<Project>, Proje
 pub fn list(db: &Connection, archived: Option<bool>) -> Result<Vec<Project>, ProjectStoreError> {
     let flag = i64::from(archived == Some(true));
     let found = rows(db, "SELECT * FROM projects WHERE archived = ? ORDER BY updated_at DESC", [flag])?;
-    Ok(found.iter().map(row_to_project).collect())
+    let channels = channels_by_project(db)?;
+    Ok(found.iter().map(|row| row_to_project(row, &channels)).collect())
 }
 
 /// Every row as the family logic reads it, archived ones too.
@@ -241,8 +267,13 @@ pub struct ProjectPatch {
     pub incognito: Option<bool>,
     #[serde(default)]
     pub publish_mode: Option<String>,
+    #[serde(default)]
+    pub channel_chats: Option<Vec<String>>,
+    /// `Some(None)` follows the app-wide default.
     #[serde(default, deserialize_with = "nullable")]
-    pub channel_chat: Option<Option<String>>,
+    pub permission_policy: Option<Option<String>>,
+    #[serde(default, deserialize_with = "nullable")]
+    pub permission_rules: Option<Option<String>>,
     #[serde(default, deserialize_with = "nullable")]
     pub org_id: Option<Option<String>>,
 }
@@ -258,8 +289,10 @@ pub fn update(db: &Connection, id: &str, patch: &ProjectPatch) -> Result<Option<
         Some(on) => Some(i64::from(on)),
         None => existing.get("incognito").and_then(Value::as_i64),
     };
+    let now = js::iso_time(js::now_ms());
     db.prepare(
         "UPDATE projects SET name = $name, color = $color, icon = $icon, incognito = $incognito, publish_mode = $publish_mode,
+                             permission_policy = $permission_policy, permission_rules = $permission_rules,
                              org_id = $org_id, updated_at = $updated_at WHERE id = $id",
     )?
     .execute(named_params! {
@@ -269,14 +302,31 @@ pub fn update(db: &Connection, id: &str, patch: &ProjectPatch) -> Result<Option<
         "$icon": pick(&patch.icon, "icon"),
         "$incognito": incognito,
         "$publish_mode": patch.publish_mode.clone().or_else(|| text(&existing, "publish_mode")).unwrap_or_else(|| "github".into()),
+        "$permission_policy": pick(&patch.permission_policy, "permission_policy"),
+        "$permission_rules": pick(&patch.permission_rules, "permission_rules"),
         "$org_id": pick(&patch.org_id, "org_id"),
-        "$updated_at": js::iso_time(js::now_ms()),
+        "$updated_at": now,
     })?;
-    // Its own statement: databases built before the column keep every other patch working.
-    if let Some(chat) = &patch.channel_chat {
-        db.execute("UPDATE projects SET channel_chat = ? WHERE id = ?", params![chat, id])?;
+    if let Some(chats) = &patch.channel_chats {
+        set_channels(db, id, chats, &now)?;
     }
     one(db, "id", id)
+}
+
+/// Makes the channels of a project exactly `chats`: a link already there keeps its date.
+pub fn set_channels(db: &Connection, id: &str, chats: &[String], now: &str) -> rusqlite::Result<()> {
+    db.execute_batch("SAVEPOINT channels")?;
+    let write = || -> rusqlite::Result<()> {
+        let wanted = Value::from(chats.to_vec()).to_string();
+        db.execute("DELETE FROM project_channels WHERE project_id = ? AND chat NOT IN (SELECT value FROM json_each(?))", params![id, wanted])?;
+        for chat in chats {
+            db.execute("INSERT OR IGNORE INTO project_channels (project_id, chat, created_at) VALUES (?, ?, ?)", params![id, chat, now])?;
+        }
+        Ok(())
+    };
+    let written = write();
+    db.execute_batch(if written.is_ok() { "RELEASE channels" } else { "ROLLBACK TO channels; RELEASE channels" })?;
+    written
 }
 
 #[derive(Clone, Debug, Default, serde::Deserialize)]
@@ -332,4 +382,52 @@ pub fn delete(db: &Connection, id: &str) -> Result<bool, ProjectStoreError> {
     // Children become top-level again; an old schema has no family columns.
     let _ = db.execute("UPDATE projects SET parent_id = NULL WHERE parent_id = ?", [id]);
     Ok(db.execute("DELETE FROM projects WHERE id = ?", [id])? > 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn db() -> Connection {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT, slug TEXT UNIQUE, path TEXT, color TEXT, icon TEXT, archived INTEGER NOT NULL DEFAULT 0,
+                org_id TEXT, owner_person_id TEXT, incognito INTEGER NOT NULL DEFAULT 0, parent_id TEXT, merge_mode TEXT, publish_mode TEXT,
+                permission_policy TEXT, permission_rules TEXT, created_at TEXT, updated_at TEXT);
+             CREATE TABLE project_channels (project_id TEXT, chat TEXT, created_at TEXT, PRIMARY KEY (project_id, chat));
+             CREATE TABLE topics (id TEXT, project_path TEXT, permission_policy TEXT, autonomy_level TEXT);
+             CREATE TABLE app_settings (id INTEGER, default_permission_policy TEXT);",
+        )
+        .unwrap();
+        db
+    }
+
+    fn new(slug: &str, path: &str) -> NewProject {
+        NewProject { name: Some(slug.into()), slug: slug.into(), path: Some(path.into()), ..Default::default() }
+    }
+
+    #[test]
+    fn a_project_holds_a_list_of_channels_and_a_policy() {
+        let db = db();
+        let id = create(&db, &new("one", "/w/one")).unwrap().id;
+        let patch = |patch: ProjectPatch| update(&db, &id, &patch).unwrap().unwrap();
+        let chats = |list: &[&str]| Some(list.iter().map(|c| c.to_string()).collect::<Vec<_>>());
+        assert_eq!(patch(ProjectPatch { channel_chats: chats(&["a", "b", "a"]), ..Default::default() }).channel_chats, ["a", "b"]);
+        // A patch that says nothing of them keeps them.
+        let kept = patch(ProjectPatch { permission_policy: Some(Some("ask".into())), ..Default::default() });
+        assert_eq!((kept.channel_chats.clone(), kept.permission_policy.as_deref()), (vec!["a".to_string(), "b".to_string()], Some("ask")));
+        assert_eq!(patch(ProjectPatch { channel_chats: chats(&["b", "c"]), ..Default::default() }).channel_chats, ["b", "c"]);
+        assert_eq!(list(&db, None).unwrap()[0].channel_chats, ["b", "c"]);
+        assert!(patch(ProjectPatch { channel_chats: chats(&[]), ..Default::default() }).channel_chats.is_empty());
+    }
+
+    #[test]
+    fn an_unsigned_registration_keeps_the_policy_of_the_chats() {
+        let db = db();
+        create(&db, &new("outer", "/w")).unwrap();
+        db.execute_batch("UPDATE projects SET permission_policy = 'ask'; INSERT INTO topics VALUES ('t', '/w/inner', NULL, 'auto-apply');").unwrap();
+        create_keeping_policies(&db, &new("inner", "/w/inner")).unwrap();
+        let pinned: (String, String) = db.query_row("SELECT permission_policy, autonomy_level FROM topics", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        assert_eq!(pinned, ("ask".into(), "ask".into()));
+    }
 }
