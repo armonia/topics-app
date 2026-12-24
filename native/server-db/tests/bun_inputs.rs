@@ -220,3 +220,18 @@ fn a_migration_may_use_the_functions_bun_has() {
     let source = MigrationSource::Dir(folder.0.clone());
     run_migrations(&db, &source, &Quiet).unwrap();
 }
+
+/// Open difference, on purpose: past some tens of thousands of levels
+/// `JSON.stringify` overflows in Bun and the migration fails, while the crate
+/// goes on. The exact depth depends on Bun's stack, so it is not copied.
+#[test]
+#[ignore = "red: Bun fails here and the crate does not"]
+fn a_nesting_that_overflows_bun_fails_here_too() {
+    let (_folder, db) = before("reprice-tool-costs-truncate.sql");
+    let nest = format!("{}{}", "[".repeat(40_000), "]".repeat(40_000));
+    repriced(&db, &format!("'[{{\"costCents\":9,\"a\":{nest}}}]'"));
+    assert_eq!(
+        upgrade(&db),
+        Err("Maximum call stack size exceeded.".into())
+    );
+}
