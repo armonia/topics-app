@@ -40,13 +40,16 @@ mod fake_impl {
             serde_json::json!({ "end": "error", "cause": "provider-error", "detail": message })
         }
         fn reused_session_routing(&self, _value: Option<&str>, session: &Value, stored: Option<bool>) -> bool {
+            if let Some(routing) = self.script("reuse").get("routing").and_then(Value::as_bool) {
+                return routing;
+            }
             stored.or_else(|| session.get("topicsRouting").and_then(Value::as_bool)).unwrap_or(false)
         }
         fn reused_session_route_conflict(&self, _value: Option<&str>, _session: Option<&Value>, _stored: Option<bool>) -> Option<String> {
-            None
+            self.script("reuse").get("conflict").and_then(Value::as_str).map(str::to_string)
         }
         fn task_model_matches_session(&self, _value: Option<&str>, session: Option<&Value>, _stored: Option<bool>) -> bool {
-            session.is_some()
+            self.script("reuse").get("matches").and_then(Value::as_bool).unwrap_or(session.is_some())
         }
         fn has_topic_model_selection(&self) -> bool {
             !self.script("topicModels").is_null()
