@@ -62,6 +62,16 @@ export function homeTrashDir(platform: string, env: Record<string, string | unde
 }
 
 /**
+ * Whether somebody can see and empty a Trash here. A headless Linux has the XDG path but nobody to open it: folders
+ * moved there would fill the disk unseen. The folder already in use, or a desktop session, says there is one.
+ */
+export function hasTrash(platform: string = process.platform, env: Record<string, string | undefined> = process.env, exists: (p: string) => boolean = existsSync): boolean {
+  if (platform === "darwin") return true;
+  const dir = platform === "linux" ? homeTrashDir(platform, env) : null;
+  return !!dir && (exists(dir) || !!(env.XDG_CURRENT_DESKTOP || env.DISPLAY || env.WAYLAND_DISPLAY));
+}
+
+/**
  * Un nome libero dentro la cartella cestino.
  *
  * Nel cestino finiscono file che vengono da cartelle diverse, quindi due

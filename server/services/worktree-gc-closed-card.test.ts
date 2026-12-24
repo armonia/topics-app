@@ -20,6 +20,7 @@
  * @covers WORKTREE-STD-03
  * @covers WORKTREE-09
  */
+import { fakeTrash } from "../../tests/helpers/fake-trash";
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { Database } from "bun:sqlite";
 import { mkdirSync, mkdtempSync, writeFileSync, rmSync, existsSync, readFileSync, symlinkSync } from "node:fs";
@@ -121,6 +122,7 @@ describe("the node GC removes the checkout of a closed card", () => {
     return {
       db,
       worktreeStore: { list: () => [...rows.values()] },
+      trash: fakeTrash,
       worktreeManager: {
         delete: async (id) => {
           const row = rows.get(id);

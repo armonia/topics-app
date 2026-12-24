@@ -131,7 +131,7 @@ export function scanWorktreeRoot(
 export type RootEntryClass = "tracked" | "orphan" | "ghost" | "row-no-folder" | "foreign" | "quarantined";
 /**
  * `wait` = it will qualify, not yet (too young, or somebody is inside).
- * `quarantine` = moved under `{root}/.quarantine`, `purge` = deleted from there.
+ * `quarantine` = moved under `{root}/.quarantine`, `purge` = moved from there to the Trash.
  */
 export type RootEntryAction = "judge" | "register" | "quarantine" | "purge" | "close-row" | "inventory" | "wait";
 
@@ -292,7 +292,7 @@ export function planRoot(input: RootPlanInput): RootPlanEntry[] {
     const due = input.now - q.sinceMs >= days * 24 * 3600_000;
     out.push({
       cls: "quarantined", action: due ? "purge" : "wait",
-      reason: due ? `in quarantine for ${days} days: deleted on this pass` : `in quarantine, deleted after ${days} days; move it back to ${q.from} to restore it`,
+      reason: due ? `in quarantine for ${days} days: to the Trash on this pass, where there is one` : `in quarantine, to the Trash after ${days} days; move it back to ${q.from} to restore it`,
       absPath: q.path, projectId: null, rowId: null, bytes: null, from: q.from,
     });
   }
