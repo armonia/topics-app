@@ -7,6 +7,7 @@
 pub mod assets;
 pub mod channel;
 pub mod config;
+mod chat_api_slice;
 mod files_slice;
 pub mod gate;
 pub mod listen;
