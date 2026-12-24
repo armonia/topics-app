@@ -29,8 +29,12 @@ use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use topics_server_core::rusqlite::{self, Connection, OptionalExtension};
 use topics_server_core::{Ctx, Db};
+use topics_server_landing::history::{landing_files::landing_files, Git};
+use topics_server_landing::ports::{self as landing, Runner as _};
+use topics_server_landing::records::{path::find_stalled_cards, sheet};
 use topics_server_fleet::api::commands::Commands;
 use topics_server_review::api::checks as checks_api;
+use topics_server_review::api::ci::{commit_ci_green, Spawn, Spawned, CALL_TIMEOUT_MS};
 use topics_server_review::api::evidence as evidence_api;
 use topics_server_review::api::preview as preview_api;
 use topics_server_review::ports::checks as cp;
@@ -40,6 +44,7 @@ use topics_server_review::ports::preview as pv;
 use topics_server_system_around::integrations::retry_ceiling::{self, RetryColumns, RetryRecord};
 use topics_server_tasks::pure::{board_contract, board_questions, comment_author};
 
+use super::landing::{BoundedRunner, LandingDesk};
 use crate::App;
 
 pub(crate) type Previews = preview_api::PreviewManager<ReviewHost>;
@@ -113,6 +118,12 @@ impl ReviewHost {
         &self.0.ctx.db
     }
 
+    /// Asks the landing desk on a blocking thread: its answers run git and `gh`.
+    async fn desk<T: Send + 'static>(&self, ask: impl FnOnce(&LandingDesk) -> T + Send + 'static) -> Result<T, String> {
+        let desk = self.find::<LandingDesk>().ok_or_else(|| not_wired("server-landing::LandingDesk"))?;
+        tokio::task::spawn_blocking(move || ask(&desk)).await.map_err(|e| e.to_string())
+    }
+
     async fn read<T: Send + 'static>(&self, query: impl FnOnce(&Connection) -> rusqlite::Result<T> + Send + 'static) -> Result<T, String> {
         self.db().read(query).await.map_err(|e| e.to_string())
     }
@@ -143,7 +154,7 @@ impl ReviewHost {
 }
 
 /// The name this machine registers itself with; `None` when it cannot be told.
-fn hostname() -> Option<String> {
+pub(super) fn hostname() -> Option<String> {
     let out = Command::new("hostname").output().ok().filter(|o| o.status.success())?;
     Some(String::from_utf8_lossy(&out.stdout).trim().to_string()).filter(|h| !h.is_empty())
 }
@@ -165,7 +176,7 @@ fn topic_worktree(db: &Connection, topic_id: &str) -> rusqlite::Result<Option<pr
 
 /// `createWorktreeOfTask` of `server/services/task-worktree.ts`: the chat of the
 /// card first; then, only for a card that runs here, its last attempt.
-fn card_worktree(db: &Connection, task_id: &str, host: Option<&str>) -> rusqlite::Result<Option<preview_api::PreviewWorktree>> {
+pub(super) fn card_worktree(db: &Connection, task_id: &str, host: Option<&str>) -> rusqlite::Result<Option<preview_api::PreviewWorktree>> {
     let task: Option<(Option<String>, Option<String>)> =
         db.query_row("SELECT assigned_topic_id, machine_id FROM tasks WHERE id = ?1", [task_id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
     let (topic, machine) = task.unwrap_or_default();
@@ -396,7 +407,7 @@ impl cp::BounceDesk for ReviewHost {
         refuse("server-tasks::TaskService::add_comment")
     }
     fn clear_land_intent(&self, _task_id: &str) -> Result<(), String> {
-        refuse("server-landing::setLandIntent")
+        refuse("server-tasks: no writer of tasks.land_intent for server-landing::Records::set_land_intent")
     }
 }
 
@@ -426,10 +437,10 @@ impl cp::ReviewDesk for ReviewHost {
         Box::pin(async { refuse("server-tasks-api::runChecksGate") })
     }
     fn capture_delivery(&self, _task_id: &str) -> cp::BoxFuture<Result<(), String>> {
-        Box::pin(async { refuse("server-landing::captureDelivery") })
+        Box::pin(async { refuse("server-tasks: no writer of the delivery for server-landing::capture_delivery") })
     }
     fn node_measure(&self, _task_id: &str) -> cp::BoxFuture<Result<(), String>> {
-        Box::pin(async { refuse("server-landing::nodeDeliveryMeter") })
+        Box::pin(async { refuse("server-landing::NodeDeliveryMeter has no MeterPorts (nodes, tasks)") })
     }
     fn bounce_red(&self, _project_id: &str, _task_id: &str) -> cp::BoxFuture<Result<bool, String>> {
         Box::pin(async { refuse("server-tasks-api::bounceRed") })
@@ -440,16 +451,40 @@ impl cp::ReviewDesk for ReviewHost {
     fn bounce_with_reason(&self, _project_id: &str, _task_id: &str, _why: &str, _no_outcome: bool) -> Result<bool, String> {
         refuse("server-tasks-api::bounceWithReason")
     }
-    /// Not wired: `server-landing::resolveDeliveryBranch` says which repository to ask.
-    fn review_pr_mergeable(&self, _task_id: &str, _branch: &str) -> cp::BoxFuture<Option<String>> {
-        Box::pin(async { None })
+    /// `None`: there is no repository to ask, or `gh` did not say.
+    fn review_pr_mergeable(&self, task_id: &str, branch: &str) -> cp::BoxFuture<Option<String>> {
+        let (host, task_id, branch) = (self.clone(), task_id.to_string(), branch.to_string());
+        Box::pin(async move {
+            host.desk(move |desk| {
+                let repo = desk.delivery_ref(&task_id)?.repo_path;
+                let argv = ["gh", "pr", "list", "--head", &branch, "--state", "open", "--json", "mergeable", "--limit", "1"];
+                let out = desk.runner().run(&landing::Command { argv: &argv, cwd: Some(&repo), timeout: Duration::from_millis(CALL_TIMEOUT_MS), ..Default::default() });
+                if out.code != 0 {
+                    return None;
+                }
+                let listed: Value = serde_json::from_str(&out.stdout).ok()?;
+                listed.get(0)?["mergeable"].as_str().filter(|s| !s.is_empty()).map(str::to_string)
+            })
+            .await
+            .ok()
+            .flatten()
+        })
     }
     fn reviewer_covers(&self, project_id: &str) -> bool {
         cp::BounceDesk::reviewer_covers(self, project_id).is_ok_and(|covers| !covers.is_empty())
     }
-    /// Not wired: `server-landing::resolveDeliveryBranch`. False: nothing is taken for green.
-    fn github_ci_green(&self, _task: &cp::SweepTask) -> cp::BoxFuture<bool> {
-        Box::pin(async { false })
+    /// False without a repository or an answer: nothing is taken for green.
+    fn github_ci_green(&self, task: &cp::SweepTask) -> cp::BoxFuture<bool> {
+        let (host, task_id, commit) = (self.clone(), task.id.clone(), task.delivery_commit.clone().unwrap_or_default());
+        Box::pin(async move {
+            let Some(desk) = host.find::<LandingDesk>() else { return false };
+            if commit.is_empty() {
+                return false;
+            }
+            let found = desk.clone();
+            let Ok(Some(found)) = tokio::task::spawn_blocking(move || found.delivery_ref(&task_id)).await else { return false };
+            commit_ci_green(&RunnerSpawn(desk.runner().clone()), &found.repo_path, &commit).await
+        })
     }
     fn ask_person(&self, _task_id: &str, _project_id: &str, _question: &str) -> Result<(), String> {
         refuse("server-tasks::TaskService::update")
@@ -556,7 +591,7 @@ impl ci::Board for ReviewHost {
         refuse(&format!("{TASKS}::update"))
     });
     asynk!(fn set_land_intent<'a, 'b>(&'z self, _task_id: &'a str, _who: Option<&'b str>, _in_ci: bool) -> ci::Got<ci::Task> {
-        refuse("server-landing::setLandIntent")
+        refuse("server-tasks: no writer of tasks.land_intent for server-landing::Records::set_land_intent")
     });
     asynk!(fn review_decision<'a, 'b, 'c, 'd>(&'z self, _task_id: &'a str, _decision: &'b str, _comment: Option<&'c str>, _project_id: &'d str) -> ci::Got<ci::Task> {
         refuse("server-tasks-api::review")
@@ -685,15 +720,20 @@ impl ci::Claims for ReviewHost {
 }
 
 impl ci::LandingPath for ReviewHost {
-    /// No stall is declared without `server-landing::landing_path`.
     fn stall_minutes(&self) -> i64 {
-        i64::MAX
+        STALL_MINUTES
     }
     asynk!(fn record<'a, 'b>(&'z self, task_id: &'a str, event: &'b str) -> () {
-        eprintln!("[review] landing path {task_id} {event}: {}", not_wired("server-landing::landingPath::record"));
+        eprintln!("[review] landing path {task_id} {event}: {}", not_wired("server-tasks: no writer of activity_log for server-landing::record_path_event"));
     });
-    asynk!(fn stalled<'a>(&'z self, _now_ms: i64, _queued: &'a [(String, String)]) -> ci::Got<Vec<ci::StalledCard>> {
-        refuse("server-landing::landingPath::stalled")
+    asynk!(fn stalled<'a>(&'z self, now_ms: i64, queued: &'a [(String, String)]) -> ci::Got<Vec<ci::StalledCard>> {
+        let queued = queued.to_vec();
+        self.read(move |db| {
+            let held = |project: &str, task: &str| queued.iter().any(|(p, t)| p == project && t == task);
+            let found = find_stalled_cards(db, now_ms, &held, STALL_MINUTES)?;
+            Ok(found.into_iter().map(|c| ci::StalledCard { task_id: c.task_id, project_id: c.project_id, silent_minutes: c.silent_minutes, cause: c.cause }).collect())
+        })
+        .await
     });
 }
 
@@ -718,40 +758,85 @@ impl ci::Integration for ReviewHost {
     });
 }
 
-const LANDS: &str = "server-landing";
+const ENQUEUE: &str = "server-landing::enqueueLand";
+
+/// `landing-path.ts`.
+const STALL_MINUTES: i64 = 60;
+
+/// `commit_ci_green` of review on the landing's runner.
+struct RunnerSpawn(Arc<BoundedRunner>);
+
+impl Spawn for RunnerSpawn {
+    fn run<'a, 'b, 'c, 'future>(&'a self, argv: &'b [String], cwd: &'c str, cap_ms: u64) -> Pin<Box<dyn Future<Output = Spawned> + Send + 'future>>
+    where
+        'a: 'future,
+        'b: 'future,
+        'c: 'future,
+        Self: 'future,
+    {
+        let (runner, argv, cwd) = (self.0.clone(), argv.to_vec(), cwd.to_string());
+        Box::pin(async move {
+            let ran = tokio::task::spawn_blocking(move || {
+                let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+                runner.run(&landing::Command { argv: &argv, cwd: Some(&cwd), timeout: Duration::from_millis(cap_ms), ..Default::default() })
+            });
+            match ran.await {
+                Ok(out) => Spawned { code: i64::from(out.code), out: out.stdout, err: out.stderr },
+                Err(e) => Spawned { code: 1, out: String::new(), err: e.to_string() },
+            }
+        })
+    }
+}
 
 impl ci::Lands for ReviewHost {
-    /// No optional door: none of them is behind a real service.
+    /// Only the queue mode: the other optional doors are behind nothing that
+    /// works (`integration_repo` would feed the integration queue nobody built).
     fn offers(&self) -> ci::Offers {
-        ci::Offers::default()
+        ci::Offers { merge_queue_mode: true, ..ci::Offers::default() }
     }
     // True: a card whose turn cannot be read is left alone.
     asynk!(fn turn_is_live<'a>(&'z self, _task: &'a ci::Task) -> bool {
         true
     });
     asynk!(fn land_direct<'a, 'b, 'c>(&'z self, _project_id: &'a str, _task_id: &'b str, _options: &'c ci::LandOptions) -> Value {
-        json!({ "error": not_wired("server-landing::enqueueLand") })
+        json!({ "error": not_wired(ENQUEUE) })
     });
     asynk!(fn mark_land_pending<'a>(&'z self, task_id: &'a str) -> () {
-        eprintln!("[review] land pending {task_id}: {}", not_wired("server-landing::markLandPending"));
+        eprintln!("[review] land pending {task_id}: {}", not_wired("server-tasks: no writer of tasks.landing_state for server-landing::Records::record_landing_state"));
     });
-    asynk!(fn when_landed<'a>(&'z self, _task_id: &'a str) -> Option<ci::Got<Value>> {
-        Some(refuse(&format!("{LANDS}::whenLanded")))
+    asynk!(fn when_landed<'a>(&'z self, task_id: &'a str) -> Option<ci::Got<Value>> {
+        let task_id = task_id.to_string();
+        match self.desk(move |desk| desk.queue.when_settled(&task_id)).await {
+            Ok(ticket) => ticket.map(|t| serde_json::to_value(t).map_err(|e| e.to_string())),
+            Err(e) => Some(Err(e)),
+        }
     });
-    asynk!(fn land_status<'a>(&'z self, _task_id: &'a str) -> Option<ci::LandStatus> {
-        None
+    asynk!(fn land_status<'a>(&'z self, task_id: &'a str) -> Option<ci::LandStatus> {
+        let ticket = self.find::<LandingDesk>()?.status(task_id)?;
+        let word = |v: Value| v.as_str().map(str::to_string);
+        let phase = serde_json::to_value(ticket.phase).ok().and_then(word)?;
+        Some(ci::LandStatus { phase, outcome: ticket.outcome.and_then(|o| serde_json::to_value(o).ok()).and_then(word) })
     });
     asynk!(fn try_auto_land<'a, 'b>(&'z self, _project_id: &'a str, _task_id: &'b str) -> ci::Got<()> {
-        refuse(&format!("{LANDS}::autoLander::tryLand"))
+        refuse(ENQUEUE)
     });
-    asynk!(fn integration_repo<'a>(&'z self, _task_id: &'a str) -> Option<String> {
-        None
+    asynk!(fn integration_repo<'a>(&'z self, task_id: &'a str) -> Option<String> {
+        let task_id = task_id.to_string();
+        self.desk(move |desk| desk.delivery_ref(&task_id).map(|found| found.repo_path)).await.ok().flatten()
     });
-    asynk!(fn merge_queue_mode<'a>(&'z self, _task_id: &'a str) -> ci::Got<String> {
-        Ok("unknown".into())
+    asynk!(fn merge_queue_mode<'a>(&'z self, task_id: &'a str) -> ci::Got<String> {
+        let task_id = task_id.to_string();
+        let mode = self.desk(move |desk| desk.merge_queue_mode(&task_id)).await?;
+        Ok(match mode {
+            landing::QueueMode::On => "on",
+            landing::QueueMode::Off => "off",
+            landing::QueueMode::Unknown => "unknown",
+        }
+        .into())
     });
-    asynk!(fn landed_by_pull_request<'a, 'b>(&'z self, _task_id: &'a str, _commit: &'b str) -> ci::Got<bool> {
-        refuse(&format!("{LANDS}::landedByPullRequest"))
+    asynk!(fn landed_by_pull_request<'a, 'b>(&'z self, task_id: &'a str, commit: &'b str) -> ci::Got<bool> {
+        let (task_id, commit) = (task_id.to_string(), commit.to_string());
+        self.desk(move |desk| desk.landed_by_pull_request(&task_id, &commit)).await?
     });
     asynk!(fn files_between<'a, 'b, 'c>(&'z self, _task_id: &'a str, _from: &'b str, _to: &'c str) -> Option<Vec<String>> {
         None
@@ -926,15 +1011,29 @@ impl ev::TaskCards for ReviewHost {
     fn duplicate_preview_note(&self, _other_title: &str) -> String {
         not_wired("server-shared::shared::person_copy (duplicatePreviewNote)")
     }
-    /// No sheet is drawn without its renderer.
+    /// No sheet is drawn while nobody can write it as the card's preview.
     fn draws_sheets(&self) -> bool {
         false
     }
-    fn render_sheet(&self, _data: &ev::DeliverySheetData) -> ev::PortResult<String> {
-        refuse("server-landing::renderDeliverySheet")
+    fn render_sheet(&self, data: &ev::DeliverySheetData) -> ev::PortResult<String> {
+        Ok(sheet::render_delivery_sheet(&sheet::DeliverySheetData {
+            task_id: data.task_id.clone(),
+            title: data.title.clone(),
+            branch: data.branch.clone(),
+            files_changed: data.files_changed,
+            subtasks_done: i64::try_from(data.subtasks_done).unwrap_or(i64::MAX),
+            subtasks_total: i64::try_from(data.subtasks_total).unwrap_or(i64::MAX),
+            labels: data.labels.clone(),
+            summary: data.summary.clone(),
+            uncommitted_files: data.uncommitted_files,
+        }))
     }
-    fn write_sheet(&self, _task_id: &str, _svg: &str) -> ev::PortResult<Option<String>> {
-        refuse("server-landing::writeDeliverySheet")
+    fn write_sheet(&self, task_id: &str, svg: &str) -> ev::PortResult<Option<String>> {
+        // The id is a file name here.
+        if task_id.is_empty() || task_id.contains(['/', '\\']) || task_id.contains("..") {
+            return Ok(None);
+        }
+        Ok(sheet::write_sheet(&self.0.ctx.data_dir, task_id, svg).map(|path| path.to_string_lossy().into_owned()))
     }
     fn set_sheet_preview(&self, _task_id: &str, _path: &str) -> ev::PortResult<()> {
         refuse("server-tasks: no writer of tasks.preview_image")
@@ -998,8 +1097,14 @@ impl ev::ProofTools for ReviewHost {
 }
 
 impl ev::DeliveryFiles for ReviewHost {
-    async fn files(&self, _task_id: &str, _commit: &str) -> ev::PortResult<Option<Vec<String>>> {
-        refuse("server-landing::landingFiles")
+    /// `None`: no branch to ask about, or git could not say.
+    async fn files(&self, task_id: &str, commit: &str) -> ev::PortResult<Option<Vec<String>>> {
+        let (task_id, commit) = (task_id.to_string(), commit.to_string());
+        self.desk(move |desk| {
+            let repo = desk.delivery_ref(&task_id)?.repo_path;
+            landing_files(Git::land(desk.runner().as_ref()), &repo, &commit, "main")
+        })
+        .await
     }
 }
 
@@ -1497,7 +1602,7 @@ pub fn router(_app: &Arc<App>) -> Router<Ctx> {
 }
 
 /// Said once at start: the watchers Bun arms for this area that stay off here.
-const NOT_ARMED: &str = "[review] not armed: pull request waits (not wired: server-attention::chat_wake); review sweep, auto-land sweep and the watch of main's CI (not wired: server-tasks::TaskService, server-landing); stale checks lights (not wired: server-tasks::TaskService)";
+const NOT_ARMED: &str = "[review] not armed: pull request waits (not wired: server-attention::chat_wake); review sweep, auto-land sweep and the watch of main's CI (not wired: server-tasks::TaskService, server-landing::enqueueLand); stale checks lights (not wired: server-tasks::TaskService)";
 
 pub fn start(app: &Arc<App>) {
     static SAID: std::sync::Once = std::sync::Once::new();
@@ -1629,7 +1734,10 @@ mod tests {
         said(Board::leave_ci_stage(&*host, "t").await.unwrap_err());
         said(ReviewDesk::bounce_red(&*host, "p", "t").await.unwrap_err());
         said(BounceDesk::clear_land_intent(&*host, "t").unwrap_err());
-        said(Lands::when_landed(&*host, "t").await.unwrap().unwrap_err());
+        said(Lands::try_auto_land(&*host, "p", "t").await.unwrap_err());
+        // No land was ever queued: there is none to wait for and none to report.
+        assert!(Lands::when_landed(&*host, "t").await.is_none());
+        assert!(Lands::land_status(&*host, "t").await.is_none());
         said(Chats::wake(&*host, "w", "s", None).await.unwrap_err());
         said(PreviewHost::set_output_url(&*host, "t", None).await.unwrap_err().0);
         said(PreviewHost::admit_chat_preview(&*host).await.unwrap_err().0);
