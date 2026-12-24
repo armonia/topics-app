@@ -1,0 +1,270 @@
+//! Freezes process trees while Topics is over its budget
+//! (`server/services/budget-governor.ts`).
+
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, LazyLock, Mutex};
+
+use super::budget::{freeze_plan, FreezeKind, FreezeState, FreezeTarget};
+use super::ports::{GovernorHost, ProcessTree};
+use super::util::{js_round, lock};
+
+pub const BUDGET_FREEZE_MAX_MS: f64 = 4.0 * 60_000.0;
+pub const BUDGET_FREEZES_PER_RUN: u32 = 2;
+pub const FROZEN_NOTE: &str = "Congelata per carico: riprende da sola quando la macchina scende.";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Signal {
+    Stop,
+    Continue,
+}
+
+impl Signal {
+    pub fn name(self) -> &'static str {
+        match self {
+            Signal::Stop => "SIGSTOP",
+            Signal::Continue => "SIGCONT",
+        }
+    }
+}
+
+type Hook = Arc<dyn Fn() + Send + Sync>;
+
+#[derive(Clone, Default)]
+pub struct FreezableRun {
+    pub id: String,
+    pub pid: i32,
+    pub name: String,
+    pub task_id: Option<String>,
+    pub started_at: f64,
+    pub tree_kb: Option<f64>,
+    pub queued: bool,
+    pub on_freeze: Option<Hook>,
+    pub on_thaw: Option<Hook>,
+}
+
+/// In registration order.
+static RUNS: LazyLock<Mutex<Vec<FreezableRun>>> = LazyLock::new(Mutex::default);
+static ACTIVE: LazyLock<Mutex<Option<Arc<BudgetGovernor>>>> = LazyLock::new(Mutex::default);
+
+fn upsert(list: &mut Vec<FreezableRun>, run: FreezableRun) {
+    match list.iter_mut().find(|r| r.id == run.id) {
+        Some(slot) => *slot = run,
+        None => list.push(run),
+    }
+}
+
+/// Returns the call that takes the run out again.
+pub fn register_freezable_run(run: FreezableRun) -> impl FnOnce() {
+    let id = run.id.clone();
+    upsert(&mut lock(&RUNS), run);
+    move || lock(&RUNS).retain(|r| r.id != id)
+}
+
+pub fn reset_freezable_runs() {
+    lock(&RUNS).clear();
+}
+
+pub fn freezable_runs() -> Vec<FreezableRun> {
+    lock(&RUNS).clone()
+}
+
+/// Memory of the largest check tree, in GB.
+pub fn live_check_tree_gb() -> Option<f64> {
+    let kb = lock(&RUNS).iter().map(|r| r.tree_kb.unwrap_or(0.0)).fold(0.0, f64::max);
+    (kb > 0.0).then_some((kb * 1024.0) / 1e9)
+}
+
+pub fn set_active_budget_governor(governor: Option<Arc<BudgetGovernor>>) {
+    *lock(&ACTIVE) = governor;
+}
+
+pub fn active_frozen_count() -> usize {
+    lock(&ACTIVE).as_ref().map_or(0, |g| g.frozen_count())
+}
+
+/// Stops or continues a whole tree: the group, then the descendants, twice on
+/// the way down so that a child born in between is caught.
+pub fn signal_process_tree(pid: i32, signal: Signal, tree: &dyn ProcessTree) {
+    if pid <= 0 {
+        return;
+    }
+    #[cfg(unix)]
+    {
+        let number = if signal == Signal::Stop { libc::SIGSTOP } else { libc::SIGCONT };
+        // SAFETY: a signal to a positive pid or to its group; a dead one is an error we ignore.
+        let hit = |target: i32| unsafe {
+            libc::kill(target, number);
+        };
+        if signal == Signal::Stop {
+            hit(-pid);
+            let mut seen = HashSet::new();
+            for _ in 0..2 {
+                let fresh: Vec<i32> = tree.descendants(pid).into_iter().filter(|p| *p > 0 && !seen.contains(p)).collect();
+                if fresh.is_empty() {
+                    break;
+                }
+                for p in fresh {
+                    seen.insert(p);
+                    hit(p);
+                }
+            }
+        } else {
+            tree.descendants(pid).into_iter().filter(|p| *p > 0).for_each(hit);
+            hit(-pid);
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = (signal, tree);
+}
+
+#[derive(Default)]
+struct State {
+    freeze: FreezeState,
+    frozen_since: HashMap<String, f64>,
+    immune: HashSet<String>,
+    freeze_counts: HashMap<String, u32>,
+    noted: HashSet<String>,
+    commands: Vec<FreezableRun>,
+}
+
+/// Blocking: sample it from a blocking thread.
+pub struct BudgetGovernor {
+    host: Arc<dyn GovernorHost>,
+    /// One sample or thaw at a time.
+    state: Mutex<State>,
+    /// Read without waiting for a sample in flight.
+    frozen: Mutex<Vec<String>>,
+}
+
+impl BudgetGovernor {
+    pub fn new(host: Arc<dyn GovernorHost>) -> Self {
+        Self { host, state: Mutex::default(), frozen: Mutex::default() }
+    }
+
+    pub fn frozen_count(&self) -> usize {
+        lock(&self.frozen).len()
+    }
+
+    pub fn frozen_ids(&self) -> Vec<String> {
+        lock(&self.frozen).clone()
+    }
+
+    fn publish(&self, state: &State) {
+        *lock(&self.frozen) = state.freeze.frozen.clone();
+    }
+
+    fn apply(&self, state: &mut State, id: &str, signal: Signal) {
+        let run = freezable_runs().into_iter().find(|r| r.id == id).or_else(|| state.commands.iter().find(|r| r.id == id).cloned());
+        let Some(run) = run else { return };
+        if signal == Signal::Stop && self.host.record(id, run.pid).is_err() {
+            return;
+        }
+        if self.host.signal_tree(run.pid, signal).is_err() {
+            if signal == Signal::Stop {
+                self.host.release(id);
+            }
+            return;
+        }
+        if signal == Signal::Stop {
+            state.frozen_since.insert(id.to_string(), self.host.now_ms());
+            let count = state.freeze_counts.entry(id.to_string()).or_insert(0);
+            *count += 1;
+            if *count >= BUDGET_FREEZES_PER_RUN {
+                state.immune.insert(id.to_string());
+            }
+            if let Some(hook) = &run.on_freeze {
+                hook();
+            }
+            self.host.log(&format!("congelo \"{}\" per carico: Topics e' sopra il budget da due letture", run.name));
+            if let Some(task) = run.task_id.as_deref().filter(|t| !t.is_empty()) {
+                if state.noted.insert(id.to_string()) {
+                    self.host.note(task, FROZEN_NOTE);
+                }
+            }
+        } else {
+            self.host.release(id);
+            if let Some(hook) = &run.on_thaw {
+                hook();
+            }
+            let seconds = state.frozen_since.remove(id).map_or(0.0, |since| js_round((self.host.now_ms() - since) / 1000.0));
+            self.host.log(&format!("scongelo \"{}\" dopo {} s: Topics e' rientrato nel budget", run.name, topics_server_core::js::number(seconds)));
+        }
+    }
+
+    fn release_expired(&self, state: &mut State) {
+        let now = self.host.now_ms();
+        for id in state.freeze.frozen.clone() {
+            if state.frozen_since.get(&id).is_none_or(|since| now - since < BUDGET_FREEZE_MAX_MS) {
+                continue;
+            }
+            state.immune.insert(id.clone());
+            state.freeze.frozen.retain(|f| *f != id);
+            self.apply(state, &id, Signal::Continue);
+        }
+    }
+
+    fn refresh_commands(&self, state: &mut State, over: bool) {
+        let holds_one = state.freeze.frozen.iter().any(|id| state.commands.iter().any(|r| r.id == *id));
+        if !over && !holds_one {
+            // Only when the host can list them: without the list there is nothing to forget.
+            state.commands.clear();
+            return;
+        }
+        let Some(Ok(list)) = self.host.agent_commands() else { return };
+        let mut fresh: Vec<FreezableRun> = Vec::new();
+        for run in list {
+            upsert(&mut fresh, run);
+        }
+        for id in &state.freeze.frozen {
+            if let Some(known) = state.commands.iter().find(|r| r.id == *id) {
+                if !fresh.iter().any(|r| r.id == *id) {
+                    fresh.push(known.clone());
+                }
+            }
+        }
+        state.commands = fresh;
+    }
+
+    pub fn sample_once(&self) {
+        let mut state = lock(&self.state);
+        let reading = self.host.read();
+        self.release_expired(&mut state);
+        self.publish(&state);
+        let Some((used, budget, at)) = reading else { return };
+        self.refresh_commands(&mut state, used > budget);
+        let all = freezable_runs();
+        let target = |r: &FreezableRun, kind| FreezeTarget { id: r.id.clone(), kind, started_at: r.started_at };
+        let mut targets: Vec<FreezeTarget> =
+            all.iter().filter(|r| !r.queued && !state.immune.contains(&r.id)).map(|r| target(r, FreezeKind::Check)).collect();
+        targets.extend(
+            state
+                .commands
+                .iter()
+                .filter(|r| !state.immune.contains(&r.id) || state.freeze.frozen.contains(&r.id))
+                .map(|r| target(r, FreezeKind::AgentCommand)),
+        );
+        targets.extend(
+            all.iter()
+                .filter(|r| state.freeze.frozen.contains(&r.id) && (r.queued || state.immune.contains(&r.id)))
+                .map(|r| target(r, FreezeKind::Check)),
+        );
+        let plan = freeze_plan(used, budget, &targets, at, &state.freeze);
+        state.freeze = plan.state;
+        if let Some(id) = plan.freeze {
+            self.apply(&mut state, &id, Signal::Stop);
+        }
+        if let Some(id) = plan.thaw {
+            self.apply(&mut state, &id, Signal::Continue);
+        }
+        self.publish(&state);
+    }
+
+    pub fn thaw_all(&self) {
+        let mut state = lock(&self.state);
+        let frozen: Vec<String> = state.freeze.frozen.drain(..).rev().collect();
+        self.publish(&state);
+        for id in frozen {
+            self.apply(&mut state, &id, Signal::Continue);
+        }
+    }
+}
