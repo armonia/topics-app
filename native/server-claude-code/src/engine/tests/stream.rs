@@ -336,3 +336,47 @@ async fn a_kill_ends_an_adopted_turn() {
     h.kill("s", KillCause::Shutdown);
     assert_eq!(t.aborted(), [json!({ "end": "cancelled", "cause": "server-shutdown" })]);
 }
+
+/// `claude/call-billing`: identical usage of two calls, a new turn, no id.
+#[tokio::test(flavor = "multi_thread")]
+async fn billing_is_by_call_id_and_per_turn() {
+    let usage = json!({ "input_tokens": 5, "output_tokens": 1 });
+    let (h, t) = driven();
+    for id in ["a", "b", "a"] {
+        h.feed("s", call(id, &[], usage.clone()));
+    }
+    let unnamed = json!({ "type": "assistant", "message": { "content": [], "usage": usage } });
+    h.feed("s", unnamed.clone());
+    h.feed("s", unnamed);
+    assert_eq!(t.count("onCallUsage"), 4);
+    h.feed("s", result("ok"));
+    let next = Tape::new();
+    let _send = h.send("s", "again", &next);
+    h.wrote("s", 1).await;
+    h.feed("s", call("a", &[], usage));
+    assert_eq!(next.count("onCallUsage"), 1);
+}
+
+/// `background-probes`: what the chat names while work runs.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_background_detail_names_the_listed_tasks() {
+    let h = H::new();
+    h.stub("b");
+    let listed = |tasks: Value| json!({ "type": "system", "subtype": "background_tasks_changed", "tasks": tasks });
+    h.feed("b", listed(json!([{ "task_id": "a1", "task_type": "local_agent", "description": "Check build" }, { "task_id": "b2", "task_type": "local_bash", "description": "" }])));
+    let detail = |h: &H| crate::api::ClaudeCode::background_work_detail(&h.p, "b");
+    let found = detail(&h).unwrap();
+    let names: Vec<_> = found["tasks"].as_array().unwrap().iter().map(|t| t["description"].clone()).collect();
+    assert_eq!(names, [json!("Check build"), json!("local_bash")]);
+    assert!(found["lastSignalAt"].is_i64());
+    assert_eq!(h.p.background_session_keys(), ["b"]);
+    assert_eq!(h.p.attention_background("b").count, 2);
+    // Past the bound and only the wake left: named as work, with no task.
+    h.pp("b", |pp| {
+        let work = pp.background.as_mut().unwrap();
+        work.last_signal_at = now() - 3 * 60 * 60_000;
+        work.wake_queued_at = Some(now());
+    });
+    assert_eq!(h.p.background_state("b"), crate::api::BackgroundState::WakeQueued);
+    assert_eq!(detail(&h).unwrap()["tasks"], json!([]));
+}
