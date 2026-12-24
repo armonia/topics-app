@@ -7,7 +7,6 @@
 import type { Dict } from './i18n-types';
 
 const NEW_TAB_IT: Dict = {
-  'newTab.placeholder': 'Scrivi, cerca, incolla',
   'newTab.placeholder.web': 'Indirizzo o ricerca',
   'newTab.placeholder.file': 'Nome del file',
   'newTab.sites': 'Siti',
@@ -20,8 +19,6 @@ const NEW_TAB_IT: Dict = {
   'newTab.results': 'Cosa puoi fare',
   'newTab.count': '{n} scelte',
   'newTab.count.one': '1 scelta',
-  'newTab.project.pick': 'Progetto: {name}. Cambia',
-  'newTab.project.none': 'Nessun progetto',
   'newTab.project.list': 'Progetto',
   'newTab.ask.verb': 'Chiedi',
   'newTab.ask.text': 'in una chat nuova',

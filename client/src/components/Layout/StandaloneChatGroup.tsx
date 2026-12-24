@@ -33,7 +33,7 @@ import {
   isDraftPaneId,
   pinKeyFromPaneId,
 } from '../../state/pane/adapters';
-import { persistBrowserPaneUrl, persistBrowserPaneTitle, setBrowserPaneUserTitle, useBrowserPaneFacts } from '../../state/pane/browserPaneUrl';
+import { isRealUrl, persistBrowserPaneUrl, persistBrowserPaneTitle, setBrowserPaneUserTitle, useBrowserPaneFacts } from '../../state/pane/browserPaneUrl';
 import { browserTabLabel } from '../../lib/browserTabLabel';
 import { TERMINAL_AGENT_LABELS, normalizeTerminalAgent } from '../../lib/terminalAgents';
 import { useTabNotifications } from '../../hooks/useTabNotifications';
@@ -66,6 +66,7 @@ import type { SendMessageOptions } from '@/hooks/useChat';
 import { SubjectInFront, useSeenFocusedPane } from '../../state/paneSeen';
 import { topicSubject } from '../../../../shared/attention';
 import { BrowserIsland } from '../Browser/BrowserIsland';
+import { blankPanelReady, loadBlankPanel, NewTabGate } from '../Browser/NewTabWaiting';
 
 // `lazyWarm`, not `lazy`, for the pane bodies: their chunks are asked for at
 // boot from the local pane-store snapshot (`state/pane/panePreload`), and a
@@ -928,6 +929,14 @@ export function StandaloneChatGroup({
           {/* An island on the window's ground with the tabs at the side, as in a
               project (`BrowserIsland`); a split cell keeps its own card. */}
           <BrowserIsland on={!mobile && !tabStrip && !inSplit}>
+          <NewTabGate
+            isReady={blankPanelReady}
+            load={loadBlankPanel}
+            blank={!isRealUrl(pane.url) && !(isPaneActive && browserNavigateUrl)}
+            seat={{ paneId }}
+            projectPath={topics[ctx]?.projectPath}
+            active={isPaneActive}
+          >
           <RemoteBrowserPanel
             contextId={ctx}
             // Restore the tab to its last page after a window restart (the
@@ -963,6 +972,7 @@ export function StandaloneChatGroup({
             projectPath={topics[ctx]?.projectPath}
             newTab={{ paneId }}
           />
+          </NewTabGate>
           </BrowserIsland>
         </LazyPane>
       );

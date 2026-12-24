@@ -31,8 +31,11 @@ const EN = {
   ...CHAT_EN,
   ...CHAT_MOVE_EN,
   ...FIND_EN,
-  // The rest of the new tab travels with its page (`components/Browser/NewTabPage`).
+  // The field that waits for the page; the rest travels with it (`components/Browser/NewTabPage`).
   'newTab.title': 'New tab',
+  'newTab.placeholder': 'Type, search, paste',
+  'newTab.project.pick': 'Project: {name}. Change',
+  'newTab.project.none': 'No project',
   ...SESSION_DEFAULTS_EN,
   ...ATTENTION_EN,
   ...SYSTEM_HEALTH_EN,
