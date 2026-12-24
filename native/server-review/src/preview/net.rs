@@ -26,3 +26,17 @@ fn load_average() -> f64 {
 fn load_average() -> f64 {
     0.0
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_port_is_free_when_nobody_answers() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        assert!(!port_free(port).await);
+        drop(listener);
+        assert!(port_free(port).await);
+    }
+}
