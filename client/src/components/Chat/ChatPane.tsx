@@ -21,6 +21,7 @@ import { ChatEmptyState } from './ChatEmptyState';
 import { readDraft, saveDraft } from './chatDraft';
 import { takePendingFirstSend } from '../../state/pendingFirstSend';
 import { forkModeFor } from '../../../../shared/chat-fork';
+import { chatNameDue, provisionalName } from '../../../../shared/chat-name';
 import { useConfirm } from '../../hooks/useConfirm';
 import { chatAcceptsFileDrag, watchFileDragEnd } from './chatFileDrop';
 import { readPictureSize, sizesByPath, type PendingSize } from './attachmentSizes';
@@ -92,7 +93,7 @@ export interface ChatPaneProps {
   getCompactionMarkers?: (sk: string) => CompactionMarker[];
   isSessionLoading: (sk: string) => boolean;
   isSessionStreaming: (sk: string) => boolean;
-  /** Vero se il turno l'ha fermato l'umano: cambia cosa dice il composer quando non arriva risposta. */
+  /** True when the person stopped the turn: it changes what the composer says when no answer comes. */
   wasSessionStopped: (sk: string) => boolean;
   /**
    * Stop the in-flight assistant turn for this session. Threaded down to
@@ -132,8 +133,8 @@ export interface ChatPaneProps {
   ownsBrowserWindow?: boolean;
 }
 
-/** Riferimento stabile per il caso normale (nessun messaggio appuntato): senza,
- *  ogni render passerebbe un array nuovo a `PinnedMessages`. */
+/** One reference for the usual case, no pinned message: every render would
+ *  otherwise hand `PinnedMessages` a new array. */
 const EMPTY_MESSAGES: ChatMessage[] = [];
 
 /**
@@ -317,7 +318,8 @@ function ChatPaneComponent({
   const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
   // The list of pinned messages, opened from the line above the messages (CMDUI-10).
   const [showPinned, setShowPinned] = useState(false);
-  const [autoNameTriggered, setAutoNameTriggered] = useState(false);
+  /** A turn ran in this pane, and its end has not asked for a name yet. */
+  const answeredRef = useRef(false);
   const [, setCommandLoading] = useState(false);
   /**
    * The answer of a command: a card at the end of the conversation, a state
@@ -539,7 +541,7 @@ function ChatPaneComponent({
   useEffect(() => {
     let alive = true;
     setReplyingTo(null);
-    setAutoNameTriggered(false);
+    answeredRef.current = false;
     // A draft is not asked for its history either. The read found nothing, but
     // it raised `currentLoading` for its round trip, and that alone un-centred
     // the composer: measured on ⌘T, the new chat painted with the composer at
@@ -597,22 +599,23 @@ function ChatPaneComponent({
   // `sendWS`, e solo quando c'è davvero qualcosa di non letto.
   useEffect(() => { if (isFocused && topic.id) { sendFocusTopic(sendWS, topic.id); } }, [isFocused, topic.id, sendWS]);
 
-  // After first assistant response, call server auto-name for project path detection
-  // Skip for draft topics (not yet persisted on server)
+  // The AI names the chat after an answer, and looks once more when the talk has
+  // gone on; the same call finds the project. Only when a turn ends in front of
+  // this pane, never on opening: the old chats that are owed a name would all
+  // ask at once. Not for a draft, which the server does not know yet.
   const isDraft = topic.id.startsWith('draft:');
   useEffect(() => {
-    if (isDraft || autoNameTriggered || currentStreaming) return;
-    const aMsgs = currentMessages.filter(m => m.role === 'assistant' && m.content.trim() !== '');
-    const isDefaultName = topic.name === 'New Chat' || topic.name.startsWith('New ');
-    if (aMsgs.length >= 1 && isDefaultName) {
-      setAutoNameTriggered(true);
+    if (currentStreaming) answeredRef.current = true;
+    if (isDraft || currentStreaming || !answeredRef.current) return;
+    if (chatNameDue(topic, currentMessages)) {
+      answeredRef.current = false;
       autoNameApi.autoName(topic.id).then(r => {
         if (r.suggestedProject && !topic.projectPath) {
           onUpdateTopic(topic.id, { projectPath: r.suggestedProject });
         }
       }).catch((err) => console.warn('[AutoName] failed for topic', topic.id, err));
     }
-  }, [isDraft, currentMessages, currentStreaming, topic.id, topic.name, topic.projectPath, autoNameTriggered, onUpdateTopic]);
+  }, [isDraft, currentMessages, currentStreaming, topic, onUpdateTopic]);
 
   // Un frame per TASTO era il comportamento di prima: `handleKeyDown` chiamava
   // questa a ogni keydown, e ogni frame veniva ritrasmesso a tutti i client
@@ -939,16 +942,10 @@ function ChatPaneComponent({
     }
     if (curReply) { const said = readableAnswers(curReply.content), qt = said.length > 120 ? said.slice(0, 120) + '...' : said; finalMessage = qt.split('\n').map(l => `> ${l}`).join('\n') + '\n\n' + finalMessage; }
 
-    // Instant auto-name: set title from first message text immediately
-    if (finalMessage && currentMessages.length === 0 && (topic.name === 'New Chat' || topic.name.startsWith('New '))) {
-      const raw = message.trim().replace(/https?:\/\/\S+/g, '').replace(/[#*_`~[\]()]/g, '').replace(/\s+/g, ' ').trim();
-      if (raw.length > 0) {
-        const words = raw.split(' ').filter(w => w.length > 0);
-        let autoTitle = words.slice(0, 5).join(' ');
-        if (autoTitle.length > 40) autoTitle = autoTitle.slice(0, 40).trim() + '…';
-        autoTitle = autoTitle.charAt(0).toUpperCase() + autoTitle.slice(1);
-        onUpdateTopic(topic.id, { name: autoTitle });
-      }
+    // A provisional name, the first words, until the AI gives the real one.
+    if (finalMessage && currentMessages.length === 0 && topic.nameSource === 'auto') {
+      const name = provisionalName(message);
+      if (name) onUpdateTopic(topic.id, { name, nameSource: 'auto' });
     }
 
     if (finalMessage) {
@@ -1030,9 +1027,8 @@ function ChatPaneComponent({
   }, [toast, tr]);
   const handleTogglePin = useCallback(async (msg: ChatMessage) => { const pinned = topic.pinnedMessages || []; const newPinned = pinned.includes(msg.id) ? pinned.filter(id => id !== msg.id) : [...pinned, msg.id]; await onUpdateTopic(topic.id, { pinnedMessages: newPinned }); }, [topic.pinnedMessages, topic.id, onUpdateTopic]);
   const isImageFile = (f: File) => f.type.startsWith('image/');
-  // Per ID e non per posizione: correggere il secondo mentre il primo parte non
-  // deve toccare il messaggio sbagliato. (Il badge del composer ragionava per
-  // indice — è stato tolto, vedi `QueuedTurns`.)
+  // By id and not by position: editing the second while the first leaves must
+  // not touch the wrong message.
   const handleUpdateQueueItem = useCallback((id: string, content: string) => {
     updateTurn(topic.sessionKey, id, content);
   }, [topic.sessionKey]);
@@ -1041,37 +1037,27 @@ function ChatPaneComponent({
   }, [topic.sessionKey]);
   const handleClearQueue = useCallback(() => clearQueue(topic.sessionKey), [topic.sessionKey]);
   /**
-   * «Invia subito»: non aspettare la fine del turno, falla partire ORA.
+   * "Send now": do not wait for the turn to end, make the queue leave NOW.
    *
-   * Sono tre mosse, e nessuna delle tre è di troppo.
+   *  1. STOP. While the turn is in flight the server answers 409 to a second one
+   *     on the same session.
+   *  2. RELEASE THE HOLD. A stop raises a lasting one on purpose, so the end of a
+   *     stream does not restart the queue by itself (`holdQueue` in
+   *     `state/chatQueue.ts`). Here a person asks for the opposite.
+   *  3. ASK FOR THE DRAIN. The automatic one hangs on the end of a stream that
+   *     went well, and an abort does not pass there (`performSend` leaves by its
+   *     `AbortError` branch). It is asked at the public door with an empty text:
+   *     `enqueueTurn` drops it, and `decideSend` sends the head of the queue.
    *
-   *  1. **Fermare.** Finché il turno è in volo il server risponde 409 a un
-   *     secondo turno sulla stessa sessione: prima si chiude quello aperto.
-   *  2. **Togliere il freno.** Lo stop ne alza uno DUREVOLE apposta perché la
-   *     fine di uno stream non faccia ripartire la coda da sola (`holdQueue`
-   *     in `state/chatQueue.ts`): era il guasto per cui «ferma» faceva PARTIRE
-   *     il messaggio dopo. Qui è l'umano a chiedere il contrario, quindi il
-   *     freno va tolto a mano.
-   *  3. **Chiedere il drenaggio.** E questa è la mossa che non si vede: il
-   *     drenaggio automatico è appeso alla FINE di uno stream riuscito, e un
-   *     abort non ci passa (esce dal ramo `AbortError` di `performSend`).
-   *     Senza questa riga la coda resterebbe ferma fino al prossimo messaggio
-   *     scritto a mano. Si chiede all'ingresso pubblico con un testo vuoto:
-   *     `enqueueTurn` scarta le stringhe vuote, quindi non accoda niente, e
-   *     `decideSend` fa partire la testa della coda (`queue-then-drain`).
+   * The loop is there because the stop can return a moment before the stopped
+   * turn is taken down: while the session reads busy the request does nothing
+   * and the queue stays as long as it was, which is the sign to try again. A
+   * few times only: the messages are still there as bubbles to be sent, and the
+   * next one written makes them leave anyway.
    *
-   * Il giro serve perché lo stop può tornare un istante prima che il turno
-   * fermato abbia finito di smontarsi: finché la sessione risulta occupata la
-   * richiesta non fa nulla e la coda resta lunga uguale, che è il segnale per
-   * riprovare. Poche volte e poi basta: se non riparte, la coda è ancora tutta
-   * lì, visibile come bolle «da inviare» nel trascritto, e il messaggio
-   * successivo la fa partire comunque.
-   *
-   * La richiesta NON si aspetta, e non è pigrizia: sul ramo che drena,
-   * `sendMessage` restituisce la promessa del turno INTERO, che dura minuti.
-   * Aspettarla vorrebbe dire scambiare «il turno è finito» per «la coda non è
-   * partita» e rispedire. Quello che si guarda è la coda: se si accorcia, la
-   * testa è uscita.
+   * The request is NOT awaited: on the branch that drains, `sendMessage` returns
+   * the promise of the WHOLE turn, minutes long. The queue is what is watched:
+   * when it gets shorter, its head has left.
    */
   const handleSendQueueNow = useCallback(async () => {
     // Nothing in flight, nothing to stop: a stop on an idle session would
@@ -1090,10 +1076,8 @@ function ChatPaneComponent({
       if (getQueue(topic.sessionKey).length < prima) return;
     }
   }, [stopSession, sendMessage, topic.sessionKey, currentStreaming]);
-  // Terza scansione dell'intera cronologia a ogni flush dello streaming, per un
-  // pannello che quasi sempre è chiuso e quasi sempre dà lo stesso risultato:
-  // l'insieme dei messaggi appuntati cambia solo quando qualcuno clicca la
-  // puntina, non a ogni token.
+  // Not at every flush of the stream: it reads the whole history for a panel that
+  // is nearly always closed, and the pinned messages change only on a click.
   const pinnedIds = topic.pinnedMessages;
   // The count comes from the topic, not from the rows on screen: a long chat
   // opens on its last page, and a pin older than that page is still in the
@@ -1213,9 +1197,8 @@ function ChatPaneComponent({
       )}
       {/* The find bar sits in the column's flow, above the transcript. */}
       <FindBar paneId={findPaneId} />
-      {/* Il verso di ritorno: questa chat è la SESSIONE di un task? Allora da
-          qui si torna alla sua SCHEDA, che è dove si decide. Muta in ogni
-          altra chat. */}
+      {/* The way back: a chat that is a task's session leads to its card, which
+          is where things are decided. Silent in every other chat. */}
       <TaskCardStrip topicId={topic.id} />
       {/* The strip of what this topic touched used to sit here, between the
           task card and the transcript, and for a while above the tab bar. It

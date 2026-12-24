@@ -22,12 +22,14 @@ import { goToApp, openTopic } from "./helpers";
 import { createTopic, deleteTask, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { expectPainted, pageOffTheServer } from "./helpers/other-origin";
 import { E2E_BASE, E2E_DATA_DIR } from "./helpers/test-server";
+import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
+import { canonicalTmpRoot } from "./helpers/test-server";
 
 hermetic(test);
 
 const FOLDER = "other-origin";
 const MEDIA_DIR = join(E2E_DATA_DIR, ".app-data", "media", FOLDER);
-const PROJECT_ID = "images-other-origin";
+const PROJECT_ID = boardIdFor(`${canonicalTmpRoot()}/e2e-images-other-origin`);
 const file = (name: string) => join(MEDIA_DIR, name);
 
 test.beforeAll(() => {
@@ -87,6 +89,7 @@ for (const width of [1440, 375]) {
 }
 
 test("board: an image written in a comment is painted", async ({ page, request }) => {
+  await ensureBoardProject(request, PROJECT_ID);
   const task = await (await request.post(`/api/boards/${PROJECT_ID}/tasks`, { data: { text: "Card with a picture", status: "review" } })).json();
   try {
     const posted = await request.post(`/api/boards/${PROJECT_ID}/tasks/${task.id}/comments`, {
