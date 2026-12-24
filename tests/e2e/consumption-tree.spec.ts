@@ -108,6 +108,23 @@ test("rows that go past the measured total are said, not hidden", async ({ page 
   await expect(page.getByTestId("consumption-over")).toContainText("superano il totale misurato di 7,5%");
 });
 
+test("Stop asks first, names the card, and a refusal is said", async ({ page }) => {
+  const stops: string[] = [];
+  await page.route("**/tasks/k1/stop", (route) => { stops.push(route.request().method()); return route.fulfill({ status: 409, json: { error: "no live agent" } }); });
+  await open(page, { root: machine(12, 6, 3), reads: 0 });
+  await row(page, "asks").hover();
+  await row(page, "asks").getByTestId("session-stop").click();
+  await expect(page.getByTestId("session-stop-confirm")).toContainText("Fermare «Scegliere il fornitore delle mappe»?");
+  await page.getByTestId("session-stop-confirm-cancel").click();
+  await expect(page.getByTestId("session-stop-confirm")).toHaveCount(0);
+  expect(stops).toEqual([]);
+  await row(page, "asks").hover();
+  await row(page, "asks").getByTestId("session-stop").click();
+  await page.getByTestId("session-stop-confirm-yes").click();
+  await expect(page.getByTestId("session-stop-failed")).toContainText("Non si è fermata");
+  expect(stops).toEqual(["POST"]);
+});
+
 test("the keys walk the tree, open and close it; no axe violation, light and dark", async ({ page }) => {
   await open(page, { root: machine(12, 6, 3), reads: 0 });
   await row(page, "machine").focus();
