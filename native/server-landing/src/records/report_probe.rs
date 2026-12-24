@@ -1063,10 +1063,10 @@ mod tests {
 
     #[test]
     fn a_root_is_named_by_folder_on_its_boundaries_only() {
-        let at = |report: &str| root_mention(&units(report), "/w/Jarvis-è");
-        assert_eq!(at("in jarvis-È/private."), Some(3));
-        assert_eq!(at("in xjarvis-è"), None);
-        assert_eq!(at("in jarvis-èx"), None);
-        assert_eq!(nested_after(&units("jarvis-è/private)."), "/w/Jarvis-è", 0).as_deref(), Some("private"));
+        let at = |report: &str| root_mention(&units(report), "/w/Notes-è");
+        assert_eq!(at("in notes-È/private."), Some(3));
+        assert_eq!(at("in xnotes-è"), None);
+        assert_eq!(at("in notes-èx"), None);
+        assert_eq!(nested_after(&units("notes-è/private)."), "/w/Notes-è", 0).as_deref(), Some("private"));
     }
 }
