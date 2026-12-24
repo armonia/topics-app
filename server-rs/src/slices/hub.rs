@@ -1,6 +1,9 @@
-//! Slice S4: `/ws` is held here (`native/server-hub`), off unless Bun says the
-//! hub is switched on (setting `rustHubEnabled`, or `TOPICS_RUST_HUB=1`).
+//! Slice S4, id `hub`: `/ws` is held here (`native/server-hub`), off unless the
+//! `rustSlices` setting or `TOPICS_RUST_SLICES` names it.
 //!
+//! Its route is merged apart from the other slices: it needs the proxy, which a
+//! `Router<Ctx>` does not have, and it must not sit behind their guard, because
+//! an upgrade forwarded to Bun as it is would be answered with an admission.
 //! Who gets in stays Bun's to say: the upgrade request goes to it as it came, with
 //! the gate's verdict when the gate runs here, and while the channel is open Bun
 //! answers with the socket's data instead of upgrading. Refusals reach the client
@@ -15,6 +18,7 @@ use axum::Router;
 use hyper::header::{HeaderMap, HeaderValue, ACCEPT_ENCODING, CONNECTION, SEC_WEBSOCKET_ACCEPT, SEC_WEBSOCKET_EXTENSIONS, SEC_WEBSOCKET_KEY, SEC_WEBSOCKET_PROTOCOL, SEC_WEBSOCKET_VERSION, UPGRADE};
 use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
+use topics_server_core::{Ctx, Slice};
 use topics_server_hub::hub::Hub;
 use topics_server_hub::wire;
 
@@ -24,6 +28,21 @@ use crate::proxy::plain;
 use crate::App;
 
 const ADMIT: &str = "x-topics-front-hub";
+
+pub const ID: &str = "hub";
+
+/// The entry of the registry: the switch. It owns no table and claims no route there.
+pub struct Sockets;
+
+impl Slice for Sockets {
+    fn id(&self) -> &str {
+        ID
+    }
+
+    fn router(&self) -> Router<Ctx> {
+        Router::new()
+    }
+}
 
 pub fn router(app: &App) -> Router<Arc<App>> {
     let (port, secret) = app.proxy.channel();
