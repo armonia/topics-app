@@ -48,6 +48,29 @@ function spegni(): void {
   document.documentElement.removeAttribute(PANE_DRAG_ATTR);
 }
 
+/** Set on the document while a drag is out of the window: `index.css` puts out
+ *  every drop zone with it, whichever layout drew it. A zone still lit out there
+ *  promised a split while the release opens a window, or does nothing on the web. */
+export const DRAG_OUTSIDE_ATTR = 'data-drag-outside';
+
+/**
+ * Tells whether a drag left the page, from its enter and leave events. Going from
+ * one element to the next, the browser enters the new one BEFORE it leaves the old:
+ * a leave of the last one entered is a leave of the page. No coordinates: at the
+ * edge WebKit and Chromium do not agree on them. So nothing blinks inside.
+ */
+export function trackDragOutside(tell: (outside: boolean) => void) {
+  let last: unknown = null;
+  return {
+    enter(target: unknown) { last = target; tell(false); },
+    over() { tell(false); },
+    leave(target: unknown) { if (target === last) tell(true); },
+    /** The desktop shell reads the pointer itself (`window_tear_off.rs`). */
+    away() { tell(true); },
+    end() { last = null; tell(false); },
+  };
+}
+
 /**
  * Aggancia il segnale al documento. Idempotente: chiamarla due volte non
  * registra due volte gli ascoltatori.
@@ -72,6 +95,16 @@ export function installPaneDragFlag(): void {
   document.addEventListener('dragstart', (e) => {
     if (isPaneTabDrag(e.dataTransfer?.types)) accendi();
   });
+  const outside = trackDragOutside((out) => {
+    const root = document.documentElement;
+    if (out !== root.hasAttribute(DRAG_OUTSIDE_ATTR)) root.toggleAttribute(DRAG_OUTSIDE_ATTR, out);
+  });
+  document.addEventListener('dragenter', (e) => outside.enter(e.target), true);
+  document.addEventListener('dragover', () => outside.over(), true);
+  document.addEventListener('dragleave', (e) => outside.leave(e.target), true);
+  window.addEventListener('topics:drag-away', (e) => { if ((e as CustomEvent<{ away: boolean }>).detail.away) outside.away(); });
+  document.addEventListener('dragend', () => outside.end(), true);
+  document.addEventListener('drop', () => outside.end(), true);
   document.addEventListener('dragend', spegni, true);
   document.addEventListener('drop', spegni, true);
   window.addEventListener('blur', spegni);

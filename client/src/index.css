@@ -5111,6 +5111,19 @@ html.windows-acrylic .floating-splits [data-split-card] [data-split-card] {
   opacity: 0;
 }
 
+/* Out of the window no zone inside it promises anything (`lib/paneDragFlag`).
+   Only not painted: the layouts keep their target, and coming back shows it. */
+[data-drag-outside] :is([data-grid-split-overlay], [data-full-row-zone], [data-row-gap-zone], [data-drag-preview]) {
+  opacity: 0 !important;
+}
+[data-drag-outside] [data-drop-active] {
+  outline-color: transparent;
+  background-color: transparent;
+}
+[data-drag-outside] [data-drop-active]::after {
+  opacity: 0;
+}
+
 /* IL BERSAGLIO SI DICHIARA.
  *
  * Metà della segnalazione sul drag and drop era l'anteprima («non si vede cosa
