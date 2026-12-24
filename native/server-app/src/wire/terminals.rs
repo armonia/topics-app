@@ -8,16 +8,22 @@
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, Weak};
 
+use axum::body::Bytes;
+use axum::extract::Path;
+use axum::http::{header, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::post;
 use axum::Router;
 use serde_json::{json, Value};
 use topics_server_browser::BrowserEngine;
 use topics_server_browser::ChromiumEngine;
 use topics_server_claude_code::api::SessionTracker;
 use topics_server_claude_code::session::tracker::Tracker;
-use topics_server_core::Ctx;
+use topics_server_core::{dirs, Ctx};
 use topics_server_agents_around::subagents::{Subagents, Term};
 use topics_server_shared::server::swap_freeze_hold::SwapFreezeHold;
-use topics_server_terminals::api::TerminalsHandle;
+use topics_server_shared::services::daemon_state;
+use topics_server_terminals::api::{TerminalPort, TerminalsHandle};
 use topics_server_terminals::live::{EndedTerminal, Neighbours, Terminals, TrackedState};
 
 use crate::App;
@@ -183,9 +189,71 @@ pub fn install(app: &Arc<App>) {
 }
 
 pub fn router(app: &Arc<App>) -> Router<Ctx> {
-    app.services.get::<Terminals>().router()
+    let terminals = app.services.get::<Terminals>();
+    let router = terminals.router();
+    // The E2E router of Bun answers nothing on a server that is not a test one.
+    if std::env::var("TOPICS_E2E").ok().as_deref() != Some("1") {
+        return router;
+    }
+    router.merge(e2e_router(terminals))
 }
 
 pub fn start(app: &Arc<App>) {
+    write_daemon_state(app.port);
     app.services.get::<Terminals>().start()
+}
+
+/// Panes, their hooks and their MCP servers call back with the daemon token, and
+/// without Bun the boot writes no state file yet. A file this process already
+/// wrote is left alone, so a later owner of the boot wins without a change here.
+fn write_daemon_state(port: u16) {
+    let home = dirs::topics_home().to_string_lossy().into_owned();
+    if daemon_state::read_state(&home).is_some_and(|state| state.pid.as_u64() == Some(u64::from(std::process::id()))) {
+        return;
+    }
+    if let Err(error) = daemon_state::write_state(&home, port) {
+        eprintln!("[terminals] the daemon state file was not written: {error}");
+    }
+}
+
+/// The terminal fixtures of `server/routes/e2e.ts`.
+fn e2e_router(terminals: Arc<Terminals>) -> Router<Ctx> {
+    let park_idle = terminals.clone();
+    let park = terminals.clone();
+    let orphan = terminals;
+    Router::new()
+        .route(
+            "/api/test/terminal/park-idle",
+            post(move |body: Bytes| async move {
+                let threshold = serde_json::from_slice::<Value>(&body).ok().and_then(|b| b["thresholdMs"].as_f64()).filter(|ms| *ms >= 0.0).unwrap_or(0.0);
+                let mut answer = serde_json::Map::from_iter([("ok".to_string(), Value::Bool(true))]);
+                if let Value::Object(result) = park_idle.park_idle(threshold as i64) {
+                    answer.extend(result);
+                }
+                reply(StatusCode::OK, Value::Object(answer))
+            }),
+        )
+        .route(
+            "/api/test/terminal/{id}/park",
+            post(move |Path(id): Path<String>, body: Bytes| async move {
+                let code = serde_json::from_slice::<Value>(&body).ok().and_then(|b| b["exitCode"].as_i64());
+                fixture(park.park_for_test(&id, code), id)
+            }),
+        )
+        .route(
+            "/api/test/terminal/{id}/orphan",
+            post(move |Path(id): Path<String>| async move { fixture(orphan.orphan_for_test(&id, "claude-code"), id) }),
+        )
+}
+
+fn fixture(found: bool, id: String) -> Response {
+    if found {
+        reply(StatusCode::OK, json!({ "ok": true, "id": id }))
+    } else {
+        reply(StatusCode::NOT_FOUND, json!({ "error": "no live session with this id" }))
+    }
+}
+
+fn reply(status: StatusCode, body: Value) -> Response {
+    (status, [(header::CACHE_CONTROL, "no-store"), (header::CONTENT_TYPE, "application/json")], body.to_string()).into_response()
 }
