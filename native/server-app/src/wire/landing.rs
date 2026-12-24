@@ -27,7 +27,6 @@ use topics_server_landing::auto_merge::{
 use topics_server_landing::github::merge_queue::MergeQueue;
 use topics_server_landing::history::delivery_branch_ref::{self as branch_ref, resolve_delivery_branch, DeliveryBranchDeps, DeliveryBranchRef};
 use topics_server_landing::history::merged_pr_proof::{fetch_merged_pull_requests, PullRequestState};
-use topics_server_landing::history::Git;
 use topics_server_landing::ports::*;
 use topics_server_landing::records::boot::{check_production_checkout, timers, Pass, Timer};
 use topics_server_landing::records::path::{last_approval_at, last_forced_approval_at};
