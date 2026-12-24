@@ -40,18 +40,21 @@ pub mod fake_impl {
             Ok(moves.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
         }
         fn fallback_move_set(&self, task_id: &str, entry: Value) -> PortResult<()> {
+            self.note("fallbackSet", serde_json::json!([task_id, entry]));
             self.other::<FallbackData>().moves.lock().unwrap_or_else(PoisonError::into_inner).insert(task_id.into(), entry);
             Ok(())
         }
         fn fallback_move_delete(&self, task_id: &str) -> PortResult<()> {
+            self.note("fallbackDelete", serde_json::json!(task_id));
             self.other::<FallbackData>().moves.lock().unwrap_or_else(PoisonError::into_inner).shift_remove(task_id);
             Ok(())
         }
         fn plan_usage(&self, _now_ms: i64) -> Option<Value> {
-            None
+            Some(self.script("planUsage")).filter(|u| !u.is_null())
         }
-        fn is_provider_held(&self, _provider: &str, _now_ms: i64) -> bool {
-            false
+        fn is_provider_held(&self, provider: &str, now_ms: i64) -> bool {
+            let held = self.state().holds.get(provider).is_some_and(|h| h["untilMs"].as_f64().is_some_and(|u| u as i64 > now_ms));
+            held
         }
         fn is_free_model_id(&self, model: &str) -> bool {
             model.starts_with("free")
