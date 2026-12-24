@@ -4,8 +4,36 @@
 
 use topics_server_core::rusqlite::{self, params, Connection};
 use topics_server_native_agent::subagent::parse_iso;
-use topics_server_tasks::pure::task_countdown::{estimate_basis, EstimateBasis, HISTORY_CAP};
-use topics_server_tasks::pure::work_measure::estimate_plan;
+use topics_server_tasks::pure::task_countdown::{estimate_basis, EstimateBasis, HISTORY_CAP, MIN_ESTIMATE_SAMPLES};
+use topics_server_tasks::pure::work_measure::REVISION_SHARE;
+
+/// Where in the first estimate the work is checked, once.
+const REVISE_AT: f64 = 0.75;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct EstimatePlan {
+    pub first_ms: f64,
+    pub revise_at_ms: Option<f64>,
+    pub revised_ms: Option<f64>,
+}
+
+/// `sorted` is not empty.
+fn value_at(sorted: &[f64], p: f64) -> f64 {
+    let i = p * (sorted.len() - 1) as f64;
+    let lo = i.floor() as usize;
+    let hi = (lo + 1).min(sorted.len() - 1);
+    (sorted[lo] + (sorted[hi] - sorted[lo]) * (i - lo as f64)).round()
+}
+
+pub(crate) fn estimate_plan(basis: &EstimateBasis) -> EstimatePlan {
+    let first_ms = basis.departure_ms;
+    let at = (first_ms * REVISE_AT).round();
+    let lasted: Vec<f64> = basis.history_ms.iter().copied().filter(|ms| *ms > at).collect();
+    // Too few to read from: the time left is taken equal to the time spent.
+    let revised = if lasted.len() >= MIN_ESTIMATE_SAMPLES { value_at(&lasted, REVISION_SHARE) } else { 2.0 * at };
+    let raises = revised > first_ms;
+    EstimatePlan { first_ms, revise_at_ms: raises.then_some(at), revised_ms: raises.then_some(revised) }
+}
 
 /// From the children of `runtime` that finished, the most recent first; none below the sample floor.
 fn child_estimate(db: &Connection, runtime: &str) -> rusqlite::Result<Option<EstimateBasis>> {
