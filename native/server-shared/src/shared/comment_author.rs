@@ -1,0 +1,1 @@
+//! `shared/comment-author.ts`.

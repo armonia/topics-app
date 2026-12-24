@@ -1,0 +1,1 @@
+//! `shared/prompt-number.ts`.

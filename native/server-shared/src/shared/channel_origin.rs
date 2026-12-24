@@ -1,0 +1,1 @@
+//! `shared/channel-origin.ts`.
