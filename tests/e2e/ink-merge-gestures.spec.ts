@@ -69,7 +69,7 @@ test.describe("INK: click to ink on the everyday gestures", () => {
           await measureInk(page, {
             gesture: "pointerdown",
             target: { selector: '[data-testid="new-tab-create-dashboard"]', gone: true },
-            act: () => page.locator('[data-testid^="pane-tab-"][data-active="true"]').filter({ visible: true }).last().getByTestId("pane-tab-close").click(),
+            act: () => page.locator('[data-testid^="pane-tab-"][data-active="true"]').filter({ visible: true }).last().getByTestId("pane-tab-slot").click(),
           }),
         );
         await expect(menuRow).toHaveCount(0, { timeout: 10_000 });

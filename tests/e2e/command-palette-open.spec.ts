@@ -85,7 +85,7 @@ test.describe("Command Palette, opening and typing", () => {
 
     await goToApp(page);
     await commandPalettePage.search(name);
-    await expect(commandPalettePage.overlay.getByRole("option", { name: new RegExp(name) })).toBeVisible();
+    await expect(commandPalettePage.overlay.locator('[data-kind="chat"]').filter({ hasText: name })).toBeVisible();
     await page.keyboard.press("Enter");
     await expect(page.locator(`[data-pane-shell="${cold.id}"] [data-testid="chat-message"]`).filter({ hasText: "PAL-COLD-END" })).toBeVisible({ timeout: 20_000 });
 
@@ -152,7 +152,7 @@ test.describe("Command Palette, opening and typing", () => {
     // the selection is the first row, and the first row is on screen.
     for (let i = 0; i < 21; i++) await page.keyboard.press("ArrowUp");
     await expect.poll(selectedAt).toBe(0);
-    await commandPalettePage.overlay.locator('section[role="listbox"]').evaluate((el) => { el.scrollTop = el.scrollHeight; });
+    await commandPalettePage.overlay.getByTestId("browser-new-tab").evaluate((el) => { el.scrollTop = el.scrollHeight; });
     expect(await inView(), "scrolled down, the first row is out of view").toBe(false);
     await page.keyboard.type("-");
     await expect(commandPalettePage.searchInput).toHaveValue(`${prefix}-`);
@@ -232,7 +232,7 @@ test.describe("Command Palette, opening and typing", () => {
       await expect(first).toBeAttached();
       const chosen = (await first.textContent()) ?? "";
       // The phone's list is one scroller holding both columns.
-      const list = first.locator("xpath=ancestor::*[contains(@class,'overflow-y-auto')][1]");
+      const list = commandPalettePage.overlay.getByTestId("browser-new-tab");
       const bottom = await list.evaluate((el) => { el.scrollTop = el.scrollHeight; return el.scrollTop; });
       expect(bottom, "the results are long enough to scroll").toBeGreaterThan(200);
       // What moved the list, if it moves: the scrolls and the list's DOM changes, in order.

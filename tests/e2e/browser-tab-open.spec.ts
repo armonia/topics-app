@@ -92,13 +92,11 @@ test.describe("BROWSER-CHAT-04 browser tab open + agent integration (@plan-30-05
       const hasAddPane = (await addPaneBtn.count()) > 0 && (await addPaneBtn.isVisible().catch(() => false));
       if (hasAddPane) {
         await addPaneBtn.click();
-        const browserMenuItem = page.locator('button:has-text("Browser")').first();
-        if ((await browserMenuItem.count()) > 0 && (await browserMenuItem.isVisible().catch(() => false))) {
-          await browserMenuItem.click();
-        } else {
-          // Menu didn't expose Browser entry — fall back to event dispatch.
-          await mountBrowserPaneViaEvent(page, topic.id);
-        }
+        // «+» opens the new tab: an address typed there makes it a page.
+        const field = page.locator('[data-testid="browser-new-tab-input"]:visible');
+        await field.fill("example.com");
+        await field.press("Enter");
+        await expect(field).toHaveCount(0);
       } else {
         // Fallback: dispatch the canonical CustomEvent (same code path the
         // /browser slash command fires from ChatPane).
@@ -107,7 +105,7 @@ test.describe("BROWSER-CHAT-04 browser tab open + agent integration (@plan-30-05
 
       // The panel mounted → its toolbar URL input is present (a stable anchor;
       // the connection "Live" pill hides once streaming).
-      await expect(page.locator('[data-browser-pane]').first()).toBeVisible({ timeout: 10000 });
+      await expect(page.locator('[data-browser-pane]:visible').first()).toBeVisible({ timeout: 10000 });
     } finally {
       await deleteTopic(request, topic.id).catch(() => {});
     }

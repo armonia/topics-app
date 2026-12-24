@@ -426,7 +426,7 @@ test.describe("The first ⌘K", () => {
     await goToApp(page);
     // The idle warm-up (App.tsx) has fetched the chunk: the case the audit timed.
     await expect
-      .poll(() => page.evaluate(() => performance.getEntriesByType("resource").some((e) => e.name.includes("CommandPalette"))), {
+      .poll(() => page.evaluate(() => performance.getEntriesByType("resource").some((e) => e.name.includes("FieldOver"))), {
         message: "the palette chunk is warm",
         timeout: 15_000,
       })
@@ -458,7 +458,7 @@ test.describe("The first ⌘K before the warm-up", () => {
     let release!: () => void;
     const held = new Promise<void>((r) => { release = r; });
     let requested = false;
-    await page.route(/\/assets\/CommandPalette-[^/]*\.js(\?.*)?$/, async (route) => {
+    await page.route(/\/assets\/FieldOver-[^/]*\.js(\?.*)?$/, async (route) => {
       requested = true;
       await held;
       await route.continue();
@@ -469,19 +469,19 @@ test.describe("The first ⌘K before the warm-up", () => {
     await expect(page.getByTestId("command-palette"), "no palette while its chunk is held").toHaveCount(0);
     release();
 
-    const input = page.getByTestId("command-palette").locator("input").first();
+    const input = page.getByTestId("command-palette").getByTestId("browser-new-tab-input");
     await expect(input).toBeVisible({ timeout: 15_000 });
     await input.fill("zz-probe-query");
-    await input.evaluate((el) => { (el as HTMLInputElement & { __probe?: boolean }).__probe = true; });
+    await input.evaluate((el) => { (el as HTMLTextAreaElement & { __probe?: boolean }).__probe = true; });
 
     // A topic created from outside re-renders App, which is what swapped the branch.
     const topic = await createTopic(request, `E2E-Motion-Cold-${Date.now()}`);
     created = topic.id;
     await waitForTopicVisible(page, topic.id, { timeout: 15_000 });
 
-    const after = await page.getByTestId("command-palette").locator("input").first().evaluate((el) => ({
-      sameNode: (el as HTMLInputElement & { __probe?: boolean }).__probe === true,
-      value: (el as HTMLInputElement).value,
+    const after = await page.getByTestId("command-palette").getByTestId("browser-new-tab-input").evaluate((el) => ({
+      sameNode: (el as HTMLTextAreaElement & { __probe?: boolean }).__probe === true,
+      value: (el as HTMLTextAreaElement).value,
     }));
     expect(after, "the palette was not remounted: same input, same query").toEqual({ sameNode: true, value: "zz-probe-query" });
   });

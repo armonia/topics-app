@@ -220,7 +220,8 @@ export function TooltipDelegate() {
     document.addEventListener('mouseover', onOver, true);
     document.addEventListener('mouseout', onOut, true);
     document.addEventListener('pointerdown', onDown, true);
-    window.addEventListener('keydown', onKey);
+    // In capture: a pane that keeps its keys (the new-tab field, a page) stops Escape before it gets here.
+    window.addEventListener('keydown', onKey, true);
     window.addEventListener('scroll', onScroll, true);
     return () => {
       stop();
@@ -228,7 +229,7 @@ export function TooltipDelegate() {
       document.removeEventListener('mouseover', onOver, true);
       document.removeEventListener('mouseout', onOut, true);
       document.removeEventListener('pointerdown', onDown, true);
-      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keydown', onKey, true);
       window.removeEventListener('scroll', onScroll, true);
     };
     // NESSUNA DIPENDENZA: i listener si montano una volta e restano. Tutto

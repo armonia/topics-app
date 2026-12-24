@@ -628,7 +628,7 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
       <div className={over ? 'w-full pb-4' : 'mx-auto w-full max-w-178 px-3 pb-8 pt-3 @xl/newtab:px-4 @xl/newtab:pt-28'}>
         <div className={over ? 'sticky top-0 z-10 border-b border-app-border bg-surface' : 'overflow-hidden rounded-lg border border-app-border bg-surface shadow-lg max-md:bg-app-input'}>
           <div className="flex min-h-13 items-start gap-2.5 px-3.5 py-2">
-            <Search size={17} className="mt-2.5 flex-shrink-0 text-app-text-muted coarse:mt-3.5" aria-hidden="true" />
+            <Search size={17} className={`flex-shrink-0 text-app-text-muted ${isMobile ? 'mt-3.5' : 'mt-2.5 coarse:mt-3.5'}`} aria-hidden="true" />
             <textarea
               ref={inputRef}
               rows={1}
@@ -648,11 +648,11 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
               autoCapitalize="off"
               autoCorrect="off"
               data-testid="browser-new-tab-input"
-              className={`min-w-0 flex-1 resize-none bg-transparent py-1.5 text-title font-normal leading-6 text-app-text outline-none placeholder:text-app-placeholder coarse:py-2.5 ${looksLikeCommand ? 'font-mono' : ''}`}
+              className={`min-w-0 flex-1 resize-none bg-transparent text-title font-normal leading-6 text-app-text outline-none placeholder:text-app-placeholder ${isMobile ? 'py-2.5' : 'py-1.5 coarse:py-2.5'} ${looksLikeCommand ? 'font-mono' : ''}`}
             />
             {canConvert && (
-              <div className="mt-1 flex-shrink-0 coarse:mt-0">
-                <NewTabProject projects={projects} value={projectPath} onChange={setProjectPath} onClosed={focusField} />
+              <div className={`flex flex-shrink-0 items-center ${isMobile ? 'h-11' : 'h-9 coarse:h-11'}`}>
+                <NewTabProject tall={isMobile} projects={projects} value={projectPath} onChange={setProjectPath} onClosed={focusField} />
               </div>
             )}
           </div>

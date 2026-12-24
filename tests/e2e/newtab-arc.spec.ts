@@ -746,14 +746,15 @@ test.describe("newtab-arc", () => {
     await expect(input).toHaveValue("guide");
   });
 
-  test("NEWTAB-ARC-01j: an empty field is one line at every width the window takes", async ({ page, browserProcessPageV2 }) => {
+  test("NEWTAB-ARC-01j: an empty field is as tall as its words at every width the window takes", async ({ page, browserProcessPageV2 }) => {
     test.info().annotations.push({ type: "spec", description: "NEWTAB-ARC-01" });
     const { scope } = await openNewTab(page, browserProcessPageV2);
     const input = scope.getByTestId("browser-new-tab-input");
+    // Two lines at most, where the words wrap: measured in a pane still being laid out it was 346px.
     for (const width of [768, 375, 1440, 375]) {
       await page.setViewportSize({ width, height: 812 });
       await expect(input).toBeVisible();
-      await expect.poll(async () => (await input.boundingBox())?.height ?? 999, { message: `at ${width}` }).toBeLessThan(60);
+      await expect.poll(async () => (await input.boundingBox())?.height ?? 999, { message: `at ${width}` }).toBeLessThan(80);
     }
   });
 

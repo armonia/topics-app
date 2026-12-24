@@ -65,7 +65,7 @@ test.describe("Layout & Navigation", () => {
     // Should have pane type options
     const menuButtons = addMenu.locator('[role="option"]');
     expect(await menuButtons.count()).toBeGreaterThan(0);
-    // Dismiss by pressing Escape
+    await expect(tabs).toHaveCount(initialTabCount + 1);
 
     // Right-click first tab and verify context menu items
     await layoutPage.rightClickTab(0);
@@ -80,10 +80,10 @@ test.describe("Layout & Navigation", () => {
     // Verify context menu dismissed
     await expect(menu).toBeHidden({ timeout: 5000 });
 
-    // …e la chiusura ha davvero prodotto qualcosa: con l'ultima pane chiusa lo
-    // spazio di lavoro mostra il vuoto. Senza questa riga il click qui sopra
-    // poteva non fare nulla e il test restava verde.
-    await expect(page.getByText("Welcome to Topics")).toBeVisible({ timeout: 5000 });
+    // …and the close really did something: without this line the click above
+    // could do nothing and the test stayed green.
+    // The «+» above left a new tab beside the first one: one closed, one stays.
+    await expect(tabs).toHaveCount(initialTabCount);
   });
 
   test("LAYOUT-02: connection status indicator shows connected state", async ({
