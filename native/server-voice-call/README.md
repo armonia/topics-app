@@ -3,8 +3,9 @@
 `server/services/voice-call` of the Bun server, translated into a Rust library.
 It is not wired into any server yet: Bun keeps running its own code.
 
-No transport, no runtime, no global state, nothing that plays a sound. The host
-brings the outside world:
+No global state, nothing that plays a sound. The call has no transport and no
+runtime (`socket.rs`, the axum end of the channel's WebSocket, is the one file
+that has both). The host brings the outside world:
 
 | from outside | how it enters |
 | --- | --- |
