@@ -3,7 +3,15 @@
 
 use std::sync::{Arc, Mutex};
 
-use crate::ports::Ports;
+use crate::ports::{PortError, Ports};
+
+/// `ctx.requestIdentity(req)`: what the access gate decided about who asks.
+#[derive(Debug, Clone, Default)]
+pub struct Identity {
+    /// `owner`, `guest`, ...
+    pub role: String,
+    pub device_id: Option<String>,
+}
 
 /// One request. `path` is percent-encoded as on the wire, `query` is decoded.
 #[derive(Debug, Clone, Default)]
@@ -13,6 +21,7 @@ pub struct Request {
     pub query: Vec<(String, String)>,
     pub headers: Vec<(String, String)>,
     pub body: Vec<u8>,
+    pub identity: Option<Identity>,
 }
 
 impl Request {
@@ -69,17 +78,98 @@ impl TasksApi {
     pub fn handle(&self, request: &Request) -> Option<Outcome> {
         crate::router::handle(self, request)
     }
+
+    /// `checksRedGate`, which the land, the queue gate and the person's ok of
+    /// other crates call too: the 409, or `None` when the gesture goes through.
+    pub fn checks_red_gate(&self, project_id: &str, task_id: &str, force: &serde_json::Value) -> Result<Option<Reply>, PortError> {
+        let request = Request::default();
+        crate::guards::checks_red_gate(&crate::call::Call::new(self, &request), project_id, task_id, force)
+    }
+
+    /// To be registered as the listener of finished fan-out attempts.
+    pub fn attempt_finished(&self, attempt: &serde_json::Value) -> Result<(), PortError> {
+        crate::router::attempt_finished(&*self.ports, attempt)
+    }
+
+    /// To be given to the task service as `onLateDeliveryNote`.
+    pub fn late_delivery_note(&self, task_id: &str, project_id: &str) -> Result<(), PortError> {
+        crate::router::late_delivery_note(&*self.ports, task_id, project_id)
+    }
 }
 
-/// Whether [`TasksApi::handle`] may answer this path: what a transport claims.
-pub fn claims(path: &str) -> bool {
-    const PREFIXES: [&str; 5] = ["/api/tasks/", "/api/all-boards/", "/api/boards/", "/api/orchestrator-sessions/", "/api/sessions/"];
-    const EXACT: [&str; 5] = [
-        "/api/system/dispatch-capacity",
-        "/api/dispatch/memory-queue",
-        "/api/dispatch/brakes",
-        "/api/dispatch/brakes/lift",
-        "/api/mail-waits",
-    ];
-    PREFIXES.iter().any(|p| path.starts_with(p)) || EXACT.contains(&path) || path.starts_with("/api/mail-waits/")
-}
+/// Every method and path [`TasksApi::handle`] may answer: what a transport
+/// claims. `{x}` is one path segment. Anything else is somebody else's.
+pub const ROUTES: &[(&str, &str)] = &[
+    ("GET", "/api/tasks/{taskId}"),
+    ("PATCH", "/api/tasks/{taskId}"),
+    ("POST", "/api/tasks/{taskId}/comments"),
+    ("POST", "/api/tasks/{taskId}/run"),
+    ("GET", "/api/all-boards/tasks"),
+    ("GET", "/api/all-boards/tasks/by-topic/{topicId}"),
+    ("GET", "/api/all-boards/tasks/{taskId}/peek"),
+    ("GET", "/api/all-boards/tasks/{taskId}"),
+    ("GET", "/api/all-boards/publish-status"),
+    ("GET", "/api/all-boards/settings"),
+    ("PATCH", "/api/all-boards/settings"),
+    ("GET", "/api/all-boards/projects"),
+    ("POST", "/api/all-boards/projects"),
+    ("GET", "/api/system/dispatch-capacity"),
+    ("GET", "/api/dispatch/memory-queue"),
+    ("GET", "/api/dispatch/brakes"),
+    ("POST", "/api/dispatch/brakes/lift"),
+    ("GET", "/api/mail-waits"),
+    ("DELETE", "/api/mail-waits/{waitId}"),
+    ("GET", "/api/boards/{projectId}/scheduled-cards"),
+    ("POST", "/api/boards/{projectId}/scheduled-cards"),
+    ("PATCH", "/api/boards/{projectId}/scheduled-cards/{scheduleId}"),
+    ("DELETE", "/api/boards/{projectId}/scheduled-cards/{scheduleId}"),
+    ("GET", "/api/boards/{projectId}/night-status"),
+    ("GET", "/api/boards/{projectId}/workflow"),
+    ("PUT", "/api/boards/{projectId}/workflow"),
+    ("GET", "/api/boards/{projectId}/delegated-sight-oks"),
+    ("GET", "/api/boards/{projectId}/settings"),
+    ("PATCH", "/api/boards/{projectId}/settings"),
+    ("POST", "/api/boards/{projectId}/intake/suggest"),
+    ("POST", "/api/boards/{projectId}/publish"),
+    ("GET", "/api/boards/{projectId}/publish-diff"),
+    ("GET", "/api/boards/{projectId}/duplicates"),
+    ("GET", "/api/boards/{projectId}/tasks"),
+    ("POST", "/api/boards/{projectId}/tasks"),
+    ("GET", "/api/boards/{projectId}/tasks/{taskId}"),
+    ("PATCH", "/api/boards/{projectId}/tasks/{taskId}"),
+    ("DELETE", "/api/boards/{projectId}/tasks/{taskId}"),
+    ("GET", "/api/boards/{projectId}/tasks/{taskId}/diff"),
+    ("PUT", "/api/boards/{projectId}/tasks/{taskId}/labels"),
+    ("POST", "/api/boards/{projectId}/tasks/{taskId}/labels"),
+    ("GET", "/api/boards/{projectId}/tasks/{taskId}/attempts"),
+    ("POST", "/api/boards/{projectId}/tasks/{taskId}/attempts/{attemptId}/select"),
+    ("POST", "/api/boards/{projectId}/tasks/{taskId}/restore"),
+    ("POST", "/api/boards/{projectId}/tasks/{taskId}/start-anyway"),
+    ("POST", "/api/boards/{projectId}/tasks/{taskId}/stop"),
+    ("POST", "/api/boards/{projectId}/tasks/{taskId}/move"),
+    ("POST", "/api/boards/{projectId}/tasks/{taskId}/merge"),
+    ("POST", "/api/boards/{projectId}/tasks/{taskId}/review"),
+    ("POST", "/api/boards/{projectId}/tasks/{taskId}/land"),
+    ("GET", "/api/boards/{projectId}/tasks/{taskId}/land"),
+    ("POST", "/api/boards/{projectId}/tasks/{taskId}/deploy"),
+    ("POST", "/api/boards/{projectId}/tasks/{taskId}/preview"),
+    ("POST", "/api/boards/{projectId}/tasks/{taskId}/retitle"),
+    ("POST", "/api/boards/{projectId}/tasks/{taskId}/comments"),
+    ("GET", "/api/orchestrator-sessions/{sessionKey}/tasks"),
+    ("POST", "/api/orchestrator-sessions/{sessionKey}/tasks"),
+    ("POST", "/api/orchestrator-sessions/{sessionKey}/tasks/{taskId}/comments"),
+    ("GET", "/api/orchestrator-sessions/{sessionKey}/tasks/{taskId}"),
+    ("PATCH", "/api/orchestrator-sessions/{sessionKey}/tasks/{taskId}"),
+    ("GET", "/api/sessions/{sessionKey}/tasks"),
+    ("POST", "/api/sessions/{sessionKey}/tasks"),
+    ("POST", "/api/sessions/{sessionKey}/tasks/{taskId}/comments"),
+    ("PUT", "/api/sessions/{sessionKey}/tasks/{taskId}/labels"),
+    ("POST", "/api/sessions/{sessionKey}/tasks/{taskId}/labels"),
+    ("POST", "/api/sessions/{sessionKey}/mail-waits"),
+    ("POST", "/api/sessions/{sessionKey}/pr-waits"),
+    ("POST", "/api/sessions/{sessionKey}/mail/{op}"),
+    ("DELETE", "/api/sessions/{sessionKey}/mail-waits/{waitId}"),
+    ("POST", "/api/sessions/{sessionKey}/tasks/{taskId}/defer"),
+    ("GET", "/api/sessions/{sessionKey}/tasks/{taskId}"),
+    ("PATCH", "/api/sessions/{sessionKey}/tasks/{taskId}"),
+];
