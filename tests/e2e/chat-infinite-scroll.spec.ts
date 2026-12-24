@@ -731,7 +731,8 @@ test.describe("Infinite scroll della chat", () => {
       const row = list.locator('[data-testid="message-meta-row"]').last();
       await expect(row).toHaveCount(1);
       const pillBtn = page.getByTestId("scroll-to-bottom");
-      if (await pillBtn.isVisible()) await pillBtn.click();
+      // The pill leaves by itself once the chat reaches the end: the position is what the next lines check.
+      if (await pillBtn.isVisible()) await pillBtn.click({ timeout: 2_000 }).catch(() => {});
       await expect.poll(async () => {
         await row.scrollIntoViewIfNeeded();
         const b = await row.boundingBox();
