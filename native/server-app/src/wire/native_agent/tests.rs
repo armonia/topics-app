@@ -143,7 +143,7 @@ async fn a_turn_in_the_built_server_cannot_destroy_and_can_still_work() {
 
     let checkout = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap();
     if std::env::var_os("TOPICS_TURN_HOST_BIN").is_none() {
-        let built = checkout.join("native/turn-host/target/release/turn-host");
+        let built = checkout.join("native/turn-host/target/release").join(format!("turn-host{}", std::env::consts::EXE_SUFFIX));
         assert!(built.is_file(), "build the turn host first, or name it in TOPICS_TURN_HOST_BIN");
         set("TOPICS_TURN_HOST_BIN", &built);
     }

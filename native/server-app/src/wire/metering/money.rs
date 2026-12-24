@@ -2,7 +2,9 @@
 //! without Bun: their services, the ports answered by the neighbours, the usage
 //! routes that are about budgets and quota, and the timers Bun arms for them.
 
-mod host;
+pub(in crate::wire) mod alerts;
+mod governor;
+pub(in crate::wire) mod host;
 mod machine;
 mod routes;
 mod services;
@@ -50,16 +52,4 @@ fn quiet_skip(what: &str) -> bool {
 fn boot_timer_delay(ms: u64) -> u64 {
     let cap = std::env::var("TOPICS_TEST_BOOT_TIMER_MS").ok().and_then(|raw| raw.trim().parse::<u64>().ok());
     cap.filter(|cap| *cap > 0).map_or(ms, |cap| ms.min(cap))
-}
-
-/// A seam nobody offers yet: said once per seam, so a timer does not flood the log.
-fn not_wired(seam: &'static str) -> String {
-    static SAID: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());
-    let line = format!("not wired: {seam}");
-    let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
-    if !said.contains(&seam) {
-        said.push(seam);
-        eprintln!("[metering] {line}");
-    }
-    line
 }
