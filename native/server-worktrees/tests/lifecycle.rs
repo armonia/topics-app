@@ -337,8 +337,9 @@ fn a_folder_outside_the_roots_is_only_forgotten() {
 
 #[test]
 fn each_refusal_alone_stops_a_move_and_a_removal() {
+    type Setup = fn(&mut Host);
     type Change = fn(&Bench, &Path);
-    let cases: [(RelocateRefusal, fn(&mut Host), Change); 6] = [
+    let cases: [(RelocateRefusal, Setup, Change); 6] = [
         (RelocateRefusal::Dirty, |_| {}, |_, path| fs::write(path.join("new.txt"), "x").expect("write")),
         (RelocateRefusal::Locked, |_| {}, |bench, path| {
             sh(&bench.repo, &["worktree", "lock", &path.to_string_lossy()]);
