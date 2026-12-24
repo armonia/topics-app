@@ -13,20 +13,26 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::Duration;
 
 use axum::body::Bytes;
-use axum::response::Response;
+use axum::http::{header, StatusCode};
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::Router;
 use serde_json::{json, Value};
 use topics_server_attention::api::{
-    badge_count, collect_needs_you, is_attention_subject, resolve_dock_count, resolve_finished_seen_after_hours, terminal_id_of_subject, topic_id_of_subject, validate_waiting_open, AttentionStore, CardLookup, NotificationRecordInput, PushService, WaitingStore,
+    badge_count, collect_needs_you, is_attention_subject, job_subject, record_subject_notice, resolve_dock_count, resolve_finished_seen_after_hours, terminal_id_of_subject, topic_id_of_subject, validate_waiting_open, AttentionStore, CardLookup, NotificationRecordInput, PushService, WaitingStore,
 };
 use topics_server_attention::notify::delivery::PushTransport;
 use topics_server_attention::api::HttpTransport;
+use topics_server_attention::notify::webpush::PushRequest;
 use topics_server_attention::ports::{AttentionPorts, NotificationPorts};
 use topics_server_core::rusqlite::{self, params, Connection, OptionalExtension};
 use topics_server_core::{dirs, js, settings, Caller, Ctx, Reply, Role};
 use topics_server_db::{notification_log as log_table, SystemEnv};
+use topics_server_metering::schedule::agent::Store;
 use topics_server_metering::schedule::deliver::owner_alert::{OwnerAlert, OwnerAlertRequest, Raised};
+use topics_server_metering::schedule::deliver::send::Sender;
+use topics_server_metering::schedule::ports;
+use topics_server_metering::schedule::store::Fail;
 
 use crate::App;
 
@@ -39,8 +45,32 @@ const HUB_DEFAULT_URL: &str = "http://127.0.0.1:3360";
 const AGING_EVERY: Duration = Duration::from_secs(10 * 60);
 const TIMER_TICK: Duration = Duration::from_millis(200);
 
-fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(super) fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// The delivery register on a connection of its own: held only around each
+/// write, never while the adapter runs.
+pub(super) struct Register(pub Mutex<Connection>);
+
+impl Store for Register {
+    fn with(&self, work: &mut dyn FnMut(&Connection) -> Result<(), Fail>) -> Result<(), Fail> {
+        work(&locked(&self.0))
+    }
+}
+
+/// The bell of the owner's alerts: a notice about its subject.
+struct Bell {
+    store: Arc<Mutex<AttentionStore>>,
+}
+
+impl ports::Bell for Bell {
+    fn notice(&self, _db: &Connection, subject: &str, title: &str, body: &str, dedupe_key: &str) {
+        record_subject_notice(&mut locked(&self.store), subject, title, Some(body), dedupe_key, true);
+    }
+    fn job_subject(&self, job_id: &str) -> String {
+        job_subject(job_id)
+    }
 }
 
 /// A connection of this process for the synchronous steps of the stores.
@@ -262,10 +292,14 @@ struct Notices {
     cards: Arc<Mutex<HashMap<String, CardLookup>>>,
     /// Every area's routes, for the in-process reads.
     routes: OnceLock<Router<Ctx>>,
+    /// The connection the owner's alerts are claimed on. Not `db`: the bell
+    /// rings inside the claim and the badge reads `db` from inside the store.
+    alerts: Register,
 }
 
 pub fn install(app: &Arc<App>) {
-    let (Some(store_db), Some(log_db), Some(own_db)) = (open_connection(app), open_connection(app), open_connection(app))
+    let (Some(store_db), Some(log_db), Some(own_db), Some(alerts_db)) =
+        (open_connection(app), open_connection(app), open_connection(app), open_connection(app))
     else {
         return;
     };
@@ -282,6 +316,7 @@ pub fn install(app: &Arc<App>) {
         needs_you: AtomicI64::new(0),
         cards: Default::default(),
         routes: OnceLock::new(),
+        alerts: Register(Mutex::new(alerts_db)),
     });
     let cards = notices.cards.clone();
     let file = dirs::app_data_dir().join("waiting-items.json");
@@ -382,6 +417,32 @@ pub async fn needs_you(app: &Arc<App>) -> Result<Vec<Value>, String> {
     off_thread(move || needs_you_rows(&app, &tasks)).await
 }
 
+fn hub_post(base: &str, body: Vec<u8>) -> PushRequest {
+    PushRequest {
+        endpoint: format!("{base}/api/attesa"), // allow-italian: the hub's own path
+        method: "POST",
+        headers: vec![("content-type", "application/json".into())],
+        body: Some(body),
+    }
+}
+
+/// The hub's own answer to a write that is not ours (`server/routes/hub.ts`):
+/// never a redirect, never cached. The transport keeps no response headers, so
+/// the type is told from the words.
+async fn ask_hub(base: &str, body: Vec<u8>) -> Response {
+    let refuse = |status: u16, error: String| Reply::json_status(status, json!({ "error": error, "upstream": "hub" }));
+    let answer = match HttpTransport.send(hub_post(base, body)).await {
+        Ok(answer) => answer,
+        Err(why) => return refuse(502, format!("hub not reachable at {base}: {why}")),
+    };
+    if (300..400).contains(&answer.status) {
+        return refuse(502, format!("hub answered a redirect ({})", answer.status));
+    }
+    let kind = if serde_json::from_str::<Value>(&answer.text).is_ok() { "application/json" } else { "text/plain;charset=utf-8" };
+    let status = StatusCode::from_u16(answer.status).unwrap_or(StatusCode::BAD_GATEWAY);
+    (status, [(header::CONTENT_TYPE, kind), (header::CACHE_CONTROL, "no-store")], answer.text).into_response()
+}
+
 /// `POST /api/hub/attesa`: an open or a close of a waiting item. A close is also
 /// forwarded to the hub for the ids it bridged.
 async fn waiting_write(app: Arc<App>, bytes: Bytes) -> Response {
@@ -410,7 +471,7 @@ async fn waiting_write(app: Arc<App>, bytes: Bytes) -> Response {
             // Not ours: the hub's own handling, which needs its proxy.
             return match hub {
                 None => Reply::json_status(503, json!({ "error": "hub not available on this server", "upstream": "hub" })),
-                Some(_) => Reply::json_status(501, json!({ "error": "not wired: server-hub::proxy of /api/hub/attesa" })),
+                Some(base) => ask_hub(&base, bytes.to_vec()).await,
             };
         }
         if let Some(base) = hub {
@@ -419,13 +480,7 @@ async fn waiting_write(app: Arc<App>, bytes: Bytes) -> Response {
                 if let Some(until) = &until {
                     close["until"] = until.clone();
                 }
-                let request = topics_server_attention::notify::webpush::PushRequest {
-                    endpoint: format!("{base}/api/attesa"), // allow-italian: the hub's own path
-                    method: "POST",
-                    headers: vec![("content-type", "application/json".into())],
-                    body: Some(js::stringify(&close).into_bytes()),
-                };
-                if let Err(error) = HttpTransport.send(request).await {
+                if let Err(error) = HttpTransport.send(hub_post(&base, js::stringify(&close).into_bytes())).await {
                     eprintln!("[attention] the hub did not hear a close: {error}");
                 }
             }
@@ -528,28 +583,29 @@ pub fn start(app: &Arc<App>) {
             let _ = needs_you(&app_for_count).await;
         }
     });
-    // The state is re-read at every start only once somebody can say which
-    // processes are alive; without that, live background work would be ended.
-    eprintln!("[attention] not wired: server-claude-code::session_has_background_work (no boot recomposition, no external waits)");
 }
 
 /// The owner's alert, for the mail round and its rules: `"quiet"` keeps the
 /// action pending, anything else is what became of it.
 pub async fn owner_alert(app: &Arc<App>, subject: &str, scope: &str, title: &str, body: &str) -> String {
-    let (Some(alert), Some(notices)) = (app.services.find::<OwnerAlert>(), app.services.find::<Notices>()) else {
+    let (Some(sender), Some(store), Some(notices)) =
+        (app.services.find::<Sender>(), app.services.find::<Mutex<AttentionStore>>(), app.services.find::<Notices>())
+    else {
         eprintln!("[attention] not wired: server-metering::OwnerAlert::raise");
         return "quiet".into();
     };
     let [subject, scope, title, body] = [subject, scope, title, body].map(str::to_string);
     let raised = off_thread(move || {
+        let alert = OwnerAlert { sender: sender.clone(), bell: Arc::new(Bell { store }) };
         let request = OwnerAlertRequest { subject: &subject, scope: &scope, title: &title, body: &body, job_id: None };
-        let raised = alert.raise(&locked(&notices.db), &request);
-        raised.map(|(raised, outside)| {
-            if outside.is_some() {
-                eprintln!("[attention] not wired: server-metering::Sender::send (the alert rang the bell only)");
+        let (raised, outside) = alert.raise(&locked(&notices.alerts.0), &request)?;
+        // Outside the app, off the lock of the claim. The bell already rang.
+        if let Some(outside) = outside {
+            if let Err(error) = sender.send(&notices.alerts, &outside) {
+                eprintln!("[attention] owner alert not delivered: {error:?}");
             }
-            raised
-        })
+        }
+        Ok::<_, Fail>(raised)
     })
     .await;
     match raised {
