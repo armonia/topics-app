@@ -3,5 +3,11 @@
 //! until a slice asks for it.
 
 pub mod api;
+pub mod codex;
+pub mod core;
+pub mod muse;
+pub mod openai;
+pub mod ports;
+pub mod registry;
 
 pub use api::*;
