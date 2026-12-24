@@ -31,7 +31,12 @@ describe("eta90Of", () => {
 
 describe("enoughForFirstEta", () => {
   const now = 10 * 86_400_000;
-  const closed = (n: number) => new Array<number>(n).fill(now - 1000);
+  const closed = (n: number) => new Array<number>(n).fill(now - 30 * 3_600_000);
+  test("many closures within a few hours are not yet a history", () => {
+    const burst = new Array<number>(23).fill(now - 5 * 3_600_000);
+    expect(enoughForFirstEta(burst, 40, now)).toBe(false);
+    expect(enoughForFirstEta([...burst, now - 24 * 3_600_000], 40, now)).toBe(true);
+  });
   test("ten closures, or as many as are open and at least three", () => {
     expect(enoughForFirstEta(closed(3), 40, now)).toBe(false);
     expect(enoughForFirstEta(closed(9), 40, now)).toBe(false);

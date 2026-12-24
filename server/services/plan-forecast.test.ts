@@ -61,7 +61,7 @@ function seed() {
 /** Six more closed cards with no area: with `a` they outnumber the four open ones. */
 function history() {
   const ids = Array.from({ length: 6 }, (_, i) => `old${i}`);
-  for (const id of ids) card(id, "done");
+  ids.forEach((id, i) => card(id, "done", { completed_at: ago(2 + i * 6) }));
   saveBigCard(db, "p1", { title: "Search", branches: [{ area: null, cards: ["e", ...ids] }] });
 }
 

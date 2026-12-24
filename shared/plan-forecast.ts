@@ -16,6 +16,8 @@ const HORIZON_BLOCKS = 180 * 6;
 const FIRST_ETA_CLOSURES = 10;
 /** ...or, on a small big card, as many as are still open, and never fewer than this. */
 const FIRST_ETA_MIN_CLOSURES = 3;
+/** A burst of a few hours is not a pace: the closures must reach back at least this far. */
+const FIRST_ETA_MIN_HISTORY_MS = 86_400_000;
 
 /**
  * A queue an open card sits in. A key, not a sentence: the screen names it.
@@ -108,8 +110,9 @@ const inPaceWindow = (at: number, nowMs: number): boolean => at <= nowMs && nowM
 
 /** Is the history long enough for the estimate of today to be kept as the first one? */
 export function enoughForFirstEta(closedAtMs: readonly number[], remaining: number, nowMs: number): boolean {
-  const closed = closedAtMs.filter((at) => inPaceWindow(at, nowMs)).length;
-  return closed >= Math.min(FIRST_ETA_CLOSURES, Math.max(FIRST_ETA_MIN_CLOSURES, remaining));
+  const closed = closedAtMs.filter((at) => inPaceWindow(at, nowMs));
+  if (!closed.some((at) => nowMs - at >= FIRST_ETA_MIN_HISTORY_MS)) return false;
+  return closed.length >= Math.min(FIRST_ETA_CLOSURES, Math.max(FIRST_ETA_MIN_CLOSURES, remaining));
 }
 
 /** The date `remaining` cards are closed by, at 90%, from the closure times seen so far. */
