@@ -139,6 +139,7 @@ const EMPTY: AppSettings = {
   machineHealth: null,
   processReaper: null,
   agentDeletableFolders: null,
+  defaultPermissionPolicy: null,
   memGateCompressorPct: null,
   memGatePressureLevel: null,
   memGateFreeMb: null,
@@ -211,6 +212,7 @@ interface Row {
   machine_health_json: string | null;
   process_reaper_json: string | null;
   agent_deletable_folders: string | null;
+  default_permission_policy: string | null;
   mem_gate_compressor_pct: number | null;
   mem_gate_pressure_level: number | null;
   mem_gate_free_mb: number | null;
@@ -293,6 +295,7 @@ function rowToSettings(r: Row): AppSettings {
     machineHealth: r.machine_health_json ?? null,
     processReaper: r.process_reaper_json ?? null,
     agentDeletableFolders: r.agent_deletable_folders ?? null,
+    defaultPermissionPolicy: r.default_permission_policy ?? null,
     memGateCompressorPct: r.mem_gate_compressor_pct ?? null,
     memGatePressureLevel: r.mem_gate_pressure_level ?? null,
     memGateFreeMb: r.mem_gate_free_mb ?? null,
@@ -330,7 +333,7 @@ export function readAppSettings(): AppSettings {
                 cargo_target_mode, gc_foreign, worktree_abandon_days, claude_worktree_hooks,
                 worktree_quarantine_days, command_max_minutes, time_zone, quota_default_limit, quota_default_unit, subagent_cap_unit, subagent_child_cap, subagent_chain_cap, subagent_parent_cap, task_subagent_model,
                 session_default_provider, session_default_model, session_default_effort, session_default_fast,
-                owner_names_json, reserved_ask_classes_json, dock_count, finished_seen_after_hours, production_checkout, finished_session_phrases, machine_health_json, process_reaper_json, agent_deletable_folders,
+                owner_names_json, reserved_ask_classes_json, dock_count, finished_seen_after_hours, production_checkout, finished_session_phrases, machine_health_json, process_reaper_json, agent_deletable_folders, default_permission_policy,
                 mem_gate_compressor_pct, mem_gate_pressure_level, mem_gate_free_mb, mem_gate_swap_growth_mb, mem_gate_swap_growth_min
            FROM app_settings WHERE id = 1`,
     )
@@ -419,6 +422,7 @@ const COLUMNS: Record<keyof AppSettings, string> = {
   machineHealth: "machine_health_json",
   processReaper: "process_reaper_json",
   agentDeletableFolders: "agent_deletable_folders",
+  defaultPermissionPolicy: "default_permission_policy",
   memGateCompressorPct: "mem_gate_compressor_pct",
   memGatePressureLevel: "mem_gate_pressure_level",
   memGateFreeMb: "mem_gate_free_mb",
