@@ -133,6 +133,7 @@ describe("naming a chat", () => {
     } as unknown as AppContext;
     const router = createAutoNameRouter(ctx, {
       detectProjectPathFromMessages: () => null,
+      bindTopicToProject: () => { throw new Error("naming never binds a chat to a project"); },
       resolveProvider: () => ({
         complete: async (sent: { content: string }[]) => { calls.push(sent[0]!.content); await held; return { content: answer }; },
       }) as never,
