@@ -1721,6 +1721,8 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
           try { host.recordDelegatedPhase?.({ taskId, phase: "completed", outcome: "review" }); }
           catch { /* audit never blocks delivery */ }
         }
+        // The refusals ran out: the card goes on, and still says what is red.
+        if (red) svc.addComment({ taskId, author: "system", content: nodePreReviewRedMessage(MAX_AUTO_BOUNCES, red) });
         emit(delivered);
         l.fireHook(delivered);
         // The review rewrites the chip and clears dispatch_error: a node that closed on an error

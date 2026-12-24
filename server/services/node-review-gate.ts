@@ -13,7 +13,7 @@ import type { CommitCi } from "./commit-ci-green";
 
 /** The CI of a delivered commit, already judged for this card: `red` is what the agent reads, null = not its own. */
 export type DeliveryCi =
-  | { state: "green" | "running" | "absent" }
+  | { state: "green" | "running" | "unlisted" | "absent" }
   | { state: "red"; red: string | null; failed: string[] };
 
 /** The ceiling of one round's wait, as written on the card. */

@@ -240,7 +240,8 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     const repo = (await opts?.integrationRepo?.(taskId).catch(() => null)) || "";
     const ci = await commitCi(repo, t.deliveryCommit);
     if (ci.state !== "red") return ci;
-    const asChecks = ci.failed.map((name) => ({ name, cmd: "", ok: false, code: 1, ms: 0, timedOut: false, tail: "" }));
+    // A wide pull request runs the unit shards too: main's job for them is `unit`.
+    const asChecks = [...new Set(ci.failed.map((name) => name.replace(/^unit \(\d+\)$/, "unit")))].map((name) => ({ name, cmd: "", ok: false, code: 1, ms: 0, timedOut: false, tail: "" }));
     const inherited = await ciPhase.inheritedRedOf(t.projectId, { ...t, checks: asChecks }).catch(() => null);
     return { state: "red", failed: ci.failed, red: inherited ? null : githubRedMessage(t.deliveryCommit, ci) };
   };
@@ -250,7 +251,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
       const t = svc.get(taskId)?.task;
       return t && { ...t, nodeRunId: svc.nodeRunOf(taskId) };
     },
-    beforeSlot: { ci: deliveryCi, wait: sqliteReviewWaitStore(db), pollMs: opts?.nodeCiPollMs },
+    beforeSlot: { ci: deliveryCi, wait: sqliteReviewWaitStore(db), pollMs: opts?.nodeCiPollMs, publish: opts?.publishNodeBranch },
     declaredChecks: (projectId) => svc.getBoardSettings(projectId).reviewChecks,
     checkout: opts?.nodeDeliveryCheckout,
     runGate: (taskId, projectId, legMs, checkout) => runChecksGate(taskId, projectId, legMs, checkout), cancelGate: (taskId) => late.cancelChecks(taskId),

@@ -200,9 +200,6 @@ export const TASKS_DDL = `CREATE TABLE IF NOT EXISTS tasks (
   same_tip_bounces INTEGER NOT NULL DEFAULT 0,
   -- 20261113140000: the run this card last created on a paired node.
   node_run_id TEXT,
-  -- 20261224131445: the ceiling of the wait before review of a node delivery.
-  review_wait_key TEXT,
-  review_wait_until TEXT,
   -- 20261113150000: all the delivery branches the card left behind, space separated.
   past_delivery_branches TEXT,
   -- 20261114010000: who decided the work goes to main ('human' | 'auto'), kept across a bounce.
@@ -248,7 +245,10 @@ export const TASKS_DDL = `CREATE TABLE IF NOT EXISTS tasks (
   work_hold_reason TEXT CHECK (work_hold_reason IN ('question', 'permission', 'load')),
   estimate_first_ms INTEGER,
   estimate_revise_at_ms INTEGER,
-  estimate_revised_ms INTEGER
+  estimate_revised_ms INTEGER,
+  -- 20261224131445: the ceiling of the wait before review of a node delivery.
+  review_wait_key TEXT,
+  review_wait_until TEXT
 )`;
 
 /** `task_work_marks`, verbatim from its migration: every turn a harness runs writes here. */

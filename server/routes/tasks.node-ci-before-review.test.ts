@@ -14,6 +14,7 @@ import { createTasksRouter } from "./tasks";
 import { freshDb, makeCtx, call } from "./tasks-test-support";
 import { createTaskService, projectIdForPath } from "../services/tasks";
 import { createTaskDispatcher, type DispatcherDeps, type TaskDispatcher } from "../services/task-dispatcher";
+import { nodePreReviewRedMessage } from "../services/red-bounce";
 import { _resetReleaseSpacing } from "../services/review-checks-brakes";
 import { flush, nodeFake, report, MACHINE } from "../services/task-dispatcher-remote-node-test-support";
 
@@ -30,6 +31,8 @@ describe.skipIf(process.platform === "win32")("a node delivery and GitHub's CI, 
   let load = 5;
   /** One checkout is opened per measuring slot taken. */
   let checkouts = 0;
+  /** What GitHub learns about a card only once its branch is pushed. */
+  const onPush = new Map<string, () => void>();
   const alive: Array<{ dead: boolean; dispatcher: TaskDispatcher }> = [];
 
   beforeAll(() => {
@@ -48,6 +51,7 @@ describe.skipIf(process.platform === "win32")("a node delivery and GitHub's CI, 
     db.run("ALTER TABLE board_settings ADD COLUMN language TEXT");
     load = 5;
     checkouts = 0;
+    onPush.clear();
     _resetReleaseSpacing();
     // Each case starts with a GitHub that knows no run.
     for (const file of readdirSync(dir)) if (file.endsWith(".json")) rmSync(join(dir, file));
@@ -70,7 +74,7 @@ describe.skipIf(process.platform === "win32")("a node delivery and GitHub's CI, 
   }
 
   /** One life of the server: router and dispatcher on the same database, as the boot wires them. */
-  function boot(settings: Settings = { ceilingMs: 60_000 }) {
+  function boot(settings: Settings = { ceilingMs: 60_000 }, mainFailed: string[] = []) {
     const svc = createTaskService(db);
     const fake = nodeFake({
       readRun: async (runId) => report({ status: "review", dispatchState: "delivered", deliveryBranch: `topics/${runId}`, deliveryCommit: null }),
@@ -103,6 +107,12 @@ describe.skipIf(process.platform === "win32")("a node delivery and GitHub's CI, 
       // A dead process reads nothing any more: its waits never come back.
       integrationRepo: () => server.dead ? new Promise<string>(() => {}) : Promise.resolve(dir),
       nodeCiPollMs: 20,
+      publishNodeBranch: async (taskId: string) => { onPush.get(taskId)?.(); return null; },
+      mainCiPort: async () => ({
+        recent: async () => [{ sha: "main", subject: "main", at: 0 }],
+        verdict: async () => ({ state: mainFailed.length ? "fail" : "pass", failed: mainFailed, url: null }),
+        entersAt: async () => false,
+      }),
       nodeDeliveryCheckout: async (taskId: string) => {
         checkouts += 1;
         return { cwd: dir, head: async () => svc.get(taskId)!.task.deliveryCommit, release: async () => {} };
@@ -123,9 +133,9 @@ describe.skipIf(process.platform === "win32")("a node delivery and GitHub's CI, 
     return { svc, router, dispatcher: server.dispatcher, server, commits };
   }
 
-  async function board(settings?: Settings) {
+  async function board(settings?: Settings, mainFailed?: string[]) {
     db.run("INSERT OR IGNORE INTO machines (id) VALUES (?)", [MACHINE]);
-    const server = boot(settings);
+    const server = boot(settings, mainFailed);
     server.svc.updateBoardSettings(PID, { autoDispatch: true, dispatchUseWorktree: true, dispatchFanOut: 1 });
     server.svc.setGlobalCap({ auto: false, max: 9 });
     await call(server.router, "PATCH", `/api/boards/${PID}/settings`, { reviewChecks: [{ name: "bar", cmd: "exit 0" }] });
@@ -133,7 +143,7 @@ describe.skipIf(process.platform === "win32")("a node delivery and GitHub's CI, 
   }
 
   /** A card of the node, launched there and delivered with `commit`: `n` numbers the run. */
-  async function deliver(server: ReturnType<typeof boot>, n: number): Promise<string> {
+  async function deliver(server: ReturnType<typeof boot>, n: number, seeded: (id: string) => void = () => {}): Promise<string> {
     const id = `card-${n}`;
     const ts = new Date().toISOString();
     server.commits.set(`topics/run-${n}`, sha(n));
@@ -142,6 +152,7 @@ describe.skipIf(process.platform === "win32")("a node delivery and GitHub's CI, 
        VALUES (?, ?, 'a node delivery', '', 'todo', ?, ?, 0, ?)`,
       [id, PID, ts, ts, MACHINE],
     );
+    seeded(id);
     await server.dispatcher.tick(PID);
     await flush();
     await server.dispatcher.reconcile({ reason: "poll" });
@@ -194,6 +205,68 @@ describe.skipIf(process.platform === "win32")("a node delivery and GitHub's CI, 
     expect(said(server, fourth)).toContain("**unit**");
     expect(said(server, fourth)).not.toContain("**verdict**");
     expect(said(server, fourth)).toContain("(1 di 3)");
+  });
+
+  test("GitHub learns of the commit only when the branch is pushed: it is pushed, then read", async () => {
+    const server = await board();
+    await fillSlots(server);
+    onPush.set("card-4", () => github(sha(4), { status: "completed", conclusion: "success" }));
+    const fourth = await deliver(server, 4);
+    await until(() => card(server, fourth).status === "review");
+    expect(checkouts).toBe(3);
+  });
+
+  test("CI with no verdict at first and green while the card queues: it leaves the queue", async () => {
+    const server = await board();
+    await fillSlots(server);
+    github(sha(4), { status: "completed", conclusion: "cancelled" });
+    const fourth = await deliver(server, 4);
+    await Bun.sleep(200);
+    expect(card(server, fourth).status).toBe("in_progress");
+    github(sha(4), { status: "completed", conclusion: "success" });
+    await until(() => card(server, fourth).status === "review");
+    expect(checkouts).toBe(3);
+  });
+
+  test("a red main shows under its own job names is not sent back to the agent", async () => {
+    const server = await board(undefined, ["unit", "gates-2", "check"]);
+    github(sha(1), { status: "completed", conclusion: "failure", failed: ["pr-unit", "pr-guards", "check"] });
+    const id = await deliver(server, 1);
+    await until(() => card(server, id).status === "review");
+    expect(said(server, id)).toContain("ereditato da main");
+  });
+
+  test("red again after the last refusal: the card goes on, still naming the check", async () => {
+    const server = await board();
+    github(sha(1), { status: "completed", conclusion: "failure", failed: ["unit"] });
+    const id = await deliver(server, 1, (card) => {
+      for (let n = 1; n <= 3; n++) server.svc.addComment({ taskId: card, author: "system", content: nodePreReviewRedMessage(n, "red") });
+    });
+    await until(() => card(server, id).status === "review");
+    expect(said(server, id)).toContain("**unit**");
+  });
+
+  test("only the aggregating jobs red is no verdict: the card is not sent back", async () => {
+    const server = await board();
+    load = 0;
+    github(sha(1), { status: "completed", conclusion: "failure", failed: [] });
+    const id = await deliver(server, 1);
+    await until(() => card(server, id).status === "review");
+    expect(said(server, id)).not.toContain("CI di GitHub rossa");
+  });
+
+  test("a restart in the middle of the measure, after the queue wait ran out, still measures", async () => {
+    const first = await board();
+    const id = await deliver(first, 1);
+    await until(() => checkouts === 1);
+    first.server.dead = true;
+    first.dispatcher.shutdown();
+    load = 0;
+
+    const second = boot();
+    await second.dispatcher.reconcile({ reason: "boot" });
+    await until(() => card(second, id).status === "review");
+    expect(card(second, id).checksState).toBe("pass");
   });
 
   for (const outcome of ["green", "red"] as const) {
