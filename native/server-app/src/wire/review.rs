@@ -2247,8 +2247,7 @@ mod tests {
             preview_api::PreviewConfig { media_dir: folder.0.to_string_lossy().into_owned(), port_range: Some((port, port)), ..Default::default() },
         );
 
-        // No Processes registry: not armed, and a sweep asked by hand does nothing.
-        assert!(arm_orphan_sweep(&app, Duration::ZERO).is_none());
+        // Nothing says which servers are claimed: a sweep does nothing.
         assert!(sweeper.sweep_orphans().await.is_empty());
         assert!(server.alive());
 

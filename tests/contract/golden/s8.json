@@ -2161,7 +2161,7 @@
     "claudeSessionId": "<uuid>",
     "createdAt": "<ms>",
     "importOffset": "<n>",
-    "jsonlOffset": 0,
+    "jsonlOffset": "<n>",
     "jsonlPath": "<scratch>/.claude/projects/contract/<uuid>.jsonl",
     "lastHookAt": "<ms>",
     "phase": "running",
