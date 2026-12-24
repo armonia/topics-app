@@ -211,6 +211,12 @@ listener that event has no recipient.
 A spawn that has already failed SHALL NOT continue to be polled for the remainder
 of the connect timeout.
 
+A bridge that is running and has not opened its socket yet SHALL be waited for, up
+to 15 seconds: on a loaded machine its start-up alone takes more than 3. A bridge
+that exits before opening its socket SHALL be started again once, and a second exit
+SHALL end the wait. A caller that waited on another caller's attempt SHALL receive
+the same cause.
+
 > Note: case 1 is not hypothetical. `EACCES` here is node-pty's `spawn-helper`
 > without its exec bit — the same fault that `scripts/fix-node-pty-exec-bit.ts`
 > exists to repair, and that previously cost a full investigation because the
@@ -237,6 +243,12 @@ of the connect timeout.
 - **WHEN** the server reports the failure
 - **THEN** the error names the `EACCES`
 - **AND** it does not quote the earlier bridge's line
+
+#### Scenario: The first terminal on a slow machine opens
+
+- **GIVEN** a bridge that opens its socket 4 seconds after it was started
+- **WHEN** a person opens the first terminal
+- **THEN** the terminal opens, instead of a 502 for a bridge that was about to answer
 
 #### Scenario: A discarded stderr is admitted rather than reported as silence
 
