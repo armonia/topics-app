@@ -21,6 +21,7 @@ import { CLI_SEARCH_DIRS, resolveCliPath, runCli } from "../lib/outbound-cli";
 import { OutboundConfigError, pickAccount, readMailConfig, type EnvMap, type MailAccount } from "../lib/outbound-config";
 import { CONFIRM_LABEL } from "../lib/outbound-gate";
 import { createMailLedger, DEADLINE_DETAIL, messageIdOf, pickChatMailRow, registerPendingMailAnswer, registerMailChatAnswer, type MailLedger, type MailPayload, type MailSentRecord } from "../lib/outbound-mail-ledger";
+import { quietSkip } from "../lib/quiet-mode";
 import { READ_OUTPUT_CHARS, reconcileMail, SENT_LOOKBACK_MS } from "../lib/outbound-mail-reconcile";
 import { discardStaging, verifyFrozen } from "../lib/outbound-staging";
 
@@ -387,7 +388,13 @@ export function createMailSend(deps: MailSendDeps) {
   // Every such row not settled yet is checked against the sent folder after
   // the wait, including one a previous boot scheduled and never reached.
   try {
-    for (const { key } of ledger.recoverAtBoot()) scheduleReconcile(key, 0, reconcileDelayMs);
+    const cut = ledger.recoverAtBoot();
+    // A quiet copy of the database holds the real primary's cut mails: checking
+    // one opens its mailbox, and «not in the sent folder» sends it (MACHINE-27).
+    // The rows stay `unknown`, so a later boot without the switch picks them up.
+    if (cut.length && !quietSkip("check and resend of the mails cut mid-send")) {
+      for (const { key } of cut) scheduleReconcile(key, 0, reconcileDelayMs);
+    }
   } catch {
     // A database without the register (a test double, a broken file) has no
     // mail to recover; the routes below still answer.
