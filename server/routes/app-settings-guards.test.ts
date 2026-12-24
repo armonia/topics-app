@@ -71,12 +71,36 @@ describe("letting agents start their own jobs is the person's", () => {
     expect(stored()).toBe(first);
   });
 
-  test("auto to ask, removing, clearing, and every other change of the JSON stay open", async () => {
-    updateAppSettings({ scheduledDelivery: JSON.stringify(OWNER) });
-    expect(await gated(JSON.stringify({ ...OWNER, agentJobs: "ask", digest: { hours: [9] } }))).toBe(200);
-    for (const after of [JSON.stringify({ ...OWNER, agentJobs: "ask" }), "{}", null]) {
-      updateAppSettings({ scheduledDelivery: AUTO });
-      expect(await gated(JSON.stringify({ ...OWNER, agentJobs: "auto", digest: { hours: [9] } }))).toBe(200);
+  test("auto to ask and every other change of the JSON stay open", async () => {
+    updateAppSettings({ scheduledDelivery: AUTO });
+    for (const after of [JSON.stringify({ ...OWNER, agentJobs: "auto", digest: { hours: [9] } }), JSON.stringify({ ...OWNER, agentJobs: "ask" }), JSON.stringify(OWNER)]) {
+      expect(await gated(after)).toBe(200);
+      expect(stored()).toBe(after);
+    }
+  });
+
+  /** The same write with an agent's credential. */
+  async function fromAgent(scheduledDelivery: string | null): Promise<number> {
+    const req = await personRequest("PUT", "/api/app-settings", { body: { scheduledDelivery }, headers: { "x-daemon-token": "d".repeat(64) } });
+    return (await router(req, new URL(req.url), "/api/app-settings", "PUT"))!.status;
+  }
+  const BOTH = JSON.stringify({ ...OWNER, adapter: { argv: ["/opt/send"] } });
+  const REMOVALS = [null, "{}", JSON.stringify(OWNER), JSON.stringify({ adapter: { argv: ["/opt/send"] } })];
+
+  test("removing the settings, the receiver or the sending command is the person's: with a key, their signature", async () => {
+    for (const after of REMOVALS) {
+      updateAppSettings({ scheduledDelivery: BOTH });
+      expect([await fromAgent(after), await gated(after), stored()]).toEqual([403, 403, BOTH]);
+      expect(await gated(after, true)).toBe(200);
+      expect(stored()).toBe(after);
+    }
+  });
+
+  test("with no key their click is enough, and an agent is still refused", async () => {
+    clearTestKey();
+    for (const after of REMOVALS) {
+      updateAppSettings({ scheduledDelivery: BOTH });
+      expect([await fromAgent(after), stored()]).toEqual([403, BOTH]);
       expect(await gated(after)).toBe(200);
       expect(stored()).toBe(after);
     }

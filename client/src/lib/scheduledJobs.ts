@@ -98,10 +98,10 @@ async function call<T>(path: string, init?: GestureInit): Promise<T> {
 
 export const scheduledJobsApi = {
   list: () => call<{ jobs: ScheduledJob[]; startsPaused: boolean }>(BASE),
-  create: (input: JobInput) => call<ScheduledJob>(BASE, { method: 'POST', body: JSON.stringify(input) }),
+  create: (input: JobInput) => call<ScheduledJob>(BASE, { method: 'POST', personGesture: true, body: JSON.stringify(input) }),
   /** `seen`: the `contentDigest` of the job as it was shown to the person. */
   update: (id: string, input: Partial<JobInput>, seen: string | undefined) => call<ScheduledJob>(`${BASE}/${encodeURIComponent(id)}`, { method: 'PATCH', personGesture: true, body: JSON.stringify({ ...input, seen }) }),
-  remove: (id: string) => call<{ ok: boolean }>(`${BASE}/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  remove: (id: string) => call<{ ok: boolean }>(`${BASE}/${encodeURIComponent(id)}`, { method: 'DELETE', personGesture: true }),
   runNow: (id: string, seen: string | undefined) => call<unknown>(`${BASE}/${encodeURIComponent(id)}/run`, { method: 'POST', personGesture: true, body: JSON.stringify({ seen }) }),
   convertToCard: (id: string, projectId: string, seen: string | undefined) => call<ScheduledJob>(`${BASE}/${encodeURIComponent(id)}/convert-to-card`, { method: 'POST', personGesture: true, body: JSON.stringify({ projectId, seen }) }),
   runs: (id: string, limit = 20) => call<{ runs: JobRun[] }>(`${BASE}/${encodeURIComponent(id)}/runs?limit=${limit}`).then((r) => r.runs),

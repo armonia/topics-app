@@ -42,7 +42,7 @@ async function advance(page: Page, now: string | null) {
 
 async function cleanJobs(page: Page) {
   const { jobs } = await (await page.request.get(`${E2E_BASE}/api/scheduled-jobs`)).json() as { jobs: Array<{ id: string }> };
-  for (const job of jobs) await page.request.delete(`${E2E_BASE}/api/scheduled-jobs/${job.id}`);
+  for (const job of jobs) await page.request.delete(`${E2E_BASE}/api/scheduled-jobs/${job.id}`, { headers: { "X-Topics-Action-Origin": "interface" } });
 }
 
 test.describe("scheduled jobs in the Automations view, no hub", () => {

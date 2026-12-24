@@ -6,7 +6,10 @@
  * @covers PERMPOL-08
  * @covers PERSON-SIG-16
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { INTERFACE_MARK } from "../lib/person-signature-test-support";
 import { mintSessionToken, sessionHeaders } from "../lib/session-token";
 import { topicsHome } from "../services/daemon-state";
@@ -157,6 +160,38 @@ describe("PERSON-SIG-16 another hour is another approval", () => {
     const daily = await h.call("POST", "", commandJob("auto-apply", ["echo", "hi"]), signed);
     expect((await h.call("POST", `/${daily.id}/postpone`, { minutes: 30 })).enabled).toBe(true);
     expect(only()).toMatchObject({ next_run_at: "2026-01-01T09:30:00.000Z", schedule_json: expect.stringContaining("0 9 * * *") });
+  });
+});
+
+describe("PERSON-SIG-16 with no key the click is the person", () => {
+  beforeEach(() => h.dropKey());
+  afterEach(async () => { await h.restoreKey(); });
+  const click = { headers: INTERFACE_MARK };
+
+  test("ask: the app changes a job that is on and it stays on; an agent takes its approval away", async () => {
+    h.mode = "ask";
+    const { id } = await h.call("POST", "", once(["echo", "hi"]), click);
+    expect(await h.call("PATCH", `/${id}`, { schedule: { kind: "at", at: "2026-01-01T10:00:00.000Z" } }, click)).toMatchObject({ status: 200, enabled: true });
+    expect((await h.call("PATCH", `/${id}`, { action: commandJob("auto-apply", ["echo", "other"]).action }, click)).enabled).toBe(true);
+    expect((await h.call("PATCH", `/${id}`, { schedule: { kind: "at", at: "2026-01-01T11:00:00.000Z" } })).enabled).toBe(false);
+    expect(only()).toMatchObject({ enabled: 0, awaiting_owner: 1 });
+  });
+
+  test("the click starts what the policy stops for an agent", async () => {
+    expect(await h.call("POST", "", commandJob("review", FORBIDDEN))).toMatchObject({ status: 403, code: "permission_refused" });
+    expect(await h.call("POST", "", commandJob("review", FORBIDDEN), click)).toMatchObject({ status: 201, enabled: true });
+    expect(h.tickAtNine()).toEqual([FORBIDDEN]);
+  });
+});
+
+describe("PERSON-SIG-16 the jobs already off when who switched them off starts to be kept", () => {
+  test("the migration gives them all to the person, and leaves the ones that are on", () => {
+    const db = new Database(":memory:");
+    db.run("CREATE TABLE scheduled_jobs (id TEXT, enabled INTEGER)");
+    db.run("INSERT INTO scheduled_jobs VALUES ('off', 0), ('on', 1)");
+    db.run(readFileSync(join(import.meta.dir, "../db/migrations/20261224163314-scheduled-job-switched-off-by.sql"), "utf8"));
+    expect(db.query("SELECT id, switched_off_by FROM scheduled_jobs ORDER BY id").all()).toEqual([{ id: "off", switched_off_by: "user" }, { id: "on", switched_off_by: null }]);
+    db.close();
   });
 });
 

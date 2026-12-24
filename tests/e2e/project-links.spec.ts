@@ -42,7 +42,7 @@ const channelsOf = async (page: Page, name: string) =>
     .projects.find((project) => project.id === projectIds.get(name))!.channelChats;
 
 async function cleanJobs(page: Page) {
-  for (const job of await jobsOf(page)) await page.request.delete(`${E2E_BASE}/api/scheduled-jobs/${job.id}`);
+  for (const job of await jobsOf(page)) await page.request.delete(`${E2E_BASE}/api/scheduled-jobs/${job.id}`, { headers: { "X-Topics-Action-Origin": "interface" } });
 }
 
 async function openPanel(page: Page) {

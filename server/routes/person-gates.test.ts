@@ -107,8 +107,9 @@ describe("PERSON-SIG-06: a scheduled job is born off and is switched on by the p
     }, undefined, { reviewAsk: async () => "ALLOW\nnormal work" }) as RouteHandler;
   });
   const NEW_JOB = { name: "Daily", schedule: { kind: "cron", expr: "0 9 * * *", tz: "UTC" }, action: { kind: "command", argv: ["echo", "hi"], cwd: "/work/dir" } };
+  /** `signed`: the person's app; otherwise an agent. */
   const create = async (signed: boolean, extra: Record<string, unknown> = {}) =>
-    (await (await enter(router, "POST", "/api/scheduled-jobs", { body: { ...NEW_JOB, ...extra }, signed })).json()) as { id: string; enabled: boolean };
+    (await (await enter(router, "POST", "/api/scheduled-jobs", { body: { ...NEW_JOB, ...extra }, signed, ...(signed ? {} : { headers: DAEMON_TOKEN }) })).json()) as { id: string; enabled: boolean };
 
   test("a job created without the app's signature is off, even when it asks to be on; a signed one is on", async () => {
     expect((await create(false)).enabled).toBe(false);
@@ -119,8 +120,9 @@ describe("PERSON-SIG-06: a scheduled job is born off and is switched on by the p
   test("PATCH enabled:true needs the signature; enabled:false and an edit that says nothing about it do not", async () => {
     const job = await create(false);
     const patch = (body: unknown, signed = false) => enter(router, "PATCH", `/api/scheduled-jobs/${job.id}`, { body, signed });
+    // From the app without the signature, and from an agent.
     expect((await patch({ enabled: true })).status).toBe(403);
-    expect((await patch({ enabled: true }, false)).status).toBe(403);
+    expect((await enter(router, "PATCH", `/api/scheduled-jobs/${job.id}`, { body: { enabled: true }, headers: DAEMON_TOKEN })).status).toBe(403);
     // An edit with no `enabled` leaves it as it was: off stays off.
     const renamed = await patch({ name: "Renamed" });
     expect(renamed.status).toBe(200);
@@ -184,6 +186,77 @@ describe("PERSON-SIG-06: a scheduled job is born off and is switched on by the p
     expect((await run(false)).status).toBe(403);
     expect(db.query("SELECT COUNT(*) AS n FROM scheduled_job_runs WHERE job_id = ?").get(job.id)).toEqual({ n: 0 });
     expect((await run(true)).status).toBe(202);
+  });
+
+  /** The three askers of PERSON-SIG-16 on one job: what each gets from a change, a run and a deletion. */
+  const ask = (method: string, path: string, body: unknown, who: "key" | "app" | "agent") =>
+    enter(router, method, `/api/scheduled-jobs${path}`, { body, signed: who === "key", ...(who === "agent" ? { headers: DAEMON_TOKEN } : {}) });
+  const later = { kind: "at", at: "2026-01-02T09:00:00.000Z" };
+  const actions: Array<[string, (id: string) => [string, string, unknown]]> = [
+    ["a new command", (id) => ["PATCH", `/${id}`, { action: OTHER }]],
+    ["a new hour", (id) => ["PATCH", `/${id}`, { schedule: { kind: "cron", expr: "*/5 * * * *", tz: "UTC" } }]],
+    ["a new delivery", (id) => ["PATCH", `/${id}`, { deliver: { to: "owner" } }]],
+  ];
+
+  test.each(actions)("%s on a job that is on: signed with a key, a click without one, never an agent's approval", async (_what, request) => {
+    const job = await create(true);
+    expect((await ask(...request(job.id), "app")).status).toBe(403);
+    expect(onDisk(job.id)).toMatchObject({ enabled: 1, awaiting_owner: 0 });
+    expect((await ask(...request(job.id), "key")).status).toBe(200);
+    expect(onDisk(job.id)).toMatchObject({ enabled: 1, awaiting_owner: 0 });
+    clearTestKey();
+    const other = await create(false, { enabled: false });
+    expect((await ask("PATCH", `/${other.id}`, { enabled: true }, "app")).status).toBe(200);
+    expect((await ask(...request(other.id), "app")).status).toBe(200);
+    expect(onDisk(other.id)).toMatchObject({ enabled: 1, awaiting_owner: 0 });
+    await ask(...request(other.id).slice(0, 2) as [string, string], { name: "Daily", action: NEW_JOB.action, schedule: NEW_JOB.schedule, deliver: null }, "agent");
+    expect(onDisk(other.id)).toMatchObject({ enabled: 0, awaiting_owner: 1 });
+  });
+
+  test("with no key the click creates, switches on, postpones a one-time job and runs one that is off; an agent does none", async () => {
+    clearTestKey();
+    const on = await ask("POST", "", { ...NEW_JOB, schedule: later }, "app");
+    const job = (await on.json()) as { id: string; enabled: boolean };
+    expect(job.enabled).toBe(true);
+    expect((await ask("POST", `/${job.id}/postpone`, { minutes: 60 }, "app")).status).toBe(200);
+    expect(onDisk(job.id)).toMatchObject({ enabled: 1, next_run_at: "2026-01-02T10:00:00.000Z" });
+    expect((await ask("PATCH", `/${job.id}`, { enabled: false }, "app")).status).toBe(200);
+    expect((await ask("POST", `/${job.id}/run`, {}, "agent")).status).toBe(403);
+    expect((await ask("POST", `/${job.id}/run`, {}, "app")).status).toBe(202);
+    expect((await create(false)).enabled).toBe(false);
+  });
+
+  test("with a key the app's unsigned creation, run and deletion are refused, so the app signs them", async () => {
+    const refused = await ask("POST", "", NEW_JOB, "app");
+    expect([refused.status, ((await refused.json()) as { code: string }).code]).toEqual([403, "person_only"]);
+    expect(db.query("SELECT COUNT(*) AS n FROM scheduled_jobs").get()).toEqual({ n: 0 });
+    const job = await create(true, { enabled: false });
+    expect((await ask("POST", `/${job.id}/run`, {}, "app")).status).toBe(403);
+    expect((await ask("DELETE", `/${job.id}`, undefined, "app")).status).toBe(403);
+  });
+
+  const gone = (id: string) => (db.query("SELECT deleted_at FROM scheduled_jobs WHERE id = ?").get(id) as { deleted_at: string | null }).deleted_at !== null;
+
+  test.each(["ask", "auto"] as const)("%s: a job the person switched off is deleted by the person only", async (choice) => {
+    mode = choice;
+    for (const who of ["key", "app"] as const) {
+      if (who === "app") clearTestKey();
+      const job = await create(true);
+      expect((await ask("PATCH", `/${job.id}`, { enabled: false }, who)).status).toBe(200);
+      expect((await ask("DELETE", `/${job.id}`, undefined, "agent")).status).toBe(403);
+      expect(gone(job.id)).toBe(false);
+      expect((await ask("DELETE", `/${job.id}`, undefined, who)).status).toBe(200);
+      expect(gone(job.id)).toBe(true);
+    }
+  });
+
+  test("an agent still deletes a job that is on, or that it switched off itself", async () => {
+    mode = "auto";
+    const running = await create(false);
+    expect((await ask("DELETE", `/${running.id}`, undefined, "agent")).status).toBe(200);
+    const paused = await create(false);
+    await ask("PATCH", `/${paused.id}`, { enabled: false }, "agent");
+    expect((await ask("DELETE", `/${paused.id}`, undefined, "agent")).status).toBe(200);
   });
 
   test("the body cannot declare itself signed", async () => {

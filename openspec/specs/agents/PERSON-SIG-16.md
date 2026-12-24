@@ -1,12 +1,14 @@
 ### Requirement: PERSON-SIG-16 - The person chooses once whether the jobs agents create start on their own
 
-`scheduledDelivery.agentJobs` SHALL be `ask` by default. With `auto` a scheduled job created without the person's signature SHALL be born as asked (on by default), a `deliver` of `{to:"owner"}` included, and a `PATCH enabled:true` without the signature SHALL pass, both only for what the fixed refusals and the permission policy let through (PERMPOL-08); scheduled cards stay reserved. A `PUT /api/app-settings` that moves the value in force from `ask` to `auto` SHALL answer 403 without the person's signature and leave the setting as it was; from `auto` to `ask`, and every other change of that JSON, SHALL pass without it, except a new or different `owner` or `adapter` in force, which SHALL answer 403 the same way, in both modes: the receiver and the sending command are part of what the person approved. Removing one SHALL pass. A `PUT /api/app-settings` text value holding a lone surrogate or starting with a byte order mark (U+FEFF, U+FFFE) SHALL answer 400 and change nothing, since the store would read back another text than the one judged. `scheduledDelivery` SHALL be a JSON object, else 400, and SHALL be stored re-serialised from what was parsed. While the value is `ask` (and for a scheduled card in both modes), a `PATCH` without the signature that changes the action, the schedule, the project or the delivery of a job not already waiting SHALL take its approval away: the job is switched off, waits for the owner and they are told. The same request carrying the interface mark SHALL answer 403 `person_only` and change nothing, so the app signs it and the approval stays. Postponing a one-time job, and taking a job that is on out of shadow mode, SHALL count as a change of its schedule and as switching it on; with `auto`, a change of the schedule is judged (PERMPOL-08). So a job or a card that was on before this rule keeps running as it was, but an unsigned change of its hour now switches it off. A `POST .../run` without the signature on a job that is switched off SHALL answer 403.
+In this requirement, and for scheduled jobs only, "the person's signature" means the person: their signature or passkey when a key is registered, a request with the interface mark and no agent credential when none is (unless `TOPICS_REQUIRE_PERSON_SIGNATURE=1`). So with no key the app creates, switches on, changes, postpones, runs and deletes without asking anything; the limit of that choice is that a program copying the interface mark passes too. With a key registered, the app's unsigned creation of a job asked on, unsigned start and unsigned change of what an approved job runs SHALL answer 403 `person_only` and change nothing, so the app signs them. A request with an agent credential, or with no mark, is never the person.
+
+`scheduledDelivery.agentJobs` SHALL be `ask` by default. With `auto` a scheduled job created without the person's signature SHALL be born as asked (on by default), a `deliver` of `{to:"owner"}` included, and a `PATCH enabled:true` without the signature SHALL pass, both only for what the fixed refusals and the permission policy let through (PERMPOL-08); scheduled cards stay reserved. A `PUT /api/app-settings` that moves the value in force from `ask` to `auto` SHALL answer 403 without the person's signature and leave the setting as it was; from `auto` to `ask`, and every other change of that JSON, SHALL pass without it, except a new or different `owner` or `adapter` in force, which SHALL answer 403 the same way, in both modes: the receiver and the sending command are part of what the person approved. Removing one, or clearing the whole setting, SHALL be the person's too, in the sense above: with no key their click passes, an agent's credential answers 403. A `PUT /api/app-settings` text value holding a lone surrogate or starting with a byte order mark (U+FEFF, U+FFFE) SHALL answer 400 and change nothing, since the store would read back another text than the one judged. `scheduledDelivery` SHALL be a JSON object, else 400, and SHALL be stored re-serialised from what was parsed. While the value is `ask` (and for a scheduled card in both modes), a `PATCH` without the signature that changes the action, the schedule, the project or the delivery of a job not already waiting SHALL take its approval away: the job is switched off, waits for the owner and they are told. The same request carrying the interface mark SHALL answer 403 `person_only` and change nothing, so the app signs it and the approval stays. Postponing a one-time job, and taking a job that is on out of shadow mode, SHALL count as a change of its schedule and as switching it on; with `auto`, a change of the schedule is judged (PERMPOL-08). So a job or a card that was on before this rule keeps running as it was, but an unsigned change of its hour now switches it off. A `POST .../run` without the signature on a job that is switched off SHALL answer 403.
 
 Without the signature the only delivery that passes is `{to:"owner"}`, in both modes. A job asked on with any other delivery SHALL be born off and wait for the owner. An unsigned `PATCH` that switches such a job on, or `POST .../run` while it is off, SHALL answer 403; one that moves the delivery of a job there, or changes the content of a job that delivers there, SHALL take its approval away.
 
 At most 20 jobs started without the person's signature SHALL be on at once in the installation. The next one SHALL be off and wait for the owner, and one notice a day SHALL tell them the limit is reached.
 
-A job the person switched off SHALL be switched on again, or run, only by the person: an unsigned request answers 403, also after an agent rewrote the job. Who switched a job off SHALL be stored.
+A job the person switched off SHALL be switched on again, run or deleted only by the person: an unsigned request answers 403, also after an agent rewrote the job, since deleted and made again it would be on. Who switched a job off SHALL be stored. Every job already off when this is first stored SHALL count as switched off by the person.
 
 The author of a job SHALL be read from the request (its credential and its interface mark), never from the `createdBy` the caller declares, and the Automations row SHALL show it.
 
@@ -37,6 +39,16 @@ A signed request that switches a job on, runs one that is off or converts it int
 - **WHEN** an unsigned PATCH asks `enabled:true`, or an unsigned POST runs it
 - **THEN** it answers 403 and the job stays off
 
+#### Scenario: No key
+- **GIVEN** no registered key
+- **WHEN** the interface creates a job, changes its command or hour, postpones it or runs it while it is off
+- **THEN** it happens and the job stays approved, while the same request with an agent credential answers 403 or takes the approval away
+
+#### Scenario: Deleting what the person switched off
+- **GIVEN** a job the person switched off
+- **WHEN** an agent asks to delete it
+- **THEN** it answers 403 and the job stays
+
 #### Scenario: A declared author
 - **GIVEN** a request carrying an agent credential
 - **WHEN** it creates a job declaring `createdBy:"user"`
@@ -66,6 +78,11 @@ A signed request that switches a job on, runs one that is off or converts it int
 - **GIVEN** a registered key, `agentJobs` at `ask` and a one-time job created off
 - **WHEN** an unsigned POST asks to run it
 - **THEN** it answers 403 and no run exists
+
+#### Scenario: An agent clears the delivery settings
+- **GIVEN** an owner in `scheduledDelivery`
+- **WHEN** an unsigned PUT with an agent credential writes `null` or `{}`
+- **THEN** it answers 403 and the setting stays
 
 #### Scenario: The switch keeps the delivery settings
 - **GIVEN** a `scheduledDelivery` with an owner and quiet hours
