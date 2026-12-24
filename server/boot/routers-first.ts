@@ -25,6 +25,7 @@ import { tempHygieneFolders } from "../services/temp-hygiene-service";
 import { resolveWorktreeDiskFloorGb } from "../services/app-settings";
 import { createBranchesRouter } from "../routes/branches";
 import { createFilesRouter } from "../routes/files";
+import { createHomeFilesRouter } from "../routes/home-files";
 import { createBrowserRouter } from "../routes/browser";
 import { createCronRouter } from "../routes/cron";
 import { createContextRouter } from "../routes/context";
@@ -107,6 +108,8 @@ export function bootRoutersFirst(scope: AfterTracker) {
   const orchestratorSessionsRouter = createOrchestratorSessionsRouter(ctx);
 
   const filesRouter = createFilesRouter(ctx);
+
+  const homeFilesRouter = createHomeFilesRouter(ctx);
 
   const voiceRouter = createVoiceRouter(ctx);
 
@@ -535,5 +538,5 @@ export function bootRoutersFirst(scope: AfterTracker) {
     } catch (err) { console.warn("[finished-session] sweep failed:", (err as Error)?.message || err); }
   }, 5 * 60_000).unref();
 
-  return { DISPATCH_WORKSPACE_DIR, accountRouter, authRouter, billingRouter, branchesRouter, browserRouter, checkpointsRouter, contextPreviewRouter, contextRouter, cronRouter, dashboardRouter, diskSpace, diskSpaceRouter, dispatchExtraPaths, filesRouter, goalsRouter, hubRouter, identityByRequest, licenseRouter, licenzaSvc, listSelectableProjectDirs, mcpRouter, mediaRouter, memoryRouter, needsYouList, nudgeResumeSweep, orchestratorSessionsRouter, peopleRouter, planRouter, processesRouter, resumeSweepClock, retirementConsequences, sessionEnvironmentRouter, statusRouter, streamCatchupFrames, terminalRouter, topicsRouter, usageRouter, needsYouRouter, voiceBrainDoor, voiceRouter, webrtcBridge };
+  return { DISPATCH_WORKSPACE_DIR, accountRouter, authRouter, billingRouter, branchesRouter, browserRouter, checkpointsRouter, contextPreviewRouter, contextRouter, cronRouter, dashboardRouter, diskSpace, diskSpaceRouter, dispatchExtraPaths, filesRouter, homeFilesRouter, goalsRouter, hubRouter, identityByRequest, licenseRouter, licenzaSvc, listSelectableProjectDirs, mcpRouter, mediaRouter, memoryRouter, needsYouList, nudgeResumeSweep, orchestratorSessionsRouter, peopleRouter, planRouter, processesRouter, resumeSweepClock, retirementConsequences, sessionEnvironmentRouter, statusRouter, streamCatchupFrames, terminalRouter, topicsRouter, usageRouter, needsYouRouter, voiceBrainDoor, voiceRouter, webrtcBridge };
 }
