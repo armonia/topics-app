@@ -112,6 +112,9 @@ export const loadAccountQuotas = retryingChunk('AccountQuotasPane', async () => 
   const { AccountQuotasPane } = await import('../../components/Accounts/AccountQuotasPane');
   return { AccountQuotasPane };
 });
+export const loadChannel = retryingChunk('ChannelPane', async () => {
+  return import('../../components/Channel/ChannelPane');
+});
 export const loadAgents = retryingChunk('AgentsPane', async () => {
   const { AgentsPane } = await import('../../components/Agents/AgentsPane');
   return { AgentsPane };
@@ -187,6 +190,7 @@ const LOADERS: Partial<Record<PaneType, Loader[]>> = {
   accounts: [loadAccountQuotas],
   automations: [loadAgents],
   agents: [loadAgents],
+  channel: [loadChannel],
   'system-page': [loadSystem],
   features: [loadFeatures],
   // A project window is a host: what it tiles inside is a file tree and the

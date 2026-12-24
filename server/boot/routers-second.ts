@@ -23,6 +23,12 @@ import { createScheduledJobsRouter } from "../routes/scheduled-jobs";
 import { createMailRulesRouter } from "../routes/mail-rules";
 import { createProjectLinksRouter } from "../routes/project-links";
 import { createAgentChannelsRouter } from "../routes/agent-channels";
+import { registryHome } from "../agents/registry";
+import { createChannelLive } from "../lib/channel-live";
+import { quietSkip } from "../lib/quiet-mode";
+import { feedSignature } from "../services/channel-feed";
+import { readChannelHealth } from "../services/channel-health";
+import { channelsDbPath } from "../services/channels-db-path";
 import { createAgentConfigRouter } from "../routes/agent-config";
 import { createAgentPermissionsRouter } from "../routes/agent-permissions";
 import { createAgentsRouter } from "../routes/agents";
@@ -129,6 +135,14 @@ export function bootRoutersSecond(scope: AfterTasksRouter) {
 
   // The titles of the agents' Discord and WhatsApp chats, read from jarvis-channels.
   const agentChannelsRouter = createAgentChannelsRouter(ctx);
+  if (!quietSkip("channel feed")) {
+    createChannelLive({
+      path: () => channelsDbPath(), signature: feedSignature,
+      health: async () => { const health = await readChannelHealth(registryHome()); return !health || health.ok ? "ok" : health.text; },
+      wanted: () => ctx.wsClients.size > 0 && (ctx.projectStore?.list() ?? []).some((project) => (project.channelChats ?? []).length > 0),
+      broadcast: (frame) => ctx.broadcastToAll(frame),
+    }).start();
+  }
 
   // Anagrafica di Jarvis e Visione: legge e scrive i file di jarvis-channels.
   const agentConfigRouter = createAgentConfigRouter(ctx);

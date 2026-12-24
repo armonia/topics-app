@@ -80,7 +80,7 @@ export function projectAttention(
 }
 
 /** «2 to look at: Render · build». Empty when nothing is lit. */
-export function describeProjectAttention(children: readonly ProjectAttentionChild[], words: { lookAt: (n: number) => string; more: (n: number) => string }): string {
+export function describeProjectAttention(children: readonly Pick<ProjectAttentionChild, 'name'>[], words: { lookAt: (n: number) => string; more: (n: number) => string }): string {
   if (!children.length) return '';
   const shown = children.slice(0, 4).map((c) => c.name);
   const rest = children.length - shown.length;

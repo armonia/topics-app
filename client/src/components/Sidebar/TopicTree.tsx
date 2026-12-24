@@ -18,6 +18,8 @@ import {
 import { PendingActionRing } from '../Shared/PendingActionRing';
 import { PendingActionProgressOverlay } from '../Shared/PendingActionProgressOverlay';
 import { PaneAddMenu, PaneAddMenuItems } from '../Shared/PaneAddMenu';
+import { ChannelRow } from './ChannelRow';
+import { openChannel, useChannelInFront, useProjectChannels } from '@/state/channelColumn';
 import { TopicItem } from './TopicItem';
 import { createPaneId, getProjectPathFromPaneId, getTerminalSessionFromPaneId, pinKeyFromPaneId, resolvePinnedBrowserOrigin, useClosedTabs, type BrowserOrigin } from '@/state/pane/adapters';
 import { PinnedTiles, type PinnedExternalTouch, type PinnedTileMeta } from './PinnedTiles';
@@ -202,6 +204,7 @@ const ProjectHubMenu = lazy(async () => {
 });
 
 const BOARD_ID = utilityPanelId('board');
+const CHANNEL_PANE = utilityPanelId('channel');
 /** Nome e glifo NON si riscrivono qui: `PANE_CONFIG` li espone già, ed è la
  *  stessa fonte da cui la barra delle tab e il builder pescano i propri. La
  *  copia a mano che stava qui aveva già DERIVATO — diceva `LayoutGrid` mentre
@@ -697,8 +700,11 @@ export function TopicTree({
   // record rewritten from the server (another device) must rebuild the tree too.
   const [projectPanesRev, setProjectPanesRev] = useState(0);
   useEffect(() => subscribeProjectPanes(() => setProjectPanesRev((r) => r + 1)), []);
+  const channels = useProjectChannels();
+  const channelInFront = useChannelInFront();
   const allItems = useFoldMergedProjects(useMemo(() => buildSidebarItems({
     topics,
+    channels,
     workspaceProjects,
     worktreeRoots,
     terminalSessions,
@@ -714,7 +720,7 @@ export function TopicTree({
     sessionLastActivityById,
     closedRecords,
     closedProjectChatIds: closedProjectChats,
-  }), [topics, workspaceProjects, worktreeRoots, terminalSessions, browserContexts, showArchived, openPanels, projectOpenPanes, litAttention, pinnedIds, detachedTopicIds, paneTitleById, browserOriginById, sessionLastActivityById, closedRecords, closedProjectChats, projectPanesRev]));
+  }), [topics, channels, workspaceProjects, worktreeRoots, terminalSessions, browserContexts, showArchived, openPanels, projectOpenPanes, litAttention, pinnedIds, detachedTopicIds, paneTitleById, browserOriginById, sessionLastActivityById, closedRecords, closedProjectChats, projectPanesRev]));
 
   // Union of every open pane id — top-level panes AND panes open inside any
   // project window. The sidebar used to check only the top-level `openPanels`,
@@ -1019,6 +1025,8 @@ export function TopicTree({
         return renderProjectItem(item);
       case 'chat':
         return renderChatItem(item, depth);
+      case 'channel':
+        return renderChannelItem(item, depth);
       case 'terminal':
         return renderTerminalItem(item, depth);
       case 'browser':
@@ -1027,6 +1035,12 @@ export function TopicTree({
         return renderUtilityItem(item);
     }
   };
+
+  // ── Channel item: read in the one reading tab ───────────────────────────
+  const inFrontOfAll = (item: SidebarItem) => item.channel?.chat === channelInFront && focusedTopicId === CHANNEL_PANE;
+  const renderChannelItem = (item: SidebarItem, depth: number) => (
+    <ChannelRow key={item.id} item={item} depth={depth} focused={inFrontOfAll(item)} open={item.channel?.chat === channelInFront && openPanels.includes(CHANNEL_PANE)} />
+  );
 
   // ── Utility item (Board generale, Statistics, …) ─────────────────────────
   // Tab-driven row like every other type: shows while the `__<type>__` tab is
@@ -1438,6 +1452,7 @@ export function TopicTree({
     const { base, sections } = groupProjectChildrenByWorktree(children, worktreesById);
     const row = (child: SidebarItem, d: number, inSection: boolean) => {
       if (child.type === 'chat') return renderChatItem(child, d, { chip: !inSection, inProject: true });
+      if (child.type === 'channel') return renderChannelItem(child, d);
       if (child.type === 'terminal') return renderTerminalItem(child, d, true);
       if (child.type === 'browser') return renderBrowserItem(child, d, true);
       return null;
@@ -1500,9 +1515,9 @@ export function TopicTree({
     // (`.project-rows`).
     const islandOpen = isExpanded && children.length > 0;
     // Folded, an open project keeps showing the chat in front.
-    const activeChild = isProjectOpen || isProjectFocused
+    const activeChild = children.find(inFrontOfAll) ?? (isProjectOpen || isProjectFocused
       ? children.find(c => c.id === projectActiveTopics?.[pp] && c.type === 'chat')
-      : undefined;
+      : undefined);
 
     return (
       <ProjectShell key={item.id} open={islandOpen} {...{ [ROW_EXIT_ATTR]: projectPaneId }}>
@@ -1779,7 +1794,7 @@ export function TopicTree({
         {/* Folded, the chat in front stays in sight under the header. It unrolls
             as the rows roll up, so what is below makes one trip. */}
         <DisclosureBody open={!isExpanded && !!activeChild} className="project-front flex flex-col" followContent={false}>
-          {() => activeChild && renderChatItem(activeChild, 1)}
+          {() => activeChild && renderItem(activeChild, 1)}
         </DisclosureBody>
 
         {/* The rows unroll under the header and roll back into it. A flex column:
@@ -1904,6 +1919,9 @@ export function TopicTree({
         break;
       case 'chat':
         onTopicClick(item.id);
+        break;
+      case 'channel':
+        if (item.channel) openChannel(item.channel.chat);
         break;
       case 'terminal': {
         const sid = getTerminalSessionFromPaneId(item.id);

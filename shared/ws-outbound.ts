@@ -819,6 +819,12 @@ const cronUpdatedSchema = z.looseObject({
   jobs: z.array(z.unknown()),
 });
 
+// A project's channel moved (server/lib/channel-live.ts): no content, each window asks for the channels it may see.
+const channelsChangedSchema = z.looseObject({
+  type: z.literal('channels:changed'),
+  at: z.number(),
+});
+
 // Live hub data (server/lib/hub-live.ts): one topic per frame, either the
 // hub's JSON or the reason it could not be read. Never both.
 const hubLiveSchema = z.looseObject({
@@ -1665,6 +1671,7 @@ const OUTBOUND_SCHEMAS = {
   'clear': clearSchema,
   'cron:updated': cronUpdatedSchema,
   'hub:live': hubLiveSchema,
+  'channels:changed': channelsChangedSchema,
   'gateway:status': gatewayStatusSchema,
   'machine:updated': machineUpdatedSchema,
   'primary:hold': primaryHoldSchema,
@@ -1763,6 +1770,7 @@ export const OUTBOUND_FRAME_CLASSES: Record<OutboundType, OutboundFrameClass> = 
   'connected': 'global',
   'cron:updated': 'global',
   'hub:live': 'global',
+  'channels:changed': 'global',
   'dashboard:updated': 'global',
   'drag:accepted': 'topic',
   'drag:end': 'topic',

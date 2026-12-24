@@ -27,6 +27,7 @@ import { runBounded } from "../lib/bounded-spawn";
 import { readIdentity, registryHome } from "../agents/registry";
 import { readJson as readJsonFile, safeWrite } from "../agents/config-files";
 import { assemblePersona } from "../agents/persona";
+import { readChannelHealth } from "../services/channel-health";
 import type { RegistryIssue } from "../../shared/agents-health";
 import { ownedByTopics, ownedByTopicsMessage } from "../schedule/ownership";
 import type { AppContext, RouteHandler } from "../types";
@@ -317,7 +318,6 @@ function workspaceOf(p: Paths, agentId: string): string | null {
 }
 
 export function createAgentConfigRouter(ctx: Pick<AppContext, "json"> & Partial<Pick<AppContext, "db">>, paths: () => Paths = () => defaultPaths()): RouteHandler {
-  let health: { at: number; text: string; ok: boolean } | null = null;
   return async function agentConfigRouter(req, url, pathname, method) {
     if (!pathname.startsWith("/api/agent-config")) return null;
     const p = paths();
@@ -337,12 +337,9 @@ export function createAgentConfigRouter(ctx: Pick<AppContext, "json"> & Partial<
     }
     if (method === "GET" && pathname === "/api/agent-config") {
       if (!existsSync(join(p.home, "config.json"))) return ctx.json({ agents: [], issues: [], health: null });
-      if (!health || Date.now() - health.at > 60_000) {
-        const r = await run(["jarvis-channels", "health"]);
-        health = { at: Date.now(), text: r.out || "ok", ok: r.code === 0 && !r.out.startsWith("⚠") };
-      }
+      const health = await readChannelHealth(p.home);
       try {
-        return ctx.json({ ...readRegistry(p), health: { ok: health.ok, text: health.text } });
+        return ctx.json({ ...readRegistry(p), health });
       } catch (err) {
         return ctx.json({ error: `config not readable: ${String(err)}` }, 500);
       }
