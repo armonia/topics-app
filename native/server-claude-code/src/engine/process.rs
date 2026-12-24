@@ -3,6 +3,7 @@
 
 use std::process::Stdio;
 use std::sync::{Arc, Weak};
+use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
 use serde_json::{json, Value};
@@ -11,7 +12,7 @@ use tokio::sync::watch;
 
 use super::adapters::{DaemonIo, Starter};
 use super::{aborted, emit, lines, now, Inner, Rec, State};
-use crate::api::{Error, SessionHandlers, Sink, SpawnOpts};
+use crate::api::{Error, SessionHandlers, Sink, SpawnOpts, Task};
 use crate::ports::engine::{Cursor, TailClose};
 use crate::ports::turn::ForkFrom;
 use crate::provider::args::{self, build_claude_args, SpawnArgs};
@@ -380,15 +381,34 @@ impl Inner {
         rec.holds += 1;
         let Some(inner) = self.arc() else { return };
         let (id, key, workspace) = (rec.id, rec.pp.session_key.clone(), opts.cwd.clone());
+        // Polled once here: the client marks the spawn in flight on the first
+        // poll, and the replaced child's `exit` must already find that mark.
+        let broker = self.deps.broker.clone();
+        let spawn_key = key.clone();
+        let mut spawning: Task<'static, _> = Box::pin(async move { broker.spawn_child(&spawn_key, opts).await });
+        let _runtime = self.runtime.enter();
+        let early = match spawning.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
+            Poll::Ready(spawned) => Some(spawned),
+            Poll::Pending => None,
+        };
         self.runtime.spawn(async move {
             let broker = inner.deps.broker.clone();
             let outcome = async {
-                let spawned = broker.spawn_child(&key, opts).await?;
+                let spawned = match early {
+                    Some(spawned) => spawned,
+                    None => spawning.await,
+                }?;
                 inner.with(id, |_, rec| rec.pp.daemon_pid = broker.daemon_pid());
-                inner.deps.host.set_session_cli_pid(&key, spawned.pid);
-                inner.deps.host.demote_agent_cli(&key, &workspace, spawned.pid);
+                match spawned.pid {
+                    Some(pid) => {
+                        inner.deps.host.set_session_cli_pid(&key, pid);
+                        inner.deps.host.demote_agent_cli(&key, &workspace, pid);
+                    }
+                    None => inner.deps.host.clear_session_cli_pid(&key),
+                }
                 if spawned.resumed {
-                    println!("[claude-code] Adopted live broker child for {key} (pid {}) — attaching to its stream", spawned.pid);
+                    let pid = spawned.pid.map_or_else(|| "undefined".to_owned(), |p| p.to_string());
+                    println!("[claude-code] Adopted live broker child for {key} (pid {pid}) — attaching to its stream");
                     let (_, from) = broker.attach_live(&key, None).await?;
                     // Never backwards: what the attach replayed is already folded.
                     inner.with(id, |_, rec| rec.pp.consumed_offset = rec.pp.consumed_offset.max(from));
@@ -490,7 +510,7 @@ impl Inner {
 
     fn on_data(&self, st: &mut State, rec: &mut Rec, chunk: &[u8], offset: u64) {
         let mut cursor = cursor_of(rec);
-        let admitted = self.deps.cursor.admit_frame(&mut cursor, chunk.len(), offset);
+        let admitted = self.deps.cursor.admit_frame(&mut cursor, chunk, offset);
         keep_cursor(rec, cursor);
         let Some((skip, offset)) = admitted else { return };
         let chunk = chunk.get(skip..).unwrap_or_default();
@@ -718,6 +738,7 @@ impl Inner {
         }
         let was_alive = rec.pp.alive;
         rec.pp.alive = false;
+        let mut rejected = false;
         self.note_cli_turn(st, rec, false);
         // No exit frame reaches anyone after a broker kill: the waits end here.
         if let Some(stopped) = &rec.pp.stopped_exit {
@@ -725,6 +746,7 @@ impl Inner {
         }
         if let Some(pending) = rec.pp.pending_send.take() {
             let _ = pending.send(Err(killed_error(cause)));
+            rejected = true;
         } else if was_alive {
             // A turn nobody's send waits on (adopted): it ends here.
             if let Some(sink) = rec.pp.stream_handler.clone() {
@@ -735,6 +757,12 @@ impl Inner {
         self.cleanup_timers(rec);
         rec.deaf = true;
         rec.pp.io.kill();
+        // Bun's rejected send releases the handler before any event is read.
+        // Ours runs later: release now, or the child's exit would end the turn.
+        // A re-adoption's waiter releases nothing until it is awaited.
+        if rejected && !rec.pp.readopting {
+            self.release_handler(&mut rec.pp);
+        }
         if st.is_pooled(rec) {
             session::cleanup_mcp_config_for_session(&rec.pp.session_key);
         }
