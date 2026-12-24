@@ -6,8 +6,7 @@
 import { useState } from 'react';
 import { ChevronRight, HeartPulse } from 'lucide-react';
 import { useT } from '../../hooks/useT';
-import { DANGER_TEXT, SUCCESS_TEXT } from '../../lib/popoverStyles';
-import { SECTION, SECTION_COUNT, SECTION_REST } from './automationsUi';
+import { DANGER_TEXT, SUCCESS_TEXT, WARNING_TEXT } from '../../lib/popoverStyles';
 import type { TopicsCheck } from './useTopicsCheck';
 
 export function TopicsCheckRow({ check }: { check: TopicsCheck }) {
@@ -15,18 +14,20 @@ export function TopicsCheckRow({ check }: { check: TopicsCheck }) {
   const { voices, round, daily, cures, red, state } = check;
   const [open, setOpen] = useState(false);
   const label = state === 'waiting' ? tr('auto.check.waiting') : state === 'stale' ? tr('auto.check.stale', { n: round.ageMin ?? 0 }) : red > 0 ? tr('auto.check.red', { n: red }) : tr('auto.check.green');
+  // Red is for a check that failed: before the first round nothing has.
+  const tone = state === 'green' ? SUCCESS_TEXT : state === 'waiting' ? 'text-app-text-muted' : state === 'stale' ? WARNING_TEXT : DANGER_TEXT;
   const dailyState = !daily ? null : daily.old ? 'old' : daily.color === 'unread' ? 'unread' : daily.color;
   const dailyText = !daily ? '' : daily.color === 'unread'
     ? [tr(`auto.check.daily.${daily.reason ?? 'reading'}`), daily.reason === 'unreachable' ? daily.line : ''].filter(Boolean).join(': ')
     : daily.line || tr(`auto.check.daily.${daily.color}`);
   return (
     <div data-testid="topics-check" data-state={state}>
-      <h2 className={SECTION}>
-        <HeartPulse size={13} aria-hidden="true" />{tr('auto.check.title')}
-        <span className={`${SECTION_COUNT} ${state === 'green' ? SUCCESS_TEXT : DANGER_TEXT}`} data-testid="topics-check-state">
+      <h2 className="m-0 mb-1 mt-6 flex flex-wrap items-center gap-2 text-body font-semibold text-app-text">
+        <HeartPulse size={15} className="text-app-text-secondary" aria-hidden="true" />{tr('auto.check.title')}
+        <span className={`text-mini font-normal ${tone}`} data-testid="topics-check-state">
           {label}
         </span>
-        <span className={SECTION_REST}>{tr('auto.check.note')}</span>
+        <span className="ml-auto truncate text-mini font-normal text-app-text-muted @max-2xl:hidden">{tr('auto.check.note')}</span>
       </h2>
       <button
         type="button"

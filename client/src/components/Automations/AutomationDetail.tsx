@@ -19,6 +19,7 @@ import {
   AlertTriangle, BellOff, CircleCheck, CircleX, Hand, MessageCircle, MessageSquare, Play, ThumbsDown, ThumbsUp, Trash2, Undo2, WandSparkles, Flag, PenLine,
 } from 'lucide-react';
 import { useT } from '../../hooks/useT';
+import { MoreActions } from './MoreActions';
 import { automationJarvisText, jarvisHref } from '../../lib/hubSystem';
 import { useJarvisLinks } from '../../hooks/useJarvisLinks';
 import { DANGER_TEXT, SUCCESS_TEXT, WARNING_TEXT } from '../../lib/popoverStyles';
@@ -86,9 +87,7 @@ export function AutomationDetail({ row, now, clock, hubDown, fixing, brake, comm
             <button type="button" className={`${BUTTON} @max-2xl:flex-1`} disabled={commands.off} onClick={commands.run} data-testid="automation-detail-run">
               <Play size={13} />{tr('auto.cmd.run')}
             </button>
-            <button type="button" className={`${BUTTON} @max-2xl:flex-1 ${DANGER_TEXT}`} disabled={commands.off} onClick={commands.remove} data-testid="automation-detail-remove">
-              <Trash2 size={13} />{tr('auto.cmd.remove')}
-            </button>
+            <MoreActions testId="automation-detail" items={[{ id: 'remove', label: tr('auto.cmd.remove'), icon: Trash2, danger: true, disabled: commands.off, run: commands.remove }]} />
           </div>
         )}
       </div>

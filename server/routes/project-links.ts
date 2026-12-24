@@ -2,10 +2,11 @@
  * `/api/project-links`: scheduled jobs and channels that have no project yet.
  *
  *   GET   the subjects, each with the project its name or folder says (never applied)
- *   POST  { link?, refuse?, undo? }: the person's answers; what is gone or already placed comes back in `skipped`
+ *   POST  { link?, refuse?, undo?, reconsider? }: the person's answers; what is gone or already placed comes back in `skipped`
  *
- * The answers are the person's: an agent may read the proposals, never confirm
- * them. Guests never get here (`isGuestAllowedPath` is an allowlist), and a
+ * The answers are meant for the person: a request with an agent's credential, or without the interface's mark, gets
+ * 403. That is not a proof (an agent can also place a job with `PATCH /api/scheduled-jobs/:id`): accepted, a
+ * placement can be undone. Guests never get here (`isGuestAllowedPath` is an allowlist), and a
  * project the asker cannot see is neither offered nor accepted.
  */
 import type { AppContext, RouteHandler, Project } from "../types";
@@ -58,10 +59,11 @@ export function createProjectLinksRouter(ctx: AppContext, jobs: ReturnType<typeo
     }
     if (method !== "POST") return null;
     const body = await readJsonObject(req);
-    // As for the approval of a card: no agent, and no fingerprint asked for a choice that can be undone.
+    // The interface's mark and no agent credential, as for the approval of a card. It is a header, not a proof of the
+    // person: no signature is asked, because the choice can be taken back.
     if (resolveRequestSigner(req, ctx.db).kind !== "human") return json({ error: "Only the person places a job or a channel, from the app." }, 403);
-    const [link, refuse, undo] = [refsOf(body.link), refsOf(body.refuse), refsOf(body.undo)];
-    if (!link || !refuse || !undo) return json({ error: "link, refuse and undo are lists of { kind, id, projectId }." }, 400);
+    const [link, refuse, undo, reconsider] = [refsOf(body.link), refsOf(body.refuse), refsOf(body.undo), refsOf(body.reconsider)];
+    if (!link || !refuse || !undo || !reconsider) return json({ error: "link, refuse, undo and reconsider are lists of { kind, id, projectId }." }, 400);
 
     const outcome: ProjectLinksOutcome = { linked: [], skipped: [] };
     const touched = new Set<string>();
@@ -74,6 +76,7 @@ export function createProjectLinksRouter(ctx: AppContext, jobs: ReturnType<typeo
         if (ref.kind === "channel") touched.add(project.id);
       }
       for (const ref of refuse) if (byId.has(ref.projectId)) links.refuse(ref);
+      for (const ref of reconsider) if (byId.has(ref.projectId)) links.reconsider(ref);
       for (const ref of undo) {
         const project = byId.get(ref.projectId);
         if (!project) continue;

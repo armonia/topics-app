@@ -95,6 +95,34 @@ export function objectMenuEntries(items: ObjectMenuOptions['items']): ObjectMenu
   return items.filter((i): i is ObjectMenuEntry => !!i);
 }
 
+/** The verbs as menu items: inside the right-click menu, or under a button. */
+export function ObjectMenuItems({ entries, testId, onPick }: { entries: readonly ObjectMenuEntry[]; testId: string; onPick: () => void }) {
+  return (
+    <>
+      {entries.map((entry) => {
+        const Icon = entry.icon;
+        return (
+          <Fragment key={entry.id}>
+            {entry.separated && <div className={POPOVER_DIVIDER} role="separator" />}
+            <button
+              type="button"
+              role="menuitem"
+              data-testid={`${testId}-${entry.id}`}
+              disabled={entry.disabled}
+              title={entry.title}
+              className={`${entry.danger ? POPOVER_ITEM_DANGER : POPOVER_ITEM} disabled:cursor-default disabled:opacity-50`}
+              onClick={() => { onPick(); void entry.run(); }}
+            >
+              <Icon className={`h-3.5 w-3.5 flex-shrink-0 ${entry.danger ? '' : 'text-app-text-secondary'}`} />
+              <span className="min-w-0 flex-1 truncate">{entry.label}</span>
+            </button>
+          </Fragment>
+        );
+      })}
+    </>
+  );
+}
+
 export function useObjectMenu({ items, label, testId = 'object-menu', enabled = true, minWidth = 200 }: ObjectMenuOptions): ObjectMenu {
   const { isTouch } = useMobile();
   const entries = objectMenuEntries(items);
@@ -135,26 +163,7 @@ export function useObjectMenu({ items, label, testId = 'object-menu', enabled = 
 
   const menu = at ? (
     <ContextMenuPortal open contain exclusive={!at.nested} x={at.x} y={at.y} onClose={close} minWidth={minWidth} testId={testId} ariaLabel={label}>
-      {entries.map((entry) => {
-        const Icon = entry.icon;
-        return (
-          <Fragment key={entry.id}>
-            {entry.separated && <div className={POPOVER_DIVIDER} role="separator" />}
-            <button
-              type="button"
-              role="menuitem"
-              data-testid={`${testId}-${entry.id}`}
-              disabled={entry.disabled}
-              title={entry.title}
-              className={`${entry.danger ? POPOVER_ITEM_DANGER : POPOVER_ITEM} disabled:cursor-default disabled:opacity-50`}
-              onClick={() => { close(); void entry.run(); }}
-            >
-              <Icon className={`h-3.5 w-3.5 flex-shrink-0 ${entry.danger ? '' : 'text-app-text-secondary'}`} />
-              <span className="min-w-0 flex-1 truncate">{entry.label}</span>
-            </button>
-          </Fragment>
-        );
-      })}
+      <ObjectMenuItems entries={entries} testId={testId} onPick={close} />
     </ContextMenuPortal>
   ) : null;
 

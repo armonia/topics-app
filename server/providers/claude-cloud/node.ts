@@ -16,6 +16,7 @@ import { sessionPrompt } from "./session-prompt";
 import { createRepoRefusals, type RepoRefusal } from "./repo-refusals";
 import { CloudApi, CloudRepoAccessError, CloudSetupError, cloudApiIsReal, type CloudEvent, type CloudSource } from "./api";
 import { isPermissionAsk } from "./events";
+import { watchPush, type PushWatch } from "./push-refusal";
 import { decideCloudPermission } from "./permission-policy";
 import { runBounded } from "../../lib/bounded-spawn";
 import { runGit } from "../../lib/run-git";
@@ -169,7 +170,7 @@ export interface CloudNodeDeps {
   waitReason?: (slug: string | null) => string | null;
 }
 
-interface CloudRun {
+interface CloudRun extends PushWatch {
   taskId: string;
   account?: string;
   startedAt?: number;
@@ -204,9 +205,6 @@ interface CloudRun {
 interface PersistedRun { taskId: string; originUrl: string; branch: string; account?: string; startedAt?: number }
 
 const ORIGIN_RETRIES = 10;
-/** What a session writes when GitHub refuses its push. */
-const PUSH_DENIED = /\b403\b|permission to .* denied|push .*(rifiut|denied|refused)/i;
-
 const EMPTY: Omit<NodeRunReport, "status" | "dispatchState" | "dispatchError" | "comments"> = {
   deliveryBranch: null, deliveryCommit: null, baseSha: null, stat: null,
 };
@@ -238,7 +236,7 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
   const load = createAccountLoad({ now, persisted: loadPersisted, runs });
 
   function newRun(p: PersistedRun): CloudRun {
-    return { ...p, reported: false, done: false, failed: false, resultText: "", pushedBranches: [], asks: new Map(), lastEventAt: now(), originFails: 0 };
+    return { ...p, reported: false, done: false, failed: false, resultText: "", pushCalls: new Set(), pushDenied: false, pushedBranches: [], asks: new Map(), lastEventAt: now(), originFails: 0 };
   }
 
   /** `undefined` = origin did not answer (retry), `null` = the branch is not there. */
@@ -299,14 +297,19 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
       };
       const objects = await must(["rev-parse", "--path-format=absolute", "--git-common-dir"], repo, "checkout illeggibile");
       const localHead = await must(["rev-parse", "HEAD"], repo, "HEAD del checkout");
-      await must(["init", "--bare", "-q", dir], tmpdir(), "repo temporaneo");
+      // In the throwaway repo only: no automatic maintenance and none of the user's hooks. It borrows
+      // the whole checkout, and a `reference-transaction` hook run per ref costs thousands of processes.
+      const scratch = ["-c", "maintenance.auto=false", "-c", "core.hooksPath=/dev/null"];
+      const inScratch = (args: string[], what: string) => must([...scratch, ...args], dir, what);
+      await must([...scratch, "init", "--bare", "-q", dir], tmpdir(), "repo temporaneo");
       await writeFile(join(dir, "objects/info/alternates"), join(objects, "objects") + "\n");
-      await must(["fetch", "-q", run.originUrl, `+refs/heads/${branch}:refs/heads/${branch}`], dir, `fetch del ramo ${branch}`);
-      const base = await must(["merge-base", `refs/heads/${branch}`, localHead], dir, "il ramo non ha storia in comune col checkout");
-      const tip = await must(["rev-parse", `refs/heads/${branch}`], dir, "punta del ramo");
+      // `--no-tags`: with the objects already borrowed, git would follow every tag of the repo.
+      await inScratch(["fetch", "-q", "--no-tags", run.originUrl, `+refs/heads/${branch}:refs/heads/${branch}`], `fetch del ramo ${branch}`);
+      const base = await inScratch(["merge-base", `refs/heads/${branch}`, localHead], "il ramo non ha storia in comune col checkout");
+      const tip = await inScratch(["rev-parse", `refs/heads/${branch}`], "punta del ramo");
       if (tip === base) return { base, result: { empty: true } };
       const file = join(dir, "out.bundle");
-      await must(["bundle", "create", file, `refs/heads/${branch}`, `^${base}`], dir, "bundle");
+      await inScratch(["bundle", "create", file, `refs/heads/${branch}`, `^${base}`], "bundle");
       return { base, result: { empty: false, bytes: new Uint8Array(await readFile(file)) } };
     } finally {
       await rm(dir, { recursive: true, force: true });
@@ -314,6 +317,7 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
   }
 
   function apply(run: CloudRun, ev: CloudEvent) {
+    watchPush(run, ev);
     if (deps.bridge && ev.type === "assistant" && !ev.parent_tool_use_id) {
       const blocks = ((ev.message as { content?: unknown } | undefined)?.content ?? []) as Array<{ type?: string; text?: string }>;
       for (const b of Array.isArray(blocks) ? blocks : []) {
@@ -742,13 +746,14 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
       if (!branch && unreachable) {
         return { status: "review", dispatchState: "needs_input", dispatchError: "cloud_origin_unreachable", comments, reason: `origin non risponde, e il ramo \`${run.branch}\` non si è potuto cercare`, ...EMPTY };
       }
-      // The session says GitHub refused its push (403): the work stays in the VM and no branch name
+      // GitHub refused the session's push (403): the work stays in the VM and no branch name
       // can fix it. The account cannot write to this repository, so remember it: the next launch
       // rotates to another account, or leaves the cloud when none can push (21/12/2026, ~10 cards a day).
-      if (!branch && ambiguous.length === 0 && PUSH_DENIED.test(run.resultText)) {
+      if (!branch && ambiguous.length === 0 && run.pushDenied) {
         const slug = await resolveGithubSlug(run.originUrl);
-        if (slug) repoRefusals.refuse(run.account ?? currentAccount, slug);
-        return { status: "review", dispatchState: "needs_input", dispatchError: "cloud_push_denied", comments, reason: `GitHub ha rifiutato il push della sessione (403) e il lavoro è rimasto solo nella sessione: l'account non può scrivere su questo repository`, ...EMPTY };
+        const account = run.account ?? currentAccount;
+        if (slug) repoRefusals.refuse(account, slug);
+        return { status: "review", dispatchState: "needs_input", dispatchError: "cloud_push_denied", comments, reason: `GitHub ha rifiutato il push della sessione (403) e il lavoro è rimasto solo nella sessione: l'account${account ? ` ${account}` : ""} non può scrivere su questo repository`, ...EMPTY };
       }
       if (!branch) {
         return { status: "review", dispatchState: "needs_input", dispatchError: "cloud_no_branch", comments, reason: ambiguous.length

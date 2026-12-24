@@ -199,6 +199,9 @@ pub fn bash_refusal(command: &str, autonomy: &str, scope: &Scope) -> Option<Stri
         return Some(format!("Comando bloccato ({what}): {AUTONOMY_REFUSAL}"));
     }
     let what = crate::rm_guard::rm_guard_refusal(command, Some(scope))?;
+    if what == crate::push_guard::REASON_PUSH {
+        return Some(format!("Comando bloccato ({what}): {AUTONOMY_REFUSAL}"));
+    }
     Some(format!("Comando bloccato ({what}): {AUTONOMY_REFUSAL} rm su /tmp e sulle cartelle temporanee, con un percorso scritto per intero, è invece permesso."))
 }
 
@@ -286,6 +289,24 @@ mod tests {
         assert!(bash_refusal("git reset --hard HEAD~1", "auto-apply", &scope).unwrap().contains("git reset --hard"));
         assert!(bash_refusal("git reset --hard", "yolo", &scope).is_none());
         assert!(bash_refusal("rm -rf /", "yolo", &scope).is_none());
+    }
+
+    /// The server's permission reviewer may judge a leased push to the agent's own branch
+    /// (`server/lib/leased-push.ts`). Nobody judges it here, so it stays refused.
+    #[test]
+    fn a_push_with_a_lease_is_refused_here_too() {
+        for option in ["--force", "--force-with-lease", "--force --force-with-lease", "-f"] {
+            assert!(refuse(&format!("git push {option} origin HEAD")).unwrap().contains("git push forzato"), "{option}");
+        }
+        assert!(refuse("git push origin HEAD").is_none());
+        for args in ["push origin +HEAD:main", "push origin :old", "push --mirror", "push --delete origin old", "-C /x push -f", "push \\\n --force"] {
+            for line in [format!("git {args}"), format!("sudo git {args}"), format!("sh -c 'git {args}'"), format!("echo $(git {args})")] {
+                assert!(refuse(&line).unwrap().contains("Comando bloccato (git push"), "{line}");
+            }
+        }
+        for args in ["push -u origin HEAD", "push --follow-tags", "push -n origin a:b", "-C /x push origin x", "log --format=:x"] {
+            assert!(refuse(&format!("git {args}")).is_none(), "{args}");
+        }
     }
 
     #[test]

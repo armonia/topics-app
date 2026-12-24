@@ -19,6 +19,21 @@ const BETA_OAUTH: &str = "oauth-2025-04-20";
 const BETA_1M: &str = "context-1m-2025-08-07";
 pub const DEFAULT_MAX_TOKENS: u64 = 64_000;
 
+/// `modelMaxOutputTokens` of the server (`lib/native-parity.ts`): the models that take less than 128k.
+pub fn model_max_output_tokens(model: &str) -> u64 {
+    static SMALLER: std::sync::LazyLock<[(regex::Regex, u64); 3]> = std::sync::LazyLock::new(|| {
+        [
+            (r"(?:opus|sonnet|haiku)-4-5(?:\D|$)|sonnet-4(?:-0)?(?:-\d{8})?$|3-7-sonnet", 64_000),
+            (r"opus-4(?:-[01])?(?:-\d{8})?$", 32_000),
+            (r"3-5-haiku", 8_192),
+        ]
+        .map(|(re, max)| (regex::Regex::new(re).expect("a literal pattern"), max))
+    });
+    let lower = model.trim().to_lowercase();
+    let bare = lower.split('[').next().unwrap_or("");
+    SMALLER.iter().find(|(re, _)| re.is_match(bare)).map_or(128_000, |(_, max)| *max)
+}
+
 /// The request body of one round (`buildRoundRequest`): the keys in its order,
 /// the system and tool marks set here, the message mark already in place
 /// (`cache::mark_history`). The tools are this history's deferred list.
@@ -37,7 +52,7 @@ pub fn build_body(spec: &Value, history: &[Value], max_tokens: u64) -> (Value, b
     crate::cache::mark_system(&mut system, crate::cache::mark_for(spec));
     let mut body = json!({
         "model": bare,
-        "max_tokens": max_tokens.max(u64::from(cfg.min_max_tokens)),
+        "max_tokens": max_tokens.max(u64::from(cfg.min_max_tokens)).min(model_max_output_tokens(bare)),
         "stream": true,
         "messages": history,
         "system": system,

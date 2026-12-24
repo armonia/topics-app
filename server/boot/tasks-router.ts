@@ -40,6 +40,7 @@ import { quietSkip } from "../lib/quiet-mode";
 import { bootTimerDelay } from "../lib/boot-timer-delay";
 import type { AfterPreviewDelivery } from "./scope";
 import { late } from "./late";
+import { startReconciler } from "./reconciler";
 
 type NodeCheckoutDeps = Parameters<typeof openNodeDeliveryCheckout>[0];
 
@@ -403,6 +404,14 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
     // the resolver above keeps the FULL union so those hashes still invert.
     listProjectDirs: listSelectableProjectDirs,
     listRepoRoots: listKnownDeliveryRepoRoots,
+  });
+
+  startReconciler({
+    db: ctx.db,
+    svc: dispatcherSvc,
+    deliveryBranchDeps,
+    isInFlight: (taskId) => taskDispatcher.isInFlight(taskId),
+    landPhase: (taskId) => landingQueue.status(taskId)?.phase ?? null,
   });
 
   // Auto-register servers Claude starts inside its PTY sessions (bare `bun run dev`

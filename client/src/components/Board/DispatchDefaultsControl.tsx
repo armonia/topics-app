@@ -3,6 +3,7 @@
  * own (server: the '*' row of `board_settings`). Propless, one store, like
  * `SpendCapControl`, so both settings panels mount the same thing.
  */
+import '../../lib/i18n-board-words';
 import { useRef, useState } from 'react';
 import { ChevronDown, Sparkles } from 'lucide-react';
 import { Button } from '../../ui/primitives/Button';

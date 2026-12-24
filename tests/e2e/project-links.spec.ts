@@ -79,6 +79,11 @@ test.afterAll(async ({ request }) => {
 test.beforeEach(async ({ page }) => {
   await resetPaneStore(page.request, []);
   await cleanJobs(page);
+  // A channel linked by the test before is no proposal any more.
+  for (const id of projectIds.values()) {
+    const response = await page.request.patch(`${E2E_BASE}/api/projects/${id}`, { data: { channelChats: [] }, headers: { "X-Topics-Action-Origin": "interface" } });
+    expect(response.ok(), await response.text()).toBe(true);
+  }
   for (const name of JOBS) {
     const response = await page.request.post(`${E2E_BASE}/api/scheduled-jobs`, {
       data: { name, enabled: false, schedule: { kind: "cron", expr: "0 9 * * *", tz: "UTC" }, action: { kind: "command", argv: ["true"], cwd: "/" } },
@@ -149,6 +154,45 @@ test("a refused proposal is not made again, and the rest is placed by hand", asy
   await page.getByRole("option", { name: "Bussola", exact: true }).click();
   await expect(panel.getByTestId("pl-confirm")).toHaveText("Metti 3 nei progetti");
   await panel.getByTestId("pl-confirm").click();
-  await expect(panel.getByTestId("pl-summary")).toHaveText("1 automazione e 1 canale senza progetto");
+  // Nothing is proposed any more: what is left is chosen from the heading of its own group.
+  const none = page.getByTestId("automations-pane").locator('[data-testid="automations-group"][data-group="none"]');
+  await expect(none.getByTestId("pl-open")).toHaveText("Scegli");
+  await none.getByTestId("pl-open").click();
+  await expect(none.getByTestId("project-links").getByTestId("pl-row")).toHaveCount(2);
   expect(await placed(page)).toEqual(["Atlante: copia notturna", "Meteo del mattino"]);
+});
+
+test("48 proposals: the confirm button stays in sight, and a phone reads every name whole", async ({ page }) => {
+  await cleanJobs(page);
+  await Promise.all(Array.from({ length: 48 }, async (_, i) => {
+    const response = await page.request.post(`${E2E_BASE}/api/scheduled-jobs`, {
+      data: { name: `Atlante: controllo settimanale delle pagine pubblicate numero ${i + 1}`, enabled: false, schedule: { kind: "cron", expr: "0 9 * * *", tz: "UTC" }, action: { kind: "command", argv: ["true"], cwd: "/" } },
+    });
+    expect(response.ok(), await response.text()).toBe(true);
+  }));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const panel = await openPanel(page);
+  await panel.getByTestId("pl-open").click();
+  const names = panel.getByTestId("pl-proposed").getByTestId("pl-row").getByTestId("pl-name");
+  const confirm = panel.getByTestId("pl-confirm");
+  await expect(names).toHaveCount(49);
+  await expect(confirm).toBeInViewport({ ratio: 1 });
+  // Nothing of the list shows under the bar.
+  const footEnd = () => panel.getByTestId("pl-foot").evaluate((el) => Math.round(window.innerHeight - el.getBoundingClientRect().bottom));
+  expect(await footEnd()).toBeLessThanOrEqual(1);
+  expect(await footEnd()).toBeGreaterThanOrEqual(-1);
+  await page.screenshot({ path: `${SHOTS}/project-links-48-1440.png` });
+
+  await page.setViewportSize({ width: 375, height: 800 });
+  // The phone layout mounts the view again, folded.
+  await expect(async () => {
+    if ((await panel.getByTestId("pl-open").getAttribute("aria-expanded")) === "false") await panel.getByTestId("pl-open").click();
+    await expect(names).toHaveCount(49, { timeout: 1_000 });
+  }).toPass({ timeout: 20_000 });
+  await expect(confirm).toBeInViewport({ ratio: 1 });
+  expect(await names.evaluateAll((els) => els.filter((el) => el.scrollWidth > el.clientWidth).length), "names cut at 375").toBe(0);
+  await page.screenshot({ path: `${SHOTS}/project-links-48-375.png` });
+  // Half way down the list the button is still there.
+  await names.nth(24).scrollIntoViewIfNeeded();
+  await expect(confirm).toBeInViewport({ ratio: 1 });
 });
