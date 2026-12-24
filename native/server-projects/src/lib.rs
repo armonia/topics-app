@@ -26,6 +26,7 @@ mod rows;
 mod turns;
 mod visibility;
 mod worktrees;
+pub use roots::worktree_root;
 mod writes;
 
 pub use writes::session_defaults_put;
