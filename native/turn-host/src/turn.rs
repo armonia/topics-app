@@ -438,6 +438,12 @@ async fn agent_loop(
                     hooks::Outcome::default()
                 };
                 let input = pre.updated_input.clone().unwrap_or_else(|| t["input"].clone());
+                // Looked at before the call: only what is not there yet can become the turn's own.
+                let absent = if denied.is_none() && pre.veto.is_none() {
+                    crate::guards::absent_creations(name, &input, Path::new(&workspace), &bash_cwd(&input, Path::new(&workspace)))
+                } else {
+                    Vec::new()
+                };
                 let mut out = match (&denied, &pre.veto) {
                     (Some(reason), _) => tools::ToolOut::new(reason.clone(), true),
                     (None, Some(reason)) => tools::ToolOut::new(reason.clone(), true),
@@ -497,7 +503,7 @@ async fn agent_loop(
                     }
                 }
                 if !out.is_error {
-                    crate::guards::record_created(&mut created, name, &t["input"], Path::new(&workspace), &bash_cwd(&t["input"], Path::new(&workspace)));
+                    crate::guards::record_created(&mut created, absent);
                 }
                 emit(if out.is_error {
                     json!({"e":"tool_result","id":id,"r":out.content,"err":true})
