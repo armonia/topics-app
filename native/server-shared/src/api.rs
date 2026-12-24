@@ -38,3 +38,9 @@ pub use crate::server::project_identity::{
     canonical_project_identity, project_alias_placeholders, project_path_of_any_id, CanonicalProjectIdentity, ProjectIdentityResolver,
 };
 pub use crate::services::channels_db_path::channels_db_path;
+// Settings (`server/services/app-settings.ts`); the `resolve_*` rules live in the module.
+pub use crate::ports::SettingsRules;
+pub use crate::services::app_settings::{get_app_settings, read_app_settings, update_app_settings, AppSettings};
+// The types shared with the client (`shared/types.ts`) and the server's own (`server/types.ts`).
+pub use crate::server::server_types;
+pub use crate::shared::types;

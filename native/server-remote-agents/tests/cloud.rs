@@ -86,7 +86,7 @@ async fn provider(scratch: &Scratch, pages: Vec<Vec<Value>>) -> (Adapter, Arc<Mu
     let deps = deps(scratch, git_host());
     sql(scratch, &format!("INSERT INTO topics VALUES ('topic:1', '{}', NULL, NULL)", scratch.0.to_string_lossy()));
     let timings = Timings { poll: Duration::from_millis(10), stall: Duration::from_secs(20) };
-    let provider = Adapter::new(Arc::new(ClaudeCloudProvider::new(None, Some("claude-code:sonnet".into()), endpoints, deps, timings)));
+    let provider = Adapter::cloud(ClaudeCloudProvider::new(None, Some("claude-code:sonnet".into()), endpoints, deps, timings));
     provider.start();
     (provider, seen)
 }
