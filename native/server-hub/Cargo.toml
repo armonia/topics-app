@@ -1,0 +1,22 @@
+[package]
+name = "topics-server-hub"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT"
+description = "Slice S4 of the Rust port: the app WebSocket (/ws) held by the Rust server, with Bun publishing frames on an internal channel."
+
+[dependencies]
+base64 = "0.22"
+bytes = "1"
+flate2 = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
+sha1 = "0.10"
+tokio = { version = "1", features = ["rt", "macros", "net", "io-util", "time", "sync"] }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "unwind"
+strip = true
