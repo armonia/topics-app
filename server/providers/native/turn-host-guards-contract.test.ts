@@ -24,6 +24,7 @@ import type { AutonomyLevel } from "../../../shared/types";
 import { gitEnv } from "../../../tests/setup/bun-test-preload";
 import { bracketForms } from "../../../tests/helpers/bracket-forms";
 import { ORDINARY_PUSHES, FORCED_PUSHES } from "../../../tests/helpers/push-forms";
+import { SHELL_GRAMMAR } from "../../../tests/helpers/shell-grammar-forms";
 
 const TOOLS = CODING_TOOLS.filter((t) => ["read_file", "write_file", "edit_file", "bash"].includes(t.name));
 const newDir = (prefix: string) => realpathSync(mkdtempSync(join(tmpdir(), prefix)));
@@ -407,6 +408,7 @@ describe("turn host gate, forms the port once read unlike the server", () => {
       "parity-arithmetic": [{ tools: ARITHMETIC_FORMS.map(ghost) }, { text: "ran" }],
       "parity-push": [{ tools: [...FORCED_PUSHES, ...ORDINARY_PUSHES].map(ghost) }, { text: "ran" }],
       "parity-brackets": [{ tools: [...BRACKETS.refused, ...BRACKETS.allowed].map(ghost) }, { text: "ran" }],
+      ...Object.fromEntries(SHELL_GRAMMAR.map((g) => [`grammar-${g.name}`, [{ tools: [...g.refused, ...g.admitted].map(ghost) }, { text: "ran" }]])),
       "parity-live": [{ tools: liveForms() }, { text: "ran" }],
       "parity-created": [...created(createdWs).map((c) => ({ tools: [c] })), { text: "ran" }],
     });
@@ -436,6 +438,17 @@ describe("turn host gate, forms the port once read unlike the server", () => {
     expect(expected.map(Boolean)).toEqual([...BRACKETS.refused.map(() => true), ...BRACKETS.allowed.map(() => false)]);
     expectSameVerdicts(results, expected);
   }, 90_000);
+
+  for (const { name, refused, admitted } of SHELL_GRAMMAR) {
+    test(`shell grammar, ${name}: every form of the server's own table gets its verdict and message`, async () => {
+      const calls = [...refused, ...admitted].map(ghost);
+      const ws = outsideTemp("ws-");
+      const { results, home } = await runTurn(fake, `grammar-${name}`, ws, { autonomy: "auto-apply" });
+      const expected = serverVerdicts(calls, "auto-apply", ws, {}, home);
+      expect(expected.map(Boolean)).toEqual([...refused.map(() => true), ...admitted.map(() => false)]);
+      expectSameVerdicts(results, expected);
+    }, 90_000);
+  }
 
   test("code inside arithmetic and [[ ]] gets the server's verdict and message", async () => {
     const ws = outsideTemp("ws-");

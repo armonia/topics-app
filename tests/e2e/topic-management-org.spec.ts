@@ -392,11 +392,10 @@ test.describe("Topic Management - Settings & Organization", () => {
 
     // Right-click → «Cambia colore» → the green swatch.
     await betaTopic.click({ button: "right" });
-    const menu = page.getByRole("menu");
+    const menu = page.getByRole("menu", { name: /^Azioni per/ });
     await expect(menu).toBeVisible({ timeout: 5000 });
     await menu.getByRole("menuitem", { name: /Cambia colore/i }).click();
-    await expect(menu.getByText("Scegli colore")).toBeVisible({ timeout: 3000 });
-    await menu.getByRole("button", { name: "Colore #059669" }).click();
+    await page.getByTestId("topic-menu-colour-menu").getByRole("button", { name: "Colore #059669" }).click();
     await expect(menu).toBeHidden({ timeout: 3000 });
 
     // The colour is SHOWN where the topic is recognised: a dot on its sidebar
@@ -430,17 +429,17 @@ test.describe("Topic Management - Settings & Organization", () => {
     await expect(rowDot()).toHaveAttribute("data-topic-color", "#059669");
     await expect(tabDot()).toHaveAttribute("data-topic-color", "#059669");
     await betaAfterReload.click({ button: "right" });
-    const menuAfterReload = page.getByRole("menu");
+    const menuAfterReload = page.getByRole("menu", { name: /^Azioni per/ });
+    const colorLevel = page.getByTestId("topic-menu-colour-menu");
     await expect(menuAfterReload).toBeVisible({ timeout: 5000 });
     await menuAfterReload.getByRole("menuitem", { name: /Cambia colore/i }).click();
-    await expect(menuAfterReload.getByText("Scegli colore")).toBeVisible({ timeout: 3000 });
     await expect(
-      menuAfterReload.getByRole("button", { name: "Colore #059669" }),
+      colorLevel.getByRole("button", { name: "Colore #059669" }),
       "the previously picked swatch is marked selected after reload",
     ).toHaveAttribute("aria-pressed", "true");
 
     // Clearing the colour takes the dot away from both places.
-    await menuAfterReload.getByRole("button", { name: "Nessun colore" }).click();
+    await colorLevel.getByRole("menuitem", { name: "Nessun colore" }).click();
     await expect(menuAfterReload).toBeHidden({ timeout: 3000 });
     await expect(rowDot()).toHaveCount(0);
     await expect(tabDot()).toHaveCount(0);

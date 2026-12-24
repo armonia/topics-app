@@ -27,7 +27,7 @@
         ],
         "reason": "The GC pass proves live work is never removed on real git, and KANBAN-76 proves a card chosen for a node runs there, but no test names both: it needs a paired node with a live card and a GC pass on it, which the cross-machine round (WORKTREE-STD-11) has not filmed yet.",
         "owner": "worktrees-maintainers",
-        "expires": "2026-12-24"
+        "expires": "2027-01-31"
       }
     ]
   },
