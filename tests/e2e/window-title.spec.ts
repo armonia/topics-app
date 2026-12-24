@@ -173,6 +173,21 @@ test.describe("the window's title", () => {
     await expect(page.getByTestId("tab-sheet")).toHaveAttribute("data-pane-type", "project");
   });
 
+  test("LAYOUT-TITLE-02g: in the app's window, with the column away, the trail starts after the lights and the button", async ({ page, request }) => {
+    test.info().annotations.push({ type: "spec", description: "LAYOUT-TITLE-02" });
+    await inProject(request, [inside.long]);
+    await openTitle(page, NAMES.long);
+    await page.keyboard.press("Meta+b");
+    const reopen = page.getByTestId("sidebar-reopen");
+    await expect(reopen).toBeVisible();
+    await expect.poll(async () => {
+      const [button, piece] = await Promise.all([reopen.boundingBox(), crumb(page).boundingBox()]);
+      return button!.x > 64 && piece!.x >= button!.x + button!.width;
+    }, { message: "lights, button, project" }).toBe(true);
+    await expect(titleLabel(page)).toHaveText(NAMES.long);
+    await shot(page, "colonna-chiusa-1440");
+  });
+
   test("LAYOUT-TITLE-02b: a file says its folder, and the folder shows its neighbours", async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "LAYOUT-TITLE-02" });
     await inProject(request, [inside.short]);
@@ -201,6 +216,8 @@ test.describe("the window's title", () => {
     await openTitle(page, "Testi della pagina contatti");
     const trail = page.getByTestId("title-trail");
     await expect(trail.getByTestId("breadcrumb-segment")).toHaveText("Sito nuovo del cantiere");
+    // Cut for room, it is read whole under the pointer.
+    await expect(trail.getByTestId("breadcrumb-segment")).toHaveAttribute("title", "Sito nuovo del cantiere");
     await trail.getByTestId("breadcrumb-door").click();
     await expect(menu(page).getByTestId("breadcrumb-choice")).toHaveCount(2);
     await shot(page, "sottoagente-1440");
@@ -284,6 +301,9 @@ test.describe("the window's title", () => {
       expect(Math.round((await title.boundingBox())!.x - (toggle.x + toggle.width))).toBe(6);
       await shot(page, "telefono-60-375");
       await openTabSheet(page, page.getByTestId("mobile-pane-title"));
+      const whole = page.getByTestId("tab-sheet-title").locator("span").first();
+      await expect(whole).toHaveText("Foto del cantiere di Bari per il sito nuovo, prima e dopo ora");
+      expect(await cut(whole), "held, the title is read whole").toBeLessThanOrEqual(1);
       await (await revealInTabSheet(page, "tab-sheet-rename")).click();
       const field = page.getByTestId("rename-field");
       await expect(field).toBeFocused();
