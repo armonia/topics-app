@@ -74,8 +74,8 @@ describe("open scheduled runs", () => {
     const engine = createScheduleEngine(db, { executors: { command: command.executor } });
     engine.tick();
     createAgentAction(db, door, {} as never).executor.sweep?.(new Date());
-    const reads = seen.filter((sql) => /^\s*SELECT[\s\S]*FROM scheduled_job_runs r JOIN scheduled_jobs/.test(sql));
-    expect(reads.length).toBeGreaterThanOrEqual(3);
-    for (const sql of reads) expect(plan(sql)).toContain("USING INDEX scheduled_job_runs_open");
+    const reads = seen.filter((sql) => /^\s*SELECT[\s\S]*FROM scheduled_job_runs\b[\s\S]*status/.test(sql));
+    expect(reads.length).toBeGreaterThanOrEqual(4);
+    for (const sql of reads) expect(plan(sql)).toContain("scheduled_job_runs_open");
   });
 });

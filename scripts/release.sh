@@ -246,12 +246,27 @@ mirror_when_live() { # mirror_when_live <sha>
   say "ATTENZIONE: dopo ${RELEASE_MIRROR_WAIT_S:-2700}s il server non gira ${sha:0:10}: public/ del checkout non aggiornato"
 }
 
+# A release whose migrations index a large table builds it during boot: with the database
+# cold that alone passed the boot window. Another process reads it first, while the old server
+# still serves (release-warm-indexes.ts). Never a reason to stop a release.
+warm_indexes() { # warm_indexes <sha>
+  local d=$RELEASES/$1 bun out
+  [ -f "$d/scripts/release-warm-indexes.ts" ] || return 0
+  bun=$("$d/scripts/pinned-bun.sh" 2>/dev/null) || bun=$(command -v bun)
+  if out=$(nice -n 10 "$bun" "$d/scripts/release-warm-indexes.ts" "$d" "$STATE/data/topics.db" 2>&1); then
+    [ -z "$out" ] || say "$out"
+  else
+    say "lettura del database prima dell'indice non riuscita, il rilascio prosegue: $(tail -1 <<<"$out")"
+  fi
+}
+
 cmd_switch() {
   local sha cur
   sha=$(resolve_sha "${1:?usage: release.sh switch <sha>}") || die 2 "rev sconosciuta: $1"
   ready "$sha" || die 4 "${sha:0:10} non e' una release pronta: prima release.sh build"
   cur=$(link_target current)
   if [ "$cur" != "$sha" ]; then
+    warm_indexes "$sha"
     [ -n "$cur" ] && point previous "$cur"
     point current "$sha"
   fi
