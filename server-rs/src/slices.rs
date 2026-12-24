@@ -34,6 +34,7 @@ mod people;
 /// Every slice this binary has: one line each.
 pub fn all() -> Vec<Box<dyn Slice>> {
     vec![Box::new(files_slice::Files::default()), Box::new(people::People)]
+    vec![Box::new(files_slice::Files::default()), Box::new(topics_server_usage::UsageSlice::default())]
 }
 
 pub struct Enabled {
