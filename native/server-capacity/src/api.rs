@@ -5,6 +5,13 @@ pub use crate::queues::heavy_slot::{
     admits, Admission, HeavyPressure, HeavySlotAnswer, HeavySlotBroker, HeavySlotConfig, HeavySlotStatus, Lease, Waiter,
     HEAVY_SLOT_DEFAULTS,
 };
+pub use crate::queues::heavy_slot_default::{
+    default_heavy_slot_broker, heavy_max_wait_ms, heavy_port, pid_alive, CommandLease, HeavyCommandLine, ServerMachine,
+};
+pub use crate::queues::integration::{
+    Guilty, IntegrationConflict, IntegrationMeasure, IntegrationQueue, IntegrationVerdict, DEFAULT_COLLECT_MS, DEFAULT_MAX_BATCH,
+};
+pub use crate::queues::late_answer::LateAnswerLane;
 pub use crate::queues::serial_queue::SerialQueue;
 pub use crate::queues::slot_acquired::{
     find_slot_queued_again, find_slot_reacquired, has_slot_waiting, parse_slot_acquired, parse_slot_run,
