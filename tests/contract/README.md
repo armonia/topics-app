@@ -15,6 +15,8 @@ TOPICS_CONTRACT_SERVER_CMD='["bun","tests/contract/naive-front.ts"]' bun run tes
   Headers include cookies (every attribute, without the secret), CSP, `Vary` and
   CORS (`headersOf` in `normalize.ts`). Recorded on Linux. A change of behaviour
   in Bun means recording it again and reading the diff.
+- `additions.ts`: a field Bun answers and the golden does not have yet is printed,
+  not failed; `TOPICS_CONTRACT_STRICT=1`, or any server but Bun, fails on it too.
 - `slices/<id>.ts` + `golden/<id>.json`: the cases of one slice of the port (`s6`,
   `s7`...), run by `slices.test.ts` on a server of their own. New cases go here,
   not in `cases.ts`: slices are written in parallel and must not share a file.
