@@ -7,12 +7,24 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
+/**
+ * Does the front also run the access gate (slice S2)? Off by default, and only
+ * with a front. `TOPICS_RUST_GATE=1|0` wins over the setting.
+ */
+export function rustGateEnabled(env: Record<string, string | undefined>, settingsRow: string | null | undefined): boolean {
+  return switchedOn(env.TOPICS_RUST_GATE, settingsRow, "rustGateEnabled");
+}
+
 /** `TOPICS_RUST_FRONT=1|0` wins over the setting. */
 export function rustFrontEnabled(env: Record<string, string | undefined>, settingsRow: string | null | undefined): boolean {
-  if (env.TOPICS_RUST_FRONT === "1") return true;
-  if (env.TOPICS_RUST_FRONT === "0") return false;
+  return switchedOn(env.TOPICS_RUST_FRONT, settingsRow, "rustFrontEnabled");
+}
+
+function switchedOn(override: string | undefined, settingsRow: string | null | undefined, key: string): boolean {
+  if (override === "1") return true;
+  if (override === "0") return false;
   try {
-    return (JSON.parse(settingsRow ?? "{}") as { rustFrontEnabled?: unknown } | null)?.rustFrontEnabled === true;
+    return (JSON.parse(settingsRow ?? "{}") as Record<string, unknown> | null)?.[key] === true;
   } catch {
     return false;
   }
