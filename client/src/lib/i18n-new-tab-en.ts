@@ -7,7 +7,6 @@
 import type { Dict } from './i18n-types';
 
 const NEW_TAB_EN: Dict = {
-  'newTab.placeholder': 'Type, search, paste',
   'newTab.placeholder.web': 'Address or search',
   'newTab.placeholder.file': 'File name',
   'newTab.sites': 'Sites',
@@ -20,8 +19,6 @@ const NEW_TAB_EN: Dict = {
   'newTab.results': 'What you can do',
   'newTab.count': '{n} choices',
   'newTab.count.one': '1 choice',
-  'newTab.project.pick': 'Project: {name}. Change',
-  'newTab.project.none': 'No project',
   'newTab.project.list': 'Project',
   'newTab.ask.verb': 'Ask',
   'newTab.ask.text': 'in a new chat',
@@ -89,7 +86,6 @@ const NEW_TAB_EN: Dict = {
   'newTab.image': 'Attached picture',
   'newTab.image.remove': 'Remove the picture',
   'newTab.imageFailed': 'The picture was not uploaded. Your text is still here: try again.',
-  'newTab.chatFailed': 'The chat did not open. Your text is still here: try again.',
   'newTab.fileFailed': 'The file was not created',
   'newTab.failed': 'It did not work. Your text is still here: try again.',
   'newTab.words.history': 'history, closed tabs',

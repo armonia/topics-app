@@ -17,11 +17,12 @@
  */
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
-  AppWindow, Bot, ChevronDown, Clock, FilePlus, FileText, Folder, FolderOpen, FolderPlus, Globe, History, MessageSquare, MessageSquarePlus, Play, Search,
+  AppWindow, Bot, ChevronDown, Clock, FilePlus, FileText, Folder, FolderOpen, FolderPlus, Globe, History, MessageSquare, MessageSquarePlus, Play,
   SquareKanban, SquareTerminal, TextSearch, X,
 } from 'lucide-react';
 import { BrowserFavicon } from './BrowserFavicon';
 import { KeyHint, NewTabForget, NewTabOption, NewTabSpace, type NewTabRow } from './NewTabRows';
+import { NewTabFrame } from './NewTabFrame';
 import { NewTabProject } from './NewTabProject';
 import { AddMenuIcon } from '../Shared/AddMenuIcon';
 import { buildAddMenuItems, type AddMenuItem } from '../Shared/addMenuItems';
@@ -32,7 +33,7 @@ import {
   webOnlyRows, wideResults, type NewTabCandidate, type WideGroupId,
 } from '../../lib/newtabClassify';
 import '../../lib/newTabLauncher';
-import { launchNewTab, type NewTabSeat, type NewTabTarget, type PastedImage } from '../../lib/newTabLaunch';
+import { launchNewTab, type NewTabSeat, type NewTabTarget } from '../../lib/newTabLaunch';
 import { ApiError, filesApi } from '../../lib/api';
 import { boardApi } from '../../lib/board';
 import { addBoardProject, familyLabelForPath, useNewProjectDir } from '../../lib/boardProjectsStore';
@@ -50,7 +51,9 @@ import { addCatalogue } from '../../lib/i18n';
 import NEW_TAB_IT from '../../lib/i18n-new-tab-it';
 import NEW_TAB_EN from '../../lib/i18n-new-tab-en';
 import { isComposingKey } from '../../lib/isComposingKey';
-import { dropDraft, keepImages, keepProject, keepText, keptImages, keptProject, keptText, noteCleared, takeCleared } from '../../lib/newTabDraft';
+import {
+  dropDraft, forgetLeft, isEditable, keepImages, keepProject, keepText, keptImages, keptProject, keptText, leftForPage, noteCleared, picturesOf, takeCleared, type PastedImage,
+} from '../../lib/newTabDraft';
 import { NewTabAgentMenu } from './NewTabAgentMenu';
 import { timeAgo } from '../../lib/timeAgo';
 import { closeTabSheet } from '../../state/tabSheet';
@@ -68,6 +71,7 @@ import { keepOrder, rankOf } from '../Shared/paletteStableOrder';
 import { HistoryFilters, type HistoryFiltersValue } from '../Shared/HistoryFilters';
 import { EmptyState } from '../Shared/EmptyState';
 import { Button } from '../../ui/primitives/Button';
+import { useFieldHeight } from '../../hooks/useFieldHeight';
 import { useProvidersSnapshot } from '../../hooks/useProvidersSnapshot';
 import { useT } from '../../hooks/useT';
 
@@ -115,9 +119,6 @@ interface NewTabPageProps {
   focusRequest?: number;
 }
 
-const isEditable = (el: Element | null): boolean =>
-  !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || (el as HTMLElement).isContentEditable);
-
 function readImage(file: File): Promise<PastedImage> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -132,7 +133,9 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
   const toast = useToast();
   const listId = useId();
   const seatId = seat?.paneId;
-  const [text, setTextState] = useState(() => keptText(seatId));
+  // What was typed before this page was here (`NewTabWaiting`).
+  const [waited] = useState(() => leftForPage(seatId));
+  const [text, setTextState] = useState(() => waited?.text ?? keptText(seatId));
   const setText = useCallback((next: string) => { setTextState(next); keepText(seatId, next); }, [seatId]);
   const [images, setImagesState] = useState(() => keptImages(seatId));
   const imagesRef = useRef(images);
@@ -179,22 +182,16 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
     if (!active || typeof document === 'undefined') return;
     // Opening the tab asks for the caret. Coming back to it, or a native view
     // letting go of the keyboard, does not take it from a field in use.
-    if (mounted.current && isEditable(document.activeElement)) return;
+    if ((mounted.current || waited?.elsewhere) && isEditable(document.activeElement)) return;
+    const first = !mounted.current;
     mounted.current = true;
     focusField();
-  }, [active, focusRequest, focusField]);
+    if (first && waited) inputRef.current?.setSelectionRange(waited.start, waited.end, waited.direction);
+  }, [active, focusRequest, focusField, waited]);
 
-  // A long text has room: the field grows up to half of the pane, then scrolls.
-  // Again at every width: measured in a pane still being laid out, an empty field would stay tall.
-  const grow = useCallback(() => {
-    const el = inputRef.current;
-    if (!el) return;
-    el.style.height = 'auto';
-    const max = Math.max(120, (rootRef.current?.clientHeight ?? 0) / 2);
-    el.style.height = `${Math.min(el.scrollHeight, max)}px`;
-    el.style.overflowY = el.scrollHeight > max ? 'auto' : 'hidden';
-  }, []);
-  useLayoutEffect(grow, [grow, text, asked]);
+  // A long text has room, and so has a width that changed: measured in a pane
+  // still being laid out, an empty field would stay tall.
+  const grow = useFieldHeight(inputRef, rootRef, `${asked ?? ''}\n${text}`);
   // The rows scroll under the field: a new text starts from its first row, which is the chosen one.
   // Not on any change of the list: a chat updated meanwhile must not move what a finger scrolled.
   useLayoutEffect(() => { if (over && rootRef.current) rootRef.current.scrollTop = 0; }, [over, text, asked, historyFilter]);
@@ -210,6 +207,11 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
     watch.observe(el);
     return () => watch.disconnect();
   }, [grow]);
+
+  useLayoutEffect(() => {
+    forgetLeft();
+    if (waited && inputRef.current) inputRef.current.scrollTop = waited.scroll;
+  }, [waited]);
 
   // ── What the text can become ──────────────────────────────────────────────
 
@@ -255,7 +257,7 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
     closeTabSheet();
     void once(() => launchNewTab(target, seat));
   };
-  const navigate = (url: string) => { closeTabSheet(); setText(''); onNavigate(url); };
+  const navigate = (url: string) => { closeTabSheet(); setText(''); dropDraft(seatId); onNavigate(url); };
   const emit = (name: string, detail: Record<string, unknown>) => window.dispatchEvent(new CustomEvent(name, { detail }));
   /** Goes to something already open or already there: this tab has no more to do. */
   const goTo = (go: () => void) => { go(); launch({ kind: 'close' }); };
@@ -559,6 +561,27 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
     else if (empty && canConvert) launch({ kind: 'chat', projectPath });
   };
 
+  const addPictures = (files: readonly File[]) => Promise.all(files.map(readImage)).then((read) => setImages((prev) => [...prev, ...read]));
+
+  // The Enter pressed while this page was on its way, once, on what was pasted too.
+  const [owed, setOwed] = useState(() => waited?.enter);
+  const [reading, setReading] = useState(() => !!waited?.pictures.length);
+  const taken = useRef(false);
+  useEffect(() => {
+    if (!waited?.pictures.length || taken.current) return;
+    taken.current = true;
+    void addPictures(waited.pictures).finally(() => setReading(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- pictures pasted before the mount are read once, a new render must not add them again
+  }, []);
+  const enterDone = useRef(false);
+  useEffect(() => {
+    if (!owed || reading || enterDone.current) return;
+    enterDone.current = true;
+    setOwed(undefined);
+    if (owed === 'chat') ask(candidates.find((c) => c.kind === 'ask'));
+    else submit();
+  });
+
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (isComposingKey(e)) return;
     if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !text) {
@@ -598,10 +621,10 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
 
   const onPaste = (e: React.ClipboardEvent) => {
     if (!canConvert) return;
-    const pictures = [...e.clipboardData.files].filter((f) => f.type.startsWith('image/'));
+    const pictures = picturesOf(e.clipboardData);
     if (pictures.length === 0) return;
     e.preventDefault();
-    void Promise.all(pictures.map(readImage)).then((read) => setImages((prev) => [...prev, ...read]));
+    void addPictures(pictures);
   };
 
   const placeholder = tr(asked ? PLACEHOLDER[asked] : 'newTab.placeholder');
@@ -627,38 +650,28 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
     || (asked === 'files' && fileRoots.length > 0 && !!text.trim() && rows.length === 0 && fileRoots.every((r) => r.known));
 
   return (
-    <div ref={rootRef} className="@container/newtab relative min-h-0 flex-1 overflow-auto bg-app-bg" data-testid="browser-new-tab" onPaste={onPaste} aria-busy={busy}>
-      <div className={over ? 'w-full pb-4' : 'mx-auto w-full max-w-178 px-3 pb-8 pt-3 @xl/newtab:px-4 @xl/newtab:pt-28'}>
-        <div className={over ? 'sticky top-0 z-10 border-b border-app-border bg-surface' : 'overflow-hidden rounded-lg border border-app-border bg-surface shadow-lg max-md:bg-app-input'}>
-          <div className="flex min-h-13 items-start gap-2.5 px-3.5 py-2">
-            <Search size={17} className={`flex-shrink-0 text-app-text-muted ${isMobile ? 'mt-3.5' : 'mt-2.5 coarse:mt-3.5'}`} aria-hidden="true" />
-            <textarea
-              ref={inputRef}
-              rows={1}
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              onKeyDown={onKeyDown}
-              placeholder={placeholder}
-              role="combobox"
-              aria-label={placeholder}
-              aria-expanded={choices.length > 0}
-              aria-controls={listId}
-              aria-autocomplete="list"
-              aria-activedescendant={activeKey ? optionId(activeKey) : undefined}
-              enterKeyHint="go"
-              spellCheck={false}
-              autoComplete="off"
-              autoCapitalize="off"
-              autoCorrect="off"
-              data-testid="browser-new-tab-input"
-              className={`min-w-0 flex-1 resize-none bg-transparent text-title font-normal leading-6 text-app-text outline-none placeholder:text-app-placeholder ${isMobile ? 'py-2.5' : 'py-1.5 coarse:py-2.5'} ${looksLikeCommand ? 'font-mono' : ''}`}
-            />
-            {canConvert && (
-              <div className={`flex flex-shrink-0 items-center ${isMobile ? 'h-11' : 'h-9 coarse:h-11'}`}>
-                <NewTabProject tall={isMobile} projects={projects} value={projectPath} onChange={setProjectPath} onClosed={focusField} />
-              </div>
-            )}
-          </div>
+    <NewTabFrame
+      rootRef={rootRef}
+      testId="browser-new-tab"
+      busy={busy}
+      over={!!over}
+      tall={isMobile}
+      onPaste={onPaste}
+      mono={looksLikeCommand}
+      field={{
+        ref: inputRef,
+        value: text,
+        onChange: (e) => setText(e.target.value),
+        onKeyDown,
+        placeholder,
+        'aria-label': placeholder,
+        'aria-expanded': choices.length > 0,
+        'aria-controls': listId,
+        'aria-activedescendant': activeKey ? optionId(activeKey) : undefined,
+      }}
+      project={canConvert && <NewTabProject tall={isMobile} projects={projects} value={projectPath} onChange={setProjectPath} onClosed={focusField} />}
+      box={
+        <>
           {hasImages && (
             <div className="flex flex-wrap gap-2 px-3.5 pb-3" data-testid="new-tab-images">
               {images.map((img, i) => (
@@ -686,7 +699,9 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
               <span className="flex items-center gap-1.5"><KeyHint>{tr('newTab.escape')}</KeyHint>{tr('newTab.hint.back')}</span>
             </div>
           )}
-        </div>
+        </>
+      }
+    >
         <p className="sr-only" role="status">
           {!empty && choices.length > 0 ? tr(choices.length === 1 ? 'newTab.count.one' : 'newTab.count', { n: choices.length }) : ''}
         </p>
@@ -788,7 +803,6 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
             )}
           </div>
         )}
-      </div>
-    </div>
+    </NewTabFrame>
   );
 }

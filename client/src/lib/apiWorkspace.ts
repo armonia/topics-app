@@ -6,6 +6,11 @@ import type { ContextLayer } from '../../../shared/context-layers';
 import type { ContextEnvelope, ProviderPayload } from '../../../shared/context-envelope';
 import { API_BASE, ApiError, readErrorBody, request, requestIfChanged } from './apiBase';
 
+const realPathOf = (response: Response, path: string) => {
+  const real = response.headers.get('X-Real-Path');
+  return real ? decodeURIComponent(real) : path;
+};
+
 // Files API
 export const filesApi = {
   /**
@@ -25,12 +30,24 @@ export const filesApi = {
   },
 
   async content(path: string): Promise<string> {
+    return (await filesApi.read(path)).text;
+  },
+
+  /** The text, and the real path of the file it came from. */
+  async read(path: string): Promise<{ text: string; file: string }> {
     const response = await apiFetch(`${API_BASE}/files/content?path=${encodeURIComponent(path)}`);
     if (!response.ok) {
       const { message, extra } = readErrorBody(await response.text(), response.statusText);
       throw new ApiError(response.status, message, extra);
     }
-    return response.text();
+    return { text: await response.text(), file: realPathOf(response, path) };
+  },
+
+  /** The same through `/preview/`, which has no 100KB limit: the source of an HTML page. */
+  async readPreview(path: string): Promise<{ text: string; file: string }> {
+    const response = await apiFetch(`/preview${path}`);
+    if (!response.ok) throw new ApiError(response.status, `HTTP ${response.status}`);
+    return { text: await response.text(), file: realPathOf(response, path) };
   },
 
   async search(path: string, query: string, regex = false, caseSensitive = false): Promise<{ results: { file: string; line: string; lineNumber: number; match: string }[] }> {
@@ -38,10 +55,11 @@ export const filesApi = {
     return request<{ results: { file: string; line: string; lineNumber: number; match: string }[] }>(`/files/search?${params}`);
   },
 
-  async save(path: string, content: string): Promise<{ ok: boolean }> {
+  /** With `expected`, a file that holds another text by now is left as it is: 409 `file_changed`. */
+  async save(path: string, content: string, expected?: string): Promise<{ ok: boolean }> {
     return request<{ ok: boolean }>('/files/save', {
       method: 'POST',
-      body: JSON.stringify({ path, content }),
+      body: JSON.stringify({ path, content, expected }),
     });
   },
 

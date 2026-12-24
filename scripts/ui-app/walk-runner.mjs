@@ -23,7 +23,8 @@ import { webkit } from "playwright";
 import { arg, collectErrors, serveDist } from "./serve.mjs";
 
 export const theme = arg("theme") ?? "light";
-export const video = arg("video") ? resolve(arg("video")) : undefined;
+// Not while a Mac's screen is locked: tests/e2e/helpers/recording.ts.
+export const video = arg("video") && (process.platform !== "darwin" || (await import("../../tests/e2e/helpers/recording.ts")).settleRecording(true, false)) ? resolve(arg("video")) : undefined;
 const shots = arg("shots") ? resolve(arg("shots")) : undefined;
 const pause = video ? 700 : 0;
 

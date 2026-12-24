@@ -32,8 +32,9 @@ import { guardedCommand } from "./signal-guard";
 import { readSlashCommandSource } from "../../lib/slash-command-source";
 import { htmlToMarkdown } from "../../lib/html-to-markdown";
 import { protectedDirExcludes } from "../../lib/protected-app-data";
+import { isTopicsSecretPath } from "../../lib/topics-secret-path";
 import { globAnswer, globFiles } from "./glob-files";
-import { resolveSearchRoot } from "./search-root";
+import { reachesTopicsFolder, resolveSearchRoot } from "./search-root";
 import { imageShape } from "../../services/image-shape";
 import { imageCaption, type ToolImage } from "./image-normalize";
 import { tmpdir } from "os";
@@ -189,7 +190,18 @@ function safePath(ctx: ToolContext, p: string): string {
   if (rel.startsWith("..") || isAbsolute(rel)) {
     throw new Error(`percorso fuori dalla workspace: ${p}`);
   }
+  if (isTopicsSecretPath(abs)) refuseTopicsSecret(p);
   return abs;
+}
+
+/** The folder Topics keeps for itself is in nobody's workspace, also when that is a folder above it. */
+function refuseTopicsSecret(asked: string): never {
+  throw new Error(`a protected folder of Topics, not opened: ${asked}`);
+}
+
+/** For a file about to be opened, links followed. */
+function requireNotTopicsSecret(path: string, asked: string): void {
+  if (isTopicsSecretPath(path) || reachesTopicsFolder(path)) refuseTopicsSecret(asked);
 }
 
 /**
@@ -198,6 +210,7 @@ function safePath(ctx: ToolContext, p: string): string {
  */
 function safeWritePath(ctx: ToolContext, raw: string): string {
   const expanded = expandHome(raw);
+  requireNotTopicsSecret(resolve(ctx.workspace, expanded), raw);
   try {
     return safePath(ctx, expanded);
   } catch (err) {
@@ -746,6 +759,7 @@ export async function executeTool(
       case "read_file": {
         const { path: p, outside } = resolveReadPath(ctx, String(input.path));
         if (!existsSync(p)) return { content: `file non trovato: ${outside ? p : input.path}`, isError: true };
+        requireNotTopicsSecret(p, String(input.path));
         const st = statSync(p);
         if (st.isDirectory()) return { content: `${input.path} è una directory, non un file`, isError: true };
         // The format comes from the bytes, never the extension: a `.png`

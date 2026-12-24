@@ -6324,6 +6324,16 @@ dallo stesso controllo (builtin disabilitato, funzione readonly, BASH_ENV). Con 
 bersaglio estraneo il comando SHALL fallire senza mandare alcun segnale, con un
 messaggio che dice come fare (pid preciso, `lsof` con `-a` fra ogni filtro).
 
+Un bersaglio in più SHALL essere ammesso, per il SOLO TERM: l'orfano lasciato da
+un test di Topics, se valgono TUTTE: il padre è 1; è dello stesso utente; il
+programma o lo script che esegue (non un altro argomento), a percorso
+normalizzato, sta sotto `/tmp/topics-tt-*` (`/private/tmp` equivale); quella
+cartella non esiste più oppure nessun processo di test vivo la usa. Il preload
+dei test SHALL lasciare il suo pid in `.owner-pid`; una cartella senza quel
+segno conta come usata finché un `bun test` è vivo. Il rifiuto SHALL dire quale
+condizione è mancata. Ogni altro segnale verso un processo non dell'agente resta
+rifiutato.
+
 #### Scenario: la lista dell'incidente dell'11/12
 - **GIVEN** otto processi estranei e il comando `P=$(…); kill $P` coi loro pid
 - **WHEN** il `bash` nativo lo esegue
@@ -6343,6 +6353,16 @@ messaggio che dice come fare (pid preciso, `lsof` con `-a` fra ogni filtro).
 - **GIVEN** `sleep 300 & kill $!`
 - **WHEN** il `bash` nativo lo esegue
 - **THEN** il figlio termina e il comando riesce
+
+#### Scenario: l'orfano di un test sparito
+- **GIVEN** un processo col padre 1 il cui script stava in una cartella `/tmp/topics-tt-*` non più esistente
+- **WHEN** il `bash` nativo esegue `kill` col suo pid
+- **THEN** riesce e il processo termina
+
+#### Scenario: l'orfano di un test non basta da solo
+- **GIVEN** lo stesso orfano con `kill -9`, oppure un processo col padre vivo, oppure uno che cita `topics-tt-` solo come argomento, oppure uno la cui cartella è usata da un test vivo
+- **WHEN** il `bash` nativo esegue `kill` col suo pid
+- **THEN** fallisce, il processo è vivo e il messaggio dice la condizione mancata
 
 ### Requirement: CHAT-TOOL-08 — La riga di un comando in corso mostra le sue ultime 8 righe
 

@@ -5,16 +5,15 @@
  */
 import { useEffect } from 'react';
 import { provideNewTabDeps, type NewTabDeps } from '../lib/newTabLaunch';
-import { useToast } from '../components/Shared/Toast';
+import { appToast } from '../state/appToast';
 import { useClaudeSkipPermissions } from './useClaudePrefs';
 import { useRefMirror } from './useRefMirror';
 import { useT } from './useT';
 
 export function useNewTabLauncher(deps: Omit<NewTabDeps, 'toast' | 'tr' | 'skipPermissions'>): void {
-  const toast = useToast();
   const tr = useT();
   const [skipPermissions] = useClaudeSkipPermissions();
-  const latest = useRefMirror({ ...deps, toast, tr, skipPermissions });
+  const latest = useRefMirror({ ...deps, toast: appToast, tr, skipPermissions });
   useEffect(() => {
     provideNewTabDeps(() => latest.current);
     return () => provideNewTabDeps(null);

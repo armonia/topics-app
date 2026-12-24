@@ -1,6 +1,7 @@
 import { defineConfig } from "@playwright/test";
 import { E2E_BASE } from "./tests/e2e/helpers/test-server";
 import { CHROMIUM_LAUNCH } from "./tests/e2e/helpers/remote-gpu";
+import { recordingAllowed, settleRecording } from "./tests/e2e/helpers/recording";
 import { suiteStorageState } from "./tests/e2e/helpers/tabs-position";
 import { DESKTOP_VIEWPORT, videoAt } from "./tests/e2e/video-evidence";
 import { quarantinedGlobs } from "./scripts/e2e-quarantine";
@@ -111,6 +112,8 @@ const QUARANTINED_SPECS = IS_PR ? quarantinedGlobs() : [];
 //
 // `video: "on"` registra e SALVA una clip anche per i test verdi, che nessuno
 // guarda; "retain-on-failure" tiene solo quelle diagnosticamente utili.
+// It still records every test and deletes the green ones afterwards: on a Mac
+// that recording is what helpers/recording.ts holds back.
 const EVIDENCE = process.env.E2E_EVIDENCE === "1";
 
 // I TRE PEZZI DELL'EVIDENZA SI PAGANO SEPARATAMENTE, perché costano in modo
@@ -207,7 +210,7 @@ if (
   throw new Error(
     "E2E does not run on this Mac: no Chromium here. Commit the spec and read the e2e jobs of the pull request CI " +
       "(the board does it for a delivery: github-ci:e2e), or run it on the Windows PC. " +
-      "A WebKit clip of a gesture is the exception: `--project=webkit`, which launches no Chromium.",
+      "A WebKit clip of a gesture is the exception: `E2E_VIDEO=1` with `--project=webkit`, screen unlocked.",
   );
 }
 
@@ -261,6 +264,11 @@ const VISUAL_PROJECTS = [
     use: { browserName: "chromium" as const, viewport: { width: 1280, height: 800 } },
   },
 ];
+
+// On a Mac outside CI, WebKit records only when asked and only while the screen
+// is unlocked (helpers/recording.ts). Decided here, by the main process: workers
+// find the answer in the environment. `--list` launches nothing.
+if (process.env.TOPICS_E2E_LIST_ONLY !== "1") settleRecording();
 
 export default defineConfig({
   globalSetup: "./tests/e2e/global-setup.ts",
@@ -399,11 +407,15 @@ export default defineConfig({
       ? {
           mode: "on",
           sources: false,
-          screenshots: TRACE_SCREENCAST,
+          // Trace screenshots are a screencast, like the video.
+          screenshots: TRACE_SCREENCAST && recordingAllowed(),
           snapshots: true,
           attachments: traceKeepsAttachments(process.versions.node),
         }
-      : "on-first-retry",
+      : recordingAllowed()
+        ? "on-first-retry"
+        : // A bare "on-first-retry" records screenshots too.
+          { mode: "on-first-retry", screenshots: false, snapshots: true },
     viewport: DESKTOP_VIEWPORT,
     launchOptions: SLOWMO ? { slowMo: 300 } : {},
     permissions: ["clipboard-read", "clipboard-write"],
@@ -695,6 +707,10 @@ export default defineConfig({
         // No hub, or the hub down, leaves no trace: the desktop shell and phone
         // Safari are WebKit, and it is the engine this Mac may film on.
         "**/hub-off.spec.ts",
+        // Unsaved text crosses windows through storage events: the engine of the desktop app has its own.
+        "**/unsaved-text.spec.ts",
+        "**/window-restart.spec.ts",
+        "**/window-elsewhere.spec.ts",
         // A project a sub-agent made stays in the column: the desktop shell is WebKit.
         "**/sidebar-subagent-project.spec.ts",
         // System > Memories: the page is filmed and shot on the engine the desktop app ships in.
@@ -962,9 +978,14 @@ export default defineConfig({
         // Several animations on one clock, a scroll indicator and a blur that comes and goes: each is drawn by
         // the engine, and the app's own is this one.
         "**/sidebar-one-motion.spec.ts",
+        // The caret, the focus and input methods of a new tab are WebKit's own.
+        "**/newtab-first-keys.spec.ts",
+        "**/newtab-send-fails.spec.ts",
         // WebKit kept the time off its title line where Chromium did not.
         "**/sidebar-row-trail.spec.ts",
         "**/pane-unsaved-work.spec.ts",
+        // The line of the work meter is parts placed by fractions of a pixel, twenty at a time: read on the engine that ships.
+        "**/sidebar-work-line.spec.ts",
       ],
       use: {
         browserName: "webkit",

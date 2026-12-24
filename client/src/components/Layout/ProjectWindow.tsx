@@ -3,8 +3,9 @@ import { pinKeyFromPaneId } from '../../state/pane/adapters/paneConfig';
 import type { TerminalAgentType } from '../../../../shared/terminal-session-types';
 import type { Topic, ChatMessage, WSMessage, UpdateTopicRequest, Pane, PaneType, CompactionMarker } from '../../types';
 import { LazyPane } from './LazyPane';
+import { ProjectToolPane } from './ProjectToolPane';
 import { lazyWarm } from '../../lib/lazyWarm';
-import { loadBoard, loadBrowser, loadChatPane, loadDashboard, loadFileExplorer, loadFilePane, loadGitChanges, loadProcessLog, loadProjectSidebar, loadTerminal } from '../../state/pane/panePreload';
+import { loadChatPane, loadProjectSidebar, loadTerminal } from '../../state/pane/panePreload';
 import { useTopics, useTopicsPending } from '../../contexts/TopicsContext';
 import { readProjectSidebarWidth } from '../Project/projectSidebarHeights';
 import { GroupLayout } from './GroupLayout';
@@ -32,19 +33,13 @@ import { draftWithMission, missionPrompt, type Mission } from '../../lib/mission
 import { pickMissionSession } from '../../lib/missionTarget';
 import { useConfirmTerminalStop } from '../../lib/subagentStopGuard';
 import { BrowserIsland } from '../Browser/BrowserIsland';
+import { BrowserPanel } from '../Browser/BrowserPanel';
 
 // The tiles are `lazyWarm`, not `lazy`: their chunks are asked for at boot from
 // the project's local tab record (`state/pane/panePreload`), and a warm chunk
 // renders in the same pass as the window, with no spinner. See `lib/lazyWarm`.
-const RemoteBrowserPanel = lazyWarm(loadBrowser, (m) => m.RemoteBrowserPanel);
 const SingleTerminalPane = lazyWarm(loadTerminal, (m) => m.SingleTerminalPane);
-const FileExplorer = lazyWarm(loadFileExplorer, (m) => m.FileExplorer);
-const FilePane = lazyWarm(loadFilePane, (m) => m.FilePane);
-const GitChanges = lazyWarm(loadGitChanges, (m) => m.GitChanges);
-const DashboardPane = lazyWarm(loadDashboard, (m) => m.DashboardPane);
-const KanbanBoardPane = lazyWarm(loadBoard, (m) => m.KanbanBoardPane);
 const TopicSettingsModal = lazy(() => import('../Modals/TopicSettingsModal').then(m => ({ default: m.TopicSettingsModal })));
-const ProcessLogPane = lazyWarm(loadProcessLog, (m) => m.ProcessLogPane);
 // THE COLUMN IS A CHUNK TOO, and it was not some rare corner: it was a STATIC
 // import, so it and `FileExplorer` sat in the eager entry - 52 kB parsed on
 // every boot with no project window open at all - and `loadFileExplorer` was a
@@ -566,7 +561,7 @@ export function ProjectWindowPane({
                 consumed. Gated on `isVisible` so an inactive browser pane
                 doesn't steal navigation from the focused one. */}
             <BrowserIsland on={browserIsland} besideColumn={!sidebarCollapsed}>
-            <RemoteBrowserPanel
+            <BrowserPanel
               // The contextId MUST be the one encoded in the pane id (term-<id>
               // for a terminal-opened pane, topic.id for a chat-opened one) so the
               // native CDP target registers under the SAME id the agent's
@@ -618,56 +613,18 @@ export function ProjectWindowPane({
           </LazyPane>
         );
       }
-      case 'file':
-        return pane.filePath ? (
-          <LazyPane kind="file">
-            <FilePane
-              filePath={pane.filePath}
-              projectPath={projectPath}
-              diff={pane.diff}
-              diffProjectPath={pane.diffProjectPath}
-              onPin={pane.preview ? () => pinPaneById(pane.id) : undefined}
-            />
-          </LazyPane>
-        ) : null;
-      case 'files':
-        return (
-          <LazyPane>
-            <FileExplorer projectPath={projectPath} />
-          </LazyPane>
-        );
-      case 'git':
-        return (
-          <LazyPane>
-            <GitChanges projectPath={projectPath} />
-          </LazyPane>
-        );
-      case 'dashboard':
-        return (
-          <LazyPane kind="dashboard">
-            <DashboardPane onMessage={onWSMessage} />
-          </LazyPane>
-        );
-      case 'kanban':
-        return (
-          <LazyPane kind="board">
-            <KanbanBoardPane
-              projectPath={projectPath}
-              onMessage={onWSMessage}
-              loadHistory={loadHistory}
-              onOpenTopic={chatSync.reopenTopic}
-              onStartMission={startMission}
-            />
-          </LazyPane>
-        );
-      case 'process-log':
-        return pane.processId ? (
-          <LazyPane>
-            <ProcessLogPane processId={pane.processId} scriptName={pane.title} onMessage={onWSMessage} />
-          </LazyPane>
-        ) : null;
       default:
-        return null;
+        return (
+          <ProjectToolPane
+            pane={pane}
+            projectPath={projectPath}
+            onWSMessage={onWSMessage}
+            loadHistory={loadHistory}
+            onOpenTopic={chatSync.reopenTopic}
+            onStartMission={startMission}
+            onPin={pane.preview ? () => pinPaneById(pane.id) : undefined}
+          />
+        );
     }
   }, [
     topics, focusedPanelId, projectPath, wrapperPaneId,
