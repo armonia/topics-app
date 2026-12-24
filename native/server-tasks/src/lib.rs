@@ -1,12 +1,17 @@
 //! Cards of the board, their states and rules (the "tasks" entry of
 //! `openspec/changes/server-on-rust/ownership.json`).
 //!
-//! Public surface: [`api`]. What this crate needs from other parts of the
-//! server: [`ports`].
+//! Public surface: [`api`], [`pure`], [`side`]. What this crate needs from
+//! other parts of the server: [`ports`].
 
 pub mod api;
+pub mod fake;
+#[doc(hidden)]
+pub mod parity;
 pub mod ports;
+pub mod pure;
 mod service;
+pub mod side;
 
 pub use api::*;
 pub use topics_server_core::rusqlite;
