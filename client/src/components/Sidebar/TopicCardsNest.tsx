@@ -97,6 +97,7 @@ function openCardWithChat(taskId: string, topicId: string): void {
  * board.
  */
 export function TopicCardRows({ cards, depth, topicId }: { cards: readonly BoardTask[]; depth: number; topicId: string }) {
+  const tr = useT();
   return (
     <>
       {cards.map((c) => {
@@ -121,8 +122,10 @@ export function TopicCardRows({ cards, depth, topicId }: { cards: readonly Board
                 {/* The line lies under the name without moving it: this row has one line of words, at work or not. */}
                 <span className="relative flex h-full min-w-0 flex-1 items-center">
                   <span className="truncate">{c.text}</span>
-                  {work && <WorkMeter size="column" work={work} className="absolute inset-x-0 bottom-1 md:bottom-0.5 coarse:bottom-1" />}
+                  {work && !work.held && <WorkMeter size="column" work={work} className="absolute inset-x-0 bottom-1 md:bottom-0.5 coarse:bottom-1" />}
                 </span>
+                {/* A card that waits says what for in place of the line, beside the name: this row has no second line of words. */}
+                {work?.held && <span data-testid="card-held" data-reason={work.held.reason} title={tr(`meter.why.${work.held.reason}`)} className="shrink-0 whitespace-nowrap text-mini text-app-text-secondary">{tr(`sidebar.cards.held.${work.held.reason}`)}</span>}
                 {work && <WorkedMinutes work={work} />}
               </span>
             </Button>

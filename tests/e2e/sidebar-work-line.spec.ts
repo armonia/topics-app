@@ -161,6 +161,14 @@ test.describe("the column with twenty pieces of work", () => {
     await expect(rows).toHaveCount(WORKS.filter((w) => !w.failed).length);
     await expect(rows.first().getByTestId("work-line")).toBeVisible();
     await expect(rows.first().getByTestId("row-work-time")).toHaveText("28 min");
+    // The two that wait say what for in words, in place of the line, and keep their time.
+    for (const [i, words] of [[4, "Ferma: domanda"], [14, "Ferma: carico"]] as const) {
+      const held = rows.filter({ hasText: WORKS[i].name });
+      await expect(held.getByTestId("card-held")).toHaveText(words);
+      await expect(held.getByTestId("work-line")).toHaveCount(0);
+      await expect(held.getByTestId("row-work-time")).toHaveText(`${WORKS[i].min} min`);
+    }
+    await expect(rows.getByTestId("card-held")).toHaveCount(2);
     const off = await rows.evaluateAll((els) => els.map((el) => {
       const row = el.getBoundingClientRect();
       const name = el.querySelector(".truncate")!.getBoundingClientRect();
@@ -180,9 +188,9 @@ test.describe("the column with twenty pieces of work", () => {
       await rows.first().scrollIntoViewIfNeeded();
       const seen = await rows.evaluateAll((els) => els.map((el) => {
         const box = (e: Element) => e.getBoundingClientRect();
-        const row = box(el); const name = box(el.querySelector(".truncate")!); const time = box(el.querySelector('[data-testid="row-work-time"]')!); const mark = el.querySelector('[data-part="mark"]');
+        const row = box(el); const name = box(el.querySelector(".truncate")!); const time = box(el.querySelector('[data-testid="row-work-time"]')!); const mark = el.querySelector('[data-part="mark"]'); const held = el.querySelector('[data-testid="card-held"]');
         // The name's letters end 7px under its middle, tails included: the marks start below them.
-        return { height: Math.round(row.height), nameOverTime: name.right > time.left + 0.5, lineOut: !!mark && (box(mark).bottom > row.bottom || box(mark).top < name.y + name.height / 2 + 7) };
+        return { height: Math.round(row.height), nameOverTime: name.right > (held ? box(held) : time).left + 0.5 || (!!held && box(held).right > time.left + 0.5), lineOut: !!mark && (box(mark).bottom > row.bottom || box(mark).top < name.y + name.height / 2 + 7) };
       }));
       expect(seen).toEqual(seen.map(() => ({ height: 44, nameOverTime: false, lineOut: false })));
       await sidebar.screenshot({ path: `${SHOTS}/column-cards-under-chat-375-touch.png` });

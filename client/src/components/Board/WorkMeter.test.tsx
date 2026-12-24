@@ -15,6 +15,7 @@ import { WorkMeter } from './WorkMeter';
 import type { BoardTask } from '../../lib/board';
 import { __resetBoardTasks, setBoardTasks } from '../../lib/boardTasksStore';
 import { TopicSubline } from '../Shared/SessionActivity';
+import { TopicCardRows } from '../Sidebar/TopicCardsNest';
 
 const MIN = 60_000;
 const plan = { firstMs: 40 * MIN, reviseAtMs: 30 * MIN, revisedMs: 65 * MIN };
@@ -126,6 +127,20 @@ describe('a row of the column', () => {
     }
     // Between two turns nothing says why: the line stays, with its hollow dot.
     expect(row({ estimate: plan })).toContain('data-state="still"');
+  });
+
+  test('a card nested under its chat says what it waits for in place of the line, and keeps its time', () => {
+    const nested = (card: Record<string, unknown>) => renderToStaticMarkup(
+      <TopicCardRows depth={1} topicId="chat" cards={[{ id: 'c1', text: 'a card', status: 'in_progress', dispatchState: 'working', agentMs: 28 * MIN, estimate: plan, ...card } as unknown as BoardTask]} />,
+    );
+    for (const [reason, words] of [['question', 'Ferma: domanda'], ['permission', 'Ferma: permesso'], ['load', 'Ferma: carico']]) {
+      const out = nested({ workHeld: { since: new Date().toISOString(), reason } });
+      expect(out).toContain(`>${words}</span>`);
+      expect(out).toContain('28 min');
+      expect(out).not.toContain('work-line');
+    }
+    expect(nested({})).toContain('work-line');
+    expect(nested({})).not.toContain('card-held');
   });
 
   test('a card handed over is over: its row has no line', () => {

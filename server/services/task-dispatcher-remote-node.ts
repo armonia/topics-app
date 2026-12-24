@@ -1905,9 +1905,9 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
         const known = svc.get(taskId)?.task;
         if (known?.workSince) svc.bookWork({ taskId, wentOn: true });
         else {
-          // First seen at work well after it left, and not from that machine's queue: this server was away while it began.
+          // First seen at work well after it left, and not queued or being prepared over there: this server was away while it began.
           const left = known?.inProgressAt ? Date.parse(known.inProgressAt) : NaN;
-          const underWay = known?.dispatchState !== "queued" && Date.now() - left > WORK_BOOK_EVERY_MS;
+          const underWay = known?.dispatchState !== "queued" && known?.dispatchState !== CHIP_STARTING && Date.now() - left > WORK_BOOK_EVERY_MS;
           const started = svc.startWork({ taskId, underWay });
           if (started) emit(started);
         }

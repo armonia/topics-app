@@ -60,15 +60,16 @@ describe("a card on another machine", () => {
     for (let i = 0; i < 5; i++) h.db.run("INSERT INTO tasks (id, project_id, text, status, created_at, updated_at, completed_at, agent_ms) SELECT ?, project_id, 'closed', 'done', created_at, updated_at, updated_at, ? FROM tasks WHERE id = ?", [`closed-${i}`, 10 * MIN, TASK]);
   };
 
-  it("leaves with an estimate, after a queue over there too, but not when it had begun unseen", async () => {
+  it("leaves with an estimate, after a queue or a preparation over there too, but not when it had begun unseen", async () => {
     for (const [first, seenAt, expected] of [
       [null, 0.5, 10 * MIN],
       ["queued", 9, 10 * MIN],
+      ["starting", 9, 10 * MIN],
       // This server was away for the first minutes of the run: what it counts is a part of it.
       [null, 9, null],
     ] as const) {
       at(0);
-      let answer: ReturnType<typeof report> | null = first ? report({ status: "todo", dispatchState: first }) : null;
+      let answer: ReturnType<typeof report> | null = first ? report({ status: first === "queued" ? "todo" : "in_progress", dispatchState: first }) : null;
       const h = harness({ readRun: async () => { if (!answer) throw new Error("away"); return answer; } });
       h.seed();
       history(h);
