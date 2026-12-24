@@ -2,12 +2,14 @@
  * The PWA signs reserved actions with the phone passkey (card b08e24b5).
  *
  * @covers PERSON-SIG-12
+ * @covers PERSON-GESTURE-01
  */
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { __resetPasskeyCacheForTests, fromBase64url, passkeyHeader, toBase64url, withPasskeyRetry } from './passkey';
+import { __resetPasskeyCacheForTests, fromBase64url, passkeyHeader, personCanAct, toBase64url } from './passkey';
+import { apiFetch } from './net';
 
 const g = globalThis as unknown as Record<string, unknown>;
-const saved = { navigator: g.navigator, location: g.location };
+const saved = { navigator: g.navigator, location: g.location, fetch: g.fetch };
 let getCalls: Array<{ publicKey: { challenge: ArrayBuffer } }> = [];
 
 beforeEach(() => {
@@ -33,6 +35,7 @@ beforeEach(() => {
 afterEach(() => {
   g.navigator = saved.navigator;
   g.location = saved.location;
+  g.fetch = saved.fetch;
 });
 
 const refusal = () => new Response(JSON.stringify({ code: 'person_only' }), { status: 403 });
@@ -46,7 +49,8 @@ function fakeSend(personOnly: boolean, passkeys: number) {
     if (path === '/api/person-passkey') return list(passkeys);
     return personOnly ? refusal() : new Response('{}', { status: 200 });
   };
-  return { send, calls };
+  g.fetch = send;
+  return { calls };
 }
 
 describe('passkey header', () => {
@@ -63,10 +67,10 @@ describe('passkey header', () => {
   });
 });
 
-describe('withPasskeyRetry', () => {
+describe('apiFetch on the phone', () => {
   test('retries once on person_only with the header', async () => {
-    const { send, calls } = fakeSend(true, 1);
-    const res = await withPasskeyRetry('/api/x', { method: 'POST', body: '{}' }, send);
+    const { calls } = fakeSend(true, 1);
+    const res = await apiFetch('/api/x', { personGesture: true, method: 'POST', body: '{}' });
     const writes = calls.filter((c) => c.path === '/api/x');
     expect(writes).toHaveLength(2);
     expect(new Headers(writes[1]!.init?.headers).get('X-Topics-Passkey')!.split('.')).toHaveLength(6);
@@ -74,20 +78,50 @@ describe('withPasskeyRetry', () => {
   });
 
   test('does not retry on other answers', async () => {
-    const { send, calls } = fakeSend(false, 1);
-    await withPasskeyRetry('/api/x', { method: 'POST' }, send);
+    const { calls } = fakeSend(false, 1);
+    await apiFetch('/api/x', { personGesture: true, method: 'POST' });
     expect(calls).toHaveLength(1);
     const other = async () => new Response(JSON.stringify({ code: 'nope' }), { status: 403 });
     let n = 0;
-    await withPasskeyRetry('/api/x', undefined, async (...a) => { n++; return other(); void a; });
+    g.fetch = async () => { n++; return other(); };
+    await apiFetch('/api/x', { personGesture: true });
     expect(n).toBe(1);
   });
 
+  test('a write the person did not ask for is refused in silence', async () => {
+    const { calls } = fakeSend(true, 1);
+    const res = await apiFetch('/api/x', { method: 'POST', body: '{}' });
+    expect(res.status).toBe(403);
+    expect(calls.map((c) => c.path)).toEqual(['/api/x']);
+    expect(getCalls).toHaveLength(0);
+  });
+
   test('no retry without registered passkeys', async () => {
-    const { send, calls } = fakeSend(true, 0);
-    const res = await withPasskeyRetry('/api/x', { method: 'POST' }, send);
+    const { calls } = fakeSend(true, 0);
+    const res = await apiFetch('/api/x', { personGesture: true, method: 'POST' });
     expect(calls.filter((c) => c.path === '/api/x')).toHaveLength(1);
     expect(res.status).toBe(403);
     expect(getCalls).toHaveLength(0);
+  });
+});
+
+describe('personCanAct', () => {
+  const server = (state: unknown, passkeys = 0) => async (path: string) =>
+    path === '/api/person-passkey' ? list(passkeys) : new Response(JSON.stringify(state), { status: 200 });
+
+  test('yes when the server would take the write as it is', async () => {
+    expect(await personCanAct(server({ enrolled: false, accepted: true }))).toBe(true);
+  });
+
+  test('yes with a passkey of this device, no without', async () => {
+    expect(await personCanAct(server({ enrolled: false, accepted: false }, 1))).toBe(true);
+    __resetPasskeyCacheForTests();
+    // The Mac's key signs nothing from a browser.
+    expect(await personCanAct(server({ enrolled: true, accepted: false }, 0))).toBe(false);
+  });
+
+  test('no when the server does not say it', async () => {
+    expect(await personCanAct(server({ enrolled: false }))).toBe(false);
+    expect(await personCanAct(async () => { throw new Error('down'); })).toBe(false);
   });
 });

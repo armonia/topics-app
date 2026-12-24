@@ -1,34 +1,11 @@
 //! Subscriptions exhausted -> the API key answers and exactly one "Ti aspetta" write goes out per 30-minute window.
 mod common;
-use common::{TmpDir, tmp_dir};
+use common::*;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::path::Path;
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-
-struct Proc(Child);
-impl Drop for Proc {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
-    }
-}
-
-fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0").and_then(|l| l.local_addr()).map(|a| a.port()).unwrap()
-}
-
-fn wait_up(port: u16) {
-    for _ in 0..100 {
-        if TcpStream::connect(("127.0.0.1", port)).is_ok() {
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    panic!("port {port} did not come up");
-}
 
 fn post_messages(port: u16) -> String {
     let body = r#"{"model":"m","messages":[{"role":"user","content":"x"}],"max_tokens":8}"#;
@@ -37,11 +14,6 @@ fn post_messages(port: u16) -> String {
     let mut out = String::new();
     s.read_to_string(&mut out).unwrap();
     out
-}
-
-fn write(p: &Path, v: &str) {
-    std::fs::create_dir_all(p.parent().unwrap()).unwrap();
-    std::fs::write(p, v).unwrap();
 }
 
 /// A stand-in for the hub: records every POST body it receives.
@@ -87,7 +59,7 @@ struct Rig {
 fn rig(name: &str, window_ms: Option<u64>) -> Rig {
     let tmp = tmp_dir(&format!("api-key-notice-{name}"));
     let fake = free_port();
-    let f = Proc(Command::new(env!("CARGO_BIN_EXE_fake-anthropic")).args(["--port", &fake.to_string()]).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap());
+    let f = Proc(spawn(Command::new(env!("CARGO_BIN_EXE_fake-anthropic")).args(["--port", &fake.to_string()]).stdout(Stdio::null()).stderr(Stdio::null())));
     wait_up(fake);
     let seen = Arc::new(Mutex::new(Vec::new()));
     let fail = Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -110,7 +82,7 @@ fn rig(name: &str, window_ms: Option<u64>) -> Rig {
     if let Some(w) = window_ms {
         cmd.env("HUB_SERVICE_NOTICE_WINDOW_MS", w.to_string());
     }
-    let s = Proc(cmd.spawn().unwrap());
+    let s = Proc(spawn(&mut cmd));
     wait_up(port);
     // The first request teaches the service that the account is limited; the key serves from then on.
     let _ = post_messages(port);

@@ -138,7 +138,7 @@ export function isControlTool(name: string): boolean {
  */
 export interface ControlDispatchDeps extends SessionControlDeps {
   resolveProjectRef: (ref: string, opts?: { trustRawPaths?: boolean }) => string | null;
-  bindTopicToProject: (topicId: string, targetDir: string, opts?: { focus?: boolean }) => boolean;
+  bindTopicToProject: (topicId: string, targetDir: string, opts?: { focus?: boolean; gesture?: boolean }) => boolean;
   workspaceDir: string;
   /** The project folders already known: `create_project` infers from them where
    *  to be born, instead of ending up in the workspace. Absent ⇒ the workspace. */
@@ -202,7 +202,7 @@ export async function dispatchControlToolCall(
       // prompt injection) can't nest the session under /etc or ~/.ssh.
       const dir = deps.resolveProjectRef(ref, { trustRawPaths: false });
       if (!dir) throw new ControlToolError("project not found (must be a project Topics already knows)", "not_found");
-      deps.bindTopicToProject(topic.id, dir, { focus: true });
+      deps.bindTopicToProject(topic.id, dir, { focus: true, gesture: true });
       return `opened project at ${dir}`;
     }
     case "create_project": {
@@ -219,7 +219,7 @@ export async function dispatchControlToolCall(
       if (exists) {
         throw new ControlToolError(`project "${safeName}" already exists (use open_project to open it)`, "project_exists");
       }
-      deps.bindTopicToProject(topic.id, targetDir, { focus: true });
+      deps.bindTopicToProject(topic.id, targetDir, { focus: true, gesture: true });
       try { deps.onProjectCreated?.(topic, targetDir); } catch { /* best effort: the project exists either way */ }
       return `created + opened project at ${targetDir}`;
     }

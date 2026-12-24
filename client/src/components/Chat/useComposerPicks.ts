@@ -19,6 +19,7 @@ import {
   seedProviderOverride,
 } from '../../lib/composerMemory';
 import type { useToast } from '../Shared/Toast';
+import { startingAutonomy, useFreeAutonomyGate } from './freeAutonomy';
 
 interface ComposerPicksParams {
   topic: Topic;
@@ -133,8 +134,12 @@ export function useComposerPicks({ topic, onUpdateTopic, toast }: ComposerPicksP
   // Measured in the prod log: `PATCH /api/topics/draft:a7bfeee2-…`.
   const [autonomy, setAutonomy] = useState<import('../../types').AutonomyLevel | null>(() => {
     const seeded = seedAutonomy({ topicId: topic.id, topicAutonomy: topic.autonomyLevel, store: safeStore() });
-    return seeded === 'ask' || seeded === 'auto-apply' || seeded === 'yolo' ? seeded : null;
+    return startingAutonomy(topic.id, seeded, safeStore());
   });
+  const freeAllowedRef = useRef(useFreeAutonomyGate(toast));
+  // The level the server holds, for the promotion below: read there, never a reason to run it again.
+  const savedAutonomyRef = useRef(topic.autonomyLevel);
+  useEffect(() => { savedAutonomyRef.current = topic.autonomyLevel; }, [topic.autonomyLevel]);
   const autonomyRef = useRef(autonomy);
   useEffect(() => { autonomyRef.current = autonomy; }, [autonomy]);
   // A real topic can change autonomy from ANOTHER window (`topic:updated`
@@ -205,7 +210,17 @@ export function useComposerPicks({ topic, onUpdateTopic, toast }: ComposerPicksP
       // started on the default, so the selector promised something the
       // first turn did not honour.
       if (autonomyRef.current) {
-        void onUpdateTopic(topic.id, { autonomyLevel: autonomyRef.current });
+        if (autonomyRef.current === 'yolo') {
+          // «Free» chosen on this draft: the person's choice, sent only if the server would take it. Else the
+          // chat shows the level it really has.
+          const id = topic.id;
+          void freeAllowedRef.current()
+            .then((ok) => (ok ? topicsApi.update(id, { autonomyLevel: 'yolo' }, { personGesture: true }) : null))
+            .catch(() => null)
+            .then((saved) => { if (!saved && prevTopicIdRef.current === id) setAutonomy(savedAutonomyRef.current ?? null); });
+        } else {
+          void onUpdateTopic(topic.id, { autonomyLevel: autonomyRef.current });
+        }
         try {
           localStorage.setItem(autonomyKey(topic.id), autonomyRef.current);
           localStorage.removeItem(autonomyKey(prevId));
@@ -349,6 +364,7 @@ export function useComposerPicks({ topic, onUpdateTopic, toast }: ComposerPicksP
    *  respawn of the CLI session (`--permission-mode` is a spawn flag), so the
    *  choice applies from the next turn; the server takes care of that. */
   const handleAutonomyChange = useCallback(async (level: import('../../types').AutonomyLevel) => {
+    if (level === 'yolo' && isDraftTopic && !(await freeAllowedRef.current())) return;
     setAutonomy(level);
     // Remembered as the last choice of ANY chat, same scheme as
     // provider/model and effort, so a new chat inherits it instead of always
@@ -362,7 +378,7 @@ export function useComposerPicks({ topic, onUpdateTopic, toast }: ComposerPicksP
       return;
     }
     try {
-      await topicsApi.update(topic.id, { autonomyLevel: level });
+      await topicsApi.update(topic.id, { autonomyLevel: level }, { personGesture: true });
     } catch {
       // The local value goes back: leaving it ahead would show a level the
       // next turn will not use.
