@@ -60,10 +60,9 @@ const HOST = "127.0.0.1";
  * (so the tab label has something to shorten), a declared favicon (the icon
  * slot has a real image to swap out), and two console errors (the red cue).
  *
- * IT DECLARES A `<title>` AND THE TAB STILL WRITES THE ADDRESS, which is not a
- * contradiction: nobody reads that title. Measured on 2026-09-14, a pane opened
- * here on this loopback address never navigates by itself and sits on the
- * new-tab page, so the label is the address the store holds. And this site is
+ * IT DECLARES NO `<title>`, so the tab writes the address. It used to declare
+ * one and count on nobody reading it, which was a race: the server loads the
+ * page too, and a pane that is up early enough hears the title from it. This site is
  * NOT framable as far as the server knows: its probe refuses every loopback
  * address (`isSafePublicUrl`), so a scene that needs the page in a real
  * `<iframe>` has to fake that one answer and confirm the address itself (see
@@ -71,7 +70,7 @@ const HOST = "127.0.0.1";
  * BROWSER-TAB-LABEL-01, on a pane whose title is known.
  */
 function pagina(): string {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Rapporto</title>
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%233fb984'/%3E%3Ctext x='16' y='23' font-size='20' font-family='sans-serif' text-anchor='middle' fill='%23fff'%3ER%3C/text%3E%3C/svg%3E">
 <style>
  html,body{height:100%;margin:0}
