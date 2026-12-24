@@ -40,7 +40,7 @@ fn row_object(row: &Row<'_>, names: &[String]) -> rusqlite::Result<Map<String, V
 
 fn rows(db: &Connection, sql: &str, args: &[&dyn ToSql]) -> rusqlite::Result<Vec<Map<String, Value>>> {
     let mut statement = db.prepare_cached(sql)?;
-    let names: Vec<String> = statement.column_names().iter().map(|n| n.to_string()).collect();
+    let names: Vec<String> = statement.column_names().map(str::to_string).collect();
     let found = statement.query_map(args, |row| row_object(row, &names))?.collect();
     found
 }

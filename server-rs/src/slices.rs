@@ -146,8 +146,12 @@ pub fn router(app: Arc<App>) -> Router {
                 routes = routes.merge(hub::router(&app).with_state(app.clone()));
                 continue;
             }
-            let router = slice.router().with_state(enabled.ctx.clone());
-            routes = routes.merge(router.route_layer(axum::middleware::from_fn_with_state(app.clone(), guard)));
+            let router = slice.router();
+            // A slice nobody wired has no route here (`tasks-api` behind Bun): a layer on it is a panic.
+            if router.has_routes() {
+                let router = router.with_state(enabled.ctx.clone());
+                routes = routes.merge(router.route_layer(axum::middleware::from_fn_with_state(app.clone(), guard)));
+            }
         }
     }
     // The slices written before the shared base bring their own guard and take the app itself.

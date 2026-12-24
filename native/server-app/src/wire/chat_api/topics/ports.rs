@@ -70,7 +70,7 @@ fn changes(host: &Host) -> Changes {
 fn camel_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
     use rusqlite::types::ValueRef;
     let mut out = Map::new();
-    for (i, name) in r.as_ref().column_names().iter().enumerate() {
+    for (i, name) in r.as_ref().column_names().enumerate() {
         let mut key = String::new();
         let mut up = false;
         for c in name.chars() {

@@ -25,10 +25,10 @@ pub(super) fn call(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {
         "dispatch_default_fields" => default_fields(env),
         "has_dispatch_default_patch" => Ok(json!(capacity::has_dispatch_default_patch(arg(args, 0)))),
         "apply_dispatch_default_patch" => apply_defaults(env, arg(args, 0)),
-        // The holds of the providers and the plan reading live nowhere in this server yet.
+        // The holds of the providers, and the plan reading their memo keeps.
         "dispatch_brakes" => dispatch_brakes(env),
         "lift_claude_early_stop" => lift_claude_early_stop(env),
-        "claude_five_hour_utilization" => missing("server-providers::provider_hold::plan_usage"),
+        "claude_five_hour_utilization" => claude_five_hour_utilization(env),
         "dispatch_capacity" => dispatch_capacity(env, arg(args, 0), arg(args, 1)),
         _ => return None,
     })
@@ -171,6 +171,12 @@ fn dispatch_brakes(env: &Env) -> Answer {
 fn lift_claude_early_stop(env: &Env) -> Answer {
     let holds = holds(env)?;
     Ok(json!(holds.lift_claude_early_stop(holds.now())))
+}
+
+/// `planUsage()?.fiveHour?.utilization ?? null`.
+fn claude_five_hour_utilization(env: &Env) -> Answer {
+    let holds = holds(env)?;
+    Ok(json!(holds.plan_usage(holds.now()).and_then(|u| u.five_hour).map(|w| w.utilization)))
 }
 
 fn defaults_store(env: &Env) -> Result<std::sync::Arc<BoardDispatchDefaults>, PortError> {
