@@ -3,12 +3,9 @@
 //! Registered here, for neighbours to `find` (never to `put` again):
 //! - [`ShutdownHooks`]: what runs before the database closes;
 //! - `services::lifecycle_hooks::LifecycleHooks`: the user's `hooks.json`, one reader and one warning set;
-//! - `Mutex<ProfileStatsCache>`: the cached profile figures;
-//! - `provider_hold::ProviderHolds`: the one memo of the plan limit, mirrored in
-//!   the state folder. Bun also nudges its resume sweep when a hold lifts, and
-//!   re-reads the usage endpoint every 90 seconds while one is in force: neither
-//!   is wired here (no public door in `wire/chat`, and nobody runs
-//!   `releaseHoldIfFreed` on a timer), so a hold ends at its own time.
+//! - `Mutex<ProfileStatsCache>`: the cached profile figures.
+//!
+//! `provider_hold::ProviderHolds` has one owner, `providers/holds.rs`.
 //!
 //! `server-shared` has one route here, `GET /api/open`.
 //!
@@ -25,7 +22,7 @@
 //! `NoticeContext`, `ChatTools`, `SubagentWaitEvents`, `TerminalRoster`,
 //! `WorktreeBranches`, `BoardQuestions`).
 
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::{json, Map, Value};
@@ -44,21 +41,15 @@ use topics_server_claude_code::api::SessionTracker;
 use topics_server_claude_code::session::tracker::Tracker;
 use topics_server_core::rusqlite::{self, params, types::ValueRef, Connection};
 use topics_server_core::{dirs, js};
-use topics_server_machine::time::device_zone;
-use topics_server_metering::money::history::{usage_history_file, ReadingsCache};
-use topics_server_native_agent::access::base_url;
-use topics_server_native_agent::access::Env as EngineEnv;
 use topics_server_db::Database;
 use topics_server_fleet::api::processes::SpawnOptions;
 use topics_server_shared::ports::{self, BoundedResult, ProcessTree, TaskIdRef};
 use topics_server_shared::server::ask_user_bridge::AskUserBridge;
-use topics_server_shared::server::provider_hold::{ProviderHoldDeps, ProviderHolds};
 use topics_server_shared::server::shutdown_hooks::ShutdownHooks;
 use topics_server_shared::server::slash_command_source::EngineCommand;
 use topics_server_shared::services::lifecycle_hooks::{default_lifecycle_hooks};
 use topics_server_shared::services::profile_stats::ProfileStatsCache;
 use topics_server_shared::services::retirement::{self, ReconcileDeps};
-use topics_server_system_around::integrations::provider_hold::provider_hold_frame;
 
 use topics_server_terminals::api::TerminalsHandle;
 
@@ -367,69 +358,7 @@ impl ArchiveHost for Archive<'_> {
     }
 }
 
-/// The last quota sample of the account, as the metering wiring caches it. The
-/// label of the running account is not published by any sampler, which is what
-/// Bun answers before its first round: the fullest window.
-struct Quota(Weak<App>);
-
-impl ports::QuotaReadings for Quota {
-    fn current_five_hour(&self, now_ms: f64, rotating: bool) -> Option<ports::FiveHourReading> {
-        let app = self.0.upgrade()?;
-        let cache = app.services.find::<ReadingsCache>()?;
-        let file = usage_history_file(std::env::var("TOPICS_USAGE_HISTORY_DIR").ok().as_deref(), &app.ctx.home);
-        let five = cache.current_five_hour(now_ms, &file, None, rotating)?;
-        Some(ports::FiveHourReading { utilization: five.utilization, resets_at_ms: Some(five.resets_at_ms), observed_at_ms: five.observed_at_ms })
-    }
-}
-
-struct BaseUrl;
-
-impl ports::AnthropicBaseUrl for BaseUrl {
-    fn anthropic_base_url(&self) -> String {
-        base_url::base_url(&EngineEnv::process())
-    }
-}
-
-fn holds(app: &Arc<App>) -> ProviderHolds {
-    let db = app.ctx.db.clone();
-    let zone = move || {
-        let env = topics_server_machine::Env::from_process();
-        let zone = db
-            .read_blocking(|db| Ok(device_zone(Some(db), &env)))
-            .unwrap_or_else(|_| device_zone(None, &env));
-        zone.iana_name().unwrap_or("UTC").to_string()
-    };
-    let deps = ProviderHoldDeps { zone: Arc::new(zone), quota: Arc::new(Quota(Arc::downgrade(app))), base_url: Arc::new(BaseUrl) };
-    ProviderHolds::new(Arc::new(ports::SystemClock), deps)
-}
-
-/// Every change of the hold and every usage reading goes to the windows
-/// (`boot/reattach.ts`), and what a previous process left in force is adopted.
-fn start_holds(app: &Arc<App>) {
-    let Some(holds) = app.services.find::<ProviderHolds>() else { return };
-    // A listener may be told from a thread that is not of the runtime.
-    let runtime = tokio::runtime::Handle::current();
-    let (events, spawned) = (app.ctx.events.clone(), runtime.clone());
-    holds.on_provider_hold(move |hold| {
-        let _guard = spawned.enter();
-        let hold = hold.and_then(|h| serde_json::to_value(h).ok());
-        events.publish(provider_hold_frame(hold.as_ref()));
-    });
-    let events = app.ctx.events.clone();
-    holds.on_plan_usage(move |usage| {
-        let _guard = runtime.enter();
-        events.publish(match usage {
-            Some(u) => json!({ "type": "provider:usage", "fiveHour": u.five_hour, "sevenDay": u.seven_day, "observedAtMs": u.observed_at_ms }),
-            None => json!({ "type": "provider:usage", "fiveHour": null, "sevenDay": null, "observedAtMs": js::now_ms() }),
-        });
-    });
-    if let Some(restored) = holds.configure_provider_hold_store(&dirs::state_dir(&app.root).join("provider-hold.json"), holds.now()) {
-        println!("[provider-hold] restored from disk: {}", restored.reason);
-    }
-}
-
 pub fn install(app: &Arc<App>) {
-    app.services.put(Arc::new(holds(app)));
     app.services.put(Arc::new(ShutdownHooks::default()));
     let home = dirs::topics_home().to_string_lossy().into_owned();
     app.services.put(Arc::new(default_lifecycle_hooks(move || home.clone(), Arc::new(SharedPorts))));
@@ -440,7 +369,6 @@ pub fn install(app: &Arc<App>) {
 /// The reconciliations of Bun's boot that only touch the database, run before
 /// the first request is taken (`boot/heartbeat.ts`, `boot/terminals-ws.ts`).
 pub fn start(app: &Arc<App>) {
-    start_holds(app);
     let Some(handle) = app.services.find::<Mutex<Option<Database>>>() else { return };
     let handle = handle.lock().unwrap_or_else(|p| p.into_inner());
     let Some(db) = handle.as_ref().map(Database::connection) else { return };
