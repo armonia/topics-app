@@ -1,0 +1,34 @@
+[package]
+name = "topics-server-relay"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT"
+
+# The remote access relay client and the phone test tool of the Topics server
+# (Rust port), as a library: whatever the Bun server imported from elsewhere
+# (settings, database, clock) is a parameter or a trait here.
+
+[dependencies]
+base64 = "0.22"
+bytes = "1"
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "gzip", "brotli", "zstd", "deflate", "stream"] }
+ring = "0.17"
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "net", "io-util", "io-std", "fs", "process", "time", "sync"] }
+tokio-tungstenite = { version = "0.28", default-features = false, features = ["connect", "handshake", "rustls-tls-webpki-roots"] }
+url = "2"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["test-util"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true
+panic = "unwind"
