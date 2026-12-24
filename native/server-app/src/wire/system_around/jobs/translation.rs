@@ -8,7 +8,7 @@ use axum::body::Bytes;
 use axum::response::Response;
 use axum::routing::post;
 use axum::{Extension, Router};
-use serde_json::Value;
+use serde_json::{json, Value};
 use topics_server_core::rusqlite::{self, Connection, OptionalExtension};
 use topics_server_core::{js, settings, Ctx, Db, Reply};
 use topics_server_system_around::integrations::jsx;
@@ -94,7 +94,8 @@ impl TranslationStore for Cache {
 async fn translate(ctx: Ctx, Extension(translation): Extension<Arc<Translation>>, body: Bytes) -> Response {
     let body: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
     let text = body["text"].as_str().filter(|t| !t.is_empty() && jsx::len16(t) <= MAX_TEXT_UNITS).map(str::to_string);
-    let Some(text) = text else { return Reply::error(400, "text must be a non-empty string of at most 100000 characters") };
+    // `ctx.json`, not `errorResponse`: the refusal carries `no-store`.
+    let Some(text) = text else { return Reply::json_status(400, json!({ "error": "text must be a non-empty string of at most 100000 characters" })) };
     let runtime = tokio::runtime::Handle::current();
     let db = ctx.db.clone();
     let done = tokio::task::spawn_blocking(move || {
