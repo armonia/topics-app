@@ -121,7 +121,7 @@ describe('what is gathered and what never is', () => {
     const fits = machine([chat('a', 9)]);
     fits.memMB = 30;
     expect(memoryPastTotal(fits)).toBeNull();
-    const past = { ...fits, memMB: 25 };
+    const past = { ...fits, memMB: 15 };
     expect(memoryPastTotal(past)).toBe(5);
     const s = read(emptyTree(), past);
     expect(memoryPastTotal(s.root)).toBe(5);

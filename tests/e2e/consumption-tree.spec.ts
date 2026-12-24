@@ -119,6 +119,11 @@ test("Stop asks first, names the card, and a refusal is said", async ({ page }) 
   await page.getByTestId("session-stop-confirm-cancel").click();
   await expect(page.getByTestId("session-stop-confirm")).toHaveCount(0);
   expect(stops).toEqual([]);
+  // The focus goes back to the row it was asked on, and with the pointer away the row shows its state again.
+  await expect(row(page, "asks")).toBeFocused();
+  await page.mouse.move(5, 5);
+  await expect(row(page, "asks").getByTestId("consumption-state")).toHaveCSS("opacity", "1");
+  await expect(row(page, "asks").getByTestId("session-stop")).toBeHidden();
   await row(page, "asks").hover();
   await row(page, "asks").getByTestId("session-stop").click();
   await page.getByTestId("session-stop-confirm-yes").click();
@@ -142,9 +147,9 @@ test("a hint is there only for a name that is cut", async ({ page }) => {
 
 test("memory that goes past the total is said, and what nobody claims stays blank", async ({ page }) => {
   const root = machine(12, 6, 3);
-  root.memMB = 300;
+  root.memMB = 200;
   await open(page, { root, reads: 0 });
-  await expect(page.getByTestId("consumption-memory-over")).toContainText("Memoria: le righe superano il totale di 60 MB");
+  await expect(page.getByTestId("consumption-memory-over")).toContainText("Memoria: le righe superano il totale di 40 MB");
   await expect(row(page, "unattributed").getByTestId("consumption-memory")).toHaveText("");
 });
 

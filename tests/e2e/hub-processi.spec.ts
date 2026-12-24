@@ -124,6 +124,8 @@ test.describe("processes: sessions at the centre", () => {
     await page.getByTestId("session-stop-confirm-cancel").click();
     await expect(page.getByTestId("session-stop-confirm")).toHaveCount(0);
     expect(stops).toEqual([]);
+    // «Cancel» took the pointer off the row, and the command is there only on it.
+    await row.hover();
     await row.getByTestId("session-stop").click();
     await page.getByTestId("session-stop-confirm-yes").click();
     await expect.poll(() => stops.length).toBe(1);
