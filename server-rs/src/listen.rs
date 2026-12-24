@@ -9,6 +9,7 @@ use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::Router;
 use hyper::body::Incoming;
+use hyper::header::{HeaderValue, COOKIE};
 use hyper::service::service_fn;
 use hyper::Request;
 use hyper_util::rt::{TokioIo, TokioTimer};
@@ -163,12 +164,26 @@ async fn accept(door: Door, router: Router) {
     }
 }
 
+/// Bun reads a repeated `Cookie` header joined with `; `. Here it is joined at
+/// the door, so that no route reads the first one alone.
+fn one_cookie_header(headers: &mut hyper::HeaderMap) {
+    if headers.get_all(COOKIE).iter().nth(1).is_none() {
+        return;
+    }
+    let joined = headers.get_all(COOKIE).iter().map(HeaderValue::as_bytes).collect::<Vec<_>>().join(&b"; "[..]);
+    // Parts that were header values make a header value.
+    if let Ok(joined) = HeaderValue::from_bytes(&joined) {
+        headers.insert(COOKIE, joined);
+    }
+}
+
 async fn connection<S>(stream: S, caller: Caller, router: Router)
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
     let service = service_fn(move |req: Request<Incoming>| {
         let mut req = req.map(Body::new);
+        one_cookie_header(req.headers_mut());
         req.extensions_mut().insert(ConnectInfo(caller));
         router.clone().oneshot(req)
     });
@@ -179,4 +194,18 @@ where
         .serve_connection(TokioIo::new(stream), service)
         .with_upgrades()
         .await;
+}
+
+#[cfg(test)]
+mod cookie_tests {
+    use super::*;
+
+    #[test]
+    fn a_repeated_cookie_header_is_read_whole() {
+        let mut headers = hyper::HeaderMap::new();
+        headers.append(COOKIE, HeaderValue::from_static("a=1"));
+        headers.append(COOKIE, HeaderValue::from_static("topics_device=t"));
+        one_cookie_header(&mut headers);
+        assert_eq!(headers.get_all(COOKIE).iter().collect::<Vec<_>>(), ["a=1; topics_device=t"]);
+    }
 }

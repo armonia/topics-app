@@ -20,12 +20,14 @@ name = "driver"
 required-features = ["driver"]
 
 [dependencies]
+# For the one decision on how JSON numbers are read (`float_roundtrip`).
+topics-server-core = { path = "../server-core" }
 bytes = "1"
 futures-core = "0.3"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "gzip", "brotli", "deflate", "zstd"] }
 rusqlite = { version = "0.37", features = ["bundled"], optional = true }
 ryu-js = "1"
-serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+serde_json = { version = "1", features = ["preserve_order"] }
 tokio = { version = "1", features = ["time"] }
 
 [dev-dependencies]
