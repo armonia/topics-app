@@ -8,7 +8,6 @@ import { useGoToSpace } from '../components/Sidebar/useSpaceCards';
 import { spaceWindowId } from '../lib/windowRole';
 import { isSpaceClaimedLocally } from '../lib/popOutSpace';
 import { isWindowSpace } from '../lib/windowTabs';
-import { isTauri } from '../lib/shell/index';
 import { isStrayProjectPane } from '../lib/projectPanes';
 import { groupChromeActive, isDetachedWindow, firstOtherLiveSpace, tabsPerSpace } from '../components/Layout/spaceHelpers';
 
@@ -64,9 +63,8 @@ export function useSpaceGroups(openPanels: string[], activeSpaceId: string) {
   const goToSpace = useGoToSpace();
   // Does the active group live in ANOTHER window? Then it is not drawn here: two
   // windows on the same grid are two copies of the same live terminals.
-  // Only where that window can be: the web and a phone have none to leave the group
-  // to, and a group taken here stays here.
-  const activeSpaceWindow = isTauri && !isSpaceClaimedLocally(activeSpaceId) ? spaceWindows.get(activeSpaceId) : undefined;
+  // A group taken here, with a click on one of its tabs, stays here.
+  const activeSpaceWindow = isSpaceClaimedLocally(activeSpaceId) ? undefined : spaceWindows.get(activeSpaceId);
   // ── The group lives over there: we do NOT show a sign, we move ────────────
   // The right thing to do when this window finds itself on a group that already
   // has a home is to put this one on another group (a FREE one, sending itself to another

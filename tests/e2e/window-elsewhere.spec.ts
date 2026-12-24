@@ -145,9 +145,8 @@ test("the title and the subtask half written in a card are there in the next win
     const first = await context.newPage();
     await open(first);
     const add = (page: Page) => card(page).getByPlaceholder(/sottotask|sotto-attività|subtask/i);
-    await card(first).getByTestId("task-details-toggle").click();
-    await expect(card(first).getByTestId("task-section-subtasks")).toBeVisible();
-    if (!(await add(first).isVisible())) await card(first).getByTestId("task-section-subtasks").click();
+    await card(first).getByTestId("task-options-menu").click();
+    await first.getByRole("menuitem", { name: /sottotask/i }).click();
     await add(first).fill("Foto nuove");
     await card(first).getByTitle("Clicca per modificare il titolo").first().click();
     const title = (page: Page) => card(page).getByTestId("task-brief-header").locator("textarea");
