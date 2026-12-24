@@ -5,7 +5,8 @@
 use crate::guards::Scope;
 use crate::js_path::{basename, from_bash, realpath};
 use crate::rm_floor::prove_ssh_rm;
-use crate::rm_guard::{glob_allowed, glob_target, initial_state, literal_word, mentions_rm, parts_of, plain_parameter, target_allowed, word_values, St};
+use crate::rm_guard::{initial_state, literal_word, mentions_rm, parts_of, plain_parameter, word_values, St};
+use crate::rm_target::{glob_allowed, glob_target, target_allowed};
 use crate::shell_lexer::{Part, Word};
 use crate::shell_parser::{parse, Command, Node};
 
@@ -58,7 +59,7 @@ fn prove_rm(args: &[Word], st: &St) -> bool {
         let Some(values) = word_values(w, st, true) else {
             let glob = if over || !w.value.starts_with('-') { glob_target(w) } else { None };
             match glob {
-                Some(g) if glob_allowed(&g, st.cwd.as_deref(), st.scope) => {
+                Some(g) if glob_allowed(&g, st.cwd.as_deref(), st.scope, &[]) => {
                     targets += 1;
                     continue;
                 }
@@ -79,7 +80,7 @@ fn prove_rm(args: &[Word], st: &St) -> bool {
         if !over && values.iter().any(|v| v.starts_with('-')) {
             return false;
         }
-        if !values.iter().all(|v| !v.is_empty() && target_allowed(v, st.cwd.as_deref(), st.scope)) {
+        if !values.iter().all(|v| !v.is_empty() && target_allowed(v, st.cwd.as_deref(), st.scope, &[])) {
             return false;
         }
         targets += values.len();
