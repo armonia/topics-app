@@ -75,10 +75,15 @@ The client SHALL show nothing of the hub where the hub is absent or down: no sta
 - **WHEN** the hub stops answering, and starts again later
 - **THEN** no request SHALL go to `/api/hub/` while the hub is known to be down, not even on «Riprova», which asks Topics alone, and the rows SHALL come back without a reload
 
-#### Scenario: Icons and usage across a hub that comes back
+#### Scenario: Icons across a hub that comes back
 - **GIVEN** a window whose rows name projects with an icon of the hub, and the hub known to be down
 - **WHEN** the hub answers again
-- **THEN** no icon and no usage read SHALL have been asked while it was down, and the icons SHALL appear without a reload
+- **THEN** no icon SHALL have been asked while it was down, and the icons SHALL appear without a reload
+
+#### Scenario: Usage with the hub down and the accounts' proxy alive
+- **GIVEN** «Consumi» open, the hub known to be down and the accounts' proxy answering
+- **WHEN** the person changes the window or exports the CSV
+- **THEN** the figures of the new window and the CSV SHALL be read from the proxy
 
 #### Scenario: No hub
 - **GIVEN** nobody answers on the hub's address

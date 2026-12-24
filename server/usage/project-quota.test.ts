@@ -435,7 +435,9 @@ describe("GET /api/usage/quota-rate", () => {
   test("a rise older than 7 days gives no rate, and does not count in a newer one", async () => {
     const old: Array<[number, number]> = [[NOW - 9 * DAY, 10], [NOW - 8 * DAY, 60]];
     expect(await rateFrom(await sampled(old))).toEqual({ pointsPerUsd: null });
-    const { pointsPerUsd } = await rateFrom(await sampled([...old, [T0, 62]])) as { pointsPerUsd: number };
+    // Eight days unread, then a rise: whose hour it was, nobody knows.
+    expect(await rateFrom(await sampled([...old, [T0, 62]]))).toEqual({ pointsPerUsd: null });
+    const { pointsPerUsd } = await rateFrom(await sampled([...old, [HOUR_START - 60_000, 60], [T0, 62]])) as { pointsPerUsd: number };
     expect(pointsPerUsd * TOKENS.usd).toBeCloseTo(2, 10);
   });
 });

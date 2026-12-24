@@ -9,7 +9,7 @@
 import { useState } from 'react';
 import { Bot, ChevronDown, ChevronRight, Download, FolderGit2, Hash, LogIn, LogOut, ScanSearch } from 'lucide-react';
 import { useLocale } from '../../hooks/useT';
-import { hubFetch } from '../../state/hubLive';
+import { apiFetch } from '../../lib/shell/net';
 import { Select } from '../Shared/Select';
 import { sharePct, type HubUsage, type HubUsageDays, type HubUsageFilter, type MuseFolder, type ProxyAttribution } from '../../lib/hubUsage';
 import { usageFilterQuery } from '../../../../shared/hub-usage';
@@ -41,7 +41,7 @@ export function UsageFilters({ usage, filter, days, onChange, tr }: { usage: Hub
     setBusy(true);
     setNote(null);
     try {
-      const r = await hubFetch(`/api/hub-usage.csv?days=${days}${usageFilterQuery(filter)}`);
+      const r = await apiFetch(`/api/hub-usage.csv?days=${days}${usageFilterQuery(filter)}`);
       const text = r.ok ? await r.text() : '';
       if (!r.ok) { setNote(tr('hubUsage.csv.failed')); return; }
       if (text.split('\n').length < 2) { setNote(tr('hubUsage.csv.empty')); return; }
