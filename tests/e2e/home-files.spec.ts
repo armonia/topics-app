@@ -12,7 +12,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { hermetic } from "./fixtures/hermetic";
-import { appOnThisComputer, clearHome, openPage, seedHome } from "./helpers/home-files";
+import { appOnThisComputer, clearHome, forgetKey, openPage, seedHome, seedInterruptedSave } from "./helpers/home-files";
 import { E2E_BASE } from "./helpers/test-server";
 
 hermetic(test);
@@ -35,6 +35,7 @@ async function openOn(page: Page, folder: string): Promise<void> {
 }
 
 test.beforeEach(() => { seedHome(); });
+test.afterEach(() => { forgetKey(); });
 test.afterAll(() => { clearHome(); });
 
 test("from a browser the page says where these files open, and asks the server nothing", async ({ page }) => {
@@ -146,6 +147,38 @@ test.describe("in the app on this computer", () => {
     await page.keyboard.press("ControlOrMeta+s");
     await expect(page.getByTestId("home-file-conflict")).toBeVisible();
     expect(readFileSync(path, "utf8")).toBe("written by another program\n");
+  });
+
+  test("a save was interrupted and the file is not surely ours: one line leads to the two texts, and the file waits for the person", async ({ page, request }) => {
+    const path = join(seedHome(), "Documents", "Letter to the gallery.txt");
+    writeFileSync(path, "");
+    seedInterruptedSave(path, "Dear all,\nthe bowls are drying.\n", "Dear all,\nthe bowls are ready.\n");
+    await appOnThisComputer(page, request, E2E_BASE);
+    await openOn(page, join(path, ".."));
+    await row(page, "Letter to the gallery.txt").dblclick();
+    const notice = page.getByTestId("home-file-unfinished");
+    await expect(notice).toBeVisible();
+    await page.screenshot({ path: "test-results/visual-proof/home-files-unfinished-notice.png" });
+    await notice.getByRole("button").click();
+    const compare = page.getByTestId("home-file-compare");
+    await expect(compare).toContainText("the bowls are ready.");
+    await page.screenshot({ path: "test-results/visual-proof/home-files-unfinished-compare.png" });
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.screenshot({ path: "test-results/visual-proof/home-files-unfinished-compare-375.png" });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await notice.getByRole("button", { name: /text before|testo di prima/i }).click();
+    await expect(compare).toContainText("the bowls are drying.");
+    await notice.getByRole("button", { name: /you were saving|stavi salvando/i }).click();
+    expect(readFileSync(path, "utf8")).toBe("");
+
+    await notice.getByRole("button", { name: /use this text|usa questo testo/i }).click();
+    const editor = page.getByTestId("home-file").locator(".cm-content");
+    await expect(editor).toContainText("the bowls are ready.");
+    expect(readFileSync(path, "utf8")).toBe("");
+    await editor.click();
+    await page.keyboard.press("ControlOrMeta+s");
+    await expect.poll(() => readFileSync(path, "utf8")).toBe("Dear all,\nthe bowls are ready.\n");
+    await expect(notice).toHaveCount(0);
   });
 
   test("the disk is full: it is said, and what was typed is still in the editor to save again", async ({ page, request }) => {

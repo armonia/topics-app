@@ -8,6 +8,7 @@
  */
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { FolderSearch, LockKeyhole, MessageSquarePlus } from 'lucide-react';
+import type { HomeAside } from '../../../../shared/home-files';
 import { addCatalogue } from '../../lib/i18n';
 import HOME_FILES_EN from '../../lib/i18n-home-files-en';
 import HOME_FILES_IT from '../../lib/i18n-home-files-it';
@@ -28,6 +29,7 @@ import { loadCodeEditor } from '../../state/pane/panePreload';
 import { askAboutFiles, codeOf, folderOf, homeFilesApi, homeFilesHere, nameOf, openHomeFolder, useHomeSession, type HomeText } from '../../lib/homeFiles';
 import { ConsentCard, ElsewhereCard } from './HomeFilesDoors';
 import { HomeTrail } from './HomeTrail';
+import { UnfinishedSave } from './UnfinishedSave';
 
 addCatalogue('it', HOME_FILES_IT);
 addCatalogue('en', HOME_FILES_EN);
@@ -65,6 +67,7 @@ function HomeFile({ path, home }: { path: string; home: string }) {
   const name = nameOf(path);
   const [shown, setShown] = useState<Shown | null>(null);
   const [conflict, setConflict] = useState<string | null>(null);
+  const [aside, setAside] = useState<HomeAside | undefined>();
   const [wrap, setWrap] = useState(() => localStorage.getItem('editor-word-wrap') === '1');
   const [dark, setDark] = useState(() => document.documentElement.classList.contains('dark'));
   const [dirty, setDirty] = useState(() => unsaved.has(path));
@@ -81,6 +84,7 @@ function HomeFile({ path, home }: { path: string; home: string }) {
     if (next.kind === 'text') {
       version.current = next.file.version;
       disk.current = unsaved.get(path)?.disk ?? next.file.content;
+      setAside(next.file.aside);
     }
     setShown(next);
   }, [path]);
@@ -112,7 +116,9 @@ function HomeFile({ path, home }: { path: string; home: string }) {
 
   const save = useCallback(async (content: string, from: string = version.current) => {
     try {
-      version.current = (await homeFilesApi.save(path, content, from)).version;
+      const saved = await homeFilesApi.save(path, content, from);
+      version.current = saved.version;
+      setAside(saved.aside);
       disk.current = content;
       unsaved.delete(path);
       setDirty(false);
@@ -128,6 +134,17 @@ function HomeFile({ path, home }: { path: string; home: string }) {
   /** The person chose their own text: it starts from what is on the disk now. */
   const saveOver = async (content: string) => {
     try { await save(content, (await homeFilesApi.text(path, true)).version); } catch (error) { toast.error(tr('homeFiles.notSaved', { name, reason: explain(codeOf(error)) }), 6_000); }
+  };
+
+  /** What the editor holds now: typed, or as it is on the disk. */
+  const typed = () => unsaved.get(path)?.typed.content ?? disk.current;
+  /** Puts a text in the editor as if typed: the file changes only when the person saves. */
+  const type = (content: string) => {
+    const file = { path, content, version: version.current, aside };
+    const same = content === disk.current;
+    if (same) unsaved.delete(path); else unsaved.set(path, { typed: file, disk: disk.current });
+    setDirty(!same);
+    setShown({ kind: 'text', file });
   };
 
   const failed = (error: unknown) => {
@@ -155,8 +172,12 @@ function HomeFile({ path, home }: { path: string; home: string }) {
           <Button variant="primary" size="compact" onClick={() => { void saveOver(conflict); }}>{tr('homeFiles.conflict.mine')}</Button>
         </div>
       )}
+      {aside && shown?.kind === 'text' && (
+        <UnfinishedSave key={aside.id} path={path} filename={name} aside={aside} now={typed} dark={dark}
+          onUse={type} onGone={() => { void homeFilesApi.text(path, true).then((file) => setAside(file.aside), failed); }} onFailed={failed} />
+      )}
       {findPaneId && <FindBar paneId={findPaneId} />}
-      <div className="min-h-0 flex-1 overflow-hidden">
+      <div className="min-h-0 flex-1 overflow-hidden peer-data-[comparing=true]/unfinished:hidden">
         {shown === null ? (
           <div className="flex h-full items-center justify-center"><Spinner size="sm" /></div>
         ) : shown.kind === 'text' ? (
@@ -171,7 +192,7 @@ function HomeFile({ path, home }: { path: string; home: string }) {
               onChange={(content) => {
                 const same = content === disk.current;
                 if (same) unsaved.delete(path);
-                else unsaved.set(path, { typed: { path, content, version: version.current }, disk: disk.current });
+                else unsaved.set(path, { typed: { path, content, version: version.current, aside }, disk: disk.current });
                 setDirty(!same);
               }}
               onSave={(content) => { void save(content); }}

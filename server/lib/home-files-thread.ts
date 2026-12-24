@@ -76,7 +76,7 @@ function lane(spec: () => string) {
   };
 }
 
-const WRITES: ReadonlySet<HomeDiskOp> = new Set(["write", "finish", "create", "move", "copy", "restore"]);
+const WRITES: ReadonlySet<HomeDiskOp> = new Set(["write", "finish", "dropAside", "create", "move", "copy", "sweepCopies", "restore"]);
 
 export interface HomeDisk {
   run<K extends HomeDiskOp>(op: K, ...args: Parameters<HomeDiskOps[K]>): Promise<ReturnType<HomeDiskOps[K]>>;
@@ -91,7 +91,7 @@ export function createHomeDisk(spec: () => string = homeFilesWorkerSpec, readMs:
   const inFlight = new Map<string, Promise<HomeDiskAnswer>>();
 
   function ask(op: HomeDiskOp, args: unknown[]): Promise<HomeDiskAnswer> {
-    if (op === "copy") return copies.ask(op, args);
+    if (op === "copy" || op === "sweepCopies") return copies.ask(op, args);
     if (WRITES.has(op)) return writes.ask(op, args);
     const key = JSON.stringify([op, args]);
     const joined = inFlight.get(key);

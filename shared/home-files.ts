@@ -14,3 +14,6 @@ export interface HomeEntry {
   /** Only in search results: where it was found. */
   folder?: string;
 }
+
+/** A save that was cut in half and could not be finished with certainty: its texts wait for the person. */
+export interface HomeAside { id: string; at: number }

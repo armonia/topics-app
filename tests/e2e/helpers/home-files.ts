@@ -5,7 +5,7 @@
  * whoever runs the suite.
  */
 import { generateKeyPairSync, randomBytes, sign, type KeyObject } from "node:crypto";
-import { mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { APIRequestContext, Page } from "@playwright/test";
 import { fakeTauriShell } from "./fake-tauri-shell";
@@ -13,17 +13,27 @@ import { bandedPng } from "./png-fixture";
 import { E2E_HOME } from "./test-server";
 
 let key: KeyObject | null = null;
+const KEY_FILE = join(dirname(E2E_HOME), ".topics-home", "person-key.pub");
 
 /** Registers the run's key once; the server keeps the public half. */
 async function registeredKey(request: APIRequestContext, base: string): Promise<KeyObject> {
   if (key) return key;
   const pair = generateKeyPairSync("ed25519");
   const publicKey = pair.publicKey.export({ format: "der", type: "spki" }).subarray(-32).toString("base64");
-  rmSync(join(dirname(E2E_HOME), ".topics-home", "person-key.pub"), { force: true });
+  rmSync(KEY_FILE, { force: true });
   const res = await request.post(`${base}/api/person-key`, { data: { publicKey }, headers: { "X-Topics-Action-Origin": "interface" } });
   if (!res.ok()) throw new Error(`test key refused: ${res.status()} ${await res.text()}`);
   key = pair.privateKey;
   return key;
+}
+
+/**
+ * After every test, passed or not: with a key registered the server asks for a
+ * signature that the other specs, on the same server, have no way to give.
+ */
+export function forgetKey(): void {
+  key = null;
+  rmSync(KEY_FILE, { force: true });
 }
 
 /** The app on this computer, whose person says yes (`confirms`) or closes the request. */
@@ -67,7 +77,18 @@ export function seedHome(): string {
   return E2E_HOME;
 }
 
+/** What the server keeps of a save of `path` that was interrupted and that it could not finish with certainty. */
+export function seedInterruptedSave(path: string, before: string, after: string): void {
+  const { dev, ino } = statSync(path);
+  const kept = join(E2E_HOME, ".topics", "unfinished-saves", `${dev}-${ino}-aside-0a1b2c3d`);
+  mkdirSync(kept, { recursive: true });
+  writeFileSync(join(kept, "about.json"), JSON.stringify({ path, at: Date.now() }));
+  writeFileSync(join(kept, "before"), before);
+  writeFileSync(join(kept, "after"), after);
+}
+
 export function clearHome(): void {
+  rmSync(join(E2E_HOME, ".topics", "unfinished-saves"), { recursive: true, force: true });
   for (const folder of ["Desktop", "Documents", "Downloads", "Pictures", "Projects", "Archive"]) rmSync(join(E2E_HOME, folder), { recursive: true, force: true });
 }
 

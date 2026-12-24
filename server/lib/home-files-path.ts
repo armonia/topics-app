@@ -14,6 +14,7 @@ import {
 } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { makeCopyFolder } from "./home-files-copies";
 import { isInsideDir } from "./path-containment";
 import { resolveSecretsDir, stateDirTarget } from "./data-dir";
 import { HOME_STATE, namesSecret } from "./read-paths";
@@ -270,14 +271,15 @@ function copyInto(from: string, to: string): void {
  * that name is still free. So what is thrown away when it fails is never anything
  * but the half copy: whoever saved under that name meanwhile finds their file.
  */
-export function copyWhole(from: string, to: string): void {
+export function copyWhole(home: string, from: string, to: string): void {
   if (lstatSync(from).isDirectory() && isInsideDir(to, from)) throw new HomeFileError("into_itself");
   if (present(to)) throw new HomeFileError("exists");
-  const aside = join(dirname(to), `.topics-copy-${randomBytes(8).toString("hex")}`);
-  // Refused if it exists: from here on the folder is this call's own.
-  mkdirSync(aside, { mode: 0o700 });
+  const { aside, forget } = makeCopyFolder(home, dirname(to));
   try {
     copyInto(from, join(aside, basename(to)));
     moveIfFree(join(aside, basename(to)), to);
-  } finally { rmSync(aside, { recursive: true, force: true }); }
+  } finally {
+    rmSync(aside, { recursive: true, force: true });
+    forget();
+  }
 }
