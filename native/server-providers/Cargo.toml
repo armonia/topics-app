@@ -17,10 +17,22 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
 sha2 = "0.10"
 topics-server-core = { path = "../server-core" }
+# What the server's own hosts of the providers call (`host/`).
+topics-server-agents-around = { path = "../server-agents-around" }
+topics-server-chat = { path = "../server-chat" }
+topics-server-chat-around = { path = "../server-chat-around" }
+topics-server-claude-code = { path = "../server-claude-code" }
+topics-server-machine = { path = "../server-machine" }
+topics-server-mcp = { path = "../server-mcp" }
+topics-server-metering = { path = "../server-metering" }
+topics-server-prefs = { path = "../server-prefs" }
+topics-server-tasks = { path = "../server-tasks" }
+url = "2"
+unicode-normalization = "0.1"
 tokio = { version = "1", features = ["rt", "sync", "time", "macros", "process", "io-util", "io-std", "fs", "rt-multi-thread", "signal"] }
 
 [dev-dependencies]
-tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "test-util"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
