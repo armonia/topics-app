@@ -1,6 +1,9 @@
 //! Ports of `thread`: what `server/app-context/` takes from files of other
 //! areas. Values travel as the JSON the JavaScript objects would be.
 
+use std::any::Any;
+use std::sync::Arc;
+
 use serde_json::Value;
 use topics_server_core::rusqlite::{types::Value as SqlValue, Connection};
 
@@ -12,7 +15,7 @@ pub struct BlocksColumn {
     /// What goes on the row when the port does not split the tool output out.
     pub value: SqlValue,
     /// Whatever the port needs to store the split output; opaque here.
-    pub split: Option<Value>,
+    pub split: Option<Arc<dyn Any + Send + Sync>>,
 }
 
 pub trait ThreadPorts {
