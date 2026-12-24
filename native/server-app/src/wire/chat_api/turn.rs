@@ -6,6 +6,7 @@
 //! reader of the turn. When the server stops, every live turn's row is written.
 
 mod abort;
+pub(in crate::wire::chat_api) mod gateway;
 mod intake;
 mod ports;
 mod stream;
@@ -37,6 +38,12 @@ use super::topics::url_pairs;
 pub(in crate::wire::chat_api) use super::topics::host::Codec;
 use crate::App;
 use ports::{lock, Ports};
+
+/// Marks a request this process built (`internalRequest` of Bun). It is an
+/// extension of the request, which only code of the server can add: nothing a
+/// client sends turns into one.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ServerBuilt;
 
 /// What the routes keep between requests.
 #[derive(Default)]
@@ -105,21 +112,21 @@ fn respond(answer: api::Answer) -> Response {
 
 struct Asked {
     headers: HeaderMap,
-    loopback: bool,
     device: Option<String>,
     guest: bool,
+    internal: bool,
 }
 
 async fn chat_route(app: Arc<App>, ctx: Ctx, req: Request) -> Response {
     let (head, body) = req.into_parts();
     let Ok(bytes) = axum::body::to_bytes(body, 32 * 1024 * 1024).await else { return Reply::error(413, "body too large") };
     let caller: Option<&Caller> = head.extensions.get::<Caller>();
-    let loopback = caller.unwrap_or(&ctx.caller).is_loopback();
     let device = caller.unwrap_or(&ctx.caller).device.clone();
     let guest = caller.unwrap_or(&ctx.caller).role == Some(Role::Guest);
+    let internal = head.extensions.get::<ServerBuilt>().is_some();
     let idempotency_header = head.headers.get("x-idempotency-key").and_then(|v| v.to_str().ok()).map(str::to_string);
     let request = ChatRequest { body: serde_json::from_slice(&bytes).ok(), idempotency_header, ..ChatRequest::default() };
-    run_chat(app, request, Asked { headers: head.headers, loopback, device, guest }).await
+    run_chat(app, request, Asked { headers: head.headers, device, guest, internal }).await
 }
 
 /// Starts the turn on its own thread and returns as soon as there is an answer.
@@ -135,7 +142,7 @@ struct Again(Arc<App>);
 
 impl Route for Again {
     async fn post(&self, request: ChatRequest) -> Result<api::Answer, String> {
-        let asked = Asked { headers: HeaderMap::new(), loopback: true, device: None, guest: false };
+        let asked = Asked { headers: HeaderMap::new(), device: None, guest: false, internal: false };
         let response = run_chat(self.0.clone(), request, asked).await;
         let status = response.status().as_u16();
         let sse = response.headers().get(header::CONTENT_TYPE).is_some_and(|v| v == "text/event-stream");
@@ -149,12 +156,10 @@ impl Route for Again {
 }
 
 fn replay(app: Arc<App>, ports: Ports, session_key: String, item: api::SteerItem) {
-    let handle = tokio::runtime::Handle::current();
-    tokio::task::spawn_blocking(move || {
-        handle.block_on(async {
-            let state = router_state(&app);
-            api::replay_returned_steer(&ports, &state.intake, &Again(app.clone()), &session_key, &item).await;
-        })
+    // A task, not a thread of its own: its waits are dropped with the runtime.
+    tokio::spawn(async move {
+        let state = router_state(&app);
+        api::replay_returned_steer(&ports, &state.intake, &Again(app.clone()), &session_key, &item).await;
     });
 }
 
@@ -196,7 +201,7 @@ async fn send(provider: Arc<dyn Provider>, handler: Option<Handler>, plan: SendP
 }
 
 async fn turn(app: Arc<App>, request: ChatRequest, asked: Asked, answer: oneshot::Sender<Response>) {
-    let ports = match Ports::new(app.clone(), asked.headers, asked.loopback, asked.device, asked.guest) {
+    let ports = match Ports::new(app.clone(), asked.headers, asked.device, asked.guest, asked.internal) {
         Ok(ports) => ports,
         Err(error) => return drop(answer.send(respond(api::Answer::Thrown(error)))),
     };
@@ -273,7 +278,10 @@ async fn turn(app: Arc<App>, request: ChatRequest, asked: Asked, answer: oneshot
     let turn_id = ports.db("turn id", |db| db.query_row("SELECT parent_id FROM messages WHERE id = ?", [&row_id], |r| r.get::<_, Option<String>>(0))).flatten();
     let plan = api::prepare_send(&*ports, &scope, &envelope, &row_id, turn_id.as_deref()).await;
     let handler = lock(&ports.live).handler.clone();
-    let sending = send(provider, handler, plan.clone(), session_key, row_id);
+    // On a task of the runtime: whatever clocks the provider keeps die quietly
+    // with it, and `None` tells the loop that it did.
+    let sending = tokio::spawn(send(provider, handler, plan.clone(), session_key, row_id));
+    let sending = async { sending.await.ok() };
     drive_turn(stream, &*ports, scope, plan, sending, received).await;
     ports.close_sse();
 }
@@ -309,14 +317,14 @@ fn stream_input(ports: &Ports, scope: &TurnScope) -> api::TurnInput {
 async fn abort_route(app: Arc<App>, ctx: Ctx, req: Request) -> Response {
     let (head, body) = req.into_parts();
     let Ok(bytes) = axum::body::to_bytes(body, 1024 * 1024).await else { return Reply::error(413, "body too large") };
-    let caller = head.extensions.get::<Caller>().unwrap_or(&ctx.caller);
-    let (loopback, device) = (caller.is_loopback(), caller.device.clone());
-    abort(app, head.headers, loopback, device, bytes).await
+    let device = head.extensions.get::<Caller>().unwrap_or(&ctx.caller).device.clone();
+    let internal = head.extensions.get::<ServerBuilt>().is_some();
+    abort(app, head.headers, internal, device, bytes).await
 }
 
-async fn abort(app: Arc<App>, headers: HeaderMap, loopback: bool, device: Option<String>, bytes: Bytes) -> Response {
+async fn abort(app: Arc<App>, headers: HeaderMap, internal: bool, device: Option<String>, bytes: Bytes) -> Response {
     let done = tokio::task::spawn_blocking(move || {
-        let ports = Ports::new(app, headers.clone(), loopback, device, false)?;
+        let ports = Ports::new(app, headers.clone(), device, false, internal)?;
         topics_server_chat_api::sessions::abort::abort(&ports, "POST", "/api/chat/abort", &headers, &bytes)
             .map(|answer| answer.into_response())
             .ok_or_else(|| "the abort route did not answer".to_string())
