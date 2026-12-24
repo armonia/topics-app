@@ -249,6 +249,8 @@ test.describe.serial("a question survives a reload", () => {
     const questions = [{ question, header: "Database", multiSelect: false, options: [{ label: "SQLite" }, { label: "Redis" }] }];
     const now = Date.now();
     const read = { id: "toolu_fold_read", name: "Read", args: { file_path: "/tmp/fold/config.ts" }, status: "success" as const, result: "export {}", startedAt: now - 9_000, endedAt: now - 8_500 };
+    // Two calls before the question: a single command is not folded.
+    const grep = { id: "toolu_fold_grep", name: "Grep", args: { pattern: "cache" }, status: "success" as const, result: "config.ts", startedAt: now - 8_500, endedAt: now - 8_200 };
     const ask = {
       id: askId, name: "AskUserQuestion", args: { questions }, status: "success" as const, startedAt: now - 8_000, endedAt: now - 6_000,
       userInputSchema: { kind: "questions", questions },
@@ -259,8 +261,8 @@ test.describe.serial("a question survives a reload", () => {
     await seedMessage(request, { sessionKey, role: "user", content: "set up the cache" });
     await seedMessage(request, {
       sessionKey, role: "assistant", content: answer,
-      toolCalls: [read, ask, bash],
-      blocks: [{ kind: "tool", toolCall: read }, { kind: "tool", toolCall: ask }, { kind: "tool", toolCall: bash }, { kind: "text", text: answer }],
+      toolCalls: [read, grep, ask, bash],
+      blocks: [{ kind: "tool", toolCall: read }, { kind: "tool", toolCall: grep }, { kind: "tool", toolCall: ask },{ kind: "tool", toolCall: bash }, { kind: "text", text: answer }],
     });
 
     await openChat(page, chatPage);
@@ -274,7 +276,8 @@ test.describe.serial("a question survives a reload", () => {
     await expect(fold).toBeVisible({ timeout: 15_000 });
     await expect(fold).toHaveAttribute("data-open", "false");
     await expect(fold).toHaveAttribute("data-actions", "2");
-    await expect(page.getByTestId("tool-call-row-toolu_fold_bash")).toHaveCount(0);
+    // The command after the question is alone, so it stays in sight.
+    await expect(bubble.getByTestId("tool-call-row-toolu_fold_bash")).toBeVisible();
     await expect(fold.getByTestId(`tool-call-row-${askId}`)).toHaveCount(0);
     await expect(bubble.getByTestId(`question-answer-${askId}`).getByTestId("question-answer-value")).toHaveText("SQLite");
     await expect(bubble.getByText(answer)).toBeVisible();

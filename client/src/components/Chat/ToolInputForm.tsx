@@ -370,7 +370,8 @@ function QuestionsForm({
       </div>}
       {/* In the deck the end of the list fades while options are hidden below (ASK-14). */}
       <div className={inDeck ? 'popover-more flex flex-col min-h-24 flex-1' : 'contents'}>
-      <div data-testid="ask-form-body" className={`${inDeck ? 'min-h-24' : 'min-h-0'} flex-1 space-y-3 overflow-y-auto overscroll-contain -mx-1 px-1`}>
+      {/* Keyed on the step: each question opens at the top of its list. */}
+      <div key={step} data-testid="ask-form-body" className={`${inDeck ? 'min-h-24' : 'min-h-0'} flex-1 space-y-3 overflow-y-auto overscroll-contain -mx-1 px-1`}>
       {/* The plan, above the two choices: read it, correct it, approve it.
           Correcting is NOT answering: the decision stays the two buttons, and
           Enter in here breaks the line instead of approving. */}

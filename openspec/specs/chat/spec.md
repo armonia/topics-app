@@ -2240,6 +2240,14 @@ A finished turn SHALL fold only its runs of two or more tool calls that precede
 the answer, each into one closed row where the run happened. Texts and reasoning
 SHALL stay in sight, in the order they were written.
 
+A translation that changes the height of a reasoning starting above the screen
+SHALL NOT move the text being read below it.
+
+#### Scenario: A translation lands above the reader
+- **GIVEN** a long reasoning that starts above the screen, with the answer below it
+- **WHEN** its translation arrives and is taller than the original
+- **THEN** the line of the answer on screen stays where it was
+
 #### Scenario: The reasoning is still open once the answer has started
 - **GIVEN** an assistant message whose reasoning block is followed by the answer
 - **WHEN** it renders, live or finished

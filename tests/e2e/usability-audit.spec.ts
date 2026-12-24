@@ -166,8 +166,10 @@ async function seedChat(request: APIRequestContext): Promise<void> {
   const now = Date.now();
   // allow-literal-tmp: a path inside a seeded tool call, never opened and never an identity.
   const read = { id: "ux-fold-read", name: "Read", args: { file_path: "/tmp/ux/config.ts" }, status: "success" as const, result: "export {}", startedAt: now - 9_000, endedAt: now - 8_500 };
+  // Two calls before the question: a single command is not folded.
+  const grep = { id: "ux-fold-grep", name: "Grep", args: { pattern: "cache" }, status: "success" as const, result: "config.ts", startedAt: now - 8_500, endedAt: now - 8_200 };
   const ask = {
-    id: "ux-fold-ask", name: "AskUserQuestion", args: { questions }, status: "success" as const, startedAt: now - 8_000, endedAt: now - 6_000,
+    id: "ux-fold-ask",name: "AskUserQuestion", args: { questions }, status: "success" as const, startedAt: now - 8_000, endedAt: now - 6_000,
     userInputSchema: { kind: "questions", questions },
     userResponse: { kind: "questions", answers: { [question]: "SQLite" }, submittedAt: new Date().toISOString() },
   };
@@ -176,8 +178,8 @@ async function seedChat(request: APIRequestContext): Promise<void> {
   await seedMessage(request, { sessionKey, role: "user", content: "Set up the cache." });
   await seedMessage(request, {
     sessionKey, role: "assistant", content: answer,
-    toolCalls: [read, ask, bash],
-    blocks: [{ kind: "tool", toolCall: read }, { kind: "tool", toolCall: ask }, { kind: "tool", toolCall: bash }, { kind: "text", text: answer }],
+    toolCalls: [read, grep, ask, bash],
+    blocks: [{ kind: "tool", toolCall: read }, { kind: "tool", toolCall: grep }, { kind: "tool", toolCall: ask },{ kind: "tool", toolCall: bash }, { kind: "text", text: answer }],
   });
 }
 
