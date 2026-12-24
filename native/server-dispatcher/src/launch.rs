@@ -490,9 +490,10 @@ impl Engine {
                     "name": utf16_prefix(title, 60),
                     "projectPath": cwd,
                     "systemPrompt": support::role_prompt(&*ports, Some(&language)),
-                    "effort": effort,
                     "standalone": catch_all,
                 });
+                // `undefined` (a delegated policy without an effort) is not written.
+                put(&mut opts, "effort", Some(effort.clone()).filter(|e| !e.is_empty()));
                 put(&mut opts, "worktreeId", setup.worktree_id.clone());
                 put(&mut opts, "model", model.clone());
                 put(&mut opts, "provider", provider.clone());
@@ -552,7 +553,8 @@ impl Engine {
         let working = ports.set_dispatch_state(json!({ "taskId": task_id, "state": CHIP_WORKING }))?;
         self.emit(&working);
 
-        let minutes = |key: &str| num(settings.get(key).and_then(Value::as_f64).unwrap_or(0.0).max(1.0) * 60_000.0);
+        // `NaN` (a delegated policy without a duration) goes out as `null`, not as one minute.
+        let minutes = |key: &str| settings.get(key).and_then(Value::as_f64).map_or(Value::Null, |m| num(m.max(1.0) * 60_000.0));
         let turn_opts = json!({ "timeoutMs": minutes("timeoutMin"), "idleMs": minutes("idleMin"), "contextMode": "full" });
         let t0 = self.clock();
         let usage0 = self.anchor_usage(task_id, &session_key, model.as_deref());
