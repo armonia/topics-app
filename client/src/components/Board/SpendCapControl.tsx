@@ -17,11 +17,16 @@
  * slice stayed invisible, the total (and the cap resting on it) would make
  * itself look complete while it is not.
  *
+ * WITHOUT A QUOTA HISTORY there is no share to write and none to read, yet a cap
+ * already set keeps braking: its box says it is on and lets a person take it off.
+ * Dollars are not the way out, they are nobody's bill on a plan.
+ *
  * Like `GlobalCapControl`: propless, one single writer (`saveSpendCaps`), one
  * shared module store. Two copies of the same number on two surfaces are how one
  * window shows a cap the other has already changed.
  */
 import { useState } from 'react';
+import { Button } from '../../ui/primitives/Button';
 import { useT } from '../../hooks/useT';
 import { formatTokens } from '../../lib/formatTokens';
 import { saveSpendCaps, useGlobalDispatchCap } from '../../state/globalDispatchCap';
@@ -61,6 +66,10 @@ export function SpendCapControl() {
   const commit = (which: 'task' | 'day', raw: string) => {
     const cents = capCentsOf(raw, capBoxValue(which === 'task' ? spend.capTaskCents : spend.capDayCents, rate), rate);
     if (cents === null) { setDraft((d) => ({ ...d, [which]: undefined })); return; }
+    write(which, cents);
+  };
+
+  const write = (which: 'task' | 'day', cents: number) => {
     setSaveFailed(false);
     void saveSpendCaps(which === 'task' ? { perTaskCents: cents } : { perDayCents: cents })
       .then((ok) => { if (!ok) setSaveFailed(true); });
@@ -84,8 +93,8 @@ export function SpendCapControl() {
       {/* THE NUMBER, always. The total beside the window: 24 hours says whether
           last night went wrong, the total says what the whole thing has cost. */}
       <p className="text-compact font-medium text-app-text-heading" data-testid="spend-24h">
-        {tr('board.spend.window', { amount: share(spend.cents24h) })}
-        {spend.centsTotal > 0 && (
+        {rate === null ? tr('board.spend.noHistory') : tr('board.spend.window', { amount: share(spend.cents24h) })}
+        {rate !== null && spend.centsTotal > 0 && (
           <span className="font-normal text-app-text-secondary">
             {' · '}{tr('board.spend.total', { amount: share(spend.centsTotal) })}
           </span>
@@ -97,40 +106,56 @@ export function SpendCapControl() {
         </p>
       )}
 
-      {/* THE CAPS. Empty = no limit, and the placeholder says so, not a tooltip. */}
+      {/* THE CAPS. Empty = no limit, and the placeholder says so, not a tooltip.
+          «Remove» stays OUT of the label: a label passes its click to the first
+          control inside it, and a tap on the words would take the cap off. */}
       <div className="space-y-1 pt-0.5">
-        <label className="flex items-center justify-between gap-3">
-          <span className="text-mini text-app-text-muted">{tr('board.spend.capTask')}</span>
-          <input
-            type="number"
-            min={0}
-            step="any"
-            placeholder={tr('board.spend.capNone')}
-            data-testid="spend-cap-task"
-            value={perTask}
-            disabled={s.saving || rate === null}
-            onChange={(e) => { const v = e.target.value; setDraft((d) => ({ ...d, task: v })); }}
-            onBlur={(e) => commit('task', e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter') commit('task', (e.target as HTMLInputElement).value); }}
-            className="h-6 w-20 shrink-0 rounded bg-black/5 dark:bg-white/5 px-1.5 py-0.5 text-right text-app-text outline-none coarse:h-11"
-          />
-        </label>
-        <label className="flex items-center justify-between gap-3">
-          <span className="text-mini text-app-text-muted">{tr('board.spend.capDay')}</span>
-          <input
-            type="number"
-            min={0}
-            step="any"
-            placeholder={tr('board.spend.capNone')}
-            data-testid="spend-cap-day"
-            value={perDay}
-            disabled={s.saving || rate === null}
-            onChange={(e) => { const v = e.target.value; setDraft((d) => ({ ...d, day: v })); }}
-            onBlur={(e) => commit('day', e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter') commit('day', (e.target as HTMLInputElement).value); }}
-            className="h-6 w-20 shrink-0 rounded bg-black/5 dark:bg-white/5 px-1.5 py-0.5 text-right text-app-text outline-none coarse:h-11"
-          />
-        </label>
+        <div className="flex items-center gap-1">
+          <label className="flex min-w-0 flex-1 items-center justify-between gap-3">
+            <span className="text-mini text-app-text-muted">{tr('board.spend.capTask')}</span>
+            <input
+              type="number"
+              min={0}
+              step="any"
+              placeholder={tr(capTask > 0 ? 'board.spend.capOn' : 'board.spend.capNone')}
+              data-testid="spend-cap-task"
+              value={perTask}
+              disabled={s.saving || rate === null}
+              onChange={(e) => { const v = e.target.value; setDraft((d) => ({ ...d, task: v })); }}
+              onBlur={(e) => commit('task', e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') commit('task', (e.target as HTMLInputElement).value); }}
+              className="h-6 w-20 shrink-0 rounded bg-black/5 dark:bg-white/5 px-1.5 py-0.5 text-right text-app-text outline-none coarse:h-11"
+            />
+          </label>
+          {rate === null && capTask > 0 && (
+            <Button size="sm" variant="ghost" testId="spend-cap-task-clear" onClick={s.saving ? false : () => write('task', 0)}>
+              {tr('board.spend.capClear')}
+            </Button>
+          )}
+        </div>
+        <div className="flex items-center gap-1">
+          <label className="flex min-w-0 flex-1 items-center justify-between gap-3">
+            <span className="text-mini text-app-text-muted">{tr('board.spend.capDay')}</span>
+            <input
+              type="number"
+              min={0}
+              step="any"
+              placeholder={tr(capDay > 0 ? 'board.spend.capOn' : 'board.spend.capNone')}
+              data-testid="spend-cap-day"
+              value={perDay}
+              disabled={s.saving || rate === null}
+              onChange={(e) => { const v = e.target.value; setDraft((d) => ({ ...d, day: v })); }}
+              onBlur={(e) => commit('day', e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') commit('day', (e.target as HTMLInputElement).value); }}
+              className="h-6 w-20 shrink-0 rounded bg-black/5 dark:bg-white/5 px-1.5 py-0.5 text-right text-app-text outline-none coarse:h-11"
+            />
+          </label>
+          {rate === null && capDay > 0 && (
+            <Button size="sm" variant="ghost" testId="spend-cap-day-clear" onClick={s.saving ? false : () => write('day', 0)}>
+              {tr('board.spend.capClear')}
+            </Button>
+          )}
+        </div>
       </div>
       {saveFailed && (
         <p role="alert" className="text-mini leading-snug text-red-500" data-testid="spend-cap-error">
@@ -146,17 +171,20 @@ export function SpendCapControl() {
           data-testid="spend-cap-distance"
           className={`text-mini leading-snug ${overDay ? 'text-amber-800 dark:text-amber-300' : 'text-app-text-secondary'}`}
         >
-          {overDay
-            ? tr('board.spend.overDay', { spent: share(spend.cents24h), cap: share(capDay) })
-            : tr('board.spend.leftDay', { amount: share(Math.max(0, capDay - spend.cents24h)) })}
+          {rate === null
+            // The part of the cap already used needs no rate: spend and cap are in the same unit.
+            ? tr(overDay ? 'board.spend.overDayPlain' : 'board.spend.usedDay', { pct: Math.floor((spend.cents24h / capDay) * 100) })
+            : overDay
+              ? tr('board.spend.overDay', { spent: share(spend.cents24h), cap: share(capDay) })
+              : tr('board.spend.leftDay', { amount: share(Math.max(0, capDay - spend.cents24h)) })}
         </p>
       )}
       {capTask > 0 && (
         <p className="text-mini leading-snug text-app-text-secondary" data-testid="spend-cap-task-note">
-          {tr('board.spend.capTaskNote', { cap: share(capTask) })}
+          {rate === null ? tr('board.spend.capTaskNotePlain') : tr('board.spend.capTaskNote', { cap: share(capTask) })}
         </p>
       )}
-      {capTask === 0 && capDay === 0 && (
+      {rate !== null && capTask === 0 && capDay === 0 && (
         <p className="text-mini leading-snug text-app-text-faint" data-testid="spend-cap-off">
           {tr('board.spend.noCaps')}
         </p>
