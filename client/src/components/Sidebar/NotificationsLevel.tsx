@@ -11,6 +11,7 @@
  *
  * The bell keeps the HISTORY; the preferences are here. Two panels, two jobs.
  */
+import '../../lib/i18n-settings-words';
 import { lazy, Suspense } from 'react';
 import { Bell } from 'lucide-react';
 import { useT } from '@/hooks/useT';
@@ -36,8 +37,6 @@ export function NotificationsLevel({ preferences, defaultOpen = false }: {
       icon={Bell}
       label={tr('settings.section.notifications')}
       testId="topics-menu-notifications"
-      minWidth={288}
-      maxWidth={340}
       defaultOpen={defaultOpen}
       tail={
         <span data-testid="topics-menu-notifications-tail" className="flex-shrink-0 text-mini text-app-text-tertiary">

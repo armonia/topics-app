@@ -1,3 +1,4 @@
+import { WorkedTime } from './WorkedTime';
 import { useState } from 'react';
 import { useT } from '../../hooks/useT';
 import { AlertTriangle, ChevronRight, Check, ChevronDown, Clock, ListTree, Server, Sparkles, Tag, Timer, UserRound } from 'lucide-react';
@@ -168,7 +169,7 @@ export function MetadataCard({ boardDispatchModel, busy, changeAutoMergeIntent, 
               {priorityAwaitingAgent(task) ? tr('board.task.priorityAuto') : PRIORITY_LABEL[task.priority] ?? 'Media'}
               <ChevronDown className="h-3 w-3 shrink-0 text-app-text-faint" />
             </button>
-            <Menu open={prioMenuOpen} anchorRef={prioBtnRef} onClose={() => setPrioMenuOpen(false)} minWidth={160} role="listbox">
+            <Menu open={prioMenuOpen} anchorRef={prioBtnRef} onClose={() => setPrioMenuOpen(false)} role="listbox">
               <p className="px-2.5 pb-1 pt-1.5 text-mini font-semibold uppercase tracking-wide text-app-text-muted">{tr('board.task.priority')}</p>
               {PRIORITY_ORDER.map((p) => (
                 <button
@@ -204,7 +205,7 @@ export function MetadataCard({ boardDispatchModel, busy, changeAutoMergeIntent, 
               <span className="truncate">{task.labels.length ? task.labels.map((l) => l.label).join(', ') : tr('board.task.labelsChip')}</span>
               <ChevronDown className="h-3 w-3 shrink-0 text-app-text-muted" />
             </button>
-            <Menu open={labelMenuOpen} anchorRef={labelBtnRef} onClose={() => setLabelMenuOpen(false)} minWidth={220} role="listbox">
+            <Menu open={labelMenuOpen} anchorRef={labelBtnRef} onClose={() => setLabelMenuOpen(false)} role="listbox">
               <p className="px-2.5 pb-1 pt-1.5 text-mini font-semibold uppercase tracking-wide text-app-text-muted">{tr('board.filter.whoCloses')}</p>
               {CLOSER_LABELS.map((l) => (
                 <button
@@ -245,7 +246,7 @@ export function MetadataCard({ boardDispatchModel, busy, changeAutoMergeIntent, 
               className="flex min-w-0 items-center gap-1.5 rounded bg-black/5 dark:bg-white/10 px-1.5 py-0.5 text-mini text-app-text-secondary hover:bg-black/10 dark:hover:bg-white/20"
             >
               <Sparkles className="h-3 w-3 shrink-0 text-app-text-muted" />
-              <span className="truncate">{modelTrigger.line}</span>{(task.agentMs > 0 || task.agentTokens > 0) && <span className="inline-flex shrink-0 items-center gap-1"><Timer size={STATUS_GLYPH_PX} className="shrink-0" aria-hidden />{fmtMs(task.agentMs)}{task.agentTokens > 0 && ` · ${fmtTok(task.agentTokens)} tok`}</span>}
+              <span className="truncate">{modelTrigger.line}</span>{(task.agentMs > 0 || !!task.workSince || task.agentTokens > 0) && <span className="inline-flex shrink-0 items-center gap-1"><Timer size={STATUS_GLYPH_PX} className="shrink-0" aria-hidden /><WorkedTime card={task} />{task.agentTokens > 0 && ` · ${fmtTok(task.agentTokens)} tok`}</span>}
               {/* Unknown tier shows nothing here: "auto" lives only next to the input fields (card 067a1f5b). */}
               {shownEffort && <span data-testid="task-effort-badge" className="shrink-0 rounded bg-app-hover/60 px-1 text-mini font-semibold uppercase tracking-wide text-app-text-muted">{shownEffort}</span>}
               {!task.assignedTopicId && <ChevronDown className="h-3 w-3 shrink-0 text-app-text-muted" />}
@@ -282,7 +283,7 @@ export function MetadataCard({ boardDispatchModel, busy, changeAutoMergeIntent, 
               <span className="truncate">{task.machineId ? machineLabel(machines, task.machineId) : tr('board.task.node.chipLocal')}</span>
               <ChevronDown className="h-3 w-3 shrink-0 text-app-text-muted" />
             </button>
-            <Menu open={nodeMenuOpen} anchorRef={nodeBtnRef} onClose={() => setNodeMenuOpen(false)} minWidth={220} role="listbox">
+            <Menu open={nodeMenuOpen} anchorRef={nodeBtnRef} onClose={() => setNodeMenuOpen(false)} role="listbox">
               <p className="px-2.5 pb-1 pt-1.5 text-mini font-semibold uppercase tracking-wide text-app-text-muted">{tr('board.task.node.heading')}</p>
               <button
                 role="option" aria-selected={!task.machineId} disabled={busy}

@@ -53,6 +53,7 @@
         "scripts/visual-expected.ts!", // run by the visual workflow: bun run scripts/visual-expected.ts <changed.txt> <expected.txt>
         "scripts/landing-path-report.ts!", // run by hand: bun run scripts/landing-path-report.ts [--days 7]
         "scripts/transcript-dump.ts!", // run by hand: bun run scripts/transcript-dump.ts <provider> <file>
+        "scripts/release-warm-indexes.ts!", // run by release.sh switch: bun scripts/release-warm-indexes.ts <release> <db>
         "scripts/rust-port/probe.ts!", // preloaded by scripts/rust-port/load.ts through BUN_OPTIONS
         "scripts/rust-port/gate-diff.ts!", // run by hand: bun run scripts/rust-port/gate-diff.ts [requests] [seed]
         "scripts/replay-automation-gate.ts!", // run by hand: bun run scripts/replay-automation-gate.ts <db-copy>
@@ -63,6 +64,7 @@
         "scripts/mail-adapters/imap.ts!", // the IMAP mailbox adapter (a PEC, a hosted mailbox): a command the person writes in the mailbox setting
         "scripts/hooks/session-neighbours.ts!", // reference session-start hook, enabled from hooks.json: bun run scripts/hooks/session-neighbours.ts
         "scripts/hooks/delegate-guard.ts!", // reference post-tool hook, enabled from hooks.json: bun run scripts/hooks/delegate-guard.ts
+        "scripts/primary-watchdog.ts!", // run by deploy/primary/topics-watchdog.service
         "server/pty-bridge.mjs!", // idem
         "server/lib/serial-queue-survivor.ts", // spawned as a child process by serial-queue.test.ts
         "cli/topics.ts!", // the `topics` CLI binary

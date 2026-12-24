@@ -31,6 +31,7 @@
  */
 
 import { killGuardReason } from "./kill-guard";
+import { REASON_PUSH } from "./push-guard";
 import { rmGuardRefusal } from "./rm-guard";
 import { liveCheckoutRefusal } from "../../lib/live-checkout-branch-guard";
 import { isAbsolute, resolve } from "path";
@@ -65,6 +66,11 @@ export type TurnScope = {
   worktreeRoot?: string;
   /** The `agentDeletableFolders` setting: absolute folders whose contents an agent may `rm -r`. Empty = none. */
   deletableFolders?: readonly string[];
+  /**
+   * The command is one push with a lease to the agent's own branch, and a reviewer judges it after
+   * this function. Only the permission reviewer sets it: the native engine has nobody behind it.
+   */
+  leasedPushIsReviewed?: boolean;
 };
 
 /** `/tmp/topics-turn-<id>`, one per call to `runAgentTurn`. */
@@ -112,10 +118,11 @@ const READ_ONLY = new Set(["read_file", "grep", "glob", "todo_write", "web_fetch
  *
  * In `yolo` passano: chi sceglie quel livello sta dicendo esattamente questo.
  */
+const FORCED_PUSH = "git push forzato";
 const DESTRUCTIVE = [
   { re: /\bgit\s+reset\s+--hard\b/, what: "git reset --hard" },
   { re: /\bgit\s+clean\s+-[a-zA-Z]*f/, what: "git clean -f" },
-  { re: /\bgit\s+push\b.*(--force\b|-f\b)/, what: "git push forzato" },
+  { re: /\bgit\s+push\b.*(--force\b|-f\b)/, what: FORCED_PUSH },
   { re: /\bgit\s+branch\s+-D\b/, what: "cancellazione forzata di un ramo" },
   { re: /\b(mkfs|dd)\s/, what: "scrittura diretta su disco" },
   { re: /\bchmod\s+-R\s+777\b/, what: "chmod -R 777" },
@@ -195,6 +202,7 @@ export function decide(
     const cmd = String(input.command ?? "");
     // The named operation first: a forced `git rm` says so rather than the rm guard's generic reason.
     for (const d of DESTRUCTIVE) {
+      if (d.what === FORCED_PUSH && scope?.leasedPushIsReviewed) continue;
       if (d.re.test(cmd)) {
         return {
           allow: false,
@@ -210,8 +218,8 @@ export function decide(
         allow: false,
         reason:
           `Comando bloccato (${what}): è un'operazione che non si annulla, e questa ` +
-          `conversazione non è in modalità «yolo». Se serve davvero, chiedilo all'utente. ` +
-          `rm su /tmp e sulle cartelle temporanee, con un percorso scritto per intero, è invece permesso.`,
+          `conversazione non è in modalità «yolo». Se serve davvero, chiedilo all'utente.` +
+          (what === REASON_PUSH ? "" : ` rm su /tmp e sulle cartelle temporanee, con un percorso scritto per intero, è invece permesso.`),
       };
     }
   }
