@@ -300,10 +300,7 @@ impl MergeMessages for World {
 }
 
 impl QueueDoor for World {
-    fn repo(&self, _: &str) -> Answer<Got<String>> {
-        Ok(Ok("owner/name".into()))
-    }
-    fn requeue_state(&self, _: &str, _: &str, _: u64) -> Answer<Option<Got<RequeueFacts>>> {
+    fn requeue_state(&self, _: &str, _: u64) -> Answer<Option<Got<RequeueFacts>>> {
         Ok(None)
     }
     fn enqueue(&self, _: &str, _: &str, _: &str) -> Answer<Got<String>> {
