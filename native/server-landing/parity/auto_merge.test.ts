@@ -19,6 +19,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bundleBreakageReason } from "../../../server/lib/client-bundle";
+import { makeSerialQueue } from "../../../server/lib/serial-queue";
 import type { AutoLandBoard, AutoLandCard, AutoLandComment } from "../../../server/services/auto-land";
 import { defaultRunGit, GENERATED_BASELINES, runRepoScript, type DeclaredDelivery, type GitRunResult, type LandSkipCode, type TaskMergeTarget } from "../../../server/services/task-automerge";
 import { runStaticGates } from "../../../server/services/task-automerge-gates";
@@ -31,6 +32,8 @@ import * as shim from "./auto_merge-shim";
 const ROOT = join(import.meta.dir, "../../..");
 const OTHER: shim.Engine = process.env.TOPICS_PARITY_ENGINE === "bun" ? "bun" : "rust";
 const FILE_LIMIT = 15 * 60_000;
+/** Test files run at once: most of their time is git, and some of them watch a clock. */
+const LANES = 4;
 
 /** The existing tests that call the ported functions. */
 const SUITES = [
@@ -94,8 +97,9 @@ async function runSuite(file: string, engine: shim.Engine, log: string): Promise
 }
 
 describe("the existing tests, once per engine", () => {
-  for (const file of SUITES) {
-    test(file, async () => {
+  const lanes = makeSerialQueue();
+  for (const [i, file] of SUITES.entries()) {
+    test.concurrent(file, () => lanes.enqueue(String(i % LANES), async () => {
       const name = file.replaceAll("/", "-");
       const [first, second] = [join(scratch, `${name}.1`), join(scratch, `${name}.2`)];
       const bun = await runSuite(file, "bun", first);
@@ -109,7 +113,7 @@ describe("the existing tests, once per engine", () => {
       // One by one, for a difference that can be read.
       for (const [i, entry] of expected.entries.entries()) expect(got.entries[i], `call ${i + 1}`).toEqual(entry);
       expect(got.late).toEqual(expected.late);
-    }, FILE_LIMIT);
+    }), 4 * FILE_LIMIT);
   }
 });
 

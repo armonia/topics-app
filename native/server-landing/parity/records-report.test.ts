@@ -270,6 +270,7 @@ describe("the real probe", () => {
       ...BUN_CASES,
       `Fatto (commit ${short}). Il predicato sta in \`src/routes/tasks.ts:1\`, \`dispatchIdleMin\`.`,
       `commit ${head}: \`tasks.ts:2\` \`dispatchIdleMin\`, routes/tasks.ts:3, tasks.ts:99, tasks.ts:0, \`bom.ts:1\` \`first\``,
+      `commit ${head}: \`src/routes/tasks.ts:2\` \`dispatchIdleMin\`, src/routes/tasks.ts:3, src/routes/tasks.ts:99, src/routes/tasks.ts:0`,
       `commit ${head.slice(0, 12)} e sha ${"0".repeat(7)}deadbee e ${card}/a.ts e ${card}/nope.ts`,
       "migration 054 aggiunge `app_settings`; migration 055 `other`; migration 010; migration 099; migration 056",
       "migration 054 aggiunge `neverThere`",
@@ -348,7 +349,7 @@ describe("the real probe", () => {
     const notesSha = commit(roots.notes, "claims/j.txt", "j\n");
     const appSha = commit(roots.appdata, "claims/a.txt", "a\n");
 
-    const nonGit = ["attilio", "Songs", "edm-contratto"].map((name) => join(home, "Projects", name));
+    const nonGit = ["someone", "Songs", "edm-contratto"].map((name) => join(home, "Projects", name));
     for (const dir of nonGit) mkdirSync(dir, { recursive: true });
     const knownRoots = [...Object.values(roots), ...nonGit];
     let next = 0;
@@ -358,7 +359,7 @@ describe("the real probe", () => {
     const reports = [
       `Commit ${notesSha} (main di ~/.claude/notes) … commit ${appSha.slice(0, 7)} su main di ~/.app-data.`,
       `Commit ${notesSha} del repo notes. Commit ${appSha} in .app-data, commit ${invented} in Songs.`,
-      `Fatto per attilio (commit ${invented}).`,
+      `Fatto per someone (commit ${invented}).`,
       `Fatto per NOTES-DELEGATE-ROUTER (commit ${invented}).`,
       `Commit ${nestedSha} (notes/private).`,
       `Commit ${nestedSha} in ${join(nested, "n.txt")}.`,
