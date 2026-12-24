@@ -3,6 +3,8 @@
 
 pub mod api;
 pub mod ports;
+/// For the wiring: `server-shared` takes these headers and does not re-export them.
+pub use topics_gate;
 pub mod goals;
 pub mod goal_continuation;
 pub mod hook_continuation;
