@@ -150,6 +150,9 @@ struct Host {
     no_git: bool,
     branch: BranchState,
     ignored: Option<String>,
+    held_now: Option<String>,
+    moved: Option<FolderBranch>,
+    notes: Mutex<Vec<String>>,
     acts: Mutex<Vec<String>>,
 }
 
@@ -165,6 +168,9 @@ impl Default for Host {
             no_git: false,
             branch: BranchState::Merged,
             ignored: None,
+            held_now: None,
+            moved: None,
+            notes: Mutex::default(),
             acts: Mutex::default(),
         }
     }
@@ -197,8 +203,14 @@ impl CleanupPorts for Host {
     fn is_busy(&self, _: &str) -> bool {
         self.busy
     }
-    fn live_inside(&self, _: &GcWorktree) -> bool {
-        self.live
+    fn live_inside(&self, _: &GcWorktree) -> Option<String> {
+        self.live.then(String::new)
+    }
+    fn held_now(&self, _: &GcWorktree) -> Option<String> {
+        self.held_now.clone()
+    }
+    fn folder_branch(&self, _: &GcWorktree) -> Option<FolderBranch> {
+        self.moved.clone()
     }
     fn foreign(&self, _: &GcWorktree) -> bool {
         self.foreign
@@ -254,7 +266,9 @@ impl CleanupPorts for Host {
     fn own_ignored(&self, _: &GcWorktree) -> Result<Option<String>, String> {
         Ok(self.ignored.clone())
     }
-    fn note_on_task(&self, _: &str, _: &str, _: NoteKind) {}
+    fn note_on_task(&self, _: &str, message: &str, _: NoteKind) {
+        self.notes.lock().expect("lock").push(message.to_owned());
+    }
     fn stamp_delivery_branch(&self, _: &str, _: &str) -> Result<(), String> {
         Ok(())
     }
@@ -296,4 +310,38 @@ fn each_protection_alone_stops_every_removal() {
         assert_eq!(summary.kept, 1, "{name}");
         assert!(acts.is_empty(), "{name}: {acts:?}");
     }
+}
+
+/// Every action but `keep` ends with the folder gone: each one asks again who is
+/// there and what only the folder has, whatever the card says.
+#[test]
+fn a_late_holder_or_an_own_file_stops_every_kind_of_removal() {
+    let task = |status| Some((status, false));
+    let roads = [
+        ("reap", task(TaskStatus::Done), BranchState::Merged),
+        ("gone branch", None, BranchState::Gone),
+        ("review free", task(TaskStatus::Review), BranchState::Merged),
+        ("orphan free", None, BranchState::Unmerged),
+    ];
+    for (name, task, branch) in roads {
+        let held = Host { task, branch, held_now: Some("processo nella cartella: python3".into()), ..Host::default() };
+        let own = Host { task, branch, ignored: Some("file ignorato suo: .env".into()), ..Host::default() };
+        for host in [held, own] {
+            let (summary, acts) = host.run(None);
+            assert!(acts.is_empty(), "{name}: {acts:?}");
+            assert_eq!(summary.kept, 1, "{name}");
+            // The digits of a command or a file name are not folded into `N`.
+            assert!(summary.kept_reasons[0].0.contains("python3") || summary.kept_reasons[0].0.contains(".env"), "{name}");
+        }
+    }
+}
+
+#[test]
+fn a_folder_that_moved_to_another_branch_says_so_on_the_card() {
+    let moved = Some(FolderBranch { branch: "other".into(), stored_gone: true });
+    let host = Host { task: Some((TaskStatus::Review, false)), moved, ..Host::default() };
+    let (summary, acts) = host.run(None);
+    assert_eq!((summary.freed, acts), (1, vec!["free".to_owned()]));
+    let notes = host.notes.lock().expect("lock");
+    assert!(notes[0].contains("`other`") && !notes[0].contains("`work`"), "{notes:?}");
 }

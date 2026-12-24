@@ -12,6 +12,7 @@ use topics_server_files::exec;
 use super::disk::{filled, process_env, quiet_git, real_text, Env};
 use super::idle::*;
 use super::processes::{open_inside, open_paths_probe};
+use super::salvage::salvage_checkout;
 use super::slim::*;
 use crate::lifecycle::{lock_owned, read_lock_off_disk, unlock_owned, OWNER_LOCK_PREFIX};
 use crate::ports::WorktreePorts;
@@ -118,6 +119,9 @@ pub struct SweepOptions<'a> {
     pub policy: IdlePolicy,
     /// False only says what would go.
     pub apply: bool,
+    /// `worktree_gc_mode` is `list`: the round only counts, whatever `apply` says.
+    /// Asked again before every folder, so that a switch mid-round holds.
+    pub list_only: &'a dyn Fn() -> bool,
     /// The open paths of the whole round; `None` when the probe failed.
     pub open_paths: Option<Vec<String>>,
     /// Topics' own locks do not hold a worktree.
@@ -155,7 +159,7 @@ pub fn run_idle_sweep(ports: &dyn WorktreePorts, host: &dyn SweepHost, entries: 
         started_at: js::iso_time(options.now_ms),
         off: idle_sweep_off_reason(options.env, &dir),
         finished_at: String::new(),
-        apply: options.apply,
+        apply: options.apply && !(options.list_only)(),
         policy: options.policy,
         worktrees: entries.len(),
         removed: RemovedReport::default(),
@@ -181,12 +185,16 @@ pub fn run_idle_sweep(ports: &dyn WorktreePorts, host: &dyn SweepHost, entries: 
 }
 
 impl Round<'_> {
+    fn acts(&self) -> bool {
+        self.options.apply && !(self.options.list_only)()
+    }
+
     fn error(&mut self, path: &str, message: impl Into<String>) {
         self.report.errors.push(SweepError { path: path.to_owned(), message: message.into() });
     }
 
     fn slim(&mut self, path: &str) {
-        if !self.options.apply {
+        if !self.acts() {
             self.report.slimmed.worktrees += 1;
             return;
         }
@@ -224,7 +232,7 @@ impl Round<'_> {
                 }
                 self.slim(&e.path);
             }
-            IdleDecision::Remove if !o.apply => {
+            IdleDecision::Remove if !self.acts() => {
                 self.report.removed.count += 1;
                 self.report.removed.paths.push(e.path.clone());
             }
@@ -263,7 +271,16 @@ impl Round<'_> {
             _ => return Ok(()),
         }
         let names = [e.path.clone(), real_text(&e.path)];
+        // Saved first: when it cannot be, nobody inside is stopped for a folder that stays.
+        let (path, repo) = (Path::new(&e.path), Path::new(&e.repo));
+        if let Some(unsaved) = salvage_checkout(path, repo) {
+            return Err(unsaved);
+        }
         self.host.stop_inside(&names);
+        // Again for what they left behind while stopping; it writes nothing when nothing is new.
+        if let Some(unsaved) = salvage_checkout(path, repo) {
+            return Err(unsaved);
+        }
         if let Some(reason) = own_lock {
             if !unlock_owned(Path::new(&e.repo), Path::new(&e.path), |now| now.lock_reason.as_deref() == Some(reason)) {
                 self.report.skipped.bump(SkipReason::Locked);

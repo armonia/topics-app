@@ -87,7 +87,7 @@ fn fields() -> Vec<(&'static str, Rule)> {
         ("worktreeDiskFloorGb", Dial(|n| worktrees::clamp_into(Some(n), worktrees::DISK_FLOOR_GB))),
         ("cargoTargetMode", OneOf(&worktrees::CARGO_TARGET_MODES)),
         ("gcForeign", OneOf(&worktrees::GC_FOREIGN_MODES)),
-        ("worktreeGcMode", OneOf(&["list", "remove"])),
+        ("worktreeGcMode", OneOf(&topics_server_worktrees::api::WORKTREE_GC_MODES)),
         ("worktreeAbandonDays", Dial(|n| worktrees::clamp_into(Some(n), worktrees::ABANDON_DAYS))),
         ("claudeWorktreeHooks", OneOf(&worktrees::CLAUDE_WORKTREE_HOOK_MODES)),
         ("commandMaxMinutes", Dial(|n| (n.floor() as i64).clamp(0, 24 * 60))),
@@ -297,10 +297,11 @@ pub fn loosens_guard(current: &Map<String, Value>, patch: &Map<String, Value>, _
             return true;
         }
     }
-    // From listing to removing folders: a removal cannot be undone.
+    // From listing to removing folders: a removal cannot be undone. Back to `list` stays free.
     if patch.contains_key("worktreeGcMode") {
-        let removes = |row| resolved(row, "worktreeGcMode", "TOPICS_WORKTREE_GC_MODE").is_some_and(|m| trim(&m).eq_ignore_ascii_case("remove"));
-        if !removes(current) && removes(&after) {
+        let env = |name: &str| std::env::var(name).ok();
+        let mode = |row: &Map<String, Value>| topics_server_worktrees::api::resolve_worktree_gc_mode(row.get("worktreeGcMode").and_then(Value::as_str), &env);
+        if mode(current) == topics_server_worktrees::api::GcMode::List && mode(&after) == topics_server_worktrees::api::GcMode::Remove {
             return true;
         }
     }
@@ -352,5 +353,14 @@ mod tests {
         let patch = |v: &str| Map::from_iter([("codexApprovalMode".to_string(), Value::from(v))]);
         assert!(loosens_guard(&Map::new(), &patch("full-access"), std::path::Path::new("/h")));
         assert!(!loosens_guard(&Map::new(), &patch("auto"), std::path::Path::new("/h")));
+    }
+
+    #[test]
+    fn letting_the_cleanup_remove_loosens_and_going_back_to_list_does_not() {
+        let mode = |v: &str| Map::from_iter([("worktreeGcMode".to_string(), Value::from(v))]);
+        let home = std::path::Path::new("/h");
+        assert!(loosens_guard(&mode("list"), &mode("remove"), home));
+        assert!(!loosens_guard(&mode("remove"), &mode("list"), home));
+        assert!(!loosens_guard(&mode("remove"), &mode("remove"), home));
     }
 }

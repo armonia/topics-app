@@ -487,6 +487,9 @@ impl SideHost for Side {
 struct Git(PathBuf);
 
 impl Checkouts for Git {
+    fn salvage(&self, _: &Path, _: &Path) -> Option<String> {
+        None
+    }
     fn git(&self, cwd: &Path, args: &[&str]) -> GitOut {
         match std::process::Command::new("git").args(args).current_dir(cwd).output() {
             Ok(o) => GitOut { code: o.status.code().unwrap_or(-1), stdout: String::from_utf8_lossy(&o.stdout).into_owned() },
@@ -772,6 +775,10 @@ fn run(op: &str, args: &Value) -> Result<Value, String> {
             let options = native_chat_sweep::SweepOptions {
                 now_ms: a["now"].as_f64(),
                 max_per_run: a["max"].as_u64().map_or(native_chat_sweep::NATIVE_CHAT_SWEEP_MAX, |m| m as usize),
+                list_only: std::sync::Arc::new({
+                    let listing = a["listOnly"] == true;
+                    move || listing
+                }),
                 ..Default::default()
             };
             let report = native_chat_sweep::sweep_native_chat_checkouts(&checkouts, &locks, &|| live.clone(), options);
