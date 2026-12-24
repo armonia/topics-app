@@ -1,30 +1,35 @@
 //! `native/server-landing` in the server without Bun.
 //!
-//! One [`LandingHost`] implements the ports of the automatic merge. A method
-//! either calls the public service of the crate that owns it, or answers
-//! `not wired: <crate>::<function>`. An error always stops a land: it never
-//! merges and never deletes.
+//! One [`LandingHost`] implements the ports of the automatic merge and the
+//! questions about branches. A method either calls the public service of the
+//! crate that owns it, or answers `not wired: <crate>::<function>`. An error
+//! always stops a land: it never merges and never deletes.
 //!
 //! In the registry: [`LandingDesk`], what the rest of the server asks about lands.
-//! [`records`] is what the other wirings call for the landing columns of a card.
+//! [`records`] is what the other wirings call for the landing columns of a card;
+//! `sweeps` holds the timers.
 //!
-//! What no land can do yet, and why:
-//! - `enqueueLand` (`routes/tasks-land*.ts`) is translated in no crate;
-//! - a card's delivery cannot be resolved: `carriedBranch`, `isPlainBranchName`,
-//!   `integrationBranch`, `resolveLandingBaseFresh` and the own-commit questions
-//!   (`own-commits.ts`, `branch-status.ts`) are public nowhere;
-//! - so the auto-lander (`AutoLandDeps`, `ThreadRules`), the pull request land
-//!   (`GithubPulls`), the publisher and the history passes (`AuditBoard`,
-//!   `LandedCards`, `BootPasses`) are not built.
+//! `enqueueLand` and `landDirect` run through `server-landing::flow::Flow`
+//! (`flow.rs`), for the land a person asks. Refused at the desk, before anything
+//! is written, because a neighbour is missing:
+//! - a card whose turn may be live (`server-dispatcher`: nobody can cut it);
+//! - a board with a CI phase (`server-review::CiPhase` is not installed: a card
+//!   entered in it would never leave);
+//! - a repository whose origin is a server: the pull request land and GitHub's
+//!   merge queue (`server-review::api::ci::Gh` as `server-landing::GithubPulls`,
+//!   `card-pull-request.ts`) are not wired;
+//! - `try_auto_land`, `sweep_auto_land`, `run_checks_gate`, `capture_delivery`,
+//!   `measure_node_delivery`, `settle_delivery` (each says what it misses).
+//!
+//! A landed card keeps its worktree and its branch: nobody can tell who is in them.
 //!
 //! No route: `POST|GET /api/boards/:projectId/tasks/:taskId/land` are in
 //! `server-tasks-api`.
 //!
-//! Of Bun's landing timers only the production checkout check is armed: it asks
-//! git alone. The auto-land sweep needs `enqueueLand`; the landing audit, the
-//! merged pull requests and the unpushed lands need the branch questions of
-//! `server-worktrees`.
+//! Armed: the production checkout check, the landing audit, the merged pull
+//! requests and the unpushed lands. Not armed: the auto-land sweep.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::Duration;
@@ -32,44 +37,52 @@ use std::time::Duration;
 use axum::Router;
 use topics_server_core::rusqlite::{Connection, OptionalExtension};
 use topics_server_core::{dirs, Ctx};
+use topics_server_attention::api::{merge_message_refused, neutralize_refused_merge_message};
+use topics_server_attention::ports::{GitOutput as HookGit, HookOutput, PrePushRunner};
 use topics_server_fleet::api::processes::{run_bounded, SpawnOptions};
-use topics_server_landing::api::{CommitStatus, LandingTicket};
+use topics_server_landing::api::{CommitStatus, Flow, LandRunOpts, LandingTicket};
 use topics_server_landing::auto_merge::{
-    AutoMergeResult, BuildOutcome, LandSkipCode, MergePorts, ProjectScripts, RealignOutcome, RunnerGit, SigningRunner, TaskAutoMerge, TaskMergeTarget,
+    declared_delivery_for, req_id_collisions, AutoMergeResult, BuildOutcome, DeclaredTask, LandSkipCode, MergePorts, ProjectScripts, RealignOutcome, RunnerGit,
+    SigningRunner, SpecText, TaskAutoMerge, TaskMergeTarget,
 };
 use topics_server_landing::github::landing_last_look::last_look;
 use topics_server_landing::github::merge_queue::MergeQueue;
+use topics_server_landing::history::land_attribution_gate::find_or_resign_violations;
+use topics_server_landing::history::task_landing_content_proof;
 use topics_server_landing::history::delivery_branch_ref::{self as branch_ref, resolve_delivery_branch, DeliveryBranchDeps, DeliveryBranchRef};
-use topics_server_landing::history::land_carry::{advance_live_checkout, precheck_live_checkout, AdvanceResult, RefusalCode};
+use topics_server_landing::history::land_carry::{advance_live_checkout, photograph_work, precheck_live_checkout, AdvanceResult, RefusalCode};
 use topics_server_landing::history::land_merge_undo::{self, undo_land_merge};
 use topics_server_landing::history::merged_pr_proof::{fetch_merged_pull_requests, merged_pull_request_carries, BranchPullRequest, PullRequestState};
 use topics_server_landing::history::Git;
 use topics_server_landing::ports::*;
-use topics_server_landing::records::boot::{check_production_checkout, timers, Pass, Timer};
+use topics_server_landing::ports::history::{LandText, RepoReads};
 use topics_server_landing::records::path::{last_approval_at, last_forced_approval_at};
 use topics_server_landing::records::queue::LandingQueue;
 use topics_server_review::api::ci::{github_gate, github_lane, is_github_call, repo_from_remote, QUEUE_FULL_CODE};
-use topics_server_shared::server::{boot_timer_delay::boot_timer_delay, project_scripts, quiet_mode::quiet_skip};
+use topics_server_shared::server::{project_scripts, subagent_store::subagent_branches_of};
+use topics_server_shared::services::project_path_resolver::{build_project_candidates, resolve_project_path, AliasPathFinder, ProjectCandidate};
 use topics_server_shared::shared::spec_duplicate_ids as spec;
+use topics_server_shared::shared::migration_numbers;
+use topics_server_system_around::integrations::ports::{CollisionRules, Git as UndoGit, GitOut, SpecDoc};
+use topics_server_system_around::integrations::{change_undone, realign_collisions};
+use topics_server_tasks::side::cards::branches::{card_own_branches_of, CardBranches, OwnBranchWiring};
+use topics_server_tasks::side::cards::worktree_discard;
+use topics_server_worktrees::api as trees;
+use topics_server_worktrees::ports::BranchPorts;
 
 use super::tasks::Board;
 use crate::App;
 
-const NOT_ENQUEUE: &str = "server-landing::enqueueLand";
-const NOT_BASE: &str = "server-worktrees::resolveLandingBaseFresh";
-const NOT_BRANCH: &str = "server-worktrees::integrationBranch";
-const NOT_CARRIED: &str = "server-worktrees::carriedBranch";
-const NOT_PLAIN: &str = "server-worktrees::isPlainBranchName";
-const NOT_STATUS: &str = "server-worktrees::commitStatusFromRepo";
-const NOT_OWN: &str = "server-worktrees::listOwnCommits";
-const NOT_SCRATCH: &str = "server-worktrees::scratchDir (worktree-scratch.ts)";
+mod flow;
+pub(super) mod records;
+mod sweeps;
+
+/// What a repository with a remote origin meets.
+const NOT_PULLS: &str = "GitHub's pull request and merge queue land (server-review::api::ci::Gh as server-landing::ports::GithubPulls)";
+const NOT_INSTALL: &str = "server-worktrees::installWorktreeDeps for a node checkout";
 
 fn not_wired(what: &str) -> String {
     format!("not wired: {what}")
-}
-
-fn refuse<T>(what: &str) -> Answer<T> {
-    Err(Thrown(not_wired(what)))
 }
 
 // ---- the runner ----
@@ -150,13 +163,62 @@ pub(crate) struct LandingHost {
     /// Weak: the desk holding this host lives in the registry of the app.
     app: Weak<App>,
     runner: Arc<BoundedRunner>,
+    /// The lanes of the lands run on plain threads.
+    runtime: tokio::runtime::Handle,
 }
 
 fn project_path(db: &Connection, project_id: &str) -> topics_server_core::rusqlite::Result<Option<String>> {
     db.query_row("SELECT path FROM projects WHERE id = ?1", [project_id], |r| r.get(0)).optional()
 }
 
+struct Folders;
+
+impl topics_server_shared::ports::BoardIds for Folders {
+    fn project_id_for_path(&self, path: &str) -> String {
+        topics_server_usage::projects::project_id_for_path(path)
+    }
+}
+
+/// The strings of one column, empty ones left out.
+fn column(db: &Connection, sql: &str) -> topics_server_core::rusqlite::Result<Vec<String>> {
+    let mut query = db.prepare(sql)?;
+    let rows = query.query_map([], |r| r.get::<_, Option<String>>(0))?;
+    Ok(rows.collect::<Result<Vec<_>, _>>()?.into_iter().flatten().filter(|s| !s.is_empty()).collect())
+}
+
 impl LandingHost {
+    /// `buildProjectCandidates`: registered projects, the workspace folders, then
+    /// the folders topics and terminals already name.
+    fn candidates(&self) -> Answer<Vec<ProjectCandidate>> {
+        let registered = self.read(|db| {
+            let mut query = db.prepare("SELECT path, id FROM projects WHERE archived = 0 ORDER BY updated_at DESC")?;
+            let rows = query.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+            rows.collect::<Result<Vec<_>, _>>()
+        })?;
+        // Two sources, each best effort on its own.
+        let mut extra = self.read(|db| column(db, "SELECT DISTINCT project_path FROM topics")).unwrap_or_default();
+        extra.extend(self.read(|db| column(db, "SELECT DISTINCT cwd FROM terminal_sessions")).unwrap_or_default());
+        Ok(build_project_candidates(&registered, &self.ctx.data_dir.join("workspace").to_string_lossy(), &extra))
+    }
+
+    /// Board id to checkout.
+    fn board_path(&self, candidates: &[ProjectCandidate], board_project_id: &str) -> Option<String> {
+        let mut finder = AliasPathFinder::new(&self.ctx.home.to_string_lossy());
+        resolve_project_path(&Folders, board_project_id, candidates, |path| finder.alias_paths_of(path)).map(|c| c.path)
+    }
+
+    fn board(&self) -> Answer<Arc<Board>> {
+        match self.app.upgrade().and_then(|app| app.services.find::<Board>()) {
+            Some(board) => Ok(board),
+            None => Err(Thrown(not_wired("server-tasks (no board)"))),
+        }
+    }
+
+    /// `worktreeRootDir()`.
+    fn worktree_root(&self) -> PathBuf {
+        topics_server_native_agent::host::facts::worktree_root(&self.ctx.db).into()
+    }
+
     fn read<T>(&self, query: impl FnOnce(&Connection) -> topics_server_core::rusqlite::Result<T>) -> Answer<T> {
         self.ctx.db.read_blocking(query).map_err(|e| Thrown(e.to_string()))
     }
@@ -175,27 +237,47 @@ impl LandingHost {
 impl MergeCard for LandingHost {
     fn resolve_task_merge(&self, task_id: &str) -> Answer<Option<TaskMergeTarget>> {
         let Some(worktree) = self.worktree_of(task_id)? else { return Ok(None) };
-        if worktree.mode != "branch" || worktree.branch_name.as_deref().unwrap_or("").is_empty() {
-            return Ok(None);
-        }
-        if self.read(|db| project_path(db, &worktree.project_id))?.unwrap_or_default().is_empty() {
-            return Ok(None);
-        }
-        // There is a branch to land, and no way to tell into which.
-        refuse(NOT_BRANCH)
+        let Some(branch) = worktree.branch_name.filter(|b| worktree.mode == "branch" && !b.is_empty()) else { return Ok(None) };
+        let Some(repo_path) = self.read(|db| project_path(db, &worktree.project_id))?.filter(|p| !p.is_empty()) else { return Ok(None) };
+        let default_branch = trees::integration_branch(Path::new(&repo_path));
+        Ok(Some(TaskMergeTarget { repo_path, branch, default_branch }))
     }
-    fn default_branch_of(&self, _repo: &str) -> Answer<String> {
-        refuse(NOT_BRANCH)
+    fn default_branch_of(&self, repo: &str) -> Answer<String> {
+        Ok(trees::integration_branch(Path::new(repo)))
     }
     fn declared_delivery(&self, task_id: &str) -> Answer<Option<DeclaredDelivery>> {
-        let known = self.read(|db| db.query_row("SELECT 1 FROM tasks WHERE id = ?1", [task_id], |_| Ok(())).optional())?;
-        match known {
-            None => Ok(None),
-            Some(()) => refuse(NOT_CARRIED),
-        }
+        let read = |db: &Connection| {
+            db.query_row("SELECT project_id, delivery_branch, prior_branch, past_delivery_branches FROM tasks WHERE id = ?1", [task_id], |r| {
+                Ok(DeclaredTask {
+                    project_id: r.get::<_, Option<String>>(0)?.unwrap_or_default(),
+                    delivery_branch: r.get(1)?,
+                    prior_branch: r.get(2)?,
+                    past_delivery_branches: r.get::<_, Option<String>>(3)?.map(|all| all.split_whitespace().map(str::to_string).collect()),
+                })
+            })
+            .optional()
+        };
+        let Some(task) = self.read(read)? else { return Ok(None) };
+        // A checkout that cannot be resolved is said by the land, not guessed.
+        let repo_path = self.candidates().map_err(|e| eprintln!("[land] checkout non risolto per {task_id} {}", e.0)).ok(); // allow-italian: the line Bun logs
+        let repo_path = repo_path.and_then(|all| self.board_path(&all, &task.project_id));
+        declared_delivery_for(self, &task, repo_path).map(Some)
     }
-    fn own_branches(&self, _task_id: &str) -> Answer<Vec<String>> {
-        refuse("server-worktrees::cardOwnBranches")
+    fn own_branches(&self, task_id: &str) -> Answer<Vec<String>> {
+        let board = self.board()?;
+        let card = board.read(|svc| svc.get(task_id, None)).map_err(|e| Thrown(e.to_string()))?;
+        let card: Option<CardBranches> = card.and_then(|found| serde_json::to_value(found.task).and_then(serde_json::from_value).ok());
+        let attempts = self.read(|db| {
+            let mut query = db.prepare("SELECT branch FROM task_attempts WHERE task_id = ?1 ORDER BY idx")?;
+            let rows = query.query_map([task_id], |r| r.get::<_, Option<String>>(0))?;
+            rows.collect::<Result<Vec<_>, _>>()
+        })?;
+        let worktree_branch = self.worktree_of(task_id)?.and_then(|w| w.branch_name);
+        self.read(|db| {
+            let session_key = |topic: &str| db.query_row("SELECT session_key FROM topics WHERE id = ?1", [topic], |r| r.get::<_, Option<String>>(0)).ok().flatten();
+            let children = |key: &str| subagent_branches_of(db, key).into_iter().map(Some).collect();
+            Ok(card_own_branches_of(OwnBranchWiring { card, attempt_branches: attempts, worktree_branch, session_key_of_topic: &session_key, child_branches_of: &children }))
+        })
     }
     fn approved_at(&self, task_id: &str) -> Answer<Option<String>> {
         self.read(|db| Ok(last_approval_at(db, task_id)))
@@ -212,18 +294,36 @@ impl GitIdentity for LandingHost {
 }
 
 impl Checkouts for LandingHost {
-    fn landing_base(&self, _repo: &str, _main: &str) -> Answer<LandingBase> {
-        refuse(NOT_BASE)
+    fn landing_base(&self, repo: &str, main: &str) -> Answer<LandingBase> {
+        let base = trees::resolve_landing_base(self, Path::new(repo), main);
+        Ok(LandingBase { reference: base.reference, stale: base.stale, fetch_error: Some(base.fetch_error).filter(|e| !e.is_empty()) })
     }
-    fn scratch_dir(&self, _kind: &str) -> Answer<String> {
-        refuse(NOT_SCRATCH)
+    fn scratch_dir(&self, kind: &str) -> Answer<String> {
+        let kind = match kind {
+            "land" => trees::ScratchKind::Land,
+            "realign" => trees::ScratchKind::Realign,
+            other => return Err(Thrown(format!("unknown scratch kind '{other}'"))),
+        };
+        Ok(trees::scratch_dir(kind, &self.worktree_root()).to_string_lossy().into_owned())
     }
-    fn scratch_id(&self, _parts: &[&str]) -> Answer<String> {
-        refuse(NOT_SCRATCH)
+    fn scratch_id(&self, parts: &[&str]) -> Answer<String> {
+        Ok(trees::scratch_id(parts))
     }
-    /// A deletion: never without the function that owns it.
-    fn discard(&self, _repo: &str, _path: &str) -> Answer<()> {
-        refuse("server-worktrees::discardScratch (worktree-scratch.ts)")
+    /// `discardWorktree`, and only of a throwaway checkout of the landing: any
+    /// other folder is refused.
+    fn discard(&self, repo: &str, path: &str) -> Answer<()> {
+        let scratch = self.worktree_root().join("_scratch");
+        let path = Path::new(path);
+        let inside = path.strip_prefix(&scratch).is_ok_and(|rest| rest.components().count() > 0 && rest.components().all(|c| matches!(c, std::path::Component::Normal(_))));
+        if !inside {
+            return Err(Thrown(format!("refused to discard '{}': it is not a throwaway checkout of the landing", path.display())));
+        }
+        let git = |repo: &Path, args: &[&str]| {
+            trees::run_git(repo, args, Vec::new(), trees::LONG);
+        };
+        let repo = Some(Path::new(repo)).filter(|r| !r.as_os_str().is_empty());
+        worktree_discard::discard_worktree(&git, repo, path, &worktree_discard::delete_tree);
+        Ok(())
     }
     fn registration_lost(&self, path: &str) -> Answer<bool> {
         Ok(topics_server_worktrees::api::worktree_registration_lost(Path::new(path)))
@@ -239,42 +339,60 @@ impl Checkouts for LandingHost {
     }
 }
 
+fn own_commits<'a>(main: &'a str, others: Option<&'a [String]>, own_refs: &'a [String], own_ref_prefixes: &'a [String]) -> trees::OwnCommitsOptions<'a> {
+    trees::OwnCommitsOptions { main_ref: main, others, own_refs, own_ref_prefixes }
+}
+
+fn status_of(status: trees::CommitStatus) -> CommitStatus {
+    match status {
+        trees::CommitStatus::Gone => CommitStatus::Gone,
+        trees::CommitStatus::Merged => CommitStatus::Merged,
+        trees::CommitStatus::Unmerged => CommitStatus::Unmerged,
+        trees::CommitStatus::Empty => CommitStatus::Empty,
+        trees::CommitStatus::Reverted => CommitStatus::Reverted,
+    }
+}
+
 impl CommitFacts for LandingHost {
-    fn is_plain_branch(&self, _name: &str) -> Answer<bool> {
-        refuse(NOT_PLAIN)
+    fn is_plain_branch(&self, name: &str) -> Answer<bool> {
+        Ok(trees::is_plain_branch_name(name))
     }
-    fn carried_branch(&self, _delivery: Option<&str>, _prior: Option<&str>) -> Answer<Option<String>> {
-        refuse(NOT_CARRIED)
+    fn carried_branch(&self, delivery: Option<&str>, prior: Option<&str>) -> Answer<Option<String>> {
+        Ok(trees::carried_branch(delivery, prior, &HashSet::new()).map(str::to_string))
     }
-    fn commit_is_in(&self, _repo: &str, _sha: &str, _reference: &str) -> Answer<Option<bool>> {
-        refuse("server-worktrees::commitIsAncestor")
+    fn commit_is_in(&self, repo: &str, sha: &str, reference: &str) -> Answer<Option<bool>> {
+        Ok(trees::commit_is_in(Path::new(repo), sha, reference))
     }
-    fn commit_status(&self, _repo: &str, _sha: &str, _main: &str) -> Answer<CommitStatus> {
-        refuse(NOT_STATUS)
+    fn commit_status(&self, repo: &str, sha: &str, main: &str) -> Answer<CommitStatus> {
+        Ok(status_of(trees::commit_status_from_repo(self, Path::new(repo), Some(sha), main)))
     }
-    fn content_is_on_main(&self, _repo: &str, _reference: &str, _main: &str) -> Answer<bool> {
-        refuse("server-worktrees::branchContentIsOnMain")
+    fn content_is_on_main(&self, repo: &str, reference: &str, main: &str) -> Answer<bool> {
+        Ok(trees::branch_content_is_on_main(Path::new(repo), reference, main))
     }
-    fn content_was_on_main(&self, _repo: &str, _reference: &str, _main: &str) -> Answer<bool> {
-        refuse("server-worktrees::branchContentWasOnMain")
+    fn content_was_on_main(&self, repo: &str, reference: &str, main: &str) -> Answer<bool> {
+        Ok(trees::branch_content_was_on_main(self, Path::new(repo), reference, main))
     }
-    fn other_local_branches(&self, _repo: &str, _branch: &str, _main: &str, _refs: &[String], _prefixes: &[String]) -> Answer<Option<Vec<String>>> {
-        refuse(NOT_OWN)
+    fn other_local_branches(&self, repo: &str, branch: &str, main: &str, refs: &[String], prefixes: &[String]) -> Answer<Option<Vec<String>>> {
+        Ok(trees::other_local_branches(Path::new(repo), branch, &own_commits(main, None, refs, prefixes)))
     }
-    fn count_own_commits(&self, _repo: &str, _branch: &str, _main: &str, _others: &[String]) -> Answer<Option<i64>> {
-        refuse(NOT_OWN)
+    fn count_own_commits(&self, repo: &str, branch: &str, main: &str, others: &[String]) -> Answer<Option<i64>> {
+        let count = trees::count_own_commits(Path::new(repo), branch, &own_commits(main, Some(others), &[], &[]));
+        Ok(count.and_then(|n| i64::try_from(n).ok()))
     }
     fn landed_merge_exists(&self, repo: &str, task_id: &str, main: &str) -> Answer<bool> {
-        let Some(board) = self.app.upgrade().and_then(|app| app.services.find::<Board>()) else {
-            return refuse("server-tasks::side::runs::landed_merge_range (no board)");
-        };
+        let board = self.board()?;
         Ok(topics_server_tasks::side::runs::diff_range::landed_merge_range(&*board, repo, task_id, Some(main)).is_some())
     }
-    fn migration_collision(&self, _repo: &str, _branch: &str, _main: &str) -> Answer<Option<String>> {
-        refuse("server-system-around::integrations::realign_collisions (no CollisionRules)")
+    fn migration_collision(&self, repo: &str, branch: &str, main: &str) -> Answer<Option<String>> {
+        realign_collisions::migration_number_collision(self, &Collisions::default(), repo, branch, main).map_err(Thrown)
     }
-    fn spec_id_collision(&self, _cwd: &str, _reference: &str, _main: &str) -> Answer<Option<String>> {
-        refuse("server-system-around::integrations::realign_collisions (no CollisionRules)")
+    fn spec_id_collision(&self, cwd: &str, reference: &str, main: &str) -> Answer<Option<String>> {
+        let rules = Collisions::default();
+        let found = realign_collisions::spec_id_collision(self, &rules, cwd, reference, main).map_err(Thrown)?;
+        match rules.failed.into_inner() {
+            Some(error) => Err(Thrown(error)),
+            None => Ok(found),
+        }
     }
     fn manifest_out_of_order(&self, manifest: &str) -> Answer<bool> {
         Ok(topics_server_system_around::housekeeping::manifest_order::manifest_out_of_order(manifest))
@@ -283,6 +401,35 @@ impl CommitFacts for LandingHost {
 
 fn occurrence_out(o: spec::RequirementOccurrence) -> RequirementOccurrence {
     RequirementOccurrence { id: o.id, title: o.title, id_start: o.id_start, id_end: o.id_end, heading_line: o.heading_line }
+}
+
+/// `server-system-around::integrations::CollisionRules`: the requirement id rule of
+/// the landing and the migration numbers of `server-shared`.
+#[derive(Default)]
+struct Collisions {
+    /// A rule that could not be applied is no "no collision".
+    failed: std::cell::RefCell<Option<String>>,
+}
+
+impl CollisionRules for Collisions {
+    fn req_id_collisions(&self, main_specs: &[SpecDoc], change_specs: &[SpecDoc]) -> Vec<String> {
+        let texts = |docs: &[SpecDoc]| docs.iter().map(|d| (d.path.clone(), d.text.clone())).collect::<Vec<_>>();
+        let (main, changes) = (texts(main_specs), texts(change_specs));
+        fn borrowed(docs: &[(String, String)]) -> Vec<SpecText<'_>> {
+            docs.iter().map(|(path, text)| SpecText { path, text }).collect()
+        }
+        req_id_collisions(&borrowed(&main), &borrowed(&changes)).unwrap_or_else(|error| {
+            *self.failed.borrow_mut() = Some(error);
+            Vec::new()
+        })
+    }
+    fn migrations_dir(&self) -> String {
+        migration_numbers::MIGRATIONS_DIR.to_string()
+    }
+    fn number_collisions(&self, mine: &[String], base: &[String]) -> Vec<(i64, Vec<String>)> {
+        // Migration counters are small whole numbers.
+        migration_numbers::find_number_collisions(mine, base).into_iter().map(|c| (c.version as i64, c.files)).collect()
+    }
 }
 
 impl SpecIds for LandingHost {
@@ -312,20 +459,44 @@ impl ProjectTools for LandingHost {
         let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
         Ok(project_scripts::run_script_argv(Path::new(dir), &args))
     }
-    fn install_dependencies(&self, _dir: &str) -> Answer<InstallOutcome> {
-        refuse("server-worktrees::installWorktreeDeps")
+    fn install_dependencies(&self, dir: &str) -> Answer<InstallOutcome> {
+        let app = self.app.upgrade().ok_or_else(|| Thrown("the server is closing".into()))?;
+        let _inside = self.runtime.enter();
+        let done = super::worktrees::install_deps(&app, Path::new(dir));
+        let count = |n: usize| i64::try_from(n).ok();
+        Ok(InstallOutcome { timed_out: done.timed_out, ok: count(done.ok), attempted: count(done.attempted) })
     }
     fn bundle_breakage(&self, dir: &str) -> Answer<Option<String>> {
         Ok(topics_server_system_around::housekeeping::bundle::bundle_breakage_reason(Path::new(dir)))
     }
 }
 
-impl MergeMessages for LandingHost {
-    fn neutralize_refused(&self, _cwd: &str, _neutral: &str) -> Answer<bool> {
-        refuse("server-attention::notify::land::neutralize_refused_merge_message (no PrePushRunner)")
+/// Git and the `pre-push` hook for the question about a merge message.
+impl PrePushRunner for LandingHost {
+    fn git(&self, cwd: &Path, args: &[&str], timeout: Duration, identity: bool) -> HookGit {
+        let cwd = cwd.to_string_lossy();
+        let added = if identity { self.env_for(&cwd) } else { Vec::new() };
+        let env: Vec<(&str, &str)> = added.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+        let mut argv = vec!["git", "-C", &cwd];
+        argv.extend_from_slice(args);
+        let out = self.runner.run(&Command { argv: &argv, env: &env, timeout, ..Command::default() });
+        HookGit { code: out.code, stdout: out.stdout, stderr: out.stderr }
     }
-    fn refused(&self, _cwd: &str, _parent: &str, _message: &str) -> Answer<bool> {
-        refuse("server-attention: mergeMessageRefused (land-prepush-message.ts)")
+    fn hook(&self, cwd: &Path, argv: &[String], stdin: &str, timeout: Duration) -> HookOutput {
+        let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+        let cwd = cwd.to_string_lossy();
+        // A hook that could not start or ran past the deadline exits non zero here: refused.
+        let out = self.runner.run(&Command { argv: &argv, cwd: Some(&cwd), stdin: Some(stdin), timeout, ..Command::default() });
+        HookOutput { spawn_failed: false, exit_code: Some(out.code), stderr: out.stderr, spawn_error: None }
+    }
+}
+
+impl MergeMessages for LandingHost {
+    fn neutralize_refused(&self, cwd: &str, neutral: &str) -> Answer<bool> {
+        Ok(neutralize_refused_merge_message(self, Path::new(cwd), neutral))
+    }
+    fn refused(&self, cwd: &str, parent: &str, message: &str) -> Answer<bool> {
+        Ok(merge_message_refused(self, Path::new(cwd), parent, message))
     }
 }
 
@@ -338,6 +509,30 @@ impl LandingHost {
         }
         Ok(repo_from_remote(out.stdout.trim()).ok_or_else(|| "origin is not a GitHub repository".to_string()))
     }
+
+    /// Is `origin` on a server, where a pull request may own the branch. A folder
+    /// or `file://` is not. `Err`: git could not say, which is no "no".
+    fn origin_is_remote(&self, cwd: &str) -> Result<bool, String> {
+        let listed = self.runner.git(cwd, &["remote"], timeouts::QUERY);
+        if listed.code != 0 {
+            return Err(listed.stderr.trim().to_string());
+        }
+        if !listed.stdout.lines().any(|name| name.trim() == "origin") {
+            return Ok(false);
+        }
+        let out = self.runner.git(cwd, &["remote", "get-url", "origin"], timeouts::QUERY);
+        if out.code != 0 {
+            return Err(out.stderr.trim().to_string());
+        }
+        let url = out.stdout.trim();
+        if url.starts_with("file://") {
+            return Ok(false);
+        }
+        // `scheme://…`, or the `host:path` of ssh: a colon before the first slash.
+        // One letter before the colon is a Windows drive.
+        let scp = url.split('/').next().and_then(|head| head.split_once(':')).is_some_and(|(host, _)| host.len() > 1);
+        Ok(url.contains("://") || scp)
+    }
 }
 
 impl QueueDoor for LandingHost {
@@ -346,10 +541,17 @@ impl QueueDoor for LandingHost {
         Ok(None)
     }
     fn enqueue(&self, _cwd: &str, _id: &str, _head: &str) -> Answer<Got<String>> {
-        refuse("server-landing::enqueue_pull_request (GitHub merge queue)")
+        Ok(Err(not_wired(NOT_PULLS)))
     }
-    fn merge_queue_hold(&self, _repo: &str, _branch: &str, _tip: Option<&str>, _rearm: &Rearm<'_>) -> Answer<Option<QueueHold>> {
-        refuse("server-landing::decide_ejection (merge_queue_hold would read an ejected pull request as free)")
+    /// A hold and not an error: an error inside a land is answered with
+    /// `git merge --abort` on the repository.
+    fn merge_queue_hold(&self, repo: &str, _branch: &str, _tip: Option<&str>, _rearm: &Rearm<'_>) -> Answer<Option<QueueHold>> {
+        let held = |reason: String| Some(QueueHold { code: LandSkipCode::PullRequestLandFailed, reason, note: None });
+        Ok(match self.origin_is_remote(repo) {
+            Ok(false) => None,
+            Ok(true) => held(not_wired(NOT_PULLS)),
+            Err(error) => held(format!("origin unreadable: {error}")),
+        })
     }
     fn merged_of(&self, cwd: &str, branch: &str) -> Answer<Got<Vec<QueuedPullRequest>>> {
         let slug = match self.repo(cwd)? {
@@ -398,15 +600,17 @@ fn advance(result: std::io::Result<AdvanceResult>) -> Answer<Advance> {
     })
 }
 
-/// The steps that only ask git are the crate's own; those that need the
-/// own-commit questions or a pull request port refuse.
+/// The steps that only ask git are the crate's own; the pull request land
+/// refuses.
 impl LandingSteps for LandingHost {
     fn undo_merge(&self, merge: LandMerge<'_>) -> Answer<Option<String>> {
         let LandMerge { cwd, branch, default_branch, before, live } = merge;
         Ok(undo_land_merge(self.git(), &land_merge_undo::LandMerge { cwd, branch, default_branch, before, live }))
     }
-    fn attribution(&self, _repo: &str, _branch: &str, _base: &str, _exclude: &[String]) -> Answer<AttributionReading> {
-        refuse(NOT_OWN)
+    fn attribution(&self, repo: &str, branch: &str, base: &str, exclude: &[String]) -> Answer<AttributionReading> {
+        let check = find_or_resign_violations(self.git(), self, repo, branch, base, exclude);
+        let violations = check.violations.map(|all| all.into_iter().map(|v| AttributionViolation { sha: v.sha, why: v.why }).collect());
+        Ok(AttributionReading { violations, new_tip: check.new_tip })
     }
     fn last_look(&self, look: LastLook<'_>) -> Answer<Option<LastLookStop>> {
         let wanted = look.before_merge.map(|ask| move |sha: &str| ask(Some(sha)).map_err(|thrown| thrown.0));
@@ -417,8 +621,9 @@ impl LandingSteps for LandingHost {
             LastLookStop { code, reason: stop.reason }
         }))
     }
-    fn content_proof(&self, _repo: &str, _sha: &str, _main: &str, _task_id: &str) -> Answer<Option<OnMainProof>> {
-        refuse(NOT_STATUS)
+    fn content_proof(&self, repo: &str, sha: &str, main: &str, task_id: &str) -> Answer<Option<OnMainProof>> {
+        let proof = task_landing_content_proof::content_proof(Git::query(self.runner.as_ref()), self, repo, sha, main, task_id);
+        Ok(proof.map(|p| OnMainProof { commit: p.commit, repo_path: p.repo_path }))
     }
     fn merged_pull_request_carries(&self, got: &Got<Vec<QueuedPullRequest>>, sha: &str, is_ancestor: IsAncestor<'_>) -> Answer<bool> {
         let pulls = got.as_ref().map_err(Clone::clone).map(|pulls| {
@@ -438,20 +643,123 @@ impl LandingSteps for LandingHost {
         // Git that breaks is no proof.
         Ok(merged_pull_request_carries(&pulls, sha, &|sha, head| is_ancestor(sha, head).unwrap_or(false)))
     }
-    fn land_via_pull_request(&self, _request: LandViaPrRequest<'_>) -> Answer<LandViaPr> {
-        refuse("server-review::api::ci::Gh as server-landing::ports::GithubPulls")
+    fn land_via_pull_request(&self, request: LandViaPrRequest<'_>) -> Answer<LandViaPr> {
+        let failed = |reason: String| LandViaPr::Failed { reason, no_local_merge: true, own_red: false, conflict: false };
+        Ok(match self.origin_is_remote(request.cwd) {
+            Ok(false) => LandViaPr::NoPr,
+            Ok(true) => failed(not_wired(NOT_PULLS)),
+            Err(error) => failed(format!("origin unreadable: {error}")),
+        })
     }
     fn requeue_note(&self, pr: u64, requeued: &Requeued) -> Answer<String> {
         Ok(topics_server_landing::github::land_via_pull_request::requeue_note(pr, requeued.why.as_deref()))
     }
-    fn photograph_work(&self, _cwd: &str, _task_id: &str) -> Answer<Option<String>> {
-        refuse("server-worktrees: RepoReads for server-landing::history::land_carry::photograph_work")
+    fn photograph_work(&self, cwd: &str, task_id: &str) -> Answer<Option<String>> {
+        Ok(photograph_work(self.git(), self, cwd, task_id, topics_server_core::js::now_ms()))
     }
     fn precheck_live_checkout(&self, cwd: &str, theirs: &str) -> Answer<Advance> {
         advance(precheck_live_checkout(self.git(), cwd, theirs))
     }
     fn advance_live_checkout(&self, cwd: &str, target: &str) -> Answer<Advance> {
         advance(advance_live_checkout(self.git(), cwd, target))
+    }
+}
+
+// ---- branches ----
+
+impl BranchPorts for LandingHost {
+    fn github_turn(&self) -> Result<(), String> {
+        let runtime = spawner().ok_or("no runtime for the GitHub queue")?;
+        let argv = vec!["git".to_string(), "fetch".to_string()];
+        let turn = async { github_gate().acquire(github_lane(&argv)).await };
+        std::thread::scope(|scope| scope.spawn(|| runtime.block_on(turn)).join()).unwrap_or_else(|_| Err("the GitHub queue stopped".into()))
+    }
+    fn change_undone_on(&self, repo: &Path, base: &str, tip: &str, main_ref: &str) -> Option<bool> {
+        change_undone::change_undone_on(self, &repo.to_string_lossy(), base, tip, main_ref)
+    }
+    fn some_hunk_undone_on(&self, repo: &Path, base: &str, tip: &str, main_ref: &str, paths: &[String]) -> Option<bool> {
+        change_undone::some_hunk_undone_on(self, &repo.to_string_lossy(), base, tip, main_ref, paths)
+    }
+    // The five below serve node checkouts and the project check, which nothing here runs.
+    fn install_deps(&self, _checkout: &Path) -> Result<(), String> {
+        Err(not_wired(NOT_INSTALL))
+    }
+    fn discard_worktree(&self, _repo: Option<&Path>, _path: &Path) {
+        eprintln!("[landing] {}", not_wired("server-worktrees::discardWorktree for a node checkout"));
+    }
+    fn drop_registrations_of(&self, _repo: &Path, _path: &Path) {
+        eprintln!("[landing] {}", not_wired("server-worktrees::dropRegistrationsOf"));
+    }
+    fn worktree_repo_of(&self, _path: &Path) -> Option<PathBuf> {
+        eprintln!("[landing] {}", not_wired("server-worktrees::worktreeRepoOf"));
+        None
+    }
+    fn scratch_dir(&self, kind: &str) -> PathBuf {
+        self.worktree_root().join("_scratch").join(kind)
+    }
+    fn projects_inside_worktrees(&self, _rows: &[trees::ProjectRow], _root: Option<&Path>) -> Vec<String> {
+        Vec::new()
+    }
+    fn log(&self, message: &str) {
+        eprintln!("{message}");
+    }
+}
+
+impl UndoGit for LandingHost {
+    fn git(&self, cwd: &str, args: &[&str], env: &[(&str, &str)]) -> Result<GitOut, String> {
+        let mut argv = vec!["git", "-C", cwd];
+        argv.extend_from_slice(args);
+        let out = self.runner.run(&Command { argv: &argv, env, timeout: timeouts::QUERY, ..Command::default() });
+        Ok(GitOut { code: out.code, stdout: out.stdout, stderr: out.stderr })
+    }
+}
+
+impl RepoReads for LandingHost {
+    fn own_commits(&self, repo: &str, branch: &str, main_ref: &str) -> Option<Vec<String>> {
+        trees::list_own_commits(Path::new(repo), branch, &own_commits(main_ref, None, &[], &[]))
+    }
+    fn commit_is_ancestor(&self, repo: &str, commit: &str, main_ref: &str) -> Option<bool> {
+        trees::commit_is_ancestor(Path::new(repo), commit, main_ref)
+    }
+    fn commit_status(&self, repo: &str, commit: &str, main_ref: &str) -> CommitStatus {
+        status_of(trees::commit_status_from_repo(self, Path::new(repo), Some(commit), main_ref))
+    }
+    fn branch_is_merged(&self, repo: &str, branch: &str) -> bool {
+        trees::branch_status_from_repo(Path::new(repo), Some(branch), "main") == trees::BranchStatus::Merged
+    }
+    fn branch_exists(&self, repo: &str, branch: &str) -> bool {
+        trees::branch_exists_in_repo(Path::new(repo), Some(branch))
+    }
+    fn published_main_ref(&self, repo: &str) -> String {
+        trees::published_main_ref(Path::new(repo))
+    }
+    fn change_undone_on(&self, repo: &str, base: &str, tip: &str, main_ref: &str) -> Option<bool> {
+        BranchPorts::change_undone_on(self, Path::new(repo), base, tip, main_ref)
+    }
+    fn landed_merge_range(&self, repo: &str, task_id: &str, main_ref: &str) -> Option<String> {
+        let board = self.board().ok()?;
+        topics_server_tasks::side::runs::diff_range::landed_merge_range(&*board, repo, task_id, Some(main_ref)).map(|found| found.range)
+    }
+    fn branch_content_is_on_main(&self, repo: &str, branch: &str, main_ref: &str) -> bool {
+        trees::branch_content_is_on_main(Path::new(repo), branch, main_ref)
+    }
+    fn is_own_git_root(&self, dir: &str) -> bool {
+        trees::is_own_git_root(Path::new(dir), false)
+    }
+    fn unique_source_files(&self, paths: &[String]) -> Vec<String> {
+        trees::filter_unique_source_files(paths)
+    }
+    fn exclude_stdin(&self, refs: &[String]) -> String {
+        trees::exclude_stdin(refs)
+    }
+}
+
+impl LandText for LandingHost {
+    fn card_tag(&self, task_id: &str) -> String {
+        topics_server_review::api::ci::card_tag(task_id)
+    }
+    fn conflicted_files(&self, stdout: &str) -> Vec<String> {
+        topics_server_metering::api::conflicted_files(stdout)
     }
 }
 
@@ -479,11 +787,8 @@ impl DeliveryBranchDeps for LandingHost {
         };
         self.read(read).ok().flatten()
     }
-    /// The registered projects only: the workspace scan and the folders the server
-    /// merely references are not candidates here, so those cards resolve to nothing.
     fn board_repo_path(&self, board_project_id: &str) -> Option<String> {
-        let paths = self.read(|db| db.prepare("SELECT path FROM projects")?.query_map([], |r| r.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()).ok()?;
-        paths.into_iter().find(|path| topics_server_usage::projects::project_id_for_path(path) == board_project_id)
+        self.board_path(&self.candidates().ok()?, board_project_id)
     }
     fn branch_exists(&self, repo: &str, branch: &str) -> bool {
         self.runner.git(repo, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{branch}")], timeouts::QUERY).code == 0
@@ -515,22 +820,30 @@ impl QueueStateFile for QueueFile {
 /// reads runs git or `gh`: call it off the async threads.
 pub(crate) struct LandingDesk {
     pub(crate) host: LandingHost,
-    /// The lanes of the lands: nothing enters them until `enqueueLand` exists.
+    /// The lanes of the lands.
     pub(crate) queue: LandingQueue,
     merge_queue: MergeQueue,
-    auto_merge: TaskAutoMerge,
+    auto_merge: Arc<TaskAutoMerge>,
+    flow: OnceLock<Arc<Flow>>,
 }
 
-// `enqueue_land`, `try_merge`, `realign` and `build_client` are for
-// `server-tasks-api` and `server-dispatcher`, which are not wired yet.
+const NOT_AUTO_LAND: &str = "server-landing::LandingDesk::try_auto_land (needs server-dispatcher: nobody counts the open turns)";
+const NOT_SWEEP: &str = "server-landing::LandingDesk::sweep_auto_land (needs server-dispatcher resume and server-review::CiPhase)";
+const NOT_GATE: &str = "server-landing::LandingDesk::run_checks_gate (the checks runner behind server-landing::ports::flow::FlowChecks)";
+const NOT_CAPTURE: &str = "server-landing::LandingDesk::capture_delivery (server-landing::history::task_delivery_capture has no DeliveryCaptureDeps)";
+const NOT_MEASURE: &str = "server-landing::LandingDesk::measure_node_delivery (needs run_checks_gate and server-worktrees::NodeCheckouts)";
+const NOT_SETTLE: &str = "server-landing::LandingDesk::settle_delivery (needs run_checks_gate: no delivery is ever pending)";
+
+// Several of these are for `server-tasks-api` and `server-dispatcher`, which do
+// not call them yet.
 #[allow(dead_code)]
 impl LandingDesk {
-    fn new(ctx: Ctx, app: Weak<App>, state_dir: &Path) -> Self {
+    fn new(ctx: Ctx, app: Weak<App>, state_dir: &Path, runtime: tokio::runtime::Handle) -> Self {
         let runner = Arc::new(BoundedRunner::default());
-        let host = LandingHost { ctx, app, runner: runner.clone() };
+        let host = LandingHost { ctx, app, runner: runner.clone(), runtime };
         let shared = Arc::new(host.clone());
         let signing: Arc<dyn Runner> = Arc::new(SigningRunner { runner: runner.clone(), identity: shared.clone() });
-        let auto_merge = TaskAutoMerge::new(MergePorts {
+        let auto_merge = Arc::new(TaskAutoMerge::new(MergePorts {
             git: Arc::new(RunnerGit(signing)),
             card: shared.clone(),
             checkouts: shared.clone(),
@@ -541,14 +854,79 @@ impl LandingDesk {
             pulls: shared.clone(),
             steps: shared,
             log: Arc::new(|line, thrown| eprintln!("{line} {}", thrown.map_or("", |t| t.0.as_str()))),
-        });
+        }));
         let merge_queue = MergeQueue::new(runner, Arc::new(QueueFile(state_dir.join(".state").join("merge-queue.json"))));
-        Self { host, queue: LandingQueue::default(), merge_queue, auto_merge }
+        Self { host, queue: LandingQueue::default(), merge_queue, auto_merge, flow: OnceLock::new() }
     }
 
-    /// `enqueueLand`: always an error, so no caller takes a card for queued.
-    pub(crate) fn enqueue_land(&self, _project_id: &str, _task_id: &str, _force: bool, _signer: &str) -> Result<LandingTicket, String> {
-        Err(not_wired(NOT_ENQUEUE))
+    fn flow_host(&self) -> flow::Host {
+        flow::host(self.host.app.clone(), self.host.runtime.clone(), self.auto_merge.clone())
+    }
+
+    fn flow(&self) -> &Arc<Flow> {
+        self.flow.get_or_init(|| flow::build(self.flow_host(), self.queue.clone()))
+    }
+
+    /// Why the card cannot be landed here, asked before anything is written.
+    fn land_refusal(&self, task_id: &str) -> Option<String> {
+        if self.flow_host().turn_may_be_live(task_id) {
+            return Some(not_wired("server-dispatcher::TaskDispatcher (a turn of this card may be live and nobody can cut it)"));
+        }
+        // No repository, or no branch: the flow says so on the card.
+        let repo = match self.auto_merge.land_repo_path(task_id) {
+            Ok(repo) => repo?,
+            Err(error) => return Some(format!("the repository of the card is unreadable: {}", error.0)),
+        };
+        match self.host.origin_is_remote(&repo) {
+            Ok(false) => None,
+            Ok(true) => Some(not_wired(NOT_PULLS)),
+            Err(error) => Some(format!("origin unreadable: {error}")),
+        }
+    }
+
+    fn options(force: bool, signer: &str) -> LandRunOpts {
+        LandRunOpts { force, signer: Some(signer.to_string()).filter(|s| !s.is_empty()), ..LandRunOpts::default() }
+    }
+
+    /// `enqueueLand`. An error means nothing was queued and nothing written.
+    pub(crate) fn enqueue_land(&self, project_id: &str, task_id: &str, force: bool, signer: &str) -> Result<LandingTicket, String> {
+        let mode = self.flow_host().ci_mode(project_id)?;
+        if mode != "off" {
+            return Err(not_wired("server-review::CiPhase (this board measures on CI around the land)"));
+        }
+        self.land_direct(project_id, task_id, force, signer)
+    }
+
+    /// `landDirect`: the land behind the CI phase, for the phase itself.
+    pub(crate) fn land_direct(&self, project_id: &str, task_id: &str, force: bool, signer: &str) -> Result<LandingTicket, String> {
+        if let Some(why) = self.land_refusal(task_id) {
+            return Err(why);
+        }
+        Ok(self.flow().land_direct(project_id, task_id, Self::options(force, signer)))
+    }
+
+    pub(crate) fn try_auto_land(&self, _project_id: &str, _task_id: &str) -> Result<(), String> {
+        Err(not_wired(NOT_AUTO_LAND))
+    }
+
+    pub(crate) fn sweep_auto_land(&self) -> Result<usize, String> {
+        Err(not_wired(NOT_SWEEP))
+    }
+
+    pub(crate) fn run_checks_gate(&self, _task_id: &str, _project_id: &str, _leg_ms: u64) -> Result<(), String> {
+        Err(not_wired(NOT_GATE))
+    }
+
+    pub(crate) fn capture_delivery(&self, _task_id: &str) -> Result<(), String> {
+        Err(not_wired(NOT_CAPTURE))
+    }
+
+    pub(crate) fn measure_node_delivery(&self, _task_id: &str) -> Result<(), String> {
+        Err(not_wired(NOT_MEASURE))
+    }
+
+    pub(crate) fn settle_delivery(&self, _task_id: &str) -> Result<(), String> {
+        Err(not_wired(NOT_SETTLE))
     }
 
     /// The last ticket of the card; `None` when no land was ever queued for it.
@@ -556,14 +934,19 @@ impl LandingDesk {
         self.queue.status(task_id)
     }
 
-    /// Refused before git is touched. The crate answers a port error inside a land
-    /// with `git merge --abort` on the repository, which would also throw away a
-    /// merge a person is resolving there; and no land could succeed yet.
-    pub(crate) fn try_merge(&self, _task_id: &str, _title: &str) -> Result<AutoMergeResult, String> {
-        Err(not_wired(NOT_BASE))
+    /// `tryMerge` on its own, with the refusals of a land: the flow is what writes
+    /// on the card.
+    pub(crate) fn try_merge(&self, task_id: &str, title: &str) -> Result<AutoMergeResult, String> {
+        if let Some(why) = self.land_refusal(task_id) {
+            return Err(why);
+        }
+        self.auto_merge.try_merge(task_id, title, None).map_err(|t| t.0)
     }
 
     pub(crate) fn realign(&self, task_id: &str) -> Result<RealignOutcome, String> {
+        if let Some(why) = self.land_refusal(task_id) {
+            return Err(why);
+        }
         self.auto_merge.realign(task_id).map_err(|t| t.0)
     }
 
@@ -589,269 +972,38 @@ impl LandingDesk {
         self.auto_merge.landed_pull_request_proof(task_id, commit).map(|branch| branch.is_some()).map_err(|t| t.0)
     }
 
+    /// The merge queue of `owner/name`, from the cache when it is fresh enough.
+    fn queue_of(&self, repo_path: &str) -> QueueMode {
+        match self.host.repo(repo_path) {
+            Ok(Ok(repo)) => self.merge_queue.mode(repo_path, &repo),
+            // No GitHub origin: no queue.
+            _ => QueueMode::Off,
+        }
+    }
+
     pub(crate) fn runner(&self) -> &Arc<BoundedRunner> {
         &self.host.runner
-    }
-}
-
-// ---- the landing columns of a card ----
-
-/// The functions of `server-landing` that write a card. They read on a reader
-/// and write through the board's one writer, so: never inside `Board::write`.
-pub(super) mod records {
-    use std::sync::Arc;
-
-    use serde_json::Value;
-    use topics_server_core::rusqlite::{params_from_iter, types::Value as Sql};
-    use topics_server_landing::ports::{BoardRules, BoardWrite, BounceVerdict, NewComment, StatusEvent, TaskBoard};
-    use topics_server_landing::records::path::{record_path_event, PathEvent, PATH_CATEGORY};
-    use topics_server_landing::records::{RecordError, Records};
-    use topics_server_shared::shared::media_kind;
-    use topics_server_tasks::ports::Clock;
-    use topics_server_tasks::pure::{board_base, comment_author};
-
-    use super::super::review::on_board;
-    use super::super::tasks::Board;
-
-    fn sql(value: &Value) -> Sql {
-        match value {
-            Value::Null => Sql::Null,
-            Value::Bool(b) => Sql::Integer(i64::from(*b)),
-            Value::Number(n) => n.as_i64().map_or_else(|| Sql::Real(n.as_f64().unwrap_or(0.0)), Sql::Integer),
-            Value::String(text) => Sql::Text(text.clone()),
-            other => Sql::Text(other.to_string()),
-        }
-    }
-
-    /// What `set_land_intent`, `retire_preview` and `record_path_event` ask of
-    /// the board. The rest of the port belongs to reviews and merges, which the
-    /// board does itself (`TaskService`): nothing here answers for them.
-    struct Cards(Arc<Board>);
-
-    fn unused(what: &str) {
-        eprintln!("[landing] not wired: server-landing::TaskBoard::{what}");
-    }
-
-    impl Cards {
-        fn statement(&self, change: &BoardWrite<'_>) -> Result<(String, Vec<Sql>), String> {
-            match change {
-                BoardWrite::Card { id, set, only_if } => {
-                    let columns = set.iter().map(|(c, _)| format!("{c} = ?")).collect::<Vec<_>>().join(", ");
-                    let held: String = only_if.iter().map(|(c, _)| format!(" AND {c} IS ?")).collect();
-                    let mut values: Vec<Sql> = set.iter().map(|(_, v)| sql(v)).collect();
-                    values.push(Sql::Text((*id).to_string()));
-                    values.extend(only_if.iter().map(|(_, v)| sql(v)));
-                    Ok((format!("UPDATE tasks SET {columns} WHERE id = ?{held}"), values))
-                }
-                BoardWrite::PathMark { task_id, event, at } => Ok((
-                    "INSERT INTO activity_log (id, timestamp, category, level, title, entity_type, entity_id) VALUES (?, ?, ?, 'info', ?, 'task', ?)".into(),
-                    [self.0.uuid().as_str(), at, PATH_CATEGORY, event, task_id].iter().map(|v| Sql::Text((*v).to_string())).collect(),
-                )),
-                other => Err(format!("not wired: server-landing::BoardWrite {other:?}")),
-            }
-        }
-    }
-
-    impl TaskBoard for Cards {
-        fn write(&self, changes: &[BoardWrite<'_>]) -> Result<Vec<usize>, String> {
-            let statements = changes.iter().map(|c| self.statement(c)).collect::<Result<Vec<_>, _>>()?;
-            on_board(self.0.clone(), move |svc| {
-                svc.db.execute_batch("SAVEPOINT landing_write")?;
-                let done: Result<Vec<usize>, _> = statements.into_iter().map(|(sql, values)| svc.db.execute(&sql, params_from_iter(values))).collect();
-                if done.is_err() {
-                    svc.db.execute_batch("ROLLBACK TO landing_write")?;
-                }
-                svc.db.execute_batch("RELEASE landing_write")?;
-                Ok(done?)
-            })
-        }
-        /// Read on the writer: the caller holds a reader already.
-        fn card(&self, id: &str) -> Option<Value> {
-            let id = id.to_string();
-            let found = on_board(self.0.clone(), move |svc| svc.get(&id, None)).map_err(|e| eprintln!("[landing] card: {e}")).ok()??;
-            serde_json::to_value(found.task).ok()
-        }
-        fn card_with_counts(&self, id: &str) -> Option<Value> {
-            self.card(id)
-        }
-        fn card_in_full(&self, id: &str) -> Option<Value> {
-            self.card(id)
-        }
-        fn rejected_previews(&self, raw: Option<&str>) -> Vec<String> {
-            topics_server_review::api::evidence::rejected_paths(raw)
-        }
-        fn add_comment(&self, _comment: &NewComment<'_>) -> Result<(), String> {
-            unused("add_comment");
-            Err("not wired: server-landing::TaskBoard::add_comment".into())
-        }
-        fn log_status(&self, _event: &StatusEvent<'_>) {
-            unused("log_status");
-        }
-        fn ask_parked_children(&self, _id: &str) -> Option<Value> {
-            unused("ask_parked_children");
-            None
-        }
-        /// True: a card is never closed over steps nobody looked at.
-        fn has_active_children(&self, _id: &str) -> bool {
-            unused("has_active_children");
-            true
-        }
-        fn child_left_flight(&self, _parent: &str, _by: &str) {
-            unused("child_left_flight");
-        }
-        fn release_waits_on(&self, _blocker: &str, _at: &str) {
-            unused("release_waits_on");
-        }
-        fn cap_review_bounce(&self, _id: &str, _to: &str, _by: &str) -> Result<BounceVerdict, String> {
-            unused("cap_review_bounce");
-            Err("not wired: server-landing::TaskBoard::cap_review_bounce".into())
-        }
-        fn agent_ask_on_thread(&self, _id: &str) -> Option<String> {
-            unused("agent_ask_on_thread");
-            None
-        }
-        fn write_system_delivery_ask(&self, _id: &str, _ask: Option<&str>, _fallback: Option<&str>) {
-            unused("write_system_delivery_ask");
-        }
-        fn promote_review_preview(&self, _id: &str) {
-            unused("promote_review_preview");
-        }
-        fn ensure_delivery_sheet(&self, _id: &str) {
-            unused("ensure_delivery_sheet");
-        }
-        fn duplicate_preview_of(&self, _id: &str, _preview: &str) -> Option<String> {
-            unused("duplicate_preview_of");
-            None
-        }
-        fn notifications_seen(&self, _id: &str) {
-            unused("notifications_seen");
-        }
-        fn late_note_written(&self, _id: &str, _project: Option<&str>) {
-            unused("late_note_written");
-        }
-    }
-
-    struct Rules(String);
-
-    impl BoardRules for Rules {
-        fn agent_author_sql(&self) -> &str {
-            &self.0
-        }
-        fn status_event_enters(&self, content: &str, status: &str) -> bool {
-            board_base::status_event_enters(content, status)
-        }
-        fn recorded_human(&self, by: &str) -> &'static str {
-            if comment_author::recorded_actor("human", Some(by)) == "human" { "human" } else { "agent" }
-        }
-        fn is_agent_working(&self, dispatch_state: Option<&str>) -> bool {
-            board_base::is_agent_working(dispatch_state)
-        }
-        /// Only the review decision reads it, and that one is `TaskService`'s.
-        fn snapshot_columns(&self) -> &'static [&'static str] {
-            &[]
-        }
-        fn is_delivery_sheet(&self, path: &str) -> bool {
-            media_kind::is_delivery_sheet_path(Some(path))
-        }
-        fn is_auto_preview(&self, path: &str) -> bool {
-            media_kind::is_auto_captured_preview(Some(path))
-        }
-        /// Only the question pass reads it, which nothing here runs.
-        fn question_to_prose(&self, content: &str) -> String {
-            content.to_string()
-        }
-    }
-
-    fn run<T>(board: &Arc<Board>, ask: impl FnOnce(&Records) -> Result<T, RecordError>) -> Result<T, String> {
-        let cards = Cards(board.clone());
-        let rules = Rules(comment_author::agent_author_sql("author"));
-        let now = || board.now();
-        board
-            .app
-            .ctx
-            .db
-            .read_blocking(|db| Ok(ask(&Records { db, board: &cards, rules: &rules, now: &now }).map_err(|e| e.to_string())))
-            .map_err(|e| e.to_string())?
-    }
-
-    /// Who decided to land the card, or nobody any more. The card as it is after.
-    pub(crate) fn set_land_intent(board: &Arc<Board>, task_id: &str, who: Option<&str>, in_ci: bool) -> Result<Value, String> {
-        run(board, |records| records.set_land_intent(task_id, who, in_ci))
-    }
-
-    pub(crate) fn retire_preview(board: &Arc<Board>, task_id: &str, reason: &str) -> Result<Value, String> {
-        run(board, |records| records.retire_preview(task_id, reason))
-    }
-
-    /// One mark of the landing path. Best effort, as in Bun.
-    pub(crate) fn path_mark(board: &Arc<Board>, task_id: &str, event: &str) -> Result<(), String> {
-        let event = match event {
-            "entered" => PathEvent::Entered,
-            "ci_green" => PathEvent::CiGreen,
-            "landed" => PathEvent::Landed,
-            "approved" => PathEvent::Approved,
-            "approved_over_red" => PathEvent::ApprovedOverRed,
-            other => return Err(format!("unknown landing path event '{other}'")),
-        };
-        record_path_event(&Cards(board.clone()), task_id, event);
-        Ok(())
     }
 }
 
 // ---- wiring ----
 
 pub fn install(app: &Arc<App>) {
-    app.services.put(Arc::new(LandingDesk::new(app.ctx.clone(), Arc::downgrade(app), &dirs::state_dir(&app.root))));
+    let runtime = tokio::runtime::Handle::current();
+    app.services.put(Arc::new(LandingDesk::new(app.ctx.clone(), Arc::downgrade(app), &dirs::state_dir(&app.root), runtime)));
 }
 
 pub fn router(_app: &Arc<App>) -> Router<Ctx> {
     Router::new()
 }
 
-const NOT_ARMED: &str = "[landing] not armed: auto-land sweep (not wired: server-landing::enqueueLand); landing audit, merged pull requests and unpushed lands (not wired: server-worktrees branch and own-commit questions)";
+const NOT_ARMED: &str = "[landing] not armed: auto-land sweep (not wired: server-dispatcher::TaskDispatcher::resume and its count of open turns, server-review::CiPhase, the checks runner of the flow)";
 
 pub fn start(app: &Arc<App>) {
     static SAID: std::sync::Once = std::sync::Once::new();
     SAID.call_once(|| eprintln!("{NOT_ARMED}"));
-    arm_production_check(app, &topics_server_shared::api::process_env());
+    sweeps::arm(app, &topics_server_shared::api::process_env());
 }
-
-/// Bun's timer of the production check; `None` in quiet mode.
-fn production_timer(env: &topics_server_shared::api::Env) -> Option<Timer> {
-    let delay = |d: Duration| Duration::from_millis(boot_timer_delay(d.as_millis() as f64, env) as u64);
-    timers(&|what| quiet_skip(what, env), &delay).into_iter().find(|t| t.pass == Pass::ProductionCheckout)
-}
-
-/// `TOPICS_LIVE_CHECKOUT`, else the checkout the server runs from.
-fn live_checkout(runner: &dyn Runner, root: &Path, env: &topics_server_shared::api::Env) -> Option<String> {
-    if let Some(named) = env.get("TOPICS_LIVE_CHECKOUT").filter(|v| !v.is_empty()) {
-        return Some(named.clone());
-    }
-    let out = runner.git(&root.to_string_lossy(), &["rev-parse", "--show-toplevel"], timeouts::QUERY);
-    (out.code == 0).then(|| out.stdout.trim().to_string()).filter(|s| !s.is_empty())
-}
-
-fn arm_production_check(app: &Arc<App>, env: &topics_server_shared::api::Env) -> Option<tokio::task::JoinHandle<()>> {
-    let timer = production_timer(env)?;
-    let desk = app.services.find::<LandingDesk>()?;
-    let script = app.root.join("scripts").join("live-checkout-check.sh").to_string_lossy().into_owned();
-    let (root, env) = (app.root.clone(), env.clone());
-    Some(tokio::spawn(async move {
-        let runner = desk.runner().clone();
-        let found = runner.clone();
-        let Ok(Some(live)) = tokio::task::spawn_blocking(move || live_checkout(found.as_ref(), &root, &env)).await else { return };
-        tokio::time::sleep(timer.first).await;
-        loop {
-            let (runner, script, live) = (runner.clone(), script.clone(), live.clone());
-            if tokio::task::spawn_blocking(move || check_production_checkout(runner.as_ref(), &script, Some(&live))).await.is_err() {
-                eprintln!("[live-checkout] controllo fallito"); // allow-italian: the line Bun logs
-            }
-            // The interval counts from the first run.
-            tokio::time::sleep(timer.every).await;
-        }
-    }))
-}
-
 
 // The fake `git` and `gh` of these tests are shell scripts, so they build only where a shell runs them.
 #[cfg(all(test, unix))]
@@ -865,6 +1017,11 @@ mod tests {
     use topics_server_review::ports::evidence::DeliveryFiles;
 
     use super::super::review::ReviewHost;
+    use topics_server_landing::ports::{BoardWrite, NewComment};
+    use topics_server_landing::records::boot::Pass;
+
+    use super::super::tasks::Board;
+    use super::sweeps::{arm_production_check, production_timer, Sweeps};
     use super::*;
 
     struct Folder(PathBuf);
@@ -991,34 +1148,128 @@ mod tests {
         app.services.get::<LandingDesk>()
     }
 
-    #[tokio::test]
-    async fn a_land_is_refused_by_name_and_the_repository_is_not_touched() {
+    /// A merge a person is resolving in the checkout.
+    fn half_merged(repo: &Path) {
+        git(repo, &["switch", "-qc", "other"]);
+        commit(repo, "work.txt", "theirs\n");
+        git(repo, &["switch", "-q", "main"]);
+        commit(repo, "work.txt", "ours\n");
+        assert!(!Program::new("git").args(["merge", "other"]).current_dir(repo).output().unwrap().status.success());
+        std::fs::write(repo.join("work.txt"), "resolved by hand\n").unwrap();
+    }
+
+    fn half_merge_is_there(repo: &Path, head: &str) {
+        assert_eq!(git(repo, &["rev-parse", "HEAD"]), head);
+        assert_eq!(std::fs::read_to_string(repo.join("work.txt")).unwrap(), "resolved by hand\n");
+        assert!(repo.join(".git/MERGE_HEAD").exists());
+    }
+
+    async fn blocking<T: Send + 'static>(desk: &Arc<LandingDesk>, ask: impl FnOnce(&LandingDesk) -> T + Send + 'static) -> T {
+        let desk = desk.clone();
+        tokio::task::spawn_blocking(move || ask(&desk)).await.unwrap()
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_land_that_cannot_be_done_is_refused_and_nothing_is_written() {
         let folder = Folder::new("refused");
         let app = app(&folder);
         let repo = folder.0.join("repo");
         repository(&repo);
         delivered_card(&app, &repo);
-        // A merge a person is resolving in the checkout.
-        git(&repo, &["switch", "-qc", "other"]);
-        commit(&repo, "work.txt", "theirs\n");
-        git(&repo, &["switch", "-q", "main"]);
-        commit(&repo, "work.txt", "ours\n");
-        assert!(!Program::new("git").args(["merge", "other"]).current_dir(&repo).output().unwrap().status.success());
-        std::fs::write(repo.join("work.txt"), "resolved by hand\n").unwrap();
+        half_merged(&repo);
         let (desk, head) = (desk(&app), git(&repo, &["rev-parse", "HEAD"]));
+        let refused = |why: &'static str| {
+            let desk = desk.clone();
+            async move {
+                let said = blocking(&desk, |desk| {
+                    [
+                        desk.enqueue_land("p", "t1", false, "me").unwrap_err(),
+                        desk.land_direct("p", "t1", false, "me").unwrap_err(),
+                        desk.try_merge("t1", "title").unwrap_err(),
+                        desk.realign("t1").unwrap_err(),
+                    ]
+                })
+                .await;
+                assert!(said.iter().all(|s| s.starts_with(why)), "{said:?}");
+            }
+        };
 
-        assert_eq!(desk.enqueue_land("p", "t1", false, "me").unwrap_err(), "not wired: server-landing::enqueueLand");
-        assert_eq!(desk.try_merge("t1", "title").unwrap_err(), "not wired: server-worktrees::resolveLandingBaseFresh");
-        assert_eq!(desk.realign("t1").unwrap_err(), "not wired: server-worktrees::carriedBranch");
-        assert_eq!(desk.landed_by_pull_request("t1", "abc").unwrap_err(), "not wired: server-worktrees::carriedBranch");
+        // A turn that may be live.
+        sql(&app, "INSERT INTO task_attempts (id, task_id, idx, state, created_at) VALUES ('a1','t1',0,'running','x');".into());
+        refused("not wired: server-dispatcher::TaskDispatcher").await;
+        sql(&app, "DELETE FROM task_attempts;".into());
+        // An origin on a server: a pull request may own the branch.
+        git(&repo, &["remote", "add", "origin", "git@github.com:owner/name.git"]);
+        refused("not wired: GitHub's pull request and merge queue land").await;
+
+        blocking(&desk, |desk| {
+            assert!(desk.try_auto_land("p", "t1").is_err());
+            assert!(desk.sweep_auto_land().is_err());
+            assert!(desk.run_checks_gate("t1", "p", 1).is_err());
+            assert!(desk.capture_delivery("t1").is_err());
+            assert!(desk.measure_node_delivery("t1").is_err());
+            assert!(desk.settle_delivery("t1").is_err());
+        })
+        .await;
         assert_eq!(desk.status("t1"), None);
-        assert_eq!(git(&repo, &["rev-parse", "HEAD"]), head);
-        assert_eq!(std::fs::read_to_string(repo.join("work.txt")).unwrap(), "resolved by hand\n");
-        assert!(repo.join(".git/MERGE_HEAD").exists());
+        half_merge_is_there(&repo, &head);
+        assert_eq!(value(&app, "SELECT COUNT(*) || '' FROM task_comments").as_deref(), Some("0"));
+        assert_eq!(card(&app), ("review".into(), None));
     }
 
-    #[tokio::test]
-    async fn a_worktree_to_land_asks_for_the_integration_branch_and_deletes_nothing() {
+    /// The land of a person on a repository with no server origin, end to end.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_card_lands_on_main_and_closes_and_its_branch_stays() {
+        let folder = Folder::new("landed");
+        let app = app(&folder);
+        let repo = folder.0.join("repo");
+        repository(&repo);
+        delivered_card(&app, &repo);
+        let desk = desk(&app);
+        let project = value(&app, "SELECT project_id FROM tasks WHERE id = 't1'").unwrap();
+
+        let settled = blocking(&desk, move |desk| {
+            desk.enqueue_land(&project, "t1", false, "me").unwrap();
+            desk.queue.when_settled("t1").unwrap()
+        })
+        .await;
+
+        assert_eq!((settled.outcome, settled.error), (Some(topics_server_landing::api::LandOutcome::Landed), None), "{:?}", settled.reason);
+        assert_eq!(std::fs::read_to_string(repo.join("card.txt")).unwrap(), "card\n");
+        assert_eq!(card(&app), ("done".into(), Some("landed".into())));
+        git(&repo, &["rev-parse", "--verify", "refs/heads/topics/card"]);
+    }
+
+    /// Bun sends a conflict back to the agent. Nothing can resume one here, so the
+    /// card stays in review and says why; the repository is as it was.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_conflicting_land_stops_and_leaves_main_where_it_was() {
+        let folder = Folder::new("conflict");
+        let app = app(&folder);
+        let repo = folder.0.join("repo");
+        repository(&repo);
+        commit(&repo, "card.txt", "main has its own\n");
+        delivered_card(&app, &repo);
+        let (desk, head) = (desk(&app), git(&repo, &["rev-parse", "main"]));
+        let project = value(&app, "SELECT project_id FROM tasks WHERE id = 't1'").unwrap();
+
+        let settled = blocking(&desk, move |desk| {
+            desk.enqueue_land(&project, "t1", false, "me").unwrap();
+            desk.queue.when_settled("t1").unwrap()
+        })
+        .await;
+
+        assert_ne!(settled.outcome, Some(topics_server_landing::api::LandOutcome::Landed));
+        assert_eq!(git(&repo, &["rev-parse", "main"]), head);
+        assert_eq!(std::fs::read_to_string(repo.join("card.txt")).unwrap(), "main has its own\n");
+        assert_eq!(git(&repo, &["status", "--porcelain"]), "");
+        assert_eq!(card(&app), ("review".into(), Some("unlanded".into())));
+        let note = value(&app, "SELECT content FROM task_comments WHERE task_id = 't1' AND content LIKE '%NON riuscito%'").unwrap(); // allow-italian: the note Bun writes
+        assert!(note.contains("server-dispatcher::TaskDispatcher::resume"), "{note}");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_worktree_to_land_is_resolved_and_nothing_is_deleted() {
         let folder = Folder::new("worktree");
         let app = app(&folder);
         let repo = folder.0.join("repo");
@@ -1032,8 +1283,18 @@ mod tests {
                 .into(),
         );
         let desk = desk(&app);
-        assert_eq!(desk.realign("t1").unwrap_err(), "not wired: server-worktrees::integrationBranch");
-        assert_eq!(desk.host.discard("repo", repo.to_str().unwrap()).unwrap_err().0, "not wired: server-worktrees::discardScratch (worktree-scratch.ts)");
+        let target = desk.host.resolve_task_merge("t1").unwrap().unwrap();
+        assert_eq!((target.repo_path.as_str(), target.branch.as_str(), target.default_branch.as_str()), (repo.to_str().unwrap(), "topics/card", "main"));
+        let declared = desk.host.declared_delivery("t1").unwrap().unwrap();
+        assert_eq!((declared.repo_path.as_deref(), declared.branch.as_deref(), declared.own_refs), (repo.to_str(), Some("topics/card"), vec!["topics/card".to_string()]));
+        let host = desk.clone();
+        let own = tokio::task::spawn_blocking(move || host.host.own_branches("t1").map_err(|t| t.0)).await.unwrap().unwrap();
+        assert_eq!(own, ["topics/card"]);
+        // Only a throwaway checkout of the landing is ever discarded.
+        let scratch = Checkouts::scratch_dir(&desk.host, "land").unwrap();
+        for other in [repo.to_string_lossy().into_owned(), format!("{scratch}/../../repo")] {
+            assert!(desk.host.discard("", &other).unwrap_err().0.starts_with("refused to discard"));
+        }
         assert!(repo.join("work.txt").exists());
         let found = desk.delivery_ref("t1").unwrap();
         assert_eq!((found.branch.as_str(), found.worktree_path.as_deref()), ("topics/card", Some("/nowhere")));
@@ -1166,8 +1427,12 @@ esac"#,
         let plans = desk.host.plan_duplicate_ids(text, Some("### Requirement: AB-01 — one\n")).unwrap();
         assert!(matches!(plans.as_slice(), [DuplicatePlan::Renumber { id, new_id, .. }] if id == "AB-01" && new_id == "AB-02"), "{plans:?}");
         assert_eq!(desk.host.approved_at("t1").unwrap(), None);
-        assert!(desk.host.commit_status("/r", "a", "main").is_err());
-        assert!(desk.host.refused("/r", "a", "m").is_err());
+        assert_eq!(desk.host.scratch_id(&["a", "b"]).unwrap().len(), 16);
+        // No repository, no collision to find; no package, nothing to install.
+        assert_eq!(desk.host.migration_collision("/r", "b", "main").unwrap(), None);
+        assert_eq!(desk.host.install_dependencies("/r").unwrap().attempted, Some(0));
+        // A merge message nobody could ask git about reads as refused.
+        assert!(desk.host.refused("/r", "a", "m").unwrap());
     }
 
     #[tokio::test]
@@ -1193,5 +1458,145 @@ esac"#,
         }
         task.abort();
         assert_eq!(std::fs::read_to_string(live.join("asked")).unwrap(), format!("{named}\n"));
+    }
+
+    // ---- the passes over cards and repositories ----
+
+    /// A repository with a bare origin that has `main`, and the card `t1` delivered
+    /// on `topics/card`.
+    fn published(folder: &Folder, app: &Arc<App>) -> (PathBuf, PathBuf) {
+        let (repo, origin) = (folder.0.join("repo"), folder.0.join("origin.git"));
+        repository(&repo);
+        git(&folder.0, &["init", "-q", "--bare", "-b", "main", "origin.git"]);
+        git(&repo, &["remote", "add", "origin", origin.to_str().unwrap()]);
+        git(&repo, &["push", "-q", "origin", "main"]);
+        delivered_card(app, &repo);
+        (repo, origin)
+    }
+
+    async fn pass(app: &Arc<App>, pass: Pass) {
+        let sweeps = Sweeps::of(app).unwrap();
+        tokio::task::spawn_blocking(move || sweeps.run(pass, &Default::default(), &Default::default())).await.unwrap();
+    }
+
+    fn value(app: &Arc<App>, statement: &str) -> Option<String> {
+        app.ctx.db.read_blocking(|db| db.query_row(statement, [], |r| r.get::<_, Option<String>>(0))).unwrap()
+    }
+
+    fn card(app: &Arc<App>) -> (String, Option<String>) {
+        (value(app, "SELECT status FROM tasks WHERE id = 't1'").unwrap(), value(app, "SELECT landing_state FROM tasks WHERE id = 't1'"))
+    }
+
+    fn land_by_hand(repo: &Path) {
+        git(repo, &["merge", "--no-ff", "-qm", "merge task t1: A card", "topics/card"]);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_unpushed_land_goes_to_origin_and_closes_its_card() {
+        let folder = Folder::new("unpushed");
+        let app = app(&folder);
+        let (repo, origin) = published(&folder, &app);
+        land_by_hand(&repo);
+        sql(&app, "UPDATE tasks SET landing_state = 'unpushed' WHERE id = 't1';".into());
+
+        pass(&app, Pass::UnpushedLands).await;
+
+        assert_eq!(git(&origin, &["rev-parse", "main"]), git(&repo, &["rev-parse", "main"]));
+        assert_eq!(card(&app), ("done".into(), Some("landed".into())));
+        assert_eq!(value(&app, "SELECT done_actor FROM tasks WHERE id = 't1'").as_deref(), Some("system"));
+        let history = value(&app, "SELECT group_concat(kind, ',') FROM (SELECT kind FROM task_comments WHERE task_id = 't1' ORDER BY kind)");
+        assert_eq!(history.as_deref(), Some("service,status"));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_push_that_is_refused_leaves_the_card_unpushed() {
+        let folder = Folder::new("refused-push");
+        let app = app(&folder);
+        let (repo, origin) = published(&folder, &app);
+        land_by_hand(&repo);
+        program(&origin.join("hooks"), "pre-receive", "exit 1");
+        sql(&app, "UPDATE tasks SET landing_state = 'unpushed' WHERE id = 't1';".into());
+        let before = git(&origin, &["rev-parse", "main"]);
+
+        pass(&app, Pass::UnpushedLands).await;
+
+        assert_eq!(git(&origin, &["rev-parse", "main"]), before);
+        assert_eq!(card(&app), ("review".into(), Some("unpushed".into())));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_merged_pull_request_closes_its_card_and_a_silent_github_changes_nothing() {
+        let folder = Folder::new("merged");
+        let app = app(&folder);
+        let repo = folder.0.join("repo");
+        repository(&repo);
+        git(&repo, &["remote", "add", "origin", "git@github.com:owner/name.git"]);
+        delivered_card(&app, &repo);
+        let (desk, bin) = (desk(&app), folder.0.join("bin"));
+        program(&bin, "gh", "exit 1");
+        fake_path(&desk, &bin);
+        pass(&app, Pass::MergedPullRequests).await;
+        assert_eq!(card(&app), ("review".into(), None));
+
+        let head = git(&repo, &["rev-parse", "topics/card"]);
+        let answer = format!(
+            r#"{{"data":{{"repository":{{"defaultBranchRef":{{"name":"main"}},"pullRequests":{{"nodes":[{{"number":7,"state":"MERGED","mergedAt":"2026-01-02T00:00:00Z","baseRefName":"main","headRefOid":"{head}","mergeCommit":{{"oid":"abc1234"}}}}]}}}}}}}}"#
+        );
+        program(&bin, "gh", &format!("echo '{answer}'"));
+        // A step still open keeps the card open, with no mark and no news.
+        sql(&app, "INSERT INTO tasks (id, project_id, text, created_at, updated_at, parent_task_id, status) VALUES ('s1','p','step','x','x','t1','todo');".into());
+        pass(&app, Pass::MergedPullRequests).await;
+        assert_eq!(card(&app), ("review".into(), None));
+
+        sql(&app, "UPDATE tasks SET status = 'done' WHERE id = 's1';".into());
+        pass(&app, Pass::MergedPullRequests).await;
+        assert_eq!(card(&app), ("done".into(), Some("landed".into())));
+        let said = value(&app, "SELECT content FROM task_comments WHERE task_id = 't1' AND kind = 'service'").unwrap();
+        assert!(said.contains("#7") && said.contains("abc1234"), "{said}");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_audit_says_what_is_on_main_and_what_is_not() {
+        let folder = Folder::new("audit");
+        let app = app(&folder);
+        let repo = folder.0.join("repo");
+        repository(&repo);
+        // The verdict by content needs lines that say something.
+        git(&repo, &["switch", "-q", "topics/card"]);
+        let lines: String = (0..8).map(|n| format!("export const delivered{n} = \"a line long enough to be recognised as this card's own work\";\n")).collect();
+        commit(&repo, "card.txt", &lines);
+        git(&repo, &["switch", "-q", "main"]);
+        delivered_card(&app, &repo);
+        sql(&app, "UPDATE tasks SET status = 'done' WHERE id = 't1';".into());
+
+        pass(&app, Pass::LandingAudit).await;
+        assert_eq!(card(&app), ("done".into(), Some("unlanded".into())));
+        let notes = "SELECT COUNT(*) || '' FROM task_comments WHERE task_id = 't1' AND content LIKE 'Non è su main%'";
+        assert_eq!(value(&app, notes).as_deref(), Some("1"));
+        // The backfill measured the delivery on its way.
+        assert_eq!(value(&app, "SELECT delivery_files_changed || '' FROM tasks WHERE id = 't1'").as_deref(), Some("1"));
+
+        land_by_hand(&repo);
+        pass(&app, Pass::LandingAudit).await;
+        assert_eq!(card(&app), ("done".into(), Some("landed".into())));
+        assert_eq!(value(&app, notes).as_deref(), Some("1"));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_board_writes_and_answers_what_the_records_ask() {
+        let folder = Folder::new("board");
+        let app = app(&folder);
+        sql(&app, "INSERT INTO tasks (id, project_id, text, created_at, updated_at, status, description) VALUES ('t1','p','x','x','x','review','d');".into());
+        let board = app.services.get::<Board>();
+        let asked = tokio::task::spawn_blocking(move || {
+            records::run_on(&board, &records::own_readers(&board), |r| {
+                r.board.add_comment(&NewComment { task_id: "t1", author: "system", content: "said".into(), ..Default::default() }).map_err(topics_server_landing::records::RecordError::Failed)?;
+                let note = r.board.write(&[BoardWrite::Note { task_id: "t1", author: "system", content: "Claim: one", at: "x" }, BoardWrite::DropNotes { task_id: "t1", prefix: "Claim:" }]);
+                let held = r.board.cap_review_bounce("t1", "in_progress", "system").map_err(topics_server_landing::records::RecordError::Failed)?;
+                Ok((note, held.held))
+            })
+        });
+        let (note, held) = asked.await.unwrap().unwrap();
+        assert_eq!((note.unwrap(), held), (vec![1, 1], false));
     }
 }

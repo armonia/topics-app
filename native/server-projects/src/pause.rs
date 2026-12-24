@@ -44,6 +44,9 @@ pub enum QuotaRoute<'a> {
     Hold(&'a str),
 }
 
+/// SECURITY: as in Bun, none of these asks whether the caller sees the project:
+/// a paired device that is not a guest may pause, reopen or raise the limit of
+/// one hidden from it, knowing its id or folder. Kept, and reported.
 pub fn route<'a>(method: &str, path: &'a str) -> Option<QuotaRoute<'a>> {
     let parts: Vec<&str> = path.split('/').collect();
     Some(match (method, parts.as_slice()) {
@@ -274,7 +277,7 @@ fn not_wired() -> (Outcome, Effects) {
 }
 
 fn done(body: Value, frames: Vec<Value>, effects: Effects) -> (Outcome, Effects) {
-    (Outcome { reply: Reply::ok(body), frames, raw: None }, effects)
+    (Outcome { frames, ..Reply::ok(body).into() }, effects)
 }
 
 fn set_limit(env: &Env, db: &Connection, request: &Request, meter: &Meter) -> rusqlite::Result<(Outcome, Effects)> {
