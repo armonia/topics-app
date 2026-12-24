@@ -14,7 +14,7 @@ import type { KeyObject } from "node:crypto";
 import type { AppContext, RouteHandler } from "../types";
 import { createConnectionsRouter } from "./connections";
 import { migratedDb } from "../schedule/command-test-support";
-import { newConnection, saveConnections, type CommandRunner } from "../services/connections-registry";
+import { loadConnections, newConnection, saveConnections, type CommandRunner } from "../services/connections-registry";
 import { loadRequests, openRequest } from "../services/connection-requests";
 import { clearTestKey, enrollTestKey, INTERFACE_MARK, personRequest } from "../lib/person-signature-test-support";
 
@@ -23,13 +23,14 @@ let key: KeyObject;
 let dir: string;
 let router: RouteHandler;
 let requestsFile: string;
+let connectionsFile: string;
 let requestId: string;
 const calls: string[] = [];
 
 beforeEach(async () => {
   key = (await enrollTestKey()).privateKey;
   dir = mkdtempSync(join(tmpdir(), "conn-req-route-"));
-  const connectionsFile = join(dir, "connections.json");
+  connectionsFile = join(dir, "connections.json");
   requestsFile = join(dir, "connection-requests.json");
   const row = { ...newConnection({ name: "Service A", checkCommand: ["check"], renewCommand: ["renew"], account: "account-label" })!, status: "needs-person" as const, failedRounds: 2 };
   saveConnections([row], connectionsFile);
@@ -46,8 +47,8 @@ beforeEach(async () => {
 });
 afterEach(() => { clearTestKey(); rmSync(dir, { recursive: true, force: true }); });
 
-async function enter(method: string, target: string, opts: { signed?: boolean; headers?: Record<string, string> } = {}): Promise<Response> {
-  const req = await personRequest(method, target, { body: method === "GET" ? undefined : {}, headers: opts.headers ?? INTERFACE_MARK, ...(opts.signed ? { key } : {}) });
+async function enter(method: string, target: string, opts: { signed?: boolean; headers?: Record<string, string>; body?: unknown } = {}): Promise<Response> {
+  const req = await personRequest(method, target, { body: method === "GET" ? undefined : (opts.body ?? {}), headers: opts.headers ?? INTERFACE_MARK, ...(opts.signed ? { key } : {}) });
   const url = new URL(req.url);
   return (await router(req, url, url.pathname, method))!;
 }
@@ -96,8 +97,40 @@ describe("CONN-05: only the person answers a connection request", () => {
     const list = (await (await enter("GET", "/api/connections")).json()) as { connections: Array<{ id: string; checkCommand?: string[] }> };
     // The list never carries the commands.
     expect(list.connections[0].checkCommand).toBeUndefined();
-    const res = await enter("POST", `/api/connections/${list.connections[0].id}/renew`);
+    const res = await enter("POST", `/api/connections/${list.connections[0].id}/renew`, { signed: true });
     expect(res.status).toBe(200);
     expect(loadRequests(requestsFile)[0].status).toBe("resolved-by-recovery");
   });
+});
+
+describe("only the person adds, removes or renews a connection", () => {
+  const row = { name: "Planted", checkCommand: ["check"], renewCommand: ["renew"] };
+  const actions: Array<[string, string, () => string, unknown]> = [
+    ["add", "POST", () => "/api/connections", row],
+    ["remove", "DELETE", () => `/api/connections/${loadConnections(connectionsFile)[0].id}`, undefined],
+    ["renew", "POST", () => `/api/connections/${loadConnections(connectionsFile)[0].id}/renew`, undefined],
+  ];
+
+  for (const [name, method, target, body] of actions) {
+    test(`${name}: an agent, a bare call and the unsigned interface get person_only`, async () => {
+      const before = loadConnections(connectionsFile);
+      for (const opts of [
+        { headers: {} },
+        { headers: DAEMON_TOKEN },
+        { headers: { ...INTERFACE_MARK, ...DAEMON_TOKEN }, signed: true },
+        { headers: INTERFACE_MARK },
+      ]) {
+        const res = await enter(method, target(), { ...opts, body });
+        expect(res.status).toBe(403);
+        expect(((await res.json()) as { code: string }).code).toBe("person_only");
+      }
+      expect(loadConnections(connectionsFile)).toEqual(before);
+      expect(calls).toHaveLength(0);
+    });
+
+    test(`${name}: the person's signed request goes through`, async () => {
+      const res = await enter(method, target(), { signed: true, body });
+      expect(res.status).toBe(name === "add" ? 201 : 200);
+    });
+  }
 });
