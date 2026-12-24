@@ -67,7 +67,7 @@ import { deliverAnswer } from "../lib/ask-user-bridge";
 import { resolveCreatedSource } from "../lib/created-by";
 import { createTaskService, projectIdForPath, type TaskService } from "../services/tasks";
 import type { Task } from "../services/task-shapes";
-import { loadBoardFamilyLinks } from "../services/project-family-rows";
+import { loadBoardFamilyLinks, loadOrphanedMembers } from "../services/project-family-rows";
 import { computeDispatchCapacity } from "../services/dispatch-capacity";
 import { activeFrozenCount } from "../services/budget-governor";
 import { swapFrozenCount } from "../lib/swap-freeze-hold";
@@ -981,7 +981,7 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
       if (method === "GET") {
         const { projects, labelOnly } = listPickerProjects(loadRegisteredProjects(db), knownDirs());
         // `families`: the projects that sit under another one (accorpa / separa), in board ids.
-        return json({ projects, labelOnly, newProjectDir: newDir(), families: loadBoardFamilyLinks(db) });
+        return json({ projects, labelOnly, newProjectDir: newDir(), families: loadBoardFamilyLinks(db), orphanedMembers: loadOrphanedMembers(db) });
       }
       if (method === "POST") {
         if (!opts?.workspaceDir) return json({ error: "workspace not configured", code: "invalid_input" }, 500);

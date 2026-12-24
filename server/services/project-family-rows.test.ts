@@ -4,7 +4,8 @@ import { Database } from "bun:sqlite";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadBoardFamilyLinks } from "./project-family-rows";
+import { projectIdForPath } from "../../shared/board";
+import { loadBoardFamilyLinks, loadOrphanedMembers } from "./project-family-rows";
 
 const root = mkdtempSync(join(tmpdir(), "family-links-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -31,6 +32,9 @@ describe("loadBoardFamilyLinks", () => {
     }
     const flags = Object.fromEntries(loadBoardFamilyLinks(db).map((l) => [l.rowId, l.linkedCheckout]));
     expect(flags).toEqual({ plain: false, module: false, worktree: true, gone: true });
+    db.run("UPDATE projects SET archived = 1 WHERE id = 'box'");
+    // The linked worktree and the missing folder are not projects of their own.
+    expect(loadOrphanedMembers(db)).toEqual([paths.plain, paths.module].map(projectIdForPath));
     db.close();
   });
 });

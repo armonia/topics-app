@@ -74,6 +74,12 @@ export function waitingQueue(
     out.push(t);
   };
 
+  // A pinned folder holds projects, which hold the chats.
+  const takeUnder = (item: SidebarItem) => {
+    if (item.type === 'project') item.children?.forEach(takeUnder);
+    else take(item);
+  };
+
   const pinnedById = new Map<string, SidebarItem>();
   const collect = (item: SidebarItem) => {
     if (item.pinned) pinnedById.set(item.id, item);
@@ -83,8 +89,7 @@ export function waitingQueue(
   for (const id of pinnedIds) {
     const item = pinnedById.get(id);
     if (!item) continue;
-    if (item.type === 'project') for (const child of item.children ?? []) take(child);
-    else take(item);
+    takeUnder(item);
   }
 
   const unpinned = items.filter(i => !i.pinned);

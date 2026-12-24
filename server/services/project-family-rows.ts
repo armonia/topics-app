@@ -8,7 +8,7 @@
 import type { Database } from "bun:sqlite";
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { familyLinks, isMergeMode, type BoardFamilyLink, type FamilyRow } from "../../shared/project-family";
+import { boardIdOfRow, familyLinks, isMergeMode, type BoardFamilyLink, type FamilyRow } from "../../shared/project-family";
 
 interface RawRow {
   id: string;
@@ -50,6 +50,15 @@ function isLinkedCheckout(path: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** Board ids of the folder projects whose live parent is gone to the archive. */
+export function loadOrphanedMembers(db: Database): string[] {
+  const rows = loadFamilyRows(db);
+  const archived = new Set(rows.filter((r) => r.archived).map((r) => r.id));
+  return rows
+    .filter((r) => !r.archived && r.parentId && archived.has(r.parentId) && r.mergeMode === "accorpa" && !isLinkedCheckout(r.path))
+    .map(boardIdOfRow);
 }
 
 /** The family links the client draws, each saying whether its child is only a checkout. */

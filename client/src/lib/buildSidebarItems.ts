@@ -1140,15 +1140,29 @@ export function groupSidebarItemsByState(
   attention: AttentionRows,
 ): Record<SidebarStateBucket, SidebarItem[]> {
   const groups: Record<SidebarStateBucket, SidebarItem[]> = { 'needs-you': [], finished: [], working: [], rest: [] };
+  // A folder's projects hold rows of their own: the walk goes down into them.
+  const promote = (project: SidebarItem): SidebarItem => {
+    const remaining: SidebarItem[] = [];
+    let changed = false;
+    for (const child of project.children ?? []) {
+      if (child.type === 'project') {
+        const kept = promote(child);
+        changed ||= kept !== child;
+        remaining.push(kept);
+        continue;
+      }
+      const bucket = sidebarItemState(child, attention);
+      if (bucket === 'rest') remaining.push(child);
+      else {
+        changed = true;
+        groups[bucket].push(child);
+      }
+    }
+    return changed ? { ...project, children: remaining } : project;
+  };
   for (const item of items) {
     if (item.type === 'project' && item.children?.length) {
-      const remaining: SidebarItem[] = [];
-      for (const child of item.children) {
-        const bucket = sidebarItemState(child, attention);
-        if (bucket === 'rest') remaining.push(child);
-        else groups[bucket].push(child);
-      }
-      groups.rest.push(remaining.length === item.children.length ? item : { ...item, children: remaining });
+      groups.rest.push(promote(item));
       continue;
     }
     // The closed rows of no project stay in ONE final block, whatever their

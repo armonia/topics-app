@@ -4,7 +4,7 @@ import type { BoardFamilyLink } from '../../../shared/project-family';
 import { resolveFolderDrop } from './projectFolderDrop';
 
 const link = (projectId: string, parentProjectId: string, mode: 'accorpa' | 'separa' = 'accorpa'): BoardFamilyLink =>
-  ({ projectId, parentProjectId, mode, rowId: projectId, parentRowId: parentProjectId });
+  ({ projectId, parentProjectId, mode, rowId: projectId, parentRowId: parentProjectId, linkedCheckout: false });
 const links = [link('a', 'box'), link('b', 'crate'), link('s', 'lone', 'separa')];
 
 describe('resolveFolderDrop', () => {
@@ -25,5 +25,22 @@ describe('resolveFolderDrop', () => {
     expect(resolveFolderDrop(links, 'free', 'lone')).toBeNull();
     expect(resolveFolderDrop(links, 'box', 'crate')).toBeNull();
     expect(resolveFolderDrop(links, 'free', null)).toBeNull();
+  });
+});
+
+describe('a project whose only child is a linked worktree is not a folder', () => {
+  const withWorktree = [
+    { ...link('wt', 'repo'), linkedCheckout: true },
+    { ...link('a', 'box'), linkedCheckout: false },
+  ];
+
+  test('nothing dropped on it goes in', () => {
+    expect(resolveFolderDrop(withWorktree, 'free', 'repo')).toBeNull();
+    expect(resolveFolderDrop(withWorktree, 'free', 'wt')).toBeNull();
+    expect(resolveFolderDrop(withWorktree, 'free', 'box')).toEqual({ kind: 'into', child: 'free', folder: 'box' });
+  });
+
+  test('dragged, it still counts as a project with children', () => {
+    expect(resolveFolderDrop(withWorktree, 'repo', 'box')).toBeNull();
   });
 });
