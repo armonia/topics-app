@@ -701,9 +701,9 @@ describe("what the other slices ask of the resume", () => {
     const now = Date.now() + 48 * 3_600_000;
     const bun = build("bun");
     const rust = build("rust");
-    const report = await sweepNativeChatCheckouts({ root: bun.base, liveSessionKeys: () => ["key-live"], now: () => now });
+    const report = await sweepNativeChatCheckouts({ root: bun.base, liveSessionKeys: () => ["key-live"], now: () => now, listOnly: () => false });
     // Bun names a checkout by the hash of its session key, the fake by the key itself.
-    const expected = await sweepNativeChatCheckouts({ root: bun.base, liveSessionKeys: () => [], now: () => now, maxPerRun: 0 });
+    const expected = await sweepNativeChatCheckouts({ root: bun.base, liveSessionKeys: () => [], now: () => now, maxPerRun: 0, listOnly: () => false });
     expect(expected.removed).toEqual([]);
     const names = (paths: string[]) => paths.map((p) => basename(p)).sort();
     const got = await call("nativeSweep", { dir: rust.dir, live: ["live"], now }) as { removed: string[]; kept: [string, string][] };

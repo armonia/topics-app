@@ -11,7 +11,7 @@ use topics_server_core::js;
 use topics_server_shared::services::lifecycle_hooks::LifecycleHooks;
 use topics_server_shared::services::project_path_resolver as resolver;
 use topics_server_worktrees::api::{self as wt, GcRunner, Worktree};
-use topics_server_worktrees::ports::{BaseRef, Dirt, KnownProject, LifecyclePorts, OwnedScript};
+use topics_server_worktrees::ports::{OwnIgnored, BaseRef, Dirt, KnownProject, LifecyclePorts, OwnedScript};
 
 use super::host::{install_command, kill_tree, Branches, Neighbours};
 
@@ -79,7 +79,10 @@ impl LifecyclePorts for Lifecycle {
         self.0.dirt(path)
     }
     fn live_inside(&self, path: &Path) -> bool {
-        self.collector().is_none_or(|gc| gc.is_busy_inside(&path.to_string_lossy()))
+        self.collector().is_none_or(|gc| gc.is_held_inside(&path.to_string_lossy()))
+    }
+    fn own_ignored(&self, path: &Path, repo: &Path) -> OwnIgnored {
+        super::host::find_own_ignored(path, Some(repo))
     }
     fn task_active(&self, worktree_id: &str) -> bool {
         self.collector().is_none_or(|gc| gc.is_task_active(worktree_id).unwrap_or(true))

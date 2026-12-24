@@ -40,7 +40,7 @@ pub fn check_root(rows: &[RootRow], root: &str, extra_roots: &[String], project_
         scanned: &scanned,
         listed: &ListedIndex::default(),
         repo_paths: &HashSet::new(),
-        live_inside: &|_| false,
+        live_inside: &|_| None,
         project_of: &|_| Some("unknown".to_owned()),
         creator_marked: &|_| false,
         now_ms,

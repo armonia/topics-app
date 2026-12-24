@@ -123,6 +123,23 @@ impl topics_server_fleet::primary::role::RequestHeaders for Named {
 }
 
 impl Host for NodeHost {
+    fn is_verified_person(&self, call: &topics_server_nodes::Call) -> Result<bool, NotWired> {
+        let app = self.app.upgrade().ok_or(NotWired("people::person"))?;
+        let mut headers = axum::http::HeaderMap::new();
+        for (name, value) in &call.headers {
+            if let (Ok(name), Ok(value)) = (name.parse::<axum::http::HeaderName>(), value.parse()) {
+                headers.append(name, value);
+            }
+        }
+        let target = call.query.as_deref().map_or_else(|| call.pathname.clone(), |q| format!("{}?{q}", call.pathname));
+        let person = crate::wire::chat_around::person::Person::new(&app, &app.ctx);
+        Ok(tokio::task::block_in_place(|| person.verified(&call.method, &target, &headers, &call.body)))
+    }
+
+    fn person_only_body(&self, what: &str) -> Result<serde_json::Value, NotWired> {
+        Ok(crate::wire::chat_around::person::Person::only_body(what))
+    }
+
     fn db(&self) -> &Db {
         &self.db
     }

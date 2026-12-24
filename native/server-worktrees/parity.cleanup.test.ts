@@ -395,7 +395,7 @@ describe("rounds:", () => {
       const report = await idle.runIdleSweep(idle.listWorktrees(a.repo), {
         now: ask.now, policy, apply: ask.apply, openPaths: ask.open, probeOpenPaths: () => ask.openLater,
         activeCardFor: () => (ask.unknown ? undefined : round.card ?? null), landedByPr: () => ask.landed === true, unlockTopicsLocks: ask.unlock,
-        beforeRemove: () => !ask.refuse, env: {}, switchDir: a.base, log: (line) => { log.push(line); },
+        beforeRemove: () => !ask.refuse, listOnly: () => false, env: {}, switchDir: a.base, log: (line) => { log.push(line); },
       });
       const rust = await driver.call("runIdleSweep", {
         ...asked(b), repo: b.repo, policy, env: {}, switchDir: b.base, card: ask.unknown ? "unknown" : round.card ? { held: round.card } : "free",
@@ -459,7 +459,7 @@ describe("rounds:", () => {
       for (const roots of [[a.root], [a.repo]]) expect(await driver.call("finishedSessionPaths", { ...ask, db: a.dbPath, roots })).toEqual(reap.finishedSessionPaths(db, NOW, roots));
       const standIn = { tasks: name === "no registry" ? {} : tasksOf(b, ["w"]) };
       for (const roots of [(w: World) => [w.repo], (w: World) => [w.root]]) {
-        const bun = await reap.reapSessionWorktree(a.wt, { db, chatActive, now: NOW, roots: roots(a), probeOpenPaths: async () => [], stopInside: async () => {}, env: {}, switchDir: a.base });
+        const bun = await reap.reapSessionWorktree(a.wt, { db, chatActive, now: NOW, listOnly: () => false, roots: roots(a), probeOpenPaths: async () => [], stopInside: async () => {}, env: {}, switchDir: a.base });
         const rust = await driver.call<{ outcome: Json; acts: string[] }>("reapSession", { ...ask, db: b.dbPath, path: b.wt, roots: roots(b), openLater: [], env: {}, switchDir: b.base, standIn });
         expect({ [name]: rust.outcome }).toEqual({ [name]: bun as unknown as Json });
         const settled = name === "no registry" ? null : db.prepare("SELECT archived_checkout_ref AS ref FROM worktrees").get() as { ref: string | null } | null;
@@ -488,8 +488,14 @@ describe("rounds:", () => {
         create: (input: unknown) => { acts.push(`register ${JSON.stringify(input)}`); return { id: "new" }; },
         listNamesForProject: () => new Set<string>(),
       },
+      // Never the processes of the real machine.
+      readProcesses: async () => (host.processesUnread
+        ? { unread: String(host.processesUnread) }
+        : ((host.processes ?? []) as [string, string][]).map(([command, cwd]) => ({ command, cwd }))),
       worktreeManager: {
-        delete: async (id: string, opts: { deleteBranch?: boolean; includeForeign?: boolean } = {}) => {
+        delete: async (id: string, opts: { deleteBranch?: boolean; includeForeign?: boolean; heldNow?: () => Promise<string | null> } = {}) => {
+          const why = await opts.heldNow?.();
+          if (why) { acts.push(`held ${id} ${why}`); return false; }
           acts.push(`delete ${id} branch=${opts.deleteBranch !== false} foreign=${opts.includeForeign === true}`);
           if (host.deleteError) throw new Error(String(host.deleteError));
           return host.deleteRefused !== true;
@@ -529,7 +535,7 @@ describe("rounds:", () => {
     const task = (status: string, more = "") => `INSERT INTO topics VALUES ('chat-one-two', 'w', NULL, 0, 'k'); INSERT INTO tasks VALUES ('t', '${status}', 0, 'chat-one-two', NULL); ${more}`;
     const quiet = "INSERT INTO task_comments VALUES ('t', 'comment', '2026-01-01T00:00:00.000Z');";
     const row = (w: World, more: Json = {}): Json => ({ id: "w", projectId: "p", absPath: w.wt, branchName: "work", mode: "branch", status: "ready", createdAtMs: 1000, ...more });
-    const settings = { abandonDays: 7, gcForeign: "merged", maxPerProject: 20, quarantineDays: 7 };
+    const settings = { abandonDays: 7, gcForeign: "merged", maxPerProject: 20, quarantineDays: 7, listOnly: false };
     const second = (w: World) => { sh(w.repo, "worktree", "add", "-q", "-b", "second", join(w.root, "app/second")); };
     const tight = (w: World): Json => ({ settings: { ...settings, maxPerProject: 1 }, rows: [row(w), row(w, { id: "w2", absPath: join(w.root, "app/second"), branchName: "second", createdAtMs: 2000 })] });
     const away = (w: World): Json => ({ roots: { root: join(w.base, "elsewhere"), extraRoots: [] } });
@@ -555,6 +561,12 @@ describe("rounds:", () => {
       { name: "script inside", sql: task("done"), host: (w) => ({ scripts: [w.wt] }) },
       { name: "sub-agent", sql: task("done"), change: (w) => w.sql(`INSERT INTO subagents VALUES ('${w.wt}', 'running', NULL, 's')`) },
       { name: "in flight", sql: task("done"), host: () => ({ inFlight: ["t"] }) },
+      { name: "a process inside", sql: task("done"), host: (w) => ({ processes: [["python3", join(w.wt, "src")]] }) },
+      { name: "processes unreadable", sql: task("done"), host: () => ({ processesUnread: "Windows" }) },
+      { name: "open chat", sql: task("done"), change: (w) => w.sql(`INSERT INTO topics VALUES ('other', NULL, '${w.wt}', 0, 'o')`) },
+      { name: "list only", sql: task("done"), host: () => ({ settings: { ...settings, listOnly: true } }) },
+      { name: "another branch", sql: task("done"), change: (w) => { sh(w.wt, "checkout", "-q", "-b", "other"); commit(w.wt, "elsewhere.txt"); } },
+      { name: "hidden file", sql: task("done"), change: (w) => { sh(w.wt, "update-index", "--skip-worktree", "a.txt"); put(join(w.wt, "a.txt"), "local"); } },
       { name: "foreign lock", sql: task("done"), change: (w) => sh(w.repo, "worktree", "lock", "--reason", "mine", w.wt) },
       { name: "delete refused, five times", sql: task("done"), host: () => ({ deleteRefused: true }), ask: { times: 5 } },
       { name: "delete fails", sql: task("done"), host: () => ({ deleteError: "boom" }) },

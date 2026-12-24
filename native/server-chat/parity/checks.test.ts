@@ -20,6 +20,7 @@ import { SUBAGENT_MODELS } from "../../../shared/subagent-models";
 import { BIND_LOOPBACK_NOTE, runScriptBindNote } from "../../../shared/background-work";
 import { NODE_UNREACHABLE_ERROR, PARKED_STOPPED, projectIdForPath, statusEventEnters, WAITING_MEMORY_REASON, isAgentWorking } from "../../../shared/board";
 import { waitOnPerson } from "../../../shared/waits-on-person";
+import { agentAskInThread, asksOnlyApproval } from "../../../shared/workflow";
 import { delegationPolicy } from "../../../server/lib/delegation-policy";
 import { isTopicsSecretPath } from "../../../server/lib/topics-secret-path";
 import * as hooks from "../../../server/lib/topics-hooks";
@@ -535,6 +536,13 @@ function board(seed: number) {
         assigned_to: random(8) === 0 ? pick(["agent", "Ada", "Bot"]) : null, dispatch_attempts: pick([0, 0, 2]),
       });
     }
+    // Green in review with no land order (CHECK-05): one that counts, one asking only for the approval, one with a real question.
+    for (const [id, ask] of [["g1", null], ["g2", "ok to land?"], ["g3", "which one?"]] as const) {
+      insert(d, "tasks", {
+        id, project_id: "p1", text: id, status: "review", archived: 0, description: "d", created_at: iso(NOW - 9 * H), updated_at: iso(NOW),
+        review_at: iso(NOW - 5 * H), checks_at: iso(NOW - 4 * H), checks_state: "pass", delivery_commit: "abc", checks_commit: "abc", human_ask: ask,
+      });
+    }
     for (let i = 0; i < 220; i++) {
       const task = pick(ids);
       const kind = pick(["status", "status", "comment", "service"]);
@@ -558,7 +566,9 @@ function answers(db: Database) {
   const waits = Object.fromEntries((db.query("SELECT * FROM tasks").all() as any[]).map((r) => [r.id, waitOnPerson({
     status: r.status, stage: r.stage, description: r.description, human_ask: r.human_ask, human_ask_class: r.human_ask_class,
   }, [], { ownerNames: [] })?.reason ?? null]));
-  return { board: BOARD, reasons: plain(reasons), parentStatus: Object.fromEntries(batch.parentStatus), enters, waits, ownerNames: [] as string[] };
+  const asks = (db.query("SELECT human_ask AS ask FROM tasks WHERE human_ask IS NOT NULL").all() as { ask: string }[]).map((r) => r.ask.trim());
+  const workingStates = ["queued", "working", "waiting", "needs_input", "failed", "starting"].filter((x) => isAgentWorking(x as never));
+  return { approvalOnly: asks.filter((a) => asksOnlyApproval(a)), workingStates, askingComments: (db.query("SELECT author, content, kind FROM task_comments").all() as never[]).filter((c) => agentAskInThread([c])).map((c) => (c as { content: string }).content), board: BOARD, reasons: plain(reasons), parentStatus: Object.fromEntries(batch.parentStatus), enters, waits, ownerNames: [] as string[] };
 }
 
 const SETTING = JSON.stringify({ thresholds: { queueMovedHours: 0.01 }, checks: [{ name: "ok", command: "true" }, { name: "bad", command: "false" }, { name: "d", command: "true", tier: "daily" }], investigation: { boardId: "inv", perDay: 2 }, deadManUrl: " https://example.invalid/ping " });

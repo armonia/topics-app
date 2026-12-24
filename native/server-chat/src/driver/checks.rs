@@ -317,6 +317,16 @@ impl CheckHost for Fake {
     fn wait_on_person(&self, row: &Value, _owners: &[String]) -> Option<String> {
         os(&self.args["waits"][s(&row["id"])]).map(str::to_string)
     }
+    fn agent_is_working(&self, state: Option<&str>) -> bool {
+        state.is_some_and(|state| strings(&self.args["workingStates"]).iter().any(|s| s == state))
+    }
+    fn asks_only_approval(&self, text: &str) -> bool {
+        strings(&self.args["approvalOnly"]).iter().any(|a| a == text)
+    }
+    fn agent_asks_in_thread(&self, comments: &[Value]) -> bool {
+        let asking = strings(&self.args["askingComments"]);
+        comments.iter().any(|c| asking.iter().any(|a| Some(a.as_str()) == os(&c["content"])))
+    }
     fn queue_reasons(&self, _db: &Connection, rows: &[Value], _now: &str) -> Result<BoardBatch, String> {
         let mut batch = BoardBatch::default();
         for row in rows {

@@ -144,6 +144,12 @@ impl Host for Fake {
     fn apply_settings(&self, _: Map<String, Value>) -> Result<(), NotWired> {
         Err(NotWired("apply"))
     }
+    fn is_verified_person(&self, _: &crate::Call) -> Result<bool, NotWired> {
+        Ok(false)
+    }
+    fn person_only_body(&self, what: &str) -> Result<Value, NotWired> {
+        Ok(json!({ "error": what }))
+    }
 }
 
 const ORIGIN: &str = "https://example.invalid/tests/nodes.git";
