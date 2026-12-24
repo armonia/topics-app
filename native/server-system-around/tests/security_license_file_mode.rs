@@ -28,6 +28,11 @@ fn an_interrupted_write_leaves_no_readable_token_file() {
         libc::setrlimit(libc::RLIMIT_FSIZE, &libc::rlimit { rlim_cur: 0, rlim_max: libc::RLIM_INFINITY });
     }
     let entitlement = service.install(&token, 1000.0);
+    // Given back at once: the test report itself may be going to a file.
+    // SAFETY: as above.
+    unsafe {
+        libc::setrlimit(libc::RLIMIT_FSIZE, &libc::rlimit { rlim_cur: libc::RLIM_INFINITY, rlim_max: libc::RLIM_INFINITY });
+    }
     assert_eq!(entitlement.reason, license::Reason::Valid);
     let mode = std::fs::metadata(license::token_path(&dir)).map(|m| m.permissions().mode() & 0o777);
     let _ = std::fs::remove_dir_all(&dir);
