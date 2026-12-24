@@ -1,33 +1,28 @@
 //! Drives the `engine` area from `parity-engine.test.ts`: JSON requests on
-//! stdin, replies and handler calls on stdout. The broker port is answered by a
-//! small client of the real ai-bridge daemon (the bridge area's job in the
-//! server), the other ports with values the test computed with Bun's own code.
+//! stdin, replies and handler calls on stdout. The broker is the bridge area's
+//! client against a running daemon; the ports of other slices are answered with
+//! values the test computed with Bun's own code.
 
 #[cfg(unix)]
 mod driver {
-    use std::collections::{BTreeMap, HashMap, HashSet};
+    use std::collections::BTreeMap;
     use std::io::{BufRead, Write};
     use std::path::{Path, PathBuf};
-    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-    use std::sync::{Arc, Mutex, MutexGuard};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
     use std::time::Duration;
 
-    use base64::Engine as _;
     use serde_json::{json, Map, Value};
-    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-    use tokio::net::UnixStream;
     use tokio::runtime::Handle;
-    use tokio::sync::{mpsc, oneshot};
+    use tokio::sync::mpsc;
     use topics_server_claude_code::api::*;
-    use topics_server_claude_code::engine::{ClaudeCodeProvider, EngineOptions, TurnState};
+    use topics_server_claude_code::bridge::daemon_argv::Launch;
+    use topics_server_claude_code::bridge::{AiBridgeClient, ClientConfig};
+    use topics_server_claude_code::engine::{BridgeCursor, ClaudeCodeProvider, EngineOptions, TurnState};
     use topics_server_claude_code::ports::engine::*;
     use topics_server_claude_code::ports::provider::{AgentEnv, ClaudeHooks, ClaudeSettings, Credentials, ProviderHold};
     use topics_server_claude_code::ports::turn::*;
     use topics_server_core::Db;
-
-    fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-        m.lock().unwrap_or_else(|p| p.into_inner())
-    }
 
     fn send(value: &Value) {
         let mut out = std::io::stdout().lock();
@@ -41,273 +36,16 @@ mod driver {
 
     // ------------------------------------------------------------ broker
 
-    #[derive(Default)]
-    struct Routes {
-        handlers: HashMap<String, Arc<dyn SessionHandlers>>,
-        waiters: HashMap<u64, oneshot::Sender<Value>>,
-        killed: HashSet<String>,
-        spawning: HashMap<String, u64>,
-    }
-
-    struct Client {
-        routes: Arc<Mutex<Routes>>,
-        out: mpsc::UnboundedSender<String>,
-        rid: AtomicU64,
-    }
-
-    impl Client {
-        async fn connect(socket: &str) -> Arc<Client> {
-            let stream = UnixStream::connect(socket).await.expect("the daemon is listening");
-            let (read, mut write) = stream.into_split();
-            let (out, mut queued) = mpsc::unbounded_channel::<String>();
-            tokio::spawn(async move {
-                while let Some(line) = queued.recv().await {
-                    if write.write_all(line.as_bytes()).await.is_err() {
-                        break;
-                    }
-                }
-            });
-            let routes = Arc::new(Mutex::new(Routes::default()));
-            let shared = routes.clone();
-            tokio::spawn(async move {
-                let mut lines = BufReader::new(read).lines();
-                while let Ok(Some(line)) = lines.next_line().await {
-                    if let Ok(frame) = serde_json::from_str::<Value>(&line) {
-                        deliver(&shared, frame);
-                    }
-                }
-            });
-            Arc::new(Client { routes, out, rid: AtomicU64::new(0) })
-        }
-
-        fn post(&self, mut frame: Value) -> u64 {
-            let rid = self.rid.fetch_add(1, Ordering::SeqCst) + 1;
-            frame["rid"] = rid.into();
-            let _ = self.out.send(format!("{frame}\n"));
-            rid
-        }
-
-        async fn request(&self, frame: Value) -> Result<Value, Error> {
-            let (tx, rx) = oneshot::channel();
-            let rid = self.rid.fetch_add(1, Ordering::SeqCst) + 1;
-            lock(&self.routes).waiters.insert(rid, tx);
-            if frame["type"] == "spawn" {
-                lock(&self.routes).spawning.insert(text(&frame["id"]).unwrap_or_default(), rid);
-            }
-            let mut frame = frame;
-            frame["rid"] = rid.into();
-            let _ = self.out.send(format!("{frame}\n"));
-            tokio::time::timeout(Duration::from_secs(10), rx)
-                .await
-                .map_err(|_| Error("ai-bridge: ack timeout".into()))?
-                .map_err(|_| Error("ai-bridge: closed".into()))
-        }
-
-        async fn attach_at(&self, id: &str, from: u64) -> Result<AttachResult, Error> {
-            let m = self.request(json!({ "type": "attach", "id": id, "fromOffset": from })).await?;
-            Ok(AttachResult {
-                end_offset: m["endOffset"].as_u64().unwrap_or(0),
-                alive: m["alive"] == true,
-                exit_code: m["exitCode"].as_i64().map(|c| c as i32),
-                missing: m["missing"] == true,
-                last_data_at: m["lastDataAt"].as_i64(),
-                protocol: m["protocol"].as_u64().unwrap_or(1) as u32,
-            })
-        }
-
-        async fn sessions(&self) -> Result<Vec<SessionInfo>, Error> {
-            let m = self.request(json!({ "type": "list" })).await?;
-            serde_json::from_value(m["sessions"].clone()).map_err(|e| Error(e.to_string()))
-        }
-    }
-
-    /// Frames are handled in wire order, so a replay is folded before its ack.
-    fn deliver(routes: &Arc<Mutex<Routes>>, m: Value) {
-        let id = text(&m["id"]).unwrap_or_default();
-        let kind = m["type"].as_str().unwrap_or("").to_owned();
-        let handlers = {
-            let mut r = lock(routes);
-            let rid = m["rid"].as_u64();
-            if kind == "spawned" && rid.is_none_or(|rid| r.spawning.get(&id) == Some(&rid)) {
-                r.spawning.remove(&id);
-                r.killed.remove(&id);
-            }
-            if let Some(waiter) = rid.and_then(|rid| r.waiters.remove(&rid)) {
-                let _ = waiter.send(m);
-                return;
-            }
-            if r.killed.contains(&id) || (kind == "exit" && r.spawning.contains_key(&id)) {
-                return;
-            }
-            r.handlers.get(&id).cloned()
+    /// No daemon in direct mode: nothing connects.
+    fn client(given: &Value, bridge: bool) -> AiBridgeClient {
+        let socket = text(&given["socket"]).unwrap_or_default();
+        let store = text(&given["store"]).map(PathBuf::from).unwrap_or_default();
+        let args: Vec<String> = given["daemonCmd"].as_array().into_iter().flatten().filter_map(text).collect();
+        let launch = match args.split_first().filter(|_| bridge) {
+            Some((cmd, args)) => Launch { cmd: cmd.clone(), args: args.to_vec() },
+            None => Launch { cmd: "false".into(), args: Vec::new() },
         };
-        let Some(h) = handlers else { return };
-        let chunk = || base64::engine::general_purpose::STANDARD.decode(m["chunk"].as_str().unwrap_or("")).unwrap_or_default();
-        match kind.as_str() {
-            "data" => h.on_data(&chunk(), m["offset"].as_u64().unwrap_or(0)),
-            "stderr" => h.on_stderr(&chunk()),
-            "exit" => h.on_exit(m["exitCode"].as_i64().map(|c| c as i32), m["endOffset"].as_u64()),
-            _ => {}
-        }
-    }
-
-    /// No daemon in direct mode: every call says so.
-    struct Daemon(Option<Arc<Client>>);
-
-    impl Daemon {
-        fn client(&self) -> Result<Arc<Client>, Error> {
-            self.0.clone().ok_or_else(|| Error("no daemon".into()))
-        }
-    }
-
-    impl Broker for Daemon {
-        fn spawn<'a>(&'a self, id: &'a str, opts: SpawnOpts, handlers: Arc<dyn SessionHandlers>) -> Task<'a, Result<i64, Error>> {
-            self.register_handlers(id, handlers);
-            Box::pin(async move { Ok(self.spawn_child(id, opts).await?.pid) })
-        }
-        fn attach<'a>(&'a self, id: &'a str, from: u64, handlers: Arc<dyn SessionHandlers>) -> Task<'a, Result<AttachResult, Error>> {
-            self.register_handlers(id, handlers);
-            self.attach_from(id, from, None)
-        }
-        fn write<'a>(&'a self, id: &'a str, data: &'a str) -> Task<'a, Result<(), Error>> {
-            Box::pin(async move { self.send_write(id, data, None) })
-        }
-        fn signal<'a>(&'a self, id: &'a str, signal: &'a str) -> Task<'a, Result<(), Error>> {
-            Box::pin(async move { self.send_signal(id, signal) })
-        }
-        fn kill<'a>(&'a self, id: &'a str) -> Task<'a, Result<(), Error>> {
-            Box::pin(async move {
-                self.send_kill(id);
-                Ok(())
-            })
-        }
-        fn list<'a>(&'a self) -> Task<'a, Result<Vec<SessionInfo>, Error>> {
-            Box::pin(async move { self.client()?.sessions().await })
-        }
-    }
-
-    impl EngineBroker for Daemon {
-        fn register_handlers(&self, id: &str, handlers: Arc<dyn SessionHandlers>) {
-            if let Ok(c) = self.client() {
-                lock(&c.routes).handlers.insert(id.to_owned(), handlers);
-            }
-        }
-        fn unregister(&self, id: &str) {
-            if let Ok(c) = self.client() {
-                lock(&c.routes).handlers.remove(id);
-            }
-        }
-        fn spawn_child<'a>(&'a self, id: &'a str, o: SpawnOpts) -> Task<'a, Result<Spawned, Error>> {
-            Box::pin(async move {
-                let frame = json!({ "type": "spawn", "id": id, "cliPath": o.cli_path, "args": o.args, "cwd": o.cwd, "env": o.env });
-                let m = self.client()?.request(frame).await?;
-                if m["type"] == "error" {
-                    return Err(Error(format!("ai-bridge spawn: {}", m["error"].as_str().unwrap_or(""))));
-                }
-                Ok(Spawned { pid: m["pid"].as_i64().unwrap_or(0), resumed: m["resumed"] == true })
-            })
-        }
-        fn attach_from<'a>(&'a self, id: &'a str, from: u64, _: Option<u32>) -> Task<'a, Result<AttachResult, Error>> {
-            Box::pin(async move { self.client()?.attach_at(id, from).await })
-        }
-        fn attach_whole<'a>(&'a self, id: &'a str, from: u64, _: Option<u32>) -> Task<'a, Result<AttachResult, Error>> {
-            Box::pin(async move { self.client()?.attach_at(id, from).await })
-        }
-        fn attach_live<'a>(&'a self, id: &'a str, _: Option<u32>) -> Task<'a, Result<(AttachResult, u64), Error>> {
-            Box::pin(async move {
-                let c = self.client()?;
-                let from = c.sessions().await?.iter().find(|s| s.id == id).map_or(0, |s| s.end_offset);
-                Ok((c.attach_at(id, from).await?, from))
-            })
-        }
-        fn peek_sessions(&self) -> Task<'_, Result<Vec<SessionInfo>, Error>> {
-            Box::pin(async move { self.client()?.sessions().await })
-        }
-        fn send_write(&self, id: &str, data: &str, mark: Option<&str>) -> Result<(), Error> {
-            let mut frame = json!({ "type": "write", "id": id, "data": data });
-            if let Some(mark) = mark.filter(|m| !m.is_empty()) {
-                frame["mark"] = mark.into();
-            }
-            self.client()?.post(frame);
-            Ok(())
-        }
-        fn send_signal(&self, id: &str, signal: &str) -> Result<(), Error> {
-            self.client()?.post(json!({ "type": "signal", "id": id, "signal": signal }));
-            Ok(())
-        }
-        fn send_kill(&self, id: &str) {
-            if let Ok(c) = self.client() {
-                c.post(json!({ "type": "kill", "id": id }));
-                let mut r = lock(&c.routes);
-                r.handlers.remove(id);
-                r.killed.insert(id.to_owned());
-            }
-        }
-        fn detach(&self, id: &str) {
-            if let Ok(c) = self.client() {
-                c.post(json!({ "type": "detach", "id": id }));
-            }
-        }
-        fn daemon_pid(&self) -> Option<i64> {
-            None
-        }
-        fn on_reconnect(&self, _: Box<dyn Fn() + Send + Sync>) -> Box<dyn FnOnce() + Send> {
-            Box::new(|| {})
-        }
-    }
-
-    // ------------------------------------------------------------ cursor rules
-
-    /// `claude/broker-cursor.ts`, as the bridge area will answer it.
-    struct Rules;
-
-    impl CursorRules for Rules {
-        fn admit_frame(&self, c: &mut Cursor, len: usize, offset: u64) -> Option<(usize, u64)> {
-            let folded = |c: &mut Cursor, skip: usize, offset: u64| {
-                c.reattach_live = false;
-                c.rewind_lost = false;
-                Some((skip, offset))
-            };
-            if let Some(from) = c.rewind_from {
-                if offset != from {
-                    return None;
-                }
-                c.rewind_from = None;
-                return folded(c, 0, offset);
-            }
-            if c.rewind_lost && offset > c.consumed_offset {
-                return None;
-            }
-            if offset < c.consumed_offset && !c.replay_mute {
-                let seen = (c.consumed_offset - offset) as usize;
-                if seen >= len {
-                    return None;
-                }
-                let at = c.consumed_offset;
-                return folded(c, seen, at);
-            }
-            folded(c, 0, offset)
-        }
-        fn abandon_rewind(&self, c: &mut Cursor) {
-            if c.rewind_from.take().is_some() {
-                c.rewind_lost = true;
-            }
-        }
-        fn close_after_tail(&self, c: &Cursor, end: Option<u64>) -> TailClose {
-            let Some(gap) = end.and_then(|e| e.checked_sub(c.consumed_offset)).filter(|g| *g > 0) else { return TailClose::Now };
-            let why = if !c.alive {
-                "its process was already given up"
-            } else if c.aborting || c.stopped {
-                "the turn was stopped, and a stopped child's tail is dropped"
-            } else if c.attach_pending {
-                "its first attach had not landed, so there is no cursor of ours to fetch from"
-            } else if c.reattach_live {
-                "its cursor was left inside the history by a scan cut short, and what follows it there is no new turn"
-            } else {
-                return TailClose::Fetch { from: c.consumed_offset, gap };
-            };
-            TailClose::Skip { gap, why }
-        }
+        AiBridgeClient::new(ClientConfig::new(socket, store, launch))
     }
 
     // ------------------------------------------------------------ deadlines
@@ -694,14 +432,10 @@ mod driver {
     async fn build(given: &Value) -> ClaudeCodeProvider {
         let db = Db::new(text(&given["db"]).map(PathBuf::from), ["claude_code_sessions".to_owned()]);
         let bridge = given["bridge"] == true;
-        let client = match text(&given["socket"]) {
-            Some(socket) if bridge => Some(Client::connect(&socket).await),
-            _ => None,
-        };
         let host = Arc::new(Host { given: given.clone(), db: db.clone() });
         let deps = EngineDeps {
-            broker: Arc::new(Daemon(client)),
-            cursor: Arc::new(Rules),
+            broker: Arc::new(client(given, bridge)),
+            cursor: Arc::new(BridgeCursor),
             deadlines: Arc::new(Timers(Handle::current())),
             host: host.clone(),
             observers: Arc::new(Watch { host: host.clone() }),
