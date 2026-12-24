@@ -20,14 +20,13 @@ use topics_server_attention::api::{is_attention_subject, topic_subject};
 use topics_server_attention::attention::store::{AttentionStore, Focus};
 use topics_server_chat::checks::global_orchestrator_session::present_global_orchestrator_topic;
 use topics_server_chat::api::TurnLedger;
-use topics_server_chat::ports::{AgentActions, LeanToolCall};
+use topics_server_chat::ports::AgentActions;
 use topics_server_chat::turn::stream_action_feed::StreamActionFeed;
 use topics_server_core::rusqlite::{params_from_iter, Connection, OptionalExtension};
-use topics_server_core::{dirs, Ctx};
+use topics_server_core::Ctx;
 use topics_server_hub::local::{Grantee, LocalHub, Principals, World};
 use topics_server_providers::registry::snapshot::SnapshotManager;
 use topics_server_shared::server::provider_hold::ProviderHolds;
-use topics_server_shared::shared::lean_tool_call;
 use topics_server_shared::ports::BoardIds;
 use topics_server_shared::server::{principals, project_identity};
 use topics_server_shared::shared::agent_action::{is_tool_wait_name, stream_frame_action, AgentAction, StreamFrameLite};
@@ -117,23 +116,6 @@ impl AgentActions for Actions {
     }
 }
 
-/// The wire trimming of a tool call that has stopped moving.
-struct Finished;
-
-impl LeanToolCall for Finished {
-    fn strip(&self, call: &Value) -> Option<Value> {
-        let detail = lean_tool_call::strip_detail_text(call);
-        match lean_tool_call::strip_args_text(&detail) {
-            Cow::Owned(lean) => Some(lean),
-            Cow::Borrowed(_) => match detail {
-                Cow::Owned(lean) => Some(lean),
-                Cow::Borrowed(_) => None,
-            },
-        }
-    }
-}
-
-/// The pictures a window may be told the size of: the `/api/media` allowlist.
 struct AppWorld {
     /// Weak: the app owns the registry that owns the hub.
     app: Weak<App>,
