@@ -62,6 +62,9 @@ pub struct SettingError {
     pub code: Option<String>,
 }
 
+/// A refusal of the primary role: status, headers, body as written.
+pub type Refused = (u16, Vec<(&'static str, &'static str)>, String);
+
 /// A first value of a request header, by lowercase name.
 pub type Headers<'a> = &'a dyn Fn(&str) -> Option<String>;
 
@@ -75,7 +78,7 @@ pub trait Host: Send + Sync {
 
     /// `guardNodesCall` (primary role). Only asked when the call declares a
     /// primary epoch: without the header the guard does nothing.
-    fn guard_nodes_call(&self, headers: Headers, device: Option<&str>) -> Result<Option<(u16, Vec<(&'static str, &'static str)>, String)>, NotWired>;
+    fn guard_nodes_call(&self, headers: Headers, device: Option<&str>) -> Result<Option<Refused>, NotWired>;
 
     // ---- board ----
     /// Asked before anything destructive: can a card be created here at all?
