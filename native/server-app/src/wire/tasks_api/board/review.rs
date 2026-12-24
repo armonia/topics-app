@@ -2,8 +2,11 @@
 //! delivery proof.
 
 use std::cell::RefCell;
+use std::sync::Arc;
 
 use serde_json::{json, Value};
+use topics_server_attention::api::MailSend;
+use topics_server_attention::ports::MailSendPorts;
 use topics_server_core::rusqlite::{params, OptionalExtension};
 use topics_server_review::api::evidence as sight;
 use topics_server_review::ports::evidence::CommentAuthors;
@@ -20,17 +23,17 @@ pub(super) fn call(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {
         "clamp_leg_ms" => Ok(json!(topics_server_review::api::checks::clamp_leg_ms(arg(args, 0)))),
         "run_checks_gate" => run_checks_gate(env, first(args), text(arg(args, 1))),
         // Nothing here starts a checks round, so no leg is ever left to come back to.
-        "remember_delivery" => missing("server-review::ChecksGate (pending delivery)"),
+        "remember_delivery" => missing("server-landing::Flow::remember_delivery"),
         "forget_delivery_memo" => forget_delivery_memo(env, first(args)),
         // Settling and the wait clock act only on what `remember` and `tell` kept: nothing.
         "settle_delivery" | "clear_checks_wait" => Ok(Value::Null),
-        "tell_chat_about_checks_wait" => missing("server-review::format_checks_wait (chat line)"),
+        "tell_chat_about_checks_wait" => missing("server-landing::Flow::tell_chat_about_checks_wait"),
         // `preview_leg` of this server runs inside its own request and retains no verdict.
         "preview_forget" => Ok(Value::Null),
         "capture_delivery" => capture_delivery(env, first(args)),
         "capture_delivery_within" => capture_delivery(env, first(args)).map(|_| json!(true)),
         "is_confirm_reply" => Ok(json!(args.first().and_then(Value::as_str).is_some_and(|t| t.trim().to_lowercase() == "conferma"))),
-        "answer_pending_mail_from_thread" => answer_pending_mail(env, args.first().and_then(Value::as_str)),
+        "answer_pending_mail_from_thread" => answer_pending_mail(env, args.first().and_then(Value::as_str), text(arg(args, 1))),
         "is_sight_ok_yes" => Ok(json!(sight::is_sight_ok_yes(args.first().and_then(Value::as_str)))),
         "sight_ok_hold" => sight_ok_hold(env, arg(args, 0), text(arg(args, 1)), filled(arg(args, 2))),
         "land_after_person_ok" => land_after_person_ok(env, first(args), text(arg(args, 1)), text(arg(args, 2))),
@@ -42,10 +45,14 @@ pub(super) fn call(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {
     })
 }
 
-/// `false` as Bun for a reply that names no mail still waiting. One that does
-/// cannot be answered from here: the router that sends it is not reachable.
-fn answer_pending_mail(env: &Env, ask_id: Option<&str>) -> Answer {
-    let Some(ask) = ask_id.filter(|a| !a.is_empty()).map(String::from) else { return Ok(json!(false)) };
+/// `true` when the reply was about a mail still waiting.
+fn answer_pending_mail(env: &Env, ask_id: Option<&str>, reply: &str) -> Answer {
+    let Some(ask) = ask_id.filter(|a| !a.is_empty()) else { return Ok(json!(false)) };
+    if let Some(mail) = env.app.services.find::<MailSend<Arc<dyn MailSendPorts>>>() {
+        return Ok(json!(mail.answer_pending_mail_from_thread(Some(ask), reply)));
+    }
+    // Without the router, only "no mail waits under this question" can be said.
+    let ask = ask.to_string();
     let row = read(env, move |c| Ok(topics_server_attention::post::ledger::pending_by_ask(c, &ask)))?.map_err(failed)?;
     match row {
         Some(_) => missing("server-attention::MailSend::answer_pending_mail_from_thread"),
@@ -75,7 +82,7 @@ fn has_work_tree(env: &Env, task_id: &str) -> Result<bool, topics_server_tasks_a
 /// over it.
 fn capture_delivery(env: &Env, task_id: &str) -> Answer {
     if has_work_tree(env, task_id)? {
-        let _ = not_wired("server-tasks::capture_delivery (taskDeliveryRef)");
+        let _ = not_wired("server-landing::history::capture_delivery (DeliveryCaptureDeps)");
     }
     Ok(json!(false))
 }
@@ -89,7 +96,7 @@ fn run_checks_gate(env: &Env, task_id: &str, project_id: &str) -> Answer {
     if settings::review_checks(raw.flatten().as_deref()).is_empty() || !has_work_tree(env, task_id)? {
         return Ok(Value::Null);
     }
-    let refused = not_wired("server-review::ChecksGate");
+    let refused = not_wired("server-landing::Flow::run_checks_gate");
     Ok(json!({ "ok": false, "comment": format!("the board's review checks cannot run: {}", refused.message) }))
 }
 
@@ -222,7 +229,7 @@ fn pass_queue_gate(env: &Env, project_id: &str, task_id: &str, force: &Value) ->
     if filled(&task["deliveryBranch"]).is_none() || landed_on_main(env, &task)? || board_repo_path(env, project_id)?.is_none() {
         return Ok(clear);
     }
-    missing("server-review::read_approval_ci (merge queue gate)")
+    missing("server-landing::github::ApprovalCiGate (merge queue gate)")
 }
 
 /// The red checks of the card, then the merge queue: `{response: {status, body}}`
@@ -340,7 +347,7 @@ fn approve_delivery_guard(env: &Env, task: &Value) -> Answer {
     let commit = text(&task["deliveryCommit"]).trim();
     if commit.is_empty() {
         // Bun captures the commit here and then looks for earlier work of the card.
-        return missing("server-tasks::capture_delivery (approve without a delivered commit)");
+        return missing("server-landing::history::capture_delivery (approve without a delivered commit)");
     }
     let branch = text(&task["deliveryBranch"]).trim();
     let reason = match board_repo_path(env, text(&task["projectId"]))? {

@@ -12,13 +12,10 @@ use topics_server_metering::machine::governor::freezable_runs;
 use topics_server_review::checks::brakes::Brakes;
 use topics_server_tasks::side::cards::live_weight::CardLiveWeights;
 
-use super::not_wired_once;
+use super::{not_wired_once, PEAKS};
 use crate::App;
 
 const FLEET: &str = "server-metering::machine::fleet::Fleet";
-/// `server-prompt` keeps the peaks in `CardPeaks<P>`, whose `P` only its wiring
-/// can name: nothing here can find it.
-const PEAKS: &str = "server-prompt::memory_gate::CardPeaks";
 
 #[derive(Clone)]
 pub(crate) struct Host {

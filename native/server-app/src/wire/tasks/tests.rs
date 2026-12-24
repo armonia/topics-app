@@ -4,6 +4,7 @@ use serde_json::json;
 use topics_server_core::rusqlite::Connection;
 use topics_server_core::{Bun, Caller, Ctx, Db, Events, SOLE_WRITER};
 use topics_server_db::{Database, MigrationSource, OpenOptions, SystemEnv};
+use topics_server_tasks::ports::{CardPorts, Clock, CommentPorts, WritePorts};
 use topics_server_tasks::{CreateTaskInput, TaskService, UpdateArgs};
 
 use super::{thread, Board};
@@ -81,4 +82,84 @@ fn a_waits_line_counts_only_for_a_named_owner() {
     assert_eq!(thread::waits_line(Some("aspetta: Samuel, hm"), &owners), None);
     let thread = json!([{ "author": "agent:x", "kind": "comment", "content": "```question\nMerge or rewrite?\n- merge\n- rewrite\n```" }]);
     assert_eq!(thread::agent_ask_in_thread(&thread).as_deref(), Some("Merge or rewrite?"));
+}
+
+fn connection(board: &Board) -> Connection {
+    Connection::open(board.app.ctx.data_dir.join("topics.db")).unwrap()
+}
+
+/// A card in review with a picture in its thread gets it as preview, on the
+/// connection that asked.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_in_review_gets_the_attached_picture() {
+    let board = board("preview");
+    tokio::task::spawn_blocking(move || {
+        let db = connection(&board);
+        let service = TaskService::new(&db, &*board);
+        let id = service.create(&new_card()).unwrap().id;
+        let shot = board.app.ctx.data_dir.join("shot.png");
+        // Eight bytes of signature and an IHDR of 100×50: a shape the card accepts.
+        std::fs::write(&shot, b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\0\x64\0\0\0\x32\x08\x06\0\0\0\0\0\0\0").unwrap();
+        let shot = shot.to_string_lossy().into_owned();
+        db.execute("UPDATE tasks SET status = 'review' WHERE id = ?", [&id]).unwrap();
+        db.execute(
+            "INSERT INTO task_comments (id, task_id, author, content, media, kind, created_at) VALUES ('c1', ?, 'agent', 'done', ?, 'comment', ?)",
+            [&id, &json!([shot]).to_string(), &board.now()],
+        )
+        .unwrap();
+        board.promote_review_preview(&db, &id);
+        let preview: Option<String> = db.query_row("SELECT preview_image FROM tasks WHERE id = ?", [&id], |r| r.get(0)).unwrap();
+        assert_eq!(preview, Some(shot));
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chat_row_is_written_and_a_land_is_never_answered_as_queued() {
+    let board = board("rows");
+    tokio::task::spawn_blocking(move || {
+        let row = json!({
+            "id": "m1", "session_key": "topic:abc", "role": "assistant", "content": "hello", "blocks": null,
+            "partial": 0, "timestamp": board.now(), "sort_order": 0, "parent_id": null, "branch_index": 0,
+        });
+        board.insert_chat_message(row).unwrap();
+        let db = connection(&board);
+        let said: String = db.query_row("SELECT content FROM messages WHERE id = 'm1'", [], |r| r.get(0)).unwrap();
+        assert_eq!(said, "hello");
+
+        let gate = board.gate_land_action(&db, "p", "t", &json!(false));
+        assert_eq!(gate["response"]["status"], 501);
+        assert_eq!(board.enqueue_land("p", "t", false, "me")["error"], "not wired: server-landing::enqueueLand");
+
+        let node = json!({ "id": "n", "name": "n", "kind": "node", "online": true, "slots": 3 });
+        assert_eq!(board.machine_seats(&node, 0), 3);
+        assert_eq!(board.machine_seats(&json!("unreadable"), 0), 0);
+        assert!(!board.is_chat_busy("topic:abc"));
+        assert_eq!(board.paused_project("topic:none"), None);
+        let local = board.local_machine_id().unwrap().expect("this machine");
+        assert!(!local.is_empty());
+    })
+    .await
+    .unwrap();
+}
+
+/// The claim note's reading of the thread, and its slot emptied at each delivery.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_delivery_drops_the_old_claim_note() {
+    let board = board("claims");
+    tokio::task::spawn_blocking(move || {
+        let db = connection(&board);
+        let id = TaskService::new(&db, &*board).create(&new_card()).unwrap().id;
+        db.execute(
+            "INSERT INTO task_comments (id, task_id, author, content, kind, created_at) VALUES ('old', ?, 'verifier', '[consegna] 1', 'review-note', ?)",
+            [&id, &board.now()],
+        )
+        .unwrap();
+        assert!(board.delivery_claim_notes(&db, &id, Some("p")).is_empty());
+        let left: i64 = db.query_row("SELECT COUNT(*) FROM task_comments WHERE id = 'old'", [], |r| r.get(0)).unwrap();
+        assert_eq!(left, 0);
+    })
+    .await
+    .unwrap();
 }

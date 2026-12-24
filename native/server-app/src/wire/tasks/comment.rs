@@ -21,13 +21,13 @@ impl CommentPorts for Board {
         })
     }
 
-    fn promote_review_preview(&self, _db: &Connection, _task_id: &str) {
-        eprintln!("[tasks] not wired: server_review::evidence::shared_previews::SharedPreviews::promote_review_preview");
+    fn promote_review_preview(&self, db: &Connection, task_id: &str) {
+        if let Some(previews) = self.card_previews(db) {
+            previews.promote_review_preview(db, task_id);
+        }
     }
 
-    fn delivery_claim_notes(&self, _db: &Connection, _task_id: &str, _project_id: Option<&str>) -> Vec<Value> {
-        // Fire and forget for the caller: no note is written, and it is said here.
-        eprintln!("[tasks] not wired: server_landing annotateDeliveryClaims");
-        Vec::new()
+    fn delivery_claim_notes(&self, db: &Connection, task_id: &str, project_id: Option<&str>) -> Vec<Value> {
+        self.claim_notes(db, task_id, project_id)
     }
 }

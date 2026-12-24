@@ -6,12 +6,26 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
+use topics_server_browser::{BrowserEngine, ChromiumEngine};
+use topics_server_chat_around::utils::paths::is_path_allowed;
+use topics_server_chat_around::utils::Roots;
 use topics_server_core::rusqlite::{Connection, OptionalExtension};
+use topics_server_prompt::service::PromptService;
+use topics_server_providers::codex::models;
+use topics_server_providers::registry::snapshot::SnapshotManager;
+use topics_server_providers::registry::Registry;
+use topics_server_providers::{ChatMessage, ChatRole, CompletionOptions};
+use topics_server_review::evidence::api::{ask_local_files_verdict, LocalFilesModel};
+use topics_server_shared::server::ask_user_bridge::AskUserBridge;
+use topics_server_shared::server::provider_hold::ProviderHolds;
+use topics_server_tasks_api::TasksApi;
 use topics_server_tasks::ports::{BoardOwner, Completion, GitRun, RunPorts};
 use topics_server_tasks::side::runs::auto_plan::CodingModel;
 use topics_server_tasks::AddCommentArgs;
 
+use super::around::not_wired;
 use super::Board;
+use crate::wire::review::ReviewHost;
 
 /// `SPAWN_TIMEOUT.query` and `GIT_TIMEOUT_CODE`.
 const GIT_DEADLINE: Duration = Duration::from_secs(30);
@@ -189,18 +203,27 @@ impl RunPorts for Board {
     }
 
     fn provider_snapshot(&self) -> Value {
-        eprintln!("[tasks] not wired: server_providers snapshot");
-        Value::Null
+        let Some(manager) = self.find::<SnapshotManager>() else {
+            not_wired("server-providers::registry::snapshot::SnapshotManager");
+            return Value::Null;
+        };
+        manager.snapshot()
     }
 
     fn codex_models(&self) -> Vec<CodingModel> {
-        eprintln!("[tasks] not wired: server_providers readCodexModels");
-        Vec::new()
+        let cache = models::codex_home(|name| std::env::var(name).ok()).join("models_cache.json");
+        models::read_models(&cache)
+            .into_iter()
+            .map(|m| CodingModel { provider: "codex".into(), slug: m.slug, description: m.description, default_effort: m.default_effort, efforts: m.efforts })
+            .collect()
     }
 
-    fn is_provider_held(&self, _provider: &str) -> bool {
-        eprintln!("[tasks] not wired: server_providers provider hold");
-        false
+    fn is_provider_held(&self, provider: &str) -> bool {
+        let Some(holds) = self.find::<ProviderHolds>() else {
+            not_wired("server-shared::ProviderHolds::is_provider_held");
+            return false;
+        };
+        holds.is_provider_held(provider, holds.now())
     }
 
     fn provider_hold_key(&self, provider: &str) -> String {
@@ -208,8 +231,11 @@ impl RunPorts for Board {
     }
 
     fn claude_early_stop(&self) -> bool {
-        eprintln!("[tasks] not wired: server_providers claudeEarlyStop");
-        false
+        let Some(holds) = self.find::<ProviderHolds>() else {
+            not_wired("server-shared::ProviderHolds::claude_early_stop");
+            return false;
+        };
+        holds.claude_early_stop(holds.now(), None).is_some()
     }
 
     fn claude_model_generations(&self, models: &[String]) -> HashMap<String, bool> {
@@ -221,23 +247,60 @@ impl RunPorts for Board {
         topics_server_claude_code::provider::models::family_of(model)
     }
 
-    fn complete(&self, _request: &Completion) -> Result<String, String> {
-        let line = "not wired: server_providers completion";
-        eprintln!("[tasks] {line}");
-        Err(line.into())
+    fn complete(&self, request: &Completion) -> Result<String, String> {
+        if Board::writing() {
+            return Err("a completion cannot be asked inside a write of the board".into());
+        }
+        let Some(registry) = self.find::<Registry>() else { return Err(not_wired("server-providers::registry::Registry::get")) };
+        let provider = registry.get(Some(&request.provider))?;
+        if !provider.connected() {
+            return Err(format!("{} is not connected", request.provider));
+        }
+        let message = ChatMessage { role: ChatRole::User, content: request.prompt.clone() };
+        let options = CompletionOptions {
+            model: Some(request.model.clone()),
+            reasoning_effort: request.reasoning_effort.clone(),
+            timeout_ms: request.timeout_ms,
+            isolated: Some(request.isolated),
+            purpose: Some(request.purpose.to_string()),
+            ..Default::default()
+        };
+        let answer = self.wait(provider.complete(vec![message], options)).ok_or("no runtime for a completion")?.map_err(|e| e.to_string())?;
+        match answer.error {
+            Some(error) => Err(error),
+            None => Ok(answer.content),
+        }
     }
 
-    fn local_files_verdict(&self, _text: &str, _description: Option<&str>, _judge: &Completion) -> Option<bool> {
-        eprintln!("[tasks] not wired: server_review::evidence::local_files askLocalFilesVerdict");
-        None
+    fn local_files_verdict(&self, text: &str, description: Option<&str>, judge: &Completion) -> Option<bool> {
+        if Board::writing() {
+            return None;
+        }
+        let Some(host) = self.find::<ReviewHost>() else {
+            not_wired("server-review::evidence::api::ask_local_files_verdict (no ReviewHost)");
+            return None;
+        };
+        let with = LocalFilesModel { provider: &judge.provider, model: &judge.model, effort: judge.reasoning_effort.as_deref() };
+        self.wait(ask_local_files_verdict(&*host, text, description, with))?
     }
 
     fn mark_system_chat(&self, db: &Connection, topic_id: &str, kind: &str) {
         self.mark_chat(db, topic_id, kind);
     }
 
+    /// The tasks router's listener: what the run left behind in its worktree.
     fn attempt_finished(&self, attempt: &Value) {
-        eprintln!("[tasks] not wired: server_dispatcher attempt listener (attempt {})", attempt["id"].as_str().unwrap_or("?"));
+        let attempt = attempt.clone();
+        self.detach("run leftovers", move |board| match board.find::<TasksApi>() {
+            Some(api) => {
+                if let Err(error) = api.attempt_finished(&attempt) {
+                    eprintln!("[run-leftovers] {}", error.message);
+                }
+            }
+            None => {
+                not_wired("server-tasks-api::TasksApi::attempt_finished");
+            }
+        });
     }
 
     /// `boardTaskForSession`: the card of a task's chat, or of a child of it.
@@ -266,13 +329,20 @@ impl RunPorts for Board {
         parent.starts_with("topic:").then(|| by_key(&parent, true)).flatten()
     }
 
-    fn has_pending_ask(&self, _session_key: &str) -> bool {
-        eprintln!("[tasks] not wired: server_shared::server::ask_user_bridge hasPendingAsk");
-        false
+    fn has_pending_ask(&self, session_key: &str) -> bool {
+        let Some(asks) = self.find::<AskUserBridge>() else {
+            not_wired("server-shared::AskUserBridge::has_pending_ask");
+            return false;
+        };
+        asks.has_pending_ask(session_key)
     }
 
-    fn cancel_ask(&self, _session_key: &str, _reason: &str) {
-        eprintln!("[tasks] not wired: server_shared::server::ask_user_bridge cancelAsk");
+    fn cancel_ask(&self, session_key: &str, reason: &str) {
+        let Some(asks) = self.find::<AskUserBridge>() else {
+            not_wired("server-shared::AskUserBridge::cancel_ask");
+            return;
+        };
+        asks.cancel_ask(session_key, Some(reason));
     }
 
     fn ask_comment(&self, comment: Value) -> Option<String> {
@@ -282,16 +352,25 @@ impl RunPorts for Board {
             return None;
         }
         let text = |key: &str| comment[key].as_str().map(str::to_string);
-        if comment["media"].as_array().is_some_and(|m| !m.is_empty()) {
-            // Unchecked paths are never attached.
-            eprintln!("[tasks] not wired: server_files path allowlist (the question goes without its pictures)");
-        }
+        // Only paths the media route serves are attached.
+        let roots = self.media_roots();
+        let media: Vec<String> = comment["media"].as_array().into_iter().flatten().filter_map(Value::as_str)
+            .filter(|path| !path.is_empty() && is_path_allowed(path, &roots))
+            .map(str::to_string)
+            .collect();
+        let message_id = text("sessionKey").and_then(|key| {
+            let prompt = self.find::<PromptService>()?;
+            let streaming = prompt.streams().is_streaming(&key).map(|s| s.message_id.clone());
+            streaming
+        });
         let args = AddCommentArgs {
             task_id: text("taskId")?,
             author: "agent".into(),
             content: text("content")?,
             project_id: text("projectId"),
             question_options: comment["options"].as_array().map(|o| o.iter().filter_map(Value::as_str).map(str::to_string).collect()),
+            media: (!media.is_empty()).then_some(media),
+            message_id,
             ..Default::default()
         };
         let (task_id, project_id) = (args.task_id.clone(), args.project_id.clone());
@@ -303,10 +382,9 @@ impl RunPorts for Board {
         Some(written.id)
     }
 
-    fn ask_deliver(&self, _session_key: &str, _answers: Value) -> Result<bool, String> {
-        let line = "not wired: server_shared::server::ask_user_bridge deliverAnswer";
-        eprintln!("[tasks] {line}");
-        Err(line.into())
+    fn ask_deliver(&self, session_key: &str, answers: Value) -> Result<bool, String> {
+        let Some(asks) = self.find::<AskUserBridge>() else { return Err(not_wired("server-shared::AskUserBridge::deliver_answer")) };
+        Ok(asks.deliver_answer(session_key, answers, Default::default()))
     }
 
     fn broadcast(&self, frame: Value) {
@@ -314,10 +392,30 @@ impl RunPorts for Board {
     }
 
     fn destroy_browser_context(&self, context_id: &str) {
-        eprintln!("[tasks] not wired: server_browser destroy context {context_id}");
+        let engine = self.find::<ChromiumEngine>();
+        let (Some(engine), Ok(runtime)) = (engine, tokio::runtime::Handle::try_current()) else {
+            not_wired(&format!("server-browser::BrowserEngine::destroy_context ({context_id})"));
+            return;
+        };
+        let id = context_id.to_string();
+        runtime.spawn(async move {
+            if engine.destroy_context(&id).await.is_err() {
+                eprintln!("[tasks] browser context {id} was not destroyed");
+            }
+        });
     }
 
     fn log(&self, message: &str) {
         eprintln!("{message}");
+    }
+}
+
+impl Board {
+    /// The folders `createAppContext` allows media from.
+    fn media_roots(&self) -> Roots {
+        use topics_server_core::dirs;
+        let state = dirs::state_dir(&self.app.root);
+        let context = state.join("context-files");
+        Roots::new(&state, context, dirs::app_data_dir(), dirs::topics_home(), dirs::home(), None)
     }
 }

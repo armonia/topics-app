@@ -2,17 +2,22 @@
 
 use serde_json::{json, Value};
 use topics_server_core::rusqlite::Connection;
+use topics_server_dispatcher::api::Dispatch;
+use topics_server_dispatcher::engine::Handle;
+use topics_server_fleet::api::commands::Commands;
 use topics_server_tasks::ports::WritePorts;
 use topics_server_tasks::side::runs::tab_teardown::{task_subtree_ids, teardown_archived_task_browser_state};
 use topics_server_tasks::Task;
 
+use super::around::not_wired;
 use super::Board;
+use crate::wire::landing::LandingDesk;
 use crate::App;
 
 impl Board {
     /// The same board for a job on another thread.
     pub(super) fn detached(&self) -> Board {
-        Board { app: std::sync::Arc::<App>::clone(&self.app), side: self.side.clone() }
+        Board { app: std::sync::Arc::<App>::clone(&self.app), side: self.side.clone(), claims: self.claims.clone() }
     }
 }
 
@@ -33,7 +38,8 @@ impl WritePorts for Board {
     }
 
     fn on_checks_pass(&self, task: &Task) {
-        eprintln!("[tasks] not wired: server_landing startScheduledPassOnGreen (card {})", task.id);
+        // `wire/landing.rs` builds no `Flow`.
+        not_wired(&format!("server-landing::flow::Flow::start_scheduled_pass_on_green (card {})", task.id));
     }
 
     fn known_project_paths(&self, db: &Connection) -> Vec<String> {
@@ -55,24 +61,34 @@ impl WritePorts for Board {
         paths
     }
 
+    /// The merge queue's gate and the land queue do not exist: every land asked
+    /// from the board is refused, never answered as queued.
     fn gate_land_action(&self, _db: &Connection, _project_id: &str, _task_id: &str, _force: &Value) -> Value {
-        eprintln!("[tasks] not wired: server_landing gateThenLoadBeforeLand");
-        json!({ "response": { "status": 501, "body": { "error": "not wired: server_landing gateThenLoadBeforeLand" } } })
+        json!({ "response": { "status": 501, "body": { "error": not_wired("server-landing::enqueueLand") } } })
     }
 
     /// Never reached while `gate_land_action` refuses.
-    fn enqueue_land(&self, _project_id: &str, _task_id: &str, _force: bool, _signer: &str) -> Value {
-        eprintln!("[tasks] not wired: server_landing enqueueLand");
-        Value::Null
+    fn enqueue_land(&self, project_id: &str, task_id: &str, force: bool, signer: &str) -> Value {
+        let Some(desk) = self.find::<LandingDesk>() else { return json!({ "error": not_wired("server-landing::LandingDesk") }) };
+        match desk.enqueue_land(project_id, task_id, force, signer) {
+            Ok(ticket) => serde_json::to_value(ticket).unwrap_or(Value::Null),
+            Err(error) => json!({ "error": error }),
+        }
     }
 
     fn board_broadcast(&self, frame: Value) {
         self.app.ctx.events.publish(frame);
     }
 
-    fn on_enter_todo(&self, _project_id: &str, task_id: &str) {
-        // The dispatcher is not translated: the card waits in Todo.
-        eprintln!("[tasks] not wired: server_dispatcher::Dispatch::on_enter_todo (card {task_id})");
+    fn on_enter_todo(&self, project_id: &str, task_id: &str) {
+        let (project, task) = (project_id.to_string(), task_id.to_string());
+        // The engine reads and writes the card: it is told after this write.
+        self.detach("dispatcher", move |board| match board.find::<Handle>() {
+            Some(dispatcher) => dispatcher.on_enter_todo(&project, &task),
+            None => {
+                not_wired(&format!("server-dispatcher::engine::Handle (card {task} waits in Todo)"));
+            }
+        });
     }
 
     fn teardown_task_browser_state(&self, task_id: &str) -> Vec<String> {
@@ -87,6 +103,13 @@ impl WritePorts for Board {
     }
 
     fn stop_card_processes(&self, task_id: &str) {
-        eprintln!("[tasks] not wired: server_fleet::processes stopCardProcesses (card {task_id})");
+        let task = task_id.to_string();
+        self.detach("card processes", move |board| match board.find::<Commands>() {
+            // TERM is out before the call returns; the handles are let go.
+            Some(commands) => drop(commands.stop_card_command_processes(&task)),
+            None => {
+                not_wired(&format!("server-fleet::Commands::stop_card_command_processes (card {task})"));
+            }
+        });
     }
 }
