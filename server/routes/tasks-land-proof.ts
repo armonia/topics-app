@@ -25,10 +25,26 @@ export interface AlreadyLandedDeps {
   reapAfterLand: TasksLate["reapAfterLand"];
 }
 
+/** Proven on main but not all of the branch: the card stays open and nothing is merged on its own. */
+async function holdForRest(deps: AlreadyLandedDeps, projectId: string, taskId: string, toMerge: string, repoPath: string | null) {
+  const task = deps.svc.get(taskId, { projectId })?.task;
+  if (!repoPath || !task?.deliveryBranch || !deps.opts?.branchOutsideMain) return null;
+  const outside = await deps.opts.branchOutsideMain(repoPath, task.deliveryBranch, toMerge).catch(() => undefined);
+  if (outside === null) return null;
+  const reason = outside
+    ? `sul ramo c'è anche il commit ${outside.slice(0, 10)}, che non è su main`
+    : "non riesco a leggere se tutto il ramo è su main";
+  deps.svc.setLandIntent({ taskId, who: null });
+  deps.svc.addComment({ taskId, author: "system", once: true, content: `La card non si chiude: ${reason}. Consegnala di nuovo, oppure approvala come superata.` });
+  const fresh = deps.svc.get(taskId, { projectId })?.task;
+  if (fresh) deps.broadcastToAll({ type: "task:updated", projectId, task: fresh });
+  return { outcome: "skipped" as const, reason };
+}
+
 /** Null when nothing proves the commit landed: the caller goes on with the normal land. */
 export async function settleIfAlreadyLanded(
   deps: AlreadyLandedDeps, projectId: string, taskId: string, toMerge: string,
-): Promise<{ outcome: "landed"; reason: string } | null> {
+): Promise<{ outcome: "landed" | "skipped"; reason: string } | null> {
   const { svc, opts, autoMerge, broadcastToAll, dispatcher, cutLiveTurn, reapAfterLand } = deps;
   if (!opts?.alreadyLandedProof && !("landedPullRequestProof" in autoMerge)) return null;
   const repoPath = autoMerge.landRepoPath(taskId);
@@ -37,6 +53,8 @@ export async function settleIfAlreadyLanded(
     : await autoMerge.landedPullRequestProof(taskId, toMerge).catch(() => null);
   const proof = onMain ?? (viaPr ? toMerge : null);
   if (proof) {
+    const held = await holdForRest(deps, projectId, taskId, toMerge, repoPath);
+    if (held) return held;
     try { await opts?.stampLanding?.(taskId, "landed"); } catch { /* the landing badge is best-effort */ }
     svc.addComment({
       taskId, author: "system", kind: "service",

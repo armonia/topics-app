@@ -17,7 +17,8 @@
  *   Without such a trace an empty commit is a reply-only or measure-only card
  *   (no code by nature): it closes as it always did;
  * - a delivered commit already contained in main is fine (the work is on main,
- *   proven by a commit that contains it);
+ *   proven by a commit that contains it), unless the branch holds a LATER commit main lacks
+ *   (card b570d9b4, 23/12: closed by hand with its second piece still outside);
  * - otherwise a delivery branch origin does not have is refused, and so is a
  *   delivered commit contained neither in the branch nor in main.
  *
@@ -29,6 +30,7 @@
 import { SPAWN_TIMEOUT } from "../lib/bounded-spawn";
 import { runGit } from "../lib/run-git";
 import { isPlainBranchName } from "./branch-on-origin";
+import { commitOutsideMain, type GitCall } from "./branch-outside-main";
 import { repoFromRemote, spawnCapped } from "./ci-evidence";
 import type { GitRunner } from "./own-commits";
 
@@ -37,6 +39,8 @@ export interface DeliveryFacts {
   branchOnOrigin: boolean | null;
   commitInBranch: boolean | null;
   commitInMain: boolean | null;
+  /** With the commit on main: another commit of the branch that is not. */
+  outsideMain?: string | null;
 }
 
 export type DeliveryProbe = (projectId: string, branch: string, commit: string) => Promise<DeliveryFacts>;
@@ -130,7 +134,11 @@ export async function deliveryMissingReason(task: DeliveryGuardTask, probe: Deli
     console.warn("[review] delivery probe failed for", branch, err);
     return null;
   }
-  if (facts.commitInMain === true) return null;
+  if (facts.commitInMain === true) {
+    return facts.outsideMain
+      ? `${PREFIX}: sul ramo \`${branch}\` c'è anche il commit ${facts.outsideMain.slice(0, 12)}, che non è su main`
+      : null;
+  }
   if (facts.branchOnOrigin === false) return `${PREFIX}: il ramo di consegna \`${branch}\` non esiste su origin`;
   if (facts.commitInBranch === false && facts.commitInMain === false) {
     return `${PREFIX}: il commit consegnato ${commit.slice(0, 12)} non è contenuto né nel ramo \`${branch}\` né in main`;
@@ -181,6 +189,7 @@ export function createGitDeliveryProbe(
   repoPathOf: (projectId: string) => string | null | undefined,
   run: GitRunner = probeGit,
   mainRef = "main",
+  call: GitCall = spawnCapped,
 ): DeliveryProbe {
   return async (projectId, branch, commit) => {
     const unknown: DeliveryFacts = { branchOnOrigin: null, commitInBranch: null, commitInMain: null };
@@ -205,7 +214,12 @@ export function createGitDeliveryProbe(
     };
     const commitInMain = await contains([`refs/remotes/origin/${mainRef}`, `refs/heads/${mainRef}`]);
     const commitInBranch = await contains([`refs/remotes/origin/${branch}`, `refs/heads/${branch}`]);
-    return { branchOnOrigin, commitInBranch, commitInMain };
+    if (commitInMain !== true) return { branchOnOrigin, commitInBranch, commitInMain };
+    // A stale main would call a later merge of the branch "outside".
+    await run(repo, ["fetch", "--no-tags", "origin", mainRef]);
+    const tracked = await run(repo, ["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${mainRef}`]);
+    const outside = await commitOutsideMain(call, repo, branch, commit, tracked.code === 0 ? `refs/remotes/origin/${mainRef}` : `refs/heads/${mainRef}`);
+    return { branchOnOrigin, commitInBranch, commitInMain, ...(outside ? { outsideMain: outside } : {}) };
   };
 }
 
