@@ -83,8 +83,8 @@ test.describe("Board: countdown and weight of work in progress", () => {
 
   const stages = {
     working: () => ({ status: "in_progress", assignedTopicId: topicId, workSince: new Date().toISOString(), estimate: ESTIMATE }),
-    // A failed card is back in Todo, with no agent on it.
-    failed: () => ({ status: "todo", dispatchState: "failed", dispatchError: "The provider answered with an error twice", assignedTopicId: null, topicId, estimate: ESTIMATE }),
+    // A failed card is parked in Backlog, with no agent on it.
+    failed: () => ({ status: "backlog", dispatchState: "failed", dispatchError: "The provider answered with an error twice", assignedTopicId: null, topicId, estimate: ESTIMATE }),
     // Handed over, its column not moved yet.
     delivered: () => ({ status: "in_progress", dispatchState: "delivered", assignedTopicId: topicId, estimate: ESTIMATE }),
     // Closed, from before anybody wrote estimates.
@@ -196,7 +196,7 @@ test.describe("Board: countdown and weight of work in progress", () => {
     runningMs = 30 * MIN;
   });
 
-  test("a card that failed is back in Todo with a red dot where it stopped", async ({ page }) => {
+  test("a card that failed is parked in Backlog with a red dot where it stopped", async ({ page }) => {
     stage = "failed";
     runningMs = 14 * MIN;
     try {
