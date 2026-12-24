@@ -2,6 +2,7 @@
 //! census of the sessions Topics did not start.
 
 pub mod external;
+pub mod hook_token;
 pub mod jsval;
 pub mod repo;
 pub mod resumable;
