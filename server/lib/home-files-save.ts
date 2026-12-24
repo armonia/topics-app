@@ -12,21 +12,25 @@
  * only when the file is certainly that save cut in half; in any doubt the file
  * stays as it is, and the person is told that the texts are there to be seen.
  *
- * What is kept is in one folder of Topics, by the file's own number (a file with
- * two names is found from either) and with its path (a file another program
- * replaced with a new one is found too).
+ * What is kept may be the text of an `.env`, under a neutral name: it lies in a
+ * folder no door opens (`topics-secret-path.ts`), which only this account enters.
+ * It is in one folder of Topics, by the file's own number (a file with
+ * two names, or a new one, is found) and with its path (a file another program
+ * replaced with a new one is found too). Some disks give the number of a file that
+ * is gone to the next one made: a file born after the save is not the one saved.
  *
  * Saves and what finishes them run one after the other, in the thread of the
  * writes: a save still going on is never taken for one that died.
  */
 import { randomBytes } from "node:crypto";
 import {
-  closeSync, constants, fstatSync, fsyncSync, ftruncateSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync,
+  chmodSync, closeSync, constants, fstatSync, fsyncSync, ftruncateSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync,
   realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync, writeSync, type Stats,
 } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { HomeFileError, openChecked, versionOf } from "./home-files-path";
 import { cloneFile, exchangeNames } from "./rename-exclusive";
+import { TOPICS_SECRET_FOLDER } from "./topics-secret-path";
 import type { HomeAside } from "../../shared/home-files";
 
 type Write = (fd: number, bytes: Uint8Array, offset: number, length: number, position: number) => number;
@@ -36,7 +40,7 @@ const STALE_MS = 24 * 60 * 60_000;
 /** A save writes for a moment: a file changed later than this after it began was changed by somebody else. */
 const SAVE_MS = 10_000;
 
-const keptFolder = (home: string): string => join(realpathSync(home), ".topics", "unfinished-saves");
+const keptFolder = (home: string): string => join(realpathSync(home), ".topics", "unfinished-saves", TOPICS_SECRET_FOLDER);
 const numberOf = (stat: Stats): string => `${stat.dev}-${stat.ino}`;
 const present = (path: string): Stats | undefined => lstatSync(path, { throwIfNoEntry: false });
 
@@ -84,10 +88,10 @@ function saveByExchange(folder: string, real: string, stat: Stats, bytes: Uint8A
 }
 
 /** In place, with both texts kept until the new one is whole. */
-function saveInPlace(kept: string, real: string, fd: number, bytes: Uint8Array, write: Write): void {
+function saveInPlace(kept: string, real: string, born: number, fd: number, bytes: Uint8Array, write: Write): void {
   mkdirSync(kept, { mode: 0o700 });
   try {
-    writeFileSync(join(kept, "about.json"), JSON.stringify({ path: real, at: Date.now() }), { mode: 0o600 });
+    writeFileSync(join(kept, "about.json"), JSON.stringify({ path: real, at: Date.now(), born } satisfies About), { mode: 0o600 });
     const after = openSync(join(kept, "after"), "wx", 0o600);
     try { putWhole(after, bytes); } finally { closeSync(after); }
     const part = openSync(join(kept, "before.part"), "wx", 0o600);
@@ -124,16 +128,21 @@ export function writeHomeText(home: string, input: string, real: string, text: s
     if (versionOf(stat) !== version) throw new HomeFileError("changed_on_disk");
     const folder = keptFolder(home);
     mkdirSync(folder, { recursive: true, mode: 0o700 });
+    // One that was there already keeps the permissions it had.
+    for (const own of [dirname(folder), folder]) chmodSync(own, 0o700);
     sweep(folder);
     const bytes = Buffer.from(text, "utf8");
     const saved = saveByExchange(folder, real, stat, bytes);
-    if (!saved) saveInPlace(join(folder, numberOf(stat)), real, fd, bytes, write);
+    if (!saved) saveInPlace(join(folder, numberOf(stat)), real, stat.birthtimeMs, fd, bytes, write);
     const saveVersion = versionOf(saved ?? fstatSync(fd));
     // The text just saved may be the very one that was put aside.
     finishSave(home, real);
     return saveVersion;
   } finally { closeSync(fd); }
 }
+
+/** Written beside the texts. `born` is when the file was made: moving it or writing in it does not change that. */
+interface About { path: string; at: number; born: number }
 
 interface Kept {
   dir: string;
@@ -151,15 +160,17 @@ function keptOf(home: string, real: string): Kept[] {
   const folder = keptFolder(home);
   let names: string[];
   try { names = readdirSync(folder); } catch { return []; }
-  const number = names.length > 0 ? numberOf(statSync(real)) : "";
+  if (names.length === 0) return [];
+  const now = statSync(real);
   const out: Kept[] = [];
   for (const name of names) {
     const [, owner, aside = null] = KEPT_NAME.exec(name) ?? [];
     if (!owner) continue;
     const dir = join(folder, name);
-    let about: { path?: unknown; at?: unknown } | null = null;
-    try { about = JSON.parse(readFileSync(join(dir, "about.json"), "utf8")) as { path?: unknown; at?: unknown } | null; } catch { /* it died before anything was touched */ }
-    const same = owner === number;
+    let about: Partial<About> | null = null;
+    try { about = JSON.parse(readFileSync(join(dir, "about.json"), "utf8")) as Partial<About> | null; } catch { /* it died before anything was touched */ }
+    // Not «equal»: giving a file an older date can move its birth back, never forward.
+    const same = owner === numberOf(now) && !(typeof about?.born === "number" && now.birthtimeMs > about.born);
     if (same || about?.path === real) out.push({ dir, aside, same, at: typeof about?.at === "number" ? about.at : 0 });
   }
   return out.sort((a, b) => b.at - a.at);

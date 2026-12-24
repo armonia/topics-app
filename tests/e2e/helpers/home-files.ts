@@ -80,7 +80,7 @@ export function seedHome(): string {
 /** What the server keeps of a save of `path` that was interrupted and that it could not finish with certainty. */
 export function seedInterruptedSave(path: string, before: string, after: string): void {
   const { dev, ino } = statSync(path);
-  const kept = join(E2E_HOME, ".topics", "unfinished-saves", `${dev}-${ino}-aside-0a1b2c3d`);
+  const kept = join(E2E_HOME, ".topics", "unfinished-saves", ".topics-secrets", `${dev}-${ino}-aside-0a1b2c3d`);
   mkdirSync(kept, { recursive: true });
   writeFileSync(join(kept, "about.json"), JSON.stringify({ path, at: Date.now() }));
   writeFileSync(join(kept, "before"), before);

@@ -6,9 +6,9 @@
  * @covers HOME-FILE-04
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, truncateSync, utimesSync, writeFileSync, writeSync } from "node:fs";
+import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, truncateSync, utimesSync, writeFileSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { performHomeOp } from "./home-files-disk";
 import { exchangeIfStill, writeHomeText } from "./home-files-save";
 
@@ -69,7 +69,7 @@ describe.skipIf(process.platform === "win32")("HOME-FILE-04: a save that fails h
 
 describe("HOME-FILE-04: a file written in place, because it has two names", () => {
   let twin: string;
-  const keptFor = (): string => join(home, ".topics", "unfinished-saves", `${statSync(letter).dev}-${statSync(letter).ino}`);
+  const keptFor = (): string => join(home, ".topics", "unfinished-saves", ".topics-secrets", `${statSync(letter).dev}-${statSync(letter).ino}`);
   beforeEach(() => { twin = join(home, "twin.txt"); linkSync(letter, twin); });
 
   /** The first write puts down a piece, then the disk refuses `times` writes. */
@@ -106,7 +106,7 @@ describe("HOME-FILE-04: a file written in place, because it has two names", () =
 
 describe.skipIf(process.platform === "win32")("HOME-FILE-04: found again after the process died", () => {
   const SHORT = "short new text\n".repeat(5_000);
-  const folder = (): string => join(home, ".topics", "unfinished-saves");
+  const folder = (): string => join(home, ".topics", "unfinished-saves", ".topics-secrets");
   beforeEach(() => linkSync(letter, join(home, "twin.txt")));
 
   /** A save in a process that is killed before it writes, after a piece, or after the whole text but before the file is cut to length. */
@@ -215,6 +215,39 @@ writeHomeText(${JSON.stringify(home)}, path, path, readFileSync(${JSON.stringify
     expect([which(open().content), open().aside]).toEqual(["new", undefined]);
   });
 
+  /** What is kept, as if it had been written for `path`'s number: on a disk that gives a number out again. */
+  function numberGoesTo(path: string): void {
+    const about = findAbout();
+    const { dev, ino } = statSync(path);
+    renameSync(dirname(about), join(dirname(dirname(about)), `${dev}-${ino}`));
+  }
+  const findAbout = (): string => join(folder(), readdirSync(folder(), { recursive: true, encoding: "utf8" }).find((name) => name.endsWith("about.json"))!);
+
+  test("the file is thrown away and a new one gets its number: the new one shows no text of the other", async () => {
+    killed("before");
+    rmSync(letter);
+    rmSync(join(home, "twin.txt"));
+    await Bun.sleep(20);
+    const other = join(home, "Documents", "shopping.txt");
+    writeFileSync(other, "bread\n");
+    numberGoesTo(other);
+    expect([open(other).content, open(other).aside]).toEqual(["bread\n", undefined]);
+    // The texts are not thrown away either: the file they belong to may come back.
+    expect(existsSync(findAbout())).toBe(true);
+  });
+
+  test("a file renamed, moved or written again keeps its save", () => {
+    killed("before");
+    mkdirSync(join(home, "Archive"));
+    const moved = join(home, "Archive", "letter of may.txt");
+    renameSync(letter, moved);
+    writeFileSync(moved, "written by hand\n");
+    const { content, aside } = open(moved);
+    expect(content).toBe("written by hand\n");
+    const texts = (performHomeOp("aside", [home, moved, aside!.id, true]) as { value?: { before: string; after: string } }).value;
+    expect([which(texts?.before), which(texts?.after)]).toEqual(["old", "new"]);
+  });
+
   test("a text with a key in it waits for a gesture, as the file does", () => {
     killed("before", `password = "${["kR7", "vQ2", "xL9", "mT4"].join("")}"\n`);
     const { id } = open().aside!;
@@ -271,7 +304,7 @@ describe("HOME-FILE-04: a save that succeeds", () => {
 
   test("nothing of a save is left behind", () => {
     save(letter);
-    const kept = join(home, ".topics", "unfinished-saves");
+    const kept = join(home, ".topics", "unfinished-saves", ".topics-secrets");
     expect(existsSync(kept) ? readdirSync(kept) : []).toEqual([]);
   });
 });
