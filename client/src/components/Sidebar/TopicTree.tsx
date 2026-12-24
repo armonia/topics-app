@@ -495,13 +495,6 @@ const EMPTY_ORDER: readonly string[] = [];
 
 // ── Main Component ─────────────────────────────────────────────────────────────
 
-/** The hub's section of the project menu: in its place when the hub is known as the menu opens, at the end (`late`) when it is heard after. */
-function HubSection({ present, late = false, projectPath, onClose }: { present: boolean; late?: boolean; projectPath: string; onClose: () => void }) {
-  const [knownAtOpening] = useState(present);
-  if (!present || knownAtOpening === late) return null;
-  return <Suspense fallback={null}><ProjectHubMenu projectPath={projectPath} onClose={onClose} /></Suspense>;
-}
-
 export function TopicTree({
   topics,
   workspaceProjects = [],
@@ -571,7 +564,12 @@ export function TopicTree({
   // through here. The legacy `projectAddMenu` / `addBtnRef` state is
   // also gone — the canonical <PaneAddMenu> component owns its own
   // button ref and open/close state.
-  const [projectContextMenu, setProjectContextMenu] = useState<{ x: number; y: number; projectPath: string; projectName: string; allArchived: boolean; unseenSubjects: string[]; pinned: boolean; muted: boolean; closeTab?: () => void; forgetClosed?: () => void } | null>(null);
+  const [projectContextMenu, setProjectContextMenu] = useState<{ x: number; y: number; projectPath: string; projectName: string; allArchived: boolean; unseenSubjects: string[]; pinned: boolean; muted: boolean; hubKnown: boolean; closeTab?: () => void; forgetClosed?: () => void } | null>(null);
+  // In its place when the hub was known as the menu opened (`hubKnown`), at the
+  // end of the menu when it is heard after: a row already drawn never moves.
+  const hubSection = projectContextMenu && hubPresent && (
+    <Suspense fallback={null}><ProjectHubMenu key={projectContextMenu.projectPath} projectPath={projectContextMenu.projectPath} onClose={() => setProjectContextMenu(null)} /></Suspense>
+  );
   // IL PROGETTO CHE SI STA CONDIVIDENDO. Da 20260816230500 un progetto e' una
   // risorsa condivisibile: condividerlo apre i suoi task senza scrivere una
   // riga per ciascuno. Il pannello e' lo STESSO di un task e di una chat -
@@ -1559,7 +1557,7 @@ export function TopicTree({
             const unseenSubjects = unseenChatSubjects(allChats.map(t => t.id));
             const muted = (loadSettings().mutedProjects ?? []).includes(pp);
             setProjectContextMenu({
-              x: e.clientX, y: e.clientY, projectPath: pp, projectName: item.name, allArchived, unseenSubjects, pinned: !!item.pinned, muted,
+              x: e.clientX, y: e.clientY, projectPath: pp, projectName: item.name, allArchived, unseenSubjects, pinned: !!item.pinned, muted, hubKnown: hubPresent,
               // The row's own tab commands: with no circle on a closed row, the
               // menu is where it is archived (10/12).
               closeTab: isProjectOpen && onCloseTab ? () => onCloseTab(projectPaneId) : undefined,
@@ -2067,7 +2065,7 @@ export function TopicTree({
           const muted = (loadSettings().mutedProjects ?? []).includes(pp);
           setProjectContextMenu({
             x: e.clientX, y: e.clientY, projectPath: pp, projectName: item.name,
-            allArchived: item.archived, unseenSubjects, pinned: true, muted,
+            allArchived: item.archived, unseenSubjects, pinned: true, muted, hubKnown: hubPresent,
           });
           return;
         }
@@ -2611,12 +2609,12 @@ export function TopicTree({
               <span>{projectContextMenu.allArchived ? tr('sidebar.restoreProject') : tr('sidebar.archiveProject')}</span>
             </button>
           )}
-          <HubSection key={`hub:${projectContextMenu.projectPath}`} present={hubPresent} projectPath={projectContextMenu.projectPath} onClose={() => setProjectContextMenu(null)} />
+          {projectContextMenu.hubKnown && hubSection}
           <ProjectQuotaMenu key={projectContextMenu.projectPath} projectPath={projectContextMenu.projectPath} />
           <div className="border-t border-app-border px-3 py-1.5"><SessionDefaultsSection projectId={boardIdForPath(projectContextMenu.projectPath)} /></div>
           {/* Last, always: what is read after the menu opens is added at the end. */}
           <ProjectFamilyMenu key={`family:${projectContextMenu.projectPath}`} projectPath={projectContextMenu.projectPath} onDone={() => setProjectContextMenu(null)}>
-            <HubSection key={`hub-late:${projectContextMenu.projectPath}`} late present={hubPresent} projectPath={projectContextMenu.projectPath} onClose={() => setProjectContextMenu(null)} />
+            {!projectContextMenu.hubKnown && hubSection}
           </ProjectFamilyMenu>
         </ContextMenuPortal>
       )}

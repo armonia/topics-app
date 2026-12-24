@@ -16,9 +16,10 @@ import { createTopic, deleteTopic, fetchTopic, resetPaneStore } from "./helpers/
 import { seedMessage } from "./helpers/seed-messages";
 import { hermetic } from "./fixtures/hermetic";
 import { E2E_BASE } from "./helpers/test-server";
+import { videoIfAllowed } from "./helpers/recording";
 
 hermetic(test);
-test.use({ video: "on" });
+test.use({ video: videoIfAllowed("on") });
 
 async function topicState(request: APIRequestContext, topicId: string): Promise<{ sessionKey: string; archived?: boolean }> {
   const res = await request.get(`${E2E_BASE}/api/topics`, { ignoreHTTPSErrors: true });
