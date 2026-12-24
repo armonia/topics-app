@@ -8,7 +8,7 @@ use serde::Serialize;
 use topics_server_core::rusqlite::{self, Connection, OptionalExtension};
 use topics_server_files::paths;
 
-use super::{CreateWorktree, WorktreeManager};
+use super::{CreateWorktree, WorktreeError, WorktreeManager};
 use crate::api::{git, Worktree};
 use crate::cleanup::Mode;
 use crate::ports::BaseRef;
@@ -57,19 +57,19 @@ pub fn create_agent_worktree(
     base_branch: Option<&str>,
     published_only: bool,
     warn: &dyn Fn(&str),
-) -> Result<String, String> {
+) -> Result<String, WorktreeError> {
     let project = manager.ports.project(project_id);
     let repo = project.as_ref().map(|p| p.path.as_str());
     let base = match base_branch.filter(|b| !b.is_empty()) {
-        Some(branch) => branch_base_ref(manager, repo, branch)?,
+        Some(branch) => branch_base_ref(manager, repo, branch).map_err(WorktreeError::Other)?,
         None => manager.ports.base_ref(repo.map(Path::new), published_only),
     };
     if !base.reason.is_empty() {
         warn(&if base.fallback { format!("{}: the worktree starts from HEAD", base.reason) } else { base.reason });
     }
     let input = CreateWorktree { project_id: project_id.to_owned(), name: None, mode: Mode::Branch, base_ref: base.base_ref, resume_branch: None };
-    let made = manager.create(input).map_err(|e| e.to_string())?;
-    wait_ready(manager, &made, timeout).map(|row| row.id)
+    let made = manager.create(input)?;
+    wait_ready(manager, &made, timeout).map(|row| row.id).map_err(WorktreeError::Other)
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -81,7 +81,7 @@ pub struct Revived {
 
 /// A new folder on the branch a card already has, with `origin/<base>` merged in.
 /// A conflict is undone, and the undoing is checked.
-pub fn revive_agent_worktree(manager: &Arc<WorktreeManager>, project_id: &str, branch: &str, timeout: Duration, base_branch: &str) -> Result<Revived, String> {
+pub fn revive_agent_worktree(manager: &Arc<WorktreeManager>, project_id: &str, branch: &str, timeout: Duration, base_branch: &str) -> Result<Revived, WorktreeError> {
     let base = format!("origin/{base_branch}");
     let named = |name: Option<&str>| CreateWorktree {
         project_id: project_id.to_owned(),
@@ -92,8 +92,8 @@ pub fn revive_agent_worktree(manager: &Arc<WorktreeManager>, project_id: &str, b
     };
     let own = branch.strip_prefix("topics/").unwrap_or(branch);
     // The name may be taken or not valid: then a generated one.
-    let made = manager.create(named(Some(own))).or_else(|_| manager.create(named(None))).map_err(|e| e.to_string())?;
-    let row = wait_ready(manager, &made, timeout)?;
+    let made = manager.create(named(Some(own))).or_else(|_| manager.create(named(None)))?;
+    let row = wait_ready(manager, &made, timeout).map_err(WorktreeError::Other)?;
     let folder = Path::new(&row.abs_path);
     let mut revived = Revived { worktree_id: row.id.clone(), merge_conflict: Vec::new() };
     if git(folder, &["merge-base", "--is-ancestor", &base, "HEAD"]).code != 1 || git(folder, &["merge", "--no-edit", &base]).ok() {
@@ -108,7 +108,7 @@ pub fn revive_agent_worktree(manager: &Arc<WorktreeManager>, project_id: &str, b
         git(folder, &["reset", "--merge"]);
     }
     if git(folder, &["rev-parse", "-q", "--verify", "MERGE_HEAD"]).ok() {
-        return Err(format!("merge of {base} into {branch} could not be aborted in {}", row.abs_path));
+        return Err(WorktreeError::Other(format!("merge of {base} into {branch} could not be aborted in {}", row.abs_path)));
     }
     Ok(revived)
 }
