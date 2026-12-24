@@ -35,7 +35,6 @@ const APART: Record<string, string> = {
   "components/Board/format.ts": "an age in hours or days: how long a review has waited",
   "components/Sidebar/SidebarSystemMenu.tsx": "an age: when the bundle was built",
   "components/Sidebar/TopSessionsSection.tsx": "an age in hours or days",
-  "components/Sidebar/TopicsMenuItems.tsx": "an age: when the bundle was built",
   "state/workLongevity.ts": "an age: how long ago a row last moved",
 };
 

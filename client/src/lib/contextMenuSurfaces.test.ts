@@ -64,6 +64,8 @@ const MENU_RENDERED_BY: Record<string, string> = {
 const NO_MENU_ON_PURPOSE: Record<string, string> = {
   'components/Shared/NewTabButton.tsx':
     "the phone's pencil: the hold opens the field of a new tab (NEWTAB-ARC-06), not a menu",
+  'components/Shared/NavArrows.tsx':
+    'the right-click lists the places to go back to, hung from the arrow (`Menu`) as in a browser: no commands on an object',
   'components/Browser/DomCoBrowse.tsx':
     'the right-click is forwarded to the shared remote page, which opens its own',
   'hooks/useTalkGesture.ts':
