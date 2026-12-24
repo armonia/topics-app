@@ -271,8 +271,6 @@ impl McpGateway {
         }
         Ok(match called {
             Ok(reply) => {
-                // The connection answers `{ content, images?, isError? }`.
-                let reply: Value = serde_json::from_str(&reply).unwrap_or_else(|_| json!({ "content": reply }));
                 let mut content = vec![json!({ "type": "text", "text": js::field(&reply, "content") })];
                 for i in js::array(&reply, "images").into_iter().flatten() {
                     content.push(json!({ "type": "image", "data": js::field(i, "data"), "mimeType": js::field(i, "mediaType") }));

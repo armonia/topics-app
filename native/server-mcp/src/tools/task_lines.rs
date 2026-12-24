@@ -35,7 +35,7 @@ fn text_of(t: &Value, key: &str) -> Option<String> {
     js::field(t, key).filter(|v| js::truthy(Some(v))).map(|v| js::text(Some(v)))
 }
 
-fn waiting_on(tasks: &[Value], t: &Value, now: i64, parse_time: &dyn Fn(&str) -> Option<i64>) -> Option<String> {
+fn waiting_on(tasks: &[Value], t: &Value, now: i64) -> Option<String> {
     if js::string(t, "status") == Some("done") {
         return None;
     }
@@ -48,7 +48,7 @@ fn waiting_on(tasks: &[Value], t: &Value, now: i64, parse_time: &dyn Fn(&str) ->
         }
     }
     if let Some(until) = text_of(t, "dispatchDeferredUntil") {
-        if parse_time(&until).is_some_and(|at| at > now) {
+        if parse_iso(&until).is_some_and(|at| at > now) {
             let reason = text_of(t, "waitReason").map_or_else(String::new, |r| format!(": {r}"));
             let cut: String = until.chars().skip(5).take(11).collect();
             return Some(format!("waits until {cut}Z{reason}"));
@@ -128,7 +128,7 @@ pub fn format_task_list(tasks: &[Value], all_projects: bool, now: i64) -> String
                 let project = js::some(t, "projectId").or_else(|| js::some(t, "project_id"));
                 parts.push(format!("project={}", project.map_or_else(|| "?".to_string(), |p| js::text(Some(p)))));
             }
-            if let Some(wait) = waiting_on(tasks, t, now, &parse_iso) {
+            if let Some(wait) = waiting_on(tasks, t, now) {
                 parts.push(format!("({})", clip(&wait, REASON_MAX)));
             }
             parts.join(" ")
