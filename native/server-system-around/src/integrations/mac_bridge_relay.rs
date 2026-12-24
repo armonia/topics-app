@@ -37,20 +37,34 @@ pub fn relay_switches(env: &Env) -> Switches {
     Switches { on, url, secret }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct RelayBridge {
     pub enabled: bool,
     pub secret: Vec<u8>,
     pub max_file_bytes: u64,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+/// By hand: the secret never reaches a log or a panic message.
+impl std::fmt::Debug for RelayBridge {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RelayBridge").field("enabled", &self.enabled).field("max_file_bytes", &self.max_file_bytes).finish_non_exhaustive()
+    }
+}
+
+#[derive(Clone, Deserialize)]
 pub struct RelayAsk {
     pub id: String,
     pub key: String,
     pub tool: String,
     #[serde(default)]
     pub args: Map<String, Value>,
+}
+
+/// By hand: the card's key is a credential.
+impl std::fmt::Debug for RelayAsk {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RelayAsk").field("id", &self.id).field("tool", &self.tool).field("args", &self.args).finish_non_exhaustive()
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
