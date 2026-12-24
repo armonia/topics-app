@@ -1,32 +1,10 @@
-//! How a view's values read (`shared/views-format.ts`). The words of
-//! `Intl.NumberFormat` for the two languages of a view, checked against Bun for
-//! the currencies listed; another currency is left to Bun.
+//! How a view's values read (`shared/views-format.ts`). A price, whose words
+//! depend on the currency, is `server-shared`'s; the rest is here.
+
+use topics_server_shared::shared::views_format;
 
 use super::html::Language;
-use super::NotOurs;
 use crate::js;
-
-const NBSP: char = '\u{a0}';
-
-/// Code, the sign in English, the sign in Italian.
-const CURRENCIES: &[(&str, &str, &str)] = &[
-    ("EUR", "€", "€"),
-    ("USD", "$", "USD"),
-    ("GBP", "£", "£"),
-    ("CHF", "CHF", "CHF"),
-    ("JPY", "¥", "JPY"),
-    ("SEK", "SEK", "SEK"),
-    ("NOK", "NOK", "NOK"),
-    ("DKK", "DKK", "DKK"),
-    ("PLN", "PLN", "PLN"),
-    ("CZK", "CZK", "CZK"),
-    ("CNY", "CN¥", "CN¥"),
-    ("CAD", "CA$", "CA$"),
-    ("AUD", "A$", "A$"),
-    ("INR", "₹", "INR"),
-    ("BRL", "R$", "BRL"),
-    ("HKD", "HK$", "HKD"),
-];
 
 /// The magnitude of `n` with between `min` and `max` decimals, halves away from
 /// zero on the shortest digits of the number, grouped as the language groups.
@@ -80,26 +58,12 @@ pub fn number(n: f64, language: Language) -> String {
     format!("{}{}", sign(n), decimal(n, 0, 3, language))
 }
 
-pub fn price(amount: f64, currency: &str, language: Language) -> Result<String, NotOurs> {
-    if currency.len() != 3 || !currency.bytes().all(|b| b.is_ascii_alphabetic()) {
-        // Not a code at all: the figure and what was written.
-        return Ok(format!("{} {currency}", js::number(amount)));
-    }
-    let code = currency.to_ascii_uppercase();
-    let (_, english, italian) = CURRENCIES.iter().find(|c| c.0 == code).ok_or(NotOurs)?;
-    let (min, max) = if amount.fract() == 0.0 {
-        (0, 0)
-    } else {
-        (if code == "JPY" { 0 } else { 2 }, 2)
+pub fn price(amount: f64, currency: &str, language: Language) -> String {
+    let locale = match language {
+        Language::En => "en",
+        Language::It => "it",
     };
-    let figure = decimal(amount, min, max, language);
-    Ok(match language {
-        Language::En => {
-            let space = if english.chars().all(|c| c.is_ascii_alphabetic()) { NBSP.to_string() } else { String::new() };
-            format!("{}{english}{space}{figure}", sign(amount))
-        }
-        Language::It => format!("{}{figure}{NBSP}{italian}", sign(amount)),
-    })
+    views_format::format_price(amount, currency, locale)
 }
 
 /// Minutes as people read them: 45 min, 3 h, 3 h 19.
@@ -111,4 +75,17 @@ pub fn minutes(n: f64) -> String {
     let h = js::number((m / 60.0).floor());
     let r = m % 60.0;
     if r == 0.0 { format!("{h} h") } else { format!("{h} h {r:02.0}") }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_price_in_any_currency_is_drawn() {
+        assert_eq!(price(1500.0, "krw", Language::En), "\u{20a9}1,500");
+        assert_eq!(price(2.5, "eur", Language::It), "2,50\u{a0}\u{20ac}");
+        assert_eq!(price(3.0, "xyz", Language::En), "XYZ\u{a0}3");
+        assert_eq!(price(3.0, "??", Language::En), "3 ??");
+    }
 }
