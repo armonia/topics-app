@@ -277,6 +277,10 @@ pub trait FlowHost: Send + Sync {
     fn live_turns(&self, _inside_land: bool) -> Option<Result<u64, String>> {
         None
     }
+    /// `taskCheckoutRef` is wired.
+    fn sees_checkouts(&self) -> bool {
+        false
+    }
     /// `None`: no checkout door on this host.
     fn task_checkout(&self, _task_id: &str) -> Option<Result<Option<CheckoutRef>, String>> {
         None
