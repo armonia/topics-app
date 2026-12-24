@@ -30,6 +30,10 @@ La policy di una chat SHALL essere la prima valida fra: la sua (`topics.permissi
 
 Il revisore SHALL applicare per prime le regole fisse senza modello: i rifiuti del motore nativo valgono per ogni strumento che esegue una riga di comando libera (`Bash`, `Monitor`, `run_command` di Topics), e SHALL restare un no qualunque cosa dicano il modello o le regole del progetto. Gli strumenti di sola lettura e quelli di Topics SHALL passare senza chiamare il modello, tranne `run_command`: apre una shell, e con la policy `review` SHALL essere giudicato come un `Bash`, una volta sola, sulla richiesta di permesso.
 
+Con la policy `ask` («Chiedi sempre») `run_command` SHALL mettere alla persona la stessa domanda di un `Bash`, in chat e nelle card: il consenso incorporato per gli strumenti di Topics SHALL NOT valere per lui, mentre un consenso che la persona ha salvato SHALL valere.
+
+Il comando di un lavoro programmato SHALL essere giudicato dalle stesse regole fisse ogni volta che parte, non solo quando nasce: sulla riga dell'argv, sugli script passati in linea (a una shell, a `env -S`, a `node -e`, a `osascript -e`) e su ciò che una shell legge da stdin. Un comando rifiutato SHALL lasciare il giro come non partito, con la ragione.
+
 Il server SHALL applicare le stesse regole fisse anche all'avvio di un `run_command`, per ogni motore e ogni policy, sulla riga che parte davvero e nella cartella in cui parte. Lì SHALL NOT chiamare il modello, e un push con lease SHALL partire solo se il revisore l'ha già giudicato.
 
 I divieti fissi SHALL valere prima di ogni consenso salvato, globale o di progetto, in chat e nelle card, qualunque sia la policy; in una chat libera SHALL restare quelli che il motore nativo applica a ogni livello. Con la policy `review` un consenso su uno di questi strumenti o su `Read` SHALL NOT saltare il revisore, perché nomina lo strumento e non il comando.
@@ -38,6 +42,16 @@ I divieti fissi SHALL valere prima di ogni consenso salvato, globale o di proget
 - **GIVEN** «consenti sempre» su `Bash`, globale o di progetto
 - **WHEN** arriva un push che riscrive un ramo, o un cambio di ramo nel checkout da cui gira il server
 - **THEN** l'agente riceve un no, e nessun modello è interpellato
+
+#### Scenario: run_command in «Chiedi sempre»
+- **GIVEN** una chat o una card con policy `ask` e nessun consenso salvato
+- **WHEN** arriva la richiesta di permesso per un `run_command`
+- **THEN** resta in attesa della persona, come per `Bash`
+
+#### Scenario: lavoro programmato con un comando vietato
+- **GIVEN** un lavoro programmato il cui comando è vietato, scritto per intero, in linea o su stdin
+- **WHEN** il motore lo avvia, alla sua ora o con «esegui ora»
+- **THEN** nessun processo parte e il giro risulta non partito con la regola che l'ha fermato
 
 #### Scenario: run_command da un motore che non chiede permessi
 - **GIVEN** una chat o una card, con qualunque policy tranne `yolo`

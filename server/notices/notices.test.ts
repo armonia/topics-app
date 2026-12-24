@@ -252,12 +252,12 @@ describe("who may choose", () => {
     expect(chosen()).toEqual({ n: 1 });
   });
 
-  test("the person's paired phone passes with its cookie, where the devices table can be trusted", async () => {
+  test("a paired phone's cookie is not a signature, on any system: refused once the person has a key", async () => {
     await enrollTestKey();
     getDatabase().run("INSERT OR IGNORE INTO installation_owners (person_id, added_at, is_default) VALUES ('giulia', 1, 0)");
     getDatabase().run("UPDATE devices SET token_hash = ? WHERE id = 'phone-giulia'", [hashToken("cookie-giulia")]);
     const headers = { ...INTERFACE_MARK, cookie: "topics_device=cookie-giulia" };
-    try { expect((await as({ headers })).status).toBe(200); }
+    try { expect((await as({ headers })).status).toBe(403); }
     finally { getDatabase().run("DELETE FROM installation_owners WHERE person_id = 'giulia'"); }
   });
 
