@@ -24,8 +24,8 @@ test still asserts that.
 
 `server-app/src/wire/fleet/machines*` serves the machine, delegated-request and
 primary routes without Bun, with the board cards of the security alerts, the
-memory history, the cloud figures of the cloud row and the secret store of the
-primary lease. The cloud node's heartbeat is in `wire/remote_agents`. Not wired
+memory history, the cloud figures of the cloud row, the agents of the overview and
+the secret store of the primary lease. The cloud node's heartbeat is in `wire/remote_agents`. Not wired
 there:
 
 - the primary's commit answers 501: `server-rs::open_database` must call
@@ -34,7 +34,8 @@ there:
   database file) and `server-rs::restart`: a server retired while it runs keeps
   its database writable and does not restart. The fence and the boot wait cover
   the routes of this area only;
-- the agents of the overview (`services/machine-agents.ts` is not ported).
+- `server-shared::AskUserBridge` is not in the registry: a parked chat of the
+  overview is seen from its message rows only.
 
 The sweeps of `nodes` other than the offload rounds are not started: they need
 the chat, tasks and UI state ports.
@@ -45,8 +46,8 @@ this machine's worktrees. Still not wired:
 
 - no `server_dispatcher::engine::Handle` is installed, so **a mirrored run is
   accepted and stays queued in `todo`**;
-- the worktree list and the cleanup (`plan_worktree_gc`, `run_worktree_gc`): they
-  must know who is inside a folder, and nobody can be asked yet;
+- the worktree list and the cleanup answer 501 until the worktrees area puts its
+  `cleanup::GcRunner` in the registry: only it can say who is inside a folder;
 - `prefs::settings::rules::validate` is private, so the worktree policy is not
   written.
 
