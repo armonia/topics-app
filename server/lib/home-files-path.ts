@@ -10,7 +10,7 @@
  */
 import {
   closeSync, constants, copyFileSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync,
-  readlinkSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, symlinkSync, unlinkSync, type Stats,
+  readlinkSync, realpathSync, renameSync, rmdirSync, statSync, symlinkSync, unlinkSync, type Stats,
 } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { makeCopyFolder } from "./home-files-copies";
@@ -273,12 +273,9 @@ function copyInto(from: string, to: string): void {
 export function copyWhole(home: string, from: string, to: string): void {
   if (lstatSync(from).isDirectory() && isInsideDir(to, from)) throw new HomeFileError("into_itself");
   if (present(to)) throw new HomeFileError("exists");
-  const { aside, forget } = makeCopyFolder(home, dirname(to));
+  const { aside, remove } = makeCopyFolder(home, dirname(to));
   try {
     copyInto(from, join(aside, basename(to)));
     moveIfFree(join(aside, basename(to)), to);
-  } finally {
-    rmSync(aside, { recursive: true, force: true });
-    forget();
-  }
+  } finally { remove(); }
 }

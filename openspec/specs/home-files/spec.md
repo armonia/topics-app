@@ -66,8 +66,11 @@ A save cut in half SHALL be finished by itself, before the file is opened again,
 the file is certainly what that save left: a piece of the new text over the old one, never
 shorter than the old, and changed in the seconds of that save. In any doubt the file SHALL
 stay as it is and both texts SHALL be kept: opening the file SHALL say in one line that a
-save was interrupted and SHALL show the texts beside the file as it is now. They SHALL go
-away only when the person says so or saves that very text.
+save was interrupted and SHALL show the texts beside the file as it is on the disk. Changes
+typed and not saved SHALL NOT be shown as the file: the line SHALL say that they are there,
+and a kept text SHALL cover them only after the person says yes. The texts SHALL go away only
+when the person says so or saves that very text. A file that was moved or renamed SHALL keep
+its texts; another file that got the number of one that is gone SHALL NOT show them.
 
 A copy SHALL be made beside its place under a name of its own and SHALL take the asked
 name only when it is whole. When it fails, or the name was taken meanwhile, only that
@@ -126,6 +129,12 @@ judged too, and a private key, a known token or a line that gives a value to a k
 token or a password SHALL count as one. A text that only talks about passwords, or holds
 an example in the place of the value, SHALL open as any other. The list of a folder SHALL
 NOT read the files in it.
+
+What Topics keeps of a file while it saves or copies it has a neutral name and may be the
+text of an `.env`: it SHALL lie in a folder of the kind that holds Topics' credentials, open
+to this account alone (0700, files 0600). No read, shell line, search or listing of an agent
+SHALL pass there without the reviewer, the native engine and the routes of the projects SHALL
+refuse it, and a search that starts above it SHALL reach the reviewer.
 
 Topics' own credentials SHALL NOT open at all, and SHALL NOT be copied, moved, thrown
 away or written from here, alone or inside a folder.

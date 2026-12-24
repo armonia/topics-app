@@ -176,8 +176,28 @@ test.describe("in the app on this computer", () => {
     await notice.getByRole("button", { name: /you were saving|stavi salvando/i }).click();
     expect(readFileSync(path, "utf8")).toBe("");
 
-    await notice.getByRole("button", { name: /use this text|usa questo testo/i }).click();
+    // Typed and not saved: the left side stays the file on the disk, the line says so, and nothing covers it without a yes.
     const editor = page.getByTestId("home-file").locator(".cm-content");
+    await notice.getByRole("button", { name: /back to the file|torna al file/i }).click();
+    await editor.click();
+    await page.keyboard.type("a line of mine");
+    await expect(notice).toContainText(/unsaved changes|modifiche non salvate/i);
+    await notice.getByRole("button").click();
+    await expect(compare).toContainText("the bowls are ready.");
+    await expect(compare).not.toContainText("a line of mine");
+    await page.screenshot({ path: "test-results/visual-proof/home-files-unfinished-unsaved.png" });
+    const use = notice.getByRole("button", { name: /use this text|usa questo testo/i });
+    const question = page.getByRole("dialog").or(page.getByRole("alertdialog")).filter({ hasText: /unsaved changes|modifiche non salvate/i });
+    await use.click();
+    await expect(question).toBeVisible();
+    await page.screenshot({ path: "test-results/visual-proof/home-files-unfinished-cover.png" });
+    await page.keyboard.press("Escape");
+    await expect(question).toHaveCount(0);
+    await notice.getByRole("button", { name: /back to the file|torna al file/i }).click();
+    await expect(editor).toContainText("a line of mine");
+    await notice.getByRole("button").click();
+    await use.click();
+    await question.getByRole("button", { name: /use this text|usa questo testo/i }).click();
     await expect(editor).toContainText("the bowls are ready.");
     expect(readFileSync(path, "utf8")).toBe("");
     await editor.click();

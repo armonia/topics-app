@@ -32,6 +32,8 @@ import { guardedCommand } from "./signal-guard";
 import { readSlashCommandSource } from "../../lib/slash-command-source";
 import { htmlToMarkdown } from "../../lib/html-to-markdown";
 import { protectedDirExcludes } from "../../lib/protected-app-data";
+import { realPath } from "../../lib/read-paths";
+import { isTopicsSecretPath, TOPICS_SECRET_FOLDER } from "../../lib/topics-secret-path";
 import { globAnswer, globFiles } from "./glob-files";
 import { resolveSearchRoot } from "./search-root";
 import { imageShape } from "../../services/image-shape";
@@ -189,7 +191,13 @@ function safePath(ctx: ToolContext, p: string): string {
   if (rel.startsWith("..") || isAbsolute(rel)) {
     throw new Error(`percorso fuori dalla workspace: ${p}`);
   }
+  refuseTopicsSecret(abs, p);
   return abs;
+}
+
+/** Topics' own credentials and the texts it keeps of the person's files are nobody's workspace, not even the home folder's. */
+function refuseTopicsSecret(path: string | null, asked: string): void {
+  if (path !== null && isTopicsSecretPath(path)) throw new Error(`a private folder of Topics, not opened: ${asked}`);
 }
 
 /**
@@ -746,6 +754,8 @@ export async function executeTool(
       case "read_file": {
         const { path: p, outside } = resolveReadPath(ctx, String(input.path));
         if (!existsSync(p)) return { content: `file non trovato: ${outside ? p : input.path}`, isError: true };
+        // A link in the workspace can lead there under any name.
+        refuseTopicsSecret(realPath(p), String(input.path));
         const st = statSync(p);
         if (st.isDirectory()) return { content: `${input.path} è una directory, non un file`, isError: true };
         // The format comes from the bytes, never the extension: a `.png`
@@ -820,7 +830,7 @@ export async function executeTool(
         // Links followed, then checked (`search-root.ts`): the server reads, not the agent.
         const where = resolveSearchRoot(ctx.workspace, input.path ? safePath(ctx, String(input.path)) : ctx.workspace);
         if (!where.ok) return { content: where.reason, isError: true };
-        const args = ["-rn", "--color=never"];
+        const args = ["-rn", "--color=never", `--exclude-dir=${TOPICS_SECRET_FOLDER}`];
         if (input.glob) args.push(`--include=${String(input.glob)}`);
         for (const ex of protectedDirExcludes(where.root, where.home)) args.push(`--exclude-dir=${ex}`);
         args.push("-e", String(input.pattern), where.root); // `-e`: a leading `-` is a pattern, not an option

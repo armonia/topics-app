@@ -24,6 +24,7 @@ import { dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:p
 import { homeDir } from "../../lib/broad-cwd";
 import { isInsideDir } from "../../lib/path-containment";
 import { isProtectedRoot } from "../../lib/protected-app-data";
+import { isTopicsSecretPath } from "../../lib/topics-secret-path";
 
 export type SearchRoot =
   | { ok: true; root: string; home: string }
@@ -98,6 +99,7 @@ export function resolveSearchRoot(workspace: string, root: string): SearchRoot {
       ? { ok: false, reason: `no such folder: ${root}`, missing: true }
       : { ok: false, reason: `cannot read: ${root}` };
   }
+  if (isTopicsSecretPath(followed.path)) return { ok: false, reason: `a private folder of Topics, not searched: ${root}` };
   if (!isInsideDir(followed.path, ws)) return { ok: false, reason: `outside the workspace once its links are followed: ${root}` };
   return { ok: true, root: followed.path, home };
 }

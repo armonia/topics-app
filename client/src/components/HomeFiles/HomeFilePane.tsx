@@ -136,8 +136,6 @@ function HomeFile({ path, home }: { path: string; home: string }) {
     try { await save(content, (await homeFilesApi.text(path, true)).version); } catch (error) { toast.error(tr('homeFiles.notSaved', { name, reason: explain(codeOf(error)) }), 6_000); }
   };
 
-  /** What the editor holds now: typed, or as it is on the disk. */
-  const typed = () => unsaved.get(path)?.typed.content ?? disk.current;
   /** Puts a text in the editor as if typed: the file changes only when the person saves. */
   const type = (content: string) => {
     const file = { path, content, version: version.current, aside };
@@ -173,7 +171,7 @@ function HomeFile({ path, home }: { path: string; home: string }) {
         </div>
       )}
       {aside && shown?.kind === 'text' && (
-        <UnfinishedSave key={aside.id} path={path} filename={name} aside={aside} now={typed} dark={dark}
+        <UnfinishedSave key={aside.id} path={path} filename={name} aside={aside} dirty={dirty} dark={dark}
           onUse={type} onGone={() => { void homeFilesApi.text(path, true).then((file) => setAside(file.aside), failed); }} onFailed={failed} />
       )}
       {findPaneId && <FindBar paneId={findPaneId} />}
