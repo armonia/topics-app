@@ -508,7 +508,7 @@ pub async fn serve(
     let voice_home = home.join("voice");
     let available = brain.as_ref().is_some_and(|b| b.0.available(&settings.brain_provider));
     if !settings.brain_model.is_empty() && brain.is_none() {
-        eprintln!("[voice] not wired: server-providers::complete (no BrainPort): Gemini thinks alone");
+        eprintln!("[voice] not wired: server-providers::complete (no provider registry): Gemini thinks alone");
     }
     let setup = BridgeSetup { settings: settings.clone(), voice_home: voice_home.clone(), brain_available: available, device_time_zone: time_zone(&db).await };
 
