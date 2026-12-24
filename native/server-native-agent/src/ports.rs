@@ -451,6 +451,8 @@ pub trait SessionHost: Send + Sync {
     fn quiet_skip(&self, what: &str) -> bool;
     /// `readClaudeSubscription()` as JSON.
     fn claude_subscription(&self) -> serde_json::Value;
+    /// `refreshClaudeSubscription()`.
+    async fn refresh_claude_subscription(&self) {}
 }
 
 

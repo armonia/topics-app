@@ -16,7 +16,10 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use topics_server_chat::api::{StrayAnswers, TurnSteer};
 use topics_server_chat::resume::native_chat_lock::NativeChatLocks;
+use topics_server_claude_code::provider::subscription::SubscriptionReader;
 use topics_server_core::Db;
+use topics_server_providers::openai::ports::HandoffSource;
+use topics_server_shared::server::provider_hold::ProviderHolds;
 
 use self::tools::{Address, Checkouts, Commands};
 use crate::access::Access;
@@ -36,6 +39,10 @@ pub trait Neighbours: Send + Sync {
     fn steer(&self) -> Option<TurnSteer>;
     /// The chat route's writer of answers nobody followed.
     fn stray_answers(&self) -> Option<StrayAnswers>;
+    /// The server's memo of the provider holds; `None`: one of the agent's own.
+    fn provider_holds(&self) -> Option<Arc<ProviderHolds>> {
+        None
+    }
 }
 
 /// `quietSkip`: under quiet mode, unless `TOPICS_QUIET_KEEP` names it.
@@ -60,6 +67,8 @@ pub struct NativeAgent {
     pub commands: Arc<Commands>,
     pub services: Arc<dyn Neighbours>,
     turn_host: Arc<TurnHost>,
+    /// The plan this machine is signed in with, as the last read left it.
+    pub(crate) subscription: SubscriptionReader,
     production: OnceLock<Option<String>>,
     providers: Mutex<Vec<NativeProvider>>,
 }
@@ -67,7 +76,8 @@ pub struct NativeAgent {
 impl NativeAgent {
     /// `root` is the checkout the server runs from, `port` the one it answers on.
     pub fn new(db: Db, root: PathBuf, port: u16, services: Arc<dyn Neighbours>) -> Arc<Self> {
-        let holds = Arc::new(access::Holds::default());
+        let memo = services.clone();
+        let holds = Arc::new(access::Holds::over(Box::new(move || memo.provider_holds())));
         let access = Arc::new(Access::new(
             crate::access::Env::process(),
             crate::access::AccessPorts {
@@ -86,6 +96,7 @@ impl NativeAgent {
             Self {
                 db,
                 turn_host: Arc::new(TurnHost::new(Lookup::here(root.clone()))),
+                subscription: SubscriptionReader::default(),
                 address: Address { root, port },
                 access,
                 fleet,
@@ -174,6 +185,12 @@ impl NativeAgent {
         all.retain(NativeProvider::connected);
         all.push(provider.clone());
         provider
+    }
+
+    /// The stored history of a chat, for a fresh CLI session of a command-line
+    /// provider (`native/history-rehydrate.ts` and `native/compaction.ts`).
+    pub fn handoff_source(self: &Arc<Self>) -> Arc<dyn HandoffSource> {
+        Arc::new(engine::Handoff { db: self.db.clone(), host: engine::Host { holds: self.holds.clone() } })
     }
 
     /// The live "topics" provider, for `/compact` and the like.
