@@ -330,4 +330,13 @@ mod tests {
         assert!(loosens_guard(&Map::new(), &patch("full-access"), std::path::Path::new("/h")));
         assert!(!loosens_guard(&Map::new(), &patch("auto"), std::path::Path::new("/h")));
     }
+
+    #[test]
+    fn letting_the_cleanup_remove_loosens_and_going_back_to_list_does_not() {
+        let mode = |v: &str| Map::from_iter([("worktreeGcMode".to_string(), Value::from(v))]);
+        let home = std::path::Path::new("/h");
+        assert!(loosens_guard(&mode("list"), &mode("remove"), home));
+        assert!(!loosens_guard(&mode("remove"), &mode("list"), home));
+        assert!(!loosens_guard(&mode("remove"), &mode("remove"), home));
+    }
 }
