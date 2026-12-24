@@ -166,7 +166,7 @@ fn topic_of(db: &Connection, ports: &dyn TopicPorts, row: &Map<String, Value>, r
     if let Some(order) = row.get("sort_order") {
         topic.insert("sortOrder".into(), order.clone());
     }
-    for (column, property) in [("autonomy_level", "autonomyLevel"), ("provider", "provider"), ("model", "model")] {
+    for (column, property) in [("autonomy_level", "autonomyLevel"), ("permission_policy", "permissionPolicy"), ("provider", "provider"), ("model", "model")] {
         set_if(&mut topic, column, property);
     }
     let routing = get("topics_routing");
@@ -298,9 +298,9 @@ pub fn touch_topic_activity(db: &Connection, ports: &dyn TopicPorts, topic_id: &
     topic_by_id(db, ports, topic_id)
 }
 
-const UPSERT_COLUMNS: [&str; 26] = [
+const UPSERT_COLUMNS: [&str; 27] = [
     "id", "name", "slug", "parent_id", "session_key", "color", "icon", "system_prompt", "project_path", "sort_order",
-    "autonomy_level", "provider", "model", "topics_routing", "effort", "fast_mode", "muted", "worktree_id",
+    "autonomy_level", "permission_policy", "provider", "model", "topics_routing", "effort", "fast_mode", "muted", "worktree_id",
     "initial_message", "standalone", "listed", "mcp_policy", "browser_state", "archived", "created_at", "updated_at",
 ];
 
@@ -329,7 +329,7 @@ pub fn save_single_topic(db: &Connection, topic: &Value) -> rusqlite::Result<()>
     let browser = Some(get("browserState")).filter(truthy).map_or(Value::Null, |v| Value::from(topics_server_core::js::stringify(&v)));
     let values = [
         get("id"), get("name"), get("slug"), or_null("parentId"), get("sessionKey"), get("color"), get("icon"),
-        Some(prompt).filter(truthy).unwrap_or(Value::Null), or_null("projectPath"), order, autonomy, or_null("provider"),
+        Some(prompt).filter(truthy).unwrap_or(Value::Null), or_null("projectPath"), order, autonomy, or_null("permissionPolicy"), or_null("provider"),
         or_null("model"), routing, or_null("effort"), flag("fastMode"), flag("muted"), or_null("worktreeId"),
         or_null("initialMessage"), flag("standalone"), flag("listed"), or_null("mcpPolicy"), browser, flag("archived"),
         get("createdAt"), get("updatedAt"),
