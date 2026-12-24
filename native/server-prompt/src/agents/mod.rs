@@ -1,15 +1,30 @@
-use serde_json::Value;
+//! Agents, memory stores, context windows and ceiling, board snapshot.
+//!
+//! `server/services/task-dispatcher-context.ts` holds types only and
+//! `server/agents/persona-migrate.ts` is called by a one-off script only:
+//! neither is translated.
 
-/// One operation of the parity driver (`src/bin/driver.rs`).
-pub fn drive(op: &str, _args: &Value) -> Result<Value, String> {
-    Err(format!("unknown op {op}"))
-}
+mod board;
+mod ceiling;
+mod drive;
+mod files;
+mod identity;
+mod registry;
+mod roles;
+mod session_card;
+mod stores;
+mod task_tab;
+mod tool_filter;
+mod window;
 
-/// Placeholders until the agents files land.
-pub fn context_window_for(_model: Option<&str>, declared: Option<u64>) -> u64 {
-    declared.unwrap_or(1_000_000)
-}
-
-pub fn global_board_snapshot(_db: &topics_server_core::rusqlite::Connection) -> Option<String> {
-    None
-}
+pub use board::global_board_snapshot;
+pub use ceiling::*;
+pub use drive::drive;
+pub use files::{read_json, safe_write};
+pub use registry::*;
+pub use roles::*;
+pub use session_card::card_id_for_session;
+pub use stores::*;
+pub use task_tab::*;
+pub use tool_filter::*;
+pub use window::*;
