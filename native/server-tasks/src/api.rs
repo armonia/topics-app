@@ -431,6 +431,13 @@ pub struct TaskDetail {
     pub children: Vec<Task>,
 }
 
+/// `resolveParkedChildren`: the parent back in the queue and what became of its steps.
+#[derive(Debug, Clone, Serialize)]
+pub struct ParkedResolution {
+    pub task: Task,
+    pub children: Vec<Task>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MergeOutcome {
@@ -691,5 +698,18 @@ impl TaskService<'_> {
     }
     pub fn set_model(&self, task_id:&str, model:Option<&str>, effort:Patch<&str>) -> Result<Task> {
         crate::service::worktree::set_model(self, task_id, model, effort)
+    }
+    /// `decision` is `requeue`, `promote` or `archive`.
+    pub fn resolve_parked_children(&self, task_id: &str, decision: &str, by: Option<&str>) -> Result<Option<ParkedResolution>> {
+        crate::service::status::resolve_parked_children(self, task_id, decision, by)
+    }
+    pub fn get_spend_caps(&self) -> Result<Value> {
+        crate::service::status::get_spend_caps(self)
+    }
+    pub fn set_spend_caps(&self, patch: &Value) -> Result<Value> {
+        crate::service::status::set_spend_caps(self, patch)
+    }
+    pub fn agent_spend(&self) -> Result<Value> {
+        crate::service::status::agent_spend(self)
     }
 }
