@@ -28,6 +28,10 @@ pub use tools::ToolCaches;
 
 use serde_json::{json, Value};
 
+/// The native panes as a registry entry: whoever owns `/ws/browser` installs
+/// it, the routes look it up at the moment of the request.
+pub struct PanesHandle(pub std::sync::Arc<dyn NativePanes>);
+
 /// Hands a read-only connection to Bun's database to the closure; does not call it when there is none.
 pub type Database<'a> = dyn Fn(&mut dyn FnMut(&rusqlite::Connection)) + Sync + 'a;
 
