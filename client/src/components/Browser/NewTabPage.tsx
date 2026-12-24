@@ -52,7 +52,7 @@ import NEW_TAB_IT from '../../lib/i18n-new-tab-it';
 import NEW_TAB_EN from '../../lib/i18n-new-tab-en';
 import { isComposingKey } from '../../lib/isComposingKey';
 import {
-  dropDraft, forgetLeft, isEditable, keepImages, keepProject, keepText, keptImages, keptProject, keptText, leftForPage, noteCleared, picturesOf, takeCleared, type PastedImage,
+  dropDraft, forgetLeft, isEditable, keepImages, keepProject, keepText, keptImages, keptProject, keptText, leftForPage, noteCleared, picturesOf, readImage, takeCleared, type PastedImage,
 } from '../../lib/newTabDraft';
 import { NewTabAgentMenu } from './NewTabAgentMenu';
 import { timeAgo } from '../../lib/timeAgo';
@@ -117,15 +117,6 @@ interface NewTabPageProps {
   over?: { scope: FieldScope | null; roots: readonly string[]; onClose: () => void };
   /** Grows when the pane wants the caret back (a native view took it). */
   focusRequest?: number;
-}
-
-function readImage(file: File): Promise<PastedImage> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve({ dataUrl: String(reader.result), mimeType: file.type });
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(file);
-  });
 }
 
 export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active = true, over, focusRequest = 0 }: NewTabPageProps) {

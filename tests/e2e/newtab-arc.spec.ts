@@ -7,9 +7,8 @@
  *
  * The tab under test lives inside a project window, between two others: the
  * project gives the files and the scripts, the neighbours tell its place. The
- * two open-tab fixtures live in the top-level store instead: the list reads the
- * store, not the DOM. History arrives through the same localStorage keys the
- * app reads, before the first script runs.
+ * two open tabs live in the top-level store, which the list reads, and history
+ * in the localStorage keys the app reads, before the first script runs.
  *
  * @covers NEWTAB-ARC-01, NEWTAB-ARC-02, NEWTAB-ARC-03, NEWTAB-ARC-04, NEWTAB-ARC-05
  */
@@ -673,7 +672,7 @@ test.describe("newtab-arc", () => {
     await page.keyboard.press("Meta+t");
     await page.keyboard.type("straight away");
     await expect.poll(async () => (await tabsOf(page)).length).toBeGreaterThan(before.length);
-    // One press, one tab: it used to be two.
+    // One press, one tab.
     await page.keyboard.press("Shift");
     expect(await tabsOf(page)).toHaveLength(before.length + 1);
     const id = (await tabsOf(page)).find((t) => !before.includes(t))!;
@@ -786,7 +785,6 @@ test.describe("newtab-arc", () => {
       await input.fill(text);
       await expect(action(id), text).toHaveCount(1);
     }
-    // One that is a page of the list too is there once, as the page.
     await input.fill("provider");
     await expect(over(page).locator('[data-testid="new-tab-row"][data-kind="place"][data-value="providers"]')).toHaveCount(1);
     await expect(action("home-providers")).toHaveCount(0);
@@ -799,5 +797,4 @@ test.describe("newtab-arc", () => {
     await input.fill("cambia tema");
     await expect(action("theme"), "the row says the theme that is now on").not.toHaveText(was!);
   });
-
 });
