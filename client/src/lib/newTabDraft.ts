@@ -156,3 +156,12 @@ export const isEditable = (el: Element | null): boolean =>
   !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || (el as HTMLElement).isContentEditable);
 
 export const picturesOf = (data: DataTransfer): File[] => [...data.files].filter((f) => f.type.startsWith('image/'));
+
+export function readImage(file: File): Promise<PastedImage> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve({ dataUrl: String(reader.result), mimeType: file.type });
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+}
