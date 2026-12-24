@@ -28,7 +28,8 @@ pub fn lessons_block(data_dir: &Path) -> Vec<String> {
     let breaks = |c: char| matches!(c, '\r' | '\n' | '\u{2028}' | '\u{2029}' | '\u{85}' | '\u{b}' | '\u{c}');
     let mut lines = Vec::new();
     let mut used = 0usize;
-    for line in raw.split(breaks).map(js::trim).filter(|l| !l.is_empty()) {
+    let content: Vec<&str> = raw.split(breaks).map(js::trim).filter(|l| !l.is_empty()).collect();
+    for line in &content {
         if lines.len() >= LESSONS_MAX_LINES {
             break;
         }
@@ -43,8 +44,29 @@ pub fn lessons_block(data_dir: &Path) -> Vec<String> {
     if lines.is_empty() {
         return lines;
     }
+    // Said out loud: a silent cut reads as "this is the whole file".
+    let dropped = content.len() - lines.len();
     let mut out = vec![LESSONS_OPEN.to_string(), LESSONS_NOTE.to_string()];
     out.append(&mut lines);
+    if dropped > 0 {
+        let noun = if dropped == 1 { "line" } else { "lines" };
+        out.push(format!("({dropped} more {noun} of {LESSONS_FILE_NAME} not shown)"));
+    }
     out.push(LESSONS_CLOSE.to_string());
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_cut_file_says_how_much_is_missing() {
+        let dir = std::env::temp_dir().join(format!("topics-lessons-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        std::fs::write(dir.join(LESSONS_FILE_NAME), "lesson\n".repeat(LESSONS_MAX_LINES + 2)).expect("write");
+        let block = lessons_block(&dir);
+        assert_eq!(block[block.len() - 2], "(2 more lines of lessons.md not shown)");
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }

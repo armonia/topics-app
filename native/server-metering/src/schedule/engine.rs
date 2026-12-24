@@ -488,9 +488,9 @@ impl Engine {
 
     /// Rows `pending` move on at every tick, within the cap.
     fn advance_pending(&self, db: &Connection, instant: i64, out: &mut TickResult) -> Result<(), Fail> {
-        let pending = all(db, "SELECT * FROM scheduled_job_runs WHERE status = 'pending' ORDER BY scheduled_for, id", [], RunRow::read)?;
+        let pending = all(db, "SELECT * FROM scheduled_job_runs WHERE status = 'pending' AND status IN ('pending','starting','running') ORDER BY scheduled_for, id", [], RunRow::read)?;
         let sql = "SELECT COUNT(*) FROM scheduled_job_runs r JOIN scheduled_jobs j ON j.id = r.job_id
-      WHERE r.status IN ('starting','running') AND json_extract(j.action_json, '$.kind') = 'command'";
+      WHERE r.status IN ('starting','running') AND r.status IN ('pending','starting','running') AND json_extract(j.action_json, '$.kind') = 'command'";
         let mut open: i64 = one(db, sql, [], |r| r.get(0))?.unwrap_or(0);
         let cap = (self.max_concurrent)();
         for row in pending {

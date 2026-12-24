@@ -89,7 +89,7 @@ pub struct CommandEnd<'a> {
 fn open_command_runs(db: &Connection) -> Result<Vec<RunRow>, Fail> {
     all(
         db,
-        "SELECT r.* FROM scheduled_job_runs r JOIN scheduled_jobs j ON j.id = r.job_id WHERE r.status = 'running' AND json_extract(j.action_json, '$.kind') = 'command'",
+        "SELECT r.* FROM scheduled_job_runs r JOIN scheduled_jobs j ON j.id = r.job_id WHERE r.status = 'running' AND r.status IN ('pending','starting','running') AND json_extract(j.action_json, '$.kind') = 'command'",
         [],
         RunRow::read,
     )

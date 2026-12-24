@@ -379,6 +379,8 @@ impl Cures {
             }
             let machine = text(&state.task, "machineId").filter(|m| !m.is_empty());
             let key = match (cause.as_str(), machine) {
+                // The green cards nobody lands are one problem: whoever takes it goes through the whole column.
+                ("green-unqueued", _) => cause.clone(),
                 ("hung-node", Some(m)) => format!("hung-node:{m}"),
                 ("memory" | "resources", _) => format!("{cause}:{}", text(&state.task, "machineId").unwrap_or("local")),
                 _ => raw.key.clone(),

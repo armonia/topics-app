@@ -174,6 +174,10 @@ pub trait CheckHost: ProofRunner {
     fn owner_names(&self) -> Vec<String>;
     /// `waitOnPerson(row, [], { ownerNames })?.reason` (`shared/waits-on-person.ts`).
     fn wait_on_person(&self, row: &Value, owner_names: &[String]) -> Option<String>;
+    /// `agentAskInThread(comments)`: the agent's last word on the thread is a question.
+    fn agent_ask_in_thread(&self, comments: &[Value]) -> bool;
+    /// `asksOnlyApproval(ask)`: a bare «ok to land?» is the delivery itself.
+    fn asks_only_approval(&self, ask: &str) -> bool;
     fn queue_reasons(&self, db: &Connection, rows: &[Value], now_iso: &str) -> Result<BoardBatch, String>;
     fn local_hostname(&self) -> String;
     /// `pausedBoardNotes` (`services/topics-check-silent-nodes.ts`).

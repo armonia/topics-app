@@ -242,7 +242,13 @@ fn create_card(call: &mut Call, board: &Board, project_id: &str) -> Routed {
         // A reminder mirrored by the sync lands on the board its title names.
         let source = || call.ports.resolve_created_source(call.headers(), body.clone());
         let by_title = truthy(&call.ports.is_reminder_sync_source(source()?)?) && !parent;
-        let effective = crate::intake::resolve_board_id(call, project_id, get("text"), get("description"), by_title)?;
+        let resolved = crate::intake::resolve_board_id(call, project_id, get("text"), get("description"), by_title)?;
+        // A step of a card already on that board follows its parent, wherever it is.
+        let on_parent_board = match str_of(&body, "parentTaskId") {
+            Some(parent) => call.task(parent, None)?.as_ref().and_then(|t| str_of(t, "projectId")) == Some(resolved.as_str()),
+            None => false,
+        };
+        let effective = if on_parent_board { resolved } else { crate::intake::target_board(call, &resolved)? };
         // Absent = the board's default machine; null = this machine; an id must be known.
         let machine = match body.get("machineId") {
             Some(Value::Null) => Some(Value::Null),
@@ -435,11 +441,22 @@ fn move_card(call: &mut Call, project_id: &str, task_id: &str) -> Routed {
     let body = call.body();
     call.tried(|call| {
         let dispatching = call.has("dispatcher")?;
+        // Resolved and checked BEFORE the queue entry is touched: a refused move changes nothing.
+        let named = str_of(&body, "toProjectId").map(str::trim).unwrap_or("");
+        let card = if named == call.text("AUTO_PROJECT_ID")? { call.task(task_id, None)? } else { None };
+        let to_project_id = match card {
+            _ if named.is_empty() => String::new(),
+            Some(card) => {
+                let board = crate::intake::resolve_board_id(call, named, &card["text"], &card["description"], false)?;
+                crate::intake::target_board(call, &board)?
+            }
+            None => crate::intake::target_board(call, named)?,
+        };
         // A queued card drops its queue entry before leaving.
         if dispatching && call.task(task_id, None)?.as_ref().and_then(|t| str_of(t, "dispatchState")) == Some("queued") {
             call.ports.dispatcher_on_leave_todo(json!(task_id))?;
         }
-        let task = call.ports.svc_move_to_project(json!({ "taskId": task_id, "projectId": project_id, "toProjectId": str_of(&body, "toProjectId").unwrap_or("") }))?;
+        let task = call.ports.svc_move_to_project(json!({ "taskId": task_id, "projectId": project_id, "toProjectId": to_project_id }))?;
         call.task_updated(project_id, task.clone())?;
         let target = field(&task, "projectId");
         if target != project_id {

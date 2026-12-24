@@ -381,7 +381,7 @@ impl Executor for AgentAction {
     }
 
     fn sweep(&self, db: &Connection, _now: i64) -> Result<(), Fail> {
-        let open = all(db, "SELECT r.* FROM scheduled_job_runs r JOIN scheduled_jobs j ON j.id = r.job_id WHERE r.status = 'running' AND json_extract(j.action_json, '$.kind') = 'agent'", [], RunRow::read)?;
+        let open = all(db, "SELECT r.* FROM scheduled_job_runs r JOIN scheduled_jobs j ON j.id = r.job_id WHERE r.status = 'running' AND r.status IN ('pending','starting','running') AND json_extract(j.action_json, '$.kind') = 'agent'", [], RunRow::read)?;
         let mut queue = lock(&self.queue);
         for run in open {
             if let Some(session) = run.process_ref.filter(|s| !s.is_empty()) {
