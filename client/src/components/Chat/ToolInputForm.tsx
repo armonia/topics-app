@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useMeasuredRef } from '../../ui/primitives/scrollEdges';
 import { usePaneRoom } from '../../hooks/usePaneRoom';
 import { useT } from '../../hooks/useT';
 import { clearAskDraft, readAskDraft, writeAskDraft } from './askDraft';
@@ -259,10 +258,6 @@ function QuestionsForm({
   }
 
   const formRef = useRef<HTMLFormElement>(null);
-  // Whether options are still hidden below: the end of the list fades on a phone (ASK-14).
-  const [moreBelow, setMoreBelow] = useState(false);
-  const measureList = (el: HTMLElement) => setMoreBelow(el.scrollTop + el.clientHeight < el.scrollHeight - 1);
-  const listRef = useMeasuredRef<HTMLDivElement>(measureList);
   const room = usePaneRoom(formRef);
 
   const answered = (q: AskUserQuestionItem) => {
@@ -373,13 +368,9 @@ function QuestionsForm({
           </span>
         )}
       </div>}
-      <div
-        data-testid="ask-form-body"
-        ref={listRef}
-        onScroll={(e) => measureList(e.currentTarget)}
-        data-more-below={(inDeck && moreBelow) || undefined}
-        className={`${inDeck ? 'min-h-24 max-sm:data-more-below:[mask-image:linear-gradient(to_top,transparent,#000_2rem)]' : 'min-h-0'} flex-1 space-y-3 overflow-y-auto overscroll-contain -mx-1 px-1`}
-      >
+      {/* In the deck the end of the list fades while options are hidden below (ASK-14). */}
+      <div className={inDeck ? 'popover-more flex flex-col min-h-24 flex-1' : 'contents'}>
+      <div data-testid="ask-form-body" className={`${inDeck ? 'min-h-24' : 'min-h-0'} flex-1 space-y-3 overflow-y-auto overscroll-contain -mx-1 px-1`}>
       {/* The plan, above the two choices: read it, correct it, approve it.
           Correcting is NOT answering: the decision stays the two buttons, and
           Enter in here breaks the line instead of approving. */}
@@ -509,6 +500,7 @@ function QuestionsForm({
         </fieldset>
         );
       })}
+      </div>
       </div>
       {inDeck && (stepped ? [current] : questions).map(otherAnswer)}
       {error && (

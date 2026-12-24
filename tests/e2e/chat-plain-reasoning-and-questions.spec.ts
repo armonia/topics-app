@@ -94,20 +94,43 @@ test.describe("Plain reasoning and readable questions", () => {
     await expect(field).toBeInViewport({ ratio: 1 });
     await field.fill("only the builds older than a month, and tell me how much that frees");
     await expect(field).toBeInViewport({ ratio: 1 });
-    // On a phone the end of the list fades while options are hidden below, and only then.
-    const options = page.getByTestId("questions-deck").getByTestId("ask-form-body");
-    const mask = () => options.evaluate((el) => getComputedStyle(el).maskImage);
-    if (width === 375) {
-      await expect.poll(mask).toContain("linear-gradient");
-      await options.evaluate((el) => el.scrollTo(0, el.scrollHeight));
-      await expect.poll(mask).toBe("none");
+    // The end of the list fades while options are hidden below, and only then.
+    // The fade is scroll driven: an engine without it draws no fade at all.
+    if (await page.evaluate(() => CSS.supports("animation-timeline: scroll()"))) {
+      const options = page.getByTestId("questions-deck").getByTestId("ask-form-body");
+      const mask = () => options.evaluate((el) => getComputedStyle(el).maskImage);
       await options.evaluate((el) => el.scrollTo(0, 0));
-      await expect.poll(mask).toContain("linear-gradient");
-    } else {
-      expect(await mask()).toBe("none");
+      const hidden = await options.evaluate((el) => el.scrollHeight - el.clientHeight > 1);
+      if (width === 375) expect(hidden).toBe(true);
+      if (hidden) {
+        await expect.poll(mask).toContain("linear-gradient");
+        await options.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+        await expect.poll(mask).toBe("none");
+        await options.evaluate((el) => el.scrollTo(0, 0));
+      } else {
+        expect(await mask()).toBe("none");
+      }
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   }
+
+  test("every option stays reachable by scrolling at 375x667, with the free answer open", async ({ page, chatPage }) => {
+    await page.setViewportSize({ width: 375, height: 667 });
+    await goToApp(page);
+    await page.keyboard.press("Escape");
+    await openTopic(page, new RegExp(topicName));
+    await chatPage.messageInput.waitFor({ state: "visible", timeout: 15_000 });
+    await check(page, 375);
+    const deck = page.getByTestId("questions-deck");
+    await expect(deck.getByTestId("ask-other-input-0")).not.toHaveValue("");
+    const radios = deck.getByTestId("ask-form-body").getByRole("radio");
+    await expect(radios).toHaveCount(OPTIONS.length);
+    for (const radio of await radios.all()) {
+      await radio.scrollIntoViewIfNeeded();
+      await expect(radio).toBeInViewport({ ratio: 1 });
+    }
+    await page.screenshot({ path: test.info().outputPath("options-more-below-375x667.png") });
+  });
 
   for (const [width, height] of [[375, 812], [768, 1024], [1440, 900], [3440, 1440]] as const) {
     for (const scheme of ["light", "dark"] as const) {

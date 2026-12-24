@@ -29,4 +29,5 @@ strumento SHALL mostrare un nome tradotto, mai quello grezzo.
 - **GIVEN** un elenco di opzioni più alto dello spazio che ha
 - **WHEN** la chat è larga 375 px
 - **THEN** il fondo dell'elenco SHALL sfumare
+- **AND** ogni opzione SHALL restare raggiungibile scorrendo, anche a 375x667 con «Altro» compilato
 - **AND** la sfumatura SHALL sparire quando si è in fondo
