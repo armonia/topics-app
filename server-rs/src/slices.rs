@@ -27,7 +27,10 @@ use topics_server_core::{dirs, settings, Bun, Caller as Asker, Ctx, Db, Events, 
 use crate::channel::{Caller, Via};
 use crate::config::Config;
 use crate::gate::Judged;
-use crate::{chat_api_slice, files_slice, gate, App};
+use crate::{files_slice, gate, App};
+
+#[path = "chat_api_slice.rs"]
+mod chat_api_slice;
 
 /// Every slice this binary has: one line each.
 pub fn all() -> Vec<Box<dyn Slice>> {
