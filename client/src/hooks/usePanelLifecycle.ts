@@ -31,10 +31,10 @@
  */
 
 import {
-  findEmptyDraftPane, forgetDraft, isDraftDisposable, draftTextKey,
+  findEmptyDraftPane, forgetDraft, isDraftDisposable,
   registerProjectNewChat, forgetProjectNewChat, isProjectNewChatEmpty, projectNewChatIds, projectNewChatPath,
 } from '../state/draftPane';
-import { clearPendingFirstSend, returnFirstSend, savePendingFirstSend } from '../state/pendingFirstSend';
+import { carryDraftText, clearPendingFirstSend, returnFirstSend, savePendingFirstSend } from '../state/pendingFirstSend';
 import { carryFirstBubble, draftSessionKey, stageFirstBubble, withdrawFirstBubble } from '../state/firstSend';
 import { notePromotion } from '../state/composerHandoff';
 import {
@@ -2535,6 +2535,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     // Into the topic's session, id and all, before anything renders the pane
     // with its new topic: it finds its row already there.
     carryFirstBubble(draftKey, topic.sessionKey);
+    carryDraftText(draftId, topic.id, firstMessage);
     setOpenPanels(prev => prev.map(id => id === draftId ? topic.id : id));
     // Split-layout remap: PanelGrid keys its solo split cells (and their grid
     // slots) by pane id. Announce the promotion so a draft living in a split
@@ -2555,7 +2556,6 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
       try { localStorage.removeItem(`draft-content-${draftId}`); } catch { /* draft content may already be gone */ }
       return next;
     });
-    try { localStorage.removeItem(draftTextKey(draftId)); } catch { /* draft text may already be gone */ }
     forgetDraft(draftId);
     clearPendingFirstSend(draftId);
     await sendMessage(topic.sessionKey, firstMessage, { ...options, userMessageId: bubbleId });

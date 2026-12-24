@@ -6,16 +6,17 @@
  * folder; so do the pictures, in memory only.
  *
  * It ends with the tab: `dropDraft` when it became something else,
- * `closeDraft` when it was closed. The last few closed are kept apart, for the
- * tab reopened.
+ * `closeDraft` when it was closed. The last ten closed are kept apart for thirty
+ * days, for the tab reopened.
  */
 export interface PastedImage { dataUrl: string; mimeType: string }
 
 const textKey = (paneId: string) => `new-tab-text:${paneId}`;
 const projectKey = (paneId: string) => `new-tab-project:${paneId}`;
-const CLEARED_KEY = 'new-tab-cleared';
 const CLOSED_KEY = 'new-tab-closed';
 const CLOSED_MAX = 10;
+/** How long the text of a closed tab waits for it to be reopened. */
+export const CLOSED_KEPT_MS = 30 * 24 * 3_600_000;
 
 function read(key: string): string | null {
   try { return localStorage.getItem(key); } catch { return null; }
@@ -27,21 +28,32 @@ function write(key: string, value: string | null): void {
   } catch { /* storage denied: it lives as long as the page does */ }
 }
 
-interface ClosedDraft { id: string; text: string; project: string | null }
+interface ClosedDraft { id: string; text: string; project: string | null; at: number }
 function closedDrafts(): ClosedDraft[] {
-  try { return JSON.parse(read(CLOSED_KEY) ?? '[]') as ClosedDraft[]; } catch { return []; }
+  try {
+    const list = JSON.parse(read(CLOSED_KEY) ?? '[]') as ClosedDraft[];
+    return list.filter((d) => Date.now() - d.at < CLOSED_KEPT_MS);
+  } catch { return []; }
+}
+function writeClosed(list: ClosedDraft[]): void {
+  const next = list.length > 0 ? JSON.stringify(list) : null;
+  if (next !== read(CLOSED_KEY)) write(CLOSED_KEY, next);
 }
 function forgetClosed(paneId: string): void {
-  const list = closedDrafts();
-  const rest = list.filter((d) => d.id !== paneId);
-  if (rest.length < list.length) write(CLOSED_KEY, rest.length > 0 ? JSON.stringify(rest) : null);
+  writeClosed(closedDrafts().filter((d) => d.id !== paneId));
 }
+/** The ones whose time is up leave the disk too, once per load of the app. */
+export function forgetOldClosed(): void {
+  writeClosed(closedDrafts());
+}
+forgetOldClosed();
+
 /** The tab is gone, here or on another device. */
-export function closeDraft(paneId: string): void {
+export function closeDraft(paneId: string, at = Date.now()): void {
   const text = read(textKey(paneId));
   if (text) {
-    const draft = { id: paneId, text, project: read(projectKey(paneId)) };
-    write(CLOSED_KEY, JSON.stringify([...closedDrafts().filter((d) => d.id !== paneId), draft].slice(-CLOSED_MAX)));
+    const draft = { id: paneId, text, project: read(projectKey(paneId)), at };
+    writeClosed([...closedDrafts().filter((d) => d.id !== paneId), draft].slice(-CLOSED_MAX));
   }
   write(textKey(paneId), null);
   write(projectKey(paneId), null);
@@ -100,17 +112,15 @@ export function dropDraft(paneId: string | undefined): void {
 
 let cleared: string | null = null;
 
-/** The text Escape took away, for undo in this tab or in the next one. */
+/** The text Escape took away, for undo in this tab or in the next one: of this
+ *  window alone, and gone with it. */
 export function noteCleared(text: string): void {
-  if (!text.trim()) return;
-  cleared = text;
-  write(CLEARED_KEY, text);
+  if (text.trim()) cleared = text;
 }
 /** That text, once. */
 export function takeCleared(): string | null {
-  const text = cleared ?? read(CLEARED_KEY);
+  const text = cleared;
   cleared = null;
-  write(CLEARED_KEY, null);
   return text;
 }
 

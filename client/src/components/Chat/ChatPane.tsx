@@ -20,7 +20,7 @@ import { composerMayTakeFocus } from './composerFocus';
 import { forgetProjectNewChat, isProjectNewChat, setDraftDirty } from '../../state/draftPane';
 import { ChatEmptyState } from './ChatEmptyState';
 import { readDraft, saveDraft } from './chatDraft';
-import { takePendingFirstSend } from '../../state/pendingFirstSend';
+import { joinTexts, takePendingFirstSend } from '../../state/pendingFirstSend';
 import { forkModeFor } from '../../../../shared/chat-fork';
 import { useConfirm } from '../../hooks/useConfirm';
 import { chatAcceptsFileDrag, watchFileDragEnd } from './chatFileDrop';
@@ -216,10 +216,11 @@ function ChatPaneComponent({
   // by its `sessionKey`, the one id a message knows. Nothing is sent.
   useLayoutEffect(() => {
     const onSeed = (e: Event) => {
-      const detail = (e as CustomEvent).detail as { topicId?: string; sessionKey?: string; text?: string; mode?: 'replace' | 'append' } | undefined;
+      const detail = (e as CustomEvent).detail as { topicId?: string; sessionKey?: string; text?: string; mode?: 'replace' | 'append' | 'prepend' } | undefined;
       if (!detail?.text || (detail.topicId !== topic.id && detail.sessionKey !== topic.sessionKey)) return;
       const text = detail.text;
       if (detail.mode === 'append') setMessage((prev) => (prev.trim() ? `${prev.replace(/\s+$/, '')}\n\n${text}` : text));
+      else if (detail.mode === 'prepend') setMessage((prev) => joinTexts(text, prev));
       else setMessage(text);
       requestAnimationFrame(() => textareaRef.current?.focus());
     };
