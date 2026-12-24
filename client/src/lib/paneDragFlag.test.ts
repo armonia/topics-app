@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { isPaneTabDrag, PANE_DRAG_ATTR } from './paneDragFlag';
+import { isPaneTabDrag, PANE_DRAG_ATTR, trackDragOutside, type DragOutside } from './paneDragFlag';
 import { DND_TYPES, paneTabScopeType } from './dndTypes';
 
 /**
@@ -46,5 +46,56 @@ describe('PANE_DRAG_ATTR', () => {
     // Se questo cambia senza toccare `index.css`, il flag si accende e non
     // succede niente: il gesto tornerebbe morto in silenzio.
     expect(PANE_DRAG_ATTR).toBe('data-pane-drag');
+  });
+});
+
+/** @covers WINDOW-01 */
+describe('trackDragOutside', () => {
+  const start = () => {
+    const said: DragOutside[] = [];
+    // What the document shows: only the changes.
+    const track = trackDragOutside((out) => { if (out !== (said.at(-1) ?? null)) said.push(out); }, (at) => at === 'row');
+    return { said, track };
+  };
+
+  it('going from one element to the next is not leaving', () => {
+    const { said, track } = start();
+    track.enter('grid');
+    track.over('pane');
+    track.enter('pane');
+    track.leave('grid');
+    track.over('pane');
+    expect(said).toEqual([]);
+  });
+
+  it('leaving the last element entered is leaving the page, and coming back undoes it', () => {
+    const { said, track } = start();
+    track.enter('grid');
+    track.enter('pane');
+    track.leave('grid');
+    track.leave('pane');
+    expect(said).toEqual(['window']);
+    track.enter('pane');
+    expect(said).toEqual(['window', null]);
+  });
+
+  it('on the column the panes promise nothing, and from there one can still go out', () => {
+    const { said, track } = start();
+    track.enter('grid');
+    track.enter('row');
+    track.leave('grid');
+    track.over('row');
+    track.leave('row');
+    track.enter('pane');
+    expect(said).toEqual(['column', 'window', null]);
+  });
+
+  it('the shell can say it first, and the end of the drag clears it', () => {
+    const { said, track } = start();
+    track.enter('grid');
+    track.away();
+    track.leave('grid');
+    track.end();
+    expect(said).toEqual(['window', null]);
   });
 });

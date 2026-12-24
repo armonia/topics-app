@@ -150,6 +150,10 @@ export interface UnsavedText {
   typed(file: string, openAs: string, base: string, text: string): boolean;
   /** The file holds `text` now. What was typed after it stays unsaved. */
   saved(openAs: string, text: string): void;
+  /** A save on its way, `text` is what it writes. Until it ends nobody else gets
+   *  the entry, even if the editor goes: another window would open again, half
+   *  written, a text that is being saved. */
+  saving(openAs: string, text: string, write: () => Promise<boolean>): Promise<boolean>;
   /** Thrown away by the person. */
   settle(openAs: string): void;
   /** The editor shows another file: this one is free for whoever opens it. */
@@ -175,6 +179,9 @@ export function createUnsavedText(place: string | null = null): UnsavedText {
   const owner = generateUUID();
   const mine = new Map<string, UnsavedEntry>();
   const watchers = new Set<() => void>();
+  /** Saves on their way, and the entries their editor let go of meanwhile. */
+  const busy = new Map<string, Promise<boolean>>();
+  const leaving = new Set<string>();
   const keep = (openAs: string, entry: UnsavedEntry) => {
     const first = mine.size === 0;
     mine.set(openAs, entry);
@@ -206,9 +213,13 @@ export function createUnsavedText(place: string | null = null): UnsavedText {
       window.addEventListener('storage', onStorage);
       return () => {
         window.removeEventListener('storage', onStorage);
-        for (const entry of [...mine.values()]) free(entry);
-        end();
-        told();
+        for (const entry of [...mine.values()]) {
+          if (busy.has(entry.openAs)) leaving.add(entry.openAs);
+          else free(entry);
+        }
+        // Alive until the last save has ended.
+        if (busy.size > 0) void Promise.all(busy.values()).then(() => { end(); told(); });
+        else { end(); told(); }
       };
     },
     typed(file, openAs, base, text) {
@@ -227,8 +238,26 @@ export function createUnsavedText(place: string | null = null): UnsavedText {
       if (mine.has(openAs)) keep(openAs, next);
       put(next);
     },
+    saving(openAs, text, write) {
+      const sent = mine.get(openAs)?.text;
+      const work = (async () => {
+        const saved = await write().catch(() => false);
+        busy.delete(openAs);
+        const entry = mine.get(openAs);
+        if (saved && entry) {
+          if (entry.text === sent) settle(openAs);
+          else { const next = { ...entry, base: text }; keep(openAs, next); put(next); }
+        }
+        const left = mine.get(openAs);
+        if (leaving.delete(openAs) && left) { free(left); told(); }
+        return saved;
+      })();
+      busy.set(openAs, work);
+      return work;
+    },
     settle,
     letGo(openAs) {
+      if (busy.has(openAs)) { leaving.add(openAs); return; }
       const entry = mine.get(openAs);
       if (entry) { free(entry); told(); }
     },

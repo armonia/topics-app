@@ -716,6 +716,8 @@ export default defineConfig({
         // The request leaves at the end of a turn, read from a stream: the desktop
         // shell reads it with this engine.
         "**/chat-names.spec.ts",
+        "**/drag-outside.spec.ts",
+        "**/card-title-draft.spec.ts",
         // A project a sub-agent made stays in the column: the desktop shell is WebKit.
         "**/sidebar-subagent-project.spec.ts",
         // System > Memories: the page is filmed and shot on the engine the desktop app ships in.

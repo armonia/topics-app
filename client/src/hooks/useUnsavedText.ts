@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { createUnsavedText, type UnsavedText } from '../lib/unsavedText';
+import { createUnsavedText, type UnsavedEntry, type UnsavedText } from '../lib/unsavedText';
 import { usePaneHold } from '../state/pane/residency/holds';
 import { useRefMirror } from './useRefMirror';
 
@@ -13,8 +13,8 @@ export function useUnsavedText(place: string | null = null): UnsavedText {
 }
 
 /** One field, kept as the text of a file is: `restore` gets what another window,
- *  or the last stop, left half written in it. */
-export function useUnsavedField(id: string, restore: (text: string) => void) {
+ *  or the last stop, left half written in it, with the text it began from. */
+export function useUnsavedField(id: string, restore: (left: Pick<UnsavedEntry, 'text' | 'base'>) => void) {
   const unsaved = useUnsavedText();
   const latest = useRefMirror(restore);
   useEffect(() => {
@@ -24,7 +24,7 @@ export function useUnsavedField(id: string, restore: (text: string) => void) {
       const left = await unsaved.takeOver(id, id);
       if (!left) return;
       if (gone) unsaved.letGo(id);
-      else latest.current(left.text);
+      else latest.current(left);
     };
     void bring();
     const stop = unsaved.onFreed(() => { void bring(); });
@@ -37,5 +37,6 @@ export function useUnsavedField(id: string, restore: (text: string) => void) {
   return useMemo(() => ({
     typed: (base: string, text: string) => { unsaved.typed(id, id, base, text); },
     settle: () => unsaved.settle(id),
+    saving: (text: string, write: () => Promise<boolean>) => unsaved.saving(id, text, write),
   }), [id, unsaved]);
 }
