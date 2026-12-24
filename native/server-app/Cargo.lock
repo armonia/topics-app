@@ -4018,6 +4018,7 @@ dependencies = [
  "libc",
  "p256",
  "regex",
+ "reqwest",
  "rustls",
  "rustls-native-certs",
  "serde",
@@ -4027,6 +4028,7 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "topics-server-core",
+ "topics-server-metering",
  "tower",
  "url",
 ]
@@ -4118,6 +4120,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "topics-server-chat",
  "topics-server-core",
 ]
 
@@ -4154,6 +4157,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "tokio",
+ "topics-server-chat",
  "topics-server-core",
  "uuid",
 ]
@@ -4469,6 +4473,7 @@ dependencies = [
  "topics-server-core",
  "topics-server-files",
  "topics-server-metering",
+ "topics-server-shared",
  "topics-server-system-around",
  "unicode-normalization",
  "url",
@@ -4614,6 +4619,7 @@ dependencies = [
  "topics-server-files",
  "topics-server-native-agent",
  "topics-server-shared",
+ "topics-server-tasks",
  "uuid",
 ]
 

@@ -47,11 +47,8 @@ export function createReconcile(ctx: DispatcherCtx) {
     const lt = liveTurns.get(taskId);
     ctx.usage.endLiveTurn(taskId);
     // I token si scrivono SEMPRE, anche senza un turno vivo in mano: quel ramo
-    // `else` era il terzo posto in cui un turno spariva. Il tempo no — senza
-    // `turnStartedAt` non c'è un inizio da cui misurarlo, e un'attesa inventata
-    // è peggio di un'attesa mancante.
+    // `else` era il terzo posto in cui un turno spariva.
     ctx.usage.bookUsageFloor(taskId, slot.sessionKey, lt?.model ?? null);
-    if (lt) ctx.usage.recordTurnMs(taskId, lt.turnStartedAt);
     log(`liveness: sessione ${slot.sessionKey} morta con il turno ancora aperto → recupero il task ${taskId}`);
     // The rule lives in `lib/dead-run-note.ts`, pure and tested: applied here.
     // A late-dying process wrote "I am resuming the task" onto a card that had
@@ -142,6 +139,7 @@ export function createReconcile(ctx: DispatcherCtx) {
     //    what the sweep below judges, and a success is what resets the count.
     //    Only on the primary: a server fenced by a switch must not write a node
     //    run's outcome into the DB it handed over; the new primary reattaches it.
+    ctx.usage.keepWork();
     if (deps.isActive?.() !== false) await ctx.runs.remote.poll();
     const justBuried = sweepDeadTurns();
     ctx.runs.pollCommandWaits();

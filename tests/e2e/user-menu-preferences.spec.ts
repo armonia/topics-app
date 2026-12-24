@@ -416,11 +416,12 @@ test.describe("sul telefono il menu del titolo è il menu utente", () => {
     const calls = await fakeDevices(page, [{ id: "p-1", name: "Proprietario", owner: true }]);
 
     await goToApp(page);
-    // The levels open as a sheet over the sheet, with no target under 44px
-    // (USERMENU-07 on the phone).
+    // A level takes the place of the sheet's rows, with the way back on top and
+    // no target under 44px (USERMENU-07 on the phone).
     const appearance = await openUserMenuLevel(page, "appearance");
     await expect(appearance.getByTestId("appearance-font-size")).toBeVisible();
-    const box = await appearance.boundingBox();
+    await expect(appearance.getByTestId("level-back")).toBeVisible();
+    const box = await page.getByTestId("sidebar-topics-menu-panel").boundingBox();
     expect(box, "the level is laid out").not.toBeNull();
     expect(Math.round(box!.width)).toBe(390);
     expect(Math.round(box!.y + box!.height)).toBeGreaterThanOrEqual(840);
@@ -446,7 +447,7 @@ test.describe("sul telefono il menu del titolo è il menu utente", () => {
     const signOut = sheet.getByTestId("account-signout");
     await expect(signOut).toBeVisible({ timeout: 10_000 });
 
-    // Rename and revoke from the Devices level, a sheet over the sheet.
+    // Rename and revoke from the Devices level, in the same sheet.
     await sheet.getByTestId("profile-menu-devices").click();
     const level = page.getByTestId("profile-menu-devices-menu");
     await expect(level).toBeVisible({ timeout: 10_000 });
@@ -501,8 +502,11 @@ test.describe("in a 390 window with a mouse the menu is a sheet, and its levels 
     await expect.poll(() => Date.now() - restedAt, { timeout: 5_000, intervals: [200] }).toBeGreaterThan(800);
     await expect(level, "a level in a sheet opened by hover alone").toHaveCount(0);
     await expect(row).toHaveAttribute("aria-expanded", "false");
-    // The click still opens it: the level is a sheet over the sheet.
+    // The click still opens it: the level steps inside the sheet, and «‹» leads out.
     await row.click();
     await expect(level).toBeVisible({ timeout: 10_000 });
+    await level.getByTestId("level-back").click();
+    await expect(level).toHaveCount(0);
+    await expect(row).toBeVisible();
   });
 });

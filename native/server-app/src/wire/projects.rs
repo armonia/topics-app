@@ -17,15 +17,21 @@ use axum::routing::{any, get};
 use axum::Router;
 use serde_json::Value;
 use topics_server_chat::api::HeldTurns;
+use topics_server_core::rusqlite::Connection;
 use topics_server_core::{dirs, Ctx, DbError, Reply};
 use topics_server_files::watch::Watchers;
 use topics_server_hub::local::LocalHub;
 use topics_server_metering::money::api::SharedProjectQuota;
+use topics_server_metering::schedule::jobs::JobsService;
 use topics_server_projects as projects;
+use topics_server_projects::project_links::{self, GroupChatsCache, Sources};
 use topics_server_projects::{pause, IconChange, IconWatch};
+use topics_server_prompt::agents::{read_agents, registry_home};
 use topics_server_prompt::service::PromptService;
 use topics_server_providers::registry::Registry;
+use topics_server_shared::services::channels_db_path::channels_db_path;
 
+use crate::wire::chat_around::person::Person;
 use crate::App;
 
 /// Bun's own limit on a request body.
@@ -54,7 +60,9 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
         move |ctx: Ctx, method: Method, uri: Uri, headers: HeaderMap, body: Bytes| project(host.clone(), env.clone(), ctx, method, uri, headers, body)
     };
     let other = app.clone();
-    let answer_with = move |ctx: Ctx, method: Method, uri: Uri, body: Bytes| answer(other.clone(), env.clone(), ctx, method, uri, body);
+    let answer_with = move |ctx: Ctx, method: Method, uri: Uri, headers: HeaderMap, body: Bytes| {
+        answer(other.clone(), env.clone(), ctx, method, uri, headers, body)
+    };
     let reads_and_writes = any(project_answer);
     // Only these methods here: the others of `/api/worktrees` belong to `worktrees.rs`.
     let worktree_reads = get(answer_with.clone());
@@ -65,6 +73,7 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
         .route("/api/projects/{id}", reads_and_writes.clone())
         .route("/api/projects/{id}/{action}", reads_and_writes.clone())
         .route("/api/projects/{id}/quota/{action}", reads_and_writes)
+        .route("/api/project-links", any(links_route(app)))
         .route("/api/worktrees", worktree_reads.clone())
         .route("/api/worktrees/{id}", worktree_reads)
         .route("/api/topics/{id}/checkpoints", checkpoints.clone())
@@ -72,6 +81,60 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
         .route("/api/topics/{id}/turn-checkpoints", checkpoints.clone())
         .route("/api/topics/{id}/turn-checkpoints/{action}", checkpoints)
         .layer(DefaultBodyLimit::max(MAX_BODY))
+}
+
+/// `/api/project-links`: the jobs and channels with no project yet.
+fn links_route(
+    app: &Arc<App>,
+) -> impl Fn(Ctx, Method, Uri, HeaderMap, Bytes) -> std::pin::Pin<Box<dyn std::future::Future<Output = Response> + Send>> + Clone + Send + Sync + 'static {
+    let host = app.clone();
+    let chats = Arc::new(GroupChatsCache::default());
+    move |ctx, method, uri, headers, body| Box::pin(links(host.clone(), chats.clone(), ctx, method, uri, headers, body))
+}
+
+async fn links(app: Arc<App>, chats: Arc<GroupChatsCache>, ctx: Ctx, method: Method, uri: Uri, headers: HeaderMap, body: Bytes) -> Response {
+    let Some(jobs) = app.services.find::<JobsService>() else {
+        eprintln!("[project-links] not wired: server-metering::schedule::jobs::JobsService");
+        return Reply::error(500, "Internal Server Error");
+    };
+    let person = Person::new(&app, &ctx);
+    let device = ctx.caller.device.clone();
+    let home = app.ctx.home.clone();
+    let asked = method.clone();
+    // The registry and the channel service are files, the database blocks: all of it off the async threads.
+    let answer = move |db: &Connection| {
+        let channels_env = std::env::var("JARVIS_CHANNELS_HOME").ok();
+        let registry = registry_home(channels_env.as_deref(), &home);
+        let agents = read_agents(&registry, str::to_owned).unwrap_or_default();
+        let channels = channels_db_path(&topics_server_shared::api::process_env(), &home.to_string_lossy());
+        let group_chats = || chats.read(Path::new(&channels));
+        let sources = Sources { jobs: &*jobs, group_chats: &group_chats, agent_names: agents.into_iter().map(|a| a.name).collect() };
+        let is_person = || person.signer_is_human(&headers);
+        Ok(project_links::handle(db, &sources, &project_links::Asked { method: asked.as_str(), device_id: device.as_deref(), body: &body, is_person: &is_person }))
+    };
+    let answered = if method == Method::POST { ctx.db.write(answer).await } else { ctx.db.read(answer).await };
+    match answered {
+        Ok(Some(answered)) => {
+            for row in answered.updated {
+                publish(&app, &ctx, Vec::new(), Some(("project:updated", row))).await;
+            }
+            respond(answered.reply, None)
+        }
+        Ok(None) => (StatusCode::NOT_FOUND, "Not Found").into_response(),
+        Err(error) => {
+            eprintln!("[project-links] {method} {}: {error}", uri.path());
+            Reply::error(500, "Internal Server Error")
+        }
+    }
+}
+
+/// `isVerifiedPerson` for a write of this request: `None` for the person, else the 403 body.
+fn person_gate<'a>(app: &'a Arc<App>, ctx: &'a Ctx, asked: &'a Asked, headers: &'a HeaderMap) -> impl Fn(&str) -> Option<Value> + 'a {
+    move |what| {
+        let target = asked.uri.path_and_query().map_or(asked.uri.path(), |p| p.as_str());
+        let verified = Person::new(app, ctx).verified(asked.method.as_str(), target, headers, &asked.body);
+        (!verified).then(|| Person::only_body(what))
+    }
 }
 
 pub fn start(app: &Arc<App>) {
@@ -153,7 +216,7 @@ async fn project(app: Arc<App>, env: Arc<projects::Env>, ctx: Ctx, method: Metho
             return send(&app, &ctx, &method, &uri, written).await;
         }
     }
-    let response = answer(app, env, ctx, method, uri, body).await;
+    let response = answer(app, env, ctx, method, uri, headers.clone(), body).await;
     revalidated(&headers, response)
 }
 
@@ -210,7 +273,7 @@ async fn quota(app: Arc<App>, ctx: Ctx, asked: Arc<Asked>, shown: bool) -> Respo
     send(&app, &ctx, &method, &uri, written).await
 }
 
-async fn answer(app: Arc<App>, env: Arc<projects::Env>, ctx: Ctx, method: Method, uri: Uri, body: Bytes) -> Response {
+async fn answer(app: Arc<App>, env: Arc<projects::Env>, ctx: Ctx, method: Method, uri: Uri, headers: HeaderMap, body: Bytes) -> Response {
     let device = ctx.caller.device.clone();
     // The database, git and the disk block: `Db` runs both closures off the async threads.
     let asked = Arc::new(Asked { env, method: method.clone(), uri: uri.clone(), body, device });
@@ -232,7 +295,13 @@ async fn answer(app: Arc<App>, env: Arc<projects::Env>, ctx: Ctx, method: Method
     });
     let outcome = match read.await {
         Ok(None) if asked.method != Method::GET => {
-            ctx.db.write(move |c| Ok(projects::write_while(&asked.env, c, &asked.request(), &streaming))).await
+            let (host, context) = (app.clone(), ctx.clone());
+            ctx.db
+                .write(move |c| {
+                    let gate = person_gate(&host, &context, &asked, &headers);
+                    Ok(projects::write_gated(&asked.env, c, &asked.request(), &streaming, &gate))
+                })
+                .await
         }
         other => other,
     };
@@ -310,4 +379,53 @@ fn respond(reply: projects::Reply, raw: Option<projects::Raw>) -> Response {
     *response.status_mut() = StatusCode::from_u16(reply.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
     response.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("application/json"));
     response
+}
+
+#[cfg(test)]
+mod tests {
+    use topics_server_core::{Bun, Caller, Db, Events, SOLE_WRITER};
+    use topics_server_db::{Database, MigrationSource, OpenOptions, SystemEnv};
+
+    use super::*;
+
+    /// The route answers on a freshly migrated database, and only the person places.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn project_links_are_listed_and_only_the_person_writes_them() {
+        let dir = std::env::temp_dir().join(format!("wire-project-links-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let options = OpenOptions { data_dir: dir.clone(), migrations: MigrationSource::default(), retired: false, fenced: false };
+        let database = Database::open(&options, &SystemEnv).unwrap();
+        let path = database.opened().path.clone();
+        database.close(&SystemEnv).unwrap();
+        let bun = Bun::new(1, "test");
+        let db = Db::new(Some(path), [SOLE_WRITER.to_string()]);
+        let ctx = Ctx { db, home: dir.clone(), data_dir: dir.clone(), caller: Caller::unknown(), bun: bun.clone(), events: Events::new(bun) };
+        let app = App::build(ctx.clone(), dir.clone(), 0);
+        ctx.db
+            .write(|c| c.execute_batch("INSERT INTO projects (id, name, slug, path, created_at, updated_at) VALUES ('h', 'Harbor', 'harbor', '/w/harbor', '1', '1')"))
+            .await
+            .unwrap();
+        let chats = Arc::new(GroupChatsCache::default());
+        let ask = |method: Method, headers: HeaderMap, body: &'static str| {
+            let answer = links(app.clone(), chats.clone(), ctx.clone(), method, Uri::from_static("/api/project-links"), headers, Bytes::from(body));
+            async {
+                let response = answer.await;
+                let status = response.status();
+                let bytes = axum::body::to_bytes(response.into_body(), MAX_BODY).await.unwrap();
+                (status, serde_json::from_slice::<Value>(&bytes).unwrap_or(Value::Null))
+            }
+        };
+        let (status, view) = ask(Method::GET, HeaderMap::new(), "").await;
+        assert_eq!((status, &view["projects"][0]["name"]), (StatusCode::OK, &Value::from("Harbor")));
+        let refusal = r#"{"refuse":[{"kind":"job","id":"j","projectId":"h"}]}"#;
+        assert_eq!(ask(Method::POST, HeaderMap::new(), refusal).await.0, StatusCode::FORBIDDEN);
+        let mut person = HeaderMap::new();
+        person.insert("x-topics-action-origin", HeaderValue::from_static("interface"));
+        let (status, outcome) = ask(Method::POST, person, refusal).await;
+        assert_eq!((status, &outcome["linked"]), (StatusCode::OK, &Value::Array(Vec::new())));
+        let refused: i64 = ctx.db.read(|c| c.query_row("SELECT COUNT(*) FROM project_link_refusals", [], |r| r.get(0))).await.unwrap();
+        assert_eq!(refused, 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

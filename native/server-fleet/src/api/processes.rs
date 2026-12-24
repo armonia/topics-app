@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 pub use crate::processes::census::{census_once, format_census, Runner as OrphanCensusRunner};
+pub use crate::processes::cwds::{decode_lsof_name, read_process_cwds, read_process_cwds_from, CwdsFrom, ProcessCwd, ProcessRead, Unread};
 pub use crate::processes::executable::{probe_binary_path, ProbeResult};
 pub use crate::processes::exit_wake::{
     cap_stop_text, process_exit_last_line, process_exit_text, wake_delivered, wake_owed_at_exit, Delivery as WakeDelivery, ExitFacts, Outcome as WakeOutcome,

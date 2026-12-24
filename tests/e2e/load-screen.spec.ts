@@ -46,19 +46,20 @@ import { holdDispatchReconcile } from "./helpers/api-fixtures";
 import { feedRounds, seedRunningCard, type RunningCard } from "./helpers/session-seed";
 import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
 import { E2E_BASE } from "./helpers/test-server";
-import { projectIdForPath } from "../../shared/board";
 import { parseScreenFile } from "../../server/lib/machine-readout";
+import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
+import { videoIfAllowed } from "./helpers/recording";
 
 hermetic(test);
-test.use({ viewport: { width: 1920, height: 1080 }, colorScheme: "dark", locale: "it-IT", video: { mode: "on", size: { width: 1920, height: 1080 } } });
+test.use({ viewport: { width: 1920, height: 1080 }, colorScheme: "dark", locale: "it-IT", video: videoIfAllowed({ mode: "on", size: { width: 1920, height: 1080 } }) });
 test.describe.configure({ mode: "serial", timeout: 180_000 });
 
 const MIN = 60_000;
 const STAMP = Date.now();
 const PROJECT_PATH = join(realpathSync("/tmp"), `e2e-load-screen-${STAMP}`, "acme-web");
-const PROJECT_ID = projectIdForPath(PROJECT_PATH);
+const PROJECT_ID = boardIdFor(PROJECT_PATH);
 const OTHER_PATH = join(realpathSync("/tmp"), `e2e-load-screen-${STAMP}`, "studio-x");
-const OTHER_ID = projectIdForPath(OTHER_PATH);
+const OTHER_ID = boardIdFor(OTHER_PATH);
 /** The device token the fake PC hands out at pairing, made per run. */
 const DEVICE_COOKIE = `e2e${randomBytes(16).toString("hex")}`;
 const SHOTS = process.env.LOAD_SCREEN_SHOTS ?? "";
@@ -188,6 +189,7 @@ async function pairNode(request: APIRequestContext, baseUrl: string): Promise<st
 }
 
 async function createTask(request: APIRequestContext, boardId: string, data: Record<string, unknown>): Promise<string> {
+  await ensureBoardProject(request, boardId);
   const res = await request.post(`${E2E_BASE}/api/boards/${boardId}/tasks`, { data });
   expect(res.ok(), await res.text()).toBe(true);
   return ((await res.json()) as { id: string }).id;

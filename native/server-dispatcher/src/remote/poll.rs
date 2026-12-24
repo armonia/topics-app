@@ -78,6 +78,29 @@ impl RemoteNodeLane {
         }
     }
 
+    /// The work clock of a card that runs elsewhere, from what the run reports:
+    /// no turn opens here for it. Before the mirror on purpose: the first
+    /// estimate asks for a card nobody has worked on yet, and the mirror writes
+    /// the tokens the run already spent.
+    fn keep_remote_clock(&self, task_id: &str, report: &Value) {
+        let archived = report.get("archived").and_then(Value::as_bool).unwrap_or(false);
+        let at_work = string(report, "status") == "in_progress" && string(report, "dispatchState") == CHIP_WORKING && !archived;
+        let done = if !at_work {
+            let alive = report.get("aliveAt").and_then(Value::as_f64).map(|ms| ms as i64);
+            self.host.stop_work(task_id, alive)
+        } else if self.card(task_id).is_some_and(|c| !string(&c, "workSince").is_empty()) {
+            // `went_on`: this server may have been away, the run was not.
+            self.host.book_work(task_id, true).map(|_| None::<Value>)
+        } else {
+            self.host.start_work(task_id)
+        };
+        match done {
+            Ok(Some(card)) => self.host.emit(&card),
+            Ok(None) => {}
+            Err(err) => self.log_error(&format!("node: work clock of {task_id} not kept"), &err),
+        }
+    }
+
     async fn mirrored_media(&self, task_id: &str, node: &NodeSlot, comment: &Value) -> Mirrored {
         let mut out = Mirrored { media: Vec::new(), missing: Vec::new(), retry: Vec::new() };
         let paths = strings(comment, "media");
@@ -407,6 +430,7 @@ impl RemoteNodeLane {
         }
         // The engine reads `fails` while the mirror awaits.
         self.keep_node(task_id, node);
+        self.keep_remote_clock(task_id, &report);
         self.mirror_node_report(task_id, node, &report).await;
         let running = task.as_ref().filter(|t| string(t, "status") == "in_progress");
         let chip = string(&report, "dispatchState");

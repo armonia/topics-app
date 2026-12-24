@@ -2,8 +2,9 @@ import type { AppContext, RouteHandler } from "../types";
 import { listNotifications, unseenSnapshot } from "../db/notification-log";
 import { recordHistoryRow } from "../attention/store";
 import { parseNotificationInput } from "../../shared/notification-log";
-import { sendPushToAll } from "../push-service";
+import { sendNotice } from "../push-service";
 import { createAttentionRouter } from "./attention";
+import { createNoticePreferencesRouter } from "./notice-preferences";
 
 /**
  * THE NOTIFICATION HISTORY: reading it, writing to it.
@@ -24,10 +25,13 @@ import { createAttentionRouter } from "./attention";
 export function createNotificationsRouter(ctx: AppContext): RouteHandler {
   const { json, readJSON } = ctx;
   const attentionRouter = createAttentionRouter(ctx);
+  const noticePreferencesRouter = createNoticePreferencesRouter(ctx);
 
   return async function notificationsRouter(req: Request, url: URL, pathname: string, method: string): Promise<Response | null> {
     const attention = await attentionRouter(req, url, pathname, method);
     if (attention) return attention;
+    const preferences = await noticePreferencesRouter(req, url, pathname, method);
+    if (preferences) return preferences;
     if (method === "GET" && pathname === "/api/notifications") {
       const limit = parseInt(url.searchParams.get("limit") || "0") || undefined;
       const before = url.searchParams.get("before") || undefined;
@@ -47,7 +51,7 @@ export function createNotificationsRouter(ctx: AppContext): RouteHandler {
       const row = recordHistoryRow(input);
       // `push: true` also reaches the devices: the door for alarms that must find a person (dead man's switch).
       if (row && wantsPush) {
-        sendPushToAll({ title: input.title ?? "", body: input.body ?? "", tag: input.dedupeKey ?? undefined, url: "/" }).catch((err) => console.warn("[notifications] push failed:", err?.message || err));
+        sendNotice("broken", { title: input.title ?? "", body: input.body ?? "", tag: input.dedupeKey ?? undefined, url: "/" }).catch((err) => console.warn("[notifications] push failed:", err?.message || err));
       }
       return json({ ok: true, recorded: !!row, row, ...unseenSnapshot() });
     }

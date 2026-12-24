@@ -1,3 +1,4 @@
+import '../../lib/i18n-settings-words';
 import { useState } from 'react';
 import { KeyRound } from 'lucide-react';
 import { useT } from '../../hooks/useT';

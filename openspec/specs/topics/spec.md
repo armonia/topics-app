@@ -77,8 +77,8 @@ volta alla costruzione del router.
 #### Scenario: Rename topic via context menu
 - **GIVEN** a topic exists in the sidebar
 - **WHEN** the user right-clicks the topic and selects Rename
-- **THEN** an input field appears with the current name
-- **AND** entering a new name and clicking Save updates the topic name in the sidebar
+- **THEN** the name in the row becomes a field with the current name selected (`MENU-03`)
+- **AND** entering a new name and pressing Enter updates the topic name in the sidebar
 
 #### Scenario: Rename updates displayed name immediately
 - **GIVEN** a topic has been renamed via the context menu

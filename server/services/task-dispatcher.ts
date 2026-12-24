@@ -75,6 +75,8 @@ export function createTaskDispatcher(deps: DispatcherDeps): TaskDispatcher {
 
   return {
     taskForSession: (...args) => ctx.runs.taskWaitingOnSession(...args),
+    holdWork: (...args) => ctx.usage.holdWork(...args),
+    releaseWork: (...args) => ctx.usage.releaseWork(...args),
     sessionsInFlight: () => [...inFlight.values()].map((slot) => slot.sessionKey).filter((sk): sk is string => typeof sk === "string" && !!sk),
     // A quiet copy (TOPICS_QUIET=1) works no card at all, the mirror cards a secondary would run included:
     // no launch, no side call, no fetch, no status change. `isActive` alone keeps the mirrors going.

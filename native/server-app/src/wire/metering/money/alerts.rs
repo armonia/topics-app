@@ -220,7 +220,7 @@ impl PauseChannels for Channels {
     fn send_push(&self, payload: &Value) -> Result<Option<i64>, String> {
         let push = self.owner.app.upgrade().and_then(|app| app.services.find::<PushService>()).ok_or("no push sender")?;
         let payload: OutgoingPushPayload = serde_json::from_value(payload.clone()).map_err(|e| e.to_string())?;
-        let summary = self.owner.runtime.block_on(push.send_to_all(payload))?;
+        let summary = self.owner.runtime.block_on(push.send_notice(topics_server_attention::notices::types::NoticeType::Look, payload, None))?;
         Ok(Some(summary.delivered as i64))
     }
 

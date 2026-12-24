@@ -1,0 +1,72 @@
+[
+  {
+    "component": "client/src/components/Board/CardLive.tsx",
+    "widths": {
+      "375": "drawer-375.jpg",
+      "768": "card-768.jpg",
+      "1440": "card-1440.jpg",
+      "3440": "card-3440.jpg"
+    },
+    "reference": "card-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/useCardRenderer.tsx",
+    "widths": {
+      "375": "drawer-375.jpg",
+      "768": "card-768.jpg",
+      "1440": "card-1440.jpg",
+      "3440": "card-3440.jpg"
+    },
+    "reference": "card-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/WorkedTime.tsx",
+    "widths": {
+      "375": "drawer-375.jpg",
+      "768": "card-768.jpg",
+      "1440": "card-1440.jpg",
+      "3440": "card-3440.jpg"
+    },
+    "reference": "card-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/TaskCountdown.tsx",
+    "widths": {
+      "375": "chat-subagents-375.jpg",
+      "768": "card-768.jpg",
+      "1440": "card-1440.jpg",
+      "3440": "card-3440.jpg"
+    },
+    "reference": "card-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/WorkMeter.tsx",
+    "widths": {
+      "375": "chat-subagents-375.jpg",
+      "768": "chat-subagents-768.jpg",
+      "1440": "chat-subagents-1440.jpg",
+      "3440": "chat-subagents-3440.jpg"
+    },
+    "reference": "chat-subagents-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/ChildWorkMeter.tsx",
+    "widths": {
+      "375": "chat-subagents-375.jpg",
+      "768": "chat-subagents-768.jpg",
+      "1440": "chat-subagents-1440.jpg",
+      "3440": "chat-subagents-3440.jpg"
+    },
+    "reference": "chat-subagents-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/TaskMetadata.tsx",
+    "widths": {
+      "375": "drawer-375.jpg",
+      "768": "drawer-768.jpg",
+      "1440": "drawer-1440.jpg",
+      "3440": "drawer-3440.jpg"
+    },
+    "reference": "drawer-1440.jpg"
+  }
+]

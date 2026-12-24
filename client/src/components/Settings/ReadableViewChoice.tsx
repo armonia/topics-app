@@ -1,3 +1,4 @@
+import '../../lib/i18n-settings-words';
 import { useEffect, useState } from 'react';
 import { ToggleRow } from './ToggleRow';
 import { TextField } from '../../ui/primitives/Field';

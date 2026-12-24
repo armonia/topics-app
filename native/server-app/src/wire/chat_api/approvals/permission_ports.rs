@@ -81,6 +81,9 @@ impl FreeModeHost for FreeMode<'_> {
     fn permission_mode_asks(&self, level: &str) -> bool {
         autonomy_mode::permission_mode_asks(Some(autonomy_mode::permission_mode_for_autonomy(Some(level))))
     }
+    fn has_permission_policies(&self) -> bool {
+        self.0.read(topics_server_chat::checks::permission_policy::has_policy_columns)
+    }
     fn topic_by_session_key(&self, session_key: &str) -> Option<Value> {
         self.0.topic_by_session_key(session_key)
     }

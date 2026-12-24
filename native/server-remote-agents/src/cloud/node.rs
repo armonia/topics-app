@@ -208,6 +208,18 @@ struct PersistedRun {
     started_at: Option<i64>,
 }
 
+/// What a session left open in the background; a command wins, being the longer silence.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Background {
+    Agent,
+    Command,
+}
+
+/// Times the usual silence allowed while a background command is open: 45 minutes instead of 15.
+const COMMAND_SILENCE: i64 = 3;
+/// How every answer of the bridge to a session begins.
+const BRIDGE_ANSWER: &str = "Mac bridge:";
+
 struct Ask {
     id: String,
     tool: String,
@@ -220,6 +232,11 @@ struct CloudRun {
     /// The lane swallows the first report: it stays empty on purpose.
     reported: bool,
     done: bool,
+    background: Option<Background>,
+    /// A turn ended well while background work was at it: an update, not the delivery.
+    held_result: bool,
+    /// A session taken up after a restart is being read again from its first event.
+    replaying: bool,
     failed: bool,
     result_text: String,
     result_id: Option<String>,
@@ -248,6 +265,9 @@ impl CloudRun {
             cursor: None,
             reported: false,
             done: false,
+            background: None,
+            held_result: false,
+            replaying: false,
             failed: false,
             result_text: String::new(),
             result_id: None,
@@ -282,9 +302,24 @@ impl CloudRun {
             let said = blocks(ev).iter().filter(|b| text(b, "type") == Some("text")).filter_map(|b| text(b, "text"));
             self.bridge_asks.extend(said.flat_map(parse_bridge_requests));
         }
+        // Read again from the start: a request the previous process already answered is not run twice.
+        if self.replaying && kind == "user" && ev.get("message").is_some_and(|m| m.to_string().contains(BRIDGE_ANSWER)) && !self.bridge_asks.is_empty() {
+            self.bridge_asks.remove(0);
+        }
         match kind {
+            "system" if subtype == Some("background_tasks_changed") && ev.get("tasks").is_some_and(Value::is_array) => {
+                let open = |kind: &str| ev["tasks"].as_array().is_some_and(|t| t.iter().any(|t| text(t, "task_type") == Some(kind)));
+                self.background = if open("local_bash") {
+                    Some(Background::Command)
+                } else {
+                    open("local_agent").then_some(Background::Agent)
+                };
+            }
             "result" => {
-                self.done = true;
+                // The turn ends each time the session waits for its background work, whose end wakes it
+                // again: taking the first end as the delivery collects half a job.
+                self.held_result = subtype == Some("success") && self.background.is_some();
+                self.done = !self.held_result;
                 self.failed = subtype != Some("success");
                 if let Some(result) = text(ev, "result") {
                     self.result_text = result.to_owned();
@@ -541,22 +576,26 @@ impl Shared {
             Err(format!("{what}: {}", if why.is_empty() { format!("exit {}", r.code) } else { why.to_owned() }))
         };
         let list = |args: &[&str]| args.iter().map(|a| (*a).to_owned()).collect::<Vec<_>>();
+        // In the throwaway repo only: no automatic maintenance and none of the user's hooks. It borrows
+        // the whole checkout, and a `reference-transaction` hook run per ref costs thousands of processes.
+        let scratch = |args: &[&str]| list(&[&["-c", "maintenance.auto=false", "-c", "core.hooksPath=/dev/null"], args].concat());
         let tip_ref = format!("refs/heads/{branch}");
         let dir_text = work.to_string_lossy().into_owned();
 
         let objects = must(list(&["rev-parse", "--path-format=absolute", "--git-common-dir"]), repo.clone(), "checkout illeggibile".into()).await?;
         let local_head = must(list(&["rev-parse", "HEAD"]), repo, "HEAD del checkout".into()).await?;
-        must(list(&["init", "--bare", "-q", &dir_text]), self.deps.temp_dir.clone(), "repo temporaneo".into()).await?;
+        must(scratch(&["init", "--bare", "-q", &dir_text]), self.deps.temp_dir.clone(), "repo temporaneo".into()).await?;
         let alternates = format!("{}\n", Path::new(&objects).join("objects").display());
         std::fs::write(work.join("objects").join("info").join("alternates"), alternates).map_err(|e| e.to_string())?;
-        must(list(&["fetch", "-q", origin_url, &format!("+{tip_ref}:{tip_ref}")]), work.into(), format!("fetch del ramo {branch}")).await?;
-        let base = must(list(&["merge-base", &tip_ref, &local_head]), work.into(), "il ramo non ha storia in comune col checkout".into()).await?;
-        let tip = must(list(&["rev-parse", &tip_ref]), work.into(), "punta del ramo".into()).await?;
+        // `--no-tags`: with the objects already borrowed, git would follow every tag of the repo.
+        must(scratch(&["fetch", "-q", "--no-tags", origin_url, &format!("+{tip_ref}:{tip_ref}")]), work.into(), format!("fetch del ramo {branch}")).await?;
+        let base = must(scratch(&["merge-base", &tip_ref, &local_head]), work.into(), "il ramo non ha storia in comune col checkout".into()).await?;
+        let tip = must(scratch(&["rev-parse", &tip_ref]), work.into(), "punta del ramo".into()).await?;
         if tip == base {
             return Ok((base, BundleResult::Empty));
         }
         let file = work.join("out.bundle");
-        must(list(&["bundle", "create", &file.to_string_lossy(), &tip_ref, &format!("^{base}")]), work.into(), "bundle".into()).await?;
+        must(scratch(&["bundle", "create", &file.to_string_lossy(), &tip_ref, &format!("^{base}")]), work.into(), "bundle".into()).await?;
         let bytes = std::fs::read(&file).map_err(|e| e.to_string())?;
         Ok((base, BundleResult::Bytes(bytes)))
     }
@@ -708,9 +747,9 @@ impl Shared {
             }
             lock(run).bridge_notes.push(comment);
             let answer = if done {
-                format!("Mac bridge: the screenshot of {} is attached to the card's thread.", req.url)
+                format!("{BRIDGE_ANSWER} the screenshot of {} is attached to the card's thread.", req.url)
             } else {
-                format!("Mac bridge: refused ({}: {}).", res.status, res.note)
+                format!("{BRIDGE_ANSWER} refused ({}: {}).", res.status, res.note)
             };
             // The thread already has the outcome.
             let _ = self.deps.api.send_message(sid, &answer, pin.as_deref()).await;
@@ -841,8 +880,17 @@ impl Shared {
         Ok(sid)
     }
 
+    /// A session of a previous process: after a restart the lane goes back to reading the run
+    /// its card names, and never asks to create it again.
+    fn resume(&self, sid: &str) -> Option<Run> {
+        let base = persisted_run(&self.persisted(), sid)?;
+        let mut run = CloudRun::new(base, self.now());
+        run.replaying = true;
+        Some(lock(&self.runs).entry(sid.to_owned()).or_insert_with(|| Arc::new(Mutex::new(run))).clone())
+    }
+
     async fn read(&self, sid: &str) -> Result<RunReport, CloudError> {
-        let Some(run) = self.run(sid) else { return Ok(RunReport::working(Vec::new())) };
+        let Some(run) = self.run(sid).or_else(|| self.resume(sid)) else { return Ok(RunReport::working(Vec::new())) };
         let (first, refused, pin) = {
             let mut run = lock(&run);
             (!std::mem::replace(&mut run.reported, true), run.refused.clone(), run.base.account.clone())
@@ -873,6 +921,14 @@ impl Shared {
                 break;
             }
         }
+        {
+            let mut run = lock(&run);
+            run.replaying = false;
+            // A finished session needs no answer, and a message would start it again.
+            if run.done {
+                run.bridge_asks.clear();
+            }
+        }
         let link = format!("https://claude.ai/code/{sid}");
         let mut comments = Vec::new();
         self.run_bridge_asks(sid, &run).await;
@@ -895,17 +951,23 @@ impl Shared {
             return Ok(RunReport::working(comments));
         }
 
-        let (done, waiting, last_event_at) = {
+        let (done, held, background, waiting, last_event_at) = {
             let run = lock(&run);
-            (run.done, run.asks.iter().any(|a| !a.answered), run.last_event_at)
+            (run.done, run.held_result, run.background, run.asks.iter().any(|a| !a.answered), run.last_event_at)
         };
-        if !done {
-            // An open question is not silence: the session is waiting, it is not stalled.
-            let stall_ms = self.deps.stall_ms.unwrap_or(15 * 60_000);
-            if waiting || self.now() - last_event_at <= stall_ms {
+        // A command is silent while it runs, and a dev server never ends: a longer cap.
+        let stall_ms = self.deps.stall_ms.unwrap_or(15 * 60_000);
+        let silence_ms = if background == Some(Background::Command) { stall_ms * COMMAND_SILENCE } else { stall_ms };
+        // An open question is not silence: the session is waiting, it is not stalled.
+        let silent = !waiting && self.now() - last_event_at > silence_ms;
+        // Work that never reports back: what the session said last is its delivery, not a stall.
+        if !done && held && silent {
+            lock(&run).done = true;
+        } else if !done {
+            if !silent {
                 return Ok(RunReport { alive_at: Some(last_event_at), ..RunReport::working(comments) });
             }
-            let minutes = js::minutes(stall_ms);
+            let minutes = js::minutes(silence_ms);
             self.stop(sid).await?;
             comments.push(self.note(format!("stall-{sid}"), format!("La sessione cloud non manda eventi da {minutes} minuti: l'ho fermata. Guardala su {link}")));
             return Ok(RunReport::needs_input("cloud_session_stalled", comments, format!("la sessione cloud è rimasta muta per {minutes} minuti")));
@@ -1228,5 +1290,35 @@ impl CloudNode {
             return Ok(());
         }
         s.stop(run_id).await
+    }
+}
+
+#[cfg(test)]
+mod background_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn result() -> Value {
+        json!({ "type": "result", "subtype": "success", "result": "ok" })
+    }
+
+    #[test]
+    fn a_turn_that_ends_on_background_work_is_not_the_delivery() {
+        let mut run = CloudRun::new(PersistedRun::default(), 0);
+        run.apply(&json!({ "type": "system", "subtype": "background_tasks_changed", "tasks": [{ "task_type": "local_agent" }, { "task_type": "local_bash" }] }), false);
+        run.apply(&result(), false);
+        assert_eq!((run.done, run.held_result, run.background), (false, true, Some(Background::Command)));
+        run.apply(&json!({ "type": "system", "subtype": "background_tasks_changed", "tasks": [] }), false);
+        run.apply(&result(), false);
+        assert_eq!((run.done, run.held_result), (true, false));
+    }
+
+    #[test]
+    fn a_replayed_session_does_not_run_an_answered_request_twice() {
+        let mut run = CloudRun::new(PersistedRun::default(), 0);
+        run.replaying = true;
+        run.bridge_asks = vec![BridgeRequest { action: "screenshot".into(), url: "http://a".into(), token: String::new() }];
+        run.apply(&json!({ "type": "user", "message": { "content": "Mac bridge: the screenshot of http://a is attached" } }), true);
+        assert!(run.bridge_asks.is_empty());
     }
 }

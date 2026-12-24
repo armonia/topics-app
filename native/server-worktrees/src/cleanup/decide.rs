@@ -224,6 +224,11 @@ pub fn should_slim_on_keep(status: Option<TaskStatus>, archived: bool) -> bool {
 
 /// The digits of a reason become `N`, so that equal reasons count together.
 pub fn normalize_keep_reason(reason: &str) -> String {
+    // A reason that names a file or a command is shown as it is, digits included.
+    let names = [crate::ports::OWN_FILE_REASON, crate::ports::HIDDEN_FILE_REASON, super::holders::PROCESS_INSIDE_REASON];
+    if names.iter().any(|prefix| reason.starts_with(prefix)) {
+        return reason.to_owned();
+    }
     let mut out = String::with_capacity(reason.len());
     let mut in_number = false;
     for c in reason.chars() {
