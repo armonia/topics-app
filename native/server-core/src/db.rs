@@ -1,0 +1,224 @@
+//! Bun's database. Reads go through a small pool of connections that cannot
+//! write; writes through one connection that may touch only the tables Rust owns.
+
+use std::collections::HashSet;
+use std::path::PathBuf;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::time::Duration;
+
+use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
+use rusqlite::{Connection, OpenFlags};
+
+/// `PRAGMA busy_timeout` of `server/db.ts`.
+const BUSY_TIMEOUT: Duration = Duration::from_secs(10);
+const READERS: usize = 4;
+
+#[derive(Debug)]
+pub enum DbError {
+    /// The front does not know where the database is.
+    Unavailable,
+    /// A write to a table no switched-on slice declares as its own.
+    NotOwned(String),
+    Sqlite(rusqlite::Error),
+    Stopped(String),
+}
+
+impl std::fmt::Display for DbError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            DbError::Unavailable => f.write_str("no database"),
+            DbError::NotOwned(table) => write!(f, "table {table} is not owned by Rust: ask Bun to write it"),
+            DbError::Sqlite(error) => write!(f, "database: {error}"),
+            DbError::Stopped(why) => write!(f, "database task stopped: {why}"),
+        }
+    }
+}
+
+impl std::error::Error for DbError {}
+
+impl From<rusqlite::Error> for DbError {
+    fn from(error: rusqlite::Error) -> Self {
+        DbError::Sqlite(error)
+    }
+}
+
+#[derive(Clone)]
+pub struct Db {
+    inner: Arc<Inner>,
+}
+
+struct Inner {
+    path: Option<PathBuf>,
+    owned: Arc<HashSet<String>>,
+    /// Idle readers and how many exist.
+    readers: Mutex<(Vec<Connection>, usize)>,
+    returned: Condvar,
+    writer: Mutex<Option<Connection>>,
+    refused: Arc<Mutex<Option<String>>>,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Gives the connection back to the pool however the closure ends, a panic included.
+struct Borrowed<'a> {
+    inner: &'a Inner,
+    db: Option<Connection>,
+}
+
+impl Drop for Borrowed<'_> {
+    fn drop(&mut self) {
+        let mut pool = lock(&self.inner.readers);
+        match self.db.take() {
+            Some(db) => pool.0.push(db),
+            None => pool.1 -= 1,
+        }
+        self.inner.returned.notify_one();
+    }
+}
+
+impl Db {
+    /// `owned`: the tables of the switched-on slices.
+    pub fn new(path: Option<PathBuf>, owned: impl IntoIterator<Item = String>) -> Self {
+        Self {
+            inner: Arc::new(Inner {
+                path,
+                owned: Arc::new(owned.into_iter().map(|t| t.to_ascii_lowercase()).collect()),
+                readers: Mutex::new((Vec::new(), 0)),
+                returned: Condvar::new(),
+                writer: Mutex::new(None),
+                refused: Arc::default(),
+            }),
+        }
+    }
+
+    pub async fn read<T: Send + 'static>(
+        &self,
+        query: impl FnOnce(&Connection) -> rusqlite::Result<T> + Send + 'static,
+    ) -> Result<T, DbError> {
+        let db = self.clone();
+        tokio::task::spawn_blocking(move || db.read_blocking(query)).await.map_err(|e| DbError::Stopped(e.to_string()))?
+    }
+
+    /// For code already off the async threads (inside `spawn_blocking`).
+    pub fn read_blocking<T>(&self, query: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T, DbError> {
+        let inner = &*self.inner;
+        let path = inner.path.as_ref().ok_or(DbError::Unavailable)?;
+        let mut pool = lock(&inner.readers);
+        while pool.0.is_empty() && pool.1 >= READERS {
+            pool = inner.returned.wait(pool).unwrap_or_else(|poisoned| poisoned.into_inner());
+        }
+        let idle = pool.0.pop();
+        if idle.is_none() {
+            pool.1 += 1;
+        }
+        drop(pool);
+        let mut borrowed = Borrowed { inner, db: idle };
+        if borrowed.db.is_none() {
+            borrowed.db = Some(topics_gate::open_read_only(path)?);
+        }
+        let Some(connection) = &borrowed.db else { return Err(DbError::Unavailable) };
+        Ok(query(connection)?)
+    }
+
+    /// One writer at a time. A statement that touches a table Rust does not own
+    /// fails with [`DbError::NotOwned`] and changes nothing.
+    pub async fn write<T: Send + 'static>(
+        &self,
+        change: impl FnOnce(&Connection) -> rusqlite::Result<T> + Send + 'static,
+    ) -> Result<T, DbError> {
+        let db = self.clone();
+        tokio::task::spawn_blocking(move || db.write_blocking(change)).await.map_err(|e| DbError::Stopped(e.to_string()))?
+    }
+
+    fn write_blocking<T>(&self, change: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T, DbError> {
+        let inner = &*self.inner;
+        let path = inner.path.as_ref().ok_or(DbError::Unavailable)?;
+        let mut writer = lock(&inner.writer);
+        if writer.is_none() {
+            *writer = Some(open_writer(path, inner.owned.clone(), inner.refused.clone())?);
+        }
+        let Some(connection) = writer.as_ref() else { return Err(DbError::Unavailable) };
+        *lock(&inner.refused) = None;
+        let answer = change(connection);
+        // A transaction the closure left open would hold the lock for Bun too.
+        if !connection.is_autocommit() {
+            let _ = connection.execute_batch("ROLLBACK");
+        }
+        match (answer, lock(&inner.refused).take()) {
+            (_, Some(table)) => Err(DbError::NotOwned(table)),
+            (answer, None) => Ok(answer?),
+        }
+    }
+}
+
+fn open_writer(path: &PathBuf, owned: Arc<HashSet<String>>, refused: Arc<Mutex<Option<String>>>) -> rusqlite::Result<Connection> {
+    // Never creates the file: the schema and its migrations are Bun's.
+    let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+    db.busy_timeout(BUSY_TIMEOUT)?;
+    db.pragma_update(None, "foreign_keys", true)?;
+    db.pragma_update(None, "synchronous", "NORMAL")?;
+    db.authorizer(Some(move |context: AuthContext<'_>| {
+        // What a trigger or a view of the schema does is the schema's, not the slice's.
+        if context.accessor.is_some() {
+            return Authorization::Allow;
+        }
+        let table = match context.action {
+            AuthAction::Insert { table_name } | AuthAction::Delete { table_name } => table_name,
+            AuthAction::Update { table_name, .. } => table_name,
+            AuthAction::Read { .. }
+            | AuthAction::Select
+            | AuthAction::Function { .. }
+            | AuthAction::Transaction { .. }
+            | AuthAction::Savepoint { .. }
+            | AuthAction::Recursive => return Authorization::Allow,
+            AuthAction::Pragma { pragma_value: None, .. } => return Authorization::Allow,
+            // Schema changes, attached files and settings of the connection.
+            _ => {
+                *lock(&refused) = Some("(schema or connection)".into());
+                return Authorization::Deny;
+            }
+        };
+        if owned.contains(&table.to_ascii_lowercase()) {
+            Authorization::Allow
+        } else {
+            *lock(&refused) = Some(table.to_string());
+            Authorization::Deny
+        }
+    }));
+    Ok(db)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fixture(name: &str) -> PathBuf {
+        let path = std::env::temp_dir().join(format!("core-db-{name}-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let db = Connection::open(&path).unwrap();
+        db.execute_batch("PRAGMA journal_mode = WAL; CREATE TABLE mine (v INTEGER); CREATE TABLE theirs (v INTEGER);").unwrap();
+        path
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_write_reaches_owned_tables_only() {
+        let db = Db::new(Some(fixture("owned")), ["mine".to_string()]);
+        db.write(|c| c.execute("INSERT INTO mine VALUES (1)", [])).await.unwrap();
+        let refused = db.write(|c| c.execute("INSERT INTO theirs VALUES (1)", [])).await;
+        assert!(matches!(refused, Err(DbError::NotOwned(table)) if table == "theirs"));
+        assert!(matches!(db.write(|c| c.execute_batch("DROP TABLE mine")).await, Err(DbError::NotOwned(_))));
+        let rows: i64 = db.read(|c| c.query_row("SELECT (SELECT COUNT(*) FROM mine) * 10 + (SELECT COUNT(*) FROM theirs)", [], |r| r.get(0))).await.unwrap();
+        assert_eq!(rows, 10);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_reader_cannot_write_and_an_open_transaction_does_not_survive() {
+        let db = Db::new(Some(fixture("readers")), ["mine".to_string()]);
+        assert!(db.read(|c| c.execute("INSERT INTO mine VALUES (1)", [])).await.is_err());
+        db.write(|c| c.execute_batch("BEGIN; INSERT INTO mine VALUES (2)")).await.unwrap();
+        let rows: i64 = db.read(|c| c.query_row("SELECT COUNT(*) FROM mine", [], |r| r.get(0))).await.unwrap();
+        assert_eq!(rows, 0);
+    }
+}
