@@ -1,7 +1,7 @@
 //! Port di tools/test_compat.py per il sostituto Rust (src/compat.rs): i comandi che script, cron e hub
 //! usano davvero finiscono nella coda e nei job giusti. Si provano message send --media, il giro
 //! cron add/edit/rm su jobs.json, la forma di channels status e l'uscita 1 dei comandi senza equivalente.
-//! agent/gateway vogliono il motore Topics vivo: non si provano qui.
+//! agent/gateway si provano contro un Topics finto: nessun turno parte davvero.
 
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -379,6 +379,54 @@ fn a_script_note_for_a_group_runs_in_the_group_chat_not_the_private_one() {
     let o = run(&h, &["agent", "--session-key", "agent:main:discord:channel:111", "-m", "ricorda"]);
     assert_eq!(out(&o).trim(), "nota fatta");
     assert_eq!(posted_to(&seen), ["sk-gruppo"], "la nota va nella chat del gruppo, non in quella del proprietario né in quelle dei lavori");
+}
+
+#[test]
+fn an_empty_message_is_refused_before_any_turn_starts() {
+    let (port, seen) = fake_topics();
+    let h = topics_home("vuoto", port, &[("proprietario:privato", "sk-owner")]);
+    let blank = h.join("blank.txt");
+    std::fs::write(&blank, " \n\t\n").unwrap();
+    let missing = h.join("missing.txt");
+    for args in [
+        &["agent"][..],
+        &["agent", "-m", ""],
+        &["agent", "--message", "  \n\t "],
+        &["agent", "--message-file", blank.to_str().unwrap()],
+        &["agent", "--message-file", missing.to_str().unwrap()],
+        &["gateway", "call", "agent"],
+        &["gateway", "call", "agent", "--params", "{\"message\": \"   \"}"],
+    ] {
+        let o = run(&h, args);
+        assert_eq!(o.status.code(), Some(2), "{args:?}");
+        assert!(String::from_utf8_lossy(&o.stderr).contains("testo vuoto"), "{args:?}");
+    }
+    assert!(posted_to(&seen).is_empty(), "nessun turno deve partire");
+}
+
+#[test]
+fn agent_help_prints_usage_and_starts_no_turn() {
+    let (port, seen) = fake_topics();
+    let h = topics_home("aiuto", port, &[("proprietario:privato", "sk-owner")]);
+    for args in [
+        &["agent", "--help"][..],
+        &["agent", "-h"],
+        &["agent", "-m", "ciao", "--help"],
+        &["gateway", "call", "agent", "--help"],
+        &["gateway", "call", "agent", "-h"],
+    ] {
+        assert!(out(&run(&h, args)).starts_with("uso: "), "{args:?}");
+    }
+    assert!(posted_to(&seen).is_empty(), "nessun turno deve partire");
+}
+
+#[test]
+fn a_real_message_still_starts_its_turn() {
+    let (port, seen) = fake_topics();
+    let h = topics_home("pieno", port, &[("proprietario:privato", "sk-owner")]);
+    assert_eq!(out(&run(&h, &["agent", "-m", "ricorda"])).trim(), "nota fatta");
+    out(&run(&h, &["gateway", "call", "agent", "--params", "{\"message\": \"usa --help\"}"]));
+    assert_eq!(posted_to(&seen), ["sk-owner", "sk-owner"]);
 }
 
 #[test]
