@@ -1,0 +1,171 @@
+//! `server/routes/person-key.ts`: the key and passkeys that sign as the person.
+
+use std::sync::Arc;
+
+use axum::body::Bytes;
+use axum::http::{HeaderMap, Method, Uri};
+use axum::response::Response;
+use axum::routing::{any, post};
+use axum::Router;
+use serde_json::{json, Map, Value};
+use tokio::task::block_in_place;
+use topics_server_chat::resume::person_key_approval::PersonKeyApprovals;
+use topics_server_chat_around::person_key::{handle_person_key, person_key_changed};
+use topics_server_chat_around::ports::{PersonKeyHost, Request};
+use topics_server_core::js::now_ms;
+use topics_server_core::{dirs, Ctx, Reply};
+use topics_server_shared::server::person_signature::{self, EnrollOutcome};
+use topics_server_system_around::security::passkey::{read_passkeys, register_passkey};
+use topics_server_system_around::security::person_key::{key_fingerprint, PersonKeyCode};
+
+use super::person::{headers_of, Person};
+use crate::App;
+
+struct Host {
+    app: Arc<App>,
+    ctx: Ctx,
+    person: Person,
+    headers: HeaderMap,
+    target: String,
+    body: Vec<u8>,
+}
+
+impl PersonKeyHost for Host {
+    fn signer_is_human(&self, _request: &Request) -> bool {
+        block_in_place(|| self.person.signer_is_human(&self.headers))
+    }
+
+    fn is_paired_owner_device(&self, _request: &Request) -> bool {
+        let headers = headers_of(&self.headers);
+        let read = self.app.ctx.db.read_blocking(|db| Ok(person_signature::is_paired_owner_device(&headers, Some(db), &self.person)));
+        read.unwrap_or(false)
+    }
+
+    fn has_root_anchor(&self) -> bool {
+        self.person.keys().root_folder().is_some()
+    }
+
+    fn approve_key(&self, fingerprint: &str) {
+        if let Some(approvals) = self.app.services.find::<PersonKeyApprovals>() {
+            approvals.approve(fingerprint, now_ms());
+        }
+    }
+
+    async fn send_code(&self) -> Result<(), (String, u16)> {
+        let command = std::env::var("TOPICS_PERSON_KEY_CODE_COMMAND").ok();
+        let installed = self.app.services.find::<PersonKeyCode>();
+        // Without a channel there is nothing to keep: a fresh sender says so itself.
+        let sender = match installed {
+            Some(sender) => sender,
+            None => {
+                let fresh = PersonKeyCode::new(command);
+                if fresh.configured() {
+                    return Err(("not wired: server-system-around::PersonKeyCode".into(), 501));
+                }
+                Arc::new(fresh)
+            }
+        };
+        let sent = tokio::task::spawn_blocking(move || sender.send(now_ms())).await.map_err(|e| (e.to_string(), 500))?;
+        match sent["ok"] == true {
+            true => Ok(()),
+            false => Err((sent["error"].as_str().unwrap_or_default().to_string(), sent["status"].as_u64().unwrap_or(500) as u16)),
+        }
+    }
+
+    fn passkeys(&self) -> Vec<Value> {
+        let keys = self.person.keys();
+        read_passkeys(&keys).into_iter().map(|k| json!({ "credentialId": k.credential_id, "rpId": k.rp_id })).collect()
+    }
+
+    async fn register_passkey(&self, body: Value) -> Result<String, (String, u16)> {
+        let keys = self.person.keys();
+        let done = tokio::task::spawn_blocking(move || register_passkey(&keys, &body)).await.map_err(|e| (e.to_string(), 500))?;
+        match done["ok"] == true {
+            true => Ok(done["fingerprint"].as_str().unwrap_or_default().to_string()),
+            false => Err((done["error"].as_str().unwrap_or_default().to_string(), done["status"].as_u64().unwrap_or(500) as u16)),
+        }
+    }
+
+    async fn key_status(&self) -> Map<String, Value> {
+        let current = self.person.keys().read();
+        let channel = std::env::var("TOPICS_PERSON_KEY_CODE_COMMAND").is_ok_and(|c| !c.trim().is_empty());
+        let mut status = Map::new();
+        status.insert("enrolled".into(), current.is_some().into());
+        status.insert("fingerprint".into(), current.map(|raw| key_fingerprint(&raw)).into());
+        status.insert("codeChannel".into(), channel.into());
+        status
+    }
+
+    async fn is_verified_person(&self, request: &Request) -> bool {
+        block_in_place(|| self.person.verified(&request.method, &self.target, &self.headers, &self.body))
+    }
+
+    async fn enroll_key(&self, public_key: Option<&Value>, replace_signature: Option<&Value>, code: Option<&Value>) -> Result<bool, (String, u16)> {
+        let home = dirs::topics_home().to_string_lossy().into_owned();
+        let none = Value::Null;
+        let outcome = person_signature::enroll_person_key(
+            &home,
+            public_key.unwrap_or(&none),
+            replace_signature.unwrap_or(&none),
+            code.unwrap_or(&none),
+            now_ms() as f64,
+            &self.person,
+        )
+        .await;
+        match outcome {
+            EnrollOutcome::Ok { replaced } => Ok(replaced),
+            EnrollOutcome::Refused { status, error } => Err((error, status)),
+        }
+    }
+
+    fn broadcast(&self, frame: Value) {
+        self.ctx.events.publish(frame);
+    }
+
+    fn push_to_phone(&self, title: &str, _body: &str, _tag: &str) {
+        eprintln!("[solo] not wired: server-attention::pushToPhone ({title})");
+    }
+}
+
+async fn route(app: Arc<App>, ctx: Ctx, method: Method, uri: Uri, headers: HeaderMap, body: Bytes) -> Response {
+    let request = Request {
+        method: method.as_str().to_string(),
+        path: uri.path().to_string(),
+        headers: headers.iter().filter_map(|(n, v)| Some((n.as_str().to_string(), v.to_str().ok()?.to_string()))).collect(),
+        body: body.to_vec(),
+    };
+    let host = Host {
+        person: Person::new(&app, &ctx),
+        target: uri.path_and_query().map(|p| p.as_str().to_string()).unwrap_or_default(),
+        body: body.to_vec(),
+        headers,
+        app,
+        ctx,
+    };
+    match handle_person_key(&request, &host).await {
+        Some(answer) => Reply::json_status(answer.status, answer.body),
+        None => Reply::error(404, "Not Found"),
+    }
+}
+
+/// A change of the key, seen anywhere, is told to the person.
+pub(crate) fn announce_change(app: &Arc<App>, change: Value) {
+    let host = Host { app: app.clone(), ctx: app.ctx.clone(), person: Person::new(app, &app.ctx), headers: HeaderMap::new(), target: String::new(), body: Vec::new() };
+    person_key_changed(change, &host);
+}
+
+pub(super) fn install(app: &Arc<App>) {
+    if app.services.find::<PersonKeyApprovals>().is_none() {
+        app.services.put(Arc::new(PersonKeyApprovals::default()));
+    }
+}
+
+pub(super) fn router(app: &Arc<App>) -> Router<Ctx> {
+    let app = app.clone();
+    let serve = move |ctx: Ctx, method: Method, uri: Uri, headers: HeaderMap, body: Bytes| route(app.clone(), ctx, method, uri, headers, body);
+    Router::new()
+        .route("/api/person-key", any(serve.clone()))
+        .route("/api/person-key/approve", post(serve.clone()))
+        .route("/api/person-key/code", post(serve.clone()))
+        .route("/api/person-passkey", any(serve))
+}
