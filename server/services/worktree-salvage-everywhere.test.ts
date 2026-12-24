@@ -9,12 +9,15 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { readServerSource } from "../../tests/helpers/server-source";
 import { slackMs } from "../../tests/helpers/time-slack";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
 import { createTasksReap } from "../routes/tasks-reap";
 import type { AppContext, Worktree } from "../types";
 import type { ProjectStore } from "./project-store";
 import { createFanOut } from "./task-dispatcher-fanout";
+import { defaultRunGit } from "./own-commits";
+import { salvageCheckout } from "./worktree-gc-salvage";
 import { createWorktreeManager } from "./worktree-manager";
 import type { WorktreeStore } from "./worktree-store";
 
@@ -115,8 +118,108 @@ describe("a folder taken away automatically leaves its lone commits under a ref"
     });
   }
 
+  const salvaged = () => git(repo, "for-each-ref", "--format=%(refname)", "refs/topics/archive/salvage").out.split("\n").filter(Boolean);
+  /** What git itself would do to objects no ref reaches. */
+  function prune(): void {
+    git(repo, "reflog", "expire", "--expire=now", "--expire-unreachable=now", "--all");
+    expect(git(repo, "gc", "-q", "--prune=now").code).toBe(0);
+  }
+  const alive = (sha: string) => git(repo, "cat-file", "-e", sha).code === 0;
+  /** A commit made on a detached HEAD, which is still there: only the folder's HEAD names it. */
+  function detachedCommit(cwd: string): string {
+    expect(git(cwd, "switch", "-q", "--detach").code).toBe(0);
+    git(cwd, "commit", "-q", "--allow-empty", "-m", "on a detached head");
+    return git(cwd, "rev-parse", "HEAD").out;
+  }
+
+  test("a detached HEAD with a commit of its own, after a land: the commit survives git gc", async () => {
+    const tip = detachedCommit(wt);
+    await reap().reapAfterLand("task-1", "landed");
+    expect(existsSync(wt)).toBe(false);
+    prune();
+    expect(alive(tip)).toBe(true);
+    expect(alive(lone)).toBe(true);
+  });
+
+  test("the same without a reflog: HEAD itself names the commit", async () => {
+    const tip = detachedCommit(wt);
+    rmSync(join(repo, ".git", "worktrees", "wt", "logs"), { recursive: true });
+    await reap().reapAfterLand("task-1", "landed");
+    expect(existsSync(wt)).toBe(false);
+    prune();
+    expect(alive(tip)).toBe(true);
+  });
+
+  test("two folders detached on one commit, removed one after the other: it survives, under one ref", async () => {
+    const tip = detachedCommit(wt);
+    const twin = join(root, "worktrees", "proj", "twin");
+    expect(git(repo, "worktree", "add", "-q", "--detach", twin, tip).code).toBe(0);
+    rows.set("wt-2", { ...rows.get("wt-1")!, id: "wt-2", absPath: twin, branchName: null, mode: "detached", name: "twin" } as unknown as Worktree);
+    const m = manager();
+    expect(await m.delete("wt-1")).toBe(true);
+    expect(salvaged()).toHaveLength(1);
+    expect(await m.delete("wt-2")).toBe(true);
+    expect(existsSync(twin)).toBe(false);
+    expect(salvaged()).toHaveLength(1);
+    prune();
+    expect(alive(tip)).toBe(true);
+  });
+
+  test("asked from inside the folder it still sees the loss, and asked again it writes nothing more", async () => {
+    const tip = detachedCommit(wt);
+    expect(await salvageCheckout(wt, wt, defaultRunGit)).toBeNull();
+    expect(salvaged()).toHaveLength(1);
+    expect(git(repo, "for-each-ref", "--contains", tip, "--format=%(refname)").out).toBe(salvaged()[0]!);
+    for (const from of [repo, wt, repo]) expect(await salvageCheckout(wt, from, defaultRunGit)).toBeNull();
+    expect(salvaged()).toHaveLength(1);
+  });
+
+  test("a ref written that holds nothing keeps the folder", async () => {
+    detachedCommit(wt);
+    // `rev-list` answers as if the archive had not taken: the same question must be asked again after writing.
+    const first = await defaultRunGit(repo, ["rev-list", "--parents", "-1", lone]);
+    const why = await salvageCheckout(wt, repo, async (cwd, args) => args.includes("rev-list") ? first : defaultRunGit(cwd, args));
+    expect(why).toContain("riferimento non verificato");
+  });
+
+  test("an ignored file only the folder has keeps it after a land, and the card says which", async () => {
+    writeFileSync(join(repo, ".git", "info", "exclude"), ".env\n");
+    writeFileSync(join(wt, ".env"), "KEY=1\n");
+    await reap().reapAfterLand("task-1", "landed");
+    expect(existsSync(join(wt, ".env"))).toBe(true);
+    expect(rows.has("wt-1")).toBe(true);
+    expect(comments.join("\n")).toContain("file ignorato suo: .env");
+    // The same file in the main checkout is a copy: nothing is lost.
+    writeFileSync(join(repo, ".env"), "KEY=1\n");
+    await reap().reapAfterLand("task-1", "landed");
+    expect(existsSync(wt)).toBe(false);
+  });
+
+  test("a submodule's own repository keeps the folder after a land, and the card says so", async () => {
+    mkdirSync(join(repo, ".git", "worktrees", "wt", "modules", "lib"), { recursive: true });
+    await reap().reapAfterLand("task-1", "landed");
+    expect(existsSync(wt)).toBe(true);
+    expect(comments.join("\n")).toContain("sottomodulo nella cartella");
+  });
+
   test("a person's explicit discard asks nothing", async () => {
     expect(await manager().delete("wt-1", { discard: true })).toBe(true);
     expect(git(repo, "for-each-ref", "refs/topics").out).toBe("");
+  });
+});
+
+/**
+ * The two boots cannot be imported by a test (they start the server), so their
+ * wiring is read from source, like `wake-beat.wiring.test.ts` does. Detach either
+ * line, or pass it `discard`, and one of these goes red.
+ */
+describe("the boots hand these removals to the manager's delete, with no discard", () => {
+  test("a dispatcher clean-up (boot/dispatcher.ts)", () => {
+    expect(readServerSource()).toMatch(/deleteWorktree: async \(worktreeId\) => \{ await ctx\.worktreeManager\.delete\(worktreeId\); \}/);
+  });
+  test("after a land (boot/tasks-router.ts)", () => {
+    expect(readServerSource()).toMatch(
+      /deleteTaskWorktree: async \(taskId\) => \{\s*const wt = worktreeOfTask\(taskId\);\s*if \(!wt\) return false;\s*return ctx\.worktreeManager\.delete\(wt\.id\);\s*\}/,
+    );
   });
 });
