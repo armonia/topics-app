@@ -16,8 +16,8 @@ use html::Language;
 pub const MAX_BODY_BYTES: u64 = 256 * 1024;
 
 /// Why there is no answer: Bun gives it. A photo of this computer goes inside
-/// the document only after the file routes' allow list, which Bun keeps; an
-/// amount in a currency this has no words for, and a file this cannot read, too.
+/// the document only after the file routes' allow list, which Bun keeps; a file
+/// this cannot read, too.
 #[derive(Debug, PartialEq)]
 pub struct NotOurs;
 

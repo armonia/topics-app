@@ -6,13 +6,13 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::extract::Request;
+use axum::extract::{Extension, Request};
 use axum::response::Response;
 use axum::routing::{delete, get, post};
 use axum::Router;
 use serde_json::{json, Value};
 use topics_server_attention::api::{OutgoingPushPayload, PushService};
-use topics_server_core::{dirs, js, Ctx};
+use topics_server_core::{js, Ctx};
 use topics_server_prefs::connections::{self as registry, Answered, Edge, Spawn};
 use topics_server_prefs::ids;
 use topics_server_prefs::js::decode_uri_component;
@@ -80,11 +80,15 @@ async fn remove(ctx: Ctx, request: Request) -> Response {
     }
 }
 
-async fn answer(ctx: Ctx, request: Request) -> Response {
-    let path = request.uri().path().to_string();
+async fn answer(ctx: Ctx, Extension(app): Extension<Arc<App>>, request: Request) -> Response {
+    let (parts, bytes) = match http::read(request, http::BODY_CAP).await {
+        Ok(read) => read,
+        Err(response) => return response,
+    };
+    let path = parts.uri.path().to_string();
     let approve = id_in(&path, 0) == "approve";
     // The agent that depends on the access must not answer for the person.
-    if let Err(response) = http::require_person(&ctx, request.headers(), "answering a connection request", &dirs::topics_home()) {
+    if let Err(response) = http::require_person(&app, &ctx, &parts, &bytes, "answering a connection request") {
         return response;
     }
     let Some(id) = decode_uri_component(&id_in(&path, 1)) else { return http::failed("connections", "URI malformed") };

@@ -123,7 +123,7 @@ pub(super) fn install(app: &Arc<App>) {
 }
 
 pub(super) fn router(app: &Arc<App>) -> Router<Ctx> {
-    Router::new().route("/api/reasoning/translate", post(translate)).layer(Extension(app.services.get::<Translation>()))
+    Router::new().route("/api/reasoning/translate", post(translate).fallback(super::unmatched)).layer(Extension(app.services.get::<Translation>()))
 }
 
 /// The helper holds a model in memory: it goes after five idle minutes.
