@@ -4,9 +4,7 @@ import { useT } from '../../hooks/useT';
 import { chatStopTarget, parentLabel, useConfirmSubagentStop, useConfirmTerminalStop } from '../../lib/subagentStopGuard';
 import { useTerminalSessions, useTopics } from '../../contexts/TopicsContext';
 import { boardIdForPath } from '../../lib/board';
-import { MODAL_OVERLAY, MODAL_PANEL } from '../../lib/modalStyles';
-import { useExitGhost } from '../../lib/exitGhost';
-import { useModalDialog } from '../../hooks/useModalDialog';
+import { Dialog } from '../Shared/Dialog';
 import type { TerminalAgentType } from '../../../../shared/terminal-session-types';
 import { STATUS_ICON } from '../../lib/statusVisual';
 import { FileCode, FolderTree, GitBranch, ChevronRight, ArrowUpRight, Archive, ArchiveRestore, TerminalSquare, Globe, FolderOpen, MoreHorizontal, Plus, X, CheckCheck, Pin, PinOff, LayoutGrid, Activity, BookOpen, Cpu, BarChart3, Workflow, Kanban, UserRound, BellOff, BellRing, type LucideIcon, Share2, Gauge } from 'lucide-react';
@@ -588,17 +586,7 @@ export function TopicTree({
   // `ShareControl` e' generico sul tipo di risorsa - perche' «con chi e'
   // condiviso» dev'essere una domanda sola con una risposta sola.
   const [progettoDaCondividere, setProgettoDaCondividere] = useState<{ id: string; nome: string } | null>(null);
-  /** The share panel CARD (not the backdrop): focus trap boundary for
-   *  `useModalDialog`. Hand-rolled, this dialog had none of the three things
-   *  the contract gives: Escape reached the global shortcut handler and sent
-   *  the stop signal to the focused session instead of closing the panel. */
-  const shareProjectPanelRef = useRef<HTMLDivElement>(null);
   const closeShareProject = useCallback(() => setProgettoDaCondividere(null), []);
-  useModalDialog({ open: !!progettoDaCondividere, onClose: closeShareProject, panelRef: shareProjectPanelRef });
-  // The veil and the card fade out as an inert copy on close (lib/exitGhost,
-  // MOTION-04), like every other dialog.
-  const shareProjectOverlayRef = useRef<HTMLDivElement>(null);
-  useExitGhost(shareProjectOverlayRef, !!progettoDaCondividere, 'modal');
   /** Menu della tessera fissata di un terminale o di un browser: quei tipi non
    *  hanno un menu di riga proprio, e senza questo una volta fissati non si
    *  potrebbero più togliere dai Fissati da nessuna parte. */
@@ -2699,38 +2687,11 @@ export function TopicTree({
           aprire, e un bottone «copia il link» che copia il nulla e' peggio di
           un bottone assente. */}
       {progettoDaCondividere && (
-        <div
-          ref={shareProjectOverlayRef}
-          data-testid="project-share-panel"
-          // `MODAL_OVERLAY` e non il numero a mano: il piano dei modali e'
-          // legato per TIPO a `Z_MODAL` (lib/modalStyles.ts), cosi' cambiare la
-          // costante fa smettere di compilare le stringhe che non la seguono.
-          // Un `z-[10000]` scritto qui divergerebbe in silenzio - ed e' quello
-          // che il cancello `overlay-z-plane` ha preso.
-          className={`${MODAL_OVERLAY} !items-start pt-24`}
-          onClick={closeShareProject}
-        >
-          {/* `MODAL_PANEL` and `role="dialog"`, not a hand-written card: the
-              marker class `native-occlude` is what freezes the Tauri native
-              browser pane under a modal (OVERLAY_SELECTOR in
-              lib/shell/browserOcclusion), and the role is what makes
-              `hasOpenModalSurface()` see this panel at all. */}
-          <div
-            ref={shareProjectPanelRef}
-            role="dialog"
-            aria-modal="true"
-            aria-label={progettoDaCondividere.nome}
-            className={`${MODAL_PANEL} w-90 p-3`}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <p className="mb-2 truncate text-compact font-medium text-app-text-heading">
-              {progettoDaCondividere.nome}
-            </p>
-            <Suspense fallback={null}>
-              <ShareControl resourceType="project" resourceId={progettoDaCondividere.id} />
-            </Suspense>
-          </div>
-        </div>
+        <Dialog width="ask" title={progettoDaCondividere.nome} onClose={closeShareProject} testId="project-share-panel">
+          <Suspense fallback={null}>
+            <ShareControl resourceType="project" resourceId={progettoDaCondividere.id} />
+          </Suspense>
+        </Dialog>
       )}
     </div>
     </QuestionPlacesContext.Provider>

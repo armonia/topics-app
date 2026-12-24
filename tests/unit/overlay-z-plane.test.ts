@@ -44,6 +44,7 @@
 import { describe, expect, it } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { Z_MODAL, Z_NOTICE } from "../../client/src/lib/popoverStyles";
 
 const RADICE = join(import.meta.dir, "..", "..");
 const SORGENTI = join(RADICE, "client", "src");
@@ -69,30 +70,12 @@ const CHROME_LEGITTIMO = new Map<string, string>([
 ]);
 
 /**
- * I difetti NOTI, e il motivo per cui non sono stati raddrizzati qui.
- *
- * Sono due modali veri (`role="dialog"`, `aria-modal`, `MODAL_PANEL`,
- * `MODAL_BACKDROP`) il cui contenitore è rimasto a `z-50` — cioè il caso che
- * l'intestazione di `modalStyles.ts` descrive come il bug da cui il modulo è
- * nato, sopravvissuto in due file su sei. Sotto ogni popover (9999).
- *
- * Non è un cablaggio da una riga, ed è per questo che è una BASELINE e non una
- * riparazione: `TopicSettingsModal` apre a sua volta un `ConfirmDialog` («ci
- * sono modifiche non salvate»). Oggi quel dialogo lo copre per un accidente
- * aritmetico (100 contro 50); portando il modale a `MODAL_LAYER` i due
- * finirebbero a PARI, e siccome il modale è un portal appeso a `<body>` dopo la
- * radice React, vincerebbe lui — la conferma sparirebbe dietro il modale che
- * l'ha chiesta. Raddrizzarli davvero vuol dire un piano per i modali annidati,
- * che è una decisione sulla scala, non una sostituzione di stringa.
- *
- * L'uguaglianza è STRETTA: un difetto nuovo fa fallire, e anche ripararne uno
- * di questi fa fallire finché non si accorcia la lista. È un cricchetto, non
- * un permesso.
+ * Known defects, a ratchet. Empty since the two dialogs that stayed at `z-50`
+ * moved to the shared shell: their popovers are hosted by the dialog's own
+ * layer (`lib/dialogLayer.ts`), and a dialog asked by another one is portalled
+ * after it, on the same plane.
  */
-const DIFETTI_NOTI = [
-  "client/src/components/Modals/NewTopicModal.tsx :: fixed inset-0 z-50 flex items-center justify-center",
-  "client/src/components/Modals/TopicSettingsModal.tsx :: fixed inset-0 z-50 flex items-center justify-center",
-];
+const DIFETTI_NOTI: string[] = [];
 
 function esplora(dir: string, acc: string[] = []): string[] {
   for (const voce of readdirSync(dir)) {
@@ -211,12 +194,22 @@ describe("il piano di una superficie a schermo intero si dichiara, non si indovi
     expect(scan(sano).colpevoli).toEqual([]);
   });
 
+  it("what is said over a dialog is above it, on a plane from the scale", () => {
+    // A failed save spoke from `z-[100]`, under the dialog it was about.
+    expect(Z_NOTICE).toBeGreaterThan(Z_MODAL);
+    for (const name of ["Toast", "Tooltip", "TooltipDelegate"]) {
+      const text = readFileSync(join(SORGENTI, "components", "Shared", `${name}.tsx`), "utf8");
+      const byHand = corseDiClassi(text).filter((run) => /(?:^| )fixed(?: |$)/.test(run) && Z_A_MANO.test(run));
+      expect(`${name}: ${/zIndex: Z_NOTICE/.test(text)} ${byHand.length}`).toBe(`${name}: true 0`);
+    }
+  });
+
   it("le superfici riparate prendono il piano dalla costante", () => {
     // L'altra metà del cancello: vietare il numero a mano non impedisce di
     // togliere lo z-index e basta, che rimetterebbe il dialogo sotto i popover
     // in un modo che il controllo sopra non vedrebbe.
     const RIPARATE = [
-      "client/src/components/Shared/ConfirmDialog.tsx",
+      "client/src/components/Shared/Dialog.tsx",
       "client/src/components/Board/EvidenceViewer.tsx",
       "client/src/components/Shared/ImageLightbox.tsx",
       "client/src/components/Auth/PairingGate.tsx",

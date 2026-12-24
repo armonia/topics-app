@@ -39,12 +39,12 @@ describe('shortcut registry', () => {
     expect(onDisk).toBe(renderRustModule());
   });
 
-  it('has no duplicate descriptions (each row is a stable React key)', () => {
+  it('has no duplicate labels (each row is a stable React key)', () => {
     const seen = new Set<string>();
     for (const g of SHORTCUT_GROUPS) {
       for (const s of g.shortcuts) {
-        expect(seen.has(s.description)).toBe(false);
-        seen.add(s.description);
+        expect(seen.has(s.labelKey)).toBe(false);
+        seen.add(s.labelKey);
       }
     }
   });
@@ -62,16 +62,16 @@ describe('shortcut registry', () => {
           for (const glyph of GLYPHS) expect(k.includes(glyph)).toBe(false);
         }
         // Same for the prose: an alias belongs in `alias`, not in the sentence.
-        for (const glyph of GLYPHS) expect(s.description.includes(glyph)).toBe(false);
+        for (const glyph of GLYPHS) expect(s.labelKey.includes(glyph)).toBe(false);
       }
     }
   });
 
-  it('every shortcut has keys and a description', () => {
+  it('every shortcut has keys and a label', () => {
     for (const g of SHORTCUT_GROUPS) {
       for (const s of g.shortcuts) {
         expect(s.keys.length).toBeGreaterThan(0);
-        expect(s.description.length).toBeGreaterThan(0);
+        expect(s.labelKey.length).toBeGreaterThan(0);
       }
     }
   });
@@ -128,7 +128,7 @@ describe('shortcut registry', () => {
   // emits 'j', the committed file still matches, and ⌘J dies with the focus in
   // a browser pane, exactly where you are after reading what an agent opened.
   it('the next-waiting chord is in «Chat» and forwarded past a focused browser pane', () => {
-    const chat = SHORTCUT_GROUPS.find(g => g.title === 'Chat');
+    const chat = SHORTCUT_GROUPS.find(g => g.titleKey === 'shortcuts.group.chat');
     const row = chat?.shortcuts.find(s => s.keys.join('+') === 'Mod+J');
     expect(row).toBeTruthy();
     expect(row?.native?.chars).toEqual(['j']);
