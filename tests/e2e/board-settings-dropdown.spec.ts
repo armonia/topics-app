@@ -260,8 +260,11 @@ test.describe("Impostazioni della board: un dropdown sul ⚙, due freni dentro",
     await openThisBoard(page);
     const last = panel(page).getByText("Alla consegna", { exact: true });
     await expect(last).not.toBeInViewport();
-    await panel(page).evaluate((el) => { el.scrollTop = el.scrollHeight; });
+    // The delivery section is now taller than this window, so its title and its
+    // last control are reached one after the other, never both at once.
+    await last.scrollIntoViewIfNeeded();
     await expect(last).toBeInViewport();
+    await panel(page).evaluate((el) => { el.scrollTop = el.scrollHeight; });
     await expect(page.getByTestId("board-deploy-command")).toBeInViewport();
   });
 

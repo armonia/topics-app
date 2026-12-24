@@ -21,6 +21,7 @@ import type { Pane } from '../../../types';
 import type { ClosedTerminalMeta } from '../types';
 import { createPaneId, getTerminalSessionFromPaneId } from './paneConfig';
 import { apiFetch } from '../../../lib/shell/net';
+import { closeDraft } from '../../../lib/newTabDraft';
 import { rememberedTerminal } from './terminalMemory';
 import { deleteTerminalSession } from '../../../lib/terminalRosterRetry';
 
@@ -121,6 +122,7 @@ export function addBrowserTombstone(contextId: string): void {
   const list = readBrowserTombstones().filter(t => t.contextId !== contextId);
   list.push({ contextId, ts: Date.now() });
   writeBrowserTombstones(list);
+  closeDraft(createPaneId('browser', contextId));
   notifyTombstoneChange('browser');
 }
 
@@ -204,7 +206,7 @@ export function importTombstones(kind: TombstoneKind, incoming: TombstoneEntry[]
   let changed = false;
   for (const e of fresh) {
     const prev = byId.get(e.id);
-    if (prev === undefined || e.ts > prev) { byId.set(e.id, e.ts); changed = true; }
+    if (prev === undefined || e.ts > prev) { byId.set(e.id, e.ts); changed = true; closeDraft(createPaneId('browser', e.id)); }
   }
   if (changed) writeBrowserTombstones([...byId].map(([contextId, ts]) => ({ contextId, ts })));
   return changed;

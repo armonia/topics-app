@@ -25,6 +25,8 @@
  * buttarlo).
  */
 
+import { firstSendsInFlight } from './firstSendsInFlight';
+
 /** La chiave con cui ChatPane conserva il testo non spedito di una pane. */
 export function draftTextKey(paneId: string): string {
   return `draft:${paneId}`;
@@ -47,6 +49,7 @@ export function forgetDraft(paneId: string): void {
 
 /** C'è qualcosa da perdere in questa bozza? */
 export function isDraftPaneEmpty(paneId: string): boolean {
+  if (firstSendsInFlight.has(paneId)) return false;
   const known = dirtyDrafts.get(paneId);
   if (known !== undefined) return !known;
   try {

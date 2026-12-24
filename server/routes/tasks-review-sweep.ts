@@ -29,6 +29,10 @@ export interface ReviewSweepDeps {
   maxConcurrent?: number;
   /** Where the measure count lives, so it outlives a restart. Required: a silent in-memory fallback would lose it. */
   remeasureStore: RemeasureStore;
+  /** Who resolves this card's conflicts; absent = the AI. */
+  conflictOwner?: (taskId: string) => "ai" | "person" | "ai_ask";
+  onConflictSentBack?: (taskId: string) => void;
+  onConflictForPerson?: (taskId: string, commit: string | null) => void;
   /** Does GitHub already hold a finished, fully green CI run for this card's delivered commit? Read fresh, never cached. */
   githubCiGreen?: (t: Task) => Promise<boolean>;
 }
@@ -200,15 +204,23 @@ export function createReviewSweep(deps: ReviewSweepDeps) {
   /** A green card waiting in review whose pull request conflicts with main goes back to its agent. */
   async function probeConflict(t: Task): Promise<boolean> {
     if (!deps.reviewPrMergeable || !t.deliveryBranch || (t.humanAsk ?? "").trim() || t.landIntent) return false;
+    // `conflict = person`: the card waits in review and says it is theirs.
+    const conflictOwner = deps.conflictOwner?.(t.id) ?? "ai";
     const now = Date.now();
     if (now - (conflictProbedAt.get(t.id) ?? 0) < REVIEW_REMEASURE_PAUSE_MS) return false;
     conflictProbedAt.set(t.id, now);
     const state = await deps.reviewPrMergeable(t.id, t.deliveryBranch).catch(() => null);
     if (state !== "CONFLICTING") return false;
+    if (conflictOwner === "person") {
+      deps.onConflictForPerson?.(t.id, t.deliveryCommit);
+      return false;
+    }
     console.warn(`[review-sweep] ${t.id.slice(0, 8)}: verde ma la PR è in conflitto con main, torna all'agente`);
-    return deps.bounceWithReason(t.projectId, t.id,
+    const sent = deps.bounceWithReason(t.projectId, t.id,
       `La pull request di \`${t.deliveryBranch}\` è in conflitto con main: così non può atterrare. ` +
       "Rifai la base del ramo (`git fetch origin main && git rebase origin/main`, mai un merge di main nel ramo), risolvi durante la rebase, `git rebase --continue` e rimetti in review.");
+    if (sent && conflictOwner === "ai_ask") deps.onConflictSentBack?.(t.id);
+    return sent;
   }
 
   /** A free slot is available for one more remeasure, within `maxConcurrent`. */

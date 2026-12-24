@@ -11,6 +11,11 @@ column show both rows, even when the server announces the new chat or terminal
 before it answers the request. A second Enter while the first is still
 leaving SHALL do nothing.
 
+What is written in the tab SHALL be readable by every window of the app, SHALL
+go when the tab is closed or becomes something else, and SHALL come back with a
+tab reopened. While the first message is on its way it SHALL NOT also be in the
+chat's field.
+
 A pasted picture SHALL be shown attached to the field and SHALL go with the
 first message.
 
@@ -28,3 +33,12 @@ first message.
 - **GIVEN** a picture pasted in the new-tab field
 - **WHEN** Enter is pressed
 - **THEN** the chat's first message SHALL carry it
+
+#### Scenario: the chat is not born
+- **GIVEN** a server that refuses the new chat, or a network that is down, and no chat drawn yet in the window
+- **WHEN** a text is sent from the new tab
+- **THEN** the text SHALL be in the chat's field, a notice SHALL say that the chat did not open, and the text SHALL still be there after a reload
+
+#### Scenario: the same inside a project
+- **WHEN** the chat is refused in a project window
+- **THEN** the new tab SHALL stay with its text and its pictures, with the same notice

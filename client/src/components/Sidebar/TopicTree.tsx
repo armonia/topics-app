@@ -10,7 +10,7 @@ import { useExitGhost } from '../../lib/exitGhost';
 import { useModalDialog } from '../../hooks/useModalDialog';
 import type { TerminalAgentType } from '../../../../shared/terminal-session-types';
 import { STATUS_ICON } from '../../lib/statusVisual';
-import { ChevronRight, ArrowUpRight, Archive, ArchiveRestore, TerminalSquare, Globe, FolderOpen, MoreHorizontal, Plus, X, CheckCheck, Pin, PinOff, LayoutGrid, Activity, BookOpen, Cpu, BarChart3, Workflow, Kanban, UserRound, BellOff, BellRing, type LucideIcon, Share2, Gauge } from 'lucide-react';
+import { FileCode, FolderTree, GitBranch, ChevronRight, ArrowUpRight, Archive, ArchiveRestore, TerminalSquare, Globe, FolderOpen, MoreHorizontal, Plus, X, CheckCheck, Pin, PinOff, LayoutGrid, Activity, BookOpen, Cpu, BarChart3, Workflow, Kanban, UserRound, BellOff, BellRing, type LucideIcon, Share2, Gauge } from 'lucide-react';
 import {
   usePendingActionStatus,
   useTerminalPendingStatus,
@@ -62,13 +62,17 @@ import { POPOVER_ITEM } from '@/lib/popoverStyles';
 import { loadSettings, saveSettings } from '@/lib/settings';
 import { ContextMenuPortal } from '@/components/Shared/ContextMenuPortal';
 import { RowMenuItem } from './RowMenuItem';
-import { tauriInvoke } from '@/lib/shell/tauri';
+import { ElsewhereGlyph } from './ElsewhereGlyph';
+import { isStrayProjectPane } from '@/lib/projectPanes';
+import { GO_TO_PANE_EVENT, showPaneInWindow } from '@/lib/windowTabs';
 import { isTauri } from '@/lib/shell';
 import { NotificationBadge } from '@/components/Shared/NotificationBadge';
 import { sidebarRowCard, NAV_ROW, NAV_TILE_LABEL, NAV_TILE_BADGE, NAV_TILE_SIDE, rowIndent, ROW_CHEVRON_SLOT_BARE, ROW_PX, ROW_GAP, ROW_H, ROW_INSET, COLUMN_GAP, ROW_ACTION_BOX, ROW_ACTION_GLYPH, ROW_GLYPH, ROW_GLYPH_SLOT, ROW_CARD, ROW_TRAIL, ROW_ACTIONS, ARCHIVED_ROW, SIDEBAR_SCROLL_BOTTOM_PROPERTY, SIDEBAR_SCROLL_TOP_PROPERTY, ON_FILL_TEXT, ON_FILL_TEXT_SOFT, SIDEBAR_HOVER, TAB_LABEL, TAB_LABEL_TYPE } from '@/lib/selectionStyles';
 import { startDragPreview } from '@/lib/dragPreview';
 import { useLongPress, openContextMenuAt } from '@/hooks/useLongPress';
-import { SessionActivity, ProjectElapsed } from '@/components/Shared/SessionActivity';
+import { TerminalStatusLine, ProjectElapsed } from '@/components/Shared/SessionActivity';
+import { WorkedMinutes } from '@/components/Board/WorkMeter';
+import { useSubjectWork } from '@/state/subjectWork';
 import { RelativeTime } from '@/components/Shared/RelativeTime';
 import { DropdownPortal } from '@/components/Shared/DropdownPortal';
 import { useMobile } from '@/hooks/useMobile';
@@ -170,6 +174,8 @@ function describeChildAttention(children: SidebarItem[] | undefined): string | u
 // per utility type at the call sites.
 const UTILITY_ROW_ICONS: Record<string, LucideIcon> = {
   Kanban, BarChart3, Activity, BookOpen, Cpu, Workflow, UserRound, LayoutGrid, Gauge,
+  // A project's own views, when one is in another window (WINDOW-06).
+  FileCode, FolderTree, GitBranch, Terminal: TerminalSquare,
 };
 
 /** La pane della Board generale. È anche la sua chiave di fissaggio: al
@@ -498,13 +504,6 @@ const EMPTY_ORDER: readonly string[] = [];
 
 // ── Main Component ─────────────────────────────────────────────────────────────
 
-/** The hub's section of the project menu: in its place when the hub is known as the menu opens, at the end (`late`) when it is heard after. */
-function HubSection({ present, late = false, projectPath, onClose }: { present: boolean; late?: boolean; projectPath: string; onClose: () => void }) {
-  const [knownAtOpening] = useState(present);
-  if (!present || knownAtOpening === late) return null;
-  return <Suspense fallback={null}><ProjectHubMenu projectPath={projectPath} onClose={onClose} /></Suspense>;
-}
-
 export function TopicTree({
   topics,
   workspaceProjects = [],
@@ -569,7 +568,12 @@ export function TopicTree({
   const tr = useT();
   const toast = useToast();
   const hubPresent = useHubEverRead();
-  const [projectContextMenu, setProjectContextMenu] = useState<{ x: number; y: number; projectPath: string; projectName: string; allArchived: boolean; unseenSubjects: string[]; pinned: boolean; muted: boolean; closeTab?: () => void; forgetClosed?: () => void } | null>(null);
+  const [projectContextMenu, setProjectContextMenu] = useState<{ x: number; y: number; projectPath: string; projectName: string; allArchived: boolean; unseenSubjects: string[]; pinned: boolean; muted: boolean; hubKnown: boolean; closeTab?: () => void; forgetClosed?: () => void } | null>(null);
+  // In its place when the hub was known as the menu opened (`hubKnown`), at the
+  // end of the menu when it is heard after: a row already drawn never moves.
+  const hubSection = projectContextMenu && hubPresent && (
+    <Suspense fallback={null}><ProjectHubMenu key={projectContextMenu.projectPath} projectPath={projectContextMenu.projectPath} onClose={() => setProjectContextMenu(null)} /></Suspense>
+  );
   // IL PROGETTO CHE SI STA CONDIVIDENDO. Da 20260816230500 un progetto e' una
   // risorsa condivisibile: condividerlo apre i suoi task senza scrivere una
   // riga per ciascuno. Il pannello e' lo STESSO di un task e di una chat -
@@ -678,11 +682,19 @@ export function TopicTree({
   const browserPaneTitles = usePaneStore(useShallow((s) => {
     const m: Record<string, string> = {};
     for (const p of Object.values(s.panes)) {
-      if (p.type === 'browser' && typeof p.title === 'string' && p.title.trim()) m[p.id] = p.title.trim();
+      if ((p.type === 'browser' || isStrayProjectPane(p)) && typeof p.title === 'string' && p.title.trim()) m[p.id] = p.title.trim();
     }
     return m;
   }));
   const paneTitleById = useMemo(() => new Map(Object.entries(browserPaneTitles)), [browserPaneTitles]);
+  // Only where there is no title yet: a navigation between titled pages does
+  // not repaint the tree.
+  const browserPaneUrls = usePaneStore(useShallow((s) => {
+    const m: Record<string, string> = {};
+    for (const p of Object.values(s.panes)) if (p.type === 'browser' && p.url && !p.title?.trim()) m[p.id] = p.url;
+    return m;
+  }));
+  const paneUrlById = useMemo(() => new Map(Object.entries(browserPaneUrls)), [browserPaneUrls]);
   // Durable origin for pinned browsers whose tab is CLOSED — resolved from the
   // origin store ∪ closedStack so the row nests back under its project WITH its
   // title instead of leaking to the top-level Fissati block. Recomputes when a
@@ -715,11 +727,12 @@ export function TopicTree({
     pinnedIds,
     detachedTopicIds,
     paneTitleById,
+    paneUrlById,
     browserOriginById,
     sessionLastActivityById,
     closedRecords,
     closedProjectChatIds: closedProjectChats,
-  }), [topics, workspaceProjects, worktreeRoots, terminalSessions, browserContexts, showArchived, openPanels, projectOpenPanes, litAttention, pinnedIds, detachedTopicIds, paneTitleById, browserOriginById, sessionLastActivityById, closedRecords, closedProjectChats, projectPanesRev]));
+  }), [topics, workspaceProjects, worktreeRoots, terminalSessions, browserContexts, showArchived, openPanels, projectOpenPanes, litAttention, pinnedIds, detachedTopicIds, paneTitleById, paneUrlById, browserOriginById, sessionLastActivityById, closedRecords, closedProjectChats, projectPanesRev]));
 
   // Union of every open pane id — top-level panes AND panes open inside any
   // project window. The sidebar used to check only the top-level `openPanels`,
@@ -1045,6 +1058,7 @@ export function TopicTree({
     const isOpen = openPanels.includes(item.id);
     const open = () => {
       if (reopenClosed(item)) return;
+      if (item.projectPath) { window.dispatchEvent(new CustomEvent(GO_TO_PANE_EVENT, { detail: { paneId: item.id } })); return; }
       window.dispatchEvent(new CustomEvent('topics:open-utility', { detail: { type: utilType } }));
     };
     return (
@@ -1055,7 +1069,7 @@ export function TopicTree({
         key={item.id}
         role="treeitem"
         aria-selected={isFocused}
-        data-testid={`sidebar-utility-${utilType}`}
+        data-testid={item.projectPath ? 'sidebar-project-view' : `sidebar-utility-${utilType}`}
         data-tab-state={isOpen ? 'open' : 'closed'}
         onContextMenu={(e) => {
           e.preventDefault();
@@ -1090,6 +1104,7 @@ export function TopicTree({
           </span>
           <span className={`${TAB_LABEL_TYPE} flex-1 text-left truncate`} data-row-name="utility">{item.name}</span>
         </button>
+        <ElsewhereGlyph paneId={item.id} />
         {/* Split schematic, like every other row: its pane id IS the row id. */}
         <RowSplitMap paneId={item.id} />
         {/* Suppressed while focused, the same rule the chat row uses. */}
@@ -1117,7 +1132,7 @@ export function TopicTree({
     (topicId: string, detachedWindowLabel: string | undefined, e?: React.MouseEvent) => {
       // Only the desktop shell can bring another OS window forward. A web
       // client (a phone over Tailscale, a browser tab) has no window to focus:
-      // gating it sent every chat open on the Mac to the "not reachable" toast,
+      // gating it sent every chat open on the Mac to a window it cannot raise,
       // so the row never opened anything there. Off the shell, open it here.
       if (detachedWindowLabel && isTauri) {
         // A chat held by another window never mounts a pane in this one, so
@@ -1125,25 +1140,14 @@ export function TopicTree({
         // click that brings that window forward is the look, here. Any other
         // row click focuses the chat's pane and the seen event clears it.
         sendAttentionSeen([topicSubject(topicId)]);
-        // The focus fails when the window closed before the next presence
-        // snapshot, or lives on another machine on the same server. Opening the
-        // chat here anyway read as "the row sends me to a tab of this window",
-        // so the row says why and leaves opening here to an explicit click.
-        const notReachable = () =>
-          toast.info(tr('topic.elsewhereUnreachable'), 6000, {
-            label: tr('topic.openHere'),
-            onClick: () => onTopicClick(topicId),
-          });
-        void tauriInvoke<boolean>('window_focus_label', { label: detachedWindowLabel })
-          .then((focused) => {
-            if (!focused) notReachable();
-          })
-          .catch(notReachable);
+        // The focus fails when the window closed before the next presence snapshot,
+        // or is on another machine of the same server: the chat opens here.
+        void showPaneInWindow(detachedWindowLabel, topicId).then((shown) => { if (!shown) onTopicClick(topicId); });
         return;
       }
       onTopicClick(topicId, e);
     },
-    [onTopicClick, toast, tr],
+    [onTopicClick],
   );
 
   /** A terminal row's click opens (focuses) it and sends the seen of its
@@ -1447,6 +1451,7 @@ export function TopicTree({
       if (child.type === 'chat') return renderChatItem(child, d, { chip: !inSection, inProject: true });
       if (child.type === 'terminal') return renderTerminalItem(child, d, true);
       if (child.type === 'browser') return renderBrowserItem(child, d, true);
+      if (child.type === 'utility') return renderUtilityItem(child);
       return null;
     };
     const baseGroupId = `project:${pp}:base`;
@@ -1568,7 +1573,7 @@ export function TopicTree({
             const unseenSubjects = unseenChatSubjects(allChats.map(t => t.id));
             const muted = (loadSettings().mutedProjects ?? []).includes(pp);
             setProjectContextMenu({
-              x: e.clientX, y: e.clientY, projectPath: pp, projectName: item.name, allArchived, unseenSubjects, pinned: !!item.pinned, muted,
+              x: e.clientX, y: e.clientY, projectPath: pp, projectName: item.name, allArchived, unseenSubjects, pinned: !!item.pinned, muted, hubKnown: hubPresent,
               // The row's own tab commands: with no circle on a closed row, the
               // menu is where it is archived (10/12).
               closeTab: isProjectOpen && onCloseTab ? () => onCloseTab(projectPaneId) : undefined,
@@ -1739,6 +1744,7 @@ export function TopicTree({
                 <Pin size={12} />
               </span>
             )}
+            <ElsewhereGlyph paneId={projectPaneId} />
             {/* Last-update timestamp — the SAME trailing "agg. X fa" the chat,
                 terminal and browser rows all show (relativeTime of the row's real
                 last activity). `item.lastActivity` is the project's aggregate
@@ -2071,7 +2077,7 @@ export function TopicTree({
           const muted = (loadSettings().mutedProjects ?? []).includes(pp);
           setProjectContextMenu({
             x: e.clientX, y: e.clientY, projectPath: pp, projectName: item.name,
-            allArchived: item.archived, unseenSubjects, pinned: true, muted,
+            allArchived: item.archived, unseenSubjects, pinned: true, muted, hubKnown: hubPresent,
           });
           return;
         }
@@ -2615,12 +2621,12 @@ export function TopicTree({
               <span>{projectContextMenu.allArchived ? tr('sidebar.restoreProject') : tr('sidebar.archiveProject')}</span>
             </button>
           )}
-          <HubSection key={`hub:${projectContextMenu.projectPath}`} present={hubPresent} projectPath={projectContextMenu.projectPath} onClose={() => setProjectContextMenu(null)} />
+          {projectContextMenu.hubKnown && hubSection}
           <ProjectQuotaMenu key={projectContextMenu.projectPath} projectPath={projectContextMenu.projectPath} />
           <div className="border-t border-app-border px-3 py-1.5"><SessionDefaultsSection projectId={boardIdForPath(projectContextMenu.projectPath)} /></div>
           {/* Last, always: what is read after the menu opens is added at the end. */}
           <ProjectFamilyMenu key={`family:${projectContextMenu.projectPath}`} projectPath={projectContextMenu.projectPath} onDone={() => setProjectContextMenu(null)}>
-            <HubSection key={`hub-late:${projectContextMenu.projectPath}`} late present={hubPresent} projectPath={projectContextMenu.projectPath} onClose={() => setProjectContextMenu(null)} />
+            {!projectContextMenu.hubKnown && hubSection}
           </ProjectFamilyMenu>
         </ContextMenuPortal>
       )}
@@ -2726,6 +2732,7 @@ function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount 
   // the terminal has been SEEN in any window (ATTN-06), not when the row is
   // selected: the same rule as the chat row.
   const attentionTier = useTerminalAttentionFill(s.id);
+  const work = useSubjectWork(s.id);
   const onFill = attentionTier !== null;
 
   return (
@@ -2784,7 +2791,7 @@ function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount 
             porterebbe via. */}
         <span className="flex-1 min-w-0 flex flex-col justify-center gap-0.75">
           <span data-row-name="terminal" className={`truncate-tight ${onFill ? 'font-semibold' : ''}`}>{s.name}</span>
-          <SessionActivity subjectId={s.id} onFill={onFill} />
+          <TerminalStatusLine subjectId={s.id} onFill={onFill} />
         </span>
         {projectName && (
           <span className={`text-mini truncate max-w-20 ${onFill ? ON_FILL_TEXT_SOFT : 'text-app-text-tertiary'}`} title={s.cwd}>
@@ -2815,11 +2822,11 @@ function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount 
         {/* Relative last-activity — same trailing timestamp BrowserSidebarItem
             shows, so it's visible AT A GLANCE why this row sorts above/below
             another (real last touch, not frozen createdAt). */}
-        <RelativeTime
+        {work ? <WorkedMinutes work={work} onFill={onFill} /> : <RelativeTime
           at={lastActivity}
           suffix={tr('activity.updatedAgo', { label: '{label}' })}
           className={`flex-shrink-0 text-mini tabular-nums ${onFill ? ON_FILL_TEXT_SOFT : 'text-app-text-tertiary'}`}
-        />
+        />}
         {/* Pinned ("Fissato") trailing glyph — mirrors the chat row's rail. */}
         {pinned && (
           <span
@@ -2830,6 +2837,7 @@ function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount 
             <Pin size={12} />
           </span>
         )}
+        <ElsewhereGlyph paneId={`terminal:${s.id}`} />
         <NotificationBadge count={notificationCount} variant={onFill ? 'onFill' : 'default'} />
       </div>
 
@@ -3235,6 +3243,7 @@ function BrowserSidebarItem({ bc, itemName, isNewTab, depth, isFocused, isOpen, 
           suffix={tr('activity.updatedAgo', { label: '{label}' })}
           className="flex-shrink-0 text-mini text-app-text-tertiary tabular-nums"
         />
+        <ElsewhereGlyph paneId={`browser:${bc.id}`} />
         {/* Pin glyph — same "Fissato" indicator as chat / terminal / project
             rows, nella stessa colonna perché ora sta nello stesso binario. */}
         {pinned && (

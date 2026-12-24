@@ -10,10 +10,11 @@ import { goToApp } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { newEmptyChat } from "./helpers/new-chat";
 import { hermetic } from "./fixtures/hermetic";
+import { videoIfAllowed } from "./helpers/recording";
 
 hermetic(test);
 
-test.use({ video: "on" });
+test.use({ video: videoIfAllowed("on") });
 
 test.describe.serial("Draft survives a restart", () => {
   let topicId = "";

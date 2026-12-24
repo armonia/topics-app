@@ -11,6 +11,8 @@ import { resolvePaneSpace, isLiveSpaceId } from '../../state/pane/reducers/space
 import { DEFAULT_SPACE_ID, type SpaceMeta, type Pane } from '../../state/pane/types';
 import { spaceWindowsNow } from '../../state/windowPresence';
 import { spaceWindowId } from '../../lib/windowRole';
+import { isWindowSpace } from '../../lib/windowTabs';
+import { canLeaveStore } from '../../lib/projectPanes';
 import { clearPanelGridStorage } from './usePanelGridPersistence';
 import { generateUUID } from '../../utils/uuid';
 
@@ -18,10 +20,10 @@ import { generateUUID } from '../../utils/uuid';
 export const DEFAULT_SPACE_LABEL = 'Principale';
 
 /** Live (non-deleted) spaces, ordered — the switcher's chip list after the
- *  default chip. */
+ *  default chip. The group of a torn-off window is not one of the user's. */
 export function liveSpacesOrdered(spaces: Record<string, SpaceMeta>): SpaceMeta[] {
   return Object.values(spaces)
-    .filter((s) => !s.deleted)
+    .filter((s) => !s.deleted && !isWindowSpace(s.id))
     .sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
 }
 
@@ -79,7 +81,7 @@ export function groupChromeActive(
   tabsBySpace: ReadonlyMap<string, number>,
   elsewhere?: ReadonlyMap<string, unknown> | ReadonlySet<string>,
 ): boolean {
-  if (pinnedSpaceId) return true;
+  if (pinnedSpaceId && !isWindowSpace(pinnedSpaceId)) return true;
   return liveSpacesOrdered(spaces).some(
     (s) => (tabsBySpace.get(s.id) ?? 0) > 0 || !!elsewhere?.has(s.id),
   );
@@ -105,6 +107,20 @@ export function firstOtherLiveSpace(
     elsewhere ? ('has' in elsewhere ? elsewhere.has(id) : false) : false;
   const ordered = [DEFAULT_SPACE_ID, ...liveSpacesOrdered(spaces).map((s) => s.id)];
   return ordered.find((id) => id !== exclude && !taken(id)) ?? null;
+}
+
+/** Is this pane a tab of a live torn-off window? */
+export function isTornOff(paneId: string): boolean {
+  const s = usePaneStore.getState();
+  const space = s.panes[paneId]?.spaceId;
+  return isWindowSpace(space) && isLiveSpaceId(space!, s.spaces);
+}
+
+/** This tab is back in its project: it stops being a tab of any window, on
+ *  every client. Refused for a tab that would take its process along. */
+export function releaseStray(paneId: string): void {
+  const s = usePaneStore.getState();
+  if (canLeaveStore(s.panes[paneId])) s.dispatch({ type: 'RECLAIM_PANE', payload: { id: paneId } });
 }
 
 /** Mint a fresh space id (`space:` prefix per the coherence ruling). */

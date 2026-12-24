@@ -113,6 +113,9 @@ mod shortcuts_menu;
 mod sidecar_boot;
 mod updater_background;
 mod window_chrome;
+mod window_handoff;
+mod window_spaces;
+mod window_tear_off;
 mod traffic_light_geometry;
 mod os_integration;
 mod perf_metrics;
@@ -608,6 +611,11 @@ pub fn run() {
             window_chrome::window_detach,
             window_chrome::window_detach_space,
             window_chrome::window_focus_label,
+            window_spaces::window_show_pane,
+            window_spaces::window_spaces_saved,
+            window_spaces::window_space_forget,
+            window_tear_off::window_drag_track,
+            window_tear_off::window_drag_ended,
             window_chrome::window_close_label,
             window_chrome::window_reattach,
             window_chrome::app_reload_all,

@@ -13,9 +13,8 @@ import type { TerminalOps } from '../hooks/appHookTypes';
 import type { useToast } from '../components/Shared/Toast';
 import type { useT } from '../hooks/useT';
 import type { ClosedTabRecord } from '../state/pane/adapters';
+import type { PastedImage } from './newTabDraft';
 import type { TerminalAgentType } from '../../../shared/terminal-session-types';
-
-export interface PastedImage { dataUrl: string; mimeType: string }
 
 export type NewTabTarget =
   /** `text` is sent; `draft` only waits in the composer (a slash command). */

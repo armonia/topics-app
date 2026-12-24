@@ -116,7 +116,7 @@ test.describe.serial("a browser tab behind the phone's list", () => {
       await expect(page.getByTestId("bundle-stale-toast")).toHaveCount(0);
 
       // Closing the list: the browser tab is in front again, and so is its page.
-      await list.getByText("Browser", { exact: true }).first().tap();
+      await list.getByText("example.com", { exact: true }).first().tap();
       await expect(page.locator("[data-drawer]")).toHaveAttribute("data-drawer", "closed");
       const slot = page.locator("[data-browser-pane]").first();
       await expect(slot).toBeVisible({ timeout: 10_000 });

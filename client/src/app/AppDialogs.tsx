@@ -6,6 +6,7 @@ import type { useChat } from '../hooks/useChat';
 import type { useWebSocket } from '../hooks/useWebSocket';
 import { createPaneId } from '../state/pane/adapters';
 import { popOutTopic } from '../lib/popOutTopic';
+import { requestTearOff } from '../lib/windowTabs';
 import { FileSearch, KeyboardShortcuts, NewTopicModal, TopicContextMenu } from './lazyHosts';
 import { requestSplit } from '../lib/splitCommands';
 
@@ -82,6 +83,7 @@ export function AppDialogs({
           unpinAlsoArchives={unpinAlsoArchives(contextMenu.topic.id)}
           onTogglePin={() => handleTogglePin(contextMenu.topic.id)}
           onPopOut={() => {
+            if (requestTearOff([contextMenu.topic.id])) return;
             // Same contract as the pane-menu pop-out: drop the source pane only
             // when a window actually opened (popOutTopic returns false when it
             // just focused an existing window or the popup was blocked).

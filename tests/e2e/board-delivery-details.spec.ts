@@ -18,9 +18,10 @@ import { openAddMenuItem } from './helpers/add-menu';
 import { projectRow } from './helpers/project-row';
 import { testServerEnv } from './helpers/test-server';
 import { projectIdForPath } from '../../shared/board';
+import { videoIfAllowed } from "./helpers/recording";
 
 hermetic(test);
-test.use({ video: 'on', viewport: { width: 1440, height: 900 } });
+test.use({ video: videoIfAllowed("on"), viewport: { width: 1440, height: 900 } });
 
 // Unique in the parent folder: the board shows the last one.
 const projectRoot = canonicalTmpDir('e2e-delivery-details');

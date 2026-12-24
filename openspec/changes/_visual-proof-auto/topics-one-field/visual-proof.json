@@ -20,6 +20,16 @@
     "reference": "review-1440.jpg"
   },
   {
+    "component": "client/src/components/Browser/BrowserPanel.tsx",
+    "widths": {
+      "375": "waiting-375.jpg",
+      "768": "waiting-768.jpg",
+      "1440": "waiting-1440.jpg",
+      "3440": "waiting-3440.jpg"
+    },
+    "reference": "waiting-1440.jpg"
+  },
+  {
     "component": "client/src/components/Browser/ForgetSiteDialog.tsx",
     "widths": {
       "375": "review-375.jpg",
@@ -28,6 +38,36 @@
       "3440": "review-3440.jpg"
     },
     "reference": "review-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Browser/NewTab.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "review-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Browser/NewTabAgentMenu.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "review-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Browser/NewTabFrame.tsx",
+    "widths": {
+      "375": "waiting-375.jpg",
+      "768": "waiting-768.jpg",
+      "1440": "waiting-1440.jpg",
+      "3440": "waiting-3440.jpg"
+    },
+    "reference": "waiting-1440.jpg"
   },
   {
     "component": "client/src/components/Browser/NewTabPage.tsx",
@@ -58,6 +98,16 @@
       "3440": "review-3440.jpg"
     },
     "reference": "review-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Browser/NewTabWaiting.tsx",
+    "widths": {
+      "375": "waiting-375.jpg",
+      "768": "waiting-768.jpg",
+      "1440": "waiting-1440.jpg",
+      "3440": "waiting-3440.jpg"
+    },
+    "reference": "waiting-1440.jpg"
   },
   {
     "component": "client/src/components/Browser/RemoteBrowserPanel.tsx",
@@ -130,6 +180,16 @@
     "reference": "review-1440.jpg"
   },
   {
+    "component": "client/src/components/Sidebar/RowMenuItem.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "review-1440.jpg"
+  },
+  {
     "component": "client/src/components/Sidebar/TopicTree.tsx",
     "widths": {
       "375": "review-375.jpg",
@@ -151,36 +211,6 @@
   },
   {
     "component": "client/src/contexts/TopicsContext.tsx",
-    "widths": {
-      "375": "review-375.jpg",
-      "768": "review-768.jpg",
-      "1440": "review-1440.jpg",
-      "3440": "review-3440.jpg"
-    },
-    "reference": "review-1440.jpg"
-  },
-  {
-    "component": "client/src/components/Browser/NewTabAgentMenu.tsx",
-    "widths": {
-      "375": "review-375.jpg",
-      "768": "review-768.jpg",
-      "1440": "review-1440.jpg",
-      "3440": "review-3440.jpg"
-    },
-    "reference": "review-1440.jpg"
-  },
-  {
-    "component": "client/src/components/Sidebar/RowMenuItem.tsx",
-    "widths": {
-      "375": "review-375.jpg",
-      "768": "review-768.jpg",
-      "1440": "review-1440.jpg",
-      "3440": "review-3440.jpg"
-    },
-    "reference": "review-1440.jpg"
-  },
-  {
-    "component": "client/src/components/Browser/NewTab.tsx",
     "widths": {
       "375": "review-375.jpg",
       "768": "review-768.jpg",

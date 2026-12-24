@@ -7,6 +7,7 @@
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { startTarget, type Target } from "./target";
+import { openShell } from "./runner";
 
 let target: Target;
 beforeAll(async () => { target = await startTarget(); }, 120_000);
@@ -204,11 +205,7 @@ describe.skipIf(!lanNeeded)("revocation while a socket is open", () => {
     {
       name: "owner, terminal socket",
       make: asOwner,
-      path: async () => {
-        const res = await fetch(`${target.base}/api/terminal/sessions`, { method: "POST", headers: json, body: JSON.stringify({ cwd: target.home, cols: 80, rows: 24 }) });
-        const body = (await res.json()) as { id?: string; session?: { id: string } };
-        return `/ws/terminal/${body.id ?? body.session!.id}`;
-      },
+      path: async () => `/ws/terminal/${await openShell(target)}`,
     },
   ];
   for (const c of sockets) {

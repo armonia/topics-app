@@ -20,7 +20,11 @@ agent-interaction and rendering requirements.
 
 When a new tab appears, its field SHALL be in the first painted frame and SHALL
 hold the keyboard focus in that frame: no character typed right after opening
-the tab is lost. The tab's sheet SHALL NOT open by itself. Coming back to the
+the tab is lost. This SHALL hold before the page's own code has arrived too: the
+field that waits is a real one, in the same place and with the same words, and
+the page SHALL take over its text, caret, selection and pasted pictures without
+moving it and without cutting a word being composed. An Enter pressed meanwhile
+SHALL start what was written, once. The tab's sheet SHALL NOT open by itself. Coming back to the
 tab, or a native view letting go of the keyboard, SHALL give the caret back to
 the field, never taking it from another field in use. The field SHALL grow with
 its text up to half of the pane, then scroll.
@@ -48,7 +52,7 @@ drawn: a row still to come has its place kept, or waits for the next time the
 page is shown.
 
 The page SHALL be laid out on the width of its pane, not of the window. It
-SHALL travel in its own chunk, fetched while the app is idle.
+SHALL travel in its own chunk, fetched once the app has drawn its first frame.
 
 Escape SHALL NOT lose a text: undo SHALL bring back the one it took away, in the
 same tab or in the next one. The key that confirms a composition of an input
@@ -58,6 +62,11 @@ method SHALL start nothing, and the system SHALL NOT correct the field.
 - **GIVEN** a browser pane with no url
 - **WHEN** its new-tab page appears
 - **THEN** `document.activeElement` SHALL be the new-tab field, and no tab sheet SHALL be open
+
+#### Scenario: written before the code is here
+- **GIVEN** the app just started, with the code of the new tab still on its way
+- **WHEN** a tab is opened, two lines are written in it and Enter is pressed twice
+- **THEN** one chat SHALL start, with both lines whole
 
 #### Scenario: an empty tab is a «+»
 - **GIVEN** a tab just opened that went nowhere

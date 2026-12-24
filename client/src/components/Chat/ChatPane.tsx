@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback, useMemo, memo, Suspense } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, memo, Suspense } from 'react';
 import { useLocale, useT } from '../../hooks/useT';
 import { SwapFreezeLabel } from '../Shared/SwapFreezeLabel';
 import { useSwapFreeze } from '../../state/swapFreeze';
@@ -214,7 +214,7 @@ function ChatPaneComponent({
   // `mode: 'append'` adds the text at the end of the draft instead of replacing
   // it: «Send to agent» under a command run (CHAT-RUN-04), which names the chat
   // by its `sessionKey`, the one id a message knows. Nothing is sent.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const onSeed = (e: Event) => {
       const detail = (e as CustomEvent).detail as { topicId?: string; sessionKey?: string; text?: string; mode?: 'replace' | 'append' } | undefined;
       if (!detail?.text || (detail.topicId !== topic.id && detail.sessionKey !== topic.sessionKey)) return;
@@ -224,6 +224,9 @@ function ChatPaneComponent({
       requestAnimationFrame(() => textareaRef.current?.focus());
     };
     window.addEventListener('topics:seed-composer', onSeed);
+    // Seeded between the render that read the draft and this listener.
+    const late = readDraft(`draft:${topic.id}`);
+    if (late) setMessage((prev) => prev || late);
     return () => window.removeEventListener('topics:seed-composer', onSeed);
   }, [topic.id, topic.sessionKey]);
 

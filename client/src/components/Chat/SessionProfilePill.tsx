@@ -31,7 +31,6 @@ import { isChunkLoadError } from '../../lib/chunkReloadGuard';
 import { EFFORT_TIERS, providerEffortTier, resolveEffectiveProvider } from '../../lib/effortTiers';
 import { effortBadgeLabel } from '../../lib/effortBadgeLabel';
 import type { FastModeUi } from '../../lib/fastMode';
-import { POPOVER_OPAQUE } from '../../lib/popoverStyles';
 import { chatRouteTarget, chatTopicsRoute } from '../../lib/topicsRoutingGate';
 import { effectiveTopicsRouting } from '../../../../shared/task-coding-models';
 import { SUBAGENT_MODELS } from '../../../../shared/subagent-models';
@@ -467,7 +466,6 @@ export function SessionProfilePill({
         initialLevel={initialLevel}
         testId="session-profile-panel"
         ariaLabel={tr('chat.profile.title')}
-        className={POPOVER_OPAQUE}
         maxPanelPx={PANEL_MAX_PX}
         scope="chat"
         variant="compact"
