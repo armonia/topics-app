@@ -1,6 +1,7 @@
 //! Terminals of the Topics server (slice S5 of the Rust port).
 //!
-//! What is here answers from what is written down (the database, the settings
+//! `live` is the whole of it in the server without Bun. The other modules are the
+//! older read-only slice of the front, which answers from what is written down (the database, the settings
 //! files, the PTY bridge) exactly as Bun does, and writes nothing. The roster of
 //! live terminals is memory of the Bun process, read by modules that have not
 //! been ported, so every route that needs it stays there.
@@ -8,10 +9,12 @@
 //! Every function answers `None` when it cannot be sure to say what Bun would
 //! say: the server then forwards the request, and Bun answers it.
 
+pub mod api;
 pub mod buffer;
 pub mod dormant;
 pub mod environment;
 mod inherited_mcp;
+pub mod live;
 mod slash_commands;
 pub mod slice;
 
