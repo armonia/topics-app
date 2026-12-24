@@ -6,7 +6,7 @@
  * @covers HOME-FILE-04
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
+import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, truncateSync, utimesSync, writeFileSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { performHomeOp } from "./home-files-disk";
@@ -25,7 +25,7 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(home, { recursive: true, force: true }));
 
-const read = (path: string) => performHomeOp("text", [home, path, true]) as { ok: boolean; code?: string; value?: { content: string; version: string } };
+const read = (path: string) => performHomeOp("text", [home, path, true]) as { ok: boolean; code?: string; value?: { content: string; version: string; aside?: { id: string; at: number } } };
 const versionNow = (path: string): string => read(path).value!.version;
 
 /** Which text it is, so that a failure does not print a megabyte. */
@@ -96,38 +96,130 @@ describe("HOME-FILE-04: a file written in place, because it has two names", () =
     expect([which(read(letter).value?.content), existsSync(keptFor())]).toEqual(["new", false]);
   });
 
-  test("killed in the middle: whoever opens it, from either name, gets a whole text", () => {
-    const script = join(home, "killed.ts");
-    writeFileSync(script, `import { writeSync } from "node:fs";
-import { writeHomeText } from ${JSON.stringify(join(import.meta.dir, "home-files-save.ts"))};
-const [path, version] = process.argv.slice(2);
-writeHomeText(${JSON.stringify(home)}, path, path, "NEW LINE, LONGER THAN THE ONE BEFORE\\n".repeat(20_000), version, (fd, bytes, offset, length, position) => {
-  writeSync(fd, bytes, offset, 50_000, position);
-  process.kill(process.pid, "SIGKILL");
-  for (;;);
-});`);
-    Bun.spawnSync([process.execPath, script, letter, versionNow(letter)], { env: { ...process.env, NODE_ENV: "test" } });
-    expect(which(readFileSync(letter, "utf8"))).toStartWith("a mix");
-    expect(read(twin).code).toBe("unfinished_save");
-    expect(performHomeOp("finish", [home, twin]).ok).toBe(true);
-    expect([which(read(letter).value?.content), existsSync(keptFor())]).toEqual(["new", false]);
-  });
-
   test("killed before the file was touched: it is as it was, and what was kept goes", () => {
     mkdirSync(keptFor(), { recursive: true });
     writeFileSync(join(keptFor(), "after"), NEW.slice(0, 1_000));
     expect(performHomeOp("finish", [home, letter]).ok).toBe(true);
     expect([which(read(letter).value?.content), existsSync(keptFor())]).toEqual(["old", false]);
   });
+});
 
-  test("another program wrote the file after the failure: theirs stays, and the two texts are not lost", () => {
-    expect(() => writeHomeText(home, letter, letter, NEW, versionNow(letter), full(9))).toThrow("unfinished_save");
+describe.skipIf(process.platform === "win32")("HOME-FILE-04: found again after the process died", () => {
+  const SHORT = "short new text\n".repeat(5_000);
+  const folder = (): string => join(home, ".topics", "unfinished-saves");
+  beforeEach(() => linkSync(letter, join(home, "twin.txt")));
+
+  /** A save in a process that is killed before it writes, after a piece, or after the whole text but before the file is cut to length. */
+  function killed(when: "before" | "during" | "after", text = NEW): void {
+    const script = join(home, "killed.ts");
+    writeFileSync(join(home, "typed.txt"), text);
+    writeFileSync(script, `import { readFileSync, writeSync } from "node:fs";
+import { writeHomeText } from ${JSON.stringify(join(import.meta.dir, "home-files-save.ts"))};
+const [path, version, when] = process.argv.slice(2);
+writeHomeText(${JSON.stringify(home)}, path, path, readFileSync(${JSON.stringify(join(home, "typed.txt"))}, "utf8"), version, (fd, bytes, offset, length, position) => {
+  if (when !== "before") writeSync(fd, bytes, offset, when === "during" ? 50_000 : length, position);
+  process.kill(process.pid, "SIGKILL");
+  for (;;);
+});`);
+    const child = Bun.spawnSync([process.execPath, script, letter, versionNow(letter), when], { env: { ...process.env, NODE_ENV: "test" } });
+    expect(child.signalCode).toBe("SIGKILL");
+  }
+  /** Opening the file, as the route does it. */
+  function open(path = letter) {
+    if (read(path).code === "unfinished_save") expect(performHomeOp("finish", [home, path]).ok).toBe(true);
+    return read(path).value!;
+  }
+  const textsAside = (id: string) => (performHomeOp("aside", [home, letter, id, true]) as { value?: { before: string; after: string } }).value;
+  /** The file is as it was found, and both texts can be seen. */
+  function expectLeftAlone(found: string, typed = NEW): void {
+    const opened = open();
+    expect(opened.content === found).toBe(true);
+    expect(readFileSync(letter, "utf8") === found).toBe(true);
+    expect(opened.aside).toBeDefined();
+    const kept = textsAside(opened.aside!.id);
+    expect([which(kept?.before), kept?.after === typed]).toEqual(["old", true]);
+  }
+
+  test("killed before the write: the old text is there, and what was being saved can be seen", () => {
+    killed("before");
+    expectLeftAlone(OLD);
+  });
+
+  test("killed during the write: certainly ours, the save is finished, from either name", () => {
+    killed("during");
+    expect(which(readFileSync(letter, "utf8"))).toStartWith("a mix");
+    const opened = open(join(home, "twin.txt"));
+    expect([which(opened.content), opened.aside, readdirSync(folder())]).toEqual(["new", undefined, []]);
+  });
+
+  test("killed after the write, before the cut: the tail of the old text goes", () => {
+    killed("after", SHORT);
+    expect(readFileSync(letter, "utf8").length).toBe(OLD.length);
+    const opened = open();
+    expect([opened.content === SHORT, opened.aside, readdirSync(folder())]).toEqual([true, undefined, []]);
+  });
+
+  test("killed after the cut: the save was whole, nothing is said", () => {
+    killed("after", SHORT);
+    truncateSync(letter, SHORT.length);
+    const opened = open();
+    expect([opened.content === SHORT, opened.aside, readdirSync(folder())]).toEqual([true, undefined, []]);
+  });
+
+  const others: [string, () => string][] = [
+    ["emptied", () => ""],
+    ["cut short", () => readFileSync(letter, "utf8").slice(0, 60_000)],
+    ["made longer", () => `${readFileSync(letter, "utf8")}a line of theirs\n`],
+    ["written again", () => "written by hand\n"],
+    ["put back as it was, but for a letter", () => `O${OLD.slice(1)}`],
+  ];
+  for (const [how, theirs] of others) {
+    test(`${how} by another program meanwhile: theirs stays`, () => {
+      killed("during");
+      const found = theirs();
+      writeFileSync(letter, found);
+      expectLeftAlone(found);
+    });
+  }
+
+  test("a file that looks half saved but was written later is not touched", () => {
+    killed("during");
+    const found = readFileSync(letter, "utf8");
+    utimesSync(letter, new Date(), new Date(Date.now() + 60_000));
+    expectLeftAlone(found);
+  });
+
+  test("replaced by another file with the same name: found by its path", () => {
+    killed("during");
+    rmSync(letter);
+    writeFileSync(letter, "a new file\n");
+    expectLeftAlone("a new file\n");
+  });
+
+  test("a file nobody may write any more still opens", () => {
+    killed("during");
     writeFileSync(letter, "written by hand\n");
-    expect(performHomeOp("finish", [home, letter]).ok).toBe(true);
-    expect(read(letter).value?.content).toBe("written by hand\n");
-    const folder = join(home, ".topics", "unfinished-saves");
-    const [kept] = readdirSync(folder);
-    expect([which(readFileSync(join(folder, kept!, "before"), "utf8")), which(readFileSync(join(folder, kept!, "after"), "utf8"))]).toEqual(["old", "new"]);
+    chmodSync(letter, 0o444);
+    expectLeftAlone("written by hand\n");
+  });
+
+  test("thrown away only when asked, and only by its own number; saving that text settles it", () => {
+    killed("before");
+    const { aside } = open();
+    for (const id of ["../..", "", "00000000"]) expect(performHomeOp("dropAside", [home, letter, id]).ok).toBe(false);
+    expect(open().aside).toEqual(aside!);
+    expect(performHomeOp("dropAside", [home, letter, aside!.id]).ok).toBe(true);
+    expect([open().aside, readdirSync(folder())]).toEqual([undefined, []]);
+    killed("before");
+    expect(performHomeOp("write", [home, letter, NEW, open().version]).ok).toBe(true);
+    expect([which(open().content), open().aside]).toEqual(["new", undefined]);
+  });
+
+  test("a text with a key in it waits for a gesture, as the file does", () => {
+    killed("before", `password = "${["kR7", "vQ2", "xL9", "mT4"].join("")}"\n`);
+    const { id } = open().aside!;
+    expect(performHomeOp("aside", [home, letter, id, false])).toMatchObject({ ok: false, code: "secret_file" });
+    expect(performHomeOp("aside", [home, letter, id, true]).ok).toBe(true);
   });
 });
 

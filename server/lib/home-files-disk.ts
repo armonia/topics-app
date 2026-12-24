@@ -12,7 +12,8 @@ import {
   asHomeFileError, asText, copyWhole, createEntry, entryInHome, HomeFileError, moveIfFree, readHomeBytes, readHomeHead, realInHome,
   requireNoSecret, requireNoSecretInside, requireNotTopics, type HomeFileCode,
 } from "./home-files-path";
-import { finishSave, refuseUnfinished, writeHomeText } from "./home-files-save";
+import { asideOf, dropAside, finishSave, readAside, refuseUnfinished, writeHomeText } from "./home-files-save";
+import { sweepCopies } from "./home-files-copies";
 import { SECRET_SCAN_MAX } from "./secret-content";
 import { describeEntry, FOUND_MAX, listFolder, roughFolder, walkForName, type FoundEntry } from "./home-files-list";
 import { isInsideDir } from "./path-containment";
@@ -68,7 +69,7 @@ const OPS = {
     refuseUnfinished(home, real);
     const { bytes, version } = readHomeBytes(home, path, real, TEXT_MAX);
     if (!confirmed) requireNoSecretInside(real, bytes);
-    return { path: real, content: asText(bytes), version };
+    return { path: real, content: asText(bytes), version, aside: asideOf(home, real) };
   },
   bytes: (home: string, path: string) => {
     const real = realInHome(home, path);
@@ -95,9 +96,22 @@ const OPS = {
   write: (home: string, path: string, content: string, version: string) => {
     const real = realInHome(home, path);
     requireNotTopics(home, path, real);
-    return { version: writeHomeText(home, path, real, content, version) };
+    return { version: writeHomeText(home, path, real, content, version), aside: asideOf(home, real) };
   },
-  /** Finishes a save of this file that was cut in half. */
+  /** The texts of a save of this file that was cut in half and put aside. What they hold may be a secret the file no longer has. */
+  aside: (home: string, path: string, id: string, confirmed: boolean) => {
+    const real = realInHome(home, path);
+    requireNoSecret(home, path, real, confirmed);
+    const { before, after } = readAside(home, real, id);
+    if (!confirmed) for (const text of [before, after]) requireNoSecretInside(real, text);
+    return { before: asText(before), after: asText(after) };
+  },
+  dropAside: (home: string, path: string, id: string) => {
+    const real = realInHome(home, path);
+    requireNotTopics(home, path, real);
+    dropAside(home, real, id);
+  },
+  /** Settles a save of this file that was cut in half. */
   finish: (home: string, path: string) => {
     const real = realInHome(home, path);
     requireNotTopics(home, path, real);
@@ -118,9 +132,10 @@ const OPS = {
   copy: (home: string, from: string, to: string) => {
     const [a, b] = [entryInHome(home, from), entryInHome(home, to)];
     requireNotTopics(home, a, b);
-    copyWhole(a, b);
+    copyWhole(home, a, b);
     return { path: b };
   },
+  sweepCopies: (home: string) => sweepCopies(home),
   /** The entry the Trash will take: it must be there, and it is never the home folder. */
   entry: (home: string, path: string) => {
     const entry = entryInHome(home, path);

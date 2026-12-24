@@ -44,6 +44,8 @@ const everyRoute = (home: string): Call[] => {
     ["GET", content(notes)],
     ["GET", raw(notes)],
     ["GET", thumbnail(notes)],
+    ["GET", `/api/home-files/aside?path=${q(notes)}&id=0a1b2c3d`],
+    ["POST", "/api/home-files/drop-aside", { path: notes, id: "0a1b2c3d" }],
     ["GET", `/api/home-files/search?q=notes&path=${q(home)}`],
     ["PUT", "/api/home-files/content", { path: notes, content: "taken", version: "x" }],
     ["POST", "/api/home-files/create", { path: join(home, "new.txt"), kind: "file" }],

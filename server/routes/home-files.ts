@@ -157,6 +157,7 @@ export function createHomeFilesRouter(ctx: Pick<AppContext, "db" | "json">, give
     switch (route) {
       case "list": return new Response(await disk.run("list", root(), path, url.searchParams.get("quick") === "1"), { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
       case "content": return json(await whole(path, () => disk.run("text", root(), path, url.searchParams.get("confirmed") === "1")));
+      case "aside": return json(await disk.run("aside", root(), path, url.searchParams.get("id") ?? "", url.searchParams.get("confirmed") === "1"));
       case "raw": return raw(path);
       case "thumbnail": return thumbnail(path);
       case "search": return json({ entries: await search(path, (url.searchParams.get("q") ?? "").trim()) });
@@ -169,6 +170,7 @@ export function createHomeFilesRouter(ctx: Pick<AppContext, "db" | "json">, give
     const texts = (key: string): string[] => { const v = body[key]; return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []; };
     switch (route) {
       case "content": return json(await disk.run("write", root(), text("path"), text("content"), text("version")));
+      case "drop-aside": await disk.run("dropAside", root(), text("path"), text("id")); return json({ ok: true });
       case "create": return json(await disk.run("create", root(), text("path"), body.kind === "folder" ? "folder" : "file"));
       case "move": return json(await disk.run("move", root(), text("from"), text("to")));
       case "copy": return json(await disk.run("copy", root(), text("from"), text("to")));
@@ -195,7 +197,10 @@ export function createHomeFilesRouter(ctx: Pick<AppContext, "db" | "json">, give
     if (route === "unlock" && method === "POST") {
       if (agent || !(await isSignedByThisApp(req, ctx.db))) return json(personOnlyBody("Opening the home folder"), 403);
       try {
-        return json({ ...(await disk.run("places", root(), system.platform)), platform: system.platform, grant: grants.mint(now()) });
+        const places = await disk.run("places", root(), system.platform);
+        // A restart takes every grant away, so this comes before the first copy of each run. Nobody waits for it.
+        void disk.run("sweepCopies", root()).catch(() => {});
+        return json({ ...places, platform: system.platform, grant: grants.mint(now()) });
       } catch (error) { return refuse(error); }
     }
     const grant = req.headers.get(HOME_FILES_HEADER);

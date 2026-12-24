@@ -6,7 +6,7 @@
  * chooses which page to draw: a client that lied here would get a refusal.
  */
 import { useSyncExternalStore } from 'react';
-import type { HomeEntry } from '../../../shared/home-files';
+import type { HomeAside, HomeEntry } from '../../../shared/home-files';
 import { apiFetch, serverHttpBase } from './shell/net';
 import type { GestureInit } from './shell/personGesture';
 import { shellKind } from './shell';
@@ -84,7 +84,8 @@ const at = (route: string, path: string, extra = ''): string => `${route}?path=$
 
 interface TrashOutcome { done: { id: string; path: string; undoable: boolean }[]; failed: { item: string; code: string }[] }
 export interface HomeListing { path: string; entries: HomeEntry[]; rough?: boolean }
-export interface HomeText { path: string; content: string; version: string }
+export interface HomeText { path: string; content: string; version: string; aside?: HomeAside }
+export interface HomeAsideTexts { before: string; after: string }
 
 export const homeFilesApi = {
   /** The person's gesture: the shell signs this request, and only this one. */
@@ -108,7 +109,12 @@ export const homeFilesApi = {
     const res = await call(at('thumbnail', path), { signal });
     return res.status === 204 ? null : res.blob();
   },
-  save: (path: string, content: string, version: string) => post<{ version: string }>('content', { path, content, version }, 'PUT'),
+  /** The two texts of a save that was cut in half. */
+  async aside(path: string, id: string, confirmed: boolean): Promise<HomeAsideTexts> {
+    return (await call(at('aside', path, `&id=${id}${confirmed ? '&confirmed=1' : ''}`))).json() as Promise<HomeAsideTexts>;
+  },
+  dropAside: (path: string, id: string) => post<{ ok: boolean }>('drop-aside', { path, id }),
+  save: (path: string, content: string, version: string) => post<{ version: string; aside?: HomeAside }>('content', { path, content, version }, 'PUT'),
   create: (path: string, kind: 'file' | 'folder') => post<{ path: string }>('create', { path, kind }),
   move: (from: string, to: string) => post<{ path: string }>('move', { from, to }),
   copy: (from: string, to: string) => post<{ path: string }>('copy', { from, to }),

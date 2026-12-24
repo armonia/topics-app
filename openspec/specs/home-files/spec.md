@@ -59,15 +59,23 @@ was read, and the person SHALL choose which text to keep.
 
 After any failure of a save (no room, a process that dies) the person SHALL have the old
 text whole or the new one whole. When the texts cannot be made safe first, nothing SHALL be
-written, the answer SHALL say why, and what was typed SHALL stay in the editor. A save cut
-in half SHALL be finished before the file is opened again. Tags, permissions, dates and the
-other names of the file SHALL stay.
+written, the answer SHALL say why, and what was typed SHALL stay in the editor. Tags,
+permissions, dates and the other names of the file SHALL stay.
+
+A save cut in half SHALL be finished by itself, before the file is opened again, only when
+the file is certainly what that save left: a piece of the new text over the old one, never
+shorter than the old, and changed in the seconds of that save. In any doubt the file SHALL
+stay as it is and both texts SHALL be kept: opening the file SHALL say in one line that a
+save was interrupted and SHALL show the texts beside the file as it is now. They SHALL go
+away only when the person says so or saves that very text.
 
 A copy SHALL be made beside its place under a name of its own and SHALL take the asked
 name only when it is whole. When it fails, or the name was taken meanwhile, only that
 half copy SHALL go away: what somebody saved under the asked name SHALL stay, and the two
 SHALL NOT be mixed. A pipe, a socket or a device SHALL NOT be copied, and the answer SHALL
 say so (`special_file`). An item on another disk SHALL NOT be moved: it is copied by hand.
+What a copy leaves when its process dies SHALL be removed after the next start only if it is
+the very folder that was written down, never because of its name.
 
 #### Scenario: a file thrown away and called back
 - **GIVEN** a file moved to the Trash from the list
@@ -78,6 +86,11 @@ say so (`special_file`). An item on another disk SHALL NOT be moved: it is copie
 - **GIVEN** a document being saved
 - **WHEN** the process is killed before the write ends
 - **THEN** the document SHALL open with the old text or the new one, never with pieces of both
+
+#### Scenario: a document emptied by another program after an interrupted save
+- **GIVEN** a save cut in half, and the file emptied, cut or written by another program since
+- **WHEN** the person opens it
+- **THEN** the file SHALL be as the other program left it, and a line SHALL lead to the text put aside
 
 #### Scenario: a document saved while a copy fails
 - **GIVEN** a folder with a pipe in it being copied to `album`
