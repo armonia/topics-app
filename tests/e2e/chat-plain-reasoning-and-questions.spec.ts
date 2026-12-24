@@ -15,8 +15,8 @@ import { seedMessage } from "./helpers/seed-messages";
 
 hermetic(test);
 
-const THOUGHT = Array.from({ length: 30 }, (_, i) => `Thought line ${i + 1} about the four points.`).join("\n");
-const LAST_LINE = "Thought line 30 about the four points.";
+const THOUGHT = Array.from({ length: 30 }, (_, i) => `Step ${i + 1}: comparing what can be built again with what cannot.`).join("\n");
+const LAST_LINE = "Step 30: comparing what can be built again with what cannot.";
 const QUESTION = "Should I free the disk space by deleting the old builds, the caches, both, or neither?";
 const DETAIL = "Removes what can be built again, and takes a few minutes the next time the project is built.";
 const OPTIONS = ["Old builds", "Caches", "Both of them", "Nothing"].map((label) => ({ label, description: DETAIL }));
@@ -26,7 +26,7 @@ test.describe("Plain reasoning and readable questions", () => {
   let topicName: string;
 
   test.beforeAll(async ({ request }) => {
-    topicName = `plain-reasoning-${Date.now()}`;
+    topicName = "Free some disk space";
     topicId = (await createTopic(request, topicName)).id;
     const full = await (await request.get(`/api/topics/${topicId}`)).json();
     const sessionKey: string = full.sessionKey ?? full.topic?.sessionKey;
@@ -85,6 +85,11 @@ test.describe("Plain reasoning and readable questions", () => {
     const box = await other.boundingBox();
     expect(list!.y + list!.height).toBeLessThanOrEqual(box!.y + 0.5);
     expect(await other.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgba(0, 0, 0, 0)");
+    // The free answer is one row: its name and the box side by side.
+    const name = (await other.getByText("Altro", { exact: true }).boundingBox())!;
+    const input = (await field.boundingBox())!;
+    expect(name.x + name.width).toBeLessThanOrEqual(input.x);
+    expect(name.y + name.height).toBeGreaterThan(input.y);
     await field.scrollIntoViewIfNeeded();
     await expect(field).toBeInViewport({ ratio: 1 });
     await field.fill("only the builds older than a month, and tell me how much that frees");

@@ -79,7 +79,7 @@ export function ReasoningRow({ content, partial, messageId }: Props) {
   if (!content && !partial) return null;
 
   return (
-    <div data-testid="reasoning-row" role="group" aria-label={tr('chat.reasoning.title')} className="relative min-h-5 py-1 pr-6">
+    <div data-testid="reasoning-row" role="group" aria-label={tr('chat.reasoning.title')} className="relative min-h-5 py-1.5 pr-6">
       <div
         ref={setBodyEl}
         data-testid="reasoning-body"
