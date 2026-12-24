@@ -194,8 +194,9 @@ describe("`auto-apply`: lavora, ma non fa danni irreversibili", () => {
       "grep -rf pattern .",         // -rf, ma non è rm
       "echo 'rm -rf' >> note.md",   // lo NOMINA, non lo esegue... vedi sotto
     ];
+    // In a project folder: with none, a line is judged as run from the home, where a recursive search meets the credentials.
     for (const cmd of ok) {
-      expect(decide("bash", { command: cmd }, "auto-apply").allow, `doveva passare: ${cmd}`).toBe(true);
+      expect(decide("bash", { command: cmd }, "auto-apply", { cwd: "/nowhere/project" }).allow, `doveva passare: ${cmd}`).toBe(true);
     }
   });
 

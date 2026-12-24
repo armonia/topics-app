@@ -141,6 +141,11 @@ export interface ClaudeSpawnArgsOptions {
    */
   worktreeHooksScriptPath?: string | null;
   /**
+   * The rule on protected folders and credentials, as a `PreToolUse` hook
+   * (`lib/shell-guard-hook.ts`). The chat engine always passes it.
+   */
+  shellGuard?: HooksBlock;
+  /**
    * Manda il CATALOGO delle skill al modello coi soli NOMI, senza descrizioni
    * (`skillListingMaxDescChars: 1` → `- nome: …`).
    *
@@ -477,13 +482,13 @@ export function buildClaudeArgs(opts: ClaudeSpawnArgsOptions): string[] {
     // farebbe sparire in silenzio il primo dei due (il deferral degli schemi
     // vale −71,5% di prefisso: perderlo per l'elenco delle skill sarebbe uno
     // scambio in perdita). Chi aggiunge una leva la aggiunge QUI DENTRO.
-    ...(opts.toolSearch || opts.autoCompactWindow || opts.slimSkillListing || opts.mcpOutputTokens || opts.blockImageReads || opts.guardLiveCheckout || opts.hooksScriptPath || opts.delegationHookPath || opts.worktreeHooksScriptPath || opts.noAttribution
+    ...(opts.toolSearch || opts.autoCompactWindow || opts.slimSkillListing || opts.mcpOutputTokens || opts.blockImageReads || opts.guardLiveCheckout || opts.hooksScriptPath || opts.delegationHookPath || opts.worktreeHooksScriptPath || opts.shellGuard || opts.noAttribution
       ? ["--settings", JSON.stringify({
           // The two `hooks` blocks MERGED event by event: the guard and ours
           // both sit on `PreToolUse`, and a spread would keep only one.
-          ...(opts.blockImageReads || opts.guardLiveCheckout || opts.hooksScriptPath || opts.delegationHookPath || opts.worktreeHooksScriptPath
+          ...(opts.blockImageReads || opts.guardLiveCheckout || opts.hooksScriptPath || opts.delegationHookPath || opts.worktreeHooksScriptPath || opts.shellGuard
             ? {
-                hooks: mergeHooks(
+                hooks: mergeHooks(opts.shellGuard, mergeHooks(
                   mergeHooks(
                     opts.hooksScriptPath ? topicsHooksSettings(opts.hooksScriptPath).hooks : undefined,
                     opts.worktreeHooksScriptPath ? topicsWorktreeHooksSettings(opts.worktreeHooksScriptPath).hooks : undefined,
@@ -495,7 +500,7 @@ export function buildClaudeArgs(opts: ClaudeSpawnArgsOptions): string[] {
                     ),
                     opts.delegationHookPath ? delegationHookSettings(opts.delegationHookPath).hooks : undefined,
                   ),
-                ),
+                )),
               }
             : {}),
           ...(opts.toolSearch || opts.mcpOutputTokens || opts.autoCompactWindow

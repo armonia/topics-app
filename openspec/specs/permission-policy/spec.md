@@ -34,7 +34,29 @@ Il server SHALL applicare le stesse regole fisse anche all'avvio di un `run_comm
 
 I divieti fissi SHALL valere prima di ogni consenso salvato, globale o di progetto, in chat e nelle card, qualunque sia la policy; in una chat libera SHALL restare quelli che il motore nativo applica a ogni livello. Con la policy `review` un consenso su uno di questi strumenti o su `Read` SHALL NOT saltare il revisore, perché nomina lo strumento e non il comando.
 
-La CLI di Claude lanciata da Topics, in chat e in un terminale, SHALL ricevere la regola che esclude la cartella che Topics tiene per sé dai suoi strumenti di lettura e di ricerca, in ogni modalità. Una ricerca che parte più in alto SHALL quindi passare senza revisore. Una riga di shell che nomina quella cartella SHALL essere un divieto fisso.
+La CLI di Claude lanciata da Topics, in chat e in un terminale, SHALL ricevere la regola che esclude la cartella che Topics tiene per sé dai suoi strumenti di lettura e di ricerca, in ogni modalità. Una ricerca che parte più in alto SHALL quindi passare senza revisore. Una riga di shell che apre quella cartella SHALL essere un divieto fisso.
+
+Nessun motore SHALL far leggere a un agente i segreti di Topics né le credenziali della home: un solo elenco (`server/lib/shell-guard.ts`), a cui `protected-paths.json` nella cartella di Topics aggiunge voci. La riga di shell SHALL essere giudicata sul percorso risolto su disco, non sul testo, anche quando legge o elenca da una cartella superiore. Il divieto SHALL valere a ogni policy, anche dove il motore non chiede permessi, per gli strumenti di file, la ricerca e gli allegati di posta, e server e motore in Rust SHALL rispondere uguale. Una riga troppo lunga per essere giudicata SHALL essere rifiutata senza giudicarla. L'uso di una chiave da parte del programma che ne ha bisogno, i file pubblici accanto alle chiavi e la ricerca di un nome che nessuna voce protetta porta SHALL restare permessi.
+
+#### Scenario: lettura di una voce dell'elenco
+- **GIVEN** una home con un segreto finto in ogni voce dell'elenco
+- **WHEN** una riga di shell o uno strumento di file lo apre, o una ricerca parte da una cartella sopra
+- **THEN** è un no con la ragione, nel server e nel motore in Rust
+
+#### Scenario: un motore che non chiede permessi
+- **GIVEN** la CLI di Claude in bypass o una versione di Codex che accetta hook
+- **WHEN** l'agente lancia una riga che apre una voce protetta
+- **THEN** la regola la ferma prima che parta
+
+#### Scenario: allegato di posta
+- **GIVEN** una cartella di lavoro che contiene un file di credenziali
+- **WHEN** un messaggio chiede di allegarlo
+- **THEN** il messaggio è rifiutato prima della conferma
+
+#### Scenario: lavoro ordinario
+- **GIVEN** un comando che usa una chiave SSH senza mostrarla, o lavora in cartelle senza voci protette
+- **WHEN** viene giudicato
+- **THEN** passa
 
 #### Scenario: consenso salvato su Bash
 - **GIVEN** «consenti sempre» su `Bash`, globale o di progetto

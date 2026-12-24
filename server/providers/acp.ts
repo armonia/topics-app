@@ -51,6 +51,7 @@ import type {
 import { probeBinaryPath } from "../utils/executable";
 import { getDatabase } from "../db";
 import { recordEngineCommands } from "../lib/slash-command-source";
+import { shellRefusal } from "../lib/shell-guard";
 import { classifyTurnError, isAcpStopReason, type TurnEndInfo } from "./stop-reason";
 import { getTopicWorkspaceForSession } from "../lib/agent-workspace";
 import { JsonRpcPeer } from "./acp/jsonrpc";
@@ -627,6 +628,16 @@ export class AcpProvider implements AIProvider {
    */
   private onPermissionRequest(params: Record<string, unknown>): Record<string, unknown> {
     const options = Array.isArray(params.options) ? params.options : [];
+    // The agent runs its own shell, so this is the one place its command can be refused.
+    const input = (params.toolCall as { rawInput?: { command?: unknown } } | undefined)?.rawInput;
+    const sessionKey = this.bySessionId.get(String(params.sessionId ?? ""));
+    const cwd = (sessionKey ? this.sessions.get(sessionKey)?.cwd : null) ?? this.config.defaultWorkspace ?? process.env.HOME ?? "/tmp";
+    if (typeof input?.command === "string" && shellRefusal(input.command, cwd)) {
+      const reject = findOption(options, "reject_once") ?? findOption(options, "reject_always");
+      return typeof reject?.optionId === "string"
+        ? { outcome: { outcome: "selected", optionId: reject.optionId } }
+        : { outcome: { outcome: "cancelled" } };
+    }
     const pick =
       findOption(options, "allow_always") ??
       findOption(options, "allow_once") ??
