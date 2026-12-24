@@ -130,6 +130,58 @@ pub trait WritePorts: Clock {
 // Status changes (service/status.rs).
 // ---------------------------------------------------------------------------
 pub trait StatusPorts: Clock {
+    // Review slice.
+    /// `asksSightOk(ask)` (`visual-ok-gate.ts`).
+    fn asks_sight_ok(&self, ask: &str) -> bool;
+    /// `runZoneCheck(readThreadMedia(db, taskId))` (`visual-zone-check.ts`): `Some` when red.
+    fn zone_check(&self, db: &Connection, task_id: &str) -> Option<ZoneRed>;
+    /// `openReviewThread(db, card)` (`review-discord-thread.ts`), fire and forget.
+    fn open_review_thread(&self, db: &Connection, card: &Value);
+    /// `capReviewBounce` (`tasks/review-bounce.ts`) for a root card leaving review:
+    /// `None` when the patch stands. It also drops the land intent when it refuses.
+    fn cap_review_bounce(&self, db: &Connection, task_id: &str, row: &Value, status: &str, description: &str, actor: &str, by: &str) -> Option<BounceCap>;
+
+    // Other slices.
+    /// `unansweredFeedback(collectFeedback(db, taskId), summary)` (landing slice):
+    /// how many are missing and `formatFeedbackList` of them.
+    fn unanswered_feedback(&self, db: &Connection, task_id: &str, summary: &str) -> Option<(usize, String)>;
+    /// `reportClosesItself(db, taskId, ..)` (`server/schedule/recurring-report.ts`).
+    fn report_closes_itself(&self, db: &Connection, task_id: &str, has_real_question: bool, summary: Option<&str>) -> bool;
+    /// `mailWaitHoldSql(db)` (`server/mail/waits/claim-hold.ts`): a clause of the claim.
+    fn mail_wait_hold_sql(&self, db: &Connection) -> String;
+    /// `isNodeChildRun(task)` (`node-child-run.ts`).
+    fn is_node_child_run(&self, claude_task_id: Option<&str>, base_branch: Option<&str>, dispatch_weight: Option<&str>) -> bool;
+    /// `liveAgentCount(db, projectId)` (`agent-census.ts`).
+    fn live_agent_count(&self, db: &Connection, project_id: Option<&str>) -> i64;
+    /// `readGlobalCap(db)` (`dispatch-capacity.ts`).
+    fn read_global_cap(&self, db: &Connection) -> Value;
+    /// `readSpendCaps(db)`: per task and per day, in cents.
+    fn read_spend_caps(&self, db: &Connection) -> (i64, i64);
+    /// `readChecksMemFloorGB(db)`.
+    fn read_checks_mem_floor_gb(&self, db: &Connection) -> f64;
+    /// `checksMemFloorGB({ checksMemFloorGB: gb })` (`shared/checks-memory-floor.ts`).
+    fn clamp_checks_mem_floor(&self, gb: f64) -> f64;
+    /// `budgetShare({ budgetShare })` (`shared/machine-budget.ts`).
+    fn budget_share(&self, value: Option<f64>) -> f64;
+    /// `markTargetNotificationsSeen("task", taskId)` (notification log).
+    fn mark_task_notifications_seen(&self, db: &Connection, task_id: &str);
+    /// `branchAheadOf(repoRootFor(..))`: the worktree branch, when it has commits.
+    fn branch_ahead(&self, task_id: &str, project_id: Option<&str>, topic_id: &str) -> Option<String>;
+}
+
+pub struct ZoneRed {
+    pub reason: String,
+    /// Before, after and the map of what changed outside the zone.
+    pub files: Vec<String>,
+}
+
+pub struct BounceCap {
+    /// The description to store instead.
+    pub description: Option<String>,
+    /// The move is refused: the card stays in review.
+    pub refused: bool,
+    /// A service note for the thread.
+    pub note: Option<String>,
 }
 
 // ---------------------------------------------------------------------------
