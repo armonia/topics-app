@@ -23,6 +23,10 @@ export interface FoldDeps {
   pathOfBoard?: (boardId: string) => string | undefined;
   /** True for a child drawn as its own row inside the parent's folder. */
   isFolderMember?: (boardId: string) => boolean;
+  /** The name of the project, which its directory does not have to repeat. */
+  nameOfBoard?: (boardId: string) => string | undefined;
+  /** Projects whose folder was archived: with no row of their own they would be unreachable. */
+  orphans?: readonly string[];
 }
 
 const emptyProject = (path: string, archived: boolean): SidebarItem => ({
@@ -48,7 +52,8 @@ export function foldMergedProjects(
   parentOf: ReadonlyMap<string, string>,
   deps: FoldDeps = {},
 ): SidebarItem[] {
-  if (parentOf.size === 0) return items as SidebarItem[];
+  const orphans = deps.orphans ?? [];
+  if (parentOf.size === 0 && orphans.length === 0) return items as SidebarItem[];
 
   const folded = new Map<string, SidebarItem[]>(); // parent board id -> merged child entries
   const kept: SidebarItem[] = [];
@@ -79,11 +84,16 @@ export function foldMergedProjects(
     list.push(emptyProject(path, false));
     folded.set(parentBoard, list);
   }
-  if (folded.size === 0) return items as SidebarItem[];
+  const named = (item: SidebarItem): SidebarItem => ({ ...item, name: deps.nameOfBoard?.(boardOf(item)!) || item.name });
+  for (const board of orphans) {
+    const path = deps.pathOfBoard?.(board);
+    if (path !== undefined && !entryOfBoard.has(board)) kept.push(named(emptyProject(path, false)));
+  }
+  if (folded.size === 0 && kept.length === items.length) return items as SidebarItem[];
 
   const merge = (parent: SidebarItem, kids: readonly SidebarItem[]): SidebarItem => {
     const isMember = (kid: SidebarItem) => !!deps.isFolderMember?.(boardOf(kid)!);
-    const members = kids.filter(isMember).map((kid) => ({ ...kid, inFolder: true })).sort((a, b) => a.name.localeCompare(b.name));
+    const members = kids.filter(isMember).map((kid) => ({ ...named(kid), inFolder: true })).sort((a, b) => a.name.localeCompare(b.name));
     const moved = kids.filter((kid) => !isMember(kid)).flatMap((kid) => {
       const label = getProjectLabel(kid.projectPath ?? kid.name);
       return (kid.children ?? []).map((row) => ({ ...row, viaProject: row.viaProject ?? label }));

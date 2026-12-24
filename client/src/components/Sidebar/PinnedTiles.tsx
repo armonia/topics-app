@@ -7,6 +7,7 @@ import { DND_TYPES } from '../../lib/dndTypes';
 import { draggedPaneId } from '../../lib/dragPayload';
 import { pinKeyFromPaneId } from '../../state/pane/adapters/paneConfig';
 import { PinnedTile } from './PinnedTile';
+import { loadFolderChoices, rememberFolderChoice } from '../../lib/projectFolderState';
 import { PINNED_TILE_H, PINNED_TILE_CONTAINER, PINNED_TILE_ACTION_INSET_CLASS, pinnedForm } from './pinnedTileMetrics';
 import { useMobile } from '@/hooks/useMobile';
 import {
@@ -230,7 +231,13 @@ export function PinnedTiles({
     }
   };
   useEffect(() => clearHoverPreviewTimer, []);
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  // A folder tile comes back as it was left, like its row in the tree (TOPIC-FOLDER-01).
+  const [expanded, setExpanded] = useState<Set<string>>(
+    () => new Set(Object.entries(loadFolderChoices()).filter(([, open]) => open).map(([id]) => id)),
+  );
+  const rememberIfFolder = (id: string, open: boolean) => {
+    if (byId.get(id)?.children?.some(child => child.inFolder)) rememberFolderChoice(id, open);
+  };
   const [dragKey, setDragKey] = useState<string | null>(null);
   // `fromThisRow` si decide all'EVENTO, non al render: `dragKey` è stato, e il
   // primo `dragover` può arrivare prima che React l'abbia applicato — allora la
@@ -627,6 +634,7 @@ export function PinnedTiles({
       onToggleItem?.(item, false);
       return;
     }
+    rememberIfFolder(item.id, willExpand);
     setExpanded(prev => {
       const next = new Set(prev);
       if (willExpand) next.add(item.id);
@@ -1151,6 +1159,7 @@ export function PinnedTiles({
                   onKeyDown={e => {
                     if (e.key !== 'Escape') return;
                     e.stopPropagation();
+                    rememberIfFolder(key, false);
                     setExpanded(prev => {
                       const next = new Set(prev);
                       next.delete(key);

@@ -11,6 +11,7 @@ import { test as base, expect, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { hermetic } from "./fixtures/hermetic";
 import { resetPaneStore } from "./helpers/api-fixtures";
+import { setPins } from "./helpers/pinned-calendar-tile";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
 import { projectRow } from "./helpers/project-row";
 import { E2E_BASE } from "./helpers/test-server";
@@ -25,6 +26,7 @@ const ROOT = `${canonicalTmpRoot()}/e2e-folder-${STAMP}`;
 const FOLDER = "e2e-folder-box";
 const KIDS = ["e2e-folder-alpha", "e2e-folder-beta", "e2e-folder-gamma"];
 const rowIds: Record<string, string> = {};
+const pathOf = (name: string) => `${ROOT}/${name}-dir`;
 
 const exactly = (name: string) => new RegExp(`^${name}$`);
 const member = (page: Page, name: string) => page.locator(`[data-folder-member="${name}"]`);
@@ -40,7 +42,8 @@ async function openSidebar(page: Page) {
 test.describe("Project folder in the sidebar", () => {
   test.beforeAll(async ({ request }) => {
     for (const name of [FOLDER, ...KIDS]) {
-      const path = `${ROOT}/${name}`;
+      // The directory is not called like the project: the folder must show the project's name.
+      const path = pathOf(name);
       mkdirSync(path, { recursive: true });
       writeFileSync(`${path}/README.md`, `# ${name}\n`);
       const res = await request.post(`${E2E_BASE}/api/projects`, { data: { name, slug: `${name}-${STAMP}`, path } });
@@ -89,9 +92,32 @@ test.describe("Project folder in the sidebar", () => {
 
     await projectRow(page, exactly(name!)).dragTo(page.getByTestId("sidebar-nav-row"));
     await expect(member(page, name!)).toHaveCount(0, { timeout: 15_000 });
-    await expect(projectRow(page, exactly(name!))).toBeVisible();
+    // Outside the folder the row is a first-level one: it reads as its directory.
+    await expect(projectRow(page, exactly(`${name}-dir`))).toBeVisible();
 
-    await projectRow(page, exactly(name!)).dragTo(projectRow(page, exactly(FOLDER)));
+    await projectRow(page, exactly(`${name}-dir`)).dragTo(projectRow(page, exactly(FOLDER)));
     await expect(member(page, name!)).toBeVisible({ timeout: 15_000 });
+  });
+
+  test("TOPIC-FOLDER-01: a pinned folder stays open across a reload", async ({ page }) => {
+    const key = `project:${pathOf(FOLDER)}`;
+    await resetPaneStore(page.request, []);
+    await setPins(page, [key]);
+    try {
+      await page.goto("/");
+      const tile = page.locator(`[data-pinned-tile="${key}"]`);
+      const inside = page.locator(`[data-pinned-expansion="${key}"] [data-folder-member]`);
+      await tile.click();
+      await expect(inside).toHaveCount(KIDS.length, { timeout: 15_000 });
+      await page.reload();
+      await expect(inside).toHaveCount(KIDS.length, { timeout: 15_000 });
+      await tile.click();
+      await expect(inside).toHaveCount(0);
+      await page.reload();
+      await expect(tile).toBeVisible({ timeout: 15_000 });
+      await expect(inside).toHaveCount(0);
+    } finally {
+      await setPins(page, []);
+    }
   });
 });

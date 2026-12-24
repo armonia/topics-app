@@ -110,4 +110,14 @@ describe('foldMergedProjects with folder members', () => {
     expect(folder.notificationCount).toBe(1);
     expect(folder.pinOnly).toBeUndefined();
   });
+
+  test('a member reads as its project, not as its directory', () => {
+    const out = foldMergedProjects([], links, { ...deps, nameOfBoard: (id) => (id === projectIdForPath(KIDS[0]!) ? 'Aardvark' : undefined) });
+    expect(out[0]!.children!.map((c) => c.name)).toEqual(['Aardvark', 'alpha', 'mid']);
+  });
+
+  test('a member with no chat keeps a row when its folder is archived', () => {
+    const out = foldMergedProjects([], new Map(), { ...deps, orphans: [projectIdForPath(KIDS[0]!)] });
+    expect(out.map((i) => i.projectPath)).toEqual([KIDS[0]]);
+  });
 });

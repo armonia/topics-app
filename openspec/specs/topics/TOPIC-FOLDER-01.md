@@ -7,3 +7,20 @@ A project merged (`accorpa`) under another whose folder exists and is not a link
 - **WHEN** the person opens its row in the sidebar
 - **THEN** the three names SHALL be listed under it and none SHALL be on the first level
 - **AND** closing it SHALL hide them
+
+A folder's projects SHALL be listed by their project name, not their directory's. A chat or terminal of a project inside a folder that waits for the person SHALL be listed among the waiting rows, from the list and from a pinned folder. A pinned folder SHALL remember open or closed across reloads. A project whose parent was archived SHALL keep a row, even with no chat.
+
+#### Scenario: A chat inside a folder waits for the person
+- **GIVEN** a chat with an open question in a project inside a folder, listed or pinned
+- **WHEN** the waiting rows are collected
+- **THEN** that chat SHALL be among them
+
+#### Scenario: A pinned folder stays open
+- **GIVEN** a pinned folder
+- **WHEN** the person opens it and reloads
+- **THEN** it SHALL still be open
+
+#### Scenario: The folder is archived
+- **GIVEN** a folder with a project that has no chat
+- **WHEN** the folder is archived
+- **THEN** that project SHALL still have a row
