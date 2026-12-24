@@ -2,7 +2,6 @@
 //! in flight (`streamCatchupFrames` of `server/boot/routers-first.ts`) and the
 //! size of the pictures a message draws.
 
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde_json::Value;
@@ -137,6 +136,7 @@ pub(super) fn install(app: &Arc<App>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
 
     struct Scratch(PathBuf);
 
