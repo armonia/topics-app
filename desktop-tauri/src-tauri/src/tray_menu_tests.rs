@@ -382,34 +382,24 @@ fn tray_force_close_has_its_own_row_and_kills_instead_of_asking() {
     assert!(t.contains("Chiudi…") && t.contains("Forza chiusura…"), "{t}");
 }
 
-// ---- point 3: each table has the tab stops of its own, none past the original's right margin
+// ---- point 3: each table has the tab stops of its own, none past what the width of the menu leaves to a row
 
 #[test]
-fn tray_each_table_keeps_the_tab_stops_of_the_original_tray() {
-    // the numbers of ClaudeUsage.swift: projCols (menuTextMax = 540 - 104 = 436), procs, agents, week, one agent's work
-    assert_eq!(Table::Projects.tabs(), [238.0, 280.0, 322.0, 366.0, 436.0]);
-    // processes and agents: the original's stops with the last pulled in to the margin (it ended on 470 and 455)
-    assert_eq!(Table::Procs.tabs(), [262.0, 318.0, 380.0, 436.0]);
-    assert_eq!(Table::Agents.tabs(), [145.0, 235.0, 315.0, 436.0]);
-    assert_eq!(Table::Week.tabs(), [225.0, 315.0, 405.0]);
-    assert_eq!(Table::AgentWork.tabs(), [300.0, 436.0]);
-    // a remote machine's two columns sit on the net and memory stops of the processes table
-    assert_eq!(Table::RemoteProcs.tabs(), &Table::Procs.tabs()[2..]);
-    assert!(Table::Plain.tabs().is_empty());
-}
-
-#[test]
-fn tray_no_tab_stop_runs_past_the_right_margin_and_each_table_has_its_own() {
+fn tray_every_table_ends_within_the_width_the_cards_leave_to_a_row() {
+    assert!(TAB_MAX < crate::tray_menu_pic::MENU_W as f64, "a row's text leaves room for its icon, arrow and keys");
     let all = [Table::Plain, Table::Projects, Table::Procs, Table::RemoteProcs, Table::Agents, Table::AgentWork, Table::Week];
     for t in all {
         let tabs = t.tabs();
         assert!(tabs.windows(2).all(|w| w[0] < w[1]), "{t:?}: stops grow left to right");
-        assert!(tabs.iter().all(|x| *x <= TAB_MAX), "{t:?}: no stop past the margin ({TAB_MAX}): {tabs:?}");
+        assert!(tabs.iter().all(|x| *x > 0.0 && *x <= TAB_MAX), "{t:?}: no stop past the margin ({TAB_MAX}): {tabs:?}");
     }
-    // the projects table, the one the menu is as wide as, ends where the original's text ends: 436
-    assert_eq!(*Table::Projects.tabs().last().unwrap(), 436.0);
-    // the old single set [268, 322, 376, 436, 506] sent the last column past it; no table is it any more
-    assert!(all.iter().all(|t| t.tabs() != [268.0, 322.0, 376.0, 436.0, 506.0]));
+    // the tables with numbers up to the edge all end on it, so their last columns line up
+    for t in [Table::Projects, Table::Procs, Table::RemoteProcs, Table::Agents, Table::AgentWork] {
+        assert_eq!(t.tabs().last(), Some(&TAB_MAX), "{t:?}");
+    }
+    // a remote machine's two columns sit on the net and memory stops of the processes table
+    assert_eq!(Table::RemoteProcs.tabs(), &Table::Procs.tabs()[2..]);
+    assert!(Table::Plain.tabs().is_empty());
 }
 
 #[test]

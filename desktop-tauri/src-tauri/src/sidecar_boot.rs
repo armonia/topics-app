@@ -916,7 +916,7 @@ pub(crate) async fn decide_upstream_and_spawn(app: tauri::AppHandle) {
             }
             // Every native turn runs in the bundled turn host: the server gets its path.
             if let Some(bin) = bundled_turn_host_bin() {
-                c = c.env("TOPICS_NATIVE_HOST_BIN", bin.to_string_lossy().to_string());
+                c = c.env("TOPICS_TURN_HOST_BIN", bin.to_string_lossy().to_string());
             }
             c
         }

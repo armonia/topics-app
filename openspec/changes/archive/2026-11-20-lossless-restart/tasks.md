@@ -1,6 +1,6 @@
 # Tracce
 
-1. **Processo del turno** (`server/providers/native/turn-host.ts`): legge la specifica del turno da stdin, gira `runAgentTurn`, scrive il diario degli eventi su stdout, ascolta `abort` su stdin. Barra: `turn-host.test.ts`.
+1. **Processo del turno** (oggi `native/turn-host`): legge la specifica del turno da stdin, gira `runAgentTurn`, scrive il diario degli eventi su stdout, ascolta `abort` su stdin. Barra: `turn-host-contract.test.ts`.
 2. **Cliente del processo** (`server/providers/native/detached-turn.ts` + `provider.ts`): avvio via broker, traduzione del diario in `StreamHandler`, `stop()` = stacca, `reattach`, `isTurnProcessAlive`, `ownsSession`, `hasLiveSession`, `brokerTurnState`. Barra: `detached-turn.test.ts`. Dipende da 1.
 3. **Server** (`server.ts`, `task-dispatcher`, `routes/chat.ts`, `quiescence.ts`, `boot-partial-sweep.ts`): gli id `native:` contano come sessioni vive al boot, la riadozione e il ramo `live` del dispatcher chiedono al provider giusto, le card su un provider che riadotta non trattengono il riavvio, i parziali orfani si chiudono. Barra: test di unità toccati + e2e. Dipende da 2.
 4. **MCP e domande**: chiamate MCP della flotta dal processo staccato via `/api/native/mcp-call`; la richiesta di risposta a `ask_user_question` riprova finché il server torna. Barra: e2e (domanda). Dipende da 2.

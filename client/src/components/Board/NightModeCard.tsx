@@ -15,6 +15,7 @@
  * cambia su scala di minuti — il carico della macchina e chi è attaccato — e
  * interrogare più spesso aggiungerebbe carico proprio a ciò che sta misurando.
  */
+import '../../lib/i18n-board-words';
 import { useEffect, useState } from 'react';
 import { Moon } from 'lucide-react';
 import { useActiveLocale, useT, useLocale } from '../../hooks/useT';

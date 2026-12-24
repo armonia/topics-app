@@ -58,7 +58,10 @@ export function createWsClose(scope: Pick<AfterHttp, "broadcastPresence" | "brow
         // ops (Tauri delegation) — no-op if this context never registered, and
         // owner-scoped so a late `close` from an OLD socket can't kill a fresh
         // re-registration made by the pane's reconnect (see unregister()).
-        nativeDelegateRegistry.unregister(ws.data.browserContextId, ws);
+        // 1006 = the socket broke without a close frame: the pane did not leave,
+        // it will knock again.
+        if (code === 1006) nativeDelegateRegistry.drop(ws.data.browserContextId, ws);
+        else nativeDelegateRegistry.unregister(ws.data.browserContextId, ws);
         // Tear down any WebRTC peers this pane opened on the sidecar.
         if (ws.data._webrtcPeers) {
           for (const peerId of ws.data._webrtcPeers) webrtcBridge.close(peerId);

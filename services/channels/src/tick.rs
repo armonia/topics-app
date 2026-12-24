@@ -25,7 +25,7 @@
 //!    per ore: 20/11), a 30, 90 e 180 minuti dalla
 //!    promessa e poi ogni 240 l'agente di quella chat riceve un giro in più (mai una riga a template) per guardare lo stato
 //!    vero e scrivere una riga; di notte vale la regola 3; dopo 24 ore la promessa si chiude come «scaduta» (`chat_beat.rs`).
-use crate::launch::{End, GENERIC_LABEL, Probe, launches_from, script_row};
+use crate::launch::{End, GENERIC_LABEL, Probe, end_of, launches_from, script_row};
 use crate::outbox::Message;
 use crate::store::{Db, note};
 use crate::turn::{Meta, TurnQueue};
@@ -553,8 +553,10 @@ const LOST_WINDOW_MS: i64 = 7 * 86_400_000;
 pub(crate) enum LostOutcome {
     /// The agent relaunched it once (`retry_of`, or its answer says RILANCIATO).
     Relaunched,
-    /// The agent found it had already done its work (answer starting with FATTO).
+    /// The agent found it had already done its work (answer starting with FATTO): no line, the outcome is the agent's.
     Done,
+    /// The agent found it still running (answer starting with ANCORA IN CORSO): not lost, no line.
+    StillRunning,
     /// No relaunch and no sign of the work: the round was silent or failed.
     NotRelaunched,
     /// The relaunch got lost too: the final notice, no other relaunch.
@@ -567,68 +569,78 @@ fn lost_at(ended: Option<i64>) -> String {
 }
 
 /// The one line written to the origin chat for a lost job. A relaunch is named by the label of the first job of its
-/// chain: that is the job the person knows.
-pub(crate) fn lost_notice(db: &Db, j: &Job, outcome: LostOutcome) -> String {
+/// chain: that is the job the person knows. `None` = nothing to say about a loss: the job had its effect or is still running.
+pub(crate) fn lost_notice(db: &Db, j: &Job, outcome: LostOutcome) -> Option<String> {
     let at = lost_at(j.ended);
-    match outcome {
+    Some(match outcome {
+        LostOutcome::Done | LostOutcome::StillRunning => return None,
         LostOutcome::Relaunched => format!("⚠️ «{}» si era perso dalle {at}: l'ho rilanciato.", j.label),
-        LostOutcome::Done => format!("⚠️ «{}» si era perso dalle {at}: era già fatto.", j.label),
         LostOutcome::NotRelaunched => format!("⚠️ «{}» si era perso dalle {at}: non sono riuscito a rilanciarlo.", j.label),
         LostOutcome::RelaunchLost => {
             let label = db.lock().unwrap().query_row("SELECT label FROM bg_jobs WHERE id = ?1", [j.root], |r| r.get::<_, String>(0)).unwrap_or_else(|_| j.label.clone());
             format!("⚠️ «{label}» si è perso di nuovo dalle {at}: non sono riuscito a rilanciarlo.")
         }
-    }
+    })
 }
 
-/// What the round on a lost job achieved: a relaunch in its chain, or the agent's own word (RILANCIATO, FATTO).
+/// What the round on a lost job achieved: the agent's own word (FATTO, ANCORA IN CORSO, RILANCIATO) or a relaunch in its
+/// chain. FATTO comes first: an agent spawned only to check joins the chain like a relaunch.
 pub(crate) fn lost_outcome(db: &Db, j: &Job, answer: Option<&str>) -> LostOutcome {
-    if j.attempt >= 2 {
-        return LostOutcome::RelaunchLost;
-    }
     let word = answer.map(|a| a.trim_start().to_uppercase()).unwrap_or_default();
-    if relaunch_of(db, j).is_some() || word.starts_with("RILANCIATO") {
-        LostOutcome::Relaunched
-    } else if word.starts_with("FATTO") {
+    if word.starts_with("FATTO") {
         LostOutcome::Done
+    } else if word.starts_with("ANCORA IN CORSO") {
+        LostOutcome::StillRunning
+    } else if j.attempt >= 2 {
+        LostOutcome::RelaunchLost
+    } else if relaunch_of(db, j).is_some() || word.starts_with("RILANCIATO") {
+        LostOutcome::Relaunched
     } else {
         LostOutcome::NotRelaunched
     }
 }
 
 /// The round on a lost job: the agent checks whether the job already had its effect and, if not, relaunches it once: a
-/// command with `retry_of`, an agent with a single `spawn_agent`. It writes nothing in the chat: the code does, from what happened (`lost_outcome`).
+/// command with `retry_of`, an agent with a single `spawn_agent`. A lost relaunch is only checked. The agent writes in the
+/// chat only the outcome of a job that had its effect; the line about a loss is the code's (`lost_outcome`).
 fn lost_prompt(db: &Db, j: &Job) -> String {
     let head = format!("Del lavoro «{}» che avevi lanciato non ho più notizie dalle {}: {}.", j.label, lost_at(j.ended), failure_text(j));
-    if relaunch_of(db, j).is_some() {
+    let second = j.attempt >= 2;
+    if !second && relaunch_of(db, j).is_some() {
         return format!("{head} L'hai già rilanciato: non rilanciarlo di nuovo e non scrivere in chat. Rispondi esattamente RILANCIATO.");
     }
+    let running = if j.kind == "agent" { "list_agents" } else { "list_processes" };
+    let check = format!(
+        "{head} Guarda se ha già avuto effetto (il suo log, il risultato visibile: file, pagina, commit, messaggio). Se sì, manda con \
+         `jc s` l'esito a chi l'ha chiesto, come per un lavoro finito e senza dire che si era perso (se l'ha già avuto non mandare niente), \
+         poi rispondi con una riga che comincia con FATTO: e dice cosa hai visto. Controlla anche con {running} che non giri ancora: \
+         in quel caso rispondi esattamente ANCORA IN CORSO."
+    );
+    let notice = "Dell'eventuale perdita non scrivere in chat: la riga per chi l'ha chiesto la scrive il sistema.";
+    if second {
+        return format!(
+            "{check} Se no, non rilanciarlo (era già il {} tentativo) e rispondi esattamente NON FATTO. {notice}",
+            nth_attempt(j.attempt)
+        );
+    }
     // `spawn_agent` has no `retry_of`: an agent is linked as the only new agent of this answer (`launch::attach_lone_agent`)
-    let (how, running) = if j.kind == "agent" {
-        (
-            "rilancialo ora, una volta sola, con un solo spawn_agent con lo stesso incarico (il sistema lo lega a questo lavoro: non lanciare \
-             altri agenti in questa risposta)"
-                .to_string(),
-            "list_agents",
-        )
+    let how = if j.kind == "agent" {
+        "rilancialo ora, una volta sola, con un solo spawn_agent con lo stesso incarico (il sistema lo lega a questo lavoro: non lanciare \
+         altri agenti in questa risposta)"
+            .to_string()
     } else {
-        (format!("rilancialo ora, una volta sola, con run_command passando `retry_of={}` (l'id del lavoro perso: lega il rilancio a questo lavoro)", j.reference), "list_processes")
+        format!("rilancialo ora, una volta sola, con run_command passando `retry_of={}` (l'id del lavoro perso: lega il rilancio a questo lavoro)", j.reference)
     };
-    format!(
-        "{head} Guarda se ha già avuto effetto (il suo log, il risultato visibile: file, pagina, commit, messaggio). Se sì, rispondi con una \
-         riga che comincia con FATTO: e dice cosa hai visto. Se no, {how}, poi rispondi esattamente RILANCIATO. Prima controlla con \
-         {running} che non giri ancora: in quel caso non rilanciarlo e rispondi FATTO: gira ancora. Non scrivere in chat: la riga per chi \
-         l'ha chiesto la scrive il sistema."
-    )
+    format!("{check} Se no, {how}, poi rispondi esattamente RILANCIATO. {notice}")
 }
 
-/// Lost jobs whose line is still unwritten and due now: a lost relaunch at once (it gets no round), a first loss only as
-/// a safety net once the grace period is over and no round is in flight (it never ran: a restart, a deleted round).
+/// Lost jobs whose line is still unwritten and due now: only as a safety net, once the grace period is over and no round
+/// is in flight (it never ran: a restart, a deleted round).
 pub(crate) fn lost_unannounced(db: &Db, now: i64) -> Vec<Job> {
     let mut jobs = jobs_where(db, "state = 'lost' AND ended IS NOT NULL");
     jobs.retain(|j| {
         let at = j.ended.unwrap_or(0);
-        (j.attempt >= 2 || now - at >= LOST_GRACE_MS)
+        now - at >= LOST_GRACE_MS
             && now - at <= LOST_WINDOW_MS
             && !has_note(db, j.id, LOST_TOLD)
             && !db.lock().unwrap().query_row("SELECT 1 FROM bg_rounds WHERE job_id = ?1", [j.id], |_| Ok(())).is_ok()
@@ -851,12 +863,9 @@ fn due(db: &Db, j: &Job, now: i64, advancing: bool) -> Option<Due> {
         return None;
     }
     // A lost job relaunches itself (decision of 21/12), in every chat: one round where the agent checks and relaunches it
-    // once (`lost_prompt`), and the code writes the line (`tell_lost`). A lost relaunch gets no round: one relaunch per
-    // lost job, and the final notice comes from `announce_lost`.
+    // once (`lost_prompt`), and the code writes the line (`tell_lost`). A lost relaunch gets its round too, to check only:
+    // one relaunch per lost job, but no loss is told before someone looked whether the job had its effect.
     if j.state == "lost" {
-        if j.attempt >= 2 {
-            return Some(Due::Quiet { mark: "lost".into() });
-        }
         return Some(Due::Ask { mark: "lost".into(), prompt: Prompt::Failure });
     }
     if j.state != "failed" {
@@ -994,6 +1003,8 @@ impl TurnQueue {
         // un comando o un agente che manca dall'elenco non è perso (o finito) alla prima lettura mancante: resta in corso
         // com'era. Solo quello tenuto in corso dal pid, ad assenza confermata, non è più «visto» e per lui vale il tetto
         let mut unseen = std::collections::HashSet::new();
+        // commands confirmed absent from the list: Topics is asked how they ended before they are called lost
+        let mut vanished: Vec<(i64, String)> = Vec::new();
         for j in jobs.iter().filter(|j| matches!(j.kind.as_str(), "command" | "agent") && j.state == "running") {
             match seen.get(&j.id) {
                 Some(Seen::Gone) => match absence(&self.absent, j, now) {
@@ -1004,12 +1015,26 @@ impl TurnQueue {
                         seen.insert(j.id, Seen::Running);
                         unseen.insert(j.id);
                     }
-                    Absence::Confirmed => {}
+                    Absence::Confirmed => {
+                        if j.kind == "command" {
+                            vanished.push((j.id, j.reference.clone()));
+                        }
+                    }
                 },
                 Some(_) => {
                     self.absent.lock().unwrap().remove(&j.id);
                 }
                 None => {}
+            }
+        }
+        // the list keeps only the latest finished commands (`MAX_RECENT` in Topics): one that ran to its end may be gone
+        // from it before a tick read the outcome (22/12, job 3425: exit 0 and page online, told as lost)
+        if !vanished.is_empty() {
+            let p = Arc::clone(probe);
+            let ends = tokio::task::spawn_blocking(move || vanished.into_iter().filter_map(|(id, r)| Some((id, end_of(&p.script_end(&r).ok()?)?))).collect::<Vec<_>>()).await;
+            for (id, end) in ends.unwrap_or_default() {
+                note(&self.db, "bg_fine_ritrovata", &format!("lavoro:{id} codice {:?}", end.exit_code));
+                seen.insert(id, Seen::Done(end));
             }
         }
         // the ⏳ lines of this round, sent together at the end: one message per chat (`flush_progress`)
@@ -1942,6 +1967,10 @@ pub fn eta_from_text(text: &str) -> Option<i64> {
 /// detta vale più di quella data al via, che invecchia con il lavoro. It is the work's: every running job of it takes it,
 /// or a sibling's next line would go back to the older one.
 fn learn_eta(db: &Db, j: &Job, w: &Work, text: &str, now: i64) -> Option<i64> {
+    // a delivery time told to the person stands: the duration of one step does not replace it
+    if crate::launch::delivery_due(db, &j.channel, &j.chat, j.thread.as_deref(), w.started).is_some() {
+        return None;
+    }
     let eta = (now - w.started).max(0) / 60_000 + eta_from_text(text)?;
     let _ = db.lock().unwrap().execute(
         &format!("UPDATE bg_jobs SET eta_min = ?5 WHERE id = ?6 OR ({SAME_WORK} AND state = 'running')"),
@@ -1992,6 +2021,10 @@ pub(crate) fn work_of(db: &Db, j: &Job) -> Work {
                         |r| r.get(0),
                     )
                     .ok();
+            }
+            // the last delivery time told in the conversation is the estimate, over any duration given before
+            if let Some(due) = crate::launch::delivery_due(db, &j.channel, &j.chat, j.thread.as_deref(), started) {
+                eta = Some((due - started).max(0) / 60_000);
             }
             let label = label.map(|l| l.trim().to_string()).filter(|l| !is_weak_label(l)).unwrap_or_else(|| j.label.clone());
             Work { started, label, eta, said_eta, said_left, said_at }
@@ -2257,12 +2290,11 @@ impl TurnQueue {
     /// codice e le ultime righe del log. Dove il testo del sistema non entra (un gruppo a invio esplicito, ci sono anche gli
     /// ospiti) i dettagli vanno nella chat principale del proprietario; senza, resta nel gruppo una riga senza etichetta.
     /// A lost job never ends in silence (card 15b4404f), and nobody types a word to restart it (decision of 21/12): its
-    /// round writes the line (`run_round`), this is the rest. A lost relaunch gets the final notice at once; a first loss
-    /// whose round never ran gets it after the grace period, from what its chain shows. Never at night outside the
-    /// owner's private chat (`waits_for_day`), never while a quota block keeps the round from running.
+    /// round writes the line (`run_round`), this is the rest. A loss whose round never ran is told after the grace period,
+    /// from what its chain shows. Never at night outside the owner's private chat (`waits_for_day`), never while a quota block keeps the round from running.
     pub(crate) fn announce_lost(&self, now: i64) {
         for j in lost_unannounced(&self.db, now) {
-            if j.waits_for_day(&self.db, now) || (j.attempt < 2 && crate::quota::active(&self.db, crate::quota::path_of(j.meta.walled), now).is_some()) {
+            if j.waits_for_day(&self.db, now) || crate::quota::active(&self.db, crate::quota::path_of(j.meta.walled), now).is_some() {
                 continue;
             }
             self.tell_lost(&j, lost_outcome(&self.db, &j, None));
@@ -2275,9 +2307,9 @@ impl TurnQueue {
             return;
         }
         add_note(&self.db, j.id, LOST_TOLD);
-        let text = lost_notice(&self.db, j, outcome);
-        self.outbox.enqueue_once(Message { channel: &j.channel, chat: &j.chat, thread: j.thread.as_deref(), text: &text, origin: &format!("bg:{}:perso_detto", j.id), media: None });
         note(&self.db, "bg_perso_detto", &format!("lavoro:{} {} {outcome:?}", j.id, j.label));
+        let Some(text) = lost_notice(&self.db, j, outcome) else { return };
+        self.outbox.enqueue_once(Message { channel: &j.channel, chat: &j.chat, thread: j.thread.as_deref(), text: &text, origin: &format!("bg:{}:perso_detto", j.id), media: None });
     }
 
     async fn failure_fallback(self: &Arc<Self>, j: &Job) {

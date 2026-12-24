@@ -409,13 +409,14 @@ export const CLI_AGENT_PEAK_GB = 0.42;
  */
 export const NATIVE_NO_LOCAL_CHECK_RESERVATION_GB = 1;
 /**
- * What one NATIVE sub-agent weighs: an array of messages inside the running
- * server, 2.3 MB marginal, plus the tool output it holds. Priced at the top of
- * the 50-100 MB range seen in the live server. A card carries a worktree and the
- * repo gates (the 6-12 GB floor); a child carries neither, so it is not charged
- * as one.
+ * What one NATIVE sub-agent is priced at, the one place this is declared. There
+ * is no measured value per child: it is an array of messages inside the running
+ * server (2.3 MB marginal, 50-100 MB with the tool output it holds) plus the
+ * commands it launches, which live outside it. Priced prudently at that plus one
+ * light process at the measured peak of a CLI agent (`CLI_AGENT_PEAK_GB`). A
+ * card carries a worktree and the repo gates (the 6-12 GB floor); a child does not.
  */
-export const NATIVE_CHILD_PRICE_GB = 0.1;
+export const NATIVE_CHILD_PRICE_GB = 0.5;
 /** The memory floor for opening one more native child: the machine's own
  *  headroom, not the card floor, since a child launches no checks. */
 export const NATIVE_CHILD_FLOOR_GB = 1.5;

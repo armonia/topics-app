@@ -4,6 +4,7 @@
  * in a chat that names the card (lib/chat-card-approval.ts, card 0f97cbaa).
  */
 import { isLandedWork } from "../../shared/board";
+import { resolveTaskIdRef } from "../lib/task-id-prefix";
 import { PERSON_SIGNER } from "../lib/request-signer";
 import { gateThenLoadBeforeLand } from "./land-gate";
 import type { ApprovableCard, ApprovableCardsFor, ApproveCardAsPerson } from "../lib/chat-card-approval";
@@ -12,6 +13,7 @@ import type { TaskService } from "./tasks";
 import type { AppContext } from "../types";
 
 interface PersonOkLandDeps {
+  db: AppContext["db"];
   svc: TaskService;
   checksRedGate: (projectId: string, taskId: string, force: unknown) => Response | null | Promise<Response | null>;
   json: AppContext["json"];
@@ -24,16 +26,22 @@ interface PersonOkLandDeps {
   boardOfSession?: (sessionKey: string) => string | null;
 }
 
-export function createPersonOkLand({ svc, checksRedGate, json, enqueueLand, broadcastToAll, boardOfSession }: PersonOkLandDeps) {
+export function createPersonOkLand({ db, svc, checksRedGate, json, enqueueLand, broadcastToAll, boardOfSession }: PersonOkLandDeps) {
+  /** The full id an option means: a chat names a card by the 8 characters its list prints. */
+  const cardId = (ref: string, board: string | null): string => {
+    const hit = resolveTaskIdRef(db, ref, board ?? undefined);
+    return "id" in hit ? hit.id : ref;
+  };
+
   /**
    * ONE check for the panel and for the answer (card be52a064): what the person sees named under
    * the option before the click is exactly what the click can approve. A card of another board is
    * refused without its title, so an option cannot be used to read cards across boards.
    */
   const approvableCard = (sessionKey: string, taskId: string): ApprovableCard => {
-    const card = svc.get(taskId)?.task;
-    if (!card) return { taskId, verdict: "not_found" };
     const board = boardOfSession?.(sessionKey) ?? null;
+    const card = svc.get(cardId(taskId, board))?.task;
+    if (!card) return { taskId, verdict: "not_found" };
     if (!board || card.projectId !== board) return { taskId, verdict: "other_project" };
     if (card.status !== "review" || card.parentTaskId || isLandedWork(card) || card.archived) return { taskId, verdict: "not_in_review", title: card.text };
     return { taskId, verdict: "approvable", title: card.text };
@@ -69,11 +77,11 @@ export function createPersonOkLand({ svc, checksRedGate, json, enqueueLand, broa
   const approveCardAsPerson: ApproveCardAsPerson = async ({ taskId, content, sessionKey }) => {
     const check = approvableCard(sessionKey, taskId);
     if (check.verdict !== "approvable") return { taskId, outcome: check.verdict };
-    const card = svc.get(taskId)!.task;
-    svc.addComment({ taskId, author: PERSON_SIGNER, content, projectId: card.projectId, origin: "interface" });
-    const written = svc.get(taskId, { projectId: card.projectId })?.task;
+    const card = svc.get(cardId(taskId, boardOfSession?.(sessionKey) ?? null))!.task;
+    svc.addComment({ taskId: card.id, author: PERSON_SIGNER, content, projectId: card.projectId, origin: "interface" });
+    const written = svc.get(card.id, { projectId: card.projectId })?.task;
     if (written) broadcastToAll({ type: "task:updated", projectId: card.projectId, task: written });
-    const landed = await landAfterPersonOk(card.projectId, taskId, "interface");
+    const landed = await landAfterPersonOk(card.projectId, card.id, "interface");
     return landed.landing ? { taskId, outcome: "landing" } : { taskId, outcome: "held", reason: landed.held };
   };
 

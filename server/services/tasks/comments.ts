@@ -45,6 +45,14 @@ function supportsCommentQuiet(): boolean {
     return commentQuietColumn;
   }
 
+  let commentAgentNoteColumn: boolean | null = null;
+
+function supportsCommentAgentNote(): boolean {
+    commentAgentNoteColumn ??= (db.prepare("PRAGMA table_info(task_comments)").all() as Array<{ name?: string }>)
+      .some((column) => column.name === "agent_note");
+    return commentAgentNoteColumn;
+  }
+
 /**
    * Third of the same family, for the row that says WHICH comments a resume
    * envelope carried (`messages.blocks`). The task tables are this service's
@@ -81,7 +89,7 @@ recheckRecentDeliveries(sinceIso: string): number {
       return rows.length;
     },
 
-addComment({ taskId, author: rawAuthor, content, mentions, media, projectId, questionOptions, kind, once, replaces, messageId, origin, quiet }): TaskComment {
+addComment({ taskId, author: rawAuthor, content, mentions, media, projectId, questionOptions, kind, once, replaces, messageId, origin, quiet, agentNote }): TaskComment {
       // The kind is whitelisted, never passed through: an unknown value reads
       // as a plain comment, so a typo at a call site costs a visible row rather
       // than a hidden one. 'service' = the dispatcher's own bookkeeping, marked
@@ -202,6 +210,15 @@ addComment({ taskId, author: rawAuthor, content, mentions, media, projectId, que
       // column says "this row is a note", never "this row is an answer", which
       // is already what every word in the thread is by default.
       if (supportsCommentQuiet() && quiet === true) { insertColumns.push("quiet"); values.push(1); }
+      // The first agent word after a person's is the answer they are waiting
+      // for: it stays in view even when the writer marked it as a note.
+      if (agentNote === true && !isPlanDelivery && !questionOptions?.length && !body.includes("```question") && supportsCommentAgentNote()) {
+        const spoken = db.prepare(
+          "SELECT author FROM task_comments WHERE task_id = ? AND kind IN ('comment', 'delivery') AND author != 'system' ORDER BY created_at DESC, rowid DESC LIMIT 1",
+        ).get(taskId) as { author: string } | null;
+        // A guest (`guest:<deviceId>`) is a person too.
+        if (spoken?.author !== HUMAN_AUTHOR && !spoken?.author.startsWith("guest:")) { insertColumns.push("agent_note"); values.push(1); }
+      }
       db.prepare(
         `INSERT INTO task_comments (${insertColumns.join(", ")}) VALUES (${insertColumns.map(() => "?").join(", ")})`,
       ).run(...values);

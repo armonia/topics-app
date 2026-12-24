@@ -142,7 +142,15 @@ export function createUsageRouter(ctx: AppContext, deps: { waiting?: WaitingStor
           if (s.hog) deps.waiting?.open({ tipo: "decisione", key: `hog:${s.id}`, title: s.title || s.id, why: `One session has been open for over 24 h and does at least half of the consumption (${Math.round(s.weekShare * 100)}% of the week).`, from: "usage" }, { at: now });
         }
       }
-      return json(topSessionsCache.data);
+      // Which chat runs each session is asked at every read, not cached with the
+      // scan: a session adopted or archived a second ago must open right.
+      const owner = db.prepare("SELECT session_key AS sessionKey FROM claude_code_sessions WHERE claude_session_id = ?");
+      const sessions = topSessionsCache.data.sessions.map((s) => {
+        const row = owner.get(s.id) as { sessionKey: string } | null;
+        const topic = row ? ctx.getTopicBySessionKey(row.sessionKey) : null;
+        return topic && !topic.archived ? { ...s, topicId: topic.id } : s;
+      });
+      return json({ ...topSessionsCache.data, sessions });
     }
 
     // POST /api/usage/top-sessions/send {sessionId, text}: writes into one of the listed sessions.

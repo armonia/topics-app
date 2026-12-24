@@ -188,7 +188,7 @@ describe("a server shutdown during the pre-review checks of a delivery", () => {
     );
 
     expect(seen).toEqual([202, 202, "ECONNREFUSED", 200]);
-    expect(outcome).toBe(`task ${d.id} → review`);
+    expect(outcome).toBe(`task ${d.id} → review «consegna»`);
     expect((await d.read()).status).toBe("review");
   }, 60_000);
 });

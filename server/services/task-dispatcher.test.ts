@@ -232,7 +232,7 @@ describe("task-dispatcher", () => {
     await flush();
 
     expect(h.turns.length).toBe(1);
-    expect(h.turns[0].content).toContain("A FUTURE STEP IS A CARD, NEVER A PROMISE IN A COMMENT");
+    expect(h.turns[0].content).toContain("A future step is a card, not a promise in a comment");
     expect(h.turns[0].content).toContain('create_task(text=<step>, blockedByTaskId="t1")');
     h.dispatcher.shutdown();
   });
@@ -804,7 +804,7 @@ describe("task-dispatcher", () => {
     const h = harness({ livenessGraceMs: 0, isTurnAlive: () => false, getSessionUsage: () => usage as never });
     h.svc.updateBoardSettings(PID, { autoDispatch: true, dispatchRetryCap: 5 });
     seedTask(h.db, { id: "t1", status: "todo" });
-    h.svc.recordAgentUsage({ taskId: "t1", addMs: 0, addTokens: 40_000, addCacheReadTokens: 0 });
+    h.svc.raiseAgentUsage({ taskId: "t1", tokens: 40_000, cacheReadTokens: 0 });
 
     await h.dispatcher.tick(PID);      // il turno parte SENZA poter leggere
     await flush();
@@ -899,7 +899,7 @@ describe("task-dispatcher", () => {
     h.svc.updateBoardSettings(PID, { autoDispatch: true });
     seedTask(h.db, { id: "t1", status: "todo" });
     // Un turno di lavoro già speso su questa card: non è il primo giro.
-    h.svc.recordAgentUsage({ taskId: "t1", addMs: 120_000, addTokens: 4_000, addCacheReadTokens: 0 });
+    h.db.run("UPDATE tasks SET agent_ms = 120000, agent_tokens = 4000 WHERE id = 't1'");
     await h.dispatcher.tick(PID);
     await flush();
 

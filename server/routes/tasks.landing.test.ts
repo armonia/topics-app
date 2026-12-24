@@ -23,6 +23,8 @@ import type { Database } from "bun:sqlite";
 import { createTasksRouter } from "./tasks";
 import { createTaskService, LAND_ACTION_LABEL } from "../services/tasks";
 import { hasCodeToLand, PUBLISH_ACTION_LABEL } from "../../shared/board";
+// The words of the board travel with their page: the sentence quoted here is one of them.
+import "../../client/src/lib/i18n-board-words";
 import { t as label } from "../../client/src/lib/i18n";
 import { freshDb, makeCtx, call, setCiPhaseMode } from "./tasks-test-support";
 

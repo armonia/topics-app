@@ -1,0 +1,4738 @@
+{
+ "measuredAt": "2026-12-23T14:14:30.169Z",
+ "runtime": "bun 1.4.5 on linux/x64",
+ "corpus": {
+  "topics": 60,
+  "messagesPerTopic": 20,
+  "longChatMessages": 2000,
+  "tasks": 500,
+  "turns": 4,
+  "textPieces": 600,
+  "pieceMs": 50
+ },
+ "idleSeconds": 60,
+ "phases": [
+  {
+   "name": "idle, no window",
+   "seconds": 62,
+   "processes": [
+    {
+     "name": "server (bun server.ts)",
+     "pssMb": 152,
+     "cpuPercent": 4.1
+    },
+    {
+     "name": "node pty-bridge.mjs --socket topics-pty-bridge-e2e-14836.sock",
+     "pssMb": 44,
+     "cpuPercent": 0
+    },
+    {
+     "name": "bun ai-bridge.mjs --socket topics-ai-bridge-e2e-14836.sock",
+     "pssMb": 16,
+     "cpuPercent": 1.2
+    },
+    {
+     "name": "bash start-test-server.sh",
+     "pssMb": 1,
+     "cpuPercent": 0
+    },
+    {
+     "name": "sleep 10800",
+     "pssMb": 0,
+     "cpuPercent": 0
+    }
+   ],
+   "serverPeakPssMb": 157,
+   "memory": {
+    "rss": 189038592,
+    "jsHeap": 40345586,
+    "jsHeapCapacity": 50684338,
+    "extraMemory": 26595170,
+    "objects": 185212
+   },
+   "http": {},
+   "wsOut": {},
+   "wsIn": {},
+   "sql": {
+    "read topics": {
+     "n": 26,
+     "ms": 4.4,
+     "bytes": 0
+    },
+    "read claude_code_sessions": {
+     "n": 86,
+     "ms": 5.1,
+     "bytes": 0
+    },
+    "read terminal_sessions": {
+     "n": 12,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "read board_settings": {
+     "n": 14,
+     "ms": 0.4,
+     "bytes": 0
+    },
+    "read tasks": {
+     "n": 97,
+     "ms": 45.1,
+     "bytes": 0
+    },
+    "read people": {
+     "n": 6,
+     "ms": 2,
+     "bytes": 0
+    },
+    "read devices": {
+     "n": 6,
+     "ms": 2,
+     "bytes": 0
+    },
+    "read task_comments": {
+     "n": 20,
+     "ms": 5.7,
+     "bytes": 0
+    },
+    "read task_attempts": {
+     "n": 7,
+     "ms": 1,
+     "bytes": 0
+    },
+    "read subagents": {
+     "n": 14,
+     "ms": 0.8,
+     "bytes": 0
+    },
+    "write scheduled_job_runs": {
+     "n": 4,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "read deliveries": {
+     "n": 4,
+     "ms": 0,
+     "bytes": 0
+    },
+    "read mail_rule_actions": {
+     "n": 13,
+     "ms": 0.5,
+     "bytes": 0
+    },
+    "read projects": {
+     "n": 8,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "read machines": {
+     "n": 26,
+     "ms": 0.4,
+     "bytes": 0
+    },
+    "write machines": {
+     "n": 11,
+     "ms": 1,
+     "bytes": 0
+    },
+    "read app_settings": {
+     "n": 89,
+     "ms": 1.4,
+     "bytes": 0
+    },
+    "read scheduled_engine_state": {
+     "n": 4,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "write scheduled_engine_state": {
+     "n": 4,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "read scheduled_job_runs": {
+     "n": 32,
+     "ms": 0.3,
+     "bytes": 0
+    },
+    "read scheduled_jobs": {
+     "n": 36,
+     "ms": 0.5,
+     "bytes": 0
+    },
+    "read delegated_node_requests": {
+     "n": 12,
+     "ms": 0.3,
+     "bytes": 0
+    },
+    "read task_no_local_check_reservations": {
+     "n": 6,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "read mail_waits": {
+     "n": 43,
+     "ms": 0.9,
+     "bytes": 0
+    },
+    "read pr_waits": {
+     "n": 8,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "read worktrees": {
+     "n": 2,
+     "ms": 0,
+     "bytes": 0
+    },
+    "read task_labels": {
+     "n": 6,
+     "ms": 2.1,
+     "bytes": 0
+    },
+    "read d": {
+     "n": 6,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "read guest": {
+     "n": 6,
+     "ms": 2,
+     "bytes": 0
+    },
+    "read mail_rule_owed": {
+     "n": 13,
+     "ms": 1,
+     "bytes": 0
+    },
+    "read mail_messages": {
+     "n": 13,
+     "ms": 1,
+     "bytes": 0
+    },
+    "write topics_check_samples": {
+     "n": 2,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "read topics_check_samples": {
+     "n": 1,
+     "ms": 0,
+     "bytes": 0
+    },
+    "read project_quota": {
+     "n": 1,
+     "ms": 0,
+     "bytes": 0
+    }
+   },
+   "timers": {
+    "server/lib/loop-lag-sampler.ts:215 every 500ms": {
+     "n": 124,
+     "ms": 10.1,
+     "bytes": 0
+    },
+    "server/lib/claude-session-tracker.ts:954 every 1500ms": {
+     "n": 42,
+     "ms": 10.4,
+     "bytes": 0
+    },
+    "server/lib/claude-session-tracker.ts:1147 every 1500ms": {
+     "n": 42,
+     "ms": 1.9,
+     "bytes": 0
+    },
+    "server/lib/subagent-runtime.ts:718 every 2000ms": {
+     "n": 31,
+     "ms": 2.7,
+     "bytes": 0
+    },
+    "server/providers/claude-code.ts:642 every 4000ms": {
+     "n": 15,
+     "ms": 1.1,
+     "bytes": 0
+    },
+    "server/lib/subagent-remote-wiring.ts:289 every 5000ms": {
+     "n": 13,
+     "ms": 3.9,
+     "bytes": 0
+    },
+    "server/mail/waits/service.ts:122 every 5000ms": {
+     "n": 13,
+     "ms": 5.2,
+     "bytes": 0
+    },
+    "server/lib/beat.ts:11 every 5000ms": {
+     "n": 13,
+     "ms": 4.4,
+     "bytes": 0
+    },
+    "server/mail/inbox/inbox.ts:203 every 5000ms": {
+     "n": 13,
+     "ms": 3.4,
+     "bytes": 0
+    },
+    "server/boot/governor.ts:303 every 10000ms": {
+     "n": 6,
+     "ms": 17.5,
+     "bytes": 0
+    },
+    "server/lib/hub-live.ts:313 every 15000ms": {
+     "n": 4,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "server/schedule/engine.ts:461 every 15000ms": {
+     "n": 4,
+     "ms": 8,
+     "bytes": 0
+    },
+    "server/services/discord-presence.ts:305 every 15000ms": {
+     "n": 4,
+     "ms": 0.7,
+     "bytes": 0
+    },
+    "server/lib/ai-bridge-client.ts:575 every 15000ms": {
+     "n": 4,
+     "ms": 1.1,
+     "bytes": 0
+    },
+    "server/boot/governor.ts:298 every 20000ms": {
+     "n": 3,
+     "ms": 0.7,
+     "bytes": 0
+    },
+    "server/routes/status.ts:231 every 30000ms": {
+     "n": 2,
+     "ms": 0.4,
+     "bytes": 0
+    },
+    "server/pr-waits/service.ts:171 every 30000ms": {
+     "n": 2,
+     "ms": 1.3,
+     "bytes": 0
+    },
+    "server/lib/claude-session-tracker.ts:1171 every 30000ms": {
+     "n": 2,
+     "ms": 0.6,
+     "bytes": 0
+    },
+    "server/boot/heartbeat.ts:105 every 30000ms": {
+     "n": 2,
+     "ms": 2,
+     "bytes": 0
+    },
+    "server/boot/terminals-ws.ts:63 every 30000ms": {
+     "n": 2,
+     "ms": 0.3,
+     "bytes": 0
+    },
+    "server/routes/terminal-bridge-socket.ts:584 every 30000ms": {
+     "n": 2,
+     "ms": 0.8,
+     "bytes": 0
+    },
+    "server/boot/timers-shutdown.ts:125 every 30000ms": {
+     "n": 2,
+     "ms": 2.6,
+     "bytes": 0
+    },
+    "server/routes/terminal-session-create.ts:442 every 45000ms": {
+     "n": 1,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "server/browser-service.ts:1183 every 60000ms": {
+     "n": 1,
+     "ms": 0.6,
+     "bytes": 0
+    },
+    "server/providers/native/provider.ts:428 every 60000ms": {
+     "n": 1,
+     "ms": 0.3,
+     "bytes": 0
+    },
+    "server/routes/tool-sources.ts:97 every 60000ms": {
+     "n": 1,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "server/lib/bundle-probe.ts:83 every 60000ms": {
+     "n": 1,
+     "ms": 0.7,
+     "bytes": 0
+    },
+    "server/boot/relay.ts:132 every 60000ms": {
+     "n": 1,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "server/lib/heap-census.ts:97 every 60000ms": {
+     "n": 1,
+     "ms": 0.1,
+     "bytes": 0
+    }
+   }
+  },
+  {
+   "name": "first window load",
+   "seconds": 10,
+   "processes": [
+    {
+     "name": "server (bun server.ts)",
+     "pssMb": 158,
+     "cpuPercent": 5.3
+    },
+    {
+     "name": "node pty-bridge.mjs --socket topics-pty-bridge-e2e-14836.sock",
+     "pssMb": 43,
+     "cpuPercent": 0
+    },
+    {
+     "name": "bun ai-bridge.mjs --socket topics-ai-bridge-e2e-14836.sock",
+     "pssMb": 15,
+     "cpuPercent": 1.1
+    },
+    {
+     "name": "bash start-test-server.sh",
+     "pssMb": 1,
+     "cpuPercent": 0
+    },
+    {
+     "name": "sleep 10800",
+     "pssMb": 0,
+     "cpuPercent": 0
+    }
+   ],
+   "serverPeakPssMb": 160,
+   "memory": {
+    "rss": 197545984,
+    "jsHeap": 42476238,
+    "jsHeapCapacity": 54781998,
+    "extraMemory": 28162974,
+    "objects": 193212
+   },
+   "http": {
+    "GET /api/topics": {
+     "n": 2,
+     "ms": 3,
+     "bytes": 22137
+    },
+    "GET /api/system/presence": {
+     "n": 2,
+     "ms": 1.6,
+     "bytes": 285
+    },
+    "GET /": {
+     "n": 1,
+     "ms": 0.8,
+     "bytes": 0
+    },
+    "GET /boot.js": {
+     "n": 1,
+     "ms": 0.7,
+     "bytes": 0
+    },
+    "GET /assets/*": {
+     "n": 78,
+     "ms": 7.6,
+     "bytes": 0
+    },
+    "GET /icons/*": {
+     "n": 1,
+     "ms": 0,
+     "bytes": 0
+    },
+    "GET /sw.js": {
+     "n": 1,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "GET /api/hub-live": {
+     "n": 1,
+     "ms": 14.6,
+     "bytes": 2
+    },
+    "GET /api/worktrees": {
+     "n": 1,
+     "ms": 0.4,
+     "bytes": 16
+    },
+    "GET /api/system/agents-health": {
+     "n": 1,
+     "ms": 4.2,
+     "bytes": 409
+    },
+    "GET /api/app-settings": {
+     "n": 3,
+     "ms": 2.5,
+     "bytes": 5266
+    },
+    "GET /api/ui-state/claude-prefs-skip": {
+     "n": 1,
+     "ms": 1.1,
+     "bytes": 4
+    },
+    "GET /ws (upgrade)": {
+     "n": 1,
+     "ms": 3.6,
+     "bytes": 0
+    },
+    "GET /api/all-boards/tasks": {
+     "n": 1,
+     "ms": 22.2,
+     "bytes": 830293
+    },
+    "GET /api/open-questions": {
+     "n": 1,
+     "ms": 0.8,
+     "bytes": 16
+    },
+    "GET /api/terminal/sessions": {
+     "n": 1,
+     "ms": 5.2,
+     "bytes": 2
+    },
+    "GET /api/ui-state/theme": {
+     "n": 1,
+     "ms": 0.8,
+     "bytes": 4
+    },
+    "GET /api/claude-sessions": {
+     "n": 1,
+     "ms": 0.5,
+     "bytes": 15
+    },
+    "GET /api/topics/streaming": {
+     "n": 1,
+     "ms": 1.1,
+     "bytes": 29
+    },
+    "GET /api/ui-state/settings": {
+     "n": 1,
+     "ms": 0.5,
+     "bytes": 4
+    },
+    "GET /api/browser/status": {
+     "n": 1,
+     "ms": 0.3,
+     "bytes": 43
+    },
+    "GET /api/auth/session": {
+     "n": 1,
+     "ms": 0.6,
+     "bytes": 115
+    },
+    "GET /api/people": {
+     "n": 2,
+     "ms": 3.7,
+     "bytes": 510
+    },
+    "GET /api/ui-state/sidebar-state": {
+     "n": 1,
+     "ms": 0.6,
+     "bytes": 4
+    },
+    "GET /api/auth/orgs": {
+     "n": 1,
+     "ms": 1.1,
+     "bytes": 146
+    },
+    "GET /api/friendships": {
+     "n": 1,
+     "ms": 0.8,
+     "bytes": 42
+    },
+    "GET /api/auth/devices": {
+     "n": 2,
+     "ms": 1.7,
+     "bytes": 318
+    },
+    "GET /api/topics/previews": {
+     "n": 2,
+     "ms": 10.9,
+     "bytes": 12689
+    },
+    "PUT /api/ui-state/tombstones-terminal": {
+     "n": 1,
+     "ms": 2.3,
+     "bytes": 46
+    },
+    "PUT /api/ui-state/tombstones-browser": {
+     "n": 1,
+     "ms": 0.6,
+     "bytes": 46
+    },
+    "GET /api/live-work": {
+     "n": 1,
+     "ms": 0.6,
+     "bytes": 13
+    },
+    "GET /api/dispatch/brakes": {
+     "n": 1,
+     "ms": 2,
+     "bytes": 71
+    },
+    "GET /api/all-boards/projects": {
+     "n": 1,
+     "ms": 3,
+     "bytes": 114
+    },
+    "GET /api/system/status": {
+     "n": 1,
+     "ms": 12.2,
+     "bytes": 1737
+    },
+    "GET /api/auth/orgs/:id/members": {
+     "n": 1,
+     "ms": 1.3,
+     "bytes": 180
+    },
+    "GET /api/system/agents": {
+     "n": 1,
+     "ms": 2,
+     "bytes": 1350
+    },
+    "GET /api/providers/snapshot": {
+     "n": 1,
+     "ms": 0.7,
+     "bytes": 3318
+    },
+    "PUT /api/app-settings": {
+     "n": 1,
+     "ms": 2.6,
+     "bytes": 1799
+    },
+    "GET /api/auth/pair/pending": {
+     "n": 1,
+     "ms": 0.6,
+     "bytes": 15
+    },
+    "GET /api/machines/primary-hold": {
+     "n": 1,
+     "ms": 0.9,
+     "bytes": 54
+    },
+    "GET /api/ui-state/pane-store-v2": {
+     "n": 1,
+     "ms": 1,
+     "bytes": 4
+    }
+   },
+   "wsOut": {
+    "app connected": {
+     "n": 1,
+     "ms": 0,
+     "bytes": 70
+    },
+    "app memory:pressure": {
+     "n": 1,
+     "ms": 0,
+     "bytes": 43
+    },
+    "app welcome": {
+     "n": 1,
+     "ms": 0,
+     "bytes": 263
+    },
+    "app attention:init": {
+     "n": 1,
+     "ms": 0,
+     "bytes": 35
+    },
+    "app ui-state:init": {
+     "n": 1,
+     "ms": 0,
+     "bytes": 44
+    },
+    "app providers:snapshot": {
+     "n": 1,
+     "ms": 0,
+     "bytes": 3359
+    },
+    "app turn:snapshot": {
+     "n": 1,
+     "ms": 0,
+     "bytes": 95
+    },
+    "app presence:windows": {
+     "n": 1,
+     "ms": 0,
+     "bytes": 182
+    },
+    "app ui-state:updated": {
+     "n": 2,
+     "ms": 0,
+     "bytes": 337
+    }
+   },
+   "wsIn": {
+    "app presence:announce": {
+     "n": 1,
+     "ms": 6.7,
+     "bytes": 119
+    },
+    "app subscribe": {
+     "n": 1,
+     "ms": 0.3,
+     "bytes": 34
+    },
+    "app hello": {
+     "n": 1,
+     "ms": 1.2,
+     "bytes": 186
+    }
+   },
+   "sql": {
+    "read topics": {
+     "n": 27,
+     "ms": 2.5,
+     "bytes": 0
+    },
+    "read claude_code_sessions": {
+     "n": 14,
+     "ms": 0.8,
+     "bytes": 0
+    },
+    "read terminal_sessions": {
+     "n": 5,
+     "ms": 0,
+     "bytes": 0
+    },
+    "write terminal_sessions": {
+     "n": 1,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "read board_settings": {
+     "n": 4,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "write app_settings": {
+     "n": 1,
+     "ms": 0,
+     "bytes": 0
+    },
+    "read tasks": {
+     "n": 27,
+     "ms": 14.4,
+     "bytes": 0
+    },
+    "read messages": {
+     "n": 4,
+     "ms": 0.7,
+     "bytes": 0
+    },
+    "read installation_owners": {
+     "n": 8,
+     "ms": 0.4,
+     "bytes": 0
+    },
+    "read installation": {
+     "n": 3,
+     "ms": 0,
+     "bytes": 0
+    },
+    "read people": {
+     "n": 22,
+     "ms": 1.3,
+     "bytes": 0
+    },
+    "read orgs": {
+     "n": 5,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "read devices": {
+     "n": 7,
+     "ms": 0.8,
+     "bytes": 0
+    },
+    "read task_comments": {
+     "n": 12,
+     "ms": 1.7,
+     "bytes": 0
+    },
+    "read task_attempts": {
+     "n": 1,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "read subagents": {
+     "n": 7,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "write scheduled_job_runs": {
+     "n": 1,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "read deliveries": {
+     "n": 1,
+     "ms": 0,
+     "bytes": 0
+    },
+    "read mail_rule_actions": {
+     "n": 2,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "read ui_state": {
+     "n": 11,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "read projects": {
+     "n": 10,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "read machines": {
+     "n": 2,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "write machines": {
+     "n": 1,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "read app_settings": {
+     "n": 28,
+     "ms": 0.4,
+     "bytes": 0
+    },
+    "read scheduled_engine_state": {
+     "n": 1,
+     "ms": 0,
+     "bytes": 0
+    },
+    "write scheduled_engine_state": {
+     "n": 1,
+     "ms": 0,
+     "bytes": 0
+    },
+    "read scheduled_job_runs": {
+     "n": 8,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "read scheduled_jobs": {
+     "n": 10,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "read delegated_node_requests": {
+     "n": 2,
+     "ms": 0,
+     "bytes": 0
+    },
+    "read unread": {
+     "n": 1,
+     "ms": 0,
+     "bytes": 0
+    },
+    "read task_no_local_check_reservations": {
+     "n": 1,
+     "ms": 0,
+     "bytes": 0
+    },
+    "read mail_waits": {
+     "n": 7,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "read pr_waits": {
+     "n": 1,
+     "ms": 0,
+     "bytes": 0
+    },
+    "read topic_links": {
+     "n": 2,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "read topic_context_files": {
+     "n": 2,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "read topic_pinned_messages": {
+     "n": 2,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "read topic_disabled_sources": {
+     "n": 2,
+     "ms": 0,
+     "bytes": 0
+    },
+    "read chat_forks": {
+     "n": 2,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "read global_orchestrator_sessions": {
+     "n": 2,
+     "ms": 0,
+     "bytes": 0
+    },
+    "read worktrees": {
+     "n": 1,
+     "ms": 0,
+     "bytes": 0
+    },
+    "read task_labels": {
+     "n": 2,
+     "ms": 0.7,
+     "bytes": 0
+    },
+    "read d": {
+     "n": 2,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "read guest": {
+     "n": 2,
+     "ms": 0.5,
+     "bytes": 0
+    },
+    "read mail_rule_owed": {
+     "n": 2,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "read mail_messages": {
+     "n": 2,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "read notification_log": {
+     "n": 2,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "read open_questions": {
+     "n": 1,
+     "ms": 0,
+     "bytes": 0
+    },
+    "read org_members": {
+     "n": 5,
+     "ms": 0.3,
+     "bytes": 0
+    },
+    "read follows": {
+     "n": 8,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "read friendships": {
+     "n": 3,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "write ui_state": {
+     "n": 2,
+     "ms": 0.1,
+     "bytes": 0
+    }
+   },
+   "timers": {
+    "server/lib/loop-lag-sampler.ts:215 every 500ms": {
+     "n": 18,
+     "ms": 1,
+     "bytes": 0
+    },
+    "server/lib/claude-session-tracker.ts:954 every 1500ms": {
+     "n": 6,
+     "ms": 1,
+     "bytes": 0
+    },
+    "server/lib/claude-session-tracker.ts:1147 every 1500ms": {
+     "n": 6,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "server/lib/subagent-runtime.ts:718 every 2000ms": {
+     "n": 4,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "server/providers/claude-code.ts:642 every 4000ms": {
+     "n": 2,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "server/lib/subagent-remote-wiring.ts:289 every 5000ms": {
+     "n": 2,
+     "ms": 0.7,
+     "bytes": 0
+    },
+    "server/mail/waits/service.ts:122 every 5000ms": {
+     "n": 2,
+     "ms": 0.9,
+     "bytes": 0
+    },
+    "server/lib/beat.ts:11 every 5000ms": {
+     "n": 2,
+     "ms": 0.8,
+     "bytes": 0
+    },
+    "server/mail/inbox/inbox.ts:203 every 5000ms": {
+     "n": 2,
+     "ms": 0.6,
+     "bytes": 0
+    },
+    "server/boot/governor.ts:303 every 10000ms": {
+     "n": 1,
+     "ms": 1.4,
+     "bytes": 0
+    },
+    "server/lib/hub-live.ts:313 every 15000ms": {
+     "n": 1,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "server/schedule/engine.ts:461 every 15000ms": {
+     "n": 1,
+     "ms": 2.5,
+     "bytes": 0
+    },
+    "server/services/discord-presence.ts:305 every 15000ms": {
+     "n": 1,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "server/lib/ai-bridge-client.ts:575 every 15000ms": {
+     "n": 1,
+     "ms": 0.3,
+     "bytes": 0
+    }
+   }
+  },
+  {
+   "name": "idle, one window",
+   "seconds": 62,
+   "processes": [
+    {
+     "name": "server (bun server.ts)",
+     "pssMb": 168,
+     "cpuPercent": 3.6
+    },
+    {
+     "name": "node pty-bridge.mjs --socket topics-pty-bridge-e2e-14836.sock",
+     "pssMb": 43,
+     "cpuPercent": 0
+    },
+    {
+     "name": "bun ai-bridge.mjs --socket topics-ai-bridge-e2e-14836.sock",
+     "pssMb": 15,
+     "cpuPercent": 1.2
+    },
+    {
+     "name": "bash start-test-server.sh",
+     "pssMb": 1,
+     "cpuPercent": 0
+    },
+    {
+     "name": "sleep 10800",
+     "pssMb": 0,
+     "cpuPercent": 0
+    }
+   ],
+   "serverPeakPssMb": 166,
+   "memory": {
+    "rss": 201125888,
+    "jsHeap": 41779331,
+    "jsHeapCapacity": 54897459,
+    "extraMemory": 27592163,
+    "objects": 192386
+   },
+   "http": {
+    "GET /api/system/presence": {
+     "n": 7,
+     "ms": 4.5,
+     "bytes": 994
+    },
+    "GET /api/system/agents-health": {
+     "n": 4,
+     "ms": 4.4,
+     "bytes": 1663
+    },
+    "GET /api/app-settings": {
+     "n": 2,
+     "ms": 1.2,
+     "bytes": 3540
+    },
+    "GET /api/topics/streaming": {
+     "n": 4,
+     "ms": 1.2,
+     "bytes": 116
+    },
+    "GET /api/browser/status": {
+     "n": 2,
+     "ms": 0.7,
+     "bytes": 86
+    },
+    "GET /api/people": {
+     "n": 1,
+     "ms": 3.9,
+     "bytes": 255
+    },
+    "GET /api/auth/orgs": {
+     "n": 1,
+     "ms": 1,
+     "bytes": 146
+    },
+    "GET /api/friendships": {
+     "n": 1,
+     "ms": 1.8,
+     "bytes": 42
+    },
+    "GET /api/dispatch/brakes": {
+     "n": 1,
+     "ms": 2.4,
+     "bytes": 71
+    },
+    "GET /api/system/status": {
+     "n": 1,
+     "ms": 9.5,
+     "bytes": 1723
+    },
+    "GET /api/auth/orgs/:id/members": {
+     "n": 1,
+     "ms": 1.1,
+     "bytes": 180
+    }
+   },
+   "wsOut": {
+    "app machine:upserted": {
+     "n": 2,
+     "ms": 0,
+     "bytes": 848
+    },
+    "app pong": {
+     "n": 2,
+     "ms": 0,
+     "bytes": 30
+    }
+   },
+   "wsIn": {
+    "app ping": {
+     "n": 2,
+     "ms": 0.9,
+     "bytes": 30
+    }
+   },
+   "sql": {
+    "read topics": {
+     "n": 46,
+     "ms": 3.4,
+     "bytes": 0
+    },
+    "read claude_code_sessions": {
+     "n": 88,
+     "ms": 4.6,
+     "bytes": 0
+    },
+    "read terminal_sessions": {
+     "n": 16,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "read board_settings": {
+     "n": 14,
+     "ms": 0.3,
+     "bytes": 0
+    },
+    "read tasks": {
+     "n": 113,
+     "ms": 45.7,
+     "bytes": 0
+    },
+    "read messages": {
+     "n": 1,
+     "ms": 1.7,
+     "bytes": 0
+    },
+    "read installation_owners": {
+     "n": 5,
+     "ms": 0.3,
+     "bytes": 0
+    },
+    "read installation": {
+     "n": 2,
+     "ms": 0,
+     "bytes": 0
+    },
+    "read people": {
+     "n": 16,
+     "ms": 3.2,
+     "bytes": 0
+    },
+    "read orgs": {
+     "n": 4,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "read devices": {
+     "n": 8,
+     "ms": 1.8,
+     "bytes": 0
+    },
+    "read task_comments": {
+     "n": 24,
+     "ms": 5.1,
+     "bytes": 0
+    },
+    "write message_tool_outputs_backfill": {
+     "n": 1,
+     "ms": 0,
+     "bytes": 0
+    },
+    "read task_attempts": {
+     "n": 6,
+     "ms": 0.4,
+     "bytes": 0
+    },
+    "read subagents": {
+     "n": 14,
+     "ms": 0.5,
+     "bytes": 0
+    },
+    "write scheduled_job_runs": {
+     "n": 4,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "read deliveries": {
+     "n": 4,
+     "ms": 0,
+     "bytes": 0
+    },
+    "read mail_rule_actions": {
+     "n": 13,
+     "ms": 0.5,
+     "bytes": 0
+    },
+    "read ui_state": {
+     "n": 3,
+     "ms": 0,
+     "bytes": 0
+    },
+    "read projects": {
+     "n": 20,
+     "ms": 0.5,
+     "bytes": 0
+    },
+    "read machines": {
+     "n": 22,
+     "ms": 0.4,
+     "bytes": 0
+    },
+    "write machines": {
+     "n": 10,
+     "ms": 0.5,
+     "bytes": 0
+    },
+    "read app_settings": {
+     "n": 95,
+     "ms": 1.4,
+     "bytes": 0
+    },
+    "read scheduled_engine_state": {
+     "n": 4,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "write scheduled_engine_state": {
+     "n": 4,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "read scheduled_job_runs": {
+     "n": 32,
+     "ms": 0.3,
+     "bytes": 0
+    },
+    "read scheduled_jobs": {
+     "n": 37,
+     "ms": 0.4,
+     "bytes": 0
+    },
+    "read delegated_node_requests": {
+     "n": 12,
+     "ms": 0.3,
+     "bytes": 0
+    },
+    "read task_no_local_check_reservations": {
+     "n": 6,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "read mail_waits": {
+     "n": 43,
+     "ms": 0.7,
+     "bytes": 0
+    },
+    "read pr_waits": {
+     "n": 8,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "read worktrees": {
+     "n": 5,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "read task_labels": {
+     "n": 6,
+     "ms": 1.9,
+     "bytes": 0
+    },
+    "read d": {
+     "n": 6,
+     "ms": 0.6,
+     "bytes": 0
+    },
+    "read guest": {
+     "n": 6,
+     "ms": 1.6,
+     "bytes": 0
+    },
+    "read mail_rule_owed": {
+     "n": 13,
+     "ms": 0.7,
+     "bytes": 0
+    },
+    "read mail_messages": {
+     "n": 13,
+     "ms": 0.7,
+     "bytes": 0
+    },
+    "read project_quota": {
+     "n": 1,
+     "ms": 0,
+     "bytes": 0
+    },
+    "read notification_log": {
+     "n": 2,
+     "ms": 0,
+     "bytes": 0
+    },
+    "read org_members": {
+     "n": 4,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "read follows": {
+     "n": 4,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "read friendships": {
+     "n": 2,
+     "ms": 1.3,
+     "bytes": 0
+    },
+    "read board_workflow_rules": {
+     "n": 2,
+     "ms": 0,
+     "bytes": 0
+    },
+    "read message_tool_outputs_backfill": {
+     "n": 1,
+     "ms": 0,
+     "bytes": 0
+    }
+   },
+   "timers": {
+    "server/lib/loop-lag-sampler.ts:215 every 500ms": {
+     "n": 122,
+     "ms": 6.1,
+     "bytes": 0
+    },
+    "server/lib/claude-session-tracker.ts:954 every 1500ms": {
+     "n": 41,
+     "ms": 7,
+     "bytes": 0
+    },
+    "server/lib/claude-session-tracker.ts:1147 every 1500ms": {
+     "n": 41,
+     "ms": 1.1,
+     "bytes": 0
+    },
+    "server/lib/subagent-runtime.ts:718 every 2000ms": {
+     "n": 31,
+     "ms": 1.6,
+     "bytes": 0
+    },
+    "server/providers/claude-code.ts:642 every 4000ms": {
+     "n": 16,
+     "ms": 1,
+     "bytes": 0
+    },
+    "server/lib/subagent-remote-wiring.ts:289 every 5000ms": {
+     "n": 13,
+     "ms": 2.9,
+     "bytes": 0
+    },
+    "server/mail/waits/service.ts:122 every 5000ms": {
+     "n": 13,
+     "ms": 3.3,
+     "bytes": 0
+    },
+    "server/lib/beat.ts:11 every 5000ms": {
+     "n": 13,
+     "ms": 2.7,
+     "bytes": 0
+    },
+    "server/mail/inbox/inbox.ts:203 every 5000ms": {
+     "n": 13,
+     "ms": 2.7,
+     "bytes": 0
+    },
+    "server/boot/governor.ts:303 every 10000ms": {
+     "n": 6,
+     "ms": 11.2,
+     "bytes": 0
+    },
+    "server/lib/hub-live.ts:313 every 15000ms": {
+     "n": 4,
+     "ms": 0.3,
+     "bytes": 0
+    },
+    "server/schedule/engine.ts:461 every 15000ms": {
+     "n": 4,
+     "ms": 6.9,
+     "bytes": 0
+    },
+    "server/services/discord-presence.ts:305 every 15000ms": {
+     "n": 4,
+     "ms": 0.6,
+     "bytes": 0
+    },
+    "server/lib/ai-bridge-client.ts:575 every 15000ms": {
+     "n": 4,
+     "ms": 0.5,
+     "bytes": 0
+    },
+    "server/boot/governor.ts:298 every 20000ms": {
+     "n": 3,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "server/routes/status.ts:231 every 30000ms": {
+     "n": 2,
+     "ms": 0.5,
+     "bytes": 0
+    },
+    "server/pr-waits/service.ts:171 every 30000ms": {
+     "n": 2,
+     "ms": 0.4,
+     "bytes": 0
+    },
+    "server/lib/claude-session-tracker.ts:1171 every 30000ms": {
+     "n": 2,
+     "ms": 0.3,
+     "bytes": 0
+    },
+    "server/boot/heartbeat.ts:105 every 30000ms": {
+     "n": 2,
+     "ms": 1.8,
+     "bytes": 0
+    },
+    "server/boot/terminals-ws.ts:63 every 30000ms": {
+     "n": 2,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "server/routes/terminal-bridge-socket.ts:584 every 30000ms": {
+     "n": 2,
+     "ms": 0.3,
+     "bytes": 0
+    },
+    "server/boot/timers-shutdown.ts:125 every 30000ms": {
+     "n": 2,
+     "ms": 4.8,
+     "bytes": 0
+    },
+    "server/routes/terminal-session-create.ts:442 every 45000ms": {
+     "n": 2,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "server/browser-service.ts:1183 every 60000ms": {
+     "n": 1,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "server/providers/native/provider.ts:428 every 60000ms": {
+     "n": 1,
+     "ms": 0,
+     "bytes": 0
+    },
+    "server/routes/tool-sources.ts:97 every 60000ms": {
+     "n": 1,
+     "ms": 0.4,
+     "bytes": 0
+    },
+    "server/lib/bundle-probe.ts:83 every 60000ms": {
+     "n": 1,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "server/boot/relay.ts:132 every 60000ms": {
+     "n": 1,
+     "ms": 0,
+     "bytes": 0
+    },
+    "server/lib/heap-census.ts:97 every 60000ms": {
+     "n": 1,
+     "ms": 0,
+     "bytes": 0
+    },
+    "server/boot/project-quota-sweep-start.ts:83 every 60000ms": {
+     "n": 1,
+     "ms": 0.3,
+     "bytes": 0
+    },
+    "server/boot/timers-shutdown.ts:54 every 120000ms": {
+     "n": 1,
+     "ms": 0.5,
+     "bytes": 0
+    }
+   }
+  },
+  {
+   "name": "person browsing chats and board",
+   "seconds": 29,
+   "processes": [
+    {
+     "name": "server (bun server.ts)",
+     "pssMb": 223,
+     "cpuPercent": 14.6
+    },
+    {
+     "name": "node pty-bridge.mjs --socket topics-pty-bridge-e2e-14836.sock",
+     "pssMb": 44,
+     "cpuPercent": 0
+    },
+    {
+     "name": "bun ai-bridge.mjs --socket topics-ai-bridge-e2e-14836.sock",
+     "pssMb": 15,
+     "cpuPercent": 1.2
+    },
+    {
+     "name": "bash start-test-server.sh",
+     "pssMb": 1,
+     "cpuPercent": 0
+    },
+    {
+     "name": "sleep 10800",
+     "pssMb": 0,
+     "cpuPercent": 0
+    }
+   ],
+   "serverPeakPssMb": 228,
+   "memory": {
+    "rss": 266788864,
+    "jsHeap": 81125523,
+    "jsHeapCapacity": 95533443,
+    "extraMemory": 50842579,
+    "objects": 422637
+   },
+   "http": {
+    "GET /api/topics": {
+     "n": 72,
+     "ms": 80,
+     "bytes": 796932
+    },
+    "GET /api/system/presence": {
+     "n": 36,
+     "ms": 13.5,
+     "bytes": 4488
+    },
+    "GET /": {
+     "n": 36,
+     "ms": 22.4,
+     "bytes": 0
+    },
+    "GET /boot.js": {
+     "n": 36,
+     "ms": 8,
+     "bytes": 0
+    },
+    "GET /assets/*": {
+     "n": 27,
+     "ms": 1.9,
+     "bytes": 0
+    },
+    "GET /sw.js": {
+     "n": 1,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "GET /api/hub-live": {
+     "n": 36,
+     "ms": 52.2,
+     "bytes": 72
+    },
+    "GET /api/worktrees": {
+     "n": 36,
+     "ms": 13.1,
+     "bytes": 576
+    },
+    "GET /api/system/agents-health": {
+     "n": 36,
+     "ms": 21.8,
+     "bytes": 14751
+    },
+    "GET /api/app-settings": {
+     "n": 73,
+     "ms": 39.4,
+     "bytes": 129210
+    },
+    "GET /api/ui-state/claude-prefs-skip": {
+     "n": 36,
+     "ms": 27.1,
+     "bytes": 144
+    },
+    "GET /ws (upgrade)": {
+     "n": 36,
+     "ms": 38.8,
+     "bytes": 0
+    },
+    "GET /api/all-boards/tasks": {
+     "n": 39,
+     "ms": 726.7,
+     "bytes": 32381427
+    },
+    "GET /api/open-questions": {
+     "n": 36,
+     "ms": 28.4,
+     "bytes": 576
+    },
+    "GET /api/terminal/sessions": {
+     "n": 36,
+     "ms": 18.4,
+     "bytes": 72
+    },
+    "GET /api/ui-state/theme": {
+     "n": 36,
+     "ms": 25.1,
+     "bytes": 144
+    },
+    "GET /api/claude-sessions": {
+     "n": 36,
+     "ms": 25,
+     "bytes": 540
+    },
+    "GET /api/topics/streaming": {
+     "n": 36,
+     "ms": 19.7,
+     "bytes": 1044
+    },
+    "GET /api/ui-state/settings": {
+     "n": 36,
+     "ms": 16.6,
+     "bytes": 144
+    },
+    "GET /api/browser/status": {
+     "n": 36,
+     "ms": 9.6,
+     "bytes": 1548
+    },
+    "GET /api/auth/session": {
+     "n": 36,
+     "ms": 12.2,
+     "bytes": 4140
+    },
+    "GET /api/people": {
+     "n": 36,
+     "ms": 54.1,
+     "bytes": 9180
+    },
+    "GET /api/ui-state/sidebar-state": {
+     "n": 36,
+     "ms": 25.6,
+     "bytes": 144
+    },
+    "GET /api/auth/orgs": {
+     "n": 36,
+     "ms": 25.5,
+     "bytes": 5256
+    },
+    "GET /api/friendships": {
+     "n": 36,
+     "ms": 18.6,
+     "bytes": 1512
+    },
+    "GET /api/auth/devices": {
+     "n": 72,
+     "ms": 43.5,
+     "bytes": 11448
+    },
+    "GET /api/topics/previews": {
+     "n": 75,
+     "ms": 65.4,
+     "bytes": 494826
+    },
+    "GET /api/live-work": {
+     "n": 36,
+     "ms": 16.7,
+     "bytes": 468
+    },
+    "GET /api/dispatch/brakes": {
+     "n": 36,
+     "ms": 78.3,
+     "bytes": 2556
+    },
+    "GET /api/all-boards/projects": {
+     "n": 36,
+     "ms": 38.6,
+     "bytes": 4104
+    },
+    "GET /api/system/status": {
+     "n": 36,
+     "ms": 223.9,
+     "bytes": 62404
+    },
+    "GET /api/auth/orgs/:id/members": {
+     "n": 36,
+     "ms": 48.5,
+     "bytes": 6480
+    },
+    "GET /api/providers/snapshot": {
+     "n": 36,
+     "ms": 25.7,
+     "bytes": 119448
+    },
+    "GET /api/auth/pair/pending": {
+     "n": 36,
+     "ms": 27.7,
+     "bytes": 540
+    },
+    "GET /api/machines/primary-hold": {
+     "n": 36,
+     "ms": 11.5,
+     "bytes": 1944
+    },
+    "POST /api/ui-state/pane-store-v2": {
+     "n": 1,
+     "ms": 6.1,
+     "bytes": 46
+    },
+    "GET /api/ui-state/:id": {
+     "n": 71,
+     "ms": 41.7,
+     "bytes": 284
+    },
+    "GET /api/topics/:id/live-work": {
+     "n": 48,
+     "ms": 46.6,
+     "bytes": 528
+    },
+    "GET /api/topics/:id/checkpoints": {
+     "n": 48,
+     "ms": 30.8,
+     "bytes": 864
+    },
+    "GET /api/topics/:id/changes": {
+     "n": 48,
+     "ms": 94.7,
+     "bytes": 1680
+    },
+    "GET /api/session-defaults": {
+     "n": 36,
+     "ms": 35.1,
+     "bytes": 6804
+    },
+    "GET /api/usage/weekly-budgets": {
+     "n": 72,
+     "ms": 56.8,
+     "bytes": 1764
+    },
+    "GET /api/context/analyze": {
+     "n": 36,
+     "ms": 87.8,
+     "bytes": 73584
+    },
+    "GET /api/slash-commands": {
+     "n": 36,
+     "ms": 27.2,
+     "bytes": 72
+    },
+    "GET /api/stt/capabilities": {
+     "n": 36,
+     "ms": 49,
+     "bytes": 21960
+    },
+    "GET /api/topics/:id/goal": {
+     "n": 36,
+     "ms": 24.6,
+     "bytes": 936
+    },
+    "GET /api/topics/:id/open-questions": {
+     "n": 36,
+     "ms": 18.9,
+     "bytes": 576
+    },
+    "GET /api/context/live": {
+     "n": 36,
+     "ms": 17.9,
+     "bytes": 576
+    },
+    "GET /api/mail-waits": {
+     "n": 48,
+     "ms": 51.4,
+     "bytes": 576
+    },
+    "POST /api/history/:id": {
+     "n": 36,
+     "ms": 83.5,
+     "bytes": 407508
+    },
+    "GET /api/unread": {
+     "n": 3,
+     "ms": 1,
+     "bytes": 6
+    }
+   },
+   "wsOut": {
+    "app connected": {
+     "n": 36,
+     "ms": 0,
+     "bytes": 2520
+    },
+    "app memory:pressure": {
+     "n": 36,
+     "ms": 0,
+     "bytes": 1548
+    },
+    "app welcome": {
+     "n": 36,
+     "ms": 0,
+     "bytes": 9468
+    },
+    "app attention:init": {
+     "n": 36,
+     "ms": 0,
+     "bytes": 1260
+    },
+    "app ui-state:init": {
+     "n": 36,
+     "ms": 0,
+     "bytes": 19764
+    },
+    "app providers:snapshot": {
+     "n": 36,
+     "ms": 0,
+     "bytes": 120924
+    },
+    "app turn:snapshot": {
+     "n": 36,
+     "ms": 0,
+     "bytes": 3420
+    },
+    "app presence:windows": {
+     "n": 36,
+     "ms": 0,
+     "bytes": 12024
+    },
+    "app ui-state:updated": {
+     "n": 1,
+     "ms": 0,
+     "bytes": 396
+    },
+    "app machine:upserted": {
+     "n": 1,
+     "ms": 0,
+     "bytes": 424
+    }
+   },
+   "wsIn": {
+    "app presence:announce": {
+     "n": 36,
+     "ms": 16,
+     "bytes": 9756
+    },
+    "app subscribe": {
+     "n": 71,
+     "ms": 3.5,
+     "bytes": 5112
+    },
+    "app hello": {
+     "n": 36,
+     "ms": 8.7,
+     "bytes": 6696
+    },
+    "app focus": {
+     "n": 71,
+     "ms": 8.6,
+     "bytes": 9478
+    }
+   },
+   "sql": {
+    "read topics": {
+     "n": 1121,
+     "ms": 57.4,
+     "bytes": 0
+    },
+    "read claude_code_sessions": {
+     "n": 80,
+     "ms": 2.8,
+     "bytes": 0
+    },
+    "read terminal_sessions": {
+     "n": 117,
+     "ms": 1.7,
+     "bytes": 0
+    },
+    "write terminal_sessions": {
+     "n": 36,
+     "ms": 5.5,
+     "bytes": 0
+    },
+    "read board_settings": {
+     "n": 81,
+     "ms": 2.1,
+     "bytes": 0
+    },
+    "read tasks": {
+     "n": 386,
+     "ms": 348.5,
+     "bytes": 0
+    },
+    "read messages": {
+     "n": 324,
+     "ms": 71.7,
+     "bytes": 0
+    },
+    "read active_branches": {
+     "n": 30,
+     "ms": 0.7,
+     "bytes": 0
+    },
+    "read installation_owners": {
+     "n": 252,
+     "ms": 15,
+     "bytes": 0
+    },
+    "read installation": {
+     "n": 72,
+     "ms": 0.7,
+     "bytes": 0
+    },
+    "read people": {
+     "n": 474,
+     "ms": 36,
+     "bytes": 0
+    },
+    "read orgs": {
+     "n": 144,
+     "ms": 2.3,
+     "bytes": 0
+    },
+    "read devices": {
+     "n": 186,
+     "ms": 18.1,
+     "bytes": 0
+    },
+    "read task_comments": {
+     "n": 132,
+     "ms": 39.2,
+     "bytes": 0
+    },
+    "read task_attempts": {
+     "n": 51,
+     "ms": 14.5,
+     "bytes": 0
+    },
+    "read subagents": {
+     "n": 558,
+     "ms": 12,
+     "bytes": 0
+    },
+    "write scheduled_job_runs": {
+     "n": 2,
+     "ms": 0,
+     "bytes": 0
+    },
+    "read deliveries": {
+     "n": 2,
+     "ms": 0,
+     "bytes": 0
+    },
+    "read mail_rule_actions": {
+     "n": 6,
+     "ms": 0.3,
+     "bytes": 0
+    },
+    "read ui_state": {
+     "n": 327,
+     "ms": 11.2,
+     "bytes": 0
+    },
+    "read projects": {
+     "n": 166,
+     "ms": 1.6,
+     "bytes": 0
+    },
+    "read machines": {
+     "n": 11,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "write machines": {
+     "n": 5,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "read app_settings": {
+     "n": 383,
+     "ms": 8.6,
+     "bytes": 0
+    },
+    "read scheduled_engine_state": {
+     "n": 2,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "write scheduled_engine_state": {
+     "n": 2,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "read scheduled_job_runs": {
+     "n": 16,
+     "ms": 0.3,
+     "bytes": 0
+    },
+    "read scheduled_jobs": {
+     "n": 19,
+     "ms": 0.3,
+     "bytes": 0
+    },
+    "read delegated_node_requests": {
+     "n": 6,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "read retirements": {
+     "n": 1,
+     "ms": 0,
+     "bytes": 0
+    },
+    "read unread": {
+     "n": 39,
+     "ms": 0.8,
+     "bytes": 0
+    },
+    "read task_no_local_check_reservations": {
+     "n": 3,
+     "ms": 0,
+     "bytes": 0
+    },
+    "read mail_waits": {
+     "n": 68,
+     "ms": 4,
+     "bytes": 0
+    },
+    "read pr_waits": {
+     "n": 4,
+     "ms": 0,
+     "bytes": 0
+    },
+    "read topic_links": {
+     "n": 312,
+     "ms": 5.2,
+     "bytes": 0
+    },
+    "read topic_context_files": {
+     "n": 312,
+     "ms": 2.5,
+     "bytes": 0
+    },
+    "read topic_pinned_messages": {
+     "n": 312,
+     "ms": 2.3,
+     "bytes": 0
+    },
+    "read topic_disabled_sources": {
+     "n": 312,
+     "ms": 9.1,
+     "bytes": 0
+    },
+    "read chat_forks": {
+     "n": 312,
+     "ms": 15.5,
+     "bytes": 0
+    },
+    "read global_orchestrator_sessions": {
+     "n": 264,
+     "ms": 7.8,
+     "bytes": 0
+    },
+    "read worktrees": {
+     "n": 36,
+     "ms": 1.8,
+     "bytes": 0
+    },
+    "read task_labels": {
+     "n": 42,
+     "ms": 15.6,
+     "bytes": 0
+    },
+    "read d": {
+     "n": 42,
+     "ms": 11.2,
+     "bytes": 0
+    },
+    "read guest": {
+     "n": 42,
+     "ms": 12.5,
+     "bytes": 0
+    },
+    "read mail_rule_owed": {
+     "n": 6,
+     "ms": 0.4,
+     "bytes": 0
+    },
+    "read mail_messages": {
+     "n": 6,
+     "ms": 0.4,
+     "bytes": 0
+    },
+    "read project_quota": {
+     "n": 1,
+     "ms": 0,
+     "bytes": 0
+    },
+    "read notification_log": {
+     "n": 2,
+     "ms": 0,
+     "bytes": 0
+    },
+    "read open_questions": {
+     "n": 72,
+     "ms": 1.7,
+     "bytes": 0
+    },
+    "read org_members": {
+     "n": 144,
+     "ms": 5.6,
+     "bytes": 0
+    },
+    "read follows": {
+     "n": 144,
+     "ms": 8.5,
+     "bytes": 0
+    },
+    "read friendships": {
+     "n": 72,
+     "ms": 5.2,
+     "bytes": 0
+    },
+    "write ui_state": {
+     "n": 1,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "read topic_goals": {
+     "n": 144,
+     "ms": 1.7,
+     "bytes": 0
+    },
+    "read session_context": {
+     "n": 36,
+     "ms": 1.5,
+     "bytes": 0
+    },
+    "read compaction_markers": {
+     "n": 36,
+     "ms": 1.3,
+     "bytes": 0
+    }
+   },
+   "timers": {
+    "server/lib/loop-lag-sampler.ts:215 every 500ms": {
+     "n": 58,
+     "ms": 11,
+     "bytes": 0
+    },
+    "server/lib/claude-session-tracker.ts:954 every 1500ms": {
+     "n": 20,
+     "ms": 3.5,
+     "bytes": 0
+    },
+    "server/lib/claude-session-tracker.ts:1147 every 1500ms": {
+     "n": 20,
+     "ms": 0.6,
+     "bytes": 0
+    },
+    "server/lib/subagent-runtime.ts:718 every 2000ms": {
+     "n": 14,
+     "ms": 0.5,
+     "bytes": 0
+    },
+    "server/providers/claude-code.ts:642 every 4000ms": {
+     "n": 7,
+     "ms": 0.3,
+     "bytes": 0
+    },
+    "server/lib/subagent-remote-wiring.ts:289 every 5000ms": {
+     "n": 6,
+     "ms": 1.4,
+     "bytes": 0
+    },
+    "server/mail/waits/service.ts:122 every 5000ms": {
+     "n": 6,
+     "ms": 2.3,
+     "bytes": 0
+    },
+    "server/lib/beat.ts:11 every 5000ms": {
+     "n": 6,
+     "ms": 2.3,
+     "bytes": 0
+    },
+    "server/mail/inbox/inbox.ts:203 every 5000ms": {
+     "n": 6,
+     "ms": 1.4,
+     "bytes": 0
+    },
+    "server/boot/governor.ts:303 every 10000ms": {
+     "n": 3,
+     "ms": 4.2,
+     "bytes": 0
+    },
+    "server/lib/hub-live.ts:313 every 15000ms": {
+     "n": 2,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "server/schedule/engine.ts:461 every 15000ms": {
+     "n": 2,
+     "ms": 2.8,
+     "bytes": 0
+    },
+    "server/services/discord-presence.ts:305 every 15000ms": {
+     "n": 2,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "server/lib/ai-bridge-client.ts:575 every 15000ms": {
+     "n": 2,
+     "ms": 0.4,
+     "bytes": 0
+    },
+    "server/boot/governor.ts:298 every 20000ms": {
+     "n": 1,
+     "ms": 0,
+     "bytes": 0
+    },
+    "server/routes/status.ts:231 every 30000ms": {
+     "n": 1,
+     "ms": 0.3,
+     "bytes": 0
+    },
+    "server/pr-waits/service.ts:171 every 30000ms": {
+     "n": 1,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "server/lib/claude-session-tracker.ts:1171 every 30000ms": {
+     "n": 1,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "server/boot/heartbeat.ts:105 every 30000ms": {
+     "n": 1,
+     "ms": 1.2,
+     "bytes": 0
+    },
+    "server/boot/terminals-ws.ts:63 every 30000ms": {
+     "n": 1,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "server/routes/terminal-bridge-socket.ts:584 every 30000ms": {
+     "n": 1,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "server/boot/timers-shutdown.ts:125 every 30000ms": {
+     "n": 1,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "server/boot/project-quota-sweep-start.ts:83 every 60000ms": {
+     "n": 1,
+     "ms": 0.5,
+     "bytes": 0
+    }
+   }
+  },
+  {
+   "name": "files and git",
+   "seconds": 22,
+   "processes": [
+    {
+     "name": "server (bun server.ts)",
+     "pssMb": 219,
+     "cpuPercent": 6
+    },
+    {
+     "name": "node pty-bridge.mjs --socket topics-pty-bridge-e2e-14836.sock",
+     "pssMb": 44,
+     "cpuPercent": 0
+    },
+    {
+     "name": "bun ai-bridge.mjs --socket topics-ai-bridge-e2e-14836.sock",
+     "pssMb": 15,
+     "cpuPercent": 1.1
+    },
+    {
+     "name": "bash start-test-server.sh",
+     "pssMb": 1,
+     "cpuPercent": 0
+    },
+    {
+     "name": "sleep 10800",
+     "pssMb": 0,
+     "cpuPercent": 0
+    }
+   ],
+   "serverPeakPssMb": 229,
+   "memory": {
+    "rss": 260190208,
+    "jsHeap": 99609943,
+    "jsHeapCapacity": 112469047,
+    "extraMemory": 70564103,
+    "objects": 401819
+   },
+   "http": {
+    "GET /api/system/presence": {
+     "n": 3,
+     "ms": 2.1,
+     "bytes": 426
+    },
+    "GET /api/system/agents-health": {
+     "n": 1,
+     "ms": 1,
+     "bytes": 436
+    },
+    "GET /api/topics/streaming": {
+     "n": 1,
+     "ms": 0.2,
+     "bytes": 29
+    },
+    "GET /api/files": {
+     "n": 20,
+     "ms": 42.3,
+     "bytes": 140400
+    },
+    "GET /api/git/status": {
+     "n": 20,
+     "ms": 411.7,
+     "bytes": 7200
+    },
+    "GET /api/git/branches": {
+     "n": 20,
+     "ms": 64.9,
+     "bytes": 7600
+    },
+    "GET /api/git/log": {
+     "n": 20,
+     "ms": 111.8,
+     "bytes": 93020
+    },
+    "GET /api/git/diff": {
+     "n": 20,
+     "ms": 115.9,
+     "bytes": 0
+    }
+   },
+   "wsOut": {
+    "app machine:upserted": {
+     "n": 1,
+     "ms": 0,
+     "bytes": 424
+    }
+   },
+   "wsIn": {},
+   "sql": {
+    "read topics": {
+     "n": 25,
+     "ms": 1.4,
+     "bytes": 0
+    },
+    "read claude_code_sessions": {
+     "n": 33,
+     "ms": 1.7,
+     "bytes": 0
+    },
+    "read terminal_sessions": {
+     "n": 12,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "read board_settings": {
+     "n": 4,
+     "ms": 0,
+     "bytes": 0
+    },
+    "read tasks": {
+     "n": 42,
+     "ms": 15,
+     "bytes": 0
+    },
+    "read people": {
+     "n": 2,
+     "ms": 0.6,
+     "bytes": 0
+    },
+    "read devices": {
+     "n": 2,
+     "ms": 0.6,
+     "bytes": 0
+    },
+    "read task_comments": {
+     "n": 12,
+     "ms": 1.8,
+     "bytes": 0
+    },
+    "read task_attempts": {
+     "n": 2,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "read subagents": {
+     "n": 5,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "write scheduled_job_runs": {
+     "n": 2,
+     "ms": 0,
+     "bytes": 0
+    },
+    "read deliveries": {
+     "n": 2,
+     "ms": 0,
+     "bytes": 0
+    },
+    "read mail_rule_actions": {
+     "n": 4,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "read ui_state": {
+     "n": 7,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "read projects": {
+     "n": 16,
+     "ms": 0.7,
+     "bytes": 0
+    },
+    "read machines": {
+     "n": 9,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "write machines": {
+     "n": 4,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "read app_settings": {
+     "n": 27,
+     "ms": 0.3,
+     "bytes": 0
+    },
+    "read scheduled_engine_state": {
+     "n": 2,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "write scheduled_engine_state": {
+     "n": 2,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "read scheduled_job_runs": {
+     "n": 16,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "read scheduled_jobs": {
+     "n": 19,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "read delegated_node_requests": {
+     "n": 4,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "read task_no_local_check_reservations": {
+     "n": 2,
+     "ms": 0,
+     "bytes": 0
+    },
+    "read mail_waits": {
+     "n": 14,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "read pr_waits": {
+     "n": 4,
+     "ms": 0,
+     "bytes": 0
+    },
+    "read worktrees": {
+     "n": 4,
+     "ms": 0,
+     "bytes": 0
+    },
+    "read task_labels": {
+     "n": 2,
+     "ms": 3.1,
+     "bytes": 0
+    },
+    "read d": {
+     "n": 2,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "read guest": {
+     "n": 2,
+     "ms": 0.6,
+     "bytes": 0
+    },
+    "read mail_rule_owed": {
+     "n": 4,
+     "ms": 0.3,
+     "bytes": 0
+    },
+    "read mail_messages": {
+     "n": 4,
+     "ms": 0.3,
+     "bytes": 0
+    },
+    "read notification_log": {
+     "n": 2,
+     "ms": 0,
+     "bytes": 0
+    },
+    "read now": {
+     "n": 1,
+     "ms": 0.2,
+     "bytes": 0
+    }
+   },
+   "timers": {
+    "server/lib/loop-lag-sampler.ts:215 every 500ms": {
+     "n": 44,
+     "ms": 2.8,
+     "bytes": 0
+    },
+    "server/lib/claude-session-tracker.ts:954 every 1500ms": {
+     "n": 15,
+     "ms": 2.8,
+     "bytes": 0
+    },
+    "server/lib/claude-session-tracker.ts:1147 every 1500ms": {
+     "n": 15,
+     "ms": 0.4,
+     "bytes": 0
+    },
+    "server/lib/subagent-runtime.ts:718 every 2000ms": {
+     "n": 11,
+     "ms": 1.1,
+     "bytes": 0
+    },
+    "server/providers/claude-code.ts:642 every 4000ms": {
+     "n": 5,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "server/lib/subagent-remote-wiring.ts:289 every 5000ms": {
+     "n": 4,
+     "ms": 0.6,
+     "bytes": 0
+    },
+    "server/mail/waits/service.ts:122 every 5000ms": {
+     "n": 4,
+     "ms": 1.2,
+     "bytes": 0
+    },
+    "server/lib/beat.ts:11 every 5000ms": {
+     "n": 4,
+     "ms": 1.2,
+     "bytes": 0
+    },
+    "server/mail/inbox/inbox.ts:203 every 5000ms": {
+     "n": 4,
+     "ms": 0.7,
+     "bytes": 0
+    },
+    "server/boot/governor.ts:303 every 10000ms": {
+     "n": 2,
+     "ms": 3.9,
+     "bytes": 0
+    },
+    "server/lib/hub-live.ts:313 every 15000ms": {
+     "n": 2,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "server/schedule/engine.ts:461 every 15000ms": {
+     "n": 2,
+     "ms": 3.5,
+     "bytes": 0
+    },
+    "server/services/discord-presence.ts:305 every 15000ms": {
+     "n": 2,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "server/lib/ai-bridge-client.ts:575 every 15000ms": {
+     "n": 2,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "server/boot/governor.ts:298 every 20000ms": {
+     "n": 1,
+     "ms": 0,
+     "bytes": 0
+    },
+    "server/routes/status.ts:231 every 30000ms": {
+     "n": 1,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "server/pr-waits/service.ts:171 every 30000ms": {
+     "n": 1,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "server/lib/claude-session-tracker.ts:1171 every 30000ms": {
+     "n": 1,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "server/boot/heartbeat.ts:105 every 30000ms": {
+     "n": 1,
+     "ms": 1.1,
+     "bytes": 0
+    },
+    "server/boot/terminals-ws.ts:63 every 30000ms": {
+     "n": 1,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "server/routes/terminal-bridge-socket.ts:584 every 30000ms": {
+     "n": 1,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "server/boot/timers-shutdown.ts:125 every 30000ms": {
+     "n": 1,
+     "ms": 1.4,
+     "bytes": 0
+    },
+    "server/routes/terminal-session-create.ts:442 every 45000ms": {
+     "n": 1,
+     "ms": 0,
+     "bytes": 0
+    },
+    "server/browser-service.ts:1183 every 60000ms": {
+     "n": 1,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "server/providers/native/provider.ts:428 every 60000ms": {
+     "n": 1,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "server/routes/tool-sources.ts:97 every 60000ms": {
+     "n": 1,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "server/lib/bundle-probe.ts:83 every 60000ms": {
+     "n": 1,
+     "ms": 0.5,
+     "bytes": 0
+    },
+    "server/boot/relay.ts:132 every 60000ms": {
+     "n": 1,
+     "ms": 0,
+     "bytes": 0
+    },
+    "server/lib/heap-census.ts:97 every 60000ms": {
+     "n": 1,
+     "ms": 0,
+     "bytes": 0
+    }
+   }
+  },
+  {
+   "name": "agent turns streaming",
+   "seconds": 35,
+   "processes": [
+    {
+     "name": "server (bun server.ts)",
+     "pssMb": 224,
+     "cpuPercent": 7.9
+    },
+    {
+     "name": "node pty-bridge.mjs --socket topics-pty-bridge-e2e-14836.sock",
+     "pssMb": 44,
+     "cpuPercent": 0
+    },
+    {
+     "name": "bun ai-bridge.mjs --socket topics-ai-bridge-e2e-14836.sock",
+     "pssMb": 25,
+     "cpuPercent": 1.9
+    },
+    {
+     "name": "turn-host --pool",
+     "pssMb": 11,
+     "cpuPercent": 0.5
+    },
+    {
+     "name": "bash start-test-server.sh",
+     "pssMb": 1,
+     "cpuPercent": 0
+    },
+    {
+     "name": "sleep 10800",
+     "pssMb": 0,
+     "cpuPercent": 0
+    }
+   ],
+   "serverPeakPssMb": 231,
+   "memory": {
+    "rss": 265965568,
+    "jsHeap": 79860879,
+    "jsHeapCapacity": 92262047,
+    "extraMemory": 49664751,
+    "objects": 422610
+   },
+   "http": {
+    "GET /api/topics": {
+     "n": 2,
+     "ms": 1.8,
+     "bytes": 22217
+    },
+    "GET /api/system/presence": {
+     "n": 5,
+     "ms": 3,
+     "bytes": 710
+    },
+    "GET /": {
+     "n": 1,
+     "ms": 0.3,
+     "bytes": 0
+    },
+    "GET /boot.js": {
+     "n": 1,
+     "ms": 0.3,
+     "bytes": 0
+    },
+    "GET /assets/*": {
+     "n": 2,
+     "ms": 0.4,
+     "bytes": 0
+    },
+    "GET /sw.js": {
+     "n": 1,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "GET /api/hub-live": {
+     "n": 1,
+     "ms": 1.5,
+     "bytes": 2
+    },
+    "GET /api/worktrees": {
+     "n": 1,
+     "ms": 0.2,
+     "bytes": 16
+    },
+    "GET /api/system/agents-health": {
+     "n": 4,
+     "ms": 3.8,
+     "bytes": 1663
+    },
+    "GET /api/app-settings": {
+     "n": 6,
+     "ms": 4.2,
+     "bytes": 10620
+    },
+    "GET /api/ui-state/claude-prefs-skip": {
+     "n": 1,
+     "ms": 0.5,
+     "bytes": 4
+    },
+    "GET /ws (upgrade)": {
+     "n": 1,
+     "ms": 0.8,
+     "bytes": 0
+    },
+    "GET /api/all-boards/tasks": {
+     "n": 1,
+     "ms": 16.6,
+     "bytes": 830293
+    },
+    "GET /api/open-questions": {
+     "n": 1,
+     "ms": 0.2,
+     "bytes": 16
+    },
+    "GET /api/terminal/sessions": {
+     "n": 1,
+     "ms": 0.4,
+     "bytes": 2
+    },
+    "GET /api/ui-state/theme": {
+     "n": 1,
+     "ms": 0.3,
+     "bytes": 4
+    },
+    "GET /api/claude-sessions": {
+     "n": 1,
+     "ms": 0.4,
+     "bytes": 15
+    },
+    "GET /api/topics/streaming": {
+     "n": 6,
+     "ms": 7.5,
+     "bytes": 1383
+    },
+    "GET /api/ui-state/settings": {
+     "n": 1,
+     "ms": 0.5,
+     "bytes": 4
+    },
+    "GET /api/browser/status": {
+     "n": 3,
+     "ms": 0.9,
+     "bytes": 129
+    },
+    "GET /api/auth/session": {
+     "n": 1,
+     "ms": 0.3,
+     "bytes": 115
+    },
+    "GET /api/people": {
+     "n": 1,
+     "ms": 1,
+     "bytes": 255
+    },
+    "GET /api/ui-state/sidebar-state": {
+     "n": 1,
+     "ms": 0.3,
+     "bytes": 4
+    },
+    "GET /api/auth/orgs": {
+     "n": 1,
+     "ms": 0.4,
+     "bytes": 146
+    },
+    "GET /api/friendships": {
+     "n": 1,
+     "ms": 0.5,
+     "bytes": 42
+    },
+    "GET /api/auth/devices": {
+     "n": 2,
+     "ms": 1.2,
+     "bytes": 318
+    },
+    "GET /api/topics/previews": {
+     "n": 2,
+     "ms": 4.3,
+     "bytes": 12689
+    },
+    "GET /api/live-work": {
+     "n": 2,
+     "ms": 1,
+     "bytes": 26
+    },
+    "GET /api/dispatch/brakes": {
+     "n": 1,
+     "ms": 3.7,
+     "bytes": 71
+    },
+    "GET /api/all-boards/projects": {
+     "n": 1,
+     "ms": 2.4,
+     "bytes": 221
+    },
+    "GET /api/system/status": {
+     "n": 1,
+     "ms": 0.8,
+     "bytes": 1886
+    },
+    "GET /api/auth/orgs/:id/members": {
+     "n": 1,
+     "ms": 1.4,
+     "bytes": 180
+    },
+    "GET /api/providers/snapshot": {
+     "n": 1,
+     "ms": 0.7,
+     "bytes": 3318
+    },
+    "GET /api/auth/pair/pending": {
+     "n": 1,
+     "ms": 0.7,
+     "bytes": 15
+    },
+    "GET /api/machines/primary-hold": {
+     "n": 1,
+     "ms": 0.2,
+     "bytes": 54
+    },
+    "GET /api/ui-state/:id": {
+     "n": 2,
+     "ms": 1.5,
+     "bytes": 8
+    },
+    "GET /api/topics/:id/live-work": {
+     "n": 3,
+     "ms": 3.4,
+     "bytes": 33
+    },
+    "GET /api/topics/:id/checkpoints": {
+     "n": 1,
+     "ms": 1.1,
+     "bytes": 18
+    },
+    "GET /api/topics/:id/changes": {
+     "n": 2,
+     "ms": 4.5,
+     "bytes": 70
+    },
+    "GET /api/session-defaults": {
+     "n": 1,
+     "ms": 1.1,
+     "bytes": 189
+    },
+    "GET /api/usage/weekly-budgets": {
+     "n": 2,
+     "ms": 1.4,
+     "bytes": 49
+    },
+    "GET /api/context/analyze": {
+     "n": 1,
+     "ms": 4.4,
+     "bytes": 2044
+    },
+    "GET /api/slash-commands": {
+     "n": 1,
+     "ms": 0.5,
+     "bytes": 2
+    },
+    "GET /api/stt/capabilities": {
+     "n": 1,
+     "ms": 1.3,
+     "bytes": 610
+    },
+    "GET /api/topics/:id/goal": {
+     "n": 1,
+     "ms": 0.6,
+     "bytes": 26
+    },
+    "GET /api/topics/:id/open-questions": {
+     "n": 1,
+     "ms": 0.5,
+     "bytes": 16
+    },
+    "GET /api/context/live": {
+     "n": 1,
+     "ms": 0.6,
+     "bytes": 16
+    },
+    "GET /api/mail-waits": {
+     "n": 3,
+     "ms": 3.2,
+     "bytes": 36
+    },
+    "POST /api/history/:id": {
+     "n": 2,
+     "ms": 4,
+     "bytes": 31217
+    },
+    "POST /api/test/native-runtime": {
+     "n": 2,
+     "ms": 4,
+     "bytes": 57
+    },
+    "PATCH /api/topics/:id": {
+     "n": 4,
+     "ms": 5.1,
+     "bytes": 1388
+    },
+    "POST /api/chat": {
+     "n": 4,
+     "ms": 51.3,
+     "bytes": 0
+    },
+    "GET /api/scripts": {
+     "n": 1,
+     "ms": 1.3,
+     "bytes": 14
+    },
+    "POST /api/attention/seen": {
+     "n": 1,
+     "ms": 2.7,
+     "bytes": 314
+    }
+   },
+   "wsOut": {
+    "app connected": {
+     "n": 1,
+     "ms": 0,
+     "bytes": 70
+    },
+    "app memory:pressure": {
+     "n": 1,
+     "ms": 0,
+     "bytes": 43
+    },
+    "app welcome": {
+     "n": 1,
+     "ms": 0,
+     "bytes": 263
+    },
+    "app attention:init": {
+     "n": 1,
+     "ms": 0,
+     "bytes": 35
+    },
+    "app ui-state:init": {
+     "n": 1,
+     "ms": 0,
+     "bytes": 549
+    },
+    "app providers:snapshot": {
+     "n": 3,
+     "ms": 0,
+     "bytes": 9263
+    },
+    "app turn:snapshot": {
+     "n": 1,
+     "ms": 0,
+     "bytes": 95
+    },
+    "app presence:windows": {
+     "n": 1,
+     "ms": 0,
+     "bytes": 334
+    },
+    "app machine:upserted": {
+     "n": 1,
+     "ms": 0,
+     "bytes": 424
+    },
+    "app pong": {
+     "n": 2,
+     "ms": 0,
+     "bytes": 30
+    },
+    "app topic:updated": {
+     "n": 12,
+     "ms": 0,
+     "bytes": 4560
+    },
+    "app message:new": {
+     "n": 8,
+     "ms": 0,
+     "bytes": 21052
+    },
+    "app turn:state": {
+     "n": 8,
+     "ms": 0,
+     "bytes": 868
+    },
+    "app attention:updated": {
+     "n": 13,
+     "ms": 0,
+     "bytes": 7895
+    },
+    "app stream:start": {
+     "n": 4,
+     "ms": 0,
+     "bytes": 612
+    },
+    "app stream:content_chunk": {
+     "n": 601,
+     "ms": 0,
+     "bytes": 78638
+    },
+    "app stream:action": {
+     "n": 16,
+     "ms": 0,
+     "bytes": 1912
+    },
+    "app stream:tool_call": {
+     "n": 4,
+     "ms": 0,
+     "bytes": 1442
+    },
+    "app stream:usage": {
+     "n": 2,
+     "ms": 0,
+     "bytes": 528
+    },
+    "app stream:tool_update": {
+     "n": 1,
+     "ms": 0,
+     "bytes": 5759
+    },
+    "app stream:tool_result": {
+     "n": 1,
+     "ms": 0,
+     "bytes": 11464
+    },
+    "app stream:end": {
+     "n": 4,
+     "ms": 0,
+     "bytes": 1632
+    }
+   },
+   "wsIn": {
+    "app presence:announce": {
+     "n": 1,
+     "ms": 0.3,
+     "bytes": 271
+    },
+    "app subscribe": {
+     "n": 2,
+     "ms": 0.1,
+     "bytes": 144
+    },
+    "app hello": {
+     "n": 1,
+     "ms": 0.6,
+     "bytes": 186
+    },
+    "app ping": {
+     "n": 2,
+     "ms": 0.3,
+     "bytes": 30
+    },
+    "app focus": {
+     "n": 2,
+     "ms": 0.1,
+     "bytes": 267
+    }
+   },
+   "sql": {
+    "read topics": {
+     "n": 224,
+     "ms": 9.1,
+     "bytes": 0
+    },
+    "read claude_code_sessions": {
+     "n": 60,
+     "ms": 2.8,
+     "bytes": 0
+    },
+    "read terminal_sessions": {
+     "n": 13,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "write terminal_sessions": {
+     "n": 1,
+     "ms": 0,
+     "bytes": 0
+    },
+    "write topics": {
+     "n": 12,
+     "ms": 1,
+     "bytes": 0
+    },
+    "read board_settings": {
+     "n": 10,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "read tasks": {
+     "n": 95,
+     "ms": 41.6,
+     "bytes": 0
+    },
+    "write messages": {
+     "n": 164,
+     "ms": 16.4,
+     "bytes": 0
+    },
+    "read messages": {
+     "n": 267,
+     "ms": 22.6,
+     "bytes": 0
+    },
+    "write topic_pinned_messages": {
+     "n": 4,
+     "ms": 0,
+     "bytes": 0
+    },
+    "read installation_owners": {
+     "n": 11,
+     "ms": 0.5,
+     "bytes": 0
+    },
+    "read installation": {
+     "n": 2,
+     "ms": 0,
+     "bytes": 0
+    },
+    "read people": {
+     "n": 17,
+     "ms": 2.1,
+     "bytes": 0
+    },
+    "read orgs": {
+     "n": 4,
+     "ms": 0,
+     "bytes": 0
+    },
+    "read devices": {
+     "n": 12,
+     "ms": 1.8,
+     "bytes": 0
+    },
+    "read task_comments": {
+     "n": 21,
+     "ms": 4.6,
+     "bytes": 0
+    },
+    "write unread": {
+     "n": 5,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "write notification_log": {
+     "n": 9,
+     "ms": 0.3,
+     "bytes": 0
+    },
+    "read task_attempts": {
+     "n": 10,
+     "ms": 1.3,
+     "bytes": 0
+    },
+    "read subagents": {
+     "n": 134,
+     "ms": 2.6,
+     "bytes": 0
+    },
+    "read push_subscriptions": {
+     "n": 3,
+     "ms": 0,
+     "bytes": 0
+    },
+    "write scheduled_job_runs": {
+     "n": 2,
+     "ms": 0,
+     "bytes": 0
+    },
+    "read deliveries": {
+     "n": 2,
+     "ms": 0,
+     "bytes": 0
+    },
+    "read mail_rule_actions": {
+     "n": 8,
+     "ms": 0.3,
+     "bytes": 0
+    },
+    "read ui_state": {
+     "n": 14,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "read projects": {
+     "n": 16,
+     "ms": 0.7,
+     "bytes": 0
+    },
+    "read machines": {
+     "n": 13,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "write machines": {
+     "n": 6,
+     "ms": 0.3,
+     "bytes": 0
+    },
+    "read app_settings": {
+     "n": 105,
+     "ms": 4.4,
+     "bytes": 0
+    },
+    "read scheduled_engine_state": {
+     "n": 2,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "write scheduled_engine_state": {
+     "n": 2,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "read scheduled_job_runs": {
+     "n": 16,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "read scheduled_jobs": {
+     "n": 19,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "read delegated_node_requests": {
+     "n": 8,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "read unread": {
+     "n": 15,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "read task_no_local_check_reservations": {
+     "n": 4,
+     "ms": 0,
+     "bytes": 0
+    },
+    "read mail_waits": {
+     "n": 29,
+     "ms": 0.6,
+     "bytes": 0
+    },
+    "read pr_waits": {
+     "n": 4,
+     "ms": 0,
+     "bytes": 0
+    },
+    "read topic_links": {
+     "n": 59,
+     "ms": 3.2,
+     "bytes": 0
+    },
+    "read topic_context_files": {
+     "n": 59,
+     "ms": 0.4,
+     "bytes": 0
+    },
+    "read topic_pinned_messages": {
+     "n": 59,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "read topic_disabled_sources": {
+     "n": 59,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "read chat_forks": {
+     "n": 59,
+     "ms": 3,
+     "bytes": 0
+    },
+    "read global_orchestrator_sessions": {
+     "n": 52,
+     "ms": 1.2,
+     "bytes": 0
+    },
+    "read worktrees": {
+     "n": 13,
+     "ms": 0.3,
+     "bytes": 0
+    },
+    "write topic_links": {
+     "n": 4,
+     "ms": 0,
+     "bytes": 0
+    },
+    "write topic_context_files": {
+     "n": 4,
+     "ms": 0,
+     "bytes": 0
+    },
+    "write topic_disabled_sources": {
+     "n": 4,
+     "ms": 0,
+     "bytes": 0
+    },
+    "read task_labels": {
+     "n": 5,
+     "ms": 1.7,
+     "bytes": 0
+    },
+    "read d": {
+     "n": 5,
+     "ms": 0.6,
+     "bytes": 0
+    },
+    "read guest": {
+     "n": 5,
+     "ms": 1.6,
+     "bytes": 0
+    },
+    "read mail_rule_owed": {
+     "n": 8,
+     "ms": 0.7,
+     "bytes": 0
+    },
+    "read mail_messages": {
+     "n": 8,
+     "ms": 0.7,
+     "bytes": 0
+    },
+    "read project_quota": {
+     "n": 1,
+     "ms": 0,
+     "bytes": 0
+    },
+    "read notification_log": {
+     "n": 10,
+     "ms": 0,
+     "bytes": 0
+    },
+    "read open_questions": {
+     "n": 6,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "read org_members": {
+     "n": 4,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "read follows": {
+     "n": 4,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "read friendships": {
+     "n": 2,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "read topic_goals": {
+     "n": 20,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "read session_context": {
+     "n": 5,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "read compaction_markers": {
+     "n": 14,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "write subject_attention": {
+     "n": 8,
+     "ms": 0.9,
+     "bytes": 0
+    },
+    "read message_tool_outputs": {
+     "n": 13,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "write message_tool_outputs": {
+     "n": 4,
+     "ms": 0,
+     "bytes": 0
+    },
+    "write activity_log": {
+     "n": 4,
+     "ms": 0.3,
+     "bytes": 0
+    },
+    "read activity_log": {
+     "n": 4,
+     "ms": 0,
+     "bytes": 0
+    }
+   },
+   "timers": {
+    "server/lib/loop-lag-sampler.ts:215 every 500ms": {
+     "n": 72,
+     "ms": 2.8,
+     "bytes": 0
+    },
+    "server/lib/claude-session-tracker.ts:954 every 1500ms": {
+     "n": 24,
+     "ms": 4.2,
+     "bytes": 0
+    },
+    "server/lib/claude-session-tracker.ts:1147 every 1500ms": {
+     "n": 24,
+     "ms": 0.6,
+     "bytes": 0
+    },
+    "server/lib/subagent-runtime.ts:718 every 2000ms": {
+     "n": 18,
+     "ms": 0.9,
+     "bytes": 0
+    },
+    "server/providers/claude-code.ts:642 every 4000ms": {
+     "n": 9,
+     "ms": 0.3,
+     "bytes": 0
+    },
+    "server/lib/subagent-remote-wiring.ts:289 every 5000ms": {
+     "n": 8,
+     "ms": 1.5,
+     "bytes": 0
+    },
+    "server/mail/waits/service.ts:122 every 5000ms": {
+     "n": 8,
+     "ms": 2.2,
+     "bytes": 0
+    },
+    "server/lib/beat.ts:11 every 5000ms": {
+     "n": 8,
+     "ms": 2,
+     "bytes": 0
+    },
+    "server/mail/inbox/inbox.ts:203 every 5000ms": {
+     "n": 8,
+     "ms": 1.7,
+     "bytes": 0
+    },
+    "server/boot/governor.ts:303 every 10000ms": {
+     "n": 4,
+     "ms": 10.9,
+     "bytes": 0
+    },
+    "server/lib/hub-live.ts:313 every 15000ms": {
+     "n": 2,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "server/schedule/engine.ts:461 every 15000ms": {
+     "n": 2,
+     "ms": 2.8,
+     "bytes": 0
+    },
+    "server/services/discord-presence.ts:305 every 15000ms": {
+     "n": 2,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "server/lib/ai-bridge-client.ts:575 every 15000ms": {
+     "n": 2,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "server/boot/governor.ts:298 every 20000ms": {
+     "n": 2,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "server/routes/status.ts:231 every 30000ms": {
+     "n": 1,
+     "ms": 0.7,
+     "bytes": 0
+    },
+    "server/pr-waits/service.ts:171 every 30000ms": {
+     "n": 1,
+     "ms": 0.3,
+     "bytes": 0
+    },
+    "server/lib/claude-session-tracker.ts:1171 every 30000ms": {
+     "n": 1,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "server/boot/heartbeat.ts:105 every 30000ms": {
+     "n": 1,
+     "ms": 2.1,
+     "bytes": 0
+    },
+    "server/boot/terminals-ws.ts:63 every 30000ms": {
+     "n": 1,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "server/routes/terminal-bridge-socket.ts:584 every 30000ms": {
+     "n": 1,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "server/boot/timers-shutdown.ts:125 every 30000ms": {
+     "n": 1,
+     "ms": 2.6,
+     "bytes": 0
+    },
+    "server/routes/terminal-session-create.ts:442 every 45000ms": {
+     "n": 1,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "server/boot/project-quota-sweep-start.ts:83 every 60000ms": {
+     "n": 1,
+     "ms": 0.3,
+     "bytes": 0
+    },
+    "server/lib/sse-ping.ts:36 every 20000ms": {
+     "n": 4,
+     "ms": 0.3,
+     "bytes": 0
+    }
+   }
+  },
+  {
+   "name": "terminal printing",
+   "seconds": 37,
+   "processes": [
+    {
+     "name": "server (bun server.ts)",
+     "pssMb": 227,
+     "cpuPercent": 6
+    },
+    {
+     "name": "node pty-bridge.mjs --socket topics-pty-bridge-e2e-14836.sock",
+     "pssMb": 48,
+     "cpuPercent": 0.4
+    },
+    {
+     "name": "bun ai-bridge.mjs --socket topics-ai-bridge-e2e-14836.sock",
+     "pssMb": 23,
+     "cpuPercent": 1.2
+    },
+    {
+     "name": "turn-host --pool",
+     "pssMb": 11,
+     "cpuPercent": 0
+    },
+    {
+     "name": "bash -l",
+     "pssMb": 2,
+     "cpuPercent": 1
+    },
+    {
+     "name": "bash start-test-server.sh",
+     "pssMb": 1,
+     "cpuPercent": 0
+    },
+    {
+     "name": "sleep 10800",
+     "pssMb": 0,
+     "cpuPercent": 0
+    }
+   ],
+   "serverPeakPssMb": 228,
+   "memory": {
+    "rss": 269279232,
+    "jsHeap": 80978719,
+    "jsHeapCapacity": 92970175,
+    "extraMemory": 49959055,
+    "objects": 436188
+   },
+   "http": {
+    "GET /api/system/presence": {
+     "n": 5,
+     "ms": 3.8,
+     "bytes": 710
+    },
+    "GET /api/system/agents-health": {
+     "n": 2,
+     "ms": 1.6,
+     "bytes": 845
+    },
+    "GET /api/app-settings": {
+     "n": 2,
+     "ms": 1.6,
+     "bytes": 3540
+    },
+    "GET /api/topics/streaming": {
+     "n": 2,
+     "ms": 1,
+     "bytes": 58
+    },
+    "GET /api/browser/status": {
+     "n": 1,
+     "ms": 0.2,
+     "bytes": 43
+    },
+    "GET /api/people": {
+     "n": 1,
+     "ms": 1.8,
+     "bytes": 255
+    },
+    "GET /api/auth/orgs": {
+     "n": 1,
+     "ms": 0.9,
+     "bytes": 146
+    },
+    "GET /api/friendships": {
+     "n": 1,
+     "ms": 0.5,
+     "bytes": 42
+    },
+    "GET /api/live-work": {
+     "n": 1,
+     "ms": 0.4,
+     "bytes": 13
+    },
+    "GET /api/dispatch/brakes": {
+     "n": 1,
+     "ms": 2.5,
+     "bytes": 71
+    },
+    "GET /api/system/status": {
+     "n": 1,
+     "ms": 1.3,
+     "bytes": 2138
+    },
+    "GET /api/auth/orgs/:id/members": {
+     "n": 1,
+     "ms": 0.7,
+     "bytes": 180
+    },
+    "GET /api/topics/:id/live-work": {
+     "n": 1,
+     "ms": 1,
+     "bytes": 11
+    },
+    "GET /api/usage/weekly-budgets": {
+     "n": 1,
+     "ms": 0.7,
+     "bytes": 15
+    },
+    "GET /api/mail-waits": {
+     "n": 1,
+     "ms": 1,
+     "bytes": 12
+    },
+    "POST /api/terminal/sessions": {
+     "n": 1,
+     "ms": 6.2,
+     "bytes": 209
+    },
+    "GET /ws/terminal/:id (upgrade)": {
+     "n": 1,
+     "ms": 0.7,
+     "bytes": 0
+    }
+   },
+   "wsOut": {
+    "app machine:upserted": {
+     "n": 2,
+     "ms": 0,
+     "bytes": 848
+    },
+    "app pong": {
+     "n": 1,
+     "ms": 0,
+     "bytes": 15
+    },
+    "app terminal:sessions": {
+     "n": 1,
+     "ms": 0,
+     "bytes": 317
+    },
+    "terminal replay-end": {
+     "n": 1,
+     "ms": 0,
+     "bytes": 21
+    },
+    "terminal (untyped)": {
+     "n": 604,
+     "ms": 0,
+     "bytes": 102899
+    },
+    "app terminal:activity": {
+     "n": 2,
+     "ms": 0,
+     "bytes": 215
+    }
+   },
+   "wsIn": {
+    "app ping": {
+     "n": 1,
+     "ms": 0.1,
+     "bytes": 15
+    },
+    "terminal (untyped)": {
+     "n": 1,
+     "ms": 0.3,
+     "bytes": 94
+    }
+   },
+   "sql": {
+    "read topics": {
+     "n": 40,
+     "ms": 3.2,
+     "bytes": 0
+    },
+    "read claude_code_sessions": {
+     "n": 55,
+     "ms": 2.6,
+     "bytes": 0
+    },
+    "read terminal_sessions": {
+     "n": 12,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "write terminal_sessions": {
+     "n": 1,
+     "ms": 0.3,
+     "bytes": 0
+    },
+    "read board_settings": {
+     "n": 9,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "read tasks": {
+     "n": 76,
+     "ms": 33.9,
+     "bytes": 0
+    },
+    "read messages": {
+     "n": 4,
+     "ms": 0,
+     "bytes": 0
+    },
+    "read installation_owners": {
+     "n": 5,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "read installation": {
+     "n": 2,
+     "ms": 0,
+     "bytes": 0
+    },
+    "read people": {
+     "n": 14,
+     "ms": 1.9,
+     "bytes": 0
+    },
+    "read orgs": {
+     "n": 4,
+     "ms": 0,
+     "bytes": 0
+    },
+    "read devices": {
+     "n": 6,
+     "ms": 1.2,
+     "bytes": 0
+    },
+    "read task_comments": {
+     "n": 18,
+     "ms": 3.7,
+     "bytes": 0
+    },
+    "read task_attempts": {
+     "n": 4,
+     "ms": 0.4,
+     "bytes": 0
+    },
+    "read subagents": {
+     "n": 12,
+     "ms": 0.4,
+     "bytes": 0
+    },
+    "write scheduled_job_runs": {
+     "n": 3,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "read deliveries": {
+     "n": 3,
+     "ms": 0,
+     "bytes": 0
+    },
+    "read mail_rule_actions": {
+     "n": 7,
+     "ms": 0.3,
+     "bytes": 0
+    },
+    "read ui_state": {
+     "n": 3,
+     "ms": 0,
+     "bytes": 0
+    },
+    "read projects": {
+     "n": 14,
+     "ms": 0.5,
+     "bytes": 0
+    },
+    "read machines": {
+     "n": 18,
+     "ms": 0.3,
+     "bytes": 0
+    },
+    "write machines": {
+     "n": 8,
+     "ms": 0.4,
+     "bytes": 0
+    },
+    "read app_settings": {
+     "n": 54,
+     "ms": 0.8,
+     "bytes": 0
+    },
+    "read scheduled_engine_state": {
+     "n": 3,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "write scheduled_engine_state": {
+     "n": 3,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "read scheduled_job_runs": {
+     "n": 24,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "read scheduled_jobs": {
+     "n": 28,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "read delegated_node_requests": {
+     "n": 8,
+     "ms": 0.3,
+     "bytes": 0
+    },
+    "read task_no_local_check_reservations": {
+     "n": 4,
+     "ms": 0,
+     "bytes": 0
+    },
+    "read mail_waits": {
+     "n": 25,
+     "ms": 0.4,
+     "bytes": 0
+    },
+    "read pr_waits": {
+     "n": 7,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "read topic_links": {
+     "n": 1,
+     "ms": 0,
+     "bytes": 0
+    },
+    "read topic_context_files": {
+     "n": 1,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "read topic_pinned_messages": {
+     "n": 1,
+     "ms": 0,
+     "bytes": 0
+    },
+    "read topic_disabled_sources": {
+     "n": 1,
+     "ms": 0,
+     "bytes": 0
+    },
+    "read chat_forks": {
+     "n": 1,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "read task_labels": {
+     "n": 4,
+     "ms": 1.7,
+     "bytes": 0
+    },
+    "read d": {
+     "n": 4,
+     "ms": 0.5,
+     "bytes": 0
+    },
+    "read guest": {
+     "n": 4,
+     "ms": 1.1,
+     "bytes": 0
+    },
+    "read mail_rule_owed": {
+     "n": 7,
+     "ms": 0.5,
+     "bytes": 0
+    },
+    "read mail_messages": {
+     "n": 7,
+     "ms": 0.5,
+     "bytes": 0
+    },
+    "read notification_log": {
+     "n": 2,
+     "ms": 0,
+     "bytes": 0
+    },
+    "read org_members": {
+     "n": 4,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "read follows": {
+     "n": 4,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "read friendships": {
+     "n": 2,
+     "ms": 0.5,
+     "bytes": 0
+    }
+   },
+   "timers": {
+    "server/lib/loop-lag-sampler.ts:215 every 500ms": {
+     "n": 74,
+     "ms": 4.5,
+     "bytes": 0
+    },
+    "server/lib/claude-session-tracker.ts:954 every 1500ms": {
+     "n": 25,
+     "ms": 4.7,
+     "bytes": 0
+    },
+    "server/lib/claude-session-tracker.ts:1147 every 1500ms": {
+     "n": 25,
+     "ms": 0.6,
+     "bytes": 0
+    },
+    "server/lib/subagent-runtime.ts:718 every 2000ms": {
+     "n": 18,
+     "ms": 1.5,
+     "bytes": 0
+    },
+    "server/providers/claude-code.ts:642 every 4000ms": {
+     "n": 9,
+     "ms": 0.6,
+     "bytes": 0
+    },
+    "server/lib/subagent-remote-wiring.ts:289 every 5000ms": {
+     "n": 7,
+     "ms": 1.4,
+     "bytes": 0
+    },
+    "server/mail/waits/service.ts:122 every 5000ms": {
+     "n": 7,
+     "ms": 1.8,
+     "bytes": 0
+    },
+    "server/lib/beat.ts:11 every 5000ms": {
+     "n": 7,
+     "ms": 1.8,
+     "bytes": 0
+    },
+    "server/mail/inbox/inbox.ts:203 every 5000ms": {
+     "n": 7,
+     "ms": 1.4,
+     "bytes": 0
+    },
+    "server/boot/governor.ts:303 every 10000ms": {
+     "n": 4,
+     "ms": 7.9,
+     "bytes": 0
+    },
+    "server/lib/hub-live.ts:313 every 15000ms": {
+     "n": 3,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "server/schedule/engine.ts:461 every 15000ms": {
+     "n": 3,
+     "ms": 4.9,
+     "bytes": 0
+    },
+    "server/services/discord-presence.ts:305 every 15000ms": {
+     "n": 3,
+     "ms": 0.3,
+     "bytes": 0
+    },
+    "server/lib/ai-bridge-client.ts:575 every 15000ms": {
+     "n": 3,
+     "ms": 0.3,
+     "bytes": 0
+    },
+    "server/boot/governor.ts:298 every 20000ms": {
+     "n": 2,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "server/routes/status.ts:231 every 30000ms": {
+     "n": 2,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "server/pr-waits/service.ts:171 every 30000ms": {
+     "n": 2,
+     "ms": 0.8,
+     "bytes": 0
+    },
+    "server/lib/claude-session-tracker.ts:1171 every 30000ms": {
+     "n": 2,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "server/boot/heartbeat.ts:105 every 30000ms": {
+     "n": 2,
+     "ms": 2,
+     "bytes": 0
+    },
+    "server/boot/terminals-ws.ts:63 every 30000ms": {
+     "n": 2,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "server/routes/terminal-bridge-socket.ts:584 every 30000ms": {
+     "n": 2,
+     "ms": 0.4,
+     "bytes": 0
+    },
+    "server/boot/timers-shutdown.ts:125 every 30000ms": {
+     "n": 2,
+     "ms": 0.6,
+     "bytes": 0
+    },
+    "server/routes/terminal-session-create.ts:442 every 45000ms": {
+     "n": 1,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "server/browser-service.ts:1183 every 60000ms": {
+     "n": 1,
+     "ms": 0.1,
+     "bytes": 0
+    },
+    "server/routes/tool-sources.ts:97 every 60000ms": {
+     "n": 1,
+     "ms": 0.2,
+     "bytes": 0
+    },
+    "server/lib/bundle-probe.ts:83 every 60000ms": {
+     "n": 1,
+     "ms": 0.3,
+     "bytes": 0
+    },
+    "server/boot/relay.ts:132 every 60000ms": {
+     "n": 1,
+     "ms": 0,
+     "bytes": 0
+    },
+    "server/lib/heap-census.ts:97 every 60000ms": {
+     "n": 1,
+     "ms": 0,
+     "bytes": 0
+    },
+    "server/boot/timers-shutdown.ts:54 every 120000ms": {
+     "n": 1,
+     "ms": 0.3,
+     "bytes": 0
+    }
+   }
+  }
+ ],
+ "cpuProfile": {
+  "sampledBusyMs": 4509,
+  "byFile": {
+   "server/utils.ts": 789.9,
+   "(no source frame)": 302.2,
+   "server/services/tasks/shared-task-mapping.ts": 210.1,
+   "node_modules/zod": 145,
+   "server/lib/bounded-spawn.ts": 79.8,
+   "server/lib/ai-bridge-client.ts": 78.7,
+   "server/providers/native/turn-journal.ts": 72.2,
+   "server/routes/topics.ts": 59.9,
+   "server/lib/conditional-json.ts": 57.6,
+   "server/routes/terminal-bridge-messages.ts": 55.1,
+   "server/db.ts": 55,
+   "server/lib/db-slow-log.ts": 53.8,
+   "server/routes/access-gate.ts": 53.3,
+   "server/routes/files.ts": 52.8,
+   "server/lib/auth-gate.ts": 51.3,
+   "server/boot/http.ts": 50.6,
+   "server/routes/front-door.ts": 50.5,
+   "server/lib/loop-lag-sampler.ts": 48,
+   "server/lib/stt.ts": 46.4,
+   "shared/board-feed.ts": 45.4,
+   "server/lib/fleet-usage.ts": 42,
+   "server/lib/http-log.ts": 41.2,
+   "server/services/tasks.ts": 39.4,
+   "server/boot/listen.ts": 38.6,
+   "server/routes/chat-stream-setup.ts": 37.6,
+   "server/route-table.ts": 36.3,
+   "server/routes/static-files.ts": 34.1,
+   "server/app-context/message-thread-reads.ts": 33.5,
+   "server/routes/history.ts": 28.6,
+   "server/providers/native/auth.ts": 28.2,
+   "server/routes/tasks.ts": 26.3,
+   "server/services/machine-store.ts": 25.9,
+   "server/routes/auth.ts": 25.6,
+   "server/services/mem-signal.ts": 25.6,
+   "server/lib/sse-ping.ts": 23.1,
+   "shared/waits-on-person.ts": 22.9,
+   "server/lib/terminal-guards.ts": 22,
+   "server/services/tasks/shared-previews.ts": 21.5,
+   "server/routes/chat-handler.ts": 20,
+   "server/lib/wide-rows.ts": 19,
+   "shared/ws-outbound.ts": 18.4,
+   "server/lib/fleet-summary.ts": 18.1,
+   "server/lib/pty-activity.ts": 18,
+   "server/context/assemble.ts": 17.6,
+   "server/routes/terminal.ts": 17.5,
+   "server/providers/native/detached-turn.ts": 17.3,
+   "server/routes/browser.ts": 17.2,
+   "server/routes/status.ts": 17.1,
+   "server/routes/chat-timers.ts": 17.1,
+   "server/static-assets.ts": 16.7,
+   "server/providers/index.ts": 16.3,
+   "server/routes/projects.ts": 15.9,
+   "server/routes/tasks-board.ts": 15.7,
+   "server/routes/people.ts": 15.5,
+   "server/file-watcher.ts": 15.4,
+   "server/lib/claude-session-tracker.ts": 15.3,
+   "server/lib/machine-cpu.ts": 15.3,
+   "server/services/tasks/shared-card-read.ts": 14.9,
+   "server/lib/code-points.ts": 13.7,
+   "server/routes/machines.ts": 13.7,
+   "server/routes/processes.ts": 13.7,
+   "server/routes/nodes.ts": 13.2,
+   "server/lib/available-memory.ts": 13.2,
+   "server/db/split-sql.ts": 13,
+   "server/routes/chat.ts": 13,
+   "server/lib/native-parity.ts": 12.9,
+   "server/boot/tasks-router.ts": 12.5,
+   "server/lib/parked-asks.ts": 12.1,
+   "server/lib/secret-redaction.ts": 12,
+   "server/routes/cron.ts": 11.8,
+   "server/routes/topics-preview.ts": 11.5,
+   "server/providers/snapshot-manager.ts": 11.2,
+   "server/services/app-settings.ts": 11.1,
+   "server/routes/terminal-bridge-socket.ts": 11.1,
+   "server/routes/media.ts": 11,
+   "server/routes/mcp.ts": 10.9,
+   "server/services/daemon-state.ts": 10.8,
+   "server/lib/tool-output-store.ts": 10.7,
+   "server/utils/path-env.ts": 10.4,
+   "server/attention/card-sync.ts": 10.3,
+   "server/usage/quota-readings.ts": 10.2,
+   "server/attention/store.ts": 10.1,
+   "server/lib/device-time-zone.ts": 10.1,
+   "server/providers/claude-code.ts": 10,
+   "server/routes/stream-markers.ts": 10,
+   "server/routes/topics-update.ts": 10,
+   "server/lib/command-background.ts": 9.8,
+   "server/routes/topics-session-control.ts": 9.8,
+   "shared/lean-tool-call.ts": 9.7,
+   "server/lib/thread-skeleton.ts": 9.6,
+   "server/routes/outbound.ts": 9.5,
+   "server/routes/checkpoints.ts": 9.4,
+   "server/lib/outbound-config.ts": 9.2,
+   "server/routes/ws-message.ts": 8.8,
+   "server/routes/ws-open.ts": 8.6,
+   "server/routes/permission.ts": 8.5,
+   "server/routes/worktrees.ts": 8.4,
+   "server/lib/compress-json.ts": 8.3,
+   "server/providers/native/provider.ts": 8.1,
+   "server/services/tasks/shared-core.ts": 8,
+   "server/mail/waits/service.ts": 8,
+   "server/app-context/stream-registry.ts": 8,
+   "server/routes/memory.ts": 7.9,
+   "server/routes/browser-bridge.ts": 7.9,
+   "server/routes/fork.ts": 7.8,
+   "server/routes/voice.ts": 7.7,
+   "server/routes/live-terminals.ts": 7.6,
+   "server/lib/cli-bin.ts": 7.6,
+   "server/routes/chat-finalize.ts": 7.5,
+   "server/lib/subagent-runtime.ts": 7.3,
+   "server/routes/topics-abort.ts": 7.2,
+   "server/routes/usage.ts": 7,
+   "shared/agent-card-contract.ts": 7,
+   "server/services/browser-orphan-reap.ts": 6.7,
+   "server/lib/live-terminals.ts": 6.7,
+   "server/routes/goals.ts": 6.6,
+   "server/routes/edit.ts": 6.5,
+   "server/routes/tasks-card-refs.ts": 6.5,
+   "server/services/project-path-resolver.ts": 6.5,
+   "server/browser-service.ts": 6.4,
+   "server/routes/context.ts": 6.1,
+   "server/lib/process-tree.ts": 6,
+   "server/lib/slash-command-source.ts": 6,
+   "server/lib/subagent-store.ts": 6,
+   "server/providers/background-probes.ts": 6,
+   "server/lib/ws-compression.ts": 6,
+   "server/routes/terminal-activity.ts": 6,
+   "server/attention/external-waits.ts": 5.9,
+   "server/mail/inbox/inbox.ts": 5.7,
+   "server/routes/tasks-intake.ts": 5.7,
+   "server/boot/quiescence.ts": 5.6,
+   "server/lib/stream-action-feed.ts": 5.5,
+   "server/lib/real-path.ts": 5.3,
+   "server/routes/app-settings.ts": 5.3,
+   "server/services/tasks/list-filter.ts": 5.3,
+   "server/routes/topics-commands.ts": 5.3,
+   "server/lib/git-ceiling.ts": 5.3,
+   "server/lib/stale-cache.ts": 5.2,
+   "server/routes/ui-state.ts": 5.2,
+   "server/routes/plan.ts": 5.2,
+   "server/services/task-title.ts": 5.2,
+   "server/boot/relay.ts": 5.2,
+   "server/routes/push.ts": 5.1,
+   "server.ts": 5.1,
+   "server/services/task-dispatcher-reconcile.ts": 5.1,
+   "server/lib/hub-live.ts": 5,
+   "server/boot/dispatcher.ts": 4.9,
+   "server/lib/session-attribution.ts": 4.6,
+   "server/utils/executable.ts": 4.6,
+   "server/routes/tasks-board-settings.ts": 4.5,
+   "server/lib/atomic-write.ts": 4.5,
+   "server/lib/waiting-ask.ts": 4.5,
+   "server/routes/e2e.ts": 4.4,
+   "server/lib/gitignore.ts": 4.4,
+   "server/routes/autoname.ts": 4.4,
+   "server/services/delegated-revocation-retry.ts": 4.4,
+   "server/routes/notifications.ts": 4.2,
+   "server/boot/delivery-audit.ts": 4.2,
+   "server/lib/primary-role.ts": 4.2,
+   "server/services/budget-governor.ts": 4.2,
+   "server/usage/person-usage.ts": 4.2,
+   "server/routes/primary-hold.ts": 4.1,
+   "server/providers/claude-models.ts": 4,
+   "server/context/tool-usage.ts": 4,
+   "server/routes/terminal-children.ts": 4,
+   "server/pr-waits/service.ts": 4,
+   "server/usage/project-quota.ts": 4,
+   "server/lib/client-bundle.ts": 4,
+   "server/lib/provider-hold.ts": 4,
+   "server/routes/transcript-import.ts": 4,
+   "server/mail/rules/engine.ts": 4,
+   "server/routes/attention.ts": 4,
+   "server/lib/git-status.ts": 4,
+   "server/routes/machine-security.ts": 3.9,
+   "server/attention/compose.ts": 3.8,
+   "server/providers/native/model-catalog.ts": 3.5,
+   "server/boot/dispatch-prep.ts": 3.5,
+   "server/routes/context-preview.ts": 3.5,
+   "server/db/migration-steps.ts": 3.5,
+   "server/providers/muse.ts": 3.5,
+   "server/routes/agent-channels.ts": 3.5,
+   "shared/message-blob.ts": 3.4,
+   "server/lib/question-outlives-asker.ts": 3.4,
+   "server/lib/native-git-status.ts": 3.4,
+   "server/services/task-dispatcher-queue.ts": 3.4,
+   "server/services/session-consumption.ts": 3.4,
+   "shared/prompt-number.ts": 3.4,
+   "server/routes/terminal-session-create.ts": 3.4,
+   "server/lib/quiescence.ts": 3.3,
+   "server/context/adapt.ts": 3.3,
+   "server/schedule/deliver/run-delivery.ts": 3.3,
+   "server/lib/machine-security.ts": 3.3,
+   "server/services/dispatch-capacity.ts": 3.3,
+   "server/boot/reattach.ts": 3.3,
+   "server/lib/machine-health.ts": 3.3,
+   "server/routes/scheduled-jobs.ts": 3.2,
+   "server/services/open-questions.ts": 3.2,
+   "server/lib/live-checkout-branch-guard.ts": 3.2,
+   "server/routes/license.ts": 3.2,
+   "shared/board-base.ts": 3.1,
+   "server/lib/finalized-turn-guard.ts": 3.1,
+   "server/lib/claude-session-repo.ts": 3.1,
+   "server/routes/processes-shells.ts": 3.1,
+   "server/routes/topics-projects.ts": 3.1,
+   "server/routes/branches.ts": 3.1,
+   "server/mail/inbox/wiring.ts": 3.1,
+   "server/services/branch-status.ts": 2.9,
+   "server/routes/nodes-worktrees.ts": 2.9,
+   "server/providers/native/blank-text.ts": 2.9,
+   "server/routes/hub.ts": 2.8,
+   "server/services/swap-freeze.ts": 2.8,
+   "server/services/task-dispatcher-runs.ts": 2.7,
+   "server/lib/board-alias.ts": 2.7,
+   "server/routes/nodes-primary.ts": 2.6,
+   "server/schedule/engine.ts": 2.6,
+   "server/services/visual-ok-gate.ts": 2.6,
+   "server/routes/session-environment.ts": 2.5,
+   "server/lib/ripresa-boot.ts": 2.5,
+   "server/routes/dashboard.ts": 2.5,
+   "server/routes/providers.ts": 2.5,
+   "server/services/relay-config.ts": 2.4,
+   "server/services/review-checks-brakes.ts": 2.3,
+   "server/app-context/message-thread-writes.ts": 2.3,
+   "server/routes/memory-stores.ts": 2.3,
+   "server/routes/topics-tool-response.ts": 2.3,
+   "server/lib/git-porcelain.ts": 2.3,
+   "server/services/task-dispatcher-remote-node.ts": 2.3,
+   "server/routes/machine-health.ts": 2.2,
+   "server/lib/primary-fence.ts": 2.1,
+   "server/lib/pid-liveness.ts": 2,
+   "server/routes/terminal-bridge-roster.ts": 2,
+   "server/lib/device-auth.ts": 2,
+   "server/lib/external-sessions-registry.ts": 2,
+   "server/routes/machines-overview.ts": 2,
+   "server/boot/machine-security-alerts.ts": 2,
+   "server/lib/cron-runs.ts": 2,
+   "server/boot/stale-streams.ts": 2,
+   "server/routes/terminal-queries.ts": 2,
+   "server/routes/system-health.ts": 2,
+   "server/lib/detect-agents.ts": 2,
+   "server/routes/tasks-land.ts": 2,
+   "server/boot/hold-recheck.ts": 2,
+   "server/mail/waits/store.ts": 2,
+   "server/schedule/command-runner.ts": 2,
+   "server/services/pane-retirement-cascade.ts": 2,
+   "server/usage/hub-project-budget.ts": 2,
+   "server/usage/budget-attribution.ts": 2,
+   "server/mail/waits/view.ts": 2,
+   "server/memory/stores.ts": 2,
+   "server/lib/topic-changes.ts": 2,
+   "server/routes/direct-endpoints.ts": 2,
+   "server/lib/media-size.ts": 2,
+   "server/routes/views.ts": 2,
+   "server/routes/digest.ts": 2,
+   "server/routes/mail-rules.ts": 2,
+   "server/lib/dev-bundle-reload.ts": 2,
+   "server/lib/orgs.ts": 2,
+   "server/routes/orchestrator-sessions.ts": 2,
+   "server/boot/routers-first.ts": 2,
+   "server/lib/instance-files.ts": 2,
+   "server/routes/command-runs.ts": 2,
+   "server/services/agent-census.ts": 2,
+   "server/lib/ws-upgrade.ts": 2,
+   "server/services/known-project-dirs.ts": 2,
+   "server/lib/data-dir.ts": 2,
+   "server/services/channels-db-path.ts": 2,
+   "server/lib/file-tree-cache.ts": 2,
+   "server/lib/path-containment.ts": 2,
+   "shared/claude-model-id.ts": 2,
+   "server/lib/live-tool-tail.ts": 2,
+   "server/providers/native/turn-effects.ts": 2,
+   "server/providers/turn-end-registry.ts": 2,
+   "server/lib/detect-project-path.ts": 2,
+   "server/services/github-gate.ts": 2,
+   "server/lib/session-project-map.ts": 2,
+   "server/services/external-sessions.ts": 2,
+   "server/boot/browser.ts": 2,
+   "server/push-service.ts": 1.8,
+   "server/routes/billing.ts": 1.7,
+   "server/routes/needs-you.ts": 1.6,
+   "server/lib/git-numstat.ts": 1.5,
+   "server/db/notification-log.ts": 1.5,
+   "server/lib/late-answer-lane.ts": 1.4,
+   "server/services/worktree-gc-root-pass.ts": 1.4,
+   "server/routes/historyCleanupPolicy.ts": 1.4,
+   "server/boot/heartbeat.ts": 1.4,
+   "server/usage/token-sql.ts": 1.4,
+   "server/mcp/topics-mcp-server.ts": 1.4,
+   "server/schemas/chat-ws-inbound.ts": 1.4,
+   "server/services/preview-chat.ts": 1.4,
+   "server/agents/tool-filter.ts": 1.4,
+   "server/lib/turn-ledger.ts": 1.4,
+   "server/lib/live-work.ts": 1.4,
+   "server/lib/request-signer.ts": 1.4,
+   "server/services/task-dispatcher-turn-end.ts": 1.4,
+   "server/browser-tool-spec.ts": 1.4,
+   "server/services/goal-continuation.ts": 1.4,
+   "shared/board-questions.ts": 1.3,
+   "server/services/tasks/shared.ts": 1.3,
+   "server/services/keep-awake.ts": 1.3,
+   "server/lib/machine-health-settings.ts": 1.3,
+   "shared/relay-identita.ts": 1.3,
+   "shared/session-defaults.ts": 1.3,
+   "shared/board-queue-reason.ts": 1.3,
+   "server/lib/git-status-cache.ts": 1.3,
+   "server/services/node-delivery-meter.ts": 1.3,
+   "server/routes/processes-snapshot.ts": 1.3,
+   "shared/tool-call-detail.ts": 1.3,
+   "server/routes/tasks-checks-delivery.ts": 1.3,
+   "server/boot/governor.ts": 1.3,
+   "server/services/agent-job-quota.ts": 1.3,
+   "server/lib/heap-census.ts": 1.3,
+   "server/lib/turn-body-persist.ts": 1.3,
+   "server/lib/native-subagents.ts": 1.3,
+   "server/lib/identity.ts": 1.3,
+   "server/boot/timers-shutdown.ts": 1.3,
+   "server/lib/spawn-metrics.ts": 1.3,
+   "server/services/worktree-owner.ts": 1.3,
+   "server/services/preview-browser.ts": 1.3,
+   "server/routes/chat-move.ts": 1.3,
+   "server/providers/acp/agents.ts": 1.3,
+   "server/services/lifecycle-hooks.ts": 1.3,
+   "server/services/swap-freeze-ledger.ts": 1.3,
+   "server/routes/readable-view.ts": 1.3,
+   "server/services/tasks/comments.ts": 1.3,
+   "server/services/landing-audit.ts": 1.3,
+   "server/system/consistency.ts": 1.3,
+   "server/lib/subagent-watch.ts": 1.3,
+   "server/routes/account.ts": 1.3,
+   "server/lib/slash-command-menu.ts": 1.3,
+   "server/schedule/agent-chat-door.ts": 1.2,
+   "server/boot/machine-health.ts": 1.2,
+   "shared/board-parking.ts": 1.2,
+   "server/providers/claude.ts": 1.2,
+   "server/services/card-outcome-wake.ts": 1.2,
+   "server/services/worktree-gc.ts": 1.2,
+   "server/services/delivery-backfill.ts": 1.2,
+   "server/browser-host-mirror.ts": 1.2,
+   "server/lib/plan-approval.ts": 1.2,
+   "server/presence.ts": 1.2,
+   "server/lib/session-token.ts": 1.2,
+   "server/routes/chat-failure.ts": 1.2,
+   "server/providers/native/turn-host-binary.ts": 1.2,
+   "server/routes/external-sessions.ts": 1.2,
+   "server/boot/production-release-wiring.ts": 1.2,
+   "server/lib/resume-sweep-clock.ts": 1.2,
+   "server/providers/claude/subscription.ts": 1.2,
+   "server/providers/native/history-rehydrate.ts": 1.2,
+   "server/services/tasks-checks.ts": 1.2,
+   "server/providers/claude-cloud/creds.ts": 1.2,
+   "server/lib/topics-secret-path.ts": 1.2,
+   "server/services/worktree-gc-passes.ts": 1.2,
+   "server/routes/agents.ts": 1.2,
+   "server/services/memory-owners-probe.ts": 1.2,
+   "server/lib/grants.ts": 1.2,
+   "server/services/worktree-root-gc.ts": 1.2,
+   "shared/project-family.ts": 1.2,
+   "server/routes/public-profile.ts": 1.1,
+   "server/providers/native/history-repair.ts": 1.1,
+   "server/schedule/deliver/settings.ts": 1.1,
+   "server/lib/map-limit.ts": 1.1,
+   "server/routes/chat-prepare.ts": 1.1,
+   "shared/chat-fork.ts": 1.1,
+   "server/services/relay-client.ts": 1.1,
+   "server/lib/background-notice.ts": 1.1,
+   "server/lib/boot-orphan-tools.ts": 1.1,
+   "server/services/integration-branch.ts": 1.1,
+   "server/lib/state-file.ts": 1.1,
+   "shared/workflow.ts": 1.1,
+   "server/lib/ai-bridge-daemon-argv.ts": 1.1,
+   "server/boot/boot-sweeps.ts": 1.1,
+   "server/lib/created-by.ts": 1.1,
+   "server/services/task-dispatcher-admission.ts": 1.1,
+   "server/lib/browser-orphan-sweep.ts": 1.1,
+   "server/lib/primary-lease-wiring.ts": 1.1,
+   "server/routes/chat-run.ts": 1.1,
+   "server/lib/file-tree.ts": 1.1,
+   "server/services/node-check-worktree.ts": 1.1,
+   "server/services/ui-state-backup.ts": 1.1,
+   "server/git-watcher.ts": 1,
+   "server/services/worktree-scratch.ts": 1,
+   "server/lib/machine-security-env.ts": 1,
+   "server/routes/browser-login-request.ts": 1,
+   "server/services/topics-check-cures.ts": 1,
+   "server/services/worktree-root.ts": 1,
+   "server/lib/session-parking.ts": 1,
+   "server/lib/tunnel.ts": 1,
+   "server/services/task-auto-model.ts": 1,
+   "server/lib/primary-lease-instance.ts": 1,
+   "server/providers/claude-cloud/accounts.ts": 1,
+   "server/lib/swap-freeze-hold.ts": 1,
+   "shared/created-by.ts": 1,
+   "server/boot/routers-second.ts": 1,
+   "server/services/task-dispatcher.ts": 1,
+   "server/routes/processes-commands.ts": 0.9
+  },
+  "byNativeFunction": {
+   "log": 254.9,
+   "(anonymous native)": 179.9,
+   "stringify": 104.4,
+   "spawn": 101.5,
+   "requestIP": 90.8,
+   "send": 76.3,
+   "parse": 73.9,
+   "anonymous": 55.4,
+   "copyDataProperties": 55.3,
+   "readFileSync": 53.6,
+   "existsSync": 46.2,
+   "Response": 35.8,
+   "write": 34,
+   "Buffer": 30.7,
+   "run": 26.6,
+   "spawnSync": 25.6,
+   "get": 23.8,
+   "map": 20.9,
+   "Date": 20.8,
+   "toISOString": 18.4,
+   "setTimeout": 18,
+   "renameSync": 14.5,
+   "filter": 14.2,
+   "cpuUsage": 14,
+   "[_normalWrite]": 14,
+   "join": 13.6,
+   "has": 13.4,
+   "loadavg": 13.3,
+   "cpus": 13.1,
+   "some": 12.9,
+   "slice": 12.7,
+   "watch": 12.7,
+   "emit": 12,
+   "sort": 11.9,
+   "URL": 11.6,
+   "readableAddChunkPushByteMode": 11.5,
+   "iterate": 11,
+   "values": 10.6,
+   "/\\n\\s*(?:[-*\\u2022]\\s+|\\d+[.)]\\s+)/": 10.5,
+   "statSync": 10.2,
+   "DateTimeFormat": 10.1,
+   "get buffer": 10,
+   "writeFileSync": 9.8,
+   "which": 9.6,
+   "readdirSync": 9.6,
+   "decodeURIComponent": 9,
+   "encode": 8,
+   "replace": 7.9,
+   "Set": 7.6,
+   "set": 7.2,
+   "get columnNames": 6.7,
+   "test": 6.6,
+   "trim": 6.4,
+   "push": 6,
+   "[_onLine]": 6,
+   "RegExpPrototypeExec": 6,
+   "clearTimeout": 6,
+   "asyncFunctionDrive": 5.6,
+   "match": 5.4,
+   "onIntoArrayReadFulfilled": 5.4,
+   "startsWith": 5.4,
+   "realpathSync": 5.3,
+   "Map": 5.3,
+   "now": 5.1,
+   "next": 5.1,
+   "json": 5,
+   "alloc": 4.8,
+   "entries": 4.4,
+   "close": 4.3,
+   "hash": 4.3,
+   "writeBuffered": 4.3,
+   "/^\\s*(\\d+)\\s+(\\d+)\\s+(\\d+)\\s+([\\d.]+)\\s+(\\S+)\\s+(.*)$/": 4,
+   "StringPrototypeSlice": 4,
+   "performIteration": 4,
+   "onNativePullFulfilled": 4,
+   "text": 4,
+   "bound ": 4,
+   "onRSDefaultControllerPullFulfilled": 4,
+   "onRSDefaultControllerStartFulfilled": 4,
+   "delete": 4,
+   "every": 3.6,
+   "mkdirSync": 3.5,
+   "split": 3.4,
+   "file": 3.4,
+   "exec": 3.3,
+   "resolvePromiseWithFirstResolvingFunctionCallCheck": 3.3,
+   "homedir": 3.3,
+   "add": 3.2,
+   "_write": 3.2,
+   "from": 3.1,
+   "memoryUsage": 3,
+   "transaction": 2.6,
+   "warn": 2.5,
+   "/--[^\\n]*|\\/\\*[\\s\\S]*?(?:\\*\\/|$)|'(?:[^']|'')*'?|\"(?:[^\"]|\"\")*\"?|`(?:[^`]|``)*`?|\\[[^\\]]*\\]?|\\s+|;|\\w+|[\\s\\S]/g": 2.4,
+   "isArray": 2.3,
+   "cloneObject": 2.3,
+   "(unknown)": 2.3,
+   "internal:shared": 2,
+   "node:net": 2,
+   "defineProperty": 2,
+   "Socket": 2,
+   "processTicksAndRejections": 2,
+   "/^(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})$/": 2,
+   "terminate": 2,
+   "Number": 2,
+   "hostname": 2,
+   "Function": 2,
+   "exists": 2,
+   "Boolean": 2,
+   "/^[ \\t]{0,3}(?:-{3,}|\\*{3,}|_{3,})[ \\t]*$/gm": 2,
+   "replaceAll": 2,
+   "fromEntries": 2,
+   "upgrade": 2,
+   "race": 2,
+   "getReader": 2,
+   "catch": 2,
+   "maybeReadMore_": 2,
+   "zstdCompressSync": 2,
+   "bound safeParse": 2,
+   "StringPrototypeEndsWith": 2,
+   "/(\\bAuthorization\\s*[:=]\\s*[\"']?(?:(?:Bearer|Basic|Token|Digest)\\s+)?)[^\\s\"'\\\\]+/gi": 2,
+   "onReadStreamIntoSinkChunk": 2,
+   "ArrayPrototypePush": 2,
+   "ondata": 2,
+   "pushDataToSocket": 2,
+   "unref": 2,
+   "findIndex": 2,
+   "readdir": 2,
+   "endsWith": 2,
+   "Error": 2,
+   "finally": 2,
+   "parseFloat": 2,
+   "postMessage": 2,
+   "keys": 2,
+   "unshift": 1.9,
+   "data": 1.7,
+   "bound join": 1.6,
+   "createInterface": 1.6,
+   "unadoptedTransport": 1.5,
+   "normalize": 1.4,
+   "getRemainingChunk": 1.4,
+   "InterfaceConstructor": 1.3,
+   "generateKey": 1.3,
+   "/```[\\s\\S]*$/": 1.3,
+   "FSWatcher": 1.3,
+   "/^\\/api\\/topics\\/([^/]+)\\/browser(?:\\/|$)/": 1.3,
+   "EventEmitter": 1.3,
+   "linkSync": 1.3,
+   "normalizeSpawnArguments": 1.3,
+   "validateArgumentNullCheck": 1.3,
+   "doConnect": 1.3,
+   "unlinkSync": 1.3,
+   "Database": 1.3,
+   "dlopen": 1.2,
+   "dynamicallyAdjustChunkSize": 1.2,
+   "generatorResume": 1.2,
+   "find": 1.2,
+   "onSocketEnd": 1.2,
+   "/^127\\./": 1.2,
+   "constructNT": 1.2,
+   "onData": 1.2,
+   "connect": 1.2,
+   "fetch": 1.2,
+   "ReplHistory": 1.2,
+   "at": 1.1,
+   "flatIntoArray": 1.1,
+   "copyObject": 1.1,
+   "validateObject": 1.1,
+   "start": 1.1,
+   "#handleOnExit": 1.1,
+   "reduce": 1.1,
+   "RegExp": 1.1,
+   "stat": 1,
+   "execFile": 1,
+   "randomUUID": 1,
+   "toString": null
+  }
+ }
+}

@@ -2,10 +2,10 @@
  * "Show in Finder" only where the Finder that opens is in front of whoever
  * clicked: the desktop shell on a loopback server.
  *
- * @covers FILE-03
+ * @covers FILE-03, FILE-31
  */
 import { describe, expect, test } from 'bun:test';
-import { revealOffered } from './revealInFinder';
+import { revealLabelKey, revealOffered } from './revealInFinder';
 
 describe('revealOffered', () => {
   test('the desktop shell on the same machine offers it', () => {
@@ -22,4 +22,10 @@ describe('revealOffered', () => {
     expect(revealOffered('tauri', 'https://192.168.1.2:3333')).toBe(false);
     expect(revealOffered('tauri', 'not a url')).toBe(false);
   });
+});
+
+test('the row names the file manager of the system in front of the person', () => {
+  expect(revealLabelKey('MacIntel')).toBe('files.menu.revealInFinder');
+  expect(revealLabelKey('Win32')).toBe('files.menu.revealInExplorer');
+  expect(revealLabelKey('Linux x86_64')).toBe('files.menu.revealInFileManager');
 });

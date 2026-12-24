@@ -34,7 +34,7 @@ function mapRow(row: ScheduledJobRow, last: RunRow | null): ScheduledCard {
   const action = JSON.parse(row.action_json) as { text: string; status: ScheduledStatus; labels: ScheduledCard["labels"] };
   return {
     id: row.id, projectId: row.project_id ?? "", text: action.text, status: action.status, labels: action.labels,
-    cron: schedule.expr, timeZone: schedule.tz, enabled: row.enabled === 1, nextRunAt: row.next_run_at ?? "",
+    cron: schedule.expr, timeZone: schedule.tz, enabled: row.enabled === 1, awaitingOwner: row.awaiting_owner === 1, nextRunAt: row.next_run_at ?? "",
     lastRunAt: last?.created_at ?? null,
     // Only a run that linked a card created one: skipped and failed_to_start did not.
     lastResult: last ? (last.task_id ? "created" : "skipped") : null,
@@ -71,19 +71,20 @@ export function createScheduledCardsService(db: Database, now: () => Date = () =
   return {
     create(input) {
       const value = validate(input); const id = crypto.randomUUID(); const stamp = now().toISOString();
-      db.prepare(`INSERT INTO scheduled_jobs (id, name, project_id, schedule_json, action_json, enabled, next_run_at, next_run_zone, created_by, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'user', ?, ?)`)
+      db.prepare(`INSERT INTO scheduled_jobs (id, name, project_id, schedule_json, action_json, enabled, awaiting_owner, next_run_at, next_run_zone, created_by, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'user', ?, ?)`)
         .run(id, value.text.slice(0, 120), input.projectId, JSON.stringify(value.schedule),
-          JSON.stringify({ kind: "card", text: value.text, status: value.status, labels: value.labels }), input.enabled === false ? 0 : 1, value.next.toISOString(), value.nextZone, stamp, stamp);
+          JSON.stringify({ kind: "card", text: value.text, status: value.status, labels: value.labels }), // Born off means born waiting for the person: the route asks for it only when nobody signed.
+          input.enabled === false ? 0 : 1, input.enabled === false ? 1 : 0, value.next.toISOString(), value.nextZone, stamp, stamp);
       return view(id);
     },
     update(id, projectId, input) {
       const current = live(id, projectId);
       const value = validate({ ...input, projectId }); const stamp = now().toISOString();
-      db.prepare("UPDATE scheduled_jobs SET name=?, schedule_json=?, action_json=?, enabled=?, next_run_at=?, next_run_zone=?, updated_at=? WHERE id=? AND project_id=?")
+      db.prepare("UPDATE scheduled_jobs SET name=?, schedule_json=?, action_json=?, enabled=?, awaiting_owner=?, next_run_at=?, next_run_zone=?, updated_at=? WHERE id=? AND project_id=?")
         .run(value.text.slice(0, 120), JSON.stringify(value.schedule), JSON.stringify({ kind: "card", text: value.text, status: value.status, labels: value.labels }),
           // An edit that says nothing about `enabled` leaves the recurrence as it was: it never switches one on.
-          input.enabled === undefined ? current.enabled : input.enabled ? 1 : 0, value.next.toISOString(), value.nextZone, stamp, id, projectId);
+          input.enabled === undefined ? current.enabled : input.enabled ? 1 : 0, input.enabled ? 0 : current.awaiting_owner, value.next.toISOString(), value.nextZone, stamp, id, projectId);
       return view(id);
     },
     setEnabled(id, projectId, enabled) {
@@ -91,8 +92,8 @@ export function createScheduledCardsService(db: Database, now: () => Date = () =
       const schedule = JSON.parse(current.schedule_json) as { expr: string; tz: string };
       const next = enabled ? nextCronOccurrence(schedule.expr, schedule.tz, now(), resolveLocal).toISOString() : current.next_run_at;
       const nextZone = enabled ? zoneUsedBy({ kind: "cron", ...schedule }, resolveLocal) : current.next_run_zone;
-      db.prepare("UPDATE scheduled_jobs SET enabled=?, next_run_at=?, next_run_zone=?, updated_at=? WHERE id=? AND project_id=?")
-        .run(enabled ? 1 : 0, next, nextZone, now().toISOString(), id, projectId);
+      db.prepare("UPDATE scheduled_jobs SET enabled=?, awaiting_owner=?, next_run_at=?, next_run_zone=?, updated_at=? WHERE id=? AND project_id=?")
+        .run(enabled ? 1 : 0, enabled ? 0 : current.awaiting_owner, next, nextZone, now().toISOString(), id, projectId);
       return view(id);
     },
     remove(id, projectId) {

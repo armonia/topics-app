@@ -4,7 +4,7 @@
 //! parser replaced and that still stands under it.
 
 use crate::guards::Scope;
-use crate::js_path::{inside, relative, resolve, resolve_abs};
+use crate::js_path::{from_bash, in_windows_temp, inside, relative, resolve, resolve_abs};
 use crate::js_text::{is_js_space, words};
 use regex::Regex;
 use std::sync::OnceLock;
@@ -155,14 +155,14 @@ fn legacy_target_allowed(t: &str, scope: Option<&Scope>) -> bool {
         return false;
     }
     let abs = if t.starts_with('/') {
-        resolve_abs(t)
+        resolve_abs(&from_bash(t))
     } else {
         match scope {
             Some(s) => resolve(&s.cwd.to_string_lossy(), t),
             None => return false,
         }
     };
-    if legacy_temp_root(&abs) {
+    if legacy_temp_root(&abs) || (in_windows_temp(&abs) && !abs.contains(char::is_whitespace)) {
         return true;
     }
     let Some(s) = scope else { return false };

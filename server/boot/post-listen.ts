@@ -30,12 +30,12 @@ import { listRunningScriptPids } from "../routes/processes-snapshot";
 import { getFleetSessionRefs } from "../routes/terminal-queries";
 import { getListeningPorts } from "../lib/listening-ports";
 import { quietSkip } from "../lib/quiet-mode";
-import { nativeDetachedEnabled } from "../providers/native/detached-turn";
-import { bootTurnHost } from "../providers/native/turn-host-binary";
+import { nativeDetachedEnabled, nativeTurnsInServer } from "../providers/native/detached-turn";
+import { BROKER_OFF_MESSAGE, bootTurnHost } from "../providers/native/turn-host-binary";
 import type { AfterRelay } from "./scope";
 
 export function bootPostListen(scope: AfterRelay) {
-  const { PORT, browserService, ctx, dispatcherSvc, taskDispatcher, server, tlsCert, useTls } = scope;
+  const { PORT, browserService, ctx, diskSpace, dispatcherSvc, memSignal, taskDispatcher, server, tlsCert, useTls } = scope;
   const proto = useTls ? "https" : "http";
 
   const wsProto = useTls ? "wss" : "ws";
@@ -55,6 +55,7 @@ export function bootPostListen(scope: AfterRelay) {
 
   // Before anything that can start a turn: a turn that finds no binary waits for the build this starts.
   if (nativeDetachedEnabled()) void bootTurnHost();
+  else if (!nativeTurnsInServer()) console.error(`[turn-host] NATIVE TURNS CANNOT START, every one will fail in its chat. ${BROKER_OFF_MESSAGE}`);
 
   // The release after a land: its hook, and the end of one a restart interrupted.
   // Quiet mode publishes nothing: a copy's settings still name the real production checkout.
@@ -205,7 +206,7 @@ export function bootPostListen(scope: AfterRelay) {
   if (!quietSkip("machine health and dependency audit")) startMachineHealth(ctx);
 
   // Self-check round: three voices in hours lost, every 5 minutes, no model calls.
-  const cures = createCures(cureDepsOf(ctx.db, dispatcherSvc, taskDispatcher, () => nodeWorktreeFreeGb(ctx)));
+  const cures = createCures(cureDepsOf(ctx.db, dispatcherSvc, taskDispatcher, { heldMemory: () => memSignal.held(), diskGB: () => nodeWorktreeFreeGb(ctx) }));
   // The cures change real cards: the e2e server keeps them off.
   // Off in quiet mode: the round pings the dead man's switch URL, and a copy pinging it hides a dead primary.
   if (!quietSkip("self-check round (dead man's switch ping)")) startTopicsCheck(ctx.db, (sample, s) => {
@@ -243,6 +244,7 @@ export function bootPostListen(scope: AfterRelay) {
   if (process.env.TOPICS_E2E !== "1") {
     startMediaCleanup(ctx.db, { mediaDir: join(ctx.APP_DATA_DIR, "media"), uploadsDir: ctx.UPLOADS_DIR, dataDir: ctx.APP_DATA_DIR });
     startTempHygiene(ctx.APP_DATA_DIR);
+    diskSpace.start();
   }
 
   // Terminal sessions stopped on the plan limit: resumed after the reset (opt-in, paid turns).

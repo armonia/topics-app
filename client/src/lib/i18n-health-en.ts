@@ -23,6 +23,12 @@ const HEALTH_EN: Dict = {
   'health.problem.tool-down.reason': 'The tool server "{tool}" is down ({reason}), so agents cannot use it.',
   'health.problem.persona-file-missing': '{agent} is missing {files}, which describes who it is.',
   'health.problem.rules-single-agent': 'Your rules live only in the soul of {agent}: the other agents never read them. Run the soul migration to move them to the shared rules.',
+  'health.problem.project-duplicate': 'Two projects have the same name or folder ("{project}"), so the sidebar cannot tell them apart.',
+  'health.problem.project-pin-orphan': 'The sidebar pins a folder that is not a project ({path}).',
+  'health.problem.project-pin-archived': 'The sidebar pins the archived project "{project}".',
+  'health.problem.notification-ghost-topic': '{count} unseen notifications point at a chat that no longer exists, so nobody can clear them.',
+  'health.problem.notification-stale-review': '{count} "ready for review" notifications point at a card that is no longer in review.',
+  'health.problem.rework-high': 'The server sent work back {count} times in the last 24 hours, over the limit of {threshold}.',
 };
 
 export default HEALTH_EN;

@@ -1,3 +1,4 @@
+import '../../lib/i18n-settings-words';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { guestMeets, type GuestLevel } from './guestLevel';
 import { Bot, MessageSquarePlus, Pencil } from 'lucide-react';

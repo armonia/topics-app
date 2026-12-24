@@ -913,6 +913,63 @@ class ModelProbeSendsApiVersion(unittest.TestCase):
         self.assertIn('header = "anthropic-version: ', probe[0])
 
 
+class ClaudeCliStaysCurrent(unittest.TestCase):
+    """A node whose Claude CLI is behind does not list the successor model: its cards go elsewhere."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="cu-", dir="/tmp")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.bin = os.path.join(self.tmp, "bin")
+        os.makedirs(self.bin)
+        self.calls = os.path.join(self.tmp, "calls")
+        self.version = os.path.join(self.tmp, "version")
+        with open(self.version, "w") as f:
+            f.write("2.1.332")
+        self.fake("claude", f'echo "$(cat {self.version}) (Claude Code)"')
+        self.fake("npm", f'if [ "$1" = view ]; then echo 2.1.354; else echo "$@" >> {self.calls}; printf 2.1.354 > {self.version}; fi')
+        self.fake("systemctl", f'echo "systemctl $@" >> {self.calls}')
+
+    def fake(self, name, body):
+        path = os.path.join(self.bin, name)
+        with open(path, "w") as f:
+            f.write("#!/bin/sh\n" + body + "\n")
+        os.chmod(path, 0o755)
+
+    def sh(self, *cmd, inp=None):
+        env = {**os.environ, "PATH": self.bin + os.pathsep + os.environ["PATH"], "TOPICS_NODE_HOME": self.tmp}
+        return subprocess.run(cmd, env=env, input=inp, capture_output=True, text=True, timeout=30)
+
+    def read_calls(self):
+        if not os.path.exists(self.calls):
+            return []
+        with open(self.calls) as f:
+            return f.read().splitlines()
+
+    def test_an_old_cli_is_installed_again_once(self):
+        r = self.sh("sh", np.CLAUDE_UPDATE_FILE)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.strip(), "claude 2.1.332 -> 2.1.354")
+        self.sh("sh", np.CLAUDE_UPDATE_FILE)
+        self.assertEqual(self.read_calls(), ["install -g --silent @anthropic-ai/claude-code@2.1.354"])
+
+    def test_install_writes_updater_and_timer_and_reloads_only_on_change(self):
+        for d in ("usr/local/sbin", "etc/systemd/system"):
+            os.makedirs(os.path.join(self.tmp, d))
+        for _ in range(2):
+            r = self.sh("bash", inp=np.claude_update_install(root=self.tmp))
+            self.assertEqual(r.returncode, 0, r.stderr)
+        calls = self.read_calls()
+        self.assertEqual(calls.count("systemctl daemon-reload"), 1)
+        self.assertEqual(calls.count("systemctl enable --now -q topics-claude-update.timer"), 2)
+        self.assertTrue(os.access(os.path.join(self.tmp, "usr/local/sbin/topics-claude-update"), os.X_OK))
+
+    def test_new_and_snapshot_nodes_get_the_updater(self):
+        np.commit_of_mac = lambda: "abc1234"
+        for text in (np.recipe(), np.from_snapshot_user_data()):
+            self.assertIn("topics-claude-update.timer", text)
+            self.assertNotIn("@CLAUDE_UPDATE@", text)
+
+
 class BrokenTunnelIsEnded(unittest.TestCase):
     """A tunnel that stops answering is ended before a new one opens, even when the state lost its pid:
     on 15/12 such an ssh spun at 85% CPU for 23 hours and kept every new tunnel from binding."""

@@ -41,6 +41,8 @@ export type JournalEvent =
   | { e: "tool_args"; id: string; args: unknown; partial?: boolean }
   | { e: "tool_activity"; id: string }
   | { e: "retry"; info: { attempt: number; maxAttempts: number; delayMs: number; reason: string } }
+  /** The API refused the call; the wait or the change of account is decided next, and said by `retry`. */
+  | { e: "refused"; reason: string }
   | { e: "tool_result"; id: string; r: string; err?: boolean }
   | { e: "ask"; id: string; name: string; schema?: unknown; input?: unknown }
   | { e: "compaction"; m: unknown }
@@ -241,6 +243,7 @@ export function journalReader(
       case "tool_args": h.onToolArgsUpdate?.(ev.id, ev.args as never, ev.partial ? { partial: true } : undefined); return;
       case "tool_activity": h.onToolActivity?.(ev.id); return;
       case "retry": h.onRetry?.(ev.info); return;
+      case "refused": h.onRefused?.(ev.reason); return;
       case "tool_result": h.onToolResult(ev.id, ev.r, ev.err); return;
       case "ask": {
         // The Rust host sends the raw input: the schema comes from the same detector the in-process loop uses.

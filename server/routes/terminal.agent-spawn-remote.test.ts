@@ -190,6 +190,47 @@ test("a spawn in a git repo with origin and a free node starts remotely, never a
   }
 });
 
+test("a burst of spawns takes no more seats than the node has (SUBAGENT-27)", async () => {
+  const tempRoot = mkdtempSync(join(tmpdir(), "agent-spawn-remote-burst-"));
+  topicsHome = join(tempRoot, "topics-home");
+  mkdirSync(topicsHome, { recursive: true });
+  writeFileSync(join(topicsHome, "daemon-state.json"), JSON.stringify({ pid: 1, port: 1, token: AGENT_TOKEN, startedAt: "x" }));
+  process.env.TOPICS_HOME = topicsHome;
+  mkdirSync(join(tempRoot, "state", "nodes"), { recursive: true });
+  const machineId = "node-fake-burst";
+  writeFileSync(join(tempRoot, "state", "nodes", `${machineId}.token`), "t".repeat(32));
+  initDatabase(resolve(import.meta.dir, "../.."), tempRoot);
+
+  const origin = join(tempRoot, "origin.git");
+  mkdirSync(origin, { recursive: true });
+  git(origin, "init", "-q", "--bare");
+  const childRepo = join(tempRoot, "repo");
+  git(tempRoot, "clone", "-q", origin, "repo");
+  writeFileSync(join(childRepo, "a.txt"), "base\n");
+  git(childRepo, "add", ".");
+  git(childRepo, "commit", "-q", "-m", "base");
+  git(childRepo, "push", "-q", "origin", "HEAD");
+
+  let created = 0;
+  const ctx = baseCtx(tempRoot, machineId, "http://fake-node.test", {
+    nodeClient: { createRun: async () => ({ runId: `run-${++created}` }) },
+  } as unknown as Partial<AppContext>);
+
+  try {
+    const router = createTerminalRouter(ctx);
+    const url = new URL("http://topics.test/api/sessions/pty%3Aparent-burst/agents/spawn");
+    const answers = await Promise.all(Array.from({ length: 6 }, () => router(
+      new Request(url, { method: "POST", headers: { "content-type": "application/json", "x-daemon-token": AGENT_TOKEN }, body: JSON.stringify({ prompt: "do it", cwd: childRepo, machine: "node" }) }),
+      url, url.pathname, "POST",
+    )));
+    // The node has 2 seats: the other four are told so, not queued on top of them.
+    expect(created).toBe(2);
+    expect(answers.filter((a) => a?.status === 200)).toHaveLength(2);
+  } finally {
+    try { closeDatabase(); } catch { /* best effort */ }
+  }
+});
+
 test("isolation:'worktree' never takes the remote fast path, even with a free node (WORKTREE-17)", async () => {
   // Before the fix, the remote path ran first regardless of `isolation` and
   // answered with `cwd` = the PARENT's own checkout and `branch` = the
