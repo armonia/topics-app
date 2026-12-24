@@ -1,6 +1,5 @@
 //! The task dispatcher: the side-effect layer that turns a card in `todo` into
 //! a headless agent turn (`server/services/task-dispatcher*.ts`).
-//! Who owns which file and how the parts call each other: `SKELETON.md`.
 
 pub mod api;
 pub mod support;
