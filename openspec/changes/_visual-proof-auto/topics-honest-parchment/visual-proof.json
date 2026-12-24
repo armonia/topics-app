@@ -1,0 +1,672 @@
+[
+  {
+    "component": "client/src/app/AppDialogs.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/app/TopicsMenuPortal.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Accounts/ClaudeAccountCard.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/BoardToolbarControls.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/BrakeChip.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/CardMenu.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/DispatchLoadGauge.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/FloatingTaskComposer.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/KanbanBoardPane.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/OriginFilterBar.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/ProjectFilterPicker.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/ScheduledCardsControl.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/TaskFiles.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/TaskHeader.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/TaskMetadata.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Browser/BrowserDevControls.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Browser/DownloadsMenu.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Browser/PaneContextMenu.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/ChatInput.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Modals/ContextMenu.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Project/FileExplorer.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Project/GitChanges.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Settings/HomePanel.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Share/ShareControl.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/ContextMenuPortal.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/DropdownPortal.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/InsideLevel.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/LevelFrame.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/LiveTerminalsLevel.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/Menu.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/ModelSelector/ModelSelector.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/ObjectMenu.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/PaneAddMenu.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/RenameField.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/Select.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/SubmenuItem.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/TabSheetBody.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/AppearanceLevel.tsx",
+    "widths": {
+      "375": "appearance-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "appearance-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "appearance-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/DevicesLevel.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/DoorRow.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/FormLevel.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/IdentityMenuItems.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/Inbox.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/MobileIdentityMenuItems.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/NotificationsLevel.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/NotificationsLevelBody.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/PinnedTileRename.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/PinnedTiles.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/PresencePopover.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/ProfileMenu.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/ProviderLimitNotice.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/SidebarSystemMenu.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/SpaceGroups.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/TopicItem.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/TopicTree.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/TopicsMenuItems.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/ui/primitives/Menu.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/ui/shell/UserMenu.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/PreferenceRow.tsx",
+    "widths": {
+      "375": "appearance-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "appearance-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "appearance-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/TimeZoneRow.tsx",
+    "widths": {
+      "375": "appearance-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "appearance-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "appearance-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/AppearanceLevelBody.tsx",
+    "widths": {
+      "375": "appearance-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "appearance-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "appearance-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/Segmented.tsx",
+    "widths": {
+      "375": "project-menu-375.jpg",
+      "768": "project-menu-768.jpg",
+      "1440": "project-menu-1440.jpg",
+      "3440": "project-menu-3440.jpg"
+    },
+    "reference": "project-menu-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/ProjectQuotaMenu.tsx",
+    "widths": {
+      "375": "project-menu-375.jpg",
+      "768": "project-menu-768.jpg",
+      "1440": "project-menu-1440.jpg",
+      "3440": "project-menu-3440.jpg"
+    },
+    "reference": "project-menu-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Settings/SettingSelect.tsx",
+    "widths": {
+      "375": "project-menu-375.jpg",
+      "768": "project-menu-768.jpg",
+      "1440": "project-menu-1440.jpg",
+      "3440": "project-menu-3440.jpg"
+    },
+    "reference": "project-menu-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/EntryIncognito.tsx",
+    "widths": {
+      "375": "project-menu-375.jpg",
+      "768": "project-menu-768.jpg",
+      "1440": "project-menu-1440.jpg",
+      "3440": "project-menu-3440.jpg"
+    },
+    "reference": "project-menu-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/ProjectFamilyMenu.tsx",
+    "widths": {
+      "375": "project-menu-375.jpg",
+      "768": "project-menu-768.jpg",
+      "1440": "project-menu-1440.jpg",
+      "3440": "project-menu-3440.jpg"
+    },
+    "reference": "project-menu-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Settings/SessionDefaultsSection.tsx",
+    "widths": {
+      "375": "project-menu-375.jpg",
+      "768": "project-menu-768.jpg",
+      "1440": "project-menu-1440.jpg",
+      "3440": "project-menu-3440.jpg"
+    },
+    "reference": "project-menu-before-1440.jpg"
+  }
+]

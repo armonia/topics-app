@@ -56,6 +56,7 @@ import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
 import { ARCHIVED_NOTE, CODEX_SUBSCRIPTION_SAY, MUSE_SUBSCRIPTION_SAY, apiCreditEnds, apiCreditRenews, fableReset } from "./helpers/fake-hub-accounts";
 import { E2E_BASE, canonicalTmpRoot } from "./helpers/test-server";
 import { VIDEO_ON } from "./video-evidence";
+import { recordVideoIfAllowed } from "./helpers/recording";
 
 hermetic(test);
 test.use({ video: VIDEO_ON });
@@ -510,7 +511,7 @@ test.describe("accounts and quotas", () => {
     await request.post(`${E2E_BASE}/api/hub/e2e-reset`);
     const ctx = await browser.newContext({
       baseURL: E2E_BASE, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: "dark", locale: "it-IT",
-      recordVideo: { dir: testInfo.outputPath("phone-video"), size: { width: 390, height: 844 } },
+      ...recordVideoIfAllowed({ dir: testInfo.outputPath("phone-video"), size: { width: 390, height: 844 } }),
     });
     const page = await ctx.newPage();
     try {

@@ -20,9 +20,6 @@ interface PromptListProps {
   onClose: () => void;
 }
 
-/** Width of a panel of data, from the menu scale (240 / 320 / 420). */
-const PANEL_WIDTH = 420;
-
 /** Eleven rows; less in a low window. */
 const LIST_MAX_HEIGHT = 360;
 
@@ -30,7 +27,7 @@ const LIST_MAX_HEIGHT = 360;
 export function PromptList({ open, anchorRef, beside = false, onClose, ...rest }: PromptListProps) {
   const tr = useT();
   return (
-    <Menu open={open} anchorRef={anchorRef} onClose={onClose} align="right" side={beside ? 'right' : 'bottom'} role="dialog" minWidth={PANEL_WIDTH} maxWidth={PANEL_WIDTH} unmanagedFocus sheet="door" sheetTitle={tr('chat.prompts.list')} closeLabel={tr('common.close')} ariaLabel={tr('chat.prompts.list')} testId="my-prompt-list">
+    <Menu open={open} anchorRef={anchorRef} onClose={onClose} align="right" side={beside ? 'right' : 'bottom'} role="dialog" width="panel" unmanagedFocus sheet="door" sheetTitle={tr('chat.prompts.list')} closeLabel={tr('common.close')} ariaLabel={tr('chat.prompts.list')} testId="my-prompt-list">
       <PromptListBody {...rest} />
     </Menu>
   );

@@ -109,6 +109,15 @@ export function computeMenuPosition(
 }
 
 /**
+ * Is there room for a level `width` px wide on either side of `row`? The same
+ * sum `placeBeside` makes, asked BEFORE opening: with no room the level steps
+ * inside its host instead of being clamped over it.
+ */
+export function fitsBeside(row: AnchorRect, width: number, viewportWidth = window.innerWidth, gap = 4, margin = 8): boolean {
+  return width <= viewportWidth - margin - (row.right + gap) || width <= row.left - gap - margin;
+}
+
+/**
  * The submenu placement: beside the trigger, top edges aligned.
  *
  * Horizontally it prefers the right of the trigger and flips to the left when
@@ -144,11 +153,15 @@ function placeBeside(
 
 /**
  * Place a context menu at the pointer, the way the system menu does: it opens
- * to the right of and below the point, FLIPS to the left of the point when the
- * right edge would cut it and above the point when the bottom edge would, and
- * only then clamps inside the margin. Clamping alone (what the cursor menus
- * did) slid a menu opened near the right edge back under the pointer, so the
- * row you had just right-clicked disappeared behind its own menu.
+ * to the right of and below the point, and FLIPS to the other side of the point
+ * when an edge would cut it AND the other side holds it whole. Clamping alone
+ * (what the cursor menus did) slid a menu opened near the right edge back under
+ * the pointer, so the row you had just right-clicked disappeared behind its own
+ * menu.
+ *
+ * When neither side holds it, it slides by what it is missing and no more. It
+ * used to flip anyway and stop at the top margin: a project menu 15 px too tall
+ * for the room under the pointer went up to y=8, over the titles and the tabs.
  *
  * A menu larger than the viewport on an axis is pinned to the margin on that
  * axis; its own `max-height` and scroll take care of the rest.
@@ -162,9 +175,10 @@ export function placeAtPoint(
   const vw = opts.viewportWidth ?? (typeof window !== 'undefined' ? window.innerWidth : 0);
   const vh = opts.viewportHeight ?? (typeof window !== 'undefined' ? window.innerHeight : 0);
   const axis = (at: number, size: number, room: number): number => {
-    const start = at + size + margin > room ? at - size : at;
     const max = room - size - margin;
-    return max >= margin ? Math.max(margin, Math.min(start, max)) : margin;
+    if (at <= max) return Math.max(margin, at);
+    if (at - size >= margin && at <= room - margin) return at - size;
+    return Math.max(margin, max);
   };
   return { left: axis(point.x, menu.width, vw), top: axis(point.y, menu.height, vh) };
 }
