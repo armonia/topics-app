@@ -68,7 +68,7 @@ impl ClaudeCloudProvider {
     /// the topic's branch if it is on origin, else the default one.
     async fn source(&self, session_key: &str) -> Option<(String, String)> {
         let home = self.deps.env_set("HOME").map(str::to_string);
-        let cwd = topic_workspace(&self.deps.db, home, session_key).await?;
+        let cwd = topic_workspace(self.deps.db.clone(), home, session_key.to_string()).await?;
         let remote = self.git(&["remote", "get-url", "origin"], &cwd).await.filter(|o| !o.is_empty())?;
         let slug = origin::github_slug(self.deps.host.as_ref(), &remote).await?;
         let local = self.git(&["rev-parse", "--abbrev-ref", "HEAD"], &cwd).await.filter(|l| !l.is_empty() && l != "HEAD");
@@ -175,11 +175,6 @@ impl Provider for ClaudeCloudProvider {
         if let Some((_, abort)) = lock(&self.aborts).get(session_key) {
             let _ = abort.send(true);
         }
-    }
-
-    /// A title or a summary is not worth a VM.
-    async fn complete(&self, _messages: Vec<(String, String)>, _model: Option<String>) -> Result<String, String> {
-        Err("claude-cloud non fa completamenti di servizio".into())
     }
 
     async fn diagnose(&self) -> Value {

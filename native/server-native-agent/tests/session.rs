@@ -1,0 +1,273 @@
+//! The detached turn and the provider against a broker held in memory: the
+//! cases of `detached-turn.test.ts`, `turn-supersede.test.ts`,
+//! `provider-restart.test.ts` and `turn-host-binary.test.ts` that need no real
+//! host, plus the wiring of the engine to the real modules.
+
+#[path = "support/session_fakes.rs"]
+mod fakes;
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::time::Duration;
+
+use fakes::*;
+use serde_json::{json, Value};
+use topics_server_native_agent::api::{AbortSignal, StopCause};
+use topics_server_native_agent::ports::Broker;
+use topics_server_native_agent::session::detached::{ReattachOutcome, RunOptions};
+use topics_server_native_agent::session::host_binary::{Lookup, TurnHost};
+use topics_server_native_agent::session::provider::SendOptions;
+use topics_server_native_agent::session::TurnError;
+
+const ID: &str = "native:topic:t1";
+
+fn spec() -> Value {
+    json!({ "v": 1, "sessionKey": "topic:t1", "workspace": "" })
+}
+
+#[tokio::test]
+async fn a_whole_turn_is_heard_and_the_broker_forgets_it() {
+    let w = World::new();
+    w.broker.answer_with(vec![answer("hi")]);
+    let heard = Heard::new();
+    let r = w.detached.run(&spec(), heard.clone(), RunOptions::default()).await.unwrap();
+    assert_eq!(heard.names(), ["onTextDelta", "onDone"]);
+    assert_eq!(r.end.unwrap()["history"][1]["content"], "hi");
+    assert!(w.broker.killed(ID));
+}
+
+#[tokio::test]
+async fn a_host_that_dies_without_its_ending_still_tells_the_chat() {
+    let w = World::new();
+    w.broker.answer_with(vec![vec![json!({ "e": "text", "d": "half" })]]);
+    w.broker.exit_after_answer(Some(9));
+    let heard = Heard::new();
+    let r = w.detached.run(&spec(), heard.clone(), RunOptions::default()).await.unwrap();
+    assert!(r.terminal.is_none() && r.end.is_none());
+    assert_eq!(heard.last(), ("onError".into(), vec!["the turn's process ended without finishing (exit 9)".into()]));
+}
+
+#[tokio::test]
+async fn a_dropped_socket_is_not_a_dead_turn_and_nothing_is_folded_twice() {
+    let w = World::new();
+    let heard = Heard::new();
+    let (detached, handler) = (w.detached.clone(), heard.clone());
+    let running = tokio::spawn(async move { detached.run(&spec(), handler, RunOptions::default()).await });
+    w.broker.spec_written().await;
+    w.broker.feed(ID, &[json!({ "e": "text", "d": "a" })]);
+    w.broker.drop_socket();
+    // Written while nobody listens.
+    w.broker.feed(ID, &[json!({ "e": "text", "d": "b" })]);
+    w.broker.reconnect();
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    w.broker.feed(ID, &answer("c"));
+    running.await.unwrap().unwrap();
+    assert_eq!(heard.texts(), ["a", "b", "c"]);
+}
+
+#[tokio::test]
+async fn an_exit_before_the_tail_was_read_fetches_it_first() {
+    let w = World::new();
+    let heard = Heard::new();
+    let (detached, handler) = (w.detached.clone(), heard.clone());
+    let running = tokio::spawn(async move { detached.run(&spec(), handler, RunOptions::default()).await });
+    w.broker.spec_written().await;
+    w.broker.drop_socket();
+    w.broker.feed(ID, &answer("tail"));
+    w.broker.exit(ID, Some(0));
+    let r = running.await.unwrap().unwrap();
+    assert!(r.end.is_some());
+    assert_eq!(heard.texts(), ["tail"]);
+}
+
+#[tokio::test]
+async fn a_stop_is_written_to_the_turn_with_its_cause() {
+    let w = World::new();
+    let signal = AbortSignal::default();
+    let (detached, stop) = (w.detached.clone(), signal.clone());
+    let running = tokio::spawn(async move {
+        detached.run(&spec(), Heard::new(), RunOptions { signal: Some(stop), ..RunOptions::default() }).await
+    });
+    w.broker.spec_written().await;
+    signal.abort(Some(StopCause::User));
+    w.broker.line_containing("\"t\":\"abort\"").await;
+    assert_eq!(w.broker.lines().last().unwrap(), "{\"t\":\"abort\",\"cause\":\"user\"}\n");
+    w.broker.feed(ID, &answer("stopped"));
+    running.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn a_host_that_does_not_start_fails_with_the_reason_and_spawns_nothing_twice() {
+    let w = World::new();
+    w.broker.refuse("no such file");
+    let e = w.detached.run(&spec(), Heard::new(), RunOptions::default()).await.unwrap_err();
+    assert!(matches!(&e, TurnError::Start(m) if m.contains("did not run (no such file)")), "{e}");
+    w.broker.no_pid();
+    let e = w.detached.run(&spec(), Heard::new(), RunOptions::default()).await.unwrap_err();
+    assert!(matches!(&e, TurnError::Start(m) if m.contains("no process was created")), "{e}");
+    w.broker.unreachable("connect ECONNREFUSED");
+    let e = w.detached.run(&spec(), Heard::new(), RunOptions::default()).await.unwrap_err();
+    assert_eq!(e, TurnError::Broker("connect ECONNREFUSED".into()));
+}
+
+#[tokio::test]
+async fn a_turn_found_again_is_completed_live_awaiting_or_dead() {
+    let w = World::new();
+    let heard = Heard::new();
+    let (outcome, done) = w.detached.reattach("topic:t1", Some(heard.clone()), None).await.unwrap();
+    assert_eq!(outcome, ReattachOutcome::Dead);
+    done.wait().await;
+    assert_eq!(heard.names(), ["onError"]);
+
+    w.broker.store(ID, &[json!({ "e": "ask", "id": "q", "name": "AskUserQuestion", "input": {} })], true);
+    let (outcome, _) = w.detached.reattach("topic:t1", None, None).await.unwrap();
+    assert_eq!(outcome, ReattachOutcome::AwaitingInput);
+
+    w.broker.store(ID, &answer("done while away"), false);
+    let heard = Heard::new();
+    let (outcome, done) = w.detached.reattach("topic:t1", Some(heard.clone()), None).await.unwrap();
+    assert_eq!(outcome, ReattachOutcome::Completed);
+    assert!(done.wait().await.end.is_some());
+    assert_eq!(heard.texts(), ["done while away"]);
+}
+
+#[tokio::test]
+async fn a_turn_nobody_follows_is_adopted_before_the_next_one() {
+    let w = World::new();
+    w.broker.store(ID, &answer("work done after the restart"), false);
+    w.broker.answer_with(vec![answer("next")]);
+    let provider = w.provider();
+    assert!(provider.send_chat("topic:t1", "go on", Heard::new(), SendOptions::default()).await);
+    let sent: Value = serde_json::from_str(w.broker.specs().last().unwrap()).unwrap();
+    assert_eq!(sent["history"][1]["content"], "work done after the restart");
+    assert_eq!(sent["history"][2]["content"], "go on");
+    assert_eq!(w.host.stray_answers(), ["work done after the restart"]);
+}
+
+#[tokio::test]
+async fn a_second_message_supersedes_the_turn_in_flight_and_waits_for_it() {
+    let w = World::new();
+    let provider = w.provider();
+    let first = Heard::new();
+    let (p, h) = (provider.clone(), first.clone());
+    let one = tokio::spawn(async move { p.send_chat("topic:t1", "one", h, SendOptions::default()).await });
+    w.broker.spec_written().await;
+    assert!(provider.is_turn_process_alive("topic:t1"));
+    let (p, h) = (provider.clone(), Heard::new());
+    let two = tokio::spawn(async move { p.send_chat("topic:t1", "two", h, SendOptions::default()).await });
+    w.broker.line_containing("\"cause\":\"superseded\"").await;
+    // The second turn has not started while the first is alive.
+    assert_eq!(w.broker.specs().len(), 1);
+    w.broker.answer_with(vec![answer("second")]);
+    w.broker.feed(ID, &[
+        json!({ "e": "aborted", "m": { "turnEnd": { "end": "cancelled", "cause": "superseded" } } }),
+        json!({ "e": "end", "history": [{ "role": "user", "content": "one" }, { "role": "assistant", "content": "cut" }] }),
+    ]);
+    assert!(one.await.unwrap() && two.await.unwrap());
+    let sent: Value = serde_json::from_str(w.broker.specs().last().unwrap()).unwrap();
+    assert_eq!(sent["history"].as_array().unwrap().len(), 3);
+    assert!(!provider.is_turn_process_alive("topic:t1"));
+}
+
+#[tokio::test]
+async fn an_idle_session_is_kept_warm_with_its_history_as_it_came() {
+    let w = World::new();
+    // Keys in an order no struct would write.
+    let history = r#"[{"content":"q","role":"user"},{"role":"assistant","content":[{"text":"a","type":"text"}]}]"#;
+    let end = format!("{{\"e\":\"end\",\"history\":{history}}}");
+    w.broker.answer_with(vec![vec![json!({ "e": "done" }), serde_json::from_str(&end).unwrap()], answer("")]);
+    let provider = w.provider_with_keep_alive(30, 45);
+    provider.send_chat("topic:t1", "q", Heard::new(), SendOptions::default()).await;
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    let specs = w.broker.specs();
+    // One ping: the next is due past the time an idle session is held warm.
+    assert_eq!(specs.len(), 2);
+    assert!(specs[1].contains("\"keepAlive\":true"));
+    assert!(specs[1].contains(history), "{}", specs[1]);
+}
+
+#[tokio::test]
+async fn a_shutdown_leaves_detached_turns_running() {
+    let w = World::new();
+    let provider = w.provider();
+    let p = provider.clone();
+    let running = tokio::spawn(async move { p.send_chat("topic:t1", "one", Heard::new(), SendOptions::default()).await });
+    w.broker.spec_written().await;
+    provider.stop();
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    assert!(!w.broker.killed(ID));
+    assert!(!w.broker.lines().iter().any(|l| l.contains("abort")));
+    assert!(w.broker.has_live_session(ID).await.unwrap());
+    assert!(!provider.connected());
+    running.abort();
+}
+
+#[tokio::test]
+async fn a_completion_runs_in_the_host_through_the_runner() {
+    let w = World::new();
+    w.broker.answer_with(vec![vec![
+        json!({ "e": "usage", "u": { "input": 3, "output": 2, "cacheRead": 0, "cacheWrite": 0, "cacheWrite1h": 0 } }),
+        json!({ "e": "text", "d": "A title" }),
+        json!({ "e": "done" }),
+        json!({ "e": "end" }),
+    ]]);
+    let out = w.provider().complete(&[json!({ "role": "user", "content": "title?" })], &Default::default()).await.unwrap();
+    assert_eq!(out["content"], "A title");
+    assert_eq!(out["usage"]["promptTokens"], 3);
+    assert_eq!(out["usage"]["costUsd"], 1);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn at_boot_a_missing_binary_is_built_and_a_build_that_fails_is_not_ready() {
+    let tree = scratch("tree");
+    std::fs::create_dir_all(tree.join("scripts")).unwrap();
+    let script = tree.join("scripts/ensure-turn-host.sh");
+    let lookup = Lookup { tree: tree.clone(), exec_path: "/nowhere/bun".into(), windows: false };
+    std::fs::write(&script, "exit 1\n").unwrap();
+    assert!(!TurnHost::new(lookup.clone()).boot(&BTreeMap::new(), true).await);
+    std::fs::write(&script, "d=\"$1/native/turn-host/target/release\"\nmkdir -p \"$d\"\nprintf '#!/bin/sh\\nexit 0\\n' > \"$d/turn-host\"\nchmod +x \"$d/turn-host\"\n").unwrap();
+    let host = Arc::new(TurnHost::new(lookup));
+    let booting = {
+        let host = host.clone();
+        tokio::spawn(async move { host.boot(&BTreeMap::new(), true).await })
+    };
+    assert!(booting.await.unwrap());
+    assert!(host.require(&BTreeMap::new(), None).await.unwrap().ends_with("turn-host"));
+    let _ = std::fs::remove_dir_all(&tree);
+}
+
+/// The wiring runs real tool rounds of the engine with the real guards in front.
+#[tokio::test]
+async fn the_wired_engine_asks_the_guards_before_every_tool() {
+    let api = FakeApi::start(vec![
+        sse_tool("bash", "{\"command\":\"git reset --hard\"}"),
+        sse_text("ok"),
+    ])
+    .await;
+    let w = World::new();
+    let heard = Heard::new();
+    let ws = scratch("ws");
+    run_wired_turn(&w, &api, &ws, heard.clone()).await;
+    let results = heard.args_of("onToolResult");
+    assert!(results[0][1].as_str().is_some_and(|reason| reason.starts_with("Comando bloccato")), "{results:?}"); // allow-italian: the refusal the model reads
+    assert_eq!(results[0][2], true);
+    let _ = std::fs::remove_dir_all(&ws);
+}
+
+#[tokio::test]
+async fn the_wired_engine_runs_what_the_guards_allow() {
+    let api = FakeApi::start(vec![
+        sse_tool("read_file", "{\"path\":\"plain.txt\"}"),
+        sse_text("ok"),
+    ])
+    .await;
+    let w = World::new();
+    let heard = Heard::new();
+    let ws = scratch("ws-read");
+    std::fs::write(ws.join("plain.txt"), "PLAIN").unwrap();
+    run_wired_turn(&w, &api, &ws, heard.clone()).await;
+    let results = heard.args_of("onToolResult");
+    assert!(results[0][1].as_str().is_some_and(|read| read.contains("PLAIN")), "{results:?}");
+    let _ = std::fs::remove_dir_all(&ws);
+}

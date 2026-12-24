@@ -1,6 +1,9 @@
 //! What the parity test cannot see: the unwired defaults, the parts that talk to
 //! other ports, and the death of a command's tree when its caller goes away.
 
+#[path = "support/process_tree.rs"]
+mod process_tree;
+
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -52,7 +55,7 @@ impl deps::Guards for Open {
 }
 
 fn open() -> ToolDeps {
-    ToolDeps { guards: Arc::new(Open), ..ToolDeps::default() }
+    ToolDeps { guards: Arc::new(Open), processes: Arc::new(process_tree::KillDescendants), ..ToolDeps::default() }
 }
 
 fn input(v: Value) -> Map<String, Value> {
