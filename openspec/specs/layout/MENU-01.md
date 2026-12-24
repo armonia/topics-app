@@ -36,10 +36,27 @@ del punto, si ribalta solo dove l'altro lato lo contiene intero, altrimenti sale
 di quanto manca. Ciò che arriva dopo lo allunga fino al suo limite (il margine
 della finestra, o il punto se è aperto verso l'alto) e da lì scorre dentro.
 
+Una voce che arriva dopo l'apertura SHALL aggiungersi solo in fondo al menu, mai
+sopra o in mezzo a voci già disegnate. Una voce che non si può usare SHALL
+mancare, oppure dire il perché: non resta spenta senza spiegazione.
+
 #### Scenario: una voce che arriva in ritardo
 - **GIVEN** il menu di un progetto aperto a 1440x900 e a 1440x700, col limite e una voce ancora in lettura
 - **WHEN** arrivano
-- **THEN** `top` e `left` sono quelli dell'apertura, nessuna voce già disegnata si sposta (quella in ritardo teneva il suo posto, spenta), e l'ultima scelta si raggiunge scorrendo il menu
+- **THEN** `top` e `left` sono quelli dell'apertura, nessuna voce già disegnata si sposta, quelle in ritardo stanno tutte in fondo, e l'ultima si raggiunge scorrendo il menu
+
+#### Scenario: un progetto accorpato, o padre di tre
+- **GIVEN** il menu aperto di un progetto accorpato a un altro, oppure di un padre con tre figli accorpati
+- **WHEN** arrivano «Separa» e «Togli», o i tre «Separa»
+- **THEN** «Chiudi» e «Archivia» sono dov'erano, e le voci nuove stanno sotto a tutto
+
+#### Scenario: niente a cui accorpare
+- **WHEN** il progetto è l'unico
+- **THEN** «Accorpa nel progetto…» non c'è
+
+#### Scenario: i progetti di «Sposta» arrivano in ritardo
+- **WHEN** l'elenco dei progetti arriva col livello già aperto
+- **THEN** si aggiunge dopo ciò che è già elencato
 
 #### Scenario: le scelte del profilo predefinito
 - **WHEN** apro il menu di un progetto
