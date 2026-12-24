@@ -371,6 +371,7 @@ impl TaskStore for Fake {
         self.claim_interruption(args)
     }
     fn overflow_to_machine(&self, args: Value) -> PortResult<Option<Value>> {
+        unless_thrown(self.rule("overflowToMachine", json!([args])).unwrap_or_default())?;
         self.state().edit(arg(&args, "taskId"), |c| set(c, "machineId", args.get("machineId").cloned().unwrap_or(Value::Null))).map(Some)
     }
     fn pending_reopen(&self, _args: Value) -> PortResult<Option<Value>> {
@@ -529,6 +530,9 @@ impl HostPorts for Fake {
         self.machine().readings().checks_running.map(Ok)
     }
     fn overflow_machines(&self) -> Option<PortResult<Vec<Value>>> {
+        if let Some(answer) = self.rule("overflowMachines", json!([])) {
+            return Some(unless_thrown(answer).map(|v| v.as_array().cloned().unwrap_or_default()));
+        }
         self.machine().readings().machines.clone().map(Ok)
     }
     fn node_ports(&self) -> Option<Arc<dyn crate::ports_remote::RemoteNodePorts>> {
@@ -645,7 +649,14 @@ impl HostPorts for Fake {
     }
     fn classify_local_files(&self, text: &str, description: Option<&str>) -> Option<PortFuture<PortResult<Option<bool>>>> {
         let answer = self.rule("classifyLocalFiles", json!([text, description]))?;
-        answer.get("verdict").map(|verdict| Self::ready(verdict.as_bool()))
+        if answer.is_null() {
+            return None;
+        }
+        let answer = unless_thrown(answer);
+        Some(Box::pin(async move {
+            tokio::task::yield_now().await;
+            answer.map(|v| v.get("verdict").and_then(Value::as_bool))
+        }))
     }
     fn live_client_turn(&self) -> bool {
         let mut state = self.state();
