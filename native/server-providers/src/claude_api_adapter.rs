@@ -4,10 +4,11 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use serde_json::Value;
-use topics_server_providers::api as server;
+use topics_server_claude_code::api::{Sink, StreamEvent, StreamSink};
+use topics_server_claude_code::provider::claude_api::{ApiConfig, ApiSendOptions, ChatMessage, ClaudeApiProvider, CompletionOptions};
 
-use super::claude_api::{ApiConfig, ApiSendOptions, ChatMessage, ClaudeApiProvider, CompletionOptions};
-use crate::api::{Sink, StreamEvent, StreamSink};
+use crate::api as server;
+
 
 /// The keys of `ClaudeProviderConfig` out of the configuration object.
 pub fn api_config(config: &serde_json::Map<String, Value>) -> ApiConfig {
