@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { runMigrations } from "../../server/db";
 import { commitOutsideMain, type GitCall } from "../../server/services/branch-outside-main";
 import { createReconcilerPass, MERGE_MAX_ATTEMPTS, MERGE_RETRY_MS, EFFECT_GRACE_MS } from "../../server/services/reconciler/pass";
+import { scheduledReviewCmd } from "../../server/services/auto-land";
 import { createLedger } from "../../server/services/reconciler/ledger";
 import { createTopicsEffects, STANDING_NOTE_PREFIX } from "../../server/services/reconciler-topics-effects";
 import { createTopicsFacts } from "../../server/services/reconciler-topics-facts";
@@ -108,13 +109,26 @@ describe("a land that keeps falling", () => {
     ["the whole board asks a person", (r) => r.db.run("INSERT INTO board_step_owners (project_id, step, owner, updated_at) VALUES ('p', 'approval', 'ai_ask', '2026-12-24')")],
     ["a person took the card", (r, id) => r.db.run("INSERT INTO card_holds (card_id, held_by, held_at) VALUES (?, 'user', '2026-12-24')", [id])],
   ];
-  for (const [name, choose] of choices) {
-    for (const who of ["auto", "human"] as const) {
+  /** A delivery the AI cleared, on a board that merges by itself, whose land fell: only a choice can stop it. */
+  const cleared = (r: ReturnType<typeof rig>, who: "auto" | "human") => {
+    r.db.run("INSERT INTO board_settings (project_id, dispatch_auto_merge) VALUES ('p', 1) ON CONFLICT(project_id) DO UPDATE SET dispatch_auto_merge = 1");
+    const id = r.inReview();
+    const review = { name: "Review", cmd: scheduledReviewCmd(COMMIT), ok: true, code: 0, ms: 0, timedOut: false, tail: "" };
+    r.db.run("UPDATE tasks SET checks_json = ?, checks_state = 'pass', checks_commit = ? WHERE id = ?", [JSON.stringify([review]), COMMIT, id]);
+    r.svc.setLandIntent({ taskId: id, who });
+    return id;
+  };
+  for (const who of ["auto", "human"] as const) {
+    it(`relaunches the ${who} land where every step is the AI's`, async () => {
+      const r = rig();
+      cleared(r, who);
+      await r.boot()();
+      expect(r.world.lands).toBe(1);
+    });
+    for (const [name, choose] of choices) {
       it(`leaves the ${who} land to a person when ${name}`, async () => {
         const r = rig();
-        r.db.run("INSERT INTO board_settings (project_id, dispatch_auto_merge) VALUES ('p', 1) ON CONFLICT(project_id) DO UPDATE SET dispatch_auto_merge = 1");
-        const id = r.inReview();
-        r.svc.setLandIntent({ taskId: id, who });
+        const id = cleared(r, who);
         choose(r, id);
         await r.boot()();
         expect(r.world.lands).toBe(0);
