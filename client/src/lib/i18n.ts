@@ -186,14 +186,15 @@ export function t(key: string, locale: Locale, vars?: Record<string, string | nu
 }
 
 /**
- * @internal Test seam: every key in the catalogue, for whoever has to check them one by one.
+ * @internal Test seam: every key in the catalogue, for whoever has to check them one by one,
+ * those a view brought (`addCatalogue`) included.
  *
  * It exists instead of exporting `IT`: the whole dictionary, made public,
  * invites reading a value straight out of it rather than going through `t()`,
  * and that is the road by which a string stops following the chosen language.
  */
 export function chiaviDelCatalogo(): string[] {
-  return Object.keys(IT);
+  return Object.keys(DICTS.it ?? IT);
 }
 
 /**
@@ -211,7 +212,7 @@ export async function missingKeys(locale: Locale): Promise<string[]> {
   await ensureLocaleLoaded(locale);
   await ensureLocaleLoaded(FALLBACK_LOCALE);
   const en = DICTS.en ?? {};
-  const all = new Set([...Object.keys(IT), ...Object.keys(en)]);
+  const all = new Set([...chiaviDelCatalogo(), ...Object.keys(en)]);
   return [...all].filter((k) => !(k in (DICTS[locale] ?? {}))).sort();
 }
 

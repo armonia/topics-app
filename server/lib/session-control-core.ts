@@ -21,6 +21,8 @@
  * themselves so the UI converges identically no matter which surface called.
  */
 import type { Topic } from "../types";
+import { getDatabase } from "../db";
+import { childPolicyPin, legacyAutonomyForPolicy } from "./permission-policy";
 import type { OutboundMessage } from "../../shared/ws-outbound";
 
 /** The subset of AppContext the switch/create cores dereference. */
@@ -158,6 +160,11 @@ export function createTopicCore(
     sortOrder: deps.countTopics(),
   } as Topic;
   if (current.projectPath) newTopic.projectPath = current.projectPath;
+  // A chat made from a chat never outranks it: pinned to the creator's policy when that is tighter than the default.
+  try {
+    const pin = childPolicyPin(getDatabase(), { permission_policy: current.permissionPolicy ?? null, project_path: current.projectPath ?? null }, newTopic.projectPath ?? null);
+    if (pin) { newTopic.permissionPolicy = pin; newTopic.autonomyLevel = legacyAutonomyForPolicy(pin); }
+  } catch { /* no database (a bare unit): the chat follows its default */ }
   deps.saveSingleTopic(newTopic);
   deps.broadcastToAll({ type: "topic:created", topic: newTopic });
   deps.broadcastToAll({

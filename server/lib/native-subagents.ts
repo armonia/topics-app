@@ -24,6 +24,7 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { getDatabase } from "../db";
+import { childPolicyPin, effectivePolicyForTopic, legacyAutonomyForPolicy } from "./permission-policy";
 import type { StoredMessage, Topic } from "../types";
 import type { SubAgentOutcome } from "./subagent-result";
 import { cancelled, type TurnEndInfo } from "../providers/stop-reason";
@@ -345,13 +346,19 @@ export function spawnNativeChild(s: NativeSpawn): { sessionKey: string; topic: T
     subagentOf: s.parentSessionKey,
     model: s.model,
     effort: s.effort,
-    ...(parent?.autonomyLevel ? { autonomyLevel: parent.autonomyLevel } : {}),
     ...(s.worktreeId ? { worktreeId: s.worktreeId } : {}),
     // The child stands where the parent stands (SUBAGENT-17); a worktree child
     // keeps the project for the sidebar and works in its checkout.
     ...(s.projectPath ? { projectPath: s.projectPath } : {}),
     ...(parent?.standalone ? { standalone: true } : {}),
   } as Topic;
+  // A child never outranks its creator: it is pinned to the parent's policy when that is tighter than its own default.
+  if (parent) {
+    const db = getDatabase();
+    const pin = childPolicyPin(db, { permission_policy: parent.permissionPolicy ?? null, project_path: parent.projectPath ?? null }, topic.projectPath ?? null);
+    if (pin) topic.permissionPolicy = pin;
+    topic.autonomyLevel = legacyAutonomyForPolicy(pin ?? effectivePolicyForTopic(db, { permission_policy: null, project_path: topic.projectPath ?? null }));
+  }
   deps.saveTopic(topic, true);
   if (s.migrate) {
     moveSubagentToEngine(getDatabase(), s.id, { sessionKey: topic.sessionKey, tools: s.tools, model: s.model });
