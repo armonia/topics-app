@@ -1,0 +1,175 @@
+//! `server/services/open-questions.ts`: the questions pinned above a chat
+//! without stopping its turn. Writes `open_questions`.
+
+use serde_json::{json, Map, Value};
+use topics_server_core::rusqlite::{params, types::Value as SqlValue, Connection, OptionalExtension, Result, Row};
+
+use super::{js_prefix, js_trim, now_iso, shared_open_questions::answers_open_question, text_of, uuid};
+use crate::ports::AskImages;
+
+const MAX_OPTIONS: usize = 6;
+const MAX_QUESTION_UNITS: usize = 600;
+const SHORT_ID_CHARS: usize = 8;
+const COLUMNS: &str = "id, topic_id, question, options_json, created_at";
+
+/// The pictures and the options of a question.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct QuestionBody {
+    pub images: Vec<String>,
+    /// The option list, as stored.
+    pub options: Value,
+}
+
+/// `options_json` holds the option list, or `{ images, options }`.
+fn encode_body(body: &QuestionBody) -> String {
+    let value = if body.images.is_empty() { body.options.clone() } else { json!({ "images": body.images, "options": body.options }) };
+    topics_server_core::js::stringify(&value)
+}
+
+fn decode_body(images: &dyn AskImages, text: &str) -> QuestionBody {
+    match serde_json::from_str::<Value>(text) {
+        Ok(Value::Array(options)) => QuestionBody { images: Vec::new(), options: Value::Array(options) },
+        Ok(Value::Null) | Err(_) => QuestionBody { images: Vec::new(), options: json!([]) },
+        Ok(body) => QuestionBody {
+            images: images.clean_image_refs(body.get("images")),
+            options: body.get("options").filter(|o| !o.is_null()).cloned().unwrap_or_else(|| json!([])),
+        },
+    }
+}
+
+fn map_row(images: &dyn AskImages, row: &Row) -> Result<Value> {
+    // `String(value)`: a NULL reads as the word.
+    let text = |i: usize| -> Result<String> { Ok(text_of(&row.get::<_, SqlValue>(i)?).unwrap_or_else(|| "null".into())) };
+    let body = decode_body(images, &text(3)?);
+    let mut out = Map::new();
+    out.insert("id".into(), text(0)?.into());
+    out.insert("topicId".into(), text(1)?.into());
+    out.insert("question".into(), text(2)?.into());
+    if !body.images.is_empty() {
+        out.insert("images".into(), body.images.into());
+    }
+    out.insert("options".into(), body.options);
+    out.insert("createdAt".into(), text(4)?.into());
+    Ok(Value::Object(out))
+}
+
+/// Keeps what the panel can draw: non-empty labels, one recommended at most.
+pub fn normalize_options(images: &dyn AskImages, raw: &Value) -> Vec<Value> {
+    let Some(raw) = raw.as_array() else { return Vec::new() };
+    let mut out = Vec::new();
+    let mut recommended = false;
+    for o in raw {
+        // A bare string is its own label and carries nothing else.
+        let field = |name: &str| o.get(name).filter(|v| !v.is_null());
+        let as_text = |v: Option<&Value>| v.map(js_string).unwrap_or_default();
+        let label = match o {
+            Value::String(s) => js_trim(s).to_string(),
+            _ => js_trim(&as_text(field("label"))).to_string(),
+        };
+        if label.is_empty() {
+            continue;
+        }
+        let mut option = Map::new();
+        option.insert("label".into(), label.into());
+        let description = js_trim(&as_text(field("description"))).to_string();
+        if !description.is_empty() {
+            option.insert("description".into(), description.into());
+        }
+        if let Some(image) = images.clean_image_ref(o.get("image")).filter(|i| !i.is_empty()) {
+            option.insert("image".into(), image.into());
+        }
+        if field("recommended") == Some(&Value::Bool(true)) && !recommended {
+            option.insert("recommended".into(), true.into());
+            recommended = true;
+        }
+        out.push(Value::Object(option));
+        if out.len() >= MAX_OPTIONS {
+            break;
+        }
+    }
+    out
+}
+
+/// `String(value)`.
+fn js_string(value: &Value) -> String {
+    match value {
+        Value::Null => "null".into(),
+        Value::String(s) => s.clone(),
+        Value::Bool(b) => b.to_string(),
+        Value::Number(n) => topics_server_core::js::number(n.as_f64().unwrap_or(f64::NAN)),
+        Value::Array(items) => items.iter().map(|i| if i.is_null() { String::new() } else { js_string(i) }).collect::<Vec<_>>().join(","),
+        Value::Object(_) => "[object Object]".into(),
+    }
+}
+
+fn open_rows(db: &Connection, images: &dyn AskImages, topic_id: Option<&str>) -> Result<Vec<Value>> {
+    let filter = if topic_id.is_some() { "topic_id = ?1 AND " } else { "" };
+    let sql = format!("SELECT {COLUMNS} FROM open_questions WHERE {filter}status = 'open' ORDER BY created_at ASC, rowid ASC");
+    let mut statement = db.prepare(&sql)?;
+    let map = |row: &Row| map_row(images, row);
+    let rows = match topic_id {
+        Some(topic) => statement.query_map([topic], map)?.collect(),
+        None => statement.query_map([], map)?.collect(),
+    };
+    rows
+}
+
+pub fn list_open_questions(db: &Connection, images: &dyn AskImages, topic_id: &str) -> Result<Vec<Value>> {
+    open_rows(db, images, Some(topic_id))
+}
+
+/// Every open question of every chat, oldest first.
+pub fn list_all_open_questions(db: &Connection, images: &dyn AskImages) -> Result<Vec<Value>> {
+    open_rows(db, images, None)
+}
+
+/// The same sentence asked twice while open is one question; asked again with
+/// pictures, the pictures are added.
+pub fn ask_open_question(db: &Connection, images: &dyn AskImages, topic_id: &str, question: &str, body: &QuestionBody) -> Result<Value> {
+    let question = js_prefix(js_trim(question), MAX_QUESTION_UNITS);
+    let read = |id: &str| db.query_row(&format!("SELECT {COLUMNS} FROM open_questions WHERE id = ?"), [id], |row| map_row(images, row));
+    let same = list_open_questions(db, images, topic_id)?.into_iter().find(|q| q["question"] == question.as_str());
+    if let Some(same) = same {
+        if images.question_image_count(&body.images, &body.options) == 0 {
+            return Ok(same);
+        }
+        let id = same["id"].as_str().unwrap_or_default();
+        db.execute("UPDATE open_questions SET options_json = ? WHERE id = ?", params![encode_body(body), id])?;
+        return read(id);
+    }
+    let id = uuid();
+    db.execute(
+        "INSERT INTO open_questions (id, topic_id, question, options_json, status, created_at) VALUES (?, ?, ?, ?, 'open', ?)",
+        params![id, topic_id, question, encode_body(body), now_iso()],
+    )?;
+    read(&id)
+}
+
+/// Closes an open question of this topic, by whole or short id (when only one matches).
+pub fn close_open_question(db: &Connection, images: &dyn AskImages, topic_id: &str, id: &str, status: &str) -> Result<Option<Value>> {
+    let mut matches: Vec<Value> = list_open_questions(db, images, topic_id)?
+        .into_iter()
+        .filter(|q| q["id"].as_str().is_some_and(|q| q == id || (id.len() >= SHORT_ID_CHARS && q.starts_with(id))))
+        .collect();
+    if matches.len() != 1 {
+        return Ok(None);
+    }
+    let Some(open) = matches.pop() else { return Ok(None) };
+    db.execute("UPDATE open_questions SET status = ?, closed_at = ? WHERE id = ?", params![status, now_iso(), open["id"].as_str()])?;
+    Ok(Some(open))
+}
+
+/// Closes the questions a stored user message answers; the topic when any closed.
+pub fn close_questions_answered_by(db: &Connection, images: &dyn AskImages, session_key: &str, content: &str) -> Result<Option<String>> {
+    let topic: Option<String> = db.query_row("SELECT id FROM topics WHERE session_key = ?", [session_key], |r| r.get(0)).optional()?;
+    let Some(topic) = topic else { return Ok(None) };
+    let mut closed = false;
+    for q in list_open_questions(db, images, &topic)? {
+        let (Some(id), Some(question)) = (q["id"].as_str(), q["question"].as_str()) else { continue };
+        if answers_open_question(content, id, question) {
+            close_open_question(db, images, &topic, id, "answered")?;
+            closed = true;
+        }
+    }
+    Ok(closed.then_some(topic))
+}

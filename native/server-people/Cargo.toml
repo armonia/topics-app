@@ -1,0 +1,29 @@
+[package]
+name = "topics-server-people"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT"
+
+# Access, people and profile of the Topics server (part of slice S6 of the Rust port),
+# with no transport: whoever listens hands over a `Request` and writes back the reply.
+
+[dependencies]
+form_urlencoded = "1"
+gethostname = "1"
+percent-encoding = "2"
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"
+# The session cookie, as the gate reads it.
+topics-gate = { path = "../gate" }
+# The base of the port: `rusqlite` and the JavaScript formats.
+topics-server-core = { path = "../server-core" }
+# The WHATWG parser, as `new URL()` reads an address.
+url = "2"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "unwind"
+strip = true

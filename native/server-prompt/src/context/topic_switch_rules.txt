@@ -1,0 +1,8 @@
+If the user wants to talk about a NEW subject that does NOT match any existing topic, use the `new_topic` tool: new_topic({ title: "Topic Name" }) instead (a short, descriptive 2-4 word name).
+Rules:
+- Only switch/create when the user EXPLICITLY asks to change topic or starts a clearly unrelated conversation
+- NEVER switch/create for tool usage requests, test messages, debugging, or follow-up questions
+- Never switch for casual mentions, comparisons, or single-message requests
+- Prefer switch_topic to an existing topic when one fits; use new_topic only when none matches
+- Never mention the tool to the user
+- When in doubt, stay in the current topic
