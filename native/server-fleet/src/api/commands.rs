@@ -8,7 +8,14 @@ use serde_json::{Map, Value};
 
 pub use crate::commands::groups::{capture_process_group, process_group_alive, process_group_identity_matches, read_process_group_identity, GroupHooks, ProcessGroups};
 pub use crate::commands::lifecycle::{card_id_for_topic, GroupRow};
+pub use crate::commands::detection::{next_detection_delay, DetectionProbes, DetectionSession, Listener, DETECTION_INTERVAL_MAX_MS, DETECTION_INTERVAL_MS, GHOST_CWD_PROBE_MIN_INTERVAL_MS};
+pub use crate::commands::listening::{listening_ports, parse_lsof, parse_ss, ports_in_use, reachable_from_network, ListeningPort, PORT_CACHE_TTL};
+pub use crate::commands::hooks::{pre_tool, Verdict};
 pub use crate::commands::persist::readopt_verdict;
+pub use crate::commands::scripts::StartScript;
+pub use crate::commands::shells::{read_commands, shell_banner, shell_process_key, NewShell, ShellProbes};
+pub use crate::commands::state::{AgentRun, CardRun, Status};
+pub use crate::commands::text::{augment_env, augment_path, is_command_cut, read_file_end, real_home, strip_ansi, wrap_pty, FileTail};
 pub use crate::commands::process::{command_argv, command_group_argv, confine_command_cwd, ended_while_away, has_command_shell, job_argv, read_exit_code, Platform, WatchdogCap, WATCHDOG_TERM_HANDLER, WATCHDOG_TICK_SEC};
 pub use crate::commands::state::{CommandMeta, Commands, Follow, ForgottenEnd, JobCommandEnd, JobRef, ScriptProcess, ShellMeta, StdoutFile, MAX_FORGOTTEN, MAX_LOG_FILE_BYTES, MAX_OUTPUT_BYTES, MAX_RECENT, SAVE_STATE_COALESCE_MS, SCRIPTS_CACHE_TTL};
 pub use crate::commands::{public_row, CommandWakeState, JobCommandSpec, StartCommand, StartError, Started};
