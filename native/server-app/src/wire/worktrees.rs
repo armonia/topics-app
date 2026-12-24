@@ -499,14 +499,38 @@ fn random_token() -> Option<String> {
 #[cfg_attr(not(test), allow(dead_code))]
 mod cleanup {
     use std::path::Path;
+    use std::sync::Arc;
 
     use topics_server_core::rusqlite::{Connection, OptionalExtension};
     use topics_server_core::Db;
+    use topics_server_tasks::{AddCommentArgs, TaskService};
     use topics_server_worktrees::ports::{CleanupPorts, Dirt, GcWorktree, NoteKind, TaskRef};
     use topics_server_worktrees::api::{git, real_dirt_paths, worktree_has_no_git, worktree_registration_lost, BranchState, TaskStatus};
 
+    use super::super::review::{on_board, updated_frame};
+    use super::super::tasks::Board;
+
     pub struct Host {
         pub db: Db,
+        /// `None` without a board: the notes and the stamp are refused.
+        pub board: Option<Arc<Board>>,
+    }
+
+    impl Host {
+        /// One write on a card, then the card as it is now to the open boards.
+        fn on_card(&self, task_id: &str, change: impl FnOnce(&TaskService) -> topics_server_tasks::Result<()> + Send + 'static) -> Result<(), String> {
+            let board = self.board.clone().ok_or_else(|| missing("server-tasks::TaskService (no board)"))?;
+            let id = task_id.to_string();
+            let events = board.app.ctx.events.clone();
+            let found = on_board(board, move |svc| {
+                change(svc)?;
+                svc.get(&id, None)
+            })?;
+            if let Some(found) = found {
+                events.publish(updated_frame(&found.task));
+            }
+            Ok(())
+        }
     }
 
     /// `taskOfWorktree`: through the topic, else the latest attempt not discarded.
@@ -594,6 +618,8 @@ mod cleanup {
         fn head_status(&self, _wt: &GcWorktree) -> Result<BranchState, String> {
             Err(missing("server-worktrees::head_status"))
         }
+        /// Unknown: the age of a card's transcript cannot be read (`CardPorts::transcript_file`),
+        /// and without it a card looks older than it is.
         fn idle_days(&self, _task_id: &str) -> Option<f64> {
             None
         }
@@ -603,14 +629,16 @@ mod cleanup {
         fn can_abandon(&self) -> bool {
             false
         }
+        // `release` is there; the removal that must follow it is not, and a card
+        // is not parked for a folder that would stay.
         fn abandon(&self, _task_id: &str, _wt: &GcWorktree, _reason: &str) -> Result<bool, String> {
-            Err(missing("server-tasks::release"))
+            Err(missing("server-worktrees::delete"))
         }
         fn can_unbind(&self) -> bool {
             false
         }
         fn unbind(&self, _task_id: &str, _wt: &GcWorktree, _reason: &str, _landed: bool) -> Result<bool, String> {
-            Err(missing("server-tasks::release"))
+            Err(missing("server-worktrees::delete"))
         }
         fn delivery_landed(&self, _task_id: &str, _wt: &GcWorktree) -> Result<Option<bool>, String> {
             Ok(None)
@@ -630,11 +658,23 @@ mod cleanup {
         fn own_ignored(&self, _wt: &GcWorktree) -> Result<Option<String>, String> {
             Err(missing("server-worktrees::own_ignored_at"))
         }
-        fn note_on_task(&self, _task_id: &str, message: &str, _kind: NoteKind) {
-            eprintln!("[worktree-gc] note not written (server-tasks::add_comment not wired): {message}");
+        fn note_on_task(&self, task_id: &str, message: &str, kind: NoteKind) {
+            let once = matches!(kind, NoteKind::ServiceOnce);
+            let args = AddCommentArgs {
+                task_id: task_id.into(),
+                author: "system".into(),
+                content: message.into(),
+                kind: once.then(|| "service".into()),
+                once: once.then_some(true),
+                ..Default::default()
+            };
+            if let Err(error) = self.on_card(task_id, move |svc| svc.add_comment(&args).map(drop)) {
+                eprintln!("[worktree-gc] noteOnTask failed: {error}: {message}");
+            }
         }
-        fn stamp_delivery_branch(&self, _task_id: &str, _branch: &str) -> Result<(), String> {
-            Err(missing("server-tasks::set_delivery_branch"))
+        fn stamp_delivery_branch(&self, task_id: &str, branch: &str) -> Result<(), String> {
+            let (id, branch) = (task_id.to_string(), branch.to_string());
+            self.on_card(task_id, move |svc| svc.set_delivery_branch(&id, &branch))
         }
         fn slim(&self, _wt: &GcWorktree) -> Result<u64, String> {
             Err(missing("server-worktrees::slim_worktree"))
@@ -656,7 +696,7 @@ mod cleanup {
 mod tests {
     use std::process::Command;
 
-    use topics_server_worktrees::ports::{CleanupPorts, GcWorktree};
+    use topics_server_worktrees::ports::{CleanupPorts, GcWorktree, NoteKind};
     use topics_server_worktrees::api::{sweep_worktrees, Mode};
 
     use super::*;
@@ -824,6 +864,45 @@ mod tests {
         assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
     }
 
+    /// An app on a database with the real schema.
+    fn app(at: &Scratch) -> Arc<App> {
+        let data = at.0.join("data");
+        let options = topics_server_db::OpenOptions { data_dir: data.clone(), migrations: topics_server_db::MigrationSource::Embedded, retired: false, fenced: false };
+        drop(topics_server_db::Database::open(&options, &topics_server_db::SystemEnv).unwrap());
+        let bun = topics_server_core::Bun::new(1, "test");
+        let ctx = Ctx {
+            db: Db::new(Some(topics_server_db::database_file_path(&data, false)), [topics_server_core::SOLE_WRITER.to_string()]),
+            home: at.0.join("home"),
+            data_dir: data,
+            caller: topics_server_core::Caller::unknown(),
+            events: topics_server_core::Events::new(bun.clone()),
+            bun,
+        };
+        App::build(ctx, at.0.clone(), 1)
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_collectors_notes_and_the_branch_stamp_reach_the_card() {
+        let at = Scratch::new("notes");
+        let app = app(&at);
+        let file = topics_server_db::database_file_path(&app.ctx.data_dir, false);
+        let db = Connection::open(&file).unwrap();
+        db.execute_batch("INSERT INTO tasks (id, project_id, text, status, created_at, updated_at) VALUES ('t1','p','x','review','x','x');").unwrap();
+        let host = cleanup::Host { db: app.ctx.db.clone(), board: Some(app.services.get::<super::super::tasks::Board>()) };
+        host.note_on_task("t1", "kept: unsaved work", NoteKind::ServiceOnce);
+        host.note_on_task("t1", "kept: unsaved work", NoteKind::ServiceOnce);
+        host.stamp_delivery_branch("t1", "topics/work").unwrap();
+        let notes: (i64, String, String) =
+            db.query_row("SELECT COUNT(*), author, kind FROM task_comments WHERE task_id = 't1'", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap();
+        assert_eq!(notes, (1, "system".into(), "service".into()));
+        let branch: String = db.query_row("SELECT delivery_branch FROM tasks WHERE id = 't1'", [], |r| r.get(0)).unwrap();
+        assert_eq!(branch, "topics/work");
+        // The card is not parked while its folder cannot be removed.
+        let wt = GcWorktree { id: "w".into(), project_id: "p".into(), abs_path: "/nowhere".into(), branch_name: None, mode: Mode::Branch, source: None, created_at_ms: None };
+        assert_eq!(host.abandon("t1", &wt, "idle"), Err("not wired: server-worktrees::delete".into()));
+        assert!(!host.can_abandon() && !host.can_unbind());
+    }
+
     #[test]
     fn a_pass_over_these_ports_removes_nothing_and_the_facts_are_real() {
         let at = Scratch::new("sweep");
@@ -834,7 +913,7 @@ mod tests {
         let tree = at.0.join("tree");
         git_in(&repo, &["worktree", "add", "-q", "-b", "work", tree.to_str().unwrap()]);
         std::fs::write(tree.join("unsaved.txt"), "work").unwrap();
-        let host = cleanup::Host { db: database(&at) };
+        let host = cleanup::Host { db: database(&at), board: None };
         let wt = GcWorktree {
             id: "w".into(),
             project_id: "p".into(),
