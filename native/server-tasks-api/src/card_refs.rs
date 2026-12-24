@@ -29,7 +29,7 @@ fn hit(call: &Call, reference: &str, scope: Option<&str>) -> Result<Result<Strin
 fn agent_path(path: &str) -> Option<(String, &str, &str, Option<&str>, String)> {
     let parts: Vec<&str> = path.split('/').collect();
     let (surface, key, kind) = (*parts.get(2)?, *parts.get(3)?, *parts.get(4)?);
-    if parts[0] != "" || parts[1] != "api" || !matches!(surface, "sessions" | "orchestrator-sessions") || key.is_empty() || !matches!(kind, "tasks" | "mail-waits") {
+    if !parts[0].is_empty() || parts[1] != "api" || !matches!(surface, "sessions" | "orchestrator-sessions") || key.is_empty() || !matches!(kind, "tasks" | "mail-waits") {
         return None;
     }
     let reference = parts.get(5).copied().filter(|r| !r.is_empty());
