@@ -38,8 +38,7 @@ import { isSqliteBusy, writeWhenFree } from "./sqlite-busy";
 import { engineToolsOfProfile } from "./subagent-tool-policy";
 import { sleep } from "./unref-sleep";
 import { recordChildTurnUsage, spendCapVerdict } from "./native-subagent-spend";
-import { waitPlace } from "./turn-ceiling-door";
-import { sharedTurnCeiling } from "../services/turn-ceiling";
+import { sendInLine } from "./native-subagent-line";
 import { newestClaudeId } from "../providers/native/model-catalog";
 
 type ChatRoute = (req: Request, url: URL, pathname: string, method: string) => Response | null | Promise<Response | null>;
@@ -263,7 +262,7 @@ export function childRuntimeFor(asked: unknown, place: () => ReturnType<typeof n
 
 /** Children whose turn this process is sending (`send_to_agent`, the spawn): a second send is refused. */
 const driving = new Set<string>();
-/** Children whose task waits its place (the machine's ceiling, or the chat busy after that): no turn of theirs is open yet. */
+/** Children whose task waits its place: no turn of theirs is open yet. */
 const taskInLine = new Set<string>();
 /** The key each driven turn carries in its request (`clientMessageId`): only that turn is the driven one. */
 const drivenKeys = new Map<string, string>();
@@ -607,7 +606,6 @@ export function nativeTurnOutcome(input: {
   return { status: "failed", partial: true, text, reason: { code: "api-error", detail: input.end.detail ? `${input.end.end}: ${input.end.detail}` : input.end.end } };
 }
 
-/** `retryBusy`: a task sent again after a restart waits out a turn already open on the chat. */
 type DriveOpts = { refusalIsResult: boolean; retryBusy?: boolean };
 
 type RouteAnswer = { ok: true } | { ok: false; status: number; error: string };
@@ -664,9 +662,7 @@ async function runDrivenTurn(id: string, text: string, opts: DriveOpts, answered
   let routeError: string | null = null;
   let status = 0;
   let refusalIsResult = opts.refusalIsResult;
-  let waited = false;
-  // Kept until the chat opens the turn: a restart sends it again (`adoptNativeChildrenAtBoot`).
-  setQueuedPrompt(db, id, text);
+  setQueuedPrompt(db, id, text); // until the chat opens the turn: a restart sends it again
   if (opts.retryBusy) taskInLine.add(id);
   capHits.delete(id);
   const stopWatching = watchSpend(id);
@@ -675,35 +671,17 @@ async function runDrivenTurn(id: string, text: string, opts: DriveOpts, answered
     const pre = spendCapVerdict(db, sessionKey);
     if (pre.over) throw new Error(pre.detail);
     const url = new URL("http://localhost/api/chat");
-    let resp: Response | null;
-    for (;;) {
-      // Over the machine ceiling the child waits its turn (`services/turn-ceiling.ts`). Whoever sent the
-      // message is answered now, not minutes later, so a later refusal reaches them as the turn's result.
-      if (await waitPlace(sessionKey, () => {
-        waited = true;
-        taskInLine.add(id);
-        answered({ ok: true });
-        refusalIsResult = true;
-        // The parent has paid this line: the turn that brings it the result does not queue again.
-        sharedTurnCeiling()?.credit(row0.parentSessionKey);
-      })) {
-        if (getSubagent(db, id)?.state === "stopped") throw new Error("stopped while waiting for a place on the machine");
-      }
-      resp = await d.route(
-        internalRequest(url, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ sessionKey, messages: [{ role: "user", content: text }], clientMessageId: key }),
-        }),
-        url, "/api/chat", "POST",
-      );
-      // A person wrote in the child's chat while its task was in line: the task goes after that turn.
-      if (resp?.status !== 409 || !(waited || opts.retryBusy)) break;
-      const code = ((await resp.clone().json().catch(() => null)) as { code?: unknown } | null)?.code;
-      if (code !== "stream_in_flight") break;
-      do { await sleep(d.waitPollMs ?? 1_000); } while (d.isBusy(sessionKey));
-      if (getSubagent(db, id)?.state === "stopped") throw new Error("stopped while waiting for the chat to be free");
-    }
+    // Whoever sent the message is answered as soon as the task has to wait: a later refusal is the turn's result.
+    const resp = await sendInLine({
+      sessionKey, parentSessionKey: row0.parentSessionKey, retryBusy: opts.retryBusy,
+      isBusy: d.isBusy, pollMs: d.waitPollMs,
+      onQueued: () => { taskInLine.add(id); answered({ ok: true }); refusalIsResult = true; },
+      stopped: () => getSubagent(db, id)?.state === "stopped",
+      send: () => d.route(internalRequest(url, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sessionKey, messages: [{ role: "user", content: text }], clientMessageId: key }),
+      }), url, "/api/chat", "POST"),
+    });
     status = resp?.status ?? 0;
     if (!resp?.ok) {
       const body = resp ? await resp.json().catch(() => null) as { error?: unknown } | null : null;
@@ -726,8 +704,7 @@ async function runDrivenTurn(id: string, text: string, opts: DriveOpts, answered
   } catch (err) {
     routeError = err instanceof Error ? err.message : String(err);
   }
-  // Answered, well or badly: nothing is left to send again. A shutdown never gets here with it unsent.
-  setQueuedPrompt(db, id, null);
+  setQueuedPrompt(db, id, null); // answered, well or badly: nothing left to send again
   try {
     if (routeError && !refusalIsResult) {
       // Nothing was sent: the parent hears it from its own call, and the child
@@ -1197,8 +1174,7 @@ export async function adoptNativeChildrenAtBoot(opts: { waitMs?: number; pollMs?
     // Its task never opened a turn (in line at the machine ceiling): it is sent again.
     const queued = queuedPromptOf(db, row.id);
     if (queued != null) {
-      if (!adopting.delete(row.id)) return;
-      await driveTurn(row.id, queued, { refusalIsResult: true, retryBusy: true });
+      if (adopting.delete(row.id)) await driveTurn(row.id, queued, { refusalIsResult: true, retryBusy: true });
       return;
     }
     // Only a turn its parent never heard of can be at work after a restart.
