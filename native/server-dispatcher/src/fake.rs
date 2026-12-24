@@ -1,0 +1,631 @@
+//! In-memory ports for tests (and the parity driver, feature `fake`). The card
+//! store lives behind one mutex, so `claim` is a real compare-and-set as in
+//! `tasks/status.ts`. A turn stays open until `finish_turns`.
+//!
+//! A part that needs its own fake data keeps it in a type of its own and reads
+//! it with `fake.other::<T>()`.
+
+use std::any::{Any, TypeId};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use indexmap::IndexMap;
+use serde_json::{json, Value};
+use tokio::sync::watch;
+use topics_server_core::js;
+
+use crate::ports::{CreatedTopic, HostPorts, PortError, PortFuture, PortResult, ResolvedProject, TaskStore};
+use crate::ports_core::CorePorts;
+use crate::ports_helpers::{BoxFut, CostParts, FreeRules, GitOutput, Pricing, ResumeGit, SupportHost};
+
+/// What the fake holds; tests may read and edit it through `state()`.
+#[derive(Default)]
+pub struct FakeState {
+    pub cards: IndexMap<String, Value>,
+    pub comments: IndexMap<String, Vec<Value>>,
+    pub board_settings: Value,
+    pub global_cap: Value,
+    /// `(session_key, content)` of every turn started.
+    pub turns: Vec<(String, String)>,
+    pub topics_created: u64,
+    pub worktrees_created: u64,
+    pub broadcasts: Vec<Value>,
+    pub logs: Vec<String>,
+    pub holds: HashMap<String, Value>,
+    /// `(utilization, resets_at_ms)` of the five-hour window.
+    pub window: Option<(f64, i64)>,
+    pub client_chat: bool,
+    pub client_chat_reads: u32,
+    pub clock_offset_ms: i64,
+    pub held_resume_blocks: HashMap<String, Value>,
+}
+
+pub struct Fake {
+    state: Mutex<FakeState>,
+    bag: Mutex<HashMap<TypeId, Arc<dyn Any + Send + Sync>>>,
+    turns_open: watch::Sender<bool>,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn arg<'a>(args: &'a Value, key: &str) -> &'a str {
+    args.get(key).and_then(Value::as_str).unwrap_or("")
+}
+
+fn number(card: &Value, key: &str) -> f64 {
+    card.get(key).and_then(Value::as_f64).unwrap_or(0.0)
+}
+
+fn set(card: &mut Value, key: &str, value: Value) {
+    if let Some(object) = card.as_object_mut() {
+        object.insert(key.to_string(), value);
+    }
+}
+
+fn not_found(id: &str) -> PortError {
+    PortError { message: format!("task {id} not found"), code: Some("not_found".into()), name: None }
+}
+
+impl FakeState {
+    fn edit(&mut self, id: &str, change: impl FnOnce(&mut Value)) -> PortResult<Value> {
+        let stamp = js::iso_time(js::now_ms() + self.clock_offset_ms);
+        let card = self.cards.get_mut(id).ok_or_else(|| not_found(id))?;
+        change(card);
+        set(card, "updatedAt", stamp.into());
+        Ok(card.clone())
+    }
+
+    fn settled(&self, id: &str) -> bool {
+        self.cards.get(id).is_none_or(|b| {
+            arg(b, "status") == "done"
+                || b.get("archived").and_then(Value::as_bool) == Some(true)
+                || (arg(b, "status") == "review" && arg(b, "landingState") == "landed")
+        })
+    }
+
+    fn blocked(&self, card: &Value) -> bool {
+        card.get("blockedByTaskId").and_then(Value::as_str).is_some_and(|b| !self.settled(b))
+    }
+
+    fn live(&self, project_id: Option<&str>) -> u32 {
+        self.cards
+            .values()
+            .filter(|c| arg(c, "status") == "in_progress" && project_id.is_none_or(|p| arg(c, "projectId") == p))
+            .count() as u32
+    }
+
+    fn comment(&mut self, id: &str, args: &Value) -> Value {
+        let thread = self.comments.entry(id.to_string()).or_default();
+        let mut comment = args.clone();
+        set(&mut comment, "id", format!("{id}-{}", thread.len() + 1).into());
+        thread.push(comment.clone());
+        comment
+    }
+}
+
+impl Fake {
+    pub fn new() -> Arc<Fake> {
+        let state = FakeState {
+            board_settings: json!({
+                "autoDispatch": true, "useWorktree": true, "dispatchRetryCap": 2, "dispatchRetryBackoffS": 60,
+                "dispatchTimeoutMin": 20, "dispatchIdleMin": 10, "dispatchEffort": "medium", "dispatchMcp": "full",
+                "dispatchModel": null, "dispatchFanOut": 1, "nightMode": false
+            }),
+            global_cap: json!({ "auto": false, "max": 10 }),
+            ..Default::default()
+        };
+        Arc::new(Fake { state: Mutex::new(state), bag: Default::default(), turns_open: watch::Sender::new(true) })
+    }
+
+    pub fn state(&self) -> MutexGuard<'_, FakeState> {
+        lock(&self.state)
+    }
+
+    pub fn other<T: Any + Send + Sync + Default>(&self) -> Arc<T> {
+        let mut bag = lock(&self.bag);
+        let slot = bag.entry(TypeId::of::<T>()).or_insert_with(|| Arc::new(T::default()));
+        slot.clone().downcast::<T>().unwrap_or_default()
+    }
+
+    /// A card in `todo`, ready to be claimed; `extra` overrides any field.
+    pub fn add_card(&self, id: &str, project_id: &str, extra: Value) {
+        let mut card = json!({
+            "id": id, "projectId": project_id, "text": id, "status": "todo", "priority": 1,
+            "assignedTopicId": null, "dispatchState": null, "dispatchError": null, "dispatchAttempts": 0,
+            "model": null, "blockedByTaskId": null, "createdAt": "2026-01-01T00:00:00.000Z"
+        });
+        if let Value::Object(extra) = extra {
+            for (key, value) in extra {
+                set(&mut card, &key, value);
+            }
+        }
+        self.state().cards.insert(id.to_string(), card);
+    }
+
+    pub fn card(&self, id: &str) -> Value {
+        self.state().cards.get(id).cloned().unwrap_or(Value::Null)
+    }
+
+    /// Ends every open turn with `end_turn`.
+    pub fn finish_turns(&self) {
+        let _ = self.turns_open.send_replace(false);
+        let _ = self.turns_open.send_replace(true);
+    }
+
+    pub fn set_hold(&self, key: &str, hold: Value) {
+        self.state().holds.insert(key.to_string(), hold);
+    }
+
+    pub fn set_window(&self, utilization: f64, resets_at_ms: i64) {
+        self.state().window = Some((utilization, resets_at_ms));
+    }
+
+    pub fn set_client_chat(&self, live: bool) {
+        self.state().client_chat = live;
+    }
+
+    pub fn advance(&self, ms: i64) {
+        self.state().clock_offset_ms += ms;
+    }
+}
+
+impl TaskStore for Fake {
+    fn get(&self, task_id: &str, project_id: Option<&str>) -> PortResult<Option<Value>> {
+        let state = self.state();
+        Ok(state.cards.get(task_id).filter(|c| project_id.is_none_or(|p| arg(c, "projectId") == p)).map(|card| {
+            json!({ "task": card, "comments": state.comments.get(task_id).cloned().unwrap_or_default(), "children": [] })
+        }))
+    }
+    fn list(&self, input: Value) -> PortResult<Vec<Value>> {
+        let wanted = |card: &Value, key: &str| match input.get(key).and_then(Value::as_str) {
+            Some(value) => arg(card, key) == value,
+            None => true,
+        };
+        Ok(self.state().cards.values().filter(|c| wanted(c, "projectId") && wanted(c, "status")).cloned().collect())
+    }
+    fn claim(&self, args: Value) -> PortResult<Option<Value>> {
+        // One lock for the check and the write: the compare-and-set of the SQL.
+        let mut state = self.state();
+        let id = arg(&args, "taskId").to_string();
+        let card = state.cards.get(&id).cloned().ok_or_else(|| not_found(&id))?;
+        let flag = |key: &str| args.get(key).is_some_and(|v| v.as_bool().unwrap_or(!v.is_null()));
+        let remote = flag("remote");
+        let heavy = arg(&card, "dispatchWeight") == "heavy";
+        let heavy_in_flight = state.cards.values().any(|c| arg(c, "status") == "in_progress" && arg(c, "dispatchWeight") == "heavy");
+        if !remote && heavy_in_flight && !flag("noCheckExemption") {
+            return Ok(None);
+        }
+        if flag("noCheckExemption") && heavy || !remote && heavy && args.get("machineIdle") == Some(&Value::Bool(false)) {
+            return Ok(None);
+        }
+        let scope = (arg(&args, "scope") != "global").then(|| arg(&card, "projectId").to_string());
+        if !remote && args.get("cap").and_then(Value::as_f64).is_some_and(|cap| f64::from(state.live(scope.as_deref())) >= cap) {
+            return Ok(None);
+        }
+        let now = js::iso_time(js::now_ms() + state.clock_offset_ms);
+        let free = arg(&card, "status") == "todo"
+            && card.get("assignedTopicId").is_none_or(Value::is_null)
+            && number(&card, "dispatchAttempts") < args.get("maxAttempts").and_then(Value::as_f64).unwrap_or(0.0)
+            && card.get("dispatchDeferredUntil").and_then(Value::as_str).is_none_or(|until| until <= now.as_str())
+            && card.get("scheduledBy").is_none_or(Value::is_null)
+            && !state.blocked(&card);
+        if !free {
+            return Ok(None);
+        }
+        state
+            .edit(&id, |c| {
+                set(c, "assignedAgentId", args.get("agentId").cloned().unwrap_or(Value::Null));
+                set(c, "status", "in_progress".into());
+                set(c, "inProgressAt", now.into());
+                set(c, "dispatchState", "starting".into());
+                let attempts = number(c, "dispatchAttempts") as i64 + 1;
+                set(c, "dispatchAttempts", attempts.into());
+                set(c, "dispatchError", Value::Null);
+                set(c, "dispatchDeferredUntil", Value::Null);
+            })
+            .map(Some)
+    }
+    fn release(&self, args: Value) -> PortResult<Value> {
+        let mut state = self.state();
+        let id = arg(&args, "taskId").to_string();
+        let done = state.cards.get(&id).is_some_and(|c| arg(c, "status") == "done");
+        let flag = |key: &str| args.get(key).and_then(Value::as_bool) == Some(true);
+        let reason = arg(&args, "reason").to_string();
+        if !reason.trim().is_empty() {
+            let author = args.get("by").and_then(Value::as_str).unwrap_or("system");
+            let note = json!({ "author": author, "content": reason });
+            state.comment(&id, &note);
+        }
+        state.edit(&id, |c| {
+            set(c, "assignedTopicId", Value::Null);
+            set(c, "assignedAgentId", Value::Null);
+            if done {
+                set(c, "dispatchState", Value::Null);
+                set(c, "dispatchError", Value::Null);
+                return;
+            }
+            let requeue = flag("requeue");
+            let keeps = !requeue && (flag("keepStatus") || arg(c, "status") == "review");
+            if flag("rollbackAttempt") {
+                let attempts = (number(c, "dispatchAttempts") as i64 - 1).max(0);
+                set(c, "dispatchAttempts", attempts.into());
+            }
+            if requeue || (!keeps && flag("keepInTodo")) {
+                set(c, "status", "todo".into());
+            } else if !keeps {
+                set(c, "status", "backlog".into());
+            }
+            let chip = if requeue { "queued".into() } else if keeps { Value::Null } else { args.get("parkState").cloned().unwrap_or(Value::Null) };
+            set(c, "dispatchState", chip);
+            set(c, "dispatchError", if keeps { Value::Null } else { args.get("reason").cloned().unwrap_or(Value::Null) });
+        })
+    }
+    fn update(&self, args: Value) -> PortResult<Value> {
+        let patch = args.get("patch").and_then(Value::as_object).cloned().unwrap_or_default();
+        self.state().edit(arg(&args, "taskId"), |c| {
+            for (key, value) in patch {
+                set(c, &key, value);
+            }
+        })
+    }
+    fn add_comment(&self, args: Value) -> PortResult<Value> {
+        let id = arg(&args, "taskId").to_string();
+        Ok(self.state().comment(&id, &args))
+    }
+    fn set_dispatch_state(&self, args: Value) -> PortResult<Value> {
+        self.state().edit(arg(&args, "taskId"), |c| {
+            set(c, "dispatchState", args.get("state").cloned().unwrap_or(Value::Null));
+            set(c, "dispatchError", args.get("error").cloned().unwrap_or(Value::Null));
+        })
+    }
+    fn set_dispatch_weight(&self, args: Value) -> PortResult<Value> {
+        self.state().edit(arg(&args, "taskId"), |c| set(c, "dispatchWeight", args.get("weight").cloned().unwrap_or(Value::Null)))
+    }
+    fn set_model(&self, args: Value) -> PortResult<Value> {
+        self.state().edit(arg(&args, "taskId"), |c| set(c, "model", args.get("model").cloned().unwrap_or(Value::Null)))
+    }
+    fn bind_topic(&self, args: Value) -> PortResult<Value> {
+        self.state().edit(arg(&args, "taskId"), |c| {
+            set(c, "assignedTopicId", args.get("topicId").cloned().unwrap_or(Value::Null));
+        })
+    }
+    fn bump_dispatch_attempt(&self, args: Value) -> PortResult<Option<Value>> {
+        let mut state = self.state();
+        let id = arg(&args, "taskId").to_string();
+        let max = args.get("maxAttempts").and_then(Value::as_f64).unwrap_or(0.0);
+        let fits = state.cards.get(&id).is_some_and(|c| {
+            arg(c, "status") == "in_progress" && !arg(c, "assignedTopicId").is_empty() && number(c, "dispatchAttempts") < max
+        });
+        if !fits {
+            return Ok(None);
+        }
+        state
+            .edit(&id, |c| {
+                let attempts = number(c, "dispatchAttempts") as i64 + 1;
+                set(c, "dispatchAttempts", attempts.into());
+            })
+            .map(Some)
+    }
+    fn claim_interruption(&self, args: Value) -> PortResult<Option<Value>> {
+        let id = arg(&args, "taskId").to_string();
+        let note = json!({ "author": "system", "content": arg(&args, "note") });
+        Ok(Some(self.state().comment(&id, &note)))
+    }
+    fn claim_nudge(&self, args: Value) -> PortResult<String> {
+        Ok(arg(&args, "text").to_string())
+    }
+    fn defer_for_wait(&self, args: Value) -> PortResult<Value> {
+        let mut state = self.state();
+        let minutes = args.get("minutes").and_then(Value::as_f64).unwrap_or(15.0);
+        let until = js::iso_time(js::now_ms() + state.clock_offset_ms + (minutes * 60_000.0) as i64);
+        state.edit(arg(&args, "taskId"), |c| {
+            if arg(c, "status") != "done" {
+                set(c, "status", "todo".into());
+                set(c, "assignedTopicId", Value::Null);
+                set(c, "dispatchState", "waiting".into());
+                set(c, "dispatchError", args.get("reason").cloned().unwrap_or(Value::Null));
+                set(c, "dispatchDeferredUntil", until.into());
+            }
+        })
+    }
+    fn deliver_to_review_by_system(&self, args: Value) -> PortResult<Value> {
+        self.state().edit(arg(&args, "taskId"), |c| set(c, "status", "review".into()))
+    }
+    fn note_stranded(&self, args: Value) -> PortResult<Option<Value>> {
+        self.claim_interruption(args)
+    }
+    fn overflow_to_machine(&self, args: Value) -> PortResult<Option<Value>> {
+        self.state().edit(arg(&args, "taskId"), |c| set(c, "machineId", args.get("machineId").cloned().unwrap_or(Value::Null))).map(Some)
+    }
+    fn pending_reopen(&self, _args: Value) -> PortResult<Option<Value>> {
+        Ok(None)
+    }
+    fn raise_agent_usage(&self, args: Value) -> PortResult<Value> {
+        self.state().edit(arg(&args, "taskId"), |_| {})
+    }
+    fn record_agent_usage(&self, args: Value) -> PortResult<Value> {
+        self.state().edit(arg(&args, "taskId"), |c| {
+            let ms = number(c, "agentMs") + number(&args, "addMs");
+            set(c, "agentMs", ms.into());
+            let tokens = number(c, "agentTokens") + number(&args, "addTokens");
+            set(c, "agentTokens", tokens.into());
+        })
+    }
+    fn review_decision(&self, args: Value) -> PortResult<Value> {
+        let status = if arg(&args, "decision") == "approve" { "done" } else { "in_progress" };
+        self.state().edit(arg(&args, "taskId"), |c| set(c, "status", status.into()))
+    }
+    fn settle_landed(&self, args: Value) -> PortResult<Option<Value>> {
+        self.state().edit(arg(&args, "taskId"), |c| set(c, "status", "done".into())).map(Some)
+    }
+    fn mark_interrupted(&self, args: Value) -> PortResult<u32> {
+        Ok(args.get("taskIds").and_then(Value::as_array).map_or(0, |ids| ids.len() as u32))
+    }
+    fn agent_spend(&self) -> PortResult<Value> {
+        Ok(json!({ "cents24h": 0, "centsTotal": 0, "unpricedCostTokens24h": 0, "unpricedCostTokensTotal": 0 }))
+    }
+    fn agent_spend_clears_at(&self, _cap_cents: f64) -> PortResult<Option<i64>> {
+        Ok(None)
+    }
+    fn get_spend_caps(&self) -> PortResult<Value> {
+        Ok(json!({ "perTaskCents": 0, "perDayCents": 0 }))
+    }
+    fn get_board_settings(&self, _project_id: &str) -> PortResult<Value> {
+        Ok(self.state().board_settings.clone())
+    }
+    fn update_board_settings(&self, _project_id: &str, patch: Value) -> PortResult<Value> {
+        let mut state = self.state();
+        if let Value::Object(patch) = patch {
+            for (key, value) in patch {
+                set(&mut state.board_settings, &key, value);
+            }
+        }
+        Ok(state.board_settings.clone())
+    }
+    fn get_global_auto_dispatch(&self) -> PortResult<bool> {
+        Ok(true)
+    }
+    fn get_global_cap(&self) -> PortResult<Value> {
+        Ok(self.state().global_cap.clone())
+    }
+    fn boards_with_queued_todos(&self) -> PortResult<Vec<String>> {
+        let state = self.state();
+        let mut boards: Vec<String> = state.cards.values().filter(|c| arg(c, "status") == "todo").map(|c| arg(c, "projectId").to_string()).collect();
+        boards.sort();
+        boards.dedup();
+        Ok(boards)
+    }
+    fn cards_by_ids(&self, ids: &[String]) -> PortResult<Vec<Value>> {
+        let state = self.state();
+        Ok(ids.iter().filter_map(|id| state.cards.get(id).cloned()).collect())
+    }
+    fn queue_cards(&self, ids: &[String]) -> PortResult<Vec<Value>> {
+        self.cards_by_ids(ids)
+    }
+    fn count_on_machine(&self, machine_id: &str) -> PortResult<u32> {
+        Ok(self.state().cards.values().filter(|c| arg(c, "machineId") == machine_id).count() as u32)
+    }
+    fn count_running_on_machine(&self, machine_id: &str, except_task_id: Option<&str>) -> PortResult<u32> {
+        let state = self.state();
+        let on = |c: &&Value| arg(c, "machineId") == machine_id && arg(c, "status") == "in_progress" && Some(arg(c, "id")) != except_task_id;
+        Ok(state.cards.values().filter(on).count() as u32)
+    }
+    fn resting_on_machine(&self, _machine_id: &str) -> PortResult<Vec<String>> {
+        Ok(Vec::new())
+    }
+    fn framing_mark(&self, _task_id: &str) -> PortResult<Option<Value>> {
+        Ok(None)
+    }
+    fn has_heavy_in_flight(&self) -> PortResult<bool> {
+        Ok(self.state().cards.values().any(|c| arg(c, "status") == "in_progress" && arg(c, "dispatchWeight") == "heavy"))
+    }
+    fn is_dispatch_blocked(&self, task_id: &str) -> PortResult<bool> {
+        let state = self.state();
+        Ok(state.cards.get(task_id).is_some_and(|c| state.blocked(c)))
+    }
+    fn list_blocked_by(&self, task_id: &str) -> PortResult<Vec<Value>> {
+        Ok(self.state().cards.values().filter(|c| arg(c, "blockedByTaskId") == task_id).cloned().collect())
+    }
+    fn live_agents(&self, scope: Option<Option<&str>>) -> PortResult<u32> {
+        Ok(self.state().live(scope.map(|p| p.unwrap_or(""))))
+    }
+    fn memory_waiter_ids(&self) -> PortResult<Vec<String>> {
+        Ok(Vec::new())
+    }
+    fn project_paused(&self, _project_id: Option<&str>) -> PortResult<bool> {
+        Ok(false)
+    }
+    fn sweep_machine_waited_out(&self, _eligible: &dyn Fn(&str) -> bool) -> PortResult<Vec<Value>> {
+        Ok(Vec::new())
+    }
+    fn sweep_parked_children(&self, _by: Option<&str>, _eligible: &dyn Fn(&str) -> bool) -> PortResult<Vec<Value>> {
+        Ok(Vec::new())
+    }
+    fn sweep_unowned_backlog(&self) -> PortResult<Vec<Value>> {
+        Ok(Vec::new())
+    }
+    fn sweep_unresolved_project_parked(&self, _resolvable: &dyn Fn(&str) -> bool) -> PortResult<Vec<Value>> {
+        Ok(Vec::new())
+    }
+    fn sweep_waited_out(&self, _eligible: &dyn Fn(&str) -> bool, _busy: &dyn Fn(&str) -> bool) -> PortResult<Vec<Value>> {
+        Ok(Vec::new())
+    }
+}
+
+impl HostPorts for Fake {
+    fn log(&self, message: &str, error: Option<&str>) {
+        let line = match error {
+            Some(error) => format!("{message}: {error}"),
+            None => message.to_string(),
+        };
+        self.state().logs.push(line);
+    }
+    fn broadcast(&self, frame: Value) {
+        self.state().broadcasts.push(frame);
+    }
+    fn now_ms(&self) -> i64 {
+        js::now_ms() + self.state().clock_offset_ms
+    }
+    fn grace_ms(&self) -> u64 {
+        10
+    }
+    fn resolve_project(&self, _project_id: &str) -> Option<ResolvedProject> {
+        Some(ResolvedProject { path: "/repo".into(), project_store_id: Some("store".into()) })
+    }
+    fn create_topic(&self, _opts: Value) -> PortResult<CreatedTopic> {
+        let mut state = self.state();
+        state.topics_created += 1;
+        let topic_id = format!("{:08}-topic", state.topics_created);
+        let session_key = format!("topic:{:08}", state.topics_created);
+        Ok(CreatedTopic { topic_id, session_key })
+    }
+    fn run_turn(&self, session_key: &str, content: &str, _opts: Value) -> PortFuture<PortResult<Option<Value>>> {
+        self.state().turns.push((session_key.to_string(), content.to_string()));
+        let mut open = self.turns_open.subscribe();
+        Box::pin(async move {
+            // Resolves at the next `finish_turns`.
+            let _ = open.changed().await;
+            Ok(Some(json!({ "end": "end_turn" })))
+        })
+    }
+    fn has_worktrees(&self) -> bool {
+        true
+    }
+    fn create_worktree(&self, _project_store_id: &str, _opts: Value) -> Option<PortFuture<PortResult<String>>> {
+        let mut state = self.state();
+        state.worktrees_created += 1;
+        let id = format!("wt-{}", state.worktrees_created);
+        Some(Box::pin(async move { Ok(id) }))
+    }
+    fn live_client_turn(&self) -> bool {
+        let mut state = self.state();
+        state.client_chat_reads += 1;
+        state.client_chat
+    }
+}
+
+impl CorePorts for Fake {
+    fn provider_hold(&self, now_ms: i64, key: Option<&str>) -> Option<Value> {
+        let hold = self.state().holds.get(key.unwrap_or("claude")).cloned()?;
+        (number(&hold, "untilMs") as i64 > now_ms).then_some(hold)
+    }
+    fn claude_early_stop(&self, now_ms: i64, at: Option<f64>) -> Option<Value> {
+        let (utilization, resets_at_ms) = self.state().window?;
+        (utilization >= at.unwrap_or(85.0) && resets_at_ms > now_ms).then(|| json!({ "utilization": utilization, "resetsAtMs": resets_at_ms }))
+    }
+    fn hold_asks_a_person(&self, hold: &Value, now_ms: i64) -> bool {
+        number(hold, "untilMs") as i64 - now_ms > 86_400_000
+    }
+    fn hold_until_label(&self, until_ms: i64, _now_ms: i64) -> String {
+        js::iso_time(until_ms).get(11..16).unwrap_or("").to_string()
+    }
+    fn provider_hold_key(&self, provider: &str) -> Option<String> {
+        match provider {
+            "codex" => Some("codex".into()),
+            "topics" | "claude" | "claude-code" | "claude-code-team" | "jcode" => Some("claude".into()),
+            _ => None,
+        }
+    }
+    fn provider_hold_label(&self, hold_key: &str) -> String {
+        if hold_key == "codex" { "Codex" } else { "Claude" }.into()
+    }
+    fn effective_topics_routing(&self, task_switch: Option<bool>, _selected: Option<&str>, _scope: &str, _created_at: Option<&str>) -> bool {
+        task_switch.unwrap_or(false)
+    }
+    fn task_model_selection(&self, model: Option<&str>) -> Value {
+        match model.filter(|m| !m.is_empty() && *m != "auto") {
+            Some(model) => match model.split_once(':') {
+                Some((provider, model)) => json!({ "provider": provider, "model": model }),
+                None => json!({ "provider": null, "model": model }),
+            },
+            None => json!({ "provider": null, "model": null }),
+        }
+    }
+    fn is_model_unavailable(&self, _message: &str, code: Option<&str>) -> bool {
+        code == Some("model_unavailable")
+    }
+    fn decide_night(&self, input: Value) -> Value {
+        let action = if input.get("enabled").and_then(Value::as_bool) == Some(true) { "dispatch" } else { "off" };
+        json!({ "action": action, "reason": null })
+    }
+    fn deadline_from(&self, _from_ms: i64, _until_hhmm: &str) -> Option<i64> {
+        None
+    }
+    fn publish_block(&self, _machine_id: &str, _project_id: &str, _now_ms: i64) {}
+    fn set_held_resume_block(&self, task_id: &str, block: Option<Value>) {
+        let mut state = self.state();
+        match block {
+            Some(block) => state.held_resume_blocks.insert(task_id.to_string(), block),
+            None => state.held_resume_blocks.remove(task_id),
+        };
+    }
+}
+
+impl SupportHost for Fake {
+    fn user_clock(&self, now_ms: i64) -> (String, String, String) {
+        let iso = js::iso_time(now_ms);
+        let part = |range| iso.get(range).unwrap_or("").to_string();
+        ("UTC".into(), part(0..10), part(11..16))
+    }
+    fn output_language(&self) -> String {
+        "it".into()
+    }
+    fn language_directive(&self, lang: Option<&str>) -> String {
+        format!("language: {}", lang.unwrap_or("it"))
+    }
+}
+
+impl FreeRules for Fake {
+    fn is_free_auto_selection(&self, _value: Option<&str>) -> bool {
+        false
+    }
+    fn is_free_task_model(&self, _value: Option<&str>) -> bool {
+        false
+    }
+    fn count_free_gate_rejections(&self, _comments: &[Value]) -> u32 {
+        0
+    }
+    fn free_route_verdict(&self, _project_id: &str, _board_path: Option<&str>, _text: &str, _description: Option<&str>, _gate_rejections: u32) -> (bool, String) {
+        (false, String::new())
+    }
+    fn task_model_value(&self, provider: &str, model: &str) -> String {
+        format!("{provider}:{model}")
+    }
+    fn resolve_provider(&self, _value: &str) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+impl Pricing for Fake {
+    fn has_price(&self, _model: &str) -> bool {
+        false
+    }
+    fn cost_with_cache(&self, _parts: &CostParts) -> f64 {
+        0.0
+    }
+    fn cost_tokens(&self, billable: f64, cache_read: f64) -> f64 {
+        billable + cache_read / 10.0
+    }
+}
+
+impl ResumeGit for Fake {
+    fn git<'a>(&'a self, _cwd: &'a str, _args: &'a [&'a str], _timeout_ms: Option<u64>) -> BoxFut<'a, GitOutput> {
+        Box::pin(async { GitOutput { code: -1, out: String::new() } })
+    }
+}
+
+/// Runs `test` on an engine inside a `LocalSet`, as the dedicated thread does.
+#[cfg(test)]
+pub fn with_engine<F, Fut>(fake: Arc<Fake>, test: F)
+where
+    F: FnOnce(std::rc::Rc<crate::engine::Engine>, Arc<Fake>) -> Fut,
+    Fut: std::future::Future<Output = ()>,
+{
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
+    tokio::task::LocalSet::new().block_on(&runtime, async move {
+        let engine = crate::engine::Engine::new(fake.clone());
+        test(engine, fake).await;
+    });
+}
