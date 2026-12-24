@@ -76,6 +76,13 @@ export function inlineScreenshot(text: string): ToolResult["images"] {
 const PROJECT_BOUND_TOOLS = new Set(["run_script", "run_command"]);
 
 /**
+ * The permission channel a CLI calls by itself. The CLI needs it in the MCP
+ * `tools/list` and hides it from its model; this engine has no CLI in between,
+ * so offered here the model would see it.
+ */
+const CLI_ONLY_TOOLS = new Set(["approval_prompt"]);
+
+/**
  * Gli schemi dei tool di Topics, nella forma che l'API di Anthropic vuole.
  *
  * La tabella MCP usa `inputSchema`, l'API di Anthropic `input_schema`: è
@@ -84,7 +91,7 @@ const PROJECT_BOUND_TOOLS = new Set(["run_script", "run_command"]);
 export function topicsToolSpecs(profile?: string, opts: { hasProject?: boolean; cwd?: string | null } = {}): ToolSpec[] {
   // `cwd`: the profiles `spawn_agent` lists are the user's and this project's,
   // not those of the directory the server happens to run in.
-  return toolsForProfile(profile, process.platform, { cwd: opts.cwd ?? null }).filter((t) => opts.hasProject !== false || !PROJECT_BOUND_TOOLS.has(t.name)).map((t) => ({
+  return toolsForProfile(profile, process.platform, { cwd: opts.cwd ?? null }).filter((t) => !CLI_ONLY_TOOLS.has(t.name) && (opts.hasProject !== false || !PROJECT_BOUND_TOOLS.has(t.name))).map((t) => ({
     name: t.name,
     description: t.description,
     input_schema: t.inputSchema as ToolSpec["input_schema"],
