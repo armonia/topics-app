@@ -1,5 +1,6 @@
 //! `TopicsPorts` of `native/server-chat-api` over the running neighbours.
 
+use crate::wire::chat::git::Changes;
 use std::collections::HashSet;
 use std::path::PathBuf;
 
@@ -38,6 +39,10 @@ fn project_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<ProjectRow> {
 }
 
 /// A row as the object the API answers: the columns in camel case.
+fn changes(host: &Host) -> Changes {
+    Changes::new(host.app.clone())
+}
+
 fn camel_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
     use rusqlite::types::ValueRef;
     let mut out = Map::new();
@@ -336,7 +341,7 @@ impl TopicsPorts for Ports<'_> {
 
     fn local_messages(&self, session_key: &str) -> Vec<Value> {
         self.0
-            .thread(|t| t.load_active_thread(session_key, topics_server_prompt::thread::LoadOpts::LEAN))
+            .thread(|t| t.load_active_thread(session_key, topics_server_prompt::thread::LoadOpts::default()))
             .unwrap_or_default()
             .into_iter()
             .map(Value::Object)
@@ -672,29 +677,23 @@ impl TopicsPorts for Ports<'_> {
     fn task_for_topic(&self, topic_id: &str) -> Option<Value> {
         self.0.read(|db| db.query_row("SELECT * FROM tasks WHERE assigned_topic_id = ? LIMIT 1", [topic_id], camel_row).optional())?
     }
-    fn topic_changes(&self, _inputs: &TopicChangeInputs) -> Value {
-        self.0.not_wired("server-chat::topic_changes_git");
-        Value::Null
+    fn topic_changes(&self, inputs: &TopicChangeInputs) -> Value {
+        changes(self.0).summary(inputs.cwd.as_deref(), &inputs.messages, inputs.anchors.as_ref())
     }
-    fn resolve_change_target(&self, _inputs: &TopicChangeInputs) -> Option<DiffTarget> {
-        self.0.not_wired("server-chat::topic_changes_git");
-        None
+    fn resolve_change_target(&self, inputs: &TopicChangeInputs) -> Option<DiffTarget> {
+        changes(self.0).target(inputs.cwd.as_deref(), &inputs.messages, inputs.anchors.as_ref()).map(DiffTarget)
     }
-    fn diff_stat(&self, _target: &DiffTarget) -> Vec<Value> {
-        self.0.not_wired("server-review::diff_stat");
-        Vec::new()
+    fn diff_stat(&self, target: &DiffTarget) -> Vec<Value> {
+        changes(self.0).stat(&target.0)
     }
-    fn diff_file_patch(&self, _target: &DiffTarget, _file: &str, _full_context: bool, _original: Option<&str>) -> Option<Value> {
-        self.0.not_wired("server-review::diff_file_patch");
-        None
+    fn diff_file_patch(&self, target: &DiffTarget, file: &str, full_context: bool, original: Option<&str>) -> Option<Value> {
+        changes(self.0).file_patch(&target.0, file, full_context, original)
     }
-    fn diff_bundle(&self, _target: &DiffTarget) -> (Value, Value) {
-        self.0.not_wired("server-review::diff_bundle");
-        (Value::Null, Value::Null)
+    fn diff_bundle(&self, target: &DiffTarget) -> (Value, Value) {
+        changes(self.0).bundle(&target.0)
     }
-    fn serve_diff_blob(&self, _target: &DiffTarget, _file: &str, _blob: &str) -> (u16, Vec<(String, String)>, Vec<u8>) {
-        self.0.not_wired("server-review::serve_diff_blob");
-        (501, Vec::new(), Vec::new())
+    fn serve_diff_blob(&self, target: &DiffTarget, file: &str, blob: &str) -> (u16, Vec<(String, String)>, Vec<u8>) {
+        changes(self.0).blob(&target.0, file, blob)
     }
     fn can_start_chat_preview(&self) -> bool {
         true
