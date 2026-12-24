@@ -103,7 +103,7 @@ test.describe("consumo per scheda nel tooltip", () => {
         look();
       }));
       expect(seen, "a hint on a file tab whose name is all on screen").toBe(0);
-      await page.screenshot({ path: `zz-shots/file-tab-${test.info().project.name}-1440.png` });
+      await page.screenshot({ path: test.info().outputPath("file-tab-1440.png") });
     } finally {
       await cleanupFileProject(request, project);
     }
