@@ -102,6 +102,8 @@ export interface AppSettings {
   cargoTargetMode: string | null;
   /** `off` | `merged`: whether cleanup may remove worktrees made outside the root. NULL = off. */
   gcForeign: string | null;
+  /** `list` | `remove`: does the timed cleanup remove folders, or only log its plan. Null = list. */
+  worktreeGcMode: string | null;
   /** Days of silence before an unmerged branch's worktree counts as stale. NULL = the default, 7. */
   worktreeAbandonDays: number | null;
   /** `off` | `topics`: the worktree hooks in the Claude sessions Topics launches. NULL = topics. */
