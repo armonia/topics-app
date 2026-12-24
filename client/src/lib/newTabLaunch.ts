@@ -1,12 +1,17 @@
 /**
  * What a new tab turns into, and the one door that does it (NEWTAB-ARC-05).
  *
- * The page asks; `useNewTabLauncher` (App level) answers, because a chat needs
- * the topics, a terminal needs the roster and the row of tabs is App's. The
- * page sits several layers below, inside a browser pane, so the launcher is
- * registered here instead of travelling down as a prop.
+ * The page asks; `lib/newTabLauncher`, in the page's own chunk, answers with
+ * what App lends it (`hooks/useNewTabLauncher`): a chat needs the topics, a
+ * terminal the roster, and the row of tabs is App's. The page sits several
+ * layers below, so both meet here instead of travelling down as props.
  */
-import type { Pane } from '../types';
+import type { Dispatch, RefObject, SetStateAction } from 'react';
+import type { CreateTopicRequest, Pane, Topic } from '../types';
+import type { SendMessageOptions } from '../hooks/chatShared';
+import type { TerminalOps } from '../hooks/appHookTypes';
+import type { useToast } from '../components/Shared/Toast';
+import type { useT } from '../hooks/useT';
 import type { ClosedTabRecord } from '../state/pane/adapters';
 import type { TerminalAgentType } from '../../../shared/terminal-session-types';
 
@@ -34,6 +39,39 @@ export interface NewTabSeat {
    * the app's own row, which the launcher moves itself.
    */
   replace?: (pane: Pane | null) => void;
+}
+
+/** What the app lends to the new tab (`hooks/useNewTabLauncher`). */
+export interface NewTabDeps {
+  toast: ReturnType<typeof useToast>;
+  tr: ReturnType<typeof useT>;
+  skipPermissions: boolean;
+  createTopic: (req: CreateTopicRequest) => Promise<Topic | null>;
+  sendMessage: (sessionKey: string, content: string, options?: SendMessageOptions) => unknown;
+  promoteDraft: (draftId: string, firstMessage: string, options?: SendMessageOptions) => Promise<void>;
+  openProject: (projectPath: string) => void;
+  openNewChat: () => Promise<Topic | string | null>;
+  reopenClosedTab: (record: ClosedTabRecord) => Promise<unknown> | void;
+  settleOtherEmptyChats: (keepId?: string) => void;
+  terminalOps: TerminalOps;
+  showTerminal: (sessionId: string) => void;
+  setOpenPanels: Dispatch<SetStateAction<string[]>>;
+  setFocusedPanelId: Dispatch<SetStateAction<string | null>>;
+  setDraftMeta: Dispatch<SetStateAction<Record<string, { projectPath?: string; createdAt?: string }>>>;
+  focusChatInProject: (projectPath: string, topicId: string) => void;
+  showTerminalInProject: (projectPath: string, sessionId: string) => void;
+  openView: (projectPath: string, type: Pane['type']) => void;
+  focusedPanelIdRef: RefObject<string | null>;
+}
+
+let deps: (() => NewTabDeps) | null = null;
+
+export function provideNewTabDeps(next: (() => NewTabDeps) | null): void {
+  deps = next;
+}
+export function newTabDeps(): NewTabDeps {
+  if (!deps) throw new Error('the app has not mounted yet');
+  return deps();
 }
 
 /** False when nothing changed: the tab keeps the field and the text. */

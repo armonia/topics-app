@@ -102,6 +102,41 @@ describe('a tab that can become anything', () => {
     }
   });
 
+  it('the Enter that confirms a composition starts nothing, even once WebKit calls it over', () => {
+    for (const composing of [{ nativeEvent: { isComposing: true } }, { keyCode: 229 }, { nativeEvent: { keyCode: 229 } }]) {
+      const { h, asked } = open({ seat });
+      try {
+        field(h).onChange({ target: { value: '$ ls' } });
+        field(h).onKeyDown({ ...enter(), ...composing });
+        expect(asked).toEqual([]);
+      } finally { h.unmount(); }
+    }
+  });
+
+  it('a text taken away by Escape comes back with undo, in this tab and in the next one', () => {
+    const undo = { ...enter({ metaKey: true }), key: 'z' };
+    const { h } = open({ seat });
+    const value = (of: Harness) => (field(of) as unknown as { value: string }).value;
+    try {
+      field(h).onChange({ target: { value: 'why is it slow?' } });
+      field(h).onKeyDown({ ...enter(), key: 'Escape' });
+      expect(value(h)).toBe('');
+      field(h).onKeyDown(undo);
+      expect(value(h)).toBe('why is it slow?');
+      field(h).onKeyDown({ ...enter(), key: 'Escape' });
+    } finally { h.unmount(); }
+    const next = open({ seat: { paneId: 'browser:y' } });
+    try {
+      field(next.h).onKeyDown(undo);
+      expect(value(next.h)).toBe('why is it slow?');
+    } finally { next.h.unmount(); }
+  });
+
+  it('the system corrects nothing in the field', () => {
+    const { h } = open({ seat });
+    try { expect((field(h) as unknown as { autoCorrect: string }).autoCorrect).toBe('off'); } finally { h.unmount(); }
+  });
+
   it('a second Enter while the first is leaving does nothing', () => {
     const { h, asked } = open({ seat });
     try {

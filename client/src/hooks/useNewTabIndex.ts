@@ -8,6 +8,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { TerminalAgentType } from '../../../shared/terminal-session-types';
 import type { LatestFile } from '../../../shared/latest-file';
 import { filesApi } from '../lib/api';
+import { request } from '../lib/apiBase';
 import { familyLabelForPath } from '../lib/boardProjectsStore';
 import { buildHistoryRows } from '../lib/historyRows';
 import { indexNewTab, type NewTabIndex, type NewTabPlace, type NewTabProject } from '../lib/newtabClassify';
@@ -80,14 +81,14 @@ function keptLatest(projectPath: string | undefined): LatestFile | undefined {
   } catch { return undefined; }
 }
 
-function useLatestFile(projectPath: string | undefined): LatestFile | undefined {
-  const [read, setRead] = useState<{ of: string; file: LatestFile | undefined } | null>(null);
+function useLatestFile(projectPath: string | undefined): LatestFile | null | undefined {
+  const [read, setRead] = useState<{ of: string; file: LatestFile | null } | null>(null);
   useEffect(() => {
     if (!projectPath) return;
     let gone = false;
-    filesApi.latest(projectPath, FILES_MAX).then(({ latest }) => {
+    request<{ latest: LatestFile | null }>(`/files/flat?path=${encodeURIComponent(projectPath)}&maxFiles=${FILES_MAX}&latest=1`).then(({ latest }) => {
       if (gone || latest === undefined) return;
-      setRead({ of: projectPath, file: latest ?? undefined });
+      setRead({ of: projectPath, file: latest });
       try {
         if (latest) localStorage.setItem(latestKey(projectPath), JSON.stringify(latest));
         else localStorage.removeItem(latestKey(projectPath));
@@ -146,14 +147,14 @@ export function useNewTabIndex({ projectPath, seatPaneId, canConvert }: {
   /** The tab that asks never proposes itself. */
   seatPaneId: string | undefined;
   canConvert: boolean;
-}): { index: NewTabIndex; projects: NewTabProject[]; agents: readonly TerminalAgentType[]; latest: LatestFile | undefined } {
+}): { index: NewTabIndex; projects: NewTabProject[]; /** `null`: not known yet. */ agents: readonly TerminalAgentType[] | null; /** `undefined`: not known yet; `null`: there is none. */ latest: LatestFile | null | undefined; scriptsKnown: boolean } {
   const tr = useT();
   const topics = useTopics();
   const panes = usePaneStore((s) => s.panes);
   const visits = useSyncExternalStore(subscribeSites, pagesSnapshot, pagesSnapshot);
   const { closedTabs } = useClosedTabs();
   const files = useProjectFiles(projectPath);
-  const { scripts } = useDetectedScripts(projectPath ?? '');
+  const { scripts, ready } = useDetectedScripts(projectPath ?? '');
   const projects = useNewTabProjects(projectPath);
   const agents = useInstalledAgents();
   const latest = useLatestFile(projectPath);
@@ -177,7 +178,7 @@ export function useNewTabIndex({ projectPath, seatPaneId, canConvert }: {
     chats, projects, files, scripts, tabs, visits, history, projectPath, canConvert,
     places: words.places, historyWords: words.history, slashCommands: COMMANDS,
     // «Claude» alone is what people call Claude Code, and «Kimi» Kimi Code.
-    agents: agents.map((id) => ({ id, words: [id, TERMINAL_AGENT_LABELS[id], id.replace(/-code$/, '')] })),
+    agents: (agents ?? []).map((id) => ({ id, words: [id, TERMINAL_AGENT_LABELS[id], id.replace(/-code$/, '')] })),
   }), [chats, projects, files, scripts, tabs, visits, history, projectPath, canConvert, words, agents]);
-  return { index, projects, agents, latest };
+  return { index, projects, agents, latest, scriptsKnown: ready || !projectPath };
 }

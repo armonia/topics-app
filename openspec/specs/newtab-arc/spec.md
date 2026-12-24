@@ -36,7 +36,20 @@ of the project changed last; each only when there is one. The terminal agents
 SHALL be one box with their menu: only the agents installed on this machine,
 the last one used first. The name of an installed agent typed in the field
 SHALL start it. A script SHALL run with the project's own package manager: its
-lockfile, or the one its manifest declares.
+lockfile, or the one its manifest declares. Last, on one line, SHALL be the
+sites visited most, each with a command that forgets it; the same command SHALL
+be on the rows of pages seen that a text proposes.
+
+What the server answers after the page appeared SHALL NOT move anything already
+drawn: a row still to come has its place kept, or waits for the next time the
+page is shown.
+
+The page SHALL be laid out on the width of its pane, not of the window. It
+SHALL travel in its own chunk, fetched while the app is idle.
+
+Escape SHALL NOT lose a text: undo SHALL bring back the one it took away, in the
+same tab or in the next one. The key that confirms a composition of an input
+method SHALL start nothing, and the system SHALL NOT correct the field.
 
 #### Scenario: a fresh tab has the caret and no sheet
 - **GIVEN** a browser pane with no url
@@ -52,6 +65,16 @@ lockfile, or the one its manifest declares.
 - **GIVEN** a machine with Claude Code and Codex installed, Codex used last
 - **WHEN** the empty page is shown and the agents' box pressed
 - **THEN** its menu SHALL list Codex, then Claude Code, and nothing else
+
+#### Scenario: a narrow pane in a wide window
+- **GIVEN** a window of 768 px with the column and the project's files open
+- **WHEN** the new tab is shown
+- **THEN** the field SHALL have room for the words and the boxes SHALL be two a row
+
+#### Scenario: a late answer moves nothing
+- **GIVEN** a server that names the scripts, the agents and the last file after the page appeared
+- **WHEN** they arrive
+- **THEN** every choice already on screen SHALL be where it was
 
 #### Scenario: a long text has room
 - **GIVEN** the new-tab field
@@ -72,7 +95,8 @@ while the text does not.
 
 The project the tab works in SHALL be shown on the field and SHALL be
 changeable there; it decides which files and scripts are named and where a chat
-is born.
+is born. The project chosen SHALL be kept with the text: drawing the pane again
+SHALL NOT put another one under it.
 
 #### Scenario: a word that names something
 - **GIVEN** a chat, a project and nothing else called like the word typed
@@ -94,7 +118,9 @@ prepared in the composer of a new chat, not sent. ⌘Enter SHALL always send the
 text to a new chat.
 
 A command SHALL run on Enter ONLY when the whole text is a script the project
-declares, or when the text starts with `$`. Any other text that reads like a
+declares, or when the text starts with `$` and a space (`$this->name` is a
+variable in a question, not a command). A tool SHALL run only the scripts of its
+own manifest: `make build` is not the `build` of `package.json`. Any other text that reads like a
 command SHALL go to the chat, with running it as the second row at most. A text
 of several lines SHALL NOT run.
 
@@ -110,6 +136,11 @@ be proposed but pages and web searches.
 - **GIVEN** the new-tab field
 - **WHEN** a command the project does not declare is typed, alone or appended to a declared one
 - **THEN** the first row SHALL be the chat, and Enter SHALL send the text there
+
+#### Scenario: a variable in a question does not run
+- **GIVEN** the new-tab field
+- **WHEN** `$this->name gives an error` is typed and Enter pressed
+- **THEN** a chat SHALL receive it, and no terminal SHALL open
 
 #### Scenario: a bare host navigates
 - **GIVEN** the new-tab field

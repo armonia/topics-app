@@ -1,5 +1,4 @@
 import type { FileNode, GitStatus, GitBranch, GitLogEntry, GitCommitDetail, GitHunkSummary, DetectedScript, TopicGoal, GoalStepStatus, OpenQuestion } from '../types';
-import type { LatestFile } from '../../../shared/latest-file';
 import { apiFetch } from './shell/net';
 import type { CommandRun as CommandRunInfo } from '../../../shared/command-runs';
 import type { LiveChildren, LiveWork } from '../../../shared/live-work';
@@ -104,11 +103,6 @@ export const filesApi = {
 
   async flatList(path: string, maxFiles = 2000): Promise<{ files: string[] }> {
     return request<{ files: string[] }>(`/files/flat?path=${encodeURIComponent(path)}&maxFiles=${maxFiles}`);
-  },
-
-  /** The file of the project changed last, lockfiles aside. */
-  async latest(path: string, maxFiles = 2000): Promise<{ latest: LatestFile | null }> {
-    return request(`/files/flat?path=${encodeURIComponent(path)}&maxFiles=${maxFiles}&latest=1`);
   },
 
   /** `open` shows what a folder contains; the default selects the item in its parent. */

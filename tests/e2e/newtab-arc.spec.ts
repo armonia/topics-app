@@ -425,6 +425,85 @@ test.describe("newtab-arc", () => {
     }
   });
 
+  test("NEWTAB-ARC-01e: a narrow pane keeps a field one can read", async ({ page, browserProcessPageV2 }) => {
+    test.info().annotations.push({ type: "spec", description: "NEWTAB-ARC-01" });
+    const { scope } = await openNewTab(page, browserProcessPageV2);
+    // The window is a desktop's, the pane is not: the column and the files are open.
+    await page.setViewportSize({ width: 768, height: 900 });
+    const input = scope.getByTestId("browser-new-tab-input");
+    await expect(input).toBeVisible();
+    await expect.poll(async () => (await input.boundingBox())!.width, { message: "room for the words" }).toBeGreaterThan(130);
+    const pane = (await scope.getByTestId("browser-new-tab").boundingBox())!;
+    expect(pane.width, "the case is the narrow pane").toBeLessThan(420);
+    const boxes = await scope.getByTestId("new-tab-create").locator('[role="option"]').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().left)));
+    expect(new Set(boxes).size, "two boxes a row").toBe(2);
+    await input.fill("why does the cloud stutter?");
+    await expect(scope.getByTestId("new-tab-row").first()).toBeVisible();
+  });
+
+  test("NEWTAB-ARC-02c: the project chosen stays with the text when the pane is drawn again", async ({ page, browserProcessPageV2 }) => {
+    test.info().annotations.push({ type: "spec", description: "NEWTAB-ARC-02" });
+    const { scope } = await openNewTab(page, browserProcessPageV2);
+    const project = scope.getByTestId("new-tab-project");
+    const own = (await project.textContent())!;
+    await project.click();
+    await page.getByTestId("new-tab-project-menu").getByRole("button", { name: /Nessun progetto|No project/ }).click();
+    await expect(project).not.toHaveText(own);
+    const chosen = (await project.textContent())!;
+    const input = scope.getByTestId("browser-new-tab-input");
+    await input.fill("$ ls");
+    await page.setViewportSize({ width: 700, height: 900 });
+    await expect(page.getByTestId("mobile-pane-title-text")).toBeVisible();
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await expect(input).toHaveValue("$ ls");
+    await expect(project).toHaveText(chosen);
+  });
+
+  test("NEWTAB-ARC-01f: the most visited sites are one line at the end, and each can be forgotten", async ({ page, browserProcessPageV2 }) => {
+    test.info().annotations.push({ type: "spec", description: "NEWTAB-ARC-01" });
+    const { scope } = await openNewTab(page, browserProcessPageV2);
+    const sites = scope.getByTestId("new-tab-sites");
+    await expect(sites.locator('[data-kind="site"]')).toHaveCount(3);
+    expect(await scope.getByTestId("new-tab-empty").evaluate((el) => (el.lastElementChild as HTMLElement).dataset.testid), "the last thing").toBe("new-tab-sites");
+    const tops = await sites.locator('[data-kind="site"]').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
+    expect(new Set(tops).size, "one line").toBe(1);
+    const other = sites.locator('[data-kind="site"][data-value="https://other.test/"]');
+    await other.hover();
+    await sites.locator('[data-testid="new-tab-forget"][data-value="https://other.test/"]').getByRole("button").click();
+    await expect(other).toHaveCount(0);
+    // The same from the rows of a text.
+    const input = scope.getByTestId("browser-new-tab-input");
+    await input.fill("Example News");
+    const seen = scope.locator('[data-testid="new-tab-row"][data-value="https://example.org/news"]');
+    await expect(seen).toHaveCount(1);
+    await seen.hover();
+    await scope.getByTestId("new-tab-rows").getByTestId("new-tab-forget").first().getByRole("button").click();
+    await expect(seen).toHaveCount(0);
+    await expect(input, "forgetting is not opening").toBeVisible();
+    const kept = await page.evaluate(() => `${localStorage.getItem("topics:browser-sites:v1")}${localStorage.getItem("topics:browser-pages:v1")}`);
+    expect(kept).not.toContain("other.test");
+    expect(kept).not.toContain("example.org");
+    expect(kept, "only the one asked for").toContain("example.net");
+  });
+
+  test("NEWTAB-ARC-01g: what the server says late moves nothing already drawn", async ({ page, browserProcessPageV2 }) => {
+    test.info().annotations.push({ type: "spec", description: "NEWTAB-ARC-01" });
+    let answer = () => {};
+    const held = new Promise<void>((ok) => { answer = ok; });
+    for (const url of ["**/api/files/flat?*", "**/api/files/package-scripts?*", "**/api/system/agents"]) {
+      await page.route(url, async (route) => { await held; await route.continue().catch(() => {}); });
+    }
+    const { scope } = await openNewTab(page, browserProcessPageV2);
+    const places = () => scope.locator('[data-testid="new-tab-empty"] [role="option"]').evaluateAll((els) => Object.fromEntries(els.map((el) => [el.id.replace(/^.*?-/, ""), Math.round(el.getBoundingClientRect().top)])));
+    await expect(scope.getByTestId("new-tab-create")).toBeVisible();
+    const before = await places();
+    answer();
+    await expect(scope.getByTestId("new-tab-resume").locator('[data-kind="file"]')).toBeVisible();
+    await expect(scope.getByTestId("new-tab-scripts")).toBeVisible();
+    const after = await places();
+    for (const [id, top] of Object.entries(before)) expect(after[id], id).toBe(top);
+  });
+
   test("NEWTAB-ARC-05: a question becomes a chat where the tab was, with its picture", async ({ page, browserProcessPageV2 }) => {
     test.info().annotations.push({ type: "spec", description: "NEWTAB-ARC-05" });
     const chat = await recordChat(page);

@@ -19,7 +19,7 @@
  * envelope, then say the reason in the user's own language. Server text is
  * never rendered: it is English, internal, and sometimes an exception message.
  */
-import { noteTerminalAgent } from './terminalAgents';
+import { LAST_AGENT_KEY } from './terminalAgents';
 import { STANDALONE_NO_PTY_CODE } from '../../../shared/terminal-messages';
 import type { TerminalSessionType } from '../../../shared/terminal-session-types';
 import { fetchWhileRosterWarms } from './terminalRosterRetry';
@@ -123,7 +123,7 @@ export async function createTerminalSession(
   }
   try {
     const created = await res.json() as CreatedTerminalSession;
-    noteTerminalAgent(created.type);
+    if (created.type !== 'shell') try { localStorage.setItem(LAST_AGENT_KEY, created.type ?? ''); } catch { /* storage denied: the menu keeps its own order */ }
     return created;
   } catch {
     toast.error(tr(FAILED_KEY.create), 6000);

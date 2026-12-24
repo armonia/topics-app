@@ -16,6 +16,7 @@ import { boardNotificationDeps } from '../lib/notify/boardActionDeps';
 import { isTauri } from '../lib/shell';
 import { tauriInvoke } from '../lib/shell/tauri';
 import { importCommandPalette } from './commandPaletteChunk';
+import { loadNewTabPage } from '../lib/newTabChunk';
 
 /**
  * The mount-time side effects of the app root that read no state: dev probes,
@@ -89,7 +90,11 @@ export function useAppBootstrap(): ComponentType | null {
   // scheduled so it never competes with the initial paint; guarded for Safari
   // (no requestIdleCallback) with a setTimeout fallback.
   useEffect(() => {
-    const warm = () => { void importCommandPalette().catch(reportLoadFailure); };
+    const warm = () => {
+      void importCommandPalette().catch(reportLoadFailure);
+      // Its first letter must find the field already there (NEWTAB-ARC-01).
+      void loadNewTabPage().catch(reportLoadFailure);
+    };
     const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
     if (ric) { const id = ric(warm, { timeout: 3000 }); return () => (window as unknown as { cancelIdleCallback?: (h: number) => void }).cancelIdleCallback?.(id); }
     const t = window.setTimeout(warm, 1500);
