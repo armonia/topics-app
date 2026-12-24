@@ -1,9 +1,9 @@
 import '../../lib/i18n-board-words';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertTriangle, ChevronDown, ChevronRight, Target, UploadCloud } from 'lucide-react';
+import { AlertTriangle, ChevronDown, ChevronRight, GitPullRequest, Target, UploadCloud } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { Menu } from '../Shared/Menu';
-import { boardApi, type BoardTask, type PublishProject, type DiffBundle } from '../../lib/board';
+import { boardApi, type PullToMerge, type BoardTask, type PublishProject, type DiffBundle } from '../../lib/board';
 import { useGlobalDispatchCap } from '../../state/globalDispatchCap';
 import { loadAdvice } from './dispatchLoad';
 import { MachineBusyLine } from '../Shared/MachineBusyLine';
@@ -52,6 +52,7 @@ const PUBLISH_ERROR_KEY: Record<string, string> = {
 export function DeliveryControl({ unlanded, onOpen }: { unlanded: BoardTask[]; onOpen: (id: string) => void }) {
   const tr = useT();
   const [projects, setProjects] = useState<PublishProject[] | null>(null);
+  const [pulls, setPulls] = useState<PullToMerge[]>([]);
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -61,6 +62,7 @@ export function DeliveryControl({ unlanded, onOpen }: { unlanded: BoardTask[]; o
   const confirm = useConfirm();
   const refresh = useCallback(() => {
     boardApi.publishStatus().then(setProjects).catch(() => setProjects([]));
+    boardApi.toMerge().then((l) => setPulls(Array.isArray(l) ? l : [])).catch(() => setPulls([]));
   }, []);
   const readDiff = (projectId: string) => {
     boardApi.publishDiff(projectId)
@@ -120,6 +122,7 @@ export function DeliveryControl({ unlanded, onOpen }: { unlanded: BoardTask[]; o
       : 'bg-black/5 dark:bg-white/10 text-app-text-secondary hover:bg-black/10 dark:hover:bg-white/15';
   const title = [
     unlanded.length > 0 ? tr('board.delivery.unlandedTitle', { n: unlanded.length }) : null,
+    pulls.length > 0 ? tr('board.delivery.toMergeTitle', { n: pulls.length }) : null,
     total > 0 ? tr('board.delivery.toPublishTitle', { n: total }) : tr('board.delivery.nothingTitle'),
   ].filter(Boolean).join(' · ');
   return (
@@ -138,13 +141,18 @@ export function DeliveryControl({ unlanded, onOpen }: { unlanded: BoardTask[]; o
             <AlertTriangle className="h-3 w-3 shrink-0" />{unlanded.length}
           </span>
         )}
+        {pulls.length > 0 && (
+          <span data-testid="delivery-tomerge-count" className="flex items-center gap-0.5 rounded bg-sky-500/20 px-1 font-medium tabular-nums text-sky-800 dark:text-sky-300">
+            <GitPullRequest className="h-3 w-3 shrink-0" />{pulls.length}
+          </span>
+        )}
         {total > 0 && (
           <span data-testid="delivery-publish-count" className="flex items-center gap-0.5 rounded bg-amber-500/25 px-1 font-medium tabular-nums text-amber-200">
             <UploadCloud className="h-3 w-3 shrink-0" />{total}
           </span>
         )}
       </button>
-      <Menu open={open} anchorRef={btnRef} onClose={() => setOpen(false)} align="right" minWidth={384} className="max-h-[70vh] w-96 overflow-y-auto" unmanagedFocus>
+      <Menu open={open} anchorRef={btnRef} onClose={() => setOpen(false)} align="right" width="panel" className="max-h-[70vh] overflow-y-auto" unmanagedFocus>
           {/* RUNG 1 - the work that has not even reached main. It sits on top
               because it is the only one of the two that signals a FAULT: a
               closed task whose work shows up nowhere. */}
@@ -167,6 +175,20 @@ export function DeliveryControl({ unlanded, onOpen }: { unlanded: BoardTask[]; o
               <p className="px-3 pb-1 pt-1 text-mini leading-snug text-app-text-muted">
                 {tr('board.unlanded.blurb')}
               </p>
+            </div>
+          )}
+          {/* Ready pull requests opened outside the board: no card shows them. */}
+          {pulls.length > 0 && (
+            <div className="border-b border-app-border pb-1">
+              <div className="px-3 pb-1 pt-2 text-mini font-semibold uppercase tracking-wide text-app-text-muted">{tr('board.toMerge.title')}</div>
+              {pulls.map((p) => (
+                <a key={`${p.projectId}:${p.number}`} data-testid="tomerge-item" href={p.url} target="_blank" rel="noreferrer" className={`${POPOVER_ITEM} !items-start`}>
+                  <span className="min-w-0 flex-1 text-left">
+                    <span className="block truncate">#{p.number} {p.title}</span>
+                    <span className="block text-mini text-app-text-muted">{p.owner} · {tr(`board.toMerge.next.${p.next}`)}</span>
+                  </span>
+                </a>
+              ))}
             </div>
           )}
           {/* RUNG 2 - on main, but not yet out. */}
@@ -288,7 +310,7 @@ export function WorktreeControl({ count, branches, gcRunning, gcResult, onGc }: 
           ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300 hover:bg-amber-500/25'
           : 'bg-black/5 dark:bg-white/10 text-app-text-secondary hover:bg-black/10 dark:hover:bg-white/20'}`}
       >{tr('board.worktree.count', { n: count })}{orphan > 0 && <span className="tabular-nums">{tr('board.worktree.orphanBranches', { n: orphan })}</span>}</button>
-      <Menu open={open} anchorRef={btnRef} onClose={() => setOpen(false)} minWidth={320}>
+      <Menu open={open} anchorRef={btnRef} onClose={() => setOpen(false)} width="list">
         <div className="space-y-1.5 px-3 py-2.5 text-mini leading-snug text-app-text-secondary">
           <p className="text-compact font-medium text-app-text-heading">{tr('board.worktree.countOpen', { n: count })}</p>
           <p>{tr('board.worktree.whatStart')}<span className="font-mono">git worktree</span>{tr('board.worktree.whatEnd')}</p>
@@ -378,7 +400,7 @@ export function LoadAdviceChip() {
         <AlertTriangle className="h-3 w-3 shrink-0" />
         {tr('board.load.stopN', { n: over })}
       </button>
-      <Menu open={open} anchorRef={btnRef} onClose={() => setOpen(false)} minWidth={288}>
+      <Menu open={open} anchorRef={btnRef} onClose={() => setOpen(false)} width="list">
         <div className="space-y-1.5 px-3 py-2.5 text-mini leading-snug text-app-text-secondary">
           <p className="text-compact font-medium text-app-text-heading">
             {tr('board.load.headline', { running: cap.running ?? 0, recommended: cap.recommended })}
@@ -431,7 +453,7 @@ export function MissionsMenu({ onStart }: { onStart: (m: Mission) => void }) {
         title={tr('board.toolbar.missionsTitle')}
         className={`flex ${TOOLBAR_CONTROL_H} items-center gap-1 rounded px-2 text-mini ${open ? 'bg-black/10 dark:bg-white/15 text-app-text' : 'text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/10'}`}
       ><Target className="h-3 w-3 shrink-0" /><span className="hidden sm:inline">{tr('board.toolbar.missions')}</span></button>
-      <Menu open={open} anchorRef={btnRef} onClose={() => setOpen(false)} minWidth={330}>
+      <Menu open={open} anchorRef={btnRef} onClose={() => setOpen(false)} width="list">
         <div className="px-3 pb-1 pt-2 text-mini font-semibold uppercase tracking-wide text-app-text-muted">
           {tr('board.mission.toProject')}
         </div>

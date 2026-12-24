@@ -20,7 +20,7 @@
  * occlusion watcher (`lib/shell/browserOcclusion`) matches to park a WKWebView
  * under the panel; the levels carry `role="menu"`, which it matches too.
  */
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowLeft, ArrowRight, RotateCw, ExternalLink, Copy, Check, Clock, Compass } from 'lucide-react';
 import { BrowserFavicon } from '../Browser/BrowserFavicon';
@@ -59,6 +59,8 @@ import { restartTerminalSession } from '../../lib/terminalReload';
 import { menuRowClass } from '../Sidebar/menuRow';
 import { TopicColorDot } from './TopicColorDot';
 import { SubmenuItem, SubmenuOwnerProvider } from './SubmenuItem';
+import { LevelFrame } from './LevelFrame';
+import { LevelInsideContext } from './levelFrameContext';
 import { Suggestion, SuggestionSectionLabel as SectionLabel } from './Suggestion';
 import { buildTabSheetEntries, DEVICE_LABEL_KEY, type SheetEntry, type TabSheetModel } from './tabSheetEntries';
 import { ControlRow, type ControlRenderers } from './tabSheetControls';
@@ -68,14 +70,15 @@ import { requestEqualize, requestSplit } from '../../lib/splitCommands';
 import { Spinner } from './Spinner';
 import { currentWindowLabel } from '../../lib/shell/tauri';
 import { reattachTopicToMain } from '../../lib/popOutTopic';
+import { isTauriMac } from '../../lib/shell/index';
+import { isWindowSpace, reattachPane } from '../../lib/windowTabs';
+import { spaceWindowId } from '../../lib/windowRole';
 
 /** Past this an address stops being read and starts being scanned. */
 const MAX_WIDTH = 460;
 const MIN_WIDTH = 288;
 /** Each suggestion list contributes at most this many rows. */
 const SUGGESTIONS = 5;
-/** A level is at least this wide, so its longest row (detach the group into a new window) fits. */
-const LEVEL_MIN_WIDTH = 248;
 
 interface TabSheetBodyProps {
   door: TabSheetDoor;
@@ -379,22 +382,29 @@ export function TabSheetBody({
         )}
         {/* The scroll lives inside, so the seam above is not clipped by it. */}
         <div className="min-h-0 overflow-y-auto overscroll-contain">
-          {/* The WHOLE panel hosts the levels, not only the list: a press on
-              the header (Reload, Copy, the address) with a level open is a
-              choice made in the sheet, and must not be eaten by the level. */}
-          <SubmenuOwnerProvider owner={owner} panelRef={panelRef}>
+          {/* The header is inside the frame too: a press on it (Reload, Copy, the
+              address) with a level open is a choice made in the sheet, and
+              must not be eaten by the level. */}
+          <SubmenuOwnerProvider owner={owner}>
+          <LevelFrame width="menu">
             {header}
             {suggestions}
             <div className={POPOVER_DIVIDER} />
             <div ref={listRef} role="menu" aria-label={t('tabSheet.commands')} onKeyDown={onKeyDown} data-testid="tab-sheet-commands">
               <EntryList entries={entries} controls={controls} depth={0} />
             </div>
+          </LevelFrame>
           </SubmenuOwnerProvider>
         </div>
       </div>
     </>,
     document.body,
   );
+}
+
+/** A level's name, unless the «‹ Title» row above it already says it. */
+function LevelTitle({ children }: { children: string }) {
+  return useContext(LevelInsideContext) ? null : <SectionLabel>{children}</SectionLabel>;
 }
 
 /** A list of entries: a level of the sheet, or its first one. */
@@ -427,14 +437,13 @@ function EntryList({ entries, controls, depth }: { entries: SheetEntry[]; contro
               label={entry.label}
               icon={entry.icon}
               testId={`tab-sheet-level-${entry.id}`}
-              minWidth={LEVEL_MIN_WIDTH}
               // The downloads cue lands on its list: the Tools level is open.
               defaultOpen={entry.id === 'tools' && controls.door === 'downloads'}
               tail={entry.tail ? (
                 <span className={`shrink-0 text-mini tabular-nums ${entry.tailDanger ? DANGER_TEXT : 'text-app-text-faint'}`}>{entry.tail}</span>
               ) : undefined}
             >
-              <SectionLabel>{entry.label}</SectionLabel>
+              <LevelTitle>{entry.label}</LevelTitle>
               <EntryList entries={entry.children} controls={controls} depth={depth + 1} />
             </SubmenuItem>
           );
@@ -594,8 +603,10 @@ function useTabSheetModel({ target, chrome, working, splitLayoutAvailable, space
         moveToGroup,
         detach: a.onDetach ? () => a.onDetach?.(id) : undefined,
         reattach: a.onReattach ? () => a.onReattach?.(id) : undefined,
-        popOut: pane.type === 'chat' && a.onPopOut ? () => a.onPopOut?.(id) : undefined,
-        popIn: pane.type === 'chat' && (currentWindowLabel() ?? '').startsWith('detach-')
+        popOut: (pane.type === 'chat' || (isTauriMac && !isDetachedWindow())) && !isDraftPaneId(id) && a.onPopOut ? () => a.onPopOut?.(id) : undefined,
+        popIn: isWindowSpace(spaceWindowId()) && usePaneStore.getState().panes[id]
+          ? () => reattachPane(id)
+          : pane.type === 'chat' && (currentWindowLabel() ?? '').startsWith('detach-')
           ? () => { void reattachTopicToMain(id).then((ok) => { if (ok) (a.onCloseImmediate ?? a.onClose)?.(id); }); }
           : undefined,
         popOutGroup: a.onPopOutGroup && a.panes.length > 1 ? a.onPopOutGroup : undefined,
