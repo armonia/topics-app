@@ -35,7 +35,7 @@ export function AccountQuotasPane() {
   const tr = useT();
   const locale = useLocale();
   const {
-    present, clock, hub, reads, failing, reread, failure, proxy, settings, metered, trails, health, board, archived, expiring, money,
+    present, clock, hub, reads, failing, reread, failure, proxy, settings, metered, trails, health, board, archived, expiring, quotaOf,
     orphans, hold, decision, run,
   } = useAccountQuotas();
 
@@ -84,7 +84,7 @@ export function AccountQuotasPane() {
         {failing && !proxy && <p data-testid="accounts-proxy-down" className="mb-2 text-compact text-app-text-secondary">{tr('accounts.proxyDown')}</p>}
         <div className="grid grid-cols-2 gap-2 @max-2xl:grid-cols-1" data-testid="accounts-grid">
           {proxy?.accounts.map((a) => (
-            <ClaudeCard key={a.name} account={a} trail={trails.get(a.name) ?? null} readAt={reads?.at ?? 0} board={boardAccountFor(board, 'claude', a.label, a.name)} money={money} run={run} clock={clock} />
+            <ClaudeCard key={a.name} account={a} trail={trails.get(a.name) ?? null} readAt={reads?.at ?? 0} board={boardAccountFor(board, 'claude', a.label, a.name)} quotaOf={quotaOf} run={run} clock={clock} />
           ))}
           {metered.map((m) => <MeteredCard key={`${m.provider}:${m.account}`} provider={m} board={boardAccountFor(board, m.provider, m.account)} run={run} clock={clock} />)}
           {orphans.map((b) => <LoginCard key={`${b.provider}:${b.account}`} board={b} />)}

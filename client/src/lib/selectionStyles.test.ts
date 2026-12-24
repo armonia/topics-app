@@ -81,6 +81,9 @@ describe('la riga di chrome e il comando in coda', () => {
     expect(risolvi(CHROME_ROW_ACTION_RESERVE_LEFT, 'pl')).toEqual(
       risolvi(CHROME_ROW_ACTION_RESERVE, 'pr'),
     );
+    // Under a finger the box is 44, and the room follows it.
+    expect(ROW_ACTION_BOX.split(' ')).toContain('coarse:max-md:w-11');
+    expect(CHROME_ROW_ACTION_RESERVE_LEFT.split(' ')).toContain(`coarse:max-md:pl-[${ROW_INSET + 44 + ROW_INSET}px]`);
   });
 });
 

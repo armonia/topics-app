@@ -277,8 +277,6 @@ const SETTINGS_PAGE_IT: Dict = {
   'settingsPage.hint.readable': 'Un modello economico impagina i risultati tecnici, una volta per forma',
   'settingsPage.hint.mediaCleanup': 'Nel Cestino prove vecchie, video di test e doppioni',
   'settingsPage.share.left': '{pct}% ancora libero',
-  'settingsPage.share.tokens': '{tokens} token interni · {period}',
-  'settingsPage.share.band': '{when}: interno, {tokens} token passati dal proxy ({n} richieste)',
   'settingsPage.share.expiring': '{name}: {pct}% non usato, scade il {date} (tra {n} g)',
 };
 

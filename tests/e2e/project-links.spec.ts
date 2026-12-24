@@ -19,6 +19,7 @@ import { resetPaneStore } from "./helpers/api-fixtures";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
 import { E2E_BASE, E2E_HOME } from "./helpers/test-server";
 import { VIDEO_ON } from "./video-evidence";
+import { openAutomations } from "./helpers/agents-door";
 
 hermetic(test);
 test.use({ video: VIDEO_ON });
@@ -47,7 +48,7 @@ async function cleanJobs(page: Page) {
 
 async function openPanel(page: Page) {
   await goToApp(page);
-  await page.getByTestId("sidebar-automations").click();
+  await openAutomations(page);
   const panel = page.getByTestId("automations-pane").getByTestId("project-links");
   await expect(panel).toBeVisible({ timeout: 20_000 });
   return panel;
@@ -128,7 +129,7 @@ test("the proposals are confirmed by the person, one unticked, and undo takes th
   await expect(panel.getByTestId("pl-summary")).toHaveText("1 automazione da mettere nel suo progetto");
   expect(await placed(page)).toEqual(["Atlante: copia notturna"]);
   expect(await channelsOf(page, "Atlante")).toEqual(["700"]);
-  await expect(page.getByTestId("sj-row").filter({ hasText: "copia notturna" }).getByTestId("sj-row-project")).toHaveText("Atlante");
+  await expect(page.locator('[data-testid="automations-group"][data-group="name:Atlante"]')).toContainText("copia notturna");
   await page.screenshot({ path: `${SHOTS}/project-links-done-1440.png` });
 
   await page.getByRole("button", { name: "Annulla", exact: true }).click();
@@ -154,7 +155,11 @@ test("a refused proposal is not made again, and the rest is placed by hand", asy
   await page.getByRole("option", { name: "Bussola", exact: true }).click();
   await expect(panel.getByTestId("pl-confirm")).toHaveText("Metti 3 nei progetti");
   await panel.getByTestId("pl-confirm").click();
-  await expect(panel.getByTestId("pl-summary")).toHaveText("1 automazione e 1 canale senza progetto");
+  // Nothing is proposed any more: what is left is chosen from the heading of its own group.
+  const none = page.getByTestId("automations-pane").locator('[data-testid="automations-group"][data-group="none"]');
+  await expect(none.getByTestId("pl-open")).toHaveText("Scegli");
+  await none.getByTestId("pl-open").click();
+  await expect(none.getByTestId("project-links").getByTestId("pl-row")).toHaveCount(2);
   expect(await placed(page)).toEqual(["Atlante: copia notturna", "Meteo del mattino"]);
 });
 

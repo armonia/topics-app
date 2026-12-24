@@ -1,3 +1,4 @@
+import { aboveChatNotice } from '../../lib/selectionStyles';
 import { ArrowDown } from 'lucide-react';
 
 interface ScrollToBottomProps {
@@ -37,7 +38,7 @@ export function ScrollToBottom({ show, newCount, onClick, bottomOffset = 0 }: Sc
       className={`absolute left-1/2 -translate-x-1/2 z-10 h-8 bg-app-user-bubble hover:bg-app-hover text-app-text border border-app-border-light rounded-full shadow-lg flex items-center justify-center text-compact font-medium transition-colors duration-instant ${
         newCount > 0 ? 'px-3 gap-1.5' : 'w-8'
       }`}
-      style={{ bottom: bottomOffset + 12 }}
+      style={{ bottom: aboveChatNotice(bottomOffset + 12) }}
       title="Scroll to bottom"
       aria-label="Scroll to bottom"
     >

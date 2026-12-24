@@ -17,6 +17,7 @@
  * Also owns the `open-all-boards` custom event listener.
  */
 
+import { stepPrompt } from '../state/promptStep';
 import { useEffect, useRef, type Dispatch, type SetStateAction } from 'react';
 import type { UtilityPanelType } from '../state/pane/adapters/utilityPanelId';
 import { isDesktop, isTauri } from '../lib/shell';
@@ -472,6 +473,20 @@ export function useKeyboardShortcuts(args: UseKeyboardShortcutsArgs): void {
         }
       }
 
+      // ⌥↑ / ⌥↓: the person's previous and next message in the chat in front of
+      // them (CHAT-MYPROMPTS-02). In a field the arrow is the caret's, except in
+      // the empty composer, where there is no text to move through.
+      if (e.altKey && !isMod && !e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+        const el = e.target instanceof HTMLElement ? e.target : null;
+        const field = el?.closest('input, textarea, select, [contenteditable="true"], [data-popover]');
+        const emptyComposer = field instanceof HTMLTextAreaElement && field.value === '' && !!field.closest('[data-testid="chat-input-area"]');
+        if ((!field || emptyComposer) && !hasOpenModalSurface() && stepPrompt(findPaneOf(e), e.key === 'ArrowUp' ? -1 : 1)) {
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
+      }
+
       // ⌘J — THE NEXT CHAT WAITING FOR YOU (CHAT-WAIT-03). The chord announces
       // the intent and the sidebar answers: it owns the order, the focused row
       // and the row's click, so ⌘J does exactly what clicking that row does.
@@ -669,7 +684,8 @@ export function useKeyboardShortcuts(args: UseKeyboardShortcutsArgs): void {
         if (m.showFileSearch !== false) { setShowFileSearch(false); e.preventDefault(); return; }
         if (m.showShortcuts) { setShowShortcuts(false); e.preventDefault(); return; }
         if (m.showSearch) { setShowSearch(false); e.preventDefault(); return; }
-        if (m.showNewTopic) { setShowNewTopic(false); e.preventDefault(); return; }
+        // Once on screen it closes by itself: it asks first when something is written.
+        if (m.showNewTopic && !hasOpenModalSurface()) { setShowNewTopic(false); e.preventDefault(); return; }
 
         // I quattro flag sopra sono i modali che QUESTO hook sa chiudere. Ma
         // l'app ne ha molti altri (Impostazioni, roster agenti, editor di

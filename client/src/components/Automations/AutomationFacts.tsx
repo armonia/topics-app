@@ -14,7 +14,7 @@ import { useLocale, useT } from '../../hooks/useT';
 import { DANGER_TEXT } from '../../lib/popoverStyles';
 import { noIds } from '../../lib/automationGraph';
 import { usageTotal } from '../../lib/automationsHead';
-import { systemOf, type AutomationRow } from '../../lib/automations';
+import { ifBrokenToYou, systemOf, type AutomationRow } from '../../lib/automations';
 import { durationWords, providerName, tokenWords, type Clock } from './automationsUi';
 
 const DT = 'text-app-text-muted';
@@ -69,7 +69,7 @@ export function Facts({ row, now, clock }: { row: AutomationRow; now: number; cl
       {usage && fact(tr('auto.facts.cost'), usage, 'automation-fact-usage')}
       {row.delivered && fact(tr('auto.facts.delivered'), tr(row.delivered === 'delivered' ? 'auto.facts.deliveredOk' : 'auto.facts.deliveredFailed'), 'automation-fact-delivered', row.delivered === 'failed' ? DANGER_TEXT : '')}
       {proof && fact(tr('auto.facts.proof'), proof.words, 'automation-fact-proof', proof.ok === false ? DANGER_TEXT : '')}
-      {row.votable && row.area && fact(tr('auto.facts.ifBroken'), row.ifBroken ? noIds(row.ifBroken) : tr('auto.facts.notWritten'), 'automation-fact-ifbroken', row.ifBroken ? '' : 'text-app-text-faint')}
+      {row.votable && row.area && fact(tr('auto.facts.ifBroken'), row.ifBroken ? ifBrokenToYou(noIds(row.ifBroken)) : tr('auto.facts.notWritten'), 'automation-fact-ifbroken', row.ifBroken ? '' : 'text-app-text-faint')}
       {row.who && fact(tr('auto.facts.who'), noIds(row.who), 'automation-fact-who')}
       {row.means && fact(tr('auto.facts.means'), noIds(row.means), 'automation-fact-means')}
       {row.area && fact(tr('auto.facts.area'), tr(`auto.area.${row.area}`))}

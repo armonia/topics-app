@@ -69,6 +69,9 @@ export interface AgentTurn {
   state: "working" | "failed" | "done";
   created: number;
   error: string | null;
+  /** The start of the message received, and who wrote it. */
+  text: string | null;
+  sender: string | null;
 }
 
 /** The newest turns of the last `days`, newest first: the list behind the Agents activity filters. */
@@ -84,9 +87,10 @@ export function readAgentTurns(path: string, days = 7, now = Date.now(), limit =
     const chat = field(columns, "chat");
     const rows = db.query(
       `SELECT coalesce(json_extract(meta, '$.agent'), 'main') AS agent, coalesce(${channel}, '-') AS channel, ${chat} AS chat,
-              json_extract(meta, '$.chat_title') AS title, ${status} AS status, json_extract(meta, '$.error') AS error, ${created} AS created
+              json_extract(meta, '$.chat_title') AS title, ${status} AS status, json_extract(meta, '$.error') AS error, ${created} AS created,
+              ${columns.has("text") ? "substr(text, 1, 160)" : "NULL"} AS text, json_extract(meta, '$.sender_name') AS sender
        FROM turns WHERE ${created} >= ? ORDER BY ${created} DESC LIMIT ?`,
-    ).all(now - days * DAY_MS, limit) as { agent: string; channel: string; chat: string | number | null; title: string | null; status: string | null; error: string | null; created: number }[];
+    ).all(now - days * DAY_MS, limit) as { agent: string; channel: string; chat: string | number | null; title: string | null; status: string | null; error: string | null; created: number; text: string | null; sender: string | null }[];
     return rows.map((r) => ({
       agent: r.agent,
       channel: r.channel,
@@ -95,6 +99,8 @@ export function readAgentTurns(path: string, days = 7, now = Date.now(), limit =
       state: r.status === "pending" ? "working" : r.status === "failed" ? "failed" : "done",
       created: Number(r.created),
       error: r.error ? String(r.error).slice(0, 300) : null,
+      text: r.text ? String(r.text) : null,
+      sender: r.sender ? String(r.sender) : null,
     }));
   } catch {
     return [];

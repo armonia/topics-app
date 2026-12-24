@@ -5,8 +5,8 @@
  *   POST  { link?, refuse?, undo?, reconsider? }: the person's answers; what is gone or already placed comes back in `skipped`
  *
  * The answers are meant for the person: a request with an agent's credential, or without the interface's mark, gets
- * 403. That is not a proof (an agent can also place a job with `PATCH /api/scheduled-jobs/:id`, a channel with
- * `PATCH /api/projects/:id`): accepted, a placement can be undone. Guests never get here (`isGuestAllowedPath` is an allowlist), and a
+ * 403. That is not a proof (an agent can also place a job with `PATCH /api/scheduled-jobs/:id`): accepted, a
+ * placement can be undone. Guests never get here (`isGuestAllowedPath` is an allowlist), and a
  * project the asker cannot see is neither offered nor accepted.
  */
 import type { AppContext, RouteHandler, Project } from "../types";

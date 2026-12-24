@@ -51,11 +51,13 @@ export function LevelChoices({ choices }: { choices: readonly LevelChoice[] | nu
 }
 
 /** The button of a level: it leads somewhere, or opens the level's menu under itself. */
-function LevelButton({ menuName, onOpen, menu, hint, testId, className, children }: {
+function LevelButton({ menuName, onOpen, menu, hint, named = false, testId, className, children }: {
   menuName: string;
   onOpen?: () => void;
   menu?: LevelMenu;
   hint?: string;
+  /** The hint is the button's name too; without it the button is named by its text. */
+  named?: boolean;
   testId: string;
   className: string;
   children: ReactNode;
@@ -70,7 +72,7 @@ function LevelButton({ menuName, onOpen, menu, hint, testId, className, children
         ref={anchorRef}
         type="button"
         data-testid={testId}
-        aria-label={hint}
+        aria-label={named ? hint : undefined}
         title={hint}
         aria-haspopup={opensMenu ? 'menu' : undefined}
         aria-expanded={opensMenu ? open : undefined}
@@ -101,7 +103,8 @@ export function BreadcrumbSegment({ label, icon, onOpen, menu, className = '' }:
   const tr = useT();
   const beside = tr('breadcrumb.beside', { name: label });
   return (
-    <LevelButton testId="breadcrumb-segment" menuName={beside} hint={icon ? beside : undefined} onOpen={onOpen} menu={menu} className={className}>
+    // A name cut for room is read whole under the pointer.
+    <LevelButton testId="breadcrumb-segment" menuName={beside} hint={icon ? beside : label} named={!!icon} onOpen={onOpen} menu={menu} className={className}>
       {icon ?? <span className="min-w-0 truncate">{label}</span>}
     </LevelButton>
   );
@@ -122,6 +125,7 @@ export function BreadcrumbSeparator({ size = 10, next = '', menu }: {
       testId="breadcrumb-door"
       menuName={name}
       hint={name}
+      named
       menu={menu}
       className="flex h-6 w-4 flex-shrink-0 items-center justify-center rounded-sm text-app-text-faint transition-colors hover:bg-app-hover hover:text-app-text aria-expanded:bg-app-hover aria-expanded:text-app-text coarse:h-11 coarse:w-7"
     >

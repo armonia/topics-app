@@ -40,7 +40,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useActiveTabInView } from '../../hooks/useActiveTabInView';
 import { createPortal } from 'react-dom';
-import { POPOVER_SURFACE, Z_CONTEXT_MENU, Z_POPOVER_SCRIM } from '@/lib/popoverStyles';
+import { menuWidthCss, menuWidthPx, POPOVER_SURFACE, Z_CONTEXT_MENU, Z_POPOVER_SCRIM } from '@/lib/popoverStyles';
 import { useExitGhost } from '@/lib/exitGhost';
 import { Plus, X, Maximize2, Minimize2, ExternalLink } from 'lucide-react';
 import { useT } from '../../hooks/useT';
@@ -481,7 +481,7 @@ export function TopicBrowserWindow({ topicId, areaRef, projectPath }: TopicBrows
     if (!addOpen) { setMenuAnchor(null); return; }
     const anchor = addButtonRef.current?.getBoundingClientRect();
     if (!anchor) return;
-    const width = 240;
+    const width = menuWidthPx('menu');
     const left = Math.max(8, Math.min(window.innerWidth - width - 8, anchor.left));
     // A window parked at the bottom of the screen has no room BELOW its bar:
     // the menu then hangs upwards, which is the only place it fits.
@@ -690,8 +690,9 @@ export function TopicBrowserWindow({ topicId, areaRef, projectPath }: TopicBrows
             role="menu"
             // `POPOVER_SURFACE`: the one menu of the app that drew its own
             // card (another radius, an opaque fill) and so had no entrance.
-            className={`fixed min-w-55 overflow-auto ${POPOVER_SURFACE}`}
+            className={`fixed overflow-auto ${POPOVER_SURFACE}`}
             style={{
+              width: menuWidthCss('menu'),
               left: menuAnchor.left,
               top: menuAnchor.top,
               maxHeight: menuAnchor.maxHeight,

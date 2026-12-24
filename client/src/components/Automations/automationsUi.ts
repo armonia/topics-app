@@ -9,16 +9,11 @@ import type { AutomationRow, AutomationSystem, ScheduleParts } from '../../lib/a
 
 export type Tr = (key: string, vars?: Record<string, string | number>) => string;
 
-export const SECTION = 'mb-1.5 mt-[18px] flex items-center gap-2 text-mini font-semibold uppercase tracking-[0.04em] text-app-text-tertiary';
-export const SECTION_COUNT = 'font-medium normal-case tracking-normal text-app-text-muted tabular-nums';
-export const SECTION_REST = 'ml-auto truncate font-normal normal-case tracking-normal text-app-text-muted @max-2xl:hidden';
 // Clipped, not hidden: `hidden` makes a scroll box of its own, and a sticky foot inside it never sticks.
 export const BOX = 'overflow-clip rounded border border-app-border bg-surface';
 export const BUTTON = 'inline-flex h-[26px] flex-none items-center justify-center gap-1.5 whitespace-nowrap rounded-sm border border-app-border bg-elevated px-2.5 text-mini text-app-text-body hover:bg-app-hover disabled:pointer-events-none disabled:opacity-50 @max-2xl:h-9 @max-2xl:text-compact';
 export const BUTTON_PRIMARY = 'inline-flex h-[26px] flex-none items-center justify-center gap-1.5 whitespace-nowrap rounded-sm border border-transparent bg-primary px-2.5 text-mini text-white hover:bg-primary-hover disabled:pointer-events-none disabled:opacity-50 @max-2xl:h-9 @max-2xl:text-compact';
 export const BUTTON_ON = 'border-transparent bg-primary/10 text-primary';
-export const ICON_BUTTON = 'inline-flex h-6 w-6 flex-none items-center justify-center rounded-xs text-app-text-muted hover:bg-app-hover hover:text-app-text disabled:pointer-events-none disabled:opacity-40';
-
 /** The glyph of each system, the same on the chips, the sections and the detail. */
 export const SYSTEM_ICON: Record<AutomationSystem, typeof Bot> = { jarvis: Bot, mac: Cpu, github: GitBranch, pc: Monitor, workflow: ListChecks };
 
@@ -78,13 +73,6 @@ export function lastRunWords(row: AutomationRow, clock: Clock, tr: Tr): string {
 export function nextRunWords(row: AutomationRow, now: number, clock: Clock): string {
   if (row.next !== null && row.next > now) return `${row.nextApprox ? '~' : ''}${clock.dayTime(row.next)}`;
   return row.when ?? '';
-}
-
-/** The brands that answer in the row's model steps, once each. */
-export function modelBrands(row: Pick<AutomationRow, 'flow'>): string[] {
-  const out: string[] = [];
-  for (const n of row.flow?.nodes ?? []) for (const w of n.who) if (w.brand && !out.includes(w.brand)) out.push(w.brand);
-  return out;
 }
 
 /** Weighted tokens in short: «850», «12 k», «1,2 M». */

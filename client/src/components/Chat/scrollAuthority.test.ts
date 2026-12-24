@@ -547,3 +547,15 @@ describe('a disclosure toggled by hand (disclosure-toggled)', () => {
     expect(reduceScroll(held, { type: 'disclosure-toggled' }, T0 + 1).state).toBe(held);
   });
 });
+
+describe('a jump to a message (jumped)', () => {
+  it('during a running answer nothing takes the view back to the bottom', () => {
+    const s = run(at(), [{ type: 'jumped' }, { type: 'stream-start' }, { type: 'left-bottom', streaming: true, distanceFromBottom: 4000 }]);
+    expect(shouldPin(s, { jumpPending: false })).toBe(false);
+  });
+
+  it('the true bottom gives the view back to the stream', () => {
+    const s = run(at(), [{ type: 'jumped' }, { type: 'reached-bottom', distanceFromBottom: 0 }]);
+    expect(shouldPin(s, { jumpPending: false })).toBe(true);
+  });
+});

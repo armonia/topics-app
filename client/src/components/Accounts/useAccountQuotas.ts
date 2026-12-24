@@ -12,7 +12,7 @@ import { apiFetch } from '../../lib/shell/net';
 import { HOT_QUOTA_AT } from '../Sidebar/hotQuota';
 import { backgroundHold, commandRequest, hotDecision, meteredProviders, readProxyAccounts, readProxySettings } from '../../lib/accountQuotas';
 import { orphanBoardAccounts, readAccountTrails, readArchivedAccounts, readBoardAccounts, readProxyHealth, type ArchivedAccount } from '../../lib/accountInsights';
-import { formatCurrency } from '../../lib/hubUsage';
+import { useQuotaShare } from '../../state/quotaRate';
 import type { Run } from './accountCardParts';
 import { useClock } from './useAccountClock';
 import { readJson } from '../../lib/readJson';
@@ -107,8 +107,7 @@ export function useAccountQuotas() {
     [archivedAnswer, boardAt, reads?.board],
   );
   const expiring = board.filter((b) => b.api?.expiring);
-  const rate = settings?.usdEur ?? 0.92;
-  const money = useCallback((usd: number) => formatCurrency(usd, rate, locale), [rate, locale]);
+  const quotaOf = useQuotaShare();
   // An account the board names and no card shows: its login died, so it has no quota anywhere else.
   const orphans = orphanBoardAccounts(board, [
     ...(proxy?.accounts ?? []).map((a) => ({ provider: 'claude', names: [a.label, a.name] })),
@@ -145,5 +144,5 @@ export function useAccountQuotas() {
     }
   }, [reread, tr]);
 
-  return { present, clock, hub, reads, failing, reread, failure, proxy, settings, metered, trails, health, board, archived, expiring, money, orphans, hold, decision, run };
+  return { present, clock, hub, reads, failing, reread, failure, proxy, settings, metered, trails, health, board, archived, expiring, quotaOf, orphans, hold, decision, run };
 }

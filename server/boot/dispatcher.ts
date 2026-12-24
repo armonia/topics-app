@@ -3,6 +3,7 @@
  */
 import { commitOutsideMain } from "../services/branch-outside-main";
 import { spawnCapped } from "../services/ci-evidence";
+import { lastPointsPerUsd } from "../usage/project-quota";
 import { isClientFolder } from "../usage/hub-project-budget";
 import { anyLiveClientChat } from "../lib/client-chat";
 import { boardTaskForSession } from "../services/agent-census";
@@ -147,6 +148,7 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     // With a free endpoint configured jcode may run a free model, so it is no automatic fallback.
     engineModelIsFree: () => freeModelsConfigured(),
     isActive: isThisServerPrimary,
+    quotaPointsPerUsd: () => lastPointsPerUsd(ctx.db),
     stopCardProcesses: stopCardCommandProcesses,
     captureDelivery: (taskId) => late.capturaConsegna ? late.capturaConsegna(taskId) : Promise.resolve(false),
     measureDelivery: (taskId) => late.misuraConsegnaNodo ? late.misuraConsegnaNodo(taskId) : Promise.resolve(),
