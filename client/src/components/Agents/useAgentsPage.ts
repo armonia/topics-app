@@ -33,7 +33,8 @@ function useChannelProjects() {
   return { projects, reload };
 }
 
-export function useAgentsPage() {
+/** `onScreen`: a page nobody sees asks nothing. */
+export function useAgentsPage(onScreen = true) {
   const tr = useT();
   const locale = useLocale();
   const now = useSharedNow();
@@ -42,7 +43,7 @@ export function useAgentsPage() {
   const describe = useCallback((j: CronJob) => scheduleWords(scheduleParts(j), clock, tr), [clock, tr]);
   const hubPresent = useHubEverRead();
   const hub = useAutomationsData(hubPresent, describe);
-  const jobs = useScheduledJobs();
+  const jobs = useScheduledJobs(onScreen);
   const registry = useAgentRegistry();
   const groups = useAgentGroups();
   const projects = useBoardProjects();

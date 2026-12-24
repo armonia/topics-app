@@ -9,15 +9,15 @@
  * the search, Esc closes the open row and gives the focus back to it.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarClock, ChevronDown, ChevronUp, CloudOff, Folder, Monitor, Plus, Search, X } from 'lucide-react';
+import { CalendarClock, ChevronDown, ChevronUp, CloudOff, Folder, Monitor, Plus, Search } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { groupItems, matchesItem, needsLook, type AutomationItem, type ItemFilter, type ItemGrouping } from '../../lib/automationList';
 import { AUTOMATION_TARGET_EVENT, peekAutomationTarget, settleAutomationTarget } from '../../state/automationTarget';
-import { DANGER_TEXT } from '../../lib/popoverStyles';
-import { Button, IconButton } from '../../ui/primitives/Button';
+import { Button } from '../../ui/primitives/Button';
 import { TextField } from '../../ui/primitives/Field';
 import { Segmented } from '../Shared/Segmented';
 import { Select } from '../Shared/Select';
+import { ActionNotices } from '../Agents/ActionNotices';
 import type { AgentsPageData } from '../Agents/useAgentsPage';
 import { AutomationDetail } from './AutomationDetail';
 import { AutomationItemRow } from './AutomationItemRow';
@@ -117,14 +117,8 @@ export function AutomationsView({ page }: { page: AgentsPageData }) {
         {newButton}
       </div>
       {hub.hubDown && <HubDownBand data={hub} clock={clock} />}
-      {hub.refusal && (
-        <div role="alert" data-testid="automations-refusal" className={`mt-2.5 flex items-center gap-2 rounded border border-red-500/30 bg-red-500/10 px-2.5 py-1.5 text-compact ${DANGER_TEXT}`}>
-          <span className="min-w-0 flex-1">{tr(`auto.refusal.${hub.refusal.why}`, { what: tr(`auto.what.${hub.refusal.what}`) })}</span>
-          <IconButton icon={X} label={tr('auto.close')} onClick={hub.clearRefusal} />
-        </div>
-      )}
+      <ActionNotices page={page} jobError={!making && openId === null} />
       {jobs.failing && <p role="alert" className="m-0 mt-2.5 text-mini text-app-text-secondary" data-testid="sj-failing">{tr('sj.failing')}</p>}
-      {jobs.error && !making && openId === null && <p role="alert" className="m-0 mt-2.5 text-mini text-red-600 dark:text-red-400" data-testid="sj-error">{jobs.error}</p>}
       {making && <div className="mt-4"><JobForm initial={emptyDraft()} id={null} data={jobs} onDone={() => setMaking(false)} /></div>}
       {(items.length > 0 || query !== '') && (
         <div className="mt-4 flex flex-wrap items-center gap-2">

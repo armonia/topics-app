@@ -28,6 +28,7 @@ import type { ConfigureSection } from './configureSections';
 import { NewAgentForm } from './NewAgentForm';
 import { NowView } from './NowView';
 import { AGENTS_PLACE_EVENT, agentsRouteToHash, readAgentsRoute, writeAgentsRoute, type AgentsRoute } from './agentsNav';
+import { useOnScreen } from '../../hooks/useOnScreen';
 import { useAgentsPage, type AgentsPageData } from './useAgentsPage';
 
 // The strings travel with the chunk, before its first render.
@@ -37,7 +38,8 @@ addCatalogue('en', { ...AGENTS_EN, ...AGENTS_JOBS_EN, ...AUTOMATIONS_EN });
 /** `start` is the place of a tab saved when Automations was a page of its own. */
 export function AgentsPane({ start }: { start?: AgentsRoute }) {
   const tr = useT();
-  const page = useAgentsPage();
+  const root = useRef<HTMLDivElement | null>(null);
+  const page = useAgentsPage(useOnScreen(root));
   const { reg, registry, groups } = page;
   const [route, setRoute] = useState<AgentsRoute>(() => start ?? readAgentsRoute());
   const scroller = useRef<HTMLDivElement | null>(null);
@@ -48,13 +50,14 @@ export function AgentsPane({ start }: { start?: AgentsRoute }) {
     window.addEventListener(AGENTS_PLACE_EVENT, onPlace);
     return () => { window.removeEventListener('hashchange', onPlace); window.removeEventListener(AGENTS_PLACE_EVENT, onPlace); };
   }, [start]);
+  const [note, setNote] = useState<string | null>(null);
   const go = (next: AgentsRoute) => {
+    page.hub.clearRefusal(); page.hub.clearFixRefusal(); page.jobs.clearError(); setNote(null);
     setRoute(next);
     if (!start) writeAgentsRoute(next);
     scroller.current?.scrollTo({ top: 0 });
   };
 
-  const [note, setNote] = useState<string | null>(null);
   const post = async (kind: string, body: object): Promise<boolean> => {
     const r = await apiFetch(`/api/agent-config/${kind}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
     const b = await r.json().catch(() => ({}));
@@ -68,14 +71,14 @@ export function AgentsPane({ start }: { start?: AgentsRoute }) {
   const shown = route.view === 'agent' ? agents.find((a) => a.id === route.agentId) : undefined;
 
   return (
-    <div data-testid="agents-pane" data-place={route.view} className="@container h-full min-h-0 bg-surface">
+    <div ref={root} data-testid="agents-pane" data-place={route.view} className="@container h-full min-h-0 bg-surface">
       <div className="flex h-full min-h-0 @max-3xl:flex-col">
         <PlacesNav page={page} agents={agents} route={route} go={go} />
         <div ref={scroller} className="min-h-0 min-w-0 flex-1 overflow-y-auto">
           {/* A reading width, whatever the window: a name and its commands stay together. */}
           <div className="@container mx-auto max-w-5xl px-8 pb-10 pt-6 @max-3xl:px-4 @max-3xl:pt-4">
             {route.view === 'automations' ? <AutomationsView page={page} />
-              : route.view === 'channels' ? <ChannelsView page={page} post={post} />
+              : route.view === 'channels' ? <ChannelsView page={page} post={post} note={note} />
                 : route.view === 'agent' && shown ? (
                   <AgentDetail
                     key={shown.id} name={shown.name} agent={reg?.agents.find((a) => a.id === shown.id) ?? null} page={page} post={post} note={note}
