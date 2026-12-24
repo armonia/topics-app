@@ -14,6 +14,7 @@ import { createTasksRouter } from "./tasks";
 import { freshDb, makeCtx } from "./tasks-test-support";
 import { createTaskService } from "../services/tasks";
 import { createTaskAutoMerge } from "../services/task-automerge";
+import { deliveryPointer } from "../services/own-commits";
 import { createConflictStep, MAX_CONFLICT_ROUNDS } from "../services/conflict-step";
 import { setCardChoice } from "../services/step-owners";
 import { turnOf } from "../../shared/step-owners";
@@ -79,7 +80,9 @@ function step(db: ReturnType<typeof freshDb>, dir: string, extra: Partial<Parame
     repoOf: async () => dir,
     capture: async (taskId) => {
       const t = svc.get(taskId)!.task;
-      svc.recordDelivery({ taskId, branch: t.deliveryBranch!, commit: git(dir, "rev-parse", t.deliveryBranch!), stat: null });
+      // The real question the delivery capture asks: the merge commit has to be the card's own.
+      const pointer = await deliveryPointer(dir, t.deliveryBranch!, { mainRef: "origin/main" });
+      svc.recordDelivery({ taskId, branch: t.deliveryBranch!, commit: pointer!.commit, stat: null });
       return true;
     },
     regenerate: async (cwd) => {

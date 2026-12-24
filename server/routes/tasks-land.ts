@@ -660,7 +660,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
       if (isHeld(db, t.id)) continue;
       if (!cardTurnIsLive(t) && await rereadPersonsBranch(t).catch(() => false)) continue;
       // A new delivery: the earlier yes and the pull request are settled before anything lands it.
-      if (!cardTurnIsLive(t) && !deliveryWaitsOnPerson(db, t.id, t.deliveryCommit ?? "") && await conflictStep.settle(t.id).catch(() => false)) continue;
+      if (!cardTurnIsLive(t) && !svc.agentBarred(t.id) && !deliveryWaitsOnPerson(db, t.id, t.deliveryCommit ?? "") && await conflictStep.settle(t.id).catch(() => false)) continue;
       // A card the bounce cap handed to a person is left alone: no bounce, no pass, no land, unless a person asked to land it since.
       // Read from the row: the list carries a preview of the description.
       if (t.landIntent !== "human" && isHeldByBounceCap((db.query("SELECT description FROM tasks WHERE id = ?").get(t.id) as { description?: string | null } | null)?.description)) continue;
