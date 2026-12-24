@@ -86,6 +86,8 @@ fn hooks(app: &Arc<App>, hub: &Arc<PaneHub>) -> EngineHooks {
 
 pub fn install(app: &Arc<App>) {
     let hub = PaneHub::new(StateStore::new(app.ctx.data_dir.clone()), webrtc_sidecar(&app.root));
+    // A revoked device loses its browser sockets.
+    hub.watch_devices(app.ctx.db.clone());
     // The one engine of the process; it sweeps the orphans of a dead server.
     let engine = slice::engine(&app.ctx, hooks(app, &hub));
     hub.attach(Arc::new(ChromiumPane::new(engine.clone(), slice::engine_registry())));
