@@ -45,7 +45,7 @@ async fn a_shutdown_writes_every_piece_and_the_reattach_loses_none() {
     let (ack, acked) = oneshot::channel();
     tx.send(TurnMessage::Shutdown(ack)).unwrap();
     let port = FakePort::new(json!({}));
-    drive_turn(stream, &port, TurnScope::default(), plan(), std::future::pending::<DriveEnd>(), rx).await;
+    drive_turn(stream, &port, TurnScope::default(), plan(), std::future::pending::<Option<DriveEnd>>(), rx).await;
     acked.await.unwrap();
     let saved = first.world().saved.clone().unwrap().0;
     assert_eq!(saved, PIECES[..13].concat());
@@ -60,7 +60,7 @@ async fn a_shutdown_writes_every_piece_and_the_reattach_loses_none() {
     }
     tx.send(TurnMessage::Provider(ProviderEvent::Done(json!({})))).unwrap();
     drop(tx);
-    let done = std::future::ready(DriveEnd::Done { run_id: None, not_sent: false });
+    let done = std::future::ready(Some(DriveEnd::Done { run_id: None, not_sent: false }));
     // Deferred work of the end is due only if the clock moves past it.
     let driven = drive_turn(stream, &port, TurnScope::default(), plan(), done, rx);
     let clock = async {
@@ -88,7 +88,7 @@ async fn a_client_that_goes_away_does_not_stop_the_turn() {
     tx.send(text(PIECES[1])).unwrap();
     let (ack, _acked) = oneshot::channel();
     tx.send(TurnMessage::Shutdown(ack)).unwrap();
-    drive_turn(stream, &FakePort::new(json!({})), TurnScope::default(), plan(), std::future::pending::<DriveEnd>(), rx).await;
+    drive_turn(stream, &FakePort::new(json!({})), TurnScope::default(), plan(), std::future::pending::<Option<DriveEnd>>(), rx).await;
     assert_eq!(sse_text(&fake), PIECES[0]);
     assert_eq!(fake.world().saved.clone().unwrap().0, PIECES[..2].concat());
 }
@@ -99,7 +99,7 @@ async fn a_send_that_fails_closes_the_stream_with_the_error_and_done() {
     let stream = ChatStream::start(fake.clone(), input(false), Windows::default());
     let (tx, rx) = mpsc::unbounded_channel::<TurnMessage>();
     drop(tx);
-    let failed = std::future::ready(DriveEnd::Failed("boom".into()));
+    let failed = std::future::ready(Some(DriveEnd::Failed("boom".into())));
     drive_turn(stream, &FakePort::new(json!({})), TurnScope::default(), plan(), failed, rx).await;
     let world = fake.world();
     assert!(world.sse.iter().any(|l| l.contains("\"end\":\"error\"")));

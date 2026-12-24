@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use axum::http::{header, HeaderMap};
+use axum::http::HeaderMap;
 use serde_json::{json, Value};
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::task::JoinHandle;
@@ -114,15 +114,17 @@ pub(super) struct Ports {
     pub device: Option<String>,
     /// A guest of a shared chat: never whoever administers the machine.
     pub guest: bool,
-    /// A request the server built itself: it carries no `Host`.
+    /// A request the server built itself (`ServerBuilt`).
     pub internal: bool,
     pub live: Mutex<Live>,
     /// The body as it stands, for whoever has to write it without the turn.
     pub unsaved: Arc<Mutex<Unsaved>>,
+    /// The session of a reply piped outside a turn (edit, regenerate).
+    gateway_session: Mutex<String>,
 }
 
 impl Ports {
-    pub fn new(app: Arc<App>, headers: HeaderMap, loopback: bool, device: Option<String>, guest: bool) -> Result<Self, String> {
+    pub fn new(app: Arc<App>, headers: HeaderMap, device: Option<String>, guest: bool, internal: bool) -> Result<Self, String> {
         let prompt = app.services.find::<PromptService>().ok_or("not wired: server-prompt::PromptService")?;
         let path = app
             .ctx
@@ -134,8 +136,15 @@ impl Ports {
         let db = Connection::open(path).map_err(|e| e.to_string())?;
         db.busy_timeout(std::time::Duration::from_secs(10)).map_err(|e| e.to_string())?;
         db.pragma_update(None, "foreign_keys", true).map_err(|e| e.to_string())?;
-        let internal = loopback && !headers.contains_key(header::HOST);
-        Ok(Self { app, prompt, db: Mutex::new(db), headers, device, guest, internal, live: Mutex::default(), unsaved: Arc::default() })
+        Ok(Self { app, prompt, db: Mutex::new(db), headers, device, guest, internal, live: Mutex::default(), unsaved: Arc::default(), gateway_session: Mutex::default() })
+    }
+
+    pub fn set_gateway_session(&self, session_key: &str) {
+        *lock(&self.gateway_session) = session_key.to_string();
+    }
+
+    pub fn gateway_session(&self) -> String {
+        lock(&self.gateway_session).clone()
     }
 
     pub fn header(&self, name: &str) -> Option<String> {

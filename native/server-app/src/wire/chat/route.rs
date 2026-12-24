@@ -28,6 +28,10 @@ pub(crate) async fn send(app: &Arc<App>, method: Method, path: &str, body: Strin
         .body(Body::from(body))
         .map_err(|e| e.to_string())?;
     request.extensions_mut().insert(Caller::new(None, std::net::IpAddr::from([127, 0, 0, 1]), false));
+    // Only the abort is an `internalRequest` in Bun; a resend of a message is not.
+    if path == "/api/chat/abort" {
+        request.extensions_mut().insert(crate::wire::chat_api::turn::ServerBuilt);
+    }
     Ok(Handler::call(any_service(router), request, ()).await)
 }
 

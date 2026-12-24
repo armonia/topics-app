@@ -3,7 +3,16 @@
 use topics_server_shared::ports::SubagentWaitEvents;
 use topics_server_shared::server::subagent_store;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
+
+use tokio::sync::watch;
+use topics_server_chat_api::api::next_of;
+use topics_server_prompt::{adapt_envelope, assemble_topic_context, AdaptOptions, AssembleArgs, Author, HistoryMessage, UserMessage};
+use topics_server_providers::registry::Registry;
+use topics_server_providers::{ChatMessage, CompletionOptions, HttpStream, Provider};
+use topics_server_review::checks::api::{regeneration_prompt_block, EvidenceLimits};
+
+use super::super::turn::gateway;
 
 use axum::body::Body;
 use axum::http::HeaderMap;
@@ -36,6 +45,8 @@ pub(super) struct Ports<'a> {
     pub method: &'a str,
     pub target: &'a str,
     pub body: &'a [u8],
+    /// The stream opened for an edit or a regeneration, until it is piped.
+    pub reply: Mutex<Option<(HttpStream, watch::Sender<bool>)>>,
 }
 
 fn objects(values: &[Value]) -> Vec<Message> {
@@ -708,8 +719,8 @@ impl ForkPorts for Ports<'_> {
     }
 }
 
-/// Edit and regenerate read and refuse here. Writing a branch is the first half
-/// of a turn: without the turn engine behind it nothing is written.
+/// Edit and regenerate: a new sibling and its reply. Without a provider
+/// registry nothing is written.
 impl EditPorts for Ports<'_> {
     fn get_message_by_id(&self, id: &str) -> Option<Value> {
         HistoryPorts::get_message_by_id(self, id)
@@ -726,15 +737,48 @@ impl EditPorts for Ports<'_> {
         self.host.read(|db| db.query_row(sql, [id], |_| Ok(())).optional()).flatten().is_some()
     }
     fn author_of_request(&self, _headers: &HeaderMap) -> Value {
-        json!({ "authorPersonId": self.host.ctx.caller.person, "authorDeviceId": self.host.ctx.caller.device })
+        let device = self.host.ctx.caller.device.as_deref();
+        let person = self.host.read(|db| Ok(topics_server_shared::server::orgs::acting_person_id(db, device))).flatten();
+        json!({ "authorPersonId": person, "authorDeviceId": device })
     }
-    fn create_root_sibling(&self, _session_key: &str, _role: &str, _content: &Value, _author: &Value) -> String {
-        self.host.not_wired("server-chat-api::turn::edit_and_answer");
-        String::new()
+    fn create_root_sibling(&self, session_key: &str, role: &str, content: &Value, author: &Value) -> String {
+        if self.registry().is_none() {
+            return String::new();
+        }
+        let (session_key, role, content) = (session_key.to_string(), role.to_string(), text_of_content(content));
+        let author = author_of(author);
+        let id = uuid_v4();
+        let written = id.clone();
+        self.host.write(move |db| {
+            let transaction = db.unchecked_transaction()?;
+            let (order, index): (i64, i64) = transaction.query_row(
+                "SELECT (SELECT COALESCE(MAX(sort_order), -1) + 1 FROM messages WHERE session_key = ?1), \
+                 (SELECT COALESCE(MAX(branch_index), -1) + 1 FROM messages WHERE session_key = ?1 AND parent_id IS NULL)",
+                [&session_key],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?;
+            let of_user = role == "user";
+            transaction.execute(
+                "INSERT INTO messages (id, session_key, role, content, partial, timestamp, sort_order, parent_id, branch_index, author_person_id, author_device_id) \
+                 VALUES (?, ?, ?, ?, 0, ?, ?, NULL, ?, ?, ?)",
+                params![written, session_key, role, content, now_iso(), order, index, author.person_id.filter(|_| of_user), author.device_id.filter(|_| of_user)],
+            )?;
+            transaction.execute(
+                "INSERT OR REPLACE INTO active_branches (parent_id, session_key, active_branch_index) VALUES ('__root__', ?, ?)",
+                params![session_key, index],
+            )?;
+            transaction.commit()
+        });
+        id
     }
-    fn create_branch_message(&self, _session_key: &str, _parent_id: &str, _content: &Value, _author: &Value) -> String {
-        self.host.not_wired("server-chat-api::turn::edit_and_answer");
-        String::new()
+    fn create_branch_message(&self, session_key: &str, parent_id: &str, content: &Value, author: &Value) -> String {
+        if self.registry().is_none() {
+            return String::new();
+        }
+        let (session_key, parent_id, content) = (session_key.to_string(), parent_id.to_string(), text_of_content(content));
+        let author = author_of(author);
+        let row = self.host.thread_write(move |t| t.create_branch_message(&session_key, &parent_id, "user", &content, &author));
+        row.and_then(|r| r.get("id").and_then(Value::as_str).map(str::to_string)).unwrap_or_default()
     }
     fn is_streaming(&self, session_key: &str) -> bool {
         self.streaming(session_key).is_some()
@@ -742,38 +786,159 @@ impl EditPorts for Ports<'_> {
     fn is_turn_open(&self, session_key: &str) -> bool {
         self.ledger(|l| l.is_open(session_key, &[])).unwrap_or(false)
     }
-    fn resolve_edit_provider(&self, _topic: Option<&Value>) -> Result<String, String> {
-        self.host.not_wired("server-chat-api::turn::regenerate");
-        Err("not wired: server-chat-api::turn::regenerate".into())
+    fn resolve_edit_provider(&self, topic: Option<&Value>) -> Result<String, String> {
+        let registry = self.registry().ok_or("not wired: server-providers::Registry")?;
+        let pinned = topic.and_then(|t| t["provider"].as_str()).filter(|p| !p.is_empty());
+        match pinned {
+            Some(name) => registry.get(Some(name)),
+            None => registry.default_provider(),
+        }
+        .map(|p| p.name().to_string())
     }
-    fn has_stream_http(&self, _provider: &str) -> bool {
-        false
+    fn has_stream_http(&self, provider: &str) -> bool {
+        // The two of Bun that have `streamHTTP`; the others answer with `complete`.
+        matches!(provider, "openai" | "claude")
     }
     fn load_active_thread(&self, session_key: &str) -> Vec<Value> {
         CommandPorts::load_local_messages(self, session_key)
     }
-    fn regeneration_prompt_block(&self, _evidence: &Value) -> String {
-        String::new()
+    fn regeneration_prompt_block(&self, evidence: &Value) -> String {
+        let calls = evidence.as_array().map_or(&[][..], Vec::as_slice);
+        let result = |call: &Value| lean_tool_call::tool_call_result_text(call).map(str::to_string);
+        regeneration_prompt_block(calls, EvidenceLimits::default(), &result)
     }
-    fn assemble_context(&self, _session_key: &str, _provider: &str, user_content: &Value, _message_id: &str, _thread: &[Value]) -> Value {
-        json!({ "history": [], "userContent": user_content })
+    fn assemble_context(&self, session_key: &str, provider: &str, user_content: &Value, message_id: &str, thread: &[Value]) -> Value {
+        let content = text_of_content(user_content);
+        let history = thread
+            .iter()
+            .map(|m| HistoryMessage {
+                id: m["id"].as_str().unwrap_or_default().to_string(),
+                role: m["role"].as_str().unwrap_or_default().to_string(),
+                content: m["content"].as_str().unwrap_or_default().to_string(),
+                partial: m["partial"] == true,
+            })
+            .collect();
+        let args = AssembleArgs {
+            session_key: session_key.to_string(),
+            provider_name: provider.to_string(),
+            user_message_override: Some(UserMessage { content: content.clone(), message_id: Some(message_id.to_string()) }),
+            include_last_user_in_history: false,
+            history_override: Some(history),
+            ..AssembleArgs::default()
+        };
+        let envelope = self.host.prompt().and_then(|prompt| self.host.read(|db| assemble_topic_context(db, prompt.context_ports(), &args)));
+        let Some(envelope) = envelope else { return json!({ "history": [], "userContent": content }) };
+        let payload = adapt_envelope(&envelope, &AdaptOptions::default());
+        let history: Vec<Value> = payload.history.unwrap_or_default().iter().map(|m| json!({ "role": m.role, "content": m.content })).collect();
+        json!({ "history": history, "userContent": payload.user_content })
     }
-    fn complete(&self, _provider: &str, _session_key: &str, _messages: &[Value]) -> Result<String, EditFailure> {
-        Err(EditFailure::Other("not wired: server-providers::complete".into()))
+    fn complete(&self, provider: &str, session_key: &str, messages: &[Value]) -> Result<String, EditFailure> {
+        let provider = self.provider(provider)?;
+        let messages = chat_messages(messages)?;
+        let options = CompletionOptions { session_key: Some(session_key.to_string()), user_facing: Some(true), ..CompletionOptions::default() };
+        let answer = within_five_minutes(provider.complete(messages, options))?.map_err(|e| EditFailure::Other(e.to_string()))?;
+        match answer.error {
+            Some(error) => Err(EditFailure::Other(error)),
+            None => Ok(answer.content),
+        }
     }
-    fn open_http_stream(&self, _provider: &str, _session_key: &str, _messages: &[Value]) -> Result<SessionReply, EditFailure> {
-        Err(EditFailure::Other("not wired: server-providers::open_http_stream".into()))
+    fn open_http_stream(&self, provider: &str, _session_key: &str, messages: &[Value]) -> Result<SessionReply, EditFailure> {
+        let provider = self.provider(provider)?;
+        let messages = chat_messages(messages)?;
+        let mut stream = within_five_minutes(provider.stream_http(messages))?
+            .ok_or_else(|| EditFailure::Other("the provider has no streaming".into()))?
+            .map_err(|e| EditFailure::Other(e.to_string()))?;
+        if !(200..300).contains(&stream.status) {
+            let mut text = Vec::new();
+            while let Some(Ok(chunk)) = tokio::runtime::Handle::current().block_on(next_of(&mut stream.body)) {
+                text.extend(chunk);
+            }
+            return Ok(SessionReply::Refused { status: stream.status, text: String::from_utf8_lossy(&text).into_owned() });
+        }
+        *self.reply.lock().unwrap_or_else(|p| p.into_inner()) = Some((stream, watch::channel(false).0));
+        Ok(SessionReply::Ok)
     }
-    fn create_branch_partial(&self, _session_key: &str, _parent_id: &str) -> String {
-        self.host.not_wired("server-chat-api::turn::regenerate");
-        String::new()
+    fn create_branch_partial(&self, session_key: &str, parent_id: &str) -> String {
+        let (session_key, parent_id) = (session_key.to_string(), parent_id.to_string());
+        let row = self.host.thread_write(move |t| t.create_branch_partial_message(&session_key, &parent_id));
+        row.and_then(|r| r.get("id").and_then(Value::as_str).map(str::to_string)).unwrap_or_default()
     }
-    fn finish_row(&self, _session_key: &str, _row_id: &str, _content: &str) {}
-    fn start_stream(&self, _session_key: &str, _message_id: &str, _provider: &str) {}
-    fn turn_started(&self, _topic_id: &str) {}
-    fn turn_ended(&self, _topic_id: &str, _outcome: Value) {}
-    fn update_unread_count(&self, _topic_id: &str) {}
-    fn pipe_stream(&self, _session_key: &str, _topic_id: Option<&str>, _message_id: &str) -> Body {
-        Body::empty()
+    fn finish_row(&self, session_key: &str, row_id: &str, content: &str) {
+        let (session_key, row_id) = (session_key.to_string(), row_id.to_string());
+        let mut patch = Map::new();
+        for (name, value) in [("content", json!(content)), ("partial", json!(false)), ("streamedAt", Value::Null), ("endReason", json!("done"))] {
+            patch.insert(name.into(), value);
+        }
+        self.host.thread_write(move |t| t.update_last_message(&session_key, &patch, Some(&row_id)));
+    }
+    fn start_stream(&self, session_key: &str, message_id: &str, _provider: &str) {
+        let Some(prompt) = self.host.prompt() else { return };
+        let stop = self.reply.lock().unwrap_or_else(|p| p.into_inner()).as_ref().map(|r| r.1.clone());
+        let abort = stop.map(|stop| Arc::new(move || { let _ = stop.send(true); }) as Arc<dyn Fn() + Send + Sync>);
+        let (session, message) = (session_key.to_string(), message_id.to_string());
+        self.host.thread(|t| {
+            prompt.streams().start_stream(t, &session, &message, abort, false, false);
+            Ok(())
+        });
+    }
+    fn turn_started(&self, _topic_id: &str) {
+        self.host.skipped("server-attention::turn_started");
+    }
+    fn turn_ended(&self, _topic_id: &str, _outcome: Value) {
+        self.host.skipped("server-attention::turn_ended");
+    }
+    fn update_unread_count(&self, topic_id: &str) {
+        topics_server_chat_api::ports::TopicsPorts::update_unread_count(&super::super::topics::ports(self.host), topic_id);
+    }
+    fn pipe_stream(&self, session_key: &str, topic_id: Option<&str>, message_id: &str) -> Body {
+        let taken = self.reply.lock().unwrap_or_else(|p| p.into_inner()).take();
+        let Some((stream, stop)) = taken else { return Body::empty() };
+        let piped = gateway::pipe(self.host.app.clone(), session_key.to_string(), topic_id.map(str::to_string), message_id.to_string(), stream, stop);
+        piped.unwrap_or_else(|error| {
+            self.host.fail(error);
+            Body::empty()
+        })
+    }
+}
+
+fn text_of_content(content: &Value) -> String {
+    content.as_str().map_or_else(|| topics_server_core::js::stringify(content), str::to_string)
+}
+
+fn author_of(author: &Value) -> Author {
+    let field = |name: &str| author[name].as_str().map(str::to_string);
+    Author { person_id: field("authorPersonId"), device_id: field("authorDeviceId") }
+}
+
+fn chat_messages(messages: &[Value]) -> Result<Vec<ChatMessage>, EditFailure> {
+    serde_json::from_str(&Value::Array(messages.to_vec()).to_string()).map_err(|e| EditFailure::Other(e.to_string()))
+}
+
+/// Edit runs on a blocking thread; the provider is asked from there. The clock
+/// is a task of the runtime, which a stop drops without a panic.
+fn within_five_minutes<T>(work: impl std::future::Future<Output = T>) -> Result<T, EditFailure> {
+    tokio::runtime::Handle::current().block_on(async {
+        let mut limit = tokio::spawn(tokio::time::sleep(std::time::Duration::from_secs(300)));
+        let out = tokio::select! {
+            out = work => Ok(out),
+            _ = &mut limit => Err(EditFailure::Aborted),
+        };
+        limit.abort();
+        out
+    })
+}
+
+impl Ports<'_> {
+    fn registry(&self) -> Option<Arc<Registry>> {
+        let found = self.host.app.services.find::<Registry>();
+        if found.is_none() {
+            self.host.not_wired("server-providers::Registry");
+        }
+        found
+    }
+
+    fn provider(&self, name: &str) -> Result<Arc<dyn Provider>, EditFailure> {
+        let registry = self.registry().ok_or_else(|| EditFailure::Other("not wired: server-providers::Registry".into()))?;
+        registry.get(Some(name)).map_err(EditFailure::Other)
     }
 }
