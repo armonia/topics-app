@@ -152,6 +152,8 @@ test.describe("Plain reasoning and readable questions", () => {
       const sentences = text.split("\n").map((source) => ({ source, text: `${source} ${source}` }));
       await route.fulfill({ json: { available: true, sentences } });
     });
+    // The row may ask while the chat is still landing at its end: listen from the start.
+    const asked = page.waitForRequest("**/api/reasoning/translate", { timeout: 60_000 });
     await resetPaneStore(request, [id]);
     await goToApp(page);
     await openTopic(page, new RegExp(name));
@@ -167,7 +169,6 @@ test.describe("Plain reasoning and readable questions", () => {
       while (!/auto|scroll/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement!;
       return scroller.getBoundingClientRect().top - el.getBoundingClientRect().bottom;
     });
-    const asked = page.waitForRequest("**/api/reasoning/translate");
     await last.hover();
     await expect.poll(async () => {
       const gap = await above();
