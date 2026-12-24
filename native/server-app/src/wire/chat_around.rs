@@ -1,4 +1,5 @@
-//! `native/server-chat-around` in the server without Bun. Not wired yet.
+//! `native/server-chat-around` in the server without Bun. One file per group of
+//! routes in `chat_around/`.
 
 use std::sync::Arc;
 
@@ -7,10 +8,28 @@ use topics_server_core::Ctx;
 
 use crate::App;
 
-pub fn install(_app: &Arc<App>) {}
+mod backfill;
+mod browser;
+mod goals;
+mod outbound;
+mod person_key;
+pub(crate) mod http;
+pub(crate) mod person;
 
-pub fn router(_app: &Arc<App>) -> Router<Ctx> {
-    Router::new()
+pub fn install(app: &Arc<App>) {
+    person_key::install(app);
 }
 
-pub fn start(_app: &Arc<App>) {}
+pub fn router(app: &Arc<App>) -> Router<Ctx> {
+    Router::new()
+        .merge(browser::router(app))
+        .merge(goals::router(app))
+        .merge(outbound::router(app))
+        .merge(person_key::router(app))
+}
+
+/// What Bun arms at boot for this area. The subagent watch and the stall
+/// detector are armed by turns, and the answer relay needs the chat route.
+pub fn start(app: &Arc<App>) {
+    backfill::start(app);
+}

@@ -11,6 +11,7 @@
 #[doc(hidden)]
 pub mod fake;
 pub mod js;
+pub mod previews;
 pub mod projects;
 pub mod routes;
 pub mod ui_state;

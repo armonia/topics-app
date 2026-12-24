@@ -91,6 +91,13 @@ impl TurnBodyFlushers {
         }
     }
 
+    /// The server is stopping: every live turn writes what it still holds
+    /// (`onBeforeDatabaseClose` in Bun). Returns how many writers failed.
+    pub fn flush_all(&self) -> usize {
+        let keys: Vec<String> = super::lock(&self.inner).writers.keys().cloned().collect();
+        keys.iter().flat_map(|key| self.of(key)).filter(|(_, writer)| writer.flush().is_err()).count()
+    }
+
     /// `true` when a live turn answered.
     pub fn flush(&self, session_key: &str) -> bool {
         let own = self.of(session_key);
@@ -112,4 +119,33 @@ pub fn is_open_tool(blocks: &[Value], tool_call_id: &str) -> bool {
         .iter()
         .find(|b| kind(b) == "tool" && b.pointer("/toolCall/id").and_then(Value::as_str) == Some(tool_call_id))
         .is_some_and(|b| !matches!(b.pointer("/toolCall/status").and_then(Value::as_str), Some("success" | "error")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct Counts(Arc<AtomicUsize>, bool);
+
+    impl TurnWriter for Counts {
+        fn flush(&self) -> Result<(), String> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            if self.1 {
+                Ok(())
+            } else {
+                Err("locked".into())
+            }
+        }
+    }
+
+    #[test]
+    fn a_stop_asks_every_live_turn_to_write() {
+        let flushers = TurnBodyFlushers::default();
+        let asked = Arc::new(AtomicUsize::new(0));
+        flushers.register("a", Arc::new(Counts(asked.clone(), true)));
+        flushers.register("a", Arc::new(Counts(asked.clone(), false)));
+        flushers.register("b", Arc::new(Counts(asked.clone(), true)));
+        assert_eq!((flushers.flush_all(), asked.load(Ordering::SeqCst)), (1, 3));
+    }
 }
