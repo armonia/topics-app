@@ -76,7 +76,8 @@ fn public_key(raw: &str) -> Option<PublicKey> {
     let raw = node_base64(js_trim(raw));
     match raw.len() {
         32 => Some(PublicKey::Ed25519(
-            <[u8; 32]>::try_from(raw).ok().and_then(|b| ed25519_dalek::VerifyingKey::from_bytes(&b).ok()).map(Box::new),
+            // A point of small order verifies a fixed signature over anything: it verifies nothing here.
+            <[u8; 32]>::try_from(raw).ok().and_then(|b| ed25519_dalek::VerifyingKey::from_bytes(&b).ok()).filter(|k| !k.is_weak()).map(Box::new),
         )),
         64 => {
             let mut point = vec![4u8];
