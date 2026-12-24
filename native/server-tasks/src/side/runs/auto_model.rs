@@ -74,7 +74,7 @@ fn unavailable(message: String) -> TaskError {
 
 /// Keeps the planner's runtime through topic creation.
 pub fn automatic_task_provider(provider: &str, model: Option<&str>, snapshot: Option<&Snapshot>) -> Result<String> {
-    let entry = snapshot.and_then(|s| s.entry(provider));
+    let entry = snapshot.and_then(|s| coding::entry(s, provider));
     if entry.is_some_and(|e| e.status == "loading") {
         return Err(coding::pending(provider, None));
     }
@@ -160,7 +160,7 @@ pub fn pick_automatic_task_model(
 }
 
 fn snapshot_of(ports: &dyn RunPorts) -> Option<Snapshot> {
-    Snapshot::from_value(&ports.provider_snapshot())
+    coding::snapshot_from(&ports.provider_snapshot())
 }
 
 /// `resolveTaskProvider` of the dispatcher hooks.
@@ -223,8 +223,8 @@ pub fn pick_auto_model(
 
 /// Whether a READY catalog lacks a model a card pinned.
 pub fn pinned_model_missing(provider: &str, model: &str, snapshot: &Value) -> bool {
-    let snapshot = Snapshot::from_value(snapshot);
-    let Some(entry) = snapshot.as_ref().and_then(|s| s.entry(provider)) else { return false };
+    let snapshot = coding::snapshot_from(snapshot);
+    let Some(entry) = snapshot.as_ref().and_then(|s| coding::entry(s, provider)) else { return false };
     if entry.status != "ready" || !(provider == "codex" || is_claude_runtime(provider)) {
         return false;
     }
