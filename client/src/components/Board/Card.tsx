@@ -1,5 +1,5 @@
 import { contextTokens, costTokens, partsFromTask } from '../../../../shared/token-cost';
-import { memo, useState, useEffect, useCallback, useMemo, useRef, useSyncExternalStore } from 'react';
+import { memo, useState, useEffect, useCallback, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import { useDroppable } from '@dnd-kit/core';
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { reviewEvidence } from '../../lib/reviewEvidence';
@@ -146,6 +146,8 @@ export type ColumnProps = {
   /** The card the floating composer is about to create HERE: drawn as a ghost
    *  at the top of the column while it is being written (see `DraftCard`). */
   draft?: DraftPreview;
+  /** Drawn above the cards: the open goals, at the head of «In progress». */
+  lead?: ReactNode;
   /** Opens the board settings, where the cap actually is: the load gauge in the
    *  In progress header offers the door, it does not hold a second knob. */
   onOpenSettings?: () => void;
@@ -168,7 +170,7 @@ export type ColumnProps = {
   unloaded?: number;
 };
 
-const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: allTasks, onOpen, onCreate, canCreate, showProject, cardError, onCardError, onRefetch, onOpenTopic, paneBoardId, paneSettings, resolveSession, tasksById, projectPathById, liveById, awaitingHuman, justMoved, justCreated, archived = false, draft, onOpenSettings, layout = 'grid', viewKey, density = 'full', inLane = false, setNodeRef, isOver, dragging, activeId, onShowAll, unloaded = 0 }: ColumnProps & {
+const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: allTasks, onOpen, onCreate, canCreate, showProject, cardError, onCardError, onRefetch, onOpenTopic, paneBoardId, paneSettings, resolveSession, tasksById, projectPathById, liveById, awaitingHuman, justMoved, justCreated, archived = false, draft, onOpenSettings, layout = 'grid', viewKey, density = 'full', inLane = false, setNodeRef, isOver, dragging, activeId, onShowAll, unloaded = 0, lead }: ColumnProps & {
   setNodeRef: (element: HTMLElement | null) => void; isOver: boolean; dragging: boolean;
 }) {
   const tr = useT();
@@ -307,11 +309,11 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
   // a vertical list (unlike the grid, where an empty column is still a visible
   // drop target): skip it, so when only one status is populated the list is
   // truly ONE column, not five headers.
-  if (layout === 'list' && allTasks.length === 0 && !draft && !onShowAll) return null;
+  if (layout === 'list' && allTasks.length === 0 && !draft && !lead && !onShowAll) return null;
   // An empty column keeps its header and its box (same border width, so nothing
   // shifts) but paints no fill and no line, to lighten the board. While a card
   // is carried the frame comes back, so every column is visible as a target.
-  const bare = allTasks.length === 0 && !draft && !dragging;
+  const bare = allTasks.length === 0 && !draft && !lead && !dragging;
   return (
     <div
       ref={setNodeRef}
@@ -323,7 +325,7 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
       // diceva «qui» in un colore che nessun'altra superficie usava.
       data-drop-active={isOver ? 'into' : undefined}
       data-lane-column={inLane || undefined}
-      data-empty={allTasks.length === 0 && !draft ? 'true' : undefined}
+      data-empty={allTasks.length === 0 && !draft && !lead ? 'true' : undefined}
       className={`${bare ? COLUMN_FRAME_BARE : COLUMN_FRAME} ${widthCls} ${layout === 'list' ? '' : 'shrink-0'} ${layout === 'list' || inLane ? '' : snapCls}`}
     >
       <div className="flex items-center justify-between px-3 py-2">
@@ -376,6 +378,7 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
         {/* THE GHOST OF THE CARD BEING WRITTEN, in the column it will land in
             and at the top, where a new card lands. Outside the sortable list:
             it is not a card yet and nothing can drag it. */}
+        {lead}
         {draft && <DraftCard draft={draft} />}
         {split && split.waiting.length > 0 && (
           <div data-testid="kanban-todo-ready-header" className="px-2 text-compact leading-4 font-semibold text-app-text-secondary">{tr('board.column.ready', { n: split.ready.length })}</div>

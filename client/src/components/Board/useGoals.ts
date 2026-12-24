@@ -1,0 +1,113 @@
+/**
+ * The goals of a board: the plan tree and each goal's forecast, re-read when a
+ * card or a forecast changes, plus the writes the panel makes on `/api/plan`.
+ * The previous data stays on screen while a read is in flight.
+ */
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { PlanTree } from '../../../../shared/plan';
+import { req, type BoardTask } from '../../lib/board';
+import { goalsFromPlan, type Goal, type GoalForecast } from './goals';
+
+const REREAD_MS = 600;
+const post = (body: unknown) => ({ method: 'POST', body: JSON.stringify(body) });
+const patch = (body: unknown) => ({ method: 'PATCH', body: JSON.stringify(body) });
+
+export function useGoals({ projectId, tasksById, onMessage }: {
+  /** Absent = every board. */
+  projectId: string | undefined;
+  tasksById: ReadonlyMap<string, BoardTask>;
+  onMessage?: (handler: (msg: unknown) => void) => (() => void) | void;
+}) {
+  const [tree, setTree] = useState<PlanTree | null>(null);
+  const [forecasts, setForecasts] = useState<ReadonlyMap<string, GoalForecast | null>>(new Map());
+  const [loadFailed, setLoadFailed] = useState(false);
+  const round = useRef(0);
+
+  const reload = useCallback(async () => {
+    const mine = ++round.current;
+    try {
+      const query = projectId ? `&projectId=${encodeURIComponent(projectId)}` : '';
+      const next = await req<PlanTree>(`/plan?includeDone=1${query}`);
+      if (mine !== round.current) return;
+      setTree(Array.isArray(next?.projects) ? next : null);
+      setLoadFailed(false);
+    } catch {
+      if (mine === round.current) setLoadFailed(true);
+    }
+  }, [projectId]);
+
+  const goals = useMemo(() => goalsFromPlan(tree, tasksById), [tree, tasksById]);
+
+  // The goals as a string: the forecasts are asked again when the set changes, not on every card update.
+  const asked = goals.map((g) => `${g.projectId}\u001e${g.title}\u001e${g.done}/${g.total}`).join('\u001d');
+  const goalsRef = useRef<Goal[]>(goals);
+  useEffect(() => { goalsRef.current = goals; }, [goals]);
+
+  const readForecasts = useCallback(async () => {
+    const entries = await Promise.all(goalsRef.current.map(async (g): Promise<[string, GoalForecast | null]> => {
+      const query = new URLSearchParams({ projectId: g.projectId, title: g.title });
+      try {
+        const forecast = await req<GoalForecast>(`/plan/forecast?${query}`);
+        return [g.key, forecast && typeof forecast === 'object' && 'eta90' in forecast ? forecast : null];
+      } catch (e) {
+        // No route or no row yet: still being computed. Anything else is a failure to say so.
+        if ((e as { status?: number }).status === 404) return [g.key, null];
+        return [g.key, { eta90: null, firstEta90: null, computedAt: null, failed: true, brake: null, trends: null }];
+      }
+    }));
+    setForecasts(new Map(entries));
+  }, []);
+
+  useEffect(() => { void reload(); }, [reload]);
+  useEffect(() => { if (asked) void readForecasts(); }, [asked, readForecasts]);
+
+  useEffect(() => {
+    if (!onMessage) return;
+    let timer: number | undefined;
+    const off = onMessage((msg) => {
+      const type = (msg as { type?: string }).type;
+      if (type === 'plan:forecast') { void readForecasts(); return; }
+      if (type !== 'task:created' && type !== 'task:updated' && type !== 'task:deleted') return;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => void reload(), REREAD_MS);
+    });
+    return () => { window.clearTimeout(timer); off?.(); };
+  }, [onMessage, reload, readForecasts]);
+
+  // Every write re-reads, also after a failure: a half-done write must show as it is.
+  const write = useCallback(async (run: () => Promise<unknown>) => {
+    try { await run(); } finally { await reload(); }
+  }, [reload]);
+
+  const actions = useMemo(() => {
+    const areaNamed = async (project: string, name: string): Promise<string> => {
+      const found = tree?.projects.find((p) => p.projectId === project)?.areas
+        .find((a) => a.name.toLocaleLowerCase() === name.trim().toLocaleLowerCase());
+      return found?.id ?? (await req<{ id: string }>('/plan/areas', post({ projectId: project, name: name.trim() }))).id;
+    };
+    const addMilestone = async (project: string, title: string, areaName: string) => {
+      await req('/plan/milestones', post({ areaId: await areaNamed(project, areaName), title }));
+    };
+    return {
+      create: (project: string, title: string, areaName: string) => write(() => addMilestone(project, title, areaName)),
+      addGroup: (goal: Goal, areaName: string) => write(() => addMilestone(goal.projectId, goal.title, areaName)),
+      rename: (goal: Goal, title: string) => write(async () => {
+        for (const g of goal.groups) await req(`/plan/milestones/${g.milestoneId}`, patch({ title }));
+      }),
+      dissolve: (goal: Goal) => write(async () => {
+        for (const g of goal.groups) await req(`/plan/milestones/${g.milestoneId}`, { method: 'DELETE' });
+      }),
+      removeGroup: (milestoneId: string) => write(() => req(`/plan/milestones/${milestoneId}`, { method: 'DELETE' })),
+      swapAreas: (a: { areaId: string; areaPosition: number }, b: { areaId: string; areaPosition: number }) => write(async () => {
+        await req(`/plan/areas/${a.areaId}`, patch({ position: b.areaPosition }));
+        await req(`/plan/areas/${b.areaId}`, patch({ position: a.areaPosition }));
+      }),
+      link: (taskId: string, milestoneId: string) => write(() => req(`/plan/links/${taskId}`, { method: 'PUT', body: JSON.stringify({ milestoneId }) })),
+      unlink: (taskId: string) => write(() => req(`/plan/links/${taskId}`, { method: 'DELETE' })),
+    };
+  }, [tree, write]);
+
+  return { tree, goals, forecasts, loadFailed, reload, readForecasts, actions };
+}
+
+export type GoalActions = ReturnType<typeof useGoals>['actions'];

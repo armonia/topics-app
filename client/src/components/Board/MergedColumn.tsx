@@ -32,15 +32,16 @@ function StatusChip({ task, columns }: { task: BoardTask; columns: readonly Work
   );
 }
 
-export function MergedColumn({ tasks, columns, draft, inLane = false, ...input }: MergedColumnProps) {
+export function MergedColumn({ tasks, columns, draft, lead, inLane = false, ...input }: MergedColumnProps) {
   const renderCard = useCardRenderer({ ...input, dragDisabled: true }, Card);
-  if (tasks.length === 0 && !draft) return null;
+  if (tasks.length === 0 && !draft && !lead) return null;
   return (
     <div
       data-testid="kanban-column-merged" data-lane-column={inLane || undefined}
       className={inLane ? 'flex flex-col' : `${COLUMN_FRAME} ${COLUMN_WIDTH.list}`}
     >
       <div className={`flex flex-col gap-2 ${inLane ? '' : 'px-2 py-2'}`}>
+        {lead}
         {draft && <DraftCard draft={draft} />}
         {tasks.map((t) => (
           <div key={t.id} className="min-w-0">
