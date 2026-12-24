@@ -4422,7 +4422,18 @@ dependencies = [
  "sha2 0.10.9",
  "tokio",
  "tokio-util",
+ "topics-server-agents-around",
+ "topics-server-chat",
+ "topics-server-chat-around",
+ "topics-server-claude-code",
  "topics-server-core",
+ "topics-server-machine",
+ "topics-server-mcp",
+ "topics-server-metering",
+ "topics-server-prefs",
+ "topics-server-tasks",
+ "unicode-normalization",
+ "url",
 ]
 
 [[package]]
