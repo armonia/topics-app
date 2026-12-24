@@ -304,7 +304,7 @@ export function isAwaitingHuman(status: ToolCallStatus | undefined | null): bool
  * tool, e «consentito» e «consentito, e da qui in poi non chiedo più» non sono
  * la stessa cosa da rileggere sei mesi dopo.
  */
-export type PermissionDecision = 'allow' | 'allow_always' | 'deny' | 'allow_free';
+export type PermissionDecision = 'allow' | 'allow_always' | 'allow_always_project' | 'deny' | 'allow_free';
 
 /** Cosa la CLI sta chiedendo di poter fare. Tipato: niente chiavi in prosa. */
 export interface ToolPermissionRequest {
@@ -314,6 +314,8 @@ export interface ToolPermissionRequest {
   input?: Record<string, unknown>;
   /** Quando è stata aperta (epoch ms) — la riga mostra da quanto aspetta. */
   requestedAt: number;
+  /** Why the reviewer ("Approva per me") put this request in front of the person, when it did. */
+  reviewerNote?: string;
 }
 
 /** La decisione presa, persistita sulla riga: chi ha risposto cosa, e quando. */
@@ -1310,6 +1312,14 @@ export interface SubagentResultCard {
 /** Livello di autonomia degli strumenti per una topic. */
 export type AutonomyLevel = 'ask' | 'auto-apply' | 'yolo';
 
+/**
+ * How a chat asks for permission. `review` ("Approva per me") sends every
+ * request to a cheap reviewer and only the flagged ones reach the person. A
+ * topic or project with no policy (null) follows the next level up: topic ->
+ * project -> app setting -> `review`.
+ */
+export type PermissionPolicy = 'review' | 'ask' | 'auto-apply' | 'yolo';
+
 export interface Topic {
   id: string;
   name: string;
@@ -1382,6 +1392,8 @@ export interface Topic {
   mcpPolicy?: string | null;
   sortOrder?: number;
   autonomyLevel?: AutonomyLevel;
+  /** The topic's own permission policy; null/absent = follows the default. */
+  permissionPolicy?: PermissionPolicy | null;
   disabledContextSources?: string[];
   provider?: string | null;
   /**
@@ -1497,8 +1509,12 @@ export interface Project {
   mergeMode?: 'accorpa' | 'separa';
   /** How the delivered branch is published; absent = `github`. */
   publishMode?: PublishMode;
-  /** The channel bridge chat shown in the project view; null = none. */
-  channelChat?: string | null;
+  /** The channel bridge chats under this project, in the order they were linked; empty = none. */
+  channelChats?: string[];
+  /** The project's default permission policy; null/absent = follows the app-wide default. */
+  permissionPolicy?: PermissionPolicy | null;
+  /** Plain-words rules the permission reviewer reads ("ask me before every deploy"). */
+  permissionRules?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -1782,75 +1798,5 @@ export interface ClaudeSessionState {
   createdAt: number;
   updatedAt: number;
 }
-
-// ────────────────────────────────────────────────────────────────────────────
-// Goal della chat (3.4)
-// ────────────────────────────────────────────────────────────────────────────
-
-export const GOAL_STATUSES = ['active', 'achieved', 'abandoned'] as const;
-export type GoalStatus = (typeof GOAL_STATUSES)[number];
-
-export const GOAL_STEP_STATUSES = ['pending', 'in_progress', 'completed'] as const;
-export type GoalStepStatus = (typeof GOAL_STEP_STATUSES)[number];
-
-/**
- * The state of the AUTO-CONTINUATION loop, which is not the state of the goal.
- *
- * A goal can be `active` with its loop `stopped`: the objective stays in the
- * context of every turn, nobody chases it on its own any more. Keeping the two
- * apart is what lets the human press Stop without abandoning the goal, and lets
- * the ceiling fire without pretending the goal is over.
- */
-export const GOAL_LOOP_STATES = ['running', 'blocked', 'stopped'] as const;
-export type GoalLoopState = (typeof GOAL_LOOP_STATES)[number];
-
-/** Un passo del piano dichiarato dall'agente, nell'ordine in cui l'ha scritto. */
-export interface GoalStep {
-  id: string;
-  goalId: string;
-  position: number;
-  content: string;
-  status: GoalStepStatus;
-  updatedAt: string;
-}
-
-/**
- * L'obiettivo di una conversazione: l'equivalente in chat di un task di board.
- *
- * Vive fuori dal transcript apposta — un messaggio verrebbe compattato, editato
- * e ramificato, e finirebbe per esistere in tre versioni. Da qui l'envelope lo
- * inietta come system block a ogni turno, quindi sopravvive alla compattazione:
- * è l'unico pezzo di contesto di cui il modello non perde mai il filo.
- */
-export interface TopicGoal {
-  id: string;
-  topicId: string;
-  content: string;
-  status: GoalStatus;
-  /** Chi l'ha scritto: 'human' (dettato) o 'agent' (proposto dal suo piano). */
-  createdBy: 'human' | 'agent';
-  createdAt: string;
-  /** Quando è passato a uno stato finale; null finché è `active`. */
-  closedAt: string | null;
-  steps: GoalStep[];
-  /** Auto-continuations already spent on this goal, consecutive. */
-  continuations: number;
-  /** Turns in a row that ran no tool. Two of them stop the loop. */
-  idleTurns: number;
-  /** Whether the end-of-turn loop still chases this goal. */
-  loopState: GoalLoopState;
-}
-
-/**
- * Forma del broadcast WS `goal:updated`.
- *
- * Porta il goal INTERO, non il solo id: è un oggetto piccolo che cambia di
- * rado, e mandare un puntatore costringerebbe ogni finestra aperta a una GET
- * per un dato che avevamo già in mano. `null` è lo stato legittimo «non c'è un
- * obiettivo attivo» — spegne la barra senza bisogno di un evento a parte.
- */
-export interface WSGoalUpdatedMessage {
-  type: 'goal:updated';
-  topicId: string;
-  goal: TopicGoal | null;
-}
+// Goal of the chat (3.4): see `./goal-types`.
+export * from './goal-types';

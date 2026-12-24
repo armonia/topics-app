@@ -1,3 +1,4 @@
+import '../../lib/i18n-first-run-words';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useT } from '../../hooks/useT';
 import { ApiError, providersApi } from '../../lib/api';

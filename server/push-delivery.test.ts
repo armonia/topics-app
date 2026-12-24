@@ -188,7 +188,7 @@ describe("deliverPush: the request a push service receives", () => {
   });
 });
 
-describe("sendPushToAll: from the table to the wire", () => {
+describe("sendNotice: from the table to the wire", () => {
   let tmpRoot = "";
   const savedDataDir = process.env.TOPICS_DATA_DIR;
 
@@ -213,7 +213,7 @@ describe("sendPushToAll: from the table to the wire", () => {
   });
 
   test("each enabled device gets its own payload with its own when-open preference; a gone one leaves the table", async () => {
-    const { sendPushToAll } = await import("./push-service");
+    const { sendNotice } = await import("./push-service");
     const phone = subscriber();
     const mac = subscriber();
     const off = subscriber();
@@ -230,7 +230,7 @@ describe("sendPushToAll: from the table to the wire", () => {
     insert(`${base}/ok/off`, off, "dev-off", "iPad", 0, "native");
     insert(`${base}/gone/old`, old, "dev-old", "iPhone", 1, "native");
 
-    await sendPushToAll({ title: "💬 Rifai lo schema", body: "Claude ha finito di rispondere", tag: "chat-end-t1", url: "/topic/t1" });
+    await sendNotice("finished", { title: "💬 Rifai lo schema", body: "Claude ha finito di rispondere", tag: "chat-end-t1", url: "/topic/t1" });
 
     const byPath = new Map(received.map((r) => [r.path, r]));
     expect([...byPath.keys()].sort()).toEqual(["/gone/old", "/ok/mac", "/ok/phone"]);

@@ -101,7 +101,7 @@ export function DoorRow({ paneId, name, testId, title, focused, open, onOpen, on
         <TabStateRail className={`${ROW_ACTIONS} ${ROW_ACTION_BOX}`} glyphSize={tile ? TILE_CLOSE_GLYPH : undefined} paneId={paneId} name={name} onCloseTab={onClose} />
       )}
       {menu && (
-        <ContextMenuPortal open x={menu.x} y={menu.y} onClose={closeMenu} minWidth={200} ariaLabel={name}>
+        <ContextMenuPortal open x={menu.x} y={menu.y} onClose={closeMenu} ariaLabel={name}>
           {open && onClose
             ? <RowMenuItem icon={X} label={tr('common.close')} onClick={() => { onClose(); closeMenu(); }} />
             : <RowMenuItem icon={ArrowUpRight} label={tr('sidebar.openTab')} onClick={() => { onOpen(); closeMenu(); }} />}

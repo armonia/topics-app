@@ -29,8 +29,6 @@ import { TAB_BUTTON, TAB_BUTTON_SQUARE, tabButton } from '../../lib/selectionSty
 import { retryingChunk } from '../../lib/chunkReloadGuard';
 import { NO_DRAG_REGION } from '../../lib/shell/dragRegion';
 
-const PANEL_W = 420;
-
 // Destructured so knip sees which export is read (check:deadcode-blindspots).
 // `retryingChunk`: a chunk that failed once is fetched again under a fresh URL,
 // since the browser keeps a failed module import failed for the page's life.
@@ -121,8 +119,7 @@ export function Inbox({
         onClose={close}
         role="dialog"
         ariaLabel={tr('inbox.title')}
-        minWidth={PANEL_W}
-        maxWidth={PANEL_W}
+        width="panel"
         unmanagedFocus
         testId="inbox-panel"
         className="flex flex-col overflow-hidden"

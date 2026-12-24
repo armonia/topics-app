@@ -28,7 +28,10 @@ const require = createRequire(join(ROOT, 'package.json'));
 const { webkit } = require('@playwright/test');
 
 const argv = process.argv.slice(2);
-const VIDEO_DIR = argv.includes('--video') ? argv[argv.indexOf('--video') + 1] : null;
+const ASKED_DIR = argv.includes('--video') ? argv[argv.indexOf('--video') + 1] : null;
+// On a Mac a locked screen turns a WebKit recording into a WindowServer crash
+// (tests/e2e/helpers/recording.ts): the check still runs, without the video.
+const VIDEO_DIR = ASKED_DIR && (process.platform !== 'darwin' || (await import('../tests/e2e/helpers/recording.ts')).settleRecording(true, false)) ? ASKED_DIR : null;
 const HEADED = argv.includes('--headed');
 /** Etichetta scritta nella scena — serve alla clip di consegna, che mostra la
  *  stessa prova su due versioni del codice e deve dire quale sta guardando. */

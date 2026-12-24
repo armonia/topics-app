@@ -3,6 +3,7 @@ import { parseReservedAskClasses } from "../../shared/ask-class";
 import { parseOwnerNames } from "../../shared/waits-on-person";
 import type { AppContext, RouteHandler } from "../types";
 import { getAppSettings, readAppSettings, updateAppSettings, resolveClaudeCodePermissionMode, resolveCodexApprovalMode, type AppSettings } from "../services/app-settings";
+import { resolveWorktreeGcMode } from "../services/worktree-gc-mode";
 import { DEFAULT_PERMISSION_MODE } from "../lib/autonomy-mode";
 import { CODEX_MODE_RANK, claudeModeLoosens, modeRank } from "../lib/agent-guard-rank";
 import { isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
@@ -34,6 +35,7 @@ import {
   DEFAULT_WORKTREE_DISK_FLOOR_GB,
   DEFAULT_WORKTREE_MAX_PER_PROJECT,
   GC_FOREIGN_MODES,
+  WORKTREE_GC_MODES,
   WORKTREE_ABANDON_DAYS_RANGE,
   WORKTREE_QUARANTINE_DAYS_RANGE,
   WORKTREE_DISK_FLOOR_RANGE,
@@ -73,6 +75,13 @@ function loosensAgentGuard(patch: Partial<AppSettings>): boolean {
   }
   // A new folder agents may delete widens what they can do; narrowing or clearing stays free.
   if ("agentDeletableFolders" in patch && widensErasableFolders(before.agentDeletableFolders, patch.agentDeletableFolders ?? null)) return true;
+  // A looser app-wide default (toward less control) is the person's, not an agent's.
+  if ("defaultPermissionPolicy" in patch) {
+    const control = ["ask", "review", "auto-apply", "yolo"];
+    if (control.indexOf(patch.defaultPermissionPolicy ?? "review") > control.indexOf(before.defaultPermissionPolicy ?? "review")) return true;
+  }
+  // From listing to removing folders: a removal cannot be undone. Back to `list` stays free.
+  if ("worktreeGcMode" in patch && resolveWorktreeGcMode() === "list" && resolveWorktreeGcMode(after) === "remove") return true;
   return false;
 }
 
@@ -241,6 +250,7 @@ const FIELD_RULES: Record<keyof AppSettings, FieldRule> = {
   worktreeDiskFloorGb: { kind: "int", clamp: (n) => clampInto(n, WORKTREE_DISK_FLOOR_RANGE, DEFAULT_WORKTREE_DISK_FLOOR_GB) },
   cargoTargetMode: { kind: "string", allow: new Set<string>(CARGO_TARGET_MODES) },
   gcForeign: { kind: "string", allow: new Set<string>(GC_FOREIGN_MODES) },
+  worktreeGcMode: { kind: "string", allow: new Set<string>(WORKTREE_GC_MODES) },
   worktreeAbandonDays: { kind: "int", clamp: (n) => clampInto(n, WORKTREE_ABANDON_DAYS_RANGE, DEFAULT_WORKTREE_ABANDON_DAYS) },
   claudeWorktreeHooks: { kind: "string", allow: new Set<string>(CLAUDE_WORKTREE_HOOK_MODES) },
   commandMaxMinutes: { kind: "int", clamp: (n) => Math.min(Math.max(Math.floor(n), 0), 24 * 60) },
@@ -286,6 +296,7 @@ const FIELD_RULES: Record<keyof AppSettings, FieldRule> = {
   memGateSwapGrowthMb: { kind: "int", clamp: (n) => clampInto(n, MEM_GATE_SWAP_GROWTH_MB_RANGE, DEFAULT_MEM_GATE_SWAP_GROWTH_MB) },
   memGateSwapGrowthMin: { kind: "int", clamp: (n) => clampInto(n, MEM_GATE_SWAP_GROWTH_MIN_RANGE, DEFAULT_MEM_GATE_SWAP_GROWTH_MIN) },
   // Folders agents may delete: every entry judged by path alone, one bad entry refuses the value (card 047a51be).
+  defaultPermissionPolicy: { kind: "string", allow: new Set<string>(["review", "ask", "auto-apply", "yolo"]) },
   agentDeletableFolders: { kind: "string", normalize: (raw) => normalizeErasableFolders(raw, { worktreeRoot: worktreeRootDir() }) },
   finishedSessionPhrases: { kind: "string", normalize: (raw) => { const l = raw.split(/[\n,]/).map((p) => p.trim()).filter(Boolean); return l.length ? l.join("\n") : null; } },
   // Opt-in machine health (memory history, backup check): cleaned before it is written, all off = null.
@@ -504,7 +515,7 @@ export function createAppSettingsRouter(ctx: AppContext, host: RootCheckHost = {
       // A write that loosens a guard on the agents is the person's: an agent that can PUT here could
       // otherwise grant itself the permissions (card 8a595bf8). Tightening and neutral keys stay open.
       if (loosensAgentGuard(patch) && !(await isVerifiedPerson(req, ctx.db))) {
-        return json(personOnlyBody("loosening an agent permission, approval mode or deletable folders"), 403);
+        return json(personOnlyBody("loosening an agent permission, approval mode, deletable folders or the worktree cleanup"), 403);
       }
       updateAppSettings(patch);
       // Direct API defaults apply on the next turn. Push the same model into

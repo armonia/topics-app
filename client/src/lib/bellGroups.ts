@@ -33,6 +33,7 @@
 import type { NeedsYouRow } from '../../../shared/needs-you';
 import type { HealthProblem } from '../../../shared/agents-health';
 import type { OpenQuestion } from '../../../shared/open-questions';
+import { noticeTypeOfSubject, type NoticeType } from '../../../shared/notice-routing';
 import type { Topic } from '../types';
 import type { InboxItem } from './inboxModel';
 import {
@@ -43,7 +44,11 @@ import type { HubLiveState } from '../state/hubLive';
 import { machineAlerts, quotaOutlooks, type MachineAlert, type QuotaOutlook } from './hubSignals';
 import type { AutomationWait } from './hubGates';
 
-export const BELL_GROUP_ORDER = ['decide', 'broken', 'quota', 'look', 'system', 'finished'] as const;
+/**
+ * The notice types (`NOTICE_TYPES`), plus «system», which only lists: no notice
+ * leaves for it, so it has no preference.
+ */
+export const BELL_GROUP_ORDER = ['decide', 'broken', 'quota', 'look', 'system', 'finished'] as const satisfies readonly (NoticeType | 'system')[];
 export type BellGroupKey = (typeof BELL_GROUP_ORDER)[number];
 
 /** A hub group shows this many rows, then «N more». */
@@ -197,7 +202,7 @@ export function bellGroups(
       entries: [
         ...hub.failed.map((job): BellEntry => ({ source: 'failed', key: `job:${job.key}`, job })),
         // A scheduled job that broke three times in a row (R24) sits with the other failures.
-        ...model.finished.filter((item) => item.kind === 'job').map((item): BellEntry => ({ source: 'topics', key: item.subject, item })),
+        ...model.finished.filter((item) => noticeTypeOfSubject(item.subject, 'finished') === 'broken').map((item): BellEntry => ({ source: 'topics', key: item.subject, item })),
         ...hub.services.map((service): BellEntry => ({ source: 'service', key: `service:${service.id}`, service })),
         ...hub.machines.filter((m) => m.machine === 'pc').map((machine): BellEntry => ({ source: 'machine', key: `machine:${machine.machine}`, machine })),
       ],
@@ -225,7 +230,7 @@ export function bellGroups(
       entries: [...health.filter(healthAsks), ...health.filter((p) => !healthAsks(p))]
         .map((problem): BellEntry => ({ source: 'health', key: `health:${problem.id}`, problem })),
     },
-    { key: 'finished', entries: model.finished.filter((item) => item.kind !== 'job').map((item): BellEntry => ({ source: 'topics', key: item.subject, item })) },
+    { key: 'finished', entries: model.finished.filter((item) => noticeTypeOfSubject(item.subject, 'finished') === 'finished').map((item): BellEntry => ({ source: 'topics', key: item.subject, item })) },
   ];
   return groups.filter((g) => g.entries.length > 0);
 }

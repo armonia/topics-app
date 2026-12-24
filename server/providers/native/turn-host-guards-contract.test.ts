@@ -22,6 +22,9 @@ import { CODING_TOOLS, executeTool } from "./tools";
 import { decide, recordTurnCreatedPaths } from "./permissions";
 import type { AutonomyLevel } from "../../../shared/types";
 import { gitEnv } from "../../../tests/setup/bun-test-preload";
+import { bracketForms } from "../../../tests/helpers/bracket-forms";
+import { ORDINARY_PUSHES, FORCED_PUSHES } from "../../../tests/helpers/push-forms";
+import { SHELL_GRAMMAR } from "../../../tests/helpers/shell-grammar-forms";
 
 const TOOLS = CODING_TOOLS.filter((t) => ["read_file", "write_file", "edit_file", "bash"].includes(t.name));
 const newDir = (prefix: string) => realpathSync(mkdtempSync(join(tmpdir(), prefix)));
@@ -330,6 +333,7 @@ const PARITY_FORMS = [
  * Quoted text bash evaluates again (`let 'a[$(…)]=1'`) is refused as unreadable by both.
  */
 const HIDE = `R=r; M=m; $R$M -rf ${nowhere}`;
+const BRACKETS = bracketForms(HIDE, HIDE.replace("$R$M", "rm"));
 const ARITHMETIC_FORMS = [
   HIDE,
   `[[ -n $(${HIDE}) ]]`,
@@ -402,6 +406,9 @@ describe("turn host gate, forms the port once read unlike the server", () => {
     fake = await startFakeAnthropic({
       "parity-forms": [{ tools: PARITY_FORMS.map(ghost) }, { text: "ran" }],
       "parity-arithmetic": [{ tools: ARITHMETIC_FORMS.map(ghost) }, { text: "ran" }],
+      "parity-push": [{ tools: [...FORCED_PUSHES, ...ORDINARY_PUSHES].map(ghost) }, { text: "ran" }],
+      "parity-brackets": [{ tools: [...BRACKETS.refused, ...BRACKETS.allowed].map(ghost) }, { text: "ran" }],
+      ...Object.fromEntries(SHELL_GRAMMAR.map((g) => [`grammar-${g.name}`, [{ tools: [...g.refused, ...g.admitted].map(ghost) }, { text: "ran" }]])),
       "parity-live": [{ tools: liveForms() }, { text: "ran" }],
       "parity-created": [...created(createdWs).map((c) => ({ tools: [c] })), { text: "ran" }],
     });
@@ -415,6 +422,33 @@ describe("turn host gate, forms the port once read unlike the server", () => {
     expect(expected.filter(Boolean).length).toBeGreaterThanOrEqual(12);
     expectSameVerdicts(results, expected);
   }, 90_000);
+
+  test("a push that forces, deletes or mirrors gets the server's verdict and message, an ordinary one runs", async () => {
+    const ws = outsideTemp("ws-");
+    const { results, home } = await runTurn(fake, "parity-push", ws, { autonomy: "auto-apply" });
+    const expected = serverVerdicts([...FORCED_PUSHES, ...ORDINARY_PUSHES].map(ghost), "auto-apply", ws, {}, home);
+    expect(expected.filter(Boolean)).toHaveLength(FORCED_PUSHES.length);
+    expectSameVerdicts(results, expected);
+  }, 90_000);
+
+  test("a lone [ is test: its options pass, code in it and after it gets the server's verdict", async () => {
+    const ws = outsideTemp("ws-");
+    const { results, home } = await runTurn(fake, "parity-brackets", ws, { autonomy: "auto-apply" });
+    const expected = serverVerdicts([...BRACKETS.refused, ...BRACKETS.allowed].map(ghost), "auto-apply", ws, {}, home);
+    expect(expected.map(Boolean)).toEqual([...BRACKETS.refused.map(() => true), ...BRACKETS.allowed.map(() => false)]);
+    expectSameVerdicts(results, expected);
+  }, 90_000);
+
+  for (const { name, refused, admitted } of SHELL_GRAMMAR) {
+    test(`shell grammar, ${name}: every form of the server's own table gets its verdict and message`, async () => {
+      const calls = [...refused, ...admitted].map(ghost);
+      const ws = outsideTemp("ws-");
+      const { results, home } = await runTurn(fake, `grammar-${name}`, ws, { autonomy: "auto-apply" });
+      const expected = serverVerdicts(calls, "auto-apply", ws, {}, home);
+      expect(expected.map(Boolean)).toEqual([...refused.map(() => true), ...admitted.map(() => false)]);
+      expectSameVerdicts(results, expected);
+    }, 90_000);
+  }
 
   test("code inside arithmetic and [[ ]] gets the server's verdict and message", async () => {
     const ws = outsideTemp("ws-");

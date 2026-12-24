@@ -57,7 +57,7 @@ describe("handing a link to the desktop app", () => {
 
 describe("the app shell of a navigation", () => {
   const shell = async (site: string | null) => {
-    const res = appShellResponse(new Request("https://127.0.0.1:3333/task/abc", site ? { headers: { "sec-fetch-site": site } } : {}), "<head></head>");
+    const res = appShellResponse(new Request("https://127.0.0.1:3333/task/abc", site ? { headers: { "sec-fetch-site": site } } : {}), "<head></head>", "");
     return { html: await res.text(), csp: res.headers.get("content-security-policy") };
   };
 
