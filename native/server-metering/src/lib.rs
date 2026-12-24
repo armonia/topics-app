@@ -5,3 +5,8 @@
 
 pub mod api;
 pub mod ports;
+
+pub mod machine;
+pub mod money;
+pub mod review;
+pub mod schedule;
