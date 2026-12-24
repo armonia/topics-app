@@ -31,7 +31,26 @@ export type ChecksFact = {
   commit: string | null;
   /** CI run attempt on that commit: the round number of a CI rerun. */
   attempt: number;
+  /** Set when this verdict is read from the pull request's CI: the commit those runs are about. */
+  head?: string;
+  /** When the failed run ended, epoch ms. */
+  failedAt?: number | null;
+  /** What broke, when it was the machine. */
+  why?: string;
 };
+
+/** What closes a delivery that carries no commit, or why it is not closed. */
+export type NoCodeFact = { verdict: "close" | "wait" | "person"; why: string };
+
+/** An open pull request no card of the board carries, ready to be merged. */
+export interface ReadyPull {
+  number: number;
+  title: string;
+  url: string;
+  /** Who looks at it: a login. */
+  owner: string;
+  next: "review" | "merge" | "fix_review";
+}
 
 export type ReviewFact = { state: "none" | "running" | "pass" | "reject"; commit: string | null };
 
@@ -56,6 +75,8 @@ export interface CardFacts {
     /** Waiting on another card. */
     blocked: boolean;
     openSteps: boolean;
+    /** In progress with no turn on purpose (delivered, on a node, queued for a seat): why. Never restarted. */
+    handedOver?: string | null;
   };
   policy: {
     /** Who does each step on this card (KANBAN-RECON-03), read again at every pass. */
@@ -65,22 +86,30 @@ export interface CardFacts {
     reviewRequired: boolean;
     /** The merge needs no further yes: a person asked for it, or the card may land alone. */
     mergeApproved: boolean;
+    /** A land decision is written on the card: the reconciler may queue it again. */
+    landRequested?: boolean;
   };
   turn: Fact<"live" | "none">;
   /** `block` = why no new agent can start now (memory floor, no seat), or null. */
   machine: Fact<{ block: string | null }>;
   quota: Fact<{ spentUntil: number | null }>;
-  branch: Fact<{ exists: boolean; onMain: boolean }>;
+  /** `outside` = a commit of the delivered branch that is not on main, or null. */
+  branch: Fact<{ exists: boolean; onMain: boolean; outside?: string | null }>;
   /** `merged` means a merged pull request that carries the delivered commit. */
   pr: Fact<{ state: "none" | "open" | "merged" | "closed"; conflicting: boolean; behind: boolean }>;
   checks: Fact<ChecksFact>;
+  /** Read for a card in review with no commit. */
+  noCode?: Fact<NoCodeFact>;
   review: Fact<ReviewFact>;
   land: Fact<"idle" | "queued">;
+  /** Why the last land of this card did not reach main, when known. */
+  landFailure?: string | null;
 }
 
 export type Decision =
   | { kind: "act"; step: Step; commit: string; round: number; reason: string }
-  | { kind: "wait"; reason: string; resumeAt: number }
+  /** `busy` = a step is running right now: the card is not standing still. */
+  | { kind: "wait"; reason: string; resumeAt: number; busy?: boolean }
   | { kind: "person"; reason: string; resumeAt: number }
   /** Closed or archived: nothing left to do. */
   | { kind: "none" };
@@ -100,6 +129,12 @@ export interface ActionKey {
  */
 export interface EffectPort {
   perform(key: ActionKey, reason: string): Promise<void>;
+  /** Steps this port does not take stay with the existing automation. Absent = takes all. */
+  can?(step: Step, facts: CardFacts): boolean;
+  /** Write on the card why it stands still and when it is looked at again. */
+  explain?(cardId: string, decision: { kind: "wait" | "person"; reason: string; resumeAt: number }): Promise<void>;
+  /** The retry cap is reached: stop every other door from retrying this commit. */
+  giveUp?(key: ActionKey, reason: string): Promise<void>;
 }
 
 export type ReconcilerMode = "off" | "shadow" | "on";

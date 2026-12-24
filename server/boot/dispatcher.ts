@@ -1,6 +1,8 @@
 /**
  * The task dispatcher itself.
  */
+import { commitOutsideMain } from "../services/branch-outside-main";
+import { spawnCapped } from "../services/ci-evidence";
 import { isClientFolder } from "../usage/hub-project-budget";
 import { anyLiveClientChat } from "../lib/client-chat";
 import { boardTaskForSession } from "../services/agent-census";
@@ -26,7 +28,7 @@ import { cardLiveWeights } from "../lib/card-live-weight";
 import { MB_PER_GB } from "../../shared/card-live-weight";
 import { machineCores } from "../lib/machine-cores";
 import { worktreeRealDirt } from "../services/task-automerge";
-import { branchStatusFromRepo, worktreeDiffStat } from "../services/branch-status";
+import { branchStatusFromRepo, publishedMainRef, worktreeDiffStat } from "../services/branch-status";
 import { createDetachedTopic } from "../lib/session-control-core";
 import { buildProjectCandidates, canonicalProjectFor, resolveProjectPath } from "../services/project-path-resolver";
 import { worktreeRootDir } from "../services/worktree-manager";
@@ -214,7 +216,12 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     // Il cancello contro il lavoro rifatto: se il commit della consegna è già
     // dentro main, la card si chiude invece di far ripartire un agente sopra
     // codice che c'è già. Stessa risposta che legge l'audit degli atterraggi.
-    deliveryLanded: (repoPath, commit) => deliveryIsOnMain(repoPath, commit),
+    deliveryLanded: async (repoPath, commit, branch) => {
+      const landed = await deliveryIsOnMain(repoPath, commit);
+      if (landed !== true || !branch) return landed;
+      const outside = await commitOutsideMain(spawnCapped, repoPath, branch, commit, await publishedMainRef(repoPath));
+      return outside === undefined ? null : outside === null;
+    },
     // The empty-node-run guard reads THIS machine's checkout, same resolver the cloud node lane
     // already uses for its own repo lookup (`dispatch-prep.ts`, `cloudNode`).
     mainIsRed: async (repoPath) => (await mainRedStop(realMainCiPort(repoPath))) !== null,

@@ -707,8 +707,25 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     }
     return asked;
   }
+  /**
+   * A land that was decided and did not reach main, asked again. Never straight into `enqueueLand`: with
+   * no recheck the CI phase reads it as a person's decision, and an automatic one would skip its checks.
+   */
+  async function relaunchLand(projectId: string, taskId: string): Promise<void> {
+    const t = svc.get(taskId, { projectId })?.task;
+    if (!t?.landIntent) throw new Error("nobody asked for this land");
+    if (t.autoMergeIntent === "no") throw new Error("this card waits for a person's approval");
+    if (t.landIntent === "auto") {
+      autoLander.forget(taskId); // the same commit is offered once, unless its land fell
+      if (await autoLander.tryLand(projectId, taskId) === "refused") throw new Error("the automatic land refused it");
+      return;
+    }
+    if (await ciPhase.returnToCiPhase(projectId, taskId, () => { enqueueLand(projectId, taskId); }) === "no") {
+      throw new Error("the approved land cannot go on as the card stands");
+    }
+  }
   try {
-    opts?.onAutoLand?.({ measureNodeDelivery: (taskId) => nodeMeter.measure(taskId), measureNodeDeliveryBeforeReview: (taskId, measureOpts) => nodeMeter.measureBeforeReview(taskId, measureOpts), sweepAutoLand, startScheduledPassOnGreen });
+    opts?.onAutoLand?.({ measureNodeDelivery: (taskId) => nodeMeter.measure(taskId), measureNodeDeliveryBeforeReview: (taskId, measureOpts) => nodeMeter.measureBeforeReview(taskId, measureOpts), sweepAutoLand, startScheduledPassOnGreen, relaunchLand, autoLandIsWaiting: (taskId) => autoLander.isWaiting(taskId) });
   } catch { /* the host wiring is best-effort */ }
 
   /**

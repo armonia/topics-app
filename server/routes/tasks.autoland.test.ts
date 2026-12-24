@@ -42,6 +42,7 @@ interface Knobs {
 }
 
 let sweep: (() => Promise<number>) | null = null;
+let relaunch: (projectId: string, taskId: string) => Promise<void>;
 /** The land queue answers `skipped` (the branch fell behind main): the card stays in review. */
 let skip = false;
 
@@ -72,7 +73,7 @@ describe("a delivery that needs no one lands itself", () => {
       markLandPending: (taskId: string) => k.onQueued?.(taskId),
       liveTurnCount: k.turns,
       autoLandPollMs: 5,
-      onAutoLand: (api: { sweepAutoLand: () => Promise<number> }) => { sweep = api.sweepAutoLand; },
+      onAutoLand: (api: { sweepAutoLand: () => Promise<number>; relaunchLand: typeof relaunch }) => { sweep = api.sweepAutoLand; relaunch = api.relaunchLand; },
       autoMerge: {
         tryMerge: async (taskId: string, _t: string, delivery: { beforeMerge?: (sha: string) => Promise<string | null>; commit: string | null }) => {
           // What the real one does under its chain: the world may move while it fetches, and the last look is asked right before the merge.
@@ -318,6 +319,35 @@ describe("a delivery that needs no one lands itself", () => {
     await sweep!(); await Bun.sleep(40);
     await sweep!(); await Bun.sleep(40);
     expect(merges.length).toBe(1);
+  }, 30_000);
+
+  test("a decided land that fell is asked again through its own door, never for a card marked \"no\"", async () => {
+    skip = true;
+    const d = await deliver();
+    expect(merges.length).toBe(1);
+    const { projectId } = d.read().task;
+    const decided = (who: "auto" | "human", more = "") => db.run(`UPDATE tasks SET land_intent = ?${more} WHERE id = ?`, [who, d.id]);
+    await expect(relaunch(projectId, d.id)).rejects.toThrow("nobody asked");
+    for (const who of ["auto", "human"] as const) {
+      decided(who, ", auto_merge_intent = 'no'");
+      await expect(relaunch(projectId, d.id)).rejects.toThrow("approval");
+    }
+    // Automatic: the automatic land decides again, with all its rules.
+    decided("auto", ", auto_merge_intent = 'board', checks_commit = 'aaaaaaa1'");
+    await expect(relaunch(projectId, d.id)).rejects.toThrow("refused");
+    expect(merges.length).toBe(1);
+    decided("auto", ", checks_commit = 'abc1234'");
+    await relaunch(projectId, d.id);
+    await Bun.sleep(80);
+    expect(merges.length).toBe(2);
+    expect(d.read().task.landIntent).toBe("auto");
+    // A person's: it goes on as that person decided it, on a board with no CI phase too.
+    skip = false;
+    decided("human");
+    await relaunch(projectId, d.id);
+    await Bun.sleep(80);
+    expect(merges.length).toBe(3);
+    expect(d.read().task.status).toBe("done");
   }, 30_000);
 
   test("the global coordinator's door lands a green invisible delivery too", async () => {

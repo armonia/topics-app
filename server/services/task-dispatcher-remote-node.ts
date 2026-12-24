@@ -717,12 +717,12 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
     const paceReason = node.cloudPaceHold?.(task, baseUrl) ?? null;
     if (!paceReason) paceSince.delete(task.id);
     if (paceReason) {
-      // Held on the pace for too long: the card loses the cloud and goes where there is room. The skip keeps
-      // the overflow from sending it back while the pace stays over (the pick itself also skips a paced cloud).
+      // Held on the pace for too long: the card loses the cloud and goes where there is room. No timed skip:
+      // the pick already leaves a paced cloud out, and takes it back as soon as there is margin again.
       const since = paceSince.get(task.id) ?? Date.now();
       paceSince.set(task.id, since);
       if (Date.now() - since >= cloudPaceReleaseMs() &&
-        requeueOffMachine(task.id, `${CLOUD_PACE_LEFT_NOTE}: ${paceReason}. Torna in coda e parte su un'altra macchina.`, undefined, machineId)) {
+        requeueOffMachine(task.id, `${CLOUD_PACE_LEFT_NOTE}: ${paceReason}. Torna in coda e parte dove c'è posto.`)) {
         paceSince.delete(task.id);
         return;
       }
@@ -1113,7 +1113,11 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
       // cloud as under the brake, its wait counting from now.
       if (reason === "cloud_wait") {
         const why = err instanceof Error ? err.message : String(err);
-        if (task.overflowedAt && requeueOffMachine(task.id, `Tolta dal cloud: ${why}. Torna in coda e parte dove c'è posto.`, undefined, machineId, PACE_HOLD_MS)) return;
+        // With no other machine that fits, moving it would count this wait as a stall (review on the second):
+        // it waits where it is.
+        const skipped = [...(task.overflowSkipMachines ?? []), machineId];
+        const elsewhere = host.machineFitsElsewhere?.(task, skipped) ?? true;
+        if (task.overflowedAt && elsewhere && requeueOffMachine(task.id, `Tolta dal cloud: ${why}. Torna in coda e parte dove c'è posto.`, undefined, machineId, PACE_HOLD_MS)) return;
         paceSince.set(task.id, paceSince.get(task.id) ?? Date.now());
         deferForSilentNode(task, why, Date.now() + PACE_HOLD_MS, why);
         return;
