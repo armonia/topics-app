@@ -54,3 +54,20 @@ pub fn batch_edit_unified_diff(edits: &[Value]) -> String {
     }
     out.join("\n")
 }
+
+/// The `length` of a JavaScript string.
+pub(super) fn units(text: &str) -> usize {
+    text.encode_utf16().count()
+}
+
+/// `text.slice(0, max)` in UTF-16 units, never half a character.
+pub(super) fn prefix16(text: &str, max: usize) -> &str {
+    let mut left = max;
+    for (at, c) in text.char_indices() {
+        match left.checked_sub(c.len_utf16()) {
+            Some(rest) => left = rest,
+            None => return &text[..at],
+        }
+    }
+    text
+}
