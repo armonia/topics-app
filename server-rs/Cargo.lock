@@ -4522,6 +4522,8 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "tokio",
+ "topics-server-core",
+ "topics-server-providers",
  "url",
  "uuid",
 ]
