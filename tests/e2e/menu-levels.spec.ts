@@ -412,6 +412,39 @@ for (const [height, finder, family] of LATE_CASES) {
   });
 }
 
+test("MENU-01g: the hub's section is in the project menu when the hub answers after the opening and before the project's data", async ({ page, request }) => {
+  test.info().annotations.push({ type: "spec", description: "MENU-01" });
+  const scene = await seedScene(request, `${canonicalTmpRoot()}/e2e-menu-hub-${Date.now().toString(36)}`);
+  try {
+    await openSceneInSidebar(request, scene);
+    let answer = () => {};
+    const hub = new Promise<void>((resolve) => { answer = resolve; });
+    await page.route("**/api/hub-live", async (route) => {
+      await hub;
+      // Dated ahead: the test server has no hub, and its own frames say so.
+      await route.fulfill({ json: { projects: { at: Date.now() + 3_600_000, data: { projects: [{ name: "acme-web", state: "frenato", total: 12, claude: 12 }] } } } }); // allow-italian: the hub's state value
+    });
+    const { panel, release } = await openProjectMenuWithLateRows(page, scene.dirOf("acme-web"), { finder: false });
+    const section = panel.getByTestId("project-hub-menu");
+    await expect(section).toHaveCount(0);
+    const archive = panel.getByRole("button", { name: /^Archivia/ });
+    const before = await archive.boundingBox();
+    answer();
+    // The row's own mark says the hub has been heard; the project's data are still held.
+    await expect(projectRow(page, "acme-web").getByTestId("project-hub-mark")).toBeVisible();
+    release();
+    await expect(panel.getByRole("button", { name: /^Accorpa/ })).toBeAttached();
+    await expect(section).toHaveCount(1);
+    expect(await archive.boundingBox(), "«Archive» is where it was").toEqual(before);
+    expect(await section.evaluate((el) => {
+      const quota = document.querySelector('[data-testid="project-quota-limit"]')!;
+      return !!(quota.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
+    }), "and the section is below what was drawn").toBe(true);
+  } finally {
+    await scene.cleanup(request);
+  }
+});
+
 test("MENU-01f: in «Sposta» the projects that arrive late are added after what is already listed", async ({ page, request }) => {
   test.info().annotations.push({ type: "spec", description: "MENU-01" });
   const stamp = Date.now().toString(36);

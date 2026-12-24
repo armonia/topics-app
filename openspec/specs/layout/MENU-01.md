@@ -50,6 +50,11 @@ mancare, oppure dire il perché: non resta spenta senza spiegazione.
 - **WHEN** arrivano «Separa» e «Togli», o i tre «Separa»
 - **THEN** «Chiudi» e «Archivia» sono dov'erano, e le voci nuove stanno sotto a tutto
 
+#### Scenario: l'hub risponde prima dei dati del progetto
+- **GIVEN** il menu di un progetto aperto prima che l'hub abbia risposto
+- **WHEN** risponde l'hub, e solo dopo arrivano i dati del progetto
+- **THEN** la sua sezione c'è, una volta sola, in fondo al menu, e «Archivia» è dov'era
+
 #### Scenario: niente a cui accorpare
 - **WHEN** il progetto è l'unico
 - **THEN** «Accorpa nel progetto…» non c'è
