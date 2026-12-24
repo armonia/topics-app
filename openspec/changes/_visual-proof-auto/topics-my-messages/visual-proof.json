@@ -38,5 +38,15 @@
       "3440": "avviso-e-freccia-3440.jpg"
     },
     "reference": "avviso-before-375.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/Skeleton.tsx",
+    "widths": {
+      "375": "caricamento-375.jpg",
+      "768": "caricamento-768.jpg",
+      "1440": "caricamento-1440.jpg",
+      "3440": "caricamento-3440.jpg"
+    },
+    "reference": "caricamento-before-375.jpg"
   }
 ]
