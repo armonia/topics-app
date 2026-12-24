@@ -13,10 +13,18 @@ export function loadedNewTabPage(): typeof NewTabPage | null {
   return page;
 }
 
+async function load(): Promise<void> {
+  try {
+    const { NewTabPage } = await import('../components/Browser/NewTabPage');
+    page = NewTabPage;
+  } catch (e) {
+    // Asked again next time: the failure is of this attempt, not of the page.
+    loading = null;
+    throw e;
+  }
+}
+
 export function loadNewTabPage(): Promise<void> {
-  loading ??= import('../components/Browser/NewTabPage').then(
-    (m) => { page = m.NewTabPage; },
-    (e: unknown) => { loading = null; throw e; },
-  );
+  loading ??= load();
   return loading;
 }
