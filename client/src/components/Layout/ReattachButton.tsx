@@ -8,15 +8,8 @@ import { Button } from '../../ui/primitives/Button';
 import { useT } from '../../hooks/useT';
 import { usePaneStore } from '../../state/pane/store';
 import { NO_DRAG_REGION } from '../../lib/shell/dragRegion';
-import { isWindowSpace } from '../../lib/windowTabs';
-import { reattachPane } from '../../lib/moveTab';
-import { addCatalogue } from '../../lib/i18n';
-import WINDOWS_IT from '../../lib/i18n-windows-it';
-import WINDOWS_EN from '../../lib/i18n-windows-en';
+import { isWindowSpace, reattachPane } from '../../lib/windowTabs';
 import { spaceWindowId } from '../../lib/windowRole';
-
-addCatalogue('it', WINDOWS_IT);
-addCatalogue('en', WINDOWS_EN);
 
 export function ReattachButton({ paneId }: { paneId: string | null }) {
   const tr = useT();
