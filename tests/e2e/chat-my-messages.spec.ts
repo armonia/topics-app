@@ -258,6 +258,10 @@ test("past sixty messages a tick is a group and opens the list on it; without ro
   await openChat(page, chat.name);
   const rail = page.getByTestId("my-prompt-rail");
   await expect(rail).toBeVisible();
+  // The rail knows its messages before the rows are drawn: a frame of the
+  // opening is not a frame of a jump.
+  await expect(page.getByTestId("chat-skeleton")).toHaveCount(0);
+  await expect(page.locator('[data-role="user"]').last()).toBeInViewport();
   const ticks = await rail.locator("[data-tick]").count();
   expect(ticks).toBeLessThanOrEqual(60);
   expect(ticks).toBeGreaterThan(40);
@@ -318,6 +322,34 @@ test("the list's own follow of its bottom does not undo a jump that is settling"
   await expect.poll(() => page.evaluate(() => (window as unknown as { __pull: { asked: number } }).__pull.asked), { timeout: 20_000 }).toBe(60);
   expect(await page.evaluate(() => (window as unknown as { __pull: { taken: number } }).__pull.taken), "frames in which the view was taken down").toBe(0);
   await expectLanded(page, 12);
+  await deleteTopic(request, chat.id).catch(() => {});
+});
+
+test("a key that scrolls lets go of a jump that is settling", async ({ page, request }) => {
+  const chat = await longChat(request, "Ferie di agosto", 60);
+  await openChat(page, chat.name);
+  await wheelUntil(page, true);
+  await page.getByTestId("my-prompt-list-open").click();
+  await page.getByTestId("my-prompt-filter").fill("(30)");
+  await expect(page.getByTestId("my-prompt-entry")).toHaveCount(1);
+  // The key and its scroll, in the first frame the message is in its place:
+  // no hand outside the page is that quick.
+  const after = page.locator(SCROLLER).evaluate((el) => new Promise<number>((done) => {
+    const frame = () => {
+      const row = Array.from(el.querySelectorAll('[data-role="user"]')).find((r) => r.textContent?.includes("(30)"));
+      const gap = row ? row.getBoundingClientRect().top - el.getBoundingClientRect().top : -1;
+      if (gap <= 0 || gap >= 160) { requestAnimationFrame(frame); return; }
+      document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "PageUp", bubbles: true, cancelable: true }));
+      const from = el.scrollTop;
+      el.scrollTop -= 300;
+      let left = 30;
+      const wait = () => { if (--left > 0) requestAnimationFrame(wait); else done(from - el.scrollTop); };
+      requestAnimationFrame(wait);
+    };
+    requestAnimationFrame(frame);
+  }));
+  await page.getByTestId("my-prompt-filter").press("Enter");
+  expect(await after, "pixels the view stays up by").toBeGreaterThan(200);
   await deleteTopic(request, chat.id).catch(() => {});
 });
 
