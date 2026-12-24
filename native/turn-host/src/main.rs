@@ -7,6 +7,8 @@
 mod auth;
 mod bash;
 mod cache;
+mod find_guard;
+mod git_guard;
 mod guards;
 mod heavy;
 #[cfg(test)]
@@ -23,6 +25,7 @@ mod delegation;
 mod engine;
 mod keychain;
 mod mcp;
+mod moved_paths;
 mod partial_args;
 mod platform;
 mod push_guard;
