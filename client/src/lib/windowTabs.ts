@@ -10,18 +10,12 @@
  */
 import type { Pane, SpaceMeta } from '../state/pane/types';
 import { resolvePaneSpace } from '../state/pane/reducers/spaces';
-import { generateUUID } from '../utils/uuid';
 import { isTauri, isTauriMac } from './shell/index';
-import { beginNativeViewMovesToAnotherWindow } from './shell/nativeBrowserViews';
 import { tauriInvoke } from './shell/tauri';
 
 /** In the ID and not in a new field: the id crosses every older client's
  *  whitelist, a new field would be erased by the first one that syncs. */
-const WINDOW_SPACE_PREFIX = 'space:window-';
-
-export function createWindowSpaceId(): string {
-  return `${WINDOW_SPACE_PREFIX}${generateUUID()}`;
-}
+export const WINDOW_SPACE_PREFIX = 'space:window-';
 
 /** Is this the group of a window made by dragging a tab out? */
 export function isWindowSpace(id: string | null | undefined): boolean {
@@ -87,10 +81,4 @@ export async function showPaneInWindow(label: string, paneId: string, adopt = fa
 export function requestTearOff(paneIds: string[]): boolean {
   if (!isTauriMac || paneIds.length === 0) return false;
   return !window.dispatchEvent(new CustomEvent<TearOffDetail>(TEAR_OFF_EVENT, { detail: { paneIds }, cancelable: true }));
-}
-
-/** A tab of a torn-off window goes back to the main one. */
-export function reattachPane(paneId: string): void {
-  beginNativeViewMovesToAnotherWindow();
-  void showPaneInWindow('main', paneId, true);
 }

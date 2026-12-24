@@ -3232,8 +3232,6 @@ const IT: Dict = {
   'topic.openElsewhere': "Aperto in un'altra finestra",
   'topic.elsewhereUnreachable': 'La finestra che tiene questa chat non si raggiunge da qui',
   'topic.openHere': 'Apri qui',
-  'window.reattach': 'Riporta',
-  'window.reattach.hint': 'Riporta questa tab nella finestra principale',
   // ── Condivisione. Il pannello era scritto a mano in inglese dentro un'app
   //    che parla italiano: qui le sue parole entrano nel dizionario come tutte
   //    le altre, e con loro il «copia il link» che prima viveva in un'icona a

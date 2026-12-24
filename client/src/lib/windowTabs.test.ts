@@ -1,6 +1,7 @@
 /** @covers WINDOW-01, WINDOW-03 */
 import { describe, expect, test } from 'bun:test';
-import { createWindowSpaceId, isWindowSpace, windowHolding } from './windowTabs';
+import { createWindowSpaceId } from './moveTab';
+import { isWindowSpace, windowHolding } from './windowTabs';
 import type { Pane, SpaceMeta } from '../state/pane/types';
 
 const pane = (id: string, spaceId?: string): Pane => ({ id, type: 'chat', spaceId } as Pane);

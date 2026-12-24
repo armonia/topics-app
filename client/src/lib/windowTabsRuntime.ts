@@ -21,13 +21,14 @@ import { draggedPaneId, onPaneDragStart } from './dragPayload';
 import { addCatalogue } from './i18n';
 import WINDOWS_IT from './i18n-windows-it';
 import WINDOWS_EN from './i18n-windows-en';
+import { createWindowSpaceId } from './moveTab';
 import { popOutSpace } from './popOutSpace';
 import { beginNativeViewMovesToAnotherWindow, carryNativeViews } from './shell/nativeBrowserViews';
 import { isTauri, isTauriMac } from './shell/index';
 import { currentWindowLabel, tauriInvoke } from './shell/tauri';
 import { spaceWindowId } from './windowRole';
 import {
-  GO_TO_PANE_EVENT, SHOW_PANE_EVENT, TEAR_OFF_EVENT, createWindowSpaceId, isWindowSpace, letGoOfRow, showPaneInWindow, windowHolding,
+  GO_TO_PANE_EVENT, SHOW_PANE_EVENT, TEAR_OFF_EVENT, isWindowSpace, letGoOfRow, showPaneInWindow, windowHolding,
   type ShowPaneDetail, type TearOffDetail,
 } from './windowTabs';
 
@@ -39,12 +40,13 @@ export interface WindowTabsArgs {
   ready: boolean;
   topicsRef: { current: Record<string, Topic> };
   opensAsProjectPane: (topic: Topic | undefined | null) => boolean;
-  /** Show a tab in THIS window, whatever its kind. */
-  showHere: (paneId: string) => void;
-  /** Open a chat the ordinary way: a project's chat goes back into its project. */
-  openTopic: (topicId: string) => void;
-  openProject: (projectPath: string) => void;
-  knownProjects: () => Iterable<string>;
+  /** A click on a chat in this window. */
+  handleTopicClick: (topicId: string) => void;
+  handleProjectClick: (projectPath: string) => void;
+  openPanel: (topicId: string, how: 'permanent') => void;
+  releaseFocusIntents: () => void;
+  setFocusedPanelId: (paneId: string) => void;
+  workspaceProjectsRef: { current: Iterable<string> };
 }
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
@@ -82,6 +84,21 @@ export function startWindowTabs(latest: { current: WindowTabsArgs & { tr: Transl
     stops.push(() => window.removeEventListener(name, heard as EventListener, capture));
   };
 
+  /** Show a tab in THIS window, whatever its kind. */
+  const showHere = (paneId: string) => {
+    const now = latest.current;
+    if (!usePaneStore.getState().panes[paneId]) { now.handleTopicClick(paneId); return; }
+    now.releaseFocusIntents();
+    usePaneStore.getState().dispatch({ type: 'FOCUS_PANE', payload: { id: paneId } });
+    now.setFocusedPanelId(paneId);
+  };
+  /** Open a chat the ordinary way: a project's chat goes back into its project. */
+  const openTopic = (topicId: string) => latest.current.openPanel(topicId, 'permanent');
+  const knownProjects = () => new Set([
+    ...Object.values(latest.current.topicsRef.current).flatMap((t) => (t.projectPath ? [t.projectPath] : [])),
+    ...latest.current.workspaceProjectsRef.current,
+  ]);
+
   /** The window that shows this tab, a project's chat included. */
   const holderOf = (id: string): { label: string; paneId: string } | null => {
     if (!isTauri || isDetached) return null;
@@ -102,7 +119,7 @@ export function startWindowTabs(latest: { current: WindowTabsArgs & { tr: Transl
   const projectOf = (id: string): string | null => {
     const topic = latest.current.topicsRef.current[id];
     if (topic) return latest.current.opensAsProjectPane(topic) ? topic.projectPath ?? null : null;
-    const pane = usePaneStore.getState().panes[id] ?? findProjectPane(id, latest.current.knownProjects());
+    const pane = usePaneStore.getState().panes[id] ?? findProjectPane(id, knownProjects());
     return pane && isStrayProjectPane(pane) ? pane.projectPath : null;
   };
 
@@ -126,7 +143,7 @@ export function startWindowTabs(latest: { current: WindowTabsArgs & { tr: Transl
    *  does it. */
   const openHome = (projects: Iterable<string>) => {
     for (const path of new Set(projects)) {
-      if (!holderOf(createPaneId('project', path))) latest.current.openProject(path);
+      if (!holderOf(createPaneId('project', path))) latest.current.handleProjectClick(path);
     }
   };
 
@@ -134,7 +151,7 @@ export function startWindowTabs(latest: { current: WindowTabsArgs & { tr: Transl
   const bringHome = (spaceId: string) => {
     const s = usePaneStore.getState();
     if (!isLiveSpaceId(spaceId, s.spaces)) return;
-    const { topicsRef, opensAsProjectPane, openTopic } = latest.current;
+    const { topicsRef, opensAsProjectPane } = latest.current;
     const members = membersOf(spaceId);
     const toProject = members.filter((id) => opensAsProjectPane(topicsRef.current[id]));
     const strays = members.map((id) => s.panes[id]).filter(isStrayProjectPane).map((p) => p.projectPath);
@@ -174,7 +191,7 @@ export function startWindowTabs(latest: { current: WindowTabsArgs & { tr: Transl
       const topic = topicsRef.current[id];
       const pane = opensAsProjectPane(topic)
         ? asStray({ id, type: 'chat', title: topic?.name ?? '' }, topic!.projectPath!)
-        : findProjectPane(id, latest.current.knownProjects()) as Pane | null;
+        : findProjectPane(id, knownProjects()) as Pane | null;
       if (pane) incoming.set(id, pane);
       return !!pane;
     });
@@ -233,7 +250,7 @@ export function startWindowTabs(latest: { current: WindowTabsArgs & { tr: Transl
       const s = usePaneStore.getState();
       const { tr: t, topicsRef } = latest.current;
       const topic = topicsRef.current[id];
-      const inProject = s.panes[id] || topic ? null : findProjectPane(id, latest.current.knownProjects()) as Pane | null;
+      const inProject = s.panes[id] || topic ? null : findProjectPane(id, knownProjects()) as Pane | null;
       if (isDraftPaneId(id) || !(s.panes[id] || inProject || projectOf(id))) return;
       // Already elsewhere: its own window moves it.
       if (holderOf(id) && s.panes[id]) return;
@@ -265,7 +282,7 @@ export function startWindowTabs(latest: { current: WindowTabsArgs & { tr: Transl
   {
     const onShow = (e: Event) => {
       const { paneId, adopt, pane } = (e as CustomEvent<ShowPaneDetail>).detail;
-      const { topicsRef, opensAsProjectPane, openTopic, showHere } = latest.current;
+      const { topicsRef, opensAsProjectPane } = latest.current;
       const s = usePaneStore.getState();
       if (adopt) {
         const own = spaceWindowId();
@@ -290,7 +307,7 @@ export function startWindowTabs(latest: { current: WindowTabsArgs & { tr: Transl
     };
     const onGo = (e: Event) => {
       const { paneId } = (e as CustomEvent<ShowPaneDetail>).detail;
-      const here = () => latest.current.showHere(paneId);
+      const here = () => showHere(paneId);
       if (!goElsewhere(paneId, here)) here();
     };
     listen(SHOW_PANE_EVENT, onShow);
@@ -311,7 +328,7 @@ export function startWindowTabs(latest: { current: WindowTabsArgs & { tr: Transl
       const known = Object.values(s.panes).find((p) => p.type === 'file' && p.filePath === path && !!p.diff === !!diff.diff && p.spaceId === own);
       const id = known?.id ?? createPaneId('file');
       if (!known) s.dispatch({ type: 'OPEN_PANE', payload: { ...asStray({ id, type: 'file', title: path.split('/').pop() ?? path, filePath: path, ...diff }, projectPath), groupId: 'group:default', spaceId: own! } });
-      latest.current.showHere(id);
+      showHere(id);
     };
     const onFile = (e: Event) => {
       const d = (e as CustomEvent<{ path?: string; topicId?: string }>).detail;
