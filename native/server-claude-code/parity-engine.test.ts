@@ -5,7 +5,7 @@
  * the CLI received and the `claude_code_sessions` rows are compared. A restart
  * kills the driver process: the daemon and its children survive it.
  *
- *   cargo build --manifest-path native/server-claude-code/Cargo.toml --bin driver_engine
+ *   cargo build --manifest-path native/server-claude-code/Cargo.toml --bin driver_engine --bin topics-ai-bridge
  *   bun test ./native/server-claude-code/parity-engine.test.ts
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
@@ -16,6 +16,8 @@ import { join, resolve } from "node:path";
 
 const REPO = resolve(import.meta.dir, "../..");
 const BINARY = join(import.meta.dir, "target", process.env.PARITY_PROFILE ?? "debug", "driver_engine");
+const RUST_DAEMON = join(import.meta.dir, "target", process.env.PARITY_PROFILE ?? "debug", "topics-ai-bridge");
+type Daemon = "script" | "rust";
 const root = mkdtempSync(join(process.env.PARITY_ROOT ?? tmpdir(), "pe-"));
 
 const FAKE_CLI = `#!${process.execPath}
@@ -273,8 +275,8 @@ class Side {
   private daemon: ReturnType<typeof Bun.spawn> | null = null;
   given: Record<string, unknown> = {};
 
-  constructor(readonly kind: "bun" | "rust", readonly bridge: boolean, readonly cliPath?: string) {
-    this.dir = join(root, `${kind}-${bridge ? "broker" : "direct"}${cliPath ? "-nocli" : ""}`);
+  constructor(readonly kind: "bun" | "rust", readonly bridge: boolean, readonly cliPath?: string, readonly daemonKind: Daemon = "script") {
+    this.dir = join(root, `${kind}-${bridge ? daemonKind : "direct"}${cliPath ? "-nocli" : ""}`);
     for (const d of ["data", "cli", "store", "workspace", "home"]) mkdirSync(join(this.dir, d), { recursive: true });
     const cli = join(this.dir, "cli", "claude");
     writeFileSync(cli, FAKE_CLI);
@@ -326,11 +328,15 @@ class Side {
     })();
   }
 
+  private daemonCmd(): string[] {
+    return this.daemonKind === "rust" ? [RUST_DAEMON] : [process.execPath, join(REPO, "server/ai-bridge.mjs")];
+  }
+
   async startDaemon(): Promise<void> {
     if (!this.bridge) return;
     const socket = join(this.dir, "s.sock");
     this.daemon = Bun.spawn(
-      [process.execPath, join(REPO, "server/ai-bridge.mjs"), "--socket", socket, "--store-dir", join(this.dir, "store"), "--parent-pid", String(process.pid)],
+      [...this.daemonCmd(), "--socket", socket, "--store-dir", join(this.dir, "store"), "--parent-pid", String(process.pid)],
       { stdout: "ignore", stderr: Bun.file(join(this.dir, "daemon.log")), env: this.env() },
     );
     await until(() => existsSync(socket), 8000);
@@ -345,7 +351,7 @@ class Side {
     await this.ask("init", {
       workspace: join(this.dir, "workspace"),
       ...this.clocks,
-      ...(this.kind === "rust" ? { ...given, db: this.dbPath, bridge: this.bridge, socket: join(this.dir, "s.sock"), appRoot: REPO } : {}),
+      ...(this.kind === "rust" ? { ...given, db: this.dbPath, bridge: this.bridge, socket: join(this.dir, "s.sock"), store: join(this.dir, "store"), daemonCmd: this.daemonCmd(), appRoot: REPO } : {}),
     });
   }
 
@@ -382,8 +388,16 @@ class Side {
     return until(() => this.calls.some((c) => c.tag === tag && ["onDone", "onError", "onAborted"].includes(c.method)), 10000, `${this.kind} ${tag} end`);
   }
 
+  /** The daemon dies under a live child; the client starts another one. */
+  async killDaemon(): Promise<void> {
+    this.daemon?.kill(9);
+    await this.daemon?.exited;
+  }
+
   async close(): Promise<void> {
     this.child?.kill(9);
+    // A daemon the client respawned is nobody's child here.
+    try { process.kill(Number(readFileSync(join(this.dir, "s.pid"), "utf8").trim()), "SIGTERM"); } catch { /* none */ }
     this.daemon?.kill("SIGTERM");
     await this.daemon?.exited;
   }
@@ -472,9 +486,9 @@ async function parity(
 
 const methods = (calls: unknown[]) => (calls as [string][]).map((c) => c[0]);
 
-async function makeSides(bridge: boolean, cliPath?: string): Promise<[Side, Side]> {
-  const bun = new Side("bun", bridge, cliPath);
-  const rust = new Side("rust", bridge, cliPath);
+async function makeSides(bridge: boolean, cliPath?: string, daemon: Daemon = "script"): Promise<[Side, Side]> {
+  const bun = new Side("bun", bridge, cliPath, daemon);
+  const rust = new Side("rust", bridge, cliPath, daemon);
   await bun.startDaemon();
   await rust.startDaemon();
   await bun.boot({});
@@ -489,7 +503,7 @@ async function makeSides(bridge: boolean, cliPath?: string): Promise<[Side, Side
 }
 
 beforeAll(() => {
-  if (!existsSync(BINARY)) throw new Error(`build the driver first: ${BINARY}`);
+  for (const bin of [BINARY, RUST_DAEMON]) if (!existsSync(bin)) throw new Error(`build first: ${bin}`);
   mkdirSync(join(root, "home"), { recursive: true });
 });
 
@@ -498,10 +512,16 @@ afterAll(() => {
   else console.log("kept", root);
 });
 
-for (const bridge of [false, true]) {
-  describe(`engine parity, ${bridge ? "through the ai-bridge daemon" : "direct child"}`, () => {
+const MODES: [string, boolean, Daemon][] = [
+  ["direct child", false, "script"],
+  ["through Bun's ai-bridge daemon", true, "script"],
+  ["through the Rust daemon", true, "rust"],
+];
+
+for (const [mode, bridge, daemon] of MODES) {
+  describe(`engine parity, ${mode}`, () => {
     let sides: [Side, Side];
-    beforeAll(async () => { sides = await makeSides(bridge); }, 40000);
+    beforeAll(async () => { sides = await makeSides(bridge, undefined, daemon); }, 40000);
     afterAll(async () => { for (const s of sides ?? []) await s.close(); });
 
     const turn = async (s: Side, name: string, text: string, tag: string, options?: Record<string, unknown>) => {
@@ -709,6 +729,11 @@ for (const bridge of [false, true]) {
       expect(methods(calls[0]).at(-1)).toBe("onAborted");
     }, 30000);
 
+    test("a command sent with its context apart", async () => {
+      await parity(sides, "slash", ["sl"], (s) => turn(s, "slash", "/recap now", "sl", { slashContext: "<context>\nX\n</context>" }));
+      expect(JSON.stringify(sides[1].cli("slash"))).toContain('"text":"/recap now"');
+    }, 30000);
+
     test("stop() with a turn in flight", async () => {
       await parity(sides, "stop", ["s"], async (s) => {
         void s.send("stop", "work", "s");
@@ -829,6 +854,19 @@ for (const bridge of [false, true]) {
       }, { observed: false });
       expect(answers).toEqual(["dead", "idle", "completed"]);
     }, 30000);
+
+    test("the daemon dies under a turn: the client reconnects and the turn ends broker-died", async () => {
+      const { calls } = await parity(sides, "brokerdied", ["bd", "bd2"], async (s) => {
+        const sent = s.send("brokerdied", "work", "bd");
+        await s.saw("bd", "onToolStart");
+        await s.killDaemon();
+        await s.ended("bd");
+        await sent;
+        return turn(s, "brokerdied", "hello", "bd2");
+      }, { observed: false });
+      expect(calls[0]).toContainEqual(["onAborted", [{ turnEnd: { end: "error", cause: "broker-died" } }]]);
+      expect(methods(calls[1])).toContain("onDone");
+    }, 40000);
   });
 }
 
