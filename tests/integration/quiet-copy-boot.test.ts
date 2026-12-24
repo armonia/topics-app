@@ -112,6 +112,8 @@ function childEnv(dataDir: string, port: number, extra: Record<string, string>):
   const dirs = [home, path.join(ROOT, "app-data"), path.join(ROOT, "topics-home"), path.join(ROOT, "public"), path.join(ROOT, "tmp")];
   for (const d of dirs) fs.mkdirSync(d, { recursive: true });
   return {
+    // First: the TMPDIR below is narrower than the one it brings.
+    ...spawnedServerHostEnv(),
     PATH: `${BIN}:${process.env.PATH ?? ""}`,
     NO_TLS: "1", BUN_PORT: String(port), PORT: String(port),
     DATA_DIR: dataDir, TOPICS_DATA_DIR: dataDir,
@@ -124,7 +126,6 @@ function childEnv(dataDir: string, port: number, extra: Record<string, string>):
     TOPICS_RELAY_URL: `http://127.0.0.1:${relayRecorder?.port}`,
     HTTPS_PROXY: proxy, HTTP_PROXY: proxy, https_proxy: proxy, http_proxy: proxy,
     NO_PROXY: "localhost,127.0.0.1,::1", no_proxy: "localhost,127.0.0.1,::1",
-    ...spawnedServerHostEnv(),
     ...extra,
   };
 }
@@ -427,11 +428,12 @@ describe("a started copy of the production DB", () => {
   test("d) CONTROL: without quiet the same cleanups remove what a) keeps", async () => {
     // Auto-dispatch off keeps d about the GC: the dispatcher would otherwise start the seeded cards.
     const r = await scenario("gc-control", { [BOOT_TIMER_ENV]: String(QUIET_TIMER_MS) }, {
-      watchMs: QUIET_WATCH_MS, outside: true, sql: "UPDATE app_settings SET auto_dispatch = 0",
+      watchMs: QUIET_WATCH_MS, outside: true, sql: "UPDATE app_settings SET auto_dispatch = 0, worktree_gc_mode = 'remove'",
     });
     const o = r.outside!;
     expect(o.before.worktreeRow).not.toBeNull();
     expect(o.before.deliveryRef && o.before.carryRef && o.before.offloadRound).toBe(true);
+    if (o.after.worktreeFolder) console.log(r.log.split("\n").filter((l) => /\[(worktree-gc|process-cwds)/.test(l)).join("\n"));
     expect(o.after.worktreeFolder).toBe(false);
     expect(o.after.worktreeRow).toBeNull();
     expect(o.after.scratch).toEqual([{ folder: false, registered: false }, { folder: false, registered: false }]);

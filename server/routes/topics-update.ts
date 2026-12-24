@@ -1,4 +1,5 @@
 import { canonicalProjectPath } from "../lib/canonical-project-path";
+import { listIfOnlyProjectChat } from "../lib/project-listing";
 import { clientProjectPathRefused, CLIENT_PROJECT_PATH_ERROR } from "../lib/client-project-path";
 import type { AppContext, RouteHandler, Topic } from "../types";
 import { type AIProvider } from "../providers";
@@ -10,9 +11,11 @@ import { dropTurnCheckpoints } from "../services/turn-checkpoints";
 import { recordRetirement } from "../services/retirement";
 import { parkTopicSession } from "../lib/session-parking";
 import { EFFORT_TIERS } from "../../shared/effort";
+import { LIMITED_CHAT_PROVIDER } from "../lib/chat-tools";
 import { cancelAsk } from "../lib/ask-user-bridge";
 import { isInterfaceRequest } from "../lib/created-by";
 import { isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
+import { PERMISSION_POLICY_VALUES, effectivePolicyForTopic, isPermissionPolicy, legacyAutonomyForPolicy, policyLooseness } from "../lib/permission-policy";
 import { purgeTopicFromUiState, reopenDepsFor } from "./topics-ui-state";
 import { ARCHIVED_WORKTREE_ERROR_CODE, restoreArchivedWorktree } from "../services/archived-worktree";
 
@@ -59,6 +62,13 @@ export function createTopicUpdateRoutes(
         // the `parent_id` column, one indexed row per ancestor.
         const topic = getTopicById(params.id);
         if (!topic) return json({ error: "not found" }, 404);
+        // CHAT-FORK-06: only the native engine holds a chat to its list. With the
+        // provider pinned to it, neither the switch nor a model leads elsewhere
+        // (`resolveTopicProvider`), so what counts is the pin after this change.
+        if (topic.tools && (body.provider !== undefined || body.topicsRouting !== undefined)
+            && (body.provider === undefined ? topic.provider : body.provider) !== LIMITED_CHAT_PROVIDER) {
+          return json({ error: "a chat with a limited list of tools runs only on the engine of Topics", code: "limited_chat" }, 409);
+        }
         // The model of a board card's agent is the card's, not something the
         // agent declares about itself: the thread shows it next to the agent's
         // signature. Only the interface may change it (card 964ea861).
@@ -145,6 +155,11 @@ export function createTopicUpdateRoutes(
         if (body.archived !== undefined) {
           return json({ error: "usa DELETE /api/topics/:id con {archived:true|false}", code: "wrong_route" }, 400);
         }
+        // The policy in force BEFORE any assignment of this request (null = the current project /
+        // global default). Loosening is judged on the effective policy before and after, never on
+        // the raw fields: a chat that follows the default is widened by a new project, a default
+        // or a leftover level just the same.
+        const policyBefore = effectivePolicyForTopic(db as never, { permission_policy: topic.permissionPolicy, project_path: topic.projectPath });
         if (body.projectPath !== undefined) {
           // A project path from a PAIRED DEVICE becomes a root of the
           // file-route allowlist (source 2), and `canonicalProjectPath` only
@@ -175,18 +190,50 @@ export function createTopicUpdateRoutes(
             return json({ error: `autonomyLevel must be one of ${valid.join(', ')}`, code: 'invalid_autonomy_level' }, 400);
           }
           const next = body.autonomyLevel as Topic['autonomyLevel'];
-          // Moving a chat toward less control (ask < auto-apply < yolo) is the person's: an agent that
-          // could PATCH its own topic would otherwise free itself (card 3d385474). Tightening stays open.
-          const autonomyRank = (level: Topic['autonomyLevel'] | undefined) => valid.indexOf(level ?? 'auto-apply');
-          if (autonomyRank(next) > autonomyRank(topic.autonomyLevel) && !(await isVerifiedPerson(req, db))) {
-            return json(personOnlyBody('loosening the autonomy of a chat'), 403);
-          }
+          // Loosening is checked once, below, on the effective policy before and after.
           // L'autonomia decide `--permission-mode`, quindi è un flag di SPAWN
           // come provider e modello: senza il respawn la scelta non avrebbe
           // effetto finché la chat non riparte da sola — cioè sembrerebbe
           // un'impostazione che non fa niente.
           if (next !== topic.autonomyLevel) spawnConfigChanged = true;
+          // The explicit level wins over the default, but only when it differs from the
+          // level the EFFECTIVE policy already maps to: a client echoing it back must not
+          // pin a topic that follows the default, while a plan approval under an «ask»
+          // default (stored level already auto-apply) must still leave the plan.
+          if (next !== legacyAutonomyForPolicy(policyBefore)) {
+            topic.permissionPolicy = next ?? null;
+            spawnConfigChanged = true;
+          }
           topic.autonomyLevel = next;
+        }
+        // «Approva per me» and the other policies: null puts the topic back on the
+        // project / global default. Loosening is the person's, like the autonomy level.
+        if (body.permissionPolicy !== undefined) {
+          const next = body.permissionPolicy;
+          if (next !== null && !isPermissionPolicy(next)) {
+            return json({ error: `permissionPolicy must be null or one of ${PERMISSION_POLICY_VALUES.join(', ')}`, code: 'invalid_permission_policy' }, 400);
+          }
+          const prev = topic.permissionPolicy ?? null;
+          if (next !== prev) {
+            spawnConfigChanged = true;
+            topic.permissionPolicy = next;
+            // Keep the legacy level in step for the readers that predate the policy.
+            if (next) topic.autonomyLevel = legacyAutonomyForPolicy(next);
+          }
+        }
+        // The level never drifts from the policy: a chat on the default carries the level the
+        // default maps to, so a stale «yolo» cannot survive under a stricter default.
+        if (!topic.permissionPolicy && (body.autonomyLevel !== undefined || body.permissionPolicy !== undefined || body.projectPath !== undefined)) {
+          topic.autonomyLevel = legacyAutonomyForPolicy(effectivePolicyForTopic(db as never, { permission_policy: null, project_path: topic.projectPath }));
+        }
+        // One signature check for every way of widening: the policy in force after the
+        // request must not be looser than before unless a verified person sent it.
+        if (body.autonomyLevel !== undefined || body.permissionPolicy !== undefined || body.projectPath !== undefined) {
+          const policyAfter = effectivePolicyForTopic(db as never, { permission_policy: topic.permissionPolicy, project_path: topic.projectPath });
+          if (policyLooseness(policyAfter) > policyLooseness(policyBefore)) {
+            if (!(await isVerifiedPerson(req, db))) return json(personOnlyBody('loosening the permissions of a chat'), 403);
+          }
+          if (policyAfter !== policyBefore) spawnConfigChanged = true;
         }
         if (body.provider !== undefined) {
           const prev = topic.provider ?? null;
@@ -240,6 +287,8 @@ export function createTopicUpdateRoutes(
         // Boolean only; null/undefined leaves it alone. Pure metadata.
         if (body.listed !== undefined && body.listed !== null) {
           topic.listed = body.listed === true;
+        } else if (body.projectPath) {
+          listIfOnlyProjectChat(ctx, topic);
         }
         if (body.disabledContextSources !== undefined) topic.disabledContextSources = body.disabledContextSources;
         // worktreeId update (Phase A · TOPIC-WT-01). NULL = clear binding.

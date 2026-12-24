@@ -16,6 +16,8 @@ export interface ScheduledCard {
   cron: string;
   timeZone: string;
   enabled: boolean;
+  /** Created without the person's signature: off until they switch it on. */
+  awaitingOwner: boolean;
   nextRunAt: string;
   lastRunAt: string | null;
   lastResult: 'created' | 'skipped' | null;

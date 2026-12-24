@@ -34,6 +34,9 @@
  *      Measured on run 33027396174 (2026-08-27): the job `check` went red on
  *      "Click-to-ink budget" with no ink number anywhere in the log.
  *
+ * On a self-hosted runner the bench does not run at all (exit 2, see judge()):
+ * the budget binds in the pull request's `ink-budget` job, on a GitHub-hosted one.
+ *
  * Exit 2 does NOT hide a broken app: the very same spec runs inside the E2E
  * shards, in their own job, where a failure to drive the app is a real red.
  * What is silenced here is only the second verdict on the same fact.
@@ -77,6 +80,7 @@ const GESTURES: Array<{ key: string; label: string; answer: string }> = [
   { key: "cmdk-open", label: "open the command palette (1000-topic seed)", answer: "the palette dialog" },
   { key: "cmdk-filter", label: "type a query in the palette (1000-topic seed)", answer: "the first filtered result" },
   { key: "menu-open", label: "open the add-pane menu", answer: "the menu rows" },
+  { key: "menu-close", label: "close the add-pane menu", answer: "the menu gone from the screen" },
   { key: "pane-open", label: "open a new pane from the menu", answer: "the new pane" },
   { key: "board-open", label: "open the board tab", answer: "a card's title on the board" },
   { key: "project-switch", label: "switch to another project", answer: "that project's window" },
@@ -303,16 +307,36 @@ function pad(s: string, n: number): string {
  * recent gates runs put "open a card" at 26-31 ms median; bbff9377e alone hit
  * 108.9 ms and the next merge, same code, measured 23.1 ms. Only a fresh
  * measurement is repeated: `--no-run` and `--stall` judge what they were given.
+ *
+ * A SELF-HOSTED RUNNER DOES NOT MEASURE. Load puts it over budget, a red there is
+ * only a warning, and the two measures (4 min each) pushed `gates` past its 25 min
+ * and cost two merge groups (23/12/2026).
  */
-function judge(): number {
-  const first = main();
-  const args = process.argv.slice(2);
-  if (first !== OVER_BUDGET || args.includes("--no-run") || args.includes("--stall")) return first;
+export function judge({ runnerEnvironment, args, resultPath, measure, overloaded }: {
+  /** `RUNNER_ENVIRONMENT` of GitHub Actions; undefined outside of it. */
+  runnerEnvironment: string | undefined;
+  args: string[];
+  resultPath: string;
+  measure: () => number;
+  overloaded: () => boolean;
+}): number {
+  const given = args.includes("--no-run") || args.includes("--stall");
+  if (runnerEnvironment === "self-hosted" && !given) {
+    // No result file, not even an older one: check-perf runs only when it exists.
+    rmSync(resultPath, { force: true });
+    console.error(
+      "check:ink: not measured on a self-hosted runner: a red there is only a warning, " +
+        "the budget binds in the PR's ink-budget job (exit 2).",
+    );
+    return NOT_MEASURED;
+  }
+  const first = measure();
+  if (first !== OVER_BUDGET || given) return first;
   console.log("\ncheck:ink: over budget once, measuring again with the same budget…\n");
-  const second = main();
-  if (second === OVER_BUDGET && runnerTooLoaded(loadavg()[0] ?? 0, cpus().length)) {
+  const second = measure();
+  if (second === OVER_BUDGET && overloaded()) {
     // No result file: the spec-flow check-perf step that follows runs only when it exists.
-    rmSync("test-results/ink-latency.json", { force: true });
+    rmSync(resultPath, { force: true });
     console.error(
       `\ncheck:ink: over budget twice, but the runner is oversubscribed (load ${loadavg()[0]?.toFixed(1)} on ` +
         `${cpus().length} cores): the number describes the machine, not the app. Not measured (exit 2).`,
@@ -322,4 +346,12 @@ function judge(): number {
   return second;
 }
 
-process.exit(judge());
+if (import.meta.main) {
+  process.exit(judge({
+    runnerEnvironment: process.env.RUNNER_ENVIRONMENT,
+    args: process.argv.slice(2),
+    resultPath: RESULT_PATH,
+    measure: main,
+    overloaded: () => runnerTooLoaded(loadavg()[0] ?? 0, cpus().length),
+  }));
+}

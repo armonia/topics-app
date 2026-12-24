@@ -12,6 +12,7 @@ import { awaitProcess, clampWaitTimeout, compileUntil, openWatch, watchesForProc
 import { isGlobalOrchestratorSession } from "../services/global-orchestrator-session";
 import { commandGroupArgv, confineCommandCwd } from "../lib/command-process";
 import { captureProcessGroup, closeCommandProcessGroup, commandProcessGroupStopPath, commandProcessGroup, forgetCommandProcessGroupIfGone, processGroupAlive, processGroupIdentityMatches, registerCommandProcessGroup, type ProcessGroupIdentity } from "../lib/command-process-groups";
+import { commandStartRefusal } from "../lib/session-policy";
 import { cardIdForTopic, reconcileClosedCommandProcesses } from "./command-process-lifecycle";
 import { closeLostRun } from "../lib/command-runs";
 import { createCommandRunsRoute } from "./command-runs";
@@ -20,14 +21,14 @@ import { pushBackgroundChanged } from "../lib/command-background";
 import { isPidAlive } from "../lib/pid-liveness";
 import { commandGroupHooks, commandServiceWatch, settleJobRun, settlePersonRun, settleWakeReadInTurn, startCommandProcess, stopCommand } from "./processes-commands";
 import { bumpProcessDetection } from "./processes-detection";
-import { addToRecent, appendOutput, trimRecent } from "./processes-output";
+import { addToRecent, appendOutput, endOfRow, trimRecent } from "./processes-output";
 import { SCRIPTS_CACHE_TTL, exitPathOf, invalidateScriptsCache, loadProcessRegistry, logPathOf, pidStartTime, saveState } from "./processes-persist";
 // Evaluated for its hook: it installs the registry restore that loadProcessRegistry runs.
 import "./processes-restore";
 import { defaultLifecycleHooks } from "../services/lifecycle-hooks";
 import { finishBackgroundShell, sweepOrphanedShellTree } from "./processes-shells";
 import { broadcastScriptsUpdate, getPortsForProcesses, notifyScriptOutput, publicRow } from "./processes-snapshot";
-import { MAX_RECENT, type ScriptProcess, isJobRun, isPersonRun, recentScripts, runningScripts, scriptsResponseCache, setScriptsResponseCache, setBroadcastCtx } from "./processes-state";
+import { MAX_RECENT, type ScriptProcess, forgottenEnds, isJobRun, isPersonRun, recentScripts, runningScripts, scriptsResponseCache, setScriptsResponseCache, setBroadcastCtx } from "./processes-state";
 
 export { commandBackgroundWork, commandServices, topicCommandProcesses, liveCommandsOf, isChatServerTask, commandWakeState, stopCommandWakesOf, stopQuietCommandsOf, sessionsAwaitingCommandWake } from "./processes-commands";
 export { startProcessDetection } from "./processes-detection";
@@ -38,7 +39,8 @@ export {
   stopCardCommandProcesses, stopTopicCommandProcesses,
 } from "./command-process-lifecycle";
 
-export function createProcessesRouter(ctx: AppContext): RouteHandler {
+/** `productionRoot`: injected by the test, the checkout the server runs from. */
+export function createProcessesRouter(ctx: AppContext, options: { productionRoot?: string } = {}): RouteHandler {
   loadProcessRegistry();
   const { json } = ctx;
   setBroadcastCtx(ctx); // store for pollPidExit callbacks
@@ -467,6 +469,9 @@ export function createProcessesRouter(ctx: AppContext): RouteHandler {
         if (!verdict.ok) return json({ error: verdict.reason }, 403);
         const replacement = verdict.updatedInput?.command;
         if (typeof replacement === "string" && replacement.trim()) command = replacement;
+        // The refusals `Bash` has, on what really starts and where: this door is open to every engine.
+        const refusal = commandStartRefusal(ctx, { sessionKey, command, cwd, productionRoot: options.productionRoot });
+        if (refusal) return json({ error: refusal }, 403);
         try {
           const started = startCommandProcess({
             projectPath: r.path, cwd, command, sessionKey, description: body?.description,
@@ -513,6 +518,15 @@ export function createProcessesRouter(ctx: AppContext): RouteHandler {
       if (!sp) return json({ error: "Process not found" }, 404);
       const offset = parseInt(url.searchParams.get("offset") || "0", 10);
       return json(outputPayload(sp, offset));
+    }
+
+    // GET /api/scripts/:id/end — how a run ended, also once the list above no longer carries it
+    const endMatch = method === "GET" && pathname.match(/^\/api\/scripts\/([^/]+)\/end$/);
+    if (endMatch) {
+      const sp = getScript(endMatch[1]);
+      const end = sp ? endOfRow(sp) : forgottenEnds.get(endMatch[1]);
+      if (!end) return json({ error: "Process not found" }, 404);
+      return json(end);
     }
 
     // POST /api/scripts/:id/stop — kill a running process

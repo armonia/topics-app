@@ -13,9 +13,11 @@
  *
  * @covers PERSON-SIG-01
  * @covers PERSON-SIG-11
+ * @covers PERSON-GESTURE-01
  */
 import { describe, test, expect, beforeAll, beforeEach, afterAll, afterEach, mock } from 'bun:test';
 import { createHash } from 'node:crypto';
+import type { GestureInit } from './personGesture';
 
 let realIndex: {
   isTauri: boolean;
@@ -119,7 +121,7 @@ afterAll(() => {
   else w.window = realWindow as Record<string, unknown>;
 });
 
-const wrappedFetch = () => w.window!.fetch as typeof fetch;
+const wrappedFetch = () => w.window!.fetch as (input: RequestInfo | URL, init?: GestureInit) => Promise<Response>;
 
 /** installNetShim also enrolls the person key under Tauri: let that finish, then start the record clean. */
 async function install() {
@@ -134,7 +136,7 @@ async function install() {
 describe('the person signature on writes (Tauri)', () => {
   test('a POST with a body is signed on method, path with query and the sha256 of the body', async () => {
     await install();
-    await wrappedFetch()('/api/tasks?x=1', { method: 'post', body: '{"a":"è"}', headers: { 'X-Client-Id': 'tab-1' } });
+    await wrappedFetch()('/api/tasks?x=1', { personGesture: true, method: 'post', body: '{"a":"è"}', headers: { 'X-Client-Id': 'tab-1' } });
     expect(calls[1]!.url).toBe(`${PROXY}/api/tasks?x=1`);
     expect(calls[1]!.headers.get('X-Topics-Person-Signature')).toBe(SIGNED);
     expect(calls[1]!.headers.get('X-Client-Id')).toBe('tab-1');
@@ -143,22 +145,22 @@ describe('the person signature on writes (Tauri)', () => {
 
   test('a write with no body signs the hash of the empty string', async () => {
     await install();
-    await wrappedFetch()('/api/tasks/1', { method: 'DELETE' });
+    await wrappedFetch()('/api/tasks/1', { personGesture: true, method: 'DELETE' });
     expect(invokes).toEqual([{ cmd: 'person_sign', args: { method: 'DELETE', path: '/api/tasks/1', bodyHash: EMPTY_SHA, reason: 'Topics: approve DELETE /api/tasks/1' } }]);
   });
 
   test('the hash follows the bytes of binary and form bodies', async () => {
     await install();
     const bytes = new Uint8Array([1, 2, 3, 250]);
-    await wrappedFetch()('/api/a', { method: 'PUT', body: bytes });
-    await wrappedFetch()('/api/b', { method: 'PUT', body: bytes.buffer });
-    await wrappedFetch()('/api/c', { method: 'POST', body: new URLSearchParams({ q: 'a b', r: 'è' }) });
+    await wrappedFetch()('/api/a', { personGesture: true, method: 'PUT', body: bytes });
+    await wrappedFetch()('/api/b', { personGesture: true, method: 'PUT', body: bytes.buffer });
+    await wrappedFetch()('/api/c', { personGesture: true, method: 'POST', body: new URLSearchParams({ q: 'a b', r: 'è' }) });
     expect(invokes.map((i) => i.args!.bodyHash)).toEqual([sha(bytes), sha(bytes), sha('q=a+b&r=%C3%A8')]);
   });
 
   test('a body that cannot be read ahead goes out unsigned and never asks the shell', async () => {
     await install();
-    await wrappedFetch()('/api/upload', { method: 'POST', body: new FormData() });
+    await wrappedFetch()('/api/upload', { personGesture: true, method: 'POST', body: new FormData() });
     expect(calls).toHaveLength(1);
     expect(calls[0]!.headers.get('X-Topics-Person-Signature')).toBeNull();
     expect(invokes).toEqual([]);
@@ -167,7 +169,7 @@ describe('the person signature on writes (Tauri)', () => {
   test('a Request passed as input is signed from its own method, url and body', async () => {
     await install();
     const request = new Request(`${PROXY}/api/items?z=9`, { method: 'PATCH', body: 'hello', headers: { 'X-Client-Id': 'tab-2' } });
-    await wrappedFetch()(request);
+    await wrappedFetch()(request, { personGesture: true });
     expect(calls[1]!.headers.get('X-Topics-Person-Signature')).toBe(SIGNED);
     expect(calls[1]!.headers.get('X-Client-Id')).toBe('tab-2');
     expect(invokes).toEqual([{ cmd: 'person_sign', args: { method: 'PATCH', path: '/api/items?z=9', bodyHash: sha('hello'), reason: 'Topics: approve PATCH /api/items' } }]);
@@ -178,10 +180,27 @@ describe('the person signature on writes (Tauri)', () => {
   test('a write the server does not reserve goes out once, unsigned, with no gesture', async () => {
     await install();
     reserved = false;
-    await wrappedFetch()('/api/cards/1/approve', { method: 'POST', body: '{}' });
+    await wrappedFetch()('/api/cards/1/approve', { personGesture: true, method: 'POST', body: '{}' });
     expect(calls).toHaveLength(1);
     expect(calls[0]!.headers.get('X-Topics-Person-Signature')).toBeNull();
     expect(invokes).toEqual([]);
+  });
+
+  test('a refused write the app sent by itself comes back as it is: no question, no signature', async () => {
+    await install();
+    const autonomy = { method: 'PATCH', body: '{"autonomyLevel":"yolo"}' };
+    expect((await net.apiFetch('/api/topics/1', autonomy)).status).toBe(403);
+    expect((await wrappedFetch()('/api/topics/1', autonomy)).status).toBe(403);
+    expect((await wrappedFetch()(new Request(`${PROXY}/api/topics/1`, autonomy))).status).toBe(403);
+    expect(calls.map((c) => c.method)).toEqual(['PATCH', 'PATCH', 'PATCH']);
+    expect(invokes).toEqual([]);
+  });
+
+  test('the desktop app can act as the person with a registered key, not without', async () => {
+    const { personCanAct } = await import('./passkey');
+    const server = (enrolled: boolean) => async () => new Response(JSON.stringify({ enrolled, accepted: false }));
+    expect(await personCanAct(server(true))).toBe(true);
+    expect(await personCanAct(server(false))).toBe(false);
   });
 
   test('a GET and a HEAD are not signed and never ask the shell', async () => {
@@ -198,7 +217,7 @@ describe('the person signature on writes (Tauri)', () => {
     await install();
     // In a browser `window` is the global; here the shimmed fetch is handed over by hand.
     w.fetch = w.window!.fetch;
-    await net.apiFetch('/api/chat/tool-response', { method: 'POST', body: '{}' });
+    await net.apiFetch('/api/chat/tool-response', { personGesture: true, method: 'POST', body: '{}' });
     expect(calls[1]!.headers.get('X-Topics-Person-Signature')).toBe(SIGNED);
     expect(invokes[0]!.args!.bodyHash).toBe(sha('{}'));
   });
@@ -213,7 +232,7 @@ describe('the person signature on writes (Tauri)', () => {
   test('when the shell cannot sign, the write goes out without the header', async () => {
     signFails = true;
     await install();
-    await wrappedFetch()('/api/tasks', { method: 'PATCH', body: 'x', headers: { 'X-Client-Id': 'tab-1' } });
+    await wrappedFetch()('/api/tasks', { personGesture: true, method: 'PATCH', body: 'x', headers: { 'X-Client-Id': 'tab-1' } });
     expect(calls).toHaveLength(1);
     expect(calls[0]!.headers.get('X-Topics-Person-Signature')).toBeNull();
     expect(calls[0]!.headers.get('X-Client-Id')).toBe('tab-1');

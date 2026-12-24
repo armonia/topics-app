@@ -13,6 +13,8 @@ import type { Topic, ChatMessage, WSMessage, UpdateTopicRequest, CompactionMarke
 import type { SendMessageOptions, StopSessionOptions } from '../../hooks/useChat';
 import { chatApi, uploadApi, filesApi, autoNameApi, memoryApi, topicsApi, apiErrorCode } from '../../lib/api';
 import { useComposerDock } from './useComposerDock';
+import { useComposerFieldHeight } from './useComposerFieldHeight';
+import { forgetKnownEmpty, knownEmpty } from '../../state/knownEmpty';
 import { composerMayTakeFocus } from './composerFocus';
 import { forgetProjectNewChat, isProjectNewChat, setDraftDirty } from '../../state/draftPane';
 import { ChatEmptyState } from './ChatEmptyState';
@@ -45,7 +47,8 @@ import { DeckAskContext } from './deckAskContext';
 import { findDeckAsk } from '../../state/pendingAsk';
 import { useOpenQuestions } from '../../hooks/useOpenQuestions';
 import { useQuestionsToAnswer } from '../../hooks/useQuestionsToAnswer';
-import { answerOpenQuestion } from '../../lib/openQuestionAnswer';
+import { answerOpenQuestion, parseOpenQuestionAnswer } from '../../lib/openQuestionAnswer';
+import { joinOpenQuestionParts, readableAnswers, splitOpenQuestionAnswers } from '../../../../shared/open-questions';
 import { MailWaitBanner } from '../MailWaits/MailWaitBanner';
 import { PlanApprovalBar } from './PlanApprovalBar';
 import { useGoal } from '@/hooks/useGoal';
@@ -363,10 +366,11 @@ function ChatPaneComponent({
   }, [draftKey]);
   const [editingMessage, setEditingMessage] = useState<ChatMessage | null>(null);
   // Niente sfratto mentre c'è roba non ancora salvata da nessuna parte. Bozza,
-  // coda e scroll sono già persistiti e sopravvivono da soli; questi tre no, e
+  // coda e scroll sono già persistiti e sopravvivono da soli; questi no, e
   // uno smontaggio li perderebbe in silenzio.
-  usePaneHold(pendingImages.length > 0 || pendingFiles.length > 0 || editingMessage !== null);
-  const { fastMode, providerOverride, providerOnly, effort, topicsRouting, autonomy, setAutonomy, isDraftTopic, handleTopicsRoutingChange, handleProviderOverrideChange, handleProviderOnlyChange, handleEffortChange, defaultProviderLabel, pinnedModel, toggleFastMode, handleAutonomyChange } = useComposerPicks({ topic, onUpdateTopic, toast });
+  usePaneHold(pendingImages.length > 0 || pendingFiles.length > 0 || mentionedFiles.length > 0
+    || editingMessage !== null || replyingTo !== null || uploading);
+  const { fastMode, providerOverride, providerOnly, effort, topicsRouting, autonomy, setAutonomy, isDraftTopic, handleTopicsRoutingChange, handleProviderOverrideChange, handleProviderOnlyChange, handleEffortChange, defaultProviderLabel, pinnedModel, toggleFastMode, handlePermissionPolicyChange } = useComposerPicks({ topic, onUpdateTopic, toast });
   const [othersTyping, setOthersTyping] = useState(false);
   const [othersTypingText, setOthersTypingText] = useState('');
   const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -471,6 +475,8 @@ function ChatPaneComponent({
   useEffect(() => {
     if (currentMessages.length > 0 && isProjectNewChat(topic.id)) forgetProjectNewChat(topic.id);
   }, [topic.id, currentMessages.length]);
+  const hasMessages = currentMessages.length > 0;
+  useEffect(() => { if (hasMessages) forgetKnownEmpty(topic.sessionKey); }, [topic.sessionKey, hasMessages]);
   // Sticky current-todo strip (CHAT-TODO-01): mirror the latest TodoWrite above
   // the composer so the plan stays visible while typing.
   const latestTodo = useMemo(() => selectLatestTodo(currentMessages), [currentMessages]);
@@ -522,6 +528,14 @@ function ChatPaneComponent({
   // BOZZA non ha storia da caricare, quindi nasce già sondata (ed è l'unico
   // caso in cui il centro si vede subito, che è poi quello che conta).
   const [historyProbed, setHistoryProbed] = useState(() => topic.id.startsWith('draft:'));
+  // Read again when the history has answered, which wrote the empty copy: a
+  // later read of the same chat (a reconnect) raises `loading`, and must not
+  // take an empty chat off its centre.
+  const emptyOnDevice = useMemo(
+    () => knownEmpty(topic.id, topic.sessionKey),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `historyProbed` is the signal that the copy on disk changed
+    [topic.id, topic.sessionKey, historyProbed],
+  );
   useEffect(() => {
     let alive = true;
     setReplyingTo(null);
@@ -574,9 +588,10 @@ function ChatPaneComponent({
 
   // Where the composer sits (centred when the chat is empty) and how it moves:
   // `useComposerDock`.
-  const { inputAreaHeight, paneHeight, composerCentered, composerOffset, showGreeting, composerResizeRef, startDescent, settleDescent, bornFromDraft } = useComposerDock({
-    topicId: topic.id, paneRootRef, inputAreaRef, greetingRef, textareaRef, isFocused, historyProbed, loading: currentLoading, messageCount: currentMessages.length,
+  const { inputAreaHeight, paneHeight, greetingHeight, composerCentered, composerOffset, showGreeting, composerResizeRef, startDescent, settleDescent, bornFromDraft } = useComposerDock({
+    topicId: topic.id, paneRootRef, inputAreaRef, greetingRef, textareaRef, isFocused, historyProbed, knownEmpty: emptyOnDevice, loading: currentLoading, messageCount: currentMessages.length,
   });
+  const composerField = useComposerFieldHeight({ message, paneHeight, inputAreaHeight, greetingHeight, inputAreaRef, greetingRef, textareaRef });
   // Mark topic as read when this chat pane gains focus (covers ProjectWindow usage)
   // Solo il ping di focus: l'azzeramento locale e la POST di lettura li fa
   // `sendWS`, e solo quando c'è davvero qualcosa di non letto.
@@ -630,12 +645,6 @@ function ChatPaneComponent({
     });
     return () => { unsub(); if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current); };
   }, [onWSMessage, topic.id]);
-
-  // L'auto-crescita del campo di testo sta in ChatInput, non qui: dipende anche
-  // dalla LARGHEZZA del campo, che cambia quando i controlli scendono sulla
-  // seconda riga — e quella condizione la conosce solo il composer. Misurata da
-  // qui, l'altezza restava quella calcolata alla larghezza di prima e sotto il
-  // testo avanzava una riga vuota.
 
   const uploadFiles = useCallback(async (files: File[]) => {
     const uploaded: { file: File; path: string }[] = []; const failed: string[] = [];
@@ -692,7 +701,7 @@ function ChatPaneComponent({
     for (const m of currentMessages) {
       const who = m.role === 'user' ? 'You' : 'Assistant';
       const when = m.timestamp ? ` · ${new Date(m.timestamp).toLocaleString()}` : '';
-      lines.push(`### ${who}${when}`, '', m.content || '', '');
+      lines.push(`### ${who}${when}`, '', readableAnswers(m.content || ''), '');
     }
     const blob = new Blob([lines.join('\n')], { type: 'text/markdown' });
     const url = URL.createObjectURL(blob);
@@ -745,7 +754,8 @@ function ChatPaneComponent({
   // was in memory and it was nowhere. Both outcomes speak now, and the server's
   // own sentence wins over the fallback.
   const handleRememberMessage = useCallback(async (msg: ChatMessage) => {
-    const snippet = msg.content.length > 300 ? msg.content.slice(0, 300) + '...' : msg.content;
+    const said = readableAnswers(msg.content);
+    const snippet = said.length > 300 ? said.slice(0, 300) + '...' : said;
     try {
       await memoryApi.appendToTopic(topic.id, snippet);
       toast.success(tr('chat.remember.saved'));
@@ -774,7 +784,8 @@ function ChatPaneComponent({
 
   const handleEditMessage = useCallback((msg: ChatMessage) => {
     setEditingMessage(msg);
-    setMessage(msg.content);
+    // An answer to an open question: only the answer is edited, its lead stays.
+    setMessage(parseOpenQuestionAnswer(msg.content)?.answer ?? msg.content);
     setTimeout(() => textareaRef.current?.focus(), 50);
   }, [setMessage]);
 
@@ -785,7 +796,8 @@ function ChatPaneComponent({
 
   const handleSubmitEdit = useCallback(async () => {
     if (!editingMessage || !editMessage || !message.trim()) return;
-    const content = message.trim();
+    const [answered] = parseOpenQuestionAnswer(editingMessage.content) ? splitOpenQuestionAnswers(editingMessage.content) : [];
+    const content = answered?.kind === 'answer' ? joinOpenQuestionParts([{ ...answered, answer: message.trim() }]) : message.trim();
     setEditingMessage(null);
     setMessage('');
     await editMessage(topic.sessionKey, editingMessage.id, content);
@@ -925,7 +937,7 @@ function ChatPaneComponent({
       for (const mf of curMentioned) { try { const c = await filesApi.content(mf.path); parts.push(`<file path="${mf.path}">\n${c.length > 10000 ? c.slice(0, 10000) + '\n...(truncated)' : c}\n</file>`); } catch { parts.push(`<file path="${mf.path}">\n(Error reading file)\n</file>`); } }
       finalMessage = `[Context files]\n${parts.join('\n\n')}\n[/Context files]\n\n${finalMessage}`;
     }
-    if (curReply) { const qt = curReply.content.length > 120 ? curReply.content.slice(0, 120) + '...' : curReply.content; finalMessage = qt.split('\n').map(l => `> ${l}`).join('\n') + '\n\n' + finalMessage; }
+    if (curReply) { const said = readableAnswers(curReply.content), qt = said.length > 120 ? said.slice(0, 120) + '...' : said; finalMessage = qt.split('\n').map(l => `> ${l}`).join('\n') + '\n\n' + finalMessage; }
 
     // Instant auto-name: set title from first message text immediately
     if (finalMessage && currentMessages.length === 0 && (topic.name === 'New Chat' || topic.name.startsWith('New '))) {
@@ -1009,7 +1021,7 @@ function ChatPaneComponent({
   // With stable identities only the growing last bubble (whose `msg` object
   // actually changes) re-renders.
   const handleCopyMessage = useCallback(async (msg: ChatMessage) => {
-    if (await copyText(msg.content)) {
+    if (await copyText(readableAnswers(msg.content))) {
       setCopiedMsgId(msg.id);
       setTimeout(() => setCopiedMsgId(null), 2000);
     } else {
@@ -1323,7 +1335,7 @@ function ChatPaneComponent({
         <UnsentStrip sessionKey={topic.sessionKey} />
         {commandAnswer && <CommandAnswerCard answer={commandAnswer} isMobile={isMobile} onDismiss={() => { if (commandAnswer.kind === 'running') compactWatchRef.current = null; setCommandAnswer(null); }} />}
         {sideQuestion.state && <SideQuestionPanel state={sideQuestion.state} onClose={sideQuestion.close} tr={tr} />}
-        <ChatInput onRunCommand={(text) => { void handleSendMessage(undefined, text); }} autonomy={autonomy} onAutonomyChange={handleAutonomyChange} isMobile={isMobile} isFocused={isFocused} topic={topic} currentMessages={currentMessages} currentStreaming={currentStreaming} stoppedByUser={currentStoppedByUser} message={message} setMessage={setMessage} pendingFiles={pendingFiles} pendingImages={pendingImages} setPendingImages={setPendingImages} uploading={isUploading} replyingTo={replyingTo} setReplyingTo={setReplyingTo} isRecording={isRecording} recordingTime={recordingTime} fileInputRef={fileInputRef} textareaRef={textareaRef} onSubmit={handleSendMessage} onStop={() => { void stopSession(topic.sessionKey); }} onKeyDown={handleKeyDown} onFileSelect={handleFileSelect} removePendingFile={removePendingFile} onPaste={handlePaste} startRecording={startRecording} stopRecording={stopRecording} formatRecordingTime={formatRecordingTime} isImageFile={isImageFile} chatError={chatError[topic.sessionKey] ?? null} sendMessageDirect={async (c: string) => {
+        <ChatInput fieldHeight={composerField} onRunCommand={(text) => { void handleSendMessage(undefined, text); }} onPermissionPolicyChange={handlePermissionPolicyChange} isMobile={isMobile} isFocused={isFocused} topic={topic} currentMessages={currentMessages} currentStreaming={currentStreaming} stoppedByUser={currentStoppedByUser} message={message} setMessage={setMessage} pendingFiles={pendingFiles} pendingImages={pendingImages} setPendingImages={setPendingImages} uploading={isUploading} replyingTo={replyingTo} setReplyingTo={setReplyingTo} isRecording={isRecording} recordingTime={recordingTime} fileInputRef={fileInputRef} textareaRef={textareaRef} onSubmit={handleSendMessage} onStop={() => { void stopSession(topic.sessionKey); }} onKeyDown={handleKeyDown} onFileSelect={handleFileSelect} removePendingFile={removePendingFile} onPaste={handlePaste} startRecording={startRecording} stopRecording={stopRecording} formatRecordingTime={formatRecordingTime} isImageFile={isImageFile} chatError={chatError[topic.sessionKey] ?? null} sendMessageDirect={async (c: string) => {
           // Passa dall'imbuto degli slash: il bottone «Compact now» e
           // l'azione dell'anello mandavano `/compact` come messaggio nudo,
           // quindi non vedevano il banner di stato ne' l'esito. Ora le tre

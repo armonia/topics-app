@@ -263,6 +263,22 @@ queste regole.
    esatto e, se ne manca una, lascia nel thread una nota di avviso (non rifiuta
    la review), cosi' l'agente la corregge alla consegna dopo.
 
+   **In vista c'è cosa cambia, il resto sta sotto «Dettagli».** La riga
+   **Cosa e perché** è l'unica che si legge subito: parole semplici, niente hash,
+   numeri di PR, comandi o nomi di file, e dentro anche il rischio che cambierebbe
+   la scelta. La scheda di una card in review o chiusa mostra quella riga,
+   l'anteprima e la domanda (senza una domanda, anche la **Decisione**, se c'è
+   qualcosa da decidere); la card sulla board solo la riga. La consegna intera e
+   le note fra agenti stanno sotto «Dettagli», chiuso: nel DB non si taglia niente
+   e i cancelli leggono le righe di prima. Un commento di un agente è una nota fra
+   agenti (verdetto, avanzamento, attesa) salvo che porti `options`, che lo dica
+   con `for_person: true` in `comment_task` (`forPerson` nella richiesta), o che
+   sia la prima risposta a ciò che una persona ha scritto. La marca è la colonna
+   `task_comments.agent_note`: non si deduce mai dal testo, e le righe scritte
+   prima restano in vista. Un verdetto che rimanda indietro la card si scrive
+   con `for_person: true`: uno che approva resta una nota. Con una domanda aperta
+   restano in vista anche rischio e decisione.
+
 4. **Anteprima = evidenza DUREVOLE, e il ramo si sceglie con un criterio
    misurabile.** Il testo della regola **non sta più scritto qui** (ed è in
    inglese, come tutto l'envelope): è la costante

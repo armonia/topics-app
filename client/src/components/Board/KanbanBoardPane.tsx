@@ -7,6 +7,7 @@
  * Review column (approve → done / reject → in_progress). Talks only to the
  * project-scoped board API (client/src/lib/board.ts).
  */
+import '../../lib/i18n-board-words';
 import { ProjectPauseStrip } from '../Shared/ProjectPauseStrip';
 import { WeeklyBudgetStrip } from '../Shared/WeeklyBudgetStrip';
 import { useHeldDraft } from './useHeldDraft';
@@ -74,7 +75,7 @@ import { MergedBoardsContext } from './mergedBoards';
 import { useCardBoardSettings } from '../../hooks/useCardBoardSettings';
 import { CREATED_FLASH_MS, PRIORITY_DOT, PRIORITY_LABEL, TOOLBAR_CONTROL_H, TOOLBAR_ICON_W, type BoardFilters, type LiveUsage, type OpenTask } from './constants';
 import { BOARD_PRESET_STORAGE_KEY, initialBoardFilters, presetFilters, taskMatchesFilters } from './taskFilter';
-import { boardCollision } from './format';
+import { boardCollision } from './boardCollision';
 import { FloatingTaskComposer } from './FloatingTaskComposer';
 import { Card } from './Card';
 import { taskActionWord } from './taskActionWords';
@@ -454,9 +455,9 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
   useEffect(() => {
     if (!onMessage) return;
     return onMessage((msg) => {
-      const m = msg as { type?: string; projectId?: string; settings?: BoardSettings; autoDispatch?: boolean; task?: BoardTask;
+      const m = msg as { type?: string; projectId?: string; settings?: BoardSettings; autoDispatch?: boolean; task?: BoardTask; dispatchModel?: string;
         taskId?: string; turnStartedAt?: number; baseMs?: number; liveTokens?: number; model?: string | null;
-        triage?: boolean; waiting?: boolean; ended?: boolean;
+        triage?: boolean; held?: boolean; waiting?: boolean; ended?: boolean;
         lastTool?: LiveUsage['lastTool']; retry?: LiveUsage['retry'] };
       if (m.type === 'task:created' || m.type === 'task:updated' || m.type === 'task:deleted') {
         // In 'all' mode the rows come from `boardTasksStore`, and a
@@ -493,7 +494,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
           if (m.ended === true) { if (!n.has(m.taskId!)) return prev; n.delete(m.taskId!); return n; }
           n.set(m.taskId!, {
             turnStartedAt: m.turnStartedAt ?? Date.now(), baseMs: m.baseMs ?? 0, liveTokens: m.liveTokens ?? 0,
-            model: m.model ?? null, triage: m.triage === true,
+            model: m.model ?? null, held: m.held === true, triage: m.triage === true,
             lastTool: m.lastTool ?? null, retry: m.retry ?? null,
           });
           return n;
@@ -510,6 +511,11 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
         });
       }
       if (m.type === 'board:settings' && m.projectId === projectId && m.settings) setSettings(m.settings);
+      // A global default was written: this board may inherit it, so re-read.
+      if (m.type === 'board:global-cap' && m.dispatchModel !== undefined) {
+        if (hasProject) void boardApi.getSettings(projectId).then(setSettings).catch(() => {});
+        refetch();
+      }
       // Accorpa / separa changes which projects this board reads: a project row
       // update (the only frame it travels in) re-reads a single-project board.
       if (m.type === 'project:updated' && mode !== 'all') refetch();
@@ -525,7 +531,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
         refetch();
       }
     });
-  }, [onMessage, projectId, refetch, mode, flashCreated, mergedChildren]);
+  }, [onMessage, projectId, hasProject, refetch, mode, flashCreated, mergedChildren]);
 
   // Wake-up refresh: a window coming back from sleep/background has yesterday's
   // board (WS events happened while it slept) — and the live "ci sta mettendo"
