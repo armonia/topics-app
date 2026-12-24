@@ -45,6 +45,7 @@ const REASONS: Array<[RegExp, string]> = [
   [/^the card still has open steps$/, "ha ancora passi aperti"],
   [/^waiting for a person to approve the merge$/, "aspetta l'approvazione dell'unione"],
   [/^merge was tried (\d+) times with no effect:? ?(.*)$/s, "unione tentata $1 volte senza arrivare su main. $2"],
+  [/^the next step is start_agent.*$/, "è in coda: parte quando il dispatcher ha un posto"],
   [/^the next step is (\w+).*$/, "il prossimo passo ($1) è in mano all'automazione di sempre"],
   [/^cannot read (.*)$/s, "stato non leggibile ($1)"],
 ];
