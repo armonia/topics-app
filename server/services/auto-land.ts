@@ -41,6 +41,7 @@
  *      owner's rule of 09/11 turned it: technical cards close themselves, with
  *      the whole bar green on the commit that lands.
  */
+import type { AutoMergeIntent, StepOwners } from "../../shared/step-owners";
 import { autoLandedNote } from "../../shared/person-copy";
 import { createLandStall, type StallRound } from "./land-stall";
 import { agentAskInThread, askNeedsPerson, type PersonPath } from "../../shared/workflow";
@@ -62,7 +63,15 @@ export interface AutoLandCard {
    * `classifyDelivery`'s file-based reading in `decide()`) still applies —
    * this only replaces the one line that reads the board's switch.
    */
-  autoMergeIntent?: "board" | "yes" | "no";
+  autoMergeIntent?: AutoMergeIntent;
+  /** Who does each step, in force on this card (KANBAN-RECON-03); absent = nobody chose anything. */
+  owners?: StepOwners;
+  /** A person took the card. */
+  held?: boolean;
+  /** The commit a person marked as reviewed (`review = person`). */
+  personReviewOk?: string | null;
+  /** `conflict = ai_ask` and the AI resolved one: a person says yes before it lands. */
+  conflictAsked?: boolean;
   checksState: "running" | "pass" | "fail" | "unknown" | null;
   checksCommit: string | null;
   checks: ReadonlyArray<Pick<CheckRun, "ok"> & Partial<Pick<CheckRun, "cmd" | "skipped">>> | null;
@@ -92,6 +101,11 @@ export interface AutoLandBoard {
    * review's own row in the bar, naming the commit, and a technical card needs no `invisibile` label.
    */
   scheduledReview?: boolean;
+  /**
+   * An automatic merge needs a positive verdict from a reviewer that is not the author, on the
+   * commit that lands (a person's "reviewed" stands in when `review = person`).
+   */
+  requireVerdict?: boolean;
 }
 
 /** The bar row the scheduled review writes for the commit it judged fit to land. */
@@ -133,8 +147,16 @@ export function autoLandVerdict(
 ): AutoLandVerdict {
   const no = (reason: string): AutoLandVerdict => ({ ok: false, reason });
   if (card.status !== "review" || card.archived) return no("the card is not in review");
+  if (card.held) return no("a person took the card");
   const intent = card.autoMergeIntent ?? "board";
   if (intent === "no") return no("the card's own auto-merge intent is off");
+  const o = card.owners;
+  if (intent === "ai_ask" || o?.approval === "ai_ask") return no("the approval asks a person after the AI's verdict");
+  if (o?.approval === "person") return no("the approval is a person's");
+  if (o?.work === "ai_ask" || o?.review === "ai_ask") return no("the AI's work waits for a person's yes");
+  if (card.conflictAsked) return no("the AI resolved a conflict and asks a person before landing");
+  const personReviewed = !!card.personReviewOk && sameCommit(card.personReviewOk, card.deliveryCommit);
+  if (o?.review === "person" && !personReviewed) return no("the review is a person's and they have not cleared this commit");
   if (intent === "board" && !board.autoMerge) return no("the board's automatic merge is off");
   // A board with no bar has nothing that could be green: `null` is not a pass.
   if (board.declaredChecks < 1) return no("the board declares no bar");
@@ -159,6 +181,11 @@ export function autoLandVerdict(
   }
   // The bar must describe what is about to land, not an earlier round.
   if (!sameCommit(card.checksCommit, card.deliveryCommit)) return no(STALE_CHECKS_REASON);
+  // Author and judge are never the same: without an independent verdict on THIS commit nothing merges by itself.
+  if (board.requireVerdict && !delegated && !(o?.review === "person" && personReviewed)
+    && !all.some((r) => r.cmd === scheduledReviewCmd(card.deliveryCommit!) && r.ok)) {
+    return no("no independent review has cleared this commit");
+  }
   // Only a question that belongs to a person (copy to see, money, public, real people, irreversible)
   // holds the land. "ok?" and a technical choice do not: the system takes it (`askNeedsPerson`, shared/workflow.ts).
   if (askNeedsPerson(card.humanAsk ?? "", card.humanAskClass)) return no("the card asks the person something");
@@ -313,6 +340,13 @@ interface AutoLanderDeps {
    */
   files?: (taskId: string, commit: string) => Promise<string[] | null>;
   /**
+   * The CURRENT head of the delivered branch: a verdict and a green bar speak of one commit only.
+   * `undefined` = this installation cannot ask; `null` = asked and could not read (no land).
+   */
+  head?: (taskId: string) => Promise<string | null | undefined>;
+  /** The branch moved past the delivery: read the delivery again, so the new head is measured and reviewed. */
+  headMoved?: (taskId: string) => void;
+  /**
    * Which of `files` (as of `commit`) are NAMED by what runs or judges the bar:
    * `bunfig.toml`, `scripts/`, `package.json`, `.github/`. A test file that the
    * bar's preload loads is the bar, not a test. `null` = unknown, and a land that
@@ -404,6 +438,15 @@ export function createAutoLander(deps: AutoLanderDeps) {
     if (!verdict.ok) return verdict;
     if (expected !== undefined && !sameCommit(expected, commit)) {
       return { ok: false, reason: `the card moved to another commit (${expected.slice(0, 8)} -> ${commit.slice(0, 8)}): it starts again from the new one` };
+    }
+    if (deps.head) {
+      let head: string | null | undefined;
+      try { head = await deps.head(taskId); } catch { head = null; }
+      if (head === null) return { ok: false, reason: "the head of the branch could not be read" };
+      if (head !== undefined && !sameCommit(head, commit)) {
+        deps.headMoved?.(taskId);
+        return { ok: false, reason: `the branch has a new head (${head.slice(0, 8)}) with no verdict and no checks of its own` };
+      }
     }
     let files: string[] | null = null;
     try { files = deps.files ? await deps.files(taskId, commit) : null; } catch { files = null; }

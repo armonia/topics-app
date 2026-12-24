@@ -215,8 +215,6 @@ export const TASKS_DDL = `CREATE TABLE IF NOT EXISTS tasks (
   -- 20261120100000: the plain-words summary of a card in Review and its key.
   for_you TEXT,
   for_you_key TEXT,
-  -- 20261126190000: per-card override of the board's auto-merge switch.
-  auto_merge_intent TEXT NOT NULL DEFAULT 'board' CHECK (auto_merge_intent IN ('board', 'yes', 'no')),
   -- 20261128090000: the review sweep's measure count, per delivered commit.
   remeasure_commit TEXT,
   remeasure_tries INTEGER NOT NULL DEFAULT 0,
@@ -238,7 +236,9 @@ export const TASKS_DDL = `CREATE TABLE IF NOT EXISTS tasks (
   -- 20261215223600: the card's own chat, stable across runs (KANBAN-150), NULL = none yet.
   topic_id TEXT,
   -- 20261218183542: the registry agent a card runs as (NULL = an ordinary board card).
-  agent_id TEXT
+  agent_id TEXT,
+  -- 20261223180000: the card's approval choice (rebuilt to take 'ai_ask', so it moved to the end).
+  auto_merge_intent TEXT NOT NULL DEFAULT 'board' CHECK (auto_merge_intent IN ('board', 'yes', 'no', 'ai_ask'))
 )`;
 
 /**
@@ -409,3 +409,10 @@ export function alterMigrationsAfter(dopo: string, tabelle: string[], radice: st
  * itself so the test bench and production cannot drift.
  */
 export const PLAN_HIERARCHY_DDL = readFileSync(join(import.meta.dir, "migrations", "20261107200000-plan-hierarchy.sql"), "utf8");
+
+/** The tables of "who does each step" (the migration's CREATE statements: the rest of it rebuilds a column). */
+export const STEP_OWNERS_DDL = readFileSync(join(import.meta.dir, "migrations", "20261223180000-card-step-owners.sql"), "utf8")
+  .replace(/^--.*$/gm, "")
+  .split(";")
+  .filter((statement) => /^\s*CREATE /.test(statement))
+  .join(";");
