@@ -7,6 +7,15 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
+/** Who answers on the public port right now, and why. The panel shows it beside the switch. */
+export type RustFrontState = "off" | "serving" | "notBuilt" | "notStarted" | "gaveUp";
+
+let state: RustFrontState = "off";
+export const getRustFrontState = (): RustFrontState => state;
+export function setRustFrontState(next: RustFrontState): void {
+  state = next;
+}
+
 /** `TOPICS_RUST_FRONT=1|0` wins over the setting. */
 export function rustFrontEnabled(env: Record<string, string | undefined>, settingsRow: string | null | undefined): boolean {
   if (env.TOPICS_RUST_FRONT === "1") return true;
