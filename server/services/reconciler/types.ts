@@ -7,6 +7,8 @@
  * lives in its own `reconciler_*` tables.
  */
 
+import type { StepOwners } from "../../../shared/step-owners";
+
 /** A fact read from the outside world, or "could not tell" with the reason. */
 export type Fact<T> = { known: true; value: T } | { known: false; why: string };
 
@@ -43,6 +45,8 @@ export interface CardFacts {
   /** The delivered commit; null before the first delivery or for a delivery without code. */
   commit: string | null;
   holds: {
+    /** A person took the card ("I'll take it"): nothing is done on it. */
+    taken: boolean;
     /** A question only a person can answer. */
     question: string | null;
     /** The bounce cap left the card to a person. */
@@ -54,6 +58,8 @@ export interface CardFacts {
     openSteps: boolean;
   };
   policy: {
+    /** Who does each step on this card (KANBAN-RECON-03), read again at every pass. */
+    owners: StepOwners;
     dispatchOn: boolean;
     checksDeclared: boolean;
     reviewRequired: boolean;

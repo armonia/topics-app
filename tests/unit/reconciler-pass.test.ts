@@ -23,8 +23,8 @@ afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, f
 function card(over: Partial<CardFacts> = {}): CardFacts {
   return {
     cardId: "card-1", projectId: "p", status: "review", archived: false, round: 1, commit: C1,
-    holds: { question: null, bounceCap: false, deferredUntil: null, blocked: false, openSteps: false },
-    policy: { dispatchOn: true, checksDeclared: true, reviewRequired: true, mergeApproved: true },
+    holds: { taken: false, question: null, bounceCap: false, deferredUntil: null, blocked: false, openSteps: false },
+    policy: { owners: { work: "ai", review: "ai", approval: "ai", conflict: "ai" }, dispatchOn: true, checksDeclared: true, reviewRequired: true, mergeApproved: true },
     turn: known("none"),
     machine: known({ block: null }),
     quota: known({ spentUntil: null }),

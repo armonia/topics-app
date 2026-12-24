@@ -31,6 +31,7 @@ export function decide(f: CardFacts, now: number): Decision {
 
   if (f.archived || f.status === "done") return { kind: "none" };
 
+  if (f.holds.taken) return person("a person took the card");
   if (!f.turn.known) return unread("the agent's turn", f.turn);
   if (f.turn.value === "live") return wait("an agent is at work");
   if (f.holds.question) return person(`a question for a person: ${f.holds.question}`);
@@ -40,6 +41,7 @@ export function decide(f: CardFacts, now: number): Decision {
   if (f.status === "backlog") return person("parked in backlog until a person moves it to todo");
 
   if (f.status === "todo" || f.status === "in_progress") {
+    if (f.policy.owners.work === "person") return person("the work is a person's");
     if (!f.policy.dispatchOn) return wait("dispatch is off or paused for this board", RETRY_DEPENDENCY_MS);
     if (!f.quota.known) return unread("the quota", f.quota);
     const spentUntil = f.quota.value.spentUntil;
@@ -58,7 +60,10 @@ export function decide(f: CardFacts, now: number): Decision {
   if (f.branch.value.onMain || f.pr.value.state === "merged") return act("close", "the delivered commit is already on main");
   if (!f.branch.value.exists) return person("the delivery branch is gone and its commit is not on main");
   if (f.holds.openSteps) return person("the card still has open steps");
-  if (f.pr.value.conflicting) return act("bounce", "the branch conflicts with main");
+  if (f.pr.value.conflicting) {
+    if (f.policy.owners.conflict === "person") return person("the conflict with main is a person's to resolve");
+    return act("bounce", "the branch conflicts with main");
+  }
 
   if (f.policy.checksDeclared) {
     if (!f.checks.known) return unread("the checks", f.checks);
@@ -72,7 +77,10 @@ export function decide(f: CardFacts, now: number): Decision {
     if (c.state === "fail") return act("bounce", "checks are red on the delivered commit");
   }
 
-  if (f.policy.reviewRequired) {
+  if (f.policy.owners.review === "person") {
+    if (!f.review.known) return unread("the review", f.review);
+    if (f.review.value.state !== "pass" || !sameCommit(f.review.value.commit, f.commit)) return person("waiting for a person's review");
+  } else if (f.policy.reviewRequired) {
     if (!f.review.known) return unread("the review", f.review);
     const r = f.review.value;
     if (!sameCommit(r.commit, f.commit) || r.state === "none") return act("review", "no review of the delivered commit");
