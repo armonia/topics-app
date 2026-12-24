@@ -77,6 +77,14 @@ export function isJumpSettling(el: HTMLElement): boolean {
   return settling.has(el);
 }
 
+/** The list a jump is asking Virtuoso to move right now: `scrollToIndex` reaches `scrollTo` in the same call. */
+let asking: HTMLElement | null = null;
+
+/** Is this `scrollTo` the jump's own, and not a follow of the bottom that Virtuoso had armed before it? */
+export function isJumpScroll(el: HTMLElement): boolean {
+  return asking === el;
+}
+
 /**
  * Puts a row `offset` px from the top and keeps it there until it rests, or
  * until the reader touches the list. Returns the function that lets go earlier.
@@ -110,7 +118,11 @@ export function holdRowAt(el: HTMLElement, virtuoso: VirtuosoHandle | null, inde
     drawn = !!row;
     if (!row) {
       rested = 0;
-      if (index >= 0 && frame % JUMP_ASK_EVERY === 0) virtuoso?.scrollToIndex({ index, align: 'start', offset: -offset });
+      if (index >= 0 && frame % JUMP_ASK_EVERY === 0) {
+        asking = el;
+        virtuoso?.scrollToIndex({ index, align: 'start', offset: -offset });
+        asking = null;
+      }
     } else if (measured) {
       const off = rowBody(row).getBoundingClientRect().top - el.getBoundingClientRect().top - offset;
       // A row near the end cannot reach the top: the list stops at its bottom.

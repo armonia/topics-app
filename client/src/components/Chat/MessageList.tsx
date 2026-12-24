@@ -9,7 +9,7 @@ import { LoadOlderDivider } from './LoadOlderDivider';
 import { countItemsAddedAbove } from './itemsAddedAbove';
 import { readerGesture } from './readerGesture';
 import { mergeAtRest, type MergeAtRest } from './mergeAtRest';
-import { coverUntilDrawn, holdRowAt, isJumpSettling, placeRowAt as placeRowAtOffset, rowBody, rowHolder } from './placeRowAt';
+import { coverUntilDrawn, holdRowAt, isJumpScroll, isJumpSettling, placeRowAt as placeRowAtOffset, rowBody, rowHolder } from './placeRowAt';
 import { OLDER_MERGE_SCREENS, OLDER_STAGE_SCREENS } from '../../../../shared/history-paging';
 import { CompactionHoistContext } from './compactionHoist';
 import { splitCompactionSummary } from '../../lib/compactionSummary';
@@ -897,7 +897,7 @@ export function MessageList({
     const guarded = (optionsOrX?: ScrollToOptions | number, y?: number): void => {
       const top = typeof optionsOrX === 'object' ? optionsOrX?.top : y;
       const down = top != null && top > el.scrollTop;
-      if (down && (authorityRef.current.userHeld || disclosureHoldingRef.current()) && !jumpPending() && !isJumpSettling(el)) return;
+      if (down && (authorityRef.current.userHeld || disclosureHoldingRef.current()) && !jumpPending() && !isJumpScroll(el)) return;
       if (typeof optionsOrX === 'object' || optionsOrX === undefined) native(optionsOrX);
       else native(optionsOrX, y ?? 0);
     };
@@ -1897,6 +1897,7 @@ export function MessageList({
       if (
         moved &&
         authorityRef.current.userHeld &&
+        !isJumpSettling(el) && // A jump passes by the bottom, it does not arrive there.
         el.scrollHeight - st - el.clientHeight <= BOTTOM_RELEASE_PX
       ) {
         dispatchScroll({ type: 'reached-bottom', distanceFromBottom: 0 });
@@ -2460,7 +2461,7 @@ export function MessageList({
               // leggendo — non è il momento di riprendergli lo scroll.
               dispatchScroll({
                 type: 'reached-bottom',
-                teleported,
+                teleported: teleported || (!!el && isJumpSettling(el)),
                 distanceFromBottom: el ? el.scrollHeight - el.scrollTop - el.clientHeight : 0,
               });
               setNewMsgCount(0);
