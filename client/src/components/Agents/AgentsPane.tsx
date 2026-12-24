@@ -4,7 +4,7 @@
  * open the same one.
  */
 import { useEffect, useRef, useState } from 'react';
-import { Activity, Bot, Hash, Plus, Repeat, type LucideIcon } from 'lucide-react';
+import { Activity, Bot, Copy, Hash, Plus, Repeat, Settings2, type LucideIcon } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { addCatalogue } from '../../lib/i18n';
 import AGENTS_IT from '../../lib/i18n-agents-it';
@@ -18,6 +18,8 @@ import type { AgentSessionState } from '../../lib/agentSessions';
 import { STATUS_INK } from '../../lib/statusVisual';
 import { RowButton } from '../../ui/primitives/Button';
 import { AutomationsView } from '../Automations/AutomationsView';
+import { WithObjectMenu } from '../Shared/WithObjectMenu';
+import { useCopyWithToast } from '../Shared/ObjectMenu';
 import { AgentDetail } from './AgentDetail';
 import { AgentStateGlyph } from './AgentSessions';
 import { ChannelsView } from './ChannelsView';
@@ -91,14 +93,15 @@ export function AgentsPane({ start }: { start?: AgentsRoute }) {
 function PlacesNav({ page, agents, route, go }: { page: AgentsPageData; agents: { id: string; name: string }[]; route: AgentsRoute; go(route: AgentsRoute): void }) {
   const tr = useT();
   const [making, setMaking] = useState(false);
+  const copy = useCopyWithToast();
   const { items, toLook, channels, groups } = page;
   const current = agentsRouteToHash(route.view === 'agent' ? { view: 'agent', agentId: route.agentId, tab: 'activity' } : route);
   const waiting = toLook.length + groups.reduce((n, g) => n + g.waiting, 0);
-  const place = (to: AgentsRoute, testId: string, Icon: LucideIcon, label: string, tail?: React.ReactNode) => {
+  const place = (to: AgentsRoute, testId: string, Icon: LucideIcon, label: string, tail?: React.ReactNode, menuTarget?: object) => {
     const on = agentsRouteToHash(to) === current;
     return (
       <RowButton
-        key={agentsRouteToHash(to)} data-testid={testId} aria-current={on ? 'page' : undefined} onClick={() => go(to)}
+        {...menuTarget} key={agentsRouteToHash(to)} data-testid={testId} aria-current={on ? 'page' : undefined} onClick={() => go(to)}
         className={`flex min-h-8 flex-none items-center gap-2.5 rounded-md px-2.5 text-body @max-3xl:w-auto ${on ? 'bg-app-hover font-semibold text-app-text' : 'text-app-text-secondary hover:text-app-text'}`}
       >
         <Icon size={15} className="flex-none" aria-hidden="true" />
@@ -117,7 +120,20 @@ function PlacesNav({ page, agents, route, go }: { page: AgentsPageData; agents: 
       {agents.map((agent) => {
         const group = groups.find((g) => g.id === agent.id);
         const state: AgentSessionState | null = !group ? null : group.waiting > 0 ? 'waiting' : group.working > 0 ? 'working' : group.pending > 0 ? 'pending' : null;
-        return place({ view: 'agent', agentId: agent.id, tab: 'activity' }, 'agents-place-agent', Bot, agent.name, state && <AgentStateGlyph state={state} />);
+        const activity: AgentsRoute = { view: 'agent', agentId: agent.id, tab: 'activity' };
+        return (
+          <WithObjectMenu
+            key={agent.id} label={agent.name} testId="agents-place-menu"
+            items={[
+              { id: 'activity', label: tr('agents.tab.activity'), icon: Activity, run: () => go(activity) },
+              page.reg?.agents.some((a) => a.id === agent.id) && { id: 'configure', label: tr('agents.tab.configure'), icon: Settings2, run: () => go({ view: 'agent', agentId: agent.id, tab: 'configure', section: 'identity' }) },
+              { id: 'copy-name', label: tr('objectMenu.copyName'), icon: Copy, run: () => copy(agent.name), separated: true },
+              { id: 'copy-id', label: tr('objectMenu.copyId'), icon: Hash, run: () => copy(agent.id) },
+            ]}
+          >
+            {(menuTarget) => place(activity, 'agents-place-agent', Bot, agent.name, state && <AgentStateGlyph state={state} />, menuTarget)}
+          </WithObjectMenu>
+        );
       })}
       <RowButton data-testid="agent-overview-new" aria-expanded={making} onClick={() => setMaking((v) => !v)} className="flex min-h-8 flex-none items-center gap-2.5 rounded-md px-2.5 text-body text-app-text-secondary hover:text-app-text @max-3xl:w-auto">
         <Plus size={15} aria-hidden="true" /><span className="whitespace-nowrap">{tr('agents.newAgent')}</span>

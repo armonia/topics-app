@@ -145,7 +145,6 @@ describe('what the lists show', () => {
     expect(matchesQuery(docs, 'jarvis', 'Jarvis')).toBe(true);
     expect(matchesQuery(docs, 'backup')).toBe(false);
   });
-
 });
 
 describe('the runs of a job, in full', () => {

@@ -4,12 +4,9 @@
  */
 import { useEffect, useState } from 'react';
 import { apiFetch } from '../../lib/shell/net';
-
-export interface Voice { id: 'cards' | 'seats' | 'proofs'; red: boolean; hoursLost: number; detail: string; cause: string | null }
+import type { RoundState, Voice } from '../../../../shared/topics-check';
 
 export interface Cures { investigated: string[]; capped: string[]; notes: string[] }
-
-export type RoundState = 'waiting' | 'stale' | 'live';
 
 /** The daily reading as the server stores it: colour and reason codes, the words are ours (`auto.check.daily.*`). */
 export interface Daily {
