@@ -26,6 +26,7 @@ topics-gate = { path = "../native/gate" }
 # What every slice builds on, and the slices themselves.
 topics-server-core = { path = "../native/server-core" }
 topics-server-files = { path = "../native/server-files" }
+topics-server-metering = { path = "../native/server-metering" }
 url = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "io-std", "fs", "signal", "process", "time", "sync"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }

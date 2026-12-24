@@ -2,12 +2,19 @@
 
 use serde::{Deserialize, Serialize};
 
-/// What a schedule means (`shared/schedule.ts`).
+pub use crate::schedule::cron::{
+    first_occurrence, is_local_zone, is_repeated_wall_time, next_cron_occurrence, next_occurrence, resolve_zone,
+    validate_schedule, zone_used_by, ValidateOptions, EVERY_FIRST_RUN_CAP_MINUTES, LOCAL_TIME_ZONE,
+};
+pub use crate::schedule::engine::{Engine, Executor, StartResult, TickResult};
+pub use crate::schedule::jobs::{JobsError, JobsService};
+
+/// What a schedule means (`shared/schedule.ts`). `at` is an ISO instant.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum JobSchedule {
     Cron { expr: String, tz: String },
-    Every { minutes: i64 },
+    Every { minutes: f64 },
     At { at: String },
 }
 

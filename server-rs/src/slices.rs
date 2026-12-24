@@ -27,11 +27,11 @@ use topics_server_core::{dirs, settings, Bun, Caller as Asker, Ctx, Db, Events, 
 use crate::channel::{Caller, Via};
 use crate::config::Config;
 use crate::gate::Judged;
-use crate::{files_slice, gate, App};
+use crate::{files_slice, gate, metering_slice, App};
 
 /// Every slice this binary has: one line each.
 pub fn all() -> Vec<Box<dyn Slice>> {
-    vec![Box::new(files_slice::Files::default())]
+    vec![Box::new(files_slice::Files::default()), Box::new(metering_slice::Metering)]
 }
 
 pub struct Enabled {
