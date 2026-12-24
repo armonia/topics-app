@@ -1,9 +1,9 @@
 //! Machine, usage and dashboards of the Topics server, without a transport.
 //!
 //! What is here answers from files, from the database and from the machine. The
-//! routes of S7 that read the live state of the Bun process (the process
-//! registry, the hub's live reader, the waiting inbox, the wake schedule, the
-//! MCP fleet) are not claimed: see `slice.rs`.
+//! routes of S7 that read the live state of other parts of the server (the
+//! process registry, the hub's live reader, the waiting inbox, the wake
+//! schedule, the MCP fleet) are not claimed: see `slice.rs`.
 
 pub mod engine_log;
 pub mod heavy_slot;
