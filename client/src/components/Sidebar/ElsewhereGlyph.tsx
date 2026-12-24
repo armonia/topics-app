@@ -7,7 +7,7 @@ import { useT } from '../../hooks/useT';
 import { usePaneStore } from '../../state/pane/store';
 import { useSpaceWindows } from '../../state/windowPresence';
 import { spaceWindowId } from '../../lib/windowRole';
-import { windowHolding } from '../../lib/moveTab';
+import { windowHolding } from '../../lib/windowTabs';
 
 export function ElsewhereGlyph({ paneId }: { paneId: string }) {
   const tr = useT();

@@ -17,7 +17,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { usePaneStore } from '../../state/pane/store';
 import { ProjectToolPane } from './ProjectToolPane';
 import { ReattachButton } from './ReattachButton';
-import { isStrayProjectPane } from '../../lib/strayPanes';
+import { isStrayProjectPane } from '../../lib/projectPanes';
 import { lazyWarm } from '../../lib/lazyWarm';
 import { loadBoard, loadBrowser, loadAutomations, loadAgents, loadSystem, loadAccountQuotas, loadFeatures, loadDashboard, loadMachineProcesses, loadProfile, loadTerminal } from '../../state/pane/panePreload';
 import { SidebarToggleButton } from '../Shared/SidebarToggleButton';

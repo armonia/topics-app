@@ -69,8 +69,7 @@ import { Spinner } from './Spinner';
 import { currentWindowLabel } from '../../lib/shell/tauri';
 import { reattachTopicToMain } from '../../lib/popOutTopic';
 import { isTauriMac } from '../../lib/shell/index';
-import { isWindowSpace } from '../../lib/windowTabs';
-import { reattachPane } from '../../lib/moveTab';
+import { isWindowSpace, reattachPane } from '../../lib/windowTabs';
 import { spaceWindowId } from '../../lib/windowRole';
 
 /** Past this an address stops being read and starts being scanned. */

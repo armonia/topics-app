@@ -68,8 +68,6 @@ export const I18N_CATALOGUES = new Set([
   "client/src/lib/i18n-hub-context-it.ts",
   "client/src/lib/i18n-hub-context-en.ts",
   "client/src/lib/i18n-unsaved-it.ts",
-  "client/src/lib/i18n-windows-it.ts",
-  "client/src/lib/i18n-windows-en.ts",
   "client/src/lib/i18n-unsaved-en.ts",
   "client/src/lib/i18n-features-it.ts",
   "client/src/lib/i18n-features-en.ts",
