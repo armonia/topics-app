@@ -745,7 +745,7 @@ function groups(vp: Viewport) {
       await recorder.measure("browser pane (new tab)", ".content-flip-layer");
     });
     await recorder.step("browser pane (address typed)", async () => {
-      const address = page.locator("[data-browser-pane]").first().getByRole("textbox").first();
+      const address = page.locator("[data-browser-pane]").first().getByTestId("browser-new-tab-input");
       await address.fill("example.com");
       await address.press("Enter");
       await expect(page.locator("[data-browser-pane]").first()).toBeVisible();
@@ -769,13 +769,6 @@ function groups(vp: Viewport) {
     // title, which opens the same sheet from the bottom.
     await recorder.step("tab sheet (right click)", async () => {
       const tab = isPhone(vp) ? page.getByTestId("mobile-pane-title") : page.locator('[role="tab"][data-tab-extras]').first();
-      // A blank pane opens its sheet on the address by itself, and the focus
-      // is in the page's own field, which keeps its Escape: the right click on
-      // the tab is the door that closes it.
-      if (await page.getByTestId("tab-sheet").count()) {
-        await tab.click({ button: "right" });
-        await expect(page.getByTestId("tab-sheet")).toHaveCount(0);
-      }
       await tab.click({ button: "right" });
       await expect(page.getByTestId("tab-sheet")).toBeVisible({ timeout: 5_000 });
       await recorder.measure("tab sheet", '[data-testid="tab-sheet"]');
