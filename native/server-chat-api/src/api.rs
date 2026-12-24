@@ -24,11 +24,9 @@ pub use crate::topics::ui_state::{
     restore_topic_in_ui_state, retract_topic_tombstone_from_ui_state_value, unpin_project_from_ui_state,
 };
 pub use crate::topics::update::parent_id_of;
-
 pub use crate::stream::{ChatStream, ProviderEvent, ToolDone, TurnInput, Windows};
-
 pub use crate::approvals::permission::{permission_label, UNANNOUNCED_PERMISSION_GRACE_MS};
-pub use crate::approvals::Answer;
+pub use crate::approvals::Answer as ApprovalAnswer;
 pub use crate::terminal::bridge_messages::BridgeMessages;
 pub use crate::terminal::session_create::{
     auto_name_claude_session, auto_name_codex_session, auto_name_opencode_session, auto_name_sweeps, create_session, SessionRequest,
