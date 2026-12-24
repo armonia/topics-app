@@ -26,7 +26,7 @@ use topics_server_native_agent::session::provider::{
 use topics_server_native_agent::session::{Detached, NativeProvider, ProviderConfig};
 use topics_server_native_agent::tools::deps::RoundUsage;
 use topics_server_native_agent::tools::topics::TopicsArgs;
-use topics_server_native_agent::wiring::{tool_deps, ToolPorts};
+use topics_server_native_agent::wiring::{tool_deps, GuardPorts, ToolPorts};
 
 fn say(line: &Value) {
     let mut out = std::io::stdout().lock();
@@ -58,6 +58,41 @@ impl StreamHandler for Events {
 }
 
 struct Outside;
+
+impl ProcessTree for Outside {
+    fn kill_tree(&self, pid: u32) {
+        if let Some(pid) = i32::try_from(pid).ok().filter(|p| *p > 0) {
+            #[cfg(unix)]
+            // SAFETY: a plain signal to the group of a child this test started.
+            unsafe {
+                libc::kill(-pid, libc::SIGKILL);
+            }
+            #[cfg(not(unix))]
+            let _ = pid;
+        }
+    }
+}
+
+impl HostFacts for Outside {
+    fn production_root(&self) -> Option<String> {
+        None
+    }
+    fn worktree_root(&self) -> String {
+        String::new()
+    }
+    fn deletable_folders_setting(&self) -> Option<String> {
+        None
+    }
+    fn app_data_dir(&self) -> String {
+        String::new()
+    }
+}
+
+impl ProtectedRoots for Outside {
+    fn is_protected_root(&self, _: &str, _: &str, _: &str) -> bool {
+        false
+    }
+}
 
 impl ClaudeModels for Outside {
     fn parse(&self, id: &str) -> Option<(String, u32)> {
@@ -228,6 +263,7 @@ fn usage_json(u: RoundUsage) -> Value {
     serde_json::to_value(u).unwrap_or_default()
 }
 
+#[async_trait::async_trait]
 impl SessionHost for Outside {
     fn newest_sonnet(&self) -> String {
         text(&call("newestTested", json!(["sonnet"]))).unwrap_or_default()
@@ -262,7 +298,7 @@ impl SessionHost for Outside {
     fn session_workspace(&self, bound: Option<&str>, key: &str) -> Option<String> {
         text(&call("sessionWorkspace", json!([bound, key])))
     }
-    fn ensure_isolated_workspace(&self, bound: Option<&str>, key: &str) -> Result<(), String> {
+    async fn ensure_isolated_workspace(&self, bound: Option<&str>, key: &str) -> Result<(), String> {
         text(&call("ensureWorkspace", json!([bound, key]))).map_or(Ok(()), Err)
     }
     fn host_guards(&self) -> Value {
@@ -347,11 +383,12 @@ fn world(a: &Value) -> World {
     ));
     let broker = broker::ProcessBroker::new(Some(Arc::new(|id, line| say(&json!({ "note": "wrote", "id": id, "line": line })))));
     let turn_host = Arc::new(TurnHost::new(Lookup::here(PathBuf::from(a["tree"].as_str().unwrap_or_default()))));
-    let ports = ToolPorts { topics: outside.clone(), heavy: outside.clone(), commands: outside.clone(), memo: outside.clone(), server: outside.clone() };
+    let ports = ToolPorts { topics: outside.clone(), heavy: outside.clone(), commands: outside.clone(), memo: outside.clone(), server: outside.clone(), processes: outside.clone() };
+    let guards = GuardPorts { facts: outside.clone(), protected: outside.clone(), live: None };
     let env = Arc::new(process_env);
     let host: Arc<dyn SessionHost> = outside.clone();
     let detached = Detached::new(Arc::new(broker), turn_host, host.clone(), outside.clone(), outside.clone(), env);
-    let tools = tool_deps(ports, detached.clone());
+    let tools = tool_deps(ports, guards, detached.clone());
     let deps = ProviderDeps {
         host,
         engine_host: outside.clone(),

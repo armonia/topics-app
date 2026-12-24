@@ -14,7 +14,7 @@ pub use crate::mcp::{execute_mcp_tool, is_mcp_tool, mcp_tool_specs};
 pub use crate::tools::{coding_tools, execute_tool, is_blank_for_api, load_skill};
 pub use crate::session::provider::{CompleteOptions, KeepAlive, ProviderDeps, SendOptions};
 pub use crate::session::{compact_session_now, CompactNow, NativeProvider, ProviderConfig};
-pub use crate::wiring::{tool_deps, ToolPorts, Wiring};
+pub use crate::wiring::{tool_deps, ToolPorts, Wiring, GuardPorts};
 
 /// One content block of a message, with the field names the model API uses.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

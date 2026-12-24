@@ -237,23 +237,37 @@ async fn at_boot_a_missing_binary_is_built_and_a_build_that_fails_is_not_ready()
     let _ = std::fs::remove_dir_all(&tree);
 }
 
-/// The wiring runs a real tool round of the engine: the gate is closed, so the
-/// call the model asks for is refused and the file is not read.
+/// The wiring runs real tool rounds of the engine with the real guards in front.
 #[tokio::test]
-async fn the_wired_engine_refuses_every_tool_until_the_guards_are_joined() {
+async fn the_wired_engine_asks_the_guards_before_every_tool() {
     let api = FakeApi::start(vec![
-        sse_tool("read_file", "{\"path\":\"secret.txt\"}"),
+        sse_tool("bash", "{\"command\":\"git reset --hard\"}"),
         sse_text("ok"),
     ])
     .await;
     let w = World::new();
     let heard = Heard::new();
     let ws = scratch("ws");
-    std::fs::write(ws.join("secret.txt"), "SECRET").unwrap();
-    let history = run_wired_turn(&w, &api, &ws, heard.clone()).await;
+    run_wired_turn(&w, &api, &ws, heard.clone()).await;
     let results = heard.args_of("onToolResult");
-    assert_eq!(results[0][1], "permissions are not wired");
+    assert!(results[0][1].as_str().is_some_and(|reason| reason.starts_with("Comando bloccato")), "{results:?}"); // allow-italian: the refusal the model reads
     assert_eq!(results[0][2], true);
-    assert!(!format!("{history:?}{:?}", api.bodies()).contains("SECRET"));
+    let _ = std::fs::remove_dir_all(&ws);
+}
+
+#[tokio::test]
+async fn the_wired_engine_runs_what_the_guards_allow() {
+    let api = FakeApi::start(vec![
+        sse_tool("read_file", "{\"path\":\"plain.txt\"}"),
+        sse_text("ok"),
+    ])
+    .await;
+    let w = World::new();
+    let heard = Heard::new();
+    let ws = scratch("ws-read");
+    std::fs::write(ws.join("plain.txt"), "PLAIN").unwrap();
+    run_wired_turn(&w, &api, &ws, heard.clone()).await;
+    let results = heard.args_of("onToolResult");
+    assert!(results[0][1].as_str().is_some_and(|read| read.contains("PLAIN")), "{results:?}");
     let _ = std::fs::remove_dir_all(&ws);
 }
