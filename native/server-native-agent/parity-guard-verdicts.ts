@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 export function fixture() {
   // Outside the temp roots, so that what is here counts as somebody's project.
-  const base = realpathSync(mkdtempSync(join(process.cwd(), "target/guard-fixture-")));
+  const base = realpathSync(mkdtempSync(join(import.meta.dir, "target/guard-fixture-")));
   const tmp = realpathSync(mkdtempSync("/tmp/topics-guard-parity-"));
   const proj = join(base, "proj");
   const home = join(base, "home");

@@ -82,7 +82,7 @@ pub struct ToolImage {
     /// Base64.
     pub data: String,
     /// Names the image when it cannot be sent and becomes a text note: its path or its tool.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub label: String,
 }
 
