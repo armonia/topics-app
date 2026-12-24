@@ -1,0 +1,3671 @@
+{
+ "GET topics, empty": {
+  "request": "GET /api/topics",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "topics": {},
+   "workspaceProjects": [],
+   "worktreeRoots": {}
+  }
+ },
+ "POST topic without a name": {
+  "request": "POST /api/topics",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "name (string) required"
+  }
+ },
+ "POST create a topic": {
+  "request": "POST /api/topics",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "archived": false,
+   "color": "#5865f2",
+   "contextFiles": [],
+   "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "icon": "MessageSquare",
+   "id": "<uuid>",
+   "links": [],
+   "name": "Contract chat",
+   "parentId": null,
+   "pinnedMessages": [],
+   "provider": null,
+   "sessionKey": "topic:<id>",
+   "slug": "contract-chat",
+   "sortOrder": 0,
+   "systemPrompt": "",
+   "updatedAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>"
+  }
+ },
+ "GET read the topic": {
+  "request": "GET /api/topics/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "topic": {
+    "archived": false,
+    "autonomyLevel": "auto-apply",
+    "color": "#5865f2",
+    "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+    "icon": "MessageSquare",
+    "id": "<uuid>",
+    "links": [],
+    "name": "Contract chat",
+    "parentId": null,
+    "sessionKey": "topic:<id>",
+    "slug": "contract-chat",
+    "sortOrder": 0,
+    "updatedAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>"
+   }
+  }
+ },
+ "PATCH rename the topic": {
+  "request": "PATCH /api/topics/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "archived": false,
+   "autonomyLevel": "auto-apply",
+   "color": "#5865f2",
+   "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "icon": "MessageSquare",
+   "id": "<uuid>",
+   "links": [],
+   "name": "Contract chat renamed",
+   "parentId": null,
+   "sessionKey": "topic:<id>",
+   "slug": "contract-chat-renamed",
+   "sortOrder": 0,
+   "updatedAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>"
+  }
+ },
+ "POST seed a question": {
+  "request": "POST /api/test/seed-message",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "id": "string",
+   "ok": "boolean"
+  }
+ },
+ "POST seed an answer": {
+  "request": "POST /api/test/seed-message",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "id": "string",
+   "ok": "boolean"
+  }
+ },
+ "GET messages of the topic": {
+  "request": "GET /api/topics/<uuid>/messages",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "messages": [
+    {
+     "activeBranchIndex": 0,
+     "branchIndex": 0,
+     "content": "What is the answer?",
+     "id": "<uuid>",
+     "role": "user",
+     "siblingCount": 1,
+     "timestamp": "<time dddd-dd-ddTdd:dd:dd.dddZ>"
+    },
+    {
+     "activeBranchIndex": 0,
+     "branchIndex": 0,
+     "content": "The answer is **42**.",
+     "id": "<uuid>",
+     "parentId": "<uuid>",
+     "role": "assistant",
+     "siblingCount": 1,
+     "timestamp": "<time dddd-dd-ddTdd:dd:dd.dddZ>"
+    }
+   ],
+   "topicName": "Contract chat renamed",
+   "total": 2
+  }
+ },
+ "POST history of the session": {
+  "request": "POST /api/history/topic:<id>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "compactionMarkers": [],
+   "hasOrphanedMessage": false,
+   "isStreaming": false,
+   "messages": [
+    {
+     "activeBranchIndex": 0,
+     "branchIndex": 0,
+     "content": "What is the answer?",
+     "id": "<uuid>",
+     "promptNumber": 1,
+     "role": "user",
+     "siblingCount": 1,
+     "timestamp": "<time dddd-dd-ddTdd:dd:dd.dddZ>"
+    },
+    {
+     "activeBranchIndex": 0,
+     "branchIndex": 0,
+     "content": "The answer is **42**.",
+     "id": "<uuid>",
+     "parentId": "<uuid>",
+     "role": "assistant",
+     "siblingCount": 1,
+     "timestamp": "<time dddd-dd-ddTdd:dd:dd.dddZ>"
+    }
+   ],
+   "streamState": null,
+   "total": 2,
+   "turn": {
+    "asOf": 0,
+    "boot": "<boot>",
+    "open": false,
+    "sessionKey": "topic:<id>",
+    "turnId": 0
+   }
+  }
+ },
+ "GET topic previews": {
+  "request": "GET /api/topics/previews",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "previews": {
+    "<uuid>": {
+     "at": "<ms>",
+     "role": "assistant",
+     "text": "The answer is 42."
+    }
+   }
+  }
+ },
+ "GET unread": {
+  "request": "GET /api/unread",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {}
+ },
+ "GET a topic that is not there": {
+  "request": "GET /api/topics/<uuid>",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Topic not found"
+  }
+ },
+ "DELETE archive the topic": {
+  "request": "DELETE /api/topics/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "archived": true,
+   "autonomyLevel": "auto-apply",
+   "color": "#5865f2",
+   "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "icon": "MessageSquare",
+   "id": "<uuid>",
+   "links": [],
+   "name": "Contract chat renamed",
+   "parentId": null,
+   "sessionKey": "topic:<id>",
+   "slug": "contract-chat-renamed",
+   "sortOrder": 0,
+   "updatedAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>"
+  }
+ },
+ "PATCH board settings": {
+  "request": "PATCH /api/boards/contract/settings",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "autoDispatch": "boolean",
+   "backlogTriage": "boolean",
+   "delegateSightOk": "boolean",
+   "deployCommand": "string",
+   "dispatchAutoMerge": "boolean",
+   "dispatchClientBoard": "boolean",
+   "dispatchEffort": "string",
+   "dispatchFallbackOrder": "null",
+   "dispatchFanOut": "number",
+   "dispatchIdleMin": "number",
+   "dispatchMachineId": "null",
+   "dispatchMcp": "string",
+   "dispatchModel": "string",
+   "dispatchOverflow": "boolean",
+   "dispatchPaused": "boolean",
+   "dispatchPlacement": "string",
+   "dispatchRetryBackoffS": "number",
+   "dispatchRetryCap": "number",
+   "dispatchStayLocal": "boolean",
+   "dispatchTimeoutMin": "number",
+   "dispatchTopicsRouting": "null",
+   "dispatchUseWorktree": "boolean",
+   "kickoffRules": "string",
+   "language": "string",
+   "nightMode": "boolean",
+   "nightModeStartedAt": "null",
+   "nightModeUntil": "string",
+   "projectId": "string",
+   "requireApprovalForDone": "boolean",
+   "requireReviewBeforeDone": "boolean",
+   "reviewChecks": []
+  }
+ },
+ "POST create a card": {
+  "request": "POST /api/boards/contract/tasks",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "agentCacheReadTokens": "number",
+   "agentCostCents": "number",
+   "agentMs": "number",
+   "agentTokens": "number",
+   "archived": "boolean",
+   "assignedTo": "null",
+   "assignedTopicId": "null",
+   "autoMergeIntent": "string",
+   "awaitingAnswer": "boolean",
+   "blockedBy": "null",
+   "blockedByTaskId": "null",
+   "checks": "null",
+   "checksAt": "null",
+   "checksCommit": "null",
+   "checksState": "null",
+   "createdAt": "string",
+   "createdBy": "string",
+   "createdMissing": [
+    "string"
+   ],
+   "deliveredBy": "null",
+   "deliveredReason": "null",
+   "deliveryBranch": "null",
+   "deliveryCommit": "null",
+   "deliveryDeletions": "null",
+   "deliveryFilesChanged": "null",
+   "deliveryInsertions": "null",
+   "deliveryUncommittedFiles": "null",
+   "deployState": "null",
+   "description": "string",
+   "descriptionPreview": "string",
+   "dispatchAttempts": "number",
+   "dispatchDeferredUntil": "null",
+   "dispatchError": "null",
+   "dispatchState": "null",
+   "dispatchWeight": "null",
+   "doneActor": "null",
+   "effort": "null",
+   "id": "string",
+   "kanbanOrder": "number",
+   "labels": [],
+   "landingState": "null",
+   "machineId": "null",
+   "model": "null",
+   "parentTaskId": "null",
+   "planFirst": "boolean",
+   "previewImage": "null",
+   "previewRejected": [],
+   "previewRetiredAt": "null",
+   "previewRetiredReason": "null",
+   "priority": "number",
+   "priorityAuto": "boolean",
+   "projectId": "string",
+   "queueReason": "null",
+   "recentComments": [],
+   "reopenedActor": "null",
+   "reopenedAt": "null",
+   "reopenedBy": "null",
+   "reuseBlockerContext": "boolean",
+   "reviewAt": "null",
+   "status": "string",
+   "stayLocal": "boolean",
+   "subtaskCount": "number",
+   "subtaskDoneCount": "number",
+   "subtaskWork": "null",
+   "text": "string",
+   "topicId": "null",
+   "topicsRouting": "null",
+   "updatedAt": "string",
+   "urlProbeStatus": "null",
+   "userCommentCount": "number",
+   "waitReason": "null",
+   "waitSince": "null",
+   "waitStreak": "number",
+   "waitingOnCount": "number"
+  }
+ },
+ "POST card without a title": {
+  "request": "POST /api/boards/contract/tasks",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "invalid_input",
+   "error": "task text is required"
+  }
+ },
+ "GET read the card": {
+  "request": "GET /api/all-boards/tasks/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "task": {
+    "agentCacheReadTokens": "number",
+    "agentCostCents": "number",
+    "agentMs": "number",
+    "agentTokens": "number",
+    "archived": "boolean",
+    "assignedTo": "null",
+    "assignedTopicId": "null",
+    "autoMergeIntent": "string",
+    "awaitingAnswer": "boolean",
+    "blockedBy": "null",
+    "blockedByTaskId": "null",
+    "checks": "null",
+    "checksAt": "null",
+    "checksCommit": "null",
+    "checksState": "null",
+    "createdAt": "string",
+    "createdBy": "string",
+    "createdMissing": [
+     "string"
+    ],
+    "deliveredBy": "null",
+    "deliveredReason": "null",
+    "deliveryBranch": "null",
+    "deliveryCommit": "null",
+    "deliveryDeletions": "null",
+    "deliveryFilesChanged": "null",
+    "deliveryInsertions": "null",
+    "deliveryUncommittedFiles": "null",
+    "deployState": "null",
+    "description": "string",
+    "descriptionPreview": "string",
+    "dispatchAttempts": "number",
+    "dispatchDeferredUntil": "null",
+    "dispatchError": "null",
+    "dispatchState": "null",
+    "dispatchWeight": "null",
+    "doneActor": "null",
+    "effort": "null",
+    "id": "string",
+    "kanbanOrder": "number",
+    "labels": [],
+    "landingState": "null",
+    "lastActorDeviceName": "null",
+    "lastActorPersonName": "null",
+    "machineId": "null",
+    "model": "null",
+    "parentTaskId": "null",
+    "planFirst": "boolean",
+    "previewImage": "null",
+    "previewRejected": [],
+    "previewRetiredAt": "null",
+    "previewRetiredReason": "null",
+    "priority": "number",
+    "priorityAuto": "boolean",
+    "projectId": "string",
+    "queueReason": "null",
+    "recentComments": [],
+    "reopenedActor": "null",
+    "reopenedAt": "null",
+    "reopenedBy": "null",
+    "reuseBlockerContext": "boolean",
+    "reviewAt": "null",
+    "status": "string",
+    "stayLocal": "boolean",
+    "subtaskCount": "number",
+    "subtaskDoneCount": "number",
+    "subtaskWork": "null",
+    "text": "string",
+    "topicId": "null",
+    "topicsRouting": "null",
+    "updatedAt": "string",
+    "urlProbeStatus": "null",
+    "userCommentCount": "number",
+    "waitReason": "null",
+    "waitSince": "null",
+    "waitStreak": "number",
+    "waitingOnCount": "number"
+   }
+  }
+ },
+ "POST comment the card": {
+  "request": "POST /api/boards/contract/tasks/<uuid>/comments",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "actorDeviceName": "null",
+   "actorPersonName": "null",
+   "agentNote": "boolean",
+   "author": "string",
+   "content": "string",
+   "createdAt": "string",
+   "delivery": "string",
+   "id": "string",
+   "kind": "string",
+   "media": [],
+   "mentions": [],
+   "messageId": "null",
+   "origin": "string",
+   "quiet": "null",
+   "taskId": "string"
+  }
+ },
+ "GET feed of every board": {
+  "request": "GET /api/all-boards/tasks",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store",
+   "access-control-expose-headers": "ETag",
+   "etag": "present"
+  },
+  "body": {
+   "tasks": [
+    {
+     "agentCacheReadTokens": "number",
+     "agentCostCents": "number",
+     "agentMs": "number",
+     "agentTokens": "number",
+     "archived": "boolean",
+     "assignedTo": "null",
+     "assignedTopicId": "null",
+     "autoMergeIntent": "string",
+     "awaitingAnswer": "boolean",
+     "blockedBy": "null",
+     "blockedByTaskId": "null",
+     "checks": "null",
+     "checksAt": "null",
+     "checksState": "null",
+     "createdAt": "string",
+     "createdBy": "string",
+     "createdMissing": [
+      "string"
+     ],
+     "deliveredBy": "null",
+     "deliveredReason": "null",
+     "deliveryBranch": "null",
+     "deliveryCommit": "null",
+     "deliveryDeletions": "null",
+     "deliveryFilesChanged": "null",
+     "deliveryInsertions": "null",
+     "deliveryUncommittedFiles": "null",
+     "deployState": "null",
+     "description": "null",
+     "descriptionPreview": "string",
+     "dispatchError": "null",
+     "dispatchState": "null",
+     "effort": "null",
+     "id": "string",
+     "kanbanOrder": "number",
+     "labels": [],
+     "landingState": "null",
+     "lastActorDeviceName": "null",
+     "lastActorPersonName": "null",
+     "machineId": "null",
+     "model": "null",
+     "parentTaskId": "null",
+     "planFirst": "boolean",
+     "previewImage": "null",
+     "previewRetiredAt": "null",
+     "previewRetiredReason": "null",
+     "priority": "number",
+     "priorityAuto": "boolean",
+     "projectId": "string",
+     "queueReason": "null",
+     "recentComments": [],
+     "reopenedActor": "null",
+     "reopenedAt": "null",
+     "reopenedBy": "null",
+     "reuseBlockerContext": "boolean",
+     "reviewAt": "null",
+     "status": "string",
+     "stayLocal": "boolean",
+     "subtaskCount": "number",
+     "subtaskDoneCount": "number",
+     "subtaskWork": "null",
+     "text": "string",
+     "topicId": "null",
+     "topicsRouting": "null",
+     "updatedAt": "string",
+     "urlProbeStatus": "null",
+     "userCommentCount": "number",
+     "waitingOnCount": "number"
+    }
+   ]
+  }
+ },
+ "POST register the project": {
+  "request": "POST /api/projects",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "archived": "boolean",
+   "channelChats": [],
+   "color": "null",
+   "createdAt": "string",
+   "icon": "null",
+   "id": "string",
+   "incognito": "boolean",
+   "mergeMode": "string",
+   "name": "string",
+   "orgId": "string",
+   "ownerPersonId": "string",
+   "parentId": "null",
+   "path": "string",
+   "permissionPolicy": "null",
+   "permissionRules": "null",
+   "publishMode": "string",
+   "slug": "string",
+   "updatedAt": "string"
+  }
+ },
+ "GET file tree": {
+  "request": "GET /api/files",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store",
+   "access-control-expose-headers": "ETag",
+   "etag": "present"
+  },
+  "body": [
+   {
+    "children": [
+     {
+      "modified": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+      "name": "index.ts",
+      "path": "<scratch>/src/index.ts",
+      "size": 26,
+      "type": "file"
+     }
+    ],
+    "name": "src",
+    "path": "<scratch>/src",
+    "type": "dir"
+   },
+   {
+    "modified": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+    "name": "README.md",
+    "path": "<scratch>/README.md",
+    "size": 33,
+    "type": "file"
+   },
+   {
+    "modified": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+    "name": "untracked.txt",
+    "path": "<scratch>/untracked.txt",
+    "size": 4,
+    "type": "file"
+   }
+  ]
+ },
+ "GET file content": {
+  "request": "GET /api/files/content",
+  "status": 200,
+  "headers": {
+   "content-type": "text/plain; charset=utf-8"
+  },
+  "body": "export const answer = 42;\n"
+ },
+ "GET flat file list": {
+  "request": "GET /api/files/flat",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "files": [
+    "README.md",
+    "src/index.ts",
+    "untracked.txt"
+   ]
+  }
+ },
+ "GET path outside every project": {
+  "request": "GET /api/files",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Invalid path"
+  }
+ },
+ "GET git status": {
+  "request": "GET /api/git/status",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ahead": 0,
+   "behind": 0,
+   "branch": "main",
+   "files": [
+    {
+     "path": "README.md",
+     "staged": {
+      "added": 1,
+      "removed": 1
+     },
+     "status": "M "
+    },
+    {
+     "path": "untracked.txt",
+     "status": "??"
+    }
+   ],
+   "folderUntracked": false,
+   "lastCommit": {
+    "ago": "<ago>",
+    "author": "Contract",
+    "hash": "<hex>",
+    "message": "initial"
+   },
+   "repoName": ""
+  }
+ },
+ "GET git diff": {
+  "request": "GET /api/git/diff",
+  "status": 200,
+  "headers": {
+   "content-type": "text/plain; charset=utf-8"
+  },
+  "body": "diff --git a/README.md b/README.md\nindex <hex>..<hex> 100644\n--- a/README.md\n+++ b/README.md\n@@ -1,3 +1,3 @@\n # Contract fixture\n \n-first line\n+changed line\n"
+ },
+ "GET git log": {
+  "request": "GET /api/git/log",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   {
+    "ago": "string",
+    "author": "string",
+    "date": "string",
+    "hash": "string",
+    "message": "string",
+    "shortHash": "string"
+   }
+  ]
+ },
+ "GET git branches": {
+  "request": "GET /api/git/branches",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   {
+    "ahead": "number",
+    "behind": "number",
+    "current": "boolean",
+    "isRemote": "boolean",
+    "name": "string"
+   }
+  ]
+ },
+ "POST git stage": {
+  "request": "POST /api/git/stage",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "GET git status after the stage": {
+  "request": "GET /api/git/status",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ahead": 0,
+   "behind": 0,
+   "branch": "main",
+   "files": [
+    {
+     "path": "README.md",
+     "staged": {
+      "added": 1,
+      "removed": 1
+     },
+     "status": "M "
+    },
+    {
+     "path": "untracked.txt",
+     "staged": {
+      "added": 1,
+      "removed": 0
+     },
+     "status": "A "
+    }
+   ],
+   "folderUntracked": false,
+   "lastCommit": {
+    "ago": "<ago>",
+    "author": "Contract",
+    "hash": "<hex>",
+    "message": "initial"
+   },
+   "repoName": ""
+  }
+ },
+ "PUT write ui state": {
+  "request": "PUT /api/ui-state/contract-key",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": "boolean",
+   "payload_version": "number",
+   "server_seq": "number"
+  }
+ },
+ "GET read ui state": {
+  "request": "GET /api/ui-state/contract-key",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "payload_version": "number",
+   "server_seq": "number",
+   "value": {
+    "clientSeq": "number",
+    "value": {
+     "open": "boolean"
+    }
+   }
+  }
+ },
+ "GET read app settings": {
+  "request": "GET /api/app-settings",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "settings": {
+    "agentBinPaths": "null",
+    "agentDeletableFolders": "null",
+    "agentRuntime": "null",
+    "aiProvider": "null",
+    "browserStoreCacheReapEnabled": "null",
+    "browserStoreReapAfterDays": "null",
+    "browserStoreReapEnabled": "null",
+    "calendarEnabled": "null",
+    "calendarFeedUrl": "null",
+    "calendarHorizonDays": "null",
+    "calendarRefreshMinutes": "null",
+    "cargoTargetMode": "null",
+    "claudeCodeEnabled": "null",
+    "claudeCodePermissionMode": "null",
+    "claudeEffort": "null",
+    "claudeMaxTokens": "null",
+    "claudeModel": "null",
+    "claudeWorktreeHooks": "null",
+    "codexApprovalMode": "null",
+    "codexModel": "null",
+    "codexReasoningEffort": "null",
+    "commandMaxMinutes": "null",
+    "defaultPermissionPolicy": "null",
+    "discordDetailLevel": "null",
+    "discordPresenceEnabled": "null",
+    "dockCount": "null",
+    "finishedSeenAfterHours": "null",
+    "finishedSessionPhrases": "null",
+    "firstRunDoneAt": "null",
+    "gcForeign": "null",
+    "keepAwakeEnabled": "null",
+    "machineHealth": "null",
+    "mailboxes": "null",
+    "memGateCompressorPct": "null",
+    "memGateFreeMb": "null",
+    "memGatePressureLevel": "null",
+    "memGateSwapGrowthMb": "null",
+    "memGateSwapGrowthMin": "null",
+    "museModel": "null",
+    "openaiMaxTokens": "null",
+    "openaiModel": "null",
+    "outputLanguage": "null",
+    "ownerNames": "null",
+    "preJobAwakeMinutes": "null",
+    "processReaper": "null",
+    "productionCheckout": "null",
+    "profilePublishCost": "boolean",
+    "profileShareToken": "null",
+    "quotaDefaultLimit": "null",
+    "quotaDefaultUnit": "null",
+    "reservedAskClasses": "null",
+    "scheduleWakeEnabled": "null",
+    "scheduledDelivery": "null",
+    "securityAlertsProjectId": "null",
+    "sessionDefaultEffort": "null",
+    "sessionDefaultFast": "null",
+    "sessionDefaultModel": "null",
+    "sessionDefaultProvider": "null",
+    "subagentCapUnit": "null",
+    "subagentChainCap": "null",
+    "subagentChildCap": "null",
+    "subagentParentCap": "null",
+    "taskSubagentModel": "null",
+    "timeZone": "null",
+    "topicsCheck": "null",
+    "turnCheckpointsEnabled": "null",
+    "worktreeAbandonDays": "null",
+    "worktreeDiskFloorGb": "null",
+    "worktreeGcMode": "null",
+    "worktreeMaxPerProject": "null",
+    "worktreeQuarantineDays": "null",
+    "worktreeRoot": "null"
+   }
+  }
+ },
+ "GET the app shell": {
+  "request": "GET /",
+  "status": 200,
+  "headers": {
+   "content-type": "text/html; charset=utf-8",
+   "cache-control": "no-store",
+   "content-security-policy": "frame-ancestors 'self' tauri://localhost http://tauri.localhost https://tauri.localhost"
+  },
+  "body": "<!doctype html><html><head><title>contract</title></head><body>shell</body></html>\n"
+ },
+ "GET a bundle asset": {
+  "request": "GET /assets/index-C0ntract.js",
+  "status": 200,
+  "headers": {
+   "content-type": "application/javascript; charset=utf-8",
+   "cache-control": "public, max-age=31536000, immutable",
+   "content-disposition": "inline",
+   "vary": "Accept-Encoding"
+  },
+  "body": "console.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\n"
+ },
+ "GET an uploaded page": {
+  "request": "GET /uploads/page.html",
+  "status": 200,
+  "headers": {
+   "content-type": "application/octet-stream",
+   "cache-control": "public, max-age=3600",
+   "content-disposition": "attachment; filename=\"page.html\"",
+   "content-security-policy": "sandbox",
+   "x-content-type-options": "nosniff"
+  },
+  "body": "<script>1</script>\n"
+ },
+ "GET an uploaded svg": {
+  "request": "GET /uploads/picture.svg",
+  "status": 200,
+  "headers": {
+   "content-type": "application/octet-stream",
+   "cache-control": "public, max-age=3600",
+   "content-disposition": "attachment; filename=\"picture.svg\"",
+   "content-security-policy": "sandbox",
+   "x-content-type-options": "nosniff"
+  },
+  "body": "<svg xmlns='http://www.w3.org/2000/svg'/>\n"
+ },
+ "GET a downloaded page": {
+  "request": "GET /media/browser/downloads/page.html",
+  "status": 200,
+  "headers": {
+   "content-type": "application/octet-stream",
+   "cache-control": "private, no-store",
+   "content-disposition": "attachment; filename=\"page.html\"",
+   "content-security-policy": "sandbox",
+   "x-content-type-options": "nosniff"
+  },
+  "body": "<script>1</script>\n"
+ },
+ "OPTIONS preflight of the desktop shell": {
+  "request": "OPTIONS /api/topics",
+  "status": 204,
+  "headers": {
+   "vary": "Origin, Access-Control-Request-Headers",
+   "access-control-allow-origin": "tauri://localhost",
+   "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
+   "access-control-allow-headers": "x-client-id",
+   "access-control-max-age": "86400"
+  },
+  "body": ""
+ },
+ "GET read from the desktop shell": {
+  "request": "GET /api/unread",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store",
+   "vary": "Origin",
+   "access-control-allow-origin": "tauri://localhost"
+  },
+  "body": {
+   "<uuid>": {
+    "lastReadAt": "string",
+    "unreadCount": "number"
+   }
+  }
+ },
+ "POST ask to pair": {
+  "request": "POST /api/auth/pair/request",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "claim": "string",
+   "code": "string",
+   "expiresInMs": "number",
+   "name": "string",
+   "requestId": "string"
+  }
+ },
+ "POST approve the pairing": {
+  "request": "POST /api/auth/pair/approve",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "deviceId": "string",
+   "ok": "boolean",
+   "role": "string"
+  }
+ },
+ "GET receive the session cookie": {
+  "request": "GET /api/auth/pair/status",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "set-cookie": "topics_device=<secret>; HttpOnly; SameSite=Lax; Path=/; Max-Age=34560000"
+  },
+  "body": {
+   "name": "iPhone",
+   "state": "approved"
+  }
+ },
+ "PUT a body that is not JSON": {
+  "request": "PUT /api/app-settings",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Invalid JSON body",
+   "ok": false
+  }
+ },
+ "sweep GET /api/activity/log": {
+  "request": "GET /api/activity/log",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "rows": []
+  }
+ },
+ "sweep GET /api/agent-channels": {
+  "request": "GET /api/agent-channels",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "titles": {}
+  }
+ },
+ "sweep GET /api/agent-channels/activity": {
+  "request": "GET /api/agent-channels/activity",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "days": "number",
+   "rows": [],
+   "turns": []
+  }
+ },
+ "sweep GET /api/agent-channels/messages": {
+  "request": "GET /api/agent-channels/messages",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "messages": []
+  }
+ },
+ "sweep GET /api/agent-channels/places": {
+  "request": "GET /api/agent-channels/places",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "places": {}
+  }
+ },
+ "sweep GET /api/agent-channels/stale-threads": {
+  "request": "GET /api/agent-channels/stale-threads",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "string"
+  }
+ },
+ "sweep GET /api/agent-config": {
+  "request": "GET /api/agent-config",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "agents": [],
+   "health": "null",
+   "issues": []
+  }
+ },
+ "sweep GET /api/agent-config/persona": {
+  "request": "GET /api/agent-config/persona",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "string"
+  }
+ },
+ "sweep GET /api/agent-tools": {
+  "request": "GET /api/agent-tools",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "agents": [],
+   "clis": [
+    {
+     "id": "string",
+     "install": "string",
+     "installed": "boolean",
+     "name": "string",
+     "path": "string"
+    }
+   ],
+   "mcp": [],
+   "skills": [],
+   "sources": [
+    {
+     "extra": "boolean",
+     "found": "boolean",
+     "kind": "string",
+     "label": "string"
+    }
+   ],
+   "tokenWeight": {
+    "alwaysOn": "number",
+    "onDemand": "number"
+   }
+  }
+ },
+ "sweep GET /api/agents": {
+  "request": "GET /api/agents",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "agents": []
+  }
+ },
+ "sweep GET /api/all-boards/projects": {
+  "request": "GET /api/all-boards/projects",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "families": [],
+   "labelOnly": [],
+   "newProjectDir": "string",
+   "projects": [
+    {
+     "name": "string",
+     "path": "string",
+     "projectId": "string"
+    }
+   ]
+  }
+ },
+ "sweep GET /api/all-boards/publish-status": {
+  "request": "GET /api/all-boards/publish-status",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "projects": []
+  }
+ },
+ "sweep GET /api/all-boards/settings": {
+  "request": "GET /api/all-boards/settings",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "agentCostCapCents": "number",
+   "agentCostCapCents24h": "number",
+   "agentCostLimit24h": {
+    "unit": "string",
+    "value": "number"
+   },
+   "agentSpendCents24h": "number",
+   "agentSpendCentsTotal": "number",
+   "agentUnpricedCostTokens24h": "number",
+   "agentUnpricedCostTokensTotal": "number",
+   "autoDispatch": "boolean",
+   "budgetShare": "number",
+   "checksMemFloorGB": "number",
+   "dispatchFallbackOrder": "null",
+   "dispatchModel": "string",
+   "maxAgents": "number",
+   "maxAgentsAuto": "boolean",
+   "maxAgentsMode": "string"
+  }
+ },
+ "sweep GET /api/all-boards/tasks": {
+  "request": "GET /api/all-boards/tasks",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store",
+   "access-control-expose-headers": "ETag",
+   "etag": "present"
+  },
+  "body": {
+   "tasks": [
+    {
+     "agentCacheReadTokens": "number",
+     "agentCostCents": "number",
+     "agentMs": "number",
+     "agentTokens": "number",
+     "archived": "boolean",
+     "assignedTo": "null",
+     "assignedTopicId": "null",
+     "autoMergeIntent": "string",
+     "awaitingAnswer": "boolean",
+     "blockedBy": "null",
+     "blockedByTaskId": "null",
+     "checks": "null",
+     "checksAt": "null",
+     "checksState": "null",
+     "createdAt": "string",
+     "createdBy": "string",
+     "createdMissing": [
+      "string"
+     ],
+     "deliveredBy": "null",
+     "deliveredReason": "null",
+     "deliveryBranch": "null",
+     "deliveryCommit": "null",
+     "deliveryDeletions": "null",
+     "deliveryFilesChanged": "null",
+     "deliveryInsertions": "null",
+     "deliveryUncommittedFiles": "null",
+     "deployState": "null",
+     "description": "null",
+     "descriptionPreview": "string",
+     "dispatchError": "null",
+     "dispatchState": "null",
+     "effort": "null",
+     "id": "string",
+     "kanbanOrder": "number",
+     "labels": [],
+     "landingState": "null",
+     "lastActorDeviceName": "null",
+     "lastActorPersonName": "null",
+     "machineId": "null",
+     "model": "null",
+     "parentTaskId": "null",
+     "planFirst": "boolean",
+     "previewImage": "null",
+     "previewRetiredAt": "null",
+     "previewRetiredReason": "null",
+     "priority": "number",
+     "priorityAuto": "boolean",
+     "projectId": "string",
+     "queueReason": "null",
+     "recentComments": [],
+     "reopenedActor": "null",
+     "reopenedAt": "null",
+     "reopenedBy": "null",
+     "reuseBlockerContext": "boolean",
+     "reviewAt": "null",
+     "status": "string",
+     "stayLocal": "boolean",
+     "subtaskCount": "number",
+     "subtaskDoneCount": "number",
+     "subtaskWork": "null",
+     "text": "string",
+     "topicId": "null",
+     "topicsRouting": "null",
+     "updatedAt": "string",
+     "urlProbeStatus": "null",
+     "userCommentCount": "number",
+     "waitingOnCount": "number"
+    }
+   ]
+  }
+ },
+ "sweep GET /api/app-settings": {
+  "request": "GET /api/app-settings",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "settings": {
+    "agentBinPaths": "null",
+    "agentDeletableFolders": "null",
+    "agentRuntime": "null",
+    "aiProvider": "null",
+    "browserStoreCacheReapEnabled": "null",
+    "browserStoreReapAfterDays": "null",
+    "browserStoreReapEnabled": "null",
+    "calendarEnabled": "null",
+    "calendarFeedUrl": "null",
+    "calendarHorizonDays": "null",
+    "calendarRefreshMinutes": "null",
+    "cargoTargetMode": "null",
+    "claudeCodeEnabled": "null",
+    "claudeCodePermissionMode": "null",
+    "claudeEffort": "null",
+    "claudeMaxTokens": "null",
+    "claudeModel": "null",
+    "claudeWorktreeHooks": "null",
+    "codexApprovalMode": "null",
+    "codexModel": "null",
+    "codexReasoningEffort": "null",
+    "commandMaxMinutes": "null",
+    "defaultPermissionPolicy": "null",
+    "discordDetailLevel": "null",
+    "discordPresenceEnabled": "null",
+    "dockCount": "null",
+    "finishedSeenAfterHours": "null",
+    "finishedSessionPhrases": "null",
+    "firstRunDoneAt": "null",
+    "gcForeign": "null",
+    "keepAwakeEnabled": "null",
+    "machineHealth": "null",
+    "mailboxes": "null",
+    "memGateCompressorPct": "null",
+    "memGateFreeMb": "null",
+    "memGatePressureLevel": "null",
+    "memGateSwapGrowthMb": "null",
+    "memGateSwapGrowthMin": "null",
+    "museModel": "null",
+    "openaiMaxTokens": "null",
+    "openaiModel": "null",
+    "outputLanguage": "null",
+    "ownerNames": "null",
+    "preJobAwakeMinutes": "null",
+    "processReaper": "null",
+    "productionCheckout": "null",
+    "profilePublishCost": "boolean",
+    "profileShareToken": "null",
+    "quotaDefaultLimit": "null",
+    "quotaDefaultUnit": "null",
+    "reservedAskClasses": "null",
+    "scheduleWakeEnabled": "null",
+    "scheduledDelivery": "null",
+    "securityAlertsProjectId": "null",
+    "sessionDefaultEffort": "null",
+    "sessionDefaultFast": "null",
+    "sessionDefaultModel": "null",
+    "sessionDefaultProvider": "null",
+    "subagentCapUnit": "null",
+    "subagentChainCap": "null",
+    "subagentChildCap": "null",
+    "subagentParentCap": "null",
+    "taskSubagentModel": "null",
+    "timeZone": "null",
+    "topicsCheck": "null",
+    "turnCheckpointsEnabled": "null",
+    "worktreeAbandonDays": "null",
+    "worktreeDiskFloorGb": "null",
+    "worktreeGcMode": "null",
+    "worktreeMaxPerProject": "null",
+    "worktreeQuarantineDays": "null",
+    "worktreeRoot": "null"
+   }
+  }
+ },
+ "sweep GET /api/auth/account": {
+  "request": "GET /api/auth/account",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "accountId": "null",
+   "configured": "boolean",
+   "email": "null",
+   "linked": "boolean",
+   "linkedAt": "null",
+   "personId": "string",
+   "personName": "string"
+  }
+ },
+ "sweep GET /api/auth/account/code": {
+  "request": "GET /api/auth/account/code",
+  "status": 404,
+  "headers": {
+   "content-type": "text/plain;charset=utf-8"
+  },
+  "body": "<text>"
+ },
+ "sweep GET /api/auth/account/verify": {
+  "request": "GET /api/auth/account/verify",
+  "status": 404,
+  "headers": {
+   "content-type": "text/plain;charset=utf-8"
+  },
+  "body": "<text>"
+ },
+ "sweep GET /api/auth/devices": {
+  "request": "GET /api/auth/devices",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "devices": [
+    {
+     "connected": "boolean",
+     "createdAt": "number",
+     "current": "boolean",
+     "firstIp": "string",
+     "id": "string",
+     "lastSeenAt": "number",
+     "name": "string",
+     "person": {
+      "id": "string",
+      "name": "string"
+     },
+     "revokedAt": "null",
+     "role": "string"
+    }
+   ],
+   "people": [
+    {
+     "id": "string",
+     "name": "string",
+     "owner": "boolean"
+    }
+   ],
+   "thisComputer": {
+    "current": "boolean",
+    "name": "string"
+   }
+  }
+ },
+ "sweep GET /api/auth/me": {
+  "request": "GET /api/auth/me",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "org": {
+    "id": "string",
+    "logo_url": "string",
+    "members": "number",
+    "name": "string"
+   },
+   "person": {
+    "email": "null",
+    "id": "string",
+    "name": "string"
+   }
+  }
+ },
+ "sweep GET /api/auth/orgs": {
+  "request": "GET /api/auth/orgs",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "orgs": [
+    {
+     "id": "string",
+     "installation": "boolean",
+     "logo_url": "string",
+     "members": "number",
+     "name": "string",
+     "role": "string"
+    }
+   ]
+  }
+ },
+ "sweep GET /api/auth/pair/pending": {
+  "request": "GET /api/auth/pair/pending",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "requests": []
+  }
+ },
+ "sweep GET /api/auth/pair/status": {
+  "request": "GET /api/auth/pair/status",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "state": "string"
+  }
+ },
+ "sweep GET /api/auth/relay": {
+  "request": "GET /api/auth/relay",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "baseUrl": "null",
+   "connected": "boolean",
+   "enabled": "boolean",
+   "relayId": "string"
+  }
+ },
+ "sweep GET /api/auth/session": {
+  "request": "GET /api/auth/session",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "as": "string",
+   "commandShell": "boolean",
+   "installationName": "string",
+   "name": "string",
+   "paired": "boolean",
+   "role": "string"
+  }
+ },
+ "sweep GET /api/auth/share-links": {
+  "request": "GET /api/auth/share-links",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "links": []
+  }
+ },
+ "sweep GET /api/auth/shared": {
+  "request": "GET /api/auth/shared",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "tasks": [],
+   "topics": []
+  }
+ },
+ "sweep GET /api/auth/shares": {
+  "request": "GET /api/auth/shares",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "shares": []
+  }
+ },
+ "sweep GET /api/auth/subjects": {
+  "request": "GET /api/auth/subjects",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "subjects": []
+  }
+ },
+ "sweep GET /api/billing": {
+  "request": "GET /api/billing",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "configured": "boolean",
+   "installationId": "string",
+   "webhookConfigured": "boolean"
+  }
+ },
+ "sweep GET /api/billing/webhook": {
+  "request": "GET /api/billing/webhook",
+  "status": 404,
+  "headers": {
+   "content-type": "text/plain;charset=utf-8"
+  },
+  "body": "<text>"
+ },
+ "sweep GET /api/browser/recorder.js": {
+  "request": "GET /api/browser/recorder.js",
+  "status": 200,
+  "headers": {
+   "content-type": "text/javascript; charset=utf-8",
+   "cache-control": "private, max-age=3600"
+  },
+  "body": "<text>"
+ },
+ "sweep GET /api/browser/resource": {
+  "request": "GET /api/browser/resource",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "string"
+  }
+ },
+ "sweep GET /api/browser/status": {
+  "request": "GET /api/browser/status",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "contexts": "number",
+   "details": [],
+   "running": "boolean"
+  }
+ },
+ "sweep GET /api/browsers": {
+  "request": "GET /api/browsers",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": []
+ },
+ "sweep GET /api/browsers/data-store-keep-list": {
+  "request": "GET /api/browsers/data-store-keep-list",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "string"
+  }
+ },
+ "sweep GET /api/browsers/engines": {
+  "request": "GET /api/browsers/engines",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "chromium": {
+    "available": "boolean",
+    "engine": "<name or null>",
+    "extensions": "number"
+   },
+   "enabled": "boolean"
+  }
+ },
+ "sweep GET /api/browsers/port-listening": {
+  "request": "GET /api/browsers/port-listening",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "string"
+  }
+ },
+ "sweep GET /api/calendar/agenda": {
+  "request": "GET /api/calendar/agenda",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "configured": "boolean",
+   "error": "null",
+   "events": [],
+   "syncedAt": "null"
+  }
+ },
+ "sweep GET /api/chat/approvable-cards": {
+  "request": "GET /api/chat/approvable-cards",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "string"
+  }
+ },
+ "sweep GET /api/chat/steer": {
+  "request": "GET /api/chat/steer",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "string",
+   "error": "string"
+  }
+ },
+ "sweep GET /api/claude-sessions": {
+  "request": "GET /api/claude-sessions",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "sessions": []
+  }
+ },
+ "sweep GET /api/connection-requests": {
+  "request": "GET /api/connection-requests",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "requests": []
+  }
+ },
+ "sweep GET /api/connections": {
+  "request": "GET /api/connections",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "connections": []
+  }
+ },
+ "sweep GET /api/context": {
+  "request": "GET /api/context",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "string"
+  }
+ },
+ "sweep GET /api/context/cost": {
+  "request": "GET /api/context/cost",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "string"
+  }
+ },
+ "sweep GET /api/context/live": {
+  "request": "GET /api/context/live",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "string"
+  }
+ },
+ "sweep GET /api/cron/runs": {
+  "request": "GET /api/cron/runs",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "runs": []
+  }
+ },
+ "sweep GET /api/dashboard/kpis": {
+  "request": "GET /api/dashboard/kpis",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "approvalTurnaroundHours": "number",
+   "avgCycleTimeHours": "number",
+   "errorRate": "number",
+   "pendingApprovals": "number",
+   "throughputDay": "number",
+   "throughputWeek": "number",
+   "tokenSpendDay": "number",
+   "tokenSpendDayUncertain": "number",
+   "tokenSpendWeek": "number",
+   "tokenSpendWeekUncertain": "number",
+   "wipCount": "number"
+  }
+ },
+ "sweep GET /api/dashboard/timeseries": {
+  "request": "GET /api/dashboard/timeseries",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "points": []
+  }
+ },
+ "sweep GET /api/digest/preview": {
+  "request": "GET /api/digest/preview",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "items": [],
+   "text": "string"
+  }
+ },
+ "sweep GET /api/dispatch/brakes": {
+  "request": "GET /api/dispatch/brakes",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "brakes": [],
+   "claudeFiveHour": "null",
+   "held": [],
+   "spend": "null",
+   "working": {}
+  }
+ },
+ "sweep GET /api/dispatch/brakes/lift": {
+  "request": "GET /api/dispatch/brakes/lift",
+  "status": 405,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "string"
+  }
+ },
+ "sweep GET /api/dispatch/memory-queue": {
+  "request": "GET /api/dispatch/memory-queue",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "consumers": [],
+   "history": [
+    {
+     "at": "string",
+     "freeGB": "number",
+     "running": "number"
+    }
+   ],
+   "queue": [],
+   "reading": {
+    "at": "string",
+    "freeGB": "number"
+   },
+   "running": [],
+   "threshold": {
+    "startGB": "number"
+   }
+  }
+ },
+ "sweep GET /api/external-sessions": {
+  "request": "GET /api/external-sessions",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "generatedAt": "string",
+   "projects": [],
+   "sessions": []
+  }
+ },
+ "sweep GET /api/files": {
+  "request": "GET /api/files",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "string"
+  }
+ },
+ "sweep GET /api/files/content": {
+  "request": "GET /api/files/content",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "string"
+  }
+ },
+ "sweep GET /api/files/flat": {
+  "request": "GET /api/files/flat",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "string"
+  }
+ },
+ "sweep GET /api/files/package-scripts": {
+  "request": "GET /api/files/package-scripts",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "string"
+  }
+ },
+ "sweep GET /api/files/search": {
+  "request": "GET /api/files/search",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "string"
+  }
+ },
+ "sweep GET /api/friendships": {
+  "request": "GET /api/friendships",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "friends": [],
+   "incoming": [],
+   "outgoing": []
+  }
+ },
+ "sweep GET /api/git/branches": {
+  "request": "GET /api/git/branches",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "string"
+  }
+ },
+ "sweep GET /api/git/commit-files": {
+  "request": "GET /api/git/commit-files",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "string"
+  }
+ },
+ "sweep GET /api/git/diff": {
+  "request": "GET /api/git/diff",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "string"
+  }
+ },
+ "sweep GET /api/git/diff-summary": {
+  "request": "GET /api/git/diff-summary",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "string"
+  }
+ },
+ "sweep GET /api/git/hunks": {
+  "request": "GET /api/git/hunks",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "string"
+  }
+ },
+ "sweep GET /api/git/line-changes": {
+  "request": "GET /api/git/line-changes",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "string"
+  }
+ },
+ "sweep GET /api/git/log": {
+  "request": "GET /api/git/log",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "string"
+  }
+ },
+ "sweep GET /api/git/remotes": {
+  "request": "GET /api/git/remotes",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "string"
+  }
+ },
+ "sweep GET /api/git/show": {
+  "request": "GET /api/git/show",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "string"
+  }
+ },
+ "sweep GET /api/git/status": {
+  "request": "GET /api/git/status",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "string"
+  }
+ },
+ "sweep GET /api/handoffs": {
+  "request": "GET /api/handoffs",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "handoffs": []
+  }
+ },
+ "sweep GET /api/handoffs/next": {
+  "request": "GET /api/handoffs/next",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "handoff": "null"
+  }
+ },
+ "sweep GET /api/harness-startup": {
+  "request": "GET /api/harness-startup",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "harness": "string",
+   "latest": "null",
+   "recent": [],
+   "recordedSince": "string",
+   "serverNames": {},
+   "settings": {
+    "deny": [],
+    "skillOverrides": {}
+   },
+   "settingsInvalid": "boolean",
+   "switchable": "boolean"
+  }
+ },
+ "sweep GET /api/heavy-slot": {
+  "request": "GET /api/heavy-slot",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "config": {
+    "checkCostGB": "number",
+    "cpuCeilingPct": "number",
+    "criticalMemGB": "number",
+    "leaseTtlMs": "number",
+    "maxRunMs": "number",
+    "maxSlots": "number",
+    "memFloorGB": "number",
+    "waiterTtlMs": "number",
+    "warmupMs": "number"
+   },
+   "held": [],
+   "waiting": []
+  }
+ },
+ "sweep GET /api/hub-live": {
+  "request": "GET /api/hub-live",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {}
+ },
+ "sweep GET /api/license": {
+  "request": "GET /api/license",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "expiresAt": "null",
+   "installationId": "string",
+   "plan": "string",
+   "reason": "string",
+   "remoteAccess": "boolean",
+   "seats": "number"
+  }
+ },
+ "sweep GET /api/live-terminals": {
+  "request": "GET /api/live-terminals",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "generatedAt": "string",
+   "terminalApp": {
+    "readAt": "null",
+    "state": "string"
+   },
+   "terminals": []
+  }
+ },
+ "sweep GET /api/live-work": {
+  "request": "GET /api/live-work",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "agents": []
+  }
+ },
+ "sweep GET /api/machines": {
+  "request": "GET /api/machines",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "localMachineId": "string",
+   "machines": [
+    {
+     "acknowledgedWarnings": {},
+     "arch": "string",
+     "baseUrl": "null",
+     "createdAt": "string",
+     "daemonVersion": "string",
+     "hostname": "string",
+     "id": "string",
+     "lastHeartbeatAt": "string",
+     "lastHeartbeatMs": "number",
+     "lastSeenAt": "string",
+     "name": "string",
+     "platform": "string",
+     "slots": "null",
+     "status": "string",
+     "updatedAt": "string"
+    }
+   ],
+   "primary": {
+    "epoch": "number",
+    "primaryMachineId": "null",
+    "since": "null",
+    "sinceMs": "null"
+   }
+  }
+ },
+ "sweep GET /api/machines/delegated-requests": {
+  "request": "GET /api/machines/delegated-requests",
+  "status": 403,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "string",
+   "error": "string"
+  }
+ },
+ "sweep GET /api/mail-waits": {
+  "request": "GET /api/mail-waits",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "waits": []
+  }
+ },
+ "sweep GET /api/mcp/fleet": {
+  "request": "GET /api/mcp/fleet",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "enabled": "boolean",
+   "mounted": "boolean",
+   "mounting": "boolean",
+   "servers": [],
+   "source": "string"
+  }
+ },
+ "sweep GET /api/mcp/gateway/settings": {
+  "request": "GET /api/mcp/gateway/settings",
+  "status": 401,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "string"
+  }
+ },
+ "sweep GET /api/media": {
+  "request": "GET /api/media",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "string"
+  }
+ },
+ "sweep GET /api/media-cleanup": {
+  "request": "GET /api/media-cleanup",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "lastRun": "null",
+   "pending": [],
+   "pendingBytes": "number",
+   "pendingCount": "number",
+   "rule": {
+    "dedupe": "boolean",
+    "enabled": "boolean",
+    "junkFolders": "boolean",
+    "proofDays": "number",
+    "videoDays": "number"
+   }
+  }
+ },
+ "sweep GET /api/media-cleanup/removed": {
+  "request": "GET /api/media-cleanup/removed",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "removedAt": "null"
+  }
+ },
+ "sweep GET /api/memory": {
+  "request": "GET /api/memory",
+  "status": 410,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "string",
+   "error": "string"
+  }
+ },
+ "sweep GET /api/memory-stores": {
+  "request": "GET /api/memory-stores",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "outside": [],
+   "problems": [],
+   "stores": []
+  }
+ },
+ "sweep GET /api/memory-stores/docs-search": {
+  "request": "GET /api/memory-stores/docs-search",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "results": [],
+   "stats": {
+    "chunks": "number",
+    "documents": "number",
+    "rebuilt": "number"
+   }
+  }
+ },
+ "sweep GET /api/memory-stores/docs-stats": {
+  "request": "GET /api/memory-stores/docs-stats",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "chunks": "number",
+   "documents": "number",
+   "rebuilt": "number"
+  }
+ },
+ "sweep GET /api/memory-stores/recall": {
+  "request": "GET /api/memory-stores/recall",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "results": []
+  }
+ },
+ "sweep GET /api/memory-stores/search": {
+  "request": "GET /api/memory-stores/search",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "results": []
+  }
+ },
+ "sweep GET /api/memory-stores/turn": {
+  "request": "GET /api/memory-stores/turn",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "string"
+  }
+ },
+ "sweep GET /api/memory/global": {
+  "request": "GET /api/memory/global",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "string"
+  }
+ },
+ "sweep GET /api/needs-you": {
+  "request": "GET /api/needs-you",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": []
+ },
+ "sweep GET /api/nodes/capabilities": {
+  "request": "GET /api/nodes/capabilities",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "os": "string",
+   "secrets": [],
+   "tools": [
+    "string"
+   ]
+  }
+ },
+ "sweep GET /api/nodes/delegated-requests": {
+  "request": "GET /api/nodes/delegated-requests",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "requests": []
+  }
+ },
+ "sweep GET /api/notifications": {
+  "request": "GET /api/notifications",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "rows": [],
+   "unseen": "number",
+   "unseenKeys": []
+  }
+ },
+ "sweep GET /api/open-questions": {
+  "request": "GET /api/open-questions",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "questions": []
+  }
+ },
+ "sweep GET /api/people": {
+  "request": "GET /api/people",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "people": [
+    {
+     "counts": {
+      "followers": "number",
+      "following": "number"
+     },
+     "displayName": "string",
+     "email": "null",
+     "followsViewer": "boolean",
+     "github": "null",
+     "githubLogin": "null",
+     "id": "string",
+     "isMe": "boolean",
+     "lastSeenAt": "number",
+     "stats": {
+      "costCents": "number",
+      "inputTokens": "number",
+      "outputTokens": "number",
+      "prompts": "number",
+      "ultimoPrompt": "null"
+     },
+     "viewerFollows": "boolean"
+    }
+   ]
+  }
+ },
+ "sweep GET /api/person-key": {
+  "request": "GET /api/person-key",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "accepted": "boolean",
+   "codeChannel": "boolean",
+   "enrolled": "boolean",
+   "fingerprint": "null"
+  }
+ },
+ "sweep GET /api/person-passkey": {
+  "request": "GET /api/person-passkey",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "passkeys": []
+  }
+ },
+ "sweep GET /api/plan": {
+  "request": "GET /api/plan",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "includeDone": "boolean",
+   "projects": [
+    {
+     "activity": {
+      "count": "number",
+      "state": "string"
+     },
+     "areas": [],
+     "name": "string",
+     "openCount": "number",
+     "openSubCount": "number",
+     "path": "null",
+     "progress": {
+      "byStatus": {
+       "backlog": "number"
+      },
+      "done": "number",
+      "ratio": "number",
+      "total": "number"
+     },
+     "projectId": "string",
+     "unplaced": {
+      "progress": {
+       "byStatus": {
+        "backlog": "number"
+       },
+       "done": "number",
+       "ratio": "number",
+       "total": "number"
+      },
+      "tasks": [
+       {
+        "assignedTopicId": "null",
+        "dispatchState": "null",
+        "id": "string",
+        "originTopicId": "null",
+        "projectId": "string",
+        "signals": [
+         "string"
+        ],
+        "sources": [],
+        "stage": "null",
+        "status": "string",
+        "text": "string",
+        "updatedAt": "string"
+       }
+      ]
+     }
+    }
+   ]
+  }
+ },
+ "sweep GET /api/processes": {
+  "request": "GET /api/processes",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "string"
+  }
+ },
+ "sweep GET /api/profile/banner.svg": {
+  "request": "GET /api/profile/banner.svg",
+  "status": 200,
+  "headers": {
+   "content-type": "image/svg+xml; charset=utf-8",
+   "cache-control": "public, max-age=300"
+  },
+  "body": "<text>"
+ },
+ "sweep GET /api/profile/discord": {
+  "request": "GET /api/profile/discord",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "preview": {
+    "activity": "null",
+    "detailed": "null",
+    "minimal": {
+     "assets": {
+      "large_image": "string",
+      "large_text": "string"
+     },
+     "details": "string",
+     "timestamps": {
+      "start": "number"
+     }
+    }
+   },
+   "status": {
+    "activity": "null",
+    "applicationName": "null",
+    "connection": "string",
+    "enabled": "boolean",
+    "lastError": "null",
+    "lastPublishedAt": "null",
+    "level": "string",
+    "user": "null"
+   }
+  }
+ },
+ "sweep GET /api/profile/owner": {
+  "request": "GET /api/profile/owner",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "name": "string"
+  }
+ },
+ "sweep GET /api/profile/stats": {
+  "request": "GET /api/profile/stats",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "name": "string",
+   "stats": {
+    "activity": {
+     "activeDays": "number",
+     "firstSeen": "string",
+     "last30": [
+      {
+       "date": "string",
+       "tokens": "number"
+      }
+     ],
+     "streakDays": "number"
+    },
+    "agentHours": "number",
+    "cost": {
+     "measuredUsd": "number",
+     "uncertainRows": "number"
+    },
+    "messages": {
+     "assistant": "number",
+     "total": "number"
+    },
+    "projects": "number",
+    "sessions": {
+     "open": "number",
+     "total": "number"
+    },
+    "tasks": {
+     "done": "number",
+     "inProgress": "number",
+     "total": "number"
+    },
+    "tokens": {
+     "agents": "number",
+     "chat": "number",
+     "total": "number"
+    }
+   }
+  }
+ },
+ "sweep GET /api/projects": {
+  "request": "GET /api/projects",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "projects": [
+    {
+     "archived": "boolean",
+     "channelChats": [],
+     "color": "null",
+     "createdAt": "string",
+     "icon": "null",
+     "id": "string",
+     "incognito": "boolean",
+     "mergeMode": "string",
+     "name": "string",
+     "orgId": "string",
+     "ownerPersonId": "string",
+     "parentId": "null",
+     "path": "string",
+     "permissionPolicy": "null",
+     "permissionRules": "null",
+     "publishMode": "string",
+     "slug": "string",
+     "updatedAt": "string"
+    }
+   ]
+  }
+ },
+ "sweep GET /api/projects/icon": {
+  "request": "GET /api/projects/icon",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "string"
+  }
+ },
+ "sweep GET /api/projects/quota-limit": {
+  "request": "GET /api/projects/quota-limit",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "string"
+  }
+ },
+ "sweep GET /api/projects/resolve-open": {
+  "request": "GET /api/projects/resolve-open",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "string"
+  }
+ },
+ "sweep GET /api/providers": {
+  "request": "GET /api/providers",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "default": "string",
+   "providers": [
+    {
+     "capabilities": [
+      "string"
+     ],
+     "connected": "boolean",
+     "isDefault": "boolean",
+     "name": "string"
+    }
+   ]
+  }
+ },
+ "sweep GET /api/providers/cli": {
+  "request": "GET /api/providers/cli",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "agents": [
+    {
+     "bin": "string",
+     "id": "string",
+     "install": "string",
+     "installed": "boolean",
+     "manualPath": "null",
+     "manualPathBroken": "boolean",
+     "name": "string",
+     "path": "string",
+     "url": "string"
+    }
+   ]
+  }
+ },
+ "sweep GET /api/providers/endpoints": {
+  "request": "GET /api/providers/endpoints",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "endpoints": []
+  }
+ },
+ "sweep GET /api/providers/snapshot": {
+  "request": "GET /api/providers/snapshot",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "defaultProvider": "string",
+   "generatedAt": "string",
+   "providers": [
+    {
+     "binaryPath": "string",
+     "capabilities": [
+      "string"
+     ],
+     "defaultModel": "string",
+     "effortTier": "string",
+     "fetchedAt": "string",
+     "isDefault": "boolean",
+     "label": "string",
+     "modelContextWindows": {},
+     "modelInfo": {
+      "claude-fable-5": {
+       "generation": "string"
+      },
+      "claude-haiku-4-5": {
+       "generation": "string"
+      },
+      "claude-haiku-5-5": {
+       "generation": "string"
+      },
+      "claude-opus-5": {
+       "generation": "string"
+      },
+      "claude-opus-5[1m]": {
+       "generation": "string"
+      },
+      "claude-sonnet-5": {
+       "generation": "string"
+      },
+      "claude-sonnet-5[1m]": {
+       "generation": "string"
+      }
+     },
+     "models": [
+      "string"
+     ],
+     "name": "string",
+     "requirements": [
+      {
+       "hint": "string",
+       "key": "string",
+       "label": "string",
+       "present": "boolean"
+      }
+     ],
+     "status": "string",
+     "version": "string"
+    }
+   ]
+  }
+ },
+ "sweep GET /api/push/devices": {
+  "request": "GET /api/push/devices",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "devices": []
+  }
+ },
+ "sweep GET /api/push/vapid-public-key": {
+  "request": "GET /api/push/vapid-public-key",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "publicKey": "string"
+  }
+ },
+ "sweep GET /api/quota-readings": {
+  "request": "GET /api/quota-readings",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "string"
+  }
+ },
+ "sweep GET /api/readable-view/settings": {
+  "request": "GET /api/readable-view/settings",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "fallbackEnabled": "boolean",
+   "model": "string"
+  }
+ },
+ "sweep GET /api/scripts": {
+  "request": "GET /api/scripts",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "scripts": []
+  }
+ },
+ "sweep GET /api/session-defaults": {
+  "request": "GET /api/session-defaults",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "app": {
+    "effort": "null",
+    "fast": "null",
+    "model": "null",
+    "provider": "null",
+    "subagentModel": "null"
+   },
+   "defaults": {
+    "effort": "null",
+    "fast": "null",
+    "model": "null",
+    "provider": "null",
+    "subagentModel": "null"
+   },
+   "project": "null"
+  }
+ },
+ "sweep GET /api/slash-commands": {
+  "request": "GET /api/slash-commands",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": []
+ },
+ "sweep GET /api/stt/capabilities": {
+  "request": "GET /api/stt/capabilities",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "available": "boolean",
+   "language": "null",
+   "model": "null",
+   "provider": "null",
+   "providers": [
+    {
+     "available": "boolean",
+     "id": "string",
+     "model": "string",
+     "reason": "string"
+    }
+   ],
+   "realtime": "boolean"
+  }
+ },
+ "sweep GET /api/system/agents": {
+  "request": "GET /api/system/agents",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "agents": [
+    {
+     "bin": "string",
+     "id": "string",
+     "install": "string",
+     "installed": "boolean",
+     "manualPath": "null",
+     "manualPathBroken": "boolean",
+     "name": "string",
+     "path": "string",
+     "url": "string"
+    }
+   ]
+  }
+ },
+ "sweep GET /api/system/dispatch-capacity": {
+  "request": "GET /api/system/dispatch-capacity",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "admission": "null",
+   "agentCostMemGB": "number",
+   "availableMemGB": "number",
+   "budgetCoreUnits": "number",
+   "budgetCores": "number",
+   "budgetShare": "number",
+   "cardWeights": [],
+   "checkQueue": {
+    "running": "number",
+    "waiting": "number",
+    "waitingMemMB": "number"
+   },
+   "cores": "number",
+   "freeQuotaMemGB": "number",
+   "frozen": "number",
+   "frozenBy": {
+    "governor": "number",
+    "swapFreezer": "number"
+   },
+   "load1": "number",
+   "machineCpuPct": "null",
+   "machineMemPct": "number",
+   "nodes": [],
+   "otherCoreUnits": "null",
+   "oursCores": "null",
+   "reason": "string",
+   "recommended": "number",
+   "running": "number",
+   "totalMemGB": "number",
+   "usableCoreUnits": "number",
+   "usedCoreUnits": "null",
+   "usedMemGB": "null"
+  }
+ },
+ "sweep GET /api/system/health": {
+  "request": "GET /api/system/health",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "checkedAt",
+   "subsystems"
+  ]
+ },
+ "sweep GET /api/system/machine-readout": {
+  "request": "GET /api/system/machine-readout",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json;charset=utf-8"
+  },
+  "body": {
+   "error": "null",
+   "machine": {
+    "id": "string",
+    "local": "boolean",
+    "name": "string"
+   },
+   "readout": {
+    "at": "number",
+    "cores": "number",
+    "memMetric": "string",
+    "memTotalMB": "number",
+    "platform": "string",
+    "procs": [
+     {
+      "count": "number",
+      "cpuPct": "number",
+      "memMB": "number",
+      "name": "string"
+     }
+    ],
+    "rest": {
+     "count": "number",
+     "memMB": "number"
+    },
+    "screen": "null",
+    "total": "number"
+   }
+  }
+ },
+ "sweep GET /api/system/presence": {
+  "request": "GET /api/system/presence",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "activeTasks": "number",
+   "externalSessions": "number",
+   "externalWorking": "number",
+   "focusProject": "null",
+   "openSessions": "number",
+   "workingSessions": "number"
+  }
+ },
+ "sweep GET /api/system/status": {
+  "request": "GET /api/system/status",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "connections",
+   "cpu",
+   "cronJobs",
+   "gateway",
+   "machine",
+   "nativeFileTree",
+   "nativeGit",
+   "processSpawns",
+   "server",
+   "sessions",
+   "timestamp",
+   "topics"
+  ]
+ },
+ "sweep GET /api/tabs/resolve": {
+  "request": "GET /api/tabs/resolve",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "string"
+  }
+ },
+ "sweep GET /api/terminal/sessions": {
+  "request": "GET /api/terminal/sessions",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": []
+ },
+ "sweep GET /api/terminal/sessions/dormant": {
+  "request": "GET /api/terminal/sessions/dormant",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": []
+ },
+ "sweep GET /api/tool-grants": {
+  "request": "GET /api/tool-grants",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "grants": []
+  }
+ },
+ "sweep GET /api/tool-sources": {
+  "request": "GET /api/tool-sources",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "measuredSession": "null",
+   "scanPending": "number",
+   "sessionsTotal": "number",
+   "settingsInvalid": "boolean",
+   "sources": [],
+   "windowDays": "number"
+  }
+ },
+ "sweep GET /api/topics": {
+  "request": "GET /api/topics",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "topics": {},
+   "workspaceProjects": [],
+   "worktreeRoots": {}
+  }
+ },
+ "sweep GET /api/topics-check": {
+  "request": "GET /api/topics-check",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ageMin": "null",
+   "at": "null",
+   "cures": {
+    "capped": [],
+    "cured": [],
+    "investigated": [],
+    "notes": []
+   },
+   "daily": "null",
+   "state": "string",
+   "voices": [
+    {
+     "cause": "null",
+     "detail": "string",
+     "hoursLost": "number",
+     "id": "string",
+     "red": "boolean"
+    }
+   ]
+  }
+ },
+ "sweep GET /api/topics/previews": {
+  "request": "GET /api/topics/previews",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "previews": {}
+  }
+ },
+ "sweep GET /api/topics/streaming": {
+  "request": "GET /api/topics/streaming",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "services": [],
+   "sessions": []
+  }
+ },
+ "sweep GET /api/ui-state": {
+  "request": "GET /api/ui-state",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "data": {
+    "contract-key": {
+     "clientSeq": "number",
+     "value": {
+      "open": "boolean"
+     }
+    }
+   },
+   "meta": {
+    "contract-key": {
+     "payload_version": "number",
+     "server_seq": "number"
+    }
+   }
+  }
+ },
+ "sweep GET /api/unread": {
+  "request": "GET /api/unread",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "<uuid>": {
+    "lastReadAt": "string",
+    "unreadCount": "number"
+   }
+  }
+ },
+ "sweep GET /api/usage/card-actions": {
+  "request": "GET /api/usage/card-actions",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "actions": [
+    {
+     "at": "number",
+     "kind": "string",
+     "projectId": "string",
+     "projectPath": "null",
+     "taskId": {
+      "<either>": [
+       "null",
+       "string"
+      ]
+     }
+    }
+   ]
+  }
+ },
+ "sweep GET /api/usage/consumption": {
+  "request": "GET /api/usage/consumption",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "at": "number",
+   "idle": {
+    "memMB": "number",
+    "sessions": "number"
+   },
+   "rule": "string",
+   "sent": "null",
+   "sessions": [],
+   "unattributed": {
+    "cpuPct": "number",
+    "memMB": "number",
+    "processes": "number"
+   },
+   "windowS": "number"
+  }
+ },
+ "sweep GET /api/usage/live-weights": {
+  "request": "GET /api/usage/live-weights",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "cards": [],
+   "cost": {
+    "coreSharePct": "null",
+    "cpuMsPerSample": "null",
+    "machinePct": "null",
+    "samples": "number"
+   },
+   "intervalMs": "number"
+  }
+ },
+ "sweep GET /api/usage/people": {
+  "request": "GET /api/usage/people",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "attributedPoints": "null",
+   "cachedAt": "string",
+   "days": "number",
+   "people": [],
+   "quotaHistory": "boolean",
+   "since": "string",
+   "totalPoints": "null",
+   "until": "string"
+  }
+ },
+ "sweep GET /api/usage/projects": {
+  "request": "GET /api/usage/projects",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "cachedAt": "string",
+   "cost": {
+    "currency": "string",
+    "estimated": {
+     "messages": "number",
+     "usd": "number"
+    },
+    "excluded": {
+     "messages": "number",
+     "models": [],
+     "taskTokens": "number"
+    },
+    "partial": "boolean"
+   },
+   "projects": [
+    {
+     "chatTokens": "number",
+     "costUsd": "number",
+     "estimatedMessages": "number",
+     "messageCount": "number",
+     "projectId": "string",
+     "projectPath": "null",
+     "taskCount": "number",
+     "taskTokens": "number",
+     "totalTokens": "number",
+     "unpricedMessages": "number"
+    }
+   ],
+   "range": "string",
+   "sideCalls": {
+    "byPurpose": [],
+    "calls": "number",
+    "costUsd": "number",
+    "failed": "number",
+    "unmeasured": "number",
+    "unpriced": "number"
+   },
+   "totals": {
+    "chatTokens": "number",
+    "costUsd": "number",
+    "taskTokens": "number",
+    "totalTokens": "number"
+   }
+  }
+ },
+ "sweep GET /api/usage/projects/quota": {
+  "request": "GET /api/usage/projects/quota",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "cachedAt": "string",
+   "projects": [
+    {
+     "brakeCents24h": "number",
+     "brakePoints24h": "null",
+     "families": {
+      "personal": {
+       "points24h": "null",
+       "points7d": "null"
+      },
+      "topics": {
+       "points24h": "null",
+       "points7d": "null"
+      }
+     },
+     "limit": "number",
+     "limitUnit": "string",
+     "limitValue": "number",
+     "measured24h": "null",
+     "points24h": "null",
+     "points7d": "null",
+     "projectId": "string",
+     "projectPath": "string",
+     "surfaces": {
+      "card": {
+       "points24h": "null",
+       "points7d": "null"
+      },
+      "cardSubagent": {
+       "points24h": "null",
+       "points7d": "null"
+      },
+      "chat": {
+       "points24h": "null",
+       "points7d": "null"
+      },
+      "chatSubagent": {
+       "points24h": "null",
+       "points7d": "null"
+      },
+      "outside": {
+       "points24h": "null",
+       "points7d": "null"
+      },
+      "single": {
+       "points24h": "null",
+       "points7d": "null"
+      }
+     },
+     "topChats": [],
+     "weighted24h": "number",
+     "weighted7d": "number"
+    }
+   ],
+   "quotaHistory": "boolean"
+  }
+ },
+ "sweep GET /api/usage/sessions": {
+  "request": "GET /api/usage/sessions",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "absentMeansUnmeasured": "boolean",
+   "sessions": [],
+   "source": "string"
+  }
+ },
+ "sweep GET /api/usage/top-sessions": {
+  "request": "GET /api/usage/top-sessions",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "generatedAt": "string",
+   "sessions": []
+  }
+ },
+ "sweep GET /api/views": {
+  "request": "GET /api/views",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "views": []
+  }
+ },
+ "sweep GET /api/worktrees": {
+  "request": "GET /api/worktrees",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "worktrees": []
+  }
+ },
+ "sweep GET /api/worktrees/branches": {
+  "request": "GET /api/worktrees/branches",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "string"
+  }
+ },
+ "sweep GET /api/worktrees/gc/plan": {
+  "request": "GET /api/worktrees/gc/plan",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "plan": {
+    "entries": [],
+    "foreignCount": "number",
+    "overCap": [],
+    "scanMs": "number"
+   }
+  }
+ },
+ "sweep GET /api/worktrees/placement": {
+  "request": "GET /api/worktrees/placement",
+  "status": 401,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "string"
+  }
+ }
+}

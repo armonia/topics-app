@@ -15,7 +15,7 @@
 import { useState, type ComponentType, type ReactNode } from 'react';
 import {
   ArrowLeftRight, ArrowUpCircle, Bot, Check, ChevronRight, CircleDashed, CircleX, Clock, Clock3, Cpu, CreditCard, Eye, Gauge, History, KeyRound, Layers, Megaphone,
-  ChevronsDown, ChevronsUp, Copy, ExternalLink, MessageCircle, MessageCircleQuestion, MonitorOff, PieChart, RotateCw, Scale, ServerCrash, Settings2, SkipForward, User, UserCog, Workflow, Wrench, type LucideIcon,
+  ChevronsDown, ChevronsUp, Copy, ExternalLink, MessageCircle, MessageCircleQuestion, MonitorOff, PieChart, RotateCw, Scale, ServerCrash, Settings2, SkipForward, TriangleAlert, User, UserCog, Workflow, Wrench, type LucideIcon,
 } from 'lucide-react';
 import { useLocale, useT } from '../../hooks/useT';
 import { addCatalogue } from '../../lib/i18n';
@@ -29,6 +29,8 @@ import { bellTimeLabel, type BellEntry } from '../../lib/bellGroups';
 import { jarvisHref, type DiaryEntry, type WaitingKind } from '../../lib/hubSystem';
 import { openHubPlace } from '../../lib/hubPlaces';
 import { openAutomation } from '../../state/automationTarget';
+import { healthSentence } from '../System/healthSentence';
+import { healthTarget, openHealthTarget } from '../System/systemNav';
 import { openTaskInApp } from '../../lib/openTaskLink';
 import { WARNING_TEXT, DANGER_TEXT, SUCCESS_TEXT } from '../../lib/popoverStyles';
 import { STATUS_CHIP, STATUS_DOT } from '../../lib/statusVisual';
@@ -477,7 +479,7 @@ export function HubRow({ entry, first, onNavigate, onShowAccounts, jarvis }: {
           icon={Gauge}
           tint="text-app-text-tertiary"
           first={first}
-          title={tr(fiveHourFull ? 'bell.quota.fiveHour' : 'bell.quota.week', { provider: providerName(q.provider) })}
+          title={tr(`bell.quota.${fiveHourFull ? 'fiveHour' : 'week'}${pct >= 100 ? 'Spent' : ''}`, { provider: providerName(q.provider) })}
           at={null}
           second={<span className="truncate">{tr(fiveHourFull ? 'bell.quota.fiveHourHint' : 'bell.quota.weekHint')}</span>}
           aside={(
@@ -547,6 +549,18 @@ export function HubRow({ entry, first, onNavigate, onShowAccounts, jarvis }: {
         <RowShell attrs={attrs} icon={Layers} tint="text-app-text-tertiary" first={first} title={tr('bell.contradiction')} at={null} full={entry.item.why}
           second={<span className="truncate">{entry.item.why}</span>} />
       );
+    case 'health': {
+      const said = healthSentence(tr, entry.problem);
+      const place = healthTarget(entry.problem.destination);
+      const go = () => { onNavigate?.(); openHealthTarget(place); };
+      return (
+        <RowShell attrs={{ ...attrs, 'data-severity': entry.problem.severity }} icon={TriangleAlert}
+          tint={entry.problem.severity === 'error' ? DANGER_TEXT : WARNING_TEXT} first={first}
+          title={said} at={null} full={said} onOpen={go}
+          second={<span className="truncate">{tr(`bell.health.${place.kind === 'system' ? place.section : place.kind}`)}</span>}
+          actions={<OpenButton onOpen={go} target={place.kind} label={tr('bell.open')} className={button.secondary} />} />
+      );
+    }
   }
 }
 

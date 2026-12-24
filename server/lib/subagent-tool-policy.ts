@@ -6,6 +6,7 @@
  * undefined at load).
  */
 import { getSubagent, getSubagentBySessionKey, isAdoptedSubagent, subagentDepth, type SubagentRow } from "./subagent-store";
+import { readChatTools } from "./chat-tools";
 import type { Database } from "bun:sqlite";
 
 /**
@@ -56,18 +57,33 @@ export function engineToolsOfProfile(tools: readonly string[] | null | undefined
   return [...out];
 }
 
-/** The policy of this session, if it is a native child's chat; null for every other chat. */
+/** The policy of this session, if it is a native child's chat or a limited chat; null for every other chat. */
 export function nativeSubagentToolPolicy(sessionKey: string): SubagentToolPolicy | null {
+  let db: Database;
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports -- the database module is loaded at the first call, as the provider does
     const { getDatabase } = require("../db");
-    const db = getDatabase();
-    const row = getSubagentBySessionKey(db, sessionKey);
-    // An adopted chat keeps the tools of the person's chat it is (card 43ff321b).
-    if (!row || isAdoptedSubagent(db, row.id)) return null;
-    return { allowed: row.tools ? new Set(row.tools) : null, noDelegation: subagentDepth(db, sessionKey) >= MAX_AGENT_DEPTH };
+    db = getDatabase();
   } catch {
     return null;
+  }
+  // A chat born with a list of tools (CHAT-FORK-06) keeps to it, and never delegates: a child would not be limited.
+  let limit: SubagentToolPolicy | null;
+  try {
+    const tools = readChatTools(db, sessionKey);
+    limit = tools ? { allowed: new Set(tools), noDelegation: true } : null;
+  } catch (err) {
+    // The list may be there and cannot be read: no tools for this turn, never all of them.
+    console.error(`[tool-policy] the tool list of ${sessionKey} cannot be read, the turn gets none:`, err);
+    limit = { allowed: new Set(), noDelegation: true };
+  }
+  try {
+    const row = getSubagentBySessionKey(db, sessionKey);
+    // An adopted chat keeps the tools of the person's chat it is (card 43ff321b).
+    if (!row || isAdoptedSubagent(db, row.id)) return limit;
+    return { allowed: row.tools ? new Set(row.tools) : null, noDelegation: subagentDepth(db, sessionKey) >= MAX_AGENT_DEPTH };
+  } catch {
+    return limit;
   }
 }
 

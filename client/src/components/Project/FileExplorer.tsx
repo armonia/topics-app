@@ -1,3 +1,4 @@
+import '../../lib/i18n-code-words';
 import { useState, useEffect, useMemo, useCallback, useRef, Suspense, forwardRef, useImperativeHandle, memo } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronRight, Folder, RefreshCw, FilePlus, FolderPlus, Pencil, Trash2, ChevronsDownUp, Copy, FileText, ExternalLink } from 'lucide-react';
@@ -23,7 +24,7 @@ import { SkeletonRows } from '../Shared/Skeleton';
 import { lazyWarm } from '../../lib/lazyWarm';
 import { loadEditorTabs } from '../../state/pane/panePreload';
 import { fileTreeClaimsDrag } from './fileTreeDrag';
-import { revealOffered } from '../../lib/revealInFinder';
+import { revealLabelKey, revealOffered } from '../../lib/revealInFinder';
 import { shellKind } from '../../lib/shell';
 import { serverHttpBase } from '../../lib/shell/net';
 import { errMessage } from '../../lib/errMessage';
@@ -1406,7 +1407,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
   // short menu jumped far above the pointer and a long one ran off the screen,
   // and on close the focus fell on the page instead of the row.
   const contextMenuPortal = contextMenuPos && contextMenuNode && (
-    <ContextMenuPortal open x={contextMenuPos.x} y={contextMenuPos.y} onClose={closeContextMenu} minWidth={200}>
+    <ContextMenuPortal open x={contextMenuPos.x} y={contextMenuPos.y} onClose={closeContextMenu}>
       {/* Header */}
       <div className="px-3 py-1.5 text-mini text-app-text-tertiary font-medium truncate border-b border-app-border mb-1">
         {isMultiSelect ? tr('files.menu.selected', { count: multiSelectCount }) : contextMenuNode.name}
@@ -1456,7 +1457,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
             }}
             className="w-full text-left px-3 py-1.5 text-compact text-app-text-body hover:bg-app-hover transition-colors flex items-center gap-2"
           >
-            <ExternalLink size={14} className="text-app-text-tertiary" /> {tr('files.menu.revealInFinder')}
+            <ExternalLink size={14} className="text-app-text-tertiary" /> {tr(revealLabelKey(navigator.platform))}
           </button>}
           <div className="border-t border-app-border my-1" />
         </>

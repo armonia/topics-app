@@ -31,6 +31,7 @@ import { openTestChat } from "./helpers";
 import { openBaselineChats, resetPaneStore } from "./helpers/api-fixtures";
 import { hermetic } from "./fixtures/hermetic";
 import { removeTmpDir } from "./helpers/file-project";
+import { recordVideoIfAllowed } from "./helpers/recording";
 
 hermetic(test);
 
@@ -343,6 +344,6 @@ function openRecordingContext(browser: Browser, dir: string) {
     viewport: VIEWPORT,
     locale: "it-IT",
     reducedMotion: "no-preference",
-    recordVideo: { dir, size: VIEWPORT },
+    ...recordVideoIfAllowed({ dir, size: VIEWPORT }),
   });
 }

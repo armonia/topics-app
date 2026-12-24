@@ -1,0 +1,92 @@
+[
+  {
+    "component": "client/src/components/Board/TaskSessionUserRow.tsx",
+    "widths": {
+      "375": "risposta-in-coda-375.jpg",
+      "768": "risposta-in-coda-768.jpg",
+      "1440": "risposta-in-coda-1440.jpg",
+      "3440": "risposta-in-coda-3440.jpg"
+    },
+    "reference": "risposta-in-coda-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/ChatInput.tsx",
+    "widths": {
+      "375": "campo-lungo-375.jpg",
+      "768": "campo-lungo-768.jpg",
+      "1440": "campo-lungo-1440.jpg",
+      "3440": "campo-lungo-3440.jpg"
+    },
+    "reference": "campo-lungo-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/ChatPane.tsx",
+    "widths": {
+      "375": "campo-lungo-375.jpg",
+      "768": "campo-lungo-768.jpg",
+      "1440": "campo-lungo-1440.jpg",
+      "3440": "campo-lungo-3440.jpg"
+    },
+    "reference": "campo-lungo-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/MessageList.tsx",
+    "widths": {
+      "375": "chat-vuota-375.jpg",
+      "768": "chat-vuota-768.jpg",
+      "1440": "chat-vuota-1440.jpg",
+      "3440": "chat-vuota-3440.jpg"
+    },
+    "reference": "chat-vuota-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/PinnedMessages.tsx",
+    "widths": {
+      "375": "risposta-in-coda-375.jpg",
+      "768": "risposta-in-coda-768.jpg",
+      "1440": "risposta-in-coda-1440.jpg",
+      "3440": "risposta-in-coda-3440.jpg"
+    },
+    "reference": "risposta-in-coda-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/QuestionAnswer.tsx",
+    "widths": {
+      "375": "risposta-in-coda-375.jpg",
+      "768": "risposta-in-coda-768.jpg",
+      "1440": "risposta-in-coda-1440.jpg",
+      "3440": "risposta-in-coda-3440.jpg"
+    },
+    "reference": "risposta-in-coda-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/QueuedTurns.tsx",
+    "widths": {
+      "375": "risposta-in-coda-375.jpg",
+      "768": "risposta-in-coda-768.jpg",
+      "1440": "risposta-in-coda-1440.jpg",
+      "3440": "risposta-in-coda-3440.jpg"
+    },
+    "reference": "risposta-in-coda-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/MessageContent.tsx",
+    "widths": {
+      "375": "risposta-in-coda-375.jpg",
+      "768": "risposta-in-coda-768.jpg",
+      "1440": "risposta-in-coda-1440.jpg",
+      "3440": "risposta-in-coda-3440.jpg"
+    },
+    "reference": "risposta-in-coda-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/CommandPalette.tsx",
+    "widths": {
+      "375": "risposta-in-coda-375.jpg",
+      "768": "risposta-in-coda-768.jpg",
+      "1440": "risposta-in-coda-1440.jpg",
+      "3440": "risposta-in-coda-3440.jpg"
+    },
+    "reference": "risposta-in-coda-before-1440.jpg"
+  }
+]

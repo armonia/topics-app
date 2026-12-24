@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef, useMemo, lazy, Suspense, type HTMLAttributes, type CSSProperties } from 'react';
+import { useState, useCallback, useEffect, useRef, useMemo, lazy, Suspense, type HTMLAttributes } from 'react';
 import { createPortal } from 'react-dom';
 import { useT } from '../../hooks/useT';
 import { chatStopTarget, parentLabel, useConfirmSubagentStop, useConfirmTerminalStop } from '../../lib/subagentStopGuard';
@@ -29,7 +29,6 @@ import { DND_TYPES } from '@/lib/dndTypes';
 import type { Topic, PaneType, TerminalSessionInfo, Worktree } from '@/types';
 import { groupProjectChildrenByWorktree, worktreeChipFor, type WorktreeLabel } from '@/lib/sidebarWorktrees';
 import { WorktreeSection } from './WorktreeSection';
-import { EntryIncognito } from './EntryIncognito';
 import { ClaudeIcon } from '@/components/Shared/ClaudeIcon';
 import { CodexIcon } from '@/components/Shared/CodexIcon';
 import { ProjectGlyphSlot } from './ProjectGlyphSlot';
@@ -37,10 +36,14 @@ import { useBoardTasks } from '@/lib/boardTasksStore';
 import { subscribeProjectPanes } from '@/state/pane/adapters/projectLayoutSync';
 import { ProjectStreamingSpinner, TerminalStreamingSpinner, BrowserStreamingSpinner } from '@/components/Layout/StreamingIndicator';
 import { ProjectRowSplitMap, RowSplitMap } from './RowSplitMap';
-import { BoardDoorRow, BoardTileBadge, BoardTileWork, ProjectBoardCounts } from './BoardTileCounts';
+import { BoardDoorRow, BoardTileBadge, BoardTileWork } from './BoardTileCounts';
 import { TileGlyph } from './TileCount';
+import { ProjectBoardChip } from './ProjectBoardChip';
 import { TopicCardRows } from './TopicCardsNest';
 import { DisclosureBody } from '../Chat/DisclosureBody';
+import { FoldChevron } from './FoldChevron';
+import { ProjectShell, ShutCues } from './ProjectShell';
+import { ScrollThumb } from './ScrollThumb';
 import { openCardsByTopic } from './topicCards';
 import type { BoardTask, TaskStatus } from '@/lib/board';
 import { useTerminalAttentionFill, attentionFillFor, useSessionLastActivity } from '@/state/signals';
@@ -61,7 +64,7 @@ import { RowMenuItem } from './RowMenuItem';
 import { tauriInvoke } from '@/lib/shell/tauri';
 import { isTauri } from '@/lib/shell';
 import { NotificationBadge } from '@/components/Shared/NotificationBadge';
-import { sidebarRowCard, sectionIsland, NAV_ROW, NAV_TILE_LABEL, NAV_TILE_BADGE, NAV_TILE_SIDE, rowIndent, ROW_CHEVRON_SLOT_BARE, ROW_PX, ROW_GAP, ROW_H, ROW_INSET, COLUMN_GAP, ROW_ACTION_BOX, ROW_ACTION_GLYPH, ROW_GLYPH, ROW_GLYPH_SLOT, ROW_CHEVRON, ROW_CARD, ROW_TRAIL, ROW_ACTIONS, ARCHIVED_ROW, SIDEBAR_INDENT_STEP, SIDEBAR_SCROLL_BOTTOM_PROPERTY, SIDEBAR_SCROLL_TOP_PROPERTY, ON_FILL_TEXT, ON_FILL_TEXT_SOFT, SIDEBAR_HOVER, TAB_LABEL, TAB_LABEL_TYPE } from '@/lib/selectionStyles';
+import { sidebarRowCard, NAV_ROW, NAV_TILE_LABEL, NAV_TILE_BADGE, NAV_TILE_SIDE, rowIndent, ROW_CHEVRON_SLOT_BARE, ROW_PX, ROW_GAP, ROW_H, ROW_INSET, COLUMN_GAP, ROW_ACTION_BOX, ROW_ACTION_GLYPH, ROW_GLYPH, ROW_GLYPH_SLOT, ROW_CARD, ROW_TRAIL, ROW_ACTIONS, ARCHIVED_ROW, SIDEBAR_SCROLL_BOTTOM_PROPERTY, SIDEBAR_SCROLL_TOP_PROPERTY, ON_FILL_TEXT, ON_FILL_TEXT_SOFT, SIDEBAR_HOVER, TAB_LABEL, TAB_LABEL_TYPE } from '@/lib/selectionStyles';
 import { startDragPreview } from '@/lib/dragPreview';
 import { useLongPress, openContextMenuAt } from '@/hooks/useLongPress';
 import { SessionActivity, ProjectElapsed } from '@/components/Shared/SessionActivity';
@@ -98,6 +101,7 @@ import { ProjectQuotaMenu } from './ProjectQuotaMenu';
 import { SessionDefaultsSection } from '../Settings/SessionDefaultsSection';
 import { useFoldMergedProjects } from './useFoldMergedProjects';
 import { ProjectFamilyMenu } from './ProjectFamilyMenu';
+import { ProjectFolderMenu } from './ProjectFolderMenu';
 import { ProjectQuotaMeter } from './ProjectQuotaMeter';
 import { useMoveChat } from '@/hooks/useMoveChat';
 import { useRefMirror } from '@/hooks/useRefMirror';
@@ -562,7 +566,12 @@ export function TopicTree({
   // through here. The legacy `projectAddMenu` / `addBtnRef` state is
   // also gone — the canonical <PaneAddMenu> component owns its own
   // button ref and open/close state.
-  const [projectContextMenu, setProjectContextMenu] = useState<{ x: number; y: number; projectPath: string; projectName: string; allArchived: boolean; unseenSubjects: string[]; pinned: boolean; muted: boolean; closeTab?: () => void; forgetClosed?: () => void } | null>(null);
+  const [projectContextMenu, setProjectContextMenu] = useState<{ x: number; y: number; projectPath: string; projectName: string; allArchived: boolean; unseenSubjects: string[]; pinned: boolean; muted: boolean; hubKnown: boolean; closeTab?: () => void; forgetClosed?: () => void } | null>(null);
+  // In its place when the hub was known as the menu opened (`hubKnown`), at the
+  // end of the menu when it is heard after: a row already drawn never moves.
+  const hubSection = projectContextMenu && hubPresent && (
+    <Suspense fallback={null}><ProjectHubMenu key={projectContextMenu.projectPath} projectPath={projectContextMenu.projectPath} onClose={() => setProjectContextMenu(null)} /></Suspense>
+  );
   // IL PROGETTO CHE SI STA CONDIVIDENDO. Da 20260816230500 un progetto e' una
   // risorsa condivisibile: condividerlo apre i suoi task senza scrivere una
   // riga per ciascuno. Il pannello e' lo STESSO di un task e di una chat -
@@ -612,7 +621,7 @@ export function TopicTree({
     });
   }, []);
 
-  // Open cards per board project id: a project with any of them gets its Board sub-tab.
+  // Open cards per board project id: a project with any of them gets its board chip.
   const boardTasks = useBoardTasks();
   const openCardsByBoardProject = useMemo(() => {
     const counts = new Map<string, number>();
@@ -1280,11 +1289,12 @@ export function TopicTree({
            quel glifo non esiste più su nessuna riga (vedi ARCHIVED_ROW). */
       />
     );
-    if (!toggle) return row;
     return (
       // A flex column, so the row and its children keep the 6px step (a block
-      // collapses the two `my-[3px]` into 3).
-      <div key={item.id} className="flex flex-col" data-chat-children={toggle.open ? 'open' : 'closed'}>
+      // collapses the two `my-[3px]` into 3). Around a chat with no children
+      // too: wrapped only once its cards arrived, the row was mounted again and
+      // a finger holding it at that moment lost its menu.
+      <div key={item.id} className="flex flex-col" data-chat-children={toggle && (toggle.open ? 'open' : 'closed')}>
         {row}
         {/* The children unroll under the row and roll back into it (17/12:
             "the passage is smooth, with no jumps"): the transcript's own fold,
@@ -1292,10 +1302,10 @@ export function TopicTree({
             changes shape. Closed, they leave the tree: the chips on the row
             are all that is left of them. A flex column inside too, or the
             first child's margin would escape the clip and land at the end. */}
-        <DisclosureBody open={toggle.open} className="flex flex-col" testId="chat-children">
+        {toggle && <DisclosureBody open={toggle.open} className="flex flex-col" testId="chat-children">
           {subAgents.map(child => renderSubAgentItem(child, depth + 1))}
           {cards && <TopicCardRows cards={cards} depth={depth + 1} topicId={topic.id} />}
-        </DisclosureBody>
+        </DisclosureBody>}
       </div>
     );
   };
@@ -1382,12 +1392,14 @@ export function TopicTree({
           : undefined}
       />
     );
-    if (!toggle) return row;
     // Sub-agents (orchestrator-spawned) render nested one level deeper, opened from the row's chevron.
+    // Wrapped with none too, so the first one to arrive does not mount the row again.
     return (
       <div key={item.id} className="flex flex-col">
         {row}
-        {toggle.open && subAgents.map(child => renderSubAgentItem(child, depth + 1))}
+        {toggle && <DisclosureBody open={toggle.open} className="flex flex-col" followContent={false}>
+          {() => subAgents.map(child => renderSubAgentItem(child, depth + 1))}
+        </DisclosureBody>}
       </div>
     );
   };
@@ -1482,31 +1494,27 @@ export function TopicTree({
     const projTier = projectAttention(attention, pp, topics, terminalSessions).tier;
     const projectFill = attentionFillFor(projTier, folderFilled);
     const projOnFill = projectFill !== null;
-    // The project's own Board sub-tab: only when the board holds open cards
-    // for it (a project with no tasks shows none).
+    // The project's own board, as a chip on the name's line, open or folded:
+    // only when the board holds open cards for it (a project with no tasks shows none).
     const kanbanOpenCards = openCardsByBoardProject.get(boardIdForPath(pp)) ?? 0;
-    const hasKanban = kanbanOpenCards > 0;
-    // Open, the project and its tabs are ONE card, like the panels of the
-    // project sidebar (`sectionIsland`). Its header is flush with the card, no
-    // margin, the way a section header sits in its island there (card
-    // 76c69af7: same left, padding and height, pinned by the island e2e). The
-    // rows inside take their inset and their one gap from index.css
-    // (`[data-project-island]`), and that gap is the column's own, handed over here.
-    const islandOpen = isExpanded && (children.length > 0 || hasKanban);
+    const boardChipShown = kanbanOpenCards > 0 && !!onAddProjectPane;
+    // The empty stretches of the row answer like the name.
+    const pressName = (e: React.MouseEvent<HTMLElement>) =>
+      e.currentTarget.closest(`.${ROW_CARD}`)?.querySelector<HTMLElement>('[data-testid^="project-toggle-"]')?.click();
+    // Open, the project and its tabs are ONE card; closed, the same box holds
+    // the header alone (`ProjectShell`). The header is flush with it, no margin
+    // (card 76c69af7: same left, padding and height, pinned by the island e2e).
+    // The rows inside take their inset and their one gap from index.css
+    // (`.project-rows`).
+    const islandOpen = isExpanded && children.length > 0;
+    // Folded, an open project keeps showing the chat in front.
+    const activeChild = isProjectOpen || isProjectFocused
+      ? children.find(c => c.id === projectActiveTopics?.[pp] && c.type === 'chat')
+      : undefined;
 
     return (
-      <div
-        key={item.id}
-        {...{ [ROW_EXIT_ATTR]: projectPaneId }}
-        className={islandOpen ? `${sectionIsland(true)} flex flex-col` : undefined}
-        style={islandOpen ? { '--row-gap': `${COLUMN_GAP}px` } as CSSProperties : undefined}
-        data-project-island={islandOpen ? '' : undefined}
-      >
-        {/* Project header: not a treeitem, so it says it is a row that
-            moves (`data-sidebar-flip`), or it would jump under an archived
-            row's leaving copy while the treeitems around it wait. */}
+      <ProjectShell key={item.id} open={islandOpen} {...{ [ROW_EXIT_ATTR]: projectPaneId }}>
         <LongPressRow
-          data-sidebar-flip=""
           // Col dito il menu del progetto non esisteva: il tasto destro ne apre
           // quattro voci — «Segna tutto come letto», «Fissa», «Muta notifiche»,
           // «Archivia» — e da telefono se ne raggiungeva UNA. Tenere premuto apre
@@ -1526,7 +1534,7 @@ export function TopicTree({
             // dopo aver selezionato altro (prima tornava blu, perché la fase Claude
             // resta `awaiting-user` fino al turno dopo). `folderFilled` resta come
             // valvola per i figli che nessuna soglia può raggiungere.
-            sidebarRowCard({ focused: folderFilled, attention: projectFill, tab: isProjectOpen ? 'open' : 'closed', inline: islandOpen })
+            sidebarRowCard({ focused: folderFilled, attention: projectFill, tab: isProjectOpen ? 'open' : 'closed', inline: true })
           }`}
           data-attention={projTier ?? undefined}
           data-attention-fill={projectFill ?? undefined}
@@ -1561,7 +1569,7 @@ export function TopicTree({
             const unseenSubjects = unseenChatSubjects(allChats.map(t => t.id));
             const muted = (loadSettings().mutedProjects ?? []).includes(pp);
             setProjectContextMenu({
-              x: e.clientX, y: e.clientY, projectPath: pp, projectName: item.name, allArchived, unseenSubjects, pinned: !!item.pinned, muted,
+              x: e.clientX, y: e.clientY, projectPath: pp, projectName: item.name, allArchived, unseenSubjects, pinned: !!item.pinned, muted, hubKnown: hubPresent,
               // The row's own tab commands: with no circle on a closed row, the
               // menu is where it is archived (10/12).
               closeTab: isProjectOpen && onCloseTab ? () => onCloseTab(projectPaneId) : undefined,
@@ -1681,13 +1689,13 @@ export function TopicTree({
             aria-label={isExpanded ? `Collapse ${item.name}` : `Expand ${item.name}`}
             aria-expanded={isExpanded}
           >
-            <ChevronRight size={ROW_CHEVRON} className={`transition-transform duration-fast ${isExpanded ? 'rotate-90' : ''}`} />
+            <FoldChevron open={isExpanded} />
           </button>
-          <span
-            aria-hidden
-            className="flex-1 self-stretch min-w-0"
-            onClick={(e) => e.currentTarget.parentElement?.querySelector<HTMLElement>('[data-testid^="project-toggle-"]')?.click()}
-          />
+          {boardChipShown ? (
+            <ProjectBoardChip projectPath={pp} name={item.name} onOpen={() => onAddProjectPane(pp, 'kanban')} expanded={isExpanded} onPressRow={pressName} onFill={projOnFill} />
+          ) : (
+            <span aria-hidden className="flex-1 self-stretch min-w-0" onClick={pressName} />
+          )}
           {/* Window-position mini-map: where THIS project's window sits in the
               tiled top-level split (PanelGrid publishes it keyed by project
               path). Only present when more than one window is open — a single
@@ -1707,12 +1715,14 @@ export function TopicTree({
               window is not the selected pane, so its inner tabs are not on
               screen either. The loader sits OUTSIDE the quiet rail, as on every
               row. */}
-          {!isExpanded && <ProjectStreamingSpinner projectPath={pp} onFill={projOnFill} />}
-          {/* How long the oldest turn in there has been going, in the colour
-              and the motion of the loader: this is the time that RUNS, and it
-              must not be read as the grey "agg. X fa" in the trailing rail,
-              which is a receipt. */}
-          {!isExpanded && <ProjectElapsed projectPath={pp} onFill={projOnFill} />}
+          {/* The spinner, then how long the oldest turn in there has been going,
+              in the colour and the motion of the loader: this is the time that
+              RUNS, and it must not be read as the grey "agg. X fa" in the
+              trailing rail, which is a receipt. */}
+          <ShutCues shut={!isExpanded}>
+            <ProjectStreamingSpinner projectPath={pp} onFill={projOnFill} />
+            <ProjectElapsed projectPath={pp} onFill={projOnFill} />
+          </ShutCues>
           {/* The 24h quota meter stays on the row open or shut: it is a budget, not an activity. */}
           <ProjectQuotaMeter projectPath={pp} onFill={projOnFill} />
           {hubPresent && <Suspense fallback={null}><ProjectHubMark projectPath={pp} expanded={isExpanded} onFill={projOnFill} /></Suspense>}
@@ -1774,55 +1784,21 @@ export function TopicTree({
           />
         </LongPressRow>
 
-        {/* Accordion children */}
-        {isExpanded && children.length > 0 && (
-          // `flex flex-col`, e non un `<div>` nudo: in un contenitore a blocchi
-          // i margini verticali di due fratelli COLLASSANO, quindi i due
-          // `my-[3px]` delle card adiacenti diventavano 3px invece di 6 —
-          // MISURATO: le sotto-righe di un progetto respiravano metà delle
-          // righe di primo livello, che stanno dentro un contenitore flex.
-          // La classe dichiara mezzo passo per lato e il rendering ne dava uno
-          // solo: una spaziatura giusta nel codice e sbagliata sullo schermo.
-          <div className="flex flex-col">
-            {/* The card says these rows belong to the project: the first level starts on the project name's
-                column (`rowIndent`, index.css), and only deeper levels step in. */}
-            {renderProjectChildren(children, pp, 1)}
-          </div>
-        )}
+        {/* Folded, the chat in front stays in sight under the header. It unrolls
+            as the rows roll up, so what is below makes one trip. */}
+        <DisclosureBody open={!isExpanded && !!activeChild} className="project-front flex flex-col" followContent={false}>
+          {() => activeChild && renderChatItem(activeChild, 1)}
+        </DisclosureBody>
 
-        {/* The project's Kanban, one row under its tabs: opens the board
-            already filtered on this project (its project-scoped Kanban tab). */}
-        {isExpanded && hasKanban && onAddProjectPane && (
-          <button
-            type="button"
-            data-testid={`project-board-${item.name}`}
-            data-sidebar-flip=""
-            onClick={() => onAddProjectPane(pp, 'kanban')}
-            // A child row of the project, so the child rows' arithmetic and card (as TopicItem): no own numbers.
-            className={`${ROW_CARD} flex items-center ${ROW_GAP} ${ROW_H} ${ROW_PX} text-left ${TAB_LABEL} ${sidebarRowCard({})}`}
-            style={{ marginLeft: rowIndent(1) }}
-          >
-            <span className={ROW_GLYPH_SLOT} data-row-glyph-slot="glyph">
-              <Kanban size={ROW_GLYPH} className="text-app-text-secondary" aria-hidden />
-            </span>
-            <span className="truncate flex-1">{BOARD_LABEL}</span>
-            <ProjectBoardCounts projectPath={pp} />
-          </button>
-        )}
-
-        {/* Pinned active topic when collapsed */}
-        {!isExpanded && (() => {
-          const activeTopicId = projectActiveTopics?.[pp];
-          if (!activeTopicId || (!isProjectOpen && !isProjectFocused)) return null;
-          const activeChild = children.find(c => c.id === activeTopicId);
-          if (!activeChild || activeChild.type !== 'chat') return null;
-          // Same one-step indent as the expanded accordion above: this row is
-          // the same child, shown while the accordion is closed, and it must
-          // not jump sideways when the project opens.
-          // No card around it here: its base puts the name on the folded header's name column.
-          return <div className="flex flex-col" style={{ '--row-base': `${ROW_INSET - SIDEBAR_INDENT_STEP}px` } as CSSProperties}>{renderChatItem(activeChild, 1)}</div>;
-        })()}
-      </div>
+        {/* The rows unroll under the header and roll back into it. A flex column:
+            in a block the margins of two siblings collapse. Their own changes
+            are animated by the column (`useSidebarRowFlip`), hence `followContent`. */}
+        <DisclosureBody open={islandOpen} className="project-rows flex flex-col" followContent={false}>
+          {/* The card says these rows belong to the project: the first level starts on the project name's
+              column (`rowIndent`, index.css), and only deeper levels step in. */}
+          {() => renderProjectChildren(children, pp, 1)}
+        </DisclosureBody>
+      </ProjectShell>
     );
   };
 
@@ -2101,7 +2077,7 @@ export function TopicTree({
           const muted = (loadSettings().mutedProjects ?? []).includes(pp);
           setProjectContextMenu({
             x: e.clientX, y: e.clientY, projectPath: pp, projectName: item.name,
-            allArchived: item.archived, unseenSubjects, pinned: true, muted,
+            allArchived: item.archived, unseenSubjects, pinned: true, muted, hubKnown: hubPresent,
           });
           return;
         }
@@ -2205,7 +2181,7 @@ export function TopicTree({
           >
             {/* A tile of the nav row (NAV_TILE): glyph over name. The per-status
                 summary and the project chips left with the row: each project's
-                own Board sub-tab now says whose tasks they are. */}
+                own board chip now says whose tasks they are. */}
             {/* The same two layers as Automazioni and Agenti (card 76c69af7): the glyph with its figures
                 beside it, then the name. */}
             <TileGlyph glyph={<BoardGlyph size={ROW_GLYPH} className="text-app-text-secondary" />}>
@@ -2249,6 +2225,7 @@ export function TopicTree({
           totale) ne rende tre. La riga della board era la vittima visibile —
           figlia diretta di questo contenitore, quindi 3px dalla vicina mentre
           ogni riga dentro `SidebarRowList` (che è già flex) ne aveva 6. */}
+      <div className="relative flex flex-col flex-1 min-h-0">
       <div
         ref={colonna}
         className="flex flex-col flex-1 min-h-0 overflow-y-auto sidebar-scroll sidebar-column"
@@ -2256,8 +2233,8 @@ export function TopicTree({
         // column has no ground and floats over this list (card 1e015ad6), so
         // the room it needs is the padding of the SCROLLER - inside the scroll,
         // which is what lets the tabs travel behind it and behind the
-        // safe-area band. On a desktop the property is what is left of a step:
-        // the one the header's buttons leave (none with the tabs at the side).
+        // safe-area band. On a desktop the header floats the same way: its height,
+        // and what its buttons leave of a step.
         // See `SIDEBAR_SCROLL_TOP_PROPERTY`.
         style={{ paddingTop: `var(${SIDEBAR_SCROLL_TOP_PROPERTY}, 0px)`, paddingBottom: COLUMN_GAP / 2 }}
         // IL GESTO INVERSO: una tessera lasciata sulla LISTA torna una riga.
@@ -2491,9 +2468,11 @@ export function TopicTree({
         {/* The room for the phone's button row, as the LAST CHILD and not as
             padding-bottom: the end padding of a flex column is not counted in
             the scrollable overflow on WebKit (measured 01/10: the list ended
-            under the buttons and could not be scrolled clear of them). A
-            zero-height box on a desktop, where the property is `0px`. */}
+            under the buttons and could not be scrolled clear of them). On a
+            desktop it is the height of the column's floating foot. */}
         <div aria-hidden="true" className="flex-none" style={{ height: `var(${SIDEBAR_SCROLL_BOTTOM_PROPERTY}, 0px)` }} />
+      </div>
+      <ScrollThumb />
       </div>
 
       {/* Righe e tessere senza un menu proprio (terminale, browser, board): una
@@ -2518,7 +2497,6 @@ export function TopicTree({
           x={pinOnlyMenu.x}
           y={pinOnlyMenu.y}
           onClose={() => setPinOnlyMenu(null)}
-          minWidth={160}
         >
           {onTogglePin && (() => {
             const isPinned = pinnedIds.has(pinOnlyMenu.id);
@@ -2552,11 +2530,13 @@ export function TopicTree({
       {projectContextMenu && (
         <ContextMenuPortal
           open
+          // It holds a form: the limit and the default profile of the project.
+          width="list"
           x={projectContextMenu.x}
           y={projectContextMenu.y}
           onClose={() => setProjectContextMenu(null)}
-          minWidth={160}
         >
+          <ProjectFolderMenu projectPath={projectContextMenu.projectPath} onDone={() => setProjectContextMenu(null)} />
           {projectContextMenu.unseenSubjects.length > 0 && (
             <button
               onClick={() => {
@@ -2623,11 +2603,6 @@ export function TopicTree({
             {projectContextMenu.muted ? <BellRing size={14} /> : <BellOff size={14} />}
             <span>{projectContextMenu.muted ? 'Riattiva notifiche' : 'Muta notifiche'}</span>
           </button>
-          <EntryIncognito
-            projectPath={projectContextMenu.projectPath}
-            onDone={() => setProjectContextMenu(null)}
-          />
-          <ProjectFamilyMenu projectPath={projectContextMenu.projectPath} onDone={() => setProjectContextMenu(null)} />
           {projectContextMenu.closeTab && (
             <RowMenuItem icon={X} label={tr('common.close')} onClick={() => { projectContextMenu.closeTab?.(); setProjectContextMenu(null); }} />
           )}
@@ -2646,9 +2621,13 @@ export function TopicTree({
               <span>{projectContextMenu.allArchived ? tr('sidebar.restoreProject') : tr('sidebar.archiveProject')}</span>
             </button>
           )}
-          {hubPresent && <Suspense fallback={null}><ProjectHubMenu projectPath={projectContextMenu.projectPath} onClose={() => setProjectContextMenu(null)} /></Suspense>}
-          <ProjectQuotaMenu projectPath={projectContextMenu.projectPath} />
-          <div className="border-t border-app-border px-2 py-1.5"><SessionDefaultsSection projectId={boardIdForPath(projectContextMenu.projectPath)} /></div>
+          {projectContextMenu.hubKnown && hubSection}
+          <ProjectQuotaMenu key={projectContextMenu.projectPath} projectPath={projectContextMenu.projectPath} />
+          <div className="border-t border-app-border px-3 py-1.5"><SessionDefaultsSection projectId={boardIdForPath(projectContextMenu.projectPath)} /></div>
+          {/* Last, always: what is read after the menu opens is added at the end. */}
+          <ProjectFamilyMenu key={`family:${projectContextMenu.projectPath}`} projectPath={projectContextMenu.projectPath} onDone={() => setProjectContextMenu(null)}>
+            {!projectContextMenu.hubKnown && hubSection}
+          </ProjectFamilyMenu>
         </ContextMenuPortal>
       )}
 
@@ -2789,7 +2768,7 @@ function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount 
       {pendingClose && <PendingActionProgressOverlay status={pendingClose} />}
       {/* The accordion box only when the row opens (LAYOUT-26): an empty one
           pushed a terminal 16px right of the project names above it. */}
-      {subagents && <SubagentsToggle state={subagents} />}
+      {subagents && <SubagentsToggle state={subagents} onFill={onFill} />}
       <button
         onClick={() => onTerminalClick?.(s.id, s.name)}
         className="flex items-center gap-2 flex-1 min-w-0 h-full text-left"
@@ -2903,7 +2882,6 @@ function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount 
             x={ctxMenu.x}
             y={ctxMenu.y}
             onClose={() => setCtxMenu(null)}
-            minWidth={200}
           >
             {onTogglePin && (
               <RowMenuItem
@@ -3310,7 +3288,6 @@ function BrowserSidebarItem({ bc, itemName, depth, isFocused, isOpen, pinned, on
           x={ctxMenu.x}
           y={ctxMenu.y}
           onClose={() => setCtxMenu(null)}
-          minWidth={200}
         >
           {onTogglePin && (
             <RowMenuItem

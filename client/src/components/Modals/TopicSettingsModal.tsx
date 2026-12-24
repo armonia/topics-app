@@ -4,13 +4,6 @@ import { ChevronDown, Route } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { X, FolderOpen, GitBranch, BellOff, ShieldCheck } from 'lucide-react';
 import type { Topic, UpdateTopicRequest, Worktree, AutonomyLevel } from '../../types';
-/** Le tre voci, descritte per quello che FANNO. Il nome da solo non basta:
- *  «yolo» non dice a nessuno che quella chat può cancellarti un file. */
-const AUTONOMY_CHOICES: { value: AutonomyLevel; label: string; blurb: string }[] = [
-  { value: 'ask', label: 'Asks first', blurb: 'Proposes a plan and waits for your go-ahead: touches no file, runs no command.' },
-  { value: 'auto-apply', label: 'Applies edits', blurb: 'Writes to files on its own; everything else it proposes.' },
-  { value: 'yolo', label: 'Does everything', blurb: 'No questions asked. This is the long-standing behaviour.' },
-];
 import { ShareControl } from '../Share/ShareControl';
 import { buildTabLinkForTarget } from '../../lib/tabLink';
 import { ModelSelector } from '../Shared/ModelSelector/ModelSelector';
@@ -24,6 +17,8 @@ import { useModalDialog } from '../../hooks/useModalDialog';
 import { topicsApi, worktreesApi } from '../../lib/api';
 import { useToast } from '../Shared/Toast';
 import { useT } from '../../hooks/useT';
+import { PERMISSION_POLICY_CHOICES, policyBlurbKey, policyLabelKey } from '../../lib/permissionPolicy';
+import type { PermissionPolicy } from '../../../../shared/types';
 import { SwitchTrack } from '../Shared/Switch';
 import { useConfirm } from '../../hooks/useConfirm';
 import { storableTopicColor, topicColorInks } from '../../lib/topicColor';
@@ -109,6 +104,8 @@ export function buildTopicSettingsUpdate(
     topicsRouting?: boolean | null;
     muted: boolean;
     autonomy: AutonomyLevel | null;
+    /** The topic's own permission policy; `null` = follows the default. Sent only when it changed. */
+    permissionPolicy?: PermissionPolicy | null;
   },
 ): UpdateTopicRequest {
   const presentation: UpdateTopicRequest = {
@@ -120,7 +117,10 @@ export function buildTopicSettingsUpdate(
   return {
     ...presentation,
     projectPath: values.projectPath.trim() || undefined,
-    ...(values.autonomy ? { autonomyLevel: values.autonomy } : {}),
+    // Only when it changed: the server mirrors the level into the policy, so an
+    // unchanged level echoed back would pin a topic that follows the default.
+    ...(values.autonomy && values.autonomy !== (topic.autonomyLevel ?? null) ? { autonomyLevel: values.autonomy } : {}),
+    ...(values.permissionPolicy !== undefined && values.permissionPolicy !== (topic.permissionPolicy ?? null) ? { permissionPolicy: values.permissionPolicy } : {}),
     ...(values.promptLoaded ? { systemPrompt: values.systemPrompt } : {}),
     contextFiles: values.contextFiles,
     provider: values.provider,
@@ -157,6 +157,7 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
   const { snapshot } = useProvidersSnapshot();
   const [muted, setMuted] = useState(!!topic.muted);
   const [autonomy, setAutonomy] = useState<AutonomyLevel | null>(topic.autonomyLevel ?? null);
+  const [permissionPolicy, setPermissionPolicy] = useState<PermissionPolicy | null>(topic.permissionPolicy ?? null);
   const [saved, setSaved] = useState(false);
   const toast = useToast();
   const tr = useT();
@@ -197,6 +198,7 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
     setTopicsRouting(topic.topicsRouting ?? null);
     setMuted(!!topic.muted);
     setAutonomy(topic.autonomyLevel ?? null);
+    setPermissionPolicy(topic.permissionPolicy ?? null);
     setSaved(false);
     // Keyed on topic.id, NOT the topic object: every `topic:updated` WS
     // broadcast mints a fresh object reference (applyTopicFromWS), and with
@@ -249,7 +251,8 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
     provider !== (topic.provider ?? null) ||
     model !== (topic.model ?? null) ||
     topicsRouting !== (topic.topicsRouting ?? null) ||
-    autonomy !== (topic.autonomyLevel ?? null)
+    autonomy !== (topic.autonomyLevel ?? null) ||
+    permissionPolicy !== (topic.permissionPolicy ?? null)
   ));
 
   const handleClose = async () => {
@@ -274,6 +277,7 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
       topicsRouting,
       muted,
       autonomy,
+      permissionPolicy,
     }));
     if (!result) {
       toast.error('Failed to save settings');
@@ -284,6 +288,10 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
     // refreshes it after a save. Without this line the form stayed dirty -
     // Save enabled, "unsaved changes" on close - right after saving.
     if (promptLoaded) setLoadedPrompt(systemPrompt);
+    // The server derives the legacy level from the policy (and the policy from the
+    // level): take both back, or the form stays dirty against the saved topic.
+    setAutonomy(result.autonomyLevel ?? null);
+    setPermissionPolicy(result.permissionPolicy ?? null);
     setSaved(true);
     setTimeout(() => setSaved(false), 2000);
   };
@@ -512,45 +520,34 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
             </div>
           </div>
 
-          {/* Livello di autonomia — esisteva nel modello dati e non era collegato
-              a niente: OGNI chat partiva comunque senza chiedere nulla. Ora
-              decide la modalità di permessi della CLI, e ogni voce dice cosa FA
-              invece del suo nome. Responsive: in colonna sotto i 640px, dove tre
-              bottoni affiancati diventerebbero illeggibili. */}
+          {/* Permission policy of this chat: null follows the project, then the global default. */}
           <div>
             <label className="block text-prose font-medium text-app-text mb-2">
               <span className="flex items-center gap-1.5">
                 <ShieldCheck size={14} />
-                Autonomy
+                {tr('permissionPolicy.topic.title')}
               </span>
             </label>
-            <p className="text-mini text-app-text-muted mb-2">
-              How much this chat may do on its own before stopping to ask you something.
-              {!autonomy && ' You have not chosen yet: for now it does everything without asking.'}
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5" role="radiogroup" aria-label={tr('names.autonomyLevel')}>
-              {AUTONOMY_CHOICES.map((c) => {
-                // Nessun livello scelto ⇒ nessuno evidenziato. Illuminare «Fa
-                // tutto» sarebbe mentire due volte: dice che qualcuno ha scelto,
-                // e sceglie il più potente al posto suo. (Il comportamento a
-                // runtime resta quello, ed è scritto nella riga sotto.)
-                const active = autonomy === c.value;
+            <p className="text-mini text-app-text-muted mb-2">{tr('permissionPolicy.topic.blurb')}</p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5" role="radiogroup" aria-label={tr('permissionPolicy.topic.title')}>
+              {([null, ...PERMISSION_POLICY_CHOICES] as (PermissionPolicy | null)[]).map((c) => {
+                const active = permissionPolicy === c;
                 return (
                   <button
-                    key={c.value}
+                    key={c ?? 'follow'}
                     type="button"
                     role="radio"
                     aria-checked={active}
-                    data-testid={`autonomy-${c.value}`}
-                    onClick={() => setAutonomy(c.value)}
+                    data-testid={`permission-policy-${c ?? 'follow'}`}
+                    onClick={() => setPermissionPolicy(c)}
                     className={`text-left px-3 py-2 rounded-lg border transition-colors ${
                       active
                         ? 'border-primary/50 bg-primary/10 text-app-text'
                         : 'border-app-border-light bg-app-hover/40 text-app-text-muted hover:text-app-text'
                     }`}
                   >
-                    <span className="block text-compact font-medium">{c.label}</span>
-                    <span className="block text-mini leading-snug mt-0.5">{c.blurb}</span>
+                    <span className="block text-compact font-medium">{c ? tr(policyLabelKey(c)) : tr('permissionPolicy.follow')}</span>
+                    <span className="block text-mini leading-snug mt-0.5">{c ? tr(policyBlurbKey(c)) : tr('permissionPolicy.followBlurb')}</span>
                   </button>
                 );
               })}

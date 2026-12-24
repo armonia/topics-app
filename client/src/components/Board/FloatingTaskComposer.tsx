@@ -725,7 +725,7 @@ export function FloatingTaskComposer({ projectId, global, onCreated, onError, hi
                   open={projOpen}
                   anchorRef={projBtnRef}
                   onClose={() => setProjOpen(false)}
-                  minWidth={230}
+                  width="list"
                   role="listbox"
                   unmanagedFocus
                 >
@@ -776,7 +776,7 @@ export function FloatingTaskComposer({ projectId, global, onCreated, onError, hi
               <span className={CHIP_LABEL}>{prio !== null ? PRIORITY_LABEL[prio] : tr('board.composer.priorityAutoChip')}</span>
               <ChevronDown className="h-3 w-3 shrink-0 text-app-text-muted" />
             </button>
-            <Menu open={prioOpen} anchorRef={prioBtnRef} onClose={() => setPrioOpen(false)} minWidth={170} role="listbox">
+            <Menu open={prioOpen} anchorRef={prioBtnRef} onClose={() => setPrioOpen(false)} role="listbox">
               <p className="px-2.5 pb-1 pt-1.5 text-mini font-semibold uppercase tracking-wide text-app-text-muted">{tr('board.task.priority')}</p>
               <button
                 role="option" aria-selected={prio === null}
@@ -817,7 +817,7 @@ export function FloatingTaskComposer({ projectId, global, onCreated, onError, hi
               {stayLocal && <Laptop className="h-3 w-3 shrink-0 text-sky-300" />}
               <ChevronDown className="h-3 w-3 shrink-0 text-app-text-muted" />
             </button>
-            <Menu open={startOpen} anchorRef={startBtnRef} onClose={() => setStartOpen(false)} minWidth={240} role="menu">
+            <Menu open={startOpen} anchorRef={startBtnRef} onClose={() => setStartOpen(false)} role="menu">
               <p className="px-2.5 pb-1 pt-1.5 text-mini font-semibold uppercase tracking-wide text-app-text-muted">{tr('board.composer.start')}</p>
               {START_CHOICES.map(([s, hintKey]) => (
                 <button

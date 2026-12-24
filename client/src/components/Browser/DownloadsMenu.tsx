@@ -165,8 +165,7 @@ export function DownloadsMenu({ items, activeCount, startedCount, onDismiss, onC
         anchorRef={btnRef}
         onClose={() => setWanted(false)}
         align="right"
-        minWidth={280}
-        className="max-w-95"
+        width="list"
         testId="browser-downloads-menu"
         ariaLabel={tr('names.download')}
         owner={popoverOwner}

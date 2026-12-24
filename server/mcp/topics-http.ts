@@ -188,7 +188,9 @@ export async function httpJson<T>(
    * a 500, is an answer and is never retried: repeating a request the server
    * did receive is how one comment becomes two.
    */
-  opts?: { retryOnLostRequest?: boolean },
+  /** `stopSignal`: the turn's Stop. It drops the connection, which is how the
+   *  server learns that a call still waiting must not run (NATDEL-05). */
+  opts?: { retryOnLostRequest?: boolean; stopSignal?: AbortSignal },
 ): Promise<T | undefined> {
   const headers: Record<string, string> = bridgeAuthHeaders(args);
   if (body !== undefined) headers["Content-Type"] = "application/json";
@@ -201,13 +203,15 @@ export async function httpJson<T>(
     headers,
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
     // Our own deadline, unless the caller brought a longer one of its own.
-    signal: signal ?? AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    signal: signal ?? (opts?.stopSignal
+      ? AbortSignal.any([AbortSignal.timeout(REQUEST_TIMEOUT_MS), opts.stopSignal]) // allow-any: the method that joins two signals, not the type
+      : AbortSignal.timeout(REQUEST_TIMEOUT_MS)),
     ...loopbackInit(),
   });
 
   // A caller-supplied signal is a budget somebody already reasoned about: it is
   // not ours to spend twice.
-  const mayRetry = !signal && (opts?.retryOnLostRequest ?? method === "GET");
+  const mayRetry = !signal && !opts?.stopSignal?.aborted && (opts?.retryOnLostRequest ?? method === "GET");
   let resp: Response;
   try {
     resp = await send();

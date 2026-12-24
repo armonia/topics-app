@@ -151,7 +151,7 @@ export function SidebarHeader({
           // keyboard hints (`kbd-hint`), which go before the wordmark shrinks
           //, the threshold and the sum behind it are in index.css.
 
-          className="sidebar-header flex items-center justify-between flex-shrink-0 app-drag-region"
+          className="sidebar-header sidebar-float sidebar-float-top top-[var(--sat,0px)] flex items-center justify-between app-drag-region"
           data-window-chrome={windowChrome} {...DRAG_REGION}
           style={{
             paddingRight: ROW_INSET,

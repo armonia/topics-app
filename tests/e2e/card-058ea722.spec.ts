@@ -22,9 +22,9 @@ import { E2E_BASE } from "./helpers/test-server";
 import { createTopic, deleteTopic, deleteTask, openBaselineChats, resetPaneStore, resetProjectPanes, seedProjectInnerChats, seedProjectPane } from "./helpers/api-fixtures";
 import { hermetic } from "./fixtures/hermetic";
 import { projectRow } from "./helpers/project-row";
-import { projectIdForPath as boardIdForPath } from "../../shared/board";
 import { SIDEBAR_LABEL_GUTTER_BARE_MAX } from "../../client/src/lib/selectionStyles";
 import { openAddMenuItem } from "./helpers/add-menu";
+import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
 
 hermetic(test);
 
@@ -45,7 +45,7 @@ const TMP = canonicalTmpRoot();
 const WITH_ICON = ["topics-app", "armonia-crm", "edm-contratto"].map((n) => `${TMP}/e2e-058-${n}-${STAMP}`);
 /** One project WITHOUT a favicon: the "finance" row of the screenshot. */
 const NO_ICON = `${TMP}/e2e-058-finance-${STAMP}`;
-const NO_ICON_BOARD = boardIdForPath(NO_ICON);
+const NO_ICON_BOARD = boardIdFor(NO_ICON);
 
 const topics: string[] = [];
 /** The chat inside each favicon project, pinned on a second row so the
@@ -305,6 +305,7 @@ test.describe("card 058ea722: spacing, pinned names, attachments, ghost card", (
     expect(up.ok(), `upload: ${up.status()}`).toBe(true);
     const { path } = (await up.json()) as { path: string };
     expect(path).toBeTruthy();
+    await ensureBoardProject(request, NO_ICON_BOARD);
     const created = await request.post(`${E2E_BASE}/api/boards/${NO_ICON_BOARD}/tasks`, {
       data: { text: `E2E-058 allegato ${STAMP}`, status: "backlog", media: [path] },
     });

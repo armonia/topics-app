@@ -199,7 +199,7 @@ export function ConsoleBadge({
           restore). A scrollable log panel that owns its own layout → unmanagedFocus.
           The `-my-1` wrapper cancels Menu's POPOVER_SURFACE py-1 so the header/body
           sit flush to the card edges exactly like the old POPOVER_PANEL surface. */}
-      <Menu open={open} anchorRef={btnRef} onClose={() => setOpen(false)} align="right" unmanagedFocus className="w-115 max-w-[86vw]" owner={popoverOwner}>
+      <Menu width="panel" open={open} anchorRef={btnRef} onClose={() => setOpen(false)} align="right" unmanagedFocus owner={popoverOwner}>
         <div className="-my-1 flex flex-col" data-testid="browser-console-panel">
           <div className="px-2 py-1.5 border-b border-app-border flex flex-col gap-1.5">
             <div className="flex items-center gap-1.5">

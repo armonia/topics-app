@@ -169,6 +169,18 @@ export const MAX_RECENT = 10;
 
 export const runningScripts = new Map<string, ScriptProcess>();
 export const recentScripts: ScriptProcess[] = [];
+/** How a run that left `recentScripts` ended, named as in a list row. */
+export interface ForgottenEnd {
+  processId: string;
+  status: ScriptProcess["status"];
+  exitCode?: number;
+  stopped?: boolean;
+  startedAt: string;
+  completedAt?: string;
+}
+export const MAX_FORGOTTEN = 500;
+/** Newest last. Persisted: a reader that was away, or a restart, still learns the outcome (`GET /api/scripts/:id/end`). */
+export const forgottenEnds = new Map<string, ForgottenEnd>();
 /** The one timer that follows every file-backed log (`followLog`). */
 export let tailTimer: ReturnType<typeof setInterval> | null = null;
 export function setTailTimer(timer: ReturnType<typeof setInterval> | null): void { tailTimer = timer; }

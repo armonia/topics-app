@@ -26,18 +26,36 @@ export function topicList(topics: Record<string, Topic>): readonly Topic[] {
 }
 
 /**
- * The topics by session key, built once per map. The agents' grouping looks up a
- * few keys on every stream frame; building the 16,000-entry map for that each time
- * was the next allocation after the copies above.
+ * Session key -> topic id, kept from one map to the next. A topic change is a new
+ * map with the same keys, and an index of 16,000 entries is 3.4 MB in WebKit (a
+ * Map past 16,384 entries costs five times one below): rebuilt per change, 118 of
+ * them (402 MB) sat in a 40-minute-old window waiting for a full collection. The
+ * keys are checked in place, which allocates nothing, and the index is built again
+ * only when a topic came, went or changed key.
  */
-const byKey = new WeakMap<Record<string, Topic>, ReadonlyMap<string, Topic>>();
+let idByKey: ReadonlyMap<string, string> = new Map();
+let indexedTopics: WeakRef<Record<string, Topic>> | null = null;
 
-export function topicsBySessionKey(topics: Record<string, Topic>): ReadonlyMap<string, Topic> {
-  let map = byKey.get(topics);
-  if (!map) {
-    const built = new Map<string, Topic>();
-    for (const t of topicList(topics)) if (t.sessionKey) built.set(t.sessionKey, t);
-    byKey.set(topics, (map = built));
+function sameKeys(topics: Record<string, Topic>): boolean {
+  let keyed = 0;
+  for (const t of topicList(topics)) {
+    if (!t.sessionKey) continue;
+    if (idByKey.get(t.sessionKey) !== t.id) return false;
+    keyed++;
   }
-  return map;
+  return keyed === idByKey.size;
+}
+
+/** The topic with this session key, or undefined. */
+export function topicBySessionKey(topics: Record<string, Topic>, sessionKey: string): Topic | undefined {
+  if (indexedTopics?.deref() !== topics) {
+    if (!sameKeys(topics)) {
+      const built = new Map<string, string>();
+      for (const t of topicList(topics)) if (t.sessionKey) built.set(t.sessionKey, t.id);
+      idByKey = built;
+    }
+    indexedTopics = new WeakRef(topics);
+  }
+  const id = idByKey.get(sessionKey);
+  return id === undefined ? undefined : topics[id];
 }

@@ -269,22 +269,38 @@ test.describe("composer motion, desktop", () => {
     await moreFrames(page, 40);
     const frames = await stopProbe(page, testInfo, "empty-open");
 
-    // Two places at most: where it was first painted, and the centre. Any
-    // frame in between is the climb the audit saw (dy -48, -17, -46, -57 ...).
+    // Never opened on this device, so its emptiness is news: the field waits at
+    // the bottom and takes the centre in ONE step, where it enters. Nothing in
+    // between is the climb the audit saw (dy -48, -17, -46, -57 ...).
     const own = ownCard(frames);
     expect(own.length, "the new chat's composer was sampled").toBeGreaterThan(20);
-    const firstY = own[0]!.f.card!.y;
     const finalY = own[own.length - 1]!.f.card!.y;
-    const between = own
-      .filter(({ f }) => Math.abs(f.card!.y - firstY) > 0.5 && Math.abs(f.card!.y - finalY) > 0.5)
-      .map(({ f, i }) => `f${i} y=${f.card!.y}`);
-    expect(between, `the composer climbs by animation (first ${firstY}, final ${finalY})`).toEqual([]);
-    // Placed at the centre in one step, it ENTERS there: its first frame at the
-    // centre is not already at full opacity.
-    if (Math.abs(finalY - firstY) > 0.5) {
+    const places = own.map(({ f }) => f.card!.y).filter((y, i, all) => i === 0 || Math.abs(y - all[i - 1]!) > 0.5);
+    expect(places.length, `the places of the field: ${places.join(" -> ")}`).toBeLessThanOrEqual(2);
+    if (places.length === 2) {
       const arrived = own.find(({ f }) => Math.abs(f.card!.y - finalY) <= 0.5)!;
       expect(arrived.f.card!.o, "placed at the centre in one step, it fades in there").toBeLessThan(0.99);
     }
+
+    // Opened once, it is known: back on it, one place and no skeleton, with
+    // the history just as slow.
+    await page.keyboard.press("Meta+k");
+    await expect(palette).toBeVisible();
+    await page.keyboard.type(host.name);
+    await expect(palette).toContainText(host.name);
+    await page.keyboard.press("Enter");
+    await expect(page.locator('[data-testid="chat-message"]:visible').filter({ hasText: "HOST-END" }).first()).toBeVisible();
+    await page.reload();
+    await expect(page.locator('[data-testid="chat-message"]:visible').filter({ hasText: "HOST-END" }).first()).toBeVisible({ timeout: 20_000 });
+    await page.keyboard.press("Meta+k");
+    await expect(palette).toBeVisible();
+    await page.keyboard.type(empty.name);
+    await expect(palette).toContainText(empty.name);
+    await startProbe(page);
+    await page.keyboard.press("Enter");
+    await expect(page.locator('[data-testid="chat-input-area"]:visible')).toHaveAttribute("data-composer-centered", "true", { timeout: 20_000 });
+    await moreFrames(page, 60);
+    expect(placedFromFirstFrame(await stopProbe(page, testInfo, "empty-reopen"))).toEqual([]);
   });
 
   test("panes:F2: a new chat from the + menu paints its composer at its place from the first frame", async ({ page, request }, testInfo) => {

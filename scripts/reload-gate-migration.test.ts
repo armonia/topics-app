@@ -63,12 +63,14 @@ function fakeAppDir(opts: {
       applied_at TEXT NOT NULL
     )`);
 
-    for (const m of opts.migrations ?? []) {
-      writeFileSync(join(migsDir, m.name), m.sql);
-      if (m.applied) {
-        db.run("INSERT INTO schema_migrations VALUES (1, ?, ?)", [m.name, new Date().toISOString()]);
+    db.transaction(() => {
+      for (const m of opts.migrations ?? []) {
+        writeFileSync(join(migsDir, m.name), m.sql);
+        if (m.applied) {
+          db.run("INSERT INTO schema_migrations VALUES (1, ?, ?)", [m.name, new Date().toISOString()]);
+        }
       }
-    }
+    })();
     db.close();
   } else {
     // Nessun DB: scrivi solo le migration.
@@ -272,17 +274,18 @@ describe("server-reload-gate.sh — cancello migration SQL", () => {
     // `echo "$APPLIED" | grep -q` under pipefail fails when grep exits on an
     // early match before echo has written everything. Under memory pressure
     // macOS gives the pipe a 4 KB buffer; here the registry itself is past 64 KB.
-    const padding = Array.from({ length: 1500 }, (_, i) => ({
-      name: `2026${String(i).padStart(10, "0")}-padding-so-the-registry-outgrows-any-pipe-buffer.sql`,
-      sql: "SELECT 1;",
+    // The gate starts processes for every migration, so the size comes from long
+    // names, not from many rows: 1500 short ones took 90 s on a loaded runner.
+    // Applied, and each fails if applied again: a gate that calls any of them pending goes red.
+    const sql = "CREATE TABLE first_table (id INTEGER);";
+    const padding = Array.from({ length: 300 }, (_, i) => ({
+      name: `2026${String(i).padStart(10, "0")}-${"p".repeat(211)}.sql`,
+      sql,
       applied: true,
     }));
+    expect(padding.reduce((bytes, m) => bytes + m.name.length + 1, 0)).toBeGreaterThan(64 * 1024);
     const dir = fakeAppDir({
-      migrations: [
-        // Applied, and fails if applied again: a gate that calls it pending goes red.
-        { name: "001-first.sql", sql: "CREATE TABLE first_table (id INTEGER);", applied: true },
-        ...padding,
-      ],
+      migrations: [{ name: "001-first.sql", sql, applied: true }, ...padding],
     });
     daPulire.push(dir);
     const db = new Database(join(dir, "data", "topics.db"));
@@ -291,10 +294,8 @@ describe("server-reload-gate.sh — cancello migration SQL", () => {
 
     const { code, out } = eseguiCancello(dir);
 
-    expect(out).not.toContain("001-first.sql");
-    expect(code).toBe(0);
-    // 1500 migrations through the bash gate: ~10 s on a free Mac, past 30 s on a busy CI runner.
-  }, 90_000);
+    expect({ code, out }).toEqual({ code: 0, out: "" });
+  });
 });
 
 // The fake-server tests above never build the REAL server graph, so a bundle that

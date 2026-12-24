@@ -30,7 +30,7 @@ between installations is an environment variable, with an empty default that wor
    The token never goes into a file of the repo.
 
 5. **Tools and version (automatic).**
-   `deploy/node-tools.txt` is the single list of tools of a work machine: `pc-tools.ps1` reads it (winget/npm on the PC) and so does `deploy/cloud-node/node-pool` (apt/npm). Before every card `node-prep` installs what is missing (once a day or when the list changes) and, with no claude/codex alive on the node, updates Topics to the latest release through the Interactive task `topics-node-update` (`update-node.ps1`).
+   `deploy/node-tools.txt` is the single list of tools of a work machine: `pc-tools.ps1` reads it (winget/npm on the PC) and so does `deploy/cloud-node/node-pool` (apt/npm). Before every card `node-prep` installs what is missing (once a day or when the list changes) and, with no claude/codex alive on the node, updates Topics to the latest release through the Interactive task `topics-node-update` (`update-node.ps1`). `pc-tools.ps1` also registers the task `topics-claude-update` (at boot and every 6 hours, `claude-update.ps1`, log in `logs\claude-update.log`), which keeps Claude Code on the latest release.
    Bar: `node-prep --bar` (exit 0 = tools complete and latest version). By hand: `node-prep --maintenance`.
 
 6. **Hook.**

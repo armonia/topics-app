@@ -61,11 +61,9 @@ declare const __BUILD_SHA__: string;
  * connected, the "cached data" notice, the shell's degraded boot. Statistics
  * live behind a gesture, alarms cannot. See `SidebarStatusBar`.
  *
- * AND WHAT STAYED IN SIGHT IN THEIR PLACE: a dot next to the word «Topics»,
- * whose colour is the load (`TopicsLoadDot`). The numbers answer "how much";
- * the dot answers "is it fine", and only the second question gets asked all
- * day. This menu shows both: the dot's own colour rides on the first row, so
- * opening the menu after noticing a hot dot lands on the row that explains it.
+ * AND WHAT STAYED IN SIGHT IN THEIR PLACE: Topics' memory, CPU and frame rate
+ * on the user card, and on the phone a dot on the profile door whose colour is
+ * the Mac's load (`TopicsLoadDot`).
  *
  * ── WHO YOU ARE DOES NOT LIVE HERE ─────────────────────────────────────────
  * The account sat at the top of this menu for two days. It was behind a
@@ -328,8 +326,6 @@ export function SidebarSystemMenu({ onOpenChangelog, isMobile = false, signals =
         icon={Tag}
         label={tr('statusBar.version.title')}
         testId="menu-version"
-        minWidth={260}
-        maxWidth={300}
         className="p-3 space-y-3"
         onOpenChange={setMostraVersione}
         tail={
@@ -389,7 +385,6 @@ export function SidebarSystemMenu({ onOpenChangelog, isMobile = false, signals =
         label={tr('userBar.activity')}
         testId="menu-system-status"
         defaultOpen={openLevel === 'agents'}
-        minWidth={312}
         // The tallest level of the menu: the names of what is running, then
         // the numbers. On a short window the two together are more than the
         // screen, and the placement can only move a panel, not shrink it.
@@ -412,8 +407,8 @@ export function SidebarSystemMenu({ onOpenChangelog, isMobile = false, signals =
               onFocus={showInventory}
               className="flex flex-shrink-0 items-center gap-1.5 text-app-text-secondary tabular-nums"
             >
-              {/* No Mac load bar here any more (18/12): the card's laptop
-                  mark says it, and the row has to stay on one line. */}
+              {/* No Mac load here (18/12): it is the first line of the
+                  performance level, and the row has to stay on one line. */}
               {/* The card's own chips: same icons, same sentences (as the
                   accessible names; the tooltip here is the inventory's). */}
               <LoadFigureChips load={load} labelled={false} />
@@ -430,7 +425,7 @@ export function SidebarSystemMenu({ onOpenChangelog, isMobile = false, signals =
           icon={Activity}
           label={tr('statusBar.system.performance')}
           testId="menu-system-performance"
-          minWidth={300}
+          width="panel"
           className="max-h-[min(78vh,560px)] overflow-y-auto"
         >
           <PerfSection />
@@ -456,11 +451,11 @@ export function SidebarSystemMenu({ onOpenChangelog, isMobile = false, signals =
           label={tr('agentsJobs.open')}
           testId="menu-system-agents"
           defaultOpen={openLevel === 'agents'}
-          minWidth={400}
-          maxWidth={420}
-          // On the phone the level covers the sheets it came from, as tall as a
-          // sheet can be: one sheet in sight, with its own way back and close.
-          className={isMobile ? 'min-h-[calc(100dvh_-_max(3rem,_var(--sat)_+_12px))]' : 'max-h-[min(80vh,640px)] overflow-y-auto'}
+          width="panel"
+          // On the phone it has a header of its own (back, and close the whole
+          // menu) and the sheet at its full height: 2rem is the sheet's own frame.
+          ownBack={isMobile}
+          className={isMobile ? 'min-h-[calc(100dvh_-_max(3rem,_var(--sat)_+_12px)_-_2rem)]' : 'max-h-[min(80vh,640px)] overflow-y-auto'}
           tail={waitingOnYou > 0 ? (
             <span data-testid="menu-system-agents-tail" className="flex flex-shrink-0 items-center gap-1.5 text-app-text-secondary tabular-nums">
               <span className={`h-1.5 w-1.5 rounded-full ${PALLINO_ATTESA}`} />

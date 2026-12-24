@@ -15,7 +15,7 @@
  */
 import type { TerminalSessionInfo, Topic } from '../types';
 import { MAIN_AGENT, agentName, agentOfPath, isAgentPath } from '../../../shared/agent-home';
-import { topicList, topicsBySessionKey } from './topicList';
+import { topicBySessionKey, topicList } from './topicList';
 
 // The criterion lives in `shared/agent-home.ts` (the server reads it too, for the
 // card's origin); re-exported so the client keeps importing it from here.
@@ -173,7 +173,6 @@ export function groupAgentSessions(
   // terminal that did (its key is its id); a chat no longer listed leaves them
   // at the top of the parent's agent, so they stay reachable.
   const agentTerms = agentTerminalIds(topics, terminals);
-  const allByKey = topicsBySessionKey(topics);
   const termNodes = new Map<string, AgentTerminal>();
   for (const t of terminals) {
     if (!agentTerms.has(t.id)) continue;
@@ -191,7 +190,7 @@ export function groupAgentSessions(
     for (let hops = 0; cur && hops < 8; hops++) {
       const key: string | null | undefined = cur.parentSessionKey;
       if (!key) return undefined;
-      const topic = allByKey.get(key);
+      const topic = topicBySessionKey(topics, key);
       if (topic) return topic;
       cur = termById.get(key);
     }
@@ -200,7 +199,7 @@ export function groupAgentSessions(
   for (const n of termNodes.values()) {
     const key = n.terminal.parentSessionKey!;
     const parentTerm = termNodes.get(key);
-    const chat = allByKey.get(key);
+    const chat = topicBySessionKey(topics, key);
     const root = rootTopicOf(n.terminal);
     const agent = agentOfPath(root?.projectPath) ?? MAIN_AGENT;
     if (parentTerm && parentTerm !== n) parentTerm.children.push(n);
@@ -249,9 +248,19 @@ export function agentTotals(groups: AgentGroup[]): { working: number; pending: n
 }
 
 /**
+ * A listed chat in a real project is that project's row in the sidebar, even
+ * when a sub-agent made it: it is neither an agent's session nor a nested child
+ * (TOPIC-LISTED-01).
+ */
+export function holdsProjectRow(t: Topic): boolean {
+  return !!t.listed && !!t.projectPath && !t.standalone && !isAgentPath(t.projectPath);
+}
+
+/**
  * Is this topic an agent's session? Its own folder says so, or the folder of
- * the chat that spawned it (a sub-agent may work elsewhere). The sidebar's
- * normal list leaves these out: they are reached from «Agenti» only.
+ * the chat that spawned it (a sub-agent may work elsewhere), unless it holds a
+ * project's row. The sidebar's normal list leaves these out: they are reached
+ * from «Agenti» only.
  */
 // The topics record changes identity on every topic:updated, and the same
 // identity goes through here up to three times per render (agent groups,
@@ -267,13 +276,23 @@ export function agentTopicIds(topics: Record<string, Topic>): Set<string> {
   return ids;
 }
 
+let lastAgentIds: Set<string> = new Set();
+
+/** The ids of the map before when they are the same ones: thousands of chats are an agent's. */
 function computeAgentTopicIds(topics: Record<string, Topic>): Set<string> {
-  const byKey = topicsBySessionKey(topics);
-  const ids = new Set<string>();
+  const isAgents = (t: Topic): boolean => isAgentPath(t.projectPath)
+    || (!!t.subagentOf && !holdsProjectRow(t) && isAgentPath(topicBySessionKey(topics, t.subagentOf)?.projectPath));
+  let found = 0;
+  let same = true;
   for (const t of topicList(topics)) {
-    const parent = t.subagentOf ? byKey.get(t.subagentOf) : undefined;
-    if (isAgentPath(t.projectPath) || isAgentPath(parent?.projectPath)) ids.add(t.id);
+    if (!isAgents(t)) continue;
+    found++;
+    if (!lastAgentIds.has(t.id)) { same = false; break; }
   }
+  if (same && found === lastAgentIds.size) return lastAgentIds;
+  const ids = new Set<string>();
+  for (const t of topicList(topics)) if (isAgents(t)) ids.add(t.id);
+  lastAgentIds = ids;
   return ids;
 }
 

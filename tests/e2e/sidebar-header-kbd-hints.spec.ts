@@ -30,6 +30,7 @@ import { join } from "node:path";
 import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
 import { removeTmpDir } from "./helpers/file-project";
+import { recordVideoIfAllowed } from "./helpers/recording";
 
 hermetic(test);
 
@@ -240,6 +241,6 @@ function openRecordingContext(browser: Browser, dir: string) {
     viewport: VIEWPORT,
     locale: "it-IT",
     reducedMotion: "no-preference",
-    recordVideo: { dir, size: VIEWPORT },
+    ...recordVideoIfAllowed({ dir, size: VIEWPORT }),
   });
 }

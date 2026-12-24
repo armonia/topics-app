@@ -6,7 +6,7 @@
  * message; nothing here closes it, so an answer that never left leaves it open.
  */
 import type { OpenQuestion } from '../types';
-import { openQuestionAnswerLead } from '../../../shared/open-questions';
+import { openQuestionAnswerLead, splitOpenQuestionAnswers } from '../../../shared/open-questions';
 
 type Send = (sessionKey: string, content: string) => Promise<boolean>;
 
@@ -17,18 +17,15 @@ export function registerOpenQuestionSender(send: Send | null): void {
   sender = send;
 }
 
-/** The text the agent reads: fixed English, so the thread can recognise it later (see `parseOpenQuestionAnswer`). */
+/** The text the agent reads: fixed English, so the thread can recognise it later (see `splitOpenQuestionAnswers`). */
 export function openQuestionAnswerText(q: OpenQuestion, answer: string): string {
   return `${openQuestionAnswerLead(q)} ${answer}`;
 }
 
-// The agent's text in both wordings (the Italian one was sent before the fixed English text).
-const ANSWER_TEXT = /^(?:Answer to open question|Risposta alla domanda aperta) [0-9a-f]{8} «([\s\S]*?)»: ([\s\S]*)$/;
-
-/** The question and the answer inside a message sent by `answerOpenQuestion`, or null: the person sees «question → choice», never the id. */
+/** The question and the answer of a message that is nothing else, or null: the person sees «question → choice», never the id. */
 export function parseOpenQuestionAnswer(content: string): { question: string; answer: string } | null {
-  const m = ANSWER_TEXT.exec(content.trim());
-  return m ? { question: m[1], answer: m[2] } : null;
+  const [first, ...rest] = splitOpenQuestionAnswers(content);
+  return first?.kind === 'answer' && rest.length === 0 ? { question: first.question, answer: first.answer } : null;
 }
 
 /** False when the answer did not go; a send may resolve only at the end of the agent's turn. */

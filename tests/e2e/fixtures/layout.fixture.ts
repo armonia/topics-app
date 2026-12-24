@@ -7,8 +7,9 @@ export class LayoutPage {
     return this.page.locator('[data-testid="panel-tab-bar"]');
   }
 
-  get connectionStatus() {
-    return this.page.locator('[data-testid="connection-status"]');
+  /** The card at the foot of the column: it is there once the app is up. */
+  get userCard() {
+    return this.page.getByTestId("identity-me-profile");
   }
 
   get mainContent() {

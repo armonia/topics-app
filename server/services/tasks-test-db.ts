@@ -15,7 +15,7 @@
  */
 import { Database } from "bun:sqlite";
 import { createTaskService, type TaskService } from "./tasks";
-import { TASKS_DDL, TASKS_FK_STUBS_DDL, TASK_LABELS_DDL } from "../db/test-schema";
+import { TASKS_DDL, TASKS_FK_STUBS_DDL, TASK_LABELS_DDL, TASK_WORK_MARKS_DDL } from "../db/test-schema";
 
 // La DDL di `tasks` non si ricopia più qui: è TASKS_DDL, cioè la catena delle
 // migration, verificata colonna per colonna da test-schema.test.ts. PRAGMA
@@ -37,7 +37,7 @@ export function freshDb(): Database {
     auto_dispatch INTEGER NOT NULL DEFAULT 0, dispatch_effort TEXT NOT NULL DEFAULT 'medium',
     dispatch_use_worktree INTEGER NOT NULL DEFAULT 1, dispatch_timeout_min INTEGER NOT NULL DEFAULT 20,
     dispatch_idle_min INTEGER NOT NULL DEFAULT 5,
-    dispatch_mcp TEXT,
+    dispatch_mcp TEXT, dispatch_model TEXT, dispatch_fallback_order TEXT,
     dispatch_retry_cap INTEGER, dispatch_retry_backoff_s INTEGER, review_checks TEXT,
     dispatch_fanout INTEGER, kickoff_rules TEXT,
     -- migration 053: mancava qui, e senza di lei ogni lettura del tetto VERO
@@ -55,6 +55,7 @@ export function freshDb(): Database {
   // migration 100 — le etichette. `rowToTask` la legge per OGNI riga, quindi
   // senza questa tabella non fallisce il test delle etichette: falliscono tutti.
   db.run(TASK_LABELS_DDL);
+  db.run(TASK_WORK_MARKS_DDL);
   db.run(`CREATE TABLE approvals (
     id TEXT PRIMARY KEY, task_id TEXT NOT NULL, requested_by TEXT NOT NULL,
     approval_type TEXT NOT NULL, from_status TEXT, to_status TEXT, confidence_score REAL,

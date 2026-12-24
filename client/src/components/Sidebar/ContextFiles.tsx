@@ -15,7 +15,7 @@
 import { useEffect, useState } from 'react';
 import { ChevronDown, ChevronRight, FileText, Layers } from 'lucide-react';
 import type { useT } from '../../hooks/useT';
-import { apiFetch } from '../../lib/shell/net';
+import { hubFetch } from '../../state/hubLive';
 import { STALE_FILE_DAYS, fileAgeDays, fileGroups, type ContextFile, type ContextView } from '../../lib/hubContext';
 import { DANGER_TEXT, WARNING_TEXT } from '../../lib/popoverStyles';
 import { shortTokens } from '../../lib/formatTokens';
@@ -122,7 +122,7 @@ function FileRow({ file, tr, locale, isMobile, now, open, onToggle }: FileRowPro
   useEffect(() => {
     if (!open || text) return;
     let alive = true;
-    void apiFetch(`/api/hub/context/text?path=${encodeURIComponent(file.path)}`, { cache: 'no-store' })
+    void hubFetch(`/api/hub/context/text?path=${encodeURIComponent(file.path)}`, { cache: 'no-store' })
       .then(async (r) => {
         const body = r.ok ? await r.json() as { text?: unknown } : null;
         if (!alive) return;

@@ -260,12 +260,13 @@ test.describe("Le tre facce di una tab, sullo schermo dove collassano in una", (
       // first, it lives under a different parent, and anchoring on it filtered
       // every real topic row away. The measurement then had nothing to measure
       // and the test read as a layout regression, which it was not.
-      // A topic row sits in a wrapper of its own: then the siblings are the
-      // wrappers, and the shared parent is one level up.
+      // A topic row sits in wrappers of its own (one for the row, one for the
+      // cards under it): then the siblings are the wrappers, and the shared
+      // parent is the first element above that holds more than this row.
       const perParent = new Map<Element, Element[]>();
       for (const e of candidate) {
-        const own = e.parentElement;
-        const p = own && own.children.length === 1 ? own.parentElement : own;
+        let p = e.parentElement;
+        while (p && p !== root && p.children.length === 1) p = p.parentElement;
         if (!p) continue;
         perParent.set(p, [...(perParent.get(p) ?? []), e]);
       }

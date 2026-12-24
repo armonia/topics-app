@@ -148,7 +148,7 @@ export function CardMenu({ task, live, archived, busy, canOpenSession, sessionEn
         </ContextMenuPortal>
       )}
       {snoozeDraft && (
-        <ContextMenuPortal open x={snoozeDraft.x} y={snoozeDraft.y} onClose={() => setSnoozeDraft(null)} minWidth={220}>
+        <ContextMenuPortal open x={snoozeDraft.x} y={snoozeDraft.y} onClose={() => setSnoozeDraft(null)}>
           <form
             className="flex flex-col gap-2 p-2"
             onClick={(e) => e.stopPropagation()}

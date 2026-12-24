@@ -1,7 +1,8 @@
-import { Bot, ChevronRight } from 'lucide-react';
+import { Bot } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { ROW_CHEVRON, ROW_CHEVRON_SLOT } from '@/lib/selectionStyles';
+import { ON_FILL_TEXT, ROW_CHEVRON_SLOT } from '@/lib/selectionStyles';
 import { STATUS_INK } from '../../lib/statusVisual';
+import { FoldChevron } from './FoldChevron';
 import { RowCountChip } from './RowCountChip';
 
 /** What the chevron of a row that launched sub-agents says and does. */
@@ -27,7 +28,7 @@ export interface SubagentsToggleState {
  * more. It takes the working ink while one of them works, as the header's dot
  * did. Chat and terminal rows draw the same one.
  */
-export function SubagentsToggle({ state }: { state: SubagentsToggleState }) {
+export function SubagentsToggle({ state, onFill = false }: { state: SubagentsToggleState; onFill?: boolean }) {
   return (
     <button
       type="button"
@@ -44,9 +45,11 @@ export function SubagentsToggle({ state }: { state: SubagentsToggleState }) {
         // the slot takes (-16 left into the indent, -20 right): the column
         // does not move, and z-10 keeps the arrow above the name it overlaps.
         'pointer-coarse:w-11 pointer-coarse:-ml-4 pointer-coarse:-mr-5 relative z-10',
-        'tap-expand-y h-full transition-colors', state.needsYou ? STATUS_INK.wait : state.agents > 0 && STATUS_INK.working)}
+        'tap-expand-y h-full transition-colors',
+        // On a row filled with the wait tint the status ink is the tint itself: the row's own ink reads.
+        onFill ? ON_FILL_TEXT : state.needsYou ? STATUS_INK.wait : state.agents > 0 && STATUS_INK.working)}
     >
-      <ChevronRight size={ROW_CHEVRON} className={cn('transition-transform duration-fast', state.open && 'rotate-90')} />
+      <FoldChevron open={state.open} />
     </button>
   );
 }

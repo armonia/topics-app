@@ -71,6 +71,14 @@ revised. The step SHALL be a readable sentence: no file paths, ISO times, tool
 names or machine load; a provider quota that ran out SHALL be told as what
 stops the work and until when, in local time. Past the estimate the line SHALL
 say so once and then what the work is still doing.
+A delivery time told to the chat SHALL be the estimate of the work: the last one
+said wins over any duration given before, and belongs to the work of the turn
+that said it; said by no such turn, it counts only if one work runs in the thread.
+
+#### Scenario: a delivery moved after the estimate
+- **GIVEN** the only running work of a thread, with an estimate
+- **WHEN** a message to the thread says the delivery slips to a later clock time
+- **THEN** the next progress line says how long is left to that time
 
 #### Scenario: a second agent continues the same work
 - **GIVEN** a job of a work already announced with a name and an estimate

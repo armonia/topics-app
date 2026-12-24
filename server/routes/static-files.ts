@@ -7,6 +7,7 @@ import { join, resolve, sep } from "path";
 import { existsSync } from "fs";
 import { shouldServeSpaFallback } from "../spa-fallback";
 import { classifyStaticAsset, pickPrecompressed } from "../static-assets";
+import { appShellResponse } from "../lib/desktop-handoff";
 import { servedFileHeaders } from "../lib/served-file-headers";
 import { activeContentGuardHeaders, PREVIEW_SANDBOX_FLAGS } from "../routes/media";
 import { readBundleRev, stampBundleRev } from "../lib/dev-bundle-reload";
@@ -111,7 +112,7 @@ export function createStaticFiles(scope: Pick<AfterHttp, "PORT" | "PUBLIC_DIR" |
       // (revalidation didn't fire reliably), so the desktop kept booting the
       // old bundle. `no-store` forces a fresh fetch every launch; the hashed
       // /assets/* stay immutable, so this costs one tiny HTML fetch, not the JS.
-      return new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
+      return appShellResponse(req, html, rev);
     }
     if (isRead && pathname.endsWith(".html")) {
       const file = Bun.file(join(PUBLIC_DIR, pathname));
@@ -296,8 +297,8 @@ export function createStaticFiles(scope: Pick<AfterHttp, "PORT" | "PUBLIC_DIR" |
           .replace(/\/icons\/icon-192\.png/g, '/icons/icon-192-dev.png')
           .replace('href="/manifest.json"', 'href="/manifest-dev.json"');
       }
-      html = stampBundleRev(html, readBundleRev(PUBLIC_DIR));
-      return new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
+      const rev = readBundleRev(PUBLIC_DIR);
+      return appShellResponse(req, stampBundleRev(html, rev), rev);
     }
     return undefined;
   }
