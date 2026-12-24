@@ -1742,6 +1742,7 @@ pub(crate) async fn window_detach_space(
                                 window_spaces::remember(&app_for_event, &space_for_event, &w);
                             }
                         }
+                        tauri::WindowEvent::Focused(true) => window_spaces::used(&app_for_event, &space_for_event),
                         _ => {}
                     }
                 });

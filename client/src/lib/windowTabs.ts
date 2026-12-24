@@ -28,6 +28,25 @@ export function isWindowSpace(id: string | null | undefined): boolean {
   return !!id && id.startsWith(WINDOW_SPACE_PREFIX);
 }
 
+/** A restart opens this many windows, the last ones used: each is a whole app in
+ *  memory, 94 to 135 MB. */
+const REOPENED_WINDOWS = 4;
+
+export interface SavedFrame {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** When it last had the focus, in ms. Missing from an older shell. */
+  used?: number;
+}
+
+/** Which windows open again, the last used first, and which ones stay closed. */
+export function splitSaved(saved: [string, SavedFrame][]): { reopen: [string, SavedFrame][]; closed: string[] } {
+  const byUse = [...saved].sort(([, a], [, b]) => (b.used ?? 0) - (a.used ?? 0));
+  return { reopen: byUse.slice(0, REOPENED_WINDOWS), closed: byUse.slice(REOPENED_WINDOWS).map(([space]) => space) };
+}
+
 interface Whereabouts {
   panes: Record<string, Pane>;
   spaces: Record<string, SpaceMeta>;

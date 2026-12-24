@@ -14,6 +14,19 @@ pub(crate) struct Frame {
     pub y: f64,
     pub w: f64,
     pub h: f64,
+    /// When the window last had the focus, in ms since 1970. The page opens only
+    /// the last ones used again. 0 in a list written by an older version.
+    #[serde(default)]
+    pub used: u64,
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+}
+
+/// Moving a window, or opening it again at the start, is not using it.
+fn kept_use(old: Option<&Frame>, now: u64) -> u64 {
+    old.map_or(now, |f| f.used)
 }
 
 type Frames = BTreeMap<String, Frame>;
@@ -59,10 +72,23 @@ pub(crate) fn remember(app: &tauri::AppHandle, space: &str, win: &tauri::Window)
         return;
     }
     let Some((pos, size)) = window_logical_geometry(win) else { return };
-    let frame = Frame { x: pos.0 as f64, y: pos.1 as f64, w: size.0 as f64, h: size.1 as f64 };
-    with_frames(app, |f| f.insert(space.to_string(), frame));
+    with_frames(app, |f| {
+        let used = kept_use(f.get(space), now_ms());
+        f.insert(space.to_string(), Frame { x: pos.0 as f64, y: pos.1 as f64, w: size.0 as f64, h: size.1 as f64, used })
+    });
     let recent = LAST_WRITE.lock().unwrap_or_else(|e| e.into_inner()).is_some_and(|t| t.elapsed() < GEOMETRY_SAVE_INTERVAL);
     if !recent {
+        write(app);
+    }
+}
+
+/// The window took the focus. Not while the app quits: each window that goes
+/// hands the focus to the next one.
+pub(crate) fn used(app: &tauri::AppHandle, space: &str) {
+    if QUITTING.load(Ordering::Relaxed) {
+        return;
+    }
+    if with_frames(app, |f| f.get_mut(space).map(|frame| frame.used = now_ms())).is_some() {
         write(app);
     }
 }
@@ -180,7 +206,14 @@ mod tests {
         let text = r#"{"a":{"x":-900.0,"y":10.0,"w":1100.0,"h":760.0},"b":{"x":0.0,"y":0.0,"w":10.0,"h":10.0}}"#;
         let frames = parse(text);
         assert_eq!(frames.len(), 1);
-        assert_eq!(frames["a"], Frame { x: -900.0, y: 10.0, w: 1100.0, h: 760.0 });
+        assert_eq!(frames["a"], Frame { x: -900.0, y: 10.0, w: 1100.0, h: 760.0, used: 0 });
+    }
+
+    #[test]
+    fn a_window_moved_or_opened_again_keeps_when_it_was_used() {
+        let old = parse(r#"{"a":{"x":0.0,"y":0.0,"w":900.0,"h":700.0,"used":5}}"#);
+        assert_eq!(kept_use(old.get("a"), 9), 5);
+        assert_eq!(kept_use(None, 9), 9);
     }
 
     #[test]
