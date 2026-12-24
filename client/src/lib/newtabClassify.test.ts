@@ -172,7 +172,7 @@ describe('a command runs on Enter only when declared, or after a $', () => {
     }
   });
   test('a script name is quoted when it is more than a word', () => {
-    expect(scriptCommand({ name: 'a b;c', argv: ['bun', 'run', "a b;c'd"] })).toBe("bun run 'a b;c'\\''d'");
+    expect(scriptCommand({ name: 'a b;c', argv: ['bun', 'run', "a b;c'd"], from: 'package.json' })).toBe("bun run 'a b;c'\\''d'");
   });
 });
 

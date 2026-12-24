@@ -39,9 +39,15 @@ export function KeyHint({ children, on }: { children: ReactNode; on?: boolean })
 }
 
 /** The «×» of a site, under the pointer, the keyboard or a finger. */
-export function NewTabForget({ label, url, onForget }: { label: string; url: string; onForget: () => void }) {
+export function NewTabForget({ label, url, onForget, over = false }: {
+  label: string;
+  url: string;
+  onForget: () => void;
+  /** Drawn over the end of a short box, which keeps its width for the name. */
+  over?: boolean;
+}) {
   return (
-    <span data-testid="new-tab-forget" data-value={url} className="flex-shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 coarse:opacity-100">
+    <span data-testid="new-tab-forget" data-value={url} className={`flex-shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 coarse:opacity-100 ${over ? 'absolute right-1 rounded bg-elevated coarse:static coarse:bg-transparent' : ''}`}>
       <Button variant="ghost" icon={X} onClick={onForget} title={label}><span className="sr-only">{label}</span></Button>
     </span>
   );
@@ -89,15 +95,15 @@ export function NewTabOption({ row, id, active, enterLabel, modLabel, forgetLabe
     >
       <span className={`flex h-4 w-4 flex-shrink-0 items-center justify-center ${active ? ACTIVE_TEXT : 'text-app-text-secondary'}`}>{row.icon}</span>
       <span className="min-w-0 flex-1">
-        <span className={`block truncate text-prose text-app-text @max-[35rem]/newtab:whitespace-normal @max-[35rem]/newtab:break-words ${row.mono ? 'font-mono' : ''}`}>
+        <span className={`block truncate text-prose text-app-text @max-xl/newtab:whitespace-normal @max-xl/newtab:break-words ${row.mono ? 'font-mono' : ''}`}>
           {row.verb && <span className="font-semibold">{row.verb} </span>}
           {row.text}
         </span>
         {row.detail && <span className="block truncate text-mini text-app-text-muted">{row.detail}</span>}
       </span>
       {active
-        ? <span className="flex @max-[35rem]/newtab:hidden"><KeyHint on>{enterLabel}</KeyHint></span>
-        : row.chat && <span className="flex gap-1 @max-[35rem]/newtab:hidden"><KeyHint>{modLabel}</KeyHint><KeyHint>{enterLabel}</KeyHint></span>}
+        ? <span className="flex @max-xl/newtab:hidden"><KeyHint on>{enterLabel}</KeyHint></span>
+        : row.chat && <span className="flex gap-1 @max-xl/newtab:hidden"><KeyHint>{modLabel}</KeyHint><KeyHint>{enterLabel}</KeyHint></span>}
     </div>
   );
   return row.forget

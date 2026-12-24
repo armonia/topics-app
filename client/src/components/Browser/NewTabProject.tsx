@@ -38,7 +38,7 @@ export function NewTabProject({ projects, value, onChange, onClosed }: {
         testId="new-tab-project"
         className="max-w-40 coarse:h-11"
       >
-        <span className="min-w-0 truncate @max-[35rem]/newtab:sr-only">{name}</span>
+        <span className="min-w-0 truncate @max-xl/newtab:sr-only">{name}</span>
       </Button>
       {open && <Menu open anchorRef={anchor} onClose={close} align="right" minWidth={240} maxWidth={320} role="dialog" unmanagedFocus restoreFocus={false} ariaLabel={tr('newTab.project.list')} testId="new-tab-project-menu">
         <ProjectPickerBody

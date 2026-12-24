@@ -490,7 +490,7 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
 
   return (
     <div ref={rootRef} className="@container/newtab relative min-h-0 flex-1 overflow-auto bg-app-bg" data-testid="browser-new-tab" onPaste={onPaste} aria-busy={busy}>
-      <div className="mx-auto w-full max-w-178 px-3 pb-8 pt-3 @min-[35rem]/newtab:px-4 @min-[35rem]/newtab:pt-28">
+      <div className="mx-auto w-full max-w-178 px-3 pb-8 pt-3 @xl/newtab:px-4 @xl/newtab:pt-28">
         <div className="overflow-hidden rounded-lg border border-app-border bg-surface shadow-lg max-md:bg-app-input">
           <div className="flex min-h-13 items-start gap-2.5 px-3.5 py-2">
             <Search size={17} className="mt-2.5 flex-shrink-0 text-app-text-muted coarse:mt-3.5" aria-hidden="true" />
@@ -545,7 +545,7 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
             </div>
           )}
           {!empty && rows.length > 2 && canConvert && (
-            <div className="flex flex-wrap gap-4 border-t border-app-border bg-elevated px-3.5 py-2 text-mini text-app-text-muted @max-[35rem]/newtab:hidden" aria-hidden="true">
+            <div className="flex flex-wrap gap-4 border-t border-app-border bg-elevated px-3.5 py-2 text-mini text-app-text-muted @max-xl/newtab:hidden" aria-hidden="true">
               <span className="flex items-center gap-1.5"><KeyHint>↑</KeyHint><KeyHint>↓</KeyHint>{tr('newTab.hint.move')}</span>
               <span className="flex items-center gap-1.5"><KeyHint>{MOD}</KeyHint><KeyHint>{tr('newTab.enter')}</KeyHint>{tr('newTab.hint.chat')}</span>
               <span className="flex items-center gap-1.5"><KeyHint>{tr('newTab.escape')}</KeyHint>{tr('newTab.hint.back')}</span>
@@ -567,7 +567,7 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
             {create.length > 0 && (
               <div role="group" aria-label={tr('newTab.create')} data-testid="new-tab-create">
                 <p className={heading}>{tr('newTab.create')}</p>
-                <div className="grid grid-cols-2 gap-1.5 @min-[35rem]/newtab:grid-cols-4">
+                <div className="grid grid-cols-2 gap-1.5 @xl/newtab:grid-cols-4">
                   {create.map((item) => (
                     <div
                       key={item.key}
@@ -582,7 +582,7 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
                       className={`flex h-11 cursor-default items-center gap-2 rounded border px-3 text-compact text-app-text transition-colors hover:bg-app-hover ${item.key === activeKey ? 'border-primary bg-primary/10' : 'border-app-border'}`}
                     >
                       <span className="flex w-4 flex-shrink-0 justify-center text-app-text-secondary">{item.icon}</span>
-                      <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                      <span className="line-clamp-2 min-w-0 flex-1 leading-tight">{item.label}</span>
                       {item.id === 'agent' && <ChevronDown size={12} className="flex-shrink-0 text-app-text-muted" aria-hidden="true" />}
                     </div>
                   ))}
@@ -601,7 +601,7 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
                 <p className={heading}>{tr('newTab.sites')}</p>
                 <div className="flex gap-1.5">
                   {topSites.map(({ key, site, run }) => (
-                    <div key={key} role="presentation" className={`group flex h-11 min-w-0 max-w-48 flex-1 items-center rounded border transition-colors hover:bg-app-hover ${key === activeKey ? 'border-primary bg-primary/10' : 'border-app-border'}`}>
+                    <div key={key} role="presentation" className={`group relative flex h-11 min-w-0 max-w-48 flex-1 items-center rounded border transition-colors hover:bg-app-hover ${key === activeKey ? 'border-primary bg-primary/10' : 'border-app-border'}`}>
                       <div
                         id={optionId(key)}
                         role="option"
@@ -612,12 +612,12 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
                         data-testid="new-tab-site"
                         data-kind="site"
                         data-value={site.url}
-                        className="flex h-full min-w-0 flex-1 cursor-default items-center gap-2 pl-3 text-compact text-app-text"
+                        className="flex h-full min-w-0 flex-1 cursor-default items-center gap-2 px-2.5 text-compact text-app-text"
                       >
                         <span className="flex w-4 flex-shrink-0 justify-center"><BrowserFavicon url={site.url} faviconUrl={site.favicon} size={15} /></span>
                         <span className="min-w-0 flex-1 truncate">{site.host}</span>
                       </div>
-                      <NewTabForget label={tr('newTab.forget', { host: site.host })} url={site.url} onForget={() => forget(site.url)} />
+                      <NewTabForget label={tr('newTab.forget', { host: site.host })} url={site.url} over onForget={() => forget(site.url)} />
                     </div>
                   ))}
                 </div>
