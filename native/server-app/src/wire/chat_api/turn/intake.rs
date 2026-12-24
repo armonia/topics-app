@@ -5,6 +5,11 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 use topics_server_chat::api::TurnSource;
+use topics_server_chat::resume::question_outlives_asker;
+use topics_server_chat_around::answer_relay::AnswerRelay;
+use topics_server_chat_around::saving_hold::{Intercept, SavingHold};
+use topics_server_shared::server::ask_user_bridge::AskUserBridge;
+use topics_server_shared::server::subagent_store;
 use topics_server_chat::external::chat_turn_origin::{self, ChatOrigin, ChatTurnInput};
 use topics_server_chat_api::api::{next_of, TurnMessage};
 use topics_server_chat_api::ports::{HttpReply, IntakePort, ProviderInfo, ResolveError, SubagentOfChat, TurnLedger};
@@ -21,9 +26,10 @@ use topics_server_providers::{Capability, ChatMessage, CompletionOptions, Contex
 use topics_server_shared::server::{quiet_mode, resend_count};
 use topics_server_system_around::security::ports::Orgs;
 
-use super::around;
+use super::{around, background};
 use super::ports::{lock, skipped, Ports};
 use super::stream::Columns;
+use crate::wire::chat_api::approvals::relay;
 
 pub(super) fn info(provider: &Arc<dyn Provider>) -> ProviderInfo {
     ProviderInfo {
@@ -31,7 +37,8 @@ pub(super) fn info(provider: &Arc<dyn Provider>) -> ProviderInfo {
         connected: provider.connected(),
         streaming: provider.capabilities().contains(&Capability::Streaming),
         can_reattach: provider.reattaches(),
-        // `Provider` carries no adoption of a woken turn.
+        // `Provider` carries no adoption of a woken turn (`adopt_woken_turn` of
+        // the CLI engine has no observer either): a wake is refused as gone.
         can_adopt_woken: false,
         default_model: provider.default_model(),
         // `streamHTTP` exists on these two adapters alone, as in Bun.
@@ -223,32 +230,32 @@ impl IntakePort for Ports {
         around::turn_ended(&self.app, topic_id, &end);
     }
 
-    fn background_of(&self, _provider: &str, _key: &str) -> Option<Value> {
-        None
+    fn background_of(&self, _provider: &str, key: &str) -> Option<Value> {
+        background::of_process(self, key)
     }
 
-    fn command_wake_state(&self, _key: &str, _own_wake: Option<&str>) -> String {
-        "none".into()
+    fn command_wake_state(&self, key: &str, own_wake: Option<&str>) -> String {
+        background::command_wake(self, key, own_wake).into()
     }
 
-    fn subagent_wake_state(&self, _key: &str) -> String {
-        "none".into()
+    fn subagent_wake_state(&self, key: &str) -> String {
+        background::subagent_wake(self, key).into()
     }
 
-    fn external_waits(&self, _key: &str) -> Value {
-        json!([])
+    fn external_waits(&self, key: &str) -> Value {
+        background::external(self, key)
     }
 
-    fn with_command_task(&self, tasks: Value, _state: &str, _at: &str) -> Value {
-        tasks
+    fn with_command_task(&self, tasks: Value, state: &str, at: &str) -> Value {
+        background::add_command(&tasks, state, at)
     }
 
-    fn with_subagent_task(&self, tasks: Value, _state: &str, _at: &str) -> Value {
-        tasks
+    fn with_subagent_task(&self, tasks: Value, state: &str, at: &str) -> Value {
+        background::add_subagent(&tasks, state, at)
     }
 
-    fn with_external_waits(&self, tasks: Value, _waits: &Value) -> Value {
-        tasks
+    fn with_external_waits(&self, tasks: Value, waits: &Value) -> Value {
+        background::add_external(&tasks, waits)
     }
 
     fn append_local_message(&self, key: &str, role: &str, content: &Value, author: Option<&Value>, blocks: Option<&Value>, client_message_id: Option<&str>) -> Result<Value, String> {
@@ -353,12 +360,18 @@ impl IntakePort for Ports {
         Ok(open)
     }
 
-    fn has_pending_ask(&self, _key: &str) -> bool {
-        false
+    fn has_pending_ask(&self, key: &str) -> bool {
+        match self.app.services.find::<AskUserBridge>() {
+            Some(bridge) => bridge.has_pending_ask(key),
+            None => {
+                skipped("server-shared::AskUserBridge (an asked question looks unasked)");
+                false
+            }
+        }
     }
 
-    fn asker_still_there(&self, pending_ask: bool, _call: &Value) -> bool {
-        pending_ask
+    fn asker_still_there(&self, pending_ask: bool, call: &Value) -> bool {
+        question_outlives_asker::asker_still_there(pending_ask, Some(call))
     }
 
     fn is_streaming(&self, key: &str) -> Option<Value> {
@@ -433,25 +446,46 @@ impl IntakePort for Ports {
         quiet_mode::quiet_skip("chat turn", &topics_server_shared::api::process_env())
     }
 
-    fn saving_intercept(&self, _key: &str, _text: &str, _body: &Value, _author: Option<&Value>) -> Option<Value> {
-        None
+    fn saving_intercept(&self, key: &str, text: &str, body: &Value, author: Option<&Value>) -> Option<Value> {
+        let Some(hold) = self.app.services.find::<SavingHold>() else {
+            skipped("server-chat-around::SavingHold (no message is held in a saving phase)");
+            return None;
+        };
+        let (verdict, release) = around::blocking(|| hold.intercept(key, text, body, author));
+        if let Some(release) = release {
+            tokio::spawn(async move { hold.deliver(release).await });
+        }
+        match verdict {
+            Intercept::Nothing => None,
+            Intercept::Held { until } => Some(json!({ "held": true, "until": until })),
+            Intercept::Pass { stored_row } => Some(json!({ "pass": true, "storedRow": stored_row })),
+            Intercept::Released => Some(json!({ "released": true })),
+        }
     }
 
     fn has_answer_relay(&self) -> bool {
-        false
+        self.app.services.find::<AnswerRelay>().is_some()
     }
 
-    fn relay_claim(&self, _key: &str, _tool_call_id: &str) -> Option<Value> {
-        None
+    fn relay_claim(&self, key: &str, tool_call_id: &str) -> Option<Value> {
+        self.app.services.find::<AnswerRelay>()?.claim(key, tool_call_id).map(|carry| relay::carry_value(&carry))
     }
 
-    fn relay_take_owed(&self, _key: &str) -> Option<Value> {
-        None
+    fn relay_take_owed(&self, key: &str) -> Option<Value> {
+        self.app.services.find::<AnswerRelay>()?.take_owed(key).map(|carry| relay::carry_value(&carry))
     }
 
-    fn relay_not_carried(&self, _carry: &Value) {}
+    fn relay_not_carried(&self, carry: &Value) {
+        if let (Some(relay), Some(carry)) = (self.app.services.find::<AnswerRelay>(), relay::carry_of(carry)) {
+            around::blocking(|| relay.not_carried(&carry));
+        }
+    }
 
-    fn relay_heard(&self, _carry: &Value) {}
+    fn relay_heard(&self, carry: &Value) {
+        if let (Some(relay), Some(carry)) = (self.app.services.find::<AnswerRelay>(), relay::carry_of(carry)) {
+            around::blocking(|| relay.heard(&carry));
+        }
+    }
 
     fn register_recall(&self, key: &str, place: Value) {
         let Some(recall) = self.app.services.find::<ChannelRecall>() else { return skipped("server-chat-around::ChannelRecall") };
@@ -531,8 +565,12 @@ impl IntakePort for Ports {
         topics_server_chat::turn::turn_steer::last_user_text(messages.as_array().map_or(&[][..], Vec::as_slice))
     }
 
-    fn subagent_of(&self, _key: &str) -> Option<SubagentOfChat> {
-        None
+    fn subagent_of(&self, key: &str) -> Option<SubagentOfChat> {
+        self.db("sub-agent of a chat", |db| {
+            Ok(subagent_store::get_subagent_by_session_key(db, key)
+                .map(|row| SubagentOfChat { adopted: subagent_store::is_adopted_subagent(db, &row.id), id: row.id, runtime: row.runtime }))
+        })
+        .flatten()
     }
 
     fn checkpoints_enabled(&self) -> bool {
@@ -735,6 +773,7 @@ impl IntakePort for Ports {
 
     /// The browser tools need a browser service this turn does not have.
     fn passthrough_tools(&self, _with_browser: bool) -> Vec<Value> {
+        skipped("server-browser::dispatch_browser_tool_call (the SDK providers get no browser tools)");
         control_tools::control_tools()
     }
 

@@ -3,7 +3,7 @@
 
 mod cards;
 mod permission_ports;
-mod relay;
+pub(super) mod relay;
 mod tool_response_ports;
 
 use std::sync::Arc;
@@ -129,7 +129,7 @@ async fn write_move_grant(app: Arc<App>, ctx: Ctx, key: String, method: Method, 
 /// asker is gone: both live in the registry, one per process.
 pub(super) fn install(app: &Arc<App>) {
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
-    // Nobody puts the hold events yet: the bridge then keeps its own.
+    // The chat puts the hold events; without it the bridge keeps its own.
     let holds = app.services.find::<HumanHoldEvents>().unwrap_or_else(|| Arc::new(HumanHoldEvents::new(clock.clone())));
     app.services.put(Arc::new(AskUserBridge::new(clock, holds)));
     relay::install(app);
