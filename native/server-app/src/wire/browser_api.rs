@@ -43,7 +43,8 @@ const MAX_BODY: usize = 256 * 1024 * 1024;
 /// What the routes keep between requests.
 #[derive(Default)]
 struct State {
-    caches: ToolCaches,
+    /// Also in the registry: the engine's `on_destroy` hook clears it.
+    caches: Arc<ToolCaches>,
     vision: Arc<Moondream>,
     probe: FramingProbe,
 }
@@ -57,6 +58,7 @@ pub fn install(app: &Arc<App>) {
             forget.vision.reset_counter(id);
         }),
     }));
+    app.services.put(state.caches.clone());
     app.services.put(state);
 }
 
