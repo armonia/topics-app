@@ -1,8 +1,10 @@
 //! `RunnerPorts` of the collector over this server.
 
+use std::path::Path;
 use std::sync::Arc;
 
 use serde_json::json;
+use topics_server_core::js;
 use topics_server_core::rusqlite::{self, OptionalExtension};
 use topics_server_tasks::{AddCommentArgs, TaskService};
 use topics_server_worktrees::api::{
@@ -16,6 +18,25 @@ use super::super::tasks::Board;
 use super::host::{Branches, Neighbours};
 
 pub struct Collector(pub Arc<Neighbours>);
+
+/// The last write of the CLI transcript of a session, in milliseconds. Every
+/// project folder is looked into, not only the one of the current cwd of the
+/// chat as Bun does: a transcript filed elsewhere makes the card look fresher,
+/// never older, so this only ever keeps more.
+fn transcript_mtime(home: &Path, session: &str) -> Option<i64> {
+    // The id becomes a file name.
+    if session.is_empty() || !session.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+        return None;
+    }
+    let file = format!("{session}.jsonl");
+    let folders = std::fs::read_dir(home.join(".claude").join("projects")).ok()?;
+    folders
+        .flatten()
+        .filter_map(|folder| std::fs::metadata(folder.path().join(&file)).and_then(|m| m.modified()).ok())
+        .filter_map(|at| at.duration_since(std::time::UNIX_EPOCH).ok())
+        .filter_map(|since| i64::try_from(since.as_millis()).ok())
+        .max()
+}
 
 impl Collector {
     fn manager(&self) -> Result<Arc<WorktreeManager>, String> {
@@ -148,10 +169,38 @@ impl RunnerPorts for Collector {
             wt::CommitStatus::Gone | wt::CommitStatus::Empty => None,
         })
     }
-    /// The age of a transcript cannot be read here, and without it a card looks
-    /// older than it is: unknown.
-    fn idle_days(&self, _task_id: &str) -> Option<f64> {
-        None
+    /// `taskIdleDays`: days since the last trace work left on the card. `None`
+    /// when it cannot be told, which the collector reads as "do not touch".
+    fn idle_days(&self, task_id: &str) -> Option<f64> {
+        let app = self.0.app()?;
+        let row = self
+            .0
+            .read(|db| {
+                db.query_row(
+                    "SELECT (SELECT MAX(created_at) FROM task_comments WHERE task_id = t.id AND COALESCE(kind, 'comment') NOT IN ('service', 'status')),
+                            (SELECT MAX(m.timestamp) FROM messages m JOIN topics tp ON tp.session_key = m.session_key WHERE tp.id = t.assigned_topic_id),
+                            (SELECT c.claude_session_id FROM topics tp JOIN claude_code_sessions c ON c.session_key = tp.session_key WHERE tp.id = t.assigned_topic_id)
+                       FROM tasks t WHERE t.id = ?",
+                    [task_id],
+                    |r| Ok([r.get::<_, Option<String>>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, Option<String>>(2)?]),
+                )
+                .optional()
+            })
+            .map_err(|e| eprintln!("[worktree-gc] idleDays failed {e}"))
+            .ok()??;
+        let [comment, message, session] = row;
+        // Its own query: a failure costs one vote, never the answer.
+        let attempt = self
+            .0
+            .read(|db| {
+                db.query_row("SELECT MAX(MAX(COALESCE(ended_at, ''), COALESCE(created_at, ''))) FROM task_attempts WHERE task_id = ?", [task_id], |r| r.get::<_, Option<String>>(0))
+            })
+            .ok()
+            .flatten();
+        let spoken = [comment, message, attempt].into_iter().flatten().filter_map(|at| parse_date(&at)).max();
+        let written = session.and_then(|session| transcript_mtime(&app.ctx.home, &session));
+        let last = spoken.into_iter().chain(written).max().filter(|at| *at != 0)?;
+        Some((js::now_ms() - last) as f64 / 86_400_000.0)
     }
     fn release_task(&self, task_id: &str, how: Release, reason: &str) -> Result<(), String> {
         let mut args = json!({ "taskId": task_id, "requeue": false, "by": "system", "reason": reason });
@@ -179,10 +228,8 @@ impl RunnerPorts for Collector {
     }
     /// `on_card` sends the frame with each write.
     fn announce_task(&self, _task_id: &str) {}
-    /// The preview manager lists no task previews. They only matter for a card's
-    /// worktree, which `is_in_flight` already holds.
     fn previews(&self) -> Vec<String> {
-        Vec::new()
+        self.0.find::<Previews>().map(|previews| previews.list_tasks()).unwrap_or_default()
     }
     fn teardown_preview(&self, task_id: &str) -> Result<(), String> {
         let previews = self.0.find::<Previews>().ok_or("not wired: server-review::preview::PreviewManager")?;
