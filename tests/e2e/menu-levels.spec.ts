@@ -480,8 +480,8 @@ function weakestText(panel: Locator, behind: string) {
 }
 
 for (const scheme of ["light", "dark"] as const) {
-  test(`MENU-04: over the worst backdrop every text of the project menu reads, blur or not, ${scheme}`, async ({ page, request }) => {
-    test.info().annotations.push({ type: "spec", description: "MENU-04" });
+  test(`MENU-05: over the worst backdrop every text of the project menu reads, blur or not, ${scheme}`, async ({ page, request }) => {
+    test.info().annotations.push({ type: "spec", description: "MENU-05" });
     const scene = await seedScene(request, `${canonicalTmpRoot()}/e2e-menu-ink-${Date.now().toString(36)}`);
     try {
       await openSceneInSidebar(request, scene);
@@ -501,8 +501,8 @@ for (const scheme of ["light", "dark"] as const) {
   });
 }
 
-test("MENU-04b: a menu that goes on below its edge fades there until its end, a list inside it too", async ({ page, request }) => {
-  test.info().annotations.push({ type: "spec", description: "MENU-04" });
+test("MENU-05b: a menu that goes on below its edge fades there until its end, a list inside it too", async ({ page, request }) => {
+  test.info().annotations.push({ type: "spec", description: "MENU-05" });
   const scene = await seedScene(request, `${canonicalTmpRoot()}/e2e-menu-more-${Date.now().toString(36)}`);
   try {
     await openSceneInSidebar(request, scene);
