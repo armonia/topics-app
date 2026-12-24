@@ -1,0 +1,65 @@
+# Accessi dentro Topics, senza Helium (card ed2a6cdf)
+
+Stato al 24/12: **nessuna prova fatta**. Questa è una lettura del codice da un contenitore
+Linux, senza l'app vera: va confermata sul Mac.
+
+## 1. Cosa può far fallire la prova
+
+| # | Fatto nel codice | Effetto possibile | Dove |
+|---|---|---|---|
+| R1 | Un riquadro non in vista viene nascosto (`setHidden`). Resta vivo mentre un'operazione dell'agente è in corso, mentre l'agente risulta attivo o mentre un altro dispositivo lo guarda. | Tra un comando e il successivo la pagina torna `visibilityState: hidden`: è il quadro del consenso di Claude rimasto sospeso in Helium. | `client/src/hooks/useTauriBrowser.ts` (`nativeWanted`, `runOp`) |
+| R2 | WebKit considera nascosta anche una pagina in una finestra coperta o ridotta a icona. | Come R1, con Topics dietro altre finestre. Non verificato. | comportamento di WebKit, commento a `browser_set_visible` |
+| R3 | Il popup `window.open` con dimensioni è una finestra `page-popup-N`, non un riquadro. | A mano «Accedi con Google» può funzionare; i comandi `browser_*` non raggiungono il popup, quindi la strada guidata si ferma lì. | `desktop-tauri/src-tauri/src/browser_panes.rs` (`open_page_popup`) |
+| R4 | I clic e i tasti dell'agente sul riquadro nativo sono eventi sintetici (`isTrusted: false`). | Un pulsante o un controllo anti-robot può ignorarli. | `client/src/hooks/useTauriBrowser.ts`, commento sul focus hook |
+| R5 | Il riquadro non imposta uno user agent suo fuori dall'emulazione mobile. | Google o la verifica di Claude possono rifiutare una webview. Da misurare, non dato per certo. | `browser_set_user_agent` |
+| R6 | Nessun gestore per `alert`, `confirm`, `prompt` (né wry 0.57.1 né Topics). | `confirm()` risponde `false` senza mostrare nulla. | `wry_web_view_ui_delegate.rs` |
+
+## 2. Prova da fare sul Mac (prima di costruire)
+
+Helium chiuso (`pgrep -x Helium` vuoto). Annotare per ogni riga riesce o no, e l'ultima
+schermata raggiunta, senza indirizzi con token, codici o cookie.
+
+1. Claude via mail fino ad Authorize, riquadro in vista, fatto a mano.
+2. Lo stesso guidato con `browser_*`, riquadro in un topic non in vista (R1, R4).
+3. Lo stesso di 2 con la finestra di Topics coperta (R2).
+4. «Accedi con Google», a mano (R3, R5).
+5. Per 1 o 2: il token ottenuto risponde 200 su `api.anthropic.com/api/oauth/profile`.
+
+Una verifica anti-robot che compare si lascia al titolare dell'account, senza ritentare.
+
+Lettura dell'esito: se 1 riesce e 2 no, il problema è R1 o R4. Se 2 riesce e 3 no, è R2.
+Lo script di accesso (`claude-cloud-login`) si sposta sul riquadro solo dopo che 2 è riuscita.
+
+## 3. Censimento Helium
+
+Dentro questo repository:
+
+| Voce | Lo usa? | Nota |
+|---|---|---|
+| `server/browser-chromium-sidecar.ts` | **Sì, lo avvia** | È il primo motore Chromium scelto. Chiuderlo non conta; disinstallarlo sì: si passa al successivo installato, nell'ordine Chrome, Edge, Brave, Dia, Arc, Vivaldi, Chromium. |
+| `server/integrations/chrome-cookies.ts` | Sì, su richiesta | Legge i cookie di Helium quando l'import lo chiede. |
+| `server/browser-tool-spec.ts`, `server/mcp/tool-catalog.ts` | Lo nomina | Voce nell'elenco dei browser importabili. |
+| `server/services/dispatch-card-price.ts` | Lo nomina | Commento sulla RAM. |
+
+Gli strumenti fuori dal repository non sono stati letti: si censiscono sul Mac, sulla card.
+
+## 4. Cosa Topics non sa fare
+
+Quanto servono non è misurato: va deciso sul Mac, contando password, passkey ed estensioni
+in uso (solo i conteggi).
+
+| Buco | Stato nel codice | Card proposta |
+|---|---|---|
+| Comandi agente sui popup di accesso | Mancano (R3) | Sì, se la prova 4 serve guidata |
+| Riquadro visibile alla pagina durante un accesso guidato | Solo mentre l'agente lavora (R1, R2) | Sì, se le prove 2 o 3 falliscono |
+| Passkey dei siti | L'app ha solo l'entitlement JIT, non quello da browser per le credenziali | Sì, se ci sono account solo passkey |
+| Password salvate e riempimento | Nessuno | Da decidere coi conteggi |
+| Estensioni | Solo nel motore Chromium di riserva, non nel riquadro nativo | Da decidere coi conteggi |
+| `alert` / `confirm` / `prompt` | Mancano (R6) | Sì |
+| Permessi camera e microfono | Nessun consenso per sito dentro Topics | Sì |
+
+## 5. Documenti da correggere dopo le prove
+
+- `docs/browser-confronto-browser-veri.md`: i popup non mancano più, e la riga su camera e
+  microfono non descrive il comportamento attuale.
+- `TOOLS.md` della macchina (fuori dal repository): la frase «Topics non apre il popup».
