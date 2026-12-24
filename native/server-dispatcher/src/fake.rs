@@ -331,6 +331,9 @@ impl TaskStore for Fake {
     }
     fn set_model(&self, args: Value) -> PortResult<Value> {
         self.note("setModel", args.clone());
+        if let Some(fail) = self.take("setModel").filter(|f| !f.is_null()) {
+            return Err(thrown(&fail));
+        }
         self.state().edit(arg(&args, "taskId"), |c| set(c, "model", args.get("model").cloned().unwrap_or(Value::Null)))
     }
     fn bind_topic(&self, args: Value) -> PortResult<Value> {
@@ -846,6 +849,9 @@ impl CorePorts for Fake {
         task_switch.unwrap_or(false)
     }
     fn task_model_selection(&self, model: Option<&str>) -> Value {
+        if let Some(selection) = self.script("selections").get(model.unwrap_or("")) {
+            return selection.clone();
+        }
         match model.filter(|m| !m.is_empty() && *m != "auto") {
             Some(model) => match model.split_once(':') {
                 Some((provider, model)) => json!({ "provider": provider, "model": model }),
