@@ -1,0 +1,569 @@
+//! The door of scheduled jobs for the API (`jobs-service.ts`, `ownership.ts`,
+//! `convert-agent-job.ts`). It validates; the engine decides when to run.
+
+use std::sync::Arc;
+
+use serde_json::{json, Map, Value};
+use topics_server_core::js::stringify;
+use topics_server_core::rusqlite::{params, Connection};
+
+use crate::schedule::agent::normalize_agent_action;
+use crate::schedule::api::{JobSchedule, ScheduleError};
+use crate::schedule::command::normalize_command_action;
+use crate::schedule::cron::{first_occurrence, next_occurrence, validate_schedule, zone_used_by, ValidateOptions};
+use crate::schedule::engine::{list_would_run, Engine};
+use crate::schedule::ports::{Board, ScheduleHost};
+use crate::schedule::store::{self, all, exists, job_row, one, parse_job, run_row, Fail, Job, JobRow, RunRow};
+use crate::schedule::time::{iso, js_head, js_trim, parse_date};
+
+/// A refusal with its HTTP status, or (500) something that threw.
+#[derive(Debug, Clone, PartialEq)]
+pub struct JobsError {
+    pub message: String,
+    pub status: u16,
+}
+
+impl JobsError {
+    pub fn new(message: impl Into<String>, status: u16) -> Self {
+        Self { message: message.into(), status }
+    }
+}
+
+impl From<Fail> for JobsError {
+    fn from(message: Fail) -> Self {
+        JobsError::new(message, 500)
+    }
+}
+
+impl From<ScheduleError> for JobsError {
+    fn from(error: ScheduleError) -> Self {
+        JobsError::new(error.0, 400)
+    }
+}
+
+fn bad(message: impl Into<String>) -> JobsError {
+    JobsError::new(message, 400)
+}
+
+fn refused(status: u16, message: impl Into<String>) -> JobsError {
+    JobsError::new(message, status)
+}
+
+type Outcome<T> = Result<T, JobsError>;
+
+/// What the service needs from the engine.
+pub trait JobsEngine: Send + Sync {
+    fn run_now(&self, db: &Connection, job_id: &str) -> Result<Option<RunRow>, Fail>;
+    fn cancel_open_runs(&self, db: &Connection, job_id: &str, reason: &str) -> Result<usize, Fail>;
+}
+
+impl JobsEngine for Engine {
+    fn run_now(&self, db: &Connection, job_id: &str) -> Result<Option<RunRow>, Fail> {
+        Engine::run_now(self, db, job_id)
+    }
+    fn cancel_open_runs(&self, db: &Connection, job_id: &str, reason: &str) -> Result<usize, Fail> {
+        Engine::cancel_open_runs(self, db, job_id, reason)
+    }
+}
+
+/// What other parts of the server hang on a change.
+pub trait JobsHooks: Send + Sync {
+    /// A job was made, changed, postponed, deleted or run by hand (BGVIS-11).
+    fn changed(&self) {}
+    /// A job an agent created was put in pause: the person is told.
+    fn paused_by_agent(&self, _id: &str, _name: &str) {}
+    /// A job was turned off or deleted (R20).
+    fn turned_off(&self, _db: &Connection, _job: &Job) {}
+    /// The directory of a project, `None` when it does not exist.
+    fn project_path(&self, db: &Connection, project_id: &str) -> Option<String> {
+        one(db, "SELECT path FROM projects WHERE id = ?", [project_id], |r| r.get(0)).ok().flatten()
+    }
+    /// `ask`: a job an agent creates is born paused. `auto`: only one with a delivery is (R26).
+    fn agent_job_mode(&self) -> String {
+        "ask".into()
+    }
+    /// The registry agents a job may name; `None` accepts any.
+    fn known_agents(&self) -> Option<Vec<String>> {
+        None
+    }
+}
+
+pub struct NoHooks;
+impl JobsHooks for NoHooks {}
+
+const NAME_MAX: usize = 120;
+const DEFAULT_HISTORY_LIMIT: f64 = 50.0;
+const MAX_HISTORY_LIMIT: f64 = 500.0;
+pub const HANDOVER_ACTORS: [&str; 2] = ["user", "cutover"];
+pub const AGENT_CREATOR_PREFIX: &str = "agent:";
+/// Off by the person's own hand, or brought over paused: nobody is waiting on those.
+const OWN_CREATORS: [&str; 2] = ["user", "importer"];
+
+fn valid_job_id(id: &str) -> bool {
+    let ok = |c: char| c.is_ascii_alphanumeric();
+    id.len() <= 80 && id.chars().next().is_some_and(ok) && id.chars().all(|c| ok(c) || "._:-".contains(c))
+}
+
+/// `String(value)`.
+fn text_of(value: &Value) -> String {
+    match value {
+        Value::String(s) => s.clone(),
+        Value::Null => "null".into(),
+        Value::Number(n) => topics_server_core::js::number(n.as_f64().unwrap_or(f64::NAN)),
+        Value::Bool(b) => b.to_string(),
+        Value::Array(items) => items.iter().map(|v| if v.is_null() { String::new() } else { text_of(v) }).collect::<Vec<_>>().join(","),
+        Value::Object(_) => "[object Object]".into(),
+    }
+}
+
+fn is_nullish(value: Option<&Value>) -> bool {
+    value.is_none_or(Value::is_null)
+}
+
+fn policy_of(value: Option<&Value>) -> Outcome<Value> {
+    if is_nullish(value) {
+        return Ok(json!({}));
+    }
+    let Some(input) = value.and_then(Value::as_object) else { return Err(bad("policy must be an object.")) };
+    let mut policy = Map::new();
+    if let Some(window) = input.get("windowMs") {
+        if !window.as_f64().is_some_and(|w| w.is_finite() && w >= 0.0) {
+            return Err(bad("policy.windowMs must be a number of milliseconds."));
+        }
+        policy.insert("windowMs".into(), window.clone());
+    }
+    if let Some(repeatable) = input.get("repeatable") {
+        if !repeatable.is_boolean() {
+            return Err(bad("policy.repeatable must be true or false."));
+        }
+        policy.insert("repeatable".into(), repeatable.clone());
+    }
+    Ok(Value::Object(policy))
+}
+
+fn parse_name(value: Option<&Value>) -> Outcome<String> {
+    let name = value.and_then(Value::as_str).map(js_trim).unwrap_or("");
+    if name.is_empty() {
+        return Err(bad("A job needs a name."));
+    }
+    Ok(js_head(name, NAME_MAX).to_string())
+}
+
+fn project_of(value: Option<&Value>) -> Outcome<Option<String>> {
+    match value {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) if s.is_empty() => Ok(None),
+        Some(Value::String(s)) => Ok(Some(s.clone())),
+        Some(_) => Err(bad("projectId must be text.")),
+    }
+}
+
+fn shadow_of(value: Option<&Value>, fallback: bool) -> Outcome<bool> {
+    match value {
+        None => Ok(fallback),
+        Some(value) => value.as_bool().ok_or_else(|| bad("shadow must be true or false.")),
+    }
+}
+
+fn deliver_of(value: Option<&Value>) -> Outcome<Option<String>> {
+    match value {
+        None | Some(Value::Null) => Ok(None),
+        Some(value @ Value::Object(_)) => Ok(Some(stringify(value))),
+        Some(_) => Err(bad("deliver must be an object.")),
+    }
+}
+
+fn schedule_text(schedule: &JobSchedule) -> String {
+    stringify(&serde_json::to_value(schedule).unwrap_or(Value::Null))
+}
+
+fn delivery_of(db: &Connection, run_id: &str) -> Result<Value, Fail> {
+    let row = one(db, "SELECT state, detail FROM deliveries WHERE key = ?", [run_id], |r| {
+        Ok(json!({ "state": r.get::<_, String>(0)?, "detail": r.get::<_, Option<String>>(1)? }))
+    })?;
+    Ok(row.unwrap_or(Value::Null))
+}
+
+pub fn run_view(db: &Connection, row: &RunRow) -> Result<Value, Fail> {
+    let scheduled_for = parse_date(&row.scheduled_for, "UTC").ok_or("Invalid time value")?;
+    Ok(json!({
+        "id": row.id, "jobId": row.job_id, "occurrenceKey": row.occurrence_key, "scheduledFor": iso(scheduled_for)?, "status": row.status,
+        "cause": row.cause, "reason": row.reason, "missedCount": row.missed_count, "processRef": row.process_ref,
+        "startedAt": row.started_at, "finishedAt": row.finished_at, "exitCode": row.exit_code, "stdout": row.stdout_tail, "stderr": row.stderr_tail,
+        "delivery": delivery_of(db, &row.id)?,
+    }))
+}
+
+pub fn job_view(db: &Connection, row: &JobRow, now: i64) -> Result<Value, Fail> {
+    let job = parse_job(row)?;
+    let last = one(db, "SELECT * FROM scheduled_job_runs WHERE job_id = ? AND status != 'missed' ORDER BY created_at DESC, rowid DESC LIMIT 1", [&row.id], RunRow::read)?;
+    // Born off under a creator that is not the person: it waits for them.
+    let spent = match &job.schedule {
+        JobSchedule::At { at } => parse_date(at, "UTC").is_some_and(|at| at <= now),
+        _ => false,
+    };
+    let born_off = !job.enabled && last.is_none() && row.next_run_at.is_none() && !OWN_CREATORS.contains(&row.created_by.as_str()) && !spent;
+    let deliver: Value = match row.deliver_json.as_deref().filter(|d| !d.is_empty()) {
+        Some(text) => serde_json::from_str(text).map_err(|e| format!("JSON Parse error: {e}"))?,
+        None => Value::Null,
+    };
+    let last = last.map(|run| run_view(db, &run)).transpose()?;
+    Ok(json!({
+        "id": job.id, "name": job.name, "projectId": job.project_id, "schedule": job.schedule_value, "action": job.action,
+        "deliver": deliver, "policy": job.policy, "enabled": job.enabled, "shadow": job.shadow,
+        "nextRunAt": row.next_run_at, "createdBy": row.created_by, "createdAt": row.created_at, "updatedAt": row.updated_at,
+        "waitsForSwitchOn": !job.shadow && (row.awaiting_owner == 1 || born_off),
+        "lastRun": last,
+    }))
+}
+
+fn live(db: &Connection, id: &str) -> Outcome<JobRow> {
+    job_row(db, id)?.filter(|row| row.deleted_at.as_deref().is_none_or(str::is_empty)).ok_or_else(|| refused(404, "Job not found."))
+}
+
+/// The history: real runs, then what a shadow job would have run.
+pub fn runs(db: &Connection, id: &str, limit: Option<f64>) -> Outcome<Value> {
+    let asked = limit.unwrap_or(DEFAULT_HISTORY_LIMIT).floor();
+    let asked = if asked == 0.0 || asked.is_nan() { DEFAULT_HISTORY_LIMIT } else { asked };
+    let bounded = asked.clamp(1.0, MAX_HISTORY_LIMIT) as i64;
+    if job_row(db, id)?.is_none() {
+        return Err(refused(404, "Job not found."));
+    }
+    let rows = all(db, "SELECT * FROM scheduled_job_runs WHERE job_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?", params![id, bounded], RunRow::read)?;
+    let mut out = rows.iter().map(|row| run_view(db, row)).collect::<Result<Vec<_>, _>>()?;
+    out.extend(list_would_run(db, id, bounded)?);
+    out.truncate(bounded as usize);
+    Ok(Value::Array(out))
+}
+
+pub fn get(db: &Connection, id: &str, now: i64) -> Outcome<Value> {
+    Ok(job_view(db, &live(db, id)?, now)?)
+}
+
+pub struct JobsService {
+    pub host: Arc<dyn ScheduleHost>,
+    pub hooks: Arc<dyn JobsHooks>,
+    pub engine: Arc<dyn JobsEngine>,
+}
+
+impl JobsService {
+    fn parse_schedule(&self, value: Option<&Value>, only_future: bool) -> Outcome<JobSchedule> {
+        let local = || self.host.device_zone();
+        let options = ValidateOptions { now: self.host.now_ms(), reject_past: only_future, require_zone: false, local: &local };
+        Ok(validate_schedule(value.unwrap_or(&Value::Null), &options)?)
+    }
+
+    fn parse_action(&self, value: Option<&Value>) -> Outcome<Value> {
+        let value = value.unwrap_or(&Value::Null);
+        match value["kind"].as_str() {
+            Some("agent") => Ok(normalize_agent_action(value, self.hooks.known_agents().as_deref())?),
+            Some("command") => Ok(normalize_command_action(value)?),
+            _ => Err(bad("Only the command and agent actions can be created here for now.")),
+        }
+    }
+
+    fn check_where(&self, db: &Connection, project_id: Option<&str>, action: &Value) -> Outcome<()> {
+        if project_id.is_some_and(|p| self.hooks.project_path(db, p).is_none_or(|path| path.is_empty())) {
+            return Err(bad("Unknown project."));
+        }
+        if action["kind"] == "command" && action["cwd"].as_str().is_none_or(str::is_empty) && project_id.is_none() {
+            return Err(bad("A command needs a directory (cwd) or a project."));
+        }
+        Ok(())
+    }
+
+    pub fn list(&self, db: &Connection, project_id: Option<&str>) -> Outcome<Value> {
+        let rows = match project_id.filter(|p| !p.is_empty()) {
+            Some(project) => all(db, "SELECT * FROM scheduled_jobs WHERE deleted_at IS NULL AND project_id = ? ORDER BY created_at, id", [project], JobRow::read)?,
+            None => all(db, "SELECT * FROM scheduled_jobs WHERE deleted_at IS NULL ORDER BY created_at, id", [], JobRow::read)?,
+        };
+        let now = self.host.now_ms();
+        Ok(Value::Array(rows.iter().map(|row| job_view(db, row, now)).collect::<Result<Vec<_>, _>>()?))
+    }
+
+    pub fn get(&self, db: &Connection, id: &str) -> Outcome<Value> {
+        get(db, id, self.host.now_ms())
+    }
+
+    fn view_of(&self, db: &Connection, id: &str) -> Outcome<Value> {
+        let row = job_row(db, id)?.ok_or_else(|| refused(404, "Job not found."))?;
+        Ok(job_view(db, &row, self.host.now_ms())?)
+    }
+
+    /// With an id and an initial state given, so an importer brings jobs over as they were (R31).
+    pub fn create(&self, db: &Connection, input: &Map<String, Value>) -> Outcome<Value> {
+        let name = parse_name(input.get("name"))?;
+        let asked = match input.get("enabled") {
+            None => true,
+            Some(value) => value.as_bool().ok_or_else(|| bad("enabled must be true or false."))?,
+        };
+        let mut enabled = asked;
+        let created_by = match input.get("createdBy").and_then(Value::as_str).map(js_trim).filter(|c| !c.is_empty()) {
+            Some(by) => js_head(by, 80).to_string(),
+            None => "user".into(),
+        };
+        // R26: what an agent makes is born in pause (with `ask`, or with a delivery).
+        let paused_by_agent = created_by.starts_with(AGENT_CREATOR_PREFIX) && enabled && (!is_nullish(input.get("deliver")) || self.hooks.agent_job_mode() == "ask");
+        if paused_by_agent {
+            enabled = false;
+        }
+        // The state the caller ASKED for decides about the past.
+        let schedule = self.parse_schedule(input.get("schedule"), asked)?;
+        let action = self.parse_action(input.get("action"))?;
+        let project_id = project_of(input.get("projectId"))?;
+        self.check_where(db, project_id.as_deref(), &action)?;
+        let id = match input.get("id") {
+            None => self.host.new_id(),
+            Some(Value::String(id)) if valid_job_id(id) => {
+                if let Some(existing) = job_row(db, id)? {
+                    // A deleted trial job does not keep its id.
+                    if existing.deleted_at.as_deref().is_some_and(|d| !d.is_empty()) && existing.shadow == 1 {
+                        store::run(db, "DELETE FROM scheduled_jobs WHERE id = ?", [id])?;
+                    } else {
+                        return Err(refused(409, "A job with this id already exists."));
+                    }
+                }
+                id.clone()
+            }
+            Some(_) => return Err(bad("The id is not valid.")),
+        };
+        let at = self.host.now_ms();
+        let local = || self.host.device_zone();
+        let next = if enabled { first_occurrence(&schedule, at, &local)? } else { None };
+        let deliver = deliver_of(input.get("deliver"))?;
+        let shadow = shadow_of(input.get("shadow"), false)?;
+        let policy = policy_of(input.get("policy"))?;
+        let deliver_since = deliver.as_ref().map(|_| iso(at)).transpose()?;
+        let zone = next.and_then(|_| zone_used_by(&schedule, &local));
+        store::run(
+            db,
+            "INSERT INTO scheduled_jobs (id, name, project_id, schedule_json, action_json, deliver_json, deliver_since, policy_json, enabled, awaiting_owner, next_run_at, next_run_zone, created_by, created_at, updated_at, shadow)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            params![
+                id, name, project_id, schedule_text(&schedule), stringify(&action), deliver, deliver_since, stringify(&policy),
+                i64::from(enabled), i64::from(paused_by_agent), next.map(iso).transpose()?, zone, created_by, iso(at)?, iso(at)?, i64::from(shadow)
+            ],
+        )?;
+        if paused_by_agent {
+            self.hooks.paused_by_agent(&id, &name);
+        }
+        let view = self.view_of(db, &id)?;
+        self.hooks.changed();
+        Ok(view)
+    }
+
+    /// Never turns a recurring job into a one-time one, nor changes the kind of its action.
+    pub fn update(&self, db: &Connection, id: &str, input: &Map<String, Value>) -> Outcome<Value> {
+        let row = live(db, id)?;
+        let current = parse_job(&row)?;
+        let name = match input.get("name") {
+            None => current.name.clone(),
+            some => parse_name(some)?,
+        };
+        let schedule = match input.get("schedule") {
+            None => current.schedule.clone(),
+            some => self.parse_schedule(some, false)?,
+        };
+        if matches!(schedule, JobSchedule::At { .. }) != current.is_at() {
+            return Err(bad("A job cannot change between recurring and one-time."));
+        }
+        let action = match input.get("action") {
+            None => current.action.clone(),
+            some => self.parse_action(some)?,
+        };
+        if action["kind"] != current.action["kind"] {
+            return Err(bad("A job cannot change the kind of its action."));
+        }
+        let agent_of = |a: &Value| a["agentId"].as_str().unwrap_or("").to_string();
+        if action["kind"] == "agent" && action["chatMode"] == "keep" && agent_of(&action) != agent_of(&current.action) {
+            return Err(bad("A job that keeps its chat cannot change agent: create a new job, or switch it to a fresh chat first."));
+        }
+        let project_id = match input.get("projectId") {
+            None => current.project_id.clone(),
+            some => project_of(some)?,
+        };
+        self.check_where(db, project_id.as_deref(), &action)?;
+        let enabled = match input.get("enabled") {
+            None => current.enabled,
+            Some(value) => value.as_bool().ok_or_else(|| bad("enabled must be true or false."))?,
+        };
+        let policy = match input.get("policy") {
+            None => current.policy.clone(),
+            some => policy_of(some)?,
+        };
+        let at = self.host.now_ms();
+        let local = || self.host.device_zone();
+        let stored_before = stringify(&current.schedule_value);
+        let stored_schedule = if input.contains_key("schedule") { schedule_text(&schedule) } else { stored_before.clone() };
+        let schedule_changed = stored_schedule != stored_before;
+        let re_enabled = enabled && !current.enabled;
+        // A one-time job turned on (or moved) while its instant is gone would never run.
+        if enabled && matches!(schedule, JobSchedule::At { .. }) && (schedule_changed || re_enabled) {
+            self.parse_schedule(Some(&serde_json::to_value(&schedule).unwrap_or(Value::Null)), true)?;
+        }
+        let mut next = row.next_run_at.clone();
+        let mut next_zone = row.next_run_zone.clone();
+        if enabled && (schedule_changed || re_enabled || next.as_deref().is_none_or(str::is_empty)) {
+            next = first_occurrence(&schedule, at, &local)?.map(iso).transpose()?;
+            next_zone = next.as_ref().and_then(|_| zone_used_by(&schedule, &local));
+        }
+        let deliver = match input.get("deliver") {
+            None => row.deliver_json.clone(),
+            some => deliver_of(some)?,
+        };
+        // Only runs that finish after the delivery was added or changed are sent.
+        let deliver_since = match &deliver {
+            Some(d) if !d.is_empty() && deliver == row.deliver_json => row.deliver_since.clone(),
+            Some(d) if !d.is_empty() => Some(iso(at)?),
+            _ => None,
+        };
+        let awaiting_owner = if enabled { 0 } else { row.awaiting_owner };
+        let shadow = shadow_of(input.get("shadow"), current.shadow)?;
+        // Leaving shadow is a declared handover: a named actor and a reason.
+        let handover = current.shadow && !shadow;
+        let (mut actor, mut reason) = (String::new(), String::new());
+        if handover {
+            actor = input.get("handoverBy").map_or("user".into(), text_of);
+            if !HANDOVER_ACTORS.contains(&actor.as_str()) {
+                return Err(refused(403, format!("Only {} can take a job out of shadow mode.", HANDOVER_ACTORS.join(" or "))));
+            }
+            reason = input.get("handoverReason").and_then(Value::as_str).map(|r| js_head(js_trim(r), 500).to_string()).unwrap_or_default();
+            if reason.is_empty() {
+                return Err(refused(409, "Taking a job out of shadow mode needs a handoverReason."));
+            }
+        }
+        store::run(
+            db,
+            "UPDATE scheduled_jobs SET name=?, project_id=?, schedule_json=?, action_json=?, deliver_json=?, deliver_since=?, policy_json=?, enabled=?, awaiting_owner=?, next_run_at=?, next_run_zone=?, updated_at=?, shadow=? WHERE id=?",
+            params![
+                name, project_id, stored_schedule, stringify(&action), deliver, deliver_since, stringify(&policy),
+                i64::from(enabled), awaiting_owner, next, next_zone, iso(at)?, i64::from(shadow), id
+            ],
+        )?;
+        if handover {
+            store::run(db, "INSERT INTO scheduled_job_handovers (job_id, at, actor, reason) VALUES (?, ?, ?, ?)", params![id, iso(at)?, actor, reason])?;
+        }
+        if current.enabled && !enabled {
+            self.hooks.turned_off(db, &current);
+        }
+        let view = self.view_of(db, id)?;
+        self.hooks.changed();
+        Ok(view)
+    }
+
+    /// Deleting stops the run in flight and keeps the history.
+    pub fn remove(&self, db: &Connection, id: &str) -> Outcome<()> {
+        let current = parse_job(&live(db, id)?)?;
+        let at = iso(self.host.now_ms())?;
+        store::run(db, "UPDATE scheduled_jobs SET enabled = 0, deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL", params![at, at, id])?;
+        self.engine.cancel_open_runs(db, id, "The job was deleted.")?;
+        self.hooks.turned_off(db, &current);
+        self.hooks.changed();
+        Ok(())
+    }
+
+    pub fn run_now(&self, db: &Connection, id: &str) -> Outcome<Value> {
+        if live(db, id)?.awaiting_owner != 0 {
+            return Err(refused(409, "This job was created by an agent and waits for the owner to turn it on."));
+        }
+        if live(db, id)?.shadow != 0 {
+            return Err(refused(409, "This job is in shadow mode: it only records what it would run."));
+        }
+        let run = self.engine.run_now(db, id)?.ok_or_else(|| refused(409, "The run could not be created."))?;
+        let row = run_row(db, &run.id)?.ok_or_else(|| refused(409, "The run could not be created."))?;
+        let view = run_view(db, &row)?;
+        self.hooks.changed();
+        Ok(view)
+    }
+
+    /// Moves the NEXT occurrence only, never past the one after it.
+    pub fn postpone(&self, db: &Connection, id: &str, input: &Map<String, Value>) -> Outcome<Value> {
+        let row = live(db, id)?;
+        let job = parse_job(&row)?;
+        let next_run = job.next_run_at.filter(|_| job.enabled);
+        let Some(next_run) = next_run else { return Err(refused(409, "Only a job that is waiting for its next occurrence can be postponed.")) };
+        let at = self.host.now_ms();
+        let minutes = input.get("minutes").and_then(Value::as_f64).filter(|m| m.is_finite() && *m > 0.0);
+        let until = match (minutes, input.get("until").and_then(Value::as_str).and_then(|u| parse_date(u, &self.host.device_zone()))) {
+            (Some(minutes), _) => (next_run as f64 + minutes * 60_000.0) as i64,
+            (None, Some(until)) => until,
+            (None, None) => return Err(bad("Say `minutes` or `until`.")),
+        };
+        if until <= at {
+            return Err(bad("The new time is in the past."));
+        }
+        if until <= next_run {
+            return Err(bad("A postponed occurrence moves later, not earlier."));
+        }
+        let local = || self.host.device_zone();
+        if !job.is_at() && next_occurrence(&job.schedule, next_run, &local)?.is_some_and(|following| until > following) {
+            return Err(bad("An occurrence cannot be postponed past the one after it."));
+        }
+        let (schedule, text) = match &job.schedule {
+            JobSchedule::At { .. } => {
+                let moved = JobSchedule::At { at: iso(until)? };
+                let text = schedule_text(&moved);
+                (moved, text)
+            }
+            other => (other.clone(), stringify(&job.schedule_value)),
+        };
+        store::run(
+            db,
+            "UPDATE scheduled_jobs SET next_run_at = ?, next_run_zone = ?, schedule_json = ?, updated_at = ? WHERE id = ?",
+            params![iso(until)?, zone_used_by(&schedule, &local), text, iso(at)?, id],
+        )?;
+        let view = self.view_of(db, id)?;
+        self.hooks.changed();
+        Ok(view)
+    }
+}
+
+/// A job with this id lives in Topics: not deleted and not on trial (R33).
+pub fn owned_by_topics(db: &Connection, id: &str) -> Result<bool, Fail> {
+    exists(db, "SELECT 1 FROM scheduled_jobs WHERE id = ? AND deleted_at IS NULL AND shadow = 0", [id])
+}
+
+pub fn owned_by_topics_message(id: &str) -> String {
+    format!("Job {id} runs in Topics: manage it at /api/scheduled-jobs/{}.", encode_uri_component(id))
+}
+
+fn encode_uri_component(text: &str) -> String {
+    text.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&b) { char::from(b).to_string() } else { format!("%{b:02X}") }).collect()
+}
+
+/// A board id is the hash of its project path; a registered project row id counts too.
+fn board_exists(db: &Connection, board: &dyn Board, board_id: &str) -> Result<bool, Fail> {
+    if exists(db, "SELECT 1 FROM projects WHERE id = ?", [board_id])? {
+        return Ok(true);
+    }
+    let paths: Vec<String> = all(db, "SELECT path FROM projects WHERE path IS NOT NULL", [], |r| r.get(0))?;
+    Ok(paths.iter().any(|path| board.project_id_for_path(path) == board_id))
+}
+
+/// Turns an `agent` job into a recurring agent card job (SCHED-12). A 400 is Bun's `ConvertError`.
+pub fn convert_agent_job_to_card(db: &Connection, board: &dyn Board, job_id: &str, confirmed: Option<&str>, now: i64) -> Outcome<Value> {
+    let project_id = confirmed.map(js_trim).filter(|p| !p.is_empty()).ok_or_else(|| bad("Name the destination board to convert this job."))?;
+    if !board_exists(db, board, project_id)? {
+        return Err(bad("The destination board does not exist."));
+    }
+    let row: Option<(String, String)> = one(db, "SELECT name, action_json FROM scheduled_jobs WHERE id = ? AND deleted_at IS NULL", [job_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    let (name, action_json) = row.ok_or_else(|| bad("Job not found."))?;
+    let current: Value = serde_json::from_str(&action_json).map_err(|e| format!("JSON Parse error: {e}"))?;
+    if current["kind"] != "agent" {
+        return Err(bad("Only an agent job becomes a card job."));
+    }
+    if exists(db, "SELECT 1 FROM scheduled_job_runs WHERE job_id = ? AND status IN ('pending', 'starting', 'running') LIMIT 1", [job_id])? {
+        return Err(bad("A run of this job is in flight: convert it when it ends."));
+    }
+    let mut action = json!({ "kind": "card", "text": name, "status": "todo", "labels": [] });
+    if let Some(prompt) = current.get("prompt") {
+        action["prompt"] = prompt.clone();
+    }
+    for key in ["model", "agentId"] {
+        if current[key].as_str().is_some_and(|v| !v.is_empty()) {
+            action[key] = current[key].clone();
+        }
+    }
+    store::run(db, "UPDATE scheduled_jobs SET action_json = ?, project_id = ?, updated_at = ? WHERE id = ?", params![stringify(&action), project_id, iso(now)?, job_id])?;
+    Ok(action)
+}
