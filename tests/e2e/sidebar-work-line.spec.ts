@@ -180,8 +180,9 @@ test.describe("the column with twenty pieces of work", () => {
       await rows.first().scrollIntoViewIfNeeded();
       const seen = await rows.evaluateAll((els) => els.map((el) => {
         const box = (e: Element) => e.getBoundingClientRect();
-        const row = box(el); const name = box(el.querySelector(".truncate")!); const time = box(el.querySelector('[data-testid="row-work-time"]')!); const line = el.querySelector('[data-testid="work-line"]');
-        return { height: Math.round(row.height), nameOverTime: name.right > time.left + 0.5, lineOut: !!line && (box(line).bottom > row.bottom || box(line).top < name.bottom - 4) };
+        const row = box(el); const name = box(el.querySelector(".truncate")!); const time = box(el.querySelector('[data-testid="row-work-time"]')!); const mark = el.querySelector('[data-part="mark"]');
+        // The name's letters end 7px under its middle, tails included: the marks start below them.
+        return { height: Math.round(row.height), nameOverTime: name.right > time.left + 0.5, lineOut: !!mark && (box(mark).bottom > row.bottom || box(mark).top < name.y + name.height / 2 + 7) };
       }));
       expect(seen).toEqual(seen.map(() => ({ height: 44, nameOverTime: false, lineOut: false })));
       await sidebar.screenshot({ path: `${SHOTS}/column-cards-under-chat-375-touch.png` });
@@ -217,7 +218,7 @@ test.describe("the column with twenty pieces of work", () => {
       await page.emulateMedia({ colorScheme });
       // Staged at each try: the real server knows of no such end and takes a staged one back.
       await expect(async () => {
-        await stageAttention(ws, attentionUpdated(`topic:${topics[3]}`, { state: "done" }));
+        await stageAttention(ws, attentionUpdated(`topic:${topics[3]}`, { state: "finished" }));
         await expect(row).toHaveAttribute("data-attention-fill", "done", { timeout: 1_000 });
         const [late, name] = await row.evaluate((el) => [getComputedStyle(el.querySelector('[data-part="late"]')!).backgroundColor, getComputedStyle(el.querySelector("[data-row-name]")!).color]);
         expect(late, `${colorScheme}: the late stretch`).toBe(name);

@@ -121,7 +121,7 @@ export function TopicCardRows({ cards, depth, topicId }: { cards: readonly Board
                 {/* The line lies under the name without moving it: this row has one line of words, at work or not. */}
                 <span className="relative flex h-full min-w-0 flex-1 items-center">
                   <span className="truncate">{c.text}</span>
-                  {work && <WorkMeter size="column" work={work} className="absolute inset-x-0 bottom-1.75 md:bottom-0.5 coarse:bottom-1.75" />}
+                  {work && <WorkMeter size="column" work={work} className="absolute inset-x-0 bottom-1 md:bottom-0.5 coarse:bottom-1" />}
                 </span>
                 {work && <WorkedMinutes work={work} />}
               </span>
