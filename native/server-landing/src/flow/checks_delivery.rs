@@ -169,6 +169,11 @@ impl Flow {
         }
     }
 
+    /// The leg answered: the next wait starts its own clock (`checksWaitSince.delete`).
+    pub fn clear_checks_wait(&self, task_id: &str) {
+        lock(&self.delivery).wait_since.remove(task_id);
+    }
+
     /// A delivery whose client gave up still lands its verdict: the remembered
     /// PATCH is sent again once nothing is running.
     pub fn settle_delivery(self: &Arc<Self>, task_id: &str) {
