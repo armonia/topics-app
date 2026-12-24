@@ -1513,8 +1513,8 @@ export interface Project {
   mergeMode?: 'accorpa' | 'separa';
   /** How the delivered branch is published; absent = `github`. */
   publishMode?: PublishMode;
-  /** The channel bridge chat shown in the project view; null = none. */
-  channelChat?: string | null;
+  /** The channel bridge chats under this project, in the order they were linked; empty = none. */
+  channelChats?: string[];
   /** The project's default permission policy; null/absent = follows the app-wide default. */
   permissionPolicy?: PermissionPolicy | null;
   /** Plain-words rules the permission reviewer reads ("ask me before every deploy"). */
