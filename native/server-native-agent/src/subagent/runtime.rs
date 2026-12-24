@@ -207,12 +207,13 @@ impl Runtime {
 
     /// Run `then` after `ms`, unless the runtime is gone by then.
     fn after(&self, ms: u64, then: impl FnOnce(Runtime) + Send + 'static) -> AbortHandle {
-        let sleep = self.inner.clock.sleep(ms);
+        let clock = self.inner.clock.clone();
         let weak: Weak<Inner> = Arc::downgrade(&self.inner);
         self.inner
             .handle
             .spawn(async move {
-                sleep.await;
+                // Made here: the caller may be a thread outside the runtime.
+                clock.sleep(ms).await;
                 if let Some(inner) = weak.upgrade() {
                     then(Runtime { inner });
                 }
