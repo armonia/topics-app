@@ -50,7 +50,6 @@ export function TopicsBackRow({ onBack }: { onBack: () => void }) {
       onClick={onBack}
       data-testid="user-menu-topics-back"
       className={menuRowClass(true)}
-      title={tr('sidebar.userMenuBack')}
       aria-label={tr('sidebar.userMenuBack')}
     >
       <ChevronLeft size={18} className="flex-shrink-0" aria-hidden="true" />

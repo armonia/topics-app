@@ -49,7 +49,7 @@ export class TabSyncPage {
 
   /** Open a pane type via the add-pane (+) menu */
   async openPaneByType(typeName: string | RegExp): Promise<void> {
-    const addPaneBtn = this.page.getByTitle("Add pane");
+    const addPaneBtn = this.page.getByTitle("Aggiungi un pannello");
     await expect(addPaneBtn.first()).toBeVisible({ timeout: 5000 });
     await addPaneBtn.first().click();
 

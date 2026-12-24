@@ -1925,7 +1925,6 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
             <p
               data-testid="card-progress-line"
               className="truncate text-compact leading-snug text-app-text-heading"
-              title={progressLine}
             >{progressLine}</p>
           )}
           {/* La nota della macchina non sta mai da sola nel corpo: è ripiegata. */}
@@ -2024,7 +2023,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
               : tr('board.card.modelTitle', { model: modelLine })}
             data-testid="card-measure"
             className="flex w-full min-w-0 max-w-full flex-wrap items-center justify-between gap-x-2 gap-y-0.5 rounded-lg bg-black/[0.12] px-2.5 py-1.5 text-compact leading-4 md:text-mini text-app-text-secondary dark:bg-white/[0.16] tabular-nums"
-          ><span className="min-w-32 flex-1 break-words" title={measureLine}>{measureLine}</span>{/* THE DOLLARS, when the card has a priced spend: the token figure is the
+          ><span className="min-w-32 flex-1 break-words">{measureLine}</span>{/* THE DOLLARS, when the card has a priced spend: the token figure is the
               cost-weighted volume, this is what it came to. Right side: never wrapped, never cut. The
               last update closes the band too: «ora» on a line of its own under it was a second row. */}<span className="flex shrink-0 items-center gap-2 whitespace-nowrap"><span className="inline-flex items-center gap-1">{!metered && (task.agentMs > 0 || !!task.workSince || costo > 0) && <><Timer size={STATUS_GLYPH_PX} className="shrink-0" aria-hidden /><WorkedTime card={task} />{costo > 0 && ' · '}</>}{costo > 0 && fmtTok(costo)}{cardUsage && <span data-testid="card-spend"> · {cardUsage}</span>}</span>{task.status !== 'in_progress' && updatedAgo('')}</span></span>
         ) : null}
@@ -2100,7 +2099,6 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
             <p
               data-testid="card-dispatch-error"
               className={`${compact ? 'line-clamp-1' : 'line-clamp-3'} break-words text-compact md:text-mini leading-snug text-app-text-muted`}
-              title={task.dispatchError}
             >{task.dispatchError}</p>
           )}
           {!compact && (

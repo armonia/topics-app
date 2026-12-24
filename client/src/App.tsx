@@ -82,6 +82,7 @@ import { registerOpenQuestionSender } from './lib/openQuestionAnswer';
 import { loadAllOpenQuestions, setChatOpenQuestions } from './state/openQuestionsAll';
 import { subscribeReconnect } from './lib/wsFrameBus';
 import { useServerHydrated } from './state/pane/middleware/serverHydrated';
+import { useT } from './hooks/useT';
 
 const PanelGrid = lazyWarm(loadPanelGrid, (m) => m.PanelGrid);
 
@@ -130,6 +131,7 @@ const VOICE_LOOP_MODE = 'off' as const;
 const BAND_OWNER_PANES: ReadonlySet<string> = new Set([utilityPanelId('board'), utilityPanelId('profile'), utilityPanelId('dashboard')]);
 
 function App() {
+  const tr = useT();
   const DevOverlay = useAppBootstrap();
 
   // Check if we're in detached/pop-out mode (a real OS window hosting one or
@@ -982,7 +984,7 @@ function App() {
               Not `bg-surface`: under 768px it COLLAPSES onto the chrome
               (index.css), and the only way to reopen the column when no pane
               is open vanished into the background precisely on the phone. */}
-          <SidebarToggleButton onClick={toggleSidebar} title={`Expand sidebar (${shortcut('B')})`} size={!isMobile && !placement.strip ? 'tab' : 'action'} surface={STRIP_TOGGLE_SURFACE} />
+          <SidebarToggleButton onClick={toggleSidebar} title={tr('names.openColumn', { keys: shortcut('B') })} size={!isMobile && !placement.strip ? 'tab' : 'action'} surface={STRIP_TOGGLE_SURFACE} />
         </div>
       )}
 

@@ -773,7 +773,7 @@ export function CommandPalette({
             /* HISTORY: one full-width list, closed tabs and pages merged by
                time. The same row as the normal palette, so the two surfaces
                cannot tell the same story in two different ways. */
-            <div ref={listRef} className="flex-1 min-w-0 overflow-y-auto py-1" role="listbox" aria-label="Cronologia" data-testid="palette-history">
+            <div ref={listRef} className="flex-1 min-w-0 overflow-y-auto py-1" role="listbox" aria-label={t('palette.history')} data-testid="palette-history">
               <SectionHeader label={t('palette.history')} count={historyItems.length} countTestId="palette-history-count" />
               {historyItems.length > 0 ? (
                 historyItems.map(item => renderRow(item, { highlight: !!query.trim() }))
@@ -806,12 +806,12 @@ export function CommandPalette({
             </div>
           ) : scope === 'projects' ? (
             /* ⌘F — projects scope: one full-width list, find/jump to a project. */
-            <div ref={listRef} className="flex-1 min-w-0 overflow-y-auto py-1" role="listbox" aria-label="Projects">
+            <div ref={listRef} className="flex-1 min-w-0 overflow-y-auto py-1" role="listbox" aria-label={t('names.projects')}>
               <SectionHeader label={'Projects'} count={filteredProjects.length} />
               {filteredProjects.length > 0 ? (
                 filteredProjects.map(item => renderRow(item, { highlight: !!query.trim() }))
               ) : (
-                <EmptyState variant="panel" title="No projects" />
+                <EmptyState variant="panel" title={t('names.noProjects')} />
               )}
             </div>
           ) : !query.trim() ? (
@@ -966,7 +966,7 @@ export function CommandPalette({
       onClick={isMobile ? undefined : onClose}
       role="dialog"
       aria-modal="true"
-      aria-label="Command palette"
+      aria-label={t('names.palette')}
     >
       {!isMobile && <div className={MODAL_VEIL} data-testid="command-palette-veil" />}
       {isMobile && <div className="fixed inset-0 bg-scrim modal-backdrop-enter" onClick={onClose} aria-hidden="true" />}

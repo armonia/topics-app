@@ -234,7 +234,7 @@ test.describe("Nuovo topic · una sola chat vuota nei progetti", () => {
   }
 
   const projectRowPlus = (page: Page) =>
-    page.locator('[data-testid="pane-add-menu-trigger"][title="Add to project"], [data-testid="pane-add-menu-trigger"][title="Aggiungi al progetto"]').first();
+    page.locator('[data-testid="pane-add-menu-trigger"][title="Aggiungi al progetto"]').first();
 
   async function clickProjectRowNewChat(page: Page) {
     // The «+» is revealed by hovering the project's row.

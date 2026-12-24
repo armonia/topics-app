@@ -96,7 +96,7 @@ async function ensureSidebarOpen(page: Page): Promise<void> {
   const open = (s: { moving: boolean; left: number; width: number }) => !s.moving && s.left === 0 && s.width > 0;
   await expect.poll(async () => (await state()).moving, { timeout: 10_000 }).toBe(false);
   if (!open(await state())) {
-    await page.getByRole("button", { name: /Toggle sidebar|Expand sidebar/ }).first().click();
+    await page.getByRole("button", { name: /Apri la colonna|Mostra o nascondi la colonna/ }).first().click();
   }
   await expect.poll(async () => open(await state()), { timeout: 10_000 }).toBe(true);
 }

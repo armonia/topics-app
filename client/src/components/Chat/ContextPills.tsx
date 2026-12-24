@@ -65,7 +65,7 @@ function ContextPill({ file, excluded, onToggle, onRemove }: {
         excluded ? excludedStyle : activeStyles[file.type]
       } ${onToggle ? 'cursor-pointer hover:brightness-95 dark:hover:brightness-110' : ''}`}
       onClick={onToggle}
-      title={`${file.path}${file.tokens ? ` (~${file.tokens} tokens)` : ''}${excluded ? ' (excluded)' : ''}`}
+      title={`${file.path}${file.tokens ? ` (${tr('names.aboutTokens', { n: file.tokens })})` : ''}${excluded ? ` (${tr('names.excluded')})` : ''}`}
     >
       {icon}
       <span className="truncate max-w-25">{file.name}</span>

@@ -102,7 +102,7 @@ function Skills({ skills, tr, locale, isMobile }: { skills: NonNullable<ContextV
           <div className="pb-0.5 text-mini text-app-text-muted">{tr('hubContext.skills.heaviest', { n: skills.items.length })}</div>
           {skills.items.map((s) => (
             <div key={s.name} data-testid="context-skill" className="flex items-center gap-2 py-0.5 text-mini">
-              <span className="w-[40%] min-w-0 flex-none truncate text-app-text" title={s.name}>{s.name}</span>
+              <span className="w-[40%] min-w-0 flex-none truncate text-app-text">{s.name}</span>
               <span className="h-1 min-w-0 flex-1 overflow-hidden rounded-full bg-app-border">
                 <span className="block h-full rounded-full bg-primary/60" style={{ width: `${Math.max(3, Math.round((s.tokens / max) * 100))}%` }} />
               </span>
@@ -142,7 +142,7 @@ function FileRow({ file, tr, locale, isMobile, now, open, onToggle }: FileRowPro
           {(file.loaders.length > 0 || file.note) && (
             <span className="mt-0.5 flex min-w-0 flex-wrap items-center gap-1">
               {file.loaders.map((l) => <span key={l} data-testid="context-file-loader" className={CHIP}>{l}</span>)}
-              {file.note && <span className="min-w-0 truncate text-mini text-app-text-secondary" title={file.note}>{file.note}</span>}
+              {file.note && <span className="min-w-0 truncate text-mini text-app-text-secondary">{file.note}</span>}
             </span>
           )}
         </span>

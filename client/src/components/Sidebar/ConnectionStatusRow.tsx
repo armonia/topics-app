@@ -138,7 +138,7 @@ export function ConnectionStatusRow({ padLeft, padRight, row = 'py-1', card = 'b
             <span key={i} className={`h-1 flex-1 rounded-xs transition-colors duration-base ${i < filled ? PALLINO_ATTESA : 'bg-app-border'}`} />
           ))}
         </div>
-        <span data-testid="ws-connection-detail" title={detail} className="block truncate text-mini leading-snug text-app-text-secondary tabular-nums">
+        <span data-testid="ws-connection-detail" className="block truncate text-mini leading-snug text-app-text-secondary tabular-nums">
           {detail}
         </span>
       </div>

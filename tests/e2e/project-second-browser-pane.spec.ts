@@ -31,7 +31,7 @@ const PROJECT_PATH = join(tmpdir(), `e2e-second-browser-${Date.now()}`);
  *  `which`: 'standalone' = la barra in cima (quella che ospita la tab del
  *  progetto), 'project' = quella dentro la finestra di progetto. */
 async function addBrowser(page: Page, which: "standalone" | "project"): Promise<void> {
-  const plus = page.locator('[title="Add pane"]');
+  const plus = page.locator('[title="Aggiungi un pannello"]');
   await (which === "standalone" ? plus.first() : plus.last()).click();
   await expect(page.locator('[data-testid="pane-add-menu"]').first()).toBeVisible({ timeout: 5_000 });
   await page.getByTestId("pane-add-menu-browser").first().click();

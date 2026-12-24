@@ -296,7 +296,6 @@ export function DispatchSummaryView({ capacity, snapshot, queue, broken = 0, bro
               <button
                 type="button"
                 data-testid="dispatch-dashboard-broken-card"
-                title={c.title}
                 onClick={() => onOpenTask?.(c.id)}
                 className="block min-h-6 max-w-full truncate text-left underline underline-offset-2 hover:opacity-80 coarse:min-h-11"
               >{c.title}</button>
@@ -398,7 +397,7 @@ export function DispatchDetailsView({ capacity, snapshot, queue, moved = [], now
               <li key={q.id} className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 py-1" data-testid="dispatch-dashboard-queue-row">
                 <span className="w-5 shrink-0 text-mini text-app-text-secondary">{i + 1}ª</span>
                 {/* Below 480 px (the panel never gets wider) nothing is cut: the row wraps. */}
-                <span className="min-w-0 flex-1 basis-32 break-words" data-testid="dispatch-dashboard-queue-text" title={q.title}>{q.title}</span>
+                <span className="min-w-0 flex-1 basis-32 break-words" data-testid="dispatch-dashboard-queue-text">{q.title}</span>
                 {q.project && <span className="min-w-0 shrink-0 [overflow-wrap:anywhere] rounded bg-black/5 dark:bg-white/5 px-1 text-mini text-app-text-secondary" data-testid="dispatch-dashboard-queue-project">{q.project}</span>}
                 <span className="shrink-0 text-mini text-app-text-secondary" data-testid="dispatch-dashboard-queue-sub">{tr('board.dash.since', { time: waitingLabel(q.waitingMs) })}</span>
                 {/* The reason shows on the row only when the cards differ; equal, it sits in the header. */}
@@ -429,7 +428,7 @@ export function DispatchDetailsView({ capacity, snapshot, queue, moved = [], now
         <ul className="space-y-0.5" data-testid="dispatch-dashboard-moved">
           {moved.map((m) => (
             <li key={m.id} className="flex items-center gap-1.5 text-mini text-app-text-secondary" data-testid="dispatch-dashboard-moved-row">
-              <span className="min-w-0 truncate" title={m.title}>{m.title}</span>
+              <span className="min-w-0 truncate">{m.title}</span>
               <span className="shrink-0">· {tr('board.task.node.overflowed', { node: m.node })}</span>
             </li>
           ))}

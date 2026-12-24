@@ -466,7 +466,7 @@ export const TopicItem = memo(function TopicItem({
       ) : hasChildren ? (
         <button
           onClick={(e) => { e.stopPropagation(); onToggle(); }}
-          aria-label={isExpanded ? 'Comprimi' : 'Espandi'}
+          aria-label={isExpanded ? tr('names.fold') : tr('common.expand')}
           aria-expanded={isExpanded}
           // The SHARED accordion slot, same box as the project row and the
           // pinned tile: the chevron ink starts at the row inset, so the three
@@ -619,8 +619,8 @@ export const TopicItem = memo(function TopicItem({
         {pinned && (
           <span
             className={cn('flex-shrink-0 flex items-center', onFill ? ON_FILL_TEXT_SOFT : 'text-app-text-tertiary')}
-            title="Fissato"
-            aria-label="Fissato"
+            title={tr('sidebar.pinned')}
+            aria-label={tr('sidebar.pinned')}
           >
             <Pin size={12} />
           </span>
@@ -725,8 +725,8 @@ export const TopicItem = memo(function TopicItem({
             idleAriaLabel={`${ringCommand === 'close' ? tr('sidebar.closeTab') : tr('sidebar.archiveRow')} ${topic.name}`}
             pendingTitle={tr('sidebar.undoPending')}
             pendingAriaLabel={`${tr('sidebar.undoPending')} ${topic.name}`}
-            doneTitle="Ripristina"
-            doneAriaLabel={`Ripristina ${topic.name}`}
+            doneTitle={tr('names.restore')}
+            doneAriaLabel={tr('names.restoreNamed', { name: topic.name })}
           />
           ))}
         </span>

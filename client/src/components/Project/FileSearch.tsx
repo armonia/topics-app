@@ -295,14 +295,14 @@ export function FileSearch({ projectPaths, mode, onModeChange, onOpenFile, onClo
           <button
             onClick={() => setCaseSensitive(v => !v)}
             className={`${btn} ${isMobile ? 'w-11 justify-center flex items-center' : ''} font-mono rounded border flex-shrink-0 ${caseSensitive ? 'border-primary text-primary bg-primary/10' : 'border-app-spinner text-app-text-muted'}`}
-            title="Case sensitive"
+            title={tr('names.caseSensitive')}
           >
             Aa
           </button>
           <button
             onClick={() => setUseRegex(v => !v)}
             className={`${btn} ${isMobile ? 'w-11 justify-center flex items-center' : ''} font-mono rounded border flex-shrink-0 ${useRegex ? 'border-primary text-primary bg-primary/10' : 'border-app-spinner text-app-text-muted'}`}
-            title="Use regex"
+            title={tr('names.useRegex')}
           >
             .*
           </button>

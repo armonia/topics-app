@@ -486,7 +486,7 @@ test.describe("Chat scroll behavior", () => {
     await settleAtBottom(scroller);
     await assertScrollabile(scroller);
 
-    const scrollBtn = page.getByRole("button", { name: "Scroll to bottom" });
+    const scrollBtn = page.getByRole("button", { name: "Vai all’ultimo messaggio" });
 
     // Home fa uno scroll nativo, che e' cio' che l'IntersectionObserver di
     // Virtuoso rileva per far comparire il bottone.
@@ -519,7 +519,7 @@ test.describe("Chat scroll behavior", () => {
     await settleAtBottom(scroller);
     await assertScrollabile(scroller);
 
-    const scrollBtn = page.getByRole("button", { name: "Scroll to bottom" });
+    const scrollBtn = page.getByRole("button", { name: "Vai all’ultimo messaggio" });
 
     await scrollToTop(page, scroller);
     await expect(scrollBtn).toBeVisible({ timeout: 8000 });

@@ -12,8 +12,8 @@
  * pane. The Rust half of that contract lives in desktop-tauri and is tested
  * there, inline.
  * RES-ATTR-04: attribution does not multiply the cost of sampling.
- * RES-ATTR-05: a pane with no process of its own is DECLARED as such instead of
- * being handed an invented share with the air of a measurement.
+ * RES-ATTR-05: a pane with no process of its own is never handed an invented
+ * share, and with nothing to say it gets no line at all.
  */
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
 import {
@@ -32,19 +32,16 @@ import { replaceAllMessages, __resetMessageStore } from '../state/messageStore';
 describe('formatPaneUsageLine', () => {
   beforeEach(() => { _resetPaneUsage(); });
 
-  it('una pane senza processo proprio lo DICE, non mostra zero', () => {
+  it('una pane senza processo proprio non dice niente, e non mostra zero', () => {
     // topic, kanban, chat, file, editor: componenti React nello stesso
     // renderer. Nessun `ps` può separarle, quindi non esiste una misura.
     const line = formatPaneUsageLine('qualsiasi', false);
-    expect(line).toContain('non ha un processo proprio');
-    expect(line).not.toContain('0 MB');
-    expect(line).not.toContain('0%');
+    expect(line).toBe('');
   });
 
-  it('una pane con processo ma senza misura dice "non ancora misurato"', () => {
+  it('una pane con processo ma senza misura non dice niente', () => {
     const line = formatPaneUsageLine('s-ignota', true);
-    expect(line).toContain('non ancora misurato');
-    expect(line).not.toContain('0 MB');
+    expect(line).toBe('');
   });
 
   it('CPU null = "non ancora misurata", NON "0%"', () => {
@@ -85,7 +82,7 @@ describe('formatPaneUsageLine', () => {
     _setPaneUsageSnapshot([{ sessionId: 'x', memoryMB: 1, cpuPercent: 1, processCount: 1 }]);
     expect(getPaneUsage(null)).toBeNull();
     expect(getPaneUsage(undefined)).toBeNull();
-    expect(formatPaneUsageLine(null, true)).toContain('non ancora misurato');
+    expect(formatPaneUsageLine(null, true)).toBe('');
   });
 });
 
@@ -141,11 +138,11 @@ describe('pane browser (RES-ATTR-02)', () => {
     expect(paneIdFromWebviewLabel('main')).toBeNull();
   });
 
-  it('una pane browser senza webview associata dice "non ancora misurato"', () => {
+  it('una pane browser senza webview associata non dice niente', () => {
     // Il caso reale del primo campionamento: `_webProcessIdentifier` ritorna 0
     // finché il contenuto non è caricato, quindi la mappa non ha ancora la voce.
     _setPaneUsageSnapshot([], { webviews: [] });
-    expect(formatPaneUsageLine(null, true, 'pane-nuova')).toContain('non ancora misurato');
+    expect(formatPaneUsageLine(null, true, 'pane-nuova')).toBe('');
   });
 
   it('un terminale non pesca per sbaglio dalle webview', () => {
@@ -261,17 +258,12 @@ describe('una chat dice cosa TIENE, non cosa non e\'', () => {
     expect(line).toContain('Nessun processo proprio');
   });
 
-  it('una chat VUOTA ricade sulla riga generica invece di dire «0 messaggi»', () => {
-    // Uno zero qui somiglia a una misura ed e' solo «non c\'e\' ancora niente».
-    const line = formatPaneUsageLine(null, false, null, 'topic:mai-aperta');
-    expect(line).toContain('non ha un processo proprio');
-    expect(line).not.toContain('0 messaggi');
+  it('una chat VUOTA non dice niente, neanche «0 messaggi»', () => {
+    expect(formatPaneUsageLine(null, false, null, 'topic:mai-aperta')).toBe('');
   });
 
-  it('senza sessionKey il comportamento e\' quello di prima', () => {
-    // Kanban, file, editor: non sono chat e non hanno messaggi da contare.
-    const line = formatPaneUsageLine(null, false, null, null);
-    expect(line).toContain('non ha un processo proprio');
+  it('senza processo e senza messaggi (file, editor, kanban) nessuna riga', () => {
+    expect(formatPaneUsageLine(null, false, null, null)).toBe('');
   });
 
   it('una pane CON processo non passa mai di qui', () => {
@@ -289,7 +281,6 @@ describe('attribution of launched process trees', () => {
 
   it('a project tab gets no per-pane line, so it cannot contradict the project sum', () => {
     expect(formatPaneUsageLine(null, false, null, null, true)).toBe('');
-    expect(formatPaneUsageLine(null, false, null, null, false)).not.toBe('');
   });
 
   it('a chat with a measured process tree shows its MB, not the shared-window line', () => {

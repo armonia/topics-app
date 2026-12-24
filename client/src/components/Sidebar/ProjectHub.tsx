@@ -211,7 +211,7 @@ export function ProjectHubMenu({ projectPath, onClose }: { projectPath: string; 
     <div data-testid="project-hub-menu" data-project-hub={p.name} className="w-67 max-w-full coarse:w-full">
       <div className={POPOVER_DIVIDER} />
       <div className="flex flex-col gap-1 px-3 py-1.5 text-mini leading-snug text-app-text-secondary">
-        {p.what && <div data-testid="project-hub-menu-what" className="line-clamp-2 text-app-text-tertiary" title={p.what}>{p.what}</div>}
+        {p.what && <div data-testid="project-hub-menu-what" className="line-clamp-2 text-app-text-tertiary">{p.what}</div>}
         <div data-testid="project-hub-menu-week" className={`tabular-nums ${over ? WARNING_TEXT : ''}`}>{weekWords(p, tr)}</div>
         {providerShares(p).length > 0 && (
           <div data-testid="project-hub-shares" className="flex flex-col gap-0.5">

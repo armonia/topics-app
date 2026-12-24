@@ -99,7 +99,7 @@ test.describe("Project Tabs", () => {
     await expect(tabs.first()).toBeVisible({ timeout: 10000 });
     const initialCount = await tabs.count();
 
-    const addPaneBtn = page.getByTitle("Add pane");
+    const addPaneBtn = page.getByTitle("Aggiungi un pannello");
     await expect(addPaneBtn.first()).toBeVisible({ timeout: 5000 });
     await addPaneBtn.first().click();
 
@@ -146,7 +146,7 @@ test.describe("Project Tabs", () => {
 
     // Add second pane if needed
     if ((await tabs.count()) < 2) {
-      const addPaneBtn = page.getByTitle("Add pane");
+      const addPaneBtn = page.getByTitle("Aggiungi un pannello");
       if ((await addPaneBtn.count()) > 0) {
         await addPaneBtn.first().click();
         const addMenu = page.locator('[data-testid="pane-add-menu"]').first();
@@ -184,7 +184,7 @@ test.describe("Project Tabs", () => {
     await expect(tabs.first()).toBeVisible({ timeout: 10000 });
 
     // Add a pane to close
-    const addPaneBtn = page.getByTitle("Add pane");
+    const addPaneBtn = page.getByTitle("Aggiungi un pannello");
     if ((await addPaneBtn.count()) > 0) {
       await addPaneBtn.first().click();
       const addMenu = page.locator('[data-testid="pane-add-menu"]').first();
@@ -235,7 +235,7 @@ test.describe("Project Tabs", () => {
     // (.last(); .first() is the top-level bar whose (+) spawns a STANDALONE pane
     // that does NOT persist to topics-project-panes-<hash>). Only the
     // project-internal (+) writes nonChatPanes (confirmed via diagnostic).
-    const addPaneBtn = page.getByTitle("Add pane").last();
+    const addPaneBtn = page.getByTitle("Aggiungi un pannello").last();
     await expect(addPaneBtn).toBeVisible({ timeout: 10000 });
     await addPaneBtn.click();
     const addMenu = page.locator('[data-testid="pane-add-menu"]').first();
@@ -328,7 +328,7 @@ test.describe("Project Tabs", () => {
       .locator(
         '[data-testid="panel-tab-bar"]:not([data-group-id="standalone"]):not([data-group-id^="solo:"])'
       )
-      .getByTitle("Add pane");
+      .getByTitle("Aggiungi un pannello");
 
     // Build up to 2 project-internal panes in ONE group (Split Right needs a
     // 2-tab group to split out of).
@@ -442,7 +442,7 @@ test.describe("Project Tabs", () => {
       .locator(
         '[data-testid="panel-tab-bar"]:not([data-group-id="standalone"]):not([data-group-id^="solo:"])'
       )
-      .getByTitle("Add pane");
+      .getByTitle("Aggiungi un pannello");
     // Files/Git are `addableScopes: ['project']`, so a project add menu MUST
     // offer them — assert (not skip) so this stays a real guard.
     await expect(projectAdd.first()).toBeVisible({ timeout: 10000 });

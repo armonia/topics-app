@@ -377,7 +377,7 @@ test.describe("Sidebar — Unified Timeline", () => {
 
     // Search launcher lives in the header (opens the ⌘K command palette).
     await expect(
-      page.getByRole("button", { name: /open the command palette/ })
+      page.getByRole("button", { name: /Cerca e comandi/ })
     ).toBeVisible({ timeout: 5000 });
 
     // View-mode + archive toggles live in the menu under the user card (the
@@ -961,7 +961,7 @@ test.describe("Sidebar — i due comandi in testa alla colonna", () => {
       };
       return {
         piu: read(side.querySelector('[data-testid="pane-add-menu-trigger"]')),
-        cerca: read(side.querySelector('button[aria-label^="Search"]')),
+        cerca: read(side.querySelector('button[aria-label^="Cerca"]')),
       };
     });
 
@@ -997,7 +997,7 @@ test.describe("Sidebar — i due comandi in testa alla colonna", () => {
       const riga = side.querySelector('[role="treeitem"]');
       return {
         piu: r(side.querySelector('[data-testid="pane-add-menu-trigger"]')),
-        cerca: r(side.querySelector('button[aria-label^="Search"]')),
+        cerca: r(side.querySelector('button[aria-label^="Cerca"]')),
         riga: r(riga),
       };
     });

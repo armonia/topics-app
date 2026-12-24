@@ -196,7 +196,7 @@ export async function clickAddShell(page: Page): Promise<void> {
   const projectHeader = page.locator(projectRowSelector()).first();
   // The "+" is `opacity-0` until the row is hovered.
   await projectHeader.hover();
-  const addBtn = projectHeader.locator("..").locator(labeledButton("Add to project")).first();
+  const addBtn = projectHeader.locator("..").locator(labeledButton("Aggiungi al progetto")).first();
   await addBtn.waitFor({ state: "visible", timeout: 5000 });
   await addBtn.click();
 

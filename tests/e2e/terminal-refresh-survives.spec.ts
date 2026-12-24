@@ -52,7 +52,7 @@ async function afterPrunePass(page: Page, dormantRead: Promise<unknown>): Promis
 async function addClaudeCode(page: Page): Promise<void> {
   const row = page.locator(projectRowSelector()).first();
   await row.hover();
-  await row.locator("..").locator('button[title="Add to project"], button[data-tip="Add to project"]').first().click();
+  await row.locator("..").locator('button[title="Aggiungi al progetto"], button[data-tip="Aggiungi al progetto"]').first().click();
   await page.getByTestId("pane-add-menu-claude-code").click();
 }
 
