@@ -132,6 +132,8 @@ const streamEndSchema = z.object({
   usagePromptTokens: z.optional(z.number()),
   usageCompletionTokens: z.optional(z.number()),
   costCents: z.optional(z.number()),
+  /** Estimated points of an account's week (100 = the whole week); absent when the quota history cannot tell. */
+  quotaPct: z.optional(z.number()),
   // Il modello del turno, accanto al costo che ha prodotto. Va sul filo per la
   // stessa ragione per cui ci va lo scorporo della cache: la UI mostra il piede
   // del messaggio appena il turno finisce, senza rileggere la history. Assente
@@ -509,6 +511,7 @@ const streamUsageSchema = z.looseObject({
   cacheCreation1hTokens: z.number(),
   /** Costo stimato finora in centesimi, quando il modello e' tariffabile. */
   costCents: z.optional(z.number()),
+  quotaPct: z.optional(z.number()),
   model: z.optional(z.string()),
 });
 

@@ -8,11 +8,8 @@
  * c'e' sessione: il server serve HTML statico con i dati del momento.
  *
  * ── COSA MANCA RISPETTO ALLE IMPOSTAZIONI ───────────────────────────────────
- * La spesa in dollari e' un dato personale. Sul banner SVG la scegli tu ogni
- * volta; su una pagina sempre accesa e' un'altra cosa. Qui compare solo se
- * l'utente ha attivato `profilePublishCost` nelle impostazioni.
- * Il default e' false: la pagina pubblica non mostra mai la spesa di sua
- * iniziativa.
+ * No money: a lifetime total has no quota history to turn it into a share, and
+ * a plan's list price is nobody's bill (PROFILE-05).
  *
  * ── COME FUNZIONA ───────────────────────────────────────────────────────────
  * HTML reso dal server, senza dipendenze esterne: niente CDN, niente JS del
@@ -62,10 +59,6 @@ function cifra(valore: string, etichetta: string, nota?: string): string {
 
 export function buildPublicProfilePage(ctx: AppContext): string {
   const stats = profileStatsCached(ctx.db);
-  const settings = getAppSettings();
-  // La spesa compare SOLO se l'utente ha scelto di mostrarla.
-  const mostraCosto = settings.profilePublishCost === true;
-
   const nome: string | null = (() => {
     try {
       const r = ctx.db.query(
@@ -127,13 +120,6 @@ body{background:#0d1117;color:#e6edf3;font-family:-apple-system,BlinkMacSystemFo
   </div>
 
   ${spark ? `<div class="spark">${spark}</div><p class="meta">Attivita' negli ultimi 30 giorni</p>` : ""}
-
-  ${mostraCosto && stats.cost.measuredUsd > 0 ? `
-  <hr class="divider">
-  <div style="display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap">
-    <span style="font-size:13px;color:#8b949e">Spesa misurata: <strong style="color:#e6edf3">$${stats.cost.measuredUsd.toFixed(2)}</strong></span>
-    ${stats.cost.uncertainRows > 0 ? `<span style="font-size:11px;color:#6e7681">${stats.cost.uncertainRows} righe escluse (pre-cache)</span>` : ""}
-  </div>` : ""}
 
   <a class="badge" href="https://github.com/armonia/topics-app" target="_blank" rel="noopener noreferrer">
     <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>

@@ -17,17 +17,17 @@ const base = { calls: 0, unmeasured: 0, unpriced: 0, failed: 0, costUsd: 0, byPu
 
 describe('sideCallsLine', () => {
   test('N calls, M not measured, then the dollars', () => {
-    expect(sideCallsLine({ ...base, calls: 12, unmeasured: 3 }, '0,42 $', tr))
-      .toBe('Chiamate di servizio fuori dalle chat: 12 chiamate, 3 non misurate, 0,42 $');
+    expect(sideCallsLine({ ...base, calls: 12, unmeasured: 3 }, '≈0,02%', tr))
+      .toBe('Chiamate di servizio fuori dalle chat: 12 chiamate, 3 non misurate, ≈0,02%');
   });
 
   test('every call measured: no count of zero', () => {
-    expect(sideCallsLine({ ...base, calls: 4 }, '0,10 $', tr))
-      .toBe('Chiamate di servizio fuori dalle chat: 4 chiamate, 0,10 $');
+    expect(sideCallsLine({ ...base, calls: 4 }, '<0,01%', tr))
+      .toBe('Chiamate di servizio fuori dalle chat: 4 chiamate, <0,01%');
   });
 
   test('calls without a price and failed calls are named too', () => {
-    expect(sideCallsLine({ ...base, calls: 5, unpriced: 2, failed: 2 }, '0,00 $', tr))
-      .toBe('Chiamate di servizio fuori dalle chat: 5 chiamate, 2 senza prezzo, 2 fallite, 0,00 $');
+    expect(sideCallsLine({ ...base, calls: 5, unpriced: 2, failed: 2 }, '0%', tr))
+      .toBe('Chiamate di servizio fuori dalle chat: 5 chiamate, 2 senza quota, 2 fallite, 0%');
   });
 });

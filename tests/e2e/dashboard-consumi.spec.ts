@@ -46,8 +46,11 @@ import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
 import { E2E_BASE, canonicalTmpRoot } from "./helpers/test-server";
 import { VIDEO_ON } from "./video-evidence";
 import { recordVideoIfAllowed } from "./helpers/recording";
+import { stubQuotaRate } from "./helpers/quota-rate";
 
 hermetic(test);
+
+test.beforeEach(({ page }) => stubQuotaRate(page));
 test.use({ video: VIDEO_ON });
 test.describe.configure({ mode: "serial", timeout: 150_000 });
 
@@ -129,7 +132,7 @@ test.describe("consumi in the dashboard", () => {
     }
   });
 
-  test("the row with your name opens Consumi: the hub's numbers in euro, the cap raised on the hub", async ({ page }, testInfo) => {
+  test("the row with your name opens Consumi: the hub's numbers as a share of the week, the cap raised on the hub", async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.emulateMedia({ colorScheme: "dark" });
     await goToApp(page);
@@ -142,7 +145,7 @@ test.describe("consumi in the dashboard", () => {
     await page.reload();
 
     await openProfileMenu(page);
-    await expect(page.getByTestId("menu-usage-tail")).toHaveText(/^oggi [\d,]+ [Mk] tok · \d+\s€$/, { timeout: 20_000 });
+    await expect(page.getByTestId("menu-usage-tail")).toHaveText(/^oggi [\d,]+ [Mk] tok · ≈[\d,.]+% sett\.$/, { timeout: 20_000 });
     await page.getByTestId("menu-usage").click();
     const pane = page.getByTestId(PANE);
     const section = pane.getByTestId("hub-usage-section");
@@ -155,12 +158,12 @@ test.describe("consumi in the dashboard", () => {
     await expect(decide).toContainText("studio-x ha passato il tetto che hai messo: 25% della settimana Claude su 25%", { timeout: 20_000 });
     await expect(decide.getByTestId("hub-usage-raise")).toHaveText("Alza a 35%");
 
-    // Five numbers in euro: the plans of the fixture are 500 dollars a month, a week is 107 €.
+    // Five numbers, none in money: the share of an account's week, the plans, what they return.
     await expect(pane.getByTestId("hub-usage-kpi-tokens")).toContainText("Token della settimana");
     await expect(pane.getByTestId("hub-usage-kpi-tokens")).toContainText(/\d+M token/, { timeout: 20_000 });
-    await expect(pane.getByTestId("hub-usage-kpi-list")).toContainText(/\d[\d.]*\s€/);
-    await expect(pane.getByTestId("hub-usage-kpi-paid")).toContainText(/107\s€/);
-    await expect(pane.getByTestId("hub-usage-kpi-paid")).toContainText("4 abbonamenti");
+    await expect(pane.getByTestId("hub-usage-kpi-list")).toContainText(/≈[\d.,]+%/);
+    await expect(pane.getByTestId("hub-usage-kpi-paid")).toContainText(/\d/);
+    await expect(pane.getByTestId("hub-usage-kpi-paid")).toContainText("4");
     await expect(pane.getByTestId("hub-usage-kpi-saved")).toContainText(/×\d/);
     await expect(pane.getByTestId("hub-usage-kpi-muse")).toContainText("3lavori");
     await expect(pane.getByTestId("hub-usage-kpis")).not.toContainText("$");
@@ -202,7 +205,7 @@ test.describe("consumi in the dashboard", () => {
     // Today: the same view on today's window.
     await pane.getByTestId("hub-usage-range-1").click();
     await expect(pane.getByTestId("hub-usage-kpi-tokens")).toContainText("Token di oggi");
-    await expect(pane.getByTestId("hub-usage-kpi-paid")).toContainText(/15,33\s€/, { timeout: 20_000 });
+    await expect(pane.getByTestId("hub-usage-kpi-paid")).toContainText("4", { timeout: 20_000 });
   });
 
   test("the drill-down: a folder, a model, an account; the CSV; who made a project's week; Muse per folder; the proxy's attribution", async ({ page }, testInfo) => {
@@ -224,17 +227,17 @@ test.describe("consumi in the dashboard", () => {
     await expect(pane.getByTestId("hub-usage-split-requests")).toHaveText(/^Richieste\s*32$/, { timeout: 20_000 });
     await expect(pane.getByTestId("hub-usage-split-input")).toContainText(/\d/);
     await expect(pane.getByTestId("hub-usage-split-output")).toContainText(/\dM/);
-    // Each day's tokens and euro on hover.
+    // Each day's tokens and share of a week on hover.
     await expect(pane.getByTestId("hub-usage-bucket")).toHaveCount(7);
-    await expect(pane.getByTestId("hub-usage-bucket").last().locator("title")).toHaveText(/: [\d,]+M token · [\d.,]+\s€$/);
+    await expect(pane.getByTestId("hub-usage-bucket").last().locator("title")).toHaveText(/: [\d,]+M token · (≈[\d,.]+%|<0,01%) di una settimana$/);
 
-    // Every model with its list price, every account with what it carried, the removed one too.
-    await expect(pane.getByTestId("hub-usage-model-money")).toHaveCount(3);
-    await expect(pane.getByTestId("hub-usage-model-money").first()).toContainText("€");
+    // Every model with its share of the week, every account with what it carried, the removed one too.
+    await expect(pane.getByTestId("hub-usage-model-share")).toHaveCount(3);
+    await expect(pane.getByTestId("hub-usage-model-share").first()).toContainText("%");
     const gone = pane.locator('[data-testid="hub-usage-account-row"][data-account="vecchio@example.com"]');
     await expect(gone).toHaveAttribute("data-state", "removed");
     await expect(gone).toContainText("tolto");
-    await expect(gone.getByTestId("hub-usage-account-carried")).toContainText(/token · [\d,]+\s€ a listino · 1 rich\./);
+    await expect(gone.getByTestId("hub-usage-account-carried")).toContainText(/token · (≈[\d,.]+%|<0,01%) di una settimana · 1 rich\./);
 
     // Per folder and branch: acme-web, studio-x and the empty folder; studio-x opens on its two branches.
     await expect(pane.getByTestId("hub-usage-repo-row")).toHaveCount(3);
@@ -277,7 +280,7 @@ test.describe("consumi in the dashboard", () => {
     await expect(pane.locator('[data-testid="hub-usage-proxy-row"][data-source="logs"]')).toContainText("dai log di sessione");
 
     // The plans paying for themselves, day by day.
-    await expect(pane.getByTestId("hub-usage-saving-curve")).toContainText("risparmio nel periodo");
+    await expect(pane.getByTestId("hub-usage-saving-curve")).toContainText("valore usato");
     await pane.getByTestId("hub-usage-saving").scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath("vero-consumi-dettaglio-scuro.png"), fullPage: true });
 
@@ -290,7 +293,10 @@ test.describe("consumi in the dashboard", () => {
     await expect(pane.getByTestId("hub-usage-filter-repo")).toContainText("studio-x");
     const [download] = await Promise.all([page.waitForEvent("download"), pane.getByTestId("hub-usage-csv").click()]);
     expect(download.suggestedFilename()).toMatch(/^consumi-\d{4}-\d{2}-\d{2}\.csv$/);
-    const csv = (await import("node:fs")).readFileSync((await download.path())!, "utf8").split("\n");
+    // `saveAs`, not `path()`: the browser may run on another machine.
+    const csvFile = testInfo.outputPath("consumi.csv");
+    await download.saveAs(csvFile);
+    const csv = (await import("node:fs")).readFileSync(csvFile, "utf8").split("\n");
     expect(csv[0]).toBe("timestamp,repo,branch,model,account,input_tokens,output_tokens");
     expect(csv).toHaveLength(3);
     expect(csv.slice(1).every((l) => l.includes('"/w/studio-x"'))).toBe(true);
@@ -302,6 +308,28 @@ test.describe("consumi in the dashboard", () => {
     await pane.getByTestId("hub-usage-csv").click();
     await expect(pane.getByTestId("hub-usage-csv-note")).toHaveText("Niente da esportare");
     await page.screenshot({ path: testInfo.outputPath("vero-consumi-filtrato-scuro.png") });
+  });
+
+  test("hub down, proxy alive: another window and its CSV are still read", async ({ page, request }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await goToApp(page);
+    await openDashboard(page);
+    const pane = page.getByTestId(PANE);
+    await expect(pane.getByTestId("hub-usage-split-requests")).toHaveText(/^Richieste\s*32$/, { timeout: 20_000 });
+    hub!.proxyOnly = true;
+    try {
+      await waitForHubDown(request);
+      await expect(pane.getByTestId("hub-usage-section")).toBeVisible();
+      await pane.getByTestId("hub-usage-range-1").click();
+      await expect(pane.getByTestId("hub-usage-split-requests")).not.toHaveText(/^Richieste\s*32$/, { timeout: 20_000 });
+      await expect(pane.getByTestId("hub-usage-split-requests")).toHaveText(/^Richieste\s*[1-9]\d*$/);
+      const [download] = await Promise.all([page.waitForEvent("download"), pane.getByTestId("hub-usage-csv").click()]);
+      expect(download.suggestedFilename()).toMatch(/^consumi-.*\.csv$/);
+      await page.screenshot({ path: test.info().outputPath("consumi-hub-fermo.png") });
+    } finally {
+      hub!.proxyOnly = false;
+      await waitForHub(request);
+    }
   });
 
   test("hub gone, after a reload: the board's numbers and the usage per project, nothing of the hub", async ({ page, request }) => {

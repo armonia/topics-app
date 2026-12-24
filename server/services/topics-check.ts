@@ -409,7 +409,7 @@ export const CAUSE_TEXT: Record<StuckCause, string> = {
   memory: "il pavimento di memoria tiene ferma la coda",
   "stay-local": "il pin «solo Mac» tiene la card dove non c'è posto",
   plan: "il piano del provider è esaurito: le card non ripartono da sole",
-  spend: "il tetto di spesa tiene ferma la coda",
+  spend: "il tetto di consumo tiene ferma la coda",
   resources: "il pavimento di disco o di RAM tiene ferma la coda",
   attempts: "tentativi esauriti: la card aspetta che qualcuno la rimetta in coda",
   "parent-idle": "il genitore è fermo e i sottotask non partono",
