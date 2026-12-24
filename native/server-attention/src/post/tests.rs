@@ -317,6 +317,27 @@ fn a_yes_sends_once_through_a_local_script() {
 }
 
 #[test]
+fn a_quiet_copy_neither_checks_nor_resends_a_mail_cut_mid_send() {
+    let db = database();
+    let payload = MailPayload { session_key: "s".into(), account: "box".into(), to: "a@x.test".into(), subject: "S".into(), body: "b".into(), ..MailPayload::default() };
+    lock(&db)
+        .execute("INSERT INTO deliveries VALUES ('mail:cut', 'mail', 'delivering', 1, NULL, ?, ?, ?)", [serde_json::to_string(&payload).unwrap(), js::iso_time(NOW), js::iso_time(NOW)])
+        .unwrap();
+    let boot = |quiet: bool| {
+        let ports = FakeMail { quiet, ..FakeMail::default() };
+        let log = ports.log.clone();
+        let ledger = MailLedger { db: db.clone(), registry: Arc::new(SqlRegister { db: db.clone(), now: js::iso_time(NOW) }) };
+        (MailSend::new(ports, ledger, MailSendOptions::new(5_000)), log)
+    };
+    let (copy, log) = boot(true);
+    assert!(lock(&log).scheduled.is_empty() && lock(&log).requests.is_empty());
+    assert_eq!(copy.ledger.registry.get("mail:cut").unwrap().unwrap().state, "unknown");
+    // A later boot without the switch still picks the row up.
+    let (_primary, log) = boot(false);
+    assert!(matches!(lock(&log).scheduled.as_slice(), [(MailTask::Reconcile { .. }, _)]));
+}
+
+#[test]
 fn dates_are_read_as_date_parse_reads_them() {
     assert_eq!(js::date_parse("1970-01-02", 0), Some(86_400_000));
     assert_eq!(js::date_parse("2026-11-28T12:00:00+02:00", 0), js::date_parse("2026-11-28T10:00:00.000Z", 0));
