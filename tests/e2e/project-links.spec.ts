@@ -103,9 +103,10 @@ test("the proposals are confirmed by the person, one unticked, and undo takes th
   // Opening and looking has written nothing.
   expect(await placed(page)).toEqual([]);
 
-  for (const width of [768, 375, 3440, 1440]) {
+  // 320 too: the words must fold whatever the font, and Linux draws them wider than a Mac.
+  for (const width of [768, 375, 320, 3440, 1440]) {
     await page.setViewportSize({ width, height: 900 });
-    if (width === 375) await expect(page.locator('[aria-label="Topics sidebar"]')).not.toBeInViewport();
+    if (width < 768) await expect(page.locator('[aria-label="Topics sidebar"]')).not.toBeInViewport();
     // The phone layout mounts the view again, folded.
     await expect(async () => {
       if ((await panel.getByTestId("pl-open").getAttribute("aria-expanded")) === "false") await panel.getByTestId("pl-open").click();
