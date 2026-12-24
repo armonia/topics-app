@@ -8,7 +8,7 @@ use super::task_countdown::{round, value_at, EstimateBasis, MIN_ESTIMATE_SAMPLES
 /// Where in the first estimate the card is checked, once.
 const REVISE_AT: f64 = 0.75;
 /// The revised figure is what this share of the cards still at work stayed under.
-const REVISION_SHARE: f64 = 0.8;
+pub const REVISION_SHARE: f64 = 0.8;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
