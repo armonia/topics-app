@@ -4,7 +4,7 @@
 import { ciNoVerdictLandNote, realignedMeasuredNote } from "../../shared/person-copy";
 import { hostname } from "node:os";
 import { barNotQueuedWhy, clock, createLandStall, landHandToPerson } from "../services/land-stall";
-import { commitCi, commitCiGreen } from "../services/commit-ci-green";
+import { commitCiGreen, createSharedCommitCi } from "../services/commit-ci-green";
 import { githubRedMessage, sqliteReviewWaitStore, type DeliveryCi } from "../services/node-review-gate";
 import { REVIEWER_ANSWER_NOTE } from "../services/red-bounce";
 import { ciVerdictMissing } from "../../shared/board";
@@ -21,7 +21,7 @@ import { autoLandVerdict, createAutoLander, personSpokeSinceReview, SCHEDULED_RE
 import { readWorkflowRules } from "../services/board-workflow";
 import type { Task } from "../services/tasks";
 import type { CheckRun } from "../../shared/board";
-import { createNodeDeliveryMeter } from "../services/node-delivery-meter";
+import { CI_WAIT_POLL_MS, createNodeDeliveryMeter } from "../services/node-delivery-meter";
 import type { StopCause } from "../lib/abort-cause";
 import { createCiPhase, landedOnMain } from "./tasks-ci-phase";
 import { githubMergeQueueMode } from "../services/land-merge-queue";
@@ -234,11 +234,13 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
   });
 
   /** GitHub's CI of the commit a node delivery carries, with a red inherited from main told apart from the card's own. */
-  const deliveryCi = async (taskId: string): Promise<DeliveryCi> => {
+  // The shared list lasts a third of a poll: a verdict is seen at most a poll and a third after GitHub has it.
+  const sharedCi = createSharedCommitCi((opts?.nodeCiPollMs ?? CI_WAIT_POLL_MS) / 3);
+  const deliveryCi = async (taskId: string, ask?: { fresh?: boolean }): Promise<DeliveryCi> => {
     const t = svc.get(taskId)?.task;
     if (!t?.deliveryCommit) return { state: "absent" };
     const repo = (await opts?.integrationRepo?.(taskId).catch(() => null)) || "";
-    const ci = await commitCi(repo, t.deliveryCommit);
+    const ci = await sharedCi(repo, t.deliveryCommit, ask);
     if (ci.state !== "red") return ci;
     // A wide pull request runs the unit shards too: main's job for them is `unit`.
     const asChecks = [...new Set(ci.failed.map((name) => name.replace(/^unit \(\d+\)$/, "unit")))].map((name) => ({ name, cmd: "", ok: false, code: 1, ms: 0, timedOut: false, tail: "" }));

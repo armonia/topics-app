@@ -214,7 +214,7 @@ export interface TasksRouterOpts {
   /** `insideLand`: asked from within a land, which does not count itself. */
   liveTurnCount?: (opts?: { insideLand?: boolean }) => number | Promise<number>;
   autoLandPollMs?: number;
-  /** How often a CI still running on a node delivery's commit is read again before review. Absent = a minute. */
+  /** How often a CI still running on a node delivery's commit is read again before review. Absent = three minutes. */
   nodeCiPollMs?: number;
   /** The publish check of a node delivery's branch, run before its CI is read. Returns the refusal, or null. */
   publishNodeBranch?: (taskId: string) => Promise<string | null>;

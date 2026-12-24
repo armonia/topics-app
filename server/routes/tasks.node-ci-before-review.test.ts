@@ -7,7 +7,7 @@
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
-import { chmodSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { createTasksRouter } from "./tasks";
@@ -21,7 +21,8 @@ import { flush, nodeFake, report, MACHINE } from "../services/task-dispatcher-re
 const PID = projectIdForPath("/repo");
 
 type Settings = { ceilingMs: number };
-type Ci = { head?: string; status: string; conclusion?: string; failed?: string[] };
+/** `lost` = jobs whose runner vanished mid-step. */
+type Ci = { head?: string; status: string; conclusion?: string; failed?: string[]; lost?: string[] };
 
 // The fake GitHub is a shell script.
 describe.skipIf(process.platform === "win32")("a node delivery and GitHub's CI, before review", () => {
@@ -33,13 +34,18 @@ describe.skipIf(process.platform === "win32")("a node delivery and GitHub's CI, 
   let checkouts = 0;
   /** What GitHub learns about a card only once its branch is pushed. */
   const onPush = new Map<string, () => void>();
+  /** The run the fake GitHub lists for each commit: the list shared by the deliveries carries them all. */
+  const listed = new Map<string, object>();
   const alive: Array<{ dead: boolean; dispatcher: TaskDispatcher }> = [];
 
   beforeAll(() => {
     writeFileSync(join(dir, "gh"), [
       "#!/bin/sh",
-      // gh run list --commit <sha> ...  |  gh run view <id> --json jobs
-      `if [ "$2" = list ]; then cat "${dir}/list-$4.json" 2>/dev/null || echo '[]'; else cat "${dir}/view-$3.json"; fi`,
+      // gh run list --commit <sha> ...  |  gh run list --workflow ci.yml ...  |  gh run view <id> --json jobs
+      `echo "$2 $3 $4" >> "${dir}/calls.log"`,
+      `if [ "$2" = view ]; then cat "${dir}/view-$3.json"; exit; fi`,
+      `if [ "$3" = --commit ]; then file="${dir}/list-$4.json"; else file="${dir}/shared.json"; fi`,
+      `cat "$file" 2>/dev/null || echo '[]'`,
     ].join("\n"));
     chmodSync(join(dir, "gh"), 0o755);
     process.env.PATH = `${dir}${delimiter}${oldPath}`;
@@ -52,6 +58,8 @@ describe.skipIf(process.platform === "win32")("a node delivery and GitHub's CI, 
     load = 5;
     checkouts = 0;
     onPush.clear();
+    listed.clear();
+    rmSync(join(dir, "calls.log"), { force: true });
     _resetReleaseSpacing();
     // Each case starts with a GitHub that knows no run.
     for (const file of readdirSync(dir)) if (file.endsWith(".json")) rmSync(join(dir, file));
@@ -69,12 +77,24 @@ describe.skipIf(process.platform === "win32")("a node delivery and GitHub's CI, 
   /** What GitHub answers for `commit`. */
   function github(commit: string, ci: Ci): void {
     const id = Number.parseInt(commit.slice(0, 6), 16);
-    writeFileSync(join(dir, `list-${commit}.json`), JSON.stringify([{ databaseId: id, headSha: ci.head ?? commit, status: ci.status, conclusion: ci.conclusion ?? "", url: "https://github.test/run" }]));
-    writeFileSync(join(dir, `view-${id}.json`), JSON.stringify({ jobs: [...(ci.failed ?? []), "verdict"].map((name) => ({ name, conclusion: "failure" })) }));
+    const run = { databaseId: id, headSha: ci.head ?? commit, status: ci.status, conclusion: ci.conclusion ?? "", url: "https://github.test/run" };
+    listed.set(commit, run);
+    writeFileSync(join(dir, `list-${commit}.json`), JSON.stringify([run]));
+    writeFileSync(join(dir, "shared.json"), JSON.stringify([...listed.values()]));
+    const job = (name: string, step: { name: string; status: string; conclusion: string | null }) => ({ databaseId: id, name, status: "completed", conclusion: "failure", steps: [step] });
+    writeFileSync(join(dir, `view-${id}.json`), JSON.stringify({ jobs: [
+      ...(ci.failed ?? []).map((name) => job(name, { name: "Run the tests", status: "completed", conclusion: "failure" })),
+      // A lost runner leaves the step it was on unfinished.
+      ...(ci.lost ?? []).map((name) => job(name, { name: "Set up job", status: "in_progress", conclusion: null })),
+      job("verdict", { name: "Red when a blocking job failed", status: "completed", conclusion: "failure" }),
+    ] }));
   }
 
+  /** The questions asked to the fake GitHub, one line each. */
+  const calls = (): string[] => existsSync(join(dir, "calls.log")) ? readFileSync(join(dir, "calls.log"), "utf8").trim().split("\n") : [];
+
   /** One life of the server: router and dispatcher on the same database, as the boot wires them. */
-  function boot(settings: Settings = { ceilingMs: 60_000 }, mainFailed: string[] = []) {
+  function boot(settings: Settings = { ceilingMs: 60_000 }, mainFailed: string[] = [], pollMs = 20) {
     const svc = createTaskService(db);
     const fake = nodeFake({
       readRun: async (runId) => report({ status: "review", dispatchState: "delivered", deliveryBranch: `topics/${runId}`, deliveryCommit: null }),
@@ -106,7 +126,7 @@ describe.skipIf(process.platform === "win32")("a node delivery and GitHub's CI, 
     const router = createTasksRouter(makeCtx(db, []), server.dispatcher, {
       // A dead process reads nothing any more: its waits never come back.
       integrationRepo: () => server.dead ? new Promise<string>(() => {}) : Promise.resolve(dir),
-      nodeCiPollMs: 20,
+      nodeCiPollMs: pollMs,
       publishNodeBranch: async (taskId: string) => { onPush.get(taskId)?.(); return null; },
       mainCiPort: async () => ({
         recent: async () => [{ sha: "main", subject: "main", at: 0 }],
@@ -133,9 +153,9 @@ describe.skipIf(process.platform === "win32")("a node delivery and GitHub's CI, 
     return { svc, router, dispatcher: server.dispatcher, server, commits };
   }
 
-  async function board(settings?: Settings, mainFailed?: string[]) {
+  async function board(settings?: Settings, mainFailed?: string[], pollMs?: number) {
     db.run("INSERT OR IGNORE INTO machines (id) VALUES (?)", [MACHINE]);
-    const server = boot(settings, mainFailed);
+    const server = boot(settings, mainFailed, pollMs);
     server.svc.updateBoardSettings(PID, { autoDispatch: true, dispatchUseWorktree: true, dispatchFanOut: 1 });
     server.svc.setGlobalCap({ auto: false, max: 9 });
     await call(server.router, "PATCH", `/api/boards/${PID}/settings`, { reviewChecks: [{ name: "bar", cmd: "exit 0" }] });
@@ -253,6 +273,41 @@ describe.skipIf(process.platform === "win32")("a node delivery and GitHub's CI, 
     const id = await deliver(server, 1);
     await until(() => card(server, id).status === "review");
     expect(said(server, id)).not.toContain("CI di GitHub rossa");
+  });
+
+  test("a lost runner is the machine's red: the card is not sent back", async () => {
+    const server = await board();
+    load = 0;
+    github(sha(1), { status: "completed", conclusion: "failure", lost: ["unit (2)"] });
+    const id = await deliver(server, 1);
+    await until(() => card(server, id).status === "review");
+    expect(said(server, id)).not.toContain("CI di GitHub rossa");
+  });
+
+  test("a red of the code beside a lost runner goes back naming only the code's job", async () => {
+    const server = await board();
+    github(sha(1), { status: "completed", conclusion: "failure", failed: ["pr-unit"], lost: ["unit (2)"] });
+    const id = await deliver(server, 1);
+    await until(() => card(server, id).status === "todo");
+    expect(said(server, id)).toContain("**pr-unit**");
+    expect(said(server, id)).not.toContain("**unit (2)**");
+  });
+
+  test("deliveries waiting for CI share one list: each asks about its commit once", async () => {
+    const server = await board(undefined, undefined, 300);
+    for (let n = 1; n <= 3; n++) github(sha(n), { status: "in_progress" });
+    const ids = [await deliver(server, 1), await deliver(server, 2), await deliver(server, 3)];
+    await until(() => ids.every((id) => said(server, id).includes("CI di GitHub in corso")));
+    const before = calls().length;
+    await Bun.sleep(900);
+    const later = calls().slice(before);
+    expect(later.filter((c) => c.startsWith("list --commit"))).toEqual([]);
+    // Three deliveries reading every 300 ms, a list that lasts 100 ms: at most one list per read.
+    expect(later.length).toBeGreaterThan(0);
+    expect(later.length).toBeLessThanOrEqual(9);
+    for (let n = 1; n <= 3; n++) expect(calls().filter((c) => c === `list --commit ${sha(n)}`)).toHaveLength(1);
+    github(sha(2), { status: "completed", conclusion: "success" });
+    await until(() => card(server, ids[1]!).status === "review");
   });
 
   test("a restart in the middle of the measure, after the queue wait ran out, still measures", async () => {
