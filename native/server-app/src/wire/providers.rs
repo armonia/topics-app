@@ -376,8 +376,8 @@ impl BootSources for Sources {
         topics_server_providers::muse::wire::auth_path(&env).to_string_lossy().into_owned()
     }
     fn native_credentials(&self) -> Result<bool, String> {
-        let auth = self.app.upgrade().and_then(|app| app.services.find::<topics_server_native_agent::access::auth::Auth>());
-        auth.map(|auth| auth.has_credentials_at_boot()).ok_or_else(|| "not wired: wire/native_agent.rs puts no Auth in the registry".into())
+        let access = self.app.upgrade().and_then(|app| app.services.find::<topics_server_native_agent::access::Access>());
+        access.map(|access| access.auth.has_credentials_at_boot()).ok_or_else(|| "not wired: server-native-agent::Access".into())
     }
     fn cloud_credentials(&self) -> Result<bool, String> {
         Ok(topics_server_providers::host::cloud::credentials_present())
