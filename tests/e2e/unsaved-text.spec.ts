@@ -213,10 +213,10 @@ test("a file changed on disk meanwhile: both versions are shown, and nothing is 
     await expect.poll(async () => {
       if (!await sides.nth(1).isVisible()) {
         const compare = notice.getByRole("button", { name: "Confronta" });
-        if (await compare.isVisible()) await compare.click();
+        if (await compare.isVisible()) await compare.click({ timeout: 1_000 }).catch(() => {});
         return "gone";
       }
-      const [a, b] = [await sides.nth(0).boundingBox(), await sides.nth(1).boundingBox()];
+      const [a, b] = await Promise.all([0, 1].map((i) => sides.nth(i).boundingBox({ timeout: 1_000 }).catch(() => null)));
       if (!a || !b) return "gone";
       if (b.x + b.width > width + 1) return "outside";
       return b.y >= a.y + a.height - 1 ? "stacked" : "beside";

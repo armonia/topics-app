@@ -58,7 +58,7 @@ function getLanguageExtension(filename: string) {
 const named = (name?: string) => (name ? [showPanel.of(() => {
   const dom = document.createElement('div');
   dom.textContent = name;
-  dom.className = 'px-3 py-1 text-mini font-medium text-app-text-secondary bg-elevated';
+  dom.className = 'px-3 py-1 font-sans text-mini font-medium text-app-text-secondary bg-elevated';
   return { dom, top: true };
 })] : []);
 
