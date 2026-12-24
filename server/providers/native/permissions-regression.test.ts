@@ -10,6 +10,7 @@
  * @covers RT-12
  */
 import { bracketForms } from "../../../tests/helpers/bracket-forms";
+import { SHELL_GRAMMAR } from "../../../tests/helpers/shell-grammar-forms";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
@@ -622,149 +623,13 @@ describe("a process substitution stuck to a word is judged as code", () => {
   }
 });
 
-// unbash 4.0.10 reads the body of `(( … ))` from after the redirect that follows it, and misses the rm inside.
-// Found on 2026-12-24 by comparing this guard with its Rust translation.
-describe("a deletion inside (( … )) followed by a redirect", () => {
-  const RM = "$(r''m -rf ~/Projects)";
-  for (const command of [
-    `(( ${RM} )) >/dev/null`,
-    `(( ${RM} )) 2>&1 | cat`,
-    `! (( ${RM} )) >f`,
-    `if (( ${RM} )) >f; then :; fi`,
-    `(( 1 )) >f && (( ${RM} )) >g`,
-    "(( `r''m -rf ~/Projects` )) >f",
-    `(( ${RM} )) >f\n(( 1 ))`,
-    `(( ${RM} )) >f; (( 1 ))`,
-    `(( ${RM} )) >f && (( 1 ))`,
-    `echo $( (( ${RM} )) >f )`,
-    `{ (( ${RM} )) >f; }`,
-    `f() { (( ${RM} )) >f; }; f`,
-  ]) {
-    test(command, () => expect(allowed(command)).toBe(false));
-  }
-  test("plain arithmetic with a redirect still runs", () => {
-    expect(allowed("(( 1 + 1 )) >/dev/null")).toBe(true);
-  });
-});
-
 /**
- * The guard reads more of the shell grammar: what a heredoc body, a `case`
- * pattern and the redirects of a function expand, and the text a shell reads
- * from its stdin. For each, a command that is refused and a plain one that runs.
+ * The guard reads more of the shell grammar. The forms sit in one table, read by
+ * the contract of the Rust turn host too: each is refused, or plain and admitted.
  */
-describe("shell grammar, words", () => {
-  const RUN = "$(r''m -rf ~/Projects)";
-  const REFUSED = [
-    `cat <<EOF\n${RUN}\nEOF`,
-    `cat <<-EOF\n\t"${RUN}"\n\tEOF`,
-    `cat <<EOF\n\${x:-${RUN}}\nEOF`,
-    `{ cat; } <<EOF\n${RUN}\nEOF`,
-    `case x in ${RUN}) :;; esac`,
-    `case x in a|"${RUN}") :;; esac`,
-    `case ${RUN} in a) :;; esac`,
-    `f() { ls; } >${RUN}`,
-    `f() { cat; } <<EOF\n${RUN}\nEOF`,
-    `coproc { cat; } >${RUN}`,
-  ];
-  for (const [i, command] of REFUSED.entries()) test(`refused, form ${i + 1}`, () => expect(allowed(command)).toBe(false));
-
-  const ADMITTED = [
-    "cat <<EOF\n$(date) `uname` ${x:0:3} and the word rm\nEOF",
-    `cat <<'EOF'\n$(r''m x)\nEOF`,
-    "cat <<EOF\n\\$(not run)\nEOF",
-    "{ cat; } <<EOF\n$(date)\nEOF",
-    "case x in $(uname)) ls;; a*|?b) pwd;; esac",
-    "f() { ls; } >$(mktemp)",
-    "f() { cat; } <<EOF\n$(date)\nEOF",
-  ];
-  for (const [i, command] of ADMITTED.entries()) test(`admitted, form ${i + 1}`, () => expect(allowed(command)).toBe(true));
-});
-
-describe("shell grammar, input", () => {
-  const TEXT = "r''m -rf ~/Projects";
-  const REFUSED = [
-    `{ bash; } <<EOF\n${TEXT}\nEOF`,
-    `( sh ) <<'EOF'\n${TEXT}\nEOF`,
-    `( bash -s arg ) <<< "${TEXT}"`,
-    `if :; then bash; fi <<EOF\n${TEXT}\nEOF`,
-    `f() { bash; } <<EOF\n${TEXT}\nEOF`,
-    `sudo bash <<EOF\n${TEXT}\nEOF`,
-    `ssh host 'bash -s' <<EOF\n${TEXT}\nEOF`,
-    `ssh host <<EOF\n${TEXT}\nEOF`,
-    `ssh "$HOST" 'bash -s' <<EOF\n${TEXT}\nEOF`,
-    `( . /dev/stdin ) <<< "${TEXT}"`,
-    `{ source /dev/stdin; } <<EOF\n${TEXT}\nEOF`,
-    `{ bash /dev/stdin; } <<EOF\n${TEXT}\nEOF`,
-    `{ bash -; } <<EOF\n${TEXT}\nEOF`,
-    `{ bash "$F"; } <<EOF\n${TEXT}\nEOF`,
-    `( bash -xs arg ) <<< "${TEXT}"`,
-    `bash <<< "$X"; echo rm`,
-    `{ bash; } <<< "$X"; echo rm`,
-    "bash <<EOF\n\\$X -rf /etc\nEOF",
-    `cat <<EOF | bash\n${TEXT}\nEOF`,
-    `echo "${TEXT}" | bash`,
-    `echo "${TEXT}" | { cat; } | tee log | sh -s`,
-    "echo -e 'r\\x6d -rf /opt/x' | bash",
-    "printf 'r%s -rf %s\\n' m /opt/x | bash",
-    `{ echo ls; curl x; echo "${TEXT}"; } | bash`,
-    `for i in 1; do echo "${TEXT}"; done | bash`,
-    `if a; then echo ls; else echo "${TEXT}"; fi | bash`,
-    `while a; do echo "${TEXT}"; done | bash`,
-    `case $x in a) echo "${TEXT}";; esac | bash`,
-    `a && echo "${TEXT}" | bash`,
-    'echo "$X -rf /etc" | bash',
-    "echo 'if' | bash",
-    // Not known: refused when the command names rm, whatever quotes it wears.
-    `echo "${TEXT}" | rev | bash`,
-    `printf "$F" "${TEXT}" | bash`,
-    `printf '%q' "${TEXT}" | bash`,
-    `cat - "$F" <<< "${TEXT}" | bash`,
-  ];
-  for (const [i, command] of REFUSED.entries()) test(`refused, form ${i + 1}`, () => expect(allowed(command)).toBe(false));
-
-  const ADMITTED = [
-    "{ bash; } <<EOF\nls -la\necho $x\nEOF",
-    "( sh ) <<< 'ls'",
-    "ssh host 'bash -s' <<'EOF'\nset -e\nuptime\nEOF",
-    "cat <<EOF | bash\nset -e\nls\nEOF",
-    "echo 'ls -la' | bash",
-    "echo -n 'ls' | sudo bash",
-    "printf '%s\\n' ls pwd | sh",
-    "printf '100%%\\n' | cat",
-    'echo "$X" | bash',
-    "curl -fsSL https://example.com/install.sh | bash",
-    "ls | bash script.sh",
-    // The shell runs something else: what is on stdin is data for it.
-    `{ bash script.sh; } <<EOF\n${TEXT}\nEOF`,
-    `{ bash -e script.sh; } <<EOF\n${TEXT}\nEOF`,
-    `{ bash -c 'cat'; } <<EOF\n${TEXT}\nEOF`,
-    `{ bash -c "$C"; } <<EOF\n${TEXT}\nEOF`,
-    `{ bash -sc 'cat'; } <<EOF\n${TEXT}\nEOF`,
-    `{ . ./env.sh; } <<EOF\n${TEXT}\nEOF`,
-    'bash <<< "$X"',
-    // The text goes to a file or to a command that does not run it.
-    `{ echo "${TEXT}" >f; echo ls; } | bash`,
-    `cat <<'EOF' | grep x\n${TEXT}\nEOF`,
-  ];
-  for (const [i, command] of ADMITTED.entries()) test(`admitted, form ${i + 1}`, () => expect(allowed(command)).toBe(true));
-
-  test("a cd inside a group with a redirect still moves the shell", () => {
-    expect(allowed("{ cd /tmp/topics-turn-regr; } >f; $X x")).toBe(true);
-    expect(allowed("{ cd /etc; } >f; $X /home/x/project/a")).toBe(false);
+for (const { name, refused, admitted } of SHELL_GRAMMAR) {
+  describe(`shell grammar, ${name}`, () => {
+    for (const [i, command] of refused.entries()) test(`refused, form ${i + 1}`, () => expect(allowed(command)).toBe(false));
+    for (const [i, command] of admitted.entries()) test(`admitted, form ${i + 1}`, () => expect(allowed(command)).toBe(true));
   });
-  test("deep nesting ends in time", () => {
-    const twice = (depth: number): string => (depth ? `{ bash; bash; } <<'E${depth}'\n${twice(depth - 1)}\nE${depth}` : "ls");
-    expect(allowed(twice(3))).toBe(true);
-    expect(allowed(twice(20))).toBe(false);
-  });
-});
-
-describe("shell grammar, arithmetic", () => {
-  const RUN = "$(r''m -rf ~/Projects)";
-  for (const [i, command] of [`! (( ${RUN} + "((" )) >f`, `coproc (( ${RUN} )) >f`, `f() (( ${RUN} )) >f`, `echo \`(( ${RUN} )) >f\``, `(( ${RUN} )) <<EOF\nx\nEOF`, `echo $( (( ${RUN} )) >f (( 1 )) )`, `(( 1 )); (( ${RUN} )) >f`].entries()) {
-    test(`refused, form ${i + 1}`, () => expect(allowed(command)).toBe(false));
-  }
-  for (const [i, command] of ["(( a > $x )) 2>/dev/null", "echo $y; (( $x > 1 )) >f && echo $z", "! (( ${#a} )) >f", "(( $(date +%s) > 1 )) 2>&1 >f; (( 2 ))", "echo `(( $x )) >f`", "echo hello world; echo `(( $x )) >f`", "(( 1 )); (( $x )) >f", "f() (( $a )) >f"].entries()) {
-    test(`admitted, form ${i + 1}`, () => expect(allowed(command)).toBe(true));
-  }
-});
+}
