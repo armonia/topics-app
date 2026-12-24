@@ -55,6 +55,12 @@ ha prodotto una scheda con le due lingue mescolate in produzione.
 - **GIVEN** due richieste ravvicinate della stessa lingua
 - **THEN** SHALL essere caricata una volta sola
 
+#### Scenario: le parole che servono solo a una pagina a richiesta
+- **GIVEN** le parole di Impostazioni, Git, primo avvio e strumenti della board, che l'avvio non dice
+- **WHEN** una di quelle pagine si apre per la prima volta
+- **THEN** le sue parole SHALL arrivare insieme al suo codice, prima del primo disegno
+- **AND** ogni modulo che ne dice una SHALL portarsele dietro, e nessuna SHALL stare anche nel pacchetto iniziale
+
 ### Requirement: I18N-02 — Le stringhe di una schermata si verificano DOPO che il catalogo è arrivato
 
 La verifica che le stringhe di una schermata esistano in entrambe le lingue SHALL
