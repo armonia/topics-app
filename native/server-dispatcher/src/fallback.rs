@@ -255,3 +255,42 @@ impl Engine {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::fake::{with_engine, Fake};
+
+    fn wall(until_ms: i64, brake: bool) -> PlanWait {
+        PlanWait { until_ms: Some(until_ms), reason: String::new(), asks_a_person: false, slot: None, provider: "claude".into(), brake }
+    }
+
+    #[test]
+    fn a_short_wall_and_a_free_model_never_move_a_card() {
+        with_engine(Fake::new(), |engine, fake| async move {
+            let now = engine.clock();
+            fake.add_card("c1", "p", json!({}));
+            assert_eq!(engine.on_wall(&fake.card("c1"), &wall(now + FALLBACK_MIN_WAIT_MS - 1_000, false)), None);
+            fake.add_card("c2", "p", json!({ "model": "free:x" }));
+            assert_eq!(engine.on_wall(&fake.card("c2"), &wall(now + 10 * FALLBACK_MIN_WAIT_MS, false)), None);
+            assert!(fake.state().comments.is_empty());
+        });
+    }
+
+    /// Crosses the queue part.
+    #[test]
+    fn a_long_wall_moves_the_card_and_it_goes_back_when_the_wall_is_gone() {
+        with_engine(Fake::new(), |engine, fake| async move {
+            let now = engine.clock();
+            fake.add_card("c1", "p", json!({ "model": "claude:opus" }));
+            let mut card = fake.card("c1");
+            assert_eq!(engine.on_wall_mut(&mut card, &wall(now + 10 * FALLBACK_MIN_WAIT_MS, false)), Some("moved"));
+            assert_eq!(fake.card("c1")["model"], "codex");
+            let mut todos = [card];
+            engine.give_back_mut(&mut todos);
+            assert_eq!(todos[0]["model"], "claude:opus");
+        });
+    }
+}

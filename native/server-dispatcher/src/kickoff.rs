@@ -323,3 +323,27 @@ impl Engine {
         render_fanout_kickoff(task, &self.kickoff_facts(task), idx, total)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use crate::fake::{with_engine, Fake};
+
+    #[test]
+    fn the_kickoff_frames_the_card_and_names_the_declared_gates() {
+        with_engine(Fake::new(), |engine, fake| async move {
+            fake.state().board_settings["reviewChecks"] = json!([{ "cmd": "bun test" }, { "cmd": "github-ci:e2e" }]);
+            fake.add_card("c1", "p", json!({ "description": "  do it  ", "bar": "green", "planFirst": true }));
+            let text = engine.build_kickoff(&fake.card("c1"));
+            assert!(text.starts_with("You are the exclusive owner of task `c1` on this Kanban board.\nThe title, description and acceptance bar below"));
+            assert!(text.contains("\nc1\n\ndo it\n\nAcceptance bar: green\n------------\n"));
+            assert!(text.contains("PLAN FIRST") && text.contains("this declared gate in your worktree"));
+            assert!(text.contains("`bun test`") && text.contains("E2E RUNS ON GITHUB CI") && !text.contains("UNIT TESTS RUN"));
+            assert!(text.ends_with("language: it\nStart now."));
+            let attempt = engine.build_fanout_kickoff(&fake.card("c1"), 2, 3);
+            assert!(attempt.starts_with("You are ATTEMPT 2 of 3 on task `c1`"));
+            assert!(attempt.contains("Do NOT move the task's status"));
+        });
+    }
+}
