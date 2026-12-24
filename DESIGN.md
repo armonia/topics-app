@@ -375,6 +375,8 @@ barra dei menu.
 - 23/12 «una nuova tab faccia fare qualsiasi cosa [...] autocomplete intelligente sul contesto,
   eventualmente se è in dubbio dando più opzioni per l'invio» → un solo campo per tutto; la tab diventa
   del tipo giusto dopo l'invio.
+- 24/12 sì di Attilio: nella nuova tab Invio su un testo libero apre una chat, non la ricerca sul web,
+  perché qui si scrive quasi sempre a un agente. La ricerca resta nello stesso campo, una riga più sotto.
 - 23/12 «la tab che si vede sulla finestra sia un breadcrumb fatto bene» → il titolo dice dove sei
   (progetto, poi oggetto) e ogni pezzo si clicca.
 - 23/12 «se da una finestra clicchi su una tab di un'altra finestra poi metteva in focus quella» → un
