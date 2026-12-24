@@ -182,12 +182,13 @@ const AUTONOMY_REFUSAL: &str = "è un'operazione che non si annulla, e questa co
 
 /// `decide` for a `bash` call past the `ask` gate: the message the model reads, or none.
 pub fn bash_refusal(command: &str, autonomy: &str, scope: &Scope) -> Option<String> {
+    // First, so a line too long to judge never reaches the other parsers.
+    if let Some(r) = crate::folder_guard::reason(command, scope.cwd) {
+        return Some(r.to_string());
+    }
     // Not an autonomy matter: a mistyped option order kills processes that are not ours, at every level.
     if let Some(r) = kill_guard_reason(command) {
         return Some(r);
-    }
-    if let Some(r) = crate::folder_guard::reason(command, scope.cwd) {
-        return Some(r.to_string());
     }
     if let Some(root) = scope.production_root {
         if let Some(r) = crate::live_checkout::refusal(command, scope.cwd, root) {

@@ -190,7 +190,8 @@ export function decide(
   // Not an autonomy matter: a mistyped option order kills processes that are not ours, at every level.
   if (tool === "bash") {
     const command = String(input.command ?? "");
-    const reason = killGuardReason(command) ?? folderGuardReason(command, scope?.cwd ?? homeDir());
+    // First: it also refuses a line too long to judge, before any pattern below reads it.
+    const reason = folderGuardReason(command, scope?.cwd ?? homeDir()) ?? killGuardReason(command);
     if (reason) return { allow: false, reason };
     if (scope?.productionRoot && scope.cwd) {
       const liveReason = liveCheckoutRefusal(command, scope.cwd, scope.productionRoot);

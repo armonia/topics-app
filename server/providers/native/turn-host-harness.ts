@@ -15,8 +15,8 @@ export const HOST_CMD: string[] = process.env.TOPICS_TURN_HOST_CMD
   ? JSON.parse(process.env.TOPICS_TURN_HOST_CMD)
   : [resolve(import.meta.dir, "../../../native/turn-host/target/release/turn-host"), "--pool"];
 
-export function startHost(opts: { cmd?: string[]; fakeApi?: FakeAnthropic; env?: Record<string, string>; prepare?: (home: string) => void } = {}) {
-  const home = mkdtempSync(join(tmpdir(), "turn-host-contract-"));
+export function startHost(opts: { cmd?: string[]; fakeApi?: FakeAnthropic; env?: Record<string, string>; prepare?: (home: string) => void; home?: string } = {}) {
+  const home = opts.home ?? mkdtempSync(join(tmpdir(), "turn-host-contract-"));
   if (opts.fakeApi) installFakeAnthropic(home, opts.fakeApi.baseUrl);
   opts.prepare?.(home);
   const env: Record<string, string> = {};

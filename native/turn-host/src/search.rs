@@ -5,9 +5,7 @@
 //! is never walked into nor grepped) and `glob-files.ts` (an in-process walk
 //! with Bun's glob syntax, no shell). Messages and limits are those of `tools.ts`.
 //!
-//! One difference by construction: the case fold of a name is upper-then-lower
-//! without NFKC first. NFKC only folds MORE than APFS does (fullwidth letters),
-//! so dropping it can never let a protected name through.
+//! A name is folded as `protected-app-data.ts` folds it: NFKC, then upper, then lower.
 
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -87,7 +85,7 @@ fn text(p: &Path) -> String {
 /// A name as the file system compares it (see the module note on NFKC).
 fn fold(s: &str) -> String {
     if FOLD_CASE {
-        s.to_uppercase().to_lowercase()
+        unicode_normalization::UnicodeNormalization::nfkc(s).collect::<String>().to_uppercase().to_lowercase()
     } else {
         s.to_string()
     }
@@ -430,6 +428,7 @@ struct Walk<'a> {
     skipped: BTreeSet<String>,
     entries: usize,
     truncated: bool,
+    secrets: Vec<crate::folder_places::Item>,
     abort: &'a watch::Receiver<Option<String>>,
 }
 
@@ -448,6 +447,9 @@ impl Walk<'_> {
                 return;
             }
             let path = if rel.is_empty() { name.clone() } else { format!("{rel}/{name}") };
+            if crate::folder_places::is_protected_path(&dir.join(&name).to_string_lossy(), &self.secrets) {
+                continue;
+            }
             if kind.is_dir() {
                 if self.dirs_only && self.whole.is_match(&path) {
                     self.files.push(format!("{path}/"));
@@ -517,6 +519,7 @@ pub fn glob_files(root: &Path, pattern: &str, within: &Path, home: &Path, abort:
         SearchRoot::Refused { reason, .. } => return Err(reason),
     };
     let mut w = Walk {
+        secrets: crate::folder_places::protected_items(),
         home: &home,
         base: &base,
         whole,
@@ -623,6 +626,13 @@ pub async fn grep(input: &Value, workspace: &Path, home: &Path, abort: watch::Re
     }
     for ex in protected_dir_excludes(&root, &search_home) {
         args.push(format!("--exclude-dir={ex}"));
+    }
+    // By name, which is all grep takes: a namesake elsewhere in the same search is left out too.
+    for rel in crate::folder_places::protected_below(&root.to_string_lossy(), &crate::folder_places::protected_items()) {
+        if let Some(name) = rel.last() {
+            args.push(format!("--exclude-dir={name}"));
+            args.push(format!("--exclude={name}"));
+        }
     }
     // `-e`: a leading `-` is a pattern, not an option.
     args.extend(["-e".into(), arg_text(&input["pattern"]), text(&root)]);

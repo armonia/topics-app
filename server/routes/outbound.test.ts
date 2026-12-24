@@ -307,6 +307,26 @@ describe("POST /outbound/mail", () => {
     expect(recorded()).toEqual([]);
   });
 
+  /** @covers PERMPOL-03 */
+  test("a credentials file is not attached, also when the workspace is above it", async () => {
+    const workspace = join(root, "home-workspace");
+    mkdirSync(join(workspace, ".ssh"), { recursive: true });
+    writeFileSync(join(workspace, ".ssh/id_fake"), "made up\n", "utf8");
+    const saved = process.env.HOME;
+    process.env.HOME = workspace;
+    try {
+      const h = makeHarness({ workspace });
+      const resp = (await h.call(mailPath("topic:abcd1260"), { ...message, attachments: [".ssh/id_fake"], legMs: 150 }))!;
+      expect(resp.status).toBe(400);
+      expect(String((await resp.json() as Record<string, unknown>).error)).toContain("protected");
+      expect(recorded()).toEqual([]);
+    } finally {
+      if (saved === undefined) delete process.env.HOME;
+      else process.env.HOME = saved;
+      cancelAsk("topic:abcd1260", "fine del test");
+    }
+  });
+
   test("an attachment INSIDE the workspace reaches the CLI as a FROZEN copy, with its bytes", async () => {
     const workspace = join(root, "workspace");
     mkdirSync(workspace, { recursive: true });

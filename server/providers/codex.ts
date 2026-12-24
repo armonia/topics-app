@@ -37,6 +37,7 @@ import { isSpawnedChildSession } from "../lib/subagent-tool-policy";
 import { isHumanHold } from "../lib/human-hold";
 import { armProviderTurnTimeout } from "../lib/turn-deadline";
 import { resolveCodexBin } from "../lib/codex-bin";
+import { codexGuardArgs, codexTakesGuard } from "../lib/shell-guard-hook";
 import { resolveAppDataDir } from "../lib/data-dir";
 import { resolveCodexReasoningEffort } from "../lib/topics-agent-prompt";
 import { topicsMcpBridgeSpec } from "./claude-code";
@@ -602,6 +603,7 @@ export class CodexProvider implements AIProvider {
       isolated: globalOrchestrator,
       bridge,
       reasoningEffort,
+      guard: codexTakesGuard(bin) ? codexGuardArgs() : undefined,
     };
     const args = invocation.mode === "resume"
       ? buildCodexResumeArgs({ ...argsOpts, threadId: invocation.threadId })
@@ -1200,7 +1202,7 @@ export class CodexProvider implements AIProvider {
     // Only forward --model when explicitly configured; otherwise let the CLI
     // pick from ~/.codex/config.toml so ChatGPT-account-bound models work
     // (e.g. gpt-5-codex is rejected for ChatGPT-account auth). Mirrors sendChat.
-    const args = buildCodexOneshotArgs({ ...options, model: this.forwardedModel(options) });
+    const args = buildCodexOneshotArgs({ ...options, model: this.forwardedModel(options), guard: codexTakesGuard(bin) ? codexGuardArgs() : undefined });
 
     try {
       return await new Promise<CompletionResult>((resolve, reject) => {

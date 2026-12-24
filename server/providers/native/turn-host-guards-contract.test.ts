@@ -26,6 +26,7 @@ import { bracketForms } from "../../../tests/helpers/bracket-forms";
 import { ORDINARY_PUSHES, FORCED_PUSHES } from "../../../tests/helpers/push-forms";
 import { SHELL_GRAMMAR } from "../../../tests/helpers/shell-grammar-forms";
 import { fileCalls, linesAllowed, linesRefused, makeProtectedTree, MARK, searchesAbove, type ProtectedTree } from "../../../tests/helpers/protected-folder-forms";
+import { allowedLines, makeSecretHome, PROTECTED_FILES, refusedLines } from "../../../tests/helpers/protected-shell-lines";
 
 const TOOLS = CODING_TOOLS.filter((t) => ["read_file", "write_file", "edit_file", "grep", "glob", "bash"].includes(t.name));
 const newDir = (prefix: string) => realpathSync(mkdtempSync(join(tmpdir(), prefix)));
@@ -57,8 +58,8 @@ function guardSpec(key: string, scen: string, workspace: string, extra: Record<s
 }
 
 /** One turn through the pool, to its exit frame: the tool results in call order. */
-async function runTurn(fake: FakeAnthropic, scen: string, workspace: string, extra: Record<string, unknown>, env: Record<string, string> = {}, prepare?: (home: string) => void) {
-  const h = startHost({ fakeApi: fake, env, ...(prepare ? { prepare } : {}) });
+async function runTurn(fake: FakeAnthropic, scen: string, workspace: string, extra: Record<string, unknown>, env: Record<string, string> = {}, prepare?: (home: string) => void, fixedHome?: string) {
+  const h = startHost({ fakeApi: fake, env, home: fixedHome, ...(prepare ? { prepare } : {}) });
   h.send(`t1\t${guardSpec(`topic:${scen}`, scen, workspace, extra)}`);
   await h.until(() => h.of("t1").includes("\x01exit 0"), 60_000);
   const results = events(h.of("t1")).filter((e: Ev) => e.e === "tool_result") as Array<{ r: string; err?: boolean }>;
@@ -514,4 +515,53 @@ describe("turn host gate, forms the port once read unlike the server", () => {
     expectSameVerdicts(results, expected);
     expect(existsSync(precious)).toBe(true);
   }, 90_000);
+});
+
+/**
+ * @covers PERMPOL-03, RT-11
+ */
+describe("turn host gate, protected places and credentials", () => {
+  let fake: FakeAnthropic;
+  let home: string;
+  const lines = () => [...refusedLines(home), ...allowedLines()].map(bash);
+  const files = (): Call[] => [
+    ...PROTECTED_FILES.map((path) => ({ name: "read_file", input: { path } })),
+    { name: "glob", input: { pattern: "**/*" } },
+    // The server's grep is the one at its POSIX path.
+    ...(process.platform === "win32" ? [] : [{ name: "grep", input: { pattern: "made" } }]),
+  ];
+  beforeAll(async () => {
+    home = makeSecretHome(newDir("turn-host-guards-secrets-"));
+    fake = await startFakeAnthropic({
+      "secret-files": [{ tools: files() }, { text: "ran" }],
+      "secret-lines": [{ tools: lines() }, { text: "ran" }],
+    });
+  });
+  afterAll(async () => { await fake.close(); rmSync(home, { recursive: true, force: true }); });
+
+  test("every place of the list is closed to the file tools of both", async () => {
+    const { results } = await runTurn(fake, "secret-files", home, { autonomy: "auto-apply" }, {}, undefined, home);
+    expect(results.length).toBe(files().length);
+    const saved = { HOME: process.env.HOME, TOPICS_HOME: process.env.TOPICS_HOME };
+    Object.assign(process.env, { HOME: home, TOPICS_HOME: join(home, ".topics") });
+    try {
+      for (const [i, call] of files().entries()) {
+        const out = await executeTool(call.name, call.input, { workspace: home });
+        expect({ call, r: results[i]!.r, err: results[i]!.err ?? false }).toEqual({ call, r: out.content, err: out.isError ?? false });
+        if (call.name === "read_file") expect({ call, err: results[i]!.err }).toEqual({ call, err: true });
+      }
+    } finally {
+      for (const [k, v] of Object.entries(saved)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
+  }, 90_000);
+
+  test("every shell line of the list is judged the same by both", async () => {
+    const { results } = await runTurn(fake, "secret-lines", home, { autonomy: "yolo" }, {}, undefined, home);
+    const expected = withEnv({ TOPICS_HOME: join(home, ".topics") }, () => serverVerdicts(lines(), "yolo", home, {}, home));
+    expect(expected.map((v) => v !== null)).toEqual([...refusedLines(home).map(() => true), ...allowedLines().map(() => false)]);
+    expectSameVerdicts(results, expected);
+  }, 180_000);
 });

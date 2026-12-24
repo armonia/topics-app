@@ -88,12 +88,12 @@ fn outside_error(p: &str) -> String {
 }
 
 fn protected_error(p: &str) -> String {
-    format!("a protected folder of Topics, not opened: {p}")
+    format!("a protected folder or credentials file, not opened: {p}")
 }
 
 /// For a file about to be opened, links followed (`requireNotTopicsSecret`).
 fn is_protected(p: &Path) -> bool {
-    crate::search::names_topics_folder(p) || crate::search::reaches_topics_folder(p)
+    crate::search::names_topics_folder(p) || crate::search::reaches_topics_folder(p) || crate::folder_places::reaches_protected(p, &crate::folder_places::protected_items())
 }
 
 /// `safePath` for the other tools of the host (bash's `cwd`).
@@ -114,7 +114,7 @@ fn safe_path(workspace: &Path, p: &str) -> Result<PathBuf, String> {
     let abs = absolute(p, workspace);
     if !abs.starts_with(normalize(workspace)) {
         Err(outside_error(p))
-    } else if crate::search::names_topics_folder(&abs) {
+    } else if crate::search::names_topics_folder(&abs) || crate::folder_places::is_protected_path(&abs.to_string_lossy(), &crate::folder_places::protected_items()) {
         Err(protected_error(p))
     } else {
         Ok(abs)

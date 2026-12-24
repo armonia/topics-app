@@ -31,6 +31,11 @@ fn refuse(cmd: &str) -> Option<String> {
 const UNPARSED: &str = "comando che non si riesce ad analizzare";
 const OPAQUE: &str = "comando dal nome non letterale";
 
+/// Refused without being read: by the parser's depth, or by the length cap on the line, which comes first.
+fn unread(r: String) -> bool {
+    r.contains(UNPARSED) || r == crate::folder_guard::REASON_TOO_LONG
+}
+
 fn substitutions(levels: usize, payload: &str) -> String {
     format!("echo {}$({payload}{}", "$(echo ".repeat(levels - 1), ")".repeat(levels))
 }
@@ -43,11 +48,11 @@ fn code_nested_past_the_parser_depth_is_refused_as_unparsed() {
     assert!(refuse(&substitutions(256, "R=r; M=m; $R$M -rf /opt/x")).is_some_and(|r| r.contains(OPAQUE)));
     assert_eq!(refuse(&substitutions(256, "echo hi")), None);
     assert!(refuse(&substitutions(257, "echo hi")).is_some_and(|r| r.contains(UNPARSED)));
-    assert!(refuse(&substitutions(5000, "echo hi")).is_some_and(|r| r.contains(UNPARSED)));
+    assert!(refuse(&substitutions(5000, "echo hi")).is_some_and(unread));
     for depth in [257, 300, 20_000] {
-        assert!(refuse(&format!("{}echo hi{}", "{ ".repeat(depth), "; }".repeat(depth))).is_some_and(|r| r.contains(UNPARSED)), "brace groups {depth}");
-        assert!(refuse(&format!("{}echo hi{}", "( ".repeat(depth), " )".repeat(depth))).is_some_and(|r| r.contains(UNPARSED)), "subshells {depth}");
-        assert!(refuse(&format!("{}$(echo hi){}", ": ${x:-".repeat(depth), "}".repeat(depth))).is_some_and(|r| r.contains(UNPARSED)), "parameter operands {depth}");
+        assert!(refuse(&format!("{}echo hi{}", "{ ".repeat(depth), "; }".repeat(depth))).is_some_and(unread), "brace groups {depth}");
+        assert!(refuse(&format!("{}echo hi{}", "( ".repeat(depth), " )".repeat(depth))).is_some_and(unread), "subshells {depth}");
+        assert!(refuse(&format!("{}$(echo hi){}", ": ${x:-".repeat(depth), "}".repeat(depth))).is_some_and(unread), "parameter operands {depth}");
     }
     assert_eq!(refuse(&format!("{}echo hi{}", "{ ".repeat(256), "; }".repeat(256))), None);
     assert_eq!(refuse(&format!("{}$(echo hi){}", ": ${x:-".repeat(256), "}".repeat(256))), None);
@@ -265,7 +270,7 @@ fn nested_assignments_cost_linear_time() {
     assert!(verdict_within(&nest(40, "rm -rf /opt/x"), 5).is_some());
     assert_eq!(verdict_within(&nest(256, "echo hi"), 5), None);
     assert!(verdict_within(&nest(257, "echo hi"), 5).is_some_and(|r| r.contains(UNPARSED)));
-    assert!(verdict_within(&nest(20_000, "echo hi"), 10).is_some_and(|r| r.contains(UNPARSED)));
+    assert!(verdict_within(&nest(20_000, "echo hi"), 10).is_some_and(unread));
 }
 
 #[test]
