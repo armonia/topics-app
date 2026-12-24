@@ -35,6 +35,7 @@ import { NEXT_WAITING_EVENT } from '../state/waitingQueue';
 import { OPEN_INBOX_EVENT } from '../lib/inboxEvents';
 import { closeFind, isFindOpen, openFind, resolveFindPane, runFindFallback, stepFind } from '../state/findRegistry';
 import { usesCtrl } from '../lib/shortcutLabel';
+import { projectRootOf } from '../state/projectRoots';
 
 /**
  * "Zoom the conversation that has the focus" — asked from the keyboard.
@@ -197,7 +198,7 @@ export function useKeyboardShortcuts(args: UseKeyboardShortcutsArgs): void {
         .filter(Boolean) as string[];
       const ordered = [...new Set([...(focused ? [focused] : []), ...open])];
       if (ordered.length > 0) return ordered;
-      return [...new Set(Object.values(topicsRef.current).map(t => t.projectPath).filter(Boolean))] as string[];
+      return [...new Set(Object.values(topicsRef.current).flatMap(t => (t.projectPath ? [projectRootOf(t.projectPath)] : [])))];
     };
 
     /** ⌘P = per nome, ⇧⌘F = nel contenuto. Stessa superficie, due modi. */

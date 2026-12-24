@@ -10,6 +10,7 @@ import { getProjectLabel } from './projectLabel';
 import { agentTerminalIds, agentTopicIds, holdsProjectRow, isAgentPath } from './agentSessions';
 import type { ClosedTabRecord } from '../state/pane/adapters/closedTabRecord';
 import { topicBySessionKey, topicList } from './topicList';
+import { NO_PROJECT_ROOTS, resolveProjectFolder, resolveProjectRoot, worktreeFolderName, type ProjectRootContext } from './projectRoot';
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -68,6 +69,8 @@ export interface SidebarItem {
    *  reopening locally. Renders the trailing AppWindow glyph. */
   detachedWindowLabel?: string;
   projectPath?: string;      // for project items: the path; for children: their parent project
+  /** Set on a row that lives in a git worktree of its project: the folder's name. */
+  worktreeFolder?: string;
   /** Set on a row that was folded under a parent project (accorpa): the label of the project it really belongs to. */
   viaProject?: string;
   children?: SidebarItem[];  // only for project items (accordion content)
@@ -252,6 +255,9 @@ interface BuildSidebarItemsOpts {
    *  `projectPath` is a key here is grouped under the value instead of seeding
    *  a duplicate project row. Default empty: paths are taken as they are. */
   worktreeRoots?: Readonly<Record<string, string>>;
+  /** Everything known about worktrees (`state/projectRoots.ts`): a folder of any
+   *  source resolves to its project. Wins over `worktreeRoots`. */
+  projectRoots?: ProjectRootContext;
 }
 
 /**
@@ -286,10 +292,21 @@ interface SidebarTopicView {
    *  map, and it keeps the live topics only (`liveTopicsOfProject`). */
   liveTopics: Record<string, Topic>;
   index: SidebarTopicIndex;
-  worktreeRoots: Readonly<Record<string, string>>;
+  roots: ProjectRootContext;
+  /** Topic id -> the worktree folder name of a topic moved under its project. */
+  folderByTopic: Map<string, string>;
 }
 
-const NO_WORKTREE_ROOTS: Readonly<Record<string, string>> = {};
+const contextOfRoots = new WeakMap<Readonly<Record<string, string>>, ProjectRootContext>();
+/** One context per roots map, so the view cache holds across rebuilds. */
+function rootContextOf(opts: BuildSidebarItemsOpts): ProjectRootContext {
+  if (opts.projectRoots) return opts.projectRoots;
+  if (!opts.worktreeRoots) return NO_PROJECT_ROOTS;
+  let ctx = contextOfRoots.get(opts.worktreeRoots);
+  if (!ctx) contextOfRoots.set(opts.worktreeRoots, ctx = { roots: opts.worktreeRoots });
+  return ctx;
+}
+
 const sidebarTopicViewCache = new WeakMap<Record<string, Topic>, SidebarTopicView>();
 
 /**
@@ -300,13 +317,20 @@ const sidebarTopicViewCache = new WeakMap<Record<string, Topic>, SidebarTopicVie
  * (they nest, group and show with «archived» on); they are just not copied into a
  * map nobody reads whole.
  */
-function sidebarTopicIndex(allTopics: Record<string, Topic>, worktreeRoots: Readonly<Record<string, string>>): SidebarTopicView {
+function sidebarTopicIndex(allTopics: Record<string, Topic>, roots: ProjectRootContext): SidebarTopicView {
   const hit = sidebarTopicViewCache.get(allTopics);
-  if (hit && hit.worktreeRoots === worktreeRoots) return hit;
+  if (hit && hit.roots === roots) return hit;
   // The agents' sessions (Jarvis, Visione…) live under the «Agenti» row only,
   // open tab or not: the normal list never shows them.
   const agentIds = agentTopicIds(allTopics);
-  const remap = Object.keys(worktreeRoots).length > 0;
+  const folderByTopic = new Map<string, string>();
+  // Thousands of archived topics share a few hundred folders.
+  const rootByPath = new Map<string, string>();
+  const rootOf = (path: string): string => {
+    let root = rootByPath.get(path);
+    if (root === undefined) rootByPath.set(path, root = resolveProjectRoot(path, roots));
+    return root;
+  };
   const liveTopics: Record<string, Topic> = {};
   const projectPaths = new Set<string>();
   const hasChat = (sessionKey: string): boolean => {
@@ -319,8 +343,10 @@ function sidebarTopicIndex(allTopics: Record<string, Topic>, worktreeRoots: Read
   for (const raw of topicList(allTopics)) {
     if (agentIds.has(raw.id)) continue;
     // A topic living in a linked worktree is grouped under its registered project.
-    const root = remap && raw.projectPath ? worktreeRoots[raw.projectPath] : undefined;
-    const t = root ? { ...raw, projectPath: root } : raw;
+    const root = raw.projectPath ? rootOf(raw.projectPath) : undefined;
+    const moved = root !== raw.projectPath;
+    if (moved) folderByTopic.set(raw.id, worktreeFolderName(raw.projectPath, roots) ?? '');
+    const t = moved ? { ...raw, projectPath: root } : raw;
     if (!t.archived) liveTopics[t.id] = t;
     const parent = t.subagentOf ?? t.adoptedBy;
     if (parent && parent !== t.sessionKey) nestCandidates.push(t);
@@ -333,13 +359,20 @@ function sidebarTopicIndex(allTopics: Record<string, Topic>, worktreeRoots: Read
       standaloneChats.push(t);
     }
   }
-  const view = { liveTopics, worktreeRoots, index: { projectPaths: [...projectPaths], hasChat, nestCandidates, topicsByProject, standaloneChats } };
+  const view = { liveTopics, roots, folderByTopic, index: { projectPaths: [...projectPaths], hasChat, nestCandidates, topicsByProject, standaloneChats } };
   sidebarTopicViewCache.set(allTopics, view);
   return view;
 }
 
 export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
-  const { liveTopics, index: topicIndex } = sidebarTopicIndex(opts.topics, opts.worktreeRoots ?? NO_WORKTREE_ROOTS);
+  const roots = rootContextOf(opts);
+  const rootOf = (path: string) => resolveProjectRoot(path, roots);
+  const { liveTopics, index: topicIndex, folderByTopic } = sidebarTopicIndex(opts.topics, roots);
+  const topicFolder = (id: string) => (folderByTopic.get(id) ? { worktreeFolder: folderByTopic.get(id) } : {});
+  const terminalFolder = (ts: TerminalSessionInfo) => {
+    const worktreeFolder = worktreeFolderName(ts.cwd, roots);
+    return worktreeFolder ? { worktreeFolder } : {};
+  };
   const { workspaceProjects = [], terminalSessions: allTerminals = [], browserContexts = [], showArchived, openPanels = [], projectOpenPanes = {}, attention = new Map(), pinnedIds = new Set<string>(), detachedTopicIds = new Map<string, { windowId: string; windowLabel?: string }>(), paneTitleById = new Map<string, string>(), browserOriginById = new Map<string, BrowserOrigin>(), sessionLastActivityById = new Map<string, number>() } = opts;
   // Their terminal sub-agents go with them: here they would have no parent row.
   const agentTerms = agentTopicIds(opts.topics).size === 0 ? null : agentTerminalIds(opts.topics, allTerminals);
@@ -411,20 +444,44 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
   // project node (catch-all "generale" agent sessions) — they render ungrouped.
   // An agent's home folder (Jarvis, Visione…) is not a project: its sessions
   // live under the «Agenti» row, and an open one is listed like a loose chat.
-  const projectPaths = new Set<string>(workspaceProjects.filter((pp) => !isAgentPath(pp)));
+  const projectPaths = new Set<string>();
+  // The worktree folders each project answers for: their saved tabs are its tabs.
+  const foldersByProject = new Map<string, Set<string>>();
+  // Every source of a project row goes through here: a worktree never is one.
+  const addProject = (path: string): string | null => {
+    const root = rootOf(path);
+    if (isAgentPath(root)) return null;
+    projectPaths.add(root);
+    if (root !== path) {
+      const folders = foldersByProject.get(root);
+      if (folders) folders.add(path); else foldersByProject.set(root, new Set([path]));
+    }
+    return root;
+  };
+  for (const pp of workspaceProjects) addProject(pp);
   for (const pp of topicIndex.projectPaths) projectPaths.add(pp);
+  const openProjects = new Set<string>();
   for (const id of openPanels) {
     if (isProjectPaneId(id)) {
       const pp = getProjectPathFromPaneId(id);
-      if (pp && !isAgentPath(pp)) projectPaths.add(pp);
+      const root = pp ? addProject(pp) : null;
+      if (root) openProjects.add(root);
     }
+  }
+  const closedProjects = new Set<string>();
+  for (const id of closedById.keys()) {
+    const pp = getProjectPathFromPaneId(id);
+    if (pp) closedProjects.add(rootOf(pp));
   }
   // Seed pinned projects: a pinned project with no topics, no workspace entry
   // and no open pane still needs a row — the gate escape below can't emit a
   // path nobody collected. Pin keys carry the RAW path (`project:<rawPath>`),
   // and chat pins are bare topic ids, so the prefix check can't misfire.
+  const pinnedProjects = new Set<string>();
   for (const key of pinnedIds) {
-    if (key.startsWith('project:') && !isAgentPath(key.slice('project:'.length))) projectPaths.add(key.slice('project:'.length));
+    if (!key.startsWith('project:')) continue;
+    const root = addProject(key.slice('project:'.length));
+    if (root) pinnedProjects.add(root);
   }
 
   // Pinned browsers whose tab is CLOSED and whose durable origin points at a
@@ -439,7 +496,7 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
     const origin = browserOriginById.get(key);
     if (origin?.projectPath) {
       pinnedProjectBrowsers.set(key, origin);
-      projectPaths.add(origin.projectPath);
+      addProject(origin.projectPath);
     }
   }
 
@@ -528,6 +585,7 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
   const toSubAgentItem = (ts: TerminalSessionInfo): SidebarItem => {
     const nested = buildSubAgentItems(ts.id);
     return {
+      ...terminalFolder(ts),
       id: `terminal:${ts.id}`,
       type: 'terminal' as const,
       name: ts.name,
@@ -553,6 +611,7 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
       ...attentionFields(chatRowAttention(t, attention)),
       archived: t.archived,
       ...(t.projectPath ? { projectPath: t.projectPath } : {}),
+      ...topicFolder(t.id),
       topic: t,
       ...(pinnedIds.has(t.id) ? { pinned: true } : {}),
       ...(nested.length ? { subAgents: nested } : {}),
@@ -592,8 +651,9 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
     if (isNestedSubAgent(ts)) continue;
     // Match terminal cwd to the most specific project path
     let matched = false;
+    const cwd = resolveProjectFolder(ts.cwd, roots);
     for (const pp of sortedProjectPaths) {
-      if (ts.cwd === pp || ts.cwd.startsWith(pp + '/')) {
+      if (cwd === pp || cwd.startsWith(pp + '/')) {
         const arr = terminalsByProject.get(pp) || [];
         arr.push(ts);
         terminalsByProject.set(pp, arr);
@@ -608,19 +668,26 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
   // Everything in the sidebar is tab-driven: only show if there's an open tab or unread.
   // A project appears if: its project pane is open, OR any child has an open tab / unread.
 
+  const mappedTerminals = terminalSessions.map((ts) => {
+    const cwd = resolveProjectFolder(ts.cwd, roots);
+    return cwd === ts.cwd ? ts : { ...ts, cwd };
+  });
+
   for (const pp of projectPaths) {
     const projectTopics = topicsByProject.get(pp) || [];
     const projectTerminals = terminalsByProject.get(pp) || [];
     // Collect the set of pane IDs open inside this project's ProjectWindow
     // Merge callback data (live) with persisted localStorage (for initial load)
-    const callbackPanes = projectOpenPanes[pp] || [];
-    const { ids: persistedPanes, browserTitles: persistedBrowserTitles } = readProjectPaneEntries(pp);
-    for (const [pid, title] of persistedBrowserTitles) projectBrowserTitles.set(pid, title);
-    const internalPaneIds = new Set([...callbackPanes, ...persistedPanes]);
+    const internalPaneIds = new Set<string>();
+    for (const folder of [pp, ...(foldersByProject.get(pp) ?? [])]) {
+      const { ids: persistedPanes, browserTitles: persistedBrowserTitles } = readProjectPaneEntries(folder);
+      for (const [pid, title] of persistedBrowserTitles) projectBrowserTitles.set(pid, title);
+      for (const id of projectOpenPanes[folder] ?? []) internalPaneIds.add(id);
+      for (const id of persistedPanes) internalPaneIds.add(id);
+    }
 
     // Project pane open as a top-level tab?
-    const projectPaneId = `project:${encodeURIComponent(pp)}`;
-    const hasProjectTab = openPanelSet.has(projectPaneId);
+    const hasProjectTab = openProjects.has(pp);
 
     // Pinned escape: a pinned chat stays listed even archived (a pre-feature
     // close archived it; reopen self-heals via openPanel's unarchive).
@@ -668,6 +735,7 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
         ...attentionFields(chatAttention),
         archived: t.archived,
         projectPath: pp,
+        ...topicFolder(t.id),
         topic: t,
         ...(pinnedIds.has(t.id) ? { pinned: true } : {}),
         ...(chatPinOnly ? { pinOnly: true } : {}),
@@ -708,6 +776,7 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
         ...attentionFields(termAttention),
         archived: false,
         projectPath: pp,
+        ...terminalFolder(ts),
         terminal: ts,
         ...(pinnedIds.has(termPaneId) ? { pinned: true } : {}),
         ...(pinnedIds.has(termPaneId) && !internalPaneIds.has(termPaneId) && !openPanelSet.has(termPaneId) && !orchestratorManaged && termAttention.count === 0
@@ -731,17 +800,19 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
     // leaking to §5 as a top-level Fissati row. Marking them in
     // projectInternalBrowserIds keeps §5 from listing them again.
     for (const [paneId, origin] of pinnedProjectBrowsers) {
-      if (origin.projectPath !== pp) continue;
+      if (!origin.projectPath || rootOf(origin.projectPath) !== pp) continue;
       if (internalPaneIds.has(paneId) || projectInternalBrowserIds.has(paneId)) continue;
       projectInternalBrowserIds.add(paneId);
-      children.push(buildBrowserItem(paneId, pp, false));
+      const worktreeFolder = worktreeFolderName(origin.projectPath, roots);
+      children.push({ ...buildBrowserItem(paneId, pp, false), ...(worktreeFolder ? { worktreeFolder } : {}) });
     }
 
     // Project shows if: has project tab, or has visible children — or is
     // pinned (Fissati escape; pin keys use the raw-path item id form).
     // A closed project tab keeps its row until archived (the closed state).
-    const projectClosed = !hasProjectTab && closedById.has(projectPaneId);
-    if (!hasProjectTab && children.length === 0 && !pinnedIds.has(`project:${pp}`) && !projectClosed) continue;
+    const projectClosed = !hasProjectTab && closedProjects.has(pp);
+    const projectPinned = pinnedProjects.has(pp);
+    if (!hasProjectTab && children.length === 0 && !projectPinned && !projectClosed) continue;
 
     children.sort(byAttentionThenActivity);
 
@@ -752,7 +823,7 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
     // project row and the project tab always show one count: the lit children
     // of the project (by topic.projectPath / terminal cwd), not just the rows
     // we chose to render.
-    const litChildren = projectAttentionChildren(attention, pp, liveTopics, terminalSessions);
+    const litChildren = projectAttentionChildren(attention, pp, liveTopics, mappedTerminals);
     const projectNotifications = litChildren.length;
     const projectLitSince = litChildren.reduce((m, c) => Math.max(m, c.attention.since), 0);
 
@@ -779,11 +850,11 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
       archived: projectTopics.length > 0 && projectTopics.every((t) => t.archived),
       projectPath: pp,
       children,
-      ...(pinnedIds.has(`project:${pp}`) ? { pinned: true } : {}),
+      ...(projectPinned ? { pinned: true } : {}),
       // Il caso che ha fatto sparire «edm contratto»: un progetto le cui chat
       // sono tutte archiviate non ha figli visibili e, senza tab, esisteva in
       // sidebar SOLO perché fissato.
-      ...(pinnedIds.has(`project:${pp}`) && !hasProjectTab && children.length === 0 && !projectClosed ? { pinOnly: true } : {}),
+      ...(projectPinned && !hasProjectTab && children.length === 0 && !projectClosed ? { pinOnly: true } : {}),
       ...(projectClosed ? { closed: true } : {}),
     });
   }
@@ -821,6 +892,7 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
       lastActivity: topicTimestamp(t),
       ...attentionFields(chatAttention),
       archived: t.archived,
+      ...topicFolder(t.id),
       topic: t,
       ...(pinnedIds.has(t.id) ? { pinned: true } : {}),
       ...(chatPinOnly ? { pinOnly: true } : {}),
@@ -857,6 +929,7 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
       lastActivity: terminalLastActivity(ts, sessionLastActivityById),
       ...attentionFields(termAttention),
       archived: false,
+      ...terminalFolder(ts),
       terminal: ts,
       ...(pinnedIds.has(paneId) ? { pinned: true } : {}),
       ...(pinnedIds.has(paneId) && !openPanelSet.has(paneId) && !orchestratorManaged && termAttention.count === 0 && !termClosed ? { pinOnly: true } : {}),
