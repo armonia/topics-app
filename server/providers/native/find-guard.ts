@@ -24,7 +24,11 @@ export type FindPlan = {
 const EXEC = new Set(["-exec", "-execdir", "-ok", "-okdir"]);
 /** Commands an `-exec` runs that lose or move work without being rm. */
 const EFFECTS = new Set(["git", "mv", "ln"]);
-const BEFORE_COMMAND = new Set(["sudo", "doas", "env", "nice", "nohup", "timeout", "command", "ionice", "stdbuf"]);
+/** Commands that run the command named among their arguments. */
+export const LAUNCHERS = new Set([
+  "sudo", "doas", "env", "nohup", "nice", "ionice", "timeout", "gtimeout", "xargs", "find", "parallel",
+  "command", "builtin", "exec", "stdbuf", "setsid", "caffeinate", "taskpolicy", "chrt", "flock", "unbuffer", "watch",
+]);
 
 export function readFind(values: (string | null)[], texts: string[]): FindPlan {
   const plan: FindPlan = { roots: [], follow: false, followAll: false, deletes: false, onlyEmpty: false, extras: [], embedded: false, execdir: false, runs: [] };
@@ -54,7 +58,7 @@ export function readFind(values: (string | null)[], texts: string[]): FindPlan {
       let end = i + 1;
       while (end < values.length && values[end] !== ";" && !(values[end] === "+" && values[end - 1] === "{}")) end++;
       let at = i + 1;
-      if (BEFORE_COMMAND.has(basename(values[at] ?? ""))) {
+      if (LAUNCHERS.has(basename(values[at] ?? ""))) {
         while (at < end && basename(values[at] ?? "") !== "rm" && !EFFECTS.has(basename(values[at] ?? ""))) at++;
       }
       if (at < end && EFFECTS.has(basename(values[at] ?? ""))) plan.runs.push({ at, end });

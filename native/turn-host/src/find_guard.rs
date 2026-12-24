@@ -1,6 +1,7 @@
 //! `find-guard.ts`: reading a `find` command line for what it deletes.
 
 use crate::js_path::basename;
+use crate::rm_guard::LAUNCHERS;
 
 #[derive(Default)]
 pub struct Plan {
@@ -19,7 +20,6 @@ pub struct Plan {
 const EXEC: &[&str] = &["-exec", "-execdir", "-ok", "-okdir"];
 /// Commands an `-exec` runs that lose or move work without being rm.
 const EFFECTS: &[&str] = &["git", "mv", "ln"];
-const BEFORE_COMMAND: &[&str] = &["sudo", "doas", "env", "nice", "nohup", "timeout", "command", "ionice", "stdbuf"];
 
 pub fn read(values: &[Option<String>], texts: &[&str]) -> Plan {
     let mut plan = Plan::default();
@@ -68,7 +68,7 @@ pub fn read(values: &[Option<String>], texts: &[&str]) -> Plan {
                 let is_rm = |k: usize| basename(value(k).unwrap_or("")) == "rm";
                 let is_effect = |k: usize| EFFECTS.contains(&basename(value(k).unwrap_or("")));
                 let mut at = i + 1;
-                if BEFORE_COMMAND.contains(&basename(value(at).unwrap_or(""))) {
+                if LAUNCHERS.contains(&basename(value(at).unwrap_or(""))) {
                     while at < end && !is_rm(at) && !is_effect(at) {
                         at += 1;
                     }

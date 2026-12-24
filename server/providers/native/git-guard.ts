@@ -6,8 +6,19 @@
 
 /** Global options of git that take the next word as their value. */
 const GLOBAL_VALUE_OPTIONS = new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"]);
-/** Pathspecs that mean "everything". */
-const WHOLE_TREE = new Set([".", "./", ":/", ":/.", "*", ":(top)"]);
+/** Path segments that name no file in particular: a pathspec made of these alone takes a whole folder. */
+const ANY_SEGMENT = new Set(["", ".", "..", "*", "**", ".*"]);
+
+/** Whether a pathspec means "everything": `.`, `..`, `*`, `:/` and their combinations. */
+function wholeTree(pathspec: string): boolean {
+  return pathspec === ":(top)" || (pathspec !== "" && pathspec.replace(/^:\//, "").split("/").every((segment) => ANY_SEGMENT.has(segment)));
+}
+
+/** What a word that is not literal still says as a pathspec: an unquoted `*` of everything, or `$PWD`; null otherwise. */
+export function unreadPathspec(text: string): string | null {
+  if (/^"?\$(PWD|\{PWD\})"?$/.test(text)) return ".";
+  return wholeTree(text) ? text : null;
+}
 
 type Args = { longs: string[]; shorts: string; operands: string[]; dashes: boolean };
 
@@ -50,14 +61,15 @@ export function gitRefusal(values: (string | null)[]): string | null {
   const rest = values.slice(at + 1);
   if (sub === "clean") {
     const args = readArgs(rest, new Set(["-e", "--exclude"]));
-    const forced = args.shorts.includes("f") || hasLong(args, "force", 1);
+    const unforced = values.slice(0, at).some((v, i) => values[i - 1] === "-c" && /^clean\.requireforce=(false|no|off|0)$/i.test(v ?? ""));
+    const forced = unforced || args.shorts.includes("f") || hasLong(args, "force", 1);
     const dry = args.shorts.includes("n") || hasLong(args, "dry-run", 2);
     return forced && !dry ? "git clean -f" : null;
   }
   if (sub === "reset") return hasLong(readArgs(rest, new Set()), "hard", 2) ? "git reset --hard" : null;
   if (sub === "checkout") {
     const args = readArgs(rest, new Set(["-b", "-B", "--orphan"]));
-    if (args.operands.some((o) => WHOLE_TREE.has(o))) return "git checkout -- .";
+    if (args.operands.some(wholeTree)) return "git checkout -- .";
     // Forced with no `--`: the operand is a branch or a commit, and every local change goes.
     return !args.dashes && (args.shorts.includes("f") || hasLong(args, "force", 1)) ? "git checkout -f" : null;
   }
@@ -68,7 +80,7 @@ export function gitRefusal(values: (string | null)[]): string | null {
   if (sub === "restore") {
     const args = readArgs(rest, new Set(["-s", "--source"]));
     const indexOnly = (args.shorts.includes("S") || hasLong(args, "staged", 2)) && !(args.shorts.includes("W") || hasLong(args, "worktree", 1));
-    return !indexOnly && args.operands.some((o) => WHOLE_TREE.has(o)) ? "git restore ." : null;
+    return !indexOnly && args.operands.some(wholeTree) ? "git restore ." : null;
   }
   if (sub === "stash") {
     const verb = readArgs(rest, new Set()).operands[0];

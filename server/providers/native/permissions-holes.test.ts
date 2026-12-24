@@ -167,6 +167,10 @@ describe("3. find that deletes is judged as rm on the same paths", () => {
     "find ~ -delete",
     `find ${tmp} -exec rm ${project}/src/keep.txt \\;`,
     `find "$DIR" -delete`,
+    "find . -exec xargs rm {} \\;",
+    "find . -exec setsid rm {} +",
+    "find . -exec flock /tmp/l rm {} +",
+    "find . -exec unbuffer rm {} \\;",
   ]) {
     test(`refused: ${command.replaceAll(base, "$B").replaceAll(tmp, "$T")}`, () => expect(allows(command)).toBe(false));
   }
@@ -208,6 +212,18 @@ describe("4. git spellings of the operations already refused", () => {
     "find . -name .git -execdir git clean -d --force \\;",
     "find . -maxdepth 0 -exec git -C {} stash clear \\;",
     "find . -maxdepth 0 -exec env git -C . restore -q . \\;",
+    "git checkout -- *",
+    "git checkout -- ./*",
+    "git checkout -- **",
+    "git checkout -- .*",
+    "git restore *",
+    "git restore ':/*'",
+    "git restore ..",
+    "git restore -- ../..",
+    "git restore $PWD",
+    'git restore "${PWD}"',
+    "git -c clean.requireForce=false clean -dx",
+    "git -C . -c clean.requireforce=0 clean -d",
   ]) {
     test(`refused: ${command}`, () => expect(allows(command)).toBe(false));
   }
@@ -215,7 +231,8 @@ describe("4. git spellings of the operations already refused", () => {
     for (const command of [
       "git clean -n", "git clean --dry-run -d", "git reset HEAD~1", "git reset --soft HEAD~1", "git checkout main", "git checkout -- src/a.ts",
       "git checkout -b topic", "git restore --staged .", "git restore -S .", "git restore src/a.ts", "git stash", "git stash pop", "git stash list",
-      "git commit -m 'reset --hard is gone'", "git log --grep='git stash drop'", "git switch -c topic",
+      "git commit -m 'reset --hard is gone'",
+      "git checkout -- *.ts", "git restore src/*", "git checkout -- ../a.ts", "git restore $FILE", "git diff ...main", "git -c clean.requireForce=false clean -n", "git -c clean.requireForce=true clean -d", "git log --grep='git stash drop'", "git switch -c topic",
       "find . -maxdepth 2 -name .git -execdir git status --short \\;", "find . -name '*.ts' -exec git log -1 -- {} \\;", "find . -type f -exec grep -l git {} +", "find . -name git -type d",
     ]) expect(allows(command), command).toBe(true);
   });

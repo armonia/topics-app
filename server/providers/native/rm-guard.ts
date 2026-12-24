@@ -13,8 +13,8 @@ import { basename, isAbsolute, resolve } from "path";
 import { realpathSync, statSync } from "fs";
 import { parse, type Command, type Node, type Redirect, type Script, type Word, type WordPart } from "unbash";
 import type { TurnScope } from "./permissions";
-import { readFind } from "./find-guard";
-import { gitRefusal, gitWorktreePath } from "./git-guard";
+import { LAUNCHERS, readFind } from "./find-guard";
+import { gitRefusal, gitWorktreePath, unreadPathspec } from "./git-guard";
 import { heldByMove, movesOf } from "./moved-paths";
 import { REASON_PUSH, rewritesRemote } from "./push-guard";
 import { REASON_FORCED, REASON_ROOT, legacyRmRefusal, proveSshRm } from "./rm-guard-allow";
@@ -37,10 +37,6 @@ const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh"]);
  * Commands that run the command named in their arguments. rm, a shell or eval is
  * looked for only behind these: `git rm` and `npm rm` are not rm (RT-12).
  */
-const LAUNCHERS = new Set([
-  "sudo", "doas", "env", "nohup", "nice", "ionice", "timeout", "gtimeout", "xargs", "find", "parallel",
-  "command", "builtin", "exec", "stdbuf", "setsid", "caffeinate", "taskpolicy", "chrt", "flock", "unbuffer", "watch",
-]);
 /** Builtins that read shell code from a file operand. */
 const SOURCE_COMMANDS = new Set(["source", "."]);
 /** Commands that feed rm targets nobody wrote in the command line. */
@@ -322,7 +318,7 @@ function judgeEffects(name: string, args: Word[], state: ShellState, cwd: string
   if (name === "git") {
     const worktree = gitWorktreePath(values);
     if (state.made) { if (worktree) made(worktree); return null; }
-    return gitRefusal(values);
+    return gitRefusal(values.map((v, i) => v ?? unreadPathspec(args[i]!.text)));
   }
   if (name === "mv" || name === "ln") {
     state.moves.push(...movesOf(name, args.map((w, i) => values[i] ?? partialWord(w, state)), cwd, fed));

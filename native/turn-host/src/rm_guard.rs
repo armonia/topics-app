@@ -25,7 +25,7 @@ pub const REASON_OPAQUE: &str = "comando dal nome non letterale con opzioni -r/-
 pub const REASON_UNPARSED: &str = "comando che non si riesce ad analizzare";
 
 const SHELLS: &[&str] = &["sh", "bash", "zsh", "dash", "ksh"];
-const LAUNCHERS: &[&str] = &[
+pub(crate) const LAUNCHERS: &[&str] = &[
     "sudo", "doas", "env", "nohup", "nice", "ionice", "timeout", "gtimeout", "xargs", "find", "parallel", "command", "builtin", "exec", "stdbuf", "setsid", "caffeinate", "taskpolicy", "chrt", "flock", "unbuffer", "watch",
 ];
 const SOURCE_COMMANDS: &[&str] = &["source", "."];
@@ -517,7 +517,8 @@ pub fn judge_effects(name: &str, args: &[Word], st: &St, cwd: Option<&str>, fed:
             }
             return None;
         }
-        return crate::git_guard::refusal(&values);
+        let read: Vec<Option<String>> = args.iter().zip(values).map(|(w, v)| v.or_else(|| crate::git_guard::unread_pathspec(&w.text))).collect();
+        return crate::git_guard::refusal(&read);
     }
     if name == "mv" || name == "ln" {
         let sources: Vec<Option<String>> = args.iter().zip(values).map(|(w, v)| v.or_else(|| partial_word(w, st))).collect();
