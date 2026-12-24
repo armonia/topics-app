@@ -121,6 +121,8 @@ pub struct FakeMail {
     pub accounts: Vec<MailAccount>,
     pub env: HashMap<String, String>,
     pub search_dirs: Vec<String>,
+    /// `TOPICS_QUIET=1`.
+    pub quiet: bool,
     /// What `verify_frozen` answers.
     pub frozen_error: Option<String>,
     /// Answers given instead of running the script, first to last.
@@ -129,6 +131,9 @@ pub struct FakeMail {
 }
 
 impl MailSendPorts for FakeMail {
+    fn quiet_skip(&self, _what: &str) -> bool {
+        self.quiet
+    }
     fn pick_account(&self, requested: Option<&str>) -> Result<MailAccount, ConfigError> {
         let wanted = requested.map(str::trim).filter(|w| !w.is_empty());
         let found = match wanted {
