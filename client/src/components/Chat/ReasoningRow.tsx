@@ -3,6 +3,7 @@ import { SparkLoader } from '../Layout/StreamingIndicator';
 import { useT } from '../../hooks/useT';
 import { scrollParent } from '../../hooks/useLoadOnReach';
 import { applyReasoningTranslations, requestReasoningTranslation, useReasoningTranslationsVersion, useShowReasoningOriginal } from '../../state/reasoningTranslations';
+import { useKeepReadingPlace } from './useKeepReadingPlace';
 
 interface Props {
   /** Raw thinking text. */
@@ -74,6 +75,10 @@ export function ReasoningRow({ content, partial, messageId }: Props) {
     if (live || !content || !nearScreen) return;
     return requestReasoningTranslation(content);
   }, [live, content, nearScreen]);
+  // Summarized thinking always ends in blank lines; under pre-wrap they would
+  // draw empty space below the last sentence.
+  const shown = (hasTranslation && !showOriginal ? translated.text : content).trimEnd();
+  useKeepReadingPlace(bodyEl, content, shown);
   // A partial turn that has entered reasoning keeps its row from the start, so
   // the row is already in its final place when the text arrives.
   if (!content && !partial) return null;
@@ -86,9 +91,7 @@ export function ReasoningRow({ content, partial, messageId }: Props) {
         data-translated={hasTranslation && !showOriginal ? 'true' : undefined}
         className="text-prose leading-relaxed text-app-text-muted whitespace-pre-wrap break-words [overflow-wrap:anywhere]"
       >
-        {/* Summarized thinking always ends in blank lines; under pre-wrap
-            they would draw empty space below the last sentence. */}
-        {(hasTranslation && !showOriginal ? translated.text : content).trimEnd()}
+        {shown}
       </div>
       {partial && <SparkLoader className="absolute bottom-1.5 right-0" activity="think" />}
     </div>
