@@ -662,6 +662,9 @@ export function useKeyboardShortcuts(args: UseKeyboardShortcutsArgs): void {
           closeFind(barPane, { restoreFocus: true });
           return;
         }
+        // A name being edited in place takes its own Escape: this handler runs
+        // first, and would stop the turn of the chat behind it.
+        if (e.target instanceof Element && e.target.closest('[data-rename-field]')) return;
         const m = modalsRef.current;
         if (m.showFileSearch !== false) { setShowFileSearch(false); e.preventDefault(); return; }
         if (m.showShortcuts) { setShowShortcuts(false); e.preventDefault(); return; }
