@@ -8,9 +8,7 @@
  * @covers HUBBR-15
  */
 import { describe, expect, test } from 'bun:test';
-import {
-  cronJobId, dayStrip, feedbackBody, fixingKeys, isJarvisJobProvider, jobRequest, readAutomations, readCronJobs, refusalOf, scheduleParts, systemCounts, systemOf, systemRows, toDecide, toFixCount, verdictOf, withCronJobs, workflowTitle,
-} from './automations';
+import { cronJobId, dayStrip, feedbackBody, fixingKeys, isJarvisJobProvider, jobRequest, readAutomations, readCronJobs, refusalOf, scheduleParts, systemOf, toFixCount, withCronJobs, workflowTitle } from './automations';
 import { calendarDays, readCalendar } from './automationsCalendar';
 import { readCronRuns } from './automationRuns';
 
@@ -79,15 +77,15 @@ describe('readAutomations: the hub model as rows by system', () => {
     expect(m.rows.some((r) => r.key === OWN.key || r.key === TASK.key)).toBe(false);
     // The apps are read apart, for «Computer e app»; the task never.
     expect(m.own.map((r) => r.key)).toEqual([OWN.key]);
-    expect(verdictOf(m.rows, NOW).toFix).toBe(toFixCount(MODEL.verdict)!);
-    expect(toDecide(m.rows)).toHaveLength(3);
+    expect(m.rows.filter((r) => r.level !== 'va').length).toBe(toFixCount(MODEL.verdict)!);
+    expect(m.rows.filter((r) => r.level !== 'va' && !r.gate)).toHaveLength(3);
   });
 
   test('a source the hub cannot read stays in, under its system, as the summary counts it', () => {
     const source = card('source:workflows', 'workflows', 'te', { title: 'Non riesco a leggere Workflow' });
     const m = readAutomations({ cards: { [source.key]: source }, needsYou: [source], broken: [], groups: [] })!;
     expect(m.rows.map((r) => [r.key, r.system])).toEqual([['source:workflows', 'workflow']]);
-    expect(verdictOf(m.rows, NOW).toFix).toBe(toFixCount({ needsYou: 1, broken: 0 })!);
+    expect(m.rows.filter((r) => r.level !== 'va').length).toBe(toFixCount({ needsYou: 1, broken: 0 })!);
   });
 
   test('not the hub answer: null', () => {
@@ -133,12 +131,6 @@ describe('commands only on the Jarvis jobs', () => {
     expect(merged.length).toBe(withCronJobs(rows, jobs).length);
   });
 
-  test('a switched-off job sorts last in its system', () => {
-    const jarvis = systemRows(withCronJobs(rows, jobs), 'jarvis').map((r) => r.key);
-    expect(jarvis[0]).toBe('cron:job-docs');
-    expect(jarvis.at(-1)).toBe('cron:job-old');
-  });
-
   test('the three commands, as the Topics cron routes take them', () => {
     expect(jobRequest('job-docs', { kind: 'run' })).toEqual({ path: '/api/cron/jobs/job-docs/run', method: 'POST' });
     expect(jobRequest('job-docs', { kind: 'enable', on: false })).toEqual({ path: '/api/cron/jobs/job-docs', method: 'PATCH', body: { enabled: false } });
@@ -157,25 +149,6 @@ describe('commands only on the Jarvis jobs', () => {
 
 describe('what needs fixing', () => {
   const rows = readAutomations(MODEL)!.rows;
-
-  test('«Decidi tu» lists the broken and the ones waiting on you, oldest first', () => {
-    expect(toDecide(rows).map((r) => r.key)).toEqual(['cron:job-week', 'launchd:com.example.backup', 'cron:job-docs']);
-  });
-
-  test('the verdict counts the same rows, and the next run is the soonest one ahead', () => {
-    const v = verdictOf(rows, NOW);
-    expect(v).toMatchObject({ toFix: 3, decide: 1, broken: 2, ok: 5, total: 8 });
-    expect(v.next).toEqual({ title: 'Memoria del Mac', at: NOW + 2 * MIN });
-  });
-
-  test('per system, with what needs fixing', () => {
-    expect(systemCounts(rows)).toEqual([
-      { system: 'jarvis', total: 4, toFix: 2 },
-      { system: 'mac', total: 2, toFix: 1 },
-      { system: 'github', total: 1, toFix: 0 },
-      { system: 'workflow', total: 1, toFix: 0 },
-    ]);
-  });
 
   test('the sidebar row counts the broken plus the ones to decide, never the «ok»', () => {
     expect(toFixCount({ needsYou: 1, broken: 2, ok: 81 })).toBe(3);

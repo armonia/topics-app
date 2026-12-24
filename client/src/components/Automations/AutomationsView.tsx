@@ -99,7 +99,7 @@ export function AutomationsView({ page }: { page: AgentsPageData }) {
   }, [openId]);
   useAutomationsKeys(ref, { open: openId !== null, close, search: searchRef, clearSearch: () => setQuery('') });
 
-  const groups = useMemo(() => groupItems(items.filter((item) => matchesItem(item, filter, query)), grouping), [items, filter, query, grouping]);
+  const groups = useMemo(() => groupItems(items.filter((item) => matchesItem(item, filter, query, tr(`auto.system.${item.system}`))), grouping), [items, filter, query, grouping, tr]);
   const reading = (hubPresent && hub.model === null && !hub.hubDown) || (jobs.jobs === null && !jobs.failing);
   const groupName = (id: string, name: string | null) => name ?? (id.startsWith('area:') ? tr(`auto.area.${id.slice(5)}`) : id.startsWith('system:') ? tr(`auto.system.${id.slice(7)}`) : tr(`ag.group.${id}`));
   const newButton = <Button icon={Plus} variant="primary" testId="sj-new" className="coarse:min-h-11" onClick={making ? false : () => setMaking(true)}>{tr('ag.newAutomation')}</Button>;
@@ -153,6 +153,7 @@ export function AutomationsView({ page }: { page: AgentsPageData }) {
             <h2 className="m-0 mb-2 flex items-center gap-2 text-body font-semibold text-app-text">
               {Icon && <Icon size={15} className="text-app-text-secondary" aria-hidden="true" />}
               {groupName(group.id, group.name)}<span className="font-normal tabular-nums text-app-text-muted">{group.items.length}</span>
+              {group.id.startsWith('system:') && group.id !== 'system:topics' && <span className="ml-auto truncate text-mini font-normal text-app-text-muted @max-3xl:hidden">{tr(`auto.systemNote.${group.id.slice(7)}`)}</span>}
             </h2>
             <AutomationRows items={out} page={page} openId={openId} onOpen={setOpenId} />
             {(rest > 0 || unfolded.has(group.id)) && (
