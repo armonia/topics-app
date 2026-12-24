@@ -224,3 +224,8 @@ pub struct AdaptOptions<'a> {
 
 /// Shared by the slot maps of this crate.
 pub type SlotHashes = HashMap<String, String>;
+
+pub use crate::thread::{
+    load_history, messages_path, restore_tool_calls_from_blocks, ActiveStream, Author, EndStreamOpts, LoadOpts, Message, SkeletonEntry,
+    SkeletonRow, StreamRegistry, Thread, ThreadError, ThreadWindow,
+};
