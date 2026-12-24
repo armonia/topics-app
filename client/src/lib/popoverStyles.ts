@@ -114,7 +114,7 @@ export const Z_MODAL = 10000;
  * Add positioning (absolute/fixed + coords), `menuWidthCss` and `z-*` per call site.
  */
 export const POPOVER_SURFACE =
-  'glass-surface border border-app-border rounded-lg shadow-lg py-1 popover-enter';
+  'glass-surface popover-more border border-app-border rounded-lg shadow-lg py-1 popover-enter';
 
 /**
  * Same surface WITHOUT the `py-1` list padding, for panels that manage their
@@ -122,7 +122,7 @@ export const POPOVER_SURFACE =
  * the console panel, the model picker, the slash-command menu, etc.
  */
 export const POPOVER_PANEL =
-  'glass-surface border border-app-border rounded-lg shadow-lg popover-enter';
+  'glass-surface popover-more border border-app-border rounded-lg shadow-lg popover-enter';
 
 /**
  * Una riga di menu: icona + etichetta. **45px dove c'è un dito**, 30px dove c'è
@@ -225,11 +225,4 @@ export const MOBILE_SHEET_MAX_H = 'calc(100dvh - max(3rem, var(--sat) + 12px))';
  * call site's safe-area padding.
  */
 export const POPOVER_SHEET =
-  'glass-surface border-t border-app-border rounded-t-xl shadow-lg py-2 bottom-sheet';
-
-/**
- * Add to a popover that must hide what is under it: the frost lets the text
- * of the pane show through, which a panel of dense rows cannot afford. The
- * rule is in `index.css` (`.popover-opaque`).
- */
-export const POPOVER_OPAQUE = 'popover-opaque';
+  'glass-surface popover-more border-t border-app-border rounded-t-xl shadow-lg py-2 bottom-sheet';
