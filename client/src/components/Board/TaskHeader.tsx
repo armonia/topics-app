@@ -56,7 +56,7 @@ export function IdentityCard({ blockedChip, blockerAnchorRef, blockerCandidates,
   setBlockerMenuOpen: Dispatch<SetStateAction<boolean>>;
   setEditingTitle: Dispatch<SetStateAction<boolean>>;
   setProjMenuOpen: Dispatch<SetStateAction<boolean>>;
-  setTitleDraft: Dispatch<SetStateAction<string>>;
+  setTitleDraft: (text: string) => void;
   task: BoardTask | null;
   titleDraft: string;
   tr: (key: string, vars?: Record<string, string | number>) => string;
