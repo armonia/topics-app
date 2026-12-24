@@ -14,7 +14,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use axum::body::Body;
 use axum::extract::{ConnectInfo, State};
 use axum::middleware::Next;
-use hyper::header::{HeaderValue, AUTHORIZATION, CONTENT_TYPE, HOST, ORIGIN, SET_COOKIE, VARY};
+use hyper::header::{HeaderValue, AUTHORIZATION, CONTENT_TYPE, COOKIE, HOST, ORIGIN, SET_COOKIE, VARY};
 use hyper::{Method, Request, Response, StatusCode, Uri};
 use serde_json::{json, Value};
 use topics_gate::rusqlite::Connection;
@@ -90,6 +90,19 @@ pub(crate) fn client_address(headers: &hyper::HeaderMap, caller: Caller) -> IpAd
     said.and_then(|v| v.to_str().ok()).and_then(|v| v.split(',').next()?.trim().parse().ok()).unwrap_or(peer)
 }
 
+/// Bun joins repeated `Cookie` lines with `; `. The routes behind the gate read
+/// one line, so it is joined here, once, for all of them: otherwise a session in
+/// a second line passes the gate and is unknown to the route.
+fn one_cookie_line(headers: &mut hyper::HeaderMap) {
+    let lines: Vec<&[u8]> = headers.get_all(COOKIE).iter().map(HeaderValue::as_bytes).collect();
+    if lines.len() < 2 {
+        return;
+    }
+    if let Ok(joined) = HeaderValue::from_bytes(&lines.join(&b"; "[..])) {
+        headers.insert(COOKIE, joined);
+    }
+}
+
 /// Without Bun: a cookie is `Secure` where the client spoke TLS to this server,
 /// and only there (`publicUrl`). The route that writes it knows whether the
 /// server has a certificate, not which door was knocked on.
@@ -122,6 +135,7 @@ pub async fn layer(State(app): State<Arc<App>>, ConnectInfo(caller): ConnectInfo
         return next.run(req).await;
     }
 
+    one_cookie_line(req.headers_mut());
     let headers = Headers::from_wire(req.headers().iter().map(|(name, value)| (name.as_str(), value.as_bytes())));
     let config = Config {
         auth_off: gate.auth_off,
@@ -258,6 +272,15 @@ mod tests {
         let escaped = ascii_json(&json!({ "db": "/home/città 🏙/topics.db" }).to_string());
         assert!(HeaderValue::from_str(&escaped).is_ok());
         assert_eq!(serde_json::from_str::<Value>(&escaped).unwrap()["db"], "/home/città 🏙/topics.db");
+    }
+
+    #[test]
+    fn two_cookie_lines_become_one() {
+        let mut headers = hyper::HeaderMap::new();
+        headers.append(COOKIE, HeaderValue::from_static("a=b"));
+        headers.append(COOKIE, HeaderValue::from_static("topics_device=t"));
+        one_cookie_line(&mut headers);
+        assert_eq!(headers.get_all(COOKIE).iter().collect::<Vec<_>>(), ["a=b; topics_device=t"]);
     }
 
     #[test]

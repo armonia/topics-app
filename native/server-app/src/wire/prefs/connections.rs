@@ -1,7 +1,9 @@
 //! `server/routes/connections.ts` and its renewal round.
 //!
 //! The routes keep Bun's guards: the access gate for all of them, and the person
-//! for the answer to a request.
+//! for the answer to a request. One guard is this server's alone: adding a
+//! connection stores commands it will run, so it asks for the person too (Bun
+//! does not, a defect corrected here).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -38,11 +40,14 @@ async fn list(ctx: Ctx) -> Response {
     http::ok(registry::list(&ctx.data_dir))
 }
 
-async fn add(ctx: Ctx, request: Request) -> Response {
-    let (_, bytes) = match http::read(request, http::BODY_CAP).await {
+async fn add(ctx: Ctx, Extension(app): Extension<Arc<App>>, request: Request) -> Response {
+    let (parts, bytes) = match http::read(request, http::BODY_CAP).await {
         Ok(read) => read,
         Err(response) => return response,
     };
+    if let Err(response) = http::require_person(&app, &ctx, &parts, &bytes, "adding a connection") {
+        return response;
+    }
     let Some(id) = ids::uuid() else { return http::failed("connections", "no random bytes") };
     let Some(row) = registry::new_row(&http::parse(&bytes).unwrap_or(Value::Null), &id) else {
         return http::json(400, json!({ "ok": false, "error": "expected name, checkCommand and renewCommand" }));
