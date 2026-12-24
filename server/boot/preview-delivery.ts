@@ -1,6 +1,8 @@
 /**
  * Card previews, auto-merge, worktree cleanup and the delivery references a card's branch is read through.
  */
+import { hasVisitor, readTcpTable } from "../lib/tcp-watch";
+import { holdPreviewPort } from "../lib/preview-standby";
 import { existsSync } from "node:fs";
 import { basename, join } from "path";
 import { quietSkip } from "../lib/quiet-mode";
@@ -171,6 +173,11 @@ export function bootPreviewDelivery(scope: AfterQuiescence) {
         finally { clearTimeout(t); }
       } catch { return false; }
     },
+    hasVisitor: async (port) => {
+      const table = await readTcpTable();
+      return table ? hasVisitor(table, port) : null;
+    },
+    holdPort: (port, onRequest) => holdPreviewPort(port, onRequest),
     // Cancello d'IDENTITÀ. `probe` dice solo che la porta parla; queste due dicono
     // CHI parla. Il listener è quasi sempre un discendente del figlio che
     // spawniamo (`bun run dev` → server), quindi il pid da solo non basta: il cwd
@@ -365,6 +372,9 @@ export function bootPreviewDelivery(scope: AfterQuiescence) {
     } catch (err) { console.error("[preview] spazzata delle anteprime in review fallita", err); }
   }, bootTimerDelay(8_000)).unref?.();
 
+
+  // Previews nobody has opened for half an hour go to sleep until somebody does (`services/preview-idle.ts`).
+  setInterval(() => { void late.previewManager?.sweepIdle().catch((err) => console.error("[preview] idle sweep failed", err)); }, 5 * 60_000).unref?.();
 
   setTimeout(() => {
     late.previewManager?.sweepOrphans()
