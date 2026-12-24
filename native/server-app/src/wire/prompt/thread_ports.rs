@@ -262,28 +262,15 @@ impl ThreadPorts for Threads {
         let Some(ledger) = self.ledger("turn state") else { return };
         let state = ledger.lock().unwrap_or_else(PoisonError::into_inner).set(session_key, TurnSource::Route, on);
         if let (Some(state), Some(app)) = (state, self.app()) {
-            app.ctx.events.publish(turn_state_frame(&state));
+            let mut frame = state.to_json();
+            if let Some(frame) = frame.as_object_mut() {
+                frame.insert("type".into(), json!("turn:state"));
+            }
+            app.ctx.events.publish(frame);
         }
     }
     fn note_turn_awaits_human(&self, session_key: &str) {
         let Some(ledger) = self.ledger("awaiting a person") else { return };
         ledger.lock().unwrap_or_else(PoisonError::into_inner).note_end(session_key, TurnEnd { awaits_human: true, ..TurnEnd::default() });
     }
-}
-
-fn turn_state_frame(state: &topics_server_chat::api::TurnState) -> Value {
-    let mut frame = json!({
-        "type": "turn:state",
-        "sessionKey": state.session_key,
-        "boot": state.boot,
-        "asOf": state.as_of,
-        "turnId": state.turn_id,
-        "open": state.open,
-        "stopped": state.stopped,
-        "awaitsHuman": state.awaits_human,
-    });
-    if let (Some(last), Some(frame)) = (state.last_stop, frame.as_object_mut()) {
-        frame.insert("lastStop".into(), json!(last));
-    }
-    frame
 }
