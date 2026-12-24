@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { searchApi } from '../../lib/api';
 import { readPromptCopy, writePromptCopy } from '../../state/promptCopy';
-import { mergePrompts, promptExcerpt, type PromptEntry } from '../../../../shared/prompt-index';
+import { excerptMemo, mergePrompts, type PromptEntry } from '../../../../shared/prompt-index';
 import type { ChatMessage } from '../../types';
 
 export interface PromptIndex {
@@ -23,6 +23,8 @@ export function usePromptIndex(sessionKey: string, items: readonly ChatMessage[]
   const [answer, setAnswer] = useState<{ key: string; prompts: PromptEntry[] } | null>(null);
   const above = answer?.key === sessionKey ? answer.prompts : copy;
 
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- a chat's memory goes with the chat
+  const excerpt = useMemo(() => excerptMemo(), [sessionKey]);
   const loaded = useMemo(() => {
     const prompts: PromptEntry[] = [];
     const rowOf = new Map<string, number>();
@@ -34,12 +36,12 @@ export function usePromptIndex(sessionKey: string, items: readonly ChatMessage[]
         if (current === 0) numberAt.fill(n - 1, 0, row);
         current = n;
         rowOf.set(m.id, row);
-        prompts.push({ id: m.id, n, at: Date.parse(m.timestamp) || 0, text: promptExcerpt(m.content ?? '') });
+        prompts.push({ id: m.id, n, at: Date.parse(m.timestamp) || 0, text: excerpt(m.id, m.content ?? '') });
       }
       numberAt[row] = current;
     });
     return { prompts, rowOf, numberAt };
-  }, [items, numbers]);
+  }, [items, numbers, excerpt]);
 
   const missingAbove = partial && loaded.prompts[0]?.n !== 1;
   useEffect(() => {
