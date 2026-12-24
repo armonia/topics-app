@@ -7,6 +7,7 @@
  * the estimate, and past the mark the road goes on. Getting there is not
  * being finished.
  */
+import type { LiveAgentRow } from '../../../shared/live-work';
 import { cardClock, workMeasure, type CardWorkFields, type WorkClock, type WorkHoldReason } from '../../../shared/work-measure';
 
 export type MeterState = 'working' | 'still' | 'failed' | 'done';
@@ -79,6 +80,11 @@ export function meterReading(work: MeterWork, now: number): MeterReading {
 export function meterStepMs(clock: WorkClock): number {
   const longest = Math.max(clock.plan?.revisedMs ?? 0, clock.plan?.firstMs ?? 0);
   return !longest ? MIN : [MIN, 30_000, 20_000].find((step) => step <= longest * 0.005) ?? 10_000;
+}
+
+/** A sub-agent as the meter reads it. Its time counts from its birth, waits included, like the history its estimate comes from. */
+export function childWork(child: Pick<LiveAgentRow, 'state' | 'startedAt' | 'estimate'>): MeterWork {
+  return { clock: { bookedMs: 0, since: child.startedAt, plan: child.estimate ?? null }, state: child.state === 'working' ? 'working' : 'still' };
 }
 
 type MeterCard = CardWorkFields & { status: string; dispatchState?: string | null };

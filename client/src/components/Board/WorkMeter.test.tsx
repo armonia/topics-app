@@ -117,6 +117,21 @@ describe('a row of the column', () => {
     expect(row({ ...failed, status: 'done' })).not.toContain('work-line');
   });
 
+  test('a card that waits says what for, in words, in place of the line', () => {
+    const held = { since: new Date(Date.now() - 12 * MIN - 5_000).toISOString(), reason: 'question' };
+    for (const estimate of [plan, undefined]) {
+      const out = row({ estimate, workHeld: held });
+      expect(out).toContain('Fermo su una domanda da 12 min');
+      expect(out).not.toContain('work-line');
+    }
+    // Between two turns nothing says why: the line stays, with its hollow dot.
+    expect(row({ estimate: plan })).toContain('data-state="still"');
+  });
+
+  test('a card handed over is over: its row has no line', () => {
+    expect(row({ estimate: plan, dispatchState: 'delivered' })).not.toContain('work-line');
+  });
+
   test('no estimate, or a card no longer at work: no line', () => {
     expect(row({})).not.toContain('work-line');
     expect(row({ estimate: plan, status: 'review' })).not.toContain('work-line');

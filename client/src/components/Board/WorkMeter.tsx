@@ -153,13 +153,14 @@ function Marks({ line, state }: { line: NonNullable<MeterReading['line']>; state
 
 /**
  * The time worked, alone, on the name's line of a row of the column. A slot of
- * fixed width: from 9 to 10 minutes, or from 59 to an hour, the name keeps its room.
+ * its own width: from 9 to 10 minutes, or from 59 to an hour, the name keeps its
+ * room. Only days are wider, and then the name gives way, never the figure.
  */
 export function WorkedMinutes({ work, onFill = false }: { work: MeterWork; onFill?: boolean }) {
   const tr = useT();
   const { reading } = useReading(work);
   return (
-    <span data-testid="row-work-time" className={`w-10 shrink-0 whitespace-nowrap text-right text-mini tabular-nums ${onFill ? ON_FILL_TEXT_SOFT : 'text-app-text-tertiary'}`}>
+    <span data-testid="row-work-time" className={`min-w-10 shrink-0 whitespace-nowrap text-right text-mini tabular-nums ${onFill ? ON_FILL_TEXT_SOFT : 'text-app-text-tertiary'}`}>
       {meterText(tr, { ...reading, line: null }, null).spent}
     </span>
   );

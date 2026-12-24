@@ -101,7 +101,8 @@ export function TopicCardRows({ cards, depth, topicId }: { cards: readonly Board
     <>
       {cards.map((c) => {
         const phase = taskCardPhase(c);
-        const work = c.status === 'in_progress' ? cardWork(c) : null;
+        const own = cardWork(c);
+        const work = c.status === 'in_progress' && own.state !== 'done' ? own : null;
         return (
           // The same base and the same step as every child row (`rowIndent`, index.css).
           <div

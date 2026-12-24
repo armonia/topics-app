@@ -529,7 +529,7 @@ export const TopicItem = memo(function TopicItem({
             The rail has no room for a sentence and a lone snowflake there
             meant nothing to anybody; the subline is the row's own place for
             "what is going on", and the name above keeps all its width. */}
-        {swapFreeze && !work?.clock.plan
+        {swapFreeze
           ? <SwapFreezeLabel freeze={swapFreeze} variant="line" />
           : <TopicSubline topicId={topic.id} onFill={onFill} />}
       </div>

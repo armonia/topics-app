@@ -11,5 +11,5 @@ export function useTopicSecondLineShown(topicId: string | undefined): boolean {
   const preview = useTopicPreview(topicId);
   const settled = usePreviewsSettled();
   const work = useSubjectWork(topicId);
-  return !!(work?.clock.plan || activity || waitingOn || agents.atWork > 0 || preview || !settled);
+  return !!(work?.clock.plan || work?.held || activity || waitingOn || agents.atWork > 0 || preview || !settled);
 }
