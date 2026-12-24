@@ -27,13 +27,11 @@ const BOARD_TOOLS_IT: Dict = {
   'board.night.sessions.many': '{n} sessioni attive',
   'board.night.endsIn': 'Si spegne fra {t}',
   'board.settings.close': 'Chiudi le impostazioni della board',
-  // Il rinvio al «▾ accanto al titolo» è sparito da qui: era un tooltip, e un
-  // tooltip su un telefono non esiste. Il tetto di agent in parallelo ora si
-  // vede e si cambia in questo stesso pannello.
+  // No pointer to the «▾» beside the title here: it was a tooltip, and a phone has
+  // none. The cap on agents in parallel is seen and changed in this same panel.
   'board.settings.dispatchOnTitle': 'Interruttore globale, vale per tutte le board.',
-  // IL FRENO DI QUESTA BOARD, accanto a quello globale ma in un'altra sezione:
-  // sono due leve diverse e il testo lo deve dire, o si ricade nel «due nomi
-  // per la stessa cosa» che questo pannello evita di proposito.
+  // THIS BOARD'S BRAKE, beside the global one but in another section: they are two
+  // levers and the words must say so, or it is «two names for one thing» again.
   'board.settings.paused': 'Metti in pausa questa board',
   'board.settings.pausedTitle': "Ferma il dispatch di QUESTA board e lascia girare le altre. L'interruttore globale qui sopra vale per tutte: se e' spento, non parte niente comunque.",
   'board.settings.pausedActive': 'In pausa: i task di questa board restano in coda. Le altre board continuano.',
@@ -81,8 +79,8 @@ const BOARD_TOOLS_IT: Dict = {
   'board.settings.autoDispatch': 'Auto-dispatch',
   'board.settings.sec.thisBoard': 'Questa board',
   'board.settings.title': 'Impostazioni della board',
-  // I titoli delle sezioni: dieci righe di seguito erano un elenco senza
-  // gerarchia, e la prima (l'interruttore GLOBALE) sembrava di questa board.
+  // The section titles: ten rows in a line had no hierarchy, and the first one
+  // (the GLOBAL switch) looked like this board's.
   'board.settings.sec.global': 'Vale per tutte le board',
   'board.settings.sec.agent': "Come lavora l'agente",
   'board.settings.sec.where': 'Dove lavora',
@@ -101,12 +99,11 @@ const BOARD_TOOLS_IT: Dict = {
   'board.settings.workflow.pathsTitle': 'Una card che tocca questi percorsi aspetta una persona prima di atterrare. Dipendenze, CI, file di interfaccia, sicurezza e soldi ci sono già per ogni board; qui vanno i percorsi di questo repo. I test non contano mai.',
   'board.settings.sec.delivery': 'Alla consegna',
   'board.publish.toPublish': 'Su main, non ancora pubblicato',
-  // COSA SUCCEDE DOPO IL PUSH, detto PRIMA del clic.
-  // Su questo repo il push su main non e' un salvataggio: fa scattare la CI, e
-  // se e' verde l'auto-bump costruisce gli installer e li manda all'auto-updater
-  // di CHIUNQUE abbia Topics aperta, in un quarto d'ora. Chi preme «Pubblica»
-  // sta prendendo una decisione di pubblicazione, e finora nessuna schermata
-  // gliela nominava: diceva solo quali commit sarebbero usciti.
+  // WHAT HAPPENS AFTER THE PUSH, said BEFORE the click. On this repo a push to
+  // main is no save: CI runs and, when green, the auto-bump builds the installers
+  // and sends them to everybody who has Topics open, within a quarter of an hour.
+  // Whoever presses «Publish» is taking a release decision, and no screen named
+  // it: they only said which commits would go out.
   'board.publish.consequence': 'Il push fa uscire una release: CI verde, poi gli installer arrivano a tutti (~15 min).',
   'board.publish.consequenceTitle': 'main e\' spedito: auto-bump della patch, build degli installer e auto-updater. Il cancello e\' la CI, non un\'approvazione.',
   'board.publish.nothing': 'Niente da pubblicare. Tutto è già sul remoto.',

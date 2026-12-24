@@ -40,8 +40,8 @@ const CODE_IT: Dict = {
   'git.discardWarning': 'Le modifiche non committate verranno buttate per sempre.',
   'git.discardUntrackedOnly': 'Non sono tracciati da git: li sposto nel cestino di sistema, da lì puoi rimetterli a posto.',
   'git.discardUntrackedSome': 'Di questi, {n} non sono tracciati da git: quelli vanno nel cestino di sistema.',
-  // ── Git: cronologia dei commit e blocchi del diff. `git.hunk.stageTitle`
-  //    tiene il valore IT alla lettera: `git-hunk-staging.spec.ts` lo ancora.
+  // Git: commit history and diff hunks. `git.hunk.stageTitle` keeps its Italian
+  // value to the letter: `git-hunk-staging.spec.ts` holds on to it.
   'git.history.noCommits': 'Nessun commit',
   'git.history.noFilesHere': 'Nessun file di questo progetto in questo commit',
   'git.history.showMore': 'Mostra altri {n}',
@@ -51,21 +51,21 @@ const CODE_IT: Dict = {
   'git.hunk.discardConfirmTitle': 'Scarta il blocco',
   'git.hunk.discardConfirmLabel': 'Scarta',
   'git.hunk.discardConfirmBody': 'Le righe di questo blocco tornano com’erano nell’indice. Non è recuperabile.',
-  // ── Modifiche git.
+  // Git changes.
   'git.history.title': 'Cronologia dei commit',
   'git.commitMsg.nothingStaged': 'Niente in stage da descrivere',
   'git.commitMsg.writeFromStaged': 'Scrivi il messaggio dalle modifiche in stage',
   'git.commitFailed': 'Commit non riuscito, niente è stato committato.',
   'git.dismiss': 'Nascondi',
   'git.msgFromRules': 'dalle regole, nessun modello collegato',
-  // ── Esplora file: il cestino di sistema, che NON è una cancellazione.
+  // File explorer: the system bin, which is NOT a deletion.
   'files.trash': 'Sposta nel cestino',
   'files.trashOneLead': 'Sposto ',
   'files.trashOneTail': ' nel cestino di sistema. Da lì puoi rimetterlo a posto.',
   'files.trashMany': 'Sposto {n} elementi nel cestino di sistema. Da lì puoi rimetterli a posto.',
-  // L'anteprima di cio' che si trascina fuori dall'albero. A selezione multipla
-  // il titolo e' il conteggio, perche' venti file col nome di uno solo sarebbero
-  // una bugia; i due badge dicono cosa e' la riga e in che stato l'hai lasciata.
+  // The preview of what is dragged out of the tree. With several files the title
+  // is their count, twenty files under one name would be a lie; the two badges
+  // say what the row is and the state you left it in.
   'files.dragMany': '{n} elementi',
   'files.dragFolder': 'cartella',
   'files.dragCut': 'tagliato',
