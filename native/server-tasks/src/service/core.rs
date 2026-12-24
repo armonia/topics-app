@@ -155,6 +155,19 @@ pub(crate) fn get_task_row(svc: &TaskService, task_id: &str) -> Result<Option<Ro
     Ok(one(svc.db, "SELECT * FROM tasks WHERE id = ?", &[&task_id])?)
 }
 
+/// What the review slice's ports ask of the board on its own connection.
+impl TaskService<'_> {
+    /// `lastWordOfThread`, the summary of a delivery sheet.
+    pub fn thread_last_word(&self, task_id: &str) -> Option<String> {
+        last_word_of_thread(self, task_id)
+    }
+
+    /// `reviewNote`: one system note per text, best effort.
+    pub fn note_for_review(&self, task_id: &str, content: &str) {
+        review_note(self, task_id, content);
+    }
+}
+
 /// `lastWordOfThread`: the last thing said on the thread, not the bookkeeping.
 pub(crate) fn last_word_of_thread(svc: &TaskService, task_id: &str) -> Option<String> {
     let row = one(
