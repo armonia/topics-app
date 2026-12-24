@@ -221,7 +221,9 @@ bridged! {
 /// wired) or `{ "hang": true }` (a promise that never settles); `"later": true`
 /// makes a future wait a turn before it answers.
 #[derive(Clone)]
-pub struct Bridge(Arc<dyn Fn(&str, Vec<Value>) -> Value + Send + Sync>);
+pub struct Bridge(Arc<Answerer>);
+
+type Answerer = dyn Fn(&str, Vec<Value>) -> Value + Send + Sync;
 
 impl Bridge {
     pub fn new(answer: impl Fn(&str, Vec<Value>) -> Value + Send + Sync + 'static) -> Self {
