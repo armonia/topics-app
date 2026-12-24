@@ -18,6 +18,7 @@ import { listRepoWorktrees } from "../services/worktree-owner";
 import { killAgentProcessTree } from "../lib/kill-agent-tree";
 import { integrationBranchSync } from "../services/integration-branch";
 import { branchStatusFromRepo, commitIsAncestor, publishedMainRef, resolveCommit } from "../services/branch-status";
+import { commitOutsideMain } from "../services/branch-outside-main";
 import { landedMergeRange } from "../services/task-diff-range";
 import { resolveDeliveryBranch } from "../services/delivery-branch-ref";
 import { realMainCiPort } from "../services/main-ci-watch";
@@ -304,6 +305,8 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
       const sha = merge.range.split("..")[1] ?? "";
       return sha && (await commitIsAncestor(repoPath, commit, sha)) === true ? sha : null;
     },
+    branchOutsideMain: async (repoPath, branch, commit) =>
+      commitOutsideMain(spawnCapped, repoPath, branch, commit, await publishedMainRef(repoPath)),
     pushMainAfterLand: (repoPath) => pushMainToOrigin(repoPath),
     releaseAfterLand: (repoPath, commit) => { void late.releaseToProduction?.(repoPath, commit); },
     markLandPending: (taskId) => {
