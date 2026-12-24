@@ -39,7 +39,8 @@ export function startDriver(fixed: Fixed, env: Record<string, string | undefined
     /** `null` when the library does not answer this route. */
     async request(method: string, url: string, headers: Record<string, string> = {}, body?: string, form?: FormData): Promise<Reply | null> {
       const parsed = new URL(url, "http://driver");
-      const parts = form && await Promise.all([...form.entries()].map(async ([name, value]) => typeof value === "string"
+      const entries = form && [...(form as unknown as Iterable<[string, string | File]>)];
+      const parts = entries && await Promise.all(entries.map(async ([name, value]) => typeof value === "string"
         ? { name, data: Buffer.from(value).toString("base64") }
         : { name, fileName: value.name, contentType: value.type, data: Buffer.from(await value.arrayBuffer()).toString("base64") }));
       const reply = JSON.parse(await ask({
