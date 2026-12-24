@@ -90,7 +90,7 @@ export function cases(target: Target, repo: string): Case[] {
 
   const me = () => kept.me!;
   const myOrg = () => kept.myOrg!;
-  const ada = () => kept.ada!;
+  const firstPerson = () => kept.ada!;
   const bob = () => kept.bob!;
   const team = () => kept.team!;
   const device = () => kept.device!;
@@ -143,7 +143,7 @@ export function cases(target: Target, repo: string): Case[] {
 
     on("GET", "members of the organisation", () => `/api/auth/orgs/${team()}/members`),
     on("POST", "add somebody who is already a member", () => `/api/auth/orgs/${team()}/members`, () => ({ personId: me() })),
-    on("POST", "add a person with no seat left", () => `/api/auth/orgs/${team()}/members`, () => ({ personId: ada() })),
+    on("POST", "add a person with no seat left", () => `/api/auth/orgs/${team()}/members`, () => ({ personId: firstPerson() })),
     // The free plan has one seat: the second member comes from the test route.
     on("POST", "add a second member past the seats", () => `/api/test/orgs/${team()}/members`, () => ({ name: "Cleo Contract" }), { keep: keep("cleo", (b) => b.personId) }),
     on("PATCH", "promote the member", () => `/api/auth/orgs/${team()}/members`, () => ({ personId: kept.cleo, role: "admin" })),
@@ -153,10 +153,10 @@ export function cases(target: Target, repo: string): Case[] {
     get("members of an organisation that is not there", `/api/auth/orgs/${NOBODY}/members`),
     on("DELETE", "remove the installation owner", () => `/api/auth/orgs/${team()}/members?personId=${me()}`),
 
-    on("PATCH", "rename a person and set the address", () => `/api/auth/people/${ada()}`, () => ({ name: "Ada Renamed", email: "ada@example.com" })),
-    on("GET", "the person after the rename", () => `/api/people/${ada()}`),
-    on("PATCH", "rename a person with an empty name", () => `/api/auth/people/${ada()}`, () => ({ name: " " })),
-    on("DELETE", "delete a person who is still a member", () => `/api/auth/people/${ada()}`),
+    on("PATCH", "rename a person and set the address", () => `/api/auth/people/${firstPerson()}`, () => ({ name: "Ada Renamed", email: "ada@example.com" })),
+    on("GET", "the person after the rename", () => `/api/people/${firstPerson()}`),
+    on("PATCH", "rename a person with an empty name", () => `/api/auth/people/${firstPerson()}`, () => ({ name: " " })),
+    on("DELETE", "delete a person who is still a member", () => `/api/auth/people/${firstPerson()}`),
     on("DELETE", "delete the installation owner", () => `/api/auth/people/${me()}`),
 
     // ── People: profile, privacy, follow, friendship.
@@ -172,14 +172,14 @@ export function cases(target: Target, repo: string): Case[] {
     on("GET", "the privacy of somebody else", () => `/api/people/${bob()}/privacy`),
     on("PATCH", "change the privacy of somebody else", () => `/api/people/${bob()}/privacy`, () => ({ showStats: false })),
 
-    on("POST", "follow a person", () => `/api/people/${ada()}/follow`),
-    on("GET", "their followers", () => `/api/people/${ada()}/followers`),
+    on("POST", "follow a person", () => `/api/people/${firstPerson()}/follow`),
+    on("GET", "their followers", () => `/api/people/${firstPerson()}/followers`),
     on("GET", "who I follow", () => `/api/people/${me()}/following`),
-    on("GET", "the followed person", () => `/api/people/${ada()}`),
+    on("GET", "the followed person", () => `/api/people/${firstPerson()}`),
     on("POST", "follow myself", () => `/api/people/${me()}/follow`),
     post("follow a person who is not there", `/api/people/${NOBODY}/follow`),
-    on("DELETE", "unfollow", () => `/api/people/${ada()}/follow`),
-    on("GET", "their followers after the unfollow", () => `/api/people/${ada()}/followers`),
+    on("DELETE", "unfollow", () => `/api/people/${firstPerson()}/follow`),
+    on("GET", "their followers after the unfollow", () => `/api/people/${firstPerson()}/followers`),
     del("unfollow a person who is not there", `/api/people/${NOBODY}/follow`),
     get("followers of a person who is not there", `/api/people/${NOBODY}/followers`),
     get("following of a person who is not there", `/api/people/${NOBODY}/following`),
@@ -190,34 +190,34 @@ export function cases(target: Target, repo: string): Case[] {
 
     get("friendships, none", "/api/friendships"),
     post("write on the friendships list", "/api/friendships", {}),
-    on("POST", "ask for a friendship", () => `/api/people/${ada()}/friend`),
+    on("POST", "ask for a friendship", () => `/api/people/${firstPerson()}/friend`),
     get("friendships with a request out", "/api/friendships"),
-    on("DELETE", "withdraw the request", () => `/api/people/${ada()}/friend`),
+    on("DELETE", "withdraw the request", () => `/api/people/${firstPerson()}/friend`),
     get("friendships after the withdrawal", "/api/friendships"),
     on("POST", "ask myself for a friendship", () => `/api/people/${me()}/friend`),
     post("ask a person who is not there", `/api/people/${NOBODY}/friend`),
     after(
       () => {
-        for (const from of [ada(), bob()]) {
+        for (const from of [firstPerson(), bob()]) {
           sql("INSERT INTO friendships (requester_id, addressee_id, state, created_at, decided_at) VALUES (?,?,'pending',?,NULL)", from, me(), Date.now());
         }
       },
       { name: "friendships with two requests in", method: "GET", path: "/api/friendships", match: "value" },
     ),
-    on("POST", "accept a request", () => `/api/people/${ada()}/friend/accept`),
+    on("POST", "accept a request", () => `/api/people/${firstPerson()}/friend/accept`),
     on("POST", "decline a request", () => `/api/people/${bob()}/friend/decline`),
     get("friendships after the answers", "/api/friendships"),
     post("accept a request that is not there", `/api/people/${NOBODY}/friend/accept`),
     post("decline a request that is not there", `/api/people/${NOBODY}/friend/decline`),
-    on("GET", "accept with the wrong method", () => `/api/people/${ada()}/friend/accept`),
+    on("GET", "accept with the wrong method", () => `/api/people/${firstPerson()}/friend/accept`),
 
     // Leaving and deleting, once nothing else needs these people.
     on("DELETE", "remove the member", () => `/api/auth/orgs/${team()}/members?personId=${kept.cleo}`),
     on("GET", "members after the removal", () => `/api/auth/orgs/${team()}/members`),
     on("PATCH", "change the role of somebody removed", () => `/api/auth/orgs/${team()}/members`, () => ({ personId: kept.cleo, role: "admin" })),
-    on("DELETE", "remove Ada from the installation organisation", () => `/api/auth/orgs/${myOrg()}/members?personId=${ada()}`),
-    on("DELETE", "delete the person", () => `/api/auth/people/${ada()}`),
-    on("DELETE", "delete the person again", () => `/api/auth/people/${ada()}`),
+    on("DELETE", "remove Ada from the installation organisation", () => `/api/auth/orgs/${myOrg()}/members?personId=${firstPerson()}`),
+    on("DELETE", "delete the person", () => `/api/auth/people/${firstPerson()}`),
+    on("DELETE", "delete the person again", () => `/api/auth/people/${firstPerson()}`),
     on("DELETE", "delete the organisation", () => `/api/auth/orgs/${team()}`),
     on("DELETE", "delete the organisation again", () => `/api/auth/orgs/${team()}`),
     on("DELETE", "delete the installation organisation", () => `/api/auth/orgs/${myOrg()}`),
