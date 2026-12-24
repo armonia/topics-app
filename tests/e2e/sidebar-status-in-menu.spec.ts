@@ -43,7 +43,8 @@ test.describe("Lo stato vive dietro la card dell'utente", () => {
     //    its panel exist only on the phone, and a desktop that still had them
     //    would have two doors again.
     const title = page.getByTestId("sidebar-topics-title");
-    await expect(title).toBeVisible();
+    // Attached: at the default 256 the row has no room for it (WINCTL-03).
+    await expect(title).toBeAttached();
     await expect(title).toHaveText("Topics");
     await expect(page.getByTestId("sidebar-topics-menu")).toHaveCount(0);
     await expect(page.getByTestId("sidebar-topics-menu-panel")).toHaveCount(0);

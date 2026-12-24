@@ -2574,10 +2574,9 @@ galleggiante mostrato senza pane SHALL spostarsi della stessa quantita'.
 ### Requirement: WINCTL-03 — Nella testata della sidebar gli hint da tastiera cedono PRIMA del wordmark
 
 La testata della sidebar ha un budget fisso: i 64px delle pastiglie, la parola
-«Topics», la campanella, Cerca e «+». Due di questi comandi portano dentro di
-se' un hint da tastiera (il ⌘K di Cerca, il ⌘N del «+»), ed e' l'unica parte
-della riga che RIPETE qualcosa: entrambi i bottoni dicono gia' la stessa
-scorciatoia nel loro `title`, per esteso. Il nome della app non ripete niente.
+«Topics», la campanella, indietro, avanti e «+». Il «+» porta dentro di se' un
+hint da tastiera (⌘T), ed e' l'unica parte della riga che RIPETE qualcosa: il
+bottone dice gia' la stessa scorciatoia nel suo `title`, per esteso. Il nome della app non ripete niente.
 
 Flexbox pero' scaricava l'ammanco sulla parola: gli hint stanno dentro bottoni
 `flex-shrink-0` in coda alla riga, quindi tutto il deficit finiva sull'unica
@@ -2586,7 +2585,7 @@ catena `min-w-0` della testata, e alla larghezza di DEFAULT della sidebar
 
 UNA REGOLA SOLA, e misurata: nessun hint da tastiera SHALL essere visibile
 mentre il wordmark sta sotto la sua larghezza naturale. Sotto la soglia gli
-hint SHALL sparire e i due bottoni SHALL restare cliccabili, col `title` che
+hint SHALL sparire e i bottoni SHALL restare cliccabili, col `title` che
 continua a nominare la scorciatoia per esteso. La soglia SHALL essere la
 larghezza minima di riga che tiene tutto insieme, hint compresi, e SHALL essere
 MISURATA e non sommata: percorrendo la riga da 400px a 180 con i due hint
@@ -2607,9 +2606,9 @@ troncarsi come ha sempre fatto: i 64px delle pastiglie non sono spendibili
 
 #### Scenario: alla larghezza di default il nome e' intero e gli hint non ci sono
 - **GIVEN** la sidebar alla sua larghezza di default (256px), chrome del Mac
-- **WHEN** si misurano il wordmark e i due hint
+- **WHEN** si misurano il wordmark e l'hint
 - **THEN** il wordmark NON SHALL essere troncato (`scrollWidth` entro un pixel da `clientWidth`)
-- **AND** nessuno dei due hint SHALL essere visibile
+- **AND** l'hint NON SHALL essere visibile
 
 #### Scenario: a sidebar larga gli hint tornano
 - **GIVEN** la sidebar alla soglia (299px) o piu' larga

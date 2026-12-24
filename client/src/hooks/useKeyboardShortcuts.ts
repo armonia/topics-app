@@ -17,6 +17,7 @@
  * Also owns the `open-all-boards` custom event listener.
  */
 
+import { go } from '../state/navTrail';
 import { openNewTab } from '../lib/openNewTab';
 import { useEffect, useRef, type Dispatch, type SetStateAction } from 'react';
 import type { UtilityPanelType } from '../state/pane/adapters/utilityPanelId';
@@ -623,6 +624,17 @@ export function useKeyboardShortcuts(args: UseKeyboardShortcutsArgs): void {
       if (isMod && !e.shiftKey && e.key === ',' && (e.metaKey || !isRawKeySurfaceFocused(e.target))) {
         e.preventDefault();
         openUserMenu();
+        return;
+      }
+
+      // ⌘[ and ⌘]: back and forward, the page in front first and then the tabs
+      // (NAV-TRAIL-02). In a code editor they move the line, and with Ctrl a
+      // terminal reads them as Escape.
+      if (isMod && !e.shiftKey && !e.altKey && (e.key === '[' || e.key === ']')) {
+        const inEditor = e.target instanceof Element && !!e.target.closest('.cm-editor');
+        if (inEditor || (!e.metaKey && isRawKeySurfaceFocused(e.target))) return;
+        e.preventDefault();
+        go(e.key === '[' ? 'back' : 'forward');
         return;
       }
 

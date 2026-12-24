@@ -31,6 +31,12 @@ const IT: Dict = {
   ...CHAT_MOVE_IT,
   ...FIND_IT, ...SESSION_DEFAULTS_IT,
   // The field that waits for the page; the rest travels with it (`components/Browser/NewTabPage`).
+  'nav.back': 'Indietro',
+  'nav.forward': 'Avanti',
+  'nav.backTo': 'Torna a',
+  'nav.forwardTo': 'Vai a',
+  'nav.newChat': 'Nuova chat',
+  'nav.ofProject': '{name} di {project}',
   'newTab.title': 'Nuova tab',
   'newTab.chatFailed': 'La chat non si è aperta. Il testo è ancora qui: riprova.',
   'browser.newTab.topSites': 'I tuoi siti',

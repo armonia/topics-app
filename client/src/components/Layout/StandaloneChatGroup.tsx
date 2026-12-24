@@ -1,4 +1,5 @@
-import { useState, useCallback, useMemo, useRef, useEffect, useLayoutEffect, lazy, Suspense, type RefObject } from 'react';
+import { useState, useCallback, useMemo, useRef, useEffect, useLayoutEffect, lazy, Suspense, type RefObject, type SyntheticEvent } from 'react';
+import { NavArrow } from '../Shared/NavArrows';
 import { useT } from '../../hooks/useT';
 import { Search } from 'lucide-react';
 import type { TerminalAgentType } from '../../../../shared/terminal-session-types';
@@ -282,6 +283,8 @@ function createPaneSenders(latest: RefObject<{
     return send;
   };
 }
+
+const stopHere = (e: SyntheticEvent) => e.stopPropagation();
 
 export function StandaloneChatGroup({
   topicIds, focusedPanelId,
@@ -1173,6 +1176,10 @@ export function StandaloneChatGroup({
               }}
               className={`flex-1 flex items-center min-w-0 overflow-hidden outline-none ${onToggleSidebar ? `${CHROME_ROW_ACTION_RESERVE_LEFT} max-md:pl-14 column-toggle-room` : 'pl-1.5'}`}
             >
+              {/* A hold here lists where to go back to: it is not the title's hold. */}
+              <span className="-ml-1.5 mr-0.5 flex flex-shrink-0" onTouchStart={stopHere} onTouchEnd={stopHere} onContextMenu={stopHere}>
+                <NavArrow way="back" />
+              </span>
               {/* The open chat's chosen colour, before its name: the phone
                   has no tab strip and its list is a drawer, so without this
                   the colour the person picked shows nowhere on the screen

@@ -32,6 +32,12 @@ const EN = {
   ...CHAT_MOVE_EN,
   ...FIND_EN,
   // The field that waits for the page; the rest travels with it (`components/Browser/NewTabPage`).
+  'nav.back': 'Back',
+  'nav.forward': 'Forward',
+  'nav.backTo': 'Back to',
+  'nav.forwardTo': 'Forward to',
+  'nav.newChat': 'New chat',
+  'nav.ofProject': '{name} of {project}',
   'newTab.title': 'New tab',
   'newTab.chatFailed': 'The chat did not open. Your text is still here: try again.',
   'browser.newTab.topSites': 'Your sites',

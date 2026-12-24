@@ -583,6 +583,10 @@ export const TAB_BUTTON_H = 'h-11 md:h-[34px]';
 export const TAB_BUTTON =
   `${TAB_BUTTON_H} min-w-11 md:min-w-[34px] rounded-lg flex items-center justify-center flex-shrink-0 transition-colors duration-instant`;
 export const TAB_BUTTON_SQUARE = 'w-11 md:w-[34px]';
+/** One of two that are a pair (back and forward): as tall, 28 wide and touching,
+ *  56 together. Two squares would push the «+» out of the column's 256. */
+export const TAB_BUTTON_PAIRED =
+  `${TAB_BUTTON_H} w-7 rounded-lg flex items-center justify-center flex-shrink-0 transition-colors duration-instant`;
 /** {@link TAB_BUTTON_H} from 768px up, as a number for the row arithmetic. */
 export const TAB_BUTTON_PX = 34;
 

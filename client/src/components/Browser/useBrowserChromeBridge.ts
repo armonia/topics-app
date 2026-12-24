@@ -51,6 +51,7 @@ export interface BrowserChromeBridgeInput {
   loading: boolean;
   canGoBack: boolean;
   canGoForward: boolean;
+  historyKnown?: boolean;
   consoleSummary?: { errors: number; warnings: number };
   /** How many downloads the pane is holding (drives the sheet's tally). */
   downloads: number;
@@ -153,7 +154,7 @@ export function useBrowserChromeBridge(
 
 
   const {
-    faviconUrl, loading, canGoBack, canGoForward, consoleSummary, downloads,
+    faviconUrl, loading, canGoBack, canGoForward, historyKnown, consoleSummary, downloads,
     zoom, deviceMode, shared, shareMode, connection, engine, engineExtensions,
     renderMode, nativeHostStatus, layout, history, consoleEntries, downloadsMenu, commands,
     agentActive, agentAction, heavy,
@@ -191,6 +192,7 @@ export function useBrowserChromeBridge(
     loading,
     canGoBack,
     canGoForward,
+    historyKnown,
     consoleErrors: consoleSummary?.errors ?? 0,
     consoleWarnings: consoleSummary?.warnings ?? 0,
     downloads,
@@ -221,7 +223,7 @@ export function useBrowserChromeBridge(
       openDownloads: downloadsMenu ? openDownloads : undefined,
     },
   }), [
-    urlToShow, faviconUrl, loading, canGoBack, canGoForward,
+    urlToShow, faviconUrl, loading, canGoBack, canGoForward, historyKnown,
     consoleSummary?.errors, consoleSummary?.warnings, downloads, zoom, deviceMode, shared,
     shareMode, connection, engine, engineExtensions, renderMode, nativeHostStatus, layout,
     agentActive, agentAction, heavyChrome,
