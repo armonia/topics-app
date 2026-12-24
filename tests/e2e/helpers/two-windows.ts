@@ -12,6 +12,11 @@ type Shell = Window & { __calls: Call[]; __endDrag?: (outcome: unknown) => void 
 export const MAC = { platform: "MacIntel", brand: "macOS" };
 export const WINDOWS = { platform: "Win32", brand: "Windows" };
 
+/**
+ * An empty page, ready to be a window: the app loads at the first `goto`. For a
+ * restart open the new one BEFORE closing the last: Playwright's WebKit, left with
+ * no page, now and then fails every request of the next ("internal error").
+ */
 export async function openWindow(context: BrowserContext, label: string, saved: Record<string, unknown> = {}, system = MAC): Promise<Page> {
   const page = await context.newPage();
   await fakeTauriShell(page, ({ value, system }) => {
