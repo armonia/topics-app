@@ -62,10 +62,10 @@ interface SelectProps<T extends string> {
   align?: 'left' | 'right';
   /** Classi extra sul grilletto (larghezze, `flex-shrink-0`, …). */
   className?: string;
+  /** A value too long for the trigger goes on a second line instead of being cut. */
+  wrap?: boolean;
   /** `data-testid` sul grilletto — è lui l'ancora del controllo per i test. */
   testId?: string;
-  /** Larghezza minima del pannello su desktop. Default: quella del grilletto. */
-  minWidth?: number;
 }
 
 const TRIGGER_BASE =
@@ -83,8 +83,8 @@ export function Select<T extends string>({
   placeholder = '-',
   align = 'left',
   className = '',
+  wrap = false,
   testId,
-  minWidth,
 }: SelectProps<T>) {
   const anchorRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
@@ -113,7 +113,7 @@ export function Select<T extends string>({
         }}
         className={`${TRIGGER_BASE} ${className}`}
       >
-        <span className="min-w-0 flex-1 truncate text-left">{selected?.label ?? placeholder}</span>
+        <span className={`min-w-0 flex-1 text-left ${wrap ? 'break-words' : 'truncate'}`}>{selected?.label ?? placeholder}</span>
         <ChevronDown size={13} className="flex-shrink-0 text-app-text-muted" />
       </button>
       <Menu
@@ -123,7 +123,7 @@ export function Select<T extends string>({
         align={align}
         role="listbox"
         ariaLabel={ariaLabel}
-        minWidth={minWidth ?? Math.max(anchorWidth, 140)}
+        width={{ anchor: anchorWidth }}
       >
         {options.map((o) => (
           <button

@@ -5,6 +5,7 @@
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { startTarget, type Target } from "./target";
+import { openShell } from "./runner";
 
 let target: Target;
 beforeAll(async () => { target = await startTarget(); }, 120_000);
@@ -134,17 +135,6 @@ describe("app socket", () => {
   });
 });
 
-async function openTerminal(): Promise<string> {
-  const res = await fetch(`${target.base}/api/terminal/sessions`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ cwd: target.home, cols: 80, rows: 24 }),
-  });
-  expect(res.ok).toBe(true);
-  const body = (await res.json()) as any;
-  return body.id ?? body.session.id;
-}
-
 async function output(client: Client, text: string): Promise<void> {
   const deadline = Date.now() + 20_000;
   while (!client.raw.join("").includes(text)) {
@@ -155,7 +145,7 @@ async function output(client: Client, text: string): Promise<void> {
 
 describe("terminal socket", () => {
   test("replays, then carries keystrokes and output", async () => {
-    const client = await connect(`/ws/terminal/${await openTerminal()}`);
+    const client = await connect(`/ws/terminal/${await openShell(target)}`);
     await client.next(ofType("replay-end"), 20_000);
     client.socket.send("echo contract-$((6*7))\r");
     await output(client, "contract-42");
@@ -163,7 +153,7 @@ describe("terminal socket", () => {
   }, 60_000);
 
   test("takes keystrokes in a binary frame, and replays the scrollback in one", async () => {
-    const id = await openTerminal();
+    const id = await openShell(target);
     const first = await connect(`/ws/terminal/${id}`);
     await first.next(ofType("replay-end"), 20_000);
     first.socket.send(new TextEncoder().encode("echo binary-$((6*7))\r"));

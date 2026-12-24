@@ -12,7 +12,8 @@ export type Tr = (key: string, vars?: Record<string, string | number>) => string
 export const SECTION = 'mb-1.5 mt-[18px] flex items-center gap-2 text-mini font-semibold uppercase tracking-[0.04em] text-app-text-tertiary';
 export const SECTION_COUNT = 'font-medium normal-case tracking-normal text-app-text-muted tabular-nums';
 export const SECTION_REST = 'ml-auto truncate font-normal normal-case tracking-normal text-app-text-muted @max-2xl:hidden';
-export const BOX = 'overflow-hidden rounded border border-app-border bg-surface';
+// Clipped, not hidden: `hidden` makes a scroll box of its own, and a sticky foot inside it never sticks.
+export const BOX = 'overflow-clip rounded border border-app-border bg-surface';
 export const BUTTON = 'inline-flex h-[26px] flex-none items-center justify-center gap-1.5 whitespace-nowrap rounded-sm border border-app-border bg-elevated px-2.5 text-mini text-app-text-body hover:bg-app-hover disabled:pointer-events-none disabled:opacity-50 @max-2xl:h-9 @max-2xl:text-compact';
 export const BUTTON_PRIMARY = 'inline-flex h-[26px] flex-none items-center justify-center gap-1.5 whitespace-nowrap rounded-sm border border-transparent bg-primary px-2.5 text-mini text-white hover:bg-primary-hover disabled:pointer-events-none disabled:opacity-50 @max-2xl:h-9 @max-2xl:text-compact';
 export const BUTTON_ON = 'border-transparent bg-primary/10 text-primary';

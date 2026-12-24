@@ -26,6 +26,7 @@ import { installFakeCodex } from "./helpers/fake-claude-cli";
 import { goToApp, openTopic } from "./helpers";
 import { createTopic, deleteTopic, patchTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { E2E_BASE } from "./helpers/test-server";
+import { recordVideoIfAllowed } from "./helpers/recording";
 
 hermetic(test);
 
@@ -37,7 +38,7 @@ const TAIL = ["r1", "r2", "r3"];
 /** A window's video, when the run films (`E2E_VIDEO=1`). */
 function videoOptions(): { recordVideo?: { dir: string; size: { width: number; height: number } } } {
   if (process.env.E2E_VIDEO !== "1") return {};
-  return { recordVideo: { dir: test.info().outputPath("second-window"), size: { width: 1280, height: 800 } } };
+  return { ...recordVideoIfAllowed({ dir: test.info().outputPath("second-window"), size: { width: 1280, height: 800 } }) };
 }
 
 /**
