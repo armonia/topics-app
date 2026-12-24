@@ -98,7 +98,8 @@ export function cardIsMetered(card: MeterCard): boolean {
 export function cardWork(card: MeterCard): MeterWork {
   const state: MeterState = card.status === 'done' ? 'done'
     : card.dispatchState === 'failed' ? 'failed'
-      : card.status === 'review' ? 'done'
+      // Handed over and not moved yet: its chip says «delivered», and «stopped» next to it was a second story.
+      : card.status === 'review' || (card.dispatchState === 'delivered' && !card.workSince) ? 'done'
         : card.workSince && !card.workHeld ? 'working' : 'still';
   return { clock: cardClock(card), state, held: card.workHeld ?? null };
 }
