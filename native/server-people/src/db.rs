@@ -4,8 +4,8 @@
 
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use topics_gate::rusqlite::types::ValueRef;
-use topics_gate::rusqlite::{Connection, OptionalExtension, Params, Result, Row};
+use topics_server_core::rusqlite::types::ValueRef;
+use topics_server_core::rusqlite::{Connection, OptionalExtension, Params, Result, Row};
 
 /// A column as `bun:sqlite` hands it to `JSON.stringify`.
 pub fn value(row: &Row, index: usize) -> Result<Value> {

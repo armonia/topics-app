@@ -2,16 +2,16 @@
 //! routers lands in a table with other writers in Bun, or closes sockets Bun holds.
 
 use serde_json::{json, Map, Value};
-use topics_gate::rusqlite::{params_from_iter, Connection, Result};
+use topics_server_core::rusqlite::{params_from_iter, Connection, Result};
 
 use crate::db::{self, number, text};
-use crate::{js, Env, Reply, Request};
+use crate::{js, Env, Outcome, Reply, Request};
 
-pub fn route(db: &Connection, env: &Env, req: &Request) -> Result<Option<Reply>> {
+pub fn route(db: &Connection, env: &Env, req: &Request) -> Result<Outcome> {
     if req.method != "GET" {
-        return Ok(None);
+        return Ok(Outcome::Delegate);
     }
-    Ok(match req.path {
+    let reply = match req.path {
         "/api/auth/session" => Some(session(db, req)?),
         "/api/auth/subjects" => Some(subjects(db)?),
         "/api/auth/me" => Some(me(db)),
@@ -21,11 +21,11 @@ pub fn route(db: &Connection, env: &Env, req: &Request) -> Result<Option<Reply>>
         "/api/auth/account" => Some(account(db, env, req)),
         path => match members_of(path) {
             Some(Some(org)) => members(db, req, &org)?,
-            // Bun throws on the escape.
-            Some(None) => None,
+            Some(None) => return Ok(Outcome::Failed),
             None => None,
         },
-    })
+    };
+    Ok(reply.map_or(Outcome::Delegate, Outcome::Answer))
 }
 
 /// `/^\/api\/auth\/orgs\/[^/]+\/members$/`. `Some(None)`: the id cannot be decoded.
