@@ -1,16 +1,12 @@
-//! What the app sockets ask of the chat (`wire/hub.rs`): the turns in flight
-//! (`streamCatchupFrames` of `server/boot/routers-first.ts`), the ledger and
-//! the size of the pictures a message draws.
-//!
-//! `CardFramesPort` is not put: its `observe_card_frame` is the card outcome
-//! wake of `server-tasks`, which nothing drives in this server, and a port
-//! answers both of its calls or neither.
+//! What the app sockets ask of the chat (`wire/hub.rs`): the replay of the turns
+//! in flight (`streamCatchupFrames` of `server/boot/routers-first.ts`) and the
+//! size of the pictures a message draws.
 
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::Arc;
 
 use serde_json::Value;
-use topics_server_chat::api::{build_stream_catchup_frame, CatchupStream, TurnBodyFlushers, TurnEnded, TurnLedger, TurnSource};
+use topics_server_chat::api::{build_stream_catchup_frame, CatchupStream, TurnBodyFlushers, TurnEnded, TurnSource};
 use topics_server_chat::ports::LeanToolCall;
 use topics_server_chat_around::media_size::MediaSizer;
 use topics_server_chat_around::ports::{ImageShape, ImageShapes, MediaPaths};
@@ -21,8 +17,7 @@ use topics_server_prompt::service::PromptService;
 use topics_server_prompt::thread::ActiveStream;
 use topics_server_shared::shared::lean_tool_call;
 
-use super::state::{lock, set_turn};
-use crate::wire::hub::{ActiveStreams, CatchupPort, MediaSizesPort, TurnsPort};
+use super::state::set_turn;
 use crate::App;
 
 /// The registry entry of a live stream as the frames of a late window read it.
@@ -49,55 +44,51 @@ impl LeanToolCall for Lean {
     }
 }
 
-struct Live(Weak<App>);
-
-impl ActiveStreams for Live {
-    fn catchup_frames(&self, wanted: &dyn Fn(Option<&str>) -> bool) -> Vec<Value> {
-        let Some(app) = self.0.upgrade() else { return Vec::new() };
-        let Some(prompt) = app.services.find::<PromptService>() else {
-            eprintln!("[chat] not wired: server-prompt::PromptService, no catch-up is sent");
-            return Vec::new();
-        };
-        let live = prompt.streams().all();
-        let flushers = app.services.find::<TurnBodyFlushers>();
-        let mut frames = Vec::new();
-        for stream in live {
-            let session_key = stream.session_key.clone();
-            let topic = app.ctx.db.read_blocking(|db| db.query_row("SELECT id FROM topics WHERE session_key = ?", [&session_key], |r| r.get::<_, String>(0)).optional());
-            let topic = topic.ok().flatten();
-            if !wanted(topic.as_deref()) {
+/// The replay of each running stream whose topic is wanted.
+pub(crate) fn catchup_frames(app: &App, wanted: &dyn Fn(Option<&str>) -> bool) -> Vec<Value> {
+    let Some(prompt) = app.services.find::<PromptService>() else {
+        eprintln!("[chat] not wired: server-prompt::PromptService, no catch-up is sent");
+        return Vec::new();
+    };
+    let live = prompt.streams().all();
+    let flushers = app.services.find::<TurnBodyFlushers>();
+    let mut frames = Vec::new();
+    for stream in live {
+        let session_key = stream.session_key.clone();
+        let topic = app.ctx.db.read_blocking(|db| db.query_row("SELECT id FROM topics WHERE session_key = ?", [&session_key], |r| r.get::<_, String>(0)).optional());
+        let topic = topic.ok().flatten();
+        if !wanted(topic.as_deref()) {
+            continue;
+        }
+        // The timeline of the row may be behind the text held in memory.
+        if let Some(flushers) = &flushers {
+            flushers.flush(&session_key);
+        }
+        let read = app.ctx.db.read_blocking(|db| Ok(prompt.thread(db).get_message_by_id(&stream.message_id).map_err(|e| e.to_string())));
+        let partial = match read {
+            Ok(Ok(row)) => row.map(Value::Object),
+            Ok(Err(error)) => {
+                eprintln!("[chat] catch-up of {session_key}: {error}");
                 continue;
             }
-            // The timeline of the row may be behind the text held in memory.
-            if let Some(flushers) = &flushers {
-                flushers.flush(&session_key);
+            Err(error) => {
+                eprintln!("[chat] catch-up of {session_key}: {error}");
+                continue;
             }
-            let read = app.ctx.db.read_blocking(|db| Ok(prompt.thread(db).get_message_by_id(&stream.message_id).map_err(|e| e.to_string())));
-            let partial = match read {
-                Ok(Ok(row)) => row.map(Value::Object),
-                Ok(Err(error)) => {
-                    eprintln!("[chat] catch-up of {session_key}: {error}");
-                    continue;
-                }
-                Err(error) => {
-                    eprintln!("[chat] catch-up of {session_key}: {error}");
-                    continue;
-                }
-            };
-            match partial.filter(|p| p["partial"] == true) {
-                Some(partial) => frames.push(build_stream_catchup_frame(&session_key, topic.as_deref(), &catchup_stream(&stream), &partial, &Lean)),
-                // The row is closed: the entry is a ghost, and it goes.
-                None => {
-                    prompt.streams().forget(&session_key);
-                    set_turn(&app, &session_key, TurnSource::Route, false);
-                    if let Some(ended) = app.services.find::<TurnEnded>() {
-                        ended.announce(&session_key);
-                    }
+        };
+        match partial.filter(|p| p["partial"] == true) {
+            Some(partial) => frames.push(build_stream_catchup_frame(&session_key, topic.as_deref(), &catchup_stream(&stream), &partial, &Lean)),
+            // The row is closed: the entry is a ghost, and it goes.
+            None => {
+                prompt.streams().forget(&session_key);
+                set_turn(&app, &session_key, TurnSource::Route, false);
+                if let Some(ended) = app.services.find::<TurnEnded>() {
+                    ended.announce(&session_key);
                 }
             }
         }
-        frames
     }
+    frames
 }
 
 struct Shapes;
@@ -117,27 +108,35 @@ impl MediaPaths for Allowed {
     }
 }
 
-/// `withMediaSizes` with the rules of the server.
-fn media_sizes(app: &App) -> MediaSizesPort {
-    let state: PathBuf = dirs::state_dir(&app.root);
+/// `withMediaSizes` with the rules of the server: one sizer, so one cache, for
+/// the sockets and for the history.
+pub(crate) struct ChatMedia {
+    sizer: MediaSizer,
+    uploads: String,
+    allowed: Allowed,
+}
+
+impl ChatMedia {
+    pub(crate) fn with_media_sizes(&self, message: Value) -> Value {
+        self.sizer.with_media_sizes(message, &self.uploads, &self.allowed, &Shapes)
+    }
+}
+
+fn chat_media(app: &App) -> ChatMedia {
+    let state = dirs::state_dir(&app.root);
     let uploads = state.join("uploads").to_string_lossy().into_owned();
     let context = state.join("context-files");
     let allowed = Allowed(Roots::new(&state, context, dirs::app_data_dir(), dirs::topics_home(), app.ctx.home.clone(), None));
-    let sizer = MediaSizer::default();
-    MediaSizesPort(Arc::new(move |message| sizer.with_media_sizes(message, &uploads, &allowed, &Shapes)))
+    ChatMedia { sizer: MediaSizer::default(), uploads, allowed }
 }
 
 pub(super) fn install(app: &Arc<App>) {
-    app.services.put(Arc::new(CatchupPort(Arc::new(Live(Arc::downgrade(app))))));
-    let ledger = app.services.get::<Mutex<TurnLedger>>();
-    app.services.put(Arc::new(TurnsPort(Arc::new(move || lock(&ledger).snapshot().to_json()))));
-    app.services.put(Arc::new(media_sizes(app)));
+    app.services.put(Arc::new(chat_media(app)));
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::wire::claude_code::TrackerImportSink;
 
     struct Scratch(PathBuf);
 
@@ -175,8 +174,7 @@ mod tests {
         crate::wire::chat_around::start(&app);
         assert!(app.services.find::<topics_server_chat_around::saving_hold::SavingHold>().is_some());
         assert!(app.services.find::<topics_server_chat_around::subagent_watch::SubagentWatcher>().is_some());
-        assert!(app.services.find::<TrackerImportSink>().is_some());
-        assert!(app.services.find::<TurnsPort>().is_some_and(|p| (p.0)()["open"].is_array()));
+        assert!(app.services.find::<ChatMedia>().is_some());
 
         let prompt = app.services.get::<PromptService>();
         let path = app.ctx.db.read_blocking(|db| Ok(db.path().unwrap_or_default().to_string())).unwrap();
@@ -187,14 +185,13 @@ mod tests {
         prompt.streams().start_stream(&thread, "topic:late", &id, None, false, false);
         prompt.streams().update_stream_content(0, "topic:late", "half", "");
 
-        let port = app.services.get::<CatchupPort>();
-        let frames = port.0.catchup_frames(&|_| true);
+        let frames = catchup_frames(&app, &|_| true);
         assert_eq!(frames.len(), 1);
         assert_eq!((frames[0]["type"].as_str(), frames[0]["content"].as_str()), (Some("stream:catchup"), Some("half")));
 
         // A row closed behind the entry makes it a ghost: told to nobody, dropped.
         db.execute("UPDATE messages SET partial = 0 WHERE id = ?", [&id]).unwrap();
-        assert!(port.0.catchup_frames(&|_| true).is_empty());
+        assert!(catchup_frames(&app, &|_| true).is_empty());
         assert!(prompt.streams().is_streaming("topic:late").is_none());
     }
 }
