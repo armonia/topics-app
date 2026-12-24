@@ -23,6 +23,9 @@ export function createDefaultHeavySlotBroker(): HeavySlotBroker {
     now: () => Date.now(),
     alive: pidAlive,
     pressure: () => {
+      // The contract tests compare one answer on every machine: a CI runner at 1.9 load per core would
+      // answer "waiting" for as long as it is asked.
+      if (process.env.TOPICS_HEAVY_SLOT_PRESSURE === "off") return { availableMemGB: null, cpuPct: null, loadPerCore: null };
       let mem: number | null = null;
       try { mem = availableMemGB(); } catch { /* not measured */ }
       // Off macOS the vm_stat probe is absent: fall back to what the OS calls free.

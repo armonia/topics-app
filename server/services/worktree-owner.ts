@@ -355,3 +355,19 @@ export async function unlockOwned(
   const r = await git(repoPath, ["worktree", "unlock", absPath]);
   return r.code === 0;
 }
+
+/**
+ * Runs a removal that lifts the lock on its way, and puts the lock back with the reason it had when the folder is
+ * still there at the end: refused by the Trash, by git, or kept by a question asked too late. Without it a kept
+ * folder would stay open to the next `git worktree prune` or to anybody's `remove`.
+ */
+export async function keepingLock<T>(git: GitRunner, repoPath: string | undefined, absPath: string, work: () => Promise<T>): Promise<T> {
+  const before = readLockOffDisk(absPath);
+  try { return await work(); } finally {
+    if (repoPath && before?.locked && existsSync(absPath) && readLockOffDisk(absPath)?.locked === false) {
+      const reason = before.lockReason ? ["--reason", before.lockReason] : [];
+      const r = await git(repoPath, ["worktree", "lock", ...reason, absPath]).catch((err: Error) => ({ code: 1, stderr: err.message }));
+      if (r.code !== 0) console.warn(`[WorktreeManager] the lock of ${absPath} could not be put back: ${r.stderr ?? r.code}`);
+    }
+  }
+}

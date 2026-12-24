@@ -328,7 +328,7 @@ export interface NodeWorktreeReport {
 export interface NodePolicyResult {
   dryRun: boolean;
   before: WorktreePolicy;
-  after: WorktreePolicy;
+  after: WorktreePolicy; /** The node's cleanup would remove more than now; absent on an older node. */ gcModeLoosens?: boolean;
 }
 
 const DEFAULT_POLL_INTERVAL_MS = 1500;
@@ -753,7 +753,7 @@ export function createNodeClient(deps: NodeClientDeps): NodeClient {
     },
 
     async putWorktreePolicy({ baseUrl, token, policy, dryRun }) {
-      const out = await callJson<{ dryRun?: unknown; before?: unknown; after?: unknown }>(
+      const out = await callJson<{ dryRun?: unknown; before?: unknown; after?: unknown; gcModeLoosens?: unknown }>(
         `${baseUrl}/api/nodes/worktree-policy`,
         {
           method: "PUT",
@@ -765,7 +765,7 @@ export function createNodeClient(deps: NodeClientDeps): NodeClient {
       return {
         dryRun: out.dryRun === true,
         before: (out.before ?? {}) as WorktreePolicy,
-        after: (out.after ?? {}) as WorktreePolicy,
+        after: (out.after ?? {}) as WorktreePolicy, ...(typeof out.gcModeLoosens === "boolean" ? { gcModeLoosens: out.gcModeLoosens } : {}),
       };
     },
 
