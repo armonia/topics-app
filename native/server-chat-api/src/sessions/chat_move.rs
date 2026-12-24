@@ -37,8 +37,8 @@ fn destination(ports: &dyn MovePorts, headers: &HeaderMap, body: &Value) -> Resu
     Ok(Value::Object(to))
 }
 
-fn moved(ports: &dyn MovePorts, actor: Value, topic_id: &str, to: Value) -> Answer {
-    let res = ports.move_chat(&actor, topic_id, &to);
+fn moved(ports: &dyn MovePorts, actor: Value, topic_id: &str, to: Value, may_widen: bool) -> Answer {
+    let res = ports.move_chat(&actor, topic_id, &to, may_widen);
     if !truthy(&res["ok"]) {
         let status = res["status"].as_u64().and_then(|s| u16::try_from(s).ok()).unwrap_or(500);
         return Answer::status(status, super::object(vec![("error", res.get("error").cloned()), ("code", res.get("code").cloned())]));
@@ -72,7 +72,8 @@ fn route(ports: &dyn MovePorts, method: &str, path: &str, headers: &HeaderMap, r
                 return Ok(Some(Answer::coded(403, "a person's move comes from the interface; an agent uses its credential", "person_only")));
             }
             // Decoded twice, as Bun does.
-            return Ok(Some(moved(ports, actor, &decoded(&topic_id)?, to)));
+            let may_widen = actor["kind"] == "person" && ports.is_verified_person(headers);
+            return Ok(Some(moved(ports, actor, &decoded(&topic_id)?, to, may_widen)));
         }
         if let Some(session) = one_param(path, "/api/sessions/:sessionKey/move-chat")? {
             if !ports.agent_auth_ok(headers) {
@@ -83,7 +84,7 @@ fn route(ports: &dyn MovePorts, method: &str, path: &str, headers: &HeaderMap, r
             };
             let to = destination(ports, headers, &body)?;
             let actor = json!({ "kind": "agent", "sessionKey": decoded(&session)? });
-            return Ok(Some(moved(ports, actor, topic_id, to)));
+            return Ok(Some(moved(ports, actor, topic_id, to, false)));
         }
     }
     let Some(session) = one_param(path, "/api/sessions/:sessionKey/move-grant")? else { return Ok(None) };
