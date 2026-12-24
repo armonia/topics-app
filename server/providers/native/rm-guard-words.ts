@@ -134,15 +134,17 @@ export function partialWord(word: Word, state: ShellState): string | null {
   const parts: WordPart[] = word.parts ?? [{ type: "Literal", value: word.value, text: word.text }];
   const pieces = parts.flatMap((part): WordPart[] => (part.type === "DoubleQuoted" ? part.parts : [part]));
   let known = "";
+  let read = 0;
   for (const piece of pieces) {
     const value = piece.type === "Literal" && /[*?[]/.test(piece.value) ? null : literalPart(piece, known === "", state);
-    if (value !== null) { known += value; continue; }
+    if (value !== null) { known += value; read++; continue; }
     // A glob still says where it starts; an expansion with nothing before it can be anything.
     if (piece.type === "Literal" && !piece.value.startsWith("~")) known += piece.value.slice(0, piece.value.search(/[*?[]/));
     else if (known === "") return null;
     break;
   }
-  if (word.text.includes("..")) return null;
+  // A `..` written after the unknown part can climb anywhere; one inside `$(…)` says nothing about the path.
+  if (pieces.slice(read).some((piece) => "value" in piece && String(piece.value).includes(".."))) return null;
   const slash = known.lastIndexOf("/");
   const folder = slash < 0 ? "." : known.slice(0, slash) || "/";
   return `${folder === "/" ? "" : folder}/${known.slice(slash + 1)}*`;

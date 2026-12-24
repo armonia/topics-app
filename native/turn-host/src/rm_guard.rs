@@ -191,11 +191,14 @@ pub fn partial_word(w: &Word, st: &St) -> Option<String> {
         Part::Double { parts, .. } => parts.iter().collect::<Vec<_>>(),
         other => vec![other],
     });
+    let pieces: Vec<&Part> = pieces.collect();
     let mut known = String::new();
-    for piece in pieces {
+    let mut read = 0;
+    for &piece in &pieces {
         let glob = matches!(piece, Part::Literal { value, .. } if value.contains(['*', '?', '[']));
         if let Some(value) = (!glob).then(|| literal_part(piece, known.is_empty(), st)).flatten() {
             known.push_str(&value);
+            read += 1;
             continue;
         }
         // A glob still says where it starts; an expansion with nothing before it can be anything.
@@ -206,7 +209,8 @@ pub fn partial_word(w: &Word, st: &St) -> Option<String> {
         }
         break;
     }
-    if w.text.contains("..") {
+    // A `..` written after the unknown part can climb anywhere; one inside `$(...)` says nothing about the path.
+    if pieces[read..].iter().any(|p| matches!(p, Part::Literal { value, .. } | Part::Single { value, .. } | Part::AnsiC { value, .. } if value.contains(".."))) {
         return None;
     }
     let (folder, name) = match known.rfind('/') {
