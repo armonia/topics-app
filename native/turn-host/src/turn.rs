@@ -16,7 +16,7 @@
 use crate::auth;
 use crate::compaction::{self, Calibration, Recovery};
 use crate::retry::Failure;
-use crate::round::{round_with_retry, RoundErr, DEFAULT_MAX_TOKENS};
+use crate::round::{model_max_output_tokens, round_with_retry, RoundErr, DEFAULT_MAX_TOKENS};
 use crate::sse::Round;
 use crate::hooks;
 use crate::tools;
@@ -57,11 +57,6 @@ const MAX_TOKENS_RESUME_PROMPT: &str = "Output token limit hit. Resume directly,
     Pick up mid-thought if that is where the cut happened. Break the remaining work into smaller pieces.";
 /// The result of a call the cap cut while the model was writing it.
 const CUT_CALL: &str = "Tool call discarded: the output token limit cut it off; asking again.";
-
-/// `outputCeiling`: how far a raised cap may go.
-fn output_ceiling(model: &str) -> u64 {
-    if model.contains("haiku") { DEFAULT_MAX_TOKENS } else { 128_000 }
-}
 
 /// The directory a `bash` call runs in: its `cwd` under the workspace, else the workspace.
 fn bash_cwd(input: &Value, workspace: &Path) -> std::path::PathBuf {
@@ -380,7 +375,7 @@ async fn agent_loop(
                 // Cut inside a tool call: its arguments cannot run, and a call with no
                 // result is refused by the API. The round is dropped and asked again
                 // with a doubled cap, up to the model's ceiling.
-                let raised = output_ceiling(spec["model"].as_str().unwrap_or("")).min(max_tokens * 2);
+                let raised = model_max_output_tokens(spec["model"].as_str().unwrap_or("")).min(max_tokens * 2);
                 if !tool_uses.is_empty() && raised > max_tokens {
                     max_tokens_retries += 1;
                     // Announced when they started, they will never run: closed here, or they would look done.
@@ -412,6 +407,11 @@ async fn agent_loop(
                     Ok(end) => Ending::Done { text: final_text, end },
                     Err(detail) => Ending::Failed(detail),
                 };
+            }
+
+            // After a resume the reply spans several rounds: the prose said before a tool call belongs to it too.
+            if !resumed_text.is_empty() {
+                resumed_text.push_str(&prose);
             }
 
             // The round's own names, for the delegation counter once every call has run.

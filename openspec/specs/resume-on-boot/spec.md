@@ -257,3 +257,8 @@ prima, e allora una card nativa SHALL trattenere il riavvio come prima.
 - **GIVEN** una chat a metà di una risposta lunga, una card dispacciata a metà turno e una chat con `ask_user_question` aperta
 - **WHEN** il server riceve SIGTERM e riparte
 - **THEN** il server SHALL rispondere a `/__daemon/healthz` entro 5 s, la bolla SHALL essere la stessa riga con ogni pezzo una volta e in ordine, ogni giro del modello SHALL essere servito una volta sola, la card SHALL finire sulla stessa sessione senza consumare un tentativo, e la risposta data dopo il riavvio SHALL arrivare al modello come `tool_result` dello stesso `tool_use_id`
+
+#### Scenario: una finestra legge il turno riadottato prima che il replay lo raggiunga
+- **GIVEN** un turno riadottato dopo un riavvio, con la riga che tiene ancora il corpo scritto prima
+- **WHEN** una finestra si riaggancia o ricarica la cronologia a replay in corso
+- **THEN** SHALL ricevere solo ciò che il replay ha già riemesso, e nessun pezzo SHALL comparire due volte

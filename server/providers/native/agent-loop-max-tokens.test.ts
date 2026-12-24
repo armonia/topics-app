@@ -53,7 +53,7 @@ function script(bodies: string[]) {
   return sent;
 }
 
-async function run(maxTokens = 1024) {
+async function run(maxTokens = 1024, model = "claude-sonnet-4-5") {
   const history: AgentMessage[] = [{ role: "user", content: "fai" }];
   const tools: string[] = [];
   const started: string[] = [];
@@ -67,7 +67,7 @@ async function run(maxTokens = 1024) {
     onError: () => {},
   } as StreamHandler;
   const out = await runAgentTurn(
-    { model: "claude-sonnet-4-5", maxTokens, history, toolContext: { workspace: ws }, autonomy: "auto-apply" },
+    { model, maxTokens, history, toolContext: { workspace: ws }, autonomy: "auto-apply" },
     handler,
   );
   return { out, history, tools, started, results, text: () => text };
@@ -136,6 +136,41 @@ describe("max_tokens resumes the turn", () => {
     expect(roles.slice(0, 3)).toEqual(["user", "assistant", "user"]);
     expect(JSON.stringify(history[2]!.content)).toContain("Output token limit hit");
     expect(out.text).toBe("prima parte e il resto");
+  });
+
+  test("the text between a resumed round and the final one stays in the turn text", async () => {
+    const proseThenTool = sse([
+      start,
+      { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+      { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: " in mezzo " } },
+      { type: "content_block_stop", index: 0 },
+      { type: "content_block_start", index: 1, content_block: { type: "tool_use", id: "toolu_4", name: "bash", input: {} } },
+      { type: "content_block_delta", index: 1, delta: { type: "input_json_delta", partial_json: "{\"command\": \"true\"}" } },
+      { type: "content_block_stop", index: 1 },
+      { type: "message_delta", delta: { stop_reason: "tool_use" }, usage: { output_tokens: 5 } },
+    ]);
+    script([textRound("prima", "max_tokens"), proseThenTool, textRound("fine", "end_turn")]);
+    const { out } = await run();
+    expect(out.text).toBe("prima in mezzo fine");
+  });
+
+  test("the cap never exceeds what the model takes", async () => {
+    for (const [model, ceiling] of [
+      ["claude-opus-4-5", 64_000],
+      ["claude-haiku-4-5-20251001", 64_000],
+      ["claude-opus-4-1", 32_000],
+      ["claude-haiku-5-5", 128_000],
+      ["claude-opus-4-6", 128_000],
+    ] as const) {
+      // A cut tool call asks again with a doubled cap, stopped at the model's own.
+      const sent = script([cutToolUse, goodToolUse, textRound("fatto", "end_turn")]);
+      await run(Math.ceil(ceiling * 0.75), model);
+      expect([model, sent[1]!.max_tokens]).toEqual([model, ceiling]);
+      // A cap the person set above the model's own is lowered from the start.
+      const direct = script([textRound("ok", "end_turn")]);
+      await run(128_000, model);
+      expect([model, direct[0]!.max_tokens]).toEqual([model, ceiling]);
+    }
   });
 
   test("the recoveries are capped: the turn ends max_tokens, no infinite loop", async () => {

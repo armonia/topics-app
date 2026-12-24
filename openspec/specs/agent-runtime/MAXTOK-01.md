@@ -14,3 +14,11 @@ nativo SHALL riprendere invece di dichiarare il turno finito.
 #### Scenario: tetto ai rilanci
 - **GIVEN** risposte tagliate di seguito oltre il numero massimo di rilanci
 - **THEN** il turno SHALL terminare con `end: max_tokens`, senza ciclo infinito
+
+#### Scenario: il tetto e' quello del modello
+- **GIVEN** un modello che regge meno di 128k di output (Opus 4.5: 64k)
+- **THEN** la richiesta, anche quella rilanciata, SHALL restare entro il suo massimo
+
+#### Scenario: testo finale dopo una ripresa
+- **GIVEN** una risposta tagliata, poi testo con uno strumento, poi il finale
+- **THEN** il testo finale del turno SHALL contenere tutti e tre i pezzi
