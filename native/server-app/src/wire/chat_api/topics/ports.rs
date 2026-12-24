@@ -15,17 +15,19 @@ use topics_server_chat::resume::shared_open_questions;
 use topics_server_chat_api::ports::{
     AdoptedCheckout, AdoptedSession, ArchiveOutcome, DiffTarget, NewWorktree, OwnerMarker, ProjectRow, TopicChangeInputs, TopicsPorts, TranscriptFacts, UiStateRow,
 };
-use topics_server_chat_api::topics::{self, ui_state};
+use topics_server_chat_api::topics::{self, previews, ui_state};
 use topics_server_chat_around::adopted_checkout::{self, CheckoutFs};
 use topics_server_chat_around::command_routing;
 use topics_server_chat_around::detect_project_path::{self, RealFs};
-use topics_server_chat_around::ports::TranscriptPorts;
+use topics_server_chat_around::ports::{ProjectKeys, TranscriptPorts};
+use topics_server_chat_around::relocate_pane;
 use topics_server_chat_around::project_ref::{self, ProjectRefCandidate};
 use topics_server_chat_around::utils::{self, store, topics as topic_rows};
 use topics_server_chat_around::waiting_ask;
 use topics_server_core::js::iso_time;
 use topics_server_core::rusqlite::{self, params, Connection, OptionalExtension};
 use topics_server_prompt::thread::Author;
+use topics_server_shared::server::ask_user_bridge::AskUserBridge;
 use topics_server_shared::server::{autonomy_mode, canonical_project_path, slash_command_source};
 use topics_server_shared::services::app_settings;
 use topics_server_shared::shared::lean_tool_call;
@@ -71,6 +73,25 @@ fn camel_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
 
 fn is_within(path: &str, folder: &str) -> bool {
     std::path::Path::new(path).starts_with(folder)
+}
+
+/// `projectPanesKey` (`shared/project-keys.ts`).
+struct PaneKeys;
+
+impl ProjectKeys for PaneKeys {
+    fn project_panes_key(&self, project_dir: &str) -> String {
+        let hash = project_dir.encode_utf16().fold(0i32, |h, c| i32::from(c).wrapping_add((h << 5).wrapping_sub(h)));
+        let mut n = hash.unsigned_abs();
+        let mut digits = Vec::new();
+        loop {
+            digits.push(char::from_digit(n % 36, 36).unwrap_or('0'));
+            n /= 36;
+            if n == 0 {
+                break;
+            }
+        }
+        format!("topics-project-panes-{}", digits.iter().rev().collect::<String>())
+    }
 }
 
 struct Disk;
@@ -146,8 +167,11 @@ impl ArchiveHost for &Host {
     fn clear_retirement(&self, topic_id: &str) {
         Ports(self).clear_retirement(topic_id);
     }
-    fn cancel_pending_ask(&self, _session_key: &str, _reason: &str) {
-        self.skipped("server-chat::cancel_pending_ask");
+    /// Without the bridge no tool call waits for an answer in this process.
+    fn cancel_pending_ask(&self, session_key: &str, reason: &str) {
+        if let Some(asks) = self.app.services.find::<AskUserBridge>() {
+            asks.cancel_ask(session_key, Some(reason));
+        }
     }
     fn set_attention_closed(&self, topic_id: &str, archived: bool) {
         Ports(self).set_topic_closed(topic_id, archived);
@@ -389,9 +413,11 @@ impl TopicsPorts for Ports<'_> {
     fn readable_answers(&self, content: &str) -> String {
         shared_open_questions::readable_answers(content)
     }
-    fn topic_previews(&self, _archived: bool) -> Value {
-        self.0.not_wired("server-chat::topic_previews");
-        json!({})
+    fn topic_previews(&self, archived: bool) -> Value {
+        let parse = |text: &str| topics_server_chat::turn::js_values::date_parse(text).unwrap_or(0);
+        self.0
+            .read(|db| previews::topic_previews(db, archived, &shared_open_questions::readable_answers, &parse))
+            .unwrap_or_else(|| json!({}))
     }
 
     fn active_stream_keys(&self) -> Vec<String> {
@@ -605,8 +631,21 @@ impl TopicsPorts for Ports<'_> {
         topic["listed"] = Value::Bool(true);
         true
     }
-    fn move_topic_pane_to_project(&self, _topic_id: &str, _browser_context: &str, _project: &str) {
-        self.0.skipped("server-chat-around::relocate_pane");
+    fn move_topic_pane_to_project(&self, topic_id: &str, browser_context: &str, project: &str) {
+        let (topic, context, project) = (topic_id.to_string(), browser_context.to_string(), project.to_string());
+        let now = self.now_ms();
+        let frames = self.0.write(move |db| {
+            let mut frames = Vec::new();
+            let moved = relocate_pane::move_topic_to_project(db, &PaneKeys, &mut |frame| frames.push(frame), &topic, &[context], &project, now);
+            // As in Bun, a layout that cannot be rewritten does not undo the binding.
+            if let Err(error) = moved {
+                eprintln!("[relocate] {topic}: {error}");
+            }
+            Ok(frames)
+        });
+        for frame in frames.into_iter().flatten() {
+            self.0.broadcast(frame);
+        }
     }
     fn move_terminal_pane_to_project(&self, _terminal: &Value, _project: &str) -> (String, String) {
         self.0.not_wired("server-terminals::move_pane_to_project");

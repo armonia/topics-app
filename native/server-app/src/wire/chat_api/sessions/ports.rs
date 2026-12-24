@@ -22,7 +22,8 @@ use topics_server_chat::checks::session_control_core::{self, SwitchTopicResult};
 use topics_server_chat::external::shared_chat_find::{self, ChatFindHit, ChatFindResult};
 use topics_server_chat::external::shared_chat_move::ChatDestination;
 use topics_server_chat::external::{chat_fork, chat_fork_store, chat_move, chat_tools, shared_chat_fork};
-use topics_server_chat::ports::{AdoptedChat, ChatMoveHost, DirectProviders, MachineMarks, OrchestratorHost, SessionControlHost, SubagentRow};
+use topics_server_chat::resume::side_question;
+use topics_server_chat::ports::{SideHost, SideTopic, AdoptedChat, ChatMoveHost, DirectProviders, MachineMarks, OrchestratorHost, SessionControlHost, SubagentRow};
 use topics_server_chat::turn::turn_body_flush::TurnBodyFlushers;
 use topics_server_chat::turn::turn_ledger::TurnLedger;
 use topics_server_chat_api::policy::BrokerTurnState;
@@ -405,6 +406,52 @@ impl DirectProviders for Ports<'_> {
     }
 }
 
+impl Ports<'_> {
+    /// The cleanup of a side question walks every table and sets a pragma, which
+    /// `Db::write` refuses: it takes a connection of its own, as the sweep at boot does.
+    fn sweeper(&self) -> Option<Connection> {
+        let path = self.host.read(|db| Ok(db.path().map(str::to_string)))??;
+        let db = Connection::open(path).and_then(|db| {
+            db.busy_timeout(std::time::Duration::from_secs(10))?;
+            db.pragma_update(None, "foreign_keys", true)?;
+            Ok(db)
+        });
+        db.map_err(|e| self.host.fail(e)).ok()
+    }
+}
+
+impl SideHost for Ports<'_> {
+    fn prefix(&self) -> String {
+        shared_chat_fork::SIDE_QUESTION_TOPIC_PREFIX.to_string()
+    }
+    fn is_streaming(&self, session_key: &str) -> bool {
+        self.streaming(session_key).is_some()
+    }
+    fn discard_session(&self, session_key: &str) -> Result<(), String> {
+        let registry = self.host.app.services.find::<topics_server_providers::registry::Registry>();
+        let Some(registry) = registry else {
+            self.host.not_wired("server-providers::reset_session");
+            return Err("not wired: server-providers::reset_session".into());
+        };
+        let provider = registry.get(Some("claude-code"))?;
+        tokio::runtime::Handle::current().block_on(provider.reset_session(session_key)).map_err(|e| e.to_string())
+    }
+    fn stop_processes(&self, _topic_id: &str) {
+        self.host.skipped("server-terminals::stop_topic_processes");
+    }
+    fn topic(&self, db: &Connection, id: &str) -> Option<SideTopic> {
+        db.query_row("SELECT id, session_key, created_at FROM topics WHERE id = ?", [id], |r| {
+            Ok(SideTopic { id: r.get(0)?, session_key: r.get(1)?, created_at: r.get(2)? })
+        })
+        .optional()
+        .ok()
+        .flatten()
+    }
+    fn now_ms(&self) -> f64 {
+        topics_server_core::js::now_ms() as f64
+    }
+}
+
 /// The registry of the coordinator writes inside its own transaction: the topic
 /// goes in the same one.
 struct Coordinator {
@@ -612,14 +659,15 @@ impl ForkPorts for Ports<'_> {
     fn side_question_topic_id(&self, uuid: &str) -> String {
         format!("{}{uuid}", shared_chat_fork::SIDE_QUESTION_TOPIC_PREFIX)
     }
-    fn delete_side_question(&self, _topic: &Value) -> Result<(), String> {
-        self.host.not_wired("server-chat::delete_side_question");
-        Ok(())
+    fn delete_side_question(&self, topic: &Value) -> Result<(), String> {
+        let text = |k: &str| topic[k].as_str().unwrap_or_default().to_string();
+        let side = SideTopic { id: text("id"), session_key: text("sessionKey"), created_at: text("createdAt") };
+        let db = self.sweeper().ok_or("the database is not there")?;
+        side_question::delete_side_question(&db, self, &side)
     }
-    /// The sweep of side questions nobody closed belongs to the chat's timers.
     fn cleanup_stale_side_questions(&self) -> Result<i64, String> {
-        self.host.skipped("server-chat::cleanup_stale_side_questions");
-        Ok(0)
+        let db = self.sweeper().ok_or("the database is not there")?;
+        side_question::cleanup_stale_side_questions(&db, self).map(|n| n as i64).map_err(|e| e.to_string())
     }
     fn is_streaming(&self, session_key: &str) -> bool {
         self.streaming(session_key).is_some()
