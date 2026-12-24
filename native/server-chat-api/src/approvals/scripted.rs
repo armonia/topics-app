@@ -372,9 +372,9 @@ impl ToolResponsePorts for Scripted {
     fn is_plan_approval_answer(&self, response: &Value) -> bool {
         yes(self.call("isPlanApprovalAnswer", json!([response])))
     }
-    fn provider_of(&self, topic: Option<&Value>) -> ProviderInfo {
+    fn provider_of(&self, topic: Option<&Value>) -> ResumeProvider {
         let v = self.call("resolveProvider", json!([topic]));
-        ProviderInfo {
+        ResumeProvider {
             name: opt_str(v["name"].clone()).unwrap_or_default(),
             connected: yes(v["connected"].clone()),
             can_resume: yes(v["canResume"].clone()),
