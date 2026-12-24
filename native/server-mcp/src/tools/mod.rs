@@ -1,0 +1,14 @@
+//! One module per tool family, as in `server/mcp`.
+
+mod agent;
+mod board;
+mod browser;
+mod chat;
+mod goal;
+mod process;
+mod project;
+mod prompt;
+mod schedule;
+mod view;
+pub mod login;
+pub mod task_lines;
