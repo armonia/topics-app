@@ -111,6 +111,10 @@ export function cases(target: Target, _repo: string): Case[] {
     sender: { channel: "contract", id: who, name: `Fixture ${who}` },
   });
   const person = (name: string) => (body: any) => body.people.find((p: any) => p.name === name).personId as string;
+  // The id of an inbox entry is eight random hex digits, and the normalizer only
+  // masks those that mix figures and letters: mask it here, so no run differs.
+  const keepWaiting = (body: any) => { kept.waiting = body.id; body.id = "<hex>"; };
+  const maskWaiting = (body: any) => { for (const item of body) item.key = item.key.replace(kept.waiting, "<hex>"); };
   const rule = { mailbox: MAILBOX.name, name: "Alert on invoices", condition: { subjectContains: "invoice" }, actions: [{ kind: "alert" }] };
 
   return [
@@ -219,8 +223,8 @@ export function cases(target: Target, _repo: string): Case[] {
     get("hub usage as csv without switchboard", "/api/hub-usage.csv"),
     post("open a waiting item that is not json", "/api/hub/attesa", "{"),
     post("open a waiting item without a title", "/api/hub/attesa", { tipo: "decisione" }), // allow-italian: the hub's wire values
-    { ...post("open a waiting item", "/api/hub/attesa", { tipo: "decisione", title: "Pick one", why: "Contract.", from: "contract", key: "contract" }), keep: keep("waiting", (b) => b.id) }, // allow-italian: the hub's wire values
-    get("what waits after the open", "/api/needs-you"),
+    { ...post("open a waiting item", "/api/hub/attesa", { tipo: "decisione", title: "Pick one", why: "Contract.", from: "contract", key: "contract" }), keep: keepWaiting }, // allow-italian: the hub's wire values
+    { ...get("what waits after the open", "/api/needs-you"), keep: maskWaiting },
     post("close without a reference", "/api/hub/attesa", { kind: "chiudi" }), // allow-italian: the hub's wire verb
     later({ name: "close the waiting item", method: "POST", path: () => "/api/hub/attesa", body: () => ({ kind: "chiudi", ref: kept.waiting }), match: "value" }), // allow-italian: the hub's wire verb
     get("what waits after the close", "/api/needs-you"),
