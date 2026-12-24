@@ -2,9 +2,10 @@ import { Bot, RotateCcw } from 'lucide-react';
 import type { BoardTask } from '../../lib/board';
 import { useT } from '../../hooks/useT';
 import { useTaskContext } from '../../hooks/useTaskContext';
+import { asksForAttention } from '../../lib/contextAttention';
 import { cardIsMetered, cardWork } from '../../lib/meterReading';
 import { useChildrenOf } from '../../state/childWork';
-import { asksForAttention, ContextShare } from './ContextShare';
+import { ContextShare } from './ContextShare';
 import { WorkMeter } from './WorkMeter';
 
 /**

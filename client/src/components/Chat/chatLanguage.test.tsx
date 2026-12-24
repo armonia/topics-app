@@ -17,7 +17,7 @@ describe('chat speaks one language', () => {
     const html = renderToStaticMarkup(createElement(MessageMetaFooter, {
       variant: 'inline', latencyMs: 252_000, promptTokens: 48_210, cacheReadTokens: 40_100, cacheCreationTokens: 0, cacheCreation1hTokens: 0, completionTokens: 3_120, costCents: 41, model: 'claude-sonnet-4-5',
     }));
-    expect(html).toContain('4m 12s');
+    expect(html).toContain('4 min 12 s');
     // One unit (raw tokens), each figure named; the cache share is "of which", the cost is "in all".
     expect(html).toContain('48 k token letti (di cui 40 k da cache)');
     expect(html).toContain('3,1 k token prodotti');

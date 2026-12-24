@@ -3,6 +3,7 @@ import { SparkLoader } from '../Layout/StreamingIndicator';
 import { Square, X } from 'lucide-react';
 import { scriptsApi, type ScriptOutput } from '../../lib/api';
 import type { WSMessage } from '../../types';
+import { durationText } from '../../../../shared/duration';
 import { stripAnsi } from '../../lib/stripAnsi';
 import { useT } from '../../hooks/useT';
 
@@ -45,15 +46,8 @@ function waitingText(tr: ReturnType<typeof useT>, waiting: Waiting, startedAt: s
 }
 
 function formatDuration(startedAt: string, completedAt?: string): string {
-  const start = new Date(startedAt).getTime();
   const end = completedAt ? new Date(completedAt).getTime() : Date.now();
-  const diff = Math.floor((end - start) / 1000);
-  if (diff < 60) return `${diff}s`;
-  const m = Math.floor(diff / 60);
-  const s = diff % 60;
-  if (m < 60) return `${m}m ${s}s`;
-  const h = Math.floor(m / 60);
-  return `${h}h ${m % 60}m`;
+  return durationText(end - new Date(startedAt).getTime(), { seconds: true });
 }
 
 export function ProcessLogPane({ processId, scriptName, onMessage, onClose }: ProcessLogPaneProps) {

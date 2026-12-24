@@ -2,25 +2,23 @@
  * The words around a command run: its duration, its folder, and what «Send to
  * agent» puts at the end of the draft (CHAT-RUN-04).
  */
+import { durationText } from '../../../../shared/duration';
 import { plainLines } from './ansiSpans';
 
 /** How many lines of the output go to the agent: chosen by the person, who reads them in the draft first. */
 export const AGENT_TAIL_LINES = 50;
 
+/** How long a command ran: a tenth counts under ten seconds, and there alone. */
 export function formatRunDuration(ms: number): string {
   const s = Math.max(0, ms) / 1000;
-  if (s < 10) return `${s.toFixed(1)}s`;
-  if (s < 60) return `${Math.floor(s)}s`;
-  const m = Math.floor(s / 60);
-  if (m < 60) return `${m}m ${Math.floor(s % 60)}s`;
-  return `${Math.floor(m / 60)}h ${m % 60}m`;
+  return s < 10 ? `${s.toFixed(1)} s` : durationText(ms, { seconds: true });
 }
 
 /**
  * How long a run lasted (still running: so far, at `now`), or null when
  * nothing says it. A run lost with the server that left no trace of being
  * alive after its start closes as `unknown` at its own start: the server had
- * no later evidence, and «0.0s» would state a duration nobody measured.
+ * no later evidence, and «0.0 s» would state a duration nobody measured.
  */
 export function runDurationMs(run: { status: string; startedAt: string; endedAt: string | null }, now: number): number | null {
   const started = Date.parse(run.startedAt);

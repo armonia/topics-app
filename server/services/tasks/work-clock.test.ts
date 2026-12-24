@@ -119,7 +119,7 @@ describe("the time worked", () => {
     at(62); svc.stopWork({ taskId: id });
     at(70); svc.startWork({ taskId: id });
     expect(card(id).workCuts).toEqual([7 * MIN, 9 * MIN]);
-    expect(svc.list({ projectId: PID }).find((t) => t.id === id)?.workCuts).toEqual([7 * MIN, 9 * MIN]);
+    expect(svc.list({ scope: "project", projectId: PID }).find((t) => t.id === id)?.workCuts).toEqual([7 * MIN, 9 * MIN]);
   });
 
   test("a card left on a question keeps its wait until somebody takes it up", () => {

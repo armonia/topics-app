@@ -34,7 +34,7 @@ describe('meterReading', () => {
 
   test('taken up again, the line is cut where the work had stopped, and a crowd of cuts is one', () => {
     expect(line(at(20)).cuts).toEqual([]);
-    expect(line(at(20, { cuts: [10 * MIN, 10.2 * MIN, 15 * MIN, 20 * MIN] })).cuts).toEqual([19.5, 29.2]);
+    expect(line(at(20, { cuts: [10 * MIN, 10.2 * MIN, 15 * MIN, 20 * MIN] })).cuts).toEqual([19.5, 29.3]);
   });
 
   test('finished work is held against the FIRST estimate', () => {

@@ -5,6 +5,7 @@ import { useSessionConsumption } from '../../hooks/useSessionConsumption';
 import { useTaskContext } from '../../hooks/useTaskContext';
 import { useLocale, useT } from '../../hooks/useT';
 import type { BoardTask } from '../../lib/board';
+import { asksForAttention } from '../../lib/contextAttention';
 import { contextLevelInk } from '../../lib/contextLevelInk';
 import { formatMem } from '../../lib/machineProcesses';
 import { friendlyModelLabel } from '../../lib/modelLabel';
@@ -12,7 +13,6 @@ import { formatTps } from '../../lib/sessionConsumption';
 import { useCardLiveWeight } from '../../state/cardLiveWeights';
 import { useChildrenOf } from '../../state/childWork';
 import { SubAgentRow } from '../Chat/SubAgentRow';
-import { asksForAttention } from './ContextShare';
 import { fmtTok, fmtUsd } from './format';
 import { fmtMem, liveWeightMemMB } from './liveWeight';
 
