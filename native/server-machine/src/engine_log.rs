@@ -77,7 +77,7 @@ fn read_turn_channels(path: &Path) -> Vec<String> {
 }
 
 /// The last title of every chat (`<chat>`) and of every thread (`<chat>:<thread>`).
-fn read_channel_titles(path: &Path) -> HashMap<String, String> {
+pub(crate) fn read_channel_titles(path: &Path) -> HashMap<String, String> {
     let read = || -> rusqlite::Result<HashMap<String, String>> {
         let mut out = HashMap::new();
         let Some(db) = open(path) else { return Ok(out) };

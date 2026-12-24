@@ -1,6 +1,6 @@
 //! `native/server-machine` in the server without Bun: the self-check round's
-//! reading, the engine log, the quota readings and the hub's
-//! usage. `/api/heavy-slot*` is served by `wire/capacity` (the one queue of the
+//! reading, the engine log, the health report of the agents' system
+//! (`machine/health.rs`), the quota readings and the hub's usage. `/api/heavy-slot*` is served by `wire/capacity` (the one queue of the
 //! process) and `/api/mail-rules*` by `wire/attention/mail`, so they are not
 //! mounted here.
 
@@ -17,6 +17,8 @@ use topics_server_machine::slice::{self, State};
 use topics_server_machine::Env;
 
 use crate::App;
+
+mod health;
 
 /// The bodies these routes read are a few fields.
 const MAX_BODY: usize = 1024 * 1024;
@@ -37,6 +39,7 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
         only(get(move |ctx: Ctx, req: Request| answer(host, ctx, req)))
     };
     Router::new()
+        .route("/api/system/agents-health", health::route(app, host.env.clone()))
         .route("/api/topics-check", on_get())
         .route("/api/system/engine-log", on_get())
         .route("/api/quota-readings", on_get())
