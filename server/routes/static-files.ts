@@ -112,7 +112,7 @@ export function createStaticFiles(scope: Pick<AfterHttp, "PORT" | "PUBLIC_DIR" |
       // (revalidation didn't fire reliably), so the desktop kept booting the
       // old bundle. `no-store` forces a fresh fetch every launch; the hashed
       // /assets/* stay immutable, so this costs one tiny HTML fetch, not the JS.
-      return appShellResponse(req, html);
+      return appShellResponse(req, html, rev);
     }
     if (isRead && pathname.endsWith(".html")) {
       const file = Bun.file(join(PUBLIC_DIR, pathname));
@@ -297,8 +297,8 @@ export function createStaticFiles(scope: Pick<AfterHttp, "PORT" | "PUBLIC_DIR" |
           .replace(/\/icons\/icon-192\.png/g, '/icons/icon-192-dev.png')
           .replace('href="/manifest.json"', 'href="/manifest-dev.json"');
       }
-      html = stampBundleRev(html, readBundleRev(PUBLIC_DIR));
-      return appShellResponse(req, html);
+      const rev = readBundleRev(PUBLIC_DIR);
+      return appShellResponse(req, stampBundleRev(html, rev), rev);
     }
     return undefined;
   }

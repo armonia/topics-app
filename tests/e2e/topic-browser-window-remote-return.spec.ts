@@ -16,6 +16,7 @@ import { goToApp } from "./helpers";
 import { removeTmpDir } from "./helpers/file-project";
 import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
+import { recordVideoIfAllowed } from "./helpers/recording";
 
 hermetic(test);
 
@@ -117,7 +118,7 @@ test.describe("TOPIC-BROWSER-01 ritorno nella finestra da un altro dispositivo",
     const topic = await createTopic(request, `E2E-TBW-RemoteReturn-${Date.now()}`, { projectPath });
     const ctx = `tbw-remote-return-${Date.now()}`;
     const dev = await openTwoDevices(browser, {
-      contextOptions: { recordVideo: { dir: testInfo.outputPath("video"), size: { width: 1280, height: 800 } } },
+      contextOptions: { ...recordVideoIfAllowed({ dir: testInfo.outputPath("video"), size: { width: 1280, height: 800 } }) },
       seed: async (req) => {
         await resetProjectPanes(req, projectPath);
         await seedProjectPane(req, projectPath);
@@ -191,7 +192,7 @@ test.describe("TOPIC-BROWSER-01 ritorno nella finestra da un altro dispositivo",
     const topic = await createTopic(request, `E2E-TBW-PhoneReturn-${Date.now()}`, { projectPath });
     const ctx = `tbw-phone-return-${Date.now()}`;
     const dev = await openTwoDevices(browser, {
-      contextOptions: { recordVideo: { dir: testInfo.outputPath("video"), size: { width: 1280, height: 800 } } },
+      contextOptions: { ...recordVideoIfAllowed({ dir: testInfo.outputPath("video"), size: { width: 1280, height: 800 } }) },
       seed: async (req) => {
         await resetProjectPanes(req, projectPath);
         await seedProjectPane(req, projectPath);
@@ -265,7 +266,7 @@ test.describe("TOPIC-BROWSER-01 ritorno nella finestra da un altro dispositivo",
     const topic = await createTopic(request, `E2E-TBW-ColdReturn-${Date.now()}`, { projectPath });
     const ctx = `tbw-cold-return-${Date.now()}`;
     const dev = await openTwoDevices(browser, {
-      contextOptions: { recordVideo: { dir: testInfo.outputPath("video"), size: { width: 1280, height: 800 } } },
+      contextOptions: { ...recordVideoIfAllowed({ dir: testInfo.outputPath("video"), size: { width: 1280, height: 800 } }) },
       seed: async (req) => {
         await resetProjectPanes(req, projectPath);
         await seedProjectPane(req, projectPath);
