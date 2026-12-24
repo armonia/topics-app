@@ -201,8 +201,8 @@ const SETTINGS_IT: Dict = {
   'settings.machines.remote.expiresAt': 'scade {when}',
   'settings.machines.remote.revoke': 'Revoca',
   'settings.machines.remote.revokeFailed': 'Non è stato possibile revocare l’autorizzazione. Riprova da questo computer.',
-  // Le intestazioni delle tre pagine. Una pagina senza titolo e senza una riga
-  // che dica a cosa serve e' un riquadro, non una pagina.
+  // The headers of the three pages: without a title and a line saying what it is
+  // for, a page is a box.
   'settings.page.organization.title': 'La tua organizzazione',
   'settings.page.organization.blurb': 'Il gruppo con cui condividi: nome, persone, ruoli e i progetti che gli appartengono.',
   'settings.page.privacy.title': 'Privacy del profilo',
@@ -263,9 +263,8 @@ const SETTINGS_IT: Dict = {
   'settings.org.guide.copyLink': 'Copia link installazione',
   'settings.org.guide.linkCopied': 'Link installazione copiato',
   'settings.org.guide.pairing': 'Apri questo link sul computer del collaboratore. Il proprietario dell’installazione verifica il codice di pairing; dopo l’approvazione, quel computer apre la vista ospite confinata. Non usa Google, OTP o un link anonimo di condivisione.',
-  // ── Popover della versione e aggiornamenti.
-  // «Quanto tempo fa» accanto alla data: una data assoluta dice QUANDO, il
-  // tempo trascorso dice se e' vecchia - ed e' la domanda vera.
+  // The version popover and the updates. An absolute date says WHEN, the time
+  // elapsed next to it says whether it is old, which is the real question.
   'version.agoNow': 'adesso',
   'version.agoMin': '{n} min fa',
   'version.agoHours': '{n} h fa',
