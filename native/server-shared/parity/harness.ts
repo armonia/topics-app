@@ -1,0 +1,42 @@
+/**
+ * Runs the same input through Bun's function and through the Rust driver.
+ * `call` answers `{ ok }` or `{ error }`, the shape `bunSide` gives for Bun.
+ */
+import { spawn, spawnSync } from "node:child_process";
+import { join, resolve } from "node:path";
+import { createInterface } from "node:readline";
+
+const CRATE = resolve(import.meta.dir, "..");
+
+export type Answer = { ok: unknown } | { error: string };
+
+export function startDriver(env: Record<string, string> = {}) {
+  const built = spawnSync("cargo", ["build", "--quiet", "--bin", "driver"], { cwd: CRATE, stdio: "inherit" });
+  if (built.status !== 0) throw new Error("cargo build failed");
+  const target = process.env.CARGO_TARGET_DIR ?? join(CRATE, "target");
+  const child = spawn(join(target, "debug", "driver"), [], {
+    env: { ...process.env, ...env },
+    stdio: ["pipe", "pipe", "inherit"],
+  });
+  const waiting: Array<(line: string) => void> = [];
+  createInterface({ input: child.stdout! }).on("line", (line) => waiting.shift()?.(line));
+  return {
+    call(fn: string, ...args: unknown[]): Promise<Answer> {
+      return new Promise((done) => {
+        waiting.push((line) => done(JSON.parse(line)));
+        child.stdin!.write(JSON.stringify({ fn, args }) + "\n");
+      });
+    },
+    stop: () => child.kill(),
+  };
+}
+
+/** Bun's answer in the driver's shape; what JSON drops is dropped here too. */
+export function bunSide(run: () => unknown): Answer {
+  try {
+    const value = run();
+    return { ok: value === undefined ? null : JSON.parse(JSON.stringify(value) ?? "null") };
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : String(err) };
+  }
+}
