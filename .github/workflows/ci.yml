@@ -751,6 +751,20 @@ jobs:
         timeout-minutes: 5
         run: bun test server/routes/tasks.process-groups.test.ts --timeout 500000
 
+      # GitHub's machines carry Rust, our own runners do not (the queue runs there).
+      # Asked by running it: a cargo without a toolchain is as good as none.
+      - name: Look for cargo
+        id: cargo
+        timeout-minutes: 5
+        run: |
+          export PATH="$HOME/.cargo/bin:$PATH"
+          if cargo --version; then echo "found=true" >> "$GITHUB_OUTPUT"; else echo "found=false" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Install Rust where it is missing
+        if: ${{ steps.cargo.outputs.found != 'true' }}
+        timeout-minutes: 5
+        uses: dtolnay/rust-toolchain@stable
+
       # The real cargo on both systems: the lock it takes is the system's own.
       - name: Rust build folders tests
         timeout-minutes: 5
