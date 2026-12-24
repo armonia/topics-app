@@ -1,0 +1,272 @@
+//! `server/git-watcher.ts`, and the door to the watcher of the project tree
+//! (`server/file-watcher.ts`, ported by another crate), for the server that runs
+//! without Bun. A front never builds one: Bun watches.
+
+use std::collections::hash_map::DefaultHasher;
+use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
+use std::time::Duration;
+
+use notify::{RecommendedWatcher, RecursiveMode, Watcher};
+use serde_json::{json, Value};
+
+use crate::{git, invalidate_file_tree, paths, Watch};
+
+const DEBOUNCE: Duration = Duration::from_millis(500);
+
+/// The watcher of the project tree. It pushes `files:changed` and asks for a
+/// status refresh through [`Watchers::refresh`].
+pub trait TreeWatch: Send + Sync {
+    /// Idempotent; called on every listing of the folder.
+    fn watch(&self, path: &str);
+    fn unwatch(&self, path: &str);
+}
+
+#[derive(Default)]
+struct Git {
+    watched: HashMap<PathBuf, RecommendedWatcher>,
+    /// Version of the tree the next status round must read.
+    generations: HashMap<PathBuf, u64>,
+    /// What the last `git:status` frame of each folder said.
+    told: HashMap<PathBuf, u64>,
+}
+
+pub struct Watchers {
+    publish: Box<dyn Fn(Value) + Send + Sync>,
+    state: Mutex<Git>,
+    trees: OnceLock<Box<dyn TreeWatch>>,
+}
+
+/// The age of the commit stays out: it moves with the clock, not with the tree.
+fn fingerprint(status: &Value) -> u64 {
+    let mut status = status.clone();
+    if let Some(commit) = status.get_mut("lastCommit").and_then(Value::as_object_mut) {
+        commit.remove("ago");
+    }
+    let mut hasher = DefaultHasher::new();
+    status.to_string().hash(&mut hasher);
+    hasher.finish()
+}
+
+/// `.git/` of a repository, or the folder a worktree's `.git` file points at.
+fn git_dir(dir: &Path) -> Option<PathBuf> {
+    let dot = dir.join(".git");
+    if dot.is_dir() {
+        return Some(dot);
+    }
+    let pointer = std::fs::read_to_string(&dot).ok()?;
+    let target = pointer.trim().strip_prefix("gitdir:")?.trim();
+    Some(paths::resolve(dir.join(target))).filter(|found| found.exists())
+}
+
+/// Does this event inside the git folder change the status?
+fn affects(git_dir: &Path, path: &Path) -> bool {
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let refs = git_dir.join("refs");
+    if path.starts_with(&refs) && path != refs {
+        // A fetch that moves nothing still rewrites `refs/remotes/<r>/HEAD`.
+        return !name.ends_with(".lock") && name != "HEAD";
+    }
+    path.parent() == Some(git_dir) && matches!(name.as_str(), "HEAD" | "index" | "packed-refs")
+}
+
+impl Watchers {
+    /// `publish` sends a frame to every client.
+    pub fn new(publish: impl Fn(Value) + Send + Sync + 'static) -> Arc<Self> {
+        Arc::new(Self { publish: Box::new(publish), state: Mutex::default(), trees: OnceLock::new() })
+    }
+
+    /// Once, at wiring time.
+    pub fn set_tree_watch(&self, trees: Box<dyn TreeWatch>) {
+        let _ = self.trees.set(trees);
+    }
+
+    pub fn publish(&self, frame: Value) {
+        (self.publish)(frame);
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Git> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// What a route asked for; `body` is its answer.
+    pub fn observe(self: &Arc<Self>, watch: &Watch, body: &[u8]) {
+        match watch {
+            Watch::GitDir(dir) => {
+                // A window may read a state from the route without any frame: if the
+                // tree then goes back to the state last told, that is news for it.
+                if let Ok(status) = serde_json::from_slice::<Value>(body) {
+                    let seen = fingerprint(&status);
+                    let mut state = self.lock();
+                    if state.told.get(dir).is_some_and(|told| *told != seen) {
+                        state.told.remove(dir);
+                    }
+                }
+                self.watch_git(dir);
+            }
+            Watch::ProjectFiles(dir) => {
+                if let Some(trees) = self.trees.get() {
+                    trees.watch(&paths::text(dir));
+                }
+            }
+        }
+    }
+
+    /// Drops both caches of the folder and returns the new generation.
+    pub fn invalidate(&self, dir: &Path) -> u64 {
+        git::invalidate_status(dir);
+        invalidate_file_tree(dir);
+        let mut state = self.lock();
+        let generation = state.generations.entry(dir.to_path_buf()).or_default();
+        *generation += 1;
+        *generation
+    }
+
+    fn generation(&self, dir: &Path) -> u64 {
+        self.lock().generations.get(dir).copied().unwrap_or(0)
+    }
+
+    /// Computes the status and tells it, unless the tree moved on meanwhile or
+    /// nothing changed since the last frame. Blocks: not on an async thread.
+    pub fn refresh(&self, dir: &Path, requested: u64) {
+        let target = requested.max(self.generation(dir));
+        let Some(status) = git::refresh_status(dir).and_then(|body| serde_json::from_str::<Value>(&body).ok()) else { return };
+        if target != self.generation(dir) {
+            return;
+        }
+        let seen = fingerprint(&status);
+        if self.lock().told.insert(dir.to_path_buf(), seen) == Some(seen) {
+            return;
+        }
+        self.publish(json!({ "type": "git:status", "projectPath": paths::text(dir), "status": status }));
+    }
+
+    /// Idempotent.
+    fn watch_git(self: &Arc<Self>, dir: &Path) {
+        if self.lock().watched.contains_key(dir) {
+            return;
+        }
+        let Some(inside) = git_dir(dir) else { return };
+        let (send, changes) = mpsc::channel::<u64>();
+        let weak = Arc::downgrade(self);
+        let (root, watched) = (dir.to_path_buf(), inside.clone());
+        let started = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
+            let Ok(event) = event else { return };
+            if event.kind.is_access() || !(event.paths.is_empty() || event.paths.iter().any(|p| affects(&watched, p))) {
+                return;
+            }
+            if let Some(watchers) = weak.upgrade() {
+                let _ = send.send(watchers.invalidate(&root));
+            }
+        })
+        .and_then(|mut watcher| {
+            watcher.watch(&inside, RecursiveMode::NonRecursive)?;
+            let refs = inside.join("refs");
+            if refs.exists() {
+                if let Err(error) = watcher.watch(&refs, RecursiveMode::Recursive) {
+                    eprintln!("[GitWatcher] Could not watch {}: {error}", refs.display());
+                }
+            }
+            Ok(watcher)
+        });
+        match started {
+            Ok(watcher) => {
+                let weak = Arc::downgrade(self);
+                let root = dir.to_path_buf();
+                std::thread::spawn(move || debounce(&weak, &root, &changes));
+                let unused = self.lock().watched.insert(dir.to_path_buf(), watcher);
+                // Outside the lock: a watcher's callback takes it.
+                drop(unused);
+            }
+            Err(error) => eprintln!("[GitWatcher] Could not watch {}: {error}", inside.display()),
+        }
+    }
+
+    /// The folder is gone or no longer a project's (`unwatchGitDir`, `unwatchProjectFiles`).
+    pub fn unwatch(&self, dir: &Path) {
+        let removed = {
+            let mut state = self.lock();
+            state.told.remove(dir);
+            state.watched.remove(dir)
+        };
+        drop(removed);
+        if let Some(trees) = self.trees.get() {
+            trees.unwatch(&paths::text(dir));
+        }
+    }
+}
+
+/// One burst of events, one refresh, for the generation of the last one. Ends,
+/// dropping what is pending, when the watcher is dropped.
+fn debounce(watchers: &Weak<Watchers>, dir: &Path, changes: &mpsc::Receiver<u64>) {
+    while let Ok(mut generation) = changes.recv() {
+        loop {
+            match changes.recv_timeout(DEBOUNCE) {
+                Ok(next) => generation = next,
+                Err(RecvTimeoutError::Timeout) => break,
+                Err(RecvTimeoutError::Disconnected) => return,
+            }
+        }
+        let Some(watchers) = watchers.upgrade() else { return };
+        watchers.refresh(dir, generation);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Instant;
+
+    fn git(dir: &Path, args: &[&str]) {
+        assert!(std::process::Command::new("git").args(args).current_dir(dir).output().expect("git runs").status.success(), "{args:?}");
+    }
+
+    #[test]
+    fn only_the_files_that_move_the_status_count() {
+        let git_dir = Path::new("/r/.git");
+        for (path, counts) in [
+            ("/r/.git/index", true),
+            ("/r/.git/HEAD", true),
+            ("/r/.git/index.lock", false),
+            ("/r/.git/refs", false),
+            ("/r/.git/refs/heads/main", true),
+            ("/r/.git/refs/remotes/origin/HEAD", false),
+            ("/r/.git/refs/heads/main.lock", false),
+        ] {
+            assert_eq!(affects(git_dir, Path::new(path)), counts, "{path}");
+        }
+    }
+
+    #[test]
+    fn a_stage_outside_the_app_is_told_once() {
+        let dir = std::env::temp_dir().join(format!("topics-watch-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("temp folder");
+        git(&dir, &["init", "-q"]);
+        std::fs::write(dir.join("a.txt"), "a").expect("write");
+
+        let (send, frames) = mpsc::channel::<Value>();
+        let send = Mutex::new(send);
+        let watchers = Watchers::new(move |frame| {
+            let _ = send.lock().unwrap_or_else(PoisonError::into_inner).send(frame);
+        });
+        watchers.observe(&Watch::GitDir(dir.clone()), b"{}");
+        git(&dir, &["add", "a.txt"]);
+        let frame = frames.recv_timeout(Duration::from_secs(10)).expect("a frame");
+        assert_eq!(frame["type"], "git:status");
+        assert_eq!(frame["status"]["files"][0]["status"], "A ");
+
+        // The same state again is not news.
+        let started = Instant::now();
+        watchers.refresh(&dir, 0);
+        assert!(frames.try_recv().is_err(), "{:?}", started.elapsed());
+
+        watchers.unwatch(&dir);
+        git(&dir, &["rm", "-q", "--cached", "a.txt"]);
+        assert!(frames.recv_timeout(Duration::from_millis(1200)).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
