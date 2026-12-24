@@ -411,6 +411,10 @@ pub trait TopicsPorts: Send + Sync {
     fn canonical_project_path(&self, path: &str) -> String;
     fn projects(&self) -> Vec<ProjectRow>;
     fn project_by_path(&self, path: &str) -> Option<ProjectRow>;
+    /// A chat moving to `dir` without a signature: when the new project would
+    /// hand it a looser permission policy, its row keeps the one it had. Returns
+    /// the legacy autonomy level to store then.
+    fn keep_policy_on_move(&self, topic_id: &str, dir: &str) -> Option<String>;
     fn canonical_project_of(&self, dir: &str) -> Option<ProjectRow>;
     /// `matchProjectRefAll` over `(path, name, slug)`.
     fn match_project_ref_all(&self, reference: &str, candidates: &[(String, Option<String>, Option<String>)]) -> Vec<String>;
