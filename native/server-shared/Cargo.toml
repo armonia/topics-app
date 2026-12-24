@@ -27,10 +27,12 @@ url = "2"
 regex = "1"
 # Lookarounds of the JavaScript patterns.
 fancy-regex = "0.14"
-tokio = { version = "1", features = ["rt", "time"] }
+tokio = { version = "1", features = ["rt", "process", "io-util", "time", "macros"] }
 unicode-segmentation = "1"
 indexmap = { version = "2", features = ["serde"] }
 unicode-normalization = "0.1"
+# The IANA time zones `Intl` knows: the bundled database, as ICU bundles its own.
+jiff = { version = "0.2", features = ["tzdb-bundle-always"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
