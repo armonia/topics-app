@@ -246,12 +246,15 @@ pub fn delegated_sight_of_card(authors: &impl CommentAuthors, card: &HoldCard) -
     delegated_sight_ok(authors, ask, &delivery_authors, task.preview_image.as_deref())
 }
 
+/// Writes the audit note of a delegated sight-ok.
+pub type SightOkTrace<'a> = &'a (dyn Fn(&DelegatedSightOk) -> PortResult<()> + Sync);
+
 /// The board's delegation: `enabled` is the person's switch, `trace` writes the
 /// audit note on the card (its failure never blocks the land).
 #[derive(Clone, Copy)]
 pub struct Delegation<'a> {
     pub enabled: bool,
-    pub trace: Option<&'a (dyn Fn(&DelegatedSightOk) -> PortResult<()> + Sync)>,
+    pub trace: Option<SightOkTrace<'a>>,
 }
 
 /// The hold for a card in review, reading the delivered files itself. Files that
