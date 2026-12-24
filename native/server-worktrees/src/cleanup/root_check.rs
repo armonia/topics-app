@@ -4,10 +4,11 @@
 use std::collections::HashSet;
 use std::path::Path;
 
-use rusqlite::Connection;
+use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde::Serialize;
 
 use super::disk::{canonical_text, parse_date, Env};
+use super::gc_mode::{resolve_worktree_gc_mode, GcMode};
 use super::ledger::list_quarantine;
 use super::root::owned_worktree_roots;
 use super::root_gc::*;
@@ -111,4 +112,39 @@ pub fn roots_of_database(db: &Connection, env: Env, now_ms: i64) -> rusqlite::Re
     let slugs = inputs.projects.iter().map(|(slug, _)| slug.clone()).collect();
     let roots = owned_worktree_roots(&paths, &slugs, env, inputs.root_setting.as_deref());
     Ok((inputs, roots))
+}
+
+/// `worktreeGcModeOfDatabase`: `worktree_gc_mode` for a command that runs outside
+/// the server. A database that is missing, older or unreadable may be hiding a
+/// `list`: it never removes, not even when the environment says `remove`.
+pub fn worktree_gc_mode_of_database(db: Option<&Path>, env: Env) -> GcMode {
+    let stored = db.and_then(|path| {
+        let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
+        db.query_row("SELECT worktree_gc_mode FROM app_settings LIMIT 1", [], |row| row.get::<_, Option<String>>(0)).optional().ok()
+    });
+    match stored {
+        Some(row) => resolve_worktree_gc_mode(row.flatten().as_deref(), env),
+        None => GcMode::List,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_unreadable_database_never_removes() {
+        let env = |_: &str| Some("remove".to_owned());
+        assert_eq!(worktree_gc_mode_of_database(None, &env), GcMode::List);
+        let dir = tempfile::TempDir::new().expect("temp dir");
+        let path = dir.path().join("t.db");
+        assert_eq!(worktree_gc_mode_of_database(Some(&path), &env), GcMode::List, "missing");
+        let db = Connection::open(&path).expect("db");
+        db.execute_batch("CREATE TABLE app_settings (id INTEGER)").expect("old schema");
+        assert_eq!(worktree_gc_mode_of_database(Some(&path), &env), GcMode::List, "older");
+        db.execute_batch("DROP TABLE app_settings; CREATE TABLE app_settings (worktree_gc_mode TEXT)").expect("schema");
+        assert_eq!(worktree_gc_mode_of_database(Some(&path), &env), GcMode::Remove, "never set: the environment decides");
+        db.execute_batch("INSERT INTO app_settings VALUES ('list')").expect("row");
+        assert_eq!(worktree_gc_mode_of_database(Some(&path), &env), GcMode::List);
+    }
 }
