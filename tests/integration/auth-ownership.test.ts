@@ -3,7 +3,7 @@
  * name and email, and the single approval of a pairing request. Real migrations
  * on an in-memory SQLite, as in `auth-routes.test.ts`.
  *
- * @covers PAIRING-04 @covers ORG-04 @covers AUTH-02
+ * @covers ORG-OWNER-01 @covers PERSON-EDIT-01 @covers PAIR-ONCE-01 @covers PAIR-PERSON-01
  */
 import { describe, test, expect, beforeEach } from "bun:test";
 import { Database } from "bun:sqlite";

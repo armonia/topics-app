@@ -13,7 +13,7 @@
  * dettaglio da sviluppo: è lo stato di ogni installazione che non paga, cioè
  * quella della maggior parte delle persone.
  *
- * @covers LICENSE-03
+ * @covers LICENSE-03 @covers LICENSE-08
  */
 import { describe, expect, it } from "bun:test";
 import {

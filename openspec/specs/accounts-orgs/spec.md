@@ -420,3 +420,44 @@ own checkout), and SHALL NOT present one as a substitute for the other.
 #### Scenario: the guide distinguishes browser access from a second machine
 - **GIVEN** the Organization page is open
 - **THEN** the guide names both: reading/commenting/editing a project's tasks from a link or a granted device, and installing Topics on a second machine to run agents there
+
+### Requirement: ORG-OWNER-01 — Only an owner gives or takes the owner role
+
+In an organization, only an owner SHALL give the owner role or take it away, including by removing an owner or bringing a removed one back. An organization SHALL NOT be left without an owner.
+
+#### Scenario: An admin reaches for the owner role
+- **GIVEN** an admin of an organization that has an owner
+- **WHEN** the admin makes themselves owner, or demotes, removes or restores an owner
+- **THEN** the answer is 403 `not_org_owner` and no role changes
+
+#### Scenario: The last owner leaves
+- **GIVEN** an organization with one owner
+- **WHEN** that owner removes themselves
+- **THEN** the answer is 400 `last_owner`
+
+### Requirement: PERSON-EDIT-01 — Everybody edits their own name and email, others only the server owner
+
+A person SHALL change their own name and email. Somebody else's SHALL be changed only by the server owner.
+
+#### Scenario: Somebody else's details
+- **GIVEN** a person who does not own the server
+- **WHEN** they change another person's name or email
+- **THEN** the answer is 403 `not_server_owner` and nothing changes
+
+### Requirement: PAIR-ONCE-01 — A pairing request is approved once
+
+A pairing request SHALL create at most one device, however many times it is approved.
+
+#### Scenario: Approved twice
+- **GIVEN** a pending pairing request
+- **WHEN** it is approved twice, even concurrently
+- **THEN** one approval succeeds, the other answers `pairing_expired`, and one device exists
+
+### Requirement: PAIR-PERSON-01 — A device is never paired to a person that does not exist
+
+An approval naming an unknown or deleted person SHALL be refused, creating no device and leaving the request open.
+
+#### Scenario: Unknown person
+- **GIVEN** a pending pairing request
+- **WHEN** it is approved for a person id that does not exist or was deleted
+- **THEN** it is refused, no device exists and the request can still be approved

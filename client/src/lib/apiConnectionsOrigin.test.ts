@@ -21,6 +21,7 @@ describe('connectionsApi.answer', () => {
   });
 });
 
+// @covers CONN-06
 // Adding a row and renewing it are the person's too: without the mark the server answers 403.
 describe('connectionsApi add and renew', () => {
   const calls: Array<[string, () => Promise<unknown>]> = [

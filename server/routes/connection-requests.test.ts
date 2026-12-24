@@ -103,6 +103,7 @@ describe("CONN-05: only the person answers a connection request", () => {
   });
 });
 
+// @covers CONN-06
 describe("only the person adds, removes or renews a connection", () => {
   const row = { name: "Planted", checkCommand: ["check"], renewCommand: ["renew"] };
   const actions: Array<[string, string, () => string, unknown]> = [
