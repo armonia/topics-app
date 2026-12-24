@@ -13,6 +13,7 @@ import { bytesHoldSecret, textHoldsSecret } from "./secret-content";
 
 // Put together here, so that no scanner takes a fixture for a real key.
 const RANDOM = "q8Zr41mXx0Lw93Tb";
+const address = (user: string, password: string): string => `postgres://${[user, password].join(":")}@db.example.com/shop`;
 const HEADER = `-----BEGIN RSA ${"PRIVATE"} KEY-----`;
 
 describe("a text that holds a secret", () => {
@@ -26,7 +27,7 @@ describe("a text that holds a secret", () => {
     "a JSON value": `{"clientSecret": "${RANDOM}"}`,
     "a YAML value": `db:\n  password: ${RANDOM}\n`,
     "a password written in a note": "Wi-Fi password: Tr0ub4dor99",
-    "an address with its password": "postgres://shop:hunter2x@db.example.com/shop",
+    "an address with its password": address("shop", "hunter2x"),
     "one long random word alone": `${RANDOM.repeat(3)}\n`,
   };
   for (const [what, text] of Object.entries(cases)) test(what, () => { expect(textHoldsSecret(text)).toBe(true); });
@@ -45,7 +46,7 @@ describe("a text that only talks about secrets", () => {
     "a translation": ['{"login.password": "Password", "login.token": "Gettone di accesso"}'],
     "numbers": ["MAX_TOKENS: 4096000\nmax_token = 1234567"],
     "a public key and a sort key": ["PUBLIC_KEY=abcdefghijkl\nSORT_KEY=created_at"],
-    "an address with an example password": ["postgres://postgres:password@localhost:5432/app"],
+    "an address with an example password": [address("postgres", "password")],
     "names of keys in a program": ["export const PINNED_KEY = 'home-files:pinned';\nconst HEADER_TOKEN = 'X-Topics-Token';", true],
     "types and references in a program": ["interface A { password: string; token?: string }\nconst password = form.password.value;\nlogin({ apiKey: process.env.API_KEY })", true],
     "an ordinary letter": ["Dear all,\n\nthe twelve bowls leave on Friday.\n"],
