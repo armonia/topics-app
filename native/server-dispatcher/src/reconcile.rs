@@ -3,6 +3,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use indexmap::IndexSet;
@@ -11,7 +12,7 @@ use tokio::sync::watch;
 
 use crate::api::{Task, Wait};
 use crate::core::parse_iso;
-use crate::engine::Engine;
+use crate::engine::{Engine, Handle};
 use crate::ports::PortResult;
 use crate::ports_reconcile::StuckCallbacks;
 use crate::remote::{AfterRestart, SweepVerdict};
@@ -65,6 +66,14 @@ impl Recovered {
                 direct_in + from_scratch + on_node
             )
         })
+    }
+}
+
+impl Handle {
+    /// The boot step of `emptyRunBlocks.persistTo` (`server/boot/dispatcher.ts`):
+    /// call it before the first reconcile, with `empty-run-blocks.json` in the state directory.
+    pub fn persist_empty_run_blocks(&self, file: PathBuf) {
+        self.call(move |e| e.remote_lane().empty_run_blocks.borrow_mut().persist_to(file));
     }
 }
 
