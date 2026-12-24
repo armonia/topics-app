@@ -1,0 +1,193 @@
+//! `services/model-follow-wiring.ts`: saved model choices follow the successor
+//! model, two minutes after boot and every six hours. Only the server that may
+//! resume writes.
+//!
+//! The probe of a new Claude model is not wired
+//! (`server-native-agent::NativeAgent::probe_model`): a round that would move
+//! Claude choices stops with that line and writes nothing.
+
+use std::collections::HashSet;
+use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::time::Duration;
+
+use serde_json::{json, Value};
+use topics_server_chat::api::{TurnLedger, TurnSource};
+use topics_server_chat::checks::global_orchestrator_session as orchestrator;
+use topics_server_chat::external::chat_tools;
+use topics_server_chat_around::ports::{ColumnCodec, TopicPorts};
+use topics_server_core::js;
+use topics_server_core::rusqlite::types::Value as Sql;
+use topics_server_core::rusqlite::{self, Connection, OpenFlags};
+use topics_server_native_agent::access::Access;
+use topics_server_providers::registry::registry::Registry;
+use topics_server_providers::registry::snapshot::SnapshotManager;
+use topics_server_system_around::integrations::model_follow::{check, CodexRow, LiveRow, CHECK_EVERY_MS, FIRST_CHECK_DELAY_MS};
+use topics_server_system_around::integrations::ports::{FollowModels, FollowWindows};
+use topics_server_tasks::ports::Clock;
+
+use super::timers::is_primary;
+use super::{e2e, quiet_skip};
+use crate::wire::tasks::{date_ms, Board};
+use crate::App;
+
+const NOT_WIRED_PROBE: &str = "not wired: server-native-agent::NativeAgent::probe_model";
+
+/// The keys of `activeStreams`: the sessions the route holds open.
+pub(super) fn route_sessions(app: &App) -> Vec<String> {
+    let Some(ledger) = app.services.find::<Mutex<TurnLedger>>() else { return Vec::new() };
+    let ledger = ledger.lock().unwrap_or_else(PoisonError::into_inner);
+    let open = ledger.snapshot().open;
+    open.into_iter().map(|t| t.session_key).filter(|k| ledger.sources_of(k).contains(&TurnSource::Route)).collect()
+}
+
+/// A connection of its own: a round makes network calls and must not hold the
+/// server's one writer while it does.
+pub(super) fn own_connection(app: &App) -> Result<Connection, String> {
+    let path = app.ctx.db.read_blocking(|c| Ok(c.path().map(str::to_string))).map_err(|e| e.to_string())?.filter(|p| !p.is_empty()).ok_or("the database has no path")?;
+    let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX).map_err(|e| e.to_string())?;
+    db.busy_timeout(Duration::from_secs(10)).map_err(|e| e.to_string())?;
+    db.pragma_update(None, "foreign_keys", true).map_err(|e| e.to_string())?;
+    Ok(db)
+}
+
+struct Models<'a> {
+    app: &'a Arc<App>,
+    runtime: tokio::runtime::Handle,
+}
+
+impl FollowModels for Models<'_> {
+    fn parse_claude_id(&self, id: &str) -> Option<(String, i64)> {
+        topics_server_tasks::pure::claude_model_id::parse_claude_model_id(id).map(|m| (m.family, i64::from(m.rank)))
+    }
+    fn date_ms(&self, date: &str) -> Option<i64> {
+        date_ms(date).map(|ms| ms.round() as i64)
+    }
+    fn now_ms(&self) -> i64 {
+        js::now_ms()
+    }
+    fn new_id(&self) -> String {
+        self.app.services.get::<Board>().uuid()
+    }
+    fn live_rows(&self) -> Result<Vec<LiveRow>, String> {
+        let access = self.app.services.find::<Access>().ok_or("not wired: server-native-agent::access::Access")?;
+        let rows = self.runtime.block_on(access.catalog.live_models());
+        Ok(rows.into_iter().map(|m| LiveRow { id: m.id, created_at: m.created_at }).collect())
+    }
+    fn cli_models(&self, live_ids: &[String]) -> Result<Vec<String>, String> {
+        let cli = topics_server_claude_code::provider::cli_launch::resolve_cli_path();
+        let path = std::env::var("PATH").unwrap_or_default();
+        let catalog = topics_server_claude_code::provider::models::ModelCatalog::default();
+        Ok(self.runtime.block_on(catalog.discover(&cli, &path, live_ids)))
+    }
+    fn codex_models(&self) -> Vec<CodexRow> {
+        use topics_server_providers::codex::models::{codex_home, read_upgrades};
+        let cache = codex_home(|k| std::env::var(k).ok()).join("models_cache.json");
+        read_upgrades(&cache).into_iter().map(|u| CodexRow { slug: u.slug, replacement: u.replacement, listed: Some(u.listed) }).collect()
+    }
+    fn in_flight_session_keys(&self) -> HashSet<String> {
+        let Some(ledger) = self.app.services.find::<Mutex<TurnLedger>>() else { return HashSet::new() };
+        let open = ledger.lock().unwrap_or_else(PoisonError::into_inner).snapshot().open;
+        open.into_iter().map(|t| t.session_key).collect()
+    }
+    fn probe(&self, _model: &str) -> Result<i64, String> {
+        Err(NOT_WIRED_PROBE.into())
+    }
+}
+
+/// What reading a whole topic needs, as the chat wiring reads it.
+struct Topics;
+
+impl TopicPorts for Topics {
+    fn global_orchestrator_topic_ids(&self, db: &Connection) -> rusqlite::Result<Vec<String>> {
+        Ok(orchestrator::list_global_orchestrator_topic_ids(db))
+    }
+    fn limited_chat_keys(&self, db: &Connection) -> rusqlite::Result<Vec<String>> {
+        Ok(chat_tools::limited_chat_keys(Some(db))?.into_iter().collect())
+    }
+    fn chat_tools(&self, db: &Connection, session_key: &str) -> rusqlite::Result<Option<Vec<String>>> {
+        chat_tools::read_chat_tools(Some(db), session_key)
+    }
+}
+
+impl ColumnCodec for Topics {
+    fn encode(&self, text: &str) -> Sql {
+        topics_server_chat::turn::shared_message_blob::encode_col(Some(text))
+    }
+    fn decode(&self, value: &Sql) -> Result<Option<String>, String> {
+        topics_server_db::decode_col(value).map_err(|e| e.to_string())
+    }
+    fn encodes_as_blob(&self, text: &str) -> bool {
+        topics_server_chat::turn::shared_message_blob::encodes_as_blob(text)
+    }
+    fn machine_marks(&self) -> Vec<String> {
+        Vec::new()
+    }
+}
+
+struct Windows<'a> {
+    app: &'a Arc<App>,
+}
+
+impl FollowWindows for Windows<'_> {
+    fn resume_refused(&self) -> bool {
+        !is_primary(self.app)
+    }
+    fn topic(&self, id: &str) -> Result<Option<Value>, String> {
+        let found = self.app.ctx.db.read_blocking(|db| topics_server_chat_around::utils::topics::topic_by_id(db, &Topics, id));
+        found.map_err(|e| e.to_string())
+    }
+    fn broadcast(&self, frame: Value) {
+        self.app.ctx.events.publish(frame);
+    }
+    fn refresh_model(&self, provider: Option<&str>, session_key: &str) -> Result<(), String> {
+        let registry = self.app.services.find::<Registry>().ok_or("not wired: server-providers::Registry")?;
+        if let Some(provider) = registry.try_get(provider) {
+            provider.refresh_session_config(session_key, &["model".to_string()]);
+        }
+        Ok(())
+    }
+    fn announce_task(&self, id: &str) -> Result<(), String> {
+        let board = self.app.services.find::<Board>().ok_or("not wired: the board")?;
+        if let Some(detail) = board.read(|s| s.get(id, None)).map_err(|e| e.to_string())? {
+            let task = serde_json::to_value(&detail.task).map_err(|e| e.to_string())?;
+            self.broadcast(json!({ "type": "task:updated", "projectId": task["projectId"], "task": task }));
+        }
+        Ok(())
+    }
+    fn announce_board(&self, project_id: &str) -> Result<(), String> {
+        let board = self.app.services.find::<Board>().ok_or("not wired: the board")?;
+        let settings = board.read(|s| s.get_board_settings(project_id)).map_err(|e| e.to_string())?;
+        self.broadcast(json!({ "type": "board:settings", "projectId": project_id, "settings": settings }));
+        Ok(())
+    }
+    fn invalidate_snapshot(&self, provider: &str) {
+        if let Some(snapshot) = self.app.services.find::<SnapshotManager>() {
+            snapshot.invalidate(provider);
+        }
+    }
+}
+
+fn round(app: &Arc<App>, runtime: tokio::runtime::Handle) {
+    let windows = Windows { app };
+    if windows.resume_refused() {
+        return;
+    }
+    match own_connection(app) {
+        Ok(mut db) => check(&mut db, &Models { app, runtime }, &windows),
+        Err(error) => eprintln!("[model-follow] check skipped: {error}"),
+    }
+}
+
+pub(super) fn start(app: &Arc<App>) {
+    // The e2e server writes nothing by itself and probes no API.
+    if e2e() || quiet_skip("saved models follow the successor") {
+        return;
+    }
+    let weak: Weak<App> = Arc::downgrade(app);
+    let runtime = tokio::runtime::Handle::current();
+    super::timers::every(Duration::from_millis(FIRST_CHECK_DELAY_MS), Duration::from_millis(CHECK_EVERY_MS), move || {
+        if let Some(app) = weak.upgrade() {
+            round(&app, runtime.clone());
+        }
+    });
+}

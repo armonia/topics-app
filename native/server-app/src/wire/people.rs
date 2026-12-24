@@ -4,9 +4,7 @@
 //!
 //! The gate has already run. Frames leave by `ctx.events`.
 
-use std::future::Future;
 use std::path::PathBuf;
-use std::pin::Pin;
 use std::sync::{Arc, OnceLock};
 
 use axum::body::Body;
@@ -18,6 +16,9 @@ use axum::Router;
 use serde_json::{json, Value};
 use topics_server_core::rusqlite::{Connection, Result};
 use topics_server_core::{dirs, js, Ctx, Reply};
+use topics_server_dispatcher::api::Dispatch;
+use topics_server_dispatcher::engine::Handle as Dispatcher;
+use topics_server_fleet::api::nodes::CapabilityRevoker;
 use topics_server_fleet::machine::store::MachineStore;
 use topics_server_fleet::primary::role::{PairingClaim, PrimaryRole};
 use topics_server_people as people;
@@ -36,12 +37,6 @@ pub trait DeviceSockets: Send + Sync {
 }
 
 pub struct DeviceSocketsPort(pub Arc<dyn DeviceSockets>);
-
-type Stopping = Pin<Box<dyn Future<Output = std::result::Result<usize, String>> + Send>>;
-
-/// `revokeDelegatedCapability` of the dispatcher, and the node's half of it:
-/// stops the runs of a capability and says how many.
-pub struct DelegatedRunsPort(pub Box<dyn Fn(String) -> Stopping + Send + Sync>);
 
 /// The state of this area: what Bun kept in its memory.
 struct People {
@@ -149,21 +144,17 @@ fn apply(app: &App, ctx: &Ctx, effects: Vec<Effect>) {
     for effect in effects {
         match effect {
             Effect::Publish(frame) => ctx.events.publish(frame),
-            Effect::ToDevice(device, frame) => match app.services.find::<DeviceSocketsPort>() {
-                Some(sockets) => sockets.0.send(&device, &frame),
-                None => eprintln!("[people] not wired: server-hub::send_to_device"),
-            },
-            Effect::CloseDevice(device) => match app.services.find::<DeviceSocketsPort>() {
-                Some(sockets) => sockets.0.close(&device),
-                None => eprintln!("[people] not wired: server-hub::close_device_sockets"),
-            },
+            // The hub puts its port at install, and no request comes before every install.
+            Effect::ToDevice(device, frame) => app.services.get::<DeviceSocketsPort>().0.send(&device, &frame),
+            Effect::CloseDevice(device) => app.services.get::<DeviceSocketsPort>().0.close(&device),
             Effect::RecordChannel { device_id, machine_id, epoch } => match app.services.find::<PrimaryRole>() {
                 Some(role) => {
                     if let Err(error) = role.record_channel(&PairingClaim { device_id, machine_id, epoch }) {
                         eprintln!("[primary] channel not recorded: {error}");
                     }
                 }
-                None => eprintln!("[people] not wired: server-fleet::PrimaryRole::record_channel"),
+                // Only when the machines area failed to start, which it has said.
+                None => eprintln!("[primary] channel not recorded: the machines area did not start"),
             },
         }
     }
@@ -341,22 +332,47 @@ async fn local_machine(app: &App) -> Option<String> {
     machine.id.as_str().map(str::to_string)
 }
 
-fn task_models(app: &App) -> Option<Vec<String>> {
-    let snapshot = app.services.find::<SnapshotManager>()?.snapshot();
-    let snapshot = serde_json::from_value(snapshot).ok()?;
-    Some(topics_server_tasks::pure::task_coding_models::available_task_models(Some(&snapshot)))
+/// The longest a request waits for a provider that is still being probed.
+const WARM_UP_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// The models a card can run on. Right after boot every provider is still
+/// `loading` and the list is empty, which would refuse a grant that is fine a
+/// moment later: only then the probe in flight is waited for.
+async fn task_models(app: &App) -> Option<Vec<String>> {
+    let manager = app.services.find::<SnapshotManager>()?;
+    let read = || {
+        let snapshot = manager.snapshot();
+        let loading = snapshot["providers"].as_array().into_iter().flatten().any(|p| p["status"] == "loading");
+        let parsed = serde_json::from_value(snapshot).ok()?;
+        Some((topics_server_tasks::pure::task_coding_models::available_task_models(Some(&parsed)), loading))
+    };
+    let (models, loading) = read()?;
+    if !models.is_empty() || !loading {
+        return Some(models);
+    }
+    // Concurrent callers share the probe; a slow one is left running.
+    let _ = tokio::time::timeout(WARM_UP_WAIT, manager.refresh(None)).await;
+    read().map(|(models, _)| models)
 }
 
-/// Stops the runs of revoked capabilities. Nothing to stop is a true zero;
-/// runs with nobody to stop them are an error, never a zero.
+/// `onCapabilityRevoked`: stops the runs of a capability here and says how
+/// many, then revokes it on the node that holds it. Runs with nobody to stop
+/// them are an error, never a zero.
 async fn stop_runs(app: &App, ctx: &Ctx, capability: String) -> std::result::Result<usize, String> {
-    if let Some(port) = app.services.find::<DelegatedRunsPort>() {
-        return (port.0)(capability).await;
+    let canceled = match app.services.find::<Dispatcher>() {
+        Some(dispatcher) => dispatcher.revoke_delegated_capability(&capability).await,
+        None => {
+            let asked = capability.clone();
+            match run(ctx, false, move |db| agent_start::runs_of(db, &asked)).await {
+                Some(0) => 0,
+                _ => return Err("not wired: server-dispatcher::engine::Handle::revoke_delegated_capability".into()),
+            }
+        }
+    };
+    if let Some(remote) = app.services.find::<CapabilityRevoker>() {
+        (remote.0)(capability).await?;
     }
-    match run(ctx, false, move |db| agent_start::runs_of(db, &capability)).await {
-        Some(0) => Ok(0),
-        _ => Err("not wired: server-dispatcher::revoke_delegated_capability".into()),
-    }
+    Ok(canceled)
 }
 
 async fn capabilities_route(around: &Around, ctx: &Ctx, ask: Ask) -> Response {
@@ -383,7 +399,7 @@ async fn capabilities_route(around: &Around, ctx: &Ctx, ask: Ask) -> Response {
     let project = if ask.method == "GET" { from_query } else { from_body };
     let facts = agent_start::Facts {
         local_machine: local_machine(&around.app).await,
-        task_models: task_models(&around.app),
+        task_models: task_models(&around.app).await,
         repository_key: match project.filter(|p| !p.is_empty()) {
             Some(project) => repository_key(ctx, project).await,
             None => None,

@@ -14,13 +14,13 @@ use topics_server_core::{dirs, js, Events};
 use topics_server_shared::server::canonical_project_path::canonical_project_path;
 use topics_server_system_around::housekeeping::bundle::{BundleProbe, BundleReload, PROBE_REPEAT_MS};
 use topics_server_system_around::housekeeping::ports::{KeyRename, PaneStore, ProjectWatchHost};
+use topics_server_system_around::housekeeping::publish::publish_bundle;
 use topics_server_system_around::housekeeping::ui_state;
 use topics_server_system_around::housekeeping::watcher::ProjectWatchers;
 use topics_server_system_around::integrations::jsx;
 use topics_server_system_around::integrations::mac_bridge_relay::relay_switches;
 use topics_server_system_around::integrations::production_release::{finish_pending_release, read_pending_release};
 use topics_server_system_around::integrations::release_deploy::MainRelease;
-use topics_server_system_around::integrations::revisione_pr::read_pr_review_config;
 use topics_server_system_around::processes::command_runs::CommandRuns;
 use topics_server_system_around::processes::command_services::ServiceWatch;
 use topics_server_system_around::processes::probes::capture_with_deadline;
@@ -28,7 +28,7 @@ use topics_server_system_around::processes::swap_freeze::SwapFreezer;
 use topics_server_system_around::product::panes::{self, ProjectPathPair};
 use topics_server_system_around::product::ports::PaneKeys;
 
-use super::{e2e, quiet_skip};
+use super::quiet_skip;
 use crate::App;
 
 /// The watchers of the open projects: the files crate asks for this type and
@@ -58,6 +58,7 @@ impl ProjectWatchHost for WatchHost {
 }
 
 pub(super) fn install(app: &Arc<App>) {
+    super::census::install(app);
     app.services.put(Arc::new(Mutex::new(SwapFreezer::new())));
     app.services.put(Arc::new(Mutex::new(CommandRuns::default())));
     app.services.put(Arc::new(Mutex::new(ServiceWatch::new())));
@@ -214,55 +215,36 @@ async fn repair_and_snapshot(app: Arc<App>) {
     }
 }
 
+/// `publishBundle` as the release asks it: the reason when nothing whole is served.
+fn publish(staging: &str, public_dir: &str) -> Option<String> {
+    match publish_bundle(std::path::Path::new(staging), std::path::Path::new(public_dir), js::now_ms()) {
+        Ok(done) => done.broken,
+        Err(error) => Some(error.to_string()),
+    }
+}
+
 /// The half of a release that runs when the restarted server boots.
 fn finish_release(root: &std::path::Path) {
     let work = dirs::topics_home().join("release");
-    let Some(pending) = read_pending_release(&work) else { return };
-    let head = capture_with_deadline(&["git", "-C", &root.to_string_lossy(), "rev-parse", "HEAD"], 5_000, &[]);
-    let head = head.map(|c| c.text.trim().to_string()).filter(|s| !s.is_empty());
-    let has_bundle = pending.staging.as_deref().is_some_and(|s| std::path::Path::new(s).join("index.html").exists());
-    // The publisher is `scripts/build-client-publish`: without it the staged
-    // bundle is left where it is rather than thrown away as broken.
-    if has_bundle && head.as_deref() == Some(pending.commit.as_str()) {
-        eprintln!("[release] the staged client bundle is not published: not wired: scripts::publishBundle");
+    if read_pending_release(&work).is_none() {
         return;
     }
-    let out = finish_pending_release(&work, head.as_deref(), &|line| println!("{line}"), &|_, _| Some("not wired: scripts::publishBundle".into()));
+    let head = capture_with_deadline(&["git", "-C", &root.to_string_lossy(), "rev-parse", "HEAD"], 5_000, &[]);
+    let head = head.map(|c| c.text.trim().to_string()).filter(|s| !s.is_empty());
+    let out = finish_pending_release(&work, head.as_deref(), &|line| println!("{line}"), &publish);
     println!("[release] pending release: {}", out["status"].as_str().unwrap_or("?"));
 }
 
-/// Jobs Bun arms here that need another crate: said once, and only when this
-/// installation would have run them.
-async fn say_what_is_off(app: Arc<App>) {
+/// Jobs Bun arms here that still need another crate, each said once and only
+/// when this installation would have run it.
+fn say_what_is_off() {
     let env: jsx::Env = std::env::vars().collect();
-    let settings = app
-        .ctx
-        .db
-        .read(|db| {
-            let flag = |sql: &str| db.query_row(sql, [], |r| r.get::<_, Option<i64>>(0)).optional().ok().flatten().flatten() == Some(1);
-            Ok((
-                flag("SELECT discord_presence_enabled FROM app_settings WHERE id = 1"),
-                flag("SELECT 1 FROM board_settings WHERE backlog_triage = 1 LIMIT 1"),
-            ))
-        })
-        .await;
-    let (discord, triage) = settings.unwrap_or((false, false));
-    if discord {
-        println!("[discord] presence not armed: not wired: chat::activeStreams, terminals::countBusyAgentTerminals");
-    }
-    if !e2e() {
-        if triage {
-            println!("[backlog-triage] not armed: not wired: tasks::TaskService, providers::complete");
-        }
-        println!("[model-follow] not armed: not wired: providers::liveModels, providers::probe");
-    }
     if env.get("TOPICS_MAC_BRIDGE").is_some_and(|v| v == "1") && relay_switches(&env).on {
-        println!("[mac-bridge] relay not opened: not wired: fleet::cloudNode::launch (no card key is issued)");
+        println!("[mac-bridge] relay not opened: not wired: server-remote-agents::cloud::node::CloudNodeDeps::bridge (no card key is issued)");
     }
-    if read_pr_review_config(&env, &dirs::app_data_dir()).is_some() {
-        println!("[revisione-pr] not armed: not wired: tasks::TaskService::create");
-    }
-    println!("[freeze] swap freezer not armed: not wired: nodes::memSignal, providers::listSessionCliPids");
+    // It stops process trees: without the sidecars and the background shells to
+    // leave alone it would guess, so it stays off.
+    println!("[freeze] swap freezer not armed: not wired: server-system-around::processes::ports::FreezerWorld (background shells, native commands and sidecar pids)");
 }
 
 pub(super) fn start(app: &Arc<App>) {
@@ -274,7 +256,10 @@ pub(super) fn start(app: &Arc<App>) {
         let root = app.root.clone();
         tokio::task::spawn_blocking(move || finish_release(&root));
     }
-    tokio::spawn(say_what_is_off(app.clone()));
+    say_what_is_off();
+    super::discord::start(app);
+    super::cards::start(app);
+    super::follow::start(app);
 }
 
 #[cfg(test)]
