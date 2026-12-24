@@ -23,7 +23,7 @@ use topics_server_providers::registry::snapshot::SnapshotManager;
 use topics_server_providers::registry::Registry;
 use topics_server_tasks::ports::CardPorts;
 use topics_server_tasks::pure::task_coding_models as models;
-use topics_server_worktrees::api::{self as worktrees, WorktreeManager};
+use topics_server_worktrees::api::{self as worktrees, WorktreeError, WorktreeManager};
 
 use super::DispatcherHost;
 
@@ -88,6 +88,15 @@ fn on_thread<T: Send + 'static>(work: impl FnOnce() -> PortResult<T> + Send + 's
 
 fn refused(message: String) -> PortError {
     PortError::new(message)
+}
+
+/// The name of a refusal is kept: the engine parks the card on it, and retries any other error.
+fn worktree_failed(error: WorktreeError) -> PortError {
+    let mut port = PortError::new(error.to_string());
+    if matches!(error, WorktreeError::Refused(_)) {
+        port.name = Some("WorktreeRefusalError".into());
+    }
+    port
 }
 
 /// `WorktreeRefusalError`: the card parks with the reason instead of retrying.
@@ -275,7 +284,7 @@ impl HostPorts for DispatcherHost {
             let base = opts["baseBranch"].as_str();
             let published = opts["publishedOnly"] == true;
             let warn = |line: &str| eprintln!("[dispatcher] {line}");
-            worktrees::create_agent_worktree(&manager, &project, ready_timeout(), base, published, &warn).map_err(refused)
+            worktrees::create_agent_worktree(&manager, &project, ready_timeout(), base, published, &warn).map_err(worktree_failed)
         }))
     }
 
@@ -344,7 +353,7 @@ impl HostPorts for DispatcherHost {
         let manager = self.worktree_manager()?;
         let (project, branch, base) = (project_store_id.to_string(), branch.to_string(), base_branch.to_string());
         Some(on_thread(move || {
-            let revived = worktrees::revive_agent_worktree(&manager, &project, &branch, ready_timeout(), &base).map_err(refused)?;
+            let revived = worktrees::revive_agent_worktree(&manager, &project, &branch, ready_timeout(), &base).map_err(worktree_failed)?;
             Ok(json!({ "worktreeId": revived.worktree_id, "mergeConflict": revived.merge_conflict }))
         }))
     }

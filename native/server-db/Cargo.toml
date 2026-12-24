@@ -7,6 +7,12 @@ license = "MIT"
 build = "build.rs"
 description = "Database schema, migrations and the server/db modules of the Topics server, with no global state."
 
+# A name of its own: in the one workspace of CI every `driver` is written to the same file,
+# and a test would run the driver of another crate.
+[[bin]]
+name = "driver_db"
+path = "src/bin/driver.rs"
+
 [dependencies]
 # Same major as `native/gate`: one `libsqlite3-sys` may be linked into the server.
 rusqlite = { version = "0.37", features = ["bundled"] }

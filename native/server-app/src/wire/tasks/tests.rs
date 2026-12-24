@@ -116,7 +116,7 @@ async fn a_card_in_review_gets_the_attached_picture() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_chat_row_is_written_and_a_land_is_never_answered_as_queued() {
+async fn a_chat_row_is_written_and_a_land_asked_from_the_board_meets_the_gate() {
     let board = board("rows");
     tokio::task::spawn_blocking(move || {
         let row = json!({
@@ -130,7 +130,9 @@ async fn a_chat_row_is_written_and_a_land_is_never_answered_as_queued() {
 
         let gate = board.gate_land_action(&db, "p", "t", &json!(false));
         assert_eq!(gate["response"]["status"], 501);
-        assert_eq!(board.enqueue_land("p", "t", false, "me")["error"], "not wired: server-landing::enqueueLand");
+        // The queue itself is wired (`wire/landing.rs`): it answers with a receipt and settles the land later.
+        let ticket = board.enqueue_land("p", "t", false, "me");
+        assert_eq!((ticket["taskId"].as_str(), ticket["error"].as_str()), (Some("t"), None), "{ticket}");
 
         let node = json!({ "id": "n", "name": "n", "kind": "node", "online": true, "slots": 3 });
         assert_eq!(board.machine_seats(&node, 0), 3);

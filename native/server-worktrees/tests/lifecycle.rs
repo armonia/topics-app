@@ -520,7 +520,7 @@ fn an_agent_starts_from_its_branch_or_not_at_all() {
     sh(&bench.repo, &["clone", "-q", "--bare", ".", &origin.to_string_lossy()]);
     sh(&bench.repo, &["remote", "add", "origin", &origin.to_string_lossy()]);
     let make = |base| create_agent_worktree(&bench.manager, "p", WAIT, base, false, &|_| {});
-    assert!(make(Some("nowhere")).expect_err("no fallback").starts_with("base branch 'nowhere' is not on origin"));
+    assert!(make(Some("nowhere")).expect_err("no fallback").to_string().starts_with("base branch 'nowhere' is not on origin"));
     assert!(bench.manager.store.list(None, None).expect("db").is_empty());
     assert!(make(Some("main")).is_ok());
     assert!(make(None).is_ok());
