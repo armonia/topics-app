@@ -7,5 +7,6 @@ pub mod api;
 pub mod machine;
 pub mod ports;
 pub mod services;
+pub mod shared_ports;
 pub mod subagents;
 pub mod terminals;
