@@ -10,6 +10,7 @@ use std::future::Future;
 use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
+use topics_server_core::rusqlite::OptionalExtension;
 use serde_json::{json, Value};
 use topics_server_core::rusqlite::{self, Connection};
 use topics_server_tasks::pure::board_base::{is_agent_working, project_id_for_path};
@@ -27,11 +28,56 @@ mod git;
 /// them yet. The two kinds of waits are open once their area has built them.
 fn host_has(env: &Env, door: &str) -> bool {
     match door {
-        "workspaceDir" | "scheduledCards" | "taskCheckoutRef" | "taskStrayBranches" | "taskWorkRef" | "taskWorktreeDirtProbe" | "integrationRepo" => true,
+        "workspaceDir" | "scheduledCards" | "hooks" | "taskPublishBranch" | "taskCheckoutRef" | "taskStrayBranches" | "taskWorkRef" | "taskWorktreeDirtProbe" | "integrationRepo" => true,
         "mailWaits" => env.app.services.find::<topics_server_attention::api::MailWaits>().is_some(),
         "prWaits" => env.app.services.find::<topics_server_review::api::ci::PrWaits>().is_some(),
         _ => false,
     }
+}
+
+/// Nothing here can run a hook yet (`server-shared::services::lifecycle_hooks`).
+/// With no `task-deliver` hook declared Bun lets the delivery through; with one,
+/// the delivery is refused rather than passed without running it.
+fn deliver_hook_verdict() -> Value {
+    let declared = std::fs::read_to_string(topics_server_core::dirs::topics_home().join("hooks.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .and_then(|file| file["hooks"].as_array().map(|hooks| hooks.iter().any(|h| h["event"] == "task-deliver" && h["cmd"].as_str().is_some_and(|c| !c.trim().is_empty()))))
+        .unwrap_or(false);
+    if !declared {
+        return json!({ "ok": true });
+    }
+    let reason = not_wired("server-shared::services::lifecycle_hooks (hooks.json declares a task-deliver hook)").message;
+    json!({ "ok": false, "reason": reason })
+}
+
+/// `publishCardBranch`, as far as it goes without the push: `null` where Bun has
+/// nothing to publish, a refusal where it would have pushed the branch.
+fn publish_refusal(env: &Env, task_id: &str, timeout: &Value) -> Value {
+    let row = read(env, |c| {
+        c.query_row(
+            "SELECT t.delivery_branch, t.delivery_commit FROM tasks t WHERE t.id = ?",
+            [task_id],
+            |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<String>>(1)?)),
+        )
+        .optional()
+    })
+    .flatten();
+    let checkout = card::checkout_ref(env, task_id, timeout);
+    let delivered = row.is_some_and(|(branch, commit)| branch.is_some() || commit.is_some());
+    if !delivered && checkout.is_null() {
+        return Value::Null;
+    }
+    let unpublished = checkout["cwd"].as_str().is_some_and(|cwd| {
+        read(env, |c| c.query_row("SELECT publish_mode FROM projects WHERE path = ?", [cwd], |r| r.get::<_, Option<String>>(0)).optional())
+            .flatten()
+            .flatten()
+            .is_some_and(|mode| mode == "none")
+    });
+    if unpublished {
+        return Value::Null;
+    }
+    json!(not_wired("server-tasks::publish_delivery_branch").message)
 }
 
 /// `None`: not a port of this group.
@@ -49,16 +95,15 @@ pub(super) fn call(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {
         // Bun never sets `stepTimeoutMs`: `null` is its own answer.
         "step_timeout_ms" => Ok(Value::Null),
         "prepare_preview" => Err(not_wired("server-review::PreviewManager::prepare_for_review")),
-        "task_model_snapshot" => match env.app.services.find::<topics_server_providers::registry::snapshot::SnapshotManager>() {
-            Some(manager) => Ok(manager.snapshot()),
-            None => Err(not_wired("server-providers::SnapshotManager::snapshot")),
-        },
-        "hooks_task_deliver" => Err(not_wired("server-shared::services::lifecycle_hooks")),
+        // `opts.taskModelSnapshot?.() ?? null`: until the providers area registers a
+        // snapshot there is no catalogue, and Bun then accepts any model name.
+        "task_model_snapshot" => Ok(env.app.services.find::<topics_server_providers::registry::snapshot::SnapshotManager>().map_or(Value::Null, |m| m.snapshot())),
+        "hooks_task_deliver" => Ok(deliver_hook_verdict()),
         "task_checkout_ref" => Ok(card::checkout_ref(env, &text(0), arg(args, 1))),
         "repo_root_for" => Ok(repo_root_for(env, arg(args, 0))),
         "task_stray_branches" => Ok(card::stray_branches(env, &text(0), arg(args, 1))),
         "task_work_ref" => Ok(card::work_ref(env, &text(0), arg(args, 1))),
-        "task_publish_branch" => Err(not_wired("server-tasks::publish_delivery_branch")),
+        "task_publish_branch" => Ok(publish_refusal(env, &text(0), arg(args, 1))),
         "task_worktree_dirt_probe" => Ok(card::dirt_probe(env, &text(0), arg(args, 1))),
         "task_has_branch_attempt" => Ok(card::has_branch_attempt(env, &text(0))),
         "task_released_delivery_safe" => Err(not_wired("server-worktrees::branch_status_from_repo")),
