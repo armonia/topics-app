@@ -20,6 +20,7 @@ serde = { version = "1", features = ["derive"] }
 # `float_roundtrip`: a number read back is the number Bun read, to the last bit.
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 topics-server-core = { path = "../server-core" }
+ureq = "3"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

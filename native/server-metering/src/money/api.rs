@@ -94,6 +94,7 @@ pub use super::context::{
     build_context_update, classify_context, context_tokens_from_usage, context_update_from_usage, window_for_measure,
     ContextUsage, DeclaredWindows,
 };
+pub use super::http::{hub_base, HttpHub, ProfileEmail};
 pub use super::history::{
     accounts_from_history, latest_readings, points_per_hour, read_history, split_points, usage_history_file, QuotaHistory,
     QuotaSample, QuotaSampler,
@@ -112,6 +113,7 @@ pub use super::pricing::{
 pub use super::project_calls::{call_weight, collect_project_calls, list_transcripts, CallTokens, TranscriptFile};
 pub use super::project_limit::{LimitUnit, ProjectLimits};
 pub use super::project_quota::{build_folder_resolver, project_quota, FolderResolver, SharedProjectQuota};
+pub use super::routes::{project_quota_body, weekly_budget_rows, weekly_budgets, Answer as BudgetAnswer};
 pub use super::shapes::{usage_family, QUOTA_LIMIT_CHOICES, QUOTA_LIMIT_UNITS, QUOTA_SURFACES, USAGE_FAMILIES};
 pub use super::store::{is_orphan_tmp, UsageStore};
 pub use super::transcripts::{DispatchUsageReader, SessionUsage, TranscriptCalls, TranscriptUsageReader};
