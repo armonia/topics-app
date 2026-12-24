@@ -4130,6 +4130,7 @@ dependencies = [
  "chrono-tz",
  "indexmap",
  "libc",
+ "md-5",
  "regex",
  "serde",
  "serde_json",
