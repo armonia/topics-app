@@ -314,6 +314,48 @@ trusting a reported outcome: neither the card's recorded landing state nor what 
 land (the manual one, which shares this guard) said it did. On 2026-07-19 a task
 lost 139 lines because the outcome was believed.
 
+Before ANY removal of a folder (reap, freed checkout, abandonment, unbinding, the cap,
+a folder of another tool), card or no card, the sweep SHALL ask for ignored files only
+that folder has (`own-ignored-file.ts`), because git deletes them without a word. One of
+them SHALL keep the folder with the file named in the plan. A file identical to the main
+checkout's, or output that a command rebuilds, SHALL NOT count. A read that fails SHALL
+keep. A folder whose registration git lost SHALL be read through the main checkout.
+A tracked file hidden from git (`skip-worktree`, `assume-unchanged`) and present on
+disk SHALL keep the folder too.
+
+The same passes, the quarantine and its purge included, SHALL keep a folder that
+somebody holds (`worktree-gc-holders.ts`), and the plan SHALL say who:
+- ANY process of the machine whose working directory is the folder or below it, compared
+  by real path, whoever started it;
+- a chat that is not archived, bound to the row or working inside the folder;
+- a list of processes (or of chats) that failed, timed out or is partial. Windows
+  cannot give that list, so there no pass removes a folder.
+The processes SHALL be read once per pass, off the event loop, and read again only for a
+folder about to go: before anything is archived, parked or committed for it, and inside
+the manager's queue right before the removal. Without root the system hides where the
+processes of OTHER users work: those are not seen, and do not make the list partial.
+On Linux it also refuses, for the whole session, the user's own `systemd` manager, which
+holds a privilege the server lacks: that one process does not make the list partial. Any
+other process of the same user does, when it is still refused after three looks a pause
+apart; a pid taken by a new process starts its looks over.
+
+The machine setting `worktree_gc_mode` says what the timed cleanup does: `list`, the
+default, works out the plan, logs it and removes nothing; `remove` acts on it. It covers
+the sweep, the per-project cap, the quarantine, the native chats' checkouts and those of
+ended sessions, the by-hand pass, and both passes of the nightly
+`scripts/worktree-orphans.ts --apply`, which reads it from the database. A value nobody
+knows, or a database that cannot be read, SHALL read as `list`. Turning it to `remove`,
+here or on a node through the worktree policy, SHALL need the person's signature; back to
+`list` is free. Every one of these passes SHALL first put under a ref the commits only the
+folder reaches (reflog, autostash, private refs), and keep the folder when it cannot.
+
+The same saving SHALL hold for every other automatic removal, inside `worktreeManager.delete`
+so that no caller can skip it: after a land, a losing attempt, a dispatcher clean-up. Those
+are the normal end of a piece of work, so `list` does not stop them. When the commits cannot
+be saved, folder, row and branch SHALL stay and the reason SHALL be told (on the card after a
+land, else in the log). It SHALL be done before any process inside is stopped. Only a
+person's explicit discard skips it.
+
 Every worktree KEPT SHALL carry a normalized reason. Without it, thirty-eight
 kept worktrees were invisible — no line, no why, and growing on the disk.
 
@@ -324,6 +366,33 @@ server down with it.
 - **GIVEN** a `done` or archived task whose worktree holds real uncommitted changes
 - **THEN** the action SHALL be `keep`, with the task's `topics:` lock left in place
 - **AND** nothing SHALL be committed for it: the person who closed the card decides what those files are (card 06f34e5c, 2026-12-18)
+
+#### Scenario: a process nobody registered works in the folder
+- **GIVEN** a clean folder already on main, no card, and a shell or a script started outside Topics in one of its subfolders
+- **THEN** the folder SHALL stay and the plan SHALL read `processo nella cartella: <command>`
+- **AND** the same if it walks in after the pass began; once it ends the folder SHALL go
+
+#### Scenario: list only
+- **GIVEN** `worktree_gc_mode` unset or `list`, and a folder the plan would remove
+- **THEN** a pass SHALL log it, remove no folder and write no ref; with `remove` the same folder SHALL go
+
+#### Scenario: the nightly command on list
+- **GIVEN** `worktree_gc_mode` unset, `list` or unreadable, an orphan worktree and an idle one
+- **WHEN** `scripts/worktree-orphans.ts --apply` runs
+- **THEN** it SHALL print the plan, remove neither folder and write no ref; with `remove` both SHALL go, and a commit only their reflog reached SHALL survive `git gc --prune=now`
+
+#### Scenario: the end of a piece of work
+- **GIVEN** a commit only the folder's reflog reaches, and a land, a losing attempt or a dispatcher clean-up that removes the folder
+- **THEN** the folder SHALL go and the commit SHALL survive `git gc --prune=now`; when no ref can be written the folder SHALL stay with the reason
+
+#### Scenario: nobody can say who is inside
+- **GIVEN** a process list that fails, expires, or lacks a living process of the same user
+- **THEN** the folder SHALL stay with `processi non leggibili (<who>: <error>): nel dubbio resta`, and the log SHALL name that process
+
+#### Scenario: an ignored file only the folder has
+- **GIVEN** a closed card, or no card, and a clean folder with a `.env` that the main checkout lacks or has with other contents
+- **THEN** the folder SHALL stay and the plan SHALL read `file ignorato suo: .env`
+- **AND** with an identical `.env`, or only `openspec/coverage-map.json`, the folder SHALL go
 
 #### Scenario: clean but unmerged
 - **GIVEN** a clean worktree whose branch is not in `main`
@@ -362,6 +431,27 @@ closes without merging anything — a fix was lost twice that way.
 After freeing, the card SHALL receive a note naming the branch and the commands
 to reach the work.
 
+A folder may sit on ANOTHER local branch than the one its row names. Its commits
+are safe with the repository, not only with the folder: the sweep SHALL pin that
+branch's tip under `refs/topics/archive/custody/` too, SHALL free the checkout and
+SHALL NOT delete that branch. A ref that cannot be written SHALL keep the folder. A
+DETACHED HEAD with commits not on `main` SHALL keep it as well: nothing else reaches
+them. A folder on another branch SHALL NOT read as landed because the stored branch
+is on `main` or because its tip is archived, and an open card (review, or idle past
+the abandonment threshold) SHALL keep it. The note SHALL name the branch the folder
+was on; a stored branch that no longer exists SHALL NOT be stamped.
+
+A folder may also be the only one to remember some commits: its detached HEAD, its HEAD
+reflog, the autostash of a stopped rebase, its private refs (`refs/worktree`,
+`refs/bisect`). The HEAD of the folder itself, or of another worktree, SHALL NOT count as
+keeping a commit; the main checkout's does. Right
+before the removal, inside the manager's queue, the sweep SHALL pin those no ref reaches
+under ONE ref `refs/topics/archive/salvage/<row>/<commit>`, so that `git gc --prune=now`
+keeps them, and then the folder SHALL go. When they cannot be read or the ref cannot be
+written the folder SHALL stay and the plan SHALL say so. A submodule keeps its own
+repository in the worktree's private folder: a folder that ever initialised one SHALL stay,
+and so SHALL one with an ignored file only it has, on every automatic removal.
+
 A free-checkout that fails SHALL fall back to keeping the worktree.
 
 #### Scenario: unmergeable, branch alive
@@ -369,6 +459,15 @@ A free-checkout that fails SHALL fall back to keeping the worktree.
 - **THEN** the directory SHALL be removed and the branch SHALL survive
 - **AND** the branch SHALL still resolve, and its files SHALL still be readable
   through git
+
+#### Scenario: a commit only the folder's reflog reaches, or an autostash
+- **GIVEN** a clean folder that left a commit on a detached HEAD for another branch, or whose rebase stopped with `--autostash`
+- **THEN** the folder SHALL go and the commit, or the unsaved change, SHALL still be readable in the repository after `git gc --prune=now`
+
+#### Scenario: the folder is on another branch
+- **GIVEN** a terminal task or no task, a clean folder on a local branch that is not the row's and not in `main`
+- **THEN** the folder SHALL go, that branch SHALL survive and an archive ref SHALL hold its tip
+- **AND** with a detached HEAD, unsaved files, a live session or an unwritable ref the folder SHALL stay
 
 #### Scenario: the stamp comes first
 - **GIVEN** a worktree about to be freed
@@ -394,7 +493,8 @@ The system SHALL REFUSE to commit — and say so, rather than falling through to
 reap — when the worktree is in the middle of a git operation (merge,
 cherry-pick, revert, rebase), when `HEAD` is detached, when the index carries a
 conflict even with no operation ref present (a failed `stash pop` looks exactly
-like that), or when the tree is clean (an empty commit is not a rescue).
+like that), when the folder sits on a branch that is not the row's own, or when the
+tree is clean (an empty commit is not a rescue).
 
 The detached check SHALL be asked with `symbolic-ref HEAD`: the alternative
 exits zero even on a path that does not exist, and was a check that checked

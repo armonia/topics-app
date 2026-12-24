@@ -40,6 +40,7 @@ import type { PermissionDecision } from './types';
 export const PERMISSION_LABEL_KEY: Record<PermissionDecision, string> = {
   allow: 'permission.decision.allow.label',
   allow_always: 'permission.decision.allow_always.label',
+  allow_always_project: 'permission.decision.allow_always_project.label',
   deny: 'permission.decision.deny.label',
   allow_free: 'permission.decision.allow_free.label',
 };
@@ -48,6 +49,7 @@ export const PERMISSION_LABEL_KEY: Record<PermissionDecision, string> = {
 export const PERMISSION_HINT_KEY: Record<PermissionDecision, string> = {
   allow: 'permission.decision.allow.hint',
   allow_always: 'permission.decision.allow_always.hint',
+  allow_always_project: 'permission.decision.allow_always_project.hint',
   deny: 'permission.decision.deny.hint',
   allow_free: 'permission.decision.allow_free.hint',
 };
@@ -61,7 +63,7 @@ export const PERMISSION_HINT_KEY: Record<PermissionDecision, string> = {
  * l'unico dei quattro che cambia il REGIME della sessione e non solo l'esito di
  * questa richiesta. Il pannello lo disegna a parte (vedi ToolPermissionRow).
  */
-export const PERMISSION_CHOICES: PermissionDecision[] = ['allow', 'allow_always', 'deny'];
+export const PERMISSION_CHOICES: PermissionDecision[] = ['allow', 'allow_always', 'allow_always_project', 'deny'];
 
 /**
  * Le tre che la CLI capisce. `--permission-prompt-tool` risponde con
@@ -80,7 +82,8 @@ export type CliPermissionDecision = 'allow' | 'allow_always' | 'deny';
  * conosce.
  */
 export function cliDecisionFor(decision: PermissionDecision): CliPermissionDecision {
-  return decision === 'allow_free' ? 'allow' : decision;
+  // The project-scoped grant is a Topics rule too: the CLI only hears "allow".
+  return decision === 'allow_free' || decision === 'allow_always_project' ? 'allow' : decision;
 }
 
 /** Questa decisione porta la sessione in modalità libera? */
@@ -132,5 +135,5 @@ function clamp(s: string, n: number): string {
  * un permesso «non ho capito» non può voler dire «vai».
  */
 export function isPermissionDecision(value: unknown): value is PermissionDecision {
-  return value === 'allow' || value === 'allow_always' || value === 'deny' || value === 'allow_free';
+  return value === 'allow' || value === 'allow_always' || value === 'allow_always_project' || value === 'deny' || value === 'allow_free';
 }

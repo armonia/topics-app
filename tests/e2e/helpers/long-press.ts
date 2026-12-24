@@ -10,21 +10,26 @@ import { expect, type Locator, type Page } from "@playwright/test";
 async function press(page: Page, selector: string): Promise<void> {
   await page.locator(selector).first().evaluate((el) => {
     const r = el.getBoundingClientRect();
-    const touch = new Touch({ identifier: 1, target: el, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2 });
-    (window as unknown as { __held?: { el: Element; touch: Touch } }).__held = { el, touch };
-    el.dispatchEvent(new TouchEvent("touchstart", {
-      bubbles: true, cancelable: true, touches: [touch], targetTouches: [touch], changedTouches: [touch],
-    }));
+    const at = { identifier: 1, target: el, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2 };
+    // Playwright's WebKit has the touch interfaces and refuses to construct
+    // them: there a plain event carries the same fields, the ones React reads.
+    const send = (type: string, touches: unknown[], changed: unknown[]) => {
+      const lists = { touches, targetTouches: touches, changedTouches: changed };
+      let event: Event;
+      try { event = new TouchEvent(type, { bubbles: true, cancelable: true, ...lists } as TouchEventInit); }
+      catch { event = Object.assign(new Event(type, { bubbles: true, cancelable: true }), lists); }
+      el.dispatchEvent(event);
+    };
+    let touch: unknown = at;
+    try { touch = new Touch(at); } catch { /* WebKit: the literal above */ }
+    (window as unknown as { __held?: () => void }).__held = () => send("touchend", [], [touch]);
+    send("touchstart", [touch], [touch]);
   });
 }
 
 async function release(page: Page): Promise<void> {
   await page.evaluate(() => {
-    const held = (window as unknown as { __held?: { el: Element; touch: Touch } }).__held;
-    if (!held) return;
-    held.el.dispatchEvent(new TouchEvent("touchend", {
-      bubbles: true, cancelable: true, touches: [], targetTouches: [], changedTouches: [held.touch],
-    }));
+    (window as unknown as { __held?: () => void }).__held?.();
     delete (window as unknown as { __held?: unknown }).__held;
   });
 }
@@ -46,6 +51,8 @@ async function release(page: Page): Promise<void> {
  * is the condition the gesture is FOR. No `waitForTimeout` — the repo forbids
  * fixed sleeps here (`tests/e2e/CONVENTIONS.md:16`) for exactly this reason.
  *
+ * With both, the finger stays down until the thing is there AND `ms` more.
+ *
  * Without `until` the old behaviour is kept: a flat hold, fine where the caller
  * has nothing to wait for.
  */
@@ -54,9 +61,9 @@ export async function longPress(
   selector: string,
   opts: { until?: Locator; ms?: number } = {},
 ): Promise<void> {
-  const { until, ms = 750 } = opts;
+  const { until, ms = until ? 0 : 750 } = opts;
   await press(page, selector);
   if (until) await expect(until).toBeVisible();
-  else await page.locator(selector).first().evaluate((_el, hold) => new Promise<void>((r) => setTimeout(r, hold)), ms);
+  if (ms) await page.locator(selector).first().evaluate((_el, hold) => new Promise<void>((r) => setTimeout(r, hold)), ms);
   await release(page);
 }

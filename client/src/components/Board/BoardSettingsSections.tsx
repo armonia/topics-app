@@ -12,6 +12,7 @@
  * is little enough to render for real with `renderToStaticMarkup`, so the test
  * asserts on painted output instead of on the presence of a string.
  */
+import '../../lib/i18n-board-words';
 import { Bot, ChevronRight, X } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { ChecksFloorField, GlobalCapAdvanced, GlobalCapControl, type OverflowSwitch } from './GlobalCapControl';

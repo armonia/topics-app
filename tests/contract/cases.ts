@@ -79,7 +79,12 @@ function writeServedFiles(target: Target): void {
 /** What one case keeps for the ones after it, e.g. the id of what it created. */
 export function memory() {
   const kept: Record<string, string> = {};
-  const keep = (name: string, pick: (body: any) => string) => (body: any) => { kept[name] = pick(body); };
+  const keep = (name: string, pick: (body: any) => string) => (body: any) => {
+    const value = pick(body);
+    // Caught here, where the answer is still at hand, and not as `undefined` in a later path.
+    if (value === undefined) throw new Error(`nothing to keep as "${name}"`);
+    kept[name] = value;
+  };
   /** A path with the ids of this run; built when the case runs, after the case that kept them. */
   const later = (c: Omit<Case, "path" | "body"> & { path: () => string; body?: () => unknown }): Case => ({
     ...c,

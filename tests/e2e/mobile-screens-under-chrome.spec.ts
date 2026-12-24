@@ -22,8 +22,8 @@ import { createTopic, deleteTopic, deleteTask, resetPaneStore } from "./helpers/
 import { E2E_BASE } from "./helpers/test-server";
 import { waitForLayoutSettled } from "./helpers/layout";
 import { hermetic } from "./fixtures/hermetic";
-import { projectIdForPath } from "../../shared/board";
 import { canonicalTmpRoot } from "./helpers/file-project";
+import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
 
 hermetic(test);
 
@@ -32,7 +32,7 @@ test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true
 const BAR = '[data-testid="mobile-chrome-bar"]';
 const SHOTS = process.env.LIST_SHOTS_DIR;
 const TAG = process.env.LIST_TAG ?? "x";
-const PROJECT_ID = projectIdForPath(`${canonicalTmpRoot()}/e2e-screens-under-${Date.now()}`);
+const PROJECT_ID = boardIdFor(`${canonicalTmpRoot()}/e2e-screens-under-${Date.now()}`);
 
 let topicId = "";
 const taskIds: string[] = [];
@@ -46,6 +46,7 @@ test.beforeAll(async ({ request }) => {
     });
   }
   for (let i = 0; i < 14; i++) {
+    await ensureBoardProject(request, PROJECT_ID);
     const res = await request.post(`${E2E_BASE}/api/boards/${PROJECT_ID}/tasks`, { data: { text: `Task sotto la chrome ${i}`, status: "backlog" } });
     expect(res.ok()).toBe(true);
     taskIds.push(((await res.json()) as { id: string }).id);

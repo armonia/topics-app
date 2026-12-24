@@ -603,7 +603,7 @@
   },
   "body": {
    "archived": "boolean",
-   "channelChat": "null",
+   "channelChats": [],
    "color": "null",
    "createdAt": "string",
    "icon": "null",
@@ -615,6 +615,8 @@
    "ownerPersonId": "string",
    "parentId": "null",
    "path": "string",
+   "permissionPolicy": "null",
+   "permissionRules": "null",
    "publishMode": "string",
    "slug": "string",
    "updatedAt": "string"
@@ -883,6 +885,7 @@
     "codexModel": "null",
     "codexReasoningEffort": "null",
     "commandMaxMinutes": "null",
+    "defaultPermissionPolicy": "null",
     "discordDetailLevel": "null",
     "discordPresenceEnabled": "null",
     "dockCount": "null",
@@ -928,6 +931,7 @@
     "turnCheckpointsEnabled": "null",
     "worktreeAbandonDays": "null",
     "worktreeDiskFloorGb": "null",
+    "worktreeGcMode": "null",
     "worktreeMaxPerProject": "null",
     "worktreeQuarantineDays": "null",
     "worktreeRoot": "null"
@@ -1382,6 +1386,7 @@
     "codexModel": "null",
     "codexReasoningEffort": "null",
     "commandMaxMinutes": "null",
+    "defaultPermissionPolicy": "null",
     "discordDetailLevel": "null",
     "discordPresenceEnabled": "null",
     "dockCount": "null",
@@ -1427,6 +1432,7 @@
     "turnCheckpointsEnabled": "null",
     "worktreeAbandonDays": "null",
     "worktreeDiskFloorGb": "null",
+    "worktreeGcMode": "null",
     "worktreeMaxPerProject": "null",
     "worktreeQuarantineDays": "null",
     "worktreeRoot": "null"
@@ -1906,6 +1912,7 @@
   },
   "body": [
    "entries",
+   "log",
    "low",
    "lowBelowBytes",
    "measuring",
@@ -2790,6 +2797,23 @@
    }
   }
  },
+ "sweep GET /api/project-links": {
+  "request": "GET /api/project-links",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "projects": [
+    {
+     "id": "string",
+     "name": "string"
+    }
+   ],
+   "subjects": []
+  }
+ },
  "sweep GET /api/projects": {
   "request": "GET /api/projects",
   "status": 200,
@@ -2801,7 +2825,7 @@
    "projects": [
     {
      "archived": "boolean",
-     "channelChat": "null",
+     "channelChats": [],
      "color": "null",
      "createdAt": "string",
      "icon": "null",
@@ -2813,6 +2837,8 @@
      "ownerPersonId": "string",
      "parentId": "null",
      "path": "string",
+     "permissionPolicy": "null",
+     "permissionRules": "null",
      "publishMode": "string",
      "slug": "string",
      "updatedAt": "string"

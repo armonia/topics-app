@@ -72,11 +72,13 @@ import { measureInk, median } from "./helpers/ink";
 import { seedMessage } from "./helpers/seed-messages";
 import { suiteStorageState } from "./helpers/tabs-position";
 import { E2E_BASE } from "./helpers/test-server";
+import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
+import { canonicalTmpRoot } from "./helpers/test-server";
 
 hermetic(test);
 
 /** Ad-hoc board id, like `inkbench-e2e001`: the general board aggregates every board. */
-const BOARD_ID = "benchlat-e2e001";
+const BOARD_ID = boardIdFor(`${canonicalTmpRoot()}/e2e-benchlat`);
 
 /** Samples for boot and cold open. Odd, so the median is a value that happened. */
 const SAMPLES = Number(process.env.BENCH_LATENCY_SAMPLES ?? 5);
@@ -280,6 +282,7 @@ test.describe("@nightly Latency bench — boot, cold topic open, board paint", (
       // Cumulative: reaching 500 by topping up 50 → 200 → 500 seeds 500 cards
       // once instead of 750 times.
       while (seededSoFar < volume) {
+        await ensureBoardProject(request, BOARD_ID);
         const wave = Math.min(25, volume - seededSoFar);
         const created = await Promise.all(
           Array.from({ length: wave }, (_, k) =>
