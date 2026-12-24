@@ -10,6 +10,7 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { TOPIC_BROWSER_KEY_PREFIX, topicIdFromKey } from './topicBrowserKey';
 import { apiFetch } from '../lib/shell/net';
+import { subscribeLifecycle } from '../lib/wsFrameBus';
 
 export interface TopicPage {
   contextId: string;
@@ -85,12 +86,7 @@ export function useTopicPages(enabled: boolean): Pages {
   useEffect(() => {
     if (!enabled) return;
     void refreshTopicPages();
-    let stop = (): void => {};
-    let alive = true;
-    void import('../lib/wsFrameBus').then(({ subscribeLifecycle }) => {
-      if (alive) stop = subscribeLifecycle((event) => { if (event === 'open') void refreshTopicPages(); });
-    });
-    return () => { alive = false; stop(); };
+    return subscribeLifecycle((event) => { if (event === 'open') void refreshTopicPages(); });
   }, [enabled]);
   return useSyncExternalStore(subscribeTopicPages, getTopicPages, getTopicPages);
 }
