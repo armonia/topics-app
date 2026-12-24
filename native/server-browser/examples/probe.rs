@@ -81,19 +81,33 @@ async fn run(engine: &ChromiumEngine, c: &Value) -> Result<Value, EngineError> {
             let started = Instant::now();
             let mut cast = engine.start_screencast(id, ScreencastOptions::default()).await?;
             let (mut frames, mut bytes, mut first) = (0u64, 0u64, None);
-            let mut lag = Vec::new();
             let deadline = tokio::time::Instant::now() + Duration::from_millis(c["ms"].as_u64().unwrap_or(3000));
             while let Ok(Some(frame)) = tokio::time::timeout_at(deadline, cast.frames.recv()).await {
                 first.get_or_insert(started.elapsed().as_secs_f64() * 1000.0);
                 frames += 1;
                 bytes += frame.data.len() as u64;
-                let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
-                lag.push((now - frame.metadata.timestamp) * 1000.0);
             }
             engine.stop_screencast(id, Some(cast.viewer)).await;
-            lag.sort_by(f64::total_cmp);
-            let pick = |q: f64| lag.get(((lag.len() as f64 - 1.0) * q) as usize).copied().unwrap_or(0.0);
-            json!({ "frames": frames, "bytes": bytes, "firstFrameMs": first, "lagP50": pick(0.5), "lagP95": pick(0.95) })
+            json!({ "frames": frames, "bytes": bytes, "firstFrameMs": first })
+        }
+        // Click while the page animates: time to the next frame, per click.
+        "latency" => {
+            let mut cast = engine.start_screencast(id, ScreencastOptions::default()).await?;
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            let mut samples = Vec::new();
+            for i in 0..c["clicks"].as_u64().unwrap_or(40) {
+                // Random phase against the 33 ms frame cadence.
+                let random = std::hash::BuildHasher::hash_one(&std::hash::RandomState::new(), i);
+                tokio::time::sleep(Duration::from_micros(20_000 + random % 67_000)).await;
+                while cast.frames.try_recv().is_ok() {}
+                let started = Instant::now();
+                engine.dispatch_input(id, InputKind::Click, InputPayload { x: Some(200.0), y: Some(200.0), ..InputPayload::default() }).await?;
+                if tokio::time::timeout(Duration::from_secs(2), cast.frames.recv()).await.is_ok() {
+                    samples.push(started.elapsed().as_secs_f64() * 1000.0);
+                }
+            }
+            engine.stop_screencast(id, Some(cast.viewer)).await;
+            json!(samples)
         }
         other => return Err(EngineError(format!("unknown op {other}"))),
     })

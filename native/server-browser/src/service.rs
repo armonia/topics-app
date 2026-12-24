@@ -739,7 +739,9 @@ impl ChromiumEngine {
                         data.origins.insert(origin.to_owned());
                     }
                     if main {
-                        data.url = format!("{}{}", frame["url"].as_str().unwrap_or(""), frame["urlFragment"].as_str().unwrap_or(""));
+                        // An error page reports the address that could not be reached.
+                        let url = frame["unreachableUrl"].as_str().or_else(|| frame["url"].as_str()).unwrap_or("");
+                        data.url = format!("{url}{}", frame["urlFragment"].as_str().unwrap_or(""));
                     }
                 }
                 if main {
@@ -1141,7 +1143,9 @@ impl ChromiumEngine {
             error = Some(first);
         }
         let url = ctx.url();
-        let title = ctx.page.title().await.unwrap_or_default();
+        // The error page that replaces a failed load has no title of its own yet.
+        let failed_load = error.as_deref().is_some_and(|e| e.contains("net::") && !e.contains("ERR_ABORTED"));
+        let title = if failed_load { String::new() } else { ctx.page.title().await.unwrap_or_default() };
         let size = {
             let mut data = lock(&ctx.data);
             data.title.clone_from(&title);
@@ -1307,11 +1311,11 @@ impl BrowserEngine for ChromiumEngine {
     }
 
     async fn click_selector(&self, id: &str, selector: &str, button: Option<&str>) -> EngineResult<()> {
-        self.live(id).await?.page.click_selector(selector, button.unwrap_or("left"), 1, Duration::from_secs(10), "page.click").await
+        self.live(id).await?.page.click_selector(selector, button.unwrap_or("left"), 1, Duration::from_secs(10), "click").await
     }
 
     async fn fill_selector(&self, id: &str, selector: &str, value: &str) -> EngineResult<()> {
-        self.live(id).await?.page.fill_selector(selector, value, Duration::from_secs(10), "page.fill").await
+        self.live(id).await?.page.fill_selector(selector, value, Duration::from_secs(10), "fill").await
     }
 
     async fn type_text(&self, id: &str, text: &str) -> EngineResult<()> {
@@ -1583,7 +1587,7 @@ impl BrowserEngine for ChromiumEngine {
         let res = &res["resource"];
         let status = res["httpStatusCode"].as_u64().unwrap_or(0) as u16;
         if status == 0 {
-            return Err(err(format!("apiRequestContext.get: {}", res["netErrorName"].as_str().unwrap_or("request failed"))));
+            return Err(err(format!("get: {}", res["netErrorName"].as_str().unwrap_or("request failed"))));
         }
         let content_type = res["headers"]
             .as_object()

@@ -161,7 +161,7 @@ impl Launched {
             Ok(Ok(_)) => Ok(launched),
             _ => {
                 launched.close().await;
-                Err(err(format!("browserType.launch: {} did not answer on its DevTools channel", executable.display())))
+                Err(err(format!("launch: {} did not answer on its DevTools channel", executable.display())))
             }
         }
     }
@@ -244,7 +244,7 @@ async fn start_with_transport(mut cmd: Command) -> EngineResult<(Child, Arc<Conn
             Ok(())
         });
     }
-    let child = cmd.spawn().map_err(|e| err(format!("browserType.launch: {e}")))?;
+    let child = cmd.spawn().map_err(|e| err(format!("launch: {e}")))?;
     drop((their_read, their_write));
     Ok((child, Connection::pipe(our_write.into(), our_read.into())))
 }
@@ -258,8 +258,8 @@ async fn start_with_transport(mut cmd: Command) -> EngineResult<(Child, Arc<Conn
         cmd.arg("--remote-debugging-port=0");
     }
     cmd.stderr(Stdio::piped());
-    let mut child = cmd.spawn().map_err(|e| err(format!("browserType.launch: {e}")))?;
-    let stderr = child.stderr.take().ok_or_else(|| err("browserType.launch: no stderr"))?;
+    let mut child = cmd.spawn().map_err(|e| err(format!("launch: {e}")))?;
+    let stderr = child.stderr.take().ok_or_else(|| err("launch: no stderr"))?;
     let mut lines = BufReader::new(stderr).lines();
     let endpoint = tokio::time::timeout(Duration::from_secs(30), async {
         while let Ok(Some(line)) = lines.next_line().await {
@@ -272,7 +272,7 @@ async fn start_with_transport(mut cmd: Command) -> EngineResult<(Child, Arc<Conn
     .await
     .ok()
     .flatten()
-    .ok_or_else(|| err("browserType.launch: no DevTools endpoint"))?;
+    .ok_or_else(|| err("launch: no DevTools endpoint"))?;
     // Keep draining so the browser never blocks on a full pipe.
     tokio::spawn(async move { while let Ok(Some(_)) = lines.next_line().await {} });
     let connection = Connection::websocket(&endpoint).await?;
