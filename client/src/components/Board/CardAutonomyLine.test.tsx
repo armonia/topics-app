@@ -13,7 +13,12 @@ const totals = { total: 17, noPerson: 8, alone: 3, aloneNoReview: 1, aloneClockR
 describe('CardAutonomyText', () => {
   test('prints the total, then no person, unattributable and person', () => {
     const html = renderToStaticMarkup(<CardAutonomyText totals={totals} />);
-    expect(html.replace(/<[^>]*>|title="[^"]*"/g, '')).toMatch(/17\D+8\D+2\D+7/);
+    expect(html.replace(/<[^>]*>|title="[^"]*"/g, '')).toMatch(/17\D+8\D+2\D+17\D+7/);
+  });
+
+  test('one card is written in the singular', () => {
+    const one = { ...totals, total: 1, noPerson: 0, alone: 0, chat: 0, person: 0, unattributed: 1 };
+    expect(renderToStaticMarkup(<CardAutonomyText totals={one} />)).toContain('1 card finita:');
   });
 
   test('nothing to count and a failed read are words, not a zero', () => {

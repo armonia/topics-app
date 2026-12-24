@@ -207,19 +207,31 @@ describe("cardAutonomy", () => {
     db.close();
   });
 
-  test("the owner's id on a turn is not a person typing: relay, limit wake-up, no send key", () => {
-    const posted: Array<[string, string | null]> = [
-      ["Regia: riallinea a main e riconsegna.", "k1"],
-      ["Il limite d'uso è passato, riprendi da dove eri.", "k2"],
-      ["continua", null],
-    ];
-    for (const [content, sendKey] of posted) {
-      const db = board({ a: { rows: [DEPART, ...DELIVER, ...AUTO_LAND] } });
-      turn(db, content, { person: "owner", sendKey });
-      expect([content, outcomes(db).a]).toEqual([content, "unattributed"]);
-      expect(run(db).totals).toMatchObject({ noPerson: 0, unattributed: 1, person: 0 });
-      db.close();
+  const openings = (db: Database, list: string) => db.run("UPDATE app_settings SET relayed_turn_openings = ? WHERE id = 1", [list]);
+  const oneTurn = (content: string, o: { list?: string; sendKey?: string | null; blocks?: string } = {}) => {
+    const db = board({ a: { rows: [DEPART, ...DELIVER, ...AUTO_LAND] } });
+    if (o.list) openings(db, o.list);
+    turn(db, content, { person: "owner", sendKey: o.sendKey === undefined ? "k" : o.sendKey, blocks: o.blocks });
+    const outcome = outcomes(db).a;
+    db.close();
+    return outcome;
+  };
+  const LIST = "Regia\nIl limite d'uso è passato";
+
+  test("a turn that opens with a configured prefix, as a whole word, is not a person typing", () => {
+    for (const content of ["Regia: riallinea a main.", "Regia, due cose: riallinea.", "Regia", "Il limite d’uso è passato, riprendi."]) {
+      expect([content, oneTurn(content, { list: LIST })]).toEqual([content, "unattributed"]);
     }
+    expect(oneTurn("Regiamo la scena?", { list: LIST })).toBe("person");
+  });
+
+  test("no prefix is built in: with the setting empty a signed, keyed turn is a person's", () => {
+    expect(oneTurn("Regia: riallinea a main.")).toBe("person");
+  });
+
+  test("the mark of an agent's message wins over the signature, and no send key proves nobody", () => {
+    expect(oneTurn("Regia, due cose", { blocks: '[{"kind":"agent-message"}]' })).toBe("chat");
+    expect(oneTurn("continua", { sendKey: null })).toBe("unattributed");
   });
 
   test("an unsigned step keeps a card a chat also touched out of «no person»", () => {
