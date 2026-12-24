@@ -63,9 +63,8 @@ use topics_server_shared::services::{agent_census, project_path_resolver};
 use topics_server_shared::shared::{lean_tool_call, project_keys, prompt_number};
 
 use super::super::topics::host::{uuid_v4, Codec, Host};
-use crate::wire::chat::hub_ports::catchup_stream;
+use crate::wire::chat::hub_ports::{catchup_stream, ChatMedia};
 use crate::wire::chat_around::person::Person;
-use crate::wire::hub::MediaSizesPort;
 
 pub(super) struct Ports<'a> {
     pub host: &'a Host,
@@ -257,10 +256,10 @@ impl HistoryPorts for Ports<'_> {
         lean_tool_call::lean_messages_for_history(&wire).first().cloned().unwrap_or(row)
     }
     fn with_media_sizes(&self, row: Value) -> Value {
-        match self.host.app.services.find::<MediaSizesPort>() {
-            Some(port) => (port.0)(row),
+        match self.host.app.services.find::<ChatMedia>() {
+            Some(media) => media.with_media_sizes(row),
             None => {
-                self.host.not_wired("server-chat-around::MediaSizer (MediaSizesPort)");
+                self.host.not_wired("server-chat-around::MediaSizer (ChatMedia)");
                 row
             }
         }
