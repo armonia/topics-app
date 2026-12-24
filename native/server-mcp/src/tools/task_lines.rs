@@ -136,7 +136,7 @@ pub fn format_task_list(tasks: &[Value], all_projects: bool, now: i64) -> String
         .collect();
     let budget = LIST_TASKS_MAX_CHARS - 300;
     let (mut used, mut shown) = (0, 0);
-    while shown < rows.len() && used + js::len(&rows[shown]) + 1 <= budget {
+    while shown < rows.len() && used + js::len(&rows[shown]) < budget {
         used += js::len(&rows[shown]) + 1;
         shown += 1;
     }

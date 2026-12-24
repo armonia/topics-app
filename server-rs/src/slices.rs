@@ -29,9 +29,14 @@ use crate::config::Config;
 use crate::gate::Judged;
 use crate::{files_slice, gate, App};
 
+#[path = "mcp_slice.rs"]
+mod mcp_slice;
+
 /// Every slice this binary has: one line each.
 pub fn all() -> Vec<Box<dyn Slice>> {
-    vec![Box::new(files_slice::Files::default())]
+    let mut slices: Vec<Box<dyn Slice>> = vec![Box::new(files_slice::Files::default())];
+    slices.extend(mcp_slice::wired());
+    slices
 }
 
 pub struct Enabled {
