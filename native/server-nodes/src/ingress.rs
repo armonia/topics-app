@@ -44,7 +44,11 @@ fn carried_ref(branch: &str) -> String {
 /// `plantCarriedBranch`: the branch of a git bundle under its carried ref.
 fn plant_carried_branch(repo_path: &str, branch: &str, bytes: &[u8]) -> Result<Result<(), String>, Fail> {
     let dir = std::env::temp_dir().join(format!("topics-carry-{}", uuid()?));
-    std::fs::create_dir(&dir).map_err(|e| Fail::Db(e.to_string()))?;
+    // Private, as `mkdtemp` makes it: the bundle holds the repository's work.
+    let mut builder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(&dir).map_err(|e| Fail::Db(e.to_string()))?;
     let done = (|| {
         let file = dir.join("branch.bundle");
         std::fs::write(&file, bytes).map_err(|e| Fail::Db(e.to_string()))?;
