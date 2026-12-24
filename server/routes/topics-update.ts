@@ -127,7 +127,8 @@ export function createTopicUpdateRoutes(
         if (typeof body.name === "string" && body.name && !(provisional && topic.nameSource !== "auto")) {
           topic.name = body.name;
           topic.slug = slugify(body.name);
-          topic.nameSource = provisional ? "auto" : "user";
+          // Absent is the person's, the way the topic reads back from the database.
+          if (!provisional) { delete topic.nameSource; delete topic.nameRounds; }
         }
         if (body.color !== undefined) topic.color = body.color;
         if (body.icon !== undefined) topic.icon = body.icon;

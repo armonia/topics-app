@@ -24,7 +24,9 @@ test("CHAT-NAME-01: a rename makes the name the person's, and no provisional nam
   const rename = (body: object) => call("PATCH", `/api/topics/${id}`, body);
   expect(await rename({ name: "Potresti sistemare i rimborsi di", nameSource: "auto" })).toMatchObject({ name: "Potresti sistemare i rimborsi di", nameSource: "auto" });
   expect((await rename({ color: "#123456" })).nameSource).toBe("auto");
-  expect(await rename({ name: "Rimborsi" })).toMatchObject({ name: "Rimborsi", nameSource: "user" });
+  const named = await rename({ name: "Rimborsi" });
+  expect(named.name).toBe("Rimborsi");
+  expect(named.nameSource).toBeUndefined();
   expect(await rename({ name: "Potresti sistemare", nameSource: "auto" })).toMatchObject({ name: "Rimborsi" });
 
   expect((await call("POST", "/api/topics", { name: "Passaggio di consegne" })).nameSource).toBeUndefined();
