@@ -1,4 +1,4 @@
-### Requirement: MENU-04 — Un menu aperto si legge su qualunque sfondo, e dice se continua
+### Requirement: MENU-05 — Un menu aperto si legge su qualunque sfondo, e dice se continua
 
 Ogni menu, tendina e popover SHALL avere un fondo pieno, dallo stesso token
 (`--popover-bg`), anche nella finestra traslucida dell'app desktop: la
