@@ -135,7 +135,7 @@ export function answerFrontHub(req: Request, askedByFront: boolean, server: { up
   return { response: new Response("WebSocket upgrade failed", { status: 400 }) };
 }
 
-/** The handlers of `Bun.serve`, with the channel told apart from the app's sockets. */
+/** Wraps the socket handlers of the Bun server: records of the channel are handled here, the rest passes. */
 export function createFrontHub(handlers: FrontHubHandlers, publish: FrontHubPublish) {
   let pieces: Buffer[] = [];
 
@@ -162,7 +162,7 @@ export function createFrontHub(handlers: FrontHubHandlers, publish: FrontHubPubl
 
   function apply(bytes: Buffer): void {
     const split = bytes.indexOf(10);
-    const header = JSON.parse(bytes.subarray(0, split).toString()) as [string, ...any[]];
+    const header = JSON.parse(bytes.subarray(0, split).toString()) as [string, unknown?, unknown?, unknown?];
     const payload = bytes.subarray(split + 1);
     const [kind, a, b, c] = header;
     if (kind === "open") {
