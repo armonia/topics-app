@@ -84,6 +84,8 @@ pub fn switch_on(available: Vec<Box<dyn Slice>>, config: &Config, info: Option<&
     Some(Enabled { slices, ctx })
 }
 
+mod prefs;
+
 pub fn router(app: Arc<App>) -> Router {
     let mut routes: Router = Router::new();
     if let Some(enabled) = &app.slices {
@@ -99,6 +101,13 @@ pub fn router(app: Arc<App>) -> Router {
             let app = app.clone();
             move |ConnectInfo(caller): ConnectInfo<Caller>, req: Request<Body>| front_door(State(app.clone()), ConnectInfo(caller), req)
         });
+    let routes = Router::new()
+        // .merge(files::router())
+        .merge(prefs::router(app.clone()))
+        .fallback(front_door)
+        // A claimed path asked with another method is still Bun's to answer.
+        .method_not_allowed_fallback(front_door)
+        .with_state(app.clone());
     // The gate is outside the routers: it judges, and may rewrite the path, before any of them matches.
     Router::new().fallback_service(routes).layer(axum::middleware::from_fn_with_state(app, gate::layer))
 }
