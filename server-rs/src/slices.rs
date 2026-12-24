@@ -29,9 +29,11 @@ use crate::config::Config;
 use crate::gate::Judged;
 use crate::{files_slice, gate, App};
 
+mod people;
+
 /// Every slice this binary has: one line each.
 pub fn all() -> Vec<Box<dyn Slice>> {
-    vec![Box::new(files_slice::Files::default())]
+    vec![Box::new(files_slice::Files::default()), Box::new(people::People)]
 }
 
 pub struct Enabled {
