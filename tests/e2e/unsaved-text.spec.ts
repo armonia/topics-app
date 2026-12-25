@@ -114,6 +114,33 @@ test("a whole project dragged out takes the text of its files along, and brings 
   await expect(editorOf(main)).toContainText("scritta nel progetto e ancora di là", { timeout: 15_000 });
 });
 
+test("the keys of a project are never on the device: leaving the tab keeps them, a reload asks first", async ({ context, request }) => {
+  const env = join(SITE, ".env");
+  writeFileSync(env, "SHOP_KEY=on-disk\n");
+  await seedProjectInnerPanes(request, SITE, [
+    { id: FILE_TAB, type: "file", title: ".env", filePath: env } as never,
+    { id: filesTab(SITE), type: "files", title: "File" },
+  ], [chats[0]!]);
+  const main = await openMain(context);
+  await inProject(main, FILE_TAB).click();
+  await expect(editorOf(main)).toContainText("on-disk", { timeout: 15_000 });
+  await type(main, "NEW_KEY=typed-here");
+  await expect(main.getByTestId("unsaved-notice")).toHaveAttribute("data-kind", "secret");
+  expect([await isKept(main, "typed-here"), await isKept(main, "on-disk")]).toEqual([false, false]);
+  // Its place is taken by another tab, then it comes back: the same window has it.
+  await inProject(main, filesTab(SITE)).click();
+  await inProject(main, FILE_TAB).click();
+  await expect(editorOf(main)).toContainText("typed-here");
+  const asked: string[] = [];
+  main.on("dialog", (d) => { asked.push(d.type()); void d.accept(); });
+  await main.reload();
+  expect(asked).toEqual(["beforeunload"]);
+  await expect(editorOf(main)).toContainText("on-disk", { timeout: 15_000 });
+  await expect(editorOf(main)).not.toContainText("typed-here");
+  expect([await isKept(main, "typed-here"), await isKept(main, "on-disk")]).toEqual([false, false]);
+  expect(readFileSync(env, "utf8")).toBe("SHOP_KEY=on-disk\n");
+});
+
 test("the «File» tab keeps the text of every file open in it, not only the one on show", async ({ context }) => {
   const main = await openMain(context);
   await inProject(main, filesTab(SITE)).click();

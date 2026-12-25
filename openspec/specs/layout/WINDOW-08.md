@@ -18,6 +18,19 @@ them, and SHALL choose. While an editor holds text not saved, its pane SHALL NOT
 unmounted to make room. If there is no room to keep the text, the
 person SHALL be told at once.
 
+The text of a file that may hold keys, by its name (`.env*`, `*.pem`, `*.key`, `id_*`,
+`credentials*`, `.netrc`, `.npmrc` and the like, not their public examples), by its
+folder or by what the server found in it, SHALL NOT be written on the device, neither
+the text not saved nor the copy that makes an opening faster. It SHALL stay in the memory
+of its window, so closing and opening its tab loses nothing. The editor SHALL say, while
+there is text not saved, that only a save keeps it, and the browser SHALL ask before a reload.
+
+#### Scenario: a file of keys
+- **GIVEN** text not saved in the `.env` of a project
+- **WHEN** the person looks at the editor, then reloads
+- **THEN** the editor SHALL say that the text is not kept, the reload SHALL ask first
+- **AND** nothing of the file SHALL be in the storage of the device
+
 #### Scenario: a project dragged out
 - **GIVEN** a project with text not saved in one of its files
 - **WHEN** the project is dragged into a window, and that window is closed

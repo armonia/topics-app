@@ -15,7 +15,10 @@
  * replaces the text as soon as it answers, so a file changed on disk (or by an
  * agent) shows its real content a moment later - in the same box, without
  * moving anything.
+ *
+ * A file that may hold keys is not kept: it opens with the spinner.
  */
+import { mayHoldKeys } from '../../../shared/secret-names';
 
 const KEY = 'file-content-cache';
 /** How many files stay in the drawer. A tab strip rarely holds more. */
@@ -50,6 +53,7 @@ export function writeFileContentCache(path: string, text: string): void {
     const drawer = readDrawer();
     drawer[path] = { text, at: Date.now() };
     const kept = Object.entries(drawer)
+      .filter(([at]) => !mayHoldKeys(at))
       .sort((a, b) => (b[1]?.at ?? 0) - (a[1]?.at ?? 0))
       .slice(0, MAX_ENTRIES);
     localStorage.setItem(KEY, JSON.stringify(Object.fromEntries(kept)));

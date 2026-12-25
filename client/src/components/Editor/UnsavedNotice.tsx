@@ -1,6 +1,6 @@
 /**
  * Over a file whose text is not saved and needs a word (WINDOW-08): it was taken
- * up again, there is no room to keep it, or the file changed on disk meanwhile.
+ * up again, there is no room to keep it, the file may hold keys, or the file changed on disk meanwhile.
  *
  * The editor is its next sibling and hides while the two versions are compared
  * (`peer/unsaved`): it would repeat the right side.
@@ -37,7 +37,7 @@ export function UnsavedNotice({ notice, text, filename, darkMode, onSave, onThro
   const conflict = notice.kind === 'conflict';
   const words = conflict
     ? t(disk === null ? 'editor.unsaved.gone' : 'editor.unsaved.conflict')
-    : t(notice.kind === 'restored' ? 'editor.unsaved.restored' : 'editor.unsaved.unprotected');
+    : t(`editor.unsaved.${notice.kind}`);
   return (
     <>
       <div data-testid="unsaved-notice" data-kind={notice.kind} data-comparing={comparing && disk !== null} role="status" className="peer/unsaved flex flex-shrink-0 flex-wrap items-center gap-2 border-b border-app-border bg-elevated px-3 py-1.5 text-compact text-app-text-secondary">
