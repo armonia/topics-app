@@ -98,8 +98,22 @@ export interface CloudAccountRotation {
   rows(liveOf: (account: string) => number): CloudAccountRow[];
 }
 
+/** The plan each account is on according to the account engine; null = it says nothing about it. */
+export interface PlanReader {
+  (account: string): string | null;
+  refresh(): Promise<void>;
+}
+
+/** One read of every account's plan at a time, kept as the quota is. */
+export function cachedPlanReader(read: () => Promise<Map<string, string> | null>, opts: { ttlMs?: number; now?: () => number } = {}): PlanReader {
+  const all = cachedReader(read, opts);
+  return Object.assign((account: string) => all("")?.get(account) ?? null, { refresh: () => all.refresh("") });
+}
+
 export function createCloudAccountRotation(deps: {
   accounts: () => SwitcherAccount[];
+  /** The engine's word on each plan (`/api/profiles`), before the saved login's. */
+  planOf?: PlanReader;
   /** Last known quota of an account (cached reader); null = unknown. */
   quotaOf?: (account: string) => AccountQuota | null;
   /** Fallback while `quotaOf` has no answer yet (the first round): the sampler's last reading. */
@@ -137,7 +151,7 @@ export function createCloudAccountRotation(deps: {
     return { state: "ok", reason: null, until: null };
   };
   return {
-    refresh: async () => { await Promise.all(deps.accounts().map((a) => deps.refreshQuota?.(a.name))); },
+    refresh: async () => { await Promise.all([deps.planOf?.refresh(), ...deps.accounts().map((a) => deps.refreshQuota?.(a.name))]); },
     // An account with a known quota under the threshold goes before one nobody has measured yet.
     order: () => {
       const ok = deps.accounts().filter((a) => stateOf(a).state === "ok");
@@ -150,7 +164,7 @@ export function createCloudAccountRotation(deps: {
     },
     rows: (liveOf) => deps.accounts().map((a) => {
       const q = quotaFor(a);
-      return { account: a.name, label: a.label, priority: a.priority, tier: a.tier ?? null, liveSessions: liveOf(a.name), fiveHour: q?.fiveHour ?? null, sevenDay: q?.sevenDay ?? null, weekResetsAtMs: renewalOf(a), ...stateOf(a) };
+      return { account: a.name, label: a.label, priority: a.priority, tier: deps.planOf?.(a.name) ?? a.tier ?? null, liveSessions: liveOf(a.name), fiveHour: q?.fiveHour ?? null, sevenDay: q?.sevenDay ?? null, weekResetsAtMs: renewalOf(a), ...stateOf(a) };
     }),
   };
 }
@@ -158,17 +172,17 @@ export function createCloudAccountRotation(deps: {
 /** How long a launch waits for a quota read before going on with the last one. */
 const REFRESH_WAIT_MS = 5_000;
 
-export interface QuotaReader {
-  (account: string): AccountQuota | null;
+export interface CachedReader<T> {
+  (account: string): T | null;
   /** Resolves once the kept value is at most `ttlMs` old (or after a few seconds of silence). */
   refresh(account: string): Promise<void>;
 }
 
-/** A synchronous quota reader over an async source: answers the last value, refreshes in the background every `ttlMs`. */
-export function cachedQuotaReader(read: (account: string) => Promise<AccountQuota | null>, opts: { ttlMs?: number; now?: () => number } = {}): QuotaReader {
+/** A synchronous reader over an async source: answers the last value, refreshes in the background every `ttlMs`. */
+function cachedReader<T>(read: (account: string) => Promise<T | null>, opts: { ttlMs?: number; now?: () => number } = {}): CachedReader<T> {
   const ttl = opts.ttlMs ?? 60_000;
   const now = opts.now ?? Date.now;
-  const cache = new Map<string, { at: number; q: AccountQuota | null; asking: Promise<void> | null }>();
+  const cache = new Map<string, { at: number; q: T | null; asking: Promise<void> | null }>();
   const look = (account: string) => {
     const hit = cache.get(account) ?? { at: -Infinity, q: null, asking: null };
     if (!hit.asking && now() - hit.at >= ttl) {
@@ -186,4 +200,10 @@ export function cachedQuotaReader(read: (account: string) => Promise<AccountQuot
       clearTimeout(timer);
     },
   });
+}
+
+export type QuotaReader = CachedReader<AccountQuota>;
+
+export function cachedQuotaReader(read: (account: string) => Promise<AccountQuota | null>, opts: { ttlMs?: number; now?: () => number } = {}): QuotaReader {
+  return cachedReader(read, opts);
 }

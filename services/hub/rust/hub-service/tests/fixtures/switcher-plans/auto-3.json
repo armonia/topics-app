@@ -1,0 +1,14 @@
+{
+  "claudeAiOauth": {
+    "accessToken": "tok-3",
+    "refreshToken": "rt-3",
+    "expiresAt": 4000000000000,
+    "scopes": [
+      "user:inference",
+      "user:profile",
+      "user:sessions:claude_code"
+    ],
+    "subscriptionType": "max",
+    "rateLimitTier": "default_claude_max_20x"
+  }
+}

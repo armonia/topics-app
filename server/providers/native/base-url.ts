@@ -125,6 +125,23 @@ export async function engineHasFreeAccount(): Promise<boolean | null> {
 }
 
 /**
+ * The plan tier (`rateLimitTier`) of each account as `GET /api/profiles` lists it, keyed by the
+ * account's name there (its file name in the switcher). For the account signed in right now the
+ * engine answers from the live login, which can be newer than the saved file. An account whose tier
+ * the engine calls `unknown` is left out; null when the engine cannot be read.
+ */
+export async function engineProfileTiers(): Promise<Map<string, string> | null> {
+  const profiles = (await engineGet("/api/profiles"))?.profiles;
+  if (!Array.isArray(profiles)) return null;
+  const tiers = new Map<string, string>();
+  for (const p of profiles as { name?: unknown; rateLimitTier?: unknown }[]) {
+    if (typeof p?.name !== "string" || typeof p.rateLimitTier !== "string" || p.rateLimitTier === "unknown") continue;
+    tiers.set(p.name, p.rateLimitTier);
+  }
+  return tiers;
+}
+
+/**
  * Until when the account engine behind the base URL is holding requests on
  * purpose, as it says itself: with every account capped or rate-limited it
  * parks a request, before any header, until an account frees up or its hold

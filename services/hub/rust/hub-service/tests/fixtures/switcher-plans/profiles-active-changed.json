@@ -1,0 +1,24 @@
+{
+  "profiles": [
+    {
+      "name": "auto-1",
+      "label": "account1@example.test",
+      "rateLimitTier": "default_claude_max_20x"
+    },
+    {
+      "name": "auto-2",
+      "label": "account2@example.test",
+      "rateLimitTier": "default_claude_max_5x"
+    },
+    {
+      "name": "auto-3",
+      "label": "account3@example.test",
+      "rateLimitTier": "default_claude_max_20x"
+    },
+    {
+      "name": "auto-4",
+      "label": "account4@example.test",
+      "rateLimitTier": "default_claude_max_5x"
+    }
+  ]
+}
