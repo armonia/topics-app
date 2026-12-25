@@ -17,7 +17,7 @@ interface Keys {
   clearSearch(): void;
 }
 
-const ROW = '[data-testid="automation-row"], [data-testid="automations-decide-row"] > button';
+const ROW = '[data-automation-head]';
 
 function isTextField(t: HTMLElement | null): boolean {
   return !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);

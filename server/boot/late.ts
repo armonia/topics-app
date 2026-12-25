@@ -13,6 +13,7 @@
  *  - `taskDispatcher` and `resumeCtx`, built in their own stage and assigned right after.
  */
 import type { PrWaits } from "../pr-waits/service";
+import type { CloseStates } from "../close-state/service";
 import type { ChatGoalLoop } from "../services/goal-continuation";
 import type { AnswerRelay } from "../lib/answer-relay";
 import type { PreviewManager } from "../services/preview-manager";
@@ -29,6 +30,9 @@ export const late = {
   /** Queue the land of a card again (assigned where the tasks router exists). */
   relaunchLand: null as ((projectId: string, taskId: string) => Promise<void>) | null,
   autoLandIsWaiting: null as ((taskId: string) => boolean) | null,
+  reviewBounce: null as ((projectId: string, taskId: string, why: string) => boolean) | null,
+  tryAutoLand: null as ((projectId: string, taskId: string) => Promise<unknown>) | null,
+  returnConflict: null as ((projectId: string, taskId: string) => Promise<boolean>) | null,
   scheduledCardTestNow: null as Date | null,
   // Assigned just below (after worktreeOfTask is defined); the dispatcher only
   // calls it lazily at review-time, so the late binding is safe.
@@ -116,5 +120,7 @@ export const late = {
   mailRules: null as MailRules | null,
   /** The waits for a pull request event (card 162b9a37). */
   prWaits: null as PrWaits | null,
+  /** The close verdict of every open chat (`close-state/service.ts`). */
+  closeStates: null as CloseStates | null,
   resumeCtx: undefined as unknown as CtxRipresa,
 };

@@ -7,6 +7,7 @@
  */
 import { describe, expect, test } from 'bun:test';
 import { HUB_LIVE_TOPICS } from '../../server/lib/hub-live';
+import { CLOSE_WAIT_KINDS, type ClosePhase } from '../../shared/close-state';
 import {
   validateOutbound,
   OUTBOUND_FRAME_CLASSES,
@@ -217,6 +218,7 @@ describe('outbound registry contract', () => {
       'browser:open-near-pane',
       'browser:open-task-tab',
       'clear',
+      'close-state:updated',
       'command-run:updated',
       'connected',
       'cron:updated',
@@ -246,6 +248,7 @@ describe('outbound registry contract', () => {
       'pane:focus-suggest',
       'person-key:changed',
       'person-key:enroll-requested',
+      'plan:forecast',
       'pong',
       'presence:windows',
       'primary:hold',
@@ -480,10 +483,14 @@ describe('outbound registry contract', () => {
   // 118 -> 119: `notice:test`, a test notice a window draws and answers (NOTIF-ROUTE-03).
   // Sender `server/notices/test-notice.ts`, listener `useCompletionNotifier.tsx`.
   // 119 -> 120: `turn:queued`, a chat in line under the machine's turn ceiling (`server/services/turn-ceiling.ts`).
-  // 120 -> 121: `browser:host-background`, a card tab's native page asked of the desktop app.
+  // 120 -> 121: `close-state:updated`, can a chat be archived or what it waits for (CHAT-CLOSE-02).
+  // Sender `server/close-state/service.ts`, listener `client/src/state/closeStates.ts`.
+  // 121 -> 122: `plan:forecast`, a big card's forecast changed (KANBAN-PLAN-FORECAST-01).
+  // Sender `server/boot/plan-forecast.ts`; the listener arrives with the screen (card 913d0259).
+  // 122 -> 123: `browser:host-background`, a card tab's native page asked of the desktop app.
   // Sender `server/browser-background-host.ts`, listener `useBackgroundBrowserHosts.ts`.
-  test('all 121 v3 outbound types are present', () => {
-    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(121);
+  test('all 123 v3 outbound types are present', () => {
+    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(123);
   });
 });
 
@@ -971,6 +978,17 @@ describe('validateOutbound — compattazione e bundle di dev', () => {
       type: 'stream:compaction', sessionKey: 'sk-1', markerId: 'mk-1', afterMessageId: null,
       trigger: 'watchdog', createdAt: '2026-07-28T10:00:00Z',
     }).ok).toBe(false);
+  });
+
+  // A phase the schema does not know is a dropped frame: the row stays on the old verdict until a reload.
+  test('close-state:updated carries every phase and every wait of the contract', () => {
+    const phases: Record<ClosePhase, true> = { closable: true, waiting: true, undeclared: true, working: true };
+    const frame = (state: unknown) => validateOutbound({ type: 'close-state:updated', topicId: 't1', state }).ok;
+    for (const phase of Object.keys(phases)) expect(frame({ phase, waits: [], handoff: null }), phase).toBe(true);
+    for (const kind of CLOSE_WAIT_KINDS) expect(frame({ phase: 'waiting', waits: [{ key: kind, kind, label: '' }], handoff: null }), kind).toBe(true);
+    expect(frame({ phase: 'closable', waits: [], handoff: null, followUp: 'missing' })).toBe(true);
+    expect(frame({ phase: 'closable', waits: [], handoff: null, followUp: 'failed' })).toBe(false);
+    expect(frame(null)).toBe(true);
   });
 
   test('ui:bundle-updated e ui:bundle-rev', () => {

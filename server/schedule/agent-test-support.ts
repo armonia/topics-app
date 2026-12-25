@@ -40,6 +40,7 @@ export function fakeChatDoor() {
       chats.set(sessionKey, new Map());
       return sessionKey;
     },
+    tooLoose: () => false,
     turnOpen(sessionKey) {
       for (const turn of chats.get(sessionKey)?.values() ?? []) if (turn.open) return true;
       return false;

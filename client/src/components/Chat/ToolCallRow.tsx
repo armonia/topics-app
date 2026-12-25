@@ -17,7 +17,10 @@ import { isEmptySubAgent, workKindOf } from './workKind';
 import { ToolPermissionRow } from './ToolPermissionRow';
 import { QuestionAnswerCard, QuestionAnswerRecap } from './QuestionAnswer';
 import type { AskedQuestion } from './questionAnswers';
-import { formatDurationMs, formatCostCents, formatTokensCompact, toolNameLabel } from './toolGrouping';
+import { TurnHeaderContext } from './turnHeaderContext';
+import { useUsageText } from '../../state/quotaRate';
+import { shortTokens } from '../../lib/formatTokens';
+import { formatDurationMs, toolNameLabel } from './toolGrouping';
 import { chatApi } from '../../lib/api';
 import { DeckAskContext } from './deckAskContext';
 import { editedPlanFrom, isActionsPanel, planDecisionFrom } from '../../../../shared/plan-decision';
@@ -192,6 +195,8 @@ function useIsTextCut(ref: RefObject<HTMLElement | null>, text: string | undefin
 export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionKey, messageId, onPlanDecision, highlighted }: Props) {
   useLearnedPhrases(); // a model-written tool phrase arriving re-renders the row with its sentence and icon
   const tr = useT(), locale = useLocale();
+  const usageText = useUsageText();
+  const { metered, onPlan = true } = useContext(TurnHeaderContext) ?? {};
   const rowRef = useRef<HTMLDivElement>(null);
   const settledMetricClass = useSettledMetricClass('tool');
   // The row the failure badge opened the group on opens itself, so the error
@@ -459,17 +464,11 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
       ? 'Nessuna istruzione registrata per questa skill: la chiamata è anteriore alla correzione che le raccoglie. Dalla prossima si apre.'
       : 'Niente da mostrare: questa azione non ha né argomenti né risultato.';
 
-  // Costo/token dell'azione: preferisci il prezzo (modello noto), altrimenti i
-  // token come fallback. Il title esplicita cos'è, così non si confonde con la
-  // durata accanto.
-  const costFromCents = typeof toolCall.costCents === 'number' ? formatCostCents(toolCall.costCents, locale) : '';
-  const costFromTokens = typeof toolCall.tokens === 'number' ? formatTokensCompact(toolCall.tokens) : '';
-  const costLabel = costFromCents || (costFromTokens ? `${costFromTokens} tok` : '');
-  const costTitle = costFromCents
-    ? `Costo di questa azione${costFromTokens ? ` · ${costFromTokens} token` : ''} · la chiamata che l'ha decisa`
-    : costFromTokens
-      ? `${costFromTokens} token attribuiti a questa azione`
-      : undefined;
+  // What this action took, in the unit every surface uses; the title says it is the action's, not the turn's.
+  const costLabel = usageText({ listCents: onPlan ? toolCall.costCents : null, costCents: toolCall.costCents, metered, tokens: toolCall.tokens });
+  const costTitle = costLabel
+    ? tr('chat.tool.usageTitle', { tokens: toolCall.tokens ? tr('usage.tokens', { n: shortTokens(toolCall.tokens, locale) }) : '' }).trim()
+    : undefined;
 
   // The header's content, the same in the button (a row with a body) and in
   // the plain row (nothing to open).

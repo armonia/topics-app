@@ -358,6 +358,7 @@ export const APP_SETTINGS_DDL = `CREATE TABLE IF NOT EXISTS app_settings (
   finished_seen_after_hours INTEGER,
   production_checkout TEXT,
   finished_session_phrases TEXT,
+  relayed_turn_openings TEXT,
   machine_health_json TEXT,
   process_reaper_json TEXT,
   agent_deletable_folders TEXT,
@@ -433,7 +434,8 @@ export function alterMigrationsAfter(dopo: string, tabelle: string[], radice: st
  * The Plan tables (migration 20261107200000), read from the migration file
  * itself so the test bench and production cannot drift.
  */
-export const PLAN_HIERARCHY_DDL = readFileSync(join(import.meta.dir, "migrations", "20261107200000-plan-hierarchy.sql"), "utf8");
+export const PLAN_HIERARCHY_DDL = ["20261107200000-plan-hierarchy.sql", "20261224151301-plan-big-cards.sql"]
+  .map((file) => readFileSync(join(import.meta.dir, "migrations", file), "utf8")).join("\n");
 
 /** The tables of "who does each step" (the migration's CREATE statements: the rest of it rebuilds a column). */
 export const STEP_OWNERS_DDL = readFileSync(join(import.meta.dir, "migrations", "20261224040000-card-step-owners.sql"), "utf8")

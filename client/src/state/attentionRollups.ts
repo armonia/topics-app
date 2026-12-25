@@ -56,6 +56,11 @@ export function projectChildSubjects(
   return out;
 }
 
+/** The live chats of a project, sub-agents included: whose questions its closed row and tab add up. */
+export function projectChatIds(projectPath: string, topics: Record<string, Topic>): string[] {
+  return projectChildSubjects(projectPath, topics, []).map((c) => c.id);
+}
+
 /** The lit children of a project, by name: the tooltip and the tab's accessible name say who. */
 export function projectAttentionChildren(
   rows: AttentionRows,

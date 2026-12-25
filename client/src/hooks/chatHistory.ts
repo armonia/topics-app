@@ -197,6 +197,9 @@ export function useHistoryLoader(ctx: HistoryLoaderCtx) {
       const endsBefore = turnEndsRef.current.get(sessionKey) ?? 0;
       const startsBefore = turnStartsRef.current.get(sessionKey) ?? 0;
       const response = await chatApi.getHistory(sessionKey, { limit: HISTORY_FIRST_PAGE });
+      // A 200 without the rows is a failed read: the catch below serves the local
+      // copy or says it in words, instead of the engine's TypeError.
+      if (!Array.isArray(response?.messages)) throw new Error((response as { error?: string } | null)?.error || 'Failed to load history');
       // A turn ended while this answer was in flight: it describes that turn
       // as still running, and brought the spinner back for good. Its rows are
       // merged under the closed bubble (`mergeFetchedHistory`), and the history

@@ -139,8 +139,6 @@ const IDENTITY_IT: Dict = {
   'profile.stats.activeDays': '{n} giorni attivi',
   'profile.stats.projects': 'Progetti',
   'profile.stats.streak': '{n} giorni di fila',
-  'profile.stats.spend': 'Speso e misurato: ${v}',
-  'profile.stats.uncertain': '{n} righe escluse: costo non attendibile (scritte prima dello scorporo della cache)',
   'profile.banner.label': 'Banner',
   'profile.banner.open': 'Apri (scuro)',
   'profile.banner.light': 'Chiaro',
@@ -149,7 +147,7 @@ const IDENTITY_IT: Dict = {
   'profile.banner.hint': 'SVG con questi numeri, sempre aggiornato: il link va nel README, non il file.',
   // Public profile: the shareable page.
   'profile.public.label': 'Pagina pubblica',
-  'profile.public.hint': 'Un URL senza login. Chi lo raggiunge vede queste statistiche, senza la spesa.',
+  'profile.public.hint': 'Un URL senza login. Chi lo raggiunge vede queste statistiche.',
   'profile.public.open': 'Apri',
   'profile.public.copy': 'Copia link',
   'profile.public.copied': 'Copiato',
@@ -159,8 +157,6 @@ const IDENTITY_IT: Dict = {
   'profile.public.revoking': 'Revoca…',
   'profile.public.failed': 'Il server non ha risposto. Il link è rimasto com’era.',
   'profile.public.notPublished': 'Non pubblicata. Clicca «Pubblica» per generare il link.',
-  'profile.public.showCost': 'Mostra anche la spesa in dollari',
-  'profile.public.showCostHint': "La spesa \u00e8 un dato personale. Di default non compare sulla pagina pubblica.",
   'profile.public.hintLanOnly': 'Raggiungibile solo sulla rete locale. Per un URL pubblico serve il relay.',
   'profile.public.hintThisComputer': 'Questo indirizzo lo raggiunge solo questo computer. Per un link che altri possono aprire serve il relay.',
   // Discord: what this app says about you, and in how much detail.

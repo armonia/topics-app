@@ -149,7 +149,11 @@ test.describe("the inbox: opening marks nothing, the keyboard does the rest", ()
       // E marks the row in focus, and the focus stays in the list. (The
       // terminal that opened holds the keyboard; the chord reaches the app
       // from any element, but the focus is put back on the bell first so the
-      // terminal does not receive the keys typed after it.)
+      // terminal does not receive the keys typed after it.) The terminal takes
+      // the keyboard when its view attaches, which can be after the count has
+      // moved: wait for it, or it takes the focus from the bell and the last
+      // Esc gives it back to the terminal.
+      await expect.poll(() => page.evaluate(() => document.activeElement?.classList.contains("xterm-helper-textarea") ?? false), { message: "the opened terminal did not take the keyboard", timeout: 15_000 }).toBe(true);
       await page.getByTestId("inbox-button").focus();
       await page.keyboard.press("Meta+Shift+I");
       await expect(panel(page)).toBeVisible();

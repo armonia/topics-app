@@ -162,8 +162,13 @@ export interface SessionUsageResponse {
 
 /** The unit a project's limit is written in: a share of one account's week, quota points, or money (cents). */
 export type QuotaLimitUnit = 'pct' | 'points' | 'currency';
-/** The units a person is OFFERED: `points` is the same number as `pct`, so it is only accepted (old rows, old clients), never listed. */
-export const QUOTA_LIMIT_UNITS: readonly QuotaLimitUnit[] = ['pct', 'currency'];
+/** The units a person is OFFERED: `points` is the same number as `pct`, and a `currency` limit is an old one that still holds until its owner writes a share. */
+export const QUOTA_LIMIT_UNITS: readonly QuotaLimitUnit[] = ['pct'];
+
+/** What a unit control lists: the share, and the old money limit only while it is the one in force. */
+export function offeredQuotaUnits(current: QuotaLimitUnit): readonly QuotaLimitUnit[] {
+  return current === 'currency' ? ['currency', ...QUOTA_LIMIT_UNITS] : QUOTA_LIMIT_UNITS;
+}
 
 /** The steps the project menu's limit selector offers per unit (`null` = no limit; currency in cents). One list for the route that validates and the menu that draws. */
 export const QUOTA_LIMIT_CHOICES: Record<QuotaLimitUnit, ReadonlyArray<number | null>> = {
@@ -253,6 +258,8 @@ export interface ProjectQuotaResult {
   quotaHistory: boolean;
   /** Registered projects (also the idle ones, so their limit shows) and the "outside" bucket, heaviest first. */
   projects: ProjectQuotaRow[];
+  /** Points of the last 24 h per chat (topic id); read by the consumption tree, not sent by the quota route. */
+  chatPoints24h?: Record<string, number>;
 }
 
 /** What `GET /api/usage/projects/quota` answers. */
