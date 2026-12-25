@@ -997,7 +997,12 @@ export default defineConfig({
         "**/pane-unsaved-work.spec.ts",
         // The line of the work meter is parts placed by fractions of a pixel, twenty at a time: read on the engine that ships.
         "**/sidebar-work-line.spec.ts",
+        // The folder's drag and drop (TOPIC-FOLDER-02, 02b): WKWebView reads a drop with no `dropEffect` as refused.
+        "**/sidebar-project-folder.spec.ts",
       ],
+      // Only the two drag tests of the folder spec: the rest of it (01*) does not depend on the engine.
+      // A project `grepInvert` replaces the global one, so the PR tier repeats `@nightly`.
+      grepInvert: IS_PR ? [/@nightly/, /TOPIC-FOLDER-01/] : /TOPIC-FOLDER-01/,
       use: {
         browserName: "webkit",
         /* I permessi del `use` globale sono quelli della clipboard, e WebKit non
