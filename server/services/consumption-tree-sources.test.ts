@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { createConsumptionTree, type ConsumptionTreeDeps, type TreeTable } from "./consumption-tree";
 import { createSessionConsumption, type ConsumptionDeps } from "./session-consumption";
 import { runReviewChecks } from "./review-checks";
-import { executeTool } from "../providers/native/tools";
+import { applyTurnEffects } from "../providers/native/turn-effects";
 import { _resetServerJobs, listEndedJobs, trackServerJob, listServerJobs, type EndedJob } from "../lib/server-jobs";
 import { nodeWaiters, projectOfFolder } from "../lib/consumption-sources";
 import { procCwd } from "../lib/fleet-usage";
@@ -60,7 +60,7 @@ const SERVER: Proc = [process.pid, 1, 0, "bun server.ts"];
 
 /** What the server's children counter grows by when it reaps these jobs. */
 const reapedBy = (jobs: readonly EndedJob[]): [Map<number, number>, Map<number, number>] =>
-  [new Map([[process.pid, 0]]), new Map([[process.pid, jobs.reduce((s, j) => s + j.cpuSeconds, 0)]])];
+  [new Map([[process.pid, 0]]), new Map([[process.pid, jobs.reduce((s, j) => s + j.cpuSeconds!, 0)]])];
 
 let dir = "";
 // The register is process-wide: what an earlier test file ran is not ours.
@@ -74,14 +74,17 @@ afterEach(() => {
 
 describe("work the consumption tree has to name", () => {
   test("a chat's command that has already finished is billed to that chat, not to the engine", async () => {
-    const result = await executeTool("bash", { command: BURN }, { workspace: scratch(), sessionKey: CHAT });
-    expect(result.isError).toBeFalsy();
-    const jobs = listEndedJobs();
-    expect(jobs.map((j) => j.owner)).toEqual([{ kind: "chat", sessionKey: CHAT }]);
-    expect(jobs[0]!.cpuSeconds).toBeGreaterThan(0);
-    const root = await read(tables([SERVER], [SERVER], reapedBy(jobs)));
-    expect(find(root, `${CHAT}:finished`)!.cpuPct).toBeGreaterThan(0);
-    // Taken off whoever reaped it: counted once.
+    // The turn host runs a chat's commands and journals them: these are its two lines.
+    const HOST = 400;
+    const effects = applyTurnEffects(CHAT, () => {}, () => HOST);
+    effects.apply({ e: "cmd_start", pid: 401, command: "bun test", at: Date.now() - 3_000 });
+    effects.apply({ e: "cmd_end", pid: 401 });
+    effects.close();
+    expect(listEndedJobs()).toMatchObject([{ pid: 401, reaper: HOST, owner: { kind: "chat", sessionKey: CHAT }, cpuSeconds: null }]);
+    const host: Proc = [HOST, process.pid, 0, "turn-host"];
+    const root = await read(tables([SERVER, host], [SERVER, host], [new Map([[HOST, 0]]), new Map([[HOST, 8]])]));
+    // 8 core-seconds in 10 s on 4 cores.
+    expect(find(root, `${CHAT}:finished`)!.cpuPct).toBe(20);
     expect(find(root, "service")?.cpuPct ?? 0).toBeCloseTo(0, 1);
   });
 

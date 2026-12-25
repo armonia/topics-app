@@ -18,8 +18,9 @@ export interface ServerJob { pid: number; owner: JobOwner }
 export interface EndedJob extends ServerJob {
   /** The process that reaped it: its children counter holds this CPU. */
   reaper: number;
-  /** User plus system time of the whole tree it waited for. */
-  cpuSeconds: number;
+  /** User plus system time of the whole tree it waited for; null when only the reaper's counter has it. */
+  cpuSeconds: number | null;
+  startedAt: number;
   at: number;
 }
 
@@ -51,9 +52,10 @@ export function listServerJobs(): ServerJob[] {
 /** Call when the process starts; call the result once, with its CPU seconds where the spawn API gives them. */
 export function trackServerJob(pid: number, owner: JobOwner): (cpuSeconds?: number | null) => void {
   live.set(pid, owner);
+  const startedAt = Date.now();
   return (cpuSeconds) => {
     live.delete(pid);
-    if (cpuSeconds) recordEndedJob({ pid, owner, reaper: process.pid, cpuSeconds, at: Date.now() });
+    if (cpuSeconds) recordEndedJob({ pid, owner, reaper: process.pid, cpuSeconds, startedAt, at: Date.now() });
   };
 }
 

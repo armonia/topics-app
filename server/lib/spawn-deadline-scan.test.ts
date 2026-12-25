@@ -33,7 +33,7 @@ const LONG_LIVED: Array<{ file: string; snippet: string; why: string }> = [
   { file: "server/providers/claude-code.ts", snippet: "spawn(resolveCliPath()", why: "an agent turn (CLI)" },
   { file: "server/providers/claude/cli-launch.ts", snippet: "spawn(resolveCliPath()", why: "the one-shot completion: killed by its own timer at the caller's `timeoutMs` (30 min at most)" },
   { file: "server/boot/external-limit-resume.ts", snippet: "spawn(resolveCliPath()", why: "a resume turn: killed by its own 60 minute timer" },
-  { file: "server/providers/native/tools.ts", snippet: "Bun.spawn(argv, { cwd, stdin", why: "an agent's command: the caller has its cap and its abort" },
+  { file: "server/providers/native/tools.ts", snippet: "spawn(argv[0]!", why: "an agent's command: the caller has its cap and its abort" },
   { file: "server/providers/native/turn-host-harness.ts", snippet: "const child = Bun.spawn(opts.cmd ?? HOST_CMD", why: "the turn host under test (test helper, never on a request path): it ends when the test closes its stdin, and every wait on it has its own `until` deadline" },
   { file: "server/providers/native/mcp-client.ts", snippet: "spawn(this.command", why: "an MCP server: lives as long as the session" },
   { file: "server/lib/release-deploy.ts", snippet: "spawn(argv[0], argv.slice(1)", why: "release.sh deploy, detached and unref'd: it restarts this very server, so it must outlive it" },
