@@ -122,6 +122,10 @@ Un progetto della barra laterale ha lo stesso raggio chiuso e aperto (8 px): apr
 ne cambia la forma. Lo controllano `tests/unit/project-island-radius.test.ts` e
 `tests/e2e/sidebar-project-island.spec.ts`.
 
+Le barre che stanno sopra una lista hanno la forma di una tab e compaiono solo quando qualcosa
+ci passa sotto. Così si capisce che le righe scorrono dietro un oggetto, e a riposo non c'è
+niente in più da guardare (`tests/e2e/sidebar-one-motion.spec.ts`).
+
 ## Components
 
 Righe dense di lista, card della board, chip di stato, tab, tendine, modali, la tray della
@@ -348,6 +352,11 @@ barra dei menu.
   se non è scrollato non si deve neanche notare», «stesso discorso per la bottom bar» → testata e piede
   della colonna galleggiano sul contenuto che ci passa sotto; il fondo sfocato, ad angoli vivi, c'è solo
   quando sotto c'è davvero qualcosa.
+- 24/12 «volevo che sopra e sotto le barre in sidebar siano arrotondate come le tab normali e non "a
+  wrap", in modo che l'effetto che vanno sotto abbia ancora più senso, conservando il fatto che non si
+  nota se non ci sono cose sotto» → il fondo di testata e piede ha il raggio, i margini laterali e la
+  distanza delle tab, presi dagli stessi valori; a riposo non si vede; le righe passano dietro quella
+  forma. Supera gli «angoli vivi» del 23/12.
 - 23/12 «il menu utente è confusionario: ci sono le notifiche sulla faccia che non si capisce perché sono
   lì [...] vedo codex 100% ma non è importante, c'è già la tray [...] sessioni a lavoro non segue il design
   system. e l'icona del computer non penso sia neanche utile» → un fatto si mostra in un posto solo: le

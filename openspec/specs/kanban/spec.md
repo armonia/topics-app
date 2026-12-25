@@ -852,6 +852,16 @@ difetto: una verifica che conferma ciò che non ha esaminato.
 - **AND** un lookup incompleto o il superamento del limite non produce un falso
   rilievo
 
+#### Scenario: un commit unito in squash non è «fuori da main»
+
+- **GIVEN** un rapporto che cita un commit di un altro repo, unito in squash,
+  quindi non antenato del suo ramo principale
+- **WHEN** il rapporto viene verificato
+- **THEN** il rilievo `sha-off-main` non viene prodotto se il ramo principale ne
+  contiene già le modifiche, o se una PR unita del suo ramo contiene il commit
+- **AND** un commit che nessuna delle due prove trova resta segnalato
+- **AND** se git o GitHub non sanno rispondere non parte nessun rilievo
+
 #### Scenario: una consegna che nega il land per un commit assente da origin/main viene notata all'ingresso in review
 
 - **GIVEN** un rapporto di consegna che scrive "già su main" o "nessun commit

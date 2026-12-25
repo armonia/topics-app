@@ -100,9 +100,12 @@ export interface Attribution {
   billedKB: number;
   /** KB of every scanned process: `billedKB + unattributed.kb`. */
   scannedKB: number;
+  /** Who each scanned pid was given to; a pid absent from the map is not Topics'. */
+  owners: Map<number, Owner>;
 }
 
-type Owner = { kind: 'unit'; unit: string } | { kind: 'root'; id: string } | { kind: 'unowned' };
+/** `head` is the registered pid the process hangs from: which command or sub-agent inside the unit. */
+export type Owner = { kind: 'unit'; unit: string; head: number } | { kind: 'root'; id: string } | { kind: 'unowned' };
 
 const MAX_CHAIN = 64;
 
@@ -148,7 +151,7 @@ export function attributeProcesses(input: AttributionInput): Attribution {
     for (let i = 0; i < MAX_CHAIN && cur !== null && !seen.has(cur); i++) {
       seen.add(cur);
       const unit = headByPid.get(cur);
-      if (unit !== undefined) { found = { kind: 'unit', unit }; break; }
+      if (unit !== undefined) { found = { kind: 'unit', unit, head: cur }; break; }
       if (unowned.has(cur)) { found = { kind: 'unowned' }; break; }
       const root = rootByPid.get(cur);
       if (root !== undefined) { found = { kind: 'root', id: root }; break; }
@@ -191,10 +194,12 @@ export function attributeProcesses(input: AttributionInput): Attribution {
   const rootBuckets = new Map<string, Bucket>();
   const loose = newBucket();
   let scannedKB = 0;
+  const owners = new Map<number, Owner>();
 
   for (const r of input.rows) {
     const owner = ownerOf(r.pid);
     if (owner === null) continue;
+    owners.set(r.pid, owner);
     scannedKB += r.memKB;
     if (owner.kind === 'unit') {
       const b = own.get(owner.unit) ?? newBucket();
@@ -258,7 +263,7 @@ export function attributeProcesses(input: AttributionInput): Attribution {
 
   let billedKB = 0;
   for (const u of units.values()) billedKB += u.ownKB + u.shares.reduce((s, x) => s + x.kb, 0);
-  return { units, unattributed, billedKB, scannedKB };
+  return { units, unattributed, billedKB, scannedKB, owners };
 }
 
 /**

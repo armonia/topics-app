@@ -89,19 +89,6 @@ export async function readProbeArming(flagKey: string): Promise<Record<string, u
 }
 
 /**
- * Any ui-state key as the opening snapshot carried it, or undefined. A long
- * probe run reads its own previous result here to resume after a reload.
- */
-export async function readProbeSnapshot(key: string): Promise<unknown> {
-  try {
-    armingSnapshot ??= loadArmingSnapshot();
-    return (await armingSnapshot)[key];
-  } catch {
-    return undefined;
-  }
-}
-
-/**
  * A ui-state key as the server holds it NOW, or undefined. The opening snapshot
  * is frozen at boot; a probe that looks again later (a long run waiting to adopt
  * a silent owner) must read the live row, or it would judge the owner on data

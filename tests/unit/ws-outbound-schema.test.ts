@@ -247,6 +247,7 @@ describe('outbound registry contract', () => {
       'pane:focus-suggest',
       'person-key:changed',
       'person-key:enroll-requested',
+      'plan:forecast',
       'pong',
       'presence:windows',
       'primary:hold',
@@ -483,8 +484,10 @@ describe('outbound registry contract', () => {
   // 119 -> 120: `turn:queued`, a chat in line under the machine's turn ceiling (`server/services/turn-ceiling.ts`).
   // 120 -> 121: `close-state:updated`, can a chat be archived or what it waits for (CHAT-CLOSE-02).
   // Sender `server/close-state/service.ts`, listener `client/src/state/closeStates.ts`.
-  test('all 121 v3 outbound types are present', () => {
-    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(121);
+  // 121 -> 122: `plan:forecast`, a big card's forecast changed (KANBAN-PLAN-FORECAST-01).
+  // Sender `server/boot/plan-forecast.ts`; the listener arrives with the screen (card 913d0259).
+  test('all 122 v3 outbound types are present', () => {
+    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(122);
   });
 });
 
