@@ -1,7 +1,7 @@
 import { useT } from '../../hooks/useT';
 import { STATUS_CHIP } from '@/lib/statusVisual';
 import { Spinner } from '../Shared/Spinner';
-import { getMediaUrl } from '../../lib/api';
+import { getMediaDownloadUrl, getMediaUrl } from '../../lib/api';
 import { type BoardTask, hasDeliveryToMerge, showsLandingDebt, showsDeployProposal, hasCodeQuestion, systemDeliveryNote } from '../../lib/board';
 import { type TaskBrowserGroupLayout } from './useTaskBrowserGroupLayout';
 import { X, Globe, Paperclip, Camera, PackageCheck, GitMerge, Rocket, TriangleAlert, Download, WifiOff } from 'lucide-react';
@@ -252,7 +252,7 @@ deliveryOpen && task ? (
                       className="min-w-0 flex-1 truncate text-left hover:text-white"
                     >{name}</button>
                     <a
-                      href={getMediaUrl(p)}
+                      href={getMediaDownloadUrl(p)}
                       download={name}
                       title={tr('board.task.downloadFileTitle')}
                       className="shrink-0 rounded p-1 text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/10 hover:text-white"

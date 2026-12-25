@@ -601,3 +601,41 @@ afterAll(() => {
   if (DATA_DIR_PRIMA === undefined) delete process.env.DATA_DIR;
   else process.env.DATA_DIR = DATA_DIR_PRIMA;
 });
+
+/** @covers MEDIA-05 */
+describe("/api/media · a clip opened as a page starts stopped and muted", () => {
+  async function get(name: string, headers: Record<string, string>, extra = ""): Promise<Response> {
+    const path = join(mediaDir, name);
+    writeFileSync(path, "not really a clip");
+    const url = new URL(`http://localhost/api/media?path=${encodeURIComponent(path)}${extra}`);
+    const res = await router()(new Request(url, { headers }), url, url.pathname, "GET");
+    if (!res) throw new Error("the route did not answer");
+    return res;
+  }
+  const navigation = { accept: "text/html,application/xhtml+xml", "sec-fetch-dest": "document" };
+
+  test("a navigation gets a muted player without autoplay", async () => {
+    for (const [name, tag, headers] of [
+      ["a.webm", "video", navigation],
+      ["b.webm", "video", { accept: navigation.accept }],
+      ["c.m4a", "audio", { ...navigation, "sec-fetch-dest": "iframe" }],
+    ] as const) {
+      const res = await get(name, headers);
+      expect(res.headers.get("content-type")).toContain("text/html");
+      const html = await res.text();
+      expect(html).toMatch(new RegExp(`<${tag} src="\\?path=[^"]+&amp;raw=1" controls muted`));
+      expect(html).not.toContain("autoplay");
+    }
+  });
+
+  test("the player's source, a subresource and a non-media file keep the bytes", async () => {
+    const source = await get("a.webm", navigation, "&raw=1");
+    expect(source.headers.get("content-type")).toBe("video/webm");
+    const sub = await get("a.webm", { accept: "*/*", "sec-fetch-dest": "video" });
+    expect(sub.headers.get("content-type")).toBe("video/webm");
+    // The same address also answers a page: the cache must tell them apart.
+    expect(sub.headers.get("vary")).toContain("Sec-Fetch-Dest");
+    const pdf = await get("a.pdf", navigation);
+    expect(pdf.headers.get("content-type")).toBe("application/pdf");
+  });
+});

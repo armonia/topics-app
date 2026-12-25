@@ -1,7 +1,8 @@
 import { existsSync, mkdirSync, statSync, writeFileSync } from "fs";
-import { isAbsolute, join, relative, resolve, sep } from "path";
+import { basename, isAbsolute, join, relative, resolve, sep } from "path";
 import type { AppContext, RouteHandler } from "../types";
 import { wantsHtml, mediaErrorHtml } from "../media-error-page";
+import { isPlayableMedia, mediaPlayerResponse, wantsPlayerPage } from "../media-player-page";
 import {
   normalizeRule, previewCleanup, readCleanupRule, removedAt, runMediaCleanup, writeCleanupRule,
   cleanupLogFile, type MediaCleanupPaths,
@@ -324,7 +325,11 @@ export function createMediaRouter(ctx: AppContext): RouteHandler {
       // il `Content-Type` dedotto dall'estensione, sulla nostra origine. Il
       // perché delle due intestazioni sta su `activeContentGuardHeaders`, che
       // è la stessa che compone quelle di `/preview/`.
-      const guardie = activeContentGuardHeaders(contentType);
+      const guardie: Record<string, string> = activeContentGuardHeaders(contentType);
+      if (wantsPlayerPage(req, url, contentType)) return mediaPlayerResponse(url, contentType, basename(resolved));
+      // Same address, two answers (page or bytes): without `Vary` the cached
+      // bytes of a `<video src>` would be replayed to a later navigation.
+      if (isPlayableMedia(contentType)) guardie["Vary"] = "Accept, Sec-Fetch-Dest";
       // Range support — required for <video> seeking (review clips). Bun does
       // NOT auto-slice a manually-built Response (verified: a Range request got
       // a full 200), so serve 206 ourselves when a Range header is present; a
