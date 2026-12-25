@@ -25,7 +25,7 @@ export function GoalToolbar({ hasGoals, others, showProject, gathering, onGather
   const toggle = tr(gathering ? 'board.goal.showCards' : 'board.goal.hideCards');
   return <>
     <Button
-      buttonRef={anchor} testId="board-new-goal" variant="ghost" className={BUTTON} label={label} title={label}
+      buttonRef={anchor} testId="board-new-goal" variant="ghost" size="sm" className={BUTTON} label={label} title={label}
       hasPopup={others.length ? 'menu' : undefined} expanded={others.length ? open : undefined}
       onClick={() => (others.length ? setOpen((v) => !v) : onNew())}
     >
