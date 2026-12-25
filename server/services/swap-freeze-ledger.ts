@@ -53,6 +53,8 @@ export interface LedgerFile {
   v: 1;
   active: LedgerTree[];
   counts: LedgerCount[];
+  /** Processes moved to the efficiency cores for heat (`machine-heat.ts`), to be moved back. */
+  slowed?: LedgerPidRef[];
 }
 
 const EMPTY: LedgerFile = { v: 1, active: [], counts: [] };
@@ -79,6 +81,9 @@ export interface SwapFreezeLedger {
   pruneCounts(alive: (ref: LedgerPidRef) => boolean): void;
   /** Empties `active` without signalling: the boot thaw has already acted. */
   clearActive(): void;
+  /** Written BEFORE the process is slowed, like a freeze. */
+  slow(ref: LedgerPidRef): void;
+  unslow(pid: number): void;
 }
 
 const sameRef = (a: LedgerPidRef, b: LedgerPidRef): boolean => a.pid === b.pid && a.lstart === b.lstart;
@@ -125,6 +130,15 @@ export function createSwapFreezeLedger(io: LedgerIo): SwapFreezeLedger {
       state.active = [];
       flush();
     },
+    slow(ref) {
+      state.slowed = [...(state.slowed ?? []).filter((p) => p.pid !== ref.pid), ref];
+      flush();
+    },
+    unslow(pid) {
+      if (!state.slowed?.some((p) => p.pid === pid)) return;
+      state.slowed = state.slowed.filter((p) => p.pid !== pid);
+      flush();
+    },
   };
 }
 
@@ -150,6 +164,8 @@ export interface BootThawDeps {
   /** `ps -o pid=,lstart=` for the recorded pids; `null` when `ps` did not answer. */
   lstartOf: (pids: number[]) => Promise<Map<number, string> | null>;
   signal: (pid: number, sig: "SIGCONT") => void;
+  /** Takes a process off the efficiency cores. */
+  unslow: (pid: number) => void;
   log: (line: string) => void;
 }
 
@@ -167,7 +183,17 @@ export interface BootThawDeps {
  * outcome this file exists to prevent.
  */
 export async function thawLedgerAtBoot(deps: BootThawDeps): Promise<{ continued: number; skipped: number }> {
-  const { active } = deps.ledger.snapshot();
+  const { active, slowed = [] } = deps.ledger.snapshot();
+  if (slowed.length > 0) {
+    // Only where the identity is proven: unlike a SIGCONT, this changes a process that is merely running.
+    const now = await deps.lstartOf(slowed.map((p) => p.pid)).catch(() => null);
+    if (now !== null) {
+      for (const p of slowed) {
+        if (now.get(p.pid) === p.lstart) deps.unslow(p.pid);
+        deps.ledger.unslow(p.pid);
+      }
+    }
+  }
   if (active.length === 0) return { continued: 0, skipped: 0 };
   const recorded = new Map<number, string>();
   for (const tree of active) {

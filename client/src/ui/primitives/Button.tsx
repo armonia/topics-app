@@ -48,7 +48,7 @@ export function Button({ variant = 'secondary', size = 'md', icon: Icon, trailin
   /** `false` draws the button disabled: the action is not available here. */
   onClick?: Action;
   title?: string;
-  /** Accessible name of a button that shows only a glyph. */
+  /** Accessible name of a button that shows only a glyph, or whose words do not tell which thing it acts on. */
   label?: string;
   /** For a button that opens and closes a part of the page below it: whether that part is open. */
   expanded?: boolean;
