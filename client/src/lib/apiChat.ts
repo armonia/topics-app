@@ -448,6 +448,12 @@ export function getMediaUrl(path: string): string {
   return `${serverHttpBase()}${API_BASE}/media?path=${encodeURIComponent(path)}`;
 }
 
+/** The `href` of a download link: always the file itself, never the player page a navigation gets. */
+export function getMediaDownloadUrl(path: string): string {
+  const url = getMediaUrl(path);
+  return url.includes('?') ? `${url}&raw=1` : url;
+}
+
 /**
  * URL of the `/preview/<absolute path>` route, which serves a file from a
  * project directory with its real MIME type (server.ts).
