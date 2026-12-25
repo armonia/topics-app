@@ -4253,6 +4253,7 @@ dependencies = [
  "serde",
  "serde_json",
  "topics-server-core",
+ "topics-server-shared",
  "unicode-normalization",
 ]
 
