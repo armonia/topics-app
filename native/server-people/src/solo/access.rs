@@ -551,6 +551,17 @@ fn add_member(db: &Connection, here: &Here, ask: &Ask, org: &str, acting: Option
     }
     let body = &ask.body;
     let asked = text(body, "personId").filter(|s| !s.is_empty());
+    // Unblocking a removed owner hands the owner role back, so it takes an owner.
+    if let Some(id) = asked.filter(|_| db::org_role(db, org, acting) != Some("owner")) {
+        match db::exists(db, "SELECT 1 FROM org_members WHERE org_id = ? AND person_id = ? AND role = 'owner' AND local_blocked_at IS NOT NULL", [org, id]) {
+            Ok(false) => {}
+            Ok(true) => return Done::refuse(403, "not_org_owner"),
+            Err(error) => {
+                eprintln!("[people] database: {error}");
+                return internal();
+            }
+        }
+    }
     if !asked.is_some_and(|p| db::org_role(db, org, Some(p)).is_some()) {
         if let Some(refusal) = seat_refusal(&(here.seat)(db::live_member_count(db, org))) {
             return refusal;
@@ -558,12 +569,6 @@ fn add_member(db: &Connection, here: &Here, ask: &Ask, org: &str, acting: Option
     }
     let now = here.now_ms;
     guarded(|| {
-        // Unblocking a removed owner hands the owner role back, so it takes an owner.
-        if let Some(id) = asked.filter(|_| db::org_role(db, org, acting) != Some("owner")) {
-            if db::exists(db, "SELECT 1 FROM org_members WHERE org_id = ? AND person_id = ? AND role = 'owner' AND local_blocked_at IS NOT NULL", [org, id])? {
-                return Ok(Done::refuse(403, "not_org_owner"));
-            }
-        }
         let person = match asked {
             Some(id) => {
                 let Some(p) = db::first(db, "SELECT revoked_at FROM people WHERE id = ?", [id])? else { return Ok(Done::refuse(404, "unknown_person")) };
