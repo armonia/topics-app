@@ -79,7 +79,9 @@ async function tabCarica(page: Page, { unread = true, stream = true }: { unread?
   // A finished chat is not working (notifications-redesign: one state per
   // subject), so the number and the ring together are a turn still open that
   // waits for you: `needs-you`, which keeps its number while the turn runs.
-  if (unread) await stageAttention(ws, attentionUpdated(`topic:${a.id}`, stream ? { state: "needs-you", reason: "question", unread: 3 } : { state: "finished", unread: 3 }));
+  // A permission and not a question: a question adds its own chip to the slot
+  // (OPENQ-11, measured by questions-badge.spec.ts).
+  if (unread) await stageAttention(ws, attentionUpdated(`topic:${a.id}`, stream ? { state: "needs-you", reason: "permission", unread: 3 } : { state: "finished", unread: 3 }));
   if (stream) ws.send({ type: "stream:start", sessionKey: sessionKeyA, topicId: a.id, messageId: "geo_probe" });
   if (unread) await expect(tab.locator("span").filter({ hasText: /^3$/ })).toBeVisible({ timeout: 8000 });
   if (stream) await expect(tab.locator("[data-loader-state]")).toBeVisible({ timeout: 8000 });

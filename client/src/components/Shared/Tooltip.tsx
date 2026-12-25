@@ -1,4 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Z_NOTICE } from '../../lib/popoverStyles';
 import { createPortal } from 'react-dom';
 import { useExitGhost } from '../../lib/exitGhost';
 import { toFixed } from '../../lib/fixedFrame';
@@ -156,8 +157,9 @@ export function Tooltip({ content, children, side = 'bottom', disabled = false }
           // `text-app-text` on top it gave nearly black text on a nearly black
           // background. Same fix, same reason as `TooltipDelegate`: the two must
           // look identical or they read as two different components.
-          className="pointer-events-none fixed z-[100] max-w-xs rounded-lg border border-app-border bg-elevated px-2.5 py-1.5 text-mini leading-snug text-app-text shadow-lg popover-enter"
+          className="pointer-events-none fixed max-w-xs rounded-lg border border-app-border bg-elevated px-2.5 py-1.5 text-mini leading-snug text-app-text shadow-lg popover-enter"
           style={{
+            zIndex: Z_NOTICE,
             top: pos?.top ?? -9999,
             left: pos?.left ?? -9999,
             // Invisibile finché non ha una posizione: un fotogramma nell'angolo

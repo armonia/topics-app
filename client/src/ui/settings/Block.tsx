@@ -8,6 +8,7 @@ import { Chip } from '../primitives/Chip';
 /**
  * The block every settings page is made of: a surface with a title, a line
  * that says what it is for, optional actions on the right, and the content.
+ * @knipignore used by the ui kit and its gallery, outside the production graph
  */
 export function Block({ title, description, actions, children, className, bodyClassName }: {
   title?: ReactNode;
@@ -51,7 +52,10 @@ export function SettingRow({ label, description, control, className }: {
   );
 }
 
-/** A line of a list with a glyph tile, two lines of words and an action: a device, a passkey, an address. */
+/**
+ * A line of a list with a glyph tile, two lines of words and an action: a device, a passkey, an address.
+ * @knipignore used by the ui kit and its gallery, outside the production graph
+ */
 export function ListRow({ icon: Icon, title, detail, trailing, tone = 'neutral' }: {
   icon: LucideIcon;
   title: ReactNode;
@@ -73,7 +77,10 @@ export function ListRow({ icon: Icon, title, detail, trailing, tone = 'neutral' 
   );
 }
 
-/** A passage the page wants noticed: a state it is in, a limit, a warning. */
+/**
+ * A passage the page wants noticed: a state it is in, a limit, a warning.
+ * @knipignore used by the ui kit and its gallery, outside the production graph
+ */
 export function Callout({ icon: Icon, tone = 'neutral', children }: { icon?: LucideIcon; tone?: Tone; children: ReactNode }) {
   return (
     <div className={clsx('flex items-start gap-2.5 rounded-lg px-3 py-2.5 text-prose leading-5', TONE_CHIP[tone])}>
@@ -83,12 +90,18 @@ export function Callout({ icon: Icon, tone = 'neutral', children }: { icon?: Luc
   );
 }
 
-/** The kind of a number the product prints: a goal, an estimate or an example. */
+/**
+ * The kind of a number the product prints: a goal, an estimate or an example.
+ * @knipignore used by the ui kit and its gallery, outside the production graph
+ */
 export function KindChip({ kind, label }: { kind: 'goal' | 'estimate' | 'example'; label: string }) {
   return <Chip tone={kind === 'goal' ? 'green' : kind === 'estimate' ? 'amber' : 'neutral'}>{label}</Chip>;
 }
 
-/** A row of short notes under a page: how it works, what is not promised. */
+/**
+ * A row of short notes under a page: how it works, what is not promised.
+ * @knipignore used by the ui kit and its gallery, outside the production graph
+ */
 export function Notes({ items }: { items: Array<{ title: string; text: ReactNode }> }) {
   return (
     <div className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -102,7 +115,10 @@ export function Notes({ items }: { items: Array<{ title: string; text: ReactNode
   );
 }
 
-/** A number that matters, with its words in full: the tile of a strip of measures. */
+/**
+ * A number that matters, with its words in full: the tile of a strip of measures.
+ * @knipignore used by the ui kit and its gallery, outside the production graph
+ */
 export function KpiTile({ label, value, detail, good }: { label: string; value: string; detail?: string; good?: boolean }) {
   return (
     <div className="min-w-0 rounded-lg border border-app-border bg-surface px-4 py-3.5">

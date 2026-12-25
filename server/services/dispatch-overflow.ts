@@ -43,6 +43,7 @@ import { citedCardAttachments } from "./mac-bridge";
 import { CLAUDE_CODING_PROVIDERS, taskModelSelection } from "../../shared/task-coding-models";
 import { missingCapabilities, osOfPlatform, type MachineCapabilities } from "./machine-capabilities";
 import { DEFAULT_WORKTREE_DISK_FLOOR_GB } from "../../shared/worktree-settings";
+import { cloudSeatCount } from "../providers/claude-cloud/capacity";
 
 /**
  * How many overflowed or hand-sent cards a machine runs at once before the
@@ -660,11 +661,9 @@ function withDiskUnderFloor(freeDiskGb: number | null | undefined): { diskUnderF
   return d ? { diskUnderFloor: d } : {};
 }
 
-/** The cloud row's seats: the measured number, unless the row declares a drain. */
-function cloudSeats(declared: number | null | undefined, measured: number | null | undefined): { slots?: number } {
-  if (declared === 0) return { slots: 0 };
-  if (measured != null) return { slots: measured };
-  return declared != null ? { slots: declared } : {};
+function cloudSeats(chosen: number | null | undefined, measured: number | null | undefined): { slots?: number } {
+  const seats = cloudSeatCount(measured, chosen);
+  return seats === null ? {} : { slots: seats };
 }
 
 /**
@@ -683,8 +682,7 @@ export function overflowMachinesFrom(input: {
   wakeable: boolean;
   /**
    * Seats the cloud account was measured to take (0 while a quota refusal holds them down); null = not
-   * measured. It beats the row's own number, which is capped at 8 like a real machine's, except a
-   * deliberate drain (0).
+   * measured. The row's own number lowers it, never raises it (`cloudSeatCount`).
    */
   cloudSlots?: number | null;
 }): OverflowMachine[] {

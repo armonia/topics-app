@@ -184,7 +184,11 @@ export function cases(target: Target, repo: string): Case[] {
       name: "create a scheduled job", method: "POST", path: "/api/scheduled-jobs", match: "shape",
       body: { id: "contract-job", name: "Contract job", schedule: { kind: "cron", expr: "0 9 1 1 *", tz: "UTC" }, action: { kind: "command", argv: ["true"], cwd: "/" }, enabled: false },
     },
-    { name: "create a scheduled job without a name", method: "POST", path: "/api/scheduled-jobs", body: {}, match: "value" },
+    { name: "create an empty scheduled job", method: "POST", path: "/api/scheduled-jobs", body: {}, match: "value" },
+    {
+      name: "create a scheduled job without a name", method: "POST", path: "/api/scheduled-jobs", match: "value",
+      body: { schedule: { kind: "cron", expr: "0 9 1 1 *", tz: "UTC" }, action: { kind: "command", argv: ["true"], cwd: "/" }, enabled: false },
+    },
     { name: "scheduled jobs after the create", method: "GET", path: "/api/scheduled-jobs", match: "value", keep: only((b) => ({ jobs: b.jobs.map((j: any) => pick(j, "id", "name", "enabled", "schedule", "createdBy", "nextRunAt")), startsPaused: b.startsPaused })) },
     { name: "a scheduled job that is not there", method: "GET", path: "/api/scheduled-jobs/nothing", match: "value" },
   ];

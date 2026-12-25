@@ -68,6 +68,8 @@ export interface AgentChatDoor {
   route: ChatRoute;
   /** A new chat for this job, never started with an initial message. Returns its session key. */
   createChat(job: ScheduledJob): string;
+  /** May this chat do more on its own than the judgement the job starts under (PERMPOL-08)? */
+  tooLoose(sessionKey: string, job: ScheduledJob): boolean;
   /** Is there a turn open or in resume on this chat right now (R18)? */
   turnOpen(sessionKey: string): boolean;
   /** Does a row under this `clientMessageId` already exist in this chat, whatever its outcome? */
@@ -169,6 +171,7 @@ export function createAgentAction(db: Database, door: AgentEngineDoor, options: 
     const row = db.query("SELECT * FROM scheduled_jobs WHERE id = ?").get(id) as ScheduledJobRow | null;
     return row ? parseJob(row) : null;
   };
+  const isOpen = (runId: string) => db.query("SELECT 1 FROM scheduled_job_runs WHERE id = ? AND status IN ('starting','running')").get(runId) !== null;
   const openAgentRuns = (): ScheduledRun[] => (db.query(`SELECT r.* FROM scheduled_job_runs r JOIN scheduled_jobs j ON j.id = r.job_id
     WHERE r.status = 'running' AND r.${OPEN_RUNS} AND json_extract(j.action_json, '$.kind') = 'agent'`).all() as RunRow[]).map(parseRun);
 
@@ -286,9 +289,12 @@ export function createAgentAction(db: Database, door: AgentEngineDoor, options: 
   }
 
   async function pump(sessionKey: string, run: ScheduledRun, jobId: string): Promise<void> {
-    const job = jobOf(jobId);
-    const action = job?.action;
-    if (!job || action?.kind !== "agent") return;
+    const current = jobOf(jobId);
+    const action = run.action ?? current?.action;
+    // A round closed meanwhile (its job was rewritten or deleted while this waited its turn) sends nothing.
+    if (!current || action?.kind !== "agent" || !isOpen(run.id)) return;
+    // A retry sends what the round started with, not what the job says now.
+    const job = { ...current, action };
     const state = stateOf(run.id);
     const nowMs = clock().getTime();
     if (state.retryAt > nowMs) return; // waiting out a backoff (R19)
@@ -339,7 +345,9 @@ export function createAgentAction(db: Database, door: AgentEngineDoor, options: 
     },
     start(job, run) {
       const action = job.action as AgentJobAction;
-      const sessionKey = action.chatMode === "keep" ? lastKnownChatOf(job.id) ?? chat.createChat(job) : chat.createChat(job);
+      const kept = action.chatMode === "keep" ? lastKnownChatOf(job.id) : null;
+      // A kept chat may be looser than the judgement a rewrite got: that turn opens a chat of its own, kept from then on.
+      const sessionKey = kept && !chat.tooLoose(kept, job) ? kept : chat.createChat(job);
       schedule(sessionKey, run, job.id);
       return { status: "running", processRef: sessionKey };
     },

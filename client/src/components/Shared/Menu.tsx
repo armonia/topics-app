@@ -1,5 +1,6 @@
-import { useRef, useState, useEffect, useLayoutEffect, useCallback } from 'react';
+import { useRef, useState, useContext, useEffect, useLayoutEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
+import { DialogLayerContext } from '../../lib/dialogLayer';
 import { useMobile } from '../../hooks/useMobile';
 import { useDismissable } from '../../hooks/useDismissable';
 import { firstMenuItem, openingField, useMenuKeyboard } from '../../hooks/useMenuKeyboard';
@@ -130,6 +131,7 @@ export function Menu({
   closeLabel,
 }: MenuProps) {
   const { isMobile } = useMobile();
+  const dialogLayer = useContext(DialogLayerContext);
   const panelRef = useRef<HTMLDivElement>(null);
   const scrimRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
@@ -332,6 +334,6 @@ export function Menu({
       </div>
       )}
     </>,
-    document.body,
+    dialogLayer ?? document.body,
   );
 }

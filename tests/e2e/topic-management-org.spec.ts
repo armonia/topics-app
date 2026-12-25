@@ -185,24 +185,24 @@ test.describe("Topic Management - Settings & Organization", () => {
     await expect(dialog).toBeVisible({ timeout: 5000 });
 
     // --- System prompt ---
-    const promptTextarea = page.getByLabel("System prompt");
+    const promptTextarea = page.getByLabel("Istruzioni di sistema");
     await expect(promptTextarea).toBeVisible();
     await promptTextarea.fill(
       "You are a helpful test assistant for E2E testing."
     );
 
     // --- Context files ---
-    const fileInput = page.getByLabel("Add context file");
+    const fileInput = page.getByLabel("Aggiungi un file di contesto");
     await expect(fileInput).toBeVisible();
     await fileInput.fill("/tmp/test-context.md");
     await fileInput.press("Enter");
 
     // Verify file appears in the context files list
-    const filesList = page.getByLabel("Context files list");
+    const filesList = page.getByLabel("File di contesto", { exact: true });
     await expect(filesList).toContainText("test-context.md");
 
     // Save changes
-    const saveBtn = dialog.getByRole("button", { name: /^Save$/i });
+    const saveBtn = dialog.getByRole("button", { name: "Salva", exact: true });
     await expect(saveBtn).toBeEnabled();
     await saveBtn.click();
 
@@ -247,12 +247,12 @@ test.describe("Topic Management - Settings & Organization", () => {
     await expect(page.getByRole("dialog")).toBeVisible({ timeout: 5000 });
 
     // Verify system prompt persisted
-    await expect(page.getByLabel("System prompt")).toHaveValue(
+    await expect(page.getByLabel("Istruzioni di sistema")).toHaveValue(
       "You are a helpful test assistant for E2E testing."
     );
 
     // Verify context file persisted
-    await expect(page.getByLabel("Context files list")).toContainText(
+    await expect(page.getByLabel("File di contesto", { exact: true })).toContainText(
       "test-context.md"
     );
   });
