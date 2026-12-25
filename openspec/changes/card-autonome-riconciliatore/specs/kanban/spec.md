@@ -209,6 +209,16 @@ Rilanci di un check e di un'unione SHALL avere ciascuno un tetto di 6 tentativi 
 - **WHEN** the redone delivery does not carry the same work
 - **THEN** that approval SHALL NOT apply, and the delivery is reviewed again
 
+#### Scenario: the person takes the yes back during the conflict
+- **GIVEN** a land a person asked for before the conflict
+- **WHEN** after that yes they write on the card or send it back from review, and the redone delivery carries the same work
+- **THEN** the approval SHALL NOT be restored, and the card SHALL say so
+
+#### Scenario: the cure is cut between the push and the local branch
+- **GIVEN** a mechanical cure that published its commit and stopped before moving the local branch
+- **WHEN** the conflict step runs again
+- **THEN** it SHALL start from the published head, which contains the delivery, and move the card to it with no forced push
+
 #### Scenario: the conflict does not get resolved
 - **GIVEN** 3 rounds on one card since a person last wrote on it
 - **WHEN** the delivery still conflicts

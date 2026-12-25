@@ -15,7 +15,9 @@ import type { Database } from "bun:sqlite";
 import { githubPort, type GithubPort } from "./ci-evidence";
 import { SPAWN_TIMEOUT } from "../lib/bounded-spawn";
 import { changedBy, defaultGit, mainRefOf, probeMerge, refreshBase, sameWork, type ChangedBy, type Git, MIGRATIONS_MANIFEST } from "./conflict-git";
-import { isPersonWord } from "./red-bounce";
+import { isPersonWord, type RedBounceComment } from "./red-bounce";
+import { parseStatusEvent } from "../../shared/board-base";
+import { HUMAN_AUTHOR } from "../../shared/board-parking";
 import { hasStepOwnerTables, markConflictForPerson, reviewOkCommit, setReviewOk } from "./step-owners";
 import { sameCommit } from "./reconciler/decide";
 import type { Task, TaskService } from "./tasks";
@@ -62,6 +64,22 @@ function write(db: Database, cardId: string, step: string, quote: string, owner:
   db.run("INSERT INTO card_step_log (card_id, step, owner, actor, quote, at) VALUES (?, ?, ?, 'system', ?, ?)", [cardId, step, owner, quote, new Date().toISOString()]);
 }
 
+type ThreadEntry = RedBounceComment & { createdAt?: string | null };
+
+/**
+ * A person's yes to the land is taken back by what they do after it: a word on the card, or sending it back from
+ * review (a reject with no comment leaves only the status row). `since` = when that yes was last known to stand.
+ */
+function yesWithdrawn(comments: readonly ThreadEntry[], since: string): boolean {
+  return comments.some((c) => {
+    if ((c.createdAt ?? "") < since) return false;
+    if (isPersonWord(c)) return true;
+    if (c.kind !== "status" || c.author !== HUMAN_AUTHOR || c.origin === "api" || c.origin === "mcp") return false;
+    const move = parseStatusEvent(c.content);
+    return move?.from === "review" && move.to !== "done";
+  });
+}
+
 /** Rounds since a person last wrote on the card. */
 export function conflictRounds(db: Database, cardId: string, comments: ReadonlyArray<Parameters<typeof isPersonWord>[0] & { createdAt?: string | null }>): number {
   const since = comments.filter(isPersonWord).reduce((max, c) => ((c.createdAt ?? "") > max ? c.createdAt! : max), "");
@@ -70,11 +88,12 @@ export function conflictRounds(db: Database, cardId: string, comments: ReadonlyA
 
 /**
  * One row per send back, the same commit handed in again included; `held` = the yes a person had given
- * about it, kept when that commit comes round once more.
+ * about it, kept when that commit comes round once more unless they took it back in between.
  */
-export function recordConflictRound(db: Database, cardId: string, commit: string, held: string | null = null): void {
-  const before = rows(db, cardId, "conflict_round").filter((r) => r.quote === commit).at(-1)?.owner ?? null;
-  write(db, cardId, "conflict_round", commit, held ?? before);
+export function recordConflictRound(db: Database, cardId: string, commit: string, comments: readonly ThreadEntry[], held: string | null = null): void {
+  const before = rows(db, cardId, "conflict_round").filter((r) => r.quote === commit).at(-1);
+  const carried = before && !yesWithdrawn(comments, before.at) ? before.owner : null;
+  write(db, cardId, "conflict_round", commit, held ?? carried);
 }
 
 /** The delivered commit the cap left to a person, or null. */
@@ -188,9 +207,12 @@ export function createConflictStep(deps: ConflictStepDeps) {
     sent: async () => {
       if (newBranch) orderBranch(db, task.id, task.deliveryBranch!, newBranch);
       // A person's "land it" was about this content: it waits to see what comes back.
-      const held = task.landIntent === "human" ? "human" : null;
-      recordConflictRound(db, task.id, task.deliveryCommit!, held);
-      if (held) svc.setLandIntent({ taskId: task.id, who: null });
+      const asked = task.landIntent === "human";
+      const comments = svc.get(task.id)?.comments ?? [];
+      const askedAt = (db.query("SELECT land_intent_at AS at FROM tasks WHERE id = ?").get(task.id) as { at: string | null } | null)?.at;
+      const held = asked && !(askedAt && yesWithdrawn(comments, askedAt)) ? "human" : null;
+      recordConflictRound(db, task.id, task.deliveryCommit!, comments, held);
+      if (asked) svc.setLandIntent({ taskId: task.id, who: null });
       if (newBranch) await deps.switchBranch?.(task.id, newBranch).catch(() => false);
     },
     capped: () => { exhaust(task, files, "e la card è al tetto dei rimandi"); }, // allow-italian: user-facing board comment
@@ -264,10 +286,14 @@ export function createConflictStep(deps: ConflictStepDeps) {
       const last = rows(db, taskId, "conflict_round").at(-1);
       if (last?.owner === "human" && last.quote && !sameCommit(last.quote, commit)) {
         const same = await sameWork(git, repo, await mainRefOf(git, repo), last.quote, commit);
-        if (same) svc.setLandIntent({ taskId, who: "human" });
-        say(taskId, same
-          ? "Base rifatta con contenuto identico: l'approvazione dell'unione resta valida." // allow-italian: user-facing board comment
-          : "Il contenuto è cambiato rifacendo la base: l'approvazione di prima non vale, la consegna si rivede."); // allow-italian: user-facing board comment
+        // Read after the git calls: a word written while they ran counts too.
+        const withdrawn = yesWithdrawn(svc.get(taskId)?.comments ?? [], last.at);
+        if (same && !withdrawn) svc.setLandIntent({ taskId, who: "human" });
+        say(taskId, !same
+          ? "Il contenuto è cambiato rifacendo la base: l'approvazione di prima non vale, la consegna si rivede." // allow-italian: user-facing board comment
+          : withdrawn
+          ? "Base rifatta con contenuto identico, ma dopo il conflitto hai scritto sulla card o l'hai rimandata: l'approvazione di prima non vale." // allow-italian: user-facing board comment
+          : "Base rifatta con contenuto identico: l'approvazione dell'unione resta valida."); // allow-italian: user-facing board comment
         changed = true;
       }
       const aligned = await alignPullRequest(repo, task);

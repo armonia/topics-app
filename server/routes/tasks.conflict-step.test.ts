@@ -18,6 +18,7 @@ import { createTaskService } from "../services/tasks";
 import { createTaskAutoMerge } from "../services/task-automerge";
 import { deliveryPointer } from "../services/own-commits";
 import { createConflictStep, MAX_CONFLICT_ROUNDS } from "../services/conflict-step";
+import { defaultGit, type Git } from "../services/conflict-git";
 import { setCardChoice } from "../services/step-owners";
 import { turnOf } from "../../shared/step-owners";
 import type { GithubPort } from "../services/ci-evidence";
@@ -201,8 +202,64 @@ describe("the cap and the owner", () => {
   }, 30_000);
 });
 
+describe("a yes the person took back", () => {
+  const said = (db: ReturnType<typeof freshDb>, id: string) =>
+    createTaskService(db).addComment({ taskId: id, author: "user", content: "do not merge it" });
+  const rejected = (db: ReturnType<typeof freshDb>, id: string) =>
+    createTaskService(db).reviewDecision({ taskId: id, by: "user", decision: "reject", origin: "interface" });
+
+  /** «Landa», a conflict, `meanwhile`, then the same content on the new base. Returns the land intent left. */
+  async function redelivered(
+    meanwhile: (db: ReturnType<typeof freshDb>, id: string, again: () => Promise<void>) => unknown,
+    first?: (db: ReturnType<typeof freshDb>, id: string) => unknown,
+  ) {
+    const dir = repo({ "shared.txt": "base\n", "other.txt": "o\n" });
+    const sha = branch(dir, "topics/x", "shared.txt", "mine\n");
+    const db = freshDb();
+    const id = card(db, "x", "topics/x", sha);
+    const svc = createTaskService(db);
+    svc.setLandIntent({ taskId: id, who: "human" });
+    moveMain(dir, "other.txt", "moved\n");
+    await Bun.sleep(5);
+    await first?.(db, id);
+    const s = step(db, dir);
+    const round = async () => {
+      const plan = await s.plan(id, { files: ["shared.txt"] });
+      if (plan.kind !== "send") throw new Error(plan.kind);
+      await plan.sent();
+    };
+    await round();
+    await Bun.sleep(5);
+    await meanwhile(db, id, round);
+    const again = branch(dir, "topics/x-r2", "shared.txt", "mine\n");
+    db.prepare("UPDATE tasks SET status='review', delivery_branch='topics/x-r2', delivery_commit=? WHERE id = ?").run(again, id);
+    await s.settle(id);
+    return svc.get(id)!.task.landIntent ?? null;
+  }
+
+  test("nothing said: the yes holds", async () => {
+    expect(await redelivered(() => {})).toBe("human");
+  }, 30_000);
+
+  test("by a comment", async () => {
+    expect(await redelivered(said)).toBeNull();
+  }, 30_000);
+
+  test("by rejecting the card, with no comment", async () => {
+    expect(await redelivered(rejected)).toBeNull();
+  }, 30_000);
+
+  test("before the same commit came round again", async () => {
+    expect(await redelivered(async (db, id, again) => { said(db, id); await again(); })).toBeNull();
+  }, 30_000);
+
+  test("before the conflict was recorded", async () => {
+    expect(await redelivered(() => {}, said)).toBeNull();
+  }, 30_000);
+});
+
 describe("the generated migrations list", () => {
-  test("is cured by merging main, regenerating and publishing with no agent turn", async () => {
+  function listConflict() {
     const dir = repo({ "scripts/gen-migrations-manifest.ts": "// generator\n", "server/db/migrations/1-base.sql": "a", "server/db/migrations-embedded.ts": "1-base.sql\n" });
     git(dir, "checkout", "-q", "-b", "topics/m", "main");
     commit(dir, "server/db/migrations/3-mine.sql", "c");
@@ -211,6 +268,11 @@ describe("the generated migrations list", () => {
     git(dir, "checkout", "-q", "main");
     commit(dir, "server/db/migrations/2-theirs.sql", "b");
     moveMain(dir, "server/db/migrations-embedded.ts", "1-base.sql\n2-theirs.sql\n");
+    return { dir, sha };
+  }
+
+  test("is cured by merging main, regenerating and publishing with no agent turn", async () => {
+    const { dir, sha } = listConflict();
     const db = freshDb();
     const id = card(db, "m", "topics/m", sha);
     expect((await step(db, dir).plan(id)).kind).toBe("refreshed");
@@ -220,6 +282,28 @@ describe("the generated migrations list", () => {
     git(dir, "merge-base", "--is-ancestor", sha, head);
     git(dir, "merge-base", "--is-ancestor", "origin/main", head);
     expect(git(dir, "show", `${head}:server/db/migrations-embedded.ts`)).toBe("1-base.sql\n2-theirs.sql\n3-mine.sql");
+  }, 30_000);
+
+  test("a run cut between the push and the local branch adopts what is on origin", async () => {
+    const { dir, sha } = listConflict();
+    const db = freshDb();
+    const id = card(db, "m", "topics/m", sha);
+    const cut: Git = async (cwd, args, ms) => {
+      if (args[0] === "update-ref") throw new Error("the process stopped here");
+      return defaultGit(cwd, args, ms);
+    };
+    await expect(step(db, dir, { git: cut }).plan(id)).rejects.toThrow("stopped here");
+    const published = git(dir, "rev-parse", "origin/topics/m");
+    expect(git(dir, "rev-parse", "topics/m")).toBe(sha);
+
+    // Main moves on before the next round: the cure starts from what origin already has.
+    moveMain(dir, "later.txt", "later\n");
+    expect((await step(db, dir).plan(id)).kind).toBe("refreshed");
+    const head = createTaskService(db).get(id)!.task.deliveryCommit!;
+    expect(git(dir, "rev-parse", "topics/m")).toBe(head);
+    expect(git(dir, "rev-parse", "origin/topics/m")).toBe(head);
+    git(dir, "merge-base", "--is-ancestor", published, head);
+    git(dir, "merge-base", "--is-ancestor", "origin/main", head);
   }, 30_000);
 });
 

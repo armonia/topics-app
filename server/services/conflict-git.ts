@@ -90,6 +90,17 @@ export type Refresh =
   | { kind: "failed"; why: string };
 
 /**
+ * The head of the branch on origin when it is ahead of the delivery, else the delivery. A run cut between the push
+ * and the local branch leaves origin ahead: starting from the delivery again, every later push would be refused.
+ */
+async function publishedHead(git: Git, repo: string, branch: string, commit: string): Promise<string> {
+  const tracking = `refs/remotes/origin/${branch}`;
+  if ((await git(repo, ["fetch", "--quiet", "origin", `+refs/heads/${branch}:${tracking}`], SPAWN_TIMEOUT.write)).code !== 0) return commit;
+  const head = (await git(repo, ["rev-parse", "--verify", "--quiet", tracking])).stdout.trim();
+  return head && (await git(repo, ["merge-base", "--is-ancestor", commit, head])).code === 0 ? head : commit;
+}
+
+/**
  * THE MECHANICAL CURE, with no agent turn: merge main into the delivered
  * branch, regenerate the migrations list and publish with a plain push. GitHub
  * ignores `merge=union`, so it reports a conflict on a list that merges here.
@@ -98,14 +109,14 @@ export async function refreshBase(
   git: Git, repo: string, base: string, branch: string, commit: string,
   regenerate: (cwd: string) => Promise<{ code: number }>,
 ): Promise<Refresh> {
-  if ((await git(repo, ["merge-base", "--is-ancestor", base, commit])).code === 0) return { kind: "nothing" };
+  const start = await publishedHead(git, repo, branch, commit);
+  if (start === commit && (await git(repo, ["merge-base", "--is-ancestor", base, commit])).code === 0) return { kind: "nothing" };
   const dir = join(ensureScratchDir("realign"), `${commit.slice(0, 12)}-${process.pid}`);
   const drop = () => git(repo, ["worktree", "remove", "--force", dir], SPAWN_TIMEOUT.long).catch(() => undefined);
   await drop();
-  const add = await git(repo, ["worktree", "add", "--detach", dir, commit], SPAWN_TIMEOUT.long);
+  const add = await git(repo, ["worktree", "add", "--detach", dir, start], SPAWN_TIMEOUT.long);
   if (add.code !== 0) return { kind: "failed", why: `git worktree add: ${(add.stderr ?? "").trim().slice(-200)}` };
   try {
-    const before = (await git(dir, ["rev-parse", "HEAD"])).stdout.trim();
     const merge = await git(dir, ["merge", "--no-edit", base], SPAWN_TIMEOUT.write);
     const generated = existsSync(join(dir, MANIFEST_SCRIPT));
     if (merge.code !== 0) {
@@ -124,7 +135,7 @@ export async function refreshBase(
       }
     }
     const head = (await git(dir, ["rev-parse", "HEAD"])).stdout.trim();
-    if (!head || head === before) return { kind: "nothing" };
+    if (!head || head === commit) return { kind: "nothing" };
     // Asked before publishing: a push the local branch cannot follow would leave every later round failing.
     if (!await canMoveBranch(git, repo, branch, commit, head)) return { kind: "blocked", why: `the local branch ${branch} cannot be moved` };
     if ((await git(repo, ["remote", "get-url", "origin"])).code === 0) {
@@ -149,6 +160,7 @@ async function localBranch(git: Git, repo: string, branch: string): Promise<{ re
 async function canMoveBranch(git: Git, repo: string, branch: string, from: string, to: string): Promise<boolean> {
   const { at, checkout } = await localBranch(git, repo, branch);
   if (!at) return true;
+  if (at === to) return true;
   if (at !== from) return false;
   if (!checkout) return true;
   await git(checkout, ["update-index", "-q", "--refresh"]);
@@ -159,6 +171,7 @@ async function canMoveBranch(git: Git, repo: string, branch: string, from: strin
 async function moveBranch(git: Git, repo: string, branch: string, from: string, to: string): Promise<boolean> {
   const { ref, at, checkout } = await localBranch(git, repo, branch);
   if (!at) return (await git(repo, ["update-ref", ref, to])).code === 0;
+  if (at === to) return true;
   if (at !== from) return false;
   if (checkout) return (await git(checkout, ["merge", "--ff-only", "--quiet", to], SPAWN_TIMEOUT.write)).code === 0;
   return (await git(repo, ["update-ref", ref, to, from])).code === 0;

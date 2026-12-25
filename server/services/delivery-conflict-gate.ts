@@ -42,8 +42,9 @@ export async function conflictRefusalForBranch(repoPath: string, branch: string,
     : null);
   const message = conflictInstructions({ files, who, newBranch: null, node: true });
   if (!card) return message;
-  if (conflictRounds(card.db, card.taskId, card.svc.get(card.taskId)?.comments ?? []) >= MAX_CONFLICT_ROUNDS) return null;
-  recordConflictRound(card.db, card.taskId, commit);
+  const comments = card.svc.get(card.taskId)?.comments ?? [];
+  if (conflictRounds(card.db, card.taskId, comments) >= MAX_CONFLICT_ROUNDS) return null;
+  recordConflictRound(card.db, card.taskId, commit, comments);
   if (card.askAfter) markConflictResolvedByAi(card.db, card.taskId);
   return message;
 }
