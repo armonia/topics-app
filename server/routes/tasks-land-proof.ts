@@ -8,10 +8,13 @@ import type { TaskService } from "../services/tasks";
 import type { TasksRouterOpts } from "./tasks-opts";
 import type { TaskAutoMerge } from "../services/task-automerge";
 import type { StopCause } from "../lib/abort-cause";
+import { isReconcilerOn } from "../services/bounce-rounds";
+import type { Database } from "bun:sqlite";
 import { requestCardProcessStop } from "./tasks-shared";
 import { releaseLandedMain } from "./tasks-land-release";
 
 export interface AlreadyLandedDeps {
+  db: Database;
   svc: TaskService;
   opts: TasksRouterOpts | undefined;
   autoMerge: TaskAutoMerge;
@@ -46,14 +49,18 @@ export async function settleIfAlreadyLanded(
   deps: AlreadyLandedDeps, projectId: string, taskId: string, toMerge: string,
 ): Promise<{ outcome: "landed" | "skipped"; reason: string } | null> {
   const { svc, opts, autoMerge, broadcastToAll, dispatcher, cutLiveTurn, reapAfterLand } = deps;
-  if (!opts?.alreadyLandedProof && !("landedPullRequestProof" in autoMerge)) return null;
+  if (!opts?.alreadyLandedProof && !opts?.deliveryCarried && !("landedPullRequestProof" in autoMerge)) return null;
   const repoPath = autoMerge.landRepoPath(taskId);
   const onMain = repoPath && opts?.alreadyLandedProof ? await opts.alreadyLandedProof(repoPath, taskId, toMerge).catch(() => null) : null;
   const viaPr = onMain || !("landedPullRequestProof" in autoMerge) ? null
     : await autoMerge.landedPullRequestProof(taskId, toMerge).catch(() => null);
-  const proof = onMain ?? (viaPr ? toMerge : null);
+  // Brought to main by another pull request (a group squashed into one commit): merging the old branch again
+  // would only conflict. This proof covers the whole branch itself.
+  const carried = !onMain && !viaPr && isReconcilerOn(deps.db, projectId)
+    && !!(await opts?.deliveryCarried?.(taskId).catch(() => false));
+  const proof = onMain ?? (viaPr || carried ? toMerge : null);
   if (proof) {
-    const held = await holdForRest(deps, projectId, taskId, toMerge, repoPath);
+    const held = carried ? null : await holdForRest(deps, projectId, taskId, toMerge, repoPath);
     if (held) return held;
     try { await opts?.stampLanding?.(taskId, "landed"); } catch { /* the landing badge is best-effort */ }
     svc.addComment({
