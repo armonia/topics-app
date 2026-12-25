@@ -31,6 +31,7 @@ import type { SendMessageOptions, StopSessionOptions } from '@/hooks/useChat';
 import { useRefMirror } from '../../hooks/useRefMirror';
 import { draftWithMission, missionPrompt, type Mission } from '../../lib/missions';
 import { pickMissionSession } from '../../lib/missionTarget';
+import { writeTypedText } from '../../lib/typedTextStorage';
 import { useConfirmTerminalStop } from '../../lib/subagentStopGuard';
 import { BrowserIsland } from '../Browser/BrowserIsland';
 
@@ -476,7 +477,7 @@ export function ProjectWindowPane({
     try {
       const existing = localStorage.getItem(`draft:${topicId}`) || '';
       seeded = draftWithMission(existing, text);
-      localStorage.setItem(`draft:${topicId}`, seeded);
+      writeTypedText(seeded.length, () => localStorage.setItem(`draft:${topicId}`, seeded));
     } catch { /* private mode: la bozza vive comunque nell'evento qui sotto */ }
     // The pane may ALREADY be mounted on that topic, and a mounted pane reads
     // the draft only when it mounts or changes topic: without this event the

@@ -5,6 +5,8 @@
  * throws (private mode, a full quota) drops what was typed with no trace.
  * `saveDraft` keeps that failure visible instead of swallowing it silently.
  */
+import { writeTypedText } from '@/lib/typedTextStorage';
+
 let warnedOnce = false;
 
 /** @internal Reset between tests; production never calls this. */
@@ -22,7 +24,7 @@ export function readDraft(key: string): string {
 
 export function saveDraft(key: string, message: string): void {
   try {
-    if (message) localStorage.setItem(key, message);
+    if (message) writeTypedText(message.length, () => localStorage.setItem(key, message));
     else localStorage.removeItem(key);
   } catch (e) {
     if (warnedOnce) return;

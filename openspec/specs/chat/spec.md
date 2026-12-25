@@ -2297,6 +2297,28 @@ Un formato di coda più vecchio NON SHALL evaporare al primo caricamento del
 codice nuovo: SHALL essere adottato, e la vecchia chiave SHALL sparire dopo
 l'adozione. Un contenuto illeggibile SHALL dare una coda VUOTA, mai un errore.
 
+Ciò che la persona ha scritto SHALL vincere sulle copie che si possono
+riscaricare. Se la coda, un messaggio non consegnato o una bozza non entrano
+nello spazio del browser, SHALL uscire le copie delle board (`board-rows-cache:*`)
+e poi quelle dei messaggi (`messages-cache-*`), e la scrittura SHALL essere
+ritentata una volta. Nessun altro dato SHALL essere tolto. Le copie delle board
+SHALL stare tutte insieme entro 400.000 caratteri, con quelle usate per ultime.
+
+Una coda che non si salva SHALL restare intera in memoria, e l'avviso SHALL
+restare acceso finché è così. La scrittura SHALL essere ritentata da sola, e
+quando riesce l'avviso SHALL spegnersi senza aspettare un altro messaggio.
+
+#### Scenario: lo spazio è pieno di copie
+- **GIVEN** uno spazio del browser pieno di copie di board e di messaggi
+- **WHEN** un messaggio entra in coda
+- **THEN** SHALL essere salvato, e l'avviso NON SHALL accendersi
+
+#### Scenario: lo spazio è pieno di dati che non si possono togliere
+- **GIVEN** uno spazio pieno di bozze, impostazioni e cronologia
+- **WHEN** due messaggi entrano in coda
+- **THEN** l'avviso SHALL restare, i due messaggi SHALL restare in coda e nessun altro dato SHALL sparire
+- **AND** quando lo spazio torna, la coda SHALL salvarsi e l'avviso SHALL spegnersi da solo
+
 #### Scenario: due finestre, una coda
 - **GIVEN** una finestra che ha preso la prenotazione
 - **THEN** la seconda NON SHALL drenare la stessa testa
