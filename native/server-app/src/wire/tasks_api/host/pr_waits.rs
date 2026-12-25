@@ -52,6 +52,10 @@ impl Door {
         let db = self.db.clone();
         // A wake that cannot read the chat is told "gone" by nobody: it retries.
         let open = Arc::new(move |key: &str| open_in(&db, key).unwrap_or(true));
+        // Over the machine ceiling the wake stays owed, its place in line kept.
+        if open(&target.owner_id) && !crate::wire::turn_ceiling::take_place(&app, &target.owner_id) {
+            return Woken::Retry;
+        }
         match wake_through_router(routes, app.ctx.clone(), owner, open, &target).await {
             Wake::Done => Woken::Done,
             Wake::Retry => Woken::Retry,

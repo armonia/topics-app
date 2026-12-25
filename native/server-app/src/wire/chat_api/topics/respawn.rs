@@ -60,14 +60,57 @@ pub(super) fn after_config_change(host: &Host, topic: &Value, autonomy_before: &
     }
     // A notice waits for the open turn to close before it is written.
     if notices.next_deadline().is_some() {
-        tokio::runtime::Handle::current().spawn(async move {
-            while let Some(due) = notices.next_deadline() {
-                tokio::time::sleep(Duration::from_millis((due - now_ms()).max(0) as u64 + 1)).await;
-                let pass = notices.clone();
-                if tokio::task::spawn_blocking(move || pass.run_due()).await.is_err() {
-                    break;
-                }
-            }
-        });
+        tokio::runtime::Handle::current().spawn(write_when_due(notices));
+    }
+}
+
+/// The timers of the notices: nobody else runs them.
+async fn write_when_due(notices: Arc<BackgroundNotices>) {
+    while let Some(due) = notices.next_deadline() {
+        tokio::time::sleep(Duration::from_millis((due - now_ms()).max(0) as u64 + 1)).await;
+        let pass = notices.clone();
+        if tokio::task::spawn_blocking(move || pass.run_due()).await.is_err() {
+            break;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Mutex;
+
+    use serde_json::json;
+
+    use super::*;
+
+    #[derive(Default)]
+    struct Chat {
+        streaming: AtomicBool,
+        rows: Mutex<Vec<String>>,
+    }
+
+    impl NoticeContext for Chat {
+        fn has_active_stream(&self, _session_key: &str) -> bool {
+            self.streaming.load(Ordering::SeqCst)
+        }
+        fn append_local_message(&self, session_key: &str, _role: &str, _content: &str, _blocks: &[Value]) -> Result<String, String> {
+            self.rows.lock().unwrap().push(session_key.to_string());
+            Ok("row".into())
+        }
+        fn broadcast_to_all(&self, _frame: Value) {}
+    }
+
+    #[tokio::test]
+    async fn a_notice_held_by_an_open_turn_is_written_once_it_closes() {
+        let chat = Arc::new(Chat { streaming: AtomicBool::new(true), ..Chat::default() });
+        let notices = Arc::new(BackgroundNotices::new(Arc::new(SystemClock), chat.clone()));
+        let target = NoticeTarget { session_key: "topic:a".into(), topic_id: "a".into() };
+        notices.post_background_notice(&target, &json!({ "event": "deferred", "change": "model" })).unwrap();
+        let writing = tokio::spawn(write_when_due(notices));
+        assert!(chat.rows.lock().unwrap().is_empty());
+        chat.streaming.store(false, Ordering::SeqCst);
+        tokio::time::timeout(Duration::from_secs(10), writing).await.expect("the timer runs").unwrap();
+        assert_eq!(*chat.rows.lock().unwrap(), ["topic:a"]);
     }
 }

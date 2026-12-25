@@ -261,3 +261,40 @@ async fn owed_answers_come_back_when_the_provider_or_the_fallback_fails() {
         assert!(names(&port).contains(&"notCarried".to_string()));
     }
 }
+
+#[test]
+fn over_the_machine_ceiling_a_turn_nobody_typed_waits_and_a_persons_message_starts() {
+    let full = json!({ "machineFull": true });
+    assert!(matches!(run(full.clone(), say("typed")).0, Outcome::Proceed(_)));
+
+    let mut wake = say("a child ended");
+    wake["subagentResults"] = json!([{}]);
+    let (outcome, port) = run(full.clone(), wake.clone());
+    let (status, body) = answered(outcome);
+    assert_eq!((status, body["code"].as_str()), (202, Some("machine_busy")));
+    let parked = port.recorded().into_iter().find(|e| e[0] == "park").map(|e| e[1].clone()).unwrap_or_default();
+    let replay: Value = serde_json::from_str(parked["payload"].as_str().unwrap_or("")).unwrap_or_default();
+    assert_eq!((replay["origin"].as_str(), replay["clientMessageId"].as_str()), (Some("automation"), Some("held-uuid")));
+    assert!(!names(&port).contains(&"append".to_string()));
+
+    // A request the server built waits in place, its sender keeps the copy.
+    let mut internal = full.clone();
+    internal["internal"] = true.into();
+    assert!(matches!(run(internal, wake).0, Outcome::WaitPlace(key) if key == "topic:t1"));
+}
+
+#[test]
+fn a_dispatched_turn_waits_only_when_no_person_wrote_it() {
+    let full = json!({ "machineFull": true, "streaming": { "messageId": "m" } });
+    let mut channel = say("cron round");
+    channel["dispatched"] = true.into();
+    channel["turnKind"] = "auto".into();
+    channel["steer"] = true.into();
+    let (status, body) = answered(run(full.clone(), channel).0);
+    assert_eq!((status, body["code"].as_str()), (409, Some("machine_busy")));
+
+    // The dispatcher's own turns are gated by the dispatcher.
+    let mut card = say("work the card");
+    card["dispatched"] = true.into();
+    assert!(matches!(run(json!({ "machineFull": true }), card).0, Outcome::Proceed(_)));
+}

@@ -142,6 +142,10 @@ pub trait Wake: Send + Sync + 'static {
     /// running task and stopped sub-agent questions it takes.
     fn adopts(&self, topic_id: &str, topic: &WakeTopic, started_at: Option<&str>) -> bool;
     fn is_busy(&self, session_key: &str) -> bool;
+    /// Waits for a place under the machine ceiling on turns; true when it had to.
+    fn wait_place<'a>(&'a self, _session_key: &'a str) -> BoxFuture<'a, bool> {
+        Box::pin(async { false })
+    }
     /// `turnGateForTopic(db, automation("process-exit-wake"), id).allowed`.
     fn turn_allowed(&self, topic_id: &str) -> bool;
     fn provider_held(&self, provider: &str) -> bool;

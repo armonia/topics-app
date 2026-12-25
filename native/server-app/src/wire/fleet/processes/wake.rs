@@ -225,6 +225,13 @@ impl Wake for ChatWake {
         }
     }
 
+    fn wait_place<'a>(&'a self, session_key: &'a str) -> BoxFuture<'a, bool> {
+        Box::pin(async move {
+            let Some(app) = self.app() else { return false };
+            crate::wire::turn_ceiling::wait_place(&app, session_key).await
+        })
+    }
+
     fn post_chat<'a>(&'a self, body: Value) -> BoxFuture<'a, Option<ChatAnswer>> {
         Box::pin(async move {
             let app = self.app()?;

@@ -1,0 +1,385 @@
+//! `server/services/turn-ceiling.ts`: the machine-wide ceiling on turns working
+//! together.
+//!
+//! - A person's message never asks: it always starts.
+//! - A turn that starts by itself asks [`TurnCeiling::admit`] and waits in line
+//!   (FIFO) while the machine is over the ceiling: too many turns open, or too
+//!   much load per core.
+//! - Admissions go out in groups (`wave_size` every `wave_ms`).
+//!
+//! Progress is guaranteed: with nothing open the head of the line starts
+//! whatever the load says, and a waiter older than `max_wait_ms` starts with
+//! the next group.
+//!
+//! No timer of its own: whoever waits looks at the line again every `poll_ms`.
+
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::future::Future;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use tokio::sync::watch;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TurnCeilingConfig {
+    /// Turns open together above which self-started ones wait.
+    pub max_active: usize,
+    /// 1-minute load per core, as a percentage, above which self-started ones wait.
+    pub load_ceiling_pct: u32,
+    /// Self-started turns admitted per group.
+    pub wave_size: usize,
+    /// Length of a group's window.
+    pub wave_ms: i64,
+    /// A waiter older than this starts with the next group, over the ceiling or not.
+    pub max_wait_ms: i64,
+    /// An admission not yet visible among the open turns holds its place this long.
+    pub reservation_ms: i64,
+    /// How often the line is looked at again while somebody waits.
+    pub poll_ms: u64,
+}
+
+/// The knobs from the core count; `asked` is `TOPICS_MAX_ACTIVE_TURNS`.
+pub fn turn_ceiling_defaults(cores: usize, asked: Option<&str>) -> TurnCeilingConfig {
+    let c = cores.max(1);
+    let asked = asked.and_then(|raw| raw.trim().parse::<f64>().ok()).filter(|n| n.is_finite() && *n > 0.0);
+    TurnCeilingConfig {
+        max_active: asked.map_or_else(|| c.max(2), |n| n.floor() as usize),
+        load_ceiling_pct: 150,
+        wave_size: ((c as f64 / 3.0).round() as usize).max(2),
+        wave_ms: 30_000,
+        max_wait_ms: 20 * 60_000,
+        reservation_ms: 60_000,
+        poll_ms: 2_000,
+    }
+}
+
+/// How the person knows the computer the server runs on.
+pub fn machine_noun() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "Mac"
+    } else {
+        "computer"
+    }
+}
+
+pub trait TurnCeilingHost: Send + Sync {
+    fn now_ms(&self) -> i64;
+    /// Sessions with a turn open right now, a person's and a machine's alike.
+    fn active_sessions(&self) -> Vec<String>;
+    /// 1-minute load divided by the cores; `None` when not measured (never blocks).
+    fn load_per_core(&self) -> Option<f64>;
+    /// A session entered or left the line.
+    fn on_queued(&self, _session_key: &str, _queued: bool) {}
+}
+
+struct Waiter {
+    session_key: String,
+    since: i64,
+    went: watch::Sender<bool>,
+}
+
+#[derive(Default)]
+struct State {
+    line: VecDeque<Waiter>,
+    reserved: HashMap<String, i64>,
+    credits: HashSet<String>,
+    /// Sessions that already waited and have not opened their turn yet: one that
+    /// finds its chat busy does not go to the back of the line.
+    waited: HashMap<String, i64>,
+    wave: Vec<i64>,
+}
+
+pub struct TurnCeiling {
+    host: Arc<dyn TurnCeilingHost>,
+    config: TurnCeilingConfig,
+    state: Mutex<State>,
+}
+
+impl TurnCeiling {
+    pub fn new(host: Arc<dyn TurnCeilingHost>, config: TurnCeilingConfig) -> Self {
+        TurnCeiling { host, config, state: Mutex::default() }
+    }
+
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Open turns plus admissions not open yet.
+    fn taken(&self, state: &mut State, open: Vec<String>) -> HashSet<String> {
+        let mut open: HashSet<String> = open.into_iter().collect();
+        let now = self.host.now_ms();
+        // Seen open (counted by the ledger from now on) or never born: the place is given back.
+        state.reserved.retain(|session, at| !open.contains(session) && now - *at <= self.config.reservation_ms);
+        open.extend(state.reserved.keys().cloned());
+        open
+    }
+
+    fn full_of(&self, taken: usize) -> Option<String> {
+        if taken == 0 {
+            return None;
+        }
+        if taken >= self.config.max_active {
+            return Some(format!("{taken} turns already working (ceiling {})", self.config.max_active));
+        }
+        let load = self.host.load_per_core()?;
+        (load * 100.0 > f64::from(self.config.load_ceiling_pct)).then(|| format!("load {load:.1} per core"))
+    }
+
+    fn wave_room(&self, state: &mut State) -> bool {
+        let now = self.host.now_ms();
+        state.wave.retain(|at| now - at < self.config.wave_ms);
+        state.wave.len() < self.config.wave_size
+    }
+
+    fn grant(&self, state: &mut State, session_key: &str) {
+        let now = self.host.now_ms();
+        state.reserved.insert(session_key.to_string(), now);
+        state.wave.push(now);
+    }
+
+    fn try_admit_in(&self, state: &mut State, session_key: &str, open: Vec<String>) -> bool {
+        let taken = self.taken(state, open);
+        if taken.contains(session_key) {
+            return true;
+        }
+        let now = self.host.now_ms();
+        if state.waited.get(session_key).is_some_and(|at| now - at < self.config.max_wait_ms) {
+            state.reserved.insert(session_key.to_string(), now);
+            return true;
+        }
+        if !state.line.is_empty() || !self.wave_room(state) || self.full_of(taken.len()).is_some() {
+            return false;
+        }
+        self.grant(state, session_key);
+        true
+    }
+
+    /// Admits at once if it may, without ever queueing.
+    pub fn try_admit(&self, session_key: &str) -> bool {
+        // Read outside the lock: the host takes its own.
+        let open = self.host.active_sessions();
+        self.try_admit_in(&mut self.state(), session_key, open)
+    }
+
+    /// A child of this session waited in line: the turn that hands it the result
+    /// does not wait a second time.
+    pub fn credit(&self, session_key: &str) {
+        self.state().credits.insert(session_key.to_string());
+    }
+
+    /// Uses the credit, if the session has one and holds no place already.
+    pub fn use_credit(&self, session_key: &str) {
+        let open = self.host.active_sessions();
+        let mut state = self.state();
+        if self.taken(&mut state, open).contains(session_key) || !state.credits.remove(session_key) {
+            return;
+        }
+        // Outside the group window: it takes over the place its child gave back.
+        let now = self.host.now_ms();
+        state.reserved.insert(session_key.to_string(), now);
+    }
+
+    /// The session's automatic turn is opening: the place it waited for is used up.
+    pub fn started(&self, session_key: &str) {
+        self.state().waited.remove(session_key);
+    }
+
+    /// Why a new self-started turn would wait now.
+    pub fn full(&self) -> Option<String> {
+        let open = self.host.active_sessions();
+        let mut state = self.state();
+        let taken = self.taken(&mut state, open).len();
+        self.full_of(taken)
+    }
+
+    /// The sessions in line, first one first.
+    pub fn queued(&self) -> Vec<String> {
+        self.state().line.iter().map(|w| w.session_key.clone()).collect()
+    }
+
+    pub fn is_queued(&self, session_key: &str) -> bool {
+        self.state().line.iter().any(|w| w.session_key == session_key)
+    }
+
+    /// Looks at the line again (a turn closed, the load moved).
+    pub fn pump(&self) {
+        loop {
+            let open = self.host.active_sessions();
+            let (head, waiter_went) = {
+                let mut state = self.state();
+                let Some(head) = state.line.front().map(|w| (w.session_key.clone(), w.since)) else { return };
+                let taken = self.taken(&mut state, open);
+                let already = taken.contains(&head.0);
+                let now = self.host.now_ms();
+                if !already && (!self.wave_room(&mut state) || (self.full_of(taken.len()).is_some() && now - head.1 < self.config.max_wait_ms)) {
+                    return;
+                }
+                let Some(waiter) = state.line.pop_front() else { return };
+                if !already {
+                    self.grant(&mut state, &head.0);
+                }
+                state.waited.insert(head.0.clone(), now);
+                (head.0, waiter.went)
+            };
+            self.host.on_queued(&head, false);
+            let _ = waiter_went.send(true);
+        }
+    }
+
+    /// The session's place in line is taken at once; the future resolves when its
+    /// turn may start. After [`Self::stop`] it never does.
+    pub fn admit(self: &Arc<Self>, session_key: &str) -> impl Future<Output = ()> + Send + 'static {
+        let open = self.host.active_sessions();
+        let (went, entered) = {
+            let mut state = self.state();
+            let in_line = state.line.iter().find(|w| w.session_key == session_key).map(|w| w.went.subscribe());
+            match in_line {
+                Some(waits) => (Some(waits), false),
+                None if self.try_admit_in(&mut state, session_key, open) => (None, false),
+                None => {
+                    let (went, waits) = watch::channel(false);
+                    state.line.push_back(Waiter { session_key: session_key.to_string(), since: self.host.now_ms(), went });
+                    (Some(waits), true)
+                }
+            }
+        };
+        if entered {
+            self.host.on_queued(session_key, true);
+        }
+        let (ceiling, poll) = (self.clone(), Duration::from_millis(self.config.poll_ms));
+        async move {
+            let Some(mut went) = went else { return };
+            loop {
+                // The guard `wait_for` returns is dropped before the next await.
+                let came = tokio::select! {
+                    came = went.wait_for(|went| *went) => Some(came.is_ok()),
+                    () = tokio::time::sleep(poll) => None,
+                };
+                match came {
+                    Some(true) => return,
+                    Some(false) => std::future::pending::<()>().await,
+                    None => ceiling.pump(),
+                }
+            }
+        }
+    }
+
+    pub fn stop(&self) {
+        let mut state = self.state();
+        *state = State::default();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicI64, Ordering};
+
+    #[derive(Default)]
+    struct Rig {
+        now: AtomicI64,
+        active: Mutex<Vec<String>>,
+        load: Mutex<Option<f64>>,
+    }
+
+    impl TurnCeilingHost for Rig {
+        fn now_ms(&self) -> i64 {
+            self.now.load(Ordering::SeqCst)
+        }
+        fn active_sessions(&self) -> Vec<String> {
+            self.active.lock().unwrap().clone()
+        }
+        fn load_per_core(&self) -> Option<f64> {
+            *self.load.lock().unwrap()
+        }
+    }
+
+    fn rig(max_active: Option<usize>) -> (Arc<TurnCeiling>, Arc<Rig>) {
+        let host = Arc::new(Rig::default());
+        let mut config = turn_ceiling_defaults(12, None);
+        config.max_active = max_active.unwrap_or(config.max_active);
+        config.poll_ms = 3_600_000;
+        (Arc::new(TurnCeiling::new(host.clone(), config)), host)
+    }
+
+    async fn settled(task: &tokio::task::JoinHandle<()>) -> bool {
+        for _ in 0..20 {
+            tokio::task::yield_now().await;
+        }
+        task.is_finished()
+    }
+
+    #[test]
+    fn the_ceiling_and_the_group_come_from_the_cores_and_the_env_overrides_the_ceiling() {
+        let by_cores = turn_ceiling_defaults(12, None);
+        assert_eq!((by_cores.max_active, by_cores.wave_size), (12, 4));
+        assert_eq!(turn_ceiling_defaults(12, Some("6")).max_active, 6);
+        assert_eq!(turn_ceiling_defaults(1, Some("nope")).max_active, 2);
+    }
+
+    #[test]
+    fn load_per_core_holds_a_turn_unless_nothing_at_all_is_open() {
+        let (ceiling, host) = rig(None);
+        *host.load.lock().unwrap() = Some(7.5);
+        assert!(ceiling.try_admit("first"));
+        assert!(!ceiling.try_admit("second"));
+    }
+
+    #[test]
+    fn admissions_go_out_a_group_per_window() {
+        let (ceiling, host) = rig(None);
+        let went: Vec<bool> = (1..=5).map(|i| ceiling.try_admit(&format!("s{i}"))).collect();
+        assert_eq!(went, [true, true, true, true, false]);
+        host.now.fetch_add(30_000, Ordering::SeqCst);
+        assert!(ceiling.try_admit("s5"));
+    }
+
+    #[tokio::test]
+    async fn an_old_waiter_starts_over_the_ceiling() {
+        let (ceiling, host) = rig(Some(1));
+        host.active.lock().unwrap().push("parent".into());
+        let child = tokio::spawn(ceiling.admit("child"));
+        ceiling.pump();
+        assert!(!settled(&child).await);
+        host.now.fetch_add(20 * 60_000, Ordering::SeqCst);
+        ceiling.pump();
+        assert!(settled(&child).await);
+        // It waited: a busy chat does not send it back to the end of the line.
+        assert!(ceiling.try_admit("child"));
+    }
+
+    #[tokio::test]
+    async fn a_waiter_looks_at_the_line_again_by_itself() {
+        let host = Arc::new(Rig::default());
+        host.active.lock().unwrap().push("busy".into());
+        let mut config = turn_ceiling_defaults(1, Some("1"));
+        config.poll_ms = 5;
+        let ceiling = Arc::new(TurnCeiling::new(host.clone(), config));
+        let waiting = ceiling.admit("next");
+        host.active.lock().unwrap().clear();
+        tokio::time::timeout(Duration::from_secs(5), waiting).await.expect("admitted");
+    }
+
+    #[test]
+    fn an_admission_that_never_opens_a_turn_gives_its_place_back() {
+        let (ceiling, host) = rig(Some(2));
+        host.active.lock().unwrap().push("a".into());
+        assert!(ceiling.try_admit("ghost"));
+        assert!(ceiling.full().is_some());
+        host.now.fetch_add(61_000, Ordering::SeqCst);
+        assert!(ceiling.full().is_none());
+    }
+
+    #[tokio::test]
+    async fn a_parent_whose_child_waited_passes_once_ahead_of_the_line() {
+        let (ceiling, host) = rig(Some(1));
+        host.active.lock().unwrap().push("other".into());
+        drop(ceiling.admit("in-line"));
+        ceiling.credit("parent");
+        ceiling.use_credit("parent");
+        assert!(ceiling.try_admit("parent"));
+        host.now.fetch_add(61_000, Ordering::SeqCst);
+        ceiling.use_credit("parent");
+        assert!(!ceiling.try_admit("parent"));
+    }
+}

@@ -197,6 +197,15 @@ pub trait HostPorts: Send + Sync {
     fn stop_card_processes(&self, _card_id: &str) -> Option<PortFuture<PortResult<()>>> {
         None
     }
+    /// The machine-wide ceiling on turns: a resume nobody asked for takes a place
+    /// here, or is held with the sentence returned.
+    fn machine_turns_hold(&self, _session_key: &str) -> Option<String> {
+        None
+    }
+    /// The sentence that holds the whole queue while the machine is full.
+    fn machine_turns_full(&self) -> Option<String> {
+        None
+    }
     fn catch_all_project_path(&self) -> Option<String> {
         None
     }
