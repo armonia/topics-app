@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use sha2::{Digest, Sha256};
 use serde_json::{json, Map, Value};
 use topics_server_core::js::stringify;
 use topics_server_core::rusqlite::{params, Connection};
@@ -194,6 +195,12 @@ pub fn run_view(db: &Connection, row: &RunRow) -> Result<Value, Fail> {
     }))
 }
 
+/// Names what the job says now: who switches it on sends it back, so the signature covers it.
+fn content_digest(row: &JobRow) -> String {
+    let said = stringify(&json!([row.name, row.action_json, row.schedule_json, row.project_id, row.deliver_json]));
+    Sha256::digest(said.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
+}
+
 pub fn job_view(db: &Connection, row: &JobRow, now: i64) -> Result<Value, Fail> {
     let job = parse_job(row)?;
     let last = one(db, "SELECT * FROM scheduled_job_runs WHERE job_id = ? AND status != 'missed' ORDER BY created_at DESC, rowid DESC LIMIT 1", [&row.id], RunRow::read)?;
@@ -212,6 +219,7 @@ pub fn job_view(db: &Connection, row: &JobRow, now: i64) -> Result<Value, Fail> 
         "id": job.id, "name": job.name, "projectId": job.project_id, "schedule": job.schedule_value, "action": job.action,
         "deliver": deliver, "policy": job.policy, "enabled": job.enabled, "shadow": job.shadow,
         "nextRunAt": row.next_run_at, "createdBy": row.created_by, "createdAt": row.created_at, "updatedAt": row.updated_at,
+        "contentDigest": content_digest(row),
         "waitsForSwitchOn": !job.shadow && (row.awaiting_owner == 1 || born_off),
         "lastRun": last,
     }))
@@ -288,6 +296,16 @@ impl JobsService {
     fn view_of(&self, db: &Connection, id: &str) -> Outcome<Value> {
         let row = job_row(db, id)?.ok_or_else(|| refused(404, "Job not found."))?;
         Ok(job_view(db, &row, self.host.now_ms())?)
+    }
+
+    /// The action of a job an unsigned request would start is read before anything else about it
+    /// (`startWithoutPerson`): its refusal is the one the caller gets.
+    pub fn check_start_without_person(&self, input: &Map<String, Value>) -> Outcome<()> {
+        if matches!(input.get("enabled"), None | Some(Value::Null | Value::Bool(true))) {
+            self.parse_action(input.get("action"))?;
+            project_of(input.get("projectId"))?;
+        }
+        Ok(())
     }
 
     /// With an id and an initial state given, so an importer brings jobs over as they were (R31).

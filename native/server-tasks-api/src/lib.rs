@@ -13,6 +13,7 @@ mod call;
 mod card_refs;
 mod deploy;
 mod etag;
+pub use etag::tag as etag_of;
 mod git;
 mod guards;
 mod guests;
