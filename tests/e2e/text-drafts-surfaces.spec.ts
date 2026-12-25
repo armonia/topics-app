@@ -315,6 +315,42 @@ test("an unsaved edit in the Files tab", async ({ page, request }) => {
   }
 });
 
+test("a file of secrets says it is not kept, and nothing of it is stored", async ({ page, request }) => {
+  test.info().annotations.push({ type: "spec", description: "WINDOW-08" });
+  const project = await seedFileProject(request, "draft-secret");
+  writeFileSync(`${project.tmpDir}/auth.json`, "{}\n");
+  try {
+    await resetPaneStore(request, []);
+    await seedProjectPane(request, project.tmpDir);
+    await request.put(`${API}/ui-state/${projectPanesKey(project.tmpDir)}`, {
+      data: { nonChatPanes: [{ id: "files:drafts", type: "files", title: "Files" }], openChatTopicIds: [] },
+    });
+    const home = page.getByTestId("project-window");
+    const editor = home.getByTestId("editor-tabs").locator(".cm-content");
+    const notice = home.getByTestId("unsaved-notice");
+    const typeSecret = async () => {
+      if (!(await home.isVisible())) {
+        await page.locator(`[data-pane-id="project:${encodeURIComponent(project.tmpDir)}"]`).first().click({ timeout: 15_000 });
+      }
+      await expect(home).toBeVisible({ timeout: 20_000 });
+      if (!(await shown(editor, 3_000))) {
+        await expect(home.getByTestId("editor-tabs").or(home.getByText("Select a file to view its content")).first()).toBeVisible();
+        await home.getByTestId("file-tree").last().getByRole("treeitem", { name: /auth\.json/ }).click();
+      }
+      await editor.click();
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.type("token nobody should keep");
+    };
+    await goToApp(page);
+    await typeSecret();
+    await expect(notice).toContainText(/file of secrets|File di segreti/);
+    expect(await page.evaluate(() => Object.values(localStorage).filter((v) => v.includes("nobody should keep")))).toEqual([]);
+    await shoot(page, "secret-file", notice, typeSecret);
+  } finally {
+    await cleanupFileProject(request, project);
+  }
+});
+
 test("the instructions of an agent's chat", async ({ page, request }) => {
   test.info().annotations.push({ type: "spec", description: "TDRAFT-01" });
   await resetPaneStore(request, []);

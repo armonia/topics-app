@@ -11,6 +11,7 @@ import { Button } from '../../ui/primitives/Button';
 import { useT } from '../../hooks/useT';
 import { WARNING_TEXT } from '../../lib/popoverStyles';
 import type { FileNotice } from '../../lib/fileEdits';
+import { isNeverKept } from '../../lib/unsavedText';
 import { addCatalogue } from '../../lib/i18n';
 import UNSAVED_IT from '../../lib/i18n-unsaved-it';
 import UNSAVED_EN from '../../lib/i18n-unsaved-en';
@@ -37,7 +38,7 @@ export function UnsavedNotice({ notice, text, filename, darkMode, onSave, onThro
   const conflict = notice.kind === 'conflict';
   const words = conflict
     ? t(disk === null ? 'editor.unsaved.gone' : 'editor.unsaved.conflict')
-    : t(notice.kind === 'restored' ? 'editor.unsaved.restored' : 'editor.unsaved.unprotected');
+    : t(notice.kind === 'restored' ? 'editor.unsaved.restored' : isNeverKept(filename) ? 'editor.unsaved.neverKept' : 'editor.unsaved.unprotected');
   return (
     <>
       <div data-testid="unsaved-notice" data-kind={notice.kind} data-comparing={comparing && disk !== null} role="status" className="peer/unsaved flex flex-shrink-0 flex-wrap items-center gap-2 border-b border-app-border bg-elevated px-3 py-1.5 text-compact text-app-text-secondary">

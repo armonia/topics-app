@@ -45,6 +45,8 @@ const sameText = (a: string, b: string) => a === b || a.replace(/\r\n?/g, '\n') 
 /** Files that hold passwords or keys by their name. */
 const SECRET_FILE = /(^|\/)(\.env(rc|\.[^/]*)?|\.npmrc|\.netrc|id_(rsa|ecdsa|ed25519)|terraform\.tfvars|kubeconfig|auth\.json|[^/]*\.(pem|key|p12|pfx)|([^/]*[._-])?(secrets?|credentials?)([._-][^/]*)?)$/i;
 
+export const isNeverKept = (path: string): boolean => SECRET_FILE.test(path);
+
 const keyOf = (owner: string, openAs: string) => `${PREFIX}${owner}:${openAs}`;
 
 function parse(raw: string | null): UnsavedEntry | null {
@@ -74,7 +76,7 @@ const told = () => { if (typeof window !== 'undefined') window.dispatchEvent(new
 
 function put(entry: UnsavedEntry): boolean {
   // Both names: a harmless link may point at a file of secrets.
-  if (SECRET_FILE.test(entry.openAs) || SECRET_FILE.test(entry.file)) return false;
+  if (isNeverKept(entry.openAs) || isNeverKept(entry.file)) return false;
   const key = keyOf(entry.owner, entry.openAs);
   const value = JSON.stringify(entry);
   try {
