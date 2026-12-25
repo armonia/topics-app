@@ -39,7 +39,7 @@ import { paneZoomActions, usePaneZoomStore } from '../../state/paneZoom';
 import { useSpawnedBrowserMap } from '../../state/browserSpawner';
 import { useTopics, useTerminalSessions, useTopicsPending } from '../../contexts/TopicsContext';
 import { notifyPaneReflow } from './paneReflow';
-import { takesTheTitle } from './titleTab';
+import { PhoneTitle } from './PhoneTitle';
 
 /** A title adds nothing: the project's row in the column has the «+». */
 const NO_PANE_TYPES: never[] = [];
@@ -187,10 +187,10 @@ interface GroupLayoutProps {
   chromeless?: boolean;
   /**
    * The node on the window's title row where the tab of the surface in front
-   * goes when it takes the title (`takesTheTitle`: a browser, 25/11), and the
-   * call that tells the row its own tab gives way. Only with `chromeless` and
-   * one group: with a split every group has its bar. Absent while this window
-   * is not the pane in front.
+   * goes, after the project's (LAYOUT-TITLE-02), and the call that tells the
+   * row its own tab is now the level above. Only with `chromeless` and one
+   * group: with a split every group has its bar. Absent while this window is
+   * not the pane in front.
    */
   titleTabSlot?: HTMLElement | null;
   onTitleTab?: (taken: boolean) => void;
@@ -298,8 +298,8 @@ export function GroupLayout({
   // only while this one stands in its place.
   const leadGroup = leadingGid ? groupMap.get(leadingGid) : undefined;
   const leadActive = leadGroup?.activePaneId ? paneMap.get(leadGroup.activePaneId) : undefined;
-  const titleTabPaneId = chromeless && soloGroup && !isMobile && leadActive && takesTheTitle(leadActive) ? leadActive.id : null;
-  const titleTaken = !!titleTabSlot && !!titleTabPaneId;
+  const titleTabPaneId = chromeless && soloGroup && leadActive ? leadActive.id : null;
+  const titleTaken = !!titleTabSlot && (isMobile ? groups.some((g) => g.paneIds.length > 0) : !!titleTabPaneId);
   // Layout, not passive: the row swaps its tab before the frame is painted, so
   // the project's tab and the browser's never show together.
   useLayoutEffect(() => {
@@ -1420,6 +1420,8 @@ export function GroupLayout({
     const tabBar = (title: boolean) => (
           <PaneTabBar
             asTitle={title}
+            underProject={title && bareLead}
+            peers={groupPanes}
             className={title ? 'flex-initial min-w-0 app-drag-region' : undefined}
             hasLeadingBlock={!title && !!leadingSlot}
             subordinate={!title && subordinate && rowIdx === 0}
@@ -1768,6 +1770,7 @@ export function GroupLayout({
       );
     }
 
+    const phoneFront = flatPanes.find((p) => p.id === activePaneId);
     const notifications = new Map<string, number>();
     for (const p of flatPanes) {
       // Vista piatta: un solo gruppo, quindi «guardata» = attiva E app a fuoco.
@@ -1816,6 +1819,18 @@ export function GroupLayout({
             />
           </div>
         </div>}
+        {titleTabSlot && phoneFront && createPortal(
+          <PhoneTitle
+            pane={phoneFront}
+            actions={{
+              panes: flatPanes, activePaneId,
+              onClose: (id) => { const gid = groupIdOfPane(id); if (gid) onClosePane(gid, id); },
+              onCloseImmediate: onClosePaneImmediate ? (id) => { const gid = groupIdOfPane(id); if (gid) onClosePaneImmediate(gid, id); } : undefined,
+              onSettings, onStopStreaming, onRenameChat, onRenameBrowser, onToggleFissato, isFissato, projectPinKey, nonClosablePaneIds, linkContext,
+            }}
+          />,
+          titleTabSlot,
+        )}
         {belowSlot && <LeadingSlot node={belowSlot} />}
         {/* Stessa cosa nella vista piatta: vedi CHROME_BAR_CONSUMED. */}
         <div className={`flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden relative ${belowSlot || chromeless ? CHROME_BAR_CONSUMED : ''}`}>

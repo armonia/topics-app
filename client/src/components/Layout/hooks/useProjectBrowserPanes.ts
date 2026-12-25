@@ -43,6 +43,7 @@ import { setBrowserSpawner, spawnerOfBrowser } from '../../../state/browserSpawn
 import { chooseSplitOrientation } from '../gridWidths';
 import { tracePaneAttach } from '../../../lib/paneAttachTrace';
 import { claimProjectAgentNavigate, resolveProjectBrowserTargetGroup } from './projectBrowserPanePlan';
+import { isInProject } from '../../../state/projectRoots';
 
 export interface UseProjectBrowserPanesArgs {
   projectPath: string;
@@ -249,7 +250,7 @@ export function useProjectBrowserPanes({
       );
       if (inOpenChats) return 'open-chat';
       const t = topics[topicId];
-      return t && t.projectPath === projectPath ? 'project-path' : null;
+      return t && isInProject(t.projectPath, projectPath) ? 'project-path' : null;
     };
     const topicBelongsToThisProject = (topicId: string | undefined): boolean => topicMembership(topicId) !== null;
 
@@ -297,7 +298,7 @@ export function useProjectBrowserPanes({
       // "Apri nel workspace", which has no chat topic to key on) OR the topic is
       // one of ours (chat-driven /browser).
       const belongs =
-        (!!detail.projectPath && detail.projectPath === projectPath) ||
+        isInProject(detail.projectPath, projectPath) ||
         topicBelongsToThisProject(detail.topicId);
       tracePaneAttach('open-and-navigate received', { projectPath, contextId: detail.contextId ?? null, belongs });
       if (!belongs) return;
@@ -315,7 +316,7 @@ export function useProjectBrowserPanes({
     // project windows listen, so no app-level cell can take it.
     const handOverHandler = (e: Event) => {
       const d = (e as CustomEvent<ProjectBrowserHandOver>).detail;
-      if (!d?.url || !d.contextId || d.projectPath !== projectPath) return;
+      if (!d?.url || !d.contextId || !isInProject(d.projectPath, projectPath)) return;
       e.preventDefault();
       // The recorded spawner first (a terminal's, above all); with none, the
       // context itself, as the drain below and the base did. A chat's browser
@@ -344,7 +345,7 @@ export function useProjectBrowserPanes({
       const belongs =
         fromHere ||
         (!d.nearPaneId &&
-          ((!!d.projectPath && d.projectPath === projectPath) ||
+          (isInProject(d.projectPath, projectPath) ||
             topicBelongsToThisProject(d.topicId)));
       if (!belongs) return;
       e.preventDefault();

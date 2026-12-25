@@ -852,6 +852,16 @@ difetto: una verifica che conferma ciò che non ha esaminato.
 - **AND** un lookup incompleto o il superamento del limite non produce un falso
   rilievo
 
+#### Scenario: un commit unito in squash non è «fuori da main»
+
+- **GIVEN** un rapporto che cita un commit di un altro repo, unito in squash,
+  quindi non antenato del suo ramo principale
+- **WHEN** il rapporto viene verificato
+- **THEN** il rilievo `sha-off-main` non viene prodotto se il ramo principale ne
+  contiene già le modifiche, o se una PR unita del suo ramo contiene il commit
+- **AND** un commit che nessuna delle due prove trova resta segnalato
+- **AND** se git o GitHub non sanno rispondere non parte nessun rilievo
+
 #### Scenario: una consegna che nega il land per un commit assente da origin/main viene notata all'ingresso in review
 
 - **GIVEN** un rapporto di consegna che scrive "già su main" o "nessun commit
@@ -4147,6 +4157,32 @@ git vero, e il chip del nodo sopravvive al reload.
 - **THEN** `refs/heads/<branch>` SHALL esistere in questo checkout
 - **AND** `delivery_branch` e `delivery_commit` SHALL essere registrati
 
+#### Scenario: CI già verde sul commit consegnato
+- **GIVEN** una consegna di nodo il cui commit ha la CI di GitHub verde e i posti di misura tutti occupati
+- **THEN** la card SHALL entrare in `review` senza chiedere un posto
+- **AND** una CI verde su un altro commit SHALL NOT valere
+
+#### Scenario: CI rossa per colpa della card
+- **GIVEN** una consegna di nodo il cui commit ha la CI rossa, non ereditata da main
+- **THEN** la card SHALL tornare all'agente col nome del controllo, contando nei rimandi
+
+#### Scenario: un rosso della macchina non è della card
+- **GIVEN** una CI rossa solo per un runner perso, un passo di preparazione o un limite di tempo
+- **THEN** la card SHALL NOT tornare all'agente
+- **AND** un passo rimasto senza conclusione SHALL contare come runner perso
+- **AND** il rosso SHALL essere giudicato con `classifyEjection`, come fanno la coda di unione e il riconciliatore
+
+#### Scenario: le letture di GitHub non crescono col numero di consegne in attesa
+- **GIVEN** più consegne che aspettano la CI
+- **THEN** ogni consegna SHALL rileggerla ogni 3 minuti
+- **AND** una lista sola delle ultime corse SHALL rispondere a tutte quelle che ci stanno dentro
+- **AND** una lettura fallita SHALL NOT interrompere l'attesa di una CI vista in corso
+
+#### Scenario: l'attesa prima della review ha un tetto
+- **GIVEN** una consegna che aspetta la CI o un posto di misura
+- **THEN** il tetto SHALL essere scritto sulla riga della card e SHALL NOT ripartire al riavvio
+- **AND** allo scadere la card SHALL andare in `review` col motivo, dopo aver riletto la CI
+
 #### Scenario: il repository che il nodo non ha
 - **GIVEN** una origine git che nessun progetto del nodo conosce
 - **THEN** la risposta SHALL essere `no_such_repo`
@@ -5008,14 +5044,17 @@ Le note di revisione restano sulla vista diff: tornando da «Anteprima» a «Dif
 una nota in sospeso SHALL essere ancora al suo posto.
 
 Il `.md` reso e' un file consegnato che nessuno ha ancora rivisto:
-- l'HTML grezzo SHALL perdere gli elementi che eseguono codice o caricano un
-  altro documento (`script`, `iframe`, `frame`, `frameset`, `object`, `embed`)
-  e quelli che agiscono sull'intera pagina (`base`, `meta`, `link`, `style`,
-  `form`). L'app non ha CSP: un `<iframe srcdoc>` eseguirebbe il suo script con
-  l'origine dell'app. `FilePane` resta com'e';
+- l'HTML grezzo SHALL tenere solo gli elementi di un elenco (testo, tabelle,
+  immagini, `details`), e perdere ogni altro: quelli che eseguono codice o
+  caricano un altro documento (`script`, `iframe`, `object`, `embed`), quelli che
+  agiscono sull'intera pagina (`base`, `meta`, `link`, `style`, `form`), e quelli
+  a cui nessuno ha pensato. L'app non ha CSP: un `<iframe srcdoc>` eseguirebbe il
+  suo script con l'origine dell'app. Vale per ogni `.md` reso, anche aperto dal
+  disco in `FilePane` (BROWSER-PERM-01);
 - un link con uno schema (`https:`, `mailto:`) SHALL aprirsi come ogni link
-  dell'app, e un link relativo SHALL restare testo: nomina un file a quella
-  revisione, e seguito porterebbe via la pagina dell'app;
+  dell'app; uno verso un punto dello stesso file (`#…`, una nota) SHALL portare
+  li'; un link relativo SHALL restare testo: nomina un file a quella revisione, e
+  seguito porterebbe via la pagina dell'app;
 - quello che il file disegna SHALL restare dentro il riquadro dell'anteprima:
   un `style="position:fixed"`, o le classi dell'app (`fixed inset-0`), non
   coprono la finestra e i suoi pulsanti (`contain: paint` sul riquadro).
@@ -5570,9 +5609,15 @@ The composer of a landed card SHALL read as a plain note, not promise a turn to 
 
 Topics SHALL serve one line for heavy commands (tests, typechecks, builds, renders) that every harness on the machine can ask before running one. A request SHALL be admitted when a place is free and the machine has room, measured on available memory first and CPU second, never on how many agents exist; with nothing running the first request SHALL be admitted unless memory is critically low. A place held by a process SHALL live as long as that process does, and SHALL be freed when it dies. The client SHALL fail open: with Topics off, in error, or past the wait limit, the command runs.
 
+The number of places SHALL follow the machine's cores (a third of them, never under two), and a 1-minute load per core over the CPU ceiling SHALL hold the line like the CPU percentage does, the first holder included. The build of Topics itself (a release) SHALL wait in the same line.
+
 #### Scenario: a full line
 - **WHEN** every place is held and another command asks
 - **THEN** it SHALL wait, and SHALL be admitted as soon as a place frees
+
+#### Scenario: a queue of processes
+- **WHEN** the load is 7.5 per core and the CPU percentage is under its ceiling
+- **THEN** no command SHALL be admitted
 
 #### Scenario: a holder dies
 - **WHEN** the process holding a place exits without releasing it

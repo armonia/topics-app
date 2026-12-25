@@ -138,9 +138,9 @@ describe('capInput', () => {
 
 describe('readProxySettings', () => {
   test('the proxy\'s rules, with its defaults where a field is missing', () => {
-    expect(readProxySettings({ proxyEnabled: true, autoSwitch: true, rotationStrategy: 'margin', usageCap5h: null, usageCap7d: 90, usdEur: 0.9 })).toEqual({
+    expect(readProxySettings({ proxyEnabled: true, autoSwitch: true, rotationStrategy: 'margin', usageCap5h: null, usageCap7d: 90 })).toEqual({
       proxyEnabled: true, autoSwitch: true, notifications: true, rotationStrategy: 'margin', rotationIntervalMin: 60, maxConcurrentPerAccount: 8,
-      serializeRequests: false, usageCap5h: null, usageCap7d: 90, usageCapHoldMin: 10, usdEur: 0.9,
+      serializeRequests: false, usageCap5h: null, usageCap7d: 90, usageCapHoldMin: 10,
       serializeDelayMs: 200, commitTokenUsage: false, sessionMonitor: false,
     });
     expect(readProxySettings({ proxyEnabled: true, serializeDelayMs: 0, commitTokenUsage: true, sessionMonitor: true }))

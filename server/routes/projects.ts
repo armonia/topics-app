@@ -53,6 +53,7 @@ import { QUOTA_LIMIT_CHOICES } from "../../shared/usage-shapes";
 import { unpinProjectFromUiState } from "./topics-ui-state";
 import { parseSessionDefaultsPatch, projectSessionDefaults, sessionDefaultsView, writeProjectSessionDefaults } from "../lib/session-defaults";
 import { listProviders } from "../providers";
+import { resolveRequestSigner } from "../lib/request-signer";
 import { isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
 import { worldRefusal } from "../lib/permission-widening";
 import { channelsPatch } from "../lib/project-channels-patch";
@@ -601,7 +602,7 @@ export function createProjectsRouter(ctx: AppContext): RouteHandler {
           const body = await readJSON(req);
           if (!body) return errorResponse(400, "body required");
           const patch: { name?: string; color?: string | null; icon?: string | null; incognito?: boolean; orgId?: string | null; publishMode?: PublishMode; channelChats?: string[]; permissionPolicy?: PermissionPolicy | null; permissionRules?: string | null } = {};
-          const channels = channelsPatch(body);
+          const channels = channelsPatch(body, () => resolveRequestSigner(req, ctx.db).kind === "human");
           if ("error" in channels) return errorResponse(channels.status, channels.error);
           Object.assign(patch, channels);
           if (body.publishMode !== undefined) {

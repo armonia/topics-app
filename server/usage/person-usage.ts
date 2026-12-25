@@ -57,17 +57,32 @@ export interface QuotaHistorySample {
  */
 export const QUOTA_RESET_MIN_DROP = 5;
 
+/**
+ * A provider can answer 0 once and the real value a moment later (55 -> 0 -> 56 within a minute).
+ * Read as a reset it charges the whole week again. A real reset never climbs back to the old value this soon.
+ */
+export const QUOTA_FALSE_DROP_MS = 30 * 60_000;
+
 /** Points per hour (key = whole hour since epoch): rises of the 7d % of every Claude account. */
 export function pointsPerHour(lines: QuotaHistorySample[], sinceMs: number, untilMs: number): Map<number, number> {
   const out = new Map<number, number>();
   const prev = new Map<string, number>();
-  for (const l of [...lines].sort((a, b) => a.t - b.t)) {
+  const sorted = [...lines].sort((a, b) => a.t - b.t);
+  const climbsBack = (from: number, key: string, before: number): boolean => {
+    for (let i = from + 1; i < sorted.length && (sorted[i]!.t - sorted[from]!.t) * 1000 <= QUOTA_FALSE_DROP_MS; i++) {
+      const v = sorted[i]!.s?.[key];
+      if (v !== undefined && v > before - QUOTA_RESET_MIN_DROP) return true;
+    }
+    return false;
+  };
+  for (const [i, l] of sorted.entries()) {
     for (const [k, v] of Object.entries(l.s ?? {})) {
       if (!k.startsWith("claude|") || !k.endsWith("|7d") || !Number.isFinite(v)) continue;
       const t = l.t * 1000;
       const p = prev.get(k);
       // Noise is filtered before the window check: a small dip just before `sinceMs` must not lower `prev`.
       if (p !== undefined && v < p && p - v < QUOTA_RESET_MIN_DROP) continue; // read noise, keep `p`
+      if (p !== undefined && p - v >= QUOTA_RESET_MIN_DROP && climbsBack(i, k, p)) continue; // false reading, keep `p`
       if (p !== undefined && t >= sinceMs && t <= untilMs) {
         const d = v >= p ? v - p : v;
         if (d > 0) {

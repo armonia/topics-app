@@ -135,6 +135,14 @@ describe("F5: the heaviest background command, and nothing else", () => {
 });
 
 describe("F6: what a freeze must never reach", () => {
+  // @covers TURN-CEILING-05
+  test("the same screen answers for a tree that is not a command: a served one is not stoppable", async () => {
+    const procs = [...BASE, ...shell(51000, "bun run dev", { cores: 0.6, footprintGB: 1 }), ...shell(52000, "bun queue.ts", { cores: 0.5, footprintGB: 1 })];
+    const w = world({ procs, sessions: [], outsidePeers: async (pids) => (pids.includes(51000) ? [777] : []) });
+    expect(await w.freezer.stoppable(51000)).toBe(false);
+    expect(await w.freezer.stoppable(52000)).toBe(true);
+  });
+
   test("a session nobody declared has no roots at all: a human shell pane is never enumerated", async () => {
     const w = world({ procs: [...BASE, ...shell(51000, "vim", { cores: 1, footprintGB: 3 })], sessions: [] });
     await twoBeats(w);

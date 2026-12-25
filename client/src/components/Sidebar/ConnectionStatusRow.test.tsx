@@ -27,9 +27,13 @@ describe('ConnectionStatusRow', () => {
     expect(html()).toContain('data-phase="connecting"');
 
     connectionProgress.opened(now);
-    connectionProgress.lost(now, 4_000);
+    connectionProgress.lost(now - 3_000, 7_000);
     expect(html()).toContain('data-phase="reconnecting"');
-    expect(html()).toMatch(/4s/);
+    expect(html(), 'the first retry is not counted yet').toMatch(/3s<\/span>/);
+    connectionProgress.attempting(now);
+    connectionProgress.attempting(now);
+    connectionProgress.lost(now, 4_000);
+    expect(html(), 'from the second on: its number and the countdown').toMatch(/ 2 · [^<]*4s/);
 
     connectionProgress.offline();
     expect(html()).toContain('data-phase="offline"');
@@ -56,7 +60,7 @@ describe('ConnectionStatusRow', () => {
       shapes.push([/class="flex h-6 /.test(h), /class="flex h-1 gap-1/.test(h), /data-testid="ws-connection-detail"[^>]*truncate/.test(h), /aria-label="[^"]+"/.test(h)].join());
     };
     connectionProgress.attempting(now - 2_000); shape();
-    connectionProgress.opened(now); connectionProgress.lost(now, 4_000); shape();
+    connectionProgress.opened(now); connectionProgress.lost(now - 3_000, 4_000); shape();
     connectionProgress.offline(); shape();
     connectionProgress.serverRestarting(); shape();
     connectionProgress.opened(now); shape();
@@ -71,7 +75,7 @@ describe('ConnectionStatusRow', () => {
     connectionProgress.stateLoaded();
     expect(cached('Server unreachable')).toContain('data-phase="cachedData"');
     expect(cached(null)).toBe('');
-    connectionProgress.lost(Date.now(), 1_000);
+    connectionProgress.lost(Date.now() - 3_000, 1_000);
     expect(cached('Server unreachable'), 'a link alarm wins over the data notice').toContain('data-phase="reconnecting"');
   });
 });

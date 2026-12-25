@@ -8,13 +8,17 @@ import type { AppContext } from "../types";
 import { listSessionCliPids } from "../providers/session-pids";
 import { readNativeUsage } from "../providers/native-usage-registry";
 import { listNativeCommands } from "../lib/native-command-registry";
-import { fleetCpuCores, getFleetUsage, lastFleetTable, resolveFleetRoots, responsiblePid } from "../lib/fleet-usage";
+import { detachedSessionPids, fleetCpuCores, getFleetUsage, lastFleetTable, resolveFleetRoots, responsiblePid } from "../lib/fleet-usage";
 import { listTerminalOwners } from "../routes/terminal";
 import { listSessionOwnedProcesses, listUnownedScriptPids } from "../routes/processes";
+import { createDetachedLineage } from "../lib/detached-lineage";
+import { listServerJobs } from "../lib/server-jobs";
+import { runningSubagents } from "../lib/subagent-store";
 import { createTaskService } from "./tasks";
 import { projectIdForPath } from "../../shared/board";
+import type { Task } from "./task-shapes";
 import { projectLabel } from "../../shared/project-label";
-import { createSessionConsumption, type ConsumptionDeps, type SessionConsumptionService, type UsageReading } from "./session-consumption";
+import { createSessionConsumption, type ConsumptionDeps, type ConsumptionTask, type SessionConsumptionService, type UsageReading } from "./session-consumption";
 import type { SessionUsage } from "./transcript-usage";
 
 /** The dispatcher's transcript reader (children included), set by `server.ts` where it is built. */
@@ -22,6 +26,15 @@ let transcriptUsage: ((sessionKey: string) => SessionUsage) | null = null;
 export function setTranscriptUsageReader(fn: ((sessionKey: string) => SessionUsage) | null): void {
   transcriptUsage = fn;
 }
+
+const toConsumptionTask = (t: Task, here: string | null): ConsumptionTask => ({
+  id: t.id, text: t.text, projectId: t.projectId, model: t.model ?? null,
+  machineId: t.machineId && t.machineId !== here ? t.machineId : null,
+  assignedTopicId: t.assignedTopicId ?? null,
+  inProgressAt: t.inProgressAt ?? null, updatedAt: t.updatedAt ?? null,
+  agentTokens: t.agentTokens ?? 0, awaitingAnswer: t.awaitingAnswer === true,
+  from: t.runInitiatorDeviceName ?? t.runInitiatorPersonName ?? null,
+});
 
 export function liveConsumptionDeps(ctx: AppContext): ConsumptionDeps {
   const tasks = createTaskService(ctx.db);
@@ -38,6 +51,22 @@ export function liveConsumptionDeps(ctx: AppContext): ConsumptionDeps {
 
   return {
     now: () => Date.now(),
+    lineage: createDetachedLineage(),
+    serverJobs: listServerJobs,
+    cardById(taskId) {
+      try {
+        const t = tasks.get(taskId);
+        return t ? toConsumptionTask(t.task, local()) : null;
+      } catch { return null; }
+    },
+    subagents() {
+      try {
+        return runningSubagents(ctx.db).map((s) => ({
+          key: s.sessionKey ?? s.id, parentKey: s.parentSessionKey, name: s.name, startedAt: Date.parse(s.createdAt) || null,
+          machine: s.remoteMachineId ? ctx.machineStore.get(s.remoteMachineId)?.name ?? s.remoteMachineId : null,
+        }));
+      } catch { return []; }
+    },
     async table() {
       const fleet = await getFleetUsage();
       const t = lastFleetTable();
@@ -52,17 +81,11 @@ export function liveConsumptionDeps(ctx: AppContext): ConsumptionDeps {
     },
     tasks() {
       const here = local();
-      return tasks.list({ scope: "all", status: "in_progress", rootsOnly: true, includeOrphanSubtasks: true }).map((t) => ({
-        id: t.id, text: t.text, projectId: t.projectId, model: t.model ?? null,
-        machineId: t.machineId && t.machineId !== here ? t.machineId : null,
-        assignedTopicId: t.assignedTopicId ?? null,
-        inProgressAt: t.inProgressAt ?? null, updatedAt: t.updatedAt ?? null,
-        agentTokens: t.agentTokens ?? 0, awaitingAnswer: t.awaitingAnswer === true,
-        from: t.runInitiatorDeviceName ?? t.runInitiatorPersonName ?? null,
-      }));
+      return tasks.list({ scope: "all", status: "in_progress", rootsOnly: true, includeOrphanSubtasks: true }).map((t) => toConsumptionTask(t, here));
     },
     terminals: () => listTerminalOwners(),
-    cliPids: () => listSessionCliPids(),
+    // The CLI of each chat, plus what a chat left detached: both are heads of trees billed to it.
+    cliPids: () => [...listSessionCliPids(), ...[...detachedSessionPids()].flatMap(([sessionKey, pids]) => pids.map((pid) => ({ sessionKey, pid })))],
     nativeCommands: () => listNativeCommands().map((c) => ({ sessionKey: c.sessionKey, pid: c.pid })),
     scriptOwners: () => listSessionOwnedProcesses(),
     unownedScripts: () => listUnownedScriptPids(),
@@ -81,13 +104,13 @@ export function liveConsumptionDeps(ctx: AppContext): ConsumptionDeps {
       } catch { return null; }
     },
     topicsBySessionKey(keys) {
-      const out = new Map<string, { id: string; name: string; projectPath: string | null; model: string | null }>();
+      const out = new Map<string, { id: string; name: string; projectPath: string | null; model: string | null; icon: string | null }>();
       if (keys.length === 0) return out;
       try {
         const holes = keys.map(() => "?").join(",");
-        const rows = ctx.db.prepare(`SELECT id, name, session_key, project_path, model FROM topics WHERE session_key IN (${holes})`)
-          .all(...keys) as Array<{ id: string; name: string; session_key: string; project_path: string | null; model: string | null }>;
-        for (const r of rows) out.set(r.session_key, { id: r.id, name: r.name, projectPath: r.project_path, model: r.model });
+        const rows = ctx.db.prepare(`SELECT id, name, session_key, project_path, model, icon FROM topics WHERE session_key IN (${holes})`)
+          .all(...keys) as Array<{ id: string; name: string; session_key: string; project_path: string | null; model: string | null; icon: string | null }>;
+        for (const r of rows) out.set(r.session_key, { id: r.id, name: r.name, projectPath: r.project_path, model: r.model, icon: r.icon });
       } catch { /* a topic that cannot be read is a session without a name: its key stands in */ }
       return out;
     },

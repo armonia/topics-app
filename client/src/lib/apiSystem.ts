@@ -253,8 +253,8 @@ export interface AppBehaviorSettings extends SessionDefaultSettings {
    *  `null` or `false` = OFF: it writes objects into the user's repository on
    *  every turn, so it is turned on by hand or not at all. */
   turnCheckpointsEnabled: boolean | null;
-  /** Hold off idle sleep while an agent works. `null` = on. */
-  keepAwakeEnabled: boolean | null;
+  keepAwakeEnabled: boolean | null; // hold off idle sleep while an agent works; `null` = on
+  heatControlEnabled: boolean | null; // slow work down while the computer is busy; `null` = on
   preJobAwakeMinutes: number | null; // keep-awake minutes before the next job; `null` = off
   scheduleWakeEnabled: boolean | null; // macOS one-shot pmset wake before the next job; `null` = off
   /** The calendar sync (card aa641133). `null` or `false` = off, and nothing
@@ -292,7 +292,7 @@ export interface AppBehaviorSettings extends SessionDefaultSettings {
   cargoTargetMode: 'shared' | 'per-worktree' | null; // `null` = shared
   /** `off` | `merged`: may cleanup remove worktrees made outside the root. `null` = off. */
   gcForeign: 'off' | 'merged' | null;
-  worktreeGcMode: 'list' | 'remove' | null; // the timed cleanup only logs its plan, or acts on it; `null` = list
+  worktreeGcMode: 'list' | 'saved' | 'remove' | null; // the timed cleanup logs its plan, removes what is saved in full, or all of it; `null` = saved
   /** Days of silence before an unmerged branch's worktree counts as stale. `null` = 7. */
   worktreeAbandonDays: number | null;
   /** `off` | `topics`: the worktree hooks in the Claude sessions Topics launches. `null` = topics. */

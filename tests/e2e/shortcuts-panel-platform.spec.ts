@@ -36,7 +36,7 @@ async function openPanel(page: Page) {
   await page.goto("/");
   await page.waitForSelector('[aria-label="Topics sidebar"]', { timeout: 20000 });
   await page.keyboard.press("Meta+?");
-  const panel = page.getByRole("dialog", { name: "Keyboard Shortcuts" });
+  const panel = page.getByRole("dialog", { name: "Scorciatoie da tastiera" });
   await expect(panel).toBeVisible({ timeout: 10000 });
   return panel;
 }
@@ -70,7 +70,7 @@ test.describe("Pannello scorciatoie · i tasti sono quelli di QUESTA tastiera", 
     // "Ctrl+Shift+Tab / Ctrl+Shift+Tab".
     await pretendPlatform(page, "Win32");
     const panel = await openPanel(page);
-    const row = panel.getByText("Previous panel", { exact: true }).locator("xpath=..");
+    const row = panel.getByText("Pannello precedente", { exact: true }).locator("xpath=..");
     await expect(row).toBeVisible();
     const chips = await row.locator("kbd").allTextContents();
     expect(chips).toEqual(["Ctrl", "Shift", "Tab"]);

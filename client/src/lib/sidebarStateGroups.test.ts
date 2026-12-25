@@ -152,6 +152,17 @@ describe('groupSidebarItemsByState', () => {
     expect(groupSidebarItemsByState([p], none).rest[0]).toBe(p);
   });
 
+  test('a chat that leaves a project inside a folder leaves the number of both', () => {
+    const lit = (id: string): SidebarItem => ({ ...chat(id), notificationCount: 1, projectPath: '/folder/inner' });
+    const inner: SidebarItem = { ...project('/folder/inner', [lit('asks'), lit('stays')]), inFolder: true, notificationCount: 2 };
+    const folder: SidebarItem = { ...project('/folder', [inner]), notificationCount: 2 };
+    const g = groupSidebarItemsByState([folder], rows({ 't:asks': 'needs-you' }));
+    expect(g['needs-you'].map(i => i.name)).toEqual(['asks']);
+    expect(g.rest[0].notificationCount).toBe(1);
+    expect(g.rest[0].children?.[0].notificationCount).toBe(1);
+    expect(g.rest[0].children?.[0].children?.map(c => c.name)).toEqual(['stays']);
+  });
+
   test('nessun item si perde né si duplica', () => {
     const items = [chat('a'), terminal('s1'), project('/p'), chat('b'), terminal('s2')];
     const g = groupSidebarItemsByState(items, rows({ 't:a': 'needs-you', 's:s2': 'finished', 't:b': 'working', 's:s1': 'working' }));

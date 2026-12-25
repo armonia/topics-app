@@ -82,7 +82,7 @@ export function createWorkClockMethods(db: Database, _opts: ServiceOpts, shared:
   const card = (taskId: string) => rowToTask(getTaskRow(taskId));
 
   return {
-    startWork({ taskId, reason = "next-turn" }) {
+    startWork({ taskId, reason = "next-turn", underWay = false }) {
       const row = clockRow(taskId);
       if (!row) return null;
       return inOne(() => {
@@ -90,7 +90,8 @@ export function createWorkClockMethods(db: Database, _opts: ServiceOpts, shared:
         // Already running (a turn reattached after a restart): the same stretch goes on.
         if (row.work_since) return book(row, at, at, false).dropped ? card(taskId) : null;
         const worked = row.agent_ms ?? 0;
-        writeEstimate(row, at);
+        // Two minutes counted of a run that lasted ten, held against an estimate, read as a record.
+        if (!underWay) writeEstimate(row, at);
         db.prepare("UPDATE tasks SET work_since = ?, work_held_at = NULL, work_hold_reason = NULL WHERE id = ?").run(at, taskId);
         if (worked > 0 || row.work_held_at) mark(taskId, at, "resume", worked, reason);
         return card(taskId);

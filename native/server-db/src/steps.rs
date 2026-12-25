@@ -4,6 +4,7 @@
 
 use rusqlite::types::Value;
 use rusqlite::{params, Connection};
+use unicode_normalization::UnicodeNormalization as _;
 
 use crate::js::{self, Json};
 use crate::migrate::cell;
@@ -31,9 +32,158 @@ pub(crate) fn run(file: &str, db: &Connection, env: &dyn Env) -> Result<()> {
             }
         }
         "20261221180945-board-kickoff-rules.sql" => seed_topics_app_kickoff_rules(db)?,
+        "20261223074137-topic-name-source.sql" => {
+            let marked = mark_provisional_names(db)?;
+            if marked > 0 {
+                env.log(&format!(
+                    "[DB] {marked} chat(s) named after their first words: the AI may name them"
+                ));
+            }
+        }
         _ => {}
     }
     Ok(())
+}
+
+/// `markProvisionalNames`: marks 'auto' the old chats whose name is certainly
+/// the start of their first message. Names stay as they are. Returns how many.
+fn mark_provisional_names(db: &Connection) -> Result<usize> {
+    let mut statement = db.prepare("SELECT id, name, session_key FROM topics WHERE name_source = 'user' AND length(name) <= 45 AND instr(name, ' ') > 0")?;
+    let chats = statement
+        .query_map([], |r| Ok((cell(r, 0)?, cell(r, 1)?, cell(r, 2)?)))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut first = db.prepare("SELECT content FROM messages WHERE session_key = ? AND role = 'user' ORDER BY sort_order, timestamp LIMIT 1")?;
+    let mut mark = db.prepare("UPDATE topics SET name_source = 'auto' WHERE id = ?")?;
+    let mut marked = 0;
+    for (id, name, session_key) in chats {
+        let mut rows = first.query([&session_key])?;
+        let Some(row) = rows.next()? else { continue };
+        let (Value::Text(name), Value::Text(message)) = (name, cell(row, 0)?) else {
+            continue;
+        };
+        if !is_provisional_name(&name, &message) {
+            continue;
+        }
+        mark.execute([&id])?;
+        marked += 1;
+    }
+    Ok(marked)
+}
+
+/// `ownWords` of `shared/chat-name.ts`: what the person wrote, without what the
+/// composer wraps around it.
+fn own_words(content: &str) -> String {
+    const OPEN: &str = "[Context files]";
+    const CLOSE: &str = "[/Context files]";
+    let mut text = String::new();
+    let mut rest = content;
+    while let Some(start) = rest.find(OPEN) {
+        let after = &rest[start + OPEN.len()..];
+        let Some(end) = after.find(CLOSE) else { break };
+        text.push_str(&rest[..start]);
+        rest = &after[end + CLOSE.len()..];
+    }
+    text.push_str(rest);
+
+    // The line terminators of a JavaScript `^`/`$` with the `m` flag.
+    let ends_line = |c: char| matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}');
+    let attached = |line: &str| line.starts_with("[Attached file: ") && line.ends_with(']');
+    let kept: String = text
+        .split_inclusive(ends_line)
+        .map(|piece| {
+            let line = piece.trim_end_matches(ends_line);
+            if attached(line) {
+                &piece[line.len()..]
+            } else {
+                piece
+            }
+        })
+        .collect();
+
+    let mut own = kept.trim_matches(js::is_space);
+    while own.starts_with('>') {
+        match own.find(ends_line) {
+            None => own = "",
+            Some(at) if own[at..].starts_with('\n') => own = &own[at + 1..],
+            Some(_) => break,
+        }
+    }
+    own.trim_matches(js::is_space).to_string()
+}
+
+/// `provisionalName`: the first five words, at most 40 UTF-16 units.
+fn provisional_name(text: &str) -> String {
+    let mut without_links = String::new();
+    let mut rest = text;
+    while let Some(at) = rest.find("http") {
+        let tail = &rest[at + 4..];
+        let address = tail
+            .strip_prefix("s://")
+            .or_else(|| tail.strip_prefix("://"))
+            .filter(|a| a.starts_with(|c| !js::is_space(c)));
+        match address {
+            Some(address) => {
+                without_links.push_str(&rest[..at]);
+                rest = address.find(js::is_space).map_or("", |end| &address[end..]);
+            }
+            None => {
+                without_links.push_str(&rest[..at + 4]);
+                rest = tail;
+            }
+        }
+    }
+    without_links.push_str(rest);
+    without_links.retain(|c| !"#*_`~[]()".contains(c));
+    let mut name = without_links
+        .split(js::is_space)
+        .filter(|w| !w.is_empty())
+        .take(5)
+        .collect::<Vec<_>>()
+        .join(" ");
+    let units = js::utf16(&name);
+    if units.len() > 40 {
+        let cut = String::from_utf16_lossy(&units[..40]);
+        name = format!("{}\u{2026}", cut.trim_matches(js::is_space));
+    }
+    let mut chars = name.chars();
+    match chars.next() {
+        // `charAt(0)` of an astral character is half of it: nothing changes.
+        Some(first) if first.len_utf16() == 1 => first.to_uppercase().chain(chars).collect(),
+        _ => name,
+    }
+}
+
+/// A name without what may differ between two spellings of the same one.
+fn bare(name: &str) -> String {
+    let text: String = name
+        .nfc()
+        .map(|c| if matches!(c, '\u{2018}' | '\u{2019}') { '\'' } else { c })
+        .collect();
+    let trimmed = text.trim_end_matches(js::is_space);
+    let dotless = trimmed
+        .strip_suffix('\u{2026}')
+        .or_else(|| trimmed.strip_suffix("..."))
+        .unwrap_or(&text);
+    dotless
+        .split(js::is_space)
+        .filter(|w| !w.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
+}
+
+/// `isProvisionalName`: whether a name is certainly the machine's.
+fn is_provisional_name(name: &str, first_message: &str) -> bool {
+    let text = own_words(first_message);
+    let made = provisional_name(&text);
+    if !made.contains(' ') || bare(name) != bare(&made) {
+        return false;
+    }
+    let mut lines = text.split('\n').filter(|l| !l.trim_matches(js::is_space).is_empty());
+    match (lines.next(), lines.next()) {
+        (Some(first), Some(_)) => bare(first) != bare(name),
+        _ => true,
+    }
 }
 
 /// A column of `messages` that may be stored as zstd: `None` for NULL, an error

@@ -106,6 +106,13 @@ fn patch_settings(call: &mut Call, project_id: &str) -> Routed {
     if body.get("delegateSightOk") == Some(&json!(true)) && !truthy(&call.ports.is_verified_person(call.headers())?) {
         return Ok(Some(reply(&call.ports.person_only_body(json!("switching the delegated sight-ok"))?, 403)));
     }
+    // The merge switch is the board's approval default: only a person moves it.
+    if let Some(wanted) = body.get("dispatchAutoMerge").filter(|v| v.is_boolean()) {
+        let current = call.ports.svc_get_board_settings(json!(project_id))?;
+        if current.get("dispatchAutoMerge") != Some(wanted) && !truthy(&call.ports.is_verified_person(call.headers())?) {
+            return Ok(Some(reply(&call.ports.person_only_body(json!("changing who approves merges on a board"))?, 403)));
+        }
+    }
     // More checks than the cap: said, never truncated.
     if let Some(checks) = body.get("reviewChecks").and_then(Value::as_array) {
         let max = call.constant("MAX_CHECKS")?;

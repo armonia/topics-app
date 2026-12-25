@@ -95,6 +95,7 @@ const EMPTY: AppSettings = {
   profileShareToken: null,
   turnCheckpointsEnabled: null,
   keepAwakeEnabled: null,
+  heatControlEnabled: null,
   preJobAwakeMinutes: null,
   scheduleWakeEnabled: null,
   calendarEnabled: null,
@@ -137,6 +138,7 @@ const EMPTY: AppSettings = {
   dockCount: null,
   finishedSeenAfterHours: null,
   finishedSessionPhrases: null,
+  relayedTurnOpenings: null,
   machineHealth: null,
   processReaper: null,
   agentDeletableFolders: null,
@@ -169,6 +171,7 @@ interface Row {
   profile_share_token: string | null;
   turn_checkpoints_enabled: number | null;
   keep_awake_enabled: number | null;
+  heat_control_enabled: number | null;
   pre_job_awake_minutes: number | null;
   schedule_wake_enabled: number | null;
   calendar_enabled: number | null;
@@ -211,6 +214,7 @@ interface Row {
   dock_count: string | null;
   finished_seen_after_hours: number | null;
   finished_session_phrases: string | null;
+  relayed_turn_openings: string | null;
   machine_health_json: string | null;
   process_reaper_json: string | null;
   agent_deletable_folders: string | null;
@@ -249,6 +253,8 @@ function rowToSettings(r: Row): AppSettings {
       r.turn_checkpoints_enabled == null ? null : r.turn_checkpoints_enabled === 1,
     keepAwakeEnabled:
       r.keep_awake_enabled == null ? null : r.keep_awake_enabled === 1,
+    heatControlEnabled:
+      r.heat_control_enabled == null ? null : r.heat_control_enabled === 1,
     preJobAwakeMinutes: r.pre_job_awake_minutes ?? null,
     scheduleWakeEnabled:
       r.schedule_wake_enabled == null ? null : r.schedule_wake_enabled === 1,
@@ -295,6 +301,7 @@ function rowToSettings(r: Row): AppSettings {
     dockCount: r.dock_count ?? null,
     finishedSeenAfterHours: r.finished_seen_after_hours ?? null,
     finishedSessionPhrases: r.finished_session_phrases ?? null,
+    relayedTurnOpenings: r.relayed_turn_openings ?? null,
     machineHealth: r.machine_health_json ?? null,
     processReaper: r.process_reaper_json ?? null,
     agentDeletableFolders: r.agent_deletable_folders ?? null,
@@ -327,7 +334,7 @@ export function readAppSettings(): AppSettings {
                 claude_code_permission_mode, codex_approval_mode, claude_code_enabled,
                 output_language, discord_presence_enabled, discord_detail_level,
                 agent_runtime, profile_publish_cost, profile_share_token,
-                turn_checkpoints_enabled, keep_awake_enabled, pre_job_awake_minutes, schedule_wake_enabled, agent_bin_paths,
+                turn_checkpoints_enabled, keep_awake_enabled, heat_control_enabled, pre_job_awake_minutes, schedule_wake_enabled, agent_bin_paths,
                 calendar_enabled, calendar_feed_url,
                 calendar_refresh_minutes, calendar_horizon_days,
                 browser_store_cache_reap_enabled, browser_store_reap_enabled,
@@ -336,7 +343,7 @@ export function readAppSettings(): AppSettings {
                 cargo_target_mode, gc_foreign, worktree_gc_mode, worktree_abandon_days, claude_worktree_hooks,
                 worktree_quarantine_days, command_max_minutes, time_zone, quota_default_limit, quota_default_unit, subagent_cap_unit, subagent_child_cap, subagent_chain_cap, subagent_parent_cap, task_subagent_model,
                 session_default_provider, session_default_model, session_default_effort, session_default_fast,
-                owner_names_json, reserved_ask_classes_json, dock_count, finished_seen_after_hours, production_checkout, finished_session_phrases, machine_health_json, process_reaper_json, agent_deletable_folders, default_permission_policy,
+                owner_names_json, reserved_ask_classes_json, dock_count, finished_seen_after_hours, production_checkout, finished_session_phrases, relayed_turn_openings, machine_health_json, process_reaper_json, agent_deletable_folders, default_permission_policy,
                 mem_gate_compressor_pct, mem_gate_pressure_level, mem_gate_free_mb, mem_gate_swap_growth_mb, mem_gate_swap_growth_min
            FROM app_settings WHERE id = 1`,
     )
@@ -380,6 +387,7 @@ const COLUMNS: Record<keyof AppSettings, string> = {
   profileShareToken: "profile_share_token",
   turnCheckpointsEnabled: "turn_checkpoints_enabled",
   keepAwakeEnabled: "keep_awake_enabled",
+  heatControlEnabled: "heat_control_enabled",
   preJobAwakeMinutes: "pre_job_awake_minutes",
   scheduleWakeEnabled: "schedule_wake_enabled",
   calendarEnabled: "calendar_enabled",
@@ -423,6 +431,7 @@ const COLUMNS: Record<keyof AppSettings, string> = {
   dockCount: "dock_count",
   finishedSeenAfterHours: "finished_seen_after_hours",
   finishedSessionPhrases: "finished_session_phrases",
+  relayedTurnOpenings: "relayed_turn_openings",
   machineHealth: "machine_health_json",
   processReaper: "process_reaper_json",
   agentDeletableFolders: "agent_deletable_folders",
@@ -436,7 +445,7 @@ const COLUMNS: Record<keyof AppSettings, string> = {
 
 const BOOLEAN_KEYS = new Set<keyof AppSettings>([
   "claudeCodeEnabled", "discordPresenceEnabled", "profilePublishCost", "turnCheckpointsEnabled",
-  "keepAwakeEnabled", "scheduleWakeEnabled", "calendarEnabled", "browserStoreCacheReapEnabled", "browserStoreReapEnabled",
+  "keepAwakeEnabled", "heatControlEnabled", "scheduleWakeEnabled", "calendarEnabled", "browserStoreCacheReapEnabled", "browserStoreReapEnabled",
   "sessionDefaultFast",
 ]);
 
@@ -683,6 +692,11 @@ export function resolveKeepAwakeEnabled(s = getAppSettings()): boolean {
 /** Minutes of keep-awake before the next scheduled job: NULL is 0 (off), clamped to the maximum. */
 export function resolvePreJobAwakeMinutes(s = getAppSettings()): number {
   return normalizePreJobAwakeMinutes(s.preJobAwakeMinutes);
+}
+
+/** Topics slows work down by itself when the computer is busy (`machine-heat.ts`). Unset = on. */
+export function resolveHeatControlEnabled(s = getAppSettings()): boolean {
+  return s.heatControlEnabled !== false;
 }
 
 /** Scheduled wake switch: only an explicit yes turns it on (it runs pmset through sudo). */

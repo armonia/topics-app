@@ -57,6 +57,37 @@ jobs:
         run: cargo test --lib person_key
         working-directory: desktop-tauri/src-tauri
 
+      - name: Cargo test (the app's sleep while it hosts an agent's page)
+        run: cargo test --lib browser_background
+        working-directory: desktop-tauri/src-tauri
+
+      - name: Cargo test (windows)
+        run: cargo test --lib window_
+        working-directory: desktop-tauri/src-tauri
+
+      # A real drag on real webviews, with posted mouse events: released
+      # outside, on another window, inside, and cancelled with Esc.
+      - name: Drag a tab out of a real window
+        run: |
+          mkdir -p "$RUNNER_TEMP/tear-off"
+          cargo build --example window_tear_off
+          TEAR_OFF_SHOTS="$RUNNER_TEMP/tear-off" ./target/debug/examples/window_tear_off
+        working-directory: desktop-tauri/src-tauri
+
+      # A page with a filled form and a running counter changes window, and its
+      # window closes: the same page must still be there.
+      - name: Move a browser page between real windows
+        run: cargo run --example pane_handoff
+        working-directory: desktop-tauri/src-tauri
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tear-off-check
+          path: ${{ runner.temp }}/tear-off
+          retention-days: 7
+          if-no-files-found: ignore
+
       # The theme and the time zone are read inside the app: only macOS says whether a change made
       # by another process is seen.
       - name: Cargo test (settings read in process)
