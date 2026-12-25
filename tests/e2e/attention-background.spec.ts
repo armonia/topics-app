@@ -46,6 +46,7 @@ async function phoneScreenshots(browser: Browser, open: (page: Page) => Promise<
     await ctx.close().catch(() => {});
   }
 }
+import { expectFinished } from "./helpers/bell-panel";
 
 hermetic(test);
 
@@ -108,11 +109,8 @@ test.describe("background work: no alert while it runs, one when it returns", ()
       // Finished: blue, one in the inbox, one banner.
       await expectAttention(frames, subject, { state: "finished", outcome: "done", lit: true }, "the real end did not light the terminal");
       await expect(tabT).toHaveAttribute("data-attention", "done", { timeout: 10_000 });
-      await expect(page.getByTestId("inbox-count")).toHaveAttribute("data-notification-count", "1");
-      await page.getByTestId("inbox-button").click();
-      await expect(panel.getByTestId("inbox-row")).toHaveCount(1);
-      await expect(panel.getByTestId("inbox-row").first()).toHaveAttribute("data-subject", subject);
-      await page.keyboard.press("Escape");
+      await expectFinished(page, [subject]);
+      await expect(page.getByTestId("inbox-count")).toHaveCount(0);
       await expect.poll(async () => (await bannerLog(page)).length, { timeout: 10_000, message: "the real end raised no banner" }).toBe(1);
       expect(frames.announces().filter((s) => s === subject), "the whole wait was announced more than once").toEqual([subject]);
     } finally {

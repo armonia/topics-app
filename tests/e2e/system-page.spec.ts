@@ -132,14 +132,14 @@ test("una memoria che nessuno riceve (SYSTEM-03)", async ({ page }) => {
   await expect(page.getByTestId("agents-pane")).toBeVisible({ timeout: 10_000 });
 });
 
-test("tutto ciò che è rotto in un posto, e il numero scende (SYSTEM-04)", async ({ page }) => {
+test("tutto ciò che è rotto in un posto, e la campanella non le conta (SYSTEM-04)", async ({ page }) => {
   test.info().annotations.push({ type: "spec", description: "SYSTEM-PAGE-01" });
   await page.setViewportSize({ width: 1440, height: 900 });
   const { fix } = await stage(page);
 
-  // The bell counts the one that asks something of the person (the job with no agent).
+  // The system's problems ask no question: the bell has no number for them.
   const count = page.getByTestId("inbox-count");
-  await expect(count).toHaveText("1", { timeout: 10_000 });
+  await expect(count).toHaveCount(0);
   const rows = page.getByTestId("system-health-row");
   await expect(rows).toHaveCount(2);
   await expect(rows.first().getByTestId("system-health-open")).toBeVisible();
@@ -147,7 +147,6 @@ test("tutto ciò che è rotto in un posto, e il numero scende (SYSTEM-04)", asyn
   fix();
   await page.getByTestId("system-health-refresh").click();
   await expect(rows).toHaveCount(1);
-  await expect(count).toHaveCount(0, { timeout: 10_000 });
 });
 
 test("memorie spiegate e cercabili (SYSTEM-05)", async ({ page }, info) => {

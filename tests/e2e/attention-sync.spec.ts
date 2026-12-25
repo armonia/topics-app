@@ -25,6 +25,7 @@ import { recordAttentionFrames, runChatTurn, setAwake, stubBannersAndWindow, typ
 import { E2E_BASE } from "./helpers/test-server";
 import { topicSubject } from "../../shared/attention";
 import { recordVideoIfAllowed } from "./helpers/recording";
+import { expectFinished } from "./helpers/bell-panel";
 
 hermetic(test);
 
@@ -87,7 +88,7 @@ test.describe("seen on one page clears the other", () => {
       await runChatTurn(request, chat.id, "first turn");
       for (const p of [A.page, B.page]) {
         await expect(tab(p, chat.name), "the finished chat is not lit").toHaveAttribute("data-attention", "done", { timeout: 15_000 });
-        await expect(p.getByTestId("inbox-count")).toHaveAttribute("data-notification-count", "1");
+        await expectFinished(p, [subject]);
       }
 
       // A looks at it: in front, with the window awake.
@@ -96,7 +97,7 @@ test.describe("seen on one page clears the other", () => {
       await expect(tab(A.page, chat.name)).not.toHaveAttribute("data-attention", /.+/, { timeout: 15_000 });
       // B goes dark without anybody touching it.
       await expect(tab(B.page, chat.name), "seen in A, still lit in B").not.toHaveAttribute("data-attention", /.+/, { timeout: 15_000 });
-      await expect(B.page.getByTestId("inbox-count")).toHaveCount(0);
+      await expectFinished(B.page, []);
 
       // B reloads: the new socket's snapshot says seen, nothing comes back.
       const initsBefore = framesB.inits();

@@ -36,6 +36,7 @@ import { goToApp } from "./helpers";
 import { defaultFakeHubItems, startFakeHub, type FakeHub } from "./helpers/fake-hub";
 import { E2E_BASE, canonicalTmpRoot } from "./helpers/test-server";
 import { VIDEO_ON } from "./video-evidence";
+import { openOther } from "./helpers/bell-panel";
 
 hermetic(test);
 test.use({ video: VIDEO_ON });
@@ -107,6 +108,7 @@ test.describe("the hub's status signals", () => {
     await openBell(page);
 
     // The forecast leads «Quote e account»: the worst first, red; the one that holds until Friday amber.
+    for (const key of ["broken", "look", "quota"]) await openOther(page, key);
     const quota = panel(page).getByTestId("bell-group-quota");
     const outlooks = quota.locator('[data-source="outlook"]');
     await expect(quota.getByTestId("bell-row").first()).toHaveAttribute("data-source", "outlook", { timeout: 20_000 });
@@ -149,6 +151,7 @@ test.describe("the hub's status signals", () => {
     const processes = page.getByTestId("machine-processes");
     await expect(processes).toBeVisible({ timeout: 20_000 });
     await openBell(page);
+    await openOther(page, "look");
     await panel(page).getByTestId("bell-group-look").getByTestId("bell-row").first().getByTestId("bell-open-processes").click();
     await expect(panel(page)).toHaveCount(0);
     await expect(processes).toBeVisible();

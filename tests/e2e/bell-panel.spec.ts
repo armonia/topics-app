@@ -45,6 +45,8 @@ async function open(page: Page): Promise<void> {
 
 /** The panel at the four looks the board asks for. */
 async function shoot(page: Page, name: string, ready: string, out: (file: string) => string): Promise<void> {
+  // The pictures are taken three hours later, so the rows have an age to show.
+  await page.clock.setSystemTime(Date.now() + 3 * 3_600_000);
   for (const [width, height] of [[1440, 900], [390, 844]] as const) {
     for (const scheme of ["dark", "light"] as const) {
       await page.setViewportSize({ width, height });
@@ -53,6 +55,14 @@ async function shoot(page: Page, name: string, ready: string, out: (file: string
       await open(page);
       await expect(panel(page).getByTestId(ready)).toBeVisible({ timeout: 60_000 });
       await page.screenshot({ path: out(`${name}-${width}-${scheme}.png`) });
+      // On a phone the row's button sits beside the text, not under it.
+      const rows = panel(page).locator('[data-testid="inbox-waiting"] li').filter({ has: page.getByTestId("bell-open") });
+      if (width === 390 && (await rows.count())) {
+        const row = (await rows.first().boundingBox())!;
+        const button = (await rows.first().getByTestId("bell-open").boundingBox())!;
+        expect(button.x).toBeGreaterThan(row.x + row.width / 2);
+        expect(row.height).toBeLessThanOrEqual(96);
+      }
       expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
       await page.keyboard.press("Escape");
     }
@@ -64,7 +74,7 @@ async function shoot(page: Page, name: string, ready: string, out: (file: string
 test("five on top, groups, «Other», still-valid closed by hand, 200 rows, silent hub", async ({ page, request }, testInfo) => {
   const out = (file: string) => testInfo.outputPath(file);
   const hub = await startFakeHub();
-  const boardId = boardIdFor(`${canonicalTmpRoot()}/e2e-bell-panel`);
+  const boardId = boardIdFor(`${canonicalTmpRoot()}/e2e-bell-panel/acme-web`);
   const cards: string[] = [];
   let up = true;
   try {
@@ -73,9 +83,13 @@ test("five on top, groups, «Other», still-valid closed by hand, 200 rows, sile
     await goToApp(page);
     await ensureBoardProject(request, boardId);
     for (const [cls, ask] of [["money", "Pay the yearly plan?"], ["people", "Ask the client for the files?"], ["public", "Publish the release notes?"], ["irreversible", "Delete the old backups?"], ["visual", "Is the new header right?"], ["visual", "Is the empty state right?"], ["decision", "Which library for charts?"]] as const) {
-      const made = await request.post(`${E2E_BASE}/api/boards/${boardId}/tasks`, { data: { text: `Sample card ${cls} ${cards.length}`, status: "review", human_ask: ask, human_ask_class: cls } });
+      const made = await request.post(`${E2E_BASE}/api/boards/${boardId}/tasks`, { data: { text: `Sample card ${cls} ${cards.length}`, status: "todo" } });
       expect(made.ok(), await made.text()).toBe(true);
-      cards.push(((await made.json()) as { id: string }).id);
+      const id = ((await made.json()) as { id: string }).id;
+      cards.push(id);
+      // A delivery, not a card born in review: that is what stamps `reviewAt`, the age of the row.
+      const delivered = await request.patch(`${E2E_BASE}/api/boards/${boardId}/tasks/${id}`, { data: { status: "review", human_ask: ask, human_ask_class: cls } });
+      expect(delivered.ok(), await delivered.text()).toBe(true);
     }
 
     await open(page);
@@ -86,6 +100,12 @@ test("five on top, groups, «Other», still-valid closed by hand, 200 rows, sile
     const total = await oneNumber(page);
     await expect(page.getByTestId("inbox-count")).toHaveAttribute("data-notification-count", String(total));
     await expect(panel(page)).not.toContainText("Which library for charts?");
+    // The number never rises above its button (the window's edge cut it) and leaves the bell in sight.
+    const chip = (await page.getByTestId("inbox-count").boundingBox())!;
+    const button = (await page.getByTestId("inbox-button").boundingBox())!;
+    const glyph = (await page.getByTestId("inbox-button").locator("svg").boundingBox())!;
+    expect(chip.y).toBeGreaterThanOrEqual(button.y);
+    expect(chip.x).toBeGreaterThan(glyph.x + glyph.width / 3);
     await page.keyboard.press("Escape");
     await shoot(page, "resting", "bell-group-recent", out);
 
@@ -127,6 +147,11 @@ test("five on top, groups, «Other», still-valid closed by hand, 200 rows, sile
     await expect(panel(page).getByTestId("inbox-now-count")).toContainText("+");
     await expect(panel(page).getByTestId("inbox-empty")).toHaveCount(0);
     await oneNumber(page);
+    // Silent from the start: a reload reads nothing from the hub, and still says so.
+    await page.goto("/");
+    await open(page);
+    await expect(panel(page).getByTestId("bell-hub-down")).toBeVisible({ timeout: 90_000 });
+    await expect(panel(page).getByTestId("inbox-now-count")).toContainText("+");
     await page.screenshot({ path: out("hub-silent-1440-dark.png") });
   } finally {
     if (up) await hub.close();

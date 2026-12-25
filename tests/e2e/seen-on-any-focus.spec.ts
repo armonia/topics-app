@@ -43,6 +43,7 @@ import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
 import { terminalSubject, topicSubject } from "../../shared/attention";
 import { VIDEO_ON } from "./video-evidence";
+import { expectFinished } from "./helpers/bell-panel";
 
 hermetic(test);
 test.use({ video: VIDEO_ON });
@@ -109,10 +110,13 @@ async function expectInboxIsServer(page: Page, frames: AttentionFrames, message:
   await expect
     .poll(async () => {
       const shown = await inboxNumber(page);
-      const lit = [...frames.rows().values()].filter((r) => r.lit).map((r) => r.subject);
-      return shown === lit.length ? "agree" : `inbox ${shown}, server lit ${JSON.stringify(lit)}`;
+      const lit = [...frames.rows().values()].filter((r) => r.lit);
+      const waiting = lit.filter((r) => r.state === "needs-you").length;
+      return shown === waiting ? "agree" : `inbox ${shown}, server lit ${JSON.stringify(lit.map((r) => r.subject))}`;
     }, { timeout: 15_000, message })
     .toBe("agree");
+  // A finished turn is no number: it is a row of «Cronologia», exactly the lit ones.
+  await expectFinished(page, [...frames.rows().values()].filter((r) => r.lit && r.state === "finished").map((r) => r.subject));
 }
 
 const tab = (page: Page, paneId: string) => page.locator(`[role="tab"][data-pane-id="${paneId}"]`);

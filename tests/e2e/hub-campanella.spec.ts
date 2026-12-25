@@ -55,7 +55,7 @@ test.describe("the bell, hub side", () => {
     await scene?.cleanup(request);
   });
 
-  test("hub up: deadline first, the five-group order holds, «Fatto» closes the item on the hub", async ({ page, request }) => {
+  test("hub up: deadline first, the order of «Other» holds, «Fatto» closes the item on the hub", async ({ page, request }) => {
     const hub: FakeHub = await startFakeHub();
     try {
       await expect.poll(() => hubItems(request), { timeout: 30_000 }).toBeGreaterThanOrEqual(1);
@@ -65,12 +65,12 @@ test.describe("the bell, hub side", () => {
       await page.getByTestId("inbox-button").click();
       await expect(panel(page)).toBeVisible();
 
-      const keys = () => panel(page).locator("[data-bell-group]").evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.bellGroup));
-      await expect.poll(keys, { timeout: 15_000 }).toEqual(expect.arrayContaining(["decide", "broken", "quota", "look"]));
+      await panel(page).getByTestId("bell-other-toggle").click();
+      const keys = () => panel(page).getByTestId("bell-other").locator("[data-bell-group]").evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.bellGroup));
+      await expect.poll(keys, { timeout: 15_000 }).toEqual(expect.arrayContaining(["broken", "look", "quota"]));
       const order = (await keys()) as string[];
-      expect(order[0]).toBe("decide");
-      expect(order.indexOf("broken")).toBeLessThan(order.indexOf("quota"));
-      expect(order.indexOf("quota")).toBeLessThan(order.indexOf("look"));
+      expect(order.indexOf("broken")).toBeLessThan(order.indexOf("look"));
+      expect(order.indexOf("look")).toBeLessThan(order.indexOf("quota"));
 
       const decide = panel(page).getByTestId("inbox-waiting");
       const rows = decide.locator("li");
