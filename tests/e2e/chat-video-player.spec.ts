@@ -64,9 +64,8 @@ for (const width of [390, 1280]) {
     await expect(player.getByTestId("media-file")).toHaveAttribute("download", "clip.mp4");
     await page.screenshot({ path: `test-results/visual-proof/chat-video-${width}.png` });
 
-    // The person's gesture: the play button of the native controls, reached from the keyboard.
-    await video.focus();
-    await page.keyboard.press("Space");
+    // The person's gesture: a click on the play button of Chromium's native controls (bottom left).
+    await video.click({ position: { x: 24, y: box.height - 48 } });
     await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime), { timeout: 10_000 }).toBeGreaterThan(0.5);
     expect(await video.evaluate((v: HTMLVideoElement) => v.muted)).toBe(false);
 
