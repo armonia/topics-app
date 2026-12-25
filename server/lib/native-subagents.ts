@@ -26,6 +26,7 @@ import { childPolicyPin, effectivePolicyForTopic, legacyAutonomyForPolicy } from
 import type { StoredMessage, Topic } from "../types";
 import type { SubAgentOutcome } from "./subagent-result";
 import { cancelled, type TurnEndInfo } from "../providers/stop-reason";
+import { loadWaitOf } from "./load-wait";
 import { claimTurnReport, endedNativeChildren, getSubagent, getSubagentBySessionKey, insertSubagent, isAdoptedSubagent, isSubagentEngaged, lastReportedTurnStatus, lastUnreportedTurn, moveSubagentToEngine, recordTurnStarted, runningSubagents, setSubagentState, subagentRuntimeReason, SUBAGENT_RESUME_WINDOW_MS, turnWasReported, type SubagentRow, queuedPromptOf, setQueuedPrompt } from "./subagent-store";
 import { migratedChildPromptFor } from "./subagent-migration";
 import { childPhase, cliChildPhaseNow, noteChildSeeded, reportNativeChildTurn, setChildPhase, subagentWakeOwed } from "./subagent-runtime";
@@ -332,6 +333,8 @@ export async function moveCliChildToEngine(row: SubagentRow, input: string, from
 export async function sendToNativeChild(row: SubagentRow, input: string): Promise<{ ok: true; resumed: boolean } | { ok: false; status: number; error: string }> {
   if (!deps) return { ok: false, status: 503, error: "native sub-agents are not wired" };
   if (!row.sessionKey) return { ok: false, status: 410, error: `sub-agent "${row.name}" has no chat` };
+  const waiting = loadWaitOf(row.sessionKey);
+  if (waiting) return { ok: false, status: 409, error: `sub-agent "${row.name}" is ${waiting}` };
   // A report still on its way is the same answer: the result arrives by itself.
   if (driving.has(row.id) || deps.isBusy(row.sessionKey) || reportChains.has(row.id)) {
     return { ok: false, status: 409, error: `sub-agent "${row.name}" is still working on its turn: its result will arrive by itself` };

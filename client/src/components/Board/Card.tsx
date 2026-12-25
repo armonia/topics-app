@@ -1,5 +1,5 @@
 import { contextTokens, costTokens, partsFromTask } from '../../../../shared/token-cost';
-import { memo, useState, useEffect, useCallback, useMemo, useRef, useSyncExternalStore } from 'react';
+import { memo, useState, useEffect, useCallback, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import { useDroppable } from '@dnd-kit/core';
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { reviewEvidence } from '../../lib/reviewEvidence';
@@ -65,6 +65,7 @@ import { fmtMs, fmtTok, fmtAttesa, taskCopyText } from './format';
 import { UpdatedAgo } from './UpdatedAgo';
 import { StatusIcon, DispatchChip, QueueReasonChip, TaskIdChip, LabelChip } from './atoms';
 import { BrakeCardLine, BrakeColumnNote, useBrakeHeld } from './BrakeChip';
+import { HeatCardLine, useHeatHeld } from './HeatCardLine';
 import { LiveEffortChip, RETRY_NOW_MESSAGE, RetryWaitChip } from './CardLive';
 import { CardLiveWeightChip } from './CardLiveWeightChip';
 import { SessionPeek } from './SessionPeek';
@@ -146,6 +147,8 @@ export type ColumnProps = {
   /** The card the floating composer is about to create HERE: drawn as a ghost
    *  at the top of the column while it is being written (see `DraftCard`). */
   draft?: DraftPreview;
+  /** Drawn above the cards: the open goals, at the head of «In progress». */
+  lead?: ReactNode;
   /** Opens the board settings, where the cap actually is: the load gauge in the
    *  In progress header offers the door, it does not hold a second knob. */
   onOpenSettings?: () => void;
@@ -168,7 +171,7 @@ export type ColumnProps = {
   unloaded?: number;
 };
 
-const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: allTasks, onOpen, onCreate, canCreate, showProject, cardError, onCardError, onRefetch, onOpenTopic, paneBoardId, paneSettings, resolveSession, tasksById, projectPathById, liveById, awaitingHuman, justMoved, justCreated, archived = false, draft, onOpenSettings, layout = 'grid', viewKey, density = 'full', inLane = false, setNodeRef, isOver, dragging, activeId, onShowAll, unloaded = 0 }: ColumnProps & {
+const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: allTasks, onOpen, onCreate, canCreate, showProject, cardError, onCardError, onRefetch, onOpenTopic, paneBoardId, paneSettings, resolveSession, tasksById, projectPathById, liveById, awaitingHuman, justMoved, justCreated, archived = false, draft, onOpenSettings, layout = 'grid', viewKey, density = 'full', inLane = false, setNodeRef, isOver, dragging, activeId, onShowAll, unloaded = 0, lead }: ColumnProps & {
   setNodeRef: (element: HTMLElement | null) => void; isOver: boolean; dragging: boolean;
 }) {
   const tr = useT();
@@ -307,11 +310,11 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
   // a vertical list (unlike the grid, where an empty column is still a visible
   // drop target): skip it, so when only one status is populated the list is
   // truly ONE column, not five headers.
-  if (layout === 'list' && allTasks.length === 0 && !draft && !onShowAll) return null;
+  if (layout === 'list' && allTasks.length === 0 && !draft && !lead && !onShowAll) return null;
   // An empty column keeps its header and its box (same border width, so nothing
   // shifts) but paints no fill and no line, to lighten the board. While a card
   // is carried the frame comes back, so every column is visible as a target.
-  const bare = allTasks.length === 0 && !draft && !dragging;
+  const bare = allTasks.length === 0 && !draft && !lead && !dragging;
   return (
     <div
       ref={setNodeRef}
@@ -323,17 +326,17 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
       // diceva «qui» in un colore che nessun'altra superficie usava.
       data-drop-active={isOver ? 'into' : undefined}
       data-lane-column={inLane || undefined}
-      data-empty={allTasks.length === 0 && !draft ? 'true' : undefined}
+      data-empty={allTasks.length === 0 && !draft && !lead ? 'true' : undefined}
       className={`${bare ? COLUMN_FRAME_BARE : COLUMN_FRAME} ${widthCls} ${layout === 'list' ? '' : 'shrink-0'} ${layout === 'list' || inLane ? '' : snapCls}`}
     >
       <div className="flex items-center justify-between px-3 py-2">
-        <span className="flex items-center gap-1.5 text-compact leading-4 font-semibold uppercase tracking-wide text-app-text-heading">
+        <span className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-compact leading-4 font-semibold uppercase tracking-wide text-app-text-heading">
           <StatusIcon status={status} />
           {label ?? STATUS_LABEL[status]}
         </span>
         {/* The column's TOTAL, closed cards left on the server included, not how many are drawn: paging Done
             must not shorten its history. The testid exists because here the two numbers could be confused. */}
-        <span className="flex items-center gap-1">
+        <span className="flex min-w-0 items-center gap-1">
           {/* THE DISPATCHER LOAD, and only here: this is the column those agents
               are working in, so it is the one place where "why is nothing
               starting?" gets asked. Beside the count, never instead of it. */}
@@ -376,6 +379,7 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
         {/* THE GHOST OF THE CARD BEING WRITTEN, in the column it will land in
             and at the top, where a new card lands. Outside the sortable list:
             it is not a card yet and nothing can drag it. */}
+        {lead}
         {draft && <DraftCard draft={draft} />}
         {split && split.waiting.length > 0 && (
           <div data-testid="kanban-todo-ready-header" className="px-2 text-compact leading-4 font-semibold text-app-text-secondary">{tr('board.column.ready', { n: split.ready.length })}</div>
@@ -577,6 +581,8 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
   const runsThroughTopics = useSyncExternalStore(subscribeProvidersSnapshot, getRunsThroughTopics, getRunsThroughTopics);
   // HUBBR-20: a Todo card a provider's wall holds says who holds it, in place of the queue's chip.
   const brakeHeld = useBrakeHeld(task.id) && task.status === 'todo';
+  // A card waiting for the computer to cool says so, with «Resume now», in place of the same chip.
+  const heatHeld = useHeatHeld(task);
   // The chip's model in the one closed format, «label · who» (model selector
   // revision §3.8): a string, so the card re-renders only when it changes.
   const tm = useT();
@@ -1958,6 +1964,8 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
             // dove rispondere a un turno vivo.
             title={tr('board.task.awaitingYouTitle')}
           ><STATUS_ICON.wait className="h-3 w-3 shrink-0" aria-hidden="true" />{tr('board.card.awaitingYou')}</span>
+        ) : heatHeld ? (
+          <HeatCardLine card={task} />
         ) : (live && task.dispatchState === 'working') ? null : brakeHeld ? (
           <BrakeCardLine taskId={task.id} />
         ) : task.queueReason ? (

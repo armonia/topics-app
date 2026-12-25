@@ -85,6 +85,7 @@ import { SubagentsToggle, type SubagentsToggleState } from './SubagentsToggle';
 
 /** The accordion handler of a row with nothing to open: one stable function. */
 const noToggle = () => {};
+import { HeatRow } from './HeatRow';
 import { AgentsRow } from './AgentsRow';
 import { Menu } from '@/ui/primitives/Menu';
 import type { MenuItemModel } from '@/ui/primitives/menu-model';
@@ -2400,6 +2401,7 @@ export function TopicTree({
           <AgentsRow open={agentsOpen} focused={AGENTS_TABS.includes(focusedTopicId ?? '')} onClose={onCloseTab ? () => { for (const id of AGENTS_TABS) if (openPanels.includes(id)) onCloseTab(id); } : undefined} />
           {boardRow}
         </div>
+        <HeatRow />
 
         {spaceScoped ? (
           /* I GRUPPI, tutti insieme: ognuno è una card che tiene in mano le sue
