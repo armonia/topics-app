@@ -538,8 +538,7 @@ test.describe("newtab-arc", () => {
   });
 
   test("NEWTAB-ARC-01i: the boxes leave no hole and no site name is cut", async ({ page, browserProcessPageV2 }) => {
-    test.slow(); // the pages beside it keep drawing: each step can take seconds
-    test.info().annotations.push({ type: "spec", description: "NEWTAB-ARC-01" });
+    test.slow(); test.info().annotations.push({ type: "spec", description: "NEWTAB-ARC-01" });
     await openNewTab(page, browserProcessPageV2);
     await page.evaluate(() => {
       const now = Date.now();
@@ -696,8 +695,7 @@ test.describe("newtab-arc", () => {
   });
 
   test("NEWTAB-ARC-06b: ⌘K is the same field over the page, with the same rows for the same text", async ({ page, browserProcessPageV2 }) => {
-    test.slow(); // the pages beside it keep drawing: each step can take seconds
-    test.info().annotations.push({ type: "spec", description: "NEWTAB-ARC-06" });
+    test.slow(); test.info().annotations.push({ type: "spec", description: "NEWTAB-ARC-06" });
     const { scope } = await openNewTab(page, browserProcessPageV2);
     await expect(scope.getByTestId("new-tab-scripts")).toContainText("arc:hello");
     const input = scope.getByTestId("browser-new-tab-input");
