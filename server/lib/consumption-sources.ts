@@ -1,7 +1,7 @@
 /**
- * Two small readings the consumption tree needs about work that has no process
- * of its own to name it: the project a detached process runs in, and the cards
- * in line for another machine.
+ * Small readings the consumption tree needs about work that has no chat process
+ * to name it: the project a detached process runs in, the services the system
+ * keeps running, and the cards in line for another machine.
  */
 import { basename, join, sep } from "node:path";
 import type { Task } from "../services/task-shapes";
@@ -38,4 +38,36 @@ export function nodeWaiters<T extends Pick<Task, "status" | "parentTaskId" | "ma
     if (kind === "node_waking" || kind === "node_unreachable") return true;
     return IN_LINE.has(kind) && !!c.machineId && c.machineId !== here;
   });
+}
+
+/** Services come and go rarely: one listing per this long, not one per reading. */
+const SUPERVISED_TTL_MS = 30_000;
+
+const SUPERVISOR_LISTINGS: Partial<Record<NodeJS.Platform, string[][]>> = {
+  darwin: [["launchctl", "list"]],
+  linux: ["--system", "--user"].map((scope) => ["systemctl", scope, "show", "--property=MainPID", "--value", "*.service"]),
+};
+
+async function runListing(cmd: string[]): Promise<string> {
+  try {
+    const child = Bun.spawn(cmd, { stdout: "pipe", stderr: "ignore" });
+    return await new Response(child.stdout).text();
+  } catch { return ""; }
+}
+
+/**
+ * The pids the system's service manager started and keeps alive. They look like
+ * work left behind (parent gone, a folder inside a project) and are not. The
+ * pid is the first column of `launchctl list`, or a whole `systemctl` line.
+ */
+export function createSupervisedPids(platform: NodeJS.Platform = process.platform, run = runListing): () => Promise<ReadonlySet<number>> {
+  let cached: { at: number; pids: ReadonlySet<number> } | null = null;
+  return async () => {
+    if (!cached || Date.now() - cached.at > SUPERVISED_TTL_MS) {
+      const listings = await Promise.all((SUPERVISOR_LISTINGS[platform] ?? []).map(run));
+      const pids = listings.flatMap((text) => text.split("\n")).map((line) => Number(line.split("\t")[0])).filter((pid) => pid > 1);
+      cached = { at: Date.now(), pids: new Set(pids) };
+    }
+    return cached.pids;
+  };
 }

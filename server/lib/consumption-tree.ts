@@ -42,6 +42,8 @@ export interface TreeInput {
   finished: ReadonlyMap<string, number>;
   /** The project whose folder a pid runs in, or null. Asked for detached processes only. */
   projectOfPid?: (pid: number) => string | null;
+  /** Pids the system's service manager keeps running: services, never work left behind. */
+  supervised?: ReadonlySet<number>;
   /** The machine's own total: CPU % and used memory. */
   totalCpuPct: number | null;
   totalMemMB: number | null;
@@ -306,24 +308,32 @@ export function buildConsumptionTree(input: TreeInput): { root: ConsumptionNode;
   }
 
   // Left detached (parent gone, no chat names them): at least their project, from the folder.
+  // A service the system keeps running looks the same and is nobody's leftover: it has its own row.
   const detached = new Map<string, number[]>();
+  const supervised = new Map<string, number[]>();
   const loose: AttrRow[] = [];
   const outsidePids = new Set(outside.map((r) => r.pid));
   const projectOfTop = new Map<number, string | null>();
   for (const r of outside) {
     let top = r;
-    for (let i = 0; i < 64 && outsidePids.has(top.ppid) && top.ppid > 1; i++) top = byPid.get(top.ppid)!;
+    for (let i = 0; i < 64 && !input.supervised?.has(top.pid) && outsidePids.has(top.ppid) && top.ppid > 1; i++) top = byPid.get(top.ppid)!;
     let project = projectOfTop.get(top.pid);
     if (project === undefined) {
-      project = top.ppid === 1 && top.pid !== 1 ? input.projectOfPid?.(top.pid) ?? null : null;
+      const orphan = top.ppid === 1 && top.pid !== 1;
+      project = orphan || input.supervised?.has(top.pid) ? input.projectOfPid?.(top.pid) ?? null : null;
       projectOfTop.set(top.pid, project);
     }
     if (project === null) loose.push(r);
-    else detached.set(project, [...(detached.get(project) ?? []), r.pid]);
+    else {
+      const into = input.supervised?.has(top.pid) ? supervised : detached;
+      into.set(project, [...(into.get(project) ?? []), r.pid]);
+    }
   }
-  for (const [name, pids] of detached) {
-    const id = `detached:${name}`;
-    addToProject(name, group(id, "detached", commandsOf(id, pids)));
+  for (const [kind, byProject] of [["detached", detached], ["service", supervised]] as const) {
+    for (const [name, pids] of byProject) {
+      const id = `${kind}:${name}`;
+      addToProject(name, group(id, kind, commandsOf(id, pids)));
+    }
   }
 
   const topics: ConsumptionNode[] = [...projects].map(([name, sessions]) =>

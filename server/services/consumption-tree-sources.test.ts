@@ -12,7 +12,7 @@ import { createSessionConsumption, type ConsumptionDeps } from "./session-consum
 import { runReviewChecks } from "./review-checks";
 import { applyTurnEffects } from "../providers/native/turn-effects";
 import { _resetServerJobs, listEndedJobs, trackServerJob, listServerJobs, type EndedJob } from "../lib/server-jobs";
-import { nodeWaiters, projectOfFolder } from "../lib/consumption-sources";
+import { createSupervisedPids, nodeWaiters, projectOfFolder } from "../lib/consumption-sources";
 import { procCwd } from "../lib/fleet-usage";
 import { deriveQueueReason, NODE_UNREACHABLE_ERROR } from "../../shared/board-queue-reason";
 import type { ConsumptionNode } from "../../shared/consumption-tree";
@@ -129,6 +129,19 @@ describe("work the consumption tree has to name", () => {
     } finally {
       child.kill();
     }
+  });
+
+  test("a service the system keeps running is not work left behind", async () => {
+    // Same folder, same parent: only the service manager's own listing tells them apart.
+    const procs: Proc[] = [SERVER, [501, 1, 0, "node site/server.js"], [502, 501, 0, "node site/worker.js"], [503, 1, 0, "sleep 30"]];
+    const later = procs.map(([pid, ppid, , command]): Proc => [pid, ppid, pid === process.pid ? 0 : 4, command]);
+    const root = await read(tables(procs, later), {}, {
+      projectOfPid: () => "Site",
+      supervisedPids: createSupervisedPids("darwin", async () => "PID\tStatus\tLabel\n501\t0\tdev.site.server\n-\t0\tdev.site.idle\n"),
+    });
+    const project = find(root, "project:Site")!;
+    expect(find(project, "service:Site")).toMatchObject({ kind: "service", cpuPct: 20 });
+    expect(find(project, "detached:Site")).toMatchObject({ kind: "detached", cpuPct: 10 });
   });
 
   test("a worktree kept for a project belongs to it, the deepest folder first", () => {

@@ -9,7 +9,7 @@ import { join } from "node:path";
 import type { AppContext } from "../types";
 import { parseLinuxMemory, readAvailableMemoryMbOffLoop } from "../lib/available-memory";
 import { fleetCpuCores, getFleetUsage, lastFleetTable, procCwd, resolveFleetRoots, responsiblePid, setFleetTableProbe } from "../lib/fleet-usage";
-import { nodeWaiters, projectOfFolder } from "../lib/consumption-sources";
+import { createSupervisedPids, nodeWaiters, projectOfFolder } from "../lib/consumption-sources";
 import { listEndedJobs } from "../lib/server-jobs";
 import { WORKTREE_ROOT_FOLDER } from "../../shared/worktree-settings";
 import { processStartedAt } from "../lib/process-times";
@@ -52,6 +52,7 @@ function liveDeps(ctx: AppContext): ConsumptionTreeDeps {
 
   return {
     endedJobs: listEndedJobs,
+    supervisedPids: createSupervisedPids(),
     projectOfPid(pid) {
       if (Date.now() - foldersAt > SLOW_TTL_MS) { folders = new Map(); foldersAt = Date.now(); }
       let found = folders.get(pid);

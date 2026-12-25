@@ -12,6 +12,11 @@
 - **WHEN** the tree is read
 - **THEN** each SHALL be on its own session, card, automation or project row, and SHALL NOT also be counted on the process that reaped it
 
+#### Scenario: A supervised service is not work left behind
+- **GIVEN** a service the system keeps running and a job left detached, both in one project's folder
+- **WHEN** the tree is read
+- **THEN** the service and its children SHALL be on the project's service row, and only the other SHALL be on its detached row
+
 #### Scenario: A shared engine is sliced, what it runs is not
 - **GIVEN** two chats sharing the server, one command running under it
 - **WHEN** the tree is read

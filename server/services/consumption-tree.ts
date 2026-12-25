@@ -43,6 +43,7 @@ export interface ConsumptionTreeDeps {
   /** Commands the server started that have ended, with the CPU they used. */
   endedJobs?: () => readonly EndedJob[];
   projectOfPid?: (pid: number) => string | null;
+  supervisedPids?: () => Promise<ReadonlySet<number>>;
 }
 
 export function createConsumptionTree(deps: ConsumptionTreeDeps) {
@@ -102,13 +103,14 @@ export function createConsumptionTree(deps: ConsumptionTreeDeps) {
       reaped.delete(reaper);
     }
 
-    const [reading, memMB] = await Promise.all([
+    const [reading, memMB, supervised] = await Promise.all([
       deps.consumption.compute({ rows, roots: t.roots, cores: t.cores, responsibleOf: t.responsibleOf }, null, [...finished.keys()]),
       deps.memoryUsedMB(),
+      deps.supervisedPids?.(),
     ]);
     const built = buildConsumptionTree({
       reading, rows, cores: t.cores, reaped, finished,
-      reapedMeasured: !!t.childSeconds && !!base?.childSeconds, projectOfPid: deps.projectOfPid,
+      reapedMeasured: !!t.childSeconds && !!base?.childSeconds, projectOfPid: deps.projectOfPid, supervised,
       totalCpuPct: base ? busyPct(base.ticks, t.ticks) : null,
       totalMemMB: memMB,
       startedAt: deps.startedAt, responsibleOf: t.responsibleOf, quota: deps.quota(),
