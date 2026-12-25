@@ -8,11 +8,16 @@ import { NO_QUESTIONS, beyondQuestions, useQuestionsByChat, type QuestionsByChat
  * one each, so a child lit only by its question leaves the number.
  */
 export function numberBeyondQuestions(item: SidebarItem, questions: QuestionsByChat): { count: number; children: SidebarItem[] } {
-  const rest = (i: SidebarItem) => beyondQuestions(i.notificationCount, (i.topic && questions.get(i.topic.id)) ?? NO_QUESTIONS);
+  // A project inside a folder answers with its own number, itself already without the questions.
+  const rest = (i: SidebarItem): number => i.type === 'project'
+    ? numberBeyondQuestions(i, questions).count
+    : beyondQuestions(i.notificationCount, (i.topic && questions.get(i.topic.id)) ?? NO_QUESTIONS);
   const children = (item.children ?? []).map((c) => ({ ...c, notificationCount: rest(c) }));
   if (item.type !== 'project') return { count: rest(item), children };
-  // The sub-agents too: the project counts every lit chat of its folder.
-  const askedUnder = (items: readonly SidebarItem[]): number => items.reduce((n, c) => n + (c.notificationCount > 0 && rest(c) === 0 ? 1 : 0) + askedUnder(c.subAgents ?? []), 0);
+  // The sub-agents too: the project counts every lit chat of its folder, and a folder those of its projects.
+  const askedUnder = (items: readonly SidebarItem[]): number => items.reduce((n, c) => n + (c.type === 'project'
+    ? askedUnder(c.children ?? [])
+    : (c.notificationCount > 0 && rest(c) === 0 ? 1 : 0) + askedUnder(c.subAgents ?? [])), 0);
   return { count: Math.max(0, item.notificationCount - askedUnder(item.children ?? [])), children };
 }
 
