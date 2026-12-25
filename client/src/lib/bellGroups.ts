@@ -1,39 +1,13 @@
 /**
- * THE BELL'S GROUPS (hub-smistamento, «Campanella»; HUBBR-06). Pure: the
- * inbox model of Topics and the hub's readings in, the groups of the «Now»
- * tab out, in the one order the person reads them:
- *
- *   1. «Decide»: what only the person can do. The waits of Topics
- *      (questions, permissions, plans, reviews), the hub's «waiting for
- *      you» items and the automations that need you (the same ones the
- *      Automations row counts, workflows at a gate included), in one list:
- *      the ones with a deadline first (the nearest first), then whoever has
- *      waited longest.
- *   2. «Broken»: failed automations, services with a problem or stopped, the
- *      PC that cannot be reached.
- *   3. «Quotas and accounts»: a subscription that runs out before its reset
- *      at today's pace, a window nearly full, a limit reached, an account
- *      switched, a token expired.
- *   4. «To look at»: the Mac under strain, projects over their budget,
- *      contradictions between the agents' rules.
- *   5. «System»: what the agents' health check found, one row per problem,
- *      each opening the place that fixes it (until 23/12 a bare number on the
- *      face of the user card).
- *   6. «Finished»: as the inbox has always listed them.
- *
- * An empty group is not there at all. Without the hub the hub's parts are
- * empty, so the panel is the Topics inbox of before.
- *
- * ONE LEDGER: the bell's button, the «Ora» tab, the Dock and the tray all say
- * how many rows of these groups ask for the person (`bellTotal`), nothing
- * else: every row but the system's housekeeping, listed and not counted. Before, the Dock
- * counted the lit subjects of Topics, the button the «Decide» group alone and
- * the tab every row: three numbers for one list (153, 104, 224 on 22/11).
+ * THE BELL'S RULE (hub-smistamento, «Campanella»; HUBBR-06). Pure: the inbox of
+ * Topics, the board's cards and the hub's readings in, the panel out. See
+ * `bellLayout`: five rows on top, the rest of what waits in folded groups,
+ * everything that asks nothing under «Other», the finished chats in History.
  */
 import type { NeedsYouRow } from '../../../shared/needs-you';
 import type { HealthProblem } from '../../../shared/agents-health';
 import type { OpenQuestion } from '../../../shared/open-questions';
-import { noticeTypeOfSubject, type NoticeType } from '../../../shared/notice-routing';
+import { noticeTypeOfSubject } from '../../../shared/notice-routing';
 import type { Topic } from '../types';
 import type { InboxItem } from './inboxModel';
 import {
@@ -44,15 +18,12 @@ import type { HubLiveState } from '../state/hubLive';
 import { machineAlerts, quotaOutlooks, type MachineAlert, type QuotaOutlook } from './hubSignals';
 import type { AutomationWait } from './hubGates';
 
-/**
- * The notice types (`NOTICE_TYPES`), plus «system», which only lists: no notice
- * leaves for it, so it has no preference.
- */
-export const BELL_GROUP_ORDER = ['decide', 'broken', 'quota', 'look', 'system', 'finished'] as const satisfies readonly (NoticeType | 'system')[];
-export type BellGroupKey = (typeof BELL_GROUP_ORDER)[number];
-
-/** A hub group shows this many rows, then «N more». */
-export const BELL_GROUP_PREVIEW = 5;
+/** The groups that make the number, in the order they are drawn. */
+export const COUNTED_GROUPS = ['blocked', 'ask', 'irreversible', 'chat', 'visual', 'recent'] as const;
+/** The groups under «Other», which ask nothing now. */
+export const OTHER_GROUPS = ['decisions', 'stale', 'cards', 'broken', 'automations', 'look', 'quota', 'system'] as const;
+export type OtherGroupKey = (typeof OTHER_GROUPS)[number];
+export type BellGroupKey = (typeof COUNTED_GROUPS)[number] | OtherGroupKey;
 
 /** At or above this share of a window a quota goes in the bell: Topics holds the cards at 90%. */
 const QUOTA_BELL_AT = 90;
@@ -73,6 +44,7 @@ export type BellEntry =
   | { source: 'account'; key: string; event: AccountEvent }
   | { source: 'contradiction'; key: string; item: Contradiction }
   | { source: 'health'; key: string; problem: HealthProblem }
+  | { source: 'card'; key: string; card: BellCard }
   | { source: 'needs-you'; key: string; row: NeedsYouRow }
   | { source: 'open-question'; key: string; question: OpenQuestion; chatName: string; sessionKey: string };
 
@@ -89,11 +61,6 @@ export function questionsOfLiveChats(questions: readonly OpenQuestion[], topics:
     const chat = topics[question.topicId];
     return chat && !chat.archived ? [{ question, chatName: chat.name, sessionKey: chat.sessionKey }] : [];
   });
-}
-
-export interface BellGroup {
-  key: BellGroupKey;
-  entries: BellEntry[];
 }
 
 /** What the hub contributes to the bell; every list empty when there is no hub. */
@@ -143,32 +110,6 @@ export function urgentAccountEvents(events: readonly AccountEvent[], now: number
   return events.filter((e) => e.kind === 'token' || (e.kind === 'limit' && e.account === null && now - e.at < URGENT_LIMIT_MS));
 }
 
-/** «Decide»: deadlines first (nearest first), then the longest wait. */
-function decideEntries(topics: readonly InboxItem[], hub: readonly WaitingItem[], automations: readonly AutomationWait[]): BellEntry[] {
-  const ranked: { entry: BellEntry; due: number | null; since: number }[] = [
-    ...topics.map((item) => ({ entry: { source: 'topics' as const, key: item.subject, item }, due: null, since: item.since })),
-    ...hub.map((item) => ({ entry: { source: 'waiting' as const, key: `hub:${item.id}`, item }, due: item.due, since: item.since ?? Number.MAX_SAFE_INTEGER })),
-    ...automations.map((automation) => ({ entry: { source: 'automation' as const, key: `automation:${automation.key}`, automation }, due: null, since: automation.since ?? Number.MAX_SAFE_INTEGER })),
-  ];
-  return ranked
-    .sort((a, b) => {
-      if (a.due !== null && b.due !== null) return a.due - b.due;
-      if (a.due !== null) return -1;
-      if (b.due !== null) return 1;
-      return a.since - b.since;
-    })
-    .map((r) => r.entry);
-}
-
-/**
- * «Decide» when the list of `/api/needs-you` rules (`dockCount` at `needs-you`):
- * exactly its rows, one per thing and in the server's order, with no automation
- * row. A thing is not here twice, as a card and as a waiting item.
- */
-function needsYouEntries(rows: readonly NeedsYouRow[]): BellEntry[] {
-  return rows.map((row) => ({ source: 'needs-you' as const, key: row.key, row }));
-}
-
 /**
  * Whether a system problem asks something of the person: something does not
  * work (an error: a job nobody runs, a tool server down), or two sources
@@ -179,75 +120,188 @@ export function healthAsks(problem: Pick<HealthProblem, 'severity' | 'type'>): b
   return problem.severity === 'error' || problem.type === 'source-contradiction';
 }
 
-export function bellGroups(
-  model: { waiting: readonly InboxItem[]; finished: readonly InboxItem[] },
+export interface BellGroup {
+  key: BellGroupKey;
+  entries: BellEntry[];
+}
+
+/** What the rule reads of a board card. */
+export interface BellCard {
+  id: string;
+  text: string;
+  status: string;
+  archived: boolean;
+  humanAsk?: string;
+  humanAskClass?: string | null;
+  reviewAt: string | null;
+  assignedTopicId?: string | null;
+}
+
+/** The panel as drawn: what counts (`top` then `groups`), what does not (`other`), and the finished, which live in History. */
+export interface BellLayout {
+  top: BellEntry[];
+  groups: BellGroup[];
+  other: BellGroup[];
+  finished: InboxItem[];
+  /** THE ONE NUMBER: `top` plus the entries of `groups`. Button, «Now» tab, Dock and tray all say it. */
+  total: number;
+}
+
+/** How many rows are on top, with their actions. */
+export const BELL_TOP = 5;
+/** A hub item older than this, with no deadline ahead, asks «still valid?» instead of counting. */
+export const STALE_AFTER_MS = 7 * 86_400_000;
+/** A deadline this near goes first. */
+const DUE_SOON_MS = 48 * 3_600_000;
+
+/** The question classes of a card in review that wait for the person, in the order they rank. */
+const CARD_RANK: Record<string, number> = { money: 2, people: 3, public: 4, irreversible: 5, visual: 7 };
+const RANK = { due: 0, blocked: 1, chat: 6, hub: 8 } as const;
+
+interface Counted { entry: BellEntry; group: BellGroupKey; rank: number; due: number | null; since: number }
+
+const LATEST = Number.MAX_SAFE_INTEGER;
+const sameWords = (s: string | null | undefined) => (s ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const msOf = (iso: string | null | undefined) => (iso ? Date.parse(iso) || LATEST : LATEST);
+
+/** A question, a permission or a plan: the turn is stopped until the person answers. */
+const stopsTheTurn = (item: InboxItem) => item.kind !== 'card'
+  || item.reason === 'question' || item.reason === 'permission' || item.reason === 'plan';
+
+const topicsEntry = (item: InboxItem): BellEntry => ({ source: 'topics', key: item.subject, item });
+const cardEntry = (card: BellCard): BellEntry => ({ source: 'card', key: `card:${card.id}`, card });
+const waitingEntry = (item: WaitingItem): BellEntry => ({ source: 'waiting', key: `hub:${item.id}`, item });
+const automationEntry = (automation: AutomationWait): BellEntry => ({ source: 'automation', key: `automation:${automation.key}`, automation });
+
+function compareCounted(a: Counted, b: Counted): number {
+  if (a.rank !== b.rank) return a.rank - b.rank;
+  if (a.rank === RANK.due) return a.due! - b.due!;
+  return a.since - b.since;
+}
+
+/** The waits read from Topics and the hub; each thing once, whatever number of sources says it. */
+function countedOf(
+  waiting: readonly InboxItem[],
   hub: BellHub,
-  needsYou: readonly NeedsYouRow[] | null = null,
-  openQuestions: readonly BellOpenQuestion[] = [],
-  health: readonly HealthProblem[] = [],
-): BellGroup[] {
+  cards: readonly BellCard[],
+  openQuestions: readonly BellOpenQuestion[],
+  now: number,
+): Counted[] {
+  const out: Counted[] = [];
+  const blocked = waiting.filter((item) => item.kind !== 'job' && stopsTheTurn(item));
+  const blockedCards = new Set(blocked.filter((item) => item.kind === 'card').map((item) => item.id));
+  const cardsById = new Map(cards.map((c) => [c.id, c]));
+  for (const item of blocked) out.push({ entry: topicsEntry(item), group: 'blocked', rank: RANK.blocked, due: null, since: item.since });
+  for (const a of hub.automations.filter((w) => w.gate)) out.push({ entry: automationEntry(a), group: 'blocked', rank: RANK.blocked, due: null, since: a.since ?? LATEST });
+
+  // The same words already said for a chat: a blocked row of it, or the question of the card it works on.
+  const said = new Set<string>();
+  for (const item of blocked) {
+    const chat = item.kind === 'chat' ? item.id : item.kind === 'card' ? cardsById.get(item.id)?.assignedTopicId : null;
+    if (chat && item.detail) said.add(`${chat}\n${sameWords(item.detail)}`);
+  }
+  const counted = new Set(blockedCards);
+  for (const card of cards) {
+    const rank = CARD_RANK[card.humanAskClass ?? ''];
+    if (card.archived || card.status !== 'review' || !card.humanAsk || rank === undefined || blockedCards.has(card.id)) continue;
+    counted.add(card.id);
+    if (card.assignedTopicId) said.add(`${card.assignedTopicId}\n${sameWords(card.humanAsk)}`);
+    const group: BellGroupKey = rank <= CARD_RANK.public! ? 'ask' : card.humanAskClass === 'visual' ? 'visual' : 'irreversible';
+    out.push({ entry: cardEntry(card), group, rank, due: null, since: msOf(card.reviewAt) });
+  }
+  for (const o of openQuestions) {
+    if (said.has(`${o.question.topicId}\n${sameWords(o.question.question)}`)) continue;
+    out.push({
+      entry: { source: 'open-question', key: `open-question:${o.question.id}`, question: o.question, chatName: o.chatName, sessionKey: o.sessionKey },
+      group: 'chat', rank: RANK.chat, due: null, since: msOf(o.question.createdAt),
+    });
+  }
+  for (const item of hub.waiting) {
+    if (isStale(item, now) || (item.taskId && counted.has(item.taskId))) continue;
+    out.push({ entry: waitingEntry(item), group: 'recent', rank: RANK.hub, due: item.due, since: item.since ?? LATEST });
+  }
+  return out.map((c) => (c.due !== null && c.due - now <= DUE_SOON_MS ? { ...c, rank: RANK.due } : c));
+}
+
+export function isStale(item: Pick<WaitingItem, 'since' | 'due'>, now: number): boolean {
+  return item.since !== null && now - item.since > STALE_AFTER_MS && !(item.due !== null && item.due > now);
+}
+
+/**
+ * THE RULE of the bell, whole: who counts, who is on top, in which group the
+ * rest goes and what lands in «Other». Every number on screen is read from here.
+ * With `needsYou` rows (`dockCount` at `needs-you`) those rows are what counts,
+ * so the panel keeps saying what the Dock says.
+ */
+export function bellLayout(input: {
+  model: { waiting: readonly InboxItem[]; finished: readonly InboxItem[] };
+  hub: BellHub;
+  cards: readonly BellCard[];
+  now: number;
+  needsYou?: readonly NeedsYouRow[] | null;
+  openQuestions?: readonly BellOpenQuestion[];
+  health?: readonly HealthProblem[];
+}): BellLayout {
+  const { model, hub, cards, now, needsYou = null, openQuestions = [], health = [] } = input;
+  let counted = countedOf(needsYou ? [] : model.waiting, needsYou ? NO_HUB : hub, needsYou ? [] : cards, openQuestions, now);
+  if (needsYou) {
+    counted = [...counted, ...needsYou.map((row): Counted => ({
+      entry: { source: 'needs-you', key: row.key, row }, group: 'blocked', rank: RANK.hub, due: row.due, since: row.since ?? LATEST,
+    }))];
+  }
+  counted.sort(compareCounted);
+  const rest = counted.slice(BELL_TOP);
+  const groups = COUNTED_GROUPS
+    .map((key) => ({ key, entries: rest.filter((c) => c.group === key).map((c) => c.entry) }))
+    .filter((g) => g.entries.length > 0);
+
+  const review = needsYou ? [] : cards.filter((c) => !c.archived && c.status === 'review' && !counted.some((n) => n.entry.key === `card:${c.id}` || n.entry.key === `task:${c.id}`));
+  const isDecision = (c: BellCard) => !!c.humanAsk && c.humanAskClass === 'decision';
   const budget = hub.alerts.filter((a) => a.source === PROJECT_BUDGET_SOURCE);
   const pace = hub.alerts.filter((a) => a.source !== PROJECT_BUDGET_SOURCE);
-  const groups: BellGroup[] = [
-    {
-      key: 'decide',
-      entries: [
-        // A question an agent pinned is waiting for an answer right now: first, oldest first.
-        ...openQuestions.map((o): BellEntry => ({ source: 'open-question', key: `open-question:${o.question.id}`, question: o.question, chatName: o.chatName, sessionKey: o.sessionKey })),
-        ...(needsYou ? needsYouEntries(needsYou) : decideEntries(model.waiting, hub.waiting, hub.automations)),
-      ],
-    },
-    {
-      key: 'broken',
-      entries: [
-        ...hub.failed.map((job): BellEntry => ({ source: 'failed', key: `job:${job.key}`, job })),
-        // A scheduled job that broke three times in a row (R24) sits with the other failures.
-        ...model.finished.filter((item) => noticeTypeOfSubject(item.subject, 'finished') === 'broken').map((item): BellEntry => ({ source: 'topics', key: item.subject, item })),
-        ...hub.services.map((service): BellEntry => ({ source: 'service', key: `service:${service.id}`, service })),
-        ...hub.machines.filter((m) => m.machine === 'pc').map((machine): BellEntry => ({ source: 'machine', key: `machine:${machine.machine}`, machine })),
-      ],
-    },
-    {
-      key: 'quota',
-      entries: [
-        // The forecast first: it says what happens next, the windows nearly full say where it stands.
-        ...hub.outlooks.map((outlook): BellEntry => ({ source: 'outlook', key: `outlook:${outlook.provider}`, outlook })),
-        ...hub.quotas.map((quota): BellEntry => ({ source: 'quota', key: `quota:${quota.key}`, quota })),
-        ...pace.map((alert): BellEntry => ({ source: 'alert', key: `alert:${alert.id}`, alert })),
-        ...hub.accounts.map((event): BellEntry => ({ source: 'account', key: `account:${event.key}`, event })),
-      ],
-    },
-    {
-      key: 'look',
-      entries: [
-        ...hub.machines.filter((m) => m.machine === 'mac').map((machine): BellEntry => ({ source: 'machine', key: `machine:${machine.machine}`, machine })),
-        ...budget.map((alert): BellEntry => ({ source: 'alert', key: `alert:${alert.id}`, alert })),
-        ...hub.contradictions.map((item): BellEntry => ({ source: 'contradiction', key: item.id, item })),
-      ],
-    },
-    {
-      key: 'system',
-      entries: [...health.filter(healthAsks), ...health.filter((p) => !healthAsks(p))]
-        .map((problem): BellEntry => ({ source: 'health', key: `health:${problem.id}`, problem })),
-    },
-    { key: 'finished', entries: model.finished.filter((item) => noticeTypeOfSubject(item.subject, 'finished') === 'finished').map((item): BellEntry => ({ source: 'topics', key: item.subject, item })) },
-  ];
-  return groups.filter((g) => g.entries.length > 0);
+  const broken = (item: InboxItem) => noticeTypeOfSubject(item.subject, 'finished') === 'broken';
+  const rows: Record<OtherGroupKey, BellEntry[]> = {
+    decisions: review.filter(isDecision).map(cardEntry),
+    stale: needsYou ? [] : hub.waiting.filter((i) => isStale(i, now)).sort((a, b) => a.since! - b.since!).map(waitingEntry),
+    cards: review.filter((c) => !isDecision(c)).map(cardEntry),
+    broken: [
+      ...hub.failed.map((job): BellEntry => ({ source: 'failed', key: `job:${job.key}`, job })),
+      // A scheduled job that broke three times in a row (R24) sits with the other failures.
+      ...[...model.waiting.filter((i) => i.kind === 'job'), ...model.finished.filter(broken)].map(topicsEntry),
+      ...hub.services.map((service): BellEntry => ({ source: 'service', key: `service:${service.id}`, service })),
+      ...hub.machines.filter((m) => m.machine === 'pc').map((machine): BellEntry => ({ source: 'machine', key: `machine:${machine.machine}`, machine })),
+    ],
+    automations: needsYou ? [] : hub.automations.filter((w) => !w.gate).map(automationEntry),
+    look: [
+      ...hub.machines.filter((m) => m.machine === 'mac').map((machine): BellEntry => ({ source: 'machine', key: `machine:${machine.machine}`, machine })),
+      ...budget.map((alert): BellEntry => ({ source: 'alert', key: `alert:${alert.id}`, alert })),
+      ...hub.contradictions.map((item): BellEntry => ({ source: 'contradiction', key: item.id, item })),
+    ],
+    quota: [
+      // The forecast first: it says what happens next, the windows nearly full say where it stands.
+      ...hub.outlooks.map((outlook): BellEntry => ({ source: 'outlook', key: `outlook:${outlook.provider}`, outlook })),
+      ...hub.quotas.map((quota): BellEntry => ({ source: 'quota', key: `quota:${quota.key}`, quota })),
+      ...pace.map((alert): BellEntry => ({ source: 'alert', key: `alert:${alert.id}`, alert })),
+      ...hub.accounts.map((event): BellEntry => ({ source: 'account', key: `account:${event.key}`, event })),
+    ],
+    system: [...health.filter(healthAsks), ...health.filter((p) => !healthAsks(p))]
+      .map((problem): BellEntry => ({ source: 'health', key: `health:${problem.id}`, problem })),
+  };
+  return {
+    top: counted.slice(0, BELL_TOP).map((c) => c.entry),
+    groups,
+    other: OTHER_GROUPS.map((key) => ({ key, entries: rows[key] })).filter((g) => g.entries.length > 0),
+    finished: model.finished.filter((item) => !broken(item)),
+    total: counted.length,
+  };
 }
 
-/** THE ONE NUMBER: the rows of «Ora» that ask for the person. The button, the tab, the Dock and the tray all say this. */
-export function bellTotal(groups: readonly BellGroup[]): number {
-  return groups.reduce((n, g) => n + g.entries.filter((e) => e.source !== 'health' || healthAsks(e.problem)).length, 0);
-}
+/** The entries of the groups, added up: the count on «Other» and on «Then». */
+export const bellSum = (groups: readonly BellGroup[]): number => groups.reduce((n, g) => n + g.entries.length, 0);
 
-/** The colour of the button's pill: amber when something waits for an answer, blue for the finished, grey for warnings alone. */
-export type BellTone = 'needs-you' | 'lit' | 'quiet';
-
-export function bellTone(groups: readonly BellGroup[]): BellTone {
-  if (groups.some((g) => g.key === 'decide')) return 'needs-you';
-  if (groups.some((g) => g.key === 'finished')) return 'lit';
-  return 'quiet';
-}
+/** Amber when something waits for an answer. */
+export type BellTone = 'needs-you' | 'quiet';
+export const bellTone = (layout: Pick<BellLayout, 'total'>): BellTone => (layout.total > 0 ? 'needs-you' : 'quiet');
 
 /** The words a time of the bell needs: the panel passes its `tr`, a test a stub. */
 type Translate = (key: string, vars?: Record<string, string | number>) => string;

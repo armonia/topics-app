@@ -17,7 +17,7 @@ import { trayMachines } from '../lib/trayMachines';
 import { terminalSubject, topicSubject } from '../../../shared/attention';
 import { useDominantAction } from '../state/agentActionHooks';
 import { inboxModel, type InboxModel } from '../lib/inboxModel';
-import { NO_HUB, bellGroups, bellTone, bellTotal, questionsOfLiveChats, type BellGroup, type BellTone } from '../lib/bellGroups';
+import { NO_HUB, bellLayout, bellTone, questionsOfLiveChats, type BellLayout, type BellTone } from '../lib/bellGroups';
 import { useNeedsYou } from '../state/needsYou';
 import { dockNumber } from '../lib/dockCount';
 import { useAllOpenQuestions } from '../state/openQuestionsAll';
@@ -53,16 +53,14 @@ function useMinuteClock(running: boolean): number {
  */
 export interface BellLedger {
   model: InboxModel;
-  groups: BellGroup[];
+  layout: BellLayout;
   total: number;
   tone: BellTone;
-  /** How many rows ask for an answer («Decidi tu»): the button's name says it. */
-  decide: number;
   hub: Omit<BellHubPart, 'hub'>;
 }
 
 const NO_LEDGER: BellLedger = {
-  model: { waiting: [], finished: [], working: [] }, groups: [], total: 0, tone: 'quiet', decide: 0,
+  model: { waiting: [], finished: [], working: [] }, layout: { top: [], groups: [], other: [], finished: [], total: 0 }, total: 0, tone: 'quiet',
   hub: { present: false, answering: false, downSince: null, unread: [], jarvis: null },
 };
 
@@ -160,10 +158,12 @@ export function TabNotificationProvider({ children }: { children: ReactNode }) {
   const { problems } = useSystemHealth();
   const bell = useMemo((): BellLedger => {
     const model = inboxModel(attention, topics, terminalSessions, boardTasks);
-    const groups = bellGroups(model, hubPart?.hub ?? NO_HUB, needsYou.mode === 'needs-you' ? needsYou.rows : null, asked, problems ?? []);
+    const layout = bellLayout({
+      model, hub: hubPart?.hub ?? NO_HUB, cards: boardTasks, now: Date.now(), openQuestions: asked, health: problems ?? [],
+      needsYou: needsYou.mode === 'needs-you' ? needsYou.rows : null,
+    });
     return {
-      model, groups, total: bellTotal(groups), tone: bellTone(groups),
-      decide: groups.find((g) => g.key === 'decide')?.entries.length ?? 0,
+      model, layout, total: layout.total, tone: bellTone(layout),
       hub: hubPart
         ? { present: hubPart.present, answering: hubPart.answering, downSince: hubPart.downSince, unread: hubPart.unread, jarvis: hubPart.jarvis }
         : NO_LEDGER.hub,

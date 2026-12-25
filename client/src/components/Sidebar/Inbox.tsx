@@ -37,7 +37,7 @@ const loadPanel = retryingChunk('InboxPanel', async () => {
   return { default: Panel };
 });
 
-const BADGE_VARIANT = { 'needs-you': 'needsYou', lit: 'default', quiet: 'quiet' } as const;
+const BADGE_VARIANT = { 'needs-you': 'needsYou', quiet: 'quiet' } as const;
 
 /**
  * The bell's number and name, and the model behind them: one reading for every
@@ -49,12 +49,8 @@ export function useInboxBadge() {
   const tr = useT();
   const { bell } = useTabNotifications();
   const badge = { count: bell.total, tone: bell.tone };
-  const label = bell.total === 0
-    ? tr('inbox.title')
-    : bell.decide > 0
-      ? tr('inbox.button.count', { n: bell.total, m: bell.decide })
-      : tr('inbox.button.total', { n: bell.total });
-  return { model: bell.model, badge, decideCount: bell.decide, label, variant: BADGE_VARIANT[badge.tone] };
+  const label = bell.total === 0 ? tr('inbox.title') : tr('inbox.button.total', { n: bell.total });
+  return { model: bell.model, badge, label, variant: BADGE_VARIANT[badge.tone] };
 }
 
 export function Inbox({
@@ -183,7 +179,7 @@ export function InboxBell({ open, onClick, isMobile = false, className = '', tri
   triggerRef?: RefObject<HTMLButtonElement | null>;
 }) {
   const tr = useT();
-  const { badge, decideCount, label } = useInboxBadge();
+  const { badge, label } = useInboxBadge();
   const preload = () => { void loadPanel(); };
   return (
     <button
@@ -205,7 +201,7 @@ export function InboxBell({ open, onClick, isMobile = false, className = '', tri
         aria-haspopup="dialog"
         aria-expanded={open}
         data-testid="inbox-button"
-        data-waiting={decideCount > 0 ? 'true' : undefined}
+        data-waiting={badge.count > 0 ? 'true' : undefined}
         data-tone={badge.count > 0 ? badge.tone : undefined}
       >
         <Bell size={isMobile ? 18 : 14} aria-hidden="true" />

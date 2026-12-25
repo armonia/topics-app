@@ -736,6 +736,8 @@ export interface BoardTask extends CardWorkFields {
   stage?: string | null;
   /** The question for the person the delivery carried. */
   humanAsk?: string;
+  /** The class it was asked under (`shared/ask-class.ts`). */
+  humanAskClass?: string;
   /** Who decided the work goes to main ('human' | 'auto'): the card is in, or will return to, the CI phase. */
   landIntent?: "human" | "auto";
   landIntentCommit?: string;
