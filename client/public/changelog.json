@@ -1,5 +1,29 @@
 [
   {
+    "version": "2.5.166",
+    "date": "2026-12-25",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "the cleanup lets go of a folder that only holds files our scripts write again (#5626)",
+          "en": "",
+          "scope": "worktrees",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "claude/card-55577730-f3d9-xi7ls1 (card 55577730) (#5600)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.165",
     "date": "2026-12-25",
     "sections": {
@@ -17,6 +41,18 @@
           "en": "",
           "scope": "native-chat",
           "breaking": false
+        },
+        {
+          "it": "text not saved comes back even when a file is read twice at once (#5581)",
+          "en": "",
+          "scope": "files",
+          "breaking": false
+        },
+        {
+          "it": "Esc cancels a tab drag however short the press (#5593)",
+          "en": "",
+          "scope": "windows",
+          "breaking": false
         }
       ],
       "perf": [],
@@ -31,6 +67,100 @@
           "it": "Train 24/12 (6): nine approved pull requests (#5552)",
           "en": "",
           "scope": null
+        },
+        {
+          "it": "claude/card-8f62e597-0fc3-2vkpn1 (card 8f62e597) (#5541)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "the app waits for its stylesheet, and a link back within two seconds shows no notice (#5592)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-a8938ac9-9d99-oca17u (card a8938ac9) (#5588)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Train 25/12 (8): project folders, closing a chat, cloud limit, faster build (#5590)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "la chat archiviata ma viva tiene il suo turno, o lo riprende (#5599)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-73238721-1979-nmgimx (card 73238721) (#5609)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "run the sidebar folder drag tests on WebKit (#5607)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "the all-boards route ceiling clears the slow GitHub runner (#5619)",
+          "en": "",
+          "scope": "perf",
+          "breaking": false
+        },
+        {
+          "it": "topics/majestic-lyre (card 35f9b839) (#5569)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-0a566fd6-f1f0-0bgjrt (card 0a566fd6) (#5611)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "sample the archived row long enough for the rows below to close the gap (#5617)",
+          "en": "",
+          "scope": "e2e",
+          "breaking": false
+        },
+        {
+          "it": "Heap probe: a reload keeps the samples taken before it (#5555)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/primrose-trail (card 00dd5e54) (#5612)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "the header and foot bars are rounded like the tabs (#5620)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "record the ten files that already outgrew their ceiling on main (#5622)",
+          "en": "",
+          "scope": "gates",
+          "breaking": false
+        },
+        {
+          "it": "claude/card-8a6718f0-1f4b-1u4lwf (card 8a6718f0) (#5624)",
+          "en": "",
+          "scope": null,
+          "breaking": false
         }
       ]
     }

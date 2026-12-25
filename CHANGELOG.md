@@ -2,6 +2,14 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.166 — 2026-12-25
+
+### Correzioni
+- **worktrees** · the cleanup lets go of a folder that only holds files our scripts write again (#5626)
+
+### Sotto il cofano
+- claude/card-55577730-f3d9-xi7ls1 (card 55577730) (#5600)
+
 ## 2.5.165 — 2026-12-25
 
 ### Novità
@@ -9,10 +17,28 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 
 ### Correzioni
 - **native-chat** · a resumed chat gets its checkout back when its folder is occupied (#5530)
+- **files** · text not saved comes back even when a file is read twice at once (#5581)
+- **windows** · Esc cancels a tab drag however short the press (#5593)
 
 ### Sotto il cofano
 - claude/card-332ed4ef-196f-iewwhs (card 332ed4ef) (#5532)
 - Train 24/12 (6): nine approved pull requests (#5552)
+- claude/card-8f62e597-0fc3-2vkpn1 (card 8f62e597) (#5541)
+- the app waits for its stylesheet, and a link back within two seconds shows no notice (#5592)
+- claude/card-a8938ac9-9d99-oca17u (card a8938ac9) (#5588)
+- Train 25/12 (8): project folders, closing a chat, cloud limit, faster build (#5590)
+- la chat archiviata ma viva tiene il suo turno, o lo riprende (#5599)
+- claude/card-73238721-1979-nmgimx (card 73238721) (#5609)
+- run the sidebar folder drag tests on WebKit (#5607)
+- **perf** · the all-boards route ceiling clears the slow GitHub runner (#5619)
+- topics/majestic-lyre (card 35f9b839) (#5569)
+- claude/card-0a566fd6-f1f0-0bgjrt (card 0a566fd6) (#5611)
+- **e2e** · sample the archived row long enough for the rows below to close the gap (#5617)
+- Heap probe: a reload keeps the samples taken before it (#5555)
+- topics/primrose-trail (card 00dd5e54) (#5612)
+- the header and foot bars are rounded like the tabs (#5620)
+- **gates** · record the ten files that already outgrew their ceiling on main (#5622)
+- claude/card-8a6718f0-1f4b-1u4lwf (card 8a6718f0) (#5624)
 
 ## 2.5.164 — 2026-12-24
 

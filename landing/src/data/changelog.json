@@ -1,5 +1,19 @@
 [
   {
+    "version": "2.5.166",
+    "date": "2026-12-25",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "the cleanup lets go of a folder that only holds files our scripts write again (#5626)",
+          "scope": "worktrees"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
     "version": "2.5.165",
     "date": "2026-12-25",
     "sections": {
@@ -13,6 +27,14 @@
         {
           "text": "a resumed chat gets its checkout back when its folder is occupied (#5530)",
           "scope": "native-chat"
+        },
+        {
+          "text": "text not saved comes back even when a file is read twice at once (#5581)",
+          "scope": "files"
+        },
+        {
+          "text": "Esc cancels a tab drag however short the press (#5593)",
+          "scope": "windows"
         }
       ],
       "perf": []
