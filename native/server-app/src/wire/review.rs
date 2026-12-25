@@ -1486,7 +1486,9 @@ impl pv::PreviewHost for ReviewHost {
         Ok(out.lines().find(|l| l.starts_with("n/")).map(|l| l[1..].to_string()))
     }
     async fn real_path(&self, path: &str) -> Option<String> {
-        tokio::fs::canonicalize(path).await.ok().map(|p| p.to_string_lossy().into_owned())
+        let path = std::path::PathBuf::from(path);
+        // Stored paths and git carry no verbatim prefix, so neither does this.
+        tokio::task::spawn_blocking(move || topics_server_core::paths::real(&path).ok()).await.ok().flatten().map(|p| p.to_string_lossy().into_owned())
     }
     /// An error without the Processes registry, so that the orphan sweep stops
     /// before it can close a server somebody else claims.
@@ -1892,7 +1894,7 @@ mod tests {
             static NEXT: AtomicU32 = AtomicU32::new(0);
             let path = std::env::temp_dir().join(format!("wire-review-{name}-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::SeqCst)));
             std::fs::create_dir_all(&path).unwrap();
-            Self(std::fs::canonicalize(path).unwrap())
+            Self(topics_server_core::paths::real(&path).unwrap())
         }
     }
 
@@ -2294,6 +2296,15 @@ mod tests {
 
         // Nobody's: an orphan of a known worktree is closed, its files stay.
         lock(&claims).clear();
+        // Windows gives no working folder of another process (no /proc, no lsof), so
+        // nothing there can be told to be an orphan: the sweep closes nothing.
+        if cfg!(windows) {
+            assert!(sweeper.sweep_orphans().await.is_empty());
+            assert!(server.alive());
+            server.kill().unwrap();
+            unsaved_work_is_there(&repo);
+            return;
+        }
         assert_eq!(sweeper.sweep_orphans().await, [port]);
         for _ in 0..200 {
             if !server.alive() {

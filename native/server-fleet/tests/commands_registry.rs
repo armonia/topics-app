@@ -68,8 +68,8 @@ fn a_stop_failed_row_is_closed_only_once_its_process_is_gone() {
     alive.pid = Some(i64::from(std::process::id()));
     f.commands.insert_running(dead);
     f.commands.insert_running(alive);
-    assert_eq!(f.commands.settle_dead_stop_failed_commands(), cfg!(unix));
-    assert!(!cfg!(unix) || f.commands.running_rows().iter().map(|r| r.process_id.as_str()).eq(["alive"]));
+    assert!(f.commands.settle_dead_stop_failed_commands());
+    assert!(f.commands.running_rows().iter().map(|r| r.process_id.as_str()).eq(["alive"]));
 }
 
 #[test]
