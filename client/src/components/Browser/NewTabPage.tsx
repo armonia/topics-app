@@ -440,8 +440,7 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
   // ── The empty page: resume, create, run ───────────────────────────────────
 
   const empty = !text.trim() && !hasImages && !asked;
-  // Drawn only when given a place: with a thousand chats, writing the time of each
-  // one took most of the 300 ms the field needed to open (2026-12-25).
+  // Drawn only when given a place: writing the time of a thousand chats took 300 ms (2026-12-25).
   const recent: { key: string; at: number; draw: () => NewTabRow }[] = !empty ? [] : [
     ...(canConvert ? index.sources.chats : [])
       .filter((c) => !projectPath || c.projectPath === projectPath)
