@@ -78,7 +78,6 @@ const IT: Dict = {
   'agents.working': '{n} al lavoro',
   'agents.pending': '{n} in attesa',
   'agents.title': 'Agenti',
-  'agents.lede': 'Le chat che gli agenti portano avanti da soli, da Discord, WhatsApp e dai lavori a orario.',
   'agents.empty': 'Nessuna sessione di agenti su questo computer.',
   'agents.state.working': 'sta lavorando',
   'agents.state.waiting': 'aspetta te',
@@ -1192,7 +1191,6 @@ const IT: Dict = {
   'board.task.deployNow': 'Deploya ora',
   'board.task.deployRunning': 'Deploy in corso…',
   'board.task.reopened': 'Riaperta',
-  'board.task.reopenedRest': '{detail}. Aveva consegnato, e il motivo è nel thread qui sotto.',
   'board.task.labelsChip': 'etichette',
   // THE NODE A CARD RUNS ON (KANBAN-76). The choice is human: there is no
   // "auto" node, and nothing moves a card because another one is less loaded.
@@ -1236,7 +1234,6 @@ const IT: Dict = {
   'board.owners.take': 'La prendo io',
   'board.owners.giveBack': "Ridalla all'AI",
   'board.owners.reviewOk': 'Revisione ok',
-  'board.owners.whoDoes': 'Chi fa cosa',
   'board.owners.cardHint': 'La scelta sulla card vince su quella della board e vale dal passaggio successivo. Il lavoro già fatto e i file restano.',
   'board.owners.boardHeading': 'Chi fa ogni passo, se la card non sceglie',
   'board.task.autoMerge.ai_ask': 'Chiede prima',
@@ -1351,7 +1348,6 @@ const IT: Dict = {
    * riga sopra, chiamando il bottone col suo nome vero, che su una card mai
    * consegnata e' «Rimandalo avanti».
    */
-  'board.task.sendBackReply': 'Rimanda',
   'board.task.sendBackReplyTitle': "Rimanda il task all'agent con questa nota. Riparte e la card torna In Progress.",
   'board.task.quietNote': 'Nota',
   'board.task.quietNoteTitle': "Salva la nota sulla card. L'agent non riparte e il task resta in Review.",
@@ -1367,10 +1363,8 @@ const IT: Dict = {
   // steps, the "Discussione" column where you write): the steps and the words
   // are one list now, and the right word is the one that says what it is - a
   // conversation, not a log.
-  'board.task.threadLabel': 'Conversazione',
   'board.task.moreLabel': 'altro',
   'board.task.filesCount': '{n} file',
-  'board.task.detailsLabel': 'Dettagli',
   'board.task.deliveryNote': 'Nota di consegna',
   // Where what you wrote got to, derived from the envelopes at every read:
   // nothing writes it into the thread.
@@ -1382,8 +1376,6 @@ const IT: Dict = {
   'board.task.unassignedNoteContext': 'Nessun agente assegnato: il messaggio resta una nota. Per riprendere il lavoro, rimetti il task in Da fare.',
   // «Consegna» e non «Anteprima»: è la cosa CONSEGNATA, la sezione in cima al
   // brief per cui il drawer si apre (e che ora si chiude da sé).
-  'board.task.deliveryLabel': 'Consegna',
-  'board.task.deliveryAutoShot': 'avvio dal ramo, non il cambiamento',
   'board.task.noWorkspaceTabs': 'Nessuna tab aperta su questo task.',
   'board.task.openTab': 'Apri una tab',
   'board.task.reviewPreview': 'Anteprima',
@@ -1495,11 +1487,9 @@ const IT: Dict = {
   'calendar.days.one': '{n} giorno',
   'calendar.days': '{n} giorni',
   'calendar.agenda.empty': 'Non c’è niente in programma.',
-  'calendar.agenda.notConfigured': 'Sincronizza questo calendario per vedere qui l’agenda.',
   'calendar.agenda.configure': 'Configura',
   'calendar.agenda.join': 'Entra',
   'calendar.agenda.now': 'ora',
-  'calendar.agenda.allDay': 'tutto il giorno',
   'calendar.agenda.syncedAt': 'alle {time}',
   'calendar.agenda.refresh': 'Rileggi il calendario',
   'calendar.agenda.today': 'Oggi',
@@ -1527,10 +1517,8 @@ const IT: Dict = {
   'board.filter.projectUnknown': "Non è tra i progetti aperti: resta filtrabile, ma non si sa dove stia.",
   'board.card.systemNote': 'Nota di sistema',
   'board.task.incompleteCardNotice': "Card incompleta: l'ha aperta un agente senza tutti i campi richiesti. Accettata per ora, presto verrà rifiutata.",
-  'board.task.asksYou': 'Ti chiede',
   'board.task.resendWithNote': 'Rimanda con nota',
   'board.task.closeUndone': 'Chiudi senza fare',
-  'board.card.noSummary': 'Nessun riassunto della consegna: sotto c’è solo la cronaca della macchina',
   'board.card.commentMore': 'Mostra tutto',
   'board.card.noteShow': 'mostra',
   'board.card.commentLess': 'Mostra meno',
@@ -1563,7 +1551,6 @@ const IT: Dict = {
   'board.dispatch.preset.cautious': 'Prudente',
   'board.dispatch.preset.balanced': 'Bilanciato',
   'board.dispatch.preset.pushed': 'Spinto',
-  'board.dispatch.atMost': 'Al massimo {n} card insieme',
   'board.dispatch.leavesGB': 'Lascia {gb} GB alle tue app',
   'board.dispatch.toPc': 'Manda al PC i lavori pesanti delle card',
   'board.dispatch.presetByResources': 'Deciso dalle risorse, vedi Avanzate',
@@ -1583,9 +1570,7 @@ const IT: Dict = {
   'board.dash.broken': '{n} card sono ferme per un guasto: guarda il motivo sulla card.',
   'board.dash.dispatchOff': 'Auto-dispatch spento: le {queued} in coda partono quando lo accendi.',
   'board.dash.dispatchOffEmpty': 'Auto-dispatch spento: le card non partono da sole.',
-  'board.dash.memoryFree': 'Memoria libera del Mac: {free} su {total}.',
   'board.dash.memoryWait': 'Ne parte un’altra quando il Mac ha {start} liberi (adesso {free}): {keep} GB restano alle tue app.',
-  'board.dash.cpuWait': 'Le card in coda aspettano che il Mac sia meno occupato.',
   'board.dash.chartTitle': 'Memoria libera del Mac · ultima ora',
   'board.dash.chartSub': 'sotto: card al lavoro',
   'board.dash.chartThreshold': '{start} liberi: ne parte un’altra',
@@ -1621,7 +1606,6 @@ const IT: Dict = {
   // composer), because it is the same rule.
   'board.drop.inProgressRedirected': 'In Progress non ha una coda: il task lavora da Todo, che è da dove il dispatcher lo prende.',
   'board.drop.otherProject': 'Una card resta nel suo progetto: rilasciala nella sua corsia per cambiarle colonna.',
-  'board.dispatch.allBoards': 'Dispatch di tutte le board',
   'board.dispatch.parallel': 'Agent in parallelo',
   'board.dispatch.parallelAuto': 'Numero automatico',
   'board.dispatch.fixed': 'Numero fisso',
@@ -1673,7 +1657,6 @@ const IT: Dict = {
   // derived from the gate's own numbers (`admissionVerdictText`); otherwise
   // the sentence stops after the current percentage, no invented target.
   'board.dispatch.verdictWaitFloor': 'In attesa: il Mac è quasi pieno, riparte da solo quando si libera spazio',
-  'board.dispatch.verdictWaitFloorBare': 'In attesa: il Mac è quasi pieno, riparte da solo quando si libera spazio',
   'board.dispatch.verdictWaitDrain': 'In attesa: riavvio del server in arrivo, riparte da solo dopo',
   'board.dispatch.verdictWaitFrozen': 'In attesa: prima ripartono i check congelati, poi partono i nuovi agenti',
   'board.dispatch.verdictFirst': 'il primo parte comunque',
@@ -1773,7 +1756,6 @@ const IT: Dict = {
   'board.gauge.aria': 'Carico del dispatcher: {running} di {limit} agent al lavoro. Apri per i numeri.',
   'board.gauge.ariaNoLimit': '{running} agent al lavoro, nessun tetto',
   'board.gauge.ariaReading': 'Leggo il carico del dispatcher…',
-  'board.gauge.ofLimit': '{running} di {limit}',
   'board.gauge.popoverTitle': 'Carico del dispatcher',
   'board.gauge.modeAuto': 'Tetto automatico',
   'board.gauge.modeFixed': 'Tetto fisso',
@@ -1977,7 +1959,6 @@ const IT: Dict = {
   'board.card.copyTask': 'Copia task',
   'board.preview.label': 'Anteprima',
   'board.preview.close': 'Chiudi (Esc)',
-  'board.preview.evidenceAlt': 'Evidenza della consegna',
   'board.preview.deliveryAlt': 'Anteprima della consegna',
   'board.preview.openAsTab': "Apri l'anteprima in una tab",
   'board.preview.slide': 'Evidenza {n} di {tot}',
@@ -2009,9 +1990,6 @@ const IT: Dict = {
   'plan.refresh': 'Aggiorna',
   'plan.showDone': 'Mostra completate',
   'plan.unplaced': 'Da collocare',
-  'plan.newArea': 'Nuova area',
-  'plan.areaName': 'Nome dell\'area',
-  'plan.newMilestone': 'Nuova milestone',
   'plan.milestoneTitle': 'Titolo',
   'plan.expectedResult': 'Risultato atteso',
   'plan.criteria': 'Criteri di completamento',
@@ -2024,24 +2002,19 @@ const IT: Dict = {
   'plan.mergeInto': 'Unisci all\'originale',
   'plan.signal.duplicate': 'Duplicato',
   'plan.signal.deliveredOpen': 'Consegnata, poi riaperta',
-  'plan.signal.noOwner': 'Senza proprietario',
   'plan.signal.stale': 'Senza movimenti da 7 giorni',
   'plan.error': 'Il piano non si è caricato: {message}',
-  'plan.noMilestones': 'Ancora nessuna milestone',
   'plan.activity.working': '{n} al lavoro',
   'plan.activity.review': '{n} da approvare',
   'plan.activity.todo': '{n} da fare',
   'plan.activity.stale': '{n} senza movimenti',
   'plan.activity.done': 'Finito',
-  'plan.openCount': '{n} aperte',
   'plan.openRoots.one': '1 card',
   'plan.openRoots.many': '{n} card',
   'plan.openSubs.one': '1 sotto-card',
   'plan.openSubs.many': '{n} sotto-card',
   'plan.openTotal.hint': 'Aperte: {roots} card sulla board e {subs} sotto-card dentro le loro madri.',
-  'plan.milestoneEmpty': 'Nessuna card aperta qui',
   'plan.showMore': 'altre {n}',
-  'plan.showFewer': 'mostra meno',
   'board.table.col.status': 'Stato',
   'board.table.col.title': 'Titolo',
   'board.table.col.project': 'Progetto',
@@ -2226,7 +2199,6 @@ const IT: Dict = {
   'family.panel.mode': 'Accorpa o separa dal progetto padre',
   'family.panel.hasChildren': 'Ha progetti accorpati: l’interruttore sta su ognuno di loro.',
   'family.panel.choose': 'Scegli il progetto padre…',
-  'sidebar.moreOptions': 'Altre opzioni',
   // Il «+» della riga di progetto su touch. NON è «altre opzioni»: quel bottone
   // apre il menu di AGGIUNTA (nuova chat, terminale, browser…), non il menu
   // contestuale, che col dito si apre tenendo premuto. Portava l'etichetta
@@ -2600,7 +2572,6 @@ const IT: Dict = {
   'space.detachedChip': 'finestra',
   'space.tier.input': 'richiede input',
   'space.tier.done': 'attività completata',
-  'space.renamePlaceholder': 'Nome del gruppo',
   'space.renameLabel': 'Rinomina gruppo',
   'space.rename': 'Rinomina',
   'space.alreadyDetached': 'È già in una finestra sua: la porto davanti',
@@ -2669,7 +2640,6 @@ const IT: Dict = {
   'statusBar.devInstallTitle': 'Installazione di sviluppo: il client arriva da se\' a ogni ricostruzione. Il guscio nativo no, quello resta la versione installata.',
   'statusBar.shellGapTitle': 'A schermo gira il client v{client}, l\'app installata e\' la v{shell}. L\'aggiornamento sostituisce l\'app, non il client.',
   'statusBar.lastCodeUpdateAgo': ' Ultimo aggiornamento codice: {t} fa.',
-  'statusBar.lastCodeUpdate': 'Ultimo aggiornamento codice: {t} fa',
   'statusBar.restartApp': "Riavvia l'app",
   'statusBar.updateAvailable': 'Aggiornamento disponibile',
   'statusBar.reload': 'Ricarica',
@@ -2792,7 +2762,6 @@ const IT: Dict = {
   'share.agentStart.computer': 'Computer',
   'share.agentStart.model': 'Modello',
   'share.agentStart.chooseModel': 'Scegli un modello',
-  'share.agentStart.noVerifiedModels': 'Nessun modello verificato',
   'share.agentStart.modelUnavailable': 'Modello non disponibile',
   'share.agentStart.modelUnverified': 'Supporto del nodo non verificato',
   'share.agentStart.remoteModelsUnverified': 'Il nodo remoto non ha dichiarato i modelli supportati, quindi non è ancora possibile creare una nuova autorizzazione.',
