@@ -43,6 +43,8 @@ import { QuestionPlacesContext, boxOf, climbFrom, placeQuestions, rowOf, section
 import { openChatWithQuestions, useQuestionsByChat } from '../../state/chatQuestions';
 import { ProjectBoardChip } from './ProjectBoardChip';
 import { TopicCardRows } from './TopicCardsNest';
+import { TopicPageRows } from './TopicPagesNest';
+import { useTopicPages } from '../../state/topicBrowserPages';
 import { DisclosureBody } from '../Chat/DisclosureBody';
 import { FoldChevron } from './FoldChevron';
 import { ProjectShell, ShutCues } from './ProjectShell';
@@ -84,6 +86,7 @@ import { SubagentsToggle, type SubagentsToggleState } from './SubagentsToggle';
 
 /** The accordion handler of a row with nothing to open: one stable function. */
 const noToggle = () => {};
+import { HeatRow } from './HeatRow';
 import { AgentsRow } from './AgentsRow';
 import { Menu } from '@/ui/primitives/Menu';
 import type { MenuItemModel } from '@/ui/primitives/menu-model';
@@ -644,6 +647,9 @@ export function TopicTree({
   }, [boardTasks]);
   // The open cards each chat opened: nested under its row, in their own accordion.
   const cardsByTopic = useMemo(() => openCardsByTopic(boardTasks), [boardTasks]);
+  // The pages of each chat's browser window, nested the same way. Not on a
+  // phone, which has no chat window: there a page is a tab.
+  const pagesByTopic = useTopicPages(!isMobile);
 
   const toggleProject = useCallback((item: SidebarItem) => {
     const isFolder = item.children?.some(child => child.inFolder);
@@ -1244,7 +1250,8 @@ export function TopicTree({
     // in a chip of the row itself, beside the sub-agents' one, and drawn under
     // it with them. ONE open state for all of them, the row's chevron.
     const cards = cardsByTopic.get(topic.id);
-    const toggle = subAgents.length > 0 || cards ? subagentsToggle(item.id, subAgents, cards?.length ?? 0) : undefined;
+    const pages = isMobile ? undefined : pagesByTopic.get(topic.id);
+    const toggle = subAgents.length > 0 || cards || pages ? subagentsToggle(item.id, subAgents, cards?.length ?? 0, pages?.length ?? 0) : undefined;
 
     const row = (
       <TopicItem
@@ -1295,6 +1302,7 @@ export function TopicTree({
         detachedWindowLabel={item.detachedWindowLabel}
         worktree={worktree}
         cards={cards && toggle ? { cards, open: toggle.open, onToggle: toggle.onToggle } : undefined}
+        pages={pages && toggle ? { pages, open: toggle.open, onToggle: toggle.onToggle } : undefined}
         /* Niente `onTogglePin`: la riga chat non ha più un menu suo dove
            metterlo — il «...» apre il menu del tasto destro, che il «Fissa» ce
            l'ha già (glielo passa App). Continuare a passarla la teneva viva
@@ -1319,6 +1327,7 @@ export function TopicTree({
         {toggle && <DisclosureBody open={toggle.open} className="flex flex-col" testId="chat-children">
           {subAgents.map(child => renderSubAgentItem(child, depth + 1))}
           {cards && <TopicCardRows cards={cards} depth={depth + 1} topicId={topic.id} />}
+          {pages && <TopicPageRows pages={pages} depth={depth + 1} topicId={topic.id} />}
         </DisclosureBody>}
       </div>
     );
@@ -1337,14 +1346,16 @@ export function TopicTree({
   };
   // The state of the chevron that opens a parent's sub-agents (SUBAGENT-21):
   // closed by default, opened by the person or by a child in front.
-  // `cards`: the open cards a chat opened, its other children; with no
-  // sub-agent the chevron says their count.
-  const subagentsToggle = (parentId: string, subAgents: SidebarItem[], cards = 0): SubagentsToggleState => {
+  // `cards` and `pages`: the chat's other children; with no sub-agent the
+  // chevron says their count.
+  const subagentsToggle = (parentId: string, subAgents: SidebarItem[], cards = 0, pages = 0): SubagentsToggleState => {
     const summary = summarizeSubagents(subAgents, subagentIsWorking, subagentIsFocused, subagentNeedsYou);
     // How many work right now, at any depth: the same number as the parent's tab.
     const atWork = agentsAtWorkUnder([...liveChildren.values()], parentId);
     const count = summary.count === 0
-      ? (cards === 1 ? tr('sidebar.cards.one') : tr('sidebar.cards.many', { n: cards }))
+      ? cards === 0 && pages > 0
+        ? (pages === 1 ? tr('sidebar.pages.one') : tr('sidebar.pages.many', { n: pages }))
+        : (cards === 1 ? tr('sidebar.cards.one') : tr('sidebar.cards.many', { n: cards }))
       : summary.count === 1 ? tr('sidebar.subagents.one') : tr('sidebar.subagents.many', { n: summary.count });
     return {
       open: isAccordionOpen(parentId, openedSubagents, summary),
@@ -2386,6 +2397,7 @@ export function TopicTree({
           <AgentsRow open={agentsOpen} focused={AGENTS_TABS.includes(focusedTopicId ?? '')} onClose={onCloseTab ? () => { for (const id of AGENTS_TABS) if (openPanels.includes(id)) onCloseTab(id); } : undefined} />
           {boardRow}
         </div>
+        <HeatRow />
 
         {spaceScoped ? (
           /* I GRUPPI, tutti insieme: ognuno è una card che tiene in mano le sue

@@ -239,6 +239,11 @@ when the context is destroyed, and SHALL restore both that storage state and the
 visited URL when the context is created again from cold. The topic's `browserState.url`
 SHALL reflect the last navigation.
 
+An IndexedDB record in the saved storage state that the browser engine cannot replay
+(no value, or no key in a store that has neither a key path nor a key generator) SHALL NOT
+keep the context from being created: the system SHALL drop that record alone and restore
+the rest of the state.
+
 #### Scenario: Storage file is written when the context closes
 - **GIVEN** a topic whose browser context has been opened and navigated to a URL via `POST /api/browsers/:id/agent/open`
 - **WHEN** the context is destroyed via `DELETE /api/browsers/:id`
@@ -258,6 +263,12 @@ SHALL reflect the last navigation.
 - **WHEN** the navigation hook records `browserState.url`
 - **THEN** the owner is found with indexed or narrow-column lookups, never by loading every topic
 - **AND** a topic row with malformed `browser_state` JSON does not make the lookup fail for other contexts
+
+#### Scenario: A saved record that lost its out-of-line key does not keep the pane from opening
+- **GIVEN** a saved storage state with an IndexedDB object store that uses out-of-line keys, holding one record without a key and one with it
+- **WHEN** the context is created from cold
+- **THEN** the context opens without error
+- **AND** the record with its key, the cookies and the localStorage are restored
 
 ### Requirement: BROWSER-CHAT-02 — Live pane transport: push frames, input latency, degradation and recovery
 
@@ -512,6 +523,7 @@ the chat, and SHALL close the pane in live clients on a remote close.
 - **WHEN** the agent calls a page op (`screenshot`, `eval`, or any bridged op except `browser_status`) on its own topic without a `contextId` override
 - **THEN** the server SHALL run the chat-branch opening sequence first (announce the mini browser, then navigate) and dispatch the op afterwards
 - **AND** the announced url SHALL be the live context's own url when BrowserService already holds one for that contextId (non-empty, not `about:blank`), the persisted url only when no live context exists
+- **AND** a context already on the announced url SHALL NOT be navigated again, so nothing typed in the page is lost
 - **AND** when a pane is already attached, a `contextId` override is passed, the topic is a task dispatch, no url is persisted and no live context exists, or the op is `browser_status`, the server SHALL dispatch directly with no announce
 - **AND** when the opening fails or no pane attaches in time, the op SHALL still dispatch (headless fallback) and never fail because the pane did not open
 - **AND** the server SHALL attempt the opening at most once per contextId every 60 s: ops inside the window after a pane-less attempt SHALL dispatch headless directly
@@ -3459,7 +3471,8 @@ a user agent without `HeadlessChrome`, consistent with its `Sec-CH-UA` hints.
 The system SHALL NOT mount a browser pane in the project layout, nor force open a window,
 when `open_browser_pane` or a page op comes from a chat an agent opened (sub-agent,
 Jarvis channel or scheduled-job chat, dispatched card). The page SHALL load on its own
-context, reachable from the agent's chat marker. A chat Attilio opened SHALL keep
+context, reachable from the agent's chat marker and filed, minimized, in the window of
+that chat or of a sub-agent's parent (TOPIC-BROWSER-06). A chat a person opened SHALL keep
 mounting its pane as before. Agent browser panes already in a layout SHALL leave the bar
 once, without closing the page.
 

@@ -1,78 +1,126 @@
 [
   {
-    "version": "2.5.164",
-    "date": "2026-12-23",
+    "version": "2.5.166",
+    "date": "2026-12-25",
     "sections": {
       "new": [],
       "fixes": [
         {
-          "text": "On a very busy computer, Topics no longer makes other apps, such as Discord, freeze for a few seconds (#5359)",
-          "scope": null
+          "text": "the cleanup lets go of a folder that only holds files our scripts write again (#5626)",
+          "scope": "worktrees"
         }
       ],
-      "perf": [
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.165",
+    "date": "2026-12-25",
+    "sections": {
+      "new": [
         {
-          "text": "Receiving the work of a cloud session no longer floods the computer with processes (#5344)",
-          "scope": null
+          "text": "Finished work folders that are already saved are cleaned up by themselves: the first round only tells you, then they go to the Trash",
+          "scope": "worktrees"
         }
-      ]
+      ],
+      "fixes": [
+        {
+          "text": "a resumed chat gets its checkout back when its folder is occupied (#5530)",
+          "scope": "native-chat"
+        },
+        {
+          "text": "text not saved comes back even when a file is read twice at once (#5581)",
+          "scope": "files"
+        },
+        {
+          "text": "Esc cancels a tab drag however short the press (#5593)",
+          "scope": "windows"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.164",
+    "date": "2026-12-24",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "the icons of a row carry its columns too (#5323)",
+          "scope": "tray"
+        },
+        {
+          "text": "a window reconnecting during a turn replay no longer shows its first pieces twice (#5331)",
+          "scope": null
+        },
+        {
+          "text": "a copy of the database never resends a mail cut mid-send (#5445)",
+          "scope": "quiet"
+        },
+        {
+          "text": "the translation helper ends with the server that started it (#5455)",
+          "scope": "chat"
+        },
+        {
+          "text": "the command guard reads more of the shell grammar (#5454)",
+          "scope": "security"
+        },
+        {
+          "text": "the Rust command guard reads the same shell grammar (#5470)",
+          "scope": "security"
+        },
+        {
+          "text": "keep WebKit from recording on a Mac unless asked and unlocked (#5465)",
+          "scope": "e2e"
+        },
+        {
+          "text": "wait for a bridge that is still starting (#5493)",
+          "scope": "terminal"
+        }
+      ],
+      "perf": []
     }
   },
   {
     "version": "2.5.163",
     "date": "2026-12-23",
     "sections": {
-      "new": [
-        {
-          "text": "Chat: a new message header with commands, reasoning and sub-agents (#4394)",
-          "scope": null
-        },
-        {
-          "text": "Sidebar: even spacing between rows and aligned buttons (#4926)",
-          "scope": null
-        },
-        {
-          "text": "Confirming an email or a Google change takes one click, no signature (#5166)",
-          "scope": null
-        },
-        {
-          "text": "On Mac and Linux the Topics chat engine is now written in Rust (#5142)",
-          "scope": null
-        }
-      ],
+      "new": [],
       "fixes": [
         {
-          "text": "The server no longer stalls while it adds up what sub-agents spent (#5170)",
-          "scope": null
+          "text": "the server inside the signed macOS app can start (#5147)",
+          "scope": "desktop"
         },
         {
-          "text": "\"Mark all as read\" no longer skips idle chats (#5236)",
-          "scope": null
-        },
-        {
-          "text": "Fewer false alarms about missing files when a card delivers its work (#5183)",
+          "text": "an unchanged git status is not sent again because its commit got older (#5223)",
           "scope": null
         }
       ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.160",
+    "date": "2026-12-23",
+    "sections": {
+      "new": [],
+      "fixes": [],
       "perf": [
         {
-          "text": "A project's file list is not reloaded when nothing changed, nor while the window is hidden (#5136)",
+          "text": "unchanged file trees answer 304 and repeated git:status frames stop (#5136)",
           "scope": null
         },
         {
-          "text": "Sidebar, board counts and inbox are not recomputed when nothing has changed (#5148)",
-          "scope": null
-        },
-        {
-          "text": "A server restart sends far fewer messages to the window (#5236)",
+          "text": "do not recompute the sidebar, board counts and inbox on equal data (#5148)",
           "scope": null
         }
       ]
     }
   },
   {
-    "version": "2.5.160",
-    "date": "2026-12-22",
+    "version": "2.5.153",
+    "date": "2026-12-21",
     "sections": {
       "new": [
         {
@@ -80,6 +128,20 @@
           "scope": "machines"
         }
       ],
+      "fixes": [
+        {
+          "text": "a job joining a work without an estimate reads the sibling's one (#4728)",
+          "scope": "channels"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.152",
+    "date": "2026-12-19",
+    "sections": {
+      "new": [],
       "fixes": [
         {
           "text": "una CLI disinstallata smette di risultare connessa (#3946)",
@@ -92,14 +154,6 @@
         {
           "text": "a land-only delivery is no technical question to bounce (#4470)",
           "scope": "review"
-        },
-        {
-          "text": "a job joining a work without an estimate reads the sibling's one (#4728)",
-          "scope": "channels"
-        },
-        {
-          "text": "the server inside the signed macOS app can start",
-          "scope": "desktop"
         }
       ],
       "perf": []

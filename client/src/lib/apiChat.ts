@@ -241,6 +241,12 @@ export const chatApi = {
     return await request<{ cards: import('../../../shared/types').ApprovableCardView[] }>(`/chat/approvable-cards?${q.toString()}`, { signal });
   },
 
+  /** The scheduled jobs an option switches on, as they are now against when the question was asked (SCHED-16). */
+  async askableJobs(sessionKey: string, toolCallId: string, ids: string[], signal?: AbortSignal): Promise<{ jobs: import('../../../shared/types').AskableJobView[] }> {
+    const q = new URLSearchParams({ sessionKey, toolCallId, ids: ids.join(',') });
+    return await request<{ jobs: import('../../../shared/types').AskableJobView[] }>(`/chat/askable-jobs?${q.toString()}`, { signal });
+  },
+
   async toolResponse(
     sessionKey: string,
     toolCallId: string,

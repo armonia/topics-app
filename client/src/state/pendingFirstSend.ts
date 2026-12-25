@@ -13,12 +13,13 @@
  */
 import { draftTextKey, setDraftDirty } from './draftPane';
 import { firstSendsInFlight as inFlight } from './firstSendsInFlight';
+import { writeTypedText } from '../lib/typedTextStorage';
 
 const pendingKey = (draftId: string): string => `first-send:${draftId}`;
 
 export function savePendingFirstSend(draftId: string, text: string): void {
   inFlight.add(draftId);
-  try { localStorage.setItem(pendingKey(draftId), text); } catch { /* storage refused: same loss as before this existed */ }
+  try { writeTypedText(text.length, () => localStorage.setItem(pendingKey(draftId), text)); } catch { /* storage refused: same loss as before this existed */ }
 }
 
 export function clearPendingFirstSend(draftId: string): void {
@@ -34,7 +35,7 @@ export function joinTexts(first: string, then: string | null): string {
 export function carryDraftText(draftId: string, topicId: string, sent: string): void {
   try {
     const text = localStorage.getItem(draftTextKey(draftId));
-    if (text?.trim() && text !== sent) localStorage.setItem(draftTextKey(topicId), text);
+    if (text?.trim() && text !== sent) writeTypedText(text.length, () => localStorage.setItem(draftTextKey(topicId), text));
     localStorage.removeItem(draftTextKey(draftId));
   } catch { /* storage refused: nothing was kept under either name */ }
 }
@@ -47,7 +48,11 @@ export function carryDraftText(draftId: string, topicId: string, sent: string): 
  */
 export function returnFirstSend(draftId: string, text: string): void {
   let kept = false;
-  try { localStorage.setItem(draftTextKey(draftId), joinTexts(text, localStorage.getItem(draftTextKey(draftId)))); kept = true; } catch { /* storage refused: the event below is all there is */ }
+  try {
+    const whole = joinTexts(text, localStorage.getItem(draftTextKey(draftId)));
+    writeTypedText(whole.length, () => localStorage.setItem(draftTextKey(draftId), whole));
+    kept = true;
+  } catch { /* storage refused: the event below is all there is */ }
   if (kept) clearPendingFirstSend(draftId);
   else inFlight.delete(draftId);
   setDraftDirty(draftId, true);

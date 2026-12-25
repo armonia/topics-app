@@ -27,6 +27,7 @@ const GOLDEN_ORDER = [
   "worktreesRouter",
   "machineWorktreesRouter",
   "machinesRouter",
+  "machineHeatRouter",
   "nodePrimaryRouter",
   "nodeWorktreesRouter",
   "nodesRouter",

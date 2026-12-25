@@ -153,7 +153,7 @@ export function createCleanupGate(o: CleanupGateOptions): CleanupGate {
     if (mode === "list") return { why: "solo elenco", ignored: [] };
     const lock = readLockOffDisk(f.path);
     if (!lock || lock.locked) return { why: "lucchetto sulla cartella", ignored: [] };
-    if (mode === "saved") return { why: await fileOnlyInFolder(f.path, git), ignored: [] };
+    if (mode === "saved") return { why: await fileOnlyInFolder(f.path, f.repo, git), ignored: [] };
     const own = await ownIgnoredAt(f.path, f.repo);
     if (own) return { why: own, ignored: [] };
     // It also answers for a folder whose registration git has lost, which `status` alone never would.

@@ -76,7 +76,7 @@ export function HomeFilePane({ path }: { path: string }) {
   return session ? <HomeFile key={path} path={path} home={session.home} /> : <ConsentCard />;
 }
 
-type Loaded = { kind: 'text'; file: HomeText } | Drawn;
+type Loaded = { kind: 'text'; file: HomeText; secret?: boolean } | Drawn;
 type Shown = { kind: 'text'; content: string } | Drawn;
 type Drawn = { kind: 'media'; url: string } | { kind: 'drawn'; url: string } | { kind: 'refused'; code: string };
 
@@ -123,7 +123,7 @@ function HomeFile({ path, home }: { path: string; home: string }) {
 
   const show = useCallback(async (next: Loaded, gone: () => boolean) => {
     if (next.kind !== 'text') { if (!gone()) setShown(next); return; }
-    const read = sourceOf(next.file, setAside);
+    const read = { ...sourceOf(next.file, setAside), secret: next.secret };
     const left = await openLeft(unsaved, read);
     if (gone()) { unsaved.letGo(read.openAs); return; }
     source.current = left?.source ?? read;
@@ -144,7 +144,7 @@ function HomeFile({ path, home }: { path: string; home: string }) {
 
   /** The person asked for the text of a file that may hold keys. */
   const reveal = async () => {
-    try { await show({ kind: 'text', file: await homeFilesApi.text(path, true) }, () => false); } catch (error) { setShown({ kind: 'refused', code: codeOf(error) }); }
+    try { await show({ kind: 'text', file: await homeFilesApi.text(path, true), secret: true }, () => false); } catch (error) { setShown({ kind: 'refused', code: codeOf(error) }); }
   };
 
   const explain = useCallback((code: string) => {

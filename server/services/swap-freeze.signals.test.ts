@@ -184,6 +184,7 @@ describe("F14: the tree really stops, its parent really does not, and a crash ca
       ledger: bootLedger,
       lstartOf: readStartTimes,
       signal: (pid, sig) => { process.kill(pid, sig); },
+      unslow: () => {},
       log: (l) => logs.push(l),
     });
     await until("the tree continued by the boot thaw", () => ticks(join(h.dir, "leaf")), (n) => n > leafWhileFrozen);
@@ -210,6 +211,7 @@ describe("F14: the tree really stops, its parent really does not, and a crash ca
       ledger,
       lstartOf: readStartTimes,
       signal: (pid, sig) => { process.kill(pid, sig); },
+      unslow: () => {},
       log: (l) => logs.push(l),
     });
     expect(out.continued, "a recycled pid is somebody else's process").toBe(0);

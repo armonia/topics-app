@@ -1251,7 +1251,7 @@ export function ChatInput({
     <>
       {/* Status banners (outside floating card) */}
       <ProjectPauseStrip projectPath={topic.projectPath} surface="chat" />
-      <TurnQueuedStrip sessionKey={isDraftTopic ? null : topic.sessionKey} />
+      <TurnQueuedStrip sessionKey={isDraftTopic ? null : topic.sessionKey} title={topic.name} />
       <WeeklyBudgetStrip projectPath={topic.projectPath} sessionKey={isDraftTopic ? null : topic.sessionKey} surface="chat" />
       {isCallActive && (
         <div className={`${CHAT_STRIP} bg-gradient-to-r from-green-500/20 to-blue-500/20 border border-green-500/30 px-3 py-2 flex items-center gap-3 flex-shrink-0`}>

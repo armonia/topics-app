@@ -203,6 +203,32 @@ test.describe("in the app on this computer", () => {
     await expect(file.getByTestId("home-file-unsaved")).toHaveCount(0);
   });
 
+  for (const name of [".env", "innocent.txt"]) {
+    test(`keys typed in ${name} are never on the device, and a reload asks first (WINDOW-08)`, async ({ page, request }) => {
+      const path = join(seedHome(), "Projects/atelier", name);
+      const before = name === ".env" ? readFileSync(path, "utf8") : ["BEGIN", "END"].map((edge) => `-----${edge} PRIVATE KEY-----`).join(`\n${"MIIEvQ".repeat(12)}\n`) + "\n";
+      writeFileSync(path, before);
+      await appOnThisComputer(page, request, E2E_BASE);
+      await openOn(page, join(path, ".."));
+      await row(page, name).dblclick();
+      const file = page.getByTestId("home-file").filter({ visible: true });
+      await file.getByTestId("home-file-show-secret").click();
+      await file.locator(".cm-content").click();
+      await page.keyboard.type("NEW_KEY=typed-here ");
+      await expect(file.getByTestId("unsaved-notice")).toHaveAttribute("data-kind", "secret");
+      const kept = () => page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }));
+      expect(await kept()).not.toMatch(/typed-here|not-a-real-key|PRIVATE KEY/);
+      await page.screenshot({ path: `test-results/visual-proof/secret-${name.replace(".", "")}.png` });
+      const asked: string[] = [];
+      page.on("dialog", (d) => { asked.push(d.type()); void d.accept(); });
+      await page.reload();
+      expect(asked).toEqual(["beforeunload"]);
+      await expect(file.getByTestId("home-file-show-secret")).toBeVisible({ timeout: 15_000 });
+      expect(await kept()).not.toMatch(/typed-here|not-a-real-key|PRIVATE KEY/);
+      expect(readFileSync(path, "utf8")).toBe(before);
+    });
+  }
+
   test("a save was interrupted and the file is not surely ours: one line leads to the two texts, and the file waits for the person", async ({ page, request }) => {
     const path = join(seedHome(), "Documents", "Letter to the gallery.txt");
     writeFileSync(path, "");

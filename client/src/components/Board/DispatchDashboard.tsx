@@ -409,6 +409,7 @@ export function DispatchDetailsView({ capacity, snapshot, queue, moved = [], now
                     type="button"
                     data-testid="dispatch-dashboard-start-now"
                     title={tr(seatBusy ? 'board.dash.startNowBusy' : 'board.dash.startNowTitle')}
+                    aria-label={`${tr('board.dash.startNow')} ${q.title}`}
                     disabled={starting === q.id || seatBusy}
                     onClick={() => onStartNow(q)}
                     className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-md border border-app-border-light bg-surface px-2 py-0.5 text-mini font-medium text-app-text-secondary enabled:hover:bg-app-hover disabled:opacity-50 coarse:min-h-11"

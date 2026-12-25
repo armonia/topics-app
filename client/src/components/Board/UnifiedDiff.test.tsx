@@ -568,7 +568,7 @@ describe('a delivered .md, rendered, runs nothing and navigates nowhere (DIFFPV-
   ].join('\n');
 
   test('no element that runs code, loads a document or rewires the page reaches the DOM', () => {
-    const html = renderToStaticMarkup(<MarkdownPreview content={readme} baseDir="" resolveImage={() => null} untrusted />);
+    const html = renderToStaticMarkup(<MarkdownPreview content={readme} baseDir="" resolveImage={() => null} />);
     for (const tag of ['<iframe', '<script', '<object', '<embed', '<form', '<base']) expect(html).not.toContain(tag);
     expect(html).toMatch(/<h1[^>]*>Title<\/h1>/);
     expect(html).toContain('<details><summary>More</summary>kept</details>');
@@ -582,7 +582,6 @@ describe('a delivered .md, rendered, runs nothing and navigates nowhere (DIFFPV-
         content={'<div style="position:fixed;inset:0;z-index:2147483647">OVERLAY</div>\n\n<div class="fixed inset-0">CLASSED</div>\n'}
         baseDir=""
         resolveImage={() => null}
-        untrusted
       />,
     );
     // Paint containment makes the preview the containing block of those boxes,
@@ -591,7 +590,7 @@ describe('a delivered .md, rendered, runs nothing and navigates nowhere (DIFFPV-
   });
 
   test('a relative link stays text, a web link is a link', () => {
-    const html = renderToStaticMarkup(<MarkdownPreview content={readme} baseDir="" resolveImage={() => null} untrusted />);
+    const html = renderToStaticMarkup(<MarkdownPreview content={readme} baseDir="" resolveImage={() => null} />);
     expect(html).not.toMatch(/<a [^>]*href="CONTRIBUTING\.md"/);
     expect(html).toContain('contributing');
     expect(html).toMatch(/<a [^>]*href="https:\/\/example\.test\/docs"/);

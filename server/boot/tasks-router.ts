@@ -46,6 +46,7 @@ import { quietSkip } from "../lib/quiet-mode";
 import { bootTimerDelay } from "../lib/boot-timer-delay";
 import type { AfterPreviewDelivery } from "./scope";
 import { late } from "./late";
+import { releaseBackgroundPane } from "../browser-background-host";
 import { startReconciler } from "./reconciler";
 
 type NodeCheckoutDeps = Parameters<typeof openNodeDeliveryCheckout>[0];
@@ -371,7 +372,10 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
         {
           db,
           broadcastToAll: ctx.broadcastToAll,
-          destroyContext: (contextId) => browserService.destroyContext(contextId),
+          destroyContext: (contextId) => {
+            releaseBackgroundPane(contextId);
+            return browserService.destroyContext(contextId);
+          },
         },
         taskId,
       ),

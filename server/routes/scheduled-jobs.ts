@@ -20,6 +20,7 @@ import type { AppContext, RouteHandler } from "../types";
 import { JobsError, type createJobsService } from "../schedule/jobs-service";
 import { readJsonObject } from "../lib/json-body";
 import { ConvertError, convertAgentJobToCard } from "../schedule/convert-agent-job";
+import { createChatJobSwitch } from "../schedule/chat-job-switch";
 import { carriesPersonSignature, isPersonByInterface, isPersonForOwnSetting, isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
 import { currentPersonKey } from "../lib/person-key-store";
 import { resolveRequestSigner } from "../lib/request-signer";
@@ -41,6 +42,8 @@ export function createScheduledJobsRouter(
   judgeOptions: StartJudgeOptions = {},
 ): RouteHandler {
   const { json } = ctx;
+  // The chat route switches jobs on from a person's answer (SCHED-16).
+  ctx.chatJobs = createChatJobSwitch(jobs);
   const body = readJsonObject;
   /** A model an agent job names must be one a provider lists: unknown = 400 with the name. */
   const checkModel = async (input: Record<string, unknown>) => {

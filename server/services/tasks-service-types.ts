@@ -214,7 +214,7 @@ export interface TaskService {
    * sentence, and gets `replaces` + `once`: one row per card, whatever the
    * number of restarts. 89919742 carried 15 identical copies on 24/09/2026.
    */
-  claimInterruption(args: { taskId: string; note: string; by?: string; slot?: string }): TaskComment | null;
+  claimInterruption(args: { taskId: string; note: string; by?: string; slot?: string | readonly string[] }): TaskComment | null;
   /**
    * THE HUMAN REJECTION NOBODY EVER HANDED TO THE AGENT.
    *

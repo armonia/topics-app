@@ -267,6 +267,36 @@ describe('text not saved yet', () => {
     expect(entries()).toMatchObject([{ text: 'still here' }]);
   });
 
+  test('of a file that may hold keys is never on the device, and the window asks before it goes', async () => {
+    const leaves = () => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return !e.defaultPrevented; };
+    for (const [file, openAs, secret] of [['/sito/.env.local', '/sito/.env.local'], ['/sito/.env', '/sito/link'], [FILE, FILE, true]] as const) {
+      const first = createUnsavedText();
+      const gone = first.hold();
+      expect(first.typed(file, openAs, 'a', 'KEY=1', secret)).toBe(true);
+      expect([store.size, leaves(), hasUnsavedText(openAs)]).toEqual([0, false, true]);
+      // The tab closed and opened again in the same window.
+      gone();
+      expect(store.size).toBe(0);
+      const second = createUnsavedText();
+      second.hold();
+      expect(await second.takeOver(file, openAs)).toMatchObject({ text: 'KEY=1', base: 'a' });
+      second.saved(openAs, 'KEY=');
+      expect(store.size).toBe(0);
+      second.settle(openAs);
+      expect([store.size, leaves(), hasUnsavedText(openAs)]).toEqual([0, true, false]);
+    }
+  });
+
+  test('of a file with keys, left on the device by an earlier version, leaves it when it is taken up again', async () => {
+    const env = '/sito/.env';
+    store.set(`unsaved-text:old:${env}`, JSON.stringify({ file: env, openAs: env, base: 'a', text: 'KEY=1', place: null, owner: 'old', free: true, at: 1 }));
+    const editor = createUnsavedText();
+    editor.hold();
+    expect(await editor.takeOver(env, env)).toMatchObject({ text: 'KEY=1' });
+    expect(store.size).toBe(0);
+    editor.settle(env);
+  });
+
   test('says so when there is no room, after giving up the copies kept for speed', () => {
     const editor = createUnsavedText();
     editor.hold();

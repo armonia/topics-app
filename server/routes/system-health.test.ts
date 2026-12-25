@@ -5,6 +5,8 @@ import { tmpdir } from "os";
 import { join } from "path";
 import { closeDatabase, getDatabase, initDatabase } from "../db";
 import { RED_BOUNCE_NOTE } from "../services/red-bounce";
+import type { AppContext } from "../types";
+import { createE2eRouter } from "./e2e";
 import { createSystemHealthRouter } from "./system-health";
 
 let root: string;
@@ -92,5 +94,41 @@ describe("GET /api/system/agents-health: ?fresh=1", () => {
     db.run("DELETE FROM ui_state");
     expect(await get("")).toContain("project-pin-orphan:project:/work/fresh-missing");
     expect(await get("?fresh=1")).not.toContain("project-pin-orphan:project:/work/fresh-missing");
+  });
+});
+
+describe("the e2e reset and the cached health list", () => {
+  test("a job without agent read before the reset is not served after it", async () => {
+    const env = { TOPICS_E2E: process.env.TOPICS_E2E, DATA_DIR: process.env.DATA_DIR };
+    process.env.TOPICS_E2E = "1";
+    process.env.DATA_DIR = join(root, "e2e-data");
+    try {
+      const db = getDatabase();
+      const ctx = { db, json: (data: unknown, status = 200) => Response.json(data, { status }) } as unknown as AppContext;
+      const health = createSystemHealthRouter(ctx);
+      const e2e = createE2eRouter(ctx);
+      const call = async (router: typeof health, path: string, method: string) =>
+        (await router(new Request(`http://x${path}`, { method }), new URL(`http://x${path}`), path, method))!;
+      const jobsWithoutAgent = async () => {
+        const body = (await (await call(health, "/api/system/agents-health", "GET")).json()) as { problems: Array<{ type: string }> };
+        return body.problems.filter((p) => p.type === "job-without-agent").length;
+      };
+
+      expect((await call(e2e, "/api/test/checkpoint", "POST")).status).toBe(200);
+      const now = new Date().toISOString();
+      db.run(
+        "INSERT INTO scheduled_jobs (id, name, schedule_json, action_json, enabled, created_at, updated_at) VALUES ('left-behind', 'Digest', '{}', ?, 0, ?, ?)",
+        [JSON.stringify({ kind: "agent", prompt: "x" }), now, now],
+      );
+      expect(await jobsWithoutAgent()).toBe(1);
+
+      expect((await call(e2e, "/api/test/reset", "POST")).status).toBe(200);
+      expect(await jobsWithoutAgent()).toBe(0);
+    } finally {
+      for (const [key, value] of Object.entries(env)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
   });
 });

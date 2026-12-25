@@ -7,7 +7,7 @@
 import { LAND_ACTION_LABEL, type Task } from "./tasks";
 import { ACCEPTANCE_BAR_RULE, PREVIEW_RULE, REAL_DATA_RULE, RECOMMENDED_OPTION_RULE, REVIEW_CARD_RULE } from "../../shared/board";
 import { type ResourceFloorKind } from "./dispatch-capacity";
-import { daySpendSentence, heldResumeBlock, MACHINE_TURNS_FULL, setHeldResumeBlock, type DispatchBlockKind } from "./dispatch-block-signal";
+import { daySpendSentence, heldResumeBlock, MACHINE_HOT, MACHINE_TURNS_FULL, setHeldResumeBlock, type DispatchBlockKind } from "./dispatch-block-signal";
 import { classifyTurnError, type TurnEndInfo } from "../providers/stop-reason";
 import { runWithDelegatedDeadline } from "./task-dispatcher-delegated";
 import { isMirrorCard, userClockLine, WAITING_MEMORY, RESUME_SLOT_RETRY_MS, HELD_RESUME_REFRESH_MS, holdKey, RESUME_WAIT_OPENINGS, CHIP_QUEUED, CHIP_WORKING } from "./task-dispatcher-support";
@@ -148,8 +148,12 @@ export function createResume(ctx: DispatcherCtx) {
     const pressure = ctx.admission.pressureBlock();
     if (pressure && !(shared.lastPressureAxis === "memory" && ctx.admission.lightMemoryPass(t))) return { reason: pressure, kind: "pressure" };
     // LAST, because asking takes a place. `pressure`, so a card held here long enough moves to another machine.
-    if (!personWrote && t.assignedTopicId && deps.machineTurns?.hold("topic:" + t.assignedTopicId.slice(0, 8))) {
-      return { reason: MACHINE_TURNS_FULL, kind: "pressure" };
+    const sessionKey = t.assignedTopicId ? "topic:" + t.assignedTopicId.slice(0, 8) : null;
+    if (!personWrote && sessionKey && deps.machineTurns?.hold(sessionKey)) {
+      if (!deps.machineTurns.hot?.()) return { reason: MACHINE_TURNS_FULL, kind: "pressure" };
+      if (!shared.heatGate.lets(t.id)) return { reason: MACHINE_HOT, kind: "pressure" };
+      shared.heatGate.took(t.id);
+      deps.machineTurns.release?.(sessionKey);
     }
     return null;
   }

@@ -634,6 +634,11 @@ export const TOOLS = [
                       type: "boolean",
                       description: "Mark THE option you'd pick — at most one per question. It renders as a 'consigliato' chip next to the label; it does NOT preselect anything, the human still chooses. Use it whenever you have a view: hiding your recommendation doesn't make the choice freer, it makes it slower.",
                     },
+                    enable_job_ids: {
+                      type: "array",
+                      items: { type: "string" },
+                      description: "Scheduled job ids (full ids) that picking THIS option switches on. The panel lists each with name, time and recipient before the click; the server switches them on in the person's name, only as they were when you asked (change a job BEFORE asking, never after). The only way to switch on a job you are refused. Never on a 'no' or 'later' option.",
+                    },
                     approve_task_ids: {
                       type: "array",
                       items: { type: "string" },
