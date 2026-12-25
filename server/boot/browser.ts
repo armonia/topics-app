@@ -19,7 +19,7 @@ import { createDomHostRegistry } from "../lib/native-dom-host";
 import { createHostMirror, type MirrorSocket } from "../browser-host-mirror";
 import { createBrowserHostBootRace } from "../browser-host-boot-race";
 import { createNativeHostLiveness } from "../browser-native-host-liveness";
-import { createViewerActions } from "../browser-viewer-actions";
+import { createViewerActions, reattachViewers } from "../browser-viewer-actions";
 import { countSharedViewers, createViewerCountPublisher } from "../browser-viewer-count";
 import { createViewportWiring } from "../browser-viewport-wiring";
 import { buildPresenceSnapshot } from "../presence";
@@ -343,6 +343,8 @@ export async function bootBrowser(scope: AfterCore) {
     // same-id context can't act on stale refs/bboxes and per-context maps don't
     // grow unbounded across many topics.
     onDestroy: (contextId) => { clearBrowserCaches(contextId); resetMoondreamCounter(contextId); browserOwnerCache.delete(contextId); },
+    isWatched: (contextId) => (browserWsClients.get(contextId)?.size ?? 0) > 0,
+    onRebuilt: (contextId) => reattachViewers(browserWsClients.get(contextId) ?? [], contextId, hostMirror),
     // Phase 30 BROWSER-CHAT-03 — wire agent_active broadcast through the
     // /ws/browser/:contextId registry maintained in this module.
     broadcastToBrowserWs,

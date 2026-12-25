@@ -45,7 +45,7 @@ function fakeBrowser(label: string, navigationError?: string, log: string[] = []
     close: async () => {},
     contexts: () => [],
     version: () => "120.0.0.0",
-    newContext: async () => context,
+    newContext: async () => { log.push(`${label}:context`); return context; },
   };
 }
 
@@ -97,7 +97,54 @@ describe("browser service: loopback pages with the browser on the PC", () => {
     try {
       await service.navigate("a", "http://127.0.0.1:5173/");
       await service.navigate("b", "https://example.com/");
-      expect(log).toEqual(["pc:http://127.0.0.1:5173/", "pc:https://example.com/"]);
+      expect(log.filter((l) => !l.endsWith(":context"))).toEqual(["pc:http://127.0.0.1:5173/", "pc:https://example.com/"]);
+    } finally {
+      await service.close();
+    }
+  });
+
+  // A phone opening a loopback page: its socket starts the context (screencast,
+  // mirror) before the navigation arrives. Built on the PC and rebuilt here, the
+  // phone stayed attached to the dead one and saw nothing.
+  it("builds the context on the right engine when a viewer declared where it is going", async () => {
+    const log: string[] = [];
+    const rebuilt: string[] = [];
+    chromium.launch = (async () => fakeBrowser("local", undefined, log)) as never;
+    const service = await createBrowserService({
+      remoteEngine: { enabled: true, connect: async () => fakeBrowser("pc", undefined, log) as never },
+      onRebuilt: (id) => rebuilt.push(id),
+    });
+    try {
+      for (let i = 0; i < 20; i++) {
+        const id = `phone-${i}`;
+        service.expectUrl(id, "http://127.0.0.1:3333/p");
+        await service.getOrCreate(id);
+        await service.navigate(id, "http://127.0.0.1:3333/p");
+        await service.destroyContext(id);
+      }
+      expect(log.filter((l) => l.startsWith("pc:"))).toEqual([]);
+      expect(rebuilt).toEqual([]);
+    } finally {
+      await service.close();
+    }
+  });
+
+  it("tells the viewers when a live context has to move to this machine", async () => {
+    const log: string[] = [];
+    const rebuilt: string[] = [];
+    chromium.launch = (async () => fakeBrowser("local", undefined, log)) as never;
+    const service = await createBrowserService({
+      remoteEngine: { enabled: true, connect: async () => fakeBrowser("pc", undefined, log) as never },
+      onRebuilt: (id) => rebuilt.push(id),
+    });
+    try {
+      await service.getOrCreate("moving");
+      await service.navigate("moving", "http://127.0.0.1:3333/p");
+      expect(rebuilt).toEqual(["moving"]);
+      expect(log.filter((l) => !l.includes("context"))).toEqual(["local:http://127.0.0.1:3333/p"]);
+      // A second navigation is already where it should be.
+      await service.navigate("moving", "http://127.0.0.1:3333/q");
+      expect(rebuilt).toEqual(["moving"]);
     } finally {
       await service.close();
     }

@@ -97,6 +97,11 @@ export interface WSData {
    *  set_stream(true) when it switches back to the stream (agent attaches / frame
    *  not framable). Keeps the WS open so agent_active still reaches the pane. */
   _browserSetStream?: (active: boolean) => void;
+  /** Start this viewer's screencast again on a context that was rebuilt: the
+   *  shared session it subscribed to went with the old one. */
+  _browserRestartStream?: () => void;
+  /** The address the viewer's pane said it shows, at upgrade time. */
+  urlHint?: string;
   /** Is this viewer's pane ON SCREEN (`set_watching`)? This — and NOT the
    *  screencast pause — is what the cross-device viewer count
    *  (GET /api/browsers/:id/viewers) counts, so a phone with the tab in the

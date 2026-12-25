@@ -278,6 +278,8 @@ const renderModeMessageSchema = z.object({
   // would frame the url itself: an <iframe> would be a second, separate page.
   // Absent: the server's Chromium is the source.
   host: z.optional(z.literal('native')),
+  // The page was rebuilt under the viewer: a video peer is on the dead one.
+  restart: z.optional(z.boolean()),
 });
 
 const hostAwayMessageSchema = z.object({ type: z.literal('host_away') });

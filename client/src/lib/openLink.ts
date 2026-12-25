@@ -54,6 +54,9 @@ export interface OpenLinkOptions {
   topicId?: string;
   projectPath?: string;
   nearPaneId?: string;
+  /** Bind the tab to a context that already exists instead of minting one: the
+   *  same page comes back, with its session. */
+  contextId?: string;
   /** The element the click happened on. Used to find which WINDOW the link was
    *  clicked in, so the tab opens there and not in a sibling surface. */
   origin?: EventTarget | null;
@@ -153,7 +156,7 @@ export function openLink(url: string, opts: OpenLinkOptions = {}): void {
     // Fresh per click: a tab is a NEW surface, so it gets its own context and
     // its own native view. Reusing one would navigate the page the user is
     // reading away from under them, which is the bug this whole module is about.
-    contextId: newBrowserContextId(),
+    contextId: opts.contextId || newBrowserContextId(),
     topicId: opts.topicId ?? topicOfClick(opts.origin),
     projectPath: opts.projectPath ?? projectPathOfClick(opts.origin),
     nearPaneId: opts.nearPaneId,

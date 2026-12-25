@@ -113,6 +113,10 @@ interface BrowserContextEntry {
 
 interface BrowserServiceOptions {
   maxContexts?: number;
+  /** How long a page must have been left alone before the ceiling may close it. */
+  evictIdleMs?: number;
+  /** Is any viewer attached to this context? Such a page is never closed. */
+  isWatched?: (contextId: string) => boolean;
   cleanupIntervalMs?: number;
   inactivityTimeoutMs?: number;
   /** Grace window (ms) after the LAST context is gone before the headless
@@ -130,6 +134,9 @@ interface BrowserServiceOptions {
    *  caches (e.g. the browser_observe IndexedElement cache) so a recreated
    *  same-id context can't act on stale element coordinates. */
   onDestroy?: (contextId: string) => void;
+  /** A live context moved to the other engine: its viewers are attached to the
+   *  old page and have to be put on the new one. */
+  onRebuilt?: (contextId: string) => void;
   /** Override Chromium executable path (highest priority). Falls back to env CHROMIUM_PATH, then chromium.executablePath(), then legacy macOS hardcoded path. */
   chromiumPath?: string;
   /** Test seam for the PC engine: whether it is on, and how it connects. */
@@ -378,6 +385,9 @@ export interface BrowserService {
    *  destroyContext → (client remounts) → getOrCreate → createContext picks it up.
    *  engine 'default' clears the hint. */
   setEngineHint(id: string, engine: "default" | "chromium", cdpEndpoint?: string): void;
+  /** Where a viewer says its pane is going, before anything is created: the
+   *  engine is chosen for that address instead of moving the page afterwards. */
+  expectUrl(id: string, url: string): void;
   getOrCreate(id: string): Promise<BrowserContextEntry>;
   /** `error` present when goto failed (refused connection, DNS, timeout…):
    *  the page then still reports the PREVIOUS url/title, so callers must
@@ -558,6 +568,7 @@ export function defaultCdpPort(env: Record<string, string | undefined> = process
 export async function createBrowserService(opts: BrowserServiceOptions = {}): Promise<BrowserService> {
   const {
     maxContexts = 20,
+    evictIdleMs = 10 * 60 * 1000,
     cleanupIntervalMs = 60_000,
     inactivityTimeoutMs = 30 * 60 * 1000,
     browserIdleTimeoutMs = 5 * 60 * 1000,
@@ -587,6 +598,8 @@ export async function createBrowserService(opts: BrowserServiceOptions = {}): Pr
   // Set by the tool dispatcher (setAgentAction) right before a handler runs,
   // attached to the next agent_active=true broadcast, cleared on active=false.
   const agentActionHints = new Map<string, string>();
+  // Pages an agent is driving right now: never closed to make room.
+  const agentDriven = new Set<string>();
   const navFlight = createNavFlight({ publish: (id, msg) => opts.broadcastToBrowserWs?.(id, msg) });
   // Phase 30 BROWSER-CHAT-02 — active CDP screencast sessions. Keyed by
   // contextId. Set by startScreencast, deleted by stopScreencast (idempotent).
@@ -910,6 +923,7 @@ export async function createBrowserService(opts: BrowserServiceOptions = {}): Pr
     targetIds.delete(id);
     navFlight.forget(id);
     agentActionHints.delete(id);
+    agentDriven.delete(id);
     pendingViewportHints.delete(id);
     try { opts.onDestroy?.(id); } catch (err: any) {
       console.warn(`[BrowserService] onDestroy callback failed for ${id}:`, err.message);
@@ -917,6 +931,34 @@ export async function createBrowserService(opts: BrowserServiceOptions = {}): Pr
     // The context that left may have been the only person's one - or the last
     // one at all, which is also a reason to step aside.
     refreshBackgroundPriority(`context gone: ${id}`);
+  }
+
+  // Runs in the page: a field somebody changed and has not sent.
+  const HAS_UNSENT_TEXT = `(() => [...document.querySelectorAll('input,textarea')].some((e) =>
+      !['hidden','submit','button','checkbox','radio','file','reset','image'].includes(e.type) && e.value !== e.defaultValue)
+    || [...document.querySelectorAll('[contenteditable=""],[contenteditable="true"]')].some((e) => e.textContent.trim() !== ''))()`;
+
+  /**
+   * At the ceiling, close the page left alone longest: no viewer, no stream, no
+   * agent, idle for a while and nothing typed in it. Any doubt keeps it open.
+   * Its cookies and last url are saved by `destroyContext`, so it can come back.
+   */
+  async function evictOneUnused(): Promise<boolean> {
+    const now = Date.now();
+    const idle = [...contexts.entries()]
+      .filter(([id, e]) => e.engine !== "chromium" && !screencastSessions.has(id) && !agentDriven.has(id)
+        && !opts.isWatched?.(id) && now - e.lastActivity > evictIdleMs)
+      .sort((a, b) => a[1].lastActivity - b[1].lastActivity);
+    for (const [id, entry] of idle) {
+      try {
+        const typed = await Promise.all(entry.page.frames().map((f) => f.evaluate(HAS_UNSENT_TEXT)));
+        if (typed.some(Boolean)) continue;
+      } catch { continue; }
+      console.log(`[BrowserService] Page ceiling: closing unused context ${id}`);
+      await service.destroyContext(id);
+      return true;
+    }
+    return false;
   }
 
   function touchActivity(entry: BrowserContextEntry) {
@@ -1373,7 +1415,7 @@ export async function createBrowserService(opts: BrowserServiceOptions = {}): Pr
       if (inflight) return inflight;
       const create = (async () => {
       if (contexts.has(id)) return;
-      if (contexts.size >= maxContexts) {
+      if (contexts.size >= maxContexts && !(await evictOneUnused())) {
         throw new Error(`Max contexts (${maxContexts}) reached`);
       }
 
@@ -1429,6 +1471,9 @@ export async function createBrowserService(opts: BrowserServiceOptions = {}): Pr
         }
       }
 
+      // A context coming back after a reap or a restart reopens its last url:
+      // that address picks the engine here too.
+      service.expectUrl(id, loadLastUrl(id) ?? "");
       const b = localCtxIds.has(id) ? await ensureLocalBrowser() : await ensureBrowser();
       // Prefer the client's latest resize hint (real pane size + DPR) over the
       // caller viewport/default, so the FIRST-open render already matches the
@@ -1695,6 +1740,10 @@ export async function createBrowserService(opts: BrowserServiceOptions = {}): Pr
       }
     },
 
+    expectUrl(id, url) {
+      if (url && remoteOn() && needsLocalEngine(url)) localCtxIds.add(id);
+    },
+
     async getOrCreate(id) {
       let entry = contexts.get(id);
       // Discard a dead entry (its page/context closed — Chromium crash, or the
@@ -1763,8 +1812,12 @@ export async function createBrowserService(opts: BrowserServiceOptions = {}): Pr
       return navFlight.run(id, url, async () => {
         // A loopback address the PC browser cannot reach moves the pane to the
         // engine on this machine (card 4f19a728): the context is rebuilt there.
+        let moved = false;
         if (remoteOn() && !localCtxIds.has(id) && needsLocalEngine(url)) {
           localCtxIds.add(id);
+          // A creation still in flight finishes on the PC: wait for it first.
+          await pendingCreates.get(id)?.catch(() => {});
+          moved = contexts.has(id);
           await service.destroyContext(id);
         }
         const entry = await service.getOrCreate(id);
@@ -1789,6 +1842,7 @@ export async function createBrowserService(opts: BrowserServiceOptions = {}): Pr
         entry.url = entry.page.url();
         try { entry.title = await entry.page.title(); } catch { entry.title = ""; }
         touchActivity(entry);
+        if (moved) opts.onRebuilt?.(id);
         // Persist topic.browserState via callback (best effort).
         if (opts.onNavigate) {
           try {
@@ -2389,6 +2443,8 @@ export async function createBrowserService(opts: BrowserServiceOptions = {}): Pr
     // Phase 30 BROWSER-CHAT-03 — agent_active broadcast over /ws/browser/:contextId.
     // Server.ts wires opts.broadcastToBrowserWs (no-op when absent).
     broadcastAgentActive(contextId, active) {
+      if (active) agentDriven.add(contextId);
+      else agentDriven.delete(contextId);
       // Read-then-retain the action hint on entry; clear it on exit so a later
       // call without a fresh setAgentAction can't leak a stale label.
       const action = active ? agentActionHints.get(contextId) : undefined;

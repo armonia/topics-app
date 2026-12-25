@@ -13,6 +13,8 @@ interface World {
   windows?: Record<string, string[]>;
   /** False = the chat has no window door (narrow, or inside a project window). */
   door?: boolean;
+  /** True = a phone-sized client: it draws no topic window at all. */
+  phone?: boolean;
   /** Tasks whose drawer, and topics whose window, THIS client has on screen. */
   shownTasks?: string[];
   shownWindows?: string[];
@@ -38,7 +40,9 @@ function harness(world: World) {
       calls.push(`reopen:${topicId}:${ctx}:${url}`);
       return true;
     },
-    openAsTab: (url) => calls.push(`link:${url}`),
+    openAsTab: (url, ctx) => calls.push(`link:${ctx}:${url}`),
+    drawsWindows: () => !world.phone,
+    openFullScreen: (ctx, url) => calls.push(`screen:${ctx}:${url}`),
   };
   return { deps, calls };
 }
@@ -79,10 +83,33 @@ describe('focusBrowserContext', () => {
     expect(h.calls).toEqual(['reopen:t1:c:https://x/c']);
   });
 
-  test('no window possible: it opens as a tab, like a link', () => {
+  test('no window possible: it opens as a tab bound to the SAME context, never a copy', () => {
     const h = harness({ door: false });
     expect(focusBrowserContext({ contextId: 'c', topicId: 't1', url: 'https://x/c', reopen: true }, h.deps)).toBe('tab');
-    expect(h.calls).toEqual(['link:https://x/c']);
+    expect(h.calls).toEqual(['link:c:https://x/c']);
+  });
+
+  // The phone draws no window: a sheet woken there is invisible, and the tap
+  // did nothing. It takes the whole screen instead, without touching the layout
+  // or the window the Mac is showing.
+  test('on a phone a page living in a window takes the whole screen, and the window stays as it is', () => {
+    const h = harness({ phone: true, door: false, windows: { t1: ['c'] } });
+    for (let i = 0; i < 25; i++) {
+      expect(focusBrowserContext({ contextId: 'c', topicId: 't1', url: 'https://x/c', reopen: true }, h.deps)).toBe('screen');
+    }
+    expect(new Set(h.calls)).toEqual(new Set(['screen:c:https://x/c']));
+  });
+
+  test('on a phone a closed page takes the whole screen on its own context', () => {
+    const h = harness({ phone: true, door: false });
+    expect(focusBrowserContext({ contextId: 'c', topicId: 't1', url: 'https://x/c', reopen: true }, h.deps)).toBe('screen');
+    expect(h.calls).toEqual(['screen:c:https://x/c']);
+  });
+
+  test('on a phone the agent\'s focus still opens nothing', () => {
+    const h = harness({ phone: true, windows: { t1: ['c'] } });
+    expect(focusBrowserContext({ contextId: 'c', reopen: false, onlyWhereShown: true }, h.deps)).toBe('none');
+    expect(h.calls).toEqual([]);
   });
 
   test('an old row without a context uses the topic\'s own', () => {

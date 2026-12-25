@@ -182,16 +182,13 @@ const WEBRTC_ENABLED: boolean = (() => {
   } catch { /* SSR / storage blocked */ }
   return import.meta.env?.VITE_BROWSER_WEBRTC !== '0';
 })();
-// How many times to renegotiate before surfacing an error+retry (the pane's CDP target
-// may not exist yet on the first attempts — the sidecar/context is created lazily).
-const WEBRTC_MAX_ATTEMPTS = 4;
-const WEBRTC_RETRY_DELAY_MS = 1500;
-// Watchdog budgets. The short one covers "no answer at all" (target/sidecar not ready →
-// retry fast). Once ICE reaches 'checking' it's re-armed with the longer connect budget:
-// a cold LAN path (fresh sidecar spawn + CDP target creation + candidate pairing) can
-// take several seconds, and tearing the pc down mid-'checking' causes retry churn.
+// Watchdog budgets: one attempt, then the pane falls back to the rebuilt page.
+// The short one covers "no answer at all". Once ICE reaches 'checking' it is re-armed
+// with the longer connect budget: a cold LAN path (fresh sidecar, target creation,
+// candidate pairing) takes several seconds. Retrying four times kept a phone outside
+// that LAN on a spinner for 65 s.
 const WEBRTC_NO_ANSWER_TIMEOUT_MS = 6000;
-const WEBRTC_CONNECT_TIMEOUT_MS = 15000;
+const WEBRTC_CONNECT_TIMEOUT_MS = 10000;
 // Quanto si aspetta la ricevuta di un click sul canale dati prima di chiedere
 // lo stesso al server chi ha il fuoco. Largo rispetto al giro vero (un hop
 // SCTP sulla stessa PeerConnection dei pixel), stretto rispetto ai 700 ms che
@@ -279,8 +276,12 @@ export function isUrlFramable(url: string): boolean {
   return framableByUrl.get(url) ?? false;
 }
 
-export function useRemoteBrowser(contextId: string, isVisible = true): RemoteBrowser {
+export function useRemoteBrowser(contextId: string, isVisible = true, urlHint?: string): RemoteBrowser {
   const encodedId = useMemo(() => encodeURIComponent(contextId), [contextId]);
+  // Told to the server at connect time, so it builds the context on the right
+  // engine. A ref: a new url must not reopen the socket.
+  const urlHintRef = useRef(urlHint);
+  useEffect(() => { urlHintRef.current = urlHint; }, [urlHint]);
 
   // Read inside the long-lived WS `onmessage` closure without re-subscribing the
   // socket on every visibility toggle (re-running the WS effect would close+reopen
@@ -343,10 +344,6 @@ export function useRemoteBrowser(contextId: string, isVisible = true): RemoteBro
   const inputAckWaitersRef = useRef(new Map<number, () => void>());
   const webrtcActiveRef = useRef(false);
   const webrtcWatchdogRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // Renegotiation attempts + retry timer (the CDP target may not exist on the first
-  // tries — the sidecar/context is created lazily). Exhausted → webrtcError.
-  const webrtcAttemptRef = useRef(0);
-  const webrtcRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const webrtcStartRef = useRef<() => void>(() => {});
   // Mirror of the effect-local teardownWebrtc so out-of-effect callers (DOM-mode
   // switch) can drop the PC — the server pauses the screencast in DOM mode.
@@ -697,7 +694,8 @@ export function useRemoteBrowser(contextId: string, isVisible = true): RemoteBro
       // recognise the same client across the native/streaming flip and across a
       // reconnection, and so keep its viewport. See lib/browserClientId.ts.
       const hostHint = nativeHostRef.current ? `&${NATIVE_HOST_PARAM}=native` : '';
-      const wsUrl = `${serverWsBase()}/ws/browser/${encodedId}?client=${encodeURIComponent(browserClientId())}${hostHint}`;
+      const pageHint = urlHintRef.current ? `&url=${encodeURIComponent(urlHintRef.current)}` : '';
+      const wsUrl = `${serverWsBase()}/ws/browser/${encodedId}?client=${encodeURIComponent(browserClientId())}${hostHint}${pageHint}`;
       let ws: WebSocket;
       try {
         ws = new WebSocket(wsUrl);
@@ -723,10 +721,8 @@ export function useRemoteBrowser(contextId: string, isVisible = true): RemoteBro
       if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
       updateConnectionState('connected');
       detachViewerChannel = attachViewerChannel(contextId);
-      // Fresh connection → reset the WebRTC retry budget + clear any prior error so
+      // Fresh connection → clear any prior video error so
       // the transport renegotiates (driven by the first frame proving a live target).
-      webrtcAttemptRef.current = 0;
-      if (webrtcRetryTimerRef.current) { clearTimeout(webrtcRetryTimerRef.current); webrtcRetryTimerRef.current = null; }
       setState(s => (s.webrtcError ? { ...s, webrtcError: false } : s));
       // NOTE: reconnectAttempt is NOT reset here — only a real FRAME (stable
       // connection) resets the backoff. A flapping server (open→close→open→…
@@ -944,6 +940,8 @@ export function useRemoteBrowser(contextId: string, isVisible = true): RemoteBro
             // Server confirmed (or forced) the render mode for this pane. On a
             // forced 'video' (DOM unsupported) this reverts an optimistic toggle.
             renderModeRef.current = msg.mode;
+            // The page was rebuilt: a peer attached to the old one shows nothing.
+            if (msg.restart) { webrtcTeardownRef.current(); webrtcStartRef.current(); }
             {
               const nativeHost = msg.host === 'native';
               nativeHostRef.current = nativeHost;
@@ -1066,11 +1064,9 @@ export function useRemoteBrowser(contextId: string, isVisible = true): RemoteBro
 
     // Full teardown (unmount / WS close): drop the PC and clear all WebRTC UI state.
     // Re-enable the JPEG bootstrap signal so a reconnect re-drives negotiation off the
-    // first frame, and reset the retry budget.
+    // first frame.
     const teardownWebrtc = () => {
-      if (webrtcRetryTimerRef.current) { clearTimeout(webrtcRetryTimerRef.current); webrtcRetryTimerRef.current = null; }
       closePc();
-      webrtcAttemptRef.current = 0;
       streamActiveRef.current = true;
       setState(s => (s.webrtcActive || s.webrtcMounted || s.webrtcError
         ? { ...s, webrtcActive: false, webrtcMounted: false, webrtcError: false }
@@ -1086,18 +1082,12 @@ export function useRemoteBrowser(contextId: string, isVisible = true): RemoteBro
       }, ms);
     };
 
-    // A negotiation attempt failed to connect: retry (target may not exist yet) or,
-    // once attempts are exhausted, surface the error+retry (never a JPEG fallback).
+    // The attempt failed to connect: the panel falls back to the rebuilt page at
+    // once, and its error box keeps a manual retry (never a JPEG fallback).
     const failWebrtc = () => {
       closePc();
-      setState(s => (s.webrtcActive ? { ...s, webrtcActive: false } : s));
-      if (webrtcAttemptRef.current < WEBRTC_MAX_ATTEMPTS) {
-        if (webrtcRetryTimerRef.current) clearTimeout(webrtcRetryTimerRef.current);
-        webrtcRetryTimerRef.current = setTimeout(() => { webrtcRetryTimerRef.current = null; startWebrtc(); }, WEBRTC_RETRY_DELAY_MS);
-      } else {
-        logBrowserTransport('fallback', contextId);
-        setState(s => ({ ...s, webrtcMounted: false, webrtcError: true }));
-      }
+      logBrowserTransport('fallback', contextId);
+      setState(s => ({ ...s, webrtcActive: false, webrtcMounted: false, webrtcError: true }));
     };
 
     const startWebrtc = () => {
@@ -1105,7 +1095,6 @@ export function useRemoteBrowser(contextId: string, isVisible = true): RemoteBro
       const ws = wsRef.current;
       if (!ws || ws.readyState !== WebSocket.OPEN) return;
       if (typeof RTCPeerConnection === 'undefined') { setState(s => ({ ...s, webrtcError: true })); return; }
-      webrtcAttemptRef.current += 1;
       let pc: RTCPeerConnection;
       try { pc = new RTCPeerConnection(); } catch { failWebrtc(); return; }
       pcRef.current = pc;
@@ -1150,7 +1139,6 @@ export function useRemoteBrowser(contextId: string, isVisible = true): RemoteBro
         const st = pc.iceConnectionState;
         if (st === 'connected' || st === 'completed') {
           if (webrtcWatchdogRef.current) { clearTimeout(webrtcWatchdogRef.current); webrtcWatchdogRef.current = null; }
-          webrtcAttemptRef.current = 0; // stable connection — reset the retry budget
           if (!webrtcActiveRef.current) {
             logBrowserTransport('connected', contextId);
             webrtcActiveRef.current = true;
@@ -1559,9 +1547,8 @@ function rememberFramable(url: string, framable: boolean): void {
     });
   }, [contextId, claimViewport]);
 
-  // WebRTC error → Riprova: reset the retry budget, clear the error, renegotiate.
+  // WebRTC error → Riprova: clear the error, renegotiate.
   const retryWebrtc = useCallback(() => {
-    webrtcAttemptRef.current = 0;
     setState(s => (s.webrtcError ? { ...s, webrtcError: false } : s));
     webrtcStartRef.current();
   }, []);

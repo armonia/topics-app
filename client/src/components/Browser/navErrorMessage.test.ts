@@ -171,3 +171,12 @@ describe('serverNavErrorText: the server browser failed (BROWSER-LOAD-01)', () =
     expect(pageTarget('https://example.com/')).toBe('example.com');
   });
 });
+
+// The server's refusal was shown as written («Max contexts (20) reached»),
+// which names nothing a person knows and no way out.
+describe('the page limit', () => {
+  test('is said in words, with the gesture that solves it', () => {
+    const out = serverNavErrorText('https://example.com/', 'Screencast start failed: Max contexts (20) reached', (k) => k);
+    expect(out).toEqual({ message: 'browser.navError.tooManyPages', hint: 'browser.navError.tooManyPages.hint' });
+  });
+});

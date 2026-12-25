@@ -15,7 +15,7 @@ import { ParkedPane } from './ParkedPane';
 import { NewTab } from './NewTab';
 import type { NewTabSeat } from '../../lib/newTabLaunch';
 import { BrowserNoticeStrip } from './BrowserNoticeStrip';
-import { deadLoopbackNotice } from './navErrorMessage';
+import { deadLoopbackNotice, pageLimitText } from './navErrorMessage';
 import { BrowserPageWait } from './BrowserPageWait';
 import { isBlankPage } from '../../hooks/remoteNavState';
 import { useSeedPaneUrl } from './useSeedPaneUrl';
@@ -107,6 +107,9 @@ interface RemoteBrowserPanelProps {
   /** The tab this pane is, when it can become something else (NEWTAB-ARC-05).
    *  Absent in a topic's own browser window, whose tabs are only pages. */
   newTab?: NewTabSeat;
+  /** Show the server's own page only, never this device's <iframe> of the url:
+   *  a frame would be a second page, not the one the agent left. */
+  mirrorOnly?: boolean;
 }
 
 /**
@@ -146,7 +149,7 @@ function writeShareMode(contextId: string, mode: ShareMode): void {
   } catch { /* private mode / no storage — in-memory state still drives the switch */ }
 }
 
-export function RemoteBrowserPanel({ contextId, initialUrl, navigateUrl, onUrlChange, onTitleChange, onNavigateConsumed, isVisible: isVisibleProp = true, onFocusPanel, topics, onSelfFocus, hasFocus, projectPath, newTab, silenced }: RemoteBrowserPanelProps) {
+export function RemoteBrowserPanel({ mirrorOnly, contextId, initialUrl, navigateUrl, onUrlChange, onTitleChange, onNavigateConsumed, isVisible: isVisibleProp = true, onFocusPanel, topics, onSelfFocus, hasFocus, projectPath, newTab, silenced }: RemoteBrowserPanelProps) {
   /**
    * TWO QUESTIONS, NOT ONE (NATIVEPARK-02).
    *
@@ -273,6 +276,7 @@ export function RemoteBrowserPanel({ contextId, initialUrl, navigateUrl, onUrlCh
       onToggleShare={isTauri ? onToggleShare : undefined}
       projectPath={projectPath}
       newTab={newTab}
+      mirrorOnly={mirrorOnly}
     />
   );
 }
@@ -648,12 +652,12 @@ function TauriBrowserPanelInner({ contextId, initialUrl, navigateUrl, onUrlChang
   );
 }
 
-function RemoteBrowserPanelStreaming({ contextId, initialUrl, navigateUrl, onUrlChange, onTitleChange, onNavigateConsumed, onFocusPanel, topics, isVisible = true, shared, shareMode, onToggleShare, projectPath, newTab }: RemoteBrowserPanelProps) {
+function RemoteBrowserPanelStreaming({ mirrorOnly, contextId, initialUrl, navigateUrl, onUrlChange, onTitleChange, onNavigateConsumed, onFocusPanel, topics, isVisible = true, shared, shareMode, onToggleShare, projectPath, newTab }: RemoteBrowserPanelProps) {
   // isVisible gates the screencast: only the visible pane streams frames (keeps
   // the single-WKWebView Tauri renderer's memory in check — see useRemoteBrowser).
   const tr = useT();
   const toast = useToast();
-  const browser = useRemoteBrowser(contextId, isVisible);
+  const browser = useRemoteBrowser(contextId, isVisible, navigateUrl ?? initialUrl);
   // A page the Mac hosts: laid out here at this pane's size, or the Mac's page at it (BROWSER-DOM-LAYOUT-01).
   // The shell's mirror cannot always be read, so it keeps the page's.
   const layout = useBrowserLayout();
@@ -745,7 +749,7 @@ function RemoteBrowserPanelStreaming({ contextId, initialUrl, navigateUrl, onUrl
   const paneFramable = isRealUrl(browser.url) ? browser.framable : isUrlFramable(paneUrl);
   // Never under a native host: the page lives in the Mac's pane, and a frame
   // of the url here would be a second page, not that one.
-  const useIframe = !isTauri && !!paneUrl && !browser.agentActive && !browser.nativeHost && paneFramable;
+  const useIframe = !isTauri && !mirrorOnly && !!paneUrl && !browser.agentActive && !browser.nativeHost && paneFramable;
   // Same tab-is-the-chrome bridge as the Tauri branch. The shared pane has no
   // DevTools, no zoom and no device emulation, so it simply does not publish
   // those commands: the tab menu offers what exists. Its console is the server
@@ -866,12 +870,15 @@ function RemoteBrowserPanelStreaming({ contextId, initialUrl, navigateUrl, onUrl
   //   • a MANUAL switch back to video after an auto-fallback is respected (we
   //     don't yank the user back into DOM).
   const autoDomForUrlRef = useRef<string | null>(null);
+  // The url whose direct video was given up on, so the pane can say what it shows.
+  const [videoGaveUp, setVideoGaveUp] = useState<string | null>(null);
   useEffect(() => {
     if (!browser.webrtcError || browser.renderMode !== 'video') return;
     const url = browser.url;
     if (!url || url === 'about:blank') return;
     if (autoDomForUrlRef.current === url) return; // already auto-tried this page
     autoDomForUrlRef.current = url;
+    setVideoGaveUp(url);
     browser.setRenderMode('dom');
     // Fine-grained on the specific browser fields the auto-fallback watches;
     // the whole `browser` object would over-trigger the one-shot switch.
@@ -1099,6 +1106,13 @@ function RemoteBrowserPanelStreaming({ contextId, initialUrl, navigateUrl, onUrl
         .animate-ripple { animation: ripple 0.5s ease-out forwards; }
       `}</style>
       <FindBar paneId={findPaneId} />
+      {browser.renderMode === 'dom' && videoGaveUp !== null && videoGaveUp === browser.url && (
+        <BrowserNoticeStrip
+          testId="browser-video-gave-up"
+          message={tr('browser.video.gaveUp')}
+          onDismiss={() => setVideoGaveUp(null)}
+        />
+      )}
 
       {/* Content — screenshot viewer. containerRef wires a debounced
           ResizeObserver → the server viewport tracks this element's real size
@@ -1123,7 +1137,7 @@ function RemoteBrowserPanelStreaming({ contextId, initialUrl, navigateUrl, onUrl
             role="alert"
           >
             <AlertTriangle size={13} className="flex-shrink-0" />
-            <span className="flex-1 min-w-0 truncate">{browser.error}</span>
+            <span className="flex-1 min-w-0">{pageLimitText(browser.error, tr)?.message ?? <span className="line-clamp-1">{browser.error}</span>}</span>
             {(browser.errorUrl || browser.url) && (
               <button
                 onClick={() => browser.navigate(browser.errorUrl || browser.url)}
@@ -1280,7 +1294,7 @@ function RemoteBrowserPanelStreaming({ contextId, initialUrl, navigateUrl, onUrl
           <div className="flex items-center justify-center h-full">
             <div className="text-center">
               <Spinner size={24} box={28} className="mx-auto mb-2" />
-              <p className="text-compact text-app-text-muted">{tr('browser.shared.starting')}</p>
+              <p className="text-compact text-app-text-muted">{tr(videoMode ? 'browser.video.connecting' : 'browser.shared.starting')}</p>
             </div>
           </div>
         )}

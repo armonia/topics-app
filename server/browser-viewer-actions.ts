@@ -48,3 +48,23 @@ export function createViewerActions(deps: {
     },
   };
 }
+
+/**
+ * Put every viewer of a rebuilt context on its new page: a mirror asks for a
+ * fresh snapshot, a pixel viewer gets its stream (or video peer) again.
+ */
+export function reattachViewers<S extends { data: { _domRender?: boolean; _nativeDelegate?: boolean; _browserRestartStream?: () => void }; send: (data: string) => void }>(
+  sockets: Iterable<S>,
+  contextId: string,
+  mirror: { enableChromiumDom(ws: S, contextId: string): void },
+): void {
+  for (const ws of sockets) {
+    if (ws.data._nativeDelegate) continue;
+    if (ws.data._domRender) {
+      mirror.enableChromiumDom(ws, contextId);
+      continue;
+    }
+    ws.data._browserRestartStream?.();
+    sendBrowserWsMessage(ws, { type: "render_mode", mode: "video", restart: true });
+  }
+}

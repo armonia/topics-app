@@ -202,7 +202,16 @@ export function pageTarget(url: string): string {
   }
 }
 
+/** The server's page ceiling, in words and with the way out; null for any other error. */
+export function pageLimitText(error: string, tr: Translate): NavErrorText | null {
+  return /Max contexts \(\d+\) reached/.test(error)
+    ? { message: tr('browser.navError.tooManyPages'), hint: tr('browser.navError.tooManyPages.hint') }
+    : null;
+}
+
 export function serverNavErrorText(url: string, error: string, tr: Translate): NavErrorText {
+  const limit = pageLimitText(error, tr);
+  if (limit) return limit;
   const where = hostLabel(url);
   const timedOut = /Timeout \d+ms exceeded|ERR_TIMED_OUT|ERR_CONNECTION_TIMED_OUT/.test(error);
   if (timedOut && where && isLoopbackUrl(url)) {
