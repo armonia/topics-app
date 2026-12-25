@@ -1,6 +1,7 @@
 /**
  * Idle GC, vacuum and loop-lag timers, and the graceful shutdown.
  */
+import { sharedMachineHeat } from "../services/machine-heat";
 import { closeDatabase } from "../db";
 import { startToolOutputBackfill } from "../lib/tool-output-store";
 import { releaseLock } from "../services/daemon-state";
@@ -198,6 +199,8 @@ export function bootTimersShutdown(scope: AfterRelay) {
     // continue: the one thing that could send it SIGCONT is the loop that is
     // about to stop. Thaw before anything else goes away.
     try { await budgetGovernor.thawAll(); } catch { /* best effort on the way out */ }
+    // What the heat ladder paused or slowed comes back with it.
+    try { await sharedMachineHeat()?.restore(); } catch { /* best effort on the way out */ }
     // The swap freezer's trees go the same way, and BEFORE the checks are killed:
     // a stopped process holds a SIGTERM until it is continued, so a tree left
     // frozen here would take its signal only at the next boot's ledger thaw.
