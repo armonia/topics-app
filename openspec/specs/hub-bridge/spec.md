@@ -100,24 +100,33 @@ The client SHALL show nothing of the hub where the hub is absent or down: no sta
 - **WHEN** the pane store hydrates it
 - **THEN** only the chat SHALL remain, and no group SHALL reference `__system__`
 
-### Requirement: HUBBR-06 — The bell in groups, in one order
+### Requirement: HUBBR-06 — The bell: five on top, folded groups, «Other»
 
-The bell («Da guardare» > Ora) SHALL list, in this order: «Decidi tu» (the waits of Topics and the hub's «waiting for you» items together), «Si è rotto» (failed automations, services with a problem or stopped), «Quote e account» (a window at 90% or more, the pace alerts, account switched, limit reached, token expired on the Claude proxy in the last 24 hours), «Da guardare» (projects over their budget, contradictions of the agents' rules), «Sistema» (one row per problem the agents' health check found, the same list as the System page, with or without the hub: its sentence, and a click opens the place that fixes it; the ones that ask something first), «Finite». A group with no row SHALL not render. In «Decidi tu» the items with a deadline SHALL come first, nearest first, then the longest wait, every one of them in view; a group of the hub's warnings («Si è rotto», «Quote e account», «Da guardare») and «Sistema» shows five rows and «Altre N». A service switched off on purpose or waiting on demand SHALL not enter. The pill of the button, the «Ora» tab, the Dock, the tray and the PWA badge SHALL say one number, the rows «Ora» lists, with the panel closed as open (NOTIF-ONE-02), minus the housekeeping of «Sistema»: a system problem SHALL count only when it asks something of the person, that is when something does not work (an error) or two sources disagree and one has to be chosen. A window at 100% SHALL say it is used up, not nearly full. The number is amber when «Decidi tu» has a row, else the blue of the finished subjects, else grey with the hub's warnings. The rows SHALL write the time as the person reads it («adesso», «4 min», «21:26», «ieri»), and the foot of the panel SHALL say who is at work (the same number as the identity pill and System: the sessions of Topics at work plus the hub's agents outside Topics) and, only while the hub does not answer, since when. Without the hub the bell SHALL be the Topics inbox, and the client SHALL ask nothing of `/api/hub/` or `/api/switchboard/`. With the hub read once in the window and silent now, the panel SHALL list Topics alone under a band «Hub non raggiungibile: vedi solo Topics» with «Riprova», and the foot SHALL say since when («hub fermo da 4 min»). With nothing in any group the panel SHALL say «Niente aspetta te, niente di rotto.» (only «Niente aspetta te.» when the hub does not answer) with a link to the History tab. The rows SHALL carry the mockup's actions where an answer exists: a chat's permission «Consenti» and «Nega» (the same decision as its panel in the chat), a hub item «Apri» and «Fatto», a failed automation «Risolvi tu», a stopped service «Apri in Processi» (it closes the bell and opens the machine's Processes), an expired token of the Claude proxy «Rinnova».
+The bell («Da guardare» > Ora) SHALL show at most five rows on top with their actions («Prima queste»), the rest of what waits in groups closed to one line with their count («Poi»: stopped turns; money, people, public; steps with no undo; questions in chats; to see for yourself; decisions of the last 7 days), and under it one closed line «Altro» with everything that asks nothing now. A group with no row SHALL not render. What COUNTS SHALL be: a chat, terminal or card stopped on a question, a permission or a plan, and a workflow at a gate; a card in review whose question is of class money, people, public, irreversible or visual; a question pinned in a chat that is not archived; a hub «waiting for you» item seven days old or less, or with a deadline ahead. The order SHALL be: a deadline within 48 hours (nearest first), stopped turns, money, people, public, irreversible, chat questions, visual, hub items; inside one rank the longest wait. The same thing said by two sources (the same words in the same chat, or a hub item naming the card) SHALL count once. With `dockCount` at `needs-you` what counts SHALL be the rows of `/api/needs-you` and the pinned questions, laid out the same way.
 
-#### Scenario: Decide first
-- **GIVEN** a hub with a «waiting for you» item due today, a failed automation, a stopped service, a full week, an account switch, a project over budget and a finished chat
+«Altro» SHALL hold, each as its own closed group: cards in review asking a question of class decision; hub items older than seven days with no deadline ahead («still valid?»); the other cards in review; what is broken; the other automations that need you; warnings (Mac under strain, project budgets, contradictions); quotas and accounts; system problems. Nothing in it SHALL count. In «still valid?» an item SHALL be closed only when the person ticks it and presses the close button, by the same call «Done» makes. Finished chats SHALL not be in «Ora» nor in the number: every one of them SHALL be listed at the top of «Cronologia», with «mark seen» and «mark all».
+
+The pill of the button and the «Ora» tab SHALL say one number, the top rows plus the groups of «Poi»; with `dockCount` at `lit` the Dock, the tray and the PWA badge say the same. With the hub read once in the window and silent now, the panel SHALL say so under a band with «Riprova» and SHALL mark the tab's number and the count of «Altro» with «+». Without the hub the bell SHALL work on Topics alone, and the client SHALL ask nothing of `/api/hub/` or `/api/switchboard/`. With nothing that counts the panel SHALL say that nothing waits, with a link to the History tab.
+
+#### Scenario: Five on top
+- **GIVEN** seven cards in review with questions of different classes and hub items of different ages
 - **WHEN** the bell opens
-- **THEN** the groups SHALL be Decidi tu, Si è rotto, Quote e account, Da guardare, Finite, with the hub's item at the top of Decidi tu
+- **THEN** five rows SHALL be on top, the others in closed groups, and the pill SHALL say their sum
 
-#### Scenario: The system's problems
-- **GIVEN** a scheduled job with no agent and a memory nobody receives
+#### Scenario: A finished chat
+- **GIVEN** a finished chat not seen yet
 - **WHEN** the bell opens
-- **THEN** «Sistema» SHALL list both, once each, the number SHALL count the job alone, and the user card SHALL show neither
+- **THEN** it SHALL not be counted and SHALL be listed in «Cronologia»
+
+#### Scenario: Still valid
+- **GIVEN** two hub items twenty days old
+- **WHEN** the person ticks one and presses close
+- **THEN** that one alone SHALL be closed
 
 #### Scenario: No hub
 - **GIVEN** nobody answers on the hub's address
 - **WHEN** the bell opens
-- **THEN** only the groups of Topics SHALL render and no request SHALL go to the hub's routes
+- **THEN** only what Topics knows SHALL render and no request SHALL go to the hub's routes
 
 ### Requirement: HUBBR-07 — History with the filtered diary
 
