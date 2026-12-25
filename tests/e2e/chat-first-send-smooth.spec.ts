@@ -714,11 +714,10 @@ test.describe("First send in a new topic", () => {
 
     // ⌘T: a new chat, the composer centred with the focus in it. Sampled
     // from here, the opening is part of the measure too.
-    await page.evaluate(() => {
+    await page.evaluate((sendBusyMs) => {
       const p = (window as unknown as { __firstSend: Probe }).__firstSend;
-      p.frames = []; p.mutations = []; p.running = true;
-    });
-    await page.evaluate((ms) => { (window as unknown as { __firstSend: Probe }).__firstSend.sendBusyMs = ms; }, sendBusyMs);
+      Object.assign(p, { frames: [], mutations: [], running: true, sendBusyMs });
+    }, sendBusyMs);
     await newEmptyChat(page);
     const composer = page.getByRole("textbox", { name: /Campo del messaggio per New Chat/ });
     await expect(composer).toBeFocused({ timeout: 10_000 });
@@ -739,8 +738,7 @@ test.describe("First send in a new topic", () => {
     });
     const { sendAt, sendT } = await page.evaluate(() => {
       const p = (window as unknown as { __firstSend: Probe }).__firstSend;
-      // The Enter that made the chat in the new tab is not the one measured.
-      p.enterAt = undefined;
+      p.enterAt = undefined; // not the Enter that made the chat in the new tab
       return { sendAt: p.frames.length, sendT: performance.now() };
     });
     await composer.press("Enter");
