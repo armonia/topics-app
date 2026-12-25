@@ -34,6 +34,8 @@ import { publishTopicPages } from './topicBrowserPages';
 import { apiFetch } from '../lib/shell/net';
 import { subscribeRestoredProjectBrowserPanes } from './pane/adapters/projectBrowserPanes';
 import { releaseArrivedSheetFromLayout } from '../components/Browser/reclaimFromLayout';
+import { isPaneOnScreen } from '../lib/paneOnScreen';
+import { topicWindowOnScreen } from '../lib/topicWindowDoor';
 import { EXPANDED_WIDTH_BOUNDS, clampSize } from './topicBrowserWindowGeometry';
 
 // Sizes, bounds and where the minimized window sits live in their own module;
@@ -475,9 +477,16 @@ function notify(): void {
  * starts drawing it: the same order as the local return (`returnSheetToWindow`),
  * where the reclaim runs before the commit.
  */
-function announceArrivals(prev: TopicBrowserWindowState | undefined, next: TopicBrowserWindowState): void {
+function announceArrivals(
+  prev: TopicBrowserWindowState | undefined,
+  next: TopicBrowserWindowState,
+  firstReadOf?: string,
+): void {
   for (const id of sheetsArrived(prev, next)) {
     const openedBy = next.tabs.find((t) => t.contextId === id)?.openedBy;
+    // A first read is no news: an agent's page saved twice may be on screen
+    // while its chat is not, and it is let go once hidden (`reuniteDoubledPages`).
+    if (firstReadOf && openedBy === 'agent' && !topicWindowOnScreen(firstReadOf) && isPaneOnScreen(`browser:${id}`)) continue;
     try { releaseArrivedSheetFromLayout(id, openedBy); } catch { /* ignore */ }
   }
 }
@@ -520,7 +529,7 @@ async function hydrate(topicId: string): Promise<void> {
       // that page in its layout record. If its project window has already
       // mounted, this read is what releases it; if not, the mount will be
       // checked against this value (`subscribeRestoredProjectBrowserPanes`).
-      announceArrivals(undefined, sanitized);
+      announceArrivals(undefined, sanitized, topicId);
       notify();
     }
   }

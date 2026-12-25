@@ -5,7 +5,8 @@ chat is not on screen; a sub-agent's page SHALL go into the parent chat's window
 standalone pane SHALL be created only for a page that belongs to no chat, card or
 project, or on a viewport with no chat window (phones stay with a tab). A page saved
 both as a layout pane and as a sheet when the app loads SHALL be left only as a sheet,
-without reloading, unless the pane is the focused one; a pane that appears later is a tab
+without reloading, but not while a layout is showing the pane, focused or not: it waits
+until the pane is hidden, and on the desktop app its view then stays mounted off screen; a pane that appears later is a tab
 another device opened and SHALL be left alone. A viewport under 768 px SHALL never drop
 its tab because the page was filed as a sheet elsewhere; a page a person took back
 into the window SHALL leave that tab, as TOPIC-BROWSER-01 asks. Closing the page from the agent,
@@ -13,9 +14,14 @@ or archiving the chat or the sub-agent that owns it, SHALL remove the sheet.
 
 On the desktop app, a page filed for a chat that is not on screen SHALL keep a native view
 mounted off screen, so the agent drives the same page the person will see and not the
-server's invisible browser; the chat SHALL adopt that view without reloading. A sidebar
+server's invisible browser; the chat SHALL adopt that view without reloading. Such a view
+SHALL be let go once its page has been unused for a minute (no turn open on its chat,
+nothing loading, no device mirroring it; a login typed halfway waits up to ten minutes),
+and mounted again when the chat works again. Past six views the oldest unused one SHALL be
+let go, and pages in use SHALL NOT be, even over six. A chat shown in another window SHALL
+release its views here, so one window drives each page. A sidebar
 chat row SHALL count the pages of its window and list them once opened, like its
-sub-agents and cards. A login wall on such a page SHALL open its chat first.
+sub-agents and cards; a page with no title is named by its site. A login wall on such a page SHALL open its chat first.
 
 #### Scenario: the chat is not on screen
 - **GIVEN** a chat, with or without a project, that no window is showing
@@ -39,6 +45,15 @@ sub-agents and cards. A login wall on such a page SHALL open its chat first.
 - **THEN** the main window opens that chat and brings the page forward
 
 #### Scenario: a page already doubled
-- **GIVEN** a browser pane not in focus whose page is also a sheet of its chat
+- **GIVEN** a browser pane no layout is showing whose page is also a sheet of its chat
 - **WHEN** the app loads
 - **THEN** only the sheet remains
+
+#### Scenario: the doubled page is beside the one in focus
+- **GIVEN** a doubled pane visible in a layout without focus
+- **WHEN** the app loads
+- **THEN** the pane stays until it is hidden, and its page is not reloaded then
+
+#### Scenario: more pages in use than the cap
+- **WHEN** a seventh page is filed off screen and the other six are in use
+- **THEN** all seven stay mounted

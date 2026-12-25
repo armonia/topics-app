@@ -3460,7 +3460,7 @@ The system SHALL NOT mount a browser pane in the project layout, nor force open 
 when `open_browser_pane` or a page op comes from a chat an agent opened (sub-agent,
 Jarvis channel or scheduled-job chat, dispatched card). The page SHALL load on its own
 context, reachable from the agent's chat marker and filed, minimized, in the window of
-that chat or of a sub-agent's parent (TOPIC-BROWSER-06). A chat Attilio opened SHALL keep
+that chat or of a sub-agent's parent (TOPIC-BROWSER-06). A chat a person opened SHALL keep
 mounting its pane as before. Agent browser panes already in a layout SHALL leave the bar
 once, without closing the page.
 

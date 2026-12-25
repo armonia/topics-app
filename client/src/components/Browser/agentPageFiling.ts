@@ -9,6 +9,8 @@ import { resolveBrowserNavigateUrl } from '../../lib/browserNavUrl';
 import { loadTopicWindowStore } from './topicBrowserWindowLazy';
 import { releaseArrivedSheetFromLayout } from './reclaimFromLayout';
 import { holdOffScreenPage, releaseOffScreenPages } from '../../state/offScreenAgentPages';
+import { isPaneOnScreen } from '../../lib/paneOnScreen';
+import { findTopicOfPage } from '../../state/topicBrowserPages';
 
 export interface AgentPageDeps {
   /** Too narrow for a chat window: the page stays a tab. */
@@ -69,22 +71,45 @@ export async function closeAgentSheet(contextId: string, hostTopicId?: string): 
 
 /**
  * A page saved both as a pane and as a sheet of its chat goes back to the
- * window alone, moved and not reloaded. The pane in front of the person waits.
+ * window alone, moved and not reloaded. The focused pane waits, and so does any
+ * pane on screen while the chat is not (the page would vanish from view); the
+ * answer is true while one does.
  * Asked only of the panes found at load: one that appears later is a tab another
  * device (a phone) just opened, and the layout is shared.
  */
 export async function reuniteDoubledPages(
   paneIds: string[],
-  now: { topics: AgentPageDeps['topics']; focusedPaneId: string | null },
+  now: {
+    topics: AgentPageDeps['topics'];
+    focusedPaneId: string | null;
+    onScreen?: (paneId: string) => boolean;
+    holdsNativeView?: AgentPageDeps['holdsNativeView'];
+  },
   done: Set<string>,
   release: (contextId: string) => boolean = releaseArrivedSheetFromLayout,
-): Promise<void> {
+): Promise<boolean> {
+  const { topics, focusedPaneId, onScreen = isPaneOnScreen, holdsNativeView } = now;
+  // With the chat on screen the page only moves into its window, in view.
+  const shown = (paneId: string, holder: string) =>
+    paneId === focusedPaneId || (!topicWindowOnScreen(holder) && onScreen(paneId));
+  let waiting = false;
   for (const paneId of paneIds) {
     const contextId = paneId.startsWith('browser:') ? paneId.slice('browser:'.length) : '';
-    if (!contextId || !now.topics[contextId] || paneId === now.focusedPaneId || done.has(contextId)) continue;
-    done.add(contextId);
+    if (!contextId || !topics[contextId] || done.has(contextId)) continue;
+    // A sub-agent's page is a sheet of its parent's window.
+    const holder = findTopicOfPage(contextId, contextId) ?? contextId;
+    if (shown(paneId, holder)) { waiting = true; continue; }
     const s = await loadTopicWindowStore();
-    await s.ensureTopicWindowLoaded(contextId);
-    if (s.findTopicHoldingSheet(contextId, contextId)) release(contextId);
+    await s.ensureTopicWindowLoaded(holder);
+    // Asked again: the person may have opened the tab while the window loaded.
+    if (shown(paneId, holder)) { waiting = true; continue; }
+    done.add(contextId);
+    const sheet = s.getTopicWindow(holder).tabs.find((t) => t.contextId === contextId);
+    if (!sheet || !release(contextId)) continue;
+    // The leaving pane closes its view unless somebody takes it over.
+    if (holdsNativeView?.(holder) && !topicWindowOnScreen(holder)) {
+      holdOffScreenPage({ topicId: holder, contextId, url: sheet.url });
+    }
   }
+  return waiting;
 }

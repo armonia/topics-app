@@ -18,6 +18,8 @@ import {
   claimAgentPage, closeAgentSheet, installUnmountedChatFiler, reuniteDoubledPages, type AgentPageDeps,
 } from './agentPageFiling';
 
+const REUNITE_RETRY_MS = 3_000;
+
 /** Is this pane in the saved layout of a project window, mounted or not? */
 function isSavedProjectPane(projectPath: string, paneId: string): boolean {
   try {
@@ -73,23 +75,25 @@ export function useAgentPageFiling(args: {
   const paneIdsAtLoad = useRef<string[] | null>(null);
   useEffect(() => {
     if (isMobile) return;
-    const run = () => {
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let stopped = false;
+    const run = async (): Promise<void> => {
       const panes = usePaneStore.getState().panes;
-      void reuniteDoubledPages(
+      const waiting = await reuniteDoubledPages(
         (paneIdsAtLoad.current ?? []).filter((id) => panes[id]),
-        { topics, focusedPaneId: focusedPanelIdRef.current },
+        { topics, focusedPaneId: focusedPanelIdRef.current, holdsNativeView: deps().holdsNativeView },
         reunited.current,
       );
+      // A pane on screen waits. What hides it (a tab, a cell, a project) lives
+      // in more than one store, so it is looked at again instead of listened to.
+      if (waiting && !stopped) retry = setTimeout(() => { void run(); }, REUNITE_RETRY_MS);
     };
-    let stop = (): void => {};
     const stopWaiting = onServerHydrated(() => {
       paneIdsAtLoad.current ??= Object.keys(usePaneStore.getState().panes);
-      run();
-      // A pane in front waits until the person moves off it.
-      stop = usePaneStore.subscribe((s) => s.focusedPaneId, run);
+      void run();
     });
-    return () => { stopWaiting(); stop(); };
-  }, [isMobile, topics, focusedPanelIdRef]);
+    return () => { stopped = true; clearTimeout(retry); stopWaiting(); };
+  }, [isMobile, topics, focusedPanelIdRef, deps]);
 
   return deps;
 }

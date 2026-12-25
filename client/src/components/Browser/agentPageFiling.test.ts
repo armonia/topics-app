@@ -2,7 +2,8 @@
  * @covers TOPIC-BROWSER-06
  */
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
-import { openInTopicWindow } from '../../lib/topicWindowDoor';
+import { openInTopicWindow, registerTopicWindowDoor } from '../../lib/topicWindowDoor';
+import { usePaneStore } from '../../state/pane/store';
 import { claimAgentPage, closeAgentSheet, installUnmountedChatFiler, reuniteDoubledPages, type AgentPageDeps } from './agentPageFiling';
 import { loadTopicWindowStore } from './topicBrowserWindowLazy';
 import { __resetTopicWindows } from '../../state/topicBrowserWindow';
@@ -90,6 +91,58 @@ describe('an agent page belongs to its chat, on screen or not', () => {
     expect(released).toEqual([]);
     await reuniteDoubledPages(paneIds, { topics: deps.topics, focusedPaneId: null }, done, release);
     expect(released).toEqual([CHAT]);
+  });
+
+  it('leaves a doubled page alone while a layout shows it, then moves it off screen', async () => {
+    const store = await loadTopicWindowStore();
+    await store.ensureTopicWindowLoaded(CHAT);
+    store.topicBrowserWindow.open(CHAT, { contextId: CHAT, url: 'https://example.test/a', openedBy: 'agent' });
+    const released: string[] = [];
+    const release = (id: string) => { released.push(id); return true; };
+    let visible = true;
+    const now = { topics: deps.topics, focusedPaneId: null, onScreen: () => visible, holdsNativeView: () => true };
+    const done = new Set<string>();
+    expect(await reuniteDoubledPages([`browser:${CHAT}`], now, done, release)).toBe(true);
+    expect(released).toEqual([]);
+    expect(getOffScreenPages()).toEqual([]);
+    visible = false;
+    expect(await reuniteDoubledPages([`browser:${CHAT}`], now, done, release)).toBe(false);
+    expect(released).toEqual([CHAT]);
+    expect(getOffScreenPages()).toEqual([{ topicId: CHAT, contextId: CHAT, url: 'https://example.test/a' }]);
+  });
+
+  it('does not wait on a visible pane while the chat is on screen too', async () => {
+    const store = await loadTopicWindowStore();
+    await store.ensureTopicWindowLoaded(CHAT);
+    store.topicBrowserWindow.open(CHAT, { contextId: CHAT, url: 'https://example.test/a', openedBy: 'agent' });
+    const released: string[] = [];
+    const release = (id: string) => { released.push(id); return true; };
+    const close = registerTopicWindowDoor(CHAT, () => true);
+    const now = { topics: deps.topics, focusedPaneId: null, onScreen: () => true, holdsNativeView: () => true };
+    expect(await reuniteDoubledPages([`browser:${CHAT}`], now, new Set(), release)).toBe(false);
+    close();
+    expect(released).toEqual([CHAT]);
+    expect(getOffScreenPages()).toEqual([]);
+  });
+
+  it('keeps a pane on screen through the first read of the window that also holds it', async () => {
+    const paneId = `browser:${CHAT}`;
+    globalThis.fetch = (async () => Response.json({
+      value: { mode: 'min', tabs: [{ contextId: CHAT, url: 'https://example.test/a', openedBy: 'agent' }], activeContextId: CHAT, promoted: [] },
+    })) as unknown as typeof fetch;
+    const shell = { getAttribute: () => paneId, getClientRects: () => [{}] };
+    const originalDocument = globalThis.document;
+    globalThis.document = { querySelectorAll: () => [shell] } as unknown as Document;
+    usePaneStore.setState({ panes: { [paneId]: { id: paneId, type: 'browser' } } } as never);
+    try {
+      expect((await sheetsOf(CHAT)).tabs).toEqual([]);
+      await (await loadTopicWindowStore()).ensureTopicWindowLoaded(CHAT);
+      expect((await sheetsOf(CHAT)).tabs).toHaveLength(1);
+      expect(usePaneStore.getState().panes[paneId]).toBeDefined();
+    } finally {
+      globalThis.document = originalDocument;
+      usePaneStore.setState({ panes: {} });
+    }
   });
 
   it('keeps a native view for a page filed off screen, where this window holds them', async () => {

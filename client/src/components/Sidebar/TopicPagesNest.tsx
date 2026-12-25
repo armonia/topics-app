@@ -5,6 +5,7 @@
 import { Globe } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { openTopicInApp } from '@/lib/deepLinkEntry';
+import { tryHostname } from '@/lib/path-utils';
 import { COLUMN_GAP, ROW_H, ROW_INSET, ROW_STEP, SIDEBAR_INDENT_STEP } from '@/lib/selectionStyles';
 import { cn } from '@/lib/utils';
 import { Button } from '../../ui/primitives/Button';
@@ -50,7 +51,7 @@ export function TopicPageRows({ pages, depth, topicId }: { pages: readonly Topic
   return (
     <>
       {pages.map((p) => {
-        const label = p.title || p.url;
+        const label = p.title || tryHostname(p.url) || p.url;
         return (
           <div
             key={p.contextId}

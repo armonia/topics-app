@@ -13,6 +13,7 @@ import {
   deleteTopic,
   resetPaneStore,
   closeAllBrowserContexts,
+  seedPaneStore,
   waitForTopicVisible,
 } from "./helpers/api-fixtures";
 import { hermetic } from "./fixtures/hermetic";
@@ -29,8 +30,9 @@ test.describe("an agent's page under its chat", () => {
   let workingId = "";
 
   test.beforeAll(async ({ request }) => {
-    readingId = (await createTopic(request, `E2E-Reading-${Date.now()}`)).id;
-    workingId = (await createTopic(request, `E2E-Working-${Date.now()}`)).id;
+    const stamp = String(Date.now()).slice(-4);
+    readingId = (await createTopic(request, `Newsletter di gennaio ${stamp}`)).id;
+    workingId = (await createTopic(request, `Preventivo stampa volantini ${stamp}`)).id;
   });
 
   test.afterAll(async ({ request }) => {
@@ -50,7 +52,7 @@ test.describe("an agent's page under its chat", () => {
     await beat(page, 800);
 
     const res = await request.post(`${E2E_BASE}/api/topics/${encodeURIComponent(workingId)}/browser/open-pane`, {
-      data: { url: "data:text/html,<h1>Agent page</h1>" },
+      data: { url: "data:text/html,<title>Listino stampa</title><h1>Listino stampa</h1>" },
       ignoreHTTPSErrors: true,
       timeout: 45_000,
     });
@@ -60,7 +62,7 @@ test.describe("an agent's page under its chat", () => {
     await expect(page.locator('[data-testid="topic-browser-tab"]')).toHaveCount(0);
 
     // Under its own chat in the sidebar, counted and then listed.
-    const chip = page.getByRole("treeitem", { name: /E2E-Working/ }).getByTestId("topic-pages-chip");
+    const chip = page.getByRole("treeitem", { name: /Preventivo stampa volantini/ }).getByTestId("topic-pages-chip");
     await expect(chip).toBeVisible({ timeout: 15_000 });
     await beat(page, 1500);
     await chip.click();
@@ -110,5 +112,54 @@ test.describe("an agent's page under its chat", () => {
     await expect(page.getByText("E2E-Renamed-after").first()).toBeAttached({ timeout: 10_000 });
     await expect(panel).toBeAttached();
     await beat(page, 1500);
+  });
+
+  test("a doubled page on screen without focus stays where it is", async ({ page, request }) => {
+    test.info().annotations.push({ type: "spec", description: "TOPIC-BROWSER-06" });
+    const paneId = `browser:${workingId}`;
+    const url = "data:text/html,<h1>Doubled page</h1>";
+    await resetPaneStore(request, [readingId]);
+    // An earlier scenario left a sheet: the window starts empty.
+    const emptied = await request.put(`${E2E_BASE}/api/ui-state/topic-browser:${workingId}`, {
+      data: { mode: "min", tabs: [], activeContextId: null, promoted: [] },
+      ignoreHTTPSErrors: true,
+    });
+    expect(emptied.ok()).toBe(true);
+    await seedPaneStore(request, () => ({
+      panes: {
+        [readingId]: { id: readingId, type: "chat", topicId: readingId },
+        [paneId]: { id: paneId, type: "browser", url },
+      },
+      groups: { "group:default": { id: "group:default", paneIds: [readingId, paneId], splitRatio: 1, splitAxis: "horizontal" } },
+      projects: {},
+      groupOrder: ["group:default"],
+      closedStack: [],
+    }));
+    await goToApp(page);
+    const shell = page.locator(`[data-find-pane="${paneId}"]`);
+    await page.locator(`[data-pane-id="${paneId}"]`).first().click({ button: "right" });
+    await page.getByRole("menuitem", { name: /^(Disposizione|Layout)$/ }).click();
+    await page.getByRole("menuitem", { name: /^(Dividi a destra|Split right)$/ }).click();
+    await expect(page.locator("[data-split-card]")).toHaveCount(2, { timeout: 10_000 });
+    await page.locator('[data-testid="chat-panel"] textarea').first().click();
+    await expect(shell).toBeVisible();
+
+    // Left before the record is written: what follows is a first read, at load.
+    await page.goto("about:blank");
+    const filed = await request.put(`${E2E_BASE}/api/ui-state/topic-browser:${workingId}`, {
+      data: { mode: "min", tabs: [{ contextId: workingId, url, title: "", openedBy: "agent" }], activeContextId: workingId, promoted: [] },
+      ignoreHTTPSErrors: true,
+    });
+    expect(filed.ok()).toBe(true);
+    await goToApp(page);
+    await expect(shell).toBeVisible({ timeout: 20_000 });
+    // The barrier: a frame sent now is applied after what the load asked for.
+    const renamed = await request.patch(`${E2E_BASE}/api/topics/${encodeURIComponent(readingId)}`, {
+      data: { name: "Newsletter di febbraio" },
+      ignoreHTTPSErrors: true,
+    });
+    expect(renamed.ok()).toBe(true);
+    await expect(page.getByText("Newsletter di febbraio").first()).toBeAttached({ timeout: 10_000 });
+    await expect(shell).toBeVisible();
   });
 });
