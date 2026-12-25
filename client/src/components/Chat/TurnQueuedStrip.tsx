@@ -7,6 +7,7 @@ import BRAKES_EN from '../../lib/i18n-brakes-en';
 import { resumeNow, useMachineHeat } from '../../state/machineHeat';
 import { useTurnQueued } from '../../state/turnQueued';
 import { heatView } from '../Board/heatText';
+import { Button } from '../../ui/primitives/Button';
 
 addCatalogue('it', BRAKES_IT);
 addCatalogue('en', BRAKES_EN);
@@ -28,14 +29,10 @@ export function TurnQueuedStrip({ sessionKey }: { sessionKey: string | null }) {
   return (
     <div data-testid="turn-queued-strip" className={`${CHAT_STRIP_NEUTRAL} flex items-center gap-2 px-3 py-1.5 text-mini flex-shrink-0`} role="status">
       <span className="min-w-0 flex-1">{failed ? tr('heat.resumeFailed') : text}</span>
-      <button
-        type="button"
-        data-testid="turn-queued-resume"
-        onClick={() => { void resumeNow(sessionKey).then((ok) => setFailed(!ok)); }}
-        className="inline-flex h-6 shrink-0 items-center rounded border border-app-border px-2.5 text-mini text-app-text hover:bg-app-hover coarse:h-11"
-      >
+      <Button variant="outline" size="sm" testId="turn-queued-resume" className="coarse:h-11"
+        onClick={() => { void resumeNow(sessionKey).then((ok) => setFailed(!ok)); }}>
         {tr('heat.resume')}
-      </button>
+      </Button>
     </div>
   );
 }

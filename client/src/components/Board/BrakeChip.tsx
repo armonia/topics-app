@@ -20,7 +20,7 @@
  * "In progress" column's own gauge says it is the reason the queue is held
  * (`loadWordKey` in `dispatchLoad.ts`).
  */
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import { ArrowUpRight, Check, ChevronDown, CirclePause, Monitor } from 'lucide-react';
 import { useLocale, useT } from '../../hooks/useT';
 import { addCatalogue } from '../../lib/i18n';
@@ -72,6 +72,28 @@ function Row({ id, held, glyph, name, state, stateTone, detail, pct }: {
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
+/** The amber control of the board's bar, the same for a provider's wall and for the heat. */
+function ChipButton({ band, buttonRef, expanded, testId, title, onClick, trailing, children }: {
+  band: boolean; buttonRef?: Ref<HTMLButtonElement>; expanded?: boolean; testId: string; title: string; onClick: () => void; trailing: ReactNode; children: ReactNode;
+}) {
+  return (
+    <button
+      ref={buttonRef}
+      type="button"
+      data-testid={testId}
+      aria-expanded={expanded}
+      aria-haspopup={expanded === undefined ? undefined : 'dialog'}
+      title={title}
+      onClick={onClick}
+      className={`${band ? 'flex min-h-11 w-full items-start py-2.5 text-left text-compact leading-snug' : `flex ${TOOLBAR_CONTROL_H} items-center text-mini`} min-w-0 gap-1.5 rounded border border-amber-600/35 bg-amber-500/[0.14] px-2.5 dark:border-amber-400/30 dark:bg-amber-400/[0.12] ${WARNING_TEXT}`}
+    >
+      <CirclePause className={`h-3 w-3 shrink-0 ${band ? 'mt-0.5' : ''}`} aria-hidden="true" />
+      <span className={band ? 'min-w-0 flex-1' : 'whitespace-nowrap'}>{children}</span>
+      {trailing}
+    </button>
+  );
+}
+
 /**
  * `band`: the phone's form, a full-width row under the bar, where the bar is a
  * strip that scrolls sideways and a chip at its end would be out of sight.
@@ -98,20 +120,11 @@ export function BrakeChip({ band = false }: { band?: boolean } = {}) {
   if (!view) {
     if (!hot) return null;
     return (
-      <button
-        type="button"
-        data-testid={band ? 'board-heat-band' : 'board-heat-chip'}
-        title={tr('heat.open')}
-        onClick={openConsumption}
-        className={`${band ? 'flex min-h-11 w-full items-start py-2.5 text-left text-compact leading-snug' : `flex ${TOOLBAR_CONTROL_H} items-center text-mini`} min-w-0 gap-1.5 rounded border border-amber-600/35 bg-amber-500/[0.14] px-2.5 dark:border-amber-400/30 dark:bg-amber-400/[0.12] ${WARNING_TEXT}`}
-      >
-        <CirclePause className={`h-3 w-3 shrink-0 ${band ? 'mt-0.5' : ''}`} aria-hidden="true" />
-        <span className={band ? 'min-w-0 flex-1' : 'whitespace-nowrap'}>
-          <b className="font-semibold">{tr('heat.chip')}</b>
-          <span className="text-app-text opacity-85"> · {hot.why} · {hot.when}</span>
-        </span>
-        <ArrowUpRight className={`h-3 w-3 shrink-0 ${band ? 'mt-0.5' : ''}`} aria-hidden="true" />
-      </button>
+      <ChipButton band={band} testId={band ? 'board-heat-band' : 'board-heat-chip'} title={tr('heat.open')} onClick={openConsumption}
+        trailing={<ArrowUpRight className={`h-3 w-3 shrink-0 ${band ? 'mt-0.5' : ''}`} aria-hidden="true" />}>
+        <b className="font-semibold">{tr('heat.chip')}</b>
+        <span className="text-app-text opacity-85"> · {hot.why} · {hot.when}</span>
+      </ChipButton>
     );
   }
   const metered = meteredProviders(live.pace?.data, live.gates?.data, now);
@@ -134,24 +147,13 @@ export function BrakeChip({ band = false }: { band?: boolean } = {}) {
   const pause = <CirclePause className={`h-3 w-3 ${WARNING_TEXT}`} aria-hidden="true" />;
   return (
     <>
-      <button
-        ref={btnRef}
-        type="button"
-        data-testid={band ? 'board-brake-band' : 'board-brake-chip'}
-        aria-expanded={open}
-        aria-haspopup="dialog"
-        title={spend ? tr('brake.spend.title') : tr('brake.title', { who: view.who })}
-        onClick={() => setOpen((o) => !o)}
-        className={`${band ? 'flex min-h-11 w-full items-start py-2.5 text-left text-compact leading-snug' : `flex ${TOOLBAR_CONTROL_H} items-center text-mini`} min-w-0 gap-1.5 rounded border border-amber-600/35 bg-amber-500/[0.14] px-2.5 dark:border-amber-400/30 dark:bg-amber-400/[0.12] ${WARNING_TEXT}`}
-      >
-        <CirclePause className={`h-3 w-3 shrink-0 ${band ? 'mt-0.5' : ''}`} aria-hidden="true" />
-        <span className={band ? 'min-w-0 flex-1' : 'whitespace-nowrap'}>
-          <b className="font-semibold">{tr('brake.chip')}</b>
-          <span data-testid="board-brake-who"> · {view.who}</span>
-          <span data-testid="board-brake-why" className="text-app-text opacity-85"> · {view.why}</span>
-        </span>
-        <ChevronDown className={`h-3 w-3 shrink-0 ${band ? 'mt-0.5' : ''}`} aria-hidden="true" />
-      </button>
+      <ChipButton band={band} buttonRef={btnRef} expanded={open} testId={band ? 'board-brake-band' : 'board-brake-chip'}
+        title={spend ? tr('brake.spend.title') : tr('brake.title', { who: view.who })} onClick={() => setOpen((o) => !o)}
+        trailing={<ChevronDown className={`h-3 w-3 shrink-0 ${band ? 'mt-0.5' : ''}`} aria-hidden="true" />}>
+        <b className="font-semibold">{tr('brake.chip')}</b>
+        <span data-testid="board-brake-who"> · {view.who}</span>
+        <span data-testid="board-brake-why" className="text-app-text opacity-85"> · {view.why}</span>
+      </ChipButton>
       <Menu open={open} anchorRef={btnRef} onClose={() => setOpen(false)} align="right" role="dialog" width="panel" testId="board-brake-pop" ariaLabel={tr('brake.pop.title')}>
         <div className="px-3 pb-2 pt-2.5">
           <p className="text-compact font-semibold text-app-text-heading">{tr('brake.pop.title')}</p>
