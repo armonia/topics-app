@@ -3,13 +3,17 @@
  * the turn is whole afterwards. Both arrangements: the front started on its own
  * (it starts Bun) and Bun starting the front because the setting says so.
  *
- * Runs only with `TOPICS_RUST_FRONT_BIN` pointing at a built `server-rs`.
+ * Those two run only with `TOPICS_RUST_FRONT_BIN` pointing at a built `server-rs`
+ * and pgrep. The front that does not stay up is a stand-in compiled here.
  *
  * @covers RUSTSRV-03
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { startTarget, type Target } from "../contract/target";
+import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { freeTcpPort, REPO, startTarget, type Target } from "../contract/target";
 
 const BIN = process.env.TOPICS_RUST_FRONT_BIN;
 const chunk = (delta: object, finish: string | null = null) => `data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
@@ -139,4 +143,30 @@ describe.skipIf(!BIN || process.platform === "win32")("the Rust front, killed in
     console.log(`[front] started by Bun: back in ${Math.round(outage)} ms`);
     expect(childrenOf(target.pid, "topics-server-rs")).not.toEqual([front]);
   }, 90_000);
+});
+
+describe("the setting is on and the front does not stay up", () => {
+  const dir = mkdtempSync(join(tmpdir(), "fake-front-"));
+  const fake = join(dir, process.platform === "win32" ? "fake-front.exe" : "fake-front");
+  execFileSync(process.execPath, ["build", "--compile", "--outfile", fake, join(REPO, "tests/fixtures/fake-rust-front.ts")], { stdio: "ignore" });
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  test.each(["silent", "dying"])("%s front: Bun serves the public port and the tunnel doors", async (mode) => {
+    const tunnel = await freeTcpPort();
+    const tunnelHttp = await freeTcpPort();
+    // Ready means the public port answers, which only Bun can do here.
+    const target = await startTarget({
+      env: { TOPICS_RUST_FRONT: "1", TOPICS_RUST_FRONT_BIN: fake, FAKE_FRONT_MODE: mode, TOPICS_TUNNEL_PORT: String(tunnel), TOPICS_TUNNEL_HTTP_PORT: String(tunnelHttp) },
+    });
+    try {
+      // A server started from a linked worktree leaves the TLS tunnel door shut, to keep off production.
+      for (const port of statSync(join(REPO, ".git")).isDirectory() ? [tunnel, tunnelHttp] : [tunnelHttp]) {
+        const status = await until(`the tunnel door ${port} answers`, async () => (await fetch(`http://127.0.0.1:${port}/api/topics`)).status);
+        // Whoever comes through a tunnel is not the owner.
+        expect(status).toBe(401);
+      }
+    } finally {
+      await target.stop();
+    }
+  }, 120_000);
 });
