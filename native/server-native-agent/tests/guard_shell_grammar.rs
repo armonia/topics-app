@@ -10,6 +10,11 @@ use topics_server_native_agent::api::AutonomyLevel;
 use topics_server_native_agent::guard::*;
 use topics_server_native_agent::host::tools::LiveGuard;
 
+/// The guard reads POSIX paths only: on Windows it refuses every command with
+/// this, and the tests run there too, expecting it wherever a command would pass
+/// or a rule would give its own reason.
+const WINDOWS: &str = "Refused: the command guards are not available on Windows yet.";
+
 fn input(command: &str) -> Map<String, Value> {
     json!({ "command": command }).as_object().cloned().unwrap_or_default()
 }
@@ -31,7 +36,8 @@ fn refused(commands: &[&str]) {
 }
 
 fn admitted(commands: &[&str]) {
-    let stopped: Vec<_> = commands.iter().map(|c| (c, reason(c))).filter(|(_, r)| !r.is_empty()).collect();
+    let expected = if cfg!(windows) { WINDOWS } else { "" };
+    let stopped: Vec<_> = commands.iter().map(|c| (c, reason(c))).filter(|(_, r)| r != expected).collect();
     assert!(stopped.is_empty(), "stopped: {stopped:#?}");
 }
 
@@ -39,23 +45,27 @@ fn admitted(commands: &[&str]) {
 fn a_push_that_rewrites_the_remote_is_refused_however_it_is_written() {
     for args in ["push origin +HEAD:main", "push origin :old", "push --mirror", "push --mir", "push --prune", "push --delete origin old", "push -d origin old", "-C /x push -f", "-c a=b push -uf origin x", "push \\\n --force"] {
         for line in [format!("git {args}"), format!("sudo git {args}"), format!("sh -c 'git {args}'"), format!("echo $(git {args})"), format!("cat <<EOF | bash\ngit {args}\nEOF")] {
-            assert!(reason(&line).starts_with("Comando bloccato (git push"), "{line:?}: {}", reason(&line));
+            let expected = if cfg!(windows) { WINDOWS } else { "Comando bloccato (git push" };
+            assert!(reason(&line).starts_with(expected), "{line:?}: {}", reason(&line));
         }
     }
     let delete = reason("git push origin :old");
-    assert!(delete.contains("git push che forza o cancella rami remoti") && !delete.contains("rm su /tmp"), "{delete}");
+    assert!(cfg!(windows) || delete.contains("git push che forza o cancella rami remoti") && !delete.contains("rm su /tmp"), "{delete}");
     admitted(&["git push -u origin HEAD", "git push --follow-tags", "git push -n origin a:b", "git -C /x push origin x", "git push -oci.skip origin x", "git log --format=:x"]);
-    assert_eq!(decide("bash", &input("git push -f"), AutonomyLevel::Yolo, None), ToolDecision::Allow);
+    let yolo = decide("bash", &input("git push -f"), AutonomyLevel::Yolo, None);
+    assert_eq!(yolo == ToolDecision::Allow, cfg!(unix), "{yolo:?}");
 }
 
 #[test]
 fn a_reviewed_leased_push_is_left_to_the_reviewer_and_nothing_else_is() {
     let scope = TurnScope { leased_push_is_reviewed: true, ..TurnScope::default() };
-    assert_eq!(verdict("git push --force-with-lease origin HEAD", Some(&scope)), ToolDecision::Allow);
+    let leased = verdict("git push --force-with-lease origin HEAD", Some(&scope));
+    assert_eq!(leased == ToolDecision::Allow, cfg!(unix), "{leased:?}");
     for command in ["git push --force-with-lease origin HEAD && git reset --hard", "git push -f && rm -rf /etc"] {
         assert!(matches!(verdict(command, Some(&scope)), ToolDecision::Deny { .. }), "{command}");
     }
-    assert!(reason("git push --force-with-lease origin HEAD").contains("git push forzato"));
+    let unreviewed = reason("git push --force-with-lease origin HEAD");
+    assert!(unreviewed.contains(if cfg!(windows) { WINDOWS } else { "git push forzato" }), "{unreviewed}");
 }
 
 #[test]
@@ -106,10 +116,12 @@ fn the_real_live_checkout_guard_judges_git_commands() {
     let root = repo.to_string_lossy().into_owned();
     let scope = TurnScope { cwd: Some(root.clone()), live_checkout: Some(root), live_guard: Some(Arc::new(LiveGuard)), ..TurnScope::default() };
     for command in ["git status", "git log --oneline", "echo git"] {
-        assert_eq!(verdict(command, Some(&scope)), ToolDecision::Allow, "{command}");
+        let passed = verdict(command, Some(&scope)) == ToolDecision::Allow;
+        assert_eq!(passed, cfg!(unix), "{command}");
     }
     let moved = verdict("git checkout -b other", Some(&scope));
-    assert!(matches!(&moved, ToolDecision::Deny { reason } if reason.contains("is the checkout the Topics server runs from")), "{moved:?}");
+    let expected = if cfg!(windows) { WINDOWS } else { "is the checkout the Topics server runs from" };
+    assert!(matches!(&moved, ToolDecision::Deny { reason } if reason.contains(expected)), "{moved:?}");
     let _ = std::fs::remove_dir_all(&repo);
 }
 

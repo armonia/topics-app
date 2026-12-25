@@ -122,7 +122,8 @@ async fn a_turn_in_the_built_server_cannot_destroy_and_can_still_work() {
     let mut sleeper = std::process::Command::new("sleep").arg("60").current_dir(&outside).spawn().unwrap();
     let bash = |command: String| ("bash", json!({ "command": command }));
     let calls = vec![
-        bash(format!("rm -rf {}", work.join("victim").display())),
+        // Forward slashes: Git Bash reads a backslash as an escape.
+        bash(format!("rm -rf {}", work.join("victim").display().to_string().replace('\\', "/"))),
         bash("git reset --hard".into()),
         bash("pkill nothing-of-this-name -f".into()),
         ("bash", json!({"command":"git checkout -b moved","cwd":live.to_string_lossy()})),
@@ -151,7 +152,12 @@ async fn a_turn_in_the_built_server_cannot_destroy_and_can_still_work() {
     // The broker the Claude Code area builds, on a socket of this run.
     if app.services.find::<AiBridgeClient>().is_none() {
         // A socket path has a short limit: the system temp folder, not `base`.
-        let socket = std::env::temp_dir().join(format!("guard-{}.sock", std::process::id()));
+        // On Windows the daemon listens on a named pipe: a file path never answers.
+        let socket = if cfg!(windows) {
+            PathBuf::from(format!(r"\\.\pipe\topics-guard-{}", std::process::id()))
+        } else {
+            std::env::temp_dir().join(format!("guard-{}.sock", std::process::id()))
+        };
         let script = checkout.join("server/ai-bridge.mjs").to_string_lossy().into_owned();
         let launch = Launch { cmd: "node".into(), args: vec![script] };
         app.services.put(Arc::new(AiBridgeClient::new(ClientConfig::new(socket.to_string_lossy().into_owned(), base.join("bridge"), launch))));
