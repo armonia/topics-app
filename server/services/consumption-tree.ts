@@ -73,16 +73,33 @@ export function createConsumptionTree(deps: ConsumptionTreeDeps) {
 
     // A command that ended inside the window is billed to who ran it, and taken off whoever reaped it.
     const finished = new Map<string, number>();
-    for (const job of base ? deps.endedJobs?.() ?? [] : []) {
-      if (job.at <= base!.at || job.at > t.at) continue;
+    const bill = (job: EndedJob, cpu: number) => {
+      const key = unitKeyOf(job.owner);
+      if (cpu > 0) finished.set(key, (finished.get(key) ?? 0) + cpu);
+    };
+    const inWindow = base ? (deps.endedJobs?.() ?? []).filter((e) => e.at > base!.at && e.at <= t.at) : [];
+    const unmeasured = new Map<number, EndedJob[]>();
+    for (const job of inWindow) {
+      if (job.cpuSeconds === null) {
+        unmeasured.set(job.reaper, [...(unmeasured.get(job.reaper) ?? []), job]);
+        continue;
+      }
       let cpu = (Math.max(0, job.cpuSeconds - secondsOfTree(base!, job.pid)) / dt!) * 100;
       if (t.childSeconds && base!.childSeconds) {
         const reapedByIt = reaped.get(job.reaper) ?? 0;
         cpu = Math.min(cpu, reapedByIt);
         reaped.set(job.reaper, reapedByIt - cpu);
       }
-      const key = unitKeyOf(job.owner);
-      if (cpu > 0) finished.set(key, (finished.get(key) ?? 0) + cpu);
+      bill(job, cpu);
+    }
+    // Commands with no figure of their own share what their parent reaped, by how long each ran in the window.
+    for (const [reaper, jobs] of unmeasured) {
+      const reapedByIt = reaped.get(reaper);
+      if (!reapedByIt) continue;
+      const ran = jobs.map((e) => Math.max(1, e.at - Math.max(e.startedAt, base!.at)));
+      const whole = ran.reduce((sum, ms) => sum + ms, 0);
+      jobs.forEach((job, n) => bill(job, (reapedByIt * ran[n]!) / whole));
+      reaped.delete(reaper);
     }
 
     const [reading, memMB] = await Promise.all([

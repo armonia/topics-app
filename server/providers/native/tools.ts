@@ -23,9 +23,9 @@
 import { BASH_DESCRIPTION, BASH_TIMEOUT_HINT, BASH_TIMEOUT_PROPERTY, DEFAULT_BASH_TIMEOUT_MS, resolveBashTimeoutMs } from "./bash-timeout";
 import { readFileSync, writeFileSync, existsSync, statSync, mkdirSync } from "fs";
 import { resolve, relative, isAbsolute, dirname } from "path";
+import { spawn } from "child_process";
 import { killProcessTree } from "../../lib/process-tree";
 import { registerNativeCommand } from "../../lib/native-command-registry";
-import { cpuSecondsOf, recordEndedJob } from "../../lib/server-jobs";
 import { lowPriorityArgv } from "../../lib/low-priority";
 import { agentBaseEnv } from "../../lib/agent-env";
 import { guardedCommand } from "./signal-guard";
@@ -454,15 +454,10 @@ async function runCommand(
     // (`delegate`, a script) can hand work back to THIS chat on the engine
     // (`/api/sessions/:key/agents/spawn`) instead of reaching for a CLI.
     const env = owner?.sessionKey ? { ...agentBaseEnv(), TOPICS_SESSION_KEY: owner.sessionKey } : agentBaseEnv();
-    // `Bun.spawn` and not `child_process`: only its handle says, once the command has ended, how
-    // much CPU the whole tree used (`resourceUsage`), which is what bills it to this chat.
-    let child: Bun.Subprocess<"ignore", "pipe", "pipe">;
-    try {
-      child = Bun.spawn(argv, { cwd, stdin: "ignore", stdout: "pipe", stderr: "pipe", env });
-    } catch (err) {
-      heavyLease?.release();
-      res({ out: String(err), code: null });
-      return;
+    const child = spawn(argv[0]!, argv.slice(1), { cwd, stdio: ["ignore", "pipe", "pipe"], env });
+    if (heavyLease) {
+      child.once("exit", () => heavyLease.release());
+      child.once("error", () => heavyLease.release());
     }
     const collected = createHeadTail();
     let annullato = false;
@@ -508,10 +503,8 @@ async function runCommand(
         tailTimer.unref?.();
       }
     };
-    const pump = async (stream: ReadableStream<Uint8Array>) => {
-      for await (const d of stream) cap(Buffer.from(d));
-    };
-    const drained = Promise.all([pump(child.stdout), pump(child.stderr)]).catch(() => { /* a broken pipe ends the output */ });
+    child.stdout.on("data", cap);
+    child.stderr.on("data", cap);
     const abbatti = () => {
       // TUTTO L'ALBERO, non il solo figlio. Il comando gira in una shell, e chi
       // lavora davvero (il compilatore, il server, il test runner) e' un suo
@@ -600,20 +593,13 @@ async function runCommand(
     // it was working.
     // `exit` looks at the leader alone. What is still in the pipe is collected in
     // a short drain window, then the answer goes out.
-    void child.exited.then(() => {
-      heavyLease?.release();
-      const cpuSeconds = cpuSecondsOf(child);
-      if (owner?.sessionKey && cpuSeconds) {
-        recordEndedJob({ pid: child.pid, owner: { kind: "chat", sessionKey: owner.sessionKey }, reaper: process.pid, cpuSeconds, at: Date.now() });
-      }
-      // `exitCode` is null for a command ended by a signal.
-      const code = child.exitCode;
+    child.on("exit", (code) => {
       if (drainTimer) clearTimeout(drainTimer);
       drainTimer = setTimeout(() => chiudi({ out: collected.text(), code }), DRAIN_AFTER_EXIT_MS);
       drainTimer.unref?.();
-      // Both pipes at their end: nothing left to wait for.
-      void drained.then(() => chiudi({ out: collected.text(), code }));
     });
+    child.on("close", (code) => chiudi({ out: collected.text(), code }));
+    child.on("error", (err) => chiudi({ out: String(err), code: null }));
   });
 }
 
