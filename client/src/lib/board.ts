@@ -826,6 +826,8 @@ export interface BoardTask extends CardWorkFields {
   /** Chi l'ha portato in review. 'system' = non è una consegna: è un turno finito
    *  male che qualcuno deve guardare, e sotto può non esserci un deliverable. */
   deliveredBy: 'agent' | 'human' | 'system' | null;
+  /** The class `humanAsk` was asked under (`shared/ask-class.ts`); `system` is the board's own. */
+  humanAskClass?: string | null;
   /** Perché, quando `deliveredBy === 'system'`. La prosa sta nel thread. */
   deliveredReason: 'retries_exhausted' | 'model_refused' | 'fanout' | 'parked_children' | null;
   /** Chi ha chiuso la card l'ultima volta: 'human' = una decisione di Attilio
