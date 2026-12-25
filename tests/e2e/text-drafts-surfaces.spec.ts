@@ -30,6 +30,7 @@ import {
   seedProjectInnerPanes,
   seedProjectPane,
 } from "./helpers/api-fixtures";
+import { openAgentPage } from "./helpers/agents-door";
 import { startFakeHub } from "./helpers/fake-hub";
 import { canonicalTmpDir, cleanupFileProject, removeTmpDir, seedFileProject } from "./helpers/file-project";
 import { ospite } from "./helpers/ospite";
@@ -191,7 +192,7 @@ test.describe("Drafts of a card and of a worktree", () => {
   test("the first message of a new topic in a worktree", async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "TDRAFT-01" });
     await seedProjectInnerChats(request, repo, topics);
-    const field = page.getByRole("dialog").getByPlaceholder("What do you want the agent to do first?");
+    const field = page.getByRole("dialog").getByPlaceholder(/What do you want the agent to do first|Cosa deve fare per prima cosa/);
     const openDialog = async () => {
       const add = page.getByTestId(`worktree-new-topic-${worktrees[0]}`);
       // The project may still be loading: a single click on its toggle can fold it shut.
@@ -220,7 +221,7 @@ test("the system prompt in the chat settings", async ({ page, request }) => {
   const { id } = await createTopic(request, name);
   try {
     await resetPaneStore(request, [id]);
-    const field = page.getByRole("textbox", { name: "System prompt" });
+    const field = page.getByRole("textbox", { name: /^(System prompt|Istruzioni di sistema)$/ });
     const openSettings = async () => {
       if ((page.viewportSize()?.width ?? 0) < 768) {
         await page.goto(`/topic/${id}`);
@@ -370,15 +371,12 @@ test("the instructions of an agent's chat", async ({ page, request }) => {
       await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "agents" } })));
     }
     await expect(page.getByTestId("agents-pane")).toBeVisible({ timeout: 15_000 });
-    const card = page.getByTestId("agent-overview-card").filter({ hasText: "Alpha" });
-    const configure = page.getByTestId("agent-detail-tab-configure");
-    await expect(card.or(configure).first()).toBeVisible();
-    if (!(await configure.isVisible())) await card.click();
-    await configure.click();
+    await openAgentPage(page, "Alpha");
+    await page.getByTestId("agent-detail-tab").getByRole("radio", { name: "Configura" }).click();
     // On a phone the sections and their content take turns.
     const back = page.getByTestId("agent-configure-back");
     if (await back.isVisible()) await back.click();
-    await page.getByTestId("agent-configure-section").filter({ hasText: "Canali e chat" }).click();
+    await page.getByTestId("agent-configure-section").filter({ hasText: "Canali e persone" }).click();
     await page.getByTestId("channel-tree-chat").first().getByTestId("agent-chat-edit").click();
     await expect(field).toBeVisible();
   };
