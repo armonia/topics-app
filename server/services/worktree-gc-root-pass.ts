@@ -16,7 +16,7 @@
  * A row without a folder is not closed here: the sweep owns that, because
  * closing it also has to look at the task bound to it. This pass only counts it.
  */
-import type { TrashResult } from "../lib/trash";
+import type { MoveToTrash } from "../lib/trash";
 import { existsSync } from "node:fs";
 import type { GitRunner } from "./own-commits";
 import {
@@ -61,7 +61,7 @@ export interface RootPassDeps {
   /** `worktree_gc_mode = saved`: a folder without `.git` cannot prove it is saved, so nothing is quarantined, purged or pruned. */
   savedOnly?: () => boolean;
   /** The system's Trash: an expired quarantine goes there, and stays where there is none. */
-  trash?: (path: string) => Promise<TrashResult>;
+  trash?: MoveToTrash;
   /** Told, on every read of git's lists, which worktrees carry a lock no rule lets Topics lift. */
   onLocks?: (lockedByOthers: Set<string>) => void;
   /** Days of silence after which a `claude-code:` session counts as over (the `worktree_abandon_days` setting). */
