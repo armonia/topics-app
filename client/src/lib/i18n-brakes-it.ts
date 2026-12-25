@@ -7,6 +7,8 @@
  */
 import type { Dict } from './i18n-types';
 
+import { HEAT_WORDS_IT } from '../../../shared/machine-heat-words';
+
 const BRAKES_IT: Dict = {
   'brake.chip': 'Frenato',
   'brake.both': '{a} e {b}',
@@ -61,6 +63,7 @@ const BRAKES_IT: Dict = {
   'brake.column.spendOpen': 'Partono quando il consumo delle 24 ore rientra sotto il tetto.',
   'brake.column.spendOpenOne': 'Parte quando il consumo delle 24 ore rientra sotto il tetto.',
   'brake.card.spend': 'Aspetta il tetto di consumo',
+  ...HEAT_WORDS_IT,
 };
 
 export default BRAKES_IT;

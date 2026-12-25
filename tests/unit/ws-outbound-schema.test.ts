@@ -231,6 +231,7 @@ describe('outbound registry contract', () => {
       'gateway:status',
       'git:status',
       'goal:updated',
+      'heat:state',
       'hub:live',
       'machine:deleted',
       'machine:updated',
@@ -489,8 +490,9 @@ describe('outbound registry contract', () => {
   // Sender `server/boot/plan-forecast.ts`; the listener arrives with the screen (card 913d0259).
   // 122 -> 123: `browser:file-sheet`, an agent-owned chat's page filed in a
   // chat window (TOPIC-BROWSER-06).
-  test('all 123 v3 outbound types are present', () => {
-    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(123);
+  // 123 -> 124: `heat:state`, the computer's heat reading and what Topics slows for it (`server/services/machine-heat.ts`).
+  test('all 124 v3 outbound types are present', () => {
+    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(124);
   });
 });
 
