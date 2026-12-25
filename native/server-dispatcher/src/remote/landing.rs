@@ -70,11 +70,10 @@ impl RemoteNodeLane {
             return;
         }
         let name = self.node_name(&node.machine_id);
-        // The slot goes first: the run is over on the node.
+        // The slot goes first: the run is over on the node. The run itself stays OPEN until this
+        // round's delivery is on the card: a restart in the download or in the plant then
+        // reattaches and lands it again, instead of concluding the round before, or nothing.
         self.host.delete_slot(task_id);
-        if let Err(err) = self.host.close_node_run(task_id) {
-            self.log_error(&format!("nodo: corsa di {task_id} non chiusa"), &err); // allow-italian: dispatcher log
-        }
         let Some(task) = self.card(task_id) else { return };
         let branch = text(report, "deliveryBranch").map(str::to_owned);
         // The round's branch is the card's own as soon as its name is known.
@@ -108,21 +107,32 @@ impl RemoteNodeLane {
             };
             // A card closed meanwhile keeps the delivery it was closed with.
             if self.status_of(task_id) == "done" {
+                self.close_run(task_id);
                 return self.retire_done_run(task_id, node).await;
             }
             if planted.planted {
-                // The visual proof goes on the branch before the delivery is recorded.
+                let record = |planted: &Planted| {
+                    let commit = planted.commit.clone().map(Value::from).unwrap_or_else(|| report.get("deliveryCommit").cloned().unwrap_or(Value::Null));
+                    let delivery = json!({ "taskId": task_id, "branch": branch, "commit": commit, "stat": node_stat(report.get("stat")) });
+                    if let Err(err) = self.host.record_delivery(&delivery) {
+                        self.log_error(&format!("nodo: consegna non registrata su {task_id}"), &err); // allow-italian: dispatcher log
+                    }
+                };
+                // Recorded as soon as it is planted, and only then is the run closed. The proof
+                // commits on top of the branch: with the run still open, a restart in it would
+                // plant the node's bundle over that commit and git would refuse it.
+                record(&planted);
+                self.close_run(task_id);
+                // The visual proof goes on the branch before review, so the card's tip carries it.
                 if let Some(proof) = self.host.prove_delivery(task_id, branch) {
                     match proof.await {
-                        Ok(Some(tip)) if !tip.is_empty() => planted.commit = Some(tip),
+                        Ok(Some(tip)) if !tip.is_empty() => {
+                            planted.commit = Some(tip);
+                            record(&planted);
+                        }
                         Ok(_) => {}
                         Err(err) => self.log_error(&format!("nodo: prova visiva di {task_id} non scritta"), &err), // allow-italian: dispatcher log
                     }
-                }
-                let commit = planted.commit.clone().map(Value::from).unwrap_or_else(|| report.get("deliveryCommit").cloned().unwrap_or(Value::Null));
-                let delivery = json!({ "taskId": task_id, "branch": branch, "commit": commit, "stat": node_stat(report.get("stat")) });
-                if let Err(err) = self.host.record_delivery(&delivery) {
-                    self.log_error(&format!("nodo: consegna non registrata su {task_id}"), &err); // allow-italian: dispatcher log
                 }
                 // Never block the delivery on git.
                 if let Some(capture) = self.host.capture_delivery(task_id) {
@@ -147,14 +157,20 @@ impl RemoteNodeLane {
         if !produced_nothing {
             self.empty_run_blocks.borrow_mut().delete(task_id);
         }
-        if let (Some(card), true) = (&fresh, produced_nothing) {
-            let needs = self.node_needs(node, report);
-            let host = self.host.empty_run_host();
-            match return_empty_node_run_to_todo(host.as_ref(), Some(&self.empty_run_blocks), card, &name, needs.as_ref()).await {
-                Ok(true) => return,
-                Ok(false) => {}
-                Err(err) => return self.log_error(&format!("nodo: la card {task_id} vuota non è tornata in coda"), &err), // allow-italian: dispatcher log
+        let returned = match (&fresh, produced_nothing) {
+            (Some(card), true) => {
+                let needs = self.node_needs(node, report);
+                let host = self.host.empty_run_host();
+                return_empty_node_run_to_todo(host.as_ref(), Some(&self.empty_run_blocks), card, &name, needs.as_ref()).await
             }
+            _ => Ok(false),
+        };
+        // The paths that recorded nothing above (no branch, plant failed) close the run here.
+        self.close_run(task_id);
+        match returned {
+            Ok(true) => return,
+            Ok(false) => {}
+            Err(err) => return self.log_error(&format!("nodo: la card {task_id} vuota non è tornata in coda"), &err), // allow-italian: dispatcher log
         }
         self.finish_landing(Landing {
             task_id: task_id.to_owned(),
@@ -169,6 +185,12 @@ impl RemoteNodeLane {
             node_comments: array(report, "comments").to_vec(),
         })
         .await;
+    }
+
+    fn close_run(&self, task_id: &str) {
+        if let Err(err) = self.host.close_node_run(task_id) {
+            self.log_error(&format!("nodo: corsa di {task_id} non chiusa"), &err); // allow-italian: dispatcher log
+        }
     }
 
     /// A node delivery never passes through the route that fires the user's hook.

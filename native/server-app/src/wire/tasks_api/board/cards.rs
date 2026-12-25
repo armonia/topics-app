@@ -12,6 +12,7 @@ use topics_server_metering::schedule::cards::CardsService;
 use topics_server_metering::schedule::jobs::JobsError;
 use topics_server_metering::schedule::ports::ScheduleHost;
 use topics_server_providers::registry::Registry;
+use topics_server_tasks::pure::board_base::project_id_for_path;
 use topics_server_tasks::pure::{board_parking, js_text};
 use topics_server_tasks::side::cards::{origin_notice, task_id_prefix};
 use topics_server_tasks::side::misc::{board_actions, dedupe};
@@ -45,6 +46,7 @@ pub(super) fn call(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {
         "parked_edge_event" => Ok(parked_edge_event(arg(args, 0))),
         "record_path_event" => record_path_event(env, first(args), text(arg(args, 1))),
         "resolve_task_id_ref" => resolve_task_id(env, first(args), filled(arg(args, 1))),
+        "project_name_of_board" => project_name_of_board(env, first(args)),
         "is_merge_wait_after_failed_land" => Ok(json!(is_merge_wait(arg(args, 0), text(arg(args, 1))))),
         "delegated_sight_approvals" => delegated_approvals(env, first(args)),
         "scheduled_cards_list" => {
@@ -229,6 +231,23 @@ fn resolve_task_id(env: &Env, reference: &str, scope: Option<&str>) -> Answer {
     let (reference, scope) = (reference.to_string(), scope.map(String::from));
     let found = read(env, move |c| Ok(task_id_prefix::resolve_task_id_ref(c, &reference, scope.as_deref())))?.map_err(task_error)?;
     value!(found)
+}
+
+/// A board id is not `projects.id`: it is derived from the folder.
+fn project_name_of_board(env: &Env, board_id: &str) -> Answer {
+    let board = board_id.to_string();
+    let name = read(env, move |c| {
+        let mut rows = c.prepare("SELECT name, path FROM projects")?;
+        let rows = rows.query_map([], |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<String>>(1)?)))?;
+        for row in rows {
+            let (name, path) = row?;
+            if path.is_some_and(|p| !p.is_empty() && project_id_for_path(&p) == board) {
+                return Ok(name);
+            }
+        }
+        Ok(None)
+    })?;
+    Ok(json!(name))
 }
 
 /// `isMergeWaitAfterFailedLand` of `lib/wait-after-failed-land.ts`.
