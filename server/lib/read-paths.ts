@@ -8,22 +8,11 @@
 import { realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve, sep } from "node:path";
+import { namesSecret } from "../../shared/secret-names";
 import { isTopicsSecretPath } from "./topics-secret-path";
 
-/** One component of a path that says it holds a secret. A false match costs a model call, nothing else. */
-const SECRET_NAME = new RegExp(
-  [
-    String.raw`\.env|\.key|key.*\.json$|token|secret|credential|passw|keychain`,
-    String.raw`^\.(ssh|aws|gnupg|netrc|npmrc|pypirc|pgpass|docker|kube|dev\.vars|git|claude\.json)$`,
-    String.raw`^id_(rsa|dsa|ecdsa|ed25519)|\.(pem|p8|p12|pfx|jks|asc|keystore|ovpn)`,
-    String.raw`^auth\.json|^hosts\.yml$|^rclone\.conf$|_history$`,
-  ].join("|"),
-  "i",
-);
 /** Files of the home that hold the server's or the shell's state, relative to it. */
 export const HOME_STATE = /^\/(\.topics-server-env|\.topics\/[^/]*\.json|\.(zshenv|zshrc|zprofile|zlogin|profile|bashrc|bash_profile)$|\.ssh|\.config\/stripe\/|\.claude\/\.credentials)/;
-
-export const namesSecret = (path: string): boolean => path.split(/[\\/]/).some((name) => SECRET_NAME.test(name));
 
 export function realPath(path: string): string | null {
   try { return realpathSync(path); } catch { return null; }

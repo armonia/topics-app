@@ -16,7 +16,8 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import { makeCopyFolder } from "./home-files-copies";
 import { isInsideDir } from "./path-containment";
 import { resolveSecretsDir, stateDirTarget } from "./data-dir";
-import { HOME_STATE, namesSecret } from "./read-paths";
+import { inSecretFolder, isSecretName } from "../../shared/secret-names";
+import { HOME_STATE } from "./read-paths";
 import { realPathForNewEntry } from "./real-path";
 import { renameExclusive } from "./rename-exclusive";
 import { bytesHoldSecret } from "./secret-content";
@@ -87,20 +88,6 @@ export function entryInHome(home: string, input: unknown): string {
   return entry;
 }
 
-/** Folders whose every file is a key or a session. */
-const SECRET_FOLDERS = new Set([
-  ".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker", ".password-store", ".topics-secrets", ".1password", "keychains", "keyrings",
-]);
-/** Names of this page's own list; the shapes shared with the reviewer of the agents are in `read-paths.ts`. */
-const SECRET_NAMES = new Set([
-  ".git-credentials", ".credentials.json", "_netrc", "daemon-state.json", "logins.json", "key4.db", "cookies", "login data",
-]);
-const SECRET_SHAPE = /\.(kdbx|mobileconfig|gpg)$/i;
-const PUBLIC_SHAPE = /^\.env\.(example|sample|template)$|\.pub$/i;
-/** Names that only describe a secret: source files and notes about tokens are read all day. What they say is judged when they open. */
-const SOURCE_SHAPE = /\.(ts|tsx|js|jsx|mjs|cjs|py|rb|go|rs|swift|java|kt|c|h|cpp|css|scss|html|md|mdx|vue|svelte|sql|png|jpe?g|svg)$/i;
-/** Words that hold «key» or «token» and are about something else. */
-const HARMLESS_WORD = /key(?:board|bind|map|note|word|frame|stroke)|(?:mon|tur|hoc|don|whis)key|tokeni[sz]|secretar/gi;
 /** Programs, for the reading of what a file says. */
 const CODE_SHAPE = /\.(ts|tsx|js|jsx|mjs|cjs|py|rb|go|rs|swift|java|kt|c|h|cpp|css|scss|html|vue|svelte|sql)$/i;
 
@@ -116,13 +103,7 @@ export function isSecretFile(home: string, path: string): boolean {
 
 /** `path` is one of the folders of keys, or is inside one. */
 export function isInSecretFolder(home: string, path: string): boolean {
-  return relative(home, path).split(sep).some((part) => SECRET_FOLDERS.has(part.toLowerCase()));
-}
-
-function isSecretName(name: string): boolean {
-  if (PUBLIC_SHAPE.test(name)) return false;
-  if (SECRET_NAMES.has(name.toLowerCase())) return true;
-  return !SOURCE_SHAPE.test(name) && (SECRET_SHAPE.test(name) || namesSecret(name.replace(HARMLESS_WORD, "")));
+  return inSecretFolder(relative(home, path));
 }
 
 /** What Topics itself signs in with, wherever a copy of its folder may be. */
