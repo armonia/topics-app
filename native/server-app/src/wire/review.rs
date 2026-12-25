@@ -1013,6 +1013,10 @@ impl ci::Chats for ReviewHost {
                 .map_or(true, |row| row.is_some_and(|archived| archived.unwrap_or(0) == 0))
         });
         let target = ChatWakeTarget { id: wait_id.into(), owner_id: session_key.into(), wake_text: text.map(str::to_string) };
+        // Over the machine ceiling the wake stays owed, its place in line kept.
+        if open(&target.owner_id) && !crate::wire::turn_ceiling::take_place(&app, &target.owner_id) {
+            return Ok(ci::Wake::Retry);
+        }
         Ok(match topics_server_attention::post::chat_door::wake_through_router(routes, app.ctx.clone(), owner, open, &target).await {
             ChatWake::Done => ci::Wake::Done,
             ChatWake::Retry => ci::Wake::Retry,

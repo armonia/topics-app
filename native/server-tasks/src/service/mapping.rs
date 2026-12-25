@@ -443,6 +443,7 @@ fn queue_reason_of(svc: &TaskService, r: &Row, b: &Batch) -> Option<Value> {
     } else {
         Value::Null
     };
+    let dispatch_block = crate::api::with_machine(dispatch_block);
     let paused = (in_queue || held_resume) && queued_chip && svc.ports.project_is_paused(svc.db, Some(&project));
     let context = json!({
         "now": b.now,

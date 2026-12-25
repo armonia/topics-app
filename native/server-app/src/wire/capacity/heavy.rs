@@ -9,7 +9,7 @@ use axum::routing::{get, post};
 use axum::Router;
 use serde_json::{json, Value};
 use tokio::time::Instant;
-use topics_server_capacity::api::{HeavySlotAnswer, HeavySlotBroker, HEAVY_SLOT_DEFAULTS};
+use topics_server_capacity::api::{heavy_slots_for, HeavySlotAnswer, HeavySlotBroker, HeavySlotConfig, HEAVY_SLOT_DEFAULTS};
 use topics_server_capacity::js_compat::utf16_prefix;
 use topics_server_capacity::ports::HeavySlotMachine;
 use topics_server_core::{Ctx, Reply};
@@ -25,7 +25,8 @@ pub(crate) struct HeavySlots<M: HeavySlotMachine = Host>(Mutex<HeavySlotBroker<M
 
 impl<M: HeavySlotMachine + Send + 'static> HeavySlots<M> {
     pub(super) fn new(machine: M) -> Self {
-        Self(Mutex::new(HeavySlotBroker::new(machine, HEAVY_SLOT_DEFAULTS)))
+        let max_slots = heavy_slots_for(topics_server_fleet::machine::cpu::machine_cores());
+        Self(Mutex::new(HeavySlotBroker::new(machine, HeavySlotConfig { max_slots, ..HEAVY_SLOT_DEFAULTS })))
     }
 
     /// Off the async threads: reading the pressure may run a command.
@@ -131,7 +132,7 @@ mod tests {
             1_000
         }
         fn pressure(&self) -> HeavyPressure {
-            HeavyPressure { available_mem_gb: Some(1.0), cpu_pct: None }
+            HeavyPressure { available_mem_gb: Some(1.0), cpu_pct: None, load_per_core: None }
         }
         fn alive(&self, _pid: i64) -> bool {
             true
@@ -169,12 +170,21 @@ mod tests {
             let answer = hold(slots.clone(), asked, Duration::from_millis(20), Duration::from_millis(5)).await;
             assert!(matches!(answer, Some(HeavySlotAnswer::Waiting { position: 1, .. })), "{answer:?}");
             let (_, seen) = text(status(slots.clone()).await).await;
-            assert_eq!((seen["waiting"].as_array().map(Vec::len), seen["config"]["maxSlots"].to_string()), (Some(1), "50".into()));
+            assert_eq!((seen["waiting"].as_array().map(Vec::len), seen["config"]["maxSlots"].to_string()), (Some(1), heavy_slots_for(topics_server_fleet::machine::cpu::machine_cores()).to_string()));
             let body = Bytes::from_static(br#"{"id":"h1"}"#);
             assert_eq!(text(on_lease(slots.clone(), body.clone(), HeavySlotBroker::renew).await).await, (200, json!({ "ok": false })));
             assert_eq!(text(on_lease(slots.clone(), body, HeavySlotBroker::release).await).await, (200, json!({ "ok": true })));
             let none = Bytes::from_static(b"{}");
             assert_eq!(text(on_lease(slots, none, HeavySlotBroker::release).await).await, (200, json!({ "ok": false })));
         });
+    }
+
+    #[test]
+    fn places_follow_the_cores_and_a_loaded_machine_admits_nobody() {
+        assert_eq!([1, 6, 12, 48].map(heavy_slots_for), [2.0, 2.0, 4.0, 16.0]);
+        let loaded = HeavyPressure { load_per_core: Some(1.9), ..HeavyPressure::UNMEASURED };
+        let refused = topics_server_capacity::api::admits(0, loaded, &HEAVY_SLOT_DEFAULTS, 0);
+        assert_eq!((refused.ok, refused.reason.as_str()), (false, "load high (1.9 per core)"));
+        assert!(topics_server_capacity::api::admits(0, HeavyPressure::UNMEASURED, &HEAVY_SLOT_DEFAULTS, 0).ok);
     }
 }

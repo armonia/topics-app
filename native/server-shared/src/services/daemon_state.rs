@@ -462,3 +462,21 @@ pub fn port_taken_message(port: u16, outcome: &PortVerdict) -> String {
         PortVerdict::Estraneo { .. } => format!("port {port} is held by a foreign process."),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_lock_naming_a_process_group_is_stale() {
+        let home = std::env::temp_dir().join(format!("daemon-lock-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&home).unwrap();
+        let home = home.to_string_lossy().into_owned();
+        for pid in ["0", "-1"] {
+            std::fs::write(lock_path(&home), format!(r#"{{"pid":{pid},"acquiredAt":"{}"}}"#, js::iso_time(js::now_ms()))).unwrap();
+            let lock = acquire_lock(&home).unwrap_or_else(|error| panic!("pid {pid}: {error}"));
+            assert_eq!(lock.pid, Number::from(std::process::id()));
+        }
+        std::fs::remove_dir_all(home).unwrap();
+    }
+}

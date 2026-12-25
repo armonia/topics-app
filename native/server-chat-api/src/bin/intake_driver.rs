@@ -27,6 +27,8 @@ async fn run(case: Value) -> Value {
     };
     let answer = match intake::intake(&port, &state, request) {
         Outcome::Answer(answer) | Outcome::Queued { answer, .. } => Some(answer),
+        // The driver's port has no machine ceiling.
+        Outcome::WaitPlace(_) => None,
         Outcome::Proceed(mut turn) => {
             intake::take_turn_checkpoint(&port, &turn).await;
             match intake::resolve_turn_provider(&port, &mut turn) {

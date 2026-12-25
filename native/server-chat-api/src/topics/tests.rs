@@ -113,14 +113,12 @@ fn a_bind_that_would_loosen_keeps_the_autonomy_of_the_chat() {
 }
 
 #[test]
-fn a_registered_project_with_no_chat_claims_its_worktree() {
-    let mut chat = topic("a");
-    chat["projectPath"] = json!("/w/linked");
+fn a_registered_project_claims_its_worktrees_and_keeps_its_own_row_when_it_stands_alone() {
     let state = json!({
-        "topics": { "a": chat },
-        "registered": [{ "path": "/w/main", "alone": true }, { "path": "/w/own", "alone": true }],
-        "worktreeOf": { "/w/linked": "/w/main", "/w/own": "/w/main" },
+        "worktreeRoot": "/repo",
+        "registered": [{ "path": "/merged-wt", "standsAlone": false }, { "path": "/separate-wt", "standsAlone": true }],
     });
     let (fake, db) = (Fake::new(state), db());
-    assert_eq!(call(&fake, &db, "GET", "/api/topics", "").1["worktreeRoots"], json!({ "/w/linked": "/w/main" }));
+    let (status, body) = call(&fake, &db, "GET", "/api/topics", "");
+    assert_eq!((status, &body["worktreeRoots"]), (200, &json!({ "/merged-wt": "/repo" })));
 }
