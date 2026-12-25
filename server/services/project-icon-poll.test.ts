@@ -1,0 +1,48 @@
+/**
+ * The icon watch arms its folders without an operating system watch, and still
+ * sees a file that appears, is rewritten or goes away.
+ *
+ * @covers LOOPLAG-07
+ */
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import * as fs from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createProjectIconWatch, type ProjectIconFrame } from "./project-icon-watch";
+import { resolveProjectIcon } from "../lib/project-icon";
+import { slackMs } from "../../tests/helpers/time-slack";
+
+let root = "";
+afterEach(() => { rmSync(root, { recursive: true, force: true }); });
+
+async function until(cond: () => boolean): Promise<boolean> {
+  const deadline = Date.now() + Math.min(slackMs(8_000), 25_000);
+  while (Date.now() < deadline && !cond()) await Bun.sleep(20);
+  return cond();
+}
+
+describe("arming the icon watch", () => {
+  test("no fs.watch, and an icon that appears, changes and goes away is pushed", async () => {
+    root = realpathSync(mkdtempSync(join(tmpdir(), "icon-poll-")));
+    const spy = spyOn(fs, "watch");
+    const frames: ProjectIconFrame[] = [];
+    const watch = createProjectIconWatch({ push: (f) => frames.push(f), debounceMs: 10 });
+    try {
+      watch.observe(root, root, resolveProjectIcon(root));
+      expect(watch.watchedDirs(root)).toContain(root);
+      const icon = join(root, "favicon.svg");
+      writeFileSync(icon, '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>');
+      expect(await until(() => frames.length === 1)).toBe(true);
+      writeFileSync(icon, '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22"/>');
+      expect(await until(() => frames.length === 2)).toBe(true);
+      unlinkSync(icon);
+      expect(await until(() => frames.length === 3)).toBe(true);
+      expect(frames[2]!.version).toBeNull();
+      expect(spy).not.toHaveBeenCalled();
+    } finally {
+      watch.close();
+      spy.mockRestore();
+    }
+  });
+});
