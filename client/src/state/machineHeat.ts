@@ -36,14 +36,15 @@ export function useMachineHeat(): HeatSnapshot {
 
 /** The clock of the «~4 min» on screen: it moves while the computer is hot, and nothing runs when calm. */
 export function useHeatClock(heat: HeatSnapshot): number {
-  const [now, setNow] = useState(() => Date.now());
+  const [, setBeat] = useState(0);
+  const hot = heat.level > 0;
   useEffect(() => {
-    if (heat.level === 0) return;
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 30_000);
+    if (!hot) return;
+    const timer = setInterval(() => setBeat((n) => n + 1), 30_000);
     return () => clearInterval(timer);
-  }, [heat]);
-  return now;
+  }, [hot]);
+  // eslint-disable-next-line react-hooks/purity -- the clock is the point: heat frames and the beat above re-render it
+  return Date.now();
 }
 
 async function post(path: string, body: unknown): Promise<Response | null> {

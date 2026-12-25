@@ -11,8 +11,8 @@ import { boardListBody, parseDoneLimit } from "./board-list";
 import { askClassRefusal, parseAskClass, restartAskRefusal } from "../../shared/ask-class";
 import { resolveReservedAskClasses } from "../services/app-settings";
 import type { AppContext } from "../types";
-import { isPersonByInterface } from "../lib/person-signature";
 import { sharedTurnCeiling } from "../services/turn-ceiling";
+import { currentDispatchBlock, MACHINE_HOT } from "../services/dispatch-block-signal";
 import { titoloMigliore } from "../services/task-title";
 import { isLandedWork, NOTE_ARCHIVED_BY_HUMAN, NOTE_STOPPED_BY_HUMAN, NOTE_UNQUEUED_BY_HUMAN, PARKED_STOPPED, pressedADeadQuickReply, type TaskStatus } from "../../shared/board";
 import { findDuplicateGroups } from "../../shared/task-similarity";
@@ -573,20 +573,14 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
       if (!task) return json({ error: "task not found", code: "not_found" }, 404);
       const startDispatcher = dispatcher as (TaskDispatcher & {
         startAnyway?: (projectId: string, taskId: string) => Promise<{ ok: boolean; code?: string }>;
-        startHot?: (projectId: string, taskId: string) => Promise<boolean>;
       }) | undefined;
       if (!startDispatcher?.startAnyway) {
         return json({ error: "dispatcher unavailable", code: "dispatcher_unavailable" }, 503);
       }
       try {
-        // Held because the computer is hot: the same button starts it, a person's only.
-        if (isPersonByInterface(req, ctx.db) && await startDispatcher.startHot?.(projectId, taskId)) {
-          const started = svc.get(task.id, { projectId })?.task ?? task;
-          // Its first turn would otherwise wait at the turn ceiling for the same heat.
-          if (started.assignedTopicId) sharedTurnCeiling()?.release("topic:" + started.assignedTopicId.slice(0, 8));
-          broadcastToAll({ type: "task:updated", projectId, task: started });
-          return json({ task: started }, 202);
-        }
+        // Starting a card the heat holds is a person's decision, never an agent's.
+        const hot = currentDispatchBlock()?.reason === MACHINE_HOT;
+        if (hot && !isPersonByInterface(req, ctx.db)) return json(personOnlyBody("starting a card held for load"), 403);
         const result = await startDispatcher.startAnyway(projectId, taskId);
         if (!result.ok) {
           const code = result.code ?? "start_rejected";
@@ -597,6 +591,9 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         }
         // `once` makes concurrent retries leave one trace on the card even
         // when the dispatcher correctly treats both requests as accepted.
+        // Its first turn would otherwise wait at the turn ceiling for the same heat.
+        const topicId = svc.get(task.id, { projectId })?.task.assignedTopicId;
+        if (hot && topicId) sharedTurnCeiling()?.release("topic:" + topicId.slice(0, 8));
         svc.addComment({
           taskId: task.id,
           projectId,

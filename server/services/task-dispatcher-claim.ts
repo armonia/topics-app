@@ -5,6 +5,7 @@
  * must clear (spend cap, memory, cap, weight, ramp), the atomic claim, and the
  * launch (single or fan-out).
  */
+import { MACHINE_HOT } from "./dispatch-block-signal";
 import { type Task } from "./tasks";
 import { type ResourceFloorKind } from "./dispatch-capacity";
 import { effectiveTopicsRouting } from "../../shared/task-coding-models";

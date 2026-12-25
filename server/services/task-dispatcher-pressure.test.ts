@@ -26,7 +26,7 @@ import { Database } from "bun:sqlite";
 import { BUDGET_SHARE_DEFAULT, BUDGET_SHARE_MAX, budgetShare, capMode, type MachineBudgetSample } from "../../shared/board";
 import { createTaskService, type TaskService } from "./tasks";
 import { createTaskDispatcher, type DispatcherDeps } from "./task-dispatcher";
-import { currentDispatchBlock, heldResumeBlock, setDispatchBlock } from "./dispatch-block-signal";
+import { currentDispatchBlock, heldResumeBlock, MACHINE_HOT, setDispatchBlock } from "./dispatch-block-signal";
 import { readGlobalCap, type ResourceFloorVerdict } from "./dispatch-capacity";
 
 /**
@@ -669,5 +669,27 @@ describe("the row round-trips", () => {
     expect(back.mode).toBeUndefined();
     expect(capMode(back)).toBe("count");
     expect(back.budgetShare).toBe(BUDGET_SHARE_MAX);
+  });
+});
+
+// @covers TURN-CEILING-05
+describe("a card held because the computer is hot", () => {
+  it("waits, and «Resume now» starts that card alone", async () => {
+    const h = harness({ machineTurns: { hold: () => false, full: () => false, hot: () => true } });
+    boardOn(h);
+    seedTask(h.db, "hot1");
+    seedTask(h.db, "hot2");
+
+    await h.dispatcher.tick(PID);
+    await flush();
+    expect(h.topicsCreated).toHaveLength(0);
+    expect(currentDispatchBlock()?.reason).toBe(MACHINE_HOT);
+
+    expect(await h.dispatcher.startAnyway(PID, "hot2")).toEqual({ ok: true });
+    await flush();
+    expect(h.topicsCreated).toHaveLength(1);
+    expect(h.task("hot2")!.status).toBe("in_progress");
+    expect(h.task("hot1")!.status).toBe("todo");
+    setDispatchBlock(null);
   });
 });

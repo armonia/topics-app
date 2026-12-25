@@ -6,24 +6,24 @@
 import type { HeatSnapshot } from "./machine-heat";
 
 export const HEAT_WORDS_IT: Record<string, string> = {
-  "heat.signal": "{machine} carico",
-  "heat.wait": "Aspetta {cause}",
-  "heat.cause.compile": "compilazione",
-  "heat.cause.check": "controllo",
-  "heat.cause.test": "test",
-  "heat.theCause.compile": "la compilazione",
-  "heat.theCause.check": "il controllo",
-  "heat.theCause.test": "i test",
-  "heat.open": "Apri i consumi",
-  "heat.resume": "Riprendi ora",
-  "heat.resumeNamed": "Riprendi ora {title}",
-  "heat.resumeFailed": "Non è ripartito: riprova.",
-  "heat.stuck": "{machine} carico da {n} minuti.",
-  "heat.stuckJob": "Pesa {job}.",
-  "heat.stuckJobProject": "Pesa {job} di {project}.",
-  "heat.pause": "Metti in pausa",
-  "heat.leave": "Lascia",
-  "heat.choiceFailed": "Non si è potuto: riprova.",
+  "heat.signal": "{machine} carico", // allow-italian: the IT catalogue, read by client and server
+  "heat.wait": "Aspetta {cause}", // allow-italian: the IT catalogue, read by client and server
+  "heat.cause.compile": "compilazione", // allow-italian: the IT catalogue, read by client and server
+  "heat.cause.check": "controllo", // allow-italian: the IT catalogue, read by client and server
+  "heat.cause.test": "test", // allow-italian: the IT catalogue, read by client and server
+  "heat.theCause.compile": "la compilazione", // allow-italian: the IT catalogue, read by client and server
+  "heat.theCause.check": "il controllo", // allow-italian: the IT catalogue, read by client and server
+  "heat.theCause.test": "i test", // allow-italian: the IT catalogue, read by client and server
+  "heat.open": "Apri i consumi", // allow-italian: the IT catalogue, read by client and server
+  "heat.resume": "Riprendi ora", // allow-italian: the IT catalogue, read by client and server
+  "heat.resumeNamed": "Riprendi ora {title}", // allow-italian: the IT catalogue, read by client and server
+  "heat.resumeFailed": "Non è ripartito: riprova.", // allow-italian: the IT catalogue, read by client and server
+  "heat.stuck": "{machine} carico da {n} minuti.", // allow-italian: the IT catalogue, read by client and server
+  "heat.stuckJob": "Pesa {job}.", // allow-italian: the IT catalogue, read by client and server
+  "heat.stuckJobProject": "Pesa {job} di {project}.", // allow-italian: the IT catalogue, read by client and server
+  "heat.pause": "Metti in pausa", // allow-italian: the IT catalogue, read by client and server
+  "heat.leave": "Lascia", // allow-italian: the IT catalogue, read by client and server
+  "heat.choiceFailed": "Non si è potuto: riprova.", // allow-italian: the IT catalogue, read by client and server
 };
 
 export const HEAT_WORDS_EN: Record<string, string> = {

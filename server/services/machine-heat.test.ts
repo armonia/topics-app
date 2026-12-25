@@ -1,6 +1,8 @@
 /** @covers TURN-CEILING-05 */
 import { describe, expect, test } from "bun:test";
 import { agentProcesses, type HeatRow } from "../lib/heat-jobs";
+import { heatSignal, heatStuck, heatWait, trHeatIt } from "../../shared/machine-heat-words";
+import { CALM_HEAT, type HeatSnapshot } from "../../shared/machine-heat";
 import { loadWaitOf } from "../lib/load-wait";
 import { createMachineHeat, judgeHeat, setSharedMachineHeat, type HeatSample, type PausableJob } from "./machine-heat";
 import { createTurnCeiling, setSharedTurnCeiling, turnCeilingDefaults } from "./turn-ceiling";
@@ -101,7 +103,7 @@ describe("machine heat", () => {
     await run(10_000);
     expect(state.events.at(-1)).toBe("pause chat-build");
     expect(heat.snapshot().paused.map((p) => p.name)).toEqual(["night-queue", "chat-build"]);
-    expect(heat.snapshot().cause).toEqual({ name: "swift-build", project: null, sessionKey: "topic:chat" });
+    expect(heat.snapshot().cause).toEqual({ name: "swift-build", kind: "compile", project: null, sessionKey: "topic:chat" });
 
     state.sample = COOL;
     await run(10 * 60_000);
@@ -149,6 +151,43 @@ describe("machine heat", () => {
     expect(since).not.toBeNull();
     await run(60_000);
     expect(heat.snapshot().stuckSince).toBe(since);
+  });
+
+  test("the owner's «pause» stops what weighs until it is calm, and is not asked again", async () => {
+    const { state, heat, run } = rig();
+    await run(13 * 60_000);
+    expect(await heat.choose("pause")).toBe(true);
+    expect(heat.snapshot().stuckSince).toBeNull();
+    await run(60_000);
+    expect(heat.snapshot().stuckSince).toBeNull();
+    expect(heat.pausedIds()).toContain("chat-build");
+    state.sample = COOL;
+    await run(10 * 60_000);
+    expect(heat.pausedIds()).toEqual([]);
+  });
+
+  test("the owner's «leave» does not take that work again this episode", async () => {
+    const { state, heat, run } = rig();
+    await run(2 * 60_000);
+    expect(await heat.choose("leave")).toBe(true);
+    const before = state.events.filter((e) => e === "pause chat-build").length;
+    await run(20 * 60_000);
+    expect(state.events.filter((e) => e === "pause chat-build")).toHaveLength(before);
+  });
+});
+
+describe("the words of a hot computer", () => {
+  const NOW = 1_000_000_000;
+  const hot: HeatSnapshot = { ...CALM_HEAT, level: 3, machine: "Mac", since: NOW - 12 * 60_000, resumeAt: NOW + 4 * 60_000, cause: { name: "swift-build", kind: "compile", project: "arm-tracker", sessionKey: null } };
+
+  test("cause and time, only the cause without an estimate, neither when the cause is unknown", () => {
+    expect(heatSignal(hot, NOW, trHeatIt)).toBe("Mac carico · compilazione · ~4 min");
+    expect(heatWait(hot, NOW, trHeatIt)).toBe("Aspetta la compilazione · ~4 min");
+    expect(heatSignal({ ...hot, resumeAt: null }, NOW, trHeatIt)).toBe("Mac carico · compilazione");
+    // Past its estimate the number goes away, it does not read «~0».
+    expect(heatWait({ ...hot, resumeAt: NOW - 1 }, NOW, trHeatIt)).toBe("Aspetta la compilazione");
+    expect(heatSignal({ ...hot, cause: null }, NOW, trHeatIt)).toBe("Mac carico");
+    expect(heatStuck(hot, NOW, trHeatIt)).toBe("Mac carico da 12 minuti. Pesa swift-build di arm-tracker.");
   });
 });
 

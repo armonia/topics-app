@@ -724,8 +724,6 @@ export interface TaskDispatcher {
   /** One reading of the server's process tree in GB, on the `[memsig]` minute: it weighs the local cards in flight. */
   sampleCardWeight(treeGB: number | null): void;
   /** Start one selected memory-waiting card, preserving all other admission gates. */
-  /** «Resume now» on a Todo card the heat holds: starts it. False when the heat is not what holds it, or it did not start. */
-  startHot(projectId: string, taskId: string): Promise<boolean>;
   startAnyway(projectId: string, taskId: string): Promise<{ ok: boolean; code?: string }>;
   /** Cancel all timers (test teardown / shutdown). */
   shutdown(): void;

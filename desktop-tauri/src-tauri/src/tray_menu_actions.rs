@@ -2,7 +2,7 @@
 //! calls that carry it out (hub requests, closing processes). Split from tray_menu.rs,
 //! which keeps building the menu.
 
-use crate::tray_menu::{leftover_pids, unit_pids};
+use crate::tray_menu::{item, leftover_pids, unit_pids, Node};
 use serde_json::{json, Value};
 use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
@@ -57,6 +57,15 @@ pub(crate) fn account_archive_id(name: &str, who: &str) -> String {
 /// The menu id that restores an archived account. The id is kept as JSON so a numeric id goes back as a number.
 pub(crate) fn account_restore_id(id: &Value) -> String {
     format!("account-restore:{id}")
+}
+
+/// The one line of a hot computer (`signal` of `GET /api/machine/heat`), which opens the processes. Calm: nothing.
+pub fn heat_nodes(body: Option<&str>) -> Vec<Node> {
+    let signal = body.and_then(|b| serde_json::from_str::<Value>(b).ok()).and_then(|v| v["signal"].as_str().map(str::to_string));
+    match signal {
+        Some(signal) => vec![item("heat-open", signal), Node::Sep],
+        None => Vec::new(),
+    }
 }
 
 /// Separates the fields of a machine command packed in a menu id (the sentence of the dialog may hold any other sign).

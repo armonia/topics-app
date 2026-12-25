@@ -85,15 +85,16 @@ export function createTaskDispatcher(deps: DispatcherDeps): TaskDispatcher {
     revokeDelegatedCapability: (...args) => ctx.events.revokeDelegatedCapability(...args), shutdown: (...args) => ctx.events.shutdown(...args), nightStatus: (...args) => ctx.events.nightStatus(...args), admissionPreview: (...args) => ctx.admission.admissionPreview(...args), childAdmissionPreview: (...args) => ctx.admission.childAdmissionPreview(...args), memoryQueueSnapshot: ctx.queue.memoryQueueSnapshot, dispatchWork: (...args) => ctx.queue.dispatchWork(...args),
     sampleCardWeight: (treeGB) => ctx.admission.cardWeights.sample(treeGB, [...inFlight].filter(([, slot]) => !slot.node && !isNodeSessionKey(slot.sessionKey))
       .flatMap(([taskId]) => { try { const projectId = deps.svc.get(taskId)?.task.projectId; return projectId ? [{ taskId, projectId }] : []; } catch { return []; } })),
-    startHot: async (projectId, taskId) => {
-      if (quiet() || currentDispatchBlock()?.reason !== MACHINE_HOT) return false;
+    startAnyway: async (projectId, taskId) => {
+      if (quiet()) return { ok: false, code: "quiet" };
+      if (currentDispatchBlock()?.reason !== MACHINE_HOT) return ctx.queue.manualMemoryStart.startAnyway(projectId, taskId);
+      // Held because the computer is hot: this card alone passes, for one round.
       shared.heatExempt.add(taskId);
       try {
         await ctx.tick.tick(projectId);
-        return deps.svc.get(taskId, { projectId })?.task.status === "in_progress";
+        return deps.svc.get(taskId, { projectId })?.task.status === "in_progress" ? { ok: true } : { ok: false, code: "start_rejected" };
       } finally { shared.heatExempt.delete(taskId); }
     },
-    startAnyway: (...args) => quiet() ? Promise.resolve({ ok: false, code: "quiet" }) : ctx.queue.manualMemoryStart.startAnyway(...args),
     // The episode IN FLIGHT is added at read time, not on every tick: a
     // counter that only grows when an episode closes would read zero exactly
     // while the queue is stuck, which is the one moment anyone looks at it.
