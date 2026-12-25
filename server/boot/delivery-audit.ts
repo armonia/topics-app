@@ -25,8 +25,9 @@ import { runLandingAudit as runLandingAuditPass } from "../services/landing-audi
 import { quietSkip } from "../lib/quiet-mode";
 import { createCleanupGate, type CleanupRoad } from "../services/cleanup-gate";
 import { cleanupMode, recordServerEnvMode } from "../services/worktree-gc-mode";
-import { hasTrash, moveToTrash } from "../lib/trash";
-import { sweepReportDir } from "../services/worktree-idle-sweep";
+import { expireTopicsTrash, folderTrash, topicsTrashDir } from "../services/topics-trash";
+import { idleSweepOffReason, sweepReportDir } from "../services/worktree-idle-sweep";
+import { resolveWorktreeDiskFloorGb } from "../services/app-settings";
 import { bootTimerDelay } from "../lib/boot-timer-delay";
 
 /** Pause between two repositories in a sweep: at most one git at a time, with room for the OS in between. */
@@ -84,7 +85,7 @@ export function bootDeliveryAudit(scope: AfterReattach) {
   // Native-chat checkouts ride the same timer, throttled to hourly inside (see native-chat-sweep.ts).
   const cleanupGate = (road: CleanupRoad) => createCleanupGate({
     road, mode: () => cleanupMode(sweepReportDir()).mode, held: () => cleanupMode(sweepReportDir()).held, db: ctx.db, reportDir: sweepReportDir(),
-    trash: hasTrash() ? (path) => moveToTrash(path) : undefined,
+    trash: folderTrash(ctx.db),
   });
   const nativeChatGate = cleanupGate("native-chat");
   const sessionEndGate = cleanupGate("session-end");
@@ -94,7 +95,12 @@ export function bootDeliveryAudit(scope: AfterReattach) {
   });
   // A new chat may take over an idle, clean checkout instead of writing a new one (production-isolation.ts).
   setLiveNativeChatSource(() => [...activeStreams.keys(), ...turnLedger.snapshot().open.map((t) => t.sessionKey)].map((k) => scratchId(k)));
-  const gcRound = () => { void worktreeGc.runWorktreeGc(); void nativeChatSweep(); };
+  // `list` does not stop it, like the ends of a card that fill it; the switch-off file does.
+  const emptyTopicsTrash = async (): Promise<void> => {
+    if (idleSweepOffReason()) return;
+    await expireTopicsTrash({ dir: topicsTrashDir(), now: Date.now(), floorGb: resolveWorktreeDiskFloorGb() }).catch((err) => console.warn("[topics-trash] round failed", err));
+  };
+  const gcRound = () => { void worktreeGc.runWorktreeGc(); void nativeChatSweep(); void emptyTopicsTrash(); };
   // The GC removes folders, frees checkouts and archives branches of the worktrees the DB names, which a
   // copy of the DB shares with the real primary on the same machine: quiet mode arms neither pass.
   const sweepWorktreesOn = !quietSkip("worktree GC and native-chat checkout sweep");
