@@ -5651,6 +5651,11 @@ When the redelivered commit is bit-identical to the head of one of the card's ow
 - **WHEN** the board publishes the card's branch and opens (or finds) its draft
 - **THEN** the draft title SHALL carry the card tag (an existing draft of that branch without it SHALL be retitled), the card's drafts of earlier rounds SHALL be closed with a «superseded by» comment, and pull requests of other cards, untagged ones, ones marked ready or in the merge queue, `main` and the current branch SHALL NOT be touched; the cleanup SHALL run in the background and SHALL NOT delay the review answer
 
+#### Scenario: the branch tip is already merged
+- **GIVEN** a pull request merged into the default branch whose head is the tip of the card's branch on origin
+- **WHEN** the board publishes the card's branch for review
+- **THEN** no draft SHALL be opened and the card SHALL close as done with that pull request as its proof; a card reopened after that merge, or one with open steps, SHALL NOT be closed by it; a branch with commits beyond the merged head SHALL get its draft, and an unreadable lookup SHALL open the draft as for any branch
+
 ### Requirement: KANBAN-117 - A card in done is never picked up again
 
 A card in `done` SHALL NOT go back to the queue: `release` with `requeue` SHALL leave its status as it is, and a system delivery or a deferral SHALL NOT move it. A remote run still alive when the card is closed SHALL be cancelled on the node and its `dispatchState` cleared, and a report or a bundle that arrives afterwards SHALL NOT reopen the card.
