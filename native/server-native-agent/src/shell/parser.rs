@@ -1,6 +1,6 @@
 //! Port of `unbash/dist/parser.js` and `parts.js`.
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use super::lexer::{has_embedded_word_structure, Ctx, Lexer, Tok, Token, MAX_SYNTAX_NESTING};
@@ -23,17 +23,13 @@ pub(super) fn resolve_script(region: &Region) -> Option<Script> {
     let _frame = enter()?;
     match region {
         Region::Window { src, start, end, depth } => Some(parse_region(src, *start, *end, *depth)),
-        Region::Decoded(inner) => Some(parse(inner)),
+        Region::Decoded(inner) => {
+            let mut script = parse(inner);
+            script.source = Some(inner.as_slice().into());
+            Some(script)
+        }
         Region::Unresolved => None,
     }
-}
-
-pub(super) fn resolve_heredoc(src: &Src, from: usize, to: usize, depth: u32) -> Vec<Part> {
-    let Some(_frame) = enter() else { return Vec::new() };
-    charge(to.saturating_sub(from));
-    let mut lexer = Lexer::new(src.clone(), from, to);
-    lexer.nesting = depth;
-    lexer.build_heredoc_expansions(from, to)
 }
 
 pub(super) fn resolve_parts(src: &Src, resolver: &Resolver, pos: usize, end: usize, depth: u32) -> ast::Parts {
@@ -52,6 +48,11 @@ pub(super) fn resolve_parts(src: &Src, resolver: &Resolver, pos: usize, end: usi
             let mut lexer = Lexer::new(src.clone(), pos, end);
             lexer.nesting = depth;
             lexer.build_embedded_word_parts(pos)
+        }
+        Resolver::HeredocBody => {
+            let mut lexer = Lexer::new(src.clone(), pos, end);
+            lexer.nesting = depth;
+            lexer.build_heredoc_parts(pos, end)
         }
         Resolver::Heredoc(value) => {
             let raw = slice(src, pos, end);
@@ -161,7 +162,7 @@ impl Parser {
         }
         self.errors.append(&mut self.tok.errors);
         self.errors.sort_by_key(|e| e.pos);
-        Script { pos: start, end: self.end, source: self.source.clone(), commands, errors: self.errors }
+        Script { pos: start, end: self.end, commands, errors: self.errors, source: None }
     }
 
     fn error(&mut self, message: &str, pos: usize) {
@@ -984,7 +985,11 @@ impl Parser {
         let heredoc = value == u("<<") || value == u("<<-");
         let known = ["<", ">", ">>", "<<", "<<-", "<<<", "<>", "<&", ">&", ">|", "&>", "&>>"];
         let content = Rc::new(RefCell::new(t.content.clone()));
-        let body = Rc::new(Cell::new(None));
+        let heredoc_body = Rc::new(RefCell::new(Heredoc::default()));
+        let descriptor = (t.has_descriptor && t.variable_name.is_none()).then(|| {
+            let digits = self.source.iter().skip(t.pos).take_while(|c| (48..=57).contains(*c));
+            digits.fold(0u64, |n, &c| n.saturating_mul(10).saturating_add(u64::from(c - 48)))
+        });
         let mut target = None;
         if t.target_end > t.target_pos {
             let resolver = if heredoc { Resolver::Heredoc(t.content.clone().unwrap_or_default()) } else { Resolver::Word };
@@ -994,7 +999,7 @@ impl Parser {
             self.error("expected redirect target", t.target_pos);
         }
         if target.is_some() && heredoc {
-            self.tok.register_heredoc_target(content.clone(), body.clone());
+            self.tok.register_heredoc_target(content.clone(), heredoc_body.clone());
         }
         redirects.push(Redirect {
             pos: t.pos,
@@ -1004,9 +1009,8 @@ impl Parser {
             has_descriptor: t.has_descriptor,
             variable_name: t.variable_name.clone(),
             content,
-            body,
-            src: self.source.clone(),
-            depth: self.depth,
+            descriptor,
+            heredoc: heredoc_body,
         });
     }
 

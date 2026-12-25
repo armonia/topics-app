@@ -17,6 +17,7 @@ use crate::shell;
 pub const DEFAULT_AUTONOMY: AutonomyLevel = AutonomyLevel::AutoApply;
 
 const FORCED_PUSH: &str = "git push forzato"; // allow-italian: the refusal the model reads
+
 const READ_ONLY: [&str; 6] = ["read_file", "grep", "glob", "todo_write", "web_fetch", "tool_search"];
 
 fn deny(reason: String) -> ToolDecision {
@@ -39,7 +40,7 @@ pub fn level_for(raw: Option<&str>) -> AutonomyLevel {
 }
 
 /// Operations that cannot be undone, stopped even in `auto-apply`.
-fn destructive(command: &str, skip_forced_push: bool) -> Option<&'static str> {
+fn destructive(command: &str, leased_push_is_reviewed: bool) -> Option<&'static str> {
     let list: [(&regex::Regex, &'static str); 8] = [
         (re!(r"(?-u:\b)git[%s]+reset[%s]+--hard(?-u:\b)"), "git reset --hard"),
         (re!(r"(?-u:\b)git[%s]+clean[%s]+-[a-zA-Z]*f"), "git clean -f"),
@@ -51,7 +52,7 @@ fn destructive(command: &str, skip_forced_push: bool) -> Option<&'static str> {
         (re!(r"(?-u:\b)git[%s]+rm(?-u:\b)[^;&|\n]*[%s](-[a-zA-Z]*f[a-zA-Z]*|--force)(?-u:\b)"), "git rm forzato"), // allow-italian: the refusal the model reads
         (re!(r">[%s]*/dev/(sd|disk)"), "scrittura su un device"), // allow-italian: the refusal the model reads
     ];
-    list.iter().find(|(pattern, what)| !(skip_forced_push && *what == FORCED_PUSH) && pattern.is_match(command)).map(|(_, what)| *what)
+    list.iter().filter(|(_, what)| !(leased_push_is_reviewed && *what == FORCED_PUSH)).find(|(pattern, _)| pattern.is_match(command)).map(|(_, what)| *what)
 }
 
 /// The rm guard on a thread of its own, closed when it could not read it all.
@@ -111,8 +112,7 @@ ma non modificare né eseguire. Descrivi cosa faresti e lascia decidere all'uten
         return ToolDecision::Allow;
     }
     // The named operation first: a forced `git rm` says so rather than the rm guard's reason.
-    let skip_forced_push = scope.is_some_and(|s| s.leased_push_is_reviewed);
-    if let Some(what) = destructive(&command, skip_forced_push) {
+    if let Some(what) = destructive(&command, scope.is_some_and(|s| s.leased_push_is_reviewed)) {
         return deny(format!(
             // allow-italian: the refusal the model reads, byte for byte the Bun one.
             "Comando bloccato ({what}): è un'operazione che non si annulla, e questa \
@@ -121,11 +121,11 @@ conversazione non è in modalità «yolo». Se serve davvero, chiedilo all'utent
     }
     if let Some(what) = rm_refusal(&command, scope) {
         // allow-italian: the refusal the model reads, byte for byte the Bun one.
-        let temp = if what == REASON_PUSH { "" } else { " rm su /tmp e sulle cartelle temporanee, con un percorso scritto per intero, è invece permesso." };
+        let hint = if what == REASON_PUSH { "" } else { " rm su /tmp e sulle cartelle temporanee, con un percorso scritto per intero, è invece permesso." };
         return deny(format!(
             // allow-italian: the refusal the model reads, byte for byte the Bun one.
             "Comando bloccato ({what}): è un'operazione che non si annulla, e questa \
-conversazione non è in modalità «yolo». Se serve davvero, chiedilo all'utente.{temp}"
+conversazione non è in modalità «yolo». Se serve davvero, chiedilo all'utente.{hint}"
         ));
     }
     ToolDecision::Allow
