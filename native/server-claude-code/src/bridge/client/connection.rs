@@ -109,7 +109,9 @@ impl AiBridgeClient {
             recent.push(Instant::now());
         }
         self.spawn_daemon()?;
-        let deadline = Instant::now() + Duration::from_millis(3000);
+        // A loaded machine takes well over 3 s to bring Node up; the loop
+        // leaves as soon as it connects.
+        let deadline = Instant::now() + Duration::from_secs(15);
         while Instant::now() < deadline {
             tokio::time::sleep(Duration::from_millis(100)).await;
             if self.try_connect().await {
