@@ -12,7 +12,8 @@ const missing = () => Promise.reject(new Error("Cannot find package 'playwright-
 describe("playwright loader", () => {
   it("pins the exact version and integrity that bun.lock resolves", async () => {
     const lock = await Bun.file(join(import.meta.dir, "..", "..", "bun.lock")).text();
-    const line = lock.split(/\r?\n/).find((l) => l.includes(`"playwright-core@${PLAYWRIGHT_CORE_VERSION}"`));
+    // The packages entry, not the `patchedDependencies` one that names the same version.
+    const line = lock.split(/\r?\n/).find((l) => l.includes(`["playwright-core@${PLAYWRIGHT_CORE_VERSION}"`));
     expect(line).toBeDefined();
     expect(line).toContain(PLAYWRIGHT_CORE_INTEGRITY);
   });

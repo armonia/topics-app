@@ -85,6 +85,48 @@ export async function loadStorageState(
   }
 }
 
+/**
+ * Drop the IndexedDB records that `newContext` cannot replay. One such record
+ * fails the whole context, so the pane opens with no page and no session.
+ *
+ * Unpatched Playwright 1.60 saved falsy keys and values with neither the field
+ * nor its encoded form (see `patches/`), and those files are still on disk. The
+ * lost key cannot be guessed, so the record goes and the rest of the site stays.
+ */
+export function restorableState(state: BrowserStorageState | null): BrowserStorageState | null {
+  if (!state || !Array.isArray(state.origins)) return state;
+  let dropped = 0;
+  const origins = state.origins.map((origin) => {
+    const { indexedDB } = origin as { indexedDB?: SavedDatabase[] };
+    if (!indexedDB) return origin;
+    const databases = indexedDB.map((db) => ({
+      ...db,
+      stores: db.stores.map((store) => {
+        const needsKey =
+          store.keyPath === undefined && store.keyPathArray === undefined && !store.autoIncrement;
+        const records = store.records.filter(
+          (r) => ("value" in r || "valueEncoded" in r) && (!needsKey || "key" in r || "keyEncoded" in r),
+        );
+        dropped += store.records.length - records.length;
+        return { ...store, records };
+      }),
+    }));
+    return { ...origin, indexedDB: databases };
+  });
+  if (dropped > 0) console.warn(`[browser-state-store] dropped ${dropped} unrestorable IndexedDB record(s)`);
+  return { ...state, origins };
+}
+
+/** The part of Playwright's IndexedDB snapshot its return type leaves out. */
+interface SavedDatabase {
+  stores: Array<{
+    keyPath?: string;
+    keyPathArray?: string[];
+    autoIncrement: boolean;
+    records: Array<Record<string, unknown>>;
+  }>;
+}
+
 // ── Last-URL persistence ─────────────────────────────────────────────────────
 // A context recreated under the same id (server restart, inactivity reap)
 // comes up about:blank even though the PANE remembers its url — the page has

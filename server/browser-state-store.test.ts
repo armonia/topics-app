@@ -14,6 +14,7 @@ import {
   saveLastUrl,
   loadLastUrl,
   browserStateBaseDir,
+  restorableState,
   type BrowserStorageState,
 } from "./browser-state-store";
 
@@ -174,4 +175,22 @@ test("storage.json non è leggibile dagli altri account della macchina", async (
   await saveStorageState(TEST_TOPIC, FIXTURE_STATE);
   const mode = statSync(join(TEST_DIR(), "storage.json")).mode & 0o777;
   expect(mode).toBe(0o600);
+});
+
+test("restorableState drops only the IndexedDB records that cannot be replayed", () => {
+  const stores = [
+    // Out-of-line keys: the record that lost its key goes.
+    { name: "out", autoIncrement: false, records: [{ value: "lost key" }, { key: "k", value: null }, { keyEncoded: {}, valueEncoded: {} }] },
+    // A key generator or an in-line key makes a missing `key` normal; a lost value does not.
+    { name: "auto", autoIncrement: true, records: [{ value: "v" }, { key: 1 }] },
+    { name: "inline", autoIncrement: false, keyPath: "id", records: [{ value: { id: 0 } }] },
+    { name: "compound", autoIncrement: false, keyPathArray: ["a", "b"], records: [{ value: { a: 1, b: 2 } }] },
+  ];
+  const state = { cookies: [], origins: [{ origin: "https://a.test", localStorage: [], indexedDB: [{ name: "db", version: 1, stores }] }] };
+
+  const result = restorableState(state as unknown as BrowserStorageState) as unknown as typeof state;
+
+  expect(result.origins[0]!.indexedDB[0]!.stores.map((s) => s.records.length)).toEqual([2, 1, 1, 1]);
+  expect(restorableState(null)).toBeNull();
+  expect(restorableState(FIXTURE_STATE)).toEqual(FIXTURE_STATE);
 });
