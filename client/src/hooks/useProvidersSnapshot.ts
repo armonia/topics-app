@@ -41,6 +41,10 @@ export function useProvidersSnapshot(): UseProvidersSnapshotResult {
 
   useEffect(() => {
     const unsub = subscribeProvidersSnapshot(setState);
+    // What arrived between the render and this line reached nobody here: without
+    // reading it now the consumer waits for a push that may never come.
+    const now = getProvidersSnapshotState();
+    setState((seen) => (seen.snapshot === now.snapshot && seen.error === now.error ? seen : now));
     return unsub;
   }, []);
 
