@@ -19,6 +19,8 @@ import type { PermissionPolicy } from '../../../../shared/types';
 import { SwitchTrack } from '../Shared/Switch';
 import { storableTopicColor, topicColorInks } from '../../lib/topicColor';
 import { fromHex, toHex } from '../../lib/iconTint';
+import { useTextDraft } from '../../hooks/useTextDraft';
+import { DraftConflict } from '../Shared/DraftConflict';
 
 /** What the native picker holds while there is no colour: a neutral grey,
  *  hidden under the dashed swatch, so the panel does not open on black. */
@@ -144,7 +146,6 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
   // What the colour field shows: a choice, or the explicit «no colour» state
   // (an empty value or one of the code's defaults, see `topicColorInks`).
   const chosenColor = topicColorInks(topicColor);
-  const [systemPrompt, setSystemPrompt] = useState(topic.systemPrompt || '');
   // THE PROMPT IS NOT IN THE LIST any more (see shared/types.ts): the topic
   // prop that reaches this modal carries `hasSystemPrompt`, not the text. Until
   // the single-topic read lands, the textarea holds a value nobody typed - so
@@ -153,6 +154,7 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
   // merely opened.
   const [promptLoaded, setPromptLoaded] = useState(topic.systemPrompt !== undefined);
   const [loadedPrompt, setLoadedPrompt] = useState(topic.systemPrompt || '');
+  const [systemPrompt, setSystemPrompt, clearSystemPrompt, promptConflict] = useTextDraft(`topic:${topic.id}:system-prompt`, loadedPrompt);
   const [contextFilesList, setContextFilesList] = useState<string[]>(topic.contextFiles || []);
   const [newContextFile, setNewContextFile] = useState('');
   const [provider, setProvider] = useState<string | null>(topic.provider ?? null);
@@ -195,7 +197,6 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
     setProjectPath(topic.projectPath || '');
     setTopicName(topic.name);
     setTopicColor(topic.color);
-    setSystemPrompt(topic.systemPrompt || '');
     setLoadedPrompt(topic.systemPrompt || '');
     setContextFilesList(topic.contextFiles || []);
     setNewContextFile('');
@@ -226,7 +227,6 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
     if (topic.systemPrompt !== undefined) {
       setPromptLoaded(true);
       setLoadedPrompt(topic.systemPrompt);
-      setSystemPrompt(topic.systemPrompt);
       return;
     }
     setPromptLoaded(false);
@@ -235,7 +235,6 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
         if (cancelled) return;
         const text = full.systemPrompt || '';
         setLoadedPrompt(text);
-        setSystemPrompt(text);
         setPromptLoaded(true);
       })
       .catch(() => { /* leave it read-only: better empty than a prompt overwritten by a failed read */ });
@@ -269,7 +268,7 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
       color: topicColor,
       projectPath,
       systemPrompt,
-      promptLoaded,
+      promptLoaded: promptLoaded && !promptConflict,
       contextFiles: contextFilesList,
       provider,
       model,
@@ -286,7 +285,7 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
     // shape the prop comes from never carries the text, so nothing upstream
     // refreshes it after a save. Without this line the form stayed dirty -
     // Save enabled, "unsaved changes" on close - right after saving.
-    if (promptLoaded) setLoadedPrompt(systemPrompt);
+    if (promptLoaded && !promptConflict) { clearSystemPrompt(systemPrompt); setLoadedPrompt(systemPrompt); }
     // The server derives the legacy level from the policy (and the policy from the
     // level): take both back, or the form stays dirty against the saved topic.
     setAutonomy(result.autonomyLevel ?? null);
@@ -573,6 +572,7 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
             <p className="text-mini text-app-text-muted mb-2">
               {tr('dialogs.chat.promptHint')}
             </p>
+            {promptLoaded && <DraftConflict conflict={promptConflict} />}
             <textarea
               value={systemPrompt}
               onChange={e => setSystemPrompt(e.target.value)}

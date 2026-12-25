@@ -1566,9 +1566,6 @@ export interface ComposerDraft {
   status?: TaskStatus;
 }
 
-const TASK_DRAFTS_KEY = 'board-task-drafts';
-const TASK_DRAFTS_CAP = 50;
-let taskDraftsCache: Record<string, string> | null = null;
 
 const REVIEW_NOTES_KEY = 'board-review-notes';
 /** Più basso del cap delle bozze: una review in sospeso è per definizione una alla volta. */
@@ -1580,20 +1577,6 @@ export const boardDrafts = {
   putComposer: (d: ComposerDraft) => uiPutDebounced('board-composer-draft', d),
   /** Immediate clear (submit) — no debounce window to resurrect the sent text. */
   clearComposer: () => uiPutDebounced('board-composer-draft', { text: '', model: null, prio: null, planFirst: false, status: 'todo' }, 0),
-
-  async getTaskDraft(taskId: string): Promise<string> {
-    if (!taskDraftsCache) taskDraftsCache = (await uiGet<Record<string, string>>(TASK_DRAFTS_KEY)) ?? {};
-    return taskDraftsCache[taskId] ?? '';
-  },
-  putTaskDraft(taskId: string, text: string): void {
-    if (!taskDraftsCache) taskDraftsCache = {};
-    if (text) taskDraftsCache[taskId] = text;
-    else delete taskDraftsCache[taskId];
-    // Bounded map: drop the oldest entries past the cap (insertion order).
-    const keys = Object.keys(taskDraftsCache);
-    for (let i = 0; i < keys.length - TASK_DRAFTS_CAP; i++) delete taskDraftsCache[keys[i]];
-    uiPutDebounced(TASK_DRAFTS_KEY, taskDraftsCache, text ? 800 : 0);
-  },
 
   /** Note di revisione ancorate al diff, in sospeso finché non si spediscono. */
   async getReviewNotes(taskId: string): Promise<DiffNote[]> {

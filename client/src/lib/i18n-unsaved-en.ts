@@ -2,8 +2,14 @@
 import type { Dict } from './i18n-types';
 
 const UNSAVED_EN: Dict = {
+  'draft.conflict.words': 'This text changed meanwhile: yours was not saved.',
+  'draft.conflict.keep': 'Keep mine',
+  'draft.conflict.theirs': 'Use the new one',
+  'draft.conflict.now': 'It now says: {text}',
+  'draft.conflict.empty': 'It is now empty.',
   'editor.unsaved.restored': 'Text not saved yet, back where you left it.',
   'editor.unsaved.unprotected': 'There is no room left to keep this text safe: save it now.',
+  'editor.unsaved.neverKept': 'A file of secrets: this text is not kept aside, save it now.',
   'editor.unsaved.conflict': 'The file changed while you were writing. Your text is here and was not saved.',
   'editor.unsaved.gone': 'The file is gone. Your text is here and was not saved.',
   'editor.unsaved.compare': 'Compare',

@@ -37,6 +37,8 @@ import { CHAT_STRIP_NEUTRAL } from '../../lib/chatStripStyles';
 import { POPOVER_ITEM } from '../../lib/popoverStyles';
 import { DockedStripPanel } from './DockedStripPanel';
 import { useDisclosureToggle } from './transcriptDisclosure';
+import { useTextDraft } from '../../hooks/useTextDraft';
+import { DraftConflict } from '../Shared/DraftConflict';
 
 interface Props {
   goal: TopicGoal;
@@ -92,7 +94,7 @@ export function GoalBar({ goal, fallback, onClose, onEdit, onStopLoop, onPromote
   const setExpanded = onExpandedChange ?? setLocalExpanded;
   const disclose = useDisclosureToggle();
   const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(goal.content);
+  const [draft, setDraft, clearDraft, goalConflict] = useTextDraft(`goal:${goal.id}`, goal.content);
   // The write is in flight. Two jobs: no second write (Enter and then the blur
   // of a click elsewhere called `commit` twice), and no closing the field before
   // the server has answered.
@@ -139,7 +141,7 @@ export function GoalBar({ goal, fallback, onClose, onEdit, onStopLoop, onPromote
   const actions: { id: string; testId?: string; label: string; icon: LucideIcon; glyph: number; run: () => void }[] = [
     ...(chasing && onStopLoop ? [{ id: 'stop', testId: 'goal-loop-stop', label: tr('goal.loop.stop'), icon: Square, glyph: 11, run: onStopLoop }] : []),
     ...(byAgent && onPromote ? [{ id: 'promote', testId: 'goal-promote', label: tr('goal.promote'), icon: UserCheck, glyph: 13, run: onPromote }] : []),
-    { id: 'edit', testId: 'goal-edit', label: tr('goal.edit'), icon: Pencil, glyph: 12, run: () => { setDraft(goal.content); setEditing(true); } },
+    { id: 'edit', testId: 'goal-edit', label: tr('goal.edit'), icon: Pencil, glyph: 12, run: () => { setEditing(true); } },
     ...(onHide ? [{ id: 'hide', testId: 'goal-hide', label: tr('goal.hide'), icon: EyeOff, glyph: 12, run: onHide }] : []),
     { id: 'achieved', label: tr('goal.achieved'), icon: Check, glyph: 13, run: () => onClose('achieved') },
     { id: 'abandoned', label: tr('goal.abandon'), icon: X, glyph: 12, run: () => onClose('abandoned') },
@@ -155,15 +157,18 @@ export function GoalBar({ goal, fallback, onClose, onEdit, onStopLoop, onPromote
   // `onEdit`).
   async function commit() {
     if (saving) return;
+    // Changed meanwhile and not chosen: leave, keep the draft, write nothing.
+    if (goalConflict) { setEditing(false); return; }
     const next = draft.trim();
     if (!next || next === goal.content) {
-      setDraft(goal.content);
+      clearDraft();
       setEditing(false);
       return;
     }
     setSaving(true);
     try {
       await onEdit(next);
+      clearDraft(next);
       setEditing(false);
     } catch {
       // Stay in edit mode: the typed text is the only copy there is.
@@ -174,6 +179,8 @@ export function GoalBar({ goal, fallback, onClose, onEdit, onStopLoop, onPromote
 
   if (editing) {
     return (
+      <>
+      <DraftConflict conflict={goalConflict} />
       <div
         data-testid="goal-bar-edit"
         className={`${CHAT_STRIP_NEUTRAL} flex items-center gap-2 px-2.5 py-1.5`}
@@ -187,7 +194,7 @@ export function GoalBar({ goal, fallback, onClose, onEdit, onStopLoop, onPromote
           onKeyDown={(e) => {
             if (e.key === 'Enter') void commit();
             if (e.key === 'Escape') {
-              setDraft(goal.content);
+              clearDraft();
               setEditing(false);
             }
           }}
@@ -195,6 +202,7 @@ export function GoalBar({ goal, fallback, onClose, onEdit, onStopLoop, onPromote
           placeholder={tr('goal.placeholder')}
         />
       </div>
+      </>
     );
   }
 

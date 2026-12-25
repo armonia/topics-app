@@ -8,6 +8,7 @@ import { useWorktrees } from '../../hooks/useWorktrees';
 import { Dialog, DialogButton } from '../Shared/Dialog';
 import { Select } from '../Shared/Select';
 import { Spinner } from '../Shared/Spinner';
+import { useTextDraft } from '../../hooks/useTextDraft';
 
 /** `name` and `description` are catalogue keys; the prompt is what the model reads. */
 const TEMPLATES: TopicTemplate[] = [
@@ -93,7 +94,7 @@ export function NewTopicModal({ isOpen, onClose, onCreate, projectPath, worktree
   const [submitError, setSubmitError] = useState<string | null>(null);
   // Phase C · TOPIC-IM-01: optional one-shot initial message persisted
   // at create time. The renderer auto-dispatches on first session open.
-  const [initialMessage, setInitialMessage] = useState<string>('');
+  const [initialMessage, setInitialMessage, clearInitialMessage] = useTextDraft(`new-topic:${projectPath ?? ''}:message`);
 
   // The hook keeps the worktree list live via WS; project-scoped when we
   // know the project, no-op when we don't.
@@ -109,7 +110,6 @@ export function NewTopicModal({ isOpen, onClose, onCreate, projectPath, worktree
       setShowTemplates(true);
       setSubmitError(null);
       setSubmitting(false);
-      setInitialMessage('');
       // Opened from a worktree section: that worktree is already the choice.
       setWtMode(worktreeId ? 'pick-existing' : 'default');
       setPickedWorktreeId(worktreeId ?? '');
@@ -194,7 +194,7 @@ export function NewTopicModal({ isOpen, onClose, onCreate, projectPath, worktree
         initialMessage: trimmedInitial.length > 0 ? trimmedInitial : undefined,
       };
       const topic = await onCreate(data);
-      if (topic) onClose();
+      if (topic) { clearInitialMessage(); onClose(); }
     } catch (err) {
       const message = err instanceof Error ? err.message : tr('dialogs.newChat.failed');
       setSubmitError(message);

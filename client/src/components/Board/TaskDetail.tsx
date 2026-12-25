@@ -60,6 +60,8 @@ import { TaskDetailsPanel } from './TaskMetadata';
 import { StepOwnersChip } from './StepOwners';
 import { MailWaitBanner } from '../MailWaits/MailWaitBanner';
 import { TaskComposer, ThreadRows } from './TaskThread';
+import { useReplyDraft } from '../../hooks/useReplyDraft';
+import { refreshReplyDrafts } from '../../lib/replyDrafts';
 
 /** One shared empty array: a new one per read would loop `useSyncExternalStore`. */
 const EMPTY_CHAT_MESSAGES: ChatMessage[] = [];
@@ -147,29 +149,19 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
   const acknowledgedComments = useRef(new Map<string, TaskComment>());
   const [commentReceipt, setCommentReceipt] = useState<{ id: string; delivery: TaskCommentAcknowledgement['delivery'] | 'saved' } | null>(null);
   const [children, setChildren] = useState<BoardTask[]>([]);
-  const [draft, setDraft] = useState('');
+  // Shared with the free reply on the card, and kept on the server only.
+  const [draft, setDraft] = useReplyDraft(taskId);
   const commentRef = useRef<HTMLTextAreaElement | null>(null);
   const commentCursorKey = `board:task:${taskId}`;
   const saveCommentCursor = () => { const ta = commentRef.current; if (ta) writeCursor(commentCursorKey, ta.selectionStart, ta.selectionEnd); };
-  // Per-task server draft (bounded map in ui-state): restore once per task,
-  // save debounced while typing, cleared on successful send.
-  const taskDraftLoaded = useRef(false);
+  // Restore the caret once the kept text is in the field (hot-reload continuity).
   useEffect(() => {
-    taskDraftLoaded.current = false;
     let alive = true;
-    boardDrafts.getTaskDraft(taskId).then((t) => {
-      if (alive) {
-        setDraft((cur) => cur || t);
-        taskDraftLoaded.current = true;
-        // Restore caret after the draft text commits (hot-reload continuity).
-        requestAnimationFrame(() => restoreCursor(`board:task:${taskId}`, commentRef.current));
-      }
-    }).catch(() => { taskDraftLoaded.current = true; });
+    void refreshReplyDrafts().then(() => {
+      if (alive) requestAnimationFrame(() => restoreCursor(`board:task:${taskId}`, commentRef.current));
+    });
     return () => { alive = false; };
   }, [taskId]);
-  useEffect(() => {
-    if (taskDraftLoaded.current) boardDrafts.putTaskDraft(taskId, draft);
-  }, [draft, taskId]);
   const [subDraft, setSubDraft] = useState('');
   const keptSub = useUnsavedField(`task:${taskId}:subtask`, (text) => { setSubDraft(text); setSubtasksOpen(true); setSubtaskComposerOpen(true); setDetailsOpen(true); });
   const [busy, setBusy] = useState(false);
@@ -179,7 +171,8 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
   // the edit surface at every depth). Esc cancels via the ref so the blur-save
   // that follows becomes a no-op.
   const [editingTitle, setEditingTitle] = useState(false);
-  const [titleDraft, setTitleDraft] = useState('');
+  // `null`: nothing typed, the field opens with the saved title.
+  const [titleDraft, setTitleDraft] = useState<string | null>(null);
   const keptTitle = useUnsavedField(`task:${taskId}:title`, (text) => { setTitleDraft(text); setEditingTitle(true); });
   const editCancelled = useRef(false);
   // Action errors surfaced HERE, in the detail — the board's error bar sits
@@ -690,18 +683,20 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
   };
 
   const saveField = async (patch: UpdateTaskBody, written?: () => void) => {
-    try { await boardApi.update(projectId, taskId, patch); written?.(); setError(null); await load(); onChanged(); }
-    catch (e) { showError(e); }
+    try { await boardApi.update(projectId, taskId, patch); written?.(); setError(null); await load(); onChanged(); return true; }
+    catch (e) { showError(e); return false; }
   };
   const editTitle = (v: string) => { setTitleDraft(v); keptTitle.typed(task?.text ?? '', v); };
   const editSub = (v: string) => { setSubDraft(v); keptSub.typed('', v); };
+  // What was typed while the save was in flight stays.
+  const dropTitle = () => { setTitleDraft((now) => (now === titleDraft ? null : now)); keptTitle.settle(); };
   const saveTitle = async () => {
     setEditingTitle(false);
-    if (editCancelled.current) { editCancelled.current = false; keptTitle.settle(); return; }
-    const v = titleDraft.trim();
+    if (editCancelled.current) { editCancelled.current = false; dropTitle(); return; }
     if (!task) return;
-    if (!v || v === task.text) { keptTitle.settle(); return; }
-    await saveField({ text: v }, keptTitle.settle);
+    const v = titleDraft?.trim();
+    if (!v || v === task.text) { dropTitle(); return; }
+    await saveField({ text: v }, dropTitle);
   };
   const cancelKey = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape') { e.preventDefault(); editCancelled.current = true; (e.target as HTMLElement).blur(); }
@@ -1384,7 +1379,7 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
               openBlockerMenu={openBlockerMenu} openProjMenu={openProjMenu} pickBlocker={pickBlocker} projBusy={projBusy} projChipRef={projChipRef}
               projMenuOpen={projMenuOpen} projectLabel={projectLabel} projects={moveTargets} reopened={reopened} saveTitle={saveTitle}
               setBlockerMenuOpen={setBlockerMenuOpen} setEditingTitle={setEditingTitle} setProjMenuOpen={setProjMenuOpen}
-              setTitleDraft={editTitle} task={task} titleDraft={titleDraft} tr={tr} />
+              setTitleDraft={editTitle} task={task} titleDraft={titleDraft ?? ''} tr={tr} />
           </div>}
           <div className="flex flex-1 items-center justify-center">
             <Spinner size="md" tone="current" className="text-app-text-muted" />
@@ -1399,7 +1394,7 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
           initialTitle={initialTitle} moveBlocked={moveBlocked} onOpenTask={onOpenTask} openBlockerMenu={openBlockerMenu} openProjMenu={openProjMenu}
           pickBlocker={pickBlocker} projBusy={projBusy} projChipRef={projChipRef} projMenuOpen={projMenuOpen} projectLabel={projectLabel}
           projects={moveTargets} reopened={reopened} saveTitle={saveTitle} setBlockerMenuOpen={setBlockerMenuOpen} setEditingTitle={setEditingTitle}
-          setProjMenuOpen={setProjMenuOpen} setTitleDraft={editTitle} task={task} titleDraft={titleDraft} tr={tr}
+          setProjMenuOpen={setProjMenuOpen} setTitleDraft={editTitle} task={task} titleDraft={titleDraft ?? task.text} tr={tr}
           turnChip={<StepOwnersChip key={task.id} task={task} projectId={projectId} locale={locale} onChanged={() => { setError(null); void load(); onChanged(); }} onError={showError} />} />
       </div>
       {!phoneLead && tabsBar()}
@@ -1487,7 +1482,7 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
             error={error} fileDragOver={fileDragOver} fileInputRef={fileInputRef} canSendToAgent={canSendToAgent} sendToAgentWord={sendToAgentWord} isAgentReview={isAgentReview} isMobile={isMobile} load={load}
             loadFailedMessage={loadFailedMessage} onOpenTopic={onOpenTopic} saveCommentCursor={saveCommentCursor} send={send} sending={sending}
             sessionState={sessionState} sessionTopic={sessionTopic} setAttachments={setAttachments} setDraft={setDraft} setError={setError}
-            setFileDragOver={setFileDragOver} shownEffort={shownEffort} stopAgent={stopAgent} task={task} taskId={taskId} tr={tr} twoCol={twoCol}
+            setFileDragOver={setFileDragOver} shownEffort={shownEffort} stopAgent={stopAgent} task={task} tr={tr} twoCol={twoCol}
             uploadFiles={uploadFiles} uploading={uploading} workspaceOpen={workspaceOpen} />
         </div>
         {/* COLONNA DESTRA (solo in modo largo): «quello che devo vedere», a

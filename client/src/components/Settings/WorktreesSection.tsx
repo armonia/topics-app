@@ -14,6 +14,8 @@ import {
   DEFAULT_WORKTREE_MAX_PER_PROJECT,
   DEFAULT_WORKTREE_QUARANTINE_DAYS,
 } from '../../../../shared/worktree-settings';
+import { useTextDraft } from '../../hooks/useTextDraft';
+import { DraftConflict } from '../Shared/DraftConflict';
 
 /** Closed sets for the three dials: short lists read better than a free number. */
 const MAX_CHOICES = [5, 10, 20, 40, 80];
@@ -43,8 +45,8 @@ export function WorktreesSection() {
   const t = useT();
   const [settings, setSettings] = useState<AppBehaviorSettings | null>(null);
   const [root, setRoot] = useState('');
-  const [phrases, setPhrases] = useState('');
-  const [deletable, setDeletable] = useState('');
+  const [phrases, setPhrases, clearPhrases, phrasesConflict] = useTextDraft('worktrees:phrases', settings?.finishedSessionPhrases ?? '');
+  const [deletable, setDeletable, clearDeletable, deletableConflict] = useTextDraft('worktrees:deletable', settings?.agentDeletableFolders ?? '');
   const [error, setError] = useState<string | null>(null);
   // The refusal of the deletable-folders field sits under that field, not at the top of the form.
   const [deletableError, setDeletableError] = useState<string | null>(null);
@@ -56,8 +58,6 @@ export function WorktreesSection() {
       if (!alive.current) return;
       setSettings(s);
       setRoot(s.worktreeRoot ?? '');
-      setPhrases(s.finishedSessionPhrases ?? '');
-      setDeletable(s.agentDeletableFolders ?? '');
     }).catch(() => {});
     return () => { alive.current = false; };
   }, []);
@@ -67,7 +67,7 @@ export function WorktreesSection() {
     setDeletableError(null);
     try {
       const next = await appSettingsApi.update(body);
-      if (alive.current) { setSettings(next); setRoot(next.worktreeRoot ?? ''); setPhrases(next.finishedSessionPhrases ?? ''); setDeletable(next.agentDeletableFolders ?? ''); }
+      if (alive.current) { setSettings(next); setRoot(next.worktreeRoot ?? ''); if ('finishedSessionPhrases' in body) clearPhrases(); if ('agentDeletableFolders' in body) clearDeletable(); }
       return true;
     } catch (err) {
       const code = 'worktreeRoot' in body ? rootRefusalCode(err) : null;
@@ -78,7 +78,7 @@ export function WorktreesSection() {
       if (alive.current) setError(code ? t(`worktrees.root.refuse.${code}`) : failure ?? t('worktrees.saveFailed'));
       return false;
     }
-  }, [t]);
+  }, [t, clearPhrases, clearDeletable]);
 
   const saved = settings?.worktreeRoot ?? '';
   const dirty = root.trim() !== saved;
@@ -179,17 +179,20 @@ export function WorktreesSection() {
       <div
         className="border-t border-app-border pt-3"
         data-testid="finished-session-phrases"
-        onBlur={() => { if (phrases.trim() !== (settings?.finishedSessionPhrases ?? '').trim()) void patch({ finishedSessionPhrases: phrases.trim() || null }); }}
+        onBlur={() => { if (!phrasesConflict && phrases.trim() !== (settings?.finishedSessionPhrases ?? '').trim()) void patch({ finishedSessionPhrases: phrases.trim() || null }); }}
       >
-        <TextArea label={t('worktrees.finished')} hint={t('worktrees.finished.hint')} value={phrases} onChange={setPhrases} rows={3} />
+        {/* Until the settings are read there is nothing to compare a draft with, nor to save over. */}
+        <DraftConflict conflict={settings && phrasesConflict} />
+        <TextArea label={t('worktrees.finished')} hint={t('worktrees.finished.hint')} value={phrases} onChange={setPhrases} rows={3} disabled={!settings} />
       </div>
 
       <div
         className="border-t border-app-border pt-3"
         data-testid="agent-deletable-folders"
-        onBlur={() => { if (deletable.trim() !== (settings?.agentDeletableFolders ?? '').trim()) void patch({ agentDeletableFolders: deletable.trim() || null }); }}
+        onBlur={() => { if (!deletableConflict && deletable.trim() !== (settings?.agentDeletableFolders ?? '').trim()) void patch({ agentDeletableFolders: deletable.trim() || null }); }}
       >
-        <TextArea label={t('worktrees.deletable')} hint={t('worktrees.deletable.hint')} value={deletable} onChange={setDeletable} rows={3} />
+        <DraftConflict conflict={settings && deletableConflict} />
+        <TextArea label={t('worktrees.deletable')} hint={t('worktrees.deletable.hint')} value={deletable} onChange={setDeletable} rows={3} disabled={!settings} />
         {deletableError && <div data-testid="worktrees-deletable-error" className="mt-2 text-compact text-red-600 dark:text-red-400">{deletableError}</div>}
       </div>
 

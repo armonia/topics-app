@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ChevronDown, ChevronRight, ShieldCheck } from 'lucide-react';
 import { useT } from '../../hooks/useT';
+import { useTextDraft } from '../../hooks/useTextDraft';
+import { DraftConflict } from '../Shared/DraftConflict';
 import { appSettingsApi, projectsApi } from '../../lib/api';
 import { PERMISSION_POLICY_CHOICES, policyBlurbKey, policyLabelKey } from '../../lib/permissionPolicy';
 import type { PermissionPolicy, Project } from '../../../../shared/types';
@@ -19,16 +21,16 @@ export function PermissionPolicySection() {
   const [globalPolicy, setGlobalPolicy] = useState<PermissionPolicy | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
   const [projectId, setProjectId] = useState<string | null>(null);
-  const [draft, setDraft] = useState<{ key: string; text: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Closed at rest: the form is tall, and on a phone it would push its controls
   // under the home indicator at the foot of the tools sheet.
   const [open, setOpen] = useState(false);
 
   const project = projects.find((p) => p.id === projectId) ?? projects[0] ?? null;
-  // The draft belongs to one saved value of one project; any other value starts clean.
-  const draftKey = `${project?.id ?? ''}:${project?.permissionRules ?? ''}`;
-  const rules = draft?.key === draftKey ? draft.text : (project?.permissionRules ?? '');
+  const [rules, setRules, clearRules, rulesConflict] = useTextDraft(
+    project ? `project:${project.id}:permission-rules` : null,
+    project?.permissionRules ?? '',
+  );
 
   const load = useCallback(async () => {
     try {
@@ -65,7 +67,15 @@ export function PermissionPolicySection() {
       const updated = await projectsApi.update(project.id, patch);
       setProjects((all) => all.map((p) => (p.id === updated.id ? { ...p, ...updated } : p)));
       setError(null);
-    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+      return true;
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); return false; }
+  }
+
+  // The draft leaves only once the server confirmed the save.
+  async function saveRules() {
+    if (rulesConflict) return;
+    const sent = rules;
+    if (await saveProject({ permissionRules: sent.trim() || null })) clearRules(sent);
   }
 
   const effective = (project?.permissionPolicy ?? globalPolicy ?? 'review') as PermissionPolicy;
@@ -113,17 +123,18 @@ export function PermissionPolicySection() {
             autoLabel={tr('permissionPolicy.follow')}
             onChange={(v) => void saveProject({ permissionPolicy: (v as PermissionPolicy | null) ?? null })}
           />
+          <DraftConflict conflict={rulesConflict} />
           <TextArea
             label={tr('permissionPolicy.rules.label')}
             value={rules}
-            onChange={(text) => setDraft({ key: draftKey, text })}
+            onChange={setRules}
             placeholder={tr('permissionPolicy.rules.placeholder')}
             rows={3}
           />
           <Button
             variant="secondary"
             testId="permission-rules-save"
-            onClick={rules.trim() === (project.permissionRules ?? '') ? false : () => void saveProject({ permissionRules: rules.trim() || null })}
+            onClick={rules.trim() === (project.permissionRules ?? '') ? false : () => void saveRules()}
           >
             {tr('permissionPolicy.rules.save')}
           </Button>

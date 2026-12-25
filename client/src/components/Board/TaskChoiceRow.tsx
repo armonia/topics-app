@@ -65,7 +65,8 @@ function ChoiceIcon({ id, className }: { id: TaskChoiceId; className: string }) 
 
 interface RunnerOpts {
   exclude?: TaskChoiceId[];
-  onDone: () => void;
+  /** `true`: the text of `pendingText` left with the choice. */
+  onDone: (sentReply?: boolean) => void;
   onError: (message: string) => void;
   onNeedText?: () => void;
   /**
@@ -123,6 +124,8 @@ function useTaskChoiceRunner(task: BoardTask, { exclude, onDone, onError, onNeed
     }
     setRunning(choice.id);
     const { projectId, id } = task;
+    // Only a send-back takes the text of the field with it.
+    const words = choice.id === 'send-back' ? pendingText?.() : undefined;
     try {
       switch (choice.id) {
         // The `202` receipt is NOT thrown away: it says whether the land is
@@ -135,7 +138,7 @@ function useTaskChoiceRunner(task: BoardTask, { exclude, onDone, onError, onNeed
         // libero c'è già un'indicazione, PARTE CON QUELLA: è la stessa chiamata
         // che faceva il bottone d'invio del campo, quindi lasciarla indietro
         // non era una scelta di disegno, era perderla.
-        case 'send-back': await boardApi.review(projectId, id, 'reject', sendBackComment(pendingText?.())); break;
+        case 'send-back': await boardApi.review(projectId, id, 'reject', sendBackComment(words)); break;
         // `force` as the drawer does it: the button here already says «Approva
         // comunque» (see `acceptWord` in `taskChoices`), so the click IS the
         // explicit choice the server's gate asks for. Without it the card took
@@ -158,7 +161,7 @@ function useTaskChoiceRunner(task: BoardTask, { exclude, onDone, onError, onNeed
         // Todo is a fresh mandate, and the server resets the attempts on it.
         case 'requeue': await boardApi.update(projectId, id, { status: 'todo' }); break;
       }
-      onDone();
+      onDone(!!words?.trim());
     } catch (e) {
       onError(e instanceof Error ? e.message : tr('board.choice.failed', { what: choice.label }));
     } finally {
@@ -175,7 +178,7 @@ export function TaskChoiceRow({ task, exclude, disabled, onDone, onError, onNeed
   exclude?: TaskChoiceId[];
   disabled?: boolean;
   /** Ricarica dopo un'azione andata a buon fine. */
-  onDone: () => void;
+  onDone: (sentReply?: boolean) => void;
   onError: (message: string) => void;
   /** «Rifai così…»: porta il cursore nel commento libero invece di agire. */
   onNeedText?: () => void;
@@ -223,7 +226,7 @@ export function TaskChoiceMenu({ task, exclude, disabled, onDone, onError, onNee
   /** Choices the caller already shows on its face, or that must not appear here. */
   exclude?: TaskChoiceId[];
   disabled?: boolean;
-  onDone: () => void;
+  onDone: (sentReply?: boolean) => void;
   onError: (message: string) => void;
   /** As the row: the field's text travels with «Rimanda indietro» from the menu too. */
   onNeedText?: () => void;

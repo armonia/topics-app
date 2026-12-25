@@ -709,6 +709,10 @@ export default defineConfig({
         "**/hub-off.spec.ts",
         // Unsaved text crosses windows through storage events: the engine of the desktop app has its own.
         "**/unsaved-text.spec.ts",
+        // Drafts live in browser storage and are read back after a reload: the engine that ships.
+        "**/text-drafts.spec.ts",
+        "**/text-drafts-project.spec.ts",
+        "**/text-drafts-surfaces.spec.ts",
         "**/window-restart.spec.ts",
         "**/window-elsewhere.spec.ts",
         // The request leaves at the end of a turn, read from a stream: the desktop
