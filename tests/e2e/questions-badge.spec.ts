@@ -415,6 +415,7 @@ test("a chat folded away under its mother asks from the mother's row, and from i
   await shot(page, "annidata-aperta-1440");
 });
 
+// A merged project with a folder of its own is a row inside the parent's (TOPIC-FOLDER-01): the count walks down with it.
 test("a merged project's question is on the parent's row while it is folded", async ({ page, request }) => {
   const kidDir = join(dir, "..", "vetrina");
   mkdirSync(kidDir, { recursive: true });
@@ -433,21 +434,40 @@ test("a merged project's question is on the parent's row while it is folded", as
   await seedTabs(request, [QUIET]);
   await seedProjectPane(request, kidDir);
   await seedProjectInnerChats(request, kidDir, [id]);
+  const ws = await interceptWebSocket(page, /\/ws(?:\?|$)/);
   await goToApp(page);
   const header = page.locator(".row-card", { has: page.getByTestId(`project-toggle-${PROJECT}`) });
   const chevron = page.getByTestId(`project-chevron-${PROJECT}`);
   await expect(chevron).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByTestId("project-toggle-vetrina")).toHaveCount(0);
+  const kid = page.locator('[data-folder-member="vetrina"] .row-card', { has: page.getByTestId("project-toggle-vetrina") });
+  const kidChevron = page.getByTestId("project-chevron-vetrina");
   if ((await chevron.getAttribute("aria-expanded")) === "true") await chevron.click();
+  await expect(page.getByTestId("project-toggle-vetrina")).toHaveCount(0);
   await expect(row(page, IN_KID)).toHaveCount(0);
   await expect(count(header)).toHaveText("1");
   expect(await inColumn(page)).toBe(1);
   await shot(page, "accorpato-chiuso-1440");
   await chevron.click();
-  await expect(count(row(page, IN_KID))).toHaveText("1");
+  await expect(kid).toBeVisible();
   await expect(chip(header)).toHaveCount(0);
+  if ((await kidChevron.getAttribute("aria-expanded")) === "true") await kidChevron.click();
+  await expect(row(page, IN_KID)).toHaveCount(0);
+  await expect(count(kid)).toHaveText("1");
+  expect(await inColumn(page)).toBe(1);
+  await kidChevron.click();
+  await expect(count(row(page, IN_KID))).toHaveText("1");
+  await expect(chip(kid)).toHaveCount(0);
+  await expect(chip(header)).toHaveCount(0);
+  expect(await inColumn(page)).toBe(1);
   await shot(page, "accorpato-aperto-1440");
   await chevron.click();
+  // A question that stops the agent lights its chat too: the folder's number does not say again what its chip counts.
+  const news = () => header.locator(".row-trail [data-notification-count]").allTextContents();
+  const before = await news();
+  await stageAttention(ws, attentionUpdated(`topic:${id}`, { state: "needs-you", reason: "question", detail: BLOCKING }));
+  await expect(count(header)).toHaveText("2");
+  await shot(page, "accorpato-fermo-1440");
+  expect(await news()).toEqual(before);
   await chip(header).click();
   await expect(page.getByTestId("questions-deck")).toBeInViewport({ timeout: 15_000 });
 });

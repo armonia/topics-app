@@ -60,10 +60,10 @@ async function cleanJobs(page: Page) {
   await Promise.all(jobs.map((job) => page.request.delete(`${E2E_BASE}/api/scheduled-jobs/${job.id}`, { headers: { "X-Topics-Action-Origin": "interface" } })));
 }
 
-async function makeJob(page: Page, name: string, extra: object = {}) {
+async function makeJob(page: Page, name: string, extra: object = {}, byPerson = true) {
   const response = await page.request.post(`${E2E_BASE}/api/scheduled-jobs`, {
     // Made as the person makes it: without the mark the row would wait for them.
-    headers: { "X-Topics-Action-Origin": "interface" },
+    headers: byPerson ? { "X-Topics-Action-Origin": "interface" } : {},
     data: { name, createdBy: "user", enabled: false, schedule: { kind: "cron", expr: "0 9 * * *", tz: "UTC" }, action: { kind: "command", argv: ["true"], cwd: "/" }, ...extra },
   });
   expect(response.ok(), await response.text()).toBe(true);
@@ -138,7 +138,7 @@ test("now, the list, the channels and an agent, with work in each", async ({ pag
   const site = (await (await page.request.get(`${E2E_BASE}/api/all-boards/projects`)).json() as { projects: Array<{ projectId: string; name: string }> }).projects.find((p) => p.name === "Sito Orchidea")!.projectId;
   await makeJob(page, "Indice dei documenti", { projectId: site });
   await makeJob(page, "Copia notturna", { projectId: site, schedule: { kind: "every", minutes: 60 } });
-  await makeJob(page, "Bandi e gare", { createdBy: "external-cli" });
+  await makeJob(page, "Bandi e gare", { createdBy: "external-cli" }, false);
   await makeJob(page, "Rinnovo del dominio", { schedule: { kind: "at", at: "2030-01-05T09:00:00.000Z" } });
   await goToApp(page);
 
@@ -201,7 +201,7 @@ test("now, the list, the channels and an agent, with work in each", async ({ pag
 test("117 automations: what needs a look stays out, the rest folds, the search finds one", async ({ page }) => {
   await fakeChannels(page);
   for (let i = 0; i < 116; i += 20) await Promise.all(Array.from({ length: Math.min(20, 116 - i) }, (_, k) => makeJob(page, `Controllo ${String(i + k + 1).padStart(3, "0")}`)));
-  await makeJob(page, "Zeta da accendere", { createdBy: "external-cli" });
+  await makeJob(page, "Zeta da accendere", { createdBy: "external-cli" }, false);
   await goToApp(page);
   const list = await openAutomations(page);
   await expect(page.getByTestId("agents-place-automations")).toContainText("117", { timeout: 20_000 });
