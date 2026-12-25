@@ -17,6 +17,23 @@ const held = () => getOffScreenPages().map((p) => p.contextId);
 
 const noLogin = async () => false;
 
+/** Lets the pages asked for typed text answer. */
+const settle = () => new Promise<void>((resolve) => { setImmediate(resolve); });
+
+/** The desktop shell, running the page's script against the fields each page shows. */
+function withFields(fields: Record<string, { type: string; value: string }>): () => void {
+  const g = globalThis as { window?: unknown };
+  const had = g.window;
+  const invoke = async (_cmd: string, args: { id: string; js: string }) => {
+    const field = fields[args.id];
+    const matches = (sel: string) => sel === 'input' || sel === `input[type="${field?.type}"]`;
+    const querySelectorAll = (sel: string) => (field && sel.split(',').some(matches) ? [field] : []);
+    return new Function('document', `return ${args.js}`)({ querySelectorAll }) as string;
+  };
+  g.window = Object.assign(Object.create((had ?? null) as object | null), { __TAURI_INTERNALS__: { invoke } });
+  return () => { if (had === undefined) delete g.window; else g.window = had; };
+}
+
 afterEach(() => {
   releaseOffScreenPages(() => true);
   signalsActions.setLiveStreamTopics(new Set());
@@ -45,20 +62,77 @@ describe('the native view of a page whose chat is not on screen', () => {
     expect(held()).toEqual([]);
   });
 
-  it('keeps one per page, and past the cap drops the oldest idle one, never one in use', () => {
+  it('keeps one per page, and past the cap drops the oldest idle one, never one in use', async () => {
     holdOffScreenPage(page('p0'));
     signalsActions.setBrowserBusy('browser:p0', true);
     for (let i = 1; i <= MAX_HELD_PAGES; i++) holdOffScreenPage(page(`p${i}`));
     holdOffScreenPage(page('p3'));
+    await settle();
     expect(held()).toHaveLength(MAX_HELD_PAGES);
     expect(held()).toContain('p0');
     expect(held()).not.toContain('p1');
   });
 
-  it('goes over the cap when every page is in use', () => {
+  it('goes over the cap when every page is in use', async () => {
     signalsActions.setLiveStreamTopics(new Set(['chat']));
     for (let i = 0; i <= MAX_HELD_PAGES; i++) holdOffScreenPage(page(`p${i}`));
+    await settle();
     expect(held()).toHaveLength(MAX_HELD_PAGES + 1);
+  });
+
+  it('keeps a login typed halfway when a seventh page arrives, and drops the oldest empty one', async () => {
+    const restore = withFields({ login: { type: 'password', value: 'hunter2' } });
+    try {
+      holdOffScreenPage(page('login'));
+      for (let i = 1; i <= MAX_HELD_PAGES; i++) holdOffScreenPage(page(`p${i}`));
+      await settle();
+      expect(held()).toEqual(['login', 'p2', 'p3', 'p4', 'p5', 'p6']);
+    } finally { restore(); }
+  });
+
+  it('keeps text typed in any form for ten minutes, not one', async () => {
+    const restore = withFields({ form: { type: 'text', value: 'a long answer' } });
+    try {
+      holdOffScreenPage(page('form'));
+      holdOffScreenPage(page('empty'));
+      await sweepOffScreenPages(0);
+      await sweepOffScreenPages(LOGIN_HOLD_MAX_MS - 1);
+      expect(held()).toEqual(['form']);
+      await sweepOffScreenPages(LOGIN_HOLD_MAX_MS);
+      expect(held()).toEqual([]);
+    } finally { restore(); }
+  });
+
+  it('comes back on the address its sheet has now, not the one it was opened on', async () => {
+    const sheet = (url: string) => publishTopicPages('chat', [{ contextId: 'a', url, title: '' }]);
+    sheet('https://example.test/');
+    holdOffScreenPage(page('a'));
+    sheet('https://example.test/b');
+    await sweepOffScreenPages(0, noLogin);
+    await sweepOffScreenPages(IDLE_UNMOUNT_MS, noLogin);
+    expect(held()).toEqual([]);
+    signalsActions.setLiveStreamTopics(new Set(['chat']));
+    expect(getOffScreenPages().map((p) => p.url)).toEqual(['https://example.test/b']);
+  });
+
+  it('is let go when a signal stays on for four hours, and only a new turn brings it back', async () => {
+    const fourHours = 4 * 60 * 60_000;
+    signalsActions.setLiveStreamTopics(new Set(['chat']));
+    holdOffScreenPage(page('a'));
+    await sweepOffScreenPages(0, noLogin);
+    await sweepOffScreenPages(fourHours - 1, noLogin);
+    await sweepOffScreenPages(fourHours - 1 + IDLE_UNMOUNT_MS, noLogin);
+    expect(held()).toEqual(['a']);
+    signalsActions.setBrowserBusy('browser:other', true);
+    signalsActions.setBrowserBusy('browser:other', false);
+    await sweepOffScreenPages(fourHours - 1 + 2 * IDLE_UNMOUNT_MS, noLogin);
+    expect(held()).toEqual([]);
+    signalsActions.setBrowserBusy('browser:other', true);
+    signalsActions.setBrowserBusy('browser:other', false);
+    expect(held()).toEqual([]);
+    signalsActions.setLiveStreamTopics(new Set());
+    signalsActions.setLiveStreamTopics(new Set(['chat']));
+    expect(held()).toEqual(['a']);
   });
 
   it('is let go once the agent is done and the page is still, and comes back when it works again', async () => {

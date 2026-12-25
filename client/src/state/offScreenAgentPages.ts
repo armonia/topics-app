@@ -12,7 +12,7 @@
  * the chat works again.
  */
 import { beginNativeViewMove } from '../lib/shell/nativeBrowserViews';
-import { LOGIN_HOLD_MAX_MS, PENDING_LOGIN_JS, parsePendingLogin } from '../lib/shell/pendingLogin';
+import { LOGIN_HOLD_MAX_MS, parsePendingLogin, TYPED_TEXT_JS } from '../lib/shell/pendingLogin';
 import { tauriInvoke } from '../lib/shell/tauri';
 import { onTopicWindowDoor } from '../lib/topicWindowDoor';
 import { useSignalsStore } from './signals';
@@ -25,10 +25,12 @@ export interface HeldPage {
   url: string;
 }
 
-/** Past this the oldest IDLE page goes; pages in use are never dropped. */
+/** Past this the oldest idle page goes; never one in use or holding typed text. */
 export const MAX_HELD_PAGES = 6;
 /** How long a page stays mounted with nobody using it. */
 export const IDLE_UNMOUNT_MS = 60_000;
+/** A signal still on after this is taken as stuck: the page then counts as idle. */
+const IN_USE_MAX_MS = 4 * 60 * 60_000;
 const SWEEP_MS = 10_000;
 
 let held: readonly HeldPage[] = [];
@@ -36,6 +38,8 @@ let held: readonly HeldPage[] = [];
 let resting: readonly HeldPage[] = [];
 const mirrored = new Set<string>();
 const idleSince = new Map<string, number>();
+/** Kept for a resting page too: it returns on a new turn, not on the stuck one. */
+const inUseSince = new Map<string, number>();
 const listeners = new Set<() => void>();
 let timer: ReturnType<typeof setInterval> | null = null;
 
@@ -58,6 +62,24 @@ function isInUse(page: HeldPage): boolean {
     || useSignalsStore.getState().browserBusyPaneIds.has(`browser:${page.contextId}`);
 }
 
+function countsAsInUse(page: HeldPage, now: number): boolean {
+  if (!isInUse(page)) {
+    inUseSince.delete(page.contextId);
+    return false;
+  }
+  const since = inUseSince.get(page.contextId) ?? now;
+  inUseSince.set(page.contextId, since);
+  return now - since < IN_USE_MAX_MS;
+}
+
+/** The one rule for the cap and the expiry: what an unmount would lose. */
+async function mustStay(page: HeldPage, now: number, hasTypedText: (contextId: string) => Promise<boolean>): Promise<boolean> {
+  if (countsAsInUse(page, now)) return true;
+  const typed = now - (idleSince.get(page.contextId) ?? now) < LOGIN_HOLD_MAX_MS && await hasTypedText(page.contextId);
+  // Asked again: the agent may have come back while the page was answering.
+  return typed || countsAsInUse(page, now);
+}
+
 function set(next: readonly HeldPage[]): void {
   held = next;
   for (const id of idleSince.keys()) if (!held.some((p) => p.contextId === id)) idleSince.delete(id);
@@ -78,11 +100,18 @@ function rest(page: HeldPage): void {
 export function holdOffScreenPage(page: HeldPage): void {
   if (held.some((p) => p.contextId === page.contextId)) return;
   resting = resting.filter((p) => p.contextId !== page.contextId);
+  inUseSince.delete(page.contextId);
   set([...held, page]);
-  // The newcomer was just opened by its agent: only older idle pages make room.
+  void makeRoom();
+}
+
+/** The newcomer was just opened by its agent: only older pages make room. */
+async function makeRoom(): Promise<void> {
   for (const older of held.slice(0, -1)) {
-    if (held.length <= MAX_HELD_PAGES) break;
-    if (!isInUse(older)) rest(older);
+    if (held.length <= MAX_HELD_PAGES) return;
+    if (await mustStay(older, Date.now(), holdsTypedText)) continue;
+    // Another page may have made room, or this one left, while it was answering.
+    if (held.length > MAX_HELD_PAGES && held.includes(older)) rest(older);
   }
 }
 
@@ -91,10 +120,10 @@ export function releaseOffScreenPages(match: (page: HeldPage) => boolean): void 
   if (held.some(match)) set(held.filter((p) => !match(p)));
 }
 
-/** An unmount would lose a login the agent left typed halfway. */
-async function holdsTypedLogin(contextId: string): Promise<boolean> {
+/** An unmount would lose a form, login or not, the agent left halfway. */
+async function holdsTypedText(contextId: string): Promise<boolean> {
   try {
-    return parsePendingLogin(await tauriInvoke<string>('browser_eval_js', { id: contextId, js: PENDING_LOGIN_JS }));
+    return parsePendingLogin(await tauriInvoke<string>('browser_eval_js', { id: contextId, js: TYPED_TEXT_JS }));
   } catch {
     return false;
   }
@@ -103,19 +132,17 @@ async function holdsTypedLogin(contextId: string): Promise<boolean> {
 /** Lets go of the pages that nobody has used for long enough. */
 export async function sweepOffScreenPages(
   now: number,
-  typedLogin: (contextId: string) => Promise<boolean> = holdsTypedLogin,
+  hasTypedText: (contextId: string) => Promise<boolean> = holdsTypedText,
 ): Promise<void> {
   for (const page of held) {
-    if (isInUse(page)) {
+    if (countsAsInUse(page, now)) {
       idleSince.delete(page.contextId);
       continue;
     }
     const since = idleSince.get(page.contextId) ?? now;
     idleSince.set(page.contextId, since);
     if (now - since < IDLE_UNMOUNT_MS) continue;
-    if (now - since < LOGIN_HOLD_MAX_MS && await typedLogin(page.contextId)) continue;
-    // Asked again: the agent may have come back while the page was answering.
-    if (held.includes(page) && !isInUse(page)) rest(page);
+    if (!await mustStay(page, now, hasTypedText) && held.includes(page)) rest(page);
   }
 }
 
@@ -127,8 +154,14 @@ export function subscribeOffScreenPages(listener: () => void): () => void {
 }
 
 useSignalsStore.subscribe(() => {
-  for (const page of held) if (isAgentWorking(page)) idleSince.delete(page.contextId);
-  for (const page of resting.filter(isAgentWorking)) holdOffScreenPage(page);
+  for (const page of [...held, ...resting]) if (!isInUse(page)) inUseSince.delete(page.contextId);
+  const resumed = (p: HeldPage) => isAgentWorking(p) && !inUseSince.has(p.contextId);
+  for (const page of held) if (resumed(page)) idleSince.delete(page.contextId);
+  for (const page of resting.filter(resumed)) {
+    // The sheet followed the page while it was mounted: its address is the current one.
+    const sheet = getTopicPages().get(page.topicId)?.find((t) => t.contextId === page.contextId);
+    holdOffScreenPage({ ...page, url: sheet?.url || page.url });
+  }
 });
 
 // The chat came on screen: its window mounts the sheet and adopts the view, so

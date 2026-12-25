@@ -16,9 +16,11 @@ On the desktop app, a page filed for a chat that is not on screen SHALL keep a n
 mounted off screen, so the agent drives the same page the person will see and not the
 server's invisible browser; the chat SHALL adopt that view without reloading. Such a view
 SHALL be let go once its page has been unused for a minute (no turn open on its chat,
-nothing loading, no device mirroring it; a login typed halfway waits up to ten minutes),
-and mounted again when the chat works again. Past six views the oldest unused one SHALL be
-let go, and pages in use SHALL NOT be, even over six. A chat shown in another window SHALL
+nothing loading, no device mirroring it; a page with text typed in any form, login or not,
+waits up to ten minutes), and mounted again, on the address its sheet has now, when the chat
+works again. Past six views the oldest unused one SHALL be let go; pages in use or waiting
+with typed text SHALL NOT be, even over six. A signal of use on for four hours without a
+break SHALL count as stuck: the page is then unused, and only a new turn mounts it again. A chat shown in another window SHALL
 release its views here, so one window drives each page. A sidebar
 chat row SHALL count the pages of its window and list them once opened, like its
 sub-agents and cards; a page with no title is named by its site. A login wall on such a page SHALL open its chat first.
@@ -57,3 +59,21 @@ sub-agents and cards; a page with no title is named by its site. A login wall on
 #### Scenario: more pages in use than the cap
 - **WHEN** a seventh page is filed off screen and the other six are in use
 - **THEN** all seven stay mounted
+
+#### Scenario: a seventh page while a login is typed halfway
+- **GIVEN** six pages off screen, none in use, the oldest with a login typed halfway
+- **WHEN** a seventh page is filed off screen
+- **THEN** the login stays and the oldest page with nothing typed is let go
+
+#### Scenario: text typed in a form
+- **WHEN** a page with text typed in a form that is not a login goes unused
+- **THEN** its view stays for ten minutes instead of one
+
+#### Scenario: back on the current address
+- **GIVEN** a page opened on one address, taken to another and let go while unused
+- **WHEN** its chat works again
+- **THEN** the page is mounted on the second address
+
+#### Scenario: a signal of use that never goes off
+- **WHEN** a page's chat looks at work for four hours without a break
+- **THEN** its view is let go like an unused one, and a new turn mounts it again
