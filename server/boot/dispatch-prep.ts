@@ -9,8 +9,9 @@ import { resolveStateDir } from "../lib/data-dir";
 import { cloudOffReason, setCloudCapacityReader } from "../providers/claude-cloud/capacity";
 import { claudeReadingOf } from "../usage/quota-readings";
 import { isClientFolder } from "../usage/hub-project-budget";
-import { cachedQuotaReader, createCloudAccountRotation, listSwitcherCloudAccounts } from "../providers/claude-cloud/accounts";
+import { cachedPlanReader, cachedQuotaReader, createCloudAccountRotation, listSwitcherCloudAccounts } from "../providers/claude-cloud/accounts";
 import { cloudConfigDirs, cloudQuotaLeft, switcherAccountQuota } from "../providers/claude-cloud/creds";
+import { engineProfileTiers } from "../providers/native/base-url";
 import { cloudLaunchAccounts, cloudPaceHoldReason, cloudSeats, currentCloudPace, currentCloudSessionLimit, pacedSlots, resetCloudPaceCache, setCloudPaceSeats } from "../usage/cloud-pace";
 import { runtimeStatePath } from "../lib/runtime-state";
 import { CLAUDE_CLOUD_RUNS, instanceEntryPath } from "../lib/instance-files";
@@ -508,7 +509,7 @@ export function bootDispatchPrep(scope: AfterRouters1) {
   // (TOPICS_CLAUDE_CLOUD_ACCOUNT then still names it); with no vdm account the order is empty and that path runs too.
   const cloudQuota = cachedQuotaReader(switcherAccountQuota);
   const cloudRotation = process.env.TOPICS_CLAUDE_CLOUD_ROTATION !== "0" && cloudConfigDirs().length === 0 && cloudApiIsReal() && !quietSkip("Claude cloud account rotation")
-    ? createCloudAccountRotation({ accounts: () => listSwitcherCloudAccounts(), quotaOf: cloudQuota, refreshQuota: cloudQuota.refresh, readingOf: (a) => claudeReadingOf(a), onBlock: resetCloudPaceCache })
+    ? createCloudAccountRotation({ accounts: () => listSwitcherCloudAccounts(), planOf: cachedPlanReader(engineProfileTiers), quotaOf: cloudQuota, refreshQuota: cloudQuota.refresh, readingOf: (a) => claudeReadingOf(a), onBlock: resetCloudPaceCache })
     : undefined;
   // The Mac bridge, OFF unless TOPICS_MAC_BRIDGE=1: what a cloud card may take from this Mac.
   const macBridge = createMacBridgeWiring({

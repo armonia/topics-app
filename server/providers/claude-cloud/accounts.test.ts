@@ -4,12 +4,13 @@
  * @covers KANBAN-76
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { cloudSeats } from "../../usage/cloud-pace";
+import { chooseCloudSeats, cloudSeats } from "../../usage/cloud-pace";
+import { engineProfileTiers } from "../native/base-url";
 import { CloudApi, setCloudApiBase, type FetchLike } from "./api";
-import { createCloudAccountRotation, listSwitcherCloudAccounts, type AccountQuota } from "./accounts";
+import { cachedPlanReader, createCloudAccountRotation, listSwitcherCloudAccounts, type AccountQuota, type PlanReader } from "./accounts";
 import { createCloudNodeClient } from "./node";
 
 // The real base (null) makes CloudApi ask the credentials for the pinned account; the fetch is fake.
@@ -106,14 +107,49 @@ describe("cloud account rotation", () => {
     expect(listSwitcherCloudAccounts(dir).map((a) => a.name)).toEqual(["auto-3", "auto-2", "auto-4"]);
     rmSync(dir, { recursive: true, force: true });
   });
+});
 
-  test("the plan tier of each login reaches the account rows", () => {
-    const dir = mkdtempSync(join(tmpdir(), "switcher-"));
-    const scopes = ["user:profile", "user:sessions:claude_code"];
-    writeFileSync(join(dir, "a.json"), JSON.stringify({ claudeAiOauth: { scopes, rateLimitTier: "default_claude_max_5x" } }));
-    writeFileSync(join(dir, "b.json"), JSON.stringify({ claudeAiOauth: { scopes } }));
-    const rotation = createCloudAccountRotation({ accounts: () => listSwitcherCloudAccounts(dir) });
-    expect(cloudSeats(rotation.rows(() => 0), () => ({ live: 0, young: 0 })).map((s) => s.tier)).toEqual(["default_claude_max_5x", null]);
-    rmSync(dir, { recursive: true, force: true });
+// The account files and `/api/profiles` answers as the hub service writes them: three 20x and one 5x,
+// regenerated and compared by services/hub/rust/hub-service/tests/switcher_plans.rs.
+const PRODUCED = join(import.meta.dir, "../../../services/hub/rust/hub-service/tests/fixtures/switcher-plans");
+
+describe("the plan of each account, from the switcher's files to the cloud's session limit", () => {
+  const NOW = Date.UTC(2026, 11, 25, 12);
+  const quota: AccountQuota = { fiveHour: 0, sevenDay: 20, weekResetsAtMs: NOW + 100 * 3_600_000 };
+  const limitOf = (planOf?: PlanReader, dir: string = PRODUCED) => {
+    const rotation = createCloudAccountRotation({ accounts: () => listSwitcherCloudAccounts(dir), quotaOf: () => quota, planOf, now: () => NOW });
+    return chooseCloudSeats(null, cloudSeats(rotation.rows(() => 0), () => ({ live: 0, young: 0 })), NOW).limit!;
+  };
+
+  test("the 5x counts a quarter in the session limit", () => {
+    // 80 points on each 20x and a quarter of that on the 5x, over 100 hours.
+    expect(limitOf().reason).toContain("2.6 punti all'ora");
+    expect(limitOf().sessions).toBe(2);
+  });
+
+  test("a plan the engine reports newer than the saved file wins, matched by account", async () => {
+    const answer = readFileSync(join(PRODUCED, "profiles-active-changed.json"), "utf8");
+    const engine = Bun.serve({ port: 0, fetch: () => new Response(answer) });
+    const saved = { base: process.env.ANTHROPIC_BASE_URL, board: process.env.TOPICS_SWITCHBOARD_URL };
+    process.env.ANTHROPIC_BASE_URL = "http://127.0.0.1:1";
+    process.env.TOPICS_SWITCHBOARD_URL = `http://127.0.0.1:${engine.port}`;
+    try {
+      const planOf = cachedPlanReader(engineProfileTiers);
+      await planOf.refresh();
+      // The file of auto-2 still says 20x, so the pool would be a fifth too large.
+      expect(planOf("auto-2")).toBe("default_claude_max_5x");
+      expect(limitOf(planOf).reason).toContain("2 punti all'ora");
+    } finally {
+      engine.stop(true);
+      for (const [k, v] of [["ANTHROPIC_BASE_URL", saved.base], ["TOPICS_SWITCHBOARD_URL", saved.board]] as const) {
+        if (v === undefined) delete process.env[k]; else process.env[k] = v;
+      }
+    }
+  });
+
+  test("a silent engine leaves the file's plan", async () => {
+    const silent = cachedPlanReader(async () => null);
+    await silent.refresh();
+    expect(limitOf(silent).reason).toContain("2.6 punti all'ora");
   });
 });

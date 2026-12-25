@@ -6,7 +6,7 @@
  * @covers RESUME-04
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { engineHasFreeAccount } from "./base-url";
+import { engineHasFreeAccount, engineProfileTiers } from "./base-url";
 
 const saved = {
   ANTHROPIC_BASE_URL: process.env.ANTHROPIC_BASE_URL,
@@ -67,5 +67,15 @@ describe("engineHasFreeAccount", () => {
     profiles = [free];
     expect(await engineHasFreeAccount()).toBeNull();
     process.env.ANTHROPIC_BASE_URL = "http://127.0.0.1:1";
+  });
+});
+
+describe("engineProfileTiers", () => {
+  test("an `unknown` plan is left out, so the saved login's plan still counts", async () => {
+    profiles = [{ name: "auto-1", rateLimitTier: "default_claude_max_5x" }, { name: "auto-2", rateLimitTier: "unknown" }];
+    status = 200;
+    expect(await engineProfileTiers()).toEqual(new Map([["auto-1", "default_claude_max_5x"]]));
+    status = 500;
+    expect(await engineProfileTiers()).toBeNull();
   });
 });
