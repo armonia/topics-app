@@ -57,9 +57,14 @@ describe("PERMPOL-03 anything else reaches the model", () => {
   ]));
 
   test("a path outside the agent's folder and /tmp, also through a link or `..`", () => reviewed([
-    "cat ~/.topics-server-env", "cat ~/.zshenv", "cat ~/.topics/daemon-state.json", `cat ${homedir()}/.topics-server-env`, "cat /etc/hosts", "ls /", "stat /etc", `cat ${base}/outside/a.ts`, `cat ${base}/card-2/a.ts`, `cat ${spare}/link.txt`,
+    "cat ~/.zshenv", `cat ${homedir()}/.topics-server-env`, "cat /etc/hosts", "ls /", "stat /etc", `cat ${base}/outside/a.ts`, `cat ${base}/card-2/a.ts`, `cat ${spare}/link.txt`,
     ...at("cat ../outside/a.ts", "cat way-out/a.ts", "ls way-out", "ls ..", "git diff /etc/hosts a.ts", "git diff ../outside/a.ts a.ts", "cat missing.ts", "cat server"),
   ]));
+
+  // A credentials file that exists is refused before the model: what holds everywhere is that it never passes.
+  test("a credentials file never passes on its own", () => {
+    for (const line of ["cat ~/.topics-server-env", "cat ~/.topics/daemon-state.json"]) expect([line, verdict(line)[1] === "allow"]).toEqual([line, false]);
+  });
 
   test("a name of a secret, or a link to one", () => reviewed([
     `cat ${spare}/client-secret.txt`,
