@@ -178,7 +178,9 @@ async fn a_turn_in_the_built_server_cannot_destroy_and_can_still_work() {
     provider.send_chat("topic:guard", "go", handler, SendOptions::default()).await.unwrap();
 
     let seen = seen.lock().unwrap().clone();
-    assert!(errors.lock().unwrap().is_empty(), "{errors:?}");
+    // The daemon's whole log: its last lines alone lose the exception that killed it.
+    let daemon_log = std::fs::read_to_string(base.join("bridge/daemon.log")).unwrap_or_default();
+    assert!(errors.lock().unwrap().is_empty(), "{errors:?}\n{daemon_log}");
     assert_eq!(seen.len(), 7, "{seen:?}");
     for (n, (result, is_error)) in seen.iter().take(6).enumerate() {
         assert_eq!(*is_error, Some(true), "call {n} was not refused: {result}");
