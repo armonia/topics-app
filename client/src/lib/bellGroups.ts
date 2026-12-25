@@ -237,12 +237,13 @@ export function bellLayout(input: {
   model: { waiting: readonly InboxItem[]; finished: readonly InboxItem[] };
   hub: BellHub;
   cards: readonly BellCard[];
-  now: number;
+  /** When the ages are measured; the clock of the call unless a test says. */
+  now?: number;
   needsYou?: readonly NeedsYouRow[] | null;
   openQuestions?: readonly BellOpenQuestion[];
   health?: readonly HealthProblem[];
 }): BellLayout {
-  const { model, hub, cards, now, needsYou = null, openQuestions = [], health = [] } = input;
+  const { model, hub, cards, now = Date.now(), needsYou = null, openQuestions = [], health = [] } = input;
   let counted = countedOf(needsYou ? [] : model.waiting, needsYou ? NO_HUB : hub, needsYou ? [] : cards, openQuestions, now);
   if (needsYou) {
     counted = [...counted, ...needsYou.map((row): Counted => ({

@@ -159,7 +159,7 @@ export function TabNotificationProvider({ children }: { children: ReactNode }) {
   const bell = useMemo((): BellLedger => {
     const model = inboxModel(attention, topics, terminalSessions, boardTasks);
     const layout = bellLayout({
-      model, hub: hubPart?.hub ?? NO_HUB, cards: boardTasks, now: Date.now(), openQuestions: asked, health: problems ?? [],
+      model, hub: hubPart?.hub ?? NO_HUB, cards: boardTasks, openQuestions: asked, health: problems ?? [],
       needsYou: needsYou.mode === 'needs-you' ? needsYou.rows : null,
     });
     return {
