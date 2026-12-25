@@ -1,6 +1,7 @@
 /**
  * REST of the Plan (Project -> Area -> Milestone -> Card -> Sources). Logic is
- * in `services/plan.ts`; this file only routes and maps errors.
+ * in `services/plan.ts` (big cards: `plan-big-card.ts`, `plan-forecast.ts`); this
+ * file only routes and maps errors.
  * No route touches the cards: linking or deleting in the Plan never changes the board.
  */
 import type { AppContext, RouteHandler } from "../types";
@@ -8,16 +9,30 @@ import {
   PlanError, addSource, buildPlan, createArea, createMilestone, deleteArea, deleteMilestone,
   deleteSource, linkTask, unlinkTask, updateArea, updateMilestone,
 } from "../services/plan";
+import { createPlanForecaster, type PlanForecaster } from "../services/plan-forecast";
+import { listBigCards, saveBigCard } from "../services/plan-big-card";
 
-export function createPlanRouter(ctx: AppContext, opts?: { listProjectDirs?: () => string[] }): RouteHandler {
+const fail = (json: AppContext["json"], e: unknown): Response => {
+  if (e instanceof PlanError) {
+    return json({ error: e.message, code: e.code }, e.code === "not_found" ? 404 : e.code === "conflict" ? 409 : 400);
+  }
+  throw e;
+};
+
+/** The agent's door to the big cards of ITS board; the tasks router proves the session and names the project. */
+export function sessionBigCards(
+  ctx: Pick<AppContext, "db" | "json">, projectId: string, method: string, url: URL, body: unknown,
+): Response | null {
+  try {
+    if (method === "GET") return ctx.json({ bigCards: listBigCards(ctx.db, projectId, url.searchParams.get("title") ?? undefined) });
+    if (method === "PUT") return ctx.json({ bigCard: saveBigCard(ctx.db, projectId, (body ?? {}) as Record<string, unknown>) });
+    return null;
+  } catch (e) { return fail(ctx.json, e); }
+}
+
+export function createPlanRouter(ctx: AppContext, opts?: { listProjectDirs?: () => string[]; forecaster?: PlanForecaster }): RouteHandler {
   const { db, json, readJSON, matchRoute } = ctx;
-
-  const fail = (e: unknown): Response => {
-    if (e instanceof PlanError) {
-      return json({ error: e.message, code: e.code }, e.code === "not_found" ? 404 : e.code === "conflict" ? 409 : 400);
-    }
-    throw e;
-  };
+  const forecaster = opts?.forecaster ?? createPlanForecaster(db);
   const body = async (req: Request): Promise<Record<string, unknown>> => {
     try {
       const b = await readJSON(req);
@@ -34,6 +49,20 @@ export function createPlanRouter(ctx: AppContext, opts?: { listProjectDirs?: () 
         try { knownDirs = opts?.listProjectDirs?.() ?? []; } catch { /* best-effort: names fall back to the registered ones */ }
         return json(buildPlan(db, { projectId: p.get("projectId") ?? undefined, includeDone: p.get("includeDone") === "1", knownDirs }));
       }
+      if (pathname === "/api/plan/forecast" && method === "GET") {
+        const projectId = url.searchParams.get("projectId");
+        const title = url.searchParams.get("title");
+        if (!projectId || !title) return json({ error: "projectId and title are required", code: "invalid_input" }, 400);
+        const forecast = forecaster.read(projectId, title);
+        return forecast ? json(forecast) : json({ error: "big card not found", code: "not_found" }, 404);
+      }
+      if (pathname === "/api/plan/big-cards") {
+        const b = method === "PUT" ? await body(req) : null;
+        const projectId = url.searchParams.get("projectId") ?? (typeof b?.projectId === "string" ? b.projectId : "");
+        if (!projectId) return json({ error: "projectId is required", code: "invalid_input" }, 400);
+        return sessionBigCards(ctx, projectId, method, url, b);
+      }
+
       if (pathname === "/api/plan/areas" && method === "POST") return json(createArea(db, await body(req)), 201);
       const area = matchRoute(pathname, "/api/plan/areas/:id");
       if (area && method === "PATCH") return json(updateArea(db, area.id, await body(req)));
@@ -52,6 +81,6 @@ export function createPlanRouter(ctx: AppContext, opts?: { listProjectDirs?: () 
       const src = matchRoute(pathname, "/api/plan/sources/:id");
       if (src && method === "DELETE") { deleteSource(db, src.id); return json({ ok: true }); }
       return null;
-    } catch (e) { return fail(e); }
+    } catch (e) { return fail(json, e); }
   };
 }
