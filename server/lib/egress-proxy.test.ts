@@ -225,3 +225,40 @@ describe("the proxy server", () => {
     expect(got).toStartWith("HTTP/1.1 405 ");
   });
 });
+
+/** The guard the bridge screenshot browser goes through (card 8094c6f1). */
+describe("the proxy with an address guard", () => {
+  const dialled: string[] = [];
+  const names: Record<string, string[]> = {
+    "inward.test": ["127.0.0.1"],
+    "mixed.test": ["93.184.216.34", "10.0.0.2"],
+  };
+
+  async function status(host: string): Promise<string> {
+    const proxy = await startEgressProxy({
+      dial: {
+        resolve: async (h) => names[h] ?? [h],
+        dial: (ip, p) => { dialled.push(ip); return fakeNet("live", p); },
+        accept: (ip) => ip === "93.184.216.34",
+      },
+    });
+    const { port, username, password } = new URL(proxy.url);
+    const auth = "Basic " + Buffer.from(`${username}:${password}`).toString("base64");
+    return new Promise((resolve, reject) => {
+      const c = net.connect({ host: "127.0.0.1", port: Number(port) });
+      c.once("data", (d) => { c.destroy(); void proxy.close(); resolve(d.toString().split("\r\n")[0]!); });
+      c.on("error", reject);
+      c.write(`CONNECT ${host}:443 HTTP/1.1\r\nProxy-Authorization: ${auth}\r\n\r\n`);
+    });
+  }
+
+  test("a name that resolves to a refused address is not dialled, not even next to a public one", async () => {
+    for (const host of ["inward.test", "mixed.test", "127.0.0.1"]) expect(await status(host)).toBe("HTTP/1.1 403 Forbidden");
+    expect(dialled).toEqual([]);
+  }, 30_000);
+
+  test("an accepted address tunnels", async () => {
+    expect(await status("93.184.216.34")).toBe("HTTP/1.1 200 Connection Established");
+    expect(dialled).toEqual(["93.184.216.34"]);
+  }, 30_000);
+});

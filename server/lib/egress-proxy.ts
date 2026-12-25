@@ -10,6 +10,10 @@
  * HTTPS_PROXY here makes the dead address invisible, without sudo or
  * /etc/hosts, for anyone on any network.
  *
+ * With `accept` it is also an address guard: a host that resolves to a refused
+ * address gets 403, and the address checked is the address dialled, so no
+ * second DNS answer can slip in between. The bridge screenshot browser uses it.
+ *
  * Bound to 127.0.0.1 and gated by a per-process secret: only the children we
  * hand the URL to can tunnel through it.
  */
@@ -34,7 +38,11 @@ export interface DialOptions {
   dial?: Dial;
   attemptDelayMs?: number;
   timeoutMs?: number;
+  /** When set, one resolved address it rejects refuses the whole host. */
+  accept?: (address: string) => boolean;
 }
+
+export class RefusedAddressError extends Error {}
 
 /** RFC 8305 §4: alternate the families so a dead one costs a single attempt delay. */
 export function interleaveFamilies(addrs: ReadonlyArray<{ address: string; family: number }>): string[] {
@@ -70,6 +78,9 @@ export async function connectFirstReachable(host: string, port: number, opts: Di
   const attemptDelayMs = opts.attemptDelayMs ?? ATTEMPT_DELAY_MS;
   const timeoutMs = opts.timeoutMs ?? CONNECT_TIMEOUT_MS;
   if (addresses.length === 0) throw new Error(`${host}: the resolver returned no address`);
+  const { accept } = opts;
+  const refused = accept && addresses.find((ip) => !accept(ip));
+  if (refused) throw new RefusedAddressError(`${host}:${port}: refused address ${refused}`);
 
   return new Promise<net.Socket>((resolve, reject) => {
     const pending = new Set<net.Socket>();
@@ -191,7 +202,7 @@ function handleClient(client: net.Socket, expectedAuth: string, dialOpts: DialOp
       },
       (err: Error) => {
         console.warn(`[egress-proxy] ${err.message}`);
-        client.end("HTTP/1.1 502 Bad Gateway\r\n\r\n");
+        client.end(err instanceof RefusedAddressError ? "HTTP/1.1 403 Forbidden\r\n\r\n" : "HTTP/1.1 502 Bad Gateway\r\n\r\n");
       },
     );
   };
