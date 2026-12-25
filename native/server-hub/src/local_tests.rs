@@ -45,6 +45,16 @@ impl World for Fake {
     fn has_grant(&self, _: &[Grantee], kind: &str, id: &str) -> bool {
         lock(&self.grants).iter().any(|(k, i)| k == kind && i == id)
     }
+    fn own_frames(&self, message: &Value) -> Option<OwnFrame<'_>> {
+        let frame = message.clone();
+        (frame["type"] == "attention:updated").then(|| {
+            Box::new(move |device: Option<&str>| {
+                let mut own = frame.clone();
+                own["heardBy"] = json!(device.unwrap_or("owner"));
+                own
+            }) as OwnFrame<'_>
+        })
+    }
     fn topic_id_of_session(&self, session_key: &str) -> Option<String> {
         session_key.strip_prefix("s-").map(str::to_string)
     }
@@ -301,4 +311,19 @@ fn the_frame_lists_are_those_of_the_typescript() {
     let mut topic: Vec<String> = outbound[start..].lines().filter_map(|l| l.trim().strip_suffix("': 'topic',")?.strip_prefix('\'').map(str::to_string)).collect();
     topic.sort();
     assert_eq!(topic, sorted(&TOPIC_FRAMES));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn each_window_gets_its_own_frame_by_device_and_a_guest_the_shared_one() {
+    let (hub, world) = hub();
+    lock(&world.grants).push(("topic".into(), "shared".into()));
+    let unconfined = Principals { confined: false, rev: 1.0, ..Principals::default() };
+    let mut owner = Peer::owner(&hub).await;
+    let mut paired = Peer::open(&hub, Admission { device_id: Some("tablet".into()), principals: Some(unconfined), ..Admission::default() }).await;
+    owner.drain().await;
+    paired.drain().await;
+    hub.broadcast_to_all(json!({ "type": "attention:updated", "row": {} }));
+    let heard = |frames: Vec<Value>| frames.into_iter().filter(|f| f["type"] == "attention:updated").map(|f| f["heardBy"].clone()).collect::<Vec<_>>();
+    assert_eq!(heard(owner.drain().await), [json!("owner")]);
+    assert_eq!(heard(paired.drain().await), [json!("tablet")]);
 }

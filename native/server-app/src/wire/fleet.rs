@@ -4,7 +4,7 @@
 //! and `machines` (other computers, pairing, health, memory, primary).
 
 mod machines;
-mod processes;
+pub(crate) mod processes;
 
 use std::sync::Arc;
 
