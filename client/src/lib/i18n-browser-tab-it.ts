@@ -10,7 +10,6 @@ import type { Dict } from './i18n-types';
 
 const BROWSER_TAB_IT: Dict = {
   'browser.nav.empty': 'Nessuna voce',
-  'browser.spawner.titleNamed': 'Torna alla chat "{name}"',
   'browser.spawner.title': 'Torna alla chat che ha aperto questo browser',
   'browser.spawner.aria': 'Torna alla chat spawner',
   'browser.url.placeholder': 'Cerca o inserisci un indirizzo',
@@ -105,7 +104,6 @@ const BROWSER_TAB_IT: Dict = {
   'browser.menu.imageNotCopyable': "Immagine non copiabile (il sito non lo consente). L'indirizzo sì.",
   'browser.menu.copyAddress': 'Copia indirizzo',
   'browser.toolbar.refresh': 'Ricarica',
-  'browser.toolbar.recentUrls': 'Indirizzi recenti',
   'browser.native.initializing': 'Avvio del browser nativo...',
 
   'browser.navError.unknown': 'Caricamento fallito (codice {code})',
