@@ -253,9 +253,8 @@ export interface AppBehaviorSettings extends SessionDefaultSettings {
    *  `null` or `false` = OFF: it writes objects into the user's repository on
    *  every turn, so it is turned on by hand or not at all. */
   turnCheckpointsEnabled: boolean | null;
-  /** Hold off idle sleep while an agent works. `null` = on. */
-  keepAwakeEnabled: boolean | null;
-  heatControlEnabled: boolean | null;
+  keepAwakeEnabled: boolean | null; // hold off idle sleep while an agent works; `null` = on
+  heatControlEnabled: boolean | null; // slow work down while the computer is busy; `null` = on
   preJobAwakeMinutes: number | null; // keep-awake minutes before the next job; `null` = off
   scheduleWakeEnabled: boolean | null; // macOS one-shot pmset wake before the next job; `null` = off
   /** The calendar sync (card aa641133). `null` or `false` = off, and nothing
