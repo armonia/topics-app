@@ -155,7 +155,8 @@ export function Select<T extends string>({
         align={align}
         role={footer ? 'dialog' : 'listbox'}
         ariaLabel={ariaLabel}
-        width={{ anchor: anchorWidth }}
+        // A command can carry a name of any length: at the trigger's width it broke letter by letter.
+        width={footer ? 'list' : { anchor: anchorWidth }}
       >
         {footer ? (
           <>
