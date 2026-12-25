@@ -20,6 +20,7 @@ use crate::App;
 mod board;
 mod host;
 mod identity;
+pub(crate) use identity::request_author;
 mod service;
 
 /// Bun's own limit on a request body.
