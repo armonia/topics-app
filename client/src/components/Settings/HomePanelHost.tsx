@@ -29,12 +29,11 @@
  * trigger) is the same frame the user menu's form levels use
  * (`FormPanelFrame`), on the same `Menu` primitive.
  */
-import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from 'react';
-import { X } from 'lucide-react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { ErrorBoundary } from '../Shared/ErrorBoundary';
 import { useT } from '@/hooks/useT';
 import { onBeforeBundleReload } from '@/lib/devBundleReload';
-import { POPOVER_SURFACE, Z_POPOVER } from '@/lib/popoverStyles';
+import { Dialog } from '../Shared/Dialog';
 import { closeAllPopovers, closePopoversAround } from '@/lib/popoverRegistry';
 import {
   HOME_ANCHOR_ATTR, HOME_ANCHOR_FOCUSED_ATTR, OPEN_HOME_EVENT, OPEN_MODEL_SELECTOR_EVENT, isPanelHome,
@@ -83,6 +82,7 @@ function onScreen(r: DOMRect): boolean {
 }
 
 export function HomePanelHost() {
+  const tr = useT();
   const [request, setRequest] = useState<HomeRequest | null>(null);
   const close = useCallback(() => setRequest(null), []);
 
@@ -142,38 +142,21 @@ export function HomePanelHost() {
 
   if (!request) return null;
   // ITS OWN NET, like the other panels: without it a panel whose chunk did not
-  // load went up to the app's boundary and took the sidebar with it.
+  // load went up to the app's boundary and took the sidebar with it. The box is
+  // the shared dialog: the panel's own frame may be what failed to load.
   return (
-    <ErrorBoundary key={request.n} fallbackMessageKey="crash.settings" frame={(fallback) => <FailedPanel onClose={close}>{fallback}</FailedPanel>}>
+    <ErrorBoundary
+      key={request.n}
+      fallbackMessageKey="crash.settings"
+      frame={(fallback) => (
+        <Dialog title={tr(`home.${request.home}`)} onClose={close} testId="home-panel-failed">
+          {fallback}
+        </Dialog>
+      )}
+    >
       <Suspense fallback={null}>
         <HomePanel request={request} onClose={close} />
       </Suspense>
     </ErrorBoundary>
   );
 }
-
-/** Where a panel that could not be drawn says so: a box of the panel's width,
- *  made of what is already loaded (the panel's own frame may be what failed). */
-function FailedPanel({ onClose, children }: { onClose: () => void; children: ReactNode }) {
-  const tr = useT();
-  return (
-    <div
-      role="dialog"
-      data-testid="home-panel-failed"
-      className={`${POPOVER_SURFACE} fixed left-1/2 top-[12vh] w-[min(420px,calc(100vw-2rem))] -translate-x-1/2`}
-      style={{ zIndex: Z_POPOVER }}
-    >
-      <button
-        type="button"
-        onClick={onClose}
-        aria-label={tr('common.close')}
-        title={tr('common.close')}
-        className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded text-app-text-tertiary hover:bg-app-hover hover:text-app-text coarse:h-11 coarse:w-11"
-      >
-        <X size={14} />
-      </button>
-      {children}
-    </div>
-  );
-}
-

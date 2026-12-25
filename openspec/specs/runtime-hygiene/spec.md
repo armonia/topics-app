@@ -747,6 +747,17 @@ raggiungibile, SHALL aprire il menu: WebKit ricorda un modulo fallito per tutta
 la vita del documento, quindi il nuovo tentativo SHALL chiederlo con un URL
 nuovo.
 
+Un pannello il cui chunk non arriva SHALL guastarsi da solo: il resto
+dell'app, barra laterale compresa, SHALL restare. La sua «Ricarica», a server
+tornato, SHALL riportare la finestra con quel pannello aperto, anche in WebKit,
+che dopo un ricarico rifiuta ancora un chunk fallito se non lo si richiede
+prima.
+
+#### Scenario: un pannello mai aperto, col server giù
+- **GIVEN** un pannello mai aperto e il server spento
+- **WHEN** lo si apre, il server torna e si preme «Ricarica»
+- **THEN** la barra laterale SHALL essere rimasta visibile e il pannello SHALL aprirsi
+
 #### Scenario: il chunk del menu risponde 404
 - **GIVEN** una chat aperta e il chunk del menu che risponde 404
 - **WHEN** si clicca il chip del modello
