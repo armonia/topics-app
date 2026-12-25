@@ -43,6 +43,8 @@ export interface NodeProofDeps {
   /** The folder the throwaway checkouts live in (`scratchDir("node-proofs")`). */
   root: string;
   /** The floor: a sentence when one more server must not start, else `null`. Reads memory and disk. */
+  /** The computer is hot: the proof, a full build of the interface, waits its turn like the rest. */
+  hot?(): boolean;
   floorBlock(): string | null;
   /** Does the branch touch a file that needs a proof? Answered from the repo, no worktree needed. */
   touchesUi(taskId: string, repo: string, branch: string): boolean;
@@ -76,6 +78,7 @@ export const NODE_PROOF_NOTE_PREFIX = "Prova visiva D20: non scritta (consegna d
 const DEFAULT_PROVE_TIMEOUT_MS = 6 * 60_000;
 const DEFAULT_FLOOR_WAIT_MS = 4 * 60_000;
 const DEFAULT_FLOOR_POLL_MS = 15_000;
+const HEAT_WAIT_MS = 30 * 60_000;
 
 /**
  * The worktrees lent to cards that have none of their own. The preview manager asks
@@ -116,6 +119,8 @@ export function createNodeProver(deps: NodeProofDeps, opts: NodeProofOptions = {
   /** Waits the floor out up to `floorWaitMs`. `null` = open, else the last sentence it said. */
   async function waitForFloor(): Promise<string | null> {
     let waited = 0;
+    // Heat delays the proof without spending the floor's own patience; after half an hour it goes anyway.
+    for (let held = 0; deps.hot?.() && held < HEAT_WAIT_MS; held += floorPollMs) await sleep(floorPollMs);
     for (;;) {
       const blocked = deps.floorBlock();
       if (!blocked) return null;

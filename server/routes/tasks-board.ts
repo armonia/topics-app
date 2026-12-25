@@ -11,6 +11,8 @@ import { boardListBody, parseDoneLimit } from "./board-list";
 import { askClassRefusal, parseAskClass, restartAskRefusal } from "../../shared/ask-class";
 import { resolveReservedAskClasses } from "../services/app-settings";
 import type { AppContext } from "../types";
+import { sharedTurnCeiling } from "../services/turn-ceiling";
+import { currentDispatchBlock, MACHINE_HOT } from "../services/dispatch-block-signal";
 import { titoloMigliore } from "../services/task-title";
 import { isLandedWork, NOTE_ARCHIVED_BY_HUMAN, NOTE_STOPPED_BY_HUMAN, NOTE_UNQUEUED_BY_HUMAN, PARKED_STOPPED, pressedADeadQuickReply, type TaskStatus } from "../../shared/board";
 import { findDuplicateGroups } from "../../shared/task-similarity";
@@ -576,6 +578,9 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         return json({ error: "dispatcher unavailable", code: "dispatcher_unavailable" }, 503);
       }
       try {
+        // Starting a card the heat holds is a person's decision, never an agent's.
+        const hot = currentDispatchBlock()?.reason === MACHINE_HOT;
+        if (hot && !isPersonByInterface(req, ctx.db)) return json(personOnlyBody("starting a card held for load"), 403);
         const result = await startDispatcher.startAnyway(projectId, taskId);
         if (!result.ok) {
           const code = result.code ?? "start_rejected";
@@ -586,6 +591,9 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         }
         // `once` makes concurrent retries leave one trace on the card even
         // when the dispatcher correctly treats both requests as accepted.
+        // Its first turn would otherwise wait at the turn ceiling for the same heat.
+        const topicId = svc.get(task.id, { projectId })?.task.assignedTopicId;
+        if (hot && topicId) sharedTurnCeiling()?.release("topic:" + topicId.slice(0, 8));
         svc.addComment({
           taskId: task.id,
           projectId,
