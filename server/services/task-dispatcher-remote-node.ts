@@ -19,6 +19,7 @@
  * (`task-dispatcher-remote-node.test.ts`).
  */
 import { WORK_BOOK_EVERY_MS } from "./tasks/work-clock";
+import { earlierBranchesOf } from "./approve-delivery-guard";
 import { runsOnNodeNote, nodeKeepsOldCopyNote, branchFromNodeNote, noBranchRequeueNote, NO_BRANCH_REQUEUE_NOTE } from "../../shared/person-copy";
 import { basename } from "node:path";
 import { isModelUnavailable, MODEL_SKIP_MS } from "./dispatch-overflow";
@@ -1497,8 +1498,11 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
     const name = nodeName(node.machineId);
     // The slot goes first: the run is over on the node, and what follows is
     // bookkeeping this board owes the card, not a run to keep polling.
+    // The run stays OPEN until this round's delivery is on the card: a restart in
+    // the download or in the plant then reattaches and lands it again. Closed
+    // here, the restart concluded whatever delivery the row still held, the
+    // round before (2604bf7b) or none at all (8a6718f0).
     inFlight.delete(taskId);
-    svc.closeNodeRun(taskId);
     const task = svc.get(taskId)?.task;
     if (!task) return;
     const branch = report.deliveryBranch;
@@ -1535,34 +1539,43 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
       // The bundle download and the plant are awaits: a card closed meanwhile
       // keeps the delivery it was closed with, and the run is cancelled.
       if (svc.get(taskId)?.task?.status === "done") {
+        svc.closeNodeRun(taskId);
         await retireDoneRun(taskId, node);
         return;
       }
       // Taken while the branch was coming over: no delivery is applied.
       if (svc.isHeld(taskId)) {
+        svc.closeNodeRun(taskId);
         if (await cancelOnNode(node)) lastNodeRun.delete(taskId);
         return;
       }
       if (planted.planted) {
-        // The visual proof goes on the branch BEFORE the delivery is recorded, so the card's
-        // tip already carries it. Never blocks the delivery: a failure leaves a note on the card.
+        const record = () => {
+          try {
+            // `recordDelivery` and not `setDeliveryBranch` alone: the commit and
+            // the diffstat come from the node, and a card in review with a branch
+            // but no commit has nothing for the landing to check.
+            svc.recordDelivery({
+              taskId,
+              branch,
+              commit: planted.commit ?? report.deliveryCommit,
+              stat: nodeStat(report.stat),
+            });
+          } catch (err) { log(`nodo: consegna non registrata su ${taskId}`, err); }
+        };
+        // Recorded as soon as it is planted, and only then is the run closed. The proof commits on
+        // top of the branch: with the run still open, a restart in it would plant the node's bundle
+        // over that commit and git would refuse it (not fast-forward).
+        record();
+        svc.closeNodeRun(taskId);
+        // The visual proof goes on the branch before review, so the card's tip carries it.
+        // Never blocks the delivery: a failure leaves a note on the card.
         if (host.proveDelivery) {
           try {
             const proven = await host.proveDelivery(taskId, branch);
-            if (proven) planted = { ...planted, commit: proven };
+            if (proven) { planted = { ...planted, commit: proven }; record(); }
           } catch (err) { log(`nodo: prova visiva di ${taskId} non scritta`, err); }
         }
-        try {
-          // `recordDelivery` and not `setDeliveryBranch` alone: the commit and
-          // the diffstat come from the node, and a card in review with a branch
-          // but no commit has nothing for the landing to check.
-          svc.recordDelivery({
-            taskId,
-            branch,
-            commit: planted.commit ?? report.deliveryCommit,
-            stat: nodeStat(report.stat),
-          });
-        } catch (err) { log(`nodo: consegna non registrata su ${taskId}`, err); }
         // The same seam the local delivery uses. It writes nothing when the
         // card has no worktree here, which is a remote card by definition:
         // harmless, and it keeps the two lanes on one road.
@@ -1593,10 +1606,13 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
       : !branch && !report.reason && !report.dispatchError;
     // A run that produced commits ends the streak: the next empty one is a first, not a repeat.
     if (!producedNothing) emptyRunBlocks.delete(taskId);
-    if (fresh && producedNothing && await returnEmptyNodeRunToTodo(
+    const returned = !!fresh && producedNothing && await returnEmptyNodeRunToTodo(
       { svc, releaseAndEmit, emit, log, lastBlock: emptyRunBlocks, nameOf: nodeName, deliveryLanded: host.deliveryLanded, repoPathOfTask: host.repoPathOfTask, mainIsRed: host.mainIsRed, node: nodeNeeds(node, report) },
       fresh, name,
-    )) return;
+    );
+    // The paths that recorded nothing above (no branch, plant failed) close the run here.
+    svc.closeNodeRun(taskId);
+    if (returned) return;
     // Everything from here on is the verdict on the delivery, run once the pre-review bar has answered.
     await finishLanding({
       taskId, name, branch: branch ?? null, planted, fresh: !!fresh,
@@ -1607,7 +1623,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
 
   /**
    * A delivery of THIS round, recorded before a restart and never concluded: the run is closed
-   * (`landNodeDeliveryUnguarded` closes it first), the card is still in progress, and the
+   * (`landNodeDeliveryUnguarded` closes it only once the delivery is on the card), the card is still in progress, and the
    * recorded tip is not the one a review sent back (`priorCommit`). A chip at `starting` is a
    * launch cut before its run (see `queueAfterRestart`), never a landing.
    */
@@ -2126,6 +2142,13 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
     const taskId = task.id;
     const bounced = nodePreReviewBounces(svc.get(taskId)?.comments ?? []);
     try {
+      // Nothing recorded on a card that has delivered before: the work of this round is on a branch
+      // the row does not name, and a review would be approved over no delivery at all.
+      const earlier = earlierBranchesOf(task);
+      if (!task.deliveryBranch && !task.deliveryCommit && earlier.length > 0) {
+        parkNodeCard(task, `La consegna del nodo non è in review: la card non ha registrato nessun ramo né commit, e ha già lavoro su ${earlier.map((b) => `\`${b}\``).join(", ")}. Controlla su origin qual è il ramo buono, poi rimandala.`);
+        return;
+      }
       if (task.checksState === "fail" && bounced < MAX_AUTO_BOUNCES) {
         releaseAndEmit({ taskId, requeue: true, rollbackAttempt: true });
         svc.addComment({ taskId, author: "system", content: nodePreReviewRedMessage(bounced + 1, "I check della consegna sono rossi: guarda il loro esito sulla card.") });
