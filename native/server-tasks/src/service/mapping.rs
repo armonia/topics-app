@@ -678,7 +678,7 @@ fn map_row(svc: &TaskService, r: &Row, b: &Batch) -> Result<Task> {
         machine_id: text(r, "machine_id"),
         stay_local: truthy(r, "stay_local") && !truthy_text(r, "stay_local_until").is_some_and(|u| u <= now),
         auto_merge_intent: match text(r, "auto_merge_intent").as_deref() {
-            Some(v @ ("yes" | "no")) => v.into(),
+            Some(v @ ("yes" | "no" | "ai_ask")) => v.into(),
             _ => "board".into(),
         },
         overflow_skip_machine: skipped.as_ref().and_then(|s| s.last().cloned()),

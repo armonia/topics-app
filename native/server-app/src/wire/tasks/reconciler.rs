@@ -27,6 +27,7 @@ use topics_server_tasks::reconciler::{
     same_commit, BranchFact, CardFacts, ChecksFact, ChecksState, Fact, FactsPort, Holds, LandState, Policy, PrFact, PrState,
     ReconcilerPass, ReviewFact, ReviewState, Status, TurnState, READ_TIMEOUT_MS,
 };
+use topics_server_core::step_owners;
 use topics_server_tasks::side::cards::workflow::read_workflow_rules;
 use topics_server_tasks::ListTasksInput;
 
@@ -211,6 +212,8 @@ impl FactsPort for TopicsFacts {
             })
             .map_err(|e| e.message)?;
         let Some((detail, settings)) = got else { return Ok(None) };
+        let auto_merge_on = serde_json::to_value(&settings).map_err(|e| e.to_string())?["dispatchAutoMerge"] == Value::Bool(true);
+        let owners = self.0.board.read(|svc| Ok(step_owners::land_owners(svc.db, card_id, auto_merge_on))).map_err(|e| e.message)?.map_err(|e| e.to_string())?.unwrap_or_default();
         let t = serde_json::to_value(&detail.task).map_err(|e| e.to_string())?;
         let comments = serde_json::to_value(&detail.comments).map_err(|e| e.to_string())?;
         let speech: Vec<ThreadComment> = detail
@@ -232,7 +235,9 @@ impl FactsPort for TopicsFacts {
         let dispatch_state = filled(&t, "dispatchState");
 
         let ask = text(&t, "humanAsk").unwrap_or("");
-        let question = if workflow::ask_needs_person(&SharedPorts, ask, text(&t, "humanAskClass")) {
+        let question = if owners.held {
+            Some("a person took the card".to_string())
+        } else if workflow::ask_needs_person(&SharedPorts, ask, text(&t, "humanAskClass")) {
             Some(ask.to_string())
         } else if (review || in_progress) && thread::agent_ask_in_thread(&comments).is_some() {
             Some("the agent's last word is a question".to_string())
@@ -274,7 +279,13 @@ impl FactsPort for TopicsFacts {
                 dispatch_on: settings["autoDispatch"] == Value::Bool(true) && settings["dispatchPaused"] != Value::Bool(true),
                 checks_declared: settings["reviewChecks"].as_array().is_some_and(|c| !c.is_empty()),
                 review_required: (self.0.review_required)(&project_id)?,
-                merge_approved: filled(&t, "landIntent").is_some() || (intent != "no" && (intent == "yes" || auto_merge) && !visible),
+                // Where the AI does its part and then asks a person, no land of this server stands in for the yes.
+                merge_approved: intent != "no"
+                    && intent != "ai_ask"
+                    && !owners.held
+                    && !owners.conflict_asked
+                    && [&owners.owners.approval, &owners.owners.work, &owners.owners.review].iter().all(|o| o.as_str() != "ai_ask")
+                    && (filled(&t, "landIntent").is_some() || ((intent == "yes" || auto_merge) && owners.owners.approval != "person" && !visible)),
             },
             turn: match alive {
                 Some(true) => Fact::Known(TurnState::Live),
