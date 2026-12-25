@@ -14,6 +14,7 @@
  *
  * @covers WORKTREE-STD-03+WORKTREE-09
  */
+import { fakeTrash } from "../../tests/helpers/fake-trash";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
@@ -99,6 +100,7 @@ describe("the root pass of the worktree GC, on real git", () => {
         create: (i) => { const r: Row = { id: `row-${nextId++}`, ...i, status: "pending", createdAt: new Date().toISOString() }; rows.push(r); return r; },
         listNamesForProject: (pid) => new Set(rows.filter((r) => r.projectId === pid).map((r) => r.name ?? "")),
       },
+      trash: fakeTrash,
       worktreeManager: {
         worktreesDir: () => root,
         delete: async (id) => { deleted.push(id); const i = rows.findIndex((r) => r.id === id); if (i >= 0) rows.splice(i, 1); return true; },
@@ -352,6 +354,29 @@ describe("the root pass of the worktree GC, on real git", () => {
     expect(listQuarantine(root)).toEqual([]);
   });
 
+  test("an expired quarantine goes to the Trash too: without one, or when it refuses, the folder stays", async () => {
+    ghost("purge-me");
+    await runner().runWorktreeGc();
+    renameSync(join(root, QUARANTINE_DIR, readdirSync(join(root, QUARANTINE_DIR))[0]!), join(root, QUARANTINE_DIR, "2020-01-01"));
+    const settings = () => ({ abandonDays: 7, gcForeign: "off" as const, maxPerProject: 50, quarantineDays: 7 });
+    for (const trash of [undefined, async () => ({ ok: false, error: "disk" })]) {
+      expect((await runner({ settings, trash }).runWorktreeGc())!.root).toMatchObject({ purged: 0 });
+      expect(listQuarantine(root)).toHaveLength(1);
+    }
+  });
+
+  test("saved mode: a folder without .git cannot prove it is saved, so it is neither quarantined nor purged, and the plan says so", async () => {
+    const purge = ghost("purge-me");
+    await runner().runWorktreeGc();
+    renameSync(join(root, QUARANTINE_DIR, readdirSync(join(root, QUARANTINE_DIR))[0]!), join(root, QUARANTINE_DIR, "2020-01-01"));
+    const old = ghost("old-ghost");
+    const gc = runner({ settings: () => ({ abandonDays: 7, gcForeign: "off", maxPerProject: 50, quarantineDays: 7, savedOnly: true }) });
+    expect((await gc.planWorktreeGc())!.entries.filter((e) => e.action === "quarantine" || e.action === "purge")).toEqual([]);
+    expect((await gc.runWorktreeGc())!.root).toMatchObject({ ghostsQuarantined: 0, purged: 0, pruned: 0 });
+    expect(existsSync(old)).toBe(true);
+    expect(listQuarantine(root).map((q) => q.from)).toEqual([purge]);
+  });
+
   test("a root holding user data older than 24 h stays intact: nothing there carries Topics' marker", async () => {
     // The root a person might type by mistake: their home, a folder of projects, of documents.
     for (const rel of ["Documents/taxes", "Projects/app/src", "Code/site/docs", "Pictures/2026"]) {
@@ -539,7 +564,7 @@ describe("the root pass of the worktree GC, on real git", () => {
     });
     const summary = await gc.runWorktreeGc();
     expect(summary!.foreignRemoved).toBe(1);
-    expect(removed).toEqual([{ id: "adopted", opts: { deleteBranch: false, includeForeign: true, heldNow: expect.any(Function) } }]);
+    expect(removed).toEqual([{ id: "adopted", opts: { deleteBranch: false, includeForeign: true, heldNow: expect.any(Function), takeFolder: expect.any(Function) } }]);
   });
 
   test("gc_foreign=merged keeps one with uncommitted work", async () => {

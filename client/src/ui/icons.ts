@@ -32,6 +32,7 @@ export const FIELD_TONE: Record<FieldKind, Tone> = {
   bolt: 'neutral',
 };
 
+/** @knipignore used by the ui kit and its gallery, outside the production graph */
 export const NAV_ICON: Record<NavKind, LucideIcon> = {
   inbox: Inbox,
   flows: Workflow,
@@ -50,6 +51,7 @@ export const NAV_ICON: Record<NavKind, LucideIcon> = {
   team: Users,
 };
 
+/** @knipignore used by the ui kit and its gallery, outside the production graph */
 export const TAB_ICON: Record<UiTabKind, LucideIcon> = {
   flows: Workflow,
   record: FileText,

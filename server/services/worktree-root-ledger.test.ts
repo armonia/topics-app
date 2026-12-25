@@ -19,6 +19,7 @@ import { ownedWorktreeRoots } from "./worktree-root";
 import { rootsOfDatabase } from "./worktree-root-check";
 
 const DAY = 24 * 3600_000;
+const gone = async (p: string) => { rmSync(p, { recursive: true, force: true }); return true; };
 
 describe("the worktree root ledger", () => {
   let base: string;
@@ -83,13 +84,13 @@ describe("the worktree root ledger", () => {
     const dayDir = join(old, "..", "..");
     writeFileSync(join(dayDir, "stray.txt"), "x");
     // Somebody still works in it: due, and it stays.
-    expect(await purgeQuarantine(root, 7, now, undefined, async (p) => (p === old ? "processo nella cartella: bun" : null))).toBe(0);
+    expect(await purgeQuarantine(root, 7, now, gone, async (p) => (p === old ? "processo nella cartella: bun" : null))).toBe(0);
     expect(existsSync(old)).toBe(true);
-    expect(await purgeQuarantine(root, 7, now)).toBe(1);
+    expect(await purgeQuarantine(root, 7, now, gone)).toBe(1);
     expect(existsSync(old)).toBe(false);
     expect(existsSync(fresh)).toBe(true);
     expect(existsSync(join(dayDir, "stray.txt"))).toBe(true);
-    expect(await purgeQuarantine(root, 1, now)).toBe(1);
+    expect(await purgeQuarantine(root, 1, now, gone)).toBe(1);
     expect(existsSync(fresh)).toBe(false);
   });
 
@@ -97,12 +98,12 @@ describe("the worktree root ledger", () => {
     const movedAt = Date.parse("2026-11-24T23:58:00Z");
     const late = quarantineFolder(root, folder("proj/late"), new Date(movedAt))!;
     // Three minutes later, with the shortest setting the Settings offer: still there.
-    expect(await purgeQuarantine(root, 1, movedAt + 3 * 60_000)).toBe(0);
+    expect(await purgeQuarantine(root, 1, movedAt + 3 * 60_000, gone)).toBe(0);
     expect(existsSync(late)).toBe(true);
     // A minute short of a day: still there; a full day: gone.
-    expect(await purgeQuarantine(root, 1, movedAt + DAY - 60_000)).toBe(0);
+    expect(await purgeQuarantine(root, 1, movedAt + DAY - 60_000, gone)).toBe(0);
     expect(existsSync(late)).toBe(true);
-    expect(await purgeQuarantine(root, 1, movedAt + DAY)).toBe(1);
+    expect(await purgeQuarantine(root, 1, movedAt + DAY, gone)).toBe(1);
     expect(existsSync(late)).toBe(false);
   });
 
@@ -111,9 +112,9 @@ describe("the worktree root ledger", () => {
     const stranger = join(root, QUARANTINE_DIR, "my-stuff", "proj", "keep");
     mkdirSync(legacy, { recursive: true });
     mkdirSync(stranger, { recursive: true });
-    expect(await purgeQuarantine(root, 1, Date.parse("2026-11-25T23:59:00Z"))).toBe(0);
+    expect(await purgeQuarantine(root, 1, Date.parse("2026-11-25T23:59:00Z"), gone)).toBe(0);
     expect(existsSync(legacy)).toBe(true);
-    expect(await purgeQuarantine(root, 1, Date.parse("2026-11-26T00:00:00Z"))).toBe(1);
+    expect(await purgeQuarantine(root, 1, Date.parse("2026-11-26T00:00:00Z"), gone)).toBe(1);
     expect(existsSync(stranger)).toBe(true);
   });
 
@@ -165,6 +166,6 @@ describe("the worktree root ledger", () => {
     const q = quarantineFolder(root, folder("proj/aging"), new Date())!;
     const dayDir = join(q, "..", "..");
     renameSync(dayDir, join(root, QUARANTINE_DIR, "2000-01-01"));
-    expect(await purgeQuarantine(root, 7, Date.now() - DAY)).toBe(1);
+    expect(await purgeQuarantine(root, 7, Date.now() - DAY, gone)).toBe(1);
   });
 });

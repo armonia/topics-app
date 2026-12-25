@@ -122,6 +122,10 @@ Un progetto della barra laterale ha lo stesso raggio chiuso e aperto (8 px): apr
 ne cambia la forma. Lo controllano `tests/unit/project-island-radius.test.ts` e
 `tests/e2e/sidebar-project-island.spec.ts`.
 
+Le barre che stanno sopra una lista hanno la forma di una tab e compaiono solo quando qualcosa
+ci passa sotto. Così si capisce che le righe scorrono dietro un oggetto, e a riposo non c'è
+niente in più da guardare (`tests/e2e/sidebar-one-motion.spec.ts`).
+
 ## Components
 
 Righe dense di lista, card della board, chip di stato, tab, tendine, modali, la tray della
@@ -159,7 +163,9 @@ barra dei menu.
   Chi la segue, Workflow» con icone; etichette e campo di ricerca seguono la larghezza della board.
 - La finestra di un progetto con le tab di lato (25/11 «Sì, va bene»): solo il titolo, che al
   passaggio prende il fondo della tab e si trascina nello split; i comandi del progetto a destra
-  sulla stessa riga; nessun «+» lì, resta quello sulla riga del progetto nella colonna.
+  sulla stessa riga; nessun «+» lì, resta quello sulla riga del progetto nella colonna. Superata il
+  23/12 («breadcrumb interattivo top come fa anche tipo vs code») nel solo titolo: dice progetto ›
+  chat madre o cartella › nome, e il progetto è il primo pezzo, che si trascina come prima.
 - Il titolo come tab vera e le isole del progetto (25/11 «Va bene», #1684): con le tab di lato il
   titolo è la tab in primo piano (icona, menu, X col conto alla rovescia, badge, indirizzo intero
   del browser) e la striscia non torna nemmeno a colonna chiusa; i comandi del progetto restano sul
@@ -170,7 +176,7 @@ barra dei menu.
   di focus sulle righe.
 - La tab del browser nel titolo e la grammatica delle righe (26/11 «Approvato», #1688 e #1695):
   dentro un progetto il browser in primo piano è il titolo, alto una riga e largo quanto la tab
-  attiva della striscia (300 il browser, 150 le altre) con l'indirizzo, e la sua pagina è un'isola
+  attiva della striscia (300 il browser, 190 la board; le altre, dal 23/12, quanto il loro nome) con l'indirizzo, e la sua pagina è un'isola
   coi quattro angoli; righe, intestazioni delle isole e piede della colonna alti 34 e senza fondo a
   riposo; ogni tab, anche chiusa, prende il fondo al passaggio.
 - La testata della colonna (26/11 «Approvato», #1695): semafori, «Topics» (sparisce intera quando
@@ -346,6 +352,11 @@ barra dei menu.
   se non è scrollato non si deve neanche notare», «stesso discorso per la bottom bar» → testata e piede
   della colonna galleggiano sul contenuto che ci passa sotto; il fondo sfocato, ad angoli vivi, c'è solo
   quando sotto c'è davvero qualcosa.
+- 24/12 «volevo che sopra e sotto le barre in sidebar siano arrotondate come le tab normali e non "a
+  wrap", in modo che l'effetto che vanno sotto abbia ancora più senso, conservando il fatto che non si
+  nota se non ci sono cose sotto» → il fondo di testata e piede ha il raggio, i margini laterali e la
+  distanza delle tab, presi dagli stessi valori; a riposo non si vede; le righe passano dietro quella
+  forma. Supera gli «angoli vivi» del 23/12.
 - 23/12 «il menu utente è confusionario: ci sono le notifiche sulla faccia che non si capisce perché sono
   lì [...] vedo codex 100% ma non è importante, c'è già la tray [...] sessioni a lavoro non segue il design
   system. e l'icona del computer non penso sia neanche utile» → un fatto si mostra in un posto solo: le
@@ -385,6 +396,13 @@ barra dei menu.
 - 23/12 «scorrere facilmente il messaggio che ho inviato precedente [...] fissato in alto [...] navigarli
   sulla destra col mouse [...] sessioni da migliaia di prompt» → i propri messaggi si raggiungono sempre,
   da mouse e tastiera, senza che la chat perda spazio e con la stessa resa a dieci e a diecimila.
+- 23/12 «le domande dovrebbero essere anche mostrate a livello design card come l'indicazione del n
+  agenti/card» → le domande di una chat si contano sulla sua riga con la stessa pastiglia di agenti e
+  card, per prima perché aspetta chi legge; quella che ferma l'agente ha la campanella ambra del mazzo.
+  Progetto e gruppo chiusi dicono la somma; tab, pagina Agenti, fissate e card della Board usano la
+  stessa. Il numero di notifica non ripete la domanda che la pastiglia conta già.
 - 23/12 «la tray ora ha il dropdown ma ha spazio vuoto a destra mi sa sbagliato» → il menu è largo
   quanto le sue schede: nessuna riga lo allarga, nessun vuoto a destra. Un testo lungo si accorcia coi
   puntini, il riepilogo va a capo, e i numeri finiscono tutti sullo stesso bordo destro.
+- 24/12 «se è top ux ui ok» (913d0259, card che raccoglie un traguardo del Piano) → si apre nel pannello a destra;
+  il sì vale solo se la qualità è alta: si prova nell'app vera coi dati veri, e non si unisce prima che sia stata vista.

@@ -37,7 +37,9 @@
  */
 import { z } from 'zod/mini';
 import { AGENT_ACTIONS } from './agent-action';
+import { CLOSE_WAIT_KINDS } from './close-state';
 import { welcomeMessageSchema, formatZodIssues } from './ws-handshake';
+import { attentionHistorySchema, attentionInitSchema, attentionUpdatedSchema, noticeTestSchema } from './ws-outbound-attention';
 
 /**
  * EVERY cause a turn can end with - this list IS the wire contract.
@@ -132,6 +134,8 @@ const streamEndSchema = z.object({
   usagePromptTokens: z.optional(z.number()),
   usageCompletionTokens: z.optional(z.number()),
   costCents: z.optional(z.number()),
+  /** Estimated points of an account's week (100 = the whole week); absent when the quota history cannot tell. */
+  quotaPct: z.optional(z.number()),
   // Il modello del turno, accanto al costo che ha prodotto. Va sul filo per la
   // stessa ragione per cui ci va lo scorporo della cache: la UI mostra il piede
   // del messaggio appena il turno finisce, senza rileggere la history. Assente
@@ -509,6 +513,7 @@ const streamUsageSchema = z.looseObject({
   cacheCreation1hTokens: z.number(),
   /** Costo stimato finora in centesimi, quando il modello e' tariffabile. */
   costCents: z.optional(z.number()),
+  quotaPct: z.optional(z.number()),
   model: z.optional(z.string()),
 });
 
@@ -732,6 +737,16 @@ const browserForceOpenSchema = z.looseObject({
   type: z.literal('browser:force-open'),
   contextId: z.string(),
   url: z.string(),
+  hostTopicId: z.optional(z.string()),
+});
+
+// An agent-owned chat opened a page: clients file it in the window of
+// `hostTopicId`, and never mount a pane for it.
+const browserFileSheetSchema = z.looseObject({
+  type: z.literal('browser:file-sheet'),
+  contextId: z.string(),
+  url: z.string(),
+  hostTopicId: z.string(),
 });
 
 // Remote pane close (close_browser_pane MCP tool / REST): whichever window
@@ -742,6 +757,8 @@ const browserForceOpenSchema = z.looseObject({
 const browserClosePaneSchema = z.looseObject({
   type: z.literal('browser:close-pane'),
   contextId: z.string(),
+  closeSheet: z.optional(z.boolean()),
+  hostTopicId: z.optional(z.string()),
 });
 
 // Remote pane focus (browser_focus_tab MCP tool / REST): whichever window
@@ -853,6 +870,8 @@ const personKeyChangedSchema = z.looseObject({
 const personKeyEnrollRequestedSchema = z.looseObject({
   type: z.literal('person-key:enroll-requested'),
   fingerprint: z.string(),
+  /** Absent for the Mac's key (the phone approves); `passkey` for the phone's passkey (the Mac approves). */
+  kind: z.optional(z.literal('passkey')),
 });
 
 const machineUpdatedSchema = z.looseObject({
@@ -922,6 +941,20 @@ const openQuestionsUpdatedSchema = z.looseObject({
       images: z.optional(z.array(z.string())),
       options: z.array(z.looseObject({ label: z.string(), description: z.optional(z.string()), recommended: z.optional(z.boolean()), image: z.optional(z.string()) })),
       createdAt: z.string(),
+    }),
+  ),
+});
+
+// The close verdict of a chat changed: whole, so a window needs no GET. Null when the chat has none any more.
+const closeStateUpdatedSchema = z.looseObject({
+  type: z.literal('close-state:updated'),
+  topicId: z.string(),
+  state: z.nullable(
+    z.looseObject({
+      phase: z.enum(['closable', 'waiting', 'undeclared', 'working']),
+      waits: z.array(z.looseObject({ key: z.string(), kind: z.enum(CLOSE_WAIT_KINDS), label: z.string() })),
+      handoff: z.nullable(z.looseObject({ topicId: z.string(), name: z.string() })),
+      followUp: z.optional(z.literal('missing')),
     }),
   ),
 });
@@ -997,6 +1030,14 @@ const taskUpdatedSchema = z.looseObject({
   type: z.literal('task:updated'),
   projectId: z.string(),
   task: taskObjectShape,
+});
+
+/** A big card's forecast changed. `forecast` is the body of `GET /api/plan/forecast` (`shared/plan-forecast.ts`). */
+const planForecastSchema = z.looseObject({
+  type: z.literal('plan:forecast'),
+  projectId: z.string(),
+  title: z.string(),
+  forecast: z.looseObject({ computedAt: z.string(), failed: z.boolean() }),
 });
 
 /** A wait for a mail was made, withdrawn or answered: the screens that show waits read them again. */
@@ -1402,122 +1443,6 @@ const authSharesChangedSchema = z.object({
   type: z.literal('auth:shares-changed'),
 });
 
-// ---- Notification history ---------------------------------------------------
-
-/**
- * One row of the notification log (`shared/notification-log.ts`,
- * `NotificationRow`), as it travels in `attention:updated.history`.
- */
-const notificationRowSchema = z.looseObject({
-  id: z.string(),
-  createdAt: z.string(),
-  kind: z.string(),
-  title: z.string(),
-  body: z.string(),
-  targetKind: z.nullable(z.string()),
-  targetId: z.nullable(z.string()),
-  targetUrl: z.nullable(z.string()),
-  source: z.string(),
-  groupKey: z.nullable(z.string()),
-  seenAt: z.nullable(z.string()),
-});
-
-// ---- Attention (notifications-redesign) -------------------------------------
-
-const attentionTaskSchema = z.looseObject({
-  id: z.string(),
-  kind: z.string(),
-  label: z.string(),
-  startedAt: z.string(),
-  recurring: z.optional(z.boolean()),
-});
-
-/** One subject's attention state (`shared/attention.ts`, `AttentionSnapshot`). */
-const attentionSnapshotSchema = z.looseObject({
-  subject: z.string(),
-  state: z.enum(['idle', 'working', 'needs-you', 'finished']),
-  reason: z.nullable(z.string()),
-  outcome: z.nullable(z.string()),
-  detail: z.nullable(z.string()),
-  since: z.string(),
-  epoch: z.number(),
-  seenEpoch: z.number(),
-  lit: z.boolean(),
-  unread: z.number(),
-  turnUnseen: z.boolean(),
-  lastTurnAt: z.nullable(z.string()),
-  background: z.array(attentionTaskSchema),
-  permissionCall: z.optional(z.nullable(z.string())),
-});
-
-/**
- * Every subject that is not idle, and the idle ones that still say something
- * (unread messages), at every open of a socket of the person and once after a
- * start with much to say: the client REPLACES its attention store with it
- * (ATTN-07). Owner-only.
- * Sender `server/attention/store.ts` (`attentionInitFrame`), through the WS
- * open burst in `server.ts`.
- */
-const attentionInitSchema = z.looseObject({
-  type: z.literal('attention:init'),
-  rows: z.array(attentionSnapshotSchema),
-});
-
-const noticeSoundSchema = z.looseObject({ id: z.string(), volume: z.number(), repeat: z.number() });
-
-/** `NoticeRoute` (`shared/notice-routing.ts`): what the receiving person's preferences say of an announce. */
-const noticeRouteSchema = z.looseObject({ mac: z.boolean(), phone: z.boolean(), sound: z.nullable(noticeSoundSchema) });
-
-/**
- * «Send a test», to the windows of the person who asked. The one that draws it
- * answers on `POST /api/notifications/test/:id/answer`. Sender
- * `server/notices/test-notice.ts`.
- */
-const noticeTestSchema = z.looseObject({
-  type: z.literal('notice:test'),
-  id: z.string(),
-  title: z.string(),
-  body: z.string(),
-  sound: z.nullable(noticeSoundSchema),
-});
-
-/**
- * One subject's state changed: state, epoch, seen, unread, tasks. `live` is
- * false for a recomposition at boot, which never announces. `announce` comes
- * with a new epoch: the banner's words, and `bornSeen` when the subject was in
- * front of the person. `history` is the log row that epoch wrote, when it
- * wrote one: the inbox's «History» tab grows from it without a read (it
- * replaced `notification:new`, tasks.md 6.2). Owner-only. Sender
- * `server/attention/store.ts`.
- */
-const attentionUpdatedSchema = z.looseObject({
-  type: z.literal('attention:updated'),
-  row: attentionSnapshotSchema,
-  live: z.boolean(),
-  announce: z.optional(z.looseObject({
-    title: z.string(),
-    body: z.string(),
-    tag: z.string(),
-    url: z.string(),
-    noticeType: z.optional(z.string()),
-    route: z.optional(noticeRouteSchema),
-  })),
-  bornSeen: z.optional(z.boolean()),
-  history: z.optional(notificationRowSchema),
-});
-
-/**
- * A history row that no transition of a subject wrote (a system notice, the
- * log's public `POST /api/notifications`): no `attention:updated` carries it,
- * so it travels alone and the inbox's «History» tab grows live. The row of a
- * transition travels in that transition's `attention:updated.history`.
- * Owner-only. Sender `server/attention/store.ts` (`recordHistoryRow`).
- */
-const attentionHistorySchema = z.looseObject({
-  type: z.literal('attention:history'),
-  row: notificationRowSchema,
-});
-
 /**
  * Whether a session has a turn open, from the server's ledger
  * (`server/lib/turn-ledger.ts`). Sent on every open/close transition, from
@@ -1551,6 +1476,12 @@ const turnSnapshotSchema = z.looseObject({
   awaiting: z.optional(z.array(z.looseObject(turnStateEntry))),
   stopped: z.optional(z.array(z.looseObject(turnStateEntry))),
 });
+
+/** The heat ladder of the server's computer (`shared/machine-heat.ts`). */
+const heatJobSchema = z.looseObject({ name: z.string(), project: z.nullable(z.string()), sessionKey: z.nullable(z.string()) });
+const heatStateSchema = z.looseObject({ type: z.literal('heat:state'), level: z.number(), since: z.nullable(z.number()), cause: z.nullable(heatJobSchema), resumeAt: z.nullable(z.number()), paused: z.array(heatJobSchema), stuckSince: z.nullable(z.number()), machine: z.string() });
+/** A chat entered or left the line of the machine's turn ceiling: its own turn waits for room. */
+const turnQueuedSchema = z.looseObject({ type: z.literal('turn:queued'), sessionKey: z.string(), queued: z.boolean(), machine: z.optional(z.string()) });
 
 /**
  * A session's named background work changed (a task listed or gone, a Monitor
@@ -1588,6 +1519,8 @@ const OUTBOUND_SCHEMAS = {
   // Turn ledger
   'turn:state': turnStateSchema,
   'turn:snapshot': turnSnapshotSchema,
+  'turn:queued': turnQueuedSchema,
+  'heat:state': heatStateSchema,
   // Stream
   'stream:end': streamEndSchema,
   'stream:action': streamActionSchema,
@@ -1655,6 +1588,7 @@ const OUTBOUND_SCHEMAS = {
   // Misc domain
   'browser:navigate': browserNavigateSchema,
   'browser:force-open': browserForceOpenSchema,
+  'browser:file-sheet': browserFileSheetSchema,
   'browser:close-pane': browserClosePaneSchema,
   'browser:focus-pane': browserFocusPaneSchema,
   'browser:login-request': browserLoginRequestSchema,
@@ -1675,6 +1609,8 @@ const OUTBOUND_SCHEMAS = {
   'memory:updated': memoryUpdatedSchema,
   'goal:updated': goalUpdatedSchema,
   'open-questions:updated': openQuestionsUpdatedSchema,
+  'plan:forecast': planForecastSchema,
+  'close-state:updated': closeStateUpdatedSchema,
   'open-project': openProjectSchema,
   'open-tab': openTabSchema,
   'topics:reordered': topicsReorderedSchema,
@@ -1753,6 +1689,7 @@ export const OUTBOUND_FRAME_CLASSES: Record<OutboundType, OutboundFrameClass> = 
   'browser:close-pane': 'global',
   'browser:focus-pane': 'global',
   'browser:force-open': 'global',
+  'browser:file-sheet': 'global',
   'browser:login-done': 'global',
   'browser:login-request': 'global',
   'browser:navigate': 'global',
@@ -1773,6 +1710,8 @@ export const OUTBOUND_FRAME_CLASSES: Record<OutboundType, OutboundFrameClass> = 
   'git:status': 'project',
   'goal:updated': 'global',
   'open-questions:updated': 'global',
+  'plan:forecast': 'board',
+  'close-state:updated': 'global',
   'machine:deleted': 'global',
   'machine:updated': 'global',
   'primary:hold': 'global',
@@ -1846,6 +1785,8 @@ export const OUTBOUND_FRAME_CLASSES: Record<OutboundType, OutboundFrameClass> = 
   'topic:switch:complete': 'global',
   'topic:updated': 'global',
   'topics:reordered': 'global',
+  'turn:queued': 'global',
+  'heat:state': 'global',
   'turn:snapshot': 'global',
   'turn:state': 'global',
   'typing': 'topic',
@@ -1908,4 +1849,3 @@ export function validateOutbound(msg: unknown): ValidationResult {
   if (result.success) return { ok: true };
   return { ok: false, type, error: formatZodIssues(result.error) };
 }
-

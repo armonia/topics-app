@@ -55,6 +55,8 @@
  */
 import { NOT_STEERED_ROW } from "./steered-row";
 import { automation, holdUntilResumed, projectIdOfTopic, turnGate } from "../services/turn-gate";
+import { placeForResume, resumesInLine } from "./resume-line";
+import { internalRequest } from "./abort-cause";
 import type { ContentBlock } from "../types";
 import { cancelled } from "../providers/stop-reason";
 import { readTurnEnd, type RecordedTurnEnd } from "../providers/turn-end-registry";
@@ -401,6 +403,7 @@ import { waitingAskStartedAt } from "./waiting-ask";
 import { getSubagentBySessionKey, isAdoptedSubagent } from "./subagent-store";
 import type { ResumeRefusal } from "./quiet-mode";
 import { sweepRefused } from "./resume-gate";
+import { chatTakesTurns } from "./wake-adoption";
 
 /**
  * Does one of the chat's last rows carry a question still waiting for its
@@ -871,7 +874,7 @@ interface AssessedRow {
 
 /**
  * The sweep's reading of one chat's last row. Null: the chat is out of the
- * resume for good (no topic, archived, a stopped sub-agent, a native sub-agent
+ * resume for good (no topic, archived and not written to since, a stopped sub-agent, a native sub-agent
  * whose cut turn is no longer owed, nothing to resend). No side effect: the
  * sweep and `cutTurnResumable` ask the same question here.
  */
@@ -887,7 +890,7 @@ async function assessLastRow(ctx: CtxRipresa, found: LastRow, ora: number): Prom
     try { blocks = JSON.parse(decodeCol(r.blocks) ?? "null") as ContentBlock[] | null; } catch { return null; }
   }
   const topic = ctx.getTopicBySessionKey(r.sk);
-  if (!topic || topic.archived) return null;
+  if (!topic || !chatTakesTurns(ctx.db, topic, r.sk)) return null;
   // The message a resend sends, which keys its count (lib/resend-count.ts).
   const lastUser = ctx.db.query(
     `SELECT id, content FROM messages WHERE session_key = ? AND role = 'user' AND ${NOT_STEERED_ROW} ORDER BY rowid DESC LIMIT 1`,
@@ -1211,6 +1214,9 @@ export async function riprendiTurniInterrotti(
     ctx.decided?.([]);
     return;
   }
+  // A chat still in line from an earlier sweep is not judged twice: its trace is written only when it starts.
+  const inLine = candidati.filter((c) => !resumesInLine.has(c.sessionKey));
+  candidati.splice(0, candidati.length, ...inLine);
   ctx.decided?.(candidati.map((c) => c.sessionKey));
   if (candidati.length === 0) return;
   console.log(`[ripresa] ${candidati.length} turno/i interrotto/i da riprendere`);
@@ -1227,6 +1233,7 @@ export async function riprendiTurniInterrotti(
   await Promise.all(candidati.map((c) => resumeOne(c)));
 
   async function resumeOne(c: (typeof candidati)[number]): Promise<void> {
+    if (!(await placeForResume(ctx.db, c.sessionKey, c.idTurno, () => ctx.resendStarted?.(c.sessionKey)))) return;
     // LA TRACCIA PRIMA DEL LAVORO. Se il rimando fallisce a metà — o il server
     // muore di nuovo mentre lo fa — la traccia c'è comunque, e il boot dopo non
     // lo riprende una seconda volta. Al contrario si costruirebbe un ciclo che
@@ -1274,7 +1281,7 @@ export async function riprendiTurniInterrotti(
       });
       const answered = await withDeadline(
         Promise.resolve(router(
-          new Request(url, { method: "POST", headers: { "Content-Type": "application/json" }, body }),
+          internalRequest(url, { method: "POST", headers: { "Content-Type": "application/json" }, body }),
           url, "/api/chat", "POST",
         )),
         responseCeilingMs,

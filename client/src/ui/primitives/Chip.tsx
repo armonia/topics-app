@@ -37,6 +37,7 @@ export function Chip({ tone = 'neutral', icon: Icon, strong, title, className, c
  * A named piece of data (`PEC.mittente`, `Scadenza ×2`): a neutral chip whose
  * glyph carries the kind in its own tint, so a column of chips is scanned by
  * kind first and read second.
+ * @knipignore used by the ui kit and its gallery, outside the production graph
  */
 export function FieldChip({ field, className }: { field: FieldRef; className?: string }) {
   const Icon = FIELD_ICON[field.kind];
@@ -49,7 +50,10 @@ export function FieldChip({ field, className }: { field: FieldRef; className?: s
   );
 }
 
-/** A count in a small round badge, the one the sidebar rows carry. */
+/**
+ * A count in a small round badge, the one the sidebar rows carry.
+ * @knipignore used by the ui kit and its gallery, outside the production graph
+ */
 export function Count({ value, onFill, tone = 'neutral', className }: {
   value: number | string;
   onFill?: boolean;
@@ -69,7 +73,10 @@ export function Count({ value, onFill, tone = 'neutral', className }: {
   );
 }
 
-/** A keyboard key, as the hints of the product print it. */
+/**
+ * A keyboard key, as the hints of the product print it.
+ * @knipignore used by the ui kit and its gallery, outside the production graph
+ */
 export function KeyHint({ children }: { children: ReactNode }) {
   return (
     <kbd className="inline-flex h-4 min-w-4 items-center justify-center rounded-xs border border-app-border-light bg-surface px-1 font-sans text-mini leading-none text-[var(--kbd-text)]">

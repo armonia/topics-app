@@ -62,12 +62,16 @@ export interface ScheduledJobRow {
   id: string; name: string; project_id: string | null; schedule_json: string; action_json: string;
   deliver_json: string | null; policy_json: string; enabled: number; next_run_at: string | null; next_run_zone: string | null;
   created_by: string; created_at: string; updated_at: string; deleted_at: string | null;
-  /** 1 while a job an agent created waits for a person to turn it on (R26). */
+  /** Who switched it off, while it is off: `user` = the person (PERSON-SIG-16). */
+  switched_off_by: string | null;
+  /** 1 while a job made without the person waits for them to turn it on (R26). */
   awaiting_owner: number;
   /** When the job got its delivery block: older runs are never delivered. */
   deliver_since: string | null;
   /** 1: the job only writes `would_run` rows and launches nothing (R32). */
   shadow: number;
+  /** NULL: the person let it start. Else the judgement it starts under without them (`unsigned-start.ts`). */
+  unsigned_start: string | null;
 }
 
 // The WHERE of the partial index `scheduled_job_runs_open`, written again next
@@ -81,17 +85,21 @@ export interface RunRow {
   cause: string | null; reason: string | null; missed_count: number; task_id: string | null;
   process_ref: string | null; created_at: string; started_at: string | null; finished_at: string | null;
   exit_code: number | null; stdout_tail: string | null; stderr_tail: string | null;
+  /** What the run started with; null before it starts, and on runs older than the column. */
+  action_json: string | null;
 }
 
 export interface ScheduledJob {
   id: string; name: string; projectId: string | null; schedule: JobSchedule; action: JobAction; policy: JobPolicy;
   enabled: boolean; nextRunAt: Date | null; deletedAt: string | null; shadow: boolean;
+  unsignedStart: string | null;
 }
 
 export interface ScheduledRun {
   id: string; jobId: string; occurrenceKey: string; scheduledFor: Date; status: RunStatus;
   cause: string | null; reason: string | null; missedCount: number; taskId: string | null;
   processRef: string | null; startedAt: Date | null; exitCode: number | null;
+  action: JobAction | null;
 }
 
 export function parseJob(row: ScheduledJobRow): ScheduledJob {
@@ -104,6 +112,7 @@ export function parseJob(row: ScheduledJobRow): ScheduledJob {
     nextRunAt: row.next_run_at ? new Date(row.next_run_at) : null,
     deletedAt: row.deleted_at,
     shadow: row.shadow === 1,
+    unsignedStart: row.unsigned_start ?? null,
   };
 }
 
@@ -112,5 +121,6 @@ export function parseRun(row: RunRow): ScheduledRun {
     id: row.id, jobId: row.job_id, occurrenceKey: row.occurrence_key, scheduledFor: new Date(row.scheduled_for),
     status: row.status, cause: row.cause, reason: row.reason, missedCount: row.missed_count, taskId: row.task_id,
     processRef: row.process_ref, startedAt: row.started_at ? new Date(row.started_at) : null, exitCode: row.exit_code ?? null,
+    action: row.action_json ? JSON.parse(row.action_json) as JobAction : null,
   };
 }

@@ -420,6 +420,8 @@ export interface AskUserQuestionItem {
      * label like "Yes, go ahead" alone does not say what it approves.
      */
     approve_task_ids?: string[];
+    /** Scheduled jobs that picking this option switches on (SCHED-16). The panel lists them before the click. */
+    enable_job_ids?: string[];
   }[];
   multiSelect?: boolean;
   /**
@@ -1145,8 +1147,9 @@ export type ContentBlock =
    * `attempt` is the consecutive hook continuation (1 = the first), the number
    * the ceiling of 3 counts.
    */
-  /* `byPerson` as on `goal-nudge`. */
-  | { kind: 'hook-nudge'; attempt: number; byPerson?: true }
+  /* `byPerson` as on `goal-nudge`. `hook` names who asked; `endOfWork` when that
+     hook is the one its owner declared as the end-of-work turn (HOOKS-04). */
+  | { kind: 'hook-nudge'; attempt: number; byPerson?: true; hook?: string; endOfWork?: true }
   /* The one resume after our tool budget cut a turn (`services/goal-continuation.ts`):
    * it continues the turn before it, so it is told by this mark, never by its
    * words. Not a machine row for the reader (no line of its own); `byPerson` as
@@ -1323,6 +1326,10 @@ export type PermissionPolicy = 'review' | 'ask' | 'auto-apply' | 'yolo';
 export interface Topic {
   id: string;
   name: string;
+  /** 'auto' = the machine wrote the name and may better it (`shared/chat-name.ts`). Absent = the person's. */
+  nameSource?: "auto" | "user";
+  /** Where the AI stands with an automatic name (`nextNameRounds` in `shared/chat-name.ts`). */
+  nameRounds?: number;
   slug: string;
   parentId: string | null;
   links: string[];
@@ -1800,3 +1807,15 @@ export interface ClaudeSessionState {
 }
 // Goal of the chat (3.4): see `./goal-types`.
 export * from './goal-types';
+
+/** A scheduled job named on an option, as the panel shows it before the click (SCHED-16). */
+export interface AskableJobView {
+  jobId: string;
+  verdict: "switchable" | "already_on" | "changed" | "not_found";
+  name?: string;
+  schedule?: { kind: string; at?: string; minutes?: number; expr?: string; tz?: string };
+  next?: string | null;
+  deliver?: unknown;
+  /** What it runs: the command or the prompt, cut short. */
+  runs?: string;
+}

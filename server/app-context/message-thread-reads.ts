@@ -4,7 +4,7 @@ import { join } from "path";
 import { decodeCol } from "../../shared/message-blob";
 import { knownDetailTypes, parseToolCallDetail } from "../../shared/tool-call-detail";
 import type { ToolCallDetail } from "../../shared/types";
-import { CONTEXT_PREFIX } from "../../shared/prompt-number";
+import { MACHINE_TEXT_PREFIXES } from "../../shared/prompt-number";
 import { type SkeletonRow, walkActiveThread } from "../lib/thread-skeleton";
 import { type BlocksColumn, blocksColumn, restoreFromStore, writeSplitRow } from "../lib/tool-output-store";
 import { warnThrottled } from "../lib/warn-throttled";
@@ -395,7 +395,7 @@ export function createMessageThreadReads({ MESSAGES_DIR, db, stmts }: { MESSAGES
     const rows = (forPrompts ? stmts.getMessageSkeletonWithRole : stmts.getMessageSkeleton).all(sessionKey) as Array<SkeletonRow & { role?: "user" | "assistant" }>;
     if (rows.length === 0) return [];
     const envelopes = forPrompts
-      ? new Set((stmts.getContextEnvelopeIds.all(sessionKey, CONTEXT_PREFIX) as Array<{ id: string }>).map((r) => r.id))
+      ? new Set((stmts.getContextEnvelopeIds.all(sessionKey, JSON.stringify(MACHINE_TEXT_PREFIXES)) as Array<{ id: string }>).map((r) => r.id))
       : null;
     return walkActiveThread(
       rows,

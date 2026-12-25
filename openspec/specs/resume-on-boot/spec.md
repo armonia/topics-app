@@ -38,8 +38,11 @@ perché si è fermato, riprenderlo è indovinare al posto di chi lo ha fermato.
 Un turno finito BENE, o finito con un errore vero, NON SHALL essere ripreso: non
 c'è niente da riprendere.
 
-Una chat ARCHIVIATA o inesistente NON SHALL ricevere niente: non si scrive dove
-la persona non guarda.
+Una chat inesistente, o ARCHIVIATA da una persona e da allora senza messaggi, NON
+SHALL ricevere niente: non si scrive dove la persona non guarda. Una chat che ha
+ricevuto un messaggio DOPO l'archiviazione è viva (le chat dei canali si
+archiviano per toglierle dalla barra e si usano ogni giorno): un riavvio SHALL
+tenerne il turno in volo, o riprenderlo, come per una chat aperta.
 
 Se qualcuno sta GIÀ parlando in quella chat, la ripresa NON SHALL accavallarsi.
 
@@ -78,6 +81,12 @@ non al prossimo tick dei cinque minuti, e il cartello SHALL dirlo.
 - **GIVEN** una chat la cui ultima riga porta il cartello dello sweeper, oppure un blocco `error` con causa `watchdog` e una frase che nessuna lista conosce
 - **THEN** SHALL essere ripresa come ogni altra interruzione nostra
 - **AND** un blocco con causa `user` NON SHALL esserlo, qualunque frase porti
+
+#### Scenario: la chat archiviata di un canale, tagliata da un riavvio
+- **GIVEN** una chat archiviata da una persona, che dopo ha ricevuto un messaggio a cui sta rispondendo
+- **WHEN** il server riparte
+- **THEN** il turno SHALL essere riadottato se il suo processo è vivo, altrimenti ripreso una volta, senza che la persona scriva di nuovo
+- **AND** se l'archiviazione è arrivata dopo quel messaggio, la chat NON SHALL ricevere niente
 
 ### Requirement: RESUME-02 — Prima si SPIEGA, poi si riprende — e senza spiegazione non si riprende
 

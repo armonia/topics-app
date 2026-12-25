@@ -460,12 +460,15 @@ export function linkTask(db: Database, taskId: string, milestoneId: unknown): vo
   ).get(milestoneId) as { project_id: string } | null;
   if (!m) throw new PlanError("not_found", "milestone not found");
   if (m.project_id !== task.project_id) throw new PlanError("invalid_input", "milestone belongs to another project");
+  // A moved card takes the new time too: the forecast sees the move by it.
   db.query(`INSERT INTO plan_task_links (task_id, milestone_id, created_at) VALUES (?,?,?)
-            ON CONFLICT(task_id) DO UPDATE SET milestone_id = excluded.milestone_id`).run(taskId, milestoneId, now());
+            ON CONFLICT(task_id) DO UPDATE SET milestone_id = excluded.milestone_id, created_at = excluded.created_at`).run(taskId, milestoneId, now());
+  db.query(`DELETE FROM plan_loose_cards WHERE task_id = ?`).run(taskId);
 }
 
 export function unlinkTask(db: Database, taskId: string): void {
   db.query(`DELETE FROM plan_task_links WHERE task_id = ?`).run(taskId);
+  db.query(`DELETE FROM plan_loose_cards WHERE task_id = ?`).run(taskId);
 }
 
 export function addSource(db: Database, input: Record<string, unknown>) {

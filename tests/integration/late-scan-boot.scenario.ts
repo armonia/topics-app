@@ -5,14 +5,19 @@
  *  - `probe`: at boot, a session whose partial row is gone is first probed (`brokerTurnState` with `park`,
  *    `reattachSurvivors`), and that probe's scan is the re-adoption's phase 1. Behind a 20 MB replay it failed
  *    at the cap: `unknown`, and the boot left the open turn alone until the next boot;
- *  - `exit-grace`: two re-adoptions at once, as at a boot. A's 52 MB store is the backlog, and B's CLI finishes
- *    and exits while it drains. B was no longer alive while its tail waited behind A's replay, and the route's
- *    grace (1 s + 1 s here) closed B's row as a timeout with 0 numbers out of 400.
+ *  - `exit-grace`: a re-adopted turn whose CLI finishes and exits while its tail has not reached us (at a boot
+ *    it waits behind the other sessions' replays). B was no longer alive while it waited, and the route's grace
+ *    closed B's row as a timeout with 0 numbers out of 400. The wait is staged on events, not on a backlog and
+ *    a cap: B's attaches are held until the route's grace has asked about B with the CLI already gone. No ack
+ *    deadline is scaled down here: a machine that stalls for 300 ms has not lost anything.
  */
-process.env.TOPICS_AI_BRIDGE_ATTACH_ACK_MS ??= "300";
-process.env.TOPICS_AI_BRIDGE_MAX_ACK_MS ??= "300";
-process.env.TOPICS_AI_BRIDGE_STALL_TICK_MS ??= "25";
-process.env.TOPICS_AI_BRIDGE_STALL_FORGIVE_MS ??= "100"; // the caps are scaled down: so is the forgiveness for our own stalls
+const CASE = process.env.LATE_SCAN_CASE ?? "probe";
+if (CASE === "probe") {
+  process.env.TOPICS_AI_BRIDGE_ATTACH_ACK_MS ??= "300";
+  process.env.TOPICS_AI_BRIDGE_MAX_ACK_MS ??= "300";
+  process.env.TOPICS_AI_BRIDGE_STALL_TICK_MS ??= "25";
+  process.env.TOPICS_AI_BRIDGE_STALL_FORGIVE_MS ??= "100"; // the caps are scaled down: so is the forgiveness for our own stalls
+}
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtempSync, mkdirSync, rmSync, existsSync, chmodSync, writeFileSync, readFileSync, statSync } from "fs";
 import { join } from "path";
@@ -22,10 +27,9 @@ let tempDir = "";
 let dataRoot = "";
 const savedEnv: Record<string, string | undefined> = {};
 function setEnv(k: string, v: string) { savedEnv[k] = process.env[k]; process.env[k] = v; }
-const CASE = process.env.LATE_SCAN_CASE ?? "probe";
-/** The fat lines (2 KB each) of the turn that makes the backlog: ~20 MB for the probe, ~52 MB for A. */
-const FAST = CASE === "probe" ? 10_000 : 25_000;
-/** The lines of B's turn, the one that exits while A's backlog drains. */
+/** The fat lines (2 KB each) of the probe's turn, the one that makes its backlog: ~20 MB. */
+const FAST = 10_000;
+/** The lines of B's turn, the one that exits while its tail is held back. */
 const B_LINES = 400;
 
 beforeAll(async () => {
@@ -149,37 +153,43 @@ if (CASE === "probe") {
 }
 
 if (CASE === "exit-grace") {
-  test("a CLI that exits while another session's backlog drains: the route waits for its tail, and the row is whole", async () => {
+  test("a CLI that exits while its tail is held back: the route waits for it, and the row is whole", async () => {
     const { frames, topic, post, rows, store, restart, client } = await setup("late-scan-exit-grace");
-    const skA = "topic:exitgraa";
     const skB = "topic:exitgrbb";
-    topic(skA);
     topic(skB);
-    void post(skA, { messages: [{ role: "user", content: "go-A" }] });
-    await waitFor("A's fat part", () => existsSync(store(skA)) && statSync(store(skA)).size >= FAST * 2080);
     void post(skB, { messages: [{ role: "user", content: "go-B" }] });
     await waitFor("B's first 50 lines", () => existsSync(store(skB)) && (readFileSync(store(skB), "utf8").match(/"text":"\d+,"/g)?.length ?? 0) >= 50);
     const storeB = store(skB);
-    restart([skA, skB]);
+    const provider2 = restart([skB]) as unknown as { isTurnProcessAlive: (sk: string) => boolean };
     const bridge = client();
     await bridge.ensureConnected();
-    // The cap here is 300 ms: if it fires before the pong (the first frame with a rid), the client does not know
-    // yet that the daemon echoes rids and never waits for the late ack. On a slow runner that race made it flaky.
-    await waitFor("the daemon's rid echo (its pong)", () => bridge.ridEcho === true, 10_000);
-    // B's CLI finishes and exits 150 ms after B's first attach went out, while A's replay still drains.
+    // B's attaches are held: the first is the re-adoption's scan, and B's CLI finishes and exits before it goes
+    // out; the second is the fetch of the tail that exit announces. Both go out, in that order, on the release.
     const whole = bridge.attachWhole.bind(bridge);
-    const calls: string[] = [];
-    bridge.attachWhole = (id: string, from: number, attempts?: number) => {
-      calls.push(id);
-      if (id === skB && calls.filter((c) => c === skB).length === 1) setTimeout(() => writeFileSync(join(tempDir, "exit"), ""), 150);
+    let release!: () => void;
+    const released = new Promise<void>((r) => { release = r; });
+    let asked = 0;
+    bridge.attachWhole = async (id: string, from: number, attempts?: number) => {
+      if (++asked === 1) writeFileSync(join(tempDir, "exit"), "");
+      await released;
       return whole(id, from, attempts);
     };
-    // The route's windows of `late-scan-route-grace.test.ts`: the grace runs out while B's tail is on its way.
+    // The release: the route's grace has run out and asked about B while its tail was held. Deferred by a
+    // microtask, so a route that reads «dead» closes the row before any byte of the tail can reach it.
+    const answers: boolean[] = [];
+    const alive = provider2.isTurnProcessAlive.bind(provider2);
+    provider2.isTurnProcessAlive = (sk: string) => {
+      const says = alive(sk);
+      if (sk === skB && asked >= 2 && frames.some((f) => f.type === "stream:slow" && f.sessionKey === skB)) {
+        answers.push(says);
+        queueMicrotask(release);
+      }
+      return says;
+    };
+    // The route's windows of `late-scan-route-grace.test.ts`. Whenever they run out, the steps above hold.
     process.env.TOPICS_STREAM_SOFT_MS = "1000";
     process.env.TOPICS_STREAM_GRACE_MS = "1000";
     const t0 = Date.now();
-    void post(skA, { messages: [], mode: "reattach", dispatched: true, provider: "claude-code" });
-    await waitFor("A's scan on the wire", () => calls.includes(skA), 10_000);
     const drainedB = post(skB, { messages: [], mode: "reattach", dispatched: true, provider: "claude-code" });
     try {
       await waitFor("B's adopted row to close", () => rows(skB).every((r) => r.partial === 0), 90_000);
@@ -188,11 +198,13 @@ if (CASE === "exit-grace") {
       const ends = frames.filter((f) => f.type === "stream:end" && f.sessionKey === skB).map((f) => f.stopCause ?? null);
       console.log(`[late-scan-boot:exit-grace] B closed after ${Date.now() - t0} ms: ${nums(answer).length} numbers, ends ${JSON.stringify(ends)}`);
       expect(readFileSync(storeB, "utf8")).toContain("FINAL-B");
+      // The route did ask while the tail was held, and was told to wait.
+      expect(answers[0]).toBe(true);
       expect(answer).not.toContain("timed out");
       expect(ends).not.toContain("watchdog");
       expect(nums(answer)).toEqual(Array.from({ length: B_LINES }, (_, i) => i + 1));
     } finally {
-      try { bridge.kill(skA); } catch { /* already gone */ }
+      release();
       try { bridge.kill(skB); } catch { /* already gone */ }
     }
   }, 180_000);

@@ -1,5 +1,5 @@
 import { contextTokens, costTokens, partsFromTask } from '../../../../shared/token-cost';
-import { memo, useState, useEffect, useCallback, useMemo, useRef, useSyncExternalStore } from 'react';
+import { memo, useState, useEffect, useCallback, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import { useDroppable } from '@dnd-kit/core';
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { reviewEvidence } from '../../lib/reviewEvidence';
@@ -34,6 +34,7 @@ import { DeliveryFiles } from './DeliveryFiles';
 import { isDeliverySheetPath } from '../../../../shared/media-kind';
 import { TaskChoiceMenu, TaskChoiceRow } from './TaskChoiceRow';
 import { LandingNotice } from './LandingNotice';
+import { CardTurnLine } from './StepOwners';
 import { DispatchLoadGauge, CheckQueueChip } from './DispatchLoadGauge';
 import { landingBand } from './landingBand';
 import { useLandingTicket } from './useLandingTicket';
@@ -53,16 +54,18 @@ import { prefersReducedMotion } from '../../lib/reducedMotion';
 import { PRIORITY_DOT, PRIORITY_LABEL, DISPATCH_CHIP, COMPACT_MD_CLS, COMMENTO_PIEGA_CHARS, RICHIESTA_PIEGA_CHARS, mediaPaneIdFor, type LiveUsage, type OpenTask } from './constants';
 import { copyText } from '../../lib/clipboard';
 import { canOpenTaskSession, shouldExplainMissingSession, type TaskSessionState } from '../../lib/taskSession';
-import { TaskCountdown } from './TaskCountdown';
+import { WorkMeter } from './WorkMeter';
+import { cardIsMetered, cardWork } from '../../lib/meterReading';
 import { TaskContextChip } from './TaskContextChip';
 import { TaskChildrenChip } from './TaskChildrenChip';
-import { cardClock } from '../../../../shared/work-measure';
 import { WorkedTime } from './WorkedTime';
 import { useCardRenderer } from './useCardRenderer';
-import { fmtMs, fmtTok, fmtAttesa, fmtUsd, taskCopyText } from './format';
+import { useQuotaShare, useUsageText } from '../../state/quotaRate';
+import { fmtMs, fmtTok, fmtAttesa, taskCopyText } from './format';
 import { UpdatedAgo } from './UpdatedAgo';
 import { StatusIcon, DispatchChip, QueueReasonChip, TaskIdChip, LabelChip } from './atoms';
 import { BrakeCardLine, BrakeColumnNote, useBrakeHeld } from './BrakeChip';
+import { HeatCardLine, useHeatHeld } from './HeatCardLine';
 import { LiveEffortChip, RETRY_NOW_MESSAGE, RetryWaitChip } from './CardLive';
 import { CardLiveWeightChip } from './CardLiveWeightChip';
 import { SessionPeek } from './SessionPeek';
@@ -71,6 +74,8 @@ import { CardSteps } from './CardSteps';
 import { createSessionPeekIntent } from './sessionPeekIntent';
 import { SwapIce } from '../Shared/SwapIce';
 import { SwapFreezeLabel } from '../Shared/SwapFreezeLabel';
+import { openChatWithQuestions, useQuestionsByChat } from '../../state/chatQuestions';
+import { QuestionsChip } from '../Sidebar/QuestionsChip';
 import { useSwapFreeze } from '../../state/swapFreeze';
 import { taskHasWork, uncommittedChipCount } from './chipKey';
 import { runInitiatorName } from './taskFilter';
@@ -142,6 +147,8 @@ export type ColumnProps = {
   /** The card the floating composer is about to create HERE: drawn as a ghost
    *  at the top of the column while it is being written (see `DraftCard`). */
   draft?: DraftPreview;
+  /** Drawn above the cards: the open goals, at the head of «In progress». */
+  lead?: ReactNode;
   /** Opens the board settings, where the cap actually is: the load gauge in the
    *  In progress header offers the door, it does not hold a second knob. */
   onOpenSettings?: () => void;
@@ -164,7 +171,7 @@ export type ColumnProps = {
   unloaded?: number;
 };
 
-const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: allTasks, onOpen, onCreate, canCreate, showProject, cardError, onCardError, onRefetch, onOpenTopic, paneBoardId, paneSettings, resolveSession, tasksById, projectPathById, liveById, awaitingHuman, justMoved, justCreated, archived = false, draft, onOpenSettings, layout = 'grid', viewKey, density = 'full', inLane = false, setNodeRef, isOver, dragging, activeId, onShowAll, unloaded = 0 }: ColumnProps & {
+const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: allTasks, onOpen, onCreate, canCreate, showProject, cardError, onCardError, onRefetch, onOpenTopic, paneBoardId, paneSettings, resolveSession, tasksById, projectPathById, liveById, awaitingHuman, justMoved, justCreated, archived = false, draft, onOpenSettings, layout = 'grid', viewKey, density = 'full', inLane = false, setNodeRef, isOver, dragging, activeId, onShowAll, unloaded = 0, lead }: ColumnProps & {
   setNodeRef: (element: HTMLElement | null) => void; isOver: boolean; dragging: boolean;
 }) {
   const tr = useT();
@@ -303,11 +310,11 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
   // a vertical list (unlike the grid, where an empty column is still a visible
   // drop target): skip it, so when only one status is populated the list is
   // truly ONE column, not five headers.
-  if (layout === 'list' && allTasks.length === 0 && !draft && !onShowAll) return null;
+  if (layout === 'list' && allTasks.length === 0 && !draft && !lead && !onShowAll) return null;
   // An empty column keeps its header and its box (same border width, so nothing
   // shifts) but paints no fill and no line, to lighten the board. While a card
   // is carried the frame comes back, so every column is visible as a target.
-  const bare = allTasks.length === 0 && !draft && !dragging;
+  const bare = allTasks.length === 0 && !draft && !lead && !dragging;
   return (
     <div
       ref={setNodeRef}
@@ -319,17 +326,17 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
       // diceva «qui» in un colore che nessun'altra superficie usava.
       data-drop-active={isOver ? 'into' : undefined}
       data-lane-column={inLane || undefined}
-      data-empty={allTasks.length === 0 && !draft ? 'true' : undefined}
+      data-empty={allTasks.length === 0 && !draft && !lead ? 'true' : undefined}
       className={`${bare ? COLUMN_FRAME_BARE : COLUMN_FRAME} ${widthCls} ${layout === 'list' ? '' : 'shrink-0'} ${layout === 'list' || inLane ? '' : snapCls}`}
     >
       <div className="flex items-center justify-between px-3 py-2">
-        <span className="flex items-center gap-1.5 text-compact leading-4 font-semibold uppercase tracking-wide text-app-text-heading">
+        <span className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-compact leading-4 font-semibold uppercase tracking-wide text-app-text-heading">
           <StatusIcon status={status} />
           {label ?? STATUS_LABEL[status]}
         </span>
         {/* The column's TOTAL, closed cards left on the server included, not how many are drawn: paging Done
             must not shorten its history. The testid exists because here the two numbers could be confused. */}
-        <span className="flex items-center gap-1">
+        <span className="flex min-w-0 items-center gap-1">
           {/* THE DISPATCHER LOAD, and only here: this is the column those agents
               are working in, so it is the one place where "why is nothing
               starting?" gets asked. Beside the count, never instead of it. */}
@@ -372,6 +379,7 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
         {/* THE GHOST OF THE CARD BEING WRITTEN, in the column it will land in
             and at the top, where a new card lands. Outside the sortable list:
             it is not a card yet and nothing can drag it. */}
+        {lead}
         {draft && <DraftCard draft={draft} />}
         {split && split.waiting.length > 0 && (
           <div data-testid="kanban-todo-ready-header" className="px-2 text-compact leading-4 font-semibold text-app-text-secondary">{tr('board.column.ready', { n: split.ready.length })}</div>
@@ -573,6 +581,8 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
   const runsThroughTopics = useSyncExternalStore(subscribeProvidersSnapshot, getRunsThroughTopics, getRunsThroughTopics);
   // HUBBR-20: a Todo card a provider's wall holds says who holds it, in place of the queue's chip.
   const brakeHeld = useBrakeHeld(task.id) && task.status === 'todo';
+  // A card waiting for the computer to cool says so, with «Resume now», in place of the same chip.
+  const heatHeld = useHeatHeld(task);
   // The chip's model in the one closed format, «label · who» (model selector
   // revision §3.8): a string, so the card re-renders only when it changes.
   const tm = useT();
@@ -665,6 +675,10 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
   }, [dragTouchStart, cardLongPress.handlers]);
   const confirm = useConfirm();
   const tr = useT();
+  const usageText = useUsageText();
+  // The bare share: with its «sett.» the band wrapped to a second line on a phone. The tooltip says of what.
+  const quotaOf = useQuotaShare();
+  const cardUsage = task.agentCostCents > 0 ? quotaOf(task.agentCostCents / 100) : '';
   const toast = useToast();
   const personName = useOwnerName();
   // Numeri e date della card seguono la lingua scelta, non una fissata a mano.
@@ -763,6 +777,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
   });
   // THE MEASURE BAND is drawn in progress (live) or whenever the turn has a
   // model or a time. «ora» lives inside it then, and alone on the foot otherwise.
+  const metered = cardIsMetered(task);
   const measureShown = (!!live && !live.retry && task.dispatchState === 'working')
     || !!(task.model || task.agentMs > 0 || !!task.workSince || task.agentTokens > 0);
   const updatedAgo = (tone: string) => (
@@ -983,6 +998,8 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
   // Il gesto e la SCHEDA sono due cose diverse (il click nudo sulla card apre la
   // scheda), quindi qui si offre solo ciò che esiste davvero: la sessione viva
   // si apre, la sessione finita si DICE e non si apre. Vedi `lib/taskSession.ts`.
+  // The questions of the card's own agent, answered in its chat.
+  const asks = useQuestionsByChat().has(task.assignedTopicId ?? '');
   const canOpenSession = !!onOpenTopic && canOpenTaskSession(sessionState);
   // Le due domande, una volta sola: quanto e' COSTATO (il chip) e quanto
   // CONTESTO e' passato (il tooltip). La regola sta in `shared/token-cost.ts`.
@@ -1164,7 +1181,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
   const dueChip = dueDateChip(task, tr, Date.now(), locale);
   const plannedChip = scheduledChip(task, tr, locale);
   const wakeChipValue = wakeChip(task, tr, locale);
-  const hasMetaRow = !compact && !!(channel || owner || incomplete || blockedChip || reopened || waitingOnThis || task.parentTaskId || task.userCommentCount > 0 || task.planFirst || task.assignedTo || dueChip || plannedChip || wakeChipValue || task.lastActorPersonName || runInitiator || task.runComputerName || notLanded || checksRed || checksUnknown || checksGreen || checksRunning || systemDelivered || deliveryStat !== null || attesa || conductorCloses || lavoroInPlace || spostataAMano || senzaConsegna || senzaCommit || task.labels.length);
+  const hasMetaRow = !compact && !!(channel || owner || incomplete || blockedChip || reopened || waitingOnThis || task.parentTaskId || task.userCommentCount > 0 || task.planFirst || task.assignedTo || dueChip || plannedChip || wakeChipValue || task.lastActorPersonName || runInitiator || task.runComputerName || asks || notLanded || checksRed || checksUnknown || checksGreen || checksRunning || systemDelivered || deliveryStat !== null || attesa || conductorCloses || lavoroInPlace || spostataAMano || senzaConsegna || senzaCommit || task.labels.length);
 
   return (
     <div
@@ -1393,6 +1410,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
           the same in every state. */}
       {hasMetaRow && (
         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+          {asks && <QuestionsChip topicIds={[task.assignedTopicId!]} ownId={task.assignedTopicId!} onOpen={openChatWithQuestions} />}
           {/* PRIMO della riga, e non per gravità: è l'unico chip che cambia la
               DECISIONE. Gli altri dicono in che rapporti sta la card (aspetta,
               la aspettano, ha un padre); questo dice che sotto può non esserci
@@ -1700,11 +1718,13 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
           )}
         </div>
       )}
+      {!titleOnly && <CardTurnLine task={task} locale={locale} />}
       {/* COMPACT: of the whole band only the live facts stay, the ones that say
           the card cannot move (blocker) or that a person is awaited (review age).
           After the band in the source, so the band's chips keep their order. */}
-      {compact && (channel || ownerNamed || (!titleOnly && (blockedChip || attesa || plannedChip))) && (
+      {compact && (asks || channel || ownerNamed || (!titleOnly && (blockedChip || attesa || plannedChip))) && (
         <div className="mt-1 flex flex-wrap items-center gap-1.5" data-testid="card-compact-chips">
+          {asks && <QuestionsChip topicIds={[task.assignedTopicId!]} ownId={task.assignedTopicId!} onOpen={openChatWithQuestions} />}
           {ownerNamed && <OriginChipView chip={owner} notify={toast.error} />}
           {channel && <ChannelChipView chip={channel} notify={toast.error} />}
           {!titleOnly && plannedChip && (
@@ -1944,6 +1964,8 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
             // dove rispondere a un turno vivo.
             title={tr('board.task.awaitingYouTitle')}
           ><STATUS_ICON.wait className="h-3 w-3 shrink-0" aria-hidden="true" />{tr('board.card.awaitingYou')}</span>
+        ) : heatHeld ? (
+          <HeatCardLine card={task} />
         ) : (live && task.dispatchState === 'working') ? null : brakeHeld ? (
           <BrakeCardLine taskId={task.id} />
         ) : task.queueReason ? (
@@ -2001,7 +2023,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
               ? tr('board.card.effortTitle', {
                 work: fmtMs(task.agentMs),
                 cost: costo ? tr('board.card.effortCost', { cost: costo.toLocaleString(locale) }) : '',
-                spent: task.agentCostCents > 0 ? tr('board.card.effortSpent', { usd: fmtUsd(task.agentCostCents, locale) }) : '',
+                spent: task.agentCostCents > 0 ? tr('board.card.effortSpent', { usage: usageText({ listCents: task.agentCostCents, tokens: costo }) }) : '',
                 cache: task.agentCacheReadTokens > 0
                   ? tr('board.card.effortCache', { context: fmtTok(contesto), cache: fmtTok(task.agentCacheReadTokens) })
                   : '',
@@ -2012,13 +2034,15 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
             className="flex w-full min-w-0 max-w-full flex-wrap items-center justify-between gap-x-2 gap-y-0.5 rounded-lg bg-black/[0.12] px-2.5 py-1.5 text-compact leading-4 md:text-mini text-app-text-secondary dark:bg-white/[0.16] tabular-nums"
           ><span className="min-w-32 flex-1 break-words" title={measureLine}>{measureLine}</span>{/* THE DOLLARS, when the card has a priced spend: the token figure is the
               cost-weighted volume, this is what it came to. Right side: never wrapped, never cut. The
-              last update closes the band too: «ora» on a line of its own under it was a second row. */}<span className="flex shrink-0 items-center gap-2 whitespace-nowrap"><span className="inline-flex items-center gap-1">{(task.agentMs > 0 || !!task.workSince || costo > 0) && <><Timer size={STATUS_GLYPH_PX} className="shrink-0" aria-hidden /><WorkedTime card={task} />{costo > 0 && ` · ${fmtTok(costo)}`}</>}{task.agentCostCents > 0 && <span data-testid="card-spend"> · {fmtUsd(task.agentCostCents, locale)}</span>}</span>{task.status !== 'in_progress' && updatedAgo('')}</span></span>
+              last update closes the band too: «ora» on a line of its own under it was a second row. */}<span className="flex shrink-0 items-center gap-2 whitespace-nowrap"><span className="inline-flex items-center gap-1">{!metered && (task.agentMs > 0 || !!task.workSince || costo > 0) && <><Timer size={STATUS_GLYPH_PX} className="shrink-0" aria-hidden /><WorkedTime card={task} />{costo > 0 && ' · '}</>}{costo > 0 && fmtTok(costo)}{cardUsage && <span data-testid="card-spend"> · {cardUsage}</span>}</span>{task.status !== 'in_progress' && updatedAgo('')}</span></span>
         ) : null}
-        {/* THE COUNTDOWN AND THE WEIGHT, on a row of their own under the effort chip: inside it they squeezed the
-            description block to one letter per line and ran past the card's edge. Wraps, never overflows. */}
+        {/* TIME AGAINST ESTIMATE: the one place the card says how long, so the band above keeps model and tokens. */}
+        {metered && <WorkMeter size="card" work={cardWork(task)} />}
+        {/* THE WEIGHT, on a row of its own: inside the band it squeezed the description block to one letter per
+            line and ran past the card's edge. Wraps, never overflows. */}
         {task.status === 'in_progress' && (
           <div data-testid="card-work-row" className="flex min-w-0 max-w-full flex-wrap items-center gap-x-2 gap-y-1 overflow-hidden text-compact leading-4 md:text-mini">
-            {task.status === 'in_progress' && task.assignedTopicId && <TaskChildrenChip assignedTopicId={task.assignedTopicId} />}{task.status === 'in_progress' && <TaskContextChip assignedTopicId={task.assignedTopicId} />}{task.status === 'in_progress' && <CardLiveWeightChip taskId={task.id} />}{task.status === 'in_progress' && <TaskCountdown clock={cardClock(task)} />}
+            {task.status === 'in_progress' && task.assignedTopicId && <TaskChildrenChip assignedTopicId={task.assignedTopicId} />}{task.status === 'in_progress' && <TaskContextChip assignedTopicId={task.assignedTopicId} />}{task.status === 'in_progress' && <CardLiveWeightChip taskId={task.id} />}
           </div>
         )}
         {/* WHICH MACHINE it runs on, next to the model it runs with. Only when

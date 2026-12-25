@@ -83,12 +83,12 @@ fn join_feeds<'f>(feeds: impl IntoIterator<Item = Cow<'f, Feed>>) -> Feed {
         length += crate::js_text::js_len(&feed.source);
         out.known &= feed.known;
         out.too_long |= feed.too_long || length > MAX_FED_TEXT;
-        if !out.too_long {
-            out.source.push_str(&feed.source);
+        // No shell reads text past the limit: the feeds left are not even built.
+        if out.too_long {
+            out.source.clear();
+            break;
         }
-    }
-    if out.too_long {
-        out.source.clear();
+        out.source.push_str(&feed.source);
     }
     out
 }

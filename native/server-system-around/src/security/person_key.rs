@@ -45,6 +45,13 @@ pub fn admin_prompt_text(raw_key: &str) -> String {
     format!("Topics: register the key that signs your actions. Key fingerprint {}", key_fingerprint(raw_key))
 }
 
+/// The person confirmed the prompt and the file still does not say what they confirmed.
+pub const NOT_WRITTEN: &str = "the administrator prompt was confirmed but the file was not written: nothing changed, try again";
+
+/// How long the prompt may stay unanswered: far longer than typing a password,
+/// so it never cuts a confirmed install.
+const PROMPT_LIMIT: Duration = Duration::from_secs(15 * 60);
+
 /// Puts `content` at `path` as a root-owned file; `Ok` only if the person confirmed.
 pub type RootInstaller = Arc<dyn Fn(&Path, &str, Option<&str>) -> Result<(), String> + Send + Sync>;
 
@@ -62,7 +69,9 @@ pub fn admin_prompt_script(path: &str, raw_key: &str, prompt: Option<&str>) -> R
         None => ".",
     };
     let tmp = format!("{dir}/.person-key.tmp");
-    let shell = format!("mkdir -p \"{dir}\" && printf '%s\\n' '{raw_key}' > \"{tmp}\" && chown root:wheel \"{tmp}\" && chmod 644 \"{tmp}\" && chmod 755 \"{dir}\" && mv -f \"{tmp}\" \"{path}\"");
+    // A temporary file left behind goes first, and a failed step takes its own with it.
+    let steps = format!("mkdir -p \"{dir}\" && rm -f \"{tmp}\" && printf '%s\\n' '{raw_key}' > \"{tmp}\" && chown root:wheel \"{tmp}\" && chmod 644 \"{tmp}\" && chmod 755 \"{dir}\" && mv -f \"{tmp}\" \"{path}\"");
+    let shell = format!("{steps} || {{ rm -f \"{tmp}\"; exit 1; }}");
     let escaped = shell.replace('\\', "\\\\").replace('"', "\\\"");
     let prompt = prompt.map_or_else(|| admin_prompt_text(raw_key), str::to_string);
     Ok(format!("do shell script \"{escaped}\" with prompt \"{prompt}\" with administrator privileges"))
@@ -93,11 +102,18 @@ pub fn system_root_installer(platform: &str) -> Option<RootInstaller> {
     if platform != "macos" && platform != "darwin" {
         return None;
     }
-    Some(Arc::new(|path, raw_key, prompt| {
+    // One prompt at a time.
+    let open = Mutex::new(false);
+    Some(Arc::new(move |path, raw_key, prompt| {
         let script = admin_prompt_script(&path.to_string_lossy(), raw_key, prompt)?;
         let mut command = Command::new("/usr/bin/osascript");
         command.args(["-e", &script]);
-        if run_with_stdin(command, b"", Duration::from_secs(120)) {
+        if std::mem::replace(&mut *lock(&open), true) {
+            return Err("an administrator prompt is already open on the Mac".into());
+        }
+        let confirmed = run_with_stdin(command, b"", PROMPT_LIMIT);
+        *lock(&open) = false;
+        if confirmed {
             Ok(())
         } else {
             Err("the administrator prompt was not confirmed".into())
@@ -164,7 +180,8 @@ impl PersonKeys {
     pub fn write(&self, raw: &str, replace: bool) -> Result<(), String> {
         if let Some(anchor) = &self.anchor {
             let install = self.installer.as_ref().ok_or("no way to install the key behind an administrator prompt on this system")?;
-            return install(anchor, raw, None);
+            install(anchor, raw, None)?;
+            return self.read_back(anchor, raw);
         }
         let path = self.home_file();
         fs::create_dir_all(&self.home).map_err(|e| e.to_string())?;
@@ -200,8 +217,20 @@ impl PersonKeys {
 
     pub fn write_root_file(&self, name: &str, content: &str, prompt: &str) -> Result<(), String> {
         match (self.root_folder(), &self.installer) {
-            (Some(dir), Some(install)) => install(&dir.join(name), content, Some(prompt)),
+            (Some(dir), Some(install)) => {
+                let path = dir.join(name);
+                install(&path, content, Some(prompt))?;
+                self.read_back(&path, content)
+            }
             _ => Err("no way to install a root-owned file on this system".into()),
+        }
+    }
+
+    /// "Done" is what the file says, never how the prompt ended.
+    fn read_back(&self, path: &Path, content: &str) -> Result<(), String> {
+        match read_trimmed(path).filter(|_| self.closed(path)) {
+            Some(found) if found == content => Ok(()),
+            _ => Err(NOT_WRITTEN.into()),
         }
     }
 

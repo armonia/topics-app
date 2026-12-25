@@ -15,13 +15,14 @@ import { cancelPermission } from "../../server/lib/permission-bridge";
 import { createPermissionRouter } from "../../server/routes/permission";
 import { createProcessesRouter } from "../../server/routes/processes";
 import { flushState } from "../../server/routes/processes-persist";
+import { runningScripts } from "../../server/routes/processes-state";
 import { insertCard, insertProject, insertTopic, openPolicyTestDb, type TestDb } from "../helpers/permission-policy-db";
 import { gitEnv } from "../setup/bun-test-preload";
 
 const TOOL = "mcp__topics__run_command";
 const push = (rest: string) => ["git", "push", rest].join(" ");
 /** The chats, by session key: what policy each one follows. */
-const CHATS = { "rc-chat": "review", "rc-card": "review", "rc-acts": "auto-apply", "rc-ask": "ask", "rc-free": "yolo" } as const;
+const CHATS = { "rc-chat": "review", "rc-card": "review", "rc-acts": "auto-apply", "rc-ask": "ask", "rc-ask-card": "ask", "rc-free": "yolo" } as const;
 
 let t: TestDb;
 let root = "";
@@ -53,11 +54,16 @@ beforeAll(() => {
   insertProject(t.db, { id: "rc-proj", path: root });
   for (const [sessionKey, policy] of Object.entries(CHATS)) insertTopic(t.db, { id: `t-${sessionKey}`, sessionKey, projectPath: root, policy });
   insertCard(t.db, { id: "rc-card-1", projectId: "rc-proj", topicId: "t-rc-card" });
+  insertCard(t.db, { id: "rc-card-2", projectId: "rc-proj", topicId: "t-rc-ask-card" });
 });
-afterAll(() => {
+afterAll(async () => {
+  // The commands started here are real: the leased push still writes under `root` while it runs.
+  const alive = () => [...runningScripts.values()].filter((run) => run.projectPath.startsWith(root));
+  while (alive().length) await Bun.sleep(20);
   flushState(); // a pending save of the registry must land before the folder of the database goes
   t.close();
-  rmSync(root, { recursive: true });
+  // A git process still closing may take a file away under the walk.
+  rmSync(root, { recursive: true, force: true });
 });
 beforeEach(() => { modelSays = "ALLOW\nnormal work"; });
 
@@ -97,7 +103,7 @@ const permit = (sk: string, command: string, cwd?: string, toolName = TOOL, tool
 const refused = () => [`git -C ${live} switch other`, push("origin +main"), push("--mirror"), "pkill node -f"];
 
 describe("PERMPOL-03 run_command at the start of the process", () => {
-  test.each(["rc-chat", "rc-card", "rc-acts", "rc-ask"])("%s: a fixed refusal, and nothing starts", async (sk) => {
+  test.each(["rc-chat", "rc-card", "rc-acts", "rc-ask", "rc-ask-card"])("%s: a fixed refusal, and nothing starts", async (sk) => {
     for (const command of refused()) {
       const out = await start(sk, command);
       expect([command, out.status, out.processId]).toEqual([command, 403, undefined]);
@@ -109,6 +115,17 @@ describe("PERMPOL-03 run_command at the start of the process", () => {
   test("a free chat keeps the refusal on the server's checkout", async () => {
     expect((await start("rc-free", refused()[0]!)).status).toBe(403);
     expect(branchOf(live)).toBe("main");
+  });
+
+  test.each(["rc-acts", "rc-free"])("%s: the code handed to a shell is read as the line it is, past `-c` and its options", async (sk) => {
+    for (const code of [`git -C ${live} switch other`, "pkill node -f"]) {
+      for (const line of [`bash -c '${code}'`, `bash -c -- '${code}'`, `env bash -o pipefail -c -- "${code}"`, `(true; sh -ec '${code}')`, `eval '${code}'`, `bash -c "sh -c '${code}'"`]) {
+        expect([line, (await start(sk, line)).status]).toEqual([line, 403]);
+      }
+    }
+    expect((await start(sk, `cd ${live} && bash -c 'git switch other'`)).status).toBe(403);
+    expect(branchOf(live)).toBe("main");
+    expect((await start(sk, "bash -c -- 'true && true'")).status).toBe(200);
   });
 
   test("the folder judged is the one the command runs in", async () => {
@@ -163,6 +180,20 @@ describe("PERMPOL-03 run_command on the permission request", () => {
 
   test("where no reviewer sits, it starts without asking anybody", async () => {
     for (const sk of ["rc-acts", "rc-free"]) expect((await permit(sk, "bun run build")).decision).toBe("allow");
+  });
+
+  test.each(["rc-ask", "rc-ask-card"])("%s: «always ask» puts the same question as Bash", async (sk) => {
+    for (const tool of ["Bash", TOOL]) {
+      const out = await permit(sk, "bun run build", undefined, tool, `${sk}-${tool}`);
+      expect([tool, out.decision, out.pending]).toEqual([tool, undefined, true]);
+      cancelPermission(sk, `${sk}-${tool}`);
+    }
+  });
+
+  test("a consent the person saved still answers for them under «always ask»", async () => {
+    addToolGrant(TOOL);
+    expect((await permit("rc-ask", "bun run build")).decision).toBe("allow");
+    t.db.run("DELETE FROM tool_grants");
   });
 
   test("the shell of a Monitor is judged like Bash", async () => {

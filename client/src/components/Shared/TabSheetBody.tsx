@@ -56,6 +56,7 @@ import {
 import { createSpaceId, isDetachedWindow, liveSpacesOrdered, movePaneToSpace, nextSpaceName } from '../Layout/spaceHelpers';
 import { getBrowserPaneUrl, isRealUrl } from '../../state/pane/browserPaneUrl';
 import { restartTerminalSession } from '../../lib/terminalReload';
+import { canRenamePane } from '../../lib/renamePane';
 import { menuRowClass } from '../Sidebar/menuRow';
 import { TopicColorDot } from './TopicColorDot';
 import { SubmenuItem, SubmenuOwnerProvider } from './SubmenuItem';
@@ -70,6 +71,9 @@ import { requestEqualize, requestSplit } from '../../lib/splitCommands';
 import { Spinner } from './Spinner';
 import { currentWindowLabel } from '../../lib/shell/tauri';
 import { reattachTopicToMain } from '../../lib/popOutTopic';
+import { isTauriMac } from '../../lib/shell/index';
+import { isWindowSpace, reattachPane } from '../../lib/windowTabs';
+import { spaceWindowId } from '../../lib/windowRole';
 
 /** Past this an address stops being read and starts being scanned. */
 const MAX_WIDTH = 460;
@@ -291,7 +295,8 @@ export function TabSheetBody({
   ) : (
     <div className="px-3 pt-1.5 pb-1.5 flex items-center gap-2 min-w-0" data-testid="tab-sheet-title">
       {pane.type === 'chat' && pane.topicId && <TopicColorDot color={topics[pane.topicId]?.color} />}
-      <span className="truncate font-medium text-compact text-app-text">{target.label}</span>
+      {/* A finger has no hint to read a cut name in: held, the title says it whole. */}
+      <span className="min-w-0 truncate font-medium text-compact text-app-text max-md:whitespace-normal max-md:break-words">{target.label}</span>
       {working && <span className="shrink-0 text-mini text-app-text-faint">{t('tabSheet.working')}</span>}
     </div>
   );
@@ -513,9 +518,7 @@ function useTabSheetModel({ target, chrome, working, splitLayoutAvailable, space
       }
     }
     const link = inWindow ? null : tabTargetForPane(pane, a.linkContext);
-    const canRename = !inWindow && (isTerminal
-      || (pane.type === 'chat' && !!pane.topicId && !!a.onRenameChat)
-      || (isBrowser && !!a.onRenameBrowser));
+    const canRename = !inWindow && canRenamePane(pane, a);
 
     // Layout: only where it has effect. Not on the phone (no splits are drawn
     // there) and not in the topic window (it has none). The title of a cell
@@ -600,8 +603,10 @@ function useTabSheetModel({ target, chrome, working, splitLayoutAvailable, space
         moveToGroup,
         detach: a.onDetach ? () => a.onDetach?.(id) : undefined,
         reattach: a.onReattach ? () => a.onReattach?.(id) : undefined,
-        popOut: pane.type === 'chat' && a.onPopOut ? () => a.onPopOut?.(id) : undefined,
-        popIn: pane.type === 'chat' && (currentWindowLabel() ?? '').startsWith('detach-')
+        popOut: (pane.type === 'chat' || (isTauriMac && !isDetachedWindow())) && !isDraftPaneId(id) && a.onPopOut ? () => a.onPopOut?.(id) : undefined,
+        popIn: isWindowSpace(spaceWindowId()) && usePaneStore.getState().panes[id]
+          ? () => reattachPane(id)
+          : pane.type === 'chat' && (currentWindowLabel() ?? '').startsWith('detach-')
           ? () => { void reattachTopicToMain(id).then((ok) => { if (ok) (a.onCloseImmediate ?? a.onClose)?.(id); }); }
           : undefined,
         popOutGroup: a.onPopOutGroup && a.panes.length > 1 ? a.onPopOutGroup : undefined,

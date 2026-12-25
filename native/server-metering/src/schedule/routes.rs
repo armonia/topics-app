@@ -164,6 +164,11 @@ impl ScheduledJobsRouter<'_> {
                 if input.get("enabled") == Some(&json!(true)) && !self.host.verified_person() {
                     return Ok(person_only("switching a scheduled job on"));
                 }
+                // Rewriting what a job that is on will do is starting it. Stricter than
+                // Bun, which lets agents do it where the owner chose `agentJobs: auto`.
+                if input.keys().any(|k| k != "enabled") && self.jobs.get(db, id)?["enabled"] == json!(true) && !self.host.verified_person() {
+                    return Ok(person_only("starting or changing a scheduled job"));
+                }
                 self.check_model(&input)?;
                 Some((200, self.jobs.update(db, id, &input)?))
             }
@@ -171,7 +176,13 @@ impl ScheduledJobsRouter<'_> {
                 self.jobs.remove(db, id)?;
                 Some((200, json!({ "ok": true })))
             }
-            (2, "POST", Some("run")) => Some((202, self.jobs.run_now(db, id)?)),
+            (2, "POST", Some("run")) => {
+                // Running a job that is off is switching it on for one run.
+                if self.jobs.get(db, id)?["enabled"] != json!(true) && !self.host.verified_person() {
+                    return Ok(person_only("running a job that is switched off"));
+                }
+                Some((202, self.jobs.run_now(db, id)?))
+            }
             (2, "POST", Some("postpone")) => Some((200, self.jobs.postpone(db, id, &req.object())?)),
             (2, "POST", Some("convert-to-card")) => {
                 // The destination board is a person's confirmation.
