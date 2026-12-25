@@ -958,10 +958,17 @@ Oltre il tetto di worktree per progetto il GC SHALL prima alleggerire (slim) le 
 
 `canonicalProjectFor(path)` SHALL fare `realpath` del percorso, leggere la common dir git e restituire l'id del progetto il cui `path` ha la stessa common dir; la dispatcher, l'adozione di una sessione, l'aggancio automatico e `POST /api/projects` SHALL usarla, così che un percorso di worktree (o un alias di cartella) NON SHALL più creare un progetto con la sua board. Una cartella sparita SHALL riconoscersi dal segmento `{radice}/{slug}/`.
 
+L'interfaccia NON SHALL mostrare una worktree come progetto, da qualunque fonte arrivi il percorso (chat, pannelli aperti, fissati, terminali, file, browser): la riga SHALL stare sotto il progetto del repo, e le righe di chat, terminali e browser SHALL portare il nome della cartella. Un pannello di progetto aperto sulla worktree SHALL passare al progetto vero senza perdere le schede. Un progetto registrato senza chat SHALL reclamare le proprie worktree. Fa eccezione la worktree registrata come progetto a sé e non accorpata, o messa su `separa` (WORKTREE-STD-06): SHALL tenere la sua riga finché una persona non la accorpa.
+
 #### Scenario: tre vie, lo stesso progetto
 - **GIVEN** un progetto per un repo, una sua worktree, un link simbolico al repo e una worktree la cui cartella non esiste più
 - **WHEN** si chiede il progetto canonico di ciascuno
 - **THEN** SHALL tornare sempre l'id del progetto del repo
+
+#### Scenario: la barra laterale non mostra worktree come progetti
+- **GIVEN** un pannello aperto, un fissato e un browser fissato che puntano a worktree di un progetto, una delle quali cancellata dal disco
+- **WHEN** si disegna la barra laterale
+- **THEN** SHALL comparire solo il progetto del repo, e nessuna riga di progetto col nome della cartella
 
 ### Requirement: WORKTREE-STD-06 — I repo fratelli si accorpano o si separano, senza toccare le card
 **Intersects:** KANBAN-107, TOPIC-09
