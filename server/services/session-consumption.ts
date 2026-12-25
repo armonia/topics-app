@@ -21,8 +21,10 @@
  * with nothing running is idle: its memory is counted apart and not shared out.
  */
 import {
-  attachRemoteJobs, attributeProcesses, jobOwners, type AttrRow, type AttrHead, type JobOwnerCandidate, type RemoteJob,
+  attachRemoteJobs, attributeProcesses, jobOwners, type Attribution, type AttrRow, type AttrHead, type JobOwnerCandidate, type RemoteJob,
 } from "../lib/session-attribution";
+import type { DetachedLineage } from "../lib/detached-lineage";
+import { unitKeyOf, type ServerJob } from "../lib/server-jobs";
 import { RATE_WINDOW_MS, createRateTracker } from "../lib/session-rate";
 import type { CardLoadSample } from "../lib/card-live-weight";
 import { topicSessionKey } from "./agent-census";
@@ -54,7 +56,7 @@ export interface ConsumptionTask {
   from: string | null;
 }
 
-export interface ConsumptionTopic { id: string; name: string; projectPath: string | null; model: string | null }
+export interface ConsumptionTopic { id: string; name: string; projectPath: string | null; model: string | null; icon?: string | null }
 
 export interface ConsumptionTable {
   rows: AttrRow[];
@@ -99,6 +101,46 @@ export interface ConsumptionDeps {
   projectName: (src: { boardId?: string; path?: string | null }) => string | null;
   /** The name of a machine that is not this one; null for this machine. */
   remoteMachineName: (machineId: string | null) => string | null;
+  /** The running sub-agents, each with the session that spawned it. */
+  subagents?: () => SubagentLink[];
+  /** What a chat left detached (`nohup`, `setsid`): still billed to it. */
+  lineage?: DetachedLineage;
+  /** What the server started and is running now, with whose it is (`lib/server-jobs.ts`). */
+  serverJobs?: () => ServerJob[];
+  /** A card that is not in progress, asked when a job of its own is running. */
+  cardById?: (taskId: string) => ConsumptionTask | null;
+}
+
+export interface SubagentLink {
+  /** The key its processes are registered under: a chat key for a native child, a terminal id for a CLI one. */
+  key: string;
+  parentKey: string;
+  name: string;
+  startedAt: number | null;
+  /** The machine it runs on when it is not this one. */
+  machine: string | null;
+}
+
+/** How a registered pid came to be a head: an agent's own process keeps its children apart as commands. */
+export type HeadKind = "agent" | "command";
+
+/** The one computation behind both views: the flat answer and what the tree needs to nest it. */
+export interface ConsumptionReading {
+  answer: ConsumptionAnswer;
+  attribution: Attribution | null;
+  /** The chats behind the sessions, by session key. */
+  topics: Map<string, ConsumptionTopic>;
+  /** card unit -> the chat key that carries it. */
+  cardChats: Map<string, string>;
+  /** head pid -> the key that registered it (a sub-agent's own, before folding) and what it is. */
+  heads: Map<number, { key: string; kind: HeadKind }>;
+  subagents: SubagentLink[];
+  /** The cards measured, with their own pids: what the live weight ledger records after a `read`. */
+  cardLoads: CardLoadSample[];
+  /** The sessions holding processes with nothing running: not in `answer.sessions`. */
+  idle: Array<{ key: string; title: string; project: string | null; topicKey: string | null }>;
+  /** The session a registering key belongs to: a sub-agent's to its coordinator, a card's chat to the card. */
+  unitOf: (key: string) => string;
 }
 
 /** What the paired machine reports of the work the Mac sent it. */
@@ -131,6 +173,9 @@ const round1 = (n: number) => Math.round(n * 10) / 10;
 
 export interface SessionConsumptionService {
   read(opts?: { remote?: RemoteReport | null }): Promise<ConsumptionAnswer>;
+  /** A computation on a table the caller measured itself (the tree, over its own window); never cached. */
+  /** `ranKeys`: keys whose commands ended inside the caller's window, live even with no process left. */
+  compute(table: ConsumptionTable | null, remote?: RemoteReport | null, ranKeys?: readonly string[]): Promise<ConsumptionReading>;
   /** The cards measured by the last computation, with their own pids: what the live weight ledger records. */
   cardLoads(): CardLoadSample[];
 }
@@ -141,18 +186,21 @@ export function createSessionConsumption(deps: ConsumptionDeps): SessionConsumpt
   let inFlight: { key: string; p: Promise<ConsumptionAnswer> } | null = null;
   let lastCardLoads: CardLoadSample[] = [];
 
-  async function compute(remote: RemoteReport | null): Promise<ConsumptionAnswer> {
+  async function compute(remote: RemoteReport | null, table: ConsumptionTable | null, ranKeys: readonly string[] = []): Promise<ConsumptionReading> {
     const now = deps.now();
-    const table = await deps.table();
     const tasks = deps.tasks();
     const terminals = deps.terminals();
 
     const cardByTopicKey = new Map<string, ConsumptionTask>();
     for (const t of tasks) if (t.assignedTopicId) cardByTopicKey.set(topicSessionKey(t.assignedTopicId), t);
     const terminalById = new Map(terminals.map((t) => [t.id, t]));
+    const subagents = deps.subagents?.() ?? [];
+    const spawnedBy = new Map(subagents.map((s) => [s.key, s.parentKey]));
 
     /** The unit a session key belongs to: a sub-agent folds into its coordinator, a topic's PTY into the topic, a bound topic into its card. */
     const unitOf = (key: string, depth = 0): string => {
+      const parent = spawnedBy.get(key);
+      if (parent && depth < 4) return unitOf(parent, depth + 1);
       const term = terminalById.get(key);
       if (term && depth < 4) {
         if (term.parentSessionKey) return unitOf(term.parentSessionKey, depth + 1);
@@ -183,16 +231,51 @@ export function createSessionConsumption(deps: ConsumptionDeps): SessionConsumpt
     };
 
     const heads: AttrHead[] = [];
-    for (const s of deps.scriptOwners()) { heads.push({ unit: unitOf(s.sessionKey), pid: s.pid }); touch(s.sessionKey, {}); }
-    for (const c of deps.nativeCommands()) { heads.push({ unit: unitOf(c.sessionKey), pid: c.pid }); touch(c.sessionKey, { command: true }); }
+    const headInfo = new Map<number, { key: string; kind: HeadKind }>();
+    const addHead = (key: string, pid: number, kind: HeadKind) => {
+      heads.push({ unit: unitOf(key), pid });
+      if (!headInfo.has(pid)) headInfo.set(pid, { key, kind });
+    };
+    for (const s of deps.scriptOwners()) { addHead(s.sessionKey, s.pid, "command"); touch(s.sessionKey, {}); }
+    for (const c of deps.nativeCommands()) { addHead(c.sessionKey, c.pid, "command"); touch(c.sessionKey, { command: true }); }
+    /** A card with a job of its own is a session, whatever column it is in. */
+    const enterCard = (key: string) => {
+      const unit = unitOf(key);
+      if (!unit.startsWith("card:") || candidates.has(unit)) return;
+      const t = deps.cardById?.(unit.slice("card:".length));
+      if (!t) return;
+      candidates.set(unit, {
+        key: unit, kind: "card", task: t, topicKey: t.assignedTopicId ? topicSessionKey(t.assignedTopicId) : null,
+        terminalName: null, startedAt: parseTime(t.inProgressAt) ?? parseTime(t.updatedAt), busy: false, command: false,
+      });
+    };
+    const work = (key: string) => {
+      if (key.startsWith("automation:")) return;
+      enterCard(key);
+      touch(key, { command: true });
+    };
+    for (const j of deps.serverJobs?.() ?? []) {
+      const key = unitKeyOf(j.owner);
+      addHead(key, j.pid, "command");
+      work(key);
+    }
+    ranKeys.forEach(work);
     for (const t of terminals) {
-      if (t.pid !== null) heads.push({ unit: unitOf(t.id), pid: t.pid });
+      if (t.pid !== null) addHead(t.id, t.pid, "agent");
       touch(t.id, {
         busy: t.busy, terminalName: t.name,
         ...(unitOf(t.id).startsWith("terminal:") ? { startedAt: parseTime(t.createdAt) } : {}),
       });
     }
-    for (const c of deps.cliPids()) { heads.push({ unit: unitOf(c.sessionKey), pid: c.pid }); touch(c.sessionKey, {}); }
+    for (const c of deps.cliPids()) { addHead(c.sessionKey, c.pid, "agent"); touch(c.sessionKey, {}); }
+    if (table && deps.lineage) {
+      // Last, so a registered pid keeps its unit: what a chat left detached is still that chat's work.
+      const detached = deps.lineage.observe(table.rows, [...headInfo].map(([pid, h]) => ({ sessionKey: h.key, pid })));
+      for (const [key, pids] of detached) {
+        for (const pid of pids) addHead(key, pid, "command");
+        touch(key, {});
+      }
+    }
 
     // Tokens first: the rate needs the output counter observed at every read, active or not.
     const tokensOf = new Map<string, ConsumptionTokens | null>();
@@ -220,7 +303,7 @@ export function createSessionConsumption(deps: ConsumptionDeps): SessionConsumpt
       : null;
     const cores = Math.max(1, table?.cores ?? 1);
 
-    const topics = deps.topicsBySessionKey([...new Set(live.flatMap((c) => (c.topicKey ? [c.topicKey] : [])))]);
+    const topics = deps.topicsBySessionKey([...new Set([...candidates.values()].flatMap((c) => (c.topicKey ? [c.topicKey] : [])))]);
 
     // The sessions of each project, to place the work sent to another machine.
     const owners: JobOwnerCandidate[] = [];
@@ -285,11 +368,12 @@ export function createSessionConsumption(deps: ConsumptionDeps): SessionConsumpt
       };
     }).sort((a, b) => (a.startedAt ?? Infinity) - (b.startedAt ?? Infinity));
 
-    lastCardLoads = sessions.flatMap((s) => {
+    const cardLoads = sessions.flatMap((s) => {
       if (s.cardId === null || s.memMB === null) return [];
       return [{ taskId: s.cardId, memMB: s.memMB, cpuPct: s.cpuPct, pids: attribution?.units.get(s.key)?.ownPids ?? [] }];
     });
 
+    const idle: ConsumptionReading["idle"] = [];
     let idleSessions = 0;
     let idleKB = 0;
     // Processes this machine still holds for a card that runs elsewhere: no session here carries them, so they
@@ -302,7 +386,8 @@ export function createSessionConsumption(deps: ConsumptionDeps): SessionConsumpt
       const measuredSet = new Set(liveKeys);
       for (const [key, u] of attribution.units) {
         if (u.ownProcesses === 0) continue;
-        if (liveSet.has(key)) {
+        // An automation is nobody's session: in the flat view it stays in the unattributed row.
+        if (liveSet.has(key) || key.startsWith("automation:")) {
           if (!measuredSet.has(key)) {
             strandedKB += u.ownKB;
             strandedProcesses += u.ownProcesses;
@@ -312,13 +397,16 @@ export function createSessionConsumption(deps: ConsumptionDeps): SessionConsumpt
         }
         idleSessions += 1;
         idleKB += u.ownKB;
+        const c = candidates.get(key);
+        const topic = c?.topicKey ? topics.get(c.topicKey) : undefined;
+        idle.push({ key, title: topic?.name ?? c?.terminalName ?? key, project: deps.projectName({ path: topic?.projectPath ?? null }), topicKey: c?.topicKey ?? null });
       }
     }
     const looseCpu = attribution?.unattributed.cpu ?? null;
     const restCpu = looseCpu === null && strandedCpu === null ? null : (looseCpu ?? 0) + (strandedCpu ?? 0);
     tracker.prune(now - FORGET_AFTER_MS);
 
-    return {
+    const answer: ConsumptionAnswer = {
       at: now,
       windowS: RATE_WINDOW_MS / 1000,
       rule: "equal",
@@ -331,16 +419,19 @@ export function createSessionConsumption(deps: ConsumptionDeps): SessionConsumpt
       },
       idle: { sessions: idleSessions, memMB: Math.round(idleKB / 1024) },
     };
+    const cardChats = new Map([...candidates.values()].flatMap((c) => (c.task && c.topicKey ? [[c.key, c.topicKey] as const] : [])));
+    return { answer, attribution, topics, cardChats, heads: headInfo, subagents, idle, cardLoads, unitOf: (key) => unitOf(key) };
   }
 
   return {
     cardLoads: () => lastCardLoads,
+    compute: (table, remote, ranKeys) => compute(remote ?? null, table, ranKeys),
     async read(opts) {
       const remote = opts?.remote ?? null;
       const remoteKey = remote ? JSON.stringify(remote) : "";
       if (cache && cache.remoteKey === remoteKey && deps.now() - cache.at < CACHE_MS) return cache.answer;
       if (inFlight && inFlight.key === remoteKey) return inFlight.p;
-      const p = compute(remote).then((answer) => { cache = { at: deps.now(), answer, remoteKey }; return answer; }).finally(() => { inFlight = null; });
+      const p = deps.table().then((table) => compute(remote, table)).then(({ answer, cardLoads }) => { lastCardLoads = cardLoads; cache = { at: deps.now(), answer, remoteKey }; return answer; }).finally(() => { inFlight = null; });
       inFlight = { key: remoteKey, p };
       return p;
     },

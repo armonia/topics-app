@@ -10,6 +10,7 @@ import {
   PENDING_LOGIN_JS,
   createPendingLoginWatch,
   parsePendingLogin,
+  TYPED_TEXT_JS,
 } from './pendingLogin';
 
 // ── The in-page check, run against a minimal fake document ─────────────────
@@ -50,6 +51,24 @@ function fakeDocument(inputs: FakeInput[]) {
 function runInPage(doc: unknown): string {
   return new Function('document', `return ${PENDING_LOGIN_JS};`)(doc) as string;
 }
+
+describe('TYPED_TEXT_JS', () => {
+  const ask = (...fields: object[]) =>
+    new Function('document', `return ${TYPED_TEXT_JS};`)({ querySelectorAll: () => fields }) as string;
+
+  test('text in any editable field counts, login or not', () => {
+    expect(ask(input('text', 'a note'))).toBe('1');
+    expect(ask({ type: 'textarea', value: 'a long answer' })).toBe('1');
+    expect(ask({ isContentEditable: true, textContent: 'a draft' })).toBe('1');
+    expect(ask(input('text'), input('password', 'hunter2'))).toBe('1');
+  });
+
+  test('empty fields and values nobody types do not', () => {
+    expect(ask(input('text'), input('hidden', 'token'), input('submit', 'Send'), input('checkbox', 'on'))).toBe('0');
+    expect(ask({ type: 'text', value: 'fixed', readOnly: true }, { type: 'text', value: 'off', disabled: true })).toBe('0');
+    expect(ask({ isContentEditable: true, textContent: ' ' }, { isContentEditable: false, textContent: 'label' })).toBe('0');
+  });
+});
 
 describe('PENDING_LOGIN_JS', () => {
   test('a typed password is a login in progress', () => {

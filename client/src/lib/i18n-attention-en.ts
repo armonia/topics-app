@@ -178,6 +178,10 @@ const ATTENTION_EN: Dict = {
   'inbox.day.today': 'Today',
   'inbox.day.yesterday': 'Yesterday',
   'inbox.system': 'System',
+  'questionsChip.one': '1 question',
+  'questionsChip.many': '{n} questions',
+  'questionsChip.blockingOne': 'The agent is stopped until you answer',
+  'questionsChip.blockingMany': '{n} agents are stopped until you answer',
 };
 
 export default ATTENTION_EN;

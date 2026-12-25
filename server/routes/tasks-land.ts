@@ -1,7 +1,8 @@
 /**
  * Landing a task on main: the queue, the auto lander, the land itself, deploy and publish.
  */
-import { cardOwners, deliveryWaitsOnPerson, isHeld, landOwners, markConflictForPerson, markConflictResolvedByAi, markPersonLook, reviewChosenOnCard } from "../services/step-owners";
+import { isNodeCard } from "../lib/node-card";
+import { cardOwners, deliveryWaitsOnPerson, isHeld, landOwners, markConflictForPerson, markPersonLook, reviewChosenOnCard } from "../services/step-owners";
 import { branchHead, syncBranchHead } from "../services/branch-head";
 import { sameCommitPrefix } from "../../shared/step-owners";
 import { ciNoVerdictLandNote, realignedMeasuredNote } from "../../shared/person-copy";
@@ -31,6 +32,7 @@ import { ownChangesBetween } from "./tasks-git";
 import { isServerRepo, requestCardProcessStop } from "./tasks-shared";
 import { releaseLandedMain } from "./tasks-land-release";
 import type { TasksCore, TasksLate } from "./tasks-scope";
+import { createLandConflicts } from "./tasks-land-conflict";
 import { createReviewSweep, orderForSweep, sqliteRemeasureStore } from "./tasks-review-sweep";
 import { checksLanes } from "./tasks-checks-delivery";
 import { createNothingToLand } from "./tasks-land-nothing";
@@ -45,7 +47,7 @@ import { isHeldByBounceCap } from "../services/tasks/review-bounce";
 import { inspectDelivery } from "../services/scheduled-review-inspect";
 import { buildSensePrompt, deliveryClaimWords, deliveryDiff, diffIsClipped, newSenseNonce, falseMainClaims, isOnMain, runSense, senseModelFor, splitDiff, threadLinesOf } from "../services/scheduled-review-sense";
 import { askIsAgentsOwn, classifyAsk, MAX_TECHNICAL_BOUNCES, openQuestionOf, TECHNICAL_ASK_NOTE, technicalAskNote } from "../services/review-ask-classifier";
-import { inCiPhase, reviewScheduled, scheduledReviewDue, type ScheduledReviewCard, type ScheduledReviewOutcome, type SenseOptions } from "../services/scheduled-review";
+import { isReconcilerOn } from "../services/bounce-rounds"; import { inCiPhase, reviewScheduled, scheduledReviewDue, type ScheduledReviewCard, type ScheduledReviewOutcome, type SenseOptions } from "../services/scheduled-review";
 
 /** What a queued land is asked besides landing. */
 export interface LandRunOpts {
@@ -67,7 +69,7 @@ export interface LandRunOpts {
 }
 
 export function createTasksLand(core: TasksCore, late: TasksLate) {
-  const { opts, svc, attempts, db, broadcastToAll, dispatcher } = core;
+  const { ctx, opts, svc, attempts, db, broadcastToAll, dispatcher } = core;
   const { runningAttempts, cardTurnIsLive, closeOrphanAttempts } = createAttemptLiveness(core);
   const reapAfterLand: TasksLate["reapAfterLand"] = (...args) => late.reapAfterLand(...args);
   const sweepRemoteDelivery: TasksLate["sweepRemoteDelivery"] = (...args) => late.sweepRemoteDelivery(...args);
@@ -199,14 +201,15 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
   const VERDICT_REVIEW_MINUTES = 10;
   const autoLandBoard = (projectId: string): AutoLandBoard => {
     const settings = svc.getBoardSettings(projectId);
-    return { autoMerge: settings.dispatchAutoMerge, declaredChecks: settings.reviewChecks.length, scheduledReview: scheduledMinutes(projectId) > 0, requireVerdict: true };
+    return { autoMerge: settings.dispatchAutoMerge, declaredChecks: settings.reviewChecks.length, scheduledReview: reviewerRuns(projectId), requireVerdict: true };
   };
+  const reviewerRuns = (projectId: string): boolean => scheduledMinutes(projectId) > 0 || isReconcilerOn(db, projectId);
   /** A card as the automatic land judges it: with who does each of its steps. */
   const withOwners = <T extends { id: string; projectId: string }>(task: T) =>
     ({ ...task, ...landOwners(db, task.id, svc.getBoardSettings(task.projectId).dispatchAutoMerge) });
   /** The independent review's pace for this card, 0 = it does not run. */
   const reviewMinutesFor = (t: Task): number => {
-    if (isHeld(db, t.id)) return 0;
+    if (isHeld(db, t.id) || isReconcilerOn(db, t.projectId)) return 0; // "on": the one reviewer is the reconciler's
     const owners = cardOwners(db, t.id, svc.getBoardSettings(t.projectId).dispatchAutoMerge);
     if (owners.review === "person") return 0;
     const board = scheduledMinutes(t.projectId);
@@ -330,6 +333,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     landedByPullRequest: opts?.autoMerge && "landedPullRequestProof" in opts.autoMerge
       ? async (taskId, commit) => !!(await (opts.autoMerge as TaskAutoMerge).landedPullRequestProof(taskId, commit).catch(() => null))
       : undefined,
+    deliveryCarried: opts?.deliveryCarried,
     mergeQueueMode: opts?.mergeQueueMode ?? (opts?.integrationRepo ? githubMergeQueueMode(opts.integrationRepo) : undefined),
     filesBetween: opts?.integrationFilesBetween ?? (opts?.integrationRepo
       ? async (taskId, from, to) => {
@@ -344,9 +348,16 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     return ciPhase.afterDelivery(projectId, taskId);
   };
 
+  const { conflictStep, returnConflict, landConflict } = createLandConflicts({
+    db, svc, opts, capture: capturaConsegna, turnIsLive: cardTurnIsLive, broadcast: broadcastToAll,
+    onNode: (task) => isNodeCard(ctx.machineStore, task),
+    bounce: (projectId, taskId, message) => ciPhase.bounceWithReason(projectId, taskId, message),
+    sendBack: sendBackAfterLand,
+  });
+
   const reviewSweep = createReviewSweep({
     svc, broadcastToAll, runChecksGate, capturaConsegna, nodeMeter, bounceRed, afterDelivery,
-    bounceWithReason: ciPhase.bounceWithReason, reviewPrMergeable: opts?.reviewPrMergeable,
+    bounceWithReason: ciPhase.bounceWithReason, returnConflict, reviewPrMergeable: opts?.reviewPrMergeable,
     reviewerCovers: (projectId) => { try { return (readWorkflowRules(db, projectId).reviewerCovers ?? []).length > 0; } catch { return false; } },
     // Same cap the checks gate holds: a second serialization held review cards still.
     maxConcurrent: checksLanes(),
@@ -355,7 +366,6 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
       const projectId = svc.get(taskId)?.task.projectId;
       return projectId ? cardOwners(db, taskId, svc.getBoardSettings(projectId).dispatchAutoMerge).conflict : "ai";
     },
-    onConflictSentBack: (taskId) => markConflictResolvedByAi(db, taskId),
     onConflictForPerson: (taskId, commit) => {
       if (!markConflictForPerson(db, taskId, commit)) return;
       svc.addComment({ taskId, author: "system", kind: "service", content: "La consegna è in conflitto con main e il conflitto è tuo: tocca a una persona risolverlo." });
@@ -653,6 +663,11 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
       // "I'll take it": nothing automatic touches the card (KANBAN-RECON-04).
       if (isHeld(db, t.id)) continue;
       if (!cardTurnIsLive(t) && await rereadPersonsBranch(t).catch(() => false)) continue;
+      // A new delivery: the earlier yes and the pull request are settled before anything lands it.
+      // With the merge switch off («no») nothing lands, and a conflict is still the AI's: its redelivery is settled too.
+      const settles = !cardTurnIsLive(t) && !svc.agentBarred(t.id)
+        && (!deliveryWaitsOnPerson(db, t.id, t.deliveryCommit ?? "") || (t.autoMergeIntent === "no" && cardOwners(db, t.id, false).conflict !== "person"));
+      if (settles && await conflictStep.settle(t.id).catch(() => false)) continue;
       // A card the bounce cap handed to a person is left alone: no bounce, no pass, no land, unless a person asked to land it since.
       // Read from the row: the list carries a preview of the description.
       if (t.landIntent !== "human" && isHeldByBounceCap((db.query("SELECT description FROM tasks WHERE id = ?").get(t.id) as { description?: string | null } | null)?.description)) continue;
@@ -690,9 +705,8 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
         if (!ciPhase.pending(t.projectId).includes(t.id)) await ciPhase.returnToCiPhase(t.projectId, t.id);
         continue;
       }
-      // The scheduled review (off unless the board turns it on) judges a green card in the background; its
-      // clearing row is what lets the automatic land's verdict say yes, for a card with the label or without.
-      const reviewOn = scheduledMinutes(t.projectId) > 0;
+      // The reviewer's clearing row is what lets the automatic land's verdict say yes, with the label or without.
+      const reviewOn = reviewerRuns(t.projectId);
       if (t.checksState === "pass") startScheduledPass(t);
       if (!(reviewOn || sightDelegatedNow(svc, t.projectId, t.id) ? t.checksState === "pass" : t.labels.some((l) => l.label === "invisibile") && t.checksState === "pass")) {
         // Judged fit by the reviewer, yet not a delivery that lands alone: a person's turn.
@@ -723,7 +737,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     }
   }
   try {
-    opts?.onAutoLand?.({ measureNodeDelivery: (taskId) => nodeMeter.measure(taskId), measureNodeDeliveryBeforeReview: (taskId, measureOpts) => nodeMeter.measureBeforeReview(taskId, measureOpts), sweepAutoLand, startScheduledPassOnGreen, relaunchLand, autoLandIsWaiting: (taskId) => autoLander.isWaiting(taskId) });
+    opts?.onAutoLand?.({ measureNodeDelivery: (taskId) => nodeMeter.measure(taskId), measureNodeDeliveryBeforeReview: (taskId, measureOpts) => nodeMeter.measureBeforeReview(taskId, measureOpts), sweepAutoLand, startScheduledPassOnGreen, relaunchLand, returnConflict, autoLandIsWaiting: (taskId) => autoLander.isWaiting(taskId), reviewBounce: (projectId, taskId, why) => ciPhase.bounceWithReason(projectId, taskId, why, { as: "no-outcome" }), tryAutoLand: (projectId, taskId) => autoLander.tryLand(projectId, taskId) });
   } catch { /* the host wiring is best-effort */ }
 
   /**
@@ -910,7 +924,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     // branch's commits, the branch may be gone, and without this the land answered "nothing to
     // land, approve it yourself" and the approval asked the same land again (9bffca9a, 13/12).
     const alreadyLanded = toMerge ? await settleIfAlreadyLanded(
-      { svc, opts, autoMerge, broadcastToAll, dispatcher, cutLiveTurn, reapAfterLand }, projectId, taskId, toMerge) : null;
+      { db, svc, opts, autoMerge, broadcastToAll, dispatcher, cutLiveTurn, reapAfterLand }, projectId, taskId, toMerge) : null;
     if (alreadyLanded) return alreadyLanded;
     // Every path stops here, the manual land included: the hook below only runs for the automatic one.
     const unmeasured = unmeasuredStop(projectId, taskId, landOpts?.force === true);
@@ -1240,71 +1254,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
             .catch((err) => console.warn(`[land] remote cleanup after a land failed for ${taskId}:`, err));
         }
       } else if (res.status === "conflict") {
-        // La card ESCE da `done`, e la riga di storico deve dire perché. Prima
-        // diceva "user → In corso": la stessa riga che scrive un umano quando
-        // ritira una consegna a mano — mentre qui l'umano aveva cliccato
-        // "Landa su main" e il ritiro è della macchina. `by: "system"` mette la
-        // firma giusta, `statusReason` la causa; il commento sotto resta perché
-        // porta l'istruzione all'agent, non la sola causa.
-        // `actor: "human"` è l'asse dei PERMESSI (nessun agente potrebbe
-        // riportare indietro un task chiuso), non quello dell'attribuzione.
-        //
-        // DUE conflitti diversi, e all'agente servono due istruzioni diverse. Il
-        // land prova prima a riportare main DENTRO il ramo vecchio: se è lì che
-        // si è rotto, il lavoro non è «pubblicare» ma «riconciliare», e i file
-        // in conflitto sono già noti — dirglieli gli risparmia di riscoprirli.
-        const rc = res.realignConflict;
-        // A pull request GitHub refuses to merge: no realign, but the files are known all the same.
-        const prFiles = res.conflictFiles;
-        const files = rc?.files ?? prFiles ?? [];
-        const prConflictLine = prFiles
-          ? `La PR della card è in conflitto con main${prFiles.length > 0 ? ` su ${prFiles.length} file: ${prFiles.slice(0, 20).join(", ")}` : ""}. Non ho landato niente. `
-          : "Merge automatico in conflitto con main. ";
-        const elenco = files.length > 0 ? files.slice(0, 20).join(", ") : "nessun file elencabile";
-        // Re-read AFTER the await: the owner may have closed or reopened the
-        // card while the land ran, and the value taken before it is stale.
-        const nowClosedByHuman = (() => {
-          try {
-            const fresh = svc.get(taskId, { projectId })?.task;
-            return !!fresh && fresh.status === "done" && fresh.doneActor === "human";
-          } catch { return closedByHuman; }
-        })();
-        const conflictOwner = cardOwners(db, taskId, svc.getBoardSettings(projectId).dispatchAutoMerge).conflict;
-        if (!nowClosedByHuman && (conflictOwner === "person" || svc.agentBarred(taskId))) {
-          markConflictForPerson(db, taskId, toMerge);
-          svc.addComment({ taskId, author: "system", content: `${prConflictLine}Non ho portato niente su main: il conflitto tocca a una persona.` });
-        } else if (nowClosedByHuman) {
-          svc.addComment({
-            taskId, author: "system",
-            content: rc
-              ? `Il ramo era indietro di ${rc.behind} commit su main e riportare main dentro il ramo ha fatto conflitto su ${files.length} file: ${elenco}. Non ho landato niente. La card resta chiusa (l'ha chiusa una persona): landa a mano dal branch, o riapri tu stesso la card se va rifatta.`
-              : `${prConflictLine}La card resta chiusa (l'ha chiusa una persona): landa a mano dal branch, o riapri tu stesso la card se va rifatta.`,
-          });
-        } else {
-          if (conflictOwner === "ai_ask") markConflictResolvedByAi(db, taskId);
-          const sentBack = svc.update({
-            taskId, actor: "human", by: "system", projectId,
-            patch: { status: "in_progress" },
-            statusReason: rc
-              ? `riportare main nel ramo (indietro di ${rc.behind}) ha fatto conflitto`
-              : "il land ha fatto conflitto con main",
-          });
-          // The bounce cap can refuse the move: the card stays in review for the owner, and nobody resumes.
-          if (sentBack.status === "in_progress") {
-            svc.addComment({
-              taskId, author: "system",
-              content: rc
-                ? `Il ramo era indietro di ${rc.behind} commit su main e riportare main dentro il ramo ha fatto conflitto su ${files.length} file: ${elenco}. Non ho landato niente. Rimando all'agent per riconciliare.`
-                : `${prConflictLine}Rimando all'agent per risolvere.`,
-            });
-            sendBackAfterLand(
-              projectId, taskId,
-              rc
-                ? `Il tuo ramo è indietro di ${rc.behind} commit su main e il land ha provato a riportare main dentro il ramo: ha fatto CONFLITTO su questi file: ${elenco}. Nel tuo worktree rifai la BASE del ramo: \`git fetch origin && git rebase origin/main\` (su un nodo il \`main\` locale è vecchio e non mostra il conflitto), NON un merge di main dentro il ramo: risolvi quei file durante la rebase (non ce ne sono altri: la fusione del land è stata annullata, quindi riparti da zero), \`git rebase --continue\`, ripubblica il ramo con \`git push --force-with-lease\` se era già pubblicato, poi rimetti in review con update_task(status="review"). Resta vietato toccare main: niente push, niente merge verso main.`
-                : `Il merge automatico del tuo branch su main è andato in conflitto${prFiles && prFiles.length > 0 ? ` su questi file: ${elenco}` : ""}. Rifai la BASE del tuo ramo sul main aggiornato (\`git rebase main\`: il tronco è il main LOCALE, perché è lì che il land fonde, e il land ci porta dentro \`origin/main\` da solo prima di toccare il tuo ramo), NON un merge di main dentro il ramo: risolvi i conflitti durante la rebase, ricommitta, poi rimetti in review con update_task(status="review"). Resta vietato toccare main: niente push, niente merge verso main.`,
-            );
-          }
-        }
+        await landConflict({ projectId, taskId, res, toMerge, closedByHuman });
       } else if (res.status === "skipped" && res.code === "pull-request-waiting-ci") {
         // A land in progress, not a failure: no stage change, no human_ask. The next sweep resumes it.
         // The one note: the land put the pull request back in the merge queue after GitHub threw it out.

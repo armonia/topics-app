@@ -852,6 +852,16 @@ difetto: una verifica che conferma ciò che non ha esaminato.
 - **AND** un lookup incompleto o il superamento del limite non produce un falso
   rilievo
 
+#### Scenario: un commit unito in squash non è «fuori da main»
+
+- **GIVEN** un rapporto che cita un commit di un altro repo, unito in squash,
+  quindi non antenato del suo ramo principale
+- **WHEN** il rapporto viene verificato
+- **THEN** il rilievo `sha-off-main` non viene prodotto se il ramo principale ne
+  contiene già le modifiche, o se una PR unita del suo ramo contiene il commit
+- **AND** un commit che nessuna delle due prove trova resta segnalato
+- **AND** se git o GitHub non sanno rispondere non parte nessun rilievo
+
 #### Scenario: una consegna che nega il land per un commit assente da origin/main viene notata all'ingresso in review
 
 - **GIVEN** un rapporto di consegna che scrive "già su main" o "nessun commit
@@ -5596,9 +5606,15 @@ The composer of a landed card SHALL read as a plain note, not promise a turn to 
 
 Topics SHALL serve one line for heavy commands (tests, typechecks, builds, renders) that every harness on the machine can ask before running one. A request SHALL be admitted when a place is free and the machine has room, measured on available memory first and CPU second, never on how many agents exist; with nothing running the first request SHALL be admitted unless memory is critically low. A place held by a process SHALL live as long as that process does, and SHALL be freed when it dies. The client SHALL fail open: with Topics off, in error, or past the wait limit, the command runs.
 
+The number of places SHALL follow the machine's cores (a third of them, never under two), and a 1-minute load per core over the CPU ceiling SHALL hold the line like the CPU percentage does, the first holder included. The build of Topics itself (a release) SHALL wait in the same line.
+
 #### Scenario: a full line
 - **WHEN** every place is held and another command asks
 - **THEN** it SHALL wait, and SHALL be admitted as soon as a place frees
+
+#### Scenario: a queue of processes
+- **WHEN** the load is 7.5 per core and the CPU percentage is under its ceiling
+- **THEN** no command SHALL be admitted
 
 #### Scenario: a holder dies
 - **WHEN** the process holding a place exits without releasing it

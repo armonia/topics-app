@@ -55,7 +55,7 @@ export function ProjectQuotaTable() {
         <span className="min-w-0 flex-1">{tr('projectQuota.col.project')}</span>
         <span className="w-14 flex-shrink-0 text-right">{tr('projectQuota.col.day')}</span>
         <span className="w-12 flex-shrink-0 text-right">{tr('projectQuota.col.week')}</span>
-        <span className="w-12 flex-shrink-0 text-right">{tr('projectQuota.col.limit')}</span>
+        <span className="w-16 flex-shrink-0 text-right">{tr('projectQuota.col.limit')}</span>
       </div>
       {rows.map((p) => {
         const key = p.projectId ?? 'outside';
@@ -78,7 +78,7 @@ export function ProjectQuotaTable() {
               <PausedTag projectId={p.projectId} />
               <span data-testid="project-quota-day" className={`w-14 flex-shrink-0 text-right tabular-nums ${TONE_INK[tone]}`}>{points(p.points24h)}</span>
               <span className="w-12 flex-shrink-0 text-right tabular-nums text-app-text-secondary">{points(p.points7d)}</span>
-              <span className="w-12 flex-shrink-0 text-right tabular-nums text-app-text-secondary">{p.limit === null ? tr('projectQuota.noLimit') : `${p.limit > 0 ? Math.round(((p.measured24h ?? p.points24h ?? 0) / p.limit) * 100) : 0}%`}</span>
+              <span className="w-16 flex-shrink-0 text-right tabular-nums text-app-text-secondary">{p.limit === null ? tr('projectQuota.noLimit') : `${p.limit > 0 ? Math.round(((p.measured24h ?? p.points24h ?? 0) / p.limit) * 100) : 0}%`}</span>
             </button>
             {expanded && (
               <div data-testid="project-quota-detail" className="mb-1 ml-5 flex flex-col gap-0.5 text-mini text-app-text-secondary">

@@ -41,7 +41,8 @@ function Sender(): ReactNode {
 
 interface Sendable { success: (message: string) => void }
 
-const globals = globalThis as unknown as { requestAnimationFrame?: (cb: (t: number) => void) => number };
+const globals = globalThis as unknown as { document?: unknown; requestAnimationFrame?: (cb: (t: number) => void) => number };
+const originalDocument = globals.document;
 let originalRaf: ((cb: (t: number) => void) => number) | undefined;
 
 beforeEach(() => {
@@ -50,12 +51,16 @@ beforeEach(() => {
   // Lo si esegue subito: il test guarda il testo disegnato, non l'animazione.
   originalRaf = globals.requestAnimationFrame;
   globals.requestAnimationFrame = (cb) => { cb(0); return 0; };
+  // The fixed outlet is portalled to <body>: a container is all `createPortal` asks of it.
+  globals.document = { body: { nodeType: 1 } };
 });
 
 afterEach(() => {
   // Removed, not set to undefined: a key left behind still answers `in`.
   if (originalRaf === undefined) delete globals.requestAnimationFrame;
   else globals.requestAnimationFrame = originalRaf;
+  if (originalDocument === undefined) delete globals.document;
+  else globals.document = originalDocument;
 });
 
 /** Quante identita' distinte ha visto il mittente = quante volte React lo avrebbe renderizzato. */

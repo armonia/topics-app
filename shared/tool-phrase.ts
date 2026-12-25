@@ -35,12 +35,14 @@ function knownTopicsPhrase(tool: string, a: Record<string, unknown>): Phrase | n
     case 'comment_task': return { text: taskId ? `Commenta la card ${shortId(taskId)}` : 'Commenta una card', category: 'write' }; // allow-italian: shared module, phrases move to i18n in card 8814b239
     case 'hand_card_to_person': return { text: taskId ? `Passa a una persona la card ${shortId(taskId)}` : 'Passa una card a una persona', category: 'write' }; // allow-italian: shared module, phrases move to i18n in card 8814b239
     case 'label_task': return { text: taskId ? `Etichetta la card ${shortId(taskId)}` : 'Etichetta una card', category: 'write' }; // allow-italian: shared module, phrases move to i18n in card 8814b239
+    case 'big_card': return { text: 'Card grandi del Piano', category: 'write' }; // allow-italian: shared module, phrases move to i18n in card 8814b239
     case 'get_goal': return { text: 'Legge l’obiettivo', category: 'read' }; // allow-italian: shared module, phrases move to i18n in card 8814b239
     case 'set_goal': return { text: 'Imposta l’obiettivo', category: 'write' }; // allow-italian: shared module, phrases move to i18n in card 8814b239
     case 'close_goal': return { text: 'Chiude l’obiettivo', category: 'write' }; // allow-italian: shared module, phrases move to i18n in card 8814b239
     case 'update_goal_steps': return { text: 'Aggiorna i passi', category: 'write' }; // allow-italian: shared module, phrases move to i18n in card 8814b239
     case 'ask_open_question': return { text: 'Pone una domanda in chat', category: 'other' }; // allow-italian: shared module, phrases move to i18n in card 8814b239
     case 'withdraw_open_question': return { text: 'Ritira una domanda', category: 'other' }; // allow-italian: shared module, phrases move to i18n in card 8814b239
+    case 'declare_close_state': return { text: 'Dichiara se la chat si può chiudere', category: 'other' }; // allow-italian: shared module, phrases move to i18n in card 8814b239
     case 'wait_for_condition': return { text: 'Aspetta una condizione', category: 'other' }; // allow-italian: shared module, phrases move to i18n in card 8814b239
     case 'send_mail': return { text: 'Invia una mail', category: 'network' }; // allow-italian: shared module, phrases move to i18n in card 8814b239
     case 'google_call': return { text: 'Chiama Google', category: 'network' };

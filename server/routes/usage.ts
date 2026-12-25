@@ -16,6 +16,7 @@ import { listNativeUsage } from "../providers/native-usage-registry";
 import { unknownPricedModels } from "../usage/pricing";
 import { projectUsage, type ProjectUsageResult } from "../usage/project-usage";
 import { getSessionConsumption } from "../services/session-consumption-wiring";
+import { getConsumptionTree } from "../services/consumption-tree-wiring";
 // THE ANSWER IS TYPED AT THE DOOR, not just described in a comment. The shape
 // says the thing this route must never be read as - `absentMeansUnmeasured`,
 // and a `cacheWrite1hTokens` that is a SUBSET and not another addend - so the
@@ -24,7 +25,7 @@ import { getSessionConsumption } from "../services/session-consumption-wiring";
 import type { SessionUsageResponse } from "../../shared/usage-shapes";
 import type { Database } from "bun:sqlite";
 import { computeCalls, peopleUsage, personDetail, type Computed } from "../usage/person-usage";
-import { sharedProjectQuotaAsync, withLimits } from "../usage/project-quota";
+import { quotaPointsPerUsd, sharedProjectQuotaAsync, withLimits } from "../usage/project-quota";
 import { weeklyBudgetsRoute } from "./weekly-budgets";
 import { backfillCardActions, readCardActions } from "../usage/card-actions";
 import type { ProjectQuotaResponse } from "../../shared/usage-shapes";
@@ -124,6 +125,12 @@ export function createUsageRouter(ctx: AppContext, deps: { waiting?: WaitingStor
      */
     if (method === "GET" && pathname === "/api/usage/consumption") {
       return json(await getSessionConsumption(ctx).read());
+    }
+
+    // GET /api/usage/consumption/tree[?session=<key>]: the whole Mac as a tree, or one session's branch.
+    // Computed only when somebody asks; the first reading after a pause has no window, so no CPU yet.
+    if (method === "GET" && pathname === "/api/usage/consumption/tree") {
+      return json(await getConsumptionTree(ctx).read(url.searchParams.get("session")));
     }
 
     // GET /api/usage/live-weights: what every card in flight weighs, measured
@@ -248,6 +255,9 @@ export function createUsageRouter(ctx: AppContext, deps: { waiting?: WaitingStor
       if (res) return res;
     }
 
+    // GET /api/usage/quota-rate: what turns a list price into a share of an account's week, for every surface that only knows the price.
+    if (method === "GET" && pathname === "/api/usage/quota-rate") return json({ pointsPerUsd: await quotaPointsPerUsd(db) });
+
     // GET /api/usage/projects/quota: every project's share of the weekly Claude
     // quota (project quota, USAGE-31), not to be confused with
     // `/api/usage/projects` (`projectUsage`, dollar/token cost: a different
@@ -256,7 +266,8 @@ export function createUsageRouter(ctx: AppContext, deps: { waiting?: WaitingStor
       try {
         const reading = await sharedProjectQuotaAsync(db);
         if (!reading) return ctx.errorResponse(503, "Project quota is still being computed");
-        const body: ProjectQuotaResponse = { cachedAt: new Date(reading.at).toISOString(), ...withLimits(db, reading.data) };
+        const { rates: _rates, chatPoints24h: _perChat, ...table } = withLimits(db, reading.data);
+        const body: ProjectQuotaResponse = { cachedAt: new Date(reading.at).toISOString(), ...table };
         return json(body);
       } catch (err) {
         console.error("[Usage] project quota failed:", err);

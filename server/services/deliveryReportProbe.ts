@@ -14,7 +14,10 @@ import { execFile } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { commitOutsideMain } from "./branch-outside-main";
+import { spawnCapped } from "./ci-evidence";
 import { extractClaims, gitQuestions, type RepoProbe, type RepoSearchContext } from "./deliveryReportChecks";
+import { carriedByMain } from "./reconciler-topics-carried";
 
 const SERVER_ROOT = join(import.meta.dir, "..", "..");
 
@@ -258,22 +261,41 @@ const DEFAULT_REFS = ["origin/HEAD", "main", "master", "origin/main", "origin/ma
 /**
  * Is `sha` off the default branch of `root`? The branches that hold it when so,
  * `null` when it is on main OR when git cannot say: when in doubt, no accusation.
+ *
+ * Ancestry alone is not the answer: a squash leaves none of the branch's commits
+ * in main. So a commit that is no ancestor goes to the judges the reconciler
+ * already uses: `carriedByMain` (main holds what it brings) and
+ * `commitOutsideMain` (a merged pull request of its branch holds it).
  */
 async function offDefaultBranch(root: string, sha: string): Promise<readonly string[] | null> {
-  let resolved = 0;
+  const mains: string[] = [];
   for (const ref of DEFAULT_REFS) {
     const exists = await git(["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], GIT_LOOKUP_TIMEOUT_MS, root);
     if (exists === null || !("out" in exists)) continue;
-    resolved++;
     const r = await git(["merge-base", "--is-ancestor", sha, ref], GIT_LOOKUP_TIMEOUT_MS, root);
     if (r === null) return null;
     if ("out" in r) return null; // exit 0: it is on main
     if (r.exit !== 1) return null; // not an answer
+    // `origin/HEAD` is spelled out: the pull request lookup needs the branch's name.
+    const named = await git(["rev-parse", "--abbrev-ref", ref], GIT_LOOKUP_TIMEOUT_MS, root);
+    const name = named !== null && "out" in named ? named.out.trim() || ref : ref;
+    if (!mains.includes(name)) mains.push(name);
   }
-  if (resolved === 0) return null; // no recognisable main: nothing to compare with
+  if (mains.length === 0) return null; // no recognisable main: nothing to compare with
   const b = await git(["branch", "-a", "--contains", sha, "--format=%(refname:short)"], GIT_LOOKUP_TIMEOUT_MS, root);
-  const branches = b !== null && "out" in b ? b.out.split("\n").map((x) => x.trim()).filter(Boolean) : [];
-  return branches.slice(0, 3);
+  const branches = b !== null && "out" in b ? b.out.split("\n").map((x) => x.trim()).filter(Boolean).slice(0, 3) : [];
+  // A deleted branch leaves no name: the content can still be asked.
+  const names = [...new Set((branches.length ? branches : [""]).map((x) => x.replace(/^origin\//, "")))];
+  for (const main of mains) {
+    for (const branch of names) {
+      if (await carriedByMain(spawnCapped, root, sha, branch, main)) return null;
+      if (!branch) continue;
+      const outside = await commitOutsideMain(spawnCapped, root, branch, sha, main);
+      // `undefined` = cannot tell. Another tip of the branch being outside says nothing about `sha`.
+      if (outside !== sha) return null;
+    }
+  }
+  return branches;
 }
 
 /**

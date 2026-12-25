@@ -51,6 +51,10 @@
  * while the next one is open, and the line keeps naming it until it ends
  * (BGVIS-05). Only the tooltip changes: with a turn open the chat is not free,
  * and the composer's Stop is the turn's.
+ *
+ * ONE LINE FOR ONE WAIT (CHAT-CLOSE-02). With no turn open and a chat that
+ * waits, the row under this one (`CloseChatButton`) names what it waits for,
+ * cards included: this line would say it twice, so it stays away.
  */
 import { memo } from 'react';
 import { Activity } from 'lucide-react';
@@ -65,6 +69,7 @@ import { CHAT_STRIP_ROW } from '../../lib/chatStripStyles';
 import { useBoardTasks } from '../../lib/boardTasksStore';
 import { openCardsOf, taskCardPhase } from '../../lib/taskCardState';
 import { useChatCardIds } from '../../state/chatCards';
+import { useCloseState } from '../../state/closeStates';
 import { SparkLoader } from '../Layout/StreamingIndicator';
 
 export const BackgroundWorkLine = memo(function BackgroundWorkLine({ topicId, sessionKey, isMobile }: { topicId: string; sessionKey?: string; isMobile: boolean }) {
@@ -93,9 +98,11 @@ export const BackgroundWorkLine = memo(function BackgroundWorkLine({ topicId, se
       }
     : own;
   const turnOpen = useTopicLoading(topicId);
+  const closeWaiting = useCloseState(topicId)?.phase === 'waiting';
   // Mounted only while there is work, so the shared clock ticks only then.
-  return work ? (
-    <div className={`chat-measure pb-2 ${isMobile ? 'px-2' : 'px-4'}`}>
+  return work && (turnOpen || !closeWaiting) ? (
+    // `peer`: while this line is up the row under it keeps no empty place of its own (`CloseChatButton`).
+    <div data-work-line="" className={`peer chat-measure pb-2 ${isMobile ? 'px-2' : 'px-4'}`}>
       <Line work={work} turnOpen={turnOpen} />
     </div>
   ) : null;

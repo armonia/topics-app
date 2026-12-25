@@ -43,7 +43,8 @@
         "server/services/dispatch-topic-identity.ts",
         "server/providers/native/permissions.ts",
         "server/providers/native/rm-guard.ts",
-        "server/providers/native/rm-guard-targets.ts"
+        "server/providers/native/rm-guard-targets.ts",
+        "server/providers/native/rm-guard-words.ts"
       ],
       "tests": [
         "server/services/landing-verdict.test.ts",
@@ -55,6 +56,7 @@
         "server/providers/native/permissions.test.ts",
         "server/providers/native/permissions-regression.test.ts",
         "server/providers/native/permissions-proof.test.ts",
+        "server/providers/native/permissions-holes.test.ts",
         "tests/unit/native-permissions-rm-temp.test.ts"
       ],
       "threshold": 0.9,

@@ -6,6 +6,7 @@
  * @covers WORKTREE-09
  * @covers WORKTREE-10
  */
+import { fakeTrash } from "../../tests/helpers/fake-trash";
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -88,6 +89,7 @@ describe("the GC and the work only a folder remembers", () => {
     return createWorktreeGcRunner({
       db,
       worktreeStore: store as unknown as WorktreeGcDeps["worktreeStore"],
+      trash: fakeTrash,
       worktreeManager: createWorktreeManager({ broadcastToAll: () => {} } as unknown as AppContext, { projectStore, worktreeStore: store }, {}),
       projectStore: { get: () => ({ path: repo }) },
       getTopicBySessionKey: () => null,

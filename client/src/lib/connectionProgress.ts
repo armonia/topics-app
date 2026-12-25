@@ -13,7 +13,7 @@
  * it reads «step N of 3». Retrying has no known total: an attempt number and a
  * countdown, never a bar.
  */
-import { useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 
 type LinkState = 'connecting' | 'reconnecting' | 'offline' | 'connected';
 
@@ -33,7 +33,7 @@ interface ConnectionProgress {
   nextRetryAt: number | null;
   /** Resync steps done after the last open: 0..RESYNC_STEPS. */
   synced: number;
-  /** This socket replaced one that was lost, so its resync is worth showing. */
+  /** This socket ended an outage that was shown, so its resync is worth showing. */
   resyncAfterLoss: boolean;
   previousServerVersion: string | null;
   serverVersion: string | null;
@@ -51,14 +51,14 @@ export const RESYNC_STEPS = 3;
  */
 export const RESYNC_SHOW_MAX_MS = 10_000;
 /**
- * The boot's first dial, still in flight and not yet failed, stays silent this
- * long. A healthy boot opens its socket well inside it, and a row shown only to
- * vanish a moment later resizes the phone band (`--mobile-transport-h`) and
- * shifts the composer on every reload (refresh-cls). A slow or failed first
- * dial is still named: on its first failure at once, otherwise past this window.
- * This is not a grace on a loss: a drop after a connection shows at once.
+ * An outage shorter than this is not shown anywhere, at the boot as after a
+ * loss: a link that comes back by itself gives the person nothing to do, and a
+ * row that flashes on a reload reads as a fault. A final refusal is not an
+ * outage and shows at once.
  */
-export const BOOT_QUIET_MS = 1_000;
+export const OUTAGE_QUIET_MS = 2_000;
+/** The first retry is part of the wait; its count and countdown are news from this attempt on. */
+export const ATTEMPT_SHOWN_FROM = 2;
 
 const INITIAL: ConnectionProgress = {
   link: 'connecting',
@@ -126,7 +126,7 @@ export const connectionProgress = {
   opened(now: number): void {
     set({
       link: 'connected',
-      resyncAfterLoss: !state.firstBoot,
+      resyncAfterLoss: !state.firstBoot && outageShown(state, now),
       firstBoot: false,
       refused: false,
       serverRestarting: false,
@@ -163,6 +163,25 @@ export function useConnectionProgress(): ConnectionProgress {
   return useSyncExternalStore(connectionProgress.subscribe, connectionProgress.get, connectionProgress.get);
 }
 
+/** Is the link down for long enough to say so? The one rule, for the row and for the dots. */
+function outageShown(p: ConnectionProgress, now: number): boolean {
+  if (p.link === 'connected') return false;
+  return p.refused || (p.lostAt !== null && now - p.lostAt >= OUTAGE_QUIET_MS);
+}
+
+/** `outageShown` for a surface with no clock of its own: it renders once when the quiet time is over. */
+export function useOutageShown(): boolean {
+  const p = useConnectionProgress();
+  const [now, setNow] = useState(() => Date.now());
+  const down = p.link !== 'connected';
+  useEffect(() => {
+    if (!down || p.lostAt === null) return;
+    const id = setTimeout(() => setNow(Date.now()), Math.max(0, p.lostAt + OUTAGE_QUIET_MS - Date.now()));
+    return () => clearTimeout(id);
+  }, [down, p.lostAt]);
+  return outageShown(p, now);
+}
+
 type ConnectionPhaseKey =
   | 'connecting'
   | 'reconnecting'
@@ -194,9 +213,7 @@ export function describeConnection(p: ConnectionProgress, now: number): Connecti
       ? p.serverVersion : null;
     return { phase: 'resync', sinceS: null, attempt: 0, retryInS: null, step: p.synced + 1, serverUpdatedTo: updated };
   }
-  if (p.firstBoot && p.link === 'connecting' && !p.refused && !p.serverRestarting
-    && p.attempt === 0 && p.nextRetryAt === null
-    && (p.lostAt === null || now - p.lostAt < BOOT_QUIET_MS)) return null;
+  if (!outageShown(p, now)) return null;
   const sinceS = p.lostAt === null ? null : Math.max(0, Math.floor((now - p.lostAt) / 1000));
   const retryInS = p.nextRetryAt === null ? null : Math.max(0, Math.ceil((p.nextRetryAt - now) / 1000));
   const phase: ConnectionPhaseKey = p.refused

@@ -39,6 +39,8 @@ import {
   callBrowserBridge, callCloseBrowserPane, callFocusBrowserTab, callImportChrome, callListBrowserTabs, callOpenBrowserPane, callRequestLogin,
 } from "./browser-pane-tools";
 import { callAskOpenQuestion, callWithdrawOpenQuestion, callCloseGoal, callGetGoal, callSetGoal, callUpdateGoalSteps } from "./goal-tools";
+import { callBigCard } from "./big-card-tools";
+import { callDeclareCloseState } from "./close-state-tools";
 import { callListProcesses, callReadProcessOutput, callRunScript, callStopProcess, callWaitForProcess } from "./process-tools";
 import { callPhoneTest } from "./phone-tools";
 import { callCreateProject, callMoveChat, callMoveToProject, callNewTopic, callOpenProject, callResolveTab, callSwitchTopic } from "./topic-tools";
@@ -55,6 +57,7 @@ import { callApprovalPrompt, callAskUserQuestion } from "./human-prompt-tools";
 // their import lines: the handlers moved to one module per tool family.
 export * from "./browser-pane-tools";
 export * from "./goal-tools";
+export * from "./close-state-tools";
 export * from "./process-tools";
 export * from "./topic-tools";
 export * from "./agent-tools";
@@ -128,6 +131,8 @@ const DISPATCH_EXCLUDED_TOOLS = new Set([
   "update_goal_steps",
   "ask_open_question",
   "withdraw_open_question",
+  // A card run has its own closing flow (review), and its topic shows no close state.
+  "declare_close_state",
   "list_agents",
   "send_chat_message",
   "new_topic",
@@ -383,6 +388,7 @@ export const TOOL_HANDLERS: Record<
   update_goal_steps: (a, t) => callUpdateGoalSteps(a, t as { steps?: unknown }),
   ask_open_question: (a, t) => callAskOpenQuestion(a, t as { question?: unknown; images?: unknown; options?: unknown }),
   withdraw_open_question: (a, t) => callWithdrawOpenQuestion(a, t as { id?: unknown }),
+  declare_close_state: (a, t) => callDeclareCloseState(a, t as { state?: unknown; reason?: unknown; waits?: unknown }),
   // `onProgress` come per le domande all'umano, e per lo stesso motivo: una
   // consegna fa girare i check pre-review, che durano minuti, e un client MCP
   // che non sente niente dichiara piantata la chiamata.
@@ -395,6 +401,7 @@ export const TOOL_HANDLERS: Record<
   comment_task: (a, t) => callCommentTask(a, t),
   review_task: (a, t) => callReviewTask(a, t),
   label_task: (a, t) => callLabelTask(a, t),
+  big_card: (a, t) => callBigCard(a, t),
   send_mail: (a, t, ctx) =>
     callSendMail(a, t, fetch, {
       onProgress: ctx?.onProgress

@@ -6,11 +6,13 @@
  *  - a land that did not reach main: the land queue, with all its gates;
  *  - a card whose whole branch is on main: closed with the proof on the thread;
  *  - a delivery without code whose proof still holds: approved by the system;
- *  - a CI red of the machine: its failed jobs run again.
+ *  - a CI red of the machine: its failed jobs run again;
+ *  - a delivery with no review: its one reviewer is queued, and a rejection goes back to the author;
+ *  - a branch that conflicts with main: the conflict step (cured or sent back).
  * Every other step stays with the automation that takes it today.
  */
 import type { EffectPort, Fact, NoCodeFact } from "./reconciler/types";
-import { MAX_CI_ATTEMPTS } from "./reconciler/decide";
+import { CONFLICT_BOUNCE_REASON, MAX_CI_ATTEMPTS } from "./reconciler/decide";
 import type { TaskService } from "./tasks";
 
 export interface TopicsEffectsDeps {
@@ -19,12 +21,18 @@ export interface TopicsEffectsDeps {
   recover(): Promise<void>;
   /** Ask for the land again through the door of whoever decided it; throws with the reason when it does not. */
   relaunchLand(projectId: string, taskId: string): Promise<void>;
+  /** The conflict step on a card in review; false = nothing was done. Absent = left to the sweep. */
+  returnConflict?(projectId: string, taskId: string): Promise<boolean>;
   /** Same question the decision asked, asked again right before closing. */
   outsideMain(taskId: string): Promise<string | null | undefined>;
   /** Same proof the decision read for a delivery without code, read again. */
   noCode?(taskId: string): Promise<Fact<NoCodeFact>>;
   /** Run the machine's red jobs of a pull request head again. */
   rerunCi?(taskId: string, head: string): Promise<boolean>;
+  /** Queue the one reviewer of a delivered commit. */
+  requestReview?(taskId: string, commit: string): void;
+  /** Send a rejected delivery back to its author with the reviewer's finding. */
+  bounceRejected?(taskId: string, commit: string): void;
   /** The card changed: redraw it. */
   changed(taskId: string): void;
   now?: () => number;
@@ -62,6 +70,7 @@ const REASONS: Array<[RegExp, string]> = [
   [/^the card still has open steps$/, "ha ancora passi aperti"],
   [/^a person took the card$/, "l'ha presa in mano una persona"],
   [/^the work is a person's$/, "il lavoro lo fa una persona"],
+  [/^the conflict with main is still there.*$/, "il conflitto con main c'è ancora dopo i giri previsti"],
   [/^the conflict with main is a person's to resolve$/, "il conflitto con main lo risolve una persona"],
   [/^waiting for a person's review$/, "aspetta la revisione di una persona"],
   [/^waiting for a person to approve the merge$/, "aspetta l'approvazione dell'unione"],
@@ -92,6 +101,12 @@ export function createTopicsEffects(deps: TopicsEffectsDeps): EffectPort {
   return {
     can(step, facts) {
       if (step === "close") return true;
+      if (step === "review") return !!deps.requestReview;
+      // Two bounces are taken here, a conflict and the reviewer's rejection: a red stays with today's sweep.
+      if (step === "bounce") {
+        if (facts.pr.known && facts.pr.value.conflicting) return !!deps.returnConflict;
+        return !!deps.bounceRejected && facts.review.known && facts.review.value.state === "reject";
+      }
       // Only the pull request's own runs: a bar the machine could not measure is re-measured by today's sweep.
       if (step === "rerun_ci") return facts.checks.known && !!facts.checks.value.head;
       // Only a land somebody already decided is queued again: this port never decides one.
@@ -99,7 +114,7 @@ export function createTopicsEffects(deps: TopicsEffectsDeps): EffectPort {
       return step === "start_agent" && facts.status === "in_progress";
     },
 
-    async perform(key) {
+    async perform(key, reason) {
       const task = deps.svc.get(key.cardId)?.task;
       if (!task) throw new Error("the card is gone");
       if (key.step === "start_agent") {
@@ -113,6 +128,18 @@ export function createTopicsEffects(deps: TopicsEffectsDeps): EffectPort {
       if (key.step === "rerun_ci") {
         if (!deps.rerunCi) throw new Error("CI cannot be rerun here");
         if (await deps.rerunCi(key.cardId, key.commit)) say(key.cardId, `CI caduta per colpa delle macchine: rilanciata su \`${key.commit.slice(0, 10)}\` (rilancio ${key.round + 1} di ${MAX_CI_ATTEMPTS}).`, "CI caduta per colpa delle macchine"); // allow-italian: user-facing board comment
+        return;
+      }
+      if (key.step === "review") {
+        deps.requestReview!(key.cardId, key.commit);
+        return;
+      }
+      if (key.step === "bounce") {
+        if (reason === CONFLICT_BOUNCE_REASON) {
+          if (!await deps.returnConflict?.(task.projectId, key.cardId)) throw new Error("the card was not sent back for its conflict");
+          return;
+        }
+        deps.bounceRejected!(key.cardId, key.commit);
         return;
       }
       if (key.step !== "close") throw new Error(`step ${key.step} is not taken here`);

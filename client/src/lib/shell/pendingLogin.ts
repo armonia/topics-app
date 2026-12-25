@@ -47,6 +47,19 @@ export const PENDING_LOGIN_JS =
   "if(el.tagName==='INPUT'&&(t===''||t==='text'||t==='tel')&&filled(el))return '1'}}" +
   "return '0'}catch(e){return ''}})()";
 
+/**
+ * The wider question an unmount off screen asks: is there text in any field, login
+ * or not? The value and not a change from the default, because React copies the
+ * value into the default; a prefilled field only costs a longer wait.
+ */
+export const TYPED_TEXT_JS =
+  "(function(){try{" +
+  "var q=document.querySelectorAll('input,textarea,[contenteditable]');" +
+  "for(var i=0;i<q.length;i++){var e=q[i];if(e.readOnly||e.disabled)continue;" +
+  "if('value' in e?e.value&&!/^(hidden|button|submit|reset|image|checkbox|radio|range|color|file)$/.test(e.type)" +
+  ":e.isContentEditable&&e.textContent.trim())return '1'}" +
+  "return '0'}catch(e){return ''}})()";
+
 /** The eval's answer: only an explicit '1' means a login is in progress. */
 export function parsePendingLogin(raw: unknown): boolean {
   return raw === '1';

@@ -5,7 +5,7 @@
  * @covers PERSON-GESTURE-01
  */
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { __resetPasskeyCacheForTests, fromBase64url, passkeyHeader, personCanAct, toBase64url } from './passkey';
+import { __resetPasskeyCacheForTests, __setPasskeyPauseForTests, fromBase64url, passkeyHeader, personCanAct, registerPasskey, toBase64url } from './passkey';
 import { apiFetch } from './net';
 
 const g = globalThis as unknown as Record<string, unknown>;
@@ -123,5 +123,26 @@ describe('personCanAct', () => {
   test('no when the server does not say it', async () => {
     expect(await personCanAct(server({ enrolled: false }))).toBe(false);
     expect(await personCanAct(async () => { throw new Error('down'); })).toBe(false);
+  });
+});
+
+describe('registerPasskey', () => {
+  afterEach(() => __setPasskeyPauseForTests(null));
+
+  test('shows the fingerprint and asks again until the Mac has approved', async () => {
+    __setPasskeyPauseForTests(async () => {});
+    g.navigator = { credentials: { create: async () => ({ rawId: new Uint8Array([1]).buffer, response: { getPublicKey: () => new Uint8Array([2]).buffer, clientDataJSON: new Uint8Array([3]).buffer } }) } };
+    const bodies: unknown[] = [];
+    const shown: string[] = [];
+    const send = async (_path: string, init?: RequestInit) => {
+      bodies.push(init?.body);
+      return bodies.length < 3
+        ? new Response(JSON.stringify({ code: 'awaiting_approval', fingerprint: '0123456789abcdef' }), { status: 403 })
+        : new Response('{}', { status: 200 });
+    };
+    expect(await registerPasskey(send, (f) => shown.push(f))).toBe('registered');
+    expect(bodies).toHaveLength(3);
+    expect(new Set(bodies).size).toBe(1);
+    expect(shown).toEqual(['0123456789abcdef', '0123456789abcdef']);
   });
 });
