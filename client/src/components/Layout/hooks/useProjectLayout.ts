@@ -140,6 +140,7 @@ export interface UseProjectLayoutArgs {
   pendingTerminalType?: TerminalAgentType;
   /** The pane the pending one lands beside (the chat that asked). */
   pendingNearPaneId?: string;
+  pendingPaneRequest?: object | null;
   onPendingPaneConsumed?: () => void;
   pendingFocusTopicId?: string | null;
   // Group the chat should land in (set when the user clicks a specific tab
@@ -216,6 +217,8 @@ export interface UseProjectLayoutReturn {
     reclaimBrowser: (paneId: string) => boolean;
     addToGroup: (groupId: string, type: PaneType, subType?: string) => Promise<string | undefined>;
     addWhenEmpty: (type: PaneType, subType?: string, paneKey?: string) => Promise<string | undefined>;
+    /** A new tab becomes `next` in its place, or leaves with null. */
+    replacePane: (paneId: string, next: Pane | null) => void;
     reorderGroupPanes: (groupId: string, newPaneIds: string[]) => void;
     moveBetweenGroups: (sourceGroupId: string, targetGroupId: string, paneId: string, insertIdx: number) => void;
     splitGroup: (sourceGroupId: string, paneId: string, targetGroupId: string, edge: 'left' | 'right' | 'top' | 'bottom') => void;
@@ -257,6 +260,7 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
     pendingTerminalSessionId,
     pendingTerminalType,
     pendingNearPaneId,
+    pendingPaneRequest,
     onPendingPaneConsumed,
     pendingFocusTopicId,
     pendingFocusTargetGroupId,
@@ -691,6 +695,71 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
     [onFocusPanel, wrapperPaneId],
   );
 
+  /** Takes a pane out of its group, its row and the focus. */
+  const dropPane = useCallback((groupId: string, paneId: string) => {
+      setPanes(prev => prev.filter(p => p.id !== paneId));
+
+      setGroups(prev => detachPaneFromGroups(prev, groupId, paneId));
+      // ONE change for one close. A group the close dissolves used to leave the
+      // grid in the commit AFTER (the rows-sync effect), and a focus on it moved
+      // in that same second pass: the layout committed twice for one gesture.
+      // The same pure rules, applied here to the groups this close produces,
+      // land in the close's own batch; the effects then find nothing to do.
+      // The groups are read from the ref, not from this closure: a countdown
+      // close runs this callback as it was captured 3 s earlier, and a group
+      // made in the meantime (a split during the countdown) is not in the
+      // closure's `groups`. Rows reconciled against those would drop it from
+      // the grid and move the focus off it.
+      const nextGroups = detachPaneFromGroups(groupsRef.current, groupId, paneId);
+      const nextRows = reconcileRowsWithGroups(rowsRef.current, rowHeightsRef.current, nextGroups);
+      if (nextRows) {
+        setRows(nextRows.rows);
+        if (nextRows.rowHeights) setRowHeights(nextRows.rowHeights);
+      }
+      const nextFocus = fallbackFocusedGroupId(focusedGroupIdRef.current, nextGroups);
+      if (nextFocus !== focusedGroupIdRef.current) setFocusedGroupId(nextFocus);
+  }, [groupsRef, rowsRef, rowHeightsRef, focusedGroupIdRef]);
+
+  /**
+   * A new tab becomes `next` in its own place, or leaves (NEWTAB-ARC-05). A
+   * file or a view already open is shown instead of doubled. A chat or a
+   * terminal was born for this tab: the syncs that adopt every new topic and
+   * session of the project may have given it a tab at the end already, and
+   * that one goes, not this place.
+   */
+  const replacePane = useCallback((paneId: string, next: Pane | null) => {
+    const group = groupsRef.current.find(g => g.paneIds.includes(paneId));
+    if (!group) return;
+    const born = next?.type === 'chat' || next?.type === 'terminal';
+    const open = next && !born && panesRef.current.find(p => p.id === next.id
+      || (next.type === 'file' && p.type === 'file' && p.filePath === next.filePath && !p.diff));
+    if (!next || open) {
+      dropPane(group.id, paneId);
+      const home = open && groupsRef.current.find(g => g.paneIds.includes(open.id));
+      if (open && home) {
+        setGroups(prev => prev.map(g => (g.id === home.id ? { ...g, activePaneId: open.id } : g)));
+        setFocusedGroupId(home.id);
+      }
+      return;
+    }
+    if (isProjectSingletonPaneType(next.type)) clearViewTombstone(projectPath, next.type);
+    setPanes(prev => prev
+      .filter(p => p.id !== next.id)
+      .map(p => (p.id === paneId ? { ...next, stableKey: p.stableKey ?? p.id } : p)));
+    setGroups(prev => prev
+      .map(g => (g.paneIds.includes(next.id) ? detachPaneFromGroups([g], g.id, next.id)[0] : g))
+      .filter((g): g is PaneGroup => !!g)
+      .map(g => (g.id === group.id
+        ? {
+            ...g,
+            type: g.paneIds.length === 1 ? paneTypeToGroupType(next.type) : g.type,
+            paneIds: replacePaneInGroup(g.paneIds, paneId, next.id),
+            activePaneId: next.id,
+          }
+        : g)));
+    setFocusedGroupId(group.id);
+  }, [dropPane, projectPath, panesRef, groupsRef]);
+
   // Inner workhorse — performs the actual close (state mutations + undo
   // record). Called either directly (from `handleClosePaneImmediate`, the
   // bypass path used by right-click "Close now") or by the deferred path
@@ -897,29 +966,9 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
         });
       }
 
-      setPanes(prev => prev.filter(p => p.id !== paneId));
-
-      setGroups(prev => detachPaneFromGroups(prev, groupId, paneId));
-      // ONE change for one close. A group the close dissolves used to leave the
-      // grid in the commit AFTER (the rows-sync effect), and a focus on it moved
-      // in that same second pass: the layout committed twice for one gesture.
-      // The same pure rules, applied here to the groups this close produces,
-      // land in the close's own batch; the effects then find nothing to do.
-      // The groups are read from the ref, not from this closure: a countdown
-      // close runs this callback as it was captured 3 s earlier, and a group
-      // made in the meantime (a split during the countdown) is not in the
-      // closure's `groups`. Rows reconciled against those would drop it from
-      // the grid and move the focus off it.
-      const nextGroups = detachPaneFromGroups(groupsRef.current, groupId, paneId);
-      const nextRows = reconcileRowsWithGroups(rowsRef.current, rowHeightsRef.current, nextGroups);
-      if (nextRows) {
-        setRows(nextRows.rows);
-        if (nextRows.rowHeights) setRowHeights(nextRows.rowHeights);
-      }
-      const nextFocus = fallbackFocusedGroupId(focusedGroupIdRef.current, nextGroups);
-      if (nextFocus !== focusedGroupIdRef.current) setFocusedGroupId(nextFocus);
+      dropPane(groupId, paneId);
     },
-    [projectPath, pushClosedTab, removeClosedTab, tr, panesRef, groupsRef, rowsRef, rowHeightsRef, focusedGroupIdRef],
+    [dropPane, projectPath, pushClosedTab, removeClosedTab, tr, panesRef, groupsRef, rowsRef],
   );
 
   // RECLAIM: hand a browser pane back to the topic window.
@@ -1225,7 +1274,8 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
         paneId = isProjectSingletonPaneType(type)
           ? createProjectSingletonPaneId(projectPath, type)
           : createPaneId(type, paneKey);
-        paneTitle = config.label;
+        // A browser with no page has no name yet: the tab says it is new.
+        paneTitle = type === 'browser' ? '' : config.label;
         // Re-opening a browser retracts any close tombstone for its context, so
         // the seed filter above won't suppress it on the next reload. Symmetric
         // with clearTerminalTombstone on the terminal reopen path.
@@ -1339,7 +1389,8 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
         paneId = isProjectSingletonPaneType(type)
           ? createProjectSingletonPaneId(projectPath, type)
           : createPaneId(type, paneKey);
-        paneTitle = config.label;
+        // A browser with no page has no name yet: the tab says it is new.
+        paneTitle = type === 'browser' ? '' : config.label;
       }
 
       const newGroupId = createGroupId();
@@ -1383,8 +1434,14 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
   handleAddPaneWhenEmptyRef.current = handleAddPaneWhenEmpty;
 
   // --- Pending pane request from sidebar ---
+  // ONE PANE PER REQUEST. The effect runs again on every new group and on every
+  // draw of App (the callback that clears the request is new each time): a draw
+  // between the answer and the clearing opened a second tab for one ⌘T.
+  const servedRequestRef = useRef<object | null>(null);
   useEffect(() => {
     if (pendingPane) {
+      if (pendingPaneRequest && servedRequestRef.current === pendingPaneRequest) return;
+      servedRequestRef.current = pendingPaneRequest ?? null;
       if (pendingPane === 'terminal' && pendingTerminalSessionId) {
         const paneId = createPaneId('terminal', pendingTerminalSessionId);
         const existing = panes.find(p => p.id === paneId);
@@ -1442,6 +1499,7 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
     pendingTerminalSessionId,
     pendingTerminalType,
     pendingNearPaneId,
+    pendingPaneRequest,
     groups,
     focusedGroupId,
     panes,
@@ -2057,6 +2115,7 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
       reclaimBrowser: reclaimBrowserPane,
       addToGroup: handleAddPaneToGroup,
       addWhenEmpty: handleAddPaneWhenEmpty,
+      replacePane,
       reorderGroupPanes: handleReorderGroupPanes,
       moveBetweenGroups: handleMovePaneBetweenGroups,
       splitGroup: handleSplitGroup,

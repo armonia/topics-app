@@ -19,6 +19,7 @@
  * envelope, then say the reason in the user's own language. Server text is
  * never rendered: it is English, internal, and sometimes an exception message.
  */
+import { LAST_AGENT_KEY } from './terminalAgents';
 import { STANDALONE_NO_PTY_CODE } from '../../../shared/terminal-messages';
 import type { TerminalSessionType } from '../../../shared/terminal-session-types';
 import { fetchWhileRosterWarms } from './terminalRosterRetry';
@@ -121,7 +122,9 @@ export async function createTerminalSession(
     return null;
   }
   try {
-    return await res.json() as CreatedTerminalSession;
+    const created = await res.json() as CreatedTerminalSession;
+    if (created.type !== 'shell') try { localStorage.setItem(LAST_AGENT_KEY, created.type ?? ''); } catch { /* storage denied: the menu keeps its own order */ }
+    return created;
   } catch {
     toast.error(tr(FAILED_KEY.create), 6000);
     return null;
@@ -140,13 +143,13 @@ export function renameTerminalSession(
   name: string,
   toast: ErrorReporter,
   tr: Translate,
-): void {
+): Promise<void> {
   // Through the warming retry, not a bare fetch: a rename typed in the seconds
   // after a server reload lands while the roster is still empty, and the toast
   // it would earn ("the terminal server is not ready") is a sentence about the
   // server's boot, shown to someone who was renaming a tab. Waiting the window
   // out silently is what they meant.
-  void fetchWhileRosterWarms(`/api/terminal/sessions/${encodeURIComponent(sessionId)}`, {
+  return fetchWhileRosterWarms(`/api/terminal/sessions/${encodeURIComponent(sessionId)}`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ name }),

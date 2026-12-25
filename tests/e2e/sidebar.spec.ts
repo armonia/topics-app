@@ -375,10 +375,10 @@ test.describe("Sidebar — Unified Timeline", () => {
   }) => {
     await goToApp(page);
 
-    // Search launcher lives in the header (opens the ⌘K command palette).
-    await expect(
-      page.getByRole("button", { name: /open the command palette/ })
-    ).toBeVisible({ timeout: 5000 });
+    // Back, forward and the «+», which opens the field that searches too.
+    for (const id of ["nav-back", "nav-forward", "new-tab-button"]) {
+      await expect(page.locator(".sidebar-header").getByTestId(id)).toBeVisible({ timeout: 5000 });
+    }
 
     // View-mode + archive toggles live in the menu under the user card (the
     // one door of the chrome since card 022db87b; on the phone the same rows
@@ -960,13 +960,12 @@ test.describe("Sidebar — i due comandi in testa alla colonna", () => {
         };
       };
       return {
-        piu: read(side.querySelector('[data-testid="pane-add-menu-trigger"]')),
-        cerca: read(side.querySelector('button[aria-label^="Search"]')),
+        piu: read(side.querySelector('[data-testid="new-tab-button"]')),
       };
     });
 
     for (const [name, m] of Object.entries(readings)) {
-      // A named failure, never a skip: at this width both commands carry their
+      // A named failure, never a skip: at this width the command carries its
       // shortcut, so anything that is not a pair of numbers is the regression.
       if ("problem" in m) throw new Error(`${name}: ${m.problem}`);
       expect(
@@ -998,13 +997,15 @@ test.describe("Sidebar — i due comandi in testa alla colonna", () => {
       const r = (el: Element | null) => (el ? parseFloat(getComputedStyle(el).borderTopLeftRadius) : -1);
       const riga = side.querySelector('[role="treeitem"]');
       return {
-        piu: r(side.querySelector('[data-testid="pane-add-menu-trigger"]')),
-        cerca: r(side.querySelector('button[aria-label^="Search"]')),
+        piu: r(side.querySelector('[data-testid="new-tab-button"]')),
+        indietro: r(side.querySelector('[data-testid="nav-back"]')),
+        avanti: r(side.querySelector('[data-testid="nav-forward"]')),
         riga: r(riga),
       };
     });
     expect(raggi.riga, "nessuna riga nella lista da cui prendere la curva").toBeGreaterThan(0);
     expect(raggi.piu, `il «+» ha raggio ${raggi.piu}, le righe ${raggi.riga}`).toBe(raggi.riga);
-    expect(raggi.cerca, `il cerca ha raggio ${raggi.cerca}, le righe ${raggi.riga}`).toBe(raggi.riga);
+    expect(raggi.indietro, `«indietro» ha raggio ${raggi.indietro}, le righe ${raggi.riga}`).toBe(raggi.riga);
+    expect(raggi.avanti, `«avanti» ha raggio ${raggi.avanti}, le righe ${raggi.riga}`).toBe(raggi.riga);
   });
 });

@@ -127,6 +127,7 @@ export const RESTING_FILL_MOBILE = 'max-md:bg-black/[0.08] max-md:dark:bg-white/
 /** The open tabs' resting ground on its own, for a surface that holds rows
  *  (an open island) and so takes no hover of its own: the rows inside it do. */
 const RESTING_FILL = 'bg-black/[0.05] dark:bg-white/[0.06]';
+export const SIDEBAR_FLOAT_GROUND = `sidebar-float-ground edge-lit rounded-lg pointer-events-none ${RESTING_FILL}`; // header and foot ground (index.css): a tab's corners, edge and tone
 export const RESTING_SURFACE =
   `${RESTING_FILL} hover:bg-black/[0.08] dark:hover:bg-white/[0.10] ` +
   // SOTTO I 768px IL RIALZO CRESCE, e prende il posto di una linea.
@@ -602,6 +603,10 @@ export const TAB_BUTTON_H = 'h-11 md:h-[34px]';
 export const TAB_BUTTON =
   `${TAB_BUTTON_H} min-w-11 md:min-w-[34px] rounded-lg flex items-center justify-center flex-shrink-0 transition-colors duration-instant`;
 export const TAB_BUTTON_SQUARE = 'w-11 md:w-[34px]';
+/** One of two that are a pair (back and forward): as tall, 28 wide and touching,
+ *  56 together. Two squares would push the «+» out of the column's 256. */
+export const TAB_BUTTON_PAIRED =
+  `${TAB_BUTTON_H} w-7 rounded-lg flex items-center justify-center flex-shrink-0 transition-colors duration-instant`;
 /** {@link TAB_BUTTON_H} from 768px up, as a number for the row arithmetic. */
 export const TAB_BUTTON_PX = 34;
 

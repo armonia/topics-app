@@ -747,7 +747,7 @@ export function FloatingTaskComposer({ projectId, global, onCreated, onError, hi
               ref={modelBtnRef}
               onClick={() => setModelOpen(true)}
               data-testid="composer-model-chip"
-              title={modelTrigger.line}
+              aria-label={modelTrigger.line}
               className="flex shrink-0 items-center gap-1 rounded-md bg-black/5 px-2 py-1 coarse:min-h-11 coarse:min-w-11 text-mini text-app-text-heading hover:bg-black/10 dark:bg-white/5 dark:hover:bg-white/10"
             ><Sparkles className="h-3 w-3 shrink-0 text-app-text-muted" /><span className={CHIP_LABEL}>{modelTrigger.line}</span><ChevronDown className="h-3 w-3 shrink-0 text-app-text-muted" /></button>
             <TaskModelSelector

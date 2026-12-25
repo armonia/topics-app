@@ -6,6 +6,18 @@ import { checklistWindow } from './checklistWindow';
 import { StatusIcon } from './atoms';
 import type { OpenTask } from './constants';
 
+const MOST_PIPS = 10;
+
+/** One square per step, full when it is done: work, counted apart from time. Past ten they are a texture, and the figures say it. */
+function StepPips({ done, total }: { done: number; total: number }) {
+  if (total > MOST_PIPS) return null;
+  return (
+    <span aria-hidden="true" className="inline-flex gap-0.5">
+      {Array.from({ length: total }, (_, i) => <span key={i} data-pip={i < done ? 'done' : 'open'} className={`size-1.5 rounded-xs border border-current ${i < done ? 'bg-current' : 'opacity-60'}`} />)}
+    </span>
+  );
+}
+
 /**
  * The steps of a card: how many wait for approval and the checklist itself.
  * Not drawn on a compact card, the caller decides that.
@@ -88,7 +100,8 @@ export function CardSteps({ task, steps, onOpen }: { task: BoardTask; steps: Boa
           <span
             title={tr('board.card.subtasksDone', { done: task.subtaskDoneCount, total: task.subtaskCount })}
             className="inline-flex items-center gap-1 rounded bg-black/5 dark:bg-white/10 px-1.5 py-0.5 text-compact leading-4 md:text-mini text-app-text-heading"
-          ><ListTree className="h-3 w-3 shrink-0" aria-hidden />{task.subtaskDoneCount}/{task.subtaskCount}</span>
+            data-testid="card-steps"
+          ><ListTree className="h-3 w-3 shrink-0" aria-hidden /><StepPips done={task.subtaskDoneCount} total={task.subtaskCount} />{`${task.subtaskDoneCount} ${tr('meter.of')} ${task.subtaskCount}`}</span>
         </div>
       ) : null}
     </>

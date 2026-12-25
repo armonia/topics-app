@@ -20,7 +20,7 @@ import { useT } from '../../hooks/useT';
 import { chatApi } from '../../lib/api';
 import { boardApi } from '../../lib/board';
 import { isSession, isTopicsService, memoryPastTotal, moveInTree, stopTarget, treeMem, treePct, treeRows, treeStatus, treeTitle, type StopTarget, type TreeKind, type TreeNode, type TreeRow, type TreeStatus } from '../../lib/consumptionTree';
-import { minutesText } from '../../lib/etaText';
+import { minutesText } from '../../lib/minutesText';
 import { addCatalogue } from '../../lib/i18n';
 import CONSUMPTION_EN from '../../lib/i18n-consumption-en';
 import CONSUMPTION_IT from '../../lib/i18n-consumption-it';

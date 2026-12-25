@@ -11,6 +11,7 @@ import { AUTO_PREVIEW_DIR } from "../../shared/media-kind";
 import { worktreeTouchesInterface } from "../services/chat-preview-diff";
 import { mkdirSync, readFileSync, statSync, readlinkSync, realpathSync } from "fs";
 import { runGit } from "../lib/run-git";
+import { sharedMachineHeat } from "../services/machine-heat";
 import { createNodeProver, createWorktreeLending } from "../services/node-delivery-proof";
 import { ensureScratchDir } from "../services/worktree-scratch";
 import { createTaskAutoMerge, declaredDeliveryFor, worktreeRealDirt } from "../services/task-automerge";
@@ -27,6 +28,7 @@ import { integrationBranchSync } from "../services/integration-branch";
 import { branchExistsInRepo, resolveCommit, worktreeDiffStat } from "../services/branch-status";
 import { deliveryPointer, resolveMainRef } from "../services/own-commits";
 import { resolveDeliveryReference } from "../services/task-delivery-reference";
+import { redoneBranch } from "../services/conflict-step";
 import { cardOwnBranchesOf } from "../services/card-own-branches";
 import { subagentBranchesOf } from "../lib/subagent-store";
 import { getDatabase } from "../db";
@@ -320,6 +322,7 @@ export function bootPreviewDelivery(scope: AfterQuiescence) {
     runGit,
     root: ensureScratchDir("node-proofs"),
     floorBlock: () => late.resourceBlock?.() ?? null,
+    hot: () => (sharedMachineHeat()?.level() ?? 0) >= 2,
     touchesUi: (id, repo, branch) => hasTouchedUiFiles(
       { diffNames: (cwd, baseRef) => gitDiffNames(cwd, baseRef, `refs/heads/${branch}`) },
       { cwd: repo, baseRef: proofBaseRef(dispatcherSvc.get(id)?.task.baseBranch) },
@@ -467,6 +470,13 @@ export function bootPreviewDelivery(scope: AfterQuiescence) {
       } catch { return null; }
     },
     branchExists: (repoPath, branch) => branchExistsInRepo(repoPath, branch),
+    // A base redone after a conflict: the card and the registry still name the old branch.
+    redoneAs: (id, branch) => redoneBranch(ctx.db, id, branch),
+    adoptBranch: (id, branch) => {
+      const path = worktreeOfTask(id)?.absPath;
+      const row = ctx.worktreeStore.list().find((w) => w.absPath === path);
+      if (row) ctx.worktreeStore.update(row.id, { branchName: branch });
+    },
   });
 
 

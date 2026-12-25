@@ -62,6 +62,8 @@ describe('the list: every provider once, in a fixed order (AC-06)', () => {
     expect(cardsCount(cards)).toEqual({ ready: 1, errors: 0 });
     expect(providerCards(snapshotOf([])).map((card) => card.name)).toEqual(['topics']);
     expect(providerCards(null)).toEqual([]);
+    // Not known yet: a program found on this computer may well be connected.
+    expect(providerCards(null, [{ name: 'muse', label: 'Muse' }])).toEqual([]);
   });
 });
 

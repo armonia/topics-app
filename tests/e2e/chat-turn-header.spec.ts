@@ -49,6 +49,47 @@ test.describe("Turn head and path preview", () => {
   });
 
   for (const width of [1440, 375]) {
+    test(`a turn with several rows says its head once, at ${width}`, async ({ page, request }) => {
+      test.info().annotations.push({ type: "spec", description: "CHAT-USAB-01" });
+      // One chat per attempt: a failed one is left behind with the same name.
+      const name = `turn-rows-${width}-${test.info().retry}-${Date.now()}`;
+      const { id } = await createTopic(request, name, { provider: "claude-code" });
+      const sessionKey = `topic:${id.slice(0, 8)}`;
+      const call = (n: number) => ({ kind: "tool", toolCall: { id: `tr-${width}-${n}`, name: "Bash", args: { command: `du -sh ${n}` }, status: "success", result: "ok", startedAt: 1_700_000_000_000 + n * 1000, endedAt: 1_700_000_000_000 + n * 1000 + 800 } });
+      await seedMessage(request, { sessionKey, role: "user", content: "controlla le cartelle" });
+      await seedMessage(request, {
+        sessionKey,
+        role: "assistant",
+        content: "Fatto.",
+        model: "claude-sonnet-4-5",
+        latencyMs: 480_000,
+        blocks: [
+          { kind: "text", text: "Guardo la prima." }, call(1), call(2),
+          { kind: "text", text: "Poi la seconda." }, call(3), call(4),
+          { kind: "text", text: "Fatto." },
+        ],
+      });
+      await resetPaneStore(request, [id]);
+      await page.setViewportSize({ width, height: 900 });
+      await goToApp(page);
+      await openTopic(page, new RegExp(name));
+      const rows = page.getByTestId("turn-work-fold").filter({ visible: true });
+      await expect(rows).toHaveCount(2, { timeout: 15_000 });
+      const head = ["turn-agent", "turn-model", "turn-outcome"];
+      for (const part of head) {
+        await expect(rows.first().getByTestId(part)).toBeVisible();
+        await expect(rows.last().getByTestId(part)).toHaveCount(0);
+      }
+      await expect(rows.first().getByTestId("task-work-duration")).toContainText("8");
+      // The second row times its own two calls, not the eight minutes of the turn.
+      await expect(rows.last().getByTestId("task-work-duration")).toContainText(/strument|tools/i);
+      await expect(rows.last().getByTestId("task-work-title")).toHaveText(/2/);
+      await page.screenshot({ path: test.info().outputPath(`turn-rows-${width}.png`) });
+      await deleteTopic(request, id);
+    });
+  }
+
+  for (const width of [1440, 375]) {
     test(`the turn head shows agent, duration and outcome at ${width}`, async ({ page }) => {
       test.info().annotations.push({ type: "spec", description: "CHAT-USAB-01" });
       await page.setViewportSize({ width, height: 900 });

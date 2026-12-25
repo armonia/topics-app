@@ -80,7 +80,6 @@ const HUB_USAGE_EN: Dict = {
   'hubUsage.board.approvals': 'Approvals waiting',
   'hubUsage.board.none': 'none',
   'hubUsage.hours': '{n} h',
-  'hubUsage.perProjectTopics': 'Topics chats and board',
   'hubUsage.listTitle': 'estimate, on one account week',
   'hubUsage.removed': 'removed',
   'hubUsage.removedTitle': 'It carried tokens in this window but the proxy no longer has it among its accounts.',

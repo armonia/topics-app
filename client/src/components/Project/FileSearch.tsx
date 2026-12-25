@@ -1,8 +1,7 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { Search, X, FileText, Type, ArrowLeft } from 'lucide-react';
+import { Search, X, ArrowLeft } from 'lucide-react';
 import { filesApi } from '../../lib/api';
 import { basename } from '../../lib/path-utils';
-import { rankPaths } from '../../lib/fuzzyScore';
 import {
   MODAL_PANEL, MODAL_OVERLAY,
   MODAL_PAGE_CONTAINER, MODAL_PAGE_PANEL, MODAL_PAGE_INSET,
@@ -17,33 +16,17 @@ import { Spinner } from '../Shared/Spinner';
 import { useT } from '@/hooks/useT';
 
 /**
- * FileSearch — «cerca nei progetti», UNA superficie con due modi.
- *
- * Prima era mono-progetto e legata a ⌘P, che però la annunciava come
- * «Quick-open file» mentre apriva un grep nel CONTENUTO: l'etichetta diceva una
- * cosa e il tasto ne faceva un'altra, e la ricerca per NOME esisteva solo
- * sepolta dentro ⌘K. Da qui il senso di mescolanza fra ⌘P, ⌘F e ⌘⇧F (che era
- * un alias identico di ⌘P).
- *
- * Ora:
- *   - `mode='name'`    → ⌘P, apri un file per nome (`/api/files/flat`,
- *     ordinato col matcher a punteggio di `lib/fuzzyScore`);
- *   - `mode='content'` → ⌘F, cerca dentro i file (`/api/files/search`, grep);
- *   - e il perimetro non è più un progetto solo ma il progetto a FUOCO più
- *     quelli APERTI, perché è così che si lavora qui: un progetto per tab.
- *
- * Il modo si commuta anche dalla UI, quindi i due tasti atterrano nello stesso
- * posto e nessuno resta prigioniero della scorciatoia che ha premuto.
+ * FileSearch: the TEXT of the files, in the project in front and the open ones
+ * (⇧⌘F, and ⌘F where a pane has no search of its own). Files by NAME are the
+ * field's (⌘P, `Shared/FieldOver`).
  */
-
-export type FileSearchMode = 'name' | 'content';
 
 interface SearchResult {
   /** Radice del progetto a cui appartiene questa riga. */
   project: string;
   /** Path relativo alla radice. */
   file: string;
-  /** Riga trovata (solo mode='content'). */
+  /** Riga trovata . */
   line?: string;
   lineNumber?: number;
   match?: string;
@@ -52,22 +35,15 @@ interface SearchResult {
 interface FileSearchProps {
   /** Progetto a fuoco per primo, poi gli altri aperti. Mai vuoto. */
   projectPaths: string[];
-  /** CONTROLLATO, non solo iniziale: ⌘P e ⌘F commutano il modo mentre la
-   *  superficie è già aperta, e se lo stato vivesse qui dentro la prop
-   *  cambierebbe senza che si veda niente. Lo stato sta in chi apre, così il
-   *  tasto e l'interruttore parlano della stessa cosa. */
-  mode: FileSearchMode;
-  onModeChange: (mode: FileSearchMode) => void;
   onOpenFile?: (path: string, lineNumber?: number) => void;
   onClose: () => void;
+  /** What to look for as soon as it opens. */
+  initialQuery?: string;
 }
 
-/** Quanti file per nome mostrare. Il taglio arriva DOPO l'ordinamento. */
-const NAME_LIMIT = 40;
-
-export function FileSearch({ projectPaths, mode, onModeChange, onOpenFile, onClose }: FileSearchProps) {
+export function FileSearch({ projectPaths, onOpenFile, onClose, initialQuery = '' }: FileSearchProps) {
   const tr = useT();
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(initialQuery);
   const [results, setResults] = useState<SearchResult[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
   const [truncated, setTruncated] = useState(false);
@@ -104,8 +80,6 @@ export function FileSearch({ projectPaths, mode, onModeChange, onOpenFile, onClo
   // nothing re-corrected it until the user typed again.
   const searchSeqRef = useRef(0);
 
-  /** Elenco piatto dei file per progetto, preso una volta per apertura. */
-  const flatCache = useRef<Map<string, string[]>>(new Map());
 
   const doSearch = useCallback(async (q: string) => {
     const seq = ++searchSeqRef.current;
@@ -117,7 +91,7 @@ export function FileSearch({ projectPaths, mode, onModeChange, onOpenFile, onClo
       setResults([]);
       return;
     }
-    if (mode === 'content' && useRegex) {
+    if (useRegex) {
       try { new RegExp(q); } catch (e: unknown) { setRegexError((e instanceof Error && e.message) || 'Invalid regex'); setResults([]); return; }
     }
     setLoading(true);
@@ -127,14 +101,6 @@ export function FileSearch({ projectPaths, mode, onModeChange, onOpenFile, onClo
       // con `all` un solo progetto sparito (cartella rimossa, permessi) faceva
       // sparire TUTTI i risultati.
       const settled = await Promise.allSettled(projects.map(async (root): Promise<SearchResult[]> => {
-        if (mode === 'name') {
-          let files = flatCache.current.get(root);
-          if (!files) {
-            files = (await filesApi.flatList(root)).files ?? [];
-            flatCache.current.set(root, files);
-          }
-          return rankPaths(files, q, NAME_LIMIT).map((file) => ({ project: root, file }));
-        }
         const data = await filesApi.search(root, q, useRegex, caseSensitive);
         if ((data as { truncated?: boolean }).truncated) setTruncated(true);
         return data.results.map((r) => ({ project: root, file: r.file, line: r.line, lineNumber: r.lineNumber, match: r.match }));
@@ -143,16 +109,7 @@ export function FileSearch({ projectPaths, mode, onModeChange, onOpenFile, onClo
       if (settled.every((s) => s.status === 'rejected')) setFailed(true);
       else setFailedRoots(projects.filter((_, i) => settled[i]?.status === 'rejected'));
       const merged = settled.flatMap((s) => (s.status === 'fulfilled' ? s.value : []));
-      // In modo NOME il punteggio è per progetto: si ri-ordina sull'unione, o
-      // il progetto che risponde per primo si prende le prime righe.
-      setResults(
-        mode === 'name'
-          ? rankPaths(merged.map((r) => `${r.project}\u0000${r.file}`), q, NAME_LIMIT).map((k) => {
-              const [project, file] = k.split('\u0000');
-              return { project, file };
-            })
-          : merged,
-      );
+      setResults(merged);
     } catch {
       if (seq !== searchSeqRef.current) return;
       setFailed(true);
@@ -160,7 +117,7 @@ export function FileSearch({ projectPaths, mode, onModeChange, onOpenFile, onClo
     } finally {
       if (seq === searchSeqRef.current) setLoading(false);
     }
-  }, [projects, mode, useRegex, caseSensitive]);
+  }, [projects, useRegex, caseSensitive]);
 
   useEffect(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
@@ -262,52 +219,20 @@ export function FileSearch({ projectPaths, mode, onModeChange, onOpenFile, onClo
   const rowPad = isMobile ? 'py-3 min-h-11' : 'py-1';
   const modeControls = (
     <>
-      {/* Il modo è un interruttore, non due superfici: chi ha premuto ⌘P e
-          voleva ⌘F non deve chiudere e riaprire. */}
-      <div
-        className={`flex items-center rounded border border-app-spinner overflow-hidden flex-shrink-0 ${isMobile ? 'flex-1' : ''}`}
-        role="group"
-        aria-label={tr('fileSearch.modeGroup')}
-      >
         <button
-          data-testid="file-search-mode-name"
-          onClick={() => onModeChange('name')}
-          aria-pressed={mode === 'name'}
-          className={`${btn} ${isMobile ? 'flex-1 justify-center' : ''} flex items-center gap-1 ${mode === 'name' ? 'text-primary bg-primary/10' : 'text-app-text-muted'}`}
-          title={tr('fileSearch.byNameTitle')}
+          onClick={() => setCaseSensitive(v => !v)}
+          className={`${btn} ${isMobile ? 'w-11 justify-center flex items-center' : ''} font-mono rounded border flex-shrink-0 ${caseSensitive ? 'border-primary text-primary bg-primary/10' : 'border-app-spinner text-app-text-muted'}`}
+          title={tr('names.caseSensitive')}
         >
-          <FileText size={isMobile ? 14 : 11} aria-hidden="true" /> {tr('fileSearch.byName')}
+          Aa
         </button>
         <button
-          data-testid="file-search-mode-content"
-          onClick={() => onModeChange('content')}
-          aria-pressed={mode === 'content'}
-          className={`${btn} ${isMobile ? 'flex-1 justify-center' : ''} flex items-center gap-1 ${mode === 'content' ? 'text-primary bg-primary/10' : 'text-app-text-muted'}`}
-          title={tr('fileSearch.inContentTitle')}
+          onClick={() => setUseRegex(v => !v)}
+          className={`${btn} ${isMobile ? 'w-11 justify-center flex items-center' : ''} font-mono rounded border flex-shrink-0 ${useRegex ? 'border-primary text-primary bg-primary/10' : 'border-app-spinner text-app-text-muted'}`}
+          title={tr('names.useRegex')}
         >
-          <Type size={isMobile ? 14 : 11} aria-hidden="true" /> {tr('fileSearch.inContent')}
+          .*
         </button>
-      </div>
-      {/* Regex e case valgono solo per il grep: in modo NOME sarebbero due
-          interruttori che non fanno niente. */}
-      {mode === 'content' && (
-        <>
-          <button
-            onClick={() => setCaseSensitive(v => !v)}
-            className={`${btn} ${isMobile ? 'w-11 justify-center flex items-center' : ''} font-mono rounded border flex-shrink-0 ${caseSensitive ? 'border-primary text-primary bg-primary/10' : 'border-app-spinner text-app-text-muted'}`}
-            title="Case sensitive"
-          >
-            Aa
-          </button>
-          <button
-            onClick={() => setUseRegex(v => !v)}
-            className={`${btn} ${isMobile ? 'w-11 justify-center flex items-center' : ''} font-mono rounded border flex-shrink-0 ${useRegex ? 'border-primary text-primary bg-primary/10' : 'border-app-spinner text-app-text-muted'}`}
-            title="Use regex"
-          >
-            .*
-          </button>
-        </>
-      )}
     </>
   );
 
@@ -327,7 +252,7 @@ export function FileSearch({ projectPaths, mode, onModeChange, onOpenFile, onClo
         ref={panelRef}
         role="dialog"
         aria-modal="true"
-        aria-label={mode === 'name' ? tr('fileSearch.dialogOpen') : tr('fileSearch.dialogSearch')}
+        aria-label={tr('fileSearch.dialogSearch')}
         className={isMobile
           ? MODAL_PAGE_PANEL
           : `shrink-0 max-h-[70vh] ${MODAL_PANEL} flex flex-col`}
@@ -363,7 +288,7 @@ export function FileSearch({ projectPaths, mode, onModeChange, onOpenFile, onClo
             value={query}
             onChange={e => setQuery(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder={mode === 'name' ? tr('fileSearch.placeholderOpen', { scope: scopeLabel }) : tr('fileSearch.placeholderSearch', { scope: scopeLabel })}
+            placeholder={tr('fileSearch.placeholderSearch', { scope: scopeLabel })}
             /* Vedi CommandPalette: 44px di bersaglio, e 16px di testo perche'
                sotto quella misura iOS zooma la pagina al primo tocco. */
             className={`flex-1 bg-transparent outline-none text-app-text-heading placeholder-app-text-faint ${
@@ -429,20 +354,7 @@ export function FileSearch({ projectPaths, mode, onModeChange, onOpenFile, onClo
                     <span className="text-app-text-muted flex-shrink-0">· {basename(g.project)}</span>
                   )}
                 </div>
-                {mode === 'name' ? (() => {
-                  const idx = flatIdx++;
-                  return (
-                    <button
-                      ref={el => { resultRefs.current[idx] = el; }}
-                      onClick={() => openResult(g.rows[0])}
-                      className={`w-full text-left px-3 ${rowPad} flex items-center gap-2 transition-colors ${
-                        idx === selectedIdx ? SELECTED_SURFACE : 'hover:bg-app-hover'
-                      }`}
-                    >
-                      <span className="text-compact leading-4 text-app-text-body font-mono truncate">{g.file}</span>
-                    </button>
-                  );
-                })() : g.rows.map((r, i) => {
+                {g.rows.map((r, i) => {
                   const idx = flatIdx++;
                   return (
                     <button
@@ -472,7 +384,7 @@ export function FileSearch({ projectPaths, mode, onModeChange, onOpenFile, onClo
               {tr('fileSearch.truncated')}
             </div>
           )}
-          {!loading && !truncated && mode === 'content' && results.length >= 100 && (
+          {!loading && !truncated && results.length >= 100 && (
             <div className="text-center text-app-text-muted text-mini py-2">{tr('fileSearch.first100')}</div>
           )}
         </div>

@@ -25,6 +25,7 @@ const PROCESSES_EN: Dict = {
   'processes.pressure': 'memory pressure {n}%',
   'processes.pressureLabel': 'Pressure',
   'processes.cpu': 'CPU',
+  'processes.process': 'Process',
   'processes.memory': 'Memory',
   'processes.ramLine': '{pct}% · {free} GB free of {total}',
   'processes.swap': 'Swap',

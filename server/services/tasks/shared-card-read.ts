@@ -330,6 +330,21 @@ function labelsFor(ids: readonly string[]): Map<string, TaskLabelRow[]> {
   }
 
 
+/** Where each card's work was taken up again after its agent had stopped. A wait inside a turn is not a cut: the turn never ended. */
+function workCutsFor(ids: readonly string[]): Map<string, number[]> {
+    const out = new Map<string, number[]>();
+    const rows = db.query(
+      `SELECT task_id, worked_ms FROM task_work_marks
+        WHERE task_id IN (SELECT value FROM json_each(?)) AND kind = 'resume' AND reason = 'next-turn' ORDER BY id`,
+    ).all(idParam(ids)) as Array<{ task_id: string; worked_ms: number }>;
+    for (const r of rows) {
+      const list = out.get(r.task_id);
+      if (list) list.push(r.worked_ms); else out.set(r.task_id, [r.worked_ms]);
+    }
+    return out;
+  }
+
+
 /**
    * Gli ultimi commenti PARLATI di ogni task, sulla card.
    *
@@ -576,6 +591,7 @@ function cardCommentsFor(ids: readonly string[]): Map<string, CardComment[]> {
     cardCommentsFor,
     drawsCardComments,
     labelsFor,
+    workCutsFor,
     rankQueue,
     resolveSubtaskWork,
     topicsCols,

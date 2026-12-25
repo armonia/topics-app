@@ -1,6 +1,7 @@
-import { useLayoutEffect, useRef, type ComponentProps, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from 'react';
+import { useLayoutEffect, useRef, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from 'react';
 import { ErrorBoundary } from '../components/Shared/ErrorBoundary';
-import { PaneAddMenu } from '../components/Shared/PaneAddMenu';
+import { NewTabButton } from '../components/Shared/NewTabButton';
+import { openNewTab } from '../lib/openNewTab';
 import { SidebarStatusBar, MobileTransportBand } from '../components/Sidebar/SidebarStatusBar';
 import { MobileChromeBar } from '../components/Sidebar/MobileChromeBar';
 import { mobileDrawerStyle } from '../hooks/useSidebarSwipe';
@@ -9,7 +10,7 @@ import type { useSidebarState } from '../hooks/useSidebarState';
 import type { useWebSocket } from '../hooks/useWebSocket';
 import { useOutageShown } from '../lib/connectionProgress';
 import { OPEN_INBOX_EVENT } from '../lib/inboxEvents';
-import { COLUMN_GAP, ROW_INSET, SIDEBAR_SCROLL_BOTTOM_PROPERTY, SIDEBAR_SCROLL_TOP_PROPERTY, TAB_BUTTON_PX, chromeRowPx } from '../lib/selectionStyles';
+import { COLUMN_GAP, ROW_INSET, SIDEBAR_FLOAT_GROUND, SIDEBAR_SCROLL_BOTTOM_PROPERTY, SIDEBAR_SCROLL_TOP_PROPERTY, TAB_BUTTON_PX, chromeRowPx } from '../lib/selectionStyles';
 import { NEXT_WAITING_EVENT } from '../state/waitingQueue';
 import { SidebarHeader } from './SidebarHeader';
 import type { TopicsMenuState } from './useTopicsMenu';
@@ -33,13 +34,10 @@ interface AppSidebarProps {
   sidebar: ReturnType<typeof useSidebarState>;
   menuPreferences: ReturnType<typeof useMenuPreferences>;
   splitLayoutAvailable: boolean;
-  setSearchScope: Dispatch<SetStateAction<'all' | 'projects' | 'history'>>;
+  setSearchScope: Dispatch<SetStateAction<'all' | 'files' | 'projects' | 'history'>>;
   setShowSearch: Dispatch<SetStateAction<boolean>>;
   setShowChangelogFromMenu: Dispatch<SetStateAction<string | null>>;
-  handleReopenClosedTab: ComponentProps<typeof SidebarStatusBar>['commands']['onReopenClosedTab'];
-  openHistoryUrl: (url: string) => void;
   handleQuickCreateTopic: () => unknown;
-  handleStandaloneAddPane: ComponentProps<typeof PaneAddMenu>['onAddPane'];
   boardInFront: boolean;
   handleMobileBoardToggle: () => void;
   waitingCount: number;
@@ -55,7 +53,7 @@ export function AppSidebar({
   sidebarRef, sidebarContentRef, isMobile, tabStrip, sidebarCollapsed, onToggleSidebar, sidebarWidth, floatingSplits,
   viewportHeight, topicsMenu, wsStatus, topicsError, onWSMessage, sidebar, menuPreferences,
   splitLayoutAvailable, setSearchScope, setShowSearch, setShowChangelogFromMenu,
-  handleReopenClosedTab, openHistoryUrl, handleQuickCreateTopic, handleStandaloneAddPane,
+  handleQuickCreateTopic,
   boardInFront, handleMobileBoardToggle, waitingCount, children,
 }: AppSidebarProps) {
   const outage = useOutageShown();
@@ -188,6 +186,10 @@ export function AppSidebar({
           [SIDEBAR_SCROLL_BOTTOM_PROPERTY as string]: isMobile
             ? 'calc(var(--mobile-chrome-h, 0px) + var(--mobile-transport-h, 0px))'
             : 'var(--sidebar-foot-h, 0px)',
+          // The ground of the header and of the foot is drawn as a tab: the rows' side inset, and a tab's
+          // height inside the header's row (`.sidebar-float` in index.css).
+          ['--sidebar-float-inset' as string]: `${ROW_INSET}px`,
+          ['--sidebar-head-inset' as string]: `${(chromeRowPx(tabStrip) - TAB_BUTTON_PX) / 2}px`,
         }}
       >
 
@@ -196,20 +198,16 @@ export function AppSidebar({
           tabStrip={tabStrip}
           topicsMenu={topicsMenu}
           onWSMessage={onWSMessage}
-          setSearchScope={setSearchScope}
-          setShowSearch={setShowSearch}
-          handleQuickCreateTopic={handleQuickCreateTopic}
-          handleStandaloneAddPane={handleStandaloneAddPane}
           onToggleSidebar={onToggleSidebar}
         />
 
         {/* SidebarControls removed: search is now the inline header input,
             view-mode + archived toggles live in the Topics ▾ menu, and ⌘K
-            (CommandPalette) remains via setShowSearch / the keyboard shortcut. */}
+            (the field, ⌘K) remains via setShowSearch / the keyboard shortcut. */}
         {/* topicsError ("Using cached data, server unreachable") moved to the
             bottom SidebarStatusBar, see <SidebarStatusBar dataNotice={…} />. */}
 
-        <div ref={sidebarContentRef} className="flex-1 flex flex-col min-h-0" data-testid="sidebar-topic-list">
+        <div ref={sidebarContentRef} className="sidebar-float-list flex-1 flex flex-col min-h-0" data-testid="sidebar-topic-list">
           {children}
         </div>
 
@@ -224,6 +222,7 @@ export function AppSidebar({
             390x844: only its eyebrow and the X peeked out, and a tap on the
             centre of the reload button landed on the search button. */}
         <div ref={footRef} className={isMobile ? 'contents' : 'sidebar-float sidebar-float-bottom bottom-0'}>
+        {!isMobile && <span aria-hidden className={SIDEBAR_FLOAT_GROUND} />}
         <div
           data-update-slot
           className="flex flex-shrink-0 flex-col gap-1.5 empty:hidden"
@@ -262,10 +261,7 @@ export function AppSidebar({
               onViewModeChange: sidebar.setViewMode,
               preferences: menuPreferences,
               splitLayoutAvailable,
-              onOpenHistory: () => { setSearchScope('history'); setShowSearch(true); },
               onOpenChangelog: (version) => setShowChangelogFromMenu(version),
-              onReopenClosedTab: handleReopenClosedTab,
-              onOpenHistoryUrl: openHistoryUrl,
             }}
           />
         </ErrorBoundary>
@@ -278,10 +274,8 @@ export function AppSidebar({
           fingers even with the drawer shut, or the board switch would be a
           one-way street (board open, the button back to the list gone with the
           column). That is also why it paints itself instead of inheriting the
-          sidebar's chrome. The pencil is the SAME `PaneAddMenu` as the
-          desktop, wearing the row's face: the list of things to create is one,
-          the tap opens a chat straight away and the long press opens the whole
-          menu (A6). */}
+          sidebar's chrome. The pencil opens a chat straight away, and the
+          field of a new tab when it is held (A6). */}
       {/* THE TRANSPORT ALARM ON THE PHONE. The «Offline» / «Reconnecting…» /
           «cached data» rows lived ONLY inside the `{!isMobile && …}` block of
           the bar at the foot of the column, i.e. they did not exist at all on
@@ -297,16 +291,7 @@ export function AppSidebar({
       <MobileChromeBar
         onSearch={() => { setSearchScope('all'); setShowSearch(true); }}
         addSlot={
-          <PaneAddMenu
-            scope="standalone"
-            onNewChat={() => handleQuickCreateTopic()}
-            onAddPane={handleStandaloneAddPane}
-            triggerVariant="bar"
-            // A6: the pencil. The menu brings its own name and title (i18n
-            // inside `PaneAddMenu`), where the trigger lives too: two literals
-            // here would be the only check-ui-language hits left in the file.
-            quickChat
-          />
+          <NewTabButton onNewChat={() => { void handleQuickCreateTopic(); }} onNewTab={openNewTab} triggerVariant="bar" />
         }
         boardInFront={boardInFront}
         onToggleBoard={handleMobileBoardToggle}

@@ -254,7 +254,7 @@ test.describe.serial("Cross-window topic + message sync", () => {
         timeout: 10000,
       });
 
-      const addPaneBtn = page.getByTitle("Add pane").first();
+      const addPaneBtn = page.locator('[role="main"] [data-testid="new-tab-button"]').first();
       await expect(addPaneBtn).toBeVisible({ timeout: 10000 });
       await addPaneBtn.click();
 
@@ -263,7 +263,7 @@ test.describe.serial("Cross-window topic + message sync", () => {
       // «New») e porta accanto la sua lettera mnemonica — cioè il nome
       // accessibile non è più una costante. La TAB che ne nasce resta «New
       // Chat»: quello è il nome della chat, non del comando.
-      const newChatBtn = page.getByTestId("pane-add-menu-new-chat").first();
+      const newChatBtn = page.getByTestId("new-tab-create-new-chat").first();
       await expect(newChatBtn).toBeVisible({ timeout: 5000 });
       await newChatBtn.click();
 
@@ -397,7 +397,7 @@ test.describe.serial("Cross-window topic + message sync", () => {
       // button) mount, then + → New Chat to create the App-level draft — the
       // exact path the "nuova chat App-level si chiude subito" report broke.
       // (The prior top-bar "New" button was removed; the add-pane trigger now
-      // carries title="Add pane", and New Chat lives inside its menu.)
+      // carries the title of `names.addPane`, and New Chat lives inside its menu.)
       await ensureTopicVisible(page, /Web Search Test/);
       await page
         .getByRole("treeitem", { name: /Web Search Test/ })
@@ -405,7 +405,7 @@ test.describe.serial("Cross-window topic + message sync", () => {
         .dblclick();
       await expect(page.locator('[role="main"]')).toBeVisible({ timeout: 10000 });
 
-      const addPaneBtn = page.getByTitle("Add pane").first();
+      const addPaneBtn = page.locator('[role="main"] [data-testid="new-tab-button"]').first();
       await expect(addPaneBtn).toBeVisible({ timeout: 10000 });
       await addPaneBtn.click();
 
@@ -414,7 +414,7 @@ test.describe.serial("Cross-window topic + message sync", () => {
       // «New») e porta accanto la sua lettera mnemonica — cioè il nome
       // accessibile non è più una costante. La TAB che ne nasce resta «New
       // Chat»: quello è il nome della chat, non del comando.
-      const newChatBtn = page.getByTestId("pane-add-menu-new-chat").first();
+      const newChatBtn = page.getByTestId("new-tab-create-new-chat").first();
       await expect(newChatBtn).toBeVisible({ timeout: 5000 });
       await newChatBtn.click();
 

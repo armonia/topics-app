@@ -147,7 +147,7 @@ test.describe("pannello delle modifiche git", () => {
     // A riposo: il conteggio si vede, le azioni no. `visibility: hidden` e non
     // `opacity: 0` — con l'opacita' Playwright le considerava VISIBILI, quindi
     // un test come questo sarebbe passato senza che l'utente vedesse niente.
-    const stage = riga.locator('button[title="Stage"]');
+    const stage = riga.locator('button[title="Metti in stage"]');
     await expect(stage).toBeHidden();
 
     // Al passaggio del mouse si scambiano: le azioni compaiono e il conteggio

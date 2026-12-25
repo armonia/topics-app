@@ -56,6 +56,7 @@
         "scripts/topics-trash.ts!", // run by hand on a node with no Trash: bun run scripts/topics-trash.ts list | restore <id>
         "scripts/release-warm-indexes.ts!", // run by release.sh switch: bun scripts/release-warm-indexes.ts <release> <db>
         "scripts/rust-port/probe.ts!", // preloaded by scripts/rust-port/load.ts through BUN_OPTIONS
+        "scripts/rust-port/gate-diff.ts!", // run by hand: bun run scripts/rust-port/gate-diff.ts [requests] [seed]
         "scripts/replay-automation-gate.ts!", // run by hand: bun run scripts/replay-automation-gate.ts <db-copy>
         "scripts/replay-scheduled-review.ts!", // run by hand: bun run scripts/replay-scheduled-review.ts <db-copy> --days 14 --sample 40
         "scripts/offload-guard-hook.ts!", // run by the pre-tool hook entry: bun scripts/offload-guard-hook.ts (env on turn_end and post_tool_feedback)
@@ -152,6 +153,8 @@
         "scripts/project-quota-check.ts",
         // Started as a Worker by URL (`quotaWorkerSpec` in server/usage/project-quota.ts), so no import reaches it.
         "server/usage/project-quota-worker.ts",
+        // The same, by `homeFilesWorkerSpec` in server/lib/home-files-thread.ts: it ships (scripts/build-server-sidecar.sh).
+        "server/lib/home-files-worker.ts!",
         // Same, for the board's card count (`autonomyWorkerSpec` in server/services/card-autonomy-reading.ts).
         "server/services/card-autonomy-worker.ts",
         // `bun run scripts/terminal-attach-latency.ts` - how long a terminal

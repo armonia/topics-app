@@ -11,8 +11,14 @@
  * file takes it over only when its owner is gone: it closed (it let go of it),
  * or nobody answers for it any more (its window died). Reading takes nothing
  * away. An entry ends in two ways only: saved, or thrown away by the person.
+ *
+ * The text of a file that may hold keys is never written on the device. It stays
+ * in the memory of its window, where closing the tab does not lose it, and the
+ * browser asks before that window goes.
  */
+import { mayHoldKeys } from '../../../shared/secret-names';
 import { generateUUID } from '../utils/uuid';
+import { writeTypedText } from './typedTextStorage';
 
 const PREFIX = 'unsaved-text:';
 const CHANGED_HERE = 'topics:unsaved-text';
@@ -35,6 +41,8 @@ export interface UnsavedEntry {
   /** Its editor closed: free for the next one. */
   free: boolean;
   at: number;
+  /** What the file says holds a key, though its name does not tell. */
+  secret?: boolean;
 }
 
 /** The editor turns CRLF into LF: that alone is not an edit. */
@@ -52,8 +60,13 @@ function parse(raw: string | null): UnsavedEntry | null {
   }
 }
 
+/** Never on the device: the entries of files that may hold keys. */
+const onlyHere = new Map<string, UnsavedEntry>();
+const askFirst = (e: Event) => e.preventDefault();
+const entryAt = (key: string) => onlyHere.get(key) ?? parse(localStorage.getItem(key));
+
 function allEntries(): UnsavedEntry[] {
-  const out: UnsavedEntry[] = [];
+  const out: UnsavedEntry[] = [...onlyHere.values()];
   try {
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i);
@@ -69,6 +82,13 @@ const told = () => { if (typeof window !== 'undefined') window.dispatchEvent(new
 
 function put(entry: UnsavedEntry): boolean {
   const key = keyOf(entry.owner, entry.openAs);
+  if (entry.secret || mayHoldKeys(entry.file) || mayHoldKeys(entry.openAs)) {
+    onlyHere.set(key, entry);
+    window.addEventListener('beforeunload', askFirst);
+    // A copy an earlier version left on the device.
+    try { localStorage.removeItem(key); } catch { /* storage denied: no copy */ }
+    return true;
+  }
   const value = JSON.stringify(entry);
   try {
     localStorage.setItem(key, value);
@@ -76,7 +96,7 @@ function put(entry: UnsavedEntry): boolean {
     // Full. The copies of files kept for a faster opening are worth less.
     try {
       localStorage.removeItem('file-content-cache');
-      localStorage.setItem(key, value);
+      writeTypedText(value.length, () => localStorage.setItem(key, value));
     } catch {
       return false;
     }
@@ -85,6 +105,7 @@ function put(entry: UnsavedEntry): boolean {
 }
 
 function drop(owner: string, openAs: string): void {
+  if (onlyHere.delete(keyOf(owner, openAs)) && onlyHere.size === 0) window.removeEventListener('beforeunload', askFirst);
   try { localStorage.removeItem(keyOf(owner, openAs)); } catch { /* nothing was kept */ }
 }
 
@@ -147,9 +168,13 @@ export interface UnsavedText {
   hold(): () => void;
   /** This text is in the editor. The same as the file: nothing is unsaved.
    *  `false`: there is no room to keep it, only a save makes it safe. */
-  typed(file: string, openAs: string, base: string, text: string): boolean;
+  typed(file: string, openAs: string, base: string, text: string, secret?: boolean): boolean;
   /** The file holds `text` now. What was typed after it stays unsaved. */
   saved(openAs: string, text: string): void;
+  /** A save on its way, `text` is what it writes. Until it ends nobody else gets
+   *  the entry, even if the editor goes: another window would open again, half
+   *  written, a text that is being saved. */
+  saving(openAs: string, text: string, write: () => Promise<boolean>): Promise<boolean>;
   /** Thrown away by the person. */
   settle(openAs: string): void;
   /** The editor shows another file: this one is free for whoever opens it. */
@@ -175,6 +200,9 @@ export function createUnsavedText(place: string | null = null): UnsavedText {
   const owner = generateUUID();
   const mine = new Map<string, UnsavedEntry>();
   const watchers = new Set<() => void>();
+  /** Saves on their way, and the entries their editor let go of meanwhile. */
+  const busy = new Map<string, Promise<boolean>>();
+  const leaving = new Set<string>();
   const keep = (openAs: string, entry: UnsavedEntry) => {
     const first = mine.size === 0;
     mine.set(openAs, entry);
@@ -183,7 +211,7 @@ export function createUnsavedText(place: string | null = null): UnsavedText {
   const forget = (openAs: string) => {
     if (mine.delete(openAs) && mine.size === 0) watchers.forEach((tell) => tell());
   };
-  const stored = (openAs: string) => parse(localStorage.getItem(keyOf(owner, openAs)));
+  const stored = (openAs: string) => entryAt(keyOf(owner, openAs));
 
   const free = (entry: UnsavedEntry) => {
     put({ ...entry, free: true });
@@ -206,14 +234,18 @@ export function createUnsavedText(place: string | null = null): UnsavedText {
       window.addEventListener('storage', onStorage);
       return () => {
         window.removeEventListener('storage', onStorage);
-        for (const entry of [...mine.values()]) free(entry);
-        end();
-        told();
+        for (const entry of [...mine.values()]) {
+          if (busy.has(entry.openAs)) leaving.add(entry.openAs);
+          else free(entry);
+        }
+        // Alive until the last save has ended.
+        if (busy.size > 0) void Promise.all(busy.values()).then(() => { end(); told(); });
+        else { end(); told(); }
       };
     },
-    typed(file, openAs, base, text) {
+    typed(file, openAs, base, text, secret) {
       if (sameText(text, base)) { settle(openAs); return true; }
-      const entry: UnsavedEntry = { file, openAs, base, text, place, owner, free: false, at: Date.now() };
+      const entry: UnsavedEntry = { file, openAs, base, text, place, owner, free: false, at: Date.now(), secret };
       keep(openAs, entry);
       return put(entry);
     },
@@ -227,8 +259,26 @@ export function createUnsavedText(place: string | null = null): UnsavedText {
       if (mine.has(openAs)) keep(openAs, next);
       put(next);
     },
+    saving(openAs, text, write) {
+      const sent = mine.get(openAs)?.text;
+      const work = (async () => {
+        const saved = await write().catch(() => false);
+        busy.delete(openAs);
+        const entry = mine.get(openAs);
+        if (saved && entry) {
+          if (entry.text === sent) settle(openAs);
+          else { const next = { ...entry, base: text }; keep(openAs, next); put(next); }
+        }
+        const left = mine.get(openAs);
+        if (leaving.delete(openAs) && left) { free(left); told(); }
+        return saved;
+      })();
+      busy.set(openAs, work);
+      return work;
+    },
     settle,
     letGo(openAs) {
+      if (busy.has(openAs)) { leaving.add(openAs); return; }
       const entry = mine.get(openAs);
       if (entry) { free(entry); told(); }
     },
@@ -238,7 +288,7 @@ export function createUnsavedText(place: string | null = null): UnsavedText {
       for (const found of allEntries()) {
         if (found.file !== file || (ownPlace && found.place !== place) || !(await canBeTaken(found))) continue;
         // Read again: its owner may have written, or saved, while we asked.
-        const entry = parse(localStorage.getItem(keyOf(found.owner, found.openAs)));
+        const entry = entryAt(keyOf(found.owner, found.openAs));
         // Gone while we asked: saved, or taken by another reading of this same
         // editor. «Nothing left» would put the file on disk over the text it took.
         if (!entry) return this.takeOver(file, openAs, ownPlace);

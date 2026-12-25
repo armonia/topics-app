@@ -35,7 +35,7 @@ import { join } from "node:path";
  * SQLite esige che la tabella-genitore ESISTA per qualsiasi DML sulla figlia,
  * anche inserendo NULL: chi accende le FK esegue anche `TASKS_FK_STUBS_DDL`.
  */
-export const TASKS_DDL = `CREATE TABLE IF NOT EXISTS tasks (
+export const TASKS_TABLE_DDL = `CREATE TABLE IF NOT EXISTS tasks (
   id TEXT PRIMARY KEY,
   project_id TEXT NOT NULL,
   text TEXT NOT NULL,
@@ -263,6 +263,14 @@ export const TASK_WORK_MARKS_DDL = `CREATE TABLE IF NOT EXISTS task_work_marks (
 )`;
 
 /**
+ * What a test that reads cards creates: the table and the marks of its work
+ * clock. Every read of a card asks for its marks, so a harness with the table
+ * alone answers 500 on all of them (947 red tests in one round, 2026-12-25).
+ */
+export const TASKS_DDL = `${TASKS_TABLE_DDL};
+${TASK_WORK_MARKS_DDL}`;
+
+/**
  * `agent_spend` — the DATED ledger of agent spend (migration 20260828094441).
  *
  * It lives here and not in one harness because `raiseAgentUsage` writes into it
@@ -359,6 +367,7 @@ export const APP_SETTINGS_DDL = `CREATE TABLE IF NOT EXISTS app_settings (
   production_checkout TEXT,
   finished_session_phrases TEXT,
   relayed_turn_openings TEXT,
+  heat_control_enabled INTEGER,
   machine_health_json TEXT,
   process_reaper_json TEXT,
   agent_deletable_folders TEXT,

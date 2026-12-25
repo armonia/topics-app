@@ -41,10 +41,10 @@ const MEDIA_DIR = join(homedir(), ".topics", "media");
 const SIDEBAR = '[aria-label="Topics sidebar"]';
 const HEADER = `${SIDEBAR} .sidebar-header`;
 const WORD = '[data-testid="sidebar-topics-title"]';
-const SEARCH = `${SIDEBAR} [aria-label="Search, open the command palette"]`;
-const ADD = `${SIDEBAR} [data-testid="pane-add-menu-trigger"]`;
+const BACK = `${SIDEBAR} [data-testid="nav-back"]`;
+const ADD = `${SIDEBAR} [data-testid="new-tab-button"]`;
 const HINTS = `${HEADER} .kbd-hint`;
-const BUTTONS = ["sidebar-collapse", "inbox-button", "pane-add-menu-trigger"].map((id) => `${HEADER} [data-testid="${id}"]`).concat(SEARCH);
+const BUTTONS = ["sidebar-collapse", "inbox-button", "new-tab-button"].map((id) => `${HEADER} [data-testid="${id}"]`).concat(BACK);
 
 /** The sidebar's own drag limits (`SIDEBAR_MIN_W`, `SIDEBAR_MAX_W` in
  *  `useSidebarAndLayout`). */
@@ -143,7 +143,7 @@ test.describe("The keyboard hints yield before the wordmark", () => {
     expect(r.word, `the word shows ${r.word.toFixed(1)}px at ${DEFAULT_WIDTH}px: whole or nothing`).toBe(0);
     expect(r.hintsVisible, `${r.hintsVisible} hint(s) still visible at ${DEFAULT_WIDTH}px`).toBe(0);
     expect(r.overlaps, `buttons crossing at ${DEFAULT_WIDTH}px`).toEqual([]);
-    await expect(page.locator(SEARCH)).toBeVisible();
+    await expect(page.locator(BACK)).toBeVisible();
     await expect(page.locator(ADD)).toBeVisible();
   });
 
@@ -152,8 +152,8 @@ test.describe("The keyboard hints yield before the wordmark", () => {
     await loadMacChrome(page);
     await readAt(page, DEFAULT_WIDTH);
     // The hint is a repetition; this is the original, and it survives.
-    await expect(page.locator(SEARCH)).toHaveAttribute("title", /\u2318K/);
-    await expect(page.locator(ADD)).toHaveAttribute("title", /\u2318N/);
+    await expect(page.locator(BACK)).toHaveAttribute("title", /\u2318\[/);
+    await expect(page.locator(ADD)).toHaveAttribute("title", /\u2318T/);
   });
 
   test("at the threshold the hints come back, and the name is whole", async ({ page }) => {
@@ -161,10 +161,10 @@ test.describe("The keyboard hints yield before the wordmark", () => {
     await loadMacChrome(page);
     const natural = await naturalWordWidth(page);
     const r = await readAt(page, HINTS_FIT_WIDTH);
-    expect(r.hintsVisible, `hints at ${HINTS_FIT_WIDTH}px: ${r.hintsVisible}, expected 2`).toBe(2);
+    expect(r.hintsVisible, `hints at ${HINTS_FIT_WIDTH}px: ${r.hintsVisible}, expected 1`).toBe(1);
     expect(
       r.word,
-      `wordmark ${r.word.toFixed(1)}px at ${HINTS_FIT_WIDTH}px with both hints up, natural ${natural.toFixed(1)}px`,
+      `wordmark ${r.word.toFixed(1)}px at ${HINTS_FIT_WIDTH}px with the hint up, natural ${natural.toFixed(1)}px`,
     ).toBeGreaterThanOrEqual(natural - TOL);
   });
 
@@ -197,14 +197,13 @@ test.describe("The keyboard hints yield before the wordmark", () => {
 
       await dragSidebarTo(page, DEFAULT_WIDTH, 380);
       await expect(hints.first()).toBeVisible();
-      await expect(hints.nth(1)).toBeVisible();
 
       await dragSidebarTo(page, 380, 300);
       await expect(hints.first()).toBeHidden();
 
       await dragSidebarTo(page, 300, DEFAULT_WIDTH);
       await expect(hints.first()).toBeHidden();
-      await expect(page.locator(SEARCH)).toBeVisible();
+      await expect(page.locator(BACK)).toBeVisible();
     } finally {
       await ctx.close();
       if (video) await video.saveAs(join(MEDIA_DIR, "sidebar-kbd-hints-resize.webm"));

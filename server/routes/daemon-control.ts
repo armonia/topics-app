@@ -10,10 +10,12 @@ import { nativeDetachedEnabled } from "../providers/native/detached-turn";
 import { isAllowedHost, isLoopbackAddress, resolveAllowedOrigins } from "../lib/auth-gate";
 import { isLocalTransport } from "../lib/tunnel";
 import { getDatabase } from "../db";
+import { peerAddress } from "../lib/front-channel";
 import type { Server } from "bun";
 import type { WSData } from "../types";
 import type { AfterHttp } from "../boot/scope";
 import { late } from "../boot/late";
+import { backgroundShellLink } from "../browser-background-host";
 
 export function createDaemonControl(scope: Pick<AfterHttp, "BOOT_COMMIT" | "abortHeadlessTurn" | "attesaQuiescenza" | "bundleProbe" | "ctx" | "dispatcherSvc" | "scheduleEngine" | "taskDispatcher" | "timingSafeEqualStr" | "waitForDispatcherQuiescent" | "whatIsStillWorking" | "worktreeGc">) {
   const { BOOT_COMMIT, abortHeadlessTurn, attesaQuiescenza, bundleProbe, ctx, dispatcherSvc, scheduleEngine, taskDispatcher, timingSafeEqualStr, waitForDispatcherQuiescent, whatIsStillWorking, worktreeGc } = scope;
@@ -44,7 +46,7 @@ export function createDaemonControl(scope: Pick<AfterHttp, "BOOT_COMMIT" | "abor
       }
       // Attraverso il tunnel il peer e' 127.0.0.1: senza questa domanda,
       // gli endpoint del daemon sarebbero aperti a Internet.
-      if (!isLocalTransport(req, server.requestIP(req)?.address ?? null, isLoopbackAddress)) {
+      if (!isLocalTransport(req, peerAddress(server, req), isLoopbackAddress)) {
         return new Response(JSON.stringify({ error: "unauthorized" }), {
           status: 401, headers: { "content-type": "application/json" },
         });
@@ -93,6 +95,11 @@ export function createDaemonControl(scope: Pick<AfterHttp, "BOOT_COMMIT" | "abor
         return new Response(JSON.stringify({ ok: true }), {
           status: 202, headers: { "content-type": "application/json" },
         });
+      }
+      // The desktop shell listens here for the pages to host in the background.
+      if (method === "GET" && pathname === "/__daemon/background-browser") {
+        server.timeout(req, 0);
+        return backgroundShellLink.open();
       }
       if (method === "GET" && pathname === "/__daemon/idle") {
         // "Is a turn in flight?" - READ-ONLY. Whoever wants a conditional restart

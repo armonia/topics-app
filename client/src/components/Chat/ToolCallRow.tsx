@@ -461,8 +461,8 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
   const emptyReason = hasBody
     ? undefined
     : detail.type === 'skill'
-      ? 'Nessuna istruzione registrata per questa skill: la chiamata è anteriore alla correzione che le raccoglie. Dalla prossima si apre.'
-      : 'Niente da mostrare: questa azione non ha né argomenti né risultato.';
+      ? tr('names.skillNotRecorded')
+      : tr('names.nothingToShow');
 
   // What this action took, in the unit every surface uses; the title says it is the action's, not the turn's.
   const costLabel = usageText({ listCents: onPlan ? toolCall.costCents : null, costCents: toolCall.costCents, metered, tokens: toolCall.tokens });
@@ -501,7 +501,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
             data-testid="tool-call-name"
             className={`flex-shrink-0 max-w-[55%] truncate font-medium ${isRunning ? 'text-primary' : isError ? 'text-red-500' : 'text-app-text'}`}
           >
-            {label ?? toolNameLabel(display.name, tr)}
+            {label ?? toolNameLabel(isQuestionTool ? 'AskUserQuestion' : display.name, tr)}
           </span>
           {display.summary && isSubAgent && (
             <span

@@ -1,37 +1,24 @@
 import { ArrowRight, Check, Pause, X } from 'lucide-react';
-import type { LiveAgentRow } from '../../../../shared/live-work';
+import type { ContextMeasure } from '../../../../shared/task-countdown';
 import { useT } from '../../hooks/useT';
-import { meterReading, meterStepMs, type MeterReading, type MeterWork } from '../../lib/meterReading';
-import { meterText, meterWhy } from '../../lib/meterText';
+import { childWork, meterReading, meterStepMs, type MeterReading, type MeterWork } from '../../lib/meterReading';
+import { contextText, meterText, meterWhy, weightContext } from '../../lib/meterText';
 import { ON_FILL_TEXT, ON_FILL_TEXT_SOFT } from '../../lib/selectionStyles';
 import { STATUS_INK } from '../../lib/statusVisual';
 import { useSharedNowSelect } from '../../state/useSharedNow';
+import { useChildRow } from '../../state/childWork';
 import { ContextShare } from './ContextShare';
-import { TaskCountdown } from './TaskCountdown';
-import { fmtTok } from './format';
 
-type PairProps = Pick<LiveAgentRow, 'startedAt' | 'estimate' | 'weight'> & { className?: string };
-
-export type MeterSize = 'column' | 'card' | 'detail';
+export type MeterSize = 'column' | 'row' | 'card' | 'detail';
 
 interface LineProps {
   work: MeterWork;
   size: MeterSize;
   /** On an attention fill the line takes the ink of the row: amber on amber says nothing. */
   onFill?: boolean;
+  /** What the provider measured of the session: exact in the hover, on sight only when it asks for attention. */
+  context?: ContextMeasure | null;
   className?: string;
-}
-
-/**
- * TIME AGAINST ESTIMATE, one drawing in three sizes: a row of the
- * column, a card, the panel of a card. A line with a dot, never a bar that fills up: a
- * full bar reads as work done, and time spent is not that.
- *
- * Without `size` it is the older pair of words (time left, weight) the
- * sub-agents' rows and the bell still show.
- */
-export function WorkMeter(props: PairProps | LineProps) {
-  return 'size' in props ? <WorkLine {...props} /> : <WorkPair {...props} />;
 }
 
 const MIN = 60_000;
@@ -54,7 +41,12 @@ function useReading(work: MeterWork): { reading: MeterReading; heldMin: number |
   };
 }
 
-function WorkLine({ work, size, onFill = false, className = '' }: LineProps) {
+/**
+ * TIME AGAINST ESTIMATE, one drawing in four sizes: a row of the column, a row
+ * of a list, a card, the panel of a card. A line with a dot, never a bar that
+ * fills up: a full bar reads as work done, and time spent is not that.
+ */
+export function WorkMeter({ work, size, onFill = false, context = null, className = '' }: LineProps) {
   const tr = useT();
   const { reading, heldMin } = useReading(work);
   const { line, state } = reading;
@@ -62,7 +54,7 @@ function WorkLine({ work, size, onFill = false, className = '' }: LineProps) {
   const attrs = {
     role: 'img',
     'aria-label': text.say,
-    title: size === 'detail' ? undefined : `${text.say}. ${meterWhy(tr, work, reading)}`,
+    title: size === 'detail' ? undefined : [`${text.say}. ${meterWhy(tr, work, reading)}`, contextText(tr, context)].filter(Boolean).join('\n'),
     'data-testid': 'work-line',
     'data-size': size,
     'data-state': state,
@@ -72,6 +64,17 @@ function WorkLine({ work, size, onFill = false, className = '' }: LineProps) {
   // A row of the column has the time on its name's line (`WorkedMinutes`). The box is the row's own second line,
   // 12px with words or with this: a row that starts to work keeps its height and its name where it was.
   if (size === 'column') return line && <span {...attrs} className={`flex h-3 min-w-0 items-center ${onFill ? ON_FILL_TEXT : 'text-app-text-secondary'} ${className}`}><Rail line={line} state={state} size={size} onFill={onFill} /></span>;
+  const figure = <span data-testid="work-line-spent" className={`font-semibold text-app-text ${size === 'detail' ? 'text-title' : ''}`}>{text.bare && line ? bareMinutes(reading.workedMin) : text.spent}</span>;
+  if (size === 'row') return (
+    <span className={`inline-flex shrink-0 items-center gap-2 text-mini tabular-nums text-app-text-secondary ${className}`}>
+      <ContextShare measure={context} />
+      <span {...attrs} className="inline-flex items-center gap-2">
+        {line && <span className="w-16"><Rail line={line} state={state} size={size} /></span>}
+        {/* The same width with one figure or two: the lines of a list stay under one another. */}
+        <span className="min-w-20 whitespace-nowrap text-right">{figure}{line && ` ${tr('meter.of')} ${text.total}`}</span>
+      </span>
+    </span>
+  );
   const detail = size === 'detail';
   const over = !!line && state !== 'done' && line.pastMin > 0;
   const tone = state === 'failed' ? STATUS_INK.danger : over ? STATUS_INK.wait : '';
@@ -80,7 +83,7 @@ function WorkLine({ work, size, onFill = false, className = '' }: LineProps) {
       <div className={`flex min-w-0 items-baseline gap-1.5 ${detail ? 'mb-2' : 'mb-1'}`}>
         <StateSign state={state} />
         <span className="shrink-0 whitespace-nowrap">
-          <span data-testid="work-line-spent" className={`font-semibold text-app-text ${detail ? 'text-title' : ''}`}>{text.bare && line ? bareMinutes(reading.workedMin) : text.spent}</span>
+          {figure}
           {line && <>
             {` ${tr('meter.of')} `}
             {line.revised && <span className="meter-first-figure">{text.bare ? line.firstMin : text.first}<ArrowRight size={10} className="mx-0.5 inline-block align-[-1px]" /></span>}
@@ -104,8 +107,17 @@ function StateSign({ state }: { state: MeterReading['state'] }) {
   return <Icon size={11} className={`shrink-0 self-center ${ink}`} />;
 }
 
+/** The gap a resumed work shows, in pixels. */
+const CUT = 3;
+/** The time on schedule, in the pieces it was worked in. */
+function spentPieces(cuts: readonly number[], end: number): Array<[number, number]> {
+  const edges = [0, ...cuts.filter((at) => at < end), end];
+  return edges.slice(1).map((to, i) => [edges[i], to]);
+}
+
 const SIZES: Record<MeterSize, { line: number; dot: number; mark: number }> = {
   column: { line: 2, dot: 6, mark: 8 },
+  row: { line: 2, dot: 6, mark: 8 },
   card: { line: 3, dot: 8, mark: 10 },
   detail: { line: 4, dot: 12, mark: 16 },
 };
@@ -129,7 +141,9 @@ function Rail({ line, state, size, onFill = false }: { line: NonNullable<MeterRe
       {/* Past the estimate the road goes on, dotted. Finished work has no road left. */}
       {state !== 'done' && <span data-part="road" className="meter-road absolute right-0 top-1/2 opacity-35" style={{ ...stripe, left: `${line.mark}%` }} />}
       {/* A hollow dot shows the line through itself: the stretch ends at its edge. */}
-      <span data-part="spent" className="absolute left-0 top-1/2 rounded-l-full bg-current" style={{ ...stripe, width: hollow && !line.late ? `max(0%, calc(${onTime}% - ${s.dot / 2}px))` : `${onTime}%` }} />
+      {spentPieces(line.cuts, onTime).map(([from, to], i, all) => (
+        <span key={from} data-part={i ? 'resumed' : 'spent'} className={`absolute top-1/2 bg-current ${i ? '' : 'rounded-l-full'}`} style={{ ...stripe, left: `${from}%`, marginLeft: i ? CUT : 0, width: `max(0%, calc(${to - from}% - ${(i ? CUT : 0) + (i === all.length - 1 && hollow && !line.late ? s.dot / 2 : 0)}px))` }} />
+      ))}
       {line.late && <span data-part="late" className={`absolute top-1/2 ${amber}`} style={{ ...stripe, left: `${line.first}%`, width: `${line.now - line.first}%` }} />}
       {line.revised && <span data-part="first" className="absolute top-1/2 -ml-0.5 w-1 border border-current" style={mark(line.first)} />}
       <span data-part="mark" className="absolute top-1/2 -ml-px w-0.5 bg-current" style={mark(line.mark)} />
@@ -181,22 +195,10 @@ export function WorkedMinutes({ work, onFill = false }: { work: MeterWork; onFil
 }
 
 /**
- * Countdown and weight of work in progress in words, for the surfaces that
- * have not moved to the line yet. The countdown exists only with an estimate
- * and the percent only with a context the provider measured; with neither, the
- * tokens spent so far, and with nothing at all, nothing.
+ * The meter of the sub-agent with this id (a terminal's or a chat's), for any
+ * list that names sessions. Nothing for a session that is not one at work.
  */
-function WorkPair({ startedAt, estimate, weight, className = '' }: PairProps) {
-  const measure = weight && weight.usedTokens != null && weight.windowTokens != null
-    ? { usedTokens: weight.usedTokens, windowTokens: weight.windowTokens, estimated: weight.estimated }
-    : null;
-  const spent = weight && weight.billableTokens > 0 ? weight.billableTokens : 0;
-  const countdown = estimate ? <TaskCountdown clock={{ bookedMs: 0, since: startedAt, plan: estimate }} /> : null;
-  if (!countdown && !measure && !spent) return null;
-  return (
-    <span data-testid="work-meter" className={`inline-flex flex-shrink-0 items-center gap-2 text-mini ${className}`}>
-      {countdown}
-      {measure ? <ContextShare measure={measure} /> : spent > 0 && <span data-testid="work-meter-tokens" className="tabular-nums text-app-text-secondary">{fmtTok(spent)}</span>}
-    </span>
-  );
+export function AgentMeter({ id, className }: { id: string; className?: string }) {
+  const child = useChildRow(id);
+  return child && <WorkMeter size="row" work={childWork(child)} context={weightContext(child.weight)} className={className} />;
 }

@@ -1,6 +1,6 @@
 {
   "name": "topics-app",
-  "version": "2.5.164",
+  "version": "2.5.167",
   "description": "Desktop workspace for coding agents: editor, diff viewer, terminal, browser and a task board, one topic at a time. Agents run inside Topics, not one process each: 200 sessions answering at once fit in 162 MB.",
   "author": "Armonia",
   "license": "MIT",
@@ -173,7 +173,7 @@
     "test:unit:shuffle": "bun run scripts/slot.ts test:unit -- 'bun run scripts/test-unit-shards.ts --shuffle'",
     "test:unit:durations": "bun run scripts/slot.ts test:unit -- 'bun run scripts/test-unit-shards.ts --record'",
     "test:unit:junit": "bun run scripts/test-junit.ts",
-    "test:heavy": "TOPICS_HEAVY_TESTS=1 bun test --timeout ${TOPICS_TEST_TIMEOUT_MS:-30000} ./server/browser-dom-cobrowse.test.ts ./server/browser-focused-field.test.ts ./server/browser-session-handoff.heavy.test.ts ./server/browser-site-data.heavy.test.ts",
+    "test:heavy": "TOPICS_HEAVY_TESTS=1 bun test --timeout ${TOPICS_TEST_TIMEOUT_MS:-30000} ./server/browser-dom-cobrowse.test.ts ./server/browser-focused-field.test.ts ./server/browser-session-handoff.heavy.test.ts ./server/browser-site-data.heavy.test.ts ./server/browser-idb-restore.heavy.test.ts",
     "evidence:handoff": "bun run scripts/handoff-evidence.ts",
     "lint": "bun run scripts/slot.ts lint -- 'bun run scripts/parallel.ts \"bun run scripts/check-client-deps.ts\" \"cd client && bun run lint\" \"bun run lint:relay\" \"bun run lint:server\"'",
     "lint:relay": "bun run scripts/lint.ts relay",
@@ -225,5 +225,8 @@
     "ws": "^8.23.1",
     "cross-spawn": "^7.1.0",
     "semver": "^7.8.6"
+  },
+  "patchedDependencies": {
+    "playwright-core@1.60.0": "patches/playwright-core@1.60.0.patch"
   }
 }

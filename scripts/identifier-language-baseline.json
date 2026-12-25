@@ -617,10 +617,6 @@
       "revocaLink",
       "togli"
     ],
-    "client/src/components/Shared/CommandPalette.tsx": [
-      "descBits",
-      "projLabel"
-    ],
     "client/src/components/Shared/MorphText.test.tsx": [
       "sorgente"
     ],
@@ -665,32 +661,6 @@
     ],
     "client/src/components/Shared/Toast.tsx": [
       "dur"
-    ],
-    "client/src/components/Shared/Tooltip.tsx": [
-      "APERTURA_MS",
-      "CHIUSURA_MS",
-      "MARGINE_FINESTRA",
-      "STACCO",
-      "apri",
-      "centro",
-      "chiudi",
-      "sopra",
-      "sotto"
-    ],
-    "client/src/components/Shared/TooltipDelegate.tsx": [
-      "APERTURA_MS",
-      "CHIUSURA_MS",
-      "MARGINE_FINESTRA",
-      "STACCO",
-      "Stato",
-      "centro",
-      "fuoriPortata",
-      "osservatore",
-      "restituisci",
-      "sopra",
-      "sospeso",
-      "sotto",
-      "testo"
     ],
     "client/src/components/Sidebar/MobileChromeBar.tsx": [
       "ALTEZZA",
@@ -3978,8 +3948,7 @@
     ],
     "server/routes/tasks-land.ts": [
       "aperti",
-      "capturaConsegna",
-      "elenco"
+      "capturaConsegna"
     ],
     "server/routes/tasks-reap.ts": [
       "capturaConsegna",
@@ -5456,10 +5425,6 @@
     ],
     "shared/ws-handshake.ts": [
       "formatZodIssues"
-    ],
-    "tests/e2e/add-menu.spec.ts": [
-      "kbds",
-      "sovrapposti"
     ],
     "tests/e2e/banner-action-subtask.spec.ts": [
       "EPICA",

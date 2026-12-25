@@ -427,7 +427,7 @@ export function ScriptRunner({ projectPath, onRunScript, onOpenProcessLog }: Scr
                 <button
                   onClick={(e) => handleStopScript(running.processId, e)}
                   className="p-0.5 rounded hover:bg-red-500/20 text-app-text-faint hover:text-red-500 transition-colors opacity-40 group-hover:opacity-100"
-                  title="Stop"
+                  title={tr('names.stop')}
                 >
                   <Square size={10} />
                 </button>
@@ -475,7 +475,7 @@ export function ScriptRunner({ projectPath, onRunScript, onOpenProcessLog }: Scr
                 <span className={`truncate ${isStopping ? 'text-red-500/70' : 'text-green-500 font-medium'}`}>{sp.scriptName}</span>
                 <span
                   className="text-mini uppercase tracking-wide px-1 py-px rounded bg-app-text-faint/15 text-app-text-faint flex-shrink-0"
-                  title="Started in a Claude session and auto-detected by Topics (logs not captured)"
+                  title={tr('names.detectedScript')}
                 >
                   auto
                 </span>
@@ -503,7 +503,7 @@ export function ScriptRunner({ projectPath, onRunScript, onOpenProcessLog }: Scr
                   <button
                     onClick={(e) => handleStopScript(sp.processId, e)}
                     className="p-0.5 rounded hover:bg-red-500/20 text-app-text-faint hover:text-red-500 transition-colors opacity-40 group-hover:opacity-100"
-                    title="Stop"
+                    title={tr('names.stop')}
                   >
                     <Square size={10} />
                   </button>
@@ -596,7 +596,7 @@ export function ScriptRunner({ projectPath, onRunScript, onOpenProcessLog }: Scr
                   className={`p-0.5 rounded transition-colors ${sp.pid
                     ? 'hover:bg-red-500/20 text-app-text-faint hover:text-red-500 opacity-40 group-hover:opacity-100'
                     : 'text-app-text-faint opacity-20 cursor-default'}`}
-                  title={sp.pid ? 'Stop' : tr('scripts.noPid')}
+                  title={sp.pid ? tr('names.stop') : tr('scripts.noPid')}
                 >
                   <Square size={10} />
                 </button>

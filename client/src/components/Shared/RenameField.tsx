@@ -10,6 +10,7 @@
  * the field reach it.
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { isComposingKey } from '../../lib/isComposingKey';
 
 const stop = (e: React.SyntheticEvent) => e.stopPropagation();
 const tidy = (name: string) => name.replace(/\s+/g, ' ').trim();
@@ -79,7 +80,7 @@ export function RenameField({ value, onSave, onDone, onDraft, ariaLabel, classNa
       onBlur={() => finish(true, false)}
       onKeyDown={(e) => {
         e.stopPropagation();
-        if (e.nativeEvent.isComposing) return;
+        if (isComposingKey(e)) return;
         if (e.key === 'Enter') { e.preventDefault(); finish(true, true); }
         if (e.key === 'Escape') { e.preventDefault(); finish(false, true); }
       }}

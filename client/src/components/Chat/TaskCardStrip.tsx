@@ -48,7 +48,7 @@ export function TaskCardStrip({ topicId }: { topicId: string }) {
       <span className="flex-shrink-0 text-mini uppercase tracking-wide text-app-text-muted">
         {tr('chat.session.taskLabel')}
       </span>
-      <span className="min-w-0 flex-1 truncate text-compact text-app-text" title={task.text}>
+      <span className="min-w-0 flex-1 truncate text-compact text-app-text">
         {task.text}
       </span>
       {/* Stesso imbuto del click su una notifica e di un link `/task/<id>`

@@ -187,8 +187,8 @@ export function DiffLines({ path, body, review }: { path: string; body: string; 
                 <span className="min-w-0 flex-1 whitespace-pre-wrap font-sans text-compact text-app-text">{n.body}</span>
                 <button
                   onClick={() => review!.onRemoveNote(n.id)}
-                  title="Togli la nota"
-                  aria-label="Togli la nota"
+                  title={tr('names.removeNote')}
+                  aria-label={tr('names.removeNote')}
                   className="mt-px flex h-4 w-4 shrink-0 items-center justify-center rounded text-app-text-muted hover:bg-black/5 dark:hover:bg-white/10 hover:text-app-text"
                 >
                   <Trash2 className="h-3 w-3" />
@@ -328,7 +328,7 @@ function ImagePair({ before, after, source, onStale }: {
  * which for a delivery not yet landed is the wrong one.
  *
  * It is a file someone else wrote and nobody has reviewed yet, so it is
- * rendered `untrusted`: nothing in it runs, and no link of it leaves the app.
+ * rendered by `MarkdownPreview`: nothing in it runs, and no link of it leaves the app.
  */
 function MarkdownAtRevision({ path, rev, version, source, onStale }: {
   path: string;
@@ -364,7 +364,7 @@ function MarkdownAtRevision({ path, rev, version, source, onStale }: {
   return (
     <div data-testid="diff-markdown-preview" className="font-sans">
       <Suspense fallback={<SpinnerFallback fill />}>
-        <MarkdownPreview content={state.text} baseDir="" resolveImage={resolveImage} untrusted />
+        <MarkdownPreview content={state.text} baseDir="" resolveImage={resolveImage} />
       </Suspense>
     </div>
   );

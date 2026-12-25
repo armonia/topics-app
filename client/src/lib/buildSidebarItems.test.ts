@@ -588,7 +588,7 @@ describe("buildSidebarItems — browser row title (tab/sidebar parity)", () => {
     expect(items.find((i) => i.id === paneId)?.name).toBe("Server Title");
   });
 
-  test("falls back to hostname, then 'Browser', when no title is known", () => {
+  test("falls back to hostname, then to the new tab's name, when no title is known", () => {
     const withHost = buildSidebarItems({
       ...browserBase,
       openPanels: [paneId],
@@ -597,7 +597,17 @@ describe("buildSidebarItems — browser row title (tab/sidebar parity)", () => {
     expect(withHost.find((i) => i.id === paneId)?.name).toBe("github.com");
 
     const bare = buildSidebarItems({ ...browserBase, openPanels: [paneId] });
-    expect(bare.find((i) => i.id === paneId)?.name).toBe("Browser");
+    expect(bare.find((i) => i.id === paneId)?.name).toBe("New tab");
+  });
+
+  test("a page open here that the server does not know is called by its address, never «New tab»", () => {
+    const row = (opts: object) => buildSidebarItems({ ...browserBase, openPanels: [paneId], ...opts }).find((i) => i.id === paneId)?.name;
+    const paneUrlById = new Map([[paneId, "https://www.example.com/a/b"]]);
+    expect(row({ paneUrlById })).toBe("example.com");
+    expect(row({ paneUrlById: new Map([[paneId, "about:blank"]]) })).toBe("New tab");
+    expect(row({ paneUrlById, browserContexts: [{ id: CTX, url: "", title: "Server Title", lastActivity: 0 }] })).toBe("Server Title");
+    // A file has no host: its path is still an address.
+    expect(row({ paneUrlById: new Map([[paneId, "file:///tmp/report.html"]]) })).toContain("report.html");
   });
 
   test("the store title wins over a stale server context title", () => {
@@ -1036,6 +1046,46 @@ describe("buildSidebarItems — native sub-agents nest under their parent", () =
       projectOpenPanes: {},
     });
     expect(projectChildren(items).map((c) => c.id)).toEqual(["kid"]);
+  });
+
+  // SUBAGENT-18, card b8a1dce2: the parent left the list (deleted, or archived) and the
+  // child, with no tab anywhere, had no row at all.
+  test.each([
+    ["is gone", {}],
+    ["is archived", { orch: chat("orch", { archived: true }) }],
+  ] as [string, Record<string, Topic>][])("a child whose parent %s keeps a closed row with no tab open", (_, parent) => {
+    const items = buildSidebarItems({
+      ...base,
+      topics: { ...parent, kid: chat("kid", { subagentOf: "topic:orch" }) },
+      terminalSessions: [],
+      openPanels: [],
+      projectOpenPanes: {},
+    });
+    expect(projectChildren(items).map((c) => [c.id, c.closed])).toEqual([["kid", true]]);
+  });
+
+  test("an archived child of a gone parent stays out", () => {
+    const items = buildSidebarItems({
+      ...base,
+      topics: { kid: chat("kid", { subagentOf: "topic:gone", archived: true }) },
+      terminalSessions: [],
+      openPanels: [projectPaneId],
+      projectOpenPanes: {},
+    });
+    expect(projectChildren(items)).toEqual([]);
+  });
+
+  test("a child of a pinned archived parent stays nested under it", () => {
+    const items = buildSidebarItems({
+      ...base,
+      topics: { orch: chat("orch", { archived: true }), kid: chat("kid", { subagentOf: "topic:orch" }) },
+      terminalSessions: [],
+      openPanels: [],
+      projectOpenPanes: {},
+      pinnedIds: new Set(["orch"]),
+    });
+    expect(projectChildren(items).map((c) => c.id)).toEqual(["orch"]);
+    expect(projectChildren(items)[0].subAgents?.map((s) => s.id)).toEqual(["kid"]);
   });
 });
 

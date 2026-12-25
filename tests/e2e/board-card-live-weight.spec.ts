@@ -1,14 +1,14 @@
 /**
  * board-card-live-weight.spec.ts - a card in progress says what it weighs on
- * this machine, measured, on its own row; the load gauge says the sum.
+ * this machine, measured, in its panel; the load gauge says the sum.
  *
  * The live weights are served through `page.route` on
  * `/api/usage/live-weights` (the server samples them on the dispatcher's
  * beat from the real process table; here the reading is fixed so the words are
- * exact). The row's chip and the gauge's "Details" line are both read, and the
- * row is screenshotted for the card's preview.
+ * exact). The panel's lines and the gauge's "Details" line are both read. Not on
+ * the card's face: nobody acted on it there (KANBAN-WORK-METER-03).
  *
- * @covers MACHINE-44
+ * @covers MACHINE-44, KANBAN-WORK-METER-03
  */
 import { test } from "./fixtures/layout.fixture";
 import { expect, type Page } from "@playwright/test";
@@ -73,7 +73,7 @@ test.describe("The live weight of a card in progress", () => {
     await page.setViewportSize({ width: 1600, height: 900 });
   });
 
-  test("LIVE-01: the row shows memory and CPU measured; the gauge's details show the sum and the sampling cost", async ({ page, request }) => {
+  test("LIVE-01: the panel shows memory and CPU measured, the card does not; the gauge's details show the sum and the sampling cost", async ({ page, request }) => {
     const res = await request.post(`${BASE}/api/boards/${PROJECT_ID}/tasks`, { data: { text: "Rewrite the pricing page" } });
     expect(res.ok()).toBe(true);
     const task = (await res.json()) as { id: string };
@@ -97,21 +97,18 @@ test.describe("The live weight of a card in progress", () => {
 
     const card = page.locator(`[data-task-card="${task.id}"]`);
     await expect(card).toBeVisible({ timeout: 10000 });
-    const chip = card.getByTestId("card-live-weight");
-    // The card weighs 1611 MB with its pre-review check tree (1024 MB) already inside: the chip never adds it again.
-    await expect(chip).toHaveText("1.6 GB · 2.3% CPU", { timeout: 15000 });
-    await expect(chip).toHaveAttribute("title", /2\.1 GB/);
-    await expect(chip).toHaveAttribute("title", /check pre-review 1\.0 GB/);
-    // The BOARD with the card in progress and its chip, at the four widths of the proof.
-    const column = page.getByTestId("kanban-column-in_progress");
-    for (const width of [375, 768, 1440, 3440]) {
-      await page.setViewportSize({ width, height: 900 });
-      await expect(chip).toBeVisible();
-      await page.getByTestId("kanban-board").screenshot({ path: join(SHOTS, `board-${width}.png`) });
-    }
-    await page.setViewportSize({ width: 1600, height: 900 });
-    await expect(column).toBeVisible();
-    await card.screenshot({ path: join(SHOTS, "01-card-row.png") });
+    await expect(card.getByText(/ GB|% CPU/)).toHaveCount(0);
+    await card.click();
+    const drawer = page.getByTestId("task-detail-drawer");
+    await drawer.getByTestId("task-details-toggle").click();
+    // The card weighs 1611 MB with its pre-review check tree (1024 MB) already inside: one figure, and the hover names the checks.
+    const memory = drawer.getByTestId("session-weight-memory");
+    await expect(memory).toHaveText("1.6 GB", { timeout: 15000 });
+    await expect(drawer.locator("li", { has: page.getByTestId("session-weight-memory") })).toHaveAttribute("title", /controlli prima della review 1\.0 GB/);
+    await expect(drawer.getByTestId("session-weight-cpu")).toHaveText("2,3%");
+    await drawer.screenshot({ path: join(SHOTS, "01-panel.png") });
+    await page.keyboard.press("Escape");
+    await expect(drawer).toBeHidden();
 
     const gauge = page.getByTestId("kanban-column-in_progress").getByTestId("dispatch-load-gauge");
     await gauge.click();

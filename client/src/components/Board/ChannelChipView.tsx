@@ -3,6 +3,7 @@ import { ChevronRight, MessagesSquare } from 'lucide-react';
 import { CHANNEL_MARKS } from '../../lib/brandIcons';
 import { openTabInApp } from '../../lib/tabLink';
 import type { ChannelChip } from './channelChip';
+import { useT } from '../../hooks/useT';
 
 const TONE: Record<ChannelChip['kind'], string> = {
   discord: 'bg-indigo-500/15 text-indigo-800 hover:bg-indigo-500/25 dark:text-indigo-300',
@@ -17,6 +18,11 @@ const MARK_KEY: Record<ChannelChip['kind'], string> = { discord: 'Discord', what
  * the single in-app door (`openTabInApp`), which checks the chat still exists,
  * so it is never a bare anchor. The name is what truncates on a narrow card.
  */
+function ThreadMark() {
+  const tr = useT();
+  return <MessagesSquare className="h-3 w-3 shrink-0" aria-label={tr('names.thread')} />;
+}
+
 export function ChannelChipView({ chip, notify, open = openTabInApp, full = false }: {
   chip: ChannelChip;
   /** Told when the chat no longer exists, so the click is never silent. */
@@ -55,7 +61,7 @@ export function ChannelChipView({ chip, notify, open = openTabInApp, full = fals
       </span>
       {thread && (
         <span data-testid="card-channel-thread-row" className="flex min-w-0 max-w-full items-center gap-1">
-          <MessagesSquare className="h-3 w-3 shrink-0" aria-label="thread" />
+          <ThreadMark />
           <span data-testid="card-channel-thread" className={full ? '' : 'block min-w-0 overflow-hidden text-ellipsis whitespace-nowrap'}>{thread.text}</span>
         </span>
       )}

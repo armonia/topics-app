@@ -186,7 +186,7 @@ export function isWhollyFailed(summary: Pick<ToolGroupSummary, 'errors' | 'total
 }
 
 /** "Read ×5 · Edit ×3" — the counts joined for the summary header. */
-const TRANSLATED_TOOL_NAMES = new Set(['Shell', 'Sub-agent', 'Read', 'Edit', 'Write', 'Todo', 'Search', 'Fetch', 'Plan', 'Background', 'Wait']);
+const TRANSLATED_TOOL_NAMES = new Set(['Shell', 'Sub-agent', 'Read', 'Edit', 'Write', 'Todo', 'Search', 'Fetch', 'Plan', 'Background', 'Wait', 'AskUserQuestion']);
 
 /** The row name in the interface language; names without a catalogue entry stay as the tool calls them. */
 export function toolNameLabel(name: string, tr: (key: string) => string): string {
@@ -202,11 +202,11 @@ export function formatToolCounts(counts: ToolGroupSummary['counts'], tr?: (key: 
     .join(' · ');
 }
 
-/** Human duration: "0.8s" under 10s, "41s" under a minute, "1m 05s" under an
- *  hour, "1h 02m" above (seconds dropped at the hour scale). */
+/** Human duration: "0.8 s" under ten seconds, "41 s" under a minute, "1 min 05 s" under an
+ *  hour, "1 h 02" above (seconds dropped at the hour scale). */
 export function formatDurationMs(ms: number, locale: string = 'en'): string {
   if (!Number.isFinite(ms) || ms < 0) return '';
-  // The decimal separator follows the interface language: «0,9s» in Italian (CHAT-USAB-10).
-  if (ms < 10_000) return `${new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(ms / 1000)}s`;
+  // The decimal separator follows the interface language: «0,9 s» in Italian (CHAT-USAB-10).
+  if (ms < 10_000) return `${new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(ms / 1000)} s`;
   return durationText(ms, { seconds: true, round: true });
 }

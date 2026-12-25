@@ -240,14 +240,14 @@ describe('formatters', () => {
   });
 
   test('formatDurationMs tiers', () => {
-    expect(formatDurationMs(840)).toBe('0.8s');
-    expect(formatDurationMs(840, 'it')).toBe('0,8s');
-    expect(formatDurationMs(9_400)).toBe('9.4s');
-    expect(formatDurationMs(41_000)).toBe('41s');
-    expect(formatDurationMs(65_000)).toBe('1m 05s');
-    expect(formatDurationMs(59 * 60_000 + 30_000)).toBe('59m 30s');
-    expect(formatDurationMs(60 * 60_000)).toBe('1h 00m');
-    expect(formatDurationMs(3600_000 + 125_000)).toBe('1h 02m');
+    expect(formatDurationMs(840)).toBe('0.8 s');
+    expect(formatDurationMs(840, 'it')).toBe('0,8 s');
+    expect(formatDurationMs(9_400)).toBe('9.4 s');
+    expect(formatDurationMs(41_000)).toBe('41 s');
+    expect(formatDurationMs(65_000)).toBe('1 min 05 s');
+    expect(formatDurationMs(59 * 60_000 + 30_000)).toBe('59 min 30 s');
+    expect(formatDurationMs(60 * 60_000)).toBe('1 h 00');
+    expect(formatDurationMs(3600_000 + 125_000)).toBe('1 h 02');
     expect(formatDurationMs(-5)).toBe('');
   });
 

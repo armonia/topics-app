@@ -677,6 +677,8 @@ export interface BoardTask extends CardWorkFields {
    *  agentTokens = input+output+cacheWrite (dedup by API message id); cache
    *  READS ride separately — the context re-read pressure, not "work" tokens. */
   agentMs: number;
+  /** Times an agent was sent on it since it last got somewhere: from the second, the card says so. */
+  dispatchAttempts?: number;
   agentTokens: number;
   agentCacheReadTokens: number;
   /** The agent's spend on this card, in USD cents. Priced by the server (the
@@ -826,6 +828,8 @@ export interface BoardTask extends CardWorkFields {
   /** Chi l'ha portato in review. 'system' = non è una consegna: è un turno finito
    *  male che qualcuno deve guardare, e sotto può non esserci un deliverable. */
   deliveredBy: 'agent' | 'human' | 'system' | null;
+  /** The class `humanAsk` was asked under (`shared/ask-class.ts`); `system` is the board's own. */
+  humanAskClass?: string | null;
   /** Perché, quando `deliveredBy === 'system'`. La prosa sta nel thread. */
   deliveredReason: 'retries_exhausted' | 'model_refused' | 'fanout' | 'parked_children' | null;
   /** Chi ha chiuso la card l'ultima volta: 'human' = una decisione di Attilio

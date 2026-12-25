@@ -477,7 +477,7 @@ test.describe("Sidebar motion contract", () => {
       // The pencil (mobile-chrome-feedback A6): the tap IS the new chat, so
       // there is no menu step any more — the drawer closes over the draft
       // straight from the door, which is what this probe samples.
-      await page.getByTestId("pane-add-menu-trigger").tap();
+      await page.getByTestId("new-tab-button").tap();
       // Judged on the FIRST frame the drawer is off screen, sampled in the page:
       // that is the moment the user sees the draft and reaches for it. A poll
       // from the test lands on whichever frame it happens to hit, and the scrim

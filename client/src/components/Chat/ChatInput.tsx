@@ -1,4 +1,5 @@
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, useId, useMemo, lazy, Suspense } from 'react';
+import { isComposingKey } from '../../lib/isComposingKey';
 import { useT } from '../../hooks/useT';
 import { createPortal } from 'react-dom';
 import { X, Paperclip, Mic, MicOff, Volume2, VolumeX, Send, Square, MessageSquare, Phone, PhoneOff, Plus, Download, RotateCw, SquareSlash, Maximize2, Minimize2 } from 'lucide-react';
@@ -560,20 +561,19 @@ export function ChatInput({
   // nell'ispettore, a un click da qui.
   const ringCostHint = realContext
     ? realContext.level !== 'ok' && (realContext.reason ?? 'window') === 'cost'
-      // Nessuna etichetta CITATA fra virgolette, e non è pignoleria: il bottone
-      // dell'ispettore si chiamava «Compatta adesso», adesso si chiama
-      // «Compatta», e in inglese «Compact». Una frase che promette un nome
-      // esatto invecchia col nome — e queste stringhe non passano dall'i18n del
-      // pannello, quindi nessun test le lega. Si dice DOVE si va, non come è
-      // scritto sopra il bottone.
-      ? '\nOgni chiamata a un tool rilegge questi token: è il consumo per chiamata, non un problema di capienza. Apri l’ispettore per il conto e per compattare.'
+      // No button is quoted by name: a sentence that promises an exact label ages with it.
+      ? `\n${tr('names.contextCostHint')}`
       : realContext.level !== 'ok'
-        ? '\nLa finestra si sta riempiendo: quando finisce, la conversazione viene compattata e si perde dettaglio. Apri l’ispettore per compattare adesso, quando costa meno.'
-        : '\nOgni chiamata a un tool rilegge questi token: il consumo è contesto × chiamate. Apri l’ispettore per il conto.'
+        ? `\n${tr('names.contextFillingHint')}`
+        : `\n${tr('names.contextCallHint')}`
     : '';
   const ringTitle = realContext
-    ? `Contesto del modello: ${formatTokens(realContext.used)} / ${realContext.estimated ? '≈' : ''}${formatTokens(realContext.size)} (${realContext.percent}%)${realContext.model ? ` · ${realContext.model}` : ''}${ringCostHint}`
-    : `Contesto iniettato (stima): ${budgetPercent}%`;
+    ? `${tr('names.contextUsed', {
+        used: formatTokens(realContext.used),
+        size: `${realContext.estimated ? '≈' : ''}${formatTokens(realContext.size)}`,
+        pct: realContext.percent,
+      })}${realContext.model ? ` · ${realContext.model}` : ''}${ringCostHint}`
+    : tr('names.contextInjected', { pct: budgetPercent });
 
   // L'AVVISO DI CONTESTO, RIDOTTO A UN FATTO DERIVATO.
   //
@@ -1173,7 +1173,7 @@ export function ChatInput({
   }, [message, textareaRef]);
   const handleHistoryArrow = (e: React.KeyboardEvent<HTMLTextAreaElement>): boolean => {
     if ((e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || e.shiftKey || e.altKey || e.metaKey || e.ctrlKey) return false;
-    if (e.nativeEvent.isComposing) return false;
+    if (isComposingKey(e)) return false;
     const ta = e.currentTarget;
     const value = ta.value;
     const collapsed = ta.selectionStart === ta.selectionEnd;
@@ -1251,7 +1251,7 @@ export function ChatInput({
     <>
       {/* Status banners (outside floating card) */}
       <ProjectPauseStrip projectPath={topic.projectPath} surface="chat" />
-      <TurnQueuedStrip sessionKey={isDraftTopic ? null : topic.sessionKey} />
+      <TurnQueuedStrip sessionKey={isDraftTopic ? null : topic.sessionKey} title={topic.name} />
       <WeeklyBudgetStrip projectPath={topic.projectPath} sessionKey={isDraftTopic ? null : topic.sessionKey} surface="chat" />
       {isCallActive && (
         <div className={`${CHAT_STRIP} bg-gradient-to-r from-green-500/20 to-blue-500/20 border border-green-500/30 px-3 py-2 flex items-center gap-3 flex-shrink-0`}>

@@ -50,20 +50,23 @@ async function closeAll(page: Page): Promise<void> {
   for (let i = 0; i < 3; i++) await page.keyboard.press("Escape");
 }
 
+/** Automations are a page of the field's own list, and a page has one row. */
+const entry = (page: Page, id: string) => page.locator(`[data-testid="new-tab-row"][data-kind="${id === "automations" ? "place" : "action"}"][data-value="${id}"]`);
+
 /**
- * Opens the palette, types `query` and chooses `testId`. The entries exist only
+ * Opens the palette, types `query` and chooses the entry `id`. The entries exist only
  * once this window has read the hub, so the palette is reopened until they do.
  */
-async function choose(page: Page, query: string, testId: string): Promise<void> {
-  const search = page.getByPlaceholder(/Cerca topic/);
+async function choose(page: Page, query: string, id: string): Promise<void> {
+  const search = page.getByTestId("command-palette").getByTestId("browser-new-tab-input");
   await expect(async () => {
     if (await search.isVisible()) await page.keyboard.press("Escape");
     await page.keyboard.press("ControlOrMeta+k");
     await expect(search).toBeVisible({ timeout: 5_000 });
     await search.fill(query);
-    await expect(page.getByTestId(testId)).toBeVisible({ timeout: 3_000 });
+    await expect(entry(page, id)).toBeVisible({ timeout: 3_000 });
   }).toPass({ timeout: 30_000 });
-  await page.getByTestId(testId).click();
+  await entry(page, id).click();
   await expect(search).toHaveCount(0);
 }
 
@@ -82,52 +85,52 @@ test.describe("palette: one entry per place of the hub", () => {
     await goToApp(page);
 
     // The palette lists the eight with their words.
-    const search = page.getByPlaceholder(/Cerca topic/);
+    const search = page.getByTestId("command-palette").getByTestId("browser-new-tab-input");
     await expect(async () => {
       if (await search.isVisible()) await page.keyboard.press("Escape");
       await page.keyboard.press("ControlOrMeta+k");
       await search.fill("agenti");
-      await expect(page.getByTestId("palette-agents")).toBeVisible({ timeout: 3_000 });
+      await expect(entry(page, "agents")).toBeVisible({ timeout: 3_000 });
     }).toPass({ timeout: 30_000 });
-    await expect(page.getByTestId("palette-agents")).toContainText("Agenti e lavori");
-    await expect(page.getByTestId("palette-context")).toContainText("Contesto degli agenti");
+    await expect(entry(page, "agents")).toContainText("Agenti e lavori");
+    await expect(entry(page, "context")).toContainText("Contesto degli agenti");
     await page.screenshot({ path: testInfo.outputPath("vero-cmdk-scuro.png") });
     await closeAll(page);
 
     const views: Array<[string, string, string]> = [
-      ["Account e quote", "palette-accounts", "accounts-pane"],
-      ["Consumi", "palette-usage", "dashboard-pane"],
-      ["Processi", "palette-processes", "machine-processes"],
-      ["Funzionalità", "palette-features", "features-pane"],
-      ["Automazioni", "palette-automations", "automations-pane"],
+      ["Account e quote", "accounts", "accounts-pane"],
+      ["Consumi", "usage", "dashboard-pane"],
+      ["Processi", "processes", "machine-processes"],
+      ["Funzionalità", "features", "features-pane"],
+      ["Automazioni", "automations", "automations-pane"],
     ];
-    for (const [query, entry, place] of views) {
-      await choose(page, query, entry);
+    for (const [query, id, place] of views) {
+      await choose(page, query, id);
       await expect(page.getByTestId(place).first()).toBeVisible({ timeout: 20_000 });
     }
 
     // The two levels of System, opened in the user menu.
-    await choose(page, "Agenti e lavori", "palette-agents");
+    await choose(page, "Agenti e lavori", "agents");
     await expect(page.getByTestId("menu-system-status-menu")).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId("agents-jobs-level")).toBeVisible({ timeout: 15_000 });
     await closeAll(page);
     await expect(page.getByTestId("agents-jobs-level")).toHaveCount(0);
 
-    await choose(page, "Contesto", "palette-context");
+    await choose(page, "Contesto", "context");
     await expect(page.getByTestId("context-level")).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId("context-harness")).toHaveCount(4, { timeout: 20_000 });
     await closeAll(page);
 
     // «Log»: Processi with its log opened and in sight, after the person closed it.
     const pane = page.getByTestId("machine-processes");
-    await choose(page, "Processi", "palette-processes");
+    await choose(page, "Processi", "processes");
     const toggle = pane.getByTestId("machine-service-log-toggle");
     await expect(toggle).toBeVisible({ timeout: 20_000 });
     await toggle.click();
     const log = pane.getByTestId("machine-processes-log");
     await expect(log).toHaveAttribute("data-open", "false");
     await pane.evaluate((el) => { el.scrollTop = 0; });
-    await choose(page, "Log", "palette-log");
+    await choose(page, "Log", "log");
     await expect(log).toHaveAttribute("data-open", "true");
     await expect(log).toBeInViewport({ timeout: 10_000 });
   });
@@ -135,7 +138,7 @@ test.describe("palette: one entry per place of the hub", () => {
   test("on the phone the context level opens as a sheet", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await goToApp(page);
-    await choose(page, "Contesto", "palette-context");
+    await choose(page, "Contesto", "context");
     await expect(page.getByTestId("context-level")).toBeVisible({ timeout: 15_000 });
   });
 
@@ -148,11 +151,11 @@ test.describe("palette: one entry per place of the hub", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await goToApp(page);
     await page.keyboard.press("ControlOrMeta+k");
-    const search = page.getByPlaceholder(/Cerca topic/);
+    const search = page.getByTestId("command-palette").getByTestId("browser-new-tab-input");
     await expect(search).toBeVisible({ timeout: 5_000 });
     for (const q of ["Account", "Consumi", "Processi", "Agenti", "Contesto", "Funzionalità", "Log", "Automazioni"]) {
       await search.fill(q);
-      await expect(page.locator('[data-testid="palette-accounts"], [data-testid="palette-usage"], [data-testid="palette-processes"], [data-testid="palette-agents"], [data-testid="palette-context"], [data-testid="palette-features"], [data-testid="palette-log"], [data-testid="palette-automations"]')).toHaveCount(0);
+      for (const id of ["accounts", "usage", "processes", "agents", "context", "features", "log", "automations"]) await expect(entry(page, id), id).toHaveCount(0);
     }
     expect(errors).toEqual([]);
   });

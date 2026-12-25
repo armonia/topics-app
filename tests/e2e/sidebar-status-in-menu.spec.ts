@@ -43,7 +43,8 @@ test.describe("Lo stato vive dietro la card dell'utente", () => {
     //    its panel exist only on the phone, and a desktop that still had them
     //    would have two doors again.
     const title = page.getByTestId("sidebar-topics-title");
-    await expect(title).toBeVisible();
+    // Attached: at the default 256 the row has no room for it (WINCTL-03).
+    await expect(title).toBeAttached();
     await expect(title).toHaveText("Topics");
     await expect(page.getByTestId("sidebar-topics-menu")).toHaveCount(0);
     await expect(page.getByTestId("sidebar-topics-menu-panel")).toHaveCount(0);
@@ -224,7 +225,7 @@ test.describe("Lo stato vive dietro la card dell'utente", () => {
   test("SIDEBAR-STATUS-01e: le stats sono righe, una per fatto, e si vede che si aprono", async ({ page }) => {
     // ONE FACT PER ROW, and it has to LOOK like the rows above it. The desktop
     // used to pack memory, CPU, version and a restart button into one 28px
-    // strip; history and settings, two items higher up in the same menu, were
+    // strip; the commands, higher up in the same menu, were
     // already full-width rows. Asserted on the geometry, not on class names:
     // each row spans the menu's width and starts where the others start, which
     // is what "one per row" means when you look at it.
@@ -234,38 +235,38 @@ test.describe("Lo stato vive dietro la card dell'utente", () => {
 
     const rows = await page.evaluate(() => {
       const ids = ["menu-system-status", "menu-version"];
-      const history = document.querySelector('[data-testid="topics-menu-history"]')!.getBoundingClientRect();
+      const history = document.querySelector('[data-testid="topics-menu-view"]')!.getBoundingClientRect();
       return ids.map((id) => {
         const el = document.querySelector(`[data-testid="${id}"]`);
         if (!el) return { id, missing: true as const };
         const r = el.getBoundingClientRect();
         return { id, missing: false as const, left: Math.round(r.left), width: Math.round(r.width), top: Math.round(r.top) };
-      }).concat([{ id: "topics-menu-history", missing: false as const, left: Math.round(history.left), width: Math.round(history.width), top: Math.round(history.top) }]);
+      }).concat([{ id: "topics-menu-view", missing: false as const, left: Math.round(history.left), width: Math.round(history.width), top: Math.round(history.top) }]);
     });
 
     const missing = rows.filter((r) => r.missing).map((r) => r.id);
     expect(missing, `rows missing from the menu: ${missing.join(", ")}`).toHaveLength(0);
     const present = rows as Array<{ id: string; left: number; width: number; top: number }>;
-    const history = present.find((r) => r.id === "topics-menu-history")!;
+    const history = present.find((r) => r.id === "topics-menu-view")!;
     for (const row of present) {
       expect(row.left, `${row.id} starts at ${row.left}, history at ${history.left}`).toBe(history.left);
       expect(row.width, `${row.id} is ${row.width}px wide, history is ${history.width}px`).toBe(history.width);
     }
     // STACKED, not side by side: every row on its own line, in this order.
-    const stats = present.filter((r) => r.id !== "topics-menu-history");
+    const stats = present.filter((r) => r.id !== "topics-menu-view");
     for (let i = 1; i < stats.length; i++) {
       expect(stats[i].top, `${stats[i].id} at ${stats[i].top} vs ${stats[i - 1].id} at ${stats[i - 1].top}`)
         .toBeGreaterThan(stats[i - 1].top);
     }
 
     // AND BELOW THE COMMANDS, which is the half nobody was asserting: the rect
-    // of «Cronologia» was read and then only its left and width were used, so
+    // of «View» was read and then only its left and width were used, so
     // moving the whole block above the commands left all six tests green. The
     // reading order is the requirement — above, the things that DO something;
     // below, the things that SAY — and a menu that opens with a report makes
     // you hunt for the commands underneath the report.
     for (const row of stats) {
-      expect(row.top, `${row.id} at ${row.top} must sit below «Cronologia» at ${history.top}`)
+      expect(row.top, `${row.id} at ${row.top} must sit below «View» at ${history.top}`)
         .toBeGreaterThan(history.top);
     }
   });

@@ -10,8 +10,8 @@ import { useBoardTasks } from '../lib/boardTasksStore';
 import { trayBoardGroups, trayAgentStates } from '../../../shared/tray-board';
 import { isMainWindow } from '../lib/windowRole';
 import { useT } from './useT';
-import { cardClock } from '../../../shared/work-measure';
-import { workLine } from '../lib/workLine';
+import { cardWork } from '../lib/meterReading';
+import { meterSentence } from '../lib/meterText';
 import { useMachinesOverview } from './useMachinesOverview';
 import { trayMachines } from '../lib/trayMachines';
 import { terminalSubject, topicSubject } from '../../../shared/attention';
@@ -125,7 +125,7 @@ export function TabNotificationProvider({ children }: { children: ReactNode }) {
     return trayBoardGroups(boardTasks, {
       lit: boardLitCards(attention, boardTasks, null).map((c) => ({ id: c.id, title: c.title, projectId: c.projectId ?? '', reason: c.reason })),
       // The same countdown the cards draw, from the same clock.
-      runningSuffix: (t) => workLine(tr, { clock: cardClock(t), now }),
+      runningSuffix: (t) => meterSentence(tr, cardWork(t), now),
     });
   }, [boardTasks, attention, tr, now]);
   // The agents by state, for the strip's left group: counted from the same rows.

@@ -1,5 +1,6 @@
 import { aboveChatNotice } from '../../lib/selectionStyles';
 import { ArrowDown } from 'lucide-react';
+import { useT } from '../../hooks/useT';
 
 interface ScrollToBottomProps {
   show: boolean;
@@ -22,6 +23,7 @@ interface ScrollToBottomProps {
  * la cercano le mani — sopra il punto in cui si sta per scrivere.
  */
 export function ScrollToBottom({ show, newCount, onClick, bottomOffset = 0 }: ScrollToBottomProps) {
+  const tr = useT();
   if (!show) return null;
 
   return (
@@ -34,8 +36,8 @@ export function ScrollToBottom({ show, newCount, onClick, bottomOffset = 0 }: Sc
       // where it was, inside the band the transcript fades in (`JUMP_BUTTON_BAND_PX`).
       className="group absolute left-1/2 -translate-x-1/2 coarse:translate-y-1.5 z-10 flex h-8 items-center justify-center rounded-full coarse:h-11 coarse:min-w-11"
       style={{ bottom: aboveChatNotice(bottomOffset + 12) }}
-      title="Scroll to bottom"
-      aria-label="Scroll to bottom"
+      title={tr('names.scrollToBottom')}
+      aria-label={tr('names.scrollToBottom')}
     >
       {/* TONDA quando è sola, pillola solo quando ha un numero da portare.
 
