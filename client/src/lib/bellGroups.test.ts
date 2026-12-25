@@ -5,7 +5,8 @@
  * @covers HUBBR-07
  */
 import { describe, expect, test } from 'bun:test';
-import { NO_HUB, bellLayout, bellSum, bellTimeLabel, bellTone, type BellCard, type BellEntry, type BellOpenQuestion, liveBellHub, urgentAccountEvents } from './bellGroups';
+import { NO_HUB, bellLayout, bellSum, bellTone, type BellCard, type BellEntry, type BellOpenQuestion, liveBellHub } from './bellGroups';
+import { bellTimeLabel } from './bellTime';
 import { accountNotes } from './proxyEvents';
 import { accountEvents, contradictions, diaryForHistory, type WaitingItem } from './hubSystem';
 import { automationWaitsOf } from './hubGates';
@@ -142,6 +143,13 @@ describe('HUBBR-06: the rule of the bell', () => {
     expect(keys(l.top)).toEqual(['topic:perm', 'account:token:a', 'account:token:c', 'card:m']);
     expect(l.total).toBe(4);
     expect(keys(l.other.find((g) => g.key === 'quota')!.entries)).toEqual(['account:token:b']);
+  });
+
+  test('a parked card is not a number, and is still listed under «Other»', () => {
+    const parked: InboxItem = { ...topicsItem('task:p', NOW), kind: 'card', id: 'p', reason: 'parked' };
+    const l = layout({ model: { waiting: [parked], finished: [] } });
+    expect(l.total).toBe(0);
+    expect(l.other.map((g) => [g.key, keys(g.entries)])).toEqual([['broken', ['task:p']]]);
   });
 
   test('with the list of /api/needs-you the number is that list, on top and in its group', () => {

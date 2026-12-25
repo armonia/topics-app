@@ -283,6 +283,8 @@ export function bellLayout(input: {
       ...hub.failed.map((job): BellEntry => ({ source: 'failed', key: `job:${job.key}`, job })),
       // A scheduled job that broke three times in a row (R24) sits with the other failures.
       ...[...model.waiting.filter((i) => i.kind === 'job'), ...model.finished.filter(broken)].map(topicsEntry),
+      // A parked card (the launch failed) is not a question, but it must be somewhere.
+      ...(needsYou ? [] : model.waiting.filter((i) => i.kind === 'card' && i.reason === 'parked').map(topicsEntry)),
       ...hub.services.map((service): BellEntry => ({ source: 'service', key: `service:${service.id}`, service })),
       ...hub.machines.filter((m) => m.machine === 'pc').map((machine): BellEntry => ({ source: 'machine', key: `machine:${machine.machine}`, machine })),
     ],
@@ -317,22 +319,3 @@ export const bellSum = (groups: readonly BellGroup[]): number => groups.reduce((
 /** Amber when something waits for an answer. */
 export type BellTone = 'needs-you' | 'quiet';
 export const bellTone = (layout: Pick<BellLayout, 'total'>): BellTone => (layout.total > 0 ? 'needs-you' : 'quiet');
-
-/** The words a time of the bell needs: the panel passes its `tr`, a test a stub. */
-type Translate = (key: string, vars?: Record<string, string | number>) => string;
-
-const MINUTE = 60_000;
-
-/**
- * The time of a row, as the mockup writes it: "now" under a minute, "4 min"
- * under an hour, the clock ("21:26") the same day, "yesterday", then the date.
- */
-export function bellTimeLabel(at: number, now: number, tr: Translate, locale?: string): string {
-  const ago = now - at;
-  if (ago < MINUTE) return tr('bell.time.now');
-  if (ago < 60 * MINUTE) return tr('bell.time.min', { n: Math.floor(ago / MINUTE) });
-  const day = (t: number) => new Date(t).toDateString();
-  if (day(at) === day(now)) return new Date(at).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', hour12: false });
-  if (day(at) === day(now - 86_400_000)) return tr('bell.time.yesterday');
-  return new Date(at).toLocaleDateString(locale, { day: 'numeric', month: 'short' });
-}

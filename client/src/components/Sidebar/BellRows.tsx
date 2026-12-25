@@ -17,6 +17,7 @@ import {
   ArrowLeftRight, ArrowUpCircle, Bot, Check, ChevronRight, CircleDashed, CircleX, Clock, Clock3, Cpu, CreditCard, Eye, Gauge, History, KeyRound, Layers, Megaphone,
   ChevronsDown, ChevronsUp, Copy, ExternalLink, MessageCircle, MessageCircleQuestion, MonitorOff, PieChart, RotateCw, Scale, ServerCrash, Settings2, SkipForward, TriangleAlert, User, UserCog, Workflow, Wrench, type LucideIcon,
 } from 'lucide-react';
+import '../../lib/i18n-bell-words';
 import { useLocale, useT } from '../../hooks/useT';
 import { addCatalogue } from '../../lib/i18n';
 import PROXY_EVENTS_IT from '../../lib/i18n-proxy-events-it';
@@ -25,7 +26,8 @@ import { accountNotes, proxyText, type ProxyEvent, type ProxyFamily, type ProxyT
 import { useMobile } from '../../hooks/useMobile';
 import { useBellActions } from '../../hooks/useBellPanel';
 import { useProxyActivity } from '../../state/proxyActivity';
-import { bellTimeLabel, type BellEntry } from '../../lib/bellGroups';
+import { type BellEntry } from '../../lib/bellGroups';
+import { bellTimeLabel } from '../../lib/bellTime';
 import { ageText } from '../../../../shared/duration';
 import { useProjectFamilyLabel } from '../../lib/boardProjectsStore';
 import { formatProjectFamilyLabel } from '../../../../shared/project-family';

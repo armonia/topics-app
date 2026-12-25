@@ -33,6 +33,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import type { WSMessage } from '../../types';
+import '../../lib/i18n-bell-words';
 import { useT } from '../../hooks/useT';
 import { useMobile } from '../../hooks/useMobile';
 import { useNotificationHistory } from '../../hooks/useNotificationHistory';
