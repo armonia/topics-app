@@ -31,6 +31,8 @@ export function GoalDateLine({ state, locale }: { state: GoalState; locale: stri
   switch (state.kind) {
     case 'empty': return <span className="text-app-text-secondary">{tr('board.goal.empty')}</span>;
     case 'finished': return <span className="font-semibold text-emerald-700 dark:text-emerald-400">{tr('board.goal.finished')}</span>;
+    case 'unavailable': return <span className="text-app-text-secondary">{tr('board.goal.unavailable')}</span>;
+    case 'no_pace': return <span className="text-app-text-secondary">{tr('board.goal.noPace')}</span>;
     case 'computing': return <span className="text-app-text-secondary">{tr('board.goal.computing')}</span>;
     case 'failed': return <span className="text-rose-800 dark:text-rose-300">{tr('board.goal.failed')}</span>;
     case 'on_time': return <span className="font-semibold text-app-text">{tr('board.goal.eta', { date: day(state.eta, locale) })}</span>;

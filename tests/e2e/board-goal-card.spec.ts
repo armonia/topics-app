@@ -53,6 +53,9 @@ test.describe("Goal card", () => {
       const link = await request.put(`${E2E_BASE}/api/plan/links/${card.id}`, { data: { milestoneId } });
       expect(link.ok()).toBe(true);
     }
+    // A goal with no card yet: it takes no room in the columns.
+    const { id: emptyArea } = await post<{ id: string }>("/api/plan/areas", { projectId: PROJECT_ID, name: "Later" });
+    await post("/api/plan/milestones", { areaId: emptyArea, title: "An empty goal" });
   });
 
   test.afterAll(async ({ request }) => {
@@ -69,13 +72,19 @@ test.describe("Goal card", () => {
     const goal = board.getByTestId("goal-card");
     await expect(goal).toHaveCount(1);
     await expect(goal).toContainText(GOAL);
-    await expect(goal).toHaveAttribute("data-goal-state", "computing");
+    // Nothing closed yet: the server has no pace to read a date from.
+    await expect(goal).toHaveAttribute("data-goal-state", "no_pace");
     await expect(board.getByTestId("kanban-columns-row").getByText("Approve the new screen")).toBeVisible();
     await expect(board.getByTestId("kanban-columns-row").getByText("Write the endpoint")).toHaveCount(0);
 
     await board.getByTestId("board-goal-cards-toggle").click();
     await expect(board.getByTestId("kanban-columns-row").getByText("Write the endpoint")).toBeVisible();
     await board.getByTestId("board-goal-cards-toggle").click();
+
+    // The empty goal is not a column card: the goals command lists it.
+    await board.getByTestId("board-new-goal").click();
+    await expect(page.getByTestId("goal-menu-other")).toContainText("An empty goal");
+    await page.keyboard.press("Escape");
 
     await goal.click();
     const panel = page.getByTestId("goal-panel");

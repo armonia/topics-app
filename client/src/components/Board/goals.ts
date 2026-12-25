@@ -14,6 +14,9 @@ export interface GoalForecast {
   firstEta90: string | null;
   computedAt: string | null;
   failed: boolean;
+  done?: number;
+  total?: number;
+  branches?: { areaId: string | null; done: number; total: number }[];
   /** `label` is the key of the queue that holds the most hours; the screen names it. */
   brake: { label: string; hours: number } | null;
   /** End minus first estimate, in hours; positive = late. */
@@ -22,11 +25,18 @@ export interface GoalForecast {
   trends: { closedPerDay: number[]; lifeHours: (number | null)[]; bounceShare: (number | null)[] } | null;
 }
 
+/** A goal as `GET /api/plan/big-cards` lists it: the only reader of the cards with no area. */
+export interface BigCard {
+  title: string;
+  branches: { areaId: string | null; cards: { id: string; text: string; status: string }[] }[];
+}
+
 export interface GoalGroup {
-  areaId: string;
+  /** null, with no milestone: the cards put in the goal without an area. */
+  areaId: string | null;
   areaName: string;
   areaPosition: number;
-  milestoneId: string;
+  milestoneId: string | null;
   done: number;
   total: number;
   /** The open cards linked to this goal in this area. */
@@ -55,7 +65,23 @@ export const goalKey = (projectId: string, title: string): string => `${projectI
 
 const flatten = (cards: readonly PlanCard[]): PlanCard[] => cards.flatMap((c) => [c, ...flatten(c.children ?? [])]);
 
-export function goalsFromPlan(tree: PlanTree | null, tasksById: ReadonlyMap<string, BoardTask>): Goal[] {
+function looseGroup(cards: BigCard['branches'][number]['cards'], projectId: string): GoalGroup {
+  return {
+    areaId: null, areaName: '', areaPosition: Number.MAX_SAFE_INTEGER, milestoneId: null,
+    done: cards.filter((c) => c.status === 'done').length, total: cards.length,
+    cards: cards.filter((c) => c.status !== 'done').map((c) => ({
+      id: c.id, text: c.text, status: c.status as PlanCard['status'], stage: null, dispatchState: null, projectId,
+      assignedTopicId: null, originTopicId: null, updatedAt: '', signals: [], sources: [],
+    })),
+    doneIds: cards.filter((c) => c.status === 'done').map((c) => c.id),
+  };
+}
+
+export function goalsFromPlan(
+  tree: PlanTree | null,
+  tasksById: ReadonlyMap<string, BoardTask>,
+  bigCards: ReadonlyMap<string, readonly BigCard[]> = new Map(),
+): Goal[] {
   if (!tree) return [];
   const goals: Goal[] = [];
   for (const project of tree.projects) {
@@ -68,6 +94,14 @@ export function goalsFromPlan(tree: PlanTree | null, tasksById: ReadonlyMap<stri
         entry.groups.push(groupOf(area, m));
         byTitle.set(key, entry);
       }
+    }
+    for (const big of bigCards.get(project.projectId) ?? []) {
+      const loose = big.branches.find((b) => b.areaId === null)?.cards ?? [];
+      if (loose.length === 0) continue;
+      const key = goalKey(project.projectId, big.title);
+      const entry = byTitle.get(key) ?? { title: big.title.trim(), groups: [] };
+      entry.groups.push(looseGroup(loose, project.projectId));
+      byTitle.set(key, entry);
     }
     for (const [key, { title, groups }] of byTitle) {
       const cards = flatten(groups.flatMap((g) => g.cards));
@@ -98,6 +132,14 @@ function groupOf(area: { id: string; name: string; position: number }, m: PlanMi
     cards: m.tasks.filter((c) => c.status !== 'done'),
     doneIds: flatten(m.tasks).filter((c) => c.status === 'done').map((c) => c.id),
   };
+}
+
+/**
+ * A goal the columns show: something left to do, or something waiting for the
+ * person. A finished or an empty one is reached from the board's bar instead.
+ */
+export function isLive(goal: Pick<Goal, 'done' | 'total' | 'waiting'>): boolean {
+  return goal.done < goal.total || goal.waiting.length > 0;
 }
 
 /**
@@ -132,10 +174,25 @@ export function looksForCards(filters: BoardFilters): boolean {
     .some((chosen) => chosen.length > 0);
 }
 
+/**
+ * Done of total, as the date is computed: mother cards only, which the forecast
+ * carries. The plan tree counts sub-cards too and stands in until it is read.
+ */
+export function goalCounts(goal: Pick<Goal, 'done' | 'total'>, forecast: GoalForecast | null | undefined): { done: number; total: number } {
+  return forecast?.total ? { done: forecast.done!, total: forecast.total } : { done: goal.done, total: goal.total };
+}
+
+export function groupCounts(group: GoalGroup, forecast: GoalForecast | null | undefined): { done: number; total: number } {
+  return forecast?.branches?.find((b) => b.areaId === group.areaId) ?? group;
+}
+
 export type GoalState =
   | { kind: 'empty' }
   | { kind: 'finished' }
   | { kind: 'computing' }
+  /** The server answered and has no date to give: none yet for this goal, or nothing closed lately to read a pace from. */
+  | { kind: 'unavailable' }
+  | { kind: 'no_pace' }
   | { kind: 'failed'; since: string | null }
   | { kind: 'on_time' | 'late'; eta: string; lateHours: number };
 
@@ -144,7 +201,9 @@ export function goalState(goal: Pick<Goal, 'done' | 'total'>, forecast: GoalFore
   if (goal.total === 0) return { kind: 'empty' };
   if (goal.done >= goal.total) return { kind: 'finished' };
   if (forecast?.failed) return { kind: 'failed', since: forecast.computedAt };
-  if (!forecast?.eta90) return { kind: 'computing' };
+  if (forecast === undefined) return { kind: 'computing' };
+  if (forecast === null) return { kind: 'unavailable' };
+  if (!forecast.eta90) return { kind: 'no_pace' };
   const lateMs = forecast.firstEta90 ? Date.parse(forecast.eta90) - Date.parse(forecast.firstEta90) : 0;
   const lateHours = Math.round(forecast.delayHours ?? lateMs / 3_600_000);
   return { kind: lateHours >= 1 ? 'late' : 'on_time', eta: forecast.eta90, lateHours: Math.max(0, lateHours) };
