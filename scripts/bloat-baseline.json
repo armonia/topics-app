@@ -334,7 +334,7 @@
 
     "client/src/components/Layout/GroupLayout.tsx": 1890,
 
-    "client/src/components/Layout/PaneTabBar.tsx": 1718,
+    "client/src/components/Layout/PaneTabBar.tsx": 1839,
 
     "client/src/components/Layout/PanelGrid.tsx": 2944,
 
@@ -367,7 +367,7 @@
 
     "client/src/hooks/useChat.ts": 1189,
 
-    "client/src/hooks/usePanelLifecycle.ts": 2894,
+    "client/src/hooks/usePanelLifecycle.ts": 3097,
 
     "client/src/hooks/useRemoteBrowser.ts": {
       "lines": 1683,
@@ -378,11 +378,11 @@
 
     "client/src/hooks/useTauriBrowser.ts": 2212,
 
-    "client/src/lib/board.ts": 1488,
+    "client/src/lib/board.ts": 1613,
 
     "client/src/lib/buildSidebarItems.test.ts": 1073,
 
-    "client/src/lib/buildSidebarItems.ts": 1067,
+    "client/src/lib/buildSidebarItems.ts": 1298,
 
     "client/src/lib/i18n-en.ts": {
       "lines": 3780,
@@ -445,9 +445,9 @@
 
     "desktop-tauri/src-tauri/src/sidecar_boot.rs": 3179,
 
-    "desktop-tauri/src-tauri/src/window_chrome.rs": 2150,
+    "desktop-tauri/src-tauri/src/window_chrome.rs": 2271,
 
-    "playwright.config.ts": 879,
+    "playwright.config.ts": 1019,
 
     "relay/ponte-ws.test.ts": 969,
 
@@ -615,14 +615,14 @@
     "server/routes/tasks-board.ts": 1605,
     "server/lib/primary-switch.ts": 806,
     "server/routes/tasks-ci-phase.ts": {
-      "lines": 858,
+      "lines": 991,
       "why": [
         "2026-11-29, inherited red (card 01fa491e): crossed 800 with the wait for a red main shows too, instead of a bounce."
       ]
     },
 
     "server/routes/tasks-land.ts": {
-      "lines": 1335,
+      "lines": 1468,
       "why": [
         "2026-12-19, card 0f08a812 (LOOPLAG-01): +18 lines in sweepAutoLand/bounceTechnicalAsk (a yield to the event loop between cards, and a memo of review cards already read in full). The rest of the +118 is main's own growth over the old 1199 entry; --update-baseline refuses on files past 800 lines, so the entry is raised by hand.",
         "2026-11-30, card 1cc597e2 realigned onto origin/main: the growth comes from card lands already on the local main, none from this card.",
@@ -692,7 +692,7 @@
     },
 
     "server/services/task-dispatcher-remote-node.ts": {
-      "lines": 2420,
+      "lines": 2607,
       "why": [
         "2026-12-18, a node refusing to replace a blocking copy is not a silent node (card 2641a7b3): 2406 on main -> 2417, +11 the blocked_copy branch that sends the card to another machine with the blocker named.",
         "2026-12-18, a node rerun keeps its pull request and origin branch (card 09047c0e): 2286 on the baseline -> 2409, +123 of which this card adds the delegated pre-node push and a failed push that requeues the card with the reason; the rest is main growth since the baseline.",
@@ -728,7 +728,7 @@
 
     "server/services/worktree-gc.ts": 871,
 
-    "server/utils.ts": 1459,
+    "server/utils.ts": 1584,
 
     "shared/board-contract.ts": 803,
 
@@ -786,6 +786,46 @@
   },
 
   "exceptions": {
+    "client/src/hooks/usePanelLifecycle.ts": {
+      "why": "2026-12-25: grown past its ceiling on main by pull requests already merged; the check does not run in CI, so it only refused later deliveries. Splitting it is its own change.",
+      "expires": "2027-01-15"
+    },
+    "server/services/task-dispatcher-remote-node.ts": {
+      "why": "2026-12-25: grown past its ceiling on main by pull requests already merged; the check does not run in CI, so it only refused later deliveries. Splitting it is its own change.",
+      "expires": "2027-01-15"
+    },
+    "desktop-tauri/src-tauri/src/window_chrome.rs": {
+      "why": "2026-12-25: grown past its ceiling on main by pull requests already merged; the check does not run in CI, so it only refused later deliveries. Splitting it is its own change.",
+      "expires": "2027-01-15"
+    },
+    "client/src/components/Layout/PaneTabBar.tsx": {
+      "why": "2026-12-25: grown past its ceiling on main by pull requests already merged; the check does not run in CI, so it only refused later deliveries. Splitting it is its own change.",
+      "expires": "2027-01-15"
+    },
+    "client/src/lib/board.ts": {
+      "why": "2026-12-25: grown past its ceiling on main by pull requests already merged; the check does not run in CI, so it only refused later deliveries. Splitting it is its own change.",
+      "expires": "2027-01-15"
+    },
+    "server/utils.ts": {
+      "why": "2026-12-25: grown past its ceiling on main by pull requests already merged; the check does not run in CI, so it only refused later deliveries. Splitting it is its own change.",
+      "expires": "2027-01-15"
+    },
+    "server/routes/tasks-land.ts": {
+      "why": "2026-12-25: grown past its ceiling on main by pull requests already merged; the check does not run in CI, so it only refused later deliveries. Splitting it is its own change.",
+      "expires": "2027-01-15"
+    },
+    "client/src/lib/buildSidebarItems.ts": {
+      "why": "2026-12-25: grown past its ceiling on main by pull requests already merged; the check does not run in CI, so it only refused later deliveries. Splitting it is its own change.",
+      "expires": "2027-01-15"
+    },
+    "playwright.config.ts": {
+      "why": "2026-12-25: grown past its ceiling on main by pull requests already merged; the check does not run in CI, so it only refused later deliveries. Splitting it is its own change.",
+      "expires": "2027-01-15"
+    },
+    "server/routes/tasks-ci-phase.ts": {
+      "why": "2026-12-25: grown past its ceiling on main by pull requests already merged; the check does not run in CI, so it only refused later deliveries. Splitting it is its own change.",
+      "expires": "2027-01-15"
+    },
     "server/services/app-settings.ts": {
       "why": "Two approved pull requests add a setting each (default permission policy, worktree cleanup mode): neither crosses 800 alone, together they reach 802. To split in its own change.",
       "expires": "2027-01-15"

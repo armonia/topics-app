@@ -127,6 +127,7 @@ export const RESTING_FILL_MOBILE = 'max-md:bg-black/[0.08] max-md:dark:bg-white/
 /** The open tabs' resting ground on its own, for a surface that holds rows
  *  (an open island) and so takes no hover of its own: the rows inside it do. */
 const RESTING_FILL = 'bg-black/[0.05] dark:bg-white/[0.06]';
+export const SIDEBAR_FLOAT_GROUND = `sidebar-float-ground edge-lit rounded-lg pointer-events-none ${RESTING_FILL}`; // header and foot ground (index.css): a tab's corners, edge and tone
 export const RESTING_SURFACE =
   `${RESTING_FILL} hover:bg-black/[0.08] dark:hover:bg-white/[0.10] ` +
   // SOTTO I 768px IL RIALZO CRESCE, e prende il posto di una linea.
