@@ -23,6 +23,7 @@
  *     that matters reaches the thread (KANBAN-91).
  * @covers KANBAN-75
  * @covers KANBAN-91
+ * @covers THREAD-08
  */
 import { describe, it, expect, setSystemTime, afterEach } from "bun:test";
 import { Database } from "bun:sqlite";
