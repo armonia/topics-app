@@ -45,7 +45,7 @@ test.afterEach(async () => { await door.stop(); });
 
 const sidebar = (page: Page) => page.locator('[aria-label="Topics sidebar"]');
 
-for (const variant of ["click", "pageReload", "fetchReloadThenClick", "fetchThenPageReload"] as const) {
+for (const variant of ["fetchDefaultThenClick"] as const) {
 test(`probe ${variant}`, async ({ page }) => {
   test.setTimeout(90_000);
   const out: string[] = [];
@@ -64,7 +64,7 @@ test(`probe ${variant}`, async ({ page }) => {
   door.up();
   const urls = [...failed];
   if (variant.startsWith("fetch")) {
-    out.push(await page.evaluate(async (list) => (await Promise.all(list.map((u) => fetch(u, { cache: "reload" }).then(async (r) => { await r.arrayBuffer(); return r.status; }, (e) => e.message)))).join(","), urls));
+    out.push(await page.evaluate(async (list) => (await Promise.all(list.map((u) => fetch(u, variant === "fetchDefaultThenClick" ? {} : { cache: "reload" }).then(async (r) => { await r.arrayBuffer(); return r.status; }, (e) => e.message)))).join(","), urls));
   }
   if (variant === "pageReload" || variant === "fetchThenPageReload") await page.reload();
   else await reload.click();
