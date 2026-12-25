@@ -10,6 +10,8 @@ use super::{checks_delivery::LegRequest, filled, owned, text, Flow, LandRunOpts}
 use crate::auto_merge::{AutoLandBoard, AutoLandCard, AutoLander};
 use crate::github::land_stall::LandStall;
 use crate::github::node_delivery_meter::{CheckoutAt, MeterPorts, MeteredCard, NodeDeliveryCheckout, NodeDeliveryMeter};
+use topics_server_core::step_owners;
+
 use crate::ports::flow::{thread_comment, CardBundle, ChecksLeg};
 use crate::ports::{Answer, AutoLandDeps, BeforeMerge, CardReading, PersonPath, Thrown};
 
@@ -39,7 +41,18 @@ impl Flow {
     /// The card as the verdict reads it, with the `archived` flag of the row.
     pub(super) fn verdict_card(&self, bundle: &CardBundle) -> Result<AutoLandCard, String> {
         let mut card: AutoLandCard = serde_json::from_value(bundle.task.clone()).map_err(|e| e.to_string())?;
-        card.archived = Some(self.archived(text(&bundle.task, "id").unwrap_or("")));
+        let id = text(&bundle.task, "id").unwrap_or("");
+        card.archived = Some(self.archived(id));
+        let board = self.auto_land_board(text(&bundle.task, "projectId").unwrap_or(""))?;
+        // Unreadable owners refuse the land: nothing merges "because we did not know".
+        let mut read = Ok(None);
+        self.ports.store.with(&mut |db| read = step_owners::land_owners(db, id, board.auto_merge));
+        if let Some(found) = read.map_err(|e| format!("who does the card's steps could not be read: {e}"))? {
+            card.held = Some(found.held);
+            card.person_review_ok = found.person_review_ok;
+            card.conflict_asked = Some(found.conflict_asked);
+            card.owners = Some(found.owners);
+        }
         Ok(card)
     }
 

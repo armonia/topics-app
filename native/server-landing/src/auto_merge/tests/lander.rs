@@ -1,3 +1,4 @@
+use topics_server_core::step_owners::StepOwners;
 use std::collections::HashSet;
 use std::sync::{Arc, Barrier, Condvar, Mutex};
 use std::thread::ThreadId;
@@ -276,10 +277,19 @@ fn a_technical_card_with_a_green_bar_lands_alone() {
 /// One line per protection of the verdict and of the paths.
 #[test]
 fn every_protection_alone_keeps_the_card_in_review() {
-    let refusals: [(&str, Change); 27] = [
+    let refusals: [(&str, Change); 33] = [
         ("not in review", |b| b.card.status = "in_progress".into()),
         ("archived", |b| b.card.archived = Some(true)),
         ("the card says no", |b| b.card.auto_merge_intent = Some("no".into())),
+        ("the card asks after the verdict", |b| b.card.auto_merge_intent = Some("ai_ask".into())),
+        ("a person took it", |b| b.card.held = Some(true)),
+        ("the approval is a person's", |b| b.card.owners = Some(StepOwners { approval: "person".into(), ..StepOwners::default() })),
+        ("the work waits for a yes", |b| b.card.owners = Some(StepOwners { work: "ai_ask".into(), ..StepOwners::default() })),
+        ("the AI resolved a conflict and asks", |b| b.card.conflict_asked = Some(true)),
+        ("the review is a person's and not cleared", |b| {
+            b.card.owners = Some(StepOwners { review: "person".into(), ..StepOwners::default() });
+            b.card.person_review_ok = Some(OTHER.into());
+        }),
         ("the switch is off", |b| b.board.auto_merge = false),
         ("no bar declared", |b| b.board.declared_checks = 0),
         ("a visible card", |b| b.card.labels.clear()),

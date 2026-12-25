@@ -369,6 +369,14 @@ impl ScheduledDoors for Doors<'_> {
         }
         // Read again at the moment of closing.
         let thread: Vec<ThreadComment> = bundle.comments.iter().map(thread_comment).collect();
+        // A card a person took, or whose approval asks them, stays theirs. Unread owners hold it too.
+        let Ok(card) = self.flow.verdict_card(&bundle) else { return false };
+        if card.held == Some(true)
+            || card.owners.as_ref().is_some_and(|o| o.approval == "ai_ask")
+            || matches!(card.auto_merge_intent.as_deref(), Some("no" | "ai_ask"))
+        {
+            return false;
+        }
         if self.flow.archived(&self.scheduled.id)
             || !crate::records::text::js_trim(text(&bundle.task, "humanAsk").unwrap_or("")).is_empty()
             || person_spoke_since_review(self.flow.ports.thread_rules.as_ref(), text(&bundle.task, "reviewAt"), &thread)
