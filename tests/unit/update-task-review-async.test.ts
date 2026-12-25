@@ -131,7 +131,7 @@ describe("a delivery whose checks are slow", () => {
   test("a delivery that lands after the turn closed still gets its preview and slimming", async () => {
     let finishTurn: (info: TurnEndInfo) => void = () => {};
     const previews: string[] = [];
-    const slimmed: string[] = [];
+    const trimmed: string[] = [];
     let turns = 0;
     const dispatcher = createTaskDispatcher({
       svc: createTaskService(db),
@@ -142,7 +142,7 @@ describe("a delivery whose checks are slow", () => {
       runTurn: () => { turns++; return new Promise<TurnEndInfo>((resolve) => { finishTurn = resolve; }); },
       deliveryInFlight: (id) => isDelivering(id),
       preparePreview: async (id) => { previews.push(id); },
-      slimWorktree: async (id) => { slimmed.push(id); },
+      slimWorktree: async (id) => { trimmed.push(id); },
       broadcast: () => {},
       log: () => {},
     } satisfies DispatcherDeps);
@@ -157,10 +157,10 @@ describe("a delivery whose checks are slow", () => {
     expect(previews).toEqual([]);
 
     writeFileSync(release, "");
-    await until(() => slimmed.length > 0, "the worktree slimmed");
+    await until(() => trimmed.length > 0, "the worktree trimmed");
     expect((await c.read()).task).toMatchObject({ status: "review", dispatchState: "delivered" });
     expect(previews).toEqual([c.id]);
-    expect(slimmed).toEqual([c.id]);
+    expect(trimmed).toEqual([c.id]);
     expect(turns).toBe(1);
   }, 20_000);
 
