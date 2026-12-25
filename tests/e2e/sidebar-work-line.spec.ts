@@ -19,15 +19,15 @@ import { createTopic, deleteTask, deleteTopic, resetPaneStore } from "./helpers/
 import { attentionUpdated, stageAttention } from "./helpers/attention";
 import { E2E_BASE } from "./helpers/test-server";
 import { interceptWebSocket } from "./helpers/ws-helpers";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { projectIdForPath } from "../../shared/board";
 
 hermetic(test);
 
-/** A real folder: a project's board exists only once a chat is bound to its path. */
-const PROJECT_DIR = mkdtempSync(join(tmpdir(), "bottega-"));
+/** A real folder: a project's board exists only once a chat is bound to its path. The server resolves links (macOS keeps its temporary folder behind one), and the board id comes from the resolved path. */
+const PROJECT_DIR = realpathSync(mkdtempSync(join(tmpdir(), "bottega-")));
 const BOARD_ID = projectIdForPath(PROJECT_DIR);
 
 const MIN = 60_000;
