@@ -1,0 +1,22 @@
+[
+  {
+    "component": "client/src/components/Board/EvidenceViewer.tsx",
+    "widths": {
+      "375": "media-viewer-375.jpg",
+      "768": "media-viewer-768.jpg",
+      "1440": "media-viewer-1440.jpg",
+      "3440": "media-viewer-3440.jpg"
+    },
+    "reference": "Before: the same viewer, same layout, with the clip already playing with sound. After: stopped and muted."
+  },
+  {
+    "component": "client/src/components/Board/TaskDeliveryBand.tsx",
+    "widths": {
+      "375": "media-delivery-band-375.jpg",
+      "768": "media-delivery-band-768.jpg",
+      "1440": "media-delivery-band-1440.jpg",
+      "3440": "media-delivery-band-3440.jpg"
+    },
+    "reference": "Before: identical. Only the address of the download link changed, nothing visible."
+  }
+]
