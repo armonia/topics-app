@@ -194,6 +194,61 @@ Rilanci di un check e di un'unione SHALL avere ciascuno un tetto di 6 tentativi 
 - **WHEN** passano altri giri
 - **THEN** non parte un altro tentativo e la card mostra la causa, che tocca alla persona e il prossimo promemoria
 
+#### Scenario: a generated list conflicts only on GitHub
+- **GIVEN** a delivery whose only conflict is on the generated migrations list, which GitHub does not merge as `union`
+- **WHEN** the conflict step reads it
+- **THEN** the server SHALL merge main into the branch, regenerate the list and publish with a plain push, with no agent turn
+
+#### Scenario: the conflict goes back to the author
+- **GIVEN** two cards that changed the same lines of one file, and the first on main
+- **WHEN** the second cannot merge and `conflict` is `ai`
+- **THEN** its author SHALL get the files and the card that changed them, redo the base with a rebase on a branch that needs no forced push, and a new pull request SHALL replace the old one
+
+#### Scenario: the content changed with the new base
+- **GIVEN** a land a person asked for before the conflict
+- **WHEN** the redone delivery does not carry the same work
+- **THEN** that approval SHALL NOT apply, and the delivery is reviewed again
+
+#### Scenario: the conflict does not get resolved
+- **GIVEN** 3 rounds on one card since a person last wrote on it
+- **WHEN** the delivery still conflicts
+- **THEN** no other round SHALL start, and the card SHALL show the reason and that it is a person's
+
+#### Scenario: a cap of send backs refuses the round
+- **GIVEN** a card whose other send backs have reached a cap of the board
+- **WHEN** the conflict step tries to send it back, from review or from a land
+- **THEN** the card SHALL stay in review and show the reason and that it is a person's, and its worktree SHALL NOT move to a new branch
+
+#### Scenario: the same commit delivered again
+- **GIVEN** a delivery sent back for its conflict
+- **WHEN** the author hands in the same commit
+- **THEN** sending it back again SHALL count as another round
+
+#### Scenario: the conflict of a run on another machine
+- **GIVEN** a delivery from a run on another machine that does not merge
+- **WHEN** it goes back to its author
+- **THEN** the message SHALL NOT ask for another branch or a push, and what the run redoes on its own branch SHALL be delivered
+
+#### Scenario: the new branch has a name of its own
+- **GIVEN** a card whose branch names with a number are already taken
+- **WHEN** another round starts, also after a person wrote on it
+- **THEN** the new branch SHALL have a number past every taken one, and the delivery SHALL be read from it even when the card and its worktree still name the old one
+
+#### Scenario: a merge that starts from a closed card
+- **GIVEN** a card in `done` that no person closed
+- **WHEN** its merge hits a conflict
+- **THEN** it SHALL go through the same conflict step as a card in review
+
+#### Scenario: the mechanical cure cannot finish during a merge
+- **GIVEN** a cure that fails or whose local branch cannot follow
+- **WHEN** a merge met the conflict
+- **THEN** nothing SHALL be published that the local branch cannot follow, and the round SHALL count and go to the author
+
+#### Scenario: the merge switch is off
+- **GIVEN** a card that nothing merges on its own
+- **WHEN** its delivery conflicts
+- **THEN** the conflict SHALL still go to its author, and nothing SHALL reach main
+
 ### Requirement: KANBAN-RECON-08 — Nessuna card ferma senza motivo e ora di ripresa
 
 Ogni card aperta che non ha un passo in corso SHALL avere un motivo leggibile e un'ora di ripresa, scritti entro 30 minuti. All'ora di ripresa il riconciliatore SHALL rivalutarla. Una causa sconosciuta SHALL essere scritta come tale, con ripresa. La soglia di 30 minuti vale anche per la nota di BOARD-UNSTICK-01, modificata in questa change (era di 60).

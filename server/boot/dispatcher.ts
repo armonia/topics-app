@@ -61,7 +61,7 @@ import type { AfterHeadlessTurns } from "./scope";
 import { late } from "./late";
 import { workRefRefusalForBranch } from "../services/work-ref-gate";
 import { conflictRefusalForBranch } from "../services/delivery-conflict-gate";
-import { cardOwners, markConflictResolvedByAi } from "../services/step-owners";
+import { cardOwners } from "../services/step-owners";
 import { createFseventsdSeatBrake } from "../services/fseventsd-alarm";
 
 /** Halves the auto seats while the fseventsd recorder reports an alarm; `TOPICS_FSEVENTSD_LOG` empty = off. */
@@ -161,9 +161,7 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
       // `conflict = person`: a delivery that does not merge enters review and says it is theirs.
       const owner = cardOwners(ctx.db, taskId, dispatcherSvc.getBoardSettings(projectId!).dispatchAutoMerge).conflict;
       if (owner === "person") return null;
-      const conflict = await conflictRefusalForBranch(repo, branch);
-      if (conflict && owner === "ai_ask") markConflictResolvedByAi(ctx.db, taskId);
-      return conflict;
+      return conflictRefusalForBranch(repo, branch, { db: ctx.db, svc: dispatcherSvc, taskId, askAfter: owner === "ai_ask" });
     },
     measureBeforeReview: (taskId, measureOpts) => late.misuraConsegnaNodoPrima ? late.misuraConsegnaNodoPrima(taskId, measureOpts) : Promise.resolve(null),
     publishBeforeReview: (taskId) => late.publishNodeDelivery ? late.publishNodeDelivery(taskId) : Promise.resolve("the publish check is not ready yet, the delivery cannot be verified on origin"),
