@@ -259,6 +259,8 @@ function bunLane(w: ReturnType<typeof world>) {
     raiseAgentUsage: p.raise_agent_usage, rememberAttemptBranch: p.remember_attempt_branch, recordDelivery: p.record_delivery,
     deliverToReviewBySystem: p.deliver_to_review_by_system, claimInterruption: p.claim_interruption, retiredNodeRuns: p.retired_node_runs,
     settleLanded: p.settle_landed, release: p.release_and_emit,
+    // No card here is held by a person.
+    isHeld: () => false,
   };
   const host = {
     client: w.has("client") ? client : undefined,
