@@ -60,6 +60,7 @@ import { isExternalWaitKind } from "../../shared/attention";
 import { createTaskService } from "../services/tasks";
 import { DEFAULT_CLOSE_PHRASES } from "../../shared/close-phrase";
 import { createPlanRouter } from "../routes/plan";
+import { startPlanForecast } from "./plan-forecast";
 import { createContextPreviewRouter } from "../routes/context-preview";
 import { listOwnedScripts, commandWakeState, createProcessesRouter, stopCommandWakesOf, stopQuietCommandsOf } from "../routes/processes";
 import { ensureChatPreview, stopTopicPreview, stopTopicProcessesAndPreview } from "./chat-preview";
@@ -226,7 +227,7 @@ export function bootRoutersFirst(scope: AfterTracker) {
   late.closeStates = closeStates;
 
   // The same list the board index uses, so the Plan names projects the way the Kanban does.
-  const planRouter = createPlanRouter(ctx, { listProjectDirs: () => listSelectableProjectDirs() });
+  const planRouter = createPlanRouter(ctx, { listProjectDirs: () => listSelectableProjectDirs(), forecaster: startPlanForecast(ctx) });
 
   // Always-on: serves /api/topics/:id/context-preview and /context-snapshots.
   // Independent of which provider is the default — every provider benefits
