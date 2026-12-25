@@ -1,6 +1,6 @@
 ### Requirement: USAGE-38 — One tree shows what weighs, and stands still while it is read
 
-The Processes view, the panel of a card at work and a chat's context panel SHALL show the consumption with one component, `ConsumptionTree`, which takes a node of `GET /api/usage/consumption/tree` and draws its branch: name, state, time (against the estimate where the work has one), CPU, memory and share of the weekly quota, never money. A value the server did not measure SHALL be blank. When the rows go past the measured total, of CPU by a point or of memory by a hundredth, the view SHALL say by how much. The commands of a row SHALL NOT cover a number, and Stop SHALL be read as a word. A hint SHALL appear only over a text that is cut or to add something. The heaviest row SHALL come first; while the pointer, the keyboard focus or a finger is on the list a new reading SHALL change the figures and SHALL NOT move a row: a row born then enters at the end of its group, one that ended stays without figures, and the order is made again when the reader leaves. In the whole machine, rows under 0.25 points SHALL be gathered into one with their sum, never one that stands in line, nor a card, chat or channel that waits for a person, has agents at work or spent quota, nor the project that holds one. The row of what is not attributed and the row of the ended commands of no known chat SHALL always be there. Work on other machines SHALL be one row, not summed. The list SHALL be a tree for a keyboard and a screen reader. It SHALL read only while its surface is on screen.
+The Processes view, the panel of a card at work and a chat's context panel SHALL show the consumption with one component, `ConsumptionTree`, which takes a node of `GET /api/usage/consumption/tree` and draws its branch: name, state, time (against the estimate where the work has one), CPU, memory and share of the weekly quota, never money. A value the server did not measure SHALL be blank, a memory of zero included. When the memory of the rows goes past the total by a hundredth, the view SHALL say by how much; the CPU arrives already within its total. The commands of a row SHALL NOT cover a number, and Stop SHALL be read as a word. A hint SHALL appear only over a text that is cut or to add something. The heaviest row SHALL come first; while the pointer, the keyboard focus or a finger is on the list a new reading SHALL change the figures and SHALL NOT move a row: a row born then enters at the end of its group, one that ended stays without figures, and the order is made again when the reader leaves. In the whole machine, rows under 0.25 points SHALL be gathered into one with their sum, never one that stands in line, nor a session at work, with agents at work or waiting for a person, nor the project that holds one; quota already spent SHALL NOT keep a session at rest out of them. Work left running with no chat SHALL be a row of its project that says so. The row of what is not attributed and the row of the ended commands of no known chat SHALL always be there. Work on other machines SHALL be one row, not summed. The list SHALL be a tree for a keyboard and a screen reader. It SHALL read only while its surface is on screen.
 
 #### Scenario: The rows stand still while they are read
 - **GIVEN** the pointer on the list
@@ -14,3 +14,12 @@ The Processes view, the panel of a card at work and a chat's context panel SHALL
 #### Scenario: What nobody can claim is written
 - **GIVEN** a reading whose rows do not make the machine's total
 - **THEN** «Not attributed» SHALL carry the difference, on a row of its own
+
+#### Scenario: Work left running says it has no chat
+- **GIVEN** a project whose folder holds a job left detached
+- **THEN** the project SHALL have a row «Work left running» with the state «No chat», and no Stop
+
+#### Scenario: The agent's row opens the agent's chat
+- **GIVEN** a sub-agent at work under a chat
+- **WHEN** Open is pressed on its row
+- **THEN** the chat of that sub-agent SHALL open, not the one above it

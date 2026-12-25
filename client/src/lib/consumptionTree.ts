@@ -9,6 +9,7 @@
  * long as the reader does. Then the heaviest goes back to the top.
  */
 import type { ConsumptionNode, ConsumptionNodeKind, ConsumptionTreeAnswer } from '../../../shared/consumption-tree';
+import { formatMem } from './machineProcesses';
 
 /** `far`: the sessions at work elsewhere, gathered. `light`: the rows that weigh next to nothing. */
 export type TreeKind = ConsumptionNodeKind | 'far' | 'light';
@@ -102,17 +103,15 @@ const place = (n: TreeNode) => PLACES[n.kind] ?? 0;
 const agentsIn = (n: TreeNode): number =>
   n.children.reduce((sum, c) => (c.kind === 'subagent' ? sum + Number(c.state !== 'idle') + agentsIn(c) : sum), 0);
 
-/** Under this share the row writes 0%: nothing was spent that anybody can read. */
-const SPENT_QUOTA_PCT = 0.05;
-
 /**
  * Never gathered whatever it weighs, at any depth: it stands in line, or it is a
- * card, a chat or a channel that waits for a person, has agents at work or spent
- * quota. Its agents may work in the cloud and weigh nothing here.
+ * session at work, with agents at work, or waiting for a person. Its agents may
+ * work in the cloud and weigh nothing here. Quota already spent is not work: a
+ * chat at rest is gathered with it.
  */
 const needsEyes = (n: TreeNode): boolean =>
   n.state === 'queued'
-  || (isSession(n.kind) && (n.state === 'waiting' || agentsIn(n) > 0 || (n.quotaPct ?? 0) >= SPENT_QUOTA_PCT))
+  || (isSession(n.kind) && (n.state === 'waiting' || n.state === 'working' || agentsIn(n) > 0))
   || n.children.some(needsEyes);
 
 const GATHERED: ReadonlySet<TreeKind> = new Set([...SESSIONS, 'project', 'subagent', 'command', 'process', 'share', 'program', 'more']);
@@ -234,7 +233,7 @@ export function moveInTree(rows: readonly TreeRow[], id: string, key: string): T
 }
 
 export interface TreeStatus {
-  look: 'working' | 'agents' | 'wait' | 'queue' | 'far' | 'quiet';
+  look: 'working' | 'agents' | 'wait' | 'orphan' | 'queue' | 'far' | 'quiet';
   key: string;
   vars?: Record<string, string | number>;
 }
@@ -246,11 +245,15 @@ export function treeStatus({ node: n, gone }: Pick<TreeRow, 'node' | 'gone'>): T
   if (n.kind === 'far') return { look: 'quiet', key: 'consumption.state.notHere' };
   if (n.kind === 'unattributed') return { look: 'quiet', key: 'consumption.state.unattributed' };
   if (n.kind === 'ended') return { look: 'quiet', key: 'consumption.state.ended' };
+  if (n.kind === 'detached') return { look: 'orphan', key: 'consumption.state.detached' };
+  // The project of a card in line is not in line: the card says it.
+  if (n.kind === 'project') return null;
   if (n.state === 'queued') {
+    if (n.reason?.code === 'node') return { look: 'queue', key: 'consumption.state.queuedNode' };
     if (n.reason?.code === 'memory') return { look: 'queue', key: 'consumption.state.queuedMemory' };
     return n.reason?.position ? { look: 'queue', key: 'consumption.state.queuedAt', vars: { n: n.reason.position } } : { look: 'queue', key: 'consumption.state.queued' };
   }
-  if (n.kind === 'subagent' && n.state && n.state !== 'idle') return { look: 'working', key: 'consumption.state.working' };
+  if ((n.kind === 'subagent' && n.state && n.state !== 'idle') || (n.kind === 'automations' && n.state === 'working')) return { look: 'working', key: 'consumption.state.working' };
   if (!isSession(n.kind) || !n.state) return null;
   if (n.state === 'waiting') return { look: 'wait', key: 'consumption.state.waiting' };
   if (n.state === 'idle') return { look: 'quiet', key: 'consumption.state.idle' };
@@ -282,6 +285,9 @@ export function treeTitle(tr: Tr, { node: n, parent }: Pick<TreeRow, 'node' | 'p
 
 /** Percent of the whole machine. Nothing measured, nothing written. */
 export const treePct = (v: number | null): string => (v === null ? '' : v < 0.05 ? '0%' : `${(Math.round(v * 10) / 10).toFixed(1).replace('.', ',')}%`);
+
+/** No process holds zero bytes: a zero is a size nobody read, and it is left blank like one. */
+export const treeMem = (mb: number | null): string => (!mb ? '' : mb < 0.5 ? '<1 MB' : formatMem(mb));
 
 /** What Stop acts on: a card through its board, a turn of this machine through its chat. */
 export type StopTarget = { kind: 'card'; boardId: string; cardId: string } | { kind: 'chat'; sessionKey: string };
