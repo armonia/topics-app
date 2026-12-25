@@ -1,6 +1,7 @@
 import { insertChatTools, LIMITED_CHAT_PROVIDER, requestedChatTools } from "../lib/chat-tools";
 import { restoreToolCallsFromBlocks } from "../utils";
 import { worktreeRootsFor } from "../lib/worktree-roots";
+import { standsAlone } from "../../shared/project-family";
 import { canonicalProjectPath } from "../lib/canonical-project-path";
 import { clientProjectPathRefused, CLIENT_PROJECT_PATH_ERROR } from "../lib/client-project-path";
 import { readFileSync, existsSync, readdirSync, statSync } from "fs";
@@ -498,10 +499,13 @@ export function createTopicsRouter(
       const liveTopics = loadTopics({ archived: false, listShape: true }).topics;
       const workspaceProjects = getWorkspaceProjects();
       // A registered project claims its worktrees even with no live chat of its own.
-      const known = new Set<string>([...workspaceProjects, ...ctx.projectStore.list().map((p) => p.path)]);
+      const registered = ctx.projectStore.list();
+      const known = new Set<string>([...workspaceProjects, ...registered.map((p) => p.path)]);
       const topicPaths: string[] = [];
       for (const t of Object.values(liveTopics)) if (t.projectPath) { topicPaths.push(t.projectPath); known.add(t.projectPath); }
-      return json({ topics: listShape(liveTopics), workspaceProjects, worktreeRoots: await worktreeRootsFor(topicPaths, known) });
+      const worktreeRoots = await worktreeRootsFor(topicPaths, known);
+      for (const p of registered) if (standsAlone(p)) delete worktreeRoots[p.path];
+      return json({ topics: listShape(liveTopics), workspaceProjects, worktreeRoots });
     }
 
 
