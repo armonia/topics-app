@@ -61,7 +61,7 @@ export interface NativeDelegateRegistry {
    *  LOGGA, così un chiamante non aggiornato si vede.
    *
    *  @returns `true` se la registrazione è stata accettata. */
-  register(contextId: string, send: SendFn, owner?: unknown, isOwnerAlive?: () => boolean): boolean;
+  register(contextId: string, send: SendFn, owner?: unknown, isOwnerAlive?: (next?: unknown) => boolean): boolean;
   /** Drop a contextId (client disconnected / pane closed). Rejects its in-flight ops.
    *  When `owner` is passed and doesn't match the CURRENT registration's owner,
    *  this is a no-op: it means a newer socket already re-registered (reconnect)
@@ -115,7 +115,7 @@ export function createNativeDelegateRegistry(opts: CreateRegistryOpts = {}): Nat
   const timeoutMs = opts.timeoutMs ?? 30_000;
   const genOpId = opts.genOpId ?? (() => crypto.randomUUID());
 
-  const senders = new Map<string, { send: SendFn; owner?: unknown; isOwnerAlive?: () => boolean }>();
+  const senders = new Map<string, { send: SendFn; owner?: unknown; isOwnerAlive?: (next?: unknown) => boolean }>();
   // opId → pending resolver. We resolve (never reject) with an {error} object so a
   // timeout/disconnect surfaces to the agent as a structured tool error, matching
   // how the CDP/Playwright handlers report failures.
@@ -166,7 +166,7 @@ export function createNativeDelegateRegistry(opts: CreateRegistryOpts = {}): Nat
       if (current && !sameOwner) {
         // C'è già un esecutore. Subentrare è legittimo solo se quello vecchio
         // non c'è più (riconnessione: il socket precedente è chiuso).
-        const alive = current.isOwnerAlive?.();
+        const alive = current.isOwnerAlive?.(owner);
         if (alive === true) {
           console.warn(
             `[native-delegate] registrazione RIFIUTATA su ${contextId}: ` +
@@ -311,7 +311,7 @@ export function handleNativeDelegationFrame(
   send: SendFn,
   registry: NativeDelegateRegistry,
   owner?: unknown,
-  isOwnerAlive?: () => boolean,
+  isOwnerAlive?: (next?: unknown) => boolean,
 ): 'registered' | 'rejected' | 'result' | 'released' | null {
   if (!raw || typeof raw !== 'object') return null;
   const m = raw as { type?: string; opId?: string; result?: unknown; error?: string };

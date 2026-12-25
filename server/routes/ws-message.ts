@@ -5,6 +5,7 @@ import { sendBrowserWsMessage, parseBrowserWsMessage } from "../../shared/browse
 import { applyEngineSwitch } from "../browser-engine-switch";
 import { browserEngineRegistry, chromiumExtensionsCount } from "../browser-engine-registry";
 import { nativeDelegateRegistry, handleNativeDelegationFrame, isNativeDelegateFrameAllowed } from "../browser-native-delegate";
+import { keepsExecutor } from "../browser-background-host";
 import { parseHostFrame } from "../lib/native-dom-host";
 import { seedNativeFromShared } from "../browser-session-handoff";
 import { parseChatWsInbound } from "../schemas/chat-ws-inbound";
@@ -56,8 +57,8 @@ export function createWsMessage(scope: Pick<AfterHttp, "broadcast" | "broadcastP
             // DIROTTAMENTO (un secondo processo locale che si registra sul
             // contextId di una pane ancora servita, e ne intercetterebbe le
             // tool-call, browser_load_state compreso).
-            // A background host always yields to a real pane.
-            () => ws.readyState === 1 /* OPEN */ && !ws.data.backgroundHost,
+            (next) => ws.readyState === 1 /* OPEN */
+              && keepsExecutor(ws.data, (next as typeof ws | undefined)?.data),
           );
           if (delegated === 'rejected') {
             // Un esecutore vivo serve gia' questo contextId. Dirlo al socket e

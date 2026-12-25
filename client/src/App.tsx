@@ -71,7 +71,6 @@ import { useOpenHomeFromUrl } from './hooks/useOpenHomeFromUrl';
 import { TopicTree, PairingApproval, InAppBanners, PushEnrollPrompt, PrimaryHoldBanner } from './app/lazyHosts';
 import { BootDeepLinkResolver } from './app/BootDeepLinkResolver';
 import { CloseChatBridge } from './components/Chat/CloseChatButton';
-import { OffScreenAgentPages } from './components/Browser/OffScreenAgentPages';
 import { useAppBootstrap, useShellGlobals } from './app/useAppBootstrap';
 import { useAppEventBus } from './app/useAppEventBus';
 import { useDeferredActions } from './app/useDeferredActions';
@@ -339,7 +338,7 @@ function App() {
   // in its task's in-drawer group, never the global layout. App-level so it's
   // captured whichever drawer is open. See useTaskBrowserTabsSync.
   useTaskBrowserTabsSync(onWSMessage);
-  // Native pages for card tabs no window is showing (main Mac window only).
+  // The native pages agents use while no window shows them (main window only).
   useBackgroundBrowserHosts(onWSMessage);
 
   // Voice loop board: announces a task reaching review out loud and, outside
@@ -752,7 +751,6 @@ function App() {
         (i.e. inside App) returns the no-op. It renders nothing. */}
     <BootDeepLinkResolver isDetached={isDetached} />
     <CloseChatBridge archiveTopic={archiveTopic} topics={topics} />
-    <OffScreenAgentPages />
     {/* Surfaces a toast (and optional sound) when an agent completes or
         errors on any topic. Reads settings live so the master toggle in
         Settings → Notifications takes effect without a reload. Native

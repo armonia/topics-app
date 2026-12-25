@@ -4,14 +4,16 @@
  * On the desktop app a page is drawn by a native view that exists only while a
  * panel is mounted; a sheet filed for a chat nobody opened would otherwise be
  * driven on the server's invisible browser, a different page from the one the
- * person later opens. These pages are mounted off screen (`OffScreenAgentPages`)
- * until their chat takes them, moved and not reloaded (TOPIC-BROWSER-06).
+ * person later opens. These pages are kept off screen (`backgroundPaneHost`)
+ * until their chat takes them, moved and not reloaded (TOPIC-BROWSER-06). A
+ * card's tab whose drawer is closed is kept the same way (NATDEL-06): this list
+ * is the one rule and the one cap for both.
  *
  * A view is a whole web process, so it stays only while the page is in use: once
  * the agent is done and the page is still it is let go, and mounted again when
  * the chat works again.
  */
-import { beginNativeViewMove } from '../lib/shell/nativeBrowserViews';
+import { beginNativeViewMove, nativeViewHolders } from '../lib/shell/nativeBrowserViews';
 import { LOGIN_HOLD_MAX_MS, parsePendingLogin, TYPED_TEXT_JS } from '../lib/shell/pendingLogin';
 import { tauriInvoke } from '../lib/shell/tauri';
 import { onTopicWindowDoor } from '../lib/topicWindowDoor';
@@ -23,6 +25,8 @@ export interface HeldPage {
   topicId: string;
   contextId: string;
   url: string;
+  /** A card's tab: no chat window holds it, and the server asks for it again. */
+  card?: { agentTopicId?: string };
 }
 
 /** Past this the oldest idle page goes; never one in use or holding typed text. */
@@ -52,8 +56,8 @@ export function markPageMirrored(contextId: string, on: boolean): void {
 /** A turn open on the page's chat, or on the sub-agent that owns the page. */
 function isAgentWorking(page: HeldPage): boolean {
   const s = useSignalsStore.getState();
-  return [page.topicId, page.contextId].some((id) =>
-    s.liveStreamTopics.has(id) || s.hydratedStreamTopics.has(id) || !!s.sessionActivity.get(id)?.tier);
+  return [page.topicId, page.contextId, page.card?.agentTopicId].some((id) => !!id && (
+    s.liveStreamTopics.has(id) || s.hydratedStreamTopics.has(id) || !!s.sessionActivity.get(id)?.tier));
 }
 
 function isInUse(page: HeldPage): boolean {
@@ -72,9 +76,12 @@ function countsAsInUse(page: HeldPage, now: number): boolean {
   return now - since < IN_USE_MAX_MS;
 }
 
+/** That pane keeps the page, and the app may sleep meanwhile: nothing to let go. */
+const isMountedByPane = (page: HeldPage): boolean => nativeViewHolders(page.contextId) > 1;
+
 /** The one rule for the cap and the expiry: what an unmount would lose. */
 async function mustStay(page: HeldPage, now: number, hasTypedText: (contextId: string) => Promise<boolean>): Promise<boolean> {
-  if (countsAsInUse(page, now)) return true;
+  if (isMountedByPane(page) || countsAsInUse(page, now)) return true;
   const typed = now - (idleSince.get(page.contextId) ?? now) < LOGIN_HOLD_MAX_MS && await hasTypedText(page.contextId);
   // Asked again: the agent may have come back while the page was answering.
   return typed || countsAsInUse(page, now);
@@ -93,7 +100,7 @@ function set(next: readonly HeldPage[]): void {
 }
 
 function rest(page: HeldPage): void {
-  resting = [...resting.filter((p) => p.contextId !== page.contextId), page];
+  if (!page.card) resting = [...resting.filter((p) => p.contextId !== page.contextId), page];
   set(held.filter((p) => p.contextId !== page.contextId));
 }
 
@@ -103,6 +110,11 @@ export function holdOffScreenPage(page: HeldPage): void {
   inUseSince.delete(page.contextId);
   set([...held, page]);
   void makeRoom();
+}
+
+/** An agent has just worked on it: the wait before letting it go starts over. */
+export function touchOffScreenPage(contextId: string): void {
+  idleSince.delete(contextId);
 }
 
 /** The newcomer was just opened by its agent: only older pages make room. */
@@ -135,7 +147,7 @@ export async function sweepOffScreenPages(
   hasTypedText: (contextId: string) => Promise<boolean> = holdsTypedText,
 ): Promise<void> {
   for (const page of held) {
-    if (countsAsInUse(page, now)) {
+    if (isMountedByPane(page) || countsAsInUse(page, now)) {
       idleSince.delete(page.contextId);
       continue;
     }

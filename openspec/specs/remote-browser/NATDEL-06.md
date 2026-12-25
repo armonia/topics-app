@@ -4,25 +4,51 @@ On a Mac, a browser tool call on a card tab (`task-` context) that has no native
 executor SHALL ask the desktop app of that machine to mount the page before it
 runs. The main window SHALL open the view off-screen, keep WebKit treating it as
 visible while the app is behind other windows or the screen is locked, and
-register as the context's executor, without putting anything on screen. When no
-app answers in time the call SHALL run on the server's headless page as before,
-and the next calls SHALL NOT wait again for a while. A background executor SHALL
-NOT count as an attached pane. A real pane SHALL take over from it and adopt the
-same page; closing that pane SHALL NOT close the page, and the background
-executor SHALL register again. An untouched background page SHALL be let go, and
-only a few SHALL live at once. The main
-window's own page SHALL NOT be suspended while the app is in the background: a
-suspended page never receives the request, so nothing would be hosted.
+register as the context's executor, without putting anything on screen. A
+background executor SHALL NOT count as an attached pane.
+
+The app SHALL be kept awake only from a request to its release, never by a
+setting of the window. The request and the release SHALL reach the app's shell
+and not its page, which is suspended in the background; when that connection
+ends every hold SHALL end. The page SHALL be let go when the agent's turn ends,
+when its tab closes or its card is archived, and when the view is closed for any
+reason, a reload included. A real pane SHALL take over from it and adopt the same
+page, and the app SHALL NOT be kept awake while it is mounted; closing that pane
+SHALL NOT close the page, and the background executor SHALL register again and
+hold again.
+
+A page that does not answer in time SHALL run on the server's headless page as
+before, and only that page SHALL NOT be waited for again for a minute. Only one
+desktop app SHALL be asked, and a second live background executor SHALL be
+refused. A page hosted off screen SHALL NOT make the window count as looked at.
+Card tabs and the pages of chats not on screen (TOPIC-BROWSER-06) SHALL be hosted
+the same way, under one rule of use and one cap. While a page is active in the
+background the foot of the sidebar SHALL say so.
 
 #### Scenario: Topics is in the background
 - **GIVEN** a Mac with Topics running behind other windows and a card drawer closed
 - **WHEN** the agent evaluates the user agent and the visibility state on the card tab
 - **THEN** the answer is a WKWebView user agent and `visible`
 
-#### Scenario: the main window stays awake to hear the request
-- **GIVEN** the desktop app behind other windows with the screen locked
-- **WHEN** the server asks it to host a card tab
-- **THEN** the main window receives the request and hosts the page
+#### Scenario: no agent page
+- **GIVEN** the desktop app hidden and no agent using a browser
+- **WHEN** time passes
+- **THEN** nothing keeps the app awake
+
+#### Scenario: the agent is done
+- **GIVEN** a card tab hosted in the background
+- **WHEN** the agent's turn ends or the card is archived
+- **THEN** the page is closed and the app may sleep, at once
+
+#### Scenario: one page does not come
+- **GIVEN** two card tabs, one of which never registers
+- **WHEN** agents call a browser tool on both
+- **THEN** the other one is hosted as usual
+
+#### Scenario: two desktop apps
+- **GIVEN** a second desktop app open on the same Mac
+- **WHEN** the server asks for a page
+- **THEN** only the first app hosts it, and the second cannot take its commands
 
 #### Scenario: the person opens and closes the tab
 - **GIVEN** a card tab hosted in the background

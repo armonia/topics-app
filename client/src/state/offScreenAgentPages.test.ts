@@ -3,13 +3,14 @@
  */
 import { afterEach, describe, expect, it } from 'bun:test';
 import { registerTopicWindowDoor } from '../lib/topicWindowDoor';
+import { releaseNativeViewHolder, retainNativeView } from '../lib/shell/nativeBrowserViews';
 import { LOGIN_HOLD_MAX_MS } from '../lib/shell/pendingLogin';
 import { signalsActions } from './signals';
 import { publishTopicPages } from './topicBrowserPages';
 import { windowPresenceActions } from './windowPresence';
 import {
   getOffScreenPages, holdOffScreenPage, IDLE_UNMOUNT_MS, markPageMirrored, MAX_HELD_PAGES,
-  releaseOffScreenPages, sweepOffScreenPages,
+  releaseOffScreenPages, sweepOffScreenPages, touchOffScreenPage,
 } from './offScreenAgentPages';
 
 const page = (contextId: string, topicId = 'chat') => ({ topicId, contextId, url: 'https://example.test/' });
@@ -71,6 +72,44 @@ describe('the native view of a page whose chat is not on screen', () => {
     expect(held()).toHaveLength(MAX_HELD_PAGES);
     expect(held()).toContain('p0');
     expect(held()).not.toContain('p1');
+  });
+
+  it('counts the tabs of cards and the pages of chats under one cap', async () => {
+    holdOffScreenPage({ ...page('task-1', 'task-1'), card: { agentTopicId: 'worker' } });
+    for (let i = 1; i <= MAX_HELD_PAGES; i++) holdOffScreenPage(page(`p${i}`));
+    await settle();
+    expect(held()).toEqual(['p1', 'p2', 'p3', 'p4', 'p5', 'p6']);
+  });
+
+  it("keeps a card's tab while its agent works, then forgets it: the server asks again", async () => {
+    signalsActions.setLiveStreamTopics(new Set(['worker']));
+    holdOffScreenPage({ ...page('task-1', 'task-1'), card: { agentTopicId: 'worker' } });
+    await sweepOffScreenPages(0, noLogin);
+    await sweepOffScreenPages(IDLE_UNMOUNT_MS, noLogin);
+    expect(held()).toEqual(['task-1']);
+    signalsActions.setLiveStreamTopics(new Set());
+    await sweepOffScreenPages(IDLE_UNMOUNT_MS, noLogin);
+    await sweepOffScreenPages(2 * IDLE_UNMOUNT_MS, noLogin);
+    expect(held()).toEqual([]);
+    signalsActions.setLiveStreamTopics(new Set(['worker']));
+    expect(held()).toEqual([]);
+  });
+
+  it('a call on the page starts the wait over, and a pane that mounts it stops it', async () => {
+    holdOffScreenPage(page('a'));
+    await sweepOffScreenPages(0, noLogin);
+    touchOffScreenPage('a');
+    await sweepOffScreenPages(IDLE_UNMOUNT_MS, noLogin);
+    expect(held()).toEqual(['a']);
+    retainNativeView('a');
+    retainNativeView('a');
+    await sweepOffScreenPages(3 * IDLE_UNMOUNT_MS, noLogin);
+    expect(held()).toEqual(['a']);
+    releaseNativeViewHolder('a');
+    releaseNativeViewHolder('a');
+    await sweepOffScreenPages(4 * IDLE_UNMOUNT_MS, noLogin);
+    await sweepOffScreenPages(5 * IDLE_UNMOUNT_MS, noLogin);
+    expect(held()).toEqual([]);
   });
 
   it('goes over the cap when every page is in use', async () => {

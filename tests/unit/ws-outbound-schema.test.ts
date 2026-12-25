@@ -212,7 +212,6 @@ describe('outbound registry contract', () => {
       'browser:file-sheet',
       'browser:focus-pane',
       'browser:force-open',
-      'browser:host-background',
       'browser:login-done',
       'browser:login-request',
       'browser:navigate',
@@ -490,10 +489,8 @@ describe('outbound registry contract', () => {
   // Sender `server/boot/plan-forecast.ts`; the listener arrives with the screen (card 913d0259).
   // 122 -> 123: `browser:file-sheet`, an agent-owned chat's page filed in a
   // chat window (TOPIC-BROWSER-06).
-  // 123 -> 124: `browser:host-background`, a card tab's native page asked of the desktop app.
-  // Sender `server/browser-background-host.ts`, listener `useBackgroundBrowserHosts.ts`.
-  test('all 124 v3 outbound types are present', () => {
-    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(124);
+  test('all 123 v3 outbound types are present', () => {
+    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(123);
   });
 });
 

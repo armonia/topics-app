@@ -1,6 +1,6 @@
 import type { Server } from "bun";
 import type { WSData } from "../types";
-import { BACKGROUND_HOST_PARAM, NATIVE_EXECUTOR_PARAM, NATIVE_HOST_PARAM } from "../../shared/browser-ws-messages";
+import { type BackgroundHostKind, BACKGROUND_HOST_PARAM, NATIVE_EXECUTOR_PARAM, NATIVE_HOST_PARAM } from "../../shared/browser-ws-messages";
 import { VOICE_BRIDGE_PATH } from "../services/voice-call/config";
 import { inflatesFragmentsBadly } from "./ws-compression";
 import { isDesktopShellOrigin } from "./auth-gate";
@@ -25,6 +25,11 @@ function paneClientId(params: URLSearchParams): string | null {
   return /^[A-Za-z0-9_-]+$/.test(clean) ? clean : null;
 }
 
+function backgroundHostKind(params: URLSearchParams): BackgroundHostKind | undefined {
+  const kind = params.get(BACKGROUND_HOST_PARAM);
+  return kind === "card" || kind === "filed" ? kind : undefined;
+}
+
 /** null means this is not a WebSocket route; undefined means upgraded. */
 export function upgradeWebSocket(
   req: Request,
@@ -44,7 +49,7 @@ export function upgradeWebSocket(
       browserContextId,
       clientId: paneClientId(params),
       expectsExecutor: params.get(NATIVE_EXECUTOR_PARAM) === "1",
-      backgroundHost: params.get(BACKGROUND_HOST_PARAM) === "1",
+      backgroundHost: backgroundHostKind(params),
       expectsNativeHost: params.get(NATIVE_HOST_PARAM) === "native",
     };
   } else if (pathname === VOICE_BRIDGE_PATH) {

@@ -1,53 +1,136 @@
 import { useEffect } from 'react';
 import type { WSMessage } from '../types';
-import { isTauri, isTauriMac } from '../lib/shell';
+import { isTauri } from '../lib/shell';
 import { currentWindowLabel, tauriInvoke } from '../lib/shell/tauri';
 import { serverWsBase } from '../lib/shell/net';
 import { isMainWindow } from '../lib/windowRole';
 import { browserClientId } from '../lib/browserClientId';
 import { normalizeUrl } from '../lib/browserNavUrl';
-import { startNativeExecutorSocket } from './nativeExecutorSocket';
-import { BACKGROUND_HOST_PARAM } from '../../../shared/browser-ws-messages';
+import { loadTopicWindowStore } from '../components/Browser/topicBrowserWindowLazy';
+import {
+  getOffScreenPages, holdOffScreenPage, markPageMirrored, releaseOffScreenPages, subscribeOffScreenPages,
+  touchOffScreenPage,
+} from '../state/offScreenAgentPages';
+import { signalsActions } from '../state/signals';
+import { startNativeExecutorSocket, type NativeExecutorSocketRun } from './nativeExecutorSocket';
+import { BACKGROUND_HOST_PARAM, type BackgroundHostKind } from '../../../shared/browser-ws-messages';
+
+/** A page opened a moment ago has its address and title by now. */
+const FIRST_READ_MS = 2_000;
 
 /**
- * The main Mac window hosts the native page of a card tab no window is showing
- * (`lib/shell/backgroundPaneHost`). Loaded on the first request: most sessions
- * never get one, and this hook sits in the entry chunk.
+ * The main window hosts the native pages of `offScreenAgentPages`
+ * (`lib/shell/backgroundPaneHost`). Loaded with the first one: most sessions
+ * never get any, and this hook sits in the entry chunk.
  */
 const loadHosts = async () => {
-  const [{ createBackgroundPaneHosts }, { executeNativeBrowserOp }] = await Promise.all([
+  const [{ createBackgroundPaneHosts, evalText }, { executeNativeBrowserOp }, { createPaneDomHost }] = await Promise.all([
     import('../lib/shell/backgroundPaneHost'),
     import('../lib/shell/tauriBrowserOps'),
+    import('../lib/shell/paneDomHost'),
   ]);
+  const readers = new Map<string, () => Promise<void>>();
   return createBackgroundPaneHosts({
     invoke: tauriInvoke,
     windowLabel: () => currentWindowLabel() ?? 'main',
-    startSocket: (contextId, runOp) => startNativeExecutorSocket({
-      url: `${serverWsBase()}/ws/browser/${encodeURIComponent(contextId)}?client=${encodeURIComponent(browserClientId())}&${BACKGROUND_HOST_PARAM}=1`,
-      runOp,
-      onAgentActive: () => {},
-    }),
-    runOp: (contextId, tool, args, pageUrl) => executeNativeBrowserOp(contextId, tool, args, tauriInvoke, pageUrl),
+    onLost: (contextId) => releaseOffScreenPages((p) => p.contextId === contextId),
+    startSocket: ({ contextId, card }, seat) => {
+      let run: NativeExecutorSocketRun | null = null;
+      // Another device can watch the page here as it does in a pane.
+      const mirror = createPaneDomHost(contextId, {
+        sendText: (text) => run?.sendText(text),
+        navigate: (action, target) => {
+          if (action === 'navigate' && !target) return;
+          void tauriInvoke(`browser_${action}`, action === 'navigate' ? { id: contextId, url: target } : { id: contextId }).catch(() => {});
+        },
+        onRecordingChange: (on) => markPageMirrored(contextId, on),
+        setViewport: seat.setViewport,
+      });
+      const ask = (js: string) => tauriInvoke('browser_eval_js', { id: contextId, js }).then(evalText, () => '');
+      const readPage = async (): Promise<void> => {
+        const url = await ask('location.href');
+        const title = await ask('document.title');
+        if (!/^(https?|file|data):/.test(url)) return;
+        mirror?.notePage({ url, title });
+        const page = getOffScreenPages().find((p) => p.contextId === contextId);
+        if (page && !page.card) (await loadTopicWindowStore()).topicBrowserWindow.updateSheet(page.topicId, contextId, { url, title });
+      };
+      readers.set(contextId, readPage);
+      const firstRead = setTimeout(() => { void readPage(); }, FIRST_READ_MS);
+      const kind: BackgroundHostKind = card ? 'card' : 'filed';
+      const busy = (on: boolean) => signalsActions.setBrowserBusy(`browser:${contextId}`, on);
+      const socket = startNativeExecutorSocket({
+        url: `${serverWsBase()}/ws/browser/${encodeURIComponent(contextId)}?client=${encodeURIComponent(browserClientId())}&${BACKGROUND_HOST_PARAM}=${kind}`,
+        host: mirror ?? undefined,
+        runOp: seat.runOp,
+        onAgentActive: busy,
+        onRejected: seat.onRejected,
+      });
+      run = socket;
+      return {
+        ...socket,
+        stop: () => {
+          clearTimeout(firstRead);
+          readers.delete(contextId);
+          markPageMirrored(contextId, false);
+          busy(false);
+          socket.stop();
+        },
+      };
+    },
+    runOp: async (contextId, tool, args, pageUrl) => {
+      touchOffScreenPage(contextId);
+      const outcome = await executeNativeBrowserOp(contextId, tool, args, tauriInvoke, pageUrl);
+      void readers.get(contextId)?.();
+      return outcome;
+    },
   });
 };
 
+/** An order of the server, handed over by the Rust shell (`browser_background.rs`). */
+type BackgroundPageOrder =
+  | { op: 'host'; contextId: string; url: string; agentTopicId?: string }
+  | { op: 'release'; contextId: string };
+
 export function useBackgroundBrowserHosts(onWSMessage: (handler: (msg: WSMessage) => void) => () => void): void {
   useEffect(() => {
-    if (!isTauri || !isTauriMac || !isMainWindow()) return;
-    let hosts: ReturnType<typeof loadHosts> | null = null;
-    return onWSMessage((msg) => {
-      if (msg.type === 'browser:host-background') {
-        const { contextId, url } = msg;
-        void (hosts ??= loadHosts()).then((h) => h.host(contextId, normalizeUrl(url))).catch((err: unknown) => {
-          console.warn(`[background-browser] ${contextId}:`, err);
-        });
-      } else if (msg.type === 'browser:close-pane') {
-        const { contextId } = msg;
-        void hosts?.then((h) => h.release(contextId));
-      } else if (msg.type === 'task:deleted') {
-        const prefixes = (msg.taskIds?.length ? msg.taskIds : [msg.taskId]).map((id) => `task-${id.slice(0, 8)}-`);
-        void hosts?.then((h) => h.releaseWhere((contextId) => prefixes.some((p) => contextId.startsWith(p))));
+    if (!isTauri || !isMainWindow()) return;
+    let hosts: Awaited<ReturnType<typeof loadHosts>> | null = null;
+    let loading: ReturnType<typeof loadHosts> | null = null;
+    const load = () => (loading ??= loadHosts().then((h) => (hosts = h)));
+    // At once when loaded: a page on its way to a pane is let go in the same tick.
+    const follow = (): void => {
+      if (hosts) hosts.follow(getOffScreenPages());
+      else if (getOffScreenPages().length) void load().then((h) => h.follow(getOffScreenPages()));
+    };
+    follow();
+    const stopFollowing = subscribeOffScreenPages(follow);
+
+    const onOrder = (event: Event): void => {
+      const order = (event as CustomEvent<BackgroundPageOrder>).detail;
+      if (order.op === 'release') {
+        releaseOffScreenPages((p) => p.contextId === order.contextId);
+        return;
       }
+      const { contextId, agentTopicId } = order;
+      const page = { topicId: contextId, contextId, url: normalizeUrl(order.url), card: { agentTopicId } };
+      const known = getOffScreenPages().some((p) => p.contextId === contextId);
+      touchOffScreenPage(contextId);
+      holdOffScreenPage(page);
+      // Asked again: the server lost its executor, so it has to register afresh.
+      if (known) void load().then((h) => h.host(page)).catch(() => {});
+    };
+    window.addEventListener('topics:background-page', onOrder);
+
+    const stopMessages = onWSMessage((msg) => {
+      if (msg.type !== 'task:deleted') return;
+      const prefixes = (msg.taskIds?.length ? msg.taskIds : [msg.taskId]).map((id) => `task-${id.slice(0, 8)}-`);
+      releaseOffScreenPages((p) => prefixes.some((prefix) => p.contextId.startsWith(prefix)));
     });
+    return () => {
+      stopFollowing();
+      stopMessages();
+      window.removeEventListener('topics:background-page', onOrder);
+    };
   }, [onWSMessage]);
 }

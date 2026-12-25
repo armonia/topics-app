@@ -1067,13 +1067,6 @@ export interface WSBrowserOpenNearPaneMessage {
   contextId?: string;
   url: string;
 }
-/** Mount a card tab's native page in the background (useBackgroundBrowserHosts). */
-export interface WSBrowserHostBackgroundMessage {
-  type: 'browser:host-background';
-  contextId: string;
-  url: string;
-}
-
 /**
  * Fallback: open_browser_pane could not mount a VISIBLE native pane in any
  * rendered cell (the spawner terminal/topic isn't a tab anywhere), so the server
@@ -1407,7 +1400,6 @@ export type WSMessage =
   | WSScriptsUpdatedMessage
   | WSBrowserNavigateMessage
   | WSBrowserOpenNearPaneMessage
-  | WSBrowserHostBackgroundMessage
   | WSBrowserForceOpenMessage
   | WSBrowserFileSheetMessage
   | WSBrowserOpenTaskTabMessage

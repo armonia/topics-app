@@ -75,8 +75,9 @@ export interface AttachFlags {
   expectsExecutor?: boolean;
   /** Its `register_native_executor` was handled: it now takes the tool-calls. */
   _nativeDelegate?: boolean;
-  /** A page no window is showing (`?background=1`): nobody can see it. */
-  backgroundHost?: boolean;
+  /** A page no window is showing (`?background=`). A card's tab is nowhere yet; a
+   *  filed page is already in its chat's window, where the open wanted it. */
+  backgroundHost?: "card" | "filed";
 }
 
 /**
@@ -96,7 +97,7 @@ export function hasAttachedPane(
   if (!clients) return false;
   for (const c of clients) {
     if (c.readyState !== 1) continue;
-    if (c.data.backgroundHost || (c.data.expectsExecutor && !c.data._nativeDelegate)) continue;
+    if (c.data.backgroundHost === "card" || (c.data.expectsExecutor && !c.data._nativeDelegate)) continue;
     return true;
   }
   return false;

@@ -749,14 +749,6 @@ const browserFileSheetSchema = z.looseObject({
   hostTopicId: z.string(),
 });
 
-// A card tab no window is showing needs a native page: the desktop app of this
-// machine mounts it in the background (server/browser-background-host.ts).
-const browserHostBackgroundSchema = z.looseObject({
-  type: z.literal('browser:host-background'),
-  contextId: z.string(),
-  url: z.string(),
-});
-
 // Remote pane close (close_browser_pane MCP tool / REST): whichever window
 // renders `browser:<contextId>` closes it through its normal close flow (X
 // button semantics — tombstone, persist, native teardown). Server-side state
@@ -1592,7 +1584,6 @@ const OUTBOUND_SCHEMAS = {
   // Misc domain
   'browser:navigate': browserNavigateSchema,
   'browser:force-open': browserForceOpenSchema,
-  'browser:host-background': browserHostBackgroundSchema,
   'browser:file-sheet': browserFileSheetSchema,
   'browser:close-pane': browserClosePaneSchema,
   'browser:focus-pane': browserFocusPaneSchema,
@@ -1694,7 +1685,6 @@ export const OUTBOUND_FRAME_CLASSES: Record<OutboundType, OutboundFrameClass> = 
   'browser:close-pane': 'global',
   'browser:focus-pane': 'global',
   'browser:force-open': 'global',
-  'browser:host-background': 'global',
   'browser:file-sheet': 'global',
   'browser:login-done': 'global',
   'browser:login-request': 'global',
