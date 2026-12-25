@@ -38,6 +38,7 @@ import { confirmCardOrigin } from "../services/card-origin-notice";
 import { absorbRepeatedRequest } from "../services/card-dedupe";
 import { logActivity } from "../db/activity-log";
 import { createCardRefs } from "./tasks-card-refs";
+import { answerMissingCard } from "./tasks-other-board";
 import { sessionBigCards } from "./plan";
 import { refuseArchived } from "./tasks-archived";
 import { handleMailRead } from "../mail/read/route";
@@ -1615,7 +1616,7 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
 
       if (method === "GET") {
         const got = svc.get(item.taskId, { projectId: sess.projectId });
-        return got ? json(got) : json({ error: "task not found", code: "not_found" }, 404);
+        return got ? json(got) : answerMissingCard({ db, svc, json }, item.taskId);
       }
       if (method === "PATCH") {
         const archived = refuseArchived(svc.get(item.taskId, { projectId: sess.projectId }), json);

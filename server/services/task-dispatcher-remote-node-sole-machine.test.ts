@@ -67,15 +67,22 @@ describe("unica macchina idonea", () => {
 
   it("cloud senza posto al lancio: è un'attesa, la card resta in coda e non va mai in review", async () => {
     let full = true;
+    let refused = 0;
     const h = linuxCard({
       pcOnline: false, pcCaps: MAC,
-      createRunError: () => (full ? Object.assign(new Error("x: spent; y: over pace"), { reason: "cloud_wait" }) : null),
+      createRunError: () => {
+        if (!full) return null;
+        refused += 1;
+        return Object.assign(new Error("x: spent; y: over pace"), { reason: "cloud_wait" });
+      },
     });
+    // Past the 30 minute hold each round, so every tick really asks the cloud again.
     for (let i = 0; i < 3; i++) {
       await h.tick();
-      h.advance(10 * 60_000);
+      h.advance(31 * 60_000);
       synced(h);
     }
+    expect(refused).toBeGreaterThanOrEqual(2);
     expect(h.task(CARD)).toMatchObject({ status: "todo", machineId: CLOUD, dispatchError: "x: spent; y: over pace" });
     expect(h.task(CARD).overflowSkipMachines ?? []).not.toContain(CLOUD);
     expect(h.thread(CARD)).not.toContain(HEAD);
