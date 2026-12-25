@@ -34,7 +34,7 @@ import {
 import { markBrowserViewDead, markBrowserViewLive, markBrowserViewUnattended } from './nativeBrowserRoster';
 
 /** An eval's string: WebView2 and WebKitGTK hand it back quoted, WKWebView as it is. */
-export function evalText(raw: unknown): string {
+export function pageText(raw: unknown): string {
   if (typeof raw !== 'string') return '';
   if (!raw.startsWith('"')) return raw;
   try { return String(JSON.parse(raw)); } catch { return raw; }
@@ -134,7 +134,7 @@ export function createBackgroundPaneHosts(deps: BackgroundPaneDeps): BackgroundP
       runOp: async (tool, args) => {
         if (alone(id)) await park(id, entry);
         // Read from the page itself: `location` cannot be spoofed by its scripts.
-        const href = evalText(await deps.invoke('browser_eval_js', { id, js: 'location.href' }).catch(() => ''));
+        const href = pageText(await deps.invoke('browser_eval_js', { id, js: 'location.href' }).catch(() => ''));
         if (/^(https?:|file:)/.test(href)) entry.page = { ...entry.page, url: href };
         return deps.runOp(id, tool, args, entry.page.url);
       },

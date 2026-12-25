@@ -1,6 +1,6 @@
 /** @covers NATDEL-06 */
 import { describe, expect, test } from 'bun:test';
-import { createBackgroundPaneHosts, evalText, type HostedPage, type HostedPageSeat } from './backgroundPaneHost';
+import { createBackgroundPaneHosts, pageText, type HostedPage, type HostedPageSeat } from './backgroundPaneHost';
 import { beginNativeViewMove, nativeViewHolders, releaseNativeViewHolder, retainNativeView, takeNativeViewMove } from './nativeBrowserViews';
 import { getUnattendedBrowserViews, hasAttendedBrowserView, liveBrowserViews } from './nativeBrowserRoster';
 
@@ -146,6 +146,6 @@ describe('background pane host', () => {
   });
 
   test('reads the text of an eval, quoted or not', () => {
-    expect([evalText('"https://a.test/"'), evalText('https://a.test/'), evalText(null)]).toEqual(['https://a.test/', 'https://a.test/', '']);
+    expect([pageText('"https://a.test/"'), pageText('https://a.test/'), pageText(null)]).toEqual(['https://a.test/', 'https://a.test/', '']);
   });
 });
