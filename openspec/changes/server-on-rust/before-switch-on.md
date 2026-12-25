@@ -55,7 +55,7 @@ Raccolto dalle consegne delle card. Una riga esce solo con la prova accanto.
 - **Parità degli avvisi**: `server-attention/parity/attention.test.ts` confronta con il Bun di questo ramo, che non ha `noticeType` (6 casi rossi); contro `server/` e `shared/` di main passava 13/13. Non rimisurata qui.
 - **Slot pesanti per numero di core**: la parità `server-capacity` delle code, contro il `server/` vecchio di questo ramo, non coincide più su `maxSlots` e carico; va confrontata con `server/` di main (non lanciata).
 
-- **Manifesto delle migrazioni indietro**: `server/db/migrations-embedded.ts` non contiene le tre migrazioni prese da main, quindi su questo ramo `migrations-embedded.test.ts`, `migration-registry-integrity.test.ts` e il caso «missing folder» di `server-db` sono rossi. Si chiude unendo main.
+- Chiuso: **manifesto delle migrazioni**. `server/db/migrations-embedded.ts` è rigenerato dai file (aveva due voci doppie, e ora porta anche `subagent-queued-prompt`). Prova: `server/db/migrations-embedded.test.ts` e `migration-registry-integrity.test.ts`, 8 su 8.
 
 ## Da misurare
 

@@ -524,6 +524,9 @@ pub trait SubagentStore: Send + Sync {
     fn clear_pending_result(&self, id: &str, turn: i64, status: &str);
     fn parent_has_pending_results(&self, parent_session_key: &str) -> bool;
     fn all_pending_results(&self) -> Vec<(SubagentRow, Vec<SubAgentResult>)>;
+    /// `subagents.queued_prompt`: kept until the chat opens the turn it asks for.
+    fn set_queued_prompt(&self, id: &str, prompt: Option<&str>);
+    fn queued_prompt(&self, id: &str) -> Option<String>;
 }
 
 /// What the chat route answered to a child's turn.
@@ -540,6 +543,11 @@ pub struct RouteResponse {
 pub trait NativeHost: Send + Sync {
     /// `POST /api/chat` with one user message; `Ok(None)`: no route answered.
     fn send_turn(&self, session_key: &str, text: &str, client_message_id: &str) -> PortFuture<Result<Option<RouteResponse>, String>>;
+    /// [`Self::send_turn`] for a task sent again after a restart: a turn already
+    /// open on the chat is waited out, whether the task had to queue or not.
+    fn send_queued_turn(&self, session_key: &str, text: &str, client_message_id: &str) -> PortFuture<Result<Option<RouteResponse>, String>> {
+        self.send_turn(session_key, text, client_message_id)
+    }
     /// `POST /api/chat/abort` signed as the person's Stop (`internalAbortRequest`).
     fn abort_turn(&self, session_key: &str) -> PortFuture<Result<(), String>>;
     fn is_busy(&self, session_key: &str) -> bool;
