@@ -9,7 +9,7 @@ import { peerAddress } from "../lib/front-channel";
 import type { AfterBootSweeps } from "./scope";
 
 export async function bootHttp(scope: AfterBootSweeps) {
-  const { accountRouter, activityRouter, agentChannelsRouter, projectLinksRouter, agentConfigRouter, agentPermissionsRouter, agentsRouter, appSettingsRouter, authRouter, billingRouter, branchesRouter, browserRouter, calendarRouter, connectionsRouter, checkpointsRouter, claudeHooksRouter, clientTraceRouter, contextPreviewRouter, contextRouter, cronRouter, dashboardRouter, diskSpaceRouter, e2eRouter, externalSessionsRouter, filesRouter, goalsRouter, closeStateRouter, harnessStartupRouter, toolSourcesRouter, mailRulesRouter, heavySlotRouter, hubRouter, licenseRouter, liveTerminalsRouter, machineWorktreesRouter, machinesRouter, mcpRouter, mediaRouter, memoryRouter, memoryStoresRouter, systemHealthRouter, nodePrimaryRouter, nodeWorktreesRouter, nodesRouter, notificationsRouter, openRouter, orchestratorSessionsRouter, peopleRouter, planRouter, processesRouter, profileRouter, scheduledJobsRouter, projectsRouter, providersRouter, pushRouter, readableViewRouter, reasoningTranslationRouter, rootDir, sessionEnvironmentRouter, statusRouter, tabsRouter, topicsCheckRouter, tasksRouter, terminalRouter, topicsRouter, uiStateRouter, usageRouter, needsYouRouter, digestRouter, viewsRouter, voiceRouter, worktreesRouter } = scope;
+  const { accountRouter, activityRouter, agentChannelsRouter, projectLinksRouter, agentConfigRouter, agentPermissionsRouter, agentsRouter, appSettingsRouter, authRouter, billingRouter, branchesRouter, browserRouter, calendarRouter, connectionsRouter, checkpointsRouter, claudeHooksRouter, clientTraceRouter, contextPreviewRouter, contextRouter, cronRouter, dashboardRouter, diskSpaceRouter, e2eRouter, externalSessionsRouter, filesRouter, goalsRouter, closeStateRouter, harnessStartupRouter, toolSourcesRouter, mailRulesRouter, heavySlotRouter, hubRouter, licenseRouter, liveTerminalsRouter, machineWorktreesRouter, machinesRouter, machineHeatRouter, mcpRouter, mediaRouter, memoryRouter, memoryStoresRouter, systemHealthRouter, nodePrimaryRouter, nodeWorktreesRouter, nodesRouter, notificationsRouter, openRouter, orchestratorSessionsRouter, peopleRouter, planRouter, processesRouter, profileRouter, scheduledJobsRouter, projectsRouter, providersRouter, pushRouter, readableViewRouter, reasoningTranslationRouter, rootDir, sessionEnvironmentRouter, statusRouter, tabsRouter, topicsCheckRouter, tasksRouter, terminalRouter, topicsRouter, uiStateRouter, usageRouter, needsYouRouter, digestRouter, viewsRouter, voiceRouter, worktreesRouter } = scope;
   const certificateDir = process.env.TOPICS_TLS_DIR || join(rootDir, "certs");
 
   const tlsCert = join(certificateDir, "fullchain.pem");
@@ -108,6 +108,7 @@ export async function bootHttp(scope: AfterBootSweeps) {
     worktreesRouter,
     machineWorktreesRouter,
     machinesRouter,
+    machineHeatRouter,
     nodePrimaryRouter,
     nodeWorktreesRouter,
     nodesRouter,

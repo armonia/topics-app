@@ -1,0 +1,22 @@
+[
+  {
+    "component": "client/src/components/Sidebar/HeatRow.tsx",
+    "widths": {
+      "375": "colonna-375.png",
+      "768": "colonna-768.png",
+      "1440": "colonna-1440.png",
+      "3440": "colonna-3440.png"
+    },
+    "reference": "calmo-1440.png"
+  },
+  {
+    "component": "client/src/components/Board/HeatCardLine.tsx",
+    "widths": {
+      "375": "card-375.png",
+      "768": "card-768.png",
+      "1440": "card-1440.png",
+      "3440": "card-3440.png"
+    },
+    "reference": "calmo-1440.png"
+  }
+]
