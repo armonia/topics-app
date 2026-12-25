@@ -38,6 +38,7 @@ import { QuestionsChip } from './QuestionsChip';
 import { useQuestionsHere } from './questionPlaces';
 import { openChatWithQuestions, NO_QUESTIONS, beyondQuestions, useQuestionsByChat } from '../../state/chatQuestions';
 import { ChildrenChip, TopicCardsChip, type TopicCardsChipState } from './TopicCardsNest';
+import { RowTail } from './RowTail';
 import { TopicColorDot } from '@/components/Shared/TopicColorDot';
 import { CHANNEL_MARKS } from '@/lib/brandIcons';
 import { topicColorInk } from '@/lib/topicColor';
@@ -611,11 +612,8 @@ export const TopicItem = memo(function TopicItem({
           below the top edge and the trail follows it there. Decided here and not
           with `:has` on the block: WebKit kept the two-line style after the
           second line had left, 5 to 7 px off the name. */}
-      <div className={`${ROW_TRAIL} flex items-center ${hasSecondLine ? 'self-start h-3.5 mt-1.75 md:mt-0.5 coarse:mt-1.75' : ''} ${ROW_GAP} flex-shrink-0`}>
+      <div className={`${ROW_TRAIL} flex items-center ${hasSecondLine ? 'self-start h-3.5 mt-1.75 md:mt-0.5 coarse:mt-1.75' : ''} ${ROW_GAP} flex-shrink-0 empty:hidden`}>
         {trailDot}
-        {/* Notification badge — hidden when focused so the user doesn't see a
-            count for the topic they're actively looking at. */}
-        <NotificationBadge count={shownCount} variant={onFill ? 'onFill' : 'default'} />
         {pinned && (
           <span
             className={cn('flex-shrink-0 flex items-center', onFill ? ON_FILL_TEXT_SOFT : 'text-app-text-tertiary')}
@@ -642,18 +640,12 @@ export const TopicItem = memo(function TopicItem({
           </span>
         )}
         <ServerSign services={servers} onFill={onFill} />
-        {/* Narrow, with questions and the number of news both on the line, the name takes the time's place: "59m ago" alone is three letters of it. */}
-        {(work || !inProgress) && (
-          <span className={asks && shownCount > 0 ? WIDE_ROW_ONLY : 'contents'}>
-            {work ? <WorkedMinutes work={work} onFill={onFill} /> : (
-              <RelativeTime
-                at={topic.updatedAt}
-                suffix={tr('activity.updatedAgo', { label: '{label}' })}
-                className={cn('flex-shrink-0 text-mini tabular-nums', onFill ? ON_FILL_TEXT_SOFT : 'text-app-text-tertiary')}
-              />
-            )}
-          </span>
-        )}
+      </div>
+      {/* No count while the chat is in front: it is being read. */}
+      <RowTail
+        className={hasSecondLine ? 'self-start mt-1.5 md:mt-px coarse:mt-1.5' : ''}
+        count={<NotificationBadge count={shownCount} variant={onFill ? 'onFill' : 'default'} />}
+      >
         {/* The SAME shared loader the tab bar renders, in the same 16px slot —
             so the sidebar chat row and its tab can't drift in glyph, animation
             or size. Read-only on both: stopping is a command now, not a hover
@@ -672,7 +664,19 @@ export const TopicItem = memo(function TopicItem({
             className="flex-shrink-0"
           />
         )}
-      </div>
+        {/* Narrow, with questions and the number of news both on the line, the name takes the time's place: "59m ago" alone is three letters of it. */}
+        {(work || !inProgress) && (
+          <span className={asks && shownCount > 0 ? WIDE_ROW_ONLY : 'contents'}>
+            {work ? <WorkedMinutes work={work} onFill={onFill} /> : (
+              <RelativeTime
+                at={topic.updatedAt}
+                suffix={tr('activity.updatedAgo', { label: '{label}' })}
+                className={cn('flex-shrink-0 text-mini tabular-nums', onFill ? ON_FILL_TEXT_SOFT : 'text-app-text-tertiary')}
+              />
+            )}
+          </span>
+        )}
+      </RowTail>
 
       {/* THE COMMANDS, LAST IN THE DOM AND ALWAYS AT THE SAME x.
           An empty ○ = open, one click archives (3 s to change your mind); a

@@ -69,8 +69,8 @@ describe('describeNight', () => {
 describe('formatCountdown', () => {
   test('la scadenza si legge come durata, non come orario', () => {
     expect(formatCountdown(45 * 60_000)).toBe('45 min');
-    expect(formatCountdown(2 * 3600_000)).toBe('2h');
-    expect(formatCountdown(2 * 3600_000 + 15 * 60_000)).toBe('2h 15min');
+    expect(formatCountdown(2 * 3600_000)).toBe('2 h');
+    expect(formatCountdown(2 * 3600_000 + 15 * 60_000)).toBe('2 h 15 min');
   });
 
   test('sotto il minuto non diventa «0 min»', () => {
@@ -80,6 +80,6 @@ describe('formatCountdown', () => {
 
   test('segue la lingua scelta', () => {
     expect(formatCountdown(20_000, 'en')).toBe('less than a minute');
-    expect(formatCountdown(2 * 3600_000 + 15 * 60_000, 'en')).toBe('2h 15min');
+    expect(formatCountdown(2 * 3600_000 + 15 * 60_000, 'en')).toBe('2 h 15 min');
   });
 });

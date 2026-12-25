@@ -260,7 +260,7 @@ test.describe("sidebar: an open project is one card", () => {
           .filter((n) => !n.parentElement?.querySelector('[data-testid="topic-preview"], [data-testid="topic-waiting-on"]'))
           .map((n) => {
             const row = n.closest<HTMLElement>('[role="treeitem"]');
-            const time = row?.querySelector<HTMLElement>(".row-trail .tabular-nums, .project-yield-time");
+            const time = row?.querySelector<HTMLElement>(".row-tail .tabular-nums:not([data-notification-count])");
             if (!time) return null;
             const a = n.getBoundingClientRect();
             const b = time.getBoundingClientRect();
@@ -380,7 +380,7 @@ test.describe("sidebar: an open project is one card", () => {
         const projectName = nameLeft(island.querySelector('[data-row-name="project"]'))!;
         const nav = bar.querySelector('[data-testid="sidebar-nav-row"]')!.getBoundingClientRect();
         const cards = Array.from(bar.querySelectorAll<HTMLElement>("[data-project-island]")).map((c) => c.getBoundingClientRect());
-        const times = Array.from(island.querySelectorAll<HTMLElement>(".row-trail .tabular-nums, .project-yield-time")).map((t) => card.right - t.getBoundingClientRect().right);
+        const times = Array.from(island.querySelectorAll<HTMLElement>(".row-tail .tabular-nums:not([data-notification-count])")).map((t) => card.right - t.getBoundingClientRect().right);
         const round = (x: number) => Math.round(x * 10) / 10;
         // The drawn box of a row: its rectangle less the transparent edge that keeps two grounds apart. A card nested
         // under a chat draws its button, not the line that indents it.

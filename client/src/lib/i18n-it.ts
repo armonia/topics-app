@@ -897,8 +897,8 @@ const IT: Dict = {
   'checkpoint.empty': 'Nessun checkpoint ancora. Creane uno per salvare lo stato della conversazione.',
   'time.lessThanAMinute': 'meno di un minuto',
   'time.minutes': '{n} min',
-  'time.hours': '{n}h',
-  'time.hoursMinutes': '{h}h {m}min',
+  'time.hours': '{n} h',
+  'time.hoursMinutes': '{h} h {m} min',
   'tab.menu.rename': 'Rinomina',
   'tab.menu.closeOthers': 'Chiudi le altre',
   // ZOOM: two entries to get IN, one to get OUT (LAYOUT-34, LAYOUT-40).

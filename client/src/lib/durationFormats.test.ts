@@ -4,7 +4,7 @@
  * @covers KANBAN-WORK-CLOCK-01
  */
 import { expect, test } from 'bun:test';
-import { durationText } from '../../../shared/duration';
+import { ageText, durationText } from '../../../shared/duration';
 import { fmtLive, fmtMs } from '../components/Board/format';
 import { formatDurationMs } from '../components/Chat/toolGrouping';
 import { formatTurnElapsed } from '../state/turnClock';
@@ -32,4 +32,11 @@ test('the formatters over it print its shape', () => {
   }
   expect([42 * S, 7 * M, H + 12 * M].map(fmtMs)).toEqual(['42 s', '7 min', '1 h 12']);
   expect([formatElapsedCompact(-1), formatTurnElapsed(NaN), formatRunningFor(-5)]).toEqual(['', '', '']);
+});
+
+test('an age is one figure and its unit, with the space', () => {
+  const D = 24 * H;
+  expect([20 * S, 5 * M, 3 * H, 2 * D, 30 * D, 65 * D].map((ms) => ageText(ms, 'it'))).toEqual(['ora', '5 min', '3 h', '2 g', '1 mese', '2 mesi']);
+  expect([-S, 5 * M, 3 * H, 2 * D, 65 * D].map((ms) => ageText(ms))).toEqual(['now', '5 min', '3 h', '2 d', '2 mo']);
+  expect(ageText(NaN)).toBe('');
 });

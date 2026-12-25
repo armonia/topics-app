@@ -219,9 +219,6 @@
       "raf",
       "tentativo"
     ],
-    "client/src/components/Chat/CheckpointTimeline.tsx": [
-      "hrs"
-    ],
     "client/src/components/Chat/MessageBubble.tsx": [
       "EMOJI_REGEX",
       "emojiMsg",

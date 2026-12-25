@@ -29,9 +29,9 @@ for (const view of [
     try {
       await seedTopicIntoSidebar(request, two.id);
       await goToApp(page);
-      await expect(page.locator(`[data-order-id="${two.id}"] .row-trail`)).toBeVisible();
+      await expect(page.locator(`[data-order-id="${two.id}"] .row-tail`)).toBeVisible();
       await expect(async () => {
-        const offsets = await page.locator(".row-card .row-trail").evaluateAll((trails) =>
+        const offsets = await page.locator(".row-card .row-tail").evaluateAll((trails) =>
           trails
             .filter((t) => t.getBoundingClientRect().height > 0 && t.parentElement!.querySelector('[data-row-name="chat"]'))
             .map((t) => {

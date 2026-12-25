@@ -462,7 +462,7 @@ test("a merged project's question is on the parent's row while it is folded", as
   await shot(page, "accorpato-aperto-1440");
   await chevron.click();
   // A question that stops the agent lights its chat too: the folder's number does not say again what its chip counts.
-  const news = () => header.locator(".row-trail [data-notification-count]").allTextContents();
+  const news = () => header.locator(".row-tail [data-notification-count]").allTextContents();
   const before = await news();
   await stageAttention(ws, attentionUpdated(`topic:${id}`, { state: "needs-you", reason: "question", detail: BLOCKING }));
   await expect(count(header)).toHaveText("2");

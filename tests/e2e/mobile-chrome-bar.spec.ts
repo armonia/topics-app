@@ -141,13 +141,14 @@ test.describe.serial("La chrome del telefono", () => {
     // THE HOME HAS NO TOP ROW (09/12): nothing of it is left above the list.
     await expect(page.locator('[data-testid="sidebar-topics-menu"]')).toHaveCount(0);
     await expect(page.locator('[data-testid="inbox-button"]')).toHaveCount(0);
-    // The load dot rides on the Profile door, always mounted.
-    await expect(page.locator(`${PROFILO} [data-testid="connection-status"]`)).toHaveCount(1);
+    // Nothing on the face of the Profile door: the Mac's load is inside, in words.
+    await expect(page.locator('[data-testid="connection-status"]')).toHaveCount(0);
 
     // And nothing is lost: the Profile pane's head holds the menu and the bell.
     await page.locator(PROFILO).click();
     const tools = page.locator('[data-testid="profile-home-tools"]');
     await expect(tools).toBeVisible();
+    await expect(tools.locator('[data-testid="connection-status"]')).toContainText("Carico del Mac");
     await expect(tools.locator('[data-testid="inbox-button"]')).toBeVisible();
     await tools.locator('[data-testid="sidebar-topics-menu"]').click();
     // The targets stay a finger's: the Profile door, the menu and the bell.

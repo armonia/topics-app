@@ -278,7 +278,7 @@ test.describe("Done non mente: lo stato di atterraggio sta sulla card", () => {
     await expect(card).toBeVisible({ timeout: 10000 });
     const chip = card.getByTestId("card-review-age");
     await expect(chip).toBeVisible();
-    await expect(chip).toContainText("3g");
+    await expect(chip).toContainText("3 g");
     await card.screenshot({ path: join(SHOTS, "review-attesa.png") });
   });
 

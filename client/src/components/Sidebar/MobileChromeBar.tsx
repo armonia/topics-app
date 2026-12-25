@@ -8,7 +8,7 @@ import { STATUS_ICON } from '@/lib/statusVisual';
 import { NotificationBadge } from '@/components/Shared/NotificationBadge';
 import { useT } from '@/hooks/useT';
 import { iniziali, useProfileIdentity } from './useProfileIdentity';
-import { TopicsLoadDot } from './TopicsLoadDot';
+import { useLoadSampler } from '@/hooks/useLoadSampler';
 
 /**
  * LE CINQUE PORTE, IN FONDO ALLO SCHERMO — cerca · aggiungi · board · in attesa · profilo.
@@ -167,12 +167,9 @@ export interface MobileChromeBarProps {
   waitingCount: number;
   /** The ⌘J step, taken by the sidebar. */
   onNextWaiting: () => void;
-  /** The machine-load dot's alarm (WS down, data notice). The dot rides on the
-   *  Profile door since the home lost its top row. */
-  loadAlarm: boolean;
 }
 
-export function MobileChromeBar({ onSearch, addSlot, boardInFront, onToggleBoard, onOpenProfile, mobile, waitingCount, onNextWaiting, loadAlarm }: MobileChromeBarProps) {
+export function MobileChromeBar({ onSearch, addSlot, boardInFront, onToggleBoard, onOpenProfile, mobile, waitingCount, onNextWaiting }: MobileChromeBarProps) {
   const tr = useT();
   // `keyboardVisible` and the safe-area insets stay DEVICE questions, not width
   // ones: `useMobile` still answers those. The width does not: it comes in.
@@ -262,16 +259,16 @@ export function MobileChromeBar({ onSearch, addSlot, boardInFront, onToggleBoard
     return () => radice.style.setProperty(MOBILE_CHROME_H_VAR, '0px');
   }, [attivo, forme]);
 
-  // Keyboard open: the row steps aside, the load dot does not. It is the one
-  // reader of the load sample and the `connection-status` handle, so it stays
-  // mounted (hidden) until the row comes back.
-  if (!attivo) return isMobile ? <span className="hidden"><TopicsLoadDot alarm={loadAlarm} /></span> : null;
+  // Keyboard open: the row steps aside, the reader of the load sample does not (one per window).
+  if (!attivo) return isMobile ? <LoadSampler /> : null;
 
   // Prima della prima misura non si inventa una curva: raggio standard e
   // nessuna alzata, cioè la fila dritta di uno schermo squadrato.
   const forma = (i: number): FormaScatola => forme[i] ?? { alzata: PASSO, curvatura: RADIUS_STANDARD, lato: null };
 
   return (
+    <>
+    <LoadSampler />
     <div
       ref={barraRef}
       data-testid="mobile-chrome-bar"
@@ -362,10 +359,17 @@ export function MobileChromeBar({ onSearch, addSlot, boardInFront, onToggleBoard
           guardando da che bordo dista meno — e per questo aggiungere una porta
           non ha richiesto di toccare l'arco. */}
       <div ref={(n) => { slotRefs.current[4] = n; }} className="flex flex-1 min-w-0" style={{ marginBottom: forma(4).alzata }}>
-        <PortaProfilo onClick={onOpenProfile} forma={forma(4)} loadAlarm={loadAlarm} />
+        <PortaProfilo onClick={onOpenProfile} forma={forma(4)} />
       </div>
     </div>
+    </>
   );
+}
+
+/** The phone's one reader of the load: `MacLoadLine` draws what it publishes. */
+function LoadSampler() {
+  useLoadSampler();
+  return null;
 }
 
 /**
@@ -377,12 +381,13 @@ export function MobileChromeBar({ onSearch, addSlot, boardInFront, onToggleBoard
  * affatto (`return null` arriva DOPO gli hook). Montato solo qui, la domanda si
  * fa solo dove la risposta si vede.
  */
-function PortaProfilo({ onClick, forma, loadAlarm }: { onClick: () => void; forma: FormaScatola; loadAlarm: boolean }) {
+function PortaProfilo({ onClick, forma }: { onClick: () => void; forma: FormaScatola }) {
   const tr = useT();
   const { nome, avatarUrl } = useProfileIdentity();
   const sigla = nome ? iniziali(nome) : '';
   const title = nome ? tr('sidebar.profileDoorTitleNamed', { nome }) : tr('sidebar.profileDoorTitle');
-  // No number on the face: it read as a count of the profile. The bell inside the Profile pane carries it.
+  // Nothing on the face, no number and no dot: they read as something about the person. The bell and the Mac's load
+  // are inside the Profile pane, said in words (`ProfileHomeTools`).
 
   return (
     <BottoneFila
@@ -393,10 +398,7 @@ function PortaProfilo({ onClick, forma, loadAlarm }: { onClick: () => void; form
       titolo={title}
     >
       <span className="flex min-w-0 items-center gap-1">
-        {/* The face and the load dot share one box: the dot is a badge on its
-            corner, out of flow, so the glyph stays centred in the door
-            (MOBILE-GEOM-02) whatever the dot shows. */}
-        <span className="relative flex flex-shrink-0">
+        <span className="flex flex-shrink-0">
         {avatarUrl ? (
           <img src={avatarUrl} alt="" className={`${BAR_FACE_CLASS} flex-shrink-0 rounded-full object-cover`} />
         ) : sigla ? (
@@ -410,13 +412,6 @@ function PortaProfilo({ onClick, forma, loadAlarm }: { onClick: () => void; form
         ) : (
           <CircleUser {...BAR_GLYPH} aria-hidden="true" />
         )}
-        {/* THE MACHINE'S COLOUR, moved here with the Topics menu when the
-            home lost its top row: the door that leads to them carries it.
-            Always mounted on the phone, so it stays the one reader of the
-            load sample and the `connection-status` handle. */}
-        <span className="absolute -bottom-1 -right-1 flex">
-          <TopicsLoadDot alarm={loadAlarm} />
-        </span>
         </span>
       </span>
     </BottoneFila>

@@ -13,7 +13,7 @@
  * it reads «step N of 3». Retrying has no known total: an attempt number and a
  * countdown, never a bar.
  */
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useSyncExternalStore } from 'react';
 
 type LinkState = 'connecting' | 'reconnecting' | 'offline' | 'connected';
 
@@ -163,23 +163,10 @@ export function useConnectionProgress(): ConnectionProgress {
   return useSyncExternalStore(connectionProgress.subscribe, connectionProgress.get, connectionProgress.get);
 }
 
-/** Is the link down for long enough to say so? The one rule, for the row and for the dots. */
+/** Is the link down for long enough to say so? The one rule, for the row. */
 function outageShown(p: ConnectionProgress, now: number): boolean {
   if (p.link === 'connected') return false;
   return p.refused || (p.lostAt !== null && now - p.lostAt >= OUTAGE_QUIET_MS);
-}
-
-/** `outageShown` for a surface with no clock of its own: it renders once when the quiet time is over. */
-export function useOutageShown(): boolean {
-  const p = useConnectionProgress();
-  const [now, setNow] = useState(() => Date.now());
-  const down = p.link !== 'connected';
-  useEffect(() => {
-    if (!down || p.lostAt === null) return;
-    const id = setTimeout(() => setNow(Date.now()), Math.max(0, p.lostAt + OUTAGE_QUIET_MS - Date.now()));
-    return () => clearTimeout(id);
-  }, [down, p.lostAt]);
-  return outageShown(p, now);
 }
 
 type ConnectionPhaseKey =
