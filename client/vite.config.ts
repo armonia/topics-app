@@ -33,17 +33,16 @@ function devIconPlugin(): Plugin {
 // them in that order. Every WebView this client runs in (WKWebView, WebView2,
 // WebKitGTK, Chromium) takes the woff2 and never requests the other two, yet the
 // build emitted all 40 legacy files (817 KB) into public/assets, and the Tauri
-// bundle embeds public/ into the binary. Dropping them at generateBundle leaves
-// the CSS untouched (the @font-face src lists still name them as fallbacks that
-// are never fetched) and none of the bundle gates look at font src.
+// bundle embeds public/ into the binary. They go from the CSS before Vite reads
+// it: nothing is emitted, and no @font-face names a file that is not there.
 function dropLegacyKatexFonts(): Plugin {
   return {
     name: 'topics-drop-legacy-katex-fonts',
     apply: 'build',
-    generateBundle(_, bundle) {
-      for (const name of Object.keys(bundle)) {
-        if (/KaTeX_[^/]*\.(ttf|woff)$/.test(name)) delete bundle[name];
-      }
+    enforce: 'pre',
+    transform(code, id) {
+      if (!/[\\/]katex[^/\\]*\.css/.test(id)) return null;
+      return { code: code.replace(/,\s*url\([^)]*\.(?:woff|ttf)\)\s*format\(["']?(?:woff|truetype)["']?\)/g, ''), map: null };
     },
   };
 }
@@ -89,7 +88,7 @@ function precompressAssets(): Plugin {
         try {
           buf = await fsp.readFile(file);
         } catch {
-          return; // dropped by another plugin (see dropLegacyKatexFonts)
+          return; // dropped by another plugin
         }
         if (buf.byteLength < MIN_BYTES) return;
         const [br, gz] = await Promise.all([

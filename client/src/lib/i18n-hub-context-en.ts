@@ -40,7 +40,6 @@ const HUB_CONTEXT_EN: Dict = {
   'hubContext.check.runningHint': 'contradictions arrive here and in the bell',
   'hubContext.check.failed': 'The check did not start: {why}',
   'hubContext.check.lastFailed': 'The last check did not finish: {why}',
-  'hubContext.check.vs': 'against',
   'hubContext.files': 'Read at start',
   'hubContext.files.hint': 'tap to read',
   'hubContext.skills': 'List of skills',
