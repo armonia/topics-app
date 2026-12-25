@@ -3,10 +3,10 @@
 pub use crate::queues::heavy_command::{heavy_label, is_heavy_command};
 pub use crate::queues::heavy_slot::{
     admits, Admission, HeavyPressure, HeavySlotAnswer, HeavySlotBroker, HeavySlotConfig, HeavySlotStatus, Lease, Waiter,
-    HEAVY_SLOT_DEFAULTS,
+    heavy_slots_for, HEAVY_SLOT_DEFAULTS,
 };
 pub use crate::queues::heavy_slot_default::{
-    default_heavy_slot_broker, heavy_max_wait_ms, heavy_port, pid_alive, CommandLease, HeavyCommandLine, ServerMachine,
+    default_heavy_slot_broker, heavy_max_wait_ms, heavy_port, pid_alive, pressure_off, CommandLease, HeavyCommandLine, ServerMachine,
 };
 pub use crate::queues::integration::{
     Guilty, IntegrationConflict, IntegrationMeasure, IntegrationQueue, IntegrationVerdict, DEFAULT_COLLECT_MS, DEFAULT_MAX_BATCH,

@@ -320,6 +320,10 @@ impl AgentAction {
             return self.close_run(store, &run.id, "timeout", &over_limit_reason(limit));
         }
         if !already {
+            // The machine ceiling first: the job's time limit counts from when its turn may start.
+            if !self.door.runtime.take_place(session) {
+                return Ok(());
+            }
             state.turn_started_at = Some(now);
             lock(&self.attempts).insert(run.id.clone(), state);
             match self.send_turn(store, session, &key, &job, &run.id, now as f64 + limit)? {

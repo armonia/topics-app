@@ -236,6 +236,9 @@ impl World for AppWorld {
                 frames.push(Value::Object(frame));
             }
         }
+        if let Some(app) = self.app.upgrade() {
+            frames.extend(crate::wire::turn_ceiling::queued_frames(&app));
+        }
         // The feed has seen every stream frame of this process.
         for payload in lock(&self.feed).current() {
             if let Value::Object(payload) = payload {

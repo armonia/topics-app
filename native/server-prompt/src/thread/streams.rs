@@ -122,6 +122,11 @@ impl StreamRegistry {
         self.active.get(session_key).map(|s| (s.content.as_str(), s.thinking.as_str(), s.message_id.as_str()))
     }
 
+    /// The sessions with a turn in flight.
+    pub fn session_keys(&self) -> Vec<String> {
+        self.active.keys().cloned().collect()
+    }
+
     /// The turn in flight, for as long as its entry exists: no clock here.
     pub fn is_streaming(&self, session_key: &str) -> Option<&ActiveStream> {
         self.active.get(session_key)

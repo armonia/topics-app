@@ -446,6 +446,21 @@ impl IntakePort for Ports {
         around::hold(&self.app, project_id, hold_key, session_key, payload);
     }
 
+    fn machine_has_room(&self, session_key: &str) -> bool {
+        crate::wire::turn_ceiling::has_place(&self.app, session_key)
+    }
+
+    fn hold_at_ceiling(&self, session_key: &str, key: &str, payload: String) -> bool {
+        crate::wire::turn_ceiling::door(&self.app)
+            .is_some_and(|door| door.hold(session_key, key, payload, crate::wire::turn_ceiling::held_sender(&self.app)))
+    }
+
+    fn gated_turn_opens(&self, session_key: &str) {
+        if let Some(ceiling) = crate::wire::turn_ceiling::door(&self.app).and_then(|d| d.ceiling().cloned()) {
+            ceiling.started(session_key);
+        }
+    }
+
     fn quiet_skip(&self) -> bool {
         quiet_mode::quiet_skip("chat turn", &topics_server_shared::api::process_env())
     }

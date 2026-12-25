@@ -43,6 +43,7 @@ mod system_around;
 mod tasks;
 mod tasks_api;
 mod terminals;
+pub(crate) mod turn_ceiling;
 mod usage;
 mod voice_call;
 mod worktrees;
@@ -56,6 +57,7 @@ pub fn install(app: &Arc<App>) {
     capacity::install(app);
     chat::install(app);
     chat_api::install(app);
+    turn_ceiling::install(app);
     chat_around::install(app);
     claude_code::install(app);
     context::install(app);

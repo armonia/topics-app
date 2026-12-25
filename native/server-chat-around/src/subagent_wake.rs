@@ -421,6 +421,14 @@ impl SubagentWake {
                 continue;
             }
             said_waiting = false;
+            // Asked before the batch leaves the queue: while it waits, a Stop still finds the results.
+            if !self.host.take_place(parent) {
+                let mut waiting = self.take_pending(parent);
+                self.write_ahead_of_turn(&mut waiting);
+                self.put_back(parent, waiting);
+                self.host.wait_place(parent).await;
+                continue;
+            }
             let mut batch = self.take_pending(parent);
             if batch.is_empty() {
                 return Ok(());

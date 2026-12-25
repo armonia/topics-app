@@ -110,6 +110,11 @@ pub trait ResumeHost {
     fn rate_limit_free(&self) -> Option<bool>;
     /// Why this server may not resend now.
     fn may_resume(&self) -> Option<crate::resume::resume_gate::ResumeRefusal>;
+    /// The machine ceiling on turns: false means the chat waits its place, and
+    /// the host judges it again when it comes.
+    fn take_place(&self, _session_key: &str) -> bool {
+        true
+    }
     /// `POST /api/chat` with this body. The head arrives on the receiver.
     fn send(&self, session_key: &str, body: String) -> Receiver<RouteHead>;
 

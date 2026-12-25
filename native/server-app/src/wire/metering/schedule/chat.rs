@@ -138,6 +138,13 @@ impl ChatRuntime for Chat {
         send_and_forget(&self.app, "the stop of a turn", Method::POST, "/api/chat/abort".into(), body);
     }
 
+    fn take_place(&self, session_key: &str) -> bool {
+        let Some(app) = self.app.upgrade() else { return false };
+        let Ok((_, handle)) = here(&self.app) else { return false };
+        let _runtime = handle.enter();
+        crate::wire::turn_ceiling::take_place(&app, session_key)
+    }
+
     fn turn_live(&self, session_key: &str) -> bool {
         let Some(app) = self.app.upgrade() else { return true };
         let (Some(prompt), Some(ledger)) = (app.services.find::<PromptService>(), app.services.find::<Mutex<TurnLedger>>()) else {

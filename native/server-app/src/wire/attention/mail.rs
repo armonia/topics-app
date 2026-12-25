@@ -79,6 +79,10 @@ impl Mail {
         let owner = Caller { role: Some(Role::Owner), address: std::net::Ipv4Addr::LOCALHOST.into(), via_tunnel: false, ..Caller::unknown() };
         let db = self.db.clone();
         let open = Arc::new(move |key: &str| chat_open(&db, key));
+        // Over the machine ceiling the wake stays owed, its place in line kept.
+        if open(&target.owner_id) && !crate::wire::turn_ceiling::take_place(&app, &target.owner_id) {
+            return Wake::Retry;
+        }
         topics_server_attention::post::chat_door::wake_through_router(routes, app.ctx.clone(), owner, open, &target).await
     }
 }
