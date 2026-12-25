@@ -229,6 +229,8 @@ const FIELD_RULES: Record<keyof AppSettings, FieldRule> = {
   turnCheckpointsEnabled: { kind: "bool" },
   // Keep the computer awake while an agent works. `null` = on (the default).
   keepAwakeEnabled: { kind: "bool" },
+  // Slow work down while the computer is busy. `null` = on (the default).
+  heatControlEnabled: { kind: "bool" },
   // Lead time before a scheduled job, in minutes. `null` = 0 = off.
   preJobAwakeMinutes: { kind: "int", clamp: normalizePreJobAwakeMinutes },
   // One-shot pmset wake before the next scheduled job (macOS). `null` = off.

@@ -268,7 +268,7 @@ test.describe("Il pannello auto-dispatch è un cruscotto dei consumi", () => {
     expect(m[0]!.textW).toBeGreaterThanOrEqual(m[1]!.textW - 2);
   });
 
-  test("DISPATCHDASH-02: Mac libero, «Avvia comunque» chiama start-anyway per la prima; un rifiuto si legge in italiano", async ({ page }) => {
+  test("DISPATCHDASH-02: Mac libero, «Riprendi ora» chiama start-anyway per la prima; un rifiuto si legge in italiano", async ({ page }) => {
     await stubMachine(page, 0);
     await stubQueue(page);
     const started: string[] = [];

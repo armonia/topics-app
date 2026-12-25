@@ -11,6 +11,7 @@ import { resolveStateDir } from "../lib/data-dir";
 import { readJsonStateFile } from "../lib/state-file";
 import { setHeldTurnStore, type HeldTurn, type HeldTurnStore } from "../lib/turn-ceiling-door";
 import { machineCores } from "../lib/machine-cores";
+import { sharedMachineHeat } from "../services/machine-heat";
 import { createTurnCeiling, machineNoun, setSharedTurnCeiling, turnCeilingDefaults } from "../services/turn-ceiling";
 import type { TurnLedger } from "../lib/turn-ledger";
 import type { OutboundMessage } from "../../shared/ws-outbound";
@@ -51,6 +52,8 @@ export function wireTurnCeiling(deps: {
   const ceiling = createTurnCeiling({
     activeSessions: () => openTurnSessions(deps.activeStreams, deps.turnLedger),
     // Windows reports a zero load average: not measured there, never a block.
+    // From level 3 up self-started turns wait for the computer to cool.
+    heat: () => ((sharedMachineHeat()?.level() ?? 0) >= 3 ? "the computer is too hot" : null),
     loadPerCore: () => { const l = os.loadavg()[0] ?? 0; return l > 0 ? l / Math.max(1, cores) : null; },
     onQueued: (sessionKey, queued) => {
       console.log(`[turn-ceiling] ${sessionKey}: ${queued ? "waits its place" : "starts"}`);

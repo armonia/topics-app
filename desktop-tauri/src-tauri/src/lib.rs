@@ -108,6 +108,7 @@ mod upstream_search;
 mod daemon_record;
 mod boot_degraded;
 mod reconnect_page;
+mod browser_background;
 mod browser_panes;
 mod shortcuts_menu;
 mod sidecar_boot;
@@ -432,11 +433,11 @@ pub fn run() {
             tauri::plugin::Builder::<tauri::Wry, ()>::new("nav-guard")
                 .on_navigation(|webview, url| {
                     let label = webview.label();
-                    // Detached windows host the SAME app UI as main (loaded from
-                    // tauri://localhost with ?topics=…) — they must fall through to
+                    // Detached and group windows host the SAME app UI as main (loaded
+                    // from tauri://localhost with ?topics=… or ?space=…) — they must fall through to
                     // the app-origin lock below, NOT the free-nav branch, or an
                     // external link would hijack the detached UI in place.
-                    if label != "main" && !label.starts_with("detach-") {
+                    if !hosts_topics(label) {
                         // Browser PANES navigate the open web freely, BUT block
                         // non-web schemes (file://, chrome://, view-source:) for
                         // page- or agent-driven navigation (e.g. browser_eval
@@ -560,6 +561,7 @@ pub fn run() {
             browser_panes::browser_navigate,
             browser_panes::browser_set_bounds,
             browser_panes::browser_set_visible,
+            browser_background::browser_background_hold,
             browser_panes::browser_set_page_zoom,
             browser_panes::browser_animate_bounds,
             browser_panes::browser_raise,
