@@ -111,8 +111,6 @@ export function useProjectChannels(): ByProject {
   return useSyncExternalStore(subscribe, () => view, () => view);
 }
 
-export function projectChannelsNow(): ByProject { return view; }
-
 /** The channel the reading tab shows. */
 export function useChannelInFront(): string | null {
   return useSyncExternalStore(subscribe, () => front, () => front);
