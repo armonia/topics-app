@@ -76,6 +76,7 @@ export function createTaskDispatcher(deps: DispatcherDeps): TaskDispatcher {
 
   return {
     taskForSession: (...args) => ctx.runs.taskWaitingOnSession(...args),
+    bookLiveUsage: (taskId) => ctx.usage.bookLiveUsage(taskId),
     holdWork: (...args) => ctx.usage.holdWork(...args),
     releaseWork: (...args) => ctx.usage.releaseWork(...args),
     sessionsInFlight: () => [...inFlight.values()].map((slot) => slot.sessionKey).filter((sk): sk is string => typeof sk === "string" && !!sk),
