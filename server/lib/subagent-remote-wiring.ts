@@ -21,7 +21,7 @@ import { isChildVoice } from "./subagent-remote-read";
 import { type ChildNodeCandidate } from "./subagent-remote-run";
 import { spawnRemoteChild } from "./subagent-remote-spawn";
 import { localPlaceOf, type MacOnlyResource } from "./subagent-remote-decision";
-import { classifyStayLocal } from "../services/stay-local-sweep";
+import { stayLocalMatch } from "../services/stay-local-sweep";
 
 export interface RemoteRoad {
   baseUrlOf: (machineId: string) => string | null;
@@ -45,8 +45,9 @@ export interface SpawnRemoteChildAttemptInput {
   agentType: string | null;
   /** `body.runtime` as the caller sent it: anything but "topics"/absent stays on the local path, which owns the 400. */
   runtime?: unknown;
-  /** The caller's explicit `machine`: "local" pins the child here, "node" lifts the place rules. */
+  /** The caller's explicit `machine`: "local" pins the child here, "node" gets a node or a refusal. */
   machine?: "local" | "node" | null;
+  isolation?: "inherit" | "worktree";
   runtimeReason: "asked" | "default";
   parentSessionKey: string;
 }
@@ -70,21 +71,23 @@ const GH_WORK = /\bgh\s+(pr|issue|run|api|release|repo|auth|workflow|check)\b|\b
 
 /**
  * What only this Mac can hand the child, read off the spawn prompt and profile the same way a card's
- * pin is (`classifyStayLocal`, `stay-local-sweep.ts`), plus the four a child reaches far more often
+ * pin is (`stayLocalMatch`, `stay-local-sweep.ts`), plus the four a child reaches far more often
  * than a card: a browser pane, Jarvis's channels, a live terminal session, and `gh`'s own login
  * (not a card-only credential — it is kept out of the git bundle a child carries, so it is just as
  * missing for a card's run on a node, which today has no detection of its own either). Words, not
  * certainty: a prompt that merely mentions one stays here, which costs a local child, never a
- * broken remote one.
+ * broken remote one. `gh` is looked for first: it is the one an explicit "node" does not lift, so
+ * another word of the prompt must not hide it.
  */
-export function macOnlyResourceOf(prompt: string, agentType: string | null): MacOnlyResource | null {
+export function macOnlyMatchOf(prompt: string, agentType: string | null): { resource: MacOnlyResource; word: string } | null {
   const text = `${prompt}\n${agentType ?? ""}`;
-  if (BROWSER_WORK.test(text)) return "browser";
-  if (JARVIS_WORK.test(text)) return "jarvis";
-  if (SESSION_WORK.test(text)) return "session";
-  if (GH_WORK.test(text)) return "gh";
-  if (classifyStayLocal({ text }) === "KEEP") return "macos";
-  return null;
+  const rules: [MacOnlyResource, RegExp][] = [["gh", GH_WORK], ["browser", BROWSER_WORK], ["jarvis", JARVIS_WORK], ["session", SESSION_WORK]];
+  for (const [resource, rule] of rules) {
+    const word = rule.exec(text)?.[0];
+    if (word) return { resource, word };
+  }
+  const word = stayLocalMatch({ text });
+  return word == null ? null : { resource: "macos", word };
 }
 
 /**
@@ -105,7 +108,7 @@ export function childAnswerOf(comments: readonly NodeRunComment[]): string {
 
 export type SpawnRemoteChildAttemptResult =
   | { ok: true; agentId: string; name: string; cwd: string; branch: string }
-  | { ok: false; reason: string };
+  | { ok: false; reason: string; status?: number };
 
 /** What the parent reads when a node stayed silent past the give-up window. */
 export function unreachableDetail(nodeName: string, silentMs: number, err: unknown, runId: string): string {
@@ -140,29 +143,36 @@ export function createRemoteSubagentWiring(ctx: AppContext, road: () => RemoteRo
 
   /** `null` = never eligible (`spawnRemoteChild` said no): the caller's local spawn runs unchanged. */
   async function trySpawnRemote(input: SpawnRemoteChildAttemptInput): Promise<SpawnRemoteChildAttemptResult | null> {
-    let held: string | null = null;
+    const held: string[] = [];
     const holdSeat = (machineId: string) => {
-      held = machineId;
+      held.push(machineId);
       starting.set(machineId, (starting.get(machineId) ?? 0) + 1);
     };
     try {
       return await startOnNode(input, holdSeat);
     } finally {
       // The row, when there is one, is already written: it takes over the seat.
-      if (held) starting.set(held, starting.get(held)! - 1);
+      for (const machineId of held) starting.set(machineId, starting.get(machineId)! - 1);
     }
   }
 
   async function startOnNode(input: SpawnRemoteChildAttemptInput, holdSeat: (machineId: string) => void): Promise<SpawnRemoteChildAttemptResult | null> {
-    if (input.runtime === "claude-code") return null; // decideRemoteSpawn would say the same, skip the git probe
+    const wantsNode = input.machine === "node";
+    // An explicit "node" is never answered with a child of this machine: it starts there or says why not.
+    const refused = (why: string, status?: number) => ({ ok: false as const, reason: `machine "node" cannot be honoured: ${why}`, status });
+    // A node run works on its own snapshot and returns a branch name, never a local worktree (WORKTREE-17).
+    if (wantsNode && input.isolation === "worktree") return refused("isolation \"worktree\" is a checkout on this machine; drop one of the two", 400);
+    if (input.runtime === "claude-code" && !wantsNode) return null; // decideRemoteSpawn would say the same, skip the git probe
     // An unknown runtime is the local path's 400 (`childRuntimeFor`), never a remote start.
-    if (input.runtime !== undefined && input.runtime !== null && input.runtime !== "topics") return null;
+    if (input.runtime !== undefined && input.runtime !== null && input.runtime !== "topics" && input.runtime !== "claude-code") return null;
     const id = randomUUID();
     const originCheck = await runGit(["remote", "get-url", "origin"], input.cwd);
+    const macOnly = macOnlyMatchOf(input.prompt, input.agentType);
+    let stayed = "";
     const remote = await spawnRemoteChild({
       id, cwd: input.cwd, prompt: input.prompt, name: input.name, model: input.model, effort: input.effort,
-      runtime: input.runtime === "topics" ? "topics" : undefined, isGitRepo: await isGitRepo(input.cwd),
-      macOnlyResource: macOnlyResourceOf(input.prompt, input.agentType),
+      runtime: input.runtime ?? undefined, isGitRepo: await isGitRepo(input.cwd),
+      macOnlyResource: macOnly?.resource, macOnlyWord: macOnly?.word,
       machine: input.machine ?? null,
       localPlace: localPlaceOf({
         cwd: input.cwd, prompt: input.prompt, ownCheckout: resolve(import.meta.dir, "../.."),
@@ -170,18 +180,11 @@ export function createRemoteSubagentWiring(ctx: AppContext, road: () => RemoteRo
         scratchDirs: ["/tmp", "/private/tmp", tmpdir()],
       }),
       originUrl: originCheck.code === 0 && originCheck.stdout ? originCheck.stdout : null,
-      nodes: childNodeCandidates(), holdSeat,
+      nodes: childNodeCandidates(), refreshNodes: childNodeCandidates, holdSeat,
+      onStayLocal: (why) => { stayed = why; },
       baseUrlOf: road().baseUrlOf, tokenOf: road().tokenOf, createRun: road().createRun, nodeModels: road().codingModels,
     });
-    if (!remote) {
-      // An explicit machine "node" is never silently answered with a local child: the caller learns why.
-      if (input.machine === "node") {
-        const nodes = childNodeCandidates();
-        if (!nodes.some((n) => n.load < n.slots)) return { ok: false, reason: "no node is online (no paired node with a free seat): machine \"node\" cannot be honoured" };
-        return { ok: false, reason: "no online node could take this child (no git origin, model missing on the node, bundle too large or run refused): machine \"node\" cannot be honoured" };
-      }
-      return null;
-    }
+    if (!remote) return wantsNode ? refused(stayed) : null;
     if (!remote.ok) return { ok: false, reason: remote.reason };
     insertSubagent(getDatabase(), {
       id, parentSessionKey: input.parentSessionKey, name: input.name, model: input.model, agentType: input.agentType,

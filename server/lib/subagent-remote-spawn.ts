@@ -4,7 +4,8 @@
  * `decideRemoteSpawn` (SUBAGENT-25), `snapshotParentAsBundle` (SUBAGENT-26),
  * `pickNodeForChild`/`startRemoteChildRun` (SUBAGENT-27) — this only sequences
  * them and turns "no" at any step into `null`, so the caller's local spawn
- * runs unchanged instead of failing the call.
+ * runs unchanged instead of failing the call. A "no" of one node is not yet a
+ * "no": the next free one is asked first.
  */
 import { decideRemoteSpawn, type MacOnlyResource } from "./subagent-remote-decision";
 import { snapshotParentAsBundle } from "./subagent-bundle";
@@ -22,13 +23,18 @@ export interface RemoteChildSpawnInput {
   effort: string | null;
   runtime?: "topics" | "claude-code" | null;
   macOnlyResource?: MacOnlyResource | null;
+  macOnlyWord?: string | null;
   machine?: "local" | "node" | null;
   localPlace?: string | null;
   isGitRepo: boolean;
   /** `git remote get-url origin` of `cwd`, or null when the repo has none yet. */
   originUrl: string | null;
   nodes: readonly ChildNodeCandidate[];
-  /** Called once, with the node picked, while the run is still starting. */
+  /** Seats as they are now, read again before asking a further node; absent = `nodes`. */
+  refreshNodes?: () => readonly ChildNodeCandidate[];
+  /** Told why, each time this answers `null`. */
+  onStayLocal?: (reason: string) => void;
+  /** Called for each node asked, while its run is still starting. */
   holdSeat?: (machineId: string) => void;
   baseUrlOf: (machineId: string) => string | null;
   tokenOf: (machineId: string) => string | null;
@@ -92,11 +98,6 @@ async function modelForNode(input: RemoteChildSpawnInput, machineId: string): Pr
 }
 
 /**
- * `null` means this spawn was never a candidate (`decideRemoteSpawn` said no,
- * or there is no origin for a node to find the project by): the caller's
- * local path is what actually runs, this never decided against it.
- */
-/**
  * A remote child runs as a board card, whose delivery is a short review summary with attachments the
  * parent never receives. The parent reads the card's comments, so the full answer has to be in them.
  */
@@ -108,43 +109,65 @@ export const REMOTE_CHILD_ANSWER_RULE = [
   "Put the COMPLETE answer (every table, figure and finding the task asks for) as plain text in comment_task comments before you move to review, split over several comments if it is long. Never refer to an attachment or to a 'final message' instead of writing the content. The review summary can stay short.",
 ].join("\n");
 
+/**
+ * `null` means no node takes this spawn (never a candidate, or every free one said
+ * no; `onStayLocal` says which): the caller's local path is what runs.
+ */
 export async function spawnRemoteChild(input: RemoteChildSpawnInput): Promise<RemoteChildSpawnResult | null> {
-  const decision = decideRemoteSpawn({ runtime: input.runtime, isGitRepo: input.isGitRepo, macOnlyResource: input.macOnlyResource, machine: input.machine, localPlace: input.localPlace });
-  if (!decision.remote) return null;
-  if (!input.originUrl) return null;
-  const node = pickNodeForChild(input.nodes);
-  if (!node) return null;
-  // Before the first await below: whoever picks next must see this seat taken (SUBAGENT-27).
-  input.holdSeat?.(node.machineId);
-  const branch = `topics-child-${input.id}`;
-  if (!isPlainBranchName(branch)) return null;
-  const model = await modelForNode(input, node.machineId);
-  if (model === undefined) return null;
-  const bytes = await snapshotParentAsBundle({ repoPath: input.cwd, snapshotBranch: branch, marginCommits: CHILD_BUNDLE_MARGIN_COMMITS });
-  if (!bytes) return null;
-  // The bundle rides base64 inside one JSON body: an unignored build artefact would make a
-  // gigabyte request. Over the cap the child stays here, where it needs no copy at all.
-  if (bytes.byteLength > (input.maxBundleBytes ?? MAX_CHILD_BUNDLE_BYTES)) return null;
-  const body: CreateRunBody = {
-    originTaskId: input.id,
-    originUrl: input.originUrl,
-    text: `${input.prompt}${REMOTE_CHILD_ANSWER_RULE}`,
-    description: input.name,
-    model,
-    effort: input.effort,
-    baseBranch: branch,
-    branchBundle: Buffer.from(bytes).toString("base64"),
-  };
-  let started: Awaited<ReturnType<typeof startRemoteChildRun>>;
-  try {
-    started = await startRemoteChildRun({ node, body, baseUrlOf: input.baseUrlOf, tokenOf: input.tokenOf, createRun: input.createRun });
-  } catch (err) {
-    // The node said no to this run (it has no checkout of this origin, `no_such_repo`, or it is
-    // down): the child stays here, the same "no" as every step above. Throwing made the route
-    // answer 500 and the parent's spawn failed outright on the first unknown repo (16/11).
-    console.warn(`[spawn] remote child ${input.id}: ${node.name} refused the run, staying local: ${err instanceof Error ? err.message : String(err)}`);
+  const stay = (why: string): null => {
+    input.onStayLocal?.(why);
     return null;
+  };
+  const decision = decideRemoteSpawn({ runtime: input.runtime, isGitRepo: input.isGitRepo, macOnlyResource: input.macOnlyResource, macOnlyWord: input.macOnlyWord, machine: input.machine, localPlace: input.localPlace });
+  if (!decision.remote) return stay(decision.reason);
+  if (!input.originUrl) return stay("cwd has no git origin, so a node cannot find the project");
+  const branch = `topics-child-${input.id}`;
+  if (!isPlainBranchName(branch)) return stay(`"${branch}" is not a plain branch name`);
+
+  const asked = new Set<string>();
+  const refusals: string[] = [];
+  let unaddressed: string | null = null;
+  let bytes: Uint8Array | null = null;
+  let nodes = input.nodes;
+  for (let node = pickNodeForChild(nodes); node; node = pickNodeForChild(nodes.filter((n) => !asked.has(n.machineId)))) {
+    asked.add(node.machineId);
+    // Before the first await below: whoever picks next must see this seat taken (SUBAGENT-27).
+    input.holdSeat?.(node.machineId);
+    const model = await modelForNode(input, node.machineId);
+    if (model === undefined) {
+      refusals.push(`${node.name} does not list a model for "${input.model}" (or its catalog cannot be read)`);
+    } else {
+      bytes ??= await snapshotParentAsBundle({ repoPath: input.cwd, snapshotBranch: branch, marginCommits: CHILD_BUNDLE_MARGIN_COMMITS });
+      if (!bytes) return stay("the snapshot of the parent's checkout could not be taken");
+      // The bundle rides base64 inside one JSON body: an unignored build artefact would make a
+      // gigabyte request. Over the cap the child stays here, where it needs no copy at all.
+      if (bytes.byteLength > (input.maxBundleBytes ?? MAX_CHILD_BUNDLE_BYTES)) return stay(`the snapshot of the parent's checkout is too large (${bytes.byteLength} bytes)`);
+      const body: CreateRunBody = {
+        originTaskId: input.id,
+        originUrl: input.originUrl,
+        text: `${input.prompt}${REMOTE_CHILD_ANSWER_RULE}`,
+        description: input.name,
+        model,
+        effort: input.effort,
+        baseBranch: branch,
+        branchBundle: Buffer.from(bytes).toString("base64"),
+      };
+      try {
+        const started = await startRemoteChildRun({ node, body, baseUrlOf: input.baseUrlOf, tokenOf: input.tokenOf, createRun: input.createRun });
+        if (started.ok) return { ok: true, machineId: node.machineId, runId: started.runId, branch };
+        unaddressed = started.reason;
+      } catch (err) {
+        // The node said no to this run (it has no checkout of this origin, the bundle does not
+        // apply there, or it is down): the next one is asked. Throwing made the route answer 500
+        // and the parent's spawn failed outright on the first unknown repo (16/11).
+        const why = err instanceof Error ? err.message : String(err);
+        console.warn(`[spawn] remote child ${input.id}: ${node.name} refused the run: ${why}`);
+        refusals.push(`${node.name} refused the run: ${why}`);
+      }
+    }
+    nodes = input.refreshNodes?.() ?? input.nodes;
   }
-  if (!started.ok) return { ok: false, reason: started.reason };
-  return { ok: true, machineId: node.machineId, runId: started.runId, branch };
+  if (refusals.length) return stay(refusals.join("; "));
+  if (unaddressed) return { ok: false, reason: unaddressed };
+  return stay("no node is online (no paired node with a free seat)");
 }

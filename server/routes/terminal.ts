@@ -852,19 +852,20 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
         // The caller's isolation request must only ever answer with a real
         // worktree or an error, so it skips this fast path entirely and falls
         // through to the worktree creation below, which already holds that bar.
-        if (isolation !== "worktree") {
+        // Asked together with machine "node" it is refused there, never run here.
+        if (isolation !== "worktree" || body.machine === "node") {
           const chosenNameForRemote = typeof body.name === "string" && body.name ? body.name : null;
           const remote = await remoteChildren.trySpawnRemote({
             cwd, prompt, name: chosenNameForRemote ?? `agent ${crypto.randomUUID().slice(0, 8)}`,
             model: launch.model, modelSource: launch.modelSource, modelNote: launch.modelNote,
             effort: launch.effort, agentType: launch.agent,
-            runtime: body.runtime,
+            runtime: body.runtime, isolation,
             machine: body.machine === "local" || body.machine === "node" ? body.machine : null,
             runtimeReason: body.runtime === "topics" ? "asked" : "default",
             parentSessionKey: parentKey,
           });
           if (remote) {
-            if (!remote.ok) return errorResponse(502, `Failed to start sub-agent on a node: ${remote.reason}`);
+            if (!remote.ok) return errorResponse(remote.status ?? 502, `Failed to start sub-agent on a node: ${remote.reason}`);
             broadcastTerminalSessions();
             return json({
               agentId: remote.agentId, name: remote.name, cwd: remote.cwd, branch: remote.branch, runtime: "topics",
