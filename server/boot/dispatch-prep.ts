@@ -11,7 +11,7 @@ import { claudeReadingOf } from "../usage/quota-readings";
 import { isClientFolder } from "../usage/hub-project-budget";
 import { cachedQuotaReader, createCloudAccountRotation, listSwitcherCloudAccounts } from "../providers/claude-cloud/accounts";
 import { cloudConfigDirs, cloudQuotaLeft, switcherAccountQuota } from "../providers/claude-cloud/creds";
-import { cloudLaunchAccounts, cloudPaceHoldReason, cloudSeats, currentCloudPace, resetCloudPaceCache, setCloudPaceSeats } from "../usage/cloud-pace";
+import { cloudLaunchAccounts, cloudPaceHoldReason, cloudSeats, currentCloudPace, currentCloudSessionLimit, pacedSlots, resetCloudPaceCache, setCloudPaceSeats } from "../usage/cloud-pace";
 import { runtimeStatePath } from "../lib/runtime-state";
 import { CLAUDE_CLOUD_RUNS, instanceEntryPath } from "../lib/instance-files";
 import { createSwapFreezeLedger, fileLedgerIo, thawLedgerAtBoot } from "../services/swap-freeze-ledger";
@@ -573,21 +573,24 @@ export function bootDispatchPrep(scope: AfterRouters1) {
   const cloudEnabled = cloudGate.enabled;
 
   // What the tray reads on the cloud row: live sessions and, when it is off, why.
-  setCloudCapacityReader(() => ({
-    liveSessions: cloudNode.liveCount(),
-    accounts: cloudRotation?.rows((a) => cloudNode.liveCountOf(a)) ?? null,
-    quotaLeft: cloudQuotaLeft(),
-    measuredSlots: cloudNode.slots.slots(),
-    slotsReason: cloudNode.slots.snapshot().reason,
-    pace: (currentCloudPace()?.accounts ?? []).map(({ account, usedPct, ratePerHour, allowedPerHour, resetsAtMs, over }) => ({ account, usedPct, ratePerHour, allowedPerHour, resetsAtMs, over })),
-    offReason: cloudOffReason({
-      enabled: cloudEnabled(),
-      switchedOff: process.env.TOPICS_CLAUDE_CLOUD === "0",
-      configDirs: cloudConfigDirs().length,
-      env: cloudNode.environmentReady(),
-      switcherAccounts: cloudConfigDirs().length > 0 ? listSwitcherCloudAccounts().length : 0,
-    }),
-  }));
+  setCloudCapacityReader(() => {
+    const seats = pacedSlots(cloudNode.slots.slots(), cloudNode.slots.snapshot().reason, currentCloudSessionLimit());
+    return {
+      liveSessions: cloudNode.liveCount(),
+      accounts: cloudRotation?.rows((a) => cloudNode.liveCountOf(a)) ?? null,
+      quotaLeft: cloudQuotaLeft(),
+      measuredSlots: seats.slots,
+      slotsReason: seats.reason,
+      pace: (currentCloudPace()?.accounts ?? []).map(({ account, usedPct, ratePerHour, allowedPerHour, resetsAtMs, over }) => ({ account, usedPct, ratePerHour, allowedPerHour, resetsAtMs, over })),
+      offReason: cloudOffReason({
+        enabled: cloudEnabled(),
+        switchedOff: process.env.TOPICS_CLAUDE_CLOUD === "0",
+        configDirs: cloudConfigDirs().length,
+        env: cloudNode.environmentReady(),
+        switcherAccounts: cloudConfigDirs().length > 0 ? listSwitcherCloudAccounts().length : 0,
+      }),
+    };
+  });
 
   const ensureCloudRow = () => {
     // Un nodo accoppiato che si chiama proprio «claude-cloud» resta suo: non gli si riscrive l'indirizzo.
