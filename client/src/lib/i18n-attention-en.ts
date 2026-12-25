@@ -25,7 +25,7 @@ const ATTENTION_EN: Dict = {
   'sidebar.state.working': 'At work',
   'sidebar.state.rest': 'The rest',
   'inbox.title': 'To look at',
-  'inbox.button.count': 'To look at: {n}, {m} waiting for you',
+  'inbox.button.count': 'To look at: {n}, {m} to decide',
   'inbox.tab.now': 'Now',
   'inbox.tab.history': 'History',
   'inbox.empty': 'Nothing waits for you.',

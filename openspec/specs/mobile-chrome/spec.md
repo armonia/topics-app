@@ -24,8 +24,9 @@ l'app di Claude). La lista SHALL partire a `--sat` più un passo della colonna
 - il menu «Topics» (`sidebar-topics-menu`) e la campanella (`inbox-button`)
   SHALL stare in testa alla pane Profilo (`profile-home-tools`);
 - il pallino del carico (`connection-status`) SHALL stare sulla porta Profilo
-  della fila in basso, sempre montato;
-- il foglio dell'Inbox SHALL restare montato, così «In attesa» e ogni
+  della fila in basso, sempre montato; sulla faccia NON SHALL esserci alcun
+  numero (dal 25/12): il conto delle cose da guardare sta sulla campanella;
+- il foglio dell'Inbox SHALL restare montato, così «Chat ferme» e ogni
   `OPEN_INBOX_EVENT` lo aprono ancora.
 Il desktop non cambia.
 
@@ -79,7 +80,7 @@ dei glifi (±1px).
 ### Requirement: MOBILE-CHROME-10 — Cerca sta nel design system e dentro la safe area
 
 Sotto i 768px Cerca SHALL aprirsi nel foglio unico delle porte della barra
-(`DoorSheet`, lo stesso di «In attesa» e «Nuova»), col campo di ricerca del
+(`DoorSheet`, lo stesso di «Chat ferme» e «Nuova»), col campo di ricerca del
 design system sotto l'header, e il contenuto SHALL stare dentro la safe area:
 il foglio parte sotto `--sat`, l'ultima riga sta sopra l'indicatore (`--sab`).
 
@@ -92,11 +93,11 @@ il foglio parte sotto `--sat`, l'ultima riga sta sopra l'indicatore (`--sab`).
 - **AND** il foglio e il campo stanno sotto `--sat` e l'ultima riga sta sopra l'indicatore
 - **AND** il foglio si chiude dal suo bottone di chiusura
 
-### Requirement: MOBILE-CHROME-11 — «In attesa» risponde sempre, a coda vuota apre l'Inbox
+### Requirement: MOBILE-CHROME-11 — «Chat ferme» risponde sempre, a coda vuota apre l'Inbox
 
-Sotto i 768px la porta «In attesa» SHALL essere sempre abilitata: con la coda
+Sotto i 768px la porta «Chat ferme» SHALL essere sempre abilitata: con la coda
 fa il passo di ⌘J (CHAT-WAIT-04, provato lì), a coda vuota SHALL aprire la
-pagina In attesa (il Now dell'Inbox) invece di restare muta. Il nome
+pagina Da guardare (il Now dell'Inbox) invece di restare muta. Il nome
 accessibile SHALL portare il numero, zero compreso.
 
 #### Scenario: a coda vuota apre il Now
@@ -105,9 +106,9 @@ accessibile SHALL portare il numero, zero compreso.
 - **WHEN** la si tocca
 - **THEN** si apre il pannello Inbox sul Now
 
-### Requirement: MOBILE-CHROME-14 — «In attesa» non resta mai vuota
+### Requirement: MOBILE-CHROME-14 — «Chat ferme» non resta mai vuota
 
-Sotto i 768px il foglio che «In attesa» apre SHALL dire sempre in che fase è:
+Sotto i 768px il foglio che «Chat ferme» apre SHALL dire sempre in che fase è:
 mentre il suo pezzo di codice viaggia SHALL mostrare lo stato di caricamento
 del design system (`LoadingState`, `data-loading`), se il pezzo non arriva
 SHALL mostrare l'errore (`ErrorState`, `data-error`) con un tasto Riprova che
@@ -117,7 +118,7 @@ queste fasi è il difetto.
 
 #### Scenario: rete lenta, poi un errore, poi Riprova
 - **GIVEN** un viewport da telefono e il pezzo del pannello rallentato
-- **WHEN** si tocca «In attesa»
+- **WHEN** si tocca «Chat ferme»
 - **THEN** entro un secondo il foglio mostra lo stato di caricamento
 - **WHEN** il pezzo fallisce
 - **THEN** il foglio mostra l'errore con Riprova

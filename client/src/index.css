@@ -2536,6 +2536,25 @@ input[type="range"]::-webkit-slider-thumb {
  * `railClear`: one command on a closed project, two on an open one), and only
  * then is trimmed. */
 .project-hub-hint { display: none; }
+
+/* THE NAME WINS THE ROW. Its button shrinks a millionth of what this box does, so a pixel is taken from the name only
+ * when the box has none left. Inside, what no longer fits wraps WHOLE onto a line the fixed height hides: the quota with
+ * the hub's signals first, then the time. The zero-wide first item is what gives the time a line to leave: its margin
+ * cancels the gap, and one pixel more is the slack for rounding (paid back by the padding). No measure in JS. */
+.project-yield {
+  display: flex; flex: 0 1000000 auto; flex-flow: row-reverse wrap; align-items: center; align-content: flex-start;
+  gap: 0 8px; min-width: 0; height: 16px; line-height: 16px; padding-right: 1px; overflow: hidden;
+}
+.project-yield::before { content: ""; width: 0; height: 16px; margin-left: -9px; }
+.project-yield > * { height: 16px; }
+.project-yield-quota:empty { display: none; }
+@media (hover: hover) {
+  /* The commands of an open row float over its last 58px (74 under 768): with no signal there, the room stays free. */
+  .project-yield { min-width: max(0px, 46px - var(--row-tail, 0px)); }
+  .row-card:hover:has(> .row-actions) > .project-yield { opacity: 0; }
+  .row-card:hover:has(> .project-hub-hint) > .project-yield { opacity: 1; }
+}
+@media (hover: hover) and (width < 768px) { .project-yield { min-width: max(0px, 62px - var(--row-tail, 0px)); } }
 .project-hub-hint-words { white-space: nowrap; }
 @media (hover: hover) {
   /* The floor is the number (up to «100%»): a flex item's own minimum is its
@@ -2546,7 +2565,12 @@ input[type="range"]::-webkit-slider-thumb {
   /* `--board-chip` is the room of the row's board chip, set by `ProjectBoardChip`. */
   .row-card:hover:has(> .project-hub-hint) > [data-testid^="project-toggle-"] { flex: 0 0 auto; max-width: calc(100% - 88px - var(--board-chip, 0px)); }
   .row-card:hover:has(> .project-hub-hint[data-open]) > [data-testid^="project-toggle-"] { max-width: calc(100% - 116px - var(--board-chip, 0px)); }
+  .row-card:hover:has(> .project-hub-hint) > .project-yield > .project-yield-time { display: none; }
   .row-card:hover:has(> .project-hub-hint) > .row-trail { display: none; }
+  /* The quota and the signals are items of the row again, before the share. */
+  .row-card:hover:has(> .project-hub-hint) > .project-yield,
+  .row-card:hover:has(> .project-hub-hint) .project-yield-quota { display: contents; }
+  .row-card:hover:has(> .project-hub-hint) > .project-yield::before { content: none; }
   /* Who gives way when the row is short (an open project inside its island,
    * a wide font): the hint's words, then the hub's signals, never the number
    * or the name (name > arrow > share > signals). The signals' shrink factor
@@ -2561,8 +2585,8 @@ input[type="range"]::-webkit-slider-thumb {
    * One pixel more than the gap is the slack for the signals' tiny shrink
    * factor: with room the box still loses a fraction of a pixel, and without
    * the slack that fraction alone wrapped the mark off a row that had room. */
-  .row-card:hover:has(> .project-hub-hint) > .project-hub-signals { flex: 0 0.001 auto; min-width: 0; flex-wrap: wrap; height: 16px; overflow: hidden; }
-  .row-card:hover:has(> .project-hub-hint) > .project-hub-signals::before { content: ""; height: 16px; margin-inline-end: calc(-0.375rem - 1px); }
+  .row-card:hover:has(> .project-hub-hint) .project-hub-signals { flex: 0 0.001 auto; min-width: 0; flex-wrap: wrap; height: 16px; overflow: hidden; }
+  .row-card:hover:has(> .project-hub-hint) .project-hub-signals::before { content: ""; height: 16px; margin-inline-end: calc(-0.375rem - 1px); }
 }
 
 /* ── ONE TAB, THREE ZONES: the slot is where state lives (TABSLOT-01/02) ─────

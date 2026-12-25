@@ -100,7 +100,7 @@ function weekWords(p: HubProject, tr: Tr): string {
 }
 
 /** The row's signals and its hover hint; direct children of the row, so the row's CSS can trade them on hover. */
-export function ProjectHubMark({ projectPath, expanded, onFill }: { projectPath: string; expanded: boolean; onFill: boolean }) {
+export function ProjectHubMark({ projectPath, onFill }: { projectPath: string; onFill: boolean }) {
   const tr = useT();
   const locale = useLocale();
   const p = useHubProject(projectPath);
@@ -112,9 +112,8 @@ export function ProjectHubMark({ projectPath, expanded, onFill }: { projectPath:
   const outside = workingOutside(p);
   const priority = p.priority === 'normale' ? null : tr(`projectHub.priorityIs.${p.priority}`);
   const tone = onFill ? 'opacity-80' : '';
+  if (!over && !hold && outside <= 0 && !priority) return null;
   return (
-    <>
-      {(over || hold || outside > 0 || priority) && (
         <span
           data-testid="project-hub-mark"
           data-hold={p.hold && hold ? p.hold : undefined}
@@ -150,7 +149,18 @@ export function ProjectHubMark({ projectPath, expanded, onFill }: { projectPath:
             </span>
           )}
         </span>
-      )}
+  );
+}
+
+/** The project's share of the week, shown on hover: a direct child of the row (index.css). */
+export function ProjectHubHint({ projectPath, expanded }: { projectPath: string; expanded: boolean }) {
+  const tr = useT();
+  const locale = useLocale();
+  const p = useHubProject(projectPath);
+  if (!p) return null;
+  const busy = working(p);
+  const hold = busy > 0 ? null : holdWords(p, tr, locale);
+  return (
       <span
         data-testid="project-hub-week"
         className="project-hub-hint text-mini tabular-nums text-app-text-tertiary whitespace-nowrap"
@@ -161,7 +171,6 @@ export function ProjectHubMark({ projectPath, expanded, onFill }: { projectPath:
         <span className="flex-shrink-0">{weekShare(shownShare(p))}%</span>
         <span className="project-hub-hint-words">{'\u00a0'}{tr(p.budgetPct !== null ? 'projectHub.weekTailClaude' : 'projectHub.weekTail')}</span>
       </span>
-    </>
   );
 }
 

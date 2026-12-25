@@ -5064,20 +5064,23 @@ SHALL commutare la griglia sul gruppo della meta, e la query NON SHALL comparire
 
 ### Requirement: CHAT-WAIT-04 — Sul telefono la stessa coda è una porta in fondo
 
-La fila in fondo al telefono (`MobileChromeBar`) SHALL avere una porta «In
-attesa», prima del Profilo, con il glifo `Hourglass` della sezione «Attende te».
+La fila in fondo al telefono (`MobileChromeBar`) SHALL avere una porta «Chat
+ferme», prima del Profilo, con il glifo `Hourglass` della sezione «Attende te».
 
 - Il numero sulla porta SHALL essere la lunghezza della coda di CHAT-WAIT-03,
   letta dallo stesso store: numero e mete non possono divergere, e una chat
   fissata dentro un progetto conta una volta.
 - Premerla SHALL fare lo stesso passo di ⌘J (evento `topics:next-waiting`).
 - A coda vuota la porta SHALL restare al suo posto, ABILITATA, e premerla
-  SHALL aprire la pagina In attesa (il Now dell'Inbox, evento
+  SHALL aprire la pagina Da guardare (il Now dell'Inbox, evento
   `topics:open-inbox`) invece di restare muta (mobile-chrome-feedback A5): le
   altre porte NON SHALL spostarsi quando il numero cambia.
 - Il nome accessibile della porta SHALL portare il numero, zero compreso
-  («In attesa, 3», «In attesa, 0»): il numero sulla porta è solo disegnato, e il
+  («Chat ferme ad aspettarti: 3», «…: 0»): il numero sulla porta è solo disegnato, e il
   titolo resta il suggerimento.
+- Le parole SHALL distinguere i due conti: la porta dice le chat FERME, la
+  campanella quante cose da guardare sono «da decidere» (card, decisioni,
+  domande). Due numeri diversi non SHALL avere lo stesso nome.
 - Il Profilo SHALL restare l'ultima porta; ogni porta SHALL restare almeno 44 px
   e la fila SHALL continuare a seguire la curva dello schermo agli estremi.
 

@@ -1,10 +1,6 @@
 /**
- * The notification count on the phone's Profile door (MOBILE-CHROME-16).
- *
- * The home lost its top row and the bell moved into the Profile pane, so the
- * count must still be readable from the home: it rides on the Profile door as
- * a corner badge (iOS tab bar), the same NotificationBadge as InboxBell, next
- * to the load dot without covering it, and the door's name carries the number.
+ * No number on the phone's Profile door (MOBILE-CHROME-07): on the face it read
+ * as something about the profile. The bell inside the Profile pane says it.
  *
  * @covers LAYOUT-02
  */
@@ -20,7 +16,7 @@ test.use({ viewport: { width: 402, height: 874 }, hasTouch: true, isMobile: true
 
 const DOOR = '[data-testid="mobile-chrome-profile"]';
 
-test("MOBILE-CHROME-16 — the Profile door shows the notification count", async ({ page, request }) => {
+test("MOBILE-CHROME-07: the count is on the bell inside Profile, never on the face", async ({ page, request }) => {
   const boardId = boardIdFor(`${canonicalTmpRoot()}/e2e-profile-door-badge`);
   await ensureBoardProject(request, boardId);
   const created = await request.post(`${E2E_BASE}/api/boards/${boardId}/tasks`, { data: { text: "Review the door badge", status: "review" } });
@@ -35,23 +31,12 @@ test("MOBILE-CHROME-16 — the Profile door shows the notification count", async
     expect(n, "the seeded card must be a notification").toBeGreaterThan(0);
 
     const door = page.locator(DOOR);
-    const badge = door.getByTestId("mobile-chrome-profile-count");
-    // Read from the home, nothing opened.
-    await expect(badge).toHaveAttribute("data-notification-count", String(n), { timeout: 20_000 });
-    await expect(page.getByTestId("profile-home-tools")).toHaveCount(0);
-    await expect(door).toHaveAttribute("aria-label", new RegExp(`\\b${n}\\b`));
-
-    const d = (await door.boundingBox())!;
-    const b = (await badge.boundingBox())!;
-    const dot = (await door.getByTestId("connection-status").boundingBox())!;
-    // Inside the door.
-    expect(b.x).toBeGreaterThanOrEqual(d.x);
-    expect(b.y).toBeGreaterThanOrEqual(d.y);
-    expect(b.x + b.width).toBeLessThanOrEqual(d.x + d.width);
-    expect(b.y + b.height).toBeLessThanOrEqual(d.y + d.height);
-    // Not over the load dot.
-    const overlap = b.x < dot.x + dot.width && dot.x < b.x + b.width && b.y < dot.y + dot.height && dot.y < b.y + b.height;
-    expect(overlap, "badge and load dot must not overlap").toBe(false);
+    // The ledger has arrived once the bell of the pane says it; then the face is read.
+    await door.click();
+    await expect(page.getByTestId("profile-home-tools").getByTestId("inbox-count")).toHaveText(String(n), { timeout: 20_000 });
+    await expect(door.locator("[data-notification-count]")).toHaveCount(0);
+    await expect(door).not.toHaveAttribute("aria-label", /\d/);
+    await expect(door.getByTestId("connection-status")).toBeAttached();
 
     const bar = (await page.getByTestId("mobile-chrome-bar").boundingBox())!;
     await page.screenshot({ path: "test-results/mobile-profile-door-badge-402.png", clip: { x: 0, y: bar.y - 8, width: 402, height: 874 - bar.y + 8 } });

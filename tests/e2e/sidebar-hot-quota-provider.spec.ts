@@ -74,9 +74,9 @@ test.describe("a spent quota", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     const door = page.getByTestId("mobile-chrome-profile");
     await expect(door).not.toContainText("%");
-    await bellSaysIt(page, "mobile-chrome-profile-count", async () => {
-      await page.evaluate((name) => window.dispatchEvent(new CustomEvent(name)), OPEN_INBOX_EVENT);
-    });
+    // The face carries no number (MOBILE-CHROME-07): the bell inside the Profile pane does.
+    await door.click();
+    await bellSaysIt(page, "inbox-count", () => page.getByTestId("inbox-button").click());
     await page.screenshot({ path: testInfo.outputPath("after-390.png") });
   });
 });
