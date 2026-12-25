@@ -252,7 +252,8 @@ async function navigateAndOpenTerminal(page: Page, terminalPage: TerminalPage) {
   await projectHeader.hover();
   const addBtn = projectHeader
     .locator("..")
-    .locator('button[title="Aggiungi al progetto"]');
+    .getByTestId("new-tab-button")
+    .first();
   await addBtn.waitFor({ state: "visible", timeout: 5_000 });
   await addBtn.click();
 
