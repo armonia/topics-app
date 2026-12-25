@@ -65,12 +65,15 @@ test.describe("Scheduled jobs switched on from a chat question", () => {
     const row = form.getByTestId("ask-enables-job");
     await expect(row).toHaveAttribute("data-verdict", "switchable", { timeout: 15_000 });
     await expect(row).toContainText(JOB);
-    // The four widths the design-system gate asks for; the CI uploads the folder.
+    // The four widths the design-system gate asks for. PNG: the pull request job uploads only those.
     for (const width of [375, 768, 1440, 3440]) {
       await page.setViewportSize({ width, height: 900 });
-      await row.scrollIntoViewIfNeeded();
-      await expect(row).toBeVisible();
-      await page.screenshot({ path: `test-results/visual-proof/ask-enables-${width}.jpg`, type: "jpeg", quality: 80 });
+      // Crossing the mobile breakpoint remounts the pane: the row found before is detached.
+      await expect(async () => {
+        await row.scrollIntoViewIfNeeded({ timeout: 2_000 });
+        await expect(row).toHaveAttribute("data-verdict", "switchable", { timeout: 2_000 });
+      }).toPass({ timeout: 15_000 });
+      await page.screenshot({ path: `test-results/visual-proof/ask-enables-${width}.png` });
     }
     await page.setViewportSize({ width: 1440, height: 900 });
 
