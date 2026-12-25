@@ -260,6 +260,26 @@ test.describe("in the app on this computer", () => {
     await expect(notice).toHaveCount(0);
   });
 
+  test("letters typed faster than the page draws are all there (WINDOW-08)", async ({ page, request }) => {
+    const path = join(seedHome(), "Documents", "Letter to the gallery.txt");
+    await appOnThisComputer(page, request, E2E_BASE);
+    await openOn(page, join(path, ".."));
+    await row(page, "Letter to the gallery.txt").dblclick();
+    const editor = page.getByTestId("home-file").filter({ visible: true }).locator(".cm-content");
+    await editor.click();
+    await page.keyboard.press("ControlOrMeta+a");
+    // One letter per task, with no frame in between: the text the parent hands back is always a late one.
+    const typed = Array.from({ length: 400 }, (_, i) => String.fromCharCode(97 + (i % 26))).join("");
+    await page.evaluate(async (text) => {
+      const turn = new MessageChannel();
+      for (const letter of text) {
+        document.execCommand("insertText", false, letter);
+        await new Promise<void>((done) => { turn.port1.onmessage = () => done(); turn.port2.postMessage(0); });
+      }
+    }, typed);
+    await expect(editor).toHaveText(typed);
+  });
+
   test("the disk is full: it is said, and what was typed is still in the editor to save again", async ({ page, request }) => {
     const path = join(seedHome(), "Documents", "Letter to the gallery.txt");
     await appOnThisComputer(page, request, E2E_BASE);
