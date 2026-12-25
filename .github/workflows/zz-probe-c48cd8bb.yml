@@ -29,9 +29,9 @@ jobs:
         run: npx playwright test home-panel-server-down --project=chromium --project=webkit --reporter=list --retries=0 --repeat-each=3 --trace off > run.log 2>&1 || code=$?; grep -v '\[test-server\]\|\[DB\]\|\[HTTP\]' run.log; exit ${code:-0}
       - name: Same test on the client of main (expected red)
         run: |
-          git fetch --depth=1 origin main
+          git fetch --depth=1 origin 5661f7f68e67f34e6195b7fc10b5acd8f166c50b
           git checkout FETCH_HEAD -- client/src
-          bun run build:client > /dev/null
+          bun run build:client > build.log 2>&1 || { tail -30 build.log; exit 1; }
           npx playwright test home-panel-server-down --project=chromium --project=webkit --reporter=list --retries=0 --repeat-each=2 --trace off > red.log 2>&1 || code=$?
           grep -v '\[test-server\]\|\[DB\]\|\[HTTP\]' red.log | grep '✓\|✘\|Error\|passed\|failed\|getByTestId\|locator(\|> [0-9]'
           echo "EXIT ON MAIN ${code:-0}"
