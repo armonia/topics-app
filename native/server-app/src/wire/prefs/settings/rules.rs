@@ -4,6 +4,7 @@
 
 mod worktree_root;
 
+use topics_server_metering::schedule::deliver::settings::{parse_delivery_settings, DeliverySettings};
 use std::path::PathBuf;
 
 use serde_json::{json, Map, Value};
@@ -255,6 +256,11 @@ pub fn validate(body: &Map<String, Value>, machine: &Machine) -> Result<Validate
             Err(message) => errors.push(json!({ "field": name, "message": message })),
         }
     }
+    // Stored as parsed: the text the guard judged is the text the runtime reads.
+    if let Some(text) = patch.get("scheduledDelivery").and_then(Value::as_str) {
+        let parsed = serde_json::from_str::<Value>(text).ok().filter(Value::is_object);
+        patch.insert("scheduledDelivery".into(), parsed.map_or(Value::Null, |v| v.to_string().into()));
+    }
     // The server decides where the cleanup may look: the root is judged against the disk.
     if let Some(raw) = body.get("worktreeRoot").and_then(Value::as_str).filter(|r| !trim(r).is_empty()) {
         errors.retain(|e| e["field"] != "worktreeRoot");
@@ -297,16 +303,64 @@ pub fn loosens_guard(current: &Map<String, Value>, patch: &Map<String, Value>, _
             return true;
         }
     }
-    // From listing to removing folders: a removal cannot be undone. Back to `list` stays free.
-    if patch.contains_key("worktreeGcMode") {
-        let env = |name: &str| std::env::var(name).ok();
-        let mode = |row: &Map<String, Value>| topics_server_worktrees::api::resolve_worktree_gc_mode(row.get("worktreeGcMode").and_then(Value::as_str), &env);
-        if mode(current) == topics_server_worktrees::api::GcMode::List && mode(&after) == topics_server_worktrees::api::GcMode::Remove {
+    // Letting the cleanup remove more folders: a removal cannot be undone. Toward `list` stays free.
+    if patch.contains_key("worktreeGcMode") && gc_mode_loosens(current, &after) {
+        return true;
+    }
+    // `ask` to `auto` lets agents start jobs alone, and a new receiver or sending
+    // command moves what the person approved.
+    if patch.contains_key("scheduledDelivery") {
+        let (was, next) = (delivery_of(current), delivery_of(&after));
+        if was.agent_jobs == "ask" && next.agent_jobs == "auto" {
+            return true;
+        }
+        if (next.owner.is_some() && next.owner != was.owner) || (next.adapter.is_some() && next.adapter != was.adapter) {
             return true;
         }
     }
     patch.contains_key("agentDeletableFolders")
         && widens_erasable_folders(current.get("agentDeletableFolders").and_then(Value::as_str), patch.get("agentDeletableFolders").and_then(Value::as_str))
+}
+
+/// How much the cleanup may remove: list, saved, remove. Nothing written is
+/// `saved`, Bun's default, and `list` in the environment wins.
+fn gc_reach(row: &Map<String, Value>, env: Option<&str>) -> u8 {
+    let clean = |raw: &str| trim(raw).to_lowercase();
+    let from_env = env.map(clean).unwrap_or_default();
+    if from_env == "list" {
+        return 0;
+    }
+    match row.get("worktreeGcMode").and_then(Value::as_str).map_or(from_env, clean).as_str() {
+        "" | "saved" => 1,
+        "remove" => 2,
+        _ => 0,
+    }
+}
+
+/// Compared without the environment too: a `remove` stored under an environment
+/// that says `list` would wake up the day that variable goes.
+fn gc_mode_loosens(before: &Map<String, Value>, after: &Map<String, Value>) -> bool {
+    let env = std::env::var("TOPICS_WORKTREE_GC_MODE").ok();
+    [env.as_deref(), None].iter().any(|env| gc_reach(after, *env) > gc_reach(before, *env))
+}
+
+fn delivery_of(row: &Map<String, Value>) -> DeliverySettings {
+    let env = std::env::var("TOPICS_OWNER_ALERT_COMMAND").ok();
+    parse_delivery_settings(row.get("scheduledDelivery").and_then(Value::as_str), env.as_deref())
+}
+
+/// Does `patch` take away a delivery setting the person wrote: all of it, its
+/// receiver or its sending command?
+pub fn removes_delivery(current: &Map<String, Value>, patch: &Map<String, Value>) -> bool {
+    let Some(after) = patch.get("scheduledDelivery") else { return false };
+    if current.get("scheduledDelivery").and_then(Value::as_str).is_none_or(str::is_empty) {
+        return false;
+    }
+    if after.as_str().is_none_or(str::is_empty) {
+        return true;
+    }
+    let (was, next) = (delivery_of(current), delivery_of(patch));
+    (was.owner.is_some() && next.owner.is_none()) || (was.adapter.is_some() && next.adapter.is_none())
 }
 
 #[cfg(test)]
