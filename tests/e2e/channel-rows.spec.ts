@@ -51,8 +51,11 @@ const shell = (page: Page, name: string): Locator => page.locator("[data-project
 async function expand(page: Page, name: string, open = true) {
   const chevron = page.getByTestId(`project-chevron-${name}`);
   await expect(chevron).toBeVisible({ timeout: 20_000 });
-  if ((await chevron.getAttribute("aria-expanded")) !== String(open)) await chevron.click();
-  await expect(chevron).toHaveAttribute("aria-expanded", String(open));
+  // The saved state may arrive between the reading and the click, and the click would undo it: asked again.
+  await expect(async () => {
+    if ((await chevron.getAttribute("aria-expanded")) !== String(open)) await chevron.click();
+    await expect(chevron).toHaveAttribute("aria-expanded", String(open), { timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
 }
 
 async function openColumn(page: Page): Promise<void> {
