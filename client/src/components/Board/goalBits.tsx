@@ -2,8 +2,10 @@
 import { useT } from '../../hooks/useT';
 import type { GoalState } from './goals';
 
-export function GoalProgress({ done, total }: { done: number; total: number }) {
+export function GoalProgress({ counts }: { counts: { done: number; total: number } | null }) {
   const tr = useT();
+  if (!counts) return null;
+  const { done, total } = counts;
   const percent = total === 0 ? 0 : Math.round((done / total) * 100);
   return (
     <span className="mt-2 block">

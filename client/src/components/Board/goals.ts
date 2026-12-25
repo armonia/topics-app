@@ -170,20 +170,36 @@ export function areaByTask(tree: PlanTree | null): Map<string, string> {
 
 /** A search or an explicit filter is on: the reader is looking for cards. */
 export function looksForCards(filters: BoardFilters): boolean {
-  return !!filters.text || [filters.priority, filters.assignedTo, filters.person, filters.computer, filters.initiator, filters.runComputer, filters.labels]
-    .some((chosen) => chosen.length > 0);
+  return !!filters.text || [filters.priority, filters.assignedTo, filters.person, filters.computer, filters.initiator, filters.runComputer, filters.labels, filters.owners, filters.channels]
+    .some((chosen) => !!chosen?.length);
 }
 
 /**
- * Done of total, as the date is computed: mother cards only, which the forecast
- * carries. The plan tree counts sub-cards too and stands in until it is read.
+ * Done of total, the server's count only (mother cards, as the date is
+ * computed). Null until it is read: the plan tree counts sub-cards too, and a
+ * number that changes under the eyes is worse than none.
  */
-export function goalCounts(goal: Pick<Goal, 'done' | 'total'>, forecast: GoalForecast | null | undefined): { done: number; total: number } {
-  return forecast?.total ? { done: forecast.done!, total: forecast.total } : { done: goal.done, total: goal.total };
+export function goalCounts(forecast: GoalForecast | null | undefined): { done: number; total: number } | null {
+  return forecast?.total ? { done: forecast.done!, total: forecast.total } : null;
 }
 
-export function groupCounts(group: GoalGroup, forecast: GoalForecast | null | undefined): { done: number; total: number } {
-  return forecast?.branches?.find((b) => b.areaId === group.areaId) ?? group;
+export function groupCounts(group: Pick<GoalGroup, 'areaId'>, forecast: GoalForecast | null | undefined): { done: number; total: number } | null {
+  return forecast?.branches?.find((b) => b.areaId === group.areaId) ?? null;
+}
+
+/** Openings of the questions the board itself writes: not words for a person. */
+const SYSTEM_ASKS = [
+  'Tetto della card', 'Fase CI ferma', 'Tre giri', 'La CI non parte', 'La barra non dà un esito', 'Land fermo', // allow-italian: matched against server texts
+];
+
+/** The question a card asks the person, or nothing: never a machine's note, never an amount of money. */
+export function personQuestion(task: Pick<BoardTask, 'waitOnPerson' | 'humanAskClass'>): string | undefined {
+  const wait = task.waitOnPerson;
+  if (wait?.reason !== 'question' && wait?.reason !== 'human_ask') return undefined;
+  const text = wait.detail?.trim();
+  if (!text || /\$\s?\d|\d\s?\$/.test(text)) return undefined;
+  if (wait.reason === 'human_ask' && (task.humanAskClass === 'system' || SYSTEM_ASKS.some((s) => text.startsWith(s)))) return undefined;
+  return text;
 }
 
 export type GoalState =

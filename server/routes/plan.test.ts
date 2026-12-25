@@ -41,6 +41,22 @@ describe("/api/plan", () => {
     expect(tree.projects[0].unplaced.tasks).toHaveLength(1);
   });
 
+  // @covers KANBAN-GOAL-CARD-02
+  test("view=goals: areas and milestones only, done and closed cards as id and status", async () => {
+    const t = new Date().toISOString();
+    db.query(`INSERT INTO tasks (id, project_id, text, status, description, created_at, updated_at) VALUES ('t2','p1','two','done','x',?,?)`).run(t, t);
+    const area = await ok("POST", "/api/plan/areas", { projectId: "p1", name: "A" }, 201);
+    const ms = await ok("POST", "/api/plan/milestones", { areaId: area.id, title: "M" }, 201);
+    await ok("PUT", "/api/plan/links/t1", { milestoneId: ms.id });
+    await ok("PUT", "/api/plan/links/t2", { milestoneId: ms.id });
+    const project = (await ok("GET", "/api/plan?projectId=p1&includeDone=1&view=goals")).projects[0];
+    expect(project.unplaced).toBeUndefined();
+    const cards = project.areas[0].milestones[0].tasks;
+    expect(cards.find((c: any) => c.id === "t2")).toEqual({ id: "t2", status: "done" });
+    expect(cards.find((c: any) => c.id === "t1")).toMatchObject({ text: "one", signals: expect.any(Array) });
+    expect(cards.find((c: any) => c.id === "t1").sources).toBeUndefined();
+  });
+
   test("PATCH updates area and milestone", async () => {
     const area = await ok("POST", "/api/plan/areas", { projectId: "p1", name: "A" }, 201);
     const ms = await ok("POST", "/api/plan/milestones", { areaId: area.id, title: "M" }, 201);
