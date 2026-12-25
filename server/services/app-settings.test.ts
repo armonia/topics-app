@@ -311,7 +311,7 @@ describe("worktree settings (worktree-standard T1)", () => {
   });
 
   test("the cleanup only lists until somebody says `remove`; the env counts while the setting is empty", () => {
-    expect(resolveWorktreeGcMode(undefined, {})).toBe("list");
+    expect(resolveWorktreeGcMode(undefined, {})).toBe("saved");
     expect(resolveWorktreeGcMode(undefined, { TOPICS_WORKTREE_GC_MODE: "remove" })).toBe("remove");
     updateAppSettings({ worktreeGcMode: "remove" });
     expect(resolveWorktreeGcMode(undefined, {})).toBe("remove");

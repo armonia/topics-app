@@ -92,6 +92,13 @@ export function createMachineWorktreesRouter(ctx: AppContext, deps: () => Machin
 
     try {
       if (shape?.ok) {
+        // Only the node knows the mode it runs in: it is asked whether this one removes more. A node too old to say counts as yes.
+        if (!shape.dryRun && "gcMode" in shape.policy && shape.policy.gcMode !== "list") {
+          const probe = await d.client.putWorktreePolicy({ baseUrl: node.baseUrl, token, policy: shape.policy, dryRun: true });
+          if (probe.gcModeLoosens !== false && !(await isVerifiedPerson(req, ctx.db))) {
+            return json(personOnlyBody("letting a machine's cleanup remove worktrees"), 403);
+          }
+        }
         const result = await d.client.putWorktreePolicy({ baseUrl: node.baseUrl, token, policy: shape.policy, dryRun: shape.dryRun });
         return json({ ok: true, ...result });
       }
