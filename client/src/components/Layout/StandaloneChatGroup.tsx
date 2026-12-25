@@ -463,6 +463,8 @@ export function StandaloneChatGroup({
         return {
           id,
           type: 'chat' as PaneType,
+          // Born of a new tab it keeps that tab's key, which its topic takes too.
+          stableKey: conversationViewKey(id),
           title: 'New Chat',
           preview: false,
         };
