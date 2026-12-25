@@ -149,7 +149,8 @@ export function HomePanelHost() {
       key={request.n}
       fallbackMessageKey="crash.settings"
       frame={(fallback) => (
-        <Dialog title={tr(`home.${request.home}`)} onClose={close} testId="home-panel-failed">
+        // The mail rules' words load with their own section, which may be what is missing.
+        <Dialog title={tr(request.home === 'mailRules' ? 'crash.settings' : `home.${request.home}`)} onClose={close} testId="home-panel-failed">
           {fallback}
         </Dialog>
       )}
