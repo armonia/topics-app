@@ -82,6 +82,7 @@ import {
 } from '../lib/shell/browserPagePoll';
 import { pickNavError, sameTarget } from '../lib/shell/navErrorQueue';
 import { reportNavError } from '../lib/shell/reportNavError';
+import { markPageMirrored } from '../state/offScreenAgentPages';
 import { startVisibilityGatedPoll } from '../lib/shell/visibilityPoll';
 import { isTauriWindows } from '../lib/shell';
 import { createWantedEdge, panePollEnv } from '../lib/shell/windowFocus';
@@ -1865,7 +1866,7 @@ export function useTauriBrowser(contextId: string, initialUrl?: string, isVisibl
     const host = createPaneDomHost(id, {
       sendText: (text) => socketRun?.sendText(text),
       navigate: (action, target) => hostNavigateRef.current(action, target),
-      onRecordingChange: (on) => { hostingRef.current = on; setHosting(on); syncEngaged(); },
+      onRecordingChange: (on) => { hostingRef.current = on; setHosting(on); markPageMirrored(id, on); syncEngaged(); },
       onStatus: setHostStatus,
       setViewport: (size) => setRemoteViewportRef.current(size),
     });
@@ -1916,6 +1917,7 @@ export function useTauriBrowser(contextId: string, initialUrl?: string, isVisibl
       tracePaneAttach('pane socket released', { contextId: id, shell: 'native' });
       executorRunRef.current = null;
       hostRef.current = null;
+      markPageMirrored(id, false);
       run.stop();
     };
     // setNativeVisible is useCallback([id]), so it never re-opens the socket on

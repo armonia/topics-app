@@ -12,6 +12,7 @@
  * è una porta di servizio, non il broadcast — e il GET singolo continua a
  * servire la chiave identica, che è la strada da cui il client la prende.
   * @covers WIRE-06
+  * @covers TOPIC-BROWSER-06
  */
 import { describe, test, expect, beforeEach } from "bun:test";
 import { Database } from "bun:sqlite";
@@ -105,7 +106,8 @@ describe("le chiavi escluse restano leggibili (è da lì che il client le prende
 
   async function get(path: string) {
     const router = createUiStateRouter(ctx());
-    const res = await router(new Request(`http://x${path}`), new URL(`http://x${path}`), path, "GET");
+    const url = new URL(`http://x${path}`);
+    const res = await router(new Request(url), url, url.pathname, "GET");
     return { status: res!.status, body: await res!.json() };
   }
 
@@ -125,5 +127,10 @@ describe("le chiavi escluse restano leggibili (è da lì che il client le prende
       "theme",
       "topic-browser:tp-1",
     ]);
+  });
+
+  test("GET all-keys narrowed by prefix: every chat's browser window, nothing else", async () => {
+    const r = await get("/api/ui-state?prefix=topic-browser%3A");
+    expect(Object.keys((r.body as any).data)).toEqual(["topic-browser:tp-1"]);
   });
 });
