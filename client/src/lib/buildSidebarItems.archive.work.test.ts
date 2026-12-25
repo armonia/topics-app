@@ -103,6 +103,9 @@ describe("one-pass index equals the derive-then-group pipeline", () => {
     return [id, root ? { ...t, projectPath: root } : t];
   }));
 
+  /** The folder sign is what the remap adds and a derived map cannot know. */
+  const unsigned = (items: unknown): unknown => JSON.parse(JSON.stringify(items, (key, value) => (key === "worktreeFolder" ? undefined : value)));
+
   test("400 random maps, archived and restored, give the same whole sidebar", () => {
     for (let i = 0; i < 200; i++) {
       const first = randomMap();
@@ -112,7 +115,7 @@ describe("one-pass index equals the derive-then-group pipeline", () => {
         const subjects = Object.keys(topics).filter(() => random() < 0.3).map((id) => `topic:${id}`);
         const attention = new Map(subjects.map((s) => [s, snap(s, { state: pick(["working", "needs-you", "finished"] as const), lit: random() < 0.7, epoch: 1 })]));
         const rest = { showArchived: random() < 0.4, attention, workspaceProjects: random() < 0.5 ? ["/w/app"] : [], pinnedIds: new Set(Object.keys(topics).filter(() => random() < 0.1)) };
-        expect(buildSidebarItems({ topics, worktreeRoots: ROOTS, ...rest })).toEqual(buildSidebarItems({ topics: derive(topics), worktreeRoots: {}, ...rest }));
+        expect(unsigned(buildSidebarItems({ topics, worktreeRoots: ROOTS, ...rest }))).toEqual(unsigned(buildSidebarItems({ topics: derive(topics), worktreeRoots: {}, ...rest })));
       }
     }
   });

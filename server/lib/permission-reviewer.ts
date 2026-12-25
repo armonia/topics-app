@@ -19,6 +19,7 @@ import { homedir } from "node:os";
 import { tryGetProvider } from "../providers";
 import type { CompletionOptions } from "../providers/types";
 import { CHEAP_MODEL } from "../services/backlog-triage";
+import { linesToJudge } from "./inline-scripts";
 import { decide as nativeDecide, type TurnScope } from "../providers/native/permissions";
 import { checkedOutBranch } from "./checked-out-branch";
 import { isLeasedPushToOwnBranch } from "./leased-push";
@@ -83,6 +84,15 @@ function requestPayload(req: ReviewRequest): string {
 export function fixedRefusal(req: ReviewRequest, chat: { free?: boolean; reviewed?: boolean } = { reviewed: true }): string | null {
   if (!SHELL_TOOLS.has(req.toolName)) return null;
   const input = asRecord(req.input);
+  // The line itself, then every script it carries inline: any refusal is enough.
+  for (const command of linesToJudge(String(input.command ?? ""))) {
+    const refusal = lineRefusal(req, { ...input, command }, chat);
+    if (refusal) return refusal;
+  }
+  return null;
+}
+
+function lineRefusal(req: ReviewRequest, input: Record<string, unknown>, chat: { free?: boolean; reviewed?: boolean }): string | null {
   // A chat with no folder still names the server's checkout by its full path.
   const always = nativeDecide("bash", input, "yolo", { ...req.scope, cwd: req.cwd ?? homedir() });
   if (!always.allow) return always.reason;

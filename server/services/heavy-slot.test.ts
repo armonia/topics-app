@@ -3,7 +3,7 @@
  * @covers KANBAN-114
  */
 import { describe, expect, test } from "bun:test";
-import { createHeavySlotBroker, type HeavyPressure } from "./heavy-slot";
+import { admits, createHeavySlotBroker, HEAVY_SLOT_DEFAULTS, heavySlotsFor, type HeavyPressure } from "./heavy-slot";
 import { acquireHeavySlot, resolveHeavyBase } from "../../scripts/heavy-slot-client";
 
 function rig(pressure: HeavyPressure = { availableMemGB: 20, cpuPct: 10 }, maxSlots = 2) {
@@ -174,5 +174,17 @@ describe("heavy slot client", () => {
     const lease = await acquireHeavySlot({ base, label: "x", pid: 1, maxWaitMs: 30_000, fetchFn, now: () => t });
     expect(lease).toBeNull();
     expect(calls.at(-1)).toBe("release");
+  });
+});
+
+describe("the places follow the machine", () => {
+  test("a third of the cores, never under two", () => {
+    expect([1, 6, 12, 24].map(heavySlotsFor)).toEqual([2, 2, 4, 8]);
+  });
+
+  test("load per core counts like the CPU percentage, the first holder included", () => {
+    const busy = admits(0, { availableMemGB: 20, cpuPct: 40, loadPerCore: 7.5 }, HEAVY_SLOT_DEFAULTS);
+    expect(busy).toMatchObject({ ok: false, reason: "load high (7.5 per core)" });
+    expect(admits(0, { availableMemGB: 20, cpuPct: 40, loadPerCore: 0.5 }, HEAVY_SLOT_DEFAULTS).ok).toBe(true);
   });
 });

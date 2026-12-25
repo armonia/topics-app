@@ -3239,7 +3239,7 @@ mod public_dir_signature_tests {
         dir
     }
 
-    /// @covers IDLE-04: with no writes the signature is stable, so the watcher stays quiet.
+    /// With no writes the signature is stable, so the watcher stays quiet.
     #[test]
     fn unchanged_tree_keeps_its_signature() {
         let dir = scratch("same");
@@ -3258,7 +3258,7 @@ mod public_dir_signature_tests {
         options.open(path).unwrap().set_modified(time).unwrap();
     }
 
-    /// @covers IDLE-04: a new chunk in `assets/` (what a build does) changes the signature.
+    /// A new chunk in `assets/` (what a build does) changes the signature.
     #[test]
     fn new_asset_changes_the_signature() {
         let dir = scratch("new-asset");

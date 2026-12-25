@@ -16,9 +16,11 @@ import { liveTopicsOfProject } from './projectAttentionIndex';
 import { attentionOf, rollupAttention, type AttentionRows, type AttentionTier, type SubjectAttention } from './attention';
 import { TASK_SUBJECT_PREFIX, terminalSubject, topicSubject } from '../../../shared/attention';
 import { trayLitReason, type TrayLitReason } from '../../../shared/tray-board';
+import { projectFolderOf } from './projectRoots';
 
 function terminalBelongsToProject(cwd: string, projectPath: string): boolean {
-  return cwd === projectPath || cwd.startsWith(projectPath + '/');
+  const folder = projectFolderOf(cwd);
+  return folder === projectPath || folder.startsWith(projectPath + '/');
 }
 
 /** One child of a project that is lit, with the name its row carries. */

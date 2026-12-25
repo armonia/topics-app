@@ -1,6 +1,7 @@
 import { insertChatTools, LIMITED_CHAT_PROVIDER, requestedChatTools } from "../lib/chat-tools";
 import { restoreToolCallsFromBlocks } from "../utils";
 import { worktreeRootsFor } from "../lib/worktree-roots";
+import { standsAlone } from "../../shared/project-family";
 import { canonicalProjectPath } from "../lib/canonical-project-path";
 import { clientProjectPathRefused, CLIENT_PROJECT_PATH_ERROR } from "../lib/client-project-path";
 import { readFileSync, existsSync, readdirSync, statSync } from "fs";
@@ -14,7 +15,7 @@ import { getSnapshotManager } from "../providers/snapshot-manager";
 import { declaredProviderName, fallbackModelFor } from "./commandRouting";
 import { createAutoNameRouter } from "./autoname";
 import { createTranscriptImportRouter } from "./transcript-import";
-import { createHistoryRouter, createHistoryFindRouter, createToolDetailRouter } from "./history";
+import { createHistoryRouter, createHistoryFindRouter, createHistoryPromptsRouter, createToolDetailRouter } from "./history";
 import { blocksForDisk, leanMessagesForWire, toolCallsColumnForRow } from "../../shared/lean-tool-call";
 import { redactDeep } from "../lib/secret-redaction";
 import { goalContinuationForChatRoute, type ChatGoalLoop } from "../services/goal-continuation";
@@ -310,6 +311,7 @@ export function createTopicsRouter(
   // testo svuotato e se lo riprende da qui, la prima volta che qualcuno la apre.
   const toolDetailRouter = createToolDetailRouter(ctx);
   const historyFindRouter = createHistoryFindRouter(ctx);
+  const historyPromptsRouter = createHistoryPromptsRouter(ctx);
   const editRouter = createEditRouter(ctx, { resolveProvider, updateUnreadCount });
   // «Fork into a new chat»: a branch in a chat of its own, next to the in-chat branches of edit.ts.
   const forkRouter = createForkRouter(ctx, { resolveProvider, stopTopicProcesses: extra.stopTopicProcesses });
@@ -494,10 +496,14 @@ export function createTopicsRouter(
       }
       const liveTopics = loadTopics({ archived: false, listShape: true }).topics;
       const workspaceProjects = getWorkspaceProjects();
-      const known = new Set<string>(workspaceProjects);
+      // A registered project claims its worktrees even with no live chat of its own.
+      const registered = ctx.projectStore.list();
+      const known = new Set<string>([...workspaceProjects, ...registered.map((p) => p.path)]);
       const topicPaths: string[] = [];
       for (const t of Object.values(liveTopics)) if (t.projectPath) { topicPaths.push(t.projectPath); known.add(t.projectPath); }
-      return json({ topics: listShape(liveTopics), workspaceProjects, worktreeRoots: await worktreeRootsFor(topicPaths, known) });
+      const worktreeRoots = await worktreeRootsFor(topicPaths, known);
+      for (const p of registered) if (standsAlone(p)) delete worktreeRoots[p.path];
+      return json({ topics: listShape(liveTopics), workspaceProjects, worktreeRoots });
     }
 
 
@@ -1499,6 +1505,12 @@ export function createTopicsRouter(
     {
       const findResp = await historyFindRouter(req, url, pathname, method);
       if (findResp) return findResp;
+    }
+
+    // --- The person's prompts of one conversation --- (POST /api/history-prompts, CHAT-MYPROMPTS-01)
+    {
+      const promptsResp = await historyPromptsRouter(req, url, pathname, method);
+      if (promptsResp) return promptsResp;
     }
 
     // --- Media serving ---
