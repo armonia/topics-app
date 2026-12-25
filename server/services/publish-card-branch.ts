@@ -6,6 +6,7 @@
 import type { PublishMode } from "../../shared/types";
 import { publishDeliveryBranch, publishedByOrigin } from "./publish-delivery-branch";
 import type { Task } from "./task-shapes";
+import type { TaskService } from "./tasks-service-types";
 
 export interface PublishCardBranchDeps {
   resolveRef: (taskId: string) => Promise<{ repoPath: string; branch: string } | null>;
@@ -13,6 +14,11 @@ export interface PublishCardBranchDeps {
   publishModeOf: (repoPath: string) => PublishMode | undefined;
   addComment: (input: { taskId: string; author: "system"; kind: "service"; replaces: string; content: string }) => void;
   publish?: typeof publishDeliveryBranch;
+}
+
+/** The card as the board's own task service reads it: what the boot wiring hands to `card`. */
+export function cardFromBoard(tasks: Pick<TaskService, "get">): PublishCardBranchDeps["card"] {
+  return (taskId) => tasks.get(taskId)?.task;
 }
 
 /** `null` = nothing to refuse; otherwise the refusal for the card. */

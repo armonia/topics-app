@@ -10,8 +10,9 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
-import { createPublishCardBranch } from "../services/publish-card-branch";
+import { cardFromBoard, createPublishCardBranch } from "../services/publish-card-branch";
 import { publishDeliveryBranch } from "../services/publish-delivery-branch";
+import { createTaskService } from "../services/tasks";
 import { createTasksRouter } from "./tasks";
 import { freshDb, makeCtx, call } from "./tasks-test-support";
 
@@ -95,14 +96,23 @@ describe("the publish gate on the move to review", () => {
       sh(repo, "checkout", "-b", "topics/new-round");
       commit("r", "round two"); sh(repo, "push", "origin", "topics/new-round");
 
+      // The production state: a node's delivery is recorded while the card is still in progress and never
+      // reaches review, then the card is queued and taken again. Leaving `review` would clear the snapshot.
+      const svc = createTaskService(db, { now: () => new Date().toISOString(), uuid: () => crypto.randomUUID() });
       const r: any = mk(null);
       const t = await delivered(r);
-      db.run("UPDATE tasks SET delivery_branch = 'topics/old-round', delivery_commit = ? WHERE id = ?", [sentBack, t.id]);
+      const move = async (status: string) =>
+        expect((await call(r, "PATCH", `/api/sessions/s1/tasks/${t.id}`, { status }))!.status).toBe(200);
+      await move("in_progress");
+      svc.recordDelivery({ taskId: t.id, branch: "topics/old-round", commit: sentBack });
+      await move("todo");
+      await move("in_progress");
+      expect(svc.get(t.id)?.task).toMatchObject({ status: "in_progress", deliveryBranch: "topics/old-round", deliveryCommit: sentBack });
       const gate = createPublishCardBranch({
         resolveRef: async () => ({ repoPath: repo, branch: "topics/new-round" }),
-        card: () => ({ claudeTaskId: undefined, deliveryBranch: "topics/old-round", deliveryCommit: sentBack }),
+        card: cardFromBoard(svc),
         publishModeOf: () => "github",
-        addComment: () => {},
+        addComment: (input) => { svc.addComment(input); },
         publish: (path, branch, mode, run, push, _openPr, recorded) =>
           publishDeliveryBranch(path, branch, mode, run, push, async () => ({ ok: true, url: "" }), recorded),
       });
