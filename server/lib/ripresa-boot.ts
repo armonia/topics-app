@@ -403,6 +403,7 @@ import { waitingAskStartedAt } from "./waiting-ask";
 import { getSubagentBySessionKey, isAdoptedSubagent } from "./subagent-store";
 import type { ResumeRefusal } from "./quiet-mode";
 import { sweepRefused } from "./resume-gate";
+import { chatTakesTurns } from "./wake-adoption";
 
 /**
  * Does one of the chat's last rows carry a question still waiting for its
@@ -873,7 +874,7 @@ interface AssessedRow {
 
 /**
  * The sweep's reading of one chat's last row. Null: the chat is out of the
- * resume for good (no topic, archived, a stopped sub-agent, a native sub-agent
+ * resume for good (no topic, archived and not written to since, a stopped sub-agent, a native sub-agent
  * whose cut turn is no longer owed, nothing to resend). No side effect: the
  * sweep and `cutTurnResumable` ask the same question here.
  */
@@ -889,7 +890,7 @@ async function assessLastRow(ctx: CtxRipresa, found: LastRow, ora: number): Prom
     try { blocks = JSON.parse(decodeCol(r.blocks) ?? "null") as ContentBlock[] | null; } catch { return null; }
   }
   const topic = ctx.getTopicBySessionKey(r.sk);
-  if (!topic || topic.archived) return null;
+  if (!topic || !chatTakesTurns(ctx.db, topic, r.sk)) return null;
   // The message a resend sends, which keys its count (lib/resend-count.ts).
   const lastUser = ctx.db.query(
     `SELECT id, content FROM messages WHERE session_key = ? AND role = 'user' AND ${NOT_STEERED_ROW} ORDER BY rowid DESC LIMIT 1`,
