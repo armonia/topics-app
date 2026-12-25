@@ -22,7 +22,12 @@ import type { TurnEndInfo as TurnEnd } from "../../server/providers/stop-reason"
 
 const ROOT = testTmpDir("process-run-command");
 // Before the registry is first used: its load reads the state folder named then.
+// Both names are pinned: TOPICS_DATA_DIR wins over DATA_DIR (`resolveStateDir`),
+// and the scheduled review sets it inside the checkout under test, which the
+// server refuses as live state.
 setupTestDataDir(join(ROOT, "data"));
+const previousStateDir = process.env.TOPICS_DATA_DIR;
+process.env.TOPICS_DATA_DIR = join(ROOT, "data");
 const PROJECT = realpathSync((mkdirSync(join(ROOT, "project"), { recursive: true }), join(ROOT, "project")));
 // The live core quota of a card's command writes its number and its shims here,
 // not under the home (`agent-job-quota.ts`).
@@ -42,6 +47,8 @@ registerProvider({ type: "openai", apiKey: "" } as never);
 afterAll(async () => {
   if (previousQuotaDir === undefined) delete process.env.TOPICS_JOB_QUOTA_DIR;
   else process.env.TOPICS_JOB_QUOTA_DIR = previousQuotaDir;
+  if (previousStateDir === undefined) delete process.env.TOPICS_DATA_DIR;
+  else process.env.TOPICS_DATA_DIR = previousStateDir;
   try { removeProvider("openai"); } catch { /* already gone */ }
   const { closeDatabase } = await import("../../server/db");
   closeDatabase();
