@@ -104,7 +104,7 @@ test.describe("The live weight of a card in progress", () => {
     // The card weighs 1611 MB with its pre-review check tree (1024 MB) already inside: one figure, and the hover names the checks.
     const memory = drawer.getByTestId("session-weight-memory");
     await expect(memory).toHaveText("1.6 GB", { timeout: 15000 });
-    await expect(drawer.locator("li", { has: memory })).toHaveAttribute("title", /controlli prima della review 1\.0 GB/);
+    await expect(drawer.locator("li", { has: page.getByTestId("session-weight-memory") })).toHaveAttribute("title", /controlli prima della review 1\.0 GB/);
     await expect(drawer.getByTestId("session-weight-cpu")).toHaveText("2,3%");
     await drawer.screenshot({ path: join(SHOTS, "01-panel.png") });
     await page.keyboard.press("Escape");

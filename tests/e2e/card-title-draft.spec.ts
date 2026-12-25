@@ -106,12 +106,13 @@ test("after a save that failed, the title goes on from what was typed", async ({
   await write(page);
   await field(page).press("Enter");
   await expect.poll(() => failures).toBe(1);
+  // Under the pointer the tooltip takes the `title` this test looks for.
+  await page.mouse.move(700, 600);
   await expect(heading(page)).toHaveText(WAS);
   await heading(page).click();
   await expect(field(page)).toHaveValue(MINE);
   await field(page).press("Enter");
   await expect.poll(() => onServer(page)).toBe(MINE);
-  // Under the pointer the tooltip takes the `title` this test looks for.
   await page.mouse.move(700, 600);
   await expect(heading(page)).toHaveText(MINE);
 });
