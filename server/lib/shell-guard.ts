@@ -687,8 +687,8 @@ function judge(line: string, dirs: string[], bindings: Bindings, items: Item[], 
       if (NO_CONTENT.test(name) && !redirected) continue;
       // A plain listing of the key folder shows names, no key.
       if (name === "ls" && !walker && !redirected && /(^|[\\/])\.ssh[\\/]?$/.test(text)) continue;
-      // Listed or measured, never opened.
-      if (names && !walker && !redirected) continue;
+      // Names of what a wildcard or `ls -d` finds are listed or measured, never opened.
+      if (names && !walker && !redirected && (GLOB.test(w.text) || (name === "ls" && args.some((a) => /^-[a-zA-Z0-9]*d|^--directory$/.test(a))))) continue;
       if (/^g?sed$/.test(name) && !redirected && i > first && sedFiles(text).some((file) => pathReaches(file, here, items, seen))) return true;
       if (interpreted && !programs.has(w) && /^(-[a-zA-Z]*[ecpEr]|--eval|--print|eval)$/.test(before) && codeReaches(text, here, bindings, items, seen)) return true;
       const texts = WINDOWS && w.raw !== w.text ? [w.text, w.raw] : [w.text];
