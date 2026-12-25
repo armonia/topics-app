@@ -102,6 +102,8 @@ export interface CardFacts {
   noCode?: Fact<NoCodeFact>;
   review: Fact<ReviewFact>;
   land: Fact<"idle" | "queued">;
+  /** The delivered commit still conflicts after the capped rounds (KANBAN-RECON-07). */
+  conflictStuck?: boolean;
   /** Why the last land of this card did not reach main, when known. */
   landFailure?: string | null;
 }
