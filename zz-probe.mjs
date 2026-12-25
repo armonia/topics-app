@@ -28,8 +28,9 @@ const cures = {
 };
 for (const engine of [webkit]) {
   const browser = await engine.launch();
-  for (const sw of [true, false]) for (const preload of [true, false]) for (const [name, cure] of Object.entries(cures)) for (const when of ['beforeReload', 'afterReload']) {
-    if (name === 'none' && when === 'afterReload') continue;
+  for (const sw of [true, false]) for (const preload of [true, false]) for (const nav of ['replace', 'reload', 'assign']) {
+    const name = 'none', when = 'beforeReload';
+    const cure = cures.none;
     const tally = {};
     for (let round = 0; round < 3; round++) {
       const context = await browser.newContext();
@@ -41,12 +42,12 @@ for (const engine of [webkit]) {
         await page.reload();
       }
       down = true;
-      if (preload) await page.evaluate(() => { for (const h of ['/assets/entry.js', '/assets/dep.js']) { const l = document.createElement('link'); l.rel = 'modulepreload'; l.href = h; document.head.append(l); } });
+      if (preload) await page.evaluate(() => { for (const h of ['/assets/entry.js', '/assets/dep.js']) { const l = document.createElement('link'); l.rel = 'modulepreload'; l.crossOrigin = ''; l.href = h; document.head.append(l); } });
       const whileDown = await tryImport(page, '/assets/entry.js');
       down = false;
       if (when === 'beforeReload') await cure(page);
-      await page.reload();
-      if (when === 'afterReload') await cure(page);
+      if (nav === 'reload') await page.reload();
+      else await Promise.all([page.waitForURL('**bust=1'), page.evaluate((how) => { setTimeout(() => window.location[how]('/?bust=1')); }, nav)]);
       seen.length = 0;
       const plain = await tryImport(page, '/assets/entry.js');
       const asked = seen.filter((s) => s.includes('/assets/')).join(',') || 'nothing';
@@ -59,7 +60,7 @@ for (const engine of [webkit]) {
       tally[key] = (tally[key] ?? 0) + 1;
       await context.close();
     }
-    console.log(`${engine.name()} sw=${sw} preload=${preload} cure=${name}@${when}`, JSON.stringify(tally));
+    console.log(`${engine.name()} sw=${sw} preload=${preload} nav=${nav}`, JSON.stringify(tally));
   }
   await browser.close();
 }
