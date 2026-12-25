@@ -65,7 +65,14 @@ test.describe("Scheduled jobs switched on from a chat question", () => {
     const row = form.getByTestId("ask-enables-job");
     await expect(row).toHaveAttribute("data-verdict", "switchable", { timeout: 15_000 });
     await expect(row).toContainText(JOB);
-    await page.screenshot({ path: test.info().outputPath("ask-enables.png") });
+    // The four widths the design-system gate asks for; the CI uploads the folder.
+    for (const width of [375, 768, 1440, 3440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await row.scrollIntoViewIfNeeded();
+      await expect(row).toBeVisible();
+      await page.screenshot({ path: `test-results/visual-proof/ask-enables-${width}.jpg`, type: "jpeg", quality: 80 });
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
 
     await form.getByText("Switch it on").click();
     await form.getByTestId("ask-submit").click();
