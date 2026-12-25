@@ -90,11 +90,20 @@ pub(super) fn kill_group(pid: u32) {
 pub(super) struct Tree {
     pid: u32,
     armed: bool,
+    /// The job object the child is put in. `taskkill /T` walks parent links, and
+    /// Git Bash starts processes through a stub that exits: those outlive it.
+    #[cfg(windows)]
+    job: Option<job::Job>,
 }
 
 impl Tree {
     pub(super) fn of(child: &tokio::process::Child) -> Tree {
-        Tree { pid: child.id().unwrap_or(0), armed: true }
+        Tree {
+            pid: child.id().unwrap_or(0),
+            armed: true,
+            #[cfg(windows)]
+            job: job::Job::attach(child),
+        }
     }
 
     pub(super) fn pid(&self) -> u32 {
@@ -105,6 +114,10 @@ impl Tree {
     pub(super) fn stop(&self, processes: &dyn ProcessTree) {
         if self.pid != 0 {
             processes.kill_tree(self.pid);
+        }
+        #[cfg(windows)]
+        if let Some(job) = &self.job {
+            job.terminate();
         }
     }
 
@@ -117,7 +130,51 @@ impl Tree {
 impl Drop for Tree {
     fn drop(&mut self) {
         if self.armed {
+            #[cfg(windows)]
+            if let Some(job) = &self.job {
+                return job.terminate();
+            }
             kill_group(self.pid);
+        }
+    }
+}
+
+/// A Windows job object: what the child starts after joining it stays in it.
+/// The same as the turn host's (`native/turn-host/src/platform.rs`).
+#[cfg(windows)]
+mod job {
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows_sys::Win32::System::JobObjects::{AssignProcessToJobObject, CreateJobObjectW, TerminateJobObject};
+
+    /// The handle kept as an integer so the futures that hold it stay `Send`.
+    pub struct Job(usize);
+
+    impl Job {
+        /// A new job with the child in it; `None` when Windows refuses either step.
+        pub fn attach(child: &tokio::process::Child) -> Option<Job> {
+            let process = child.raw_handle()? as HANDLE;
+            // SAFETY: a fresh unnamed job with default security; the handle is owned by the returned Job.
+            let job = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
+            if job.is_null() {
+                return None;
+            }
+            let job = Job(job as usize);
+            // SAFETY: both handles are live: the job was just created, the child has not been waited on.
+            (unsafe { AssignProcessToJobObject(job.0 as HANDLE, process) } != 0).then_some(job)
+        }
+
+        pub fn terminate(&self) {
+            // SAFETY: the handle is live until drop.
+            unsafe { TerminateJobObject(self.0 as HANDLE, 1) };
+        }
+    }
+
+    /// Closing the handle leaves the processes alone (no kill-on-close): a command
+    /// that ended normally keeps what it put in the background, as on Unix.
+    impl Drop for Job {
+        fn drop(&mut self) {
+            // SAFETY: closed once, here.
+            unsafe { CloseHandle(self.0 as HANDLE) };
         }
     }
 }
