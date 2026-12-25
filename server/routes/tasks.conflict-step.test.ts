@@ -153,7 +153,7 @@ describe("the cap and the owner", () => {
       db.prepare("UPDATE tasks SET delivery_branch=?, delivery_commit=? WHERE id = ?").run(`topics/x${round}`, sha, id);
       const plan = await s.plan(id);
       expect(plan.kind).toBe("send");
-      if (plan.kind === "send") plan.sent();
+      if (plan.kind === "send") await plan.sent();
     }
     expect((await s.plan(id)).kind).toBe("exhausted");
     expect((await s.plan(id)).kind).toBe("exhausted");
@@ -191,7 +191,7 @@ describe("the cap and the owner", () => {
       const s = step(db, dir);
       const plan = await s.plan(id, { files: ["shared.txt"] });
       expect(plan.kind).toBe("send");
-      if (plan.kind === "send") plan.sent();
+      if (plan.kind === "send") await plan.sent();
       expect(svc.get(id)!.task.landIntent ?? null).toBeNull();
       const again = branch(dir, "topics/x-r2", "shared.txt", redone);
       db.prepare("UPDATE tasks SET delivery_branch='topics/x-r2', delivery_commit=? WHERE id = ?").run(again, id);

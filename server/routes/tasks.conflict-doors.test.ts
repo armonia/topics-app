@@ -14,10 +14,11 @@ import { freshDb, makeCtx } from "./tasks-test-support";
 import { branch, card, commit, dropRepos, git, moveMain, repo, root } from "./conflict-repo.fixture";
 import { createLandConflicts } from "./tasks-land-conflict";
 import { createTaskService } from "../services/tasks";
-import { conflictRounds, createConflictStep, redoneBranch, withoutRedoneBranches } from "../services/conflict-step";
+import { conflictRounds, createConflictStep, MAX_CONFLICT_ROUNDS, redoneBranch, stuckConflictCommit, withoutRedoneBranches } from "../services/conflict-step";
 import { conflictRefusalForBranch } from "../services/delivery-conflict-gate";
 import { resolveDeliveryBranch } from "../services/delivery-branch-ref";
 import { nodeRunDelivery } from "../services/node-run-head";
+import { MAX_AUTO_BOUNCES, RED_BOUNCE_NOTE } from "../services/red-bounce";
 import { deliveryPointer } from "../services/own-commits";
 import { strayBranches } from "../services/stray-branches";
 import { defaultRunGit as runGit } from "../services/own-commits";
@@ -81,7 +82,7 @@ describe("a registry that still names the old branch", () => {
     git(dir, "worktree", "add", "-q", tree, "topics/x");
     const plan = await stepOn(db, dir).plan(id);
     if (plan.kind !== "send") throw new Error("expected the author");
-    plan.sent();
+    await plan.sent();
     const adopted: string[] = [];
     const resolve = () => resolveDeliveryBranch({
       worktreeOfTask: () => ({ mode: "branch", branchName: "topics/x", projectId: "s", absPath: tree }),
@@ -167,7 +168,7 @@ describe("a mechanical cure that cannot finish", () => {
     const plan = await stepOn(db, dir).plan(id);
     expect(plan.kind).toBe("send");
     expect(git(dir, "ls-remote", "origin", "refs/heads/topics/m").split("\t")[0]).toBe(sha);
-    if (plan.kind === "send") plan.sent();
+    if (plan.kind === "send") await plan.sent();
     expect(conflictRounds(db, id, [])).toBe(1);
   }, 30_000);
 
@@ -209,5 +210,135 @@ describe("the merge switch off", () => {
     expect(settled).toEqual([{ quote: redone }]);
     expect(svc.get(id)!.task.status).toBe("review");
     expect(git(dir, "rev-parse", "origin/main")).toBe(main);
+  }, 30_000);
+});
+
+describe("the cap of send backs, met on a conflict", () => {
+  /** A card in review with a live worktree, and the door the sweep and the reconciler knock on. */
+  function atTheDoor() {
+    const base = conflicting();
+    const { db, dir, id } = base;
+    db.run("INSERT INTO topics (id) VALUES ('t')");
+    db.prepare("UPDATE tasks SET assigned_topic_id = 't' WHERE id = ?").run(id);
+    const tree = join(root, `${id}-tree`);
+    git(dir, "worktree", "add", "-q", tree, "topics/x");
+    let door!: (projectId: string, taskId: string) => Promise<boolean>;
+    const dispatcher = { onEnterTodo() {}, onLeaveTodo() {}, onBlockerDone() {}, resume: async () => {} };
+    createTasksRouter(makeCtx(db, []), dispatcher as never, {
+      integrationRepo: async () => dir, onAutoLand: (api) => { door = api.returnConflict; },
+      switchTaskBranch: async (_id, name) => (await runGit(tree, ["switch", "-C", name])).code === 0,
+    });
+    const knock = () => door("pX", id);
+    // A send back clears the delivery snapshot: the author hands in the very same commit.
+    const redeliver = () => db.prepare("UPDATE tasks SET status = 'review', delivery_branch = 'topics/x', delivery_commit = ? WHERE id = ?").run(base.sha, id);
+    const redBounce = (round: number) => base.svc.addComment({ taskId: id, author: "system", content: `${RED_BOUNCE_NOTE} (giro ${round}).` });
+    const branches = () => git(dir, "for-each-ref", "--format=%(refname:short)", "refs/heads").split("\n").sort();
+    const stopped = () => base.svc.get(id)!.comments.map((c) => c.content).filter((c) => c.startsWith("Card ferma: il conflitto"));
+    return { ...base, knock, redeliver, redBounce, branches, stopped };
+  }
+
+  const expectStopped = (card: ReturnType<typeof atTheDoor>) => {
+    const t = card.svc.get(card.id)!.task;
+    expect(t.status).toBe("review");
+    expect(card.stopped()).toHaveLength(1);
+    expect(card.stopped()[0]).toContain("Tocca a: una persona");
+    expect(stuckConflictCommit(card.db, card.id)).toBe(t.deliveryCommit!);
+  };
+
+  test("red rounds and one conflict fill it: the next conflict stops the card with the reason, and makes no branch", async () => {
+    const card = atTheDoor();
+    for (let i = 1; i < MAX_AUTO_BOUNCES; i++) card.redBounce(i);
+    expect(await card.knock()).toBe(true);
+    card.redeliver();
+    const before = card.branches();
+    expect(before).toContain("topics/x-r2");
+    expect(await card.knock()).toBe(false);
+    expect(await card.knock()).toBe(false);
+    expectStopped(card);
+    expect(card.branches()).toEqual(before);
+  }, 60_000);
+
+  test("the same commit delivered again counts a round each time it is sent back", async () => {
+    const card = atTheDoor();
+    for (let round = 1; round <= MAX_CONFLICT_ROUNDS; round++) {
+      expect(await card.knock()).toBe(true);
+      expect(conflictRounds(card.db, card.id, card.svc.get(card.id)!.comments)).toBe(round);
+      card.redeliver();
+    }
+    expect(await card.knock()).toBe(false);
+    expectStopped(card);
+  }, 60_000);
+
+  test("the cap on review → work refuses it: same reason, no branch", async () => {
+    const card = atTheDoor();
+    for (let i = 0; i < 3; i++) {
+      card.db.prepare("INSERT INTO task_comments (id, task_id, author, content, kind, created_at) VALUES (?, ?, 'dispatcher', 'review→in_progress', 'status', ?)")
+        .run(`s${i}-${card.id}`, card.id, new Date().toISOString());
+    }
+    const before = card.branches();
+    expect(await card.knock()).toBe(false);
+    expect(await card.knock()).toBe(false);
+    expectStopped(card);
+    expect(card.branches()).toEqual(before);
+    expect(conflictRounds(card.db, card.id, [])).toBe(0);
+  }, 60_000);
+
+  test("a card asking a person something is left as it is: no stop, no branch", async () => {
+    const card = atTheDoor();
+    card.db.prepare("UPDATE tasks SET human_ask = 'which one?' WHERE id = ?").run(card.id);
+    const before = card.branches();
+    expect(await card.knock()).toBe(false);
+    expect(card.stopped()).toHaveLength(0);
+    expect(card.branches()).toEqual(before);
+  }, 30_000);
+});
+
+describe("every send back is a round", () => {
+  test("also at the node door, for the same commit", async () => {
+    const { dir, db, id, svc } = conflicting();
+    for (let round = 1; round <= MAX_CONFLICT_ROUNDS; round++) {
+      expect(await conflictRefusalForBranch(dir, "topics/x", { db, svc, taskId: id, askAfter: false })).not.toBeNull();
+      expect(conflictRounds(db, id, [])).toBe(round);
+    }
+    expect(await conflictRefusalForBranch(dir, "topics/x", { db, svc, taskId: id, askAfter: false })).toBeNull();
+  }, 30_000);
+
+  test("a person's land given before the first one still holds after the second", async () => {
+    const { dir, db, id, svc, sha } = conflicting();
+    svc.setLandIntent({ taskId: id, who: "human" });
+    const s = stepOn(db, dir);
+    for (let round = 0; round < 2; round++) {
+      const plan = await s.plan(id);
+      if (plan.kind !== "send") throw new Error("expected the author");
+      await plan.sent();
+    }
+    expect(svc.get(id)!.task.landIntent ?? null).toBeNull();
+    git(dir, "switch", "-q", "-c", "topics/x-r2", sha);
+    const redone = redo(dir);
+    git(dir, "switch", "-q", "main");
+    db.prepare("UPDATE tasks SET delivery_branch = 'topics/x-r2', delivery_commit = ? WHERE id = ?").run(redone, id);
+    // Resolved by hand, so the content changed: the yes is dropped and the card says why.
+    expect(await s.settle(id)).toBe(true);
+    expect(svc.get(id)!.comments.some((c) => c.content.startsWith("Il contenuto è cambiato"))).toBe(true);
+  }, 30_000);
+});
+
+describe("a land the cap on review → work keeps in review", () => {
+  test("says why and who has it", async () => {
+    const { dir, db, id, svc, sha } = conflicting();
+    for (let i = 0; i < 3; i++) {
+      db.prepare("INSERT INTO task_comments (id, task_id, author, content, kind, created_at) VALUES (?, ?, 'dispatcher', 'review→in_progress', 'status', ?)")
+        .run(`l${i}-${id}`, id, new Date().toISOString());
+    }
+    const sent: string[] = [];
+    const { landConflict } = createLandConflicts({
+      db, svc, opts: { integrationRepo: async () => dir }, capture: async () => true,
+      turnIsLive: () => false, onNode: () => false, broadcast: () => {}, bounce: () => true,
+      sendBack: (_p, _t, message) => { sent.push(message); },
+    });
+    await landConflict({ projectId: "pX", taskId: id, res: { status: "conflict", conflictFiles: ["shared.txt"] } as never, toMerge: sha, closedByHuman: false });
+    expect(svc.get(id)!.task.status).toBe("review");
+    expect(sent).toEqual([]);
+    expect(svc.get(id)!.comments.filter((c) => c.content.startsWith("Card ferma: il conflitto"))).toHaveLength(1);
   }, 30_000);
 });

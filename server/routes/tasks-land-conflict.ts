@@ -7,6 +7,8 @@ import type { Database } from "bun:sqlite";
 import { runRepoScript, type AutoMergeResult } from "../services/task-automerge";
 import { conflictInstructions, createConflictStep, type ConflictPlan } from "../services/conflict-step";
 import { cardOwners, markConflictForPerson, markConflictResolvedByAi } from "../services/step-owners";
+import { bouncesSinceHuman, MAX_AUTO_BOUNCES } from "../services/red-bounce";
+import { isHeldByBounceCap } from "../services/tasks/review-bounce";
 import type { Task, TaskService } from "../services/tasks";
 import type { TasksCore } from "./tasks-scope";
 import type { TasksRouterOpts } from "./tasks-opts";
@@ -42,6 +44,13 @@ export function createLandConflicts(deps: LandConflictDeps) {
     },
   });
 
+  /** The send back just refused met one of the two caps: the red rounds, or the review to work bounces. */
+  function cappedOut(taskId: string): boolean {
+    const got = svc.get(taskId);
+    if (got?.task.status !== "review") return false;
+    return isHeldByBounceCap(got.task.description) || bouncesSinceHuman(got.comments) >= MAX_AUTO_BOUNCES;
+  }
+
   async function returnConflict(projectId: string, taskId: string): Promise<boolean> {
     const task = svc.get(taskId, { projectId })?.task;
     if (!task || task.status !== "review" || deps.turnIsLive(task)) return false;
@@ -53,8 +62,14 @@ export function createLandConflicts(deps: LandConflictDeps) {
     }
     const plan = await step.plan(taskId);
     if (plan.kind === "refreshed") return true;
-    if (plan.kind !== "send" || !deps.bounce(projectId, taskId, plan.message)) return false;
-    plan.sent();
+    if (plan.kind !== "send") return false;
+    // A card already asking a person something is refused for that, not for a cap.
+    const asking = !!task.humanAsk?.trim();
+    if (!deps.bounce(projectId, taskId, plan.message)) {
+      if (!asking && cappedOut(taskId)) plan.capped();
+      return false;
+    }
+    await plan.sent();
     if (owner === "ai_ask") markConflictResolvedByAi(db, taskId);
     return true;
   }
@@ -116,6 +131,7 @@ export function createLandConflicts(deps: LandConflictDeps) {
           : "il land ha fatto conflitto con main",
       });
       // The bounce cap can refuse the move: the card stays in review for the owner, and nobody resumes.
+      if (sentBack.status === "review" && plan?.kind === "send") plan.capped();
       if (sentBack.status === "in_progress") {
         svc.addComment({
           taskId, author: "system",
@@ -123,8 +139,8 @@ export function createLandConflicts(deps: LandConflictDeps) {
             ? `Il ramo era indietro di ${rc.behind} commit su main e riportare main dentro il ramo ha fatto conflitto su ${files.length} file: ${fileNames}. Non ho landato niente. Rimando all'agent per riconciliare.`
             : `${prConflictLine}Rimando all'agent per risolvere.`,
         });
-        deps.sendBack(projectId, taskId, plan?.kind === "send" ? plan.message : conflictInstructions({ files, who: [], newBranch: null, switched: false }));
-        if (plan?.kind === "send") plan.sent();
+        deps.sendBack(projectId, taskId, plan?.kind === "send" ? plan.message : conflictInstructions({ files, who: [], newBranch: null }));
+        if (plan?.kind === "send") await plan.sent();
       }
     }
   }

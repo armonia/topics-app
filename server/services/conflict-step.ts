@@ -5,7 +5,8 @@
  *  - anything else goes back to whoever wrote it, with the files and the cards
  *    that changed them, to redo the base with a rebase on a branch that needs
  *    no forced push;
- *  - after `MAX_CONFLICT_ROUNDS` the card stops with the reason and is a person's;
+ *  - after `MAX_CONFLICT_ROUNDS`, or when the board's cap of send backs refuses it, the card stops
+ *    with the reason and is a person's;
  *  - on redelivery an earlier yes holds only when the work is the same, and the
  *    card's pull request is put on the delivered commit.
  * The rounds and the branch names it orders live in `card_step_log`, so a restart loses none.
@@ -45,8 +46,11 @@ export type ConflictPlan =
   | { kind: "wait"; why: string }
   /** The cap is reached and said on the card. */
   | { kind: "exhausted" }
-  /** Send it back to its author with this message, then call `sent()`. */
-  | { kind: "send"; message: string; sent(): void };
+  /**
+   * Send it back to its author with this message. Then `sent()` if the board took it, the only moment the
+   * card's worktree moves to the new branch, or `capped()` if a cap of send backs refused it.
+   */
+  | { kind: "send"; message: string; sent(): Promise<void>; capped(): void };
 
 interface LogRow { quote: string | null; owner: string | null; at: string }
 
@@ -64,11 +68,13 @@ export function conflictRounds(db: Database, cardId: string, comments: ReadonlyA
   return rows(db, cardId, "conflict_round").filter((r) => r.at > since).length;
 }
 
-/** One row per delivered commit that did not merge; `held` = the yes a person had given about it. */
-export function recordConflictRound(db: Database, cardId: string, commit: string, held: string | null = null): boolean {
-  if (rows(db, cardId, "conflict_round").some((r) => r.quote === commit)) return false;
-  write(db, cardId, "conflict_round", commit, held);
-  return true;
+/**
+ * One row per send back, the same commit handed in again included; `held` = the yes a person had given
+ * about it, kept when that commit comes round once more.
+ */
+export function recordConflictRound(db: Database, cardId: string, commit: string, held: string | null = null): void {
+  const before = rows(db, cardId, "conflict_round").filter((r) => r.quote === commit).at(-1)?.owner ?? null;
+  write(db, cardId, "conflict_round", commit, held ?? before);
 }
 
 /** The delivered commit the cap left to a person, or null. */
@@ -115,20 +121,17 @@ export interface Instructions {
   who: readonly ChangedBy[];
   /** The branch to rebase on; null = the current one, never published. */
   newBranch: string | null;
-  /** The worktree already sits on `newBranch`. */
-  switched: boolean;
   /** A run on another machine: it must stay on its branch, and the board publishes it. */
   node?: boolean;
 }
 
 /** What the author reads: the files, who changed them, and how to redo the base. */
-export function conflictInstructions({ files, who, newBranch, switched, node }: Instructions): string {
+export function conflictInstructions({ files, who, newBranch, node }: Instructions): string {
   const branch = node
     ? "La corsa nasce già su un ramo nuovo: resta su quello, senza cambiarlo né pubblicarlo a mano. " // allow-italian: the message the agent reads
     : newBranch
-    ? (switched
-      ? `Il tuo worktree è già sul ramo nuovo \`${newBranch}\`: resta lì. ` // allow-italian: the message the agent reads
-      : `Lavora su un ramo nuovo: \`git switch -c ${newBranch}\`. `) // allow-italian: the message the agent reads
+    // The worktree may already be there: the board moves it once the send back is accepted.
+    ? `Lavora sul ramo nuovo \`${newBranch}\`: se il worktree non è già lì, \`git switch -c ${newBranch}\`. ` // allow-italian: the message the agent reads
     : "";
   const publish = newBranch
     ? "Poi pubblica il ramo nuovo con `git push -u origin HEAD` (nessun push forzato: la PR nuova sostituisce la vecchia). " // allow-italian: the message the agent reads
@@ -168,26 +171,29 @@ export function createConflictStep(deps: ConflictStepDeps) {
     return `${stem}-r${Math.max(1, ...taken) + 1}`;
   }
 
-  function exhaust(task: Task, files: readonly string[]): ConflictPlan {
+  function exhaust(task: Task, files: readonly string[], after = `dopo ${MAX_CONFLICT_ROUNDS} giri`): ConflictPlan { // allow-italian: user-facing board comment
     const commit = task.deliveryCommit!;
     markConflictForPerson(db, task.id, commit);
     if (!sameCommit(stuckConflictCommit(db, task.id), commit)) {
       write(db, task.id, "conflict_exhausted", commit);
       svc.setLandIntent({ taskId: task.id, who: null });
-      say(task.id, `${STUCK_NOTE} c'è ancora dopo ${MAX_CONFLICT_ROUNDS} giri.${files.length ? ` File: ${files.slice(0, 20).join(", ")}.` : ""} Tocca a: una persona.`, STUCK_NOTE); // allow-italian: user-facing board comment
+      say(task.id, `${STUCK_NOTE} c'è ancora ${after}.${files.length ? ` File: ${files.slice(0, 20).join(", ")}.` : ""} Tocca a: una persona.`, STUCK_NOTE); // allow-italian: user-facing board comment
     }
     return { kind: "exhausted" };
   }
 
-  const send = (task: Task, message: string, newBranch: string | null = null): ConflictPlan => ({
+  const send = (task: Task, message: string, files: readonly string[], newBranch: string | null = null): ConflictPlan => ({
     kind: "send",
     message,
-    sent: () => {
+    sent: async () => {
       if (newBranch) orderBranch(db, task.id, task.deliveryBranch!, newBranch);
       // A person's "land it" was about this content: it waits to see what comes back.
       const held = task.landIntent === "human" ? "human" : null;
-      if (recordConflictRound(db, task.id, task.deliveryCommit!, held) && held) svc.setLandIntent({ taskId: task.id, who: null });
+      recordConflictRound(db, task.id, task.deliveryCommit!, held);
+      if (held) svc.setLandIntent({ taskId: task.id, who: null });
+      if (newBranch) await deps.switchBranch?.(task.id, newBranch).catch(() => false);
     },
+    capped: () => { exhaust(task, files, "e la card è al tetto dei rimandi"); }, // allow-italian: user-facing board comment
   });
 
   return {
@@ -204,7 +210,7 @@ export function createConflictStep(deps: ConflictStepDeps) {
         // No checkout to read: back to the author with what the caller saw, rounds counted all the same.
         const files = [...(opts.files ?? [])];
         if (conflictRounds(db, taskId, got!.comments) >= MAX_CONFLICT_ROUNDS) return exhaust(task, files);
-        return send(task, conflictInstructions({ files, who: [], newBranch: null, switched: false }));
+        return send(task, conflictInstructions({ files, who: [], newBranch: null }), files);
       }
       const base = await mainRefOf(git, repo);
       const commit = task.deliveryCommit;
@@ -234,9 +240,8 @@ export function createConflictStep(deps: ConflictStepDeps) {
       const node = deps.onNode?.(task) ?? false;
       const published = !node && (await git(repo, ["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${task.deliveryBranch}`])).code === 0;
       const newBranch = published ? await nextBranch(repo, task) : null;
-      const switched = newBranch ? await deps.switchBranch?.(taskId, newBranch).catch(() => false) ?? false : false;
       const who = await changedBy(git, repo, base, commit, files, cardOfCommit);
-      return send(task, conflictInstructions({ files, who, newBranch, switched, node }), newBranch);
+      return send(task, conflictInstructions({ files, who, newBranch, node }), files, newBranch);
     },
 
     /**

@@ -214,6 +214,16 @@ Rilanci di un check e di un'unione SHALL avere ciascuno un tetto di 6 tentativi 
 - **WHEN** the delivery still conflicts
 - **THEN** no other round SHALL start, and the card SHALL show the reason and that it is a person's
 
+#### Scenario: a cap of send backs refuses the round
+- **GIVEN** a card whose other send backs have reached a cap of the board
+- **WHEN** the conflict step tries to send it back, from review or from a land
+- **THEN** the card SHALL stay in review and show the reason and that it is a person's, and its worktree SHALL NOT move to a new branch
+
+#### Scenario: the same commit delivered again
+- **GIVEN** a delivery sent back for its conflict
+- **WHEN** the author hands in the same commit
+- **THEN** sending it back again SHALL count as another round
+
 #### Scenario: the conflict of a run on another machine
 - **GIVEN** a delivery from a run on another machine that does not merge
 - **WHEN** it goes back to its author
