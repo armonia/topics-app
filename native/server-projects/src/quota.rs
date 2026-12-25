@@ -29,7 +29,7 @@ pub fn project_id(path: &str) -> String {
 }
 
 fn real(folder: &str) -> String {
-    std::fs::canonicalize(folder).map(|p| paths::text(&paths::resolve(p))).unwrap_or_else(|_| folder.to_owned())
+    paths::real(std::path::Path::new(folder)).map(|p| paths::text(&paths::resolve(p))).unwrap_or_else(|_| folder.to_owned())
 }
 
 fn key(real: &str) -> String {

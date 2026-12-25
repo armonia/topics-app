@@ -39,8 +39,13 @@ fn start(name: &str) -> Server {
         std::fs::create_dir_all(root.join(dir)).unwrap();
     }
     let tunnel = free_port();
-    let child = Command::new(env!("CARGO_BIN_EXE_topics-server-rs"))
-        .env_clear()
+    let mut command = Command::new(env!("CARGO_BIN_EXE_topics-server-rs"));
+    command.env_clear();
+    // Windows opens no socket in a process that was not told where the system is.
+    if let Some(system) = std::env::var_os("SystemRoot") {
+        command.env("SystemRoot", system);
+    }
+    let child = command
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())
         .env("TOPICS_RUST_SOLO", "1")
         .env("TOPICS_E2E", "1")

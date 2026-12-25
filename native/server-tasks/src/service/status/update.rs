@@ -457,7 +457,7 @@ pub(crate) fn update(svc: &TaskService, args: &UpdateArgs) -> Result<Task> {
     let mut explicit_preview: Option<String> = None;
     if let Some(v) = &patch.preview_image {
         let path = js_text::trim(v.as_deref().unwrap_or("")).to_string();
-        if !path.is_empty() && !std::path::Path::new(&path).is_absolute() {
+        if !path.is_empty() && !std::path::Path::new(&path).has_root() {
             return Err(invalid("preview_image must be an absolute file path"));
         }
         explicit_preview = (!path.is_empty()).then_some(path);

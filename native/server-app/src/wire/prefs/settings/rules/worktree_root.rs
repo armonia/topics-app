@@ -12,7 +12,7 @@ const SYSTEM: [&str; 13] = ["/System", "/Library", "/usr", "/bin", "/sbin", "/et
 const SHARED_PARENTS: [&str; 8] = ["/Users", "/home", "/Volumes", "/mnt", "/media", "/opt", "/srv", "/root"];
 
 fn real(path: &Path) -> PathBuf {
-    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+    topics_server_core::paths::real(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
 /// `~` expanded and made absolute; `None` when empty or relative.
