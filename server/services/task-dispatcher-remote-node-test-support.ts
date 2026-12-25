@@ -86,6 +86,8 @@ export interface NodeFakeOptions {
   bundle?: Uint8Array | null;
   /** Runs while the bundle download is in the air (a closure can land there). */
   onBundle?: () => void;
+  /** The download waits on this: a promise that never settles is a restart cutting it. */
+  bundleGate?: () => Promise<void>;
   /** The node's own attachments, by the exact path a comment declares. Absent path = `fetchMedia` answers `null`. */
   media?: Record<string, Uint8Array>;
   /** Overrides `fetchMedia` entirely (e.g. to throw), when `media` alone cannot say "answers null" vs "throws". */
@@ -127,6 +129,7 @@ export function nodeFake(o: NodeFakeOptions = {}) {
     fetchBundle: async () => {
       calls.push("bundle");
       o.onBundle?.();
+      await o.bundleGate?.();
       return o.bundle && o.bundle.length > 0 ? { empty: false as const, bytes: o.bundle } : { empty: true as const };
     },
     fetchMedia: async ({ path }) => {
