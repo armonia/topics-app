@@ -1,5 +1,5 @@
 /**
- * A DELIVERY ON THE SAME CI RED, WITH NOTHING THAT CURES IT, IS REFUSED.  @covers KANBAN-15
+ * A DELIVERY ON THE SAME CI RED, WITH NOTHING THAT CURES IT, IS REFUSED.  @covers KANBAN-15, KANBAN-SAME-RED-01
  *
  * The card measured `unit-ci` red, the agent came back and delivered again with nothing but a merge of
  * main. The gate refuses it with the `(fail)` rows of the log; a commit of its own on the cited file
