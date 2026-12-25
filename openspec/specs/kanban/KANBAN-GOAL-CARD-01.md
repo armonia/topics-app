@@ -1,6 +1,6 @@
 ### Requirement: KANBAN-GOAL-CARD-01 — An open goal of the Plan is one card of the board, opened in the right panel
 
-For every open goal title of a project that has a card left to do, or one that waits for the person, the board SHALL draw one card at the head of «In progress», whatever number of areas carry the title (the areas are its groups), with the title, done of total (mother cards, as `GET /api/plan/forecast` counts them; the plan tree until it is read), the expected end, what slows it down and how many of its cards wait for the person (`waitOnPerson`, and no other rule). The linked cards SHALL leave the columns, except those that wait for the person; a command SHALL bring every card back, and a search or a filter SHALL too. The card SHALL open a right panel with the groups and their cards, «To tidy up», and the 14-day trends, where goals are created, renamed, regrouped and deleted through `/api/plan`. «Area» SHALL be a «group by» key. A finished or empty goal SHALL take no room in the columns and hide no card: it SHALL be reached from the goals command of the board bar. The cards put in a goal without an area SHALL be a group of it.
+For every open goal title of a project that has a card left to do, or one that waits for the person, the board SHALL draw one card at the head of «In progress», whatever number of areas carry the title (the areas are its groups), with the title, done of total (mother cards, as `GET /api/plan/forecast` counts them; no number until it is read), the expected end, what slows it down and how many of its cards wait for the person (`waitOnPerson`, and no other rule). The linked cards SHALL leave the columns, except those that wait for the person; a command SHALL bring every card back, and a search or a filter (owner and channel included) SHALL too. Under a waiting card the panel SHALL show the question it asks the person, or its title alone: never a note of the board, never an amount of money. The card SHALL open a right panel with the groups and their cards, «To tidy up», and the 14-day trends, where goals are created, renamed, regrouped and deleted through `/api/plan`. «Area» SHALL be a «group by» key. A finished or empty goal SHALL take no room in the columns and hide no card: it SHALL be reached from the goals command of the board bar. The cards put in a goal without an area SHALL be a group of it.
 
 #### Scenario: one goal across two areas
 - **GIVEN** two open milestones with the same title in two areas of a project, with a card in review that waits for the person, one that does not, and a done one
@@ -24,3 +24,17 @@ For every open goal title of a project that has a card left to do, or one that w
 - **THEN** the panel SHALL show it as it was left, and deleting it SHALL leave its cards on the board
 
 > Tests: `client/src/components/Board/goals.test.ts`, `tests/e2e/board-goal-card.spec.ts`.
+
+### Requirement: KANBAN-GOAL-CARD-02 — The goals cost little to keep and to read again
+
+The board SHALL keep between two loads only the areas and open goals, in one `localStorage` entry under a fixed ceiling shared by every board. It SHALL read the plan as `view=goals` returns it, SHALL read again only for events of its own project, and a burst of events, forecasts included, SHALL be one read. The goal panel SHALL be downloaded only when one is opened.
+
+#### Scenario: a large board
+- **GIVEN** more goals than the ceiling holds
+- **THEN** the oldest boards SHALL leave the entry, and a board larger than it SHALL not be kept
+
+#### Scenario: another project moves
+- **WHEN** a card of another project changes
+- **THEN** a project board SHALL read nothing
+
+> Tests: `client/src/components/Board/goalsCache.test.ts`, `client/src/components/Board/goalsRefresh.test.ts`, `server/routes/plan.test.ts`.

@@ -18,7 +18,7 @@ import { EMPTY_WRITES, useBoardDrag, useDragPreview } from './useBoardDrag';
 import { DeliveryControl, LoadAdviceChip, MissionsMenu, WorktreeControl } from './BoardToolbarControls';
 import { InlineFilters } from './InlineFilters';
 import { useT } from '../../hooks/useT';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { DndContext, DragOverlay } from '@dnd-kit/core';
 import { Archive, ChevronRight, Music4, Settings } from 'lucide-react';
@@ -58,7 +58,6 @@ import { BoardColumn } from './BoardColumn';
 import { MERGED_COLUMN, mergeInColumnOrder, viewHasColumns } from './columnsMode';
 import { GroupedBoard } from './GroupedBoard';
 import { GoalCard, GoalsLoadError } from './GoalCard';
-import { GoalPanel, NewGoalPanel } from './GoalPanel';
 import { areaByTask, gatheredIds, isLive, looksForCards } from './goals';
 import { useGoals } from './useGoals';
 import { useGoalGathering } from './useGoalGathering';
@@ -93,6 +92,16 @@ import { GlobalOnlySettingsPanel } from './BoardSettingsSections';
 import type { Mission } from '../../lib/missions';
 import { useDevInstall } from '../../hooks/useDevInstall';
 import { registerFindFallback, useFindPaneId } from '../../state/findRegistry';
+
+// A goal's panel is downloaded the first time one is opened.
+const GoalPanel = lazy(async () => {
+  const { GoalPanel } = await import('./GoalPanel');
+  return { default: GoalPanel };
+});
+const NewGoalPanel = lazy(async () => {
+  const { NewGoalPanel } = await import('./GoalPanel');
+  return { default: NewGoalPanel };
+});
 
 /** The Plan's cards are not dragged: one stable empty sensor list for its DndContext. */
 const NO_SENSORS: never[] = [];
@@ -1640,6 +1649,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
           </OrchestratorDrawer>
         )}
         {/* Stays mounted under the task drawer: back from a card, the goal is as it was left. */}
+        <Suspense fallback={null}>
         {openGoal === 'new' && (
           <NewGoalPanel
             tree={planTree} projectId={mode === 'all' ? undefined : projectId} actions={goalActions} hidden={!!drawerTask}
@@ -1653,6 +1663,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
             onRenamed={(key) => setOpenGoal({ key })} onRetry={() => void readForecasts()}
           />
         )}
+        </Suspense>
         {drawerTask && (
           <TaskDetail
             key={drawerTask.id} /* fresh edit/scroll state per task (drawer navigation) */

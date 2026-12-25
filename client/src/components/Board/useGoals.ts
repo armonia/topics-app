@@ -6,18 +6,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PlanTree } from '../../../../shared/plan';
 import { req, type BoardTask } from '../../lib/board';
+import { recallGoals, rememberGoals } from './goalsCache';
+import { createGoalsRefresh } from './goalsRefresh';
 import { goalsFromPlan, type BigCard, type Goal, type GoalForecast, type GoalGroup } from './goals';
 
-const REREAD_MS = 600;
-const CACHE = 'topics.board.goals';
-type Cached = { tree: PlanTree | null; forecasts: [string, GoalForecast | null][] };
-const recall = (key: string): Cached => {
-  try {
-    const saved = JSON.parse(localStorage.getItem(key) ?? '') as Cached;
-    if (Array.isArray(saved.tree?.projects)) return saved;
-  } catch { /* nothing saved yet */ }
-  return { tree: null, forecasts: [] };
-};
 const post = (body: unknown) => ({ method: 'POST', body: JSON.stringify(body) });
 const patch = (body: unknown) => ({ method: 'PATCH', body: JSON.stringify(body) });
 
@@ -27,8 +19,8 @@ export function useGoals({ projectId, tasksById, onMessage }: {
   tasksById: ReadonlyMap<string, BoardTask>;
   onMessage?: (handler: (msg: unknown) => void) => (() => void) | void;
 }) {
-  const cacheKey = `${CACHE}:${projectId ?? 'all'}`;
-  const [first] = useState(() => recall(cacheKey));
+  const scope = projectId ?? 'all';
+  const [first] = useState(() => recallGoals(scope));
   const [tree, setTree] = useState<PlanTree | null>(first.tree);
   const [forecasts, setForecasts] = useState<ReadonlyMap<string, GoalForecast | null>>(() => new Map(first.forecasts));
   const [loadFailed, setLoadFailed] = useState(false);
@@ -38,7 +30,7 @@ export function useGoals({ projectId, tasksById, onMessage }: {
     const mine = ++round.current;
     try {
       const query = projectId ? `&projectId=${encodeURIComponent(projectId)}` : '';
-      const next = await req<PlanTree>(`/plan?includeDone=1${query}`);
+      const next = await req<PlanTree>(`/plan?includeDone=1&view=goals${query}`);
       if (mine !== round.current) return;
       setTree(Array.isArray(next?.projects) ? next : null);
       setLoadFailed(false);
@@ -56,15 +48,15 @@ export function useGoals({ projectId, tasksById, onMessage }: {
   const projectIds = (tree?.projects ?? []).map((p) => p.projectId).join('\u001d');
   const projectsRef = useRef(projectIds);
   useEffect(() => { projectsRef.current = projectIds; }, [projectIds]);
-  const readBigCards = useCallback(async () => {
-    const ids = projectsRef.current.split('\u001d').filter(Boolean);
+  const readBigCards = useCallback(async (only?: ReadonlySet<string>) => {
+    const ids = projectsRef.current.split('\u001d').filter((id) => id && (!only || only.has(id)));
     const entries = await Promise.all(ids.map(async (id): Promise<[string, BigCard[]]> => {
       try {
         const res = await req<{ bigCards?: BigCard[] }>(`/plan/big-cards?${new URLSearchParams({ projectId: id })}`);
         return [id, res?.bigCards ?? []];
       } catch { return [id, []]; } // the goals with areas still show, from the tree
     }));
-    setBigCards(new Map(entries));
+    setBigCards((prev) => new Map([...(only ? prev : []), ...entries]));
   }, []);
   useEffect(() => { if (projectIds) void readBigCards(); }, [projectIds, readBigCards]);
 
@@ -73,8 +65,9 @@ export function useGoals({ projectId, tasksById, onMessage }: {
   const goalsRef = useRef<Goal[]>(goals);
   useEffect(() => { goalsRef.current = goals; }, [goals]);
 
-  const readForecasts = useCallback(async () => {
-    const entries = await Promise.all(goalsRef.current.map(async (g): Promise<[string, GoalForecast | null]> => {
+  const readForecasts = useCallback(async (only?: ReadonlySet<string>) => {
+    const asked = goalsRef.current.filter((g) => !only || only.has(g.projectId));
+    const entries = await Promise.all(asked.map(async (g): Promise<[string, GoalForecast | null]> => {
       const query = new URLSearchParams({ projectId: g.projectId, title: g.title });
       try {
         const forecast = await req<GoalForecast>(`/plan/forecast?${query}`);
@@ -85,28 +78,23 @@ export function useGoals({ projectId, tasksById, onMessage }: {
         return [g.key, { eta90: null, firstEta90: null, computedAt: null, failed: true, brake: null, trends: null }];
       }
     }));
-    setForecasts(new Map(entries));
+    setForecasts((prev) => new Map([...(only ? prev : []), ...entries]));
   }, []);
 
   useEffect(() => { void reload(); }, [reload]);
-  useEffect(() => {
-    if (!tree) return;
-    try { localStorage.setItem(cacheKey, JSON.stringify({ tree, forecasts: [...forecasts] })); } catch { /* full or private: the next load reads the server */ }
-  }, [cacheKey, tree, forecasts]);
+  useEffect(() => { rememberGoals(scope, { tree, forecasts: [...forecasts] }); }, [scope, tree, forecasts]);
   useEffect(() => { if (asked) void readForecasts(); }, [asked, readForecasts]);
 
   useEffect(() => {
     if (!onMessage) return;
-    let timer: number | undefined;
-    const off = onMessage((msg) => {
-      const type = (msg as { type?: string }).type;
-      if (type === 'plan:forecast') { void readForecasts(); void readBigCards(); return; }
-      if (type !== 'task:created' && type !== 'task:updated' && type !== 'task:deleted') return;
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => void reload(), REREAD_MS);
+    const refresh = createGoalsRefresh({
+      projectId,
+      reload: () => void reload(),
+      reforecast: (ids) => { void readForecasts(ids); void readBigCards(ids); },
     });
-    return () => { window.clearTimeout(timer); off?.(); };
-  }, [onMessage, reload, readForecasts, readBigCards]);
+    const off = onMessage((msg) => refresh.handle(msg));
+    return () => { refresh.dispose(); off?.(); };
+  }, [onMessage, projectId, reload, readForecasts, readBigCards]);
 
   // Every write re-reads, also after a failure: a half-done write must show as it is.
   const write = useCallback(async (run: () => Promise<unknown>) => {

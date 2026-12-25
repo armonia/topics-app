@@ -17,7 +17,7 @@ import { Select } from '../Shared/Select';
 import { StatusIcon } from './atoms';
 import type { OpenTask } from './constants';
 import { GoalBrake, GoalDateLine, GoalProgress } from './goalBits';
-import { goalCounts, goalKey, goalState, groupCounts, type Goal, type GoalForecast, type GoalGroup } from './goals';
+import { goalCounts, goalKey, goalState, groupCounts, personQuestion, type Goal, type GoalForecast, type GoalGroup } from './goals';
 import type { GoalActions } from './useGoals';
 
 // A long waiting list would push the groups out of sight: the rest is one click away.
@@ -244,7 +244,7 @@ export function GoalPanel({ goal, forecast, tree, actions, hidden, onClose, onOp
 
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3">
         <div>
-          <GoalProgress {...goalCounts(goal, forecast)} />
+          <GoalProgress counts={goalCounts(forecast)} />
           <p className="mt-2 text-body-lg leading-5"><GoalDateLine state={state} locale={locale} /></p>
           {forecast?.brake && state.kind !== 'finished' && <GoalBrake label={forecast.brake.label} className="block text-compact text-app-text" />}
           {state.kind === 'failed' && (
@@ -260,7 +260,7 @@ export function GoalPanel({ goal, forecast, tree, actions, hidden, onClose, onOp
               {(allWaiting ? goal.waiting : goal.waiting.slice(0, WAITING_PREVIEW)).map((t) => cardRow({
                 id: t.id, text: t.text, status: t.status, stage: null, dispatchState: null, projectId: t.projectId,
                 assignedTopicId: null, originTopicId: null, updatedAt: '', signals: [], sources: [],
-              }, null, t.waitOnPerson?.detail ?? tr(`board.goal.decide.${t.waitOnPerson?.reason ?? 'review'}`)))}
+              }, null, personQuestion(t)))}
             </ul>
             {!allWaiting && goal.waiting.length > WAITING_PREVIEW && (
               <Button variant="ghost" size="compact" testId="goal-all-waiting" className={QUIET} onClick={() => setAllWaiting(true)}>
@@ -278,6 +278,7 @@ export function GoalPanel({ goal, forecast, tree, actions, hidden, onClose, onOp
               const index = areas.indexOf(group);
               const placed = index >= 0;
               const expanded = open.has(id);
+              const counts = groupCounts(group, forecast);
               return (
                 <li
                   key={id} data-testid="goal-group"
@@ -305,7 +306,7 @@ export function GoalPanel({ goal, forecast, tree, actions, hidden, onClose, onOp
                     <RowButton aria-expanded={expanded} onClick={() => toggle(id)} className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5">
                       <ChevronRight className={`h-3.5 w-3.5 shrink-0 text-app-text-secondary ${expanded ? 'rotate-90' : ''}`} aria-hidden="true" />
                       <span className="min-w-0 flex-1 break-words text-body-lg text-app-text">{groupName(group)}</span>
-                      <span className="shrink-0 text-compact text-app-text-secondary">{tr('board.goal.shortOf', groupCounts(group, forecast))}</span>
+                      {counts && <span className="shrink-0 text-compact text-app-text-secondary">{tr('board.goal.shortOf', counts)}</span>}
                     </RowButton>
                     {placed && <span className={ROW_ACTIONS}>
                       {areas.length > 1 && <>

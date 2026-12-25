@@ -2,7 +2,8 @@
 import { describe, expect, test } from 'bun:test';
 import type { PlanCard, PlanTree } from '../../../../shared/plan';
 import type { BoardTask } from '../../lib/board';
-import { areaByTask, gatheredIds, goalCounts, goalState, groupCounts, goalsFromPlan, isLive, type GoalForecast } from './goals';
+import { NO_FILTERS } from './constants';
+import { areaByTask, gatheredIds, goalCounts, goalState, groupCounts, goalsFromPlan, isLive, looksForCards, personQuestion, type GoalForecast } from './goals';
 
 const card = (id: string, status: PlanCard['status'], signals: PlanCard['signals'] = []): PlanCard =>
   ({ id, text: id, status, signals }) as PlanCard;
@@ -66,10 +67,13 @@ describe('goals of the board', () => {
   test('done of total follows the forecast, which counts mother cards only', () => {
     const goal = goalsFromPlan(tree, tasks)[0]!;
     const forecast = { done: 1, total: 2, branches: [{ areaId: 'a1', done: 0, total: 1 }] } as GoalForecast;
-    expect(goalCounts(goal, undefined)).toEqual({ done: 1, total: 3 });
-    expect(goalCounts(goal, forecast)).toEqual({ done: 1, total: 2 });
+    // No number until the server's: the tree's own counts sub-cards too.
+    expect(goalCounts(undefined)).toBeNull();
+    expect(goalCounts(null)).toBeNull();
+    expect(groupCounts(goal.groups[0]!, undefined)).toBeNull();
+    expect(goalCounts(forecast)).toEqual({ done: 1, total: 2 });
     expect(groupCounts(goal.groups[0]!, forecast)).toMatchObject({ done: 0, total: 1 });
-    expect(groupCounts(goal.groups[1]!, forecast)).toMatchObject({ done: 1, total: 2 });
+    expect(groupCounts(goal.groups[1]!, forecast)).toBeNull();
   });
 
   test('every linked card leaves the columns but the ones that wait for the person', () => {
@@ -88,5 +92,32 @@ describe('goals of the board', () => {
     expect(goalState(goal, { ...forecast, firstEta90: forecast.eta90 }).kind).toBe('on_time');
     expect(goalState({ done: 3, total: 3 }, forecast).kind).toBe('finished');
     expect(goalState({ done: 0, total: 0 }, forecast).kind).toBe('empty');
+  });
+});
+
+describe('what a goal card must not do', () => {
+  test('an owner or a channel filter brings the cards back', () => {
+    expect(looksForCards(NO_FILTERS)).toBe(false);
+    expect(looksForCards({ ...NO_FILTERS, owners: ['me'] })).toBe(true);
+    expect(looksForCards({ ...NO_FILTERS, channels: ['chat'] })).toBe(true);
+  });
+
+  const asking = (reason: string, detail?: string, humanAskClass: string | null = 'decision') =>
+    personQuestion({ waitOnPerson: { reason, detail }, humanAskClass } as Parameters<typeof personQuestion>[0]);
+
+  // Shapes taken from a live board, where these were printed under «waiting for you».
+  test('only a question for the person is shown under a waiting card', () => {
+    expect(asking('question', 'Which of the two layouts?')).toBe('Which of the two layouts?');
+    expect(asking('human_ask', 'Is this sentence right?', 'visual')).toBe('Is this sentence right?');
+  });
+
+  test('never a note of the board, never money', () => {
+    expect(asking('human_ask', 'Tetto della card: 8 tentativi, $5.21 spesi, ultima causa: in attesa')).toBeUndefined(); // allow-italian: the server's own text
+    expect(asking('human_ask', 'Fase CI ferma: guarda il log.', null)).toBeUndefined(); // allow-italian: the server's own text
+    expect(asking('human_ask', 'Audit is red', 'system')).toBeUndefined();
+    expect(asking('question', 'Spend 12 $ more?')).toBeUndefined();
+    expect(asking('waits', 'the review says merge, but the server holds it')).toBeUndefined();
+    expect(asking('parked', 'the start failed')).toBeUndefined();
+    expect(asking('review')).toBeUndefined();
   });
 });
