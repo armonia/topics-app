@@ -6,7 +6,7 @@
 import { type Task } from "./tasks";
 import { logActivity } from "../db/activity-log";
 import { shouldAnnounceResume, DEAD_SESSION_NOTE } from "../lib/dead-run-note";
-import { isMirrorCard, BOOT_QUEUED_NOTE, rotateFrom, CHIP_QUEUED, CHIP_WORKING, LIVENESS_DEAD_SWEEPS, RECOVERABLE_DISPATCH_STATES } from "./task-dispatcher-support";
+import { isMirrorCard, BOOT_QUEUED_NOTE, OPEN_QUESTION_NOTE, OPEN_QUESTION_OPENINGS, rotateFrom, CHIP_QUEUED, CHIP_WORKING, LIVENESS_DEAD_SWEEPS, RECOVERABLE_DISPATCH_STATES } from "./task-dispatcher-support";
 import type { DispatcherCtx } from "./task-dispatcher-context";
 import { STUCK_SKIP_MS, sweepStuckCards } from "./stuck-card";
 
@@ -384,10 +384,8 @@ export function createReconcile(ctx: DispatcherCtx) {
           catch { onQuestion = false; }
           if (onQuestion) {
             try {
-              deps.svc.claimInterruption({
-                taskId: t.id,
-                note: "Server ripartito mentre la card aspettava una tua risposta: non la riprendo da sola, riparte quando rispondi.",
-              });
+              // One row per card while the question stays open, see `OPEN_QUESTION_NOTE`.
+              deps.svc.claimInterruption({ taskId: t.id, note: OPEN_QUESTION_NOTE, slot: OPEN_QUESTION_OPENINGS });
             } catch { /* dedupe/best-effort */ }
             continue;
           }
