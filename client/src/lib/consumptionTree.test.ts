@@ -161,6 +161,22 @@ describe('what is gathered and what never is', () => {
     expect(stopTarget(left)).toBeNull();
   });
 
+  test('the services a project keeps running are named as such: not Topics itself, not left behind, no row made up', () => {
+    const kept = node('service:acme', 'service', 0.1, { title: null, state: 'working', children: [node('cmd', 'command', 0.1), node('cmd:ended', 'ended', 0, { title: null })] });
+    const closed = read(emptyTree(), machine([chat('a', 9), kept, still('l1', 0), still('l2', 0)], [node('server', 'process', 3)]));
+    expect(inProject(closed)).toEqual(['a', 'service:acme', 'project:acme:light']);
+    expect(treeTitle(tr, row(closed, 'service:acme'))).toBe('consumption.kind.projectService');
+    expect(treeStatus(row(closed, 'service:acme'))).toBeNull();
+    expect(stopTarget(kept)).toBeNull();
+    expect(under(closed, 'service:acme')).toEqual([]);
+
+    const open = toggle(closed, 'service:acme');
+    expect(under(open, 'service:acme')).toEqual(['cmd', 'cmd:ended']);
+    expect(treeTitle(tr, row(open, 'cmd:ended'))).toBe('consumption.kind.ended');
+    expect(treeTitle(tr, row(open, 'service'))).toBe('consumption.kind.service {"n":0}');
+    expect(under(open, 'service')).toEqual(['server', 'service:ended']);
+  });
+
   test('the sessions elsewhere are the last row of Topics, counted and not summed', () => {
     const s = read(emptyTree(), machine([chat('a', 9), still('l1', 0), still('l2', 0), node('k', 'card', null, { elsewhere: 'cloud', state: 'working' })]));
     expect(under(s, 'topics')).toEqual(['project:acme', 'service', 'far']);

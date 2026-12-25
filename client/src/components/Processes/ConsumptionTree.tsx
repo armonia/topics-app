@@ -19,7 +19,7 @@ import { useConsumptionTree } from '../../hooks/useConsumptionTree';
 import { useT } from '../../hooks/useT';
 import { chatApi } from '../../lib/api';
 import { boardApi } from '../../lib/board';
-import { isSession, memoryPastTotal, moveInTree, stopTarget, treeMem, treePct, treeRows, treeStatus, treeTitle, type StopTarget, type TreeKind, type TreeNode, type TreeRow, type TreeStatus } from '../../lib/consumptionTree';
+import { isSession, isTopicsService, memoryPastTotal, moveInTree, stopTarget, treeMem, treePct, treeRows, treeStatus, treeTitle, type StopTarget, type TreeKind, type TreeNode, type TreeRow, type TreeStatus } from '../../lib/consumptionTree';
 import { minutesText } from '../../lib/etaText';
 import { addCatalogue } from '../../lib/i18n';
 import CONSUMPTION_EN from '../../lib/i18n-consumption-en';
@@ -107,7 +107,7 @@ const BAR_INK: Partial<Record<TreeKind, string>> = { topics: 'text-primary', una
 
 function Bar({ row }: { row: TreeRow }) {
   const { node: n, side } = row;
-  const unknown = n.kind === 'unattributed' || n.kind === 'collected' || (n.kind === 'ended' && row.parent?.kind === 'service');
+  const unknown = n.kind === 'unattributed' || n.kind === 'collected' || (n.kind === 'ended' && isTopicsService(row.parent));
   return (
     <span aria-hidden="true" data-testid="consumption-bar" className="consumption-bar h-1.5 flex-none overflow-hidden rounded-full bg-black/10 dark:bg-white/15">
       <span className={`block h-full rounded-full ${BAR_INK[side] ?? QUIET} ${unknown ? 'consumption-unknown' : 'bg-current'}`} style={{ width: `${Math.min(100, n.cpuPct ?? 0)}%` }} />
