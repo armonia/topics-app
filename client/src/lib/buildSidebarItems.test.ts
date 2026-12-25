@@ -1037,6 +1037,46 @@ describe("buildSidebarItems — native sub-agents nest under their parent", () =
     });
     expect(projectChildren(items).map((c) => c.id)).toEqual(["kid"]);
   });
+
+  // Card b8a1dce2: the parent left the list (deleted, or archived) and the
+  // child, with no tab anywhere, had no row at all.
+  test.each([
+    ["is gone", {}],
+    ["is archived", { orch: chat("orch", { archived: true }) }],
+  ] as [string, Record<string, Topic>][])("a child whose parent %s keeps a closed row with no tab open", (_, parent) => {
+    const items = buildSidebarItems({
+      ...base,
+      topics: { ...parent, kid: chat("kid", { subagentOf: "topic:orch" }) },
+      terminalSessions: [],
+      openPanels: [],
+      projectOpenPanes: {},
+    });
+    expect(projectChildren(items).map((c) => [c.id, c.closed])).toEqual([["kid", true]]);
+  });
+
+  test("an archived child of a gone parent stays out", () => {
+    const items = buildSidebarItems({
+      ...base,
+      topics: { kid: chat("kid", { subagentOf: "topic:gone", archived: true }) },
+      terminalSessions: [],
+      openPanels: [projectPaneId],
+      projectOpenPanes: {},
+    });
+    expect(projectChildren(items)).toEqual([]);
+  });
+
+  test("a child of a pinned archived parent stays nested under it", () => {
+    const items = buildSidebarItems({
+      ...base,
+      topics: { orch: chat("orch", { archived: true }), kid: chat("kid", { subagentOf: "topic:orch" }) },
+      terminalSessions: [],
+      openPanels: [],
+      projectOpenPanes: {},
+      pinnedIds: new Set(["orch"]),
+    });
+    expect(projectChildren(items).map((c) => c.id)).toEqual(["orch"]);
+    expect(projectChildren(items)[0].subAgents?.map((s) => s.id)).toEqual(["kid"]);
+  });
 });
 
 describe("getProjectLabel", () => {
