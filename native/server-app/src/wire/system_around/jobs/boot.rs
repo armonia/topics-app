@@ -254,6 +254,7 @@ pub(super) fn start(app: &Arc<App>) {
     }
     say_what_is_off();
     super::freezer::start(app);
+    super::leftovers::start(app);
     super::discord::start(app);
     super::cards::start(app);
     super::follow::start(app);
