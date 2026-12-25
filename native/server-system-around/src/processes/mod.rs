@@ -13,6 +13,7 @@ pub mod command_redirect;
 pub mod jsish;
 pub mod lifecycle_losses;
 pub mod live_terminals;
+pub mod leftover_previews;
 pub mod live_work;
 pub mod offload_guard;
 pub mod probes;
@@ -20,6 +21,7 @@ pub mod run_leftovers;
 pub mod subagent_remote;
 pub mod swap_freeze;
 pub mod system_load;
+pub mod tcp_watch;
 
 #[cfg(test)]
 mod tests;

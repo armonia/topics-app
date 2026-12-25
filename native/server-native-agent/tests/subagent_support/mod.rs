@@ -26,7 +26,7 @@ pub const SCHEMA: &str = "
 CREATE TABLE subagents (id TEXT PRIMARY KEY, parent_session_key TEXT NOT NULL, name TEXT NOT NULL, model TEXT, agent_type TEXT, effort TEXT,
   prompt_snippet TEXT, cwd TEXT NOT NULL, branch TEXT, claude_session_id TEXT, state TEXT NOT NULL DEFAULT 'running', turns_reported INTEGER NOT NULL DEFAULT 0,
   reported_at TEXT, created_at TEXT NOT NULL, ended_at TEXT, runtime TEXT, session_key TEXT, tools TEXT, remote_machine_id TEXT, remote_run_id TEXT,
-  runtime_reason TEXT, pending_results TEXT, engaged_at TEXT, adopted_at TEXT, adopted_by TEXT);
+  runtime_reason TEXT, pending_results TEXT, engaged_at TEXT, adopted_at TEXT, adopted_by TEXT, queued_prompt TEXT);
 CREATE TABLE subagent_reported_turns (subagent_id TEXT, turn_id TEXT, status TEXT, reported_at TEXT, PRIMARY KEY (subagent_id, turn_id));
 CREATE TABLE subagent_started_turns (subagent_id TEXT, turn_id TEXT, started_at TEXT, PRIMARY KEY (subagent_id, turn_id));
 CREATE TABLE subagent_cap_raise (parent_session_key TEXT PRIMARY KEY, steps INTEGER NOT NULL, raised_at INTEGER NOT NULL);
@@ -164,6 +164,12 @@ impl SubagentStore for SqlStore {
     }
     fn claim_turn_report(&self, id: &str, turn_id: &str, status: &str) -> bool {
         self.exec("INSERT OR IGNORE INTO subagent_reported_turns (subagent_id, turn_id, status, reported_at) VALUES (?, ?, ?, ?)", &[&id, &turn_id, &status, &Self::now_iso()]) > 0
+    }
+    fn set_queued_prompt(&self, id: &str, prompt: Option<&str>) {
+        self.exec("UPDATE subagents SET queued_prompt = ? WHERE id = ?", &[&prompt, &id]);
+    }
+    fn queued_prompt(&self, id: &str) -> Option<String> {
+        self.text("SELECT queued_prompt FROM subagents WHERE id = ?", &[&id])
     }
     fn record_turn_started(&self, id: &str, turn_id: &str) {
         self.exec("INSERT OR IGNORE INTO subagent_started_turns (subagent_id, turn_id, started_at) VALUES (?, ?, ?)", &[&id, &turn_id, &Self::now_iso()]);

@@ -1,13 +1,15 @@
 //! What the processes of Topics take from the machine (`server/lib/fleet-usage.ts`).
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::{json, Value};
 
+use super::detached_lineage::{read_env_session_key, DetachedLineage, LineageHead};
 use super::ports::{FleetHost, FleetSummaryInput};
+use super::reaped_cpu::{read_child_cpu_seconds, ReapedCpu};
 use super::util::{lock, now_ms};
 
 const FLEET_TTL_MS: f64 = 4000.0;
@@ -253,6 +255,11 @@ struct State {
     previous: Option<Sample>,
     children: Option<(f64, f64)>,
     last_table: Option<FleetTable>,
+    lineage: DetachedLineage,
+    /// The processes each chat left detached, as of the last reading.
+    detached: BTreeMap<String, Vec<i64>>,
+    reaped: ReapedCpu,
+    reaped_at: Option<f64>,
 }
 
 type Take = Box<dyn Fn() -> Result<Vec<PsRow>, String> + Send + Sync>;
@@ -347,6 +354,11 @@ impl Fleet {
         lock(&self.state).last_table.clone()
     }
 
+    /// What each chat left detached: more heads for whoever bills by tree.
+    pub fn detached_pids(&self) -> BTreeMap<String, Vec<i64>> {
+        lock(&self.state).detached.clone()
+    }
+
     pub fn cpu_cores(&self) -> f64 {
         self.host.machine_cores()
     }
@@ -362,11 +374,38 @@ impl Fleet {
         (d / dt / cores.max(1.0)) * 100.0
     }
 
+    /// CPU reaped by the processes under our sidecars and sessions since the
+    /// last reading, on the machine's 0-100 scale.
+    fn reaped_percent(&self, state: &mut State, rows: &[PsRow], sessions: &[Value], now: f64, cores: f64) -> f64 {
+        let mut children: HashMap<i64, Vec<i64>> = HashMap::new();
+        for r in rows {
+            children.entry(r.ppid).or_default().push(r.pid);
+        }
+        let mut stack: Vec<i64> = roots(&state.sockets, rows, self.pid).into_iter().map(|(_, pid)| pid).collect();
+        stack.extend(sessions.iter().filter_map(|s| s["pid"].as_i64()));
+        let mut ours = HashSet::new();
+        while let Some(pid) = stack.pop() {
+            if ours.insert(pid) {
+                stack.extend(children.get(&pid).into_iter().flatten());
+            }
+        }
+        // The server's own reaped children are already in `short_lived_percent`.
+        ours.remove(&self.pid);
+        let seconds = state.reaped.seconds(rows, &ours, &read_child_cpu_seconds);
+        let dt = state.reaped_at.replace(now).map_or(0.0, |at| (now - at) / 1000.0);
+        if dt <= 0.0 {
+            return 0.0;
+        }
+        (seconds / dt / cores.max(1.0)) * 100.0
+    }
+
     fn finish(&self, rows: Vec<PsRow>, base: Option<&Sample>, now: f64) -> Value {
         let mut state = lock(&self.state);
-        let sessions = state.sessions.as_ref().map(|s| s()).unwrap_or_default();
+        let mut sessions = state.sessions.as_ref().map(|s| s()).unwrap_or_default();
+        state.detached = with_detached(&mut state.lineage, &mut sessions, &rows);
         let scripts = state.scripts.as_ref().map(|s| s()).unwrap_or_default();
         let project_paths = state.projects.as_ref().map(|s| s()).unwrap_or_default();
+        let reaped = self.reaped_percent(&mut state, &rows, &sessions, now, self.host.machine_cores());
         let instant = instant_cpu(base, now);
         let mut usage = self.host.summarize(FleetSummaryInput {
             rows: &rows,
@@ -382,7 +421,8 @@ impl Fleet {
         let instant_cpu = instant.as_ref().map(|of| rows.iter().filter_map(|r| Some((r.pid, of(r)?))).collect()).unwrap_or_default();
         drop(instant);
         let cores = number(&usage, "cpuCores");
-        let cpu = number(&usage, "cpuPercent") + self.short_lived_percent(&mut state, now, cores);
+        // The same for what the sidecars and the agents' CLIs reaped: their children are not ours to wait for.
+        let cpu = number(&usage, "cpuPercent") + self.short_lived_percent(&mut state, now, cores) + reaped;
         // `/proc` and Mach ticks give a floor for what the others take.
         let other = match self.host.machine_cpu_percent().filter(|m| m.is_finite()) {
             Some(machine) => number(&usage, "otherCpuPercent").max(machine - cpu - number(&usage, "scriptsCpuPercent")),
@@ -500,6 +540,21 @@ impl Fleet {
         let cores = number(cached, "cpuCores").max(1.0);
         cached["sessions"].as_array().into_iter().flatten().filter_map(|s| s["cpuPercent"].as_f64()).map(|p| (p / 100.0) * cores).collect()
     }
+}
+
+/// Adds to each session what it left detached, and a session for a chat that
+/// has only that left.
+fn with_detached(lineage: &mut DetachedLineage, sessions: &mut Vec<Value>, rows: &[PsRow]) -> BTreeMap<String, Vec<i64>> {
+    let head = |s: &Value| Some(LineageHead { session_key: s["sessionId"].as_str()?.to_string(), pid: s["pid"].as_i64()? });
+    let heads: Vec<LineageHead> = sessions.iter().filter_map(head).collect();
+    let detached = lineage.observe(rows, &heads, &read_env_session_key);
+    for (session_key, pids) in &detached {
+        match sessions.iter_mut().find(|s| s["sessionId"].as_str() == Some(session_key)) {
+            Some(session) => session["extraPids"] = json!(pids),
+            None => sessions.push(json!({ "sessionId": session_key, "name": session_key, "pid": pids[0], "extraPids": &pids[1..] })),
+        }
+    }
+    detached
 }
 
 fn number(value: &Value, key: &str) -> f64 {

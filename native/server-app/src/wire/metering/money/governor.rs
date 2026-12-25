@@ -1,8 +1,7 @@
 //! The ports of the job quota and of the budget governor over the neighbours.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
-use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::sync::{Arc, Weak};
 
 use topics_server_agents_around::api::{FileLedgerIo, LedgerBatch, LedgerPidRef, LedgerTree, SwapFreezeLedger};
 use topics_server_capacity::api::{structural_dispatch_capacity, CapacityMeter};
@@ -13,6 +12,7 @@ use topics_server_core::{dirs, js};
 use topics_server_fleet::machine::{cpu, host};
 use topics_server_fleet::nodes::mem_signal::MemSignal;
 use topics_server_metering::api::{signal_process_tree, Fleet, Signal};
+use topics_server_metering::machine::governor::FreezableRun;
 use topics_server_metering::machine::ports::{GovernorHost, ProcessTree, QuotaHost};
 use topics_server_shared::services::app_settings::{get_app_settings, resolve_agent_runtime};
 use topics_server_system_around::processes::probes::capture_with_deadline;
@@ -22,6 +22,8 @@ use topics_server_worktrees::api::{worktree_cargo_target, CargoRoots};
 
 use super::host::{topic_key_matches_sql, worktrees_root};
 use super::machine::Descendants;
+use crate::wire::system_around::SwapLedger;
+use crate::wire::system_around::Freezer;
 use crate::wire::tasks::Board;
 use crate::App;
 
@@ -140,31 +142,19 @@ fn cargo_is_shared(written: Option<&str>) -> bool {
     !written.is_some_and(|mode| mode.trim().eq_ignore_ascii_case("per-worktree"))
 }
 
-type Ledger = SwapFreezeLedger<FileLedgerIo<fn(&str)>>;
-
-fn ledger_log(line: &str) {
-    eprintln!("{line}");
-}
-
 pub(super) struct Governed {
     app: Weak<App>,
-    /// Read from the disk at the first stop, after the boot thaw has run.
-    ledger: Mutex<Option<Ledger>>,
 }
 
 impl Governed {
     pub(super) fn new(app: &Arc<App>) -> Self {
-        Self { app: Arc::downgrade(app), ledger: Mutex::default() }
+        Self { app: Arc::downgrade(app) }
     }
 
-    fn with_ledger<T>(&self, step: impl FnOnce(&mut Ledger) -> T) -> Result<T, String> {
+    fn with_ledger<T>(&self, step: impl FnOnce(&mut SwapFreezeLedger<FileLedgerIo<fn(&str)>>) -> T) -> Result<T, String> {
         let app = self.app.upgrade().ok_or("the server is closing")?;
-        let mut ledger = self.ledger.lock().unwrap_or_else(PoisonError::into_inner);
-        let ledger = ledger.get_or_insert_with(|| {
-            let path: PathBuf = dirs::state_dir(&app.root).join(".state").join("swap-freeze.json");
-            SwapFreezeLedger::new(FileLedgerIo { path, log: ledger_log as fn(&str) })
-        });
-        Ok(step(ledger))
+        let ledger = app.services.find::<SwapLedger>().ok_or("not wired: the swap freeze ledger")?;
+        Ok(ledger.with(&app, step))
     }
 }
 
@@ -245,6 +235,11 @@ impl GovernorHost for Governed {
             }
             Err(_) => eprintln!("[budget] note not written: no runtime"),
         }
+    }
+
+    fn agent_commands(&self) -> Option<Result<Vec<FreezableRun>, String>> {
+        let freezer = self.app.upgrade()?.services.find::<Freezer>()?;
+        Some(Ok(freezer.agent_commands()))
     }
 
     fn record(&self, id: &str, pid: i32) -> Result<(), String> {

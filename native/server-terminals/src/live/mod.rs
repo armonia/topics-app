@@ -132,6 +132,11 @@ pub(crate) fn uuid() -> String {
 }
 
 impl Terminals {
+    /// Every agent pane with the pid of its CLI, for the swap freezer.
+    pub fn agent_cli_pids(&self) -> Vec<serde_json::Value> {
+        queries::agent_pty_cli_pids(&lock(&self.inner).state)
+    }
+
     /// Needs a tokio runtime. `root` is the checkout the server runs from.
     pub fn new(ctx: Ctx, root: PathBuf, neighbours: Arc<dyn Neighbours>) -> Arc<Self> {
         let runtime = tokio::runtime::Handle::current();
