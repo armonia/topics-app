@@ -15,6 +15,7 @@ import { cancelPermission } from "../../server/lib/permission-bridge";
 import { createPermissionRouter } from "../../server/routes/permission";
 import { createProcessesRouter } from "../../server/routes/processes";
 import { flushState } from "../../server/routes/processes-persist";
+import { runningScripts } from "../../server/routes/processes-state";
 import { insertCard, insertProject, insertTopic, openPolicyTestDb, type TestDb } from "../helpers/permission-policy-db";
 import { gitEnv } from "../setup/bun-test-preload";
 
@@ -55,7 +56,10 @@ beforeAll(() => {
   insertCard(t.db, { id: "rc-card-1", projectId: "rc-proj", topicId: "t-rc-card" });
   insertCard(t.db, { id: "rc-card-2", projectId: "rc-proj", topicId: "t-rc-ask-card" });
 });
-afterAll(() => {
+afterAll(async () => {
+  // The commands started here are real: the leased push still writes under `root` while it runs.
+  const alive = () => [...runningScripts.values()].filter((run) => run.projectPath.startsWith(root));
+  while (alive().length) await Bun.sleep(20);
   flushState(); // a pending save of the registry must land before the folder of the database goes
   t.close();
   // A git process still closing may take a file away under the walk.

@@ -284,6 +284,18 @@ export const RESUME_WAIT_OPENINGS: readonly string[] = [
 export const BOOT_QUEUED_NOTE = "Server ripartito mentre la card aspettava uno slot"; // allow-italian: opening of the boot note
 
 /**
+ * The note of a card left waiting on its person's answer, as a slot. Both the
+ * boot and the 10 s poll reach it, so it names no restart: it wrote one every
+ * three minutes, past the claim window (147 on c0d574dd). The second opening is
+ * the old wording, kept so a pile already in a thread is emptied.
+ */
+export const OPEN_QUESTION_NOTE = "La card aspetta una tua risposta: non la riprendo da sola, riparte quando rispondi."; // allow-italian: note a person reads
+export const OPEN_QUESTION_OPENINGS: readonly string[] = [
+  "La card aspetta una tua risposta", // allow-italian: opening of the note above
+  "Server ripartito mentre la card aspettava una tua risposta", // allow-italian: opening of the old note
+];
+
+/**
  * La stessa lista, ma cominciando dall'elemento `cursor`-esimo.
  *
  * Serve a far girare l'ordine dei board a ogni reconcile. Il tetto dei posti è

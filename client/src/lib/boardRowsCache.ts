@@ -17,12 +17,29 @@
  * are more cards than any column can show, and the whole cross-project feed is
  * 1.4 MB - past the point where writing it back on every read costs more than
  * the flash it removes.
+ *
+ * Rows are not a size: on 25/12/2026 the copies of four boards held 2.9 MB of
+ * a 5 MB quota, and the messages people queued no longer fitted. So the copies
+ * also share ONE budget in characters: the boards looked at last stay, the
+ * others leave.
  */
 import type { BoardTask } from './board';
 import { createThrottledLocalWriter, type ThrottledWriter } from './throttledLocalWrite';
 
 const PREFIX = 'board-rows-cache:';
 const MAX_ROWS = 200;
+
+/**
+ * All the copies together: 8% of the 5 MB quota in plain text (16% at two
+ * bytes a character), and still dozens of cards for each of two boards.
+ */
+const BOARD_ROWS_CACHE_TOTAL_CHARS = 400_000;
+/**
+ * One board takes at most half. The cross-project feed is rewritten while any
+ * board is open: with the whole budget each, the two would evict each other
+ * every minute, and WebKit's journal pays for each rewrite.
+ */
+const BOARD_ROWS_CACHE_ENTRY_CHARS = BOARD_ROWS_CACHE_TOTAL_CHARS / 2;
 
 /**
  * HOW OFTEN THE SEED MAY BE REWRITTEN: once a minute, after an immediate first
@@ -43,13 +60,103 @@ export const BOARD_ROWS_CACHE_WINDOW_MS = 60_000;
 /** One writer per query key, created on first use. */
 const writers = new Map<string, ThrottledWriter>();
 
-export function boardRowsCacheWriter(scope: string): ThrottledWriter {
+/**
+ * The scopes this window read or received rows for, oldest first. Kept in
+ * memory: a stored index would be one more write per write. A copy this window
+ * has never used counts as the oldest.
+ */
+const recentScopes = new Set<string>();
+
+function touchScope(scope: string): void {
+  recentScopes.delete(scope);
+  recentScopes.add(scope);
+}
+
+interface Copy { scope: string; chars: number }
+
+/**
+ * Every stored copy, last used first; among the never used ones, the smallest
+ * first. `incoming` takes the place of the stored copy of its board.
+ */
+function copiesByUse(incoming?: Copy): Copy[] {
+  const out: Copy[] = incoming ? [incoming] : [];
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (!key?.startsWith(PREFIX)) continue;
+    const scope = key.slice(PREFIX.length);
+    if (scope !== incoming?.scope) out.push({ scope, chars: localStorage.getItem(key)?.length ?? 0 });
+  }
+  const oldestFirst = [...recentScopes]; // a scope never used is at -1, older than all
+  return out.sort((a, b) => oldestFirst.indexOf(b.scope) - oldestFirst.indexOf(a.scope) || a.chars - b.chars);
+}
+
+/** Removes a copy, and the delayed write that would bring it back. */
+function dropCopy(scope: string): void {
+  localStorage.removeItem(boardRowsCacheKey(scope));
+  writers.get(scope)?.discard();
+}
+
+/**
+ * Brings the copies under the budget, counting `incoming` as already written.
+ * Returns whether `incoming` is among those that stay: a delayed write of a
+ * board left long ago must not push out the one on screen.
+ */
+function fitBudget(incoming?: Copy): boolean {
+  let left = BOARD_ROWS_CACHE_TOTAL_CHARS;
+  let stays = true;
+  for (const { scope, chars } of copiesByUse(incoming)) {
+    const size = Math.min(chars, BOARD_ROWS_CACHE_ENTRY_CHARS);
+    if (size <= left) {
+      left -= size;
+      continue;
+    }
+    dropCopy(scope);
+    if (scope === incoming?.scope) stays = false;
+  }
+  return stays;
+}
+
+/**
+ * Applies the budget to what an older build already stored. Run once at
+ * startup, after the boards on screen have read their copy.
+ */
+export function pruneBoardRowsCaches(): void {
+  try {
+    fitBudget();
+    for (const { scope, chars } of copiesByUse()) {
+      if (chars <= BOARD_ROWS_CACHE_ENTRY_CHARS) continue;
+      const rows = parseRows(localStorage.getItem(boardRowsCacheKey(scope)));
+      if (rows) localStorage.setItem(boardRowsCacheKey(scope), serializeBoardRowsCache(rows));
+      else dropCopy(scope);
+    }
+  } catch {
+    /* no localStorage: nothing to prune */
+  }
+}
+
+/** Frees at least `targetChars` if the copies hold that much, the oldest first. Returns what it freed. */
+export function evictBoardRowsCaches(targetChars: number): number {
+  let freed = 0;
+  try {
+    for (const { scope, chars } of copiesByUse().reverse()) {
+      if (freed >= targetChars) break;
+      dropCopy(scope);
+      freed += chars;
+    }
+  } catch {
+    /* storage denied: nothing more to free */
+  }
+  return freed;
+}
+
+function boardRowsCacheWriter(scope: string): ThrottledWriter {
   let writer = writers.get(scope);
   if (!writer) {
     writer = createThrottledLocalWriter({
       key: boardRowsCacheKey(scope),
       debounceMs: BOARD_ROWS_CACHE_WINDOW_MS,
       firstWriteImmediate: true,
+      beforeWrite: (value) => fitBudget({ scope, chars: value.length }),
     });
     writers.set(scope, writer);
   }
@@ -62,8 +169,16 @@ export function boardRowsCacheKey(scope: string): string {
 }
 
 export function readBoardRowsCache(scope: string): readonly BoardTask[] | null {
+  touchScope(scope);
   try {
-    const raw = localStorage.getItem(boardRowsCacheKey(scope));
+    return parseRows(localStorage.getItem(boardRowsCacheKey(scope)));
+  } catch {
+    return null;
+  }
+}
+
+function parseRows(raw: string | null): readonly BoardTask[] | null {
+  try {
     if (!raw) return null;
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return null;
@@ -80,12 +195,23 @@ export function readBoardRowsCache(scope: string): readonly BoardTask[] | null {
 }
 
 export function writeBoardRowsCache(scope: string, rows: readonly BoardTask[]): void {
+  touchScope(scope);
   // Quota and private mode are swallowed by the writer: the seed is an
   // optimisation, never a requirement.
   boardRowsCacheWriter(scope).write(() => serializeBoardRowsCache(rows));
 }
 
-/** Shared by immediate project writes and the deferred global-feed writer. */
-export function serializeBoardRowsCache(rows: readonly BoardTask[]): string {
-  return JSON.stringify(rows.slice(0, MAX_ROWS));
+/** The first rows, as many as fit one board's share. */
+function serializeBoardRowsCache(rows: readonly BoardTask[]): string {
+  const all = JSON.stringify(rows.slice(0, MAX_ROWS));
+  if (all.length <= BOARD_ROWS_CACHE_ENTRY_CHARS) return all;
+  const kept: string[] = [];
+  let chars = 2; // the brackets
+  for (const row of rows.slice(0, MAX_ROWS)) {
+    const text = JSON.stringify(row);
+    chars += text.length + 1;
+    if (chars > BOARD_ROWS_CACHE_ENTRY_CHARS) break;
+    kept.push(text);
+  }
+  return `[${kept.join(',')}]`;
 }

@@ -239,6 +239,11 @@ when the context is destroyed, and SHALL restore both that storage state and the
 visited URL when the context is created again from cold. The topic's `browserState.url`
 SHALL reflect the last navigation.
 
+An IndexedDB record in the saved storage state that the browser engine cannot replay
+(no value, or no key in a store that has neither a key path nor a key generator) SHALL NOT
+keep the context from being created: the system SHALL drop that record alone and restore
+the rest of the state.
+
 #### Scenario: Storage file is written when the context closes
 - **GIVEN** a topic whose browser context has been opened and navigated to a URL via `POST /api/browsers/:id/agent/open`
 - **WHEN** the context is destroyed via `DELETE /api/browsers/:id`
@@ -258,6 +263,12 @@ SHALL reflect the last navigation.
 - **WHEN** the navigation hook records `browserState.url`
 - **THEN** the owner is found with indexed or narrow-column lookups, never by loading every topic
 - **AND** a topic row with malformed `browser_state` JSON does not make the lookup fail for other contexts
+
+#### Scenario: A saved record that lost its out-of-line key does not keep the pane from opening
+- **GIVEN** a saved storage state with an IndexedDB object store that uses out-of-line keys, holding one record without a key and one with it
+- **WHEN** the context is created from cold
+- **THEN** the context opens without error
+- **AND** the record with its key, the cookies and the localStorage are restored
 
 ### Requirement: BROWSER-CHAT-02 — Live pane transport: push frames, input latency, degradation and recovery
 

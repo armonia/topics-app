@@ -615,7 +615,8 @@ output, dichiarate dato non fidato come in `read_process_output`.
 Niente sveglia quando: `wake: false`; la topic è cancellata, o archiviata e
 nessuna card in corso la possiede (l'esito resta nel pannello: la topic di un
 agente della board nasce archiviata e riceve la sveglia finché la sua card è in
-corso, la stessa regola delle sveglie del CLI in `server/lib/wake-adoption.ts`); il comando è stato fermato da Stop nel pannello o da
+corso, o la chat ha lanciato il comando dopo che una persona l'aveva
+archiviata: la stessa regola delle sveglie del CLI in `server/lib/wake-adoption.ts`); il comando è stato fermato da Stop nel pannello o da
 `stop_process`; un `wait_for_process` della stessa sessione era aperto su quel
 processo quando è uscito (`watchesForProcess`, `server/lib/process-wait.ts:191`),
 perché quel turno l'esito l'ha già. Lo stesso quando il comando esce senza
@@ -685,6 +686,12 @@ dispatcher qui sopra è la rete per l'agente che chiude il turno lo stesso.
 - **WHEN** esce
 - **THEN** la topic riceve una sola riga marcata `process-exit` che contiene `exit 3` e `tick 2`
 - **AND** parte un turno dell'agente su quella riga
+
+#### Scenario: la sveglia aspetta il rinvio dopo un guasto, anche in una chat archiviata ma viva
+- **GIVEN** una chat archiviata da una persona che dopo vi ha scritto, con il turno che ha lanciato il comando tagliato da un guasto di rete
+- **WHEN** il comando esce
+- **THEN** la sveglia aspetta che la ripresa abbia rimandato il messaggio della persona
+- **AND** se l'archiviazione è arrivata dopo quel messaggio nessun rinvio è dovuto, e la sveglia non lo aspetta
 
 #### Scenario: un turno in volo non perde la sveglia
 - **GIVEN** un turno in corso sulla topic quando il comando esce
