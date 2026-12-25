@@ -7,7 +7,7 @@
  * is read on the parent that reaped it. The nesting is
  * `lib/consumption-tree.ts`, the billing is the flat view's own.
  */
-import { buildConsumptionTree, findBranch, type QueuedCard, type QueuedCommand } from "../lib/consumption-tree";
+import { buildConsumptionTree, findBranch, type QueuedCardRow, type QueuedCommand } from "../lib/consumption-tree";
 import { createReapedByPid } from "../lib/reaped-children-cpu";
 import { unitKeyOf, type EndedJob } from "../lib/server-jobs";
 import { busyPctBetween, type CpuTicks } from "../lib/machine-cpu";
@@ -38,7 +38,7 @@ export interface ConsumptionTreeDeps {
   startedAt: (pid: number) => number | null;
   quota: () => Readonly<Record<string, number>>;
   queuedCommands: () => QueuedCommand[];
-  queuedCards: () => QueuedCard[];
+  queuedCards: () => QueuedCardRow[];
   isCloud: (machine: string) => boolean;
   /** Commands the server started that have ended, with the CPU they used. */
   endedJobs?: () => readonly EndedJob[];

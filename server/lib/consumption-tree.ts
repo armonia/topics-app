@@ -24,7 +24,7 @@ const BUSY_CORE_PCT = 1;
 const APP_BUNDLE = /\/Topics[^/]*\.app\/Contents\//;
 
 export interface QueuedCommand { pid: number; position: number }
-export interface QueuedCard {
+export interface QueuedCardRow {
   id: string; title: string; project: string | null; boardId: string; position: number;
   code: "memory" | "node";
 }
@@ -52,7 +52,7 @@ export interface TreeInput {
   /** Chat points of the weekly quota over 24 h, by topic id. */
   quota: Readonly<Record<string, number>>;
   queuedCommands: readonly QueuedCommand[];
-  queuedCards: readonly QueuedCard[];
+  queuedCards: readonly QueuedCardRow[];
   isCloud: (machine: string) => boolean;
   redact: (text: string) => string;
 }
