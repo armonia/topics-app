@@ -92,9 +92,13 @@ function refused(targetCommit: string, blockers: RestoreBlocker[]): RestorePlan 
  * comes back as one `R100 old new` record, and undoing it is still two
  * operations (delete `new`, recreate `old`). Asking git not to pair them gives
  * those two records directly and leaves nothing to split.
+ *
+ * `--relative` because the project may be a subfolder of its repository: git
+ * names paths from the repository root by default, while deleting and
+ * restoring resolve them from the project folder.
  */
 async function manifestBetween(projectPath: string, from: string, to: string): Promise<RestorePlanEntry[]> {
-  const r = await runGit(["diff", "--name-status", "-z", "--no-renames", from, to], projectPath);
+  const r = await runGit(["diff", "--name-status", "-z", "--no-renames", "--relative", from, to], projectPath);
   if (r.code !== 0) throw new Error(r.stderr || `git diff exited ${r.code}`);
   const fields = r.stdout.split("\0");
   const out: RestorePlanEntry[] = [];
@@ -175,7 +179,7 @@ export async function buildRestorePlan(
   // through a temporary index so untracked files count and staged ones do not
   // interfere (see `withWorktreeIndex`).
   const changedSinceLatest = await withWorktreeIndex(projectPath, async (env) => {
-    const r = await runGit(["diff", "--cached", "--name-only", "-z", latest.commit], projectPath, env);
+    const r = await runGit(["diff", "--cached", "--name-only", "-z", "--relative", latest.commit], projectPath, env);
     if (r.code !== 0) throw new Error(r.stderr || `git diff exited ${r.code}`);
     return new Set(r.stdout.split("\0").filter(Boolean));
   });

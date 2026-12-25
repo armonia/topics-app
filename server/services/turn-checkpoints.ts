@@ -179,7 +179,9 @@ export async function runGit(
       new Response(proc.stderr).text(),
     ]);
     const code = await proc.exited;
-    return { code, stdout: stdout.trim(), stderr: stderr.trim() };
+    // NUL-separated output is raw data: trimming it would eat the leading
+    // space of the first file name, and the restore would miss that file.
+    return { code, stdout: args.includes("-z") ? stdout : stdout.trim(), stderr: stderr.trim() };
   })();
   // The pipes are NOT waited on past the ceiling either, and that is not a
   // detail: a killed process can leave a grandchild holding the write end, and
