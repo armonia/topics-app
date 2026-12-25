@@ -23,7 +23,8 @@ sostituzione in un `for`, o da `xargs -I`, valgono come nome qualunque.
 
 `ls`, `du` e `find -maxdepth 1` SHALL passare quando la riga stampa solo a
 schermo (nessuna pipe, nessun file scritto, nessun altro attrezzo che apra);
-`ls -R` resta una lettura dall'alto.
+`ls -R` resta una lettura dall'alto, e nominare per intero una cartella protetta
+resta vietato.
 
 Non esiste un interruttore: la regola si toglie con un rilascio. Un errore nel
 leggere il disco NON SHALL spegnerla.

@@ -649,8 +649,8 @@ fn judge(line: &str, dirs: &mut Vec<String>, vars: &mut Vars, items: &[Item], se
             if name == "ls" && walker.is_none() && !redirected && rx!(r"(^|[\\/])\.ssh[\\/]?$").is_match(text) {
                 continue;
             }
-            // Listed or measured, never opened.
-            if names && walker.is_none() && !redirected {
+            // Names of what a wildcard or `ls -d` finds are listed or measured, never opened.
+            if names && walker.is_none() && !redirected && (text.contains(['*', '?', '[']) || (name == "ls" && args.iter().any(|a| rx!(r"^-[a-zA-Z0-9]*d|^--directory$").is_match(a)))) {
                 continue;
             }
             if matches!(name, "sed" | "gsed") && !redirected && i > first && sed_files(text).iter().any(|file| path_reaches(file, &here, items, seen)) {
