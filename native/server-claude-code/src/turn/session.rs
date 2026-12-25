@@ -301,3 +301,34 @@ pub fn looks_like_failed_start(meta: &SpawnMeta, text: &str) -> bool {
     looks_like_missing_session_error(text) || (meta.fork_from.is_some() && matches(&FORK_REFUSED, text))
 }
 
+
+#[cfg(test)]
+mod policy_tests {
+    use super::*;
+    use topics_server_shared::server::autonomy_mode::permission_mode_for_autonomy;
+
+    struct NotDispatched;
+    impl Dispatch for NotDispatched {
+        fn is_dispatched(&self, _: &str) -> bool {
+            false
+        }
+    }
+
+    /// The CLI is started on the policy in force: a chat under «Approva per me» asks
+    /// for every command instead of running on its stored level.
+    #[test]
+    fn the_cli_permission_mode_follows_the_policy_in_force() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE topics (session_key TEXT, effort TEXT, model TEXT, provider TEXT, mcp_policy TEXT, autonomy_level TEXT, permission_policy TEXT, project_path TEXT);
+             CREATE TABLE projects (id TEXT, path TEXT, permission_policy TEXT, permission_rules TEXT, archived INTEGER DEFAULT 0);
+             CREATE TABLE app_settings (id INTEGER, default_permission_policy TEXT);
+             INSERT INTO projects (id, path, permission_policy) VALUES ('s', '/w/strict', 'ask');
+             INSERT INTO topics (session_key, autonomy_level, permission_policy, project_path) VALUES
+               ('nobody-chose', 'auto-apply', NULL, NULL), ('strict', 'yolo', NULL, '/w/strict/sub'), ('pinned', 'auto-apply', 'yolo', '/w/strict');",
+        )
+        .unwrap();
+        let mode = |key: &str| permission_mode_for_autonomy(get_topic_spawn_overrides_for_session(&db, key, &NotDispatched).autonomy.as_deref());
+        assert_eq!((mode("nobody-chose"), mode("strict"), mode("pinned")), ("default", "plan", "bypassPermissions"));
+    }
+}
