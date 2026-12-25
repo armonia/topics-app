@@ -4,7 +4,8 @@
  * here can read is shown where it is, in the system's file manager.
  *
  * A save says which version it starts from: a file that changed on the disk in
- * the meantime is not covered, and the person chooses.
+ * the meantime is not covered, and the person chooses. What is typed is kept where
+ * every editor keeps it (`lib/fileEdits`, WINDOW-08).
  */
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { FolderSearch, LockKeyhole, MessageSquarePlus } from 'lucide-react';
@@ -13,6 +14,8 @@ import { addCatalogue } from '../../lib/i18n';
 import HOME_FILES_EN from '../../lib/i18n-home-files-en';
 import HOME_FILES_IT from '../../lib/i18n-home-files-it';
 import { useT } from '../../hooks/useT';
+import { useUnsavedText } from '../../hooks/useUnsavedText';
+import { fileChanged, openLeft, saveFile, saveOver, throwAway, typed, type FileNotice, type FileSource } from '../../lib/fileEdits';
 import { Button } from '../../ui/primitives/Button';
 import { EmptyState } from '../Shared/EmptyState';
 import { Spinner } from '../Shared/Spinner';
@@ -20,6 +23,7 @@ import { useToast } from '../Shared/Toast';
 import { EditorSkeleton } from '../Layout/PaneSkeletons';
 import { getMediaType, MediaViewer } from '../Editor/fileMedia';
 import { WrapBtn } from '../Editor/ToolbarButtons';
+import { UnsavedNotice } from '../Editor/UnsavedNotice';
 import { FindBar } from '../Shared/FindBar';
 import { useFindPaneId } from '../../state/findRegistry';
 import { getFileIconDef } from '../../lib/fileIcons';
@@ -36,8 +40,35 @@ addCatalogue('en', HOME_FILES_EN);
 
 const CodeEditor = lazyWarm(loadCodeEditor, (m) => m.CodeEditor);
 
-/** What was typed and not saved, by path, with the text it started from: a tab taken off the screen comes back with it. */
-const unsaved = new Map<string, { typed: HomeText; disk: string }>();
+/** The file as `lib/fileEdits` wants it. The server tells one text from another by its version, kept here beside the text it stands for. */
+function sourceOf(file: HomeText, onSaved: (aside?: HomeAside) => void): FileSource {
+  let disk: Pick<HomeText, 'content' | 'version'> = file;
+  const write = async (text: string, expected?: string) => {
+    if (expected === undefined) {
+      // Gone from the disk, and the person wants it back.
+      await homeFilesApi.create(file.path, 'file');
+      disk = await homeFilesApi.text(file.path, true);
+    } else if (expected !== disk.content) throw fileChanged(disk.content);
+    const put = async () => {
+      const saved = await homeFilesApi.save(file.path, text, disk.version);
+      disk = { content: text, version: saved.version };
+      onSaved(saved.aside);
+    };
+    const from = disk.content;
+    try {
+      await put().catch(async (error: unknown) => {
+        if (codeOf(error) !== 'changed_on_disk') throw error;
+        disk = await homeFilesApi.text(file.path, true);
+        // Written again with the same text: nothing would be covered.
+        if (disk.content !== from) throw fileChanged(disk.content);
+        await put();
+      });
+    } catch (error) {
+      throw codeOf(error) === 'not_found' ? fileChanged(null) : error;
+    }
+  };
+  return { file: file.path, openAs: file.path, base: file.content, write, saving: Promise.resolve() };
+}
 
 export function HomeFilePane({ path }: { path: string }) {
   const session = useHomeSession();
@@ -45,12 +76,14 @@ export function HomeFilePane({ path }: { path: string }) {
   return session ? <HomeFile key={path} path={path} home={session.home} /> : <ConsentCard />;
 }
 
-type Shown = { kind: 'text'; file: HomeText } | { kind: 'media'; url: string } | { kind: 'drawn'; url: string } | { kind: 'refused'; code: string };
+type Loaded = { kind: 'text'; file: HomeText } | Drawn;
+type Shown = { kind: 'text'; content: string } | Drawn;
+type Drawn = { kind: 'media'; url: string } | { kind: 'drawn'; url: string } | { kind: 'refused'; code: string };
 
-async function load(path: string, name: string, signal: AbortSignal): Promise<Shown> {
+async function load(path: string, name: string, signal: AbortSignal): Promise<Loaded> {
   const type = getMediaType(name);
   try {
-    if (type === 'text') return { kind: 'text', file: unsaved.get(path)?.typed ?? await homeFilesApi.text(path, false, signal) };
+    if (type === 'text') return { kind: 'text', file: await homeFilesApi.text(path, false, signal) };
     return { kind: 'media', url: URL.createObjectURL(await homeFilesApi.raw(path, signal)) };
   } catch (error) {
     const code = codeOf(error);
@@ -66,13 +99,14 @@ function HomeFile({ path, home }: { path: string; home: string }) {
   const findPaneId = useFindPaneId();
   const name = nameOf(path);
   const [shown, setShown] = useState<Shown | null>(null);
-  const [conflict, setConflict] = useState<string | null>(null);
+  const unsaved = useUnsavedText();
+  const source = useRef<FileSource | null>(null);
+  const text = useRef('');
+  const [notice, setNotice] = useState<FileNotice | null>(null);
   const [aside, setAside] = useState<HomeAside | undefined>();
   const [wrap, setWrap] = useState(() => localStorage.getItem('editor-word-wrap') === '1');
   const [dark, setDark] = useState(() => document.documentElement.classList.contains('dark'));
-  const [dirty, setDirty] = useState(() => unsaved.has(path));
-  const version = useRef('');
-  const disk = useRef('');
+  const [dirty, setDirty] = useState(false);
 
   useEffect(() => {
     const observer = new MutationObserver(() => setDark(document.documentElement.classList.contains('dark')));
@@ -80,33 +114,37 @@ function HomeFile({ path, home }: { path: string; home: string }) {
     return () => observer.disconnect();
   }, []);
 
-  const show = useCallback((next: Shown) => {
-    if (next.kind === 'text') {
-      version.current = next.file.version;
-      disk.current = unsaved.get(path)?.disk ?? next.file.content;
-      setAside(next.file.aside);
-    }
-    setShown(next);
-  }, [path]);
+  /** Puts a text on the screen, and says whether the file holds it. */
+  const put = useCallback((content: string) => {
+    text.current = content;
+    setDirty(content !== source.current?.base);
+    setShown({ kind: 'text', content });
+  }, []);
+
+  const show = useCallback(async (next: Loaded, gone: () => boolean) => {
+    if (next.kind !== 'text') { if (!gone()) setShown(next); return; }
+    const read = sourceOf(next.file, setAside);
+    const left = await openLeft(unsaved, read);
+    if (gone()) { unsaved.letGo(read.openAs); return; }
+    source.current = left?.source ?? read;
+    setNotice(left?.notice ?? null);
+    setAside(next.file.aside);
+    put(left?.text ?? next.file.content);
+  }, [put, unsaved]);
 
   useEffect(() => {
     const abort = new AbortController();
     let url: string | null = null;
     void load(path, name, abort.signal).then((next) => {
       if ('url' in next) url = next.url;
-      if (!abort.signal.aborted) show(next); else if (url) URL.revokeObjectURL(url);
+      if (!abort.signal.aborted) void show(next, () => abort.signal.aborted); else if (url) URL.revokeObjectURL(url);
     });
     return () => { abort.abort(); if (url) URL.revokeObjectURL(url); };
   }, [path, name, show]);
 
-  const reload = async (confirmed = false) => {
-    try {
-      const file = await homeFilesApi.text(path, confirmed);
-      unsaved.delete(path);
-      setDirty(false);
-      setConflict(null);
-      show({ kind: 'text', file });
-    } catch (error) { show({ kind: 'refused', code: codeOf(error) }); }
+  /** The person asked for the text of a file that may hold keys. */
+  const reveal = async () => {
+    try { await show({ kind: 'text', file: await homeFilesApi.text(path, true) }, () => false); } catch (error) { setShown({ kind: 'refused', code: codeOf(error) }); }
   };
 
   const explain = useCallback((code: string) => {
@@ -114,35 +152,24 @@ function HomeFile({ path, home }: { path: string; home: string }) {
     return tr(key) === key ? tr('homeFiles.error.failed') : tr(key);
   }, [tr]);
 
-  const save = useCallback(async (content: string, from: string = version.current) => {
+  /** `over`: the person saw that the file changed, and chose their own text. */
+  const save = async (content: string, over?: FileNotice) => {
+    const from = source.current;
+    if (!from) return;
     try {
-      const saved = await homeFilesApi.save(path, content, from);
-      version.current = saved.version;
-      setAside(saved.aside);
-      disk.current = content;
-      unsaved.delete(path);
-      setDirty(false);
-      setConflict(null);
-      toast.success(tr('homeFiles.saved', { name }));
+      const next = await (over ? saveOver(unsaved, from, over, content) : saveFile(unsaved, from, content));
+      setNotice(next);
+      setDirty(text.current !== from.base);
+      if (!next) toast.success(tr('homeFiles.saved', { name }));
     } catch (error) {
-      const code = codeOf(error);
-      if (code === 'changed_on_disk') setConflict(content);
-      else toast.error(tr('homeFiles.notSaved', { name, reason: explain(code) }), 6_000);
+      toast.error(tr('homeFiles.notSaved', { name, reason: explain(codeOf(error)) }), 6_000);
     }
-  }, [explain, name, path, toast, tr]);
-
-  /** The person chose their own text: it starts from what is on the disk now. */
-  const saveOver = async (content: string) => {
-    try { await save(content, (await homeFilesApi.text(path, true)).version); } catch (error) { toast.error(tr('homeFiles.notSaved', { name, reason: explain(codeOf(error)) }), 6_000); }
   };
 
   /** Puts a text in the editor as if typed: the file changes only when the person saves. */
   const type = (content: string) => {
-    const file = { path, content, version: version.current, aside };
-    const same = content === disk.current;
-    if (same) unsaved.delete(path); else unsaved.set(path, { typed: file, disk: disk.current });
-    setDirty(!same);
-    setShown({ kind: 'text', file });
+    if (source.current) setNotice(typed(unsaved, source.current, content, notice));
+    put(content);
   };
 
   const failed = (error: unknown) => {
@@ -163,36 +190,29 @@ function HomeFile({ path, home }: { path: string; home: string }) {
         </Button>
         {!secret && <Button variant="outline" icon={MessageSquarePlus} onClick={() => { askAboutFiles([path]).catch(failed); }}><span className="@max-md/home:sr-only">{tr('homeFiles.ask')}</span></Button>}
       </header>
-      {conflict !== null && (
-        <div role="alert" data-testid="home-file-conflict" className="flex shrink-0 flex-wrap items-center gap-2 border-b border-app-border-light bg-app-bg px-3 py-2 text-prose text-app-text">
-          <span className="min-w-0 flex-1">{tr('homeFiles.conflict')}</span>
-          <Button variant="outline" size="compact" onClick={() => { void reload(true); }}>{tr('homeFiles.conflict.theirs')}</Button>
-          <Button variant="primary" size="compact" onClick={() => { void saveOver(conflict); }}>{tr('homeFiles.conflict.mine')}</Button>
-        </div>
+      {notice && shown?.kind === 'text' && (
+        <UnsavedNotice notice={notice} text={shown.content} filename={name} darkMode={dark}
+          onSave={() => { void save(text.current, notice); }}
+          onThrowAway={() => { if (!source.current) return; put(throwAway(unsaved, source.current, notice)); setNotice(null); }} />
       )}
       {aside && shown?.kind === 'text' && (
         <UnfinishedSave key={aside.id} path={path} filename={name} aside={aside} dirty={dirty} dark={dark}
           onUse={type} onGone={() => { void homeFilesApi.text(path, true).then((file) => setAside(file.aside), failed); }} onFailed={failed} />
       )}
       {findPaneId && <FindBar paneId={findPaneId} />}
-      <div className="min-h-0 flex-1 overflow-hidden peer-data-[comparing=true]/unfinished:hidden">
+      <div className="min-h-0 flex-1 overflow-hidden peer-data-[comparing=true]/unfinished:hidden peer-data-[comparing=true]/unsaved:hidden">
         {shown === null ? (
           <div className="flex h-full items-center justify-center"><Spinner size="sm" /></div>
         ) : shown.kind === 'text' ? (
           <Suspense fallback={<EditorSkeleton />}>
             <CodeEditor
-              content={shown.file.content}
+              content={shown.content}
               filename={name}
               readOnly={false}
               darkMode={dark}
               wordWrap={wrap}
               findPaneId={findPaneId}
-              onChange={(content) => {
-                const same = content === disk.current;
-                if (same) unsaved.delete(path);
-                else unsaved.set(path, { typed: { path, content, version: version.current, aside }, disk: disk.current });
-                setDirty(!same);
-              }}
+              onChange={type}
               onSave={(content) => { void save(content); }}
             />
           </Suspense>
@@ -202,7 +222,7 @@ function HomeFile({ path, home }: { path: string; home: string }) {
           <div className="flex h-full items-center justify-center bg-app-bg p-6"><img src={shown.url} alt={name} className="max-h-full max-w-full rounded-md object-contain shadow-md" /></div>
         ) : secret ? (
           <EmptyState className="h-full" icon={<LockKeyhole size={28} />} title={tr('homeFiles.secret.title')} hint={tr('homeFiles.secret.body')}
-            action={<Button variant="outline" onClick={() => { void reload(true); }} testId="home-file-show-secret">{tr('homeFiles.secret.show')}</Button>} />
+            action={<Button variant="outline" onClick={() => { void reveal(); }} testId="home-file-show-secret">{tr('homeFiles.secret.show')}</Button>} />
         ) : (
           <EmptyState className="h-full" icon={<Icon size={36} style={{ color }} />} title={tr(errorKey) === errorKey ? tr('homeFiles.error.failed') : tr(errorKey)} hint={name} />
         )}

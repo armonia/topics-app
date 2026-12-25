@@ -10,7 +10,7 @@
  */
 import { create } from 'zustand';
 import type { Pane } from '../types';
-import { EMPTY_TRAIL, parseTrail, placeKey, reachable, renamePane, samePlace, visit, type Direction, type Place, type Trail } from '../lib/navTrail';
+import { EMPTY_TRAIL, parseTrail, placeKey, reachable, renamePane, samePlace, visit, type TrailWay, type Place, type Trail } from '../lib/navTrail';
 import { hostedFrameHas } from '../components/Browser/hostedIframe';
 import { getBrowserPaneChrome, useBrowserPaneChrome } from './browserPaneChrome';
 import { getBrowserContextFromPaneId, isBrowserPaneId } from './pane/adapters';
@@ -83,7 +83,7 @@ const frontPane = (trail: Trail): string | undefined => {
 
 /** The page in front has somewhere to go that way. A page that has not said
  *  counts as no: it would keep the keys for ever and give nothing back. */
-function pageCan(paneId: string | undefined, way: Direction): boolean {
+function pageCan(paneId: string | undefined, way: TrailWay): boolean {
   if (!paneId || !isBrowserPaneId(paneId)) return false;
   const chrome = getBrowserPaneChrome(paneId);
   if (!chrome) return false;
@@ -91,7 +91,7 @@ function pageCan(paneId: string | undefined, way: Direction): boolean {
   return !!chrome.historyKnown && (way === 'back' ? chrome.canGoBack : chrome.canGoForward);
 }
 
-export function go(way: Direction): boolean {
+export function go(way: TrailWay): boolean {
   const { trail, app } = useNavStore.getState();
   const front = frontPane(trail);
   if (front && pageCan(front, way)) {
@@ -106,7 +106,7 @@ export function go(way: Direction): boolean {
 export interface NavPlace extends PlaceLabel { key: string; at: number }
 
 /** One arrow: whether it goes anywhere, and the places it can go to. */
-export function useNavArrow(way: Direction): { enabled: boolean; places: () => NavPlace[] } {
+export function useNavArrow(way: TrailWay): { enabled: boolean; places: () => NavPlace[] } {
   const { trail, app } = useNavStore();
   const front = frontPane(trail);
   // Read again whenever the page in front says something new.

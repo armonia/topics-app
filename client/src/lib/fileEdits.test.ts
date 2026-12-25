@@ -101,7 +101,7 @@ describe('the editors that can write a file', () => {
 
   test('are these, and each keeps what is typed in it', () => {
     const editors = filesWith(/<CodeEditor\b|method: 'POST'[^\n]*JSON\.stringify\(\{ content(: \w+)? \}\)/);
-    expect(editors).toEqual(['components/Editor/EditorTabs.tsx', 'components/Editor/FilePane.tsx', 'components/System/SystemMemory.tsx']);
+    expect(editors).toEqual(['components/Editor/EditorTabs.tsx', 'components/Editor/FilePane.tsx', 'components/HomeFiles/HomeFilePane.tsx', 'components/System/SystemMemory.tsx']);
     for (const file of editors) {
       const { text } = sources.find((s) => s.file === file)!;
       const missing = ['useUnsavedText(', 'typed(unsaved', 'saveFile(unsaved', '<UnsavedNotice'].filter((need) => !text.includes(need));

@@ -175,8 +175,32 @@ test.describe("in the app on this computer", () => {
     await editor.click();
     await page.keyboard.type("x");
     await page.keyboard.press("ControlOrMeta+s");
-    await expect(page.getByTestId("home-file-conflict")).toBeVisible();
+    const notice = page.getByTestId("home-file").getByTestId("unsaved-notice");
+    await expect(notice).toHaveAttribute("data-kind", "conflict");
     expect(readFileSync(path, "utf8")).toBe("written by another program\n");
+    // The person saw it and chooses their own text: only now it goes over.
+    await notice.getByRole("button", { name: /save my text|salva il mio testo/i }).click();
+    await expect.poll(() => readFileSync(path, "utf8")).toContain("the bowls are ready.");
+    await expect(notice).toHaveCount(0);
+  });
+
+  test("text typed and not saved is there after a reload, and leaves only when the person throws it away (WINDOW-08)", async ({ page, request }) => {
+    const path = join(seedHome(), "Documents", "Letter to the gallery.txt");
+    const before = readFileSync(path, "utf8");
+    await appOnThisComputer(page, request, E2E_BASE);
+    await openOn(page, join(path, ".."));
+    await row(page, "Letter to the gallery.txt").dblclick();
+    const file = page.getByTestId("home-file").filter({ visible: true });
+    await file.locator(".cm-content").click();
+    await page.keyboard.type("Half a thought. ");
+    await expect(file.getByTestId("home-file-unsaved")).toBeVisible();
+    await page.reload();
+    await expect(file.locator(".cm-content")).toContainText("Half a thought.", { timeout: 15_000 });
+    await expect(file.getByTestId("unsaved-notice")).toHaveAttribute("data-kind", "restored");
+    expect(readFileSync(path, "utf8")).toBe(before);
+    await file.getByTestId("unsaved-notice").getByRole("button", { name: /^(discard|scarta)$/i }).click();
+    await expect(file.locator(".cm-content")).not.toContainText("Half a thought.");
+    await expect(file.getByTestId("home-file-unsaved")).toHaveCount(0);
   });
 
   test("a save was interrupted and the file is not surely ours: one line leads to the two texts, and the file waits for the person", async ({ page, request }) => {

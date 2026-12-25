@@ -5,8 +5,8 @@
  * of a Task rides on every card of it. These are the fields that no code under
  * `client/src` reads off a task (2026-10-08: a word search over the client,
  * tests and the landing demo aside, finds each of them only in the `BoardTask`
- * declaration, if at all). They are dispatcher bookkeeping (
- * `dispatchDeferredUntil`, `dispatchWeight`, the three `wait*`), audit identity
+ * declaration, if at all). They are dispatcher bookkeeping
+ * (`dispatchDeferredUntil`, `dispatchWeight`, the three `wait*`), audit identity
  * of a delegated run (the ids; the NAMES, which the card shows, stay), and
  * stamps nobody draws. On 150 cards they were 27 KB of 259 KB.
  *

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { useUnsavedField } from '../../hooks/useUnsavedText';
-import { isComposingKey } from '../../lib/composingKey';
+import { isComposingKey } from '../../lib/isComposingKey';
 
 /**
  * The title of a card, in edit. What the person typed ends in two ways only:

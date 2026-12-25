@@ -1,5 +1,5 @@
 import { WorkMeter } from './WorkMeter';
-import { isComposingKey } from '../../lib/composingKey';
+import { isComposingKey } from '../../lib/isComposingKey';
 import { cardWork } from '../../lib/meterReading';
 import { useState } from 'react';
 import { useT } from '../../hooks/useT';
