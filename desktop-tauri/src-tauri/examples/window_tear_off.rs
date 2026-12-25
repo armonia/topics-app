@@ -129,13 +129,15 @@ fn main() {
                     // The shell comes to it after the release: the pointer still there, moved on, pressed again.
                     ("late", "window", (650.0, 240.0)),
                     ("late-moved", "cancelled", (650.0, 240.0)),
-                    ("late-pressed", "cancelled", (650.0, 240.0)),
                     // Esc down and up before the shell looks even once.
                     ("late-esc", "cancelled", (650.0, 240.0)),
                     // A letter before the drag and one after the release, Shift during it.
                     ("late-keys", "window", (650.0, 240.0)),
                     // Another key, held long enough for the shell to see which one it is.
                     ("other-key", "outside", (from.0 + 100.0, 410.0)),
+                    // Last: its click outside leaves the main window behind, and the next
+                    // press would only bring it forward.
+                    ("late-pressed", "cancelled", (650.0, 240.0)),
                 ];
                 for (n, (case, expected, to)) in cases.into_iter().enumerate() {
                     if case == "late-keys" { key(LETTER_A, Duration::ZERO); }
