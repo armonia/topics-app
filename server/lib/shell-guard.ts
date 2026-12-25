@@ -274,7 +274,7 @@ function commandsOf(line: string): Command[] {
   return out;
 }
 
-type Vars = Map<string, string[]>;
+type Bindings = Map<string, string[]>;
 const MAX_VALUES = 64;
 /** Folders a line may have moved to and still be judged from. */
 const MAX_DIRS = 16;
@@ -331,7 +331,7 @@ function braces(s: string, out: string[] = []): string[] {
 const VARIABLE = /\$(?:env:(\w+)|\{env:(\w+)\}|\{(\w+)(?::?[-=]([^}]*))?\}|(\w+))|%(\w+)%/gi;
 
 /** Every value a word may take: braces, the line's variables, `~`. */
-function values(text: string, vars: Vars): string[] {
+function values(text: string, bindings: Bindings): string[] {
   let out = braces(text);
   for (let round = 0; round < 3 && out.some((s) => s.includes("$") || s.includes("%")); round++) {
     out = out.flatMap((s) => {
@@ -339,7 +339,7 @@ function values(text: string, vars: Vars): string[] {
       const m = VARIABLE.exec(s);
       if (!m) return [s];
       const name = m[1] ?? m[2] ?? m[3] ?? m[5] ?? m[6]!;
-      const found = vars.get(name) ?? (m[1] || m[2] || m[6] ? vars.get(name.toUpperCase()) : undefined) ?? (m[4] !== undefined ? [m[4]] : undefined);
+      const found = bindings.get(name) ?? (m[1] || m[2] || m[6] ? bindings.get(name.toUpperCase()) : undefined) ?? (m[4] !== undefined ? [m[4]] : undefined);
       // Unknown: taken as empty, as the shell does.
       return (found ?? [""]).map((v) => s.slice(0, m.index) + v + s.slice(m.index + m[0].length));
     }).slice(0, MAX_VALUES);
@@ -519,7 +519,7 @@ function walkReaches(w: Walker, dirs: string[], items: Item[], seen: Seen): bool
     })));
 }
 
-function judge(line: string, dirs: string[], vars: Vars, items: Item[], seen: Seen, depth: number, used: boolean): boolean {
+function judge(line: string, dirs: string[], bindings: Bindings, items: Item[], seen: Seen, depth: number, used: boolean): boolean {
   // Where a walk starts is the folder of the last `cd`; a plain word may still be meant from any folder the line has been in.
   let current = dirs[dirs.length - 1]!;
   const commands = commandsOf(line);
@@ -529,29 +529,29 @@ function judge(line: string, dirs: string[], vars: Vars, items: Item[], seen: Se
     const words = command.words;
     // Substitutions run first, wherever they sit, and their output is used.
     for (const w of [...words, ...command.redirects]) {
-      for (const sub of w.subs) if (depth < 4 && judge(sub, [...dirs], new Map(vars), items, seen, depth + 1, true)) return true;
+      for (const sub of w.subs) if (depth < 4 && judge(sub, [...dirs], new Map(bindings), items, seen, depth + 1, true)) return true;
     }
     let first = 0;
     for (; first < words.length; first++) {
       const text = words[first]!.text;
       const assign = /^(\w+)\+?=([\s\S]*)$/.exec(text);
       if (assign) {
-        const found = values(assign[2]!, vars);
-        vars.set(assign[1]!, found);
+        const found = values(assign[2]!, bindings);
+        bindings.set(assign[1]!, found);
         if (found.some((v) => pathReaches(v, dirs, items, seen))) return true;
       } else if (!WRAPPERS.test(baseName(text)) && !(first > 0 && /^(-|\d+[smhd]?$)/.test(text)) && !/^(export|local|declare|readonly|set)$/.test(text)) break;
     }
     // PowerShell: `$x = "..."`.
     const ps = /^\$(?:env:)?(\w+)$/.exec(words[first]?.text ?? "");
-    if (ps && words[first + 1]?.text === "=") vars.set(ps[1]!, words.slice(first + 2).flatMap((w) => values(w.raw, vars)));
-    const name = baseName(values(words[first]?.text ?? "", vars)[0] ?? "");
+    if (ps && words[first + 1]?.text === "=") bindings.set(ps[1]!, words.slice(first + 2).flatMap((w) => values(w.raw, bindings)));
+    const name = baseName(values(words[first]?.text ?? "", bindings)[0] ?? "");
     const rest = words.slice(first + 1);
     if (name === "for" && rest[1]?.text === "in") {
-      vars.set(rest[0]!.text, rest.slice(2).flatMap((w) => values(w.text, vars)));
+      bindings.set(rest[0]!.text, rest.slice(2).flatMap((w) => values(w.text, bindings)));
     }
     const args = rest.flatMap((w) => {
-      const own = values(w.text, vars);
-      return WINDOWS && w.raw !== w.text && w.raw.includes("\\") ? [...own, ...values(w.raw, vars)] : own;
+      const own = values(w.text, bindings);
+      return WINDOWS && w.raw !== w.text && w.raw.includes("\\") ? [...own, ...values(w.raw, bindings)] : own;
     });
 
     if (CHANGE_DIR.test(name)) {
@@ -573,7 +573,7 @@ function judge(line: string, dirs: string[], vars: Vars, items: Item[], seen: Se
     // `env` is stepped over as a wrapper, so its own `-C` is looked for in the whole command.
     const wrapped = words.slice(0, first).some((w) => baseName(w.text) === "env");
     if (wrapped || HAS_DIR_OPTION.test(name)) {
-      const given = wrapped ? words.flatMap((w) => values(w.text, vars)) : args;
+      const given = wrapped ? words.flatMap((w) => values(w.text, bindings)) : args;
       for (const [i, a] of given.entries()) {
         const m = /^(?:-C|--directory|--chdir|--work-tree|--git-dir|--cwd)(?:=(.*))?$/.exec(a) ?? /^-C(.+)$/.exec(a);
         const to = m ? m[1] ?? given[i + 1] : undefined;
@@ -592,9 +592,9 @@ function judge(line: string, dirs: string[], vars: Vars, items: Item[], seen: Se
     const isShell = SHELLS.test(name) || name === "eval";
     for (const body of command.heredocs) {
       if (isShell) {
-        if (depth < 4 && judge(body, [...here], new Map(vars), items, seen, depth + 1, false)) return true;
+        if (depth < 4 && judge(body, [...here], new Map(bindings), items, seen, depth + 1, false)) return true;
       } else if (INTERPRETERS.test(name)) {
-        if (body.split(/[\s'"()=,;<>`]+/).some((p) => /[\\/~]/.test(p) && values(p, vars).some((v) => pathReaches(v, here, items, seen)))) return true;
+        if (body.split(/[\s'"()=,;<>`]+/).some((p) => /[\\/~]/.test(p) && values(p, bindings).some((v) => pathReaches(v, here, items, seen)))) return true;
       }
     }
 
@@ -615,7 +615,7 @@ function judge(line: string, dirs: string[], vars: Vars, items: Item[], seen: Se
         if (KEY_USERS.test(name) && (before === "-i" || before === "-F" || /^(-o)?IdentityFile=/i.test(text) || name === "ssh-add")) continue;
         // A line of code handed to another shell.
         if (depth < 4 && ((isShell && (/^-\w*c$|^-command$/i.test(before) || name === "eval")) || /\s/.test(text) && /^GIT_SSH_COMMAND=/.test(text))) {
-          if (judge(values(text, vars)[0]!, [...here], new Map(vars), items, seen, depth + 1, used)) return true;
+          if (judge(values(text, bindings)[0]!, [...here], new Map(bindings), items, seen, depth + 1, used)) return true;
           continue;
         }
       }
@@ -623,7 +623,7 @@ function judge(line: string, dirs: string[], vars: Vars, items: Item[], seen: Se
       // A plain listing of the key folder shows names, no key.
       if (name === "ls" && !walker && !redirected && /(^|[\\/])\.ssh[\\/]?$/.test(text)) continue;
       const texts = WINDOWS && w.raw !== w.text ? [w.text, w.raw] : [w.text];
-      for (const value of texts.flatMap((t) => values(t, vars))) {
+      for (const value of texts.flatMap((t) => values(t, bindings))) {
         // The word, an option with its value attached, and its parts (`--file=x`, `<x`, `x:/y`, code in quotes).
         const pieces = new Set([value, value.replace(/^-\w(?=[~/.$])/, ""), ...value.split(/[=()<>`@,'"]|(?<!(?:^|[=@'"(<])[a-zA-Z]):/)]);
         for (const piece of pieces) if (pathReaches(piece, here, items, seen)) return true;
@@ -657,12 +657,12 @@ export function shellRefusal(command: string, cwd: string): string | null {
   const items = protectedItems();
   if (walk(isAbsolute(cwd) ? cwd : resolve(cwd), items).reaches) return REASON_PROTECTED;
   const home = userHome();
-  const vars: Vars = new Map([
+  const bindings: Bindings = new Map([
     ["HOME", [home]], ["USERPROFILE", [home]], ["PWD", [cwd]],
     ["TOPICS_HOME", [process.env.TOPICS_HOME || join(home, ".topics")]],
   ]);
   const seen: Seen = { reach: new Map(), below: new Map(), spent: 0 };
-  if (!judge(command, [cwd], vars, items, seen, 0, false)) return null;
+  if (!judge(command, [cwd], bindings, items, seen, 0, false)) return null;
   return seen.spent > MAX_LOOKUPS ? REASON_TOO_LONG : REASON_PROTECTED;
 }
 
