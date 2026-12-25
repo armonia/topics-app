@@ -45,6 +45,7 @@ function rig() {
     processes: async () => agentProcesses(state.rows, owners()),
     projectName: (root) => root?.split("/").pop() ?? null,
     efficiency: (pid, on) => { state.events.push(`efficiency ${pid} ${on ? "on" : "off"}`); },
+    forget: (pid) => { state.events.push(`forget ${pid}`); },
     pausable: async () => [job("chat-build", "topic:chat", false, 130), job("night-queue", null, true, 40)],
     durations: {
       get: (key) => state.history.get(key) ?? [],
@@ -249,6 +250,16 @@ describe("the switch in the settings", () => {
     expect(state.events).toContain("efficiency 201 off");
     await run(5 * 60_000);
     expect(heat.level()).toBe(0);
+  });
+});
+
+describe("a slowed compile that ends", () => {
+  test("leaves the books", async () => {
+    const { state, run } = rig();
+    await run(2 * 60_000);
+    state.rows = ROWS.filter((r) => r.pid !== 201);
+    await run(10_000);
+    expect(state.events).toContain("forget 201");
   });
 });
 

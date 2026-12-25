@@ -163,6 +163,8 @@ export interface MachineHeatDeps {
   /** Moves one process to the efficiency cores, or back. */
   efficiency: (pid: number, on: boolean) => void | Promise<void>;
   cores: number;
+  /** A slowed process that is no longer among the agents' ones: it leaves the books. */
+  forget?: (pid: number) => void;
   /** The switch in the settings; off, every remedy is undone and nothing is read. */
   enabled?: () => boolean;
   /** Commands that survive a pause (no network peer, not an agent's CLI). */
@@ -257,7 +259,11 @@ export function createMachineHeat(deps: MachineHeatDeps): MachineHeat {
 
   async function remedy(processes: HeatProcess[], at: number): Promise<void> {
     const alive = new Set(processes.map((p) => p.pid));
-    for (const pid of demoted.keys()) if (!alive.has(pid)) demoted.delete(pid);
+    for (const pid of demoted.keys()) {
+      if (alive.has(pid)) continue;
+      demoted.delete(pid);
+      deps.forget?.(pid);
+    }
     if (state.level >= 1) {
       for (const p of processes) {
         if (p.kind !== "compile" || demoted.get(p.pid) === p.name) continue;

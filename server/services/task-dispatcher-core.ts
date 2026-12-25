@@ -404,7 +404,7 @@ export function createDispatcherCore(deps: DispatcherDeps) {
    * removing it means telling apart two states the floor itself does not.
    */
     /** Which cards start although the computer is hot (`heat-card-gate.ts`). */
-    heatGate: createHeatCardGate({ now: () => clock(), running: (taskId) => inFlight.has(taskId) }),
+    heatGate: createHeatCardGate({ now: () => clock(), running: (taskId) => inFlight.has(taskId) || deps.svc.get(taskId)?.task.status === "in_progress" }),
     admissionHoldEpisodes: 0,
 
     admissionHeldMs: 0,

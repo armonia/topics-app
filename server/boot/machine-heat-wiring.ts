@@ -136,6 +136,11 @@ export function wireMachineHeat(deps: {
       if (!on) deps.ledger.unslow(pid);
     },
     cores,
+    // Still alive under another owner: it gets its speed back. Gone: only the line in the ledger goes.
+    forget: (pid) => {
+      if (rows.some((r) => r.pid === pid)) setBackground(pid, false);
+      deps.ledger.unslow(pid);
+    },
     enabled: () => resolveHeatControlEnabled(),
     pausable,
     durations: heatHistoryFile(join(deps.stateDir, "heat-history.json")),

@@ -200,7 +200,7 @@ export function createClaim(ctx: DispatcherCtx) {
           continue;
         }
       } else if (floorBlock && !bypassMemoryBlock && !manualMemoryBypass && !lightPass
-        && !(floorBlock === MACHINE_HOT && shared.heatGate.has(t.id))) {
+        && !(floorBlock === MACHINE_HOT && shared.heatGate.lets(t.id))) {
         // THE REASON GOES ON THE CARD, not only into the server log. This
         // branch used to write the bare `queued` chip and leave the
         // explanation in a file nobody watching the board opens: the card fell
@@ -499,6 +499,7 @@ export function createClaim(ctx: DispatcherCtx) {
         if (claimNoCheckReservationGB > 0) ctx.admission.clearNoCheckReservation(t.id);
         throw err;
       }
+      if (claimed && !remoteTask && floorBlock === MACHINE_HOT) shared.heatGate.took(t.id);
       if (!claimed) {
         if (shared.memorySeatTaskId === t.id) shared.memorySeatTaskId = null;
         if (claimNoCheckReservationGB > 0) ctx.admission.clearNoCheckReservation(t.id);

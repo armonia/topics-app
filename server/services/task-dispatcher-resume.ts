@@ -151,7 +151,8 @@ export function createResume(ctx: DispatcherCtx) {
     const sessionKey = t.assignedTopicId ? "topic:" + t.assignedTopicId.slice(0, 8) : null;
     if (!personWrote && sessionKey && deps.machineTurns?.hold(sessionKey)) {
       if (!deps.machineTurns.hot?.()) return { reason: MACHINE_TURNS_FULL, kind: "pressure" };
-      if (!shared.heatGate.passes(t.id)) return { reason: MACHINE_HOT, kind: "pressure" };
+      if (!shared.heatGate.lets(t.id)) return { reason: MACHINE_HOT, kind: "pressure" };
+      shared.heatGate.took(t.id);
       deps.machineTurns.release?.(sessionKey);
     }
     return null;

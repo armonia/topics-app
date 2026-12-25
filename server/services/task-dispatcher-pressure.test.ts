@@ -28,6 +28,7 @@ import { createTaskService, type TaskService } from "./tasks";
 import { createTaskDispatcher, type DispatcherDeps } from "./task-dispatcher";
 import { currentDispatchBlock, heldResumeBlock, MACHINE_HOT, setDispatchBlock } from "./dispatch-block-signal";
 import { readGlobalCap, type ResourceFloorVerdict } from "./dispatch-capacity";
+import { createHeatCardGate, HEAT_CARD_WAIT_MS } from "./heat-card-gate";
 
 /**
  * A sentence as the floor VERDICT the dispatcher now takes: these tests inject
@@ -722,5 +723,22 @@ describe("a computer that stays hot does not hold the board for ever", () => {
     await flush();
     expect(h.topicsCreated).toHaveLength(1);
     setDispatchBlock(null);
+  });
+});
+
+// @covers TURN-CEILING-05
+describe("the one seat past the half hour", () => {
+  it("is not held by a card that another brake keeps here", () => {
+    let at = 0;
+    const gate = createHeatCardGate({ now: () => at, running: () => false });
+    expect(gate.lets("blocked")).toBe(false);
+    expect(gate.lets("free")).toBe(false);
+    at = HEAT_CARD_WAIT_MS;
+    // Asked and never started: it took nothing.
+    expect(gate.lets("blocked")).toBe(true);
+    expect(gate.lets("free")).toBe(true);
+    gate.took("free");
+    expect(gate.has("free")).toBe(true);
+    expect(gate.has("blocked")).toBe(false);
   });
 });
