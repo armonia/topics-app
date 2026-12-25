@@ -118,6 +118,51 @@ describe("sha-off-main con git vero, chiesto in prepare()", () => {
     }
   });
 
+  test("squash merge whose lines main rewrote later: the merged pull request holds the commit", async () => {
+    const scratch = realpathSync(mkdtempSync(join(tmpdir(), "off-main-pr-")));
+    const path = process.env.PATH;
+    try {
+      const card = join(scratch, "card"); const other = join(scratch, "jarvis"); const bin = join(scratch, "bin");
+      // A local path that reads as GitHub, so the pull request is asked of the fake `gh` below.
+      const origin = join(scratch, "github.com", "jarvis.git");
+      execFileSync("mkdir", ["-p", card, other, origin, bin]);
+      repo(card); repo(other); g(origin, "init", "-q", "--bare");
+      g(other, "remote", "add", "origin", origin);
+      const squashed = (branch: string): string => {
+        g(other, "checkout", "-q", "-b", branch);
+        writeFileSync(join(other, `${branch}.txt`), "branch\n");
+        g(other, "add", "."); g(other, "commit", "-q", "-m", branch);
+        const sha = g(other, "rev-parse", "HEAD");
+        g(other, "checkout", "-q", "main");
+        g(other, "merge", "-q", "--squash", branch);
+        g(other, "commit", "-q", "-m", `${branch} (#1)`);
+        writeFileSync(join(other, `${branch}.txt`), "rewritten on main\n");
+        g(other, "add", "."); g(other, "commit", "-q", "-m", "later");
+        g(other, "push", "-q", "origin", "main", branch);
+        return sha;
+      };
+      const merged = squashed("merged"); const unmerged = squashed("unmerged");
+      writeFileSync(join(bin, "gh"), `#!/bin/sh
+case "$*" in
+  *"--head merged "*headRefOid*) echo '[{"headRefOid":"${merged}"}]' ;;
+  *) echo '[]' ;;
+esac
+`, { mode: 0o755 });
+      process.env.PATH = `${bin}:${path}`;
+      const accused = async (sha: string): Promise<string[]> => {
+        const report = `Fatto in ${other}: commit ${sha}.`;
+        const p = await probeForRoot(card).prepare!([report], { homeDirectory: scratch, knownRoots: [other] });
+        return checkReport(report, p).map((x) => x.code);
+      };
+
+      expect(await accused(merged)).not.toContain("sha-off-main");
+      expect(await accused(unmerged)).toContain("sha-off-main");
+    } finally {
+      process.env.PATH = path;
+      rmSync(scratch, { recursive: true, force: true });
+    }
+  });
+
   test("commit sul ramo del repo della card stesso: nessuna accusa (lo porta il land)", async () => {
     const scratch = realpathSync(mkdtempSync(join(tmpdir(), "off-main-own-")));
     try {
