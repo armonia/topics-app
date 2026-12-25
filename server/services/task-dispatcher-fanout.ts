@@ -68,6 +68,7 @@ export function createFanOut(ctx: DispatcherCtx) {
         mcpPolicy: opts.mcp === "inherit" ? undefined : "bridge-only",
       });
       sessionKey = topic.sessionKey;
+      if (shared.heatGate.has(task.id)) deps.machineTurns?.release?.(sessionKey);
       store.bind(attempt.id, { topicId: topic.topicId, worktreeId, branch });
       if (opts.model) deps.svc.setModel({ taskId: task.id, model: routedModel!, effort: opts.autoEffort ? opts.effort : undefined });
       // Il tentativo 1 tiene il deep-link del task finché l'umano non sceglie:

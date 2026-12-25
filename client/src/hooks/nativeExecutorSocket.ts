@@ -87,6 +87,8 @@ export interface NativeExecutorSocketOptions {
   /** The pane as the source of the DOM mirror (lib/nativeDomHost.ts): declared on
    *  every (re)opened socket, fed the server's host frames, reset when it dies. */
   host?: { declare(): void; handle(frame: unknown): boolean; reset(): void };
+  /** Another live executor serves this context: this socket has stopped for good. */
+  onRejected?: () => void;
   createSocket?: ExecutorSocketFactory;
   schedule?: Schedule;
 }
@@ -212,6 +214,7 @@ export function startNativeExecutorSocket(opts: NativeExecutorSocketOptions): Na
     }
     if (m && m.type === 'register_native_executor_rejected') {
       standDown();
+      opts.onRejected?.();
       return;
     }
     if (opts.host?.handle(raw)) return;

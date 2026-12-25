@@ -98,7 +98,7 @@ export const BOARD_SHOW_DONE_STORAGE_KEY = 'topics.board.showDone';
 export const BOARD_COLLAPSED_PROJECTS_STORAGE_KEY = 'topics.board.collapsedProjects';
 
 /** What cards can be grouped by. `none` = flat. */
-export const GROUP_KEYS = ['none', 'project', 'status', 'assignee', 'owner', 'priority'] as const;
+export const GROUP_KEYS = ['none', 'project', 'status', 'assignee', 'owner', 'priority', 'area'] as const;
 export type BoardGroupBy = (typeof GROUP_KEYS)[number];
 /** Where the second grouping level («then by») is kept. */
 export const BOARD_THEN_BY_STORAGE_KEY = 'topics.board.thenBy';

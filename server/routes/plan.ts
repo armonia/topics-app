@@ -4,6 +4,7 @@
  * file only routes and maps errors.
  * No route touches the cards: linking or deleting in the Plan never changes the board.
  */
+import { goalsView } from "../../shared/plan";
 import type { AppContext, RouteHandler } from "../types";
 import {
   PlanError, addSource, buildPlan, createArea, createMilestone, deleteArea, deleteMilestone,
@@ -47,7 +48,9 @@ export function createPlanRouter(ctx: AppContext, opts?: { listProjectDirs?: () 
         const p = url.searchParams;
         let knownDirs: string[] = [];
         try { knownDirs = opts?.listProjectDirs?.() ?? []; } catch { /* best-effort: names fall back to the registered ones */ }
-        return json(buildPlan(db, { projectId: p.get("projectId") ?? undefined, includeDone: p.get("includeDone") === "1", knownDirs }));
+        const tree = buildPlan(db, { projectId: p.get("projectId") ?? undefined, includeDone: p.get("includeDone") === "1", knownDirs });
+        // `view=goals`: what the board's goal cards need, a fraction of the whole tree.
+        return json(p.get("view") === "goals" ? goalsView(tree) : tree);
       }
       if (pathname === "/api/plan/forecast" && method === "GET") {
         const projectId = url.searchParams.get("projectId");

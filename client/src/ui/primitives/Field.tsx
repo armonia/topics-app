@@ -70,7 +70,7 @@ function FieldFrame({ id, label, labelClass = 'text-mini font-medium text-app-te
 /** A one-line text field, optionally with a glyph inside on the left. */
 export function TextField({
   label, value, onChange, placeholder, type = 'text', icon: Icon, hint, error, disabled, title, autoFocus, onEnter,
-  size = 'md', className, name, lang, onBlur, ariaLabel, testId, inputRef, onKeyDown: onKeyDownProp, bare,
+  size = 'md', className, name, lang, onBlur, ariaLabel, testId, inputRef, onKeyDown: onKeyDownProp, bare, list,
 }: {
   label?: string;
   value: string;
@@ -102,6 +102,8 @@ export function TextField({
   testId?: string;
   /** No box at all (see `BARE`): the surface around the field is its frame. */
   bare?: boolean;
+  /** Id of a `<datalist>` of suggestions, which the caller renders. */
+  list?: string;
 }) {
   const id = useId();
   const hintId = `${id}-hint`;
@@ -150,6 +152,7 @@ export function TextField({
           ref={inputRef}
           id={id}
           name={name}
+          list={list}
           type={type}
           value={value}
           onChange={(e) => onChange(e.target.value)}

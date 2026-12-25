@@ -43,6 +43,10 @@ import {
   settleNativeViewOpen,
   takeNativeViewMove,
   installHideOnPageExit,
+  heldNativeViews,
+  nativeViewHolders,
+  releaseNativeViewHolder,
+  retainNativeView,
 } from '../lib/shell/nativeBrowserViews';
 import { currentOverlays, decideFreeze, liveSlotRect, onOcclusionChange, type OverlayRect } from '../lib/shell/browserOcclusion';
 import { serverWsBase } from '../lib/shell/net';
@@ -173,24 +177,6 @@ let pageZoomMissing = false;
  *  l'unica cosa che sa che non c'è nessuna pagina in arrivo. */
 const NAV_FAIL_GRACE_MS = 1500;
 
-// Live-pane refcount per contextId. A native WKWebView is keyed by contextId and
-// SHARED by every pane that mounts under the same id (e.g. the chat tab and a
-// co-browse mirror of the same context, or a transient double-mount). Without a
-// refcount, the first pane to unmount would fire `browser_close(id)` after the
-// grace and destroy the view out from under the sibling that's still visible.
-// We only schedule the real close when the LAST reference drops. `mount` cancels
-// any pending close; the deferred close double-checks the count is still 0.
-const browserViewRefs = new Map<string, number>();
-function retainBrowserView(id: string): void {
-  browserViewRefs.set(id, (browserViewRefs.get(id) ?? 0) + 1);
-}
-function releaseBrowserView(id: string): number {
-  const next = (browserViewRefs.get(id) ?? 1) - 1;
-  if (next <= 0) browserViewRefs.delete(id);
-  else browserViewRefs.set(id, next);
-  return Math.max(0, next);
-}
-
 /** Close a native view and forget it was open, so the next mount OPENS. The
  *  record of open views and of moves in flight lives in `nativeBrowserViews`. */
 function closeNativeView(id: string): Promise<unknown> {
@@ -211,7 +197,7 @@ function releaseNativeView(id: string): Promise<unknown> {
  * close it. That is one of the two causes behind the app measured at 14 GB with
  * 61 idle WebContent processes on 2026-07-29.
  *
- * `browserViewRefs` is already the register of every view alive right now, so
+ * `heldNativeViews` is already the register of every view alive right now, so
  * the teardown is just its keys. No grace timer here: the page is going away
  * this instant, and a deferred close would be run by a document that no longer
  * exists. Closing is idempotent, and the panes come back with the new bundle —
@@ -220,12 +206,12 @@ function releaseNativeView(id: string): Promise<unknown> {
 onBeforeBundleReload(() => {
   // A view parked by a move in flight is held by no pane, and nobody would
   // close it after the reload.
-  for (const id of new Set([...browserViewRefs.keys(), ...movingNativeViews()])) {
+  for (const id of new Set([...heldNativeViews(), ...movingNativeViews()])) {
     markBrowserViewDead(id);
     void releaseNativeView(id).catch(() => {});
   }
 });
-installHideOnPageExit(() => browserViewRefs.keys(), tauriInvoke); // any other reload keeps (and hides) them
+installHideOnPageExit(() => heldNativeViews(), tauriInvoke); // any other reload keeps (and hides) them
 
 /**
  * The corner radius the shell rounds a native page to, in px.
@@ -942,8 +928,8 @@ export function useTauriBrowser(contextId: string, initialUrl?: string, isVisibl
     // A move handed over by the surface that let go of it (`beginNativeViewMove`)
     // counts however late this mount comes: that surface parked its close.
     const handedOver = takeNativeViewMove(id);
-    const liveView = isNativeViewOpened(id) && (handedOver || !!queuedClose || (browserViewRefs.get(id) ?? 0) > 0);
-    retainBrowserView(id);
+    const liveView = isNativeViewOpened(id) && (handedOver || !!queuedClose || nativeViewHolders(id) > 0);
+    retainNativeView(id);
     const wantedUrl = normalizeUrl(initialUrlRef.current ?? 'about:blank');
     // Una scheda verso una porta LOCALE non parte alla cieca: si chiede prima al
     // server se lì c'è ancora qualcuno in ascolto.
@@ -1156,11 +1142,11 @@ export function useTauriBrowser(contextId: string, initialUrl?: string, isVisibl
       // Only the LAST live pane for this contextId may close the shared view.
       // If a sibling pane still references it, drop our ref and leave the view
       // alone — closing here would blank the sibling.
-      if (releaseBrowserView(id) > 0) return;
+      if (releaseNativeViewHolder(id) > 0) return;
       markBrowserViewDead(id);
       // Re-checked when it runs: a remount may have re-retained the id.
       const closeUnheld = (): void => {
-        if ((browserViewRefs.get(id) ?? 0) > 0) return;
+        if (nativeViewHolders(id) > 0) return;
         void releaseNativeView(id).catch(() => {});
       };
       // A move in flight: the arriving pane adopts the view whenever it mounts,

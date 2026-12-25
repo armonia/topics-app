@@ -22,6 +22,7 @@ import { createRemoteSubagentWiring } from "../lib/subagent-remote-wiring";
 import { decodeLogSince, encodeLogOffset, randomLogEpoch } from "../lib/subagent-remote-log-epoch";
 import { readNodeToken } from "../services/node-client";
 import { raiseSpendCap } from "../lib/native-subagent-spend";
+import { loadWaitOf } from "../lib/load-wait";
 import { childRuntimeFor, engineLaunchOf, liveNativeChildren, moveCliChildToEngine, nativeChildPlace, outsideCwdPreamble, placeableUnderKnownProject, readNativeChildOutput, sendToNativeChild, spawnNativeChild, stopNativeChild } from "../lib/native-subagents";
 import { FOREGROUND_WAIT_MS, bootChildSweep, childPhase, holdForeground, noteChildSeeded, noteChildSteered, chatParentModel, parentTranscriptModel, readAgentOutput, releaseForeground, startChildWatch, subagentLimitRefusal, waitForegroundLeg } from "../lib/subagent-runtime";
 import { promptAsPaste } from "../lib/subagent-seed";
@@ -1023,7 +1024,12 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
         const ended = endedSubagents(getDatabase(), parentKey)
           .filter((r) => !liveIds.has(r.id))
           .map((r) => ({ agentId: r.id, machine: machineOf(r.remoteMachineId), name: r.name, cwd: r.cwd, branch: r.branch, claudeSessionId: r.claudeSessionId, busy: false, state: r.state, phase: null }));
-        return json({ agents: [...live, ...ended] });
+        // A child held for load is said as held, so its parent does not start it again.
+        const held = live.map((a) => {
+          const waiting = loadWaitOf((a as { sessionKey?: string | null }).sessionKey ?? a.agentId);
+          return waiting ? { ...a, waiting } : a;
+        });
+        return json({ agents: [...held, ...ended] });
       }
 
       if (sendM && method === "POST") {
