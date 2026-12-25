@@ -52,7 +52,7 @@ describeHeavy("IndexedDB with out-of-line keys survives a saved session", () => 
         store.put(0, "number");
         store.put(false, "boolean");
         store.put(null, "null");
-        tx.oncomplete = () => { open.result.close(); resolve(); };
+        tx.oncomplete = () => { open.result.close(); resolve(); }; // allow-non-english: IndexedDB event name
         tx.onerror = () => reject(tx.error);
       };
     }));
