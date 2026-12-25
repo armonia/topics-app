@@ -298,7 +298,9 @@ export function cases(target: Target, repo: string): Case[] {
 
     open("ask to run", "authorization", "authorization"),
     on("POST", "approve the authorization", () => `${request("authorization")}/approve`, () => ({ projectId: kept.project })),
-    on("GET", "claim the authorization", () => claimed("authorization"), undefined, "value"),
+    // The cookie's Max-Age is the whole seconds left to the grant: a claim in the same millisecond as the
+    // approval reads one more than a later one. The pause makes it always the later one.
+    on("GET", "claim the authorization", () => (Bun.sleepSync(20), claimed("authorization")), undefined, "value"),
     on("DELETE", "revoke without the right to", () => `/api/nodes/delegated-requests/${NOBODY}`),
     on("DELETE", "revoke by claim", () => `${request("catalog")}?claim=${kept.catalogClaim}`),
     on("GET", "claim after the revocation", () => claimed("catalog")),
