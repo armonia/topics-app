@@ -522,6 +522,12 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
   // vedere i sub-agent come tab, se proprio come sotto tab nella sidebar».
   // A child whose parent is not here (archived away, another machine) falls
   // back to the normal grouping, so it is still reachable.
+  // An archived chat has a row only while pinned or with archived rows shown.
+  const chatHasNoRow = (sessionKey: string) => {
+    if (!hasChat(sessionKey)) return true;
+    const p = topicBySessionKey(opts.topics, sessionKey)!;
+    return p.archived && !showArchived && !pinnedIds.has(p.id);
+  };
   const { hasChat } = topicIndex;
   const terminalIds = new Set(terminalSessions.map((ts) => ts.id));
   const chatChildrenByParent = new Map<string, Topic[]>();
@@ -535,7 +541,7 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
   for (const t of topicIndex.nestCandidates) {
     const parent = nestParentOf(t);
     if (!parent) continue;
-    if (!hasChat(parent) && !terminalIds.has(parent)) continue;
+    if (!terminalIds.has(parent) && chatHasNoRow(parent)) continue;
     const arr = chatChildrenByParent.get(parent) || [];
     arr.push(t);
     chatChildrenByParent.set(parent, arr);
@@ -733,7 +739,10 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
       // A chat created for the person (`listed`: a hand-off, a topic opened with
       // its first message) is a closed row too while nothing holds it open, so
       // work started on their behalf shows up without opening it by hand.
-      const chatClosed = !t.archived && !hasInternalTab && !hasTopLevelTab && (!!opts.closedProjectChatIds?.has(t.id) || !!t.listed);
+      // So is a sub-agent whose parent has no row: it gets no tab of its own
+      // (useProjectChatSync), so without this nothing would list it.
+      const orphaned = !!t.subagentOf && !terminalIds.has(t.subagentOf) && chatHasNoRow(t.subagentOf);
+      const chatClosed = !t.archived && !hasInternalTab && !hasTopLevelTab && (!!opts.closedProjectChatIds?.has(t.id) || !!t.listed || orphaned);
       if (!t.archived && !hasInternalTab && !hasTopLevelTab && notificationCount === 0 && !pinnedIds.has(t.id) && !detachedTopicIds.has(t.id) && !subAgentsHold && !chatClosed) continue;
       // Sfissandola, resta qualcosa a tenerla su? Per una chat ARCHIVIATA no,
       // qualunque cosa abbia aperta: la taglia il filtro qui sopra (`:413`),

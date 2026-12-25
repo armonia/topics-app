@@ -18,7 +18,7 @@
   * @covers STT-04
  */
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const PLIST = join(import.meta.dir, "..", "..", "desktop-tauri", "src-tauri", "Info.plist");
@@ -62,5 +62,62 @@ describe("il guscio dichiara i permessi che chiede", () => {
     const chiusure = (plist.match(/<\/key>/g) ?? []).length;
     expect(chiavi).toBe(chiusure);
     expect(plist).toContain("</plist>");
+  });
+});
+
+/**
+ * A SITE ASKS, TOPICS DOES NOT.
+ *
+ * A camera or microphone request from a page goes through the engine's own
+ * question. Dictation, in Topics' own windows, must not ask again at every start.
+ *
+ * Read from the source because the rule has to hold for the NEXT builder too: a
+ * new way of opening a site that forgets the handler still compiles and works.
+ * @covers BROWSER-PERM-01
+ */
+describe("a site asks before it uses the camera or the microphone", () => {
+  const SRC = join(import.meta.dir, "..", "..", "desktop-tauri", "src-tauri", "src");
+  const sources = readdirSync(SRC, { recursive: true, encoding: "utf8" })
+    .filter((file) => file.endsWith(".rs"))
+    .map((file) => ({ file, code: readFileSync(join(SRC, file), "utf8").replace(/^\s*\/\/.*$/gm, "") }));
+
+  // One entry per webview the shell builds, cut at the next one. It is a site
+  // unless it plainly loads Topics: the bundled app, or `main` built again.
+  const webviews = sources.flatMap(({ file, code }) =>
+    code
+      .split(/Webview(?:Window)?Builder::new\(/)
+      .slice(1)
+      .map((chain) => ({
+        file,
+        chain,
+        ownWindow: chain.startsWith('"main"') || /^[^;]*?WebviewUrl::App\(/.test(chain),
+      })),
+  );
+
+  test("every webview that opens a site hands the question to the engine", () => {
+    const sites = webviews.filter((w) => !w.ownWindow);
+    // The panes, and the popups a page opens from them.
+    expect(sites.length).toBeGreaterThanOrEqual(2);
+    for (const { file, chain } of sites) {
+      expect(
+        chain.includes(".on_permission_request(site_permission)"),
+        `${file}: a webview opens a site without site_permission: ${chain.slice(0, 80)}`,
+      ).toBe(true);
+    }
+  });
+
+  test("the answer is the engine's own question, never a yes", () => {
+    const all = sources.map((s) => s.code).join("\n");
+    const body = all.match(/fn site_permission\([^)]*\)[^{]*\{([^}]*)\}/)?.[1] ?? "";
+    expect(body).toContain("PermissionResponse::Default");
+    expect(body).not.toContain("Allow");
+  });
+
+  test("Topics' own windows set no handler, or dictation would ask at every start", () => {
+    const own = webviews.filter((w) => w.ownWindow);
+    expect(own.length).toBeGreaterThanOrEqual(1);
+    for (const { file, chain } of own) {
+      expect(chain.includes(".on_permission_request("), `${file}: ${chain.slice(0, 80)}`).toBe(false);
+    }
   });
 });
