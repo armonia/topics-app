@@ -5,7 +5,7 @@
  * @covers HUBBR-07
  */
 import { describe, expect, test } from 'bun:test';
-import { NO_HUB, bellLayout, bellSum, bellTimeLabel, bellTone, type BellCard, type BellEntry, type BellOpenQuestion, liveBellHub, urgentAccountEvents, type BellHub } from './bellGroups';
+import { NO_HUB, bellLayout, bellSum, bellTimeLabel, bellTone, type BellCard, type BellEntry, type BellOpenQuestion, liveBellHub, urgentAccountEvents } from './bellGroups';
 import { accountNotes } from './proxyEvents';
 import { accountEvents, contradictions, diaryForHistory, type WaitingItem } from './hubSystem';
 import { automationWaitsOf } from './hubGates';
