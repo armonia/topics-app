@@ -610,6 +610,13 @@ fn review(call: &mut Call, board: &Board, project_id: &str, task_id: &str) -> Ro
     if let Some(archived) = refuse_archived(call, got.as_ref())? {
         return Ok(Some(archived));
     }
+    // The land and publish labels merge under any decision, a "reject" included.
+    let said = str_of(&body, "comment").unwrap_or("");
+    if approve || truthy(&call.ports.is_land_action_label(json!(said))?) || truthy(&call.ports.is_publish_action_label(json!(said))?) {
+        if let Some((code, refusal)) = persons_approval(call, project_id, task_id)? {
+            return status(code, refusal);
+        }
+    }
     // Carried by every accepted answer: what the card's own CI did not measure.
     let mut warning = Value::Null;
     let mut force = body.get("force").cloned().unwrap_or(Value::Null);
@@ -779,6 +786,9 @@ fn land(call: &mut Call, board: &Board, project_id: &str, task_id: &str) -> Rout
         let Some(task) = call.task(task_id, Some(project_id))? else { return task_not_found() };
         let body = call.body();
         let force = body.get("force").cloned().unwrap_or(Value::Null);
+        if let Some((code, refusal)) = persons_approval(call, project_id, task_id)? {
+            return status(code, refusal);
+        }
         // The same gates as approve: landing is a stronger acceptance.
         if let Some(gate) = checks_red_gate(call, project_id, task_id, &force)? {
             return Ok(Some(gate));
@@ -907,6 +917,16 @@ fn waits_for_a_yes(call: &Call, card: &Value) -> Result<bool, PortError> {
         && !truthy(&card["archived"]))
 }
 
+/// Is the approval of this card a person's (`approvalIsPersons`, the card's own
+/// choice)? Then every door that approves or merges it is theirs alone.
+fn persons_approval(call: &mut Call, project_id: &str, task_id: &str) -> Result<Option<(u16, Value)>, PortError> {
+    let card = call.task(task_id, Some(project_id))?.unwrap_or(Value::Null);
+    if !matches!(str_of(&card, "autoMergeIntent"), Some("no" | "ai_ask")) || truthy(&call.ports.is_person_by_interface(call.headers())?) {
+        return Ok(None);
+    }
+    Ok(Some((403, call.ports.person_only_body(json!("approving this card"))?)))
+}
+
 /// `svc.boundRootOf(id)` when there is a dispatcher.
 fn bound_root(call: &Call, task_id: &str) -> Result<Value, PortError> {
     if !call.has("dispatcher")? {
@@ -1026,6 +1046,13 @@ fn comment(call: &mut Call, board: &Board, project_id: &str, task_id: &str) -> R
         // A system label clicked from the drawer is an update, never a turn.
         {
             let root = bound_root(call, task_id)?;
+            let label = str_of(&body, "content").unwrap_or("");
+            if truthy(&call.ports.is_land_action_label(json!(label))?) || truthy(&call.ports.is_publish_action_label(json!(label))?) {
+                let root = root_or(&bound_root(call, task_id)?, task_id);
+                if let Some((code, refusal)) = persons_approval(call, project_id, &root)? {
+                    return status(code, refusal);
+                }
+            }
             let intercepted = call.ports.intercept_board_action(object([
                 ("projectId", Some(json!(project_id))),
                 ("taskId", Some(json!(root_or(&root, task_id)))),
@@ -1162,6 +1189,18 @@ fn patch_card(call: &mut Call, board: &Board, project_id: &str, task_id: &str) -
         if patch.get("outputUrl").is_some() {
             if let Some(old) = call.task(task_id, Some(project_id))?.filter(|t| truthy(&t["outputUrl"])) {
                 call.ports.invalidate_probe_cache(old["outputUrl"].clone())?;
+            }
+        }
+        if wanted.as_ref().is_some_and(|s| s == "done") {
+            if let Some((code, refusal)) = persons_approval(call, project_id, task_id)? {
+                return status(code, refusal);
+            }
+        }
+        // The card's choice of who approves: only `no` tightens, anything else can take the person away.
+        if let Some(intent) = patch.get("autoMergeIntent").filter(|i| Some(*i) != prev.get("autoMergeIntent")) {
+            let allowed = if intent == "no" { call.ports.is_person_by_interface(call.headers())? } else { call.ports.is_verified_person(call.headers())? };
+            if !truthy(&allowed) {
+                return status(403, call.ports.person_only_body(json!("changing who approves the merge"))?);
             }
         }
         // A silent CI holds the land of a card closed here.
