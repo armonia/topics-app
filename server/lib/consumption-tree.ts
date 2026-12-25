@@ -363,12 +363,17 @@ export function buildConsumptionTree(input: TreeInput): { root: ConsumptionNode;
     });
   });
   const other = group("other", "other", fold("other", programNodes, MAX_PROGRAMS), { state: null, startedAt: null });
-  const topicsNode = group("topics", "topics", topics, { state: null });
+  const measured = group("topics", "topics", topics, { state: null });
 
-  const accountedCpu = sum([topicsNode.cpuPct, other.cpuPct]);
-  const accountedMem = sum([topicsNode.memMB, other.memMB]);
-  const collected = share(input.reaped.get(1) ?? null);
+  // Rows and total are two instruments: whatever the cause, the rows never claim more than the machine did.
   const total = input.totalCpuPct;
+  const raw = sum([measured.cpuPct, other.cpuPct]);
+  const excess = total === null || raw === null ? 0 : Math.max(0, raw - total);
+  const [topicsNode, otherNode] = excess > 0 ? withinTotal([measured, other], raw!, total!) : [measured, other];
+
+  const accountedCpu = sum([topicsNode!.cpuPct, otherNode!.cpuPct]);
+  const accountedMem = sum([topicsNode!.memMB, otherNode!.memMB]);
+  const collected = share(input.reaped.get(1) ?? null);
   const looseCpu = total === null || accountedCpu === null ? null : Math.max(0, total - accountedCpu);
   const collectedCpu = looseCpu === null || collected === null ? null : Math.min(collected, looseCpu);
   const unattributed = node("unattributed", "unattributed", {
@@ -382,10 +387,32 @@ export function buildConsumptionTree(input: TreeInput): { root: ConsumptionNode;
 
   const root = node("machine", "machine", {
     cpuPct: total, memMB: input.totalMemMB,
-    children: [...[topicsNode, other].sort(byWeight), unattributed],
+    children: [...[topicsNode!, otherNode!].sort(byWeight), unattributed],
   });
-  const overPct = total === null || accountedCpu === null ? null : Math.max(0, accountedCpu - total);
-  return { root: rounded(root), overPct: overPct === null ? null : round2(overPct) };
+  return { root: rounded(root), overPct: total === null || raw === null ? null : round2(excess) };
+}
+
+/**
+ * Brings the rows back within the measured total. The `ended` rows go first:
+ * they are inferred from counters, the others were read on a live process.
+ * Only past that is everything scaled alike. Work elsewhere is not touched.
+ */
+function withinTotal(nodes: ConsumptionNode[], raw: number, total: number): ConsumptionNode[] {
+  const endedIn = (n: ConsumptionNode): number => (n.elsewhere !== null ? 0
+    : n.kind === "ended" ? n.cpuPct ?? 0 : n.children.reduce((s, c) => s + endedIn(c), 0));
+  const ended = nodes.reduce((s, n) => s + endedIn(n), 0);
+  const keepEnded = ended > 0 ? Math.max(0, ended - (raw - total)) / ended : 1;
+  const live = raw - ended;
+  const keepLive = live > total ? total / live : 1;
+  const fit = (n: ConsumptionNode): ConsumptionNode => {
+    if (n.elsewhere !== null) return n;
+    if (!n.children.length) {
+      return n.cpuPct === null ? n : { ...n, cpuPct: n.cpuPct * (n.kind === "ended" ? keepEnded : keepLive) };
+    }
+    const children = n.children.map(fit);
+    return { ...n, children, cpuPct: sum(children.filter((c) => c.elsewhere === null).map((c) => c.cpuPct)) };
+  };
+  return nodes.map(fit);
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100;

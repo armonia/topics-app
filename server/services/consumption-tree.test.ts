@@ -134,4 +134,43 @@ describe("the consumption tree", () => {
     expect(branch).toMatchObject({ id: CHAT, state: "queued", reason: { code: "check-slot", position: 2 } });
     expect(find((await svc.read()).root!, "card:k1")).toMatchObject({ state: "queued", reason: { code: "memory", position: 1 } });
   });
+
+  test("the rows never add up past the measured total, and say by how much they would have", async () => {
+    // 30 s of processes against 20 s counted by the machine.
+    const svc = rig(tables([SERVER, CLI, BROWSER], [SERVER, [200, 100, 18, 200, "claude"], [900, 1, 12, 300, "/usr/bin/firefox"]]));
+    await svc.read();
+    const { root, overPct } = await svc.read();
+    expect(overPct).toBe(25);
+    expect(root!.children.reduce((s, c) => s + c.cpuPct!, 0)).toBeCloseTo(50, 1);
+    expect(find(root!, "unattributed")!.cpuPct).toBe(0);
+    addsUp(root!);
+  });
+
+  test("an orphan reaped by an adopter higher up does not bring its whole life into the window", async () => {
+    // A shell and its child end together: the child had used 30 s before the window and 1 s in it,
+    // and it is the adopter above the server that collects all 31.
+    const INIT: Proc = [1, 0, 0, 1, "/sbin/init"];
+    const ADOPTER: Proc = [50, 1, 0, 1, "systemd --user"];
+    const server: Proc = [100, 50, 0, 50, "bun server.ts"];
+    const svc = rig(tables(
+      [INIT, ADOPTER, server, CLI, [400, 200, 0, 1, "bash"], [401, 400, 30, 10, "tsc"]],
+      [INIT, ADOPTER, server, CLI], 2,
+      [new Map([[1, 0], [50, 0], [100, 0], [200, 0], [400, 0], [401, 0]]), new Map([[1, 0], [50, 31], [100, 0], [200, 0]])],
+    ));
+    await svc.read();
+    const { root, overPct } = await svc.read();
+    expect(overPct).toBe(0);
+    expect(find(root!, "program:systemd")!.cpuPct).toBe(2.5);
+  });
+
+  test("a process that ends while the table is being read is counted once", async () => {
+    // `ps` still listed pid 202 with 5 s; by the time its counters were asked, the CLI had reaped it.
+    const svc = rig(tables(
+      [SERVER, CLI, [202, 200, 3, 10, "tsc"]], [SERVER, CLI, [202, 200, 5, 10, "tsc"]], 2,
+      [new Map([[200, 0], [202, 0]]), new Map([[200, 5]])],
+    ));
+    await svc.read();
+    const { root } = await svc.read();
+    expect(find(root!, CHAT)!.cpuPct).toBe(5);
+  });
 });

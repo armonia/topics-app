@@ -69,6 +69,6 @@ export interface ConsumptionTreeAnswer {
   windowS: number | null;
   /** The machine, or the asked session's branch; null where processes cannot be read. */
   root: ConsumptionNode | null;
-  /** How far the rows add up past the measured total (timing skew), in points of the machine. */
+  /** How far the raw readings added up past the measured total, in points of the machine; the rows were brought back by that much. */
   overPct: number | null;
 }

@@ -26,3 +26,8 @@
 - **GIVEN** a machine that cannot say what ended processes used
 - **WHEN** the tree is read
 - **THEN** the unattributed row SHALL carry no sub-rows
+
+#### Scenario: The rows never claim more than the machine did
+- **GIVEN** a process ending while the table is read, or an orphan reaped with its whole lifetime by an adopter above its parent
+- **WHEN** the tree is read
+- **THEN** its CPU SHALL be counted once and only for the window, the rows SHALL NOT add up past the measured total, and `overPct` SHALL say by how much the raw readings did

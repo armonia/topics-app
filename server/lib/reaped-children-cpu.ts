@@ -103,6 +103,8 @@ export function createReapedByPid(read: (pid: number) => number | null = readChi
         const children = read(r.pid);
         if (children != null) now.set(r.pid, { ppid: r.ppid, own: r.cpuSeconds, children });
       }
+      // What `ps` listed, including a process that was gone by the time its counters were asked for.
+      const listed = new Map(rows.map((r) => [r.pid, r.cpuSeconds]));
       // What the vanished ones had already been counted for, billed to their nearest surviving ancestor.
       const already = new Map<number, number>();
       // The same process as before: its counters only grow (a recycled pid starts again; an `exec` keeps them).
@@ -114,14 +116,25 @@ export function createReapedByPid(read: (pid: number) => number | null = readChi
         if (alive(pid)) continue;
         let up = p.ppid;
         for (let i = 0; i < 64 && prev.has(up) && !alive(up); i++) up = prev.get(up)!.ppid;
-        already.set(up, (already.get(up) ?? 0) + p.own + p.children);
+        already.set(up, (already.get(up) ?? 0) + Math.max(p.own, listed.get(pid) ?? 0) + p.children);
       }
       const out = new Map<number, number>();
       for (const [pid, n] of now) {
         const p = prev.get(pid);
-        if (!p || !alive(pid)) continue;
-        const seconds = n.children - p.children - (already.get(pid) ?? 0);
-        if (seconds > 0) out.set(pid, seconds);
+        if (p && alive(pid) && n.children > p.children) out.set(pid, n.children - p.children);
+      }
+      // An orphan is reaped by an adopter (a subreaper, or init) with its whole lifetime: what the
+      // nearest ancestor did not collect is taken off the ones above it, up to pid 1.
+      for (const [from, counted] of already) {
+        let left = counted;
+        for (let pid: number | undefined = from, i = 0; pid !== undefined && left > 0 && i < 64; i++) {
+          const got = out.get(pid) ?? 0;
+          const taken = Math.min(got, left);
+          left -= taken;
+          if (got > taken) out.set(pid, got - taken);
+          else out.delete(pid);
+          pid = pid === 1 ? undefined : now.get(pid)?.ppid || 1;
+        }
       }
       prev = now;
       return out;
