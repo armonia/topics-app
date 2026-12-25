@@ -162,11 +162,11 @@ fn past_the_cap_the_gone_folder_leaves_first_then_the_oldest() {
     watchers.watch(&folder(0));
     std::fs::remove_dir_all(folder(5)).map(|_| ()).unwrap();
     watchers.watch(&folder(100));
-    assert!(!watchers.watched_paths().iter().any(|p| p.ends_with("/p5")));
+    assert!(!watchers.watched_paths().iter().any(|p| std::path::Path::new(p).ends_with("p5")));
     watchers.watch(&folder(101));
     let paths = watchers.watched_paths();
     assert_eq!(paths.len(), MAX_WATCHERS);
-    assert!(!paths.iter().any(|p| p.ends_with("/p1")) && paths.iter().any(|p| p.ends_with("/p0")));
+    assert!(!paths.iter().any(|p| std::path::Path::new(p).ends_with("p1")) && paths.iter().any(|p| std::path::Path::new(p).ends_with("p0")));
     watchers.watch(&base.join("protected").to_string_lossy());
     assert_eq!(watchers.watched_paths(), paths);
     watchers.watch(&base.join("missing").to_string_lossy());

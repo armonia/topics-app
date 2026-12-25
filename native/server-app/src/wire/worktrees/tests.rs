@@ -14,7 +14,7 @@ impl Scratch {
         let dir = std::env::temp_dir().join(format!("wt-wire-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        Self(std::fs::canonicalize(dir).unwrap())
+        Self(topics_server_core::paths::real(&dir).unwrap())
     }
 }
 
@@ -167,7 +167,7 @@ async fn a_preview_keeps_the_worktree_of_a_card_and_says_that_turns_cannot_be_to
                INSERT INTO task_attempts (id, task_id, idx, worktree_id, state, created_at) VALUES ('a1','t1',0,'w','done','x');");
     let (status, body, _) = call(&app, "GET", "/api/worktrees/gc/plan", false, Value::Null).await;
     assert_eq!(status, 200, "{body}");
-    let entry = body["plan"]["entries"].as_array().unwrap().iter().find(|e| e.to_string().contains("demo/tree")).cloned().unwrap_or_default();
+    let entry = body["plan"]["entries"].as_array().unwrap().iter().find(|e| e.to_string().replace(r"\\", "/").contains("demo/tree")).cloned().unwrap_or_default();
     assert!(entry.to_string().contains(NOT_ARMED), "{body}");
     assert!(tree.join(".git").is_file());
 }
@@ -213,7 +213,7 @@ async fn unregister_forgets_only_a_gone_folder_of_another_tool() {
     let app = app(&at);
     add_project(&app, "demo", &at.0);
     let root = at.0.join("root");
-    let folder = root.join("demo/theirs");
+    let folder = root.join("demo").join("theirs");
     std::fs::create_dir_all(&folder).unwrap();
     std::fs::create_dir_all(root.join(".topics-owned/demo")).unwrap();
     std::fs::write(root.join(".topics-worktree-root"), "{}").unwrap();

@@ -188,7 +188,8 @@ fn only_removed(top: &Path, dir: &Path, removed: &HashSet<String>) -> bool {
         let Ok(child) = child else { return false };
         match child.file_type() {
             Ok(kind) if kind.is_dir() => only_removed(top, &child.path(), removed),
-            Ok(_) => child.path().strip_prefix(top).ok().and_then(Path::to_str).is_some_and(|p| removed.contains(p)),
+            // `removed` holds git's paths: forward slashes on Windows too.
+            Ok(_) => child.path().strip_prefix(top).ok().and_then(Path::to_str).is_some_and(|p| removed.contains(&p.replace(std::path::MAIN_SEPARATOR, "/"))),
             Err(_) => false,
         }
     })

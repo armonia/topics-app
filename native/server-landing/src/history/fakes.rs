@@ -21,7 +21,8 @@ pub struct Repo {
 impl Repo {
     pub fn new(name: &str) -> Self {
         let temp = TempDir::new(&format!("landing-{name}-")).unwrap();
-        let dir = temp.0.canonicalize().unwrap();
+        // git reads the verbatim prefix of Windows as a host name.
+        let dir = topics_server_core::paths::real(&temp.0).unwrap();
         let repo = Self { path: dir.to_string_lossy().into_owned(), dir, _temp: temp };
         repo.git(&["init", "-q", "-b", "main"]);
         for (key, value) in [("user.name", "T"), ("user.email", "t@example.com"), ("commit.gpgsign", "false"), ("core.autocrlf", "false")] {

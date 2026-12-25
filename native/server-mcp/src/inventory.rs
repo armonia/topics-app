@@ -30,7 +30,7 @@ fn measure(text: &str) -> u64 {
 
 fn label(path: &str, home: &str) -> String {
     match path.strip_prefix(home) {
-        Some(rest) if rest.starts_with('/') => format!("~{rest}"),
+        Some(rest) if rest.starts_with(std::path::is_separator) => format!("~{}", rest.replace(std::path::MAIN_SEPARATOR, "/")),
         _ => path.to_string(),
     }
 }

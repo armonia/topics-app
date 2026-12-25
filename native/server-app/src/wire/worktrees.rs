@@ -718,6 +718,6 @@ fn hook_token(own: &Path, legacy: &[PathBuf]) -> Option<String> {
 
 fn random_token() -> Option<String> {
     let mut bytes = [0u8; 32];
-    std::io::Read::read_exact(&mut std::fs::File::open("/dev/urandom").ok()?, &mut bytes).ok()?;
+    getrandom::fill(&mut bytes).ok()?;
     Some(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }

@@ -117,7 +117,8 @@ async fn viewers_downloads_mirror_and_state() {
 
     // A download lands in the media folder and the viewers get its link.
     engine.click_selector("a", "#d", None).await.unwrap();
-    let done = t.event(|v| v["type"] == "download" && v["state"] == "completed").await.expect("download");
+    let done = t.event(|v| v["type"] == "download" && v["state"] != "started").await.expect("download");
+    assert_eq!(done["state"], "completed", "{done}");
     assert_eq!((done["filename"].as_str(), done["size"].as_u64()), (Some("rep ort.txt"), Some(5)));
     let file = done["href"].as_str().unwrap().rsplit('/').next().unwrap();
     assert!(file.starts_with("a__") && file.ends_with("__rep_ort.txt"));

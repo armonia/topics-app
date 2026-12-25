@@ -9,6 +9,10 @@ use topics_server_native_agent::api::AutonomyLevel;
 use topics_server_native_agent::guard::*;
 use topics_server_native_agent::ports::{ChatCheckouts, LiveCheckout};
 
+/// The guard reads POSIX paths only, so on Windows it lets no command through.
+/// The tests run there too: every "allowed" below is then expected refused.
+const POSIX: bool = cfg!(unix);
+
 fn input(command: &str) -> Map<String, Value> {
     json!({ "command": command }).as_object().cloned().unwrap_or_default()
 }
@@ -49,16 +53,16 @@ fn what_cannot_be_undone_is_refused() {
         assert!(!auto(command), "{command}");
     }
     for command in ["git reset HEAD~1", "git push origin main", "npm run format", "grep -rf pattern .", "echo 'rm -rf' >> note.md", "rm nota.txt", "bun test", "rm -rf /tmp/anything", "rm -rf $TMPDIR/scratch"] {
-        assert!(auto(command), "{command}");
+        assert_eq!(auto(command), POSIX, "{command}");
     }
 }
 
 #[test]
 fn the_turn_owns_its_folder_and_what_it_created() {
     let scope = TurnScope { temp_dir: Some("/tmp/topics-turn-xyz".into()), cwd: Some("/tmp/topics-turn-xyz".into()), ..TurnScope::default() };
-    assert!(allowed("rm -rf scratch", AutonomyLevel::AutoApply, Some(&scope)));
+    assert_eq!(allowed("rm -rf scratch", AutonomyLevel::AutoApply, Some(&scope)), POSIX);
     let project = TurnScope { cwd: Some("/home/x/project".into()), created_paths: ["/home/x/project/s.tmp".to_string()].into(), ..TurnScope::default() };
-    assert!(allowed("rm -f s.tmp", AutonomyLevel::AutoApply, Some(&project)));
+    assert_eq!(allowed("rm -f s.tmp", AutonomyLevel::AutoApply, Some(&project)), POSIX);
     assert!(!allowed("rm -f other.tmp", AutonomyLevel::AutoApply, Some(&project)));
     assert_eq!(paths_created_by("mkdir -p sub/dir", "/work"), ["/work/sub/dir"]);
     assert_eq!(paths_created_by("git worktree add ../scratch feature-x", "/work"), ["/scratch"]);
@@ -95,7 +99,7 @@ impl LiveCheckout for Live {
 fn a_live_checkout_keeps_its_head() {
     let mut scope = TurnScope { cwd: Some("/prod".into()), live_checkout: Some("/prod".into()), live_guard: Some(Arc::new(Live)), ..TurnScope::default() };
     assert!(!allowed("git checkout x", AutonomyLevel::Yolo, Some(&scope)));
-    assert!(allowed("git log", AutonomyLevel::Yolo, Some(&scope)));
+    assert_eq!(allowed("git log", AutonomyLevel::Yolo, Some(&scope)), POSIX);
     // Not wired: nothing that says git runs.
     scope.live_guard = None;
     assert!(!allowed("git log", AutonomyLevel::Yolo, Some(&scope)));
