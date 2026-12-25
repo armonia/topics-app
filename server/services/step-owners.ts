@@ -92,6 +92,7 @@ export function readOwnership(db: Database, rows: readonly CardRow[], boardAutoM
     if ((STEPS as readonly string[]).includes(l.step)) out.get(l.card_id)!.changed[l.step as Step] = { at: l.at, quote: l.quote };
     else if (l.step === "conflict_waiting") out.get(l.card_id)!.conflictCommit = l.quote;
     else if (l.step === "conflict_by_ai") out.get(l.card_id)!.conflictByAi = true;
+    else if (l.step === "conflict_exhausted") out.get(l.card_id)!.conflictStuckCommit = l.quote;
     else if (l.step === "person_look") out.get(l.card_id)!.personLookCommit = l.quote;
   }
   for (const k of db.query(`SELECT card_id, commit_sha FROM card_review_oks WHERE card_id ${IN}`).all(ids) as { card_id: string; commit_sha: string }[]) {
