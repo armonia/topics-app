@@ -248,7 +248,9 @@ export function createUnsavedText(place: string | null = null): UnsavedText {
         if (found.file !== file || (ownPlace && found.place !== place) || !(await canBeTaken(found))) continue;
         // Read again: its owner may have written, or saved, while we asked.
         const entry = parse(localStorage.getItem(keyOf(found.owner, found.openAs)));
-        if (!entry) continue;
+        // Gone while we asked: saved, or taken by another reading of this same
+        // editor. «Nothing left» would put the file on disk over the text it took.
+        if (!entry) return this.takeOver(file, openAs, ownPlace);
         // Ours first, theirs after: at every moment one of the two is there.
         const ours: UnsavedEntry = { ...entry, openAs, place, owner, free: false };
         keep(openAs, ours);
