@@ -33,6 +33,8 @@ export interface WaitingItem {
   place: HubPlace | null;
   /** Who opened it, in the hub's words («guardiano», «claude»). */
   from: string | null;
+  /** The board card the item is about, when it names one. */
+  taskId?: string | null;
   due: number | null;
   /** When the item was opened (ms): the oldest waits first after the deadlines. */
   since: number | null;
@@ -128,7 +130,7 @@ export function waitingItems(data: unknown): WaitingItem[] {
     const place = automationKey ? null : hubPlaceOfLink(raw.link);
     out.push({
       id, kind, title, why: str(raw.why), link: automationKey || place ? null : safeLink(raw.link), automationKey, place,
-      from: str(raw.from), due: num(raw.due), since: num(raw.at),
+      from: str(raw.from), taskId: str(raw.taskId), due: num(raw.due), since: num(raw.at),
     });
   }
   return out;

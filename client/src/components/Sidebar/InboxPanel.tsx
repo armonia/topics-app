@@ -28,7 +28,7 @@ import { AgentMeter } from '../Board/WorkMeter';
 import { DoorSheetHeader } from '../Shared/DoorSheet';
 import { atTopAttrs } from '../../lib/doorSheet';
 import {
-  Bot, CalendarClock, Check, Copy, ExternalLink, Link, ShieldCheck, ShieldX, ChevronDown, CircleAlert, CircleCheck, CircleX, ClipboardCheck, CloudOff, Eye, Gauge, GitPullRequest, Hand,
+  Bot, CalendarClock, Check, Copy, ExternalLink, Link, ShieldCheck, ShieldX, ChevronDown, CircleAlert, Ellipsis, CircleCheck, CircleX, ClipboardCheck, CloudOff, Eye, Gauge, GitPullRequest, Hand,
   MessageCircleQuestion, MessageSquare, PauseCircle, Settings, ShieldAlert, SquareCheck, Stethoscope, TerminalSquare,
   type LucideIcon,
 } from 'lucide-react';
@@ -36,7 +36,7 @@ import type { WSMessage } from '../../types';
 import { useT } from '../../hooks/useT';
 import { useMobile } from '../../hooks/useMobile';
 import { useNotificationHistory } from '../../hooks/useNotificationHistory';
-import { retryHub, useBellDiary, useProxyEvents } from '../../hooks/useBellPanel';
+import { retryHub, useBellActions, useBellDiary, useProxyEvents } from '../../hooks/useBellPanel';
 import { useTabNotifications } from '../../hooks/useTabNotifications';
 import { rereadBellExtras } from '../../state/bellExtras';
 import { chatApi } from '../../lib/api';
@@ -47,7 +47,7 @@ import { SparkLoader } from '../Layout/StreamingIndicator';
 import { useOutsideAgents } from '../../state/atWork';
 import { useAttentionRows } from '../../state/attention';
 import { useTopics, useTerminalSessions } from '../../contexts/TopicsContext';
-import { BELL_GROUP_PREVIEW, type BellGroup, type BellGroupKey } from '../../lib/bellGroups';
+import { bellSum, type BellEntry, type BellGroup, type BellGroupKey } from '../../lib/bellGroups';
 import type { HubLiveTopic } from '../../state/hubLive';
 import type { HistoryFilter } from '../../lib/bellHistory';
 import { openDeepLinkInApp } from '../../lib/deepLinkEntry';
@@ -79,35 +79,23 @@ const KIND_ICON: Record<InboxKind, LucideIcon> = { chat: MessageSquare, terminal
 type Tab = 'now' | 'history';
 
 /** How each group is headed: its icon, its colour, its words. */
-const GROUP_HEAD: Record<BellGroupKey, { icon: LucideIcon; tone: string; label: string }> = {
-  decide: { icon: Hand, tone: WARNING_TEXT, label: 'inbox.section.waiting' },
-  broken: { icon: CircleX, tone: DANGER_TEXT, label: 'bell.group.broken' },
-  quota: { icon: Gauge, tone: 'text-app-text-muted', label: 'bell.group.quota' },
-  look: { icon: Eye, tone: 'text-app-text-muted', label: 'bell.group.look' },
-  system: { icon: Stethoscope, tone: 'text-app-text-muted', label: 'system.row' },
-  finished: { icon: CircleCheck, tone: 'text-app-text-muted', label: 'inbox.section.finished' },
+const GROUP_HEAD: Record<BellGroupKey, { icon: LucideIcon; label: string }> = {
+  blocked: { icon: Hand, label: 'bell.group.blocked' },
+  ask: { icon: Hand, label: 'bell.group.ask' },
+  irreversible: { icon: ShieldAlert, label: 'bell.group.irreversible' },
+  chat: { icon: MessageCircleQuestion, label: 'bell.group.chat' },
+  visual: { icon: Eye, label: 'bell.group.visual' },
+  recent: { icon: CalendarClock, label: 'bell.group.recent' },
+  decisions: { icon: Bot, label: 'bell.group.decisions' },
+  stale: { icon: CalendarClock, label: 'bell.group.stale' },
+  cards: { icon: SquareCheck, label: 'bell.group.cards' },
+  broken: { icon: CircleX, label: 'bell.group.broken' },
+  automations: { icon: CalendarClock, label: 'bell.group.automations' },
+  look: { icon: CircleAlert, label: 'bell.group.warnings' },
+  quota: { icon: Gauge, label: 'bell.chip.quota' },
+  system: { icon: Stethoscope, label: 'system.row' },
 };
 
-/** The chip of a group, in the row on top: its short name. */
-const GROUP_CHIP: Record<BellGroupKey, string> = {
-  decide: 'inbox.section.waiting',
-  broken: 'bell.group.broken',
-  quota: 'bell.chip.quota',
-  look: 'bell.group.look',
-  system: 'system.row',
-  finished: 'inbox.section.finished',
-};
-
-/** The chips of the two groups that ask something carry their colour; the others are neutral. */
-const CHIP_TONE: Partial<Record<BellGroupKey, string>> = {
-  decide: STATUS_CHIP.wait,
-  broken: STATUS_CHIP.danger,
-};
-
-/** The testids the inbox's specs already read: the two groups of before keep theirs. */
-const GROUP_TEST_ID: Partial<Record<BellGroupKey, string>> = { decide: 'inbox-waiting', finished: 'inbox-finished' };
-
-/** Opens a subject where it waits: the chat, the card's drawer, the terminal's pane. */
 function openSubject(item: Pick<InboxItem, 'kind' | 'id' | 'title' | 'url'>): void {
   if (item.url) { openDeepLinkInApp(item.url); return; }
   if (item.kind === 'terminal') {
@@ -132,7 +120,8 @@ export default function InboxPanel({ model, onWSMessage, onClose, tabRequest = n
   useEffect(() => { if (tab === 'history') reloadHistory(); }, [tab, reloadHistory]);
   // THE LEDGER the button counts: the same groups, so «Ora» says the button's number.
   const { bell } = useTabNotifications();
-  const { groups, total: nowCount } = bell;
+  const { layout, total: nowCount } = bell;
+  const partial = bell.hub.present && !bell.hub.answering;
   const { present, answering, downSince, unread, jarvis } = bell.hub;
   // WHO IS AT WORK, the foot: the same rows and the same number as the identity
   // pill and System's «Agenti e lavori» (`state/atWork`), outside Topics included.
@@ -175,10 +164,6 @@ export default function InboxPanel({ model, onWSMessage, onClose, tabRequest = n
   }, [onClose]);
   const markSeen = useCallback((item: InboxItem) => sendAttentionSeenItems([item.seen]), []);
   const markAll = useCallback(() => sendAttentionSeenItems(markAllSeenItems(model)), [model]);
-  const jumpTo = useCallback((key: BellGroupKey) => {
-    listRef.current?.querySelector<HTMLElement>(`[data-bell-group="${key}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
-  }, []);
-
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const rows = [...(listRef.current?.querySelectorAll<HTMLElement>('[data-inbox-row]') ?? [])];
     const at = rows.indexOf(document.activeElement as HTMLElement);
@@ -194,7 +179,7 @@ export default function InboxPanel({ model, onWSMessage, onClose, tabRequest = n
       setTab((t) => (t === 'now' ? 'history' : 'now'));
       return;
     }
-    if ((e.key === 'e' || e.key === 'E') && !e.metaKey && !e.ctrlKey && !e.altKey && tab === 'now') {
+    if ((e.key === 'e' || e.key === 'E') && !e.metaKey && !e.ctrlKey && !e.altKey && tab === 'history') {
       e.preventDefault();
       if (e.shiftKey) { markAll(); return; }
       const subject = rows[at]?.dataset.subject;
@@ -210,6 +195,10 @@ export default function InboxPanel({ model, onWSMessage, onClose, tabRequest = n
   };
 
   // Tabs and settings: in the phone's door sheet header, or in the desktop card's head.
+  const row = (entry: BellEntry, first: boolean) => (entry.source === 'topics'
+    ? <DecideRow key={entry.key} item={entry.item} first={first} onOpen={openItem} />
+    : <HubRow key={entry.key} entry={entry} first={first} onNavigate={onClose} onShowAccounts={showAccounts} jarvis={jarvis} />);
+
   const headerActions = (
     <>
         <div role="tablist" aria-label={tr('inbox.title')} className={`ml-auto flex items-center gap-0.5 rounded-md bg-app-fill-subtle ${isTouch ? '' : 'p-0.5'}`}>
@@ -227,7 +216,7 @@ export default function InboxPanel({ model, onWSMessage, onClose, tabRequest = n
               }`}
             >
               {tr(t === 'now' ? 'inbox.tab.now' : 'inbox.tab.history')}
-              {t === 'now' && nowCount > 0 && <span className="text-app-text-muted tabular-nums" data-testid="inbox-now-count">{nowCount}</span>}
+              {t === 'now' && nowCount > 0 && <span className="text-app-text-muted tabular-nums" data-testid="inbox-now-count">{nowCount}{partial ? '+' : ''}</span>}
             </button>
           ))}
         </div>
@@ -264,12 +253,11 @@ export default function InboxPanel({ model, onWSMessage, onClose, tabRequest = n
       )}
       {tab === 'now' && present && !answering && <HubDownBand />}
       {tab === 'now' && unread.length > 0 && <HubUnreadBand topics={unread} />}
-      {tab === 'now' && groups.length > 1 && <GroupChips groups={groups} onPick={jumpTo} />}
 
       <div ref={listRef} tabIndex={-1} role="tabpanel" {...(isMobile ? atTopAttrs : {})} className={`overflow-y-auto overscroll-contain min-h-0 outline-none ${isMobile ? 'edge-fade flex-1' : ''}`} data-testid={`inbox-panel-${tab}`}>
         {tab === 'now' ? (
           <>
-            {groups.length === 0 && (isTouch ? (
+            {layout.total === 0 && (isTouch ? (
               // On a phone the sheet's empty place is the design system's one, as on every other phone view.
               <div data-testid="inbox-empty">
                 <EmptyState
@@ -295,36 +283,47 @@ export default function InboxPanel({ model, onWSMessage, onClose, tabRequest = n
                 </button>
               </div>
             ))}
-            {groups.map((g, gi) => (
-              <GroupSection
-                key={g.key}
-                group={g}
-                action={g.key === 'finished' ? (
-                  <button
-                    type="button"
-                    onClick={markAll}
-                    className={`ml-auto flex items-center gap-1 ${isTouch ? 'h-11 px-2 text-prose' : 'h-5 pr-0.5 text-compact'} normal-case tracking-normal font-medium text-app-text-secondary hover:text-app-text transition-colors`}
-                    data-testid="inbox-mark-all"
-                    title={tr('inbox.markAll.hint')}
-                  >
-                    {tr('inbox.markAll')}
-                  </button>
-                ) : null}
-              >
-                {(entry, i) => {
-                  const first = gi === 0 && i === 0;
-                  if (entry.source === 'topics') {
-                    return g.key === 'finished'
-                      ? <FinishedRow key={entry.key} item={entry.item} first={first} onOpen={openItem} onMarkSeen={markSeen} />
-                      : <DecideRow key={entry.key} item={entry.item} first={first} onOpen={openItem} />;
-                  }
-                  return <HubRow key={entry.key} entry={entry} first={first} onNavigate={onClose} onShowAccounts={showAccounts} jarvis={jarvis} />;
-                }}
-              </GroupSection>
-            ))}
+            {layout.top.length > 0 && (
+              <section data-testid="inbox-waiting" data-count={layout.top.length}>
+                <SectionHead label={tr('bell.top')} count={layout.top.length} />
+                <ul>{layout.top.map((entry, i) => row(entry, i === 0))}</ul>
+              </section>
+            )}
+            {layout.groups.length > 0 && (
+              <section data-testid="bell-then" data-count={bellSum(layout.groups)}>
+                <SectionHead label={tr('bell.then')} count={bellSum(layout.groups)} />
+                {layout.groups.map((g) => <Fold key={g.key} group={g}>{() => <ul>{g.entries.map((e) => row(e, false))}</ul>}</Fold>)}
+              </section>
+            )}
+            {layout.other.length > 0 && (
+              <OtherSection count={`${bellSum(layout.other)}${partial ? '+' : ''}`}>
+                {layout.other.map((g) => (
+                  <Fold key={g.key} group={g}>
+                    {() => (g.key === 'stale' ? <StaleList entries={g.entries} /> : <ul>{g.entries.map((e) => row(e, false))}</ul>)}
+                  </Fold>
+                ))}
+              </OtherSection>
+            )}
             <MailWaitsList />
           </>
         ) : (
+          <>
+          {layout.finished.length > 0 && (
+            <section data-testid="inbox-finished" data-count={layout.finished.length}>
+              <SectionHead label={tr('bell.history.finished')} count={layout.finished.length}>
+                <button
+                  type="button"
+                  onClick={markAll}
+                  className={`ml-auto flex items-center gap-1 ${isTouch ? 'h-11 px-2 text-prose' : 'h-5 pr-0.5 text-compact'} normal-case tracking-normal font-medium text-app-text-secondary hover:text-app-text transition-colors`}
+                  data-testid="inbox-mark-all"
+                  title={tr('inbox.markAll.hint')}
+                >
+                  {tr('inbox.markAll')}
+                </button>
+              </SectionHead>
+              <ul>{layout.finished.map((item, i) => <FinishedRow key={item.subject} item={item} first={i === 0} onOpen={openItem} onMarkSeen={markSeen} />)}</ul>
+            </section>
+          )}
           <History
             rows={history.rows}
             diary={diary.rows}
@@ -339,6 +338,7 @@ export default function InboxPanel({ model, onWSMessage, onClose, tabRequest = n
             filter={historyFilter}
             setFilter={setHistoryFilter}
           />
+          </>
         )}
       </div>
       <QuietLine working={working} outside={outside} hubDown={present && !answering} downSince={downSince} onClose={onClose} />
@@ -347,70 +347,106 @@ export default function InboxPanel({ model, onWSMessage, onClose, tabRequest = n
 }
 
 /** The row of chips on top of «Now»: one per group, with its count, a click scrolls to it. */
-function GroupChips({ groups, onPick }: { groups: BellGroup[]; onPick: (key: BellGroupKey) => void }) {
-  const tr = useT();
+function SectionHead({ label, count, children }: { label: string; count: number; children?: ReactNode }) {
   const { isTouch } = useMobile();
   return (
-    <div className={`flex gap-1 overflow-x-auto flex-shrink-0 border-b border-app-border/60 ${isTouch ? 'px-2 py-1.5' : 'px-3 py-1.5'}`} style={{ scrollbarWidth: 'none' }} data-testid="bell-chips">
-      {groups.map((g) => (
-        <button
-          key={g.key}
-          type="button"
-          tabIndex={-1}
-          onClick={() => onPick(g.key)}
-          className={`flex items-center gap-1.25 whitespace-nowrap flex-shrink-0 ${isTouch ? 'h-11 px-2.5' : 'h-6 px-2'} rounded-xs text-compact font-medium transition-colors ${CHIP_TONE[g.key] ?? 'bg-app-fill-subtle text-app-text-secondary hover:text-app-text'}`}
-          data-testid="bell-chip"
-          data-group={g.key}
-          data-count={g.entries.length}
-        >
-          <span className={`tabular-nums font-semibold ${CHIP_TONE[g.key] ? '' : 'text-app-text'}`}>{g.entries.length}</span>
-          {tr(GROUP_CHIP[g.key])}
-        </button>
-      ))}
+    <h3 className={`flex items-center gap-1.5 ${isTouch ? 'h-8.5 px-3.5 pt-1 text-compact' : 'h-6.5 px-3 pt-0.5 text-mini'} font-semibold uppercase tracking-[.04em] text-app-text-muted`}>
+      {label}
+      <span className="tabular-nums font-medium tracking-normal">{count}</span>
+      {children}
+    </h3>
+  );
+}
+
+const FOLD_ROW = 'w-full flex items-center gap-2.5 text-left text-app-text hover:bg-app-hover focus-visible:bg-app-hover outline-none transition-colors';
+
+/** A group closed to one line: its number is what it opens. */
+function Fold({ group, children }: { group: BellGroup; children: () => ReactNode }) {
+  const tr = useT();
+  const { isTouch } = useMobile();
+  const [open, setOpen] = useState(false);
+  const { icon: Icon, label } = GROUP_HEAD[group.key];
+  return (
+    <div data-testid={`bell-group-${group.key}`} data-bell-group={group.key} data-count={group.entries.length}>
+      <button type="button" data-inbox-row="" tabIndex={-1} aria-expanded={open} onClick={() => setOpen((v) => !v)} className={`${FOLD_ROW} ${isTouch ? 'min-h-11 px-3.5 text-prose' : 'min-h-8.5 px-3 text-compact'}`} data-testid="bell-fold">
+        <Icon size={15} className="flex-shrink-0 text-app-text-tertiary" aria-hidden="true" />
+        <span className="min-w-0 flex-1">{tr(label)}</span>
+        <span className="tabular-nums text-app-text-muted">{group.entries.length}</span>
+        <ChevronDown size={13} className={`flex-shrink-0 text-app-text-muted transition-transform ${open ? '' : '-rotate-90'}`} aria-hidden="true" />
+      </button>
+      {open && children()}
     </div>
   );
 }
 
-/** One group: heading with icon and count, the first rows and «N more» for a group of the hub's warnings. */
-function GroupSection({ group, action, children }: {
-  group: BellGroup;
-  action: ReactNode;
-  children: (entry: BellGroup['entries'][number], index: number) => ReactNode;
-}) {
+/** Everything that asks nothing now, on one closed line at the foot. */
+function OtherSection({ count, children }: { count: string; children: ReactNode }) {
   const tr = useT();
   const { isTouch } = useMobile();
-  const [all, setAll] = useState(false);
-  const head = GROUP_HEAD[group.key];
-  const Icon = head.icon;
-  // Only the hub's own groups fold: a wait for the person is never one click away.
-  const capped = group.key !== 'finished' && group.key !== 'decide' && !all && group.entries.length > BELL_GROUP_PREVIEW;
-  const shown = capped ? group.entries.slice(0, BELL_GROUP_PREVIEW) : group.entries;
+  const [open, setOpen] = useState(false);
   return (
-    <section className="pt-px pb-0.75" data-testid={GROUP_TEST_ID[group.key] ?? `bell-group-${group.key}`} data-bell-group={group.key} data-count={group.entries.length}>
-      <h3 className={`flex items-center gap-1.5 ${isTouch ? 'h-8.5 px-3.5 pt-1 text-compact' : 'h-6.5 px-3 pt-0.5 text-mini'} font-semibold uppercase tracking-[.04em] ${head.tone}`}>
-        <Icon size={13} aria-hidden="true" />
-        {tr(head.label)}
-        <span className="tabular-nums font-medium tracking-normal">{group.entries.length}</span>
-        {action}
-      </h3>
-      <ul>{shown.map((entry, i) => children(entry, i))}</ul>
-      {capped && (
-        <button
-          type="button"
-          tabIndex={-1}
-          onClick={() => setAll(true)}
-          className={`w-full flex items-center gap-1.5 pl-10 ${isTouch ? 'h-11' : 'h-7'} text-mini font-medium text-app-text-secondary hover:text-app-text hover:bg-app-hover transition-colors`}
-          data-testid="bell-more"
-        >
-          <ChevronDown size={12} aria-hidden="true" />
-          {tr('bell.more', { n: group.entries.length - BELL_GROUP_PREVIEW })}
-        </button>
-      )}
+    <section className="mt-1 border-t border-app-border/60" data-testid="bell-other">
+      <button type="button" data-inbox-row="" tabIndex={-1} aria-expanded={open} onClick={() => setOpen((v) => !v)} className={`${FOLD_ROW} ${isTouch ? 'min-h-11 px-3.5 text-prose' : 'min-h-8.5 px-3 text-compact'}`} data-testid="bell-other-toggle">
+        <Ellipsis size={15} className="flex-shrink-0 text-app-text-tertiary" aria-hidden="true" />
+        <span className="min-w-0 flex-1">{tr('bell.other')}</span>
+        <span className="tabular-nums text-app-text-muted">{count}</span>
+        <ChevronDown size={13} className={`flex-shrink-0 text-app-text-muted transition-transform ${open ? '' : '-rotate-90'}`} aria-hidden="true" />
+      </button>
+      {open && <div className="pl-3">{children}</div>}
     </section>
   );
 }
 
-/** The left edge of a row past which a swipe marks it seen. */
+/** «Still valid?»: the person ticks, and only their press closes, by the same call «Done» makes. */
+function StaleList({ entries }: { entries: BellEntry[] }) {
+  const tr = useT();
+  const { isTouch } = useMobile();
+  const button = useBellButton();
+  const { closeWaiting } = useBellActions();
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const items = entries.flatMap((e) => (e.source === 'waiting' ? [e.item] : []));
+  const chosen = items.filter((i) => ticked.has(i.id));
+  const toggle = (id: string) => setTicked((prev) => {
+    const next = new Set(prev);
+    if (!next.delete(id)) next.add(id);
+    return next;
+  });
+  const close = async () => {
+    setBusy(true);
+    setFailure(null);
+    for (const item of chosen) {
+      const reason = await closeWaiting(item.id);
+      if (reason !== null) { setFailure(reason); break; }
+    }
+    setBusy(false);
+  };
+  return (
+    <div data-testid="bell-stale">
+      <ul>
+        {items.map((item) => (
+          <li key={item.id}>
+            <label className={`flex items-center gap-2.5 cursor-pointer hover:bg-app-hover ${isTouch ? 'min-h-11 px-3.5 text-prose' : 'min-h-8 px-3 text-compact'}`} title={item.why ?? item.title} data-testid="bell-stale-row">
+              <input type="checkbox" checked={ticked.has(item.id)} onChange={() => toggle(item.id)} aria-label={tr('bell.stale.tick', { title: item.title })} />
+              <span className="min-w-0 flex-1 truncate text-app-text">{item.title}</span>
+              {item.since !== null && <BellTime at={item.since} className="text-app-text-muted" />}
+            </label>
+          </li>
+        ))}
+      </ul>
+      {(chosen.length > 0 || failure) && (
+        <div className="sticky bottom-0 flex items-center justify-end gap-2 px-3 py-1.5 bg-app-surface">
+          {failure && <span className={`min-w-0 flex-1 truncate text-compact ${DANGER_TEXT}`} role="alert">{failure}</span>}
+          <button type="button" disabled={busy || chosen.length === 0} onClick={() => void close()} className={button.primary} data-testid="bell-stale-close">
+            {chosen.length === 1 ? tr('bell.stale.closeOne') : tr('bell.stale.close', { n: chosen.length })}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 const SWIPE_COMMIT_PX = 72;
 
 /** The words of a row of Topics that waits: what it asks on top, where it is under it. */

@@ -203,6 +203,8 @@ export function RowShell({ icon: Icon, tint, first, title, second, at, clock, ac
   );
 }
 
+const CARD_CLASSES = new Set(['money', 'people', 'public', 'irreversible', 'visual', 'decision']);
+
 const joined = (parts: (string | null | undefined | false)[]) => parts.filter(Boolean).join(' · ');
 
 /** A row's way to the view where its subject lives (Processi, Account e quote). */
@@ -343,6 +345,32 @@ export function HubRow({ entry, first, onNavigate, onShowAccounts, jarvis }: {
               }}
             />
           )}
+        />
+      );
+    }
+    case 'card': {
+      // A card in review: the question it carries, or its title when it asks nothing.
+      const c = entry.card;
+      const open = () => { onNavigate?.(); openTaskInApp({ taskId: c.id }); };
+      return (
+        <RowShell
+          attrs={{ ...attrs, 'data-ask-class': c.humanAskClass ?? undefined }}
+          icon={WAITING_ICON.decisione}
+          tint={WARNING_TEXT}
+          first={first}
+          title={c.humanAsk ?? c.text}
+          at={c.reviewAt ? Date.parse(c.reviewAt) : null}
+          full={joined([c.humanAsk, c.text])}
+          verbs={[openVerb(() => openTaskInApp({ taskId: c.id }))]}
+          second={(
+            <>
+              {c.humanAskClass && CARD_CLASSES.has(c.humanAskClass) && (
+                <span className={`flex-shrink-0 px-1.25 rounded-xs font-semibold text-mini leading-4 ${STATUS_CHIP.wait}`} data-testid="bell-reason">{tr(`bell.class.${c.humanAskClass}`)}</span>
+              )}
+              <span className="truncate text-app-text-muted">{tr('bell.card.inReview')}</span>
+            </>
+          )}
+          actions={<OpenButton onOpen={open} target="task" label={tr(c.humanAsk ? 'bell.answer' : 'bell.open')} className={button.primary} />}
         />
       );
     }

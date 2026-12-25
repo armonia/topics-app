@@ -5,13 +5,11 @@
  * @covers HUBBR-07
  */
 import { describe, expect, test } from 'bun:test';
-import { BELL_GROUP_ORDER, NO_HUB, bellGroups, bellTimeLabel, bellTone, bellTotal, healthAsks, liveBellHub, urgentAccountEvents, type BellHub } from './bellGroups';
-import { NOTICE_TYPES } from '../../../shared/notice-routing';
+import { NO_HUB, bellLayout, bellSum, bellTimeLabel, bellTone, type BellCard, type BellEntry, type BellOpenQuestion, liveBellHub, urgentAccountEvents, type BellHub } from './bellGroups';
 import { accountNotes } from './proxyEvents';
 import { accountEvents, contradictions, diaryForHistory, type WaitingItem } from './hubSystem';
 import { automationWaitsOf } from './hubGates';
 import type { InboxItem } from './inboxModel';
-import type { HealthProblem } from '../../../shared/agents-health';
 import type { HubLiveState } from '../state/hubLive';
 
 const HOUR = 3_600_000;
@@ -47,124 +45,108 @@ const LIVE: HubLiveState = {
   automations: { at: 1, data: { needsYou: 0, broken: 2, ok: 80, runsToday: 400 } },
 };
 
-describe('HUBBR-06: the groups of the bell', () => {
-  test('the groups in their one order, an empty group not there at all', () => {
-    const hub: BellHub = {
-      ...liveBellHub(LIVE),
-      failed: [{ key: 'gh:docs', title: 'Docs index reindex', at: NOW - HOUR, reason: 'ha fallito alle 21:26' }],
-      accounts: [],
-      automations: [],
-      contradictions: [{ id: 'c0', why: 'one says English comments, the other Italian' }],
-    };
-    const groups = bellGroups({ waiting: [topicsItem('topic:q', NOW - HOUR)], finished: [topicsItem('topic:f', NOW, 'done')] }, hub, null, [],
-      [{ id: 'tool-down:docs', type: 'tool-down', severity: 'error', sentence: 's', destination: { section: 'tools' } }]);
-    expect(groups.map((g) => g.key)).toEqual([...BELL_GROUP_ORDER]);
-    // Every group but the one that only lists has its notice preference, in the same order.
-    expect(groups.map((g) => g.key).filter((k) => k !== 'system')).toEqual([...NOTICE_TYPES]);
-    expect(groups.find((g) => g.key === 'broken')!.entries.map((e) => e.key)).toEqual(['job:gh:docs', 'service:docs']);
-    // A project over budget is to look at; the pace of a provider is a quota; only the window at 90% or more enters.
-    expect(groups.find((g) => g.key === 'quota')!.entries.map((e) => e.key)).toEqual(['quota:claude:a', 'alert:muse:pace']);
-    expect(groups.find((g) => g.key === 'look')!.entries.map((e) => e.key)).toEqual(['alert:project:studio-x', 'c0']);
+type Input = Parameters<typeof bellLayout>[0];
+const layout = (input: Partial<Input> = {}) => bellLayout({ model: { waiting: [], finished: [] }, hub: NO_HUB, cards: [], now: NOW, ...input });
+const keys = (entries: readonly BellEntry[]) => entries.map((e) => e.key);
+const all = (l: ReturnType<typeof layout>) => [...l.top, ...l.groups.flatMap((g) => g.entries)];
+const DAY = 24 * HOUR;
+const card = (id: string, humanAskClass: string | undefined, extra: Partial<BellCard> = {}): BellCard => ({
+  id, text: id, status: 'review', archived: false, humanAsk: humanAskClass ? `ask ${id}` : undefined, humanAskClass, reviewAt: new Date(NOW - DAY).toISOString(), assignedTopicId: `chat-${id}`, ...extra,
+});
+const openQ = (id: string, topicId: string, question: string): BellOpenQuestion => ({
+  question: { id, topicId, question, options: [], createdAt: new Date(NOW - HOUR).toISOString() }, chatName: topicId, sessionKey: topicId,
+});
 
-    const bare = bellGroups({ waiting: [], finished: [topicsItem('topic:f', NOW, 'done')] }, { ...NO_HUB, waiting: [hubItem('x', NOW)] });
-    expect(bare.map((g) => g.key)).toEqual(['decide', 'finished']);
+describe('HUBBR-06: the rule of the bell', () => {
+  test('a card in review counts by the class of its question; the rest is listed under «Other»', () => {
+    const l = layout({ cards: [
+      card('m', 'money'), card('pe', 'people'), card('pu', 'public'), card('i', 'irreversible'), card('v', 'visual'),
+      card('d', 'decision'), card('t', 'technical'), card('s', 'system'), card('none', undefined),
+      card('gone', 'money', { archived: true }), card('todo', 'money', { status: 'todo' }),
+    ] });
+    expect(keys(l.top)).toEqual(['card:m', 'card:pe', 'card:pu', 'card:i', 'card:v']);
+    expect(l.total).toBe(5);
+    expect(l.other.map((g) => [g.key, keys(g.entries)])).toEqual([['decisions', ['card:d']], ['cards', ['card:t', 'card:s', 'card:none']]]);
   });
 
-  test('the forecast and the machines: a subscription that runs out is the first quota row, the PC unreachable is broken, the Mac under strain is to look at', () => {
-    const live: HubLiveState = {
-      ...LIVE,
-      forecast: { at: 1, data: { providers: [
-        { id: 'codex', status: 'stretto', level: 1, right: 'regge fino a ven 18:00', sub: 'poi 10 h senza', soon: false },
-        { id: 'claude', status: 'corto', level: 2, right: 'finisce domani alle 04:46', sub: '3 account · al ritmo di oggi', soon: true },
-        { id: 'muse', status: 'ok', level: 0, right: 'arriva al reset', sub: null, soon: false },
-      ] } },
-      mac: { at: 1, data: { effort: { level: 2, label: 'sotto sforzo', why: 'disco al 97%' } } },
-      pc: { at: 1, data: { pc: 'chiuso' } },
-    };
-    const parts = liveBellHub(live);
-    // The worst first; a provider that reaches its reset is not news.
-    expect(parts.outlooks.map((o) => [o.provider, o.tone])).toEqual([['claude', 'bad'], ['codex', 'warn']]);
-    expect(parts.machines).toEqual([
-      { machine: 'mac', state: 'sotto sforzo', why: 'disco al 97%', tone: 'bad' },
-      { machine: 'pc', state: 'closed', why: null, tone: 'warn' },
-    ]);
-    const groups = bellGroups({ waiting: [], finished: [] }, { ...NO_HUB, ...parts });
-    expect(groups.find((g) => g.key === 'quota')!.entries.map((e) => e.key)).toEqual(['outlook:claude', 'outlook:codex', 'quota:claude:a', 'alert:muse:pace']);
-    expect(groups.find((g) => g.key === 'broken')!.entries.map((e) => e.key)).toEqual(['service:docs', 'machine:pc']);
-    expect(groups.find((g) => g.key === 'look')!.entries.map((e) => e.key)).toEqual(['machine:mac', 'alert:project:studio-x']);
-    // The number is the rows: 1 wait + 2 broken + 4 quotas + 2 to look at.
-    expect(bellTotal(groups)).toBe(groups.reduce((n, g) => n + g.entries.length, 0));
-    // A PC asleep or at work, a Mac only busy: nothing to say.
-    expect(liveBellHub({ mac: { at: 1, data: { effort: { level: 1, label: 'impegnato' } } }, pc: { at: 1, data: { pc: 'dorme' } } }).machines).toEqual([]);
-    expect(liveBellHub({ pc: { at: 1, data: { pc: 'sconosciuto' } } }).machines).toEqual([{ machine: 'pc', state: 'unknown', why: null, tone: 'bad' }]);
+  test('five on top: a deadline within 48 hours, then a stopped turn, money, a chat question, the hub; the rest in groups that add up', () => {
+    const l = layout({
+      model: { waiting: [topicsItem('topic:perm', NOW)], finished: [] },
+      cards: [card('money', 'money'), card('v1', 'visual'), card('v2', 'visual')],
+      openQuestions: [openQ('q', 'c1', 'Which one?')],
+      hub: { ...NO_HUB, waiting: [hubItem('later', NOW - HOUR, NOW + 5 * DAY), hubItem('soon', NOW - HOUR, NOW + HOUR)] },
+    });
+    expect(keys(l.top)).toEqual(['hub:soon', 'topic:perm', 'card:money', 'open-question:q', 'card:v1']);
+    expect(l.groups.map((g) => [g.key, keys(g.entries)])).toEqual([['visual', ['card:v2']], ['recent', ['hub:later']]]);
+    expect(l.total).toBe(l.top.length + bellSum(l.groups));
   });
 
-  test('«Decide» mixes the waits of Topics and the hub: deadlines first, nearest first, then the longest wait', () => {
-    const groups = bellGroups(
-      { waiting: [topicsItem('topic:old', NOW - 5 * HOUR), topicsItem('topic:new', NOW - HOUR)], finished: [] },
-      { ...NO_HUB, waiting: [hubItem('late', NOW - 3 * HOUR, NOW + 20 * HOUR), hubItem('soon', NOW - HOUR, NOW + HOUR), hubItem('plain', NOW - 9 * HOUR)] },
-    );
-    expect(groups[0]!.entries.map((e) => e.key)).toEqual(['hub:soon', 'hub:late', 'hub:plain', 'topic:old', 'topic:new']);
+  test('a stopped turn stays on top among two hundred rows', () => {
+    const cards = Array.from({ length: 200 }, (_, n) => card(`c${n}`, 'money'));
+    const l = layout({ cards, model: { waiting: [topicsItem('topic:perm', NOW)], finished: [] } });
+    expect(l.top[0]!.key).toBe('topic:perm');
+    expect(l.total).toBe(201);
+    expect(l.top.length + bellSum(l.groups)).toBe(201);
+    expect(new Set(keys(all(l))).size).toBe(201);
   });
 
-  test('without the hub the bell is the Topics inbox of before', () => {
-    const groups = bellGroups({ waiting: [topicsItem('topic:q', NOW)], finished: [] }, NO_HUB);
-    expect(groups.map((g) => [g.key, g.entries.length])).toEqual([['decide', 1]]);
-    expect(bellTotal(groups)).toBe(1);
-    // The hub down: every topic in error, nothing of the hub's left.
-    const down = liveBellHub({ attesa: { at: 2, error: 'hub not reachable' }, services: { at: 2, error: 'x' } });
-    expect(bellTotal(bellGroups({ waiting: [], finished: [] }, { ...NO_HUB, ...down }))).toBe(0);
+  test('one question said by two sources counts once; two different ones count twice', () => {
+    const asked = card('a', 'money');
+    expect(layout({ cards: [asked], openQuestions: [openQ('q', 'chat-a', 'Ask A?')] }).total).toBe(1);
+    expect(layout({ cards: [asked], openQuestions: [openQ('q', 'chat-a', 'Something else?')] }).total).toBe(2);
+    expect(layout({ cards: [asked], openQuestions: [openQ('q', 'another', 'ask a')] }).total).toBe(2);
+    // The card's agent stopped on a permission: the stopped turn is the one row of the card.
+    const stopped: InboxItem = { ...topicsItem('task:a', NOW), kind: 'card', id: 'a', reason: 'permission' };
+    expect(keys(all(layout({ cards: [asked], model: { waiting: [stopped], finished: [] } })))).toEqual(['task:a']);
+    // A hub item that names the card.
+    expect(layout({ cards: [asked], hub: { ...NO_HUB, waiting: [{ ...hubItem('h', NOW), taskId: 'a' }] } }).total).toBe(1);
   });
 
-  test('ONE LEDGER: the button, the «Ora» tab and the Dock all say how many rows «Ora» lists', () => {
-    // 22/11: the Dock said 153 (the lit subjects), the button 104 («Decidi tu»), the tab 224 (every row).
-    const hub: BellHub = { ...NO_HUB, ...liveBellHub(LIVE) };
-    const model = { waiting: [topicsItem('topic:q', NOW)], finished: [topicsItem('topic:a', NOW, 'done'), topicsItem('topic:b', NOW, 'done')] };
-    const groups = bellGroups(model, hub);
-    const rows = groups.flatMap((g) => g.entries.map((e) => e.key));
-    expect(bellTotal(groups)).toBe(rows.length);
-    // 1 Topics wait + 1 hub wait + 2 finished + the hub's warnings: never one group alone.
-    expect(bellTotal(groups)).toBeGreaterThan(groups.find((g) => g.key === 'decide')!.entries.length + 2);
-    expect(bellTone(groups)).toBe('needs-you');
+  test('a hub item older than seven days asks «still valid?» instead of counting, unless its deadline is ahead', () => {
+    const old = NOW - 8 * DAY;
+    const l = layout({ hub: { ...NO_HUB, waiting: [hubItem('old', old), hubItem('overdue', old, NOW - DAY), hubItem('ahead', old, NOW + 9 * DAY), hubItem('new', NOW - DAY)] } });
+    expect(keys(all(l))).toEqual(['hub:ahead', 'hub:new']);
+    expect(keys(l.other.find((g) => g.key === 'stale')!.entries)).toEqual(['hub:old', 'hub:overdue']);
   });
 
-  test('the colour says the first group: amber for an answer, blue for the finished, grey for warnings alone', () => {
-    expect(bellTone(bellGroups({ waiting: [], finished: [topicsItem('topic:a', NOW, 'done')] }, NO_HUB))).toBe('lit');
-    expect(bellTone(bellGroups({ waiting: [], finished: [] }, { ...NO_HUB, ...liveBellHub(LIVE), waiting: [] }))).toBe('quiet');
-    expect(bellTotal(bellGroups({ waiting: [], finished: [] }, NO_HUB))).toBe(0);
+  test('finished chats are neither rows nor number, and every one is handed to History', () => {
+    const finished = Array.from({ length: 300 }, (_, n) => topicsItem(`topic:f${n}`, NOW - n, n % 2 ? 'done' : 'error'));
+    const l = layout({ model: { waiting: [], finished } });
+    expect(l.total).toBe(0);
+    expect(all(l)).toEqual([]);
+    expect(l.other).toEqual([]);
+    expect(l.finished).toEqual(finished);
+    expect(bellTone(l)).toBe('quiet');
   });
 
-  test('the automations that need you are in «Decidi tu», the same ones the Automations row counts', () => {
-    const raw = { needsYou: [
-      { key: 'cron:mail', provider: 'jarvis', title: 'Mail round', reason: '5 turns in a row with no work', since: NOW - 2 * HOUR },
-      { key: 'wf:release', provider: 'lobster', title: 'Release', reason: 'approve the deploy', since: NOW - HOUR },
-      { key: 'health:x', provider: 'health', title: 'Board push: 32% errors', reason: null },
-      { provider: 'jarvis', title: 'no key' },
-    ], broken: [{ key: 'cron:solid', title: 'Solid system' }] };
-    const automations = automationWaitsOf(raw);
-    expect(automations.map((a) => [a.key, a.gate])).toEqual([['cron:mail', false], ['wf:release', true], ['health:x', false]]);
-    const groups = bellGroups({ waiting: [topicsItem('topic:q', NOW - 3 * HOUR)], finished: [] }, { ...NO_HUB, automations });
-    // The oldest wait first; an automation with no date after the dated ones.
-    expect(groups[0]!.entries.map((e) => e.key)).toEqual(['topic:q', 'automation:cron:mail', 'automation:wf:release', 'automation:health:x']);
+  test('what is broken, the quotas, the warnings and the system ask nothing: «Other», never the number', () => {
+    const l = layout({
+      hub: { ...NO_HUB, ...liveBellHub(LIVE), waiting: [], failed: [{ key: 'gh:docs', title: 'Docs', at: NOW, reason: 'x' }], contradictions: [{ id: 'c0', why: 'w' }] },
+      health: [{ id: 'tool-down:docs', type: 'tool-down', severity: 'error', sentence: 's', destination: { section: 'tools' } }],
+    });
+    expect(l.total).toBe(0);
+    expect(l.other.map((g) => g.key)).toEqual(['broken', 'look', 'quota', 'system']);
   });
 
-  test('the button counts the proxy facts that matter: a token not renewed, every account out for an hour', () => {
-    const activity = { log: [
-      { type: 'refresh-failed', ts: NOW - 3 * HOUR, account: 'prof-c', error: 'invalid_grant' },
-      { type: 'all-exhausted', ts: NOW - 10 * 60_000 },
-      { type: 'cap-exhausted', ts: NOW - 2 * HOUR, capped: ['prof-a'] },
-      { type: 'rate-limited', ts: NOW - 5 * 60_000, account: 'prof-a', retryAfter: 300 },
-      { type: 'auto-switch', ts: NOW - 5 * 60_000, from: 'prof-a', to: 'prof-b', reason: '429' },
-    ] };
-    const events = accountEvents(activity, null, NOW);
-    // The token, and every account exhausted ten minutes ago; the cap of two hours ago, one account's limit and a switch are panel news.
-    expect(urgentAccountEvents(events, NOW).map((e) => e.type).sort()).toEqual(['all-exhausted', 'refresh-failed']);
-    // «Ora» lists those two, so the number counts two; the rest is History's.
-    const groups = bellGroups({ waiting: [], finished: [] }, { ...NO_HUB, accounts: urgentAccountEvents(events, NOW) });
-    expect(bellTotal(groups)).toBe(2);
-    expect(bellTone(groups)).toBe('quiet');
-    // An hour later only the token is left.
-    expect(urgentAccountEvents(events, NOW + HOUR)).toHaveLength(1);
+  test('a workflow at a gate is a stopped turn; another automation that needs you is under «Other»', () => {
+    const automations = automationWaitsOf({ needsYou: [{ key: 'wf:a', title: 'A', provider: 'lobster' }, { key: 'job:b', title: 'B' }] });
+    const l = layout({ hub: { ...NO_HUB, automations } });
+    expect(keys(l.top)).toEqual(['automation:wf:a']);
+    expect(keys(l.other.find((g) => g.key === 'automations')!.entries)).toEqual(['automation:job:b']);
+  });
+
+  test('with the list of /api/needs-you the number is that list, on top and in its group', () => {
+    const needsYou = [1, 2, 3, 4, 5, 6, 7].map((n) => ({ key: `task:${n}`, source: 'card' as const, title: `t${n}`, reason: 'review' as const, class: null, due: null, since: NOW - n, link: null, taskId: `${n}` }));
+    const l = layout({ needsYou, model: { waiting: [topicsItem('topic:q', NOW)], finished: [] }, cards: [card('m', 'money')] });
+    expect(l.total).toBe(7);
+    expect(l.top.length + bellSum(l.groups)).toBe(7);
+  });
+
+  test('the button counts the proxy facts under «Other» no more', () => {
+    const events = [{ key: 'token:a', kind: 'token', account: 'a', at: NOW }] as unknown as Parameters<typeof urgentAccountEvents>[0];
+    const l = layout({ hub: { ...NO_HUB, accounts: urgentAccountEvents(events, NOW) } });
+    expect(l.total).toBe(0);
+    expect(l.other.map((g) => g.key)).toEqual(['quota']);
   });
 
   test('the time of a row reads like the mockup: adesso, 4 min, the clock, ieri, the date', () => {
@@ -241,37 +223,6 @@ describe('HUBBR-06: the groups of the bell', () => {
   });
 });
 
-describe('HUBBR-06: the group «Sistema»', () => {
-  const problem = (id: string, type: string, severity: HealthProblem['severity']): HealthProblem => ({ id, type, severity, sentence: id, destination: { section: 'memory' } });
-  const PROBLEMS = [
-    problem('chat-unnamed:c1', 'chat-unnamed', 'warning'),
-    problem('source-contradiction:k', 'source-contradiction', 'warning'),
-    problem('tool-down:docs', 'tool-down', 'error'),
-  ];
-  const empty = { waiting: [], finished: [] };
-
-  test('one row per problem, none lost, the ones that ask something first, even without the hub', () => {
-    const groups = bellGroups(empty, NO_HUB, null, [], PROBLEMS);
-    expect(groups.map((g) => g.key)).toEqual(['system']);
-    expect(groups[0]!.entries.map((e) => e.key)).toEqual(['health:source-contradiction:k', 'health:tool-down:docs', 'health:chat-unnamed:c1']);
-  });
-
-  test('the number counts only the problems that ask something of the person', () => {
-    expect(PROBLEMS.map(healthAsks)).toEqual([false, true, true]);
-    expect(bellTotal(bellGroups(empty, NO_HUB, null, [], PROBLEMS))).toBe(2);
-    // Housekeeping alone: the rows are there, the button stays without a number.
-    const quiet = bellGroups(empty, NO_HUB, null, [], [PROBLEMS[0]!]);
-    expect(quiet).toHaveLength(1);
-    expect(bellTotal(quiet)).toBe(0);
-    expect(bellTone(quiet)).toBe('quiet');
-  });
-
-  test('it sits after «To look at» and before «Finished»', () => {
-    expect(BELL_GROUP_ORDER.indexOf('system')).toBe(BELL_GROUP_ORDER.indexOf('look') + 1);
-    expect(BELL_GROUP_ORDER.indexOf('system')).toBe(BELL_GROUP_ORDER.indexOf('finished') - 1);
-  });
-});
-
 describe('HUBBR-07: the diary in History', () => {
   test('failed runs, agents, workflows and what you said; never a routine run that went well or was skipped', () => {
     const data = { items: [
@@ -302,22 +253,5 @@ describe('HUBBR-07: the diary in History', () => {
     // A failed run keeps the automation it opens.
     expect(rows[2]!.automationKey).toBe('launchd:backup');
     expect(rows[0]!.automationKey).toBeNull();
-  });
-});
-
-describe('the list of /api/needs-you in the bell', () => {
-  const row = (key: string) => ({ key, source: 'card' as const, title: key, reason: 'review' as const, class: null, due: null, since: 1, link: null, taskId: null });
-
-  test('«Decide» is exactly the list, with no automation row, and counts once', () => {
-    const hub = { ...NO_HUB, automations: [{ key: 'a', title: 'A', reason: null, since: 1, gate: false } as never] };
-    const groups = bellGroups({ waiting: [topicsItem('topic:q', NOW - HOUR)], finished: [] }, hub, [row('task:1'), row('task:2')]);
-    const decide = groups.find((g) => g.key === 'decide')!;
-    expect(decide.entries.map((e) => e.key)).toEqual(['task:1', 'task:2']);
-    expect(bellTotal(groups)).toBe(2);
-  });
-
-  test('without a list the bell is the one of before', () => {
-    const groups = bellGroups({ waiting: [topicsItem('topic:q', NOW - HOUR)], finished: [] }, NO_HUB, null);
-    expect(groups.find((g) => g.key === 'decide')!.entries.map((e) => e.key)).toEqual(['topic:q']);
   });
 });
