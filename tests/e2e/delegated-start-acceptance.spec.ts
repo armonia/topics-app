@@ -338,7 +338,7 @@ test("GUEST-21: an already-open empty node page receives, approves, and revokes 
     const activated = await request.post(`${E2E_BASE}/api/nodes/delegated-requests/${nodeRequestId}/ack?claim=${encodeURIComponent(claim)}`);
     expect(activated.ok(), await activated.text()).toBeTruthy();
     await expect(authorization).toBeVisible();
-    await expect(authorization.locator('p').nth(1)).toHaveAttribute('title', /15 min.*scade/);
+    await expect(authorization.locator('p').nth(1)).toHaveText(/15 min.*scade/);
 
     const delegatedHeaders = {
       cookie: delegatedCookie,
