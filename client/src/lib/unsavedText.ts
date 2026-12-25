@@ -18,6 +18,7 @@
  */
 import { mayHoldKeys } from '../../../shared/secret-names';
 import { generateUUID } from '../utils/uuid';
+import { writeTypedText } from './typedTextStorage';
 
 const PREFIX = 'unsaved-text:';
 const CHANGED_HERE = 'topics:unsaved-text';
@@ -95,7 +96,7 @@ function put(entry: UnsavedEntry): boolean {
     // Full. The copies of files kept for a faster opening are worth less.
     try {
       localStorage.removeItem('file-content-cache');
-      localStorage.setItem(key, value);
+      writeTypedText(value.length, () => localStorage.setItem(key, value));
     } catch {
       return false;
     }

@@ -31,6 +31,7 @@
  */
 
 import type { SendMessageOptions } from './useChat';
+import { writeTypedText } from '../lib/typedTextStorage';
 
 export interface QueuedMessage {
   sessionKey: string;
@@ -95,7 +96,10 @@ export function readQueue(storage: QueueStorage, key: string): QueuedMessage[] {
 export function writeQueue(storage: QueueStorage, key: string, items: QueuedMessage[]): void {
   try {
     if (items.length === 0) storage.removeItem(key);
-    else storage.setItem(key, JSON.stringify(items));
+    else {
+      const raw = JSON.stringify(items);
+      writeTypedText(raw.length, () => storage.setItem(key, raw));
+    }
   } catch {
     // Storage pieno o negato: non c'è niente di meglio da fare che proseguire.
     // Il messaggio resta comunque visibile in chat, marcato come in coda.
