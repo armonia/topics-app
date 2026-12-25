@@ -737,10 +737,12 @@ test.describe("First send in a new topic", () => {
       const f = (window as unknown as { __firstSend: Probe }).__firstSend.frames.slice(-20);
       return f.length === 20 && f.every((x) => x.card && Math.abs(x.card.y - f[0]!.card!.y) <= 0.5);
     });
-    const { sendAt, sendT } = await page.evaluate(() => ({
-      sendAt: (window as unknown as { __firstSend: Probe }).__firstSend.frames.length,
-      sendT: performance.now(),
-    }));
+    const { sendAt, sendT } = await page.evaluate(() => {
+      const p = (window as unknown as { __firstSend: Probe }).__firstSend;
+      // The Enter that made the chat in the new tab is not the one measured.
+      p.enterAt = undefined;
+      return { sendAt: p.frames.length, sendT: performance.now() };
+    });
     await composer.press("Enter");
 
     // The reply has streamed to its end and the turn is over.

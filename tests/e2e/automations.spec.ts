@@ -152,7 +152,8 @@ test.describe("automations", () => {
     await page.getByTestId("new-tab-button").first().click();
     await expect(page.getByTestId("new-tab-create")).toBeVisible();
     await expect(page.getByTestId("new-tab-create-cron")).toHaveCount(0);
-    await page.keyboard.press("Escape");
+    // That field took the place of the page: back to it.
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "automations" } })));
 
     // «Now»: the one to decide and the workflow's step wait for you, the broken ones are apart.
     await agents.getByTestId("agents-place-now").click();

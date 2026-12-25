@@ -50,7 +50,8 @@ async function closeAll(page: Page): Promise<void> {
   for (let i = 0; i < 3; i++) await page.keyboard.press("Escape");
 }
 
-const entry = (page: Page, id: string) => page.locator(`[data-testid="new-tab-row"][data-kind="action"][data-value="${id}"]`);
+/** Automations are a page of the field's own list, and a page has one row. */
+const entry = (page: Page, id: string) => page.locator(`[data-testid="new-tab-row"][data-kind="${id === "automations" ? "place" : "action"}"][data-value="${id}"]`);
 
 /**
  * Opens the palette, types `query` and chooses the entry `id`. The entries exist only
