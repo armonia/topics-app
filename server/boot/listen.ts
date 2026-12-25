@@ -167,10 +167,10 @@ export async function bootListen(scope: AfterFront) {
   /** The port clients call: `server.port` except behind a Rust front. */
   let publicPort: number;
 
-  const bindPublic = async (): Promise<Server<WSData>> => {
+  const bindPublic = async (wanted: number = PORT): Promise<Server<WSData>> => {
     try {
       const attempt = await listenWithSquatterFallback(
-        PORT,
+        wanted,
         (port) => Bun.serve<WSData>({ ...opzioniServer, port, fetch: fetchMain }),
       );
       if (attempt.movedToEphemeral) {
@@ -178,7 +178,7 @@ export async function bootListen(scope: AfterFront) {
           ? `pid ${attempt.probed.pid ?? "?"}${attempt.probed.comando ? ` (${attempt.probed.comando})` : ""}`
           : "a foreign process";
         console.warn(
-          `[Daemon] port ${PORT} is held by ${holder}: listening on ${attempt.listener.port} instead. ` +
+          `[Daemon] port ${wanted} is held by ${holder}: listening on ${attempt.listener.port} instead. ` +
           `The state file records the real port so the desktop can find us.`
         );
       }
@@ -195,6 +195,33 @@ export async function bootListen(scope: AfterFront) {
   // Behind a front the hop is loopback and plain: TLS ends at the front.
   const bindPrivate = (port: number): Server<WSData> =>
     Bun.serve<WSData>({ ...opzioniServer, port, hostname: "127.0.0.1", tls: undefined, fetch: fetchMain });
+
+  /** A tunnel door: the same handler, with what enters it marked as not local. */
+  const bindTunnel = (port: number, plain: boolean): Server<WSData> =>
+    Bun.serve<WSData>({
+      ...opzioniServer,
+      port,
+      hostname: "127.0.0.1",
+      ...(plain ? { tls: undefined } : {}),
+      fetch(req: Request, srv: Server<WSData>) {
+        const stale = getPrimaryRole()?.rejectStale(req);
+        if (stale) return stale;
+        markViaTunnel(req);
+        // `.call(srv, …)`: the handler declares `this: Server`. The wrapped one, so
+        // that who enters here, remote by definition, gets compression too.
+        return fetchCompresso.call(srv, req, srv);
+      },
+    });
+
+  // The front is gone for good: Bun opens every door the front was holding.
+  const takeDoorsBack = async () => {
+    closeChannel();
+    late.rescueListeners.push(await bindPublic(publicPort));
+    const tunnel = tunnelPort(process.env);
+    if (tunnel) late.rescueListeners.push(bindTunnel(tunnel, false));
+    const tunnelHttp = httpTunnelPort(process.env);
+    if (tunnelHttp) late.rescueListeners.push(bindTunnel(tunnelHttp, true));
+  };
 
   const frontedAt = frontPublicPort();
   // The front this process starts itself, when the setting asks for it.
@@ -217,7 +244,7 @@ export async function bootListen(scope: AfterFront) {
           BUN_PORT: String(PORT),
           ...(useTls ? { TOPICS_TLS_DIR: dirname(tlsCert) } : { NO_TLS: "1" }),
         },
-        onGiveUp: () => { void bindPublic().then((rescue) => { late.rescueListener = rescue; }); },
+        onGiveUp: () => { takeDoorsBack().catch((err) => console.error(`[front] Bun could not take every port back: ${err instanceof Error ? err.message : String(err)}`)); },
       });
       if (ownFront) behindOwnFront = behind;
       else {
@@ -283,23 +310,7 @@ export async function bootListen(scope: AfterFront) {
   const portaTunnel = tunnelPort(process.env);
 
   // Behind a front the two tunnel doors are the front's: it marks what entered them.
-  const serverTunnel = portaTunnel && !fronted
-    ? Bun.serve<WSData>({
-        ...opzioniServer,
-        port: portaTunnel,
-        hostname: "127.0.0.1",
-        fetch(req: Request, srv: typeof server) {
-          const stale = getPrimaryRole()?.rejectStale(req);
-          if (stale) return stale;
-          markViaTunnel(req);
-          // `.call(srv, …)`: il gestore dichiara `this: Server`, e chiamarlo come
-          // metodo dell'oggetto opzioni glielo legherebbe all'oggetto sbagliato.
-          // Il gestore avvolto, non quello nudo: chi entra da qui è remoto per
-          // definizione, ed è proprio chi la compressione la deve avere.
-          return fetchCompresso.call(srv, req, srv);
-        },
-      })
-    : null;
+  const serverTunnel = portaTunnel && !fronted ? bindTunnel(portaTunnel, false) : null;
 
   if (serverTunnel) {
     console.log(`[Tunnel] porta dedicata su 127.0.0.1:${portaTunnel} — chi entra da qui NON e' locale`);
@@ -312,20 +323,7 @@ export async function bootListen(scope: AfterFront) {
   // drops on that origin, so the session is never stored.
   const portaTunnelHttp = httpTunnelPort(process.env);
 
-  const serverTunnelHttp = portaTunnelHttp && !fronted
-    ? Bun.serve<WSData>({
-        ...opzioniServer,
-        port: portaTunnelHttp,
-        hostname: "127.0.0.1",
-        tls: undefined,
-        fetch(req: Request, srv: typeof server) {
-          const stale = getPrimaryRole()?.rejectStale(req);
-          if (stale) return stale;
-          markViaTunnel(req);
-          return fetchCompresso.call(srv, req, srv);
-        },
-      })
-    : null;
+  const serverTunnelHttp = portaTunnelHttp && !fronted ? bindTunnel(portaTunnelHttp, true) : null;
 
   if (serverTunnelHttp) {
     console.log(`[Tunnel] porta in chiaro su 127.0.0.1:${portaTunnelHttp} — chi entra da qui NON e' locale`); // allow-italian: log line, same language as its TLS twin above

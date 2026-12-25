@@ -11,6 +11,7 @@ import { isAllowedHost, isLoopbackAddress, resolveAllowedOrigins } from "../lib/
 import { isLocalTransport } from "../lib/tunnel";
 import { peerAddress } from "../lib/front-channel";
 import { getDatabase } from "../db";
+import { peerAddress } from "../lib/front-channel";
 import type { Server } from "bun";
 import type { WSData } from "../types";
 import type { AfterHttp } from "../boot/scope";
