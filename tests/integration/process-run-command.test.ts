@@ -31,6 +31,7 @@ process.env.TOPICS_JOB_QUOTA_DIR = join(ROOT, "job-quota");
 
 const { commandWakeState, createProcessesRouter, stopCommandWakesOf, stopQuietCommandsOf } = await import("../../server/routes/processes");
 const { logPathOf, flushState } = await import("../../server/routes/processes-persist");
+const { MAX_LOG_FILE_BYTES: MAX_LOG_BYTES } = await import("../../server/routes/processes-state");
 const { startProcessExitWakes, processExitWakesIdle } = await import("../../server/lib/process-exit-wake");
 const { runningTaskOwnsTopic } = await import("../../server/lib/wake-adoption");
 const { createChatRouter } = await import("../../server/routes/chat");
@@ -733,27 +734,29 @@ describe("a command's core quota", () => {
 // log never touched it: a dev server left running grew it without bound, and
 // the file then stayed on disk seven more days.
 describe("a command's log file is bounded like a script's", () => {
-  test("cut to its last 500 KB while it runs and when it ends, the last lines kept", async () => {
+  test("past 1 MB it is cut back, while it runs and when it ends, the last lines kept", async () => {
     const topic = newTopic();
     // About 3 MB at once, then quiet for a few ticks of the tail.
     const line = "x".repeat(99);
     const gate = gateIn();
+    const printed = gateIn();
     const started = await call(bench.processes, "POST", `/api/sessions/${encodeURIComponent(topic.sessionKey)}/commands/run`, {
-      command: `yes ${line} | head -n 30000; ${waitGate(gate)}; echo last line`, wake: false,
+      command: `yes ${line} | head -n 30000; touch "${printed}"; ${waitGate(gate)}; echo last line`, wake: false,
     });
     const { processId } = (await started.json()) as { processId: string };
     const log = logPathOf(processId);
     const output = async () => ((await (await call(bench.processes, "GET", `/api/scripts/${processId}/output`)).json()) as { output: string }).output;
 
-    // A tick that reads past 1 MB cuts the file. Under load the first tick can
-    // read part of the burst, below the limit, so the wait is for the cut.
-    await until(async () => (await output()).includes(line) && statSync(log).size <= 500 * 1024);
-    expect(statSync(log).size).toBeLessThanOrEqual(500 * 1024);
+    // The file is cut to 500 KB only when a tick finds it past 1 MB. A tick can
+    // read the burst halfway, and what is written after that cut stays until the
+    // next 1 MB: the bound that always holds, once all is read, is 1 MB.
+    await until(async () => existsSync(printed) && (await output()).includes(line) && statSync(log).size <= MAX_LOG_BYTES);
+    expect(statSync(log).size).toBeLessThanOrEqual(MAX_LOG_BYTES);
     expect((await scriptRow(processId))?.status).toBe("running");
     release(gate); // cut proven while it runs; now let it print the last line
 
     await until(async () => (await scriptRow(processId))?.status !== "running");
-    expect(statSync(log).size).toBeLessThanOrEqual(500 * 1024);
+    expect(statSync(log).size).toBeLessThanOrEqual(MAX_LOG_BYTES);
     expect(readFileSync(log, "utf8").endsWith(`${line}\nlast line\n`)).toBe(true);
     expect(await output()).toContain("last line");
   }, 20_000);
