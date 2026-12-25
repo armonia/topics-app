@@ -1009,6 +1009,7 @@ export default defineConfig({
         "**/sidebar-row-trail.spec.ts",
         // Flex wrapping of half a pixel is the engine's own, and the app draws with WebKit.
         "**/sidebar-project-name-wins.spec.ts",
+        "**/channel-rows.spec.ts",
         "**/pane-unsaved-work.spec.ts",
         // The line of the work meter is parts placed by fractions of a pixel, twenty at a time: read on the engine that ships.
         "**/sidebar-work-line.spec.ts",
