@@ -31,7 +31,7 @@ export function mediaPlayerResponse(url: URL, contentType: string, fileName: str
   const tag = contentType.toLowerCase().startsWith("audio/") ? "audio" : "video";
   // Query only: it resolves against the page's own path, behind any prefix.
   const src = `${url.search}&${RAW_MEDIA_PARAM}=1`;
-  const html = `<!doctype html><html><head><meta charset="utf-8">
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${escapeHtml(fileName)}</title>
 <style>
