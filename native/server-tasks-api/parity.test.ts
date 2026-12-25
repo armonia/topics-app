@@ -290,6 +290,7 @@ const steps: Step[] = [
   { name: "session list of every board", method: "GET", path: s("/tasks?scope=all&status=backlog") },
   { name: "session card", method: "GET", path: s("/tasks/{agent}") },
   { name: "session card of another board", method: "GET", path: s("/tasks/{main}") },
+  { name: "session card of another board by short id", method: "GET", path: s("/tasks/{main:8}") },
   { name: "session comment", method: "POST", path: s("/tasks/{agent}/comments"), body: { content: "Done half.", options: ["a", 2, "b"] } },
   { name: "session comment too long", method: "POST", path: s("/tasks/{agent}/comments"), body: { content: "x".repeat(601) } },
   { name: "session comment with a refused file", method: "POST", path: s("/tasks/{agent}/comments"), body: { content: "see", media: ["/etc/x"] } },

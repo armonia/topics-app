@@ -71,7 +71,7 @@ impl AccountLoad {
         for p in persisted.iter().filter(|p| !in_memory.contains(p.sid.as_str())) {
             count(p.account.as_deref(), p.started_at);
         }
-        for r in runs.iter().filter(|r| !r.over) {
+        for r in runs.iter().filter(|r| !r.over && !on_disk.get(r.sid.as_str()).is_some_and(|p| p.over)) {
             let disk = on_disk.get(r.sid.as_str());
             count(r.account.as_deref().or_else(|| disk?.account.as_deref()), r.started_at.or_else(|| disk?.started_at));
         }

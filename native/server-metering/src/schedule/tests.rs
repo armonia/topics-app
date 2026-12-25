@@ -14,7 +14,7 @@ use crate::schedule::ports::ScheduleHost;
 use crate::schedule::store::{Fail, Job, RunRow};
 use crate::schedule::time::{iso_time, parse_date};
 
-const SCHEMA: [&str; 10] = [
+const SCHEMA: [&str; 11] = [
     include_str!("../../../../server/db/migrations/20261014225051-scheduled-cards.sql"),
     include_str!("../../../../server/db/migrations/20261118130000-cron-runs.sql"),
     include_str!("../../../../server/db/migrations/20261121105631-scheduled-jobs.sql"),
@@ -25,6 +25,7 @@ const SCHEMA: [&str; 10] = [
     include_str!("../../../../server/db/migrations/20261128222054-scheduled-jobs-next-run-zone.sql"),
     include_str!("../../../../server/db/migrations/20261129120000-scheduled-jobs-shadow.sql"),
     include_str!("../../../../server/db/migrations/20261202010151-scheduled-job-handovers.sql"),
+    include_str!("../../../../server/db/migrations/20261225160721-scheduled-run-history-indexes.sql"),
 ];
 
 struct Temp(PathBuf);
@@ -187,6 +188,22 @@ fn a_row_left_pending_is_launched_by_one_engine_only() {
     let clock = Clock::at("2026-01-01T00:00:10.000Z", "UTC");
     let fired = walk(&path.0, &clock, "2026-01-01T00:00:10.000Z", "2026-01-01T00:01:00.000Z", 1);
     assert_eq!(fired, ["2026-01-01T00:00:00.000Z"]);
+}
+
+#[test]
+fn the_reads_of_a_long_history_stay_on_their_indexes() {
+    let (_path, db) = database("plans");
+    let plan = |sql: &str| {
+        let mut explain = db.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+        let rows = explain.query_map([], |r| r.get::<_, String>(3)).unwrap();
+        rows.map(Result::unwrap).collect::<Vec<_>>().join(" | ")
+    };
+    let open = plan("SELECT 1 FROM scheduled_job_runs INDEXED BY scheduled_job_runs_open WHERE job_id = 'j' AND status IN ('pending','starting','running') LIMIT 1");
+    assert!(open.contains("scheduled_job_runs_open"), "{open}");
+    let old = plan("DELETE FROM scheduled_job_runs WHERE finished_at IS NOT NULL AND finished_at < 'x'");
+    assert!(old.contains("scheduled_job_runs_finished"), "{old}");
+    let of_job = plan("SELECT status FROM scheduled_job_runs WHERE job_id = 'j' AND finished_at IS NOT NULL ORDER BY finished_at DESC LIMIT 5");
+    assert!(of_job.contains("scheduled_job_runs_job_finished"), "{of_job}");
 }
 
 #[test]
