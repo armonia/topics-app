@@ -135,18 +135,20 @@ describe('HUBBR-06: the rule of the bell', () => {
     expect(keys(l.other.find((g) => g.key === 'automations')!.entries)).toEqual(['automation:job:b']);
   });
 
+  test('an expired login counts, after the stopped turns; a refresh the proxy retries by itself does not', () => {
+    const event = (account: string, type: string, raw: object = {}) => ({ key: `token:${account}`, kind: 'token' as const, account, profile: account, to: null, at: NOW, count: 1, type, latest: raw as Record<string, unknown> });
+    const accounts = [event('a', 'auth-expired'), event('b', 'refresh-failed', { retriable: true }), event('c', 'refresh-failed', { retriable: false })];
+    const l = layout({ model: { waiting: [topicsItem('topic:perm', NOW)], finished: [] }, cards: [card('m', 'money')], hub: { ...NO_HUB, accounts } });
+    expect(keys(l.top)).toEqual(['topic:perm', 'account:token:a', 'account:token:c', 'card:m']);
+    expect(l.total).toBe(4);
+    expect(keys(l.other.find((g) => g.key === 'quota')!.entries)).toEqual(['account:token:b']);
+  });
+
   test('with the list of /api/needs-you the number is that list, on top and in its group', () => {
     const needsYou = [1, 2, 3, 4, 5, 6, 7].map((n) => ({ key: `task:${n}`, source: 'card' as const, title: `t${n}`, reason: 'review' as const, class: null, due: null, since: NOW - n, link: null, taskId: `${n}` }));
     const l = layout({ needsYou, model: { waiting: [topicsItem('topic:q', NOW)], finished: [] }, cards: [card('m', 'money')] });
     expect(l.total).toBe(7);
     expect(l.top.length + bellSum(l.groups)).toBe(7);
-  });
-
-  test('the button counts the proxy facts under «Other» no more', () => {
-    const events = [{ key: 'token:a', kind: 'token', account: 'a', at: NOW }] as unknown as Parameters<typeof urgentAccountEvents>[0];
-    const l = layout({ hub: { ...NO_HUB, accounts: urgentAccountEvents(events, NOW) } });
-    expect(l.total).toBe(0);
-    expect(l.other.map((g) => g.key)).toEqual(['quota']);
   });
 
   test('the time of a row reads like the mockup: adesso, 4 min, the clock, ieri, the date', () => {

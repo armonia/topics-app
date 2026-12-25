@@ -283,7 +283,7 @@ export function bootRoutersFirst(scope: AfterTracker) {
     });
   };
   const needsYouRouter = createNeedsYouRouter(ctx, { list: needsYouList });
-  setBadgeSource(() => badgeCount(resolveDockCount(), { lit: litSubjectCount(), needsYou: resolveDockCount() === "needs-you" ? needsYouList().length : 0 }));
+  setBadgeSource(() => badgeCount(resolveDockCount(), { lit: litSubjectCount(true), needsYou: resolveDockCount() === "needs-you" ? needsYouList().length : 0 }));
   // A finished subject nobody opens ages into seen, when the setting says so (0 = never).
   setInterval(() => {
     try { ageFinishedSubjects(resolveFinishedSeenAfterHours()); } catch (err) { console.warn("[attention] aging failed:", (err as Error)?.message || err); }

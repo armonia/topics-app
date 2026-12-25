@@ -19,7 +19,7 @@ import { machineAlerts, quotaOutlooks, type MachineAlert, type QuotaOutlook } fr
 import type { AutomationWait } from './hubGates';
 
 /** The groups that make the number, in the order they are drawn. */
-export const COUNTED_GROUPS = ['blocked', 'ask', 'irreversible', 'chat', 'visual', 'recent'] as const;
+export const COUNTED_GROUPS = ['blocked', 'account', 'ask', 'irreversible', 'chat', 'visual', 'recent'] as const;
 /** The groups under «Other», which ask nothing now. */
 export const OTHER_GROUPS = ['decisions', 'stale', 'cards', 'broken', 'automations', 'look', 'quota', 'system'] as const;
 export type OtherGroupKey = (typeof OTHER_GROUPS)[number];
@@ -130,6 +130,7 @@ export interface BellCard {
   id: string;
   text: string;
   status: string;
+  projectId?: string | null;
   archived: boolean;
   humanAsk?: string;
   humanAskClass?: string | null;
@@ -156,7 +157,7 @@ const DUE_SOON_MS = 48 * 3_600_000;
 
 /** The question classes of a card in review that wait for the person, in the order they rank. */
 const CARD_RANK: Record<string, number> = { money: 2, people: 3, public: 4, irreversible: 5, visual: 7 };
-const RANK = { due: 0, blocked: 1, chat: 6, hub: 8 } as const;
+const RANK = { due: 0, blocked: 1, account: 1.5, chat: 6, hub: 8 } as const;
 
 interface Counted { entry: BellEntry; group: BellGroupKey; rank: number; due: number | null; since: number }
 
@@ -167,6 +168,18 @@ const msOf = (iso: string | null | undefined) => (iso ? Date.parse(iso) || LATES
 /** A question, a permission or a plan: the turn is stopped until the person answers. */
 const stopsTheTurn = (item: InboxItem) => item.kind !== 'card'
   || item.reason === 'question' || item.reason === 'permission' || item.reason === 'plan';
+
+/**
+ * A login of an account only the person can give back. The proxy renews tokens
+ * by itself, so `auth-expired` is logged after that failed; a refresh that
+ * failed on a passing error is retried by the proxy and asks nothing.
+ */
+export function asksForLogin(event: AccountEvent): boolean {
+  if (event.kind !== 'token') return false;
+  return !(event.type === 'refresh-failed' && (event.latest as { retriable?: unknown } | undefined)?.retriable === true);
+}
+
+const accountEntry = (event: AccountEvent): BellEntry => ({ source: 'account', key: `account:${event.key}`, event });
 
 const topicsEntry = (item: InboxItem): BellEntry => ({ source: 'topics', key: item.subject, item });
 const cardEntry = (card: BellCard): BellEntry => ({ source: 'card', key: `card:${card.id}`, card });
@@ -200,6 +213,7 @@ function countedOf(
     const chat = item.kind === 'chat' ? item.id : item.kind === 'card' ? cardsById.get(item.id)?.assignedTopicId : null;
     if (chat && item.detail) said.add(`${chat}\n${sameWords(item.detail)}`);
   }
+  for (const event of hub.accounts.filter(asksForLogin)) out.push({ entry: accountEntry(event), group: 'account', rank: RANK.account, due: null, since: event.at });
   const counted = new Set(blockedCards);
   for (const card of cards) {
     const rank = CARD_RANK[card.humanAskClass ?? ''];
@@ -283,7 +297,7 @@ export function bellLayout(input: {
       ...hub.outlooks.map((outlook): BellEntry => ({ source: 'outlook', key: `outlook:${outlook.provider}`, outlook })),
       ...hub.quotas.map((quota): BellEntry => ({ source: 'quota', key: `quota:${quota.key}`, quota })),
       ...pace.map((alert): BellEntry => ({ source: 'alert', key: `alert:${alert.id}`, alert })),
-      ...hub.accounts.map((event): BellEntry => ({ source: 'account', key: `account:${event.key}`, event })),
+      ...hub.accounts.filter((event) => needsYou !== null || !asksForLogin(event)).map(accountEntry),
     ],
     system: [...health.filter(healthAsks), ...health.filter((p) => !healthAsks(p))]
       .map((problem): BellEntry => ({ source: 'health', key: `health:${problem.id}`, problem })),
