@@ -53,6 +53,7 @@
         "scripts/visual-expected.ts!", // run by the visual workflow: bun run scripts/visual-expected.ts <changed.txt> <expected.txt>
         "scripts/landing-path-report.ts!", // run by hand: bun run scripts/landing-path-report.ts [--days 7]
         "scripts/transcript-dump.ts!", // run by hand: bun run scripts/transcript-dump.ts <provider> <file>
+        "scripts/topics-trash.ts!", // run by hand on a node with no Trash: bun run scripts/topics-trash.ts list | restore <id>
         "scripts/release-warm-indexes.ts!", // run by release.sh switch: bun scripts/release-warm-indexes.ts <release> <db>
         "scripts/rust-port/probe.ts!", // preloaded by scripts/rust-port/load.ts through BUN_OPTIONS
         "scripts/replay-automation-gate.ts!", // run by hand: bun run scripts/replay-automation-gate.ts <db-copy>

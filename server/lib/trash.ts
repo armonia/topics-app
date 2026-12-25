@@ -30,9 +30,11 @@ import { SPAWN_TIMEOUT, spawnBounded } from "./bounded-spawn";
 export interface TrashResult {
   ok: boolean;
   /** Come ci è riuscito, per i log: il cestino di sistema o lo spostamento a mano. */
-  via?: "system" | "manual";
+  via?: "system" | "manual" | "topics";
   /** Dove è finito, quando lo sappiamo. */
   target?: string;
+  /** What it weighs in there, when it is lighter than it was. */
+  bytes?: number;
   error?: string;
 }
 
@@ -70,6 +72,15 @@ export function hasTrash(platform: string = process.platform, env: Record<string
   const dir = platform === "linux" ? homeTrashDir(platform, env) : null;
   return !!dir && (exists(dir) || !!(env.XDG_CURRENT_DESKTOP || env.DISPLAY || env.WAYLAND_DISPLAY));
 }
+
+/** Where a folder comes from: what Topics' own Trash writes next to it (`topics-trash.ts`); the system's ignores it. */
+export interface FolderOrigin {
+  repo?: string | null;
+  branch?: string | null;
+  task?: string | null;
+  worktreeId?: string | null;
+}
+export type MoveToTrash = (path: string, origin?: FolderOrigin) => Promise<TrashResult>;
 
 /**
  * Un nome libero dentro la cartella cestino.
