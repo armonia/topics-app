@@ -12,7 +12,7 @@ import { Menu } from '../Shared/Menu';
 import { StatusIcon, QueueReasonChip } from './atoms';
 import { POPOVER_ITEM } from '@/lib/popoverStyles';
 import { STATUS_CHIP } from '@/lib/statusVisual';
-import { TaskAgents, TaskUsage } from './TaskUsage';
+import { TaskAgents, TaskWeight } from './TaskUsage';
 import { SectionHeader } from './sectionAccordion';
 import { ChatMarkdown } from '../ChatMarkdown';
 import { TaskModelSelector } from '../Shared/ModelSelector/TaskModelSelector';
@@ -613,7 +613,7 @@ detailsOpen && task ? (
         </section>
       )}
       <TaskAgents task={task} />
-      <TaskUsage task={task} />
+      <TaskWeight key={task.id} task={task} />
       <BarCard saveField={saveField} task={task} tr={tr} />
       <MetadataCard boardDispatchModel={boardDispatchModel} busy={busy} changeAutoMergeIntent={changeAutoMergeIntent} changeModel={changeModel} changeNode={changeNode}
         changePriority={changePriority} changeTopicsRouting={changeTopicsRouting} drawerRouting={drawerRouting} labelBtnRef={labelBtnRef}

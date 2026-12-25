@@ -1,8 +1,8 @@
 /**
  * The per-session consumption, as pure reads of its one answer
  * (`GET /api/usage/consumption`, or `/api/system/screen-sessions` on the load
- * screen): the load screen, the Processes view and the card drawer all read
- * this, so they show the same numbers.
+ * screen). Everywhere else the sessions are rows of the consumption tree
+ * (`lib/consumptionTree.ts`).
  *
  * Nothing here fetches or keeps time: `now` comes from the caller, so the clock
  * of a row is a function of two numbers. A number the server did not measure is
@@ -101,6 +101,3 @@ export function formatTps(v: number): string {
   if (v >= 100) return String(Math.round(v));
   return (Math.round(v * 10) / 10).toString().replace('.', ',');
 }
-
-/** The most a list asks for before counting the rest. */
-export const MAX_SESSIONS = 12;
