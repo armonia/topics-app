@@ -202,12 +202,16 @@ impl Engine {
         if let Some(card) = self.spend_task_block(t.get("agentCostCents").and_then(Value::as_f64)).filter(|c| !c.is_empty()) {
             return Some(Hold::of(card, None));
         }
-        let pressure = self.pressure_block().filter(|p| !p.is_empty())?;
-        let memory_axis = self.core.shared.borrow().last_pressure_axis.as_deref() == Some("memory");
-        if memory_axis && self.light_memory_pass(t) {
-            return None;
+        if let Some(pressure) = self.pressure_block().filter(|p| !p.is_empty()) {
+            let memory_axis = self.core.shared.borrow().last_pressure_axis.as_deref() == Some("memory");
+            if !(memory_axis && self.light_memory_pass(t)) {
+                return Some(Hold::of(pressure, Some("pressure")));
+            }
         }
-        Some(Hold::of(pressure, Some("pressure")))
+        // LAST, because asking takes a place. `pressure`, so a card held here long enough moves to another machine.
+        let topic = t.assigned_topic_id().filter(|_| !person_wrote)?;
+        let session = format!("topic:{}", topic.chars().take(8).collect::<String>());
+        self.ports.machine_turns_hold(&session).map(|full| Hold::of(full, Some("pressure")))
     }
 
     /// `resume` from a timer or a poll, where nobody awaits it. It runs up to its

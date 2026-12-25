@@ -340,8 +340,14 @@ impl TopicsPorts for Fake {
         let root = self.text("worktreeRoot");
         !root.is_empty() && path.starts_with(&root)
     }
-    fn worktree_roots_for(&self, _paths: &[String], _known: &[String]) -> Value {
-        json!({})
+    fn worktree_roots_for(&self, _paths: &[String], known: &[String]) -> Value {
+        // `worktreeRoot` names the project every known folder ending in `-wt` belongs to.
+        let root = self.text("worktreeRoot");
+        Value::Object(known.iter().filter(|p| p.ends_with("-wt")).map(|p| (p.clone(), json!(root))).collect())
+    }
+
+    fn registered_projects(&self) -> Vec<(String, bool)> {
+        self.list("registered").iter().map(|p| (p["path"].as_str().unwrap_or_default().to_string(), p["standsAlone"] == true)).collect()
     }
     fn restore_archived_worktree(&self, id: &str) -> Result<(), String> {
         self.record(json!({ "restoreWorktree": id }));

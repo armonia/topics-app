@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use tokio::sync::watch;
 
-use super::heavy_slot::{HeavyPressure, HeavySlotBroker, HEAVY_SLOT_DEFAULTS};
+use super::heavy_slot::{heavy_slots_for, HeavyPressure, HeavySlotBroker, HeavySlotConfig, HEAVY_SLOT_DEFAULTS};
 use crate::capacity::memory::available_mem_gb;
 use crate::capacity::num;
 use crate::ports::{HeavySlotClient, HeavySlotHost, HeavySlotMachine};
@@ -49,10 +49,16 @@ impl<H: HeavySlotHost> HeavySlotMachine for ServerMachine<H> {
         self.0.now_ms() as i64
     }
     fn pressure(&self) -> HeavyPressure {
+        if pressure_off() {
+            return HeavyPressure::UNMEASURED;
+        }
+        // Zero on Windows means "not measured", and reads as no block.
+        let load = Some(self.0.load1()).filter(|load| *load > 0.0);
         HeavyPressure {
             // Off macOS the `vm_stat` probe is absent: fall back to what the OS calls free.
             available_mem_gb: Some(available_mem_gb(&self.0).unwrap_or_else(|| self.0.free_mem_bytes() / 1e9)),
             cpu_pct: self.0.cpu_pct(None).unwrap_or(None),
+            load_per_core: load.map(|load| load / self.0.cores().max(1.0)),
         }
     }
     fn alive(&self, pid: i64) -> bool {
@@ -63,7 +69,15 @@ impl<H: HeavySlotHost> HeavySlotMachine for ServerMachine<H> {
 /// The one broker of the machine. Whoever mounts the routes keeps it behind one
 /// lock: a second one would be a private line with places of its own.
 pub fn default_heavy_slot_broker<H: HeavySlotHost>(host: H) -> HeavySlotBroker<ServerMachine<H>> {
-    HeavySlotBroker::new(ServerMachine(host), HEAVY_SLOT_DEFAULTS)
+    let max_slots = heavy_slots_for(host.cores() as usize);
+    HeavySlotBroker::new(ServerMachine(host), HeavySlotConfig { max_slots, ..HEAVY_SLOT_DEFAULTS })
+}
+
+/// `TOPICS_HEAVY_SLOT_PRESSURE=off`: the contract tests compare one answer on every
+/// machine, and a CI runner at 1.9 load per core would answer "waiting" for as long
+/// as it is asked.
+pub fn pressure_off() -> bool {
+    std::env::var("TOPICS_HEAVY_SLOT_PRESSURE").is_ok_and(|v| v == "off")
 }
 
 const DEFAULT_MAX_WAIT_MS: f64 = 600_000.0;

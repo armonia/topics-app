@@ -185,6 +185,15 @@ impl HostPorts for DispatcherHost {
         self.app.ctx.events.publish(frame);
     }
 
+    fn machine_turns_hold(&self, session_key: &str) -> Option<String> {
+        (!crate::wire::turn_ceiling::has_place(&self.app, session_key)).then(topics_server_tasks::machine_turns_full_reason)
+    }
+
+    fn machine_turns_full(&self) -> Option<String> {
+        crate::wire::turn_ceiling::door(&self.app)?.ceiling()?.full()?;
+        Some(topics_server_tasks::machine_turns_full_reason())
+    }
+
     /// `isThisServerPrimary`: the role, the fence, the boot wait and quiet mode.
     fn is_active(&self) -> bool {
         use topics_server_fleet::primary::fence::Fence;
