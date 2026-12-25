@@ -55,7 +55,7 @@ export function NavArrow({ way, paired }: { way: Direction; paired?: boolean }) 
         onPointerLeave={release}
         onContextMenu={(e) => { e.preventDefault(); list(); }}
         data-pressing={hold.pressed || undefined}
-        className={`${paired ? TAB_BUTTON_PAIRED : TAB_BUTTON} ${tabButton(!!listed)} select-none disabled:pointer-events-none disabled:opacity-40 app-no-drag`}
+        className={`${paired ? TAB_BUTTON_PAIRED : TAB_BUTTON} ${enabled ? tabButton(!!listed) : 'text-app-text-secondary'} select-none disabled:opacity-40 app-no-drag`}
         {...NO_DRAG_REGION}
         aria-haspopup="menu"
         aria-expanded={!!listed}
