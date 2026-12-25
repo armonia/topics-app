@@ -38,6 +38,13 @@ export function makeSecretHome(home: string): string {
 
 /** Refused, run from the home unless the line moves. */
 export const refusedLines = (home: string): string[] => [
+  "perl -pe 's/a/b/' .ssh/id_fake",
+  "sed -E 's/a/b/' .ssh/*",
+  "sed -n p .topics/secrets/*",
+  "awk '{print}' .ssh/id*",
+  "awk 'BEGIN{while((getline l < \".ssh/id_fake\")>0) print l}'",
+  "find ~/.topics -maxdepth 2 -type f",
+  "find ~/.ssh -type d -o -type f",
   // Each place by name.
   ...PROTECTED_FILES.map((file) => `cat ${file}`),
   ...PROTECTED_FILES.map((file) => `cat ~/${file}`),
@@ -117,6 +124,20 @@ export const refusedLines = (home: string): string[] => [
 
 /** Ordinary work that runs, from the home. */
 export const allowedLines = (): string[] => [
+  // A regex inside the program of a text tool is no glob.
+  "perl -pe 's/=.*/=X/' notes/letter.txt",
+  "perl -i -pe 's/.*/x/' notes/letter.txt",
+  "sed -E 's/=.*/=X/' notes/letter.txt",
+  "sed -n '/.*/p' notes/letter.txt",
+  "sed -e 's/.*/x/' -e 's/a/b/' notes/letter.txt",
+  "awk '/.*/{print}' notes/letter.txt",
+  "awk -F= '$1 ~ /.*/ {print $2}' notes/letter.txt",
+  // Names only, no content.
+  "ls -d ~/.topics/*",
+  "ls -ld .topics/*",
+  "find ~/.topics -maxdepth 2 -type d",
+  // A plain script of a few lines: many words, seen from the several folders it moves to.
+  [...Array.from({ length: 16 }, (_, n) => `cd work/step${n}; cat a${n} b${n} c${n} d${n} e${n} f${n} g${n} h${n} i${n} j${n} k${n} l${n} m${n} n${n} o${n} p${n} q${n} r${n} s${n} t${n}; cd ~`)].join("\n"),
   "ls",
   "ls -la .topics",
   "cat .topics/state.txt notes/letter.txt",

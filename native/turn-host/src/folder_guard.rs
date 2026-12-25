@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::OnceLock;
 
-pub const REASON_PROTECTED: &str = "Comando bloccato: apre o elenca una cartella o un file protetto (segreti di Topics o credenziali), che gli agenti non leggono. Per una ricerca parti da una cartella più stretta, oppure escludi la voce protetta (per esempio --exclude-dir=.topics-secrets). L'API locale si legge con `topics api /api/...`.";
+pub const REASON_PROTECTED: &str = "Comando bloccato: apre o elenca una cartella o un file protetto (segreti di Topics o credenziali), che gli agenti non leggono. Per una ricerca parti da una cartella più stretta, oppure escludi la voce protetta (per esempio --exclude-dir=.topics-secrets). Per l'API locale usa gli strumenti di Topics (`topics api /api/...` se la CLI installata ha il comando).";
 pub const REASON_TOO_LONG: &str = "Comando bloccato: riga troppo lunga per essere controllata. Scrivi il contenuto in un file, o spezza il comando.";
 
 /// Longest line judged, heredoc bodies of data not counted.
@@ -22,7 +22,7 @@ const MAX_LINE: usize = 32_768;
 /// Folders a line may have moved to and still be judged from.
 const MAX_DIRS: usize = 16;
 /// Places on disk one line may ask about, repeats not counted. Past it the line is refused unjudged.
-const MAX_LOOKUPS: usize = 2_000;
+const MAX_LOOKUPS: usize = 20_000;
 /// What looking below a folder costs, in lookups.
 const BELOW_COST: usize = 20;
 
@@ -89,6 +89,10 @@ fn glob_reaches(abs: &str, items: &[Item]) -> bool {
 
 fn path_reaches(path: &str, dirs: &[String], items: &[Item], seen: &mut Seen) -> bool {
     if path.is_empty() || path.len() > 4096 || path.contains('\n') {
+        return false;
+    }
+    // A name past the file system's limit matches nothing: prose in quotes (an SQL query) is one such word.
+    if path.split(['/', '\\']).any(|s| rx!(r"\[[^\]]*\]").replace_all(s, "x").replace('*', "").chars().count() > 255) {
         return false;
     }
     dirs.iter().any(|dir| {
@@ -205,6 +209,10 @@ fn recursion(name: &str, args: &[String], piped: bool) -> Option<Walker> {
             .filter(|(i, a)| test.is_match(a) && (args.get(i + 2).is_some_and(|x| x == "-prune") || (*i > 0 && (args[i - 1] == "-not" || args[i - 1] == "!"))))
             .map(|(i, _)| args.get(i + 1).cloned().unwrap_or_default())
             .collect();
+        // Folder names are not content: `-type d` with nothing that acts on them or turns the test around.
+        if args.windows(2).any(|w| w[0] == "-type" && w[1] == "d") && !args.iter().any(|a| rx!(r"^(!|-not|-o|-or|\(|,|-exec|-execdir|-ok|-okdir|-fls|-fprintf?)$").is_match(a)) {
+            return None;
+        }
         let depth = value_of(args, rx!(r"^-maxdepth$")).first().map_or(f64::INFINITY, |v| if v.trim().is_empty() { 0.0 } else { v.trim().parse().unwrap_or(f64::INFINITY) });
         // A plain `find -name X` prints names only, and only those: harmless when nothing protected is called X.
         let combined = rx!(r"^(-o|-or|\(|,|-exec|-execdir|-ok|-okdir|-fls|-fprintf?)$");
@@ -470,6 +478,10 @@ fn judge(line: &str, dirs: &mut Vec<String>, vars: &mut Vars, items: &[Item], se
 
         // What `echo` only prints is read by nobody.
         let prints = rx!(r"(?i)^(echo|printf|write-output|write-host)$").is_match(name) && !used && !piped;
+        // The program of `sed`, `awk` and `perl`: the value of `-e`, or (not for perl) the first free word. Code, not globs.
+        let scripted = rx!(r"^(g?sed|perl|[gmn]?awk)$").is_match(name);
+        let inline = if name == "perl" { rx!(r"^-[a-zA-Z0-9]*[eE]$") } else { rx!(r"^(-[a-zA-Z]*e|--expression|--source)$") };
+        let mut program = scripted && name != "perl" && !args.iter().any(|a| matches!(a.as_str(), "-f" | "--file" | "-e" | "--expression"));
         // The first word of a search is what it looks for.
         let mut pattern = matches!(name, "grep" | "egrep" | "fgrep" | "rg" | "ag" | "ack") && !args.iter().any(|a| matches!(a.as_str(), "-e" | "-f" | "--regexp" | "--file" | "--files"));
         // Options whose value is a pattern to leave out or to compare, not a path to open.
@@ -483,6 +495,7 @@ fn judge(line: &str, dirs: &mut Vec<String>, vars: &mut Vars, items: &[Item], se
             }
             let before = if redirected || i == 0 { "" } else { judged[i - 1].text.as_str() };
             let text = w.text.as_str();
+            let mut script = false;
             if !redirected && i > first {
                 if prints {
                     continue;
@@ -490,6 +503,11 @@ fn judge(line: &str, dirs: &mut Vec<String>, vars: &mut Vars, items: &[Item], se
                 if pattern && !text.starts_with('-') && !matches!(before, "-A" | "-B" | "-C" | "-m") {
                     pattern = false;
                     continue;
+                }
+                script = scripted && inline.is_match(before);
+                if !script && program && !text.is_empty() && !text.starts_with('-') && !matches!(before, "-F" | "-v" | "-i") {
+                    script = true;
+                    program = false;
                 }
                 if takes_pattern.is_match(before) || takes_pattern.is_match(text.split('=').next().unwrap_or("")) || takes_text.is_match(before) {
                     continue;
@@ -513,13 +531,17 @@ fn judge(line: &str, dirs: &mut Vec<String>, vars: &mut Vars, items: &[Item], se
             if name == "ls" && walker.is_none() && !redirected && rx!(r"(^|[\\/])\.ssh[\\/]?$").is_match(text) {
                 continue;
             }
+            // `ls -d` prints the entries it is given and opens none.
+            if name == "ls" && walker.is_none() && !redirected && args.iter().any(|a| rx!(r"^-[a-zA-Z0-9]*d|^--directory$").is_match(a)) {
+                continue;
+            }
             // Commands that open no content: the public side of a key folder stays usable.
             if !redirected && matches!(name, "test" | "[" | "[[" | "chmod" | "chown" | "mkdir") {
                 continue;
             }
             let texts: &[&String] = if WINDOWS && w.raw != w.text { &[&w.text, &w.raw] } else { &[&w.text] };
             for value in texts.iter().flat_map(|t| values(t, vars)) {
-                if pieces(&value).iter().any(|p| path_reaches(p, &here, items, seen)) {
+                if pieces(&value).iter().any(|p| !(script && p.contains(['*', '?', '['])) && path_reaches(p, &here, items, seen)) {
                     return true;
                 }
             }
@@ -557,6 +579,10 @@ fn measured(command: &str) -> usize {
 
 /// `shellRefusal`: why this line must not run in `cwd`, or none.
 pub fn reason(command: &str, cwd: &Path) -> Option<&'static str> {
+    let home = user_home();
+    if Path::new(&topics_home(&home)).join(SWITCH_FILE).exists() {
+        return None;
+    }
     if measured(command) > MAX_LINE {
         return Some(REASON_TOO_LONG);
     }
@@ -565,7 +591,6 @@ pub fn reason(command: &str, cwd: &Path) -> Option<&'static str> {
     if walk(&cwd, &items).1 {
         return Some(REASON_PROTECTED);
     }
-    let home = user_home();
     let mut vars: Vars = [("HOME", home.clone()), ("USERPROFILE", home.clone()), ("PWD", cwd.clone()), ("TOPICS_HOME", topics_home(&home))].into_iter().map(|(k, v)| (k.to_string(), vec![v])).collect();
     let mut seen = Seen::default();
     let refused = judge(command, &mut vec![cwd], &mut vars, &items, &mut seen, 0, false);

@@ -92,6 +92,13 @@ describe("reading the local API without the token in hand", () => {
     expect((init?.headers as Record<string, string>).authorization).toBe(`Bearer ${state.token}`);
   });
 
+  test("secrets carried by an answer are hidden, counts are not", async () => {
+    const body = { children: [{ name: "a", env: { KEY: "made-up" }, apiKey: "made-up", outputTokens: 12 }], hasToken: true };
+    const fake = (async () => Response.json(body)) as unknown as typeof fetch;
+    const { text } = await readApi("/api/mcp/settings", state, fake);
+    expect(JSON.parse(text)).toEqual({ children: [{ name: "a", env: { KEY: "<hidden>" }, apiKey: "<hidden>", outputTokens: 12 }], hasToken: true });
+  });
+
   test("a path outside the API is not asked", async () => {
     const fake = (async () => { throw new Error("asked"); }) as unknown as typeof fetch;
     for (const path of ["", "http://example.com/api/x", "//example.com/api/x", "@example.com/"]) {

@@ -64,7 +64,7 @@ compile() {
   fi
   # `${a[@]+"${a[@]}"}`: an empty array under `set -u` is an error in the
   # bash 3.2 that macOS ships (and the CI runner uses).
-  bun build --compile --target="$1" "${EXTERNALS[@]}" ${assets[@]+"${assets[@]}"} ${runtime[@]+"${runtime[@]}"} "$ENTRY" "${WORKERS[@]}" --outfile "$2"
+  bun build --compile --no-compile-autoload-bunfig --target="$1" "${EXTERNALS[@]}" ${assets[@]+"${assets[@]}"} ${runtime[@]+"${runtime[@]}"} "$ENTRY" "${WORKERS[@]}" --outfile "$2"
 }
 
 # ── smoke: build a HOST binary and run it in FULL isolation, then verify + clean up.
@@ -94,7 +94,7 @@ if [ "$OS" = "smoke" ]; then
     echo "[smoke] compiling host binary ($HOST_TARGET) -> $BIN"
     ASSETS=()
     if [ -f native/topics_native.node ]; then ASSETS+=(--asset ./native/topics_native.node); fi
-    bun build --compile --target="$HOST_TARGET" "${EXTERNALS[@]}" ${ASSETS[@]+"${ASSETS[@]}"} "$ENTRY" "${WORKERS[@]}" --outfile "$BIN"
+    bun build --compile --no-compile-autoload-bunfig --target="$HOST_TARGET" "${EXTERNALS[@]}" ${ASSETS[@]+"${ASSETS[@]}"} "$ENTRY" "${WORKERS[@]}" --outfile "$BIN"
   fi
   # Worker entrypoints load only when spawned: prove it on the binary itself.
   echo "[smoke] census worker selftest"
