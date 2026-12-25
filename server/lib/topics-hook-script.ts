@@ -57,7 +57,7 @@ export function claudePaneSettings(home: string = topicsHome()): { hooks: HooksB
   const worktree = sessionWorktreeHookPath(home);
   return {
     hooks: mergeHooks(
-      shellGuardHooks(home),
+      shellGuardHooks(),
       mergeHooks(topicsHooksSettings(hookScriptPath(home)).hooks, worktree ? topicsWorktreeHooksSettings(worktree).hooks : undefined),
     ),
     permissions: { deny: [TOPICS_SECRET_CLI_RULE] },

@@ -701,4 +701,5 @@ export async function runHook(): Promise<void> {
   }
 }
 
-if (import.meta.main) await runHook();
+// No top-level await: modules that `require()` this graph would fail to load.
+if (import.meta.main) void runHook();
