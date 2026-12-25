@@ -17,8 +17,6 @@ import { WARNING_TEXT } from '../../lib/popoverStyles';
 import { BUTTON, Bar, Box, CARD, CHIP, FIGURE_COL, LINE, MoreRows, NAME_COL } from './hubUsageUi';
 import { modelName, pctText, toneAt, tokensShort, whenText, type Tr } from './hubUsageFormat';
 
-type Money = (usd: number) => string;
-
 /** The empty folder on a picker: «all» is the empty value. */
 const NO_FOLDER = '-';
 
@@ -96,7 +94,7 @@ export function SplitStrip({ usage, tr }: { usage: HubUsage | null; tr: Tr }) {
   );
 }
 
-function RepoRow({ repo, usage, money, tr }: { repo: HubUsage['repos'][number]; usage: HubUsage; money: Money; tr: Tr }) {
+function RepoRow({ repo, usage, tr }: { repo: HubUsage['repos'][number]; usage: HubUsage; tr: Tr }) {
   const locale = useLocale();
   const [open, setOpen] = useState(false);
   const Icon = open ? ChevronDown : ChevronRight;
@@ -108,32 +106,30 @@ function RepoRow({ repo, usage, money, tr }: { repo: HubUsage['repos'][number]; 
         <span className={`${NAME_COL} flex items-center gap-1 text-app-text`}><Icon size={12} aria-hidden="true" className="flex-none text-app-text-muted" /><span className="truncate">{name}</span></span>
         <Bar pct={sharePct(repo, usage)} />
         <span className={FIGURE_COL}><b className="font-semibold text-app-text">{sharePct(repo, usage)}%</b> · {tokensShort(repo.tokens, locale)}</span>
-        <span className="w-14 flex-none text-right text-mini text-app-text-muted">{money(repo.listUsd)}</span>
       </button>
       {open && repo.branches.map((b) => (
         <div key={b.key} data-testid="hub-usage-branch-row" data-branch={b.key} className={`${LINE} bg-app-hover/40 pl-7 tabular-nums`}>
           <span className={`${NAME_COL} w-24 text-app-text-secondary`}>{b.key === '' ? tr('hubUsage.noBranch') : b.key}</span>
           <Bar pct={sharePct(b, usage)} tone="bg-app-text-tertiary" />
           <span className={FIGURE_COL}>{sharePct(b, usage)}% · {tokensShort(b.tokens, locale)}</span>
-          <span className="w-14 flex-none text-right text-mini text-app-text-muted">{money(b.listUsd)}</span>
         </div>
       ))}
     </>
   );
 }
 
-/** The Claude tokens of the window per git folder, its branches one click away. */
-export function ByRepo({ usage, money, tr }: { usage: HubUsage | null; money: Money; tr: Tr }) {
+/** The Claude tokens of the window per git folder, its branches one click away. No share of the week: the project's own is READ in the box above. */
+export function ByRepo({ usage, tr }: { usage: HubUsage | null; tr: Tr }) {
   const locale = useLocale();
   const repos = usage?.repos ?? [];
   const tail = repos.slice(KEEP);
   return (
     <Box testId="hub-usage-repos" icon={<FolderGit2 size={13} />} title={tr('hubUsage.byRepo')} meta={tr('hubUsage.byRepoMeta')}>
       {usage && repos.length === 0 && <p className="px-3 py-2 text-mini text-app-text-muted">{tr('hubUsage.noData')}</p>}
-      {usage && repos.slice(0, KEEP).map((r) => <RepoRow key={r.key} repo={r} usage={usage} money={money} tr={tr} />)}
+      {usage && repos.slice(0, KEEP).map((r) => <RepoRow key={r.key} repo={r} usage={usage} tr={tr} />)}
       {usage && tail.length > 0 && (
         <MoreRows testId="hub-usage-repo-rest" label={tr('hubUsage.rest', { n: tail.length })} figure={tokensShort(tail.reduce((s, r) => s + r.tokens, 0), locale)}>
-          {tail.map((r) => <RepoRow key={r.key} repo={r} usage={usage} money={money} tr={tr} />)}
+          {tail.map((r) => <RepoRow key={r.key} repo={r} usage={usage} tr={tr} />)}
         </MoreRows>
       )}
     </Box>

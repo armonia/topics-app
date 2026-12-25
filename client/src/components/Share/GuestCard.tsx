@@ -9,6 +9,7 @@ import { canGuestStart, guestStartRequest } from './guestStart';
 import { apiFetch } from '../../lib/shell/net';
 import { Spinner } from '../Shared/Spinner';
 import { useTextDraft } from '../../hooks/useTextDraft';
+import { DraftConflict } from '../Shared/DraftConflict';
 
 /**
  * ONE SHARED CARD, AT THE LEVEL IT WAS SHARED AT.
@@ -73,7 +74,7 @@ export function GuestCard({ task, onChanged }: {
   const [thread, setThread] = useState<ThreadComment[] | null>(null);
   const [comment, setComment, clearComment] = useTextDraft(`guest:${task.id}:comment`);
   const [editing, setEditing] = useState(false);
-  const [text, setText, clearText] = useTextDraft(`guest:${task.id}:text`, task.text);
+  const [text, setText, clearText, textConflict] = useTextDraft(`guest:${task.id}:text`, task.text);
   const draft = editing ? text : null;
   const closeEditor = () => { clearText(); setEditing(false); };
   const [busy, setBusy] = useState(false);
@@ -124,7 +125,7 @@ export function GuestCard({ task, onChanged }: {
 
   const saveText = async () => {
     const text = (draft ?? '').trim();
-    if (!text || busy) return;
+    if (!text || busy || textConflict) return;
     if (text === task.text) { closeEditor(); return; }
     setBusy(true); setFailed(false);
     try {
@@ -171,6 +172,7 @@ export function GuestCard({ task, onChanged }: {
     <li className="rounded-lg border border-app-border px-3 py-2.5" data-testid="guest-card">
       {draft !== null ? (
         <div className="space-y-1.5">
+          <DraftConflict conflict={textConflict} />
           <textarea
             ref={areaRef}
             value={text}

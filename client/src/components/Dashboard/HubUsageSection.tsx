@@ -17,8 +17,9 @@
  * silent the numbers keep their last reading under a pill that says since when.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useQuotaShare } from '../../state/quotaRate';
 import {
-  AlertTriangle, BarChart3, Bot, CheckCircle, Clock, Coins, KeyRound, Loader, PiggyBank, Receipt, RefreshCw,
+  AlertTriangle, ArrowUpDown, BarChart3, Bot, CheckCircle, Clock, Gauge, KeyRound, Loader, RefreshCw, TrendingUp,
 } from 'lucide-react';
 import { useLocale, useT } from '../../hooks/useT';
 import { addCatalogue } from '../../lib/i18n';
@@ -29,8 +30,8 @@ import { writeHubProjectSettings } from '../../lib/hubProjectSettings';
 import { useHubLive, refreshHubLive } from '../../state/hubLive';
 import { startVisibleInterval } from '../../state/documentVisibility';
 import {
-  HUB_USAGE_DAYS, bucketTotals, chartLayers, formatCurrency, museFolders, museJobs, museWeekTokens, overCap, planCostForWindow, familiesByProject, projectDetails, projectShares,
-  proxyAttribution, readHubUsage, readQuotaReadings, savingOf, type QuotaReadingRow, tokenParts, exchangeRateOf, type HubUsage, type HubUsageDays, type HubUsageFilter,
+  HUB_USAGE_DAYS, bucketTotals, chartLayers, museFolders, museJobs, museWeekTokens, overCap, planCostForWindow, familiesByProject, projectDetails, projectShares,
+  proxyAttribution, readHubUsage, readQuotaReadings, planYield, type QuotaReadingRow, tokenParts, type HubUsage, type HubUsageDays, type HubUsageFilter,
 } from '../../lib/hubUsage';
 import { NO_USAGE_FILTER, usageFilterQuery } from '../../../../shared/hub-usage';
 import type { DashboardKPIs } from '../../lib/api';
@@ -118,12 +119,12 @@ export function HubUsageSection({ kpis, children }: { kpis: DashboardKPIs | null
   const hubAt = answering ? Math.max(live.pace?.at ?? 0, reads?.at ?? 0) || null : (reads?.at || null);
   const [failure, setFailure] = useState<string | null>(null);
 
-  const exchangeRate = exchangeRateOf(reads?.settings);
-  const money = useCallback((usd: number) => formatCurrency(usd, exchangeRate, locale), [exchangeRate, locale]);
+  const quotaOf = useQuotaShare();
   const usage = reads?.usage ?? null;
   // Narrowed to one account, the saving is its tokens against its own plan.
   const planCost = useMemo(() => planCostForWindow(reads?.profiles, days, filter.account), [reads?.profiles, days, filter.account]);
-  const saving = usage && planCost ? savingOf(usage.totals.listUsd, planCost.usd) : null;
+  const ratio = usage && planCost ? planYield(usage.totals.listUsd, planCost.usd) : null;
+  const ratioText = ratio === null ? null : tr('hubUsage.kpi.ratio', { ratio: ratio.toLocaleString(locale === 'it' ? 'it-IT' : 'en-US', { maximumFractionDigits: 1 }) });
   const projects = useMemo(() => projectShares(reads?.live), [reads?.live]);
   const decision = overCap(projects);
   const jobs = usage ? museJobs(reads?.queue, usage.sinceMs) : null;
@@ -169,16 +170,14 @@ export function HubUsageSection({ kpis, children }: { kpis: DashboardKPIs | null
         <UsageFilters usage={usage} filter={filter} days={days} onChange={setFilter} tr={tr} />
 
         <div data-testid="hub-usage-kpis" className="grid grid-cols-5 gap-2 @max-2xl:grid-cols-2">
-          <Kpi testId="hub-usage-kpi-tokens" icon={<Coins size={14} />} top={tr('hubUsage.kpi.tokensTop')} label={tr(`hubUsage.kpi.tokens.${days}`)}
+          <Kpi testId="hub-usage-kpi-tokens" icon={<ArrowUpDown size={14} />} top={tr('hubUsage.kpi.tokensTop')} label={tr(`hubUsage.kpi.tokens.${days}`)}
             value={usage ? <Tokens n={usage.totals.tokens} locale={locale} unit={tr('hubUsage.kpi.tokensUnit')} /> : null} />
-          <Kpi testId="hub-usage-kpi-list" icon={<Receipt size={14} />} top={tr('hubUsage.kpi.listTop')} label={tr('hubUsage.kpi.list')}
-            value={usage ? money(usage.totals.listUsd) : null} />
+          <Kpi testId="hub-usage-kpi-list" icon={<Gauge size={14} />} top={tr('hubUsage.kpi.listTop')} label={tr('hubUsage.kpi.list')}
+            value={usage ? quotaOf(usage.totals.listUsd) : null} />
           <Kpi testId="hub-usage-kpi-paid" icon={<KeyRound size={14} />} label={tr('hubUsage.kpi.paid')}
-            top={planCost ? (planCost.plans === 1 ? tr('hubUsage.kpi.paidOne') : tr('hubUsage.kpi.paidMany', { n: planCost.plans })) : ''}
-            value={planCost ? money(planCost.usd) : null} />
-          <Kpi testId="hub-usage-kpi-saved" icon={<PiggyBank size={14} />} label={tr('hubUsage.kpi.saved')} good
-            top={saving?.ratio != null ? tr('hubUsage.kpi.ratio', { ratio: saving.ratio.toLocaleString(locale === 'it' ? 'it-IT' : 'en-US', { maximumFractionDigits: 1 }) }) : ''}
-            value={saving ? money(saving.savedUsd) : null} />
+            top={tr('hubUsage.kpi.paidTop')} value={planCost ? planCost.plans : null} />
+          <Kpi testId="hub-usage-kpi-saved" icon={<TrendingUp size={14} />} label={tr('hubUsage.kpi.saved')} good
+            top={tr('hubUsage.kpi.savedTop')} value={ratioText} />
           <Kpi testId="hub-usage-kpi-muse" icon={<Bot size={14} />} top={tr('hubUsage.kpi.museTop')} label={tr('hubUsage.kpi.muse')} wide
             value={jobs === null ? null : <>{jobs}<small className="ml-0.75 text-mini font-normal text-app-text-muted">{tr('hubUsage.kpi.museUnit')}</small></>} />
         </div>
@@ -190,21 +189,21 @@ export function HubUsageSection({ kpis, children }: { kpis: DashboardKPIs | null
           </p>
         )}
 
-        <ModelChart usage={usage} locale={locale} money={money} tr={tr} />
+        <ModelChart usage={usage} locale={locale} quotaOf={quotaOf} tr={tr} />
 
         <div className="grid grid-cols-3 gap-3 @max-4xl:grid-cols-1">
-          <ByModel usage={usage} money={money} tr={tr} />
-          <ByAccount readings={reads?.readings ?? null} profiles={reads?.profiles} usage={usage} pace={live.pace?.data} gates={live.gates?.data} money={money} tr={tr} />
+          <ByModel usage={usage} quotaOf={quotaOf} tr={tr} />
+          <ByAccount readings={reads?.readings ?? null} profiles={reads?.profiles} usage={usage} pace={live.pace?.data} gates={live.gates?.data} tr={tr} />
           <ByProject live={reads?.live} details={details} tr={tr} />
         </div>
 
         <div className="grid grid-cols-3 gap-3 @max-4xl:grid-cols-1">
-          <ByRepo usage={usage} money={money} tr={tr} />
+          <ByRepo usage={usage} tr={tr} />
           <MuseByFolder folders={museFolders(reads?.projects)} tr={tr} />
           <ProxyAttributionBox data={proxyAttribution(reads?.projects)} tr={tr} />
         </div>
 
-        <Saving usage={usage} planCost={planCost} saved={saving?.savedUsd ?? null} museTokens={museWeekTokens(reads?.projects)} money={money} tr={tr} />
+        <Saving usage={usage} planCost={planCost} ratio={ratioText} museTokens={museWeekTokens(reads?.projects)} quotaOf={quotaOf} tr={tr} />
 
         <BoardWork kpis={kpis} locale={locale} tr={tr} />
         {children}
@@ -276,7 +275,7 @@ function Kpi({ testId, icon, top, label, value, good = false, wide = false }: {
 }
 
 /** The Claude tokens (or their list price) per model over the window, stacked. */
-function ModelChart({ usage, locale, money, tr }: { usage: HubUsage | null; locale: string; money: (usd: number) => string; tr: Tr }) {
+function ModelChart({ usage, locale, quotaOf, tr }: { usage: HubUsage | null; locale: string; quotaOf: (usd: number) => string; tr: Tr }) {
   const [metric, setMetric] = useState<'tokens' | 'listUsd'>('tokens');
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(600);
@@ -298,7 +297,7 @@ function ModelChart({ usage, locale, money, tr }: { usage: HubUsage | null; loca
   const xStep = n <= 1 ? 0 : cw / (n - 1);
   const x = (i: number) => (n <= 1 ? P.l + cw / 2 : P.l + xStep * i);
   const y = (v: number) => P.t + ch - (max > 0 ? (ch * v) / max : 0);
-  const fmtAxis = (v: number) => (metric === 'tokens' ? `${tokenParts(v, locale).value}${tokenParts(v, locale).unit}` : money(v));
+  const fmtAxis = (v: number) => (metric === 'tokens' ? `${tokenParts(v, locale).value}${tokenParts(v, locale).unit}` : quotaOf(v));
   const displayLocale = locale === 'it' ? 'it-IT' : 'en-US';
   const label = (ms: number) => (usage?.unit === 'hour'
     ? new Date(ms).toLocaleTimeString(displayLocale, { hour: '2-digit' })
@@ -357,7 +356,7 @@ function ModelChart({ usage, locale, money, tr }: { usage: HubUsage | null; loca
               return (
                 <rect key={ms} data-testid="hub-usage-bucket" x={left} y={P.t} width={Math.max(1, Math.min(P.l + cw, x(i) + half) - left)} height={ch}
                   fill="transparent">
-                  <title>{tr('hubUsage.chart.bucket', { when: bucketLabel(ms), tokens: tokensShort(t.tokens, locale), money: money(t.listUsd) })}</title>
+                  <title>{tr('hubUsage.chart.bucket', { when: bucketLabel(ms), tokens: tokensShort(t.tokens, locale), share: quotaOf(t.listUsd) })}</title>
                 </rect>
               );
             })}

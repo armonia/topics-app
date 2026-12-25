@@ -133,6 +133,8 @@ const streamEndSchema = z.object({
   usagePromptTokens: z.optional(z.number()),
   usageCompletionTokens: z.optional(z.number()),
   costCents: z.optional(z.number()),
+  /** Estimated points of an account's week (100 = the whole week); absent when the quota history cannot tell. */
+  quotaPct: z.optional(z.number()),
   // Il modello del turno, accanto al costo che ha prodotto. Va sul filo per la
   // stessa ragione per cui ci va lo scorporo della cache: la UI mostra il piede
   // del messaggio appena il turno finisce, senza rileggere la history. Assente
@@ -510,6 +512,7 @@ const streamUsageSchema = z.looseObject({
   cacheCreation1hTokens: z.number(),
   /** Costo stimato finora in centesimi, quando il modello e' tariffabile. */
   costCents: z.optional(z.number()),
+  quotaPct: z.optional(z.number()),
   model: z.optional(z.string()),
 });
 
@@ -854,6 +857,8 @@ const personKeyChangedSchema = z.looseObject({
 const personKeyEnrollRequestedSchema = z.looseObject({
   type: z.literal('person-key:enroll-requested'),
   fingerprint: z.string(),
+  /** Absent for the Mac's key (the phone approves); `passkey` for the phone's passkey (the Mac approves). */
+  kind: z.optional(z.literal('passkey')),
 });
 
 const machineUpdatedSchema = z.looseObject({
@@ -1437,6 +1442,9 @@ const turnSnapshotSchema = z.looseObject({
   stopped: z.optional(z.array(z.looseObject(turnStateEntry))),
 });
 
+/** A chat entered or left the line of the machine's turn ceiling: its own turn waits for room. */
+const turnQueuedSchema = z.looseObject({ type: z.literal('turn:queued'), sessionKey: z.string(), queued: z.boolean(), machine: z.optional(z.string()) });
+
 /**
  * A session's named background work changed (a task listed or gone, a Monitor
  * recognised): windows refetch `GET /api/topics/streaming` now rather than at
@@ -1473,6 +1481,7 @@ const OUTBOUND_SCHEMAS = {
   // Turn ledger
   'turn:state': turnStateSchema,
   'turn:snapshot': turnSnapshotSchema,
+  'turn:queued': turnQueuedSchema,
   // Stream
   'stream:end': streamEndSchema,
   'stream:action': streamActionSchema,
@@ -1731,6 +1740,7 @@ export const OUTBOUND_FRAME_CLASSES: Record<OutboundType, OutboundFrameClass> = 
   'topic:switch:complete': 'global',
   'topic:updated': 'global',
   'topics:reordered': 'global',
+  'turn:queued': 'global',
   'turn:snapshot': 'global',
   'turn:state': 'global',
   'typing': 'topic',

@@ -12,7 +12,9 @@
  * only a person answers. Putting it back in todo grants one more full budget, because
  * every stop leaves a note in the thread and the ceiling is multiplied by the stops + 1.
  */
+import { spendWords } from "../../shared/usage-amount";
 import type { Task, TaskService } from "./tasks";
+import { quietly } from "./task-dispatcher-spend-cap";
 import type { TaskAttemptStore } from "./task-attempts";
 
 export const DEFAULT_CARD_ATTEMPT_CAP = 8;
@@ -43,9 +45,10 @@ export interface CardCapInput {
   lastCause: string | null;
   attemptCap: number;
   costCapCents: number | null;
+  /** The card's tokens and the measured rate: the words come in quota, or in tokens without a rate. */
+  tokens?: number | null;
+  pointsPerUsd?: number | null;
 }
-
-const dollars = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 
 /** The one-line question when the card is over a ceiling, null when it may run. */
 export function cardCapQuestion(i: CardCapInput): string | null {
@@ -54,11 +57,12 @@ export function cardCapQuestion(i: CardCapInput): string | null {
   const overCost = i.costCapCents != null && i.costCents >= i.costCapCents * budgets;
   if (!overAttempts && !overCost) return null;
   const cause = (i.lastCause ?? "").split("\n").map((l) => l.trim()).find(Boolean)?.slice(0, 160) ?? "non scritta"; // allow-italian: user-facing board comment
+  const { spent, cap } = spendWords({ spentCents: i.costCents, capCents: i.costCapCents ?? 0, tokens: i.tokens, pointsPerUsd: i.pointsPerUsd }, "it");
   const grant = [
     i.attemptCap > 0 ? `${i.attemptCap} tentativi` : null, // allow-italian: user-facing board comment
-    i.costCapCents != null ? dollars(i.costCapCents) : null,
+    i.costCapCents != null ? cap ?? "un altro tetto di consumo" : null, // allow-italian: user-facing board comment
   ].filter(Boolean).join(" o ");
-  return `${CARD_CAP_NOTE_PREFIX} ${i.attempts} tentativi, ${dollars(i.costCents)} spesi, ultima causa: ${cause}. ` + // allow-italian: user-facing board comment
+  return `${CARD_CAP_NOTE_PREFIX} ${i.attempts} tentativi, ${spent ? `${spent} consumati, ` : ""}ultima causa: ${cause}. ` + // allow-italian: user-facing board comment
     `Non riparte da sola: rimettila in Todo per altri ${grant}, oppure chiudila.`; // allow-italian: user-facing board comment
 }
 
@@ -67,6 +71,7 @@ export interface CardCapDeps {
   attempts?: TaskAttemptStore;
   broadcast: (event: { type: "task:updated"; projectId: string; task: Task }) => void;
   log: (msg: string, err?: unknown) => void;
+  pointsPerUsd?: () => number | null;
   env?: Record<string, string | undefined>;
 }
 
@@ -91,6 +96,7 @@ export function stopCardsOverCap(deps: CardCapDeps, ready: Task[]): Set<string> 
       const last = rows[rows.length - 1];
       const question = cardCapQuestion({
         attempts: rows.length, costCents, priorStops, attemptCap, costCapCents,
+        tokens: t.agentTokens, pointsPerUsd: quietly(deps.pointsPerUsd),
         lastCause: t.dispatchError || last?.error || last?.summary || null,
       });
       if (!question) continue;

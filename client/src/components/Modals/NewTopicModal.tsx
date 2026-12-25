@@ -1,44 +1,44 @@
 import { useState, useEffect, useRef } from 'react';
-import { X, AlertCircle } from 'lucide-react';
+import { AlertCircle } from 'lucide-react';
 import type { CreateTopicRequest, TopicTemplate, Topic, Project, Worktree, WSMessage } from '../../types';
 import { TopicIcon, DEFAULT_TOPIC_ICON } from '@/lib/topicIcons';
-import { MODAL_BACKDROP, MODAL_PANEL } from '../../lib/modalStyles';
-import { useModalDialog } from '../../hooks/useModalDialog';
-import { useExitGhost } from '../../lib/exitGhost';
+import { useT } from '../../hooks/useT';
 import { projectsApi, worktreesApi } from '../../lib/api';
 import { useWorktrees } from '../../hooks/useWorktrees';
+import { Dialog, DialogButton } from '../Shared/Dialog';
 import { Select } from '../Shared/Select';
 import { Spinner } from '../Shared/Spinner';
 import { useTextDraft } from '../../hooks/useTextDraft';
 
+/** `name` and `description` are catalogue keys; the prompt is what the model reads. */
 const TEMPLATES: TopicTemplate[] = [
   {
-    name: 'Code Review',
+    name: 'dialogs.newChat.template.review',
     icon: 'Search',
     color: '#7c3aed',
     systemPrompt: 'You are an expert code reviewer. Focus on code quality, best practices, potential bugs, performance issues, and security concerns. Provide specific, actionable feedback.',
-    description: 'Get expert code review feedback',
+    description: 'dialogs.newChat.template.reviewHint',
   },
   {
-    name: 'Brainstorming',
+    name: 'dialogs.newChat.template.brainstorm',
     icon: 'Lightbulb',
     color: '#eab308',
     systemPrompt: 'You are a creative brainstorming partner. Help generate ideas, explore possibilities, and think outside the box. Build on ideas and suggest creative combinations.',
-    description: 'Generate and explore ideas',
+    description: 'dialogs.newChat.template.brainstormHint',
   },
   {
-    name: 'Debug Helper',
+    name: 'dialogs.newChat.template.debug',
     icon: 'Bug',
     color: '#dc2626',
     systemPrompt: 'You are a debugging expert. Help identify root causes, suggest debugging strategies, and provide solutions. Ask clarifying questions when needed to narrow down the issue.',
-    description: 'Diagnose and fix issues',
+    description: 'dialogs.newChat.template.debugHint',
   },
   {
-    name: 'Writing',
+    name: 'dialogs.newChat.template.writing',
     icon: 'PenLine',
     color: '#059669',
     systemPrompt: 'You are a writing assistant. Help with drafting, editing, and improving text. Focus on clarity, tone, and structure. Suggest improvements while maintaining the author\'s voice.',
-    description: 'Draft and improve text',
+    description: 'dialogs.newChat.template.writingHint',
   },
 ];
 
@@ -73,11 +73,11 @@ interface NewTopicModalProps {
 }
 
 export function NewTopicModal({ isOpen, onClose, onCreate, projectPath, worktreeId, onMessage }: NewTopicModalProps) {
+  const tr = useT();
   const [name, setName] = useState('');
   const [selectedTemplate, setSelectedTemplate] = useState<TopicTemplate | null>(null);
   const [showTemplates, setShowTemplates] = useState(true);
   const inputRef = useRef<HTMLInputElement>(null);
-  const panelRef = useRef<HTMLDivElement>(null);
   // False once the modal unmounts — lets the waitForReady poll chain bail
   // instead of firing setTimeout for up to 15s against a dead component.
   const aliveRef = useRef(true);
@@ -145,9 +145,9 @@ export function NewTopicModal({ isOpen, onClose, onCreate, projectPath, worktree
         if (!aliveRef.current) { reject(new Error('Modal closed')); return; }
         const wt = worktreeById(id);
         if (wt && wt.status === 'ready') { resolve(wt); return; }
-        if (wt && wt.status === 'error') { reject(new Error(wt.errorMessage || 'Worktree creation failed')); return; }
+        if (wt && wt.status === 'error') { reject(new Error(wt.errorMessage || tr('dialogs.newChat.worktree.failed'))); return; }
         if (Date.now() - start >= timeoutMs) {
-          reject(new Error('Worktree creation timed out'));
+          reject(new Error(tr('dialogs.newChat.worktree.timeout')));
           return;
         }
         setTimeout(tick, 200);
@@ -159,13 +159,13 @@ export function NewTopicModal({ isOpen, onClose, onCreate, projectPath, worktree
   const handleCreate = async () => {
     if (submitting) return;
     setSubmitError(null);
-    const finalName = name.trim() || selectedTemplate?.name || 'New Chat';
+    const finalName = name.trim() || (selectedTemplate ? tr(selectedTemplate.name) : 'New Chat');
 
     let worktreeId: string | undefined;
     try {
       if (project && wtMode === 'pick-existing') {
         if (!pickedWorktreeId) {
-          setSubmitError('Pick a worktree to bind, or switch to "Use project path directly".');
+          setSubmitError(tr('dialogs.newChat.worktree.pickFirst'));
           return;
         }
         worktreeId = pickedWorktreeId;
@@ -196,7 +196,7 @@ export function NewTopicModal({ isOpen, onClose, onCreate, projectPath, worktree
       const topic = await onCreate(data);
       if (topic) { clearInitialMessage(); onClose(); }
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to create topic';
+      const message = err instanceof Error ? err.message : tr('dialogs.newChat.failed');
       setSubmitError(message);
     } finally {
       setSubmitting(false);
@@ -205,47 +205,41 @@ export function NewTopicModal({ isOpen, onClose, onCreate, projectPath, worktree
 
   const handleSelectTemplate = (template: TopicTemplate) => {
     setSelectedTemplate(template);
-    if (!name.trim()) setName(template.name);
+    if (!name.trim()) setName(tr(template.name));
     setShowTemplates(false);
   };
 
-  // Escape chiude, il Tab resta dentro, il focus torna da dove è partito. Sta
-  // PRIMA dell'uscita anticipata (regole degli hook) ed è gated su `isOpen`.
-  useModalDialog({ open: isOpen, onClose, panelRef, initialFocusRef: inputRef });
-  // Closing unmounts the dialog at once; the veil and the card fade out as an
-  // inert copy (lib/exitGhost, MOTION-04), like settings and the palette.
-  const overlayRef = useRef<HTMLDivElement>(null);
-  useExitGhost(overlayRef, isOpen, 'modal');
-
   if (!isOpen) return null;
 
+  // Written by hand: a name taken from a template is not, and is one press away.
+  const written = [name === (selectedTemplate && tr(selectedTemplate.name)) ? '' : name, initialMessage, newWtName, newWtBaseRef === 'main' ? '' : newWtBaseRef]
+    .some((text) => text.trim() !== '');
   const showPicker = !!project;
   const hasReadyWorktrees = readyWorktrees.length > 0;
 
   return (
-    <div ref={overlayRef} className="fixed inset-0 z-50 flex items-center justify-center" onClick={onClose} role="presentation">
-      <div className={`absolute ${MODAL_BACKDROP}`} aria-hidden="true" />
-      <div
-        ref={panelRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="new-topic-title"
-        className={`relative w-full max-w-md mx-4 max-h-[90vh] overflow-y-auto ${MODAL_PANEL}`}
-        onClick={e => e.stopPropagation()}
-      >
-        {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-app-border">
-          <h2 id="new-topic-title" className="text-title font-semibold text-app-text">New Topic</h2>
-          <button onClick={onClose} className="w-8 h-8 flex items-center justify-center rounded hover:bg-black/5 dark:hover:bg-white/5 text-app-text-tertiary hover:text-app-text transition-colors" aria-label="Close dialog">
-            <X size={14} />
-          </button>
-        </div>
-
-        <div className="p-5 space-y-4">
+    <Dialog
+      width="ask"
+      title={tr('dialogs.newChat.title')}
+      onClose={onClose}
+      unsaved={written}
+      initialFocusRef={inputRef}
+      testId="new-chat-dialog"
+      footer={(close) => (
+        <>
+          <DialogButton onClick={close} disabled={submitting}>{tr('common.cancel')}</DialogButton>
+          <DialogButton tone="primary" onClick={() => { void handleCreate(); }} disabled={(!name.trim() && !selectedTemplate) || submitting}>
+            {submitting && <Spinner size={11} box={13} tone="current" />}
+            {tr(submitting && wtMode === 'create-new' ? 'dialogs.newChat.settingUp' : 'dialogs.newChat.create')}
+          </DialogButton>
+        </>
+      )}
+    >
+        <div className="space-y-4">
           {/* Topic name */}
           <div>
             <label className="block text-prose font-medium text-app-text mb-1.5">
-              Topic Name
+              {tr('dialogs.newChat.name')}
             </label>
             <input
               ref={inputRef}
@@ -254,9 +248,8 @@ export function NewTopicModal({ isOpen, onClose, onCreate, projectPath, worktree
               onChange={e => setName(e.target.value)}
               onKeyDown={e => {
                 if (e.key === 'Enter' && !submitting) handleCreate();
-                if (e.key === 'Escape') onClose();
               }}
-              placeholder="Enter topic name..."
+              placeholder={tr('dialogs.newChat.namePlaceholder')}
               disabled={submitting}
               className="w-full px-3 py-2 border border-app-border-light rounded-lg text-prose bg-surface dark:bg-elevated text-app-text placeholder-app-placeholder focus:outline-none focus:ring-2 focus:ring-primary transition-colors disabled:opacity-60"
             />
@@ -266,7 +259,7 @@ export function NewTopicModal({ isOpen, onClose, onCreate, projectPath, worktree
           {showTemplates && (
             <div>
               <label className="block text-prose font-medium text-app-text mb-2">
-                Or start from a template
+                {tr('dialogs.newChat.orTemplate')}
               </label>
               <div className="grid grid-cols-2 gap-2">
                 {TEMPLATES.map(template => (
@@ -281,9 +274,9 @@ export function NewTopicModal({ isOpen, onClose, onCreate, projectPath, worktree
                   >
                     <div className="flex items-center gap-2 mb-1">
                       <TopicIcon name={template.icon} size={16} color={template.color} />
-                      <span className="text-prose font-medium text-app-text">{template.name}</span>
+                      <span className="text-prose font-medium text-app-text">{tr(template.name)}</span>
                     </div>
-                    <p className="text-mini text-app-text-muted">{template.description}</p>
+                    <p className="text-mini text-app-text-muted">{tr(template.description)}</p>
                   </button>
                 ))}
               </div>
@@ -297,17 +290,17 @@ export function NewTopicModal({ isOpen, onClose, onCreate, projectPath, worktree
                 <div className="flex items-center gap-2">
                   <TopicIcon name={selectedTemplate.icon} size={16} color={selectedTemplate.color} />
                   <span className="text-prose font-medium text-app-text">
-                    {selectedTemplate.name} Template
+                    {tr('dialogs.newChat.usingTemplate', { name: tr(selectedTemplate.name) })}
                   </span>
                 </div>
                 <button
                   onClick={() => { setSelectedTemplate(null); setShowTemplates(true); }}
                   className="text-compact text-primary hover:text-primary-hover"
                 >
-                  Change
+                  {tr('dialogs.newChat.changeTemplate')}
                 </button>
               </div>
-              <p className="text-mini text-app-text-muted">{selectedTemplate.description}</p>
+              <p className="text-mini text-app-text-muted">{tr(selectedTemplate.description)}</p>
             </div>
           )}
 
@@ -315,10 +308,10 @@ export function NewTopicModal({ isOpen, onClose, onCreate, projectPath, worktree
           {showPicker && (
             <div className="border-t border-app-border-light pt-4">
               <label className="block text-prose font-medium text-app-text mb-2">
-                Working tree for this topic
+                {tr('dialogs.newChat.worktree.title')}
               </label>
               <p className="text-mini text-app-text-muted mb-2">
-                Topics bound to a worktree run inside an isolated branch. Default keeps the legacy behaviour: the topic uses the project's main directory.
+                {tr('dialogs.newChat.worktree.hint')}
               </p>
               <div className="space-y-2">
                 <label className="flex items-start gap-2 cursor-pointer">
@@ -331,7 +324,7 @@ export function NewTopicModal({ isOpen, onClose, onCreate, projectPath, worktree
                     disabled={submitting}
                     className="mt-0.5"
                   />
-                  <span className="text-compact text-app-text">Use project path directly</span>
+                  <span className="text-compact text-app-text">{tr('dialogs.newChat.worktree.direct')}</span>
                 </label>
                 <label className={`flex items-start gap-2 ${hasReadyWorktrees ? 'cursor-pointer' : 'opacity-50 cursor-not-allowed'}`}>
                   <input
@@ -344,9 +337,9 @@ export function NewTopicModal({ isOpen, onClose, onCreate, projectPath, worktree
                     className="mt-0.5"
                   />
                   <span className="text-compact text-app-text">
-                    Pick existing worktree
+                    {tr('dialogs.newChat.worktree.existing')}
                     {!hasReadyWorktrees && (
-                      <span className="ml-2 text-app-text-muted">(none ready)</span>
+                      <span className="ml-2 text-app-text-muted">{tr('dialogs.newChat.worktree.noneReady')}</span>
                     )}
                   </span>
                 </label>
@@ -358,7 +351,7 @@ export function NewTopicModal({ isOpen, onClose, onCreate, projectPath, worktree
                     ariaLabel="Worktree"
                     className="w-[calc(100%-1.25rem)] ml-5"
                     options={[
-                      { value: '', label: 'Choose…' },
+                      { value: '', label: tr('dialogs.newChat.worktree.choose') },
                       ...readyWorktrees.map(wt => ({
                         value: wt.id,
                         label: wt.name,
@@ -377,7 +370,7 @@ export function NewTopicModal({ isOpen, onClose, onCreate, projectPath, worktree
                     disabled={submitting}
                     className="mt-0.5"
                   />
-                  <span className="text-compact text-app-text">Create new worktree</span>
+                  <span className="text-compact text-app-text">{tr('dialogs.newChat.worktree.new')}</span>
                 </label>
                 {wtMode === 'create-new' && (
                   <div className="ml-5 space-y-2 p-2 rounded-md border border-app-border-light bg-app-hover/40">
@@ -390,7 +383,7 @@ export function NewTopicModal({ isOpen, onClose, onCreate, projectPath, worktree
                           onChange={() => setNewWtMode('branch')}
                           disabled={submitting}
                         />
-                        new branch
+                        {tr('dialogs.newChat.worktree.modeBranch')}
                       </label>
                       <label className="flex items-center gap-1.5 text-mini text-app-text">
                         <input
@@ -400,7 +393,7 @@ export function NewTopicModal({ isOpen, onClose, onCreate, projectPath, worktree
                           onChange={() => setNewWtMode('reuse')}
                           disabled={submitting}
                         />
-                        reuse branch
+                        {tr('dialogs.newChat.worktree.modeReuse')}
                       </label>
                       <label className="flex items-center gap-1.5 text-mini text-app-text">
                         <input
@@ -410,12 +403,12 @@ export function NewTopicModal({ isOpen, onClose, onCreate, projectPath, worktree
                           onChange={() => setNewWtMode('detached')}
                           disabled={submitting}
                         />
-                        detached
+                        {tr('dialogs.newChat.worktree.modeDetached')}
                       </label>
                     </div>
                     <div>
                       <label className="block text-mini text-app-text-muted mb-0.5">
-                        {newWtMode === 'branch' ? 'Base ref' : newWtMode === 'reuse' ? 'Existing branch' : 'Ref'}
+                        {tr(newWtMode === 'branch' ? 'dialogs.newChat.worktree.baseRef' : newWtMode === 'reuse' ? 'dialogs.newChat.worktree.existingBranch' : 'dialogs.newChat.worktree.ref')}
                       </label>
                       <input
                         type="text"
@@ -428,7 +421,7 @@ export function NewTopicModal({ isOpen, onClose, onCreate, projectPath, worktree
                     </div>
                     <div>
                       <label className="block text-mini text-app-text-muted mb-0.5">
-                        Name <span className="text-app-text-muted">(auto-generated when blank)</span>
+                        {tr('dialogs.newChat.worktree.name')} <span className="text-app-text-muted">{tr('dialogs.newChat.worktree.nameHint')}</span>
                       </label>
                       <input
                         type="text"
@@ -449,15 +442,15 @@ export function NewTopicModal({ isOpen, onClose, onCreate, projectPath, worktree
           {/* Phase C · TOPIC-IM-01: optional one-shot initial message */}
           <div>
             <label className="block text-prose font-medium text-app-text mb-1.5">
-              Initial message <span className="text-app-text-muted font-normal">(optional)</span>
+              {tr('dialogs.newChat.firstMessage')} <span className="text-app-text-muted font-normal">{tr('dialogs.newChat.optional')}</span>
             </label>
             <p className="text-mini text-app-text-muted mb-2">
-              Type your first prompt now. It is sent as the chat's first message as soon as the chat is created, so you don't have to wait.
+              {tr('dialogs.newChat.firstMessageHint')}
             </p>
             <textarea
               value={initialMessage}
               onChange={(e) => setInitialMessage(e.target.value)}
-              placeholder="What do you want the agent to do first?"
+              placeholder={tr('dialogs.newChat.firstMessagePlaceholder')}
               rows={3}
               maxLength={8000}
               disabled={submitting}
@@ -473,25 +466,6 @@ export function NewTopicModal({ isOpen, onClose, onCreate, projectPath, worktree
           )}
         </div>
 
-        {/* Footer */}
-        <div className="flex items-center justify-end gap-3 px-5 py-3 border-t border-app-border">
-          <button
-            onClick={onClose}
-            disabled={submitting}
-            className="px-4 py-2 text-prose text-app-text-secondary hover:bg-app-hover rounded-lg transition-colors disabled:opacity-50"
-          >
-            Cancel
-          </button>
-          <button
-            onClick={handleCreate}
-            disabled={(!name.trim() && !selectedTemplate) || submitting}
-            className="inline-flex items-center gap-2 px-4 py-2 text-prose bg-primary text-white rounded-lg hover:bg-primary-hover disabled:bg-app-disabled disabled:text-app-text-muted transition-colors"
-          >
-            {submitting && <Spinner size={11} box={13} tone="current" />}
-            {submitting && wtMode === 'create-new' ? 'Setting up worktree…' : 'Create Topic'}
-          </button>
-        </div>
-      </div>
-    </div>
+    </Dialog>
   );
 }

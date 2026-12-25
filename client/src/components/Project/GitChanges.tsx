@@ -1233,14 +1233,13 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
           document.body,
         )}
         {renderContextMenu()}
-        {discardConfirm && createPortal(
+        {discardConfirm && (
           <DiscardConfirmDialog
             files={discardConfirm.files}
             untracked={untrackedAmong(discardConfirm.files)}
             onConfirm={() => executeDiscard(discardConfirm.files)}
             onCancel={() => setDiscardConfirm(null)}
-          />,
-          document.body,
+          />
         )}
       </div>
     );
@@ -1674,14 +1673,13 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
         document.body,
       )}
       {renderContextMenu()}
-      {discardConfirm && createPortal(
+      {discardConfirm && (
         <DiscardConfirmDialog
           files={discardConfirm.files}
           untracked={untrackedAmong(discardConfirm.files)}
           onConfirm={() => executeDiscard(discardConfirm.files)}
           onCancel={() => setDiscardConfirm(null)}
-        />,
-        document.body,
+        />
       )}
     </div>
   );

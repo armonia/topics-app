@@ -3,8 +3,7 @@ import { useT, useLocale } from '../../hooks/useT';
 import { getStreamTokenRate, subscribeStreamTokenRate } from '../../state/streamTokenRate';
 
 /**
- * One item of the turn's meta row, next to the timer, the tokens and the cost,
- * with its own leading `·`. That is where it was asked to live (23/09): under
+ * One item of the turn's meta row, next to the timer and the tokens. That is where it was asked to live (23/09): under
  * the composer it was a number about the ANSWER sitting where you write the
  * next question.
  */
@@ -50,13 +49,12 @@ function StreamTokenRateIndicatorComponent({ sessionKey }: StreamTokenRateIndica
       data-testid="stream-token-rate"
       data-rate-source={actual ? 'usage' : 'text-estimate'}
       data-streaming={snapshot.streaming ? 'true' : 'false'}
-      className={`relative flex-shrink-0 whitespace-nowrap text-mini tabular-nums ${
+      className={`flex-shrink-0 whitespace-nowrap text-mini tabular-nums ${
         actual ? 'text-emerald-600 dark:text-emerald-400' : 'text-app-text-muted'
       }`}
       title={title}
       aria-label={tr(actual ? 'chat.tokenRate.actualAria' : 'chat.tokenRate.estimatedAria', { rate })}
     >
-      <span data-testid="meta-separator" aria-hidden="true" className="absolute right-full w-3 text-center">·</span>
       {actual ? `${rate} tok/s` : `≈ ${rate} tok/s`}
     </span>
   );

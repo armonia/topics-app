@@ -1,4 +1,5 @@
 import { isAbsolute } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { parseReservedAskClasses } from "../../shared/ask-class";
 import { parseOwnerNames } from "../../shared/waits-on-person";
 import type { AppContext, RouteHandler } from "../types";
@@ -6,7 +7,8 @@ import { getAppSettings, readAppSettings, updateAppSettings, resolveClaudeCodePe
 import { worktreeGcModeLoosens } from "../services/worktree-gc-mode";
 import { DEFAULT_PERMISSION_MODE } from "../lib/autonomy-mode";
 import { CODEX_MODE_RANK, claudeModeLoosens, modeRank } from "../lib/agent-guard-rank";
-import { isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
+import { parseDeliverySettings } from "../schedule/deliver/settings";
+import { isPersonForOwnSetting, isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
 import { recomputeDefault, getDefaultProviderName, listProviders } from "../providers";
 import { getSnapshotManager } from "../providers/snapshot-manager";
 import { reconcileDiscordPresence } from "../services/discord-presence";
@@ -82,7 +84,31 @@ function loosensAgentGuard(patch: Partial<AppSettings>): boolean {
   }
   // Letting the cleanup remove more folders: a removal cannot be undone. Toward `list` stays free.
   if ("worktreeGcMode" in patch && worktreeGcModeLoosens(before, after)) return true;
+  // `ask` to `auto` lets agents start jobs alone, and a new receiver or sending command moves what the person
+  // approved. Compared on the values in force, not on the text: removing one and the rest of that JSON stay free.
+  if ("scheduledDelivery" in patch) {
+    const was = parseDeliverySettings(before.scheduledDelivery);
+    const next = parseDeliverySettings(after.scheduledDelivery);
+    if (was.agentJobs === "ask" && next.agentJobs === "auto") return true;
+    if (next.owner && !isDeepStrictEqual(next.owner, was.owner)) return true;
+    if (next.adapter && !isDeepStrictEqual(next.adapter, was.adapter)) return true;
+  }
   return false;
+}
+
+/**
+ * Does this patch take away a delivery setting the person wrote: all of it, its receiver or its sending command?
+ * The same rule as deleting a job they switched off: what they set is not an agent's to remove.
+ */
+function removesDelivery(patch: Partial<AppSettings>): boolean {
+  if (!("scheduledDelivery" in patch)) return false;
+  const before = getAppSettings().scheduledDelivery;
+  const after = patch.scheduledDelivery ?? null;
+  if (!before) return false;
+  if (!after) return true;
+  const was = parseDeliverySettings(before);
+  const next = parseDeliverySettings(after);
+  return (!!was.owner && !next.owner) || (!!was.adapter && !next.adapter);
 }
 
 /**
@@ -237,7 +263,8 @@ const FIELD_RULES: Record<keyof AppSettings, FieldRule> = {
   firstRunDoneAt: { kind: "string" },
   securityAlertsProjectId: { kind: "string" },
   topicsCheck: { kind: "string" },
-  scheduledDelivery: { kind: "string" },
+  // Stored as parsed and written back: the text the guard judged is the text the runtime reads.
+  scheduledDelivery: { kind: "string", normalize: canonicalJsonObject },
   mailboxes: { kind: "string" },
   // Worktrees (change worktree-standard, T1). The root is normalised before it
   // is written (`~` expanded, absolute, not a temp, system or home folder); the
@@ -307,6 +334,14 @@ const FIELD_RULES: Record<keyof AppSettings, FieldRule> = {
   reservedAskClasses: { kind: "string", normalize: (raw) => { const l = parseReservedAskClasses(raw); return l.length ? JSON.stringify(l) : null; } },
 };
 
+/** The text of a JSON object re-serialised, or `null` when it is anything else. */
+function canonicalJsonObject(raw: string): string | null {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? JSON.stringify(parsed) : null;
+  } catch { return null; }
+}
+
 /** Coerce+validate an incoming patch. Returns the clean patch or errors. */
 function parsePatch(body: Record<string, unknown>): {
   patch: Partial<AppSettings>;
@@ -330,6 +365,12 @@ function parsePatch(body: Record<string, unknown>): {
     const val = normalize ? normalize(v) : v.trim();
     if (val === null) {
       errors.push({ field: key, message: "not a valid value for this field" });
+      return;
+    }
+    // SQLite rewrites a lone surrogate or a leading byte order mark (either order) on the way in:
+    // the text read back would not be the one the guards judged.
+    if (/^[\uFEFF\uFFFE]|\p{Surrogate}/u.test(val)) {
+      errors.push({ field: key, message: "not valid Unicode text" });
       return;
     }
     if (allow && !allow.has(val)) {
@@ -515,7 +556,10 @@ export function createAppSettingsRouter(ctx: AppContext, host: RootCheckHost = {
       // A write that loosens a guard on the agents is the person's: an agent that can PUT here could
       // otherwise grant itself the permissions (card 8a595bf8). Tightening and neutral keys stay open.
       if (loosensAgentGuard(patch) && !(await isVerifiedPerson(req, ctx.db))) {
-        return json(personOnlyBody("loosening an agent permission, approval mode, deletable folders or the worktree cleanup"), 403);
+        return json(personOnlyBody("loosening an agent permission, approval mode, deletable folders, the worktree cleanup or the jobs agents may start"), 403);
+      }
+      if (removesDelivery(patch) && !(await isPersonForOwnSetting(req, ctx.db))) {
+        return json(personOnlyBody("removing the delivery settings"), 403);
       }
       updateAppSettings(patch);
       // Direct API defaults apply on the next turn. Push the same model into

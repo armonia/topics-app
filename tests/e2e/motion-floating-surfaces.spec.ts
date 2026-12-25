@@ -231,8 +231,8 @@ test.describe("Every other surface enters and leaves on the same mechanism", () 
 
   test("MOTION-04o: the keyboard shortcuts dialog", async ({ page }) => {
     await ready(page);
-    const dialog = '[role="dialog"][aria-label="Keyboard Shortcuts"]';
-    await watch(page, `${dialog} > :first-child`);
+    const dialog = '[role="dialog"][aria-label="Scorciatoie da tastiera"]';
+    await watch(page, `:has(> ${dialog}) > :first-child`);
     await page.keyboard.press("Meta+Slash");
     await expect(page.locator(dialog)).toBeVisible();
     await expectEntrance(page, "shortcuts veil", MODAL_MAX_MS, ["opacity"]);
@@ -243,7 +243,7 @@ test.describe("Every other surface enters and leaves on the same mechanism", () 
 
   test("MOTION-04p: the new topic dialog", async ({ page }) => {
     await ready(page);
-    const panel = '[aria-labelledby="new-topic-title"]';
+    const panel = '[data-testid="new-chat-dialog"]';
     await watch(page, `:has(> ${panel}) > :first-child`);
     await page.keyboard.press("Meta+Shift+n");
     await expect(page.locator(panel)).toBeVisible();
@@ -259,8 +259,8 @@ test.describe("Every other surface enters and leaves on the same mechanism", () 
     const tab = page.locator(`[data-testid="panel-tab-bar"] [data-pane-id="${topic!.id}"]`).first();
     await tab.click({ button: "right" });
     await expect(page.getByTestId("tab-sheet")).toBeVisible();
-    const dialog = `[role="dialog"][aria-label="${topic!.name} Settings"]`;
-    await watch(page, `${dialog} > :first-child`);
+    const dialog = '[data-testid="chat-settings-dialog"]';
+    await watch(page, `:has(> ${dialog}) > :first-child`);
     await page.getByTestId("tab-sheet").getByRole("menuitem", { name: "Impostazioni della chat" }).click();
     await expect(page.locator(dialog)).toBeVisible();
     await expectEntrance(page, "chat settings veil", MODAL_MAX_MS, ["opacity"]);
@@ -287,7 +287,7 @@ test.describe("Every other surface enters and leaves on the same mechanism", () 
     }));
     await ready(page);
     await (await reachVersionChip(page)).click();
-    await watch(page, ':has(> [data-testid="changelog-modal"])');
+    await watch(page, ':has(> [data-testid="changelog-modal"]) > :first-child');
     await page.getByTestId("changelog-open").click();
     const modal = page.getByTestId("changelog-modal");
     await expect(modal).toBeVisible();

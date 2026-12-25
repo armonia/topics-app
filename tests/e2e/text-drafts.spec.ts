@@ -11,7 +11,7 @@ hermetic(test);
  * change of chat, stays when the send fails and leaves once it is confirmed
  * (card 4fb2a2b4).
  *
- * @covers OPENQ-11
+ * @covers OPENQ-12
  */
 test.describe("Draft of the free answer to an open question", () => {
   let topicId: string;
@@ -51,7 +51,7 @@ test.describe("Draft of the free answer to an open question", () => {
     });
 
   test("survives a reload and a change of chat, stays on a failed send, leaves on a confirmed one", async ({ page, request, chatPage }) => {
-    test.info().annotations.push({ type: "spec", description: "OPENQ-11" });
+    test.info().annotations.push({ type: "spec", description: "OPENQ-12" });
     // The first send is refused; the second is stored, which closes the question.
     let calls = 0;
     await page.route(/\/api\/chat$/, async (route) => {

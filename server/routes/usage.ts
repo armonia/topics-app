@@ -24,7 +24,7 @@ import { getSessionConsumption } from "../services/session-consumption-wiring";
 import type { SessionUsageResponse } from "../../shared/usage-shapes";
 import type { Database } from "bun:sqlite";
 import { computeCalls, peopleUsage, personDetail, type Computed } from "../usage/person-usage";
-import { sharedProjectQuotaAsync, withLimits } from "../usage/project-quota";
+import { quotaPointsPerUsd, sharedProjectQuotaAsync, withLimits } from "../usage/project-quota";
 import { weeklyBudgetsRoute } from "./weekly-budgets";
 import { backfillCardActions, readCardActions } from "../usage/card-actions";
 import type { ProjectQuotaResponse } from "../../shared/usage-shapes";
@@ -248,6 +248,9 @@ export function createUsageRouter(ctx: AppContext, deps: { waiting?: WaitingStor
       if (res) return res;
     }
 
+    // GET /api/usage/quota-rate: what turns a list price into a share of an account's week, for every surface that only knows the price.
+    if (method === "GET" && pathname === "/api/usage/quota-rate") return json({ pointsPerUsd: await quotaPointsPerUsd(db) });
+
     // GET /api/usage/projects/quota: every project's share of the weekly Claude
     // quota (project quota, USAGE-31), not to be confused with
     // `/api/usage/projects` (`projectUsage`, dollar/token cost: a different
@@ -256,7 +259,8 @@ export function createUsageRouter(ctx: AppContext, deps: { waiting?: WaitingStor
       try {
         const reading = await sharedProjectQuotaAsync(db);
         if (!reading) return ctx.errorResponse(503, "Project quota is still being computed");
-        const body: ProjectQuotaResponse = { cachedAt: new Date(reading.at).toISOString(), ...withLimits(db, reading.data) };
+        const { rates: _rates, ...table } = withLimits(db, reading.data);
+        const body: ProjectQuotaResponse = { cachedAt: new Date(reading.at).toISOString(), ...table };
         return json(body);
       } catch (err) {
         console.error("[Usage] project quota failed:", err);

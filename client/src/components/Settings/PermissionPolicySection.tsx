@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ChevronDown, ChevronRight, ShieldCheck } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { useTextDraft } from '../../hooks/useTextDraft';
+import { DraftConflict } from '../Shared/DraftConflict';
 import { appSettingsApi, projectsApi } from '../../lib/api';
 import { PERMISSION_POLICY_CHOICES, policyBlurbKey, policyLabelKey } from '../../lib/permissionPolicy';
 import type { PermissionPolicy, Project } from '../../../../shared/types';
@@ -26,7 +27,7 @@ export function PermissionPolicySection() {
   const [open, setOpen] = useState(false);
 
   const project = projects.find((p) => p.id === projectId) ?? projects[0] ?? null;
-  const [rules, setRules, clearRules] = useTextDraft(
+  const [rules, setRules, clearRules, rulesConflict] = useTextDraft(
     project ? `project:${project.id}:permission-rules` : null,
     project?.permissionRules ?? '',
   );
@@ -72,6 +73,7 @@ export function PermissionPolicySection() {
 
   // The draft leaves only once the server confirmed the save.
   async function saveRules() {
+    if (rulesConflict) return;
     const sent = rules;
     if (await saveProject({ permissionRules: sent.trim() || null })) clearRules(sent);
   }
@@ -121,6 +123,7 @@ export function PermissionPolicySection() {
             autoLabel={tr('permissionPolicy.follow')}
             onChange={(v) => void saveProject({ permissionPolicy: (v as PermissionPolicy | null) ?? null })}
           />
+          <DraftConflict conflict={rulesConflict} />
           <TextArea
             label={tr('permissionPolicy.rules.label')}
             value={rules}

@@ -398,7 +398,7 @@ afterAll(async () => {
 
 /**
  * The Trash of a started server, by the road a Linux desktop has it: `$XDG_DATA_HOME/Trash` exists. Without it
- * (a CI runner) no folder ever goes, and neither a) nor d) would prove anything. macOS always has its own.
+ * (a CI runner) the folder goes to Topics' own instead, which is e). macOS always has its own.
  */
 function linuxTrash(name: string, present: boolean): { env: Record<string, string>; files: string } {
   const data = path.join(ROOT, `xdg-${name}`);
@@ -456,12 +456,15 @@ describe("a started copy of the production DB", () => {
     expect(o.after.offloadRound).toBe(false);
   }, slackMs(90_000));
 
-  test.skipIf(process.platform !== "linux")("e) the same without a Trash: the folder and its row stay, and the log says why", async () => {
+  test.skipIf(process.platform !== "linux")("e) the same without a Trash: the folder is in Topics' own, with its card", async () => {
     const r = await scenario("gc-no-trash", { [BOOT_TIMER_ENV]: String(QUIET_TIMER_MS), ...linuxTrash("gc-no-trash", false).env }, { watchMs: QUIET_WATCH_MS, outside: true, sql: REMOVE_SQL });
     const o = r.outside!;
-    expect(o.after.worktreeFolder).toBe(true);
-    expect(o.after.worktreeRow).toEqual(o.before.worktreeRow);
-    expect(r.log).toMatch(/\[worktree-gc\].*nessun Cestino/);
+    expect(o.after.worktreeFolder).toBe(false);
+    expect(o.after.worktreeRow).toBeNull();
+    const own = path.join(ROOT, "topics-home", "removed-folders");
+    const entries = fs.readdirSync(own);
+    expect(entries).toHaveLength(1);
+    expect(JSON.parse(fs.readFileSync(path.join(own, entries[0]!, "entry.json"), "utf8"))).toMatchObject({ repo: expect.stringContaining("board-repo"), branch: (o.before.worktreeRow as { branch_name: string }).branch_name });
   }, slackMs(90_000));
 
   test("b) not quiet, lease configured but broken: not primary, no provider call", async () => {

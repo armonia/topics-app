@@ -1257,6 +1257,7 @@
     "unit": "string",
     "value": "number"
    },
+   "agentPayment": "string",
    "agentSpendCents24h": "number",
    "agentSpendCentsTotal": "number",
    "agentUnpricedCostTokens24h": "number",

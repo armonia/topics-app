@@ -66,7 +66,7 @@ export function ProjectChannelView({ project, onChanged }: { project: Project; o
   );
 }
 
-function ChannelMessages({ chat }: { chat: string }) {
+export function ChannelMessages({ chat }: { chat: string }) {
   const tr = useT();
   const [messages, setMessages] = useState<ChannelMessage[] | null>(null);
   useEffect(() => {

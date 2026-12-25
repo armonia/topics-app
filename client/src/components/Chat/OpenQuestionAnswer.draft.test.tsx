@@ -5,7 +5,7 @@
  * Real component, mounted through `test/reactHarness`; `localStorage` is a map
  * that outlives the mounts, as the browser's one outlives a reload.
  *
- * @covers OPENQ-11
+ * @covers OPENQ-12
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { OpenQuestionAnswer } from './OpenQuestionAnswer';

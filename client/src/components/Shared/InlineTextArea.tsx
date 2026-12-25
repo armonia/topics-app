@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { autoGrow } from '../../lib/autoGrow';
 import { useTextDraft } from '../../hooks/useTextDraft';
+import { DraftConflict } from './DraftConflict';
 
 /**
  * A text edited where it stands: leaving the field saves, Esc gives up.
@@ -23,13 +24,19 @@ export function InlineTextArea({ value, onDone, label, placeholder, draftKey }: 
   placeholder: string;
 }) {
   const [start] = useState(() => value.trim());
-  const [draft, setDraft, clearDraft] = useTextDraft(draftKey, value);
+  const [draft, setDraft, clearDraft, conflict] = useTextDraft(draftKey, value);
   const cancelled = useRef(false);
   return (
+    <>
+    <DraftConflict conflict={conflict} />
     <textarea
       autoFocus value={draft} rows={1} ref={autoGrow}
       onChange={(e) => { setDraft(e.target.value); autoGrow(e.currentTarget); }}
-      onBlur={() => {
+      onBlur={(e) => {
+        // On the choice of the warning above, by keyboard: not leaving.
+        if (e.relatedTarget?.closest('[data-draft-conflict]')) return;
+        // Changed meanwhile and not chosen: close, keep the draft, write nothing.
+        if (conflict && !cancelled.current) { void onDone(null); return; }
         const next = draft.trim();
         const sent = cancelled.current || next === start ? null : next;
         const written = onDone(sent);
@@ -46,5 +53,6 @@ export function InlineTextArea({ value, onDone, label, placeholder, draftKey }: 
       placeholder={placeholder}
       className="block w-full resize-none overflow-hidden rounded-sm bg-app-inset px-1.5 py-0.5 text-body-lg leading-5 text-app-text-heading outline-none"
     />
+    </>
   );
 }

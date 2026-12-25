@@ -8,6 +8,7 @@ import { useCopyWithToast, useObjectMenu } from '../Shared/ObjectMenu';
 import { useToast } from '../Shared/Toast';
 import { LAYER_COLOR, LAYER_ICON, sourceName } from './contextSourceView';
 import { useTextDraft } from '../../hooks/useTextDraft';
+import { DraftConflict } from '../Shared/DraftConflict';
 
 interface ContextSourceRowProps {
   source: ContextSource;
@@ -32,7 +33,7 @@ export function ContextSourceRow({ source, onToggle, edit, emptyText, draftKey }
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [savedContent, setSavedContent] = useState('');
-  const [editContent, setEditContent, clearEditContent] = useTextDraft(draftKey ?? null, savedContent);
+  const [editContent, setEditContent, clearEditContent, contentConflict] = useTextDraft(draftKey ?? null, savedContent);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
@@ -59,7 +60,7 @@ export function ContextSourceRow({ source, onToggle, edit, emptyText, draftKey }
   };
 
   const saveEdit = async () => {
-    if (!edit || busy) return;
+    if (!edit || busy || contentConflict) return;
     setBusy(true);
     const saved = await edit.save(editContent).catch(() => false);
     setBusy(false);
@@ -150,6 +151,7 @@ export function ContextSourceRow({ source, onToggle, edit, emptyText, draftKey }
         <div className="px-4 pb-3 pl-10">
           {editing ? (
             <div className="space-y-2">
+              <DraftConflict conflict={contentConflict} />
               <textarea
                 ref={textareaRef}
                 data-testid="context-source-editor"

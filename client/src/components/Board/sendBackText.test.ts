@@ -37,7 +37,8 @@ describe('le saldature — chi chiama la regola, e chi non chiama più il gemell
     const row = src('TaskChoiceRow.tsx');
     // Il caso `send-back` deve passare per la regola. Un `review(projectId, id,
     // 'reject')` nudo è precisamente il difetto: stessa riga, un argomento in meno.
-    expect(row).toContain("case 'send-back': await boardApi.review(projectId, id, 'reject', sendBackComment(pendingText?.()));");
+    expect(row).toContain("case 'send-back': await boardApi.review(projectId, id, 'reject', sendBackComment(words));");
+    expect(row).toContain("const words = choice.id === 'send-back' ? pendingText?.() : undefined;");
     expect(/import \{[^}]*sendBackComment[^}]*\} from '\.\/taskChoices'/.test(row)).toBe(true);
   });
 
@@ -47,7 +48,7 @@ describe('le saldature — chi chiama la regola, e chi non chiama più il gemell
     // E lo svuota dopo: un testo che resta nella casella dopo essere partito
     // sembra non essere partito, e al secondo click parte due volte.
     expect(/const clearReply = \(\) => \{\s*setFreeText\(''\)/.test(card)).toBe(true);
-    expect(/const choiceDone = \(\) => \{[^}]*clearReply\(\)/.test(card)).toBe(true);
+    expect(/const choiceDone = \(sentReply\?: boolean\) => \{[^}]*if \(sentReply\) clearReply\(\)/.test(card)).toBe(true);
   });
 
   // Drawer submission is exercised through the browser and persisted API

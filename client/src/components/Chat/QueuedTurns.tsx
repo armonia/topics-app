@@ -40,6 +40,7 @@ import type { QueuedTurn } from '../../state/chatQueue';
 import { carriesAnswer, joinOpenQuestionParts, splitOpenQuestionAnswers } from '../../../../shared/open-questions';
 import { MessageWithAnswers } from './QuestionAnswer';
 import { useTextDraft } from '../../hooks/useTextDraft';
+import { DraftConflict } from '../Shared/DraftConflict';
 
 export interface QueuedTurnsProps {
   turns: QueuedTurn[];
@@ -218,7 +219,7 @@ function QueuedBubble({
  * what is being written.
  */
 function QueuedField({ draftKey, initial, onCommit, onCancel }: { draftKey: string; initial: string; onCommit: (text: string) => void; onCancel: () => void }) {
-  const [draft, setDraft, clearDraft] = useTextDraft(draftKey, initial);
+  const [draft, setDraft, clearDraft, queuedConflict] = useTextDraft(draftKey, initial);
   const ref = useRef<HTMLTextAreaElement>(null);
   /** Esc unmounts the field, and the blur that follows must not save it. */
   const closed = useRef(false);
@@ -233,6 +234,8 @@ function QueuedField({ draftKey, initial, onCommit, onCancel }: { draftKey: stri
   const close = (save: boolean) => {
     if (closed.current) return;
     closed.current = true;
+    // Changed meanwhile and not chosen: close, keep the draft, write nothing.
+    if (save && queuedConflict) { onCancel(); return; }
     if (save) onCommit(draft.trim()); else onCancel();
     clearDraft();
   };
@@ -240,6 +243,7 @@ function QueuedField({ draftKey, initial, onCommit, onCancel }: { draftKey: stri
   return (
     <span className="grid min-w-32">
       <span aria-hidden="true" className="invisible col-start-1 row-start-1 whitespace-pre-wrap break-words">{`${draft}\u200b`}</span>
+      <DraftConflict conflict={queuedConflict} />
       <textarea
         ref={ref}
         data-testid="queued-bubble-input"

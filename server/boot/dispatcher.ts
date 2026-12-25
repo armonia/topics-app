@@ -1,8 +1,11 @@
 /**
  * The task dispatcher itself.
  */
+import { sharedTurnCeiling } from "../services/turn-ceiling";
 import { commitOutsideMain } from "../services/branch-outside-main";
 import { spawnCapped } from "../services/ci-evidence";
+import { lastPointsPerUsd } from "../usage/project-quota";
+import { folderTrash } from "../services/topics-trash";
 import { isClientFolder } from "../usage/hub-project-budget";
 import { anyLiveClientChat } from "../lib/client-chat";
 import { boardTaskForSession } from "../services/agent-census";
@@ -147,6 +150,7 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     // With a free endpoint configured jcode may run a free model, so it is no automatic fallback.
     engineModelIsFree: () => freeModelsConfigured(),
     isActive: isThisServerPrimary,
+    quotaPointsPerUsd: () => lastPointsPerUsd(ctx.db),
     stopCardProcesses: stopCardCommandProcesses,
     captureDelivery: (taskId) => late.capturaConsegna ? late.capturaConsegna(taskId) : Promise.resolve(false),
     measureDelivery: (taskId) => late.misuraConsegnaNodo ? late.misuraConsegnaNodo(taskId) : Promise.resolve(),
@@ -306,6 +310,7 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     // dopo questa chiamata, ma prima del primo tick o resume. Zero finche' non
     // esiste: stesso pattern di `capturaConsegna`.
     checksRunning: () => late.checksGateRunningCount?.() ?? 0,
+    machineTurns: { hold: (sessionKey) => !(sharedTurnCeiling()?.tryAdmit(sessionKey) ?? true), full: () => !!sharedTurnCeiling()?.full() },
     checksOffLane: (taskId) => late.checksGateIsOffLane?.(taskId) ?? false,
     // Don't drop an agent into a repo somebody is already working by hand.
     externalSessionsAt: (path) =>
@@ -442,7 +447,7 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     reviveWorktree: (projectStoreId, branch, opts) =>
       reviveAgentWorktree(agentWorktreeDeps("dispatch"), projectStoreId, branch, worktreeReadyMs(), opts),
     worktreeSetupResult: (worktreeId) => ctx.worktreeManager.setupResult(worktreeId),
-    deleteWorktree: async (worktreeId) => { await ctx.worktreeManager.delete(worktreeId); },
+    deleteWorktree: async (worktreeId) => { await ctx.worktreeManager.delete(worktreeId, { toTrash: folderTrash(ctx.db) }); },
     // C'e' qualcosa da perdere in questo worktree? Serve al dispatcher per NON
     // cancellare il branch di un tentativo rimesso in coda che pero' aveva gia'
     // committato (turno troncato dall'infrastruttura dopo il commit: il task

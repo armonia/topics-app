@@ -231,7 +231,7 @@ test.describe.serial("Permission policy", () => {
     await expect(radios.getByTestId("permission-policy-follow")).toHaveAttribute("aria-checked", "true");
     await radios.getByTestId("permission-policy-ask").click();
     await expect(radios.getByTestId("permission-policy-ask")).toHaveAttribute("aria-checked", "true");
-    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await page.getByRole("button", { name: "Salva", exact: true }).click();
 
     const label = page.getByTestId("composer-permission-policy");
     await expect(label).toBeVisible({ timeout: 10_000 });
@@ -252,11 +252,11 @@ test.describe.serial("Permission policy", () => {
       const radios = page.getByRole("radiogroup", { name: IT["permissionPolicy.topic.title"] });
       await expect(radios).toBeVisible({ timeout: 10_000 });
       await radios.getByTestId(`permission-policy-${choice}`).click();
-      const save = page.getByRole("button", { name: "Save", exact: true });
+      const save = page.getByRole("button", { name: "Salva", exact: true });
       await save.click();
       await expect(save).toBeDisabled({ timeout: 5_000 });
-      await page.getByRole("button", { name: "Close settings" }).click();
-      await expect(page.getByRole("dialog", { name: /Settings$/ })).toHaveCount(0);
+      await page.getByRole("dialog", { name: /^Impostazioni di/ }).getByRole("button", { name: "Chiudi", exact: true }).click();
+      await expect(page.getByRole("dialog", { name: /^Impostazioni di/ })).toHaveCount(0);
     }
   });
 

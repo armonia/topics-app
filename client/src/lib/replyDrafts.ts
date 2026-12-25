@@ -2,59 +2,106 @@
  * The half-written reply to a card: kept on the server ONLY, in one map, so it
  * is the same text in the card, in its drawer and on another device. No browser
  * copy: a reply sent from the phone must not come back on the computer.
+ *
+ * What is typed here stays in front of the server's map until a write of it is
+ * confirmed, and is retried until then. Nothing is written before a read
+ * succeeded: the map holds the replies of every card. Reads and writes run one
+ * at a time, so a late answer never undoes a newer one.
  */
-import { uiGet, uiPutDebounced } from './boardDraftsIO';
+import { onDraftFlush, uiPut, uiRead } from './boardDraftsIO';
 
 const KEY = 'board-task-drafts';
 const CAP = 50;
-/** An edit younger than this may not have reached the server yet: it wins a re-read. */
-const IN_FLIGHT_MS = 3000;
+const TYPING_MS = 800;
+const RETRY_MIN_MS = 2000;
+const RETRY_MAX_MS = 30_000;
 
 let cache: Record<string, string> = {};
-let loading: Promise<void> | null = null;
 let loaded = false;
-const edits = new Map<string, number>();
+/** Edits not confirmed by the server yet; `''` is a reply removed. */
+const unsent = new Map<string, string>();
+let chain: Promise<unknown> = Promise.resolve();
+let timer: ReturnType<typeof setTimeout> | undefined;
+let retryIn = RETRY_MIN_MS;
 const listeners = new Set<() => void>();
 const notify = (): void => { for (const l of listeners) l(); };
 
-function persist(immediate: boolean): void {
-  // Bounded map: drop the oldest entries past the cap (insertion order).
-  const keys = Object.keys(cache);
-  for (let i = 0; i < keys.length - CAP; i++) delete cache[keys[i]];
-  uiPutDebounced(KEY, cache, immediate ? 0 : 800);
+function enqueue(job: () => Promise<void>): Promise<void> {
+  const run = chain.then(job);
+  chain = run.catch(() => {});
+  return run;
 }
 
-/** Read the map again: the server wins, except over what was just typed here. */
+function withUnsent(base: Record<string, string>): Record<string, string> {
+  const next = { ...base };
+  for (const [taskId, text] of unsent) {
+    if (text) next[taskId] = text;
+    else delete next[taskId];
+  }
+  // Bounded map: drop the oldest entries past the cap (insertion order).
+  const keys = Object.keys(next);
+  for (let i = 0; i < keys.length - CAP; i++) delete next[keys[i]];
+  return next;
+}
+
+async function read(): Promise<boolean> {
+  const server = await uiRead<Record<string, string>>(KEY);
+  if (!server.ok) return false;
+  loaded = true;
+  cache = withUnsent(server.value ?? {});
+  notify();
+  return true;
+}
+
+function schedule(ms: number): void {
+  clearTimeout(timer);
+  timer = setTimeout(() => { timer = undefined; void enqueue(write); }, ms);
+}
+
+function retry(): void {
+  schedule(retryIn);
+  retryIn = Math.min(retryIn * 2, RETRY_MAX_MS);
+}
+
+function confirm(sent: ReadonlyMap<string, string>): void {
+  for (const [taskId, text] of sent) if (unsent.get(taskId) === text) unsent.delete(taskId);
+  retryIn = RETRY_MIN_MS;
+}
+
+/** Read just before writing: the other devices' replies are not ours to undo. */
+async function write(): Promise<void> {
+  if (!unsent.size) return;
+  if (!(await read())) return retry();
+  const sent = new Map(unsent);
+  if (!(await uiPut(KEY, cache, false))) return retry();
+  confirm(sent);
+}
+
+/** The page is going: no time to read first, but never without one read. */
+function flush(): void {
+  if (!loaded || !unsent.size) return;
+  clearTimeout(timer);
+  timer = undefined;
+  const sent = new Map(unsent);
+  void uiPut(KEY, cache, true).then((ok) => (ok ? confirm(sent) : retry()));
+}
+onDraftFlush(flush);
+
+/** Read the map again: the server wins, except over what is not confirmed yet. */
 export function refreshReplyDrafts(): Promise<void> {
-  if (loading) return loading;
-  const started = Date.now();
-  loading = uiGet<Record<string, string>>(KEY).then((server) => {
-    loading = null;
-    const next = { ...(server ?? (loaded ? cache : {})) };
-    const early = !loaded;
-    loaded = true;
-    for (const [taskId, at] of edits) {
-      if (at < started - IN_FLIGHT_MS) { edits.delete(taskId); continue; }
-      if (cache[taskId]) next[taskId] = cache[taskId];
-      else delete next[taskId];
-    }
-    cache = next;
-    // Typed before the first read: nothing was sent yet, or it would wipe the others.
-    if (early && edits.size > 0) persist(false);
-    notify();
+  return enqueue(async () => {
+    if ((await read()) && unsent.size && timer === undefined) schedule(TYPING_MS);
   });
-  return loading;
 }
 
 export const peekReplyDraft = (taskId: string): string => cache[taskId] ?? '';
 
 export function setReplyDraft(taskId: string, text: string): void {
-  if (peekReplyDraft(taskId) === text && loaded) return;
-  edits.set(taskId, Date.now());
+  if (loaded && peekReplyDraft(taskId) === text) return;
+  unsent.set(taskId, text);
   if (text) cache[taskId] = text;
   else delete cache[taskId];
-  if (loaded) persist(!text);
-  else void refreshReplyDrafts();
+  schedule(text ? TYPING_MS : 0);
   notify();
 }
 
@@ -77,9 +124,12 @@ export function subscribeReplyDrafts(listener: () => void): () => void {
 
 /** @internal Tests only. */
 export function __resetReplyDrafts(): void {
+  clearTimeout(timer);
+  timer = undefined;
   cache = {};
-  loading = null;
   loaded = false;
-  edits.clear();
+  unsent.clear();
+  chain = Promise.resolve();
+  retryIn = RETRY_MIN_MS;
   listeners.clear();
 }
