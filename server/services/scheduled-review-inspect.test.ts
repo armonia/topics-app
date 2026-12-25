@@ -2,6 +2,8 @@
  * The inspector runs the delivery's tests in a checkout with no packages of its
  * own: it must lend it the ones of the repository, `client/` included, or every
  * client test that imports a package comes out red for no fault of the delivery.
+ *
+ * @covers LAND-17
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
