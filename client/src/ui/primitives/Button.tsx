@@ -1,4 +1,4 @@
-import type { ComponentPropsWithoutRef, ReactNode, Ref } from 'react';
+import type { ComponentPropsWithRef, ReactNode, Ref } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import clsx from 'clsx';
 import type { Action } from '../types';
@@ -39,7 +39,7 @@ const SIZE = {
   lg: 'h-9 gap-2 rounded-lg px-4 text-prose font-medium',
 } as const;
 
-export function Button({ variant = 'secondary', size = 'md', icon: Icon, trailing, onClick, title, expanded, pressed, hasPopup, buttonRef, className, testId, children }: {
+export function Button({ variant = 'secondary', size = 'md', icon: Icon, trailing, onClick, title, label, expanded, pressed, hasPopup, buttonRef, className, testId, children }: {
   variant?: Variant;
   size?: keyof typeof SIZE;
   icon?: LucideIcon;
@@ -48,6 +48,8 @@ export function Button({ variant = 'secondary', size = 'md', icon: Icon, trailin
   /** `false` draws the button disabled: the action is not available here. */
   onClick?: Action;
   title?: string;
+  /** Accessible name of a button that shows only a glyph. */
+  label?: string;
   /** For a button that opens and closes a part of the page below it: whether that part is open. */
   expanded?: boolean;
   /** For a toggle: whether it is on. */
@@ -76,6 +78,7 @@ export function Button({ variant = 'secondary', size = 'md', icon: Icon, trailin
       onClick={onClick || undefined}
       disabled={disabled && !explained}
       aria-disabled={explained || undefined}
+      aria-label={label}
       aria-expanded={expanded}
       aria-haspopup={hasPopup}
       aria-pressed={pressed}
@@ -136,7 +139,7 @@ export function IconButton({ icon: Icon, label, onClick, pressed, children, clas
  * (`aria-expanded`). The layout is the caller's; the hover, the focus ring and
  * the finger's height are the same on every list.
  */
-export function RowButton({ className, ...rest }: ComponentPropsWithoutRef<'button'>) {
+export function RowButton({ className, ...rest }: ComponentPropsWithRef<'button'>) {
   return (
     <button
       type="button"

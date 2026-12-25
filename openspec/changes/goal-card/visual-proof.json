@@ -1,0 +1,52 @@
+[
+  {
+    "component": "client/src/components/Board/GoalCard.tsx",
+    "widths": {
+      "375": "proof/375.jpg",
+      "768": "proof/768.jpg",
+      "1440": "proof/1440.jpg",
+      "3440": "proof/3440.jpg"
+    },
+    "reference": "No earlier version: the goal card is new, at the head of In progress."
+  },
+  {
+    "component": "client/src/components/Board/GoalPanel.tsx",
+    "widths": {
+      "375": "proof/375.jpg",
+      "768": "proof/768.jpg",
+      "1440": "proof/1440.jpg",
+      "3440": "proof/3440.jpg"
+    },
+    "reference": "No earlier version: new panel, in the same slot as the task drawer and built on Button, TextField and Menu."
+  },
+  {
+    "component": "client/src/components/Board/GoalToolbar.tsx",
+    "widths": {
+      "375": "proof/375.jpg",
+      "768": "proof/768.jpg",
+      "1440": "proof/1440.jpg",
+      "3440": "proof/3440.jpg"
+    },
+    "reference": "Two icon buttons beside the other controls of the board bar, same size."
+  },
+  {
+    "component": "client/src/components/Board/goalBits.tsx",
+    "widths": {
+      "375": "proof/375.jpg",
+      "768": "proof/768.jpg",
+      "1440": "proof/1440.jpg",
+      "3440": "proof/3440.jpg"
+    },
+    "reference": "No earlier version: the progress and date lines of the goal card and panel."
+  },
+  {
+    "component": "client/src/components/Board/MergedColumn.tsx",
+    "widths": {
+      "375": "proof/375.jpg",
+      "768": "proof/768.jpg",
+      "1440": "proof/1440.jpg",
+      "3440": "proof/3440.jpg"
+    },
+    "reference": "The single column only gains the goal cards at its head; without goals it is unchanged."
+  }
+]
