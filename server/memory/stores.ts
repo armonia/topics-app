@@ -256,6 +256,7 @@ function* walkStores(agents: AgentRecord[], opts: DiscoverStoresOptions): Genera
       receivedBy: [agent.id],
       readableBy: [],
     });
+    yield; // many small stores never fill a slice of cards
   }
 
   for (const path of findProjectMemoryDirs(opts.claudeProjectsHome)) {
@@ -270,6 +271,7 @@ function* walkStores(agents: AgentRecord[], opts: DiscoverStoresOptions): Genera
       receivedBy: [],
       readableBy: [],
     });
+    yield; // many small stores never fill a slice of cards
   }
 
   for (const [agentId, grants] of Object.entries(opts.config.agents ?? {})) {
