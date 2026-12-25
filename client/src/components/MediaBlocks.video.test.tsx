@@ -2,7 +2,7 @@
  * A video in a message is a player that never starts by itself and keeps its
  * sound, with the download still there.
  *
- * @covers CHAT-MEDIA-01
+ * @covers CHAT-MEDIA-VIDEO-01
  */
 import { describe, expect, test } from 'bun:test';
 import { createElement } from 'react';

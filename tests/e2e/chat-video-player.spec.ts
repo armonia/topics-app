@@ -2,7 +2,7 @@
  * A video attached to a chat message plays in the chat: stopped until the person
  * presses play, sound on when they do, inside the screen on a phone.
  *
- * @covers CHAT-MEDIA-01
+ * @covers CHAT-MEDIA-VIDEO-01
  */
 import { expect } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "fs";
@@ -41,7 +41,7 @@ test.afterAll(async ({ request }) => {
 
 for (const width of [390, 1280]) {
   test(`a MEDIA: clip is a stopped player with sound, at ${width}px`, async ({ page, request }) => {
-    test.info().annotations.push({ type: "spec", description: "CHAT-MEDIA-01" });
+    test.info().annotations.push({ type: "spec", description: "CHAT-MEDIA-VIDEO-01" });
     await resetPaneStore(request, [topicId]);
     await page.setViewportSize({ width, height: 844 });
     await mockHistoryWithMedia(page, { mediaPaths: [], content: `Here is the clip.\n\nMEDIA:${CLIP}`, userMessage: "show me" });
