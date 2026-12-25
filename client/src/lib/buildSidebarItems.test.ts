@@ -1038,7 +1038,7 @@ describe("buildSidebarItems — native sub-agents nest under their parent", () =
     expect(projectChildren(items).map((c) => c.id)).toEqual(["kid"]);
   });
 
-  // Card b8a1dce2: the parent left the list (deleted, or archived) and the
+  // SUBAGENT-18, card b8a1dce2: the parent left the list (deleted, or archived) and the
   // child, with no tab anywhere, had no row at all.
   test.each([
     ["is gone", {}],
