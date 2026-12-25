@@ -20,8 +20,9 @@ const WIDE_PX = 320;
 const LINE_PX = 48;
 
 const CONTROL_COST = 8;
-/** One on the element's own line is where the pointer goes next. */
-const SAME_LINE_COST = 16;
+/** One on the element's own line is where the pointer goes next: worth more than
+ *  the words of a tile below, or in a head row the hint sits on the next icon. */
+const SAME_LINE_COST = 64;
 const INK_COST = 2;
 
 const CONTROL = `${ROW}, input, textarea, select, [role="switch"], [role="checkbox"], [role="radio"], [role="slider"]`;
