@@ -58,6 +58,17 @@ jobs:
       - name: Build the turn host
         run: cargo build --release --locked --manifest-path native/turn-host/Cargo.toml
 
+      # The trial on a copy of a real database runs on a Mac, which builds nothing itself.
+      - uses: actions/upload-artifact@v4
+        if: matrix.os == 'macos-latest'
+        with:
+          name: topics-server-rs-macOS
+          path: |
+            server-rs/target/release/topics-server-rs
+            native/turn-host/target/release/*turn-host*
+            !**/*.d
+          retention-days: 7
+
       # Every crate, found by name, in one workspace: one lock and one build for all of them.
       - name: Tests of the server and of every crate
         shell: bash
