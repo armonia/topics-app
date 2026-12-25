@@ -34,7 +34,7 @@ import { FRESH_SESSION_NOTE } from "../../shared/task-comment-service";
 import type { TaskDispatcher } from "../services/task-dispatcher";
 import type { LandingQueue, LandingTicket } from "../services/landing-queue";
 import { projectPathOfAnyId } from "../lib/project-identity";
-import { approveDeliveryGuard, createGitDeliveryProbe, createGitPriorWorkProbe } from "../services/approve-delivery-guard";
+import { approveDeliveryGuard, DELIVERY_MISSING_CODE, unrecordedWorkReason, createGitDeliveryProbe, createGitPriorWorkProbe } from "../services/approve-delivery-guard";
 import { hasCodeToLand } from "../../shared/board";
 import { linkNotes, proposeLink, type LinkKind } from "../services/task-intake";
 import { isTaskLabel } from "../../shared/task-labels";
@@ -770,6 +770,12 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         // review by hand) still holds that work: without the branch the approve skipped the CI phase and
         // closed `done` with the code off main (card af67140e). Put the branch back; the capture below
         // reads its commit, and an unreadable branch answers 409.
+        // Before that restore: a card with nothing recorded may hold a LATER round's branch, and putting the
+        // one sent back in its place would approve the old code.
+        if (cur && cur.status === "review" && body?.superseded !== true && !landedOnMain(ctx.db, cur)) {
+          const unrecorded = await unrecordedWorkReason(cur, priorWorkProbe);
+          if (unrecorded) return json({ error: unrecorded, code: DELIVERY_MISSING_CODE }, 409);
+        }
         if (cur && cur.status === "review" && !cur.deliveryBranch && cur.priorBranch?.trim() && body?.superseded !== true) {
           svc.setDeliveryBranch(bReview.taskId, cur.priorBranch.trim());
           cur = svc.get(bReview.taskId, { projectId: bReview.projectId })?.task ?? cur;
