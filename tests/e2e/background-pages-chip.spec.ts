@@ -19,11 +19,11 @@ let topicId = "";
 test.beforeAll(async ({ request }) => { topicId = (await createTopic(request, "Preventivo stampa volantini")).id; });
 test.afterAll(async ({ request }) => { if (topicId) await deleteTopic(request, topicId); });
 
-for (const width of [1440, 375]) {
+for (const width of [375, 768, 1440, 3440]) {
   for (const colorScheme of ["light", "dark"] as const) {
     test(`says how many pages, and goes with the last one: ${width} ${colorScheme}`, async ({ page, request }, testInfo) => {
       test.info().annotations.push({ type: "spec", description: "NATDEL-06" });
-      await page.setViewportSize({ width, height: width === 375 ? 812 : 900 });
+      await page.setViewportSize({ width, height: { 375: 812, 3440: 1440 }[width] ?? 900 });
       await page.emulateMedia({ colorScheme });
       await fakeTauriShell(page, () => (cmd: string) => {
         if (cmd === "browser_eval_js") return "";
