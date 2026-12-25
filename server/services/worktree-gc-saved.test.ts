@@ -331,12 +331,12 @@ describe("the timed roads in saved mode", () => {
     const notices: { title: string; body: string }[] = [];
     const at = (ms: number) => { now = Date.now() + ms; };
     let now = 0;
-    const started = (trash: WorktreeGcDeps["trash"] | null = fakeTrash, notify = (n: { title: string; body: string }): boolean => { notices.push(n); return true; }) => {
+    const started = (trash: WorktreeGcDeps["trash"] = fakeTrash, notify = (n: { title: string; body: string }): boolean => { notices.push(n); return true; }) => {
       const held = () => cleanupMode(reports, "saved", {}, now);
       return runner({
-        trash: trash ?? undefined,
+        trash,
         settings: () => { const m = held(); return { abandonDays: 7, gcForeign: "off", maxPerProject: 50, listOnly: m.mode === "list", savedOnly: true, held: m.held, firstRound: m.firstRound }; },
-        announce: (paths) => announceCleanup(paths, { dir: reports, language: null, trash: !!trash, now: () => now, notify, weigh: async () => new Map([[wt, 2e9]]) }),
+        announce: (paths) => announceCleanup(paths, { dir: reports, language: null, trash: "system", now: () => now, notify, weigh: async () => new Map([[wt, 2e9]]) }),
       });
     };
     beforeEach(() => { notices.length = 0; at(0); });
@@ -375,19 +375,13 @@ describe("the timed roads in saved mode", () => {
       expect([existsSync(wt), notices.length]).toEqual([true, 1]);
     });
 
-    test("where there is no Trash the notice says that nothing goes, once; a Trash that appears later is told anew, with its 24 hours", async () => {
-      await started(null).runWorktreeGc();
-      at(48 * HOUR);
-      await started(null).runWorktreeGc();
-      expect(existsSync(wt)).toBe(true);
-      expect(notices).toHaveLength(1);
-      expect(notices[0]!.body).toMatch(/non viene tolto niente.*non c'è un Cestino/);
-      expect(notices[0]!.body).not.toContain("nel Cestino");
-      await started().runWorktreeGc();
-      expect([existsSync(wt), notices.length]).toEqual([true, 2]);
-      at(48 * HOUR + 24 * HOUR + 60_000);
-      await started().runWorktreeGc();
-      expect(existsSync(wt)).toBe(false);
+    test("where the system has no Trash the notice names Topics' own, and says that it deletes for good and when", async () => {
+      for (const [language, words] of [["it", /cestino di Topics.*dopo 7 giorni le elimina davvero.*mai prima di 24 ore/], ["en", /Topics' own Trash.*for good after 7 days.*never before 24 hours/]] as const) {
+        notices.length = 0;
+        expect(await announceCleanup([wt], { dir: reports, language, trash: "topics", notify: (n) => { notices.push(n); return true; }, weigh: async () => new Map([[wt, 2e9]]) })).toBe(true);
+        expect(notices[0]!.body).toMatch(words);
+        expect(notices[0]!.body).not.toMatch(/non svuota mai|never empties/);
+      }
     });
   });
 
@@ -429,7 +423,8 @@ describe("the timed roads in saved mode", () => {
     const boot = readServerSource();
     expect(boot).toContain("listOnly: nativeChatGate.listOnly, gate: nativeChatGate,");
     expect(boot).toContain("listOnly: sessionEndGate.listOnly, gate: sessionEndGate,");
-    expect(boot).toContain("reportDir: sweepReportDir(),\n    trash: hasTrash() ?");
+    expect(boot).toContain("reportDir: sweepReportDir(),\n    trash: folderTrash(ctx.db),");
+    expect(boot).toContain('trash: usesSystemTrash() ? "system" : "topics", notify: recordSystemNotice');
     expect(boot).toContain("announceCleanup(paths, { dir: sweepReportDir()");
     expect(boot).toContain("mode: () => cleanupMode(sweepReportDir()).mode,");
     expect(boot).toContain("recordServerEnvMode(sweepReportDir())");
