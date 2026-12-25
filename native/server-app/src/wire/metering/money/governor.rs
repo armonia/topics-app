@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 use topics_server_agents_around::api::{FileLedgerIo, LedgerBatch, LedgerPidRef, LedgerTree, SwapFreezeLedger};
 use topics_server_capacity::api::{structural_dispatch_capacity, CapacityMeter};
 use topics_server_capacity::ports::{CapacityMachine, CardMemWeight, CheckRun, FleetReading, PortError};
+use topics_server_dispatcher::engine::Handle as Dispatcher;
 use topics_server_core::rusqlite::Connection;
 use topics_server_core::{dirs, js};
 use topics_server_fleet::machine::{cpu, host};
@@ -265,6 +266,18 @@ impl GovernorHost for Governed {
             });
             ledger.add_batch(&tree_id, &batch)
         })?
+    }
+
+    fn work_frozen(&self, task_id: &str, pid: i32) {
+        if let Some(dispatcher) = self.app.upgrade().and_then(|app| app.services.find::<Dispatcher>()) {
+            dispatcher.work_frozen(task_id, &format!("cpu:{pid}"));
+        }
+    }
+
+    fn work_thawed(&self, task_id: &str, pid: i32) {
+        if let Some(dispatcher) = self.app.upgrade().and_then(|app| app.services.find::<Dispatcher>()) {
+            dispatcher.work_thawed(task_id, &format!("cpu:{pid}"));
+        }
     }
 
     fn release(&self, id: &str) {

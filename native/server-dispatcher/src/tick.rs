@@ -387,7 +387,8 @@ Il motivo di ogni tentativo è nel thread, in fondo.", // allow-italian: user-fa
         let floor_now = self.admission_verdict_now();
         let resource_floor = floor_now.get("reason").and_then(Value::as_str).map(str::to_string);
         let day_spend_block = if resource_floor.is_some() { None } else { self.spend_day_block() };
-        let pressure = if resource_floor.is_some() || day_spend_block.is_some() { None } else { self.pressure_block() };
+        // The turn ceiling counts chats too, so a new card waits for them as well.
+        let pressure = if resource_floor.is_some() || day_spend_block.is_some() { None } else { self.pressure_block().or_else(|| self.ports.machine_turns_full()) };
         let floor_block = resource_floor.clone().or_else(|| day_spend_block.clone()).or_else(|| pressure.clone()).filter(|b| !b.is_empty());
         let floor_note = self.ports.publish_dispatch_block(resource_floor.as_deref(), day_spend_block.as_deref(), pressure.as_deref());
         // The 120 s memory warm-up gets no thread line.

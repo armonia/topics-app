@@ -241,6 +241,15 @@ pub trait WakeHost: Send + Sync {
     fn can_wake(&self, session_key: &str, subagent_id: &str) -> String;
     /// The project of the chat when its quota brake is on.
     fn paused_project(&self, session_key: &str) -> Option<String>;
+    /// The machine ceiling on turns: takes a place for the wake of this chat, or
+    /// spends the credit of a child that already waited its turn.
+    fn take_place(&self, _session_key: &str) -> bool {
+        true
+    }
+    /// Resolves when the chat's wake may start.
+    fn wait_place<'a>(&'a self, _session_key: &'a str) -> PortFuture<'a, ()> {
+        Box::pin(async {})
+    }
     /// Calls `SubagentWake::resume_parked` on "Continua".
     fn hold_until_resumed(&self, project_id: &str, key: &str);
     /// The fallback: the result as a plain row in the parent chat.

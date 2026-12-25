@@ -154,7 +154,10 @@ impl BudgetGovernor {
     }
 
     fn apply(&self, state: &mut State, id: &str, signal: Signal) {
-        let run = freezable_runs().into_iter().find(|r| r.id == id).or_else(|| state.commands.iter().find(|r| r.id == id).cloned());
+        let check = freezable_runs().into_iter().find(|r| r.id == id);
+        // Only an agent's command is work time: a stopped check is not.
+        let is_command = check.is_none();
+        let run = check.or_else(|| state.commands.iter().find(|r| r.id == id).cloned());
         let Some(run) = run else { return };
         if signal == Signal::Stop && self.host.record(id, run.pid).is_err() {
             return;
@@ -175,6 +178,9 @@ impl BudgetGovernor {
             if let Some(hook) = &run.on_freeze {
                 hook();
             }
+            if let Some(task) = run.task_id.as_deref().filter(|t| is_command && !t.is_empty()) {
+                self.host.work_frozen(task, run.pid);
+            }
             self.host.log(&format!("congelo \"{}\" per carico: Topics e' sopra il budget da due letture", run.name));
             if let Some(task) = run.task_id.as_deref().filter(|t| !t.is_empty()) {
                 if state.noted.insert(id.to_string()) {
@@ -185,6 +191,9 @@ impl BudgetGovernor {
             self.host.release(id);
             if let Some(hook) = &run.on_thaw {
                 hook();
+            }
+            if let Some(task) = run.task_id.as_deref().filter(|t| is_command && !t.is_empty()) {
+                self.host.work_thawed(task, run.pid);
             }
             let seconds = state.frozen_since.remove(id).map_or(0.0, |since| js_round((self.host.now_ms() - since) / 1000.0));
             self.host.log(&format!("scongelo \"{}\" dopo {} s: Topics e' rientrato nel budget", run.name, topics_server_core::js::number(seconds)));
@@ -266,5 +275,52 @@ impl BudgetGovernor {
         for id in frozen {
             self.apply(&mut state, &id, Signal::Continue);
         }
+    }
+}
+
+#[cfg(test)]
+mod work_clock_tests {
+    use super::*;
+
+    #[derive(Default)]
+    struct Machine {
+        over: std::sync::atomic::AtomicBool,
+        at: std::sync::atomic::AtomicU64,
+        said: Mutex<Vec<String>>,
+    }
+
+    impl GovernorHost for Machine {
+        fn read(&self) -> Option<(f64, f64, Option<f64>)> {
+            let at = self.at.fetch_add(1, std::sync::atomic::Ordering::SeqCst) as f64 * 15_000.0;
+            let used = if self.over.load(std::sync::atomic::Ordering::SeqCst) { 0.9 } else { 0.1 };
+            Some((used, 0.5, Some(at)))
+        }
+        fn signal_tree(&self, _pid: i32, _signal: Signal) -> Result<(), String> {
+            Ok(())
+        }
+        fn log(&self, _message: &str) {}
+        fn agent_commands(&self) -> Option<Result<Vec<FreezableRun>, String>> {
+            Some(Ok(vec![FreezableRun { id: "cmd:41".into(), pid: 41, task_id: Some("c1".into()), ..Default::default() }]))
+        }
+        fn work_frozen(&self, task_id: &str, pid: i32) {
+            lock(&self.said).push(format!("frozen {task_id} {pid}"));
+        }
+        fn work_thawed(&self, task_id: &str, pid: i32) {
+            lock(&self.said).push(format!("thawed {task_id} {pid}"));
+        }
+    }
+
+    #[test]
+    fn a_frozen_command_of_a_card_stops_its_work_clock_until_it_is_let_go() {
+        let machine = Arc::new(Machine::default());
+        let governor = BudgetGovernor::new(machine.clone());
+        machine.over.store(true, std::sync::atomic::Ordering::SeqCst);
+        for _ in 0..4 {
+            governor.sample_once();
+        }
+        assert_eq!(*lock(&machine.said), ["frozen c1 41"]);
+        machine.over.store(false, std::sync::atomic::Ordering::SeqCst);
+        governor.thaw_all();
+        assert_eq!(*lock(&machine.said), ["frozen c1 41", "thawed c1 41"]);
     }
 }

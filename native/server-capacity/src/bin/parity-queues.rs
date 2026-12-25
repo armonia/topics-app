@@ -80,7 +80,7 @@ fn broker(q: &Value) -> Answer {
         out.push(match word(&step["do"]) {
             "machine" => {
                 *lock(&broker.machine.now) += step["ms"].as_i64().unwrap_or(0);
-                *lock(&broker.machine.pressure) = HeavyPressure { available_mem_gb: step["mem"].as_f64(), cpu_pct: step["cpu"].as_f64() };
+                *lock(&broker.machine.pressure) = HeavyPressure { available_mem_gb: step["mem"].as_f64(), cpu_pct: step["cpu"].as_f64(), load_per_core: step["load"].as_f64() };
                 *lock(&broker.machine.dead) = list(&step["dead"]).iter().filter_map(Value::as_i64).collect();
                 Value::Null
             }
@@ -98,7 +98,7 @@ fn broker(q: &Value) -> Answer {
 }
 
 fn admit(q: &Value) -> Answer {
-    let pressure = HeavyPressure { available_mem_gb: q["mem"].as_f64(), cpu_pct: q["cpu"].as_f64() };
+    let pressure = HeavyPressure { available_mem_gb: q["mem"].as_f64(), cpu_pct: q["cpu"].as_f64(), load_per_core: q["load"].as_f64() };
     let n = |key: &str| q[key].as_u64().unwrap_or(0) as usize;
     wire(admits(n("held"), pressure, &config(&q["config"]), n("warming")))
 }

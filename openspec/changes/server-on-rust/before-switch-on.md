@@ -4,17 +4,11 @@ Raccolto dalle consegne delle card. Una riga esce solo con la prova accanto.
 
 ## Bloccanti
 
-- **Attese che non scadono.** `AskUserBridge`, `BackgroundNotices` e l'attenzione non hanno timer propri: chi collega chiama `run_due()`, `next_timer()` e `run_timers()`.
 - **Un solo scrittore.** `projects`, `project_quota`, `tasks`, `ui_state`, `topics` e `app_settings` le scrivono più crate. Con un processo solo il database regge, ma ogni invariante deve stare in un punto solo. Unificati il risveglio delle card in attesa di un'altra (dispatcher) e la scrittura dell'anteprima (tasks): `TaskService::release_waits_on_blocker` e `set_preview_image`. Restano SQL proprie in `wire/landing/records.rs`, `wire/landing/flow.rs`, `wire/review.rs`, `wire/attention/mail.rs`, `wire/tasks_api*`.
-- **Decimali.** `server-shared` attiva `float_roundtrip` su `serde_json`, senza il quale alcuni decimali escono diversi da Bun. Da decidere per tutti i crate, in un punto solo.
-- **Un lucchetto con `pid: 0` risulta vivo** e il server non parte. Difetto di Bun riprodotto: qui si corregge.
-- **Date non ISO.** Attenzione e posta in uscita leggono solo il formato ISO: una data in un altro formato, per esempio da Exchange, non viene letta.
-- **Push.** L'invio ignora `HTTP(S)_PROXY`.
 
 - Chiuso: **dispositivi abbinati** senza Bun. HEAD, richieste firmate, `touch` e `markNode` non finiscono nel 501. Prova: `cargo test --manifest-path server-rs/Cargo.toml --test solo_gate`.
-- **Allarme della pagina.** Il controllo dell'app servita guarda `server-rs/public` invece di `TOPICS_PUBLIC_DIR`: dà l'allarme anche quando la pagina risponde.
-- **Orologio delle card e congelamenti.** Il governor della CPU e il congelatore di memoria non sono collegati in Rust: quando lo saranno devono chiamare `Handle::work_frozen` e `work_thawed`, altrimenti un comando congelato conta come lavoro.
-- **Stima dei sotto-agenti.** Rust legge le colonne `estimate_*` di `subagents` ma nessuno le scrive alla nascita (`lib/subagent-store.ts` di main).
+- **Orologio delle card e congelamenti, a metà.** Il governor della CPU chiama `Handle::work_frozen` e `work_thawed` quando ferma e libera un comando di una card (prova: `a_frozen_command_of_a_card_stops_its_work_clock_until_it_is_let_go`, `server-metering`). In Rust però nessuno gli passa i comandi degli agenti (`GovernorHost::agent_commands`), e il congelatore di memoria non ha il suo `FreezerWorld`: oggi nessuno dei due ferma un comando. Chi scrive `FreezerWorld` chiama le stesse due funzioni da `on_freeze_tree` e `on_thaw_tree`.
+- **Risveglio per esito di una card.** In Rust non è collegato: chi aspetta l'esito non viene svegliato.
 
 ## Difetti di Bun riprodotti, da correggere nei due server
 
@@ -37,13 +31,30 @@ Raccolto dalle consegne delle card. Una riga esce solo con la prova accanto.
 - **Guardia: la grammatica di shell di #5438 e #5454.** Prova: `more_of_the_grammar_is_read` e `text_a_shell_reads_on_stdin_is_judged_as_commands` (`server-native-agent/tests/guard_shell_grammar.rs`).
 - **Una mail interrotta a metà invio non si rimanda da una copia con `TOPICS_QUIET=1` (#5445).** Prova: `a_quiet_copy_neither_checks_nor_resends_a_mail_cut_mid_send` (`server-attention`).
 - **L'aiutante di traduzione finisce con il server che l'ha avviato (#5455).** Il sorgente Swift è quello di Bun, byte per byte: `the_translation_helper_is_the_one_bun_ships` (`server-system-around`). Il comportamento su macOS non è provato.
+- **Attese che non scadono.** La rete del server senza Bun fa scadere `AskUserBridge` e attenzione, e scrive gli avvisi di lavoro in sottofondo quando il turno si chiude. Prova: `a_wait_nobody_answers_expires_and_a_finished_task_announces` e `a_notice_held_by_an_open_turn_is_written_once_it_closes` (`server-app`).
+- **Decimali.** `float_roundtrip` si decide in `server-core` e in nessun altro `Cargo.toml`. Prova: `server-core/tests/one_float_reading.rs`.
+- **Lucchetto con `pid: 0`.** È vecchio e si riprende. Prova: `a_lock_naming_a_process_group_is_stale` (`server-shared`).
+- **Date non ISO.** Attenzione e posta in uscita le leggono come la posta in arrivo. Prova: `dates_read_back_as_they_are_written` e `dates_are_read_as_date_parse_reads_them` (`server-attention`).
+- **Push dietro un proxy.** Prova: `a_push_goes_through_the_proxy_of_the_environment` (`server-attention`).
+- **Allarme della pagina.** Guarda `TOPICS_PUBLIC_DIR`. Prova: `the_variable_wins_over_the_folder_of_the_checkout` (`server-app`).
+- **Stima dei sotto-agenti.** Le colonne `estimate_*` si scrivono alla nascita. Prova: `the_plan_is_written_from_the_history_of_the_same_runtime` (`server-subagents`).
+- **SQLite.** `rusqlite` 0.44 in tutti i crate. Prova: `a_real_turned_into_text_by_a_migration_reads_as_in_bun` e `a_migration_may_use_the_functions_bun_has` (`server-db/tests/bun_inputs.rs`).
 - **Board private e modelli gratuiti.** `ownerNames` vuoto si riempie all'avvio dal profilo del proprietario; senza nome nessuna card va ai modelli gratuiti (`wire/dispatcher.rs`, `engine_ports/rules.rs`). Prova: `cargo test --manifest-path native/server-app/Cargo.toml the_owner_names`.
 - **Eventi ai client.** Erano già collegati. Prova del 24/12: server Rust senza Bun, una card creata con `POST /api/boards/_none/tasks` arriva come `task:created` su `/ws`.
 
 
+## Correzioni di Bun riportate, dal 25/12
+
+- **Tetto ai turni che partono da soli** (card a355f1c8): attesa alla porta della chat, risvegli (sotto-agenti, processi, lavori programmati, posta), ripresa dopo un riavvio, sotto-agenti nativi, dispatcher, slot pesanti per numero di core. Prova: `turn_ceiling::tests` e `turn_ceiling_door::tests` (`server-shared`), `over_the_machine_ceiling_a_turn_nobody_typed_waits_and_a_persons_message_starts` e `a_dispatched_turn_waits_only_when_no_person_wrote_it` (`server-chat-api`), `places_follow_the_cores_and_a_loaded_machine_admits_nobody` (`server-app`). Non riportati della stessa card: il prompt di un sotto-agente nativo in coda non sopravvive a un riavvio (manca la migrazione `subagent-queued-prompt`), anteprime che dormono, anteprime rimaste delle chat, conto della CPU dei processi staccati.
+- **`TOPICS_HEAVY_SLOT_PRESSURE=off`** spegne le letture della macchina per `/api/heavy-slot`.
+- **`GET /api/topics`** conta i progetti registrati fra quelli noti. Prova: `a_registered_project_claims_its_worktrees_and_keeps_its_own_row_when_it_stands_alone` (`server-chat-api`).
+- Già nel ramo: gusci in attesa (#5482, `drain.sh` identico allo script di main), attesa del PTY bridge (#5493), `channelChats` (#5350).
+
 ## Portando main, dal 24/12
 
 - **Parità degli avvisi**: `server-attention/parity/attention.test.ts` confronta con il Bun di questo ramo, che non ha `noticeType` (6 casi rossi); contro `server/` e `shared/` di main passava 13/13. Non rimisurata qui.
+- **Slot pesanti per numero di core**: la parità `server-capacity` delle code, contro il `server/` vecchio di questo ramo, non coincide più su `maxSlots` e carico; va confrontata con `server/` di main (non lanciata).
+
 - **Manifesto delle migrazioni indietro**: `server/db/migrations-embedded.ts` non contiene le tre migrazioni prese da main, quindi su questo ramo `migrations-embedded.test.ts`, `migration-registry-integrity.test.ts` e il caso «missing folder» di `server-db` sono rossi. Si chiude unendo main.
 
 ## Da misurare
@@ -55,7 +66,6 @@ Raccolto dalle consegne delle card. Una riga esce solo con la prova accanto.
 
 ## Database, dalla verifica del 24/12
 
-- **SQLite più vecchio in Rust** (3.50.2, contro 3.54.1 in Bun). Un REAL convertito in testo da una migrazione esce `0.3` invece di `0.30000000000000004`, e mancano `floor`, `pow`, `median` e `percentile_cont`: nessuna migrazione le usa oggi, la prima che lo farà fermerà l'avvio. Cura: lo stesso `rusqlite` più nuovo in tutti i crate, `native/gate` compreso, poi riaccendere le prove ignorate in `native/server-db/tests/bun_inputs.rs`.
 - **Due server che aprono insieme lo stesso database**: uno muore, e da un file vuoto possono restare tabelle che dovevano sparire. Succede anche in Bun. Nel passaggio il server vecchio va fermato prima che il nuovo apra il file.
 - **Testo non UTF-8**: mandava in panic le migrazioni (corretto). Altri crate che leggono testo con `get::<String>` possono ancora cadere: da cercare sull'albero unito.
 - Non provati: un database vero copiato da un Mac, le migrazioni su macOS e Windows.

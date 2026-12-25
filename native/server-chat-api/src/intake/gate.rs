@@ -62,6 +62,9 @@ pub enum Outcome {
     /// A message queued to be sent at the turn's end: answer now, then run
     /// `replay_returned_steer` with the item.
     Queued { answer: Answer, item: SteerItem },
+    /// A request the server built itself waits its place under the machine
+    /// ceiling: once there is one, the same request goes through the gate again.
+    WaitPlace(String),
     Proceed(Box<TurnScope>),
 }
 
@@ -289,6 +292,45 @@ fn route_chat(port: &impl IntakePort, state: &IntakeState, req: &mut ChatRequest
     if !adotta && port.quiet_skip() {
         return refuse(Answer::json(202, json!({ "held": true, "code": "quiet" })));
     }
+    // Machine ceiling: a turn that starts by itself waits for room; a person's message never does.
+    // A card's turn (`dispatched`) is gated by the dispatcher. The channels send it too, with
+    // `turnKind: "auto"` on the ones no person wrote.
+    let gated = !adotta
+        && if dispatched {
+            !person_dispatch && body["turnKind"] == "auto"
+        } else {
+            !sent_by_person
+                || port.chat_turn_origin(json!({
+                    "internal": port.is_internal(), "sentByAgent": sent_by_agent,
+                    "channelSender": sender_trusted && sender.as_ref().is_none_or(|s| s["owner"] != Value::Bool(true)),
+                    "body": body,
+                }))["kind"] == "automation"
+        };
+    // A steer that finds no room is refused, not parked: its sender then queues it as a turn of its own.
+    if gated && dispatched && body["steer"] == Value::Bool(true) && !port.machine_has_room(&session_key) {
+        return refuse(Answer::error(409, "the machine is full", "machine_busy"));
+    }
+    if gated && port.is_internal() {
+        if !port.machine_has_room(&session_key) {
+            return Outcome::WaitPlace(session_key);
+        }
+    } else if gated {
+        // A key of its own, so a message sent again after a restart is never taken twice.
+        let mut replay = body.clone();
+        if replay.is_object() {
+            replay["clientMessageId"] = idempotency_key.clone().unwrap_or_else(|| format!("held-{}", port.new_uuid())).into();
+            if sent_by_agent {
+                replay["fromAgent"] = Value::Bool(true);
+            }
+            if !sent_by_person {
+                replay["origin"] = "automation".into();
+            }
+        }
+        let key = idempotency_key.clone().unwrap_or_else(|| last["content"].as_str().unwrap_or("").to_string());
+        if port.hold_at_ceiling(&session_key, &key, stringify(&replay)) {
+            return refuse(Answer::json(202, json!({ "held": true, "code": "machine_busy" })));
+        }
+    }
     // Saving phase: a message of the app's composer in a non-work project asks first.
     if !adotta && body["origin"] == "composer" && sent_by_person && !port.is_internal() && matched_topic.is_some() {
         let typed = if last["role"] == "user" { last["content"].as_str().unwrap_or("") } else { "" };
@@ -349,6 +391,9 @@ fn route_chat(port: &impl IntakePort, state: &IntakeState, req: &mut ChatRequest
         }
     }
 
+    if gated {
+        port.gated_turn_opens(&session_key);
+    }
     if body["steer"] != Value::Bool(true) {
         register_recall(&session_key);
     }

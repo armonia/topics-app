@@ -781,3 +781,25 @@ impl TaskService<'_> {
         crate::service::land::finish_deploy(self, task_id, ok, detail)
     }
 }
+
+/// `MACHINE_TURNS_FULL` of `dispatch-block-signal.ts`: the queue reason of a card
+/// held by the machine ceiling on turns.
+pub fn machine_turns_full_reason() -> String {
+    format!("Il {} è pieno: troppi turni al lavoro insieme. Riparte appena si libera un posto, o passa a un'altra macchina.", machine_noun()) // allow-italian: task queue reason
+}
+
+fn machine_noun() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "Mac"
+    } else {
+        "computer"
+    }
+}
+
+/// The card says which machine is full (`withMachine`).
+pub(crate) fn with_machine(mut block: Value) -> Value {
+    if block["reason"].as_str() == Some(machine_turns_full_reason().as_str()) {
+        block["machine"] = machine_noun().into();
+    }
+    block
+}

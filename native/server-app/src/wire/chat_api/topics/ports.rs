@@ -44,7 +44,8 @@ use topics_server_core::rusqlite::{self, params, Connection, OptionalExtension};
 use topics_server_prompt::thread::Author;
 use topics_server_shared::server::ask_user_bridge::AskUserBridge;
 use topics_server_shared::server::{autonomy_mode, canonical_project_path, slash_command_source};
-use topics_server_shared::services::app_settings;
+use topics_server_shared::services::{app_settings, project_store};
+use topics_server_shared::shared::project_family::MergeMode;
 use topics_server_shared::shared::lean_tool_call;
 
 use super::host::{Codec, Host};
@@ -704,13 +705,12 @@ impl TopicsPorts for Ports<'_> {
         json!(worktree_roots_for(topic_paths, &known.iter().cloned().collect()))
     }
     fn registered_projects(&self) -> Vec<(String, bool)> {
-        self.0
-            .read(|db| {
-                let mut statement = db.prepare("SELECT path, parent_id IS NULL OR merge_mode IS 'separa' FROM projects WHERE archived = 0")?;
-                let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
-                rows.collect()
-            })
+        let found = self.0.read(|db| Ok(project_store::list(db, None))).and_then(|listed| listed.ok());
+        found
             .unwrap_or_default()
+            .into_iter()
+            .map(|p| (p.path, p.parent_id.is_none() || p.merge_mode == MergeMode::Separa))
+            .collect()
     }
     /// The manager brings a checkout back; nobody builds one in this process yet.
     fn restore_archived_worktree(&self, id: &str) -> Result<(), String> {
