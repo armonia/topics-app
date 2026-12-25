@@ -3,7 +3,8 @@ import type { Dict } from './i18n-types';
 
 const UNSAVED_IT: Dict = {
   'editor.unsaved.restored': 'Testo non ancora salvato, ripreso da dove eri.',
-  'editor.unsaved.unprotected': 'Questo testo non viene tenuto al sicuro (spazio finito, o file di segreti): salvalo subito.',
+  'editor.unsaved.unprotected': 'Non c\'è più spazio per tenere al sicuro questo testo: salvalo ora.',
+  'editor.unsaved.neverKept': 'File di segreti: il testo non viene tenuto da parte, salvalo subito.',
   'editor.unsaved.conflict': 'Il file è cambiato mentre scrivevi. Il tuo testo è qui e non è stato salvato.',
   'editor.unsaved.gone': 'Il file non c\'è più. Il tuo testo è qui e non è stato salvato.',
   'editor.unsaved.compare': 'Confronta',
