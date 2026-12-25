@@ -3609,7 +3609,7 @@ const EN = {
   'worktrees.floor.hint': 'Free disk. Under it nothing new is dispatched, and nothing is lost: cards resume when space returns.',
   'worktrees.abandon': 'A branch is stale after',
   'worktrees.abandon.hint': 'Days without activity on a branch that was never merged.',
-  'worktrees.quarantine': 'Leftover folders are deleted after',
+  'worktrees.quarantine': 'Leftover folders go to the Trash after',
   'worktrees.quarantine.hint': 'Cleanup never deletes a leftover folder at once: it moves it to .quarantine in the worktree folder, where it can be moved back.',
   'worktrees.deletable': 'Folders agents may delete',
   'worktrees.deletable.hint': 'One absolute folder per line, e.g. /srv/scratch. Agents may rm -r anything under these, also in an ssh <host> rm -r command, never the folder itself. Not accepted: /, your home, a folder that contains it or the worktree folder, relative paths. Adding one needs your signature. Empty = only regenerable folders (node_modules, dist, …) inside a worktree.',
