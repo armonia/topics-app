@@ -22,12 +22,13 @@ test("routers-first runs sweepFinishedSessions with the settings phrases and ret
   const at = code.indexOf("sweepFinishedSessions({");
   expect(at).toBeGreaterThan(-1);
   const call = code.slice(at, at + 400);
+  expect(call).toMatch(/verdicts:\s*\(\)\s*=>\s*closeStates\.verdicts\(\)/);
   expect(call).toMatch(/phrases:\s*\(\)\s*=>\s*resolveFinishedSessionPhrases\(\)/);
   expect(call).toMatch(/retirementConsequences\.archiveTopic\(id,\s*"finished-session"\)/);
 });
 
 test("the sweep's isLive asks every source of live work", () => {
-  const at = code.indexOf("isLive: (sk) => sessionIsLive({");
+  const at = code.indexOf("isLive: (sk) => unsaved.has(sk) || sessionIsLive({");
   expect(at).toBeGreaterThan(-1);
   const call = code.slice(at, at + 700);
   expect(call).toMatch(/turnRunning:\s*\(k\)\s*=>\s*activeStreams\.has\(k\)/);
@@ -35,6 +36,11 @@ test("the sweep's isLive asks every source of live work", () => {
   expect(call).toMatch(/childAgent:\s*\(k\)\s*=>\s*subagentWakeState\(k\)\s*!==\s*"none"/);
   expect(call).toMatch(/commandRunning:\s*\(k\)\s*=>\s*\[\.\.\.runningScripts\.values\(\)\]\.some\(\(sp\)\s*=>\s*sp\.status === "running" && sp\.cmd\?\.sessionKey === k\)/);
   expect(call).toMatch(/openTodos:\s*\(k\)\s*=>\s*hasOpenTodos\(ctx\.db, k\)/);
+});
+
+test("the sweep keeps a chat whose checkout holds unsaved work", () => {
+  expect(code).toMatch(/const unsaved = await sessionsWithUnsavedWork\(ctx\.db, closeStates\.verdicts\(\),/);
+  expect(code).toMatch(/isLive:\s*\(sk\)\s*=>\s*unsaved\.has\(sk\)\s*\|\|\s*sessionIsLive\(\{/);
 });
 
 test("the finished-session archive stops only the preview, every other archive keeps the full stop", () => {

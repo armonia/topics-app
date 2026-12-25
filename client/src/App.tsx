@@ -1,6 +1,8 @@
 import { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo, Suspense } from 'react';
 import { useGlobalBoard } from './hooks/useGlobalBoard';
 import { useWorktrees } from './hooks/useWorktrees';
+import { useProjectRootsSync } from './hooks/useProjectRootsSync';
+import { projectRootOf, useProjectRoots } from './state/projectRoots';
 import { useTaskTopicIndex } from './hooks/useTaskTopicIndex';
 import { useMenuPreferences } from './hooks/useUserMenuHost';
 import { SidebarToggleButton } from './components/Shared/SidebarToggleButton';
@@ -54,7 +56,7 @@ import { useWaitingQueueStore } from './state/waitingQueue';
 import { useTaskBrowserTabsSync } from './hooks/useTaskBrowserTabsSync';
 import { lazyWarm } from './lib/lazyWarm';
 import { loadPanelGrid } from './state/pane/panePreload';
-import { ROW_INSET, BAND_OWN_PROPERTY, SIDEBAR_SCROLL_TOP_PROPERTY, STRIP_TOGGLE_SURFACE, trafficLightsRowPx } from './lib/selectionStyles';
+import { ROW_INSET, BAND_OWN_PROPERTY, MOBILE_FOOT_HEIGHT, SIDEBAR_SCROLL_TOP_PROPERTY, STRIP_TOGGLE_SURFACE, trafficLightsRowPx } from './lib/selectionStyles';
 import { setTrafficLightsRow } from './lib/shell/window';
 import { isMainWindow } from './lib/windowRole';
 import { normalizeTerminalAgent } from './lib/terminalAgents';
@@ -68,6 +70,7 @@ import { useOpenHomeFromUrl } from './hooks/useOpenHomeFromUrl';
 import { TopicTree, PairingApproval, InAppBanners, PushEnrollPrompt, PrimaryHoldBanner } from './app/lazyHosts';
 import { BootDeepLinkResolver } from './app/BootDeepLinkResolver';
 import { CloseChatBridge } from './components/Chat/CloseChatButton';
+import { OffScreenAgentPages } from './components/Browser/OffScreenAgentPages';
 import { useAppBootstrap, useShellGlobals } from './app/useAppBootstrap';
 import { useAppEventBus } from './app/useAppEventBus';
 import { useDeferredActions } from './app/useDeferredActions';
@@ -80,6 +83,7 @@ import { FirstRunAndUpdates } from './app/FirstRunAndUpdates';
 import { tabsPlacement } from './lib/tabsPlacement';
 import { registerOpenQuestionSender } from './lib/openQuestionAnswer';
 import { loadAllOpenQuestions, setChatOpenQuestions } from './state/openQuestionsAll';
+import { loadCloseStates, setCloseState } from './state/closeStates';
 import { subscribeReconnect } from './lib/wsFrameBus';
 import { useServerHydrated } from './state/pane/middleware/serverHydrated';
 
@@ -320,6 +324,8 @@ function App() {
   // Every worktree of the workspace, kept live over WS: the sidebar names a
   // bound topic's chip and a project's worktree sections from it.
   const { worktrees } = useWorktrees({ onMessage: onWSMessage });
+  // A worktree is never a project: everything that names one learns it here.
+  useProjectRootsSync({ serverRoots: worktreeRoots, worktrees, workspaceProjects, onMessage: onWSMessage });
 
   // topicId → task index for dispatched tasks, published to the per-topic
   // store (`state/taskSessions.ts`) that the chats read. The banners no longer
@@ -360,6 +366,15 @@ function App() {
     const offReconnect = subscribeReconnect(loadAllOpenQuestions);
     return () => { off(); offReconnect(); registerOpenQuestionSender(null); };
   }, [onWSMessage, openQuestionSendRef]);
+  // Whether each chat can be archived, or what it waits for: the server's verdict (CHAT-CLOSE-02), read again on every re-open like the questions above.
+  useEffect(() => {
+    loadCloseStates();
+    const off = onWSMessage((msg) => {
+      if (msg.type === 'close-state:updated') setCloseState(msg.topicId, msg.state);
+    });
+    const offReconnect = subscribeReconnect(loadCloseStates);
+    return () => { off(); offReconnect(); };
+  }, [onWSMessage]);
 
   // Terminal lifecycle (Phase 3 hook 2). Owns terminal sessions + grace
   // period ref + WS subscription. Exposes a pure pruneStaleTerminalPanes
@@ -531,14 +546,28 @@ function App() {
    * «Search in files» entry of the ⌘K palette, which must open the same thing
    * the key opens, not a narrowed version.
    */
+  // A pin on a worktree folder is a pin on its project.
+  const projectRoots = useProjectRoots();
+  const { pinnedItems, movePins } = sidebar;
+  useEffect(() => {
+    const moves = new Map<string, string>();
+    for (const key of pinnedItems) {
+      if (!key.startsWith('project:')) continue;
+      const root = projectRootOf(key.slice('project:'.length));
+      if (`project:${root}` !== key) moves.set(key, `project:${root}`);
+    }
+    if (moves.size) movePins(moves);
+  }, [projectRoots, pinnedItems, movePins]);
+
   const searchProjectPaths = useMemo(() => {
     const open = openPanels
       .filter((id) => isProjectPaneId(id))
       .map((id) => getProjectPathFromPaneId(id))
-      .filter(Boolean) as string[];
+      .filter(Boolean)
+      .map((path) => projectRootOf(path!));
     const ordered = [...new Set([...(focusedProjectPath ? [focusedProjectPath] : []), ...open])];
     if (ordered.length > 0) return ordered;
-    return [...new Set(Object.values(topics).map((t) => t.projectPath).filter(Boolean))] as string[];
+    return [...new Set(Object.values(topics).flatMap((t) => (t.projectPath ? [projectRootOf(t.projectPath)] : [])))];
   }, [focusedProjectPath, openPanels, topics]);
 
   const handleStandaloneAddPane = useCallback((type: PaneType, subType?: string) => {
@@ -720,6 +749,7 @@ function App() {
         (i.e. inside App) returns the no-op. It renders nothing. */}
     <BootDeepLinkResolver isDetached={isDetached} />
     <CloseChatBridge archiveTopic={archiveTopic} topics={topics} />
+    <OffScreenAgentPages />
     {/* Surfaces a toast (and optional sound) when an agent completes or
         errors on any topic. Reads settings live so the master toggle in
         Settings → Notifications takes effect without a reload. Native
@@ -773,8 +803,8 @@ function App() {
         // band (`--mobile-transport-h`, «Claude usage»): its ground is
         // translucent and blurred, not solid, so what scrolls passes behind
         // it as it does behind the buttons (01/10).
-        paddingBottom: bandOwned ? 0 : 'calc(var(--mobile-chrome-h, 0px) + var(--mobile-transport-h, 0px))',
-        [BAND_OWN_PROPERTY]: bandOwned ? 'calc(var(--mobile-chrome-h, 0px) + var(--mobile-transport-h, 0px))' : '0px',
+        paddingBottom: bandOwned ? 0 : MOBILE_FOOT_HEIGHT,
+        [BAND_OWN_PROPERTY]: bandOwned ? MOBILE_FOOT_HEIGHT : '0px',
         position: 'fixed',
         top: viewportHeight != null ? `${viewportTop}px` : 0, left: 0, right: 0,
         bottom: viewportHeight != null ? undefined : 0,
@@ -895,8 +925,7 @@ function App() {
             boardTaskCount={boardTaskCount}
             boardByStatus={boardByStatus}
             boardOpen={openPanels.includes('__board__')}
-            automationsOpen={openPanels.includes('__automations__')}
-            agentsOpen={openPanels.includes('__agents__')}
+            agentsOpen={openPanels.includes('__agents__') || openPanels.includes('__automations__')}
             // Preference, not signal: it goes through here (and not through a
             // `loadSettings()` inside the tree) because it must make the sidebar
             // REDRAW when the switch is changed, `appSettings` is already the

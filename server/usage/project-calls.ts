@@ -68,6 +68,8 @@ export interface QuotaCall {
   /** Personal (driven by hand) or Topics (automatic): see `usageFamily`. */
   family: UsageFamily;
   points?: number;
+  /** The same spend also sits on a row of `messages`: whoever counts those rows must skip this call. */
+  onMessage: boolean;
 }
 
 export interface TranscriptFile { path: string; mtimeMs: number; sessionId: string; nested: boolean }
@@ -148,8 +150,8 @@ export function collectProjectCalls(db: Database, folders: FolderResolver, o: Co
     if (!r.id || (strict && !r.registered)) return { projectId: null, projectPath: null };
     return { projectId: r.id, projectPath: r.path };
   };
-  const push = (ts: number, weight: number, surface: QuotaSurface, topic: TopicRow | null, folder: string | null, strict: boolean) => {
-    calls.push({ ts, weight, surface, chatId: topic?.id ?? null, family: usageFamily(surface, !!topic && owners.automated.has(topic.id)), ...place(topic, folder, strict) });
+  const push: Push = (ts, weight, surface, topic, folder, strict, onMessage) => {
+    calls.push({ ts, weight, surface, onMessage, chatId: topic?.id ?? null, family: usageFamily(surface, !!topic && owners.automated.has(topic.id)), ...place(topic, folder, strict) });
   };
   const chatSurface = (topic: TopicRow | null, subagent: boolean) => surfaceOf(!!topic && owners.cards.has(topic.id), subagent);
 
@@ -160,7 +162,7 @@ export function collectProjectCalls(db: Database, folders: FolderResolver, o: Co
   return calls;
 }
 
-type Push = (ts: number, weight: number, surface: QuotaSurface, topic: TopicRow | null, folder: string | null, strict: boolean) => void;
+type Push = (ts: number, weight: number, surface: QuotaSurface, topic: TopicRow | null, folder: string | null, strict: boolean, onMessage: boolean) => void;
 type ChatSurface = (topic: TopicRow | null, subagent: boolean) => QuotaSurface;
 
 /** Native chats and native subagents: the token counts sit on the assistant message. */
@@ -183,7 +185,7 @@ function collectNative(db: Database, owners: Owners, o: CollectOptions, push: Pu
     const root = owners.rootOf(m.sk);
     // `usage_prompt_tokens` includes the cache reads and writes: the fresh input is the remainder.
     const weight = callWeight(m.model ?? root.sub?.model ?? root.topic?.model, { input: Math.max(0, m.p - m.cr - m.cw), output: m.o, cacheWrite: m.cw, cacheRead: m.cr, cacheWrite1h: m.cw1h });
-    push(ts, weight, chatSurface(root.topic, root.viaSubagent), root.topic, root.sub?.cwd ?? null, false);
+    push(ts, weight, chatSurface(root.topic, root.viaSubagent), root.topic, root.sub?.cwd ?? null, false, true);
   }
 }
 
@@ -199,8 +201,8 @@ function collectTranscripts(owners: Owners, o: CollectOptions, push: Push, chatS
     for (const c of readTranscript(file.path)) {
       if (c.ts <= o.sinceMs || c.ts > o.untilMs) continue;
       const weight = callWeight(c.model, c.tokens);
-      if (root?.topic) push(c.ts, weight, chatSurface(root.topic, subagent), root.topic, c.cwd ?? sub?.cwd ?? null, false);
-      else push(c.ts, weight, "outside", null, c.cwd, true);
+      if (root?.topic) push(c.ts, weight, chatSurface(root.topic, subagent), root.topic, c.cwd ?? sub?.cwd ?? null, false, !subagent);
+      else push(c.ts, weight, "outside", null, c.cwd, true, false);
     }
   }
 }
@@ -219,7 +221,7 @@ function collectNodeCards(db: Database, o: CollectOptions, calls: QuotaCall[], f
   ).all() as Array<{ id: string; project_id: string | null; updated_at: string; tokens: number; cr: number }>;
   const ledger = db.query("SELECT at, cents FROM agent_spend WHERE task_id = ? AND cents > 0");
   for (const c of cards) {
-    const where = { projectId: c.project_id, projectPath: c.project_id ? folders.pathOfId(c.project_id) : null, chatId: null, surface: "card" as const, family: "topics" as const };
+    const where = { projectId: c.project_id, projectPath: c.project_id ? folders.pathOfId(c.project_id) : null, chatId: null, surface: "card" as const, family: "topics" as const, onMessage: false };
     const rows = ledger.all(c.id) as Array<{ at: string; cents: number }>;
     if (rows.length === 0) {
       const ts = Date.parse(c.updated_at);
@@ -245,7 +247,7 @@ function collectRecords(db: Database, owners: Owners, o: CollectOptions, push: P
   ).all(o.sinceMs, o.untilMs) as Array<{ ts: number; purpose: string | null; sk: string; topic_id: string | null; model: string; folder: string | null; i: number; o: number; cr: number; cw: number; cw1h: number }>;
   for (const r of records) {
     const topic = (r.topic_id ? owners.topicById.get(r.topic_id) : null) ?? owners.rootOf(r.sk).topic;
-    push(r.ts, callWeight(r.model, { input: r.purpose === "subagent" ? Math.max(0, r.i - r.cr - r.cw) : r.i, output: r.o, cacheWrite: r.cw, cacheRead: r.cr, cacheWrite1h: r.cw1h }), "single", topic, r.folder || null, false);
+    push(r.ts, callWeight(r.model, { input: r.purpose === "subagent" ? Math.max(0, r.i - r.cr - r.cw) : r.i, output: r.o, cacheWrite: r.cw, cacheRead: r.cr, cacheWrite1h: r.cw1h }), "single", topic, r.folder || null, false, r.purpose === "subagent");
   }
 }
 

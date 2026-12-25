@@ -1,15 +1,16 @@
 import { useT } from '../../hooks/useT';
 import { Select } from '../Shared/Select';
 import { useAppSettingsPatch } from '../../hooks/useAppSettingsPatch';
-import { QUOTA_LIMIT_CHOICES, QUOTA_LIMIT_UNITS, type QuotaLimitUnit } from '../../../../shared/usage-shapes';
+import { useQuotaShare } from '../../state/quotaRate';
+import { QUOTA_LIMIT_CHOICES, offeredQuotaUnits, type QuotaLimitUnit } from '../../../../shared/usage-shapes';
 
 /** The limit proposed when you set one for a project: 10 percent of an account's week. */
 const BUILT_IN_VALUE = 10;
 const BUILT_IN_UNIT: QuotaLimitUnit = 'pct';
 
-function stepLabel(unit: QuotaLimitUnit, v: number): string {
-  if (unit === 'pct') return `${v}%`;
-  return unit === 'currency' ? String(v / 100) : String(v);
+/** An old money limit is read as the share it holds today; the threshold stays the stored one. */
+function stepLabel(unit: QuotaLimitUnit, v: number, quotaOf: (usd: number) => string): string {
+  return unit === 'currency' ? quotaOf(v / 100) : `${v}%`;
 }
 
 /**
@@ -23,6 +24,7 @@ const CAP_STEPS = { pct: [0, 2, 4, 6, 10, 12, 15, 20, 30, 50], currency: [0, 5, 
 /** The sub-agent ceilings: one unit and three numbers, same shape as the project default above. */
 function SubagentCapBlock() {
   const t = useT();
+  const quotaOf = useQuotaShare();
   const { settings, patch } = useAppSettingsPatch();
   const unit: 'pct' | 'currency' = settings?.subagentCapUnit === 'currency' ? 'currency' : 'pct';
   const rows = [
@@ -30,12 +32,12 @@ function SubagentCapBlock() {
     { key: 'chain', field: 'subagentChainCap' },
     { key: 'parent', field: 'subagentParentCap' },
   ] as const;
-  const label = (v: number) => (v === 0 ? t('subagentCap.off') : unit === 'pct' ? `${v}%` : `$${v}`);
+  const label = (v: number) => (v === 0 ? t('subagentCap.off') : stepLabel(unit, unit === 'currency' ? v * 100 : v, quotaOf));
   return (
     <div className="space-y-4 border-t border-app-border pt-4" data-testid="subagent-cap-section">
       <div className="text-compact font-medium text-app-text">{t('subagentCap.title')}</div>
       <p className="text-compact leading-relaxed text-app-text-muted">{t('subagentCap.blurb')}</p>
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+      {unit === 'currency' && <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <span className="text-compact text-app-text">{t('projectQuota.unit')}</span>
         <Select
           ariaLabel={`${t('subagentCap.title')}: ${t('projectQuota.unit')}`}
@@ -43,9 +45,9 @@ function SubagentCapBlock() {
           value={unit}
           onChange={(u) => { void patch({ subagentCapUnit: u, subagentChildCap: null, subagentChainCap: null, subagentParentCap: null }); }}
           className="max-w-full min-w-35 flex-shrink-0"
-          options={(['pct', 'currency'] as const).map((u) => ({ value: u, label: t(`projectQuota.unit.${u}`) }))}
+          options={offeredQuotaUnits(unit).map((u) => ({ value: u, label: t(`projectQuota.unit.${u}`) }))}
         />
-      </div>
+      </div>}
       {rows.map(({ key, field }) => {
         const value = settings?.[field] ?? CAP_BUILT_IN[unit][key];
         const steps: number[] = CAP_STEPS[unit].includes(value as never) ? [...CAP_STEPS[unit]] : [...CAP_STEPS[unit], value].sort((a, b) => a - b);
@@ -69,18 +71,19 @@ function SubagentCapBlock() {
 
 export function QuotaDefaultSection() {
   const t = useT();
+  const quotaOf = useQuotaShare();
   const { settings, error, patch } = useAppSettingsPatch();
 
   const savedUnit = settings?.quotaDefaultUnit === 'points' ? 'pct' : settings?.quotaDefaultUnit; // an old `points` default is the same number as `pct`
-  const unit = (QUOTA_LIMIT_UNITS as readonly string[]).includes(savedUnit ?? '') ? (savedUnit as QuotaLimitUnit) : BUILT_IN_UNIT;
+  const unit: QuotaLimitUnit = savedUnit === 'currency' ? 'currency' : BUILT_IN_UNIT;
   const steps = QUOTA_LIMIT_CHOICES[unit].filter((v): v is number => v !== null);
   const value = settings?.quotaDefaultLimit ?? BUILT_IN_VALUE;
-  const options = (steps.includes(value) ? steps : [...steps, value].sort((a, b) => a - b)).map((v) => ({ value: String(v), label: stepLabel(unit, v) }));
+  const options = (steps.includes(value) ? steps : [...steps, value].sort((a, b) => a - b)).map((v) => ({ value: String(v), label: stepLabel(unit, v, quotaOf) }));
 
   return (
     <div className="space-y-4" data-testid="quota-default-section">
       <p className="text-compact leading-relaxed text-app-text-muted">{t('quotaDefault.blurb')}</p>
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+      {unit === 'currency' && <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <span className="text-compact text-app-text">{t('projectQuota.unit')}</span>
         <Select
           ariaLabel={t('projectQuota.unit')}
@@ -91,9 +94,9 @@ export function QuotaDefaultSection() {
             void patch({ quotaDefaultUnit: u, quotaDefaultLimit: first });
           }}
           className="max-w-full min-w-35 flex-shrink-0"
-          options={QUOTA_LIMIT_UNITS.map((u) => ({ value: u, label: t(`projectQuota.unit.${u}`) }))}
+          options={offeredQuotaUnits(unit).map((u) => ({ value: u, label: t(`projectQuota.unit.${u}`) }))}
         />
-      </div>
+      </div>}
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <span className="text-compact text-app-text">{t('projectQuota.limit')}</span>
         <Select

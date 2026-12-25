@@ -1,0 +1,22 @@
+[
+  {
+    "component": "client/src/components/Sidebar/ConnectionStatusRow.tsx",
+    "widths": {
+      "375": "avviso-375.jpg",
+      "768": "avviso-768.jpg",
+      "1440": "avviso-1440.jpg",
+      "3440": "avviso-3440.jpg"
+    },
+    "reference": "avviso-before-1440.jpg"
+  },
+  {
+    "component": "client/src/app/AppSidebar.tsx",
+    "widths": {
+      "375": "avviso-375.jpg",
+      "768": "avviso-768.jpg",
+      "1440": "avviso-1440.jpg",
+      "3440": "avviso-3440.jpg"
+    },
+    "reference": "avviso-before-1440.jpg"
+  }
+]

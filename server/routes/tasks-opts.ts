@@ -1,6 +1,7 @@
 /**
  * The options the tasks router is built with (host wiring and test seams).
  */
+import type { MoveToTrash } from "../lib/trash";
 import type { AIProvider } from "../providers";
 import type { ProvidersSnapshot } from "../../shared/types";
 import { type CheckRun } from "../../shared/board";
@@ -148,6 +149,10 @@ export interface TasksRouterOpts {
    * straight to the land queue as before.
    */
   integrationRepo?: (taskId: string) => Promise<string | null>;
+  /** Moves the card's live local worktree to a branch of this name; false = it has none. */
+  switchTaskBranch?: (taskId: string, branch: string) => Promise<boolean>;
+  /** Test seam: the GitHub doors the conflict step uses on a redelivery; the real `gh` by default. */
+  conflictGithub?: () => import("../services/ci-evidence").GithubPort;
   /** Test seam: the merge queue state behind a card (default: asked to GitHub through the repo's origin). */
   mergeQueueMode?: (taskId: string) => Promise<"on" | "off" | "unknown">;
   /** Reads the checks the PR of a branch shows now; the real `gh` read by default. Tests inject it. */
@@ -246,6 +251,12 @@ export interface TasksRouterOpts {
     /** Ask for a card's land again, through the door of whoever decided it (automatic land or CI phase). */
     relaunchLand: (projectId: string, taskId: string) => Promise<void>;
     autoLandIsWaiting: (taskId: string) => boolean;
+    /** The reconciler's reviewer rejected a delivery: it goes back to its author. */
+    reviewBounce: (projectId: string, taskId: string, why: string) => boolean;
+    /** The reconciler's reviewer cleared a delivery: offer it to the automatic land's verdict. */
+    tryAutoLand: (projectId: string, taskId: string) => Promise<unknown>;
+    /** The conflict step on one card in review; true = it was cured or sent back. */
+    returnConflict: (projectId: string, taskId: string) => Promise<boolean>;
     /** A bar that just turned green: start the scheduled review pass now instead of at the next sweep. */
     startScheduledPassOnGreen: (task: import("../services/task-shapes").Task) => void;
   }) => void;
@@ -318,6 +329,11 @@ export interface TasksRouterOpts {
    */
   alreadyLandedProof?: (repoPath: string, taskId: string, commit: string) => Promise<string | null>;
   /**
+   * Did another pull request bring the whole delivered branch to main under other commits
+   * (`services/reconciler-topics-carried.ts`)? Asked only on boards whose reconciler is "on". Absent = no.
+   */
+  deliveryCarried?: (taskId: string) => Promise<boolean>;
+  /**
    * Pushes `main` to origin after a confirmed land, fast-forward only
    * (`main-on-origin.ts`). Absent = no push (tests that do not care).
    * An `ok:false` does NOT undo the land (the work is on the local main): the
@@ -345,6 +361,8 @@ export interface TasksRouterOpts {
    * keeping it is how 30+ stale worktrees accumulated.
    */
   deleteTaskWorktree?: (taskId: string) => Promise<boolean>;
+  /** Where the folder of a losing attempt goes: the Trash (`folderTrash`). Null or absent: the folder stays, and the card says so. */
+  folderTrash?: MoveToTrash | null;
   /**
    * Tear down the task's live preview server (booted at review-time by the
    * preview manager). Called on land, approve→done and archive so a merged/closed

@@ -6,7 +6,7 @@
 import type { Job } from '../../state/agentRegistry';
 
 export interface ScheduleWords {
-  key: 'agents.when.daily' | 'agents.when.weekly' | 'agents.when.everyMinutes' | 'agents.when.everyHours' | 'agents.when.at' | 'agents.when.custom';
+  key: 'agents.when.daily' | 'agents.when.weekly' | 'agents.when.everyMinutes' | 'agents.when.everyHours' | 'agents.when.hourly' | 'agents.when.at' | 'agents.when.custom';
   params: Record<string, string | number>;
 }
 
@@ -15,6 +15,7 @@ const clock = (hour: number, minute: number) => (minute === 0 ? String(hour) : `
 export function scheduleWords(raw: Job['rawSchedule']): ScheduleWords {
   if (!raw) return { key: 'agents.when.custom', params: {} };
   if (raw.kind === 'every' && raw.minutes) {
+    if (raw.minutes === 60) return { key: 'agents.when.hourly', params: {} };
     return raw.minutes % 60 === 0
       ? { key: 'agents.when.everyHours', params: { n: raw.minutes / 60 } }
       : { key: 'agents.when.everyMinutes', params: { n: raw.minutes } };

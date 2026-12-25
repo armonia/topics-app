@@ -50,7 +50,7 @@ describe('scheletro della chat', () => {
   });
 
   test('lascia in fondo la fascia del composer, misurata da chi chiama', () => {
-    expect(skeleton).toContain('bottom: bottomInset');
+    expect(skeleton).toContain('bottom: aboveChatNotice(bottomInset)');
     // Entrambi i punti di innesto (chat senza niente da mostrare, e sipario
     // sulla lista che si posa) passano la banda VERA: l'altezza misurata del
     // composer più lo stesso gutter del Footer di Virtuoso.
@@ -69,7 +69,7 @@ describe('scheletro della chat', () => {
     // from React state, so it follows a new line in the same frame (panes:F15).
     // The skeleton adds `inputAreaHeight`: the two stay one measure only if
     // every place that writes one writes the other, from the same `h`.
-    expect(messageList).toContain('height: `calc(var(${COMPOSER_HEIGHT_PROPERTY}, 0px) + ${CHAT_BOTTOM_GUTTER_PX}px)`');
+    expect(messageList).toContain('height: aboveChatNotice(`var(${COMPOSER_HEIGHT_PROPERTY}, 0px) + ${CHAT_BOTTOM_GUTTER_PX}px`)');
     const heightWrites = composerDock.match(/setInputAreaHeight\([^)]*\)/g) ?? [];
     expect(heightWrites.length).toBeGreaterThan(0);
     expect(heightWrites.every((w) => w === 'setInputAreaHeight(h)')).toBe(true);

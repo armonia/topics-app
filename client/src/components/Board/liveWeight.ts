@@ -15,15 +15,10 @@ export function fmtRate(bytesPerSec: number | null): string | null {
   return `${(bytesPerSec / (1024 * 1024)).toFixed(1)} MB/s`;
 }
 
-/** The card's memory on this machine: its session plus the check tree while pre-review gates run. */
-export function liveWeightMemMB(w: CardLiveWeight): number {
-  return w.memMB + (w.checkMB ?? 0);
-}
-
 /** The chip's words: memory, and the CPU when it was measured. */
 export function liveWeightLabel(w: CardLiveWeight): string {
   const cpu = w.cpuPct == null ? null : `${w.cpuPct < 10 ? w.cpuPct.toFixed(1) : Math.round(w.cpuPct)}% CPU`;
-  const mem = fmtMem(liveWeightMemMB(w));
+  const mem = fmtMem(w.memMB);
   return cpu ? `${mem} · ${cpu}` : mem;
 }
 
@@ -31,8 +26,9 @@ export function liveWeightLabel(w: CardLiveWeight): string {
 export function liveWeightTotal(a: CardLiveWeightsAnswer): { memMB: number; peakMB: number; cpuPct: number | null; cards: number } {
   let memMB = 0, peakMB = 0, cpu: number | null = null;
   for (const c of a.cards) {
-    memMB += liveWeightMemMB(c);
-    peakMB += c.peakMB + (c.checkPeakMB ?? 0);
+    memMB += c.memMB;
+    // The check tree is already inside the card's weight; its own sampler is finer, so it may have seen a higher peak.
+    peakMB += Math.max(c.peakMB, c.checkPeakMB ?? 0);
     if (c.cpuPct != null) cpu = (cpu ?? 0) + c.cpuPct;
   }
   return { memMB, peakMB, cpuPct: cpu, cards: a.cards.length };

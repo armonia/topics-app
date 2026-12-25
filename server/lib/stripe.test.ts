@@ -13,7 +13,7 @@
  * dettaglio da sviluppo: è lo stato di ogni installazione che non paga, cioè
  * quella della maggior parte delle persone.
  *
- * @covers LICENSE-03
+ * @covers LICENSE-03 @covers LICENSE-08
  */
 import { describe, expect, it } from "bun:test";
 import {
@@ -145,6 +145,14 @@ describe("stripe · la firma del webhook", () => {
     // …e appena dentro la finestra passa ancora: senza questo, il test sopra
     // sarebbe verde anche con una tolleranza di zero.
     expect(verificaFirmaWebhook(CORPO, header(TS, DIGEST), SEGRETO, TS * 1000 + TOLLERANZA_MS))
+      .toEqual({ ok: true });
+  });
+
+  it("rejects a timestamp too far in the future with the same tolerance", () => {
+    const signed = TS * 1000;
+    expect(verificaFirmaWebhook(CORPO, header(TS, DIGEST), SEGRETO, signed - TOLLERANZA_MS - 1))
+      .toEqual({ ok: false, motivo: "too_old" });
+    expect(verificaFirmaWebhook(CORPO, header(TS, DIGEST), SEGRETO, signed - TOLLERANZA_MS))
       .toEqual({ ok: true });
   });
 

@@ -43,14 +43,14 @@ function chatDb(answer: ContentBlock[], spent = 0): Database {
   return db;
 }
 
-async function sweep(db: Database): Promise<Array<{ messages: Array<{ content: string }>; ripresa: number; resendOf: string }>> {
+async function sweep(db: Database, topic: { id?: string; archived: boolean } = { archived: false }): Promise<Array<{ messages: Array<{ content: string }>; ripresa: number; resendOf: string }>> {
   const bodies: Array<{ messages: Array<{ content: string }>; ripresa: number; resendOf: string }> = [];
   const log = console.log, warn = console.warn;
   console.log = () => {}; console.warn = () => {};
   try {
     await riprendiTurniInterrotti(
       {
-        db, getTopicBySessionKey: () => ({ archived: false }),
+        db, getTopicBySessionKey: () => topic,
         backgroundCommands: () => [{ description: "route_pipe.sh route-v6", processId: "proc-42" }],
       },
       async (req: Request) => {
@@ -233,5 +233,31 @@ describe("the pieces", () => {
     expect(none).toContain("server restarted in the middle of your previous turn");
     expect(none).toContain("No background command of this chat is still running");
     expect(restartContinuationNote([{ description: "build", processId: "p1" }])).toContain("still running: build (p1)");
+  });
+});
+
+// A channel chat archived by a person to leave the sidebar, and still written
+// to: its running turn was cut by every restart and never resumed, while the
+// open channel chats were.
+describe("a restart that cut the turn of an archived chat", () => {
+  const archivedAgo = (ms: number, reason = "archive") => {
+    const db = chatDb([tool("success"), restartCut]);
+    db.run("CREATE TABLE retirements (kind TEXT, ref_id TEXT, retired_at TEXT, reason TEXT, PRIMARY KEY (kind, ref_id))");
+    db.run("INSERT INTO retirements VALUES ('topic', 'dm', ?, ?)", [new Date(Date.now() - ms).toISOString(), reason]);
+    return db;
+  };
+  const archived = { id: "dm", archived: true };
+
+  test("written to after the archive: it is resumed, like an open one", async () => {
+    expect(await sweep(archivedAgo(24 * 60 * 60_000), archived)).toHaveLength(1);
+  });
+
+  test("archived with the turn already in flight: it stays closed", async () => {
+    // The message is 20 minutes old, the archive came 5 minutes later; the cut row is newer than both.
+    expect(await sweep(archivedAgo(15 * 60_000), archived)).toHaveLength(0);
+  });
+
+  test("archived by the system, never by a person: it stays closed", async () => {
+    expect(await sweep(archivedAgo(24 * 60 * 60_000, "reconcile:registry"), archived)).toHaveLength(0);
   });
 });

@@ -402,8 +402,8 @@ export function createUiStateRouter(ctx: AppContext, opts?: UiStateRouterOptions
     catch (err) { console.error("[ui-state] cascata del ritiro fallita:", err); }
   }
 
-  function getAllUiStateEnvelope(): UiStateEnvelope {
-    const rows = db.query("SELECT key, value, payload_version, server_seq FROM ui_state").all() as { key: string; value: string; payload_version: number; server_seq: number }[];
+  function getAllUiStateEnvelope(prefix = ""): UiStateEnvelope {
+    const rows = db.query("SELECT key, value, payload_version, server_seq FROM ui_state WHERE substr(key, 1, length(?1)) = ?1").all(prefix) as { key: string; value: string; payload_version: number; server_seq: number }[];
     const data: Record<string, unknown> = {};
     const meta: Record<string, UiStateMeta> = {};
     for (const row of rows) {
@@ -419,7 +419,9 @@ export function createUiStateRouter(ctx: AppContext, opts?: UiStateRouterOptions
     // GET /api/ui-state — all keys (Option-A envelope: { data, meta })
     if (method === "GET" && pathname === "/api/ui-state") {
       try {
-        return json(getAllUiStateEnvelope());
+        // `?prefix=` narrows the read to one family of keys (the sidebar asks
+        // for every chat's browser window).
+        return json(getAllUiStateEnvelope(_url.searchParams.get("prefix") ?? ""));
       } catch (err: any) {
         console.error("[ui-state] GET all failed:", err);
         return json({ error: err?.message ?? "internal error" }, 500);

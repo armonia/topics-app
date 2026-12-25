@@ -33,8 +33,12 @@
  * which metric landed in the total so the client can label it instead of guessing.
  */
 
+import { createDetachedLineage } from "./detached-lineage";
+import { createReapedCpu } from "./reaped-children-cpu";
 import { machineCores } from "./machine-cores";
-import { machineCpuPct } from "./machine-cpu";
+import { machineCpuPct, sumTicks, type CpuTicks } from "./machine-cpu";
+import { readProcCpuSeconds } from "./process-times";
+import os from "node:os";
 import {
   type FleetKind,
   type FleetSessionRef,
@@ -344,6 +348,9 @@ export async function snapshot(spawn: PsSpawner = defaultPsSpawner, timeoutMs = 
   for (const r of rows) {
     const fp = procFootprintKB(r.pid);
     if (fp !== null) r.footprintKB = fp;
+    // Linux `ps time=` counts whole seconds: the kernel's own counter has hundredths.
+    const cpu = readProcCpuSeconds(r.pid);
+    if (cpu !== null) r.cpuSeconds = cpu;
   }
   return rows;
 }
@@ -378,6 +385,16 @@ export interface FleetTable {
   at: number;
   rows: PsRow[];
   instantCpu: ((row: PsRow) => number | null) | null;
+  /** The machine's CPU tick counters at the same instant: the total the rows are checked against. */
+  ticks: CpuTicks | null;
+  /** What the registered table probe read at the same instant. */
+  probed: unknown;
+}
+
+/** A reader that must see the machine at the same instant as `ps` (the consumption tree). */
+let tableProbe: ((rows: PsRow[]) => unknown) | null = null;
+export function setFleetTableProbe(fn: ((rows: PsRow[]) => unknown) | null): void {
+  tableProbe = fn;
 }
 let lastTable: FleetTable | null = null;
 
@@ -390,6 +407,57 @@ export function fleetCpuCores(): number {
   return CPU_CORES();
 }
 
+const lineage = createDetachedLineage();
+let detached = new Map<string, number[]>();
+
+/**
+ * The processes each chat left detached, as of the last reading: heads for whoever bills by tree.
+ */
+export function detachedSessionPids(): ReadonlyMap<string, readonly number[]> {
+  return detached;
+}
+
+/** Adds to each session what it left detached, and a session for a chat that has only that left. */
+function withDetached(sessions: FleetSessionRef[], rows: PsRow[]): FleetSessionRef[] {
+  try {
+    detached = lineage.observe(rows, sessions.map((s) => ({ sessionKey: s.sessionId, pid: s.pid })));
+  } catch { return sessions; }
+  const known = new Set(sessions.map((s) => s.sessionId));
+  const out = sessions.map((s) => (detached.has(s.sessionId) ? { ...s, extraPids: detached.get(s.sessionId) } : s));
+  for (const [sessionKey, pids] of detached) {
+    if (!known.has(sessionKey)) out.push({ sessionId: sessionKey, name: sessionKey, pid: pids[0]!, extraPids: pids.slice(1) });
+  }
+  return out;
+}
+
+let reapedCpu = createReapedCpu();
+let reapedAt: number | null = null;
+
+/** CPU reaped by the processes under our sidecars and sessions since the last reading, on the machine's 0-100 scale. */
+function reapedPercent(rows: PsRow[], sessions: FleetSessionRef[], nowMs: number, cores: number): number {
+  try {
+    const children = new Map<number, number[]>();
+    for (const r of rows) {
+      const kids = children.get(r.ppid);
+      if (kids) kids.push(r.pid); else children.set(r.ppid, [r.pid]);
+    }
+    const ours = new Set<number>();
+    const stack = [...resolveFleetRoots(rows, process.pid).map((r) => r.pid), ...sessions.map((s) => s.pid)];
+    while (stack.length) {
+      const pid = stack.pop()!;
+      if (ours.has(pid)) continue;
+      ours.add(pid);
+      for (const c of children.get(pid) ?? []) stack.push(c);
+    }
+    // The server's own reaped children are already in `shortLivedCpuPercent`.
+    ours.delete(process.pid);
+    const seconds = reapedCpu(rows, ours);
+    const dt = reapedAt == null ? 0 : (nowMs - reapedAt) / 1000;
+    reapedAt = nowMs;
+    return dt > 0 ? (seconds / dt / Math.max(1, cores)) * 100 : 0;
+  } catch { return 0; }
+}
+
 function finish(
   rows: PsRow[],
   base: { at: number; byPid: Map<number, number> } | null,
@@ -397,7 +465,7 @@ function finish(
 ): FleetUsage {
   // Una sorgente che esplode non deve portarsi dietro tutta la misura: senza
   // sessioni/script si perde la lente, non il totale.
-  const sessions = (() => { try { return sessionSource?.() ?? []; } catch { return []; } })();
+  const sessions = withDetached((() => { try { return sessionSource?.() ?? []; } catch { return []; } })(), rows);
   const scripts = (() => { try { return scriptSource?.() ?? []; } catch { return []; } })();
 
   const projectPaths = (() => { try { return projectSource?.() ?? []; } catch { return []; } })();
@@ -418,9 +486,15 @@ function finish(
   // Short-lived children of ours are in no `ps` row at either end of the window:
   // add what the kernel billed to the server's reaped children, as OUR cpu.
   const shortLived = shortLivedCpuPercent(nowMs, summary.cpuCores);
-  const ours = { ...summary, cpuPercent: summary.cpuPercent + shortLived };
+  // The same for what the sidecars and the agents' CLIs reaped: their children are not ours to wait for.
+  const reaped = reapedPercent(rows, sessions, nowMs, summary.cpuCores);
+  const ours = { ...summary, cpuPercent: summary.cpuPercent + shortLived + reaped };
   const usage = { ...ours, otherCpuPercent: otherFloorFromTicks(ours) };
-  lastTable = { at: nowMs, rows, instantCpu: makeInstantCpu(base, nowMs) ?? null };
+  lastTable = {
+    at: nowMs, rows, instantCpu: makeInstantCpu(base, nowMs) ?? null,
+    ticks: (() => { try { return sumTicks(os.cpus()); } catch { return null; } })(),
+    probed: (() => { try { return tableProbe?.(rows) ?? null; } catch { return null; } })(),
+  };
   cached = usage;
   cachedAt = Date.now();
   return usage;
@@ -604,6 +678,8 @@ export function _resetFleetUsageCache(): void {
   lastTable = null;
   prevSample = null;
   prevChildren = null;
+  reapedCpu = createReapedCpu();
+  reapedAt = null;
   inFlight = null;
 }
 

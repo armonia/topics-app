@@ -24,8 +24,6 @@ import {
 import { DANGER_TEXT, WARNING_TEXT } from '../../lib/popoverStyles';
 import { Bar, CHIP, CHIP_TONE, CardHead, CardShell, ROW_CHIP } from './accountCardParts';
 
-type Money = (usd: number) => string;
-
 const HOUR_MS = 3_600_000;
 const SPAN_MS = { fiveH: 24 * HOUR_MS, week: 7 * 24 * HOUR_MS } as const;
 /** The track of a bar starts after its 36 px label and the 6 px gap: what sits under a bar starts there too. */
@@ -49,13 +47,13 @@ function bandClass(b: AttributionBand): string {
 }
 
 /** The window in slices, oldest first: the hub's strip, with each slice's own sentence on hover. */
-function Strip({ window: w, money }: { window: AttributionWindow; money: Money }) {
+function Strip({ window: w }: { window: AttributionWindow }) {
   const tr = useT();
   const locale = useLocale();
   const peak = Math.max(0, ...w.bands.map((b) => b.tokens));
   const when = (ms: number) => new Date(ms).toLocaleString(locale === 'en' ? 'en-GB' : 'it-IT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
   const title = (b: AttributionBand) => (b.kind === 'mine'
-    ? tr('accounts.band.mine', { when: when(b.toMs), tokens: tokenWords(b.tokens, locale), n: b.requests, money: money(b.usd) })
+    ? tr('accounts.band.mine', { when: when(b.toMs), tokens: tokenWords(b.tokens, locale), n: b.requests })
     : b.kind === 'outside' ? tr('accounts.band.outside', { when: when(b.toMs), pct: b.deltaPct ?? 0 })
       : tr(`accounts.band.${b.kind}`, { when: when(b.toMs) }));
   return (
@@ -95,15 +93,15 @@ function Spark({ points, span, now }: { points: TrendPoint[]; span: 'fiveH' | 'w
   );
 }
 
-/** The window's own figures: tokens through the proxy and their list price, I/O against cache, internal against external. */
-function Figures({ window: w, span, money }: { window: AttributionWindow; span: 'fiveH' | 'week'; money: Money }) {
+/** The window's own figures: tokens through the proxy, I/O against cache, internal against external. No estimated share: the bar above is the READ one. */
+function Figures({ window: w, span }: { window: AttributionWindow; span: 'fiveH' | 'week' }) {
   const tr = useT();
   const locale = useLocale();
   const v = attributionVerdict(w);
   const tip = tr('accounts.figures.title', { n: w.requests });
   return (
     <div className="mt-0.75 text-mini leading-snug tabular-nums text-app-text-secondary" data-testid="account-figures" data-verdict={v.kind} title={tip}>
-      <div>{tr('accounts.figures.tokens', { tokens: tokenWords(w.tokens, locale), money: money(w.usd), period: tr(`accounts.figures.period.${span}`) })}</div>
+      <div>{tr('accounts.figures.tokens', { tokens: tokenWords(w.tokens, locale), period: tr(`accounts.figures.period.${span}`) })}</div>
       <div>
         {v.kind === 'unmeasured' && <span>{tr('accounts.verdict.unmeasured')}</span>}
         {v.kind === 'partial' && <span>{tr('accounts.verdict.partial', { cov: v.coveragePct, ext: v.externalPct })}</span>}
@@ -115,13 +113,13 @@ function Figures({ window: w, span, money }: { window: AttributionWindow; span: 
 }
 
 /** Under a window's bar: its slices, its trend, its figures. */
-export function WindowTrail({ window: w, trend, span, readAt, money }: { window: AttributionWindow | null; trend: TrendPoint[]; span: 'fiveH' | 'week'; readAt: number; money: Money }) {
+export function WindowTrail({ window: w, trend, span, readAt }: { window: AttributionWindow | null; trend: TrendPoint[]; span: 'fiveH' | 'week'; readAt: number }) {
   if (!w && trend.length === 0) return null;
   return (
     <div className={`mb-1.5 ${UNDER_BAR}`} data-testid="account-trail" data-span={span}>
-      {w && w.bands.length > 0 && <Strip window={w} money={money} />}
+      {w && w.bands.length > 0 && <Strip window={w} />}
       <Spark points={trend} span={span} now={readAt} />
-      {w && <Figures window={w} span={span} money={money} />}
+      {w && <Figures window={w} span={span} />}
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { aboveChatNotice } from '../../lib/selectionStyles';
 import { ArrowDown } from 'lucide-react';
 
 interface ScrollToBottomProps {
@@ -27,25 +28,33 @@ export function ScrollToBottom({ show, newCount, onClick, bottomOffset = 0 }: Sc
     <button
       onClick={onClick}
       data-testid="scroll-to-bottom"
-      // TONDA quando è sola, pillola solo quando ha un numero da portare.
-      //
-      // `rounded-full` su un rettangolo dà un OVALE, non un cerchio: la forma la
-      // decide il rapporto fra i lati, non il raggio. Con un `px-3` fisso la
-      // sola freccia misurava 38×32 — abbastanza per accorgersene. Senza
-      // conteggio la larghezza si fissa uguale all'altezza (`w-8 h-8`) e torna
-      // un cerchio; col conteggio si allarga, ed è l'unico caso in cui deve.
-      className={`absolute left-1/2 -translate-x-1/2 z-10 h-8 bg-app-user-bubble hover:bg-app-hover text-app-text border border-app-border-light rounded-full shadow-lg flex items-center justify-center text-compact font-medium transition-colors duration-instant ${
-        newCount > 0 ? 'px-3 gap-1.5' : 'w-8'
-      }`}
-      style={{ bottom: bottomOffset + 12 }}
+      // The box is the target, 44 under a finger; the disc inside stays 32. A box and not a
+      // `tap-expand` projection: this floats over the transcript, and an area that sticks
+      // out of its box would take taps from the rows behind it. The shift keeps the disc
+      // where it was, inside the band the transcript fades in (`JUMP_BUTTON_BAND_PX`).
+      className="group absolute left-1/2 -translate-x-1/2 coarse:translate-y-1.5 z-10 flex h-8 items-center justify-center rounded-full coarse:h-11 coarse:min-w-11"
+      style={{ bottom: aboveChatNotice(bottomOffset + 12) }}
       title="Scroll to bottom"
       aria-label="Scroll to bottom"
     >
-      <ArrowDown size={14} className="flex-shrink-0" />
-      {/* Il conteggio è una PAROLA, non un pallino rosso appiccicato: il rosso
-          è il colore degli errori, e «tre messaggi nuovi» non è un errore.
-          Quando c'è, la pillola gli fa spazio. */}
-      {newCount > 0 && <span className="tabular-nums">{newCount > 99 ? '99+' : newCount}</span>}
+      {/* TONDA quando è sola, pillola solo quando ha un numero da portare.
+
+          `rounded-full` su un rettangolo dà un OVALE, non un cerchio: la forma la
+          decide il rapporto fra i lati, non il raggio. Con un `px-3` fisso la
+          sola freccia misurava 38×32 — abbastanza per accorgersene. Senza
+          conteggio la larghezza si fissa uguale all'altezza (`w-8 h-8`) e torna
+          un cerchio; col conteggio si allarga, ed è l'unico caso in cui deve. */}
+      <span
+        className={`flex h-8 items-center justify-center bg-app-user-bubble group-hover:bg-app-hover text-app-text border border-app-border-light rounded-full shadow-lg text-compact font-medium transition-colors duration-instant ${
+          newCount > 0 ? 'px-3 gap-1.5' : 'w-8'
+        }`}
+      >
+        <ArrowDown size={14} className="flex-shrink-0" />
+        {/* Il conteggio è una PAROLA, non un pallino rosso appiccicato: il rosso
+            è il colore degli errori, e «tre messaggi nuovi» non è un errore.
+            Quando c'è, la pillola gli fa spazio. */}
+        {newCount > 0 && <span className="tabular-nums">{newCount > 99 ? '99+' : newCount}</span>}
+      </span>
     </button>
   );
 }

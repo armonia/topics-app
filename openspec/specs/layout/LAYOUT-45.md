@@ -24,8 +24,12 @@ una pagina. Fra due righe vicine nello stesso contenitore SHALL esserci un passo
 fra una tessera fissata e le righe della sua fascia, sopra e sotto.
 
 La testata e il piede della colonna SHALL galleggiare sulle righe che ci passano sotto. Il loro
-fondo sfocato, ad angoli vivi, SHALL comparire solo quando sotto c'è una riga: a riposo non si
-nota. Una riga raggiunta da tastiera SHALL fermarsi fuori da testata e piede. Una chat senza
+fondo sfocato SHALL avere la forma di una tab (stessi angoli, rientro, distanza dalle righe, filo
+e tono) e SHALL comparire solo quando sotto c'è una riga: a riposo non si nota. Oltre la forma, sopra
+la testata e sotto il piede, non SHALL vedersi niente delle righe; una riga che si vede appena
+sotto la testata SHALL restare cliccabile fino al bordo della forma, e sotto la forma mai. Sul
+fondo comparso le icone delle due barre SHALL stare ad almeno 3:1 e i testi ad almeno 4,5:1.
+Una riga raggiunta da tastiera SHALL fermarsi fuori da testata e piede. Una chat senza
 anteprima SHALL avere il nome al centro della riga. La freccia di una riga che aspetta l'utente SHALL avere lo stesso
 inchiostro del nome, in chiaro e in scuro.
 

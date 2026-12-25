@@ -59,6 +59,7 @@ const ALLOWED: Record<string, [writes: Counts, why: string]> = {
   "lib/session-free-mode.ts": [{ assign: 2 }, "free mode: reached only after the person approves it (routes/permission.ts)"],
   "routes/permission.ts": [{ policyKey: 1 }, "response body after free mode, writes nothing"],
   "routes/fork.ts": [{ policyKey: 2 }, "new chat copying its parent's level and policy, same project"],
+  "schedule/agent-job-topic.ts": [{ policyKey: 2 }, "brand new chat of an agent job: only ever pinned stricter than its folder (agentChatPin)"],
   "routes/topics.ts": [{ assign: 3 }, "brand new chats (create, imported session): no earlier policy, they follow their project"],
   "utils.ts": [{ assign: 3 }, "reads the row into memory, writes nothing"],
   "app-context/app-statements.ts": [{ topicInsert: 1 }, "saveSingleTopic's upsert: persists what the sites above decided"],
