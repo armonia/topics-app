@@ -93,6 +93,31 @@ describe("sha-off-main con git vero, chiesto in prepare()", () => {
     }
   });
 
+  test("squash merge in another repo: the branch commit is no ancestor, yet it is on main", async () => {
+    const scratch = realpathSync(mkdtempSync(join(tmpdir(), "off-main-squash-")));
+    try {
+      const card = join(scratch, "card"); const other = join(scratch, "jarvis");
+      execFileSync("mkdir", ["-p", card, other]);
+      repo(card); repo(other);
+      g(other, "checkout", "-q", "-b", "topics/r3-letture");
+      writeFileSync(join(other, "b.txt"), "b\n");
+      g(other, "add", "b.txt"); g(other, "commit", "-q", "-m", "r3");
+      const sha = g(other, "rev-parse", "HEAD");
+      g(other, "checkout", "-q", "main");
+      g(other, "merge", "-q", "--squash", "topics/r3-letture");
+      g(other, "commit", "-q", "-m", "r3 (#1)");
+      // Main moves on after the squash, as it does before the card is checked.
+      writeFileSync(join(other, "c.txt"), "c\n");
+      g(other, "add", "c.txt"); g(other, "commit", "-q", "-m", "next");
+      const report = `Fatto in ${other}: commit ${sha}.`;
+
+      const p = await probeForRoot(card).prepare!([report], { homeDirectory: scratch, knownRoots: [other] });
+      expect(checkReport(report, p).map((x) => x.code)).not.toContain("sha-off-main");
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
+  });
+
   test("commit sul ramo del repo della card stesso: nessuna accusa (lo porta il land)", async () => {
     const scratch = realpathSync(mkdtempSync(join(tmpdir(), "off-main-own-")));
     try {
