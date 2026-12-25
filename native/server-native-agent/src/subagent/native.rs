@@ -678,6 +678,11 @@ impl NativeSubagents {
     /// happens before this returns: a Stop from then on owes this turn's result.
     /// The receiver answers as soon as the route does.
     fn drive_turn(&self, id: &str, text: &str, refusal_is_result: bool) -> oneshot::Receiver<RouteAnswer> {
+        self.drive(id, text, refusal_is_result, false)
+    }
+
+    /// `restarted`: the task is one a stopped server never got to send.
+    fn drive(&self, id: &str, text: &str, refusal_is_result: bool, restarted: bool) -> oneshot::Receiver<RouteAnswer> {
         let (answered, answer) = oneshot::channel();
         let _turn = self.inner.runtime.turn();
         let row = self.store().get(id);
@@ -693,12 +698,15 @@ impl NativeSubagents {
             state.stop_turns.remove(id);
         }
         self.store().set_state(id, "running");
+        // Until the chat opens the turn: a restart sends it again.
+        self.store().set_queued_prompt(id, Some(text));
         self.inner.runtime.note_child_seeded(id, true);
         self.state().cap_hits.remove(id);
         let driven = Driven { subagents: self.clone(), id: id.to_string(), key, watch: Some(self.watch_spend(id)) };
         // A chat whose children already spent its ceiling starts no other one.
         let request = match self.inner.spend.verdict(&session_key, None) {
             Ok(verdict) if verdict.over => Err(verdict.detail),
+            Ok(_) if restarted => Ok(self.host().send_queued_turn(&session_key, text, &driven.key)),
             Ok(_) => Ok(self.host().send_turn(&session_key, text, &driven.key)),
             Err(error) => Err(error),
         };
@@ -711,6 +719,7 @@ impl NativeSubagents {
             // Refused here: said to the caller now, not a task later.
             Err(error) => {
                 let mut run = run;
+                self.store().set_queued_prompt(id, None);
                 if !refusal_is_result {
                     self.refused(&mut run, 0, error);
                 } else {
@@ -727,7 +736,10 @@ impl NativeSubagents {
 
     async fn run_driven_turn(&self, mut run: DrivenRun, request: PortFuture<Result<Option<crate::ports::RouteResponse>, String>>) {
         let mut status = 0;
-        let route_error = match request.await {
+        let answer = request.await;
+        // Answered, well or badly: nothing is left to send again.
+        self.store().set_queued_prompt(&run.driven.id, None);
+        let route_error = match answer {
             Err(error) => Some(error),
             Ok(None) => Some("the chat route answered nothing".to_string()),
             Ok(Some(response)) => {
@@ -1145,6 +1157,7 @@ impl NativeSubagents {
             let driven = state.driving.contains(&row.id) && key.is_some() && state.driven_keys.get(&row.id).map(String::as_str) == key;
             if let (true, Some(key)) = (driven, key) {
                 state.started_keys.insert(key.to_string());
+                self.store().set_queued_prompt(&row.id, None);
             }
             state.set_open(&row.id, OpenTurn { turn_id: turn_id.to_string(), driven, suspended: false });
             driven
@@ -1267,6 +1280,13 @@ impl NativeSubagents {
     }
 
     async fn adopt(&self, row: SubagentRow, session_key: String, wait_ms: u64, poll_ms: u64) {
+        // Its task never opened a turn (in line at the machine ceiling): it is sent again.
+        if let Some(queued) = self.store().queued_prompt(&row.id) {
+            if self.state().adopting.remove(&row.id) {
+                let _ = self.drive(&row.id, &queued, true, true).await;
+            }
+            return;
+        }
         let until = {
             let _turn = self.inner.runtime.turn();
             // Only a turn its parent never heard of can be at work after a restart.

@@ -195,6 +195,16 @@ pub fn count_running_remote_children(db: &Connection, machine_id: &str) -> i64 {
     count(db, "SELECT COUNT(*) AS n FROM subagents WHERE remote_machine_id = ? AND state = 'running'", [machine_id])
 }
 
+/// The prompt of a turn not opened yet: under the machine ceiling a child waits
+/// minutes for its place, and a restart meanwhile has to send it again.
+pub fn set_queued_prompt(db: &Connection, id: &str, prompt: Option<&str>) {
+    run(db, "UPDATE subagents SET queued_prompt = ? WHERE id = ?", params![prompt, id]);
+}
+
+pub fn queued_prompt_of(db: &Connection, id: &str) -> Option<String> {
+    db.query_row("SELECT queued_prompt FROM subagents WHERE id = ?", [id], |r| r.get(0)).ok().flatten()
+}
+
 pub fn get_subagent_by_session_key(db: &Connection, session_key: &str) -> Option<SubagentRow> {
     one(db, &format!("SELECT {COLUMNS} FROM subagents WHERE session_key = ?"), [session_key], from_raw)
 }
