@@ -19,7 +19,7 @@ export function programWords(name: string, words: Word[]): Set<Word> {
 }
 
 /** The files a sed program reads or writes (`r`, `R`, `w`, `W`): the rest of the command, after an address or a flag. */
-export function sedFiles(program: string): string[] {
+export function namedByProgram(program: string): string[] {
   const out: string[] = [];
   for (const part of program.split(/[;\n{}]/)) {
     if (part.length > 4096) continue;
