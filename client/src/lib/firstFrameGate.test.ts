@@ -4,7 +4,27 @@
  * @covers PERF-02
  */
 import { describe, expect, test } from 'bun:test';
-import { awaitWithCap, recordFirstFrameGate, FIRST_FRAME_GATE_KEY, FIRST_FRAME_WARM_CAP_MS } from './firstFrameGate';
+import { awaitWithCap, recordFirstFrameGate, stylesReady, FIRST_FRAME_GATE_KEY, FIRST_FRAME_WARM_CAP_MS } from './firstFrameGate';
+
+describe('stylesReady', () => {
+  const link = (loaded: boolean) => Object.assign(new EventTarget(), { sheet: loaded ? {} : null });
+  const page = (...links: unknown[]) => ({ querySelectorAll: () => links }) as unknown as Document;
+
+  test('it waits for the sheet still on its way, and only for that one', async () => {
+    const late = link(false);
+    const ready = stylesReady(page(link(true), late));
+    expect(await awaitWithCap(ready, 20)).toBe('capped');
+    late.dispatchEvent(new Event('load'));
+    expect(await awaitWithCap(ready, 1000)).toBe('settled');
+  });
+
+  test('a sheet that fails lets the page render', async () => {
+    const broken = link(false);
+    const ready = stylesReady(page(broken));
+    broken.dispatchEvent(new Event('error'));
+    expect(await awaitWithCap(ready, 1000)).toBe('settled');
+  });
+});
 
 describe('awaitWithCap', () => {
   test('a promise that settles before the cap lets the render go at once', async () => {

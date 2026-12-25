@@ -192,6 +192,28 @@ describe('text not saved yet', () => {
     expect([one?.text, two?.text]).toEqual(['one', 'two']);
   });
 
+  test('one editor that asks twice at once gets the same text both times', async () => {
+    createUnsavedText('files:/p').typed(FILE, FILE, 'a', 'typed in the window that closed');
+    const next = createUnsavedText('files:/p');
+    next.hold();
+    // The «File» tab reads a file twice when a window dies while it opens: the
+    // answer that came second said «nothing left», and put the file on disk on show.
+    const both = await Promise.all([next.takeOver(FILE, FILE), next.takeOver(FILE, FILE)]);
+    expect(both).toMatchObject([{ text: 'typed in the window that closed' }, { text: 'typed in the window that closed' }]);
+    expect(entries()).toHaveLength(1);
+  });
+
+  test('let go of while another reading waits is found by that one', async () => {
+    createUnsavedText().typed(FILE, FILE, 'a', 'mine');
+    const next = createUnsavedText();
+    next.hold();
+    // The first reading was called off: what it took goes back at once.
+    const first = next.takeOver(FILE, FILE).then(() => next.letGo(FILE));
+    const second = next.takeOver(FILE, FILE);
+    await first;
+    expect(await second).toMatchObject({ text: 'mine' });
+  });
+
   test('without locks a window that does not answer is taken for gone', async () => {
     withLocks(undefined);
     createUnsavedText().typed(FILE, FILE, 'a', 'last words');

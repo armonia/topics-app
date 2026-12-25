@@ -59,6 +59,31 @@ describe('the three cases of the review of 24/12', () => {
   });
 });
 
+describe('a project inside a folder keeps its row', () => {
+  const kid = projectIdForPath(KID);
+  const folderOf = (kidLit: number) => foldMergedProjects(
+    [project(DAD, [chat('mother', DAD)]), project(KID, [chat('inKid', KID, undefined, kidLit), chat('news', KID, undefined, 1)], kidLit + 1)],
+    merged, { isFolderMember: (id) => id === kid },
+  );
+  const topics = { mother: topic('mother', DAD), inKid: topic('inKid', KID) };
+
+  test('its question goes from the folder to its row to its chat as they open', () => {
+    const at = (open: string[]) => [...placeQuestions(folderOf(1).map((i) => rowOf(i, state(open))), ['inKid'], climbFrom(topics, () => DAD, () => undefined))];
+    expect(at([])).toEqual([[`project:${DAD}`, ['inKid']]]);
+    expect(at([`project:${DAD}`])).toEqual([[`project:${KID}`, ['inKid']]]);
+    expect(at([`project:${DAD}`, `project:${KID}`])).toEqual([['inKid', ['inKid']]]);
+  });
+
+  test("the folder's number leaves out the question its chip counts", () => {
+    const questions = new Map([['inKid', { open: 0, blocking: 1 }]]);
+    const [folder] = folderOf(1);
+    expect(folder!.notificationCount).toBe(2);
+    const { count, children } = numberBeyondQuestions(folder!, questions);
+    expect(count).toBe(1);
+    expect(children.find((c) => c.type === 'project')!.notificationCount).toBe(1);
+  });
+});
+
 test('a folded project does not repeat the chat it keeps in sight', () => {
   const items = [project(DAD, [chat('front', DAD), chat('back', DAD)])];
   const topics = { front: topic('front', DAD), back: topic('back', DAD) };

@@ -1,4 +1,5 @@
 import type { Topic } from '../types';
+import { projectRootOf } from '../state/projectRoots';
 
 /**
  * THE LEVELS ABOVE A TITLE, read from the data the column nests by: a chat sits
@@ -12,6 +13,9 @@ const parentKey = (t: TrailTopic) => {
   const key = t.subagentOf ?? t.adoptedBy;
   return key && key !== t.sessionKey ? key : null;
 };
+
+/** A chat in a worktree sits on the level of its project. */
+const rootOf = (t: TrailTopic) => (t.projectPath ? projectRootOf(t.projectPath) : null);
 
 /** The chats above this one, the outermost first. Empty for a chat of its own. */
 export function chatAncestors(topics: TrailTopics, topicId: string | undefined): TrailTopic[] {
@@ -42,6 +46,6 @@ export function chatSiblings(topics: TrailTopics, topicId: string): TrailTopic[]
   if (!above && !self.projectPath) return [self];
   return Object.values(topics)
     .filter((t): t is TrailTopic => !!t && (t.id === topicId || (!t.archived
-      && parentKey(t) === above && (above !== null || t.projectPath === self.projectPath))))
+      && parentKey(t) === above && (above !== null || rootOf(t) === rootOf(self)))))
     .sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''));
 }

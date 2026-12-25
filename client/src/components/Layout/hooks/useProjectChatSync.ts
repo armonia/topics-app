@@ -45,6 +45,8 @@ import {
 } from '../../../state/pane/adapters';
 import { migrateProjectPaneIdentity } from './projectPaneIdentity';
 import { projectFocusActions } from '../../../state/projectFocus';
+import { isInProject, useProjectRoots } from '../../../state/projectRoots';
+import { resolveProjectRoot } from '../../../lib/projectRoot';
 import {
   agentBrowserPaneIds,
   isAgentOwnedTopic,
@@ -156,18 +158,20 @@ export function useProjectChatSync(
   // restores these alongside `initial.openChatTopicIds` once the topics land.
   const deferredOpenRef = useRef<Set<string>>(new Set());
 
+  const projectRoots = useProjectRoots();
+
   // --- topicIds: sorted list of topics belonging to this project ---
   const topicIds = useMemo(
     () =>
       Object.values(topics)
-        .filter(t => t.projectPath === projectPath && !t.archived)
+        .filter(t => !!t.projectPath && !t.archived && resolveProjectRoot(t.projectPath, projectRoots) === projectPath)
         .sort(
           (a, b) =>
             (a.sortOrder ?? 0) - (b.sortOrder ?? 0) ||
             a.createdAt.localeCompare(b.createdAt),
         )
         .map(t => t.id),
-    [topics, projectPath],
+    [topics, projectPath, projectRoots],
   );
 
   // --- Chat-sync effect: reconcile chat panes with topicIds ---
@@ -490,7 +494,7 @@ export function useProjectChatSync(
           // Unknown before the first sync: remember it, the first sync opens
           // it when the topics arrive. After it, the delta branch does.
           if (!ftopic && firstSyncPathRef.current !== projectPath) deferredOpenRef.current.add(tid);
-          if (!ftopic || ftopic.archived || ftopic.projectPath !== projectPath) continue;
+          if (!ftopic || ftopic.archived || !isInProject(ftopic.projectPath, projectPath)) continue;
           // A sub-agent lives in the sidebar under its parent: a saved snapshot never reopens it as a tab.
           if (ftopic.subagentOf) continue;
           stubs.push({

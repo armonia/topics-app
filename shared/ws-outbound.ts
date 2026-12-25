@@ -37,6 +37,7 @@
  */
 import { z } from 'zod/mini';
 import { AGENT_ACTIONS } from './agent-action';
+import { CLOSE_WAIT_KINDS } from './close-state';
 import { welcomeMessageSchema, formatZodIssues } from './ws-handshake';
 import { attentionHistorySchema, attentionInitSchema, attentionUpdatedSchema, noticeTestSchema } from './ws-outbound-attention';
 
@@ -932,6 +933,20 @@ const openQuestionsUpdatedSchema = z.looseObject({
   ),
 });
 
+// The close verdict of a chat changed: whole, so a window needs no GET. Null when the chat has none any more.
+const closeStateUpdatedSchema = z.looseObject({
+  type: z.literal('close-state:updated'),
+  topicId: z.string(),
+  state: z.nullable(
+    z.looseObject({
+      phase: z.enum(['closable', 'waiting', 'undeclared', 'working']),
+      waits: z.array(z.looseObject({ key: z.string(), kind: z.enum(CLOSE_WAIT_KINDS), label: z.string() })),
+      handoff: z.nullable(z.looseObject({ topicId: z.string(), name: z.string() })),
+      followUp: z.optional(z.literal('missing')),
+    }),
+  ),
+});
+
 const openProjectSchema = z.looseObject({
   type: z.literal('open-project'),
   projectPath: z.string(),
@@ -1569,6 +1584,7 @@ const OUTBOUND_SCHEMAS = {
   'memory:updated': memoryUpdatedSchema,
   'goal:updated': goalUpdatedSchema,
   'open-questions:updated': openQuestionsUpdatedSchema,
+  'close-state:updated': closeStateUpdatedSchema,
   'open-project': openProjectSchema,
   'open-tab': openTabSchema,
   'topics:reordered': topicsReorderedSchema,
@@ -1667,6 +1683,7 @@ export const OUTBOUND_FRAME_CLASSES: Record<OutboundType, OutboundFrameClass> = 
   'git:status': 'project',
   'goal:updated': 'global',
   'open-questions:updated': 'global',
+  'close-state:updated': 'global',
   'machine:deleted': 'global',
   'machine:updated': 'global',
   'primary:hold': 'global',

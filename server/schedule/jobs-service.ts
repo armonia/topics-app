@@ -6,12 +6,15 @@
  * changing or postponing a recurring job never changes its kind, and nothing
  * here archives a recurring job on its own. A job leaves only through `remove`.
  */
+import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { listWouldRun } from "./shadow";
 import type { Database } from "bun:sqlite";
 import { firstOccurrence, nextOccurrence, ScheduleError, validateSchedule, zoneUsedBy, type JobSchedule } from "../../shared/schedule";
 import { normalizeCommandAction } from "./command-spec";
 import { normalizeAgentAction, type KnownAgentChoices } from "./agent-action";
 import { deviceTimeZone } from "../lib/device-time-zone";
+import { startRecord, UNJUDGED_START, verdictAllows, type StartSubject, type StartVerdict } from "./unsigned-start";
 import { parseJob, parseRun, type ScheduledJob, type JobAction, type JobPolicy, type RunRow, type ScheduledJobRow } from "./store";
 
 export class JobsError extends Error {
@@ -37,10 +40,12 @@ export interface JobsServiceOptions {
   resolveLocal?: () => string;
   /** The directory of a project, or null when it does not exist. */
   projectPath: (projectId: string) => string | null;
-  /** `ask`: a job an agent creates is born paused. `auto`: only one with a delivery is (R26). Default `ask`. */
+  /** `ask`: a job made without the person is born paused. `auto`: it starts as asked, with a delivery too (R26). Default `ask`. */
   agentJobMode?: () => "ask" | "auto";
-  /** Called once for a job an agent created that was put in pause, so the person is told. */
+  /** Called once for a job made or rewritten without the person that was put in pause, so they are told. */
   onPausedByAgent?: (job: { id: string; name: string }) => void;
+  /** Called when the jobs switched on without the person reach `AGENT_JOBS_ON_LIMIT`, or one more is held by it. */
+  onAgentLimit?: (limit: number) => void;
   /** Ids an agent job may name (registry agents, known models); absent = any value is accepted. Unknown id = 400 with the name. */
   knownChoices?: KnownAgentChoices;
   /** Called when a job is turned off or deleted, so its last chat can be archived (R20). */
@@ -54,17 +59,36 @@ export const AGENT_CREATOR_PREFIX = "agent:";
 /** Off by the person's own hand, or brought over paused from another scheduler: nobody is waiting on those. */
 const OWN_CREATORS = ["user", "importer"];
 
+/** How many jobs started without the person may be on at once, in the whole installation (PERSON-SIG-16). */
+export const AGENT_JOBS_ON_LIMIT = 20;
+const PERSON_AUTHOR = "user";
+
+/** True when a run's outcome goes nowhere or to the owner's own destination: every other one waits for the person. */
+export function reachesOnlyOwner(deliver: unknown): boolean {
+  return deliver === undefined || deliver === null || (typeof deliver === "object" && (deliver as { to?: unknown }).to === "owner");
+}
+
 export interface CreateInput {
   id?: unknown; name?: unknown; projectId?: unknown; schedule?: unknown; action?: unknown;
   deliver?: unknown; policy?: unknown; enabled?: unknown; createdBy?: unknown; shadow?: unknown; handoverReason?: unknown; handoverBy?: unknown;
 }
+/**
+ * What the route knows about who is asking. Kept out of the body on purpose: a caller must not be able to write it.
+ * `signed: false` = the request did not carry the person's signature, whatever name `createdBy` declares.
+ * `author`: who the request is from, read off its credential and its interface mark; it wins over `createdBy`.
+ * `start`: without the signature, the judgement of what would start (PERMPOL-08); absent or about another action, nothing starts.
+ */
+export interface CreateCaller { signed: boolean; start?: StartVerdict; author?: string }
 export type UpdateInput = Omit<CreateInput, "id" | "createdBy">;
+export interface PostponeInput { until?: unknown; minutes?: unknown }
 
 export interface ScheduledJobView {
   id: string; name: string; projectId: string | null; schedule: JobSchedule; action: JobAction; deliver: unknown;
   policy: JobPolicy; enabled: boolean; shadow: boolean; nextRunAt: string | null; createdBy: string; createdAt: string; updatedAt: string;
   /** Never switched on since it was made, and only the person can do it: the view lists these first (SCHED-15). */
   waitsForSwitchOn: boolean;
+  /** Names what the job says now (name, action, schedule, project, delivery): who switches it on sends it back, so the signature covers it. */
+  contentDigest: string;
   lastRun: RunView | null;
   /** In a list only: the last 24 hours, newest first. One entry per outcome and quarter of an hour, `n` rounds in it (absent: one). */
   day?: Array<{ at: number; outcome: "ok" | "error" | "skipped"; n?: number }>;
@@ -132,6 +156,7 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
       deliver: row.deliver_json ? JSON.parse(row.deliver_json) : null, policy: job.policy, enabled: job.enabled, shadow: job.shadow,
       nextRunAt: row.next_run_at, createdBy: row.created_by, createdAt: row.created_at, updatedAt: row.updated_at,
       lastRun: last ? runView(last) : null,
+      contentDigest: createHash("sha256").update(JSON.stringify([row.name, row.action_json, row.schedule_json, row.project_id, row.deliver_json])).digest("hex"),
       waitsForSwitchOn: !job.shadow && (row.awaiting_owner === 1 || bornOff),
     };
   }
@@ -199,7 +224,80 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
     return [...slots.values()];
   }
 
+  /** The owner's choice about the jobs agents make, read at every use: it holds from the next request. */
+  const agentJobMode = () => options.agentJobMode?.() ?? "ask";
+
+  const authorOf = (caller: CreateCaller) => caller.author ?? (caller.signed ? PERSON_AUTHOR : AGENT_CREATOR_PREFIX + "unknown");
+
+  /** Jobs on now that started without the person, not counting `but`. */
+  const startedByAgents = (but = "") => (db.query("SELECT COUNT(*) AS n FROM scheduled_jobs WHERE enabled = 1 AND deleted_at IS NULL AND unsigned_start IS NOT NULL AND id != ?").get(but) as { n: number }).n;
+  const limitReached = () => {
+    try { options.onAgentLimit?.(AGENT_JOBS_ON_LIMIT); } catch (error) { console.warn("[schedule] limit notice failed:", error); }
+  };
+
+  /** Would the job, after this change, send its outcome somewhere else than to the owner? */
+  function sendsElsewhere(id: string, input: UpdateInput = {}): boolean {
+    const stored = live(id).deliver_json;
+    return !reachesOnlyOwner(input.deliver !== undefined ? input.deliver : stored ? JSON.parse(stored) : null);
+  }
+
+  const placed = (action: JobAction, projectId: string | null): StartSubject => ({ action, projectId, projectPath: projectId ? options.projectPath(projectId) : null });
+
+  /** Does this change turn the job on: `enabled:true`, or taking a job that is on out of shadow mode, where it only recorded? */
+  function switchesOn(id: string, input: UpdateInput): boolean {
+    const current = parseJob(live(id));
+    return input.enabled === true || (current.shadow && input.shadow === false && (input.enabled ?? current.enabled) === true);
+  }
+
+  /** What a request without the signature would start, or null when it starts nothing new: `create` without an id, a change with one. */
+  function startWithoutPerson(input: UpdateInput, id?: string): StartSubject | null {
+    const row = id === undefined ? null : live(id);
+    const current = row && parseJob(row);
+    const enabled = input.enabled ?? current?.enabled ?? true;
+    if (enabled !== true || current?.action.kind === "card") return null;
+    const action = current && input.action === undefined ? current.action : parseAction(input.action);
+    const projectId = current && input.projectId === undefined ? current.projectId : projectOf(input.projectId);
+    const schedule = current && input.schedule !== undefined ? parseSchedule(input.schedule, false) : current?.schedule;
+    // Running at another time, or for real after a trial, is a start too.
+    if (current?.enabled && !(current.shadow && input.shadow === false)
+      && isDeepStrictEqual([action, projectId, schedule], [current.action, current.projectId, current.schedule])) return null;
+    return placed(action, projectId);
+  }
+
+  /** The instant a postponed occurrence moves to, or why it cannot. */
+  function postponedTo(id: string, input: PostponeInput): Date {
+    const job = parseJob(live(id));
+    if (!job.enabled || !job.nextRunAt) throw new JobsError("Only a job that is waiting for its next occurrence can be postponed.", 409);
+    let until: Date;
+    if (typeof input.minutes === "number" && Number.isFinite(input.minutes) && input.minutes > 0) until = new Date(job.nextRunAt.getTime() + input.minutes * 60_000);
+    else if (typeof input.until === "string" && !Number.isNaN(Date.parse(input.until))) until = new Date(input.until);
+    else throw new JobsError("Say `minutes` or `until`.");
+    if (until.getTime() <= now().getTime()) throw new JobsError("The new time is in the past.");
+    if (until.getTime() <= job.nextRunAt.getTime()) throw new JobsError("A postponed occurrence moves later, not earlier.");
+    if (job.schedule.kind !== "at") {
+      const following = nextOccurrence(job.schedule, job.nextRunAt, resolveLocal);
+      if (following && until.getTime() > following.getTime()) throw new JobsError("An occurrence cannot be postponed past the one after it.");
+    }
+    return until;
+  }
+
+  /** What postponing changes in the schedule: the instant of a one-time job; null for a recurring one, whose schedule stays. */
+  function postponement(id: string, input: PostponeInput): UpdateInput | null {
+    const until = postponedTo(id, input);
+    return parseJob(live(id)).schedule.kind === "at" ? { schedule: { kind: "at", at: until.toISOString() } } : null;
+  }
+
   const service = {
+    sendsElsewhere,
+    /** The person switched it off and it is still off: only they switch it back on, or delete it. */
+    switchedOffByPerson: (id: string): boolean => {
+      const row = live(id);
+      return !row.enabled && row.switched_off_by === PERSON_AUTHOR;
+    },
+    postponement,
+    startWithoutPerson,
+    switchesOn,
+
     list(filter: { projectId?: string } = {}): ScheduledJobView[] {
       const rows = filter.projectId
         ? db.query("SELECT * FROM scheduled_jobs WHERE deleted_at IS NULL AND project_id = ? ORDER BY created_at, id").all(filter.projectId)
@@ -210,21 +308,29 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
     get(id: string): ScheduledJobView { return view(live(id)); },
 
     /** With an id and an initial state given, so an importer can bring jobs over as they were (R31). */
-    create(input: CreateInput): ScheduledJobView {
+    create(input: CreateInput, caller: CreateCaller = { signed: true }): ScheduledJobView {
       const name = parseName(input.name);
       const asked = input.enabled === undefined ? true : input.enabled;
       if (typeof asked !== "boolean") throw new JobsError("enabled must be true or false.");
       let enabled: boolean = asked;
-      const createdBy = typeof input.createdBy === "string" && input.createdBy.trim() ? input.createdBy.trim().slice(0, 80) : "user";
-      // R26: a job an agent makes with a delivery is always born in pause; with `ask` every one is. Not a security fence: an agent already has a shell.
-      const byAgent = createdBy.startsWith(AGENT_CREATOR_PREFIX);
-      const pausedByAgent = byAgent && enabled && (input.deliver != null || (options.agentJobMode?.() ?? "ask") === "ask");
-      if (pausedByAgent) enabled = false;
+      const declared = typeof input.createdBy === "string" ? input.createdBy.trim().slice(0, 80) : "";
+      const createdBy = caller.author ?? (declared || PERSON_AUTHOR);
+      // R26: with `ask`, a job asked ON without the person is born in pause and waits for them; one asked off waits for nobody.
+      // The missing signature decides, not only the name: `jarvis-channels` is an agent too. Not a security fence: an agent already has a shell.
+      const byAgent = !caller.signed || createdBy.startsWith(AGENT_CREATOR_PREFIX);
       // The state the caller ASKED for decides about the past: a job an agent pauses still has to be a job that can run once turned on.
       const schedule = parseSchedule(input.schedule, asked);
       const action = parseAction(input.action);
       const projectId = projectOf(input.projectId);
       checkWhere(projectId, action);
+      // PERMPOL-08: with `auto` too, only what the fixed refusals and the permission policy let through starts without the person.
+      const judged = !caller.signed && verdictAllows(caller.start, { action, projectId }) ? caller.start : null;
+      const waits = enabled && ((byAgent && (agentJobMode() === "ask" || (!caller.signed && !judged)))
+        || (!caller.signed && !reachesOnlyOwner(input.deliver)));
+      const overLimit = enabled && !waits && !caller.signed && startedByAgents() >= AGENT_JOBS_ON_LIMIT;
+      const pausedByAgent = waits || overLimit;
+      if (pausedByAgent) enabled = false;
+      const unsignedStart = caller.signed ? null : judged ? startRecord(judged) : UNJUDGED_START;
       let id: string;
       if (input.id === undefined) id = crypto.randomUUID();
       else if (typeof input.id === "string" && JOB_ID.test(input.id)) {
@@ -238,16 +344,30 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
       const next = enabled ? firstOccurrence(schedule, at, resolveLocal) : null;
       const deliver = deliverOf(input.deliver);
       const shadow = shadowOf(input.shadow, false);
-      db.prepare(`INSERT INTO scheduled_jobs (id, name, project_id, schedule_json, action_json, deliver_json, deliver_since, policy_json, enabled, awaiting_owner, next_run_at, next_run_zone, created_by, created_at, updated_at, shadow)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      db.prepare(`INSERT INTO scheduled_jobs (id, name, project_id, schedule_json, action_json, deliver_json, deliver_since, policy_json, enabled, awaiting_owner, next_run_at, next_run_zone, created_by, created_at, updated_at, shadow, unsigned_start, switched_off_by)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
         .run(id, name, projectId, JSON.stringify(schedule), JSON.stringify(action), deliver, deliver ? at.toISOString() : null, JSON.stringify(policyOf(input.policy)),
-          enabled ? 1 : 0, pausedByAgent ? 1 : 0, next?.toISOString() ?? null, next ? zoneUsedBy(schedule, resolveLocal) : null, createdBy, at.toISOString(), at.toISOString(), shadow ? 1 : 0);
-      if (pausedByAgent) options.onPausedByAgent?.({ id, name });
+          enabled ? 1 : 0, pausedByAgent ? 1 : 0, next?.toISOString() ?? null, next ? zoneUsedBy(schedule, resolveLocal) : null, createdBy, at.toISOString(), at.toISOString(), shadow ? 1 : 0, unsignedStart, asked ? null : authorOf(caller));
+      // Held by the limit: one notice for all of them, not a row each.
+      if (waits) options.onPausedByAgent?.({ id, name });
+      if (overLimit || (enabled && !caller.signed && startedByAgents() >= AGENT_JOBS_ON_LIMIT)) limitReached();
       return view(read(id)!);
     },
 
+    /** True when the change rewrites what an approved job runs, when, or where its result goes. */
+    changesApproved(id: string, input: UpdateInput): boolean {
+      const row = live(id);
+      if (row.awaiting_owner) return false;
+      const current = parseJob(row);
+      const differs = (next: unknown, was: unknown) => !isDeepStrictEqual(next, was);
+      return (input.schedule !== undefined && differs(parseSchedule(input.schedule, false), current.schedule))
+        || (input.action !== undefined && differs(parseAction(input.action), current.action))
+        || (input.projectId !== undefined && differs(projectOf(input.projectId), current.projectId))
+        || (input.deliver !== undefined && differs(deliverOf(input.deliver), row.deliver_json));
+    },
+
     /** A change never turns a recurring job into a one-time one or the other way, and never changes the kind of its action. */
-    update(id: string, input: UpdateInput): ScheduledJobView {
+    update(id: string, input: UpdateInput, caller: CreateCaller & { revokeApproval?: boolean } = { signed: true }): ScheduledJobView {
       const row = live(id);
       const current = parseJob(row);
       const name = input.name === undefined ? current.name : parseName(input.name);
@@ -262,7 +382,19 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
       }
       const projectId = input.projectId === undefined ? current.projectId : projectOf(input.projectId);
       checkWhere(projectId, action);
-      const enabled = input.enabled === undefined ? current.enabled : input.enabled;
+      // What this request starts, or rewrites, without the signature: judged (PERMPOL-08), or it waits for the person.
+      const started = caller.signed ? null : startWithoutPerson(input, id);
+      const judged = started && verdictAllows(caller.start, started) ? caller.start : null;
+      const deliver = input.deliver === undefined ? row.deliver_json : deliverOf(input.deliver);
+      const shadow = shadowOf(input.shadow, current.shadow);
+      // A switch-on, or the end of a trial, adds one to the jobs started without the person: there is a limit.
+      const joins = !caller.signed && (input.enabled ?? current.enabled) === true && (!current.enabled || (current.shadow && !shadow));
+      const overLimit = joins && startedByAgents(id) >= AGENT_JOBS_ON_LIMIT;
+      const revokeApproval = caller.revokeApproval === true || (started !== null && !judged) || overLimit;
+      const actionChanged = !isDeepStrictEqual([action, projectId], [current.action, current.projectId]);
+      const unsignedStart = caller.signed ? (actionChanged || switchesOn(id, input) ? null : row.unsigned_start)
+        : judged && !revokeApproval ? startRecord(judged) : actionChanged ? UNJUDGED_START : row.unsigned_start;
+      const enabled = revokeApproval ? false : input.enabled === undefined ? current.enabled : input.enabled;
       if (typeof enabled !== "boolean") throw new JobsError("enabled must be true or false.");
       const policy = input.policy === undefined ? current.policy : policyOf(input.policy);
       const at = now();
@@ -276,12 +408,14 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
         next = firstOccurrence(schedule, at, resolveLocal)?.toISOString() ?? null;
         nextZone = next ? zoneUsedBy(schedule, resolveLocal) : null;
       }
-      const deliver = input.deliver === undefined ? row.deliver_json : deliverOf(input.deliver);
+      if (revokeApproval) next = nextZone = null;
       // Only runs that finish after the delivery was added or changed are sent.
       const deliverSince = !deliver ? null : deliver === row.deliver_json ? row.deliver_since : at.toISOString();
-      // A person turning the job on is the answer R26 waits for.
-      const awaitingOwner = enabled ? 0 : row.awaiting_owner;
-      const shadow = shadowOf(input.shadow, current.shadow);
+      // Turned on (by the person, or by an agent once the setting is `auto`): nothing is waited for any more (R26).
+      const awaitingOwner = revokeApproval ? 1 : enabled ? 0 : row.awaiting_owner;
+      // Who switched it off, kept until it is on again. A rewrite or a pause by an agent does not take the person's.
+      const author = authorOf(caller);
+      const switchedOffBy = enabled ? null : input.enabled === false && (author === PERSON_AUTHOR || current.enabled) ? author : row.switched_off_by;
       // Leaving shadow turns the job on at the next tick, so it is a declared handover: a named actor and a reason, both recorded.
       const handover = current.shadow && !shadow;
       let handoverActor = "";
@@ -293,10 +427,14 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
         handoverReason = typeof input.handoverReason === "string" ? input.handoverReason.trim().slice(0, 500) : "";
         if (!handoverReason) throw new JobsError("Taking a job out of shadow mode needs a handoverReason.", 409);
       }
-      db.prepare("UPDATE scheduled_jobs SET name=?, project_id=?, schedule_json=?, action_json=?, deliver_json=?, deliver_since=?, policy_json=?, enabled=?, awaiting_owner=?, next_run_at=?, next_run_zone=?, updated_at=?, shadow=? WHERE id=?")
-        .run(name, projectId, JSON.stringify(schedule), JSON.stringify(action), deliver, deliverSince, JSON.stringify(policy), enabled ? 1 : 0, awaitingOwner, next, nextZone, at.toISOString(), shadow ? 1 : 0, id);
+      db.prepare("UPDATE scheduled_jobs SET name=?, project_id=?, schedule_json=?, action_json=?, deliver_json=?, deliver_since=?, policy_json=?, enabled=?, awaiting_owner=?, next_run_at=?, next_run_zone=?, updated_at=?, shadow=?, unsigned_start=?, switched_off_by=? WHERE id=?")
+        .run(name, projectId, JSON.stringify(schedule), JSON.stringify(action), deliver, deliverSince, JSON.stringify(policy), enabled ? 1 : 0, awaitingOwner, next, nextZone, at.toISOString(), shadow ? 1 : 0, unsignedStart, switchedOffBy, id);
       if (handover) db.prepare("INSERT INTO scheduled_job_handovers (job_id, at, actor, reason) VALUES (?, ?, ?, ?)").run(id, at.toISOString(), handoverActor, handoverReason);
       if (current.enabled && !enabled) turnedOff(current);
+      // A round already going, or waiting to be tried again, belongs to what the job was before this rewrite.
+      if (!caller.signed && (actionChanged || deliver !== row.deliver_json)) options.engine.cancelOpenRuns(id, "The job was rewritten without the person's signature.");
+      if (revokeApproval && !overLimit) options.onPausedByAgent?.({ id, name });
+      if (overLimit || (joins && enabled && startedByAgents() >= AGENT_JOBS_ON_LIMIT)) limitReached();
       return view(read(id)!);
     },
 
@@ -309,9 +447,16 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
       turnedOff(current);
     },
 
-    runNow(id: string): RunView {
-      if (live(id).awaiting_owner) throw new JobsError("This job was created by an agent and waits for the owner to turn it on.", 409);
+    runNow(id: string, caller: CreateCaller = { signed: true }): RunView {
+      if (live(id).awaiting_owner) throw new JobsError("This job was created without the person's signature and waits for the owner to turn it on.", 409);
       if (live(id).shadow) throw new JobsError("This job is in shadow mode: it only records what it would run.", 409);
+      // Running a job that is off is starting it for one run: the person's own, or judged like a switch-on (PERMPOL-08).
+      const started = startWithoutPerson({ enabled: true }, id);
+      if (started) {
+        const judged = !caller.signed && verdictAllows(caller.start, started) ? caller.start : null;
+        if (!caller.signed && !judged) throw new JobsError("This job is off and the permission policy does not let it run without the person.", 403);
+        db.prepare("UPDATE scheduled_jobs SET unsigned_start = ? WHERE id = ?").run(judged && startRecord(judged), id);
+      }
       const run = options.engine.runNow(id);
       if (!run) throw new JobsError("The run could not be created.", 409);
       return runView(db.query("SELECT * FROM scheduled_job_runs WHERE id = ?").get(run.id) as RunRow);
@@ -321,25 +466,17 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
      * Moves the NEXT occurrence only. The schedule, the kind and `enabled` stay
      * as they are, so the job goes on at its usual times afterwards. The new time
      * cannot pass the occurrence after the next: that would skip one.
+     *
+     * A one-time job has nothing but that instant: moving it is a change of its schedule. The route sends it
+     * through its own gates (`postponement`); here it is the person's.
      */
-    postpone(id: string, input: { until?: unknown; minutes?: unknown }): ScheduledJobView {
-      const row = live(id);
-      const job = parseJob(row);
-      if (!job.enabled || !job.nextRunAt) throw new JobsError("Only a job that is waiting for its next occurrence can be postponed.", 409);
-      const at = now();
-      let until: Date;
-      if (typeof input.minutes === "number" && Number.isFinite(input.minutes) && input.minutes > 0) until = new Date(job.nextRunAt.getTime() + input.minutes * 60_000);
-      else if (typeof input.until === "string" && !Number.isNaN(Date.parse(input.until))) until = new Date(input.until);
-      else throw new JobsError("Say `minutes` or `until`.");
-      if (until.getTime() <= at.getTime()) throw new JobsError("The new time is in the past.");
-      if (until.getTime() <= job.nextRunAt.getTime()) throw new JobsError("A postponed occurrence moves later, not earlier.");
-      if (job.schedule.kind !== "at") {
-        const following = nextOccurrence(job.schedule, job.nextRunAt, resolveLocal);
-        if (following && until.getTime() > following.getTime()) throw new JobsError("An occurrence cannot be postponed past the one after it.");
-      }
-      const schedule = job.schedule.kind === "at" ? { kind: "at" as const, at: until.toISOString() } : job.schedule;
-      db.prepare("UPDATE scheduled_jobs SET next_run_at = ?, next_run_zone = ?, schedule_json = ?, updated_at = ? WHERE id = ?")
-        .run(until.toISOString(), zoneUsedBy(schedule, resolveLocal), JSON.stringify(schedule), at.toISOString(), id);
+    postpone(id: string, input: PostponeInput): ScheduledJobView {
+      const moved = postponement(id, input);
+      if (moved) return service.update(id, moved);
+      const until = postponedTo(id, input);
+      const { schedule } = parseJob(live(id));
+      db.prepare("UPDATE scheduled_jobs SET next_run_at = ?, next_run_zone = ?, updated_at = ? WHERE id = ?")
+        .run(until.toISOString(), zoneUsedBy(schedule, resolveLocal), now().toISOString(), id);
       return view(read(id)!);
     },
 
@@ -362,6 +499,7 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
   };
   return {
     ...service,
+    agentJobMode,
     create: announced(service.create),
     update: announced(service.update),
     remove: announced(service.remove),

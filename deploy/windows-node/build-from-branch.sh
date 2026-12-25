@@ -48,7 +48,7 @@ Set-Location \$src
 & \$bun install --frozen-lockfile 2>&1 | ForEach-Object { "\$_" } | Select-Object -Last 3
 if (\$LASTEXITCODE -ne 0) { "ERROR bun install \$LASTEXITCODE"; exit 1 }
 & \$bun run scripts/gen-migrations-manifest.ts 2>&1 | ForEach-Object { "\$_" } | Select-Object -Last 1
-& \$bun build --compile --target=bun-windows-x64 --external playwright-core --external chromium-bidi --external electron ./server/sidecar-entry.ts ./server/lib/external-sessions-worker.ts ./server/usage/project-quota-worker.ts --outfile "\$n\bin\topics-server-new.exe" 2>&1 | ForEach-Object { "\$_" } | Select-Object -Last 2
+& \$bun build --compile --target=bun-windows-x64 --external playwright-core --external chromium-bidi --external electron ./server/sidecar-entry.ts ./server/lib/external-sessions-worker.ts ./server/usage/project-quota-worker.ts ./server/services/card-autonomy-worker.ts --outfile "\$n\bin\topics-server-new.exe" 2>&1 | ForEach-Object { "\$_" } | Select-Object -Last 2
 if (\$LASTEXITCODE -ne 0) { "ERROR bun build \$LASTEXITCODE"; exit 1 }
 # The census worker is an extra entrypoint: it must run inside the binary.
 \$cw = (& "\$n\bin\topics-server-new.exe" --census-worker-selftest 2>&1) -join "\`n"

@@ -24,6 +24,7 @@ import {
 import { hydrateTopicPreviews } from '../state/topicPreviews';
 import { shouldRetryTopicsLoad, topicsRetryDelayMs } from './topicsRetry';
 import { markRowLeaving, topicRowExitKey } from '../lib/rowExit';
+import { isInProject } from '../state/projectRoots';
 
 /**
  * The caches of this hook go through a throttled writer, and it is not a
@@ -347,7 +348,7 @@ export function useTopics() {
       const now = new Date().toISOString();
       const changed: Topic[] = [];
       for (const topic of [...Object.values(prev.live), ...Object.values(prev.archived)]) {
-        if (topic.projectPath === projectPath) changed.push({ ...topic, archived: to, updatedAt: now });
+        if (isInProject(topic.projectPath, projectPath)) changed.push({ ...topic, archived: to, updatedAt: now });
       }
       return upsertTopics(prev, changed);
     };
@@ -355,9 +356,17 @@ export function useTopics() {
       setError(null);
       // Optimistic update: immediately set archived flag on all matching topics
       setBuckets(prev => flipProject(prev, archived));
-      const result = await topicsApi.bulkArchive(projectPath, archived);
-      // Reconcile with server response
-      setBuckets(prev => upsertTopics(prev, result.topics));
+      // The server matches the folder exactly: the project's worktrees are asked for one by one.
+      const known = bucketsRef.current;
+      const folders = new Set([projectPath]);
+      for (const topic of [...Object.values(known.live), ...Object.values(known.archived)]) {
+        if (topic.projectPath && isInProject(topic.projectPath, projectPath)) folders.add(topic.projectPath);
+      }
+      for (const folder of folders) {
+        const result = await topicsApi.bulkArchive(folder, archived);
+        // Reconcile with server response
+        setBuckets(prev => upsertTopics(prev, result.topics));
+      }
       return true;
     } catch (err) {
       console.error('Failed to archive project:', err);
@@ -366,7 +375,7 @@ export function useTopics() {
       setError(err instanceof Error ? err.message : 'Failed to archive project');
       return false;
     }
-  }, []);
+  }, [bucketsRef]);
 
   const linkTopics = useCallback(async (id: string, targetId: string): Promise<boolean> => {
     try {

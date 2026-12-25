@@ -914,6 +914,7 @@
     "profileShareToken": "null",
     "quotaDefaultLimit": "null",
     "quotaDefaultUnit": "null",
+    "relayedTurnOpenings": "null",
     "reservedAskClasses": "null",
     "scheduleWakeEnabled": "null",
     "scheduledDelivery": "null",
@@ -1224,6 +1225,7 @@
    "families": [],
    "labelOnly": [],
    "newProjectDir": "string",
+   "orphanedMembers": [],
    "projects": [
     {
      "name": "string",
@@ -1417,6 +1419,7 @@
     "profileShareToken": "null",
     "quotaDefaultLimit": "null",
     "quotaDefaultUnit": "null",
+    "relayedTurnOpenings": "null",
     "reservedAskClasses": "null",
     "scheduleWakeEnabled": "null",
     "scheduledDelivery": "null",

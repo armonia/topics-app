@@ -16,6 +16,9 @@ import { familyLabelForPath } from '../lib/boardProjectsStore';
 import { useHubEverRead } from '../state/hubLive';
 import { buildHistoryRows, findHistoryRows, type HistoryRange, type HistoryRowKind } from '../lib/historyRows';
 import { indexNewTab, type NewTabCandidate, type NewTabIndex, type NewTabPlace, type NewTabProject } from '../lib/newtabClassify';
+import { newTabProjectPaths } from '../lib/newTabProjects';
+import { resolveProjectRoot } from '../lib/projectRoot';
+import { useProjectRoots } from '../state/projectRoots';
 import { isRealUrl } from '../state/pane/browserPaneUrl';
 import { isProjectPaneId, getProjectPathFromPaneId, isTaskWorkspacePath, useClosedTabs } from '../state/pane/adapters';
 import { usePaneStore } from '../state/pane/store';
@@ -150,27 +153,16 @@ export type NewTabPlaceId = keyof typeof NEW_TAB_PLACES;
 /** Pages of the hub: where it never answered they do not exist (HUBBR-04). */
 const HUB_PLACES: ReadonlySet<string> = new Set(['automations', 'agents', 'system'] satisfies NewTabPlaceId[]);
 
-/** Every project with a chat, a folder in the workspace or a window open, the
- *  most recently used first. */
 function useNewTabProjects(own: string | undefined): NewTabProject[] {
   const topics = useTopics();
   const workspace = useWorkspaceProjects();
-  return useMemo(() => {
-    const used = new Map<string, string>();
-    if (own) used.set(own, '\uffff');
-    for (const path of workspace) if (!used.has(path)) used.set(path, '');
-    for (const id of Object.keys(usePaneStore.getState().panes)) {
-      const path = isProjectPaneId(id) ? getProjectPathFromPaneId(id) : null;
-      if (path && !used.has(path)) used.set(path, '');
-    }
-    for (const t of Object.values(topics)) {
-      if (t.projectPath && (used.get(t.projectPath) ?? '') < t.updatedAt) used.set(t.projectPath, t.updatedAt);
-    }
-    return [...used]
-      .filter(([path]) => path === own || !isTaskWorkspacePath(path))
-      .sort((a, b) => b[1].localeCompare(a[1]) || a[0].localeCompare(b[0]))
-      .map(([path]) => ({ path, name: familyLabelForPath(path) }));
-  }, [topics, workspace, own]);
+  const roots = useProjectRoots();
+  return useMemo(() => newTabProjectPaths({
+    own, workspace, chats: Object.values(topics),
+    windows: Object.keys(usePaneStore.getState().panes).flatMap((id) => (isProjectPaneId(id) ? getProjectPathFromPaneId(id) ?? [] : [])),
+    rootOf: (path) => resolveProjectRoot(path, roots),
+    isHidden: isTaskWorkspacePath,
+  }).map((path) => ({ path, name: familyLabelForPath(path) })), [topics, workspace, own, roots]);
 }
 
 export function useNewTabIndex({ projectPath, seatPaneId, canConvert }: {
@@ -191,9 +183,10 @@ export function useNewTabIndex({ projectPath, seatPaneId, canConvert }: {
   const actions = useFieldActions(seatPaneId);
   const latest = useLatestFile(projectPath);
 
+  const roots = useProjectRoots();
   const chats = useMemo(() => Object.values(topics)
     .filter((t) => !t.subagentOf)
-    .map((t) => ({ id: t.id, name: t.name, at: Date.parse(t.updatedAt) || 0, projectPath: t.projectPath })), [topics]);
+    .map((t) => ({ id: t.id, name: t.name, at: Date.parse(t.updatedAt) || 0, projectPath: t.projectPath && resolveProjectRoot(t.projectPath, roots) })), [topics, roots]);
   const tabs = useMemo(() => Object.values(panes)
     .filter((p) => p.type === 'browser' && p.id !== seatPaneId && isRealUrl(p.url))
     .map((p) => ({ paneId: p.id, title: p.title ?? '', url: p.url! })), [panes, seatPaneId]);

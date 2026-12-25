@@ -4,6 +4,8 @@ import { NEW_TAB_EVENT } from './lib/openNewTab';
 import { provideFieldDoors } from './lib/newTabLaunch';
 import { useGlobalBoard } from './hooks/useGlobalBoard';
 import { useWorktrees } from './hooks/useWorktrees';
+import { useProjectRootsSync } from './hooks/useProjectRootsSync';
+import { projectRootOf, useProjectRoots } from './state/projectRoots';
 import { useTaskTopicIndex } from './hooks/useTaskTopicIndex';
 import { useMenuPreferences } from './hooks/useUserMenuHost';
 import { SidebarToggleButton } from './components/Shared/SidebarToggleButton';
@@ -83,6 +85,7 @@ import { FirstRunAndUpdates } from './app/FirstRunAndUpdates';
 import { tabsPlacement } from './lib/tabsPlacement';
 import { registerOpenQuestionSender } from './lib/openQuestionAnswer';
 import { loadAllOpenQuestions, setChatOpenQuestions } from './state/openQuestionsAll';
+import { loadCloseStates, setCloseState } from './state/closeStates';
 import { subscribeReconnect } from './lib/wsFrameBus';
 import { useServerHydrated } from './state/pane/middleware/serverHydrated';
 import { useT } from './hooks/useT';
@@ -319,6 +322,8 @@ function App() {
   // Every worktree of the workspace, kept live over WS: the sidebar names a
   // bound topic's chip and a project's worktree sections from it.
   const { worktrees } = useWorktrees({ onMessage: onWSMessage });
+  // A worktree is never a project: everything that names one learns it here.
+  useProjectRootsSync({ serverRoots: worktreeRoots, worktrees, workspaceProjects, onMessage: onWSMessage });
 
   // topicId → task index for dispatched tasks, published to the per-topic
   // store (`state/taskSessions.ts`) that the chats read. The banners no longer
@@ -359,6 +364,15 @@ function App() {
     const offReconnect = subscribeReconnect(loadAllOpenQuestions);
     return () => { off(); offReconnect(); registerOpenQuestionSender(null); };
   }, [onWSMessage, openQuestionSendRef]);
+  // Whether each chat can be archived, or what it waits for: the server's verdict (CHAT-CLOSE-02), read again on every re-open like the questions above.
+  useEffect(() => {
+    loadCloseStates();
+    const off = onWSMessage((msg) => {
+      if (msg.type === 'close-state:updated') setCloseState(msg.topicId, msg.state);
+    });
+    const offReconnect = subscribeReconnect(loadCloseStates);
+    return () => { off(); offReconnect(); };
+  }, [onWSMessage]);
 
   // Terminal lifecycle (Phase 3 hook 2). Owns terminal sessions + grace
   // period ref + WS subscription. Exposes a pure pruneStaleTerminalPanes
@@ -534,14 +548,28 @@ function App() {
    * «Search in files» entry of the ⌘K palette, which must open the same thing
    * the key opens, not a narrowed version.
    */
+  // A pin on a worktree folder is a pin on its project.
+  const projectRoots = useProjectRoots();
+  const { pinnedItems, movePins } = sidebar;
+  useEffect(() => {
+    const moves = new Map<string, string>();
+    for (const key of pinnedItems) {
+      if (!key.startsWith('project:')) continue;
+      const root = projectRootOf(key.slice('project:'.length));
+      if (`project:${root}` !== key) moves.set(key, `project:${root}`);
+    }
+    if (moves.size) movePins(moves);
+  }, [projectRoots, pinnedItems, movePins]);
+
   const searchProjectPaths = useMemo(() => {
     const open = openPanels
       .filter((id) => isProjectPaneId(id))
       .map((id) => getProjectPathFromPaneId(id))
-      .filter(Boolean) as string[];
+      .filter(Boolean)
+      .map((path) => projectRootOf(path!));
     const ordered = [...new Set([...(focusedProjectPath ? [focusedProjectPath] : []), ...open])];
     if (ordered.length > 0) return ordered;
-    return [...new Set(Object.values(topics).map((t) => t.projectPath).filter(Boolean))] as string[];
+    return [...new Set(Object.values(topics).flatMap((t) => (t.projectPath ? [projectRootOf(t.projectPath)] : [])))];
   }, [focusedProjectPath, openPanels, topics]);
 
   const handleStandaloneAddPane = useCallback((type: PaneType, subType?: string) => {

@@ -35,7 +35,7 @@ ENTRY="./server/sidecar-entry.ts"
 # Modules started as a Worker are separate entrypoints of the compile, or the
 # binary cannot find them at runtime (`server/services/external-sessions.ts`,
 # censusWorkerSpec). They resolve relative to the entrypoints' common root, server/.
-WORKERS=(./server/lib/external-sessions-worker.ts ./server/lib/home-files-worker.ts ./server/usage/project-quota-worker.ts)
+WORKERS=(./server/lib/external-sessions-worker.ts ./server/lib/home-files-worker.ts ./server/usage/project-quota-worker.ts ./server/services/card-autonomy-worker.ts)
 
 # Keep the embedded migrations manifest current before compiling — a stale manifest
 # would ship an out-of-date schema into the sidecar.
