@@ -46,6 +46,7 @@ const logged = (chat: string, who: string, text: string, ago: number, service = 
 
 const row = (page: Page, chat: string) => page.locator(`[data-testid="channel-side-row"][data-chat="${chat}"]`);
 const rows = (page: Page) => page.getByTestId("channel-side-row");
+const more = (page: Page) => page.getByTestId("channel-more");
 const shell = (page: Page, name: string): Locator => page.locator("[data-project-shell]").filter({ has: page.getByTestId(`project-toggle-${name}`) });
 
 async function expand(page: Page, name: string, open = true) {
@@ -185,7 +186,8 @@ test("none, one and twelve, at the four widths in both themes", async ({ page })
     for (const name of Object.keys(PROJECTS)) await expand(page, name);
     await expect(shell(page, "cometa").getByTestId("channel-side-row")).toHaveCount(0);
     await expect(shell(page, "acquario").getByTestId("channel-side-row")).toHaveCount(1);
-    await expect(shell(page, "bosco").getByTestId("channel-side-row")).toHaveCount(12);
+    await expect(shell(page, "bosco").getByTestId("channel-side-row")).toHaveCount(3);
+    await expect(more(page)).toHaveText("Altri 9 canali");
     const spill = await rows(page).evaluateAll((els) => els.filter((el) => el.scrollWidth > el.clientWidth + 1).length);
     expect(spill, `rows wider than the column at ${width}`).toBe(0);
     if (width === 375) expect((await rows(page).first().boundingBox())!.height).toBeGreaterThanOrEqual(44);
@@ -228,9 +230,9 @@ for (const view of [
       if (view.touch) await openColumn(page);
       await goToApp(page);
       for (const name of Object.keys(PROJECTS)) await expand(page, name);
-      await expect(shell(page, "bosco").getByTestId("channel-side-row")).toHaveCount(12, { timeout: 20_000 });
+      await expect(shell(page, "bosco").getByTestId("channel-side-row")).toHaveCount(3, { timeout: 20_000 });
       await expect(shell(page, "cometa").getByTestId("channel-side-row")).toHaveCount(0);
-      const [counted, chat] = [PROJECTS.bosco[1]!, PROJECTS.bosco[3]!];
+      const [counted, chat] = [PROJECTS.bosco[1]!, PROJECTS.bosco[2]!];
       // The baseline is written before anything new comes.
       await expect.poll(async () => (await (await page.request.get(`${E2E_BASE}/api/ui-state/channel-reads`)).json() as { value?: Record<string, number> }).value?.[counted] ?? 0).toBeGreaterThan(0);
       sql(received(counted, "#canale-02", "Leo", "Una cosa nuova", 0));
@@ -254,6 +256,39 @@ for (const view of [
     }
   });
 }
+
+test("three channels, then the others under one row: news brings one out, the row unrolls below itself and is remembered", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await goToApp(page);
+  await expand(page, "bosco");
+  const crowded = shell(page, "bosco");
+  const listed = crowded.getByTestId("channel-side-row");
+  await expect(more(page)).toHaveText("Altri 9 canali", { timeout: 20_000 });
+  await expect(listed).toHaveCount(3);
+  // Together, and before the chats.
+  const order = () => crowded.locator('.row-card [data-row-name]').evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.rowName).slice(1));
+  expect(await order()).toEqual(["channel", "channel", "channel", "more-channels", "chat"]);
+
+  const far = PROJECTS.bosco[7]!;
+  await expect(row(page, far)).toHaveCount(0);
+  sql(received(far, "#canale-08", "Leo", "Qui serve una mano", 0));
+  await expect(row(page, far).getByTestId("channel-side-unread")).toHaveText("1", { timeout: 20_000 });
+  await expect(more(page)).toHaveText("Altri 9 canali");
+  await expect(listed).toHaveCount(3);
+
+  const top = async () => Math.round((await more(page).boundingBox())!.y);
+  const before = await top();
+  await more(page).click();
+  await expect(more(page)).toHaveAttribute("aria-expanded", "true");
+  await expect(listed).toHaveCount(12);
+  await expect.poll(top, { message: "the row stays where it was pressed" }).toBe(before);
+  await expectEvenRhythm(crowded.locator(".row-card"), 6, "the project with every channel open");
+  await page.reload();
+  await expect(more(page)).toHaveAttribute("aria-expanded", "true", { timeout: 20_000 });
+  await expect(listed).toHaveCount(12);
+  await more(page).click();
+  await expect(listed).toHaveCount(3);
+});
 
 test("the service gone: the rows stay and say so; a reload draws them from the device, before any answer", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });

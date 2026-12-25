@@ -364,6 +364,7 @@ const IT: Dict = {
   'activity.runningFor': 'Sta lavorando da {label}{approx}',
   'activity.atLeast': " (almeno: il turno era già in corso all'ultimo riavvio del server)",
   'activity.waitingFor': 'Ti aspetta da {label}',
+  'channelRow.more': 'Altri {n} canali',
   'channelRow.unnamed': 'Canale senza nome',
   'channelRow.down': 'Non collegato',
   'channelRow.downWhy': 'Il servizio dei canali non risponde: qui resta l\u2019ultima cosa nota.',

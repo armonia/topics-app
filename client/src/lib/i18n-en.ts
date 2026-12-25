@@ -425,6 +425,7 @@ const EN = {
   'activity.runningFor': 'Working for {label}{approx}',
   'activity.atLeast': ' (at least: the turn was already going at the last server restart)',
   'activity.waitingFor': 'Waiting for you for {label}',
+  'channelRow.more': '{n} more channels',
   'channelRow.unnamed': 'Unnamed channel',
   'channelRow.down': 'Not connected',
   'channelRow.downWhy': 'The channel service does not answer: this is the last thing known.',
