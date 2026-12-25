@@ -89,11 +89,11 @@ test.describe("Goal card", () => {
     await goal.click();
     const panel = page.getByTestId("goal-panel");
     await panel.getByRole("button", { name: /^Server/ }).click();
-    await panel.getByTestId("goal-row").filter({ hasText: "Write the endpoint" }).getByRole("button").first().click();
+    await panel.getByTestId("goal-group").getByTestId("goal-row").filter({ hasText: "Write the endpoint" }).getByRole("button").first().click();
     await expect(page.getByTestId("task-detail-drawer")).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(panel).toBeVisible();
-    await expect(panel.getByTestId("goal-row").filter({ hasText: "Write the endpoint" })).toBeVisible();
+    await expect(panel.getByTestId("goal-group").getByTestId("goal-row").filter({ hasText: "Write the endpoint" })).toBeVisible();
 
     for (const [width, height] of [[375, 800], [768, 900], [1440, 900], [3440, 1300]]) {
       await page.setViewportSize({ width, height });
