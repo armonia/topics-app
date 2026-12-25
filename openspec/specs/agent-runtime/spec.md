@@ -313,6 +313,31 @@ valere la cartella personale, mai un nome relativo.
   CDPATH`, `set -P`, `ln -s`, `cd -P` o `git rm --forc`
 - **THEN** SHALL restare bloccato
 
+#### Scenario: ciò che il turno ha creato
+- **GIVEN** una cartella o un file che esistevano prima della chiamata
+- **WHEN** il turno vi passa sopra con `mkdir -p`, `edit_file`, `write_file` o
+  solo ne scrive il comando
+- **THEN** cancellarlo SHALL restare bloccato
+
+#### Scenario: la stessa cancellazione scritta in un altro modo
+- **GIVEN** un collegamento o uno spostamento fatto dallo stesso comando, un
+  `find` con `-delete` o `-exec rm`, un comando git che butta lavoro con le
+  opzioni in altro ordine, lunghe, o con `-C` e `-q`
+- **THEN** SHALL essere giudicato per ciò che cancella, e i comandi vicini che
+  non perdono nulla SHALL passare
+
+#### Scenario: il comando remoto di ssh
+- **GIVEN** `ssh` con opzioni prima o dopo l'host
+- **THEN** le parole del comando remoto SHALL essere unite e lette una volta sola
+
+#### Scenario: molti spostamenti in fila
+- **GIVEN** più di dodici `mv` o `ln -s` in un comando
+- **WHEN** lo stesso comando cancella qualcosa dopo
+- **THEN** SHALL restare bloccato senza seguirli; senza cancellazioni SHALL passare
+
+#### Scenario: push seguito da un altro comando
+- **GIVEN** un `git push` non forzato e un `-f` di un altro comando sulla stessa riga
+- **THEN** SHALL passare
 ### Requirement: RT-08 — Una sessione ferma si sfratta, un turno vivo MAI
 
 Le sessioni tenute in memoria SHALL essere SFRATTATE dopo un tempo di inattività:

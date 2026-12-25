@@ -308,6 +308,7 @@ describe('outbound registry contract', () => {
       'topic:switch:complete',
       'topic:updated',
       'topics:reordered',
+      'turn:queued',
       'turn:snapshot',
       'turn:state',
       'typing',
@@ -477,8 +478,9 @@ describe('outbound registry contract', () => {
   // 117 -> 118: `open-tab`, a link the browser hands to the desktop app (OSLINK-02).
   // 118 -> 119: `notice:test`, a test notice a window draws and answers (NOTIF-ROUTE-03).
   // Sender `server/notices/test-notice.ts`, listener `useCompletionNotifier.tsx`.
-  test('all 119 v3 outbound types are present', () => {
-    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(119);
+  // 119 -> 120: `turn:queued`, a chat in line under the machine's turn ceiling (`server/services/turn-ceiling.ts`).
+  test('all 120 v3 outbound types are present', () => {
+    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(120);
   });
 });
 

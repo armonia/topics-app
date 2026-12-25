@@ -959,6 +959,9 @@ export default defineConfig({
         // the engine that ships (CHAT-FIELD-01, OPENQ-07).
         "**/composer-field-height.spec.ts",
         "**/queued-answer.spec.ts",
+        // The person's own messages: the jump writes the scroll by hand, and the
+        // two engines settle it differently (CHAT-MYPROMPTS-01).
+        "**/chat-my-messages.spec.ts",
         // The dispatch dashboard panel: the DOM reading runs in both engines, the
         // webkit run also gives the screenshot taken on the engine the app ships in.
         "**/board-dispatch-dashboard.spec.ts",

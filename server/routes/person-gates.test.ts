@@ -101,14 +101,26 @@ describe("PERSON-SIG-06: a scheduled job is born off and is switched on by the p
   const create = async (signed: boolean, extra: Record<string, unknown> = {}) =>
     (await (await enter(router, "POST", "/api/scheduled-jobs", { body: { ...NEW_JOB, ...extra }, signed })).json()) as { id: string; enabled: boolean };
 
-  test("a job created without the app's signature is off, even when it asks to be on; a signed one is on", async () => {
-    expect((await create(false)).enabled).toBe(false);
-    expect((await create(false, { enabled: true })).enabled).toBe(false);
+  test("an agent's job is born off, even when it asks to be on; a signed one is on", async () => {
+    const agent = await enter(router, "POST", "/api/scheduled-jobs", { body: { ...NEW_JOB, enabled: true }, headers: DAEMON_TOKEN });
+    expect(agent.status).toBe(201);
+    expect(((await agent.json()) as { enabled: boolean }).enabled).toBe(false);
+    expect((await create(false, { enabled: false })).enabled).toBe(false);
     expect((await create(true)).enabled).toBe(true);
   });
 
+  test("a running job created from a phone without the passkey answers person_only and creates nothing", async () => {
+    for (const body of [NEW_JOB, { ...NEW_JOB, enabled: true }]) {
+      const res = await enter(router, "POST", "/api/scheduled-jobs", { body, headers: { ...INTERFACE_MARK, cookie: "topics_device=phone" } });
+      expect(res.status).toBe(403);
+      expect(((await res.json()) as { code: string }).code).toBe("person_only");
+    }
+    const listed = (await (await enter(router, "GET", "/api/scheduled-jobs")).json()) as { jobs: unknown[] };
+    expect(listed.jobs).toHaveLength(0);
+  });
+
   test("PATCH enabled:true needs the signature; enabled:false and an edit that says nothing about it do not", async () => {
-    const job = await create(false);
+    const job = await create(false, { enabled: false });
     const patch = (body: unknown, signed = false) => enter(router, "PATCH", `/api/scheduled-jobs/${job.id}`, { body, signed });
     expect((await patch({ enabled: true })).status).toBe(403);
     expect((await patch({ enabled: true }, false)).status).toBe(403);
