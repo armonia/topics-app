@@ -29,7 +29,12 @@
  * trigger) is the same frame the user menu's form levels use
  * (`FormPanelFrame`), on the same `Menu` primitive.
  */
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from 'react';
+import { X } from 'lucide-react';
+import { ErrorBoundary } from '../Shared/ErrorBoundary';
+import { useT } from '@/hooks/useT';
+import { onBeforeBundleReload } from '@/lib/devBundleReload';
+import { POPOVER_SURFACE, Z_POPOVER } from '@/lib/popoverStyles';
 import { closeAllPopovers, closePopoversAround } from '@/lib/popoverRegistry';
 import {
   HOME_ANCHOR_ATTR, HOME_ANCHOR_FOCUSED_ATTR, OPEN_HOME_EVENT, OPEN_MODEL_SELECTOR_EVENT, isPanelHome,
@@ -123,11 +128,52 @@ export function HomePanelHost() {
     return () => window.removeEventListener(OPEN_HOME_EVENT, onRequest);
   }, []);
 
+  // A reload asked while a panel is up (its «Ricarica») comes back with it
+  // open: `useOpenHomeFromUrl` reads the parameter.
+  const home = request?.home;
+  useEffect(() => {
+    if (!home) return;
+    return onBeforeBundleReload(() => {
+      const url = new URL(window.location.href);
+      url.searchParams.set('home', home);
+      window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+    });
+  }, [home]);
+
   if (!request) return null;
+  // ITS OWN NET, like the other panels: without it a panel whose chunk did not
+  // load went up to the app's boundary and took the sidebar with it.
   return (
-    <Suspense fallback={null}>
-      <HomePanel key={request.n} request={request} onClose={close} />
-    </Suspense>
+    <ErrorBoundary key={request.n} fallbackMessageKey="crash.settings" frame={(fallback) => <FailedPanel onClose={close}>{fallback}</FailedPanel>}>
+      <Suspense fallback={null}>
+        <HomePanel request={request} onClose={close} />
+      </Suspense>
+    </ErrorBoundary>
+  );
+}
+
+/** Where a panel that could not be drawn says so: a box of the panel's width,
+ *  made of what is already loaded (the panel's own frame may be what failed). */
+function FailedPanel({ onClose, children }: { onClose: () => void; children: ReactNode }) {
+  const tr = useT();
+  return (
+    <div
+      role="dialog"
+      data-testid="home-panel-failed"
+      className={`${POPOVER_SURFACE} fixed left-1/2 top-[12vh] w-[min(420px,calc(100vw-2rem))] -translate-x-1/2`}
+      style={{ zIndex: Z_POPOVER }}
+    >
+      <button
+        type="button"
+        onClick={onClose}
+        aria-label={tr('common.close')}
+        title={tr('common.close')}
+        className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded text-app-text-tertiary hover:bg-app-hover hover:text-app-text coarse:h-11 coarse:w-11"
+      >
+        <X size={14} />
+      </button>
+      {children}
+    </div>
   );
 }
 

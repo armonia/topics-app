@@ -64,7 +64,8 @@ test(`probe ${variant}`, async ({ page }) => {
   door.up();
   const urls = [...failed];
   if (variant.startsWith("fetch")) {
-    out.push(await page.evaluate(async (list) => (await Promise.all(list.map((u) => fetch(u, variant === "fetchDefaultThenClick" ? {} : { cache: "reload" }).then(async (r) => { await r.arrayBuffer(); return r.status; }, (e) => e.message)))).join(","), urls));
+    out.push(await page.evaluate(async (list) => (await Promise.all(list.map((u) => fetch(u).then(async (r) => { await r.arrayBuffer(); return r.status; }, (e) => e.message)))).join(","), urls));
+
   }
   if (variant === "pageReload" || variant === "fetchThenPageReload") await page.reload();
   else await reload.click();

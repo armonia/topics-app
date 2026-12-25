@@ -1,4 +1,4 @@
-import { BUNDLE_STALE_EVENT } from './devBundleReload';
+import { BUNDLE_STALE_EVENT, holdBundleReload } from './devBundleReload';
 import { apiFetch } from './shell/net';
 
 /**
@@ -37,8 +37,25 @@ export function isChunkLoadError(input: unknown): boolean {
 /** Why the reload prompt is up: a chunk of THIS window failed to load. */
 export const CHUNK_FAILURE_REASON = 'chunk';
 
+/**
+ * Ask the network again for every chunk this document asked for, before it
+ * reloads. In the app, WebKit still rejects, after a reload, the `import()` of
+ * a chunk that failed before it, and sends no request: «Ricarica» brought back
+ * a panel that stayed broken (measured in CI, Playwright WebKit). Fetching the
+ * same URLs with `cache: 'reload'` first cures it. The list is Vite's preload
+ * links: the failed chunk and its static imports are all there, and which of
+ * them failed is not something WebKit says.
+ */
+export async function refetchChunks(root: ParentNode = document): Promise<void> {
+  const links = [...root.querySelectorAll<HTMLLinkElement>('link[rel="modulepreload"]')];
+  await Promise.allSettled(
+    [...new Set(links.map((l) => l.href))].map((href) => fetch(href, { cache: 'reload' }).then((r) => r.arrayBuffer())),
+  );
+}
+
 /** Raise the reload prompt for a chunk of this window that failed to load. */
 export function signalChunkFailure(): void {
+  holdBundleReload(refetchChunks);
   window.dispatchEvent(new CustomEvent(BUNDLE_STALE_EVENT, { detail: { reason: CHUNK_FAILURE_REASON } }));
 }
 
@@ -176,6 +193,24 @@ export function retryingChunk<M>(
       }
     }
   };
+}
+
+/**
+ * `retryingChunk` for a `React.lazy` of a NAMED export. The retry imports the
+ * chunk file itself, past whatever `load` does to the module, so the export is
+ * picked here: picked inside `load`, the retried path handed `lazy` a module
+ * with no `default` and the whole page fell with React error #306.
+ */
+export function retryingNamed<M, K extends keyof M>(
+  chunkName: string,
+  load: () => Promise<M>,
+  name: K,
+  delays?: readonly number[],
+  reimport?: (chunkName: string, cause: unknown) => Promise<M>,
+  serverAnswers?: () => Promise<boolean>,
+): () => Promise<{ default: M[K] }> {
+  const module = retryingChunk(chunkName, load, delays, reimport, serverAnswers);
+  return async () => ({ default: (await module())[name] });
 }
 
 export function initChunkReloadGuard(): () => void {

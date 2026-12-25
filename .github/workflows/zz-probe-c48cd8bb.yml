@@ -25,4 +25,4 @@ jobs:
       - uses: ./.github/actions/playwright-browsers
         with:
           browsers: chromium webkit
-      - run: npx playwright test zz-probe-app --project=webkit --reporter=list --retries=0 --repeat-each=3 --trace off > run.log 2>&1 || code=$?; grep -v '\[test-server\]\|\[DB\]\|\[HTTP\]' run.log; exit ${code:-0}
+      - run: npx playwright test zz-probe-app home-panel-server-down --project=chromium --project=webkit --reporter=list --retries=0 --repeat-each=3 --trace off > run.log 2>&1 || code=$?; grep -v '\[test-server\]\|\[DB\]\|\[HTTP\]' run.log; exit ${code:-0}

@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { BUNDLE_STALE_EVENT } from './devBundleReload';
-import { CHUNK_FAILURE_REASON, CHUNK_RECOVERED_EVENT, findChunkHref, initChunkReloadGuard, reimportChunk, reportLoadFailure, retryingChunk } from './chunkReloadGuard';
+import { CHUNK_FAILURE_REASON, CHUNK_RECOVERED_EVENT, findChunkHref, initChunkReloadGuard, refetchChunks, reimportChunk, reportLoadFailure, retryingChunk, retryingNamed } from './chunkReloadGuard';
 import { warm } from './lazyWarm';
 
 // The message WebKit gives a dynamic import that 404s (measured in Playwright
@@ -201,5 +201,37 @@ describe('retryingChunk', () => {
     const load = retryingChunk('Menu', () => Promise.reject(WEBKIT_404), [60_000], async () => { tries += 1; throw new TypeError(WEBKIT_404.message); }, async () => true);
     await expect(load()).rejects.toThrow(WEBKIT_404.message);
     expect(tries).toBe(1);
+  });
+});
+
+describe('retryingNamed', () => {
+  test('the retried chunk hands React.lazy the named export, not the bare module', async () => {
+    const Banner = () => null;
+    const load = retryingNamed(
+      'Banner',
+      () => Promise.reject(WEBKIT_404),
+      'Banner',
+      [],
+      async () => ({ Banner }),
+      async () => true,
+    );
+    expect((await load()).default).toBe(Banner);
+  });
+});
+
+describe('refetchChunks', () => {
+  test('asks the network again for every preloaded chunk, once, past the HTTP cache', async () => {
+    const asked: [string, RequestCache | undefined][] = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      asked.push([url, init?.cache]);
+      return new Response('');
+    }) as typeof fetch;
+    try {
+      await refetchChunks(docWith(['https://h/assets/A-1.js', 'https://h/assets/B-2.js', 'https://h/assets/A-1.js']));
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+    expect(asked).toEqual([['https://h/assets/A-1.js', 'reload'], ['https://h/assets/B-2.js', 'reload']]);
   });
 });
