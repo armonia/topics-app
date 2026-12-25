@@ -13,7 +13,7 @@
  */
 import { describe, expect, test, beforeEach, afterEach } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync } from "node:fs";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { applyRestorePlan, buildRestorePlan } from "./checkpoint-restore-plan";
@@ -270,5 +270,48 @@ describe("what the restore leaves alone in git itself", () => {
     const [point] = await listRestorePoints(repo, SESSION);
     expect(point.commit).toBe(target);
     expect((await buildRestorePlan(repo, SESSION, point.commit)).safe).toBe(true);
+  });
+});
+
+describe("the paths of the plan are the paths on disk", () => {
+  test("a name with a leading space, edited after the turn, is skipped and not overwritten", async () => {
+    // Sorts first in git's listing: the one a trimmed output would mangle.
+    const name = " notes.txt";
+    write(name, "before\n");
+    const target = await turn(() => write(name, "by the turn\n"));
+    write(name, "by somebody else\n");
+
+    const plan = await buildRestorePlan(repo, SESSION, target);
+    expect(plan.entries).toEqual([]);
+    expect(plan.skipped.map((e) => e.path)).toEqual([name]);
+    await applyRestorePlan(repo, plan);
+
+    expect(read(name)).toBe("by somebody else\n");
+  });
+
+  test("a project in a subfolder of the repository restores its own files, not the ones one level down", async () => {
+    const project = join(repo, "pkg");
+    mkdirSync(join(project, "pkg"), { recursive: true });
+    write("pkg/a.txt", "a before\n");
+    write("pkg/pkg/a.txt", "namesake before\n");
+    git("add", "-A");
+    git("commit", "-m", "subfolder");
+
+    const before = await captureTurnCheckpoint(project, SESSION, "the turn", "before");
+    write("pkg/a.txt", "a by the turn\n");
+    write("pkg/new.txt", "created by the turn\n");
+    await captureTurnCheckpoint(project, SESSION, "the turn", "after");
+    write("pkg/pkg/a.txt", "namesake by somebody else\n");
+    write("pkg/pkg/new.txt", "namesake created by somebody else\n");
+
+    const plan = await buildRestorePlan(project, SESSION, before!.commit);
+    expect(plan.entries.map((e) => e.path).sort()).toEqual(["a.txt", "new.txt"]);
+    const out = await applyRestorePlan(project, plan);
+
+    expect(read("pkg/a.txt")).toBe("a before\n");
+    expect(existsSync(join(repo, "pkg/new.txt"))).toBe(false);
+    expect(read("pkg/pkg/a.txt")).toBe("namesake by somebody else\n");
+    expect(read("pkg/pkg/new.txt")).toBe("namesake created by somebody else\n");
+    expect(out).toMatchObject({ restored: 1, removed: 1 });
   });
 });

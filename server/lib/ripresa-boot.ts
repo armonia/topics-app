@@ -518,7 +518,7 @@ function dispatcherResumesTopic(db: Pick<Database, "query">, topicId: string): b
  * word (past background notices) is cut by an outage with nothing after the
  * cut, and the sweep, reading the chat as it is now, would resend it
  * (`resumeVerdict`: the direct answer to that message, inside the window, on a
- * chat no card resumes or has landed, the topic not archived). A command's
+ * chat no card resumes or has landed, the chat still taking turns). A command's
  * wake waits behind it (`lib/process-exit-wake.ts`): landed under the cut, it
  * became the last word and the promised resend never went. Only while the
  * sweep would keep the promise: on a cut it never resends, the wake waited
@@ -528,7 +528,9 @@ function dispatcherResumesTopic(db: Pick<Database, "query">, topicId: string): b
 export function outageResendOwed(
   db: Database, sessionKey: string, topic: { id: string; archived?: boolean }, nowMs = Date.now(),
 ): boolean {
-  if (topic.archived) return false;
+  // The sweep's own reading of an archived chat (`assessLastRow`): one still
+  // written in takes its turns, and is owed its resend like an open one.
+  if (!chatTakesTurns(db, topic, sessionKey)) return false;
   for (const r of rowsBack(db, sessionKey)) {
     if (isBackgroundNoticeRow(r.decoded)) continue;
     if (r.role !== "assistant" || !outageCutUnanswered(r.decoded)) return false;
