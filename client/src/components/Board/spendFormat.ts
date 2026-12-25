@@ -9,7 +9,7 @@ import type { MachinePayment } from '../../../../shared/usage-amount';
  * shows may drift by a hair as the rate does; the cents change only when a
  * person writes a different share.
  */
-export interface CapUnit {
+export interface CapBoxUnit {
   kind: 'quota' | 'dollars';
   /** What one dollar of cap reads as in the box. */
   perUsd: number;
@@ -21,22 +21,22 @@ export interface CapUnit {
  * would be shown to someone they are not a bill for. A machine with both keeps
  * the share, and falls back on dollars because some of its work is billed.
  */
-export function capUnit(payment: MachinePayment, pointsPerUsd: number | null): CapUnit | null {
+export function capUnit(payment: MachinePayment, pointsPerUsd: number | null): CapBoxUnit | null {
   if (payment === 'metered' || (payment === 'mixed' && pointsPerUsd === null)) return { kind: 'dollars', perUsd: 1 };
   return pointsPerUsd === null ? null : { kind: 'quota', perUsd: pointsPerUsd };
 }
 
-const digitsOf = (unit: CapUnit, shown: number) => (unit.kind === 'dollars' || shown < 1 ? 2 : 1);
+const digitsOf = (unit: CapBoxUnit, shown: number) => (unit.kind === 'dollars' || shown < 1 ? 2 : 1);
 
 /** What a cap box shows, as an input reads it: EMPTY when there is no cap, since zero is the absence of one. */
-export function capBoxValue(cents: number, unit: CapUnit | null): string {
+export function capBoxValue(cents: number, unit: CapBoxUnit | null): string {
   if (cents <= 0 || unit === null) return '';
   const shown = (cents / 100) * unit.perUsd;
   return String(Number(shown.toFixed(digitsOf(unit, shown))));
 }
 
 /** The cents of a written cap, or `null` when the text says what the box already said: nothing to write. */
-export function capCentsOf(raw: string, shown: string, unit: CapUnit | null): number | null {
+export function capCentsOf(raw: string, shown: string, unit: CapBoxUnit | null): number | null {
   if (raw.trim() === shown || unit === null) return null;
   const written = raw.trim() === '' ? 0 : Number(raw);
   return Number.isFinite(written) && written > 0 ? Math.max(1, Math.round((written / unit.perUsd) * 100)) : 0;
