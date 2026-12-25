@@ -367,17 +367,23 @@ refused for modified or untracked files; only a person's explicit discard does.
 
 The folder SHALL go to the system's Trash, whole, on every timed road; one the Trash refuses
 SHALL stay. Topics SHALL never empty the Trash, and the report SHALL count that space apart,
-never as freed. Where there is no Trash (a headless Linux) the folder SHALL stay, nothing being
-written or stopped for it, and the report SHALL say so: no timed road deletes a folder for good,
-an expired quarantine included. A folder that stays after its lock was lifted SHALL get it back
+never as freed. Where the system has none (a headless Linux) the folder SHALL go to Topics' own,
+`~/.topics/removed-folders`, an expired quarantine included: one door (`folderTrash`) serves the
+timed roads, the ends of a card and the dispatcher's clean-up. In by rename only, so a folder on another
+disk stays; without what `worktree-slim.ts` can rebuild; with a card that says where it came from, its
+repository, branch, commit, card and time, and the commit held by a ref. `scripts/topics-trash.ts
+restore <id>` SHALL put it back, registered in git. It SHALL be deleted for good only from in there, only
+when Topics wrote its card, never through a link: 7 days after the time on disk or, while free disk is
+under `worktree_disk_floor_gb`, the oldest first and never before 24 hours. A time in the future waits.
+`list` does not stop this, the switch-off file does. A folder that stays after its lock was lifted SHALL get it back
 with the same reason.
 
 On every installation the first round of `saved` SHALL only list, and tell once in the app's
 notices, restarts included, how many folders, how much space and how to switch it off. It SHALL
 remove nothing for 24 hours after that, counted from the time kept on disk: a restart neither
 restarts nor shortens them, a clock set back only lengthens them. A notice that was not written
-does not start them. Where there is no Trash the notice SHALL say that nothing goes, and why; a
-Trash that appears later gets a notice and 24 hours of its own. `list` SHALL win wherever it is written: the setting, the environment of whoever
+does not start them. Where the system has no Trash the notice SHALL say that the
+folders go to Topics' own, and that it deletes them for good and when. `list` SHALL win wherever it is written: the setting, the environment of whoever
 runs, the server's environment for the nightly command. The switch-off file
 (`~/.topics/worktree-sweep/disabled`) SHALL hold every road.
 
@@ -391,7 +397,9 @@ The same saving SHALL hold for every other automatic removal, inside `worktreeMa
 so that no caller can skip it: after a land, a losing attempt, a dispatcher clean-up. Those
 are the normal end of a piece of work, so `list` does not stop them. When the commits cannot
 be saved, folder, row and branch SHALL stay and the reason SHALL be told (on the card after a
-land, else in the log). It SHALL be done before any process inside is stopped. Only a
+land, else in the log). The folder SHALL go to the Trash, because what git ignores in it is on no
+branch; when the Trash refuses, the card SHALL close all the same, folder, row, branch and lock
+SHALL stay, and the card SHALL say why. A folder that went SHALL NOT be announced on the card. It SHALL be done before any process inside is stopped. Only a
 person's explicit discard skips it.
 
 Every worktree KEPT SHALL carry a normalized reason. Without it, thirty-eight
@@ -437,7 +445,7 @@ server down with it.
 - **THEN** the round SHALL remove nothing and leave one notice; a restart SHALL NOT add another; the first round 24 hours after the notice SHALL remove
 
 #### Scenario: the Trash refuses, or there is none
-- **GIVEN** a folder that may go, under the lock `topics:<name>`, and a Trash that answers with an error or does not exist
+- **GIVEN** a folder that may go, under the lock `topics:<name>`, and a Trash that answers with an error or sits on another disk
 - **THEN** the folder SHALL stay whole under the same lock with the same reason, and the report SHALL name the cause
 
 #### Scenario: an agent clears the person's list
@@ -447,6 +455,14 @@ server down with it.
 #### Scenario: the end of a piece of work
 - **GIVEN** a commit only the folder's reflog reaches, and a land, a losing attempt or a dispatcher clean-up that removes the folder
 - **THEN** the folder SHALL go and the commit SHALL survive `git gc --prune=now`; when no ref can be written the folder SHALL stay with the reason
+
+#### Scenario: a file git ignores, at the end of a card
+- **GIVEN** a folder with an ignored `out/video.mp4` only it has, and a land or a losing attempt
+- **THEN** the folder SHALL be in the Trash with the file in it; with no Trash, or one that refuses, it SHALL stay and a comment on the card SHALL say why
+
+#### Scenario: a node with no Trash of its own
+- **GIVEN** a headless Linux, and a folder a land, a clean-up or a timed round takes away
+- **THEN** it SHALL be in `~/.topics/removed-folders` with its card; one command SHALL put it back on its commit; 7 days later it SHALL be gone for good, and nothing outside that folder with it
 
 #### Scenario: nobody can say who is inside
 - **GIVEN** a process list that fails, expires, or lacks a living process of the same user
@@ -958,10 +974,17 @@ Oltre il tetto di worktree per progetto il GC SHALL prima alleggerire (slim) le 
 
 `canonicalProjectFor(path)` SHALL fare `realpath` del percorso, leggere la common dir git e restituire l'id del progetto il cui `path` ha la stessa common dir; la dispatcher, l'adozione di una sessione, l'aggancio automatico e `POST /api/projects` SHALL usarla, così che un percorso di worktree (o un alias di cartella) NON SHALL più creare un progetto con la sua board. Una cartella sparita SHALL riconoscersi dal segmento `{radice}/{slug}/`.
 
+L'interfaccia NON SHALL mostrare una worktree come progetto, da qualunque fonte arrivi il percorso (chat, pannelli aperti, fissati, terminali, file, browser): la riga SHALL stare sotto il progetto del repo, e le righe di chat, terminali e browser SHALL portare il nome della cartella. Un pannello di progetto aperto sulla worktree SHALL passare al progetto vero senza perdere le schede. Un progetto registrato senza chat SHALL reclamare le proprie worktree. Fa eccezione la worktree registrata come progetto a sé e non accorpata, o messa su `separa` (WORKTREE-STD-06): SHALL tenere la sua riga finché una persona non la accorpa.
+
 #### Scenario: tre vie, lo stesso progetto
 - **GIVEN** un progetto per un repo, una sua worktree, un link simbolico al repo e una worktree la cui cartella non esiste più
 - **WHEN** si chiede il progetto canonico di ciascuno
 - **THEN** SHALL tornare sempre l'id del progetto del repo
+
+#### Scenario: la barra laterale non mostra worktree come progetti
+- **GIVEN** un pannello aperto, un fissato e un browser fissato che puntano a worktree di un progetto, una delle quali cancellata dal disco
+- **WHEN** si disegna la barra laterale
+- **THEN** SHALL comparire solo il progetto del repo, e nessuna riga di progetto col nome della cartella
 
 ### Requirement: WORKTREE-STD-06 — I repo fratelli si accorpano o si separano, senza toccare le card
 **Intersects:** KANBAN-107, TOPIC-09

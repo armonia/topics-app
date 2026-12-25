@@ -36,6 +36,7 @@ import net from "net";
 import os from "os";
 import { chatSourceId, createChatPreviews, isChatSource, CHAT_SOURCE_PREFIX } from "./preview-chat";
 import { holdsOwnEvidence } from "./preview-own-evidence";
+import { createPreviewIdle, type PreviewIdleDeps } from "./preview-idle";
 import { NO_RELEVANT_PAGE } from "../../shared/preview-view";
 
 /**
@@ -135,7 +136,7 @@ export interface PreviewCommand {
   env?: Record<string, string>;
 }
 
-export interface PreviewManagerDeps {
+export interface PreviewManagerDeps extends PreviewIdleDeps {
   /** Resolve the task's branch worktree, or null (no worktree ⇒ no preview). */
   worktreeOf(taskId: string): PreviewWorktree | null;
   /**
@@ -389,6 +390,8 @@ export interface PreviewManager {
    * Torna le porte ripulite. Idempotente, non lancia mai.
    */
   sweepOrphans(): Promise<number[]>;
+  /** Puts to sleep the previews nobody has opened for `idleMs` (`preview-idle.ts`). Call on a timer. */
+  sweepIdle(): Promise<void>;
   /** Introspection (tests / status): the previews of TASKS. */
   list(): { taskId: string; port: number; url: string }[];
   /** The previews of chats. */
@@ -558,11 +561,17 @@ export function createPreviewManager(deps: PreviewManagerDeps): PreviewManager {
   function usedPorts(): Set<number> {
     const used = new Set(Array.from(live.values()).map((p) => p.port));
     for (const p of reserved) used.add(p);
+    for (const p of idle.ports()) used.add(p);
     return used;
   }
 
-  async function pickPort(): Promise<number | null> {
+  async function pickPort(wanted: number | null = null): Promise<number | null> {
     const used = usedPorts();
+    // A preview waking up goes back to the port its link points at.
+    if (wanted != null && !used.has(wanted) && await portFree(wanted)) {
+      reserved.add(wanted);
+      return wanted;
+    }
     for (let port = range[0]; port <= range[1]; port++) {
       if (used.has(port)) continue;
       if (await portFree(port)) {
@@ -654,9 +663,10 @@ export function createPreviewManager(deps: PreviewManagerDeps): PreviewManager {
     if (!command || command.cmd.length === 0) return no("nessun comando di avvio riconosciuto per questo progetto (né script `dev`/`start` né override)");
 
     attempted = true;
+    const wasOn = idle.release(taskId);
     const cancelled = "annullata: la scadenza di chi l'aveva chiesta è passata";
     if (signal?.aborted) return no(cancelled);
-    const port = await pickPort();
+    const port = await pickPort(wasOn);
     if (port == null) {
       log(`[preview] no free port in ${range[0]}-${range[1]} for ${taskId}`);
       return no(`nessuna porta libera nel pool ${range[0]}-${range[1]} (troppe anteprime vive insieme)`);
@@ -1079,6 +1089,7 @@ export function createPreviewManager(deps: PreviewManagerDeps): PreviewManager {
   }
 
   async function teardown(taskId: string): Promise<void> {
+    idle.release(taskId);
     const p = live.get(taskId);
     if (!p) return;
     live.delete(taskId);
@@ -1100,7 +1111,7 @@ export function createPreviewManager(deps: PreviewManagerDeps): PreviewManager {
   }
 
   async function teardownAll(): Promise<void> {
-    for (const taskId of Array.from(live.keys())) await teardown(taskId);
+    for (const taskId of [...live.keys(), ...idle.sleeping()]) await teardown(taskId);
   }
 
   /**
@@ -1156,13 +1167,19 @@ export function createPreviewManager(deps: PreviewManagerDeps): PreviewManager {
     return cleared;
   }
 
+  // Waking can change the deep link (a fresh preview seeds fresh data): a card pointing at this port follows it.
+  const wake = async (id: string): Promise<void> => {
+    const { preview } = await bootPreview(id);
+    if (preview && !isChatSource(id) && deps.currentOutputUrl(id)?.includes(`:${preview.port}`)) deps.setOutputUrl(id, preview.url);
+  };
+  const idle = createPreviewIdle({ deps, live, log, teardown, wake });
   const chats = createChatPreviews({
-    deps, live, log, teardown, bootPreview, worktreeFor, isEvidencePage, notePrefix: PREVIEW_NOTE_PREFIX,
+    deps, live, log, teardown, sleep: (id) => idle.sleep(id), bootPreview, worktreeFor, isEvidencePage, notePrefix: PREVIEW_NOTE_PREFIX,
   });
 
   function listPreviews() {
     return Array.from(live.values()).filter((p) => !isChatSource(p.taskId)).map((p) => ({ taskId: p.taskId, port: p.port, url: p.url }));
   }
 
-  return { prepareForReview, ensureForChat: chats.ensureForChat, noteChatTurn: chats.noteChatTurn, ensurePreview, teardown, abortSettled, teardownAll, sweepOrphans, list: listPreviews, listChats: chats.listChats };
+  return { prepareForReview, ensureForChat: chats.ensureForChat, noteChatTurn: chats.noteChatTurn, ensurePreview, teardown, abortSettled, teardownAll, sweepOrphans, sweepIdle: idle.sweep, list: listPreviews, listChats: chats.listChats };
 }

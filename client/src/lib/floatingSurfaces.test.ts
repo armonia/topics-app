@@ -35,7 +35,7 @@ const ENTERING =
   /\b(?:POPOVER_SURFACE|POPOVER_PANEL|POPOVER_SHEET|MODAL_OVERLAY|MODAL_BACKDROP|MODAL_VEIL|MODAL_PAGE_CONTAINER)\b|(?<![\w-])(?:popover-enter|modal-backdrop-enter|bottom-sheet|drawer-enter)(?![\w-])/;
 /** The shared primitives that own both the entrance and the exit. */
 const SHARED_PRIMITIVE =
-  /<(?:Menu|DropdownPortal|ContextMenuPortal|SubmenuItem|Select|SuggestionMenu|ConfirmDialog|PresencePopover)\b/;
+  /<(?:Menu|DropdownPortal|ContextMenuPortal|SubmenuItem|Select|SuggestionMenu|Dialog|ConfirmDialog|PresencePopover)\b/;
 /** Something drawn on top of the page. */
 const FLOATING = /createPortal\(|role=\{?["'](?:menu|tooltip|dialog|alertdialog)["']\}?/;
 const EXIT = /\buseExitGhost\(/;
@@ -48,6 +48,7 @@ const NOT_A_FLOATING_SURFACE: Record<string, string> = {
   'components/Layout/PaneStage.tsx': 'moves a mounted pane into its cell, nothing opens',
   'components/Sidebar/PinnedTiles.tsx': 'the drag ghost under the pointer',
   'components/Shared/SidebarUpdateBanner.tsx': 'a status row portalled into its slot, in flow',
+  'components/Shared/Toast.tsx': 'the corner notices, with an entrance and an exit of their own per notice',
   'components/Layout/GroupLayout.tsx': "the front browser's tab portalled into the title row, in flow",
   'components/Browser/SelectElementOverlay.tsx': 'the highlight box that follows the picked element',
   'components/Browser/RemoteBrowserPanel.tsx': 'the screencast pane; its dialog is ForgetSiteDialog (ConfirmDialog)',

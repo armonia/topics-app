@@ -15,10 +15,14 @@ import { supersedeEarlierRounds } from "../services/ci-supersede";
 import { defaultRunGit, worktreeDirtProbe, worktreeRealDirt } from "../services/task-automerge";
 import { branchInMain, commitInMain, releasedDeliverySafe } from "./released-delivery";
 import { listRepoWorktrees } from "../services/worktree-owner";
+import { folderTrash } from "../services/topics-trash";
 import { killAgentProcessTree } from "../lib/kill-agent-tree";
 import { integrationBranchSync } from "../services/integration-branch";
 import { branchStatusFromRepo, commitIsAncestor, publishedMainRef, resolveCommit } from "../services/branch-status";
 import { commitOutsideMain } from "../services/branch-outside-main";
+import { carriedByMain } from "../services/reconciler-topics-carried";
+import { runGit } from "../lib/run-git";
+import { SPAWN_TIMEOUT } from "../lib/bounded-spawn";
 import { landedMergeRange } from "../services/task-diff-range";
 import { resolveDeliveryBranch } from "../services/delivery-branch-ref";
 import { realMainCiPort } from "../services/main-ci-watch";
@@ -99,6 +103,7 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
   // The roots come from the worktree root, which the copied DB can name (`app_settings.worktree_root`): in a
   // quiet copy those checkouts and their registrations in the repos belong to the real primary.
   if (!quietSkip("boot sweep of scratch and node-check checkouts")) sweepThrowawayCheckouts(nodeChecks);
+  const cardTrash = folderTrash(ctx.db);
   const tasksRouter = createTasksRouter(ctx, taskDispatcher, {
     mailWaits: () => late.mailWaits,
     prWaits: () => late.prWaits,
@@ -261,6 +266,8 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
       late.misuraConsegnaNodoPrima = api.measureNodeDeliveryBeforeReview;
       late.relaunchLand = api.relaunchLand;
       late.autoLandIsWaiting = api.autoLandIsWaiting;
+      late.reviewBounce = api.reviewBounce;
+      late.tryAutoLand = api.tryAutoLand;
       // A wait for zero turns lives in memory and a reload loses it: the verdict
       // is asked again at boot and every ten minutes, so no card is stranded.
       const sweep = () => { void api.sweepAutoLand().catch((err) => console.warn("[auto-land] spazzata fallita", err)); };
@@ -307,6 +314,16 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
       const sha = merge.range.split("..")[1] ?? "";
       return sha && (await commitIsAncestor(repoPath, commit, sha)) === true ? sha : null;
     },
+    deliveryCarried: async (taskId) => {
+      const task = dispatcherSvc.get(taskId)?.task;
+      const repoPath = taskAutoMerge.landRepoPath(taskId);
+      if (!repoPath || !task?.deliveryBranch || !task.deliveryCommit) return false;
+      await runGit(repoPath, ["fetch", "--quiet", "origin", "main"], { timeoutMs: SPAWN_TIMEOUT.write });
+      const mainRef = await publishedMainRef(repoPath);
+      const carried = (sha: string) => carriedByMain(spawnCapped, repoPath, sha, task.deliveryBranch!, mainRef);
+      return (await carried(task.deliveryCommit))
+        && (await commitOutsideMain(spawnCapped, repoPath, task.deliveryBranch, task.deliveryCommit, mainRef, carried)) === null;
+    },
     branchOutsideMain: async (repoPath, branch, commit) =>
       commitOutsideMain(spawnCapped, repoPath, branch, commit, await publishedMainRef(repoPath)),
     pushMainAfterLand: (repoPath) => pushMainToOrigin(repoPath),
@@ -319,11 +336,12 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
       } catch (err) { console.warn("[landing-audit] timbro di attesa fallito", err); }
     },
     // Post-landing reap: merged (or empty) worktrees have no remaining value —
-    // the manager path removes worktree + branch + row, serialized per project.
+    // the manager path takes branch + row and moves the folder to the Trash, serialized per project.
+    folderTrash: cardTrash,
     deleteTaskWorktree: async (taskId) => {
       const wt = worktreeOfTask(taskId);
       if (!wt) return false;
-      return ctx.worktreeManager.delete(wt.id);
+      return ctx.worktreeManager.delete(wt.id, { toTrash: cardTrash });
     },
     // Reap the task's live preview server on land / approve / close.
     teardownPreview: (taskId) => late.previewManager?.teardown(taskId) ?? Promise.resolve(),

@@ -1117,6 +1117,82 @@
         }
       },
       {
+        "name": "declare_close_state",
+        "description": "Call when your work is finished to say whether this chat can be closed. closable offers the person to archive it; waiting lists what it waits for. pr and card waits settle by themselves when those close, a person wait never does. Declare again when this changes. It does not wake you: to be woken on a pull request use wait_for_pr.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "enum": [
+                "closable",
+                "waiting"
+              ],
+              "description": "closable: nothing is left. waiting: something is still expected."
+            },
+            "reason": {
+              "type": "string",
+              "description": "One short line the person reads."
+            },
+            "waits": {
+              "type": "array",
+              "description": "What is waited for. Required and non-empty when state is waiting, not allowed when closable.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "pr",
+                      "card",
+                      "person",
+                      "time"
+                    ]
+                  },
+                  "repo": {
+                    "type": "string",
+                    "description": "pr: owner/name of the repository."
+                  },
+                  "number": {
+                    "type": "number",
+                    "description": "pr: the pull request number."
+                  },
+                  "task_id": {
+                    "type": "string",
+                    "description": "card: the board task id (full or 8-char prefix)."
+                  },
+                  "who": {
+                    "type": "string",
+                    "description": "person: who is waited for."
+                  },
+                  "at": {
+                    "type": "string",
+                    "description": "time: the moment, as an ISO time."
+                  },
+                  "note": {
+                    "type": "string",
+                    "description": "Optional short note."
+                  }
+                },
+                "required": [
+                  "kind"
+                ]
+              }
+            }
+          },
+          "required": [
+            "state",
+            "reason"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
         "name": "update_task",
         "description": "Update a task on THIS session's project board: status, priority, assignee, title/description, preview_image. The project is derived from the session (no project id). DELIVERING (status='review') REQUIRES `summary`: without it the call is refused. NOTE: you CANNOT set status='done' on your MAIN task — that is a human review gate: set status='review' and a human approves it. Exception: subtask STEPS of the task assigned to you (created with parent_task_id) are your checklist — mark each done as you complete it. You also cannot REOPEN a card a human closed (approved in review, or moved to done on the board): that is their decision — comment the reason and ask. Your own steps, which you closed yourself, you may reopen. To give the reviewer something concrete to look at, do NOT reach for output_url: a live page goes in a TAB of the task (open_browser_pane) and files go in the task's download list (comment_task media[]).",
         "inputSchema": {
@@ -1737,7 +1813,7 @@
       },
       {
         "name": "create_scheduled_job",
-        "description": "Create a scheduled job: a command that Topics runs on a schedule and whose output can be delivered to the person outside the app. THE JOB IS BORN PAUSED when it has a `deliver` block, and also whenever the app setting asks for confirmation (the default): the person turns it on, you cannot. `schedule` is one of {kind:'cron', expr:'0 9 * * *', tz:'UTC'}, {kind:'every', minutes:30} or {kind:'at', at:'<ISO instant in the future>'}. `command` is an argv (a list of strings, no shell). `deliver` is {to:'owner'} (the destination the person configured) and is optional: with none the outcome stays in Topics. Returns the job with its id.",
+        "description": "Create a scheduled job: a command that Topics runs on a schedule and whose output can be delivered to the person outside the app. WHETHER IT STARTS depends on the person's setting «automations created by agents start on their own»: when it is on, the job is born on and runs at its time, with `deliver` {to:'owner'} too, unless the permission policy refuses its command (an error with the reason) or leaves it to the person, its outcome would go to anyone else, or too many jobs of agents are on already (born PAUSED); when it is off (the default) the job is born paused, the person is told and turns it on. The answer says which one happened: when it says PAUSED, tell the person, because nothing runs until then. `schedule` is one of {kind:'cron', expr:'0 9 * * *', tz:'UTC'}, {kind:'every', minutes:30} or {kind:'at', at:'<ISO instant in the future>'}. `command` is an argv (a list of strings, no shell). `deliver` is {to:'owner'} (the destination the person configured) and is optional: with none the outcome stays in Topics. Returns the job with its id.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -1847,7 +1923,7 @@
       },
       {
         "name": "pause_scheduled_job",
-        "description": "Pause a scheduled job: it stops running until the person turns it on again. There is no tool to turn a job on.",
+        "description": "Pause a scheduled job: it stops running until it is turned on again from the Automations view. There is no tool to turn a job on.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -3953,6 +4029,82 @@
         }
       },
       {
+        "name": "declare_close_state",
+        "description": "Call when your work is finished to say whether this chat can be closed. closable offers the person to archive it; waiting lists what it waits for. pr and card waits settle by themselves when those close, a person wait never does. Declare again when this changes. It does not wake you: to be woken on a pull request use wait_for_pr.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "enum": [
+                "closable",
+                "waiting"
+              ],
+              "description": "closable: nothing is left. waiting: something is still expected."
+            },
+            "reason": {
+              "type": "string",
+              "description": "One short line the person reads."
+            },
+            "waits": {
+              "type": "array",
+              "description": "What is waited for. Required and non-empty when state is waiting, not allowed when closable.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "pr",
+                      "card",
+                      "person",
+                      "time"
+                    ]
+                  },
+                  "repo": {
+                    "type": "string",
+                    "description": "pr: owner/name of the repository."
+                  },
+                  "number": {
+                    "type": "number",
+                    "description": "pr: the pull request number."
+                  },
+                  "task_id": {
+                    "type": "string",
+                    "description": "card: the board task id (full or 8-char prefix)."
+                  },
+                  "who": {
+                    "type": "string",
+                    "description": "person: who is waited for."
+                  },
+                  "at": {
+                    "type": "string",
+                    "description": "time: the moment, as an ISO time."
+                  },
+                  "note": {
+                    "type": "string",
+                    "description": "Optional short note."
+                  }
+                },
+                "required": [
+                  "kind"
+                ]
+              }
+            }
+          },
+          "required": [
+            "state",
+            "reason"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
         "name": "update_task",
         "description": "Update a task on THIS session's project board: status, priority, assignee, title/description, preview_image. The project is derived from the session (no project id). DELIVERING (status='review') REQUIRES `summary`: without it the call is refused. NOTE: you CANNOT set status='done' on your MAIN task — that is a human review gate: set status='review' and a human approves it. Exception: subtask STEPS of the task assigned to you (created with parent_task_id) are your checklist — mark each done as you complete it. You also cannot REOPEN a card a human closed (approved in review, or moved to done on the board): that is their decision — comment the reason and ask. Your own steps, which you closed yourself, you may reopen. To give the reviewer something concrete to look at, do NOT reach for output_url: a live page goes in a TAB of the task (open_browser_pane) and files go in the task's download list (comment_task media[]).",
         "inputSchema": {
@@ -4573,7 +4725,7 @@
       },
       {
         "name": "create_scheduled_job",
-        "description": "Create a scheduled job: a command that Topics runs on a schedule and whose output can be delivered to the person outside the app. THE JOB IS BORN PAUSED when it has a `deliver` block, and also whenever the app setting asks for confirmation (the default): the person turns it on, you cannot. `schedule` is one of {kind:'cron', expr:'0 9 * * *', tz:'UTC'}, {kind:'every', minutes:30} or {kind:'at', at:'<ISO instant in the future>'}. `command` is an argv (a list of strings, no shell). `deliver` is {to:'owner'} (the destination the person configured) and is optional: with none the outcome stays in Topics. Returns the job with its id.",
+        "description": "Create a scheduled job: a command that Topics runs on a schedule and whose output can be delivered to the person outside the app. WHETHER IT STARTS depends on the person's setting «automations created by agents start on their own»: when it is on, the job is born on and runs at its time, with `deliver` {to:'owner'} too, unless the permission policy refuses its command (an error with the reason) or leaves it to the person, its outcome would go to anyone else, or too many jobs of agents are on already (born PAUSED); when it is off (the default) the job is born paused, the person is told and turns it on. The answer says which one happened: when it says PAUSED, tell the person, because nothing runs until then. `schedule` is one of {kind:'cron', expr:'0 9 * * *', tz:'UTC'}, {kind:'every', minutes:30} or {kind:'at', at:'<ISO instant in the future>'}. `command` is an argv (a list of strings, no shell). `deliver` is {to:'owner'} (the destination the person configured) and is optional: with none the outcome stays in Topics. Returns the job with its id.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -4683,7 +4835,7 @@
       },
       {
         "name": "pause_scheduled_job",
-        "description": "Pause a scheduled job: it stops running until the person turns it on again. There is no tool to turn a job on.",
+        "description": "Pause a scheduled job: it stops running until it is turned on again from the Automations view. There is no tool to turn a job on.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -7176,7 +7328,7 @@
       },
       {
         "name": "create_scheduled_job",
-        "description": "Create a scheduled job: a command that Topics runs on a schedule and whose output can be delivered to the person outside the app. THE JOB IS BORN PAUSED when it has a `deliver` block, and also whenever the app setting asks for confirmation (the default): the person turns it on, you cannot. `schedule` is one of {kind:'cron', expr:'0 9 * * *', tz:'UTC'}, {kind:'every', minutes:30} or {kind:'at', at:'<ISO instant in the future>'}. `command` is an argv (a list of strings, no shell). `deliver` is {to:'owner'} (the destination the person configured) and is optional: with none the outcome stays in Topics. Returns the job with its id.",
+        "description": "Create a scheduled job: a command that Topics runs on a schedule and whose output can be delivered to the person outside the app. WHETHER IT STARTS depends on the person's setting «automations created by agents start on their own»: when it is on, the job is born on and runs at its time, with `deliver` {to:'owner'} too, unless the permission policy refuses its command (an error with the reason) or leaves it to the person, its outcome would go to anyone else, or too many jobs of agents are on already (born PAUSED); when it is off (the default) the job is born paused, the person is told and turns it on. The answer says which one happened: when it says PAUSED, tell the person, because nothing runs until then. `schedule` is one of {kind:'cron', expr:'0 9 * * *', tz:'UTC'}, {kind:'every', minutes:30} or {kind:'at', at:'<ISO instant in the future>'}. `command` is an argv (a list of strings, no shell). `deliver` is {to:'owner'} (the destination the person configured) and is optional: with none the outcome stays in Topics. Returns the job with its id.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -7286,7 +7438,7 @@
       },
       {
         "name": "pause_scheduled_job",
-        "description": "Pause a scheduled job: it stops running until the person turns it on again. There is no tool to turn a job on.",
+        "description": "Pause a scheduled job: it stops running until it is turned on again from the Automations view. There is no tool to turn a job on.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -9556,7 +9708,7 @@
       },
       {
         "name": "create_scheduled_job",
-        "description": "Create a scheduled job: a command that Topics runs on a schedule and whose output can be delivered to the person outside the app. THE JOB IS BORN PAUSED when it has a `deliver` block, and also whenever the app setting asks for confirmation (the default): the person turns it on, you cannot. `schedule` is one of {kind:'cron', expr:'0 9 * * *', tz:'UTC'}, {kind:'every', minutes:30} or {kind:'at', at:'<ISO instant in the future>'}. `command` is an argv (a list of strings, no shell). `deliver` is {to:'owner'} (the destination the person configured) and is optional: with none the outcome stays in Topics. Returns the job with its id.",
+        "description": "Create a scheduled job: a command that Topics runs on a schedule and whose output can be delivered to the person outside the app. WHETHER IT STARTS depends on the person's setting «automations created by agents start on their own»: when it is on, the job is born on and runs at its time, with `deliver` {to:'owner'} too, unless the permission policy refuses its command (an error with the reason) or leaves it to the person, its outcome would go to anyone else, or too many jobs of agents are on already (born PAUSED); when it is off (the default) the job is born paused, the person is told and turns it on. The answer says which one happened: when it says PAUSED, tell the person, because nothing runs until then. `schedule` is one of {kind:'cron', expr:'0 9 * * *', tz:'UTC'}, {kind:'every', minutes:30} or {kind:'at', at:'<ISO instant in the future>'}. `command` is an argv (a list of strings, no shell). `deliver` is {to:'owner'} (the destination the person configured) and is optional: with none the outcome stays in Topics. Returns the job with its id.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -9666,7 +9818,7 @@
       },
       {
         "name": "pause_scheduled_job",
-        "description": "Pause a scheduled job: it stops running until the person turns it on again. There is no tool to turn a job on.",
+        "description": "Pause a scheduled job: it stops running until it is turned on again from the Automations view. There is no tool to turn a job on.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -11974,7 +12126,7 @@
       },
       {
         "name": "create_scheduled_job",
-        "description": "Create a scheduled job: a command that Topics runs on a schedule and whose output can be delivered to the person outside the app. THE JOB IS BORN PAUSED when it has a `deliver` block, and also whenever the app setting asks for confirmation (the default): the person turns it on, you cannot. `schedule` is one of {kind:'cron', expr:'0 9 * * *', tz:'UTC'}, {kind:'every', minutes:30} or {kind:'at', at:'<ISO instant in the future>'}. `command` is an argv (a list of strings, no shell). `deliver` is {to:'owner'} (the destination the person configured) and is optional: with none the outcome stays in Topics. Returns the job with its id.",
+        "description": "Create a scheduled job: a command that Topics runs on a schedule and whose output can be delivered to the person outside the app. WHETHER IT STARTS depends on the person's setting «automations created by agents start on their own»: when it is on, the job is born on and runs at its time, with `deliver` {to:'owner'} too, unless the permission policy refuses its command (an error with the reason) or leaves it to the person, its outcome would go to anyone else, or too many jobs of agents are on already (born PAUSED); when it is off (the default) the job is born paused, the person is told and turns it on. The answer says which one happened: when it says PAUSED, tell the person, because nothing runs until then. `schedule` is one of {kind:'cron', expr:'0 9 * * *', tz:'UTC'}, {kind:'every', minutes:30} or {kind:'at', at:'<ISO instant in the future>'}. `command` is an argv (a list of strings, no shell). `deliver` is {to:'owner'} (the destination the person configured) and is optional: with none the outcome stays in Topics. Returns the job with its id.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -12084,7 +12236,7 @@
       },
       {
         "name": "pause_scheduled_job",
-        "description": "Pause a scheduled job: it stops running until the person turns it on again. There is no tool to turn a job on.",
+        "description": "Pause a scheduled job: it stops running until it is turned on again from the Automations view. There is no tool to turn a job on.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -14270,7 +14422,7 @@
       },
       {
         "name": "create_scheduled_job",
-        "description": "Create a scheduled job: a command that Topics runs on a schedule and whose output can be delivered to the person outside the app. THE JOB IS BORN PAUSED when it has a `deliver` block, and also whenever the app setting asks for confirmation (the default): the person turns it on, you cannot. `schedule` is one of {kind:'cron', expr:'0 9 * * *', tz:'UTC'}, {kind:'every', minutes:30} or {kind:'at', at:'<ISO instant in the future>'}. `command` is an argv (a list of strings, no shell). `deliver` is {to:'owner'} (the destination the person configured) and is optional: with none the outcome stays in Topics. Returns the job with its id.",
+        "description": "Create a scheduled job: a command that Topics runs on a schedule and whose output can be delivered to the person outside the app. WHETHER IT STARTS depends on the person's setting «automations created by agents start on their own»: when it is on, the job is born on and runs at its time, with `deliver` {to:'owner'} too, unless the permission policy refuses its command (an error with the reason) or leaves it to the person, its outcome would go to anyone else, or too many jobs of agents are on already (born PAUSED); when it is off (the default) the job is born paused, the person is told and turns it on. The answer says which one happened: when it says PAUSED, tell the person, because nothing runs until then. `schedule` is one of {kind:'cron', expr:'0 9 * * *', tz:'UTC'}, {kind:'every', minutes:30} or {kind:'at', at:'<ISO instant in the future>'}. `command` is an argv (a list of strings, no shell). `deliver` is {to:'owner'} (the destination the person configured) and is optional: with none the outcome stays in Topics. Returns the job with its id.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -14380,7 +14532,7 @@
       },
       {
         "name": "pause_scheduled_job",
-        "description": "Pause a scheduled job: it stops running until the person turns it on again. There is no tool to turn a job on.",
+        "description": "Pause a scheduled job: it stops running until it is turned on again from the Automations view. There is no tool to turn a job on.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -15597,6 +15749,7 @@
     "create_project",
     "create_scheduled_job",
     "create_task",
+    "declare_close_state",
     "delete_scheduled_job",
     "get_global_task",
     "get_goal",
@@ -15675,6 +15828,7 @@
       "create_project",
       "create_scheduled_job",
       "create_task",
+      "declare_close_state",
       "delete_scheduled_job",
       "get_goal",
       "get_task",

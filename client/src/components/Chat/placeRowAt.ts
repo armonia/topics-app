@@ -1,4 +1,5 @@
 import type { VirtuosoHandle } from 'react-virtuoso';
+import { coverJump } from './jumpCover';
 
 /**
  * What of a row the reader reads: its message (`data-row-body`), not its box.
@@ -59,6 +60,122 @@ export function placeRowAt(el: HTMLElement, virtuoso: VirtuosoHandle | null, ind
     el.scrollTop += 1;
     el.dispatchEvent(new Event('scroll'));
   }
+}
+
+/** A jump is over once its row has rested this many frames, or after the cap on a machine that never settles. */
+const JUMP_REST_FRAMES = 8;
+const JUMP_MAX_FRAMES = 180;
+/** Frames Virtuoso gets to draw the target before it is asked again. */
+const JUMP_ASK_EVERY = 6;
+/** Frames in place before the old view is taken off it: one drew the rows, one measured them. */
+const JUMP_UNCOVER_FRAMES = 2;
+/** The keys that scroll a page, when no field or control has taken them. */
+const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
+
+/** A key that scrolls the list, and lets go of a jump. A button takes the space alone: PageUp on it still scrolls. */
+export function scrollsThePage(e: KeyboardEvent): boolean {
+  if (e.defaultPrevented || e.altKey || !SCROLL_KEYS.has(e.key)) return false;
+  const t = e.target as HTMLElement | null;
+  return !t?.closest?.(e.key === ' ' ? 'input, textarea, button, [contenteditable]' : 'input, textarea, [contenteditable]');
+}
+
+const settling = new WeakSet<HTMLElement>();
+
+/** Is a jump still settling in this list? Its rows move by themselves until then. */
+export function isJumpSettling(el: HTMLElement): boolean {
+  return settling.has(el);
+}
+
+/** The list a jump is asking Virtuoso to move right now: `scrollToIndex` reaches `scrollTo` in the same call. */
+let asking: HTMLElement | null = null;
+
+/** Is this `scrollTo` the jump's own, and not a follow of the bottom that Virtuoso had armed before it? */
+export function isJumpScroll(el: HTMLElement): boolean {
+  return asking === el;
+}
+
+/**
+ * Puts a row `offset` px from the top and keeps it there until it rests, or
+ * until the reader touches the list. Returns the function that lets go earlier.
+ *
+ * Two hands, each where it is right. Far away only Virtuoso knows where it
+ * believes a row to be, and its belief changes as rows are measured: any other
+ * estimate (the sizes read once, the average of the rows on screen) bounced for
+ * ever between two places in a chat of 640 messages, or stopped ten messages
+ * off after a merge of the earlier ones. Once the row is drawn, its box says
+ * where it is, to the pixel, which `scrollToIndex` does not. It is read from the
+ * frame AFTER the one that drew it: moved in the same one, the new rows leave
+ * before Virtuoso has measured them, and the next frame starts from the old guess.
+ */
+export function holdRowAt(el: HTMLElement, virtuoso: VirtuosoHandle | null, indexOf: () => number, offset: number): () => void {
+  let frame = 0;
+  let rested = 0;
+  let drawn = false;
+  const uncover = coverJump(el);
+  let frameRequest = 0;
+  const gestures = ['wheel', 'touchstart', 'pointerdown'] as const;
+  const release = (): void => {
+    cancelAnimationFrame(frameRequest);
+    uncover();
+    settling.delete(el);
+    for (const g of gestures) el.removeEventListener(g, release);
+    window.removeEventListener('keydown', onKey);
+  };
+  // On the window: the list takes no focus, so a key is never born inside it.
+  const onKey = (e: KeyboardEvent): void => {
+    if (scrollsThePage(e)) release();
+  };
+  const tick = (): void => {
+    const index = indexOf();
+    const row = index < 0 ? null : el.querySelector(`[data-testid="virtuoso-item-list"] > [data-index="${index}"]`);
+    const measured = drawn;
+    drawn = !!row;
+    if (!row) {
+      rested = 0;
+      if (index >= 0 && frame % JUMP_ASK_EVERY === 0) {
+        asking = el;
+        virtuoso?.scrollToIndex({ index, align: 'start', offset: -offset });
+        asking = null;
+      }
+    } else if (measured) {
+      const off = rowBody(row).getBoundingClientRect().top - el.getBoundingClientRect().top - offset;
+      // A row near the end cannot reach the top: the list stops at its bottom.
+      const atEnd = off > 0 && el.scrollHeight - el.scrollTop - el.clientHeight < 1;
+      if (Math.abs(off) < 1 || atEnd) {
+        if (++rested === JUMP_UNCOVER_FRAMES) uncover();
+      } else {
+        rested = 0;
+        el.scrollTop += off;
+        el.dispatchEvent(new Event('scroll'));
+      }
+    }
+    if (++frame < JUMP_MAX_FRAMES && rested < JUMP_REST_FRAMES) frameRequest = requestAnimationFrame(tick);
+    else release();
+  };
+  for (const g of gestures) el.addEventListener(g, release, { passive: true });
+  window.addEventListener('keydown', onKey);
+  settling.add(el);
+  tick();
+  return release;
+}
+
+/** Frames a jump placed by Virtuoso alone is covered for at most. */
+const COVER_MAX_FRAMES = 30;
+
+/** Keeps the old view over a jump Virtuoso places by itself, until its row is drawn (`coverJump`). */
+export function coverUntilDrawn(el: HTMLElement, indexOf: () => number): () => void {
+  const uncover = coverJump(el);
+  let left = COVER_MAX_FRAMES;
+  let drawn = 0;
+  let frameRequest = 0;
+  const release = (): void => { cancelAnimationFrame(frameRequest); uncover(); };
+  const tick = (): void => {
+    drawn = el.querySelector(`[data-testid="virtuoso-item-list"] > [data-index="${indexOf()}"]`) ? drawn + 1 : 0;
+    if (--left > 0 && drawn < JUMP_UNCOVER_FRAMES) frameRequest = requestAnimationFrame(tick);
+    else release();
+  };
+  frameRequest = requestAnimationFrame(tick);
+  return release;
 }
 
 /** How many frames after a merge the row being read is held (`rowHolder`): Virtuoso renders, measures and settles. */

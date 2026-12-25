@@ -43,6 +43,8 @@ export interface FakeRound {
    */
   textPieces?: number;
   pieceMs?: number;
+  /** Words appended to every piece, for an answer that grows past the screen while something else is tested. */
+  pieceFill?: string;
   /**
    * Answer the first `times` requests that reach this round with a bare HTTP
    * `status` (and `retry-after`, seconds or an HTTP date, when given), then play the round as
@@ -227,7 +229,7 @@ export async function startFakeAnthropic(scripts: Record<string, FakeRound[]>): 
       if (spec.textPieces) {
         write(sse("content_block_start", { index, content_block: { type: "text", text: "" } }));
         for (const piece of pieceTexts(spec.textPieces)) {
-          write(sse("content_block_delta", { index, delta: { type: "text_delta", text: piece } }));
+          write(sse("content_block_delta", { index, delta: { type: "text_delta", text: piece + (spec.pieceFill ?? "") } }));
           await sleep(spec.pieceMs ?? 300);
         }
         write(sse("content_block_stop", { index }));

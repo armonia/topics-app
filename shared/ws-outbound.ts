@@ -37,6 +37,7 @@
  */
 import { z } from 'zod/mini';
 import { AGENT_ACTIONS } from './agent-action';
+import { CLOSE_WAIT_KINDS } from './close-state';
 import { welcomeMessageSchema, formatZodIssues } from './ws-handshake';
 import { attentionHistorySchema, attentionInitSchema, attentionUpdatedSchema, noticeTestSchema } from './ws-outbound-attention';
 
@@ -133,6 +134,8 @@ const streamEndSchema = z.object({
   usagePromptTokens: z.optional(z.number()),
   usageCompletionTokens: z.optional(z.number()),
   costCents: z.optional(z.number()),
+  /** Estimated points of an account's week (100 = the whole week); absent when the quota history cannot tell. */
+  quotaPct: z.optional(z.number()),
   // Il modello del turno, accanto al costo che ha prodotto. Va sul filo per la
   // stessa ragione per cui ci va lo scorporo della cache: la UI mostra il piede
   // del messaggio appena il turno finisce, senza rileggere la history. Assente
@@ -510,6 +513,7 @@ const streamUsageSchema = z.looseObject({
   cacheCreation1hTokens: z.number(),
   /** Costo stimato finora in centesimi, quando il modello e' tariffabile. */
   costCents: z.optional(z.number()),
+  quotaPct: z.optional(z.number()),
   model: z.optional(z.string()),
 });
 
@@ -854,6 +858,8 @@ const personKeyChangedSchema = z.looseObject({
 const personKeyEnrollRequestedSchema = z.looseObject({
   type: z.literal('person-key:enroll-requested'),
   fingerprint: z.string(),
+  /** Absent for the Mac's key (the phone approves); `passkey` for the phone's passkey (the Mac approves). */
+  kind: z.optional(z.literal('passkey')),
 });
 
 const machineUpdatedSchema = z.looseObject({
@@ -923,6 +929,20 @@ const openQuestionsUpdatedSchema = z.looseObject({
       images: z.optional(z.array(z.string())),
       options: z.array(z.looseObject({ label: z.string(), description: z.optional(z.string()), recommended: z.optional(z.boolean()), image: z.optional(z.string()) })),
       createdAt: z.string(),
+    }),
+  ),
+});
+
+// The close verdict of a chat changed: whole, so a window needs no GET. Null when the chat has none any more.
+const closeStateUpdatedSchema = z.looseObject({
+  type: z.literal('close-state:updated'),
+  topicId: z.string(),
+  state: z.nullable(
+    z.looseObject({
+      phase: z.enum(['closable', 'waiting', 'undeclared', 'working']),
+      waits: z.array(z.looseObject({ key: z.string(), kind: z.enum(CLOSE_WAIT_KINDS), label: z.string() })),
+      handoff: z.nullable(z.looseObject({ topicId: z.string(), name: z.string() })),
+      followUp: z.optional(z.literal('missing')),
     }),
   ),
 });
@@ -1445,6 +1465,9 @@ const turnSnapshotSchema = z.looseObject({
   stopped: z.optional(z.array(z.looseObject(turnStateEntry))),
 });
 
+/** A chat entered or left the line of the machine's turn ceiling: its own turn waits for room. */
+const turnQueuedSchema = z.looseObject({ type: z.literal('turn:queued'), sessionKey: z.string(), queued: z.boolean(), machine: z.optional(z.string()) });
+
 /**
  * A session's named background work changed (a task listed or gone, a Monitor
  * recognised): windows refetch `GET /api/topics/streaming` now rather than at
@@ -1481,6 +1504,7 @@ const OUTBOUND_SCHEMAS = {
   // Turn ledger
   'turn:state': turnStateSchema,
   'turn:snapshot': turnSnapshotSchema,
+  'turn:queued': turnQueuedSchema,
   // Stream
   'stream:end': streamEndSchema,
   'stream:action': streamActionSchema,
@@ -1569,6 +1593,7 @@ const OUTBOUND_SCHEMAS = {
   'goal:updated': goalUpdatedSchema,
   'open-questions:updated': openQuestionsUpdatedSchema,
   'plan:forecast': planForecastSchema,
+  'close-state:updated': closeStateUpdatedSchema,
   'open-project': openProjectSchema,
   'open-tab': openTabSchema,
   'topics:reordered': topicsReorderedSchema,
@@ -1668,6 +1693,7 @@ export const OUTBOUND_FRAME_CLASSES: Record<OutboundType, OutboundFrameClass> = 
   'goal:updated': 'global',
   'open-questions:updated': 'global',
   'plan:forecast': 'board',
+  'close-state:updated': 'global',
   'machine:deleted': 'global',
   'machine:updated': 'global',
   'primary:hold': 'global',
@@ -1741,6 +1767,7 @@ export const OUTBOUND_FRAME_CLASSES: Record<OutboundType, OutboundFrameClass> = 
   'topic:switch:complete': 'global',
   'topic:updated': 'global',
   'topics:reordered': 'global',
+  'turn:queued': 'global',
   'turn:snapshot': 'global',
   'turn:state': 'global',
   'typing': 'topic',

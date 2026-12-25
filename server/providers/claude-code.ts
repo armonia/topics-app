@@ -1754,6 +1754,8 @@ export class ClaudeCodeProvider implements AIProvider {
     // sul disco un file col numero e due shim di cargo/make in testa al PATH
     // che lo rileggono a ogni invocazione, perché una sessione vive ore e la
     // macchina che aveva intorno alla nascita non è quella di due ore dopo.
+    // The chat, on every process it starts: what it leaves detached stays on its account (`lib/detached-lineage.ts`).
+    env.TOPICS_SESSION_KEY = sessionKey;
     // The card this session runs, for the handoff hook (a handoff goes to a card id, never to a repository).
     try {
       const cardId = cardIdForSession(getDatabase(), sessionKey);

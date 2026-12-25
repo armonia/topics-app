@@ -45,7 +45,7 @@ import { isHeldByBounceCap } from "../services/tasks/review-bounce";
 import { inspectDelivery } from "../services/scheduled-review-inspect";
 import { buildSensePrompt, deliveryClaimWords, deliveryDiff, diffIsClipped, newSenseNonce, falseMainClaims, isOnMain, runSense, senseModelFor, splitDiff, threadLinesOf } from "../services/scheduled-review-sense";
 import { askIsAgentsOwn, classifyAsk, MAX_TECHNICAL_BOUNCES, openQuestionOf, TECHNICAL_ASK_NOTE, technicalAskNote } from "../services/review-ask-classifier";
-import { inCiPhase, reviewScheduled, scheduledReviewDue, type ScheduledReviewCard, type ScheduledReviewOutcome, type SenseOptions } from "../services/scheduled-review";
+import { isReconcilerOn } from "../services/bounce-rounds"; import { inCiPhase, reviewScheduled, scheduledReviewDue, type ScheduledReviewCard, type ScheduledReviewOutcome, type SenseOptions } from "../services/scheduled-review";
 
 /** What a queued land is asked besides landing. */
 export interface LandRunOpts {
@@ -199,14 +199,15 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
   const VERDICT_REVIEW_MINUTES = 10;
   const autoLandBoard = (projectId: string): AutoLandBoard => {
     const settings = svc.getBoardSettings(projectId);
-    return { autoMerge: settings.dispatchAutoMerge, declaredChecks: settings.reviewChecks.length, scheduledReview: scheduledMinutes(projectId) > 0, requireVerdict: true };
+    return { autoMerge: settings.dispatchAutoMerge, declaredChecks: settings.reviewChecks.length, scheduledReview: reviewerRuns(projectId), requireVerdict: true };
   };
+  const reviewerRuns = (projectId: string): boolean => scheduledMinutes(projectId) > 0 || isReconcilerOn(db, projectId);
   /** A card as the automatic land judges it: with who does each of its steps. */
   const withOwners = <T extends { id: string; projectId: string }>(task: T) =>
     ({ ...task, ...landOwners(db, task.id, svc.getBoardSettings(task.projectId).dispatchAutoMerge) });
   /** The independent review's pace for this card, 0 = it does not run. */
   const reviewMinutesFor = (t: Task): number => {
-    if (isHeld(db, t.id)) return 0;
+    if (isHeld(db, t.id) || isReconcilerOn(db, t.projectId)) return 0; // "on": the one reviewer is the reconciler's
     const owners = cardOwners(db, t.id, svc.getBoardSettings(t.projectId).dispatchAutoMerge);
     if (owners.review === "person") return 0;
     const board = scheduledMinutes(t.projectId);
@@ -330,6 +331,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     landedByPullRequest: opts?.autoMerge && "landedPullRequestProof" in opts.autoMerge
       ? async (taskId, commit) => !!(await (opts.autoMerge as TaskAutoMerge).landedPullRequestProof(taskId, commit).catch(() => null))
       : undefined,
+    deliveryCarried: opts?.deliveryCarried,
     mergeQueueMode: opts?.mergeQueueMode ?? (opts?.integrationRepo ? githubMergeQueueMode(opts.integrationRepo) : undefined),
     filesBetween: opts?.integrationFilesBetween ?? (opts?.integrationRepo
       ? async (taskId, from, to) => {
@@ -690,9 +692,8 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
         if (!ciPhase.pending(t.projectId).includes(t.id)) await ciPhase.returnToCiPhase(t.projectId, t.id);
         continue;
       }
-      // The scheduled review (off unless the board turns it on) judges a green card in the background; its
-      // clearing row is what lets the automatic land's verdict say yes, for a card with the label or without.
-      const reviewOn = scheduledMinutes(t.projectId) > 0;
+      // The reviewer's clearing row is what lets the automatic land's verdict say yes, with the label or without.
+      const reviewOn = reviewerRuns(t.projectId);
       if (t.checksState === "pass") startScheduledPass(t);
       if (!(reviewOn || sightDelegatedNow(svc, t.projectId, t.id) ? t.checksState === "pass" : t.labels.some((l) => l.label === "invisibile") && t.checksState === "pass")) {
         // Judged fit by the reviewer, yet not a delivery that lands alone: a person's turn.
@@ -723,7 +724,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     }
   }
   try {
-    opts?.onAutoLand?.({ measureNodeDelivery: (taskId) => nodeMeter.measure(taskId), measureNodeDeliveryBeforeReview: (taskId, measureOpts) => nodeMeter.measureBeforeReview(taskId, measureOpts), sweepAutoLand, startScheduledPassOnGreen, relaunchLand, autoLandIsWaiting: (taskId) => autoLander.isWaiting(taskId) });
+    opts?.onAutoLand?.({ measureNodeDelivery: (taskId) => nodeMeter.measure(taskId), measureNodeDeliveryBeforeReview: (taskId, measureOpts) => nodeMeter.measureBeforeReview(taskId, measureOpts), sweepAutoLand, startScheduledPassOnGreen, relaunchLand, autoLandIsWaiting: (taskId) => autoLander.isWaiting(taskId), reviewBounce: (projectId, taskId, why) => ciPhase.bounceWithReason(projectId, taskId, why, { as: "no-outcome" }), tryAutoLand: (projectId, taskId) => autoLander.tryLand(projectId, taskId) });
   } catch { /* the host wiring is best-effort */ }
 
   /**
@@ -910,7 +911,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     // branch's commits, the branch may be gone, and without this the land answered "nothing to
     // land, approve it yourself" and the approval asked the same land again (9bffca9a, 13/12).
     const alreadyLanded = toMerge ? await settleIfAlreadyLanded(
-      { svc, opts, autoMerge, broadcastToAll, dispatcher, cutLiveTurn, reapAfterLand }, projectId, taskId, toMerge) : null;
+      { db, svc, opts, autoMerge, broadcastToAll, dispatcher, cutLiveTurn, reapAfterLand }, projectId, taskId, toMerge) : null;
     if (alreadyLanded) return alreadyLanded;
     // Every path stops here, the manual land included: the hook below only runs for the automatic one.
     const unmeasured = unmeasuredStop(projectId, taskId, landOpts?.force === true);

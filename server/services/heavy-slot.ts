@@ -31,6 +31,8 @@ export interface HeavyPressure {
   availableMemGB: number | null;
   /** Machine-wide busy percentage, or null when not measured (never blocks). */
   cpuPct: number | null;
+  /** 1-minute load divided by the cores, or null when not measured (never blocks). */
+  loadPerCore?: number | null;
 }
 
 export interface HeavySlotConfig {
@@ -44,7 +46,7 @@ export interface HeavySlotConfig {
   warmupMs: number;
   /** Even the first holder waits below this (the machine is swapping). */
   criticalMemGB: number;
-  /** Extra holders are not admitted above this machine-wide CPU percentage. */
+  /** Nobody is admitted above this machine-wide CPU percentage; the load per core counts as one. */
   cpuCeilingPct: number;
   /** A lease WITHOUT a pid not renewed for this long is gone (one with a pid lives while the pid does). */
   leaseTtlMs: number;
@@ -54,8 +56,14 @@ export interface HeavySlotConfig {
   waiterTtlMs: number;
 }
 
+/** A third of the cores: each heavy command (tsc, bun test, cargo) runs on several of them. */
+export function heavySlotsFor(cores: number): number {
+  return Math.max(2, Math.floor((Math.floor(cores) || 1) / 3));
+}
+
 export const HEAVY_SLOT_DEFAULTS: HeavySlotConfig = {
-  maxSlots: 50,
+  // Replaced by `heavySlotsFor(cores)` where the machine is known.
+  maxSlots: 4,
   memFloorGB: 6,
   criticalMemGB: 1.5,
   checkCostGB: 4,
@@ -88,6 +96,10 @@ export function admits(held: number, p: HeavyPressure, cfg: HeavySlotConfig, war
   // our own leases) can already have the machine over it.
   if (p.cpuPct != null && p.cpuPct > cfg.cpuCeilingPct) {
     return { ok: false, reason: `cpu busy (${Math.round(p.cpuPct)}%)` };
+  }
+  // A queue of processes does not show in the CPU percentage, which stops at 100: the load does.
+  if (p.loadPerCore != null && p.loadPerCore * 100 > cfg.cpuCeilingPct) {
+    return { ok: false, reason: `load high (${p.loadPerCore.toFixed(1)} per core)` };
   }
   if (held === 0) return { ok: true, reason: "idle" };
   if (p.availableMemGB != null && p.availableMemGB < cfg.memFloorGB) {
