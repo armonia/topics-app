@@ -46,6 +46,7 @@ fn scope(v: &Value) -> Option<TurnScope> {
         worktree_root: opt(s, "worktreeRoot"),
         deletable_folders: list(s, "deletableFolders"),
         live_guard: Some(Arc::new(FixedLive(opt(v, "liveReason")))),
+        leased_push_is_reviewed: s.get("leasedPushIsReviewed").and_then(Value::as_bool).unwrap_or(false),
     })
 }
 

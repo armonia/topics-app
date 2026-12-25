@@ -29,6 +29,42 @@ async fn widening_what_agents_may_do_needs_the_person_and_leaves_the_request_pen
     assert!(!fake.names().iter().any(|n| n == "addToolGrant"));
 }
 
+async fn asked(script: Value, tool: &str, id: &str) -> (Answer, Vec<String>) {
+    let fake = Scripted::new(&script);
+    let answer = post(&fake, "/api/sessions/a/permission", json!({ "toolName": tool, "toolUseId": id })).await;
+    (answer, fake.names())
+}
+
+#[tokio::test]
+async fn a_fixed_refusal_comes_before_every_consent() {
+    let script = json!({ "sessionPolicy": [{ "free": true }], "fixedRefusal": ["no"], "decideGrantForTool": ["allow"] });
+    let (answer, calls) = asked(script, "Bash", "fixed").await;
+    assert_eq!(answer.body["cancelled"], true);
+    assert!(!calls.iter().any(|n| n == "decideGrantForTool"));
+}
+
+#[tokio::test]
+async fn under_review_a_saved_consent_never_covers_a_shell_and_a_card_has_nobody_to_ask() {
+    let script = |verdict: &str, card: bool| json!({ "sessionPolicy": [{ "reviewing": true }], "reviewPermission": [{ "verdict": verdict, "reason": "why" }], "decideGrantForTool": ["allow"], "isCardSession": [card] });
+    let (answer, calls) = asked(script("deny", false), "Bash", "deny").await;
+    assert_eq!(answer.body["cancelled"], true);
+    assert!(!calls.iter().any(|n| n == "decideGrantForTool"));
+    assert_eq!(asked(script("allow", false), "Bash", "allow").await.0.body["decision"], "allow");
+    let (answer, calls) = asked(script("flag", true), "Bash", "card").await;
+    assert_eq!(answer.body["cancelled"], true);
+    assert!(!calls.iter().any(|n| n == "beginPermission"));
+    // A tool that is no shell keeps its saved consent.
+    assert_eq!(asked(script("deny", false), "WebFetch", "grant").await.0.body["decision"], "allow");
+}
+
+#[tokio::test]
+async fn a_grant_for_this_project_is_the_persons_too() {
+    let fake = Scripted::new(&json!({ "personOnlyBody": [{ "error": "person only" }] }));
+    let answer = post(&fake, "/api/sessions/a/permission-response", json!({ "toolCallId": "t", "decision": "allow_always_project" })).await;
+    assert_eq!((answer.status, answer.body["code"].as_str()), (403, Some("person_only")));
+    assert!(!fake.names().iter().any(|n| n == "resolvePendingPermission"));
+}
+
 #[tokio::test]
 async fn an_unknown_decision_is_neither_a_yes_nor_a_no() {
     let fake = Scripted::new(&json!({}));

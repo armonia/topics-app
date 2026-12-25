@@ -252,7 +252,10 @@ for t in ['tok-guest','tok-owner','tok-orphan','tok-learn','tok-node']:
 
 def node_memory():
     """A node credential paired before the scope existed is learned on its first run call."""
-    start(SOLO, 'solo.log', TOPICS_RUST_SOLO='1')
+    # A home of its own: the single-instance lock is in the home, and the first server holds it.
+    # The database is the same (`TOPICS_DATA_DIR`).
+    (WORK / 'th-solo').mkdir(exist_ok=True)
+    start(SOLO, 'solo.log', TOPICS_RUST_SOLO='1', TOPICS_HOME=f'{S}/th-solo')
     agent = ['User-Agent: Topics/1.0 (node)']
     seen = {}
     for side in ('bun', 'solo'):

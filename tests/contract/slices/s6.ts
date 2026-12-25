@@ -22,6 +22,9 @@
  * `billing.ts` (three), `auth.ts` PATCH `/api/auth/people/` and the second
  * `connections.ts` renew claim.
  *
+ * `POST /api/connections` carries the mark of the interface: the Rust server
+ * asks for the person there, Bun does not yet (`../divergences.test.ts`).
+ *
  * Routes with no error answer of their own from this computer, so only good
  * answers are recorded: logout, device revocation (an unknown id answers ok),
  * unlinking the account, unfollow, the profile token. Refusals that need another
@@ -324,8 +327,8 @@ export function cases(target: Target, repo: string): Case[] {
     post("probe with a body that is not JSON", "/api/calendar/probe", "{not json"),
 
     // ── Connections and the requests to the person.
-    post("add a connection", "/api/connections", { name: "Contract access", checkCommand: [stub("contract-ok")], renewCommand: [stub("contract-ok")], usedBy: "contract", account: "person@example.com" }, { keep: keep("connection", (b) => b.connection.id) }),
-    post("add a connection without commands", "/api/connections", { name: "Incomplete" }),
+    post("add a connection", "/api/connections", { name: "Contract access", checkCommand: [stub("contract-ok")], renewCommand: [stub("contract-ok")], usedBy: "contract", account: "person@example.com" }, { ...person, keep: keep("connection", (b) => b.connection.id) }),
+    post("add a connection without commands", "/api/connections", { name: "Incomplete" }, person),
     get("connections after adding", "/api/connections"),
     on("POST", "renew the connection", () => `/api/connections/${kept.connection}/renew`),
     get("connections after the renewal", "/api/connections"),

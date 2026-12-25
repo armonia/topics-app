@@ -1,6 +1,7 @@
 //! [`PermissionPorts`] on the bridges of the chat and shared crates. Port
 //! methods are synchronous: each one that reaches the database blocks in place.
 
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -14,7 +15,15 @@ use topics_server_chat::resume::shared_permission_decision as decisions;
 use topics_server_chat::checks::session_free_mode;
 use topics_server_chat::ports::{ActingPerson, FreeModeHost};
 use topics_server_chat::turn::message_author;
-use topics_server_chat_api::ports::{CardComment, ChatRows, PermissionPaint, PermissionPorts, RequestInfo, RoutedAsk, WaitError};
+use topics_server_chat_api::ports::{CardComment, ChatRows, PermissionPaint, PermissionPorts, RequestInfo, Reviewed, RoutedAsk, SessionPolicy, WaitError};
+use topics_server_fleet::api::commands::confine_command_cwd;
+use topics_server_native_agent::guard::review;
+use topics_server_native_agent::host::facts;
+use topics_server_providers::registry::Registry;
+use topics_server_providers::{ChatMessage, ChatRole, CompletionOptions};
+use topics_server_chat::checks::permission_policy;
+use topics_server_chat::checks::session_policy as chat_policy;
+use topics_server_system_around::integrations::backlog_triage;
 use topics_server_chat_around::ask_answer_routing::{self, AskRow};
 use topics_server_chat_around::ports::{ColumnCodec, RowCodec};
 use topics_server_chat_around::tool_grants;
@@ -24,6 +33,7 @@ use topics_server_core::Ctx;
 use topics_server_db::activity_log::{log_activity, Entry, Level};
 use topics_server_db::SystemEnv;
 use topics_server_prompt::service::PromptService;
+use crate::wire::fleet::processes::refusal::REVIEWED_COMMANDS;
 use topics_server_shared::server::ask_user_bridge::{AskIdentity, AskUserBridge, AskUserBridgeOptions, ASK_LEG_MS};
 use topics_server_shared::server::{autonomy_mode, outbound_gate, subagent_tool_policy};
 use topics_server_tasks::AddCommentArgs;
@@ -177,6 +187,65 @@ impl ChatRows for Ports {
     }
 }
 
+/// The project of the folder a chat is bound to.
+fn project_of_session(db: &Connection, session_key: &str) -> Option<String> {
+    let path: Option<String> = db.query_row("SELECT project_path FROM topics WHERE session_key = ? LIMIT 1", [session_key], |r| r.get(0)).optional().ok()??;
+    permission_policy::project_id_for_path(db, path.as_deref())
+}
+
+impl Ports {
+    /// The request as the reviewer judges it: where the CLI actually runs (a
+    /// card's worktree sits outside the project folder), and the server's checkout.
+    fn review_request(&self, session_key: &str, tool_name: &str, input: &Value) -> review::ReviewRequest {
+        // `resolveTopicCwd(topic) ?? topic.project_path`.
+        let workspace = block_in_place(|| facts::topic_workspace(&self.app.ctx.db, session_key));
+        let (cwd, rules, on_card) = self.read(|db| {
+            let project = permission_policy::session_row(db, session_key).and_then(|(_, _, project)| project);
+            let rules = permission_policy::rules_for_path(db, project.as_deref());
+            (workspace.clone().or(project).filter(|p| !p.is_empty()), rules, permission_policy::is_card_session(db, session_key))
+        });
+        // `run_command` names its own folder, and starts there: the rules read that one.
+        let runs = cwd.as_deref().filter(|_| tool_name == review::RUN_COMMAND_TOOL).map(|agent| {
+            let folder = confine_command_cwd(Path::new(agent), None);
+            (confine_command_cwd(Path::new(agent), input.get("cwd")), folder)
+        });
+        let (cwd, new_shell_in) = match runs {
+            Some((run, folder)) => {
+                let shell = if run.is_some() && run == folder { review::NewShellIn::AgentFolder } else { review::NewShellIn::Elsewhere };
+                (run.map(|p| p.to_string_lossy().into_owned()).or(cwd), Some(shell))
+            }
+            None => (cwd, None),
+        };
+        let production_root = block_in_place(|| facts::production_root(&self.app.root));
+        review::ReviewRequest { tool_name: tool_name.to_string(), input: input.clone(), cwd, project_rules: Some(rules), production_root, on_card, new_shell_in }
+    }
+
+    /// `makeReviewerAsk`: the cheap model first, then the provider's default.
+    async fn ask_reviewer(&self, prompt: String) -> Result<String, String> {
+        let registry = self.app.services.find::<Registry>().ok_or("no model connected")?;
+        let provider = registry.get(None).map_err(|e| e.to_string())?;
+        if !provider.connected() {
+            return Err("no model connected".into());
+        }
+        let cheap = backlog_triage::cheap_model(provider.name()).map(str::to_string);
+        let mut models = vec![None];
+        if cheap.is_some() {
+            models.insert(0, cheap);
+        }
+        let mut failed = String::from("model failed");
+        for model in models {
+            let message = ChatMessage { role: ChatRole::User, content: prompt.clone() };
+            let options = CompletionOptions { model, timeout_ms: Some(20_000), isolated: Some(true), purpose: Some("permission-reviewer".into()), ..Default::default() };
+            match provider.complete(vec![message], options).await {
+                Ok(answer) if answer.error.is_none() && !answer.content.trim_start().starts_with("Error:") => return Ok(answer.content),
+                Ok(answer) => failed = answer.error.unwrap_or(failed),
+                Err(error) => failed = error.to_string(),
+            }
+        }
+        Err(failed)
+    }
+}
+
 impl PermissionPorts for Ports {
     fn spawned_child_of(&self, session_key: &str) -> bool {
         self.read(|db| subagent_tool_policy::spawned_child_of(db, session_key).is_some())
@@ -195,6 +264,53 @@ impl PermissionPorts for Ports {
 
     fn session_is_free(&self, autonomy_level: Option<&str>) -> bool {
         session_free_mode::session_is_free(autonomy_level, &FreeMode(self))
+    }
+
+    fn permission_policy(&self, session_key: &str) -> Option<SessionPolicy> {
+        let topic = self.topic_by_session_key(session_key);
+        let pinned = topic.as_ref().and_then(|t| column(t, "permissionPolicy"));
+        // A database without the policy columns: the stored level decides.
+        self.read(|db| {
+            (permission_policy::has_policy_columns(db) && permission_policy::session_row(db, session_key).is_some()).then(|| {
+                let policy = chat_policy::session_policy(db, session_key, pinned.as_deref(), || false);
+                SessionPolicy { reviewing: policy.reviewing, free: policy.free }
+            })
+        })
+    }
+
+    fn fixed_refusal(&self, session_key: &str, tool_name: &str, input: &Value, free: bool, reviewed: bool) -> Option<String> {
+        if !review::is_shell_tool(tool_name) {
+            return None;
+        }
+        let request = self.review_request(session_key, tool_name, input);
+        block_in_place(|| review::fixed_refusal(&request, review::Chat { free, reviewed }))
+    }
+
+    async fn review_permission(&self, session_key: &str, tool_name: &str, input: &Value) -> Reviewed {
+        let request = self.review_request(session_key, tool_name, input);
+        let verdict = review::review_permission(&request, |prompt| self.ask_reviewer(prompt)).await;
+        // The start of the command asks no model again: it only needs to know that one judged it.
+        if tool_name == review::RUN_COMMAND_TOOL && request.new_shell_in.is_some() && verdict.verdict != review::Verdict::Deny {
+            if let (Some(command), Some(cwd)) = (input.get("command").and_then(Value::as_str), request.cwd.as_deref()) {
+                REVIEWED_COMMANDS.remember(session_key, command, cwd);
+            }
+        }
+        match verdict.verdict {
+            review::Verdict::Allow => Reviewed::Allow,
+            review::Verdict::Deny => Reviewed::Deny(verdict.reason),
+            review::Verdict::Flag => Reviewed::Flag(verdict.reason),
+        }
+    }
+
+    fn is_card_session(&self, session_key: &str) -> bool {
+        self.read(|db| permission_policy::is_card_session(db, session_key))
+    }
+
+    fn add_project_tool_grant(&self, session_key: &str, pattern: &str) -> bool {
+        let (session, pattern) = (session_key.to_string(), pattern.to_string());
+        self.write(move |db| {
+            project_of_session(db, &session).is_some_and(|project| tool_grants::add_project_tool_grant(db, &project, &pattern, Some(&session), now_ms()))
+        })
     }
 
     async fn is_verified_person(&self, request: &RequestInfo) -> bool {
@@ -308,8 +424,11 @@ impl PermissionPorts for Ports {
         self.permissions()?.take_buffered(session_key, tool_use_id, now_ms())
     }
 
-    fn grant_allows(&self, tool_name: &str) -> bool {
-        self.read(|db| tool_grants::decide_grant_for_tool(db, tool_name) == "allow")
+    fn grant_allows(&self, session_key: &str, tool_name: &str) -> bool {
+        self.read(|db| {
+            let project = project_of_session(db, session_key);
+            tool_grants::decide_grant_for_tool_in_project(db, tool_name, project.as_deref()) == "allow"
+        })
     }
 
     fn begin_permission(&self, session_key: &str, tool_use_id: &str, label: &str) -> bool {
@@ -445,4 +564,67 @@ pub(super) fn header_map(request: &RequestInfo) -> axum::http::HeaderMap {
 
 pub(super) fn strings(value: &Value) -> Option<Vec<String>> {
     Some(value.as_array()?.iter().filter_map(Value::as_str).map(str::to_string).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use topics_server_chat_api::approvals::permission::permission;
+
+    use super::*;
+
+    struct Scratch(std::path::PathBuf);
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn built(at: &Scratch) -> Arc<App> {
+        let data = at.0.join("data");
+        let options = topics_server_db::OpenOptions { data_dir: data.clone(), migrations: topics_server_db::MigrationSource::Embedded, retired: false, fenced: false };
+        drop(topics_server_db::Database::open(&options, &SystemEnv).unwrap());
+        let bun = topics_server_core::Bun::new(1, "test");
+        let ctx = Ctx {
+            db: topics_server_core::Db::new(Some(topics_server_db::database_file_path(&data, false)), [topics_server_core::SOLE_WRITER.to_string()]),
+            home: at.0.join("home"),
+            data_dir: data,
+            caller: topics_server_core::Caller::unknown(),
+            events: topics_server_core::Events::new(bun.clone()),
+            bun,
+        };
+        App::build(ctx, at.0.clone(), 1)
+    }
+
+    /// The route over the real ports and schema, with no model connected.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_reviewing_chat_is_judged_on_the_real_tables() {
+        let at = Scratch(std::env::temp_dir().join(format!("topics-permission-{}", std::process::id())));
+        std::fs::create_dir_all(&at.0).unwrap();
+        let app = built(&at);
+        app.ctx
+            .db
+            .write(|db| {
+                db.execute_batch(
+                    "INSERT INTO projects (id, name, slug, path, created_at, updated_at) VALUES ('p', 'p', 'p', '/work/repo', 'x', 'x');
+                     INSERT INTO topics (id, name, slug, session_key, project_path, created_at, updated_at) VALUES ('t', 'n', 'n', 'topic:t', '/work/repo', 'x', 'x');
+                     INSERT INTO tasks (id, project_id, text, status, assigned_topic_id, created_at, updated_at) VALUES ('c', 'p', 'x', 'in_progress', 't', 'x', 'x');",
+                )
+            })
+            .await
+            .unwrap();
+        let ports = Ports::new(&app, app.ctx.clone());
+        let ask = |tool: &str, id: &str, command: &str| json!({ "toolName": tool, "toolUseId": id, "input": { "command": command } });
+        assert!(ports.permission_policy("topic:t").is_some_and(|p| p.reviewing));
+        assert!(ports.is_card_session("topic:t"));
+        let read = permission(&ports, "topic:t", &ask("Read", "r", "")).await;
+        assert_eq!(read.body["decision"], "allow");
+        let kill = permission(&ports, "topic:t", &ask("Bash", "k", "pkill node -f")).await;
+        assert!(kill.body["reason"].as_str().unwrap().contains("refused by a fixed rule"));
+        let flagged = permission(&ports, "topic:t", &ask("WebFetch", "w", "")).await;
+        assert!(flagged.body["reason"].as_str().unwrap().contains("nobody can approve it here: the reviewer could not decide"));
+        ports.add_project_tool_grant("topic:t", "WebFetch");
+        assert_eq!(permission(&ports, "topic:t", &ask("WebFetch", "w2", "")).await.body["decision"], "allow");
+        assert!(!ports.grant_allows("topic:elsewhere", "WebFetch"));
+    }
 }
