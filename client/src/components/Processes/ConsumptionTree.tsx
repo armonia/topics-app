@@ -38,6 +38,8 @@ addCatalogue('it', CONSUMPTION_IT);
 addCatalogue('en', CONSUMPTION_EN);
 
 const QUIET = 'text-app-text-secondary';
+/** From this many points of the machine a figure is bold: the eye lands on what weighs. */
+const HEAVY_POINTS = 5;
 /** A finger has no «leaves»: the list stays still this long after the last touch. */
 const TOUCH_HOLD_MS = 10_000;
 
@@ -142,7 +144,7 @@ function Row({ row, active, subject, branch, onToggle, onFocus, onAsk }: {
         <ChevronRight size={14} aria-hidden="true" className={`mx-0.75 flex-none ${QUIET} ${open === null ? 'invisible' : open ? 'rotate-90' : ''}`} />
         <Icon size={15} aria-hidden="true" className={`mr-1.75 flex-none ${unknown ? WARNING_TEXT : QUIET}`} />
         <span className="min-w-0">
-          <span className={`block truncate ${level === 0 ? 'text-body' : ''} ${strong ? 'font-semibold' : ''} ${unknown ? WARNING_TEXT : n.kind === 'light' || n.state === 'idle' ? QUIET : ''}`} data-cut-hint data-testid="consumption-title">{title}</span>
+          <span className={`block truncate ${level === 0 ? 'text-body' : ''} ${strong ? 'font-semibold' : !branch && level === 2 ? 'font-medium' : ''} ${unknown ? WARNING_TEXT : n.kind === 'light' || n.state === 'idle' ? QUIET : ''}`} data-cut-hint data-testid="consumption-title">{title}</span>
           {status && <span className={`hidden truncate text-mini @max-md/consumption:block ${look!.ink}`}>{word}</span>}
         </span>
       </span>
@@ -153,7 +155,7 @@ function Row({ row, active, subject, branch, onToggle, onFocus, onAsk }: {
       <span role="gridcell" data-testid="consumption-time" className="min-w-0 @max-xl/consumption:hidden">{!gone && <TimeCell node={n} subject={subject} />}</span>
       <span role="gridcell" className="flex items-center justify-end gap-1.75">
         {n.cpuPct !== null && <Bar row={row} />}
-        <span data-testid="consumption-cpu" className={`min-w-10.5 text-right ${strong ? 'font-semibold' : ''}`}>{treePct(n.cpuPct)}</span>
+        <span data-testid="consumption-cpu" className={`min-w-10.5 text-right ${strong || (n.cpuPct ?? 0) >= HEAVY_POINTS ? 'font-semibold' : ''}`}>{treePct(n.cpuPct)}</span>
       </span>
       <span role="gridcell" data-testid="consumption-memory" className={`truncate text-right ${QUIET} @max-md/consumption:hidden`}>{treeMem(n.memMB)}</span>
       <span role="gridcell" data-testid="consumption-quota" className={`truncate text-right ${QUIET} @max-xl/consumption:hidden`}>{treePct(n.quotaPct)}</span>

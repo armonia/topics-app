@@ -103,6 +103,9 @@ test("every row says what it is, and what nobody can claim is written", async ({
   await expect(row(page, "far").getByTestId("consumption-title")).toHaveText("Lavoro altrove: 1");
   await expect(row(page, "far").getByTestId("consumption-cpu")).toHaveText("");
   await expect(row(page, "calendar").getByTestId("consumption-quota")).toHaveText("2,4%");
+  // What weighs is read first: from 5 points of the machine the figure is bold.
+  await expect(row(page, "notices").getByTestId("consumption-cpu")).toHaveCSS("font-weight", "600");
+  await expect(row(page, "search").getByTestId("consumption-cpu")).toHaveCSS("font-weight", "400");
   await expect(page.getByTestId("consumption-tree")).not.toContainText("$");
   await expect(row(page, "line-node").getByTestId("consumption-state")).toHaveText("In fila per il nodo");
   await expect(row(page, "project:web").getByTestId("consumption-state")).toHaveText("");
