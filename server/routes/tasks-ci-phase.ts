@@ -212,6 +212,8 @@ export function createCiPhase(deps: CiPhaseDeps) {
    * is bound (a node delivery, a released binding). `land_intent` survives it.
    */
   function sendBackToAgent(projectId: string, taskId: string, message: string): boolean {
+    // A person holds the card or does its work: no agent to send it to, it stays in review.
+    if (deps.svc.agentBarred(taskId)) return false;
     let task: Task;
     try {
       task = deps.svc.reviewDecision({ taskId, by: "system", decision: "reject", comment: message, projectId });
@@ -885,7 +887,7 @@ export function createCiPhase(deps: CiPhaseDeps) {
    * decision holds for what they saw: a new commit whose changes since then
    * touch a person's place goes back to the person.
    */
-  async function returnToCiPhase(projectId: string, taskId: string): Promise<"ci" | "auto" | "person" | "no"> {
+  async function returnToCiPhase(projectId: string, taskId: string, landWithoutPhase?: () => void): Promise<"ci" | "auto" | "person" | "no"> {
     const t = deps.svc.get(taskId, { projectId })?.task;
     if (!t || t.status !== "review" || !t.landIntent || !t.deliveryCommit) return "no";
     // The decision was "this goes to main", and it is there: the card closes, nothing is measured.
@@ -920,7 +922,11 @@ export function createCiPhase(deps: CiPhaseDeps) {
         return "person";
       }
     }
-    return enterCiPhase(projectId, taskId) ? "ci" : "no";
+    if (enterCiPhase(projectId, taskId)) return "ci";
+    // A board with no CI phase lands directly, for a caller that asks for it, after the same guards.
+    if (!landWithoutPhase || boardCiMode(projectId) !== "off") return "no";
+    landWithoutPhase();
+    return "ci";
   }
 
   /**
