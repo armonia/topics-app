@@ -83,9 +83,7 @@ for (const view of [
       const row = (name: string) => page.locator(".row-card", { has: page.getByTestId(`project-toggle-${name}`) });
       await expect(row(SHORT).getByTestId("project-quota-meter")).toHaveText("52%", { timeout: 30_000 });
       const state = () => Promise.all(NAMES.map(async (name) => {
-        const label = row(name).locator('[data-row-name="project"]');
-        const cut = await label.evaluate((el) => el.scrollWidth - el.clientWidth);
-        return { name, cut, time: await drawn(row(name).locator(".project-yield-time")), quota: await drawn(row(name).locator(".project-yield-quota")) };
+        return { name, time: await drawn(row(name).locator(".project-yield-time")), quota: await drawn(row(name).locator(".project-yield-quota")) };
       }));
       await expect(async () => {
         // Staged at each try: the real server knows of no unread and takes a staged one back.
@@ -94,9 +92,10 @@ for (const view of [
           await expect(row(name).locator("> .row-trail [data-notification-count]")).toBeVisible({ timeout: 1_000 });
           await expect(page.getByTestId(`project-board-${name}`)).toBeVisible({ timeout: 1_000 });
         }
+        const cuts = await Promise.all(NAMES.map(async (name) => [name, await row(name).locator('[data-row-name="project"]').evaluate((el) => el.scrollWidth - el.clientWidth)] as const));
+        expect(cuts.filter(([, cut]) => cut > 0), "names with letters cut, in px").toEqual([]);
         const seen = await state();
         for (const s of seen) {
-          expect(s.cut, JSON.stringify(seen)).toBeLessThanOrEqual(0);
           expect([s.time, s.quota].every((d) => d === "whole" || d === "gone"), JSON.stringify(seen)).toBe(true);
           // The quota goes first: it is never there without the time.
           if (s.quota === "whole") expect(s.time, JSON.stringify(seen)).toBe("whole");

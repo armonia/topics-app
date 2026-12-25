@@ -200,7 +200,7 @@ test.describe("sidebar: an open project is one card", () => {
       await expect(projectRow(page, OPEN)).toBeVisible({ timeout: 20_000 });
       await expect(projectRow(page, CLOSED)).toBeVisible();
       // One project open, one closed: the closed one is folded by its own arrow.
-      const collapse = page.locator(`[aria-label="Topics sidebar"] button[aria-label="Collapse ${CLOSED}"]`);
+      const collapse = page.locator(`[aria-label="Topics sidebar"] button[aria-label="Comprimi ${CLOSED}"]`);
       if (await collapse.count()) await collapse.first().click();
       await waitForLayoutSettled(page, '[aria-label="Topics sidebar"]');
       // The nav tiles and the board chip come with live data: wait for them, not for time.
@@ -260,7 +260,7 @@ test.describe("sidebar: an open project is one card", () => {
           .filter((n) => !n.parentElement?.querySelector('[data-testid="topic-preview"], [data-testid="topic-waiting-on"]'))
           .map((n) => {
             const row = n.closest<HTMLElement>('[role="treeitem"]');
-            const time = row?.querySelector<HTMLElement>(".row-trail .tabular-nums");
+            const time = row?.querySelector<HTMLElement>(".row-trail .tabular-nums, .project-yield-time");
             if (!time) return null;
             const a = n.getBoundingClientRect();
             const b = time.getBoundingClientRect();
@@ -380,7 +380,7 @@ test.describe("sidebar: an open project is one card", () => {
         const projectName = nameLeft(island.querySelector('[data-row-name="project"]'))!;
         const nav = bar.querySelector('[data-testid="sidebar-nav-row"]')!.getBoundingClientRect();
         const cards = Array.from(bar.querySelectorAll<HTMLElement>("[data-project-island]")).map((c) => c.getBoundingClientRect());
-        const times = Array.from(island.querySelectorAll<HTMLElement>(".row-trail .tabular-nums")).map((t) => card.right - t.getBoundingClientRect().right);
+        const times = Array.from(island.querySelectorAll<HTMLElement>(".row-trail .tabular-nums, .project-yield-time")).map((t) => card.right - t.getBoundingClientRect().right);
         const round = (x: number) => Math.round(x * 10) / 10;
         // The drawn box of a row: its rectangle less the transparent edge that keeps two grounds apart. A card nested
         // under a chat draws its button, not the line that indents it.
@@ -643,13 +643,13 @@ test.describe("sidebar: an open project is one card", () => {
 
       // Folded, the project keeps its chip.
       if (!vp.touch) {
-        const fold = page.locator(`[aria-label="Topics sidebar"] button[aria-label="Collapse ${OPEN}"]`);
+        const fold = page.locator(`[aria-label="Topics sidebar"] button[aria-label="Comprimi ${OPEN}"]`);
         await fold.click();
         await expect(boardChip).toBeVisible();
         await waitForLayoutSettled(page, '[aria-label="Topics sidebar"]');
         await projectRow(page, OPEN).hover();
         expectOnNameLine(await placeOfChip(page, OPEN), false);
-        await page.locator(`[aria-label="Topics sidebar"] button[aria-label="Expand ${OPEN}"]`).click();
+        await page.locator(`[aria-label="Topics sidebar"] button[aria-label="Espandi ${OPEN}"]`).click();
         // The chip re-measures while the row reopens: read it once it is still.
         await waitForLayoutSettled(page, '[aria-label="Topics sidebar"]');
       }

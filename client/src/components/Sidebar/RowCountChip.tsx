@@ -10,7 +10,7 @@ import { Button } from '@/ui/primitives/Button';
  * because the primitive's size classes are in the same list and the order of
  * the CSS, not of the list, would pick the winner.
  */
-const CHIP_BOX = '!h-4.5 !gap-1 !px-1.5 !rounded-md !font-normal leading-none tabular-nums tap-expand-y';
+const CHIP_BOX = '!h-4.5 !gap-1 !rounded-md !font-normal leading-none tabular-nums tap-expand-y';
 /* Off a fill: the quiet tint of the worktree chip, held under the pointer. */
 const CHIP_QUIET = 'bg-app-hover hover:!bg-app-hover';
 /* On an attention fill: `ON_FILL_CHIP`, held against the button's own ink and hover. */
@@ -22,7 +22,7 @@ const CHIP_ON_FILL = `${ON_FILL_CHIP} !text-inherit hover:!text-inherit hover:!b
  * board). `label` is its name and its tooltip: the figures inside are drawn
  * for the eye and hidden from a screen reader.
  */
-export function RowChip({ label, tip = label, onPress, expanded, onFill, testId, className, children }: {
+export function RowChip({ label, tip = label, onPress, expanded, onFill, testId, className, tight = false, children }: {
   label: string;
   /** The tooltip, when it is not the whole label; empty = none. */
   tip?: string;
@@ -33,12 +33,15 @@ export function RowChip({ label, tip = label, onPress, expanded, onFill, testId,
   onFill: boolean;
   testId: string;
   className?: string;
+  /** 4px at the sides instead of 6: beside a name that needs the room. */
+  tight?: boolean;
   children: ReactNode;
 }) {
+  const box = cn(CHIP_BOX, tight ? '!px-1' : '!px-1.5');
   const content = <>{children}<span className="sr-only">{label}</span></>;
   if (!onPress) {
     return (
-      <span data-testid={testId} data-tip={tip || undefined} className={cn('inline-flex shrink-0 items-center justify-center whitespace-nowrap text-mini text-app-text-secondary', CHIP_BOX, onFill ? CHIP_ON_FILL : CHIP_QUIET, className)}>
+      <span data-testid={testId} data-tip={tip || undefined} className={cn('inline-flex shrink-0 items-center justify-center whitespace-nowrap text-mini text-app-text-secondary', box, onFill ? CHIP_ON_FILL : CHIP_QUIET, className)}>
         {content}
       </span>
     );
@@ -54,7 +57,7 @@ export function RowChip({ label, tip = label, onPress, expanded, onFill, testId,
         expanded={expanded}
         title={tip || undefined}
         testId={testId}
-        className={cn(CHIP_BOX, onFill ? CHIP_ON_FILL : CHIP_QUIET, className)}
+        className={cn(box, onFill ? CHIP_ON_FILL : CHIP_QUIET, className)}
       >
         {content}
       </Button>

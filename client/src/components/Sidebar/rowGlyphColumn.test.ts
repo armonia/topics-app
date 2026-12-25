@@ -135,6 +135,6 @@ describe('the leading-glyph column of the sidebar', () => {
     // the live guard goes quietly green on an empty set, which is the failure
     // mode the chevron column already paid for once.
     expect(source('TopicItem.tsx')).toContain('data-row-name="chat"');
-    expect(source('TopicTree.tsx')).toContain('data-row-name="project"');
+    expect(source('ProjectRowFacts.tsx')).toContain('data-row-name="project"');
   });
 });

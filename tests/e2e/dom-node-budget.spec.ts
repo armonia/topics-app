@@ -193,10 +193,10 @@ test.describe.serial("DOM node budget @nightly", () => {
     const allRows = page.getByRole("treeitem", { name: /^D2g-/ });
     const expandProjects = async () => {
       for (const label of paths.map((path) => path.split("/").pop()!)) {
-        const chevron = page.getByRole("button", { name: new RegExp(`^(Expand|Collapse) ${label}$`) });
+        const chevron = page.getByRole("button", { name: new RegExp(`^(Espandi|Comprimi) ${label}$`) });
         await expect(chevron).toBeVisible({ timeout: 30_000 });
-        if ((await chevron.getAttribute("aria-label")) === `Expand ${label}`) await chevron.click();
-        await expect(page.getByRole("button", { name: `Collapse ${label}` })).toBeVisible();
+        if ((await chevron.getAttribute("aria-label")) === `Espandi ${label}`) await chevron.click();
+        await expect(page.getByRole("button", { name: `Comprimi ${label}` })).toBeVisible();
       }
     };
     await expandProjects();

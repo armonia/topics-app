@@ -15,8 +15,6 @@ import { workCountText } from './workCountText';
 /* The chip is 24 wide at least, and under a finger it answers on 44 without
  * taking them in the flow: the name keeps its width. */
 const CHIP_CLASS = 'flex-shrink-0 min-w-6 coarse:after:left-1/2 coarse:after:right-auto coarse:after:w-full coarse:after:min-w-11 coarse:after:-translate-x-1/2';
-/* Air between the chip and the row's hover commands. */
-const RAIL_GAP = 4;
 
 interface Fit { full: boolean; minWidth: number }
 /** What the chip last looked like, per project: a chip drawn again starts from there. */
@@ -30,7 +28,7 @@ const foldMoves = (row: HTMLElement): Animation[] =>
 /** The chip's box with nothing alive in it: measured, never seen. */
 function ChipGhost({ counts }: { counts: WorkCount[] }) {
   return (
-    <span className="inline-flex w-max min-w-6 items-center justify-center gap-1 px-1.5 text-mini leading-none tabular-nums">
+    <span className="inline-flex w-max min-w-6 items-center justify-center gap-1 px-1 text-mini leading-none tabular-nums">
       <Kanban size={11} className="flex-shrink-0" />
       {counts.map(({ kind, n }) => (
         <span key={kind} className="flex items-center gap-0.5"><span className="w-3" />{n}</span>
@@ -98,12 +96,13 @@ export function ProjectBoardChip({ projectPath, name, expanded, onOpen, onPressR
       const box = slot.getBoundingClientRect();
       if (box.width === 0 && compact.offsetWidth === 0) return null;
       measured = true;
+      // Up to the commands' boxes: their glyphs are 6px inside, which is the air between.
       let covered = 0;
       const railStyle = rail && getComputedStyle(rail);
       // Without a hovering pointer the rail is in the flow and covers nothing.
       if (rail && railStyle?.position === 'absolute') {
         const add = expanded ? 0 : parseFloat(railStyle.getPropertyValue('--row-action-box')) || 0;
-        covered = Math.max(0, box.right - rail.getBoundingClientRect().left + add + RAIL_GAP);
+        covered = Math.max(0, box.right - rail.getBoundingClientRect().left + add);
       }
       if (roomRef.current.row !== row.clientWidth) roomRef.current = { row: row.clientWidth };
       const rooms = roomRef.current;
@@ -154,6 +153,7 @@ export function ProjectBoardChip({ projectPath, name, expanded, onOpen, onPressR
           onFill={onFill}
           testId={`project-board-${name}`}
           className={CHIP_CLASS}
+          tight
         >
           <Kanban size={11} aria-hidden="true" className="flex-shrink-0" />
           <span aria-hidden="true" className="contents"><WorkCountChips counts={shown} onFill={onFill} /></span>
