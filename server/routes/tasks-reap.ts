@@ -1,6 +1,7 @@
 /**
  * Task closure side effects: reaping worktrees and remote drafts, delivery capture, url probe.
  */
+import type { MoveToTrash } from "../lib/trash";
 import { projectIdForPath } from "../services/tasks";
 import { decidePostLandReap, type BranchStatus, type LandOutcome } from "../services/worktree-gc";
 import { closeCiDraft, type CloseCiDraftInput } from "../services/ci-evidence";
@@ -193,8 +194,17 @@ export function createTasksReap(core: TasksCore) {
    */
   async function reapAttemptWorkspace(a: TaskAttempt): Promise<void> {
     if (a.worktreeId) {
-      try { await ctx.worktreeManager.delete(a.worktreeId); }
-      catch (err) { console.error(`[attempts] reap worktree ${a.worktreeId}`, err); }
+      const trash = opts?.folderTrash;
+      // The attempt knows its card; its row may name another one, or none once discarded.
+      const toTrash: MoveToTrash | null = trash ? (path, origin) => trash(path, { ...origin, task: a.taskId }) : null;
+      try { await ctx.worktreeManager.delete(a.worktreeId, { toTrash }); }
+      catch (err) {
+        console.error(`[attempts] reap worktree ${a.worktreeId}`, err);
+        // The choice of the winner goes on; the card says which folder is still there and why.
+        try {
+          svc.addComment({ taskId: a.taskId, author: "system", content: `⚠️ Cartella di un tentativo scartato NON tolta: ${(err as Error)?.message ?? err}. La cartella e il branch sono rimasti.` });
+        } catch (e) { console.error(`[attempts] comment on ${a.taskId}`, e); }
+      }
     }
     if (!a.topicId) return;
     try {

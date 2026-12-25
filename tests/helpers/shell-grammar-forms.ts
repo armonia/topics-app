@@ -152,4 +152,34 @@ const ARITHMETIC: GrammarForms = {
   ],
 };
 
-export const SHELL_GRAMMAR: GrammarForms[] = [WORDS, INPUT, ARITHMETIC];
+/** `${…}` with a slice or a replacement that holds code. */
+const EXPANSIONS: GrammarForms = {
+  name: "expansions",
+  refused: [
+    `echo \${a//${RUN}/y}`,
+    `echo "\${a/${RUN}/y}"`,
+    `cat <<EOF\n\${a//${RUN}/y}\nEOF`,
+    `echo \${a//x/\${b//${RUN}/y}}`,
+  ],
+  admitted: ["echo ${f//$(date +%F)/x}", 'echo "${PWD/$HOME/~}"', "echo ${a:$(echo 1):2}"],
+};
+
+/** What ssh sends to the remote shell: its words joined, past the options on either side of the host. */
+const REMOTE: GrammarForms = {
+  name: "remote",
+  refused: [`ssh host ${TEXT}`, `ssh host -t '${TEXT}'`, `ssh -p 22 host -v -- ${TEXT}`, `ssh -P tag host ${TEXT}`, `ssh host cd /opt '&&' ${TEXT}`],
+  admitted: ["ssh host uptime", "ssh -i key host -t 'ls -la /var/log'", `ssh host echo ${TEXT}`],
+};
+
+/** Code another program reads: what a text guard says of it today. */
+const HANDED_ON: GrammarForms = {
+  name: "handed-on",
+  refused: [],
+  admitted: [
+    `python3 - <<'EOF'\nimport shutil\nshutil.rmtree("/opt/topics-nowhere")\nEOF`,
+    "cat /opt/topics-nowhere/clean.sh | bash",
+    `git commit -m "fix: tidy the build\n\nThe old script ran ${TEXT} by hand."`,
+  ],
+};
+
+export const SHELL_GRAMMAR: GrammarForms[] = [WORDS, INPUT, ARITHMETIC, EXPANSIONS, REMOTE, HANDED_ON];

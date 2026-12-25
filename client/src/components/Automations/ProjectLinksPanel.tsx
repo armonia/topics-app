@@ -4,7 +4,7 @@
  * the rest to place by hand. Nothing is written before the button that says how
  * many, and a toast takes it back.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { CalendarClock, ChevronDown, ChevronRight, FolderInput, MessagesSquare, X } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { CHANNEL_MARKS } from '../../lib/brandIcons';
@@ -14,6 +14,7 @@ import { useToast } from '../Shared/Toast';
 import { Button, IconButton } from '../../ui/primitives/Button';
 import { Checkbox } from '../../ui/primitives/Field';
 import { BOX, type Tr } from './automationsUi';
+import type { ProjectLinksData } from './useProjectLinks';
 
 const UNDO_MS = 10_000;
 
@@ -28,31 +29,19 @@ function countWords(subjects: ProjectLinkSubject[], tr: Tr): string {
   return parts.join(` ${tr('pl.and')} `);
 }
 
-export function ProjectLinksPanel({ query, onLinked }: { query: string; onLinked(): void }) {
+/** `inGroup`: opened from the «No project» group, whose heading already says how many. */
+export function ProjectLinksPanel({ links, query, inGroup = false, onLinked }: { links: ProjectLinksData; query: string; inGroup?: boolean; onLinked(): void }) {
   const tr = useT();
   const toast = useToast();
-  const [view, setView] = useState<ProjectLinksView | null>(null);
+  const { view, read } = links;
   const [open, setOpen] = useState(false);
   const [restOpen, setRestOpen] = useState(false);
   const [picks, setPicks] = useState<Picks>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const alive = useRef(true);
 
-  const read = useCallback(async () => {
-    try {
-      const next = await projectLinksApi.read();
-      if (alive.current) setView(next);
-    } catch { /* an older server or a dropped line: the view goes on without this part */ }
-  }, []);
-  useEffect(() => {
-    alive.current = true;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- first read on mount: the state is set after the fetch resolves
-    void read();
-    return () => { alive.current = false; };
-  }, [read]);
-
-  if (!view || view.subjects.length === 0 || view.projects.length === 0) return null;
+  if (!view) return null;
+  const shown = inGroup || open;
   const everyProposal = view.subjects.filter((subject) => subject.suggestion);
   const { proposed, rest } = splitSubjects(view, query);
   const showRest = restOpen || proposed.length === 0;
@@ -98,15 +87,15 @@ export function ProjectLinksPanel({ query, onLinked }: { query: string; onLinked
 
   return (
     <div data-testid="project-links" className={`mb-3 ${BOX}`}>
-      <div className="flex min-h-10 flex-wrap items-center gap-x-2 gap-y-1 py-1.5 pl-3 pr-1.5">
+      {!inGroup && <div className="flex min-h-10 flex-wrap items-center gap-x-2 gap-y-1 py-1.5 pl-3 pr-1.5">
         <FolderInput size={14} className={`flex-none ${everyProposal.length > 0 ? 'text-primary' : 'text-app-text-muted'}`} aria-hidden="true" />
         <span className="min-w-0 flex-1 basis-40 text-compact text-app-text-secondary" data-testid="pl-summary">{summary}</span>
         <Button size="compact" className="coarse:min-h-11" expanded={open} testId="pl-open" onClick={() => setOpen((v) => !v)}>
           {tr(open ? 'pl.close' : everyProposal.length > 0 ? 'pl.review' : 'pl.choose')}
         </Button>
-      </div>
-      {open && (
-        <div className="border-t border-app-border-subtle" role="group" aria-label={tr('pl.title')}>
+      </div>}
+      {shown && (
+        <div className={inGroup ? undefined : 'border-t border-app-border-subtle'} role="group" aria-label={tr('pl.title')}>
           {proposed.length > 0 && <ul className="m-0 list-none p-0" data-testid="pl-proposed">{proposed.map(row)}</ul>}
           {proposed.length > 0 && rest.length > 0 && (
             <div className="border-b border-app-border-subtle px-1 py-1">
@@ -118,8 +107,7 @@ export function ProjectLinksPanel({ query, onLinked }: { query: string; onLinked
           {showRest && rest.length > 0 && <ul className="m-0 list-none p-0" data-testid="pl-rest">{rest.map(row)}</ul>}
           {onScreen.length === 0 && <p className="m-0 px-3 py-2 text-compact text-app-text-secondary">{tr('auto.emptyQuery', { q: query.trim() })}</p>}
           {error && <p role="alert" className="m-0 px-3 pt-2 text-mini text-red-600 dark:text-red-400" data-testid="pl-error">{error}</p>}
-          {/* The view pads its end by 6: without the offset the rows show again under the bar. */}
-          <div data-testid="pl-foot" className="sticky -bottom-6 flex items-center justify-end gap-2 border-t border-app-border-subtle bg-surface px-3 py-2">
+          <div data-testid="pl-foot" className="sticky bottom-0 flex items-center justify-end gap-2 border-t border-app-border-subtle bg-surface px-3 py-2">
             <Button variant="primary" className="coarse:min-h-11" testId="pl-confirm" onClick={busy || ready.length === 0 ? false : () => { void confirm(); }}>
               {ready.length === 0 ? tr('pl.confirmNone') : tr(ready.length === 1 ? 'pl.confirmOne' : 'pl.confirm', { n: ready.length })}
             </Button>

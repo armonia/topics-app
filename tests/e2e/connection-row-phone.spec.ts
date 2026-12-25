@@ -26,10 +26,12 @@ test("una caduta e il ritorno restano una riga sola, alta uguale in ogni fase", 
   let blocked = false;
   let holdResync = false;
   let live: WebSocketRoute | null = null;
+  let linked = false;
   await page.routeWebSocket(/\/ws(\?|$)/, (ws) => {
     if (blocked) { ws.close(); return; }
     const server = ws.connectToServer();
     server.onMessage((m) => {
+      linked = true;
       const type = typeof m === "string" ? /"type":"([^"]+)"/.exec(m)?.[1] : undefined;
       // Hold the two resync milestones a moment, so steps 2 and 3 are on screen long enough to measure.
       if (holdResync && type === "welcome") setTimeout(() => ws.send(m), 1_500);
@@ -60,7 +62,9 @@ test("una caduta e il ritorno restano una riga sola, alta uguale in ogni fase", 
     await page.screenshot({ path: testInfo.outputPath(`phase-${label}.png`) });
   };
 
-  // 1) The drop: every new dial is refused, as on a dead link.
+  // 1) The drop: every new dial is refused, as on a dead link. Of a link that
+  // was there: cut before its first word, the row rightly says «connecting».
+  await expect.poll(() => linked, { timeout: 20_000 }).toBe(true);
   blocked = true;
   live!.close();
   await capture("reconnecting");

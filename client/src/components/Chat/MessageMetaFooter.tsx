@@ -1,194 +1,148 @@
-import { contextTokens, costTokens, partsFromMessage } from '../../../../shared/token-cost';
-import { formatDurationMs, formatCostCents } from './toolGrouping';
-import { safeNum, cacheBreakdown, costBreakdown } from '../../lib/cacheBreakdown';
+import { useRef, useState, type ReactNode } from 'react';
+import { ArrowDown, ArrowUp, Check, Copy, Timer } from 'lucide-react';
+import { contextTokens, partsFromMessage } from '../../../../shared/token-cost';
+import { modelMaker } from '../../../../shared/modelMaker';
+import { isMeteredProvider } from '../../../../shared/provider-labels';
+import { metaDetail, whyKey } from './metaDetail';
+import { formatDurationMs } from './toolGrouping';
+import { safeNum, cacheBreakdown } from '../../lib/cacheBreakdown';
 import { useT, useLocale } from '../../hooks/useT';
+import { useMobile } from '../../hooks/useMobile';
 import { shortTokens } from '../../lib/formatTokens';
+import { friendlyModelLabel } from '../../lib/modelLabel';
+import { hoverRevealClass } from '../../lib/hoverReveal';
+import { usageAmount } from '../../../../shared/usage-amount';
+import { POPOVER_DIVIDER } from '../../lib/popoverStyles';
+import { Button } from '../../ui/primitives/Button';
+import { Menu } from '../Shared/Menu';
+import { ProviderGlyph } from '../Shared/ProviderGlyph';
+import { UsageAmount } from '../Shared/UsageAmount';
 
 interface Props {
   latencyMs?: number | null;
-  /**
-   * Spiegazione della durata, quando ce n'è una da dare. Serve al turno fermo
-   * su una domanda: lì il numero è il LAVORO (fermo), non il tempo passato, e
-   * senza una riga che lo dica sembrerebbe un cronometro che si è piantato.
-   */
+  /** What the duration measures, when it is not the whole turn: the work done by a turn parked on a question. */
   latencyTitle?: string;
-  /**
-   * Parola che precede la durata, quando il numero da solo si presterebbe a
-   * essere letto per un'altra cosa. Serve al turno fermo su una domanda:
-   * «lavorato 8s» non si confonde col tempo che stai facendo aspettare.
-   */
+  /** Word before the duration, when the bare figure would read as something else («lavorato 8s»). */
   latencyPrefix?: string;
   promptTokens?: number | null;
   completionTokens?: number | null;
+  /** List price in cents: shown only on a metered API key, otherwise it only splits the consumption by share. */
   costCents?: number | null;
+  /** Estimated points of an account's week this turn took; absent = no history can tell. */
+  quotaPct?: number | null;
   /**
-   * Lo SCORPORO di `promptTokens`: quanta parte era cache. Quote DISGIUNTE —
-   * `promptTokens = fresco + read + creation + creation1h`, e `cacheCreationTokens`
-   * NON include `cacheCreation1hTokens`.
-   *
-   * `undefined` ≠ 0, e la differenza si vede: assente vuol dire che non lo
-   * sappiamo (messaggio vecchio, provider che non riporta l'usage) e la striscia
-   * torna a spiegare a parole; 0 vuol dire misurato, nessuna cache.
+   * The DISJOINT shares of `promptTokens`. Absent is not 0: absent means the
+   * provider did not say, 0 means measured and no cache.
    */
   cacheReadTokens?: number | null;
   cacheCreationTokens?: number | null;
   cacheCreation1hTokens?: number | null;
-  /**
-   * Il modello del turno. Sta nel tooltip del costo, non nella striscia: serve a
-   * rendere il numero VERIFICABILE — senza sapere a che tariffa è stato contato,
-   * un costo è un numero che si può solo credere. È anche la ragione per cui la
-   * colonna esiste (migration 076): quando i prezzi si sono rivelati sbagliati,
-   * senza il modello non si poteva sapere quale riga correggere.
-   *
-   * Assente sui messaggi anteriori alla 076.
-   */
   model?: string | null;
-  /**
-   * Dove sta la striscia.
-   *
-   * `block` (default) — piede a sé, con l'aria sopra e il permesso di andare a
-   * capo. È la forma che serve al turno FERMO su una domanda (MessageParts):
-   * lì questa striscia è l'unica cosa che dice cosa è costato finora, e deve
-   * restare in chiaro.
-   *
-   * `inline` — un pezzo della riga che <MessageBubble> apre sotto il messaggio
-   * finito, dove sta già l'ora e che compare solo passandoci sopra. Lì il capo
-   * è vietato (una striscia di servizio che si sdoppia in due righe era metà
-   * del fastidio) e ogni voce si porta il proprio `·` davanti, perché non è mai
-   * la prima cosa sulla riga: l'ora la precede sempre.
-   */
+  /** The engine of the chat: decides whether the cost is real money. */
+  provider?: string | null;
+  /** The speed of the answer, only on the session's last turn. */
+  rate?: ReactNode;
+  /** Only for a message with no action toolbar above it (a grouped one): elsewhere copy already lives there. */
+  onCopy?: () => void;
+  copied?: boolean;
+  /** `inline`: the items of the row `MessageBubble` opens under a finished message. `block`: a row of its own, for a turn parked on a question. */
   variant?: 'block' | 'inline';
 }
 
+const ITEM = 'flex flex-shrink-0 items-center gap-1';
+/** The `Button` primitive inside a 14px line of text: its own box would make the row taller. */
+const FLAT = 'tap-expand !h-3.5 !rounded-xs !p-0 !font-normal !text-inherit hover:!bg-transparent hover:!text-app-text';
+
 /**
- * Tiny footer strip shown below an assistant message.
- *
- * Each field is optional — if none are present the footer renders nothing
- * (returns null) so old/unmetered messages stay clean.
- *
- * The format mirrors the reference screenshot: `<duration>s · <tokens> tokens · $<cost>`.
+ * The figures of a turn. At rest, few things with an icon: how long, whose
+ * model, how much. The rest fades in on hover or focus in room it already had,
+ * so nothing moves; a click opens the whole account.
  */
-export function MessageMetaFooter({ latencyMs, latencyTitle, latencyPrefix, promptTokens, completionTokens, costCents, cacheReadTokens, cacheCreationTokens, cacheCreation1hTokens, model, variant = 'block' }: Props) {
+export function MessageMetaFooter({ latencyMs, latencyTitle, latencyPrefix, promptTokens, completionTokens, costCents, quotaPct, cacheReadTokens, cacheCreationTokens, cacheCreation1hTokens, model, provider, rate, onCopy, copied, variant = 'block' }: Props) {
   const tr = useT();
   const locale = useLocale();
-  const money = (cents: number) => formatCostCents(cents, locale);
-  const num = (n: number) => n.toLocaleString(locale);
+  const { hasHover } = useMobile();
+  const [open, setOpen] = useState(false);
+  const figuresRef = useRef<HTMLSpanElement>(null);
+
   const prompt = safeNum(promptTokens);
   const completion = safeNum(completionTokens);
-  const total = prompt + completion;
-  const parts: Array<{ text: string; title?: string; testId?: string }> = [];
-  // Il totale è dominato dai token LETTI, e in un turno agentico lungo quelli
-  // sono lo stesso prompt riletto dalla cache a ogni chiamata al modello: si
-  // arriva a milioni su una finestra da 200k, e senza spiegazione sembra un
-  // conteggio rotto. Il title ne è la CONTABILITÀ per esteso; le due voci
-  // grosse — riletto e nuovo — stanno anche in chiaro, nella voce qui sotto.
-  // Lo scorporo è NOTO solo se il provider l'ha riportato: `undefined` significa
-  // "non lo sappiamo", e in quel caso si torna a spiegare a parole invece di
-  // inventare uno zero (che direbbe "nessuna cache", cosa diversa e falsa).
   const bd = cacheBreakdown({ promptTokens, cacheReadTokens, cacheCreationTokens, cacheCreation1hTokens });
-  const breakdownKnown = bd.known;
-  const cacheRead = bd.read;
-  const write5m = bd.write5m;
-  const write1h = bd.write1h;
-  const fresh = bd.fresh;
+  const tokens = contextTokens(partsFromMessage({ usagePromptTokens: prompt, usageCompletionTokens: completion, cacheReadTokens: bd.read }));
+  const figures = { quotaPct, costCents, tokens, metered: isMeteredProvider(provider) };
+  const amount = usageAmount(figures, locale, tr);
+  const latency = safeNum(latencyMs);
+  if (latency <= 0 && !amount) return null;
 
-  // Quanto è COSTATO (il numero in chiaro) e quanto CONTESTO è passato (la
-  // prima riga del title): due domande, una regola sola, in `token-cost.ts`.
-  const parti = partsFromMessage({
-    usagePromptTokens: prompt, usageCompletionTokens: completion, cacheReadTokens: cacheRead,
-  });
-  const costo = costTokens(parti);
-  const contesto = contextTokens(parti);
+  const duration = latency > 0 ? formatDurationMs(latency, locale) : '';
+  const modelName = model ? friendlyModelLabel(model) : '';
+  const maker = model ? modelMaker(model, { name: provider ?? '' }).id : provider ?? '';
+  const reveal = open ? 'opacity-100' : hoverRevealClass(hasHover, 'message');
+  const toggle = () => setOpen((v) => !v);
 
-  const tokensTitle =
-    total === 0
-      ? undefined
-      : breakdownKnown
-        ? // Con lo scorporo il title diventa una CONTABILITÀ, non una spiegazione:
-          // le quattro voci sommano a `prompt`, così il numero grande smette di
-          // sembrare rotto e si capisce da dove viene.
-          [
-            `${num(contesto)} di contesto passato · ${num(costo)} di costo pesato (la cache riletta conta un decimo)`,
-            `${num(prompt)} letti, di cui:`,
-            `  ${num(cacheRead)} riletti dalla cache`,
-            ...(write5m > 0 ? [`  ${num(write5m)} scritti in cache (5 min)`] : []),
-            ...(write1h > 0 ? [`  ${num(write1h)} scritti in cache (1 ora, costa 2×)`] : []),
-            `  ${num(fresh)} freschi`,
-            `${num(completion)} prodotti`,
-          ].join('\n')
-        : `${num(prompt)} letti (prompt di ogni chiamata del turno, riletture dalla cache incluse) · ${num(completion)} prodotti`;
+  const detail = metaDetail({ promptTokens, completionTokens, costCents, cacheReadTokens, cacheCreationTokens, cacheCreation1hTokens, model }, duration, locale, tr);
 
-  const safeLatency = safeNum(latencyMs);
-  if (safeLatency > 0) {
-    // Same formatter as the tool/turn timers so a slow turn reads "1m 30s",
-    // not "90s" — one consistent duration language across the chat.
-    const shown = formatDurationMs(safeLatency, locale);
-    // The title says what the figure measures: the whole turn, not the time inside tools (CHAT-USAB-11).
-    parts.push({ text: latencyPrefix ? `${latencyPrefix} ${shown}` : shown, title: latencyTitle ?? tr('chat.meta.turnDurationTitle'), testId: 'message-duration' });
-  }
-  if (total > 0) {
-    // One unit in clear: RAW tokens, named for what they are. The weighted cost
-    // (`costo`) lives in the title only, so "10k" can never sit next to "87k
-    // from cache" and read as a total smaller than its part.
-    parts.push({
-      text: breakdownKnown && prompt > 0
-        ? tr('chat.meta.contextRead', { n: shortTokens(prompt, locale), cache: shortTokens(cacheRead, locale) })
-        : tr('chat.meta.contextReadPlain', { n: shortTokens(prompt, locale) }),
-      title: tokensTitle,
-      testId: 'message-token-split',
-    });
-    if (completion > 0) parts.push({ text: tr('chat.meta.produced', { n: shortTokens(completion, locale) }), title: tokensTitle, testId: 'message-token-out' });
-  }
-  // La quota di cache, in COSTO e non in percentuale di token.
-  //
-  // Prima qui c'era «92% cache», e quella percentuale contava i TOKEN mentre si
-  // legge come uno sconto. Sui numeri veri di un turno misurato il 92,5% dei
-  // token era rilettura ma solo il 54,3% della SPESA: due numeri che raccontano
-  // due storie diverse, e quello che serve quando si guarda un costo è il
-  // secondo. Il chip dice ora quanto dei dollari veniva dalla cache; la
-  // differenza col totale — che resta l'ultima voce, invariata — è il resto.
-  const cb = costBreakdown({ promptTokens, completionTokens, costCents, cacheReadTokens, cacheCreationTokens, cacheCreation1hTokens, model });
-  const safeCost = safeNum(costCents);
-  const costTitle = cb.known && cb.cacheCents > 0
-    ? [
-        `${money(safeCost)} in tutto, di cui:`,
-        `  ${money(cb.cacheCents)} di rilettura dalla cache (×${String(cb.readRate).replace('.', ',')})`,
-        ...(cb.writeCents > 0 ? [`  ${money(cb.writeCents)} di scrittura in cache (×1,25, ×2 a un'ora)`] : []),
-        `  ${money(cb.freshCents - cb.writeCents)} di token freschi e risposta`,
-        '',
-        model ? `Modello: ${model}` : '',
-        `Ripartizione del costo misurato in base al peso di ogni quota; su tutti i modelli Claude un token di risposta costa 5× uno di prompt.`,
-      ].filter(Boolean).join('\n')
-    : undefined;
-  if (safeCost > 0) {
-    // The total says it is the total; the cache share says it is a part of it.
-    const text = cb.known && cb.cacheCents > 0
-      ? tr('chat.meta.costWithCache', { cost: money(safeCost), cache: money(cb.cacheCents) })
-      : tr('chat.meta.costTotal', { cost: money(safeCost) });
-    parts.push({ text, ...(costTitle ? { title: costTitle } : {}), testId: 'message-cost' });
-  }
-
-  if (parts.length === 0) return null;
-
-  const inline = variant === 'inline';
   return (
     <div
       data-testid="message-meta-footer"
       data-variant={variant}
-      className={
-        inline
-          ? 'contents text-mini text-app-text-muted'
-          : 'mt-2 text-mini text-app-text-muted flex items-center gap-1.5 flex-wrap'
-      }
+      className={variant === 'inline' ? 'contents' : 'group mt-2 flex h-3.5 w-full items-center gap-x-3 whitespace-nowrap text-mini leading-3.5 text-app-text-muted'}
     >
-      {parts.map((p, i) => (
-        <span key={i} className={`flex items-center ${inline ? 'relative flex-shrink-0' : 'gap-1.5'}`}>
-          {inline
-            ? <span data-testid="meta-separator" aria-hidden="true" className="absolute right-full w-3 text-center text-app-text-muted/60">·</span>
-            : i > 0 && <span className="text-app-text-muted/60">·</span>}
-          <span {...(p.title ? { title: p.title } : {})} {...(p.testId ? { 'data-testid': p.testId } : {})}>{p.text}</span>
+      <span ref={figuresRef} className="flex flex-shrink-0">
+        <Button variant="ghost" size="sm" testId="message-figures" expanded={open} onClick={toggle} className={`${FLAT} !gap-3`}>
+          {duration && (
+            <span className={ITEM} data-testid="message-duration" title={latencyTitle ?? tr('chat.meta.turnDurationTitle')}>
+              <Timer size={11} aria-hidden="true" />
+              {latencyPrefix ? `${latencyPrefix} ${duration}` : duration}
+            </span>
+          )}
+          {amount && (
+            <span className={ITEM} title={modelName || undefined}>
+              <ProviderGlyph provider={maker} size={11} className="" />
+              <UsageAmount {...figures} testId="message-usage" />
+            </span>
+          )}
+        </Button>
+      </span>
+      {hasHover && (
+        // One line high: an item that does not fit wraps out of sight whole, instead of being cut.
+        <span data-testid="message-meta-extras" className={`flex h-3.5 min-w-0 flex-wrap items-center gap-x-3 overflow-hidden ${reveal}`}>
+          {modelName && <span className={ITEM} data-testid="message-model">{modelName}</span>}
+          {prompt > 0 && (
+            <span className={ITEM} data-testid="message-token-split"><ArrowDown size={11} aria-hidden="true" />{tr('chat.meta.read', { n: shortTokens(prompt, locale) })}</span>
+          )}
+          {completion > 0 && (
+            <span className={ITEM} data-testid="message-token-out"><ArrowUp size={11} aria-hidden="true" />{tr('chat.meta.produced', { n: shortTokens(completion, locale) })}</span>
+          )}
+          {rate}
         </span>
-      ))}
+      )}
+      {onCopy && (
+        // On a phone there is no hover to reveal it, and nothing else copies this message.
+        <Button variant="ghost" size="sm" testId="message-meta-copy" onClick={onCopy} title={tr('chat.message.copy')} className={`${FLAT} ${hasHover ? reveal : ''}`}>
+          {copied ? <Check size={11} className="text-emerald-500" /> : <Copy size={11} />}
+          <span className="sr-only">{tr('chat.message.copyAria')}</span>
+        </Button>
+      )}
+      <Menu open={open} anchorRef={figuresRef} onClose={() => setOpen(false)} role="dialog" width="list" ariaLabel={tr('chat.meta.detail')} testId="message-meta-detail">
+        <div className="px-3 py-1.5 text-compact text-app-text">
+          {amount && (
+            <>
+              <UsageAmount {...figures} testId="message-detail-usage" className="text-prose font-medium" />
+              <p className="mt-0.5 whitespace-normal text-mini text-app-text-secondary">{tr(whyKey(amount.unit, provider, model))}</p>
+              <div className={POPOVER_DIVIDER} />
+            </>
+          )}
+          <ul className="space-y-1">
+            {detail.map((d) => (
+              <li key={d.label} className="flex justify-between gap-4">
+                <span className={d.part ? 'pl-3 text-app-text-muted' : 'text-app-text-secondary'}>{d.label}</span>
+                <span className="text-right tabular-nums">{d.value}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </Menu>
     </div>
   );
 }

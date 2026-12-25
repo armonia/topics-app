@@ -129,7 +129,7 @@ export function createBoardSettingsRoutes(deps: BoardSettingsRouteDeps) {
     }
 
     // THE CARD RECONCILER, per board (KANBAN-RECON-01): off by default, `shadow`
-    // reads and records beside today's code. `on` is refused: nothing here can act yet.
+    // reads and records beside today's code, `on` also acts. Switching it on is a person's gesture only.
     const bReconciler = matchRoute(pathname, "/api/boards/:projectId/reconciler");
     if (bReconciler && (method === "GET" || method === "PUT")) {
       try {
@@ -137,7 +137,8 @@ export function createBoardSettingsRoutes(deps: BoardSettingsRouteDeps) {
         const board = bReconciler.projectId;
         if (method === "PUT") {
           const mode = ((await readJSON(req)) as { mode?: unknown } | null)?.mode;
-          if (mode !== "off" && mode !== "shadow") return json({ error: "mode must be off or shadow", code: "invalid_input" }, 400);
+          if (mode !== "off" && mode !== "shadow" && mode !== "on") return json({ error: "mode must be off, shadow or on", code: "invalid_input" }, 400);
+          if (mode === "on" && !(await isVerifiedPerson(req, ctx.db))) return json(personOnlyBody("switching the card reconciler on"), 403);
           ledger.setMode(board, mode, Date.now());
         }
         return json({ mode: ledger.modeOf(board), cards: ledger.cards(board), divergences: ledger.divergences(board) });
@@ -179,6 +180,11 @@ export function createBoardSettingsRoutes(deps: BoardSettingsRouteDeps) {
         const body = (await readJSON(req)) as any;
         if (body?.delegateSightOk === true && !(await isVerifiedPerson(req, ctx.db))) {
           return json(personOnlyBody("switching the delegated sight-ok"), 403);
+        }
+        // The merge switch is the board's `approval` default (KANBAN-RECON-03): only a person moves it.
+        if (typeof body?.dispatchAutoMerge === "boolean" && body.dispatchAutoMerge !== svc.getBoardSettings(projectId).dispatchAutoMerge
+          && !(await isVerifiedPerson(req, ctx.db))) {
+          return json(personOnlyBody("changing who approves merges on a board"), 403);
         }
         // More checks than the cap: say so, do not truncate. On 12/08 a board
         // declared its six gates, five were saved, and the dropped one was

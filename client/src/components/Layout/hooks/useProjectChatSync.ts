@@ -45,6 +45,8 @@ import {
 } from '../../../state/pane/adapters';
 import { migrateProjectPaneIdentity } from './projectPaneIdentity';
 import { projectFocusActions } from '../../../state/projectFocus';
+import { isInProject, useProjectRoots } from '../../../state/projectRoots';
+import { resolveProjectRoot } from '../../../lib/projectRoot';
 import {
   agentBrowserPaneIds,
   isAgentOwnedTopic,
@@ -86,6 +88,8 @@ export interface UseProjectChatSyncArgs {
    *  `initialChatsSyncedRef` so server-hydrate AND the mount effect
    *  converge on the same "initial restore done" flag. */
   gateRefs: PersistenceGateRefs;
+  /** The chat a click asked for, still to be opened as this window mounts. */
+  pendingFocusTopicId?: string | null;
   /** Idempotent signal that the initial chat-tab restoration has happened
    *  — unblocks the persistence-save effect. */
   markChatSyncDone: () => void;
@@ -116,6 +120,7 @@ export function useProjectChatSync(
     reopenChatPane,
     gateRefs,
     markChatSyncDone,
+    pendingFocusTopicId,
   } = args;
 
   // Mirror initial in a ref so the chat-sync effect reads the latest value
@@ -153,18 +158,20 @@ export function useProjectChatSync(
   // restores these alongside `initial.openChatTopicIds` once the topics land.
   const deferredOpenRef = useRef<Set<string>>(new Set());
 
+  const projectRoots = useProjectRoots();
+
   // --- topicIds: sorted list of topics belonging to this project ---
   const topicIds = useMemo(
     () =>
       Object.values(topics)
-        .filter(t => t.projectPath === projectPath && !t.archived)
+        .filter(t => !!t.projectPath && !t.archived && resolveProjectRoot(t.projectPath, projectRoots) === projectPath)
         .sort(
           (a, b) =>
             (a.sortOrder ?? 0) - (b.sortOrder ?? 0) ||
             a.createdAt.localeCompare(b.createdAt),
         )
         .map(t => t.id),
-    [topics, projectPath],
+    [topics, projectPath, projectRoots],
   );
 
   // --- Chat-sync effect: reconcile chat panes with topicIds ---
@@ -303,7 +310,9 @@ export function useProjectChatSync(
       // exists (post-add), activate it. Idempotent w/r/t the layout-side
       // `restoredActiveChatRef` effect (which guards itself with its own
       // ref so re-activation is a no-op).
-      const savedTopicId = persisted?.activeChatTopicId;
+      // A chat asked for by a click wins over the saved one: the click is what
+      // mounted this window, and the layout has already put that chat in front.
+      const savedTopicId = pendingFocusTopicId ? null : persisted?.activeChatTopicId;
       if (savedTopicId && currentSet.has(savedTopicId)) {
         const targetPaneId = createPaneId('chat', savedTopicId);
         const curGroups = groupsRef.current;
@@ -485,7 +494,7 @@ export function useProjectChatSync(
           // Unknown before the first sync: remember it, the first sync opens
           // it when the topics arrive. After it, the delta branch does.
           if (!ftopic && firstSyncPathRef.current !== projectPath) deferredOpenRef.current.add(tid);
-          if (!ftopic || ftopic.archived || ftopic.projectPath !== projectPath) continue;
+          if (!ftopic || ftopic.archived || !isInProject(ftopic.projectPath, projectPath)) continue;
           // A sub-agent lives in the sidebar under its parent: a saved snapshot never reopens it as a tab.
           if (ftopic.subagentOf) continue;
           stubs.push({

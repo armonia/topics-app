@@ -21,7 +21,7 @@ import { waitForLayoutSettled } from "./helpers/layout";
 import { E2E_BASE } from "./helpers/test-server";
 import { projectIdForPath as boardIdForPath } from "../../shared/board";
 import { hermetic } from "./fixtures/hermetic";
-import { COLUMN_GAP, ROW_INSET } from "../../client/src/lib/selectionStyles";
+import { COLUMN_GAP, ROW_INSET, TAB_BUTTON_PX } from "../../client/src/lib/selectionStyles";
 import { armFrameProbe, readTimeline } from "./helpers/frame-probe";
 import { expectEvenRhythm, expectFinalFirstFrame, expectHeld, expectOneMotion, expectScrollbarClear, expectScrollbarGrips, expectStableShape, longestFrame, sampleFrames, trip } from "./helpers/motion-contract";
 
@@ -313,8 +313,8 @@ test.describe("sidebar: the first frame is the final one", () => {
       const read = () => {
         const name = document.querySelector('[data-testid="identity-name"]')?.textContent;
         if (name && name !== said[said.length - 1]) said.push(name);
-        const foot = document.querySelector(".sidebar-float-bottom");
-        if (foot && document.querySelector(".sidebar-column .row-card")) veils.add(getComputedStyle(foot, "::before").opacity);
+        const ground = document.querySelector(".sidebar-float-bottom > .sidebar-float-ground");
+        if (ground && document.querySelector(".sidebar-column .row-card")) veils.add(getComputedStyle(ground).opacity);
         requestAnimationFrame(read);
       };
       requestAnimationFrame(read);
@@ -452,7 +452,7 @@ test.describe("sidebar: the column's margins and its floating bars", () => {
     await openColumn(page);
     const header = page.locator(`${SIDEBAR} .sidebar-float-top`);
     const foot = page.locator(`${SIDEBAR} .sidebar-float-bottom`);
-    const veil = (bar: typeof header) => bar.evaluate((el) => { const cs = getComputedStyle(el, "::before"); return { opacity: cs.opacity, radius: cs.borderTopLeftRadius, blur: cs.backdropFilter || cs.getPropertyValue("-webkit-backdrop-filter") }; });
+    const veil = (bar: typeof header) => bar.locator(":scope > .sidebar-float-ground").evaluate((el) => { const cs = getComputedStyle(el); return { opacity: cs.opacity, radius: cs.borderTopLeftRadius, blur: cs.backdropFilter || cs.getPropertyValue("-webkit-backdrop-filter") }; });
     expect((await veil(header)).opacity, "nothing above: no ground").toBe("0");
     expect((await veil(foot)).opacity, "everything fits: no ground").toBe("0");
 
@@ -463,10 +463,41 @@ test.describe("sidebar: the column's margins and its floating bars", () => {
     await expect.poll(async () => (await veil(header)).opacity, { message: "rows under the header" }).toBe("1");
     const drawn = await veil(header);
     expect(drawn.blur).toContain("blur");
-    expect(drawn.radius, "square").toBe("0px");
+    // The shape of a tab: its corners, the rows' inset on the sides, a tab's height in the header's row.
+    const shape = await page.evaluate((s) => {
+      const box = (sel: string) => document.querySelector(`${s} ${sel}`)!.getBoundingClientRect().toJSON() as DOMRect;
+      return {
+        head: box(".sidebar-float-top"), headGround: box(".sidebar-float-top > .sidebar-float-ground"),
+        foot: box(".sidebar-float-bottom"), footGround: box(".sidebar-float-bottom > .sidebar-float-ground"),
+        rowRadius: getComputedStyle(document.querySelector(`${s} .row-card`)!).borderTopLeftRadius,
+      };
+    }, SIDEBAR);
+    expect(drawn.radius, "the corners of a row").toBe(shape.rowRadius);
+    for (const [bar, ground] of [[shape.head, shape.headGround], [shape.foot, shape.footGround]] as const) {
+      expect([ground.x - bar.x, bar.right - ground.right], "the rows' inset on both sides").toEqual([ROW_INSET, ROW_INSET]);
+    }
+    expect([shape.headGround.height, shape.headGround.y - shape.head.y]).toEqual([TAB_BUTTON_PX, (shape.head.height - TAB_BUTTON_PX) / 2]);
+    expect([shape.footGround.y - shape.foot.y, shape.foot.bottom - shape.footGround.bottom]).toEqual([0, ROW_INSET]);
+
+    // A row is clickable down to the edge of the shape and never under it, and nothing shows past the shape.
+    const edge = shape.headGround.bottom;
+    await column(page).evaluate((el, edge) => {
+      el.scrollTop = 0;
+      const row = Array.from(el.querySelectorAll(".row-card")).map((r) => r.getBoundingClientRect()).find((r) => r.height > 0 && r.top > edge + 20)!;
+      el.scrollTop = row.top - (edge - 10);
+    }, edge);
+    const hit = (y: number) => page.evaluate(([x, y]) => {
+      const el = document.elementFromPoint(x!, y!);
+      return el?.closest(".sidebar-float") ? "bar" : el?.closest(".row-card") ? "row" : "other";
+    }, [shape.head.x + shape.head.width / 2, y]);
+    await expect.poll(() => hit(edge + 1), { message: "just under the shape" }).toBe("row");
+    expect(await hit(edge - 1), "just inside the shape").toBe("bar");
+    const clip = await page.locator(`${SIDEBAR} [data-testid="sidebar-topic-list"]`).evaluate((el) => getComputedStyle(el).clipPath);
+    // Head and foot insets are both a ROW_INSET with the tabs at the side, so the value reads in its short form.
+    expect(clip, "the list is cut at the far edges of the two shapes").toBe(`inset(${ROW_INSET}px 0px)`);
     // They pass under it, they do not stop at its edge.
     const behind = await page.evaluate((s) => {
-      const bar = document.querySelector(`${s} .sidebar-float-top`)!.getBoundingClientRect();
+      const bar = document.querySelector(`${s} .sidebar-float-top > .sidebar-float-ground`)!.getBoundingClientRect();
       return Array.from(document.querySelectorAll(`${s} .row-card`)).some((r) => { const b = r.getBoundingClientRect(); return b.height > 0 && b.top < bar.bottom - 4 && b.bottom > bar.top; });
     }, SIDEBAR);
     expect(behind, "a row is behind the header").toBe(true);
@@ -478,6 +509,72 @@ test.describe("sidebar: the column's margins and its floating bars", () => {
       return document.querySelector(`${s} .sidebar-float-bottom`)!.getBoundingClientRect().top - Math.max(...rows);
     }, SIDEBAR);
     expect(end, "the last row stops one step above the foot").toBeGreaterThanOrEqual(ROW_INSET - 0.5);
+  });
+
+  test("what sits on the header and the foot stays readable with rows under them", async ({ page, browserName }) => {
+    await openColumn(page);
+    await page.setViewportSize({ width: 1440, height: 360 });
+    // Headless WebKit does not paint backdrop-filter, so the rows stay sharp under the ground: light holds even
+    // so, dark is measured where the blur is drawn.
+    for (const theme of browserName === "webkit" ? ["light"] : ["light", "dark"]) {
+      await page.evaluate((t) => document.documentElement.classList.toggle("dark", t === "dark"), theme);
+      await column(page).evaluate((el) => { el.scrollTop = 30; });
+      await expect(page.locator(`${SIDEBAR} .sidebar-float-top > .sidebar-float-ground`)).toHaveCSS("opacity", "1");
+      await expect(page.locator(`${SIDEBAR} .sidebar-float-bottom > .sidebar-float-ground`)).toHaveCSS("opacity", "1");
+      const ink = await page.evaluate((s) => {
+        const found: { kind: "icon" | "text"; name: string; color: string; box: number[] }[] = [];
+        for (const bar of document.querySelectorAll(`${s} .sidebar-float`)) {
+          for (const svg of bar.querySelectorAll("svg")) {
+            const b = svg.getBoundingClientRect();
+            // The 10px sparkline says what the figure beside it says.
+            if (b.width && b.height !== 10) found.push({ kind: "icon", name: svg.closest("[aria-label]")?.getAttribute("aria-label") ?? "icon", color: getComputedStyle(svg).color, box: [b.x, b.y, b.width, b.height] });
+          }
+          const walk = document.createTreeWalker(bar, NodeFilter.SHOW_TEXT);
+          for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+            const host = n.parentElement!;
+            if (!n.nodeValue!.trim() || host.closest(".rounded-full") || !host.checkVisibility()) continue;
+            const range = document.createRange();
+            range.selectNodeContents(n);
+            const b = range.getBoundingClientRect();
+            if (b.width) found.push({ kind: "text", name: n.nodeValue!.trim(), color: getComputedStyle(host).color, box: [b.x, b.y, Math.min(b.width, host.getBoundingClientRect().width), b.height] });
+          }
+        }
+        return found;
+      }, SIDEBAR);
+      expect(ink.length, "there is something to read").toBeGreaterThan(3);
+      // Only the ground and what passes under it, at a few places of the scroll.
+      const bare = await page.addStyleTag({ content: ".sidebar-float > :not(.sidebar-float-ground) { visibility: hidden !important }" });
+      for (let top = 30; top <= 66; top += 6) {
+        await column(page).evaluate((el, v) => { el.scrollTop = v; }, top);
+        await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+        const png = (await page.screenshot({ scale: "css" })).toString("base64");
+        const faint = await page.evaluate(async ({ png, ink }) => {
+          const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
+          const canvas = new OffscreenCanvas(image.width, image.height);
+          const all = canvas.getContext("2d", { willReadFrequently: true })!;
+          all.drawImage(image, 0, 0);
+          const one = new OffscreenCanvas(1, 1).getContext("2d", { willReadFrequently: true })!;
+          const lum = (c: ArrayLike<number>) => [0, 1, 2].map((i) => c[i]! / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+            .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i]!, 0);
+          return ink.flatMap(({ kind, name, color, box }) => {
+            const data = all.getImageData(box[0]!, box[1]!, Math.ceil(box[2]!), Math.ceil(box[3]!)).data;
+            let worst = 99;
+            for (let p = 0; p < data.length; p += 4) {
+              // The ink as it lands on this pixel, its own alpha included.
+              one.fillStyle = `rgb(${data[p]} ${data[p + 1]} ${data[p + 2]})`;
+              one.fillRect(0, 0, 1, 1);
+              one.fillStyle = color;
+              one.fillRect(0, 0, 1, 1);
+              const [a, b] = [lum(one.getImageData(0, 0, 1, 1).data), lum(data.subarray(p, p + 3))];
+              worst = Math.min(worst, (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05));
+            }
+            return worst < (kind === "icon" ? 3 : 4.5) ? [`${name}: ${worst.toFixed(2)}`] : [];
+          });
+        }, { png, ink });
+        expect(faint, `${theme}, scrolled ${top}`).toEqual([]);
+      }
+      await bare.evaluate((el) => (el as HTMLStyleElement).remove());
+    }
   });
 
   test("a row reached by keyboard is never left under the foot or the header", async ({ page }) => {

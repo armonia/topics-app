@@ -18,7 +18,7 @@ for (const width of [375, 768]) {
     await page.goto(E2E_BASE);
     // The Automations row is always drawn, so wait for it instead of reading
     // the DOM before the sidebar has rendered, then for a measurable row.
-    await page.getByTestId("sidebar-automations").waitFor();
+    await page.getByTestId("sidebar-agents").waitFor();
     await expect(page.locator('[class*="coarse:h-11"], [data-testid="sidebar-nav-row"] > [role="treeitem"]').first()).toBeVisible({ timeout: 30_000 });
     const heights = await page.evaluate(() => {
       const out: number[] = [];

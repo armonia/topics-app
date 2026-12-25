@@ -165,6 +165,8 @@ test.describe("Status colours on the Board, the plan and the Agents pane", () =>
 
       // ── Agents ───────────────────────────────────────────────────────────
       await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "agents" } })));
+      // The sessions are on the agent's own page.
+      await page.getByTestId("agents-pane").getByTestId("agents-place-agent").first().click();
       const group = page.getByTestId("agents-group").first();
       await expect(group).toBeVisible({ timeout: 15_000 });
       await expect(group.getByTestId("agents-group-counts")).toContainText(/1/);

@@ -66,4 +66,14 @@ describe('MessageEntrance', () => {
     e.note('t1', ['a', 'b', 'c'], true, 2000);
     expect(e.isEntering('c', 2000)).toBe(true);
   });
+
+  test('the older messages merged above the ones on screen are history', () => {
+    const e = new MessageEntrance();
+    e.note('t1', ['y', 'z'], false, 0);
+    e.note('t1', ['y', 'z'], true, 10);
+    e.note('t1', ['w', 'x', 'y', 'z', 'new'], true, 2000);
+    expect(e.isEntering('w', 2000)).toBe(false);
+    expect(e.isEntering('x', 2000)).toBe(false);
+    expect(e.isEntering('new', 2000)).toBe(true);
+  });
 });

@@ -9,11 +9,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { openLink, isExternalLinkGesture } from '../lib/openLink';
 import { useT } from '../hooks/useT';
-import { createPortal } from 'react-dom';
-import { Sparkles, X, Wrench, Zap, Cog, ChevronRight } from 'lucide-react';
-import { MODAL_OVERLAY, MODAL_PANEL } from '@/lib/modalStyles';
-import { useExitGhost } from '@/lib/exitGhost';
-import { useModalDialog } from '@/hooks/useModalDialog';
+import { Sparkles, Wrench, Zap, Cog, ChevronRight } from 'lucide-react';
+import { Dialog } from './Shared/Dialog';
 
 // The public changelog page, opened as a pane of the app rather than outside it.
 const CHANGELOG_URL = 'https://topics.armonia.io/changelog.html';
@@ -31,9 +28,9 @@ interface Version {
 }
 
 const SECTIONS: { key: keyof Version['sections']; label: string; Icon: typeof Sparkles }[] = [
-  { key: 'new', label: 'Novità', Icon: Sparkles },
-  { key: 'fixes', label: 'Correzioni', Icon: Wrench },
-  { key: 'perf', label: 'Prestazioni', Icon: Zap },
+  { key: 'new', label: 'dialogs.changelog.new', Icon: Sparkles },
+  { key: 'fixes', label: 'dialogs.changelog.fixes', Icon: Wrench },
+  { key: 'perf', label: 'dialogs.changelog.perf', Icon: Zap },
 ];
 
 export function ChangelogModal({
@@ -49,17 +46,6 @@ export function ChangelogModal({
   const [selected, setSelected] = useState<string | null>(null);
   const [showInternal, setShowInternal] = useState(false);
   const contentRef = useRef<HTMLDivElement>(null);
-
-  // Escape chiude, il Tab resta dentro, il focus torna da dove è partito:
-  // il contratto comune dei dialoghi (hooks/useModalDialog). Prima l'Escape era
-  // scritto a mano qui e in bolla, quindi con due dialoghi aperti rispondevano
-  // entrambi.
-  const panelRef = useRef<HTMLDivElement>(null);
-  useModalDialog({ onClose, panelRef });
-  // The host unmounts the modal to close it; the veil and the card fade out as
-  // an inert copy (lib/exitGhost, MOTION-04), like settings and the palette.
-  const overlayRef = useRef<HTMLDivElement>(null);
-  useExitGhost(overlayRef, true, 'modal');
 
   // Lazy-load the generated changelog.
   useEffect(() => {
@@ -86,31 +72,16 @@ export function ChangelogModal({
     if (contentRef.current) contentRef.current.scrollTop = 0;
   }, [selected]);
 
-  return createPortal(
-    <div ref={overlayRef} className={MODAL_OVERLAY} onClick={onClose}>
-      <div
-        ref={panelRef}
-        role="dialog"
-        aria-modal="true"
-        aria-label={tr('changelog.title')}
-        data-testid="changelog-modal"
-        className={`${MODAL_PANEL} w-[min(880px,94vw)] h-[min(640px,86vh)] flex flex-col`}
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Header */}
-        <div className="flex items-center gap-2 px-4 h-12 shrink-0 border-b border-app-border">
-          <Sparkles size={15} className="text-primary" />
-          <span className="text-prose font-semibold text-app-text">{tr('changelog.title')}</span>
-          <span className="text-mini text-app-text-muted">{tr('changelog.subtitle')}</span>
-          <button
-            onClick={onClose}
-            className="ml-auto p-1 rounded hover:bg-app-hover text-app-text-muted hover:text-app-text transition-colors"
-            aria-label={tr('common.close')}
-          >
-            <X size={15} />
-          </button>
-        </div>
-
+  return (
+    <Dialog
+      ownLayout
+      width="reader"
+      title={tr('changelog.title')}
+      titleExtra={<span className="truncate text-mini text-app-text-muted">{tr('changelog.subtitle')}</span>}
+      icon={<Sparkles size={15} className="shrink-0 text-primary" aria-hidden="true" />}
+      onClose={onClose}
+      testId="changelog-modal"
+    >
         {error && (
           <div className="flex-1 grid place-items-center text-compact text-app-text-muted">
             {tr('changelog.unavailable')}
@@ -118,13 +89,13 @@ export function ChangelogModal({
         )}
 
         {!error && !data && (
-          <div className="flex-1 grid place-items-center text-compact text-app-text-muted">Carico…</div>
+          <div className="flex-1 grid place-items-center text-compact text-app-text-muted">{tr('dialogs.changelog.loading')}</div>
         )}
 
         {!error && data && (
           <div className="flex-1 min-h-0 flex">
             {/* Version rail */}
-            <nav className="w-40 shrink-0 border-r border-app-border overflow-y-auto py-1">
+            <nav className="w-44 shrink-0 border-r border-app-border overflow-y-auto py-1">
               {data.map((v) => {
                 const isSel = v.version === selected;
                 const isCurrent = v.version === currentVersion;
@@ -139,11 +110,11 @@ export function ChangelogModal({
                   >
                     <span className="text-compact tabular-nums font-medium">v{v.version}</span>
                     {isCurrent && (
-                      <span className="px-1 rounded bg-emerald-500/15 text-emerald-500 text-mini font-semibold leading-tight">
-                        in uso
+                      <span className="whitespace-nowrap px-1 rounded bg-emerald-500/15 text-emerald-500 text-mini font-semibold leading-tight">
+                        {tr('dialogs.changelog.inUse')}
                       </span>
                     )}
-                    <span className="ml-auto text-mini text-app-text-muted tabular-nums">{v.date}</span>
+                    <span className="ml-auto whitespace-nowrap text-mini text-app-text-muted tabular-nums">{v.date}</span>
                   </button>
                 );
               })}
@@ -153,14 +124,14 @@ export function ChangelogModal({
             <div ref={contentRef} className="flex-1 min-w-0 overflow-y-auto px-5 py-4">
               {active && (
                 <>
-                  <div className="flex items-baseline gap-2 mb-3">
+                  <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 mb-3">
                     <h2 className="text-title font-semibold text-app-text tabular-nums">v{active.version}</h2>
                     {active.version === currentVersion && (
-                      <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-500 text-mini font-semibold">
-                        versione in uso
+                      <span className="whitespace-nowrap px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-500 text-mini font-semibold">
+                        {tr('dialogs.changelog.versionInUse')}
                       </span>
                     )}
-                    {active.date && <span className="text-mini text-app-text-muted ml-auto">{active.date}</span>}
+                    {active.date && <span className="text-mini text-app-text-muted ml-auto whitespace-nowrap">{active.date}</span>}
                   </div>
 
                   {SECTIONS.map(({ key, label, Icon }) => {
@@ -170,7 +141,7 @@ export function ChangelogModal({
                       <section key={key} className="mb-4">
                         <div className="flex items-center gap-1.5 mb-1.5">
                           <Icon size={12} className="text-app-text-muted" />
-                          <h3 className="text-mini uppercase tracking-wide text-app-text-muted font-semibold">{label}</h3>
+                          <h3 className="text-mini uppercase tracking-wide text-app-text-muted font-semibold">{tr(label)}</h3>
                         </div>
                         <ul className="space-y-1">
                           {items.map((e, i) => (
@@ -182,7 +153,7 @@ export function ChangelogModal({
                                 {e.it}
                                 {e.breaking && (
                                   <span className="ml-1.5 px-1 rounded bg-amber-500/15 text-amber-500 text-mini font-semibold uppercase">
-                                    breaking
+                                    {tr('dialogs.changelog.breaking')}
                                   </span>
                                 )}
                               </span>
@@ -242,8 +213,6 @@ export function ChangelogModal({
             {tr('changelog.full')}
           </a>
         </div>
-      </div>
-    </div>,
-    document.body,
+    </Dialog>
   );
 }

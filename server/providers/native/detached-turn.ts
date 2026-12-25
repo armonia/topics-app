@@ -84,6 +84,8 @@ interface Follow {
    * host anyway, with nobody following it.
    */
   armReconnect: () => void;
+  /** The host process, once known: it is the parent of the turn's commands. */
+  setHostPid: (pid: number) => void;
 }
 
 /** What `detachAll` has to undo besides the handlers: the reconnect hook and the turn's effects. */
@@ -107,7 +109,8 @@ function follow(
 ): Follow {
   const client = getAiBridgeClient();
   const sessionKey = sessionKeyOfBrokerId(id) ?? id;
-  const effects = applyTurnEffects(sessionKey, (msg) => { void sendControl(id, msg); });
+  let hostPid: number | null = null;
+  const effects = applyTurnEffects(sessionKey, (msg) => { void sendControl(id, msg); }, () => hostPid);
   const reader = journalReader(handler, {
     onUsage: extra.onUsage,
     onEvent: (ev) => {
@@ -181,7 +184,7 @@ function follow(
     });
   };
   followed.set(id, () => { offReconnect(); effects.close(); });
-  return { reader, done, finish, armReconnect };
+  return { reader, done, finish, armReconnect, setHostPid: (pid) => { hostPid = pid; } };
 }
 
 /**
@@ -270,6 +273,7 @@ export async function runDetachedTurn(
     // log of where a turn ran (the broker logs nothing about its children).
     console.log(`[native-detached] ${id}: turn host ${bin} pid ${started.pid}`);
     client.write(id, JSON.stringify(spec) + "\n");
+    f.setHostPid(started.pid);
     f.armReconnect();
     extra.onStarted?.();
   } catch (err) {
@@ -378,6 +382,11 @@ export async function reattachDetachedTurn(
     throw err;
   }
   f.armReconnect();
+  // After the replay, so commands that ended before the restart are not billed again.
+  void Promise.resolve().then(() => client.list()).then((all) => {
+    const info = all.find((x) => x.id === id);
+    if (info) f.setHostPid(info.pid);
+  }).catch(() => { /* no pid: finished commands of this turn stay unnamed */ });
   // The replay arrived before the ack (same socket, in order): the reader has
   // folded the whole turn so far.
   const st = f.reader.state;

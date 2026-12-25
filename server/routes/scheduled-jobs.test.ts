@@ -5,8 +5,14 @@
  *
  * @covers SCHED-04
  * @covers SCHED-12
+ * @covers PERMPOL-03
  */
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { gitEnv } from "../../tests/setup/bun-test-preload";
 import type { Database } from "bun:sqlite";
 import { createScheduledJobsRouter } from "./scheduled-jobs";
 import { createJobsService } from "../schedule/jobs-service";
@@ -15,9 +21,15 @@ import { isGuestAllowedPath } from "../lib/grants";
 import { deviceTimeZone } from "../lib/device-time-zone";
 import type { AppContext } from "../types";
 import { clearTestKey, enrollTestKey, INTERFACE_MARK, personRequest } from "../lib/person-signature-test-support";
+import { setRootAnchorForTests } from "../lib/person-key-store";
 import { PID } from "../services/tasks-test-db";
 import { projectIdForPath } from "../../shared/board-base";
 import type { KeyObject } from "node:crypto";
+
+/** A real checkout standing for the one the server runs from. */
+const LIVE = realpathSync(mkdtempSync(join(tmpdir(), "scheduled-live-")));
+spawnSync("git", ["-C", LIVE, "init", "-q", "-b", "main"], { env: gitEnv() });
+afterAll(() => rmSync(LIVE, { recursive: true }));
 
 let db: Database;
 let clock = { now: new Date("2026-01-01T08:50:00.000Z") };
@@ -29,7 +41,7 @@ beforeEach(() => {
   db = migratedDb();
   clock = { now: new Date("2026-01-01T08:50:00.000Z") };
   fake = fakeRunner();
-  built = buildEngine(db, fake.runner, clock);
+  built = buildEngine(db, fake.runner, clock, LIVE);
   const jobs = createJobsService(db, {
     engine: built.engine, now: () => clock.now, projectPath: (id) => id === "proj" ? "/work/project" : null,
     knownChoices: { agents: () => ["known-agent"] },
@@ -54,7 +66,50 @@ const COMMAND = { kind: "command", argv: ["echo", "hi"], cwd: "/work/dir" };
 const DAILY = { kind: "cron", expr: "0 9 * * *", tz: "UTC" };
 const create = (extra: Record<string, unknown> = {}) => call("POST", "/api/scheduled-jobs", { name: "Daily", schedule: DAILY, action: COMMAND, ...extra });
 
+describe("the fixed refusals hold when the command starts", () => {
+  const push = ["git", "push", "--force"].join(" ");
+  test.each([
+    ["a rewriting push, word by word", { argv: push.split(" ") }],
+    ["inside a shell's -c, behind a wrapper", { argv: ["/usr/bin/wrapper", "a title", "/bin/sh", "-lc", `echo go && ${push}`] }],
+    ["fed to a shell on stdin", { argv: ["bash"], stdin: `${push}\n` }],
+    ["a kill that matches too much", { argv: ["pkill", "node", "-f"] }],
+    ["a branch move in the server's checkout", { argv: ["git", "switch", "other"], cwd: LIVE }],
+  ])("%s: the run fails to start", async (_name, patch) => {
+    const { data } = await create({ id: "banned", action: { ...COMMAND, ...patch } });
+    await call("POST", `/api/scheduled-jobs/${data.id}/run`);
+    built.engine.tick();
+    expect(fake.started).toEqual([]);
+    expect(runsOf(db, "banned")[0]).toMatchObject({ status: "failed_to_start", reason: expect.stringContaining("fixed rule") });
+  });
+
+  test("ordinary work starts", async () => {
+    const { data } = await create({ id: "fine", action: { ...COMMAND, argv: ["/bin/sh", "-c", "echo hi | sort"] } });
+    await call("POST", `/api/scheduled-jobs/${data.id}/run`);
+    built.engine.tick();
+    expect(fake.started).toHaveLength(1);
+  });
+});
+
 describe("create", () => {
+  test("behind the root anchor with no key registered, the app's job is saved, switched on as asked", async () => {
+    setRootAnchorForTests("/nonexistent/person-key.pub");
+    try {
+      const { status, data } = await create();
+      expect([status, data.enabled]).toEqual([201, true]);
+    } finally { setRootAnchorForTests(undefined); }
+  });
+
+  test("with no key and a signature demanded all the same, the app's job is saved and waits for the person", async () => {
+    const before = process.env.TOPICS_REQUIRE_PERSON_SIGNATURE;
+    process.env.TOPICS_REQUIRE_PERSON_SIGNATURE = "1";
+    try {
+      const { status, data } = await create();
+      expect([status, data.enabled, data.waitsForSwitchOn]).toEqual([201, false, true]);
+    } finally {
+      if (before === undefined) delete process.env.TOPICS_REQUIRE_PERSON_SIGNATURE; else process.env.TOPICS_REQUIRE_PERSON_SIGNATURE = before;
+    }
+  });
+
   test("writes the time limit and the zone on the job, and computes the next run", async () => {
     const { status, data } = await create();
     expect(status).toBe(201);
@@ -273,7 +328,10 @@ describe("SCHED-12: converting an agent job into a card is the person's, on a bo
   });
   afterEach(() => clearTestKey());
 
-  const convert = async (body: unknown, opts: { signed?: boolean; headers?: Record<string, string> } = {}) => {
+  const convert = async (input: Record<string, unknown>, opts: { signed?: boolean; headers?: Record<string, string> } = {}) => {
+    const at = new URL("http://topics.test/api/scheduled-jobs/j1");
+    const seen = ((await (await personRouter(new Request(at), at, at.pathname, "GET"))!.json()) as { contentDigest: string }).contentDigest;
+    const body = { ...input, seen };
     const req = await personRequest("POST", "/api/scheduled-jobs/j1/convert-to-card", { body, headers: opts.headers ?? INTERFACE_MARK, ...(opts.signed ? { key } : {}) });
     const url = new URL(req.url);
     const res = (await personRouter(req, url, url.pathname, "POST"))!;
@@ -312,5 +370,39 @@ describe("SCHED-12: converting an agent job into a card is the person's, on a bo
     expect(missing.data.error).toContain("destination board");
     expect((await convert({ projectId: 42 }, { signed: true })).status).toBe(400);
     expect(stored()).toEqual({ action_json: JSON.stringify(AGENT), project_id: null });
+  });
+});
+
+describe("the list a page reads every few seconds", () => {
+  const read = async (tag?: string) => {
+    const url = new URL("http://x/api/scheduled-jobs");
+    return (await router(new Request(url, { headers: tag ? { "If-None-Match": tag } : {} }), url, url.pathname, "GET"))!;
+  };
+
+  test("a list that did not change is answered with no body, a changed one whole", async () => {
+    const { data } = await create();
+    const first = await read();
+    const tag = first.headers.get("ETag")!;
+    expect(first.status).toBe(200);
+    expect((await read(tag)).status).toBe(304);
+    await call("PATCH", `/api/scheduled-jobs/${data.id}`, { name: "Renamed" });
+    const after = await read(tag);
+    expect(after.status).toBe(200);
+    expect((await after.json()).jobs[0].name).toBe("Renamed");
+  });
+
+  test("the rounds of a day travel one entry per outcome and quarter of an hour, with how many they are", async () => {
+    const { data } = await create();
+    const add = (id: string, at: string, status: string) =>
+      db.run("INSERT INTO scheduled_job_runs (id, job_id, occurrence_key, scheduled_for, status, started_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)", [id, data.id, id, at, status, at, at]);
+    for (let minute = 0; minute < 14; minute++) add(`a${minute}`, `2026-01-01T08:${String(minute + 15).padStart(2, "0")}:00.000Z`, "ok");
+    add("bad", "2026-01-01T08:20:30.000Z", "error");
+    add("alone", "2026-01-01T07:05:00.000Z", "ok");
+    const { jobs } = await (await read()).json();
+    expect(jobs[0].day).toEqual([
+      { at: Date.parse("2026-01-01T08:28:00.000Z"), outcome: "ok", n: 14 },
+      { at: Date.parse("2026-01-01T08:20:30.000Z"), outcome: "error" },
+      { at: Date.parse("2026-01-01T07:05:00.000Z"), outcome: "ok" },
+    ]);
   });
 });

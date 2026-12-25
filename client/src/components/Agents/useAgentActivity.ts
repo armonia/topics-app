@@ -13,6 +13,8 @@ export interface ActivityRow { agent: string; channel: string; handled: number; 
 export interface ActivityTurn {
   agent: string; channel: string; chat: string | null; title: string | null;
   state: 'working' | 'failed' | 'done'; created: number; error: string | null;
+  /** The start of the message received, and who wrote it; absent on an older server. */
+  text?: string | null; sender?: string | null;
 }
 
 export interface AgentActivity { rows: ActivityRow[]; turns: ActivityTurn[] }

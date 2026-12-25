@@ -222,8 +222,18 @@ impl PersonKeyHost for Fake {
     fn passkeys(&self) -> Vec<Value> {
         self.list("passkeys", json!([]))
     }
-    async fn register_passkey(&self, body: Value) -> Result<String, (String, u16)> {
-        Ok(self.refusal("registerPasskey", json!([body]))?["fingerprint"].as_str().unwrap_or_default().into())
+    fn parse_passkey(&self, body: Value) -> Result<(Value, String), (String, u16)> {
+        let found = self.refusal("parsePasskey", json!([body]))?;
+        Ok((body, found["fingerprint"].as_str().unwrap_or_default().into()))
+    }
+    async fn install_passkey(&self, passkey: Value) -> Result<String, (String, u16)> {
+        Ok(self.refusal("registerPasskey", json!([passkey]))?["fingerprint"].as_str().unwrap_or_default().into())
+    }
+    fn consume_approval(&self, approval: &str) -> bool {
+        self.flag("approved", json!([approval]))
+    }
+    fn ask_passkey_approval(&self, fingerprint: &str) {
+        self.call("askPasskey", json!([fingerprint]));
     }
     async fn key_status(&self) -> Map<String, Value> {
         self.call("keyStatus", json!([])).as_object().cloned().unwrap_or_default()
@@ -660,7 +670,7 @@ pub fn call(name: &str, args: &[Value]) -> Result<Value, String> {
         "personKeyEvents" => {
             let fake = Fake::new(&arg(0));
             person_key_changed(arg(1), &fake);
-            person_key_enroll_requested(text(2).unwrap_or_default(), &fake);
+            person_key_enroll_requested(text(2).unwrap_or_default(), None, &fake);
             logged(json!({}), fake)
         }
         "liveWork" => {

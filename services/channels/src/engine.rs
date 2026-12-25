@@ -1568,6 +1568,11 @@ fn chat_body(session_key: &str, text: &str, key: &str, steer: bool, sender: Opti
     if let Some(r) = recall {
         b["recall"] = r;
     }
+    // Topics queues a turn no person wrote when the machine is full. Without a `kind: "person"` sender it is one:
+    // cron, heartbeat, job, follow-up round, `jc agent`.
+    if sender.as_ref().is_none_or(|s| s["kind"] != "person") {
+        b["turnKind"] = json!("auto");
+    }
     if let Some(s) = sender {
         b["sender"] = s;
     }
@@ -3986,10 +3991,13 @@ mod sender_usage_tests {
         assert_eq!(s["recall"], json!({"platform": "whatsapp", "channel": "g"}));
         assert_eq!(b["sender"], json!({"channel": "whatsapp", "id": "39@s.whatsapp.net", "name": "Chiara", "owner": false, "kind": "person"}));
         assert!(b.get("steer").is_none());
+        // a person's turn carries no `turnKind`: Topics never makes it wait
+        assert!(b.get("turnKind").is_none());
         // cron e sistema: niente mittente, niente `sender`
         let cron = Meta::default();
         let b = chat_body("topic:S", "ciao", "k", true, sender_json(&turn(&cron)), recall_json(&turn(&cron)));
         assert!(b.get("sender").is_none());
+        assert_eq!(b["turnKind"], "auto");
         assert!(b.get("recall").is_none());
         assert_eq!(b["steer"], true);
         assert_eq!(b["deliverWhenIdle"], true);

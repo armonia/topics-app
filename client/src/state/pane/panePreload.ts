@@ -112,10 +112,6 @@ export const loadAccountQuotas = retryingChunk('AccountQuotasPane', async () => 
   const { AccountQuotasPane } = await import('../../components/Accounts/AccountQuotasPane');
   return { AccountQuotasPane };
 });
-export const loadAutomations = retryingChunk('AutomationsPane', async () => {
-  const { AutomationsPane } = await import('../../components/Automations/AutomationsPane');
-  return { AutomationsPane };
-});
 export const loadAgents = retryingChunk('AgentsPane', async () => {
   const { AgentsPane } = await import('../../components/Agents/AgentsPane');
   return { AgentsPane };
@@ -189,7 +185,7 @@ const LOADERS: Partial<Record<PaneType, Loader[]>> = {
   profile: [loadProfile],
   processes: [loadMachineProcesses],
   accounts: [loadAccountQuotas],
-  automations: [loadAutomations],
+  automations: [loadAgents],
   agents: [loadAgents],
   'system-page': [loadSystem],
   features: [loadFeatures],

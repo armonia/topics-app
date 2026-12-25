@@ -9,6 +9,7 @@ import { topicsHome } from "../services/daemon-state";
 import { aiBridgeEnabled } from "../providers/claude-code";
 import { nativeDetachedEnabled } from "../providers/native/detached-turn";
 import { spawnCapped } from "../services/ci-evidence";
+import { acquireHeavySlotForCommand } from "../services/heavy-slot-default";
 import { finishPendingRelease, releaseToProduction, type ReleaseDeps } from "../services/production-release";
 import { late } from "./late";
 import type { AfterRelay } from "./scope";
@@ -28,8 +29,14 @@ export async function bootProductionRelease(scope: Pick<AfterRelay, "BOOT_COMMIT
 
   const deps: ReleaseDeps = {
     run: async (argv, cwd, capMs) => {
-      const r = await spawnCapped(argv, cwd, capMs);
-      return { code: r.code, stdout: r.out, stderr: r.err };
+      // The build of Topics itself waits its turn like any heavy command of the machine (fails open).
+      const lease = argv.some((a) => a.endsWith("build-client.ts"))
+        ? await acquireHeavySlotForCommand({ label: "release build", maxWaitMs: 30 * 60_000 })
+        : null;
+      try {
+        const r = await spawnCapped(argv, cwd, capMs);
+        return { code: r.code, stdout: r.out, stderr: r.err };
+      } finally { lease?.release(); }
     },
     bootCommit: BOOT_COMMIT,
     reading: async () => {

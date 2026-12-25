@@ -29,8 +29,26 @@ export interface ClearRule {
   command: (base: string) => { argv: string[]; env?: Record<string, string> };
 }
 
+/** Why a folder was not cleared, found before running anything. */
+export type LeftAlone =
+  | "in-use"
+  /** Who uses it could not be read: treated as in use. */
+  | "use-unknown"
+  /** Used within the quiet hours of its entry. */
+  | "used-recently"
+  | "shown-only";
+
+/** The tool's own lock, kept from the last look until the command has ended. `files` are held by us, not by a user of the cache. */
+export interface Hold { files: string[]; release: () => void }
+
 /** The resolved folder, and the command that empties it and nothing else. */
-export interface ClearTarget { dir: string; argv: string[]; env: Record<string, string> }
+export interface ClearTarget {
+  dir: string;
+  argv: string[];
+  env: Record<string, string>;
+  /** For a tool that locks its folder: holding the lock replaces looking for the tool among the processes. */
+  hold?: (quietMs: number, now: number) => Promise<Hold | LeftAlone>;
+}
 
 const HEX_PAIR = /^[0-9a-f]{2}$/;
 
@@ -62,7 +80,7 @@ export const CLEAR_RULES = {
  * read, so a cache shared with it can never be shown to be free. A group of its
  * own (same number as the user, the habit of many Linux systems) shares nothing.
  */
-function onlyOurs(st: { uid: number; gid: number; mode: number }): boolean {
+export function onlyOurs(st: { uid: number; gid: number; mode: number }): boolean {
   if (st.uid !== process.getuid?.() || (st.mode & 0o002) !== 0) return false;
   return (st.mode & 0o020) === 0 || st.gid === st.uid;
 }

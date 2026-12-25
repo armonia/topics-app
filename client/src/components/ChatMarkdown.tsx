@@ -76,11 +76,12 @@ import { useToast } from './Shared/Toast';
  * Chi passa un proprio `a` nei `components` lo sovrascrive comunque (lo spread
  * più sotto mette i components del chiamante DOPO).
  */
-export function DeepLinkAnchor({ href, children }: { href?: string; children?: ReactNode }) {
+export function DeepLinkAnchor({ href, title, children }: { href?: string; title?: string; children?: ReactNode }) {
   const toast = useToast();
   return (
     <a
       href={href}
+      title={title}
       target="_blank"
       rel="noopener noreferrer"
       className="text-blue-500 hover:text-blue-600 underline"

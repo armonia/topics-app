@@ -5,6 +5,7 @@
  * schedules with, so the three occurrences shown are the ones that will happen.
  */
 import { firstOccurrence, nextOccurrence, ScheduleError, validateSchedule, type JobSchedule } from '../../../shared/schedule';
+import { requestIfChanged } from './apiBase';
 import { apiFetch } from './shell/net';
 import type { GestureInit } from './shell/personGesture';
 
@@ -43,17 +44,26 @@ export interface ScheduledJob {
   nextRunAt: string | null;
   createdBy: string;
   lastRun: JobRun | null;
+  /** The rounds of the last 24 hours, newest first; absent on an older server. */
+  day?: Array<{ at: number; outcome: 'ok' | 'error' | 'skipped'; n?: number }>;
   /** Made without the person and never switched on: it waits for them. */
   waitsForSwitchOn: boolean;
+  /** Names the version read: sent back with what the person signs, so a job rewritten meanwhile is refused. */
+  contentDigest: string;
 }
 
-/** The jobs to list: those whose name holds the query, the ones waiting to be switched on first. */
-export function listedJobs<T extends Pick<ScheduledJob, 'name' | 'waitsForSwitchOn'>>(jobs: T[], query: string): T[] {
-  const q = query.trim().toLocaleLowerCase('it');
-  return jobs
-    .filter((job) => job.name.toLocaleLowerCase('it').includes(q))
-    .sort((a, b) => Number(b.waitsForSwitchOn) - Number(a.waitsForSwitchOn));
+/** Who made a job, as the row words it: the person, an agent (with its short id when known), or the name stored. */
+export function jobAuthor(createdBy: string): { kind: 'you' | 'agent' | 'importer' | 'named'; name: string } {
+  if (createdBy === 'user') return { kind: 'you', name: '' };
+  if (createdBy === 'importer') return { kind: 'importer', name: '' };
+  if (!createdBy.startsWith('agent:')) return { kind: 'named', name: createdBy };
+  const id = createdBy.slice('agent:'.length);
+  return { kind: 'agent', name: id === 'unknown' || id === 'unidentified' ? '' : id.slice(0, 8) };
 }
+
+/** The version of a job as the list on screen holds it. */
+export const shownVersion = (jobs: Array<Pick<ScheduledJob, 'id' | 'contentDigest'>> | null, id: string): string | undefined =>
+  jobs?.find((job) => job.id === id)?.contentDigest;
 
 /** What the form writes; the server validates it again and says no in words. */
 export interface JobInput {
@@ -70,7 +80,7 @@ const BASE = '/api/scheduled-jobs';
 async function call<T>(path: string, init?: GestureInit): Promise<T> {
   const response = await apiFetch(path, {
     ...init,
-    // The mark says the person did it: a job made without it is born off (the server's rule).
+    // The mark says the person did it: without it, and with the setting on «ask», a job is born paused (the server's rule).
     headers: { 'X-Topics-Action-Origin': 'interface', ...(init?.body ? { 'content-type': 'application/json' } : {}) },
   });
   const body: unknown = await response.json().catch(() => null);
@@ -82,12 +92,14 @@ async function call<T>(path: string, init?: GestureInit): Promise<T> {
 }
 
 export const scheduledJobsApi = {
-  list: () => call<{ jobs: ScheduledJob[]; startsPaused: boolean }>(BASE),
-  create: (input: JobInput) => call<ScheduledJob>(BASE, { method: 'POST', body: JSON.stringify(input) }),
-  update: (id: string, input: Partial<JobInput>) => call<ScheduledJob>(`${BASE}/${encodeURIComponent(id)}`, { method: 'PATCH', personGesture: true, body: JSON.stringify(input) }),
-  remove: (id: string) => call<{ ok: boolean }>(`${BASE}/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  runNow: (id: string) => call<unknown>(`${BASE}/${encodeURIComponent(id)}/run`, { method: 'POST' }),
-  convertToCard: (id: string, projectId: string) => call<ScheduledJob>(`${BASE}/${encodeURIComponent(id)}/convert-to-card`, { method: 'POST', personGesture: true, body: JSON.stringify({ projectId }) }),
+  /** Null when the list is still the one `etag` names. */
+  listIfChanged: (etag: string | null) => requestIfChanged<{ jobs: ScheduledJob[]; startsPaused: boolean }>('/scheduled-jobs', etag),
+  create: (input: JobInput) => call<ScheduledJob>(BASE, { method: 'POST', personGesture: true, body: JSON.stringify(input) }),
+  /** `seen`: the `contentDigest` of the job as it was shown to the person. */
+  update: (id: string, input: Partial<JobInput>, seen: string | undefined) => call<ScheduledJob>(`${BASE}/${encodeURIComponent(id)}`, { method: 'PATCH', personGesture: true, body: JSON.stringify({ ...input, seen }) }),
+  remove: (id: string) => call<{ ok: boolean }>(`${BASE}/${encodeURIComponent(id)}`, { method: 'DELETE', personGesture: true }),
+  runNow: (id: string, seen: string | undefined) => call<unknown>(`${BASE}/${encodeURIComponent(id)}/run`, { method: 'POST', personGesture: true, body: JSON.stringify({ seen }) }),
+  convertToCard: (id: string, projectId: string, seen: string | undefined) => call<ScheduledJob>(`${BASE}/${encodeURIComponent(id)}/convert-to-card`, { method: 'POST', personGesture: true, body: JSON.stringify({ projectId, seen }) }),
   runs: (id: string, limit = 20) => call<{ runs: JobRun[] }>(`${BASE}/${encodeURIComponent(id)}/runs?limit=${limit}`).then((r) => r.runs),
 };
 

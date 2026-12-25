@@ -173,9 +173,10 @@ l'app iOS di Claude (header e compositore come pillole senza lastra, il
 trascritto che sfuma sotto). La riga delle pane SHALL NOT avere un fondo: il
 trascritto sotto il titolo è già a trasparenza zero.
 
-Il nome della superficie usato come titolo (la riga sul telefono, la tab-titolo
-della cella sul desktop) SHALL andare a capo invece di troncarsi, al massimo
-due righe e poi i puntini, senza far crescere la riga.
+Il nome della superficie usato come titolo sul telefono SHALL andare a capo
+invece di troncarsi, al massimo due righe e poi i puntini, senza far crescere la
+riga. La tab-titolo della cella sul desktop SHALL stare su una riga
+(`LAYOUT-TITLE-01`).
 
 #### Scenario: titolo lungo su due righe e sfumatura presente
 - **GIVEN** un viewport 402x874 e una chat con un nome lungo

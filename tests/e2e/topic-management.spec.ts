@@ -62,11 +62,11 @@ test.describe("Topic Management", () => {
 
     // Fill in topic name
     const topicName = `E2E-Created-${Date.now()}`;
-    const nameInput = dialog.locator('input[placeholder="Enter topic name..."]');
+    const nameInput = dialog.locator('input[placeholder="Scrivi il nome della chat"]');
     await nameInput.fill(topicName);
 
     // Click Create Topic
-    const createBtn = dialog.locator("button", { hasText: "Create Topic" });
+    const createBtn = dialog.locator("button", { hasText: "Crea la chat" });
     await expect(createBtn).toBeEnabled();
     await createBtn.click();
 
@@ -373,15 +373,15 @@ test.describe("Topic Management", () => {
     const dialog = topicPage.newTopicDialog;
     await expect(dialog).toBeVisible({ timeout: 5000 });
 
-    // Click the "Code Review" template
-    await dialog.getByText("Code Review").first().click();
+    // Click the code review template
+    await dialog.getByText("Revisione del codice").first().click();
 
     // Verify the name input is pre-filled with template name
-    const nameInput = dialog.locator('input[placeholder="Enter topic name..."]');
-    await expect(nameInput).toHaveValue("Code Review", { timeout: 3000 });
+    const nameInput = dialog.locator('input[placeholder="Scrivi il nome della chat"]');
+    await expect(nameInput).toHaveValue("Revisione del codice", { timeout: 3000 });
 
     // Create Topic button should be enabled (template selected)
-    const createBtn = dialog.locator("button", { hasText: "Create Topic" });
+    const createBtn = dialog.locator("button", { hasText: "Crea la chat" });
     await expect(createBtn).toBeEnabled();
 
     // Click Create Topic
@@ -392,7 +392,7 @@ test.describe("Topic Management", () => {
 
     // New topic should appear in sidebar
     await expect(
-      topicPage.findTopic(/Code Review/).first()
+      topicPage.findTopic(/Revisione del codice/).first()
     ).toBeVisible({ timeout: 10000 });
 
     // Clean up: find the created topic via API
@@ -403,7 +403,7 @@ test.describe("Topic Management", () => {
       topics: Record<string, { id: string; name: string }>;
     };
     const templateTopic = Object.values(topicData.topics).find(
-      (t) => t.name === "Code Review" && !topicIds.includes(t.id)
+      (t) => t.name === "Revisione del codice" && !topicIds.includes(t.id)
     );
     if (templateTopic) topicIds.push(templateTopic.id);
   });

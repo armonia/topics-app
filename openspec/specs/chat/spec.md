@@ -404,25 +404,6 @@ A rollback SHALL touch only the files THIS chat changed since the checkpoint, de
 - **THEN** the detailed checkpoint list collapses
 - **AND** only the compact bar with count and dots remains visible
 
-### Requirement: CHAT-CLOSE-01 - Archivia la chat dal messaggio finale
-
-Quando l'ultimo messaggio dell'assistente con testo dice «puoi chiuderla», senza «non
-chiuderla», senza una domanda in fondo e senza un blocco «Da decidere» (`isCloseReady`,
-`shared/close-ready.ts`), il sistema SHALL mostrare sotto il transcript il tasto «Archivia la
-chat». Il tasto SHALL essere assente con un turno aperto o lavoro in background ancora
-attivo. Il click SHALL archiviare la chat come il menu contestuale e SHALL mostrare un toast
-con «Annulla» che la ripristina.
-
-#### Scenario: Messaggio finale «Puoi chiuderla»
-- **GIVEN** l'ultimo messaggio dell'assistente dice «Puoi chiuderla.»
-- **WHEN** il turno è finito e non c'è lavoro in background
-- **THEN** compare il tasto «Archivia la chat» e il click archivia la chat con un toast «Annulla»
-
-#### Scenario: «Non chiuderla» o domanda in fondo
-- **GIVEN** l'ultimo messaggio dice «Non chiuderla: aspetta X», oppure chiude con una domanda
-- **WHEN** il turno è finito
-- **THEN** il tasto «Archivia la chat» non compare
-
 ### Requirement: CHAT-CHANGES-01 - Cosa ha toccato questa conversazione
 
 Il sistema SHALL ricavare dalle tool call di scrittura di un topic (`detail.type` `write`
@@ -2315,6 +2296,28 @@ mezzo NO. Uno stop NON SHALL mai far PARTIRE ciò che è in coda.
 Un formato di coda più vecchio NON SHALL evaporare al primo caricamento del
 codice nuovo: SHALL essere adottato, e la vecchia chiave SHALL sparire dopo
 l'adozione. Un contenuto illeggibile SHALL dare una coda VUOTA, mai un errore.
+
+Ciò che la persona ha scritto SHALL vincere sulle copie che si possono
+riscaricare. Se la coda, un messaggio non consegnato o una bozza non entrano
+nello spazio del browser, SHALL uscire le copie delle board (`board-rows-cache:*`)
+e poi quelle dei messaggi (`messages-cache-*`), e la scrittura SHALL essere
+ritentata una volta. Nessun altro dato SHALL essere tolto. Le copie delle board
+SHALL stare tutte insieme entro 400.000 caratteri, con quelle usate per ultime.
+
+Una coda che non si salva SHALL restare intera in memoria, e l'avviso SHALL
+restare acceso finché è così. La scrittura SHALL essere ritentata da sola, e
+quando riesce l'avviso SHALL spegnersi senza aspettare un altro messaggio.
+
+#### Scenario: lo spazio è pieno di copie
+- **GIVEN** uno spazio del browser pieno di copie di board e di messaggi
+- **WHEN** un messaggio entra in coda
+- **THEN** SHALL essere salvato, e l'avviso NON SHALL accendersi
+
+#### Scenario: lo spazio è pieno di dati che non si possono togliere
+- **GIVEN** uno spazio pieno di bozze, impostazioni e cronologia
+- **WHEN** due messaggi entrano in coda
+- **THEN** l'avviso SHALL restare, i due messaggi SHALL restare in coda e nessun altro dato SHALL sparire
+- **AND** quando lo spazio torna, la coda SHALL salvarsi e l'avviso SHALL spegnersi da solo
 
 #### Scenario: due finestre, una coda
 - **GIVEN** una finestra che ha preso la prenotazione

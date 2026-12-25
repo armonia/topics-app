@@ -17,7 +17,7 @@ import { createTaskDispatcher, type DispatcherDeps } from "./task-dispatcher";
 import type { NodeRunBinding, NodeRunReport } from "./node-client";
 import type { DelegatedRunPolicy } from "../lib/delegated-agent-start";
 import type { TurnEndInfo } from "../providers/stop-reason";
-import { TASKS_DDL, TASKS_FK_STUBS_DDL, TASK_LABELS_DDL, TASK_WORK_MARKS_DDL } from "../db/test-schema";
+import { TASKS_DDL, TASKS_FK_STUBS_DDL, TASK_LABELS_DDL, TASK_WORK_MARKS_DDL, STEP_OWNERS_DDL } from "../db/test-schema";
 
 function freshDb(): Database {
   const db = new Database(":memory:");
@@ -26,6 +26,7 @@ function freshDb(): Database {
   db.run(TASKS_FK_STUBS_DDL);
   db.run(TASK_LABELS_DDL);
   db.run(TASK_WORK_MARKS_DDL);
+  for (const statement of STEP_OWNERS_DDL.split(";")) db.run(statement);
   db.run(`CREATE TABLE board_settings (
     project_id TEXT PRIMARY KEY, require_approval_for_done INTEGER DEFAULT 0,
     require_review_before_done INTEGER DEFAULT 0, block_status_with_pending INTEGER DEFAULT 0,
@@ -85,6 +86,8 @@ export interface NodeFakeOptions {
   bundle?: Uint8Array | null;
   /** Runs while the bundle download is in the air (a closure can land there). */
   onBundle?: () => void;
+  /** The download waits on this: a promise that never settles is a restart cutting it. */
+  bundleGate?: () => Promise<void>;
   /** The node's own attachments, by the exact path a comment declares. Absent path = `fetchMedia` answers `null`. */
   media?: Record<string, Uint8Array>;
   /** Overrides `fetchMedia` entirely (e.g. to throw), when `media` alone cannot say "answers null" vs "throws". */
@@ -126,6 +129,7 @@ export function nodeFake(o: NodeFakeOptions = {}) {
     fetchBundle: async () => {
       calls.push("bundle");
       o.onBundle?.();
+      await o.bundleGate?.();
       return o.bundle && o.bundle.length > 0 ? { empty: false as const, bytes: o.bundle } : { empty: true as const };
     },
     fetchMedia: async ({ path }) => {

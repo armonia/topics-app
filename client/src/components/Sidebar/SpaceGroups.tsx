@@ -33,6 +33,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AppWindow, ChevronDown, ChevronRight, CornerDownLeft, Merge, Pencil } from 'lucide-react';
 import { usePaneStore } from '../../state/pane/store';
 import { DEFAULT_SPACE_ID } from '../../state/pane/types';
+import { isLiveSpaceId } from '../../state/pane/reducers/spaces';
 import { focusSpaceWindow, popOutSpace, closeSpaceWindow } from '../../lib/popOutSpace';
 import { DND_TYPES } from '../../lib/dndTypes';
 import { STATUS_ICON, STATUS_INK } from '../../lib/statusVisual';
@@ -46,6 +47,9 @@ import { clearPanelGridStorage } from '../Layout/usePanelGridPersistence';
 import { bringPaneIntoSpace, firstOtherLiveSpace } from '../Layout/spaceHelpers';
 import { useGoToSpace, type SpaceCard } from './useSpaceCards';
 import { useT } from '../../hooks/useT';
+import { spaceKey, useQuestionsHere } from './questionPlaces';
+import { openChatWithQuestions } from '../../state/chatQuestions';
+import { QuestionsChip } from './QuestionsChip';
 
 interface CardMenuState {
   x: number;
@@ -232,7 +236,10 @@ export function SpaceGroupCard({ card, expanded, onToggle, children }: SpaceGrou
         {renaming ? (
           <RenameField
             value={card.name}
-            onSave={(name) => dispatch({ type: 'SPACE_UPSERT', payload: { space: { id: card.id, name } } })}
+            onSave={(name) => {
+              // The card also goes away when the space is deleted elsewhere, and an upsert would bring it back.
+              if (isLiveSpaceId(card.id, usePaneStore.getState().spaces)) dispatch({ type: 'SPACE_UPSERT', payload: { space: { id: card.id, name } } });
+            }}
             onDone={(byKey) => { refocus.current = byKey; setRenaming(false); }}
             ariaLabel={tr('space.renameLabel')}
             className="-mx-1 h-6 flex-1"
@@ -260,6 +267,7 @@ export function SpaceGroupCard({ card, expanded, onToggle, children }: SpaceGrou
             {tr('space.detachedChip')}
           </span>
         )}
+        <QuestionsChip topicIds={useQuestionsHere(spaceKey(card.id))} onOpen={openChatWithQuestions} />
         {card.tier === 'needs-you' && (
           <span role="img" aria-label={tr('space.tier.input')} className="inline-flex flex-shrink-0">
             <STATUS_ICON.wait size={11} aria-hidden="true" className={STATUS_INK.wait} />

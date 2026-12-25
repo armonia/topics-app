@@ -18,7 +18,7 @@ import { join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { startDriver } from "../../native/server-files/driver";
 import { filesFixturePaths, filesScenarios, writeFilesFixture } from "../../tests/contract/files-cases";
-import { golden } from "../../tests/contract/golden";
+import { answer } from "../../tests/contract/runner";
 import { startTarget } from "../../tests/contract/target";
 import { computeGitStatus } from "../../server/lib/git-status";
 import { setNativeGitStatusTestOverrides } from "../../server/lib/native-git-status";
@@ -98,7 +98,6 @@ const count = (log: string): number => (existsSync(log) ? readFileSync(log, "utf
 
 async function processes(): Promise<void> {
   const target = await startTarget();
-  const contract = golden("golden-files.json", () => target);
   writeFilesFixture(target);
   const bunLog = join(scratch, "bun.log");
   shims(join(target.home, ".local/bin"), bunLog);
@@ -123,7 +122,7 @@ async function processes(): Promise<void> {
   for (const [i, c] of theirs.entries()) {
     const mine = ours[i]!;
     const bunBefore = count(bunLog);
-    await contract.answer(c);
+    await answer(target, target.home, c);
     const bun = count(bunLog) - bunBefore;
     const rustBefore = count(rustLog);
     const reply = await driver.request(mine.method, mine.path, mine.headers, mine.body === undefined ? undefined : typeof mine.body === "string" ? mine.body : JSON.stringify(mine.body), mine.form?.());

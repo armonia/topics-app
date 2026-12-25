@@ -38,7 +38,10 @@ pub trait PersonPort: RequestSignerPort + Sync {
     /// (`server/lib/person-key-store.ts`).
     fn current_person_key(&self, home: &str) -> impl Future<Output = Option<String>> + Send;
     /// `personKeyStore(home).write` (`server/lib/person-key-store.ts`).
-    fn write_person_key(&self, home: &str, raw: &str, replace: bool) -> impl Future<Output = Result<(), ()>> + Send;
+    /// `Err(Some(why))`: the prompt was confirmed and the file does not say it.
+    fn write_person_key(&self, home: &str, raw: &str, replace: bool) -> impl Future<Output = Result<(), Option<String>>> + Send;
+    /// `readPasskeys().length > 0` (`server/lib/person-passkey.ts`).
+    fn has_passkeys(&self) -> bool;
     /// `observePersonKey` (`server/lib/person-key-store.ts`).
     fn observe_person_key(&self, raw: &str);
     /// The passkey header (`server/lib/person-passkey.ts`).

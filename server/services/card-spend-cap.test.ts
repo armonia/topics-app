@@ -14,8 +14,12 @@ describe("card lifetime ceiling", () => {
 
   it("stops on spend alone, with the first line of the last cause", () => {
     expect(cardCapQuestion(base)).toBeNull();
-    const q = cardCapQuestion({ ...base, costCents: 3000, costCapCents: 3000 })!;
-    expect(q).toContain("3 tentativi, $30.00 spesi, ultima causa: CI rossa sulla PR.");
+    const over = { ...base, costCents: 3000, costCapCents: 3000, tokens: 1_500_000 };
+    const q = cardCapQuestion({ ...over, pointsPerUsd: 0.05 })!;
+    expect(q).toContain("3 tentativi, ≈1,5% sett. consumati, ultima causa: CI rossa sulla PR.");
+    expect(q).toContain("per altri 8 tentativi o ≈1,5% sett., oppure chiudila.");
+    expect(cardCapQuestion(over)).toContain("3 tentativi, 1,5 M token consumati, ultima");
+    expect(cardCapQuestion({ ...over, tokens: 0 })).toContain("3 tentativi, ultima causa");
   });
 
   it("each stop a person answered grants one more budget; 0 never stops", () => {

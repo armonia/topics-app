@@ -1,5 +1,6 @@
 import type { DashboardKPIs } from '../../lib/api';
 import { useT } from '../../hooks/useT';
+import { useQuotaShare } from '../../state/quotaRate';
 import { KPICard } from './KPICard';
 import {
   CalendarClock,
@@ -7,8 +8,8 @@ import {
   Clock,
   Loader,
   AlertTriangle,
-  DollarSign,
-  Wallet,
+  Gauge,
+  CalendarRange,
   CheckCircle,
   Timer,
 } from 'lucide-react';
@@ -37,11 +38,12 @@ interface KPICardGridProps {
  */
 function uncertainNote(n: number | undefined): string | null {
   if (!n || n <= 0) return null;
-  return `${n} messagg${n === 1 ? 'io' : 'i'} non contati: costo registrato prima che la cache fosse misurata, quindi sovrastimato di un fattore che non e' ricostruibile.`;
+  return `${n} messagg${n === 1 ? 'io' : 'i'} non contati: registrati prima che la cache fosse misurata, la loro quota sarebbe sovrastimata.`;
 }
 
 export function KPICardGrid({ kpis }: KPICardGridProps) {
   const tr = useT();
+  const share = useQuotaShare();
   // Columns follow the pane, not the window: five fixed columns on a 375px
   // phone left each card 60px wide and clipped every value to «$…» and «0.…».
   // Two per row on a phone, three in a narrow pane, five from 48rem up.
@@ -90,16 +92,16 @@ export function KPICardGrid({ kpis }: KPICardGridProps) {
       />
       <KPICard
         label={tr('dashboard.kpi.spendDay')}
-        value={kpis ? `$${kpis.tokenSpendDay.toFixed(2)}` : null}
-        icon={DollarSign}
+        value={kpis ? share(kpis.tokenSpendDay) : null}
+        icon={Gauge}
         trend={kpis && kpis.tokenSpendDay > 0 ? 'up' : 'flat'}
         upIsGood={false}
         partialNote={uncertainNote(kpis?.tokenSpendDayUncertain)}
       />
       <KPICard
         label={tr('dashboard.kpi.spendWeek')}
-        value={kpis ? `$${kpis.tokenSpendWeek.toFixed(2)}` : null}
-        icon={Wallet}
+        value={kpis ? share(kpis.tokenSpendWeek) : null}
+        icon={CalendarRange}
         trend={kpis && kpis.tokenSpendWeek > 0 ? 'up' : 'flat'}
         upIsGood={false}
         partialNote={uncertainNote(kpis?.tokenSpendWeekUncertain)}

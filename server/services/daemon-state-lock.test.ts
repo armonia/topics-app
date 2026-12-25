@@ -21,7 +21,9 @@ let home: string;
 let lockFile: string;
 let competitor: ReturnType<typeof Bun.spawn> | null = null;
 
-const DEAD_PID = 999_999;
+// Above any pid_max (Linux caps it at 4194304, macOS at 99999), so no process
+// can hold it: 999999 was a live pid on a busy CI runner.
+const DEAD_PID = 2_000_000_000;
 const lockBody = (pid: number) => JSON.stringify({ pid, acquiredAt: new Date().toISOString() });
 
 beforeEach(() => {

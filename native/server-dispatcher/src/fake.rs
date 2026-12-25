@@ -580,6 +580,10 @@ impl TaskStore for Fake {
     fn has_heavy_in_flight(&self) -> PortResult<bool> {
         Ok(self.state().cards.values().any(|c| arg(c, "status") == "in_progress" && arg(c, "dispatchWeight") == "heavy"))
     }
+    fn agent_barred(&self, task_id: &str) -> PortResult<bool> {
+        Ok(self.card(task_id)["agentBarred"] == serde_json::Value::Bool(true))
+    }
+
     fn is_dispatch_blocked(&self, task_id: &str) -> PortResult<bool> {
         let state = self.state();
         Ok(state.cards.get(task_id).is_some_and(|c| state.blocked(c)))

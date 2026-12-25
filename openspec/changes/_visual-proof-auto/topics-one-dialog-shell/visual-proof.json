@@ -1,0 +1,212 @@
+[
+  {
+    "component": "client/src/components/ChangelogModal.tsx",
+    "widths": {
+      "375": "dialogs-375.jpg",
+      "768": "dialogs-768.jpg",
+      "1440": "dialogs-1440.jpg",
+      "3440": "dialogs-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Git/HunkActions.tsx",
+    "widths": {
+      "375": "dialogs-375.jpg",
+      "768": "dialogs-768.jpg",
+      "1440": "dialogs-1440.jpg",
+      "3440": "dialogs-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Modals/NewTopicModal.tsx",
+    "widths": {
+      "375": "dialogs-375.jpg",
+      "768": "dialogs-768.jpg",
+      "1440": "dialogs-1440.jpg",
+      "3440": "dialogs-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Modals/TopicSettingsModal.tsx",
+    "widths": {
+      "375": "dialogs-375.jpg",
+      "768": "dialogs-768.jpg",
+      "1440": "dialogs-1440.jpg",
+      "3440": "dialogs-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/PersonKeyNotice.tsx",
+    "widths": {
+      "375": "dialogs-375.jpg",
+      "768": "dialogs-768.jpg",
+      "1440": "dialogs-1440.jpg",
+      "3440": "dialogs-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Project/GitChanges.tsx",
+    "widths": {
+      "375": "dialogs-375.jpg",
+      "768": "dialogs-768.jpg",
+      "1440": "dialogs-1440.jpg",
+      "3440": "dialogs-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/ConfirmDialog.tsx",
+    "widths": {
+      "375": "dialogs-375.jpg",
+      "768": "dialogs-768.jpg",
+      "1440": "dialogs-1440.jpg",
+      "3440": "dialogs-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/Dialog.tsx",
+    "widths": {
+      "375": "dialogs-375.jpg",
+      "768": "dialogs-768.jpg",
+      "1440": "dialogs-1440.jpg",
+      "3440": "dialogs-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/KeyboardShortcuts.tsx",
+    "widths": {
+      "375": "dialogs-375.jpg",
+      "768": "dialogs-768.jpg",
+      "1440": "dialogs-1440.jpg",
+      "3440": "dialogs-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/Menu.tsx",
+    "widths": {
+      "375": "dialogs-375.jpg",
+      "768": "dialogs-768.jpg",
+      "1440": "dialogs-1440.jpg",
+      "3440": "dialogs-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/ui/primitives/Dialog.tsx",
+    "widths": {
+      "375": "dialogs-375.jpg",
+      "768": "dialogs-768.jpg",
+      "1440": "dialogs-1440.jpg",
+      "3440": "dialogs-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/FirstRun/FirstRunHost.tsx",
+    "widths": {
+      "375": "dialogs-375.jpg",
+      "768": "dialogs-768.jpg",
+      "1440": "dialogs-1440.jpg",
+      "3440": "dialogs-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Project/FileSearch.tsx",
+    "widths": {
+      "375": "dialogs-375.jpg",
+      "768": "dialogs-768.jpg",
+      "1440": "dialogs-1440.jpg",
+      "3440": "dialogs-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/CommandPalette.tsx",
+    "widths": {
+      "375": "dialogs-375.jpg",
+      "768": "dialogs-768.jpg",
+      "1440": "dialogs-1440.jpg",
+      "3440": "dialogs-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/PaneAddMenu.tsx",
+    "widths": {
+      "375": "dialogs-375.jpg",
+      "768": "dialogs-768.jpg",
+      "1440": "dialogs-1440.jpg",
+      "3440": "dialogs-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/TopicTree.tsx",
+    "widths": {
+      "375": "dialogs-375.jpg",
+      "768": "dialogs-768.jpg",
+      "1440": "dialogs-1440.jpg",
+      "3440": "dialogs-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Browser/TopicBrowserWindow.tsx",
+    "widths": {
+      "375": "browser-window-375.jpg",
+      "768": "browser-window-768.jpg",
+      "1440": "browser-window-1440.jpg",
+      "3440": "browser-window-3440.jpg"
+    },
+    "reference": "browser-window-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/Toast.tsx",
+    "widths": {
+      "375": "notices-375.jpg",
+      "768": "notices-768.jpg",
+      "1440": "notices-1440.jpg",
+      "3440": "notices-3440.jpg"
+    },
+    "reference": "notices-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/Tooltip.tsx",
+    "widths": {
+      "375": "notices-375.jpg",
+      "768": "notices-768.jpg",
+      "1440": "notices-1440.jpg",
+      "3440": "notices-3440.jpg"
+    },
+    "reference": "notices-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/TooltipDelegate.tsx",
+    "widths": {
+      "375": "notices-375.jpg",
+      "768": "notices-768.jpg",
+      "1440": "notices-1440.jpg",
+      "3440": "notices-3440.jpg"
+    },
+    "reference": "notices-before-1440.jpg"
+  },
+  {
+    "component": "client/src/hooks/useConfirm.tsx",
+    "widths": {
+      "375": "dialogs-375.jpg",
+      "768": "dialogs-768.jpg",
+      "1440": "dialogs-1440.jpg",
+      "3440": "dialogs-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  }
+]

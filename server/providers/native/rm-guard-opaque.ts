@@ -85,18 +85,25 @@ function parameterInnerParts(part: ParameterExpansionPart): WordPart[] {
   ];
 }
 
-/** The scripts held by `$(…)`, backticks and `<(…)` inside these parts, arithmetic included, collected into `found`. */
-export function nestedScripts(parts: WordPart[] | undefined, found: Script[]): void {
+/**
+ * The scripts held by `$(…)`, backticks and `<(…)` inside these parts, arithmetic included, collected into `found`.
+ * A slice or replacement holding code goes to `reread`: read again as one word, as the Rust guard reads it.
+ */
+export function nestedScripts(parts: WordPart[] | undefined, found: Script[], reread: string[]): void {
   for (const part of parts ?? []) {
     if (part.type === "CommandExpansion" || part.type === "ProcessSubstitution") {
       if (part.script) found.push(part.script);
     } else if (part.type === "DoubleQuoted" || part.type === "LocaleString" || part.type === "BraceExpansion" || part.type === "ExtendedGlob") {
-      nestedScripts(part.parts, found);
+      nestedScripts(part.parts, found, reread);
     } else if (part.type === "ParameterExpansion") {
-      nestedScripts(part.operand?.parts, found);
-      nestedScripts(parameterInnerParts(part), found);
+      if ((part.slice || part.replace) && CODE_TEXT.test(part.text)) {
+        reread.push(`: \${_:-${part.text.slice(2, -1)}}`);
+        continue;
+      }
+      nestedScripts(part.operand?.parts, found, reread);
+      nestedScripts(parameterInnerParts(part), found, reread);
     } else if (part.type === "ArithmeticExpansion") {
-      nestedScripts(arithmeticParts(part.expression), found);
+      nestedScripts(arithmeticParts(part.expression), found, reread);
     }
   }
 }
@@ -210,14 +217,19 @@ export function wordSkeleton(word: Word): string {
 }
 
 /** ssh options that take a value as the next word. */
-const SSH_VALUE_OPTIONS = new Set("BbcDEeFIiJLlmOopQRSWw".split(""));
+const SSH_VALUE_OPTIONS = new Set("BbcDEeFIiJLlmOoPpQRSWw".split(""));
 
-/** The words ssh hands to the remote shell: what follows the host, once its options are skipped. */
+/** The words ssh hands to the remote shell: what follows the host and its options, which may come on either side of it. */
 export function sshRemoteWords(args: Word[], literal: (word: Word) => string | null): Word[] {
+  let host = false;
   for (let i = 0; i < args.length; i++) {
     const value = literal(args[i]!);
-    if (value === "--") return args.slice(i + 2);
-    if (value === null || !value.startsWith("-") || value === "-") return args.slice(i + 1);
+    if (value === "--") return args.slice(host ? i + 1 : i + 2);
+    if (value === null || !value.startsWith("-") || value === "-") {
+      if (host) return args.slice(i);
+      host = true;
+      continue;
+    }
     const cluster = value.slice(1);
     const at = [...cluster].findIndex((c) => SSH_VALUE_OPTIONS.has(c));
     if (at >= 0 && at === cluster.length - 1) i++; // `-i key`: the value is the next word

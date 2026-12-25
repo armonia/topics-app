@@ -19,11 +19,13 @@ import { homedir } from "node:os";
 import { tryGetProvider } from "../providers";
 import type { CompletionOptions } from "../providers/types";
 import { CHEAP_MODEL } from "../services/backlog-triage";
+import { linesToJudge } from "./inline-scripts";
 import { decide as nativeDecide, type TurnScope } from "../providers/native/permissions";
 import { checkedOutBranch } from "./checked-out-branch";
 import { isLeasedPushToOwnBranch } from "./leased-push";
 import { PRODUCTION_CHECKOUT_ROOT } from "./live-checkout-branch-guard";
 import { readToolNeedsReview } from "./read-paths";
+import { withInlineCode } from "./shell-inline-code";
 import { isReadOnlyShell } from "./shell-read-only";
 
 export type ReviewVerdict = "allow" | "deny" | "flag";
@@ -83,9 +85,21 @@ function requestPayload(req: ReviewRequest): string {
 export function fixedRefusal(req: ReviewRequest, chat: { free?: boolean; reviewed?: boolean } = { reviewed: true }): string | null {
   if (!SHELL_TOOLS.has(req.toolName)) return null;
   const input = asRecord(req.input);
+  // The line itself, then every script it carries inline: any refusal is enough.
+  for (const command of linesToJudge(String(input.command ?? ""))) {
+    const refusal = lineRefusal(req, { ...input, command }, chat);
+    if (refusal) return refusal;
+  }
+  return null;
+}
+
+function lineRefusal(req: ReviewRequest, input: Record<string, unknown>, chat: { free?: boolean; reviewed?: boolean }): string | null {
   // A chat with no folder still names the server's checkout by its full path.
-  const always = nativeDecide("bash", input, "yolo", { ...req.scope, cwd: req.cwd ?? homedir() });
-  if (!always.allow) return always.reason;
+  // The refusals of every level read plain words: the code a line hands to `bash -c` is written out for them.
+  for (const command of new Set([String(input.command ?? ""), withInlineCode(String(input.command ?? ""))])) {
+    const always = nativeDecide("bash", { ...input, command }, "yolo", { ...req.scope, cwd: req.cwd ?? homedir() });
+    if (!always.allow) return always.reason;
+  }
   if (chat.free) return null;
   const leasedPushIsReviewed = chat.reviewed === true && isLeasedPushToOwnBranch(String(input.command ?? ""), req.cwd);
   const refusal = nativeDecide("bash", input, "auto-apply", { ...req.scope, ...(req.cwd ? { cwd: req.cwd } : {}), leasedPushIsReviewed });

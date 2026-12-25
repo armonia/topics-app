@@ -30,6 +30,8 @@
  *    memory only: across a restart the owed mark wakes it when the board emits
  *    the card again.
  */
+import { internalRequest } from "../lib/abort-cause";
+import { waitPlace } from "../lib/turn-ceiling-door";
 import type { TaskStatus } from "../../shared/board";
 import type { WakeLaunch } from "../lib/wake-adoption";
 import { holdUntilResumed } from "./turn-gate";
@@ -126,6 +128,8 @@ export interface CardOutcomeWakeDeps {
   sessionKeyOfTopic(topicId: string): string | null;
   /** `wake`: send now. `wait`: not now. `row`: this chat cannot take a turn. */
   canWake(sessionKey: string, launch?: WakeLaunch): "wake" | "wait" | "row";
+  /** The chat the card belongs to NOW: an outcome queued before a hand-over follows it (`close-state/handoff.ts`). */
+  openerNow?(taskId: string): string | null;
   /** The project of the chat when its quota brake is on, null otherwise (set by the boot wiring). Absent: never held. */
   pausedProject?(sessionKey: string): string | null;
   log?: (msg: string) => void;
@@ -204,16 +208,24 @@ export function createCardOutcomeWake(deps: CardOutcomeWakeDeps) {
         deps.log?.(`${sessionKey}: the project is paused, ${live.length} card outcome(s) wait for Continua`);
         return;
       }
+      // Over the machine ceiling the outcomes wait their place, still queued, and every check above runs again.
+      if (verdicts.includes("wake") && await waitPlace(sessionKey)) continue;
       // A card whose chat cannot take a turn is dropped; the others go together.
       const batch = live.filter((_, i) => verdicts[i] === "wake");
-      live.forEach((x, i) => { if (verdicts[i] !== "wake") drop(sessionKey, x.frame.id); });
+      live.forEach((x, i) => {
+        if (verdicts[i] === "wake") return;
+        drop(sessionKey, x.frame.id);
+        const opener = deps.openerNow?.(x.frame.id);
+        const heir = opener ? deps.sessionKeyOfTopic(opener) : null;
+        if (heir && heir !== sessionKey && deps.canWake(heir, { taskId: x.frame.id }) !== "row") enqueue(heir, x.frame, x.outcome, x.facts, x.at);
+      });
       pending.delete(sessionKey);
       if (!batch.length) return;
       const url = new URL("http://localhost/api/chat");
       let resp: Response | null = null;
       try {
         resp = await deps.route(
-          new Request(url, {
+          internalRequest(url, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({

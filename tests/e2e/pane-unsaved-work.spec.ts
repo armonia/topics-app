@@ -8,9 +8,9 @@
  * text. Attachments, edits, replies and recordings go through the same hold
  * (`state/pane/residency/heldProjects.test.ts`).
  *
- * @covers LEAK-02
+ * @covers LEAK-02, WINDOW-08
  */
-import { mkdirSync, writeFileSync } from "fs";
+import { mkdirSync, readFileSync, writeFileSync } from "fs";
 import { expect, test, type Page } from "@playwright/test";
 import { createTopic, deleteTopic, seedPaneStore, seedProjectInnerChats, seedProjectPane } from "./helpers/api-fixtures";
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
@@ -92,4 +92,30 @@ test("a file typed in and not saved is still there after opening more projects t
 
   await show(page, first);
   await expect(editor).toContainText(TYPED);
+});
+
+test("the text held by the cap is the one kept on the device, and a save lets the project go", async ({ page }) => {
+  const [first, second, ...others] = projects as [Project, Project, ...Project[]];
+  const editor = projectWindow(page).locator(".cm-content:visible").first();
+  const kept = () => page.evaluate(() => Object.entries({ ...localStorage }).filter(([k]) => k.startsWith("unsaved-text:")).map(([, v]) => (JSON.parse(v) as { text: string }).text));
+  await goToApp(page);
+  await show(page, first);
+  await projectWindow(page).getByRole("treeitem", { name: /notes\.txt/ }).dblclick();
+  await expect(editor).toContainText("first line");
+  await editor.click();
+  await page.keyboard.type(TYPED);
+  await expect.poll(async () => (await kept()).join()).toContain(TYPED);
+
+  for (const p of [second, ...others]) await show(page, p);
+  await expect(shell(page, second)).toHaveCount(0, { timeout: EVICTED_WITHIN_MS });
+  await expect(shell(page, first), "text not saved holds its project").toHaveCount(1);
+  expect(await kept(), "one copy, still its editor's").toHaveLength(1);
+
+  await show(page, first);
+  await editor.click();
+  await page.keyboard.press("ControlOrMeta+s");
+  await expect.poll(() => readFileSync(`${first.dir}/notes.txt`, "utf8")).toContain(TYPED);
+  await expect.poll(kept).toEqual([]);
+  for (const p of [second, ...others]) await show(page, p);
+  await expect(shell(page, first), "saved, it goes like any other").toHaveCount(0, { timeout: EVICTED_WITHIN_MS });
 });

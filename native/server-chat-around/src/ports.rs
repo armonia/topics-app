@@ -538,8 +538,14 @@ pub trait PersonKeyHost: Send + Sync {
     fn approve_key(&self, fingerprint: &str);
     fn send_code(&self) -> impl Future<Output = Result<(), (String, u16)>> + Send;
     fn passkeys(&self) -> Vec<Value>;
-    /// The fingerprint registered.
-    fn register_passkey(&self, body: Value) -> impl Future<Output = Result<String, (String, u16)>> + Send;
+    /// Reads a registration, writing nothing: the passkey and its fingerprint.
+    fn parse_passkey(&self, body: Value) -> Result<(Value, String), (String, u16)>;
+    /// Behind the administrator prompt; the fingerprint registered.
+    fn install_passkey(&self, passkey: Value) -> impl Future<Output = Result<String, (String, u16)>> + Send;
+    /// Spends the person's yes to `approval`, when there is one.
+    fn consume_approval(&self, approval: &str) -> bool;
+    /// Asks for the person's yes to a passkey; a burst is one notice.
+    fn ask_passkey_approval(&self, fingerprint: &str);
     fn key_status(&self) -> impl Future<Output = Map<String, Value>> + Send;
     fn is_verified_person(&self, request: &Request) -> impl Future<Output = bool> + Send;
     /// Whether a key was replaced.

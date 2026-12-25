@@ -691,7 +691,7 @@ describe("perché questa card è ferma", () => {
   test("tetto di spesa: un'altra frase, perché è un'altra mossa", () => {
     const capped = reason({ dispatchState: "queued" }, {
       ahead: 3,
-      dispatchBlock: { kind: "spend", reason: "Tetto di spesa giornaliero raggiunto ($42 negli ultimi 24h su un tetto di $40)." },
+      dispatchBlock: { kind: "spend", reason: "Tetto di consumo giornaliero raggiunto (≈2,1% sett. nelle ultime 24h su un tetto di ≈2,0% sett.)." },
     });
     expect(capped.kind).toBe("spend_cap");
     expect(capped.tone).toBe("stalled");

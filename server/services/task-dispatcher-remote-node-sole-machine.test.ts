@@ -65,6 +65,28 @@ describe("unica macchina idonea", () => {
     expect(h.thread(CARD)).toContain("unica macchina online");
   });
 
+  it("cloud senza posto al lancio: è un'attesa, la card resta in coda e non va mai in review", async () => {
+    let full = true;
+    const h = linuxCard({
+      pcOnline: false, pcCaps: MAC,
+      createRunError: () => (full ? Object.assign(new Error("x: spent; y: over pace"), { reason: "cloud_wait" }) : null),
+    });
+    for (let i = 0; i < 3; i++) {
+      await h.tick();
+      h.advance(10 * 60_000);
+      synced(h);
+    }
+    expect(h.task(CARD)).toMatchObject({ status: "todo", machineId: CLOUD, dispatchError: "x: spent; y: over pace" });
+    expect(h.task(CARD).overflowSkipMachines ?? []).not.toContain(CLOUD);
+    expect(h.thread(CARD)).not.toContain(HEAD);
+
+    full = false;
+    h.advance(60 * 60_000);
+    synced(h);
+    await h.tick();
+    expect(h.task(CARD).status).toBe("in_progress");
+  });
+
   it("una persona che scrive tra i due stalli riporta il conteggio a zero", async () => {
     const h = linuxCard({ pcOnline: false, pcCaps: MAC });
     await stallOnce(h);

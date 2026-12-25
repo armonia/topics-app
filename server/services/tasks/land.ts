@@ -65,7 +65,7 @@ reviewDecision(this: TaskService, { taskId, by, decision, comment, projectId, or
       // and drops that question.
       {
         const next = (decision === "approve" ? "done" : "in_progress") as TaskStatus;
-        const capped = capReviewBounce(this, db, row, "review", taskId, { status: next, description: row.description as string | null }, "human", by);
+        const capped = capReviewBounce(this, db, row, "review", taskId, { status: next, description: row.description as string | null }, "human", by, comment);
         if (capped.status === undefined) {
           if (comment && comment.trim()) this.addComment({ taskId, author: by, content: comment, origin });
           db.prepare("UPDATE tasks SET description = ?, updated_at = ? WHERE id = ?").run(capped.description ?? null, ts, taskId);

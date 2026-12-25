@@ -1,0 +1,12 @@
+[
+  {
+    "component": "client/src/components/Sidebar/SystemStatusPanel.tsx",
+    "widths": {
+      "375": "system-375.jpg",
+      "768": "system-768.jpg",
+      "1440": "system-1440.jpg",
+      "3440": "system-3440.jpg"
+    },
+    "reference": "system-before-1440.jpg"
+  }
+]

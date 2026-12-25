@@ -140,7 +140,7 @@ export type ReasonSignature =
   | "bad_signature"
   | "valid";
 
-/** Quanto indietro può essere un evento. Cinque minuti è la tolleranza di
+/** Quanto indietro (o avanti) può essere un evento. Cinque minuti è la tolleranza di
  *  Stripe: più larga rende utile rigiocare un evento intercettato, più stretta
  *  butta eventi buoni consegnati in ritardo da una rete lenta. */
 export const TOLLERANZA_MS = 300_000;
@@ -218,7 +218,8 @@ export function verificaFirmaWebhook(
 
   // La finestra si controlla PRIMA dell'HMAC: un evento vecchio è da buttare
   // comunque, e non c'è motivo di spendere un digest per dirlo.
-  if (tolleranzaMs > 0 && ora - tsMs > tolleranzaMs) return { ok: false, motivo: "too_old" };
+  // The same tolerance on both sides of the clock.
+  if (tolleranzaMs > 0 && Math.abs(ora - tsMs) > tolleranzaMs) return { ok: false, motivo: "too_old" };
 
   // Il segreto si usa INTERO, prefisso `whsec_` compreso: è la chiave HMAC per
   // come la usa Stripe. Toglierlo produce un digest che non torna mai, ed è

@@ -46,7 +46,7 @@ async function readRows(page: import("@playwright/test").Page): Promise<RowMetri
     // The board and automations rows are not rows of the column: each stands
     // alone above the pinned block and reserves no accordion box (LAYOUT-26,
     // card 058ea722).
-    const standalone = '[data-testid="sidebar-board-generale"], [data-testid="sidebar-automations"]';
+    const standalone = '[data-testid="sidebar-board-generale"], [data-testid="sidebar-agents"]';
     const rows = Array.from(tree.querySelectorAll('[role="treeitem"]')).filter(
       (row) => !row.matches(standalone) && !row.closest(standalone),
     );

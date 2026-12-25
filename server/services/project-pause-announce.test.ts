@@ -58,12 +58,16 @@ describe("announcePauseOpened", () => {
   });
 
   test("alert and bell name Allunga and the unit", () => {
-    const { out, deps } = fixture({ unitOf: () => "currency", limitOf: () => 500 });
+    const { out, deps } = fixture({ unitOf: () => "currency", limitOf: () => 500, pointsPerUsd: () => 0.05 });
     announcePauseOpened(deps, "acme-1", 612);
     expect(out.alerts[0]).toContain("Allunga");
-    expect(out.alerts[0]).toContain("6.12");
-    expect(out.alerts[0]).toContain("5.00");
+    expect(out.alerts[0]).toContain("in pausa, ≈0,31% sett. sul limite di ≈0,25% sett. nelle 24 ore.");
+    expect(out.notices[0]!.body).toStartWith("≈0.31% wk in 24 hours, limit ≈0.25% wk.");
     expect(out.notices[0]!.body).toContain("extend");
+    const noRate = fixture({ unitOf: () => "currency", limitOf: () => 500 });
+    announcePauseOpened(noRate.deps, "acme-1", 612);
+    expect(noRate.out.alerts[0]).toContain("in pausa, oltre il limite delle 24 ore.");
+    expect(noRate.out.notices[0]!.body).toStartWith("Over its 24 hour limit.");
     const second = fixture();
     announcePauseOpened(second.deps, "acme-1", 10.4);
     expect(second.out.alerts[0]).toContain("10.4%");

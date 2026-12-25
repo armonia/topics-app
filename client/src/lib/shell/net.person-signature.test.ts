@@ -350,6 +350,26 @@ describe('enrollPersonKey', () => {
     expect(JSON.parse(String(sent[0]!.init?.body))).toEqual({ fingerprint: 'abcdef0123456789' });
   });
 
+  test('both approvals go out signed through the real shim, after the server asks', async () => {
+    for (const [kind, path] of [[undefined, '/api/person-key/approve'], ['passkey', '/api/person-passkey/approve']] as const) {
+      await install();
+      expect(await key.approvePersonKey((p, init) => wrappedFetch()(p, init), 'abcdef0123456789', kind)).toBe(true);
+      expect(calls.at(-1)!.url).toBe(`${PROXY}${path}`);
+      expect(calls.at(-1)!.headers.get('X-Topics-Person-Signature')).toBe(SIGNED);
+    }
+  });
+
+  test('a new scheduled job goes out signed through the real shim, after the server asks', async () => {
+    await install();
+    const before = globalThis.fetch;
+    w.fetch = w.window!.fetch;
+    try {
+      const { scheduledJobsApi } = await import('../scheduledJobs');
+      await scheduledJobsApi.create({ name: 'n' } as never);
+      expect(calls.at(-1)!.headers.get('X-Topics-Person-Signature')).toBe(SIGNED);
+    } finally { w.fetch = before; }
+  });
+
   /** A server that answers `status` to the question and records everything it is sent. */
   const server = (status: object, sent: string[] = []) => async (path: string, init?: RequestInit) => {
     sent.push(`${init?.method ?? 'GET'} ${path}`);

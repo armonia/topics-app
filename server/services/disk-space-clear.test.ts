@@ -30,7 +30,7 @@ afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 const idle: MachineUse = { commands: [{ command: "/sbin/launchd", lately: false }], heldPaths: ["/dev/null"] };
 const CLEAN = ["npm", "cache", "clean", "--force"];
-const found = (dir: string) => ({ paths: [dir], target: { dir, argv: CLEAN, env: {} } });
+const found = (dir: string) => ({ paths: [dir], targets: [{ dir, argv: CLEAN, env: {} }] });
 const DAY = 24 * 60 * 60 * 1000;
 let clock = 1_000_000_000_000;
 const entry = (over: Partial<SpaceEntry> = {}): SpaceEntry => ({
@@ -106,7 +106,7 @@ describe("only what comes back", () => {
   test("an entry that does not regenerate, is only shown, or whose folder is not recognized cannot be cleared nor turned on", async () => {
     const entries = [
       entry({ id: "keeps", regenerates: false }), entry({ id: "shown", command: null, shownOnly: "command-removes-more" }),
-      entry({ id: "pip", locate: async () => ({ paths: [cache], target: null }) }),
+      entry({ id: "pip", locate: async () => ({ paths: [cache], targets: [] }) }),
     ];
     const space = service(entries);
     await space.measureAll();
@@ -119,7 +119,7 @@ describe("only what comes back", () => {
   });
 
   test("a folder that changes between the measure and the command is left alone", async () => {
-    for (const second of [{ paths: [cache], target: null }, found(join(root, "other"))]) {
+    for (const second of [{ paths: [cache], targets: [] }, found(join(root, "other"))]) {
       let looks = 0;
       const space = service([entry({ locate: async () => (looks++ === 0 ? found(cache) : second) })]);
       expect((await clearAndWait(space)).last).toMatchObject({ result: "shown-only", freedBytes: 0 });
@@ -377,6 +377,21 @@ describe.each(gestures)("%s is the person's", (_name, method, path, body, done) 
     process.env.TOPICS_REQUIRE_PERSON_SIGNATURE = "1";
     await refused({ headers: INTERFACE_MARK });
   });
+});
+
+test("the quiet hours: the person's, in range, and only where the entry has them", async () => {
+  clearTestKey();
+  setRootAnchorForTests(null);
+  try {
+    const space = service([entry({ quietHours: 6 }), entry({ id: "pip" })]);
+    const set = (id: string, body: unknown, as?: As) => ask(space, "PUT", `/api/disk-space/entries/${id}`, body, as);
+    expect((await set("npm", { quietHours: 1 }, { headers: AGENT })).status).toBe(403);
+    for (const wrong of [{ quietHours: 0 }, { quietHours: 1.5 }, { quietHours: "6" }, { quietHours: 721 }, { quietHours: 2, auto: true }]) expect((await set("npm", wrong)).status).toBe(400);
+    expect((await set("pip", { quietHours: 2 })).status).toBe(409);
+    expect(space.state().entries.map((e) => e.quietHours)).toEqual([6, null]);
+    expect((await set("npm", { quietHours: 2 })).body).toMatchObject({ entries: [{ quietHours: 2, auto: false }, {}] });
+    expect(service([entry({ quietHours: 6 })]).state().entries[0]!.quietHours).toBe(2);
+  } finally { setRootAnchorForTests(undefined); }
 });
 
 test("the safe direction stays open to anyone: turning off, reading, measuring", async () => {

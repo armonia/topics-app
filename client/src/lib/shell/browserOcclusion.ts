@@ -21,7 +21,7 @@ import { isTauri } from './index';
 
 /** Selector matching any HTML overlay that can float over a browser pane.
  *  `[role="tooltip"]` since 2026-09-04: both tooltip components portal a
- *  `role="tooltip"` node at `z-[100]`, and without this entry a hint on a
+ *  `role="tooltip"` node on the notices plane (`Z_NOTICE`), and without this entry a hint on a
  *  toolbar button above a browser pane painted UNDER the native webview. The
  *  intersection rule keeps the cost where it belongs: a hint that does not
  *  overlap the pane freezes nothing.

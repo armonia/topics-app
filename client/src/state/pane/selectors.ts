@@ -99,8 +99,10 @@ export function filterVisiblePaneIds(
   panes: Record<string, Pane>,
   spaces: Record<string, SpaceMeta> | undefined,
   activeSpaceId: string,
+  /** A window can draw a group's tabs in another one (`shownSpace`). */
+  shownIn: (spaceId: string) => string = (id) => id,
 ): string[] {
-  return paneIds.filter((id) => resolvePaneSpace(panes[id], spaces) === activeSpaceId);
+  return paneIds.filter((id) => shownIn(resolvePaneSpace(panes[id], spaces)) === activeSpaceId);
 }
 
 /**
