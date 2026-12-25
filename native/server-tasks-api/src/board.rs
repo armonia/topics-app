@@ -2,7 +2,8 @@
 //! project-scoped, actor "human".
 
 use serde_json::{json, Value};
-use topics_server_core::js;
+use topics_server_core::rusqlite::{self, Connection};
+use topics_server_core::{js, step_owners};
 
 use crate::api::Reply;
 use crate::board_list::{board_list_body, parse_done_limit, ListQuery};
@@ -612,7 +613,12 @@ fn review(call: &mut Call, board: &Board, project_id: &str, task_id: &str) -> Ro
     }
     // The land and publish labels merge under any decision, a "reject" included.
     let said = str_of(&body, "comment").unwrap_or("");
-    if approve || truthy(&call.ports.is_land_action_label(json!(said))?) || truthy(&call.ports.is_publish_action_label(json!(said))?) {
+    // A card a person took is not sent back by an agent either.
+    if approve
+        || truthy(&call.ports.is_land_action_label(json!(said))?)
+        || truthy(&call.ports.is_publish_action_label(json!(said))?)
+        || owners_read(call, task_id, step_owners::is_held)?
+    {
         if let Some((code, refusal)) = persons_approval(call, project_id, task_id)? {
             return status(code, refusal);
         }
@@ -917,14 +923,21 @@ fn waits_for_a_yes(call: &Call, card: &Value) -> Result<bool, PortError> {
         && !truthy(&card["archived"]))
 }
 
-/// Is the approval of this card a person's (`approvalIsPersons`, the card's own
-/// choice)? Then every door that approves or merges it is theirs alone.
+/// Is the approval of this card a person's (`approvalIsPersons`)? Then every
+/// door that approves or merges it is theirs alone.
 fn persons_approval(call: &mut Call, project_id: &str, task_id: &str) -> Result<Option<(u16, Value)>, PortError> {
     let card = call.task(task_id, Some(project_id))?.unwrap_or(Value::Null);
-    if !matches!(str_of(&card, "autoMergeIntent"), Some("no" | "ai_ask")) || truthy(&call.ports.is_person_by_interface(call.headers())?) {
+    let marked = matches!(str_of(&card, "autoMergeIntent"), Some("no" | "ai_ask"));
+    if !(marked || owners_read(call, task_id, step_owners::approval_is_persons)?) || truthy(&call.ports.is_person_by_interface(call.headers())?) {
         return Ok(None);
     }
     Ok(Some((403, call.ports.person_only_body(json!("approving this card"))?)))
+}
+
+/// A read of who does the card's steps; an error is an error, never "nobody chose".
+fn owners_read(call: &Call, task_id: &str, read: fn(&Connection, &str) -> rusqlite::Result<bool>) -> Result<bool, PortError> {
+    let id = task_id.to_string();
+    call.ports.db().read_blocking(move |db| read(db, &id)).map_err(|e| PortError::new(e.to_string()))
 }
 
 /// `svc.boundRootOf(id)` when there is a dispatcher.

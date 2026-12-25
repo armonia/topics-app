@@ -5,6 +5,7 @@
 use std::sync::Arc;
 
 use serde_json::Value;
+use topics_server_core::step_owners;
 use topics_server_dispatcher::ports::{PortError, PortResult, TaskStore};
 use topics_server_tasks::{AddCommentArgs, ListTasksInput, ReviewDecisionArgs, Task, TaskComment, TaskError, TaskService, UpdateArgs};
 
@@ -321,6 +322,10 @@ impl TaskStore for DispatcherHost {
 
     fn is_dispatch_blocked(&self, task_id: &str) -> PortResult<bool> {
         self.read_card(|svc| svc.is_dispatch_blocked(task_id))
+    }
+
+    fn agent_barred(&self, task_id: &str) -> PortResult<bool> {
+        self.read_card(|svc| Ok(step_owners::agent_barred(svc.db, task_id)?))
     }
 
     fn list_blocked_by(&self, task_id: &str) -> PortResult<Vec<Value>> {
