@@ -6,11 +6,10 @@
 
 import type { CloudAccountRotation } from "./accounts";
 import { readFile } from "node:fs/promises";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
 import type { BundleResult, CreateRunBody, NodeRunComment, NodeRunReport } from "../../services/node-client";
 import { CloudQuotaError, CloudWaitError, createCloudSlots, isQuotaRefusal, measureCloudSlots } from "./slots";
 import { createAccountLoad } from "./account-load";
+import { createRunStore, type PersistedRun } from "./run-store";
 import { sessionPrompt } from "./session-prompt";
 import { createRepoRefusals, type RepoRefusal } from "./repo-refusals";
 import { CloudApi, CloudRepoAccessError, CloudSetupError, cloudApiIsReal, type CloudEvent, type CloudSource } from "./api";
@@ -208,7 +207,6 @@ interface CloudRun extends PushWatch {
 }
 
 /** `account`: the login folder that created the session; every later call goes through it. */
-interface PersistedRun { taskId: string; originUrl: string; branch: string; account?: string; startedAt?: number }
 
 const ORIGIN_RETRIES = 10;
 /** Times the usual silence allowed while a background command is open: 45 minutes instead of 15. */
@@ -225,23 +223,7 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
   const stallMs = deps.stallMs ?? 15 * 60_000;
   const now = deps.now ?? Date.now;
 
-  function loadPersisted(): Record<string, PersistedRun> {
-    if (!deps.statePath || !existsSync(deps.statePath)) return {};
-    try { return JSON.parse(readFileSync(deps.statePath, "utf8")) as Record<string, PersistedRun>; }
-    catch { return {}; }
-  }
-  function savePersisted(all: Record<string, PersistedRun>) {
-    if (!deps.statePath) return;
-    mkdirSync(dirname(deps.statePath), { recursive: true });
-    const tmp = `${deps.statePath}.tmp`;
-    writeFileSync(tmp, JSON.stringify(all, null, 2));
-    renameSync(tmp, deps.statePath);
-  }
-  function persist(sid: string, run: PersistedRun) { savePersisted({ ...loadPersisted(), [sid]: run }); }
-  function forget(sid: string) {
-    const all = loadPersisted();
-    if (sid in all) { delete all[sid]; savePersisted(all); }
-  }
+  const { load: loadPersisted, persist, forget, settle } = createRunStore(deps.statePath);
 
   const load = createAccountLoad({ now, persisted: loadPersisted, runs });
 
@@ -527,6 +509,7 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
       // After a restart the lane relaunches the same card: the live session is resumed.
       for (const [sid, p] of Object.entries(loadPersisted())) {
         if (p.taskId !== body.originTaskId) continue;
+        if (p.delivered) { runs.delete(sid); forget(sid); continue; } // a new round: that session is over
         if (!runs.has(sid)) runs.set(sid, newRun(p));
         return { runId: sid };
       }
@@ -708,7 +691,7 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
 
       if (run.failed) {
         runs.delete(input.runId);
-        forget(input.runId);
+        settle(input.runId);
         comments.push({
           id: run.resultId ?? `result-${input.runId}`, author: "agent", kind: "delivery", createdAt: new Date().toISOString(),
           content: `La sessione cloud è finita con un errore${run.resultText ? `: ${run.resultText}` : "."}\n\nSessione: ${link}`,
@@ -739,7 +722,7 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
         return { status: "in_progress", dispatchState: "working", dispatchError: null, comments, ...EMPTY };
       }
       runs.delete(input.runId);
-      forget(input.runId);
+      settle(input.runId);
       comments.push({
         id: run.resultId ?? `result-${input.runId}`, author: "agent", kind: "delivery", createdAt: new Date().toISOString(),
         content: `${run.resultText || "Sessione cloud finita."}\n\nSessione: ${link}`,
@@ -790,8 +773,9 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
       // A session already finished and delivered is not touched: the delivery note links it, and
       // archiving it because the card goes back would take its history away from whoever reviews.
       const live = runs.get(input.runId);
-      if (live?.finished) { runs.delete(input.runId); return; }
-      if (!live && !(input.runId in loadPersisted())) return;
+      const kept = loadPersisted()[input.runId];
+      if (live?.finished || kept?.delivered) { runs.delete(input.runId); forget(input.runId); return; }
+      if (!live && !kept) return;
       await stop(input.runId);
     },
   };
