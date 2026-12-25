@@ -342,6 +342,20 @@ export function formatAgentTools(inv: AgentToolsInventory): string {
   return lines.join("\n");
 }
 
+const SECRET_KEY = /(token|secret|password|passphrase|api_?key|authorization|cookie|privatekey)$|^(env|headers)$/i;
+
+/** Blanks every text held under a key that names a secret. Numbers stay: `tokens` of usage are counts. */
+function maskSecrets(text: string): string {
+  const blank = (v: unknown): unknown =>
+    typeof v === "string" ? (v ? "<hidden>" : v)
+      : Array.isArray(v) ? v.map(blank)
+      : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, blank(x)])) : v;
+  const walk = (v: unknown): unknown =>
+    Array.isArray(v) ? v.map(walk)
+      : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, SECRET_KEY.test(k) ? blank(x) : walk(x)])) : v;
+  try { return JSON.stringify(walk(JSON.parse(text))); } catch { return text; }
+}
+
 /**
  * Read the local API with the daemon token, without the token ever reaching the
  * caller: agents are kept out of `daemon-state.json`. GET only, `/api/` and
@@ -353,7 +367,7 @@ export async function readApi(path: string, state: { port: number; token: string
     headers: { authorization: `Bearer ${state.token}` },
     signal: AbortSignal.timeout(60_000),
   }, doFetch);
-  return { status: res.status, text: (await res.text()).replaceAll(state.token, "<token>") };
+  return { status: res.status, text: maskSecrets(await res.text()).replaceAll(state.token, "<token>") };
 }
 
 async function cmdApi(path: string) {

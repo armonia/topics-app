@@ -31,7 +31,7 @@ import { noteExternalWaitFrame } from "./attention/external-waits";
 import { knownProjectDirs, isInsideKnownProject, topicProjectPathsOf } from "./services/known-project-dirs";
 import { isInsideDir } from "./lib/path-containment";
 import { realPathForNewEntry } from "./lib/real-path";
-import { isTopicsSecretPath } from "./lib/topics-secret-path";
+import { isOffLimits } from "./lib/shell-guard";
 import { homeDir } from "./lib/broad-cwd";
 import { isTopicSilenced } from "./push-triggers";
 import { configureAttentionStore } from "./attention/store";
@@ -1183,9 +1183,9 @@ export function createAppContext(baseDir: string): AppContext {
       expanded = inputPath.replace(/^~/, home);
     }
     const resolved = resolve(expanded);
-    if (isTopicsSecretPath(resolved)) return null;
+    if (isOffLimits(resolved)) return null;
     const real = realPathForNewEntry(resolved);
-    if (real === null || isTopicsSecretPath(real)) return null;
+    if (real === null || isOffLimits(real)) return null;
     const isAllowed = allowedBases.some(base => isInsideDir(resolved, base));
     if (!isAllowed) {
       console.warn(`[Security] Path access denied: ${inputPath} -> ${resolved}`);
@@ -1277,11 +1277,11 @@ export function createAppContext(baseDir: string): AppContext {
       expanded = inputPath.replace(/^~/, home);
     }
     const resolved = resolve(expanded);
-    if (isTopicsSecretPath(resolved)) return null;
+    if (isOffLimits(resolved)) return null;
     // Il confronto è sul path REALE: senza `realpath` un symlink dentro un
     // progetto noto è una porta verso qualunque punto del disco.
     const real = realPathForNewEntry(resolved);
-    if (real === null || isTopicsSecretPath(real)) return null;
+    if (real === null || isOffLimits(real)) return null;
     if (!isInsideKnownProject(real, allowedProjectDirs())) {
       // Prima di negare, si guarda una volta se la lista è solo VECCHIA — vedi
       // `allowedProjectDirsFresh`. Il confine non cambia: cambia solo che non
@@ -1352,13 +1352,13 @@ export function createAppContext(baseDir: string): AppContext {
 
   function isPathAllowed(filepath: string): boolean {
     const resolved = resolve(filepath);
-    if (isTopicsSecretPath(resolved)) return false;
+    if (isOffLimits(resolved)) return false;
     const allowed = isInsideDir(resolved, UPLOADS_DIR)
       || isInsideDir(resolved, CONTEXT_DIR)
       || ALLOWED_MEDIA_BASES.some((base) => isInsideDir(resolved, base));
     if (!allowed) return false;
     const real = realPathForNewEntry(resolved);
-    return real !== null && !isTopicsSecretPath(real);
+    return real !== null && !isOffLimits(real);
   }
 
   // Same two roots as the allowlist: the media a turn produced can land in

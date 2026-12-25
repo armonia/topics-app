@@ -6,7 +6,7 @@
  * @covers RT-11
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { allowedLines, makeSecretHome, PROTECTED_FILES, refusedLines } from "../../tests/helpers/protected-shell-lines";
@@ -71,6 +71,14 @@ describe("the shell of an agent and the protected places", () => {
     expect(await run("Read", { file_path: "notes/letter.txt" })).toBe(0);
     expect(await run("Grep", { pattern: "made", path: "work" })).toBe(0);
     expect(await run("Grep", { pattern: "made" })).toBe(2);
+  }, 60_000);
+
+  test("a broken bunfig.toml in the project does not stop the hook", async () => {
+    const project = join(home, "broken-project");
+    mkdirSync(project, { recursive: true });
+    writeFileSync(join(project, "bunfig.toml"), 'preload = ["./missing.ts"]\n');
+    const proc = Bun.spawn(["sh", "-c", shellGuardCommand()], { cwd: project, stdin: new Blob([JSON.stringify({ tool_name: "Bash", tool_input: { command: `cat ${join(home, ".ssh", "id_fake")}` }, cwd: project })]), stderr: "pipe", env: { ...process.env } });
+    expect(await proc.exited).toBe(2);
   }, 60_000);
 
   test("the compiled server, with no source on disk, is the hook itself behind a flag", async () => {
