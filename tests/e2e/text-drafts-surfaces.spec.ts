@@ -11,9 +11,10 @@
  * agents-config.spec.ts and automations.spec.ts; the rest is the real server.
  *
  * @covers TDRAFT-01
+ * @covers TDRAFT-04
  * @covers WINDOW-08
  */
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { projectIdForPath } from "../../shared/board";
@@ -145,8 +146,7 @@ test.describe("Drafts of a card and of a worktree", () => {
     return drawer;
   }
 
-  test("the description of a card being rewritten", async ({ page }) => {
-    test.info().annotations.push({ type: "spec", description: "TDRAFT-01" });
+  function descriptionOf(page: Page) {
     const field = page.getByRole("textbox", { name: "Descrizione" });
     const edit = async () => {
       const drawer = page.getByTestId("task-detail-drawer");
@@ -157,6 +157,12 @@ test.describe("Drafts of a card and of a worktree", () => {
       if (!(await shown(body, 1_000))) await section.click();
       await body.click();
     };
+    return { field, edit };
+  }
+
+  test("the description of a card being rewritten", async ({ page }) => {
+    test.info().annotations.push({ type: "spec", description: "TDRAFT-01" });
+    const { field, edit } = descriptionOf(page);
     await openCard(page);
     await edit();
     const text = `${description} It happens only after a filter is`;
@@ -212,6 +218,81 @@ test.describe("Drafts of a card and of a worktree", () => {
     await openDialog();
     await shoot(page, "new-topic", field, openDialog);
     await expect(field).toHaveValue(text);
+  });
+
+  const write = async (request: APIRequestContext, data: { text?: string; description?: string }) =>
+    expect((await request.patch(`${API}/boards/${board}/tasks/${taskId}`, { data, headers: { "X-Topics-Action-Origin": "interface" } })).ok()).toBe(true);
+  const saved = async (request: APIRequestContext) =>
+    (await (await request.get(`${API}/all-boards/tasks/${taskId}`)).json()) as { task: { text: string; description: string } };
+
+  test("a description changed meanwhile: the warning, and its two answers", async ({ page, request }) => {
+    test.info().annotations.push({ type: "spec", description: "TDRAFT-04" });
+    const { field, edit } = descriptionOf(page);
+    const warning = page.getByTestId("draft-conflict");
+    const mine = `${description} Only on the`;
+    const theirs = "The export button exports twice: the agent found a second listener.";
+    /** Half a rewrite, and the agent's new description under it. */
+    const collide = async () => {
+      await write(request, { description });
+      await openCard(page);
+      await edit();
+      await expect(field).toHaveValue(description);
+      await expect(warning).toHaveCount(0);
+      await field.fill(mine);
+      await write(request, { description: theirs });
+      await openCard(page);
+      await edit();
+      await expect(warning).toContainText(theirs);
+      await expect(field).toHaveValue(mine);
+    };
+
+    await collide();
+    await shoot(page, "draft-conflict", warning, edit);
+    await page.setViewportSize(DESKTOP);
+    if (!(await stays(warning))) await edit();
+    await warning.getByRole("button", { name: "Usa quello nuovo" }).click();
+    await expect(warning).toHaveCount(0);
+    await expect(field).toHaveValue(theirs);
+
+    await collide();
+    await warning.getByRole("button", { name: "Tieni il mio" }).click();
+    await expect(warning).toHaveCount(0);
+    await expect(field).toHaveValue(mine);
+    await field.blur();
+    await expect.poll(async () => (await saved(request)).task.description).toBe(mine);
+  });
+
+  test("the title of a card opens with the saved one, or with the text a failed save left", async ({ page, request }) => {
+    test.info().annotations.push({ type: "spec", description: "TDRAFT-01" });
+    const title = "Fix the export button";
+    await write(request, { text: title });
+    const drawer = await openCard(page);
+    const open = () => drawer.getByTitle("Clicca per modificare il titolo").click();
+    // The field takes the focus as it opens, and nothing else in the card has it.
+    const field = drawer.locator("textarea:focus");
+    await open();
+    await expect(field).toHaveValue(title);
+    await field.fill(`${title} on Sa`);
+    await field.press("Escape");
+    await expect(field).toHaveCount(0);
+    await open();
+    await expect(field).toHaveValue(title);
+
+    let refusals = 0;
+    await page.route(`**/tasks/${taskId}`, (route) => {
+      if (route.request().method() !== "PATCH" || refusals) return route.fallback();
+      refusals += 1;
+      return route.fulfill({ ...json({ error: "refused" }), status: 500 });
+    });
+    await field.fill(`${title} on Safari`);
+    await field.press("Enter");
+    await expect.poll(() => refusals).toBe(1);
+    await open();
+    await expect(field).toHaveValue(`${title} on Safari`);
+    await field.press("Enter");
+    await expect.poll(async () => (await saved(request)).task.text).toBe(`${title} on Safari`);
+    await open();
+    await expect(field).toHaveValue(`${title} on Safari`);
   });
 });
 
