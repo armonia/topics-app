@@ -44,6 +44,7 @@ topics-server-fleet = { path = "../server-fleet" }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["test-util"] }
+topics-server-db = { path = "../server-db" }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

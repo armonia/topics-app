@@ -266,6 +266,7 @@ pub fn is_read_only_in(words: &[String], folder: &str) -> bool {
 }
 
 /// `cd <the agent's folder>`: the path the server knows, or the real one, and no other.
+/// Compared as text: `Path` equality would drop a `/.` that Bun does not accept.
 fn enters_own_folder(command: &[String], folder: &str) -> bool {
     let Some(real) = real_path(Path::new(folder)) else { return false };
     let plain = |path: &str| match path.trim_end_matches('/') {
@@ -274,7 +275,7 @@ fn enters_own_folder(command: &[String], folder: &str) -> bool {
     };
     let [cd, target] = command else { return false };
     let target = plain(target);
-    cd == "cd" && (target == plain(folder) || Path::new(&target) == real) && real_path(Path::new(&target)).as_ref() == Some(&real)
+    cd == "cd" && (target == plain(folder) || Some(target.as_str()) == real.to_str()) && real_path(Path::new(&target)).as_ref() == Some(&real)
 }
 
 /// Whether the whole line is made of reads from the closed list, on paths the agent may open.
