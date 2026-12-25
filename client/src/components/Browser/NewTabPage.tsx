@@ -183,9 +183,9 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
   // A long text has room, and so has a width that changed: measured in a pane
   // still being laid out, an empty field would stay tall.
   const grow = useFieldHeight(inputRef, rootRef, `${asked ?? ''}\n${text}`);
-  // The rows scroll under the field: a new text starts from its first row, which is the chosen one.
-  // Not on any change of the list: a chat updated meanwhile must not move what a finger scrolled.
-  useLayoutEffect(() => { if (over && rootRef.current) rootRef.current.scrollTop = 0; }, [over, text, asked, historyFilter]);
+  // A new text starts from its first row, the chosen one. A chat updated meanwhile must not move what a finger scrolled.
+  const isOver = !!over;
+  useLayoutEffect(() => { if (isOver && rootRef.current) rootRef.current.scrollTop = 0; }, [isOver, text, asked, historyFilter]);
   useLayoutEffect(() => {
     const el = rootRef.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
@@ -305,8 +305,7 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
     const place = NEW_TAB_PLACES[id];
     if ('page' in place) { goTo(() => emit('topics:open-utility', { type: place.page })); return; }
     // A form opens in its own home, over whatever is there: the tab stays.
-    setText('');
-    openHome(place.home);
+    act(() => openHome(place.home));
   };
 
   /** The site and its pages leave the history, and with them every row they gave. */
@@ -424,7 +423,7 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
           ...base, value: row.id, text: row.label, verb: tr(row.record ? 'newTab.history.reopen' : 'newTab.seen.verb'),
           icon: row.url ? <BrowserFavicon url={row.url} faviconUrl={row.favicon} size={ICON} /> : <Clock size={ICON} />,
           detail: [tr(row.record ? 'newTab.history.closed' : 'newTab.seen.when', { when }), row.detail].filter(Boolean).join(' · '),
-          keys: row.record && row.record === lastClosed ? shortcut('T', { shift: true }) : undefined,
+          keys: row.record && row.record.id === lastClosed?.id && row.record.closedAt === lastClosed.closedAt ? shortcut('T', { shift: true }) : undefined,
           mark: asked === 'history' ? text : undefined,
           forget: row.url && !row.record ? () => forget(row.url!) : undefined,
           run: () => { if (row.record) launch({ kind: 'reopen', record: row.record }); else if (row.url) navigate(row.url); },
@@ -625,7 +624,7 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
   const option = (row: NewTabRow) => (
     <NewTabOption key={row.key} id={optionId(row.key)} row={row} active={row.key === activeKey} enterLabel={tr('newTab.enter')} modLabel={MOD} forgetLabel={tr('newTab.forget', { host: siteKeyOf(row.value) })} onHover={() => pick(row.key)} />
   );
-  const heading = 'mb-1.5 text-compact font-semibold text-app-text-secondary';
+  const heading = 'pb-1.5 text-compact font-semibold text-app-text-secondary';
   /** Over the page the rows scroll under the field; in a tab they are its card. */
   const listed = !empty && rows.length > 0 && (
     <div role={over ? 'group' : 'listbox'} id={over ? undefined : listId} aria-label={tr('newTab.results')} className={over ? '' : 'border-t border-app-border p-1.5'} data-testid="new-tab-rows">

@@ -115,7 +115,7 @@ describe('cruscotto auto-dispatch', () => {
     const none = text(renderToStaticMarkup(<DispatchDashboardView capacity={capacity} snapshot={snapshot} queue={[]} now={NOW} />));
     expect(none).toContain('Nessuna card è ferma per un guasto.');
   });
-  test('coda: progetto, età, e «Avvia comunque» solo sulla prima e solo se aspetta memoria', () => {
+  test('coda: progetto, età, e «Riprendi ora» solo sulla prima e solo se aspetta memoria', () => {
     const idle = { ...capacity, running: 0 } as DispatchCapacity;
     const html = renderToStaticMarkup(<DispatchDashboardView capacity={idle} snapshot={snapshot} queue={queue} now={NOW} onStartNow={() => {}} />);
     expect(html.match(/data-testid="dispatch-dashboard-queue-project"/g)?.length).toBe(2);

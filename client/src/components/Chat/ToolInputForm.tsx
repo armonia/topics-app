@@ -13,6 +13,7 @@ import { questionImageRefs } from '../../../../shared/ask-images';
 import { Spinner } from '../Shared/Spinner';
 import { ActionsPanel } from './ActionsPanel';
 import { AskApprovedCards } from './AskApprovedCards';
+import { AskEnabledJobs } from './AskEnabledJobs';
 
 /** Extract a human-readable message from a rejected submit. `onSubmit`
  *  rejects with `{ status, message }` on HTTP errors, but a thrown Error or
@@ -485,6 +486,11 @@ function QuestionsForm({
                 </div>
                 {opt.image && <OptionImage question={q} image={opt.image} label={rec.label} />}
               </label>
+              {sessionKey && opt.enable_job_ids && opt.enable_job_ids.length > 0 && (
+                <div className="pl-7 pr-1.5 pb-1">
+                  <AskEnabledJobs sessionKey={sessionKey} toolCallId={toolCallId} jobIds={opt.enable_job_ids} />
+                </div>
+              )}
               {/* Outside the label: following a card's link must not pick the option. */}
               {sessionKey && opt.approve_task_ids && opt.approve_task_ids.length > 0 && (
                 <div className="pl-7 pr-1.5 pb-1">

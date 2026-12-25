@@ -19,6 +19,7 @@ import { draftTextKey, registerProjectNewChat, setDraftDirty } from '../state/dr
 import { DEFAULT_TOPIC_ICON } from './topicIcons';
 import { markTabPermanent } from './previewTabs';
 import { basename } from './path-utils';
+import { writeTypedText } from './typedTextStorage';
 import { buildTerminalSessionBody, TERMINAL_AGENT_LABELS } from './terminalAgents';
 import { createTerminalSession, renameTerminalSession } from './terminalActions';
 import { setPendingTerminalPaste } from './pendingTerminalPaste';
@@ -69,7 +70,7 @@ const settle = (seat: NewTabSeat, pane: Pane) => {
 };
 
 const seedComposer = (id: string, text: string) => {
-  try { localStorage.setItem(draftTextKey(id), text); } catch { /* storage denied: the field opens empty */ }
+  try { writeTypedText(text.length, () => localStorage.setItem(draftTextKey(id), text)); } catch { /* storage denied: the field opens empty */ }
   setDraftDirty(id, true);
 };
 

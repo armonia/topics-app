@@ -91,6 +91,8 @@ import { applyMessagePreview, clearTopicPreview, hydrateTopicPreviews } from '..
 import { isMachineRow } from '../components/Chat/machineRow';
 import { ownTurnEcho } from './senderAlsoSees';
 import { resolveTerminalBrowserContext } from '../state/browserSpawner';
+import { claimAgentPage } from '../components/Browser/agentPageFiling';
+import { useAgentPageFiling } from '../components/Browser/useAgentPageFiling';
 import {
   buildTerminalSessionBody,
   normalizeTerminalAgent,
@@ -775,7 +777,13 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
           if (!orphanTopicIdsToPurge.includes(id)) orphanTopicIdsToPurge.push(id);
           return false;
         }
-        if (topic.archived) return false;
+        if (topic.archived) {
+          // Purged, not only filtered: REORDER_PANES cannot drop a pane, so one
+          // left in the store comes back with every store change and is evicted
+          // again, until React stops the app ("Maximum update depth exceeded").
+          if (!orphanTopicIdsToPurge.includes(id)) orphanTopicIdsToPurge.push(id);
+          return false;
+        }
         // A project-bound chat lives INSIDE its project window: convert the
         // standalone pane into a project pane and purge the loose chat pane.
         // TASK WORKSPACE sessions also route here (into their own per-task
@@ -1028,6 +1036,11 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     }
   }, [isMobile, setSidebarCollapsed, openPanelsRef, topicsRef, owningRenderedProject, closedTabs, removeClosedTab]);
 
+  // A chat that is not on screen still owns the pages of its agent.
+  const agentPageDeps = useAgentPageFiling({
+    isMobile, topics, openPanelsRef, focusedPanelIdRef, owningRenderedProject, onWSMessage,
+  });
+
   // Server fallback for open_browser_pane: when the normal broadcast
   // (browser:navigate / browser:open-near-pane) mounted NO visible pane in any
   // rendered cell — because the spawner terminal/topic isn't a tab anywhere — the
@@ -1040,6 +1053,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
   useEffect(() => {
     return onWSMessage((msg) => {
       if (msg.type === 'browser:force-open' && msg.contextId) {
+        if (claimAgentPage({ ...msg, contextId: msg.contextId }, agentPageDeps())) return;
         // A project window may already OWN this browser: it claimed the earlier
         // `browser:open-near-pane` (the spawner terminal/chat is a tab in its
         // layout) and mounted the pane beside that pane. force-open is only a
@@ -1100,7 +1114,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
         openBrowserPane(msg.contextId);
       }
     });
-  }, [onWSMessage, openBrowserPane, owningRenderedProject, openPanelsRef, topicsRef]);
+  }, [onWSMessage, openBrowserPane, owningRenderedProject, openPanelsRef, topicsRef, agentPageDeps]);
 
   // Reconcile: a browser pane OWNED by a project window must never ALSO live at
   // the app level (group:default). The force-open fallback racing a project's

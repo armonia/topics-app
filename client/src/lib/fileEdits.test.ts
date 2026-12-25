@@ -85,6 +85,18 @@ describe('a file open in an editor', () => {
   });
 });
 
+describe('a file that may hold keys', () => {
+  test('says at every change that only a save keeps the text, by its name or by what it holds', () => {
+    const { unsaved } = fake();
+    const plain = fileOn({ text: 'a' }, 'a');
+    expect(typed(unsaved, plain, 'ab', null)).toBeNull();
+    for (const source of [{ ...plain, file: '/sito/.env' }, { ...plain, openAs: '/sito/id_github' }, { ...plain, secret: true }]) {
+      expect(typed(unsaved, source, 'ab', { kind: 'restored' })).toEqual({ kind: 'secret' });
+      expect(typed(unsaved, source, 'a', { kind: 'secret' })).toBeNull();
+    }
+  });
+});
+
 describe('the editors that can write a file', () => {
   const src = join(import.meta.dir, '..');
   const sources = readdirSync(src, { recursive: true, encoding: 'utf8' })

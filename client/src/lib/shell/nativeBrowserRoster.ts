@@ -38,7 +38,34 @@ export function markBrowserViewLive(id: string): void {
 }
 export function markBrowserViewDead(id: string): void {
   liveViews.delete(id);
+  markBrowserViewUnattended(id, false);
 }
 export function liveBrowserViews(): ReadonlySet<string> {
   return liveViews;
+}
+
+/** Live views no pane mounts: an agent's page kept off screen. Nobody can click
+ *  in one, so it says nothing about where the focus went. Replaced, never
+ *  mutated: it is a store snapshot. */
+let unattended: ReadonlySet<string> = new Set();
+const unattendedListeners = new Set<() => void>();
+
+export function markBrowserViewUnattended(id: string, on: boolean): void {
+  if (unattended.has(id) === on) return;
+  const next = new Set(unattended);
+  if (on) next.add(id);
+  else next.delete(id);
+  unattended = next;
+  for (const listener of unattendedListeners) listener();
+}
+export const getUnattendedBrowserViews = (): ReadonlySet<string> => unattended;
+export function subscribeUnattendedBrowserViews(listener: () => void): () => void {
+  unattendedListeners.add(listener);
+  return () => { unattendedListeners.delete(listener); };
+}
+
+/** Is there a native page a person can have clicked in? */
+export function hasAttendedBrowserView(): boolean {
+  for (const id of liveViews) if (!unattended.has(id)) return true;
+  return false;
 }

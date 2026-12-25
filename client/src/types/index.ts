@@ -24,6 +24,7 @@ import type { WSCloseStateUpdatedMessage } from '../../../shared/close-state';
 import type { NotificationRow } from '../../../shared/notification-log';
 import type { NoticeSound } from '../../../shared/notice-routing';
 import type { AttentionAnnounce, AttentionSnapshot } from '../../../shared/attention';
+import type { HeatSnapshot } from '../../../shared/machine-heat';
 
 // ─── Entità di dominio: dichiarate in shared/, non qui ─────────────────
 //
@@ -461,6 +462,11 @@ export interface WSPresenceWindowsMessage {
 export interface WSTurnStateMessage extends ServerTurnState {
   type: 'turn:state';
   sessionKey: string;
+}
+
+/** The heat ladder of the server's computer changed (`state/machineHeat.ts`). */
+export interface WSHeatStateMessage extends HeatSnapshot {
+  type: 'heat:state';
 }
 
 /** A chat entered or left the line of the machine's turn ceiling (`state/turnQueued.ts`). */
@@ -1080,6 +1086,15 @@ export interface WSBrowserForceOpenMessage {
   /** Deterministic browser contextId to mount the visible pane under. */
   contextId: string;
   url: string;
+  /** The parent chat of a sub-agent: its window takes the page. */
+  hostTopicId?: string;
+}
+/** An agent-owned chat's page: filed in a chat window, never tiled. */
+export interface WSBrowserFileSheetMessage {
+  type: 'browser:file-sheet';
+  contextId: string;
+  url: string;
+  hostTopicId: string;
 }
 /**
  * Task-owned browser open (feature-flagged, server env TOPICS_TASK_BROWSER):
@@ -1114,6 +1129,9 @@ export interface WSBrowserOpenTaskTabMessage {
 export interface WSBrowserClosePaneMessage {
   type: 'browser:close-pane';
   contextId: string;
+  /** Set by the agent's close: the sheet in the chat window goes too. */
+  closeSheet?: boolean;
+  hostTopicId?: string;
 }
 /**
  * Remote pane focus (browser_focus_tab MCP tool / REST): every window that
@@ -1347,6 +1365,7 @@ export type WSMessage =
   | WSTurnStateMessage
   | WSTurnSnapshotMessage
   | WSTurnQueuedMessage
+  | WSHeatStateMessage
   | WSStreamStartMessage
   | WSStreamEndMessage
   | WSStreamThinkingStartMessage
@@ -1389,6 +1408,7 @@ export type WSMessage =
   | WSBrowserNavigateMessage
   | WSBrowserOpenNearPaneMessage
   | WSBrowserForceOpenMessage
+  | WSBrowserFileSheetMessage
   | WSBrowserOpenTaskTabMessage
   | WSBrowserClosePaneMessage
   | WSBrowserFocusPaneMessage
@@ -1621,6 +1641,8 @@ export interface PanelGridRow {
 export interface AppSettings {
   /** Rust PTY bridge opt-in. Disabled by default until its checkout binary is reviewed. */
   rustPtyBridgeEnabled: boolean;
+  rustFrontEnabled: boolean;
+  rustGateEnabled: boolean;
   fontSize: number;       // 12-18
   messageDensity: 'compact' | 'comfortable';
   sidebarWidth: number;   // SIDEBAR_MIN_W-SIDEBAR_MAX_W (useSidebarAndLayout)

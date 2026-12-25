@@ -9,6 +9,8 @@
  * `closeDraft` when it was closed. The last ten closed are kept apart for thirty
  * days, for the tab reopened.
  */
+import { writeTypedText } from './typedTextStorage';
+
 export interface PastedImage { dataUrl: string; mimeType: string }
 
 const textKey = (paneId: string) => `new-tab-text:${paneId}`;
@@ -24,7 +26,7 @@ function read(key: string): string | null {
 function write(key: string, value: string | null): void {
   try {
     if (value === null) localStorage.removeItem(key);
-    else localStorage.setItem(key, value);
+    else writeTypedText(value.length, () => localStorage.setItem(key, value));
   } catch { /* storage denied: it lives as long as the page does */ }
 }
 

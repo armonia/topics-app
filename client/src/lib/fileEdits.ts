@@ -6,6 +6,7 @@
  * A save says which text it started from. If the file holds another one by then
  * nothing is written, and the person sees both versions.
  */
+import { mayHoldKeys } from '../../../shared/secret-names';
 import { filesApi } from './api';
 import { ApiError } from './apiBase';
 import { writeFileContentCache } from './fileContentCache';
@@ -20,12 +21,16 @@ export interface FileSource {
   /** Without `expected` it writes whatever the file holds by now. */
   write: (text: string, expected?: string) => Promise<unknown>;
   saving: Promise<unknown>;
+  /** It says a key, whatever its name is. */
+  secret?: boolean;
 }
 
 /** What the person has to know about the text on show. */
 export type FileNotice =
   | { kind: 'restored' }
   | { kind: 'unprotected' }
+  /** It may hold keys: no copy is kept, only a save makes the text safe. */
+  | { kind: 'secret' }
   /** `disk`: what the file holds now, `null` when it is gone. */
   | { kind: 'conflict'; disk: string | null };
 
@@ -63,10 +68,12 @@ export async function openLeft(unsaved: UnsavedText, source: FileSource, ownPlac
 
 /** At every change of the text, and what the notice becomes. */
 export function typed(unsaved: UnsavedText, source: FileSource, text: string, notice: FileNotice | null): FileNotice | null {
-  const kept = unsaved.typed(source.file, source.openAs, source.base, text);
+  const kept = unsaved.typed(source.file, source.openAs, source.base, text, source.secret);
   if (notice?.kind === 'conflict') return notice;
   if (!kept) return { kind: 'unprotected' };
-  return text === source.base || notice?.kind === 'unprotected' ? null : notice;
+  if (text === source.base) return null;
+  if (source.secret || mayHoldKeys(source.file) || mayHoldKeys(source.openAs)) return { kind: 'secret' };
+  return notice?.kind === 'unprotected' ? null : notice;
 }
 
 /** Throws when the file could not be written: its text is still kept. */

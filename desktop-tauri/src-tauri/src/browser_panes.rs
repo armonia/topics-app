@@ -725,6 +725,20 @@ pub(crate) fn answer_new_window(
     tauri::webview::NewWindowResponse::Deny
 }
 
+/// Camera and microphone requests from a site get the engine's own question.
+/// Every webview that opens a site sets this: tests/unit/shell-permissions.test.ts
+/// reads all of them.
+///
+/// `Default` is `WKPermissionDecision::Prompt` on WKWebView, and the engine's usual
+/// behaviour on WebView2 and WebKitGTK. Topics' own windows set no handler on
+/// purpose: dictation must not ask again at every start.
+fn site_permission(
+    _webview: tauri::Webview,
+    _kind: tauri::webview::PermissionKind,
+) -> tauri::webview::PermissionResponse {
+    tauri::webview::PermissionResponse::Default
+}
+
 /// Un `window.open` CON dimensioni e' un popup, non una scheda: si apre come
 /// finestra vera, con la configurazione WebKit di chi l'ha chiesto, cosi'
 /// `window.open()` non torna `null` e `opener.postMessage` arriva.
@@ -762,6 +776,7 @@ pub(crate) fn open_page_popup(
         .title(title)
         .window_features(features)
         .initialization_script(POPUP_CLOSE_JS)
+        .on_permission_request(site_permission)
         // The popup answers its own page's `window.open`: see `answer_new_window`.
         .on_new_window(move |url, features| answer_new_window(&nw_app, &nw_pane, url, features))
         .on_navigation(move |u| {
@@ -1747,6 +1762,7 @@ pub(crate) fn browser_open_inner(
         .initialization_script(CONSOLE_PROXY_JS)
         .initialization_script(crate::browser_network_js::NETWORK_PROXY_JS)
         .initialization_script(PANE_WINDOW_METRICS_JS)
+        .on_permission_request(site_permission)
         // Il pid del WebContent si registra QUI, a pagina caricata, non solo al
         // campionamento di `perf_metrics`.
         //
@@ -2441,6 +2457,8 @@ pub(crate) fn free_native_webview(_wv: &tauri::Webview, _label: &str) -> bool {
 ///   chiamare niente, e una pane orfana per definizione non ha più nessuno.
 pub(crate) fn browser_evict_pane(app: &tauri::AppHandle, id: &str, close: bool, purge_cache: bool) {
     use tauri::Manager;
+    // A reload closes the views and nobody is left to end their hold.
+    crate::browser_background::let_go(app, id);
     let label = browser_label(id);
     // LA CACHE SI SVUOTA PRIMA DELLA CHIUSURA, non dopo. Su macOS l'ordine e'
     // indifferente, perche' li' lo store si riapre per identifier anche a pane

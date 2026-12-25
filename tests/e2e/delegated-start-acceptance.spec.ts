@@ -327,8 +327,8 @@ test("GUEST-21: an already-open empty node page receives, approves, and revokes 
     const authorization = surface.getByTestId('remote-node-authorization');
     await expect(authorization).toContainText('example.test/team/live-node');
     await expect(authorization).toContainText('15 min');
-    await expect(authorization.locator('p').first()).toHaveAttribute('title', /Un altro computer.*example\.test\/team\/live-node/);
-    await expect(authorization.locator('p').nth(1)).toHaveAttribute('title', /15 min.*attivazione/i);
+    await expect(authorization.locator('p').first()).toHaveText(/Un altro computer.*example\.test\/team\/live-node/);
+    await expect(authorization.locator('p').nth(1)).toHaveText(/15 min.*attivazione/i);
     await expect(surface.getByTestId('remote-node-request')).toHaveCount(0);
 
     const claimed = await request.get(`${E2E_BASE}/api/nodes/delegated-requests/${nodeRequestId}/claim?claim=${encodeURIComponent(claim)}`);
@@ -338,7 +338,7 @@ test("GUEST-21: an already-open empty node page receives, approves, and revokes 
     const activated = await request.post(`${E2E_BASE}/api/nodes/delegated-requests/${nodeRequestId}/ack?claim=${encodeURIComponent(claim)}`);
     expect(activated.ok(), await activated.text()).toBeTruthy();
     await expect(authorization).toBeVisible();
-    await expect(authorization.locator('p').nth(1)).toHaveAttribute('title', /15 min.*scade/);
+    await expect(authorization.locator('p').nth(1)).toHaveText(/15 min.*scade/);
 
     const delegatedHeaders = {
       cookie: delegatedCookie,

@@ -3,7 +3,7 @@
  */
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { isWindowAwake, isWindowFocused } from './windowAwake';
-import { markBrowserViewDead, markBrowserViewLive } from '../lib/shell/nativeBrowserRoster';
+import { liveBrowserViews, markBrowserViewDead, markBrowserViewLive, markBrowserViewUnattended } from '../lib/shell/nativeBrowserRoster';
 
 /**
  * `isWindowAwake` decide se poll, rAF e observer di mezza app girano o dormono.
@@ -77,6 +77,21 @@ describe('isWindowAwake', () => {
       markBrowserViewDead('pane-browser-1');
     }
     expect(isWindowAwake()).toBe(false);
+  });
+
+  test('a page an agent keeps off screen does not wake the window, a mounted one does', () => {
+    stubDocument({ hidden: false, hasFocus: () => false });
+    markBrowserViewLive('agent-page');
+    markBrowserViewUnattended('agent-page', true);
+    try {
+      expect(isWindowAwake()).toBe(false);
+      // Still claimed, or the shell would close it.
+      expect(liveBrowserViews().has('agent-page')).toBe(true);
+      markBrowserViewUnattended('agent-page', false);
+      expect(isWindowAwake()).toBe(true);
+    } finally {
+      markBrowserViewDead('agent-page');
+    }
   });
 
   test('una figlia viva NON sovrascrive il documento nascosto', () => {

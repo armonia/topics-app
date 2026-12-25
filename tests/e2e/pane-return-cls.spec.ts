@@ -386,7 +386,7 @@ async function clickAddToProject(page: Page, projectPath: string, type: string):
   await row.hover();
   const addBtn = row
     .locator("..")
-    .locator('button[title="Aggiungi al progetto"], button[data-tip="Aggiungi al progetto"]')
+    .getByTestId("new-tab-button")
     .first();
   await addBtn.waitFor({ state: "visible", timeout: 5000 });
   await addBtn.click();

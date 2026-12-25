@@ -36,6 +36,7 @@ pub mod route;
 pub mod runlog;
 pub mod rules;
 pub mod health;
+pub mod heat;
 pub mod relay;
 pub mod topics_cron;
 pub mod host_role;

@@ -11,6 +11,8 @@ import { boardListBody, parseDoneLimit } from "./board-list";
 import { askClassRefusal, parseAskClass, restartAskRefusal } from "../../shared/ask-class";
 import { resolveReservedAskClasses } from "../services/app-settings";
 import type { AppContext } from "../types";
+import { sharedTurnCeiling } from "../services/turn-ceiling";
+import { currentDispatchBlock, MACHINE_HOT } from "../services/dispatch-block-signal";
 import { titoloMigliore } from "../services/task-title";
 import { isLandedWork, NOTE_ARCHIVED_BY_HUMAN, NOTE_STOPPED_BY_HUMAN, NOTE_UNQUEUED_BY_HUMAN, PARKED_STOPPED, pressedADeadQuickReply, type TaskStatus } from "../../shared/board";
 import { findDuplicateGroups } from "../../shared/task-similarity";
@@ -32,7 +34,7 @@ import { FRESH_SESSION_NOTE } from "../../shared/task-comment-service";
 import type { TaskDispatcher } from "../services/task-dispatcher";
 import type { LandingQueue, LandingTicket } from "../services/landing-queue";
 import { projectPathOfAnyId } from "../lib/project-identity";
-import { approveDeliveryGuard, createGitDeliveryProbe, createGitPriorWorkProbe } from "../services/approve-delivery-guard";
+import { approveDeliveryGuard, DELIVERY_MISSING_CODE, unrecordedWorkReason, createGitDeliveryProbe, createGitPriorWorkProbe } from "../services/approve-delivery-guard";
 import { hasCodeToLand } from "../../shared/board";
 import { linkNotes, proposeLink, type LinkKind } from "../services/task-intake";
 import { isTaskLabel } from "../../shared/task-labels";
@@ -576,6 +578,9 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         return json({ error: "dispatcher unavailable", code: "dispatcher_unavailable" }, 503);
       }
       try {
+        // Starting a card the heat holds is a person's decision, never an agent's.
+        const hot = currentDispatchBlock()?.reason === MACHINE_HOT;
+        if (hot && !isPersonByInterface(req, ctx.db)) return json(personOnlyBody("starting a card held for load"), 403);
         const result = await startDispatcher.startAnyway(projectId, taskId);
         if (!result.ok) {
           const code = result.code ?? "start_rejected";
@@ -586,6 +591,9 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         }
         // `once` makes concurrent retries leave one trace on the card even
         // when the dispatcher correctly treats both requests as accepted.
+        // Its first turn would otherwise wait at the turn ceiling for the same heat.
+        const topicId = svc.get(task.id, { projectId })?.task.assignedTopicId;
+        if (hot && topicId) sharedTurnCeiling()?.release("topic:" + topicId.slice(0, 8));
         svc.addComment({
           taskId: task.id,
           projectId,
@@ -762,6 +770,12 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         // review by hand) still holds that work: without the branch the approve skipped the CI phase and
         // closed `done` with the code off main (card af67140e). Put the branch back; the capture below
         // reads its commit, and an unreadable branch answers 409.
+        // Before that restore: a card with nothing recorded may hold a LATER round's branch, and putting the
+        // one sent back in its place would approve the old code.
+        if (cur && cur.status === "review" && body?.superseded !== true && !landedOnMain(ctx.db, cur)) {
+          const unrecorded = await unrecordedWorkReason(cur, priorWorkProbe);
+          if (unrecorded) return json({ error: unrecorded, code: DELIVERY_MISSING_CODE }, 409);
+        }
         if (cur && cur.status === "review" && !cur.deliveryBranch && cur.priorBranch?.trim() && body?.superseded !== true) {
           svc.setDeliveryBranch(bReview.taskId, cur.priorBranch.trim());
           cur = svc.get(bReview.taskId, { projectId: bReview.projectId })?.task ?? cur;

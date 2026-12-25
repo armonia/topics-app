@@ -426,3 +426,5 @@ barra dei menu.
   Una domanda si capisce da sola, senza rimandi a testo che in chat non c'è; la domanda usa il ruolo
   `title`, le opzioni `body-lg`, le descrizioni `prose` attenuato, e «Altro» è sempre raggiungibile. Sulla
   proposta v2 ha detto «Certo»: «Altro» sta su una riga, nome e casella accanto.
+- 24/12 «se è top ux ui ok» (913d0259, card che raccoglie un traguardo del Piano) → si apre nel pannello a destra;
+  il sì vale solo se la qualità è alta: si prova nell'app vera coi dati veri, e non si unisce prima che sia stata vista.

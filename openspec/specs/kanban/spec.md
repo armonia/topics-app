@@ -4257,6 +4257,8 @@ la corsa nuova è preceduta dalla cancellazione della vecchia.
 
 Dopo un riavvio, una card su un nodo SHALL tornare in coda soltanto se il nodo RISPONDE che la sua corsa non c'è più o è chiusa. Un nodo che non risponde (nessuna strada, nessuna risposta in tempo) SHALL lasciare la corsa alla card: il riattacco si ritenta ai giri successivi, e la coda arriva solo dopo `NODE_REATTACH_PATIENCE_MS` di silenzio. Una consegna già arrivata e piantata qui, la cui misura prima della review era in corso, SHALL essere ripresa dalla riga della card (prima il trasporto, cioè il ramo su origin e la sua PR, poi la misura, poi review o ritorno all'agente sul rosso) senza nessuna corsa nuova sul nodo. La ripresa SHALL rileggere tutto dalla riga della card, così che un secondo riavvio durante la ripresa la riprenda di nuovo invece di lasciarla ferma. Il tetto di tempo della misura prima della review SHALL partire quando la misura ottiene il suo slot nel meter, mai mentre la card aspetta in coda: con più consegne riprese insieme di quante il meter ne misuri alla volta, quelle in coda SHALL essere misurate anche se aspettano lo slot più a lungo del tetto.
 
+La corsa SHALL restare aperta finché ramo e commit di QUESTA corsa non sono registrati sulla card: un riavvio nel trasporto o nell'impianto SHALL riagganciarla e registrare il ramo nuovo, mai concludere la consegna della corsa precedente. Il nodo cloud SHALL tenere leggibile una sessione finita finché la board non la cancella. Una card senza ramo né commit registrati, con lavoro su rami precedenti, SHALL NOT entrare in review dalla ripresa; l'approvazione SHALL rispondere 409 quando un ramo successivo a quello rimandato ha lavoro fuori da `main`.
+
 #### Scenario: Il nodo è irraggiungibile al boot e poi torna
 - **GIVEN** una card con una corsa aperta su un nodo e un riavvio del server
 - **WHEN** al boot il nodo non risponde, e al giro dopo risponde che la corsa è in corso
@@ -4276,6 +4278,16 @@ Dopo un riavvio, una card su un nodo SHALL tornare in coda soltanto se il nodo R
 - **GIVEN** quattro consegne del nodo piantate qui, riprese allo stesso boot, e il meter che ne misura tre alla volta
 - **WHEN** la quarta aspetta lo slot più a lungo del tetto della misura
 - **THEN** la quarta viene misurata comunque e va in review con il ramo su origin e la sua PR, senza nessuna corsa nuova
+
+#### Scenario: Riavvio prima che la consegna sia scritta sulla card
+- **GIVEN** una card con la consegna di una corsa precedente registrata (o con ramo e commit vuoti), senza `prior_commit`, e un nodo che riporta un ramo nuovo
+- **WHEN** il server riparte prima che il ramo nuovo sia registrato
+- **THEN** la corsa si riaggancia e la card va in review con ramo e commit nuovi
+
+#### Scenario: Corsa chiusa senza niente di registrato
+- **GIVEN** una card con la corsa chiusa, ramo e commit vuoti e un ramo precedente
+- **WHEN** il server riparte
+- **THEN** la card non entra in review, e un commento nomina i rami su cui guardare
 
 ### Requirement: KANBAN-78 — Ciò che Topics lancia per un agente non passa mai davanti a chi usa la macchina
 
@@ -5044,14 +5056,17 @@ Le note di revisione restano sulla vista diff: tornando da «Anteprima» a «Dif
 una nota in sospeso SHALL essere ancora al suo posto.
 
 Il `.md` reso e' un file consegnato che nessuno ha ancora rivisto:
-- l'HTML grezzo SHALL perdere gli elementi che eseguono codice o caricano un
-  altro documento (`script`, `iframe`, `frame`, `frameset`, `object`, `embed`)
-  e quelli che agiscono sull'intera pagina (`base`, `meta`, `link`, `style`,
-  `form`). L'app non ha CSP: un `<iframe srcdoc>` eseguirebbe il suo script con
-  l'origine dell'app. `FilePane` resta com'e';
+- l'HTML grezzo SHALL tenere solo gli elementi di un elenco (testo, tabelle,
+  immagini, `details`), e perdere ogni altro: quelli che eseguono codice o
+  caricano un altro documento (`script`, `iframe`, `object`, `embed`), quelli che
+  agiscono sull'intera pagina (`base`, `meta`, `link`, `style`, `form`), e quelli
+  a cui nessuno ha pensato. L'app non ha CSP: un `<iframe srcdoc>` eseguirebbe il
+  suo script con l'origine dell'app. Vale per ogni `.md` reso, anche aperto dal
+  disco in `FilePane` (BROWSER-PERM-01);
 - un link con uno schema (`https:`, `mailto:`) SHALL aprirsi come ogni link
-  dell'app, e un link relativo SHALL restare testo: nomina un file a quella
-  revisione, e seguito porterebbe via la pagina dell'app;
+  dell'app; uno verso un punto dello stesso file (`#…`, una nota) SHALL portare
+  li'; un link relativo SHALL restare testo: nomina un file a quella revisione, e
+  seguito porterebbe via la pagina dell'app;
 - quello che il file disegna SHALL restare dentro il riquadro dell'anteprima:
   un `style="position:fixed"`, o le classi dell'app (`fixed inset-0`), non
   coprono la finestra e i suoi pulsanti (`contain: paint` sul riquadro).
