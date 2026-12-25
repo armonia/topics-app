@@ -45,15 +45,27 @@ export interface Target {
   stop(): Promise<void>;
 }
 
+/**
+ * A port below every system's ephemeral range (Linux starts at 32768, macOS and
+ * Windows at 49152), and never the same one twice. A port asked to the kernel
+ * can be handed out again, to the next call or to an outgoing connection, before
+ * the server under test binds it: "address already in use" in CI.
+ */
+const handedOut = new Set<number>();
+
 async function freePort(): Promise<number> {
-  return new Promise((done, fail) => {
-    const probe = createServer();
-    probe.on("error", fail);
-    probe.listen(0, "0.0.0.0", () => {
-      const { port } = probe.address() as { port: number };
-      probe.close(() => done(port));
+  for (;;) {
+    const port = 20_000 + Math.floor(Math.random() * 10_000);
+    if (handedOut.has(port)) continue;
+    const free = await new Promise<boolean>((done) => {
+      const probe = createServer();
+      probe.on("error", () => done(false));
+      probe.listen(port, "0.0.0.0", () => probe.close(() => done(true)));
     });
-  });
+    if (!free) continue;
+    handedOut.add(port);
+    return port;
+  }
 }
 
 export function lanAddress(): string | null {
