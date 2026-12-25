@@ -95,6 +95,7 @@ const EMPTY: AppSettings = {
   profileShareToken: null,
   turnCheckpointsEnabled: null,
   keepAwakeEnabled: null,
+  heatControlEnabled: null,
   preJobAwakeMinutes: null,
   scheduleWakeEnabled: null,
   calendarEnabled: null,
@@ -170,6 +171,7 @@ interface Row {
   profile_share_token: string | null;
   turn_checkpoints_enabled: number | null;
   keep_awake_enabled: number | null;
+  heat_control_enabled: number | null;
   pre_job_awake_minutes: number | null;
   schedule_wake_enabled: number | null;
   calendar_enabled: number | null;
@@ -251,6 +253,8 @@ function rowToSettings(r: Row): AppSettings {
       r.turn_checkpoints_enabled == null ? null : r.turn_checkpoints_enabled === 1,
     keepAwakeEnabled:
       r.keep_awake_enabled == null ? null : r.keep_awake_enabled === 1,
+    heatControlEnabled:
+      r.heat_control_enabled == null ? null : r.heat_control_enabled === 1,
     preJobAwakeMinutes: r.pre_job_awake_minutes ?? null,
     scheduleWakeEnabled:
       r.schedule_wake_enabled == null ? null : r.schedule_wake_enabled === 1,
@@ -330,7 +334,7 @@ export function readAppSettings(): AppSettings {
                 claude_code_permission_mode, codex_approval_mode, claude_code_enabled,
                 output_language, discord_presence_enabled, discord_detail_level,
                 agent_runtime, profile_publish_cost, profile_share_token,
-                turn_checkpoints_enabled, keep_awake_enabled, pre_job_awake_minutes, schedule_wake_enabled, agent_bin_paths,
+                turn_checkpoints_enabled, keep_awake_enabled, heat_control_enabled, pre_job_awake_minutes, schedule_wake_enabled, agent_bin_paths,
                 calendar_enabled, calendar_feed_url,
                 calendar_refresh_minutes, calendar_horizon_days,
                 browser_store_cache_reap_enabled, browser_store_reap_enabled,
@@ -383,6 +387,7 @@ const COLUMNS: Record<keyof AppSettings, string> = {
   profileShareToken: "profile_share_token",
   turnCheckpointsEnabled: "turn_checkpoints_enabled",
   keepAwakeEnabled: "keep_awake_enabled",
+  heatControlEnabled: "heat_control_enabled",
   preJobAwakeMinutes: "pre_job_awake_minutes",
   scheduleWakeEnabled: "schedule_wake_enabled",
   calendarEnabled: "calendar_enabled",
@@ -440,7 +445,7 @@ const COLUMNS: Record<keyof AppSettings, string> = {
 
 const BOOLEAN_KEYS = new Set<keyof AppSettings>([
   "claudeCodeEnabled", "discordPresenceEnabled", "profilePublishCost", "turnCheckpointsEnabled",
-  "keepAwakeEnabled", "scheduleWakeEnabled", "calendarEnabled", "browserStoreCacheReapEnabled", "browserStoreReapEnabled",
+  "keepAwakeEnabled", "heatControlEnabled", "scheduleWakeEnabled", "calendarEnabled", "browserStoreCacheReapEnabled", "browserStoreReapEnabled",
   "sessionDefaultFast",
 ]);
 
@@ -687,6 +692,11 @@ export function resolveKeepAwakeEnabled(s = getAppSettings()): boolean {
 /** Minutes of keep-awake before the next scheduled job: NULL is 0 (off), clamped to the maximum. */
 export function resolvePreJobAwakeMinutes(s = getAppSettings()): number {
   return normalizePreJobAwakeMinutes(s.preJobAwakeMinutes);
+}
+
+/** Topics slows work down by itself when the computer is busy (`machine-heat.ts`). Unset = on. */
+export function resolveHeatControlEnabled(s = getAppSettings()): boolean {
+  return s.heatControlEnabled !== false;
 }
 
 /** Scheduled wake switch: only an explicit yes turns it on (it runs pmset through sudo). */

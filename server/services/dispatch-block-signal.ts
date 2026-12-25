@@ -36,6 +36,9 @@ export type DispatchBlockKind = "resources" | "pressure" | "spend" | "plan" | "p
 /** Why a card waits under the machine-wide turn ceiling, on the card and in its thread. */
 export const MACHINE_TURNS_FULL = `Il ${machineNoun()} è pieno: troppi turni al lavoro insieme. Riparte appena si libera un posto, o passa a un'altra macchina.`; // allow-italian: task queue reason
 
+/** The same wait while the machine is hot (`machine-heat.ts`). */
+export const MACHINE_HOT = `Il ${machineNoun()} è molto carico: la card aspetta che scenda e riparte da sola, o passa a un'altra macchina.`; // allow-italian: task queue reason
+
 export interface DispatchBlock {
   kind: DispatchBlockKind;
   /**

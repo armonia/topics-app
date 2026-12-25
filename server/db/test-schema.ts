@@ -367,6 +367,7 @@ export const APP_SETTINGS_DDL = `CREATE TABLE IF NOT EXISTS app_settings (
   production_checkout TEXT,
   finished_session_phrases TEXT,
   relayed_turn_openings TEXT,
+  heat_control_enabled INTEGER,
   machine_health_json TEXT,
   process_reaper_json TEXT,
   agent_deletable_folders TEXT,
