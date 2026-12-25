@@ -9,6 +9,10 @@
  *    carry and every child inherits.
  * The second covers a process born and detached between two readings, and a
  * server restart, which empties the first.
+ *
+ * The limit on macOS: with System Integrity Protection the environment of a
+ * system binary (`/bin/sleep`, `/bin/bash`) is not readable, so such a process
+ * stays on its chat only if an earlier reading saw it under the chat.
  */
 import { readFileSync } from "node:fs";
 

@@ -15,7 +15,7 @@ import { useChildrenOf } from '../../state/childWork';
 import { SubAgentRow } from '../Chat/SubAgentRow';
 import { UsageAmount } from '../Shared/UsageAmount';
 import { fmtTok } from './format';
-import { fmtMem, liveWeightMemMB } from './liveWeight';
+import { fmtMem } from './liveWeight';
 
 const HEAD = 'mb-1.5 text-compact font-semibold text-app-text-heading';
 
@@ -66,7 +66,7 @@ export function TaskUsage({ task }: { task: BoardTask }) {
         ...(session?.procs ?? []).slice(0, 4).map((p) => `${p.count > 1 ? `${p.count} ` : ''}${p.name} ${formatMem(p.memMB)}`),
         !!live?.checkMB && tr('board.liveWeight.checks', { mem: fmtMem(live.checkMB), peak: fmtMem(live.checkPeakMB ?? live.checkMB) }),
       ])}>
-        {live ? fmtMem(liveWeightMemMB(live)) : session?.memMB != null ? formatMem(session.memMB) : tr('task.usage.elsewhere', { name: session!.machine! })}
+        {live ? fmtMem(live.memMB) : session?.memMB != null ? formatMem(session.memMB) : tr('task.usage.elsewhere', { name: session!.machine! })}
       </Row>
     ),
     running && cpu != null && <Row key="cpu" testId="session-weight-cpu" label={tr('task.usage.cpu')}>{`${cpu.toLocaleString(locale, { maximumFractionDigits: 1 })}%`}</Row>,
