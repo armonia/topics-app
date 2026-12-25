@@ -14,7 +14,7 @@ import BRAKES_IT from '@/lib/i18n-brakes-it';
 import BRAKES_EN from '@/lib/i18n-brakes-en';
 import { WARNING_TEXT } from '@/lib/popoverStyles';
 import { chooseForHeat, useHeatClock, useMachineHeat } from '@/state/machineHeat';
-import { Button } from '@/ui/primitives/Button';
+import { Button, RowButton } from '@/ui/primitives/Button';
 import { heatSignal, heatStuck } from '../../../../shared/machine-heat-words';
 
 addCatalogue('it', BRAKES_IT);
@@ -29,17 +29,16 @@ export function HeatRow() {
   const choose = (choice: 'pause' | 'leave') => { void chooseForHeat(choice).then((ok) => setFailed(!ok)); };
   return (
     <div className="mx-1.5 my-0.5">
-      <button
-        type="button"
+      <RowButton
         data-testid="sidebar-heat"
         title={tr('heat.open')}
         onClick={() => window.dispatchEvent(new CustomEvent('topics:open-utility', { detail: { type: 'processes' } }))}
-        className="flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1 text-left text-mini text-app-text-secondary hover:bg-app-hover coarse:min-h-11"
+        className="flex min-w-0 items-center gap-2 rounded-md px-2 py-1 text-mini text-app-text-secondary"
       >
         <Thermometer className={`h-3.5 w-3.5 shrink-0 ${WARNING_TEXT}`} aria-hidden="true" />
         <span className="min-w-0 flex-1 truncate" role="status">{heatSignal(heat, now, tr)}</span>
         <ArrowUpRight className="h-3 w-3 shrink-0" aria-hidden="true" />
-      </button>
+      </RowButton>
       {heat.stuckSince !== null && (
         <div data-testid="sidebar-heat-choice" className="px-2 pb-1 pt-0.5 text-mini leading-snug text-app-text-muted">
           <p>{failed ? tr('heat.choiceFailed') : heatStuck(heat, now, tr)}</p>

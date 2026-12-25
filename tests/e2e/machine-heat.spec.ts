@@ -75,7 +75,8 @@ test.describe("A hot computer is said in one line where someone waits", () => {
     rmSync(DIR, { recursive: true, force: true });
   });
 
-  for (const [width, height] of [[1440, 900], [375, 812]] as const) {
+  // The four widths of the visual proof (`visual-proof.json`).
+  for (const [width, height] of [[1440, 900], [375, 812], [768, 1024], [3440, 1440]] as const) {
     test(`column, chat and card at ${width}`, async ({ page }) => {
       await resetPaneStore(page.request, [topic.id]);
       await page.setViewportSize({ width, height });
@@ -110,6 +111,8 @@ test.describe("A hot computer is said in one line where someone waits", () => {
       const line = page.getByTestId("board-heat-card");
       await expect(line).toContainText("Aspetta la compilazione · ~4 min", { timeout: 20_000 });
       await expect(line.getByRole("button", { name: `Riprendi ora ${CARD}` })).toBeVisible();
+      // Columns scroll sideways: bring the whole card into the shot.
+      await line.evaluate((el) => el.scrollIntoView({ block: "nearest", inline: "center" }));
       await page.screenshot({ path: join(SHOTS, `card-${width}.png`) });
     });
 
