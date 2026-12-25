@@ -15,7 +15,7 @@ import { Select } from '../Shared/Select';
 import { StatusIcon } from './atoms';
 import type { OpenTask } from './constants';
 import { GoalBrake, GoalDateLine, GoalProgress } from './goalBits';
-import { goalKey, goalState, type Goal, type GoalForecast, type GoalGroup } from './goals';
+import { goalCounts, goalKey, goalState, groupCounts, type Goal, type GoalForecast, type GoalGroup } from './goals';
 import type { GoalActions } from './useGoals';
 
 // A long waiting list would push the groups out of sight: the rest is one click away.
@@ -179,6 +179,9 @@ export function GoalPanel({ goal, forecast, tree, actions, hidden, onClose, onOp
   const project = tree?.projects.find((p) => p.projectId === goal.projectId);
   const loose = (project?.unplaced.tasks ?? []).filter((c) => c.status !== 'done');
   const otherAreas = (project?.areas ?? []).map((a) => a.name).filter((n) => !goal.groups.some((g) => g.areaName === n));
+  // The group of the cards with no area is not a place of the plan: it cannot be moved, filled or removed.
+  const areas = goal.groups.filter((g) => g.milestoneId !== null);
+  const groupName = (g: GoalGroup) => (g.milestoneId === null ? tr('board.goal.noArea') : g.areaName);
   const trends = forecast?.trends;
 
   const run = async (write: Promise<unknown>) => {
@@ -206,11 +209,11 @@ export function GoalPanel({ goal, forecast, tree, actions, hidden, onClose, onOp
       </button>
       {group && (
         <span className={ROW_ACTIONS}>
-          {goal.groups.length > 1 && (
+          {areas.some((g) => g !== group) && (
             <PickMenu
               label={tr('board.goal.moveTo')} icon={<MoveRight className="h-3.5 w-3.5" aria-hidden="true" />}
-              items={goal.groups.filter((g) => g.milestoneId !== group.milestoneId)} itemLabel={(g) => g.areaName}
-              onPick={(g) => void run(actions.link(card.id, g.milestoneId))}
+              items={areas.filter((g) => g !== group)} itemLabel={(g) => g.areaName}
+              onPick={(g) => void run(actions.link(card.id, g.milestoneId!))}
             />
           )}
           <button type="button" className={ICON_BUTTON} aria-label={tr('board.goal.removeCard')} title={tr('board.goal.removeCard')} onClick={() => void run(actions.unlink(card.id))}>
@@ -242,7 +245,7 @@ export function GoalPanel({ goal, forecast, tree, actions, hidden, onClose, onOp
 
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3">
         <div>
-          <GoalProgress done={goal.done} total={goal.total} />
+          <GoalProgress {...goalCounts(goal, forecast)} />
           <p className="mt-2 text-body-lg leading-5"><GoalDateLine state={state} locale={locale} /></p>
           {forecast?.brake && state.kind !== 'finished' && <GoalBrake label={forecast.brake.label} className="block text-compact text-app-text" />}
           {state.kind === 'failed' && (
@@ -273,59 +276,63 @@ export function GoalPanel({ goal, forecast, tree, actions, hidden, onClose, onOp
         <section aria-label={tr('board.goal.groups')}>
           <h3 className="text-compact font-semibold text-app-text">{tr('board.goal.groups')}</h3>
           <ul className="mt-1 space-y-1">
-            {goal.groups.map((group, index) => {
-              const expanded = open.has(group.milestoneId);
+            {goal.groups.map((group) => {
+              const id = group.milestoneId ?? '';
+              const index = areas.indexOf(group);
+              const placed = index >= 0;
+              const expanded = open.has(id);
               return (
                 <li
-                  key={group.milestoneId} data-testid="goal-group"
-                  className={`rounded-sm border ${dropOn === group.milestoneId ? 'border-sky-500' : 'border-app-border'}`}
-                  onDragOver={(e) => { if (e.dataTransfer.types.includes(DRAG_TYPE) || e.dataTransfer.types.includes(GROUP_DRAG_TYPE)) { e.preventDefault(); setDropOn(group.milestoneId); } }}
+                  key={id} data-testid="goal-group"
+                  className={`rounded-sm border ${dropOn === id ? 'border-sky-500' : 'border-app-border'}`}
+                  onDragOver={(e) => { if (placed && (e.dataTransfer.types.includes(DRAG_TYPE) || e.dataTransfer.types.includes(GROUP_DRAG_TYPE))) { e.preventDefault(); setDropOn(id); } }}
                   onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropOn(null); }}
                   onDrop={(e) => {
-                    const id = e.dataTransfer.getData(DRAG_TYPE);
+                    const dropped = e.dataTransfer.getData(DRAG_TYPE);
                     setDropOn(null);
-                    const moved = goal.groups.find((g) => g.milestoneId === e.dataTransfer.getData(GROUP_DRAG_TYPE));
+                    if (!placed) return;
+                    const moved = areas.find((g) => g.milestoneId === e.dataTransfer.getData(GROUP_DRAG_TYPE));
                     if (moved && moved !== group) {
                       e.preventDefault();
-                      const order = goal.groups.filter((g) => g !== moved);
+                      const order = areas.filter((g) => g !== moved);
                       order.splice(index, 0, moved);
                       void run(actions.reorderAreas(order));
                     }
-                    if (id && !group.cards.some((c) => c.id === id)) { e.preventDefault(); void run(actions.link(id, group.milestoneId)); }
+                    if (dropped && !group.cards.some((c) => c.id === dropped)) { e.preventDefault(); void run(actions.link(dropped, group.milestoneId!)); }
                   }}
                 >
                   <div
-                    className="group flex items-center gap-1 pr-1" draggable={goal.groups.length > 1}
-                    onDragStart={(e) => e.dataTransfer.setData(GROUP_DRAG_TYPE, group.milestoneId)}
+                    className="group flex items-center gap-1 pr-1" draggable={placed && areas.length > 1}
+                    onDragStart={(e) => e.dataTransfer.setData(GROUP_DRAG_TYPE, id)}
                   >
-                    <button type="button" aria-expanded={expanded} onClick={() => toggle(group.milestoneId)} className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5 text-left coarse:min-h-11">
+                    <button type="button" aria-expanded={expanded} onClick={() => toggle(id)} className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5 text-left coarse:min-h-11">
                       <ChevronRight className={`h-3.5 w-3.5 shrink-0 text-app-text-secondary ${expanded ? 'rotate-90' : ''}`} aria-hidden="true" />
-                      <span className="min-w-0 flex-1 break-words text-body-lg text-app-text">{group.areaName}</span>
-                      <span className="shrink-0 text-compact text-app-text-secondary">{tr('board.goal.shortOf', { done: group.done, total: group.total })}</span>
+                      <span className="min-w-0 flex-1 break-words text-body-lg text-app-text">{groupName(group)}</span>
+                      <span className="shrink-0 text-compact text-app-text-secondary">{tr('board.goal.shortOf', groupCounts(group, forecast))}</span>
                     </button>
-                    <span className={ROW_ACTIONS}>
-                      {goal.groups.length > 1 && <>
-                        <button type="button" className={ICON_BUTTON} disabled={index === 0} aria-label={tr('board.goal.moveUp')} title={tr('board.goal.moveUp')} onClick={() => void run(actions.swapAreas(group, goal.groups[index - 1]!))}>
+                    {placed && <span className={ROW_ACTIONS}>
+                      {areas.length > 1 && <>
+                        <button type="button" className={ICON_BUTTON} disabled={index === 0} aria-label={tr('board.goal.moveUp')} title={tr('board.goal.moveUp')} onClick={() => void run(actions.swapAreas(group, areas[index - 1]!))}>
                           <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
                         </button>
-                        <button type="button" className={ICON_BUTTON} disabled={index === goal.groups.length - 1} aria-label={tr('board.goal.moveDown')} title={tr('board.goal.moveDown')} onClick={() => void run(actions.swapAreas(group, goal.groups[index + 1]!))}>
+                        <button type="button" className={ICON_BUTTON} disabled={index === areas.length - 1} aria-label={tr('board.goal.moveDown')} title={tr('board.goal.moveDown')} onClick={() => void run(actions.swapAreas(group, areas[index + 1]!))}>
                           <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
                         </button>
                       </>}
                     <PickMenu
                       label={tr('board.goal.addCard')} icon={<Plus className="h-3.5 w-3.5" aria-hidden="true" />}
                       items={loose} itemLabel={(c) => c.text}
-                      onPick={(c) => { setOpen((prev) => new Set(prev).add(group.milestoneId)); void run(actions.link(c.id, group.milestoneId)); }}
+                      onPick={(c) => { setOpen((prev) => new Set(prev).add(id)); void run(actions.link(c.id, id)); }}
                     />
-                    {goal.groups.length > 1 && (
+                    {areas.length > 1 && (
                       <button
                         type="button" className={ICON_BUTTON} aria-label={tr('board.goal.removeGroup')} title={tr('board.goal.removeGroup')}
                         onClick={async () => {
-                          if (await confirm({ title: tr('board.goal.removeGroup'), body: tr('board.goal.removeGroupBody', { name: group.areaName }), confirmLabel: tr('board.goal.removeGroup') })) await run(actions.removeGroup(group.milestoneId));
+                          if (await confirm({ title: tr('board.goal.removeGroup'), body: tr('board.goal.removeGroupBody', { name: group.areaName }), confirmLabel: tr('board.goal.removeGroup') })) await run(actions.removeGroup(id));
                         }}
                       ><Trash2 className="h-3.5 w-3.5" aria-hidden="true" /></button>
                     )}
-                    </span>
+                    </span>}
                   </div>
                   {expanded && (
                     <ul className="border-t border-app-border p-1">
@@ -341,7 +348,7 @@ export function GoalPanel({ goal, forecast, tree, actions, hidden, onClose, onOp
             {naming === 'group' ? (
               <NameForm
                 label={tr('board.goal.groupName')} submit={tr('board.goal.add')} suggestions={otherAreas} onCancel={() => setNaming(null)}
-                onSubmit={(name) => { setNaming(null); if (!goal.groups.some((g) => g.areaName.toLocaleLowerCase() === name.toLocaleLowerCase())) void run(actions.addGroup(goal, name)); }}
+                onSubmit={(name) => { setNaming(null); if (!areas.some((g) => g.areaName.toLocaleLowerCase() === name.toLocaleLowerCase())) void run(actions.addGroup(goal, name)); }}
               />
             ) : (
               <button type="button" data-testid="goal-add-group" className={`${QUIET} inline-flex items-center gap-1.5`} onClick={() => setNaming('group')}>

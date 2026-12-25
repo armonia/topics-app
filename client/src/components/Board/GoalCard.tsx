@@ -5,7 +5,7 @@
  */
 import { useEffect, useRef } from 'react';
 import { useLocale, useT } from '../../hooks/useT';
-import { goalState, type Goal, type GoalForecast } from './goals';
+import { goalCounts, goalState, type Goal, type GoalForecast } from './goals';
 import { GoalBrake, GoalDateLine, GoalProgress } from './goalBits';
 
 export function GoalCard({ goal, forecast, showProject, open, onOpen }: {
@@ -16,7 +16,7 @@ export function GoalCard({ goal, forecast, showProject, open, onOpen }: {
   const locale = useLocale();
   const state = goalState(goal, forecast);
   const waiting = goal.waiting.length;
-  // Nothing to follow (no card yet, or all done): one line, so the goals that move are seen first.
+  // Nothing to follow (no card yet, or all done): one line. The columns show such a goal only while it is open.
   const quiet = (state.kind === 'finished' || state.kind === 'empty') && waiting === 0;
   // The panel takes width from the columns: the card it belongs to stays in view.
   const ref = useRef<HTMLButtonElement>(null);
@@ -37,7 +37,7 @@ export function GoalCard({ goal, forecast, showProject, open, onOpen }: {
       {quiet ? (
         <span className="mt-0.5 block text-compact"><GoalDateLine state={state} locale={locale} /></span>
       ) : <>
-      <GoalProgress done={goal.done} total={goal.total} />
+      <GoalProgress {...goalCounts(goal, forecast)} />
       <span className="mt-2 block text-body-lg leading-5"><GoalDateLine state={state} locale={locale} /></span>
       {forecast?.brake && state.kind !== 'finished' && (
         <GoalBrake label={forecast.brake.label} className="mt-0.5 block break-words text-compact text-app-text" />

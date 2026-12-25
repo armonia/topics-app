@@ -199,10 +199,10 @@ export function DispatchLoadGauge({ onOpenSettings }: { onOpenSettings?: () => v
         aria-valuemax={reading.limit != null && Number.isFinite(reading.limit) ? reading.limit : undefined}
         aria-label={phrase}
         title={phrase}
-        className={`tap-expand-y flex items-center gap-1 rounded px-1 py-0.5 text-mini font-medium normal-case tracking-normal tabular-nums hover:bg-black/5 dark:hover:bg-white/10 ${loadToneClass(reading)}`}
+        className={`tap-expand-y flex min-w-0 items-center gap-1 rounded px-1 py-0.5 text-mini font-medium normal-case tracking-normal tabular-nums hover:bg-black/5 dark:hover:bg-white/10 ${loadToneClass(reading)}`}
       >
         <LoadRing reading={reading} size={12} />
-        <span data-testid="dispatch-load-word">{tr(loadWordKey(reading, !!spend))}</span>
+        <span data-testid="dispatch-load-word" className="truncate">{tr(loadWordKey(reading, !!spend))}</span>
       </button>
       <Menu open={open} anchorRef={btnRef} onClose={() => setOpen(false)} width="list" testId="dispatch-load-popover">
         <div className="space-y-2 px-3 py-2.5 text-mini leading-snug text-app-text-secondary">

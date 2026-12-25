@@ -329,13 +329,13 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
       className={`${bare ? COLUMN_FRAME_BARE : COLUMN_FRAME} ${widthCls} ${layout === 'list' ? '' : 'shrink-0'} ${layout === 'list' || inLane ? '' : snapCls}`}
     >
       <div className="flex items-center justify-between px-3 py-2">
-        <span className="flex items-center gap-1.5 text-compact leading-4 font-semibold uppercase tracking-wide text-app-text-heading">
+        <span className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-compact leading-4 font-semibold uppercase tracking-wide text-app-text-heading">
           <StatusIcon status={status} />
           {label ?? STATUS_LABEL[status]}
         </span>
         {/* The column's TOTAL, closed cards left on the server included, not how many are drawn: paging Done
             must not shorten its history. The testid exists because here the two numbers could be confused. */}
-        <span className="flex items-center gap-1">
+        <span className="flex min-w-0 items-center gap-1">
           {/* THE DISPATCHER LOAD, and only here: this is the column those agents
               are working in, so it is the one place where "why is nothing
               starting?" gets asked. Beside the count, never instead of it. */}

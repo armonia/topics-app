@@ -59,7 +59,7 @@ import { MERGED_COLUMN, mergeInColumnOrder, viewHasColumns } from './columnsMode
 import { GroupedBoard } from './GroupedBoard';
 import { GoalCard, GoalsLoadError } from './GoalCard';
 import { GoalPanel, NewGoalPanel } from './GoalPanel';
-import { areaByTask, gatheredIds, looksForCards } from './goals';
+import { areaByTask, gatheredIds, isLive, looksForCards } from './goals';
 import { useGoals } from './useGoals';
 import { useGoalGathering } from './useGoalGathering';
 import { GoalToolbar } from './GoalToolbar';
@@ -582,9 +582,14 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
   const [openGoal, setOpenGoal] = useState<{ key: string } | 'new' | null>(null);
   const goalsShown = viewHasColumns(detail) && !showArchived;
   // Grouping by area is asking for the cards themselves: nothing is hidden then.
+  // Only the goals with something to do take room, and only their cards leave
+  // the columns: a finished one hides nothing. The open one shows while open.
+  const openKey = openGoal && openGoal !== 'new' ? openGoal.key : null;
+  const liveGoals = useMemo(() => goals.filter(isLive), [goals]);
+  const columnGoals = useMemo(() => goals.filter((g) => isLive(g) || g.key === openKey), [goals, openKey]);
   const hidden = useMemo(
-    () => (goalsShown && gathering && !groupLevels.includes('area') ? gatheredIds(goals, tasksById) : new Set<string>()),
-    [goalsShown, gathering, groupLevels, goals, tasksById],
+    () => (goalsShown && gathering && !groupLevels.includes('area') ? gatheredIds(liveGoals, tasksById) : new Set<string>()),
+    [goalsShown, gathering, groupLevels, liveGoals, tasksById],
   );
   const visibleTasks = useMemo(
     () => {
@@ -971,13 +976,13 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
       />
     );
   }, [tasksById, openTask, refetch, onOpenTopic, cardError, onCardError, resolveSession, projectId, settings, projectPathById, liveUsage, awaitingHuman, cardDensity]);
-  const goalCards = useMemo(() => (goalsShown && goalsFailed && goals.length === 0 ? <GoalsLoadError key="goals-failed" onRetry={() => void reloadGoals()} /> : goalsShown && goals.length > 0 ? goals.map((goal) => (
+  const goalCards = useMemo(() => (goalsShown && goalsFailed && goals.length === 0 ? <GoalsLoadError key="goals-failed" onRetry={() => void reloadGoals()} /> : goalsShown && columnGoals.length > 0 ? columnGoals.map((goal) => (
     <GoalCard
       key={goal.key} goal={goal} forecast={forecasts.get(goal.key)} showProject={mode === 'all'}
       open={openGoal !== null && openGoal !== 'new' && openGoal.key === goal.key}
       onOpen={(key) => { setSelectedId(null); setOpenGoal({ key }); }}
     />
-  )) : null), [goalsShown, goalsFailed, reloadGoals, goals, forecasts, mode, openGoal, setSelectedId]);
+  )) : null), [goalsShown, goalsFailed, reloadGoals, goals.length, columnGoals, forecasts, mode, openGoal, setSelectedId]);
   const shownGoal = openGoal && openGoal !== 'new' ? goals.find((g) => g.key === openGoal.key) ?? null : null;
   // Closing gives the focus back to the card that opened the panel.
   const closeGoal = () => {
@@ -1314,7 +1319,9 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
         </>}
         <DoneToggle showDone={showDone} onShowDone={setShowDone} />
         {goalsShown && <GoalToolbar
-          hasGoals={goals.length > 0} gathering={gathering} onGathering={setGathering}
+          hasGoals={liveGoals.length > 0} others={goals.filter((g) => !isLive(g))} showProject={mode === 'all'}
+          gathering={gathering} onGathering={setGathering}
+          onOpen={(key) => { setSelectedId(null); setOpenGoal({ key }); }}
           onNew={() => { setSelectedId(null); setOpenGoal('new'); }}
         />}
         <div className="ml-auto flex items-center gap-2">
