@@ -2,66 +2,6 @@
   "since": "2026-12-19T06:59:47.927Z",
   "flakes": [
     {
-      "file": "chat-turn-end-still.spec.ts",
-      "title": "a reader who scrolled up with the wheel stays where they are when the turn ends",
-      "project": "webkit",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: page.goto: WebKit encountered an internal error\nCall log:\n  - navigating to \"http://localhost:13910/\", waiting until \"load\"",
-      "sha": "68847aaeec17a978d2da10b4b9af1166af6dd9f0",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50839020905",
-      "shard": "1",
-      "at": "2026-12-21T16:12:40.692Z"
-    },
-    {
-      "file": "history-filters.spec.ts",
-      "title": "⌘K searches the whole history too, not its 40 newest rows",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toHaveAttribute(expected) failed\n\nLocator: getByTestId('command-palette')\nExpected: \"all\"\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toHaveAttribute\" with timeout 10000ms\n  - waiting for getByTestId('command-palette')",
-      "sha": "04c47db9be751dd6f4357985ec80d44eaf3b34dd",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50839023594",
-      "shard": "2",
-      "at": "2026-12-21T16:11:55.169Z"
-    },
-    {
-      "file": "right-click-menus.spec.ts",
-      "title": "RC-10 a menu wider than its floor opens at the corner already in place",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(received).toBeLessThanOrEqual(expected)\n\nExpected: <= 771\nReceived:    790",
-      "sha": "04c47db9be751dd6f4357985ec80d44eaf3b34dd",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50839023594",
-      "shard": "2",
-      "at": "2026-12-21T16:11:55.169Z"
-    },
-    {
-      "file": "seen-on-any-focus.spec.ts",
-      "title": "SEEN-ANY-FOCUS-01b: a finished terminal goes from the inbox when its tab or its sidebar row focuses it",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: the terminal is not in the inbox\n\nthe terminal is not in the inbox\n\nexpect(received).toBe(expected) // Object.is equality\n\nExpected: \"agree\"\nReceived: \"inbox 1, server lit [\\\"topic:848a6598-7520-40fb-8996-fd08300f7648\\\",\\\"terminal:8301253e-45de-4f4d-a58b-f12ef3a0cbf6\\\"]\"\n\nCall Log:\n- Timeout 15000ms exceeded while waiting on the predicate",
-      "sha": "04c47db9be751dd6f4357985ec80d44eaf3b34dd",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50839023594",
-      "shard": "2",
-      "at": "2026-12-21T16:11:55.169Z"
-    },
-    {
-      "file": "project-tabs.spec.ts",
-      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
-      "sha": "04c47db9be751dd6f4357985ec80d44eaf3b34dd",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50839023594",
-      "shard": "4",
-      "at": "2026-12-21T16:11:39.908Z"
-    },
-    {
       "file": "attention-inbox.spec.ts",
       "title": "desktop, keyboard only: open, Enter on a finished row, E, shift-E; the question stays",
       "project": "chromium",
@@ -24000,6 +23940,66 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/51714038402",
       "shard": "5",
       "at": "2026-12-25T03:24:31.560Z"
+    },
+    {
+      "file": "board-columns-scroll-edges.spec.ts",
+      "title": "the flat columns row keeps room at both ends and a band for its scrollbar",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: webkit flat 1440: startRoom=12.0 endRoom=12.0 band=16.0 padRight=12 padBottom=16 barLayout=0 maxScroll=600\nat the end the left edge should fade and the right not: {\"s\":false,\"e\":true,\"fades\":true}\n\nexpect(received).toEqual(expected) // deep equality\n\n- Expected  - 1\n+ Received  + 3\n\n- Array []\n+ Array [\n+   \"at the end the left edge should fade and the right not: {\\\"s\\\":false,\\\"e\\\":true,\\\"fades\\\":true}\",\n+ ]",
+      "sha": "725c0dcaa2979ea3fd20cfc49b886b57dfdebf0c",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51725539654",
+      "shard": "2",
+      "at": "2026-12-25T04:59:39.602Z"
+    },
+    {
+      "file": "sidebar-tab-states.spec.ts",
+      "title": "a closed row shows no command at rest and the archive glyph with Shift",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-order-id=\"79287b7b-0aeb-4555-a3be-8fe7a3be5d69\"] [role=\"treeitem\"]').first().getByTestId('topic-row-close')\n    - locator resolved to <button type=\"button\" title=\"Chiudi\" data-testid=\"topic-row-close\" aria-label=\"Chiudi Shift-B-1798173999598\" class=\"tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11…",
+      "sha": "725c0dcaa2979ea3fd20cfc49b886b57dfdebf0c",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51725539654",
+      "shard": "2",
+      "at": "2026-12-25T04:59:39.602Z"
+    },
+    {
+      "file": "plan-surface.spec.ts",
+      "title": "PLANTAB-01: nessun piano si legge scorrendo di lato",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: la tab Piano non c'e': il server non ha puntato il commento del piano\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('pane-tab-plan:b565f9df-9cd3-4063-b859-df7da7dc1d7c')\nExpected: visible\nTimeout: 15000ms\nError: element(s) not found\n\nCall log:\n  - la tab Piano non c'e': il server non ha puntato il commento del piano with timeout 15000ms\n  - waiting for getByTestId('pane-tab-plan:b565f9df-9cd3-4063-b859-df7da7dc1d7c')",
+      "sha": "725c0dcaa2979ea3fd20cfc49b886b57dfdebf0c",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51725539654",
+      "shard": "3",
+      "at": "2026-12-25T04:56:07.561Z"
+    },
+    {
+      "file": "topics-archive-boot.spec.ts",
+      "title": "ARCHIVE-BOOT-01: an archived topic leaves the boot list and the live cache; «Mostra archiviati» brings it back and reopening restores it",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).not.toContain(expected) // indexOf\n\nExpected substring: not \"be562222-8250-46cf-b378-b0a5f4770872\"\nReceived string:        \"{\\\"af06c0b6-07bf-4f13-8c5a-e7db0ba72cc6\\\":{\\\"id\\\":\\\"af06c0b6-07bf-4f13-8c5a-e7db0ba72cc6\\\",\\\"name\\\":\\\"Web Search Test\\\",\\\"slug\\\":\\\"web-search-test\\\",\\\"parentId\\\":null,\\\"links\\\":[],\\\"sessionKey\\\":\\\"topic:af06c0b6\\\",\\\"color\\\":\\\"#5865f2\\\",\\\"icon\\\":\\\"MessageSquare\\\",\\\"createdAt\\\":\\\"2026-12-25T04:39:41.135Z\\\",\\\"updatedAt\\\":\\\"2026-12-25T04:39:41.135Z\\\",\\\"archived\\\":false,\\\"sortOrder\\\":0,\\\"autonomyLevel\\\":\\\"auto-apply\\\"},\\\"df042860-d397-47b8-84a7-d4377e6b…",
+      "sha": "725c0dcaa2979ea3fd20cfc49b886b57dfdebf0c",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51725539654",
+      "shard": "6",
+      "at": "2026-12-25T04:56:23.121Z"
+    },
+    {
+      "file": "live-terminals.spec.ts",
+      "title": "LIVETERM-04: on the phone the branch is in the Topics menu, one tap away",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.tap: Timeout 15000ms exceeded.\nCall log:\n  - waiting for getByTestId('live-terminals')",
+      "sha": "725c0dcaa2979ea3fd20cfc49b886b57dfdebf0c",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51725539654",
+      "shard": "7",
+      "at": "2026-12-25T05:01:03.449Z"
     }
   ]
 }
