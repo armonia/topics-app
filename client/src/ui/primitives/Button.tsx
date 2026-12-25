@@ -1,4 +1,4 @@
-import type { ReactNode, Ref } from 'react';
+import type { ComponentPropsWithoutRef, ReactNode, Ref } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import clsx from 'clsx';
 import type { Action } from '../types';
@@ -39,7 +39,7 @@ const SIZE = {
   lg: 'h-9 gap-2 rounded-lg px-4 text-prose font-medium',
 } as const;
 
-export function Button({ variant = 'secondary', size = 'md', icon: Icon, trailing, onClick, title, expanded, pressed, hasPopup, buttonRef, className, testId, children }: {
+export function Button({ variant = 'secondary', size = 'md', icon: Icon, trailing, onClick, title, expanded, pressed, hasPopup, buttonRef, ariaLabel, className, testId, children }: {
   variant?: Variant;
   size?: keyof typeof SIZE;
   icon?: LucideIcon;
@@ -56,6 +56,8 @@ export function Button({ variant = 'secondary', size = 'md', icon: Icon, trailin
   hasPopup?: 'listbox' | 'menu' | 'dialog';
   /** The DOM button, for a popover that anchors to it. */
   buttonRef?: Ref<HTMLButtonElement>;
+  /** The name a screen reader says when the label alone does not tell which thing it acts on. */
+  ariaLabel?: string;
   className?: string;
   /** `data-testid` of the button, for the product surfaces the e2e suite reads. */
   testId?: string;
@@ -79,6 +81,7 @@ export function Button({ variant = 'secondary', size = 'md', icon: Icon, trailin
       aria-expanded={expanded}
       aria-haspopup={hasPopup}
       aria-pressed={pressed}
+      aria-label={ariaLabel}
       data-testid={testId}
       data-tip={title}
       className={clsx(
@@ -128,5 +131,20 @@ export function IconButton({ icon: Icon, label, onClick, pressed, children, clas
       <Icon size={15} aria-hidden="true" />
       {children}
     </button>
+  );
+}
+
+/**
+ * A whole row that is one button: it opens a place, or its own details under it
+ * (`aria-expanded`). The layout is the caller's; the hover, the focus ring and
+ * the finger's height are the same on every list.
+ */
+export function RowButton({ className, ...rest }: ComponentPropsWithoutRef<'button'>) {
+  return (
+    <button
+      type="button"
+      {...rest}
+      className={clsx('w-full text-left transition-colors hover:bg-app-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/60 coarse:min-h-11', className)}
+    />
   );
 }

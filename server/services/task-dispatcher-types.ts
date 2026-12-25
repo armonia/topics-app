@@ -28,6 +28,7 @@ export interface DispatcherDeps {
   /** False on a server that is not the primary: tick, resume, reconcile and the todo go-ahead act only on mirror cards (`node-run:`). */
   isActive?: () => boolean;
   svc: TaskService;
+  quotaPointsPerUsd?: () => number | null; // points of an account's week per list dollar; `null` or unset: the caps say tokens
   /** Where `task:unowned` leaves its activity_log row (the real writer when unset). */
   recordActivity?: (entry: ActivityLogEntry) => void;
   /** Stop command process groups when an automated landing closes a card. */
@@ -604,9 +605,8 @@ export interface DispatcherDeps {
   /** The board's project belongs to a client: its cards start on a tight quota. Absent: none does. */
   isClientProject?: (projectId: string) => boolean;
   /**
-   * When the session's last chat row was written (ms), or null: where a
-   * restart finds the start of the silence a command wait is bounded by.
-   * Absent: the wait starts at the boot.
+   * When the session's last chat row was written (ms), or null: where a restart finds the start of the
+   * silence a command wait is bounded by. Absent: the wait starts at the boot.
    */
   lastSessionRowAt?: (sessionKey: string) => number | null;
 }
@@ -724,6 +724,8 @@ export interface TaskDispatcher {
   /** One reading of the server's process tree in GB, on the `[memsig]` minute: it weighs the local cards in flight. */
   sampleCardWeight(treeGB: number | null): void;
   /** Start one selected memory-waiting card, preserving all other admission gates. */
+  /** «Resume now» on a Todo card the heat holds: starts it. False when the heat is not what holds it, or it did not start. */
+  startHot(projectId: string, taskId: string): Promise<boolean>;
   startAnyway(projectId: string, taskId: string): Promise<{ ok: boolean; code?: string }>;
   /** Cancel all timers (test teardown / shutdown). */
   shutdown(): void;

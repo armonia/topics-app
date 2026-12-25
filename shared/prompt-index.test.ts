@@ -1,8 +1,9 @@
 /**
  * @covers CHAT-MYPROMPTS-01
+ * @covers CHAT-MYPROMPTS-03
  */
 import { describe, expect, it } from "bun:test";
-import { excerptMemo, mergePrompts, PROMPT_EXCERPT_CHARS, promptExcerpt, promptText, type PromptEntry } from "./prompt-index";
+import { bandAt, bandPrompts, excerptMemo, mergePrompts, RAIL_MAX_TICKS, railBands, railPitch, PROMPT_EXCERPT_CHARS, promptExcerpt, promptText, type PromptEntry } from "./prompt-index";
 
 const entry = (n: number, id = `s${n}`): PromptEntry => ({ id, n, at: n, text: `t${n}` });
 
@@ -46,5 +47,33 @@ describe("mergePrompts", () => {
   });
   it("with nothing loaded it is the server's", () => {
     expect(mergePrompts([entry(1)], []).map((p) => p.n)).toEqual([1]);
+  });
+});
+
+describe("the rail's ticks", () => {
+  it("one per prompt while they fit, never more than the cap", () => {
+    expect([0, 10, 200, 5000].map((n) => railBands(n, 700))).toEqual([0, 10, RAIL_MAX_TICKS, RAIL_MAX_TICKS]);
+    // A low pane has room for fewer.
+    expect(railBands(200, 160)).toBe(20);
+  });
+  it("ten ticks stay together", () => {
+    expect(railPitch(10, 700)).toBe(12);
+    expect(railPitch(0, 700)).toBe(0);
+  });
+  it("every prompt is in one tick, and the ticks are even", () => {
+    for (const count of [1, 10, 61, 200, 640, 5000]) {
+      const bands = railBands(count, 700);
+      let next = 0;
+      const sizes = new Set<number>();
+      for (let b = 0; b < bands; b++) {
+        const [first, last] = bandPrompts(b, count, bands);
+        expect(first).toBe(next);
+        for (let p = first; p <= last; p++) expect(bandAt(p, count, bands)).toBe(b);
+        sizes.add(last - first + 1);
+        next = last + 1;
+      }
+      expect(next).toBe(count);
+      expect(Math.max(...sizes) - Math.min(...sizes)).toBeLessThanOrEqual(1);
+    }
   });
 });

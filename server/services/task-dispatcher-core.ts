@@ -402,6 +402,8 @@ export function createDispatcherCore(deps: DispatcherDeps) {
    * every boot: pinned by the test rather than quietly subtracted, since
    * removing it means telling apart two states the floor itself does not.
    */
+    /** Cards a person told to start although the computer is hot («Resume now»), for one pass. */
+    heatExempt: new Set<string>(),
     admissionHoldEpisodes: 0,
 
     admissionHeldMs: 0,

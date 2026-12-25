@@ -39,6 +39,8 @@ const COMPILERS = new Set([
   "swiftc", "swift-build", "swift-frontend", "swift-driver", "xcodebuild", "rustc", "cargo", "clang", "gcc", "g++",
   "tsc", "tsgo", "eslint", "knip", "esbuild",
 ]);
+/** Static checks among them: a person calls these a check, not a build. */
+const CHECKERS = new Set(["tsc", "tsgo", "eslint", "knip"]);
 /** A runtime that carries the real tool as its first script argument. */
 const RUNTIMES = new Set(["node", "bun", "bunx", "npx"]);
 
@@ -60,6 +62,13 @@ export function classifyCommand(command: string): HeatKind {
   if (TEST.test(command)) return "test";
   const name = toolName(command);
   return COMPILERS.has(name) || name.endsWith("-build") ? "compile" : "other";
+}
+
+/** What a person would call this process, or null when there is no word for it. */
+export function causeKindOf(p: { name: string; kind: HeatKind }): "compile" | "check" | "test" | null {
+  if (p.kind === "test") return "test";
+  if (p.kind !== "compile") return null;
+  return CHECKERS.has(p.name) ? "check" : "compile";
 }
 
 /**

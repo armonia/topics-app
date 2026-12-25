@@ -20,7 +20,7 @@ import { Button } from '../../ui/primitives/Button';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   AlertTriangle, Archive, ArchiveRestore, ArrowDown, ArrowUp, ArrowLeftRight, CloudOff, CreditCard, Image as ImageIcon, Info, KeyRound, Lock,
-  Pause, Play, Timer, Unlock, Wallet,
+  Pause, Play, Timer, Unlock,
 } from 'lucide-react';
 import { useLocale, useT } from '../../hooks/useT';
 import { addCatalogue } from '../../lib/i18n';
@@ -46,7 +46,6 @@ import {
   archivedNoteEmail, boardAccountFor, dollars, orphanBoardAccounts, readAccountTrails, readArchivedAccounts, readBoardAccounts, readProxyHealth, subscriptionEnded,
   type ArchivedAccount, type BoardAccount,
 } from '../../lib/accountInsights';
-import { formatCurrency } from '../../lib/hubUsage';
 import { BUTTON, Bar, CHIP, CHIP_TONE, CardHead, CardShell, type Run, type Tr } from './accountCardParts';
 import { useClock, type Clock } from './useAccountClock';
 import { ClaudeCard } from './ClaudeAccountCard';
@@ -156,8 +155,6 @@ export function AccountQuotasPane() {
     [archivedAnswer, boardAt, reads?.board],
   );
   const expiring = board.filter((b) => b.api?.expiring);
-  const rate = settings?.usdEur ?? 0.92;
-  const money = useCallback((usd: number) => formatCurrency(usd, rate, locale), [rate, locale]);
   // An account the board names and no card shows: its login died, so it has no quota anywhere else.
   const orphans = orphanBoardAccounts(board, [
     ...(proxy?.accounts ?? []).map((a) => ({ provider: 'claude', names: [a.label, a.name] })),
@@ -239,7 +236,7 @@ export function AccountQuotasPane() {
         {failing && !proxy && <p data-testid="accounts-proxy-down" className="mb-2 text-compact text-app-text-secondary">{tr('accounts.proxyDown')}</p>}
         <div className="grid grid-cols-2 gap-2 @max-2xl:grid-cols-1" data-testid="accounts-grid">
           {proxy?.accounts.map((a) => (
-            <ClaudeCard key={a.name} account={a} trail={trails.get(a.name) ?? null} readAt={reads?.at ?? 0} board={boardAccountFor(board, 'claude', a.label, a.name)} money={money} run={run} clock={clock} />
+            <ClaudeCard key={a.name} account={a} trail={trails.get(a.name) ?? null} readAt={reads?.at ?? 0} board={boardAccountFor(board, 'claude', a.label, a.name)} run={run} clock={clock} />
           ))}
           {metered.map((m) => <MeteredCard key={`${m.provider}:${m.account}`} provider={m} board={boardAccountFor(board, m.provider, m.account)} run={run} clock={clock} />)}
           {orphans.map((b) => <LoginCard key={`${b.provider}:${b.account}`} board={b} />)}
@@ -475,7 +472,7 @@ function ApiKeys({ keys, run }: { keys: ApiKey[]; run: Run }) {
   return (
     <>
       <h2 className={SECTION_TITLE}>
-        <Wallet size={13} aria-hidden="true" />{tr('accounts.keys')}<span className="font-normal tabular-nums">{keys.length}</span>
+        <KeyRound size={13} aria-hidden="true" />{tr('accounts.keys')}<span className="font-normal tabular-nums">{keys.length}</span>
         <span className="ml-auto font-normal @max-2xl:ml-0 @max-2xl:w-full">{tr('accounts.keysOrder')}</span>
       </h2>
       <div className={LIST} data-testid="api-keys">
@@ -531,7 +528,6 @@ function Rules({ settings: s, run }: { settings: ProxySettings; run: Run }) {
         <Rule label={tr('accounts.rule.hold')}>{pick('usageCapHoldMin', String(s.usageCapHoldMin), [...new Set([...HOLD_STEPS, s.usageCapHoldMin])].sort((a, b) => a - b).map((m) => ({ value: String(m), label: holdLabel(m) })), (v) => void set('usageCapHoldMin', Number(v)))}</Rule>
         <Rule label={tr('accounts.rule.queue')} hint={tr('accounts.rule.queue.hint')}><Switch checked={s.serializeRequests} disabled={busy === 'serializeRequests'} label={tr('accounts.rule.queue')} testId="accounts-rule-serializeRequests" onChange={(v) => void set('serializeRequests', v)} /></Rule>
         {s.serializeRequests && <Rule label={tr('accounts.rule.delay')}>{pick('serializeDelayMs', String(s.serializeDelayMs), [...new Set([...SERIALIZE_DELAYS, s.serializeDelayMs])].sort((a, b) => a - b).map((ms) => ({ value: String(ms), label: ms === 0 ? tr('accounts.noneF') : tr('accounts.ms', { n: ms }) })), (v) => void set('serializeDelayMs', Number(v)))}</Rule>}
-        <Rule label={tr('accounts.rule.usdEur')} hint={tr('accounts.rule.usdEur.hint')}><RateField value={s.usdEur} disabled={busy === 'usdEur'} onSave={(v) => void set('usdEur', v)} /></Rule>
       </div>
       <h2 className={SECTION_TITLE}>{tr('accounts.rules.beta')}</h2>
       <div className={LIST} data-testid="accounts-rules-beta">
@@ -585,36 +581,6 @@ function CapField({ value, label, testId, disabled, onSave }: { value: number | 
       />
       <span className="text-app-text-secondary">%</span>
     </span>
-  );
-}
-
-function rateText(v: number, locale: string): string {
-  return locale === 'it' ? String(v).replace('.', ',') : String(v);
-}
-
-/** The dollar to euro rate, saved on Enter or when the field is left. */
-function RateField({ value, disabled, onSave }: { value: number; disabled: boolean; onSave: (v: number) => void }) {
-  const tr = useT();
-  const locale = useLocale();
-  const [text, setText] = useState(rateText(value, locale));
-  useEffect(() => { setText(rateText(value, locale)); }, [value, locale]);
-  const commit = () => {
-    const v = Number(text.replace(',', '.'));
-    if (Number.isFinite(v) && v > 0 && v <= 10 && v !== value) onSave(v);
-    else setText(rateText(value, locale));
-  };
-  return (
-    <input
-      data-testid="accounts-rule-usdEur"
-      aria-label={tr('accounts.rule.usdEur')}
-      inputMode="decimal"
-      disabled={disabled}
-      value={text}
-      onChange={(e) => setText(e.target.value)}
-      onBlur={commit}
-      onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
-      className="h-6.5 w-16 flex-none rounded-sm border border-app-border-light bg-elevated px-2 text-right text-compact tabular-nums text-app-text outline-none focus:border-primary @max-2xl:h-9"
-    />
   );
 }
 

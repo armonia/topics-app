@@ -1458,6 +1458,27 @@ impl TurnQueue {
             }
             return false;
         }
+        // «Metti in pausa» / «Lascia», alone, in the owner's private chat: the answer to the heat alert
+        let probe = self.probe.lock().unwrap().clone();
+        let choice = crate::heat::choice_of(&m.text).filter(|_| !shadow && m.chat_type == "dm" && !m.own && !m.from_bot && m.reaction.is_none() && self.rules.is_owner(m));
+        if let (Some(choice), Some(probe), Ok(rt)) = (choice, probe, tokio::runtime::Handle::try_current()) {
+            let q = self.clone();
+            let m = m.clone();
+            self.pending.fetch_add(1, Ordering::SeqCst);
+            rt.spawn(async move {
+                let said = tokio::task::spawn_blocking(move || probe.heat_choice(choice).ok().and_then(|answer| crate::heat::choice_reply(choice, &answer))).await.ok().flatten();
+                match said {
+                    Some(said) => {
+                        q.outbox.enqueue(Message { channel: &send_key(&m.channel, &m.account), chat: &m.chat, thread: None, text: &said, origin: &format!("heat_choice:{}", m.msg_id.as_deref().unwrap_or("?")), media: None });
+                    }
+                    None => { q.receive_rest(&m); }
+                }
+                if q.pending.fetch_sub(1, Ordering::SeqCst) == 1 {
+                    q.quiet.notify_waiters();
+                }
+            });
+            return true;
+        }
         // un privato del proprietario su WhatsApp può essere la risposta al riepilogo delle decisioni: Topics lo legge, e se non
         // è una risposta il messaggio prosegue come turno normale
         let probe = self.probe.lock().unwrap().clone();
@@ -2266,7 +2287,7 @@ impl TurnQueue {
                         let home = home.clone();
                         async move { tokio::task::spawn_blocking(move || crate::heat::read(&home)).await.ok().flatten() }
                     };
-                    crate::heat::watch_delay(crate::heat::DELAY_FELT, crate::heat::ASK_EVERY, read, r.meta.owner, |text| {
+                    crate::heat::watch_delay(crate::heat::DELAY_FELT, crate::heat::ASK_EVERY, read, |text| {
                         self.outbox.enqueue_keyed(Message { channel: &r.channel, chat: &r.chat, thread: r.thread.as_deref(), text: &text, origin: &format!("ritardo:{}", r.id), media: None }, &format!("turno:{}:ritardo", r.id));
                     })
                     .await;

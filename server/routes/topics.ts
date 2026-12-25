@@ -1,6 +1,7 @@
 import { insertChatTools, LIMITED_CHAT_PROVIDER, requestedChatTools } from "../lib/chat-tools";
 import { restoreToolCallsFromBlocks } from "../utils";
 import { worktreeRootsFor } from "../lib/worktree-roots";
+import { standsAlone } from "../../shared/project-family";
 import { canonicalProjectPath } from "../lib/canonical-project-path";
 import { clientProjectPathRefused, CLIENT_PROJECT_PATH_ERROR } from "../lib/client-project-path";
 import { readFileSync, existsSync, readdirSync, statSync } from "fs";
@@ -15,6 +16,7 @@ import { declaredProviderName, fallbackModelFor } from "./commandRouting";
 import { createAutoNameRouter } from "./autoname";
 import { createTranscriptImportRouter } from "./transcript-import";
 import { createHistoryRouter, createHistoryFindRouter, createHistoryPromptsRouter, createToolDetailRouter } from "./history";
+import { messageQuotaField } from "../usage/project-quota";
 import { blocksForDisk, leanMessagesForWire, toolCallsColumnForRow } from "../../shared/lean-tool-call";
 import { redactDeep } from "../lib/secret-redaction";
 import { goalContinuationForChatRoute, type ChatGoalLoop } from "../services/goal-continuation";
@@ -84,6 +86,7 @@ import { createToolResponseRoutes } from "./topics-tool-response";
 import { createCommandRoutes } from "./topics-commands";
 import { appSessionDefaults, applySessionDefaultsToNewTopic, projectSessionDefaultsForPath } from "../lib/session-defaults";
 import { resolveSessionDefaults } from "../../shared/session-defaults";
+import { UNNAMED_CHAT } from "../../shared/chat-name";
 
 
 export { purgeTopicFromUiState, reopenDepsFor } from "./topics-ui-state";
@@ -495,10 +498,14 @@ export function createTopicsRouter(
       }
       const liveTopics = loadTopics({ archived: false, listShape: true }).topics;
       const workspaceProjects = getWorkspaceProjects();
-      const known = new Set<string>(workspaceProjects);
+      // A registered project claims its worktrees even with no live chat of its own.
+      const registered = ctx.projectStore.list();
+      const known = new Set<string>([...workspaceProjects, ...registered.map((p) => p.path)]);
       const topicPaths: string[] = [];
       for (const t of Object.values(liveTopics)) if (t.projectPath) { topicPaths.push(t.projectPath); known.add(t.projectPath); }
-      return json({ topics: listShape(liveTopics), workspaceProjects, worktreeRoots: await worktreeRootsFor(topicPaths, known) });
+      const worktreeRoots = await worktreeRootsFor(topicPaths, known);
+      for (const p of registered) if (standsAlone(p)) delete worktreeRoots[p.path];
+      return json({ topics: listShape(liveTopics), workspaceProjects, worktreeRoots });
     }
 
 
@@ -674,6 +681,7 @@ export function createTopicsRouter(
         sortOrder: topicCount,
         provider: body.provider || null,
       };
+      if (topic.name === UNNAMED_CHAT || body.nameSource === "auto") topic.nameSource = "auto";
       // One-call create: model and effort are accepted here with the same rules
       // as PATCH, so a chat with its model, effort and first prompt
       // (`initialMessage`) is a single POST instead of POST + PATCH + /api/chat.
@@ -1291,7 +1299,7 @@ export function createTopicsRouter(
         // A partial goes out whole and `hydrateMessageBodies` does not rebuild its
         // toolCalls from the blocks (the fat read did, for every row).
         for (const m of window) if (m.partial) restoreToolCallsFromBlocks(m);
-        const result = leanMessagesForWire(window);
+        const result = leanMessagesForWire(window).map((m) => ({ ...m, ...messageQuotaField(db, m, topic.provider) }));
 
         return json({ messages: result, total, topicName: topic.name });
       }

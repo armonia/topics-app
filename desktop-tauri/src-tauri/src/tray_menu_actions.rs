@@ -77,6 +77,7 @@ pub fn action_for(id: &str, procs: &Option<String>) -> Option<Action> {
         return http("POST", "/api/override", Some(json!({"provider": p, "hours": 2, "by": "tray"})));
     }
     match id {
+        "heat-open" => return Some(Action::OpenProcesses),
         "brake-hold" => return http("POST", "/api/hold", Some(json!({"hours": 1, "by": "tray"}))),
         "brake-hold-off" => return http("DELETE", "/api/hold", None),
         "proc-close-leftovers" => {

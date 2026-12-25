@@ -719,6 +719,15 @@ pub(crate) fn automation_nodes(body: &Option<String>, now_secs: i64, offset: i64
     out
 }
 
+/// The one line of a hot computer (`signal` of `GET /api/machine/heat`), which opens the processes. Calm: nothing.
+pub(crate) fn heat_nodes(body: Option<&str>) -> Vec<Node> {
+    let signal = body.and_then(|b| serde_json::from_str::<Value>(b).ok()).and_then(|v| v["signal"].as_str().map(str::to_string));
+    match signal {
+        Some(signal) => vec![item("heat-open", signal), Node::Sep],
+        None => Vec::new(),
+    }
+}
+
 /// The whole hub part of the menu. The caller adds the Topics rows (attention, board, show, quit).
 /// `ever_answered`: the service has answered at least once since launch. Until then a machine
 /// with no usage service gets no hub section at all (no «offline» row on a plain Topics install).

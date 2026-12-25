@@ -3,7 +3,7 @@
  * (`shared/machine-heat.ts`). A new `turn:snapshot` (the socket reopened) is
  * calm until the server says otherwise.
  */
-import { useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { subscribeFrames } from '../lib/wsFrameBus';
 import { apiFetch } from '../lib/shell/net';
 import { CALM_HEAT, type HeatSnapshot } from '../../../shared/machine-heat';
@@ -34,14 +34,34 @@ export function useMachineHeat(): HeatSnapshot {
   return useSyncExternalStore(subscribe, () => current, () => current);
 }
 
+/** The clock of the «~4 min» on screen: it moves while the computer is hot, and nothing runs when calm. */
+export function useHeatClock(heat: HeatSnapshot): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (heat.level === 0) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, [heat]);
+  return now;
+}
+
+async function post(path: string, body: unknown): Promise<Response | null> {
+  try {
+    return await apiFetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  } catch {
+    return null;
+  }
+}
+
 /** «Resume now» for one chat or card. False when the server refused or could not be reached. */
 export async function resumeNow(sessionKey: string): Promise<boolean> {
-  try {
-    const res = await apiFetch('/api/machine/heat/resume', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sessionKey }),
-    });
-    return res.ok;
-  } catch {
-    return false;
-  }
+  return (await post('/api/machine/heat/resume', { sessionKey }))?.ok ?? false;
+}
+
+/** The owner's answer after ten minutes of heat. False when nothing could be done. */
+export async function chooseForHeat(choice: 'pause' | 'leave'): Promise<boolean> {
+  const res = await post('/api/machine/heat/choice', { choice });
+  if (!res?.ok) return false;
+  return ((await res.json().catch(() => null)) as { ok?: boolean } | null)?.ok === true;
 }

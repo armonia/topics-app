@@ -36,6 +36,8 @@ Il comando di un lavoro programmato SHALL essere giudicato dalle stesse regole f
 
 Il server SHALL applicare le stesse regole fisse anche all'avvio di un `run_command`, per ogni motore e ogni policy, sulla riga che parte davvero e nella cartella in cui parte. Lì SHALL NOT chiamare il modello, e un push con lease SHALL partire solo se il revisore l'ha già giudicato.
 
+Il codice che una riga consegna a una shell come testo (`bash -c -- '…'`, `eval '…'`, anche dietro `env` o dentro un'altra shell) SHALL essere letto come parte della riga anche dai divieti di ogni livello, saltando le opzioni e il `--` dopo `-c`.
+
 I divieti fissi SHALL valere prima di ogni consenso salvato, globale o di progetto, in chat e nelle card, qualunque sia la policy; in una chat libera SHALL restare quelli che il motore nativo applica a ogni livello. Con la policy `review` un consenso su uno di questi strumenti o su `Read` SHALL NOT saltare il revisore, perché nomina lo strumento e non il comando.
 
 La CLI di Claude lanciata da Topics, in chat e in un terminale, SHALL ricevere la regola che esclude la cartella che Topics tiene per sé dai suoi strumenti di lettura e di ricerca, in ogni modalità. Una ricerca che parte più in alto SHALL quindi passare senza revisore. Una riga di shell che nomina quella cartella SHALL essere un divieto fisso.

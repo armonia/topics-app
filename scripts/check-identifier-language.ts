@@ -86,6 +86,8 @@ const ROOTS = ["client/src", "server", "shared", "scripts", "tests"];
  * itself.
  */
 export const PROJECT_WORDS = new Set([
+  // breadcrumb: the trail of levels before a name (`client/src/components/Shared/BreadcrumbTrail.tsx`, LAYOUT-TITLE-02).
+  "breadcrumb",
   // began: past tense of "begin", which the list lacks (`server/services/machine-heat.test.ts`).
   "began",
   // heaviest: the process that weighs most on the computer (`server/services/machine-heat.ts`).

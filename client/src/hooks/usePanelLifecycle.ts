@@ -30,10 +30,14 @@
  * happen via stable callbacks or pure helpers.
  */
 
+import { setAgentsPlace } from '../components/Agents/agentsNav';
+import { ownWords, provisionalName, UNNAMED_CHAT } from '../../../shared/chat-name';
 import {
   findEmptyDraftPane, forgetDraft, isDraftDisposable, draftTextKey,
   registerProjectNewChat, forgetProjectNewChat, isProjectNewChatEmpty, projectNewChatIds, projectNewChatPath,
 } from '../state/draftPane';
+import { projectFolderOf, projectRootOf } from '../state/projectRoots';
+import { useProjectRequest, useWorktreePaneRedirect } from './useWorktreePaneRedirect';
 import { clearPendingFirstSend, savePendingFirstSend } from '../state/pendingFirstSend';
 import { carryFirstBubble, draftSessionKey, stageFirstBubble, withdrawFirstBubble } from '../state/firstSend';
 import { notePromotion } from '../state/composerHandoff';
@@ -120,6 +124,7 @@ import { markTabPermanent, markTabRestored, restoreSlot, insertAtRestoreSlot } f
 import { pushUndo } from '../contexts/UndoContext';
 import { subscribeLifecycle } from '../lib/wsFrameBus';
 import { useRefMirror } from './useRefMirror';
+import { expandForPanes, initialExpanded, loadFolderChoices } from '../lib/projectFolderState';
 import { useProjectNewChatLifecycle } from './useProjectNewChatLifecycle';
 import { dismissSubAgent } from '../state/endedSubAgents';
 import { useReconnectCatchUp } from './useReconnectCatchUp';
@@ -148,6 +153,11 @@ import { isAgentOwnedTopic } from '../lib/agentTabs';
 export interface QuickTerminalOptions { cwdOf?: string; paste?: string }
 
 const TWENTY_FOUR_HOURS = 24 * 60 * 60 * 1000;
+
+/** Sidebar item ids of the project panes among these panels. */
+const projectIdsOfPanels = (panels: readonly string[]): string[] => panels
+  .filter(id => id.startsWith('project:'))
+  .map(id => `project:${decodeURIComponent(id.slice('project:'.length))}`);
 
 const loadSavedPanels = (): string[] => {
   try {
@@ -660,7 +670,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
   }, []);
 
   // ---- Pending focus / project state ----
-  const [pendingProjectFocus, setPendingProjectFocus] = useState<PendingProjectFocus | null>(null);
+  const [pendingProjectFocus, setPendingProjectFocus] = useProjectRequest<PendingProjectFocus>();
   const [projectActiveTopics, setProjectActiveTopics] = useState<Record<string, string | null>>({});
   const handleProjectActiveTopicChange = useCallback((projectPath: string, topicId: string | null) => {
     setProjectActiveTopics(prev => prev[projectPath] === topicId ? prev : { ...prev, [projectPath]: topicId });
@@ -678,7 +688,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
   const projectOpenPanesRef = useRefMirror(projectOpenPanes);
 
 
-  const [pendingProjectPane, setPendingProjectPane] = useState<PendingProjectPane | null>(null);
+  const [pendingProjectPane, setPendingProjectPane] = useProjectRequest<PendingProjectPane>();
   const [panelInitialTab, setPanelInitialTab] = useState<Record<string, PanelTab>>({});
   const [draftMeta, setDraftMeta] = useState<Record<string, { projectPath?: string; createdAt?: string }>>(() => {
     try {
@@ -827,7 +837,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
         prevOpenPanelsForValidation.current = openPanels;
       }
     }
-  }, [topics, topicsLoading, isDetached, openPanels, focusedPanelId]);
+  }, [topics, topicsLoading, isDetached, openPanels, focusedPanelId, setPendingProjectFocus]);
 
   // ---- 8. Terminal cleanup effect (CRITIQUE C5: pure helper) ----
   useEffect(() => {
@@ -1179,7 +1189,11 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     const VALID = new Set<UtilityPageType>(UTILITY_PANEL_TYPES);
     const onOpenUtility = (e: Event) => {
       const type = (e as CustomEvent<{ type?: string }>).detail?.type as UtilityPageType | undefined;
-      if (type && VALID.has(type)) handleOpenAsPage(type);
+      // The old Automations page is a place of Agents: every link to it lands there.
+      if (type === 'automations') {
+        setAgentsPlace({ view: 'automations' });
+        handleOpenAsPage('agents');
+      } else if (type && VALID.has(type)) handleOpenAsPage(type);
     };
     window.addEventListener('topics:open-utility', onOpenUtility as EventListener);
     return () => window.removeEventListener('topics:open-utility', onOpenUtility as EventListener);
@@ -1482,7 +1496,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
         }
       }
     });
-  }, [onWSMessage, openPanelsRef, topicsRef]);
+  }, [onWSMessage, openPanelsRef, topicsRef, setPendingProjectFocus]);
 
 
   // ---- 17. Drain queue + reload histories on WS reconnect ----
@@ -1496,25 +1510,12 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
   useReconnectCatchUp({ drainQueue, loadTopics, loadHistory, openPanelsRef, topicsRef, refreshPreviews: hydrateTopicPreviews });
 
   // ---- Auto-expand projects on openPanels change ----
-  const [expandedProjects, setExpandedProjects] = useState<string[]>(() => {
-    const panels = loadSavedPanels();
-    return panels
-      .filter(id => id.startsWith('project:'))
-      .map(id => `project:${decodeURIComponent(id.slice('project:'.length))}`);
-  });
+  const [expandedProjects, setExpandedProjects] = useState<string[]>(() =>
+    initialExpanded(projectIdsOfPanels(loadSavedPanels()), loadFolderChoices()));
   useEffect(() => {
-    const sidebarProjectIds = openPanels
-      .filter(id => id.startsWith('project:'))
-      .map(id => `project:${decodeURIComponent(id.slice('project:'.length))}`);
-    if (sidebarProjectIds.length > 0) {
-      setExpandedProjects(prev => {
-        const set = new Set(prev);
-        let changed = false;
-        for (const sid of sidebarProjectIds) {
-          if (!set.has(sid)) { set.add(sid); changed = true; }
-        }
-        return changed ? Array.from(set) : prev;
-      });
+    const fromPanes = projectIdsOfPanels(openPanels);
+    if (fromPanes.length > 0) {
+      setExpandedProjects(prev => expandForPanes(prev, fromPanes, loadFolderChoices()));
     }
   }, [openPanels]);
 
@@ -1598,7 +1599,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     if (autoFocus) setFocusedPanelId(topicId);
     setPreviewPanelId(mode === 'preview' ? topicId : null);
     setNextPanelMode(mode === 'below' ? 'below' : 'side');
-  }, [openPanels, previewPanelId, isMobile, topics, archiveTopic, ensureTopic, setSidebarCollapsed]);
+  }, [openPanels, previewPanelId, isMobile, topics, archiveTopic, ensureTopic, setSidebarCollapsed, setPendingProjectFocus]);
 
   // Open a TOPIC as a chat tab from any surface (e.g. the global board's task
   // drawer "apri la sessione" — its hosts have no openPanel in scope). Same
@@ -1728,7 +1729,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
       openPanel(topicId, 'preview');
     }
     if (isMobile) setSidebarCollapsed(true);
-  }, [openPanel, isMobile, topics, openPanels, setSidebarCollapsed, archiveTopic, releaseFocusIntents]);
+  }, [openPanel, isMobile, topics, openPanels, setSidebarCollapsed, archiveTopic, releaseFocusIntents, setPendingProjectFocus]);
 
   // A pin closed before pins stopped closing, or on a device that lets them
   // close, opens again (asked on 24/11: reopen them as tabs). Projects and chats only:
@@ -2120,9 +2121,9 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
       // routing guard share it.
       const knownProjectPaths = new Set<string>();
       for (const t of Object.values(topicsRef.current)) {
-        if (t.projectPath) knownProjectPaths.add(t.projectPath);
+        if (t.projectPath) knownProjectPaths.add(projectRootOf(t.projectPath));
       }
-      for (const p of workspaceProjectsRef.current) knownProjectPaths.add(p);
+      for (const p of workspaceProjectsRef.current) knownProjectPaths.add(projectRootOf(p));
       // Open project panes count as known projects too (see handleTerminalClick).
       for (const id of openPanelsRef.current) {
         const pp = getProjectPathFromPaneId(id);
@@ -2162,15 +2163,15 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
         // your projects) is too broad to be a project — its window would
         // adopt every terminal/chat underneath it. Open such a session as
         // a standalone terminal instead of a catch-all home project tab.
-        const cwd = session.cwd;
+        const cwd = projectFolderOf(session.cwd);
         const isBroad = [...knownProjectPaths].some(p => p !== cwd && p.startsWith(cwd + '/'));
         if (knownProjectPaths.has(cwd) && !isBroad) {
-          const projectPaneId = createPaneId('project', session.cwd);
-          ensurePaneRegistered({ id: projectPaneId, type: 'project', projectPath: session.cwd });
+          const projectPaneId = createPaneId('project', cwd);
+          ensurePaneRegistered({ id: projectPaneId, type: 'project', projectPath: cwd });
           setOpenPanels((prev) => prev.includes(projectPaneId) ? prev : [...prev, projectPaneId]);
           setFocusedPanelId(projectPaneId);
           usePaneStore.getState().dispatch({ type: 'FOCUS_PANE', payload: { id: projectPaneId } });
-          setPendingProjectPane({ projectPath: session.cwd, type: 'terminal' as PaneType, terminalSessionId: sessionId });
+          setPendingProjectPane({ projectPath: cwd, type: 'terminal' as PaneType, terminalSessionId: sessionId });
           return;
         }
       }
@@ -2209,7 +2210,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     }
     setFocusedPanelId(topicId);
     usePaneStore.getState().dispatch({ type: 'FOCUS_PANE', payload: { id: topicId } });
-  }, [openPanel, openPanelsRef, terminalSessionsRef, topicsRef, workspaceProjectsRef, releaseFocusIntents]);
+  }, [openPanel, openPanelsRef, terminalSessionsRef, topicsRef, workspaceProjectsRef, releaseFocusIntents, setPendingProjectFocus, setPendingProjectPane]);
 
   // Reorders arrive from the VISIBLE surface (PanelGrid gets visiblePanels),
   // so `panels` may be a SUBSET of openPanels — panes hidden in other Spazi
@@ -2259,7 +2260,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
       }
     }
     return topic;
-  }, [createTopic, openPanel]);
+  }, [createTopic, openPanel, setPendingProjectFocus]);
 
   // One request per project at a time: a second click while the topic is
   // still being created waits for the same promise.
@@ -2396,7 +2397,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     usePaneStore.getState().dispatch({ type: 'FOCUS_PANE', payload: { id: draftId } });
     openPanel(draftId, 'permanent', true);
     return draftId;
-  }, [createTopic, openPanel, visiblePanelsRef, releaseFocusIntents, isMobile, setSidebarCollapsed, settleOtherEmptyChats, topicsRef]);
+  }, [createTopic, openPanel, visiblePanelsRef, releaseFocusIntents, isMobile, setSidebarCollapsed, settleOtherEmptyChats, topicsRef, setPendingProjectFocus]);
 
   // ── «Aperta ma non aperta»: la bozza vuota se ne va da sé ────────────────
   //
@@ -2482,7 +2483,9 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
       window.dispatchEvent(new CustomEvent('topics:seed-composer', { detail: { topicId: draftId, text: firstMessage } }));
     };
     const topic = await createTopic({
-      name: 'New Chat',
+      // Born with its first words: the AI's name comes after the first answer.
+      name: provisionalName(ownWords(firstMessage)) || UNNAMED_CHAT,
+      nameSource: 'auto',
       icon: DEFAULT_TOPIC_ICON,
       color: '#0066ff',
       projectPath: meta.projectPath,
@@ -2611,7 +2614,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     // on a SPLIT cell's tab bar merges the pane into that cell (see
     // usePaneLifecycle.handleAddPane), otherwise it stays in the pool.
     return paneId;
-  }, [isMobile, terminalOps, setSidebarCollapsed, toast, tr, topicsRef, openPanelsRef]);
+  }, [isMobile, terminalOps, setSidebarCollapsed, toast, tr, topicsRef, openPanelsRef, setPendingProjectPane]);
 
   const handleCloseTerminal = useCallback(async (sessionId: string) => {
     deleteTerminalSession(sessionId);
@@ -2651,9 +2654,9 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     // in-project tab to a named window.
     const knownProjectPaths = new Set<string>();
     for (const t of Object.values(topics)) {
-      if (t.projectPath) knownProjectPaths.add(t.projectPath);
+      if (t.projectPath) knownProjectPaths.add(projectRootOf(t.projectPath));
     }
-    for (const p of workspaceProjects) knownProjectPaths.add(p);
+    for (const p of workspaceProjects) knownProjectPaths.add(projectRootOf(p));
     // Also treat any CURRENTLY-OPEN project pane as a known project. A
     // project window can be open while having no chat topics and not being
     // in `workspaceProjects` (e.g. opened purely to host Claude Code
@@ -2711,10 +2714,10 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
       // dir, parent of all your projects) is too broad to be a project: its
       // window would adopt every terminal/chat underneath it. Treat such a
       // terminal as standalone instead of opening a catch-all project.
-      const cwd = session.cwd;
+      const cwd = projectFolderOf(session.cwd);
       const isBroad = [...knownProjectPaths].some(p => p !== cwd && p.startsWith(cwd + '/'));
       if (knownProjectPaths.has(cwd) && !isBroad) {
-        const projectPath = session.cwd;
+        const projectPath = cwd;
         const projectPaneId = createPaneId('project', projectPath);
         if (isMobile) {
           setOpenPanels([projectPaneId]);
@@ -2745,7 +2748,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     }
     setFocusedPanelId(paneId);
     if (isMobile) setSidebarCollapsed(true);
-  }, [openPanels, isMobile, terminalSessions, topics, workspaceProjects, setSidebarCollapsed]);
+  }, [openPanels, isMobile, terminalSessions, topics, workspaceProjects, setSidebarCollapsed, setPendingProjectPane]);
 
   const handleAddProjectPane = useCallback((projectPath: string, type: PaneType, subType?: string) => {
     const projectPaneId = createPaneId('project', projectPath);
@@ -2762,7 +2765,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
       type,
       terminalType: type === 'terminal' ? normalizeTerminalAgent(subType) : undefined,
     });
-  }, [openPanels, isMobile, setSidebarCollapsed]);
+  }, [openPanels, isMobile, setSidebarCollapsed, setPendingProjectPane]);
 
 
   const handleArchiveProject = useCallback(async (projectPath: string, archive: boolean) => {
@@ -2891,7 +2894,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     openTopic: (topicId) => openPanel(topicId, 'permanent'),
     openProject: handleProjectClick,
     knownProjects: () => new Set([
-      ...Object.values(topicsRef.current).flatMap((t) => (t.projectPath ? [t.projectPath] : [])),
+      ...Object.values(topicsRef.current).flatMap((t) => (t.projectPath ? [projectRootOf(t.projectPath)] : [])),
       ...workspaceProjectsRef.current,
     ]),
   });
@@ -3028,6 +3031,10 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     announcePresenceRef.current();
     announceSubscriptionRef.current();
   }), [announcePresenceRef, announceSubscriptionRef]);
+
+  // A tab open on a worktree (restored layout, another device) moves to its project.
+  const registerProjectPane = useCallback((id: string, projectPath: string) => ensurePaneRegistered({ id, type: 'project', projectPath }), []);
+  useWorktreePaneRedirect({ openPanels, setOpenPanels, focusedPanelId, setFocusedPanelId, register: registerProjectPane });
 
   return {
     state: {

@@ -14,7 +14,7 @@
  * Nothing here kills, and a person's message is never asked anything. When the
  * machine cools down, everything comes back a step and a few jobs at a time.
  */
-import type { HeatProcess } from "../lib/heat-jobs";
+import { causeKindOf, type HeatProcess } from "../lib/heat-jobs";
 import type { HeatJobRef, HeatLevel, HeatSnapshot } from "../../shared/machine-heat";
 
 export interface HeatSample {
@@ -141,6 +141,8 @@ export interface MachineHeat {
   pausedIds(): string[];
   /** «Resume now»: what this session has paused continues and is not paused again this episode. */
   resumeSession(sessionKey: string): Promise<void>;
+  /** The owner's answer after ten minutes: pause what weighs most, or leave it. False when it cannot be paused. */
+  choose(choice: "pause" | "leave"): Promise<boolean>;
   /** Undoes every remedy (shutdown). */
   restore(): Promise<void>;
 }
@@ -165,6 +167,10 @@ export function createMachineHeat(deps: MachineHeatDeps): MachineHeat {
   const paused = new Map<string, { job: PausableJob; at: number }>();
   const exemptJobs = new Set<string>();
   const exemptSessions = new Set<string>();
+  /** Paused by the owner's choice: stays paused until the computer is calm. */
+  const chosenPauses = new Set<string>();
+  /** The owner answered this episode: not asked again. */
+  let answered = false;
   /** Heavy processes being timed: pid → key and first sighting. */
   const timed = new Map<number, { key: string; since: number }>();
   let cause: { ref: HeatJobRef; pid: number } | null = null;
@@ -191,6 +197,7 @@ export function createMachineHeat(deps: MachineHeatDeps): MachineHeat {
     const entry = paused.get(id);
     if (!entry) return;
     paused.delete(id);
+    chosenPauses.delete(id);
     try { await entry.job.resume(); log(`resumed ${entry.job.name}`); } catch { /* it exited meanwhile */ }
   }
 
@@ -221,6 +228,8 @@ export function createMachineHeat(deps: MachineHeatDeps): MachineHeat {
       demoted.clear();
       exemptJobs.clear();
       exemptSessions.clear();
+      answered = false;
+      for (const id of [...chosenPauses]) await resume(id);
     }
     for (const [id, entry] of paused) {
       if (at - entry.at < HEAT_LIMITS.maxPauseMs) continue;
@@ -231,7 +240,7 @@ export function createMachineHeat(deps: MachineHeatDeps): MachineHeat {
       if (state.hotSince !== null) await pauseOne(at);
     } else {
       // Back a few at a time, never all in the same second.
-      for (const id of [...paused.keys()].slice(0, HEAT_LIMITS.resumePerTick)) await resume(id);
+      for (const id of [...paused.keys()].filter((id) => !chosenPauses.has(id)).slice(0, HEAT_LIMITS.resumePerTick)) await resume(id);
     }
   }
 
@@ -244,7 +253,7 @@ export function createMachineHeat(deps: MachineHeatDeps): MachineHeat {
     // The named cause stays while it is still close to the heaviest: the line must not change job every reading.
     const held = cause && processes.find((p) => p.pid === cause!.pid && p.cpuPct >= ON_CPU_PCT && p.cpuPct * 1.5 >= (heaviest?.cpuPct ?? 0));
     const chosen = held ?? (heaviest && heaviest.cpuPct >= ON_CPU_PCT ? heaviest : null);
-    cause = chosen ? { pid: chosen.pid, ref: { name: chosen.name, project: deps.projectName(chosen.root), sessionKey: chosen.sessionKey } } : null;
+    cause = chosen ? { pid: chosen.pid, ref: { name: chosen.name, kind: causeKindOf(chosen), project: deps.projectName(chosen.root), sessionKey: chosen.sessionKey } } : null;
     let resumeAt: number | null = null;
     const running = chosen ? timed.get(chosen.pid) : undefined;
     if (running) {
@@ -252,7 +261,7 @@ export function createMachineHeat(deps: MachineHeatDeps): MachineHeat {
       // Past its usual length the estimate is wrong: say nothing rather than a stale time.
       if (usual !== null && running.since + usual > at) resumeAt = running.since + usual;
     }
-    const stuck = state.hotSince !== null && state.since !== null && at - state.since >= HEAT_LIMITS.stuckAfterMs;
+    const stuck = !answered && state.hotSince !== null && state.since !== null && at - state.since >= HEAT_LIMITS.stuckAfterMs;
     return {
       level: state.level,
       since: state.since,
@@ -294,6 +303,30 @@ export function createMachineHeat(deps: MachineHeatDeps): MachineHeat {
       view = { ...view, paused: view.paused.filter((p) => p.sessionKey !== sessionKey) };
       announced = "";
       deps.onChange?.(view);
+    },
+    async choose(choice) {
+      const target = cause?.ref;
+      if (!target) return false;
+      const candidates = choice === "pause" ? await deps.pausable().catch(() => [] as PausableJob[]) : [];
+      const job = candidates.find((j) => j.sessionKey === target.sessionKey && j.name === target.name)
+        ?? (target.sessionKey ? candidates.find((j) => j.sessionKey === target.sessionKey) : undefined);
+      if (choice === "pause") {
+        if (!job) return false;
+        if (!paused.has(job.id)) {
+          try { await job.pause(); } catch { return false; }
+          paused.set(job.id, { job, at: now() });
+          log(`paused ${job.name} by the owner's choice`);
+        }
+        chosenPauses.add(job.id);
+        view = { ...view, paused: [...paused.values()].map(({ job: j }) => ({ name: j.name, project: j.project, sessionKey: j.sessionKey })) };
+      } else {
+        if (target.sessionKey) exemptSessions.add(target.sessionKey);
+      }
+      answered = true;
+      view = { ...view, stuckSince: null };
+      announced = "";
+      deps.onChange?.(view);
+      return true;
     },
     async restore() {
       for (const id of [...paused.keys()]) await resume(id);

@@ -44,6 +44,10 @@ pub trait Probe: Send + Sync {
     fn digest_reply(&self, _text: &str) -> Result<Value, String> {
         Err("riepilogo non raggiungibile".into())
     }
+    /// The owner's answer to the heat alert (`POST /api/machine/heat/choice`).
+    fn heat_choice(&self, _choice: &str) -> Result<Value, String> {
+        Err("Topics non raggiungibile".into())
+    }
     /// L'ultima risposta finita di un sottoagente di Topics (`agent` = il suo agentId, che è anche la sua chat), letta dalla
     /// sua chat: serve quando il risveglio col suo esito non arriva al padre. `Ok(None)` = Topics ha risposto ma un esito
     /// non c'è (risposta in volo, chiusa male, un avanzamento).
@@ -129,6 +133,9 @@ impl HttpProbe {
 impl Probe for HttpProbe {
     fn digest_reply(&self, text: &str) -> Result<Value, String> {
         crate::card::Topics::new(self.base(), self.token(), "").call("POST", "/api/digest/reply", Some(&json!({ "text": text })))
+    }
+    fn heat_choice(&self, choice: &str) -> Result<Value, String> {
+        crate::card::Topics::new(self.base(), self.token(), "").call("POST", "/api/machine/heat/choice", Some(&json!({ "choice": choice })))
     }
     fn topic_for(&self, conv: &str) -> Option<String> {
         crate::engine::topic_id(&self.home, conv)

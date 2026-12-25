@@ -5,11 +5,14 @@
  * here, and every closure value the block used arrives through
  * `BoardRouteDeps` under the same name.
  */
+import { boardAutonomy } from "../services/card-autonomy-reading";
 import { refuseArchived } from "./tasks-archived";
 import { boardListBody, parseDoneLimit } from "./board-list";
 import { askClassRefusal, parseAskClass, restartAskRefusal } from "../../shared/ask-class";
 import { resolveReservedAskClasses } from "../services/app-settings";
 import type { AppContext } from "../types";
+import { isPersonByInterface } from "../lib/person-signature";
+import { sharedTurnCeiling } from "../services/turn-ceiling";
 import { titoloMigliore } from "../services/task-title";
 import { isLandedWork, NOTE_ARCHIVED_BY_HUMAN, NOTE_STOPPED_BY_HUMAN, NOTE_UNQUEUED_BY_HUMAN, PARKED_STOPPED, pressedADeadQuickReply, type TaskStatus } from "../../shared/board";
 import { findDuplicateGroups } from "../../shared/task-similarity";
@@ -570,11 +573,20 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
       if (!task) return json({ error: "task not found", code: "not_found" }, 404);
       const startDispatcher = dispatcher as (TaskDispatcher & {
         startAnyway?: (projectId: string, taskId: string) => Promise<{ ok: boolean; code?: string }>;
+        startHot?: (projectId: string, taskId: string) => Promise<boolean>;
       }) | undefined;
       if (!startDispatcher?.startAnyway) {
         return json({ error: "dispatcher unavailable", code: "dispatcher_unavailable" }, 503);
       }
       try {
+        // Held because the computer is hot: the same button starts it, a person's only.
+        if (isPersonByInterface(req, ctx.db) && await startDispatcher.startHot?.(projectId, taskId)) {
+          const started = svc.get(task.id, { projectId })?.task ?? task;
+          // Its first turn would otherwise wait at the turn ceiling for the same heat.
+          if (started.assignedTopicId) sharedTurnCeiling()?.release("topic:" + started.assignedTopicId.slice(0, 8));
+          broadcastToAll({ type: "task:updated", projectId, task: started });
+          return json({ task: started }, 202);
+        }
         const result = await startDispatcher.startAnyway(projectId, taskId);
         if (!result.ok) {
           const code = result.code ?? "start_rejected";
@@ -712,6 +724,14 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           scanned: scope.length,
           includeDone,
         });
+      } catch (e) { return fail(e); }
+    }
+
+    // GET /api/boards/:projectId/autonomy — how many cards reached `done` on their own in the last 7 days.
+    const bAutonomy = matchRoute(pathname, "/api/boards/:projectId/autonomy");
+    if (bAutonomy && method === "GET") {
+      try {
+        return json(await boardAutonomy(ctx.db, bAutonomy.projectId));
       } catch (e) { return fail(e); }
     }
 

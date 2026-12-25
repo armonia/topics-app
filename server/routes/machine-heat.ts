@@ -5,12 +5,17 @@
  * `POST /api/machine/heat/resume { sessionKey }`: «Resume now». A person's
  * control: an agent that could lift its own wait would make the ladder useless.
  *
+ * `POST /api/machine/heat/choice { choice: "pause" | "leave" }`: the owner's
+ * answer when the remedies were not enough, from the app or from their channel.
+ *
  * Guests never get here: the path is not in `isGuestAllowedPath`'s allowlist.
  */
 import { isPersonByInterface, personOnlyBody } from "../lib/person-signature";
+import { resolveOwnerNames } from "../services/app-settings";
 import { sharedMachineHeat } from "../services/machine-heat";
 import { machineNoun, sharedTurnCeiling } from "../services/turn-ceiling";
 import { CALM_HEAT } from "../../shared/machine-heat";
+import { heatSignal, trHeatIt } from "../../shared/machine-heat-words";
 import type { AppContext, RouteHandler } from "../types";
 
 export function createMachineHeatRouter(ctx: Pick<AppContext, "json" | "db">): RouteHandler {
@@ -18,7 +23,20 @@ export function createMachineHeatRouter(ctx: Pick<AppContext, "json" | "db">): R
   return async function machineHeatRouter(req, _url, pathname, method) {
     if (pathname === "/api/machine/heat" && method === "GET") {
       const snapshot = sharedMachineHeat()?.snapshot() ?? { ...CALM_HEAT, machine: machineNoun() };
-      return json({ ...snapshot, waiting: sharedTurnCeiling()?.queued() ?? [] });
+      return json({
+        ...snapshot,
+        waiting: sharedTurnCeiling()?.queued() ?? [],
+        // The line of the top-bar menu, which has no catalogue of its own.
+        signal: snapshot.level > 0 ? heatSignal(snapshot, Date.now(), trHeatIt) : null,
+        ownerName: resolveOwnerNames()[0] ?? null,
+      });
+    }
+    if (pathname === "/api/machine/heat/choice" && method === "POST") {
+      if (!isPersonByInterface(req, ctx.db)) return json(personOnlyBody("choosing what to pause for load"), 403);
+      const body = await req.json().catch(() => null) as { choice?: unknown } | null;
+      const choice = body?.choice;
+      if (choice !== "pause" && choice !== "leave") return json({ error: "choice must be pause or leave" }, 400);
+      return json({ ok: (await sharedMachineHeat()?.choose(choice)) ?? false });
     }
     if (pathname === "/api/machine/heat/resume" && method === "POST") {
       // One click and nothing more, but never an agent's.

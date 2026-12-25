@@ -28,6 +28,8 @@ export interface TopicsFactsDeps {
   repoOf(task: Task): Promise<string | null>;
   branchExists(repoPath: string, branch: string): Promise<boolean | null>;
   onMain(repoPath: string, commit: string): Promise<boolean | null>;
+  /** Main already holds what the commit brings, though not the commit itself. Absent = not asked. */
+  carried?(repoPath: string, commit: string, branch: string): Promise<boolean>;
   /** A commit of the delivered branch that is not on main; null = none, undefined = cannot tell. */
   outsideMain(repoPath: string, branch: string, commit: string | null): Promise<string | null | undefined>;
   /** The CI of a pull request head, read for a red of the machine. Absent = not read. */
@@ -36,6 +38,8 @@ export interface TopicsFactsDeps {
   boardRepo?(projectId: string): string | null | undefined;
   /** Why the last land of the card did not reach main. */
   landFailure?(taskId: string): string | null;
+  /** The reconciler's own reviewer: what it said on a commit, and why it left one to a person. */
+  reviews?: { fact(taskId: string, commit: string): ReviewFact | null; hold(taskId: string, commit: string): string | null };
   /** A read-only git or gh command. */
   run(argv: string[], cwd: string): Promise<{ code: number; out: string; err: string }>;
 }
@@ -113,8 +117,9 @@ export function createTopicsFacts(deps: TopicsFactsDeps): FactsPort {
     const name = t.deliveryBranch;
     const pr = await attempt(() => prOf(at, name, commit));
     const branch = await attempt<{ exists: boolean; onMain: boolean; outside: string | null }>(async () => {
-      const [exists, onMain] = [await deps.branchExists(at, name), await deps.onMain(at, commit)];
-      if (exists === null || onMain === null) return unknown("git did not answer about the branch");
+      const [exists, ancestor] = [await deps.branchExists(at, name), await deps.onMain(at, commit)];
+      if (exists === null || ancestor === null) return unknown("git did not answer about the branch");
+      const onMain = ancestor || (!!deps.carried && await deps.carried(at, commit, name));
       // Only a card that looks landed can be closed: ask about the rest of its branch.
       if (!onMain && !(pr.known && pr.value.state === "merged")) return known({ exists, onMain, outside: null });
       const outside = await deps.outsideMain(at, name, commit);
@@ -127,6 +132,12 @@ export function createTopicsFacts(deps: TopicsFactsDeps): FactsPort {
   const openPulls = deps.boardRepo
     ? createOpenPulls({ svc: deps.svc, repoPath: deps.boardRepo, run: deps.run })
     : undefined;
+
+  /** A row of the bar first; else the reconciler's reviewer, running or done. */
+  function ownReview(t: Task): ReviewFact {
+    const row = reviewOf(t);
+    return row.state === "none" && t.deliveryCommit ? deps.reviews?.fact(t.id, t.deliveryCommit) ?? row : row;
+  }
 
   return {
     openPulls,
@@ -153,6 +164,7 @@ export function createTopicsFacts(deps: TopicsFactsDeps): FactsPort {
       else if ((review || t.status === "in_progress") && agentAskInThread(thread)) question = "the agent's last word is a question";
       else if (review && personSpokeSinceReview(t.reviewAt, thread)) question = "a person wrote on the card after it was delivered";
       else if (review && (t.dispatchError ?? "").trim()) question = "the run ended on an error: the delivery may be partial";
+      else if (review && t.deliveryCommit && deps.reviews?.hold(cardId, t.deliveryCommit)) question = deps.reviews.hold(cardId, t.deliveryCommit);
       else if (!review && t.dispatchState === "needs_input") question = "the card waits for an answer";
       else if (t.status === "in_progress" && !t.dispatchState) question = "a person holds the card: no agent was dispatched";
 
@@ -217,7 +229,7 @@ export function createTopicsFacts(deps: TopicsFactsDeps): FactsPort {
         review: known(t.deliveryCommit && sameCommit(t.ownership?.reviewOkCommit, t.deliveryCommit)
           ? { state: "pass", commit: t.deliveryCommit }
           // The AI's verdict does not stand in for a review somebody left to a person.
-          : owners.review === "person" ? { state: "none", commit: null } : reviewOf(t)),
+          : owners.review === "person" ? { state: "none", commit: null } : ownReview(t)),
         land: known(deps.landPending(cardId) || (review && t.stage === "ci") ? "queued" : "idle"),
         landFailure: deps.landFailure?.(cardId) ?? null,
       };

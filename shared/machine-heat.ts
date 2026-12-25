@@ -9,9 +9,14 @@
 /** Remedies in force, cumulative: 0 none, 1 efficiency cores, 2 new cards wait or go elsewhere, 3 self-started turns wait, 4 resumable work is paused. */
 export type HeatLevel = 0 | 1 | 2 | 3 | 4;
 
+/** The kinds of heavy work a person has a word for. */
+export type HeatCauseKind = "compile" | "check" | "test";
+
 export interface HeatJobRef {
   /** Short name of the command ("swift-build", "tsc"). */
   name: string;
+  /** Null or absent: no word for it, the cause is not named. */
+  kind?: HeatCauseKind | null;
   project: string | null;
   sessionKey: string | null;
 }

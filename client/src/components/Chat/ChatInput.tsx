@@ -36,7 +36,7 @@ import { modelCommandSuggestions } from '../Shared/ModelSelector/modelCommand';
 import { ContextRing } from '../Shared/ContextRing';
 import { useContextInspector } from '../../hooks/useContextInspector';
 import { useRealContext, formatTokens } from '../../hooks/useRealContext';
-import { POPOVER_PANEL, POPOVER_SHEET, Z_POPOVER, Z_POPOVER_SCRIM } from '@/lib/popoverStyles';
+import { menuWidthCss, menuWidthPx, POPOVER_PANEL, POPOVER_SHEET, Z_POPOVER, Z_POPOVER_SCRIM } from '@/lib/popoverStyles';
 import { useDismissable } from '@/hooks/useDismissable';
 import { useExitGhost } from '@/lib/exitGhost';
 import { useSheetDrag } from '@/hooks/useSheetDrag';
@@ -566,10 +566,10 @@ export function ChatInput({
       // esatto invecchia col nome — e queste stringhe non passano dall'i18n del
       // pannello, quindi nessun test le lega. Si dice DOVE si va, non come è
       // scritto sopra il bottone.
-      ? '\nOgni chiamata a un tool rilegge questi token: è il costo per chiamata, non un problema di capienza. Apri l’ispettore per il conto e per compattare.'
+      ? '\nOgni chiamata a un tool rilegge questi token: è il consumo per chiamata, non un problema di capienza. Apri l’ispettore per il conto e per compattare.'
       : realContext.level !== 'ok'
         ? '\nLa finestra si sta riempiendo: quando finisce, la conversazione viene compattata e si perde dettaglio. Apri l’ispettore per compattare adesso, quando costa meno.'
-        : '\nOgni chiamata a un tool rilegge questi token: il costo è contesto × chiamate. Apri l’ispettore per il conto.'
+        : '\nOgni chiamata a un tool rilegge questi token: il consumo è contesto × chiamate. Apri l’ispettore per il conto.'
     : '';
   const ringTitle = realContext
     ? `Contesto del modello: ${formatTokens(realContext.used)} / ${realContext.estimated ? '≈' : ''}${formatTokens(realContext.size)} (${realContext.percent}%)${realContext.model ? ` · ${realContext.model}` : ''}${ringCostHint}`
@@ -708,7 +708,7 @@ export function ChatInput({
       panel.style.height = `${Math.min(wanted, opensAbove ? above : below)}px`;
       panel.style.bottom = opensAbove ? `${frame.bottom - rect.top + 6}px` : 'auto';
       panel.style.top = opensAbove ? 'auto' : `${rect.bottom + 6 - frame.top}px`;
-      panel.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - 380 - 8)) - frame.left}px`;
+      panel.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - menuWidthPx('panel') - 8)) - frame.left}px`;
       panel.style.visibility = 'visible';
     };
     place();
@@ -1251,7 +1251,7 @@ export function ChatInput({
     <>
       {/* Status banners (outside floating card) */}
       <ProjectPauseStrip projectPath={topic.projectPath} surface="chat" />
-      <TurnQueuedStrip sessionKey={isDraftTopic ? null : topic.sessionKey} />
+      <TurnQueuedStrip sessionKey={isDraftTopic ? null : topic.sessionKey} title={topic.name} />
       <WeeklyBudgetStrip projectPath={topic.projectPath} sessionKey={isDraftTopic ? null : topic.sessionKey} surface="chat" />
       {isCallActive && (
         <div className={`${CHAT_STRIP} bg-gradient-to-r from-green-500/20 to-blue-500/20 border border-green-500/30 px-3 py-2 flex items-center gap-3 flex-shrink-0`}>
@@ -1997,7 +1997,7 @@ export function ChatInput({
           style={{
             zIndex: Z_POPOVER,
             visibility: 'hidden',
-            width: 380,
+            width: menuWidthCss('panel'),
             height: 'min(60vh, 560px)',
           }}
         >
