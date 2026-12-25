@@ -872,7 +872,8 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
     const projectPinned = pinnedProjects.has(pp);
     if (!hasProjectTab && children.length === 0 && !projectPinned && !projectClosed) continue;
 
-    children.sort(byAttentionThenActivity);
+    // The channels stand together, before the rest: an order of their own inside the same rule.
+    children.sort((a, b) => Number(b.type === 'channel') - Number(a.type === 'channel') || byAttentionThenActivity(a, b));
 
     const projectActivity = children.length > 0
       ? Math.max(...children.map(c => c.lastActivity))

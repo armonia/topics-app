@@ -30,9 +30,9 @@ test('a project with a channel is in the column, and the channel is one of its r
   expect(project!.children!.map((c) => [c.id, c.type, c.name])).toEqual([['channel:a', 'channel', '#a']]);
 });
 
-test('channels sort among the chats by what is new, then by time', () => {
+test('channels stand before the chats, by what is new, then by time', () => {
   const [project] = build([row('old', { last: 10 }), row('new', { last: 25, arrivals: [25] })], { old: 10, new: 20 }, { t1: chatTopic }, ['t1']);
-  expect(project!.children!.map((c) => c.name)).toEqual(['#new', 'Prezzi', '#old']);
+  expect(project!.children!.map((c) => c.name)).toEqual(['#new', '#old', 'Prezzi']);
 });
 
 test('the project counts one for each channel with news, not its messages', () => {

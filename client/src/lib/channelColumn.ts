@@ -57,3 +57,17 @@ export function channelsByProject(rows: readonly ChannelColumnRow[], reads: Chan
 
 /** The channels that count on their project's row and tab: one each, whatever is unread in them. */
 export const channelsWithNews = <C extends SidebarChannel>(channels: readonly C[]): C[] => channels.filter((channel) => channel.unread > 0);
+
+/** How many channels a project shows before the rest folds. */
+export const CHANNELS_SHOWN = 3;
+
+/**
+ * The channels in sight and the ones under «N more channels». One with something
+ * new, or the one being read (`keep`), is always in sight. Never one alone
+ * folded: its row would take the place of the one that hides it.
+ */
+export function foldChannels<T>(channels: readonly T[], keep: (channel: T) => boolean): { shown: readonly T[]; folded: readonly T[] } {
+  const folded = channels.filter((channel, i) => i >= CHANNELS_SHOWN && !keep(channel));
+  if (folded.length < 2) return { shown: channels, folded: [] };
+  return { shown: channels.filter((channel) => !folded.includes(channel)), folded };
+}

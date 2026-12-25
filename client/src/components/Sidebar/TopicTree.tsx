@@ -18,6 +18,7 @@ import { PendingActionRing } from '../Shared/PendingActionRing';
 import { PendingActionProgressOverlay } from '../Shared/PendingActionProgressOverlay';
 import { NewTabButton } from '../Shared/NewTabButton';
 import { ChannelRow } from './ChannelRow';
+import { ChannelRows } from './ChannelRows';
 import { openChannel, useChannelInFront, useProjectChannels } from '@/state/channelColumn';
 import { TopicItem } from './TopicItem';
 import { createPaneId, getProjectPathFromPaneId, getTerminalSessionFromPaneId, pinKeyFromPaneId, resolvePinnedBrowserOrigin, useClosedTabs, type BrowserOrigin } from '@/state/pane/adapters';
@@ -1485,10 +1486,11 @@ export function TopicTree({
   // one. Two call sites and one function, so the tile cannot show a flat list
   // where the tree shows sections.
   const renderProjectChildren = (children: SidebarItem[], pp: string, depth: number) => {
-    const { base, sections } = groupProjectChildrenByWorktree(children, worktreesById);
+    const channelRows = children.filter((child) => child.type === 'channel');
+    const channelsKey = `channels:${pp}`;
+    const { base, sections } = groupProjectChildrenByWorktree(channelRows.length > 0 ? children.filter((child) => child.type !== 'channel') : children, worktreesById);
     const row = (child: SidebarItem, d: number, inSection: boolean) => {
       if (child.type === 'chat') return renderChatItem(child, d, { chip: !inSection, inProject: true });
-      if (child.type === 'channel') return renderChannelItem(child, d);
       if (child.type === 'terminal') return renderTerminalItem(child, d, true);
       if (child.type === 'browser') return renderBrowserItem(child, d, true);
       // A project inside a folder: its whole row, one step in.
@@ -1499,6 +1501,10 @@ export function TopicTree({
     const baseGroupId = `project:${pp}:base`;
     return (
       <>
+        {channelRows.length > 0 && (
+          <ChannelRows channels={channelRows} depth={depth} open={openedSubagents.has(channelsKey)} onToggle={() => toggleSubagents(channelsKey)}
+            inFront={inFrontOfAll} whole={!!searchQuery.trim()} renderRow={(child) => renderChannelItem(child, depth)} />
+        )}
         {pagedRows(baseGroupId, base, items => items.map(child => row(child, depth, false)))}
         {sections.map(section => (
           <WorktreeSection

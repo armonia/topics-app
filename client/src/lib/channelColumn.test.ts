@@ -4,7 +4,7 @@
  */
 import { describe, expect, test } from 'bun:test';
 import type { ChannelColumnRow } from '../../../shared/channel-column';
-import { channelName, channelsByProject, keepKnown, laterReads, newReads, readsOf } from './channelColumn';
+import { foldChannels, channelName, channelsByProject, keepKnown, laterReads, newReads, readsOf } from './channelColumn';
 
 const row = (chat: string, over: Partial<ChannelColumnRow> = {}): ChannelColumnRow => ({
   projectPath: '/w/site', chat, service: 'discord', name: `#${chat}`, last: 100, state: null, arrivals: [], down: false, why: null, ...over,
@@ -45,4 +45,15 @@ test('a sign put in front of the name is not part of it', () => {
   expect(channelName('\u{1F680} #lancio')).toBe('#lancio');
   expect(channelName('#clienti')).toBe('#clienti');
   expect(channelName('\u{1F680}')).toBe('\u{1F680}');
+});
+
+test('three channels, then the others under one row; what is new or being read stays in sight', () => {
+  const fold = (n: number, keep: number[] = []) => foldChannels(Array.from({ length: n }, (_, i) => i + 1), (c) => keep.includes(c));
+  expect(fold(0)).toEqual({ shown: [], folded: [] });
+  expect(fold(3)).toEqual({ shown: [1, 2, 3], folded: [] });
+  // A row that hides one alone is no shorter.
+  expect(fold(4)).toEqual({ shown: [1, 2, 3, 4], folded: [] });
+  expect(fold(5)).toEqual({ shown: [1, 2, 3], folded: [4, 5] });
+  expect(fold(8, [2, 6])).toEqual({ shown: [1, 2, 3, 6], folded: [4, 5, 7, 8] });
+  expect(fold(5, [5])).toEqual({ shown: [1, 2, 3, 4, 5], folded: [] });
 });

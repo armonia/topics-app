@@ -1,0 +1,64 @@
+/**
+ * A project's channels, together and before its chats: three, then one row that
+ * unrolls the others under itself (`foldChannels`). The row stays where it is,
+ * open or closed, so a second press is in the same place.
+ */
+import type { ReactNode } from 'react';
+import { ChevronsDown, ChevronsUp } from 'lucide-react';
+import { useT } from '../../hooks/useT';
+import type { SidebarItem } from '../../lib/buildSidebarItems';
+import { foldChannels } from '../../lib/channelColumn';
+import { ROW_CARD, ROW_GAP, ROW_GLYPH_SLOT, ROW_H, ROW_PX, TAB_LABEL_TYPE, rowIndent, sidebarRowCard } from '../../lib/selectionStyles';
+import { DisclosureBody } from '../Chat/DisclosureBody';
+import { useObjectMenu } from '../Shared/ObjectMenu';
+import { FoldChevron } from './FoldChevron';
+
+export function ChannelRows({ channels, depth, open, onToggle, inFront, whole, renderRow }: {
+  channels: readonly SidebarItem[];
+  depth: number;
+  open: boolean;
+  onToggle: () => void;
+  inFront: (item: SidebarItem) => boolean;
+  /** A search is on: what it found is all in sight. */
+  whole: boolean;
+  renderRow: (item: SidebarItem) => ReactNode;
+}) {
+  const { shown, folded } = foldChannels(channels, (item) => whole || item.notificationCount > 0 || inFront(item));
+  return (
+    <>
+      {shown.map(renderRow)}
+      {folded.length > 0 && <MoreChannels count={folded.length} depth={depth} open={open} onToggle={onToggle} />}
+      {/* Moved by the column like the project's own rows (`useSidebarRowFlip`), hence `followContent`. */}
+      <DisclosureBody open={open && folded.length > 0} className="flex flex-col" followContent={false}>
+        {() => folded.map(renderRow)}
+      </DisclosureBody>
+    </>
+  );
+}
+
+function MoreChannels({ count, depth, open, onToggle }: { count: number; depth: number; open: boolean; onToggle: () => void }) {
+  const tr = useT();
+  const label = tr('channelRow.more', { n: count });
+  const menu = useObjectMenu({
+    label,
+    testId: 'channel-more-menu',
+    items: [{ id: 'toggle', label: tr(open ? 'objectMenu.collapse' : 'objectMenu.expand'), icon: open ? ChevronsUp : ChevronsDown, run: onToggle }],
+  });
+  return (
+    <button
+      type="button"
+      {...menu.target}
+      role="treeitem"
+      aria-expanded={open}
+      data-sidebar-flip=""
+      data-testid="channel-more"
+      onClick={onToggle}
+      className={`group ${ROW_CARD} flex flex-shrink-0 items-center text-left ${ROW_GAP} ${ROW_H} ${ROW_PX} cursor-pointer select-none ${TAB_LABEL_TYPE} ${sidebarRowCard({ tab: 'closed' })}`}
+      style={{ marginLeft: rowIndent(depth) }}
+    >
+      <span className={ROW_GLYPH_SLOT} data-row-glyph-slot="glyph" aria-hidden="true"><FoldChevron open={open} /></span>
+      <span data-row-name="more-channels" className="min-w-0 flex-1 truncate-tight">{label}</span>
+      {menu.menu}
+    </button>
+  );
+}
