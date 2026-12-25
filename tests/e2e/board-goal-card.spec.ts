@@ -15,10 +15,11 @@ import { E2E_BASE } from "./helpers/test-server";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
 import { projectRow } from "./helpers/project-row";
 import { openAddMenuItem } from "./helpers/add-menu";
+import { videoIfAllowed } from "./helpers/recording";
 import { projectIdForPath } from "../../shared/board";
 
 hermetic(test);
-test.use({ video: "on" });
+test.use({ video: videoIfAllowed("on") });
 
 const PROJECT_PATH = `${canonicalTmpRoot()}/e2e-goal-${Date.now()}`;
 const PROJECT_ID = projectIdForPath(PROJECT_PATH);
