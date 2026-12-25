@@ -75,6 +75,15 @@ next start of the front otherwise, and the turns in flight SHALL complete.
 - **WHEN** the front process is killed and brought back
 - **THEN** the service SHALL answer again and the whole turn SHALL be in the history
 
+When Bun started the front and it never comes up, or keeps dying, Bun SHALL
+serve every door the front was holding.
+
+#### Scenario: the front does not stay up
+- **GIVEN** the setting on and a front that never starts or dies each time
+- **WHEN** the server gives it up
+- **THEN** Bun SHALL answer on the public port and on the tunnel ports, and who
+  enters from a tunnel SHALL NOT be the owner
+
 ### Requirement: RUSTSRV-04 - The access gate decides the same on both servers
 
 The access gate SHALL exist as a library without network, and it SHALL decide
@@ -85,7 +94,8 @@ one truth table.
 The library SHALL NOT write the database. What the decision has to write SHALL be
 returned to its caller, so that each table keeps one writer.
 
-A guest SHALL NOT become a node by the name it gives itself.
+A guest SHALL NOT become a node by the name it gives itself, and a device
+already marked as a node SHALL follow the guest rules while it belongs to a guest.
 
 #### Scenario: a rule changes on one side
 - **GIVEN** a gate that answers one row of the truth table differently
@@ -96,6 +106,11 @@ A guest SHALL NOT become a node by the name it gives itself.
 - **GIVEN** a paired guest
 - **WHEN** it calls the run routes of a node with the user agent of a Topics server
 - **THEN** it SHALL stay a guest
+
+#### Scenario: a paired server that belongs to a guest
+- **GIVEN** a device marked as a node whose person is a guest
+- **WHEN** it calls the routes of a node
+- **THEN** the guest rules SHALL decide it, on both servers
 
 #### Scenario: a revocation while a socket is open
 - **GIVEN** a paired device holding an open socket

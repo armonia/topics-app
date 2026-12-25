@@ -96,7 +96,7 @@ describe("the gate of the Bun server", () => {
     }
     expect(allowed("screen").filter((r) => gated(r.path) && !exempt.test(r.path)).map((r) => r.path).sort()).toEqual(["/api/system/screen-data", "/api/system/screen-sessions"]);
     expect(allowed("node").filter((r) => gated(r.path) && !exempt.test(r.path)).filter((r) => !/^\/api\/(nodes|system\/machine-|version$|providers\/snapshot$)/.test(r.path))).toEqual([]);
-    for (const who of ["guest", "orgGuest", "noPerson", "gonePerson", "blockedOrg", "tunnelGuest"]) {
+    for (const who of ["guest", "orgGuest", "noPerson", "gonePerson", "blockedOrg", "tunnelGuest", "guestNode"]) {
       expect(allowed(who).filter((r) => r.path.startsWith("/ws/")), who).toEqual([]);
       expect(allowed(who).map((r) => r.path), who).not.toContain("/api/topics");
       expect(allowed(who).filter((r) => r.path.startsWith("/api/system/")), who).toEqual([]);

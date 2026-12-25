@@ -4,7 +4,11 @@
  * the CPU profiler on, a synthetic corpus, and the REAL web client in Chromium.
  *
  *   bun run build:client
- *   bun run scripts/rust-port/load.ts [--out openspec/changes/server-on-rust/measured.json]
+ *   bun run scripts/rust-port/load.ts [--out openspec/changes/server-on-rust/measured.json] [--no-browser]
+ *
+ * `--no-browser` leaves out the phases driven by the web client, for a machine
+ * that may not launch one: what remains is the server side. The front is the
+ * same switch as on a real server (`TOPICS_RUST_FRONT`, `TOPICS_RUST_GATE`).
  *
  * Phases, each measured on its own: no client, one idle window, a person moving
  * between chats and the board, file and git reads on this checkout, agent turns streaming (the native runtime against
@@ -15,7 +19,7 @@
  */
 import { execFileSync, spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { networkInterfaces, tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { chromium, type Page } from "@playwright/test";
 import { installFakeAnthropic, startFakeAnthropic, type FakeRound } from "../../tests/e2e/helpers/fake-anthropic-api";
@@ -23,13 +27,14 @@ import { installFakeAnthropic, startFakeAnthropic, type FakeRound } from "../../
 const ROOT = resolve(import.meta.dir, "../..");
 const args = process.argv.slice(2);
 const outFile = resolve(ROOT, args[args.indexOf("--out") + 1] && args.includes("--out") ? args[args.indexOf("--out") + 1]! : "openspec/changes/server-on-rust/measured.json");
+const noBrowser = args.includes("--no-browser");
 const IDLE_MS = Number(process.env.RUST_PORT_IDLE_MS ?? 60_000);
 const CORPUS = { topics: 60, messagesPerTopic: 20, longChatMessages: 2000, tasks: 500, turns: 4, textPieces: 600, pieceMs: 50 };
 const PORT = Number(process.env.RUST_PORT_LOAD_PORT ?? 14600 + (process.pid % 300));
 const BASE = `http://127.0.0.1:${PORT}`;
 const TICKS_PER_SECOND = 100;
 
-if (!existsSync(join(ROOT, "public/index.html"))) throw new Error("no built client: run `bun run build:client` first");
+if (!args.includes("--no-browser") && !existsSync(join(ROOT, "public/index.html"))) throw new Error("no built client: run `bun run build:client` first");
 
 const scratch = mkdtempSync(join(tmpdir(), "rust-port-load-"));
 const dataDir = join(scratch, "data");
@@ -142,6 +147,16 @@ server.stdout.on("data", (chunk) => { log += chunk; if (process.env.RUST_PORT_LO
 server.stderr.on("data", (chunk) => { log += chunk; });
 
 const phases: any[] = [];
+/** Milliseconds per route as the caller sees them: the probe lives in Bun and misses the front. */
+const callerMs: Record<string, number[]> = {};
+async function timed(label: string, url: string, headers: Record<string, string> = {}): Promise<void> {
+  const from = performance.now();
+  const res = await fetch(url, { headers });
+  if (!res.ok) throw new Error(`GET ${label}: ${res.status}`);
+  await res.arrayBuffer();
+  (callerMs[label] ??= []).push(performance.now() - from);
+}
+const percentile = (values: number[], p: number) => [...values].sort((a, b) => a - b)[Math.floor((values.length - 1) * p)]!;
 let browser: Awaited<ReturnType<typeof chromium.launch>> | null = null;
 let finished = false;
 
@@ -209,26 +224,47 @@ try {
 
   await phase("idle, no window", () => Bun.sleep(IDLE_MS));
 
-  browser = await chromium.launch(existsSync("/opt/pw-browsers/chromium") ? { executablePath: "/opt/pw-browsers/chromium" } : {});
-  const page: Page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-  await phase("first window load", async () => {
-    await page.goto(BASE, { waitUntil: "load" });
-    await page.waitForTimeout(8000);
-    await page.keyboard.press("Escape");
-  });
-  await phase("idle, one window", () => Bun.sleep(IDLE_MS));
+  let page: Page | null = null;
+  if (!noBrowser) {
+    browser = await chromium.launch(existsSync("/opt/pw-browsers/chromium") ? { executablePath: "/opt/pw-browsers/chromium" } : {});
+    page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await phase("first window load", async () => {
+      await page!.goto(BASE, { waitUntil: "load" });
+      await page!.waitForTimeout(8000);
+      await page!.keyboard.press("Escape");
+    });
+    await phase("idle, one window", () => Bun.sleep(IDLE_MS));
 
-  await phase("person browsing chats and board", async () => {
-    for (let round = 0; round < 3; round++) {
-      for (const t of topics.slice(0, 12)) {
-        await page.goto(`${BASE}/?topic=${t.id}`, { waitUntil: "domcontentloaded" }).catch(() => {});
-        await page.waitForTimeout(700);
+    await phase("person browsing chats and board", async () => {
+      for (let round = 0; round < 3; round++) {
+        for (const t of topics.slice(0, 12)) {
+          await page!.goto(`${BASE}/?topic=${t.id}`, { waitUntil: "domcontentloaded" }).catch(() => {});
+          await page!.waitForTimeout(700);
+        }
+        for (const path of ["/api/all-boards/tasks", "/api/unread", "/api/topics/previews"]) {
+          await page!.evaluate((p) => fetch(p).then((r) => r.text()), path).catch(() => {});
+        }
       }
-      for (const path of ["/api/all-boards/tasks", "/api/unread", "/api/topics/previews"]) {
-        await page.evaluate((p) => fetch(p).then((r) => r.text()), path).catch(() => {});
+    });
+  }
+
+  // From loopback the gate lets the caller through at once: only a paired device
+  // on another address makes it read the database. Skipped with no such address.
+  const lan = Object.values(networkInterfaces()).flat().find((i) => i?.family === "IPv4" && !i.internal)?.address;
+  if (lan) {
+    const other = `http://${lan}:${PORT}`;
+    const asked = (await (await fetch(`${other}/api/auth/pair/request`, { method: "POST" })).json()) as { requestId: string; claim: string };
+    await api("/api/auth/pair/approve", { requestId: asked.requestId });
+    const status = await fetch(`${other}/api/auth/pair/status?requestId=${asked.requestId}&claim=${asked.claim}`);
+    const cookie = status.headers.getSetCookie()[0]!.split(";")[0]!;
+    await phase("paired device reading", async () => {
+      for (let round = 0; round < 400; round++) {
+        for (const path of ["/api/auth/session", "/api/version", `/api/topics/${topics[0]!.id}`]) {
+          await timed(`paired ${path.replace(topics[0]!.id, ":id")}`, other + path, { cookie });
+        }
       }
-    }
-  });
+    });
+  }
 
   // A clone of this checkout as the project: a real repository and a real tree, inside the folders the server may read.
   const clone = join(dataDir, ".home/projects/repo");
@@ -239,9 +275,7 @@ try {
     const repo = encodeURIComponent(clone);
     for (let round = 0; round < 20; round++) {
       for (const path of [`/api/files?path=${repo}&depth=1`, `/api/git/status?path=${repo}`, `/api/git/branches?path=${repo}`, `/api/git/log?path=${repo}`, `/api/git/diff?path=${repo}&file=package.json`]) {
-        const res = await fetch(BASE + path);
-        if (!res.ok) throw new Error(`GET ${path}: ${res.status}`);
-        await res.arrayBuffer();
+        await timed(path.split("?")[0]!, BASE + path);
       }
       await Bun.sleep(1000);
     }
@@ -251,8 +285,8 @@ try {
     await api("/api/test/native-runtime", { on: true, workspace });
     const streaming = topics.slice(1, 1 + CORPUS.turns);
     for (const t of streaming) await api(`/api/topics/${t.id}`, { provider: "topics" }, "PATCH");
-    await page.goto(`${BASE}/?topic=${streaming[0]!.id}`, { waitUntil: "domcontentloaded" });
-    await page.waitForTimeout(2000);
+    await page?.goto(`${BASE}/?topic=${streaming[0]!.id}`, { waitUntil: "domcontentloaded" });
+    await page?.waitForTimeout(2000);
     await Promise.all(streaming.map(async (t) => {
       const res = await fetch(`${BASE}/api/chat`, {
         method: "POST",
@@ -333,6 +367,9 @@ writeFileSync(outFile, `${JSON.stringify({
   runtime: `bun ${Bun.version} on ${process.platform}/${process.arch}`,
   corpus: CORPUS,
   idleSeconds: IDLE_MS / 1000,
+  front: { rustFront: process.env.TOPICS_RUST_FRONT === "1", rustGate: process.env.TOPICS_RUST_GATE === "1" },
+  browser: !noBrowser,
+  callerMs: Object.fromEntries(Object.entries(callerMs).map(([route, v]) => [route, { n: v.length, p50: Math.round(percentile(v, 0.5) * 100) / 100, p95: Math.round(percentile(v, 0.95) * 100) / 100 }])),
   phases,
   cpuProfile: {
     sampledBusyMs: Math.round(sampledMs),
