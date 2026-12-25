@@ -51,11 +51,6 @@ export function markAnnounced(dir: string, facts: { folders: number; bytes: numb
   writeState(dir, ANNOUNCED_FILE, { at: new Date(now).toISOString(), ...facts });
 }
 
-/** Told, on a system without a Trash, that nothing goes. It opens no way: a Trash that appears later gets its own notice. */
-const NO_TRASH_FILE = "announced-no-trash.json";
-export const toldNoTrash = (dir: string): boolean => existsSync(join(dir, NO_TRASH_FILE));
-export const markNoTrash = (dir: string): void => writeState(dir, NO_TRASH_FILE, { at: new Date().toISOString() });
-
 /** Written at every boot of the server that runs the cleanup. */
 export function recordServerEnvMode(dir: string, env: NodeJS.ProcessEnv = process.env): void {
   writeState(dir, SERVER_ENV_FILE, { mode: clean(env.TOPICS_WORKTREE_GC_MODE) || null });
