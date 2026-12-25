@@ -354,7 +354,9 @@ In `saved` every road SHALL ask one rule (`worktree-gc-saved.ts`, through `clean
 before anything is written or stopped for the folder and again right before it goes. The
 folder SHALL stay when any of these holds, or when a read fails: a changed or untracked file,
 tool leftovers included; ANY ignored file but `node_modules`, judged by presence and never by
-a name that looks regenerable; a symbolic link of the main checkout that points into it; a submodule; a commit of its HEAD or of
+a name that looks regenerable, unless every file at that ignored path has the exact whole path of a
+known script output or is byte-identical to the main checkout's (a precious name, a link, an
+unreadable folder or a passed ceiling keeps it); a symbolic link of the main checkout that points into it; a submodule; a commit of its HEAD or of
 its branch that no remote holds NOW (asked to the remote, not to `refs/remotes`), a commit on
 a local branch included; a process that works inside, or has a file of it open from anywhere, a running agent or one that can still be resumed,
 an open chat; a card that is not closed; somebody else's lock; no registration in git. In
