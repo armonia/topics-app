@@ -241,7 +241,7 @@ describe('nativeBrowserViews: a reload hides the views it keeps', () => {
 
   test('the browser hook hides its views on pagehide', () => {
     const hook = readFileSync(join(import.meta.dir, '../../hooks/useTauriBrowser.ts'), 'utf8');
-    expect(hook).toContain('installHideOnPageExit(() => browserViewRefs.keys(), tauriInvoke);');
+    expect(hook).toContain('installHideOnPageExit(() => heldNativeViews(), tauriInvoke);');
     const views = readFileSync(join(import.meta.dir, 'nativeBrowserViews.ts'), 'utf8');
     expect(views).toContain("window.addEventListener('pagehide', () => hideNativeViewsOnPageExit(heldIds(), invoke));");
   });

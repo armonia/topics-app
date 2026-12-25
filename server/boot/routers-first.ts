@@ -1,9 +1,12 @@
 /**
  * The first batch of API routers (topics, files, browser, terminal, auth, billing, ...) and the guest/identity wiring they share.
  */
+import { backgroundShellLink, createBackgroundPages, setBackgroundPages } from "../browser-background-host";
+import { nativeDelegateRegistry } from "../browser-native-delegate";
+import { findTaskTabOwner } from "../services/task-tab-persist";
 import { join } from "path";
 import { instanceEntryPath, WAITING_ITEMS } from "../lib/instance-files";
-import { announceTurnEnded } from "../lib/turn-ended";
+import { announceTurnEnded, onTurnEnded } from "../lib/turn-ended";
 import { cutTurnResumable, riprendiTurniInterrotti } from "../lib/ripresa-boot";
 import { createResumeSweepClock, registerResumeNudge } from "../lib/resume-sweep-clock";
 import type { WSData } from "../types";
@@ -117,6 +120,26 @@ export function bootRoutersFirst(scope: AfterTracker) {
     stopTopicProcesses: stopTopicProcessesAndPreview,
     ensureChatPreview,
   });
+
+  // A card tab no window is showing gets a native page from the desktop app of
+  // this Mac instead of the headless Chromium (browser-background-host.ts).
+  const backgroundPages = createBackgroundPages({
+    registry: nativeDelegateRegistry,
+    link: backgroundShellLink,
+    isBackground: (contextId) => [...(browserWsClients.get(contextId) ?? [])].some((ws) => ws.data._nativeDelegate && ws.data.backgroundHost),
+    urlFor: (contextId) => browserService.listContexts().find((c) => c.id === contextId)?.url
+      || findTaskTabOwner(ctx.db, contextId)?.tab.url
+      || "about:blank",
+    isWorking: (sessionKey) => activeStreams.has(sessionKey),
+    agentOf: (contextId) => {
+      const taskId = findTaskTabOwner(ctx.db, contextId)?.taskId;
+      const row = taskId && ctx.db.query("SELECT assigned_topic_id AS id FROM tasks WHERE id = ?").get(taskId) as { id: string | null } | null;
+      const topic = row && row.id ? ctx.getTopicById(row.id) : null;
+      return topic ? { topicId: topic.id, sessionKey: topic.sessionKey } : null;
+    },
+  });
+  setBackgroundPages(backgroundPages);
+  onTurnEnded(backgroundPages.restSession);
 
   const orchestratorSessionsRouter = createOrchestratorSessionsRouter(ctx);
 

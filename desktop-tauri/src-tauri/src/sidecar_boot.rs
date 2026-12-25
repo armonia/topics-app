@@ -2402,6 +2402,8 @@ pub(crate) fn app_setup(
                 let overlay_handle = app.handle().clone();
                 #[cfg(target_os = "macos")]
                 tray_tracking::install();
+                #[cfg(target_os = "macos")]
+                crate::browser_background::listen(app.handle().clone());
                 let apply_handle = tray_handle.clone();
                 let _ = crate::tray_dials::NODES_SOURCE.set(|| crate::tray_menu_actions::daemon_get("/api/machines/overview"));
                 tray_poller::spawn_poller(move |strip| {
