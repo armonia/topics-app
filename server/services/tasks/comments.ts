@@ -256,7 +256,7 @@ claimInterruption({ taskId, note, by, slot }): TaskComment | null {
       // libero per chi viene dopo invece di zittirlo su una riga mai apparsa.
       const written = this.addComment({
         taskId, author: by ?? "system", content: body, kind: "service",
-        ...(slot ? { replaces: slot, once: true } : {}),
+        ...(slot ? { replaces: typeof slot === "string" ? slot : [...slot], once: true } : {}),
       });
       db.prepare("UPDATE tasks SET interrupt_claimed_at = ? WHERE id = ?").run(now(), taskId);
       return written;

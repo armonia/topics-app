@@ -5044,14 +5044,17 @@ Le note di revisione restano sulla vista diff: tornando da «Anteprima» a «Dif
 una nota in sospeso SHALL essere ancora al suo posto.
 
 Il `.md` reso e' un file consegnato che nessuno ha ancora rivisto:
-- l'HTML grezzo SHALL perdere gli elementi che eseguono codice o caricano un
-  altro documento (`script`, `iframe`, `frame`, `frameset`, `object`, `embed`)
-  e quelli che agiscono sull'intera pagina (`base`, `meta`, `link`, `style`,
-  `form`). L'app non ha CSP: un `<iframe srcdoc>` eseguirebbe il suo script con
-  l'origine dell'app. `FilePane` resta com'e';
+- l'HTML grezzo SHALL tenere solo gli elementi di un elenco (testo, tabelle,
+  immagini, `details`), e perdere ogni altro: quelli che eseguono codice o
+  caricano un altro documento (`script`, `iframe`, `object`, `embed`), quelli che
+  agiscono sull'intera pagina (`base`, `meta`, `link`, `style`, `form`), e quelli
+  a cui nessuno ha pensato. L'app non ha CSP: un `<iframe srcdoc>` eseguirebbe il
+  suo script con l'origine dell'app. Vale per ogni `.md` reso, anche aperto dal
+  disco in `FilePane` (BROWSER-PERM-01);
 - un link con uno schema (`https:`, `mailto:`) SHALL aprirsi come ogni link
-  dell'app, e un link relativo SHALL restare testo: nomina un file a quella
-  revisione, e seguito porterebbe via la pagina dell'app;
+  dell'app; uno verso un punto dello stesso file (`#…`, una nota) SHALL portare
+  li'; un link relativo SHALL restare testo: nomina un file a quella revisione, e
+  seguito porterebbe via la pagina dell'app;
 - quello che il file disegna SHALL restare dentro il riquadro dell'anteprima:
   un `style="position:fixed"`, o le classi dell'app (`fixed inset-0`), non
   coprono la finestra e i suoi pulsanti (`contain: paint` sul riquadro).
