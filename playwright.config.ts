@@ -1014,7 +1014,7 @@ export default defineConfig({
         "**/channel-rows.spec.ts",
         "**/pane-unsaved-work.spec.ts",
         // The line of the work meter is parts placed by fractions of a pixel, twenty at a time: read on the engine that ships.
-        "**/sidebar-work-line.spec.ts",
+        "**/sidebar-work-line.spec.ts", "**/consumption-tree.spec.ts",
         // The folder's drag and drop (TOPIC-FOLDER-02, 02b): WKWebView reads a drop with no `dropEffect` as refused.
         "**/sidebar-project-folder.spec.ts",
       ],
