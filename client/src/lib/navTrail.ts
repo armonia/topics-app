@@ -17,7 +17,7 @@ export interface Trail {
    *  opened, whose own tab may be about to change. */
   arriving?: boolean;
 }
-export type Direction = 'back' | 'forward';
+export type TrailWay = 'back' | 'forward';
 
 export const EMPTY_TRAIL: Trail = { places: [], at: -1 };
 const PLACES_MAX = 50;
@@ -41,7 +41,7 @@ export function visit(trail: Trail, place: Place, sinceLast = Infinity): Trail {
 }
 
 /** The places reachable that way, the nearest first, each once. */
-export function reachable(trail: Trail, way: Direction, isOpen: (p: Place) => boolean): { place: Place; at: number }[] {
+export function reachable(trail: Trail, way: TrailWay, isOpen: (p: Place) => boolean): { place: Place; at: number }[] {
   const step = way === 'back' ? -1 : 1;
   const here = trail.places[trail.at];
   const seen = new Set(here ? [placeKey(here)] : []);

@@ -8,7 +8,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Menu } from './Menu';
 import { PaneTypeIcon } from './PaneTypeIcon';
 import { RowMenuItem } from '../Sidebar/RowMenuItem';
-import type { Direction } from '../../lib/navTrail';
+import type { TrailWay } from '../../lib/navTrail';
 import { go, goToPlace, useNavArrow, type NavPlace } from '../../state/navTrail';
 import { TAB_BUTTON, TAB_BUTTON_PAIRED, tabButton } from '../../lib/selectionStyles';
 import { NO_DRAG_REGION } from '../../lib/shell/dragRegion';
@@ -18,7 +18,7 @@ import { useT } from '../../hooks/useT';
 
 const LISTED_MAX = 12;
 
-export function NavArrow({ way, paired }: { way: Direction; paired?: boolean }) {
+export function NavArrow({ way, paired }: { way: TrailWay; paired?: boolean }) {
   const tr = useT();
   const { enabled, places } = useNavArrow(way);
   const anchor = useRef<HTMLButtonElement>(null);

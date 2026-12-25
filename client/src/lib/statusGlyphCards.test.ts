@@ -17,7 +17,8 @@ const CARD_SURFACES = [
   'Board/SessionLiveRow.tsx',
   'Chat/BackgroundWorkLine.tsx',
   'Chat/SubAgentResultCard.tsx',
-  'Chat/SubAgentsStrip.tsx',
+  // The row of the strip under the composer (`Chat/SubAgentsStrip.tsx`).
+  'Chat/SubAgentRow.tsx',
 ];
 
 describe('phase to glyph on the card surfaces', () => {
