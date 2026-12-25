@@ -309,7 +309,7 @@ export function createClaim(ctx: DispatcherCtx) {
       }
       if (t.deliveryCommit && deps.deliveryLanded && !reopenedHumanBy && !reopenedByMainRedCi) {
         let landed: boolean | null = null;
-        try { landed = await deps.deliveryLanded(resolved.path, t.deliveryCommit); }
+        try { landed = await deps.deliveryLanded(resolved.path, t.deliveryCommit, t.deliveryBranch); }
         catch (err) { log(`sonda del commit di consegna fallita per ${t.id}`, err); }
         // SOLO il `true` chiude: `null` è ignoranza (repo irraggiungibile, sha
         // potato) e chiudere una card sull'ignoranza butterebbe via il lavoro

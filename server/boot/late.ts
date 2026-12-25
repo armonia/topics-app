@@ -30,6 +30,9 @@ import type { MeasureBeforeReviewOpts } from "../services/node-delivery-meter";
 export const late = {
   /** The listeners Bun takes back when the Rust front does not stay up. */
   rescueListeners: [] as Server<WSData>[],
+  /** Queue the land of a card again (assigned where the tasks router exists). */
+  relaunchLand: null as ((projectId: string, taskId: string) => Promise<void>) | null,
+  autoLandIsWaiting: null as ((taskId: string) => boolean) | null,
   scheduledCardTestNow: null as Date | null,
   // Assigned just below (after worktreeOfTask is defined); the dispatcher only
   // calls it lazily at review-time, so the late binding is safe.
