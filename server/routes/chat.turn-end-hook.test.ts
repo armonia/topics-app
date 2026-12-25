@@ -212,7 +212,7 @@ describe("a turn-end hook that asks to carry on (HOOKS-04)", () => {
     let asks = 1;
     const h = await harness({
       providerName: "topics",
-      answer: async () => (asks-- > 0 ? { ok: true, continueWith: "run the retrospective" } : { ok: true }),
+      answer: async () => (asks-- > 0 ? { ok: true, continueWith: "run the retrospective", askedBy: { hook: "look-back.sh", endOfWork: true } } : { ok: true }),
     });
     const sk = "topic:turn-end-continue";
     const first = await h.startTurn(sk);
@@ -223,7 +223,7 @@ describe("a turn-end hook that asks to carry on (HOOKS-04)", () => {
     const users = h.userRows(sk);
     expect(users.map((u) => u.content)).toEqual(["hello", "run the retrospective"]);
     expect((users[0]!.blocks ?? []).some((b) => b.kind === "hook-nudge")).toBe(false);
-    expect(users[1]!.blocks).toEqual([{ kind: "hook-nudge", attempt: 1 }]);
+    expect(users[1]!.blocks).toEqual([{ kind: "hook-nudge", attempt: 1, hook: "look-back.sh", endOfWork: true }]);
     expect(h.seen[0]![1].stop_hook_active).toBe(false);
 
     // The continuation's turn is a real turn of the route: when it ends the

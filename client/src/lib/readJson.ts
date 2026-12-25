@@ -6,7 +6,9 @@ import { apiFetch } from './shell/net';
  * request fails, answers with an error status or the body is not JSON. The hub panes poll
  * several endpoints at once and render whatever came back, so a failure is a
  * missing section, never a thrown error. The hub's routes go through
- * `hubFetch`, which does not ask a hub known to be down.
+ * `hubFetch`, which does not ask a hub known to be down. `/api/hub-usage` is not
+ * one of them: the accounts' proxy answers it, and the usage stays readable with
+ * the hub down.
  */
 export async function readJson(path: string, init?: RequestInit): Promise<unknown> {
   try {

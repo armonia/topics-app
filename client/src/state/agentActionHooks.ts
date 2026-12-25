@@ -29,6 +29,7 @@ import {
   useTopicWaitingOn,
 } from './signals';
 import { topicList } from '../lib/topicList';
+import { isInProject } from './projectRoots';
 
 // The loading hooks of `signals.ts` say WHETHER a subject works; these say which action
 // it is doing, so the loader plays the right movement. Each returns undefined
@@ -90,7 +91,7 @@ export function useProjectAction(projectPath: string | undefined): AgentAction |
     if (!projectPath || !loading || waiting) return '';
     const keys: string[] = [];
     for (const t of topicList(topics)) {
-      if (t.projectPath === projectPath && (live.has(t.id) || hydrated.has(t.id))) keys.push(t.id);
+      if (isInProject(t.projectPath, projectPath) && (live.has(t.id) || hydrated.has(t.id))) keys.push(t.id);
     }
     for (const ts of terminalSessions) {
       if (ts.type === 'shell' || !ts.cwd || !terminalBelongsToProject(ts.cwd, projectPath)) continue;

@@ -451,7 +451,7 @@ test.describe("@sidebar-tab-states closed rows and door rows", () => {
     await openChats(request, [a]);
     await openApp(page);
 
-    const door = page.getByTestId("sidebar-automations");
+    const door = page.getByTestId("sidebar-agents");
     await expect(door).toHaveAttribute("data-tab-state", "closed", { timeout: 15_000 });
 
     // Right click on the closed door: the Open item opens it, in front.

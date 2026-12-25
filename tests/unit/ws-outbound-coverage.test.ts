@@ -61,6 +61,9 @@ const DORMANT: Record<string, string> = {
  * migliore, e nel peggiore è una funzione che l'autore CREDE collegata.
  */
 const UNCONSUMED: Record<string, string> = {
+  // Server side of the big cards: the screen that reads it is card 913d0259, waiting for its approved design.
+  // The same figures are stored and served by `GET /api/plan/forecast`, so nothing is lost meanwhile.
+  "plan:forecast": "the screen is card 913d0259, not built yet; the forecast is read from GET /api/plan/forecast",
   // `pong` e' USCITO da qui il 19/08/2026, ed e' il senso di questa mappa: la
   // riga diceva «il client non deve gestirlo, gli basta ricevere un frame», e
   // ricevere e basta era esattamente il guasto. Nessuno guardava l'orologio

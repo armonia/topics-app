@@ -397,6 +397,16 @@ export function resumeVerdict(row: SubagentRow, now = Date.now()): { ok: true } 
   return { ok: true };
 }
 
+// ── The prompt of a turn not opened yet ──────────────────────────────────────
+
+export function setQueuedPrompt(db: Db, id: string, prompt: string | null): void {
+  attempt(undefined, () => { db.run("UPDATE subagents SET queued_prompt = ? WHERE id = ?", [prompt, id]); });
+}
+
+export function queuedPromptOf(db: Db, id: string): string | null {
+  return attempt(null, () => (db.query("SELECT queued_prompt AS v FROM subagents WHERE id = ?").get(id) as { v: string | null } | null)?.v ?? null);
+}
+
 // ── Results not yet delivered to the parent chat ─────────────────────────────
 
 export function addPendingResult(db: Db, id: string, result: SubAgentResult): void {

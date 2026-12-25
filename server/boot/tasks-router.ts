@@ -15,12 +15,17 @@ import { supersedeEarlierRounds } from "../services/ci-supersede";
 import { defaultRunGit, worktreeDirtProbe, worktreeRealDirt } from "../services/task-automerge";
 import { branchInMain, commitInMain, releasedDeliverySafe } from "./released-delivery";
 import { listRepoWorktrees } from "../services/worktree-owner";
+import { folderTrash } from "../services/topics-trash";
 import { killAgentProcessTree } from "../lib/kill-agent-tree";
 import { integrationBranchSync } from "../services/integration-branch";
 import { branchStatusFromRepo, commitIsAncestor, publishedMainRef, resolveCommit } from "../services/branch-status";
 import { commitOutsideMain } from "../services/branch-outside-main";
+import { carriedByMain } from "../services/reconciler-topics-carried";
+import { runGit } from "../lib/run-git";
+import { SPAWN_TIMEOUT } from "../lib/bounded-spawn";
 import { landedMergeRange } from "../services/task-diff-range";
 import { resolveDeliveryBranch } from "../services/delivery-branch-ref";
+import { withoutRedoneBranches } from "../services/conflict-step";
 import { realMainCiPort } from "../services/main-ci-watch";
 import { buildProjectCandidates, resolveProjectPath } from "../services/project-path-resolver";
 import { classifyWorktreeSource } from "../services/worktree-manager";
@@ -82,6 +87,9 @@ function sweepThrowawayCheckouts(nodeChecks: ReturnType<typeof createNodeCheckWo
 }
 
 export function bootTasksRouter(scope: AfterPreviewDelivery) {
+  /** A card sent back for a conflict works on a new branch: the registry learns it before anything reads it. */
+  const followRedoneBranch = (taskId: string) => resolveDeliveryBranch(deliveryBranchDeps(), taskId).catch(() => null);
+  const worktreeIdOfPath = (absPath: string) => ctx.worktreeStore.list().find((w) => w.absPath === absPath)?.id;
   const { DISPATCH_WORKSPACE_DIR, abortHeadlessTurn, activeStreams, auditOneLanding, autoLandTurnCount, browserService, ctx, db, deliveryBranchDeps, dispatchExtraPaths, dispatcherSvc, landingQueue, listKnownDeliveryRepoRoots, listSelectableProjectDirs, memSignal, repoRootForCard, scheduledCards, taskAutoMerge, taskCheckoutRef, taskDeliveryRef, taskDispatcher, worktreeOfTask } = scope;
 
   // The card's branch on origin, and its pull request on the card: the one check a local delivery and a node's both pass.
@@ -99,6 +107,7 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
   // The roots come from the worktree root, which the copied DB can name (`app_settings.worktree_root`): in a
   // quiet copy those checkouts and their registrations in the repos belong to the real primary.
   if (!quietSkip("boot sweep of scratch and node-check checkouts")) sweepThrowawayCheckouts(nodeChecks);
+  const cardTrash = folderTrash(ctx.db);
   const tasksRouter = createTasksRouter(ctx, taskDispatcher, {
     mailWaits: () => late.mailWaits,
     prWaits: () => late.prWaits,
@@ -159,15 +168,28 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
     taskStrayBranches: async (taskId) => {
       const wt = worktreeOfTask(taskId);
       if (!wt || wt.mode !== "branch" || !wt.branchName) return null;
-      const stray = await strayBranches(wt.absPath, wt.branchName);
-      return stray && stray.length > 0 ? strayBranchesReason(wt.branchName, stray) : null;
+      await followRedoneBranch(taskId);
+      const branch = worktreeOfTask(taskId)?.branchName ?? wt.branchName;
+      const found = await strayBranches(wt.absPath, branch);
+      const stray = found && await withoutRedoneBranches(ctx.db, taskId, wt.absPath, found);
+      return stray && stray.length > 0 ? strayBranchesReason(branch, stray) : null;
     },
     taskWorkRef: async (taskId) => {
       const wt = worktreeOfTask(taskId);
       if (!wt || wt.mode !== "branch") return null;
       return workRefRefusal(wt.absPath);
     },
-    taskPublishBranch: (taskId) => publishCardBranch(taskId),
+    taskPublishBranch: async (taskId) => { await followRedoneBranch(taskId); return publishCardBranch(taskId); },
+    switchTaskBranch: async (taskId, branch) => {
+      const wt = worktreeOfTask(taskId);
+      if (!wt || wt.mode !== "branch") return false;
+      // `-C`: the same name asked twice (a retried round) lands on the branch already made.
+      const made = await defaultRunGit(wt.absPath, ["switch", "-C", branch]);
+      if (made.code !== 0) return false;
+      const id = worktreeIdOfPath(wt.absPath);
+      if (id) ctx.worktreeStore.update(id, { branchName: branch });
+      return true;
+    },
     // Il task ha (o ha avuto) un tentativo con worktree di ramo registrato?
     // Usato dal cancello `review_needs_commit` per distinguere «non ho trovato
     // il worktree» da «questo task non ha mai avuto un ramo»: un task senza
@@ -261,6 +283,9 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
       late.misuraConsegnaNodoPrima = api.measureNodeDeliveryBeforeReview;
       late.relaunchLand = api.relaunchLand;
       late.autoLandIsWaiting = api.autoLandIsWaiting;
+      late.reviewBounce = api.reviewBounce;
+      late.tryAutoLand = api.tryAutoLand;
+      late.returnConflict = api.returnConflict;
       // A wait for zero turns lives in memory and a reload loses it: the verdict
       // is asked again at boot and every ten minutes, so no card is stranded.
       const sweep = () => { void api.sweepAutoLand().catch((err) => console.warn("[auto-land] spazzata fallita", err)); };
@@ -307,6 +332,16 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
       const sha = merge.range.split("..")[1] ?? "";
       return sha && (await commitIsAncestor(repoPath, commit, sha)) === true ? sha : null;
     },
+    deliveryCarried: async (taskId) => {
+      const task = dispatcherSvc.get(taskId)?.task;
+      const repoPath = taskAutoMerge.landRepoPath(taskId);
+      if (!repoPath || !task?.deliveryBranch || !task.deliveryCommit) return false;
+      await runGit(repoPath, ["fetch", "--quiet", "origin", "main"], { timeoutMs: SPAWN_TIMEOUT.write });
+      const mainRef = await publishedMainRef(repoPath);
+      const carried = (sha: string) => carriedByMain(spawnCapped, repoPath, sha, task.deliveryBranch!, mainRef);
+      return (await carried(task.deliveryCommit))
+        && (await commitOutsideMain(spawnCapped, repoPath, task.deliveryBranch, task.deliveryCommit, mainRef, carried)) === null;
+    },
     branchOutsideMain: async (repoPath, branch, commit) =>
       commitOutsideMain(spawnCapped, repoPath, branch, commit, await publishedMainRef(repoPath)),
     pushMainAfterLand: (repoPath) => pushMainToOrigin(repoPath),
@@ -319,11 +354,12 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
       } catch (err) { console.warn("[landing-audit] timbro di attesa fallito", err); }
     },
     // Post-landing reap: merged (or empty) worktrees have no remaining value —
-    // the manager path removes worktree + branch + row, serialized per project.
+    // the manager path takes branch + row and moves the folder to the Trash, serialized per project.
+    folderTrash: cardTrash,
     deleteTaskWorktree: async (taskId) => {
       const wt = worktreeOfTask(taskId);
       if (!wt) return false;
-      return ctx.worktreeManager.delete(wt.id);
+      return ctx.worktreeManager.delete(wt.id, { toTrash: cardTrash });
     },
     // Reap the task's live preview server on land / approve / close.
     teardownPreview: (taskId) => late.previewManager?.teardown(taskId) ?? Promise.resolve(),

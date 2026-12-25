@@ -37,6 +37,7 @@
  */
 import { z } from 'zod/mini';
 import { AGENT_ACTIONS } from './agent-action';
+import { CLOSE_WAIT_KINDS } from './close-state';
 import { welcomeMessageSchema, formatZodIssues } from './ws-handshake';
 import { attentionHistorySchema, attentionInitSchema, attentionUpdatedSchema, noticeTestSchema } from './ws-outbound-attention';
 
@@ -133,6 +134,8 @@ const streamEndSchema = z.object({
   usagePromptTokens: z.optional(z.number()),
   usageCompletionTokens: z.optional(z.number()),
   costCents: z.optional(z.number()),
+  /** Estimated points of an account's week (100 = the whole week); absent when the quota history cannot tell. */
+  quotaPct: z.optional(z.number()),
   // Il modello del turno, accanto al costo che ha prodotto. Va sul filo per la
   // stessa ragione per cui ci va lo scorporo della cache: la UI mostra il piede
   // del messaggio appena il turno finisce, senza rileggere la history. Assente
@@ -510,6 +513,7 @@ const streamUsageSchema = z.looseObject({
   cacheCreation1hTokens: z.number(),
   /** Costo stimato finora in centesimi, quando il modello e' tariffabile. */
   costCents: z.optional(z.number()),
+  quotaPct: z.optional(z.number()),
   model: z.optional(z.string()),
 });
 
@@ -733,6 +737,16 @@ const browserForceOpenSchema = z.looseObject({
   type: z.literal('browser:force-open'),
   contextId: z.string(),
   url: z.string(),
+  hostTopicId: z.optional(z.string()),
+});
+
+// An agent-owned chat opened a page: clients file it in the window of
+// `hostTopicId`, and never mount a pane for it.
+const browserFileSheetSchema = z.looseObject({
+  type: z.literal('browser:file-sheet'),
+  contextId: z.string(),
+  url: z.string(),
+  hostTopicId: z.string(),
 });
 
 // Remote pane close (close_browser_pane MCP tool / REST): whichever window
@@ -743,6 +757,8 @@ const browserForceOpenSchema = z.looseObject({
 const browserClosePaneSchema = z.looseObject({
   type: z.literal('browser:close-pane'),
   contextId: z.string(),
+  closeSheet: z.optional(z.boolean()),
+  hostTopicId: z.optional(z.string()),
 });
 
 // Remote pane focus (browser_focus_tab MCP tool / REST): whichever window
@@ -854,6 +870,8 @@ const personKeyChangedSchema = z.looseObject({
 const personKeyEnrollRequestedSchema = z.looseObject({
   type: z.literal('person-key:enroll-requested'),
   fingerprint: z.string(),
+  /** Absent for the Mac's key (the phone approves); `passkey` for the phone's passkey (the Mac approves). */
+  kind: z.optional(z.literal('passkey')),
 });
 
 const machineUpdatedSchema = z.looseObject({
@@ -923,6 +941,20 @@ const openQuestionsUpdatedSchema = z.looseObject({
       images: z.optional(z.array(z.string())),
       options: z.array(z.looseObject({ label: z.string(), description: z.optional(z.string()), recommended: z.optional(z.boolean()), image: z.optional(z.string()) })),
       createdAt: z.string(),
+    }),
+  ),
+});
+
+// The close verdict of a chat changed: whole, so a window needs no GET. Null when the chat has none any more.
+const closeStateUpdatedSchema = z.looseObject({
+  type: z.literal('close-state:updated'),
+  topicId: z.string(),
+  state: z.nullable(
+    z.looseObject({
+      phase: z.enum(['closable', 'waiting', 'undeclared', 'working']),
+      waits: z.array(z.looseObject({ key: z.string(), kind: z.enum(CLOSE_WAIT_KINDS), label: z.string() })),
+      handoff: z.nullable(z.looseObject({ topicId: z.string(), name: z.string() })),
+      followUp: z.optional(z.literal('missing')),
     }),
   ),
 });
@@ -998,6 +1030,14 @@ const taskUpdatedSchema = z.looseObject({
   type: z.literal('task:updated'),
   projectId: z.string(),
   task: taskObjectShape,
+});
+
+/** A big card's forecast changed. `forecast` is the body of `GET /api/plan/forecast` (`shared/plan-forecast.ts`). */
+const planForecastSchema = z.looseObject({
+  type: z.literal('plan:forecast'),
+  projectId: z.string(),
+  title: z.string(),
+  forecast: z.looseObject({ computedAt: z.string(), failed: z.boolean() }),
 });
 
 /** A wait for a mail was made, withdrawn or answered: the screens that show waits read them again. */
@@ -1437,6 +1477,9 @@ const turnSnapshotSchema = z.looseObject({
   stopped: z.optional(z.array(z.looseObject(turnStateEntry))),
 });
 
+/** A chat entered or left the line of the machine's turn ceiling: its own turn waits for room. */
+const turnQueuedSchema = z.looseObject({ type: z.literal('turn:queued'), sessionKey: z.string(), queued: z.boolean(), machine: z.optional(z.string()) });
+
 /**
  * A session's named background work changed (a task listed or gone, a Monitor
  * recognised): windows refetch `GET /api/topics/streaming` now rather than at
@@ -1473,6 +1516,7 @@ const OUTBOUND_SCHEMAS = {
   // Turn ledger
   'turn:state': turnStateSchema,
   'turn:snapshot': turnSnapshotSchema,
+  'turn:queued': turnQueuedSchema,
   // Stream
   'stream:end': streamEndSchema,
   'stream:action': streamActionSchema,
@@ -1540,6 +1584,7 @@ const OUTBOUND_SCHEMAS = {
   // Misc domain
   'browser:navigate': browserNavigateSchema,
   'browser:force-open': browserForceOpenSchema,
+  'browser:file-sheet': browserFileSheetSchema,
   'browser:close-pane': browserClosePaneSchema,
   'browser:focus-pane': browserFocusPaneSchema,
   'browser:login-request': browserLoginRequestSchema,
@@ -1560,6 +1605,8 @@ const OUTBOUND_SCHEMAS = {
   'memory:updated': memoryUpdatedSchema,
   'goal:updated': goalUpdatedSchema,
   'open-questions:updated': openQuestionsUpdatedSchema,
+  'plan:forecast': planForecastSchema,
+  'close-state:updated': closeStateUpdatedSchema,
   'open-project': openProjectSchema,
   'open-tab': openTabSchema,
   'topics:reordered': topicsReorderedSchema,
@@ -1638,6 +1685,7 @@ export const OUTBOUND_FRAME_CLASSES: Record<OutboundType, OutboundFrameClass> = 
   'browser:close-pane': 'global',
   'browser:focus-pane': 'global',
   'browser:force-open': 'global',
+  'browser:file-sheet': 'global',
   'browser:login-done': 'global',
   'browser:login-request': 'global',
   'browser:navigate': 'global',
@@ -1658,6 +1706,8 @@ export const OUTBOUND_FRAME_CLASSES: Record<OutboundType, OutboundFrameClass> = 
   'git:status': 'project',
   'goal:updated': 'global',
   'open-questions:updated': 'global',
+  'plan:forecast': 'board',
+  'close-state:updated': 'global',
   'machine:deleted': 'global',
   'machine:updated': 'global',
   'primary:hold': 'global',
@@ -1731,6 +1781,7 @@ export const OUTBOUND_FRAME_CLASSES: Record<OutboundType, OutboundFrameClass> = 
   'topic:switch:complete': 'global',
   'topic:updated': 'global',
   'topics:reordered': 'global',
+  'turn:queued': 'global',
   'turn:snapshot': 'global',
   'turn:state': 'global',
   'typing': 'topic',
