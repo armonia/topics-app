@@ -76,6 +76,7 @@ const CONSUMPTION_IT: Dict = {
   'consumption.kind.automations': 'Automazioni',
   'consumption.kind.detached': 'Lavori lasciati accesi',
   'consumption.kind.service': 'Topics stesso',
+  'consumption.kind.projectService': 'Servizi sempre accesi',
   'consumption.kind.app': 'App di Topics',
   'consumption.kind.share': '{what}, 1/{of}',
   'consumption.kind.ended': 'Comandi già finiti',

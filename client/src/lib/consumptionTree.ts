@@ -68,6 +68,9 @@ export function memoryPastTotal(root: Pick<TreeNode, 'kind' | 'memMB' | 'childre
   return past > root.memMB * MEMORY_SLACK ? past : null;
 }
 
+/** Topics' own processes. The server gives the same kind to the services a project keeps running, under that project. */
+export const isTopicsService = (n: Pick<TreeNode, 'id' | 'kind'> | null | undefined): boolean => n?.kind === 'service' && n.id === 'service';
+
 /**
  * The server's tree with the two rows the view always has. The sessions at work
  * on another machine are one row that counts for nothing here, and the commands
@@ -83,7 +86,7 @@ function withFixedRows(root: ConsumptionNode): TreeNode {
       const here = c.children.filter((s) => s.elsewhere === null);
       return here.length ? [{ ...c, children: here }] : [];
     }
-    if (c.kind === 'service' && !c.children.some((s) => s.kind === 'ended')) return [{ ...c, children: [...c.children, blank('service:ended', 'ended')] }];
+    if (isTopicsService(c) && !c.children.some((s) => s.kind === 'ended')) return [{ ...c, children: [...c.children, blank('service:ended', 'ended')] }];
     return [c];
   });
   if (far.length) children.push(blank('far', 'far', { count: far.length, children: far }));
@@ -118,7 +121,7 @@ const GATHERED: ReadonlySet<TreeKind> = new Set([...SESSIONS, 'project', 'subage
 const isLight = (n: TreeNode) => GATHERED.has(n.kind) && (n.cpuPct ?? 0) < LIGHT_POINTS && !needsEyes(n);
 
 function opensByItself(n: TreeNode, isRoot: boolean): boolean {
-  if (isRoot || n.kind === 'topics' || n.kind === 'service' || n.kind === 'project') return true;
+  if (isRoot || n.kind === 'topics' || isTopicsService(n) || n.kind === 'project') return true;
   return isSession(n.kind) && (n.cpuPct ?? 0) >= OPEN_FROM_POINTS && n.children.some((c) => c.kind === 'subagent');
 }
 
@@ -278,7 +281,8 @@ const channelTitle = (name: string) => name.replace(/^#?(?:\p{Extended_Pictograp
 export function treeTitle(tr: Tr, { node: n, parent }: Pick<TreeRow, 'node' | 'parent'>): string {
   if (n.kind === 'light') return tr(lightTitle(n, parent), { n: n.count ?? 0 });
   if (n.kind === 'share') return tr('consumption.kind.share', { what: tr(`consumption.root.${n.title}`), of: n.count ?? 1 });
-  if (n.kind === 'ended') return tr(parent?.kind === 'service' ? 'consumption.kind.endedNobody' : 'consumption.kind.ended');
+  if (n.kind === 'ended') return tr(isTopicsService(parent) ? 'consumption.kind.endedNobody' : 'consumption.kind.ended');
+  if (n.kind === 'service' && !isTopicsService(n)) return tr('consumption.kind.projectService');
   if (n.title === null) return tr(`consumption.kind.${n.kind}`, { n: n.count ?? 0 });
   if (n.kind === 'channel') return channelTitle(n.title);
   return n.kind === 'program' && (n.count ?? 1) > 1 ? tr('consumption.procsCount', { name: n.title, n: n.count ?? 1 }) : n.title;
