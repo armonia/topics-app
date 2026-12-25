@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { gitEnv } from "../tests/setup/bun-test-preload";
 import { closeDatabase } from "./db";
 import { unwatchProjectFiles } from "./file-watcher";
 import { createFilesRouter } from "./routes/files";
@@ -101,7 +102,7 @@ describe("the other doors to the same files", () => {
 
   test("git does not print them, by name or through a pathspec", async () => {
     const repo = join(home, ".topics");
-    const git = (...args: string[]) => Bun.spawnSync(["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args]);
+    const git = (...args: string[]) => Bun.spawnSync(["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], { env: gitEnv() });
     git("init", "-q");
     git("add", "-A");
     git("commit", "-qm", "made up");

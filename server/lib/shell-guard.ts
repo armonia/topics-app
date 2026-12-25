@@ -434,7 +434,7 @@ const CHANGE_DIR = /^(cd|chdir|pushd|set-location|sl|push-location)$/i;
 const HAS_DIR_OPTION = /^(git|tar|make|ninja|env|bsdtar|gtar)$/;
 
 /** A perl program that only substitutes: no `e` flag, nothing run or read in what it writes. */
-const PERL_SUBSTITUTION = /^\s*(s|y|tr)\/(?:\\.|[^\\/])*\/(?:\\.|[^\\/<`@{])*\/[gimsxr]*\s*;?\s*$/;
+const PURE_SUBSTITUTION = /^\s*(s|y|tr)\/(?:\\.|[^\\/])*\/(?:\\.|[^\\/<`@{])*\/[gimsxr]*\s*;?\s*$/;
 
 /**
  * The one word of `sed`, `awk` or `perl` whose wildcards are a regex: the program, written whole inside quotes.
@@ -446,13 +446,13 @@ function programWord(name: string, words: Word[]): Word | null {
   let found: Word | undefined;
   if (name === "perl") {
     const at = texts.flatMap((a, i) => (/^-[a-zA-Z0-9]*[eE]$/.test(a) ? [i] : []));
-    found = at.length === 1 && PERL_SUBSTITUTION.test(texts[at[0]! + 1] ?? "") && !/\(\?\??\{/.test(texts[at[0]! + 1]!) ? words[at[0]! + 1] : undefined;
+    found = at.length === 1 && PURE_SUBSTITUTION.test(texts[at[0]! + 1] ?? "") && !/\(\?\??\{/.test(texts[at[0]! + 1]!) ? words[at[0]! + 1] : undefined;
   } else if (/^(g?sed|[gmn]?awk)$/.test(name)) {
-    const sed = name.endsWith("sed");
-    if (texts.some((a) => (sed ? /^-[a-zA-Z]*[ef]|^--(exp|fil)/ : /^-[a-zA-Z]*[efE]|^--(fil|sou|exe)/).test(a))) return null;
-    found = words.find((w, i) => w.text !== "" && !w.text.startsWith("-") && !(!sed && /^-[Fv]$/.test(texts[i - 1] ?? "")));
+    const isStream = name.endsWith("sed");
+    if (texts.some((a) => (isStream ? /^-[a-zA-Z]*[ef]|^--(exp|fil)/ : /^-[a-zA-Z]*[efE]|^--(fil|sou|exe)/).test(a))) return null;
+    found = words.find((w, i) => w.text !== "" && !w.text.startsWith("-") && !(!isStream && /^-[Fv]$/.test(texts[i - 1] ?? "")));
     // Sed's `e` runs a command; an awk string can name a file to open or a command to run.
-    if (found && (sed ? /(^|[;{}0-9$\/\s])e(\s|;|$)|\/[gpimI0-9]*e[gpimI0-9]*\s*(;|}|$)/ : /"|system|getline/).test(found.text)) return null;
+    if (found && (isStream ? /(^|[;{}0-9$/\s])e(\s|;|$)|\/[gpimI0-9]*e[gpimI0-9]*\s*(;|}|$)/ : /"|system|getline/).test(found.text)) return null;
   }
   return found && found.quoted && !found.bare ? found : null;
 }
