@@ -117,6 +117,8 @@ export function worktreeIsolationEnv(
 }
 
 function statePath() { return join(topicsHome(), "daemon-state.json"); }
+/** Where the daemon token is read from, for the Rust front's gate. */
+export function daemonStateFile(): string { return statePath(); }
 function lockPath()  { return join(topicsHome(), "daemon-process.lock"); }
 function logsDir()   { return join(topicsHome(), "logs"); }
 
