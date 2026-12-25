@@ -118,27 +118,38 @@ function readIndex(storePath: string): MemoryStoreIndex | null {
   return { path, lines, chars, overLimit: lines > MEMORY_INDEX_MAX_LINES || chars > MEMORY_INDEX_MAX_CHARS };
 }
 
+/** Cards read between two hand-backs of the turn to the event loop. */
+const CARDS_PER_SLICE = 100;
+
 /** Every card in a store folder: every `.md` file but the index and the archive. */
-function readCards(storePath: string): MemoryCard[] {
+function* readCards(storePath: string): Generator<void, MemoryCard[]> {
   let names: string[];
   try {
     names = readdirSync(storePath).filter((n) => n.endsWith(".md") && n !== INDEX_FILE && n !== ARCHIVE_FILE);
   } catch {
     return [];
   }
-  return names.sort().map((file) => {
-    const path = join(storePath, file);
-    let st: { mtimeMs: number; size: number } | null = null;
-    try { st = statSync(path); } catch { /* read below as before: an empty card */ }
-    const hit = st ? cardCache.get(path) : undefined;
-    if (hit && st && hit.mtimeMs === st.mtimeMs && hit.size === st.size) return hit.card;
-    const text = readSafe(path);
-    const fm = parseFrontMatter(text) ?? {};
-    const type = /^\s*type:\s*(\S+)/m.exec(frontMatterBlock(text))?.[1] ?? "";
-    const card = { file, name: fm.name || file.slice(0, -".md".length), description: fm.description ?? "", type };
-    if (st) cardCache.set(path, { mtimeMs: st.mtimeMs, size: st.size, card });
-    return card;
-  });
+  const out: MemoryCard[] = [];
+  let read = 0;
+  for (const file of names.sort()) {
+    out.push(cardOf(storePath, file));
+    if (++read % CARDS_PER_SLICE === 0) yield;
+  }
+  return out;
+}
+
+function cardOf(storePath: string, file: string): MemoryCard {
+  const path = join(storePath, file);
+  let st: { mtimeMs: number; size: number } | null = null;
+  try { st = statSync(path); } catch { /* read below as before: an empty card */ }
+  const hit = st ? cardCache.get(path) : undefined;
+  if (hit && st && hit.mtimeMs === st.mtimeMs && hit.size === st.size) return hit.card;
+  const text = readSafe(path);
+  const fm = parseFrontMatter(text) ?? {};
+  const type = /^\s*type:\s*(\S+)/m.exec(frontMatterBlock(text))?.[1] ?? "";
+  const card = { file, name: fm.name || file.slice(0, -".md".length), description: fm.description ?? "", type };
+  if (st) cardCache.set(path, { mtimeMs: st.mtimeMs, size: st.size, card });
+  return card;
 }
 
 /**
@@ -209,6 +220,27 @@ export interface DiscoverStoresOptions {
  * the "full but nobody receives it" case `storeProblems` reports.
  */
 export function discoverStores(agents: AgentRecord[], opts: DiscoverStoresOptions): MemoryStore[] {
+  const walk = walkStores(agents, opts);
+  for (;;) {
+    const step = walk.next();
+    if (step.done) return step.value;
+  }
+}
+
+/**
+ * Same answer as `discoverStores`, giving the turn back every `CARDS_PER_SLICE` cards: stating ~3k cards in one go
+ * held the loop up to 2.7 s under load ([LAG] profile `readHealth` -> `statSync`, 25/12/2026).
+ */
+export async function discoverStoresYielding(agents: AgentRecord[], opts: DiscoverStoresOptions): Promise<MemoryStore[]> {
+  const walk = walkStores(agents, opts);
+  for (;;) {
+    const step = walk.next();
+    if (step.done) return step.value;
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  }
+}
+
+function* walkStores(agents: AgentRecord[], opts: DiscoverStoresOptions): Generator<void, MemoryStore[]> {
   const stores = new Map<string, MemoryStore>();
 
   for (const agent of agents) {
@@ -220,10 +252,11 @@ export function discoverStores(agents: AgentRecord[], opts: DiscoverStoresOption
       ownerAgentId: agent.id,
       path,
       index: readIndex(path),
-      cards: readCards(path),
+      cards: yield* readCards(path),
       receivedBy: [agent.id],
       readableBy: [],
     });
+    yield; // many small stores never fill a slice of cards
   }
 
   for (const path of findProjectMemoryDirs(opts.claudeProjectsHome)) {
@@ -234,10 +267,11 @@ export function discoverStores(agents: AgentRecord[], opts: DiscoverStoresOption
       ownerAgentId: null,
       path,
       index: readIndex(path),
-      cards: readCards(path),
+      cards: yield* readCards(path),
       receivedBy: [],
       readableBy: [],
     });
+    yield; // many small stores never fill a slice of cards
   }
 
   for (const [agentId, grants] of Object.entries(opts.config.agents ?? {})) {
