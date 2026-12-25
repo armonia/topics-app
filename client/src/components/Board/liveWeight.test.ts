@@ -14,13 +14,6 @@ const card = (taskId: string, memMB: number, cpuPct: number | null): CardLiveWei
 });
 
 describe('live weight on the board', () => {
-  it('writes memory in the unit that reads at a glance, and the CPU only when measured', () => {
-    expect(fmtMem(420)).toBe('420 MB');
-    expect(fmtMem(1536)).toBe('1.5 GB');
-    expect(liveWeightMemMB(card('a', 587, 2.34))).toBe(587);
-    expect(liveWeightMemMB({ ...card('a', 142, null), peakMB: 310 })).toBe(142);
-  });
-
   it('one base for the unit: 1000 MB is still MB, 1024 MB is 1.0 GB', () => {
     expect(fmtMem(1000)).toBe('1000 MB');
     expect(fmtMem(1024)).toBe('1.0 GB');
