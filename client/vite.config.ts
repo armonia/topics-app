@@ -190,36 +190,38 @@ export default defineConfig({
     // all times; the stale chunks a long watch session accumulates are swept by
     // the next one-shot build.
     emptyOutDir: process.env.TOPICS_BUILD_WATCH !== '1',
-    rollupOptions: {
+    // The browser floor this app shipped with on Vite 7. Vite 8 raises its
+    // default (Safari 16.0 -> 16.4, Chrome 107 -> 111); upgrading the bundler
+    // must not drop devices on its own.
+    target: ['chrome107', 'edge107', 'firefox104', 'safari16.0'],
+    // CSS is judged at Tailwind 4's own floor: below it lightningcss rewrites
+    // every `oklch()` into `lab()`, which grows the stylesheet and changes the
+    // shipped colors for browsers Tailwind 4 does not support anyway.
+    cssTarget: ['chrome111', 'edge111', 'firefox114', 'safari16.4'],
+    rolldownOptions: {
       output: {
-        manualChunks: {
-          // Object-form entries match only the exact resolved module: bare
-          // 'react-dom' is a 1KB stub, the real renderer lives behind the
-          // 'react-dom/client' subpath (and JSX compiles to react/jsx-runtime).
-          // Without the subpaths the ~170KB renderer silently stays in the
-          // main chunk and react-vendor ships 3KB.
-          'react-vendor': ['react', 'react/jsx-runtime', 'react-dom', 'react-dom/client'],
-          'markdown': ['react-markdown', 'remark-gfm'],
-          'editor': ['@codemirror/view', '@codemirror/state', '@codemirror/language', '@codemirror/commands', '@codemirror/theme-one-dark'],
-          'icons': ['lucide-react'],
-          // NO ENTRY FOR dnd-kit, and removing it is half the win.
-          //
-          // The comment that stood here said dnd-kit landed in the EAGER main
-          // chunk "by the sidebar's TopicItem (useSortable)". True when it was
-          // written, and false from the day topic reordering was deleted: that
-          // hook has been inert ever since (see TopicItem.tsx).
-          //
-          // But removing the hook alone was worth 113 bytes, because THIS entry
-          // was what kept the chunk alive. An object-form entry forces the chunk
-          // to exist even when nothing imports it from an eager path, and Rollup
-          // parks the react-dom CJS stub inside it - the same "1KB stub" the
-          // `react-vendor` comment above names. The result: `react-vendor`
-          // opened with a static `import` from `dnd-kit-*.js`, and the
-          // `modulepreload` stayed in `index.html` for dead code.
-          //
-          // Without this entry dnd-kit lands whole, in a single copy, inside
-          // `KanbanBoardPane-*.js`, which is already `lazy()`. Measured: the
-          // critical path goes from 6 files to 5, -12.267 gz.
+        // Each group also takes the dependencies of the modules it matches, and
+        // a higher priority claims a shared dependency first: React stays in
+        // `react-vendor` even though the other three import it. The whole
+        // `react-dom` package is matched, renderer included: a bare entry stub
+        // would leave the ~170KB renderer in the main chunk.
+        //
+        // NO GROUP FOR dnd-kit, on purpose. A group forces its chunk to exist
+        // even when nothing on an eager path imports it, and the bundler parks
+        // shared stubs inside it: `index.html` then preloads dead code. Without
+        // a group dnd-kit lands whole inside the lazy `KanbanBoardPane` chunk
+        // (measured: the critical path goes from 6 files to 5, -12.267 gz).
+        codeSplitting: {
+          groups: [
+            { name: 'react-vendor', priority: 4, test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
+            { name: 'markdown', priority: 3, test: /[\\/]node_modules[\\/](react-markdown|remark-gfm)[\\/]/ },
+            { name: 'editor', priority: 2, test: /[\\/]node_modules[\\/]@codemirror[\\/](view|state|language|commands|theme-one-dark)[\\/]/ },
+            { name: 'icons', priority: 1, test: /[\\/]node_modules[\\/]lucide-react[\\/]/ },
+            // Everything else the entry loads statically, in one chunk. Without
+            // this Rolldown emits one chunk per combination of lazy importers
+            // and `index.html` preloads over a hundred files.
+            { name: 'shell', priority: 0, tags: ['$initial'] },
+          ],
         },
       },
     },
@@ -253,7 +255,7 @@ export default defineConfig({
     allowedHosts: ['localhost', '127.0.0.1', '.ts.net'],
     fs: {
       // `client/src/schemas/ws-*.ts` importa il contratto WS da `shared/`, che
-      // sta FUORI da questa root. In build Rollup lo risolve da sé; in dev
+      // sta FUORI da questa root. In build Rolldown lo risolve da sé; in dev
       // `fs.strict` lo servirebbe solo grazie all'inferenza della workspace
       // root (lockfile del repo). Dichiararlo esplicitamente evita che un
       // 403 in dev dipenda da un'euristica di Vite.
