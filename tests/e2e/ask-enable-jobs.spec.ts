@@ -65,6 +65,8 @@ test.describe("Scheduled jobs switched on from a chat question", () => {
     const row = form.getByTestId("ask-enables-job");
     await expect(row).toHaveAttribute("data-verdict", "switchable", { timeout: 15_000 });
     await expect(row).toContainText(JOB);
+    // The cadence is words, never the catalogue key it is looked up with.
+    await expect(row).not.toContainText("agents.when");
     // The four widths the design-system gate asks for. PNG: the pull request job uploads only those.
     for (const width of [375, 768, 1440, 3440]) {
       await page.setViewportSize({ width, height: 900 });

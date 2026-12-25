@@ -1,8 +1,16 @@
 import { useEffect, useState } from 'react';
 import { useT } from '../../hooks/useT';
 import { chatApi } from '../../lib/apiChat';
+import { addCatalogue } from '../../lib/i18n';
 import { scheduleWords } from '../Agents/scheduleWords';
 import type { AskableJobView } from '../../../../shared/types';
+
+/** The cadence words live in the Agents page chunk, which a chat does not load on its own. */
+async function loadCadenceWords(): Promise<void> {
+  const [it, en] = await Promise.all([import('../../lib/i18n-agents-it'), import('../../lib/i18n-agents-en')]);
+  addCatalogue('it', it.default);
+  addCatalogue('en', en.default);
+}
 
 /**
  * The scheduled jobs an `ask_user_question` option switches on, under the option, BEFORE the click
@@ -17,8 +25,8 @@ export function AskEnabledJobs({ sessionKey, toolCallId, jobIds }: { sessionKey:
     const ac = new AbortController();
     const [chat, call, idList] = key.split('\n');
     const ids = idList!.split(',');
-    chatApi.askableJobs(chat!, call!, ids, ac.signal)
-      .then((r) => { if (!ac.signal.aborted) setRead({ key, jobs: r.jobs }); })
+    Promise.all([chatApi.askableJobs(chat!, call!, ids, ac.signal), loadCadenceWords()])
+      .then(([r]) => { if (!ac.signal.aborted) setRead({ key, jobs: r.jobs }); })
       .catch(() => { if (!ac.signal.aborted) setRead({ key, jobs: ids.map((jobId) => ({ jobId, verdict: 'not_found' as const })) }); });
     return () => ac.abort();
   }, [key]);
@@ -30,7 +38,7 @@ export function AskEnabledJobs({ sessionKey, toolCallId, jobIds }: { sessionKey:
     if (s.kind === 'at') return s.at ? date(s.at) : '';
     const words = scheduleWords(s as Parameters<typeof scheduleWords>[0]);
     // A cadence with no words is shown as written, with the next time it would run.
-    const cadence = words.key === 'agents.when.custom' ? `${s.expr ?? ''} ${s.tz ?? ''}`.trim() : tr(words.key, words.params);
+    const cadence = words.key === 'agents.when.custom' ? `${s.expr ?? ''} ${s.tz ?? ''}`.trim() : tr(words.key, words.key === 'agents.when.weekly' ? { ...words.params, day: tr(`agents.day.${words.params.day}`) } : words.params);
     return j.next ? `${cadence} · ${tr('ask.enables.next')} ${date(j.next)}` : cadence;
   };
   const recipient = (deliver: unknown): string => {
