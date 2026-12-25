@@ -124,8 +124,6 @@ const IDENTITY_EN: Dict = {
   'profile.stats.activeDays': '{n} active days',
   'profile.stats.projects': 'Projects',
   'profile.stats.streak': '{n}-day streak',
-  'profile.stats.spend': 'Measured spend: ${v}',
-  'profile.stats.uncertain': '{n} rows excluded: cost not trustworthy (written before cache was split out)',
   'profile.banner.label': 'Banner',
   'profile.banner.open': 'Open (dark)',
   'profile.banner.light': 'Light',
@@ -134,7 +132,7 @@ const IDENTITY_EN: Dict = {
   'profile.banner.hint': 'An SVG with these numbers, to save and drop into a README.',
   // ── Public profile: the shareable page.
   'profile.public.label': 'Public page',
-  'profile.public.hint': 'A URL with no login required. Anyone who reaches it sees these stats, without the spend.',
+  'profile.public.hint': 'A URL with no login required. Anyone who reaches it sees these stats.',
   'profile.public.open': 'Open',
   'profile.public.copy': 'Copy link',
   'profile.public.copied': 'Copied',
@@ -144,8 +142,6 @@ const IDENTITY_EN: Dict = {
   'profile.public.revoking': 'Revoking…',
   'profile.public.failed': 'The server did not answer. The link is unchanged.',
   'profile.public.notPublished': 'Not published. Click «Publish» to generate a link.',
-  'profile.public.showCost': 'Also show spend in dollars',
-  'profile.public.showCostHint': 'Spend is personal. It does not appear on the public page by default.',
   'profile.public.hintLanOnly': 'Reachable only on the local network. A public URL needs the relay.',
   'profile.public.hintThisComputer': 'This address is reachable only from this computer. A link others can open needs the relay.',
   // ── Discord: what this app says about you, and in how much detail.

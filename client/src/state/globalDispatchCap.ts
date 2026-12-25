@@ -25,6 +25,7 @@
  * La sonda gira finché c'è almeno un abbonato e si ferma con l'ultimo: prima ne
  * girava una per ogni chip del carico montato.
  */
+import type { MachinePayment } from '../../../shared/usage-amount';
 import { useSyncExternalStore } from 'react';
 import { boardApi, budgetShare, capMode, checksMemFloorGB, clampGlobalCap, effectiveDispatchCap } from '../lib/board';
 import type { DispatchCapacity, DispatchCapMode, DispatchDefaults, GlobalCapPatch, GlobalDispatchCap } from '../lib/board';
@@ -70,6 +71,8 @@ export interface SpendState {
   /** Equivalent consumption that cannot be priced (no price list), in tokens. */
   unpriced24h: number;
   unpricedTotal: number;
+  /** How the machine pays: `unknown` until the server says it, and then no dollars. */
+  payment: MachinePayment;
 }
 
 /** Ogni quanto si rilegge la macchina. Era il periodo del chip del carico, che
@@ -177,6 +180,7 @@ export function adoptSpend(next: {
   agentSpendCentsTotal?: number;
   agentUnpricedCostTokens24h?: number;
   agentUnpricedCostTokensTotal?: number;
+  agentPayment?: MachinePayment;
 }): void {
   const prev = state.spend;
   const num = (v: number | undefined, fallback: number) =>
@@ -188,11 +192,13 @@ export function adoptSpend(next: {
     centsTotal: num(next.agentSpendCentsTotal, prev?.centsTotal ?? 0),
     unpriced24h: num(next.agentUnpricedCostTokens24h, prev?.unpriced24h ?? 0),
     unpricedTotal: num(next.agentUnpricedCostTokensTotal, prev?.unpricedTotal ?? 0),
+    payment: next.agentPayment ?? prev?.payment ?? 'unknown',
   };
   if (
     prev && prev.capTaskCents === spend.capTaskCents && prev.capDayCents === spend.capDayCents &&
     prev.cents24h === spend.cents24h && prev.centsTotal === spend.centsTotal &&
-    prev.unpriced24h === spend.unpriced24h && prev.unpricedTotal === spend.unpricedTotal
+    prev.unpriced24h === spend.unpriced24h && prev.unpricedTotal === spend.unpricedTotal &&
+    prev.payment === spend.payment
   ) return;
   publish({ ...state, spend });
 }

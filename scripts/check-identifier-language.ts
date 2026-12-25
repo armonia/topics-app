@@ -86,6 +86,8 @@ const ROOTS = ["client/src", "server", "shared", "scripts", "tests"];
  * itself.
  */
 export const PROJECT_WORDS = new Set([
+  // breadcrumb: the trail of levels before a name (`client/src/components/Shared/BreadcrumbTrail.tsx`, LAYOUT-TITLE-02).
+  "breadcrumb",
   // datagram: one message of a unix or UDP datagram socket (`server/lib/primary-watchdog.ts`, sd_notify).
   "datagram",
   // policies: plural of "policy", the permission policy of many chats at once (`server/lib/permission-policy.ts`).

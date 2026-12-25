@@ -1,6 +1,6 @@
 import { memo, useState, useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { useT, useLocale } from '../../hooks/useT';
-import { Copy, Check, Pin, Brain, Pencil, ChevronLeft, ChevronRight, RotateCw, Target, Trash2, GitBranch } from 'lucide-react';
+import { Copy, Check, Pin, Brain, Pencil, ChevronLeft, ChevronRight, Clock, RotateCw, Target, Trash2, GitBranch } from 'lucide-react';
 import { backgroundNoticeOf, processExitOf, subagentResultOf } from './machineRow';
 import { SubAgentResultRow } from './SubAgentResultCard';
 import { ProcessExitRow } from './ProcessExitRow';
@@ -15,7 +15,7 @@ import { runningToolLabel } from './runningToolLabel';
 import { isAwaitingHuman } from '../../../../shared/types';
 import { turnIsOnlyError, turnErrorOf } from './turnError';
 import { FlatToolRowsContext, TurnHeaderContext, type TurnHeaderInfo } from './turnHeaderContext';
-import { providerLabel } from '../../../../shared/provider-labels';
+import { isMeteredProvider, onClaudePlan, providerLabel } from '../../../../shared/provider-labels';
 import { friendlyModelLabel } from '../../lib/modelLabel';
 import { isReserveStop, confirmReserve } from './reserveConfirm';
 import { goalLoopRowOf } from './goalLoopRow';
@@ -189,8 +189,11 @@ export const MessageBubble = memo(function MessageBubble({
     agent: topic.provider ? providerLabel(topic.provider) : undefined,
     model: msg.model ? friendlyModelLabel(msg.model) : undefined,
     durationMs: msg.latencyMs ?? undefined,
+    metered: isMeteredProvider(topic.provider),
+    // A turn still streaming may not carry its model yet: the chat's own, or the share would flip in under the eyes.
+    onPlan: onClaudePlan(topic.provider, msg.model ?? topic.model),
     failed: !!turnErrorOf(msg),
-  }), [topic.provider, msg]);
+  }), [topic.provider, topic.model, msg]);
   // I numeri del turno: se non ce n'è nemmeno uno, la riga dei metadati non ha
   // niente da dire oltre all'ora.
   const hasTurnMetrics =
@@ -710,6 +713,8 @@ export const MessageBubble = memo(function MessageBubble({
                 promptTokens={msg.usagePromptTokens}
                 completionTokens={msg.usageCompletionTokens}
                 costCents={msg.costCents}
+                quotaPct={msg.quotaPct}
+                provider={topic.provider}
                 cacheReadTokens={msg.cacheReadTokens}
                 cacheCreationTokens={msg.cacheCreationTokens}
                 cacheCreation1hTokens={msg.cacheCreation1hTokens}
@@ -725,17 +730,17 @@ export const MessageBubble = memo(function MessageBubble({
               // inherited 16.5px line grow it, and the swap from the live row
               // pushed the transcript up 2.5px at every end of turn (card
               // 40ea050c, `chat-turn-end-still`).
-              // Always visible on every finished message, desktop and touch
-              // (CHAT-USAB-05): hidden numbers were not read, and a touch screen
-              // has no hover to reveal them. One 14px line when it fits; on a
-              // narrow pane it wraps instead of running off the edge. Each `·` sits
-              // in the gap BEFORE its item: on a wrapped line that is outside the
-              // row, so the clip removes it and no line opens with a separator.
-              className={`text-mini leading-[14px] mt-0.5 min-h-3.5 flex items-center flex-wrap gap-x-3 overflow-x-clip ${
+              // Time, duration and consumption are always visible (CHAT-USAB-05);
+              // the rest fades in on hover inside this same line, and on a touch
+              // screen it lives in the sheet a tap opens.
+              className={`text-mini leading-[14px] text-app-text-muted mt-0.5 h-3.5 flex items-center gap-x-3 whitespace-nowrap ${
                 msg.role === 'user' ? 'justify-end' : 'justify-start'
               }`}
             >
-              <span className="text-app-placeholder flex-shrink-0">{formatTimestamp(msg.timestamp, tr, locale)}</span>
+              <span data-testid="message-time" className="flex flex-shrink-0 items-center gap-1">
+                <Clock size={11} aria-hidden="true" />
+                {formatTimestamp(msg.timestamp, tr, locale)}
+              </span>
               {msg.role === 'assistant' && !msg.partial && (
                 <MessageMetaFooter
                   variant="inline"
@@ -747,11 +752,13 @@ export const MessageBubble = memo(function MessageBubble({
                   model={msg.model}
                   completionTokens={msg.usageCompletionTokens}
                   costCents={msg.costCents}
+                  quotaPct={msg.quotaPct}
+                  provider={topic.provider}
+                  // The rate is the session's LAST turn: only its bubble says it.
+                  rate={isLast ? <StreamTokenRateIndicator sessionKey={topic.sessionKey} /> : null}
+                  onCopy={grouped ? () => onCopy(msg) : undefined}
+                  copied={copiedMsgId === msg.id}
                 />
-              )}
-              {msg.role === 'assistant' && !msg.partial && isLast && (
-                // The rate is the session's LAST turn: only its bubble says it.
-                <StreamTokenRateIndicator sessionKey={topic.sessionKey} />
               )}
             </div>
           )}

@@ -131,6 +131,7 @@ function buildCarrier(run: ChatMessage[]): CoalescedMessage {
   let timestamp = head.timestamp;
   let latencyMs = head.latencyMs;
   let costCents = head.costCents;
+  let quotaPct = head.quotaPct;
   let usagePromptTokens = head.usagePromptTokens;
   let usageCompletionTokens = head.usageCompletionTokens;
   let cacheReadTokens = head.cacheReadTokens;
@@ -151,6 +152,7 @@ function buildCarrier(run: ChatMessage[]): CoalescedMessage {
     // pezzi. Assente resta assente (≠ zero).
     latencyMs = addMetric(latencyMs, m.latencyMs);
     costCents = addMetric(costCents, m.costCents);
+    quotaPct = addMetric(quotaPct, m.quotaPct);
     usagePromptTokens = addMetric(usagePromptTokens, m.usagePromptTokens);
     usageCompletionTokens = addMetric(usageCompletionTokens, m.usageCompletionTokens);
     cacheReadTokens = addMetric(cacheReadTokens, m.cacheReadTokens);
@@ -174,6 +176,7 @@ function buildCarrier(run: ChatMessage[]): CoalescedMessage {
     timestamp,
     latencyMs,
     costCents,
+    quotaPct,
     usagePromptTokens,
     usageCompletionTokens,
     cacheReadTokens,

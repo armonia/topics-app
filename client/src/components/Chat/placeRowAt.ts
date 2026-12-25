@@ -69,6 +69,15 @@ const JUMP_MAX_FRAMES = 180;
 const JUMP_ASK_EVERY = 6;
 /** Frames in place before the old view is taken off it: one drew the rows, one measured them. */
 const JUMP_UNCOVER_FRAMES = 2;
+/** The keys that scroll a page, when no field or control has taken them. */
+const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
+
+/** A key that scrolls the list, and lets go of a jump. A button takes the space alone: PageUp on it still scrolls. */
+export function scrollsThePage(e: KeyboardEvent): boolean {
+  if (e.defaultPrevented || e.altKey || !SCROLL_KEYS.has(e.key)) return false;
+  const t = e.target as HTMLElement | null;
+  return !t?.closest?.(e.key === ' ' ? 'input, textarea, button, [contenteditable]' : 'input, textarea, [contenteditable]');
+}
 
 const settling = new WeakSet<HTMLElement>();
 
@@ -110,6 +119,11 @@ export function holdRowAt(el: HTMLElement, virtuoso: VirtuosoHandle | null, inde
     uncover();
     settling.delete(el);
     for (const g of gestures) el.removeEventListener(g, release);
+    window.removeEventListener('keydown', onKey);
+  };
+  // On the window: the list takes no focus, so a key is never born inside it.
+  const onKey = (e: KeyboardEvent): void => {
+    if (scrollsThePage(e)) release();
   };
   const tick = (): void => {
     const index = indexOf();
@@ -139,6 +153,7 @@ export function holdRowAt(el: HTMLElement, virtuoso: VirtuosoHandle | null, inde
     else release();
   };
   for (const g of gestures) el.addEventListener(g, release, { passive: true });
+  window.addEventListener('keydown', onKey);
   settling.add(el);
   tick();
   return release;

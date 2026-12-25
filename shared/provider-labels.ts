@@ -1,3 +1,6 @@
+import { isDirectProviderName } from "./direct-endpoints";
+import { engineMaker, modelMaker } from "./modelMaker";
+
 /**
  * The name a provider is shown by. The server puts it in the providers
  * snapshot (`server/providers/snapshot-manager.ts`); the client needs it too
@@ -28,4 +31,18 @@ export function providerLabel(name: string): string {
     return PROVIDER_LABELS[name]!;
   }
   return name.charAt(0).toUpperCase() + name.slice(1);
+}
+
+/** Billed per call on an API key: its cost is real money. Every other provider runs on a plan or on a machine, where a price in dollars is nobody's bill. */
+const METERED_PROVIDERS: ReadonlySet<string> = new Set(["claude", "openai"]);
+
+export function isMeteredProvider(name: string | null | undefined): boolean {
+  return !!name && METERED_PROVIDERS.has(name);
+}
+
+/** The work took from a Claude account's week: a GPT turn, an API key or a direct endpoint did not, whatever its list price. */
+export function onClaudePlan(provider: string | null | undefined, model: string | null | undefined): boolean {
+  const name = provider ?? "";
+  if (isMeteredProvider(name) || isDirectProviderName(name)) return false;
+  return (model ? modelMaker(model, { name }).id : engineMaker(name)) === "anthropic";
 }

@@ -88,6 +88,8 @@ export interface UseProjectChatSyncArgs {
    *  `initialChatsSyncedRef` so server-hydrate AND the mount effect
    *  converge on the same "initial restore done" flag. */
   gateRefs: PersistenceGateRefs;
+  /** The chat a click asked for, still to be opened as this window mounts. */
+  pendingFocusTopicId?: string | null;
   /** Idempotent signal that the initial chat-tab restoration has happened
    *  — unblocks the persistence-save effect. */
   markChatSyncDone: () => void;
@@ -118,6 +120,7 @@ export function useProjectChatSync(
     reopenChatPane,
     gateRefs,
     markChatSyncDone,
+    pendingFocusTopicId,
   } = args;
 
   // Mirror initial in a ref so the chat-sync effect reads the latest value
@@ -307,7 +310,9 @@ export function useProjectChatSync(
       // exists (post-add), activate it. Idempotent w/r/t the layout-side
       // `restoredActiveChatRef` effect (which guards itself with its own
       // ref so re-activation is a no-op).
-      const savedTopicId = persisted?.activeChatTopicId;
+      // A chat asked for by a click wins over the saved one: the click is what
+      // mounted this window, and the layout has already put that chat in front.
+      const savedTopicId = pendingFocusTopicId ? null : persisted?.activeChatTopicId;
       if (savedTopicId && currentSet.has(savedTopicId)) {
         const targetPaneId = createPaneId('chat', savedTopicId);
         const curGroups = groupsRef.current;

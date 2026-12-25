@@ -125,12 +125,12 @@ export function heldResumeBlock(taskId: string, rowReason: string | null | undef
 
 /**
  * The 24h spend fragment as the card reads it. `dayBlock` returns the FRAGMENT
- * its log line embeds ("spesa: $12 negli ultimi 24h su un tetto di $10"), and a   allow-italian: the quoted fragment the brake returns
+ * its log line embeds ("consumo: ≈12,3% sett. nelle ultime 24h su un tetto di ≈10,0% sett."), and a   allow-italian: the quoted fragment the brake returns
  * fragment dropped alone on a card reads like a truncated string. One sentence
  * for the todo card and the held resume, so the two cannot drift apart.
  */
 export function daySpendSentence(daySpendBlock: string): string {
-  return `Tetto di spesa giornaliero raggiunto (${daySpendBlock.replace(/^spesa:\s*/, "")}). `
+  return `Tetto di consumo giornaliero raggiunto (${daySpendBlock.replace(/^consumo:\s*/, "")}). `
     + "Non parte niente su nessuna board finché la finestra delle 24 ore non scorre, "   // allow-italian: the sentence shown on the card
     + "oppure finché non alzi il tetto dalle impostazioni della board.";                 // allow-italian: the sentence shown on the card
 }

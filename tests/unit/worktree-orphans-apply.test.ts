@@ -9,7 +9,7 @@
  */
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { slackMs } from "../helpers/time-slack";
@@ -155,6 +155,16 @@ describe.skipIf(process.platform === "win32")("worktree-orphans --apply and work
       expect(out).toContain("commit non pubblicati");
     });
   }
+
+  test("a system with no Trash: both folders go to Topics' own, with where they came from", () => {
+    database(null);
+    const out = nightly({ TOPICS_E2E: "1" });
+    expect([existsSync(side), existsSync(idle)], out).toEqual([false, false]);
+    const dir = join(base, "home", ".topics", "removed-folders");
+    const cards = readdirSync(dir).map((id) => JSON.parse(readFileSync(join(dir, id, "entry.json"), "utf8")));
+    expect(cards.map((c) => c.from).sort()).toEqual([side, idle].sort());
+    expect(readdirSync(join(base, "bin-trash"))).toEqual([]);
+  });
 
   test("remove: both passes take their folder, and the commits only it reached survive a prune", () => {
     database("remove");

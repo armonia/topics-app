@@ -56,6 +56,7 @@ import {
 import { createSpaceId, isDetachedWindow, liveSpacesOrdered, movePaneToSpace, nextSpaceName } from '../Layout/spaceHelpers';
 import { getBrowserPaneUrl, isRealUrl } from '../../state/pane/browserPaneUrl';
 import { restartTerminalSession } from '../../lib/terminalReload';
+import { canRenamePane } from '../../lib/renamePane';
 import { menuRowClass } from '../Sidebar/menuRow';
 import { TopicColorDot } from './TopicColorDot';
 import { SubmenuItem, SubmenuOwnerProvider } from './SubmenuItem';
@@ -294,7 +295,8 @@ export function TabSheetBody({
   ) : (
     <div className="px-3 pt-1.5 pb-1.5 flex items-center gap-2 min-w-0" data-testid="tab-sheet-title">
       {pane.type === 'chat' && pane.topicId && <TopicColorDot color={topics[pane.topicId]?.color} />}
-      <span className="truncate font-medium text-compact text-app-text">{target.label}</span>
+      {/* A finger has no hint to read a cut name in: held, the title says it whole. */}
+      <span className="min-w-0 truncate font-medium text-compact text-app-text max-md:whitespace-normal max-md:break-words">{target.label}</span>
       {working && <span className="shrink-0 text-mini text-app-text-faint">{t('tabSheet.working')}</span>}
     </div>
   );
@@ -516,9 +518,7 @@ function useTabSheetModel({ target, chrome, working, splitLayoutAvailable, space
       }
     }
     const link = inWindow ? null : tabTargetForPane(pane, a.linkContext);
-    const canRename = !inWindow && (isTerminal
-      || (pane.type === 'chat' && !!pane.topicId && !!a.onRenameChat)
-      || (isBrowser && !!a.onRenameBrowser));
+    const canRename = !inWindow && canRenamePane(pane, a);
 
     // Layout: only where it has effect. Not on the phone (no splits are drawn
     // there) and not in the topic window (it has none). The title of a cell

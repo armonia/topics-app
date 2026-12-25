@@ -143,7 +143,7 @@ export function createResume(ctx: DispatcherCtx) {
     }
     const day = ctx.admission.spendBrake.dayBlock();
     if (day) return { reason: daySpendSentence(day), kind: "spend" };
-    const card = ctx.admission.spendBrake.taskBlock(t.agentCostCents);
+    const card = ctx.admission.spendBrake.taskBlock(t.agentCostCents, t.agentTokens);
     if (card) return { reason: card, kind: null };
     const pressure = ctx.admission.pressureBlock();
     if (pressure && !(shared.lastPressureAxis === "memory" && ctx.admission.lightMemoryPass(t))) return { reason: pressure, kind: "pressure" };

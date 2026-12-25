@@ -30,6 +30,8 @@
  * happen via stable callbacks or pure helpers.
  */
 
+import { setAgentsPlace } from '../components/Agents/agentsNav';
+import { ownWords, provisionalName, UNNAMED_CHAT } from '../../../shared/chat-name';
 import {
   findEmptyDraftPane, forgetDraft, isDraftDisposable, draftTextKey,
   registerProjectNewChat, forgetProjectNewChat, isProjectNewChatEmpty, projectNewChatIds, projectNewChatPath,
@@ -122,6 +124,7 @@ import { markTabPermanent, markTabRestored, restoreSlot, insertAtRestoreSlot } f
 import { pushUndo } from '../contexts/UndoContext';
 import { subscribeLifecycle } from '../lib/wsFrameBus';
 import { useRefMirror } from './useRefMirror';
+import { expandForPanes, initialExpanded, loadFolderChoices } from '../lib/projectFolderState';
 import { useProjectNewChatLifecycle } from './useProjectNewChatLifecycle';
 import { dismissSubAgent } from '../state/endedSubAgents';
 import { useReconnectCatchUp } from './useReconnectCatchUp';
@@ -150,6 +153,11 @@ import { isAgentOwnedTopic } from '../lib/agentTabs';
 export interface QuickTerminalOptions { cwdOf?: string; paste?: string }
 
 const TWENTY_FOUR_HOURS = 24 * 60 * 60 * 1000;
+
+/** Sidebar item ids of the project panes among these panels. */
+const projectIdsOfPanels = (panels: readonly string[]): string[] => panels
+  .filter(id => id.startsWith('project:'))
+  .map(id => `project:${decodeURIComponent(id.slice('project:'.length))}`);
 
 const loadSavedPanels = (): string[] => {
   try {
@@ -1181,7 +1189,11 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     const VALID = new Set<UtilityPageType>(UTILITY_PANEL_TYPES);
     const onOpenUtility = (e: Event) => {
       const type = (e as CustomEvent<{ type?: string }>).detail?.type as UtilityPageType | undefined;
-      if (type && VALID.has(type)) handleOpenAsPage(type);
+      // The old Automations page is a place of Agents: every link to it lands there.
+      if (type === 'automations') {
+        setAgentsPlace({ view: 'automations' });
+        handleOpenAsPage('agents');
+      } else if (type && VALID.has(type)) handleOpenAsPage(type);
     };
     window.addEventListener('topics:open-utility', onOpenUtility as EventListener);
     return () => window.removeEventListener('topics:open-utility', onOpenUtility as EventListener);
@@ -1498,25 +1510,12 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
   useReconnectCatchUp({ drainQueue, loadTopics, loadHistory, openPanelsRef, topicsRef, refreshPreviews: hydrateTopicPreviews });
 
   // ---- Auto-expand projects on openPanels change ----
-  const [expandedProjects, setExpandedProjects] = useState<string[]>(() => {
-    const panels = loadSavedPanels();
-    return panels
-      .filter(id => id.startsWith('project:'))
-      .map(id => `project:${decodeURIComponent(id.slice('project:'.length))}`);
-  });
+  const [expandedProjects, setExpandedProjects] = useState<string[]>(() =>
+    initialExpanded(projectIdsOfPanels(loadSavedPanels()), loadFolderChoices()));
   useEffect(() => {
-    const sidebarProjectIds = openPanels
-      .filter(id => id.startsWith('project:'))
-      .map(id => `project:${decodeURIComponent(id.slice('project:'.length))}`);
-    if (sidebarProjectIds.length > 0) {
-      setExpandedProjects(prev => {
-        const set = new Set(prev);
-        let changed = false;
-        for (const sid of sidebarProjectIds) {
-          if (!set.has(sid)) { set.add(sid); changed = true; }
-        }
-        return changed ? Array.from(set) : prev;
-      });
+    const fromPanes = projectIdsOfPanels(openPanels);
+    if (fromPanes.length > 0) {
+      setExpandedProjects(prev => expandForPanes(prev, fromPanes, loadFolderChoices()));
     }
   }, [openPanels]);
 
@@ -2484,7 +2483,9 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
       window.dispatchEvent(new CustomEvent('topics:seed-composer', { detail: { topicId: draftId, text: firstMessage } }));
     };
     const topic = await createTopic({
-      name: 'New Chat',
+      // Born with its first words: the AI's name comes after the first answer.
+      name: provisionalName(ownWords(firstMessage)) || UNNAMED_CHAT,
+      nameSource: 'auto',
       icon: DEFAULT_TOPIC_ICON,
       color: '#0066ff',
       projectPath: meta.projectPath,
@@ -2893,7 +2894,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     openTopic: (topicId) => openPanel(topicId, 'permanent'),
     openProject: handleProjectClick,
     knownProjects: () => new Set([
-      ...Object.values(topicsRef.current).flatMap((t) => (t.projectPath ? [t.projectPath] : [])),
+      ...Object.values(topicsRef.current).flatMap((t) => (t.projectPath ? [projectRootOf(t.projectPath)] : [])),
       ...workspaceProjectsRef.current,
     ]),
   });

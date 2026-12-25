@@ -1,0 +1,69 @@
+/**
+ * What the pages of Agents share: one read of the automations, the channels,
+ * the registry and who is at work, so «Now», the lists and an agent's page
+ * never disagree.
+ */
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useLocale, useT } from '../../hooks/useT';
+import { automationList, needsLook, type AutomationItem } from '../../lib/automationList';
+import { scheduleParts, type CronJob } from '../../lib/automations';
+import { channelRows, type ChannelProject } from '../../lib/channelRows';
+import { apiFetch } from '../../lib/shell/net';
+import { useAgentGroups, useChannelPlaces, useChannelTitles } from '../../state/agentGroups';
+import { useAgentRegistry } from '../../state/agentRegistry';
+import { useHubEverRead } from '../../state/hubLive';
+import { makeClock, scheduleWords } from '../Automations/automationsUi';
+import { useBoardProjects } from '../Automations/useBoardProjects';
+import { useAutomationsData } from '../Automations/useAutomationsData';
+import { useScheduledJobs } from '../Automations/useScheduledJobs';
+import { useTopicsCheck } from '../Automations/useTopicsCheck';
+import { useSharedNow } from '../../state/useSharedNow';
+import { useAgentActivity } from './useAgentActivity';
+
+/** The projects with their channels: a link made here is read back, never hoped for. */
+function useChannelProjects() {
+  const [projects, setProjects] = useState<ChannelProject[]>([]);
+  const reload = useCallback(async () => {
+    const r = await apiFetch('/api/projects', { cache: 'no-store' }).catch(() => null);
+    const body = r?.ok ? await r.json() as { projects?: ChannelProject[] } : null;
+    if (body?.projects) setProjects(body.projects);
+  }, []);
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- first read on mount: the state is set after the fetch resolves
+  useEffect(() => { void reload(); }, [reload]);
+  return { projects, reload };
+}
+
+/** `onScreen`: a page nobody sees asks nothing. */
+export function useAgentsPage(onScreen = true) {
+  const tr = useT();
+  const locale = useLocale();
+  const now = useSharedNow();
+  // eslint-disable-next-line react-hooks/purity -- the clock is a reader called when a schedule is described, not a value read during render
+  const clock = useMemo(() => makeClock(locale, () => Date.now()), [locale]);
+  const describe = useCallback((j: CronJob) => scheduleWords(scheduleParts(j), clock, tr), [clock, tr]);
+  const hubPresent = useHubEverRead();
+  const hub = useAutomationsData(hubPresent, describe);
+  const jobs = useScheduledJobs(onScreen);
+  const registry = useAgentRegistry();
+  const groups = useAgentGroups();
+  const projects = useBoardProjects();
+  const check = useTopicsCheck();
+  const activity = useAgentActivity();
+  const titles = useChannelTitles();
+  const places = useChannelPlaces();
+  const channelProjects = useChannelProjects();
+  const { reg } = registry;
+  const own = hub.model?.own;
+  const items: AutomationItem[] = useMemo(() => automationList({
+    rows: hub.rows, own: own ?? [], jobs: jobs.jobs ?? [],
+    projects: new Map(projects.map((p) => [p.projectId, p.name])),
+    agents: new Map((reg?.agents ?? []).map((a) => [a.id, a.name])),
+    jobAgents: new Map((reg?.agents ?? []).flatMap((a) => a.jobs.map((j) => [j.id, a.name] as const))),
+  }), [hub.rows, own, jobs.jobs, projects, reg]);
+  const channels = useMemo(() => channelRows({ agents: reg?.agents ?? [], titles, places, projects: channelProjects.projects, turns: activity.turns }), [reg, titles, places, channelProjects.projects, activity.turns]);
+  // The service writes its state for a chat, with a sign in front: here the words alone.
+  const channelsDown = reg?.health && !reg.health.ok ? reg.health.text.replace(/^[^\p{L}\p{N}]+/u, '') : null;
+  return { now, clock, hubPresent, hub, jobs, registry, reg, groups, check, activity, channels, channelsDown, channelProjects, items, toLook: items.filter(needsLook) };
+}
+
+export type AgentsPageData = ReturnType<typeof useAgentsPage>;
