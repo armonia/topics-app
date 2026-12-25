@@ -37,8 +37,6 @@ export const late = {
   reviewBounce: null as ((projectId: string, taskId: string, why: string) => boolean) | null,
   tryAutoLand: null as ((projectId: string, taskId: string) => Promise<unknown>) | null,
   returnConflict: null as ((projectId: string, taskId: string) => Promise<boolean>) | null,
-  /** The listeners Bun takes back when the Rust front does not stay up. */
-  rescueListeners: [] as Server<WSData>[],
   scheduledCardTestNow: null as Date | null,
   // Assigned just below (after worktreeOfTask is defined); the dispatcher only
   // calls it lazily at review-time, so the late binding is safe.
