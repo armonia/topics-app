@@ -1,7 +1,7 @@
 //! Checks window_tear_off.rs on real Tauri webviews: a real drag, started in the
 //! page and moved by posted mouse events, released outside, on a second window,
-//! inside, cancelled with Esc, released while the app is busy, and released
-//! before the shell began to follow it.
+//! inside, cancelled with Esc, released while the app is busy, released before
+//! the shell began to follow it, and with keys pressed around it.
 //!
 //! It MOVES THE POINTER, so it runs only on a CI runner (`CI` set).
 //! Exit 0 = every case as expected; 1 = one was not; 2 = this machine does not
@@ -52,6 +52,20 @@ fn mouse(kind: u32, x: f64, y: f64) {
     unsafe { CGEventPost(0, CGEventCreateMouseEvent(std::ptr::null(), kind, mac::NSPoint::new(x, y), 0)) };
     std::thread::sleep(std::time::Duration::from_millis(25));
 }
+
+#[cfg(target_os = "macos")]
+fn key(code: u16, held: std::time::Duration) {
+    for down in [true, false] {
+        unsafe { CGEventPost(0, CGEventCreateKeyboardEvent(std::ptr::null(), code, down)) };
+        std::thread::sleep(if down { held } else { std::time::Duration::from_millis(60) });
+    }
+}
+#[cfg(target_os = "macos")]
+const ESC: u16 = 53;
+#[cfg(target_os = "macos")]
+const SHIFT: u16 = 56;
+#[cfg(target_os = "macos")]
+const LETTER_A: u16 = 0;
 
 #[cfg(target_os = "macos")]
 fn main() {
@@ -116,8 +130,15 @@ fn main() {
                     ("late", "window", (650.0, 240.0)),
                     ("late-moved", "cancelled", (650.0, 240.0)),
                     ("late-pressed", "cancelled", (650.0, 240.0)),
+                    // Esc down and up before the shell looks even once.
+                    ("late-esc", "cancelled", (650.0, 240.0)),
+                    // A letter before the drag and one after the release, Shift during it.
+                    ("late-keys", "window", (650.0, 240.0)),
+                    // Another key, held long enough for the shell to see which one it is.
+                    ("other-key", "outside", (from.0 + 100.0, 410.0)),
                 ];
                 for (n, (case, expected, to)) in cases.into_iter().enumerate() {
+                    if case == "late-keys" { key(LETTER_A, Duration::ZERO); }
                     mouse(5, from.0, from.1);
                     mouse(1, from.0, from.1);
                     for i in 1..=5 { mouse(6, from.0 + 3.0 * i as f64, from.1); }
@@ -151,17 +172,19 @@ fn main() {
                     if let Some(dir) = std::env::var_os("TEAR_OFF_SHOTS") {
                         let _ = std::process::Command::new("screencapture").arg("-x").arg(std::path::Path::new(&dir).join(format!("{case}.png"))).status();
                     }
-                    if case == "cancelled" {
-                        for down in [true, false] {
-                            unsafe { CGEventPost(0, CGEventCreateKeyboardEvent(std::ptr::null(), 53, down)) };
-                            std::thread::sleep(Duration::from_millis(60));
-                        }
+                    match case {
+                        "cancelled" => key(ESC, Duration::from_millis(60)),
+                        "late-esc" => key(ESC, Duration::ZERO),
+                        "late-keys" => key(SHIFT, Duration::from_millis(60)),
+                        "other-key" => key(LETTER_A, Duration::from_millis(800)),
+                        _ => {}
                     }
                     mouse(2, to.0, to.1);
                     let released = std::time::Instant::now();
                     if late {
                         std::thread::sleep(Duration::from_millis(300));
-                        if case != "late" { mouse(5, 700.0, 600.0); }
+                        if case == "late-keys" { key(LETTER_A, Duration::ZERO); }
+                        if case == "late-moved" || case == "late-pressed" { mouse(5, 700.0, 600.0); }
                         if case == "late-pressed" { mouse(1, 700.0, 600.0); }
                         answer = track.take().map(|t| t());
                         std::thread::sleep(Duration::from_millis(300));
