@@ -114,7 +114,8 @@ export function createScheduleEngine(db: Database, options: EngineOptions) {
 
   /** The runs of this job that are still open. */
   function hasOpenRun(jobId: string): boolean {
-    return db.query("SELECT 1 FROM scheduled_job_runs WHERE job_id = ? AND status IN ('pending','starting','running') LIMIT 1").get(jobId) !== null;
+    // `INDEXED BY`: by `job_id` alone a job with no open run reads its whole history (DBSLOW-10).
+    return db.query(`SELECT 1 FROM scheduled_job_runs INDEXED BY scheduled_job_runs_open WHERE job_id = ? AND ${OPEN_RUNS} LIMIT 1`).get(jobId) !== null;
   }
 
   function finish(runId: string, status: RunStatus, at: Date, reason?: string | null) {
@@ -408,7 +409,7 @@ export function createScheduleEngine(db: Database, options: EngineOptions) {
   /** R25: a job that is deleted or cancelled stops the run in flight: `cancelled` first, then the process, and nothing is delivered. */
   function cancelOpenRuns(jobId: string, reason: string): number {
     const job = readJob(jobId);
-    const open = db.query("SELECT * FROM scheduled_job_runs WHERE job_id = ? AND status IN ('pending','starting','running')").all(jobId) as RunRow[];
+    const open = db.query(`SELECT * FROM scheduled_job_runs INDEXED BY scheduled_job_runs_open WHERE job_id = ? AND ${OPEN_RUNS}`).all(jobId) as RunRow[];
     let cancelled = 0;
     for (const row of open) {
       if (!closeIfOpen(row.id, "cancelled", reason)) continue;
