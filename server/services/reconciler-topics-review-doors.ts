@@ -8,6 +8,8 @@ import { tmpdir } from "node:os";
 import { dirname, join, sep } from "node:path";
 import { runBounded, SPAWN_TIMEOUT } from "../lib/bounded-spawn";
 import { resolveClaudeBin } from "../lib/claude-bin";
+import { setProviderHold } from "../lib/provider-hold";
+import { parseClaudeUsageLimit } from "../providers/claude/usage-limit";
 import { runGit } from "../lib/run-git";
 import { ensureScratchDir } from "./worktree-scratch";
 import type { Checkout } from "./reconciler-topics-reviewer";
@@ -41,8 +43,12 @@ export async function openCheckout(repoPath: string, taskId: string, commit: str
   for (const [dir, ref] of [[dirs.delivery, commit], [dirs.base, base]] as const) {
     const add = await git(["worktree", "add", "--detach", dir, ref]);
     if (add.code !== 0) { await dispose(); return { why: `worktree add: ${add.stderr.trim().slice(0, 200)}` }; }
-    const modules = join(repoPath, "node_modules");
-    if (existsSync(modules) && !existsSync(join(dir, "node_modules"))) symlinkSync(modules, join(dir, "node_modules"), "junction");
+    // The client has packages of its own (React, Zustand): without them a sound client test is red.
+    for (const rel of ["node_modules", join("client", "node_modules")]) {
+      const source = join(repoPath, rel);
+      const target = join(dir, rel);
+      if (existsSync(source) && !existsSync(target) && existsSync(dirname(target))) symlinkSync(source, target, "junction");
+    }
   }
   const home = join(root, "home");
   mkdirSync(home, { recursive: true });
@@ -78,6 +84,19 @@ export async function openCheckout(repoPath: string, taskId: string, commit: str
   };
 }
 
+/**
+ * What a `claude -p` run answered, or `null`. A run that failed on the plan's usage limit records the hold,
+ * so no reviewer starts until the plan opens again.
+ */
+export function readModelRun(run: { stdout: string; stderr?: string; exitCode: number | null; timedOut?: boolean; spawnFailed?: boolean }): string | null {
+  let errored = false;
+  try { errored = (JSON.parse(run.stdout) as { is_error?: unknown }).is_error === true; } catch { /* not an envelope */ }
+  if (!run.spawnFailed && !run.timedOut && run.exitCode === 0 && !errored) return run.stdout;
+  const limit = parseClaudeUsageLimit(`${run.stdout}\n${run.stderr ?? ""}`);
+  if (limit) setProviderHold({ untilMs: limit.untilMs, window: "usage_limit", reason: limit.reason });
+  return null;
+}
+
 /** One model session in an empty folder: no tools, no MCP, no skills, the prompt on stdin. */
 export async function askReviewerModel(prompt: string, model: string): Promise<string | null> {
   const cwd = mkdtempSync(join(tmpdir(), "reviewer-"));
@@ -86,6 +105,6 @@ export async function askReviewerModel(prompt: string, model: string): Promise<s
       [resolveClaudeBin() ?? "claude", "-p", "--model", model, "--output-format", "json", "--tools", "", "--strict-mcp-config", "--disable-slash-commands", "--setting-sources", "project", "--no-session-persistence"],
       { cwd, timeoutMs: MODEL_TIMEOUT_MS, stderr: "pipe", stdinData: prompt, env: { ...process.env, CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1" } },
     );
-    return run.spawnFailed || run.timedOut || run.exitCode !== 0 ? null : run.stdout;
+    return readModelRun(run);
   } finally { rmSync(cwd, { recursive: true, force: true }); }
 }

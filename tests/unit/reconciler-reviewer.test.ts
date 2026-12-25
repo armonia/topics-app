@@ -6,16 +6,20 @@
  */
 import { afterAll, describe, expect, it } from "bun:test";
 import { Database } from "bun:sqlite";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gitEnv } from "../setup/bun-test-preload";
 import { runMigrations } from "../../server/db";
 import { createTaskService } from "../../server/services/tasks";
-import { MAX_ROUNDS, roundVerdict, otherModel, type BounceKey } from "../../server/services/bounce-rounds";
+import { authorModel, MAX_ROUNDS, roundVerdict, otherModel, switchCardModel, type BounceKey } from "../../server/services/bounce-rounds";
+import { clearProviderHold, providerHold } from "../../server/lib/provider-hold";
+import type { GitCall } from "../../server/services/branch-outside-main";
+import { commitOutsideMain } from "../../server/services/branch-outside-main";
+import { carriedByMain } from "../../server/services/reconciler-topics-carried";
 import { parseScreensLog } from "../../server/services/reconciler-topics-e2e-screens";
 import { createReviewRuns } from "../../server/services/reconciler-topics-review-runs";
-import { openCheckout } from "../../server/services/reconciler-topics-review-doors";
+import { openCheckout, readModelRun } from "../../server/services/reconciler-topics-review-doors";
 import { reviewDelivery, type Checkout, type ReviewerDoors, type ReviewRequest } from "../../server/services/reconciler-topics-reviewer";
 
 const COMMIT = "c".repeat(40);
@@ -218,4 +222,123 @@ describe("the probe runs on the delivery and on its base", () => {
       expect(checkout.read("../outside")).toBeNull();
     } finally { await checkout.dispose(); }
   }, 60_000);
+});
+
+describe("a throwaway checkout", () => {
+  const repo = mkdtempSync(join(tmpdir(), "reviewer-client-"));
+  afterAll(() => rmSync(repo, { recursive: true, force: true }));
+  const git = (...args: string[]) => Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: repo, env: gitEnv() }).stdout.toString().trim();
+
+  it("runs a client test that needs the client's own packages", async () => {
+    git("init", "-q", "-b", "main");
+    mkdirSync(join(repo, "client", "src"), { recursive: true });
+    writeFileSync(join(repo, ".gitignore"), "node_modules\n");
+    writeFileSync(join(repo, "client", "src", "view.test.ts"), "import { expect, test } from 'bun:test';\nimport { name } from 'only-in-client';\ntest('view', () => expect(name).toBe('client'));\n");
+    git("add", "-A"); git("commit", "-qm", "base");
+    mkdirSync(join(repo, "node_modules"), { recursive: true });
+    mkdirSync(join(repo, "client", "node_modules", "only-in-client"), { recursive: true });
+    writeFileSync(join(repo, "client", "node_modules", "only-in-client", "index.js"), "export const name = 'client';\n");
+
+    const checkout = await openCheckout(repo, "reviewer-client-card", git("rev-parse", "HEAD"));
+    if ("why" in checkout) throw new Error(checkout.why);
+    try {
+      const run = await checkout.test("client/src/view.test.ts", "delivery");
+      expect(run!.output).toContain("1 pass");
+      expect(run!.exit).toBe(0);
+    } finally { await checkout.dispose(); }
+  }, 60_000);
+});
+
+describe("a spent model quota", () => {
+  const WALL = "You've hit your limit · resets 3pm (UTC)";
+
+  it("is read from a failed run and holds the plan, never from a good answer that quotes it", () => {
+    try {
+      expect(readModelRun({ stdout: JSON.stringify({ result: WALL }), exitCode: 0 })).not.toBeNull();
+      expect(providerHold()).toBeNull();
+      expect(readModelRun({ stdout: JSON.stringify({ is_error: true, result: WALL }), exitCode: 1 })).toBeNull();
+      expect(providerHold()).not.toBeNull();
+    } finally { clearProviderHold(); }
+  });
+
+  it("keeps a run it cut in the queue, not as an attempt that failed", async () => {
+    const db = new Database(":memory:");
+    runMigrations(db, join(import.meta.dir, "../.."));
+    let spent = false;
+    let started = 0;
+    const runs = createReviewRuns({
+      db,
+      canStart: () => !spent,
+      quotaSpent: () => spent,
+      review: async () => { started += 1; if (started === 1) { spent = true; return { state: "unmeasured", reason: "no answer", proofs: [] }; } return { state: "pass", reason: "fine", proofs: [] }; },
+      settle: async () => {},
+    });
+    runs.request("card", COMMIT);
+    await runs.idle();
+    expect(runs.fact("card", COMMIT)).toEqual({ state: "running", commit: COMMIT });
+    spent = false;
+    runs.pump();
+    await runs.idle();
+    expect(runs.fact("card", COMMIT)).toEqual({ state: "pass", commit: COMMIT });
+  });
+});
+
+describe("the model the author runs on", () => {
+  it("is the session's when the card is on auto, so the switch leaves it", () => {
+    const db = new Database(":memory:");
+    db.run("PRAGMA foreign_keys = OFF");
+    runMigrations(db, join(import.meta.dir, "../.."));
+    const id = createTaskService(db).create({ projectId: "p", text: "a card" }).id;
+    db.run("INSERT INTO topics (id, name, slug, session_key, model, created_at, updated_at) VALUES ('t', 't', 't', 's', 'claude-opus-x', '', '')");
+    db.run("UPDATE tasks SET assigned_topic_id = 't' WHERE id = ?", [id]);
+    expect(authorModel(db, id)).toBe("claude-opus-x");
+    expect(switchCardModel(db, id)).toContain("sonnet");
+  });
+});
+
+describe("a delivery another pull request brought to main", () => {
+  const repo = mkdtempSync(join(tmpdir(), "reviewer-carried-"));
+  afterAll(() => rmSync(repo, { recursive: true, force: true }));
+  const git = (...args: string[]) => Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: repo, env: gitEnv() }).stdout.toString().trim();
+  const commit = (file: string, content: string, message: string) => { writeFileSync(join(repo, file), content); git("add", "-A"); git("commit", "-qm", message); return git("rev-parse", "HEAD"); };
+
+  let delivered = "";
+  let groupBody = "| #12 | the fix |";
+  let groupCommits: string[] = [];
+  /** git for real, GitHub by hand: pull request 12 is the card's, 20 is the group. */
+  const run: GitCall = async (argv, cwd) => {
+    const answer = (out: unknown) => ({ code: 0, out: typeof out === "string" ? out : JSON.stringify(out), err: "" });
+    if (argv[0] === "gh") {
+      if (argv.includes("--head")) return answer(argv.includes("merged") ? [] : [{ number: 12 }]);
+      if (argv[1] === "api") return answer(groupCommits.join("\n"));
+      return answer([{ number: 20, body: groupBody }]);
+    }
+    const r = Bun.spawnSync(argv, { cwd, env: gitEnv() });
+    return { code: r.exitCode, out: r.stdout.toString(), err: r.stderr.toString() };
+  };
+
+  it("is in main when merging it changes nothing, also after main moved on elsewhere", async () => {
+    git("init", "-q", "-b", "main");
+    commit("a.txt", "one\n", "base");
+    git("checkout", "-qb", "topics/fix");
+    delivered = commit("a.txt", "two\n", "fix");
+    git("checkout", "-q", "main");
+    expect(await carriedByMain(run, repo, delivered, "topics/fix", "main")).toBe(false);
+    commit("a.txt", "two\n", "a group, squashed");
+    commit("b.txt", "other\n", "later work");
+    expect(await carriedByMain(run, repo, delivered, "topics/fix", "main")).toBe(true);
+    expect(await commitOutsideMain(run, repo, "topics/fix", delivered, "main", (sha) => carriedByMain(run, repo, sha, "topics/fix", "main"))).toBeNull();
+  });
+
+  it("on a conflict needs a merged pull request that names it by number and holds the delivered commit", async () => {
+    commit("a.txt", "three\n", "main rewrites the same line");
+    const ask = () => carriedByMain(run, repo, delivered, "topics/fix", "main");
+    groupCommits = [delivered];
+    expect(await ask()).toBe(true);
+    groupBody = "| #123 | something else |";
+    expect(await ask()).toBe(false);
+    groupBody = "| #12 | the fix |";
+    groupCommits = ["f".repeat(40)];
+    expect(await ask()).toBe(false);
+  });
 });

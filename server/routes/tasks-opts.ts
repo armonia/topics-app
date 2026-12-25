@@ -322,6 +322,11 @@ export interface TasksRouterOpts {
    */
   alreadyLandedProof?: (repoPath: string, taskId: string, commit: string) => Promise<string | null>;
   /**
+   * Did another pull request bring the whole delivered branch to main under other commits
+   * (`services/reconciler-topics-carried.ts`)? Asked only on boards whose reconciler is "on". Absent = no.
+   */
+  deliveryCarried?: (taskId: string) => Promise<boolean>;
+  /**
    * Pushes `main` to origin after a confirmed land, fast-forward only
    * (`main-on-origin.ts`). Absent = no push (tests that do not care).
    * An `ok:false` does NOT undo the land (the work is on the local main): the

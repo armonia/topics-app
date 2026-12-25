@@ -12,7 +12,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
 import { createTasksRouter } from "./tasks";
-import { call, makeCtx } from "./tasks-test-support";
+import { createCiPhase } from "./tasks-ci-phase";
+import { clearProviderHold, setProviderHold } from "../lib/provider-hold";
+import { UNIT_CI_CHECK } from "../../shared/board-contract";
+import { call, freshDb, makeCtx } from "./tasks-test-support";
 import { runMigrations } from "../db";
 import { createTaskService } from "../services/tasks";
 import { createLedger } from "../services/reconciler/ledger";
@@ -41,7 +44,7 @@ describe("a delivery reviewed by the reconciler", () => {
     return repo;
   }
 
-  async function deliver(k: { files?: string[]; intent?: "no"; bar?: string; checksCommit?: string; verdict?: "ok" | "reject"; headMoves?: boolean } = {}) {
+  async function deliver(k: { files?: string[]; intent?: "no"; bar?: string; checksCommit?: string; verdict?: "ok" | "reject"; headMoves?: boolean; carried?: boolean; carriedAtLand?: boolean; spent?: boolean; during?: (w: { db: Database; svc: ReturnType<typeof createTaskService>; id: string }) => void } = {}) {
     const db = new Database(":memory:");
     db.run("PRAGMA foreign_keys = OFF");
     runMigrations(db, join(import.meta.dir, "../.."));
@@ -50,6 +53,8 @@ describe("a delivery reviewed by the reconciler", () => {
     const reviewed: string[] = [];
     // A real repository whose delivery branch is past the reviewed commit: what the land reads as its head.
     let moved: string | null = null;
+    let cardId = "";
+    let spent = !!k.spent;
     let api: { reviewBounce(p: string, t: string, why: string): boolean; tryAutoLand(p: string, t: string): Promise<unknown>; sweepAutoLand(): Promise<number> } | null = null;
     const router = createTasksRouter(makeCtx(db, []), undefined, {
       taskCheckoutRef: async () => ({ cwd, commit: k.checksCommit ?? COMMIT }),
@@ -69,8 +74,10 @@ describe("a delivery reviewed by the reconciler", () => {
           return MERGED;
         },
         buildClient: async () => ({ code: 0, stderr: "" }),
+        landRepoPath: () => "/repo",
       } as never,
       confirmLandedOnMain: async () => true,
+      deliveryCarried: async () => !!k.carriedAtLand,
       stampLanding: async (taskId: string, verdict: string) => {
         if (verdict !== "ask") svc.recordLandingState({ taskId, state: verdict as never, checkedAt: new Date().toISOString(), witnessed: true });
       },
@@ -97,12 +104,19 @@ describe("a delivery reviewed by the reconciler", () => {
           files: async () => k.files ?? ["server/sum.ts"], diff: async () => "diff", screens: async () => ({ kind: "none" }),
           checkout: async () => checkout, nonce: () => `n${++n}`,
           // The branch moves while the reviewer reads it.
-          ask: async () => { if (k.headMoves) moved = repoAhead(); return JSON.stringify({ nonce: `n${n}`, ...answers[i++] }); },
+          ask: async () => {
+            if (k.headMoves) moved = repoAhead();
+            k.during?.({ db, svc, id: cardId });
+            // What `askReviewerModel` does with the CLI's own words on a spent plan.
+            if (spent) { setProviderHold({ untilMs: Date.now() + 60_000, window: "usage_limit", reason: "spent" }); return null; }
+            return JSON.stringify({ nonce: `n${n}`, ...answers[i++] });
+          },
         };
       },
     });
 
     const task = await (await call(router, "POST", "/api/sessions/s1/tasks", { text: "sum of an empty list" }))!.json() as { id: string; projectId: string };
+    cardId = task.id;
     db.prepare("UPDATE tasks SET status = 'in_progress', auto_merge_intent = ? WHERE id = ?").run(k.intent ?? "board", task.id);
     svc.updateBoardSettings(task.projectId, { dispatchAutoMerge: true, reviewChecks: [{ name: "ok", cmd: k.bar ?? "true" }] });
     createLedger(db).setMode(task.projectId, "on", Date.now());
@@ -114,6 +128,7 @@ describe("a delivery reviewed by the reconciler", () => {
       svc, reviews, reviewRequired: () => true, turnAlive: () => false, machineBlock: () => null, quotaSpentUntil: () => null,
       landPending: () => false, repoOf: async () => "/repo", branchExists: async () => true, onMain: async () => false,
       outsideMain: async () => null, run: async () => ({ code: 1, out: "", err: "no such remote" }),
+      carried: async () => !!k.carried,
     });
     const effects = createTopicsEffects({
       svc, recover: async () => {}, relaunchLand: async () => {}, outsideMain: async () => null, changed: () => {},
@@ -121,9 +136,10 @@ describe("a delivery reviewed by the reconciler", () => {
       bounceRejected: () => {},
     });
     const pass = createReconcilerPass({ ledger: createLedger(db), facts, effects, isActive: () => true });
-    const round = async () => { await pass(); await reviews.idle(); await Bun.sleep(80); };
+    const round = async () => { reviews.pump(); await reviews.idle(); await pass(); await reviews.idle(); await Bun.sleep(80); };
     await round();
-    return { id: task.id, merges, reviewed, round, sweep: async () => { await api!.sweepAutoLand(); await Bun.sleep(80); }, read: () => svc.get(task.id)!, reviews };
+    const judgments = () => (db.query("SELECT COUNT(*) AS n FROM scheduled_review_judgments").get() as { n: number }).n;
+    return { id: task.id, db, merges, reviewed, round, judgments, reopenPlan: () => { spent = false; clearProviderHold(); }, sweep: async () => { await api!.sweepAutoLand(); await Bun.sleep(80); }, read: () => svc.get(task.id)!, reviews };
   }
 
   test("reaches done with no chat and no person, with the proof on the thread", async () => {
@@ -171,4 +187,78 @@ describe("a delivery reviewed by the reconciler", () => {
     expect(d.read().comments.some((c) => c.content.includes("the empty list still crashes"))).toBe(true);
     expect(d.merges).toEqual([]);
   }, 60_000);
+
+  test("a spent quota leaves the card waiting, never to a person", async () => {
+    try {
+      const d = await deliver({ spent: true });
+      for (let i = 0; i < 4; i++) await d.round();
+      expect(d.reviewed).toHaveLength(1);
+      expect(d.read().comments.some((c) => c.content.includes("tried"))).toBe(false);
+      expect(d.db.query("SELECT state FROM card_reviews").all()).toEqual([{ state: "queued" }]);
+      d.reopenPlan();
+      await d.round();
+      expect(d.read().task.status).toBe("done");
+    } finally { clearProviderHold(); }
+  }, 60_000);
+
+  const late: Array<[string, (w: { db: Database; svc: ReturnType<typeof createTaskService>; id: string }) => void]> = [
+    ["a person wrote on the card", ({ svc, id }) => { svc.addComment({ taskId: id, author: "user", content: "wait, not this way" }); }],
+    ["a person asked for the merge", ({ svc, id }) => { svc.setLandIntent({ taskId: id, who: "human" }); }],
+    ["the board's reconciler was switched off", ({ db }) => { db.run("UPDATE reconciler_boards SET mode = 'off'"); }],
+    ["the delivered commit changed", ({ db }) => { db.run("UPDATE tasks SET delivery_commit = 'fff9999'"); }],
+  ];
+  for (const [what, during] of late) {
+    test(`a verdict that comes after ${what} does nothing and spends no more`, async () => {
+      const d = await deliver({ verdict: "reject", during });
+      expect(d.judgments()).toBe(1);
+      expect(d.read().task.status).toBe("review");
+      expect(d.read().comments.some((c) => c.content.includes("the empty list still crashes"))).toBe(false);
+      expect(d.merges).toEqual([]);
+    }, 60_000);
+  }
+
+  test("already in main through another pull request: closed, not reviewed, not merged", async () => {
+    const d = await deliver({ carried: true });
+    expect(d.read().task.status).toBe("done");
+    expect(d.reviewed).toEqual([]);
+    expect(d.merges).toEqual([]);
+  }, 60_000);
+
+  test("brought to main while it was reviewed: the land closes it instead of merging the old branch", async () => {
+    const d = await deliver({ carriedAtLand: true });
+    expect(d.read().task.status).toBe("done");
+    expect(d.merges).toEqual([]);
+  }, 60_000);
+
+  test("is not reviewed past 60 reviews in a day", async () => {
+    const d = await deliver({ during: undefined, spent: false, carried: false });
+    d.db.run("DELETE FROM card_reviews");
+    for (let i = 0; i < 60; i++) d.db.run("INSERT INTO scheduled_review_judgments (at) VALUES (?)", [Date.now()]);
+    d.reviews.request(d.id, "0000000");
+    await d.reviews.idle();
+    expect(d.db.query("SELECT state FROM card_reviews").all()).toEqual([{ state: "queued" }]);
+  }, 60_000);
+});
+
+describe("a commit that changes while the card waits for the CI", () => {
+  test("is not merged unless the reconciler's reviewer cleared it", async () => {
+    const db = freshDb();
+    const svc = createTaskService(db);
+    const landed: string[] = [];
+    const phase = createCiPhase({
+      svc, db, broadcast: () => undefined, cardTurnIsLive: () => false,
+      landDirect: (_p, id) => { landed.push(id); return null; },
+      whenLanded: () => null, tryAutoLand: async () => undefined, integrationRepo: async () => "/repo",
+      integrationMeasure: async (_p, ids) => ({ measured: ids, conflicts: [], verdict: "pass" }),
+      integrationCollectMs: 1,
+    });
+    const task = svc.create({ text: "tidy the scripts", projectId: "p1" } as never);
+    db.run("CREATE TABLE IF NOT EXISTS reconciler_boards (project_id TEXT PRIMARY KEY, mode TEXT NOT NULL, updated_at INTEGER NOT NULL)");
+    db.run("INSERT INTO reconciler_boards (project_id, mode, updated_at) VALUES (?, 'on', 0)", [task.projectId]);
+    svc.updateBoardSettings(task.projectId, { dispatchAutoMerge: true, reviewChecks: [{ name: "unit", cmd: UNIT_CI_CHECK.cmd }] });
+    db.prepare("UPDATE tasks SET status = 'review', delivery_branch = 'topics/x', delivery_commit = 'bbb2222def', checks_state = 'pass', checks_commit = 'bbb2222def', checks_json = '[]' WHERE id = ?").run(task.id);
+    phase.enterCiPhase(task.projectId, task.id, { recheck: () => null });
+    await Bun.sleep(150);
+    expect(landed).toEqual([]);
+  });
 });

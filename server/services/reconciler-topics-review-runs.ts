@@ -17,6 +17,8 @@ export function createReviewRuns(deps: {
   db: Database;
   /** May a review start now (memory, daily cap, primary server)? */
   canStart(): boolean;
+  /** Is the model quota spent now? A run that failed on it is not an attempt: it waits in the queue. */
+  quotaSpent?(): boolean;
   review(cardId: string, commit: string): Promise<ReviewOutcome & { model?: string }>;
   /** Write the verdict on the card; the row is already stored. */
   settle(cardId: string, commit: string, outcome: ReviewOutcome): Promise<void>;
@@ -35,6 +37,10 @@ export function createReviewRuns(deps: {
     let outcome: ReviewOutcome & { model?: string };
     try { outcome = await deps.review(cardId, commit); }
     catch (err) { outcome = { state: "unmeasured", reason: err instanceof Error ? err.message : String(err), proofs: [] }; }
+    if (outcome.state === "unmeasured" && deps.quotaSpent?.()) {
+      db.run("UPDATE card_reviews SET state = 'queued', owner = NULL, updated_at = ? WHERE card_id = ? AND commit_sha = ?", [stamp(), cardId, commit]);
+      return;
+    }
     db.run("UPDATE card_reviews SET state = ?, reason = ?, object = ?, proofs = ?, model = ?, updated_at = ? WHERE card_id = ? AND commit_sha = ?",
       [outcome.state, outcome.reason, outcome.object ?? null, JSON.stringify(outcome.proofs), outcome.model ?? null, stamp(), cardId, commit]);
     try { await deps.settle(cardId, commit, outcome); }

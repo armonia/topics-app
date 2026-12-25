@@ -28,6 +28,8 @@ export interface TopicsFactsDeps {
   repoOf(task: Task): Promise<string | null>;
   branchExists(repoPath: string, branch: string): Promise<boolean | null>;
   onMain(repoPath: string, commit: string): Promise<boolean | null>;
+  /** Main already holds what the commit brings, though not the commit itself. Absent = not asked. */
+  carried?(repoPath: string, commit: string, branch: string): Promise<boolean>;
   /** A commit of the delivered branch that is not on main; null = none, undefined = cannot tell. */
   outsideMain(repoPath: string, branch: string, commit: string | null): Promise<string | null | undefined>;
   /** The CI of a pull request head, read for a red of the machine. Absent = not read. */
@@ -115,8 +117,9 @@ export function createTopicsFacts(deps: TopicsFactsDeps): FactsPort {
     const name = t.deliveryBranch;
     const pr = await attempt(() => prOf(at, name, commit));
     const branch = await attempt<{ exists: boolean; onMain: boolean; outside: string | null }>(async () => {
-      const [exists, onMain] = [await deps.branchExists(at, name), await deps.onMain(at, commit)];
-      if (exists === null || onMain === null) return unknown("git did not answer about the branch");
+      const [exists, ancestor] = [await deps.branchExists(at, name), await deps.onMain(at, commit)];
+      if (exists === null || ancestor === null) return unknown("git did not answer about the branch");
+      const onMain = ancestor || (!!deps.carried && await deps.carried(at, commit, name));
       // Only a card that looks landed can be closed: ask about the rest of its branch.
       if (!onMain && !(pr.known && pr.value.state === "merged")) return known({ exists, onMain, outside: null });
       const outside = await deps.outsideMain(at, name, commit);

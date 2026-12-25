@@ -53,6 +53,8 @@ export interface CiPhaseDeps {
   mergeQueueMode?: (taskId: string) => Promise<"on" | "off" | "unknown">;
   /** True when the card's merged pull request carries `commit` (`TaskAutoMerge.landedPullRequestProof`). */
   landedByPullRequest?: (taskId: string, commit: string) => Promise<boolean>;
+  /** Did another pull request already bring the delivery to main? Asked on boards whose reconciler is "on". */
+  deliveryCarried?: (taskId: string) => Promise<boolean>;
   /**
    * main's own CI, for the red no card owns (`services/main-ci-watch.ts`): git and GitHub of the
    * repository behind a project. `null` = this project has none. Absent = the watch is inert.
@@ -364,9 +366,13 @@ export function createCiPhase(deps: CiPhaseDeps) {
     // With the merge queue certainly on, its merge group is the measure: the card lands through PR + queue at once.
     // Only "on" counts; "off" and "unknown" keep the measure. The land checks the commit it was cleared on.
     // Already merged through its pull request: the land closes it on that proof, nothing is measured.
-    alreadyMerged: deps.landedByPullRequest ? async (projectId, taskId) => {
+    alreadyMerged: deps.landedByPullRequest || deps.deliveryCarried ? async (projectId, taskId) => {
       const commit = deps.svc.get(taskId, { projectId })?.task.deliveryCommit ?? null;
-      if (!commit || !(await deps.landedByPullRequest!(taskId, commit))) return false;
+      if (!commit) return false;
+      // Brought to main by another pull request: measuring the old branch would only report a conflict.
+      const inMain = !!(await deps.landedByPullRequest?.(taskId, commit))
+        || (isReconcilerOn(deps.db, projectId) && !!(await deps.deliveryCarried?.(taskId).catch(() => false)));
+      if (!inMain) return false;
       ciMeasured.set(taskId, commit);
       return true;
     } : undefined,
@@ -392,7 +398,7 @@ export function createCiPhase(deps: CiPhaseDeps) {
       // The automatic land's gate holds here too: with the scheduled review on, an automatic decision lands only
       // the commit the review cleared. A card that moved to another commit in the phase has no row for it yet.
       const cur = deps.svc.get(taskId, { projectId })?.task;
-      if (cur?.landIntent === "auto" && scheduledReviewOn(projectId) && !(cur.deliveryCommit && cur.checks?.some((r) => r.ok && r.cmd === scheduledReviewCmd(cur.deliveryCommit!)))) {
+      if (cur?.landIntent === "auto" && (scheduledReviewOn(projectId) || isReconcilerOn(deps.db, projectId)) && !(cur.deliveryCommit && cur.checks?.some((r) => r.ok && r.cmd === scheduledReviewCmd(cur.deliveryCommit!)))) {
         try {
           deps.svc.setLandIntent({ taskId, who: null });
           deps.svc.addComment({ taskId, author: "system", kind: "service", content: "Fase CI verde, ma il ripasso a orario non ha ancora liberato questo commit: non atterra finché la sua riga non c'è. Al prossimo ripasso, se lo libera, atterra da sola." });

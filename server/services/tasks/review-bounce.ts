@@ -105,7 +105,7 @@ function capByRounds<P extends { status?: unknown; stage?: unknown; description?
   if (verdict.kind === "send") {
     recordBounce(db, taskId, key, actor);
     if (verdict.switchModel) {
-      const model = switchCardModel(db, taskId, null);
+      const model = switchCardModel(db, taskId);
       note(`Third send-back for the same cause (${key.cause}: ${key.object || "not named"}): the next round runs on ${model}, in a new session. The three attempts are in this thread.`);
     }
     return patch;

@@ -102,10 +102,25 @@ export function otherModel(current: string | null | undefined): string {
   return /opus/i.test(current ?? "") ? newestClaudeId("sonnet") : newestClaudeId("opus");
 }
 
+/**
+ * The model the card's author runs on: the card's own, else its session's, else the board's. A card left on
+ * "auto" has no model of its own and still runs on one.
+ */
+export function authorModel(db: Database, cardId: string): string | null {
+  const read = (sql: string): string | null => {
+    try {
+      const m = (db.query(sql).get(cardId) as { model?: string | null } | null)?.model;
+      return m && m !== "auto" ? m : null;
+    } catch { return null; /* a reduced test schema has no session or board table */ }
+  };
+  return read("SELECT model FROM tasks WHERE id = ?")
+    ?? read("SELECT topics.model AS model FROM tasks JOIN topics ON topics.id = tasks.assigned_topic_id WHERE tasks.id = ?")
+    ?? read("SELECT b.dispatch_model AS model FROM tasks JOIN board_settings b ON b.project_id = tasks.project_id WHERE tasks.id = ?");
+}
+
 /** The next round runs on another model, so in a new session: the binding to the old one is dropped. */
-export function switchCardModel(db: Database, cardId: string, fallbackModel: string | null): string {
-  const current = (db.query("SELECT model FROM tasks WHERE id = ?").get(cardId) as { model: string | null } | null)?.model ?? fallbackModel;
-  const next = otherModel(current);
+export function switchCardModel(db: Database, cardId: string): string {
+  const next = otherModel(authorModel(db, cardId));
   db.run("UPDATE tasks SET model = ?, model_effort = NULL, assigned_topic_id = NULL, assigned_agent_id = NULL, updated_at = ? WHERE id = ?",
     [next, new Date().toISOString(), cardId]);
   return next;

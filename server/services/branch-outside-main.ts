@@ -39,6 +39,8 @@ export async function commitOutsideMain(
   branch: string,
   delivered: string | null,
   mainRef: string,
+  /** Main already holds what this commit brings, under other commits. */
+  carried?: (sha: string) => Promise<boolean>,
 ): Promise<string | null | undefined> {
   const tips = new Set<string>(delivered ? [delivered] : []);
 
@@ -69,6 +71,7 @@ export async function commitOutsideMain(
     for (let at: string = tip; ; ) {
       const inMain = await run(["git", "merge-base", "--is-ancestor", at, mainRef], repoPath);
       if (inMain.code === 0) break;
+      if (inMain.code === 1 && await carried?.(at)) break;
       const merged = await mergedHeads();
       if (!merged) return undefined;
       if (merged.includes(at)) break;

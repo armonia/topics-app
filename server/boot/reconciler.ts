@@ -9,6 +9,7 @@ import { providerHold } from "../lib/provider-hold";
 import { quietSkip } from "../lib/quiet-mode";
 import { commitIsAncestor, publishedMainRef } from "../services/branch-status";
 import { commitOutsideMain } from "../services/branch-outside-main";
+import { carriedByMain } from "../services/reconciler-topics-carried";
 import { readWorkflowRules } from "../services/board-workflow";
 import { spawnCapped } from "../services/ci-evidence";
 import { resolveDeliveryBranch, type DeliveryBranchDeps } from "../services/delivery-branch-ref";
@@ -43,8 +44,10 @@ export function startReconciler(deps: ReconcilerBootDeps): void {
     return (await resolveDeliveryBranch(branches, task.id))?.repoPath ?? branches.boardRepoPath(task.projectId);
   };
   const onMain = async (repo: string, commit: string) => commitIsAncestor(repo, commit, await publishedMainRef(repo));
+  const carried = async (repo: string, commit: string, branch: string) =>
+    carriedByMain(spawnCapped, repo, commit, branch, await publishedMainRef(repo));
   const outsideMain = async (repo: string, branch: string, commit: string | null) =>
-    commitOutsideMain(spawnCapped, repo, branch, commit, await publishedMainRef(repo));
+    commitOutsideMain(spawnCapped, repo, branch, commit, await publishedMainRef(repo), (sha) => carried(repo, sha, branch));
   const reviews = createTopicsReview({
     db: deps.db,
     svc: deps.svc,
@@ -55,6 +58,12 @@ export function startReconciler(deps: ReconcilerBootDeps): void {
     bounce: (projectId, taskId, why) => late.reviewBounce?.(projectId, taskId, why) ?? false,
     tryLand: async (projectId, taskId) => late.tryAutoLand?.(projectId, taskId),
     changed: deps.changed,
+    alreadyInMain: async (taskId) => {
+      const task = deps.svc.get(taskId)?.task;
+      if (!task?.deliveryBranch || !task.deliveryCommit) return false;
+      const repo = await repoOf(task);
+      return !!repo && carried(repo, task.deliveryCommit, task.deliveryBranch);
+    },
   });
   const facts = createTopicsFacts({
     svc: deps.svc,
@@ -81,6 +90,7 @@ export function startReconciler(deps: ReconcilerBootDeps): void {
       return false;
     },
     onMain,
+    carried,
     run: (argv, cwd) => spawnCapped(argv, cwd),
   });
   const effects = createTopicsEffects({

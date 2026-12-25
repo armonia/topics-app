@@ -8,10 +8,11 @@ import type { Database } from "bun:sqlite";
 import { commentAuthorLabel } from "../../shared/comment-author";
 import type { CheckRun } from "../../shared/board";
 import { newestClaudeId } from "../providers/native/model-catalog";
+import { BOARD_HOLD_KEY, providerHold } from "../lib/provider-hold";
 import { runGit } from "../lib/run-git";
 import { SPAWN_TIMEOUT } from "../lib/bounded-spawn";
-import { SCHEDULED_REVIEW_PREFIX, scheduledReviewCmd } from "./auto-land";
-import { isReconcilerOn } from "./bounce-rounds";
+import { personSpokeSinceReview, SCHEDULED_REVIEW_PREFIX, scheduledReviewCmd } from "./auto-land";
+import { authorModel, isReconcilerOn } from "./bounce-rounds";
 import { SCHEDULED_BOUNCE_NOTE } from "./red-bounce";
 import { readWorkflowRules } from "./board-workflow";
 import { deliveryDiff, newSenseNonce, senseModelFor } from "./scheduled-review-sense";
@@ -23,8 +24,8 @@ import { createReviewRuns, type ReviewRuns } from "./reconciler-topics-review-ru
 import { reviewDelivery, type ReviewOutcome, type ReviewerDoors } from "./reconciler-topics-reviewer";
 import type { Task, TaskService } from "./tasks";
 
-/** Model calls of the last 24 hours, shared with the scheduled review's own cap. */
-const MAX_CALLS_PER_DAY = 200;
+/** Reviews of the last 24 hours, counted with the scheduled review's judgments and capped like them. */
+const MAX_REVIEWS_PER_DAY = 60;
 
 export interface TopicsReviewDeps {
   db: Database;
@@ -39,6 +40,8 @@ export interface TopicsReviewDeps {
   /** Offer the card to the automatic land's own verdict. */
   tryLand(projectId: string, taskId: string): Promise<unknown>;
   changed(taskId: string): void;
+  /** Is the delivery already inside main (another pull request brought it)? */
+  alreadyInMain?(taskId: string): Promise<boolean>;
   /** Test doors. */
   doors?: (task: Task, commit: string) => ReviewerDoors;
 }
@@ -56,14 +59,30 @@ function verdictNote(commit: string, o: ReviewOutcome, model: string | undefined
 export function createTopicsReview(deps: TopicsReviewDeps): ReviewRuns {
   const { db, svc } = deps;
 
-  const callsToday = (): number =>
+  const reviewsToday = (): number =>
     (db.query("SELECT COUNT(*) AS n FROM scheduled_review_judgments WHERE at >= ?").get(Date.now() - 86_400_000) as { n: number } | null)?.n ?? 0;
 
+  const quotaSpent = (): boolean => !!(providerHold() ?? providerHold(Date.now(), BOARD_HOLD_KEY));
+
+  /**
+   * Why a verdict on this commit is not wanted any more, or `null`. Asked before every model call and
+   * before every effect: a verdict that comes late must not go over a person.
+   */
+  function overtaken(cardId: string, commit: string): string | null {
+    const got = svc.get(cardId);
+    const t = got?.task;
+    if (!t) return "the card is gone";
+    if (!isReconcilerOn(db, t.projectId)) return "the board's reconciler is off";
+    if (t.status !== "review" || t.deliveryCommit !== commit) return "the card moved on";
+    if (isHeld(db, cardId)) return "a person took the card";
+    if (t.landIntent === "human") return "a person asked for the merge";
+    if (personSpokeSinceReview(t.reviewAt ?? null, got.comments)) return "a person wrote on the card";
+    return null;
+  }
+
   function modelFor(t: Task): string {
-    let board: string | null = null;
-    try { const m = svc.getBoardSettings(t.projectId).dispatchModel; board = m && m !== "auto" ? m : null; } catch { /* the card's own model decides */ }
     const rules = readWorkflowRules(db, t.projectId).reviewerModels;
-    return senseModelFor((t as { model?: string | null }).model ?? board, {
+    return senseModelFor(authorModel(db, t.id), {
       primary: rules?.primary || newestClaudeId("sonnet"),
       fallback: rules?.fallback || newestClaudeId("opus"),
     });
@@ -80,21 +99,20 @@ export function createTopicsReview(deps: TopicsReviewDeps): ReviewRuns {
       diff: () => deliveryDiff(repo, commit),
       screens: () => readE2eScreens(repo, commit, deps.run),
       checkout: () => openCheckout(repo, t.id, commit),
-      ask: (prompt) => {
-        db.run("INSERT INTO scheduled_review_judgments (at) VALUES (?)", [Date.now()]);
-        return askReviewerModel(prompt, model);
-      },
+      ask: (prompt) => askReviewerModel(prompt, model),
       nonce: newSenseNonce,
     };
   }
 
   const runs = createReviewRuns({
     db,
-    canStart: () => deps.isActive() && !deps.machineBlock() && callsToday() < MAX_CALLS_PER_DAY,
+    canStart: () => deps.isActive() && !deps.machineBlock() && !quotaSpent() && reviewsToday() < MAX_REVIEWS_PER_DAY,
+    quotaSpent,
     async review(cardId, commit) {
-      const got = svc.get(cardId);
-      const t = got?.task;
-      if (!t || !isReconcilerOn(db, t.projectId)) return { state: "unmeasured", reason: "the card is gone or its board is off", proofs: [] };
+      const before = overtaken(cardId, commit);
+      if (before) return { state: "unmeasured", reason: before, proofs: [] };
+      const got = svc.get(cardId)!;
+      const t = got.task;
       const model = modelFor(t);
       let doors = deps.doors?.(t, commit);
       if (!doors) {
@@ -102,6 +120,17 @@ export function createTopicsReview(deps: TopicsReviewDeps): ReviewRuns {
         if (!repo) return { state: "unmeasured", reason: "the card's repository was not found", proofs: [], model };
         doors = realDoors(t, commit, repo, model);
       }
+      const ask = doors.ask;
+      let counted = false;
+      doors = {
+        ...doors,
+        ask: async (prompt) => {
+          if (overtaken(cardId, commit)) return null;
+          if (!counted) db.run("INSERT INTO scheduled_review_judgments (at) VALUES (?)", [Date.now()]);
+          counted = true;
+          return ask(prompt);
+        },
+      };
       const outcome = await reviewDelivery({
         title: t.text,
         description: t.description ?? "",
@@ -109,12 +138,16 @@ export function createTopicsReview(deps: TopicsReviewDeps): ReviewRuns {
         personPaths: readWorkflowRules(db, t.projectId).personPaths,
         sightDelegated: sightDelegatedNow(svc, t.projectId, t.id),
       }, doors);
-      return { ...outcome, model };
+      const after = overtaken(cardId, commit);
+      return after ? { state: "unmeasured", reason: after, proofs: outcome.proofs, model } : { ...outcome, model };
     },
     async settle(cardId, commit, outcome) {
-      const t = svc.get(cardId)?.task;
-      // The card moved on, or a person took it: the verdict stays in the table and touches nothing.
-      if (!t || t.status !== "review" || t.deliveryCommit !== commit || isHeld(db, cardId) || outcome.state === "unmeasured") return;
+      if (outcome.state === "unmeasured") return;
+      // Already in main through another pull request: the next pass closes it, nothing sends it back.
+      if (outcome.state === "reject" && await deps.alreadyInMain?.(cardId)) return;
+      // Overtaken: the verdict stays in the table and touches nothing.
+      if (overtaken(cardId, commit)) return;
+      const t = svc.get(cardId)!.task;
       const model = (db.query("SELECT model FROM card_reviews WHERE card_id = ? AND commit_sha = ?").get(cardId, commit) as { model: string | null } | null)?.model ?? undefined;
       if (outcome.state !== "person") {
         const row: CheckRun = { name: "Review", cmd: scheduledReviewCmd(commit), ok: outcome.state === "pass", code: outcome.state === "pass" ? 0 : 1, ms: 0, timedOut: false, tail: outcome.reason.slice(0, 400) };
