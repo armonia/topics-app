@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 use tokio::io::AsyncReadExt;
-use topics_server_attention::api::AttentionStore;
+use topics_server_attention::api::{AttentionStore, TurnEnd};
 use topics_server_attention::notices::preferences::notice_person_of;
 use topics_server_hub::local::{Admission, LocalHub};
 use topics_server_hub::wire::{Decoder, Message};
@@ -108,4 +108,36 @@ async fn an_announce_reaches_each_window_with_the_route_of_its_person() {
             hub.broadcast_to_all(json!({ "type": "attention:updated", "row": {}, "announce": { "title": "T", "noticeType": "finished" } }));
         }
     }
+}
+
+/// The store and the question bridge own no timer: the wiring runs them.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_wait_nobody_answers_expires_and_a_finished_task_announces() {
+    use topics_server_shared::server::ask_user_bridge::{AskUserBridge, AskUserBridgeOptions};
+
+    let app = app("timers");
+    let bridge = app.services.get::<AskUserBridge>();
+    let (tell, expired) = tokio::sync::oneshot::channel();
+    let options = AskUserBridgeOptions { timeout_ms: Some(50), ..Default::default() };
+    bridge.wait_for_answer("topic:a", options, move |answer| {
+        let _ = tell.send(answer.map_err(|e| e.code));
+    });
+    crate::wire::chat_api::start(&app);
+    let answer = tokio::time::timeout(Duration::from_secs(10), expired).await.expect("the bridge timer runs").unwrap();
+    assert_eq!(answer.err(), Some("timeout"));
+
+    let store = app.services.get::<Mutex<AttentionStore>>();
+    let tasks = json!({ "b": { "kind": "bash", "label": "x", "startedAt": "2026-01-01T00:00:00.000Z" } });
+    let end = TurnEnd { turn_id: Some("m1".into()), outcome: Some("done".into()), background: tasks.as_object().cloned(), ..Default::default() };
+    locked(&store).turn_ended("topic:a", end);
+    assert!(locked(&store).finish_background_tasks("topic:a", &["b".to_string()], true));
+    assert!(locked(&store).next_timer().is_some());
+    super::notices::start(&app);
+    for _ in 0..200 {
+        if locked(&store).next_timer().is_none() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("the attention timer never fired");
 }

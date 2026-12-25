@@ -166,6 +166,14 @@ impl IntakePort for FakePort {
         self.record("hold", json!({ "projectId": project_id, "key": hold_key, "payload": payload }))
     }
     fn quiet_skip(&self) -> bool { self.flag("quiet") }
+    fn machine_has_room(&self, key: &str) -> bool { !self.flag("machineFull") }
+    fn hold_at_ceiling(&self, session_key: &str, key: &str, payload: String) -> bool {
+        let full = self.flag("machineFull");
+        if full {
+            self.record("park", json!({ "sessionKey": session_key, "key": key, "payload": payload }));
+        }
+        full
+    }
     fn saving_intercept(&self, key: &str, text: &str, body: &Value, author: Option<&Value>) -> Option<Value> { self.some("saving") }
     fn has_answer_relay(&self) -> bool { self.flag("relay") }
     fn relay_claim(&self, key: &str, tool_call_id: &str) -> Option<Value> { self.some("claim") }

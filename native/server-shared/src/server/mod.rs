@@ -44,6 +44,8 @@ pub mod subagent_store;
 pub mod subagent_tool_policy;
 pub mod swap_freeze_hold;
 pub mod tab_resolver;
+pub mod turn_ceiling;
+pub mod turn_ceiling_door;
 pub mod unref_sleep;
 pub mod wake_adoption;
 pub mod warn_throttled;

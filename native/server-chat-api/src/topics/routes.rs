@@ -84,12 +84,19 @@ pub fn get_topics(ports: &dyn TopicsPorts, req: &Request) -> Answer {
     let mut known: Vec<String> = Vec::new();
     let mut seen = HashSet::new();
     let paths: Vec<String> = topics_of(&live).filter_map(|t| t["projectPath"].as_str()).filter(|p| !p.is_empty()).map(str::to_string).collect();
-    for path in workspace.iter().chain(&paths) {
+    // A registered project claims its worktrees even with no live chat of its own.
+    let registered = ports.registered_projects();
+    for path in workspace.iter().chain(registered.iter().map(|p| &p.0)).chain(&paths) {
         if seen.insert(path.clone()) {
             known.push(path.clone());
         }
     }
-    let roots = ports.worktree_roots_for(&paths, &known);
+    let mut roots = ports.worktree_roots_for(&paths, &known);
+    if let Some(roots) = roots.as_object_mut() {
+        for (path, _) in registered.iter().filter(|p| p.1) {
+            roots.remove(path);
+        }
+    }
     Answer::ok(json!({ "topics": list_shape(&live, side), "workspaceProjects": workspace, "worktreeRoots": roots }))
 }
 

@@ -230,6 +230,22 @@ impl WakeWorld {
 }
 
 impl WakeHost for WakeWorld {
+    fn take_place(&self, session_key: &str) -> bool {
+        let Some(app) = self.app.upgrade() else { return true };
+        if let Some(ceiling) = crate::wire::turn_ceiling::door(&app).and_then(|d| d.ceiling().cloned()) {
+            ceiling.use_credit(session_key);
+        }
+        crate::wire::turn_ceiling::has_place(&app, session_key)
+    }
+
+    fn wait_place<'a>(&'a self, session_key: &'a str) -> PortFuture<'a, ()> {
+        Box::pin(async move {
+            if let Some(app) = self.app.upgrade() {
+                crate::wire::turn_ceiling::wait_place(&app, session_key).await;
+            }
+        })
+    }
+
     fn post_chat(&self, body: Value) -> PortFuture<'_, Result<Option<WakeReply>, String>> {
         Box::pin(async move {
             let app = self.app.upgrade().ok_or("the server is stopping")?;

@@ -71,6 +71,9 @@ pub trait GovernorHost: Send + Sync {
         Ok(())
     }
     fn release(&self, _id: &str) {}
+    /// A command of this card was stopped, or let go: its work clock follows.
+    fn work_frozen(&self, _task_id: &str, _pid: i32) {}
+    fn work_thawed(&self, _task_id: &str, _pid: i32) {}
     fn now_ms(&self) -> f64 {
         super::util::now_ms()
     }
