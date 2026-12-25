@@ -20,18 +20,18 @@ const server = http.createServer((req, res) => {
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const origin = `http://localhost:${server.address().port}`;
 
-const tryImport = (page, url) => page.evaluate((u) => import(u).then((m) => m.v ?? m.d, (e) => 'FAIL ' + e.message), url);
+const tryImport = (page, url) => page.evaluate((u) => Promise.race([import(u).then((m) => m.v ?? m.d, (e) => 'FAIL ' + e.message), new Promise((r) => setTimeout(() => r('HANG'), 6000))]), url);
 const cures = {
   none: async () => {},
   fetchReload: (page) => page.evaluate(() => Promise.allSettled(['/assets/entry.js', '/assets/dep.js'].map((u) => fetch(u, { cache: 'reload' }).then((r) => r.arrayBuffer())))),
   fetchDefault: (page) => page.evaluate(() => Promise.allSettled(['/assets/entry.js', '/assets/dep.js'].map((u) => fetch(u).then((r) => r.arrayBuffer())))),
 };
-for (const engine of [webkit, chromium]) {
+for (const engine of [webkit]) {
   const browser = await engine.launch();
-  for (const sw of [false, true]) for (const preload of [false, true]) for (const [name, cure] of Object.entries(cures)) for (const when of ['beforeReload', 'afterReload']) {
+  for (const sw of [true, false]) for (const preload of [true, false]) for (const [name, cure] of Object.entries(cures)) for (const when of ['beforeReload', 'afterReload']) {
     if (name === 'none' && when === 'afterReload') continue;
     const tally = {};
-    for (let round = 0; round < 4; round++) {
+    for (let round = 0; round < 3; round++) {
       const context = await browser.newContext();
       const page = await context.newPage();
       down = false;
