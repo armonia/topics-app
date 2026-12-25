@@ -5,7 +5,9 @@ camera or the microphone only after a person says yes. The question SHALL be the
 engine's own and SHALL name the site; an engine that has no question SHALL refuse.
 
 Topics' own windows SHALL NOT ask it: dictation and voice notes start with the
-gesture that asks for them.
+gesture that asks for them. So those windows (the main one, a detached one, a
+group's one) SHALL hold Topics only: no link SHALL turn one into a site, and a
+file shown in one SHALL NOT run code of its own.
 
 #### Scenario: a site in a browser pane
 - **GIVEN** a site open in a browser pane
@@ -22,3 +24,14 @@ gesture that asks for them.
 - **GIVEN** a Topics window
 - **WHEN** a person starts dictation
 - **THEN** Topics SHALL NOT show a question that names a site
+
+#### Scenario: a link in a group's window
+- **GIVEN** a group open in its own window
+- **WHEN** something in that window navigates it to a site
+- **THEN** the window SHALL stay on Topics
+
+#### Scenario: the preview of a Markdown file from the disk
+- **GIVEN** a `.md` with an `<iframe srcdoc>`, a `<script>` and a link to a site
+- **WHEN** its preview opens
+- **THEN** the first two SHALL NOT reach the page
+- **AND** the link SHALL open like every link of the app

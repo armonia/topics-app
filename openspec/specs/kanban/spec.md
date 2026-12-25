@@ -5048,7 +5048,8 @@ Il `.md` reso e' un file consegnato che nessuno ha ancora rivisto:
   altro documento (`script`, `iframe`, `frame`, `frameset`, `object`, `embed`)
   e quelli che agiscono sull'intera pagina (`base`, `meta`, `link`, `style`,
   `form`). L'app non ha CSP: un `<iframe srcdoc>` eseguirebbe il suo script con
-  l'origine dell'app. `FilePane` resta com'e';
+  l'origine dell'app. Vale per ogni `.md` reso, anche aperto dal disco in
+  `FilePane` (BROWSER-PERM-01);
 - un link con uno schema (`https:`, `mailto:`) SHALL aprirsi come ogni link
   dell'app, e un link relativo SHALL restare testo: nomina un file a quella
   revisione, e seguito porterebbe via la pagina dell'app;

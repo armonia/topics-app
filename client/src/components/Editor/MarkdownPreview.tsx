@@ -24,7 +24,7 @@ import { MarkdownBaseDirContext, MarkdownImageResolverContext } from '../markdow
 import { DeepLinkAnchor } from '../ChatMarkdown';
 
 /**
- * What raw HTML may not put on the page of an `untrusted` file: the elements
+ * What raw HTML may not put on the page, whoever wrote the file: the elements
  * that run code or load another document (`<iframe srcdoc>` runs its script
  * with the app's origin, and the shell has no CSP), and those that act on the
  * whole page instead of their own box (a `<base>` moves every relative request
@@ -34,36 +34,34 @@ import { DeepLinkAnchor } from '../ChatMarkdown';
 const ACTIVE_ELEMENTS = ['script', 'iframe', 'frame', 'frameset', 'object', 'embed', 'base', 'meta', 'link', 'style', 'form'];
 
 /**
- * A link of an `untrusted` file. A web address opens the way every link of the
- * app does. A relative one names a file of that repository at that revision,
- * which the app cannot open: followed, it would navigate the app's own page
- * away, so it stays text, its target in the tooltip.
+ * A link of the file. A web address opens the way every link of the app does. A
+ * relative one names another file of that repository, which the app cannot open:
+ * followed, it would navigate the app's own page away, so it stays text, its
+ * target in the tooltip.
  */
-function UntrustedLink({ href, children }: { href?: string; children?: ReactNode }) {
+function PreviewLink({ href, children }: { href?: string; children?: ReactNode }) {
   if (href && /^[a-z][a-z0-9+.-]*:/i.test(href)) return <DeepLinkAnchor href={href}>{children}</DeepLinkAnchor>;
   return <span title={href} className="underline decoration-dotted">{children}</span>;
 }
 
-const UNTRUSTED_COMPONENTS: Components = { ...markdownComponents, a: UntrustedLink };
+const PREVIEW_COMPONENTS: Components = { ...markdownComponents, a: PreviewLink };
 
 /**
  * `resolveImage`: where a relative image is read, for a `.md` that is not the
  * copy on disk (the diff panel renders one at a revision). Absent, images
  * resolve against `baseDir` on disk as they always did.
  *
- * `untrusted`: a file someone else wrote and nobody has reviewed yet (a
- * delivery in the diff panel). Nothing in it runs, no link of it leaves the
- * app, and nothing it draws leaves its box: a `style="position:fixed"`, or
- * the app's own `fixed inset-0` classes, would lay a box over the whole window
- * and its buttons. Paint containment makes the preview the containing block,
- * the stacking context and the clip of every box in it. `FilePane` shows the
- * owner's own disk and renders as it always did.
+ * One rendering for every file, delivered or on the owner's disk, which holds
+ * repositories written by others. Nothing in it runs, no link of it leaves the
+ * app, and nothing it draws leaves its box: a `style="position:fixed"`, or the
+ * app's own `fixed inset-0` classes, would lay a box over the whole window and
+ * its buttons. Paint containment makes the preview the containing block, the
+ * stacking context and the clip of every box in it.
  */
-export default function MarkdownPreview({ content, baseDir, resolveImage, untrusted = false, findPaneId }: {
+export default function MarkdownPreview({ content, baseDir, resolveImage, findPaneId }: {
   content: string;
   baseDir: string;
   resolveImage?: (src: string) => string | null;
-  untrusted?: boolean;
   /** Register the rendered text as the find engine of pane `findPaneId`
    *  (FILE-FIND-02): no virtual list here, so the DOM is the whole text. */
   findPaneId?: string | null;
@@ -78,12 +76,12 @@ export default function MarkdownPreview({ content, baseDir, resolveImage, untrus
   return (
     <MarkdownBaseDirContext.Provider value={baseDir}>
       <MarkdownImageResolverContext.Provider value={resolveImage ?? null}>
-        <div ref={rootRef} className={`h-full overflow-auto px-6 py-4 prose dark:prose-invert prose-sm max-w-none prose-img:inline-block prose-img:my-1 prose-p:my-2${untrusted ? ' contain-paint' : ''}`}>
+        <div ref={rootRef} className="h-full overflow-auto px-6 py-4 prose dark:prose-invert prose-sm max-w-none prose-img:inline-block prose-img:my-1 prose-p:my-2 contain-paint">
           <ReactMarkdown
             remarkPlugins={[remarkGfm]}
             rehypePlugins={[rehypeRaw]}
-            components={untrusted ? UNTRUSTED_COMPONENTS : markdownComponents}
-            disallowedElements={untrusted ? ACTIVE_ELEMENTS : undefined}
+            components={PREVIEW_COMPONENTS}
+            disallowedElements={ACTIVE_ELEMENTS}
           >
             {content}
           </ReactMarkdown>
