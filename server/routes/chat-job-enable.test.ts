@@ -81,6 +81,12 @@ describe("SCHED-16: a job is switched on by the person's click in the chat", () 
     expect(chat.answered.at(-1)![QUESTION]).toContain("Nightly");
   });
 
+  test("a long command is shown as cut, never as if it were whole", async () => {
+    const { id } = await h.call("POST", "", commandJob("auto-apply", ["echo", "x".repeat(400)]));
+    const [job] = (await ask([id]).look([id])).jobs as Array<{ runs?: string }>;
+    expect(job!.runs!.endsWith("x…")).toBe(true);
+  });
+
   test("without a click the agent is still refused, and its own answer switches nothing on", async () => {
     const id = await born();
     expect((await h.call("PATCH", `/${id}`, { enabled: true })).status).toBe(403);
