@@ -499,7 +499,6 @@ const IT: Dict = {
   'chat.command.effortSet': 'Effort impostato: {level}',
   'goal.loop.waitingYou': 'in attesa di te',
   'goal.loop.stop': 'Smetti di perseguirlo da solo',
-  'goal.loop.count': 'continuazione {n} di {max}',
   'goal.byAgent': "proposto dall'agente",
   'goal.promote': "Fallo mio: l'agente non potrà più sostituirlo",
   'cmd.ran': 'Hai lanciato {what} /{name}. Apri per vederne il contenuto',
@@ -787,7 +786,6 @@ const IT: Dict = {
   'notif.push.swFailed': 'Il service worker non si registra su questo indirizzo',
   'notif.push.swFailedHint': "Senza service worker le notifiche non arrivano. Di solito è il certificato: sull'iPhone attiva la CA locale in Impostazioni › Generali › Info › Impostazioni certificati attendibili, poi riapri Topics dalla Home e riprova.",
 
-  'browser.find.placeholder': 'Trova nella pagina',
   'browser.find.caseOn': 'Maiuscole/minuscole: attivo',
   'browser.find.case': 'Maiuscole/minuscole',
   'browser.find.prev': 'Precedente (⇧⏎)',
@@ -1101,7 +1099,6 @@ const IT: Dict = {
   'swapFreeze.title': 'Comando: {command} ({gb} GB). Topics lo ha fermato perché il Mac era in swap e rileggeva {rate} pagine al secondo dal disco. Riprende da solo entro 10 minuti, o prima se si libera memoria. Un test o una richiesta con un timeout in corso può scadere alla ripresa.',
   'swapFreeze.short': 'pausa',
   'swapFreeze.rowLine': 'In pausa: poca memoria',
-  'board.card.liveToolTitle': 'Sta eseguendo {tool} da {since}',
   'board.task.deliveryBand': 'Consegna',
   'board.task.deliveryDetails': 'Dettagli',
   'board.task.deliveryRisk': 'Rischio',
@@ -1145,13 +1142,10 @@ const IT: Dict = {
   'board.task.origin.api': 'via API',
   'board.task.origin.system': 'sistema',
   'board.task.statusTrail': 'Passaggi di stato',
-  'board.task.statusTrailTitle': '{who} · {when}',
   'board.task.copyText': 'Copia il task',
   'board.task.copyTextTitle': 'Copia il task (titolo + descrizione) negli appunti',
   'board.task.copyTextDone': 'Task copiato',
   'board.task.copyLink': 'Copia il link',
-  'board.task.copyLinkTitle': 'Copia il link al task (deep-link apribile, per debug/condivisione)',
-  'board.task.copyLinkDone': 'Link copiato',
   'board.task.closeDetail': 'Chiudi il dettaglio del task',
   'board.task.closeError': "Chiudi l'errore",
   'board.task.parentTask': 'Task padre',
@@ -1369,7 +1363,6 @@ const IT: Dict = {
    * riga sopra, chiamando il bottone col suo nome vero, che su una card mai
    * consegnata e' «Rimandalo avanti».
    */
-  'board.task.sendBackReplyTitle': "Rimanda il task all'agent con questa nota. Riparte e la card torna In Progress.",
   'board.task.quietNote': 'Nota',
   'board.task.quietNoteTitle': "Salva la nota sulla card. L'agent non riparte e il task resta in Review.",
   'board.task.steerPlaceholder': "Scrivi all'agent mentre lavora. Lo riceve al prossimo turno.",
@@ -2803,8 +2796,6 @@ const IT: Dict = {
   'notifications.empty': 'Nessuna notifica',
   'notifications.loadMore': 'Carica altre notifiche',
   'notifications.loadingMore': 'Carico…',
-  // ── Projects bar under the board.
-  'board.projects.more': 'Altri {n} progetti con task aperti',
   // ── Sidebar rows.
   'sidebar.noTabs': 'Nessuna tab',
   'sidebar.closeBrowser': 'Chiudi browser',

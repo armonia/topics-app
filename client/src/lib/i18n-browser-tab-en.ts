@@ -9,9 +9,7 @@
 import type { Dict } from './i18n-types';
 
 const BROWSER_TAB_EN: Dict = {
-  'browser.nav.empty': 'No entries',
   'browser.spawner.title': 'Back to the chat that opened this browser',
-  'browser.spawner.aria': 'Back to the spawner chat',
   'browser.url.placeholder': 'Search or enter an address',
   'topicBrowser.add': 'New sheet',
   'topicBrowser.newSheet': 'Blank sheet',
@@ -21,11 +19,8 @@ const BROWSER_TAB_EN: Dict = {
   'topicBrowser.close': 'Close the window',
   'topicBrowser.reopen': 'Reopen the browser window',
   'topicBrowser.returnToChat': 'Back into the chat',
-  'browser.toolbar.more': 'More controls',
   'browser.openSystem': 'Open in system browser',
   'browser.openSystem.hint': 'Open in system browser (for captchas / awkward logins)',
-  'browser.forget.titleHost': 'Clear session, data and cache for {host} in this tab',
-  'browser.forget.title': 'Clear session, data and cache for this site in this tab',
   'browser.forget.label': 'Forget this site…',
   'browser.tab.reload': 'Reload',
   'browser.memoryEviction.setting': 'Free unseen pages when memory is low',
@@ -43,7 +38,6 @@ const BROWSER_TAB_EN: Dict = {
   'browser.tab.forward': 'Forward',
   'browser.tab.copyAddress': 'Copy address',
   'browser.tab.copied': 'Copied',
-  'browser.tab.editAddress': 'Edit address',
   'browser.tab.console': 'Console',
   'browser.tab.consoleErrors': '{n} console errors on this page',
   'browser.tab.downloadsCue': '{n} downloads in this tab',
@@ -103,7 +97,6 @@ const BROWSER_TAB_EN: Dict = {
   'browser.menu.copyFailed': 'Could not copy',
   'browser.menu.imageNotCopyable': 'This image cannot be copied (the site does not allow it). Its address can.',
   'browser.menu.copyAddress': 'Copy address',
-  'browser.toolbar.refresh': 'Refresh',
   'browser.native.initializing': 'Starting the native browser...',
 
   'browser.navError.unknown': 'Loading failed (code {code})',
