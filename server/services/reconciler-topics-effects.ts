@@ -6,7 +6,8 @@
  *  - a land that did not reach main: the land queue, with all its gates;
  *  - a card whose whole branch is on main: closed with the proof on the thread;
  *  - a delivery without code whose proof still holds: approved by the system;
- *  - a CI red of the machine: its failed jobs run again.
+ *  - a CI red of the machine: its failed jobs run again;
+ *  - a delivery with no review: its one reviewer is queued, and a rejection goes back to the author.
  * Every other step stays with the automation that takes it today.
  */
 import type { EffectPort, Fact, NoCodeFact } from "./reconciler/types";
@@ -25,6 +26,10 @@ export interface TopicsEffectsDeps {
   noCode?(taskId: string): Promise<Fact<NoCodeFact>>;
   /** Run the machine's red jobs of a pull request head again. */
   rerunCi?(taskId: string, head: string): Promise<boolean>;
+  /** Queue the one reviewer of a delivered commit. */
+  requestReview?(taskId: string, commit: string): void;
+  /** Send a rejected delivery back to its author with the reviewer's finding. */
+  bounceRejected?(taskId: string, commit: string): void;
   /** The card changed: redraw it. */
   changed(taskId: string): void;
   now?: () => number;
@@ -92,6 +97,9 @@ export function createTopicsEffects(deps: TopicsEffectsDeps): EffectPort {
   return {
     can(step, facts) {
       if (step === "close") return true;
+      if (step === "review") return !!deps.requestReview;
+      // Only the reviewer's rejection: a red or a conflict stays with the door that sends it back today.
+      if (step === "bounce") return !!deps.bounceRejected && facts.review.known && facts.review.value.state === "reject" && !(facts.pr.known && facts.pr.value.conflicting);
       // Only the pull request's own runs: a bar the machine could not measure is re-measured by today's sweep.
       if (step === "rerun_ci") return facts.checks.known && !!facts.checks.value.head;
       // Only a land somebody already decided is queued again: this port never decides one.
@@ -113,6 +121,14 @@ export function createTopicsEffects(deps: TopicsEffectsDeps): EffectPort {
       if (key.step === "rerun_ci") {
         if (!deps.rerunCi) throw new Error("CI cannot be rerun here");
         if (await deps.rerunCi(key.cardId, key.commit)) say(key.cardId, `CI caduta per colpa delle macchine: rilanciata su \`${key.commit.slice(0, 10)}\` (rilancio ${key.round + 1} di ${MAX_CI_ATTEMPTS}).`, "CI caduta per colpa delle macchine"); // allow-italian: user-facing board comment
+        return;
+      }
+      if (key.step === "review") {
+        deps.requestReview!(key.cardId, key.commit);
+        return;
+      }
+      if (key.step === "bounce") {
+        deps.bounceRejected!(key.cardId, key.commit);
         return;
       }
       if (key.step !== "close") throw new Error(`step ${key.step} is not taken here`);

@@ -148,6 +148,7 @@ export interface AppSettings {
   dockCount: string | null; // 'lit' (default, NULL) or 'needs-you'
   finishedSeenAfterHours: number | null; // NULL or 0 = never
   finishedSessionPhrases: string | null; // NULL = defaults, `off` = never
+  relayedTurnOpenings: string | null; // openings of chat turns automations post as a person, one per line; NULL = none
   /** App-wide default permission policy (`review` | `ask` | `auto-apply` | `yolo`); NULL = `review`. */
   defaultPermissionPolicy: string | null;
   agentDeletableFolders: string | null; // absolute folders, one per line; NULL = none

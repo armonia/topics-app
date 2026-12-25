@@ -991,6 +991,8 @@ test.describe("Sidebar — i due comandi in testa alla colonna", () => {
    */
   test("SIDEBAR-CMD-02: i comandi hanno la stessa curva delle righe della lista", async ({ page }) => {
     await goToApp(page);
+    // The curve is read off a row: the column can still be loading its own.
+    await expect(page.locator('[aria-label="Topics sidebar"] [role="treeitem"]').first()).toBeVisible({ timeout: 15_000 });
     const raggi = await page.evaluate(() => {
       const side = document.querySelector('[aria-label="Topics sidebar"]')!;
       const r = (el: Element | null) => (el ? parseFloat(getComputedStyle(el).borderTopLeftRadius) : -1);

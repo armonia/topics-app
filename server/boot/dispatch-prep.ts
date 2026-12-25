@@ -29,6 +29,7 @@ import { createCommandAction } from "../schedule/command-action";
 import { createAgentAction } from "../schedule/agent-action";
 import { buildAgentJobTopic } from "../schedule/agent-job-topic";
 import { createAgentChatDoor } from "../schedule/agent-chat-door";
+import { agentChatPin } from "../schedule/unsigned-start";
 import { getDefaultProviderName } from "../providers";
 import { createRegistryRunner } from "../schedule/command-runner";
 import { createJobsService } from "../schedule/jobs-service";
@@ -204,6 +205,7 @@ export function bootDispatchPrep(scope: AfterRouters1) {
           const topic = buildAgentJobTopic({
             agents: registryAgents,
             projectPathOf: (projectId) => projectPathOfAnyId(ctx.db, (storeId) => ctx.projectStore.get(storeId)?.path, projectId),
+            policyPin: (unsignedStart, projectPath) => agentChatPin(ctx.db, unsignedStart, projectPath),
             slugify: ctx.slugify, newId: () => crypto.randomUUID(), at: () => scheduleNow().toISOString(),
           }, input);
           ctx.saveSingleTopic(topic);
@@ -242,7 +244,9 @@ export function bootDispatchPrep(scope: AfterRouters1) {
     wakeChat: async (target) => (late.mailWakeChat?.(target) ?? "retry"),
     chatOpen: (sessionKey) => { const topic = ctx.getTopicBySessionKey(sessionKey); return !!topic && !topic.archived; },
     // The chat shows «waiting» while a wait is open: its external waits are read again.
-    onChanged: () => noteExternalWaitChanged(),
+    onChanged: () => { noteExternalWaitChanged(); late.closeStates?.schedule(); },
+    watched: () => late.closeStates?.watchedPullRequests() ?? [],
+    onEnded: (repo, prNumber, state) => late.closeStates?.pullRequestEnded(repo, prNumber, state),
   });
   late.prWaits = prWaits;
   if (!quietSkip("pull request waits")) prWaits.start();
@@ -273,8 +277,9 @@ export function bootDispatchPrep(scope: AfterRouters1) {
     agentJobMode: () => scheduleDelivery.settings().agentJobs,
     // R20: a job turned off or deleted archives its last chat.
     onTurnedOff: (job) => agentAction?.turnedOff(job),
-    // A job an agent made waits in pause: the person is told on the bell, under the job's own subject (R26).
-    onPausedByAgent: (job) => recordSubjectNotice({ subject: jobSubject(job.id), title: `An agent created the job "${job.name}"`, body: "It is paused until you turn it on.", dedupeKey: `agent-job:${job.id}`, lights: false }),
+    // A job made without the person's signature waits in pause: they are told on the bell, under the job's own subject (R26).
+    onPausedByAgent: (job) => recordSubjectNotice({ subject: jobSubject(job.id), title: `The job "${job.name}" waits for you`, body: "It was created without your signature. It is paused until you turn it on.", dedupeKey: `agent-job:${job.id}`, lights: false }),
+    onAgentLimit: (limit) => recordSubjectNotice({ subject: jobSubject("agent-jobs-limit"), title: `${limit} jobs started by agents are on: the limit`, body: "The next one an agent creates or switches on waits for you. Switch off the ones you do not need.", dedupeKey: `agent-jobs-limit:${new Date().toISOString().slice(0, 10)}`, lights: false }),
     projectPath: (projectId) => projectPathOfAnyId(ctx.db, (storeId) => ctx.projectStore.get(storeId)?.path, projectId) ?? null,
     knownChoices: { agents: () => registryAgents().map((a) => a.id) },
   });

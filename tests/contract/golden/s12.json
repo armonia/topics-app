@@ -146,6 +146,7 @@
     "stdin": "null",
     "timeoutSec": "number"
    },
+   "contentDigest": "string",
    "createdAt": "string",
    "createdBy": "string",
    "deliver": "null",
@@ -164,6 +165,17 @@
    "shadow": "boolean",
    "updatedAt": "string",
    "waitsForSwitchOn": "boolean"
+  }
+ },
+ "POST create an empty scheduled job": {
+  "request": "POST /api/scheduled-jobs",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Only the command and agent actions can be created here for now."
   }
  },
  "POST create a scheduled job without a name": {
@@ -189,7 +201,7 @@
   "body": {
    "jobs": [
     {
-     "createdBy": "user",
+     "createdBy": "agent:unknown",
      "enabled": false,
      "id": "contract-job",
      "name": "Contract job",
@@ -4527,6 +4539,7 @@
     "profileShareToken": "null",
     "quotaDefaultLimit": "null",
     "quotaDefaultUnit": "null",
+    "relayedTurnOpenings": "null",
     "reservedAskClasses": "null",
     "scheduleWakeEnabled": "null",
     "scheduledDelivery": "null",

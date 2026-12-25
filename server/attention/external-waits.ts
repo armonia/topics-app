@@ -262,6 +262,11 @@ export function externalWaitsOf(sessionKey: string): AttentionTaskMap {
   return current.get(sessionKey) ?? {};
 }
 
+/** Every session's external waits as last read, or null before anything configured the registry. */
+export function allExternalWaits(): ReadonlyMap<string, AttentionTaskMap> | null {
+  return config ? current : null;
+}
+
 /**
  * Read the database again and tell the listener every session whose waits
  * changed, appeared or ended. Returns those sessions. Never throws.

@@ -17,6 +17,12 @@ describe("cloudCapacity", () => {
     expect(readCloudCapacity(4)?.freeSlots).toBe(3);
     setCloudCapacityReader(null);
   });
+  test("a limit on the row lowers the measured seats; without one, all of them", () => {
+    expect(cloudCapacity({ liveSessions: 3, slots: 8, measuredSlots: 32 })).toMatchObject({ slots: 8, freeSlots: 5, gbTotal: 128 });
+    expect(cloudCapacity({ liveSessions: 3, slots: null, measuredSlots: 32 })).toMatchObject({ slots: 32, freeSlots: 29 });
+    expect(cloudCapacity({ liveSessions: 0, slots: 16, measuredSlots: 4 }).slots).toBe(4);
+    expect(cloudCapacity({ liveSessions: 0, slots: 0, measuredSlots: 32 }).slots).toBe(0);
+  });
   test("a reader that throws reads as nothing", () => {
     setCloudCapacityReader(() => { throw new Error("x"); });
     expect(readCloudCapacity(4)).toBeNull();

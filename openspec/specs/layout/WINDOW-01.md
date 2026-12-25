@@ -6,7 +6,10 @@ pointer with that tab in it. Any tab of the window SHALL work (chat, terminal,
 browser, board, project), and the tabs inside a project too (WINDOW-06).
 
 While the tab is outside, a preview at the pointer SHALL show where the window
-opens, and the tab's place SHALL keep a dashed outline. Esc SHALL cancel.
+opens, and the tab's place SHALL keep a dashed outline. Esc SHALL cancel at any
+moment between the start and the release, however short the press. A key pressed
+in between that cannot be told from Esc SHALL cancel too; a modifier alone, or a
+key pressed before the start or after the release, SHALL NOT.
 
 Where the drag ended SHALL be decided by the shell, from the pointer and the
 mouse button read from the system, and never from the page's `dragend`. If the

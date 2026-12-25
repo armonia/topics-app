@@ -109,6 +109,13 @@ pub(crate) fn drag_end(pressed: bool, cancelled: bool) -> Option<bool> {
     if cancelled { Some(false) } else if pressed { None } else { Some(true) }
 }
 
+/// Was the last key pressed during the drag? All in seconds ago; `released` is
+/// `None` while the button is held. A press shorter than the time between two
+/// looks leaves only this trace, and it does not say which key it was.
+pub(crate) fn key_in_drag(key: f64, start: f64, released: Option<f64>) -> bool {
+    key < start && released.map_or(true, |up| key > up)
+}
+
 pub(crate) fn outcome_of(zone: &Zone, point: (f64, f64)) -> DragOutcome {
     let (kind, label) = match zone {
         Zone::Inside => ("inside", None),
@@ -177,7 +184,17 @@ fn button_down() -> bool {
     unsafe { CGEventSourceButtonState(0, 0) }
 }
 
-/// Seconds since the left button went up (2) or the pointer moved with no button (5).
+#[cfg(target_os = "macos")]
+const ESC: u16 = 53;
+
+/// A key that is neither Esc nor a modifier (54 to 63) is down right now.
+#[cfg(target_os = "macos")]
+fn other_key_down() -> bool {
+    (0..128).any(|key| key != ESC && !(54..=63).contains(&key) && unsafe { CGEventSourceKeyState(0, key) })
+}
+
+/// Seconds since the left button went up (2), the pointer moved with no button
+/// (5) or a key went down (10; a modifier alone does not count).
 #[cfg(target_os = "macos")]
 fn seconds_since(kind: u32) -> f64 {
     unsafe { CGEventSourceSecondsSinceLastEventType(0, kind) }
@@ -270,6 +287,7 @@ fn follow(window: &tauri::Window, text: &DragText, started_at: Option<f64>) -> D
     CANCELLED.store(false, Ordering::SeqCst);
     let app = window.app_handle().clone();
     let source = window.label().to_string();
+    let started = std::time::Instant::now();
     // Released and pressed again before we got here: the button held now is
     // another gesture, and where this one ended nobody saw.
     let age = started_at.and_then(|at| {
@@ -282,13 +300,26 @@ fn follow(window: &tauri::Window, text: &DragText, started_at: Option<f64>) -> D
     let mut held = None;
     let numbers = our_window_numbers(&app);
     let mut names: Option<Names> = None;
-    let started = std::time::Instant::now();
+    // Up to here the last key pressed is known not to be Esc.
+    let mut other_key: Option<std::time::Instant> = None;
     let mut shown = Zone::Inside;
     let outcome = loop {
-        // 53 = Esc.
-        let esc = CANCELLED.load(Ordering::SeqCst) || unsafe { CGEventSourceKeyState(0, 53) };
+        let mut esc = CANCELLED.load(Ordering::SeqCst) || unsafe { CGEventSourceKeyState(0, ESC) };
+        // The key before the button: a press after the release is not of this drag.
+        let key = seconds_since(10);
+        let pressed = button_down();
+        let start = other_key.map_or(age.unwrap_or(0.0) + started.elapsed().as_secs_f64(), |at| at.elapsed().as_secs_f64());
+        if !esc && key_in_drag(key, start, (!pressed).then(|| seconds_since(2))) {
+            // Seen while it is down, another key goes on with the drag (Ctrl+arrow
+            // changes space). Not seen, it may be Esc: a tab that stays loses nothing.
+            if other_key_down() {
+                other_key = Some(std::time::Instant::now());
+            } else {
+                esc = true;
+            }
+        }
         let retired = CURRENT.load(Ordering::SeqCst) != mine || started.elapsed().as_secs() > 300;
-        let end = drag_end(button_down(), esc || retired);
+        let end = drag_end(pressed, esc || retired);
         let at = pointer();
         let listed = objc2::rc::autoreleasepool(|_| windows_on_screen());
         if names.is_none() {
@@ -545,6 +576,18 @@ mod tests {
         assert_eq!(drag_end(false, false), Some(true));
         assert_eq!(drag_end(true, true), Some(false));
         assert_eq!(drag_end(false, true), Some(false));
+    }
+
+    #[test]
+    fn a_key_nobody_saw_cancels_only_if_it_was_pressed_during_the_drag() {
+        // Seconds ago: the drag began 2.0 ago.
+        assert!(key_in_drag(0.05, 2.0, None), "between two looks, button held");
+        assert!(key_in_drag(0.5, 2.0, Some(0.3)), "between two looks, released since");
+        assert!(!key_in_drag(2.5, 2.0, None), "before the drag");
+        assert!(!key_in_drag(2.5, 2.0, Some(0.3)), "before the drag, released since");
+        assert!(!key_in_drag(0.1, 2.0, Some(0.3)), "after the release");
+        // A modifier alone is no key press: the last one is still an old one, or none.
+        assert!(!key_in_drag(f64::MAX, 2.0, Some(0.3)), "no key at all");
     }
 
     #[test]

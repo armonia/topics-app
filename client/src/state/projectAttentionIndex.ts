@@ -1,5 +1,7 @@
 import type { Topic } from '../types';
 import { topicList } from '../lib/topicList';
+import type { ProjectRootContext } from '../lib/projectRoot';
+import { getProjectRoots, projectRootOf } from './projectRoots';
 
 /**
  * The children of ONE project, without walking the whole topic map.
@@ -22,21 +24,24 @@ import { topicList } from '../lib/topicList';
  * same documented reason. `standalone` is NOT filtered here: it is out of the
  * tier and IN the subjects, so it stays where that asymmetry is written.
  */
-const projectChildrenIndex = new WeakMap<Record<string, Topic>, Map<string, Topic[]>>();
+const projectChildrenIndex = new WeakMap<Record<string, Topic>, { roots: ProjectRootContext; byProject: Map<string, Topic[]> }>();
 const EMPTY_TOPICS: readonly Topic[] = [];
 
 export function liveTopicsOfProject(topics: Record<string, Topic>, projectPath: string): readonly Topic[] {
-  let index = projectChildrenIndex.get(topics);
-  if (!index) {
-    index = new Map<string, Topic[]>();
+  // Keyed on the roots too: a worktree learnt later moves its chats to their project.
+  const roots = getProjectRoots();
+  let cached = projectChildrenIndex.get(topics);
+  if (!cached || cached.roots !== roots) {
+    const byProject = new Map<string, Topic[]>();
     for (const t of topicList(topics)) {
       if (t.archived) continue;
       if (t.projectPath == null) continue;
-      const bucket = index.get(t.projectPath);
+      const key = projectRootOf(t.projectPath);
+      const bucket = byProject.get(key);
       if (bucket) bucket.push(t);
-      else index.set(t.projectPath, [t]);
+      else byProject.set(key, [t]);
     }
-    projectChildrenIndex.set(topics, index);
+    projectChildrenIndex.set(topics, cached = { roots, byProject });
   }
-  return index.get(projectPath) ?? EMPTY_TOPICS;
+  return cached.byProject.get(projectPath) ?? EMPTY_TOPICS;
 }

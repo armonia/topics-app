@@ -1,5 +1,6 @@
 /** @covers LAYOUT-TITLE-02 */
 import { describe, expect, test } from 'bun:test';
+import { setProjectRootSources } from '../state/projectRoots';
 import { chatAncestors, chatSiblings } from './titleTrail';
 
 const chat = (id: string, over: Record<string, unknown> = {}) => ({
@@ -29,6 +30,16 @@ describe('chatSiblings', () => {
       chat('other', { projectPath: '/q' }), chat('loose'),
     );
     expect(ids(chatSiblings(topics, 'a'))).toEqual(['b', 'a']);
+  });
+  test('a chat in a worktree shares the level of its project', () => {
+    setProjectRootSources({ serverRoots: { '/wt/one': '/p' } });
+    try {
+      const topics = map(chat('a', { projectPath: '/p' }), chat('w', { projectPath: '/wt/one' }), chat('other', { projectPath: '/q' }));
+      expect(ids(chatSiblings(topics, 'a')).sort()).toEqual(['a', 'w']);
+      expect(ids(chatSiblings(topics, 'w')).sort()).toEqual(['a', 'w']);
+    } finally {
+      setProjectRootSources({});
+    }
   });
   test('a sub-agent lists those of the same chat; a loose chat only itself', () => {
     const topics = map(chat('a'), chat('x', { subagentOf: 's:a' }), chat('y', { subagentOf: 's:a' }), chat('z', { subagentOf: 's:b' }));
