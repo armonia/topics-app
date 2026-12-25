@@ -295,9 +295,8 @@ impl CardPorts for Board {
         })?
     }
 
-    fn hold_until_resumed(&self, _project_id: &str, session_key: &str) {
-        // Nothing drives a `CardOutcomeWake` in this server: there is nothing to resume.
-        not_wired(&format!("server-tasks::side::cards::outcome_wake::CardOutcomeWake::resume ({session_key})"));
+    fn hold_until_resumed(&self, project_id: &str, session_key: &str) {
+        crate::wire::chat_around::card_wake::hold_until_resumed(&self.app, project_id, session_key);
     }
 
     fn post_chat(&self, body: Value) -> Option<u16> {
