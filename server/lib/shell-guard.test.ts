@@ -12,7 +12,8 @@ import { join } from "node:path";
 import { allowedLines, makeSecretHome, PROTECTED_FILES, refusedLines } from "../../tests/helpers/protected-shell-lines";
 import { decide } from "../providers/native/permissions";
 import { buildCodexArgs, buildCodexForkArgs, buildCodexResumeArgs } from "../providers/codex/args";
-import { codexGuardArgs, shellGuardCommand } from "./shell-guard-hook";
+import { SHELL_GUARD_FLAG } from "./shell-guard-argv";
+import { codexGuardArgs, shellGuardCommand, shellGuardTarget } from "./shell-guard-hook";
 
 let home: string;
 const saved = { HOME: process.env.HOME, TOPICS_HOME: process.env.TOPICS_HOME };
@@ -47,7 +48,7 @@ describe("the shell of an agent and the protected places", () => {
   });
 
   test("the hook of a CLI that asks nobody refuses the same calls", async () => {
-    const command = shellGuardCommand(join(home, ".topics"));
+    const command = shellGuardCommand();
     const run = async (tool_name: string, tool_input: Record<string, unknown>): Promise<number> => {
       const proc = Bun.spawn(["sh", "-c", command], { stdin: new Blob([JSON.stringify({ tool_name, tool_input, cwd: home })]), stderr: "pipe", env: { ...process.env } });
       return proc.exited;
@@ -63,8 +64,16 @@ describe("the shell of an agent and the protected places", () => {
     expect(await run("Grep", { pattern: "made" })).toBe(2);
   }, 60_000);
 
+  test("the compiled server, with no source on disk, is the hook itself behind a flag", async () => {
+    expect(shellGuardTarget(join(home, "no-source-here"))).toBe(SHELL_GUARD_FLAG);
+    const entry = join(import.meta.dir, "..", "sidecar-entry.ts");
+    const code = async (line: string) => Bun.spawn([process.execPath, entry, SHELL_GUARD_FLAG], { stdin: new Blob([JSON.stringify({ tool_name: "Bash", tool_input: { command: line }, cwd: home })]), stderr: "pipe", env: { ...process.env } }).exited;
+    expect(await code("cat .ssh/id_fake")).toBe(2);
+    expect(await code("cat notes/letter.txt")).toBe(0);
+  }, 60_000);
+
   test("Codex gets it on every turn, and its Windows shell passes the refusal on", async () => {
-    const guard = codexGuardArgs(join(home, ".topics"));
+    const guard = codexGuardArgs();
     for (const args of [buildCodexArgs({ guard }), buildCodexResumeArgs({ guard, threadId: "t" }), buildCodexForkArgs({ guard, parentThreadId: "t" })]) {
       expect(args).toContain("--dangerously-bypass-hook-trust");
       expect(args.join(" ")).toContain("hooks.PreToolUse=");
