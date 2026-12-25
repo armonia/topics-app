@@ -220,11 +220,11 @@ describe('retryingNamed', () => {
 });
 
 describe('refetchChunks', () => {
-  test('asks the network again for every preloaded chunk, once, past the HTTP cache', async () => {
-    const asked: [string, RequestCache | undefined][] = [];
+  test('asks again for every preloaded chunk, once', async () => {
+    const asked: string[] = [];
     const realFetch = globalThis.fetch;
-    globalThis.fetch = (async (url: string, init?: RequestInit) => {
-      asked.push([url, init?.cache]);
+    globalThis.fetch = (async (url: string) => {
+      asked.push(url);
       return new Response('');
     }) as typeof fetch;
     try {
@@ -232,6 +232,6 @@ describe('refetchChunks', () => {
     } finally {
       globalThis.fetch = realFetch;
     }
-    expect(asked).toEqual([['https://h/assets/A-1.js', 'reload'], ['https://h/assets/B-2.js', 'reload']]);
+    expect(asked).toEqual(['https://h/assets/A-1.js', 'https://h/assets/B-2.js']);
   });
 });

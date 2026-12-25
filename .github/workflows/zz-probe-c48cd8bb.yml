@@ -25,4 +25,13 @@ jobs:
       - uses: ./.github/actions/playwright-browsers
         with:
           browsers: chromium webkit
-      - run: npx playwright test zz-probe-app home-panel-server-down --project=chromium --project=webkit --reporter=list --retries=0 --repeat-each=3 --trace off > run.log 2>&1 || code=$?; grep -v '\[test-server\]\|\[DB\]\|\[HTTP\]' run.log; exit ${code:-0}
+      - name: With the fix (expected green)
+        run: npx playwright test home-panel-server-down --project=chromium --project=webkit --reporter=list --retries=0 --repeat-each=3 --trace off > run.log 2>&1 || code=$?; grep -v '\[test-server\]\|\[DB\]\|\[HTTP\]' run.log; exit ${code:-0}
+      - name: Same test on the client of main (expected red)
+        run: |
+          git fetch --depth=1 origin main
+          rm -rf client/src && git checkout FETCH_HEAD -- client/src
+          bun run build:client > /dev/null
+          npx playwright test home-panel-server-down --project=chromium --project=webkit --reporter=list --retries=0 --repeat-each=2 --trace off > red.log 2>&1 || code=$?
+          grep -v '\[test-server\]\|\[DB\]\|\[HTTP\]' red.log | grep '✓\|✘\|Error\|passed\|failed\|getByTestId\|locator(\|> [0-9]'
+          echo "EXIT ON MAIN ${code:-0}"

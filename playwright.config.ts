@@ -980,7 +980,6 @@ export default defineConfig({
         "**/board-drawer-opaque-narrow.spec.ts",
         // A module that failed once stays failed in WebKit: a panel opened with the server down.
         "**/home-panel-server-down.spec.ts",
-        "**/zz-probe-app.spec.ts",
         // A close the server never received must survive a renderer crash: WKWebView is the engine where that crash happens.
         "**/pane-store-close-survives-crash.spec.ts",
         // Reads the OS RSS of the real `WebKitWebProcess` this project launches:
