@@ -188,6 +188,26 @@ fn person_for_pairing(db: &Connection, body: &Option<Value>, now: i64) -> Option
     decide().ok().flatten()
 }
 
+/// The person a `personId` names, or the refusal: an id that names nobody must
+/// not fall back to the owner (Bun does, a defect corrected here).
+fn named_person(db: &Connection, body: &Option<Value>) -> Option<Done> {
+    let id = match field(body, "personId") {
+        None | Some(Value::Null) => return None,
+        Some(Value::String(id)) if id.is_empty() => return None,
+        Some(Value::String(id)) => id,
+        Some(_) => return Some(Done::refuse(400, "bad_person_id")),
+    };
+    match db::first(db, "SELECT revoked_at FROM people WHERE id = ?", [id]) {
+        Ok(Some(p)) if p[0].is_null() => None,
+        Ok(Some(_)) => Some(Done::refuse(400, "person_revoked")),
+        Ok(None) => Some(Done::refuse(404, "unknown_person")),
+        Err(error) => {
+            eprintln!("[people] pairing: {error}");
+            Some(internal())
+        }
+    }
+}
+
 fn pair_decide(db: &Connection, here: &Here, ask: &Ask, deny: bool) -> Done {
     let body = &ask.body;
     let Some(entry) = here.pairing.find(text(body, "requestId").unwrap_or("")) else { return Done::refuse(404, "pairing_expired") };
@@ -195,24 +215,26 @@ fn pair_decide(db: &Connection, here: &Here, ask: &Ask, deny: bool) -> Done {
     if !deny && (entry.machine_id.is_some() || entry.epoch.is_some()) && !ask.loopback {
         return Done::refuse(403, "machine_pairing_requires_local_session");
     }
-    let set = |state: pairing::State, token: Option<String>| {
-        if let Some(e) = here.pairing.entries().iter_mut().find(|e| e.id == entry.id) {
-            e.state = state;
-            if token.is_some() {
-                e.token = token;
-            }
-        }
-    };
+    let screen = text(body, "scope") == Some("screen") && !entry.machine;
+    if let Some(refusal) = (!deny && !screen).then(|| named_person(db, body)).flatten() {
+        return refusal;
+    }
+    // One decision per request: it is taken here, under the lock, or a second
+    // approval makes a second device (Bun does, a defect corrected here).
+    if !here.pairing.decide(&entry.id, if deny { pairing::State::Denied } else { pairing::State::Approved }) {
+        return Done::refuse(404, "pairing_expired");
+    }
     if deny {
-        set(pairing::State::Denied, None);
         return Done::ok(json!({ "ok": true })).with(Effect::Publish(pairing::resolved(&entry.id, false)));
     }
     let (token, device_id) = match random_bytes::<32>().and_then(|b| Ok((hex(&b), uuid()?))) {
         Ok(pair) => pair,
-        Err(done) => return done,
+        Err(done) => {
+            here.pairing.undecide(&entry.id);
+            return done;
+        }
     };
     let now = here.now_ms;
-    let screen = text(body, "scope") == Some("screen") && !entry.machine;
     let decided = if screen { Some((None, false)) } else { person_for_pairing(db, body, now) };
     let role = match &decided {
         _ if screen => "guest",
@@ -244,9 +266,10 @@ fn pair_decide(db: &Connection, here: &Here, ask: &Ask, deny: bool) -> Done {
     };
     if let Err(error) = written() {
         eprintln!("[people] pairing: {error}");
+        here.pairing.undecide(&entry.id);
         return internal();
     }
-    set(pairing::State::Approved, Some(token));
+    here.pairing.deliver(&entry.id, token);
     let mut done = Done::ok(json!({ "ok": true, "deviceId": device_id, "role": if entry.machine { "node" } else { role } }));
     if let Some(machine_id) = entry.machine_id.clone().filter(|_| role == "owner" && !screen) {
         done = done.with(Effect::RecordChannel { device_id: device_id.clone(), machine_id, epoch: entry.epoch });
@@ -383,6 +406,32 @@ fn can_administer(db: &Connection, org: &str, person: Option<&str>) -> bool {
     matches!(db::org_role(db, org, person), Some("owner" | "admin"))
 }
 
+/// Making an owner, or changing or removing one, is an owner's alone: an `admin`
+/// who could would take the organisation (Bun lets it, a defect corrected here).
+fn owner_only(db: &Connection, org: &str, acting: Option<&str>, touches_owner: bool) -> Option<Done> {
+    (touches_owner && db::org_role(db, org, acting) != Some("owner")).then(|| Done::refuse(403, "not_org_owner"))
+}
+
+/// May `acting` rewrite this person's name and address? The person themself, or
+/// who administers the installation's organisation, and then never another
+/// owner of the installation, nor an owner of that organisation without being
+/// one (Bun asks nothing, a defect corrected here).
+fn may_edit_person(db: &Connection, acting: Option<&str>, id: &str) -> Result<bool> {
+    if acting == Some(id) {
+        return Ok(true);
+    }
+    if db::exists(db, "SELECT 1 FROM installation_owners WHERE person_id = ?", [id])? {
+        return Ok(false);
+    }
+    let Some(org) = db::installation_org_id(db) else {
+        return Ok(match acting {
+            Some(me) => db::exists(db, "SELECT 1 FROM installation_owners WHERE person_id = ?", [me])?,
+            None => false,
+        });
+    };
+    Ok(can_administer(db, &org, acting) && owner_only(db, &org, acting, db::org_role(db, &org, Some(id)) == Some("owner")).is_none())
+}
+
 /// The refusals every write on a live organisation starts with.
 fn org_gate(db: &Connection, org: &str, person: Option<&str>) -> Option<Done> {
     match db::org_alive(db, org) {
@@ -458,6 +507,9 @@ fn patch_person_or_org(db: &Connection, here: &Here, ask: &Ask, person: bool, id
     }
     let now = here.now_ms;
     guarded(|| {
+        if person && !may_edit_person(db, db::acting_person_id(db, ask.device_id.as_deref()).as_deref(), &id)? {
+            return Ok(Done::refuse(403, "not_allowed_to_edit_person"));
+        }
         if let Some(name) = &name {
             let (table, column) = if person { ("people", "display_name") } else { ("orgs", "name") };
             db.execute(&format!("UPDATE {table} SET {column} = ?, rev = rev + 1, updated_at = ? WHERE id = ?"), params![name, now, id])?;
@@ -535,6 +587,12 @@ fn remove_member(db: &Connection, here: &Here, ask: &Ask, org: &str, acting: Opt
         return refusal;
     }
     let person = crate::js::param(ask.query.as_deref(), "personId").unwrap_or_default();
+    if let Some(refusal) = owner_only(db, org, acting, db::org_role(db, org, Some(&person)) == Some("owner")) {
+        // An owner of the installation gets the refusal of its own, below.
+        if !db::exists(db, "SELECT 1 FROM installation_owners WHERE person_id = ?", [&person]).unwrap_or(false) {
+            return refusal;
+        }
+    }
     guarded(|| {
         if db::exists(db, "SELECT 1 FROM installation_owners WHERE person_id = ?", [&person])? {
             return Ok(Done::refuse(400, "cannot_remove_self"));
@@ -560,6 +618,9 @@ fn set_role(db: &Connection, here: &Here, ask: &Ask, org: &str, acting: Option<&
     let done = || Done::ok(json!({ "ok": true, "personId": person, "role": role }));
     if current == role {
         return done();
+    }
+    if let Some(refusal) = owner_only(db, org, acting, role == "owner" || current == "owner") {
+        return refusal;
     }
     let owners = db::count(db, "SELECT COUNT(*) FROM org_members WHERE org_id = ? AND role = 'owner' AND revoked_at IS NULL AND local_blocked_at IS NULL", [org]).unwrap_or(0);
     if current == "owner" && owners <= 1 {

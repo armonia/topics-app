@@ -55,6 +55,14 @@ pub fn layer(router: Router, control: Control) -> Router {
     Router::new().fallback_service(router).layer(axum::middleware::from_fn_with_state(control, answer))
 }
 
+async fn database_answers(control: &Control) -> bool {
+    let db = control.app.ctx.db.clone();
+    let read = tokio::task::spawn_blocking(move || {
+        db.read_blocking(|db| db.prepare("SELECT id FROM tasks LIMIT 1")?.query([])?.next().map(|_| ()))
+    });
+    matches!(read.await, Ok(Ok(())))
+}
+
 async fn answer(State(control): State<Control>, ConnectInfo(caller): ConnectInfo<Caller>, req: Request<Body>, next: Next) -> Response<Body> {
     let path = topics_gate::pathname_of(req.uri().path().as_bytes()).unwrap_or_default();
     if !path.starts_with("/__daemon/") {
@@ -66,6 +74,11 @@ async fn answer(State(control): State<Control>, ConnectInfo(caller): ConnectInfo
     let method = req.method().clone();
     match (&method, path.as_str()) {
         (&Method::GET, "/__daemon/healthz") => {
+            // `?query=1` also reads the database: the external check of the primary (MACHINE-18).
+            let db = match query_value(req.uri().query(), "query").as_deref() {
+                Some("1") => Some(database_answers(&control).await),
+                _ => None,
+            };
             let now = js::now_ms();
             let (ok, missing, since) = {
                 let mut probe = control.probe.lock().unwrap_or_else(|p| p.into_inner());
@@ -75,9 +88,7 @@ async fn answer(State(control): State<Control>, ConnectInfo(caller): ConnectInfo
                 let state = probe.state();
                 (state.ok, state.reason.clone(), state.since)
             };
-            reply(
-                StatusCode::OK,
-                json!({
+            let mut body = json!({
                     "pid": state.pid,
                     "startedAt": state.started_at,
                     "uptime_ms": daemon_state::uptime_ms_since(&state.started_at) as i64,
@@ -85,8 +96,11 @@ async fn answer(State(control): State<Control>, ConnectInfo(caller): ConnectInfo
                     // Nothing runs detached from this server yet: a restart can lose a turn.
                     "losslessRestart": false,
                     "commit": control.commit,
-                }),
-            )
+            });
+            if let Some(answers) = db {
+                body["db"] = json!(if answers { "ok" } else { "failed" });
+            }
+            reply(if db == Some(false) { StatusCode::SERVICE_UNAVAILABLE } else { StatusCode::OK }, body)
         }
         (&Method::POST, "/__daemon/shutdown") => {
             let stop = control.stop.clone();

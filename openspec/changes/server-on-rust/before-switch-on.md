@@ -11,7 +11,7 @@ Raccolto dalle consegne delle card. Una riga esce solo con la prova accanto.
 - **Date non ISO.** Attenzione e posta in uscita leggono solo il formato ISO: una data in un altro formato, per esempio da Exchange, non viene letta.
 - **Push.** L'invio ignora `HTTP(S)_PROXY`.
 
-- **Dispositivi abbinati.** HEAD, richieste firmate e richieste che il cancello deve annotare (`touch`, `markNode`) finiscono nel 501: un telefono abbinato smetterebbe di funzionare. Sta in `server-rs`, letto nel codice e in parte non provato.
+- Chiuso: **dispositivi abbinati** senza Bun. HEAD, richieste firmate, `touch` e `markNode` non finiscono nel 501. Prova: `cargo test --manifest-path server-rs/Cargo.toml --test solo_gate`.
 - **Allarme della pagina.** Il controllo dell'app servita guarda `server-rs/public` invece di `TOPICS_PUBLIC_DIR`: dà l'allarme anche quando la pagina risponde.
 - **Orologio delle card e congelamenti.** Il governor della CPU e il congelatore di memoria non sono collegati in Rust: quando lo saranno devono chiamare `Handle::work_frozen` e `work_thawed`, altrimenti un comando congelato conta come lavoro.
 - **Stima dei sotto-agenti.** Rust legge le colonne `estimate_*` di `subagents` ma nessuno le scrive alla nascita (`lib/subagent-store.ts` di main).
@@ -19,14 +19,14 @@ Raccolto dalle consegne delle card. Una riga esce solo con la prova accanto.
 
 ## Difetti di Bun riprodotti, da correggere nei due server
 
-- `isPrivateHost` del ponte del Mac lascia passare `[::ffff:127.0.0.1]`.
-- `framable` risolve il nome due volte, e il controllo si può aggirare fra l'una e l'altra.
-- Una chiave Ed25519 di ordine piccolo, se registrata, accetta una firma fissa.
-- Un `admin` di un'organizzazione può diventare `owner` e retrocedere il proprietario.
-- Un'identità non ospite può cambiare nome ed email di chiunque.
-- `POST /api/connections` salva comandi eseguiti dal server senza chiedere una persona.
-- Appaiamento: due approvazioni creano due dispositivi, e un `personId` sconosciuto ne crea uno `owner` senza persona.
-- Il webhook di pagamento accetta firme con data nel futuro.
+- Corretto in Rust, aperto in Bun: `isPrivateHost` del ponte del Mac lascia passare `[::ffff:127.0.0.1]`. Prova: `server-agents-around/tests/private_host.rs`.
+- Corretto (main per Bun): `framable` risolveva il nome due volte. In Rust il controllo è alla connessione. Prova: `the_connection_refuses_a_name_that_resolves_inside` (`server-browser-api`).
+- Corretto: chiave Ed25519 di ordine piccolo (main per Bun; Rust: `security_low_order_keys`, `person_key_small_order`).
+- Corretto in Rust, aperto in Bun: un `admin` di un'organizzazione può diventare `owner` e retrocedere il proprietario. Prova: `an_admin_neither_becomes_owner_nor_touches_one` (`server-people/tests/solo.rs`).
+- Corretto in Rust, aperto in Bun: un'identità non ospite può cambiare nome ed email di chiunque. Prova: `a_name_and_address_are_changed_by_the_person_or_by_who_administers_them`.
+- Corretto in Rust, aperto in Bun: `POST /api/connections` salva comandi eseguiti dal server senza chiedere una persona. Prova: `solo_gate` e `tests/contract/divergences.test.ts`.
+- Corretto in Rust, aperto in Bun: due approvazioni creano due dispositivi, e un `personId` sconosciuto ne crea uno `owner` senza persona. Prova: `a_pairing_is_decided_once_and_an_unknown_person_gets_no_device` e `tests/contract/divergences.test.ts`.
+- Corretto in Rust, aperto in Bun: il webhook di pagamento accetta firme con data nel futuro. Prova: `a_delivery_is_judged_by_its_signature_then_its_installation` (`server-system-around`).
 - Corretto: cancellazione dentro `(( … ))` prima di una redirezione (#5438).
 - Corretto: un ospite imparato come nodo dal nome del programma (#5405).
 ## Chiusi, con la prova
@@ -34,6 +34,12 @@ Raccolto dalle consegne delle card. Una riga esce solo con la prova accanto.
 - **Board private e modelli gratuiti.** `ownerNames` vuoto si riempie all'avvio dal profilo del proprietario; senza nome nessuna card va ai modelli gratuiti (`wire/dispatcher.rs`, `engine_ports/rules.rs`). Prova: `cargo test --manifest-path native/server-app/Cargo.toml the_owner_names`.
 - **Eventi ai client.** Erano già collegati. Prova del 24/12: server Rust senza Bun, una card creata con `POST /api/boards/_none/tasks` arriva come `task:created` su `/ws`.
 
+
+## Portando main, dal 24/12
+
+- **Manifesto delle migrazioni indietro**: `server/db/migrations-embedded.ts` non contiene le tre migrazioni prese da main, quindi su questo ramo `migrations-embedded.test.ts`, `migration-registry-integrity.test.ts` e il caso «missing folder» di `server-db` sono rossi. Si chiude unendo main.
+- **«Approva per me» non è tutto collegato**: la CLI non sceglie il modo di permesso dalla politica, il selettore del livello non scrive `permission_policy`, `run_command` non chiama `command_start_refusal`, `child_policy_pin` e il motore nativo non leggono la politica, nessuna rotta chiama `permission/widening.rs`.
+- **Preferenze avvisi, portata solo la lettura per l'annuncio**: `announce.noticeType` e `announce.route` per persona ci sono. Restano: la rotta che legge e scrive le preferenze (senza Bun nessuno le cambia: valgono le righe già scritte), `sendNotice` di `push-service.ts` (il push va ancora a tutti i dispositivi, anche per un tipo spento sul telefono) con il `sendNotice` di `person-key.ts`, la notifica di prova e `is_person_for_own_setting`. La parità `server-attention/parity/attention.test.ts` è rossa su questo ramo (6 casi: `noticeType` in più rispetto al Bun vecchio) e passa 13/13 contro `server/` e `shared/` di main.
 
 ## Da misurare
 
@@ -51,8 +57,8 @@ Raccolto dalle consegne delle card. Una riga esce solo con la prova accanto.
 
 ## Accesso e segreti, dalla verifica ostile del 24/12
 
-- **Aperto: il server senza Bun non ricorda che un dispositivo è un nodo**, e la stessa credenziale senza quel nome di programma legge tutte le board. Prova: `python3 native/gate/tests/live_parity.py node-memory`.
-- Aperto: un cookie ripetuto in due intestazioni viene letto solo dalla prima.
+- Chiuso: il server senza Bun ricorda che un dispositivo è un nodo (la prova si fermava all'avvio: due server nella stessa home). Prova: `python3 native/gate/tests/live_parity.py node-memory`, verde.
+- Chiuso: un cookie ripetuto in due intestazioni viene unito dal cancello per tutte le rotte. Prova: `two_cookie_lines_become_one` in `server-rs/src/gate.rs` e `solo_gate`.
 - Corretti undici difetti, tutti con la loro prova; 360.000 richieste al cancello senza differenze con Bun.
 - In tutti e due i server: riportando indietro l'orologio una licenza scaduta torna valida, e il token del profilo pubblico non è confrontato a tempo costante.
 - Una mail interrotta a metà invio non va rimandata da una copia con `TOPICS_QUIET=1`: corretto in Bun (#5445), da non riprodurre in Rust. Va chiuso prima di provare il server su una copia del database vero.
@@ -62,6 +68,6 @@ Raccolto dalle consegne delle card. Una riga esce solo con la prova accanto.
 
 - In Rust ferma tutto ciò che ferma Bun: 315.000 comandi, nessuno più permissivo.
 - In tutti e due i server passano 59 modi di perdere file, molti ordinari (`find -delete`, `git clean -d -f`, `mkdir -p` su una cartella esistente che poi si può cancellare). La cura è in una card a parte; le 29 prove ignorate di `native/server-native-agent/tests/guard_holes.rs` vanno riaccese quando arriva in Rust.
-- Il controllo sul checkout di produzione non è ancora collegato: senza, ogni comando che contiene «git» viene rifiutato.
-- `native/turn-host/src/rm_guard.rs` è una seconda guardia, non verificata.
+- Chiuso: il controllo sul checkout di produzione è collegato. Prova: `the_real_live_checkout_guard_judges_git_commands` (`server-native-agent`).
+- Chiuso: `native/turn-host/src/rm_guard.rs` è identico a main e passa il contratto `turn-host-guards-contract` di main (15/15).
 - Un comando con 1 MB di heredoc supera i 60 secondi.

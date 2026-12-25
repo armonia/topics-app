@@ -74,6 +74,31 @@ impl Pairing {
         evicted
     }
 
+    /// Takes the one decision of a request: false when it is gone or already taken.
+    pub fn decide(&self, id: &str, state: State) -> bool {
+        match self.entries().iter_mut().find(|e| e.id == id && e.state == State::Pending) {
+            Some(entry) => {
+                entry.state = state;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// The decision could not be written: the request waits again.
+    pub fn undecide(&self, id: &str) {
+        if let Some(entry) = self.entries().iter_mut().find(|e| e.id == id) {
+            entry.state = State::Pending;
+        }
+    }
+
+    /// The token an approved request hands to whoever holds its claim.
+    pub fn deliver(&self, id: &str, token: String) {
+        if let Some(entry) = self.entries().iter_mut().find(|e| e.id == id) {
+            entry.token = Some(token);
+        }
+    }
+
     pub fn find(&self, id: &str) -> Option<Entry> {
         self.entries().iter().find(|e| e.id == id).cloned()
     }

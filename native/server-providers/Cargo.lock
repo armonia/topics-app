@@ -4078,6 +4078,7 @@ dependencies = [
  "rusqlite",
  "serde_json",
  "tokio",
+ "topics-server-core",
  "topics-server-shared",
  "url",
 ]
@@ -4137,6 +4138,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "tokio-tungstenite",
+ "topics-server-core",
  "url",
 ]
 
