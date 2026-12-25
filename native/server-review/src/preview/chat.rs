@@ -65,7 +65,7 @@ impl<H: PreviewHost> PreviewManager<H> {
                 chats.timers.remove(&source_id);
             }
             manager.log(&format!("[preview] chat {topic_id} idle: switching its preview off"));
-            manager.teardown(&source_id).await;
+            manager.sleep(&source_id).await;
         });
         if let Some((_, old)) = chats.timers.insert(key, (number, waiting.abort_handle())) {
             old.abort();

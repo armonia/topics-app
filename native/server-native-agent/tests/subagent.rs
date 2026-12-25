@@ -340,3 +340,33 @@ fn a_hold_can_be_taken_from_a_thread_outside_the_runtime() {
     r.runtime.hold_foreground("x", "topic:p", 1_000);
     assert!(r.runtime.awaits_foreground_child("topic:p"));
 }
+
+/// A task still in line when the server stopped is sent again at boot, and the
+/// column is empty once the chat has opened its turn.
+#[tokio::test(start_paused = true)]
+async fn a_task_that_never_opened_a_turn_is_sent_again_after_a_restart() {
+    let (_d, r) = setup(Timings::default());
+    add_child(&r, "q", "topic:queued", "topic:parent-chat", "running");
+    r.fake.store.set_queued_prompt("q", Some("do the thing"));
+    let subagents = r.subagents.clone();
+    let adopting = tokio::spawn(async move { subagents.adopt_native_children_at_boot(Some(0), Some(1)).await });
+    settle(50).await;
+    assert_eq!(lock(&r.fake.world).chat_calls, 1);
+    assert_eq!(lock(&r.fake.world).messages["topic:queued"][0].content, "do the thing");
+    assert_eq!(r.fake.store.queued_prompt("q"), None);
+    r.fake.finish("topic:queued", TurnEnd::EndTurn, None, None);
+    settle(500).await;
+    adopting.await.unwrap();
+    assert_eq!(notices(&r)[0]["outcome"]["status"], "completed");
+}
+
+/// While the route has not answered, the task is on the row.
+#[tokio::test(start_paused = true)]
+async fn the_task_of_a_child_is_on_its_row_only_until_the_route_answers() {
+    let (_d, r) = setup(Timings::default());
+    lock(&r.fake.world).route.mode = "throw".into();
+    spawn(&r, "lost", "/work/darkroom");
+    assert_eq!(r.fake.store.queued_prompt("lost").as_deref(), Some("work"));
+    settle(500).await;
+    assert_eq!(r.fake.store.queued_prompt("lost"), None);
+}
