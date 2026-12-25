@@ -23,9 +23,9 @@ l'app di Claude). La lista SHALL partire a `--sat` più un passo della colonna
 (`MOBILE-CHROME-15`). Nessun comando di quella riga SHALL sparire:
 - il menu «Topics» (`sidebar-topics-menu`) e la campanella (`inbox-button`)
   SHALL stare in testa alla pane Profilo (`profile-home-tools`);
-- il pallino del carico (`connection-status`) SHALL stare sulla porta Profilo
-  della fila in basso, sempre montato; sulla faccia NON SHALL esserci alcun
-  numero (dal 25/12): il conto delle cose da guardare sta sulla campanella;
+- il carico del Mac (`connection-status`) SHALL stare sotto di loro, detto a
+  parole accanto al suo pallino; sulla faccia della porta Profilo NON SHALL
+  esserci né numero né pallino (dal 25/12). La connessione persa ha la sua riga;
 - il foglio dell'Inbox SHALL restare montato, così «Chat ferme» e ogni
   `OPEN_INBOX_EVENT` lo aprono ancora.
 Il desktop non cambia.
@@ -38,9 +38,9 @@ aprire il foglio già sceso al piano Topics.
 
 #### Scenario: niente riga in alto, i comandi nel Profilo
 - **GIVEN** un viewport da telefono sulla home
-- **THEN** non c'è `sidebar-topics-menu`, la prima riga parte a `--sat` + un passo e la porta Profilo porta `connection-status`
+- **THEN** non c'è `sidebar-topics-menu`, la prima riga parte a `--sat` + un passo e sulla porta Profilo c'è solo la faccia
 - **WHEN** si tocca la porta Profilo
-- **THEN** in testa alla pane ci sono «Topics» e la campanella, e «Topics» apre il foglio del menu utente
+- **THEN** in testa alla pane ci sono «Topics», la campanella e il carico del Mac a parole, e «Topics» apre il foglio del menu utente
 
 #### Scenario: il menu Topics si raggiunge dal menu utente
 - **GIVEN** il foglio aperto alla radice

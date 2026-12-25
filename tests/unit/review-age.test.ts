@@ -33,9 +33,9 @@ describe("l'attesa in review si legge dalla card", () => {
   });
 
   it("dall'ora in su parla, in ore", () => {
-    expect(fmtAttesa(fa(H), ORA)).toBe("1h");
-    expect(fmtAttesa(fa(5 * H), ORA)).toBe("5h");
-    expect(fmtAttesa(fa(23 * H), ORA)).toBe("23h");
+    expect(fmtAttesa(fa(H), ORA)).toBe("1 h");
+    expect(fmtAttesa(fa(5 * H), ORA)).toBe("5 h");
+    expect(fmtAttesa(fa(23 * H), ORA)).toBe("23 h");
   });
 
   it("oltre il giorno conta i GIORNI, non le ore", () => {
@@ -43,9 +43,9 @@ describe("l'attesa in review si legge dalla card", () => {
     // `fmtUpdatedAt`: quello scivola sull'orario assoluto («14:32»), che
     // risponde a «quando» e non a «da quanto». Una card ferma da tre giorni
     // deve dire tre giorni, non l'ora di martedì.
-    expect(fmtAttesa(fa(G), ORA)).toBe("1g");
-    expect(fmtAttesa(fa(3 * G), ORA)).toBe("3g");
-    expect(fmtAttesa(fa(30 * G), ORA)).toBe("30g");
+    expect(fmtAttesa(fa(G), ORA)).toBe("1 g");
+    expect(fmtAttesa(fa(3 * G), ORA)).toBe("3 g");
+    expect(fmtAttesa(fa(30 * G), ORA)).toBe("1 mese");
   });
 
   it("senza istante non inventa un'attesa", () => {

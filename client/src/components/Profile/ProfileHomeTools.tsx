@@ -2,6 +2,7 @@ import { ChevronDown } from 'lucide-react';
 import { useMobile } from '../../hooks/useMobile';
 import { openUserMenu } from '../../lib/openUserMenu';
 import { Button } from '../../ui/primitives/Button';
+import { MacLoadLine } from '../Sidebar/MacLoadLine';
 import { InboxBell, toggleInbox, useInboxOpen } from '../Sidebar/Inbox';
 
 /**
@@ -12,7 +13,8 @@ import { InboxBell, toggleInbox, useInboxOpen } from '../Sidebar/Inbox';
  * this install": the Topics menu (archived, view, settings, account) and the
  * bell sit here now. Both are doors to the SAME surfaces as before, opened by
  * their buses (`openUserMenu`, the inbox open/close pair) and the bell is the
- * column's own `InboxBell`, never a second copy.
+ * column's own `InboxBell`, never a second copy. Under them the Mac's load, in
+ * words: its dot used to sit on the door's face.
  * The desktop keeps them in the column's header: nothing renders there.
  */
 export function ProfileHomeTools() {
@@ -20,7 +22,8 @@ export function ProfileHomeTools() {
   const inboxOpen = useInboxOpen();
   if (!isMobile) return null;
   return (
-    <div data-testid="profile-home-tools" className="mb-3 flex items-center justify-between gap-2">
+    <div data-testid="profile-home-tools" className="mb-3">
+      <div className="flex items-center justify-between gap-2">
       <Button
         variant="ghost"
         onClick={() => openUserMenu()}
@@ -31,6 +34,8 @@ export function ProfileHomeTools() {
         <ChevronDown size={14} aria-hidden="true" className="text-app-text-secondary" />
       </Button>
       <InboxBell open={inboxOpen} onClick={toggleInbox} isMobile />
+      </div>
+      <MacLoadLine />
     </div>
   );
 }

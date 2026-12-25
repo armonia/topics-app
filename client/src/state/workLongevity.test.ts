@@ -174,13 +174,13 @@ describe('formatRelative — la colonna «quanto tempo fa»', () => {
   it('scala di unita\' senza mai mostrare zero', () => {
     expect(formatRelative(NOW, NOW)).toBe('now');
     expect(formatRelative(NOW - 59_000, NOW)).toBe('now');
-    expect(formatRelative(NOW - 2 * M, NOW)).toBe('2m');
-    expect(formatRelative(NOW - 59 * M, NOW)).toBe('59m');
-    expect(formatRelative(NOW - 3 * H, NOW)).toBe('3h');
-    expect(formatRelative(NOW - 23 * H, NOW)).toBe('23h');
-    expect(formatRelative(NOW - 5 * D, NOW)).toBe('5d');
-    expect(formatRelative(NOW - 29 * D, NOW)).toBe('29d');
-    expect(formatRelative(NOW - 60 * D, NOW)).toBe('2mo');
+    expect(formatRelative(NOW - 2 * M, NOW)).toBe('2 min');
+    expect(formatRelative(NOW - 59 * M, NOW)).toBe('59 min');
+    expect(formatRelative(NOW - 3 * H, NOW)).toBe('3 h');
+    expect(formatRelative(NOW - 23 * H, NOW)).toBe('23 h');
+    expect(formatRelative(NOW - 5 * D, NOW)).toBe('5 d');
+    expect(formatRelative(NOW - 29 * D, NOW)).toBe('29 d');
+    expect(formatRelative(NOW - 60 * D, NOW)).toBe('2 mo');
   });
 
   it('prende `now` come ARGOMENTO: e\' cio\' che le impedisce di congelarsi', () => {
@@ -188,8 +188,8 @@ describe('formatRelative — la colonna «quanto tempo fa»', () => {
     // dentro il render. Con `now` iniettato, lo stesso timestamp a due istanti
     // diversi da' due risposte diverse — che e' tutto il punto della colonna.
     const at = NOW - 2 * M;
-    expect(formatRelative(at, NOW)).toBe('2m');
-    expect(formatRelative(at, NOW + 30 * M)).toBe('32m');
+    expect(formatRelative(at, NOW)).toBe('2 min');
+    expect(formatRelative(at, NOW + 30 * M)).toBe('32 min');
   });
 
   it('un orologio indietro non produce durate assurde', () => {
@@ -198,8 +198,8 @@ describe('formatRelative — la colonna «quanto tempo fa»', () => {
 
   it('Italian: «ora», days in «g», months spelled out', () => {
     expect(formatRelative(NOW, NOW, 'it')).toBe('ora');
-    expect(formatRelative(NOW - 2 * M, NOW, 'it')).toBe('2m');
-    expect(formatRelative(NOW - 5 * D, NOW, 'it')).toBe('5g');
+    expect(formatRelative(NOW - 2 * M, NOW, 'it')).toBe('2 min');
+    expect(formatRelative(NOW - 5 * D, NOW, 'it')).toBe('5 g');
     expect(formatRelative(NOW - 30 * D, NOW, 'it')).toBe('1 mese');
     expect(formatRelative(NOW - 60 * D, NOW, 'it')).toBe('2 mesi');
   });

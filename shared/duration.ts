@@ -21,3 +21,24 @@ export function durationText(ms: number, style: DurationStyle = {}): string {
   if (minutes < 60) return style.seconds ? `${minutes} min ${two(total % 60)} s` : `${minutes} min`;
   return `${Math.floor(minutes / 60)} h ${two(minutes % 60)}`;
 }
+
+/**
+ * HOW LONG AGO: `now`, `5 min`, `3 h`, `2 d`, `4 mo`, with the words of the language it is asked for.
+ *
+ * The age of something past, in one unit, with the space every measure takes.
+ * The words around it («{label} fa») are the caller's: under a minute there is
+ * no figure to put them around.
+ */
+export function ageText(ms: number, locale: "it" | "en" = "en"): string {
+  if (!Number.isFinite(ms)) return "";
+  const it = locale === "it";
+  const minutes = Math.floor(ms / 60_000);
+  if (minutes < 1) return it ? "ora" : "now";
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} h`;
+  const days = Math.floor(hours / 24);
+  if (days < 30) return `${days} ${it ? "g" : "d"}`;
+  const months = Math.floor(days / 30);
+  return it ? `${months} mes${months === 1 ? "e" : "i"}` : `${months} mo`;
+}

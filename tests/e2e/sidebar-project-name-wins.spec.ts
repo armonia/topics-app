@@ -50,7 +50,7 @@ test.afterAll(async ({ request }) => {
 /** How much of an element is on screen inside its row's clips: `whole`, `gone`, or the sliver in between. */
 const drawn = (l: Locator) => l.evaluate((el) => {
   const box = el.getBoundingClientRect();
-  const clip = el.closest(".project-yield")!.getBoundingClientRect();
+  const clip = el.closest(".project-yield, .row-tail")!.getBoundingClientRect();
   const w = Math.min(box.right, clip.right) - Math.max(box.left, clip.left);
   const h = Math.min(box.bottom, clip.bottom) - Math.max(box.top, clip.top);
   if (w <= 0.5 || h <= 0.5) return "gone";
@@ -67,7 +67,7 @@ for (const view of [
     try {
       await page.addInitScript(() => {
         localStorage.setItem("app-settings", JSON.stringify({ ...JSON.parse(localStorage.getItem("app-settings") ?? "{}"), sidebarWidth: 256 }));
-        // Three hours later: the time is a wide «3h fa», not «ora».
+        // Three hours later: the time is a wide «3 h fa», not «ora».
         const now = Date.now.bind(Date);
         Date.now = () => now() + 3 * 3_600_000;
       });
@@ -90,7 +90,7 @@ for (const view of [
         // Staged at each try: the real server knows of no unread and takes a staged one back.
         for (const name of NAMES) await stageAttention(ws, attentionUpdated(`topic:${chats[name]!}`, { state: "finished", unread: 2 }));
         for (const name of NAMES) {
-          await expect(row(name).locator("> .row-trail [data-notification-count]")).toBeVisible({ timeout: 1_000 });
+          await expect(row(name).locator("> .row-tail [data-notification-count]")).toBeVisible({ timeout: 1_000 });
           await expect(page.getByTestId(`project-board-${name}`)).toBeVisible({ timeout: 1_000 });
         }
         const cuts = await Promise.all(NAMES.map(async (name) => [name, await row(name).locator('[data-row-name="project"]').evaluate((el) => el.scrollWidth - el.clientWidth)] as const));
@@ -104,6 +104,30 @@ for (const view of [
       }).toPass({ timeout: 40_000 });
       await page.screenshot({ path: test.info().outputPath(`names-${view.width}.png`) });
       test.info().annotations.push({ type: "yielded", description: JSON.stringify(await state()) });
+      // Every row ends the same way: the count, then the time at the right edge; the time gone, the count is there.
+      const ends = await page.locator('[aria-label="Topics sidebar"] .row-card:has(> .row-tail)').evaluateAll((rows) => rows.map((row) => {
+        const tail = row.querySelector(":scope > .row-tail")!;
+        const clip = tail.getBoundingClientRect();
+        const seen = (el: Element | null) => { const b = el?.getBoundingClientRect(); return b && b.width > 0 && b.top < clip.bottom - 1 && b.bottom > clip.top + 1 ? b : null; };
+        const [count, time] = [seen(tail.querySelector("[data-notification-count]")), seen(tail.querySelector(".tabular-nums:not([data-notification-count])"))];
+        const edge = row.getBoundingClientRect().right - parseFloat(getComputedStyle(row).paddingRight) - parseFloat(getComputedStyle(row).borderRightWidth);
+        const circle = [...row.querySelectorAll(":scope > .row-actions button")].at(-1)?.getBoundingClientRect();
+        const plus = row.querySelector(':scope > .project-actions button')?.getBoundingClientRect();
+        return {
+          name: row.querySelector("[data-row-name]")?.textContent, count: !!count, time: !!time,
+          order: !count || !time || count.right <= time.left, off: Math.round(edge - (time ?? count)!.right),
+          circle: circle && Math.round(circle.x + circle.width / 2), plus: plus && Math.round(plus.x + plus.width / 2),
+        };
+      }));
+      expect(ends.filter((e) => e.count && e.time).length, "rows with both").toBeGreaterThan(NAMES.length);
+      expect(ends.filter((e) => !e.order || Math.abs(e.off) > 1), "rows whose end is out of order or off the edge").toEqual([]);
+      if (view.touch) {
+        const projects = ends.filter((e) => e.plus !== undefined);
+        expect(projects.length).toBeGreaterThanOrEqual(NAMES.length);
+        expect(new Set(projects.map((e) => e.plus)).size, `one column of «+»: ${JSON.stringify(ends)}`).toBe(1);
+        expect(new Set(ends.flatMap((e) => (e.circle === undefined ? [] : [e.circle]))).size, `one column of circles: ${JSON.stringify(ends)}`).toBe(1);
+      }
+      test.info().annotations.push({ type: "ends", description: JSON.stringify(ends) });
       // A short name leaves room: both are there.
       expect(await drawn(row(SHORT).locator(".project-yield-time"))).toBe("whole");
       expect(await drawn(row(SHORT).locator(".project-yield-quota"))).toBe("whole");

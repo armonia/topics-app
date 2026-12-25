@@ -36,7 +36,8 @@ test("the count is on the bell inside Profile, never on the face", async ({ page
     await expect(page.getByTestId("profile-home-tools").getByTestId("inbox-count")).toHaveText(String(n), { timeout: 20_000 });
     await expect(door.locator("[data-notification-count]")).toHaveCount(0);
     await expect(door).not.toHaveAttribute("aria-label", /\d/);
-    await expect(door.getByTestId("connection-status")).toBeAttached();
+    // Nor a dot: only the face.
+    await expect(door.locator(".rounded-full:not(img):not(.font-semibold)")).toHaveCount(0);
 
     const bar = (await page.getByTestId("mobile-chrome-bar").boundingBox())!;
     await page.screenshot({ path: "test-results/mobile-profile-door-badge-402.png", clip: { x: 0, y: bar.y - 8, width: 402, height: 874 - bar.y + 8 } });

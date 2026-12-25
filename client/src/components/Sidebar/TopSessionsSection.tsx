@@ -9,21 +9,18 @@
  * be running there, and resuming it here would put a second writer next to
  * the first: its action copies the resume command, and says so. "Write" sends a message into it through the server.
  */
+import { ageText } from '../../../../shared/duration';
 import { useEffect, useState } from 'react';
 import { Copy, ExternalLink, MessageSquare } from 'lucide-react';
 import { useCopyWithToast } from '../Shared/ObjectMenu';
 import { WithObjectMenu } from '../Shared/WithObjectMenu';
 import { useTerminalSessions } from '../../contexts/TopicsContext';
-import { useT } from '../../hooks/useT';
+import { useLocale, useT } from '../../hooks/useT';
 import { apiFetch } from '../../lib/shell/net';
 import { Button } from '../../ui/primitives/Button';
 import { TextField } from '../../ui/primitives/Field';
 import type { TopSession, TopSessionsResult } from '../../../../shared/top-sessions';
 
-function openFor(ms: number): string {
-  const h = Math.floor(ms / 3_600_000);
-  return h >= 48 ? `${Math.floor(h / 24)}d` : `${h}h`;
-}
 
 const compactTokens = (n: number): string => (n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));
 
@@ -34,6 +31,7 @@ function modelName(model: string): string {
 
 export function TopSessionsSection() {
   const tr = useT();
+  const locale = useLocale();
   const [sessions, setSessions] = useState<TopSession[]>([]);
   const [writing, setWriting] = useState<string | null>(null);
   const [text, setText] = useState('');
@@ -99,7 +97,7 @@ export function TopSessionsSection() {
             <span>{tr(`topSessions.origin.${s.origin}`)}</span>
             <span>{modelName(s.model)}</span>
             <span>{tr('topSessions.context', { tokens: compactTokens(s.avgContext) })}</span>
-            <span>{tr('topSessions.open', { time: openFor(s.openMs) })}</span>
+            <span>{tr('topSessions.open', { time: ageText(s.openMs, locale) })}</span>
             <span className="ml-auto flex gap-1">
               <span data-testid="top-session-open" className="inline-flex"><Button size="sm" variant="ghost" onClick={first.run}>{first.label}</Button></span>
               <span data-testid="top-session-write" className="inline-flex"><Button size="sm" variant="ghost" onClick={() => setWriting(writing === s.id ? null : s.id)}>{tr('topSessions.writeAction')}</Button></span>

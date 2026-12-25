@@ -15,7 +15,7 @@
  *
  * Pure + deterministic on (lastUpdate, now) so the thresholds are unit-tested.
  */
-import { durationText } from '../../../shared/duration';
+import { ageText, durationText } from '../../../shared/duration';
 
 /** Below this the spinner stays bare — a just-updated turn needs no readout. */
 export const WORK_ELAPSED_AFTER_MS = 60_000; // 1 min since last update
@@ -149,7 +149,7 @@ export function formatElapsedShort(ms: number): string {
 }
 
 /**
- * «now», «2m», «3h», «5d», «7mo» — il formato storico delle righe di sidebar.
+ * «now», «2 min», «3 h», «5 d», «7 mo» — il formato storico delle righe di sidebar.
  *
  * Sta qui e non accanto al componente che lo usa perche' un file che esporta un
  * componente E una funzione rompe il fast-refresh di Vite
@@ -160,16 +160,5 @@ export function formatElapsedShort(ms: number): string {
  * sottoscrizione: il numero si congelava al primo disegno.
  */
 export function formatRelative(at: number, now: number, locale: 'it' | 'en' = 'en'): string {
-  const it = locale === 'it';
-  const diffS = Math.floor((now - at) / 1000);
-  if (!Number.isFinite(diffS)) return '';
-  if (diffS < 60) return it ? 'ora' : 'now';
-  const diffM = Math.floor(diffS / 60);
-  if (diffM < 60) return `${diffM}m`;
-  const diffH = Math.floor(diffM / 60);
-  if (diffH < 24) return `${diffH}h`;
-  const diffD = Math.floor(diffH / 24);
-  if (diffD < 30) return it ? `${diffD}g` : `${diffD}d`;
-  const months = Math.floor(diffD / 30);
-  return it ? `${months} mes${months === 1 ? 'e' : 'i'}` : `${months}mo`;
+  return ageText(now - at, locale);
 }

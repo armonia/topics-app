@@ -627,7 +627,7 @@ test.describe("Chat waiting on background work", () => {
     // The next poll (every 15 s) brings it.
     await expect(line).toHaveAttribute("data-stale", "true", { timeout: 20_000 });
     await expect(line).toContainText("Verifica build");
-    await expect(line).toContainText(/nessuna notizia da 1\dm/);
+    await expect(line).toContainText(/nessuna notizia da 1\d min/);
 
     // AT A PHONE'S WIDTH THE NAMES KEEP THEIR ROOM: they are what the line is
     // for. The strip is sized as on a 375px phone, less its `mx-2`; the label

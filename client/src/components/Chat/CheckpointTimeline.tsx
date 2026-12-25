@@ -1,3 +1,4 @@
+import { ageText } from '../../../../shared/duration';
 import { useState, useEffect, useCallback } from 'react';
 import { Clock, RotateCcw, Plus } from 'lucide-react';
 import { useCheckpoints, type Checkpoint } from '../../hooks/useCheckpoints';
@@ -14,13 +15,8 @@ interface CheckpointTimelineProps {
 }
 
 function formatTimeAgo(ts: string): string {
-  const diff = Date.now() - new Date(ts).getTime();
-  const mins = Math.floor(diff / 60000);
-  if (mins < 1) return 'just now';
-  if (mins < 60) return `${mins}m ago`;
-  const hrs = Math.floor(mins / 60);
-  if (hrs < 24) return `${hrs}h ago`;
-  return `${Math.floor(hrs / 24)}d ago`;
+  const age = Date.now() - new Date(ts).getTime();
+  return age < 60_000 ? 'just now' : `${ageText(age)} ago`;
 }
 
 export function CheckpointTimeline({ topicId, onRollback }: CheckpointTimelineProps) {
