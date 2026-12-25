@@ -518,6 +518,11 @@ test.describe("sidebar: the column's margins and its floating bars", () => {
     // so, dark is measured where the blur is drawn.
     for (const theme of browserName === "webkit" ? ["light"] : ["light", "dark"]) {
       await page.evaluate((t) => document.documentElement.classList.toggle("dark", t === "dark"), theme);
+      // The buttons fade into the new theme, and a child starts fading again while its parent still does: an ink
+      // read halfway is the old theme's colour on the new ground. Wait until nothing finite runs in the bars.
+      await page.waitForFunction(() => !document.getAnimations().some((a) => a.playState === "running"
+        && Number.isFinite(a.effect?.getComputedTiming().endTime)
+        && (a.effect as KeyframeEffect).target?.closest(".sidebar-float")));
       await column(page).evaluate((el) => { el.scrollTop = 30; });
       await expect(page.locator(`${SIDEBAR} .sidebar-float-top > .sidebar-float-ground`)).toHaveCSS("opacity", "1");
       await expect(page.locator(`${SIDEBAR} .sidebar-float-bottom > .sidebar-float-ground`)).toHaveCSS("opacity", "1");
@@ -532,7 +537,8 @@ test.describe("sidebar: the column's margins and its floating bars", () => {
           const walk = document.createTreeWalker(bar, NodeFilter.SHOW_TEXT);
           for (let n = walk.nextNode(); n; n = walk.nextNode()) {
             const host = n.parentElement!;
-            if (!n.nodeValue!.trim() || host.closest(".rounded-full") || !host.checkVisibility()) continue;
+            // The fps figure is left out: it turns warning red with the machine's load, its own colour on any ground.
+            if (!n.nodeValue!.trim() || host.closest('.rounded-full, [data-testid="figure-fps"]') || !host.checkVisibility()) continue;
             const range = document.createRange();
             range.selectNodeContents(n);
             const b = range.getBoundingClientRect();
