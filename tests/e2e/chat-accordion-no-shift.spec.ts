@@ -702,7 +702,9 @@ test.describe("a fold opened by hand: at the true end of the chat", () => {
       const sc = pane?.querySelector<HTMLElement>("[data-virtuoso-scroller]");
       const rows = [...(pane?.querySelectorAll('[data-testid="chat-message"]') ?? [])];
       const dock = pane?.querySelector('[data-testid="chat-input-area"]')?.getBoundingClientRect();
-      const last = rows[rows.length - 1]?.getBoundingClientRect();
+      // The transcript ends with the close row when the chat has one (CHAT-CLOSE-02), else with the last message.
+      const closeRow = [...(pane?.querySelectorAll('[data-testid="close-chat-undeclared"], [data-testid="close-chat-button"], [data-testid="close-chat-waiting"]') ?? [])].pop();
+      const last = (closeRow ?? rows[rows.length - 1])?.getBoundingClientRect();
       return {
         room: parseFloat(sc ? getComputedStyle(sc).getPropertyValue("--chat-anchor-slack") || "0" : "0") || 0,
         blank: dock && last ? Math.round(dock.top - last.bottom) : null,
