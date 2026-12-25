@@ -6,7 +6,7 @@
  * @covers RT-11
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { allowedLines, makeSecretHome, PROTECTED_FILES, refusedLines } from "../../tests/helpers/protected-shell-lines";
@@ -29,7 +29,8 @@ afterAll(() => {
   rmSync(home, { recursive: true, force: true });
 });
 
-const allowed = (command: string): boolean => decide("bash", { command }, "yolo", { cwd: home }).allow;
+const allowedIn = (cwd: string, command: string): boolean => decide("bash", { command }, "yolo", { cwd }).allow;
+const allowed = (command: string): boolean => allowedIn(home, command);
 
 describe("the shell of an agent and the protected places", () => {
   test("a line that leads there is refused, at every level", () => {
@@ -45,6 +46,14 @@ describe("the shell of an agent and the protected places", () => {
     expect(allowed(`ls ${"a ".repeat(50_000)}`)).toBe(false);
     expect(performance.now() - started).toBeLessThan(250);
     expect(allowed(`cat <<'EOF' > work/big.txt\n${"words of a file\n".repeat(5_000)}EOF`)).toBe(true);
+  });
+
+  test("a loop over a long quoted query is judged, not given up on", () => {
+    const where = "((status='done' and completed_at > '$T') or (status!='done' and (archived=0 or updated_at > '$T')))";
+    const line = `cd ${join(home, "empty")}; for d in 21 14 7 0; do T=$(date -u -v-\${d}d '+%Y-%m-%dT%H:%M:%S'); n=$(sqlite3 -readonly data.db "select count(*) from tasks where parent_task_id is null and created_at <= '$T' and ${where};"); echo "$d: $n"; done`;
+    mkdirSync(join(home, "empty"), { recursive: true });
+    expect(allowedIn(join(home, "empty"), line)).toBe(true);
+    expect(allowed(`cat .ssh/id_fake${"*".repeat(300)}`)).toBe(false);
   });
 
   test("the hook of a CLI that asks nobody refuses the same calls", async () => {
