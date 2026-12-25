@@ -12,7 +12,7 @@ use super::land::Hand;
 use super::words::*;
 use super::{head, lock, text, Flow};
 use crate::auto_merge::RealignOutcome;
-use crate::github::same_red_redelivery::{same_red_gate, CheckRow};
+use crate::github::same_red_redelivery::{same_red_gate, settle_same_red, CheckRow, SameRed};
 use crate::ports::flow::*;
 use crate::records::pending::{bump_pending_delivery_round, forget_pending_delivery, load_pending_deliveries, save_pending_delivery, PendingDelivery};
 
@@ -100,6 +100,8 @@ struct Round {
     touched: Option<ReviewCheck>,
     same_delivery: bool,
     queue: crate::ports::QueueMode,
+    /// What this delivery owes the card's red, when the CI of its commit decides.
+    same_red: Option<SameRed>,
 }
 
 impl Flow {
@@ -391,12 +393,13 @@ impl Flow {
                 .map(|r| CheckRow { ok: r.get("ok") == Some(&Value::Bool(true)), ci_evidence: self.ports.thread_rules.is_ci_evidence(text(r, "cmd").unwrap_or("")), tail: super::owned(r, "tail") })
                 .collect()
         };
-        let refusal = same_red_gate(&hand, task_id, project_id, at.commit.as_deref(), rows_of, |since| self.ports.host.commits_since(&at.cwd, since));
-        if let Some(comment) = refusal.filter(|c| !c.is_empty()) {
+        let same_red = same_red_gate(&hand, task_id, project_id, at.commit.as_deref(), rows_of, |since| self.ports.host.commits_since(&at.cwd, since));
+        if let Some(refused) = same_red.as_ref().filter(|s| !s.awaits_ci) {
             lock(&self.delivery).round_commit.remove(task_id);
-            return Some(ChecksLeg::Verdict(ChecksVerdict { ok: false, comment }));
+            return Some(ChecksLeg::Verdict(ChecksVerdict { ok: false, comment: refused.refusal.clone() }));
         }
-        let round = self.round_of(task_id, project_id, at, checks, same_delivery, queue);
+        let mut round = self.round_of(task_id, project_id, at, checks, same_delivery, queue);
+        round.same_red = same_red;
         let commit = round.at.commit.clone();
         let flow = self.clone();
         let run: GateRun = Box::new(move |lane| {
@@ -467,7 +470,7 @@ impl Flow {
         let is_ci = |c: &ReviewCheck| self.ports.thread_rules.is_ci_evidence(&c.cmd);
         let local = checks.iter().filter(|c| !is_ci(c) && touched.as_ref().is_none_or(|t| t.cmd != c.cmd)).cloned().collect();
         let ci = checks.iter().filter(|c| is_ci(c)).cloned().collect();
-        Round { task: task_id.to_owned(), project: project_id.to_owned(), at, checks, local, ci, touched, same_delivery, queue }
+        Round { task: task_id.to_owned(), project: project_id.to_owned(), at, checks, local, ci, touched, same_delivery, queue, same_red: None }
     }
 
     /// `throwIfStopping`.
@@ -567,30 +570,36 @@ impl Flow {
         // Judged by the merge group.
         let delegated = !ok && checks.delegated_to_queue(&runs, total, round.queue);
         ok |= delegated;
+        let is_ci = |cmd: &str| self.ports.thread_rules.is_ci_evidence(cmd);
+        let owed = settle_same_red(round.same_red.as_ref(), &runs, &checks.verdict_of(&runs, total), is_ci);
+        ok &= !owed.uncured;
         // A free model's delivery also needs a paid reader of its diff.
         if ok {
             if let Some(passed) = checks.gate_free_delivery(task, &round.project, &round.at.cwd, &mut runs) {
                 ok = passed;
             }
         }
-        let comment = checks.format_comment(&runs, commit);
-        let mut summary = checks.format_thread_summary(&runs, commit);
-        if delegated {
+        let comment = format!("{}{}", owed.note, checks.format_comment(&runs, commit));
+        let mut summary = format!("{}{}", owed.note, checks.format_thread_summary(&runs, commit));
+        if delegated && !owed.uncured {
             summary.push_str(&format!("\n\n{QUEUE_DELEGATED_NOTE}"));
         }
-        self.record_verdict(round, ok, &runs, &summary);
+        self.record_verdict(round, ok, &runs, &summary, owed.kept);
         self.settle_delivery(task);
         Ok(ChecksVerdict { ok, comment })
     }
 
     /// The outcome counts more than its record.
-    fn record_verdict(&self, round: &Round, ok: bool, runs: &[CheckRun], summary: &str) {
+    fn record_verdict(&self, round: &Round, ok: bool, runs: &[CheckRun], summary: &str, kept: Option<&SameRed>) {
         let checks = &self.ports.checks;
         let task = round.task.as_str();
         let commit = round.at.commit.as_deref();
         // Three outcomes: a run that timed out measured nothing.
         let state = checks.verdict_of(runs, round.checks.len());
-        let record = ChecksRecord { task_id: task, state: Some(&state), commit, runs: Some(rows_json(runs)), progress: None, ci: None };
+        let record = match kept {
+            Some(red) => ChecksRecord { task_id: task, state: Some("fail"), commit: Some(&red.commit), runs: Some(red.runs.clone()), progress: None, ci: None },
+            None => ChecksRecord { task_id: task, state: Some(&state), commit, runs: Some(rows_json(runs)), progress: None, ci: None },
+        };
         if self.ports.cards.record_checks(&record).is_err() {
             return;
         }

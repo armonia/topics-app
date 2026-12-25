@@ -603,7 +603,7 @@ impl ChromiumEngine {
         let size = hint.map(|h| h.0).or(opts.viewport).unwrap_or(self.cfg.default_viewport);
         let dsf = clamp_dsf(hint.map(|h| h.1).or(opts.device_scale_factor));
         (self.hooks.before_open)(id.to_owned()).await;
-        let persisted = self.store.with_shared_sessions(self.store.load_storage_state(id));
+        let persisted = state::restorable_state(self.store.with_shared_sessions(self.store.load_storage_state(id)));
         let made = conn.call(None, "Target.createBrowserContext", json!({ "disposeOnDetach": true })).await?;
         let context = made["browserContextId"].as_str().ok_or_else(|| err("no browserContextId"))?.to_owned();
         let built = async {

@@ -7,15 +7,15 @@
 //!
 //! Where Bun would still destroy unrecorded work this port skips the path instead
 //! (see [`unrecorded`]): a file git ignores, a folder or a file that took the
-//! place of the other. It also runs the restore from the top of the repository,
-//! because Bun resolves the repository paths against a project subfolder.
+//! place of the other. Every path is relative to the project folder, which may be
+//! a subfolder of its repository: nothing outside it is listed or touched.
 //!
 //! "A turn is running" is Bun's `activeStreams`: the host says which sessions are
 //! streaming, and a message row of the session with `partial = 1`, the durable
 //! mark of the same fact, counts too.
 
 use std::collections::HashSet;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Component, Path};
 
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::{json, Map, Value};
@@ -35,7 +35,7 @@ enum State {
 
 #[derive(Clone)]
 struct Entry {
-    /// Relative to the top of the repository, as git reports it.
+    /// Relative to the project folder (`git diff --relative`).
     path: String,
     state: State,
 }
@@ -125,7 +125,7 @@ fn nul_list(out: &str) -> impl Iterator<Item = &str> {
 
 /// `manifestBetween`.
 fn manifest(project: &str, from: &str, to: &str) -> Result<Vec<Entry>, String> {
-    let out = git(project, &["diff", "--name-status", "-z", "--no-renames", "--no-relative", from, to]);
+    let out = git(project, &["diff", "--name-status", "-z", "--no-renames", "--relative", from, to]);
     if !out.ok {
         return Err(out.stderr);
     }
@@ -164,21 +164,9 @@ fn other_session_after(project: &str, session: &str, latest: &TurnCheckpoint) ->
     newest.map(|(other, at)| format!("{other} at {}", js::iso(at, 0)))
 }
 
-/// The top of the repository and the project's place in it (`""` or `sub/`).
-fn place(project: &str) -> Result<(PathBuf, String), String> {
-    let top = git(project, &["rev-parse", "--show-toplevel"]);
-    let prefix = git(project, &["rev-parse", "--show-prefix"]);
-    if !top.ok || !prefix.ok {
-        return Err(format!("{}{}", top.stderr, prefix.stderr));
-    }
-    Ok((PathBuf::from(top.stdout), prefix.stdout))
-}
-
 /// A path inside the project, with nothing that could lead out of it.
-fn inside(prefix: &str, path: &str) -> bool {
-    path.starts_with(prefix)
-        && !path.contains('\u{FFFD}')
-        && Path::new(path).components().all(|c| matches!(c, Component::Normal(n) if !n.eq_ignore_ascii_case(".git")))
+fn inside(path: &str) -> bool {
+    !path.contains('\u{FFFD}') && Path::new(path).components().all(|c| matches!(c, Component::Normal(n) if !n.eq_ignore_ascii_case(".git")))
 }
 
 /// Every file and link under `dir` is one the plan removes.
@@ -199,8 +187,8 @@ fn only_removed(top: &Path, dir: &Path, removed: &HashSet<String>) -> bool {
 /// snapshots do not see ignored files, and a path by path comparison does not see
 /// a folder standing where a file goes, or the reverse. `removed` are the files
 /// the plan deletes, which may make way.
-fn unrecorded(top: &Path, prefix: &str, entry: &Entry, removed: &HashSet<String>) -> bool {
-    if !inside(prefix, &entry.path) {
+fn unrecorded(top: &Path, entry: &Entry, removed: &HashSet<String>) -> bool {
+    if !inside(&entry.path) {
         return true;
     }
     // A parent that is a file or a link: writing under it would replace or follow it.
@@ -250,7 +238,7 @@ fn build_plan(env: &Env, project: &str, session: &str, target: &str, turn_active
     }
     let manifest = manifest(project, &point.commit, &latest.commit)?;
     let changed: HashSet<String> = with_worktree_index(env, project, |index| {
-        let out = git_env(project, &["diff", "--cached", "--name-only", "-z", "--no-relative", &latest.commit], index);
+        let out = git_env(project, &["diff", "--cached", "--name-only", "-z", "--relative", &latest.commit], index);
         if !out.ok {
             return Err(out.stderr);
         }
@@ -261,20 +249,20 @@ fn build_plan(env: &Env, project: &str, session: &str, target: &str, turn_active
     if latest.kind == "before" && !changed.is_empty() && !turn_active {
         plan.blockers.push(("no-turn-mark", Some(format!("{} paths", changed.len()))));
     }
-    let (top, prefix) = place(project)?;
+    let top = Path::new(project);
     let (skipped, owned): (Vec<Entry>, Vec<Entry>) = manifest.into_iter().partition(|e| changed.contains(&e.path));
     plan.skipped = skipped;
     // Removals first: they are what may make way for the writes.
     let mut removed = HashSet::new();
     for entry in owned.iter().filter(|e| e.state == State::Added) {
-        if !unrecorded(&top, &prefix, entry, &removed) {
+        if !unrecorded(top, entry, &removed) {
             removed.insert(entry.path.clone());
         }
     }
     for entry in owned {
         let keep = match entry.state {
             State::Added => removed.contains(&entry.path),
-            _ => !unrecorded(&top, &prefix, &entry, &removed),
+            _ => !unrecorded(top, &entry, &removed),
         };
         if keep { plan.entries.push(entry) } else { plan.skipped.push(entry) }
     }
@@ -288,9 +276,9 @@ fn apply(project: &str, plan: &Plan) -> Result<Vec<(&'static str, Value)>, Strin
         let codes: Vec<&str> = plan.blockers.iter().map(|b| b.0).collect();
         return Err(format!("restore refused: {}", codes.join(", ")));
     }
-    let (top, prefix) = place(project)?;
+    let top = Path::new(project);
     let mut removed = 0;
-    for entry in plan.entries.iter().filter(|e| e.state == State::Added && inside(&prefix, &e.path)) {
+    for entry in plan.entries.iter().filter(|e| e.state == State::Added && inside(&e.path)) {
         let path = top.join(&entry.path);
         // What cannot be deleted is left out of the count; the rest still goes on.
         if path.exists() && std::fs::remove_file(&path).is_ok() {
@@ -298,13 +286,12 @@ fn apply(project: &str, plan: &Plan) -> Result<Vec<(&'static str, Value)>, Strin
         }
     }
     let write: Vec<&str> = plan.entries.iter().filter(|e| e.state != State::Added).map(|e| e.path.as_str()).collect();
-    let top_text = topics_server_files::paths::text(&top);
     let literal = [("GIT_LITERAL_PATHSPECS", "1".to_owned())];
     for batch in write.chunks(RESTORE_BATCH) {
         // `restore --worktree` moves neither HEAD nor the index.
         let mut args = vec!["restore", "--source", &plan.target, "--worktree", "--"];
         args.extend_from_slice(batch);
-        let out = git_env(&top_text, &args, &literal);
+        let out = git_env(project, &args, &literal);
         if !out.ok {
             return Err(out.stderr);
         }
