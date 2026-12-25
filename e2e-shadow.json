@@ -2,78 +2,6 @@
   "since": "2026-12-19T06:59:47.927Z",
   "flakes": [
     {
-      "file": "project-tabs.spec.ts",
-      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
-      "sha": "cb5fd964e0135418884deecd1d9c787ad80a69b8",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50818342158",
-      "shard": "4",
-      "at": "2026-12-21T14:23:33.767Z"
-    },
-    {
-      "file": "board-recapture-preview.spec.ts",
-      "title": "RECAPTURE-02: niente da avviare → nessuna foto finta, una nota col motivo",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(received).toHaveLength(expected)\n\nExpected length: 0\nReceived length: 1\nReceived array:  [{\"actorDeviceName\": null, \"actorPersonName\": null, \"author\": \"system\", \"content\": \"🧹 Cartella del worktree liberata: il ramo `topics/quiet-timber` è già in origin/main, la cartella era una copia in più. Per ripartire: `git switch topics/quiet-timber` (il ramo è intatto).\", \"createdAt\": \"2026-12-21T14:12:54.425Z\", \"id\": \"31860363-a606-4e9a-ad74-a7694d680869\", \"kind\": \"comment\", \"media\": [], \"mentions\": [], \"messageId\": null, \"origin\": \"system\", \"quiet\": null, \"taskId\": \"97132778-f9cd-4d2b-a7…",
-      "sha": "cb5fd964e0135418884deecd1d9c787ad80a69b8",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50818342158",
-      "shard": "5",
-      "at": "2026-12-21T14:26:13.035Z"
-    },
-    {
-      "file": "command-palette.spec.ts",
-      "title": "PALETTE-06: arrow keys move aria-selected between palette options",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toHaveAttribute(expected) failed\n\nLocator:  locator('[data-testid=\"command-palette\"]').locator('[data-cmd-idx=\"1\"]')\nExpected: \"true\"\nReceived: \"false\"\nTimeout:  10000ms\n\nCall log:\n  - Expect \"toHaveAttribute\" with timeout 10000ms\n  - waiting for locator('[data-testid=\"command-palette\"]').locator('[data-cmd-idx=\"1\"]')\n    24 × locator resolved to <button role=\"option\" data-cmd-idx=\"1\" aria-selected=\"false\" class=\"w-full px-3 h-11 flex items-center gap-2.5 text-left transition-colors text-app-text hover:bg-app-hover\">…</button>\n       - unexpected value \"false\"",
-      "sha": "cb5fd964e0135418884deecd1d9c787ad80a69b8",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50818342158",
-      "shard": "6",
-      "at": "2026-12-21T14:24:07.409Z"
-    },
-    {
-      "file": "sidebar-tab-states.spec.ts",
-      "title": "a closed row shows no command at rest and the archive glyph with Shift",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-order-id=\"5e9910f1-3fa6-4290-adeb-80a77d582ca9\"] [role=\"treeitem\"]').first().getByTestId('topic-row-close')\n    - locator resolved to <button type=\"button\" title=\"Chiudi\" data-testid=\"topic-row-close\" aria-label=\"Chiudi Shift-B-1797862631235\" class=\"tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11…",
-      "sha": "cb5fd964e0135418884deecd1d9c787ad80a69b8",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50818342158",
-      "shard": "6",
-      "at": "2026-12-21T14:24:07.409Z"
-    },
-    {
-      "file": "sheet-finger-follow.spec.ts",
-      "title": "SHEET-02: al rilascio decide il gesto, e una corsa breve e LENTA non chiude niente",
-      "project": "chromium-touch",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "TimeoutError: locator.tap: Timeout 15000ms exceeded.\nCall log:\n  - waiting for getByTestId('profile-home-tools').getByTestId('sidebar-topics-menu')\n    - locator resolved to <button type=\"button\" data-testid=\"sidebar-topics-menu\" class=\"inline-flex shrink-0 items-center justify-center whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 h-7 gap-1.5 rounded-lg px-2.5 text-prose font-medium text-app-text-secondary hover:bg-black/[0.05] hover:text-app-text dark:hover:bg-white/[0.08] min-h-11 -ml-2\">…</button>\n  - attempting tap action\n …",
-      "sha": "05d2afe1127ef0f31fce221217e065e2fa085159",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50822930269",
-      "shard": "2",
-      "at": "2026-12-21T14:47:09.814Z"
-    },
-    {
-      "file": "history-filters.spec.ts",
-      "title": "⌘K searches the whole history too, not its 40 newest rows",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toHaveAttribute(expected) failed\n\nLocator: getByTestId('command-palette')\nExpected: \"all\"\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toHaveAttribute\" with timeout 10000ms\n  - waiting for getByTestId('command-palette')",
-      "sha": "05d2afe1127ef0f31fce221217e065e2fa085159",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50822930269",
-      "shard": "2",
-      "at": "2026-12-21T14:47:09.814Z"
-    },
-    {
       "file": "right-click-menus.spec.ts",
       "title": "RC-08 editor tab: the file tab has its own menu",
       "project": "chromium",
@@ -24000,6 +23928,78 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/51696503470",
       "shard": "6",
       "at": "2026-12-25T01:12:04.040Z"
+    },
+    {
+      "file": "chat-my-messages.spec.ts",
+      "title": "nothing is readable above the line, and a wheel over it moves the chat once",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveCount(expected) failed\n\nLocator:  locator('[data-testid=\"my-prompt-line\"]')\nExpected: 0\nReceived: 1\nTimeout:  10000ms\n\nCall log:\n  - Expect \"toHaveCount\" with timeout 10000ms\n  - waiting for locator('[data-testid=\"my-prompt-line\"]')\n    24 × locator resolved to 1 element\n       - unexpected value \"1\"",
+      "sha": "35cbdbef8b435617e0e99704cf23f22f18b001f0",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51698925394",
+      "shard": "2",
+      "at": "2026-12-25T01:26:01.299Z"
+    },
+    {
+      "file": "sidebar-tab-states.spec.ts",
+      "title": "a closed row shows no command at rest and the archive glyph with Shift",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-order-id=\"816421e4-85c5-4cb5-968a-60c49ec517eb\"] [role=\"treeitem\"]').first().getByTestId('topic-row-close')\n    - locator resolved to <button type=\"button\" title=\"Chiudi\" data-testid=\"topic-row-close\" aria-label=\"Chiudi Shift-B-1798161319620\" class=\"tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11…",
+      "sha": "35cbdbef8b435617e0e99704cf23f22f18b001f0",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51698925394",
+      "shard": "2",
+      "at": "2026-12-25T01:26:01.299Z"
+    },
+    {
+      "file": "dashboard-consumi.spec.ts",
+      "title": "the row with your name opens Consumi: the hub's numbers in euro, the cap raised on the hub",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toContainText(expected) failed\n\nLocator: getByTestId('dashboard-pane').getByTestId('hub-usage-failure')\nExpected substring: \"Serve la tua firma\"\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toContainText\" with timeout 10000ms\n  - waiting for getByTestId('dashboard-pane').getByTestId('hub-usage-failure')",
+      "sha": "35cbdbef8b435617e0e99704cf23f22f18b001f0",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51698925394",
+      "shard": "6",
+      "at": "2026-12-25T01:28:59.708Z"
+    },
+    {
+      "file": "live-terminals.spec.ts",
+      "title": "LIVETERM-04: on the phone the branch is in the Topics menu, one tap away",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.tap: Timeout 15000ms exceeded.\nCall log:\n  - waiting for getByTestId('live-terminals')",
+      "sha": "35cbdbef8b435617e0e99704cf23f22f18b001f0",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51698925394",
+      "shard": "7",
+      "at": "2026-12-25T01:31:47.308Z"
+    },
+    {
+      "file": "chat-turn-end-still.spec.ts",
+      "title": "a reader who scrolled up with the wheel stays where they are when the turn ends",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: getByTestId('chat-streaming-indicator')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for getByTestId('chat-streaming-indicator')",
+      "sha": "35cbdbef8b435617e0e99704cf23f22f18b001f0",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51698925394",
+      "shard": "1",
+      "at": "2026-12-25T01:20:37.329Z"
+    },
+    {
+      "file": "sidebar-row-trail.spec.ts",
+      "title": "the arrow of a waiting parent takes the ink of its name, light and dark",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: getByRole('treeitem', { name: 'Viaggio d\\'estate', exact: true }).getByTestId('subagents-accordion')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for getByRole('treeitem', { name: 'Viaggio d\\'estate', exact: true }).getByTestId('subagents-accordion')",
+      "sha": "35cbdbef8b435617e0e99704cf23f22f18b001f0",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51698925394",
+      "shard": "8",
+      "at": "2026-12-25T01:30:34.052Z"
     }
   ]
 }
