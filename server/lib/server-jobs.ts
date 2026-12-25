@@ -8,7 +8,7 @@
  */
 
 export type JobOwner =
-  | { kind: "session"; sessionKey: string }
+  | { kind: "chat"; sessionKey: string }
   | { kind: "card"; taskId: string }
   /** Work of nobody's chat: a hook, a scheduled delivery, a sweep. */
   | { kind: "automation"; name: string };
@@ -31,7 +31,7 @@ let ended: EndedJob[] = [];
 
 /** The session-consumption key a job is billed to. */
 export function unitKeyOf(owner: JobOwner): string {
-  if (owner.kind === "session") return owner.sessionKey;
+  if (owner.kind === "chat") return owner.sessionKey;
   return owner.kind === "card" ? `card:${owner.taskId}` : `automation:${owner.name}`;
 }
 

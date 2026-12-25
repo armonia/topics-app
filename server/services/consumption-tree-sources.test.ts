@@ -77,7 +77,7 @@ describe("work the consumption tree has to name", () => {
     const result = await executeTool("bash", { command: BURN }, { workspace: scratch(), sessionKey: CHAT });
     expect(result.isError).toBeFalsy();
     const jobs = listEndedJobs();
-    expect(jobs.map((j) => j.owner)).toEqual([{ kind: "session", sessionKey: CHAT }]);
+    expect(jobs.map((j) => j.owner)).toEqual([{ kind: "chat", sessionKey: CHAT }]);
     expect(jobs[0]!.cpuSeconds).toBeGreaterThan(0);
     const root = await read(tables([SERVER], [SERVER], reapedBy(jobs)));
     expect(find(root, `${CHAT}:finished`)!.cpuPct).toBeGreaterThan(0);
