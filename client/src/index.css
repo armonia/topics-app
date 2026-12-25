@@ -1249,7 +1249,8 @@ html {
     position: absolute;
     inset-inline: var(--sidebar-float-inset);
     z-index: -1;
-    @apply backdrop-blur-xs backdrop-saturate-150;
+    /* 2px: WebKit scales the radius with the display, and 4px turned the rows into a smear on Retina. */
+    @apply backdrop-blur-[2px] backdrop-saturate-150;
     opacity: 0;
     transition: opacity var(--motion-fast);
   }
