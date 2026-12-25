@@ -2,6 +2,7 @@
 //!
 //! As in Bun, none of them asks who is calling.
 
+use crate::wire::chat_around::person::Person;
 use std::sync::Arc;
 
 use axum::body::Body;
@@ -61,7 +62,13 @@ async fn answer_brake(app: Arc<App>, ctx: Ctx, req: Request, verb: &'static str)
     // `/api/usage/weekly-budgets/<project>/<verb>`, the project still encoded.
     let segment = path.split('/').nth(4).unwrap_or("");
     let Some(project) = topics_server_usage::js::decode_uri_component(segment) else { return Reply::error(500, "Internal Server Error") };
-    let Ok(body) = axum::body::to_bytes(req.into_body(), MAX_BODY).await else { return Reply::error(413, "Payload Too Large") };
+    let (parts, body) = req.into_parts();
+    let Ok(body) = axum::body::to_bytes(body, MAX_BODY).await else { return Reply::error(413, "Payload Too Large") };
+    // An agent must not raise or lift its own brake.
+    let target = parts.uri.path_and_query().map(|p| p.as_str()).unwrap_or_default();
+    if !tokio::task::block_in_place(|| Person::new(&app, &ctx).verified(parts.method.as_str(), target, &parts.headers, &body)) {
+        return Reply::json_status(403, Person::only_body("answering the weekly budget brake"));
+    }
     let answer = match BudgetAnswer::parse(verb, &body) {
         Some(Ok(answer)) => answer,
         Some(Err((status, message))) => return plain(status, &serde_json::json!({ "error": message })),
