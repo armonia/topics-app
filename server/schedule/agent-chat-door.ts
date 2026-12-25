@@ -21,6 +21,7 @@ import { internalAbortRequest } from "../lib/abort-cause";
 import { resendChainOf } from "../lib/resend-count";
 import { FINESTRA_RIPRESA_MS, MAX_RESUME_ATTEMPTS, sessionHasOpenQuestion } from "../lib/ripresa-boot";
 import type { AgentChatDoor } from "./agent-action";
+import { chatIsLooser } from "./unsigned-start";
 
 export interface AgentChatDoorDeps {
   db: Database;
@@ -29,7 +30,7 @@ export interface AgentChatDoorDeps {
   /** A turn is streaming or held open for this chat right now (the live registry). */
   turnLive(sessionKey: string): boolean;
   /** Creates a chat for a job's turn, without an initial message. Returns its session key. */
-  createChat(input: { name: string; projectId: string | null; agentId?: string }): string;
+  createChat(input: { name: string; projectId: string | null; agentId?: string; unsignedStart: string | null }): string;
   /** Archives the chat with all the consequences a person's archiving has. */
   archiveChat(sessionKey: string): void;
   now?: () => number;
@@ -99,8 +100,9 @@ export function createAgentChatDoor(deps: AgentChatDoorDeps): AgentChatDoor {
     route: deps.route,
     createChat: (job) => {
       const agentId = (job.action as { agentId?: string }).agentId;
-      return deps.createChat({ name: job.name, projectId: job.projectId, ...(agentId ? { agentId } : {}) });
+      return deps.createChat({ name: job.name, projectId: job.projectId, unsignedStart: job.unsignedStart, ...(agentId ? { agentId } : {}) });
     },
+    tooLoose: (sessionKey, job) => chatIsLooser(db, job.unsignedStart, sessionKey),
     turnOpen: (sessionKey) => deps.turnLive(sessionKey) || cutAwaitingResume(sessionKey),
     sent: (sessionKey, clientMessageId) => !!userRowOf(sessionKey, clientMessageId),
     finalText(sessionKey, clientMessageId) {

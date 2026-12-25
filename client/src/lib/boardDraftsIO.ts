@@ -16,6 +16,16 @@ export async function uiGet<T>(key: string): Promise<T | null> {
   } catch { return null; }
 }
 
+/** A read that failed and a key never written are two answers. */
+export async function uiRead<T>(key: string): Promise<{ ok: true; value: T | null } | { ok: false }> {
+  try {
+    const r = await apiFetch(`/api/ui-state/${key}`); // PANE-01-ALLOWED: draft keys, not pane state
+    if (!r.ok) return { ok: false };
+    const d = await r.json();
+    return { ok: true, value: (d?.value ?? null) as T | null };
+  } catch { return { ok: false }; }
+}
+
 const draftTimers = new Map<string, ReturnType<typeof setTimeout>>();
 /** The value each armed timer is going to send: what a page-exit flush sends instead. */
 const draftPending = new Map<string, unknown>();
@@ -32,22 +42,30 @@ const UNLOAD_BODY_MAX = 60_000;
 let unloadBytesInFlight = 0;
 const encoder = new TextEncoder();
 
-function sendDraft(key: string, value: unknown, keepalive: boolean): void {
+/** `false` when the write did not land. */
+export function uiPut(key: string, value: unknown, keepalive: boolean): Promise<boolean> {
   const body = JSON.stringify(value);
   const bytes = keepalive ? encoder.encode(body).length : 0;
   const fitsUnloadBudget = keepalive && unloadBytesInFlight + bytes <= UNLOAD_BODY_MAX;
   if (fitsUnloadBudget) unloadBytesInFlight += bytes;
-  const settle = (): void => { if (fitsUnloadBudget) unloadBytesInFlight -= bytes; };
+  const settle = (ok: boolean): boolean => {
+    if (fitsUnloadBudget) unloadBytesInFlight -= bytes;
+    return ok;
+  };
   try {
     // PANE-01-ALLOWED: draft keys, not pane state
-    apiFetch(`/api/ui-state/${key}`, {
+    return apiFetch(`/api/ui-state/${key}`, {
       method: 'PUT', headers: { 'Content-Type': 'application/json' }, body,
       keepalive: fitsUnloadBudget,
-    }).then(settle, settle);
+    }).then((r) => settle(r.ok), () => settle(false));
   } catch {
-    settle();
+    return Promise.resolve(settle(false));
   }
 }
+
+/** Stores with a queue of their own, flushed with the others. */
+const exitFlushes = new Set<() => void>();
+export const onDraftFlush = (flush: () => void): void => { exitFlushes.add(flush); };
 
 export function uiPutDebounced(key: string, value: unknown, ms = 800): void {
   const t = draftTimers.get(key);
@@ -56,7 +74,7 @@ export function uiPutDebounced(key: string, value: unknown, ms = 800): void {
   draftTimers.set(key, setTimeout(() => {
     draftTimers.delete(key);
     draftPending.delete(key);
-    sendDraft(key, value, false);
+    void uiPut(key, value, false);
   }, ms));
 }
 
@@ -68,12 +86,13 @@ export function uiPutDebounced(key: string, value: unknown, ms = 800): void {
  * pagehide flush of the pane store and of the per-record browser stores.
  */
 export function flushBoardDrafts(): void {
+  for (const flush of exitFlushes) flush();
   if (!draftTimers.size) return;
   const pending = [...draftPending];
   for (const t of draftTimers.values()) clearTimeout(t);
   draftTimers.clear();
   draftPending.clear();
-  for (const [key, value] of pending) sendDraft(key, value, true);
+  for (const [key, value] of pending) void uiPut(key, value, true);
 }
 
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {

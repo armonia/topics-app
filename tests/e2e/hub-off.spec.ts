@@ -122,7 +122,7 @@ test.describe("Without the hub, no trace", () => {
     await expect(page.getByLabel("Topics sidebar")).toBeVisible();
     await expectNoHubTrace(page);
     // The row is the self-check's too: present without the hub, with no hub data in it.
-    await expect(page.getByTestId("sidebar-automations")).toBeVisible();
+    await expect(page.getByTestId("sidebar-agents")).toBeVisible();
     await page.mouse.move(0, 0);
     await page.screenshot({ path: testInfo.outputPath("vero-via-sistema-piccolo-senza-hub-scuro.png") });
 
@@ -140,7 +140,7 @@ test.describe("Without the hub, no trace", () => {
       await goToApp(page);
       await openMainChat(page, scene!);
       await expectNoHubTrace(page);
-      await expect(page.getByTestId("sidebar-automations")).toBeVisible();
+      await expect(page.getByTestId("sidebar-agents")).toBeVisible();
       await page.emulateMedia({ colorScheme: "dark" });
       await page.mouse.move(0, 0);
       await page.screenshot({ path: testInfo.outputPath("vero-via-sistema-piccolo-scuro.png") });
@@ -160,7 +160,7 @@ test.describe("Without the hub, no trace", () => {
       await expect(page.getByLabel("Topics sidebar")).toBeVisible({ timeout: 30_000 });
       await expectNoHubTrace(page);
       // A page loaded with the hub down has never read it: the row stays, with no hub trace.
-      await expect(page.getByTestId("sidebar-automations")).toBeVisible();
+      await expect(page.getByTestId("sidebar-agents")).toBeVisible();
       await expectNoPaletteEntry(page);
       expect(errors).toEqual([]);
     } finally {

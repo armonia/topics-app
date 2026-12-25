@@ -1,6 +1,8 @@
 /**
  * WebSocket `open`: what a socket of each kind (voice bridge, browser pane, terminal, app window) is given when it connects.
  */
+import { sharedTurnCeiling } from "../services/turn-ceiling";
+import { queuedTurnFrame } from "../boot/turn-ceiling-wiring";
 import { providerHold, planUsage } from "../lib/provider-hold";
 import { providerHoldFrame } from "../lib/provider-hold-broadcast";
 import { swapFreezeViews } from "../lib/swap-freeze-hold";
@@ -302,6 +304,10 @@ export function createWsOpen(scope: Pick<AfterHttp, "browserService" | "browserW
       // learns here which turns ended while it was away, and its queue drains
       // on this, not on a streaming flag the reconnect reset.
       inviaIniziale({ type: "turn:snapshot", ...turnLedger.snapshot() });
+      // The chats waiting their place under the machine ceiling: after the snapshot, which clears them in the window.
+      for (const sessionKey of sharedTurnCeiling()?.queued() ?? []) {
+        if (catchupWanted(ctx.getTopicBySessionKey(sessionKey)?.id)) inviaIniziale(queuedTurnFrame(sessionKey, true));
+      }
       // The feed only says CHANGES, so a window that connects mid-turn would stay
       // on `think` until the next one: tell it what each open turn is doing now.
       // To this socket alone. `inviaIniziale` asks a guest for the grant on the

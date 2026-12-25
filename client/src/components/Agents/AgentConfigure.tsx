@@ -1,17 +1,10 @@
 /**
- * CONFIGURE, ON ITS OWN PAGE (AGENTS-NAV-01, AGENTS-02).
- *
- * A column of sections (Identity, Craft, Channels and chats, People, Scheduled
- * jobs, Tools, Memory, Model and account, Received context, Files and
- * backup), each with its own address (`agentsNav.ts`), so a reload stays on
- * the same section instead of landing back on the first one. On a phone the
- * column is a list that opens the section (`sm:` breakpoint): there is no
- * room for both at once.
+ * CONFIGURE (AGENTS-02): one row for each thing to know of an agent, opening in
+ * place on the sections about it. Each section keeps its own address
+ * (`agentsNav.ts`), so a link and a reload open the same one.
  */
-import { useEffect, useState } from 'react';
-import {
-  Archive, Bot, Briefcase, Brain, Clock, MessageSquare, Settings2, ShieldCheck, Sparkles, Users, Wrench,
-} from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Bot, Brain, ChevronDown, ChevronRight, Clock, MessageSquare, Settings2, Sparkles, Wrench } from 'lucide-react';
 import { useLocale, useT } from '../../hooks/useT';
 import { useTokenText } from '../../hooks/useTokenText';
 import { shortTokens } from '../../lib/formatTokens';
@@ -21,26 +14,23 @@ import { useChannelPlaces, useChannelTitles } from '../../state/agentGroups';
 import { FIELD, SAVE, AgentJobsSection, AgentModelSection, BTN } from './AgentConfigPieces';
 import { ChannelTree } from './ChannelTree';
 import { InheritedRow } from './InheritedRow';
-import { CONFIGURE_SECTIONS, UNDERSTAND_SECTIONS, type ConfigureSection } from './configureSections';
+import type { ConfigureSection } from './configureSections';
 import { useConfigSummary } from './configSummary';
 import { useStoppedLog } from './useStoppedLog';
 import { useAgo } from './useAgo';
 import { CHANNEL_MARKS } from '../../lib/brandIcons';
 import { Select } from '../Shared/Select';
+import { RowButton } from '../../ui/primitives/Button';
 import type { Registry } from '../../state/agentRegistry';
 import { parseIdentity, writeIdentity } from '../../../../shared/agent-identity';
 import { useTextDraft } from '../../hooks/useTextDraft';
+import { DraftConflict } from '../Shared/DraftConflict';
 
 type Agent = Registry['agents'][number];
 type Post = (kind: string, body: object) => Promise<boolean>;
 
 const CHANNEL_BRAND: Record<string, string> = { discord: 'Discord', whatsapp: 'WhatsApp', telegram: 'Telegram' };
 
-
-const SECTION_ICON: Record<ConfigureSection, typeof Bot> = {
-  identity: Bot, job: Briefcase, channels: MessageSquare, people: Users, permissions: ShieldCheck, jobs: Clock,
-  tools: Wrench, memory: Brain, model: Sparkles, context: Settings2, files: Archive,
-};
 
 const STOPPED_REASONS = [
   'da_un_nostro_bot', 'senza_menzione', 'bot_senza_menzione', 'gruppo_spento',
@@ -64,12 +54,12 @@ function IdentitySection({ agent, post, onNavigate }: { agent: Agent; post: Post
   }, [agent.id]);
   const identity = parseIdentity(agent.persona['IDENTITY.md'] ?? '');
   const [name, setName] = useState(identity.name);
-  const [soul, setSoul, clearSoul] = useTextDraft(`agent:${agent.id}:soul`, agent.persona['SOUL.md'] ?? '');
+  const [soul, setSoul, clearSoul, soulConflict] = useTextDraft(`agent:${agent.id}:soul`, agent.persona['SOUL.md'] ?? '');
   const dirty = name !== identity.name || soul !== (agent.persona['SOUL.md'] ?? '');
   const save = () => {
     void post('persona', { agent: agent.id, file: 'IDENTITY.md', text: writeIdentity(agent.persona['IDENTITY.md'] ?? '', { name }) });
   };
-  const saveSoul = () => void post('persona', { agent: agent.id, file: 'SOUL.md', text: soul }).then((ok) => { if (ok) clearSoul(soul); });
+  const saveSoul = () => soulConflict ? undefined : void post('persona', { agent: agent.id, file: 'SOUL.md', text: soul }).then((ok) => { if (ok) clearSoul(soul); });
   return (
     <div className="space-y-4">
       <label className="block text-mini text-app-text-secondary">{tr('agentConfig.identity.name')}
@@ -85,6 +75,7 @@ function IdentitySection({ agent, post, onNavigate }: { agent: Agent; post: Post
           detail={(
             <div className="space-y-2">
               <p>{tr('agentConfig.identity.soulBase')}: {tr('agentConfig.inherited.fromBase')}</p>
+              <DraftConflict conflict={soulConflict} />
               <label className="block">{tr('agentConfig.identity.soulOwn')}
                 <textarea data-testid="agent-soul-own" value={soul} onChange={(e) => setSoul(e.target.value)} rows={5} className={`mt-1 font-mono ${FIELD}`} placeholder={tr('agentConfig.inherited.soulEmpty')} />
               </label>
@@ -121,13 +112,14 @@ function IdentitySection({ agent, post, onNavigate }: { agent: Agent; post: Post
 function JobSection({ agent, post }: { agent: Agent; post: Post }) {
   const tr = useT();
   const identity = parseIdentity(agent.persona['IDENTITY.md'] ?? '');
-  const [job, setJob, clearJob] = useTextDraft(`agent:${agent.id}:job`, identity.job);
+  const [job, setJob, clearJob, jobConflict] = useTextDraft(`agent:${agent.id}:job`, identity.job);
   return (
     <label className="block text-mini text-app-text-secondary">{tr('agentConfig.identity.job')}
+      <DraftConflict conflict={jobConflict} />
       <input data-testid="agent-job-field" value={job} onChange={(e) => setJob(e.target.value)} className={`mt-1 ${FIELD}`} />
       <button
         type="button" data-testid="agent-job-field-save" disabled={job === identity.job} className={`mt-2 ${SAVE}`}
-        onClick={() => void post('persona', { agent: agent.id, file: 'IDENTITY.md', text: writeIdentity(agent.persona['IDENTITY.md'] ?? '', { job }) }).then((ok) => { if (ok) clearJob(job); })}
+        onClick={() => jobConflict ? undefined : void post('persona', { agent: agent.id, file: 'IDENTITY.md', text: writeIdentity(agent.persona['IDENTITY.md'] ?? '', { job }) }).then((ok) => { if (ok) clearJob(job); })}
       >{tr('agentConfig.save')}</button>
     </label>
   );
@@ -446,23 +438,38 @@ function FilesSection({ agent }: { agent: Agent }) {
   );
 }
 
+/** Six things to know of an agent, plus its timed jobs: each row holds the sections about it. */
+const ROWS: readonly { id: ConfigureSection; Icon: typeof Bot; sections: readonly ConfigureSection[] }[] = [
+  { id: 'identity', Icon: Bot, sections: ['identity', 'job'] },
+  { id: 'channels', Icon: MessageSquare, sections: ['channels', 'people', 'permissions'] },
+  { id: 'jobs', Icon: Clock, sections: ['jobs'] },
+  { id: 'tools', Icon: Wrench, sections: ['tools'] },
+  { id: 'memory', Icon: Brain, sections: ['memory'] },
+  { id: 'model', Icon: Sparkles, sections: ['model'] },
+  { id: 'context', Icon: Settings2, sections: ['context', 'files'] },
+];
+
 export function AgentConfigure({
   agent, allAgents, post, section, onSection,
 }: {
   agent: Agent; allAgents: { id: string; name: string }[]; post: Post;
+  /** The section the address names: its row is open. */
   section: ConfigureSection; onSection: (s: ConfigureSection) => void;
 }) {
   const tr = useT();
   const titles = useChannelTitles();
   const places = useChannelPlaces();
-  // Reaching a non-default section (an onSection link, not the plain tab
-  // switch which always defaults to 'identity') means the content, not the
-  // section list, is the intended target: open it directly on phone, same
-  // as a link does on desktop.
-  const [mobileOpen, setMobileOpen] = useState(section !== 'identity');
+  const summary = useConfigSummary(agent);
+  // The row of the address opens; closing it leaves them all shut.
+  const [shut, setShut] = useState(false);
+  const at = useRef<HTMLDivElement | null>(null);
+  // A link to a section inside a row lands on that section, not on the row's top.
+  useEffect(() => {
+    if (section !== 'identity') at.current?.querySelector(`[data-section="${section}"]`)?.scrollIntoView({ block: 'nearest' });
+  }, [section]);
 
-  const content = (() => {
-    switch (section) {
+  const content = (id: ConfigureSection) => {
+    switch (id) {
       case 'identity': return <IdentitySection agent={agent} post={post} onNavigate={onSection} />;
       case 'job': return <JobSection agent={agent} post={post} />;
       case 'channels': return <ChannelTree agent={agent} post={post} allAgents={allAgents} titles={titles} places={places} />;
@@ -475,39 +482,38 @@ export function AgentConfigure({
       case 'context': return <ContextSection agentId={agent.id} />;
       case 'files': return <FilesSection agent={agent} />;
     }
-  })();
-
-  const summary = useConfigSummary(agent);
+  };
 
   return (
-    <div data-testid="agent-configure" className="flex flex-col gap-4 sm:flex-row">
-      <nav data-testid="agent-configure-nav" className={`w-full flex-shrink-0 sm:block sm:w-60 ${mobileOpen ? 'hidden' : ''}`}>
-        <ul className="space-y-0.5">
-          {CONFIGURE_SECTIONS.map((s) => {
-            const Icon = SECTION_ICON[s];
-            return (
-              <li key={s}>
-                {s === UNDERSTAND_SECTIONS[0] && <p data-testid="agent-configure-understand" className="px-2 pb-1 pt-3 text-mini font-semibold uppercase tracking-wide text-app-text-muted">{tr('agentConfig.understand')}</p>}
-                <button
-                  type="button" data-testid="agent-configure-section" aria-current={s === section}
-                  onClick={() => { onSection(s); setMobileOpen(true); }}
-                  className={`flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-mini ${s === section ? 'bg-app-hover font-semibold text-app-text' : 'text-app-text-secondary hover:bg-app-hover'}`}
-                >
-                  <Icon size={13} className="flex-shrink-0" aria-hidden="true" />
-                  <span className="min-w-0 flex-1 truncate">{tr(`agentConfig.section.${s}` as 'agentConfig.section.identity')}</span>
-                  {summary[s] && <span data-testid="agent-configure-summary" className="flex-shrink-0 font-normal text-app-text-muted">{summary[s]}</span>}
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      </nav>
-      <div data-testid="agent-configure-content" className={`min-w-0 flex-1 ${mobileOpen ? '' : 'hidden sm:block'}`}>
-        <button type="button" data-testid="agent-configure-back" onClick={() => setMobileOpen(false)} className="mb-2 text-mini text-app-text-secondary hover:text-app-text sm:hidden">
-          ← {tr(`agentConfig.section.${section}` as 'agentConfig.section.identity')}
-        </button>
-        {content}
-      </div>
+    <div ref={at} data-testid="agent-configure" className="overflow-hidden rounded border border-app-border bg-surface">
+      {ROWS.map(({ id, Icon, sections }) => {
+        const open = !shut && sections.includes(section);
+        const Chevron = open ? ChevronDown : ChevronRight;
+        return (
+          <section key={id} data-testid="agent-configure-row" data-row={id} className="border-b border-app-border-subtle last:border-b-0">
+            <RowButton
+              data-testid="agent-configure-section" aria-expanded={open}
+              onClick={() => { if (open) setShut(true); else { setShut(false); onSection(id); } }}
+              className="flex min-h-12 items-center gap-3 px-3 py-2"
+            >
+              <Icon size={16} className="flex-none text-app-text-secondary" aria-hidden="true" />
+              <span className="min-w-0 flex-1 text-compact font-medium text-app-text">{tr(`ag.configure.${id}`)}</span>
+              {summary[id] && <span data-testid="agent-configure-summary" className="truncate text-mini text-app-text-secondary">{summary[id]}</span>}
+              <Chevron size={14} className="flex-none text-app-text-muted" aria-hidden="true" />
+            </RowButton>
+            {open && (
+              <div data-testid="agent-configure-content" className="space-y-5 px-3 pb-4 pl-10 @max-3xl:pl-3">
+                {sections.map((s) => (
+                  <div key={s} data-section={s}>
+                    {sections.length > 1 && <h3 className="m-0 mb-2 text-compact font-semibold text-app-text">{tr(`agentConfig.section.${s}` as 'agentConfig.section.identity')}</h3>}
+                    {content(s)}
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        );
+      })}
     </div>
   );
 }

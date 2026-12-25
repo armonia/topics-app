@@ -20,6 +20,7 @@ import { createVoiceRouter } from "../routes/voice";
 import { createMediaRouter } from "../routes/media";
 import { createDiskSpaceRouter } from "../routes/disk-space";
 import { spaceEntries } from "../lib/disk-space-entries";
+import { rustCheckouts } from "../services/disk-space-rust-checkouts";
 import { createDiskSpaceService } from "../services/disk-space-service";
 import { tempHygieneFolders } from "../services/temp-hygiene-service";
 import { resolveWorktreeDiskFloorGb } from "../services/app-settings";
@@ -72,6 +73,7 @@ import { sessionBackgroundState, sessionHasBackgroundWork } from "../providers/b
 import { runningScripts } from "../routes/processes-state";
 import { subagentWakeState } from "../lib/subagent-runtime";
 import { configureNativeSubagents } from "../lib/native-subagents";
+import { wireTurnCeiling } from "./turn-ceiling-wiring";
 import { defaultLifecycleHooks } from "../services/lifecycle-hooks";
 import { topicSubject } from "../../shared/attention";
 import type { Complete } from "../services/voice-call/brain";
@@ -96,6 +98,9 @@ export function bootRoutersFirst(scope: AfterTracker) {
   // arm the `browser:force-open` fallback and to answer `visible` truthfully.
   const paneAttachedTo = (contextId: string): boolean => hasAttachedPane(browserWsClients.get(contextId));
 
+  // Before any route can start a turn: self-started turns wait their place on the machine.
+  wireTurnCeiling({ activeStreams, turnLedger, broadcast: (frame) => broadcastToAll(frame) });
+
   const topicsRouter = createTopicsRouter(ctx, browserService, paneAttachedTo, {
     hooks: defaultLifecycleHooks(),
     exposeGoalLoop: (l) => { late.goalLoop = l; },
@@ -114,7 +119,8 @@ export function bootRoutersFirst(scope: AfterTracker) {
 
   const diskSpace = createDiskSpaceService({
     dataDir: ctx.APP_DATA_DIR,
-    entries: spaceEntries({ mediaDir: join(ctx.APP_DATA_DIR, "media"), tempFolders: () => tempHygieneFolders(ctx.APP_DATA_DIR) }),
+    entries: spaceEntries({ mediaDir: join(ctx.APP_DATA_DIR, "media"), tempFolders: () => tempHygieneFolders(ctx.APP_DATA_DIR),
+      rust: { ...rustCheckouts(ctx.db), packageDir: join(ctx.APP_DATA_DIR, "empty-cargo-package") } }),
     lowBelowGb: () => resolveWorktreeDiskFloorGb(),
   });
   const diskSpaceRouter = createDiskSpaceRouter(ctx, diskSpace);

@@ -2,9 +2,6 @@
   "client/src/components/Shared/TabSheetBody.tsx": {
     "draft": "browser address bar: an address, pre-filled from the page"
   },
-  "client/src/components/Shared/tabSheetControls.tsx": {
-    "renameDraft": "rename in place of a short name, the old one is already on screen"
-  },
   "client/src/components/Browser/BrowserDevControls.tsx": {
     "query": "search box: retyped in a second, never sent anywhere"
   },
@@ -68,16 +65,6 @@
   },
   "client/src/components/Agents/AgentConfigure.tsx": {
     "name": "short name or identifier, not a sentence"
-  },
-  "client/src/components/Agents/AgentOverview.tsx": {
-    "name": "short name or identifier, not a sentence"
-  },
-  "client/src/components/Automations/ScheduledJobsSection.tsx": {
-    "draft.name": "short name or identifier, not a sentence",
-    "draft.cron": "short name or identifier, not a sentence",
-    "draft.timeZone": "short name or identifier, not a sentence",
-    "draft.commandLine": "command line: may carry a token, never stored in the browser",
-    "draft.cwd": "path or address, not a sentence"
   },
   "client/src/components/Settings/IdentitySection.tsx": {
     "bozzaNome": {
@@ -180,5 +167,21 @@
   },
   "client/src/components/Shared/RenameField.tsx": {
     "draft": "rename in place of a short name, the old one is already on screen"
+  },
+  "client/src/components/Chat/PromptList.tsx": {
+    "query": "search box: retyped in a second, never sent anywhere"
+  },
+  "client/src/components/Agents/NewAgentForm.tsx": {
+    "name": "short name or identifier, not a sentence"
+  },
+  "client/src/components/Automations/JobPanel.tsx": {
+    "draft.name": "short name or identifier, not a sentence",
+    "draft.commandLine": "command line: may carry a token, never stored in the browser",
+    "draft.cwd": "path or address, not a sentence",
+    "draft.cron": "short name or identifier, not a sentence",
+    "draft.timeZone": "short name or identifier, not a sentence"
+  },
+  "client/src/components/Board/BoardSettingsPanel.tsx": {
+    "text": "deploy command: a command may carry a token, never stored in the browser"
   }
 }

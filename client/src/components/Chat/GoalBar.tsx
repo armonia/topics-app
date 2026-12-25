@@ -38,6 +38,7 @@ import { POPOVER_ITEM } from '../../lib/popoverStyles';
 import { DockedStripPanel } from './DockedStripPanel';
 import { useDisclosureToggle } from './transcriptDisclosure';
 import { useTextDraft } from '../../hooks/useTextDraft';
+import { DraftConflict } from '../Shared/DraftConflict';
 
 interface Props {
   goal: TopicGoal;
@@ -93,7 +94,7 @@ export function GoalBar({ goal, fallback, onClose, onEdit, onStopLoop, onPromote
   const setExpanded = onExpandedChange ?? setLocalExpanded;
   const disclose = useDisclosureToggle();
   const [editing, setEditing] = useState(false);
-  const [draft, setDraft, clearDraft] = useTextDraft(`goal:${goal.id}`, goal.content);
+  const [draft, setDraft, clearDraft, goalConflict] = useTextDraft(`goal:${goal.id}`, goal.content);
   // The write is in flight. Two jobs: no second write (Enter and then the blur
   // of a click elsewhere called `commit` twice), and no closing the field before
   // the server has answered.
@@ -156,6 +157,8 @@ export function GoalBar({ goal, fallback, onClose, onEdit, onStopLoop, onPromote
   // `onEdit`).
   async function commit() {
     if (saving) return;
+    // Changed meanwhile and not chosen: leave, keep the draft, write nothing.
+    if (goalConflict) { setEditing(false); return; }
     const next = draft.trim();
     if (!next || next === goal.content) {
       clearDraft();
@@ -176,6 +179,8 @@ export function GoalBar({ goal, fallback, onClose, onEdit, onStopLoop, onPromote
 
   if (editing) {
     return (
+      <>
+      <DraftConflict conflict={goalConflict} />
       <div
         data-testid="goal-bar-edit"
         className={`${CHAT_STRIP_NEUTRAL} flex items-center gap-2 px-2.5 py-1.5`}
@@ -197,6 +202,7 @@ export function GoalBar({ goal, fallback, onClose, onEdit, onStopLoop, onPromote
           placeholder={tr('goal.placeholder')}
         />
       </div>
+      </>
     );
   }
 

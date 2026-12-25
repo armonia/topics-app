@@ -1,12 +1,13 @@
 /**
  * The jobs Topics runs itself, read from `/api/scheduled-jobs` and nowhere
  * else: no hub and no jarvis-channels in the way. The list is read when the
- * view opens, every few seconds while it is visible, and again after each
+ * view opens, every few seconds while it is on screen (a list that did not
+ * change is answered with no body), and again after each
  * write, so the screen shows what the server answered.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { startVisibleInterval } from '../../state/documentVisibility';
-import { scheduledJobsApi, type JobInput, type JobRun, type ScheduledJob } from '../../lib/scheduledJobs';
+import { scheduledJobsApi, shownVersion, type JobInput, type JobRun, type ScheduledJob } from '../../lib/scheduledJobs';
 
 const REFRESH_MS = 4000;
 
@@ -28,17 +29,19 @@ export interface ScheduledJobsData {
   reload(): Promise<void>;
 }
 
-export function useScheduledJobs(): ScheduledJobsData {
+export function useScheduledJobs(onScreen = true): ScheduledJobsData {
   const [jobs, setJobs] = useState<ScheduledJob[] | null>(null);
   const [failing, setFailing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const alive = useRef(true);
+  const etag = useRef<string | null>(null);
 
   const read = useCallback(async () => {
     try {
-      const { jobs: list } = await scheduledJobsApi.list();
+      const answer = await scheduledJobsApi.listIfChanged(etag.current);
       if (!alive.current) return;
-      setJobs(list); setFailing(false);
+      if (answer) { etag.current = answer.etag; setJobs(answer.data.jobs); }
+      setFailing(false);
     } catch {
       if (alive.current) setFailing(true);
     }
@@ -46,11 +49,11 @@ export function useScheduledJobs(): ScheduledJobsData {
 
   useEffect(() => {
     alive.current = true;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- first read on mount: the state is set after the fetch resolves
+    if (!onScreen) return () => { alive.current = false; };
     void read();
     const stop = startVisibleInterval(() => { void read(); }, REFRESH_MS);
     return () => { alive.current = false; stop(); };
-  }, [read]);
+  }, [read, onScreen]);
 
   const write = useCallback(async (action: () => Promise<unknown>) => {
     setError(null);
@@ -62,13 +65,16 @@ export function useScheduledJobs(): ScheduledJobsData {
   const runs = useCallback((id: string) => scheduledJobsApi.runs(id).catch(() => [] as JobRun[]), []);
   const clearError = useCallback(() => setError(null), []);
 
+  /** The version on screen when the person acts: a job rewritten since is refused, not switched on. */
+  const seen = (id: string) => shownVersion(jobs, id);
+
   return {
     jobs, failing, error,
     create: (input) => write(() => scheduledJobsApi.create(input)),
-    update: (id, input) => write(() => scheduledJobsApi.update(id, input)),
+    update: (id, input) => write(() => scheduledJobsApi.update(id, input, seen(id))),
     remove: (id) => write(() => scheduledJobsApi.remove(id)),
-    runNow: (id) => write(() => scheduledJobsApi.runNow(id)),
-    convertToCard: (id, projectId) => write(() => scheduledJobsApi.convertToCard(id, projectId)),
+    runNow: (id) => write(() => scheduledJobsApi.runNow(id, seen(id))),
+    convertToCard: (id, projectId) => write(() => scheduledJobsApi.convertToCard(id, projectId, seen(id))),
     runs,
     clearError,
     reload: read,

@@ -116,6 +116,8 @@ export interface ChatMessage extends Message {
   usageCompletionTokens?: number | null;
   /** Best-effort cost in USD cents. May be null even when token counts exist. */
   costCents?: number | null;
+  /** Estimated points of an account's week (100 = the whole week), computed by the server on read; absent when the quota history cannot tell. */
+  quotaPct?: number | null;
   /**
    * Lo SCORPORO di `usagePromptTokens`: quanta parte era cache. Quote DISGIUNTE —
    * prompt = fresco + read + creation + creation1h, e `cacheCreationTokens` NON
@@ -140,6 +142,8 @@ export interface ChatMessage extends Message {
 
 export interface CreateTopicRequest {
   name: string;
+  /** 'auto' = born with its first words, until the AI names it. */
+  nameSource?: 'auto';
   parentId?: string;
   color?: string;
   icon?: string;
@@ -153,6 +157,8 @@ export interface CreateTopicRequest {
 
 export interface UpdateTopicRequest {
   name?: string;
+  /** 'auto' = the first words, until the AI names the chat. Absent = the person named it. */
+  nameSource?: 'auto';
   color?: string;
   icon?: string;
   parentId?: string;
@@ -455,6 +461,15 @@ export interface WSTurnStateMessage extends ServerTurnState {
   sessionKey: string;
 }
 
+/** A chat entered or left the line of the machine's turn ceiling (`state/turnQueued.ts`). */
+export interface WSTurnQueuedMessage {
+  type: 'turn:queued';
+  /** "Mac" or "computer": the server's own. */
+  machine?: string;
+  sessionKey: string;
+  queued: boolean;
+}
+
 /** Every open turn when the socket opens: a session not listed has none. */
 export interface WSTurnSnapshotMessage {
   type: 'turn:snapshot';
@@ -518,6 +533,7 @@ export interface WSStreamEndMessage {
   usageCompletionTokens?: number;
   /** Cost in cents (USD). Computed via `calculateCost` from prompt+completion. */
   costCents?: number;
+  quotaPct?: number;
   /** Il modello del turno, accanto al costo che ha prodotto. */
   model?: string;
   /** Lo scorporo della cache del turno appena finito (quote disgiunte). Assenti
@@ -696,6 +712,7 @@ export interface WSStreamUsageMessage {
   promptTokens?: number;
   completionTokens?: number;
   costCents?: number;
+  quotaPct?: number;
   /** Scorporo dei letti — quote DISGIUNTE, sommano a `promptTokens`. */
   cacheReadTokens?: number;
   cacheCreationTokens?: number;
@@ -1326,6 +1343,7 @@ export type WSMessage =
   | WSPresenceWindowsMessage
   | WSTurnStateMessage
   | WSTurnSnapshotMessage
+  | WSTurnQueuedMessage
   | WSStreamStartMessage
   | WSStreamEndMessage
   | WSStreamThinkingStartMessage

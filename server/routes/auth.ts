@@ -91,6 +91,8 @@ interface PendingPairing {
 }
 
 const pending = new Map<string, PendingPairing>();
+/** Approved request ids and when, kept for one code lifetime past the entry itself. */
+const approvedRequests = new Map<string, number>();
 
 /** I timer di scadenza, uno per richiesta. Vivono accanto alla mappa e non
  *  dentro l'oggetto: `PendingPairing` è ciò che si consegna e si serializza,
@@ -139,6 +141,7 @@ export function __resetLiveSocketsForTests(): void {
  */
 export function __resetPendingForTests(): void {
   pending.clear();
+  approvedRequests.clear();
   // I timer vanno spenti, non solo dimenticati: uno lasciato acceso spara in
   // mezzo al test successivo e ne annuncia la scadenza di una richiesta che
   // quel test non ha mai fatto.
@@ -181,6 +184,7 @@ function forgetExpiry(id: string): void {
 }
 
 function sweep(now: number, avvisa?: (id: string) => void): void {
+  for (const [id, at] of approvedRequests) if (now - at > PAIRING_CODE_TTL_MS) approvedRequests.delete(id);
   for (const [id, p] of pending) {
     if (now - p.createdAt > PAIRING_CODE_TTL_MS) {
       pending.delete(id); forgetExpiry(id);
@@ -597,8 +601,14 @@ export function createAuthRouter(ctx: AppContext, opts: AuthRouterOpts = {}): Ro
       const body = await readJSON(req) as {
         requestId?: string; role?: unknown; personId?: unknown; personName?: unknown; scope?: unknown;
       } | null;
+      // Answered also after the new device collected its session and the entry is gone.
+      if (pathname.endsWith("/deny") && approvedRequests.has(body?.requestId ?? "")) {
+        return json({ error: "pairing_already_approved" }, 409);
+      }
       const entry = pending.get(body?.requestId ?? "");
       if (!entry) return json({ error: "pairing_expired" }, 404);
+      // A request is approved once. No `await` between this check and `entry.state = "approved"`.
+      if (pathname.endsWith("/approve") && entry.state !== "pending") return json({ error: "pairing_expired" }, 404);
 
       // ── A pairing that declares a machine id or an epoch hands over this
       // node's CHANNEL — which primary it listens to from now on — and that
@@ -636,6 +646,15 @@ export function createAuthRouter(ctx: AppContext, opts: AuthRouterOpts = {}): Ro
       // A SCREEN is its own answer, asked for by name (`scope: "screen"`): no person, no grants, one
       // read-only route (`lib/screen-scope.ts`). It is never the default and nothing infers it.
       const screen = body?.scope === "screen" && !entry.machine;
+      // A person named by id must be a real one. Absent or null means "not said".
+      if (!screen && body?.personId != null) {
+        if (typeof body.personId !== "string" || !body.personId) return json({ error: "unknown_person" }, 400);
+        try {
+          const p = db.query("SELECT revoked_at FROM people WHERE id = ?").get(body.personId) as { revoked_at: number | null } | undefined;
+          if (!p) return json({ error: "unknown_person" }, 404);
+          if (p.revoked_at !== null) return json({ error: "person_revoked" }, 400);
+        } catch { /* schema older than 084: there are no people to name */ }
+      }
       const pers = screen ? { deciso: true, personId: null, owner: false } : risolvePersonaPerAppaiamento(db, body?.personId, body?.personName, now);
       // `owner` DISCENDE dall'essere proprietari dell'installazione, non da una
       // scelta a parte. `role` resta accettato come alias legacy finché la
@@ -661,6 +680,7 @@ export function createAuthRouter(ctx: AppContext, opts: AuthRouterOpts = {}): Ro
       }
       entry.state = "approved";
       entry.token = token;
+      approvedRequests.set(entry.id, now);
       ctx.broadcast?.({ type: "auth:pair-resolved", requestId: entry.id, approved: true, deviceId });
       return json({ ok: true, deviceId, role: entry.machine ? "node" : role });
     }
@@ -1125,6 +1145,10 @@ export function createAuthRouter(ctx: AppContext, opts: AuthRouterOpts = {}): Ro
         if (!canAdministerOrg(db as never, id, io)) {
           return json({ error: "not_org_admin" }, 403);
         }
+        // Deleting the group takes its owner roles away: same rule as demoting one.
+        if (orgRole(db as never, id, io) !== "owner" && liveOwnerCount(db as never, id) > 0) {
+          return json({ error: "not_org_owner" }, 403);
+        }
         // I dispositivi PRIMA della revoca: dopo, la JOIN su `org_members` non
         // li trova più e resterebbero con una socket aperta e i principali di
         // prima — timbrati all'upgrade e non più riletti.
@@ -1222,6 +1246,14 @@ export function createAuthRouter(ctx: AppContext, opts: AuthRouterOpts = {}): Ro
       const logoUrl = body?.logo_url === null ? null
         : typeof body?.logo_url === "string" ? body.logo_url.trim().slice(0, 4096) : undefined;
       if (name !== null && !name) return json({ error: "name_required" }, 400);
+
+      // People edit their own name and email; somebody else's take the server owner.
+      if (persona) {
+        const io = actingPersonId(db as never, ctx.requestIdentity?.(req)?.deviceId ?? null);
+        if (io !== id && !(io && db.query("SELECT 1 FROM installation_owners WHERE person_id = ?").get(io))) {
+          return json({ error: "not_server_owner" }, 403);
+        }
+      }
 
       // Rinominare un gruppo è amministrarlo, e passa dallo stesso ruolo che
       // decide gli inviti: due porte sullo stesso potere con due regole diverse
@@ -1404,6 +1436,13 @@ export function createAuthRouter(ctx: AppContext, opts: AuthRouterOpts = {}): Ro
             }
           }
 
+          // Unblocking a removed owner hands the owner role back, so it takes an owner.
+          if (typeof body?.personId === "string" && orgRole(db as never, orgId, ioPersona) !== "owner"
+              && db.query("SELECT 1 FROM org_members WHERE org_id = ? AND person_id = ? AND role = 'owner' AND local_blocked_at IS NOT NULL")
+                .get(orgId, body.personId)) {
+            return json({ error: "not_org_owner" }, 403);
+          }
+
           let pid: string;
           if (typeof body?.personId === "string" && body.personId) {
             const p = db.query("SELECT revoked_at FROM people WHERE id = ?").get(body.personId) as { revoked_at: number | null } | undefined;
@@ -1464,6 +1503,11 @@ export function createAuthRouter(ctx: AppContext, opts: AuthRouterOpts = {}): Ro
           // organizzazione: sarebbe l'unico gesto capace di lasciare la
           // macchina senza nessuno che la possieda.
           if (owner) return json({ error: "cannot_remove_self" }, 400);
+          // Removing an owner takes the role away: same two rules as demoting one.
+          if (orgRole(db as never, orgId, pid) === "owner") {
+            if (orgRole(db as never, orgId, ioPersona) !== "owner") return json({ error: "not_org_owner" }, 403);
+            if (liveOwnerCount(db as never, orgId) <= 1) return json({ error: "last_owner" }, 400);
+          }
           // `local_blocked_at`, non `revoked_at`: questa è una decisione presa
           // QUI, e deve sopravvivere al prossimo aggiornamento dal piano di
           // controllo. Scriverla nell'altra colonna vorrebbe dire vederla
@@ -1510,6 +1554,10 @@ export function createAuthRouter(ctx: AppContext, opts: AuthRouterOpts = {}): Ro
           // colonne di revoca.
           if (!attuale) return json({ error: "not_a_member" }, 404);
           if (attuale === ruolo) return json({ ok: true, personId: pid, role: ruolo });
+          // Giving or taking the owner role takes an owner.
+          if ((ruolo === "owner" || attuale === "owner") && orgRole(db as never, orgId, ioPersona) !== "owner") {
+            return json({ error: "not_org_owner" }, 403);
+          }
           // Zero proprietari vivi = gruppo immodificabile per chiunque, e
           // l'unico modo di uscirne sarebbe una UPDATE a mano nel database.
           // L'ULTIMO proprietario non si retrocede; il penultimo sì.

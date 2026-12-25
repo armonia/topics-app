@@ -622,29 +622,29 @@ test.describe("Command Palette", () => {
 
     // Wait for shortcuts modal to appear
     await expect(
-      page.getByRole("heading", { name: "Keyboard Shortcuts" })
+      page.getByRole("heading", { name: "Scorciatoie da tastiera" })
     ).toBeVisible();
 
     // Verify all three group headings exist
     await expect(
-      page.getByRole("heading", { name: "General" })
+      page.getByRole("heading", { name: "Generali" })
     ).toBeVisible();
     await expect(
       page.getByRole("heading", { name: "Chat" })
     ).toBeVisible();
     await expect(
-      page.getByRole("heading", { name: "Voice" })
+      page.getByRole("heading", { name: "Voce" })
     ).toBeVisible();
 
     // Scope assertions to the shortcuts modal dialog
     const modal = page.locator(".command-palette-enter").filter({
-      has: page.getByRole("heading", { name: "Keyboard Shortcuts" }),
+      has: page.getByRole("heading", { name: "Scorciatoie da tastiera" }),
     });
 
     // Verify at least one shortcut description from each group
-    await expect(modal.getByText("Command palette")).toBeVisible();
-    await expect(modal.getByText("Send message")).toBeVisible();
-    await expect(modal.getByText("Record voice")).toBeVisible();
+    await expect(modal.getByText("Tavolozza dei comandi")).toBeVisible();
+    await expect(modal.getByText("Invia il messaggio")).toBeVisible();
+    await expect(modal.getByText("Registra la voce")).toBeVisible();
 
     // NOTE: desktop-only shortcuts (⌘⇧N "New chat", ⌘W "Close panel", ⌘1-9)
     // are deliberately filtered out of this modal (KeyboardShortcuts.tsx skips
@@ -656,7 +656,7 @@ test.describe("Command Palette", () => {
 
     // Verify modal closes
     await expect(
-      page.getByRole("heading", { name: "Keyboard Shortcuts" })
+      page.getByRole("heading", { name: "Scorciatoie da tastiera" })
     ).toBeHidden();
   });
 

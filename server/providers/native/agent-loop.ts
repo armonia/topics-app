@@ -32,7 +32,7 @@ import { CODING_TOOLS, executeTool, type ToolContext, type ToolResult, type Tool
 import { detectUserInputRequest } from "../ask-user-detector";
 import { PARTIAL_ARGS_EMIT_MS, extractPrimaryToolArg } from "../partial-tool-input";
 import type { ProviderUsage } from "../types";
-import { decide, DEFAULT_AUTONOMY, recordTurnCreatedPaths, turnTempDir, type TurnScope } from "./permissions";
+import { decide, DEFAULT_AUTONOMY, turnTempDir, watchTurnCreations, type TurnScope } from "./permissions";
 import { worktreeRootDir } from "../../services/worktree-root";
 import { getAppSettings } from "../../services/app-settings";
 import { splitErasableFolders } from "../../lib/deletable-folders";
@@ -1382,7 +1382,7 @@ export async function runAgentTurn(
       // never reaches the screen at all; it comes back as a denied tool result.
       const askSchema = opts.allowTool ? null : detectUserInputRequest({ name: t.name!, input: t.input ?? {} });
       if (askSchema) handler.onUserInputRequired?.(t.id!, t.name!, askSchema);
-      // `bash`'s own cwd, resolved the same way `recordTurnCreatedPaths` does,
+      // `bash`'s own cwd, resolved the same way `watchTurnCreations` does,
       // so a relative `rm` (`rm -rf scratch`, run from the turn's temp folder)
       // is judged on where it actually lands, not rejected for having no
       // leading `/`.
@@ -1405,6 +1405,9 @@ export async function runAgentTurn(
           tool_input: t.input ?? {},
         })
         : null;
+      // Looked at before the call: only what is not there yet can become the turn's own.
+      const ran = (hookVeto?.ok && hookVeto.updatedInput ? hookVeto.updatedInput : t.input ?? {}) as Record<string, unknown>;
+      const claimCreations = verdict.allow ? watchTurnCreations(t.name!, ran, opts.toolContext.workspace) : null;
       // Tre famiglie di tool, un solo giro. I mestieri di Topics passano dai
       // loro handler (`topics-tools.ts`), quelli di macchina dai nostri, e i
       // tool dei server MCP globali dalla flotta (`mcp-fleet.ts`).
@@ -1445,7 +1448,7 @@ export async function runAgentTurn(
         });
         if (after.ok && after.additionalContext) out.content = `${out.content}\n\n${after.additionalContext}`;
       }
-      if (!out.isError) recordTurnCreatedPaths(turnCreatedPaths, t.name!, (t.input ?? {}) as Record<string, unknown>, opts.toolContext.workspace);
+      if (!out.isError) claimCreations?.(turnCreatedPaths);
       handler.onToolResult(t.id!, out.content, out.isError);
       // EVERY RESULT IS CAPPED HERE, whichever family produced it (machine,
       // Topics, MCP): one place, one budget. The UI above gets the whole

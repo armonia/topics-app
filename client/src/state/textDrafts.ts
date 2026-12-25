@@ -15,6 +15,9 @@ const PREFIX = 'draft:field:';
 const QUESTION = 'question:';
 /** When each draft was last written. */
 const AT = 'draft:field-at:';
+/** The saved value each draft started from. */
+const BASE = 'draft:field-base:';
+const bases = new Map<string, string | null>();
 const MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
 const cache = new Map<string, string | null>();
@@ -32,8 +35,24 @@ export function getFieldDraft(key: string): string | null {
   return cache.get(key) ?? null;
 }
 
-export function setFieldDraft(key: string, text: string | null): void {
+export function getDraftBase(key: string): string | null {
+  if (!bases.has(key)) bases.set(key, readStoredDraft(BASE + key));
+  return bases.get(key) ?? null;
+}
+
+/** The person saw `base` and keeps the draft over it. */
+export function setDraftBase(key: string, base: string | null): void {
+  if (getDraftBase(key) === base) return;
+  bases.set(key, base);
+  writeStoredDraft(BASE + key, base);
+  notify();
+}
+
+/** `from`: the saved value in front of the person, kept by the first write only. */
+export function setFieldDraft(key: string, text: string | null, from?: string): void {
   if (getFieldDraft(key) === text) return;
+  if (text === null) setDraftBase(key, null);
+  else if (from !== undefined && getDraftBase(key) === null) setDraftBase(key, from);
   cache.set(key, text);
   writeStoredDraft(PREFIX + key, text);
   writeStoredDraft(AT + key, text === null ? null : String(Date.now()));
@@ -45,7 +64,11 @@ export function setFieldDraft(key: string, text: string | null): void {
  * text is still that one (what was typed while the request was in flight stays).
  */
 export function clearFieldDraft(key: string, sent?: string): void {
-  if (sent !== undefined && getFieldDraft(key)?.trim() !== sent.trim()) return;
+  if (sent !== undefined && getFieldDraft(key)?.trim() !== sent.trim()) {
+    // Typed on while it was being written: what was sent is the saved value now.
+    if (getDraftBase(key) !== null) setDraftBase(key, sent);
+    return;
+  }
   setFieldDraft(key, null);
 }
 
@@ -88,9 +111,10 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
   expireOldDrafts();
   // Another window of this device wrote: read again.
   window.addEventListener('storage', (e) => {
-    if (e.key !== null && !e.key.startsWith(PREFIX)) return;
-    if (e.key === null) cache.clear();
-    else cache.delete(e.key.slice(PREFIX.length));
+    if (e.key === null) { cache.clear(); bases.clear(); }
+    else if (e.key.startsWith(PREFIX)) cache.delete(e.key.slice(PREFIX.length));
+    else if (e.key.startsWith(BASE)) bases.delete(e.key.slice(BASE.length));
+    else return;
     notify();
   });
 }
@@ -98,4 +122,5 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
 /** @internal Tests only. */
 export function __resetTextDrafts(): void {
   cache.clear();
+  bases.clear();
 }

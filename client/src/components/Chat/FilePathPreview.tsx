@@ -8,17 +8,16 @@ import { createPortal } from 'react-dom';
 import { useT } from '../../hooks/useT';
 import { Button } from '../../ui/primitives/Button';
 import { filesApi } from '../../lib/apiWorkspace';
-import { POPOVER_PANEL } from '../../lib/popoverStyles';
+import { menuWidthPx, POPOVER_PANEL } from '../../lib/popoverStyles';
 import { useExitGhost } from '../../lib/exitGhost';
 
 const PREVIEW_LINES = 12;
-const CARD_WIDTH = 384;
 const CARD_HEIGHT_ESTIMATE = 260;
 const EDGE = 8;
 
 /** Fixed box that stays inside the viewport, above the anchor when there is no room below. */
 function cardPlacement(rect: DOMRect): CSSProperties {
-  const width = Math.min(CARD_WIDTH, window.innerWidth - EDGE * 2);
+  const width = Math.min(menuWidthPx('panel'), window.innerWidth - EDGE * 2);
   const left = Math.max(EDGE, Math.min(rect.left, window.innerWidth - width - EDGE));
   const below = rect.bottom + CARD_HEIGHT_ESTIMATE <= window.innerHeight - EDGE;
   return below

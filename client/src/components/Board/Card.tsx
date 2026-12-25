@@ -60,7 +60,8 @@ import { TaskContextChip } from './TaskContextChip';
 import { TaskChildrenChip } from './TaskChildrenChip';
 import { WorkedTime } from './WorkedTime';
 import { useCardRenderer } from './useCardRenderer';
-import { fmtMs, fmtTok, fmtAttesa, fmtUsd, taskCopyText } from './format';
+import { useQuotaShare, useUsageText } from '../../state/quotaRate';
+import { fmtMs, fmtTok, fmtAttesa, taskCopyText } from './format';
 import { UpdatedAgo } from './UpdatedAgo';
 import { StatusIcon, DispatchChip, QueueReasonChip, TaskIdChip, LabelChip } from './atoms';
 import { BrakeCardLine, BrakeColumnNote, useBrakeHeld } from './BrakeChip';
@@ -72,6 +73,8 @@ import { CardSteps } from './CardSteps';
 import { createSessionPeekIntent } from './sessionPeekIntent';
 import { SwapIce } from '../Shared/SwapIce';
 import { SwapFreezeLabel } from '../Shared/SwapFreezeLabel';
+import { openChatWithQuestions, useQuestionsByChat } from '../../state/chatQuestions';
+import { QuestionsChip } from '../Sidebar/QuestionsChip';
 import { useSwapFreeze } from '../../state/swapFreeze';
 import { taskHasWork, uncommittedChipCount } from './chipKey';
 import { runInitiatorName } from './taskFilter';
@@ -674,6 +677,10 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
   }, [dragTouchStart, cardLongPress.handlers]);
   const confirm = useConfirm();
   const tr = useT();
+  const usageText = useUsageText();
+  // The bare share: with its «sett.» the band wrapped to a second line on a phone. The tooltip says of what.
+  const quotaOf = useQuotaShare();
+  const cardUsage = task.agentCostCents > 0 ? quotaOf(task.agentCostCents / 100) : '';
   const toast = useToast();
   const personName = useOwnerName();
   // Numeri e date della card seguono la lingua scelta, non una fissata a mano.
@@ -822,7 +829,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
   // Il campo si svuota anche qui: da quando «Rimanda indietro» porta con sé il
   // testo, lasciarlo nella casella dopo un esito buono lo farebbe sembrare mai
   // partito — e al secondo click ripartirebbe due volte.
-  const choiceDone = () => { clearError(); clearReply(); onRefetch(); };
+  const choiceDone = (sentReply?: boolean) => { clearError(); if (sentReply) clearReply(); onRefetch(); };
   /**
    * THE LANDING RECEIPT, which this card used to throw away.
    *
@@ -840,7 +847,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
   const review = async (decision: 'approve' | 'reject', comment?: string) => {
     if (busy) return;
     setBusy(true); clearError();
-    try { await boardApi.review(task.projectId, task.id, decision, comment); setThread(null); clearReply(); onRefetch(); }
+    try { await boardApi.review(task.projectId, task.id, decision, comment); setThread(null); if (comment === freeText.trim()) clearReply(); onRefetch(); }
     catch (e) { fail(e, failedWord(decision === 'approve' ? 'accept' : 'send-back')); }
     finally { setBusy(false); }
   };
@@ -993,6 +1000,8 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
   // Il gesto e la SCHEDA sono due cose diverse (il click nudo sulla card apre la
   // scheda), quindi qui si offre solo ciò che esiste davvero: la sessione viva
   // si apre, la sessione finita si DICE e non si apre. Vedi `lib/taskSession.ts`.
+  // The questions of the card's own agent, answered in its chat.
+  const asks = useQuestionsByChat().has(task.assignedTopicId ?? '');
   const canOpenSession = !!onOpenTopic && canOpenTaskSession(sessionState);
   // Le due domande, una volta sola: quanto e' COSTATO (il chip) e quanto
   // CONTESTO e' passato (il tooltip). La regola sta in `shared/token-cost.ts`.
@@ -1174,7 +1183,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
   const dueChip = dueDateChip(task, tr, Date.now(), locale);
   const plannedChip = scheduledChip(task, tr, locale);
   const wakeChipValue = wakeChip(task, tr, locale);
-  const hasMetaRow = !compact && !!(channel || owner || incomplete || blockedChip || reopened || waitingOnThis || task.parentTaskId || task.userCommentCount > 0 || task.planFirst || task.assignedTo || dueChip || plannedChip || wakeChipValue || task.lastActorPersonName || runInitiator || task.runComputerName || notLanded || checksRed || checksUnknown || checksGreen || checksRunning || systemDelivered || deliveryStat !== null || attesa || conductorCloses || lavoroInPlace || spostataAMano || senzaConsegna || senzaCommit || task.labels.length);
+  const hasMetaRow = !compact && !!(channel || owner || incomplete || blockedChip || reopened || waitingOnThis || task.parentTaskId || task.userCommentCount > 0 || task.planFirst || task.assignedTo || dueChip || plannedChip || wakeChipValue || task.lastActorPersonName || runInitiator || task.runComputerName || asks || notLanded || checksRed || checksUnknown || checksGreen || checksRunning || systemDelivered || deliveryStat !== null || attesa || conductorCloses || lavoroInPlace || spostataAMano || senzaConsegna || senzaCommit || task.labels.length);
 
   return (
     <div
@@ -1403,6 +1412,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
           the same in every state. */}
       {hasMetaRow && (
         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+          {asks && <QuestionsChip topicIds={[task.assignedTopicId!]} ownId={task.assignedTopicId!} onOpen={openChatWithQuestions} />}
           {/* PRIMO della riga, e non per gravità: è l'unico chip che cambia la
               DECISIONE. Gli altri dicono in che rapporti sta la card (aspetta,
               la aspettano, ha un padre); questo dice che sotto può non esserci
@@ -1714,8 +1724,9 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
       {/* COMPACT: of the whole band only the live facts stay, the ones that say
           the card cannot move (blocker) or that a person is awaited (review age).
           After the band in the source, so the band's chips keep their order. */}
-      {compact && (channel || ownerNamed || (!titleOnly && (blockedChip || attesa || plannedChip))) && (
+      {compact && (asks || channel || ownerNamed || (!titleOnly && (blockedChip || attesa || plannedChip))) && (
         <div className="mt-1 flex flex-wrap items-center gap-1.5" data-testid="card-compact-chips">
+          {asks && <QuestionsChip topicIds={[task.assignedTopicId!]} ownId={task.assignedTopicId!} onOpen={openChatWithQuestions} />}
           {ownerNamed && <OriginChipView chip={owner} notify={toast.error} />}
           {channel && <ChannelChipView chip={channel} notify={toast.error} />}
           {!titleOnly && plannedChip && (
@@ -2012,7 +2023,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
               ? tr('board.card.effortTitle', {
                 work: fmtMs(task.agentMs),
                 cost: costo ? tr('board.card.effortCost', { cost: costo.toLocaleString(locale) }) : '',
-                spent: task.agentCostCents > 0 ? tr('board.card.effortSpent', { usd: fmtUsd(task.agentCostCents, locale) }) : '',
+                spent: task.agentCostCents > 0 ? tr('board.card.effortSpent', { usage: usageText({ listCents: task.agentCostCents, tokens: costo }) }) : '',
                 cache: task.agentCacheReadTokens > 0
                   ? tr('board.card.effortCache', { context: fmtTok(contesto), cache: fmtTok(task.agentCacheReadTokens) })
                   : '',
@@ -2023,7 +2034,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
             className="flex w-full min-w-0 max-w-full flex-wrap items-center justify-between gap-x-2 gap-y-0.5 rounded-lg bg-black/[0.12] px-2.5 py-1.5 text-compact leading-4 md:text-mini text-app-text-secondary dark:bg-white/[0.16] tabular-nums"
           ><span className="min-w-32 flex-1 break-words" title={measureLine}>{measureLine}</span>{/* THE DOLLARS, when the card has a priced spend: the token figure is the
               cost-weighted volume, this is what it came to. Right side: never wrapped, never cut. The
-              last update closes the band too: «ora» on a line of its own under it was a second row. */}<span className="flex shrink-0 items-center gap-2 whitespace-nowrap"><span className="inline-flex items-center gap-1">{!metered && (task.agentMs > 0 || !!task.workSince || costo > 0) && <><Timer size={STATUS_GLYPH_PX} className="shrink-0" aria-hidden /><WorkedTime card={task} />{costo > 0 && ' · '}</>}{costo > 0 && fmtTok(costo)}{task.agentCostCents > 0 && <span data-testid="card-spend"> · {fmtUsd(task.agentCostCents, locale)}</span>}</span>{task.status !== 'in_progress' && updatedAgo('')}</span></span>
+              last update closes the band too: «ora» on a line of its own under it was a second row. */}<span className="flex shrink-0 items-center gap-2 whitespace-nowrap"><span className="inline-flex items-center gap-1">{!metered && (task.agentMs > 0 || !!task.workSince || costo > 0) && <><Timer size={STATUS_GLYPH_PX} className="shrink-0" aria-hidden /><WorkedTime card={task} />{costo > 0 && ' · '}</>}{costo > 0 && fmtTok(costo)}{cardUsage && <span data-testid="card-spend"> · {cardUsage}</span>}</span>{task.status !== 'in_progress' && updatedAgo('')}</span></span>
         ) : null}
         {/* TIME AGAINST ESTIMATE: the one place the card says how long, so the band above keeps model and tokens. */}
         {metered && <WorkMeter size="card" work={cardWork(task)} />}

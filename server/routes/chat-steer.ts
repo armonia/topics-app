@@ -10,12 +10,12 @@ import { keyTakenBy, rowStoredUnderKey } from "../lib/client-message-key";
 import { attendedBySteer, steeredMark } from "../lib/chat-turn-origin";
 import { noteSteerFailed, noteSteerMessage, offerSteer, setSteerSink, type SteerItem, type SteerMeta } from "../lib/turn-steer";
 import { onTurnEnded } from "../lib/turn-ended";
+import { getActiveGoal } from "../services/goals";
 import { autoreDaIdentita } from "../lib/message-author";
 import type { IdempotencyCache } from "../lib/idempotency-cache";
 import type { AppContext, RouteHandler, Topic } from "../types";
 
-/** A held turn sent on resume meets a chat that is still answering: how many times, how far apart. */
-const HELD_CHAT_TRIES = 6;
+/** A held turn meets a chat that is still answering: looked at again at its turn's end, or after this long. */
 const HELD_CHAT_RETRY_MS = 5_000;
 
 export interface ChatSteeringDeps {
@@ -137,14 +137,28 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route }:
     return json({ steered: true, steerId: offered.id, messageId: m.liveMessageId ?? null }, 202);
   }
 
+  /** The end of the session's turn, or the retry delay when no end is announced. */
+  function turnEndOrDelay(sessionKey: string): Promise<void> {
+    return new Promise((done) => {
+      const finish = () => { off(); clearTimeout(timer); done(); };
+      const off = onTurnEnded((sk) => { if (sk === sessionKey) finish(); });
+      const timer = setTimeout(finish, HELD_CHAT_RETRY_MS);
+      timer.unref?.();
+    });
+  }
+
   /**
-   * A turn the project pause held, sent again when the project runs. It goes
-   * through this same route (the gate asks again: a project paused once more
-   * parks it again). A turn already in flight on the chat waits for its end:
-   * the same patience as a returned steer, with a shorter list of tries.
+   * A turn the project pause or the machine ceiling held, sent again when it
+   * may run. It goes through this same route (the gates ask again: a turn held
+   * once more parks again). A turn already in flight on the chat is waited for,
+   * however long it lasts: giving up would lose the message.
    */
   async function resendHeldChat(sessionKey: string, payload: string): Promise<void> {
-    for (let attempt = 0; attempt < HELD_CHAT_TRIES; attempt++) {
+    for (;;) {
+      if (goalNudgeIsStale(sessionKey, payload)) {
+        console.log(`[chat] goal nudge of ${sessionKey} dropped: its goal is not running any more`);
+        return;
+      }
       const url = new URL("http://localhost/api/chat");
       const resp = await route(new Request(url, { method: "POST", headers: { "content-type": "application/json" }, body: payload }), url, "/api/chat", "POST");
       if (!resp) return;
@@ -152,17 +166,25 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route }:
         const answer = (await resp.json().catch(() => null)) as { code?: unknown } | null;
         // Busy: the turn in flight ends by itself. Any other 409 (the message was already taken) is an answer.
         if (answer?.code !== "stream_in_flight") return;
-        await new Promise((r) => setTimeout(r, HELD_CHAT_RETRY_MS));
+        await turnEndOrDelay(sessionKey);
         continue;
       }
       if (!resp.ok) { console.warn(`[chat] held turn of ${sessionKey} refused on resume: HTTP ${resp.status}`); return; }
-      // Parked once more (the project was paused again): nothing runs, nothing to read.
+      // Parked once more: nothing runs, nothing to read.
       if (resp.status === 202) return;
       const reader = resp.body?.getReader();
       if (reader) while (!(await reader.read()).done) { /* drain, so the turn runs to its end */ }
       return;
     }
-    console.warn(`[chat] held turn of ${sessionKey}: the chat stayed busy, not delivered`);
+  }
+
+  /** A goal nudge that waited: the person may have stopped or replaced the goal meanwhile. */
+  function goalNudgeIsStale(sessionKey: string, payload: string): boolean {
+    const body = JSON.parse(payload) as { goalNudge?: unknown; goalId?: unknown };
+    if (!body.goalNudge || typeof body.goalId !== "string") return false;
+    const topic = ctx.getTopicBySessionKey(sessionKey);
+    const goal = topic ? getActiveGoal(ctx.db as never, topic.id) : null;
+    return goal?.id !== body.goalId || goal.loopState !== "running";
   }
 
   /**

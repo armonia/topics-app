@@ -410,7 +410,7 @@ describe("the cap by resources: over the budget nothing starts, under it it does
       spend.agentSpend = () => ({ cents24h: 1_200, centsTotal: 1_200, unpricedCostTokens24h: 0, unpricedCostTokensTotal: 0 });
       await h.dispatcher.resume("rh1", "");
       expect(h.task("rh1")!.queueReason).toMatchObject({ kind: "spend_cap" });
-      expect(h.task("rh1")!.dispatchError).toStartWith("Tetto di spesa giornaliero raggiunto");
+      expect(h.task("rh1")!.dispatchError).toStartWith("Tetto di consumo giornaliero raggiunto");
       // Room again: it starts, and the hold's entry goes with the wait.
       const heldText = h.task("rh1")!.dispatchError;
       spend.getSpendCaps = () => ({ perTaskCents: 0, perDayCents: 0 });

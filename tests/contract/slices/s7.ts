@@ -17,9 +17,9 @@
  * Also not reachable from loopback: the 403 "owner only" of the usage writes.
  *
  * Needs `make` on the PATH (the fixture scripts are Makefile targets: `npm run`
- * and `bun run` print banners of their own version), and a machine with room for
- * one heavy command: under 85% CPU and over 1.5 GB free, or `heavy-slot/acquire`
- * answers "waiting".
+ * and `bun run` print banners of their own version), and a server that
+ * does not measure the machine (`TOPICS_HEAVY_SLOT_PRESSURE=off`, target.ts): over 85%
+ * CPU or load per core `heavy-slot/acquire` answers "waiting".
  *
  * Common addition wanted: `make` in the list of needed programs of README.md.
  *

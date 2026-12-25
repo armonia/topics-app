@@ -21,6 +21,7 @@ import { Select } from '../Shared/Select';
 import { Switch } from '../Shared/Switch';
 import { TextArea } from '../../ui/primitives/Field';
 import { useTextDraft } from '../../hooks/useTextDraft';
+import { DraftConflict } from '../Shared/DraftConflict';
 import { MAX_CHECKS, boardApi, personPathsFromText, personPathsToText, type BoardSettings, type BoardSettingsPatch, type BoardTask, type BoardWorkflowView, type ReviewCheck } from '../../lib/board';
 import { BoardStepOwners } from './StepOwners';
 import { DelegatedSightOkList } from './DelegatedSightOkList';
@@ -337,7 +338,6 @@ export function BoardSettingsPanel({ projectId, settings: s, dispatchOn, models,
         <ReviewChecksField projectId={projectId} checks={s.reviewChecks} onSave={(reviewChecks) => patch({ reviewChecks })} />
         <KickoffRulesField projectId={projectId} value={s.kickoffRules ?? ''} onSave={(kickoffRules) => patch({ kickoffRules })} />
         <DeployCommandField
-          projectId={projectId}
           value={s.deployCommand}
           suggestion={(s as { deployCommandSuggestion?: string | null }).deployCommandSuggestion ?? null}
           onSave={(deployCommand) => patch({ deployCommand })}
@@ -355,15 +355,16 @@ export function BoardSettingsPanel({ projectId, settings: s, dispatchOn, models,
  */
 function KickoffRulesField({ projectId, value, onSave }: { projectId: string; value: string; onSave: (v: string) => Promise<boolean> }) {
   const tr = useT();
-  const [text, setText, clearText] = useTextDraft(`board:${projectId}:kickoff-rules`, value);
+  const [text, setText, clearText, rulesConflict] = useTextDraft(`board:${projectId}:kickoff-rules`, value);
   const dirty = text !== value;
   const commit = () => {
-    if (!dirty) return;
+    if (!dirty || rulesConflict) return;
     if (text.trim() === value.trim()) { clearText(); return; }
     void onSave(text.trim()).then((ok) => { if (ok) clearText(text); });
   };
   return (
     <div className="space-y-1" title={tr('board.settings.kickoffRulesTitle')}>
+      <DraftConflict conflict={rulesConflict} />
       <TextArea
         testId="board-kickoff-rules"
         label={<>{tr('board.settings.kickoffRules')} <span className="text-app-text-muted">{tr('board.settings.kickoffRulesHint')}</span></>}
@@ -386,18 +387,19 @@ function KickoffRulesField({ projectId, value, onSave }: { projectId: string; va
  * approve PROPOSAL (comment + "Deploya ora" button) on or off — see
  * `Task.deployState` and `server/routes/tasks.ts`.
  */
-function DeployCommandField({ projectId, value, suggestion, onSave }: {
-  projectId: string;
+function DeployCommandField({ value, suggestion, onSave }: {
   value: string;
   suggestion: string | null;
-  onSave: (v: string) => Promise<boolean>;
+  onSave: (v: string) => void;
 }) {
   const tr = useT();
-  const [text, setText, clearText] = useTextDraft(`board:${projectId}:deploy-command`, value);
+  const [draft, setDraft] = useState<string | null>(null);
+  const text = draft ?? value;
   const commit = () => {
-    if (text === value) return;
-    if (text.trim() === value.trim()) { clearText(); return; }
-    void onSave(text.trim()).then((ok) => { if (ok) clearText(text); });
+    if (draft === null) return;
+    setDraft(null);
+    if (draft.trim() === value.trim()) return;
+    onSave(draft.trim());
   };
   return (
     <div className="space-y-1">
@@ -408,7 +410,7 @@ function DeployCommandField({ projectId, value, suggestion, onSave }: {
         type="text"
         data-testid="board-deploy-command"
         value={text}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => setDraft(e.target.value)}
         onBlur={commit}
         onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
         spellCheck={false}
@@ -480,14 +482,14 @@ function WorkflowRulesEditor({ projectId, workflow, onChanged, onError, chip }: 
   const tr = useT();
   const own = workflow.ownRules?.personPaths ?? [];
   const saved = personPathsToText(own);
-  const [text, setText, clearText] = useTextDraft(`board:${projectId}:person-paths`, saved);
+  const [text, setText, clearText, pathsConflict] = useTextDraft(`board:${projectId}:person-paths`, saved);
   const ciMode = workflow.rules?.ciPhase ?? 'after';
   const write = async (patch: Parameters<typeof boardApi.setWorkflowRules>[1]) => {
     try { onChanged(await boardApi.setWorkflowRules(projectId, patch)); return true; }
     catch (e) { onError(e instanceof Error ? e.message : 'workflow save failed'); return false; }
   };
   const commit = () => {
-    if (text === saved) return;
+    if (text === saved || pathsConflict) return;
     void write({ personPaths: personPathsFromText(text) }).then((ok) => { if (ok) clearText(text); });
   };
   return (
@@ -496,6 +498,7 @@ function WorkflowRulesEditor({ projectId, workflow, onChanged, onError, chip }: 
       <label className="block" title={tr('board.settings.workflow.pathsTitle')}>
         <span>{tr('board.settings.workflow.paths')} <span className="text-app-text-muted">{tr('board.settings.workflow.pathsHint')}</span></span>
       </label>
+      <DraftConflict conflict={pathsConflict} />
       <textarea
         data-testid="board-workflow-paths"
         value={text}
@@ -536,11 +539,11 @@ function ReviewChecksField({ projectId, checks, onSave }: { projectId: string; c
   const saved = asText(checks);
   // With no draft the text shown IS the saved one, so a change made from
   // another window (or the parser's normalisation) shows by itself.
-  const [text, setText, clearText] = useTextDraft(`board:${projectId}:review-checks`, saved);
+  const [text, setText, clearText, checksConflict] = useTextDraft(`board:${projectId}:review-checks`, saved);
   const dirty = text !== saved;
 
   const commit = () => {
-    if (!dirty) return;
+    if (!dirty || checksConflict) return;
     const next = text.split('\n').map((l) => l.trim()).filter(Boolean).map((cmd) => ({ name: cmd, cmd }));
     if (asText(next) === saved) { clearText(); return; }
     void onSave(next).then((ok) => { if (ok) clearText(text); });
@@ -557,6 +560,7 @@ function ReviewChecksField({ projectId, checks, onSave }: { projectId: string; c
             while the server enforced 6, so a board with six checks showed 6/5. */}
         {checks.length > 0 && <span className="text-mini text-app-text-muted">{checks.length}/{MAX_CHECKS}</span>}
       </label>
+      <DraftConflict conflict={checksConflict} />
       <textarea
         value={text}
         onChange={(e) => setText(e.target.value)}

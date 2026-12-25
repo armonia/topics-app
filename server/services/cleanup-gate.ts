@@ -9,8 +9,8 @@
  *   ~/.topics/worktree-sweep/cleanup-history.jsonl  every round, without the list of the kept
  *
  * The gate also does the removal (`remove`), so that the last look at the files sits right before it. The folder goes
- * to the system's Trash, whole: a mistake can be taken back. Topics never empties the Trash, so that space is counted
- * apart and never as freed. Where there is no Trash the folder stays: no timed road deletes one for good.
+ * to the Trash (`folderTrash`: the system's, or Topics' own where there is none): a mistake can be taken back, and that
+ * space is counted apart, never as freed. With no Trash at all the folder stays.
  */
 import { appendFileSync, existsSync, mkdirSync, renameSync, statfsSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -20,7 +20,7 @@ import type { ProcessRead } from "../lib/process-cwds";
 import { defaultRunGit, type GitRunner } from "./own-commits";
 import { ARCHIVE_REF_PREFIX } from "./worktree-archive";
 import { ownIgnoredAt } from "../lib/own-ignored-file";
-import type { TrashResult } from "../lib/trash";
+import type { MoveToTrash, TrashResult } from "../lib/trash";
 import { createLinksOf, createRemoteTips, fileOnlyInFolder, notFullySaved, readOpenPaths, type CleanupFolder, type SavedDb } from "./worktree-gc-saved";
 import { worktreeHasUncommitted } from "./branch-custody";
 import { readLockOffDisk } from "./worktree-owner";
@@ -39,7 +39,7 @@ export interface CleanupReport {
   /** Why the round only listed although nobody chose `list`; null when it did not. */
   held: string | null;
   trash: "used" | "absent";
-  /** Moved, not freed: the space comes back when a person empties the Trash. */
+  /** Moved, not freed: the space comes back when a person empties the system's Trash, or when Topics' own lets it go. */
   inTrashBytes: number;
   /** `restore`: the command that puts the folder back. `archiveRefs`: what only the folder reached. */
   removed: Array<{ path: string; repo: string; branch: string | null; head: string | null; at: string; bytes: number; to: "trash" | "unknown"; ignored: string[]; archiveRefs: Array<{ ref: string; sha: string }>; restore: string }>;
@@ -68,7 +68,7 @@ export interface CleanupGateOptions {
   held?: () => string | null;
   db: SavedDb | null;
   /** The system's Trash; absent = this system has none, and every folder stays. */
-  trash?: (path: string) => Promise<TrashResult>;
+  trash?: MoveToTrash;
   git?: GitRunner;
   readProcesses?: () => Promise<ProcessRead>;
   now?: () => number;
@@ -167,13 +167,13 @@ export function createCleanupGate(o: CleanupGateOptions): CleanupGate {
     const bytes = await directorySizeBytes(f.path).catch(() => 0);
     const { why, ignored } = await lastLook(f).catch((err: Error) => ({ why: `lettura fallita: ${err.message}`, ignored: [] as string[] }));
     if (why) { refused.set(f.path, why); cleared.delete(f.path); return why; }
-    const r = await o.trash(f.path).catch((err: Error): TrashResult => ({ ok: false, error: err.message }));
+    const r = await o.trash(f.path, { repo: f.repo, branch: f.branch, worktreeId: f.id }).catch((err: Error): TrashResult => ({ ok: false, error: err.message }));
     // Never a deletion instead: a folder the Trash refuses stays where it is.
     const failed = !r.ok || existsSync(f.path) ? `Cestino: ${r.error ?? "la cartella è ancora lì"}` : null;
     // Only this registration: `prune` would also drop those of other folders that are merely missing.
     if (!failed) await git(f.repo, ["worktree", "remove", f.path]);
     if (failed) { refused.set(f.path, failed); cleared.delete(f.path); return failed; }
-    taken.set(f.path, { bytes, to: "trash", ignored });
+    taken.set(f.path, { bytes: r.bytes ?? bytes, to: "trash", ignored });
     return null;
   }
 

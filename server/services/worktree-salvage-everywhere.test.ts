@@ -5,8 +5,10 @@
  *
  * @covers WORKTREE-09
  */
+import { fakeTrash } from "../../tests/helpers/fake-trash";
+import { moveToTrashDir, type MoveToTrash } from "../lib/trash";
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readServerSource } from "../../tests/helpers/server-source";
@@ -19,6 +21,7 @@ import { createFanOut } from "./task-dispatcher-fanout";
 import { defaultRunGit } from "./own-commits";
 import { salvageCheckout } from "./worktree-gc-salvage";
 import { createWorktreeManager } from "./worktree-manager";
+import { readLockOffDisk } from "./worktree-owner";
 import type { WorktreeStore } from "./worktree-store";
 
 setDefaultTimeout(slackMs(30_000));
@@ -69,12 +72,13 @@ describe("a folder taken away automatically leaves its lone commits under a ref"
   }
 
   /** The task routes' reap, wired to the manager the way `boot/tasks-router.ts` wires it. */
-  function reap() {
+  function reap(trash: MoveToTrash | null = fakeTrash) {
     const worktreeManager = manager();
     return createTasksReap({
       ctx: { worktreeManager },
       opts: {
-        deleteTaskWorktree: () => worktreeManager.delete("wt-1"),
+        folderTrash: trash,
+        deleteTaskWorktree: () => worktreeManager.delete("wt-1", { toTrash: trash }),
         taskWorktreeDirtProbe: async () => ({ ok: true, paths: [] }),
         taskBranchStatus: async () => "merged",
       },
@@ -83,16 +87,19 @@ describe("a folder taken away automatically leaves its lone commits under a ref"
     } as unknown as Parameters<typeof createTasksReap>[0]);
   }
 
+  /** The dispatcher's clean-up, wired the way `boot/dispatcher.ts` wires it. */
+  async function dispatcherCleanup(trash: MoveToTrash | null): Promise<void> {
+    const worktreeManager = manager();
+    await createFanOut({ core: {
+      deps: { deleteWorktree: async (id: string) => { await worktreeManager.delete(id, { toTrash: trash }); } },
+      log: (...a: unknown[]) => { logged.push(a.map(String).join(" ")); },
+    } } as unknown as Parameters<typeof createFanOut>[0]).cleanupWorktree("wt-1");
+  }
+
   const ROADS: [string, () => Promise<unknown>][] = [
     ["after a land", () => reap().reapAfterLand("task-1", "landed")],
     ["a losing attempt", () => reap().reapAttemptWorkspace({ worktreeId: "wt-1", topicId: null } as Parameters<ReturnType<typeof createTasksReap>["reapAttemptWorkspace"]>[0])],
-    ["a dispatcher clean-up", async () => {
-      const worktreeManager = manager();
-      await createFanOut({ core: {
-        deps: { deleteWorktree: async (id: string) => { await worktreeManager.delete(id); } },
-        log: (...a: unknown[]) => { logged.push(a.map(String).join(" ")); },
-      } } as unknown as Parameters<typeof createFanOut>[0]).cleanupWorktree("wt-1");
-    }],
+    ["a dispatcher clean-up", () => dispatcherCleanup(fakeTrash)],
   ];
 
   for (const [name, take] of ROADS) {
@@ -116,6 +123,53 @@ describe("a folder taken away automatically leaves its lone commits under a ref"
       expect(git(repo, "rev-parse", "--verify", "-q", "refs/heads/topics/own").code).toBe(0);
       expect([...comments, ...logged, ...errors].join("\n")).toContain("riferimento non scritto");
     });
+  }
+
+  // The ends of a card and of a launch: the folder goes to the Trash, so a file only it had can be taken back.
+  const ENDS: [string, (trash: MoveToTrash | null) => Promise<unknown>][] = [
+    ["after a land", (trash) => reap(trash).reapAfterLand("task-1", "landed")],
+    ["a losing attempt", (trash) => reap(trash).reapAttemptWorkspace({ taskId: "task-1", worktreeId: "wt-1", topicId: null } as Parameters<ReturnType<typeof createTasksReap>["reapAttemptWorkspace"]>[0])],
+    ["a dispatcher clean-up", dispatcherCleanup],
+  ];
+  for (const [name, end] of ENDS) {
+    /** An ignored file under a name that looks regenerable: neither git nor the older rule holds the folder for it. */
+    const onlyHere = () => {
+      writeFileSync(join(repo, ".git", "info", "exclude"), "out/\n");
+      mkdirSync(join(wt, "out"));
+      writeFileSync(join(wt, "out", "video.mp4"), "only here");
+    };
+
+    test(`${name}: the folder is in the Trash with the ignored file only it had, and git no longer lists it`, async () => {
+      onlyHere();
+      const bin = join(root, "Trash");
+      await end(async (path) => moveToTrashDir(path, bin, false));
+      expect(existsSync(wt)).toBe(false);
+      expect(readFileSync(join(bin, "wt", "out", "video.mp4"), "utf8")).toBe("only here");
+      expect(rows.has("wt-1")).toBe(false);
+      expect(git(repo, "worktree", "list").out.split("\n")).toHaveLength(1);
+      expect(git(repo, "rev-parse", "--verify", "-q", "refs/heads/topics/own").code).not.toBe(0);
+      // Said only of a folder that stays, never at every close.
+      expect(comments.filter((c) => c.includes("⚠️"))).toEqual([]);
+    });
+
+    for (const [how, trash, why] of [
+      ["there is no Trash", null, "nessun Cestino"],
+      ["the Trash refuses", async () => ({ ok: false, error: "disk" }), "Cestino: disk"],
+      ["the Trash throws", async () => { throw new Error("gone"); }, "Cestino: gone"],
+    ] as [string, MoveToTrash | null, string][]) {
+      test(`${name}, ${how}: the card closes all the same, folder, row, branch and lock stay, and the card says why`, async () => {
+        onlyHere();
+        expect(git(repo, "worktree", "lock", "--reason", "topics:wt", wt).code).toBe(0);
+        // Resolved, not thrown: whoever closes the card goes on.
+        await end(trash);
+        expect(readFileSync(join(wt, "out", "video.mp4"), "utf8")).toBe("only here");
+        expect(rows.has("wt-1")).toBe(true);
+        expect(git(repo, "rev-parse", "--verify", "-q", "refs/heads/topics/own").code).toBe(0);
+        expect(readLockOffDisk(wt)).toMatchObject({ locked: true, lockReason: "topics:wt" });
+        // A clean-up of the dispatcher has no reader on the card: its log says it.
+        expect([...comments, ...logged].join("\n")).toContain(why);
+      });
+    }
   }
 
   const salvaged = () => git(repo, "for-each-ref", "--format=%(refname)", "refs/topics/archive/salvage").out.split("\n").filter(Boolean);
@@ -214,12 +268,10 @@ describe("a folder taken away automatically leaves its lone commits under a ref"
  * line, or pass it `discard`, and one of these goes red.
  */
 describe("the boots hand these removals to the manager's delete, with no discard", () => {
-  test("a dispatcher clean-up (boot/dispatcher.ts)", () => {
-    expect(readServerSource()).toMatch(/deleteWorktree: async \(worktreeId\) => \{ await ctx\.worktreeManager\.delete\(worktreeId\); \}/);
-  });
-  test("after a land (boot/tasks-router.ts)", () => {
+  test("after a land, to the Trash (boot/tasks-router.ts)", () => {
+    expect(readServerSource()).toContain("const cardTrash = folderTrash(ctx.db);");
     expect(readServerSource()).toMatch(
-      /deleteTaskWorktree: async \(taskId\) => \{\s*const wt = worktreeOfTask\(taskId\);\s*if \(!wt\) return false;\s*return ctx\.worktreeManager\.delete\(wt\.id\);\s*\}/,
+      /folderTrash: cardTrash,\s*deleteTaskWorktree: async \(taskId\) => \{\s*const wt = worktreeOfTask\(taskId\);\s*if \(!wt\) return false;\s*return ctx\.worktreeManager\.delete\(wt\.id, \{ toTrash: cardTrash \}\);\s*\}/,
     );
   });
 });

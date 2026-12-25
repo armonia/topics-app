@@ -16,6 +16,8 @@
  * ZERO CLEARS A CAP, and zero is also the value a fresh install is born with:
  * no suggested value, no default switched on.
  */
+import type { MachinePayment } from "../../shared/usage-amount";
+import { machinePayment } from "../providers/machine-payment";
 import type { TaskService } from "../services/tasks";
 
 /** The two caps, named the way the wire names them. */
@@ -32,6 +34,8 @@ export interface SpendSnapshot extends SpendCapFields {
   agentSpendCentsTotal: number;
   agentUnpricedCostTokens24h: number;
   agentUnpricedCostTokensTotal: number;
+  /** How the engines that run cards are paid for: it decides the unit a cap is written in. */
+  agentPayment: MachinePayment;
 }
 
 /** The caps alone: what the PATCH answer and the broadcast carry. */
@@ -52,6 +56,7 @@ export function spendSnapshot(svc: TaskService): SpendSnapshot {
     agentSpendCentsTotal: spend.centsTotal,
     agentUnpricedCostTokens24h: spend.unpricedCostTokens24h,
     agentUnpricedCostTokensTotal: spend.unpricedCostTokensTotal,
+    agentPayment: machinePayment(),
   };
 }
 
