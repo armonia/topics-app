@@ -6,13 +6,14 @@
  */
 import { describe, expect, test } from 'bun:test';
 import type { ConsumptionNode, ConsumptionNodeKind } from '../../../shared/consumption-tree';
-import { emptyTree, memoryPastTotal, moveInTree, stopTarget, treePct, treeReducer, treeRows, treeStatus, treeTitle, type TreeState } from './consumptionTree';
+import { emptyTree, memoryPastTotal, moveInTree, stopTarget, treeMem, treePct, treeReducer, treeRows, treeStatus, treeTitle, type TreeState } from './consumptionTree';
 
 type Extra = Partial<Omit<ConsumptionNode, 'id' | 'kind'>>;
 const node = (id: string, kind: ConsumptionNodeKind, cpuPct: number | null, extra: Extra = {}): ConsumptionNode => ({
   id, kind, title: id, cpuPct, memMB: 10, startedAt: null, state: null, reason: null, quotaPct: null, elsewhere: null, count: null, open: null, children: [], ...extra,
 });
 const chat = (id: string, cpu: number | null, extra: Extra = {}) => node(id, 'chat', cpu, { state: 'working', ...extra });
+const still = (id: string, cpu: number | null, extra: Extra = {}) => chat(id, cpu, { state: 'idle', ...extra });
 const SERVICE = [node('server', 'process', 3), node('service:ended', 'ended', 16, { title: null })];
 const machine = (sessions: ConsumptionNode[], service = SERVICE, projects: ConsumptionNode[] = []) =>
   node('machine', 'machine', 80, { children: [
@@ -85,7 +86,7 @@ describe('the order while somebody reads', () => {
 describe('what is gathered and what never is', () => {
   test('the light rows become one with their sum; who waits for a person or stands in line keeps its row', () => {
     const s = read(emptyTree(), machine([
-      chat('heavy', 9), chat('l1', 0.1), chat('l2', 0.2), chat('l3', null),
+      chat('heavy', 9), still('l1', 0.1), still('l2', 0.2), still('l3', null),
       chat('asks', 0, { state: 'waiting' }), chat('line', 0, { state: 'queued', reason: { code: 'check-slot', position: 2 } }),
     ]));
     expect(inProject(s)).toEqual(['heavy', 'asks', 'line', 'project:acme:light']);
@@ -96,17 +97,16 @@ describe('what is gathered and what never is', () => {
     expect(under(toggle(s, 'project:acme:light'), 'project:acme:light')).toEqual(['l2', 'l1', 'l3']);
   });
 
-  test('a card, chat or channel with agents at work or quota spent is never gathered, however light, nor is its project', () => {
+  test('a session at work or with agents at work is never gathered, however light, nor is its project; quota already spent is not work', () => {
     const agent = (state: 'working' | 'idle') => ({ children: [node(`sub-${state}`, 'subagent', 0, { state })] });
     const channel = node('dance', 'channel', 0, { title: '#🟢-dance-room', state: 'working', ...agent('working') });
     const s = read(emptyTree(), machine([
-      chat('heavy', 9), channel, chat('spent', 0, { state: 'idle', quotaPct: 0.9 }),
-      chat('l1', 0, { quotaPct: 0.01 }), chat('l2', 0, { state: 'idle', ...agent('idle') }),
+      chat('heavy', 9), channel, chat('busy', 0), still('spent', 0, { quotaPct: 0.9 }), still('l2', 0, agent('idle')),
     ], SERVICE, [
-      node('p1', 'project', 0, { children: [chat('far-agents', 0, { children: [node('sub-far', 'subagent', 0, { state: 'working', elsewhere: 'cloud' })] })] }),
-      node('p2', 'project', 0, { children: [chat('x', 0)] }), node('p3', 'project', 0, { children: [chat('y', 0)] }),
+      node('p1', 'project', 0, { children: [still('far-agents', 0, { children: [node('sub-far', 'subagent', 0, { state: 'working', elsewhere: 'cloud' })] })] }),
+      node('p2', 'project', 0, { children: [still('x', 0, { quotaPct: 0.1 })] }), node('p3', 'project', 0, { children: [still('y', 0)] }),
     ]));
-    expect(inProject(s)).toEqual(['heavy', 'dance', 'spent', 'project:acme:light']);
+    expect(inProject(s)).toEqual(['heavy', 'busy', 'dance', 'project:acme:light']);
     expect(row(s, 'project:acme:light').node.count).toBe(2);
     expect(treeStatus(row(s, 'dance'))).toMatchObject({ look: 'agents', vars: { n: 1 } });
     expect(treeTitle(tr, row(s, 'dance'))).toBe('dance-room');
@@ -147,8 +147,17 @@ describe('what is gathered and what never is', () => {
     expect(memoryPastTotal(chat('a', 9))).toBeNull();
   });
 
+  test('work left running with no chat keeps a row of its own beside the gathered ones, and cannot be stopped', () => {
+    const left = node('detached:acme', 'detached', 0.1, { title: null, state: 'working', children: [node('cmd', 'command', 0.1)] });
+    const s = read(emptyTree(), machine([chat('a', 9), left, still('l1', 0), still('l2', 0)]));
+    expect(inProject(s)).toEqual(['a', 'detached:acme', 'project:acme:light']);
+    expect(treeTitle(tr, row(s, 'detached:acme'))).toBe('consumption.kind.detached {"n":0}');
+    expect(treeStatus(row(s, 'detached:acme'))).toEqual({ look: 'orphan', key: 'consumption.state.detached' });
+    expect(stopTarget(left)).toBeNull();
+  });
+
   test('the sessions elsewhere are the last row of Topics, counted and not summed', () => {
-    const s = read(emptyTree(), machine([chat('a', 9), chat('l1', 0), chat('l2', 0), node('k', 'card', null, { elsewhere: 'cloud', state: 'working' })]));
+    const s = read(emptyTree(), machine([chat('a', 9), still('l1', 0), still('l2', 0), node('k', 'card', null, { elsewhere: 'cloud', state: 'working' })]));
     expect(under(s, 'topics')).toEqual(['project:acme', 'service', 'far']);
     expect(row(s, 'far').node).toMatchObject({ cpuPct: null, count: 1 });
     expect(inProject(s)).toEqual(['a', 'project:acme:light']);
@@ -164,6 +173,21 @@ describe('the words', () => {
     const nested = node('s1', 'subagent', 1, { state: 'waiting', children: [node('s2', 'subagent', 1, { state: 'working' })] });
     expect(status(nested)?.key).toBe('consumption.state.working');
     expect(status(chat('c', 1, { children: [nested] }))).toMatchObject({ look: 'agents', vars: { n: 2 } });
+  });
+
+  test('a card in line for another machine says so, its project does not', () => {
+    const card = node('k', 'card', null, { state: 'queued', reason: { code: 'node', position: 3 } });
+    expect(status(card)).toEqual({ look: 'queue', key: 'consumption.state.queuedNode' });
+    expect(status(node('p', 'project', null, { state: 'queued', reason: card.reason, children: [card] }))).toBeNull();
+  });
+
+  test('the automations work while one of them does', () => {
+    expect(status(node('automations', 'automations', 3, { title: null, state: 'working' }))?.key).toBe('consumption.state.working');
+    expect(status(node('automations', 'automations', 0, { title: null, state: 'waiting' }))).toBeNull();
+  });
+
+  test('a memory nobody read is blank, never 0 MB', () => {
+    expect([null, 0, 0.2, 87.6, 2048].map(treeMem)).toEqual(['', '', '<1 MB', '88 MB', '2,0 GB']);
   });
 
   test('nothing measured is nothing written, and next to nothing is 0%', () => {

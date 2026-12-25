@@ -114,8 +114,8 @@ test.describe("what each session costs", () => {
     await expect(tree.locator('[data-kind="share"]').filter({ hasText: "server di Topics, 1/2" })).toHaveCount(1);
     // The two cards are billed apart, and the rows make the machine's total.
     type Node = { id: string; cpuPct: number | null; children: Node[] };
-    const { root, overPct } = (await (await request.get(`${E2E_BASE}/api/usage/consumption/tree`)).json()) as { root: Node; overPct: number | null };
-    expect(root.children.reduce((sum, c) => sum + (c.cpuPct ?? 0), 0)).toBeCloseTo((root.cpuPct ?? 0) + (overPct ?? 0), 0);
+    const { root } = (await (await request.get(`${E2E_BASE}/api/usage/consumption/tree`)).json()) as { root: Node };
+    expect(root.children.reduce((sum, c) => sum + (c.cpuPct ?? 0), 0)).toBeCloseTo(root.cpuPct ?? 0, 0);
     const shot = testInfo.outputPath("vero-albero-topics.png");
     await page.screenshot({ path: shot });
     keep(shot, "albero-topics.png");

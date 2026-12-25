@@ -15,7 +15,7 @@ import { resolve } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import type { ConsumptionNode, ConsumptionNodeKind } from "../../shared/consumption-tree";
 import { hermetic } from "./fixtures/hermetic";
-import { resetPaneStore } from "./helpers/api-fixtures";
+import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { videoAt } from "./video-evidence";
 
 hermetic(test);
@@ -39,19 +39,23 @@ function machine(calendar: number, notices: number, search: number): Consumption
     node("asks", "card", "Scegliere il fornitore delle mappe", 0, { state: "waiting", open: { cardId: "k1", boardId: "b1" } }),
     node("line", "chat", "Prove della fatturazione", 0, { state: "queued", reason: { code: "check-slot", position: 2 } }),
     node("i1", "chat", "Note di rilascio", 0.1, { state: "idle" }), node("i2", "chat", "Domande aperte", 0, { state: "idle" }),
+    node("line-node", "card", "Aggiornare le dipendenze", null, { state: "queued", reason: { code: "node", position: 1 }, open: { cardId: "k3", boardId: "b1" } }),
+    node("detached:web", "detached", null, 2, { state: "working", startedAt: minutesAgo(19), children: [node("cmd:left", "command", "bun run scenes", 2, { memMB: 0, state: "working" })] }),
     node("k2", "card", "Suite sul nodo", null, { state: "working", elsewhere: "cloud" }),
   ];
   const service = [node("server", "process", "bun", 3), node("service:ended", "ended", null, 9)];
-  const topics = [node("project:web", "project", "acme-web", total(web), { children: web }), node("service", "service", null, total(service), { children: service })];
+  const topics = [node("project:web", "project", "acme-web", total(web), { children: web }), node("service", "service", null, total(service), { children: service }),
+    node("automations", "automations", null, 1.5, { state: "working", children: [node("automation:hook", "command", "hook Stop", 1.5)] })];
   const parts = [node("topics", "topics", null, total(topics), { children: topics }), node("other", "other", null, 14, { children: [node("program:b", "program", "Browser", 14)] }), node("unattributed", "unattributed", null, 11)];
   return node("machine", "machine", null, total(parts), { memMB: 24_000, children: parts });
 }
 
-interface Feed { root: ConsumptionNode; reads: number; over?: number }
+interface Feed { root: ConsumptionNode; reads: number }
 async function open(page: Page, feed: Feed): Promise<void> {
   await page.route("**/api/usage/consumption/tree*", (route) => {
     feed.reads += 1;
-    return route.fulfill({ json: { at: Date.now(), windowS: 4, root: feed.root, overPct: feed.over ?? 0 } });
+    // The raw counters went past the total, and the server has already brought the rows back: nothing is left to say.
+    return route.fulfill({ json: { at: Date.now(), windowS: 4, root: feed.root, overPct: 7.5 } });
   });
   await page.goto("/");
   // The menu lists the view only beside a hub, and this one needs none: the palette's own event opens it.
@@ -100,13 +104,18 @@ test("every row says what it is, and what nobody can claim is written", async ({
   await expect(row(page, "far").getByTestId("consumption-cpu")).toHaveText("");
   await expect(row(page, "calendar").getByTestId("consumption-quota")).toHaveText("2,4%");
   await expect(page.getByTestId("consumption-tree")).not.toContainText("$");
-  await expect(page.getByTestId("consumption-over")).toHaveCount(0);
+  await expect(row(page, "line-node").getByTestId("consumption-state")).toHaveText("In fila per il nodo");
+  await expect(row(page, "project:web").getByTestId("consumption-state")).toHaveText("");
+  await expect(row(page, "automations").getByTestId("consumption-title")).toHaveText("Automazioni");
+  await expect(row(page, "automations").getByTestId("consumption-state")).toHaveText("Lavora");
+  await expect(row(page, "detached:web").getByTestId("consumption-title")).toHaveText("Lavori lasciati accesi");
+  await expect(row(page, "detached:web").getByTestId("consumption-state")).toHaveText("Senza una chat");
+  await expect(row(page, "detached:web").getByTestId("consumption-time")).toHaveText("19 min");
+  await row(page, "detached:web").click();
+  await expect(row(page, "cmd:left").getByTestId("consumption-memory")).toHaveText("");
+  await expect(row(page, "detached:web").getByTestId("session-stop")).toHaveCount(0);
+  await expect(page.getByTestId("consumption-tree")).not.toContainText("superano");
   await expect(page.getByTestId("consumption-memory-over")).toHaveCount(0);
-});
-
-test("rows that go past the measured total are said, not hidden", async ({ page }) => {
-  await open(page, { root: machine(12, 6, 3), reads: 0, over: 7.5 });
-  await expect(page.getByTestId("consumption-over")).toContainText("superano il totale misurato di 7,5%");
 });
 
 test("Stop asks first, names the card, and a refusal is said", async ({ page }) => {
@@ -129,6 +138,30 @@ test("Stop asks first, names the card, and a refusal is said", async ({ page }) 
   await page.getByTestId("session-stop-confirm-yes").click();
   await expect(page.getByTestId("session-stop-failed")).toContainText("Non si è fermata");
   expect(stops).toEqual(["POST"]);
+});
+
+test("Open on an agent's row opens the agent's own chat", async ({ page, request }) => {
+  const parent = await createTopic(request, "Sincronizzare il calendario");
+  const child = await createTopic(request, "Revisore dei testi");
+  try {
+    const key = (id: string) => `topic:${id.slice(0, 8)}`;
+    // The list of the agents at work is what ties the server's session key to a chat of the app.
+    await page.route(/\/api\/live-work(\?|$)/, (route) => route.fulfill({ json: { agents: [{
+      kind: "agent", id: child.id, name: "Revisore dei testi", runtime: "topics", state: "working", preview: "", parentTopicId: parent.id, startedAt: new Date(Date.now() - 4 * 60_000).toISOString(),
+    }] } }));
+    const root = machine(12, 6, 3);
+    const chat = root.children[0].children[0].children[0];
+    chat.open = { topicId: parent.id, sessionKey: key(parent.id) };
+    chat.children = [node("sub:reviewer", "subagent", "Revisore dei testi", 12, { state: "working", open: { sessionKey: key(child.id) } })];
+    await open(page, { root, reads: 0 });
+    await row(page, "sub:reviewer").hover();
+    await row(page, "sub:reviewer").getByTestId("consumption-open").click();
+    const opened = (id: string) => page.locator(`[data-testid="chat-panel"][data-chat-topic-id="${id}"]`);
+    await expect(opened(child.id)).toBeVisible({ timeout: 20_000 });
+    await expect(opened(parent.id)).toHaveCount(0);
+  } finally {
+    for (const t of [child, parent]) await deleteTopic(request, t.id).catch(() => {});
+  }
 });
 
 test("a hint is there only for a name that is cut", async ({ page }) => {

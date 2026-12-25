@@ -12,14 +12,14 @@
  */
 import { useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import {
-  AppWindow, ArrowUpRight, Bot, Box, ChevronRight, CircleHelp, Clock, Cloud, CloudOff, Folder, Hash, MessageSquare, Monitor, Pause, Server, Square, SquareKanban,
-  SquareTerminal, Zap, type LucideIcon,
+  AppWindow, ArrowUpRight, Bot, Box, CalendarClock, ChevronRight, CircleHelp, Clock, Cloud, CloudOff, Folder, Hash, MessageSquare, Monitor, Pause, Server, Square, SquareKanban,
+  SquareTerminal, Unlink, Zap, type LucideIcon,
 } from 'lucide-react';
 import { useConsumptionTree } from '../../hooks/useConsumptionTree';
 import { useT } from '../../hooks/useT';
 import { chatApi } from '../../lib/api';
 import { boardApi } from '../../lib/board';
-import { isSession, memoryPastTotal, moveInTree, stopTarget, treePct, treeRows, treeStatus, treeTitle, type StopTarget, type TreeKind, type TreeNode, type TreeRow, type TreeStatus } from '../../lib/consumptionTree';
+import { isSession, memoryPastTotal, moveInTree, stopTarget, treeMem, treePct, treeRows, treeStatus, treeTitle, type StopTarget, type TreeKind, type TreeNode, type TreeRow, type TreeStatus } from '../../lib/consumptionTree';
 import { minutesText } from '../../lib/etaText';
 import { addCatalogue } from '../../lib/i18n';
 import CONSUMPTION_EN from '../../lib/i18n-consumption-en';
@@ -38,20 +38,19 @@ addCatalogue('it', CONSUMPTION_IT);
 addCatalogue('en', CONSUMPTION_EN);
 
 const QUIET = 'text-app-text-secondary';
-/** Past this many points the excess is said: under it, it is the two counters read a moment apart. */
-const OVER_POINTS = 1;
 /** A finger has no «leaves»: the list stays still this long after the last touch. */
 const TOUCH_HOLD_MS = 10_000;
 
 const ICONS: Partial<Record<TreeKind, LucideIcon>> = {
   machine: Monitor, topics: Zap, project: Folder, chat: MessageSquare, card: SquareKanban, channel: Hash, terminal: SquareTerminal,
-  subagent: Bot, command: SquareTerminal, ended: Clock, collected: Clock, service: Server, share: Server, app: AppWindow, other: AppWindow, unattributed: CircleHelp, far: Cloud,
+  subagent: Bot, command: SquareTerminal, ended: Clock, collected: Clock, service: Server, share: Server, automations: CalendarClock, detached: Unlink, app: AppWindow, other: AppWindow, unattributed: CircleHelp, far: Cloud,
 };
 
 const LOOKS: Record<TreeStatus['look'], { icon: LucideIcon | null; ink: string }> = {
   working: { icon: Zap, ink: STATUS_INK.working },
   agents: { icon: Bot, ink: STATUS_INK.working },
   wait: { icon: STATUS_ICON.wait, ink: `${STATUS_INK.wait} font-medium` },
+  orphan: { icon: null, ink: `${STATUS_INK.wait} font-medium` },
   queue: { icon: STATUS_ICON.pending, ink: QUIET },
   far: { icon: Cloud, ink: QUIET },
   quiet: { icon: null, ink: QUIET },
@@ -84,7 +83,7 @@ function opener(n: TreeNode, subject: Subject): (() => void) | null {
 function TimeCell({ node: n, subject }: { node: TreeNode; subject: Subject }) {
   const work = useSubjectWork(subject.topicId ?? subject.terminalId);
   if (work) return <WorkCell work={work} />;
-  const timed = n.kind === 'subagent' || n.kind === 'command' || n.kind === 'process' || (isSession(n.kind) && n.kind !== 'card' && n.state !== 'idle');
+  const timed = n.kind === 'subagent' || n.kind === 'detached' || n.kind === 'command' || n.kind === 'process' || (isSession(n.kind) && n.kind !== 'card' && n.state !== 'idle');
   return timed && n.startedAt !== null ? <Since at={n.startedAt} /> : null;
 }
 
@@ -156,7 +155,7 @@ function Row({ row, active, subject, branch, onToggle, onFocus, onAsk }: {
         {n.cpuPct !== null && <Bar row={row} />}
         <span data-testid="consumption-cpu" className={`min-w-10.5 text-right ${strong ? 'font-semibold' : ''}`}>{treePct(n.cpuPct)}</span>
       </span>
-      <span role="gridcell" data-testid="consumption-memory" className={`truncate text-right ${QUIET} @max-md/consumption:hidden`}>{n.memMB === null ? '' : formatMem(n.memMB)}</span>
+      <span role="gridcell" data-testid="consumption-memory" className={`truncate text-right ${QUIET} @max-md/consumption:hidden`}>{treeMem(n.memMB)}</span>
       <span role="gridcell" data-testid="consumption-quota" className={`truncate text-right ${QUIET} @max-xl/consumption:hidden`}>{treePct(n.quotaPct)}</span>
       {(show || stop) && (
         <span role="gridcell" className="consumption-actions @max-md/consumption:bg-surface invisible flex items-center gap-1 group-hover/row:visible group-focus-visible/row:visible group-has-[:focus-visible]/row:visible pointer-coarse:group-focus-within/row:visible">
@@ -202,7 +201,7 @@ function StopConfirm({ target, title, onClose }: { target: StopTarget; title: st
 
 export function ConsumptionTree({ session = null, className = '' }: { session?: string | null; className?: string }) {
   const tr = useT();
-  const { state, dispatch, failing, read, over } = useConsumptionTree(session);
+  const { state, dispatch, failing, read } = useConsumptionTree(session);
   const rows = useMemo(() => treeRows(state), [state]);
   const memoryOver = memoryPastTotal(state.root);
   const subjectOf = useSubjects();
@@ -279,7 +278,6 @@ export function ConsumptionTree({ session = null, className = '' }: { session?: 
           })}
         </div>
       )}
-      {session === null && state.root && over >= OVER_POINTS && <div className={`border-t border-app-border-subtle px-3 py-1.5 text-mini ${WARNING_TEXT}`} data-testid="consumption-over">{tr('consumption.over', { n: treePct(over) })}</div>}
       {memoryOver !== null && <div className={`border-t border-app-border-subtle px-3 py-1.5 text-mini ${QUIET}`} data-testid="consumption-memory-over">{tr('consumption.memoryOver', { n: formatMem(memoryOver) })}</div>}
     </section>
   );
