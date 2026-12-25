@@ -6,7 +6,7 @@
 import { slackMs } from "../tests/helpers/time-slack";
 import { afterAll, describe, expect, test } from "bun:test";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { GATE_HELD_ENV } from "./gate-slot.ts";
@@ -51,6 +51,26 @@ describe("the check at the end of a unit run", () => {
     expect(stderr).not.toContain("still alive");
     expect(code, stderr).toBe(0);
   }, slackMs(60_000));
+});
+
+describe("the end-of-run sweep on a stalled machine", () => {
+  test("a ps that does not answer is given up, well inside the hook timeout", () => {
+    const dir = mkdtempSync(join(tmpdir(), "slow-ps-"));
+    try {
+      writeFileSync(join(dir, "ps"), "#!/bin/sh\nexec sleep 60\n", { mode: 0o755 });
+      const started = Date.now();
+      const run = spawnSync(
+        process.execPath,
+        ["-e", 'const { stopOwnAiBridges } = await import("./scripts/stray-ai-bridges.ts"); await stopOwnAiBridges(500);'],
+        { cwd: ROOT, encoding: "utf8", env: { ...process.env, PATH: `${dir}:${process.env.PATH}` } },
+      );
+      expect(run.status, run.stderr).toBe(0);
+      expect(run.stderr).toContain("ps gave no list");
+      expect(Date.now() - started).toBeLessThan(slackMs(20_000));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, slackMs(90_000));
 });
 
 describe("a neighbour run on the same host", () => {
