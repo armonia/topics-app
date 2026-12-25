@@ -112,3 +112,27 @@ export function agentProcesses(rows: readonly HeatRow[], owners: HeatOwners): He
   }
   return out;
 }
+
+export interface TerminalList {
+  terminals: readonly { id: string; parentSessionKey: string | null }[];
+  /** The terminals running an agent CLI. */
+  agents: readonly string[];
+}
+
+/**
+ * The sessions that are a person's own shell: opened by no agent, running no
+ * agent CLI. Remembered after they close, because what was left in one with
+ * `nohup` stays on its account and is still the person's. A server restart
+ * forgets them and the lineage with them, so nothing is attributed to them either.
+ */
+export function createPersonalShells(list: () => TerminalList): () => ReadonlySet<string> {
+  const seen = new Set<string>();
+  return () => {
+    const { terminals, agents } = list();
+    const running = new Set(agents);
+    for (const t of terminals) if (!t.parentSessionKey && !running.has(t.id)) seen.add(t.id);
+    // Listed before its CLI was known: an agent's after all.
+    for (const id of running) seen.delete(id);
+    return seen;
+  };
+}

@@ -16,7 +16,10 @@
  *
  * The thresholds are judged on the mean of the last readings, so one reading out
  * of line neither starts nor restarts a count. And waiting only helps when the
- * load is ours: with somebody else's, nothing waits (step 1 stays).
+ * load is ours: with somebody else's, nothing waits (step 1 stays). Both that
+ * share and the pauses have hysteresis: a job is paused once per episode, or a
+ * build that heats the computer by itself would be stopped again the moment it
+ * resumes, for ever.
  */
 import { causeKindOf, type HeatProcess } from "../lib/heat-jobs";
 import type { HeatJobRef, HeatLevel, HeatSnapshot } from "../../shared/machine-heat";
@@ -44,8 +47,11 @@ export const HEAT_LIMITS = {
   loadOffPerCore: 1.5,
   /** CPU, GPU and load are judged on the mean of this last stretch. */
   averageMs: 30_000,
-  /** Below this share of the whole machine taken by Topics' own work, nothing waits and nothing is paused. */
+  /** Topics' own work taking this share of the whole machine: things may wait and be paused for it. */
   ownSharePct: 20,
+  /** They stop only once it has stayed under this lower share for `ownShareHoldMs`. */
+  ownShareOffPct: 10,
+  ownShareHoldMs: 2 * 60_000,
   /** Load must last this long before anything is done. */
   onAfterMs: 60_000,
   /** And stay low this long before anything is undone. */
@@ -113,6 +119,24 @@ export function createHeatAverage() {
   };
 }
 
+/** Whether Topics' own load is worth making things wait for. */
+export function createOwnShare() {
+  let matters = false;
+  let lowSince: number | null = null;
+  return {
+    judge(pct: number, at: number): boolean {
+      if (pct >= HEAT_LIMITS.ownSharePct) { matters = true; lowSince = null; }
+      else if (pct >= HEAT_LIMITS.ownShareOffPct) lowSince = null;
+      else if (matters) {
+        lowSince ??= at;
+        if (at - lowSince >= HEAT_LIMITS.ownShareHoldMs) { matters = false; lowSince = null; }
+      }
+      return matters;
+    },
+    clear() { matters = false; lowSince = null; },
+  };
+}
+
 /** `ceiling` is the highest level that makes sense now; what is above it is lifted at once. */
 export function stepHeat(state: HeatState, verdict: "hot" | "cool" | "between", now: number, ceiling: HeatLevel = 4): HeatState {
   const L = HEAT_LIMITS;
@@ -164,7 +188,7 @@ export interface MachineHeatDeps {
   efficiency: (pid: number, on: boolean) => void | Promise<void>;
   cores: number;
   /** A slowed process that is no longer among the agents' ones: it leaves the books. */
-  forget?: (pid: number) => void;
+  forget?: (pid: number) => void | Promise<void>;
   /** The switch in the settings; off, every remedy is undone and nothing is read. */
   enabled?: () => boolean;
   /** Commands that survive a pause (no network peer, not an agent's CLI). */
@@ -204,6 +228,7 @@ export function createMachineHeat(deps: MachineHeatDeps): MachineHeat {
   const log = deps.log ?? (() => {});
   let state = CALM_STATE;
   const average = createHeatAverage();
+  const ownShare = createOwnShare();
   let ticking: Promise<void> | null = null;
   /** pid → name, so a recycled pid is not taken for the one that was moved. */
   const demoted = new Map<number, string>();
@@ -262,7 +287,7 @@ export function createMachineHeat(deps: MachineHeatDeps): MachineHeat {
     for (const pid of demoted.keys()) {
       if (alive.has(pid)) continue;
       demoted.delete(pid);
-      deps.forget?.(pid);
+      await deps.forget?.(pid);
     }
     if (state.level >= 1) {
       for (const p of processes) {
@@ -287,7 +312,11 @@ export function createMachineHeat(deps: MachineHeatDeps): MachineHeat {
       if (state.hotSince !== null) await pauseOne(at);
     } else {
       // Back a few at a time, never all in the same second.
-      for (const id of [...paused.keys()].filter((id) => !chosenPauses.has(id)).slice(0, HEAT_LIMITS.resumePerTick)) await resume(id);
+      for (const id of [...paused.keys()].filter((id) => !chosenPauses.has(id)).slice(0, HEAT_LIMITS.resumePerTick)) {
+        // Had its pause: stepping down again must not be the start of the next one.
+        if (state.level > 0) exemptJobs.add(id);
+        await resume(id);
+      }
     }
   }
 
@@ -334,6 +363,7 @@ export function createMachineHeat(deps: MachineHeatDeps): MachineHeat {
     exemptSessions.clear();
     answered = false;
     average.clear();
+    ownShare.clear();
     state = CALM_STATE;
     cause = null;
     view = { level: 0, since: null, cause: null, resumeAt: null, paused: [], stuckSince: null, machine: deps.machine };
@@ -352,7 +382,7 @@ export function createMachineHeat(deps: MachineHeatDeps): MachineHeat {
     // What is held stopped reads zero: it still counts as ours, or pausing it would look like the load was never ours.
     const ours = processes.reduce((n, p) => n + p.cpuPct, 0) + [...paused.values()].reduce((n, e) => n + e.job.cpuPct, 0);
     const mean = average.add(sample, ours / Math.max(1, deps.cores), at);
-    const oursMatter = sample.memoryPressure || mean.ownPct >= HEAT_LIMITS.ownSharePct;
+    const oursMatter = ownShare.judge(mean.ownPct, at) || sample.memoryPressure;
     const before = state.level;
     state = stepHeat(state, judgeHeat(mean.sample), at, oursMatter ? 4 : 1);
     if (state.level !== before) log(`level ${before} -> ${state.level} (cpu ${sample.cpuPct ?? "?"}%, ours ${Math.round(mean.ownPct)}%, gpu ${sample.gpuPct ?? "?"}%)`);

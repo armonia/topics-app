@@ -1,11 +1,11 @@
 /** @covers TURN-CEILING-05 */
 import { describe, expect, test } from "bun:test";
-import { agentProcesses, type HeatRow } from "../lib/heat-jobs";
+import { agentProcesses, createPersonalShells, type HeatRow } from "../lib/heat-jobs";
 import { heatTargets } from "../lib/heat-targets";
 import { heatSignal, heatStuck, heatWait, trHeatIt } from "../../shared/machine-heat-words";
 import { CALM_HEAT, type HeatSnapshot } from "../../shared/machine-heat";
 import { loadWaitOf } from "../lib/load-wait";
-import { createMachineHeat, judgeHeat, setSharedMachineHeat, type HeatSample, type PausableJob } from "./machine-heat";
+import { createMachineHeat, createOwnShare, judgeHeat, setSharedMachineHeat, type HeatSample, type PausableJob } from "./machine-heat";
 import { createTurnCeiling, setSharedTurnCeiling, turnCeilingDefaults } from "./turn-ceiling";
 
 const HOT: HeatSample = { cpuPct: 97, gpuPct: null, thermal: null, loadPerCore: 1.2, memoryPressure: false };
@@ -228,9 +228,10 @@ describe("a load that is not Topics' own", () => {
     state.rows = ROWS.map((r) => ({ ...r, cpuPct: r.pid === 401 ? 100 : 0 }));
     await run(2 * 60_000);
     expect(heat.level()).toBe(4);
-    // Ours are done: what is left is not, so nothing keeps waiting for it.
+    // Ours are done: what is left is not, so nothing keeps waiting for it. The two
+    // held jobs still weigh 14%, above the lower share, until their pause runs out.
     state.rows = [];
-    await run(2 * 60_000);
+    await run(20 * 60_000);
     expect(heat.level()).toBe(1);
     expect(heat.pausedIds()).toEqual([]);
   });
@@ -334,5 +335,109 @@ describe("a sub-agent held for load", () => {
       setSharedMachineHeat(null);
       setSharedTurnCeiling(null);
     }
+  });
+});
+
+describe("a build that heats the computer by itself", () => {
+  test("is paused at most once, and ten minutes of work end within twenty-six", async () => {
+    const work = 10 * 60_000;
+    let done = 0;
+    let stopped = false;
+    let now = 0;
+    let pauses = 0;
+    const heat = createMachineHeat({
+      now: () => now,
+      sample: async () => ({ ...COOL, cpuPct: done < work && !stopped ? 98 : 10 }),
+      processes: async () => (done < work
+        ? [{ pid: 201, command: "cargo build", name: "cargo-build", kind: "compile", cpuPct: stopped ? 0 : 88 * 12, sessionKey: "topic:chat", root: null }]
+        : []),
+      projectName: () => null,
+      efficiency: () => {},
+      cores: 12,
+      pausable: async () => (done < work ? [{
+        id: "cmd:201", name: "cargo-build", project: null, sessionKey: "topic:chat", hobby: false, cpuPct: 88 * 12,
+        pause: async () => { stopped = true; pauses++; },
+        resume: async () => { stopped = false; },
+      }] : []),
+      durations: { get: () => [], add: () => {} },
+      machine: "Mac",
+    });
+    let endedAt: number | null = null;
+    while (now < 60 * 60_000 && endedAt === null) {
+      now += 10_000;
+      if (!stopped) done += 10_000;
+      await heat.tick();
+      if (done >= work) endedAt = now;
+    }
+    expect(pauses).toBeLessThanOrEqual(1);
+    expect(endedAt).not.toBeNull();
+    expect(endedAt!).toBeLessThanOrEqual(26 * 60_000);
+  });
+});
+
+describe("a share of Topics that swings", () => {
+  test("does not make the level swing with it", async () => {
+    const { state, heat, run } = rig();
+    const share = (pct: number) => ROWS.map((r) => ({ ...r, cpuPct: r.pid === 201 ? pct * 12 : 0 }));
+    let changes = 0;
+    let last = heat.level();
+    for (let t = 0; t < 60 * 60_000; t += 10_000) {
+      state.rows = share(Math.floor(t / 40_000) % 2 ? 35 : 3);
+      await run(10_000);
+      if (heat.level() !== last) changes++;
+      last = heat.level();
+    }
+    expect(changes).toBeLessThanOrEqual(4);
+  });
+
+  test("goes up at 20% and comes down only after two minutes under 10%", () => {
+    const own = createOwnShare();
+    expect(own.judge(19, 0)).toBe(false);
+    expect(own.judge(20, 10_000)).toBe(true);
+    expect(own.judge(12, 10 * 60_000)).toBe(true);
+    expect(own.judge(9, 11 * 60_000)).toBe(true);
+    expect(own.judge(9, 13 * 60_000 - 1)).toBe(true);
+    expect(own.judge(9, 13 * 60_000)).toBe(false);
+    expect(own.judge(15, 14 * 60_000)).toBe(false);
+  });
+});
+
+describe("a build left behind by a shell a person has closed", () => {
+  test("is never touched", async () => {
+    let open = true;
+    const personal = createPersonalShells(() => ({
+      terminals: open ? [{ id: "term:mine", parentSessionKey: null }] : [],
+      agents: [],
+    }));
+    const rows: HeatRow[] = [
+      { pid: 100, ppid: 1, command: "bun server.ts", cpuPct: 1 },
+      // `nohup cargo build &`: reparented to init, still on that shell's account.
+      { pid: 601, ppid: 1, command: "cargo build", cpuPct: 1100 },
+    ];
+    const touched: string[] = [];
+    let now = 0;
+    const heat = createMachineHeat({
+      now: () => now,
+      sample: async () => HOT,
+      processes: async () => agentProcesses(rows, { serverPid: 100, sessions: new Map([["term:mine", [601]]]), personal: personal(), roots: [] }),
+      projectName: () => null,
+      efficiency: (pid) => { touched.push(`efficiency ${pid}`); },
+      cores: 12,
+      pausable: async () => [],
+      durations: { get: () => [], add: () => {} },
+      machine: "Mac",
+    });
+    personal(); // seen while open
+    open = false;
+    for (let t = 0; t < 5 * 60_000; t += 10_000) { now += 10_000; await heat.tick(); }
+    expect(touched).toEqual([]);
+  });
+
+  test("an agent's terminal listed before its CLI is known does not stay a person's", () => {
+    let agents: string[] = [];
+    const personal = createPersonalShells(() => ({ terminals: [{ id: "term:a", parentSessionKey: null }], agents }));
+    personal();
+    agents = ["term:a"];
+    expect(personal().has("term:a")).toBe(false);
   });
 });

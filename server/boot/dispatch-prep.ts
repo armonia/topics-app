@@ -17,7 +17,7 @@ import { CLAUDE_CLOUD_RUNS, instanceEntryPath } from "../lib/instance-files";
 import { createSwapFreezeLedger, fileLedgerIo, thawLedgerAtBoot } from "../services/swap-freeze-ledger";
 import { createMemoryPressureSignal } from "../services/memory-pressure";
 import { readStartTimes } from "../lib/process-snapshot";
-import { setBackground } from "../lib/low-priority";
+import { setBackgroundTree } from "../lib/low-priority";
 import { existsSync } from "fs";
 import { setTerminalMemPressure, setChildAdmissionPreview, liveTerminalCwds } from "../routes/terminal";
 import { createTaskService, projectIdForPath } from "../services/tasks";
@@ -623,7 +623,7 @@ export function bootDispatchPrep(scope: AfterRouters1) {
     ledger: swapFreezeLedger,
     lstartOf: readStartTimes,
     signal: (pid, sig) => { process.kill(pid, sig); },
-    unslow: (pid) => setBackground(pid, false),
+    unslow: (pid) => { void setBackgroundTree(pid, false); },
     log: (line) => console.warn(line),
   }).catch((err) => console.warn("[freeze] boot thaw failed:", err));
 

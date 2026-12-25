@@ -1039,7 +1039,7 @@ const EN = {
   'settings.keepAwake.blurb': 'While at least one turn is running, Topics asks the system not to go to sleep from inactivity, and lets go as soon as the turns end. The screen can still turn off.',
   'settings.keepAwake.saving': 'Saving…',
   'settings.heatControl.label': 'Slow work down when the computer is busy',
-  'settings.heatControl.blurb': "Compiles go easy, work that starts by itself waits, and it all resumes on its own. Your messages always start at once.",
+  'settings.heatControl.blurb': "Compiles go easy, heavy commands may be paused, work that starts by itself waits, and it all resumes on its own. Your messages always start at once.",
   'settings.heatControl.saving': 'Saving…',
   'settings.updateRelaunch.label': 'Relaunch to update after inactivity',
   'settings.updateRelaunch.blurb': 'A new version downloads and installs in the background without closing the window. The app restarts into it only after this much time without any input. Choose Never to restart it yourself.',

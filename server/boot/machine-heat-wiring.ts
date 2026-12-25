@@ -14,10 +14,11 @@ import os from "node:os";
 import { join } from "node:path";
 import { writeFileAtomic } from "../lib/atomic-write";
 import { detachedSessionPids, lastFleetTable } from "../lib/fleet-usage";
-import { agentProcesses, type HeatProcess, type HeatRow } from "../lib/heat-jobs";
+import { agentProcesses, createPersonalShells, type HeatProcess, type HeatRow } from "../lib/heat-jobs";
 import { createHeatSensors } from "../lib/heat-sensors";
 import { heatTargets } from "../lib/heat-targets";
-import { setBackground } from "../lib/low-priority";
+import { createHeatPriority } from "../lib/heat-priority";
+import { setBackground, setBackgroundTree } from "../lib/low-priority";
 import { machineCores } from "../lib/machine-cores";
 import { quietSkip } from "../lib/quiet-mode";
 import { listNativeCommands } from "../lib/native-command-registry";
@@ -51,12 +52,6 @@ export function heatHistoryFile(path: string): DurationStore {
   };
 }
 
-/** The terminals that are a person's own shell: opened by no agent, running no agent CLI. */
-function personalShells(): Set<string> {
-  const agents = new Set(getAgentPtyCliPids().map((p) => p.sessionId));
-  return new Set(listTerminalOwners().filter((t) => !t.parentSessionKey && !agents.has(t.id)).map((t) => t.id));
-}
-
 /** Session key → every pid Topics knows it owns. */
 function sessionPids(): Map<string, number[]> {
   const out = new Map<string, number[]>();
@@ -84,7 +79,7 @@ export function wireMachineHeat(deps: {
   /** The freezer's screen for a tree that is not one of its commands. */
   stoppable: (pid: number) => Promise<boolean>;
   /** Where a slowed process is written down, so a restart gives it back its speed. */
-  ledger: Pick<SwapFreezeLedger, "slow" | "unslow">;
+  ledger: Pick<SwapFreezeLedger, "slow" | "unslow" | "snapshot">;
 }): MachineHeat | null {
   if (process.env.TOPICS_HEAT?.trim() === "0" || process.env.TOPICS_E2E === "1" || quietSkip("machine heat")) return null;
   const cores = machineCores();
@@ -95,6 +90,10 @@ export function wireMachineHeat(deps: {
     return Array.isArray(raw?.pauseFirst) ? raw.pauseFirst.filter((p): p is string => typeof p === "string") : [];
   };
 
+  const personalShells = createPersonalShells(() => ({
+    terminals: listTerminalOwners(),
+    agents: getAgentPtyCliPids().map((p) => p.sessionId),
+  }));
   let rows: HeatRow[] = [];
   let processes: HeatProcess[] = [];
   function readProcesses(): HeatProcess[] {
@@ -119,29 +118,30 @@ export function wireMachineHeat(deps: {
     return targets.map(({ run, ...job }) => ({ ...job, pause: () => deps.pause(run), resume: () => deps.resume(run) }));
   }
 
+  const priority = createHeatPriority({
+    ledger: deps.ledger,
+    startTimes: readStartTimes,
+    slow: (pid) => setBackground(pid, true),
+    speedUpTree: (pid) => setBackgroundTree(pid, false),
+  });
+  // Linux has no way back from a renice, so only macOS moves processes.
+  const efficiency = async (pid: number, on: boolean): Promise<void> => {
+    if (process.platform === "darwin") await priority(pid, on);
+  };
+
   const heat = createMachineHeat({
     sample: () => sensors(cores, deps.memoryPressure()),
     processes: async () => readProcesses(),
     projectName: (root) => (root ? root.split("/").pop() || null : null),
-    // Linux has no way back from a renice, so only macOS moves processes.
-    efficiency: async (pid, on) => {
-      if (process.platform !== "darwin") return;
-      if (on) {
-        const lstart = (await readStartTimes([pid]))?.get(pid);
-        // No identity, nothing to undo it by after a restart: left where it is.
-        if (!lstart) return;
-        deps.ledger.slow({ pid, lstart });
-      }
-      setBackground(pid, on);
-      if (!on) deps.ledger.unslow(pid);
-    },
+    efficiency,
     cores,
     // Still alive under another owner: it gets its speed back. Gone: only the line in the ledger goes.
-    forget: (pid) => {
-      if (rows.some((r) => r.pid === pid)) setBackground(pid, false);
-      deps.ledger.unslow(pid);
+    forget: (pid) => efficiency(pid, false),
+    // Every beat, switch off included: a shell must be seen while it is still open.
+    enabled: () => {
+      personalShells();
+      return resolveHeatControlEnabled();
     },
-    enabled: () => resolveHeatControlEnabled(),
     pausable,
     durations: heatHistoryFile(join(deps.stateDir, "heat-history.json")),
     machine: machineNoun(),
