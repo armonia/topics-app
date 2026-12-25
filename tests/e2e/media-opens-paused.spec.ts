@@ -98,8 +98,24 @@ test.describe("media opens stopped and muted", () => {
     await expect(video).toBeVisible({ timeout: 10_000 });
     await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.readyState), { timeout: 15_000 }).toBeGreaterThan(0);
     expect(await video.evaluate((v: HTMLVideoElement) => ({ paused: v.paused, muted: v.muted }))).toEqual({ paused: true, muted: true });
+
+    // Screens for the design-system gate: the viewer, then the task drawer with
+    // its delivery band, at the four widths.
+    await shoot(page, "media-viewer");
+    await page.getByTestId("lightbox-close").click();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.getByTestId("kanban-column-review").getByText("Delivery with a clip").click();
+    await expect(page.getByTestId("task-detail")).toBeVisible({ timeout: 10_000 });
+    await shoot(page, "media-delivery-band");
   });
 });
+
+async function shoot(page: Page, name: string): Promise<void> {
+  for (const width of [375, 768, 1440, 3440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.screenshot({ path: `test-results/visual-proof/${name}-${width}.png` });
+  }
+}
 
 async function openBoard(page: Page): Promise<void> {
   await page.goto("/");
