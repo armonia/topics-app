@@ -11,7 +11,7 @@
  * /etc/hosts, for anyone on any network.
  *
  * With `accept` it is also an address guard: a host that resolves to a refused
- * address gets 403, and the address checked is the address dialled, so no
+ * address gets 403, and the address checked is the address dialed, so no
  * second DNS answer can slip in between. The bridge screenshot browser uses it.
  *
  * Bound to 127.0.0.1 and gated by a per-process secret: only the children we

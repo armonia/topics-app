@@ -4,7 +4,7 @@
  * resolves to a private address is not loaded.
  *
  * The network is played: names resolve from a table, and the "public" address
- * is dialled to a local TLS server.
+ * is dialed to a local TLS server.
  *
  * @covers BROWSER-SSRF-02
  */
@@ -22,7 +22,7 @@ const PUBLIC_IP = "93.184.216.34";
 let dir: string;
 let server: ReturnType<typeof Bun.serve>;
 const hits: string[] = [];
-const dialled: string[] = [];
+const dialed: string[] = [];
 
 const names: Record<string, string> = { "public.test": PUBLIC_IP, "inward.test": "127.0.0.1" };
 
@@ -31,7 +31,7 @@ async function shoot(url: string, out: string): Promise<void> {
     net: {
       resolve: async (host) => [names[host] ?? host],
       dial: (ip, port) => {
-        dialled.push(ip);
+        dialed.push(ip);
         return net.connect({ host: ip === PUBLIC_IP ? "127.0.0.1" : ip, port });
       },
     },
@@ -78,18 +78,18 @@ heavyIt("shoots a public page", async () => {
 
 heavyIt("does not follow a 302 from a public address to loopback", async () => {
   hits.length = 0;
-  dialled.length = 0;
+  dialed.length = 0;
   await shoot(`https://public.test:${server.port}/redirect`, join(dir, "redirect.png")).catch(() => {});
   expect(hits).toEqual(["/redirect"]);
-  expect(dialled).not.toContain("127.0.0.1");
+  expect(dialed).not.toContain("127.0.0.1");
 }, 60_000);
 
 heavyIt("refuses a name that resolves to a private address", async () => {
   hits.length = 0;
-  dialled.length = 0;
+  dialed.length = 0;
   const out = join(dir, "inward.png");
   await expect(shoot(`https://inward.test:${server.port}/secret`, out)).rejects.toThrow();
   expect(hits).toEqual([]);
-  expect(dialled).toEqual([]);
+  expect(dialed).toEqual([]);
   expect(existsSync(out)).toBe(false);
 }, 60_000);

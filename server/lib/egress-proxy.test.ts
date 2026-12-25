@@ -231,7 +231,7 @@ describe("the proxy server", () => {
  * @covers BROWSER-SSRF-02
  */
 describe("the proxy with an address guard", () => {
-  const dialled: string[] = [];
+  const dialed: string[] = [];
   const names: Record<string, string[]> = {
     "inward.test": ["127.0.0.1"],
     "mixed.test": ["93.184.216.34", "10.0.0.2"],
@@ -241,7 +241,7 @@ describe("the proxy with an address guard", () => {
     const proxy = await startEgressProxy({
       dial: {
         resolve: async (h) => names[h] ?? [h],
-        dial: (ip, p) => { dialled.push(ip); return fakeNet("live", p); },
+        dial: (ip, p) => { dialed.push(ip); return fakeNet("live", p); },
         accept: (ip) => ip === "93.184.216.34",
       },
     });
@@ -255,13 +255,13 @@ describe("the proxy with an address guard", () => {
     });
   }
 
-  test("a name that resolves to a refused address is not dialled, not even next to a public one", async () => {
+  test("a name that resolves to a refused address is not dialed, not even next to a public one", async () => {
     for (const host of ["inward.test", "mixed.test", "127.0.0.1"]) expect(await status(host)).toBe("HTTP/1.1 403 Forbidden");
-    expect(dialled).toEqual([]);
+    expect(dialed).toEqual([]);
   }, 30_000);
 
   test("an accepted address tunnels", async () => {
     expect(await status("93.184.216.34")).toBe("HTTP/1.1 200 Connection Established");
-    expect(dialled).toEqual(["93.184.216.34"]);
+    expect(dialed).toEqual(["93.184.216.34"]);
   }, 30_000);
 });
