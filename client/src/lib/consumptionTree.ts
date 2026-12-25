@@ -98,9 +98,22 @@ const byWeight = (a: TreeNode, b: TreeNode) => weight(b) - weight(a) || a.id.loc
 const PLACES: Partial<Record<TreeKind, number>> = { topics: -1, unattributed: 1, far: 1 };
 const place = (n: TreeNode) => PLACES[n.kind] ?? 0;
 
-/** Somebody has to answer here, or it stands in line: never gathered, at any depth. */
+/** How many agents work for a session, its agents' own included. */
+const agentsIn = (n: TreeNode): number =>
+  n.children.reduce((sum, c) => (c.kind === 'subagent' ? sum + Number(c.state !== 'idle') + agentsIn(c) : sum), 0);
+
+/** Under this share the row writes 0%: nothing was spent that anybody can read. */
+const SPENT_QUOTA_PCT = 0.05;
+
+/**
+ * Never gathered whatever it weighs, at any depth: it stands in line, or it is a
+ * card, a chat or a channel that waits for a person, has agents at work or spent
+ * quota. Its agents may work in the cloud and weigh nothing here.
+ */
 const needsEyes = (n: TreeNode): boolean =>
-  n.state === 'queued' || (n.state === 'waiting' && isSession(n.kind)) || n.children.some(needsEyes);
+  n.state === 'queued'
+  || (isSession(n.kind) && (n.state === 'waiting' || agentsIn(n) > 0 || (n.quotaPct ?? 0) >= SPENT_QUOTA_PCT))
+  || n.children.some(needsEyes);
 
 const GATHERED: ReadonlySet<TreeKind> = new Set([...SESSIONS, 'project', 'subagent', 'command', 'process', 'share', 'program', 'more']);
 const isLight = (n: TreeNode) => GATHERED.has(n.kind) && (n.cpuPct ?? 0) < LIGHT_POINTS && !needsEyes(n);
@@ -220,10 +233,6 @@ export function moveInTree(rows: readonly TreeRow[], id: string, key: string): T
   }
 }
 
-/** How many agents work for a session, its agents' own included. */
-const agentsIn = (n: TreeNode): number =>
-  n.children.reduce((sum, c) => (c.kind === 'subagent' ? sum + Number(c.state !== 'idle') + agentsIn(c) : sum), 0);
-
 export interface TreeStatus {
   look: 'working' | 'agents' | 'wait' | 'queue' | 'far' | 'quiet';
   key: string;
@@ -258,12 +267,16 @@ function lightTitle(n: TreeNode, parent: TreeNode | null): string {
   return n.children.every((c) => c.kind === 'subagent') ? 'consumption.kind.lightAgents' : 'consumption.kind.light';
 }
 
+/** The row's icon already says #: the sign and the emoji of a channel's own name are left out. */
+const channelTitle = (name: string) => name.replace(/^#?(?:\p{Extended_Pictographic}|\uFE0F|\u200D|\s)*-?\s*/u, '') || name;
+
 /** The name of a row: the thing's own, or the word for what it is. */
 export function treeTitle(tr: Tr, { node: n, parent }: Pick<TreeRow, 'node' | 'parent'>): string {
   if (n.kind === 'light') return tr(lightTitle(n, parent), { n: n.count ?? 0 });
   if (n.kind === 'share') return tr('consumption.kind.share', { what: tr(`consumption.root.${n.title}`), of: n.count ?? 1 });
   if (n.kind === 'ended') return tr(parent?.kind === 'service' ? 'consumption.kind.endedNobody' : 'consumption.kind.ended');
   if (n.title === null) return tr(`consumption.kind.${n.kind}`, { n: n.count ?? 0 });
+  if (n.kind === 'channel') return channelTitle(n.title);
   return n.kind === 'program' && (n.count ?? 1) > 1 ? tr('consumption.procsCount', { name: n.title, n: n.count ?? 1 }) : n.title;
 }
 
