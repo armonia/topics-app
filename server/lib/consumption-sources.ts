@@ -5,6 +5,7 @@
  */
 import { basename, join, sep } from "node:path";
 import type { Task } from "../services/task-shapes";
+import { spawnBounded } from "./bounded-spawn";
 
 export interface ProjectFolder { name: string; path: string }
 
@@ -42,6 +43,8 @@ export function nodeWaiters<T extends Pick<Task, "status" | "parentTaskId" | "ma
 
 /** Services come and go rarely: one listing per this long, not one per reading. */
 const SUPERVISED_TTL_MS = 30_000;
+/** The tree waits for this listing: a stuck service manager must not hold it. */
+const SUPERVISOR_TIMEOUT_MS = 5_000;
 
 const SUPERVISOR_LISTINGS: Partial<Record<NodeJS.Platform, string[][]>> = {
   darwin: [["launchctl", "list"]],
@@ -50,7 +53,7 @@ const SUPERVISOR_LISTINGS: Partial<Record<NodeJS.Platform, string[][]>> = {
 
 async function runListing(cmd: string[]): Promise<string> {
   try {
-    const child = Bun.spawn(cmd, { stdout: "pipe", stderr: "ignore" });
+    const child = spawnBounded(cmd, { stdout: "pipe", stderr: "ignore", timeoutMs: SUPERVISOR_TIMEOUT_MS });
     return await new Response(child.stdout).text();
   } catch { return ""; }
 }
