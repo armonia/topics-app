@@ -1,111 +1,48 @@
+# THROWAWAY (branch prova/bars-blur, never merged): photographs the sidebar bars in a real
+# WKWebView window, because the person's Mac has its screen locked.
 name: Tauri macOS check
 
-# The desktop shell's keychain code (person_key.rs) only compiles for real on
-# macOS, and the full `tauri` job of ci.yml does not run on a pull request. This
-# is the cheap rehearsal: `cargo check` plus the person_key unit tests on a macOS
-# runner, only when the shell (or this file) changed.
 on:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - "desktop-tauri/**"
-      - ".github/workflows/tauri-macos-check.yml"
 
 permissions:
   contents: read
 
-concurrency:
-  group: tauri-macos-check-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   check:
-    # Intel: nothing here is Apple Silicon specific (cargo check + person_key tests for the host
-    # triple), and hosted arm64 Macs often never take the job.
     runs-on: macos-26-intel
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
 
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Rust build cache
-        uses: Swatinem/rust-cache@v2
+      - uses: oven-sh/setup-bun@v2
         with:
-          workspaces: desktop-tauri/src-tauri
+          bun-version-file: .bun-version
 
-      # tauri::generate_context! embeds the client build and checks that the
-      # sidecars named in tauri.conf.json exist. A check needs the paths, not
-      # the contents: an empty `public/` and empty placeholders are enough.
-      - name: Placeholders for the embedded client and the sidecars
-        shell: bash
+      - name: Display and GPU of this runner
+        run: system_profiler SPDisplaysDataType || true
+
+      - name: Build the client
         run: |
-          mkdir -p public
-          cd desktop-tauri/src-tauri
-          triple="$(rustc -vV | sed -n 's/host: //p')"
-          mkdir -p binaries
-          for s in topics-server pty-bridge webrtc-bridge turn-host; do
-            touch "binaries/$s-$triple"
-          done
+          bun install --frozen-lockfile
+          cd client && bun install --frozen-lockfile && bun run build
 
-      - name: Cargo check
-        run: cargo check
-        working-directory: desktop-tauri/src-tauri
-
-      - name: Cargo test (person_key)
-        run: cargo test --lib person_key
-        working-directory: desktop-tauri/src-tauri
-
-      - name: Cargo test (windows)
-        run: cargo test --lib window_
-        working-directory: desktop-tauri/src-tauri
-
-      # A real drag on real webviews, with posted mouse events: released
-      # outside, on another window, inside, and cancelled with Esc.
-      - name: Drag a tab out of a real window
+      - name: Real window, control square and the bars
         run: |
-          mkdir -p "$RUNNER_TEMP/tear-off"
-          cargo build --example window_tear_off
-          TEAR_OFF_SHOTS="$RUNNER_TEMP/tear-off" ./target/debug/examples/window_tear_off
-        working-directory: desktop-tauri/src-tauri
+          mkdir -p "$HOME/bin"
+          printf '#!/bin/sh\nexit 0\n' > "$HOME/bin/mac-libero"
+          chmod +x "$HOME/bin/mac-libero"
+          swiftc prova/webview.swift -o /private/tmp/bars-webview
+          node prova/webkit-window.mjs public
 
-      # A page with a filled form and a running counter changes window, and its
-      # window closes: the same page must still be there.
-      - name: Move a browser page between real windows
-        run: cargo run --example pane_handoff
-        working-directory: desktop-tauri/src-tauri
+      - name: Collect the pictures
+        if: always()
+        run: cp -R "$HOME/.topics/media/ux-1223/barre-arrotondate/webkit" "$RUNNER_TEMP/shots" || true
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: tear-off-check
-          path: ${{ runner.temp }}/tear-off
-          retention-days: 7
-          if-no-files-found: ignore
-
-      # The theme and the time zone are read inside the app: only macOS says whether a change made
-      # by another process is seen.
-      - name: Cargo test (settings read in process)
-        run: cargo test --lib mac_settings
-        working-directory: desktop-tauri/src-tauri
-
-      # The menu is as wide as its cards (540 pt). Only a real NSMenu says so, and the pictures are
-      # drawn at the width it measures, so an empty strip on the right shows in them.
-      # The value AppKit reads as «align right» differs on Apple Silicon: on Intel alone the defect
-      # this came from (numbers centred on their stop) cannot show.
-      - name: Cargo test (tray menu width)
-        env:
-          TRAY_MENU_WIDTH_SNAPSHOT: ${{ runner.temp }}/tray-menu
-        run: |
-          mkdir -p "$TRAY_MENU_WIDTH_SNAPSHOT"
-          cargo test --lib tray_menu -- --nocapture
-        working-directory: desktop-tauri/src-tauri
-
-      - name: Pictures of the tray menu
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: tray-menu-pictures
-          path: ${{ runner.temp }}/tray-menu
-          if-no-files-found: ignore
+          path: ${{ runner.temp }}/shots
+          retention-days: 2
+          if-no-files-found: warn
