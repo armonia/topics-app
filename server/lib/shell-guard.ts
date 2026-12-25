@@ -32,12 +32,7 @@ export const MAX_LINE = 32_768;
 /** The folder no agent opens, wherever it sits. */
 const SECRET_FOLDER = ".topics-secrets";
 /** Inside the Topics home. A trailing `*` is a name prefix. */
-const TOPICS_ITEMS = ["secrets", "secrets-backup-*", "session-signing.key", "session-tokens", "daemon-state.json", "license-token", "protected-paths.json", "command-guard-off"];
-/** The person's switch, in the Topics home: while it is there command lines are not judged. Only the server writes it. */
-export const SWITCH_FILE = "command-guard-off";
-export const switchPath = (): string => join(process.env.TOPICS_HOME || join(userHome(), ".topics"), SWITCH_FILE);
-export const commandGuardOff = (): boolean => exists(switchPath());
-
+const TOPICS_ITEMS = ["secrets", "secrets-backup-*", "session-signing.key", "session-tokens", "daemon-state.json", "license-token", "protected-paths.json"];
 /** Inside the user's home. */
 const HOME_ITEMS = [".ssh", ".claude/.credentials.json", ".codex/auth.json", ".topics-server-env"];
 /** Of `.ssh`, what is public or plain configuration. */
@@ -105,8 +100,7 @@ function walk(abs: string, items: Item[]): { real: string; reaches: boolean } {
     if (part === "..") { cur = dirname(cur); continue; }
     const next = join(cur, part);
     const publicKeyFile = rest.length === 1 && fold(part) === ".ssh" && SSH_PUBLIC.test(rest[0]!);
-    // The switch counts before it exists: creating it is what an agent must not do.
-    if (!publicKeyFile && isProtectedPath(next, items) && (exists(next) || fold(part) === SWITCH_FILE)) return { real: next, reaches: true };
+    if (!publicKeyFile && isProtectedPath(next, items) && exists(next)) return { real: next, reaches: true };
     let link = false;
     try { link = lstatSync(next).isSymbolicLink(); } catch { return { real: join(next, ...rest), reaches: false }; }
     if (!link) { cur = next; continue; }
@@ -128,6 +122,11 @@ export function reachesProtected(path: string, items: Item[] = protectedItems())
 export function isOffLimits(abs: string, items: Item[] = protectedItems()): boolean {
   // The secret folder is refused in any case spelling, on every file system.
   return isTopicsSecretPath(abs) || isProtectedPath(abs, items) || reachesProtected(abs, items);
+}
+
+/** As `isOffLimits`, and also a folder with something protected inside: what copying, moving or reading whole would take along. */
+export function holdsProtected(abs: string, items: Item[] = protectedItems()): boolean {
+  return isOffLimits(abs, items) || protectedBelow(abs, items).length > 0;
 }
 
 /** The protected items that exist below `dir`, each as its path from there. */
@@ -155,7 +154,8 @@ function list(dir: string): string[] {
 
 // ---------------------------------------------------------------- the line
 
-interface Word { text: string; raw: string; quoted: boolean; subs: string[] }
+/** `bare`: it holds a wildcard or an expansion outside quotes, which the shell expands before the command sees it. */
+interface Word { text: string; raw: string; quoted: boolean; bare?: boolean; subs: string[] }
 interface Command { words: Word[]; redirects: Word[]; heredocs: string[]; piped: boolean }
 
 const ANSI: Record<string, string> = { n: "\n", t: "\t", r: "\r", "\\": "\\", "'": "'", '"': '"' };
@@ -248,7 +248,7 @@ function commandsOf(line: string): Command[] {
       i = end;
     } else if (c === "$" && next === "{") {
       const end = closing(line, i + 2, "{", "}");
-      add(line.slice(i, end + 1));
+      add(line.slice(i, end + 1)).bare = true;
       i = end;
     } else if (c === " " || c === "\t" || c === "\r") endWord();
     else if (c === "#" && !word) {
@@ -281,7 +281,10 @@ function commandsOf(line: string): Command[] {
       endCommand(c === "|" && next !== "|");
       if ((c === "|" || c === "&") && next === c) i++;
     } else if ((c === "{" || c === "}") && !word && /^(\s|;|$)/.test(next)) endCommand();
-    else add(c);
+    else {
+      const w = add(c);
+      if ("*?[$".includes(c)) w.bare = true;
+    }
   }
   endCommand();
   return out;
@@ -430,8 +433,29 @@ const KEY_USERS = /^(ssh|scp|sftp|ssh-add)$/;
 const CHANGE_DIR = /^(cd|chdir|pushd|set-location|sl|push-location)$/i;
 const HAS_DIR_OPTION = /^(git|tar|make|ninja|env|bsdtar|gtar)$/;
 
-/** Their program is code, not a word of the shell: a regex in it is no glob. */
-const SCRIPT_TOOLS = /^(g?sed|perl|[gmn]?awk)$/;
+/** A perl program that only substitutes: no `e` flag, nothing run or read in what it writes. */
+const PERL_SUBSTITUTION = /^\s*(s|y|tr)\/(?:\\.|[^\\/])*\/(?:\\.|[^\\/<`@{])*\/[gimsxr]*\s*;?\s*$/;
+
+/**
+ * The one word of `sed`, `awk` or `perl` whose wildcards are a regex: the program, written whole inside quotes.
+ * For sed and awk it is the first word that is no option, and only when no option gives a program; for perl,
+ * which takes its program from `-e`, only a plain substitution. Anything that could run or read is judged whole.
+ */
+function programWord(name: string, words: Word[]): Word | null {
+  const texts = words.map((w) => w.text);
+  let found: Word | undefined;
+  if (name === "perl") {
+    const at = texts.flatMap((a, i) => (/^-[a-zA-Z0-9]*[eE]$/.test(a) ? [i] : []));
+    found = at.length === 1 && PERL_SUBSTITUTION.test(texts[at[0]! + 1] ?? "") && !/\(\?\??\{/.test(texts[at[0]! + 1]!) ? words[at[0]! + 1] : undefined;
+  } else if (/^(g?sed|[gmn]?awk)$/.test(name)) {
+    const sed = name.endsWith("sed");
+    if (texts.some((a) => (sed ? /^-[a-zA-Z]*[ef]|^--(exp|fil)/ : /^-[a-zA-Z]*[efE]|^--(fil|sou|exe)/).test(a))) return null;
+    found = words.find((w, i) => w.text !== "" && !w.text.startsWith("-") && !(!sed && /^-[Fv]$/.test(texts[i - 1] ?? "")));
+    // Sed's `e` runs a command; an awk string can name a file to open or a command to run.
+    if (found && (sed ? /(^|[;{}0-9$\/\s])e(\s|;|$)|\/[gpimI0-9]*e[gpimI0-9]*\s*(;|}|$)/ : /"|system|getline/).test(found.text)) return null;
+  }
+  return found && found.quoted && !found.bare ? found : null;
+}
 
 const baseName = (s: string): string => s.replace(/^.*[\\/]/, "").replace(/\.exe$/i, "");
 
@@ -439,7 +463,7 @@ const baseName = (s: string): string => s.replace(/^.*[\\/]/, "").replace(/\.exe
 interface Walker { starts: string[]; excludes: string[]; hidden: boolean; depth: number; only?: string[] }
 
 /** What a recursive reader or lister starts from, or null when the command is not one. */
-function recursion(name: string, args: string[], piped: boolean): Walker | null {
+function recursion(name: string, args: string[], piped: boolean, alone: boolean): Walker | null {
   const short = (letters: string): boolean => args.some((a) => /^-[a-zA-Z0-9]+$/.test(a) && [...letters].some((l) => a.slice(1).includes(l)));
   const long = (...names: string[]): boolean => args.some((a) => names.includes(a.split("=")[0]!));
   const valueOf = (option: RegExp): string[] =>
@@ -473,7 +497,7 @@ function recursion(name: string, args: string[], piped: boolean): Walker | null 
     const pruned = args.flatMap((a, i) =>
       /^-(i?path|i?name|i?wholename)$/.test(a) && (args[i + 2] === "-prune" || args[i - 1] === "-not" || args[i - 1] === "!") ? [args[i + 1] ?? ""] : []);
     // Folder names are not content: `-type d` with nothing that acts on them or turns the test around.
-    if (args.some((a, i) => a === "-type" && args[i + 1] === "d") && !args.some((a) => /^(!|-not|-o|-or|\(|,|-exec|-execdir|-ok|-okdir|-fls|-fprintf?)$/.test(a))) return null;
+    if (alone && args.some((a, i) => a === "-type" && args[i + 1] === "d") && !args.some((a) => /^(!|-not|-o|-or|\(|,|-exec|-execdir|-ok|-okdir|-fls|-fprintf?)$/.test(a))) return null;
     const depth = Number(valueOf(/^-maxdepth$/)[0] ?? Infinity);
     // A plain `find -name X` prints names only, and only those: harmless when nothing protected is called X.
     const plain = !args.some((a) => /^(-o|-or|\(|,|-exec|-execdir|-ok|-okdir|-fls|-fprintf?)$/.test(a));
@@ -606,7 +630,9 @@ function judge(line: string, dirs: string[], bindings: Bindings, items: Item[], 
       }
     }
 
-    const walker = recursion(name, args, fed);
+    // Names that go nowhere but the screen: the only command of the line, so nothing is fed with them.
+    const alone = depth === 0 && !used && commands.length === 1 && command.redirects.every((r) => r.text === "/dev/null");
+    const walker = recursion(name, args, fed, alone);
     if (walker && walkReaches(walker, from, items, seen)) return true;
 
     const isShell = SHELLS.test(name) || name === "eval";
@@ -620,10 +646,7 @@ function judge(line: string, dirs: string[], bindings: Bindings, items: Item[], 
 
     // What `echo` only prints is read by nobody.
     const prints = /^(echo|printf|write-output|write-host)$/i.test(name) && !used && !piped;
-    // The program of `sed`, `awk` and `perl`: the value of `-e`, or (not for perl) the first free word.
-    const scripted = SCRIPT_TOOLS.test(name);
-    const inline = name === "perl" ? /^-[a-zA-Z0-9]*[eE]$/ : /^(-[a-zA-Z]*e|--expression|--source)$/;
-    let program = scripted && name !== "perl" && !args.some((a) => /^(-f|--file|-e|--expression)$/.test(a));
+    const program = programWord(name, rest);
     // The first word of a search is what it looks for.
     let pattern = /^(grep|egrep|fgrep|rg|ag|ack)$/.test(name) && !args.some((a) => /^(-[ef]|--regexp|--file|--files)$/.test(a));
     const judged = [...words.slice(0, first + 1), ...rest, ...command.redirects];
@@ -632,12 +655,9 @@ function judge(line: string, dirs: string[], bindings: Bindings, items: Item[], 
       if (!redirected && i < first) continue;
       const before = redirected ? "" : judged[i - 1]?.text ?? "";
       const text = w.text;
-      let script = false;
       if (!redirected && i > first) {
         if (prints) continue;
         if (pattern && !text.startsWith("-") && !/^-[ABCm]$/.test(before)) { pattern = false; continue; }
-        script = scripted && inline.test(before);
-        if (!script && program && text && !text.startsWith("-") && !/^-[Fvi]$/.test(before)) { script = true; program = false; }
         if (PATTERN_OPTION.test(before) || PATTERN_OPTION.test(text.split("=")[0]!) || TEXT_OPTION.test(before)) continue;
         if (KEY_USERS.test(name) && (before === "-i" || before === "-F" || /^(-o)?IdentityFile=/i.test(text) || name === "ssh-add")) continue;
         // A line of code handed to another shell.
@@ -650,12 +670,12 @@ function judge(line: string, dirs: string[], bindings: Bindings, items: Item[], 
       // A plain listing of the key folder shows names, no key.
       if (name === "ls" && !walker && !redirected && /(^|[\\/])\.ssh[\\/]?$/.test(text)) continue;
       // `ls -d` prints the entries it is given and opens none.
-      if (name === "ls" && !walker && !redirected && args.some((a) => /^-[a-zA-Z0-9]*d|^--directory$/.test(a))) continue;
+      if (name === "ls" && alone && !walker && !redirected && args.some((a) => /^-[a-zA-Z0-9]*d|^--directory$/.test(a))) continue;
       const texts = WINDOWS && w.raw !== w.text ? [w.text, w.raw] : [w.text];
       for (const value of texts.flatMap((t) => values(t, bindings))) {
         // The word, an option with its value attached, and its parts (`--file=x`, `<x`, `x:/y`, code in quotes).
         const pieces = new Set([value, value.replace(/^-\w(?=[~/.$])/, ""), ...value.split(/[=()<>`@,'"]|(?<!(?:^|[=@'"(<])[a-zA-Z]):/)]);
-        for (const piece of pieces) if (!(script && GLOB.test(piece)) && pathReaches(piece, here, items, seen)) return true;
+        for (const piece of pieces) if (!(w === program && GLOB.test(piece)) && pathReaches(piece, here, items, seen)) return true;
       }
     }
   }
@@ -682,7 +702,6 @@ function measured(command: string): number {
 
 /** Why this line must not run in `cwd`, or null. */
 export function shellRefusal(command: string, cwd: string): string | null {
-  if (commandGuardOff()) return null;
   if (measured(command) > MAX_LINE) return REASON_TOO_LONG;
   const items = protectedItems();
   if (walk(isAbsolute(cwd) ? cwd : resolve(cwd), items).reaches) return REASON_PROTECTED;

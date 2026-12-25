@@ -7,9 +7,7 @@ use unicode_normalization::UnicodeNormalization;
 
 pub(crate) const SECRET_FOLDER: &str = ".topics-secrets";
 /// Inside the Topics home. A trailing `*` is a name prefix.
-pub(crate) const TOPICS_ITEMS: &[&str] = &["secrets", "secrets-backup-*", "session-signing.key", "session-tokens", "daemon-state.json", "license-token", "protected-paths.json", "command-guard-off"];
-/// The person's switch: while it is there command lines are not judged. Only the server writes it.
-pub(crate) const SWITCH_FILE: &str = "command-guard-off";
+pub(crate) const TOPICS_ITEMS: &[&str] = &["secrets", "secrets-backup-*", "session-signing.key", "session-tokens", "daemon-state.json", "license-token", "protected-paths.json"];
 /// Inside the user's home.
 pub(crate) const HOME_ITEMS: &[&str] = &[".ssh", ".claude/.credentials.json", ".codex/auth.json", ".topics-server-env"];
 pub(crate) const FOLD_CASE: bool = cfg!(target_os = "macos") || cfg!(target_os = "windows");
@@ -180,8 +178,7 @@ pub(crate) fn walk(abs: &str, items: &[Item]) -> (String, bool) {
         }
         let next = join(&cur, &part);
         let public_key_file = rest.len() == 1 && fold(&part) == ".ssh" && ssh_public(&[rest[0].as_str()]);
-        // The switch counts before it exists: creating it is what an agent must not do.
-        if !public_key_file && is_protected_path(&next, items) && (exists(&next) || next.ends_with(SWITCH_FILE)) {
+        if !public_key_file && is_protected_path(&next, items) && exists(&next) {
             return (next, true);
         }
         match std::fs::symlink_metadata(&next) {

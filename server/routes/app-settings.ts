@@ -7,9 +7,6 @@ import { worktreeGcModeLoosens } from "../services/worktree-gc-mode";
 import { DEFAULT_PERMISSION_MODE } from "../lib/autonomy-mode";
 import { CODEX_MODE_RANK, claudeModeLoosens, modeRank } from "../lib/agent-guard-rank";
 import { isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
-import { commandGuardOff, switchPath } from "../lib/shell-guard";
 import { recomputeDefault, getDefaultProviderName, listProviders } from "../providers";
 import { getSnapshotManager } from "../providers/snapshot-manager";
 import { reconcileDiscordPresence } from "../services/discord-presence";
@@ -484,22 +481,6 @@ export function createAppSettingsRouter(ctx: AppContext, host: RootCheckHost = {
     // through PUT /api/app-settings like every other global setting.
     if (pathname === "/api/session-defaults" && method === "GET") {
       return json(sessionDefaultsView(null));
-    }
-
-    // The switch of the rule on command lines (`lib/shell-guard.ts`): the file tools and the routes stay guarded.
-    if (pathname === "/api/command-guard") {
-      if (method === "GET") return json({ enabled: !commandGuardOff() });
-      if (method !== "PUT") return json({ error: "method not allowed" }, 405);
-      const enabled = ((await req.json().catch(() => null)) as { enabled?: unknown } | null)?.enabled;
-      if (typeof enabled !== "boolean") return json({ error: "enabled must be true or false" }, 400);
-      // Turning it off loosens a guard, so it is the person's; turning it on is anyone's.
-      if (!enabled && !(await isVerifiedPerson(req, ctx.db))) return json(personOnlyBody("turning off the protected folders rule on commands"), 403);
-      if (enabled) rmSync(switchPath(), { force: true });
-      else {
-        mkdirSync(dirname(switchPath()), { recursive: true });
-        writeFileSync(switchPath(), "off\n");
-      }
-      return json({ enabled });
     }
 
     if (pathname !== "/api/app-settings") return null;

@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from 'react';
 import { ChevronDown, ChevronRight, ShieldCheck } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { appSettingsApi, projectsApi } from '../../lib/api';
-import { commandGuardApi } from '../../lib/apiCommandGuard';
 import { PERMISSION_POLICY_CHOICES, policyBlurbKey, policyLabelKey } from '../../lib/permissionPolicy';
 import type { PermissionPolicy, Project } from '../../../../shared/types';
 import { SettingSelect } from './SettingSelect';
@@ -20,7 +19,6 @@ export function PermissionPolicySection() {
   const [globalPolicy, setGlobalPolicy] = useState<PermissionPolicy | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
   const [projectId, setProjectId] = useState<string | null>(null);
-  const [guardOn, setGuardOn] = useState(true);
   const [draft, setDraft] = useState<{ key: string; text: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Closed at rest: the form is tall, and on a phone it would push its controls
@@ -51,17 +49,6 @@ export function PermissionPolicySection() {
     }).catch((e) => { if (alive) setError(e instanceof Error ? e.message : String(e)); });
     return () => { alive = false; };
   }, []);
-
-  useEffect(() => {
-    let alive = true;
-    commandGuardApi.get().then((on) => { if (alive) setGuardOn(on); }).catch((e) => { if (alive) setError(e instanceof Error ? e.message : String(e)); });
-    return () => { alive = false; };
-  }, []);
-
-  async function saveGuard(on: boolean) {
-    try { await commandGuardApi.set(on); setGuardOn(on); setError(null); }
-    catch (e) { setError(e instanceof Error ? e.message : String(e)); }
-  }
 
   const options = PERMISSION_POLICY_CHOICES.map((p) => ({ value: p, label: tr(policyLabelKey(p)) }));
 
@@ -106,14 +93,6 @@ export function PermissionPolicySection() {
         options={options}
         autoLabel={`${tr(policyLabelKey('review'))}`}
         onChange={(v) => void saveGlobal(v)}
-      />
-      <SettingSelect
-        label={tr('permissionPolicy.guard.label')}
-        hint={tr('permissionPolicy.guard.hint')}
-        value={guardOn ? null : 'off'}
-        options={[{ value: 'off', label: tr('permissionPolicy.guard.off') }]}
-        autoLabel={tr('permissionPolicy.guard.on')}
-        onChange={(v) => void saveGuard(v !== 'off')}
       />
       {project && (
         <div className="space-y-2" data-testid="settings-permission-project">

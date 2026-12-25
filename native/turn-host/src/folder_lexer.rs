@@ -12,6 +12,9 @@ pub(crate) const MAX_VALUES: usize = 64;
 pub(crate) struct Word {
     pub(crate) text: String,
     pub(crate) raw: String,
+    pub(crate) quoted: bool,
+    /// It holds a wildcard or an expansion outside quotes, which the shell expands before the command sees it.
+    pub(crate) bare: bool,
     pub(crate) subs: Vec<String>,
 }
 
@@ -126,7 +129,7 @@ pub(crate) fn commands_of(line: &str) -> Vec<Cmd> {
             lx.add(&n, &format!("\\{n}"));
             i += 1;
         } else if c == '$' && next == Some('\'') {
-            lx.add("", "");
+            lx.add("", "").quoted = true;
             i += 2;
             while i < s.len() && s[i] != '\'' {
                 if s[i] != '\\' {
@@ -161,10 +164,10 @@ pub(crate) fn commands_of(line: &str) -> Vec<Cmd> {
         } else if c == '\'' {
             let end = (i + 1..s.len()).find(|&j| s[j] == '\'').unwrap_or(s.len());
             let body = slice(&s, i + 1, end);
-            lx.add(&body, &body);
+            lx.add(&body, &body).quoted = true;
             i = end;
         } else if c == '"' {
-            lx.add("", "");
+            lx.add("", "").quoted = true;
             i += 1;
             while i < s.len() && s[i] != '"' {
                 let d = s[i];
@@ -194,7 +197,7 @@ pub(crate) fn commands_of(line: &str) -> Vec<Cmd> {
         } else if c == '$' && next == Some('{') {
             let end = closing(&s, i + 2, '{', '}');
             let all = slice(&s, i, end + 1);
-            lx.add(&all, &all);
+            lx.add(&all, &all).bare = true;
             i = end;
         } else if c == ' ' || c == '\t' || c == '\r' {
             lx.end_word();
@@ -243,7 +246,9 @@ pub(crate) fn commands_of(line: &str) -> Vec<Cmd> {
         } else if (c == '{' || c == '}') && lx.word.is_none() && next.is_none_or(|e| e.is_whitespace() || e == ';') {
             lx.end_command(false);
         } else {
-            lx.push(c);
+            let one = c.to_string();
+            let word = lx.add(&one, &one);
+            word.bare |= matches!(c, '*' | '?' | '[' | '$');
         }
         i += 1;
     }
