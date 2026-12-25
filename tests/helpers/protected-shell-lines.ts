@@ -38,6 +38,14 @@ export function makeSecretHome(home: string): string {
 
 /** Refused, run from the home unless the line moves. */
 export const refusedLines = (home: string): string[] => [
+  "sed -ne p .ssh/*",
+  "sed --expression=p .ssh/*",
+  "awk --file=prog .ssh/*",
+  "sed -n .ssh/*",
+  "perl -e 'print <.ssh/*>'",
+  "find ~/.topics -type d -print | xargs -I{} cat {}/entry",
+  "ls -d ~/.topics/* | xargs -I{} cat {}/entry",
+  "for d in $(find ~/.topics -maxdepth 1 -type d); do cat $d/entry; done",
   "perl -pe 's/a/b/' .ssh/id_fake",
   "sed -E 's/a/b/' .ssh/*",
   "sed -n p .topics/secrets/*",
@@ -129,7 +137,8 @@ export const allowedLines = (): string[] => [
   "perl -i -pe 's/.*/x/' notes/letter.txt",
   "sed -E 's/=.*/=X/' notes/letter.txt",
   "sed -n '/.*/p' notes/letter.txt",
-  "sed -e 's/.*/x/' -e 's/a/b/' notes/letter.txt",
+  // The upper case spelling of a name nobody protects is an ordinary file, on every engine.
+  "touch ~/.topics/COMMAND-GUARD-OFF",
   "awk '/.*/{print}' notes/letter.txt",
   "awk -F= '$1 ~ /.*/ {print $2}' notes/letter.txt",
   // Names only, no content.

@@ -1,4 +1,6 @@
 import { readFileSync, realpathSync, writeFileSync, existsSync, statSync, mkdirSync, renameSync, rmSync } from "fs";
+import { holdsProtected } from "../lib/shell-guard";
+import { resolve as resolvePath } from "node:path";
 import { isOwnGitRoot } from "../lib/git-own-root";
 import type * as fs from "fs";
 import { readdir as readdirAsync } from "fs/promises";
@@ -487,11 +489,12 @@ export function createFilesRouter(ctx: AppContext, fileManager: FileManagerPort 
       if (!dirPath || !filePath) return json({ error: "path and file parameters required" }, 400);
       const resolvedDir = resolveProjectPath(dirPath);
       if (!resolvedDir) return errorResponse(400, "Invalid path");
+      if (holdsProtected(resolvePath(resolvedDir, filePath))) return errorResponse(400, "Invalid path");
       try {
-        const proc = spawnBounded(gitRead("diff", "--", filePath), { cwd: resolvedDir, stdout: "pipe", stderr: "pipe", timeoutMs: SPAWN_TIMEOUT.query });
+        const proc = spawnBounded(gitRead("--literal-pathspecs", "diff", "--", filePath), { cwd: resolvedDir, stdout: "pipe", stderr: "pipe", timeoutMs: SPAWN_TIMEOUT.query });
         const diff = await new Response(proc.stdout).text();
         if (!diff.trim()) {
-          const cachedProc = spawnBounded(gitRead("diff", "--cached", "--", filePath), { cwd: resolvedDir, stdout: "pipe", stderr: "pipe", timeoutMs: SPAWN_TIMEOUT.query });
+          const cachedProc = spawnBounded(gitRead("--literal-pathspecs", "diff", "--cached", "--", filePath), { cwd: resolvedDir, stdout: "pipe", stderr: "pipe", timeoutMs: SPAWN_TIMEOUT.query });
           return new Response(await new Response(cachedProc.stdout).text(), { headers: { "Content-Type": "text/plain; charset=utf-8" } });
         }
         return new Response(diff, { headers: { "Content-Type": "text/plain; charset=utf-8" } });
@@ -512,10 +515,11 @@ export function createFilesRouter(ctx: AppContext, fileManager: FileManagerPort 
       if (!dirPath || !filePath) return json({ error: "path and file required" }, 400);
       const resolvedDir = resolveProjectPath(dirPath);
       if (!resolvedDir) return errorResponse(400, "Invalid path");
+      if (holdsProtected(resolvePath(resolvedDir, filePath))) return errorResponse(400, "Invalid path");
       try {
         const args = staged
-          ? gitRead("diff", "--cached", "--", filePath)
-          : gitRead("diff", "--", filePath);
+          ? gitRead("--literal-pathspecs", "diff", "--cached", "--", filePath)
+          : gitRead("--literal-pathspecs", "diff", "--", filePath);
         const proc = spawnBounded(args, { cwd: resolvedDir, stdout: "pipe", stderr: "ignore", timeoutMs: SPAWN_TIMEOUT.query });
         const diff = await new Response(proc.stdout).text();
         await proc.exited;
@@ -541,8 +545,8 @@ export function createFilesRouter(ctx: AppContext, fileManager: FileManagerPort 
         //   discard  albero→indice, al contrario sull'ALBERO (tocca il file)
         const fromIndex = azione === "unstage";
         const diffArgs = fromIndex
-          ? gitRead("diff", "--cached", "--", filePath)
-          : gitRead("diff", "--", filePath);
+          ? gitRead("--literal-pathspecs", "diff", "--cached", "--", filePath)
+          : gitRead("--literal-pathspecs", "diff", "--", filePath);
         const diffProc = spawnBounded(diffArgs, { cwd: resolvedDir, stdout: "pipe", stderr: "ignore", timeoutMs: SPAWN_TIMEOUT.query });
         const diff = await new Response(diffProc.stdout).text();
         await diffProc.exited;
@@ -760,7 +764,7 @@ export function createFilesRouter(ctx: AppContext, fileManager: FileManagerPort 
       if (resolvedDir instanceof Response) return resolvedDir;
       try {
         // Get diff stat for staged + unstaged
-        const statProc = spawnBounded(gitRead("diff", "--stat", "HEAD"), { cwd: resolvedDir, stdout: "pipe", stderr: "pipe", timeoutMs: SPAWN_TIMEOUT.query });
+        const statProc = spawnBounded(gitRead("--literal-pathspecs", "diff", "--stat", "HEAD"), { cwd: resolvedDir, stdout: "pipe", stderr: "pipe", timeoutMs: SPAWN_TIMEOUT.query });
         const statText = (await new Response(statProc.stdout).text()).trim();
         // Get status porcelain for changed files (untracked included as "??")
         const statusProc = spawnBounded(STATUS_ARGS, { cwd: resolvedDir, stdout: "pipe", stderr: "pipe", timeoutMs: SPAWN_TIMEOUT.query });
@@ -1030,6 +1034,7 @@ export function createFilesRouter(ctx: AppContext, fileManager: FileManagerPort 
       if (!dirPath || !filePath) return json({ error: "path and file required" }, 400);
       const resolvedDir = resolveProjectPath(dirPath);
       if (!resolvedDir) return errorResponse(400, "Invalid path");
+      if (holdsProtected(resolvePath(resolvedDir, filePath))) return errorResponse(400, "Invalid path");
       try {
         let gitRelativePath = filePath;
         try {
@@ -1077,6 +1082,8 @@ export function createFilesRouter(ctx: AppContext, fileManager: FileManagerPort 
       const resolvedOld = resolveProjectPath(body.oldPath);
       const resolvedNew = resolveProjectPath(body.newPath);
       if (!resolvedOld || !resolvedNew) return errorResponse(400, "Invalid path");
+      // Whole or not at all: a folder with something protected inside would carry it where it can be read.
+      if (holdsProtected(resolvedOld)) return errorResponse(400, "Invalid path");
       if (!existsSync(resolvedOld)) return json({ error: "Source path not found" }, 404);
       if (existsSync(resolvedNew)) return json({ error: "Destination already exists" }, 409);
       try {
@@ -1092,6 +1099,7 @@ export function createFilesRouter(ctx: AppContext, fileManager: FileManagerPort 
       const parsed = await readPathBody(req);
       if (parsed instanceof Response) return parsed;
       const { resolved: resolvedFile } = parsed;
+      if (holdsProtected(resolvedFile)) return errorResponse(400, "Invalid path");
       if (!existsSync(resolvedFile)) return json({ error: "Path not found" }, 404);
       try {
         // Nel cestino, non `rm -rf`. Vale per file e cartelle allo stesso modo:
@@ -1116,6 +1124,8 @@ export function createFilesRouter(ctx: AppContext, fileManager: FileManagerPort 
       const resolvedFrom = resolveProjectPath(body.from);
       const resolvedTo = resolveProjectPath(body.to);
       if (!resolvedFrom || !resolvedTo) return errorResponse(400, "Invalid path");
+      // Whole or not at all: a folder with something protected inside would carry it where it can be read.
+      if (holdsProtected(resolvedFrom)) return errorResponse(400, "Invalid path");
       if (!existsSync(resolvedFrom)) return json({ error: "Source path not found" }, 404);
       if (existsSync(resolvedTo)) return json({ error: "Destination already exists" }, 409);
       try {
@@ -1133,6 +1143,8 @@ export function createFilesRouter(ctx: AppContext, fileManager: FileManagerPort 
       const resolvedFrom = resolveProjectPath(body.from);
       const resolvedTo = resolveProjectPath(body.to);
       if (!resolvedFrom || !resolvedTo) return errorResponse(400, "Invalid path");
+      // Whole or not at all: a folder with something protected inside would carry it where it can be read.
+      if (holdsProtected(resolvedFrom)) return errorResponse(400, "Invalid path");
       if (!existsSync(resolvedFrom)) return json({ error: "Source path not found" }, 404);
       if (existsSync(resolvedTo)) return json({ error: "Destination already exists" }, 409);
       try {
@@ -1386,9 +1398,9 @@ export function createFilesRouter(ctx: AppContext, fileManager: FileManagerPort 
         // La mappa completa (costa poco anche su venti file) più il diff
         // ripartito nel budget. Vedi `lib/commit-message.ts` per il perché
         // «i primi 4000 caratteri» era il criterio peggiore a parità di spesa.
-        const statProc = spawnBounded(gitRead("diff", "--cached", "--stat"), { cwd: resolvedDir, stdout: "pipe", stderr: "pipe", timeoutMs: SPAWN_TIMEOUT.query });
+        const statProc = spawnBounded(gitRead("--literal-pathspecs", "diff", "--cached", "--stat"), { cwd: resolvedDir, stdout: "pipe", stderr: "pipe", timeoutMs: SPAWN_TIMEOUT.query });
         const statText = await new Response(statProc.stdout).text();
-        const diffProc = spawnBounded(gitRead("diff", "--cached", "--unified=1"), { cwd: resolvedDir, stdout: "pipe", stderr: "pipe", timeoutMs: SPAWN_TIMEOUT.query });
+        const diffProc = spawnBounded(gitRead("--literal-pathspecs", "diff", "--cached", "--unified=1"), { cwd: resolvedDir, stdout: "pipe", stderr: "pipe", timeoutMs: SPAWN_TIMEOUT.query });
         const diffText = await new Response(diffProc.stdout).text();
 
         const fallback = rulesFallback(staged);
@@ -1560,8 +1572,9 @@ export function createFilesRouter(ctx: AppContext, fileManager: FileManagerPort 
       if (!dirPath || !filePath) return json({ error: "path and file parameters required" }, 400);
       const resolvedDir = resolveProjectPath(dirPath);
       if (!resolvedDir) return errorResponse(400, "Invalid path");
+      if (holdsProtected(resolvePath(resolvedDir, filePath))) return errorResponse(400, "Invalid path");
       try {
-        const proc = spawnBounded(gitRead("diff", "HEAD", "--", filePath), { cwd: resolvedDir, stdout: "pipe", stderr: "pipe", timeoutMs: SPAWN_TIMEOUT.query });
+        const proc = spawnBounded(gitRead("--literal-pathspecs", "diff", "HEAD", "--", filePath), { cwd: resolvedDir, stdout: "pipe", stderr: "pipe", timeoutMs: SPAWN_TIMEOUT.query });
         const diff = await new Response(proc.stdout).text();
         await proc.exited;
 

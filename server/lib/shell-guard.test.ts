@@ -6,7 +6,7 @@
  * @covers RT-11
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { allowedLines, makeSecretHome, PROTECTED_FILES, refusedLines } from "../../tests/helpers/protected-shell-lines";
@@ -54,6 +54,22 @@ describe("the shell of an agent and the protected places", () => {
     mkdirSync(join(home, "empty"), { recursive: true });
     expect(allowedIn(join(home, "empty"), line)).toBe(true);
     expect(allowed(`cat .ssh/id_fake${"*".repeat(300)}`)).toBe(false);
+  });
+
+  test("no file, permission or link loop opens it", () => {
+    // What used to switch it off is a file like any other.
+    writeFileSync(join(home, ".topics", "command-guard-off"), "off\n");
+    expect(allowed("cat .ssh/id_fake")).toBe(false);
+    symlinkSync("loop-b", join(home, ".topics", "loop-a"));
+    symlinkSync("loop-a", join(home, ".topics", "loop-b"));
+    expect(allowed("cat .ssh/id_fake")).toBe(false);
+    chmodSync(join(home, ".topics"), 0o000);
+    try {
+      expect(allowed("cat .ssh/id_fake")).toBe(false);
+    } finally {
+      chmodSync(join(home, ".topics"), 0o755);
+      for (const name of ["command-guard-off", "loop-a", "loop-b"]) rmSync(join(home, ".topics", name));
+    }
   });
 
   test("the hook of a CLI that asks nobody refuses the same calls", async () => {

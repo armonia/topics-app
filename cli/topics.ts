@@ -174,7 +174,7 @@ Commands:
   daemon status          Show daemon pid + uptime
   daemon start           Spawn the server detached (foreground stays free)
   daemon stop            Graceful shutdown via /__daemon/shutdown
-  api <path>             Read the local API (GET /api/..., /__daemon/...) without handling the token
+  api <path>             Read a few local routes without handling the token (version, health, projects, providers)
   vision <image> [q]     Describe or ask about an image (Moondream; --long, --point <obj>)
   vis <command> ...      Visual toolbox: ocr, diff, frames, side-by-side, crop, qr (see vis --help)
   video-check <video>    Check a video for off-beat cuts, repeated clips, changing faces
@@ -342,32 +342,24 @@ export function formatAgentTools(inv: AgentToolsInventory): string {
   return lines.join("\n");
 }
 
-const SECRET_KEY = /(token|secret|password|passphrase|api_?key|authorization|cookie|privatekey)$|^(env|headers)$/i;
-
-/** Blanks every text held under a key that names a secret. Numbers stay: `tokens` of usage are counts. */
-function maskSecrets(text: string): string {
-  const blank = (v: unknown): unknown =>
-    typeof v === "string" ? (v ? "<hidden>" : v)
-      : Array.isArray(v) ? v.map(blank)
-      : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, blank(x)])) : v;
-  const walk = (v: unknown): unknown =>
-    Array.isArray(v) ? v.map(walk)
-      : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, SECRET_KEY.test(k) ? blank(x) : walk(x)])) : v;
-  try { return JSON.stringify(walk(JSON.parse(text))); } catch { return text; }
-}
+/**
+ * The routes read with the token. They carry no secret. A list of what is open, not of what to hide:
+ * a secret in an answer goes by too many names, and by none at all in plain text.
+ */
+export const READABLE_ROUTES = ["/api/version", "/__daemon/healthz", "/__daemon/idle", "/api/projects", "/api/providers/snapshot"];
 
 /**
  * Read the local API with the daemon token, without the token ever reaching the
  * caller: agents are kept out of `daemon-state.json`. GET only, `/api/` and
- * `/__daemon/` only, and the token is masked should an answer carry it.
+ * the listed routes only, and the token is masked should an answer carry it.
  */
 export async function readApi(path: string, state: { port: number; token: string }, doFetch: typeof fetch = fetch): Promise<{ status: number; text: string }> {
-  if (!/^\/(api|__daemon)\//.test(path)) throw new Error("the path must start with /api/ or /__daemon/");
+  if (!READABLE_ROUTES.includes(path)) throw new Error(`only these routes are read here: ${READABLE_ROUTES.join(", ")}. For the rest use the Topics tools`);
   const res = await fetchLocal(state.port, path, {
     headers: { authorization: `Bearer ${state.token}` },
     signal: AbortSignal.timeout(60_000),
   }, doFetch);
-  return { status: res.status, text: maskSecrets(await res.text()).replaceAll(state.token, "<token>") };
+  return { status: res.status, text: (await res.text()).replaceAll(state.token, "<token>") };
 }
 
 async function cmdApi(path: string) {

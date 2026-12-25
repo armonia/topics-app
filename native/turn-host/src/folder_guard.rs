@@ -161,7 +161,38 @@ fn from_index(mut list: Vec<String>, at: usize) -> Vec<String> {
 }
 
 /// What a recursive reader or lister starts from, or `None` when the command is not one.
-fn recursion(name: &str, args: &[String], piped: bool) -> Option<Walker> {
+/// A perl program that only substitutes: no `e` flag, nothing run or read in what it writes.
+fn perl_substitution(program: &str) -> bool {
+    rx!(r"^\s*(s|y|tr)/(?:\\.|[^\\/])*/(?:\\.|[^\\/<`@{])*/[gimsxr]*\s*;?\s*$").is_match(program) && !rx!(r"\(\?\??\{").is_match(program)
+}
+
+/// The one word of `sed`, `awk` or `perl` whose wildcards are a regex: the program, written whole inside quotes.
+/// For sed and awk it is the first word that is no option, and only when no option gives a program; for perl,
+/// which takes its program from `-e`, only a plain substitution. Anything that could run or read is judged whole.
+fn program_word<'a>(name: &str, words: &'a [Word]) -> Option<&'a Word> {
+    let found = if name == "perl" {
+        let at: Vec<usize> = words.iter().enumerate().filter(|(_, w)| rx!(r"^-[a-zA-Z0-9]*[eE]$").is_match(&w.text)).map(|(i, _)| i).collect();
+        match at[..] {
+            [only] => words.get(only + 1).filter(|w| perl_substitution(&w.text)),
+            _ => None,
+        }
+    } else if rx!(r"^(g?sed|[gmn]?awk)$").is_match(name) {
+        let sed = name.ends_with("sed");
+        let gives_program = if sed { rx!(r"^-[a-zA-Z]*[ef]|^--(exp|fil)") } else { rx!(r"^-[a-zA-Z]*[efE]|^--(fil|sou|exe)") };
+        if words.iter().any(|w| gives_program.is_match(&w.text)) {
+            return None;
+        }
+        let first = words.iter().enumerate().find(|(i, w)| !w.text.is_empty() && !w.text.starts_with('-') && !(!sed && *i > 0 && matches!(words[i - 1].text.as_str(), "-F" | "-v"))).map(|(_, w)| w);
+        // Sed's `e` runs a command; an awk string can name a file to open or a command to run.
+        let runs = if sed { rx!(r"(^|[;{}0-9$/\s])e(\s|;|$)|/[gpimI0-9]*e[gpimI0-9]*\s*(;|\}|$)") } else { rx!(r#""|system|getline"#) };
+        first.filter(|w| !runs.is_match(&w.text))
+    } else {
+        None
+    };
+    found.filter(|w| w.quoted && !w.bare)
+}
+
+fn recursion(name: &str, args: &[String], piped: bool, alone: bool) -> Option<Walker> {
     let mut excludes = value_of(args, rx!(r"^(--exclude(-dir)?|--ignore|--ignore-dir|-I|-Exclude)$"));
     excludes.extend(value_of(args, rx!(r"^(-g|--glob|--iglob)$")).iter().filter_map(|g| g.strip_prefix('!').map(str::to_string)));
     let walker = |mut starts: Vec<String>, hidden: bool| {
@@ -210,7 +241,7 @@ fn recursion(name: &str, args: &[String], piped: bool) -> Option<Walker> {
             .map(|(i, _)| args.get(i + 1).cloned().unwrap_or_default())
             .collect();
         // Folder names are not content: `-type d` with nothing that acts on them or turns the test around.
-        if args.windows(2).any(|w| w[0] == "-type" && w[1] == "d") && !args.iter().any(|a| rx!(r"^(!|-not|-o|-or|\(|,|-exec|-execdir|-ok|-okdir|-fls|-fprintf?)$").is_match(a)) {
+        if alone && args.windows(2).any(|w| w[0] == "-type" && w[1] == "d") && !args.iter().any(|a| rx!(r"^(!|-not|-o|-or|\(|,|-exec|-execdir|-ok|-okdir|-fls|-fprintf?)$").is_match(a)) {
             return None;
         }
         let depth = value_of(args, rx!(r"^-maxdepth$")).first().map_or(f64::INFINITY, |v| if v.trim().is_empty() { 0.0 } else { v.trim().parse().unwrap_or(f64::INFINITY) });
@@ -458,7 +489,9 @@ fn judge(line: &str, dirs: &mut Vec<String>, vars: &mut Vars, items: &[Item], se
             }
         }
 
-        let walker = recursion(name, &args, fed);
+        // Names that go nowhere but the screen: the only command of the line, so nothing is fed with them.
+        let alone = depth == 0 && !used && commands.len() == 1 && command.redirects.iter().all(|r| r.text == "/dev/null");
+        let walker = recursion(name, &args, fed, alone);
         if walker.as_ref().is_some_and(|w| walk_reaches(w, &from, items, seen)) {
             return true;
         }
@@ -478,10 +511,7 @@ fn judge(line: &str, dirs: &mut Vec<String>, vars: &mut Vars, items: &[Item], se
 
         // What `echo` only prints is read by nobody.
         let prints = rx!(r"(?i)^(echo|printf|write-output|write-host)$").is_match(name) && !used && !piped;
-        // The program of `sed`, `awk` and `perl`: the value of `-e`, or (not for perl) the first free word. Code, not globs.
-        let scripted = rx!(r"^(g?sed|perl|[gmn]?awk)$").is_match(name);
-        let inline = if name == "perl" { rx!(r"^-[a-zA-Z0-9]*[eE]$") } else { rx!(r"^(-[a-zA-Z]*e|--expression|--source)$") };
-        let mut program = scripted && name != "perl" && !args.iter().any(|a| matches!(a.as_str(), "-f" | "--file" | "-e" | "--expression"));
+        let program = program_word(name, rest);
         // The first word of a search is what it looks for.
         let mut pattern = matches!(name, "grep" | "egrep" | "fgrep" | "rg" | "ag" | "ack") && !args.iter().any(|a| matches!(a.as_str(), "-e" | "-f" | "--regexp" | "--file" | "--files"));
         // Options whose value is a pattern to leave out or to compare, not a path to open.
@@ -495,7 +525,6 @@ fn judge(line: &str, dirs: &mut Vec<String>, vars: &mut Vars, items: &[Item], se
             }
             let before = if redirected || i == 0 { "" } else { judged[i - 1].text.as_str() };
             let text = w.text.as_str();
-            let mut script = false;
             if !redirected && i > first {
                 if prints {
                     continue;
@@ -503,11 +532,6 @@ fn judge(line: &str, dirs: &mut Vec<String>, vars: &mut Vars, items: &[Item], se
                 if pattern && !text.starts_with('-') && !matches!(before, "-A" | "-B" | "-C" | "-m") {
                     pattern = false;
                     continue;
-                }
-                script = scripted && inline.is_match(before);
-                if !script && program && !text.is_empty() && !text.starts_with('-') && !matches!(before, "-F" | "-v" | "-i") {
-                    script = true;
-                    program = false;
                 }
                 if takes_pattern.is_match(before) || takes_pattern.is_match(text.split('=').next().unwrap_or("")) || takes_text.is_match(before) {
                     continue;
@@ -532,7 +556,7 @@ fn judge(line: &str, dirs: &mut Vec<String>, vars: &mut Vars, items: &[Item], se
                 continue;
             }
             // `ls -d` prints the entries it is given and opens none.
-            if name == "ls" && walker.is_none() && !redirected && args.iter().any(|a| rx!(r"^-[a-zA-Z0-9]*d|^--directory$").is_match(a)) {
+            if name == "ls" && alone && walker.is_none() && !redirected && args.iter().any(|a| rx!(r"^-[a-zA-Z0-9]*d|^--directory$").is_match(a)) {
                 continue;
             }
             // Commands that open no content: the public side of a key folder stays usable.
@@ -541,7 +565,7 @@ fn judge(line: &str, dirs: &mut Vec<String>, vars: &mut Vars, items: &[Item], se
             }
             let texts: &[&String] = if WINDOWS && w.raw != w.text { &[&w.text, &w.raw] } else { &[&w.text] };
             for value in texts.iter().flat_map(|t| values(t, vars)) {
-                if pieces(&value).iter().any(|p| !(script && p.contains(['*', '?', '['])) && path_reaches(p, &here, items, seen)) {
+                if pieces(&value).iter().any(|p| !(program.is_some_and(|word| std::ptr::eq(word, *w)) && p.contains(['*', '?', '['])) && path_reaches(p, &here, items, seen)) {
                     return true;
                 }
             }
@@ -579,10 +603,6 @@ fn measured(command: &str) -> usize {
 
 /// `shellRefusal`: why this line must not run in `cwd`, or none.
 pub fn reason(command: &str, cwd: &Path) -> Option<&'static str> {
-    let home = user_home();
-    if Path::new(&topics_home(&home)).join(SWITCH_FILE).exists() {
-        return None;
-    }
     if measured(command) > MAX_LINE {
         return Some(REASON_TOO_LONG);
     }
@@ -591,6 +611,7 @@ pub fn reason(command: &str, cwd: &Path) -> Option<&'static str> {
     if walk(&cwd, &items).1 {
         return Some(REASON_PROTECTED);
     }
+    let home = user_home();
     let mut vars: Vars = [("HOME", home.clone()), ("USERPROFILE", home.clone()), ("PWD", cwd.clone()), ("TOPICS_HOME", topics_home(&home))].into_iter().map(|(k, v)| (k.to_string(), vec![v])).collect();
     let mut seen = Seen::default();
     let refused = judge(command, &mut vec![cwd], &mut vars, &items, &mut seen, 0, false);

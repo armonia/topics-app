@@ -19,6 +19,7 @@
  * Design contract: `openspec/changes/topic-context-canonical/design.md`.
  */
 
+import { isOffLimits } from "../lib/shell-guard";
 import { existsSync, readdirSync, readFileSync, statSync } from "fs";
 import { join } from "path";
 import { instanceEntryPath, TOPIC_MEMORY } from "../lib/instance-files";
@@ -450,6 +451,8 @@ function pushContextFileBlocks(
 ): void {
   if (!topic.contextFiles || topic.contextFiles.length === 0) return;
   for (const filePath of topic.contextFiles) {
+    // The list comes from a client: a protected file never enters the prompt.
+    if (isOffLimits(filePath)) continue;
     const content = readSafe(filePath);
     if (content === null) continue;
     const fileName = filePath.split("/").pop() || filePath;

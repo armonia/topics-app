@@ -30,6 +30,7 @@
  * Questo modulo è PURO apposta: la risoluzione tocca il disco, la decisione no,
  * e la decisione è la parte che va provata.
  */
+import { isOffLimits } from "./shell-guard";
 import { resolve, sep } from "path";
 import { isInsideDir } from "./path-containment";
 
@@ -97,6 +98,7 @@ export function checkUploadPath(realPath: string, roots: readonly string[]): Upl
         "Definisci TOPICS_UPLOAD_ROOTS o registra il progetto.",
     };
   }
+  if (isOffLimits(realPath)) return { ok: false, error: `browser_upload: ${realPath} is a protected file (secrets or credentials)` };
   if (roots.some((r) => isInsideRoot(realPath, r))) return { ok: true };
   return {
     ok: false,
