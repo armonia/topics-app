@@ -15,7 +15,7 @@
  * finché la richiesta non è finita. Vuol dire che l'ordine è quello vero (una
  * socket consegna in ordine) e che nessun test dipende da un tempo.
  *
- * @covers RELAY-E2E-06, RELAY-E2E-07, RELAY-E2E-09, RELAY-05
+ * @covers RELAY-E2E-06, RELAY-E2E-07, RELAY-E2E-09, RELAY-E2E-14, RELAY-05
  */
 import { afterAll, describe, expect, it } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
