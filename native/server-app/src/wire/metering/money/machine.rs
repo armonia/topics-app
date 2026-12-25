@@ -1,11 +1,12 @@
 //! The machine area: the fleet measure, the budget governor, the job quota, the
 //! quota pause sweep and the resume of sessions stopped on the plan limit.
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use serde_json::Value;
+use serde_json::{json, Value};
 use topics_server_agents_around::terminals::fleet_summary as summary;
 use topics_server_core::rusqlite::Connection;
 use topics_server_core::{dirs, Ctx};
@@ -21,6 +22,7 @@ use topics_server_metering::machine::quota_sweep::{PauseChange, ProjectRow};
 use topics_server_metering::money::project_limit;
 use topics_server_shared::ports::{LimitContext, ProjectLimits};
 use topics_server_shared::services::project_pause::{self, PauseTransition};
+use topics_server_terminals::live::Terminals;
 use topics_server_chat::turn::turn_gate::HeldTurns;
 
 use super::alerts::Owner;
@@ -74,6 +76,7 @@ impl FleetHost for FleetMachine {
                 session_id: text(&s["sessionId"]).unwrap_or_default(),
                 name: text(&s["name"]).unwrap_or_default(),
                 pid: s["pid"].as_i64().unwrap_or(0),
+                extra_pids: s["extraPids"].as_array().into_iter().flatten().filter_map(Value::as_i64).collect(),
                 topic_id: text(&s["topicId"]),
                 cwd: text(&s["cwd"]),
                 project_path: text(&s["projectPath"]),
@@ -300,6 +303,22 @@ fn review_system(app: &Arc<App>) -> HostSystem {
     HostSystem { scratch: root.join("_scratch"), claude: (!claude.is_empty()).then_some(claude) }
 }
 
+fn agent_sessions(app: &App) -> Vec<Value> {
+    let panes = app.services.find::<Terminals>().map_or_else(Vec::new, |t| t.agent_cli_pids());
+    let mut seen = HashSet::new();
+    let mut sessions: Vec<Value> = panes
+        .into_iter()
+        .filter_map(|p| {
+            let id = p["sessionId"].as_str()?.to_string();
+            seen.insert(id.clone());
+            Some(json!({ "sessionId": id, "name": id, "pid": p["pid"], "topicId": p["topicId"] }))
+        })
+        .collect();
+    let chats = topics_server_providers::core::procs::list_session_cli_pids();
+    sessions.extend(chats.into_iter().filter(|(key, pid)| !key.is_empty() && *pid > 0 && !seen.contains(key)).map(|(key, pid)| json!({ "sessionId": key, "name": key, "pid": pid })));
+    sessions
+}
+
 pub fn install(app: &Arc<App>) {
     let fleet = Arc::new(Fleet::new(Arc::new(FleetMachine)));
     // Foreign processes are pinned on a project by their folder.
@@ -312,6 +331,9 @@ pub fn install(app: &Arc<App>) {
         })
         .unwrap_or_default()
     });
+    // The agents' trees: panes first, then the chats. No project is named here.
+    let weak = Arc::downgrade(app);
+    fleet.register_session_source(move || weak.upgrade().map_or_else(Vec::new, |app| agent_sessions(&app)));
     app.services.put(fleet);
     app.services.put(Arc::new(JobQuota::new(Arc::new(Quota { app: Arc::downgrade(app) }), &app.ctx.home.to_string_lossy())));
     app.services.put(Arc::new(BudgetGovernor::new(Arc::new(Governed::new(app)))));
