@@ -114,6 +114,11 @@ pub trait PreviewHost: Send + Sync + 'static {
     fn log(&self, message: &str, error: Option<&str>);
 
     // The machine. Tests replace these with a virtual one.
+    /// Is somebody connected to the preview on `port`? `None` when it cannot be
+    /// told: such a preview is never put to sleep.
+    fn has_visitor(&self, _port: u16) -> impl Future<Output = Option<bool>> + Send {
+        async { None }
+    }
     fn port_free(&self, port: u16) -> impl Future<Output = HostResult<bool>> + Send {
         async move { Ok(crate::preview::net::port_free(port).await) }
     }
