@@ -25,6 +25,7 @@ import { checkedOutBranch } from "./checked-out-branch";
 import { isLeasedPushToOwnBranch } from "./leased-push";
 import { PRODUCTION_CHECKOUT_ROOT } from "./live-checkout-branch-guard";
 import { readToolNeedsReview } from "./read-paths";
+import { withInlineCode } from "./shell-inline-code";
 import { isReadOnlyShell } from "./shell-read-only";
 
 export type ReviewVerdict = "allow" | "deny" | "flag";
@@ -94,8 +95,11 @@ export function fixedRefusal(req: ReviewRequest, chat: { free?: boolean; reviewe
 
 function lineRefusal(req: ReviewRequest, input: Record<string, unknown>, chat: { free?: boolean; reviewed?: boolean }): string | null {
   // A chat with no folder still names the server's checkout by its full path.
-  const always = nativeDecide("bash", input, "yolo", { ...req.scope, cwd: req.cwd ?? homedir() });
-  if (!always.allow) return always.reason;
+  // The refusals of every level read plain words: the code a line hands to `bash -c` is written out for them.
+  for (const command of new Set([String(input.command ?? ""), withInlineCode(String(input.command ?? ""))])) {
+    const always = nativeDecide("bash", { ...input, command }, "yolo", { ...req.scope, cwd: req.cwd ?? homedir() });
+    if (!always.allow) return always.reason;
+  }
   if (chat.free) return null;
   const leasedPushIsReviewed = chat.reviewed === true && isLeasedPushToOwnBranch(String(input.command ?? ""), req.cwd);
   const refusal = nativeDecide("bash", input, "auto-apply", { ...req.scope, ...(req.cwd ? { cwd: req.cwd } : {}), leasedPushIsReviewed });

@@ -1,4 +1,4 @@
-import { KanbanSquare } from 'lucide-react';
+import { Bot, KanbanSquare } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import type { BoardTask } from '@/lib/board';
 import { openTaskInApp } from '@/lib/openTaskLink';
@@ -13,7 +13,8 @@ import { StatusIcon } from '@/components/Board/atoms';
 import { WorkedMinutes, WorkMeter } from '@/components/Board/WorkMeter';
 import { cardWork } from '@/lib/meterReading';
 import { cardsNestSignal } from './topicCards';
-import { RowCountChip } from './RowCountChip';
+import { RowChip, RowCountChip } from './RowCountChip';
+import type { SubagentsToggleState } from './SubagentsToggle';
 
 /** What the chip of a chat that opened cards says and does. */
 export interface TopicCardsChipState {
@@ -34,25 +35,50 @@ export interface TopicCardsChipState {
  * or in the queue.
  */
 export function TopicCardsChip({ state, onFill }: { state: TopicCardsChipState; onFill: boolean }) {
-  const tr = useT();
   const { cards, open, onToggle } = state;
-  const signal = cardsNestSignal(cards);
-  const count = cards.length === 1 ? tr('sidebar.cards.one') : tr('sidebar.cards.many', { n: cards.length });
-  const signalWords = signal === 'working' ? tr('sidebar.cards.working')
-    : signal === 'review' ? tr('sidebar.cards.review')
-      : signal === 'todo' ? tr('sidebar.cards.waiting') : '';
+  const { signal, label, ink } = useCardsSign(cards);
   return (
     <RowCountChip
       icon={KanbanSquare}
       count={cards.length}
-      label={signalWords ? `${count} · ${signalWords}` : count}
-      ink={signal === 'working' ? STATUS_INK.working : signal ? STATUS_INK.wait : undefined}
+      label={label}
+      ink={ink}
       signal={signal ?? undefined}
       open={open}
       onToggle={onToggle}
       onFill={onFill}
       testId="topic-cards-chip"
     />
+  );
+}
+
+/** The one signal of a chat's cards: its words and its ink. */
+function useCardsSign(cards: readonly BoardTask[]) {
+  const tr = useT();
+  const signal = cardsNestSignal(cards);
+  const count = cards.length === 1 ? tr('sidebar.cards.one') : tr('sidebar.cards.many', { n: cards.length });
+  const signalWords = signal === 'working' ? tr('sidebar.cards.working')
+    : signal === 'review' ? tr('sidebar.cards.review')
+      : signal === 'todo' ? tr('sidebar.cards.waiting') : '';
+  return {
+    signal,
+    label: signalWords ? `${count} · ${signalWords}` : count,
+    ink: signal === 'working' ? STATUS_INK.working : signal ? STATUS_INK.wait : undefined,
+  };
+}
+
+/**
+ * Sub-agents and cards in ONE chip, for a row whose questions need the room:
+ * the two glyphs with their inks, the numbers in its label. As wide as one of
+ * the chips it stands for, so the name keeps its room when a question arrives.
+ */
+export function ChildrenChip({ subagents, cards, onFill }: { subagents: SubagentsToggleState; cards: TopicCardsChipState; onFill: boolean }) {
+  const sign = useCardsSign(cards.cards);
+  return (
+    <RowChip label={`${subagents.label} · ${sign.label}`} onPress={cards.onToggle} expanded={cards.open} onFill={onFill} testId="chat-children-chip" className="!gap-0.5">
+      <Bot size={11} aria-hidden="true" className={cn('flex-shrink-0', !onFill && (subagents.needsYou ? STATUS_INK.wait : subagents.agents > 0 && STATUS_INK.working))} />
+      <KanbanSquare size={11} aria-hidden="true" className={cn('flex-shrink-0', !onFill && sign.ink)} />
+    </RowChip>
   );
 }
 

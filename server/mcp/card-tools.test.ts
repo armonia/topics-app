@@ -8,7 +8,9 @@
  */
 import { beforeEach, describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
+import { createCloseStateRouter } from "../routes/close-state";
 import { createTasksRouter } from "../routes/tasks";
+import { parseDeclaration, type CloseStates } from "../close-state/service";
 import { call, freshDb, makeCtx, rawCall, withOwnSessionToken } from "../routes/tasks-test-support";
 import { issueSessionTokenFile } from "../lib/session-token";
 import { topicsHome } from "../services/daemon-state";
@@ -20,6 +22,7 @@ import {
 } from "./board-tools";
 import { TOOLS } from "./tool-catalog";
 import { callReviewTask } from "./review-tools";
+import { callDeclareCloseState } from "./close-state-tools";
 import { LIST_TASKS_MAX_CHARS } from "./task-list-lines";
 import { isToolAllowedForProfile, toolsForProfile } from "./topics-mcp-server";
 
@@ -321,6 +324,19 @@ describe("every tool argument that names a card takes the short id", () => {
     "ask_user_question.approve_task_ids": async () => {
       const t = await target({ status: "review" });
       expect(ctx.approvableCards!("s1", [t.short])).toEqual([{ taskId: t.short, verdict: "approvable", title: "The named card" }]);
+    },
+    "declare_close_state.task_id": async () => {
+      const t = await target();
+      const declared: Array<string | undefined> = [];
+      router = createCloseStateRouter(ctx, {
+        declare: (_session: string, body: Record<string, unknown> | null) => {
+          const { waits } = parseDeclaration(db, body, new Date());
+          declared.push(...waits.map((w) => w.taskId));
+          return { phase: "waiting", waits, handoff: null };
+        },
+      } as unknown as CloseStates);
+      await callDeclareCloseState(ARGS, { state: "waiting", reason: "the card", waits: [{ kind: "card", task_id: t.short }] }, bridge);
+      expect(declared).toEqual([t.id]);
     },
   };
 

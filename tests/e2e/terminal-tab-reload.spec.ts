@@ -197,8 +197,8 @@ test.describe.serial("Terminal tab reload", () => {
     });
     await rinomina.click();
 
-    // The inline editor expands in place inside the portaled menu.
-    const editor = page.locator('input[placeholder="Nuovo nome"]');
+    // The field takes the name's place on the tab.
+    const editor = tab.getByTestId("rename-field");
     await expect(editor, "inline rename editor must appear").toBeVisible({
       timeout: 2_000,
     });

@@ -35,9 +35,10 @@ export interface NativeForward {
 export interface Shortcut {
   /** Keys as TOKENS, not a splittable string (a `<kbd>` per token). */
   keys: string[];
-  description: string;
+  /** Catalogue key of the row's text (`i18n-dialogs-*`), and its React key. */
+  labelKey: string;
   /** A SECOND chord that does the same thing. It lives here and not inside the
-   *  description because on Windows two chords can collapse onto one caption
+   *  label because on Windows two chords can collapse onto one caption
    *  (`\u2303\u21e7Tab` and `\u2318\u21e7Tab` are both `Ctrl+Shift+Tab`), and a row
    *  that read "Ctrl+Shift+Tab (alias Ctrl+Shift+Tab)" would be nonsense. The
    *  renderer compares the two captions and shows the alias only when it says
@@ -55,7 +56,8 @@ export interface Shortcut {
 }
 
 export interface ShortcutGroup {
-  title: string;
+  /** Catalogue key of the heading. */
+  titleKey: string;
   shortcuts: Shortcut[];
 }
 
@@ -86,50 +88,50 @@ export const CTRL = 'Ctrl';
 
 export const SHORTCUT_GROUPS: ShortcutGroup[] = [
   {
-    title: 'General',
+    titleKey: 'shortcuts.group.general',
     shortcuts: [
-      { keys: [MOD, 'K'], description: 'Command palette', native: { chars: ['k'] } },
+      { keys: [MOD, 'K'], labelKey: 'shortcuts.row.commandPalette', native: { chars: ['k'] } },
       // ⌘F finds INSIDE the focused pane (FIND-02) wherever the cursor is, the
       // page of a browser pane included: hence forwarded (`native`), and on a
       // Mac the page no longer receives it. ⇧⌘F shares the char "f" and is
       // the same search across the open projects; the renderer splits them
       // on shiftKey, like ⌘P/⌘⇧P.
-      { keys: [MOD, 'F'], description: 'Find in this pane', native: { chars: ['f'] } },
-      { keys: [MOD, SHIFT, 'F'], description: 'Find in open projects', native: { chars: ['f'] } },
+      { keys: [MOD, 'F'], labelKey: 'shortcuts.row.findInPane', native: { chars: ['f'] } },
+      { keys: [MOD, SHIFT, 'F'], labelKey: 'shortcuts.row.findInProjects', native: { chars: ['f'] } },
       // ⌘G / ⇧⌘G: next and previous result with the bar open. Forwarded for
       // the reason ⌘F is.
-      { keys: [MOD, 'G'], description: 'Next result', native: { chars: ['g'] } },
-      { keys: [MOD, SHIFT, 'G'], description: 'Previous result', native: { chars: ['g'] } },
+      { keys: [MOD, 'G'], labelKey: 'shortcuts.row.nextResult', native: { chars: ['g'] } },
+      { keys: [MOD, SHIFT, 'G'], labelKey: 'shortcuts.row.previousResult', native: { chars: ['g'] } },
       // ⌘P e ⌘⇧P condividono il char "p": il renderer li separa sullo shiftKey,
       // come già fa per ⌘N/⌘⇧N.
-      { keys: [MOD, 'P'], description: 'Apri un file per nome', native: { chars: ['p'] } },
-      { keys: [MOD, SHIFT, 'P'], description: 'Trova un progetto', native: { chars: ['p'] } },
+      { keys: [MOD, 'P'], labelKey: 'shortcuts.row.openFile', native: { chars: ['p'] } },
+      { keys: [MOD, SHIFT, 'P'], labelKey: 'shortcuts.row.findProject', native: { chars: ['p'] } },
       // ⌘T e ⌘⇧T condividono il char "t": la prima apre una chat, la seconda
       // riapre l'ultima tab chiusa (più sotto, in «Panels & tabs»). Il renderer
       // li separa sullo shiftKey, come già fa per ⌘N/⌘⇧N e ⌘P/⌘⇧P.
-      { keys: [MOD, 'T'], description: 'Nuova chat', native: { chars: ['t'] } },
+      { keys: [MOD, 'T'], labelKey: 'shortcuts.row.newChat', native: { chars: ['t'] } },
       // ⌘N and ⌘⇧N share the char "n"; the renderer splits them on shiftKey.
-      { keys: [MOD, 'N'], description: 'New… (add menu)', native: { chars: ['n'] } },
-      { keys: [MOD, SHIFT, 'N'], description: 'New chat (with template)', native: { chars: ['n'] } },
-      { keys: [MOD, 'B'], description: 'Toggle sidebar', native: { chars: ['b'] } },
+      { keys: [MOD, 'N'], labelKey: 'shortcuts.row.addMenu', native: { chars: ['n'] } },
+      { keys: [MOD, SHIFT, 'N'], labelKey: 'shortcuts.row.newChatTemplate', native: { chars: ['n'] } },
+      { keys: [MOD, 'B'], labelKey: 'shortcuts.row.toggleSidebar', native: { chars: ['b'] } },
       // ⌘Z/⌘⇧Z stay with the page (undo in a focused input/pane).
-      { keys: [MOD, 'Z'], description: 'Undo (layout, tabs)' },
-      { keys: [MOD, SHIFT, 'Z'], description: 'Redo' },
-      { keys: [MOD, ','], description: 'Settings' },
+      { keys: [MOD, 'Z'], labelKey: 'shortcuts.row.undo' },
+      { keys: [MOD, SHIFT, 'Z'], labelKey: 'shortcuts.row.redo' },
+      { keys: [MOD, ','], labelKey: 'shortcuts.row.settings' },
       // Scritta `⌘/` e non `⌘?`: la scorciatoia risponde a tutte e due (vedi
       // `native.chars`, e l'handler in useKeyboardShortcuts), ma il `?` su una
       // tastiera italiana è Shift+' — un tasto che il promemoria non nominava,
       // e infatti: «vedo command punto interrogativo come shortcut, ma io non
       // ce l'ho da tastiera». `/` è la forma che si scrive uguale ovunque ed è
       // quella che scrivono anche gli altri.
-      { keys: [MOD, '/'], description: 'Keyboard shortcuts', native: { chars: ['/', '?'] } },
+      { keys: [MOD, '/'], labelKey: 'shortcuts.row.shortcuts', native: { chars: ['/', '?'] } },
     ],
   },
   {
-    title: 'Panels & tabs',
+    titleKey: 'shortcuts.group.panels',
     shortcuts: [
-      { keys: [MOD, '1-9'], description: 'Switch panel', desktopOnly: true, native: { chars: ['1', '2', '3', '4', '5', '6', '7', '8', '9'] } },
-      { keys: [MOD, 'W'], description: 'Close focused panel', desktopOnly: true, native: { chars: ['w'] } },
+      { keys: [MOD, '1-9'], labelKey: 'shortcuts.row.switchPanel', desktopOnly: true, native: { chars: ['1', '2', '3', '4', '5', '6', '7', '8', '9'] } },
+      { keys: [MOD, 'W'], labelKey: 'shortcuts.row.closePanel', desktopOnly: true, native: { chars: ['w'] } },
       // ⌘E and ⌥⌘E share the char "e"; the renderer splits them on altKey, the
       // way ⌘N/⌘⇧N and ⌘P/⌘⇧P split on shiftKey. The `native` field is NOT
       // optional here, and it is the line to get right: `forwardedCmdChars()`
@@ -149,68 +151,68 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
       // without it, the way 'w' is Shift-agnostic. What tells the two scopes
       // apart is the renderer, on `e.altKey`; getting the real Option bit that
       // far is the native monitor's job (lib.rs), not the registry's.
-      { keys: [MOD, 'E'], description: 'Enlarge the conversation', native: { chars: ['e'] } },
-      { keys: [ALT, MOD, 'E'], description: 'Enlarge this cell only', native: { chars: ['e'] } },
+      { keys: [MOD, 'E'], labelKey: 'shortcuts.row.enlargeChat', native: { chars: ['e'] } },
+      { keys: [ALT, MOD, 'E'], labelKey: 'shortcuts.row.enlargeCell', native: { chars: ['e'] } },
       // SPLIT-06. Arrows are not chars, so no `native`: from a focused browser
       // page the chord stays the page's, like the arrows themselves.
-      { keys: [ALT, MOD, '←→↑↓'], description: 'Focus the cell beside' },
-      { keys: [MOD, SHIFT, 'T'], alias: [MOD, SHIFT, 'U'], description: 'Reopen closed tab', native: { chars: ['t', 'u'], requireShift: true } },
+      { keys: [ALT, MOD, '←→↑↓'], labelKey: 'shortcuts.row.focusCell' },
+      { keys: [MOD, SHIFT, 'T'], alias: [MOD, SHIFT, 'U'], labelKey: 'shortcuts.row.reopenTab', native: { chars: ['t', 'u'], requireShift: true } },
       // ⌃Tab / ⌃⇧Tab / ⌘⇧Tab key off keyCode 48 — forwarded by the hand-written
       // branch in lib.rs, not by the generated char table.
-      { keys: [CTRL, 'Tab'], description: 'Next panel' },
-      { keys: [CTRL, SHIFT, 'Tab'], alias: [MOD, SHIFT, 'Tab'], description: 'Previous panel' },
+      { keys: [CTRL, 'Tab'], labelKey: 'shortcuts.row.nextPanel' },
+      { keys: [CTRL, SHIFT, 'Tab'], alias: [MOD, SHIFT, 'Tab'], labelKey: 'shortcuts.row.previousPanel' },
     ],
   },
   {
-    title: 'Chat',
+    titleKey: 'shortcuts.group.chat',
     shortcuts: [
-      { keys: ['Enter'], description: 'Send message' },
-      { keys: [SHIFT, 'Enter'], description: 'New line' },
-      { keys: [ALT, '↑↓'], description: 'Your previous / next message (empty field)' },
-      { keys: ['/'], description: 'Slash commands' },
-      { keys: ['@'], description: 'Mention file (in project)' },
+      { keys: ['Enter'], labelKey: 'shortcuts.row.send' },
+      { keys: [SHIFT, 'Enter'], labelKey: 'shortcuts.row.newLine' },
+      { keys: [ALT, '↑↓'], labelKey: 'shortcuts.row.ownMessages' },
+      { keys: ['/'], labelKey: 'shortcuts.row.slashCommands' },
+      { keys: ['@'], labelKey: 'shortcuts.row.mentionFile' },
       // ⌘U (attach) is NOT forwarded — only ⌘⇧U is (reopen-tab alias above).
-      { keys: [MOD, 'U'], description: 'Attach file' },
+      { keys: [MOD, 'U'], labelKey: 'shortcuts.row.attachFile' },
       // Handled inside ChatInput like the voice chords: no native forward.
-      { keys: [MOD, SHIFT, 'M'], description: 'Choose the model' },
+      { keys: [MOD, SHIFT, 'M'], labelKey: 'shortcuts.row.chooseModel' },
       // Bare Escape keys off keyCode 53 — hand-written branch in lib.rs.
       // In the find bar Esc closes the bar instead (FIND-03).
-      { keys: ['Esc'], description: 'Interrupt the running turn' },
+      { keys: ['Esc'], labelKey: 'shortcuts.row.interrupt' },
       // CHAT-WAIT-03. `native` for the reason ⌘E carries it: without the field
       // 'j' never enters the generated table, and with the focus in a browser
       // pane the NSEvent monitor never forwards the chord.
-      { keys: [MOD, 'J'], description: 'Next chat waiting for you', native: { chars: ['j'] } },
+      { keys: [MOD, 'J'], labelKey: 'shortcuts.row.nextWaiting', native: { chars: ['j'] } },
       // ATTN-09, notifications-redesign task 4.6: the inbox from the keyboard.
       // ⇧⌘I was free in this registry. `native` so the chord reaches the page
       // with the focus in a browser pane, as ⌘J does.
-      { keys: [MOD, SHIFT, 'I'], description: 'Open «To look at»', native: { chars: ['i'], requireShift: true } },
+      { keys: [MOD, SHIFT, 'I'], labelKey: 'shortcuts.row.openInbox', native: { chars: ['i'], requireShift: true } },
     ],
   },
   {
-    title: 'Voice',
+    titleKey: 'shortcuts.group.voice',
     // Voice chords are handled inside ChatInput, never by the native monitor.
     shortcuts: [
-      { keys: [MOD, SHIFT, 'R'], description: 'Record voice' },
-      { keys: [MOD, SHIFT, 'C'], description: 'Voice call' },
-      { keys: [MOD, SHIFT, 'D'], description: 'Dictation' },
-      { keys: [MOD, SHIFT, 'S'], description: 'Auto TTS' },
+      { keys: [MOD, SHIFT, 'R'], labelKey: 'shortcuts.row.recordVoice' },
+      { keys: [MOD, SHIFT, 'C'], labelKey: 'shortcuts.row.voiceCall' },
+      { keys: [MOD, SHIFT, 'D'], labelKey: 'shortcuts.row.dictation' },
+      { keys: [MOD, SHIFT, 'S'], labelKey: 'shortcuts.row.autoTts' },
     ],
   },
   {
-    title: 'Board',
+    titleKey: 'shortcuts.group.board',
     shortcuts: [
-      { keys: [MOD, 'tap'], description: 'Right modifier, tapped alone: focus the task composer', macOnly: true },
+      { keys: [MOD, 'tap'], labelKey: 'shortcuts.row.taskComposer', macOnly: true },
     ],
   },
   {
-    title: 'Window',
+    titleKey: 'shortcuts.group.window',
     shortcuts: [
-      { keys: [MOD, 'R'], description: 'Reload', desktopOnly: true },
-      { keys: [MOD, '='], description: 'Zoom in', desktopOnly: true },
-      { keys: [MOD, '-'], description: 'Zoom out', desktopOnly: true },
-      { keys: [MOD, '0'], description: 'Actual size', desktopOnly: true },
-      { keys: [MOD, ALT, 'T'], description: 'Always on top (works unfocused)', desktopOnly: true },
-      { keys: [MOD, 'Q'], description: 'Quit Topics', desktopOnly: true },
+      { keys: [MOD, 'R'], labelKey: 'shortcuts.row.reload', desktopOnly: true },
+      { keys: [MOD, '='], labelKey: 'shortcuts.row.zoomIn', desktopOnly: true },
+      { keys: [MOD, '-'], labelKey: 'shortcuts.row.zoomOut', desktopOnly: true },
+      { keys: [MOD, '0'], labelKey: 'shortcuts.row.actualSize', desktopOnly: true },
+      { keys: [MOD, ALT, 'T'], labelKey: 'shortcuts.row.alwaysOnTop', desktopOnly: true },
+      { keys: [MOD, 'Q'], labelKey: 'shortcuts.row.quit', desktopOnly: true },
     ],
   },
 ];

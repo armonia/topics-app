@@ -82,6 +82,7 @@ import { FirstRunAndUpdates } from './app/FirstRunAndUpdates';
 import { tabsPlacement } from './lib/tabsPlacement';
 import { registerOpenQuestionSender } from './lib/openQuestionAnswer';
 import { loadAllOpenQuestions, setChatOpenQuestions } from './state/openQuestionsAll';
+import { loadCloseStates, setCloseState } from './state/closeStates';
 import { subscribeReconnect } from './lib/wsFrameBus';
 import { useServerHydrated } from './state/pane/middleware/serverHydrated';
 
@@ -364,6 +365,15 @@ function App() {
     const offReconnect = subscribeReconnect(loadAllOpenQuestions);
     return () => { off(); offReconnect(); registerOpenQuestionSender(null); };
   }, [onWSMessage, openQuestionSendRef]);
+  // Whether each chat can be archived, or what it waits for: the server's verdict (CHAT-CLOSE-02), read again on every re-open like the questions above.
+  useEffect(() => {
+    loadCloseStates();
+    const off = onWSMessage((msg) => {
+      if (msg.type === 'close-state:updated') setCloseState(msg.topicId, msg.state);
+    });
+    const offReconnect = subscribeReconnect(loadCloseStates);
+    return () => { off(); offReconnect(); };
+  }, [onWSMessage]);
 
   // Terminal lifecycle (Phase 3 hook 2). Owns terminal sessions + grace
   // period ref + WS subscription. Exposes a pure pruneStaleTerminalPanes
@@ -913,8 +923,7 @@ function App() {
             boardTaskCount={boardTaskCount}
             boardByStatus={boardByStatus}
             boardOpen={openPanels.includes('__board__')}
-            automationsOpen={openPanels.includes('__automations__')}
-            agentsOpen={openPanels.includes('__agents__')}
+            agentsOpen={openPanels.includes('__agents__') || openPanels.includes('__automations__')}
             // Preference, not signal: it goes through here (and not through a
             // `loadSettings()` inside the tree) because it must make the sidebar
             // REDRAW when the switch is changed, `appSettings` is already the

@@ -56,8 +56,11 @@ import { join } from "path";
 import { hermetic } from "./fixtures/hermetic";
 import { openAdvanced, openCapMode } from "./helpers/open-cap-mode";
 import { openAddMenuItem } from "./helpers/add-menu";
+import { stubQuotaRate } from "./helpers/quota-rate";
 
 hermetic(test);
+
+test.beforeEach(({ page }) => stubQuotaRate(page));
 
 const STAMP = Date.now();
 const NAME = "loadgauge";
@@ -488,13 +491,13 @@ test.describe("Il carico del dispatcher si legge nell'header di In progress", ()
     await routeSpendStop(page);
     await page.goto("/");
     await openBoard(page);
-    await expect(word(page)).toHaveText("fermo: tetto di spesa");
+    await expect(word(page)).toHaveText("fermo: tetto di consumo");
     await expect(word(page)).not.toHaveText("a budget");
     await expect(page.getByTestId("board-brake-chip")).toHaveCount(0);
 
     await gauge(page).click();
     const popover = page.getByTestId("dispatch-load-popover");
-    await expect(popover.getByTestId("dispatch-load-spend")).toContainText("31,82 su 30 USD");
+    await expect(popover.getByTestId("dispatch-load-spend")).toContainText("≈1,6% su ≈1,5% della settimana");
     await page.keyboard.press("Escape");
 
     await expect(header(page)).toBeInViewport({ ratio: 1 });
@@ -508,7 +511,7 @@ test.describe("Il carico del dispatcher si legge nell'header di In progress", ()
     await openBoard(page);
     const band = page.getByTestId("board-brake-band");
     await expect(band).toBeVisible();
-    await expect(band).toContainText("Spesa 24 h");
+    await expect(band).toContainText("Consumo 24 h");
     await band.screenshot({ path: join(SHOTS, "10-spend-375.png") });
 
     // Mutation guard: widening to the two-column layout must drop the strip.

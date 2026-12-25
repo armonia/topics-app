@@ -87,7 +87,7 @@ test("MOBILE-CHROME-07 — la home del telefono non ha riga in alto", async ({ p
   await page.screenshot({ path: "test-results/visual-proof/mobile-home-402.png" });
 });
 
-test("MOBILE-CHROME-15 — sul desktop la tab-titolo va a capo senza crescere", async ({ browser }) => {
+test("MOBILE-CHROME-15 — sul desktop la tab-titolo sta su una riga senza crescere", async ({ browser }) => {
   // The title tab (`cell-title-tab`) is the cell's head only with the tabs at the side.
   const storageState = { cookies: [], origins: [{ origin: E2E_BASE, localStorage: [{ name: "app-settings", value: JSON.stringify({ tabsPosition: "side" }) }] }] };
   const ctx = await browser.newContext({ baseURL: E2E_BASE, viewport: { width: 1440, height: 900 }, storageState });
@@ -96,7 +96,7 @@ test("MOBILE-CHROME-15 — sul desktop la tab-titolo va a capo senza crescere", 
     await page.goto(`${E2E_BASE}/topic/${topicId}`);
     await expect(page.getByTestId("cell-title-tab")).toBeVisible({ timeout: 15_000 });
     const m = await page.getByTestId("cell-title-tab").evaluate((root) => {
-      const label = [...root.querySelectorAll<HTMLElement>("*")].find((e) => getComputedStyle(e).webkitLineClamp === "2");
+      const label = root.querySelector<HTMLElement>('[data-testid="pane-tab-label"]');
       const card = label?.closest<HTMLElement>(".edge-lit");
       return {
         found: !!label,
@@ -104,9 +104,8 @@ test("MOBILE-CHROME-15 — sul desktop la tab-titolo va a capo senza crescere", 
         cardH: card ? Math.round(card.getBoundingClientRect().height) : 0,
       };
     });
-    expect(m.found, "the title tab's label wraps (line-clamp 2)").toBe(true);
-    expect(m.lines).toBeGreaterThanOrEqual(1);
-    expect(m.lines).toBeLessThanOrEqual(2);
+    expect(m.found, "the title tab has a label").toBe(true);
+    expect(m.lines, "one line, cut at the end and slid under the pointer").toBe(1);
     // TAB_BUTTON_H on the desktop: the tab does not grow with its label.
     expect(m.cardH).toBe(34);
   } finally {

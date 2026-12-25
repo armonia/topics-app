@@ -1145,8 +1145,9 @@ export type ContentBlock =
    * `attempt` is the consecutive hook continuation (1 = the first), the number
    * the ceiling of 3 counts.
    */
-  /* `byPerson` as on `goal-nudge`. */
-  | { kind: 'hook-nudge'; attempt: number; byPerson?: true }
+  /* `byPerson` as on `goal-nudge`. `hook` names who asked; `endOfWork` when that
+     hook is the one its owner declared as the end-of-work turn (HOOKS-04). */
+  | { kind: 'hook-nudge'; attempt: number; byPerson?: true; hook?: string; endOfWork?: true }
   /* The one resume after our tool budget cut a turn (`services/goal-continuation.ts`):
    * it continues the turn before it, so it is told by this mark, never by its
    * words. Not a machine row for the reader (no line of its own); `byPerson` as
@@ -1323,6 +1324,10 @@ export type PermissionPolicy = 'review' | 'ask' | 'auto-apply' | 'yolo';
 export interface Topic {
   id: string;
   name: string;
+  /** 'auto' = the machine wrote the name and may better it (`shared/chat-name.ts`). Absent = the person's. */
+  nameSource?: "auto" | "user";
+  /** Where the AI stands with an automatic name (`nextNameRounds` in `shared/chat-name.ts`). */
+  nameRounds?: number;
   slug: string;
   parentId: string | null;
   links: string[];
