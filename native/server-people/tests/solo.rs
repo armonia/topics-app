@@ -153,6 +153,70 @@ fn organisations_members_roles_and_seats() {
 }
 
 #[test]
+fn a_pairing_is_decided_once_and_an_unknown_person_gets_no_device() {
+    let bench = Bench::new("pairing-once");
+    let ask = || bench.ask(&Ask { method: "POST".into(), path: "/api/auth/pair/request".into(), ..Ask::default() }).expect("a route").body["requestId"].clone();
+    let devices = || bench.one("SELECT COUNT(*) || '' FROM devices");
+
+    let id = ask();
+    for (person, error) in [(json!("nobody"), "unknown_person"), (json!(7), "bad_person_id")] {
+        let refused = bench.send("POST", "/api/auth/pair/approve", json!({ "requestId": id, "personId": person }));
+        assert_eq!(refused.body["error"], error);
+    }
+    assert_eq!(devices(), "0");
+    // A refusal decides nothing: the request still waits.
+    assert_eq!(bench.send("POST", "/api/auth/pair/approve", json!({ "requestId": id })).status, 200);
+    let again = bench.send("POST", "/api/auth/pair/approve", json!({ "requestId": id }));
+    assert_eq!((again.status, again.body["error"].as_str()), (404, Some("pairing_expired")));
+    assert_eq!(bench.send("POST", "/api/auth/pair/deny", json!({ "requestId": id })).status, 404);
+    assert_eq!(devices(), "1");
+
+    let denied = ask();
+    assert_eq!(bench.send("POST", "/api/auth/pair/deny", json!({ "requestId": denied })).status, 200);
+    assert_eq!(bench.send("POST", "/api/auth/pair/approve", json!({ "requestId": denied })).status, 404);
+    assert_eq!(devices(), "1");
+}
+
+#[test]
+fn an_admin_neither_becomes_owner_nor_touches_one() {
+    let bench = Bench::new("org-escalation");
+    bench.db.execute_batch(
+        "INSERT INTO people (id, display_name, created_at, updated_at) VALUES ('boss', 'Boss', 1, 1), ('third', 'Third', 1, 1);
+         INSERT INTO orgs (id, name, created_at, updated_at) VALUES ('o', 'Org', 1, 1);
+         INSERT INTO org_members (org_id, person_id, role, joined_at, updated_at) VALUES ('o', 'boss', 'owner', 1, 1), ('o', 'third', 'member', 1, 1);
+         INSERT INTO org_members (org_id, person_id, role, joined_at, updated_at) SELECT 'o', person_id, 'admin', 1, 1 FROM installation_owners;",
+    ).expect("seed");
+    let me = bench.one("SELECT person_id FROM installation_owners");
+    let members = "/api/auth/orgs/o/members";
+    let role = |person: &str, role: &str| bench.send("PATCH", members, json!({ "personId": person, "role": role }));
+    for (person, asked) in [(me.as_str(), "owner"), ("third", "owner"), ("boss", "member")] {
+        assert_eq!(role(person, asked).body["error"], "not_org_owner", "{person} {asked}");
+    }
+    let removed = bench.ask(&Ask { method: "DELETE".into(), path: members.into(), query: Some("personId=boss".into()), loopback: true, ..Ask::default() });
+    assert_eq!(removed.expect("a route").body["error"], "not_org_owner");
+    assert_eq!(bench.one("SELECT group_concat(role) FROM (SELECT role FROM org_members WHERE org_id = 'o' AND local_blocked_at IS NULL ORDER BY role)"), "admin,member,owner");
+    // What an admin does keep.
+    assert_eq!(role("third", "admin").status, 200);
+}
+
+#[test]
+fn a_name_and_address_are_changed_by_the_person_or_by_who_administers_them() {
+    let bench = Bench::new("edit-person");
+    bench.db.execute_batch(
+        "INSERT INTO people (id, display_name, created_at, updated_at) VALUES ('partner', 'Partner', 1, 1), ('ada', 'Ada', 1, 1);
+         INSERT INTO installation_owners (person_id, added_at) VALUES ('partner', 1);",
+    ).expect("seed");
+    let patch = |id: &str| bench.send("PATCH", &format!("/api/auth/people/{id}"), json!({ "name": "Renamed", "email": format!("{id}@example.com") }));
+    let refused = patch("partner");
+    assert_eq!((refused.status, refused.body["error"].as_str()), (403, Some("not_allowed_to_edit_person")));
+    assert_eq!(bench.one("SELECT display_name || coalesce(email, '') FROM people WHERE id = 'partner'"), "Partner");
+    // The acting owner is themself, and administers the address book.
+    let me = bench.one("SELECT person_id FROM installation_owners ORDER BY is_default DESC LIMIT 1");
+    assert_eq!(patch(&me).status, 200);
+    assert_eq!(patch("ada").status, 200);
+}
+
+#[test]
 fn a_grant_reaches_the_guest_inventory_and_a_link_is_minted_once() {
     let bench = Bench::new("shares");
     bench.db.execute("INSERT INTO devices (id, name, token_hash, created_at, role) VALUES ('guest-1', 'Tablet', 'h', 1, 'guest')", []).expect("device");

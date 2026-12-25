@@ -96,6 +96,56 @@ fn status(port: u16, method: &str, path: &str, extra: &str) -> u16 {
     String::from_utf8_lossy(&answer).split(' ').nth(1).and_then(|s| s.parse().ok()).unwrap()
 }
 
+/// The answer whole: status line, headers and body.
+fn raw(port: u16, method: &str, path: &str, extra: &str, body: &str) -> String {
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    stream.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+    write!(stream, "{method} {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nContent-Length: {}\r\n{extra}\r\n{body}", body.len()).unwrap();
+    let mut answer = Vec::new();
+    let _ = stream.read_to_end(&mut answer);
+    String::from_utf8_lossy(&answer).into_owned()
+}
+
+#[test]
+fn a_paired_phone_is_never_left_to_the_server_that_is_not_there() {
+    let server = start("paired");
+    let db = database(&server.root);
+    let old = now_ms() - 2 * 3_600_000;
+    device(&db, "owner", OWNER.1, old);
+    let cookie = format!("Cookie: topics_device={}\r\n", OWNER.0);
+
+    // HEAD and a signed request, both with a `touch` due.
+    for (method, extra) in [("HEAD", ""), ("GET", "x-topics-person-signature: 1.2.3\r\n"), ("GET", "x-topics-passkey: 1.2.3\r\n")] {
+        db.execute("UPDATE devices SET last_seen_at = ?1 WHERE id = 'owner'", [old]).unwrap();
+        let answer = raw(server.tunnel, method, "/api/auth/devices", &format!("{cookie}{extra}"), "");
+        assert!(!answer.starts_with("HTTP/1.1 501"), "{method} {extra}: {answer}");
+        let seen: i64 = db.query_row("SELECT last_seen_at FROM devices WHERE id = 'owner'", [], |r| r.get(0)).unwrap();
+        assert!(seen > old, "{method} {extra}: last_seen_at was not written");
+    }
+
+    // A session in a second Cookie line is the session, for the gate and the route.
+    let answer = raw(server.tunnel, "GET", "/api/auth/session", &format!("Cookie: a=b\r\n{cookie}"), "");
+    assert!(answer.starts_with("HTTP/1.1 200") && answer.contains(r#""paired":true"#) && answer.contains(r#""as":"device""#), "{answer}");
+}
+
+#[test]
+fn a_connection_is_added_by_the_person_only() {
+    let server = start("connections");
+    let db = database(&server.root);
+    device(&db, "owner", OWNER.1, now_ms());
+    let cookie = format!("Cookie: topics_device={}\r\nContent-Type: application/json\r\n", OWNER.0);
+    let body = r#"{"name":"x","checkCommand":["true"],"renewCommand":["true"]}"#;
+    let add = |extra: &str| raw(server.tunnel, "POST", "/api/connections", &format!("{cookie}{extra}"), body);
+    for extra in ["", "x-topics-action-origin: interface\r\nx-topics-session-token: t\r\n"] {
+        assert!(add(extra).starts_with("HTTP/1.1 403"), "{extra}: {}", add(extra));
+    }
+    let listed = raw(server.tunnel, "GET", "/api/connections", &cookie, "");
+    assert!(listed.starts_with("HTTP/1.1 200") && !listed.contains(r#""name":"x""#), "{listed}");
+    // The paired phone, from the interface.
+    let added = add("x-topics-action-origin: interface\r\n");
+    assert!(added.starts_with("HTTP/1.1 201"), "{added}");
+}
+
 #[test]
 fn a_device_is_stamped_a_node_is_learned_and_a_refusal_is_given_here() {
     let server = start("effects");
