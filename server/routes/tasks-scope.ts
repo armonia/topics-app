@@ -58,6 +58,10 @@ export interface TasksLate {
   /** Lets another gate (e.g. `previewGate` in tasks-guards.ts) count as "still running"
    *  for `settleDelivery`'s purposes, so it does not re-issue a PATCH while that gate is mid-leg. */
   registerDeliveryGate(isRunning: (taskId: string) => boolean): void;
+  /** Is the code running inside a PATCH the server re-issued to itself? */
+  isReissue(): boolean;
+  /** Writes a refusal nobody was waiting for on the card and wakes its agent. */
+  refuseDelivery(taskId: string, refusal: Response): Promise<void>;
   checksWaitSince: Map<string, number>;
   /** Checks running right now in the gate's lanes (the scheduled review reads it to stay under the same cap). */
   checksRunning(): number;

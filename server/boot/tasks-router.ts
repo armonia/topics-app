@@ -402,6 +402,7 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
       late.checksGateRunningCount = () => gate.runningCount();
       late.checksGateIsRunning = (taskId) => gate.isRunning(taskId);
       late.checksGateIsOffLane = (taskId) => gate.isOffLane(taskId);
+      late.deliveryInFlight = (taskId) => hooks.isDelivering(taskId);
       // What `sweepStaleChecksLights` calls on a card whose light it just had to
       // switch off: the round is gone, and this is the only thing left in this
       // process that can start another one.

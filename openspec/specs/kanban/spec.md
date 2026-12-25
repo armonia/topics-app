@@ -325,6 +325,22 @@ sintesi di 1-2 frasi e riprovare. Unica eccezione al gate `done`: gli **step pro
 - **THEN** `main` SHALL essere riportato dentro il ramo PRIMA di misurare, una volta per consegna, e la nota SHALL restare nel filo
 - **AND** se il riallineamento non è possibile (conflitto, albero sporco) quello SHALL essere il verdetto: 409 con i file, nessun comando eseguito
 
+La consegna NON SHALL tenere fermo l'agente (dal 25/12/2026: cinque consegne
+avevano passato 44 minuti su 204 appese a `update_task`). La richiesta SHALL essere
+risposta entro la gamba chiesta più un margine, qualunque passo stia girando
+(hook, pubblicazione, riallineamento, anteprima, check); `update_task` SHALL
+rispondere entro 5 s e dire di chiudere il turno. Una card con la consegna in
+corso e nessun turno aperto NON SHALL essere risvegliata, sollecitata o contata
+come tentativo. Un rifiuto arrivato dopo la risposta SHALL essere scritto sulla
+card e SHALL risvegliare l'agente, al massimo 3 volte di fila senza una parola di
+una persona; oltre, la card SHALL essere parcheggiata per una persona.
+
+#### Scenario: check lenti, risposta subito
+- **GIVEN** una consegna con un check che non finisce
+- **WHEN** l'agente chiama `update_task(status='review')`
+- **THEN** lo strumento SHALL rispondere entro 5 s e la card SHALL restare `in_progress` con i check in corso
+- **AND** a check verdi la card SHALL passare in review da sola, e a check rossi l'agente SHALL essere risvegliato con l'output
+
 #### Scenario: il client smette di aspettare i check
 - **GIVEN** una consegna a cui il cancello ha risposto 202 e un client che non richiama più
 - **WHEN** i check finiscono
@@ -1192,14 +1208,12 @@ cancello lo riportava come `null`, la stessa parola di una board senza comandi,
 e la consegna passava in review con i check ancora «in corso» a ogni reload del
 watcher. La consegna in attesa di quel giro SHALL rispondere come una gamba
 ancora in volo (202 `review_checks_running`), NON con un errore, e la card NON
-SHALL muoversi. L'agente non SHALL ritentare a mano: il client (`update_task`)
-richiama da solo, trova il socket chiuso dall'uscita e ritenta quel silenzio
-dentro la sua grazia di trasporto, e dopo il riavvio un giro nuovo rimisura la
-consegna. Un 503 arrivava invece all'agente come errore, e l'agente richiamava
+SHALL muoversi. L'agente non SHALL ritentare: il client (`update_task`) ha
+già risposto, la consegna è ricordata dal server, e dopo il riavvio un giro nuovo
+la rimisura. Un 503 arrivava invece all'agente come errore, e l'agente richiamava
 subito dentro il server morto. Una consegna che arriva mentre il server si sta
 spegnendo SHALL aspettare la sua gamba prima della stessa risposta, senza
-riallineare il ramo: risposta subito, il client richiamerebbe a raffica per
-tutta l'uscita, spendendo una gamba a chiamata.
+riallineare il ramo.
 
 #### Scenario: con CI il semaforo resta acceso
 - **GIVEN** due check della board sullo stesso cancello, con `CI=1` e nessun conteggio nell'ambiente del server
@@ -1250,10 +1264,10 @@ tutta l'uscita, spendendo una gamba a chiamata.
 - **THEN** la risposta SHALL essere 202 `review_checks_running`, la stessa di una gamba in volo, e la card SHALL restare `in_progress`
 - **AND** una consegna che arriva prima dell'uscita SHALL aspettare la sua gamba prima della stessa risposta, senza riallineare il ramo
 
-#### Scenario: il client di update_task attraversa il riavvio da solo
-- **GIVEN** una consegna con i check in corso e il client MCP `update_task` in attesa
-- **WHEN** le gambe ricevono in fila 202, 202 interrotta dallo spegnimento, `ECONNREFUSED` e poi 200 dal server nuovo
-- **THEN** `update_task` SHALL risolversi con la card in `review`, senza errori per l'agente
+#### Scenario: il riavvio dopo la risposta a update_task
+- **GIVEN** una consegna con i check in corso, già risposta dal client MCP `update_task`
+- **WHEN** il server ferma i check e ne parte uno nuovo
+- **THEN** il server nuovo SHALL rifare il giro e portare la card in `review`
 
 #### Scenario: la coda per lo slot non consuma il tetto
 - **GIVEN** un comando che aspetta 1,5 s uno slot, stampa la riga di `slot.ts` e poi lavora 1,5 s, sotto un tetto di 2 s

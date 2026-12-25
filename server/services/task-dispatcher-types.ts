@@ -272,7 +272,7 @@ export interface DispatcherDeps {
    * un dispatch nuovo aspetta finche' sia gli agenti che le barre stanno dentro
    * il tetto. Assente = non si contano (comportamento storico, mai zero-denial).
    */
-  checksRunning?: () => number;
+  checksRunning?: () => number; deliveryInFlight?: (taskId: string) => boolean; // gates still working: not a missed delivery
   machineTurns?: { hold(sessionKey: string): boolean; full(): boolean; hot?(): boolean; release?(sessionKey: string): void }; // the machine-wide turn ceiling (turn-ceiling.ts) and the heat ladder
   /** Its checks run only waits on the pull request CI (KANBAN-84): the turn holds no memory here, so admission reserves none. */
   checksOffLane?: (taskId: string) => boolean;
