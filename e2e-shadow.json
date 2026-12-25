@@ -2,78 +2,6 @@
   "since": "2026-12-19T06:59:47.927Z",
   "flakes": [
     {
-      "file": "chat-streaming-indicator.spec.ts",
-      "title": "a job that reported says the chat is about to resume, and work silent past ten minutes says for how long",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: getByTestId('background-work-line')\nExpected: visible\nTimeout: 15000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 15000ms\n  - waiting for getByTestId('background-work-line')",
-      "sha": "75878e0c354bead9410d480fb8c02e9f1642a035",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50883076534",
-      "shard": "7",
-      "at": "2026-12-21T20:01:55.604Z"
-    },
-    {
-      "file": "chat-streaming-indicator.spec.ts",
-      "title": "when the poll stops reporting the work, the line and the glyph go",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: getByTestId('background-work-line')\nExpected: visible\nTimeout: 15000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 15000ms\n  - waiting for getByTestId('background-work-line')",
-      "sha": "75878e0c354bead9410d480fb8c02e9f1642a035",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50883076534",
-      "shard": "7",
-      "at": "2026-12-21T20:01:55.604Z"
-    },
-    {
-      "file": "browser-nothing-over-the-page.spec.ts",
-      "title": "la pane streaming: niente steso sopra la pagina, e i due commutatori nel foglio",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: qualcosa è piantato sopra la pagina della pane streaming — sopra la pagina: browser-page-opening (absolute, 512x760 @ 769,40)\n\nexpect(received).toEqual(expected) // deep equality\n\n- Expected  -  1\n+ Received  + 12\n\n- Array []\n+ Array [\n+   Object {\n+     \"position\": \"absolute\",\n+     \"rect\": Object {\n+       \"height\": 760,\n+       \"width\": 512,\n+       \"x\": 769,\n+       \"y\": 40,\n+     },\n+     \"what\": \"browser-page-opening\",\n+   },\n+ ]",
-      "sha": "75878e0c354bead9410d480fb8c02e9f1642a035",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50883076534",
-      "shard": "3",
-      "at": "2026-12-21T20:08:28.949Z"
-    },
-    {
-      "file": "layout-navigation.spec.ts",
-      "title": "LAYOUT-04: ProjectWindow opens with sub-panels and add-pane menu",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('button').filter({ hasText: /topics-app/i }).first()",
-      "sha": "75878e0c354bead9410d480fb8c02e9f1642a035",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50883076534",
-      "shard": "3",
-      "at": "2026-12-21T20:08:28.949Z"
-    },
-    {
-      "file": "grid-split.spec.ts",
-      "title": "no duplicate tabs in initial state",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "TimeoutError: locator.textContent: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[role=\"main\"] [data-testid=\"pane-tab-label\"]').nth(1)",
-      "sha": "75878e0c354bead9410d480fb8c02e9f1642a035",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50883076534",
-      "shard": "1",
-      "at": "2026-12-21T20:04:13.675Z"
-    },
-    {
-      "file": "window-chrome-inset.spec.ts",
-      "title": "the content's top bar never crosses the lights while the sidebar slides",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toHaveAttribute(expected) failed\n\nLocator:  locator('[aria-label=\"Topics sidebar\"] .sidebar-header')\nExpected: \"mac\"\nReceived: \"none\"\nTimeout:  10000ms\n\nCall log:\n  - Expect \"toHaveAttribute\" with timeout 10000ms\n  - waiting for locator('[aria-label=\"Topics sidebar\"] .sidebar-header')\n    23 × locator resolved to <div data-window-chrome=\"none\" data-tauri-drag-region=\"deep\" class=\"sidebar-header flex items-center justify-between flex-shrink-0 app-drag-region\">…</div>\n       - unexpected value \"none\"",
-      "sha": "75878e0c354bead9410d480fb8c02e9f1642a035",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50883076534",
-      "shard": "5",
-      "at": "2026-12-21T20:02:44.780Z"
-    },
-    {
       "file": "sheet-finger-follow.spec.ts",
       "title": "SHEET-02: al rilascio decide il gesto, e una corsa breve e LENTA non chiude niente",
       "project": "chromium-touch",
@@ -24000,6 +23928,78 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/51760922505",
       "shard": "6",
       "at": "2026-12-25T09:33:15.443Z"
+    },
+    {
+      "file": "sidebar-motion.spec.ts",
+      "title": "archiving a chat from the column: the row slides out as it fades",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: the leaving row is drawn for some frames\n\nexpect(received).toBeGreaterThan(expected)\n\nExpected: > 2\nReceived:   2",
+      "sha": "993eb96571de7f4ea3235f80f03acb3eea6470c1",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51766594434",
+      "shard": "2",
+      "at": "2026-12-25T10:20:18.197Z"
+    },
+    {
+      "file": "sidebar-row-trail.spec.ts",
+      "title": "the arrow of a waiting parent takes the ink of its name, light and dark",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: getByRole('treeitem', { name: 'Viaggio d\\'estate', exact: true }).getByTestId('subagents-accordion')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for getByRole('treeitem', { name: 'Viaggio d\\'estate', exact: true }).getByTestId('subagents-accordion')",
+      "sha": "993eb96571de7f4ea3235f80f03acb3eea6470c1",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51766594434",
+      "shard": "8",
+      "at": "2026-12-25T10:16:00.699Z"
+    },
+    {
+      "file": "topics-archive-boot.spec.ts",
+      "title": "ARCHIVE-BOOT-01: an archived topic leaves the boot list and the live cache; «Mostra archiviati» brings it back and reopening restores it",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).not.toContain(expected) // indexOf\n\nExpected substring: not \"889d7eb3-31e3-4edb-82de-b7001927b5b7\"\nReceived string:        \"{\\\"0849768c-51fb-4bd6-bd2e-ab76b7d4eb84\\\":{\\\"id\\\":\\\"0849768c-51fb-4bd6-bd2e-ab76b7d4eb84\\\",\\\"name\\\":\\\"Web Search Test\\\",\\\"slug\\\":\\\"web-search-test\\\",\\\"parentId\\\":null,\\\"links\\\":[],\\\"sessionKey\\\":\\\"topic:0849768c\\\",\\\"color\\\":\\\"#5865f2\\\",\\\"icon\\\":\\\"MessageSquare\\\",\\\"createdAt\\\":\\\"2026-12-25T10:00:39.362Z\\\",\\\"updatedAt\\\":\\\"2026-12-25T10:00:39.362Z\\\",\\\"archived\\\":false,\\\"sortOrder\\\":0,\\\"autonomyLevel\\\":\\\"auto-apply\\\"},\\\"c17c9eda-4d78-49e5-b104-ec46c9a3…",
+      "sha": "993eb96571de7f4ea3235f80f03acb3eea6470c1",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51766594434",
+      "shard": "8",
+      "at": "2026-12-25T10:16:00.699Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "993eb96571de7f4ea3235f80f03acb3eea6470c1",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51766594434",
+      "shard": "7",
+      "at": "2026-12-25T10:16:08.743Z"
+    },
+    {
+      "file": "questions-badge.spec.ts",
+      "title": "the chips read on the dark theme",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveText(expected) failed\n\nLocator: getByRole('treeitem', { name: 'Prezzi in pagina', exact: true }).getByTestId('questions-chip').locator('[data-count]')\nExpected: \"1\"\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toHaveText\" with timeout 10000ms\n  - waiting for getByRole('treeitem', { name: 'Prezzi in pagina', exact: true }).getByTestId('questions-chip').locator('[data-count]')",
+      "sha": "993eb96571de7f4ea3235f80f03acb3eea6470c1",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51766594434",
+      "shard": "6",
+      "at": "2026-12-25T10:18:40.433Z"
+    },
+    {
+      "file": "questions-badge.spec.ts",
+      "title": "every chip of a lit row reads on its fill, light at 375",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveAttribute(expected) failed\n\nLocator: getByRole('treeitem', { name: 'Rifinire la landing', exact: true })\nExpected: \"needs-you\"\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toHaveAttribute\" with timeout 10000ms\n  - waiting for getByRole('treeitem', { name: 'Rifinire la landing', exact: true })",
+      "sha": "993eb96571de7f4ea3235f80f03acb3eea6470c1",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51766594434",
+      "shard": "6",
+      "at": "2026-12-25T10:18:40.433Z"
     }
   ]
 }
