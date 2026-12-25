@@ -1299,6 +1299,9 @@ function personWrite(method: string, body: unknown, gesture: boolean): RequestIn
 /** A ready pull request no card carries: who looks at it and the next step. */
 export interface PullToMerge { projectId: string; number: number; title: string; url: string; owner: string; next: 'review' | 'merge' | 'fix_review'; since: number }
 
+/** The board's card count by who had to step in (`server/services/card-autonomy.ts`). */
+export interface CardAutonomyTotals { total: number; noPerson: number; alone: number; aloneNoReview: number; aloneClockReview: number; chat: number; person: number; unattributed: number }
+
 export const boardApi = {
   /** `archived: true` = SOLO l'archivio di questa board (come `list({archived})`
    *  sui progetti). Assente = i vivi, cioè la board di sempre. */
@@ -1430,7 +1433,7 @@ export const boardApi = {
    *  `newProjectDir`: la cartella in cui nascerebbe un progetto creato per
    *  nome. È dedotta lato server, e va MOSTRATA prima di creare. */
   projects: () =>
-    req<{ projects: BoardProjectRef[]; labelOnly?: BoardProjectRef[]; newProjectDir: string | null; families?: BoardFamilyLink[] }>('/all-boards/projects'),
+    req<{ projects: BoardProjectRef[]; labelOnly?: BoardProjectRef[]; newProjectDir: string | null; families?: BoardFamilyLink[]; orphanedMembers?: string[] }>('/all-boards/projects'),
   /** Per-project commits on the current branch not yet pushed — feeds the Publish control.
    *  `commits` is the exact list a push would ship (newest first, capped at 50). */
   toMerge: () =>
@@ -1498,6 +1501,9 @@ export const boardApi = {
    */
   nightStatus: (projectId: string) =>
     req<NightStatus>(`/boards/${enc(projectId)}/night-status`),
+  /** Cards of the last 7 days that reached `done` on their own. */
+  cardAutonomy: (projectId: string) =>
+    req<CardAutonomyTotals>(`/boards/${enc(projectId)}/autonomy`),
   /** Every close an independent reviewer gave in place of the person, newest first. */
   delegatedSightOks: (projectId: string) =>
     req<{ items: DelegatedSightOkItem[] }>(`/boards/${enc(projectId)}/delegated-sight-oks`).then((r) => r.items),

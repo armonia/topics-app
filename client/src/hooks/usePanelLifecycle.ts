@@ -124,6 +124,7 @@ import { markTabPermanent, markTabRestored, restoreSlot, insertAtRestoreSlot } f
 import { pushUndo } from '../contexts/UndoContext';
 import { subscribeLifecycle } from '../lib/wsFrameBus';
 import { useRefMirror } from './useRefMirror';
+import { expandForPanes, initialExpanded, loadFolderChoices } from '../lib/projectFolderState';
 import { useProjectNewChatLifecycle } from './useProjectNewChatLifecycle';
 import { dismissSubAgent } from '../state/endedSubAgents';
 import { useReconnectCatchUp } from './useReconnectCatchUp';
@@ -152,6 +153,11 @@ import { isAgentOwnedTopic } from '../lib/agentTabs';
 export interface QuickTerminalOptions { cwdOf?: string; paste?: string }
 
 const TWENTY_FOUR_HOURS = 24 * 60 * 60 * 1000;
+
+/** Sidebar item ids of the project panes among these panels. */
+const projectIdsOfPanels = (panels: readonly string[]): string[] => panels
+  .filter(id => id.startsWith('project:'))
+  .map(id => `project:${decodeURIComponent(id.slice('project:'.length))}`);
 
 const loadSavedPanels = (): string[] => {
   try {
@@ -1504,25 +1510,12 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
   useReconnectCatchUp({ drainQueue, loadTopics, loadHistory, openPanelsRef, topicsRef, refreshPreviews: hydrateTopicPreviews });
 
   // ---- Auto-expand projects on openPanels change ----
-  const [expandedProjects, setExpandedProjects] = useState<string[]>(() => {
-    const panels = loadSavedPanels();
-    return panels
-      .filter(id => id.startsWith('project:'))
-      .map(id => `project:${decodeURIComponent(id.slice('project:'.length))}`);
-  });
+  const [expandedProjects, setExpandedProjects] = useState<string[]>(() =>
+    initialExpanded(projectIdsOfPanels(loadSavedPanels()), loadFolderChoices()));
   useEffect(() => {
-    const sidebarProjectIds = openPanels
-      .filter(id => id.startsWith('project:'))
-      .map(id => `project:${decodeURIComponent(id.slice('project:'.length))}`);
-    if (sidebarProjectIds.length > 0) {
-      setExpandedProjects(prev => {
-        const set = new Set(prev);
-        let changed = false;
-        for (const sid of sidebarProjectIds) {
-          if (!set.has(sid)) { set.add(sid); changed = true; }
-        }
-        return changed ? Array.from(set) : prev;
-      });
+    const fromPanes = projectIdsOfPanels(openPanels);
+    if (fromPanes.length > 0) {
+      setExpandedProjects(prev => expandForPanes(prev, fromPanes, loadFolderChoices()));
     }
   }, [openPanels]);
 

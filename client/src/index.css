@@ -2421,6 +2421,9 @@ input[type="range"]::-webkit-slider-thumb {
   }
 }
 
+/* The folder that would take the project being dragged (useProjectFolderDrag). */
+[data-folder-drop] { outline: 2px solid var(--primary); outline-offset: -2px; border-radius: 8px; }
+
 /* INSIDE AN OPEN PROJECT'S CARD (card 76c69af7). Its rows run edge to edge like the header, so their names sit on
  * the project name's column and their times on the header's.
  * ONE GAP, the column's own (`--row-gap`, COLUMN_GAP from TopicTree): what is drawn is as far from its neighbour here

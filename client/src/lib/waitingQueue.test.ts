@@ -186,3 +186,17 @@ describe('nextWaiting: the step', () => {
     expect(nextWaiting([], null, null)).toBe(null);
   });
 });
+
+/** @covers TOPIC-FOLDER-01 */
+describe('a chat waiting inside a project of a folder', () => {
+  const nested = (pinned: boolean) =>
+    project('/box', [{ ...project('/box/kid', [chat('Q')]), inFolder: true }], { pinned });
+
+  test('is queued from the list', () => {
+    expect(subjects([nested(false)], [], rowsOf(waiting('question', 'Q')))).toEqual(['Q']);
+  });
+
+  test('is queued from a pinned folder', () => {
+    expect(subjects([nested(true)], ['project:/box'], rowsOf(waiting('question', 'Q')))).toEqual(['Q']);
+  });
+});

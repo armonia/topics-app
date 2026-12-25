@@ -34,6 +34,8 @@ let newProjectDir: string | null = null;
 let labelOnly: BoardProjectRef[] = [];
 /** The projects that sit under another one (accorpa / separa), in board ids. */
 let families: BoardFamilyLink[] = [];
+/** Folder projects whose folder was archived, in board ids. */
+let orphanedMembers: string[] = [];
 let inflight: Promise<BoardProjectRef[] | null> | null = null;
 /** Projects created while the index was still `null`: they join the first
  *  answer instead of becoming the index themselves (see `addBoardProject`). */
@@ -91,6 +93,7 @@ async function fetchOnce(): Promise<BoardProjectRef[] | null> {
       newProjectDir = res.newProjectDir ?? null;
       labelOnly = res.labelOnly ?? [];
       families = res.families ?? [];
+      orphanedMembers = res.orphanedMembers ?? [];
       lastFailAt = 0;
     } catch {
       // «NON LO SO» RESTA null, e non diventa una lista vuota.
@@ -183,6 +186,14 @@ export function useBoardFamilies(enabled = true): BoardFamilyLink[] {
   return useSyncExternalStore(enabled ? subscribeBoardProjects : noopSubscribe, enabled ? getFamilies : getNoFamilies, getNoFamilies);
 }
 
+const EMPTY_ORPHANS: string[] = [];
+const getOrphans = (): string[] => orphanedMembers;
+const getNoOrphans = (): string[] => EMPTY_ORPHANS;
+
+export function useOrphanedMembers(): string[] {
+  return useSyncExternalStore(subscribeBoardProjects, getOrphans, getNoOrphans);
+}
+
 /**
  * Re-reads only the family links. The index is deliberately loaded once per
  * document, but an accorpa / separa change moves cards between boards, so it
@@ -195,6 +206,7 @@ export function refreshBoardFamilies(): Promise<void> {
     try {
       const res = await boardApi.projects();
       families = res.families ?? [];
+      orphanedMembers = res.orphanedMembers ?? [];
       publish();
     } catch { /* the links stay as they were; the next frame tries again */ } finally { familyRefresh = null; }
   })();
