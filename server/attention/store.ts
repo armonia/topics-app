@@ -34,6 +34,7 @@ import type { Database } from "bun:sqlite";
 import { buildAnnouncement, type AnnounceFact } from "../push-triggers";
 import { routeNotice } from "../notices/routing";
 import { noticeTypeOfSubject } from "../../shared/notice-routing";
+import { TASK_SUBJECT_PREFIX } from "../../shared/attention";
 import type { NotificationRecordInput, NotificationRow } from "../../shared/notification-log";
 import type { OutboundMessage } from "../../shared/ws-outbound";
 import {
@@ -400,11 +401,20 @@ export function recordHistoryRow(input: NotificationRecordInput): NotificationRo
   return row;
 }
 
-/** How many subjects are lit: the number of the Dock, the tray and the PWA badge. */
-export function litSubjectCount(): number {
+/**
+ * How many subjects are lit; with `onlyWaiting`, those that wait for the person:
+ * the number of the push badge, as of the Dock. A finished turn and a card only
+ * in review or parked are not in it.
+ */
+export function litSubjectCount(onlyWaiting = false): number {
   ensureLoaded();
   let n = 0;
-  for (const e of entries.values()) if (isLitComposition(e.row)) n++;
+  for (const [subject, e] of entries) {
+    const { state, reason } = e.row;
+    if (!isLitComposition(e.row)) continue;
+    if (onlyWaiting && (state !== "needs-you" || (subject.startsWith(TASK_SUBJECT_PREFIX) && (reason === "review" || reason === "parked")))) continue;
+    n++;
+  }
   return n;
 }
 
@@ -440,7 +450,7 @@ export function pushBadgeCount(): number {
   if (badgeSource) {
     try { return badgeSource(); } catch { /* fall back to the lit subjects */ }
   }
-  return litSubjectCount();
+  return litSubjectCount(true);
 }
 
 /**

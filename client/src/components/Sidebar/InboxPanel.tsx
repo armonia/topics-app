@@ -28,7 +28,7 @@ import { AgentMeter } from '../Board/WorkMeter';
 import { DoorSheetHeader } from '../Shared/DoorSheet';
 import { atTopAttrs } from '../../lib/doorSheet';
 import {
-  Bot, CalendarClock, Check, Copy, ExternalLink, Link, ShieldCheck, ShieldX, ChevronDown, CircleAlert, Ellipsis, CircleCheck, CircleX, ClipboardCheck, CloudOff, Eye, Gauge, GitPullRequest, Hand,
+  Bot, CalendarClock, Check, Copy, ExternalLink, Link, ShieldCheck, ShieldX, ChevronDown, KeyRound, CircleAlert, Ellipsis, CircleCheck, CircleX, ClipboardCheck, CloudOff, Eye, Gauge, GitPullRequest, Hand,
   MessageCircleQuestion, MessageSquare, PauseCircle, Settings, ShieldAlert, SquareCheck, Stethoscope, TerminalSquare,
   type LucideIcon,
 } from 'lucide-react';
@@ -81,6 +81,7 @@ type Tab = 'now' | 'history';
 /** How each group is headed: its icon, its colour, its words. */
 const GROUP_HEAD: Record<BellGroupKey, { icon: LucideIcon; label: string }> = {
   blocked: { icon: Hand, label: 'bell.group.blocked' },
+  account: { icon: KeyRound, label: 'bell.group.account' },
   ask: { icon: Hand, label: 'bell.group.ask' },
   irreversible: { icon: ShieldAlert, label: 'bell.group.irreversible' },
   chat: { icon: MessageCircleQuestion, label: 'bell.group.chat' },
@@ -216,7 +217,7 @@ export default function InboxPanel({ model, onWSMessage, onClose, tabRequest = n
               }`}
             >
               {tr(t === 'now' ? 'inbox.tab.now' : 'inbox.tab.history')}
-              {t === 'now' && nowCount > 0 && <span className="text-app-text-muted tabular-nums" data-testid="inbox-now-count">{nowCount}{partial ? '+' : ''}</span>}
+              {t === 'now' && (nowCount > 0 || partial) && <span className="text-app-text-muted tabular-nums" data-testid="inbox-now-count">{nowCount}{partial ? '+' : ''}</span>}
             </button>
           ))}
         </div>

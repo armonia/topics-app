@@ -682,14 +682,15 @@ Ciò che è ancora acceso NON SHALL essere spento da un automatismo.
 
 Il numero che Topics dipinge sul sistema operativo (badge dell'icona, glifo nella barra
 dei menu, Badging API della PWA) SHALL essere il risultato di UNA funzione pura sullo stato
-di attenzione: il numero di soggetti accesi non archiviati. Il lavoro che gira da solo
+di attenzione: il numero di soggetti non archiviati che aspettano la persona (`needs-you`),
+più ciò che HUBBR-06 conta. Una chat finita NON SHALL entrarci: sta in «Cronologia». Il lavoro che gira da solo
 (`working`, anche quando aspetta un lavoro in background) non entra, un topic archiviato non entra mai, e le righe di
 cronologia non entrano.
 
 Il numero SHALL coincidere con le righe di sidebar che mostrano un tier acceso più il
 numero della tab board generale (ATTN-16), per gli stessi soggetti, provato calcolandolo
 dagli stessi aiutanti. Il menu della tray SHALL elencare i soggetti che il suo numero
-conta: chat e terminali fino a otto righe, e le card nei gruppi della board. Sul desktop
+conta: chat e terminali che aspettano la persona, fino a otto righe, e le card nei gruppi della board. Sul desktop
 lo SHALL scrivere solo la finestra principale (ATTN-08).
 
 #### Scenario: la tray elenca la chat finita che conta
@@ -878,21 +879,19 @@ arrivata dopo, e NON SHALL spegnere un `needs-you`.
 ### Requirement: NOTIF-ONE-02 — I numeri globali contano soggetti, non messaggi
 
 Il numero globale (Dock, tray, badge PWA), il bottone della campanella e la tab «Ora»
-SHALL essere LO STESSO numero, a pannello chiuso come aperto: le righe che «Ora» elenca.
-Sono i soggetti accesi (ATTN-01), ognuno una volta sola, qualunque sia il numero dei
-suoi messaggi o delle sue righe di cronologia, più le righe dell'hub quando risponde
-(HUBBR-06: attese, automazioni che aspettano o rotte, quote, servizi) e i problemi del
-Sistema che chiedono qualcosa alla persona; gli altri problemi del Sistema «Ora» li elenca
-senza contarli. Una card in review
-o parcheggiata vale 1. Le righe di cronologia NON SHALL entrare nel numero. Le righe e le
-tab POSSONO mostrare il numero dei messaggi della chat accesa.
+SHALL essere LO STESSO numero, a pannello chiuso come aperto: le voci di «Prima queste» e
+«Poi» (HUBBR-06), ognuna una volta sola, qualunque sia il numero dei suoi messaggi o delle
+sue righe di cronologia. Una chat finita, ciò che è rotto, le quote e il Sistema stanno fuori
+dal numero; una card in review conta solo per la classe della sua domanda. Le righe di
+cronologia NON SHALL entrare nel numero. Le righe e le tab POSSONO mostrare il numero dei
+messaggi della chat accesa.
 
 Il numero SHALL leggersi intero fino a 999; da 1.000 SHALL dire le migliaia con un
 decimale («1,2K») e da 10.000 senza («12K»). «99+» resta solo negli slot compatti delle
 tab, che hanno 20 px.
 
-La inbox SHALL elencare ogni soggetto contato, e SHALL dire «Niente da guardare» solo
-quando non ce n'è nessuno.
+La inbox SHALL elencare ogni voce contata, e SHALL dire «Niente aspetta te» solo
+quando non ce n'è nessuna.
 
 #### Scenario: due chat, sei messaggi
 - **WHEN** una chat finita ha 4 non letti e un'altra 2
@@ -1425,8 +1424,7 @@ non-letti (al lavoro, vista, o con un messaggio di sistema) NON SHALL avere nume
 
 ### Requirement: ATTN-08 — Un numero, una mano che lo scrive
 
-Il numero di campanella, Dock, tray e badge PWA SHALL essere il numero di soggetti
-accesi non archiviati, calcolato dallo stato di attenzione e da nient'altro. Sul desktop
+Il numero di campanella, Dock, tray e badge PWA SHALL essere quello di NOTIF-ONE-02. Sul desktop
 SHALL scriverlo solo la finestra principale: `set_app_status` chiamato da un'altra
 finestra NON SHALL cambiare Dock né tray.
 

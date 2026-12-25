@@ -128,7 +128,7 @@ describe("chromeAttentionSubjects", () => {
 });
 
 describe("trayChatItems: the tray lists the chats and terminals its number counts", () => {
-  test("waiting for you first, then the most recent; terminals carry their prefix; cards ride the board groups", () => {
+  test("only what waits for the person; cards ride the board groups", () => {
     const topics = { a: topic("a"), b: topic("b") };
     const rows = rowsOf(
       done("topic:a", { since: "2026-10-03T10:05:00.000Z" }),
@@ -137,13 +137,14 @@ describe("trayChatItems: the tray lists the chats and terminals its number count
       ask("task:r1", "review"),
     );
     const items = trayChatItems(chromeAttentionSubjects(rows, topics, [term("s1")]), rows, topics, [term("s1")]);
-    expect(items).toEqual([{ id: "b", title: "b" }, { id: "terminal:s1", title: "term s1" }, { id: "a", title: "a" }]);
+    // The finished chat and terminal are not in the number, so not in the menu.
+    expect(items).toEqual([{ id: "b", title: "b" }]);
   });
 
   test("the menu stays short", () => {
     const topics: Record<string, Topic> = {};
     const all: AttentionSnapshot[] = [];
-    for (let i = 0; i < TRAY_CHAT_ROWS + 4; i++) { topics[`t${i}`] = topic(`t${i}`); all.push(done(`topic:t${i}`)); }
+    for (let i = 0; i < TRAY_CHAT_ROWS + 4; i++) { topics[`t${i}`] = topic(`t${i}`); all.push(ask(`topic:t${i}`)); }
     const rows = rowsOf(...all);
     expect(trayChatItems(chromeAttentionSubjects(rows, topics, []), rows, topics, [])).toHaveLength(TRAY_CHAT_ROWS);
   });

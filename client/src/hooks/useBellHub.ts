@@ -21,7 +21,7 @@
  * the hub read once and down now, the bell lists Topics alone, and
  * `downSince` says since when.
  */
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { hubIsSilent, useHubEverRead, useHubLive, type HubLiveEntry, type HubLiveState, type HubLiveTopic } from '../state/hubLive';
 import { useProxyActivity } from '../state/proxyActivity';
 import { NO_HUB, liveBellHub, urgentAccountEvents, type BellHub } from '../lib/bellGroups';
@@ -33,6 +33,10 @@ import { useBellExtras } from '../state/bellExtras';
  * empty without the hub. Their notes (how it happened) are read by the row
  * that shows them, in the panel's chunk: the count needs only the events.
  */
+const HUB_SEEN_KEY = 'topics.hubSeen';
+const knowsAHub = (): boolean => { try { return localStorage.getItem(HUB_SEEN_KEY) === '1'; } catch { return false; } };
+const rememberHub = (): void => { try { localStorage.setItem(HUB_SEEN_KEY, '1'); } catch { /* no storage: the bell warns from the first read on */ } };
+
 function useAccountEvents(enabled: boolean): AccountEvent[] {
   const log = useProxyActivity(enabled);
   return useMemo(() => (log ? accountEvents(log.activity, log.profiles, log.readAt) : []), [log]);
@@ -62,7 +66,11 @@ function downSinceOf(live: HubLiveState): number | null {
  */
 export function useBellHub(): { hub: BellHub; present: boolean; answering: boolean; downSince: number | null; unread: HubLiveTopic[]; jarvis: JarvisLinks | null } {
   const live = useHubLive();
-  const present = useHubEverRead();
+  const everRead = useHubEverRead();
+  useEffect(() => { if (everRead) rememberHub(); }, [everRead]);
+  // A hub this device has read before and that is silent from the start is still
+  // part of the installation: the bell must say so, not show a whole number.
+  const present = everRead || (hubIsSilent(live) && knowsAHub());
   const summary = automationSummary(live.automations?.data);
   const answering = present && !hubIsSilent(live);
   const extras = useBellExtras(answering, summary ? `${summary.needsYou}:${summary.broken}` : null);
