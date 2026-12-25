@@ -209,6 +209,24 @@ describe("approve con la consegna mancante", () => {
   });
 });
 
+describe("approve of a card with nothing recorded (8a6718f0)", () => {
+  test("a later branch with work outside main: 409, and the rejected branch is not put back", async () => {
+    const s = await setup({ branch: "topics/x", commit: "abc1234567890", probe: async () => ON_ORIGIN, priorWork: realPriorWork });
+    s.db.prepare(
+      "UPDATE tasks SET delivery_branch = NULL, delivery_commit = NULL, prior_branch = 'topics/sent-back', " +
+      "past_delivery_branches = 'topics/sent-back topics/later' WHERE id = ?",
+    ).run(s.t.id);
+    // The later branch carries the work: here it is the local branch of the throwaway checkout.
+    git(repo, "branch", "-f", "topics/later", BURLY);
+    const r = await call(s.router, "POST", `/api/boards/pX/tasks/${s.t.id}/review`, { decision: "approve" });
+    git(repo, "branch", "-D", "topics/later");
+    expect(r?.status).toBe(409);
+    expect((await r!.json()).error).toContain("topics/later");
+    expect(s.statusOf()).toBe("review");
+    expect(s.svc.get(s.t.id)!.task.deliveryBranch).toBeNull();
+  });
+});
+
 describe("deliveryMissingReason", () => {
   const task = { projectId: "pX", deliveryBranch: "topics/x", deliveryCommit: "abc1234567" };
   test("un commit già contenuto in main basta, anche senza ramo su origin", async () => {
