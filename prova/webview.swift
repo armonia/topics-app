@@ -53,6 +53,14 @@ if web.responds(to: occlusion) {
   typealias Fn = @convention(c) (AnyObject, Selector, Bool) -> Void
   unsafeBitCast(web.method(for: occlusion), to: Fn.self)(web, occlusion, false)
 }
+// SCALE=2: lay out and composite as on a Retina Mac (the runner's display is 1x).
+let scale = CGFloat(Double(ProcessInfo.processInfo.environment["SCALE"] ?? "") ?? 1)
+let suffix = scale == 1 ? "" : "-2x"
+let override = NSSelectorFromString("_setOverrideDeviceScaleFactor:")
+if scale != 1 && web.responds(to: override) {
+  typealias Fn = @convention(c) (AnyObject, Selector, CGFloat) -> Void
+  unsafeBitCast(web.method(for: override), to: Fn.self)(web, override, scale)
+}
 window.contentView = web
 window.orderBack(nil)
 // On a CI runner nobody is at the screen: in front, so it is surely composited.
@@ -67,7 +75,7 @@ if ProcessInfo.processInfo.environment["CI"] != nil { window.orderFrontRegardles
   try await Task.sleep(nanoseconds: 1_200_000_000)
   let p = Process()
   p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-  p.arguments = ["-x", "-o", "-l", String(window.windowNumber), "\(out)/webkit-\(name)-\(theme).png"]
+  p.arguments = ["-x", "-o", "-l", String(window.windowNumber), "\(out)/webkit-\(name)-\(theme)\(suffix).png"]
   try p.run()
   p.waitUntilExit()
   // A locked or sleeping screen gives screencapture nothing: ask the view for its own picture.
@@ -75,7 +83,7 @@ if ProcessInfo.processInfo.environment["CI"] != nil { window.orderFrontRegardles
   conf.afterScreenUpdates = true
   let image = try await web.takeSnapshot(configuration: conf)
   let png = NSBitmapImageRep(data: image.tiffRepresentation!)!.representation(using: .png, properties: [:])!
-  try png.write(to: URL(fileURLWithPath: "\(out)/snapshot-\(name)-\(theme).png"))
+  try png.write(to: URL(fileURLWithPath: "\(out)/snapshot-\(name)-\(theme)\(suffix).png"))
   let facts = try await js("""
     const g = [];
     for (const e of document.querySelectorAll('[aria-label="Topics sidebar"] *')) {
@@ -87,7 +95,7 @@ if ProcessInfo.processInfo.environment["CI"] != nil { window.orderFrontRegardles
         g.push(`${Math.round(r.x)},${Math.round(r.y)} ${Math.round(r.width)}x${Math.round(r.height)} ${pseudo ?? ''} ${f} r${s.borderTopLeftRadius}`);
       }
     }
-    return `dark=${matchMedia('(prefers-color-scheme: dark)').matches} scrollTop=${document.querySelector('.sidebar-scroll')?.scrollTop} | ${g.join(' | ')}`;
+    return `dpr=${devicePixelRatio} dark=${matchMedia('(prefers-color-scheme: dark)').matches} scrollTop=${document.querySelector('.sidebar-scroll')?.scrollTop} | ${g.join(' | ')}`;
     """)
   print("SHOT \(name) \(theme) screencapture=\(p.terminationStatus) \(facts)")
   fflush(stdout)
@@ -116,6 +124,9 @@ Task { @MainActor in
     try await shot("rest")
     _ = try await js(scroll + "79; return 'ok';")
     try await shot("under")
+    _ = try await js("const s = document.createElement('style'); s.id = 'px2'; s.textContent = '.sidebar-float-ground { -webkit-backdrop-filter: blur(2px) saturate(1.5) !important; backdrop-filter: blur(2px) saturate(1.5) !important }'; document.head.append(s); return 'ok';")
+    try await shot("under2px")
+    _ = try await js("document.getElementById('px2').remove(); return 'ok';")
     // Control: a strong blur over plain rows. Sharp here too = the capture draws no backdrop at all.
     _ = try await js("const d = document.createElement('div'); d.id = 'probe'; d.style.cssText = 'position:fixed;left:0;top:150px;width:128px;height:60px;z-index:9999;-webkit-backdrop-filter:blur(12px)'; document.body.append(d); return 'ok';")
     try await shot("control")
