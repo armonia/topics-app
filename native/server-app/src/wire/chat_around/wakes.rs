@@ -811,6 +811,12 @@ mod tests {
         );
         let both = tokio::task::spawn_blocking(move || [heard.recv_timeout(Duration::from_secs(20)), heard.recv_timeout(Duration::from_secs(20))]).await.unwrap();
         assert_eq!(both, [Ok("row"), Ok("settle")]);
-        assert!(lock(&app.services.get::<Wakes>().callbacks).is_empty());
+        // The callback is dropped just after `settle` returns, on the worker's thread.
+        let wakes = app.services.get::<Wakes>();
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while !lock(&wakes.callbacks).is_empty() && std::time::Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(lock(&wakes.callbacks).is_empty());
     }
 }
