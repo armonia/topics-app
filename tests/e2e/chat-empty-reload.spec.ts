@@ -117,6 +117,89 @@ test.describe("reload of an open chat", () => {
 });
 
 /**
+ * THE STYLESHEET ARRIVES LAST. WebKit runs the app without waiting for it, and
+ * the field was measured with the browser's own padding: 4 px taller in the
+ * first frame, put right by its width observer just before the paint. About 1
+ * reload in 15; with the sheet held until the app is running, every one.
+ */
+test("the field has its size even when the stylesheet arrives after the app", async ({ page, request, browserName }) => {
+  test.info().annotations.push({ type: "spec", description: "CHAT-RELOADEMPTY-01" });
+  const chat = await newChat(request, "Garden plans", 12);
+  try {
+    await openChat(page, request, chat.id, false);
+    await nextFrames(page, 40);
+    let held = 0;
+    await page.route(/\/assets\/index-[^/]*\.css/, async (route) => {
+      held++;
+      // Half a second past the app's own gate, well inside its wait for the
+      // sheet. Chromium runs no script before the sheet: there, the time ends it.
+      const running = page.waitForFunction(() => performance.getEntriesByName("topics:first-frame-gate").length > 0, null, { polling: 50, timeout: 20_000 })
+        .then(() => new Promise((r) => setTimeout(r, 500)), () => {});
+      await Promise.race([running, new Promise((r) => setTimeout(r, browserName === "webkit" ? 20_000 : 1_000))]);
+      await route.continue().catch(() => {});
+    });
+    await expectStableReload(page, { field: SCREEN.field }, { watchMs: 6000 });
+    expect(held, "the stylesheet was held").toBeGreaterThan(0);
+  } finally {
+    await deleteTopic(request, chat.id).catch(() => {});
+  }
+});
+
+test("the app starts even when the stylesheet never arrives", async ({ page, request, browserName }) => {
+  test.info().annotations.push({ type: "spec", description: "CHAT-RELOADEMPTY-01" });
+  const chat = await newChat(request, "Garden plans", 12);
+  try {
+    await openChat(page, request, chat.id, false);
+    let asked = 0;
+    // Never answered in WebKit; Chromium would not even run the app, so there it fails.
+    await page.route(/\/assets\/index-[^/]*\.css/, async (route) => { asked++; if (browserName !== "webkit") await route.abort(); });
+    await page.reload({ waitUntil: "commit" });
+    await expect(page.locator(SCREEN.field).first()).toBeAttached({ timeout: 15_000 });
+    expect(asked, "the stylesheet was asked for").toBeGreaterThan(0);
+  } finally {
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    await deleteTopic(request, chat.id).catch(() => {});
+  }
+});
+
+/**
+ * A LINK THAT COMES BACK BY ITSELF IS NOT NEWS. The first dial of the reload is
+ * refused and the next one answers, about a second later.
+ */
+for (const [label, viewport] of Object.entries({ desktop: { width: 1440, height: 900 }, phone: { width: 375, height: 740 } })) {
+  test(`a link back within two seconds of a reload shows no notice (${label})`, async ({ page, request }) => {
+    test.info().annotations.push({ type: "spec", description: "CONNECTION-PROGRESS-01" });
+    await page.setViewportSize(viewport);
+    let refuse = 0;
+    const dials: number[] = [];
+    await page.routeWebSocket(/\/ws(\?|$)/, (ws) => { dials.push(Date.now()); if (refuse > 0) { refuse--; ws.close(); } });
+    const chat = await newChat(request, "Garden plans", 12);
+    try {
+      await openChat(page, request, chat.id, false);
+      await nextFrames(page, 40);
+      const notice = { field: SCREEN.field, notice: '[data-testid="ws-connection-status"]', alarm: '[data-testid="connection-status"][data-alarm]' };
+      await armFrameProbe(page, notice);
+      // A busy machine can take over two seconds to dial again, and then the
+      // notice is right: the reload that counts is one whose link was quick.
+      await expect(async () => {
+        refuse = 1;
+        dials.length = 0;
+        await page.reload({ waitUntil: "commit" });
+        await expect.poll(() => dials.length, { message: "refused once, then answered" }).toBeGreaterThanOrEqual(2);
+        expect(dials[1]! - dials[0]!, "the link was back in time").toBeLessThan(1_700);
+      }).toPass({ timeout: 60_000 });
+      await nextFrames(page, 60);
+      const timeline = await readTimeline(page, null);
+      expect(presentSamples(timeline, "field").length).toBeGreaterThan(0);
+      expect(presentSamples(timeline, "notice").length, "frames with the notice").toBe(0);
+      expect(presentSamples(timeline, "alarm").length, "frames with the alarm dot").toBe(0);
+    } finally {
+      await deleteTopic(request, chat.id).catch(() => {});
+    }
+  });
+}
+
+/**
  * THE PHONE, WITH A SLOW LINK. «It moves the input down and then puts it back»:
  * the notice about the connection took its room UNDER the composer, so the field
  * went up by 69 px (half of it in an empty chat) when it came and down when it
@@ -154,7 +237,7 @@ test.describe("reload on a phone while the link is down", () => {
         const read = rows ? await lastY() : 0;
 
         refused = true;
-        const timeline = await expectStableReload(page, { field: SCREEN.field }, { watchMs: 2500 });
+        const timeline = await expectStableReload(page, { field: SCREEN.field }, { watchMs: 4500 });
         const notice = page.locator(`${BAND} [data-testid="ws-connection-status"]`);
         await expect(notice).toBeVisible();
         expect(new Set(presentSamples(timeline, "field").map((s) => s.y)).size, "one Y for the field in every frame").toBe(1);

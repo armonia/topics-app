@@ -14,6 +14,28 @@
 /** Upper bound on how long the first render waits for the warm chunks. */
 export const FIRST_FRAME_WARM_CAP_MS = 300;
 
+/**
+ * Upper bound on the wait for the stylesheet: a sheet that failed before we
+ * looked never answers. It is asked for together with the script and is the
+ * smaller of the two, so once the app runs it is at most a moment away; past
+ * two seconds an app without styles beats an empty page.
+ */
+export const STYLES_CAP_MS = 2_000;
+
+/**
+ * Settles once every stylesheet of the page is applied. WebKit runs a module
+ * script without waiting for them, so React could mount, and measure, a page
+ * with no styles: the composer's field took 36 px instead of 32 from the
+ * browser's own padding, put right by a second measure (24/12).
+ */
+export function stylesReady(doc: Pick<Document, 'querySelectorAll'> = document): Promise<unknown> {
+  const pending = [...doc.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')].filter((link) => !link.sheet);
+  return Promise.all(pending.map((link) => new Promise<void>((resolve) => {
+    link.addEventListener('load', () => resolve(), { once: true });
+    link.addEventListener('error', () => resolve(), { once: true });
+  })));
+}
+
 export type FirstFrameGateOutcome = 'settled' | 'capped';
 
 /**
