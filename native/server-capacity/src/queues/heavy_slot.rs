@@ -14,6 +14,8 @@ pub struct HeavyPressure {
     #[serde(rename = "availableMemGB")]
     pub available_mem_gb: Option<f64>,
     pub cpu_pct: Option<f64>,
+    /// 1-minute load divided by the cores, `None` when not measured (never blocks).
+    pub load_per_core: Option<f64>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -38,8 +40,19 @@ pub struct HeavySlotConfig {
     pub waiter_ttl_ms: f64,
 }
 
+impl HeavyPressure {
+    /// Nothing read: nothing blocks.
+    pub const UNMEASURED: HeavyPressure = HeavyPressure { available_mem_gb: None, cpu_pct: None, load_per_core: None };
+}
+
+/// A third of the cores: each heavy command (tsc, bun test, cargo) runs on several of them.
+pub fn heavy_slots_for(cores: usize) -> f64 {
+    (cores.max(1) / 3).max(2) as f64
+}
+
 pub const HEAVY_SLOT_DEFAULTS: HeavySlotConfig = HeavySlotConfig {
-    max_slots: 50.0,
+    // Replaced by `heavy_slots_for(cores)` where the machine is known.
+    max_slots: 4.0,
     mem_floor_gb: 6.0,
     critical_mem_gb: 1.5,
     check_cost_gb: 4.0,
@@ -74,6 +87,10 @@ pub fn admits(held: usize, p: HeavyPressure, cfg: &HeavySlotConfig, warming: usi
     }
     if let Some(cpu) = p.cpu_pct.filter(|c| *c > cfg.cpu_ceiling_pct) {
         return no(format!("cpu busy ({}%)", topics_server_core::js::number(round(cpu))));
+    }
+    // A queue of processes does not show in the CPU percentage, which stops at 100: the load does.
+    if let Some(load) = p.load_per_core.filter(|l| l * 100.0 > cfg.cpu_ceiling_pct) {
+        return no(format!("load high ({} per core)", fixed1(load)));
     }
     if held == 0 {
         return yes("idle");

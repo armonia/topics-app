@@ -49,7 +49,7 @@ pub struct HandMachine {
 
 impl HandMachine {
     pub fn new(now: i64, available_mem_gb: Option<f64>, cpu_pct: Option<f64>) -> Self {
-        Self { now: Mutex::new(now), pressure: Mutex::new(HeavyPressure { available_mem_gb, cpu_pct }), dead: Mutex::default() }
+        Self { now: Mutex::new(now), pressure: Mutex::new(HeavyPressure { available_mem_gb, cpu_pct, load_per_core: None }), dead: Mutex::default() }
     }
 }
 

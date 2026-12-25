@@ -256,6 +256,10 @@ impl<W: Wake> Delivery<W> {
                     copy.as_ref().map(|(_, chain)| chain.clone())
                 }
             };
+            // Over the machine ceiling the wake waits its place, still owed, and every check above runs again.
+            if ports.wait_place(&topic.session_key).await {
+                continue;
+            }
             let mut exit = Map::new();
             exit.insert("processId".into(), f.process_id.clone().into());
             exit.insert("exitCode".into(), f.exit_code.into());

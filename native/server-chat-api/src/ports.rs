@@ -128,6 +128,18 @@ pub trait IntakePort {
     fn chat_turn_origin(&self, input: Value) -> Value;
     fn turn_gate_allowed(&self, origin: &Value, project_id: &str) -> bool;
     fn hold_until_resumed(&self, project_id: &str, hold_key: &str, session_key: &str, payload: String);
+    /// The machine ceiling on turns (`turn-ceiling.ts`): may a turn nobody typed
+    /// start now? Takes the place when it may.
+    fn machine_has_room(&self, _session_key: &str) -> bool {
+        true
+    }
+    /// Parks the message until its turn comes (`holdAtCeiling`); false when it
+    /// may start now.
+    fn hold_at_ceiling(&self, _session_key: &str, _key: &str, _payload: String) -> bool {
+        false
+    }
+    /// The turn the ceiling let through is opening.
+    fn gated_turn_opens(&self, _session_key: &str) {}
     fn quiet_skip(&self) -> bool;
     /// `savingHold.intercept`; `None` when there is no hold wired or it says nothing.
     fn saving_intercept(&self, key: &str, text: &str, body: &Value, author: Option<&Value>) -> Option<Value>;
@@ -436,8 +448,8 @@ pub trait TopicsPorts: Send + Sync {
     fn owner_marker(&self, abs_path: &str) -> Option<OwnerMarker>;
     fn is_inside_worktree_root(&self, abs_path: &str) -> bool;
     fn worktree_roots_for(&self, topic_paths: &[String], known: &[String]) -> serde_json::Value;
-    /// The projects of the store that are not archived: each path, and whether it
-    /// stands by itself (`standsAlone`, `shared/project-family.ts`).
+    /// The registered projects, archived ones left out: the folder, and whether
+    /// it stands by itself (`standsAlone` of `project-family.ts`).
     fn registered_projects(&self) -> Vec<(String, bool)>;
     fn restore_archived_worktree(&self, id: &str) -> Result<(), String>;
     /// `listForProjectGesture` with `gesture`, else `listIfOnlyProjectChat`.

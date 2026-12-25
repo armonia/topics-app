@@ -806,6 +806,10 @@ fn resend_all(sweep: &Sweep, ceilings: Ceilings, candidates: &[Candidate]) {
     // When each resend left and the status it got.
     let mut sent: Vec<(String, u16)> = vec![(String::new(), 0); candidates.len()];
     for (i, c) in candidates.iter().enumerate() {
+        // Before the trace, or a restart while in line would count an attempt that never left.
+        if !host.take_place(&c.session_key) {
+            continue;
+        }
         // The trace before the work: a resend that dies halfway is not made twice.
         let traced = match trace(sweep, c) {
             Ok(traced) => traced,

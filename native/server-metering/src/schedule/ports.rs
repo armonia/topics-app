@@ -60,6 +60,11 @@ pub trait ChatRuntime: Send + Sync {
     fn abort(&self, session_key: &str);
     /// A turn is streaming or held open for this chat right now.
     fn turn_live(&self, session_key: &str) -> bool;
+    /// The machine ceiling on turns: false leaves the job for a later sweep, its
+    /// place in line kept.
+    fn take_place(&self, _session_key: &str) -> bool {
+        true
+    }
     /// A new chat without an initial message; returns its session key.
     fn create_chat(&self, name: &str, project_id: Option<&str>, agent_id: Option<&str>) -> Result<String, String>;
     fn archive_chat(&self, session_key: &str);

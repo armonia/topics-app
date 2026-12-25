@@ -142,7 +142,7 @@ async fn run_chat(app: Arc<App>, request: ChatRequest, asked: Asked) -> Response
 }
 
 /// A message the running turn did not take goes through the route again.
-struct Again(Arc<App>);
+pub(crate) struct Again(pub(crate) Arc<App>);
 
 impl Route for Again {
     async fn post(&self, request: ChatRequest) -> Result<api::Answer, String> {
@@ -219,8 +219,18 @@ async fn turn(app: Arc<App>, request: ChatRequest, asked: Asked, answer: oneshot
     }
     let state = router_state(&app);
     let session_key = request.body.as_ref().and_then(|b| b["sessionKey"].as_str()).unwrap_or_default().to_string();
-    let mut scope = match api::intake(&ports, &state.intake, request) {
+    let outcome = loop {
+        match api::intake(&ports, &state.intake, request.clone()) {
+            // Nobody holds a socket for it: it waits here, and its sender keeps its own copy.
+            Outcome::WaitPlace(waiting) => {
+                crate::wire::turn_ceiling::wait_place(&app, &waiting).await;
+            }
+            outcome => break outcome,
+        }
+    };
+    let mut scope = match outcome {
         Outcome::Answer(reply) => return drop(answer.send(respond(reply))),
+        Outcome::WaitPlace(_) => unreachable!("the loop above waits it out"),
         Outcome::Queued { answer: reply, item } => {
             let session_key = ports.topic_by_session_key(&session_key).and_then(|t| t["sessionKey"].as_str().map(str::to_string)).unwrap_or(session_key);
             let _ = answer.send(respond(reply));
