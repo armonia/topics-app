@@ -5,6 +5,7 @@ import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirro
 import { syntaxHighlighting, defaultHighlightStyle, bracketMatching, foldGutter, indentOnInput } from '@codemirror/language';
 import { search, highlightSelectionMatches } from '@codemirror/search';
 import { createCodeMirrorFinder, findMarks, searchKeysWithoutPanel } from '../../lib/cmFind';
+import { ownEchoes } from '../../lib/ownEchoes';
 import { registerFinder } from '../../state/findRegistry';
 import { autocompletion, closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
 import { javascript } from '@codemirror/lang-javascript';
@@ -206,6 +207,7 @@ export function CodeEditor({ content, filename, readOnly = true, onSave, onChang
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
   const [currentContent, setCurrentContent] = useState(content);
+  const [echoes] = useState(ownEchoes);
 
   // Get current content from editor
   const getContent = useCallback(() => {
@@ -276,7 +278,10 @@ export function CodeEditor({ content, filename, readOnly = true, onSave, onChang
           const text = update.state.doc.toString();
           setCurrentContent(text);
           // Text that comes from outside is not typed.
-          if (!update.transactions.some((tr) => tr.annotation(fromOutside))) onChangeRef.current?.(text);
+          if (!update.transactions.some((tr) => tr.annotation(fromOutside)) && onChangeRef.current) {
+            echoes.told(text);
+            onChangeRef.current(text);
+          }
         }
         if (update.selectionSet || update.docChanged) {
           const head = update.state.selection.main.head;
@@ -325,7 +330,7 @@ export function CodeEditor({ content, filename, readOnly = true, onSave, onChang
   // Update content when it changes externally
   useEffect(() => {
     const view = viewRef.current;
-    if (view) {
+    if (view && !echoes.isBack(content)) {
       const currentDoc = view.state.doc.toString();
       if (currentDoc !== content) {
         view.dispatch({
@@ -335,7 +340,7 @@ export function CodeEditor({ content, filename, readOnly = true, onSave, onChang
         });
       }
     }
-  }, [content]);
+  }, [content, echoes]);
 
   // Toggle readOnly
   useEffect(() => {
