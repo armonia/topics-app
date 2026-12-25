@@ -2,6 +2,7 @@ import type { ServerWebSocket } from "bun";
 import type { Database } from "bun:sqlite";
 import type { OutboundMessage } from "../shared/ws-outbound";
 import type { Principal } from "./lib/grants-query";
+import type { ChatJobs } from "./lib/chat-job-enable";
 import type { ApproveCardAsPerson, ApprovableCardsFor } from "./lib/chat-card-approval";
 
 // Re-export so existing imports `from "./types"` keep resolving.
@@ -590,6 +591,8 @@ export interface AppContext {
    * named cards (lib/chat-card-approval.ts). Absent when no board routes run.
    */
   approveCardAsPerson?: ApproveCardAsPerson;
+  /** The scheduled jobs a person's answer may switch on (SCHED-16). Bound by the scheduled-jobs router. */
+  chatJobs?: ChatJobs;
   /**
    * Whether each named card can be approved from a chat: the panel reads it to show the cards under
    * the option before the click (card be52a064). Bound with `approveCardAsPerson`, same check.
