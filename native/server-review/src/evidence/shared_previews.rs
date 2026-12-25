@@ -34,6 +34,11 @@ pub fn rejected_paths(raw: Option<&str>) -> Vec<String> {
     string_list(raw).unwrap_or_default()
 }
 
+/// A file path the card can serve: on Windows it starts with a drive, not with `/`.
+fn is_absolute_media(path: &str) -> bool {
+    path.starts_with('/') || (cfg!(windows) && std::path::Path::new(path).has_root())
+}
+
 /// The other card carrying the same image, byte for byte.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct DuplicatePreview {
@@ -162,7 +167,7 @@ impl<C: TaskCards, M: MediaPaths> SharedPreviews<C, M> {
         let attached = strings(db, "SELECT media FROM task_comments WHERE task_id = ? AND media IS NOT NULL ORDER BY created_at DESC LIMIT 10", task_id)?;
         let mut too_tall: Option<(String, ImageShape)> = None;
         for path in attached.iter().filter_map(|media| string_list(Some(media))).flatten() {
-            if !path.starts_with('/') || !is_match(&PREVIEWABLE_MEDIA, &path) || already_rejected.contains(&path) || !self.cards.file_exists(&path) {
+            if !is_absolute_media(&path) || !is_match(&PREVIEWABLE_MEDIA, &path) || already_rejected.contains(&path) || !self.cards.file_exists(&path) {
                 continue;
             }
             if let Some(shape) = self.too_tall_for_card(&path) {
@@ -260,7 +265,7 @@ impl<C: TaskCards, M: MediaPaths> SharedPreviews<C, M> {
         for (task_id, media) in rows.unwrap_or_default() {
             for path in string_list(Some(&media)).unwrap_or_default() {
                 let refused = rejected.get(&task_id).is_some_and(|paths| paths.contains(&path));
-                if !path.starts_with('/') || !is_match(&PREVIEWABLE_MEDIA, &path) || refused {
+                if !is_absolute_media(&path) || !is_match(&PREVIEWABLE_MEDIA, &path) || refused {
                     continue;
                 }
                 let list = out.entry(task_id.clone()).or_default();

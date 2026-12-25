@@ -118,6 +118,8 @@ fn group_chats_take_their_last_title_outside_threads() {
     )
     .unwrap();
     assert_eq!(GroupChatsCache::default().read(&file), [GroupChat { chat: "-1".into(), title: "new".into(), service: "discord".into() }]);
-    let _ = std::fs::remove_file(&file);
+    // Windows removes no file that is still open.
+    drop(db);
+    std::fs::remove_file(&file).unwrap();
     assert!(read_group_chats(&file).is_empty());
 }

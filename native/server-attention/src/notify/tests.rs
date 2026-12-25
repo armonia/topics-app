@@ -362,9 +362,13 @@ fn a_push_goes_through_the_proxy_of_the_environment() {
         return;
     }
     let (proxy, seen) = fake_service();
-    let run = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", "notify::tests::a_push_goes_through_the_proxy_of_the_environment"])
-        .env_clear()
+    let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+    child.args(["--exact", "notify::tests::a_push_goes_through_the_proxy_of_the_environment"]).env_clear();
+    // Windows opens no socket in a process that was not told where the system is.
+    if let Some(system) = std::env::var_os("SystemRoot") {
+        child.env("SystemRoot", system);
+    }
+    let run = child
         .env(CHILD, "1")
         .env("HTTP_PROXY", &proxy)
         .output()

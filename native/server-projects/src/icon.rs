@@ -360,7 +360,8 @@ fn directory(path: &str) -> Option<PathBuf> {
 /// `GET /api/projects/icon?path=`. The 304 of a matching `If-None-Match` is the
 /// host's: the request here has no headers.
 pub(crate) fn get(env: &Env, db: &Connection, request: &Request) -> Outcome {
-    let Some(asked) = request.param("path").filter(|p| Path::new(p).is_absolute()) else {
+    // `has_root`, as Node's `isAbsolute`: on Windows a path with no drive counts.
+    let Some(asked) = request.param("path").filter(|p| Path::new(p).has_root()) else {
         return Reply::error(400, "path required (absolute)").into();
     };
     let Some(real) = directory(&asked) else { return empty(404, Vec::new()) };
@@ -408,7 +409,7 @@ pub(crate) fn versions(env: &Env, db: &Connection, request: &Request) -> Outcome
     let asked: Vec<&str> = asked
         .iter()
         .filter_map(Value::as_str)
-        .filter(|p| Path::new(p).is_absolute() && seen.insert(*p))
+        .filter(|p| Path::new(p).has_root() && seen.insert(*p))
         .take(ICON_VERSIONS_MAX_PATHS)
         .collect();
     let known = known_dirs(env, db);

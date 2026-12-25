@@ -149,7 +149,7 @@ impl Commands {
         for row in candidates {
             let Some(pid) = row.pid_u32() else { continue };
             let raw = cwds.get(&pid).map_or_else(|| PathBuf::from(&row.project_path), PathBuf::from);
-            let real = std::fs::canonicalize(&raw).unwrap_or(raw);
+            let real = topics_server_core::paths::real(&raw).unwrap_or(raw);
             let Ok(below) = real.strip_prefix(worktrees) else { continue };
             // `<worktrees>/<project-slug>/<worktree-name>` is the root.
             let parts: Vec<_> = below.components().take(2).collect();

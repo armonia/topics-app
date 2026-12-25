@@ -299,7 +299,9 @@ mod tests {
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join("a.rs"), "x").unwrap();
         std::fs::write(root.join(".env"), "x").unwrap();
-        let folder = std::fs::canonicalize(&root).unwrap().to_string_lossy().into_owned();
+        // Forward slashes: in a shell line a backslash is an escape.
+        let real = std::fs::canonicalize(&root).unwrap().to_string_lossy().into_owned();
+        let folder = real.trim_start_matches(r"\\?\").replace('\\', "/");
         let at = |line: &str| is_read_only_shell(&format!("cd {folder} && {line}"), Some(&folder), false);
         for line in [
             "git status --short", "git log --oneline -3 -n 2", "git diff HEAD~1 -- a.rs", "git branch --list 'claude/*'", "cat a.rs | head -n 1",

@@ -491,10 +491,16 @@ impl ChromiumEngine {
         });
     }
 
+    /// Rebuilt part by part, so that Windows gets backslashes only: Chromium is
+    /// handed this as `downloadPath`, and takes it as written.
+    fn downloads_dir(&self) -> std::path::PathBuf {
+        self.cfg.app_data_dir.join("media/browser/downloads").components().collect()
+    }
+
     fn download_event(&self, event: Event) {
         let p = &event.params;
         let guid = p["guid"].as_str().unwrap_or("").to_owned();
-        let dir = self.cfg.app_data_dir.join("media/browser/downloads");
+        let dir = self.downloads_dir();
         let contexts: Vec<Arc<Context>> = lock(&self.inner).contexts.values().cloned().collect();
         match event.method.as_str() {
             "Browser.downloadWillBegin" => {
@@ -601,7 +607,7 @@ impl ChromiumEngine {
         let made = conn.call(None, "Target.createBrowserContext", json!({ "disposeOnDetach": true })).await?;
         let context = made["browserContextId"].as_str().ok_or_else(|| err("no browserContextId"))?.to_owned();
         let built = async {
-            let downloads = self.cfg.app_data_dir.join("media/browser/downloads");
+            let downloads = self.downloads_dir();
             conn.call(None, "Browser.setDownloadBehavior", json!({ "behavior": "allowAndName", "browserContextId": context, "downloadPath": downloads, "eventsEnabled": true })).await?;
             if let Some(state) = &persisted {
                 if let Some(cookies) = state["cookies"].as_array() {

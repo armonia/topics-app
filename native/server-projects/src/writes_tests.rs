@@ -23,7 +23,7 @@ fn world(name: &str) -> World {
     let root = std::env::temp_dir().join(format!("topics-writes-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join("home")).unwrap();
-    let root = std::fs::canonicalize(root).unwrap();
+    let root = topics_server_files::paths::real(&root).unwrap();
     let env = Env {
         home: root.join("home"),
         topics_home: root.join("topics-home"),

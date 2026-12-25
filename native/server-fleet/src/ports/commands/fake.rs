@@ -151,10 +151,9 @@ impl Host for FakeHost {
             }
             pid > 0 && unsafe { libc::kill(pid as libc::pid_t, 0) } == 0
         }
-        #[cfg(not(unix))]
+        #[cfg(windows)]
         {
-            let _ = pid;
-            false
+            crate::api::processes::is_pid_alive(pid)
         }
     }
     fn watch_exit(&self, pid: u32, gone: Box<dyn FnOnce() + Send>) {
