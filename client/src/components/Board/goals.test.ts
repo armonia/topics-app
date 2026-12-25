@@ -1,6 +1,6 @@
 /** @covers KANBAN-GOAL-CARD-01 */
 import { describe, expect, test } from 'bun:test';
-import type { PlanCard, PlanTree } from '../../../../shared/plan';
+import { goalsView, type PlanCard, type PlanTree } from '../../../../shared/plan';
 import type { BoardTask } from '../../lib/board';
 import { NO_FILTERS } from './constants';
 import { areaByTask, gatheredIds, goalCounts, goalState, groupCounts, goalsFromPlan, isLive, looksForCards, personQuestion, type GoalForecast } from './goals';
@@ -120,4 +120,16 @@ describe('what a goal card must not do', () => {
     expect(asking('parked', 'the start failed')).toBeUndefined();
     expect(asking('review')).toBeUndefined();
   });
+});
+
+// The shape that broke the board on real data: a done sub-card under an open one.
+test('the reduced plan reads like the whole one', () => {
+  const mother = { ...card('mother', 'todo'), children: [card('child', 'done')] } as PlanCard;
+  const whole = { includeDone: true, projects: [{ projectId: 'p', name: 'P', unplaced: { tasks: [card('free', 'todo')] }, areas: [{ id: 'a', name: 'A', position: 1, milestones: [
+    milestone('m', 'G', [mother]), milestone('old', 'Old', [mother], 'done'),
+  ] }] }] } as unknown as PlanTree;
+  const [goal] = goalsFromPlan(goalsView(whole), new Map());
+  expect(goal!.cardIds.sort()).toEqual(['child', 'mother']);
+  expect(goal!.attention).toEqual([]);
+  expect(goalsView(whole).projects[0]!.unplaced.tasks.map((c) => c.id)).toEqual(['free']);
 });

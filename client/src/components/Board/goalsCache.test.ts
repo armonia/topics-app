@@ -31,7 +31,7 @@ describe('the goals kept between two loads', () => {
     rememberGoals('p', { tree: tree(100, 50), forecasts: [] }, s);
     const kept = recallGoals('p', s).tree!.projects[0]!;
     expect(kept.areas[0]!.milestones.map((m) => m.id)).toEqual(['m']);
-    expect(kept.unplaced).toBeUndefined();
+    expect(kept.unplaced.tasks).toEqual([]);
     expect(size(s)).toBeLessThan(40_000);
   });
 

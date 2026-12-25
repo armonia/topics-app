@@ -92,10 +92,11 @@ export interface PlanTree { projects: PlanProject[]; includeDone: boolean }
  * The plan as the board's goal cards read it: areas, milestones and their
  * cards, nothing else. A card that is done, or in a milestone no longer open,
  * keeps only its id and status (enough to leave it out of a column and to group
- * by area). `openOnly` drops the closed milestones too: the local cache.
+ * by area). `openOnly` drops the closed milestones and the
+ * cards of no goal too: the local cache.
  */
 export function goalsView(tree: PlanTree, openOnly = false): PlanTree {
-  const stub = (c: PlanCard): PlanCard => ({ id: c.id, status: c.status, ...(c.children ? { children: c.children.map(stub) } : {}) }) as PlanCard;
+  const stub = (c: PlanCard): PlanCard => ({ id: c.id, status: c.status, signals: [], ...(c.children ? { children: c.children.map(stub) } : {}) }) as unknown as PlanCard;
   const slim = (c: PlanCard): PlanCard => {
     if (c.status === "done") return stub(c);
     return {
@@ -108,6 +109,8 @@ export function goalsView(tree: PlanTree, openOnly = false): PlanTree {
     ...tree,
     projects: tree.projects.map((p) => ({
       projectId: p.projectId, name: p.name,
+      // The open cards of no goal: the panel offers them to a group. Not worth keeping.
+      unplaced: { tasks: openOnly ? [] : p.unplaced.tasks.filter((c) => c.status !== "done").map(slim) },
       areas: p.areas.map((a) => ({
         id: a.id, projectId: a.projectId, name: a.name, position: a.position,
         milestones: a.milestones.filter((m) => !openOnly || m.status === "open").map((m) => ({
