@@ -137,6 +137,8 @@ export function bootGovernor(scope: AfterListen) {
 
   /** One reading of the computer and its ladder of remedies, on the same beat (`services/machine-heat.ts`). */
   const machineHeat = wireMachineHeat({
+    stoppable: (pid) => swapFreezer.stoppable(pid),
+    ledger: swapFreezeLedger,
     broadcast: broadcastToAll,
     memoryPressure: () => !!memSignal.swap().sustained,
     projectPaths: () => ctx.projectStore.list().map((p) => p.path),

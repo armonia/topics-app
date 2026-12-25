@@ -16,16 +16,20 @@ import { writeFileAtomic } from "../lib/atomic-write";
 import { detachedSessionPids, lastFleetTable } from "../lib/fleet-usage";
 import { agentProcesses, type HeatProcess, type HeatRow } from "../lib/heat-jobs";
 import { createHeatSensors } from "../lib/heat-sensors";
+import { heatTargets } from "../lib/heat-targets";
 import { setBackground } from "../lib/low-priority";
 import { machineCores } from "../lib/machine-cores";
 import { quietSkip } from "../lib/quiet-mode";
 import { listNativeCommands } from "../lib/native-command-registry";
 import { readJsonStateFile } from "../lib/state-file";
 import { listSessionCliPids } from "../providers/session-pids";
-import { listTerminalOwners } from "../routes/terminal";
+import { getAgentPtyCliPids, listTerminalOwners } from "../routes/terminal";
 import type { FreezableRun } from "../services/budget-governor";
 import { createMachineHeat, setSharedMachineHeat, type DurationStore, type MachineHeat, type PausableJob } from "../services/machine-heat";
 import { machineNoun } from "../services/turn-ceiling";
+import { resolveHeatControlEnabled } from "../services/app-settings";
+import type { SwapFreezeLedger } from "../services/swap-freeze-ledger";
+import { readStartTimes } from "../lib/process-snapshot";
 import type { OutboundMessage } from "../../shared/ws-outbound";
 
 const KEPT_DURATIONS = 5;
@@ -47,6 +51,12 @@ export function heatHistoryFile(path: string): DurationStore {
   };
 }
 
+/** The terminals that are a person's own shell: opened by no agent, running no agent CLI. */
+function personalShells(): Set<string> {
+  const agents = new Set(getAgentPtyCliPids().map((p) => p.sessionId));
+  return new Set(listTerminalOwners().filter((t) => !t.parentSessionKey && !agents.has(t.id)).map((t) => t.id));
+}
+
 /** Session key → every pid Topics knows it owns. */
 function sessionPids(): Map<string, number[]> {
   const out = new Map<string, number[]>();
@@ -62,16 +72,6 @@ function sessionPids(): Map<string, number[]> {
   return out;
 }
 
-/** A pid and everything below it. */
-function treeOf(rows: readonly HeatRow[], root: number): Set<number> {
-  const tree = new Set([root]);
-  for (let grew = true; grew;) {
-    grew = false;
-    for (const r of rows) if (tree.has(r.ppid) && !tree.has(r.pid)) { tree.add(r.pid); grew = true; }
-  }
-  return tree;
-}
-
 export function wireMachineHeat(deps: {
   broadcast: (frame: OutboundMessage) => void;
   memoryPressure: () => boolean;
@@ -81,6 +81,10 @@ export function wireMachineHeat(deps: {
   commands: () => Promise<FreezableRun[]>;
   pause: (run: FreezableRun) => Promise<void>;
   resume: (run: FreezableRun) => Promise<void>;
+  /** The freezer's screen for a tree that is not one of its commands. */
+  stoppable: (pid: number) => Promise<boolean>;
+  /** Where a slowed process is written down, so a restart gives it back its speed. */
+  ledger: Pick<SwapFreezeLedger, "slow" | "unslow">;
 }): MachineHeat | null {
   if (process.env.TOPICS_HEAT?.trim() === "0" || process.env.TOPICS_E2E === "1" || quietSkip("machine heat")) return null;
   const cores = machineCores();
@@ -98,49 +102,21 @@ export function wireMachineHeat(deps: {
     if (!table) return [];
     const cpuOf = table.instantCpu;
     rows = table.rows.map((r) => ({ pid: r.pid, ppid: r.ppid, command: r.command, cpuPct: cpuOf?.(r) ?? 0 }));
-    processes = agentProcesses(rows, { serverPid: process.pid, sessions: sessionPids(), roots: [...roots(), ...hobbyRoots()] });
+    processes = agentProcesses(rows, { serverPid: process.pid, sessions: sessionPids(), personal: personalShells(), roots: [...roots(), ...hobbyRoots()] });
     return processes;
-  }
-
-  /** A tree as one job, or null when a test runs inside it. */
-  function jobOf(id: string, pid: number, hobbies: readonly string[]): Omit<PausableJob, "pause" | "resume"> | null {
-    const tree = treeOf(rows, pid);
-    const inside = processes.filter((p) => tree.has(p.pid));
-    if (inside.some((p) => p.kind === "test")) return null;
-    const heaviest = [...inside].sort((a, b) => b.cpuPct - a.cpuPct)[0];
-    if (!heaviest) return null;
-    const root = inside.find((p) => p.root)?.root ?? null;
-    return {
-      id,
-      name: heaviest.name,
-      project: root ? root.split("/").pop()! : null,
-      sessionKey: heaviest.sessionKey,
-      cpuPct: inside.reduce((n, p) => n + p.cpuPct, 0),
-      hobby: inside.some((p) => hobbies.some((h) => p.command.includes(`${h}/`))),
-    };
   }
 
   /** Commands of the agents, plus what a hobby project left detached. */
   async function pausable(): Promise<PausableJob[]> {
-    const hobbies = hobbyRoots();
-    const out: PausableJob[] = [];
-    const covered = new Set<number>();
-    for (const run of await deps.commands()) {
-      for (const pid of treeOf(rows, run.pid)) covered.add(pid);
-      const job = jobOf(run.id, run.pid, hobbies);
-      if (job) out.push({ ...job, pause: () => deps.pause(run), resume: () => deps.resume(run) });
-    }
-    for (const pids of detachedSessionPids().values()) {
-      for (const pid of pids) {
-        if (covered.has(pid)) continue;
-        const job = jobOf(`detached:${pid}`, pid, hobbies);
-        if (!job?.hobby) continue;
-        for (const p of treeOf(rows, pid)) covered.add(p);
-        const run: FreezableRun = { id: job.id, pid, name: job.name, startedAt: 0 };
-        out.push({ ...job, pause: () => deps.pause(run), resume: () => deps.resume(run) });
-      }
-    }
-    return out;
+    const targets = await heatTargets({
+      rows,
+      processes,
+      commands: await deps.commands(),
+      detached: detachedSessionPids(),
+      hobbies: hobbyRoots(),
+      stoppable: deps.stoppable,
+    });
+    return targets.map(({ run, ...job }) => ({ ...job, pause: () => deps.pause(run), resume: () => deps.resume(run) }));
   }
 
   const heat = createMachineHeat({
@@ -148,7 +124,19 @@ export function wireMachineHeat(deps: {
     processes: async () => readProcesses(),
     projectName: (root) => (root ? root.split("/").pop() || null : null),
     // Linux has no way back from a renice, so only macOS moves processes.
-    efficiency: (pid, on) => { if (process.platform === "darwin") setBackground(pid, on); },
+    efficiency: async (pid, on) => {
+      if (process.platform !== "darwin") return;
+      if (on) {
+        const lstart = (await readStartTimes([pid]))?.get(pid);
+        // No identity, nothing to undo it by after a restart: left where it is.
+        if (!lstart) return;
+        deps.ledger.slow({ pid, lstart });
+      }
+      setBackground(pid, on);
+      if (!on) deps.ledger.unslow(pid);
+    },
+    cores,
+    enabled: () => resolveHeatControlEnabled(),
     pausable,
     durations: heatHistoryFile(join(deps.stateDir, "heat-history.json")),
     machine: machineNoun(),

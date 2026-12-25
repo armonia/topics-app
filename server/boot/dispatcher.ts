@@ -311,7 +311,7 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     // dopo questa chiamata, ma prima del primo tick o resume. Zero finche' non
     // esiste: stesso pattern di `capturaConsegna`.
     checksRunning: () => late.checksGateRunningCount?.() ?? 0,
-    machineTurns: { hold: (sessionKey) => !(sharedTurnCeiling()?.tryAdmit(sessionKey) ?? true), full: () => !!sharedTurnCeiling()?.full(), hot: () => (sharedMachineHeat()?.level() ?? 0) >= 2 },
+    machineTurns: { hold: (sessionKey) => !(sharedTurnCeiling()?.tryAdmit(sessionKey) ?? true), full: () => !!sharedTurnCeiling()?.full(), hot: () => (sharedMachineHeat()?.level() ?? 0) >= 2, release: (sessionKey) => sharedTurnCeiling()?.release(sessionKey) },
     checksOffLane: (taskId) => late.checksGateIsOffLane?.(taskId) ?? false,
     // Don't drop an agent into a repo somebody is already working by hand.
     externalSessionsAt: (path) =>

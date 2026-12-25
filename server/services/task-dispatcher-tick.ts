@@ -454,6 +454,13 @@ export function createTick(ctx: DispatcherCtx) {
     // The turn ceiling counts chats too, so a new card waits for them as well.
     const pressure = resourceFloor || daySpendBlock ? null : ctx.admission.pressureBlock() ?? (deps.machineTurns?.hot?.() ? MACHINE_HOT : deps.machineTurns?.full() ? MACHINE_TURNS_FULL : null);
     const floorBlock = resourceFloor ?? daySpendBlock ?? pressure;
+    // The heat's wait has a ceiling: the first card past it goes (`heat-card-gate.ts`).
+    if (!deps.machineTurns?.hot?.()) shared.heatGate.cooled();
+    else if (pressure === MACHINE_HOT) {
+      const local = todos.filter((t) => !remoteCard(t) && !inFlight.has(t.id));
+      for (const t of local) shared.heatGate.note(t.id);
+      local.find((t) => shared.heatGate.passes(t.id));
+    }
     // WHAT HOLDS THE WHOLE QUEUE, published where the card mapper can read it
     // (no row records these three: they are about the machine) and turned into
     // the line for the thread. Called every tick, `null` included, so the

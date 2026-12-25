@@ -693,3 +693,34 @@ describe("a card held because the computer is hot", () => {
     setDispatchBlock(null);
   });
 });
+
+// @covers TURN-CEILING-05
+describe("a computer that stays hot does not hold the board for ever", () => {
+  it("after half an hour one card starts, and the next waits for that one to stop", async () => {
+    let at = 1_000_000;
+    const released: string[] = [];
+    const h = harness({ now: () => at, machineTurns: { hold: () => false, full: () => false, hot: () => true, release: (sk) => { released.push(sk); } } });
+    boardOn(h);
+    seedTask(h.db, "wait1");
+    seedTask(h.db, "wait2");
+
+    await h.dispatcher.tick(PID);
+    at += 29 * 60_000;
+    await h.dispatcher.tick(PID);
+    await flush();
+    expect(h.topicsCreated).toHaveLength(0);
+
+    at += 2 * 60_000;
+    await h.dispatcher.tick(PID);
+    await flush();
+    expect(h.topicsCreated).toHaveLength(1);
+    // Its first turn does not wait at the ceiling for the same heat.
+    expect(released).toEqual(["topic:sk1"]);
+
+    at += 60 * 60_000;
+    await h.dispatcher.tick(PID);
+    await flush();
+    expect(h.topicsCreated).toHaveLength(1);
+    setDispatchBlock(null);
+  });
+});

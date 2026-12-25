@@ -2,9 +2,10 @@
  * WHICH PROCESSES ON THE MACHINE ARE AN AGENT'S HEAVY WORK, and which of them
  * may safely be slowed. Pure: the process table comes in, a list goes out.
  *
- * «An agent's» covers every way work is born: under a session's CLI, under the
- * server, detached by a chat (`lib/detached-lineage`), or started by launchd
- * from inside a project Topics knows (matched by the path in its command line).
+ * «An agent's» means born of a chat or a card: under a session's CLI, under the
+ * server, or detached by a chat (`lib/detached-lineage`). A folder name in a
+ * command line proves nothing: the person builds in the same projects from their
+ * own terminal, and what they start is never touched.
  *
  * A test run is never slowed or paused: its per-case deadlines would turn a
  * slow machine into a red result that means nothing.
@@ -17,8 +18,10 @@ export interface HeatOwners {
   serverPid: number;
   /** Session key → the pids it owns (CLI, detached processes, commands). */
   sessions: ReadonlyMap<string, readonly number[]>;
-  /** Folders of the projects and worktrees Topics knows. */
+  /** Folders of the projects and worktrees Topics knows: they only name a process's project. */
   roots: readonly string[];
+  /** The sessions that are a person's own shell: nothing below them is an agent's. */
+  personal?: ReadonlySet<string>;
 }
 
 export type HeatKind = "compile" | "test" | "other";
@@ -96,7 +99,7 @@ export function agentProcesses(rows: readonly HeatRow[], owners: HeatOwners): He
       if (classifyCommand(command) === "test") underTest = true;
       at = at.ppid > 1 ? byPid.get(at.ppid) : undefined;
     }
-    if (!sessionKey && !underServer && !root) continue;
+    if (sessionKey ? owners.personal?.has(sessionKey) : !underServer) continue;
     out.push({
       pid: row.pid,
       command: row.command,

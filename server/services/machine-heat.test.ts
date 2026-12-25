@@ -1,6 +1,7 @@
 /** @covers TURN-CEILING-05 */
 import { describe, expect, test } from "bun:test";
 import { agentProcesses, type HeatRow } from "../lib/heat-jobs";
+import { heatTargets } from "../lib/heat-targets";
 import { heatSignal, heatStuck, heatWait, trHeatIt } from "../../shared/machine-heat-words";
 import { CALM_HEAT, type HeatSnapshot } from "../../shared/machine-heat";
 import { loadWaitOf } from "../lib/load-wait";
@@ -21,15 +22,16 @@ const ROWS: HeatRow[] = [
   { pid: 400, ppid: 100, command: "claude --resume sub", cpuPct: 2 },
   { pid: 401, ppid: 400, command: "node /w/app/node_modules/.bin/tsc --noEmit", cpuPct: 100 },
   { pid: 500, ppid: 1, command: "bun /home/me/pawmart/night-queue.ts", cpuPct: 40 },
-  // The person's own work, nothing Topics knows: never touched.
+  // The person's own work, born of no chat and no card: never touched.
   { pid: 900, ppid: 1, command: "cargo build", cpuPct: 60 },
 ];
 
 function rig() {
-  const state = { now: 0, sample: HOT, rows: ROWS, events: [] as string[], history: new Map<string, number[]>() };
+  const state = { now: 0, sample: HOT, rows: ROWS, events: [] as string[], history: new Map<string, number[]>(), enabled: true };
   const owners = () => ({
     serverPid: 100,
-    sessions: new Map([["topic:chat", [200]], ["topic:card", [300]], ["topic:sub", [400]]]),
+    // 500 was left detached by a chat: the lineage still names it.
+    sessions: new Map([["topic:chat", [200]], ["topic:card", [300]], ["topic:sub", [400]], ["topic:night", [500]]]),
     roots: ["/home/me/pawmart"],
   });
   const job = (id: string, sessionKey: string | null, hobby: boolean, cpuPct: number): PausableJob => ({
@@ -49,6 +51,8 @@ function rig() {
       add: (key, ms) => { state.history.set(key, [...(state.history.get(key) ?? []), ms]); },
     },
     machine: "Mac",
+    cores: 12,
+    enabled: () => state.enabled,
   });
   const ceiling = createTurnCeiling(
     { now: () => state.now, activeSessions: () => ["topic:person-before"], loadPerCore: () => null, heat: () => (heat.level() >= 3 ? "hot" : null), setTimer: () => 1, clearTimer: () => {} },
@@ -176,6 +180,116 @@ describe("machine heat", () => {
     const before = state.events.filter((e) => e === "pause chat-build").length;
     await run(20 * 60_000);
     expect(state.events.filter((e) => e === "pause chat-build")).toHaveLength(before);
+  });
+});
+
+describe("one reading out of line changes nothing", () => {
+  test("99% with an 84% once a minute still starts the remedies", async () => {
+    const { state, heat, run } = rig();
+    for (let minute = 0; minute < 10; minute++) {
+      state.sample = { ...HOT, cpuPct: 99 };
+      await run(50_000);
+      state.sample = { ...HOT, cpuPct: 84 };
+      await run(10_000);
+    }
+    expect(heat.level()).toBe(4);
+  });
+
+  test("once on, 30% with a 72% every 110 s comes back to calm", async () => {
+    const { state, heat, run } = rig();
+    await run(3 * 60_000);
+    expect(heat.level()).toBe(4);
+    for (let round = 0; round < 10; round++) {
+      state.sample = { ...COOL, cpuPct: 30 };
+      await run(100_000);
+      state.sample = { ...COOL, cpuPct: 72 };
+      await run(10_000);
+    }
+    expect(heat.level()).toBe(0);
+    expect(heat.pausedIds()).toEqual([]);
+  });
+});
+
+describe("a load that is not Topics' own", () => {
+  test("slows the agents' compiles and makes nothing wait; it waits once the load is ours", async () => {
+    const { state, heat, ceiling, run } = rig();
+    // The agents hold one core of twelve; the rest of the 97% is the person's.
+    state.rows = ROWS.map((r) => ({ ...r, cpuPct: r.pid === 201 ? 100 : 0 }));
+    await run(5 * 60_000);
+    expect(heat.level()).toBe(1);
+    expect(ceiling.tryAdmit("topic:woken")).toBe(true);
+    expect(state.events.filter((e) => e.startsWith("pause"))).toEqual([]);
+
+    state.rows = ROWS;
+    await run(2 * 60_000);
+    expect(heat.level()).toBe(4);
+    // What is held stopped reads zero and still counts as ours: pausing must not look like the load left.
+    state.rows = ROWS.map((r) => ({ ...r, cpuPct: r.pid === 401 ? 100 : 0 }));
+    await run(2 * 60_000);
+    expect(heat.level()).toBe(4);
+    // Ours are done: what is left is not, so nothing keeps waiting for it.
+    state.rows = [];
+    await run(2 * 60_000);
+    expect(heat.level()).toBe(1);
+    expect(heat.pausedIds()).toEqual([]);
+  });
+});
+
+describe("the switch in the settings", () => {
+  test("off, every remedy is undone and nothing waits", async () => {
+    const { state, heat, run } = rig();
+    await run(2 * 60_000);
+    expect(heat.level()).toBe(4);
+    state.enabled = false;
+    state.events.length = 0;
+    await run(10_000);
+    expect(heat.level()).toBe(0);
+    expect(heat.snapshot().level).toBe(0);
+    expect(heat.pausedIds()).toEqual([]);
+    expect(state.events).toContain("efficiency 201 off");
+    await run(5 * 60_000);
+    expect(heat.level()).toBe(0);
+  });
+});
+
+describe("what a person starts in their own terminal", () => {
+  const owners = {
+    serverPid: 100,
+    sessions: new Map([["topic:chat", [200]], ["term:mine", [600]]]),
+    personal: new Set(["term:mine"]),
+    roots: ["/home/me/app"],
+  };
+
+  test("is nobody's but theirs, in a Topics shell or in their own app", () => {
+    const rows: HeatRow[] = [
+      { pid: 100, ppid: 1, command: "bun server.ts", cpuPct: 1 },
+      { pid: 200, ppid: 100, command: "claude --resume chat", cpuPct: 1 },
+      { pid: 201, ppid: 200, command: "cargo build", cpuPct: 90 },
+      // A shell pane of Topics, under the server like everything Topics opens.
+      { pid: 600, ppid: 100, command: "-zsh", cpuPct: 0 },
+      { pid: 601, ppid: 600, command: "cargo build", cpuPct: 90 },
+      // Their own terminal app, in a project Topics knows.
+      { pid: 700, ppid: 1, command: "rustc /home/me/app/src/main.rs", cpuPct: 90 },
+    ];
+    expect(agentProcesses(rows, owners).map((p) => p.pid).sort()).toEqual([200, 201]);
+  });
+
+  test("so no detached job of a `pauseFirst` project skips the screen the commands pass", async () => {
+    const rows: HeatRow[] = [
+      { pid: 800, ppid: 1, command: "bun /home/me/app/dev-server.ts", cpuPct: 30 },
+      { pid: 810, ppid: 1, command: "bun /home/me/app/night-queue.ts", cpuPct: 20 },
+    ];
+    const processes = agentProcesses(rows, { ...owners, sessions: new Map([["topic:chat", [800, 810]]]) });
+    const targets = await heatTargets({
+      rows,
+      processes,
+      commands: [],
+      detached: new Map([["topic:chat", [800, 810]]]),
+      hobbies: ["/home/me/app"],
+      // 800 has somebody connected to it.
+      stoppable: async (pid) => pid !== 800,
+    });
+    expect(targets.map((t) => t.id)).toEqual(["detached:810"]);
   });
 });
 

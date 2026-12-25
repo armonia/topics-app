@@ -3,8 +3,8 @@
  * single quiet line that opens the consumption view. Calm draws nothing.
  *
  * After ten minutes that the remedies have not been enough, it also asks the
- * owner what to do with the work that weighs most: the same choice their
- * channel offers.
+ * owner what to do with the work that weighs most. The choice is made here:
+ * their channel only says that it waits.
  */
 import { useState } from 'react';
 import { ArrowUpRight, Thermometer } from 'lucide-react';

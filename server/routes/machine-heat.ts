@@ -6,7 +6,8 @@
  * control: an agent that could lift its own wait would make the ladder useless.
  *
  * `POST /api/machine/heat/choice { choice: "pause" | "leave" }`: the owner's
- * answer when the remedies were not enough, from the app or from their channel.
+ * answer when the remedies were not enough, from the app. Channels offer no
+ * choice: they speak with the agents' credential, which this route refuses.
  *
  * Guests never get here: the path is not in `isGuestAllowedPath`'s allowlist.
  */

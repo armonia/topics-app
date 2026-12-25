@@ -200,7 +200,7 @@ export function createClaim(ctx: DispatcherCtx) {
           continue;
         }
       } else if (floorBlock && !bypassMemoryBlock && !manualMemoryBypass && !lightPass
-        && !(floorBlock === MACHINE_HOT && shared.heatExempt.has(t.id))) {
+        && !(floorBlock === MACHINE_HOT && shared.heatGate.has(t.id))) {
         // THE REASON GOES ON THE CARD, not only into the server log. This
         // branch used to write the bare `queued` chip and leave the
         // explanation in a file nobody watching the board opens: the card fell

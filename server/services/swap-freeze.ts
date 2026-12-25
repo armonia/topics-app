@@ -227,6 +227,8 @@ export interface SwapFreezer {
    * doubt: a `ps` or `lsof` that did not answer is not a clearance.
    */
   freezableCommands(): Promise<FreezableCommand[]>;
+  /** The same screen for a tree that is not one of the commands (a detached job). False when in doubt. */
+  stoppable(pid: number): Promise<boolean>;
 }
 
 /** A command the CPU governor may pause. `startedAt` is epoch ms, 0 when unreadable. */
@@ -509,15 +511,26 @@ export function createSwapFreezer(deps: SwapFreezerDeps): SwapFreezer {
       const lstart = starts.get(root.pid);
       if (!lstart || frozenRoots.has(root.pid)) continue;
       if (root.kind === "claude-background" && !recordClaimsProcess(root.recordedAt, lstart)) continue;
-      const tree = descendantPids(table, root.pid);
-      if (containsAgentCli(table, tree) !== null) continue;
-      if ([...tree].some((p) => guard.has(p))) continue;
-      if (allowedGroups(table, tree, guard).some((g) => g.members.some((p) => guard.has(p)))) continue;
-      const peers = await deps.outsidePeers([...tree]).catch(() => null);
-      if (peers === null || peers.length > 0) continue;
+      if (!(await passesScreen(table, guard, root.pid))) continue;
       out.push({ root, startedAt: parseLstart(lstart) ?? 0 });
     }
     return out;
+  }
+
+  /** Never an agent's CLI, never a guarded process or its group, never a tree somebody outside talks to. */
+  async function passesScreen(table: PsRow[], guard: ReadonlySet<number>, rootPid: number): Promise<boolean> {
+    const tree = descendantPids(table, rootPid);
+    if (containsAgentCli(table, tree) !== null) return false;
+    if ([...tree].some((p) => guard.has(p))) return false;
+    if (allowedGroups(table, tree, guard).some((g) => g.members.some((p) => guard.has(p)))) return false;
+    const peers = await deps.outsidePeers([...tree]).catch(() => null);
+    return peers !== null && peers.length === 0;
+  }
+
+  async function stoppable(pid: number): Promise<boolean> {
+    const table = await deps.processTable();
+    if (table === null || disabled) return false;
+    return passesScreen(table, guardSet(table, guardRolesFor(table)), pid);
   }
 
   async function freeze(candidate: FreezeCandidate, swap: SwapVerdict, held: HeldMemory): Promise<boolean> {
@@ -794,6 +807,7 @@ export function createSwapFreezer(deps: SwapFreezerDeps): SwapFreezer {
     },
     frozenCount: () => frozen.size,
     freezableCommands,
+    stoppable,
     frozenGB: () => [...frozen.values()].reduce((sum, t) => sum + t.footprintGB, 0),
     lastActionAt: () => lastFreezeAt,
   };

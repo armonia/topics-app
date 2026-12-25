@@ -148,8 +148,11 @@ export function createResume(ctx: DispatcherCtx) {
     const pressure = ctx.admission.pressureBlock();
     if (pressure && !(shared.lastPressureAxis === "memory" && ctx.admission.lightMemoryPass(t))) return { reason: pressure, kind: "pressure" };
     // LAST, because asking takes a place. `pressure`, so a card held here long enough moves to another machine.
-    if (!personWrote && t.assignedTopicId && deps.machineTurns?.hold("topic:" + t.assignedTopicId.slice(0, 8))) {
-      return { reason: deps.machineTurns.hot?.() ? MACHINE_HOT : MACHINE_TURNS_FULL, kind: "pressure" };
+    const sessionKey = t.assignedTopicId ? "topic:" + t.assignedTopicId.slice(0, 8) : null;
+    if (!personWrote && sessionKey && deps.machineTurns?.hold(sessionKey)) {
+      if (!deps.machineTurns.hot?.()) return { reason: MACHINE_TURNS_FULL, kind: "pressure" };
+      if (!shared.heatGate.passes(t.id)) return { reason: MACHINE_HOT, kind: "pressure" };
+      deps.machineTurns.release?.(sessionKey);
     }
     return null;
   }

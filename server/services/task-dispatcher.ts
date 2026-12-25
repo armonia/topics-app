@@ -89,11 +89,11 @@ export function createTaskDispatcher(deps: DispatcherDeps): TaskDispatcher {
       if (quiet()) return { ok: false, code: "quiet" };
       if (currentDispatchBlock()?.reason !== MACHINE_HOT) return ctx.queue.manualMemoryStart.startAnyway(projectId, taskId);
       // Held because the computer is hot: this card alone passes, for one round.
-      shared.heatExempt.add(taskId);
+      shared.heatGate.allow(taskId);
       try {
         await ctx.tick.tick(projectId);
         return deps.svc.get(taskId, { projectId })?.task.status === "in_progress" ? { ok: true } : { ok: false, code: "start_rejected" };
-      } finally { shared.heatExempt.delete(taskId); }
+      } finally { shared.heatGate.revoke(taskId); }
     },
     // The episode IN FLIGHT is added at read time, not on every tick: a
     // counter that only grows when an episode closes would read zero exactly

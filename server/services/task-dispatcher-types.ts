@@ -273,7 +273,7 @@ export interface DispatcherDeps {
    * il tetto. Assente = non si contano (comportamento storico, mai zero-denial).
    */
   checksRunning?: () => number;
-  machineTurns?: { hold(sessionKey: string): boolean; full(): boolean; hot?(): boolean }; // the machine-wide turn ceiling (turn-ceiling.ts) and the heat ladder
+  machineTurns?: { hold(sessionKey: string): boolean; full(): boolean; hot?(): boolean; release?(sessionKey: string): void }; // the machine-wide turn ceiling (turn-ceiling.ts) and the heat ladder
   /** Its checks run only waits on the pull request CI (KANBAN-84): the turn holds no memory here, so admission reserves none. */
   checksOffLane?: (taskId: string) => boolean;
   /** Drive ONE headless turn to completion; resolves when the turn ends. */

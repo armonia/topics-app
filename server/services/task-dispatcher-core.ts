@@ -6,6 +6,7 @@
  * `state`, and the small config helpers (retry cap, backoff, delegated policy).
  * Other parts read these members from the shared context.
  */
+import { createHeatCardGate } from "./heat-card-gate";
 import { createPublishBlocks } from "./node-publish-block";
 import { type Task } from "./tasks";
 import { type AdmissionVerdict, type BudgetGateState } from "../../shared/board";
@@ -402,8 +403,8 @@ export function createDispatcherCore(deps: DispatcherDeps) {
    * every boot: pinned by the test rather than quietly subtracted, since
    * removing it means telling apart two states the floor itself does not.
    */
-    /** Cards a person told to start although the computer is hot («Resume now»), for one pass. */
-    heatExempt: new Set<string>(),
+    /** Which cards start although the computer is hot (`heat-card-gate.ts`). */
+    heatGate: createHeatCardGate({ now: () => clock(), running: (taskId) => inFlight.has(taskId) }),
     admissionHoldEpisodes: 0,
 
     admissionHeldMs: 0,

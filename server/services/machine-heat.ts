@@ -13,6 +13,10 @@
  *
  * Nothing here kills, and a person's message is never asked anything. When the
  * machine cools down, everything comes back a step and a few jobs at a time.
+ *
+ * The thresholds are judged on the mean of the last readings, so one reading out
+ * of line neither starts nor restarts a count. And waiting only helps when the
+ * load is ours: with somebody else's, nothing waits (step 1 stays).
  */
 import { causeKindOf, type HeatProcess } from "../lib/heat-jobs";
 import type { HeatJobRef, HeatLevel, HeatSnapshot } from "../../shared/machine-heat";
@@ -38,6 +42,10 @@ export const HEAT_LIMITS = {
   gpuBusyPct: 40,
   loadOnPerCore: 2,
   loadOffPerCore: 1.5,
+  /** CPU, GPU and load are judged on the mean of this last stretch. */
+  averageMs: 30_000,
+  /** Below this share of the whole machine taken by Topics' own work, nothing waits and nothing is paused. */
+  ownSharePct: 20,
   /** Load must last this long before anything is done. */
   onAfterMs: 60_000,
   /** And stay low this long before anything is undone. */
@@ -81,13 +89,42 @@ export interface HeatState {
 
 export const CALM_STATE: HeatState = { level: 0, since: null, hotSince: null, coolSince: null, movedAt: 0 };
 
-export function stepHeat(state: HeatState, verdict: "hot" | "cool" | "between", now: number): HeatState {
+/** The mean of the readings of the last `averageMs`; thermal state and swap are already steady. */
+export function createHeatAverage() {
+  let kept: { at: number; sample: HeatSample; ownPct: number }[] = [];
+  const mean = (values: (number | null)[]): number | null => {
+    const known = values.filter((v): v is number => v !== null);
+    return known.length ? known.reduce((a, b) => a + b, 0) / known.length : null;
+  };
+  return {
+    add(sample: HeatSample, ownPct: number, at: number): { sample: HeatSample; ownPct: number } {
+      kept = [...kept.filter((k) => at - k.at < HEAT_LIMITS.averageMs), { at, sample, ownPct }];
+      return {
+        sample: {
+          ...sample,
+          cpuPct: mean(kept.map((k) => k.sample.cpuPct)),
+          gpuPct: mean(kept.map((k) => k.sample.gpuPct)),
+          loadPerCore: mean(kept.map((k) => k.sample.loadPerCore)),
+        },
+        ownPct: mean(kept.map((k) => k.ownPct)) ?? 0,
+      };
+    },
+    clear() { kept = []; },
+  };
+}
+
+/** `ceiling` is the highest level that makes sense now; what is above it is lifted at once. */
+export function stepHeat(state: HeatState, verdict: "hot" | "cool" | "between", now: number, ceiling: HeatLevel = 4): HeatState {
   const L = HEAT_LIMITS;
   const hotSince = verdict === "hot" ? state.hotSince ?? now : null;
   const coolSince = verdict === "cool" ? state.coolSince ?? now : null;
   let { level, since, movedAt } = state;
+  if (level > ceiling) {
+    level = ceiling;
+    movedAt = now;
+  }
   if (hotSince !== null) {
-    const due = level === 0 ? now - hotSince >= L.onAfterMs : level < 4 && now - movedAt >= L.escalateEveryMs;
+    const due = level === 0 ? now - hotSince >= L.onAfterMs : level < ceiling && now - movedAt >= L.escalateEveryMs;
     if (due) { level = (level + 1) as HeatLevel; movedAt = now; since ??= now; }
   } else if (coolSince !== null && level > 0 && now - coolSince >= L.offAfterMs && now - movedAt >= L.releaseEveryMs) {
     level = (level - 1) as HeatLevel;
@@ -124,7 +161,10 @@ export interface MachineHeatDeps {
   /** The project name of a known folder. */
   projectName: (root: string | null) => string | null;
   /** Moves one process to the efficiency cores, or back. */
-  efficiency: (pid: number, on: boolean) => void;
+  efficiency: (pid: number, on: boolean) => void | Promise<void>;
+  cores: number;
+  /** The switch in the settings; off, every remedy is undone and nothing is read. */
+  enabled?: () => boolean;
   /** Commands that survive a pause (no network peer, not an agent's CLI). */
   pausable: () => Promise<PausableJob[]>;
   durations: DurationStore;
@@ -161,6 +201,7 @@ export function createMachineHeat(deps: MachineHeatDeps): MachineHeat {
   const now = deps.now ?? (() => Date.now());
   const log = deps.log ?? (() => {});
   let state = CALM_STATE;
+  const average = createHeatAverage();
   let ticking: Promise<void> | null = null;
   /** pid → name, so a recycled pid is not taken for the one that was moved. */
   const demoted = new Map<number, string>();
@@ -220,11 +261,11 @@ export function createMachineHeat(deps: MachineHeatDeps): MachineHeat {
     if (state.level >= 1) {
       for (const p of processes) {
         if (p.kind !== "compile" || demoted.get(p.pid) === p.name) continue;
-        deps.efficiency(p.pid, true);
+        await deps.efficiency(p.pid, true);
         demoted.set(p.pid, p.name);
       }
     } else {
-      for (const pid of demoted.keys()) deps.efficiency(pid, false);
+      for (const pid of demoted.keys()) await deps.efficiency(pid, false);
       demoted.clear();
       exemptJobs.clear();
       exemptSessions.clear();
@@ -261,7 +302,7 @@ export function createMachineHeat(deps: MachineHeatDeps): MachineHeat {
       // Past its usual length the estimate is wrong: say nothing rather than a stale time.
       if (usual !== null && running.since + usual > at) resumeAt = running.since + usual;
     }
-    const stuck = !answered && state.hotSince !== null && state.since !== null && at - state.since >= HEAT_LIMITS.stuckAfterMs;
+    const stuck = !answered && state.level >= 2 && state.hotSince !== null && state.since !== null && at - state.since >= HEAT_LIMITS.stuckAfterMs;
     return {
       level: state.level,
       since: state.since,
@@ -273,19 +314,46 @@ export function createMachineHeat(deps: MachineHeatDeps): MachineHeat {
     };
   }
 
-  async function run(): Promise<void> {
-    const sample = await deps.sample();
-    const at = now();
-    const before = state.level;
-    state = stepHeat(state, judgeHeat(sample), at);
-    if (state.level !== before) log(`level ${before} -> ${state.level} (cpu ${sample.cpuPct ?? "?"}%, gpu ${sample.gpuPct ?? "?"}%)`);
-    const processes = await deps.processes();
-    learn(processes, at);
-    await remedy(processes, at);
-    view = describe(processes, at);
+  function announce(): void {
     // The estimate moves by seconds between readings: only the minute is said.
     const key = JSON.stringify({ ...view, resumeAt: view.resumeAt && Math.round(view.resumeAt / 60_000) });
     if (key !== announced) { announced = key; deps.onChange?.(view); }
+  }
+
+  async function restore(): Promise<void> {
+    for (const id of [...paused.keys()]) await resume(id);
+    for (const pid of demoted.keys()) await deps.efficiency(pid, false);
+    demoted.clear();
+    exemptJobs.clear();
+    exemptSessions.clear();
+    answered = false;
+    average.clear();
+    state = CALM_STATE;
+    cause = null;
+    view = { level: 0, since: null, cause: null, resumeAt: null, paused: [], stuckSince: null, machine: deps.machine };
+  }
+
+  async function run(): Promise<void> {
+    if (deps.enabled?.() === false) {
+      if (state.level === 0 && paused.size === 0 && demoted.size === 0) return;
+      await restore();
+      announce();
+      return;
+    }
+    const sample = await deps.sample();
+    const processes = await deps.processes();
+    const at = now();
+    // What is held stopped reads zero: it still counts as ours, or pausing it would look like the load was never ours.
+    const ours = processes.reduce((n, p) => n + p.cpuPct, 0) + [...paused.values()].reduce((n, e) => n + e.job.cpuPct, 0);
+    const mean = average.add(sample, ours / Math.max(1, deps.cores), at);
+    const oursMatter = sample.memoryPressure || mean.ownPct >= HEAT_LIMITS.ownSharePct;
+    const before = state.level;
+    state = stepHeat(state, judgeHeat(mean.sample), at, oursMatter ? 4 : 1);
+    if (state.level !== before) log(`level ${before} -> ${state.level} (cpu ${sample.cpuPct ?? "?"}%, ours ${Math.round(mean.ownPct)}%, gpu ${sample.gpuPct ?? "?"}%)`);
+    learn(processes, at);
+    await remedy(processes, at);
+    view = describe(processes, at);
+    announce();
   }
 
   return {
@@ -329,12 +397,7 @@ export function createMachineHeat(deps: MachineHeatDeps): MachineHeat {
       deps.onChange?.(view);
       return true;
     },
-    async restore() {
-      for (const id of [...paused.keys()]) await resume(id);
-      for (const pid of demoted.keys()) deps.efficiency(pid, false);
-      demoted.clear();
-      state = CALM_STATE;
-    },
+    restore,
   };
 }
 
