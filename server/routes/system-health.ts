@@ -87,10 +87,21 @@ function readHealth(db: AppContext["db"]) {
 
 export const HEALTH_TTL_MS = 30_000;
 
+let dropCachedHealth: () => void = () => {};
+
+/**
+ * Drops the cached list. For whoever replaces the database under the running
+ * server (the e2e reset): the next read must not answer from the old rows.
+ */
+export function forgetSystemHealth(): void {
+  dropCachedHealth();
+}
+
 export function createSystemHealthRouter(ctx: Pick<AppContext, "json" | "db">): RouteHandler {
   // 30 s, was 5: one load reads every agent and memory store on the loop
   // (~1k folders, ~3k cards), and its problems change in minutes, not seconds.
   const health = createStaleCache({ ttlMs: HEALTH_TTL_MS, timeoutMs: 30_000, firstWaitMs: 1_500, load: () => readHealth(ctx.db) });
+  dropCachedHealth = () => health.delete("all");
   return async function systemHealthRouter(_req, url, pathname, method) {
     if (method !== "GET") return null;
     // The channel engine's log tail, for System > Log.

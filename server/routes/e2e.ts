@@ -144,6 +144,7 @@ import { archiveEndedChildChats } from "../lib/native-subagents";
 import { broadcastTerminalSessions } from "./terminal-shared";
 import { __resetPendingForTests } from "./auth";
 import { reloadAttentionTable } from "../attention/store";
+import { forgetSystemHealth } from "./system-health";
 import type { SwapFreezeView } from "../../shared/swap-freeze";
 import { setReasoningHelperOverride } from "../reasoning-translation/default";
 import { setCloudRefusalHold } from "../services/dispatch-block-signal";
@@ -309,6 +310,9 @@ export function createE2eRouter(ctx: AppContext, hooks: E2eRouterHooks = {}): Ro
       // sent the subjects the files before it lit (a bell counting cards that
       // the restore just deleted).
       reloadAttentionTable();
+      // The system health list is cached for 30 s: a scheduled job with no agent,
+      // read while one file ran, kept counting in the bell of the files after it.
+      forgetSystemHealth();
       return json({ ok: true, ...result, takenAt: snap.takenAt });
     }
 
