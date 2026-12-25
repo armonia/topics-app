@@ -81,11 +81,13 @@ pub(crate) struct Resume {
     booted_at_ms: f64,
     /// Sessions held in the ledger since boot, until the sweep has decided about them.
     boot_holds: Mutex<HashSet<String>>,
+    /// The chats whose resume waits under the machine ceiling.
+    in_line: Mutex<HashSet<String>>,
 }
 
 impl Resume {
     pub(crate) fn new(app: Arc<App>, handle: Handle) -> Arc<Self> {
-        Arc::new(Self { app, handle, sweeper: ResumeSweeper::default(), booted_at_ms: now_ms() as f64, boot_holds: Mutex::default() })
+        Arc::new(Self { app, handle, sweeper: ResumeSweeper::default(), booted_at_ms: now_ms() as f64, boot_holds: Mutex::default(), in_line: Mutex::default() })
     }
 
     /// One pass, on the calling thread (never a runtime one). `only` limits it
@@ -189,6 +191,11 @@ impl Resume {
         std::thread::spawn(move || {
             me.pass(None);
             started.start();
+            // The messages the last run left in line, only where a resume is allowed.
+            if Host(me.clone()).may_resume().is_none() {
+                let _runtime = me.handle.enter();
+                crate::wire::turn_ceiling::restore_held(&me.app);
+            }
         });
         clock
     }
@@ -280,6 +287,24 @@ impl ResumeHost for Host {
 
     fn may_resume(&self) -> Option<ResumeRefusal> {
         Role.refusal()
+    }
+
+    fn take_place(&self, session_key: &str) -> bool {
+        if crate::wire::turn_ceiling::has_place(self.app(), session_key) {
+            return true;
+        }
+        // The boot hold goes now, or it would refuse a person's message.
+        self.0.release_boot_hold(session_key);
+        if lock(&self.0.in_line).insert(session_key.to_string()) {
+            let (resume, session) = (self.0.clone(), session_key.to_string());
+            self.0.handle.spawn(async move {
+                crate::wire::turn_ceiling::wait_place(&resume.app, &session).await;
+                lock(&resume.in_line).remove(&session);
+                // Judged again: somebody may have written in the chat meanwhile.
+                std::thread::spawn(move || resume.pass(Some(&session)));
+            });
+        }
+        false
     }
 
     fn send(&self, session_key: &str, body: String) -> Receiver<RouteHead> {

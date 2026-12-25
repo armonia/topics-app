@@ -33,6 +33,7 @@ use topics_server_prompt::service::PromptService;
 use topics_server_prompt::thread::LoadOpts;
 use topics_server_providers::registry::Registry;
 use topics_server_shared::server::agent_profiles::profile_instructions;
+use topics_server_shared::server::subagent_store::get_subagent_by_session_key;
 use topics_server_shared::server::subagent_tool_policy::engine_tools_of_profile;
 use topics_server_subagents::Subagents;
 
@@ -132,6 +133,53 @@ async fn call(app: Arc<App>, method: Method, path: &str, body: String) -> Result
     Ok(Handler::call(any_service(router), request, ()).await)
 }
 
+/// `sendInLine` (`native-subagent-line.ts`): a child's task waits its place
+/// under the machine ceiling, and a chat somebody wrote in meanwhile is waited
+/// out instead of failing the task.
+async fn send_in_line(app: &Arc<App>, session_key: &str, body: String) -> Result<axum::http::Response<Body>, String> {
+    let child = || {
+        let key = session_key.to_string();
+        app.ctx.db.read_blocking(move |db| Ok(get_subagent_by_session_key(db, &key))).ok().flatten()
+    };
+    let ceiling = crate::wire::turn_ceiling::door(app).and_then(|d| d.ceiling().cloned());
+    let mut waited = false;
+    if let Some(ceiling) = ceiling {
+        if !ceiling.try_admit(session_key) {
+            let place = ceiling.admit(session_key);
+            // The parent has paid this line: the turn that brings it the result does not queue again.
+            if let Some(child) = child() {
+                ceiling.credit(&child.parent_session_key);
+            }
+            place.await;
+            waited = true;
+            if child().is_some_and(|c| c.state != "running") {
+                return Err("stopped while waiting for a place on the machine".into());
+            }
+        }
+    }
+    loop {
+        let response = call(app.clone(), Method::POST, "/api/chat", body.clone()).await?;
+        if response.status() != StatusCode::CONFLICT || !waited {
+            return Ok(response);
+        }
+        let (parts, said) = response.into_parts();
+        let bytes = axum::body::to_bytes(said, 64 * 1024).await.map_err(|e| e.to_string())?;
+        if serde_json::from_slice::<Value>(&bytes).ok().is_none_or(|v| v["code"] != "stream_in_flight") {
+            return Ok(axum::http::Response::from_parts(parts, Body::from(bytes)));
+        }
+        let busy = || {
+            let ledger = app.services.find::<std::sync::Mutex<TurnLedger>>();
+            ledger.is_some_and(|l| l.lock().unwrap_or_else(|p| p.into_inner()).is_open(session_key, &[]))
+        };
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            if !busy() {
+                break;
+            }
+        }
+    }
+}
+
 impl NativeHost for Host {
     fn send_turn(&self, session_key: &str, text: &str, client_message_id: &str) -> PortFuture<Result<Option<RouteResponse>, String>> {
         let host = self.clone();
@@ -139,7 +187,7 @@ impl NativeHost for Host {
         let body = json!({ "sessionKey": key, "messages": [{ "role": "user", "content": text }], "clientMessageId": id }).to_string();
         Box::pin(async move {
             let app = host.app().ok_or("the server is closing")?;
-            let response = call(app.clone(), Method::POST, "/api/chat", body).await?;
+            let response = send_in_line(&app, &key, body).await?;
             let status: StatusCode = response.status();
             let streaming = response.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).is_some_and(|v| v.starts_with("text/event-stream"));
             let mut body = response.into_body();

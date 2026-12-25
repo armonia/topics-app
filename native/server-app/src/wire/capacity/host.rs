@@ -3,10 +3,11 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use topics_server_capacity::api::{available_mem_gb, HeavyPressure};
+use topics_server_capacity::api::{pressure_off, available_mem_gb, HeavyPressure};
 use topics_server_capacity::ports::{CapacityMachine, CardMemWeight, CheckRun, FleetReading, HeavySlotMachine, PortError, ProjectLoad};
 use topics_server_core::js;
 use topics_server_fleet::machine::{cpu, host};
+use topics_server_fleet::machine::host::load_average;
 use topics_server_metering::machine::fleet::{Fleet, FleetLoadReading};
 use topics_server_metering::machine::governor::freezable_runs;
 use topics_server_review::checks::brakes::Brakes;
@@ -148,9 +149,14 @@ impl HeavySlotMachine for Host {
     /// `createDefaultHeavySlotBroker`: its own probe, not the plugged sample,
     /// and what the system calls free when the probe says nothing.
     fn pressure(&self) -> HeavyPressure {
+        if pressure_off() {
+            return HeavyPressure::UNMEASURED;
+        }
+        // Zero on Windows means "not measured", and reads as no block.
+        let load = load_average().filter(|load| *load > 0.0).map(|load| load / cpu::machine_cores().max(1) as f64);
         // `memory_bytes` has no free figure on macOS (0): that is unmeasured.
         let free = || host::memory_bytes().map(|(_, free)| free / 1e9).filter(|free| *free > 0.0);
-        HeavyPressure { available_mem_gb: available_mem_gb(self).or_else(free), cpu_pct: cpu::machine_cpu_pct(None) }
+        HeavyPressure { available_mem_gb: available_mem_gb(self).or_else(free), cpu_pct: cpu::machine_cpu_pct(None), load_per_core: load }
     }
 
     fn alive(&self, pid: i64) -> bool {
