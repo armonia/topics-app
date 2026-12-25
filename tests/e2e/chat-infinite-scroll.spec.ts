@@ -741,7 +741,7 @@ test.describe("Infinite scroll della chat", () => {
       await page.mouse.move(2, 2);
       const extras = row.getByTestId("message-meta-extras");
       await expect(row.getByTestId("message-time")).toBeVisible();
-      await expect(row.getByTestId("message-duration")).toHaveText(/^5[.,]3s$/);
+      await expect(row.getByTestId("message-duration")).toHaveText(/^5[.,]3 s$/);
       await expect(row.getByTestId("message-usage")).toHaveText(/^≈0[.,]31% (sett\.|wk)$/);
       await expect(row).not.toContainText("$");
       await expect(row).not.toContainText("·");
