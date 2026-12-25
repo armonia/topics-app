@@ -30,6 +30,7 @@ use std::time::Duration;
 use axum::Router;
 use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use topics_server_system_around::processes::tcp_watch::{has_visitor, read_tcp_table};
 use topics_server_core::rusqlite::{self, Connection, OptionalExtension};
 use topics_server_core::{Caller, Ctx, Db, Role};
 use topics_server_attention::post::waits::wake::{ChatWakeTarget, Wake as ChatWake};
@@ -70,6 +71,7 @@ pub(crate) type ChecksGate = checks_api::ChecksGate;
 
 const KILL_GRACE: Duration = Duration::from_secs(5);
 const ORPHAN_SWEEP_DELAY: Duration = Duration::from_secs(10);
+const IDLE_SWEEP_EVERY: Duration = Duration::from_secs(5 * 60);
 /// The timers of `onAutoLand` in `server/boot/tasks-router.ts`.
 const MAIN_WATCH_FIRST: Duration = Duration::from_secs(90);
 const MAIN_WATCH_EVERY: Duration = Duration::from_secs(600);
@@ -1478,6 +1480,10 @@ impl pv::PreviewHost for ReviewHost {
         topics_server_fleet::processes::tree::kill_process_tree(pid, KILL_GRACE, false).await;
         Ok(())
     }
+    async fn has_visitor(&self, port: u16) -> Option<bool> {
+        let table = tokio::task::spawn_blocking(|| read_tcp_table(4_000)).await.ok().flatten()?;
+        Some(has_visitor(&table, port, i64::from(std::process::id())))
+    }
     async fn listener_pid(&self, port: u16) -> pv::HostResult<Option<u32>> {
         let out = lsof(&["-nP", &format!("-iTCP:{port}"), "-sTCP:LISTEN", "-t"]).await;
         Ok(out.split_whitespace().filter_map(|w| w.parse().ok()).find(|pid| *pid > 0))
@@ -1826,6 +1832,7 @@ pub fn start(app: &Arc<App>) {
     SAID.call_once(|| eprintln!("{NOT_ARMED}"));
     clear_dead_lights(app);
     arm_orphan_sweep(app, ORPHAN_SWEEP_DELAY);
+    arm_idle_sweep(app);
     if !quiet("pull request waits") {
         if let Some(waits) = app.services.find::<PrWaits>() {
             waits.start();
@@ -1860,6 +1867,19 @@ fn clear_dead_lights(app: &Arc<App>) {
         Ok(_) => {}
         Err(error) => eprintln!("[checks] boot pass on the 'running' lights failed: {error}"),
     }
+}
+
+/// Previews nobody has opened for half an hour go to sleep until somebody does.
+fn arm_idle_sweep(app: &Arc<App>) {
+    let Some(previews) = app.services.find::<Previews>() else { return };
+    tokio::spawn(async move {
+        let mut beat = tokio::time::interval(IDLE_SWEEP_EVERY);
+        beat.tick().await;
+        loop {
+            beat.tick().await;
+            previews.sweep_idle().await;
+        }
+    });
 }
 
 /// The boot sweep of the preview servers a dead server left behind. `None`: not armed.
