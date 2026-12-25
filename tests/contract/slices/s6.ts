@@ -330,9 +330,9 @@ export function cases(target: Target, repo: string): Case[] {
     post("add a connection", "/api/connections", { name: "Contract access", checkCommand: [stub("contract-ok")], renewCommand: [stub("contract-ok")], usedBy: "contract", account: "person@example.com" }, { ...person, keep: keep("connection", (b) => b.connection.id) }),
     post("add a connection without commands", "/api/connections", { name: "Incomplete" }, person),
     get("connections after adding", "/api/connections"),
-    on("POST", "renew the connection", () => `/api/connections/${kept.connection}/renew`),
+    on("POST", "renew the connection", () => `/api/connections/${kept.connection}/renew`, undefined, person),
     get("connections after the renewal", "/api/connections"),
-    post("renew a connection that is not there", `/api/connections/${NOBODY}/renew`),
+    post("renew a connection that is not there", `/api/connections/${NOBODY}/renew`, undefined, person),
     after(
       () => writeFileSync(join(target.dataDir, "connection-requests.json"), JSON.stringify(["contract-refuse", "contract-approve"].map((id) => ({
         id, connectionId: kept.connection, service: "Contract access", account: "person@example.com",
@@ -350,8 +350,8 @@ export function cases(target: Target, repo: string): Case[] {
     post("approve a request", "/api/connection-requests/contract-approve/approve", {}, person),
     post("approve a request that is not there", "/api/connection-requests/nothing/approve", {}, person),
     get("connection requests after the answers", "/api/connection-requests"),
-    on("DELETE", "remove the connection", () => `/api/connections/${kept.connection}`),
-    del("remove a connection that is not there", `/api/connections/${NOBODY}`),
+    on("DELETE", "remove the connection", () => `/api/connections/${kept.connection}`, undefined, person),
+    del("remove a connection that is not there", `/api/connections/${NOBODY}`, undefined, person),
     get("connections after removing", "/api/connections"),
 
     // ── Generative views. Ids of new views are random: replaced before comparing.
