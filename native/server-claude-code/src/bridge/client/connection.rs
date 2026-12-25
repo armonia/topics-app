@@ -119,7 +119,11 @@ impl AiBridgeClient {
             }
         }
         if self.state().conn.is_none() {
-            return Err(BridgeError::Other("ai-bridge: failed to connect after spawning daemon".into()));
+            // What the daemon wrote last is the only trace of why it never listened.
+            let log = std::fs::read_to_string(self.inner.config.store_dir.join("daemon.log")).unwrap_or_default();
+            let mut last: Vec<&str> = log.lines().rev().take(3).collect();
+            last.reverse();
+            return Err(BridgeError::Other(format!("ai-bridge: failed to connect after spawning daemon [{}]", last.join(" | "))));
         }
         Ok(())
     }

@@ -169,13 +169,14 @@ async fn a_freeze_pauses_the_deadline_and_the_thaw_says_so() {
     let freezer = tokio::spawn(async move {
         tokio::time::sleep(Duration::from_millis(100)).await;
         (held.lock().unwrap()[0].on_freeze)();
-        tokio::time::sleep(Duration::from_millis(900)).await;
-        (held.lock().unwrap()[0].on_thaw)(900);
+        tokio::time::sleep(Duration::from_millis(2000)).await;
+        (held.lock().unwrap()[0].on_thaw)(2000);
     });
-    // 900 ms of deadline, 1.2 s of command: it survives only because 900 of them were frozen.
-    let got = run(&deps, "bash", json!({"command": "sleep 1.2; echo done", "timeout": 900}), &ctx).await;
+    // 3 s of deadline, 3.5 s of command: it survives only because 2 of them were frozen.
+    // The room left is for a shell that takes a second to start, as on Windows.
+    let got = run(&deps, "bash", json!({"command": "sleep 3.5; echo done", "timeout": 3000}), &ctx).await;
     freezer.await.unwrap();
-    assert!(got.content.contains("done") && got.content.contains("[fermo 1 s:"), "{}", got.content);
+    assert!(got.content.contains("done") && got.content.contains("[fermo 2 s:"), "{}", got.content);
     assert_eq!(got.is_error, None);
     assert_eq!(*forgotten.lock().unwrap(), 1);
     assert_eq!(*line.lock().unwrap(), ["acquired", "released"]);
