@@ -221,15 +221,19 @@ export function NodesSection() {
   );
 }
 
-/** One field per paired node: how many cards it may run at once (1-8). */
+/** The server's own bounds (PATCH /api/machines/:id): the cloud takes more than a computer. */
+const slotsMax = (m: Parameters<typeof isCloudNode>[0]) => (isCloudNode(m) ? 32 : 8);
+
+/** One field per paired node: how many cards it may run at once. */
 function NodeSlots() {
   const t = useT();
   const nodes = nodesOf(useMachines());
   const health = useMachineHealth();
   if (nodes.length === 0) return null;
-  const save = async (id: string, value: string) => {
-    const slots = Number(value);
-    if (!Number.isInteger(slots) || slots < 0 || slots > 8) { reloadMachines(); return; }
+  const save = async (id: string, value: string, max: number) => {
+    // An empty field is «no limit», never 0 (which pauses the machine).
+    const slots = value.trim() === '' ? null : Number(value);
+    if (slots !== null && (!Number.isInteger(slots) || slots < 0 || slots > max)) { reloadMachines(); return; }
     await apiFetch(`/api/machines/${encodeURIComponent(id)}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
@@ -256,8 +260,8 @@ function NodeSlots() {
                 {mark}
               </span>
               {m.cloud?.slots != null && (
-                <span className="min-w-0 truncate text-mini text-app-text-muted" data-testid={`node-cloud-seats-${m.id}`} title={m.cloud.slotsReason ?? undefined}>
-                  {t('settings.machines.slots.measured', { used: m.cloud.liveSessions, n: m.cloud.slots })}{m.cloud.slotsReason ? ` · ${m.cloud.slotsReason}` : ''}
+                <span className="min-w-0 text-mini text-app-text-muted" data-testid={`node-cloud-seats-${m.id}`} title={m.cloud.slotsReason ?? undefined}>
+                  {t(m.slots === m.cloud.slots ? 'settings.machines.slots.limited' : 'settings.machines.slots.measured', { used: m.cloud.liveSessions, n: m.cloud.slots })}{m.cloud.slotsReason ? ` · ${m.cloud.slotsReason}` : ''}
                 </span>
               )}
               {(m.cloud?.pace?.length ?? 0) > 0 && (
@@ -280,11 +284,11 @@ function NodeSlots() {
                 <input
                   type="number"
                   min={0}
-                  max={8}
+                  max={slotsMax(m)}
                   defaultValue={m.slots ?? ''}
-                  placeholder="2"
+                  placeholder={isCloudNode(m) ? t('settings.machines.slots.noLimit') : '2'}
                   data-testid={`node-slots-${m.id}`}
-                  onBlur={(e) => { void save(m.id, e.target.value); }}
+                  onBlur={(e) => { void save(m.id, e.target.value, slotsMax(m)); }}
                   className="w-16 rounded-md border border-app-border bg-app-surface px-2 py-1 text-right"
                 />
               </label>

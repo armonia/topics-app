@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { decodeCol } from "../../shared/message-blob";
+import { isProvisionalName } from "../../shared/chat-name";
 import { projectIdForPath, TOPICS_APP_KICKOFF_RULES } from "../../shared/board-base";
 import { restrictMachineLikeDevices } from "../lib/node-scope";
 
@@ -28,7 +29,31 @@ export const MIGRATION_STEPS: Record<string, (db: Database) => void> = {
     for (const device of restrictMachineLikeDevices(db)) console.log(`[DB] device ${device.id} ("${device.name}") narrowed to a node credential`);
   },
   "20261221180945-board-kickoff-rules.sql": (db) => seedTopicsAppKickoffRules(db),
+  "20261223074137-topic-name-source.sql": (db) => {
+    const marked = markProvisionalNames(db);
+    if (marked > 0) console.log(`[DB] ${marked} chat(s) named after their first words: the AI may name them`);
+  },
 };
+
+/**
+ * Marks 'auto' the old chats whose name is certainly the start of their first
+ * message (`isProvisionalName`). Names stay as they are. Returns how many.
+ */
+export function markProvisionalNames(db: Database): number {
+  // Of 16,500 chats most are card sessions with longer names: the length and
+  // the space keep the read of their first message to the few it can concern.
+  const chats = db.query("SELECT id, name, session_key AS sessionKey FROM topics WHERE name_source = 'user' AND length(name) <= 45 AND instr(name, ' ') > 0").all() as { id: string; name: string; sessionKey: string }[];
+  const first = db.prepare("SELECT content FROM messages WHERE session_key = ? AND role = 'user' ORDER BY sort_order, timestamp LIMIT 1");
+  const mark = db.prepare("UPDATE topics SET name_source = 'auto' WHERE id = ?");
+  let marked = 0;
+  for (const chat of chats) {
+    const message = first.get(chat.sessionKey) as { content: string } | null;
+    if (!message || !isProvisionalName(chat.name, message.content)) continue;
+    mark.run(chat.id);
+    marked++;
+  }
+  return marked;
+}
 
 /**
  * Gives the Topics repository's own board its kickoff rules. A board is keyed by

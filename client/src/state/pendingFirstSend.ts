@@ -9,10 +9,12 @@
  * back into its field (`takePendingFirstSend`), and the person sends again.
  */
 
+import { writeTypedText } from '../lib/typedTextStorage';
+
 const pendingKey = (draftId: string): string => `first-send:${draftId}`;
 
 export function savePendingFirstSend(draftId: string, text: string): void {
-  try { localStorage.setItem(pendingKey(draftId), text); } catch { /* storage refused: same loss as before this existed */ }
+  try { writeTypedText(text.length, () => localStorage.setItem(pendingKey(draftId), text)); } catch { /* storage refused: same loss as before this existed */ }
 }
 
 export function clearPendingFirstSend(draftId: string): void {

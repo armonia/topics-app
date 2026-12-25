@@ -90,6 +90,8 @@ export interface FakeHub {
   withdrawn: string[];
   /** True: the queue, the diary and the automations do not answer (503), the rest does. */
   silent: boolean;
+  /** The hub is down and the accounts' proxy, a service of its own, still answers. */
+  proxyOnly: boolean;
   /** Paths that answer 503 while the rest answers: one part of the hub down, not all of it. */
   failing: string[];
   /** Readings that replace the fixture's whole, by hub path (`forecast`, `pc`, `mac`). */
@@ -559,7 +561,7 @@ const LOG_LINES = [
 ];
 
 export async function startFakeHub(items: FakeHubItem[] = defaultFakeHubItems(), opts: { quiet?: boolean; jobs?: boolean; automations?: boolean; projects?: { dirs: Record<string, string> }; context?: boolean } = {}): Promise<FakeHub> {
-  const hub: FakeHub = { items, posts: [], devPids: [], streams: { opened: 0, closed: 0 }, proxy: defaultFakeProxy(), overrides: [], budgets: defaultFakeBudgets(), withdrawn: [], silent: false, failing: [], answersOverride: {}, backup: null, feedback: [], priorities: {}, rename: null, refuseSettings: null, contextCheck: defaultContextCheck(), checkMs: 3000, activity: null, contextDoctor: defaultContextDoctor(), close: async () => {} };
+  const hub: FakeHub = { items, posts: [], devPids: [], streams: { opened: 0, closed: 0 }, proxy: defaultFakeProxy(), overrides: [], budgets: defaultFakeBudgets(), withdrawn: [], silent: false, proxyOnly: false, failing: [], answersOverride: {}, backup: null, feedback: [], priorities: {}, rename: null, refuseSettings: null, contextCheck: defaultContextCheck(), checkMs: 3000, activity: null, contextDoctor: defaultContextDoctor(), close: async () => {} };
   const server: Server = createServer((req, res) => {
     const path = (req.url ?? "").split("?")[0]!.replace(/^\/api\//, "");
     if (req.method === "GET" && path === "logs/stream") {
@@ -576,8 +578,9 @@ export async function startFakeHub(items: FakeHubItem[] = defaultFakeHubItems(),
       const json = JSON.stringify(body);
       res.end(hub.rename ? json.split(`"${hub.rename.from}"`).join(`"${hub.rename.to}"`) : json);
     };
+    if (hub.proxyOnly && !/^(token-usage|profiles|settings|activity)$/.test(path)) return send(503, { error: "hub down" });
     // The icon of a project, the image the hub serves for the names it knows.
-    if (opts.jobs && req.method === "GET" && path === "project-icon") {
+    if ((opts.jobs || opts.automations) && req.method === "GET" && path === "project-icon") {
       res.writeHead(200, { "content-type": "image/png" });
       res.end(FAKE_ICON_PNG);
       return;

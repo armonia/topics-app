@@ -7,6 +7,9 @@
  * unread, pins, archive) is already applied; this only moves rows between two
  * project entries and recomputes what the parent says about them.
  *
+ * A child that is a folder of its own (not another checkout) is not flattened:
+ * it becomes a project row INSIDE the parent's, listed even with nothing open.
+ *
  * What stays as it was: `separa` links (the caller only passes merging ones), a
  * merged project the person pinned (they asked for its own row), and every row
  * whose parent has no entry and no known path (nothing to fold into).
@@ -18,7 +21,25 @@ import { getProjectLabel } from './projectLabel';
 export interface FoldDeps {
   /** The folder of a board id, for a parent that has no entry yet (a parent with no topics of its own). */
   pathOfBoard?: (boardId: string) => string | undefined;
+  /** True for a child drawn as its own row inside the parent's folder. */
+  isFolderMember?: (boardId: string) => boolean;
+  /** The name of the project, which its directory does not have to repeat. */
+  nameOfBoard?: (boardId: string) => string | undefined;
+  /** Projects whose folder was archived: with no row of their own they would be unreachable. */
+  orphans?: readonly string[];
 }
+
+const emptyProject = (path: string, archived: boolean): SidebarItem => ({
+  id: `project:${path}`,
+  type: 'project',
+  name: getProjectLabel(path),
+  icon: 'folder',
+  lastActivity: 0,
+  notificationCount: 0,
+  archived,
+  projectPath: path,
+  children: [],
+});
 
 const boardOf = (item: SidebarItem): string | null => (item.type === 'project' && item.projectPath ? projectIdForPath(item.projectPath) : null);
 
@@ -31,7 +52,8 @@ export function foldMergedProjects(
   parentOf: ReadonlyMap<string, string>,
   deps: FoldDeps = {},
 ): SidebarItem[] {
-  if (parentOf.size === 0) return items as SidebarItem[];
+  const orphans = deps.orphans ?? [];
+  if (parentOf.size === 0 && orphans.length === 0) return items as SidebarItem[];
 
   const folded = new Map<string, SidebarItem[]>(); // parent board id -> merged child entries
   const kept: SidebarItem[] = [];
@@ -53,14 +75,31 @@ export function foldMergedProjects(
       kept.push(item);
     }
   }
-  if (folded.size === 0) return items as SidebarItem[];
+  // A folder lists every member, also the ones with no row of their own to move.
+  for (const [childBoard, parentBoard] of parentOf) {
+    if (!deps.isFolderMember?.(childBoard) || entryOfBoard.has(childBoard)) continue;
+    const path = deps.pathOfBoard?.(childBoard);
+    if (path === undefined || !(entryOfBoard.has(parentBoard) || deps.pathOfBoard?.(parentBoard) !== undefined)) continue;
+    const list = folded.get(parentBoard) ?? [];
+    list.push(emptyProject(path, false));
+    folded.set(parentBoard, list);
+  }
+  const named = (item: SidebarItem): SidebarItem => ({ ...item, name: deps.nameOfBoard?.(boardOf(item)!) || item.name });
+  for (const board of orphans) {
+    const path = deps.pathOfBoard?.(board);
+    if (path !== undefined && !entryOfBoard.has(board)) kept.push(named(emptyProject(path, false)));
+  }
+  if (folded.size === 0 && kept.length === items.length) return items as SidebarItem[];
 
   const merge = (parent: SidebarItem, kids: readonly SidebarItem[]): SidebarItem => {
-    const moved = kids.flatMap((kid) => {
+    const isMember = (kid: SidebarItem) => !!deps.isFolderMember?.(boardOf(kid)!);
+    const members = kids.filter(isMember).map((kid) => ({ ...named(kid), inFolder: true })).sort((a, b) => a.name.localeCompare(b.name));
+    const moved = kids.filter((kid) => !isMember(kid)).flatMap((kid) => {
       const label = getProjectLabel(kid.projectPath ?? kid.name);
       return (kid.children ?? []).map((row) => ({ ...row, viaProject: row.viaProject ?? label }));
     });
-    const children = [...(parent.children ?? []), ...moved].sort(byAttentionThenActivity);
+    // The folder's projects first, in a stable order; the chats after them.
+    const children = [...members, ...[...(parent.children ?? []), ...moved].sort(byAttentionThenActivity)];
     const lit = [parent, ...kids].filter((p) => p.notificationCount > 0);
     return {
       ...parent,
@@ -70,6 +109,8 @@ export function foldMergedProjects(
       ...(lit.length > 0 ? { litSince: Math.max(...lit.map((p) => p.litSince ?? 0)) } : {}),
       // A project is archived when ALL its topics are, whichever entry they sit in.
       archived: parent.archived && kids.every((k) => k.archived),
+      // Unpinning a folder with members does not delete its row.
+      ...(members.length > 0 ? { pinOnly: undefined } : {}),
     };
   };
 
@@ -90,17 +131,8 @@ export function foldMergedProjects(
     if (placed.has(parentBoard)) continue;
     const path = deps.pathOfBoard?.(parentBoard);
     if (path === undefined) continue;
-    const seed: SidebarItem = {
-      id: `project:${path}`,
-      type: 'project',
-      name: getProjectLabel(path),
-      icon: 'folder',
-      lastActivity: 0,
-      notificationCount: 0,
-      archived: true,
-      projectPath: path,
-      children: [],
-    };
+    // Born archived unless a folder member says otherwise (`merge` takes the AND).
+    const seed = emptyProject(path, !kids.some((k) => deps.isFolderMember?.(boardOf(k)!)));
     out.push(merge(seed, kids));
   }
   // The builder sorts the list lit-first then by activity; a merged parent now says more, so it goes back in order.

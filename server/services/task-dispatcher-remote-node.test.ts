@@ -1708,7 +1708,7 @@ describe("la consegna del nodo è una consegna come le altre", () => {
     expect(measured).toEqual([{ taskId: TASK, commit: "c0ffeec0ffee" }]);
   });
 
-  it("la prova visiva si scrive prima di registrare la consegna, e la card porta il commit provato", async () => {
+  it("la prova visiva si scrive prima della review, e la card porta il commit provato", async () => {
     const seen: Array<{ taskId: string; branch: string; statusThen: string }> = [];
     const { h, measured } = plantedHarness(
       { commit: "9e0f9e0f9e0f", files: [{ path: "server/x.ts", added: false }] }, undefined, 1, undefined, {}, { on: false },

@@ -15,6 +15,12 @@ be moved.
 - **WHEN** 40 lines are written
 - **THEN** the composer block takes half the pane and the enlarge button is offered
 
+#### Scenario: a reader one step up from the end
+
+- **GIVEN** a chat scrolled up by 40 px from its end
+- **WHEN** the field grows, is enlarged and is reduced
+- **THEN** the message being read stays where it is
+
 #### Scenario: five lines
 
 - **GIVEN** the same pane

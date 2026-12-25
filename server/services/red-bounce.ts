@@ -110,6 +110,9 @@ const MAIN_JOBS_OF_CHECK: Record<string, RegExp> = {
   "e2e-ci": /^e2e(?: \(\d+\))?$/,
   "gates-ci": /^gates(?:-\d+)?$/,
   "gates:fast": /^gates(?:-\d+)?$/,
+  // The pull request's own jobs of ci.yml: main runs the same tests and guards under other names.
+  "pr-unit": /^unit(?: \(\d+\))?$/,
+  "pr-guards": /^gates-2$/,
 };
 
 /** True when one of main's red jobs is the one this card check runs in. */
@@ -185,7 +188,8 @@ function countBackTo(comments: readonly RedBounceComment[], stops: (c: RedBounce
 export function redBounceVerdict(
   card: RedBounceCard,
   comments: readonly RedBounceComment[],
-  opts: { turnLive: boolean },
+  /** `uncapped` = the single count of the reconciler caps the send-back, not this one (`bounce-rounds.ts`). */
+  opts: { turnLive: boolean; uncapped?: boolean },
 ): RedBounceVerdict {
   const no = (reason: string, exhausted = false): RedBounceVerdict => ({ bounce: false, reason, ...(exhausted ? { exhausted } : {}) });
   if (card.archived) return no("archived");
@@ -197,7 +201,7 @@ export function redBounceVerdict(
   if (opts.turnLive) return no("an agent turn is open on the card");
   if ((card.humanAsk ?? "").trim()) return no("the card asks a person something");
   const done = bouncesSinceHuman(comments);
-  if (done >= MAX_AUTO_BOUNCES) return no(`${done} bounces already, a person decides`, true);
+  if (!opts.uncapped && done >= MAX_AUTO_BOUNCES) return no(`${done} bounces already, a person decides`, true);
   return { bounce: true, round: done + 1 };
 }
 

@@ -2,7 +2,8 @@
 /**
  * scripts/ci-dynamic-server.ts - the second CI server, born when the merge queue waits too long or
  * grows too deep, and deleted at the end of a paid hour if the queue is empty or the next hour does
- * not fit the budget (card 1559e9fe).
+ * not fit the budget (card 1559e9fe). In the last minutes of a paid hour that will be the last one it
+ * is DRAINED first: its runners lose their labels, so the jobs they hold finish and no new one arrives.
  *
  * Decision logic is pure (`decide`), the Hetzner and GitHub calls are thin clients, `tick` glues them.
  * Nothing about a machine, an account or a location lives here: token, location, types, prices,
@@ -27,6 +28,8 @@
  *         CI_DYNAMIC_BOOT_MIN (30: no runner online by then, the server is deleted),
  *         CI_DYNAMIC_BUDGET (currency per month, default 31.51), CI_DYNAMIC_THRESHOLD_MIN (45),
  *         CI_DYNAMIC_QUEUE_DEPTH (4: that many entries in the queue create the server without waiting),
+ *         CI_DYNAMIC_DRAIN_MIN (35: minutes before the end of the last paid hour when it stops taking jobs;
+ *         the delete comes up to two ticks before that end, so a running job has this minus 10),
  *         CI_DYNAMIC_TICK_MIN (5), CI_DYNAMIC_RUNNER_PREFIX (ci-dynamic), CI_DYNAMIC_ALERT_URL (optional
  *         webhook for failures), CI_REPO (owner/name), CI_RAW_BASE (optional), GH_TOKEN (admin)
  */
@@ -53,6 +56,8 @@ export type Config = {
   /** Entries in the merge queue that create the server without waiting for `thresholdMin`. */
   queueDepth: number;
   tickMin: number;
+  /** Minutes left in the last paid hour under which the server takes no new job. */
+  drainMin: number;
   repo: string;
   runnerPrefix: string;
   rawBase: string;
@@ -74,6 +79,7 @@ export type Ledger = { month: string; spent: number; day: string; daySpent: numb
 export type Action =
   | { kind: "create"; types: ServerType[] }
   | { kind: "delete"; id: number; reason: string }
+  | { kind: "drain"; id: number; reason: string }
   | { kind: "none"; reason: string };
 
 const thousandths = (x: number) => Math.round(x * 1000);
@@ -152,6 +158,11 @@ export function spendOf(ledger: Ledger, ours: HServer[], now: number, cfg: Pick<
   return { monthSpent, daySpent, monthLeft: budget - monthSpent, dayLeft: quota - daySpent, quota };
 }
 
+/** Minutes left in the hour already paid. */
+export function minutesLeft(created: number, now: number): number {
+  return (HOUR - ((now - created) % HOUR)) / MIN;
+}
+
 /** Longest wait in minutes among the entries of the merge queue (0 when empty). */
 export function maxWaitMin(queue: QueueEntry[], now: number): number {
   let max = 0;
@@ -159,7 +170,7 @@ export function maxWaitMin(queue: QueueEntry[], now: number): number {
   return max;
 }
 
-export function decide(i: { queue: QueueEntry[]; servers: HServer[]; ledger: Ledger; now: number; onlineRunners?: number; cfg: Pick<Config, "thresholdMin" | "queueDepth" | "budget" | "types" | "tickMin" | "bootMin"> }): Action {
+export function decide(i: { queue: QueueEntry[]; servers: HServer[]; ledger: Ledger; now: number; onlineRunners?: number; cfg: Pick<Config, "thresholdMin" | "queueDepth" | "budget" | "types" | "tickMin" | "bootMin" | "drainMin"> }): Action {
   const { queue, servers, ledger, now, cfg } = i;
   const ours = servers.filter((s) => s.labels?.[SERVER_LABEL] === "1");
   // The project limit leaves room for one extra server: never two.
@@ -168,9 +179,10 @@ export function decide(i: { queue: QueueEntry[]; servers: HServer[]; ledger: Led
   if (ours.length) {
     const s = ours[0];
     const price = serverPriceThousandths(s, thousandths(cfg.types[0]?.hourly ?? 0));
-    const intoHour = (now - Date.parse(s.created)) % HOUR;
-    const leftMin = (HOUR - intoHour) / MIN;
-    const noRoom = price > spend.monthLeft || price > spend.dayLeft;
+    const leftMin = minutesLeft(Date.parse(s.created), now);
+    const lacksRoom = (at: Spend) => price > at.monthLeft || price > at.dayLeft;
+    const spentWhat = (at: Spend) => (price > at.monthLeft ? "monthly budget spent" : "daily quota spent");
+    const noRoom = lacksRoom(spend);
     // A delete that failed earlier: the server is still billing, so try again as soon as the budget does not hold it.
     if (ledger.closing?.id === s.id && noRoom) return { kind: "delete", id: s.id, reason: "retry of a failed delete: budget spent" };
     // Booted and never joined: the hours it bills are wasted.
@@ -180,11 +192,15 @@ export function decide(i: { queue: QueueEntry[]; servers: HServer[]; ledger: Led
     const realGapMin = ledger.lastTick ? (now - ledger.lastTick) / MIN : 0;
     const hourEnding = leftMin <= Math.max(2 * cfg.tickMin, realGapMin);
     // An empty queue can fill up again in minutes, and the started hour is paid anyway: keep the server until it ends.
-    if (queue.length === 0) return hourEnding ? { kind: "delete", id: s.id, reason: "queue empty" } : { kind: "none", reason: "queue empty, hour already paid" };
-    if (hourEnding && noRoom) {
-      return { kind: "delete", id: s.id, reason: price > spend.monthLeft ? "monthly budget spent" : "daily quota spent" };
+    if (queue.length === 0 && hourEnding) return { kind: "delete", id: s.id, reason: "queue empty" };
+    if (hourEnding && noRoom) return { kind: "delete", id: s.id, reason: spentWhat(spend) };
+    // The delete would cut the running jobs: stop taking new ones early enough. Judged on the budget as it will read at
+    // the delete (a paid hour ending after midnight UTC gets the new day's quota), and repeated every round until then.
+    if (!hourEnding && leftMin <= cfg.drainMin) {
+      const atDelete = spendOf(ledger, ours, now + (leftMin - cfg.tickMin) * MIN, cfg);
+      if (lacksRoom(atDelete)) return { kind: "drain", id: s.id, reason: `${spentWhat(atDelete)}, drain: ${Math.round(leftMin)} min left in the paid hour` };
     }
-    return { kind: "none", reason: "server already exists" };
+    return { kind: "none", reason: queue.length === 0 ? "queue empty, hour already paid" : "server already exists" };
   }
   const deepQueue = queue.length >= cfg.queueDepth;
   if (!deepQueue && maxWaitMin(queue, now) <= cfg.thresholdMin) return { kind: "none", reason: "wait under threshold" };
@@ -238,6 +254,7 @@ export function configFromEnv(env: Record<string, string | undefined> = process.
     thresholdMin: Number(env.CI_DYNAMIC_THRESHOLD_MIN || 45),
     queueDepth: Number(env.CI_DYNAMIC_QUEUE_DEPTH || 4),
     tickMin: Number(env.CI_DYNAMIC_TICK_MIN || 5),
+    drainMin: Number(env.CI_DYNAMIC_DRAIN_MIN || 35),
     repo,
     runnerPrefix: env.CI_DYNAMIC_RUNNER_PREFIX || "ci-dynamic",
     rawBase: env.CI_RAW_BASE || `https://raw.githubusercontent.com/${repo}/main`,
@@ -343,12 +360,44 @@ export async function registrationToken(cfg: Config, ghToken: string, f: Fetch =
   return ((await r.json()) as { token: string }).token;
 }
 
-export type GhRunner = { id: number; name: string; status: string };
+export type GhRunner = { id: number; name: string; status: string; busy: boolean; labels: { name: string }[] };
 
 export async function listRunners(cfg: Config, ghToken: string, f: Fetch = fetch): Promise<GhRunner[]> {
   const r = await f(`https://api.github.com/repos/${cfg.repo}/actions/runners?per_page=100`, { headers: { Authorization: `Bearer ${ghToken}` } });
   if (!r.ok) throw new Error(`github runners list ${r.status}`);
   return ((await r.json()) as { runners: GhRunner[] }).runners.filter((x) => x.name.startsWith(`${cfg.runnerPrefix}-`));
+}
+
+/**
+ * Strips every custom label from our runners. GitHub gives a job only to a runner that carries all the labels it asks
+ * for, and ours have no default ones (--no-default-labels): a bare runner gets nothing new while the job it holds goes
+ * on. Nothing puts them back (scripts/ci-permanent-reserve.sh restores only the permanent node's). Safe to repeat.
+ */
+export async function drainRunners(cfg: Config, ghToken: string, f: Fetch = fetch): Promise<number> {
+  const withLabels = (await listRunners(cfg, ghToken, f)).filter((x) => x.labels.length > 0);
+  const refused: string[] = [];
+  for (const x of withLabels) {
+    const d = await f(`https://api.github.com/repos/${cfg.repo}/actions/runners/${x.id}/labels`, { method: "DELETE", headers: { Authorization: `Bearer ${ghToken}` } });
+    if (!d.ok && d.status !== 404) refused.push(`${x.name} ${d.status}`);
+  }
+  if (refused.length) throw new Error(`github runner labels delete: ${refused.join(", ")}`);
+  return withLabels.length;
+}
+
+/** The jobs a server is running, as the log reports them. */
+function runningJobs(runners: GhRunner[] | undefined): string {
+  if (!runners) return "running jobs unknown";
+  const busy = runners.filter((x) => x.busy).map((x) => x.name);
+  return `${busy.length} job(s) still running${busy.length ? ` (${busy.join(", ")})` : ""}`;
+}
+
+/** Said at creation: how long the budget keeps this server, so nobody is surprised when it stops taking jobs. */
+function lifeForecast(cfg: Config, ledger: Ledger, hourly: number, now: number): string {
+  const spend = spendOf(ledger, [], now, cfg);
+  const hours = Math.floor(Math.min(spend.monthLeft, spend.dayLeft) / thousandths(hourly));
+  const end = now + hours * HOUR;
+  const clock = (t: number) => `${new Date(t).toISOString().slice(11, 16)} UTC`;
+  return `budget covers ${hours} paid hour(s): stops taking new jobs at ${clock(end - cfg.drainMin * MIN)}, deleted by ${clock(end)} (later if the day's quota renews at midnight UTC first)`;
 }
 
 /** Removes the runners of the deleted server: our prefix AND offline, so a runner that is still working is never touched. */
@@ -437,14 +486,15 @@ export async function tick(base: Config, ghToken: string, now = Date.now(), dryR
     if (box && !dryRun) await writeLedger(cfg, box, ledger, f);
   }
   const ours = servers.filter((s) => s.labels?.[SERVER_LABEL] === "1");
-  let onlineRunners: number | undefined;
+  let runners: GhRunner[] | undefined;
   if (ours.length) {
     try {
-      onlineRunners = (await listRunners(cfg, ghToken, f)).filter((x) => x.status === "online").length;
+      runners = await listRunners(cfg, ghToken, f);
     } catch (e) {
       await alert(cfg, `cannot read the runners: ${String(e)}`, f);
     }
   }
+  const onlineRunners = runners?.filter((x) => x.status === "online").length;
   const action = decide({ queue: await mergeQueue(cfg, ghToken, f), servers, ledger, now, onlineRunners, cfg });
   if (dryRun) return action;
   const fw = box ?? (action.kind === "create" || action.kind === "delete" ? await ledgerBox(cfg, true, f) : null);
@@ -458,6 +508,7 @@ export async function tick(base: Config, ghToken: string, now = Date.now(), dryR
     for (const t of action.types) {
       try {
         await createServer(cfg, t, fw.id, ud, `ci-dynamic-${now}`, f);
+        console.log(`[ci-dynamic-server] created ci-dynamic-${now} (${t.name}): ${lifeForecast(cfg, ledger, t.hourly, now)}`);
         await recordOk(cfg, now);
         await stamp(ledger);
         return action;
@@ -478,9 +529,20 @@ export async function tick(base: Config, ghToken: string, now = Date.now(), dryR
     await alert(cfg, `create failed: ${String(last)}`, f);
     throw last;
   }
+  if (action.kind === "drain") {
+    await stamp(ledger);
+    try {
+      const drained = await drainRunners(cfg, ghToken, f);
+      console.log(`[ci-dynamic-server] server ${action.id}: ${action.reason}; ${drained} runner(s) drained now; ${runningJobs(runners)}`);
+    } catch (e) {
+      await alert(cfg, `drain of server ${action.id} failed, it may still take jobs, retried next round: ${String(e)}`, f);
+    }
+    return action;
+  }
   if (action.kind === "delete") {
     const s = servers.find((x) => x.id === action.id);
     if (!s) return action;
+    console.log(`[ci-dynamic-server] deleting server ${s.id}: ${action.reason}; ${Math.round(minutesLeft(Date.parse(s.created), now))} min left in the paid hour; ${runningJobs(runners)}`);
     const fallback = thousandths(cfg.types[0]?.hourly ?? 0);
     const closing: Closing = { id: s.id, created: Date.parse(s.created), at: now, price: serverPriceThousandths(s, fallback) };
     // The server stays in the count until Hetzner says it is gone: only the intent is written now.

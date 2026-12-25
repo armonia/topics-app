@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, Plus, RefreshCw, X } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { connectionsApi, type ConnectionAnswer, type ConnectionRequest, type ConnectionRow } from '../../lib/api';
+import { needsSignature } from '../../lib/apiConnections';
 import { Button } from '../../ui/primitives/Button';
 import { TextField } from '../../ui/primitives/Field';
 import { Select } from '../Shared/Select';
@@ -46,13 +47,13 @@ function AddConnectionForm({ onAdded }: { onAdded: (row: ConnectionRow) => void 
   const [site, setSite] = useState('');
   const [account, setAccount] = useState('');
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const ready = name.trim() !== '' && argv(check).length > 0 && argv(renewCmd).length > 0 && (kind !== 'browser-session' || site.trim() !== '');
 
   const submit = async () => {
     if (!ready || saving) return;
     setSaving(true);
-    setError(false);
+    setError(null);
     try {
       const row = await connectionsApi.add({
         name: name.trim(), kind, checkCommand: argv(check), renewCommand: argv(renewCmd),
@@ -61,8 +62,8 @@ function AddConnectionForm({ onAdded }: { onAdded: (row: ConnectionRow) => void 
       });
       onAdded(row);
       setName(''); setCheck(''); setRenewCmd(''); setSite(''); setAccount('');
-    } catch {
-      setError(true);
+    } catch (err) {
+      setError(needsSignature(err) ? 'connections.needsSignature' : 'connections.add.failed');
     } finally {
       setSaving(false);
     }
@@ -80,7 +81,7 @@ function AddConnectionForm({ onAdded }: { onAdded: (row: ConnectionRow) => void 
       <TextField label={t('connections.add.check')} value={check} onChange={setCheck} hint={t('connections.add.commandHint')} testId="connection-add-check" />
       <TextField label={t('connections.add.renew')} value={renewCmd} onChange={setRenewCmd} testId="connection-add-renew" />
       <TextField label={t('connections.add.account')} value={account} onChange={setAccount} testId="connection-add-account" />
-      {error && <p className="text-mini text-red-500" role="alert">{t('connections.add.failed')}</p>}
+      {error && <p className="text-mini text-red-500" role="alert">{t(error)}</p>}
       <div>
         <Button size="sm" variant="primary" icon={Plus} onClick={ready && !saving ? () => void submit() : false} testId="connection-add-submit">
           {t('connections.add.submit')}
@@ -97,7 +98,8 @@ export function ConnectionsSection() {
   const [busy, setBusy] = useState<string | null>(null);
   const [requests, setRequests] = useState<ConnectionRequest[]>([]);
   const [answering, setAnswering] = useState<string | null>(null);
-  const [answerFailed, setAnswerFailed] = useState<string | null>(null);
+  const [answerFailed, setAnswerFailed] = useState<{ id: string; key: string } | null>(null);
+  const [renewRefused, setRenewRefused] = useState<string | null>(null);
   const alive = useRef(true);
 
   useEffect(() => {
@@ -114,11 +116,14 @@ export function ConnectionsSection() {
 
   const renew = useCallback(async (id: string) => {
     setBusy(id);
+    setRenewRefused(null);
     try {
       const next = await connectionsApi.renew(id);
       if (alive.current) setRows((cur) => (cur ?? []).map((r) => (r.id === id ? next : r)));
-    } catch {
-      if (alive.current) setFailed(true);
+    } catch (err) {
+      if (!alive.current) return;
+      if (needsSignature(err)) setRenewRefused(id);
+      else setFailed(true);
     } finally {
       if (alive.current) setBusy(null);
     }
@@ -132,10 +137,10 @@ export function ConnectionsSection() {
       if (!alive.current) return;
       // Approve that did not fix it leaves the request pending: it stays on screen.
       if (out.request.status !== 'pending') setRequests((cur) => cur.filter((r) => r.id !== id));
-      else setAnswerFailed(id);
+      else setAnswerFailed({ id, key: 'connections.request.failed' });
       if (out.connection) setRows((cur) => (cur ?? []).map((r) => (r.id === out.connection!.id ? out.connection! : r)));
-    } catch {
-      if (alive.current) setAnswerFailed(id);
+    } catch (err) {
+      if (alive.current) setAnswerFailed({ id, key: needsSignature(err) ? 'connections.needsSignature' : 'connections.request.failed' });
     } finally {
       if (alive.current) setAnswering(null);
     }
@@ -149,7 +154,7 @@ export function ConnectionsSection() {
             {q.account ? t('connections.request.titleAccount', { service: q.service, account: q.account }) : t('connections.request.title', { service: q.service })}
           </div>
           <div className="text-mini text-app-text-secondary">{t('connections.request.hint')}</div>
-          {answerFailed === q.id && <div className="text-mini text-red-500">{t('connections.request.failed')}</div>}
+          {answerFailed?.id === q.id && <div className="text-mini text-red-500">{t(answerFailed.key)}</div>}
           <div className="flex flex-wrap gap-2">
             <Button size="sm" variant="primary" icon={Check} onClick={answering === q.id ? false : () => void answer(q.id, 'approve')} testId="connection-request-approve">
               {t('connections.request.approve')}
@@ -192,6 +197,7 @@ export function ConnectionsSection() {
               {busy === r.id ? t('connections.renewing') : t('connections.renew')}
             </Button>
           </div>
+          {renewRefused === r.id && <div className="text-mini text-red-500" role="alert">{t('connections.needsSignature')}</div>}
           <div className={`break-words text-mini ${TONE[r.status]}`} data-testid="connection-status">
             {t(`connections.status.${r.status}`, { t: r.status === 'expired' ? nextRound(r) : when(r.expiresAt) })}
           </div>

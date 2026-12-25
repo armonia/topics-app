@@ -201,15 +201,16 @@ test("CODA-3: il comando è l'ULTIMO — nessun segnale gli sta a destra", async
   await expect(cmd).toBeVisible();
   const rk = await rett(cmd, "comando");
 
-  // Ogni figlio del binario quieto deve finire PRIMA del bordo destro del
-  // comando. È la definizione operativa di «sempre a fine tab».
-  const figli = riga.locator(".row-trail > *");
-  const n = await figli.count();
-  for (let i = 0; i < n; i++) {
-    const f = figli.nth(i);
-    if (!(await f.isVisible())) continue;
-    const rf = await rett(f, `segnale ${i}`);
-    expect(rf.x + rf.w, `il segnale ${i} sborda oltre il comando`).toBeLessThanOrEqual(rk.x + rk.w + EPS);
+  // Every signal of the quiet rail must end BEFORE the right edge of the command:
+  // the working definition of "always at the end of the tab". A `display: contents`
+  // wrapper (the time's, since OPENQ-11) draws no box, so its children are the signals.
+  const signals = await riga.locator(".row-trail").evaluate((rail) => {
+    const boxed = (el: Element): Element[] => (getComputedStyle(el).display === "contents" ? [...el.children].flatMap(boxed) : [el]);
+    return [...rail.children].flatMap(boxed).map((el) => el.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0).map((r) => r.right);
+  });
+  expect(signals.length, "the rail shows at least the time").toBeGreaterThan(0);
+  for (const [i, right] of signals.entries()) {
+    expect(right, `il segnale ${i} sborda oltre il comando`).toBeLessThanOrEqual(rk.x + rk.w + EPS);
   }
 });
 

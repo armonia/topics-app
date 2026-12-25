@@ -76,8 +76,9 @@ export function liveSpaceCount(spaces: Record<string, SpaceMeta> | undefined): n
  * deleted id across devices" flow to protect — the delete rightly wins. We keep
  * the newer record's fields (latest name/order) but force `deleted: true`.
  *
- * Capped at SPACES_MAX keeping the most-recently-updated records (runaway
- * backstop — mirrors the closedStack keep-the-tail rule).
+ * Capped at SPACES_MAX keeping the live ones first, then the most recently
+ * updated (runaway backstop). Every window torn off leaves a deleted record:
+ * by date alone, enough of them pushed out a live group.
  */
 export function mergeSpaces(
   local: Record<string, SpaceMeta> | undefined,
@@ -101,7 +102,7 @@ export function mergeSpaces(
   const ids = Object.keys(out);
   if (ids.length <= SPACES_MAX) return out;
   const kept = ids
-    .sort((a, b) => (out[b].updatedAt ?? 0) - (out[a].updatedAt ?? 0))
+    .sort((a, b) => Number(!!out[a].deleted) - Number(!!out[b].deleted) || (out[b].updatedAt ?? 0) - (out[a].updatedAt ?? 0))
     .slice(0, SPACES_MAX);
   const capped: Record<string, SpaceMeta> = {};
   for (const id of kept) capped[id] = out[id];

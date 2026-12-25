@@ -13,6 +13,7 @@ mod events;
 pub mod js;
 mod reply;
 pub mod settings;
+pub mod step_owners;
 
 use std::convert::Infallible;
 use std::path::PathBuf;

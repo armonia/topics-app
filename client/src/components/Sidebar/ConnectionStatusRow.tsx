@@ -5,8 +5,10 @@ import { IconButton } from '../../ui/primitives/Button';
 import { SEGNALE_ATTESA, SEGNALE_GUASTO, PALLINO_ATTESA } from './chromeSignals';
 import { useT } from '@/hooks/useT';
 import {
+  ATTEMPT_SHOWN_FROM,
   connectionProgress,
   describeConnection,
+  OUTAGE_QUIET_MS,
   RESYNC_STEPS,
   useConnectionProgress,
 } from '@/lib/connectionProgress';
@@ -17,9 +19,8 @@ import {
  *
  * It reads only `connectionProgress`, the same store the socket hook writes
  * and reads its status from: one source, so the row can never disagree with
- * the hook. Not debounced: it appears in the render after the socket drops.
- * The resync («step 2 of 3») shows only after a real loss: a healthy first
- * boot runs the same steps in milliseconds and flashing them would be noise.
+ * the hook. An outage shorter than `OUTAGE_QUIET_MS` never shows, and neither
+ * does the resync («step 2 of 3») that ends it.
  * When there is nothing to say it renders nothing at all, padding included, so
  * the phone band reserves no height.
  *
@@ -47,14 +48,16 @@ export function ConnectionStatusRow({ padLeft, padRight, row = 'py-1', card = 'b
   const [now, setNow] = useState(() => Date.now());
 
   // The clock ticks only while a row may be up; the first tick is immediate so
-  // a row never opens on a stale clock.
+  // a row never opens on a stale clock, and one falls where the quiet time ends.
   const ticking = progress.link !== 'connected' || (progress.resyncAfterLoss && progress.synced < RESYNC_STEPS);
+  const { lostAt } = progress;
   useEffect(() => {
     if (!ticking) return;
     const first = setTimeout(() => setNow(Date.now()), 0);
+    const shown = lostAt === null ? undefined : setTimeout(() => setNow(Date.now()), Math.max(0, lostAt + OUTAGE_QUIET_MS - Date.now()));
     const id = setInterval(() => setNow(Date.now()), 1000);
-    return () => { clearTimeout(first); clearInterval(id); };
-  }, [ticking]);
+    return () => { clearTimeout(first); clearTimeout(shown); clearInterval(id); };
+  }, [ticking, lostAt]);
 
   const view = describeConnection(progress, Math.max(now, progress.openedAt ?? 0, progress.lostAt ?? 0));
   const cached = !view && progress.link === 'connected' && !!dataNotice;
@@ -85,10 +88,11 @@ export function ConnectionStatusRow({ padLeft, padRight, row = 'py-1', card = 'b
     if (view.sinceS !== null) {
       details.push(tr(progress.firstBoot ? 'ws.detail.waiting' : 'ws.detail.since', { t: elapsed(view.sinceS) }));
     }
-    if (view.attempt > 0) details.push(tr('ws.detail.attempt', { n: view.attempt }));
-    details.push(view.retryInS !== null && view.retryInS > 0
-      ? tr('ws.detail.retryIn', { s: view.retryInS })
-      : tr('ws.detail.trying'));
+    if (view.attempt >= ATTEMPT_SHOWN_FROM) {
+      details.push(tr('ws.detail.attempt', { n: view.attempt }), view.retryInS !== null && view.retryInS > 0
+        ? tr('ws.detail.retryIn', { s: view.retryInS })
+        : tr('ws.detail.trying'));
+    }
   }
   const detail = details.join(' · ');
   const waiting = view?.retryInS != null && view.retryInS > 0;

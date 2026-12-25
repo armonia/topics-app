@@ -610,3 +610,10 @@ fn tray_primary_reads_the_real_daemon_answer_over_tls_then_plain_fallback() {
     let text = dump_text(&crate::tray_menu_primary::primary_nodes(&got, NOW_SECS));
     assert!(text.contains("Nodo principale · Portatile\n"), "{text}");
 }
+
+#[test]
+fn the_heat_line_is_there_only_when_the_computer_is_hot() {
+    assert!(heat_nodes(Some(r#"{"signal":null}"#)).is_empty());
+    assert!(heat_nodes(None).is_empty());
+    assert_eq!(dump_text(&heat_nodes(Some(r#"{"signal":"Mac carico · compilazione · ~4 min"}"#))), "Mac carico · compilazione · ~4 min\n");
+}

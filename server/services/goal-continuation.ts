@@ -37,6 +37,7 @@ type ChatRouteLike = (
   req: Request, url: URL, pathname: string, method: string,
 ) => Promise<Response | null>;
 import { closeGoal, getActiveGoal, setGoalLoop } from "./goals";
+import type { HookAsker } from "./lifecycle-hooks";
 import {
   GOAL_JUDGE_PROMPT,
   goalJudgeModel,
@@ -95,6 +96,10 @@ export interface GoalContinuationDeps {
      * (`services/hook-continuation.ts`), drawn as the hook's own line.
      */
     mark?: ContinuationMark;
+    /** The goal a `goal-nudge` chases: a nudge that waited is dropped if it no longer runs. */
+    goalId?: string;
+    /** With `hook-nudge`: which hook asked, kept on the row. */
+    askedBy?: HookAsker;
   }) => Promise<void>;
   /** Push the topic's current goal to every client (`goal:updated`). */
   announce: (topicId: string) => void;
@@ -532,6 +537,7 @@ export function createGoalContinuation(deps: GoalContinuationDeps) {
         sessionKey: info.sessionKey,
         text: goalNudgeText(active.content, { backgroundStillRunning }),
         attempt: action.attempt,
+        goalId: active.id,
       });
     } catch (err) {
       log(`goal-loop: the continuation did not go through (${err instanceof Error ? err.message : String(err)})`);
@@ -580,7 +586,7 @@ export function goalContinuationForChatRoute(deps: {
   // THE ONE DOOR BACK INTO THE CHAT, shared by the goal loop and the user's
   // `turn-end` hook (`services/hook-continuation.ts`): both send a MESSAGE, and
   // the route does what it always does with one (see the header).
-  const resend: GoalContinuationDeps["resend"] = async ({ sessionKey, text, attempt, mark }) => {
+  const resend: GoalContinuationDeps["resend"] = async ({ sessionKey, text, attempt, mark, goalId, askedBy }) => {
     if (!route) return;
     const url = new URL("http://localhost/api/chat");
     // The mark is what keeps the row honest: the message has to be a `user`
@@ -590,11 +596,14 @@ export function goalContinuationForChatRoute(deps: {
     // uses, because a turn cut by our tool budget IS a resume, not a goal;
     // `hookNudge` draws the line of the hook that asked for the turn.
     const marks = continuationMarkFields(mark, attempt);
+    // Deliberately NOT `internalRequest`: over the machine ceiling the route
+    // then parks the nudge on disk (`lib/turn-ceiling-door.ts`), where a restart
+    // finds it. Waiting in memory, a spent attempt left the goal mute for good.
     const resp = await route(
       new Request(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sessionKey, messages: [{ role: "user", content: text }], ...marks }),
+        body: JSON.stringify({ sessionKey, messages: [{ role: "user", content: text }], ...marks, ...(goalId ? { goalId } : {}), ...(askedBy ? { hookAsker: askedBy } : {}) }),
       }),
       url, "/api/chat", "POST",
     );

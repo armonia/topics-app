@@ -22,6 +22,13 @@ export function startInlineRename(id: string, save: Save): void { set({ id, save
 
 export function endInlineRename(id: string): void { if (current?.id === id) set(null); }
 
+/** Ends the rename open anywhere, saving it, for a command that changes chat
+ *  from the keyboard: a field in the column would stay open and keep the focus. */
+export function leaveRenameField(): void {
+  const active = document.activeElement;
+  if (active instanceof HTMLElement && active.matches('[data-rename-field]')) active.blur();
+}
+
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
@@ -30,5 +37,11 @@ function subscribe(listener: () => void): () => void {
 /** How to save the new name while the object is being renamed, else null. */
 export function useInlineRename(id: string): Save | null {
   const read = () => (current?.id === id ? current.save : null);
+  return useSyncExternalStore(subscribe, read, read);
+}
+
+/** The id being renamed, for a host that draws many objects and cannot ask for each. */
+export function useInlineRenameId(): string | null {
+  const read = () => current?.id ?? null;
   return useSyncExternalStore(subscribe, read, read);
 }

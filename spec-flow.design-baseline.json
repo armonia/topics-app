@@ -43,10 +43,6 @@
     "client/src/components/Agents/AgentDetail.tsx": {
       "raw-control": 5
     },
-    "client/src/components/Agents/AgentOverview.tsx": {
-      "raw-control": 8,
-      "emoji": 1
-    },
     "client/src/components/Agents/AgentsPane.tsx": {
       "raw-control": 3
     },
@@ -84,22 +80,12 @@
       "raw-size": 1,
       "raw-control": 2
     },
-    "client/src/components/Automations/AutomationTable.tsx": {
-      "raw-size": 1,
-      "raw-control": 4
-    },
     "client/src/components/Automations/AutomationsCalendar.tsx": {
       "raw-control": 4,
       "raw-size": 1
     },
     "client/src/components/Automations/AutomationsHead.tsx": {
       "raw-control": 1
-    },
-    "client/src/components/Automations/AutomationsPane.tsx": {
-      "raw-control": 9
-    },
-    "client/src/components/Automations/DecideList.tsx": {
-      "raw-control": 3
     },
     "client/src/components/Automations/TopicsCheckRow.tsx": {
       "raw-control": 1
@@ -434,10 +420,6 @@
     },
     "client/src/components/Chat/ProcessExitRow.tsx": {
       "raw-control": 1
-    },
-    "client/src/components/Chat/ProviderModelPicker.tsx": {
-      "raw-control": 1,
-      "raw-size": 1
     },
     "client/src/components/Chat/QueuedTurns.tsx": {
       "raw-control": 5
@@ -891,9 +873,6 @@
     "client/src/components/Sidebar/ArchivedSidebarMore.tsx": {
       "raw-control": 1
     },
-    "client/src/components/Sidebar/AutomationsRow.tsx": {
-      "raw-control": 2
-    },
     "client/src/components/Sidebar/BellHistory.tsx": {
       "raw-control": 2
     },
@@ -1011,9 +990,6 @@
       "raw-control": 7
     },
     "client/src/components/Sidebar/SubagentsToggle.tsx": {
-      "raw-control": 1
-    },
-    "client/src/components/Sidebar/SystemRow.tsx": {
       "raw-control": 1
     },
     "client/src/components/Sidebar/SystemStatusPanel.tsx": {

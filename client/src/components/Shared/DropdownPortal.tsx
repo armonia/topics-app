@@ -10,7 +10,7 @@ interface DropdownPortalProps {
 
 /**
  * DropdownPortal — retained as a thin, API-compatible wrapper over the `Menu`
- * primitive. Its call-sites (TopicTree, BreadcrumbNav) keep the exact same
+ * primitive. Its call-site (TopicTree) keeps the exact same
  * props but now inherit, for free, the flip/
  * clamp placement, Escape + capture-phase outside-close, roving keyboard nav,
  * `role="menu"`, focus-restore and the `Z_POPOVER` token that `Menu` provides.

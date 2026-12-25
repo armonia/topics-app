@@ -23,6 +23,8 @@
 import { describe, it, expect } from "bun:test";
 import { Database } from "bun:sqlite";
 import { createTaskService, type TaskService } from "./tasks";
+import { createSpendBrake } from "./task-dispatcher-spend-cap";
+import { daySpendSentence } from "./dispatch-block-signal";
 import { createTaskDispatcher, type DispatcherDeps } from "./task-dispatcher";
 import { readSpendCaps } from "./dispatch-capacity";
 import type { SessionUsage } from "./transcript-usage";
@@ -125,7 +127,7 @@ function harness(overrides: Partial<DispatcherDeps> = {}) {
     task: (id: string) => svc.get(id)?.task,
     comments: (id: string) => (svc.get(id)?.comments ?? []).map((c) => c.content),
     spendNotes: (id: string) =>
-      (svc.get(id)?.comments ?? []).filter((c) => c.content.includes("Tetto di spesa per card")).length,
+      (svc.get(id)?.comments ?? []).filter((c) => c.content.includes("Tetto di consumo per card")).length,
   };
 }
 
@@ -253,7 +255,7 @@ describe("i tetti nascono spenti", () => {
 
 describe("il freno, a tetto impostato", () => {
   it("la card oltre il tetto non fa partire il turno successivo, e lo dice una volta", async () => {
-    const h = harness();
+    const h = harness({ quotaPointsPerUsd: () => 0.05 });
     board(h);
     h.svc.setSpendCaps({ perTaskCents: 2_500 });
     seedTask(h.db, "f1", { costCents: 2_740 });
@@ -265,8 +267,39 @@ describe("il freno, a tetto impostato", () => {
     // One line per episode, with the two numbers that make it checkable.
     expect(h.spendNotes("f1")).toBe(1);
     const note = h.comments("f1").join("\n");
-    expect(note).toContain("27.40 USD");
-    expect(note).toContain("25.00 USD");
+    expect(note).toContain("Tetto di consumo per card raggiunto: ≈1,4% sett. su un tetto di ≈1,3% sett. Il turno successivo non parte.");
+    // The words change, the threshold does not.
+    expect(h.svc.getSpendCaps().perTaskCents).toBe(2_500);
+  });
+
+  it("without a measured rate the card reads tokens, and a rate that throws does not open the brake", async () => {
+    const h = harness({ quotaPointsPerUsd: () => { throw new Error("no reading"); } });
+    board(h);
+    h.svc.setSpendCaps({ perTaskCents: 2_500 });
+    seedTask(h.db, "f3", { costCents: 2_740 });
+    h.db.run("UPDATE tasks SET agent_tokens = 1200000 WHERE id = 'f3'");
+
+    await h.dispatcher.tick(PID);
+    await flush();
+
+    expect(h.turns.length).toBe(0);
+    expect(h.comments("f3").join("\n")).toContain("raggiunto: 1,2 M token su un tetto di ≈1,1 M token.");
+  });
+
+  it("the 24h sentence reads quota with a rate, and the ledger's own tokens without one", () => {
+    for (const [rate, words] of [[0.05, "≈1,8% sett. nelle ultime 24h su un tetto di ≈1,5% sett."], [null, "2 M token nelle ultime 24h su un tetto di ≈1,7 M token"]] as const) {
+      const h = harness();
+      h.svc.setSpendCaps({ perDayCents: 3_000 });
+      seedTask(h.db, "d9", { costCents: 7_200 });
+      h.db.run("UPDATE tasks SET agent_tokens = 4000000 WHERE id = 'd9'");
+      // Half of the card's life is inside the window: half of its tokens too.
+      h.db.run("INSERT INTO agent_spend (task_id, at, cents) VALUES ('d9', ?, 3600), ('d9', ?, 3600)", [new Date(Date.now() - 60_000).toISOString(), new Date(Date.now() - 48 * 3_600_000).toISOString()]);
+      const brake = createSpendBrake({
+        getSpendCaps: () => h.svc.getSpendCaps(), spent24hCents: () => h.svc.agentSpend().cents24h, clearsAtMs: () => null,
+        tokens24h: () => h.svc.agentTokens24h(), pointsPerUsd: () => rate, log: () => {},
+      });
+      expect(daySpendSentence(brake.dayBlock()!)).toStartWith(`Tetto di consumo giornaliero raggiunto (${words}).`);
+    }
   });
 
   it("sotto il tetto non cambia niente: la card parte", async () => {

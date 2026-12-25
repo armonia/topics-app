@@ -15,11 +15,10 @@
  *
  * Everything lives in dot-folders at the first level, which the scan skips, and
  * nothing lives inside a checkout (a file there would show up in `git status`).
- * A folder without a marker is only ever listed. A quarantined folder is deleted
+ * A folder without a marker is only ever listed. A quarantined folder goes to the Trash
  * after N days, and until then it can be moved back by hand.
  */
 import { existsSync, lstatSync, mkdirSync, readdirSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
-import { rm } from "node:fs/promises";
 import { basename, dirname, join, relative, isAbsolute, sep } from "node:path";
 
 export const ROOT_SENTINEL_FILE = ".topics-worktree-root";
@@ -160,15 +159,15 @@ export function listQuarantine(root: string): QuarantinedFolder[] {
 }
 
 /**
- * Deletes what has been in quarantine for `days` days or more. Only real
- * directories exactly three levels under `{root}/.quarantine` are deleted (a
- * link is unlinked by `rm`, never followed). Returns how many went.
+ * Takes away what has been in quarantine for `days` days or more. Only real
+ * directories exactly three levels under `{root}/.quarantine` go (never a link).
+ * `takeAway` answers false when the folder stays. Returns how many went.
  */
 export async function purgeQuarantine(
   root: string,
   days: number,
-  now: number = Date.now(),
-  fsRm: (path: string) => Promise<void> = (p) => rm(p, { recursive: true, force: true }),
+  now: number,
+  takeAway: (path: string) => Promise<boolean>,
   heldNow?: (path: string) => Promise<string | null>,
 ): Promise<number> {
   const base = join(root, QUARANTINE_DIR);
@@ -180,7 +179,7 @@ export async function purgeQuarantine(
     try { if (!lstatSync(q.path).isDirectory()) continue; } catch { continue; }
     // Moved while a process worked in it: the process followed the folder here.
     if (await heldNow?.(q.path)) continue;
-    await fsRm(q.path);
+    if (!(await takeAway(q.path))) continue;
     purged++;
     // Empty day and slug folders go too; a non-empty one stays (rmdir refuses).
     for (const dir of [dirname(q.path), dirname(dirname(q.path))]) { try { rmdirSync(dir); } catch { /* not empty */ } }

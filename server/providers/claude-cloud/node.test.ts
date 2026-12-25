@@ -144,6 +144,30 @@ describe("nodo cloud", () => {
     expect(sh(["show", `${r1.deliveryBranch}:b.txt`], checkout)).toBe("fatto nel cloud");
   });
 
+  test("a restart between the delivery report and the bundle download reports the same delivery again", async () => {
+    const cloud = fakeCloud();
+    const statePath = join(root, "state-delivered", "runs.json");
+    const client = () => createCloudNodeClient({ api: cloud.api, repoPathOfTask: () => checkout, statePath });
+    const a = client();
+    const { runId } = await a.createRun({ body: { ...body, originTaskId: "de11fe4ed000", originUrl: origin } });
+    await a.readRun({ runId });
+    const tip = cloud.work();
+    cloud.events.push({ type: "result", subtype: "success", uuid: "r1", result: "done" });
+    expect((await a.readRun({ runId })).deliveryCommit).toBe(tip);
+
+    // A new process: it has nothing but the state file.
+    const b = client();
+    await b.readRun({ runId });
+    const again = await b.readRun({ runId });
+    expect(again.status).toBe("review");
+    expect(again.deliveryCommit).toBe(tip);
+    expect((await b.fetchBundle({ runId })).empty).toBe(false);
+
+    // Cancelled by the board (the card moved on): forgotten.
+    await client().cancelRun({ runId });
+    expect(JSON.parse(readFileSync(statePath, "utf8"))).toEqual({});
+  });
+
   test("preparing the bundle pulls no tag and runs neither the user's hooks nor git maintenance", async () => {
     const cloud = fakeCloud();
     // What the throwaway repo holds right after its fetch: it is deleted once the bundle is read.

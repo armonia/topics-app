@@ -5,7 +5,7 @@
  */
 import '../../lib/i18n-board-words';
 import { AlignJustify, CheckCircle2, Columns3, Equal, List, RectangleVertical, SquareKanban, Table2, UsersRound, Workflow } from 'lucide-react';
-import { useRef } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { useT } from '../../hooks/useT';
 import { BOARD_DENSITIES, type BoardDensity, type BoardGroupBy } from './boardGeometry';
 import { groupKeysFor } from './boardGrouping';
@@ -133,10 +133,12 @@ export function DensitySlider({ value, onChange }: { value: BoardDensity; onChan
 const selectClass = `${TOOLBAR_CONTROL_H} min-w-0 max-w-32 shrink !py-0 text-compact`;
 
 /** «Group by» and, once the first is chosen, «then by»: two levels at most. */
-export function GroupSelectors({ view, hasProjects, groupBy, thenBy, onGroupBy, onThenBy }: {
+export function GroupSelectors({ view, hasProjects, groupBy, thenBy, onGroupBy, onThenBy, commands }: {
   view: DetailLevel; hasProjects: boolean;
   groupBy: BoardGroupBy; thenBy: BoardGroupBy;
   onGroupBy: (next: BoardGroupBy) => void; onThenBy: (next: BoardGroupBy) => void;
+  /** Commands under the first list (the goals', which gather cards too). */
+  commands?: (close: () => void) => ReactNode;
 }) {
   const tr = useT();
   const keys = groupKeysFor(view, hasProjects);
@@ -150,7 +152,7 @@ export function GroupSelectors({ view, hasProjects, groupBy, thenBy, onGroupBy, 
     <Select<BoardGroupBy>
       testId="board-group-by" ariaLabel={tr('board.groupBy.label')}
       value={(first === 'none' ? '' : first) as BoardGroupBy} options={optionsFor(null)} onChange={onGroupBy}
-      className={selectClass} placeholder={tr('board.groupBy.label')}
+      className={selectClass} placeholder={tr('board.groupBy.label')} footer={commands}
     />
     {first !== 'none' && (
       <Select<BoardGroupBy>

@@ -7,8 +7,9 @@ import { mobileDrawerStyle } from '../hooks/useSidebarSwipe';
 import type { useMenuPreferences } from '../hooks/useUserMenuHost';
 import type { useSidebarState } from '../hooks/useSidebarState';
 import type { useWebSocket } from '../hooks/useWebSocket';
+import { useOutageShown } from '../lib/connectionProgress';
 import { OPEN_INBOX_EVENT } from '../lib/inboxEvents';
-import { COLUMN_GAP, ROW_INSET, SIDEBAR_SCROLL_BOTTOM_PROPERTY, SIDEBAR_SCROLL_TOP_PROPERTY, TAB_BUTTON_PX, chromeRowPx } from '../lib/selectionStyles';
+import { COLUMN_GAP, ROW_INSET, SIDEBAR_FLOAT_GROUND, SIDEBAR_SCROLL_BOTTOM_PROPERTY, SIDEBAR_SCROLL_TOP_PROPERTY, TAB_BUTTON_PX, chromeRowPx } from '../lib/selectionStyles';
 import { NEXT_WAITING_EVENT } from '../state/waitingQueue';
 import { SidebarHeader } from './SidebarHeader';
 import type { TopicsMenuState } from './useTopicsMenu';
@@ -57,6 +58,7 @@ export function AppSidebar({
   handleReopenClosedTab, openHistoryUrl, handleQuickCreateTopic, handleStandaloneAddPane,
   boardInFront, handleMobileBoardToggle, waitingCount, children,
 }: AppSidebarProps) {
+  const outage = useOutageShown();
   // The foot floats over the end of the list, and its height changes with what
   // it has to say (a banner, an alarm): the list reserves what it measures.
   const footRef = useRef<HTMLDivElement>(null);
@@ -186,6 +188,10 @@ export function AppSidebar({
           [SIDEBAR_SCROLL_BOTTOM_PROPERTY as string]: isMobile
             ? 'calc(var(--mobile-chrome-h, 0px) + var(--mobile-transport-h, 0px))'
             : 'var(--sidebar-foot-h, 0px)',
+          // The ground of the header and of the foot is drawn as a tab: the rows' side inset, and a tab's
+          // height inside the header's row (`.sidebar-float` in index.css).
+          ['--sidebar-float-inset' as string]: `${ROW_INSET}px`,
+          ['--sidebar-head-inset' as string]: `${(chromeRowPx(tabStrip) - TAB_BUTTON_PX) / 2}px`,
         }}
       >
 
@@ -207,7 +213,7 @@ export function AppSidebar({
         {/* topicsError ("Using cached data, server unreachable") moved to the
             bottom SidebarStatusBar, see <SidebarStatusBar dataNotice={…} />. */}
 
-        <div ref={sidebarContentRef} className="flex-1 flex flex-col min-h-0" data-testid="sidebar-topic-list">
+        <div ref={sidebarContentRef} className="sidebar-float-list flex-1 flex flex-col min-h-0" data-testid="sidebar-topic-list">
           {children}
         </div>
 
@@ -222,6 +228,7 @@ export function AppSidebar({
             390x844: only its eyebrow and the X peeked out, and a tap on the
             centre of the reload button landed on the search button. */}
         <div ref={footRef} className={isMobile ? 'contents' : 'sidebar-float sidebar-float-bottom bottom-0'}>
+        {!isMobile && <span aria-hidden className={SIDEBAR_FLOAT_GROUND} />}
         <div
           data-update-slot
           className="flex flex-shrink-0 flex-col gap-1.5 empty:hidden"
@@ -288,7 +295,7 @@ export function AppSidebar({
           identity band stays desktop-only, which is the other half. */}
       {isMobile && (
         <ErrorBoundary fallbackMessageKey="crash.transportBand">
-          <MobileTransportBand wsStatus={wsStatus} dataNotice={topicsError} keyboardVisible={viewportHeight !== null} />
+          <MobileTransportBand wsStatus={wsStatus} dataNotice={topicsError} keyboardVisible={viewportHeight !== null} drawerOpen={!sidebarCollapsed} />
         </ErrorBoundary>
       )}
 
@@ -326,7 +333,7 @@ export function AppSidebar({
         // an empty queue it opens the Waiting page (the Inbox's Now) instead
         // of staying mute. One prop, so detaching it silences both branches.
         onNextWaiting={() => window.dispatchEvent(new CustomEvent(waitingCount === 0 ? OPEN_INBOX_EVENT : NEXT_WAITING_EVENT))}
-        loadAlarm={wsStatus !== 'connected' || !!topicsError}
+        loadAlarm={outage || !!topicsError}
       />
     </>
   );

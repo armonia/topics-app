@@ -19,6 +19,7 @@ import { resetPaneStore } from "./helpers/api-fixtures";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
 import { E2E_BASE, E2E_HOME } from "./helpers/test-server";
 import { VIDEO_ON } from "./video-evidence";
+import { openAutomations } from "./helpers/agents-door";
 
 hermetic(test);
 test.use({ video: VIDEO_ON });
@@ -42,12 +43,12 @@ const channelsOf = async (page: Page, name: string) =>
     .projects.find((project) => project.id === projectIds.get(name))!.channelChats;
 
 async function cleanJobs(page: Page) {
-  for (const job of await jobsOf(page)) await page.request.delete(`${E2E_BASE}/api/scheduled-jobs/${job.id}`);
+  for (const job of await jobsOf(page)) await page.request.delete(`${E2E_BASE}/api/scheduled-jobs/${job.id}`, { headers: { "X-Topics-Action-Origin": "interface" } });
 }
 
 async function openPanel(page: Page) {
   await goToApp(page);
-  await page.getByTestId("sidebar-automations").click();
+  await openAutomations(page);
   const panel = page.getByTestId("automations-pane").getByTestId("project-links");
   await expect(panel).toBeVisible({ timeout: 20_000 });
   return panel;
@@ -85,6 +86,7 @@ test.beforeEach(async ({ page }) => {
   }
   for (const name of JOBS) {
     const response = await page.request.post(`${E2E_BASE}/api/scheduled-jobs`, {
+      headers: { "X-Topics-Action-Origin": "interface" },
       data: { name, enabled: false, schedule: { kind: "cron", expr: "0 9 * * *", tz: "UTC" }, action: { kind: "command", argv: ["true"], cwd: "/" } },
     });
     expect(response.ok(), await response.text()).toBe(true);
@@ -128,7 +130,7 @@ test("the proposals are confirmed by the person, one unticked, and undo takes th
   await expect(panel.getByTestId("pl-summary")).toHaveText("1 automazione da mettere nel suo progetto");
   expect(await placed(page)).toEqual(["Atlante: copia notturna"]);
   expect(await channelsOf(page, "Atlante")).toEqual(["700"]);
-  await expect(page.getByTestId("sj-row").filter({ hasText: "copia notturna" }).getByTestId("sj-row-project")).toHaveText("Atlante");
+  await expect(page.locator('[data-testid="automations-group"][data-group="name:Atlante"]')).toContainText("copia notturna");
   await page.screenshot({ path: `${SHOTS}/project-links-done-1440.png` });
 
   await page.getByRole("button", { name: "Annulla", exact: true }).click();
@@ -154,7 +156,11 @@ test("a refused proposal is not made again, and the rest is placed by hand", asy
   await page.getByRole("option", { name: "Bussola", exact: true }).click();
   await expect(panel.getByTestId("pl-confirm")).toHaveText("Metti 3 nei progetti");
   await panel.getByTestId("pl-confirm").click();
-  await expect(panel.getByTestId("pl-summary")).toHaveText("1 automazione e 1 canale senza progetto");
+  // Nothing is proposed any more: what is left is chosen from the heading of its own group.
+  const none = page.getByTestId("automations-pane").locator('[data-testid="automations-group"][data-group="none"]');
+  await expect(none.getByTestId("pl-open")).toHaveText("Scegli");
+  await none.getByTestId("pl-open").click();
+  await expect(none.getByTestId("project-links").getByTestId("pl-row")).toHaveCount(2);
   expect(await placed(page)).toEqual(["Atlante: copia notturna", "Meteo del mattino"]);
 });
 
@@ -162,6 +168,7 @@ test("48 proposals: the confirm button stays in sight, and a phone reads every n
   await cleanJobs(page);
   await Promise.all(Array.from({ length: 48 }, async (_, i) => {
     const response = await page.request.post(`${E2E_BASE}/api/scheduled-jobs`, {
+      headers: { "X-Topics-Action-Origin": "interface" },
       data: { name: `Atlante: controllo settimanale delle pagine pubblicate numero ${i + 1}`, enabled: false, schedule: { kind: "cron", expr: "0 9 * * *", tz: "UTC" }, action: { kind: "command", argv: ["true"], cwd: "/" } },
     });
     expect(response.ok(), await response.text()).toBe(true);

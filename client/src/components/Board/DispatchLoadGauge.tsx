@@ -35,11 +35,11 @@ import {
   admissionVerdictText, dispatchLoadReading, gateCoreNumbers, limitDerivation,
   loadToneClass, loadWordKey, nodeStatusLine, verdictSentence, type DispatchLoadReading,
 } from './dispatchLoad';
+import { useQuotaShare } from '../../state/quotaRate';
 import { spendWhy } from './brakeText';
 import { MachineAxesLine, MachineBusyLine } from '../Shared/MachineBusyLine';
 import { pctPlaceholders } from '../../lib/machineBusy';
 import { DANGER_TEXT } from '../../lib/popoverStyles';
-import { spendLabel } from './spendFormat';
 import { budgetShare, capMode } from '../../lib/board';
 import { useCardLiveWeights } from '../../state/cardLiveWeights';
 import { fmtCostPct, fmtMem, liveWeightTotal } from './liveWeight';
@@ -158,6 +158,7 @@ function modeLine(cap: GlobalDispatchCap | null, tr: (k: string, v?: Record<stri
  */
 export function DispatchLoadGauge({ onOpenSettings }: { onOpenSettings?: () => void }) {
   const tr = useT();
+  const quotaShareOf = useQuotaShare();
   const locale = useActiveLocale();
   const s = useGlobalDispatchCap();
   const reading = dispatchLoadReading(s);
@@ -198,10 +199,10 @@ export function DispatchLoadGauge({ onOpenSettings }: { onOpenSettings?: () => v
         aria-valuemax={reading.limit != null && Number.isFinite(reading.limit) ? reading.limit : undefined}
         aria-label={phrase}
         title={phrase}
-        className={`tap-expand-y flex items-center gap-1 rounded px-1 py-0.5 text-mini font-medium normal-case tracking-normal tabular-nums hover:bg-black/5 dark:hover:bg-white/10 ${loadToneClass(reading)}`}
+        className={`tap-expand-y flex min-w-0 items-center gap-1 rounded px-1 py-0.5 text-mini font-medium normal-case tracking-normal tabular-nums hover:bg-black/5 dark:hover:bg-white/10 ${loadToneClass(reading)}`}
       >
         <LoadRing reading={reading} size={12} />
-        <span data-testid="dispatch-load-word">{tr(loadWordKey(reading, !!spend))}</span>
+        <span data-testid="dispatch-load-word" className="truncate">{tr(loadWordKey(reading, !!spend))}</span>
       </button>
       <Menu open={open} anchorRef={btnRef} onClose={() => setOpen(false)} width="list" testId="dispatch-load-popover">
         <div className="space-y-2 px-3 py-2.5 text-mini leading-snug text-app-text-secondary">
@@ -223,7 +224,7 @@ export function DispatchLoadGauge({ onOpenSettings }: { onOpenSettings?: () => v
               chip's own popover). */}
           {spend && (
             <p className={`tabular-nums ${DANGER_TEXT}`} data-testid="dispatch-load-spend">
-              {spendWhy(spend, now, tr, locale)}
+              {spendWhy(spend, now, tr, locale, quotaShareOf)}
             </p>
           )}
 
@@ -270,7 +271,7 @@ export function DispatchLoadGauge({ onOpenSettings }: { onOpenSettings?: () => v
               {nodeLine && <p className="tabular-nums" data-testid="dispatch-load-nodes">{nodeLine}</p>}
               {reading.frozen > 0 && <p className="tabular-nums">{tr('board.gauge.frozen', { n: reading.frozen })}</p>}
               {s.spend && (
-                <p className="tabular-nums">{tr('board.gauge.spendToday', { amount: spendLabel(s.spend.cents24h) })}</p>
+                <p className="tabular-nums">{tr('board.gauge.spendToday', { amount: quotaShareOf(s.spend.cents24h / 100) })}</p>
               )}
             </div>
           </details>

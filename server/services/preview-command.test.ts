@@ -1,7 +1,7 @@
 /**
  * @covers KANBAN-23
  */
-import { describe, it, expect, beforeEach, afterEach } from "bun:test";
+import { describe, it, expect, beforeEach, afterEach, test } from "bun:test";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
@@ -84,5 +84,19 @@ describe("the preview server runs on the node (devremote), not on the Mac", () =
     expect(resolvePreviewCommand(dir, {}, () => null)!.cmd[0]).not.toBe("bash");
     expect(resolvePreviewCommand(dir, { TOPICS_PREVIEW_LOCAL: "1" }, has)!.cmd[0]).not.toBe("bash");
     expect(resolvePreviewCommand(dir, { TOPICS_PREVIEW_CMD: "x y" }, has)!.cmd).toEqual(["x", "y"]);
+  });
+});
+
+describe("on this machine no `bun run` launcher stays beside the script", () => {
+  test("a contract script that only runs one file is spawned as that file", () => {
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ scripts: { "preview:worktree": "bun run scripts/preview-worktree.ts" } }));
+    writeFileSync(join(dir, "bun.lock"), "");
+    expect(resolvePreviewCommand(dir, {}, () => null)!.cmd).toEqual(["bun", "scripts/preview-worktree.ts"]);
+  });
+
+  test("a script with flags keeps its launcher", () => {
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ scripts: { "preview:worktree": "bun --watch server.ts" } }));
+    writeFileSync(join(dir, "bun.lock"), "");
+    expect(resolvePreviewCommand(dir, {}, () => null)!.cmd).toEqual(["bun", "run", "preview:worktree"]);
   });
 });

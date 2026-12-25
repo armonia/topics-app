@@ -28,7 +28,7 @@
       "noise_ms": 0.12
     },
     "all_boards_tasks": {
-      "median_ms": 3.47,
+      "median_ms": 4.2,
       "noise_ms": 0.14
     },
     "dispatch_capacity": {

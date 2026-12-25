@@ -32,8 +32,9 @@
  *                                                  (reads the database read-only: --db, TOPICS_DB, DATA_DIR, or the
  *                                                  `data/topics.db` of this repo's main checkout)
  *
- * `--apply` obeys the machine setting `worktree_gc_mode`, read from that database: with `list` (the
- * default), or when it cannot be read, both passes print what they would do and remove nothing.
+ * `--apply` obeys the machine setting `worktree_gc_mode`, read from that database: with `list`, or when
+ * it cannot be read, both passes print what they would do and remove nothing; with `saved` (the default)
+ * they take only what `server/services/cleanup-gate.ts` calls saved in full, and slim nothing.
  * Commits only a folder's reflog, autostash or private refs reach are put under a ref before it goes.
  *
  * Only the folder goes (`trash`, never `rm`): the branch stays, and so does every commit on it.
@@ -208,8 +209,26 @@ if (import.meta.main && process.argv.includes("--check")) {
   // checkouts are worktree-gc's, never this script's. Without a database, only the default.
   const { dbPath } = findDatabase();
   const { rootsOfDatabase, worktreeGcModeOfDatabase } = await import("../server/services/worktree-root-check");
-  const listOnly = (): boolean => worktreeGcModeOfDatabase(dbPath) === "list";
+  const { cleanupMode } = await import("../server/services/worktree-gc-mode");
+  const { sweepReportDir } = await import("../server/services/worktree-idle-sweep");
+  // The switch-off file, a `list` in the server's environment and the first round hold this command too.
+  const modeNow = () => cleanupMode(sweepReportDir(), worktreeGcModeOfDatabase(dbPath));
+  const listOnly = (): boolean => modeNow().mode === "list";
   const apply = asked && !listOnly();
+  const { createCleanupGate } = await import("../server/services/cleanup-gate");
+  const { Database } = await import("bun:sqlite");
+  const { folderTrash, usesSystemTrash } = await import("../server/services/topics-trash");
+  // The same `trash` command this script has always used, found on the job's PATH.
+  const toTrash = async (path: string) => {
+    const r = spawnSync("trash", [path], { encoding: "utf8" });
+    return { ok: r.status === 0, error: r.error?.message ?? (r.stderr ?? "").trim() };
+  };
+  const registry = apply && dbPath ? new Database(dbPath, { readonly: true }) : null;
+  const gate = createCleanupGate({
+    road: "nightly", mode: () => modeNow().mode, held: () => modeNow().held, db: registry, reportDir: sweepReportDir(),
+    trash: usesSystemTrash() ? toTrash : folderTrash(registry),
+  });
+  if (asked) gate.begin();
   const { defaultWorktreeRootDir } = await import("../server/services/worktree-root");
   const boardRoots = dbPath ? (({ root, extraRoots }) => [root, ...extraRoots])(rootsOfDatabase(dbPath)) : [defaultWorktreeRootDir()];
   const rows = collect(repo, now, boardRoots).map((facts) => ({ facts, v: verdict(facts, now) }));
@@ -223,19 +242,22 @@ if (import.meta.main && process.argv.includes("--check")) {
   }
   const orphans = rows.filter((r) => r.v.orphan);
   const inside = rows.filter((r) => !r.facts.isMain && insideRepo(r.facts.path));
-  console.log(`\n${rows.length} worktrees, ${inside.length} inside the repo, ${orphans.length} orphans${apply ? "" : asked ? " (worktree_gc_mode is not `remove`: list only, nothing goes)" : " (dry run; --apply removes them)"}`);
+  console.log(`\n${rows.length} worktrees, ${inside.length} inside the repo, ${orphans.length} orphans${apply ? "" : asked ? ` (worktree_gc_mode: list only, nothing goes: ${modeNow().held ?? "the setting says list, or cannot be read"})` : " (dry run; --apply removes them)"}`);
   if (apply) {
     const { createOnlyCopyGuard, salvageCheckout } = await import("../server/services/worktree-gc-salvage");
     const { defaultRunGit } = await import("../server/services/own-commits");
     const onlyCopy = createOnlyCopyGuard(defaultRunGit, () => repo);
     for (const { facts } of orphans) {
       if (listOnly()) break;
-      const why = await onlyCopy.keeps({ id: facts.path, absPath: facts.path, projectId: "" }) ?? await salvageCheckout(facts.path, repo, defaultRunGit);
+      const folder = { path: facts.path, repo, branch: facts.branch };
+      // The gate twice: before a ref is written for a folder that stays, and right before it goes.
+      const why = await gate.unsaved(folder) ?? await onlyCopy.keeps({ id: facts.path, absPath: facts.path, projectId: "" })
+        ?? await salvageCheckout(facts.path, repo, defaultRunGit) ?? await gate.unsaved(folder);
       if (why) { console.log(`kept ${short(facts.path)}: ${why}`); continue; }
-      const r = spawnSync("trash", [facts.path]);
-      console.log(r.status === 0 ? `trashed ${short(facts.path)}` : `could not trash ${short(facts.path)} (exit ${r.status})`);
+      const stayed = await gate.remove(folder);
+      console.log(stayed ? `kept ${short(facts.path)}: ${stayed}` : `trashed ${short(facts.path)}`);
     }
-    if (orphans.length) git(["worktree", "prune"], repo);
+    if (orphans.length && !gate.savedOnly()) git(["worktree", "prune"], repo);
   }
 
   // Second pass, over every worktree of every known repository: the idle rule
@@ -256,6 +278,7 @@ if (import.meta.main && process.argv.includes("--check")) {
     const report = await runIdleSweep(entries, {
       apply,
       listOnly,
+      gate: asked ? gate : undefined,
       now,
       policy,
       openPaths: openPathsProbe(),
@@ -265,7 +288,12 @@ if (import.meta.main && process.argv.includes("--check")) {
     });
     console.log(`\n${summarizeSweep(report).replaceAll(homedir(), "~")}`);
     if (asked) console.log(`report: ${short(writeSweepReport(report))}`);
+    if (asked) {
+      const { removed, inTrashBytes } = await gate.report({ ...report.skipped, ...report.removalBlocked }, [...(report.unsaved ?? []), ...report.flagged.map((f) => ({ path: f.path, reason: "unpublished-commits" }))]);
+      console.log(`cleanup (${gate.mode()}): ${removed.length} folders removed, ${(inTrashBytes / 1e9).toFixed(1)} GB in the Trash (free only once it is emptied), trace in ${short(join(sweepReportDir(), "removals.jsonl"))}`);
+    }
   } finally {
     cards.close();
+    registry?.close();
   }
 }

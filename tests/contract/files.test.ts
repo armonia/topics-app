@@ -32,7 +32,7 @@ describe("files and git", () => {
     test(name, async () => {
       cases ??= filesScenarios(target, filesFixturePaths(target.home));
       const c = cases[i]!;
-      contract.check(`${c.method} ${name}`, await answer(target, target.home, c));
+      contract.check(`${c.method} ${name}`, await answer(target, target.home, c), c.match);
     }, 30_000);
   }
 });

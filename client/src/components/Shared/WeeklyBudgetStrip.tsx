@@ -6,7 +6,7 @@
 import { useState } from 'react';
 import { Gauge } from 'lucide-react';
 import { useT } from '../../hooks/useT';
-import { answerWeeklyBudget, formatPct, useSessionBudgetPath, useWeeklyBudget } from '../../hooks/useWeeklyBudgets';
+import { answerWeeklyBudget, formatPct, useSessionBudgetPath, useWeeklyBudget, WEEKLY_ANSWER_ERROR } from '../../hooks/useWeeklyBudgets';
 import { CHAT_STRIP } from '../../lib/chatStripStyles';
 
 const BTN = 'rounded px-2 py-1 text-mini font-medium coarse:min-h-11 hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-40';
@@ -17,13 +17,13 @@ export function WeeklyBudgetStrip({ projectPath, sessionKey, surface }: { projec
   const sessionPath = useSessionBudgetPath(sessionKey);
   const row = useWeeklyBudget(sessionPath ?? projectPath);
   const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState<'failed' | 'passed' | 'left' | null>(null);
+  const [note, setNote] = useState<keyof typeof WEEKLY_ANSWER_ERROR | 'passed' | 'left' | null>(null);
   if (!row || !row.over || note === 'left') return null;
   const answer = async (action: 'continue' | 'raise' | 'leave') => {
     setBusy(true);
-    const ok = await answerWeeklyBudget(row.hubProject, action, action === 'raise' ? row.suggestedRaisePct : undefined);
+    const outcome = await answerWeeklyBudget(row.hubProject, action, action === 'raise' ? row.suggestedRaisePct : undefined);
     setBusy(false);
-    setNote(!ok ? 'failed' : action === 'continue' ? 'passed' : action === 'leave' ? 'left' : null);
+    setNote(outcome !== 'ok' ? outcome : action === 'continue' ? 'passed' : action === 'leave' ? 'left' : null);
   };
   return (
     <div
@@ -37,7 +37,7 @@ export function WeeklyBudgetStrip({ projectPath, sessionKey, surface }: { projec
           {tr('weeklyBudget.strip.title', { used: formatPct(row.usedPct), cap: formatPct(row.capPct) })}
         </div>
         <div className="text-mini text-amber-700 dark:text-amber-300">
-          {note === 'failed' ? tr('weeklyBudget.strip.failed') : note === 'passed' ? tr('weeklyBudget.strip.passed') : tr('weeklyBudget.strip.detail')}
+          {note === 'failed' || note === 'person_only' ? tr(WEEKLY_ANSWER_ERROR[note]) : note === 'passed' ? tr('weeklyBudget.strip.passed') : tr('weeklyBudget.strip.detail')}
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-1">
