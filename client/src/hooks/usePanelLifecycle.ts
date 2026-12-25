@@ -91,6 +91,8 @@ import { applyMessagePreview, clearTopicPreview, hydrateTopicPreviews } from '..
 import { isMachineRow } from '../components/Chat/machineRow';
 import { ownTurnEcho } from './senderAlsoSees';
 import { resolveTerminalBrowserContext } from '../state/browserSpawner';
+import { claimAgentPage } from '../components/Browser/agentPageFiling';
+import { useAgentPageFiling } from '../components/Browser/useAgentPageFiling';
 import {
   buildTerminalSessionBody,
   normalizeTerminalAgent,
@@ -1028,6 +1030,11 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     }
   }, [isMobile, setSidebarCollapsed, openPanelsRef, topicsRef, owningRenderedProject, closedTabs, removeClosedTab]);
 
+  // A chat that is not on screen still owns the pages of its agent.
+  const agentPageDeps = useAgentPageFiling({
+    isMobile, topics, openPanelsRef, focusedPanelIdRef, owningRenderedProject, onWSMessage,
+  });
+
   // Server fallback for open_browser_pane: when the normal broadcast
   // (browser:navigate / browser:open-near-pane) mounted NO visible pane in any
   // rendered cell — because the spawner terminal/topic isn't a tab anywhere — the
@@ -1040,6 +1047,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
   useEffect(() => {
     return onWSMessage((msg) => {
       if (msg.type === 'browser:force-open' && msg.contextId) {
+        if (claimAgentPage({ ...msg, contextId: msg.contextId }, agentPageDeps())) return;
         // A project window may already OWN this browser: it claimed the earlier
         // `browser:open-near-pane` (the spawner terminal/chat is a tab in its
         // layout) and mounted the pane beside that pane. force-open is only a
@@ -1100,7 +1108,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
         openBrowserPane(msg.contextId);
       }
     });
-  }, [onWSMessage, openBrowserPane, owningRenderedProject, openPanelsRef, topicsRef]);
+  }, [onWSMessage, openBrowserPane, owningRenderedProject, openPanelsRef, topicsRef, agentPageDeps]);
 
   // Reconcile: a browser pane OWNED by a project window must never ALSO live at
   // the app level (group:default). The force-open fallback racing a project's

@@ -6,6 +6,11 @@ import { isTauri } from './shell/index';
 import { tauriInvoke } from './shell/tauri';
 import { popOutTopics, isTopicShownInMain, reattachTopicToMain } from './popOutTopic';
 import { focusBrowserContextLive } from './focusBrowserContext';
+import { openTopicInApp } from './deepLinkEntry';
+import { onTopicWindowDoor, topicWindowOnScreen } from './topicWindowDoor';
+import { findTopicOfPage, refreshTopicPages } from '../state/topicBrowserPages';
+import { isTopicShownInAnotherWindow } from '../state/windowPresence';
+import { showChatOfPage } from './showChatOfPage';
 import { isMainWindow } from './windowRole';
 import {
   handleLoginDone,
@@ -18,6 +23,14 @@ import {
 
 export function handleLoginRequestLive(req: LoginRequest): Promise<LoginRequestOutcome> {
   return handleLoginRequest(req, {
+    showChat: (contextId, topicId) => showChatOfPage(contextId, topicId, {
+      refresh: refreshTopicPages,
+      owner: findTopicOfPage,
+      onScreen: topicWindowOnScreen,
+      elsewhere: (id) => !isMainWindow() || isTopicShownInAnotherWindow(id),
+      open: (id) => { openTopicInApp({ topicId: id }); },
+      onDoor: onTopicWindowDoor,
+    }),
     focusTab: (contextId) => { void focusBrowserContextLive({ contextId, reopen: false }); },
     popOut: (topicId) => popOutTopics([topicId]),
     shownInMain: isTopicShownInMain,

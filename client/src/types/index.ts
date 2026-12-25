@@ -1080,6 +1080,15 @@ export interface WSBrowserForceOpenMessage {
   /** Deterministic browser contextId to mount the visible pane under. */
   contextId: string;
   url: string;
+  /** The parent chat of a sub-agent: its window takes the page. */
+  hostTopicId?: string;
+}
+/** An agent-owned chat's page: filed in a chat window, never tiled. */
+export interface WSBrowserFileSheetMessage {
+  type: 'browser:file-sheet';
+  contextId: string;
+  url: string;
+  hostTopicId: string;
 }
 /**
  * Task-owned browser open (feature-flagged, server env TOPICS_TASK_BROWSER):
@@ -1114,6 +1123,9 @@ export interface WSBrowserOpenTaskTabMessage {
 export interface WSBrowserClosePaneMessage {
   type: 'browser:close-pane';
   contextId: string;
+  /** Set by the agent's close: the sheet in the chat window goes too. */
+  closeSheet?: boolean;
+  hostTopicId?: string;
 }
 /**
  * Remote pane focus (browser_focus_tab MCP tool / REST): every window that
@@ -1389,6 +1401,7 @@ export type WSMessage =
   | WSBrowserNavigateMessage
   | WSBrowserOpenNearPaneMessage
   | WSBrowserForceOpenMessage
+  | WSBrowserFileSheetMessage
   | WSBrowserOpenTaskTabMessage
   | WSBrowserClosePaneMessage
   | WSBrowserFocusPaneMessage

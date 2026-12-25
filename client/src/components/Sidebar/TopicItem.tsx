@@ -38,6 +38,7 @@ import { QuestionsChip } from './QuestionsChip';
 import { useQuestionsHere } from './questionPlaces';
 import { openChatWithQuestions, NO_QUESTIONS, beyondQuestions, useQuestionsByChat } from '../../state/chatQuestions';
 import { ChildrenChip, TopicCardsChip, type TopicCardsChipState } from './TopicCardsNest';
+import { TopicPagesChip, type TopicPagesChipState } from './TopicPagesNest';
 import { TopicColorDot } from '@/components/Shared/TopicColorDot';
 import { CHANNEL_MARKS } from '@/lib/brandIcons';
 import { topicColorInk } from '@/lib/topicColor';
@@ -122,6 +123,8 @@ interface TopicItemProps {
    *  which opens the chat's children under the row (the tree draws them).
    *  Absent = none. */
   cards?: TopicCardsChipState;
+  /** The pages of the chat's browser window, counted like its other children. */
+  pages?: TopicPagesChipState;
   /** Move by drag (card 43ff321b): a chat dropped on the middle half of this
    *  row goes under this chat. One object for the whole sidebar (the row is
    *  `memo`); the top and bottom quarters stay the list's reorder. */
@@ -160,6 +163,7 @@ export const TopicItem = memo(function TopicItem({
   touchDrag,
   worktree,
   cards,
+  pages,
   nestDrop,
 }: TopicItemProps) {
   // Depth indent lives on the LEFT MARGIN, not padding — so a sub-tab's CARD
@@ -570,6 +574,7 @@ export const TopicItem = memo(function TopicItem({
       <span className={foldsChildren ? WIDE_ROW_ONLY : 'contents'}>
         {subagents && subagents.count > 0 && <SubagentsChip state={subagents} onFill={onFill} />}
         {cards && <TopicCardsChip state={cards} onFill={onFill} />}
+        {pages && <TopicPagesChip state={pages} onFill={onFill} />}
       </span>
       {foldsChildren && <span className={NARROW_ROW_ONLY}><ChildrenChip subagents={subagents} cards={cards} onFill={onFill} /></span>}
       {worktree && <WorktreeChip worktree={worktree} onFill={onFill} yields={asks} />}

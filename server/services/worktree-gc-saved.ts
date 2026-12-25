@@ -9,6 +9,7 @@
 import { existsSync, lstatSync, readlinkSync, realpathSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { captureWithDeadline } from "../lib/bounded-capture";
+import { isRebuiltOrCopied } from "../lib/own-ignored-file";
 import { isInsideDir } from "../lib/path-containment";
 import { readProcessCwds, type ProcessRead } from "../lib/process-cwds";
 import { SUBAGENT_RESUME_WINDOW_MS } from "../lib/subagent-store";
@@ -99,16 +100,20 @@ export const isKeptByStatus = (line: string): boolean => line.trim() !== "" && !
 
 /**
  * The first file git does not hold: changed, never added, or ignored. Asked of git by presence, never by name: `out/`,
- * `build/` and `*.log` are regenerable only until a person puts a video in there. Tool leftovers count too.
+ * `build/` and `*.log` are regenerable only until a person puts a video in there. An ignored path lets the folder go only
+ * when every single file in it is a known script output or a byte copy of the one in `repo` (`isRebuiltOrCopied`).
  */
-export async function fileOnlyInFolder(path: string, git: GitRunner): Promise<string | null> {
+export async function fileOnlyInFolder(path: string, repo: string, git: GitRunner): Promise<string | null> {
   // `matching`: the path the ignore rule names (`client/node_modules/`), neither each file inside it nor the folder above.
   const status = await git(path, ["--no-optional-locks", "status", "--porcelain=v1", "--ignored=matching", "--ignore-submodules=none"]);
   if (status.code !== 0) return "git non risponde";
   const lines = status.stdout.split("\n").filter(isKeptByStatus);
   const changed = lines.find((l) => !l.startsWith("!! "));
   if (changed) return `file non salvati: ${changed.slice(3)}`;
-  return lines[0] ? `file ignorato suo: ${lines[0].slice(3)}` : null;
+  for (const l of lines) {
+    if (!(await isRebuiltOrCopied(l.slice(3), path, repo))) return `file ignorato suo: ${l.slice(3)}`;
+  }
+  return null;
 }
 
 function namesOf(path: string): string[] {
@@ -178,7 +183,7 @@ export async function notFullySaved(f: CleanupFolder, src: SavedSources): Promis
     const user = usedBy(f, names, branches, src.db, (src.now ?? Date.now)());
     if (user) return user;
 
-    const early = await fileOnlyInFolder(f.path, git);
+    const early = await fileOnlyInFolder(f.path, f.repo, git);
     if (early) return early;
     const only = await onlyInFolder(f.path, f.repo, git);
     if (only) return only;
@@ -195,7 +200,7 @@ export async function notFullySaved(f: CleanupFolder, src: SavedSources): Promis
     const inside = processes.find((p) => names.some((n) => isInsideDir(p.cwd, n)));
     if (inside) return `processo nella cartella: ${inside.command || "senza nome"}`;
     // The files again, last of all: the questions above take seconds, and somebody may have written meanwhile.
-    return await fileOnlyInFolder(f.path, git);
+    return await fileOnlyInFolder(f.path, f.repo, git);
   } catch (err) {
     return `lettura fallita: ${(err as Error)?.message ?? err}`;
   }
