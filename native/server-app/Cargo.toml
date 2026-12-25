@@ -54,3 +54,6 @@ topics-server-terminals = { path = "../server-terminals" }
 topics-server-usage = { path = "../server-usage" }
 topics-server-voice-call = { path = "../server-voice-call" }
 topics-server-worktrees = { path = "../server-worktrees" }
+
+[dev-dependencies]
+tower = { version = "0.5", default-features = false, features = ["util"] }
