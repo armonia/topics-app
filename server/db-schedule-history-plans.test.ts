@@ -50,9 +50,9 @@ describe("the schedule over a long history", () => {
       VALUES ('r1', 'j1', 'k1', ?, 'error', ?, ?)`).run(now.toISOString(), now.toISOString(), now.toISOString());
 
     const seen: string[] = [];
-    const tapped = tapping(db, seen);
-    createScheduleEngine(tapped, { now: () => now, executors: {} }).tick();
-    await createRunDelivery({ db: tapped, now: () => now, settings: () => ({}), alert: () => {}, sender: (async () => {}) } as never).sweep();
+    const spied = tapping(db, seen);
+    createScheduleEngine(spied, { now: () => now, executors: {} }).tick();
+    await createRunDelivery({ db: spied, now: () => now, settings: () => ({}), alert: () => {}, sender: (async () => {}) } as never).sweep();
 
     const reads = seen.filter((sql) => /FROM scheduled_job_runs|JOIN scheduled_job_runs/.test(sql));
     const openCheck = reads.filter((sql) => sql.startsWith("SELECT 1 FROM scheduled_job_runs") && sql.includes("job_id = ?") && sql.includes("'pending'"));
