@@ -3948,8 +3948,7 @@
     ],
     "server/routes/tasks-land.ts": [
       "aperti",
-      "capturaConsegna",
-      "elenco"
+      "capturaConsegna"
     ],
     "server/routes/tasks-reap.ts": [
       "capturaConsegna",
