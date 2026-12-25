@@ -1,3 +1,8 @@
+/**
+ * The projects the new-tab field offers.
+ *
+ * @covers NEWTAB-ARC-02
+ */
 import { describe, expect, it } from 'bun:test';
 import { newTabProjectPaths } from './newTabProjects';
 
