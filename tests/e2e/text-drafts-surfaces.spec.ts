@@ -267,7 +267,8 @@ test.describe("Drafts of a card and of a worktree", () => {
     const title = "Fix the export button";
     await write(request, { text: title });
     const drawer = await openCard(page);
-    const open = () => drawer.getByTitle("Clicca per modificare il titolo").click();
+    // Not by its `title`: the tooltip takes the attribute away while the pointer rests there.
+    const open = () => drawer.getByTestId("task-brief-header").locator("p.cursor-text").click();
     // The field takes the focus as it opens, and nothing else in the card has it.
     const field = drawer.locator("textarea:focus");
     await open();
