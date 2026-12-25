@@ -623,7 +623,7 @@ describe("/api/media · a clip opened as a page starts stopped and muted", () =>
       const res = await get(name, headers);
       expect(res.headers.get("content-type")).toContain("text/html");
       const html = await res.text();
-      expect(html).toMatch(new RegExp(`<${tag} src="\\?path=[^"]+&amp;raw=1" controls muted`));
+      expect(html).toMatch(new RegExp(`<${tag} src="\\?path=[^"]+&amp;raw=1${tag === "video" ? "#t=0\\.001" : ""}" controls muted`));
       expect(html).not.toContain("autoplay");
     }
   });

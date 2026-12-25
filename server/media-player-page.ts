@@ -7,6 +7,7 @@
  * play. Subresources (`<video src>`, downloads) keep getting the bytes.
  */
 
+import { withFirstFrame } from "../shared/media-kind";
 import { escapeHtml } from "./lib/escape-html";
 import { wantsHtml } from "./media-error-page";
 
@@ -30,7 +31,8 @@ export function wantsPlayerPage(req: Request, url: URL, contentType: string): bo
 export function mediaPlayerResponse(url: URL, contentType: string, fileName: string): Response {
   const tag = contentType.toLowerCase().startsWith("audio/") ? "audio" : "video";
   // Query only: it resolves against the page's own path, behind any prefix.
-  const src = `${url.search}&${RAW_MEDIA_PARAM}=1`;
+  const file = `${url.search}&${RAW_MEDIA_PARAM}=1`;
+  const src = tag === "video" ? withFirstFrame(file, fileName) : file;
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${escapeHtml(fileName)}</title>
