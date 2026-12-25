@@ -165,6 +165,9 @@ describe("the setting is on and the front does not stay up", () => {
         // Whoever comes through a tunnel is not the owner.
         expect(status).toBe(401);
       }
+      // The panel says who answers, not what the switch asks for.
+      const why = mode === "silent" ? "notStarted" : "gaveUp";
+      await until(`the status says ${why}`, async () => (await call(target, "/api/system/status")).server.rustFront === why);
     } finally {
       await target.stop();
     }
