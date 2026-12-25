@@ -5,6 +5,7 @@ import path from 'path'
 import fs from 'fs'
 import { execSync } from 'node:child_process'
 import { virtuosoLastRowGrowth } from './virtuosoLastRowGrowth'
+import { keepFunctionScopes } from './keepFunctionScopes'
 
 // Plugin: swap icons/manifest to dev versions in dev mode only
 function devIconPlugin(): Plugin {
@@ -172,7 +173,7 @@ export default defineConfig({
     __APP_VERSION__: JSON.stringify(__appVersion),
     __BUILD_SHA__: JSON.stringify(__buildSha),
   },
-  plugins: [virtuosoLastRowGrowth(), devIconPlugin(), lastChangePlugin(), react(), tailwindcss(), dropLegacyKatexFonts(), precompressAssets()],
+  plugins: [virtuosoLastRowGrowth(), devIconPlugin(), lastChangePlugin(), react(), tailwindcss(), keepFunctionScopes(), dropLegacyKatexFonts(), precompressAssets()],
   resolve: {
     alias: {
       '@': path.resolve(__dirname, 'src'),
