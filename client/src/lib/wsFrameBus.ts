@@ -162,6 +162,13 @@ export function subscribeReconnect(handler: () => void): () => void {
   });
 }
 
+/** The first open of the page, once: what was read over HTTP before it has missed whatever changed until now. */
+export function subscribeFirstOpen(handler: () => void): () => void {
+  return subscribeLifecycle((event) => {
+    if (event === 'open' && opens === 1) handler();
+  });
+}
+
 export function dispatchLifecycle(event: WSLifecycleEvent): void {
   if (event === 'open') opens += 1;
   lastLifecycle = event;
