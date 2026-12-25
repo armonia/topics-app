@@ -13,6 +13,7 @@
  * Legacy mirrored runs remain owner-only. Delegated runs use a separate, capability-bound
  * credential minted by the execution computer after its installation owner approves the checkout and policy.
  */
+import { isOffLimits } from "../lib/shell-guard";
 import { runAliveAt } from "../services/node-run-liveness";
 import { existsSync, statSync } from "node:fs";
 import type { AppContext, RouteHandler } from "../types";
@@ -842,7 +843,7 @@ export function createNodesRouter(ctx: AppContext, opts: NodesRouterOpts): Route
       if (!got) return json({ error: "run not found", code: "not_found" }, 404);
       const wanted = url.searchParams.get("path") ?? "";
       const allowed = new Set(got.comments.flatMap((c) => c.media ?? []));
-      if (!wanted || !allowed.has(wanted)) return json({ error: "not attached to this run", code: "forbidden" }, 403);
+      if (!wanted || !allowed.has(wanted) || isOffLimits(wanted)) return json({ error: "not attached to this run", code: "forbidden" }, 403);
       if (!existsSync(wanted) || statSync(wanted).isDirectory()) return json({ error: "not found", code: "not_found" }, 404);
       return new Response(Bun.file(wanted), { status: 200, headers: { "content-type": getMimeType(wanted) } });
     };

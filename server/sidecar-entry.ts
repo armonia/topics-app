@@ -17,6 +17,7 @@
  */
 import { AI_BRIDGE_DAEMON_FLAG } from "./lib/ai-bridge-daemon-argv";
 import { TOPICS_MCP_BRIDGE_FLAG } from "./lib/topics-mcp-bridge-argv";
+import { SHELL_GUARD_FLAG } from "./lib/shell-guard-argv";
 
 if (process.argv.includes("--native-selftest")) {
   const { loadNativeModule, nativeModuleLoadError } = await import("./lib/native-addon");
@@ -58,6 +59,10 @@ if (process.argv.includes("--native-selftest")) {
   // binary started a second Topics server instead (`topics-mcp-bridge-argv.ts`).
   const { runTopicsMcpServer } = await import("./mcp/topics-mcp-server.ts");
   await runTopicsMcpServer();
+} else if (process.argv.includes(SHELL_GUARD_FLAG)) {
+  // The guard hook of the CLIs (`lib/shell-guard-hook.ts`): the call on stdin.
+  const { runHook } = await import("./lib/shell-guard");
+  await runHook();
 } else {
   await import("../server.ts");
 }

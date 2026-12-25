@@ -20,6 +20,7 @@ import { mergeHooks, topicsHooksSettings, topicsWorktreeHooksSettings, type Hook
 import POST_HOOK_SCRIPT from "../../scripts/claude-hooks/post-hook.sh" with { type: "text" };
 import WORKTREE_HOOK_TEXT from "../../scripts/claude-hooks/worktree-hook.sh" with { type: "text" };
 import { TOPICS_SECRET_CLI_RULE } from "./topics-secret-path";
+import { shellGuardHooks } from "./shell-guard-hook";
 
 /** The worktree hook's text (`scripts/claude-hooks/worktree-hook.sh`, the source), embedded like the post hook. */
 export const WORKTREE_HOOK_SCRIPT: string = WORKTREE_HOOK_TEXT;
@@ -55,7 +56,10 @@ export function sessionWorktreeHookPath(home: string = topicsHome()): string | n
 export function claudePaneSettings(home: string = topicsHome()): { hooks: HooksBlock; permissions: { deny: string[] } } {
   const worktree = sessionWorktreeHookPath(home);
   return {
-    hooks: mergeHooks(topicsHooksSettings(hookScriptPath(home)).hooks, worktree ? topicsWorktreeHooksSettings(worktree).hooks : undefined),
+    hooks: mergeHooks(
+      shellGuardHooks(),
+      mergeHooks(topicsHooksSettings(hookScriptPath(home)).hooks, worktree ? topicsWorktreeHooksSettings(worktree).hooks : undefined),
+    ),
     permissions: { deny: [TOPICS_SECRET_CLI_RULE] },
   };
 }

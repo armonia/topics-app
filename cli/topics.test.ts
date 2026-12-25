@@ -2,7 +2,7 @@
  * @covers CLITRANS-01
  */
 import { describe, test, expect, afterEach } from "bun:test";
-import { fetchLocal, localBase } from "./topics";
+import { fetchLocal, localBase, readApi } from "./topics";
 
 /**
  * `cli/topics.ts` aveva `http://` scritto a mano in tre punti mentre il server
@@ -74,5 +74,35 @@ describe("lo schema con cui la CLI parla al server locale", () => {
   test("resta sul loopback: mai un host che non sia 127.0.0.1", () => {
     expect(localBase(3333, "https")).toBe("https://127.0.0.1:3333");
     expect(localBase(9, "http")).toBe("http://127.0.0.1:9");
+  });
+});
+
+/** @covers CLITRANS-02 */
+describe("reading the local API without the token in hand", () => {
+  const state = { port: 3333, token: "made-up-token" };
+
+  test("sends a GET with the token and masks it in the answer", async () => {
+    let init: RequestInit | undefined;
+    const fake = (async (_url: string, i: RequestInit) => {
+      init = i;
+      return new Response(`{"echo":"${state.token}"}`, { status: 200 });
+    }) as unknown as typeof fetch;
+    expect(await readApi("/api/version", state, fake)).toEqual({ status: 200, text: '{"echo":"<token>"}' });
+    expect(init?.method).toBeUndefined();
+    expect((init?.headers as Record<string, string>).authorization).toBe(`Bearer ${state.token}`);
+  });
+
+  test("a route that is not listed is not asked, whatever it carries", async () => {
+    const fake = (async () => { throw new Error("asked"); }) as unknown as typeof fetch;
+    for (const path of ["/api/mcp/settings", "/api/app-settings", "/api/files/content?path=x", "/api/version?x=1", "/api/projects/../app-settings"]) {
+      await expect(readApi(path, state, fake)).rejects.toThrow("only these routes");
+    }
+  });
+
+  test("a path outside the API is not asked", async () => {
+    const fake = (async () => { throw new Error("asked"); }) as unknown as typeof fetch;
+    for (const path of ["", "http://example.com/api/x", "//example.com/api/x", "@example.com/"]) {
+      await expect(readApi(path, state, fake)).rejects.toThrow("only these routes");
+    }
   });
 });

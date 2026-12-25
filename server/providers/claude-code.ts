@@ -34,6 +34,7 @@ import { parseCompactBoundary } from "./claude/compaction";
 import { foldRowTurns, isDeliveryMark, isNotificationTurnEnd, isWakeMark, rowTurn, wakeMark } from "./claude/row-turn";
 import { autonomousCompactWindow, buildClaudeArgs, resolveToolTrim } from "./claude/args";
 import { delegationHookPath, hookScriptPath, sessionWorktreeHookPath } from "../lib/topics-hook-script";
+import { shellGuardHooks } from "../lib/shell-guard-hook";
 import { nativeSubagentToolPolicy } from "../lib/subagent-tool-policy";
 import { checkClaudeCliCompat, type ClaudeCliCompat } from "./claude/cli-compat";
 import { applyJobQuota } from "../services/agent-job-quota";
@@ -1682,6 +1683,8 @@ export class ClaudeCodeProvider implements AIProvider {
       // file: phase, tool label and foreground command list for EVERY session
       // launched from here, and for no other.
       hooksScriptPath: hookScriptPath(),
+      // The protected folders and credentials: a hook, because `bypassPermissions` asks nobody.
+      shellGuard: shellGuardHooks(),
       // Where a worktree of this session is born: under the worktree root, marked
       // and registered (`claude_worktree_hooks`, default on).
       worktreeHooksScriptPath: sessionWorktreeHookPath(),
