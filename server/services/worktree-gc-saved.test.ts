@@ -171,6 +171,55 @@ describe("saved in full", () => {
   });
 });
 
+describe("ignored files the scripts write again", () => {
+  const HASH = "0123456789abcdef";
+  const BIN = "desktop-tauri/src-tauri/binaries";
+  beforeEach(() => {
+    writeFileSync(join(repo, ".git", "info", "exclude"), ".cache/checks/\ndesign-conformity.json\ndesktop-tauri/src-tauri/binaries/\nopenspec/coverage-map.json\n");
+    for (const f of [".cache/checks/server.tsbuildinfo", `.cache/checks/eslint-client-${HASH}.cache`, `${BIN}/pty-bridge-aarch64-apple-darwin`, "design-conformity.json", "openspec/coverage-map.json"]) own(f);
+    // The sidecars also have to match the main checkout (WORKTREE-19).
+    mkdirSync(join(repo, BIN), { recursive: true });
+    writeFileSync(join(repo, BIN, "pty-bridge-aarch64-apple-darwin"), "only here");
+  });
+
+  test("only known outputs: it may go", async () => { expect(await ask()).toBeNull(); });
+
+  test("a byte copy of the main checkout's file does not hold it, a different one does", async () => {
+    own("out/report.html");
+    mkdirSync(join(repo, "out"));
+    writeFileSync(join(repo, "out/report.html"), "only here");
+    expect(await ask()).toBeNull();
+    writeFileSync(join(repo, "out/report.html"), "only herE");
+    expect(await ask()).toContain("file ignorato suo: out/");
+  });
+
+  const STAYS: [string, string, () => void][] = [
+    ["a video among them", ".cache/checks/", () => own(".cache/checks/final.mp4")],
+    ["a .env among them", ".cache/checks/", () => own(".cache/checks/.env")],
+    ["a name with one more suffix", ".cache/checks/", () => own(`.cache/checks/eslint-client-${HASH}.cache.bak`)],
+    ["a hash one digit short", ".cache/checks/", () => own(`.cache/checks/eslint-client-${HASH.slice(1)}.cache`)],
+    ["a known name one folder deeper", ".cache/checks/", () => own(".cache/checks/old/server.tsbuildinfo")],
+    ["an unknown binary", `${BIN}/`, () => own(`${BIN}/my-tool-aarch64-apple-darwin`)],
+    ["a link with a known name", ".cache/checks/", () => symlinkSync(join(repo, "a.txt"), join(wt, ".cache/checks/relay.tsbuildinfo"))],
+    ["a link in place of a known file", "design-conformity.json", () => { rmSync(join(wt, "design-conformity.json")); symlinkSync(join(repo, "a.txt"), join(wt, "design-conformity.json")); }],
+  ];
+  for (const [name, held, prepare] of STAYS) {
+    test(`${name}: it stays`, async () => { prepare(); expect(await ask()).toContain(`file ignorato suo: ${held}`); });
+  }
+
+  test("a precious name stays even when the main checkout has the same bytes", async () => {
+    own(".env");
+    writeFileSync(join(repo, ".env"), "only here");
+    expect(await ask()).toContain("file ignorato suo: .env");
+  });
+
+  test.skipIf(process.platform === "win32" || process.getuid?.() === 0)("a folder nobody can read: it stays", async () => {
+    own(".cache/checks/sub/x");
+    chmodSync(join(wt, ".cache/checks/sub"), 0);
+    try { expect(await ask()).not.toBeNull(); } finally { chmodSync(join(wt, ".cache/checks/sub"), 0o755); }
+  });
+});
+
 describe("the timed roads in saved mode", () => {
   const readReport = (road: CleanupRoad) => JSON.parse(readFileSync(join(reports, `cleanup-last-${road}.json`), "utf8"));
   /** A commit only the reflog reaches: published or not is not asked of it, it goes under a ref as in every mode. */
