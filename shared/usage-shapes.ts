@@ -258,6 +258,8 @@ export interface ProjectQuotaResult {
   quotaHistory: boolean;
   /** Registered projects (also the idle ones, so their limit shows) and the "outside" bucket, heaviest first. */
   projects: ProjectQuotaRow[];
+  /** Points of the last 24 h per chat (topic id); read by the consumption tree, not sent by the quota route. */
+  chatPoints24h?: Record<string, number>;
 }
 
 /** What `GET /api/usage/projects/quota` answers. */

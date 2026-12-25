@@ -20,7 +20,7 @@
 import type { Database } from "bun:sqlite";
 import { QUOTA_SURFACES, USAGE_FAMILIES, type UsageFamily, type ProjectQuotaResult, type ProjectQuotaRow, type QuotaChatRow, type QuotaPoints, type QuotaSurface } from "../../shared/usage-shapes";
 import { HOUR_MS, pointsPerHour, readHistory, splitPoints, usageHistoryFile } from "./person-usage";
-import { messageQuotaPct, messageSpend, quotaHours, quotaRates, type QuotaRates } from "./message-quota";
+import { messageQuotaPct, messageSpend, quotaHours, quotaRates, spendOf, type QuotaRates } from "./message-quota";
 import { collectProjectCalls, type TranscriptFile } from "./project-calls";
 import { buildFolderResolver } from "./project-folders";
 import { limitContext, noteAgentHomeProject, readProjectLimitSetting } from "./project-limit";
@@ -115,7 +115,31 @@ export function projectQuota(db: Database, o: ProjectQuotaOptions = {}): Project
     };
   }).sort((a, b) => (b.points7d ?? b.weighted7d) - (a.points7d ?? a.weighted7d));
 
-  return withLimits(db, { quotaHistory, projects: rows, rates });
+  // Every chat's points, not only each project's top ones: the consumption tree reads one per row.
+  const split = [...byProject.values()].flatMap((e) => [...e.chats].map(([chatId, b]) => [chatId, round1(b.p24)] as const));
+  const chatPoints24h = quotaHistory ? Object.fromEntries([...new Map<string, number | null>([...split, ...messageShares(db, rates, since24hMs, untilMs)])].filter((e): e is [string, number] => e[1] !== null)) : {};
+  return withLimits(db, { quotaHistory, projects: rows, rates, chatPoints24h });
+}
+
+/**
+ * The share of each chat that has messages of its own, summed exactly as the
+ * chat shows them, one by one: the same chat never reads two figures. A chat
+ * whose messages cannot be priced gets `null`, which drops the split figure.
+ */
+function messageShares(db: Database, rates: QuotaRates | null, sinceMs: number, untilMs: number): Map<string, number | null> {
+  const rows = db.query(
+    `SELECT t.id topicId, t.provider provider, m.timestamp timestamp, m.model model, m.usage_prompt_tokens usagePromptTokens, m.usage_completion_tokens usageCompletionTokens,
+        m.cache_read_tokens cacheReadTokens, m.cache_creation_tokens cacheCreationTokens, m.cache_creation_1h_tokens cacheCreation1hTokens
+     FROM messages m JOIN topics t ON t.session_key = m.session_key
+     WHERE m.role = 'assistant' AND m.timestamp > ? AND m.timestamp <= ? AND (m.usage_prompt_tokens > 0 OR m.usage_completion_tokens > 0)`,
+  ).all(new Date(sinceMs).toISOString(), new Date(untilMs).toISOString()) as Array<Parameters<typeof spendOf>[0] & { topicId: string; provider: string | null }>;
+  const shares = new Map<string, number | null>();
+  for (const m of rows) {
+    const pct = messageQuotaPct(m, rates, m.provider);
+    const sum = shares.get(m.topicId) ?? null;
+    shares.set(m.topicId, pct === null ? sum : (sum ?? 0) + Math.round(pct * 10_000) / 10_000);
+  }
+  return shares;
 }
 
 /**

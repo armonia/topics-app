@@ -34,6 +34,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { recordCardLiveTree, recordCardMemPeak, treeFootprintKB } from "../lib/card-memory-peaks";
 import { lowPriorityArgv } from "../lib/low-priority";
+import { cpuSecondsOf, trackServerJob } from "../lib/server-jobs";
 import { pinnedBunPath } from "../lib/pinned-bun-path";
 import { GATES_STEPS } from "./ci-evidence";
 import { HEAVY_PROBE_ENV, HEAVY_QUEUE_ENV, runsRemotely, withRemoteFallback, type LocalGate } from "../lib/remote-check";
@@ -558,6 +559,8 @@ async function runOne(check: ReviewCheck, opts: RunOneOpts): Promise<CheckRun> {
    *  it: a registry entry that outlives its process would send signals to a
    *  recycled pid. */
   let releaseFreezable: () => void = () => {};
+  /** Says whose CPU this run is (`lib/server-jobs.ts`): the card's, or nobody's chat. */
+  let endJob: ((cpuSeconds?: number | null) => void) | null = null;
   /**
    * TUTTO L'ALBERO, non il solo `/bin/sh`. Il comando dichiarato e' una riga di
    * shell (`bun run typecheck && bun test`), e chi lavora davvero e' un nipote:
@@ -613,6 +616,7 @@ async function runOne(check: ReviewCheck, opts: RunOneOpts): Promise<CheckRun> {
         ...(pinned.path ? { PATH: pinned.path } : {}),
       },
     });
+    if (proc.pid) endJob = trackServerJob(proc.pid, opts.taskId ? { kind: "card", taskId: opts.taskId } : { kind: "automation", name: check.name });
     // stdout is collected whole; stderr is read as it arrives, because two of
     // its lines move the clock. `slot.ts` prints `SLOT_ACQUIRED_PREFIX` the
     // moment the command really starts, and the cap is restarted from there:
@@ -817,6 +821,7 @@ async function runOne(check: ReviewCheck, opts: RunOneOpts): Promise<CheckRun> {
     if (timer) clearTimeout(timer);
     if (sampler) clearInterval(sampler);
     if (queueAgainWatch) clearInterval(queueAgainWatch);
+    endJob?.(proc ? cpuSecondsOf(proc) : null);
     releaseFreezable();
     opts.signal?.removeEventListener("abort", onAbort);
   }

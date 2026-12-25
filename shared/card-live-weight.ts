@@ -13,7 +13,7 @@ export interface CardLiveWeight {
   /** Bytes per second read plus written by its processes since the previous reading. */
   diskBytesPerSec: number | null;
   peakDiskBytesPerSec: number | null;
-  /** Memory of the card's pre-review check tree while one runs (it sits under the server, not under the session), in MB. */
+  /** The part of `memMB` held by the card's pre-review check tree while one runs, in MB: detail, never to be added to it. */
   checkMB?: number;
   checkPeakMB?: number;
   samples: number;
