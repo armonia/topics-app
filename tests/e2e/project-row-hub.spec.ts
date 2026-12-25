@@ -56,6 +56,7 @@ import { hermetic } from "./fixtures/hermetic";
 import { goToApp } from "./helpers";
 import { createTopic, deleteTopic, seedProjectInnerChats, seedProjectPane, waitForPaneStoreQuiet } from "./helpers/api-fixtures";
 import { seedScene, type Scene } from "./helpers/shot-scene";
+import { openProjectUsage } from "./helpers/project-usage-level";
 import { longPress } from "./helpers/long-press";
 import { canonicalTmpRoot } from "./helpers/file-project";
 import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
@@ -251,6 +252,7 @@ test.describe("project row with the hub", () => {
     await openDashboard(page);
 
     await page.getByTestId("project-toggle-studio-x").click({ button: "right" });
+    await openProjectUsage(page);
     const studioMenu = page.getByTestId("project-hub-menu");
     await expect(studioMenu).toHaveAttribute("data-project-hub", "studio-x");
     await expect(studioMenu.getByTestId("project-hub-menu-week")).toHaveText("25% della settimana Claude su 25% di budget");
@@ -262,6 +264,7 @@ test.describe("project row with the hub", () => {
     const toggle = page.getByTestId("project-toggle-acme-web");
     const tBox = (await toggle.boundingBox())!;
     await toggle.click({ button: "right", position: { x: 8, y: tBox.height - 1 } });
+    await openProjectUsage(page);
     const menu = page.getByTestId("project-hub-menu");
     await expect(menu).toHaveAttribute("data-project-hub", "acme-web");
     await expect(menu.getByTestId("project-hub-menu-week")).toHaveText("30% della settimana Claude su 40% di budget");
@@ -278,7 +281,7 @@ test.describe("project row with the hub", () => {
 
     // The tray's steps: 5 to 30, and the one in force beside them.
     for (const v of ["none", "5", "10", "15", "20", "30", "40"]) await expect(menu.getByTestId(`project-hub-budget-${v}`)).toBeVisible();
-    await expect(menu.getByTestId("project-hub-budget-hint")).toHaveText("In % della settimana Claude: oltre, si fermano i lavori in background, non le chat");
+    await expect(menu.getByTestId("project-hub-budget-hint")).toHaveText(/^In % della settimana Claude\. Oltre, niente nuovi sottoagenti né lavori in background: chat, card e automazioni continuano\./);
     await menu.getByTestId("project-hub-budget-30").click();
     await expect(menu.getByTestId("project-hub-menu-week")).toHaveText("30% della settimana Claude su 30% di budget");
     await expect(menu.getByTestId("project-hub-budget-30")).toHaveAttribute("aria-checked", "true");
@@ -294,6 +297,7 @@ test.describe("project row with the hub", () => {
     await openRows(page);
 
     await page.getByTestId("project-toggle-acme-web").click({ button: "right" });
+    await openProjectUsage(page);
     const menu = page.getByTestId("project-hub-menu");
     await expect(menu).toHaveAttribute("data-project-hub", "acme-web");
     // Every provider that spent, each on its own bar: the split the hub's columns gave, without a hover.
@@ -323,14 +327,16 @@ test.describe("project row with the hub", () => {
     await expect(menu).toHaveCount(0);
 
     await page.getByTestId("project-toggle-acme-shop").click({ button: "right" });
+    await openProjectUsage(page);
     await expect(menu.getByTestId("project-hub-agents-toggle")).toContainText("1 agente al lavoro");
     // The hub's short words, the time it appended replaced by the menu's own.
     await expect(menu.getByTestId("project-hub-menu-hold")).toHaveText(/^Fermo: Muse sopra ritmo · Codex esaurito · riparte (\S+ )?alle \d\d:\d\d$/);
     await page.keyboard.press("Escape");
 
     await page.getByTestId("project-toggle-acme-docs").click({ button: "right" });
+    await openProjectUsage(page);
     await expect(menu.getByTestId("project-hub-menu-what")).toHaveText("Documentazione di Acme");
-    await expect(menu.getByTestId("project-hub-menu-idle")).toHaveText(/^Nessun agente da 3 g, l'ultimo il \d+ \S+ \(Codex\)$/);
+    await expect(menu.getByTestId("project-hub-menu-idle")).toHaveText(/^Fuori da Topics nessun agente da 3 g, l'ultimo il \d+ \S+ \(Codex\)$/);
     await expect(menu.getByTestId("project-hub-menu-gone")).toHaveText("La cartella era temporanea e non esiste più");
     await expect(menu.getByTestId("project-hub-agents")).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath("vero-riga-progetto-hub-fermo-scuro.png") });
@@ -341,6 +347,7 @@ test.describe("project row with the hub", () => {
     await openRows(page);
     hub!.refuseSettings = "file dei budget non scrivibile";
     await page.getByTestId("project-toggle-acme-web").click({ button: "right" });
+    await openProjectUsage(page);
     const menu = page.getByTestId("project-hub-menu");
     await menu.getByTestId("project-hub-priority-bassa").click();
     await expect(menu.getByTestId("project-hub-menu-error")).toHaveText("Non salvato: file dei budget non scrivibile");
@@ -372,7 +379,8 @@ test.describe("project row with the hub", () => {
           const r = el.getBoundingClientRect();
           el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2 }));
         });
-      } else await longPress(page, '[data-testid="project-toggle-studio-x"]', { until: menu });
+      } else await longPress(page, '[data-testid="project-toggle-studio-x"]', { until: page.getByTestId("project-usage") });
+      await openProjectUsage(page);
       await expect(menu.getByTestId("project-hub-menu-week")).toHaveText("25% della settimana Claude su 25% di budget");
       // The split per provider is in the menu, where a finger reaches it.
       await expect(menu.getByTestId("project-hub-share-claude")).toContainText("25%");

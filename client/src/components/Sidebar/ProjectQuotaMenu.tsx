@@ -12,7 +12,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useT } from '../../hooks/useT';
 import { refreshProjectQuota } from '../../hooks/useProjectQuota';
 import { apiFetch } from '../../lib/shell/net';
-import { POPOVER_DIVIDER, DANGER_TEXT, WARNING_TEXT } from '../../lib/popoverStyles';
+import { DANGER_TEXT, WARNING_TEXT } from '../../lib/popoverStyles';
 import { Segmented } from '../Shared/Segmented';
 import { useQuotaShare } from '../../state/quotaRate';
 import { QUOTA_LIMIT_CHOICES, offeredQuotaUnits, type QuotaLimitUnit } from '../../../../shared/usage-shapes';
@@ -91,9 +91,8 @@ export function ProjectQuotaMenu({ projectPath }: { projectPath: string }) {
   };
 
   return (
-    <div className="flex flex-col gap-1 px-3 pb-1.5 pt-1">
-      <div className={POPOVER_DIVIDER} />
-      <span className="text-mini text-app-text-tertiary">{tr('projectQuota.limit')}</span>
+    <div className="flex flex-col gap-1 px-3 py-1.5">
+      <span className="text-mini text-app-text-tertiary">{tr('projectQuota.limitDay')}</span>
       {offeredQuotaUnits(unit).length > 1 && <Segmented
         value={unit}
         options={offeredQuotaUnits(unit).map((u) => ({ value: u, label: tr(`projectQuota.unit.${u}`) }))}
@@ -110,11 +109,12 @@ export function ProjectQuotaMenu({ projectPath }: { projectPath: string }) {
         unset={limit === undefined}
         options={withCurrent(QUOTA_LIMIT_CHOICES[unit], limit).map((v) => (v === null ? { value: 'none', label: tr('projectQuota.limit.none') } : { value: String(v), label: stepLabel(unit, v, quotaOf) }))}
         onChange={(v) => { void write(v === 'none' ? null : Number(v)); }}
-        ariaLabel={tr('projectQuota.limit')}
+        ariaLabel={tr('projectQuota.limitDay')}
         testId="project-quota-limit"
         // Nine steps on one line of a 320 px menu were «1…», «2…»: two lines, read whole.
         columns={5}
       />
+      <span data-testid="project-quota-hint" className="text-mini leading-snug text-app-text-tertiary">{tr('projectQuota.limitDayHint')}</span>
       {/* Always one line tall: read a moment after the menu opens, it would push the rows below down. */}
       <div className="min-h-[1lh] text-mini">
         {proposal !== null && (

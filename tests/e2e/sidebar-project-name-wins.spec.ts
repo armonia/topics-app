@@ -12,6 +12,7 @@ import { goToApp } from "./helpers";
 import { createTopic, deleteTask, deleteTopic, seedProjectInnerChats, seedProjectPane, resetPaneStore } from "./helpers/api-fixtures";
 import { attentionUpdated, stageAttention } from "./helpers/attention";
 import { canonicalTmpRoot, E2E_BASE } from "./helpers/test-server";
+import { openProjectUsage } from "./helpers/project-usage-level";
 import { interceptWebSocket } from "./helpers/ws-helpers";
 import { hermetic } from "./fixtures/hermetic";
 import { projectIdForPath } from "../../shared/board";
@@ -113,13 +114,18 @@ for (const view of [
         const chip = page.getByTestId("project-board-Oscilloscopio3D");
         const places = async () => Promise.all([name, chip].map(async (l) => { const b = (await l.boundingBox())!; return [b.x, b.width].map(Math.round); }));
         const before = await places();
-        await name.hover();
-        await expect(row("Oscilloscopio3D").locator("> .row-actions")).toHaveCSS("opacity", "1");
+        // A row drawn again loses the hover until the pointer moves: asked again until it holds.
+        await expect(async () => {
+          await page.mouse.move(700, 500);
+          await name.hover();
+          await expect(row("Oscilloscopio3D").locator("> .row-actions")).toHaveCSS("opacity", "1", { timeout: 1_000 });
+        }).toPass({ timeout: 15_000 });
         expect(await places()).toEqual(before);
         const rail = (await row("Oscilloscopio3D").locator("> .row-actions").boundingBox())!;
         const box = (await chip.boundingBox())!;
         expect(box.x + box.width, "the commands do not cover the board's chip").toBeLessThanOrEqual(rail.x);
         await name.click({ button: "right" });
+        await openProjectUsage(page);
         await expect(page.getByTestId("project-row-facts")).toContainText("52% del limite");
         await expect(page.getByTestId("project-row-facts")).toContainText("Ultima attività");
       }

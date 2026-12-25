@@ -14,7 +14,12 @@ import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } f
 import type { MenuWidth } from '../../lib/popoverStyles';
 import { LEVEL_COVERED_ATTR, LevelFrameContext } from './levelFrameContext';
 
-export function LevelFrame({ width, children }: { width: MenuWidth; children: React.ReactNode }) {
+export function LevelFrame({ width, onCovered, children }: {
+  width: MenuWidth;
+  /** Told when a level takes the rows' place and when it gives it back: a host that fixed its height for the rows frees it. */
+  onCovered?: (covered: boolean) => void;
+  children: React.ReactNode;
+}) {
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   const [inside, setInside] = useState<object | null>(null);
   const scrolled = useRef<Array<[Element, number]>>([]);
@@ -32,6 +37,8 @@ export function LevelFrame({ width, children }: { width: MenuWidth; children: Re
   useLayoutEffect(() => {
     for (const [el, top] of scrolled.current) el.scrollTo({ top: covered ? 0 : top, behavior: 'instant' });
   }, [covered]);
+
+  useLayoutEffect(() => { onCovered?.(covered); }, [covered, onCovered]);
 
   const { hosts: above } = useContext(LevelFrameContext);
   const hosts = useMemo(() => [{ current: slot?.parentElement ?? null }, ...above], [slot, above]);

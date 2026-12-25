@@ -103,15 +103,14 @@ import { SpaceGroupCard } from './SpaceGroups';
 import { useGoToSpace, useSpaceCards } from './useSpaceCards';
 import { useSidebarRowFlip } from './useSidebarRowFlip';
 import { useArchivedSidebarPages } from './useArchivedSidebarPages';
-import { ProjectQuotaMenu } from './ProjectQuotaMenu';
-import { SessionDefaultsSection } from '../Settings/SessionDefaultsSection';
+import { ProjectUsageLevel } from './ProjectUsageLevel';
 import { useFoldMergedProjects, useMergedParentPath } from './useFoldMergedProjects';
 import { useProjectFolderDrag } from './useProjectFolderDrag';
 import { loadFolderChoices, rememberFolderChoice } from '../../lib/projectFolderState';
 import { ProjectFamilyMenu } from './ProjectFamilyMenu';
 import { ProjectFolderMenu } from './ProjectFolderMenu';
 import { ProjectQuotaMeter } from './ProjectQuotaMeter';
-import { ProjectRowFacts, ProjectRowName } from './ProjectRowFacts';
+import { ProjectRowName } from './ProjectRowFacts';
 import { useMoveChat } from '@/hooks/useMoveChat';
 import { useRefMirror } from '@/hooks/useRefMirror';
 import { chatsBelow } from '@/lib/chatMove';
@@ -582,11 +581,9 @@ export function TopicTree({
   const tr = useT();
   const toast = useToast();
   const hubPresent = useHubEverRead();
-  const [projectContextMenu, setProjectContextMenu] = useState<{ x: number; y: number; projectPath: string; projectName: string; lastActivity?: number | string | null; allArchived: boolean; unseenSubjects: string[]; pinned: boolean; muted: boolean; hubKnown: boolean; closeTab?: () => void; forgetClosed?: () => void } | null>(null);
-  // In its place when the hub was known as the menu opened (`hubKnown`), at the
-  // end of the menu when it is heard after: a row already drawn never moves.
+  const [projectContextMenu, setProjectContextMenu] = useState<{ x: number; y: number; projectPath: string; projectName: string; lastActivity?: number | string | null; allArchived: boolean; unseenSubjects: string[]; pinned: boolean; muted: boolean; closeTab?: () => void; forgetClosed?: () => void } | null>(null);
   const hubSection = projectContextMenu && hubPresent && (
-    <Suspense fallback={null}><ProjectHubMenu key={projectContextMenu.projectPath} projectPath={projectContextMenu.projectPath} onClose={() => setProjectContextMenu(null)} /></Suspense>
+    <ProjectHubMenu projectPath={projectContextMenu.projectPath} onClose={() => setProjectContextMenu(null)} />
   );
   // IL PROGETTO CHE SI STA CONDIVIDENDO. Da 20260816230500 un progetto e' una
   // risorsa condivisibile: condividerlo apre i suoi task senza scrivere una
@@ -1005,8 +1002,8 @@ export function TopicTree({
   // also the order on screen. Published to the store for the phone door, which
   // lives outside this tree and needs the count (CHAT-WAIT-04).
   const waitingTargets = useMemo(
-    () => waitingQueue(allItems, pinnedItems, attention),
-    [allItems, pinnedItems, attention],
+    () => waitingQueue(allItems, pinnedItems, attention, questions),
+    [allItems, pinnedItems, attention, questions],
   );
   useEffect(() => {
     waitingQueueActions.setQueue(waitingTargets.map(t => t.subject));
@@ -1640,7 +1637,7 @@ export function TopicTree({
             const unseenSubjects = unseenChatSubjects(allChats.map(t => t.id));
             const muted = (loadSettings().mutedProjects ?? []).includes(pp);
             setProjectContextMenu({
-              x: e.clientX, y: e.clientY, projectPath: pp, projectName: item.name, lastActivity: item.lastActivity, allArchived, unseenSubjects, pinned: !!item.pinned, muted, hubKnown: hubPresent,
+              x: e.clientX, y: e.clientY, projectPath: pp, projectName: item.name, lastActivity: item.lastActivity, allArchived, unseenSubjects, pinned: !!item.pinned, muted,
               // The row's own tab commands: with no circle on a closed row, the
               // menu is where it is archived (10/12).
               closeTab: isProjectOpen && onCloseTab ? () => onCloseTab(projectPaneId) : undefined,
@@ -2167,7 +2164,7 @@ export function TopicTree({
           const muted = (loadSettings().mutedProjects ?? []).includes(pp);
           setProjectContextMenu({
             x: e.clientX, y: e.clientY, projectPath: pp, projectName: item.name,
-            allArchived: item.archived, unseenSubjects, pinned: true, muted, hubKnown: hubPresent,
+            allArchived: item.archived, unseenSubjects, pinned: true, muted,
           });
           return;
         }
@@ -2622,7 +2619,7 @@ export function TopicTree({
       {projectContextMenu && (
         <ContextMenuPortal
           open
-          // It holds a form: the limit and the default profile of the project.
+          // One width for the menu and the level it opens, which holds a form.
           width="list"
           x={projectContextMenu.x}
           y={projectContextMenu.y}
@@ -2713,14 +2710,9 @@ export function TopicTree({
               <span>{projectContextMenu.allArchived ? tr('sidebar.restoreProject') : tr('sidebar.archiveProject')}</span>
             </button>
           )}
-          {projectContextMenu.hubKnown && hubSection}
-          <ProjectRowFacts projectPath={projectContextMenu.projectPath} lastActivity={projectContextMenu.lastActivity} />
-          <ProjectQuotaMenu key={projectContextMenu.projectPath} projectPath={projectContextMenu.projectPath} />
-          <div className="border-t border-app-border px-3 py-1.5"><SessionDefaultsSection projectId={boardIdForPath(projectContextMenu.projectPath)} /></div>
+          <ProjectUsageLevel key={projectContextMenu.projectPath} projectPath={projectContextMenu.projectPath} lastActivity={projectContextMenu.lastActivity} hub={hubSection} />
           {/* Last, always: what is read after the menu opens is added at the end. */}
-          <ProjectFamilyMenu key={`family:${projectContextMenu.projectPath}`} projectPath={projectContextMenu.projectPath} onDone={() => setProjectContextMenu(null)}>
-            {!projectContextMenu.hubKnown && hubSection}
-          </ProjectFamilyMenu>
+          <ProjectFamilyMenu key={`family:${projectContextMenu.projectPath}`} projectPath={projectContextMenu.projectPath} onDone={() => setProjectContextMenu(null)} />
         </ContextMenuPortal>
       )}
 

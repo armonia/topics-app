@@ -2536,6 +2536,7 @@ const EN = {
   'sidebar.moreOptions': 'More options',
   'sidebar.foldNamed': 'Collapse {name}',
   'sidebar.unfoldNamed': 'Expand {name}',
+  'sidebar.projectUsage': 'Usage and limits',
   'sidebar.projectNamed': '{name} project',
   'sidebar.projectLastActivity': 'Last activity: {when}',
   'sidebar.newInProject': 'Add in project',
@@ -3824,6 +3825,8 @@ const EN = {
   'stepper.increase': 'Increase {name}',
   // Quota by project: the menu's 24h limit, the sidebar meter, the Dashboard table.
   'projectQuota.limit': 'Limit',
+  'projectQuota.limitDay': 'Cap over 24 hours: all automatic work',
+  'projectQuota.limitDayHint': 'In % of one Claude account-week. Past it the project pauses: no cards, automations or sub-agents. Your own messages always go.',
   'projectQuota.unit': 'Unit',
   'projectQuota.unit.pct': '% of the week',
   'projectQuota.unit.currency': 'Earlier cap',

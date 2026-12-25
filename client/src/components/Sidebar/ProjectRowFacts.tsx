@@ -9,7 +9,7 @@ export function ProjectRowFacts({ projectPath, lastActivity }: { projectPath: st
   const facts = projectRowFacts(tr, projectPath, quota, lastActivity);
   if (facts.length === 0) return null;
   return (
-    <div data-testid="project-row-facts" className="border-t border-app-border px-3 py-1.5 text-mini text-app-text-secondary">
+    <div data-testid="project-row-facts" className="px-3 py-1.5 text-mini text-app-text-secondary">
       {facts.map((fact) => <p key={fact}>{fact}</p>)}
     </div>
   );

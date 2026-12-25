@@ -545,3 +545,24 @@ for (const [width, height] of [[375, 812], [768, 1024], [1440, 900], [3440, 1440
     await shot(page, `progetto-chiuso-${width}`);
   });
 }
+
+test("the phone's «Chat ferme» counts the pinned question its row shows, once, and takes you there", async ({ browser, request }) => {
+  await pin(request, PINNED, QUESTIONS[0]!);
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  try {
+    const ws = await openSidebar(page, request);
+    await expect(count(row(page, PINNED))).toHaveText("1");
+    const door = page.getByTestId("mobile-chrome-waiting");
+    await expect(door.locator("[data-notification-count]")).toHaveAttribute("data-notification-count", "1");
+    await expect(door).toHaveAccessibleName("Chat ferme ad aspettarti: 1");
+    // The same chat stopped on a question too: one chat, still one.
+    await stageAttention(ws, attentionUpdated(`topic:${chat[PINNED]!.id}`, { state: "needs-you", reason: "question", detail: BLOCKING }));
+    await expect(count(row(page, PINNED))).toHaveText("2");
+    await expect(door).toHaveAccessibleName("Chat ferme ad aspettarti: 1");
+    await door.click();
+    await expect(page.getByTestId("questions-deck")).toBeVisible({ timeout: 15_000 });
+  } finally {
+    await context.close();
+  }
+});

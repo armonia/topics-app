@@ -32,7 +32,7 @@ import PROJECT_HUB_IT from '../../lib/i18n-project-hub-it';
 import PROJECT_HUB_EN from '../../lib/i18n-project-hub-en';
 import { writeHubProjectSettings } from '../../lib/hubProjectSettings';
 import { refreshHubLive, useHubLive } from '../../state/hubLive';
-import { POPOVER_DIVIDER, DANGER_TEXT, WARNING_TEXT } from '../../lib/popoverStyles';
+import { DANGER_TEXT, WARNING_TEXT } from '../../lib/popoverStyles';
 import { Segmented } from '../Shared/Segmented';
 import { PALLINO_ATTESA } from './chromeSignals';
 import { ProjectHubAgents } from './ProjectHubAgents';
@@ -217,8 +217,7 @@ export function ProjectHubMenu({ projectPath, onClose }: { projectPath: string; 
 
   const budgets = budgetChoices(p.budgetPct);
   return (
-    <div data-testid="project-hub-menu" data-project-hub={p.name} className="w-67 max-w-full coarse:w-full">
-      <div className={POPOVER_DIVIDER} />
+    <div data-testid="project-hub-menu" data-project-hub={p.name}>
       <div className="flex flex-col gap-1 px-3 py-1.5 text-mini leading-snug text-app-text-secondary">
         {p.what && <div data-testid="project-hub-menu-what" className="line-clamp-2 text-app-text-tertiary">{p.what}</div>}
         <div data-testid="project-hub-menu-week" className={`tabular-nums ${over ? WARNING_TEXT : ''}`}>{weekWords(p, tr)}</div>
