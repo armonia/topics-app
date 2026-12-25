@@ -43,8 +43,9 @@
  * is spent the wake gives up: the cut notice promised nothing, so the person
  * was told and pushed.
  *
- * An archived topic gets nothing, unless a card in progress owns it: a board
- * agent's topic is born archived, the rule the CLI's own wakes follow
+ * An archived topic gets nothing, unless a card in progress owns it (a board
+ * agent's topic is born archived) or the chat started the command after a
+ * person archived it: the rule the CLI's own wakes follow
  * (`lib/wake-adoption.ts`).
  *
  * ONCE. Delivered means the session holds a row with the `process-exit` block
