@@ -216,6 +216,9 @@ impl Out {
             o.opt(r.variable_name.as_deref());
             o.raw(",");
             o.opt(r.content.borrow().as_deref());
+            let heredoc = r.heredoc.borrow();
+            o.raw(&format!(",{},", heredoc.quoted));
+            o.opt_word(heredoc.body.as_ref());
             o.raw("]");
         });
     }

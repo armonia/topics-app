@@ -6,7 +6,6 @@ use std::sync::Arc;
 
 use serde_json::{json, Map, Value};
 use topics_server_native_agent::api::AutonomyLevel;
-use topics_server_native_agent::guard::review;
 use topics_server_native_agent::guard::*;
 use topics_server_native_agent::ports::{ChatCheckouts, HostFacts, LiveCheckout, ProtectedRoots};
 use topics_server_native_agent::shell;
@@ -121,22 +120,6 @@ fn level(v: &Value) -> AutonomyLevel {
     level_for(v.get("level").and_then(Value::as_str))
 }
 
-fn review_request(v: &Value) -> review::ReviewRequest {
-    review::ReviewRequest {
-        tool_name: text(v, "tool").to_string(),
-        input: v.get("input").cloned().unwrap_or(Value::Null),
-        cwd: opt(v, "cwd"),
-        project_rules: opt(v, "rules"),
-        production_root: opt(v, "productionRoot"),
-        on_card: v.get("onCard").and_then(Value::as_bool).unwrap_or(false),
-        new_shell_in: match v.get("newShellIn").and_then(Value::as_str) {
-            Some("agent-folder") => Some(review::NewShellIn::AgentFolder),
-            Some("elsewhere") => Some(review::NewShellIn::Elsewhere),
-            _ => None,
-        },
-    }
-}
-
 fn handle(request: &Value, runtime: &tokio::runtime::Runtime) -> String {
     // The guards read HOME, TMPDIR and TMP when they decide.
     if let Some(env) = request.get("env").and_then(Value::as_object) {
@@ -210,14 +193,6 @@ fn handle(request: &Value, runtime: &tokio::runtime::Runtime) -> String {
                 Err(error) => json!({ "error": error, "session": session, "isolated": isolated }),
             }
         }
-        "review" => {
-            let req = review_request(request);
-            let fixed = review::fixed_verdict(&req).map(|r| json!({ "verdict": format!("{:?}", r.verdict).to_lowercase(), "reason": r.reason }));
-            let free = review::fixed_refusal(&req, review::Chat { free: true, reviewed: false });
-            let unreviewed = review::fixed_refusal(&req, review::Chat { free: false, reviewed: false });
-            json!({ "fixed": fixed, "free": free, "unreviewed": unreviewed, "prompt": review::build_review_prompt(&req) })
-        }
-        "parseVerdict" => json!(review::parse_verdict(text(request, "answer")).map(|(v, reason)| json!({ "verdict": format!("{v:?}").to_lowercase(), "reason": reason }))),
         other => json!({ "unknown": other }),
     };
     reply.to_string()
