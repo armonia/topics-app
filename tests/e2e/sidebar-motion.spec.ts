@@ -303,7 +303,9 @@ test.describe("Sidebar motion contract", () => {
 
       // `head` is the project header, which is not a treeitem: whichever side
       // of `top` it sits on, it must not jump under the copy either.
-      const frames = await sampleDuring(page, { ghost: `${SIDEBAR} [data-row-ghost]`, below: row(NAMES.bottom), head: projectRowSelector }, 900, () => confirm.click());
+      // The window also covers the click's wait for the dialog to settle and the copy's fade, which the rows below sit out:
+      // on a loaded runner 900 ms ended before they closed the gap.
+      const frames = await sampleDuring(page, { ghost: `${SIDEBAR} [data-row-ghost]`, below: row(NAMES.bottom), head: projectRowSelector }, 2500, () => confirm.click());
       await expect(target).toHaveCount(0);
       const ghostOpacity = track(frames, "ghost", "o");
       const ghostX = track(frames, "ghost", "x");

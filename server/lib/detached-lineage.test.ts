@@ -1,4 +1,4 @@
-/** @covers TURN-CEILING-02 */
+/** @covers TURN-CEILING-02, USAGE-37 */
 import { describe, expect, test } from "bun:test";
 import { createDetachedLineage, readEnvSessionKey, sessionKeyInEnv } from "./detached-lineage";
 
@@ -33,7 +33,8 @@ describe("what a chat left detached stays on its account", () => {
   });
 
   test.skipIf(process.platform !== "linux" && process.platform !== "darwin")("the live reader finds it on a child", async () => {
-    const child = Bun.spawn(["sleep", "5"], { env: { ...process.env, TOPICS_SESSION_KEY: "topic:live" } });
+    // Not `sleep`: macOS does not show the environment of its own system binaries.
+    const child = Bun.spawn([process.execPath, "-e", "await Bun.sleep(5000)"], { env: { ...process.env, TOPICS_SESSION_KEY: "topic:live" } });
     try {
       await Bun.sleep(100);
       expect(readEnvSessionKey(child.pid)).toBe("topic:live");
