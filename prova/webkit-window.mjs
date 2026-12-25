@@ -71,6 +71,8 @@ async function main() {
     return [id, { id, type: 'chat', title: '', topicId: id, openedAt }];
   }));
   const seed = async () => {
+    // A virgin machine opens the welcome over the column: say it has been seen.
+    await api('PUT', '/api/app-settings', { firstRunDoneAt: new Date().toISOString() });
     const cur = await api('GET', '/api/ui-state/pane-store-v2').catch(() => ({}));
     await api('PUT', '/api/ui-state/panels', { openPanels: paneIds });
     await api('PUT', '/api/ui-state/pane-store-v2', { panes, groups: { 'group:default': { id: 'group:default', paneIds, splitRatio: 1, splitAxis: 'horizontal' } }, projects: {}, groupOrder: ['group:default'], closedStack: [], lastSeq: (cur?.value?.lastSeq ?? 0) + 100 });
