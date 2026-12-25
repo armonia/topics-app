@@ -138,6 +138,11 @@ test.describe("what each session costs", () => {
     await expect(block).toBeVisible({ timeout: 30_000 });
     // The same answer, one figure per line; what goes in and out is in the hover of the Processes view.
     await expect(block.getByTestId("session-weight-tokens")).not.toHaveText("");
+    // The tree has the card's CPU, so the lines leave it there. In the narrow panel it has no memory column, so the memory is a line.
+    await expect(own.getByTestId("consumption-cpu")).toHaveText(/%/);
+    await expect(block.getByTestId("session-weight-cpu")).toHaveCount(0);
+    await expect(own.getByTestId("consumption-memory")).toBeHidden();
+    await expect(block.getByTestId("session-weight-memory")).toBeVisible();
     await expect(block.getByTestId("session-weight-memory")).toHaveText(/MB|GB/);
     await expect(block.getByTestId("session-weight-started")).toHaveText(/^\d{2}:\d{2}$|,/);
     // The time of the card is above it, once: a second clock here counted from the birth of the session.
@@ -148,5 +153,20 @@ test.describe("what each session costs", () => {
     const shot = testInfo.outputPath("vero-sessioni-scheda.png");
     await page.screenshot({ path: shot });
     keep(shot, "sessioni-scheda.png");
+    // Wider, the tree has its memory column and the line goes; back to narrow, it is there again.
+    await drawer.getByTestId("task-detail-wide-toggle").click();
+    await expect(own.getByTestId("consumption-memory")).toBeVisible();
+    await expect(block.getByTestId("session-weight-memory")).toBeHidden();
+    await page.screenshot({ path: testInfo.outputPath("vero-scheda-larga.png") });
+    await drawer.getByTestId("task-detail-wide-toggle").click();
+    await expect(block.getByTestId("session-weight-memory")).toBeVisible();
+    // No branch for this card: the lines are the only place that says both, narrow or wide.
+    await page.route("**/api/usage/consumption/tree?session=*", (route) => route.fulfill({ json: { at: Date.now(), windowS: 15, root: null, overPct: 0 } }));
+    await expect(tree).toHaveCount(0, { timeout: 15_000 });
+    await expect(block.getByTestId("session-weight-cpu")).toHaveText(/%/);
+    await drawer.getByTestId("task-detail-wide-toggle").click();
+    await expect(block.getByTestId("session-weight-cpu")).toBeVisible();
+    await expect(block.getByTestId("session-weight-memory")).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath("vero-scheda-senza-albero.png") });
   });
 });
