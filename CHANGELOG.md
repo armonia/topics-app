@@ -2,7 +2,15 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.168 — 2026-12-25
+
+### Sotto il cofano
+- claude/card-ec9cfa8d-c2d9-qsc2cm (card ec9cfa8d) (#5625)
+
 ## 2.5.167 — 2026-12-25
+
+### Correzioni
+- **machine-health** · a service up for 10 minutes is not in a crash loop (#5628)
 
 ### Sotto il cofano
 - topics/rugged-canary (card 6221856c) (#5598)

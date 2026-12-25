@@ -1,5 +1,19 @@
 [
   {
+    "version": "2.5.167",
+    "date": "2026-12-25",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "a service up for 10 minutes is not in a crash loop (#5628)",
+          "scope": "machine-health"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
     "version": "2.5.166",
     "date": "2026-12-25",
     "sections": {
