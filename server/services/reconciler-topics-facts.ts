@@ -231,6 +231,7 @@ export function createTopicsFacts(deps: TopicsFactsDeps): FactsPort {
           // The AI's verdict does not stand in for a review somebody left to a person.
           : owners.review === "person" ? { state: "none", commit: null } : ownReview(t)),
         land: known(deps.landPending(cardId) || (review && t.stage === "ci") ? "queued" : "idle"),
+        conflictStuck: sameCommit(t.ownership?.conflictStuckCommit, t.deliveryCommit),
         landFailure: deps.landFailure?.(cardId) ?? null,
       };
     },
