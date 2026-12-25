@@ -38,6 +38,7 @@ import { confirmCardOrigin } from "../services/card-origin-notice";
 import { absorbRepeatedRequest } from "../services/card-dedupe";
 import { logActivity } from "../db/activity-log";
 import { createCardRefs } from "./tasks-card-refs";
+import { sessionBigCards } from "./plan";
 import { refuseArchived } from "./tasks-archived";
 import { handleMailRead } from "../mail/read/route";
 import { listPickerProjects, loadRegisteredProjects } from "../services/project-display-name";
@@ -1213,6 +1214,14 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
         );
       }
       return null;
+    }
+
+    // GET/PUT /api/sessions/:sessionKey/big-cards: the Plan's big cards, on the session's own board.
+    const bigCards = matchRoute(pathname, "/api/sessions/:sessionKey/big-cards");
+    if (bigCards) {
+      const sess = provenSession(req, decodeURIComponent(bigCards.sessionKey));
+      if (sess instanceof Response) return sess;
+      return sessionBigCards(ctx, sess.projectId, method, new URL(req.url), method === "PUT" ? await readJSON(req) : null);
     }
 
     // POST/GET /api/sessions/:sessionKey/tasks

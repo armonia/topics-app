@@ -28,6 +28,7 @@ import {
 import { registerNativeCommand } from "../../lib/native-command-registry";
 import type { PlanUsage } from "../../../shared/provider-hold";
 import type { JournalEvent } from "./turn-journal";
+import { recordEndedJob } from "../../lib/server-jobs";
 
 /** A control line the server sends to the host on stdin. */
 export type HostControl =
@@ -42,11 +43,12 @@ export type HostControl =
  * (freeze and thaw of a command's own deadline). `close` forgets the commands
  * still registered: the host is gone, and its pids may be reused.
  */
-export function applyTurnEffects(sessionKey: string, control: (msg: HostControl) => void): {
+export function applyTurnEffects(sessionKey: string, control: (msg: HostControl) => void, hostPid: () => number | null = () => null): {
   apply: (ev: JournalEvent) => void;
   close: () => void;
 } {
   const commands = new Map<number, () => void>();
+  const startedAt = new Map<number, number>();
   const apply = (ev: JournalEvent): void => {
     switch (ev.e) {
       case "hold": {
@@ -79,6 +81,7 @@ export function applyTurnEffects(sessionKey: string, control: (msg: HostControl)
       }
       case "cmd_start": {
         commands.get(ev.pid)?.();
+        startedAt.set(ev.pid, ev.at);
         commands.set(ev.pid, registerNativeCommand({
           sessionKey,
           pid: ev.pid,
@@ -92,6 +95,13 @@ export function applyTurnEffects(sessionKey: string, control: (msg: HostControl)
       case "cmd_end": {
         commands.get(ev.pid)?.();
         commands.delete(ev.pid);
+        // The host reaped it: its CPU is now in the host's children counter (`lib/server-jobs.ts`).
+        const reaper = hostPid();
+        const commandStart = startedAt.get(ev.pid);
+        startedAt.delete(ev.pid);
+        if (reaper !== null && commandStart !== undefined) {
+          recordEndedJob({ pid: ev.pid, owner: { kind: "chat", sessionKey }, reaper, cpuSeconds: null, startedAt: commandStart, at: Date.now() });
+        }
         return;
       }
       default:
