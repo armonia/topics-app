@@ -86,11 +86,14 @@ impl PersonPort for Fake<'_> {
     async fn current_person_key(&self, _: &str) -> Option<String> {
         self.0["key"].as_str().map(str::to_string)
     }
-    async fn write_person_key(&self, _: &str, raw: &str, replace: bool) -> Result<(), ()> {
+    async fn write_person_key(&self, _: &str, raw: &str, replace: bool) -> Result<(), Option<String>> {
         self.log(json!(["write", raw, replace]));
-        if self.0["writeFails"].as_bool().unwrap_or(false) { Err(()) } else { Ok(()) }
+        if self.0["writeFails"].as_bool().unwrap_or(false) { Err(None) } else { Ok(()) }
     }
     fn observe_person_key(&self, _: &str) {}
+    fn has_passkeys(&self) -> bool {
+        self.0["passkeys"].as_bool().unwrap_or(true)
+    }
     fn passkey_header(&self, headers: &Headers) -> Option<String> {
         headers.get("x-topics-passkey").map(str::to_string)
     }

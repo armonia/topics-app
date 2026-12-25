@@ -13,16 +13,21 @@ use topics_server_attention::api::PushService;
 use topics_server_attention::notices::types::NoticeType;
 use topics_server_attention::wiring::send_push;
 use topics_server_chat::resume::person_key_approval::PersonKeyApprovals;
-use topics_server_chat_around::person_key::{handle_person_key, person_key_changed};
+use topics_server_chat_around::person_key::{handle_person_key, person_key_changed, person_key_enroll_requested};
 use topics_server_chat_around::ports::{PersonKeyHost, Request};
 use topics_server_core::js::now_ms;
 use topics_server_core::{dirs, Ctx, Reply};
 use topics_server_shared::server::person_signature::{self, EnrollOutcome};
-use topics_server_system_around::security::passkey::{read_passkeys, register_passkey};
+use topics_server_system_around::security::passkey::{install_passkey, parse_passkey_registration, passkey_fingerprint, read_passkeys};
 use topics_server_system_around::security::person_key::{key_fingerprint, PersonKeyCode};
 
 use super::person::{headers_of, Person};
 use crate::App;
+
+/// `{ok: false, status, error}` as the pair a route answers with.
+fn refusal_of(done: &Value) -> (String, u16) {
+    (done["error"].as_str().unwrap_or_default().to_string(), done["status"].as_u64().unwrap_or(500) as u16)
+}
 
 struct Host {
     app: Arc<App>,
@@ -69,12 +74,34 @@ impl PersonKeyHost for Host {
         read_passkeys(&keys).into_iter().map(|k| json!({ "credentialId": k.credential_id, "rpId": k.rp_id })).collect()
     }
 
-    async fn register_passkey(&self, body: Value) -> Result<String, (String, u16)> {
+    fn parse_passkey(&self, body: Value) -> Result<(Value, String), (String, u16)> {
+        match parse_passkey_registration(&body) {
+            Ok(passkey) => Ok((body, passkey_fingerprint(&passkey))),
+            Err(refused) => Err(refusal_of(&refused)),
+        }
+    }
+
+    async fn install_passkey(&self, passkey: Value) -> Result<String, (String, u16)> {
         let keys = self.person.keys();
-        let done = tokio::task::spawn_blocking(move || register_passkey(&keys, &body)).await.map_err(|e| (e.to_string(), 500))?;
+        // `passkey` is the body `parse_passkey` accepted: reading it again writes the same entry.
+        let done = tokio::task::spawn_blocking(move || parse_passkey_registration(&passkey).map_or_else(|refused| refused, |p| install_passkey(&keys, &p)))
+            .await
+            .map_err(|e| (e.to_string(), 500))?;
         match done["ok"] == true {
             true => Ok(done["fingerprint"].as_str().unwrap_or_default().to_string()),
-            false => Err((done["error"].as_str().unwrap_or_default().to_string(), done["status"].as_u64().unwrap_or(500) as u16)),
+            false => Err(refusal_of(&done)),
+        }
+    }
+
+    fn consume_approval(&self, approval: &str) -> bool {
+        self.app.services.find::<PersonKeyApprovals>().is_some_and(|a| a.consume(approval, now_ms()))
+    }
+
+    fn ask_passkey_approval(&self, fingerprint: &str) {
+        if let Some(approvals) = self.app.services.find::<PersonKeyApprovals>() {
+            if approvals.may_announce(now_ms()) {
+                approvals.announce(fingerprint, Some("passkey"));
+            }
         }
     }
 
@@ -151,10 +178,14 @@ async fn route(app: Arc<App>, ctx: Ctx, method: Method, uri: Uri, headers: Heade
     }
 }
 
+/// A host outside any request, for what is only told to the person.
+fn bare_host(app: &Arc<App>) -> Host {
+    Host { app: app.clone(), ctx: app.ctx.clone(), person: Person::new(app, &app.ctx), headers: HeaderMap::new(), target: String::new(), body: Vec::new() }
+}
+
 /// A change of the key, seen anywhere, is told to the person.
 pub(super) fn announce_change(app: &Arc<App>, change: Value) {
-    let host = Host { app: app.clone(), ctx: app.ctx.clone(), person: Person::new(app, &app.ctx), headers: HeaderMap::new(), target: String::new(), body: Vec::new() };
-    person_key_changed(change, &host);
+    person_key_changed(change, &bare_host(app));
 }
 
 pub(super) fn install(app: &Arc<App>) {
@@ -163,7 +194,15 @@ pub(super) fn install(app: &Arc<App>) {
         app.services.put(Arc::new(PersonKeyCode::new(std::env::var("TOPICS_PERSON_KEY_CODE_COMMAND").ok())));
     }
     if app.services.find::<PersonKeyApprovals>().is_none() {
-        app.services.put(Arc::new(PersonKeyApprovals::default()));
+        let approvals = Arc::new(PersonKeyApprovals::default());
+        // Weak: the services hold the approvals, which must not hold the app back.
+        let weak = Arc::downgrade(app);
+        approvals.on_enroll_request(Some(Box::new(move |fingerprint, kind| {
+            if let Some(app) = weak.upgrade() {
+                person_key_enroll_requested(fingerprint, kind, &bare_host(&app));
+            }
+        })));
+        app.services.put(approvals);
     }
 }
 
@@ -174,5 +213,6 @@ pub(super) fn router(app: &Arc<App>) -> Router<Ctx> {
         .route("/api/person-key", any(serve.clone()))
         .route("/api/person-key/approve", post(serve.clone()))
         .route("/api/person-key/code", post(serve.clone()))
+        .route("/api/person-passkey/approve", post(serve.clone()))
         .route("/api/person-passkey", any(serve))
 }
