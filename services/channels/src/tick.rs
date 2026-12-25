@@ -928,6 +928,26 @@ impl TurnQueue {
         st.last.retain(|k, _| chats.contains(k));
     }
 
+    /// Topics could not cool its computer for ten minutes: the owner reads it once, in their latest private chat.
+    async fn heat_alert(self: &Arc<Self>) {
+        let home = crate::home_dir();
+        let Ok(Some(heat)) = tokio::task::spawn_blocking(move || crate::heat::read(&home)).await else { return };
+        let (Some(text), Some(since)) = (crate::heat::owner_alert(&heat), heat.stuck_since) else { return };
+        let owner: Option<(String, String)> = self
+            .db
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT channel, chat FROM turns WHERE chat_type = 'dm' AND COALESCE(json_extract(meta, '$.owner'), 0) = 1
+                 AND COALESCE(json_extract(meta, '$.internal'), 0) = 0 ORDER BY created DESC LIMIT 1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .ok();
+        let Some((channel, chat)) = owner else { return };
+        self.outbox.enqueue_keyed(Message { channel: &channel, chat: &chat, thread: None, text: &text, origin: "heat", media: None }, &format!("heat:stuck:{since}"));
+    }
+
     /// Un giro del tick. `now` in millisecondi: l'orologio lo dà chi chiama (il servizio, le prove).
     /// Senza lavori aperti non legge niente. Un errore qui non tocca mai i turni.
     pub async fn bg_tick(self: &Arc<Self>, now: i64) {
@@ -935,6 +955,7 @@ impl TurnQueue {
         self.chat_beats(now);
         // a message of the owner left without any answer, with no artifact of the agent behind it (owner_beat.rs)
         self.owner_beats(now);
+        self.heat_alert().await;
         let Some(probe) = self.probe.lock().unwrap().clone() else { return };
         self.stale_back(&probe, now).await;
         self.bg_progress(&probe, now).await;

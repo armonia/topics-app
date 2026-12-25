@@ -1,0 +1,102 @@
+/**
+ * WHICH PROCESSES ON THE MACHINE ARE AN AGENT'S HEAVY WORK, and which of them
+ * may safely be slowed. Pure: the process table comes in, a list goes out.
+ *
+ * «An agent's» covers every way work is born: under a session's CLI, under the
+ * server, detached by a chat (`lib/detached-lineage`), or started by launchd
+ * from inside a project Topics knows (matched by the path in its command line).
+ *
+ * A test run is never slowed or paused: its per-case deadlines would turn a
+ * slow machine into a red result that means nothing.
+ */
+
+export interface HeatRow { pid: number; ppid: number; command: string; cpuPct: number }
+
+export interface HeatOwners {
+  /** The server's own pid: everything below it was started by Topics. */
+  serverPid: number;
+  /** Session key → the pids it owns (CLI, detached processes, commands). */
+  sessions: ReadonlyMap<string, readonly number[]>;
+  /** Folders of the projects and worktrees Topics knows. */
+  roots: readonly string[];
+}
+
+export type HeatKind = "compile" | "test" | "other";
+
+export interface HeatProcess {
+  pid: number;
+  command: string;
+  name: string;
+  kind: HeatKind;
+  cpuPct: number;
+  sessionKey: string | null;
+  /** The known project folder it works in, when the command line names one. */
+  root: string | null;
+}
+
+const TEST = /\b(?:vitest|jest|playwright|pytest|xctest)\b|\b(?:bun|npm|pnpm|yarn)\s+(?:run\s+)?(?:test|e2e)\b|\b(?:cargo\s+(?:nextest|test)|swift\s+test|go\s+test|node\s+--test)\b|\bxcodebuild\b.*\btest\b/;
+const COMPILERS = new Set([
+  "swiftc", "swift-build", "swift-frontend", "swift-driver", "xcodebuild", "rustc", "cargo", "clang", "gcc", "g++",
+  "tsc", "tsgo", "eslint", "knip", "esbuild",
+]);
+/** A runtime that carries the real tool as its first script argument. */
+const RUNTIMES = new Set(["node", "bun", "bunx", "npx"]);
+
+const base = (p: string) => p.slice(p.lastIndexOf("/") + 1);
+
+/** The tool a command line runs: `node …/bin/tsc -p x` is `tsc`, `swift build` is `swift-build`. */
+export function toolName(command: string): string {
+  const words = command.trim().split(/\s+/);
+  let name = base(words[0] ?? "");
+  if (RUNTIMES.has(name)) {
+    const script = words.slice(1).find((w) => !w.startsWith("-") && w !== "run" && w !== "x");
+    if (script) name = base(script).replace(/\.(?:c|m)?js$/, "");
+  }
+  if ((name === "swift" || name === "go" || name === "vite") && words.includes("build")) return `${name}-build`;
+  return name;
+}
+
+export function classifyCommand(command: string): HeatKind {
+  if (TEST.test(command)) return "test";
+  const name = toolName(command);
+  return COMPILERS.has(name) || name.endsWith("-build") ? "compile" : "other";
+}
+
+/**
+ * The agent-owned processes of a table. A process below a test run is a test
+ * run too (the compiler `cargo test` spawned is inside its deadline).
+ */
+export function agentProcesses(rows: readonly HeatRow[], owners: HeatOwners): HeatProcess[] {
+  const byPid = new Map(rows.map((r) => [r.pid, r]));
+  const sessionOfPid = new Map<number, string>();
+  for (const [sessionKey, pids] of owners.sessions) for (const pid of pids) sessionOfPid.set(pid, sessionKey);
+
+  const out: HeatProcess[] = [];
+  for (const row of rows) {
+    if (row.pid === owners.serverPid) continue;
+    let sessionKey: string | null = null;
+    let underServer = false;
+    let underTest = false;
+    let root: string | null = null;
+    let at: HeatRow | undefined = row;
+    for (let depth = 0; at && depth < 32; depth++) {
+      sessionKey ??= sessionOfPid.get(at.pid) ?? null;
+      const command = at.command;
+      root ??= owners.roots.find((r) => command.includes(`${r}/`)) ?? null;
+      if (at.pid === owners.serverPid) { underServer = true; break; }
+      if (classifyCommand(command) === "test") underTest = true;
+      at = at.ppid > 1 ? byPid.get(at.ppid) : undefined;
+    }
+    if (!sessionKey && !underServer && !root) continue;
+    out.push({
+      pid: row.pid,
+      command: row.command,
+      name: toolName(row.command),
+      kind: underTest ? "test" : classifyCommand(row.command),
+      cpuPct: row.cpuPct,
+      sessionKey,
+      root,
+    });
+  }
+  return out;
+}

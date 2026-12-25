@@ -61,6 +61,18 @@ const BRAKES_EN: Dict = {
   'brake.column.spendOpen': 'They start when the 24-hour spend falls back under the cap.',
   'brake.column.spendOpenOne': 'It starts when the 24-hour spend falls back under the cap.',
   'brake.card.spend': 'Waits for the spend cap',
+  'heat.chip': 'Slowed down',
+  'heat.why': 'the {machine} is under heavy load',
+  'heat.whyJob': 'the {machine} is under heavy load: {job} weighs most',
+  'heat.job.project': '{name} of {project}',
+  'heat.when.at': 'resumes around {time}',
+  'heat.when.after': 'resumes when {name} finishes',
+  'heat.when.unknown': 'resumes when the load drops',
+  'heat.open': 'Open consumption',
+  'heat.resume': 'Resume now',
+  'heat.resumeFailed': 'It did not resume: try again.',
+  'chat.heatQueued': 'Waiting: {why}. This chat {when}. A message you write goes out at once.',
+  'chat.heatPaused': 'Command paused: {why}. It {when}.',
 };
 
 export default BRAKES_EN;

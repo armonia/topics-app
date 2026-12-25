@@ -62,6 +62,8 @@ export interface TurnCeilingDeps {
   activeSessions: () => Iterable<string>;
   /** 1-minute load divided by the cores, or null when not measured (never blocks). */
   loadPerCore: () => number | null;
+  /** Why the machine is too hot for self-started turns (`machine-heat.ts`), or null. */
+  heat?: () => string | null;
   /** A session entered or left the line. */
   onQueued?: (sessionKey: string, queued: boolean) => void;
   setTimer?: (fn: () => void, ms: number) => unknown;
@@ -83,6 +85,8 @@ export interface TurnCeiling {
   full(): string | null;
   /** The sessions in line, first one first. */
   queued(): string[];
+  /** «Resume now»: this session stops waiting, whatever the ceiling says. */
+  release(sessionKey: string): void;
   /** Looks at the line again (a turn closed, the load moved). */
   pump(): void;
   stop(): void;
@@ -120,6 +124,8 @@ export function createTurnCeiling(deps: TurnCeilingDeps, config: TurnCeilingConf
   function full(): string | null {
     const n = takenPlaces().size;
     if (n === 0) return null;
+    const hot = deps.heat?.();
+    if (hot) return hot;
     if (n >= config.maxActive) return `${n} turns already working (ceiling ${config.maxActive})`;
     const load = deps.loadPerCore();
     if (load != null && load * 100 > config.loadCeilingPct) return `load ${load.toFixed(1)} per core`;
@@ -196,6 +202,16 @@ export function createTurnCeiling(deps: TurnCeilingDeps, config: TurnCeilingConf
       return promise;
     },
     full,
+    release(sessionKey) {
+      grant(sessionKey);
+      waited.set(sessionKey, now());
+      const at = line.findIndex((w) => w.sessionKey === sessionKey);
+      if (at < 0) return;
+      const [waiter] = line.splice(at, 1);
+      deps.onQueued?.(sessionKey, false);
+      waiter!.resolve();
+      arm();
+    },
     queued: () => line.map((w) => w.sessionKey),
     pump,
     stop() {

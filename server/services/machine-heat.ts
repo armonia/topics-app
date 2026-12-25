@@ -1,0 +1,310 @@
+/**
+ * TOPICS KEEPS THE COMPUTER USABLE BY ITSELF.
+ *
+ * On 24/12 the Mac sat at 97% with every existing brake in place: the governor
+ * froze cards only, and the load came from chats, commands already running and
+ * detached jobs. This is the one reading of the machine and the one ladder of
+ * remedies for all of them, mildest first:
+ *
+ *   1. compiles and static checks move to the efficiency cores (never tests);
+ *   2. new cards wait, or go to another machine;
+ *   3. turns that start by themselves wait (`turn-ceiling.ts`);
+ *   4. work that can resume is paused, hobby projects first.
+ *
+ * Nothing here kills, and a person's message is never asked anything. When the
+ * machine cools down, everything comes back a step and a few jobs at a time.
+ */
+import type { HeatProcess } from "../lib/heat-jobs";
+import type { HeatJobRef, HeatLevel, HeatSnapshot } from "../../shared/machine-heat";
+
+export interface HeatSample {
+  /** Whole-machine CPU, 0-100. */
+  cpuPct: number | null;
+  /** GPU utilisation, 0-100. */
+  gpuPct: number | null;
+  /** macOS thermal state: 0 nominal, 1 fair, 2 serious, 3 critical. */
+  thermal: number | null;
+  /** Processes in line: 1-minute load divided by the cores. */
+  loadPerCore: number | null;
+  /** Sustained swap. */
+  memoryPressure: boolean;
+}
+
+export const HEAT_LIMITS = {
+  /** Proposed, to be measured on the real machine. */
+  cpuOnPct: 85,
+  cpuOffPct: 70,
+  /** A busy GPU heats too: with it, a CPU above the off threshold already counts. */
+  gpuBusyPct: 40,
+  loadOnPerCore: 2,
+  loadOffPerCore: 1.5,
+  /** Load must last this long before anything is done. */
+  onAfterMs: 60_000,
+  /** And stay low this long before anything is undone. */
+  offAfterMs: 2 * 60_000,
+  /** Between one remedy and the next while still hot. */
+  escalateEveryMs: 10_000,
+  /** Between one step down and the next while cool. */
+  releaseEveryMs: 30_000,
+  /** Jobs resumed per reading. */
+  resumePerTick: 2,
+  /** No job stays paused longer than this; after it, it is left alone. */
+  maxPauseMs: 15 * 60_000,
+  /** Remedies not enough for this long: tell the owner, once. */
+  stuckAfterMs: 10 * 60_000,
+} as const;
+
+/** Hot, cool, or in the band between the two thresholds (hold what is there). */
+export function judgeHeat(s: HeatSample): "hot" | "cool" | "between" {
+  const L = HEAT_LIMITS;
+  const cpu = s.cpuPct ?? 0;
+  const thermal = s.thermal ?? 0;
+  const load = s.loadPerCore ?? 0;
+  if (
+    cpu > L.cpuOnPct
+    || (cpu >= L.cpuOffPct && (s.gpuPct ?? 0) >= L.gpuBusyPct)
+    || thermal >= 2
+    || load >= L.loadOnPerCore
+    || s.memoryPressure
+  ) return "hot";
+  if (s.cpuPct === null) return "between";
+  return cpu < L.cpuOffPct && load < L.loadOffPerCore ? "cool" : "between";
+}
+
+export interface HeatState {
+  level: HeatLevel;
+  since: number | null;
+  hotSince: number | null;
+  coolSince: number | null;
+  movedAt: number;
+}
+
+export const CALM_STATE: HeatState = { level: 0, since: null, hotSince: null, coolSince: null, movedAt: 0 };
+
+export function stepHeat(state: HeatState, verdict: "hot" | "cool" | "between", now: number): HeatState {
+  const L = HEAT_LIMITS;
+  const hotSince = verdict === "hot" ? state.hotSince ?? now : null;
+  const coolSince = verdict === "cool" ? state.coolSince ?? now : null;
+  let { level, since, movedAt } = state;
+  if (hotSince !== null) {
+    const due = level === 0 ? now - hotSince >= L.onAfterMs : level < 4 && now - movedAt >= L.escalateEveryMs;
+    if (due) { level = (level + 1) as HeatLevel; movedAt = now; since ??= now; }
+  } else if (coolSince !== null && level > 0 && now - coolSince >= L.offAfterMs && now - movedAt >= L.releaseEveryMs) {
+    level = (level - 1) as HeatLevel;
+    movedAt = now;
+    if (level === 0) since = null;
+  }
+  return { level, since, hotSince, coolSince, movedAt };
+}
+
+/** A command the ladder may pause; `resume` undoes `pause`. */
+export interface PausableJob {
+  id: string;
+  name: string;
+  project: string | null;
+  sessionKey: string | null;
+  cpuPct: number;
+  /** True for a hobby project: paused first. */
+  hobby: boolean;
+  pause(): Promise<void>;
+  resume(): Promise<void>;
+}
+
+/** Past durations of a job, by project and name: the only honest source of an end time. */
+export interface DurationStore {
+  get(key: string): number[];
+  add(key: string, ms: number): void;
+}
+
+export interface MachineHeatDeps {
+  now?: () => number;
+  sample: () => Promise<HeatSample>;
+  /** Agent-owned processes, from the fleet's last table. */
+  processes: () => Promise<HeatProcess[]>;
+  /** The project name of a known folder. */
+  projectName: (root: string | null) => string | null;
+  /** Moves one process to the efficiency cores, or back. */
+  efficiency: (pid: number, on: boolean) => void;
+  /** Commands that survive a pause (no network peer, not an agent's CLI). */
+  pausable: () => Promise<PausableJob[]>;
+  durations: DurationStore;
+  machine: "Mac" | "computer";
+  onChange?: (snapshot: HeatSnapshot) => void;
+  log?: (line: string) => void;
+}
+
+export interface MachineHeat {
+  tick(): Promise<void>;
+  snapshot(): HeatSnapshot;
+  level(): HeatLevel;
+  /** The jobs this ladder holds stopped: no other brake may take them, or its thaw would resume them. */
+  pausedIds(): string[];
+  /** «Resume now»: what this session has paused continues and is not paused again this episode. */
+  resumeSession(sessionKey: string): Promise<void>;
+  /** Undoes every remedy (shutdown). */
+  restore(): Promise<void>;
+}
+
+/** Shorter runs teach nothing about when the next one ends. */
+const MIN_RECORDED_MS = 30_000;
+const ON_CPU_PCT = 20;
+
+const median = (list: number[]): number | null => {
+  if (list.length === 0) return null;
+  const sorted = [...list].sort((a, b) => a - b);
+  return sorted[Math.floor(sorted.length / 2)]!;
+};
+
+export function createMachineHeat(deps: MachineHeatDeps): MachineHeat {
+  const now = deps.now ?? (() => Date.now());
+  const log = deps.log ?? (() => {});
+  let state = CALM_STATE;
+  let ticking: Promise<void> | null = null;
+  /** pid → name, so a recycled pid is not taken for the one that was moved. */
+  const demoted = new Map<number, string>();
+  const paused = new Map<string, { job: PausableJob; at: number }>();
+  const exemptJobs = new Set<string>();
+  const exemptSessions = new Set<string>();
+  /** Heavy processes being timed: pid → key and first sighting. */
+  const timed = new Map<number, { key: string; since: number }>();
+  let cause: { ref: HeatJobRef; pid: number } | null = null;
+  let announced = "";
+  let view: HeatSnapshot = { level: 0, since: null, cause: null, resumeAt: null, paused: [], stuckSince: null, machine: deps.machine };
+
+  const keyOf = (p: HeatProcess) => `${p.root ?? ""}|${p.name}`;
+
+  /** Times every heavy process, so the next run of the same job has an estimate. */
+  function learn(processes: HeatProcess[], at: number): void {
+    const alive = new Map(processes.map((p) => [p.pid, p]));
+    for (const [pid, t] of timed) {
+      const p = alive.get(pid);
+      if (p && keyOf(p) === t.key) continue;
+      timed.delete(pid);
+      if (at - t.since >= MIN_RECORDED_MS) deps.durations.add(t.key, at - t.since);
+    }
+    for (const p of processes) {
+      if (!timed.has(p.pid) && (p.kind !== "other" || p.cpuPct >= ON_CPU_PCT)) timed.set(p.pid, { key: keyOf(p), since: at });
+    }
+  }
+
+  async function resume(id: string): Promise<void> {
+    const entry = paused.get(id);
+    if (!entry) return;
+    paused.delete(id);
+    try { await entry.job.resume(); log(`resumed ${entry.job.name}`); } catch { /* it exited meanwhile */ }
+  }
+
+  async function pauseOne(at: number): Promise<void> {
+    const candidates = (await deps.pausable().catch(() => [] as PausableJob[]))
+      .filter((j) => !paused.has(j.id) && !exemptJobs.has(j.id) && !(j.sessionKey && exemptSessions.has(j.sessionKey)))
+      .sort((a, b) => Number(b.hobby) - Number(a.hobby) || b.cpuPct - a.cpuPct);
+    const job = candidates[0];
+    if (!job) return;
+    try {
+      await job.pause();
+      paused.set(job.id, { job, at });
+      log(`paused ${job.name} for load`);
+    } catch { /* gone before it could be stopped */ }
+  }
+
+  async function remedy(processes: HeatProcess[], at: number): Promise<void> {
+    const alive = new Set(processes.map((p) => p.pid));
+    for (const pid of demoted.keys()) if (!alive.has(pid)) demoted.delete(pid);
+    if (state.level >= 1) {
+      for (const p of processes) {
+        if (p.kind !== "compile" || demoted.get(p.pid) === p.name) continue;
+        deps.efficiency(p.pid, true);
+        demoted.set(p.pid, p.name);
+      }
+    } else {
+      for (const pid of demoted.keys()) deps.efficiency(pid, false);
+      demoted.clear();
+      exemptJobs.clear();
+      exemptSessions.clear();
+    }
+    for (const [id, entry] of paused) {
+      if (at - entry.at < HEAT_LIMITS.maxPauseMs) continue;
+      exemptJobs.add(id);
+      await resume(id);
+    }
+    if (state.level >= 4) {
+      if (state.hotSince !== null) await pauseOne(at);
+    } else {
+      // Back a few at a time, never all in the same second.
+      for (const id of [...paused.keys()].slice(0, HEAT_LIMITS.resumePerTick)) await resume(id);
+    }
+  }
+
+  function describe(processes: HeatProcess[], at: number): HeatSnapshot {
+    if (state.level === 0) {
+      cause = null;
+      return { level: 0, since: null, cause: null, resumeAt: null, paused: [], stuckSince: null, machine: deps.machine };
+    }
+    const heaviest = [...processes].sort((a, b) => b.cpuPct - a.cpuPct)[0];
+    // The named cause stays while it is still close to the heaviest: the line must not change job every reading.
+    const held = cause && processes.find((p) => p.pid === cause!.pid && p.cpuPct >= ON_CPU_PCT && p.cpuPct * 1.5 >= (heaviest?.cpuPct ?? 0));
+    const chosen = held ?? (heaviest && heaviest.cpuPct >= ON_CPU_PCT ? heaviest : null);
+    cause = chosen ? { pid: chosen.pid, ref: { name: chosen.name, project: deps.projectName(chosen.root), sessionKey: chosen.sessionKey } } : null;
+    let resumeAt: number | null = null;
+    const running = chosen ? timed.get(chosen.pid) : undefined;
+    if (running) {
+      const usual = median(deps.durations.get(running.key));
+      // Past its usual length the estimate is wrong: say nothing rather than a stale time.
+      if (usual !== null && running.since + usual > at) resumeAt = running.since + usual;
+    }
+    const stuck = state.hotSince !== null && state.since !== null && at - state.since >= HEAT_LIMITS.stuckAfterMs;
+    return {
+      level: state.level,
+      since: state.since,
+      cause: cause?.ref ?? null,
+      resumeAt,
+      paused: [...paused.values()].map(({ job }) => ({ name: job.name, project: job.project, sessionKey: job.sessionKey })),
+      stuckSince: stuck ? state.since! + HEAT_LIMITS.stuckAfterMs : null,
+      machine: deps.machine,
+    };
+  }
+
+  async function run(): Promise<void> {
+    const sample = await deps.sample();
+    const at = now();
+    const before = state.level;
+    state = stepHeat(state, judgeHeat(sample), at);
+    if (state.level !== before) log(`level ${before} -> ${state.level} (cpu ${sample.cpuPct ?? "?"}%, gpu ${sample.gpuPct ?? "?"}%)`);
+    const processes = await deps.processes();
+    learn(processes, at);
+    await remedy(processes, at);
+    view = describe(processes, at);
+    // The estimate moves by seconds between readings: only the minute is said.
+    const key = JSON.stringify({ ...view, resumeAt: view.resumeAt && Math.round(view.resumeAt / 60_000) });
+    if (key !== announced) { announced = key; deps.onChange?.(view); }
+  }
+
+  return {
+    tick() {
+      // Two beats never act on the same machine at once.
+      ticking ??= run().finally(() => { ticking = null; });
+      return ticking;
+    },
+    snapshot: () => view,
+    level: () => state.level,
+    pausedIds: () => [...paused.keys()],
+    async resumeSession(sessionKey) {
+      exemptSessions.add(sessionKey);
+      for (const [id, { job }] of [...paused]) if (job.sessionKey === sessionKey) await resume(id);
+      view = { ...view, paused: view.paused.filter((p) => p.sessionKey !== sessionKey) };
+      announced = "";
+      deps.onChange?.(view);
+    },
+    async restore() {
+      for (const id of [...paused.keys()]) await resume(id);
+      for (const pid of demoted.keys()) deps.efficiency(pid, false);
+      demoted.clear();
+      state = CALM_STATE;
+    },
+  };
+}
+
+let shared: MachineHeat | null = null;
+/** The server's heat keeper, set once at boot. Null (tests, tools): nothing is slowed. */
+export function sharedMachineHeat(): MachineHeat | null { return shared; }
+export function setSharedMachineHeat(heat: MachineHeat | null): void { shared = heat; }

@@ -23,6 +23,7 @@ import type { WSOpenQuestionsUpdatedMessage } from '../../../shared/open-questio
 import type { NotificationRow } from '../../../shared/notification-log';
 import type { NoticeSound } from '../../../shared/notice-routing';
 import type { AttentionAnnounce, AttentionSnapshot } from '../../../shared/attention';
+import type { HeatSnapshot } from '../../../shared/machine-heat';
 
 // ─── Entità di dominio: dichiarate in shared/, non qui ─────────────────
 //
@@ -453,6 +454,11 @@ export interface WSPresenceWindowsMessage {
 export interface WSTurnStateMessage extends ServerTurnState {
   type: 'turn:state';
   sessionKey: string;
+}
+
+/** The heat ladder of the server's computer changed (`state/machineHeat.ts`). */
+export interface WSHeatStateMessage extends HeatSnapshot {
+  type: 'heat:state';
 }
 
 /** A chat entered or left the line of the machine's turn ceiling (`state/turnQueued.ts`). */
@@ -1336,6 +1342,7 @@ export type WSMessage =
   | WSTurnStateMessage
   | WSTurnSnapshotMessage
   | WSTurnQueuedMessage
+  | WSHeatStateMessage
   | WSStreamStartMessage
   | WSStreamEndMessage
   | WSStreamThinkingStartMessage

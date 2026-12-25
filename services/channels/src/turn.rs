@@ -2255,7 +2255,30 @@ impl TurnQueue {
                     None => crate::engine::run(&home, &t).await,
                 }
             };
-            let done = tokio::time::timeout(Duration::from_secs(self.cfg.max_seconds), work).await;
+            let work = tokio::time::timeout(Duration::from_secs(self.cfg.max_seconds), work);
+            // A person alone with us who is left waiting while Topics slows work down is told once when the answer comes.
+            // Groups are left out: there the turn may well end in silence.
+            let waiting = follow.is_none() && r.chat_type == "dm" && !r.meta.internal && !r.meta.sender_id.is_empty();
+            let done = if waiting {
+                let note = async {
+                    let home = home.clone();
+                    let read = move || {
+                        let home = home.clone();
+                        async move { tokio::task::spawn_blocking(move || crate::heat::read(&home)).await.ok().flatten() }
+                    };
+                    crate::heat::watch_delay(crate::heat::DELAY_FELT, crate::heat::ASK_EVERY, read, r.meta.owner, |text| {
+                        self.outbox.enqueue_keyed(Message { channel: &r.channel, chat: &r.chat, thread: r.thread.as_deref(), text: &text, origin: &format!("ritardo:{}", r.id), media: None }, &format!("turno:{}:ritardo", r.id));
+                    })
+                    .await;
+                    std::future::pending::<()>().await
+                };
+                tokio::select! {
+                    done = work => done,
+                    () = note => unreachable!("the note never ends by itself"),
+                }
+            } else {
+                work.await
+            };
             // solo i turni che passano da Topics dicono se risponde: quelli nel muro vanno a `claude -p`
             if let (false, Ok(out)) = (r.meta.walled, &done) {
                 self.topics_answered(out.as_ref().is_err_and(|e| e.starts_with("Topics non risponde")), self.now());

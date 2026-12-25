@@ -25,6 +25,7 @@ export const API_ROUTER_ORDER = [
   "worktreesRouter",
   "machineWorktreesRouter",
   "machinesRouter",
+  "machineHeatRouter",
   "nodePrimaryRouter",
   "nodeWorktreesRouter",
   "nodesRouter",

@@ -35,6 +35,8 @@ import { useHubEverRead, useHubLive } from '../../state/hubLive';
 import { providerHoldLabel, type DispatchBrake } from '../../../../shared/provider-hold';
 import { useLayoutMobile } from '../../hooks/useMobile';
 import { Menu } from '../Shared/Menu';
+import { heatView } from './heatText';
+import { useMachineHeat } from '../../state/machineHeat';
 import { brakeDetail, columnNoteView, heldCount, holdingBrakes, queueChipView, spendWhy, waitingClause, workingClause } from './brakeText';
 import { TOOLBAR_CONTROL_H } from './constants';
 
@@ -89,7 +91,29 @@ export function BrakeChip({ band = false }: { band?: boolean } = {}) {
   // Below the layout breakpoint the board shows one column, so the "In progress" gauge that names the spend cap is off screen.
   const spend = useLayoutMobile() ? state.spend : null;
   const view = queueChipView(state, now, tr, locale, spend !== null);
-  if (!view) return null;
+  const heat = useMachineHeat();
+  const hot = heat.level > 0 ? heatView(heat, now, tr, locale) : null;
+  const openConsumption = () => window.dispatchEvent(new CustomEvent('topics:open-utility', { detail: { type: 'processes' } }));
+  // One signal: with no provider wall the chip is the heat's, and leads to the consumption tree.
+  if (!view) {
+    if (!hot) return null;
+    return (
+      <button
+        type="button"
+        data-testid={band ? 'board-heat-band' : 'board-heat-chip'}
+        title={tr('heat.open')}
+        onClick={openConsumption}
+        className={`${band ? 'flex min-h-11 w-full items-start py-2.5 text-left text-compact leading-snug' : `flex ${TOOLBAR_CONTROL_H} items-center text-mini`} min-w-0 gap-1.5 rounded border border-amber-600/35 bg-amber-500/[0.14] px-2.5 dark:border-amber-400/30 dark:bg-amber-400/[0.12] ${WARNING_TEXT}`}
+      >
+        <CirclePause className={`h-3 w-3 shrink-0 ${band ? 'mt-0.5' : ''}`} aria-hidden="true" />
+        <span className={band ? 'min-w-0 flex-1' : 'whitespace-nowrap'}>
+          <b className="font-semibold">{tr('heat.chip')}</b>
+          <span className="text-app-text opacity-85"> · {hot.why} · {hot.when}</span>
+        </span>
+        <ArrowUpRight className={`h-3 w-3 shrink-0 ${band ? 'mt-0.5' : ''}`} aria-hidden="true" />
+      </button>
+    );
+  }
   const metered = meteredProviders(live.pace?.data, live.gates?.data, now);
   const share = (p: string): number | null => (p === 'claude' ? state.claudeFiveHour : metered.find((m) => m.provider === p)?.fiveH ?? null);
   const muse = metered.find((m) => m.provider === 'muse') ?? null;
@@ -163,6 +187,10 @@ export function BrakeChip({ band = false }: { band?: boolean } = {}) {
           <Row id="suite" held={false} glyph={<Monitor className="h-3 w-3 text-app-text-secondary" aria-hidden="true" />} name={tr('brake.suite.name')}
             state={strained ? tr('brake.suite.pc') : tr('brake.suite.mac')} stateTone="text-app-text-secondary"
             detail={strained ? (load != null ? tr('brake.suite.pcLoad', { load: oneDecimal(load) }) : tr('brake.suite.pcWhy')) : tr('brake.suite.macDetail')} />
+        )}
+        {hot && (
+          <Row id="heat" held glyph={pause} name={tr('heat.chip')} state={tr('brake.pop.held')} stateTone={`font-semibold ${WARNING_TEXT}`}
+            detail={`${capitalize(hot.why)} · ${hot.when}`} />
         )}
         {(hub || liftable) && (
           <div className="flex flex-wrap gap-2 border-t border-app-border px-3 py-2">
