@@ -10,9 +10,10 @@
  * again later. What may be cleared, and how, is `disk-space-target.ts`; every
  * other entry is only shown, with the reason.
  */
-import { existsSync, realpathSync, statSync } from "node:fs";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { accessSync, constants, existsSync, lstatSync, realpathSync, statSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { runBounded } from "./bounded-spawn";
+import { buildFolders, emptyPackage, rustTarget } from "./disk-space-rust";
 import { CLEAR_RULES, clearTarget, NPM_KEEP_LOGS, type ClearRule, type ClearTarget } from "./disk-space-target";
 
 /** What clearing costs: a slower next install, a slower next build, nothing, or a trip to the Trash. */
@@ -30,6 +31,8 @@ type ShownOnlyReason =
   | "needed-at-run-time"
   /** The folder the tool names holds something else, is a link, or is shared with another account. */
   | "not-recognized"
+  /** The files are here and the tool that clears them is not installed. */
+  | "tool-missing"
   /** Another rule already owns this folder. */
   | "own-rule";
 
@@ -40,9 +43,10 @@ export type RunTool = (argv: string[], opts?: RunOptions) => Promise<ToolAnswer>
 
 /**
  * Where an entry is now. `absent`: the tool is not installed. `empty`: it is, and has no cache, as right after a
- * clearing. `silent`: it is, and did not say. No `paths` at all: there is a folder, and it is not one to measure.
+ * clearing. `silent`: it is, and did not say. No `paths` at all: there may be a folder, and it cannot be measured.
+ * `refused` counts the folders found and not recognized, when an entry has several.
  */
-export type Located = { paths: string[]; target: ClearTarget | null } | "absent" | "empty" | "silent";
+export type Located = { paths: string[]; targets: ClearTarget[]; refused?: number; why?: ShownOnlyReason } | "absent" | "empty" | "silent";
 
 export interface SpaceEntry {
   id: string;
@@ -56,7 +60,11 @@ export interface SpaceEntry {
   shownOnly?: ShownOnlyReason;
   /** The route of the rule that owns the folder, for `own-rule`. */
   managedBy?: string;
-  /** Asked again every time: `target` is there only while the folder passes the rule. */
+  /** Hours without use before it may go, until a person says otherwise. Only for an entry whose use can leave no sign. */
+  quietHours?: number;
+  /** What the check cannot see, for the client to word next to the switch. */
+  limit?: "brief-reads";
+  /** Asked again every time: `targets` holds only the folders that pass the rule now. */
   locate: () => Promise<Located>;
 }
 
@@ -93,21 +101,49 @@ export function usableCacheDir(path: string, home: string = homeDir()): string |
     const dir = realpathSync(path);
     const fromDir = relative(dir, existsSync(home) ? realpathSync(home) : resolve(home));
     if (fromDir === "" || !(fromDir === ".." || fromDir.startsWith("../") || fromDir.startsWith("..\\"))) return null;
-    return statSync(dir).isDirectory() ? dir : null;
+    if (!statSync(dir).isDirectory()) return null;
+    // `du` weighs a folder it cannot open as an empty one.
+    accessSync(dir, constants.R_OK | constants.X_OK);
+    return dir;
   } catch { return null; }
 }
 
-/** An entry that is only shown: those of its folders that can be measured, and nothing to clear. */
+/**
+ * True when there is certainly no cache at `path`: nothing has that name, and this account could create it. On a
+ * disk that is not connected the nearest folder left is where disks are mounted, which is the system's: that is
+ * "not measured", not zero. So is a link to something that is not there.
+ */
+function certainlyEmpty(path: string): boolean {
+  for (let at = path; ; at = dirname(at)) {
+    try { lstatSync(at); }
+    catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT" || dirname(at) === at) return false;
+      continue;
+    }
+    if (at === path) return false;
+    try { accessSync(at, constants.W_OK | constants.X_OK); return statSync(at).isDirectory(); }
+    catch { return false; }
+  }
+}
+
+/** An entry that is only shown: its folders, and nothing to clear. One that cannot be read leaves the whole entry not measured. */
 const shown = (...paths: string[]): Located => {
-  const there = paths.map((path) => usableCacheDir(path)).filter((path) => path !== null);
-  return there.length > 0 || paths.some((path) => existsSync(path)) ? { paths: there, target: null } : "empty";
+  const found = paths.filter((path) => !certainlyEmpty(path));
+  if (found.length === 0) return "empty";
+  const there = found.map((path) => usableCacheDir(path)).filter((path) => path !== null);
+  return { paths: there.length === found.length ? there : [], targets: [] };
 };
 
 export interface TopicsFolders {
   mediaDir: string;
   /** The throwaway folders the temp rule judges. */
   tempFolders: () => string[];
+  /** The checkouts of the known projects, and the build folders shared by their agents. */
+  rust?: { checkouts: () => string[]; shared: () => string[]; /** Where the empty package Cargo asks for is kept. */ packageDir: string };
 }
+
+/** A day of builds can leave tens of GB, and a wrong guess costs a slower build: hours, not days. */
+export const RUST_QUIET_HOURS = 6;
 
 export function spaceEntries(folders: TopicsFolders, run: RunTool = runTool): SpaceEntry[] {
   /** The path a tool prints, on its last line: some print a notice above it. */
@@ -127,11 +163,22 @@ export function spaceEntries(folders: TopicsFolders, run: RunTool = runTool): Sp
     const answer = await named(argv);
     if (typeof answer === "string") return answer;
     const target = await clearTarget(answer.path, rule);
-    return target ? { paths: [target.dir], target } : shown(join(answer.path, rule.folder ?? ""));
+    return target ? { paths: [target.dir], targets: [target] } : shown(join(answer.path, rule.folder ?? ""));
   };
   /** For a cache found without asking its tool: with no folder, only the tool says whether it is installed. */
   const ofTool = async (tool: string, found: Located): Promise<Located> =>
     found === "empty" && (await run([tool, "--version"])).outcome === "missing" ? "absent" : found;
+  const cargoHome = () => process.env.CARGO_HOME || join(homeDir(), ".cargo");
+  async function rustFolders(rust: NonNullable<TopicsFolders["rust"]>): Promise<Located> {
+    const built = (await buildFolders(rust.checkouts(), rust.shared(), cargoHome())).filter((dir) => existsSync(join(dir, "debug")));
+    const cargo = await run(["cargo", "--version"]);
+    if (built.length === 0) return cargo.outcome === "missing" ? "absent" : "empty";
+    if (cargo.outcome === "failed") return "silent";
+    const manifest = emptyPackage(rust.packageDir);
+    const targets = (await Promise.all(built.map((dir) => rustTarget(dir, manifest)))).filter((t) => t !== null);
+    if (cargo.outcome === "missing") return { paths: targets.map((t) => t.dir), targets: [], why: "tool-missing" };
+    return { paths: targets.map((t) => t.dir), targets, refused: built.length - targets.length };
+  }
   const npmCache = ["npm", "config", "get", "cache", NPM_KEEP_LOGS];
   const cache = { kind: "tool-cache", regenerates: true } as const;
   const onlyShown = { ...cache, effect: "redownload", command: null } as const;
@@ -139,6 +186,8 @@ export function spaceEntries(folders: TopicsFolders, run: RunTool = runTool): Sp
     { ...cache, id: "npm", label: "npm", effect: "redownload", command: ["npm", "cache", "clean", "--force"], locate: askToClear(npmCache, CLEAR_RULES.npm) },
     { ...cache, id: "pip", label: "pip", effect: "redownload", command: ["pip3", "cache", "purge"], locate: askToClear(["pip3", "cache", "dir"], CLEAR_RULES.pip) },
     { ...cache, id: "go-build", label: "Go", effect: "rebuild", command: ["go", "clean", "-cache"], locate: askToClear(["go", "env", "GOCACHE"], CLEAR_RULES["go-build"]) },
+    ...(folders.rust ? [{ ...cache, id: "rust-builds", label: "Rust", effect: "rebuild", quietHours: RUST_QUIET_HOURS, limit: "brief-reads",
+      command: ["cargo", "clean", "--profile", "dev"], locate: () => rustFolders(folders.rust!) } satisfies SpaceEntry] : []),
     // A program started with npx runs from here, and may rename its process.
     { ...onlyShown, id: "npx", label: "npx", shownOnly: "programs-run-from-here", locate: ask(npmCache, "_npx") },
     // With no `node_modules`, `bun file.ts` runs its packages from here. Its command also removes every `bunx-*` in the temp folder.
@@ -151,7 +200,7 @@ export function spaceEntries(folders: TopicsFolders, run: RunTool = runTool): Sp
     // `pnpm dlx` programs link into the store, and `store prune` also empties the dlx cache, elsewhere.
     { ...onlyShown, id: "pnpm", label: "pnpm", shownOnly: "programs-run-from-here", locate: ask(["pnpm", "store", "path"]) },
     { ...onlyShown, id: "cargo", label: "Cargo", shownOnly: "tool-cleans-itself",
-      locate: () => ofTool("cargo", shown(...["registry", "git"].map((name) => join(process.env.CARGO_HOME || join(homeDir(), ".cargo"), name)))) },
+      locate: () => ofTool("cargo", shown(...["registry", "git"].map((name) => join(cargoHome(), name)))) },
     { ...onlyShown, id: "homebrew", label: "Homebrew", shownOnly: "command-removes-more", locate: ask(["brew", "--cache"]) },
     { ...onlyShown, id: "deno", label: "Deno", regenerates: false, shownOnly: "command-removes-more",
       locate: async () => {

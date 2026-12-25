@@ -28,6 +28,7 @@
  */
 import { isTauri } from './shell';
 import { liveBrowserViews } from './shell/nativeBrowserRoster';
+import { carriedNativeViews } from './shell/nativeBrowserViews';
 import { currentWindowLabel, tauriInvoke } from './shell/tauri';
 
 /** Il passo del battito. Non è una scadenza: quanto aspettare prima di credere
@@ -49,7 +50,7 @@ export async function claimBrowserViews(): Promise<number> {
   try {
     return await tauriInvoke<number>('browser_claim', {
       window: currentWindowLabel() ?? 'main',
-      ids: [...liveBrowserViews()],
+      ids: [...liveBrowserViews(), ...carriedNativeViews()],
     });
   } catch {
     // Guscio vecchio senza il comando, o IPC che sbatte. Un battito perso non è

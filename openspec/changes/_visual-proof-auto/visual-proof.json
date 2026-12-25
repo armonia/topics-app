@@ -102,12 +102,12 @@
   {
     "component": "client/src/components/Sidebar/RowCountChip.tsx",
     "widths": {
-      "375": "review-375.jpg",
-      "768": "review-768.jpg",
-      "1440": "review-1440.jpg",
-      "3440": "review-3440.jpg"
+      "375": "question-badge-375.jpg",
+      "768": "question-badge-768.jpg",
+      "1440": "question-badge-1440.jpg",
+      "3440": "question-badge-3440.jpg"
     },
-    "reference": "before-1440.jpg"
+    "reference": "question-badge-before-1440.jpg"
   },
   {
     "component": "client/src/components/Sidebar/SubagentsToggle.tsx",
@@ -122,32 +122,32 @@
   {
     "component": "client/src/components/Sidebar/TopicCardsNest.tsx",
     "widths": {
-      "375": "review-375.jpg",
-      "768": "review-768.jpg",
-      "1440": "review-1440.jpg",
-      "3440": "review-3440.jpg"
+      "375": "question-badge-375.jpg",
+      "768": "question-badge-768.jpg",
+      "1440": "question-badge-1440.jpg",
+      "3440": "question-badge-3440.jpg"
     },
-    "reference": "before-1440.jpg"
+    "reference": "question-badge-before-1440.jpg"
   },
   {
     "component": "client/src/components/Sidebar/TopicItem.tsx",
     "widths": {
-      "375": "review-375.jpg",
-      "768": "review-768.jpg",
-      "1440": "review-1440.jpg",
-      "3440": "review-3440.jpg"
+      "375": "question-badge-375.jpg",
+      "768": "question-badge-768.jpg",
+      "1440": "question-badge-1440.jpg",
+      "3440": "question-badge-3440.jpg"
     },
-    "reference": "before-1440.jpg"
+    "reference": "question-badge-before-1440.jpg"
   },
   {
     "component": "client/src/components/Sidebar/TopicTree.tsx",
     "widths": {
-      "375": "review-375.jpg",
-      "768": "review-768.jpg",
-      "1440": "review-1440.jpg",
-      "3440": "review-3440.jpg"
+      "375": "question-badge-375.jpg",
+      "768": "question-badge-768.jpg",
+      "1440": "question-badge-1440.jpg",
+      "3440": "question-badge-3440.jpg"
     },
-    "reference": "before-1440.jpg"
+    "reference": "question-badge-before-1440.jpg"
   },
   {
     "component": "client/src/components/Agents/AgentOverview.tsx",
@@ -482,12 +482,12 @@
   {
     "component": "client/src/components/Board/Card.tsx",
     "widths": {
-      "375": "review-375.jpg",
-      "768": "review-768.jpg",
-      "1440": "review-1440.jpg",
-      "3440": "review-3440.jpg"
+      "375": "question-badge-375.jpg",
+      "768": "question-badge-768.jpg",
+      "1440": "question-badge-1440.jpg",
+      "3440": "question-badge-3440.jpg"
     },
-    "reference": "before-1440.jpg"
+    "reference": "question-badge-before-1440.jpg"
   },
   {
     "component": "client/src/components/Board/CardLiveWeightChip.tsx",
@@ -622,12 +622,12 @@
   {
     "component": "client/src/components/Sidebar/PinnedTile.tsx",
     "widths": {
-      "375": "sidebar-one-motion-375.jpg",
-      "768": "sidebar-one-motion-768.jpg",
-      "1440": "sidebar-one-motion-1440.jpg",
-      "3440": "sidebar-one-motion-3440.jpg"
+      "375": "question-badge-375.jpg",
+      "768": "question-badge-768.jpg",
+      "1440": "question-badge-1440.jpg",
+      "3440": "question-badge-3440.jpg"
     },
-    "reference": "sidebar-one-motion-before-1440.jpg"
+    "reference": "question-badge-before-1440.jpg"
   },
   {
     "component": "client/src/components/Sidebar/ProjectBoardChip.tsx",
@@ -998,5 +998,105 @@
       "3440": "startup-weight-profile-3440.jpg"
     },
     "reference": "startup-weight-profile-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/QuestionsChip.tsx",
+    "widths": {
+      "375": "question-badge-375.jpg",
+      "768": "question-badge-768.jpg",
+      "1440": "question-badge-1440.jpg",
+      "3440": "question-badge-3440.jpg"
+    },
+    "reference": "question-badge-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/SpaceGroups.tsx",
+    "widths": {
+      "375": "question-badge-375.jpg",
+      "768": "question-badge-768.jpg",
+      "1440": "question-badge-1440.jpg",
+      "3440": "question-badge-3440.jpg"
+    },
+    "reference": "question-badge-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Layout/TabSlot.tsx",
+    "widths": {
+      "375": "question-badge-375.jpg",
+      "768": "question-badge-768.jpg",
+      "1440": "question-badge-1440.jpg",
+      "3440": "question-badge-3440.jpg"
+    },
+    "reference": "question-badge-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Layout/PaneTabBar.tsx",
+    "widths": {
+      "375": "question-badge-375.jpg",
+      "768": "question-badge-768.jpg",
+      "1440": "question-badge-1440.jpg",
+      "3440": "question-badge-3440.jpg"
+    },
+    "reference": "question-badge-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Agents/AgentsPane.tsx",
+    "widths": {
+      "375": "question-badge-375.jpg",
+      "768": "question-badge-768.jpg",
+      "1440": "question-badge-1440.jpg",
+      "3440": "question-badge-3440.jpg"
+    },
+    "reference": "question-badge-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/QuestionsDeck.tsx",
+    "widths": {
+      "375": "question-badge-375.jpg",
+      "768": "question-badge-768.jpg",
+      "1440": "question-badge-1440.jpg",
+      "3440": "question-badge-3440.jpg"
+    },
+    "reference": "question-badge-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/SessionActivity.tsx",
+    "widths": {
+      "375": "question-badge-375.jpg",
+      "768": "question-badge-768.jpg",
+      "1440": "question-badge-1440.jpg",
+      "3440": "question-badge-3440.jpg"
+    },
+    "reference": "question-badge-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/WorktreeChip.tsx",
+    "widths": {
+      "375": "question-badge-375.jpg",
+      "768": "question-badge-768.jpg",
+      "1440": "question-badge-1440.jpg",
+      "3440": "question-badge-3440.jpg"
+    },
+    "reference": "question-badge-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Layout/ProjectWindow.tsx",
+    "widths": {
+      "375": "question-badge-375.jpg",
+      "768": "question-badge-768.jpg",
+      "1440": "question-badge-1440.jpg",
+      "3440": "question-badge-3440.jpg"
+    },
+    "reference": "question-badge-before-1440.jpg"
+  },
+  {
+    "component": "client/src/app/TopicsMenuPortal.tsx",
+    "widths": {
+      "375": "phone-sheet-375.jpg",
+      "768": "phone-sheet-768.jpg",
+      "1440": "phone-sheet-1440.jpg",
+      "3440": "phone-sheet-3440.jpg"
+    },
+    "reference": "phone-sheet-before-375.jpg"
   }
 ]

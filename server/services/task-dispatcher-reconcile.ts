@@ -6,7 +6,7 @@
 import { type Task } from "./tasks";
 import { logActivity } from "../db/activity-log";
 import { shouldAnnounceResume, DEAD_SESSION_NOTE } from "../lib/dead-run-note";
-import { isMirrorCard, BOOT_QUEUED_NOTE, rotateFrom, CHIP_QUEUED, CHIP_WORKING, LIVENESS_DEAD_SWEEPS, RECOVERABLE_DISPATCH_STATES } from "./task-dispatcher-support";
+import { isMirrorCard, BOOT_QUEUED_NOTE, OPEN_QUESTION_NOTE, OPEN_QUESTION_OPENINGS, rotateFrom, CHIP_QUEUED, CHIP_WORKING, LIVENESS_DEAD_SWEEPS, RECOVERABLE_DISPATCH_STATES } from "./task-dispatcher-support";
 import type { DispatcherCtx } from "./task-dispatcher-context";
 import { STUCK_SKIP_MS, sweepStuckCards } from "./stuck-card";
 
@@ -158,6 +158,12 @@ export function createReconcile(ctx: DispatcherCtx) {
     let directIn = 0, daCapo = 0, onNode = 0, nodeSilent = 0, inCoda = 0, nonRecuperabili = 0, fanOut = 0, heldOff = 0, parked = 0;
     for (const t of running) {
       if (inFlight.has(t.id)) continue; // we own it, leave it
+      // A person's card: in progress with no turn is exactly how it must stay.
+      if (deps.svc.agentBarred(t.id)) {
+        // Taken while its run was on a node, with no slot here (a restart): the lane cancels it there.
+        if (deps.svc.isHeld(t.id)) await ctx.runs.remote.queueAfterRestart(t);
+        continue;
+      }
       if (reason !== "boot") {
         const endedAt = recentlyEnded.get(t.id);
         if (endedAt !== undefined) {
@@ -378,10 +384,8 @@ export function createReconcile(ctx: DispatcherCtx) {
           catch { onQuestion = false; }
           if (onQuestion) {
             try {
-              deps.svc.claimInterruption({
-                taskId: t.id,
-                note: "Server ripartito mentre la card aspettava una tua risposta: non la riprendo da sola, riparte quando rispondi.",
-              });
+              // One row per card while the question stays open, see `OPEN_QUESTION_NOTE`.
+              deps.svc.claimInterruption({ taskId: t.id, note: OPEN_QUESTION_NOTE, slot: OPEN_QUESTION_OPENINGS });
             } catch { /* dedupe/best-effort */ }
             continue;
           }

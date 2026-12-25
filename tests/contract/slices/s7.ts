@@ -17,7 +17,11 @@
  * Also not reachable from loopback: the 403 "owner only" of the usage writes.
  *
  * Needs `make` on the PATH (the fixture scripts are Makefile targets: `npm run`
- * and `bun run` print banners of their own version).
+ * and `bun run` print banners of their own version), and a server that
+ * does not measure the machine (`TOPICS_HEAVY_SLOT_PRESSURE=off`, target.ts): over 85%
+ * CPU or load per core `heavy-slot/acquire` answers "waiting".
+ *
+ * Common addition wanted: `make` in the list of needed programs of README.md.
  *
  * Today's behaviour of Bun, recorded as it is though it looks wrong:
  * - `POST /api/scripts/run` with a script that does not exist answers 500, not a
@@ -73,6 +77,7 @@ function writeFixtures(target: Target): Fixtures {
 export function cases(target: Target, _repo: string): Case[] {
   const { kept, keep, later } = memory();
   const { scripts, sender } = writeFixtures(target);
+  const delivery = JSON.stringify({ adapter: { argv: [sender, "{chat}"] }, owner: { channel: "contract", chat: "1" } });
   const session = () => encodeURIComponent(kept.session!);
   const of = (tail: string) => () => `/api/sessions/${session()}/${tail}`;
   const byId = (name: string, tail: string) => () => `/api/scripts/${kept[name]}/${tail}`;
@@ -210,7 +215,10 @@ export function cases(target: Target, _repo: string): Case[] {
     // From here the digest text carries the date and the minute: only its types are compared.
     post("send a digest with no adapter", "/api/digest/send", {}, "shape"),
     post("nothing was kept without an adapter", "/api/digest/reply", { text: "1.1 2" }),
-    { name: "set a delivery adapter", method: "PUT", path: "/api/app-settings", body: { scheduledDelivery: JSON.stringify({ adapter: { argv: [sender, "{chat}"] }, owner: { channel: "contract", chat: "1" } }) }, match: "shape" },
+    // The receiver and the sending command are the person's (PERSON-SIG-16): without their mark nothing is set.
+    { name: "set a delivery adapter without a person", method: "PUT", path: "/api/app-settings", body: { scheduledDelivery: delivery }, match: "value" },
+    post("still no adapter after the refusal", "/api/digest/reply", { text: "1.1 2" }),
+    { name: "set a delivery adapter", method: "PUT", path: "/api/app-settings", body: { scheduledDelivery: delivery }, headers: { "x-topics-action-origin": "interface" }, match: "shape" },
     // Its state shows in the reply below: only a delivered digest is kept.
     post("send a digest", "/api/digest/send", {}, "shape"),
     post("reply with a number that is not there", "/api/digest/reply", { text: "9.9 ok" }),

@@ -30,7 +30,7 @@ import { useLocale, useT } from '../../hooks/useT';
 import { addCatalogue } from '../../lib/i18n';
 import PROJECT_HUB_IT from '../../lib/i18n-project-hub-it';
 import PROJECT_HUB_EN from '../../lib/i18n-project-hub-en';
-import { apiFetch } from '../../lib/shell/net';
+import { writeHubProjectSettings } from '../../lib/hubProjectSettings';
 import { refreshHubLive, useHubLive } from '../../state/hubLive';
 import { POPOVER_DIVIDER, DANGER_TEXT, WARNING_TEXT } from '../../lib/popoverStyles';
 import { Segmented } from '../Shared/Segmented';
@@ -195,13 +195,8 @@ export function ProjectHubMenu({ projectPath, onClose }: { projectPath: string; 
     setBusy(true);
     setFailed(null);
     try {
-      const r = await apiFetch('/api/hub/project-settings', {
-        method: 'POST', headers: { 'content-type': 'application/json' }, body: projectSettingsBody(p.name, change),
-      });
-      if (!r.ok) {
-        const body = (await r.json().catch(() => null)) as { error?: unknown } | null;
-        setFailed(typeof body?.error === 'string' ? body.error : `HTTP ${r.status}`);
-      }
+      const r = await writeHubProjectSettings(projectSettingsBody(p.name, change));
+      if (!r.ok) setFailed(r.personOnly ? tr('weeklyBudget.personOnly') : r.why);
       // The choice shown is the hub's, read back: the bridge reads the hub again before it answers.
       await refreshHubLive();
     } catch (e) {

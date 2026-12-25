@@ -45,15 +45,27 @@ export interface Target {
   stop(): Promise<void>;
 }
 
+/**
+ * A port below every system's ephemeral range (Linux starts at 32768, macOS and
+ * Windows at 49152), and never the same one twice. A port asked to the kernel
+ * can be handed out again, to the next call or to an outgoing connection, before
+ * the server under test binds it: "address already in use" in CI.
+ */
+const handedOut = new Set<number>();
+
 async function freePort(): Promise<number> {
-  return new Promise((done, fail) => {
-    const probe = createServer();
-    probe.on("error", fail);
-    probe.listen(0, "0.0.0.0", () => {
-      const { port } = probe.address() as { port: number };
-      probe.close(() => done(port));
+  for (;;) {
+    const port = 20_000 + Math.floor(Math.random() * 10_000);
+    if (handedOut.has(port)) continue;
+    const free = await new Promise<boolean>((done) => {
+      const probe = createServer();
+      probe.on("error", () => done(false));
+      probe.listen(port, "0.0.0.0", () => probe.close(() => done(true)));
     });
-  });
+    if (!free) continue;
+    handedOut.add(port);
+    return port;
+  }
 }
 
 export function lanAddress(): string | null {
@@ -106,7 +118,8 @@ export async function startTarget(options: TargetOptions = {}): Promise<Target> 
   const command = JSON.parse(process.env.TOPICS_CONTRACT_SERVER_CMD ?? `["bun","--no-env-file","server.ts"]`) as string[];
   const launch = (): ChildProcess => spawn(command[0]!, command.slice(1), {
     cwd: REPO,
-    detached: true,
+    // A group of its own to be ended by; on Windows that would also lose its output.
+    detached: process.platform !== "win32",
     stdio: ["ignore", "pipe", "pipe"],
     env: {
       ...clean,
@@ -156,12 +169,21 @@ export async function startTarget(options: TargetOptions = {}): Promise<Target> 
   const stop = async () => {
     const exited = child.exitCode !== null ? Promise.resolve() : new Promise<void>((done) => child.once("exit", () => done()));
     const groups = [child, ...relaunched].map((c) => -c.pid!);
+    // Windows has no process groups: each tree is ended while its root still names it.
+    if (process.platform === "win32") for (const one of [child, ...relaunched]) try { execFileSync("taskkill", ["/pid", String(one.pid), "/T", "/F"], { stdio: "ignore" }); } catch { /* already gone */ }
     for (const group of groups) try { process.kill(group, "SIGTERM"); } catch { /* already gone */ }
     await Promise.race([exited, Bun.sleep(15_000)]);
     for (const group of groups) try { process.kill(group, "SIGKILL"); } catch { /* already gone */ }
     // Detached daemons left the group: they are the processes that name this run's sockets.
-    try { execFileSync("pkill", ["-KILL", "-f", `contract-(pty|ai)-${port}\\.sock`], { stdio: "ignore" }); } catch { /* none, or no pkill */ }
-    rmSync(root, { recursive: true, force: true });
+    const daemons = `contract-(pty|ai)-${port}\\.sock`;
+    try {
+      if (process.platform === "win32") execFileSync("powershell", ["-NoProfile", "-Command", `Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match '${daemons}' -and $_.ProcessId -ne $PID } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }`], { stdio: "ignore" });
+      else execFileSync("pkill", ["-KILL", "-f", daemons], { stdio: "ignore" });
+    } catch { /* none, or nothing to look with */ }
+    // The sockets and their pid and log files live in /tmp, outside `root`: a daemon killed outright leaves them.
+    for (const kind of ["pty", "ai"]) for (const ext of ["sock", "pid", "log"]) rmSync(`/tmp/contract-${kind}-${port}.${ext}`, { force: true });
+    // A process that outlived its tree still holds a file there: Windows refuses the removal.
+    try { rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch (err) { if (process.platform !== "win32") throw err; }
   };
 
   const deadline = Date.now() + 90_000;

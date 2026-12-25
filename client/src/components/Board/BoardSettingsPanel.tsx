@@ -21,6 +21,8 @@ import { Select } from '../Shared/Select';
 import { Switch } from '../Shared/Switch';
 import { TextArea } from '../../ui/primitives/Field';
 import { MAX_CHECKS, boardApi, personPathsFromText, personPathsToText, type BoardSettings, type BoardSettingsPatch, type BoardTask, type BoardWorkflowView, type ReviewCheck } from '../../lib/board';
+import { BoardStepOwners } from './StepOwners';
+import { CardAutonomyLine } from './CardAutonomyLine';
 import { DelegatedSightOkList } from './DelegatedSightOkList';
 import { NightModeCard } from './NightModeCard';
 import { ProjectFamilySettings } from './ProjectFamilySettings';
@@ -94,6 +96,7 @@ export function BoardSettingsPanel({ projectId, settings: s, dispatchOn, models,
         {tr('board.settings.sec.thisBoard')}
       </summary>
       <div className="space-y-2">
+      <CardAutonomyLine key={projectId} projectId={projectId} />
       <SettingsSection label={tr('board.settings.sec.agent')} first>
       {/* IL FRENO DI QUESTA BOARD, e sta nella sezione «di questa board» e non
           in quella globale di proposito: sono due leve diverse, e metterle
@@ -331,6 +334,7 @@ export function BoardSettingsPanel({ projectId, settings: s, dispatchOn, models,
           <Switch checked={!!s.delegateSightOk} onChange={(v) => { void patch({ delegateSightOk: v }); }} label={tr('board.settings.delegateSightOk')} />
         </div>
         <DelegatedSightOkList projectId={projectId} />
+        <BoardStepOwners projectId={projectId} key={String(s.dispatchAutoMerge)} />
         <ReviewChecksField checks={s.reviewChecks} onSave={(reviewChecks) => patch({ reviewChecks })} />
         <KickoffRulesField value={s.kickoffRules ?? ''} onSave={(kickoffRules) => patch({ kickoffRules })} />
         <DeployCommandField

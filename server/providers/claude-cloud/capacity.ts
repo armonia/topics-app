@@ -9,7 +9,7 @@ export const CLOUD_SESSION_GB = 16;
 export interface CloudCapacity {
   liveSessions: number;
   gbInUse: number;
-  /** Seats the node offers (measured per account); null until measured. */
+  /** Seats the node offers (see `cloudSeatCount`); null while neither measured nor chosen. */
   slots: number | null;
   freeSlots: number | null;
   gbTotal: number | null;
@@ -40,16 +40,26 @@ export interface CloudCapacityInput {
   quotaLeft?: number | null;
   /** First cause found: setting off, no login that can open sessions, weekly wall. */
   offReason?: string | null;
-  /** The measured seats, when there are any: they beat the row's number. */
+  /** The measured seats, when there are any. */
   measuredSlots?: number | null;
   slotsReason?: string | null;
   accounts?: CloudAccountRow[] | null;
   pace?: CloudAccountPace[];
 }
 
+/**
+ * Seats of the cloud row. The row's number is written only by a person (NULL until
+ * then), so it is always a limit: the lower of it and the measured seats. With no
+ * limit, every measured seat; 0 stays a drain.
+ */
+export function cloudSeatCount(measured: number | null | undefined, chosen: number | null | undefined): number | null {
+  if (measured == null) return chosen ?? null;
+  return chosen == null ? measured : Math.min(measured, chosen);
+}
+
 export function cloudCapacity(i: CloudCapacityInput): CloudCapacity {
   const live = Math.max(0, i.liveSessions);
-  const seats = i.measuredSlots ?? i.slots;
+  const seats = cloudSeatCount(i.measuredSlots, i.slots);
   return {
     liveSessions: live,
     gbInUse: live * CLOUD_SESSION_GB,
@@ -67,7 +77,7 @@ export function cloudCapacity(i: CloudCapacityInput): CloudCapacity {
 /** Registered at boot by whoever owns the node client; read by the machines route. */
 let reader: (() => Omit<CloudCapacityInput, "slots">) | null = null;
 export function setCloudCapacityReader(fn: (() => Omit<CloudCapacityInput, "slots">) | null): void { reader = fn; }
-/** `slots` is the node row's own number (measured per account), which the reader does not know. */
+/** `slots` is the limit a person set on the node row, which the reader does not know. */
 export function readCloudCapacity(slots: number | null): CloudCapacity | null {
   try { return reader ? cloudCapacity({ ...reader(), slots }) : null; } catch { return null; }
 }

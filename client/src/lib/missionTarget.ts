@@ -1,4 +1,5 @@
 import type { Topic } from '@/types';
+import { isInProject } from '../state/projectRoots';
 
 /**
  * QUALE sessione riceve una missione.
@@ -31,7 +32,7 @@ export interface MissionTargetInput {
 function eligible(topic: Topic | undefined, projectPath: string): topic is Topic {
   if (!topic) return false;
   if (topic.archived) return false;
-  if (topic.projectPath !== projectPath) return false;
+  if (!isInProject(topic.projectPath, projectPath)) return false;
   if (topic.standalone) return false;
   if (topic.mcpPolicy === 'bridge-only') return false;
   return true;

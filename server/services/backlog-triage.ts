@@ -31,6 +31,7 @@
  */
 import type { Database } from "bun:sqlite";
 import type { TaskService } from "./tasks";
+import { STANDING_NOTE_PREFIX } from "./reconciler-topics-effects";
 import { tryGetProvider } from "../providers";
 import { bootTimerDelay } from "../lib/boot-timer-delay";
 import type { CompletionOptions } from "../providers/types";
@@ -74,7 +75,7 @@ interface TriageCard {
   parentTaskId: string | null;
   /** True when this triage already wrote its "needs a person" line: the card waits for a person, it is not parked. */
   waitsForPerson: number;
-  /** The last sign of life: the card's birth or the newest line of its thread not written by this triage. */
+  /** The last sign of life: the card's birth or the newest thread line that is neither this triage's nor the reconciler's. */
   quietSince: string;
 }
 
@@ -280,11 +281,11 @@ export async function triageBoard(db: Database, svc: Svc, boardId: string, deps:
     `SELECT t.id, t.text, t.description, t.created_at AS createdAt,
             (SELECT b.id FROM tasks b WHERE b.id = t.blocked_by_task_id AND b.status != 'done' AND b.archived = 0) AS blockedBy, t.parent_task_id AS parentTaskId,
             EXISTS (SELECT 1 FROM task_comments w WHERE w.task_id = t.id AND w.author = ? AND (w.content LIKE ? OR w.content LIKE ?)) AS waitsForPerson,
-            MAX(t.created_at, COALESCE((SELECT MAX(c.created_at) FROM task_comments c WHERE c.task_id = t.id AND c.author != ?), '')) AS quietSince
+            MAX(t.created_at, COALESCE((SELECT MAX(c.created_at) FROM task_comments c WHERE c.task_id = t.id AND c.author != ? AND c.content NOT LIKE ?), '')) AS quietSince
        FROM tasks t WHERE t.project_id = ? AND t.status = 'backlog' AND t.archived = 0
         AND t.wake_at IS NULL AND t.channel_topic_id IS NULL
       ORDER BY t.created_at ASC LIMIT ?`,
-  ).all(BY, `${NEEDS_PERSON_PREFIXES[0]}%`, `${NEEDS_PERSON_PREFIXES[1]}%`, BY, boardId, MAX_CARDS_PER_BOARD) as TriageCard[];
+  ).all(BY, `${NEEDS_PERSON_PREFIXES[0]}%`, `${NEEDS_PERSON_PREFIXES[1]}%`, BY, `${STANDING_NOTE_PREFIX}%`, boardId, MAX_CARDS_PER_BOARD) as TriageCard[];
 
   for (let i = 0; i < rows.length; i += BATCH_SIZE) {
     const batch = rows.slice(i, i + BATCH_SIZE);

@@ -15,6 +15,7 @@
  * `tasks.ts` re-exports all four, so every existing import keeps working.
  */
 import type { CardWorkFields } from "../../shared/work-measure";
+import type { AutoMergeIntent, CardOwnership } from "../../shared/step-owners";
 import type { WaitOnPerson } from "../../shared/waits-on-person";
 import type { ChannelKind, ChannelPlace } from "../../shared/channel-origin";
 import type { CheckRun } from "./review-checks";
@@ -306,14 +307,12 @@ export interface Task extends CardWorkFields {
   /**
    * Per-card override of the board's `dispatchAutoMerge` switch, chosen BEFORE
    * the land (unlike `landIntent`, which records who decided AFTER one
-   * happened). `board` (the default) follows the board's switch; `yes` lands
-   * the card on its own even with the switch off; `no` keeps it in review even
-   * with the switch on. Set at birth (`create_task`, the API) or from the
-   * card's drawer; an agent cannot change it (`server/routes/task-patch.ts`,
-   * human-only field). `classifyDelivery`'s file-based reading and the
-   * `invisibile` label still decide ahead of it either way.
+   * happened). `board` follows the board's switch; `yes`, `no` and `ai_ask` are
+   * the card's own `approval` (`shared/step-owners.ts`), set by a person only.
    */
-  autoMergeIntent: "board" | "yes" | "no";
+  autoMergeIntent: AutoMergeIntent;
+  /** Who does each step (KANBAN-RECON-03); absent on a reduced schema. */
+  ownership?: CardOwnership;
   /** The effort the task actually ran with (from the agent's topic). Read
    *  only: with the board on `auto` this is the only place the choice shows. */
   effort: string | null;
@@ -599,7 +598,7 @@ export interface CreateTaskInput {
   /** The class the birth question is asked under (`shared/ask-class.ts`). */
   humanAskClass?: string | null;
   /** Per-card auto-merge override at birth; omitted = `"board"` (follow the board's switch). */
-  autoMergeIntent?: "board" | "yes" | "no";
+  autoMergeIntent?: AutoMergeIntent;
 }
 
 export interface UpdateTaskPatch {
@@ -660,7 +659,7 @@ export interface UpdateTaskPatch {
   /** The node the overflow skips for this card, and until when (ISO). Set only by the dispatcher. */
   overflowSkip?: { machineId: string; until: string } | null;
   /** Per-card auto-merge override; human-only field, see `Task.autoMergeIntent`. */
-  autoMergeIntent?: "board" | "yes" | "no";
+  autoMergeIntent?: AutoMergeIntent;
   /** The executable acceptance bar; null clears. */
   bar?: string | null;
   /** Where the card comes from (session or channel), added after birth to clear the incomplete flag. */

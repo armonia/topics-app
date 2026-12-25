@@ -53,7 +53,7 @@ import { useT } from '../../hooks/useT';
 import { type PaneScope } from '../../state/pane/adapters';
 import { NO_DRAG_REGION } from '../../lib/shell/dragRegion';
 import { MODAL_BACKDROP, MODAL_PANEL, MODAL_LAYER } from '../../lib/modalStyles';
-import { POPOVER_ITEM, POPOVER_DIVIDER } from '../../lib/popoverStyles';
+import { menuWidthCss, POPOVER_ITEM, POPOVER_DIVIDER } from '../../lib/popoverStyles';
 import { BAR_GLYPH, BAR_LABEL_TOP, GLYPH_KBD_PADDING, RAISED_CONTROL, ROW_ACTION_BOX, TAB_BUTTON, TAB_BUTTON_SQUARE, tabButton } from '../../lib/selectionStyles';
 import { Menu } from './Menu';
 import { LiveTerminalsLevel } from './liveTerminalsLazy';
@@ -535,7 +535,9 @@ export function PaneAddMenu({
                browser. Ci e' gia' cascato l'header (ESC a 16px accanto a
                lettere da 12px, misurato). Una base esplicita chiude la CLASSE
                di bug, non solo l'istanza. */
-            className={`relative w-full max-w-75 mx-4 ${MODAL_PANEL} py-1 text-compact outline-none`}
+            className={`relative shrink-0 ${MODAL_PANEL} py-1 text-compact outline-none`}
+            // The same list as the «+» dropdown, so the same width.
+            style={{ width: menuWidthCss('menu') }}
             onClick={(e) => e.stopPropagation()}
             data-testid="pane-add-menu"
           >

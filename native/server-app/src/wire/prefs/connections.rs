@@ -1,9 +1,8 @@
 //! `server/routes/connections.ts` and its renewal round.
 //!
 //! The routes keep Bun's guards: the access gate for all of them, and the person
-//! for the answer to a request. One guard is this server's alone: adding a
-//! connection stores commands it will run, so it asks for the person too (Bun
-//! does not, a defect corrected here).
+//! for adding, renewing, removing and answering. Stricter than Bun, which takes
+//! the mark of the interface while no key is registered.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -68,8 +67,15 @@ fn id_in(path: &str, from_end: usize) -> String {
     path.rsplit('/').nth(from_end).unwrap_or("").to_string()
 }
 
-async fn renew(ctx: Ctx, request: Request) -> Response {
-    let id = id_in(request.uri().path(), 1);
+async fn renew(ctx: Ctx, Extension(app): Extension<Arc<App>>, request: Request) -> Response {
+    let (parts, bytes) = match http::read(request, http::BODY_CAP).await {
+        Ok(read) => read,
+        Err(response) => return response,
+    };
+    if let Err(response) = http::require_person(&app, &ctx, &parts, &bytes, "renewing a connection") {
+        return response;
+    }
+    let id = id_in(parts.uri.path(), 1);
     match registry::renew(&ctx.data_dir, &id, &Spawn, js::now_ms()).await {
         Ok(Some(row)) => http::ok(json!({ "connection": registry::public(&row) })),
         Ok(None) => not_found(),
@@ -77,8 +83,15 @@ async fn renew(ctx: Ctx, request: Request) -> Response {
     }
 }
 
-async fn remove(ctx: Ctx, request: Request) -> Response {
-    match registry::remove(&ctx.data_dir, &id_in(request.uri().path(), 0)) {
+async fn remove(ctx: Ctx, Extension(app): Extension<Arc<App>>, request: Request) -> Response {
+    let (parts, bytes) = match http::read(request, http::BODY_CAP).await {
+        Ok(read) => read,
+        Err(response) => return response,
+    };
+    if let Err(response) = http::require_person(&app, &ctx, &parts, &bytes, "removing a connection") {
+        return response;
+    }
+    match registry::remove(&ctx.data_dir, &id_in(parts.uri.path(), 0)) {
         Ok(true) => http::ok(json!({ "ok": true })),
         Ok(false) => not_found(),
         Err(why) => http::failed("connections", why),

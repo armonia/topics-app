@@ -7,6 +7,7 @@ import {
   MODAL_PANEL, MODAL_OVERLAY,
   MODAL_PAGE_CONTAINER, MODAL_PAGE_PANEL, MODAL_PAGE_INSET,
 } from '@/lib/modalStyles';
+import { dialogWidthCss } from '@/lib/popoverStyles';
 import { useMobile } from '@/hooks/useMobile';
 import { useModalDialog } from '@/hooks/useModalDialog';
 import { useExitGhost } from '@/lib/exitGhost';
@@ -329,9 +330,9 @@ export function FileSearch({ projectPaths, mode, onModeChange, onOpenFile, onClo
         aria-label={mode === 'name' ? tr('fileSearch.dialogOpen') : tr('fileSearch.dialogSearch')}
         className={isMobile
           ? MODAL_PAGE_PANEL
-          : `w-150 max-w-[92vw] max-h-[70vh] ${MODAL_PANEL} flex flex-col`}
+          : `shrink-0 max-h-[70vh] ${MODAL_PANEL} flex flex-col`}
         onClick={e => e.stopPropagation()}
-        style={isMobile ? MODAL_PAGE_INSET : undefined}
+        style={isMobile ? MODAL_PAGE_INSET : { width: dialogWidthCss('form') }}
       >
         {/* Search input.
             Su mobile questa riga porta SOLO indietro + campo. Gli interruttori

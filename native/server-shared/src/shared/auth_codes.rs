@@ -1,7 +1,7 @@
 //! `shared/auth-codes.ts`: why an identity, group or sharing gesture was
 //! refused. A closed list: these strings are what travels on the wire.
 
-pub const CODICI_AUTH: [&str; 33] = [
+pub const CODICI_AUTH: [&str; 36] = [
     "db_unavailable",
     "host_not_allowed",
     "unknown_device",
@@ -13,6 +13,8 @@ pub const CODICI_AUTH: [&str; 33] = [
     "unknown_org",
     "org_revoked",
     "not_org_admin",
+    "not_org_owner",
+    "not_server_owner",
     "installation_org_undeletable",
     "cannot_remove_self",
     "not_a_member",
@@ -24,6 +26,7 @@ pub const CODICI_AUTH: [&str; 33] = [
     "no_seats_left",
     "public_sharing_off",
     "pairing_expired",
+    "pairing_already_approved",
     "too_many_requests",
     "machine_pairing_requires_local_session",
     "name_required",

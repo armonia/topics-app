@@ -62,6 +62,7 @@ describe("F13: written before the signal, and only the same incarnation is conti
       // 51004 has been recycled: same number, another process.
       lstartOf: async () => new Map([[51000, "start-51000"], [51004, "somebody-else"], [51101, "start-51101"]]),
       signal: (pid) => { sent.push(pid); },
+      unslow: () => {},
       log: () => {},
     });
     // Leaves first, the root's group last.
@@ -86,6 +87,7 @@ describe("F13: written before the signal, and only the same incarnation is conti
       ledger,
       lstartOf: async () => null,
       signal: (pid) => { sent.push(pid); },
+      unslow: () => {},
       log: (l) => logs.push(l),
     });
     expect(sent, "a SIGCONT to a running process is harmless; a tree left stopped is not").toEqual([51004, 51000, -51000]);
@@ -127,7 +129,28 @@ describe("F13: written before the signal, and only the same incarnation is conti
     expect(ledger.snapshot()).toEqual({ v: 1, active: [], counts: [] });
     expect(io.logs.join(" ")).toContain("[freeze] ledger unreadable");
     const sent: number[] = [];
-    await thawLedgerAtBoot({ ledger, lstartOf: async () => new Map(), signal: (p) => { sent.push(p); }, log: () => {} });
+    await thawLedgerAtBoot({ ledger, lstartOf: async () => new Map(), signal: (p) => { sent.push(p); }, unslow: () => {}, log: () => {} });
     expect(sent).toEqual([]);
+  });
+});
+
+// @covers TURN-CEILING-05
+describe("a process slowed for heat gets its speed back after a restart", () => {
+  test("only the same incarnation, and the ledger forgets it", async () => {
+    const io = memoryIo();
+    const before = createSwapFreezeLedger(io);
+    before.slow({ pid: 61000, lstart: "start-61000" });
+    before.slow({ pid: 61001, lstart: "start-61001" });
+    const ledger = createSwapFreezeLedger(io);
+    const back: number[] = [];
+    await thawLedgerAtBoot({
+      ledger,
+      lstartOf: async () => new Map([[61000, "start-61000"], [61001, "somebody-else"]]),
+      signal: () => {},
+      unslow: (pid) => { back.push(pid); },
+      log: () => {},
+    });
+    expect(back).toEqual([61000]);
+    expect(createSwapFreezeLedger(io).snapshot().slowed).toEqual([]);
   });
 });

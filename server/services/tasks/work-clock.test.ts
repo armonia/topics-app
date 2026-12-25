@@ -164,6 +164,16 @@ describe("the estimate", () => {
     expect(marks(id)).toEqual([["estimate", 0, 38, "closed-cards:5"], ["revision", 29, 57, "still-running"]]);
   });
 
+  test("a run already under way when its time is first counted gets none, now or later", () => {
+    for (const m of [10, 20, 30, 40, 100]) closed(m);
+    const id = atWork();
+    expect(svc.startWork({ taskId: id, underWay: true })!.estimate).toBeUndefined();
+    at(3); svc.stopWork({ taskId: id });
+    at(4);
+    expect(svc.startWork({ taskId: id })!.estimate).toBeUndefined();
+    expect(worked(id)).toBe(3);
+  });
+
   test("a card that worked before it was written has none: it is not made up", () => {
     for (const m of [10, 20, 30, 40, 100]) closed(m);
     const old = atWork("old");

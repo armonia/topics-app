@@ -164,6 +164,17 @@ export function toggleInbox(): void {
  * the phone's Profile head mounts it alone (the sheet stays with the home).
  * Same name, badge, tone, waiting flag and preload in both places.
  */
+/**
+ * The number on a bell, wherever the bell is drawn. Never above its button: a
+ * bell sits on the window's first row on every width, and 4px higher the chip
+ * was cut by the window's edge. With the mouse it leans out to the side
+ * instead, where the row is empty, so two figures do not cover the bell.
+ */
+export function InboxCount({ isMobile = false, testId }: { isMobile?: boolean; testId: string }) {
+  const { badge, label, variant } = useInboxBadge();
+  return <NotificationBadge count={badge.count} variant={variant} ariaLabel={label} className={isMobile ? 'absolute top-0.5 right-0' : 'absolute top-0 -right-2'} testId={testId} />;
+}
+
 export function InboxBell({ open, onClick, isMobile = false, className = '', triggerRef }: {
   open: boolean;
   onClick: () => void;
@@ -198,17 +209,7 @@ export function InboxBell({ open, onClick, isMobile = false, className = '', tri
         data-tone={badge.count > 0 ? badge.tone : undefined}
       >
         <Bell size={isMobile ? 18 : 14} aria-hidden="true" />
-        <NotificationBadge
-          count={badge.count}
-          variant={BADGE_VARIANT[badge.tone]}
-          // On a phone the bell sits at the very top of the viewport (the
-          // header's `top` is the safe-area inset, 0 under the status bar of a
-          // PWA or a Safari tab): 4px above the button meant 4px outside the
-          // page, and the chip was cut flat. There it stays inside the button.
-          className={isMobile ? 'absolute top-0.5 right-0' : 'absolute -top-1 -right-1'}
-          ariaLabel={label}
-          testId="inbox-count"
-        />
+        <InboxCount isMobile={isMobile} testId="inbox-count" />
     </button>
   );
 }

@@ -127,8 +127,10 @@ describe("the person's answer", () => {
     expect(status).toBe(200);
     expect(data.linked).toHaveLength(3);
     const after = jobs.get("job-backup");
-    expect({ ...before, projectId: after.projectId, updatedAt: after.updatedAt }).toEqual(after);
+    expect({ ...before, projectId: after.projectId, updatedAt: after.updatedAt, contentDigest: after.contentDigest }).toEqual(after);
     expect(after.projectId).toBe(projectIdForPath("/w/harborcms"));
+    // The digest covers the project: a switch-on confirmed on what was read before the link is refused.
+    expect(after.contentDigest).not.toBe(before.contentDigest);
     expect(store.get(harbor)!.channelChats).toEqual(["900", "901"]);
     expect(frames).toEqual(["project:updated Harbor"]);
     expect((await subjects()).map((s) => s.id).sort()).toEqual(["job-chat", "job-clean", "job-lost"]);

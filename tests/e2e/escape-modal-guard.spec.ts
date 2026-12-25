@@ -115,14 +115,14 @@ test.describe("Escape non ammazza il turno se c'è un modale aperto", () => {
     await page.keyboard.press("Escape");
     await page.keyboard.press("Meta+Slash");
 
-    const panel = page.getByRole("dialog", { name: "Keyboard Shortcuts" });
+    const panel = page.getByRole("dialog", { name: "Scorciatoie da tastiera" });
     await expect(panel).toBeVisible({ timeout: 5_000 });
 
     // Le famiglie che prima non esistevano nel pannello.
-    await expect(panel.getByText("Undo (layout, tabs)")).toBeVisible();
-    await expect(panel.getByText("Next panel", { exact: true })).toBeVisible();
-    await expect(panel.getByText("Interrupt the running turn")).toBeVisible();
-    await expect(panel.getByText("Settings", { exact: true })).toBeVisible();
+    await expect(panel.getByText("Annulla (disposizione, tab)")).toBeVisible();
+    await expect(panel.getByText("Pannello successivo", { exact: true })).toBeVisible();
+    await expect(panel.getByText("Interrompi il turno in corso")).toBeVisible();
+    await expect(panel.getByText("Impostazioni", { exact: true })).toBeVisible();
 
     // I tasti sono TOKEN, non caratteri: `keys.split('')` rendeva "Enter" come
     // E · n · t · e · r e "⌘1-9" come ⌘ · 1 · - · 9. Un solo <kbd> "Enter"

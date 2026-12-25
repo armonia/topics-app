@@ -16,6 +16,7 @@ import { getProvider } from "../providers";
 import { detectAgents } from "../lib/detect-agents";
 import { computePresenceCounts } from "../services/profile-stats";
 import { countBusyAgentTerminals, getPtyBridgeRuntimeStatus } from "./terminal";
+import { getRustFrontState } from "../lib/rust-front";
 import { inspectHealth, ProbeTimeoutError, type HealthProbe, type HealthReading, type HealthSubsystemId } from "../../shared/system-health";
 import { registeredFleetSocketPath } from "../lib/fleet-usage";
 import { fileWatcherLastError, watchedProjectPaths } from "../file-watcher";
@@ -395,6 +396,7 @@ export function createStatusRouter(ctx: AppContext): RouteHandler {
           // tariffato.
           unpricedModels: unknownPricedModels(),
           ptyBridge: getPtyBridgeRuntimeStatus(),
+          rustFront: getRustFrontState(),
         },
         cpu: {
           cores,

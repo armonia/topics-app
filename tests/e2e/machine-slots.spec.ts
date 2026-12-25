@@ -34,3 +34,44 @@ test("the Machines section declares how many cards a node runs at once", async (
   await expect.poll(() => patches.length).toBe(1);
   expect(patches[0]).toEqual({ slots: 4 });
 });
+
+/**
+ * The cloud row: its chosen limit is shown, it takes more than a computer's 8,
+ * and an emptied field saves «no limit», never 0.
+ * @covers MACHINE-83
+ */
+test("the cloud row shows its limit and an emptied field saves no limit", async ({ page }) => {
+  const cloud = {
+    id: "cloud-1", name: "Cloud Claude", hostname: "claude-cloud", arch: "", platform: "", daemonVersion: "0.0.0",
+    status: "online", lastHeartbeatAt: "", lastSeenAt: "", acknowledgedWarnings: {},
+    baseUrl: "claude-cloud://", slots: 8 as number | null, createdAt: "", updatedAt: "",
+  };
+  const view = () => ({ ...cloud, cloud: { liveSessions: 3, slots: cloud.slots ?? 32, slotsReason: null, offReason: null } });
+  const patches: unknown[] = [];
+  await page.route("**/api/machines", (route) => route.fulfill({ json: { machines: [view()] } }));
+  await page.route("**/api/machines/cloud-1", async (route) => {
+    if (route.request().method() !== "PATCH") return route.fallback();
+    const body = route.request().postDataJSON() as { slots: number | null };
+    patches.push(body);
+    cloud.slots = body.slots;
+    await route.fulfill({ json: view() });
+  });
+  await goToApp(page);
+  const panel = await openUserMenuLevel(page, "nodes");
+  const field = panel.getByTestId("node-slots-cloud-1");
+  const seats = panel.getByTestId("node-cloud-seats-cloud-1");
+  await expect(field).toHaveValue("8", { timeout: 15_000 });
+  await expect(field).toHaveAttribute("max", "32");
+  await expect(seats).toContainText("8");
+  const shots = process.env.SHOTS_DIR;
+  if (shots) await panel.getByTestId("node-slots").screenshot({ path: `${shots}/cloud-limit-8.png` });
+  if (shots) await page.screenshot({ path: `${shots}/settings-limit-8.png` });
+  await field.fill("");
+  await field.blur();
+  await expect.poll(() => patches.length).toBe(1);
+  expect(patches[0]).toEqual({ slots: null });
+  await expect(seats).toContainText("32");
+  await expect(field).toHaveValue("");
+  if (shots) await panel.getByTestId("node-slots").screenshot({ path: `${shots}/cloud-no-limit.png` });
+  if (shots) await page.screenshot({ path: `${shots}/settings-no-limit.png` });
+});

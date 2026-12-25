@@ -21,6 +21,13 @@
 
 let draggedPane: string | null = null;
 let listening = false;
+const startListeners = new Set<(paneId: string) => void>();
+
+/** Told of every tab drag that starts in this window, from any row or strip. */
+export function onPaneDragStart(tell: (paneId: string) => void): () => void {
+  startListeners.add(tell);
+  return () => { startListeners.delete(tell); };
+}
 
 /**
  * Ricorda la pane che parte. Da chiamare nel `dragstart`, accanto al
@@ -29,6 +36,7 @@ let listening = false;
  */
 export function rememberDraggedPane(paneId: string): void {
   draggedPane = paneId;
+  for (const tell of startListeners) tell(paneId);
   // UN listener per la vita del modulo, non uno per gesto.
   //
   // Con `{ once: true }` ne nasceva uno a ogni `dragstart` e ne moriva uno a

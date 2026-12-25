@@ -159,7 +159,7 @@ fn a_pairing_is_decided_once_and_an_unknown_person_gets_no_device() {
     let devices = || bench.one("SELECT COUNT(*) || '' FROM devices");
 
     let id = ask();
-    for (person, error) in [(json!("nobody"), "unknown_person"), (json!(7), "bad_person_id")] {
+    for (person, error) in [(json!("nobody"), "unknown_person"), (json!(7), "unknown_person"), (json!(""), "unknown_person")] {
         let refused = bench.send("POST", "/api/auth/pair/approve", json!({ "requestId": id, "personId": person }));
         assert_eq!(refused.body["error"], error);
     }
@@ -168,7 +168,8 @@ fn a_pairing_is_decided_once_and_an_unknown_person_gets_no_device() {
     assert_eq!(bench.send("POST", "/api/auth/pair/approve", json!({ "requestId": id })).status, 200);
     let again = bench.send("POST", "/api/auth/pair/approve", json!({ "requestId": id }));
     assert_eq!((again.status, again.body["error"].as_str()), (404, Some("pairing_expired")));
-    assert_eq!(bench.send("POST", "/api/auth/pair/deny", json!({ "requestId": id })).status, 404);
+    let late = bench.send("POST", "/api/auth/pair/deny", json!({ "requestId": id }));
+    assert_eq!((late.status, late.body["error"].as_str()), (409, Some("pairing_already_approved")));
     assert_eq!(devices(), "1");
 
     let denied = ask();
@@ -195,6 +196,10 @@ fn an_admin_neither_becomes_owner_nor_touches_one() {
     let removed = bench.ask(&Ask { method: "DELETE".into(), path: members.into(), query: Some("personId=boss".into()), loopback: true, ..Ask::default() });
     assert_eq!(removed.expect("a route").body["error"], "not_org_owner");
     assert_eq!(bench.one("SELECT group_concat(role) FROM (SELECT role FROM org_members WHERE org_id = 'o' AND local_blocked_at IS NULL ORDER BY role)"), "admin,member,owner");
+    // Deleting the group, or unblocking a removed owner, would take or give the role.
+    assert_eq!(bench.send("DELETE", "/api/auth/orgs/o", Value::Null).body["error"], "not_org_owner");
+    bench.db.execute("UPDATE org_members SET local_blocked_at = 1 WHERE org_id = 'o' AND person_id = 'boss'", []).expect("block");
+    assert_eq!(bench.send("POST", members, json!({ "personId": "boss" })).body["error"], "not_org_owner");
     // What an admin does keep.
     assert_eq!(role("third", "admin").status, 200);
 }
@@ -208,7 +213,7 @@ fn a_name_and_address_are_changed_by_the_person_or_by_who_administers_them() {
     ).expect("seed");
     let patch = |id: &str| bench.send("PATCH", &format!("/api/auth/people/{id}"), json!({ "name": "Renamed", "email": format!("{id}@example.com") }));
     let refused = patch("partner");
-    assert_eq!((refused.status, refused.body["error"].as_str()), (403, Some("not_allowed_to_edit_person")));
+    assert_eq!((refused.status, refused.body["error"].as_str()), (403, Some("not_server_owner")));
     assert_eq!(bench.one("SELECT display_name || coalesce(email, '') FROM people WHERE id = 'partner'"), "Partner");
     // The acting owner is themself, and administers the address book.
     let me = bench.one("SELECT person_id FROM installation_owners ORDER BY is_default DESC LIMIT 1");

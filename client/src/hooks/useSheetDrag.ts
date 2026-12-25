@@ -98,13 +98,16 @@ export interface SheetDragArgs {
    *  finito farebbe lo scatto che stiamo togliendo. */
   scrimRef?: RefObject<HTMLElement | null>;
   onClose: () => void;
+  /** Closing asks a question first: the sheet settles back under it instead of leaving. */
+  asksFirst?: boolean;
 }
 
-export function useSheetDrag({ enabled, sheetRef, scrimRef, onClose }: SheetDragArgs): void {
+export function useSheetDrag({ enabled, sheetRef, scrimRef, onClose, asksFirst = false }: SheetDragArgs): void {
   // Il gesto legge la chiusura mentre è in corso: da un ref, o ri-aggancerebbe
   // i listener a metà corsa. Il travaso sta in un effetto e non nel render.
   const chiudi = useRef(onClose);
-  useEffect(() => { chiudi.current = onClose; });
+  const asks = useRef(asksFirst);
+  useEffect(() => { chiudi.current = onClose; asks.current = asksFirst; });
 
   useEffect(() => {
     if (!enabled) return;
@@ -177,7 +180,9 @@ export function useSheetDrag({ enabled, sheetRef, scrimRef, onClose }: SheetDrag
 
     const posa = () => {
       const node = sheetRef.current;
-      const { chiudi: vaVia, durataMs } = sheetSettle(corsa, altezza, velocitaFinale());
+      const { chiudi: thrown, durataMs } = sheetSettle(corsa, altezza, velocitaFinale());
+      const vaVia = thrown && !asks.current;
+      if (thrown && !vaVia) chiudi.current();
       if (node) {
         node.style.transition = `transform ${durataMs}ms ${CURVA}`;
         node.style.transform = vaVia ? `translateY(${altezza}px)` : 'translateY(0)';

@@ -14,6 +14,46 @@ A ogni giro il server SHALL leggere per ogni card aperta lo stato vero (ramo, PR
 - **WHEN** il riconciliatore valuta la card
 - **THEN** non rimanda, non unisce e scrive il motivo con un'ora di ripresa
 
+#### Scenario: consegna senza codice
+- **GIVEN** una card in review senza commit, con tutti i suoi rami su main
+- **WHEN** le parole dell'agente portano una prova, oppure dicono «doppione di <card>» e quella card è done su main
+- **THEN** la card si chiude con la prova scritta nel thread, altrimenti dice perché resta aperta
+
+#### Scenario: un secondo commit del ramo non è su main
+- **GIVEN** il commit consegnato è su main e sullo stesso ramo ce n'è un altro che main non ha
+- **WHEN** la card viene approvata, o un land la trova «già su main», o torna in coda
+- **THEN** non si chiude su quella prova e dice quale commit manca
+
+#### Scenario: cloud senza posto al lancio, unica macchina adatta
+- **GIVEN** una card che può girare solo sul cloud
+- **WHEN** il cloud non ha posto per due lanci di fila
+- **THEN** resta in coda col motivo e non va in review
+
+#### Scenario: chi accende il riconciliatore
+- **GIVEN** una board con il riconciliatore spento
+- **WHEN** la richiesta di metterlo su `on` non è di una persona
+- **THEN** è rifiutata con `person_only` e la board resta com'era
+
+#### Scenario: land caduto su una card «no»
+- **GIVEN** una card con `auto_merge_intent = no` e un land deciso prima
+- **WHEN** passa il giro
+- **THEN** il riconciliatore non lo rilancia: aspetta una persona
+
+#### Scenario: land caduto rilanciato dalla sua porta
+- **GIVEN** un land deciso che non è arrivato su main
+- **WHEN** il riconciliatore lo rilancia
+- **THEN** quello automatico ripassa dall'atterraggio automatico con tutti i suoi controlli, quello di una persona riprende come suo
+
+#### Scenario: il riallineamento della board non è lavoro della card
+- **GIVEN** un ramo con sopra solo fusioni che portano main dentro, senza niente scritto a mano
+- **WHEN** si chiede se tutto il ramo è su main
+- **THEN** quelle fusioni non contano; una fusione con un conflitto risolto o un file aggiunto conta
+
+#### Scenario: doppione negato o senza prova
+- **GIVEN** una consegna senza codice che nomina un'altra card
+- **WHEN** la frase nega il doppione, oppure quella card è done senza commit e la consegna non porta una prova
+- **THEN** la card non si chiude
+
 ### Requirement: KANBAN-RECON-02 — Ogni azione si può ripetere senza danni
 
 Ogni azione SHALL avere una chiave (card, passo, commit, numero del giro) scritta nel database prima dell'effetto. Dopo un riavvio il riconciliatore SHALL verificare sullo stato se l'effetto c'è già prima di rifarlo. Nessuna coda di lavoro SHALL vivere solo in memoria.
@@ -27,9 +67,15 @@ Ogni azione SHALL avere una chiave (card, passo, commit, numero del giro) scritt
 
 I passi `work`, `review`, `approval`, `conflict` SHALL avere un responsabile tra `ai`, `person`, `ai_ask`. La board SHALL avere un default per passo e la card SHALL poterlo cambiare in qualunque momento; la scelta della card vince. Un cambio SHALL valere dal giro successivo senza perdere ramo, commit, file non committati o thread.
 
-Solo una persona SHALL poter cambiare chi fa un passo, sulla board o sulla card, e usare «La prendo io» o «Ridalla all'AI»: la richiesta di un agente o di una chat (anche via API o MCP) SHALL essere rifiutata, in qualunque direzione, così nessun agente può togliere `person`.
+Solo una persona SHALL poter cambiare chi fa un passo sulla board, e sulla card togliere `person` (verso `ai`, `ai_ask` o il default) o usare «Ridalla all'AI»: la richiesta di un agente o di una chat (anche via API o MCP) SHALL essere rifiutata, così nessun agente può togliere `person`.
+
+Il verso opposto è aperto alla chat: quando la persona lo scrive («questa la faccio io»), la chat SHALL poter impostare `person` a suo nome, su un passo o sull'intera card, con la sua frase citata e mostrata sulla card. Senza la frase la richiesta SHALL essere rifiutata.
 
 I default di una board SHALL essere `work = ai`, `review = ai`, `conflict = ai`; `approval` SHALL seguire l'interruttore di unione automatica della board (`ai` acceso, `person` spento). La scelta di `approval` sulla card e `auto_merge_intent` (KANBAN-127) SHALL essere un solo dato: `no` = `person`, `yes` = `ai`, `board` = default della board; `ai_ask` è il quarto valore. Con `no` la card resta in review qualunque sia il verdetto, anche con l'interruttore acceso.
+
+Quando la card è presa, o la card stessa dice che approva o rivede una persona (`approval` = `person` o `ai_ask`, `review` = `person` o `ai_ask`, `work = ai_ask`, o un conflitto risolto dall'AI con `conflict = ai_ask`), solo la persona SHALL poter approvare o unire: approvazione, unione, chiusura e pulsanti di pubblicazione chiesti da un agente o da una chat SHALL essere rifiutati.
+
+Mentre una consegna aspetta una persona per un conflitto, o per una revisione o approvazione che qualcuno ha scelto, a ogni giro il server SHALL rileggere la testa del ramo, anche quella pubblicata: se è cambiata diventa la consegna. I file non salvati SHALL restare.
 
 Con `approval = ai` il server SHALL unire solo se sulla testa ATTUALE del ramo ci sono insieme il verdetto positivo di un revisore diverso dall'autore (o, con `review = person`, l'ok della persona) e tutti i controlli dichiarati verdi. Se la testa cambia dopo il verdetto, verdetto e controlli SHALL NOT valere più e la nuova testa SHALL essere rivista e rimisurata.
 
@@ -48,10 +94,30 @@ Con `approval = ai` il server SHALL unire solo se sulla testa ATTUALE del ramo c
 - **WHEN** un agente manda `auto_merge_intent = yes` sulla propria card
 - **THEN** la richiesta è rifiutata e `approval` resta `person`
 
+#### Scenario: la chat passa la card alla persona
+- **GIVEN** la persona scrive in chat «questa la faccio io»
+- **WHEN** la chat imposta `person` citando la frase
+- **THEN** la card è della persona e mostra la frase
+
+#### Scenario: la chat non può ridare all'AI
+- **GIVEN** una card con `review = person`
+- **WHEN** una chat chiede `review = ai`
+- **THEN** la richiesta è rifiutata; la persona, dal comando sulla card, può
+
 #### Scenario: cambio a metà
 - **GIVEN** una card con `review = person` in attesa di revisione
 - **WHEN** la persona imposta `review = ai`
 - **THEN** il giro successivo avvia il revisore sul commit consegnato
+
+#### Scenario: un agente prova ad approvare al posto della persona
+- **GIVEN** una card in review con `approval = person`
+- **WHEN** un agente chiede di approvarla o di unirla
+- **THEN** la richiesta è rifiutata e niente viene unito
+
+#### Scenario: la persona risolve il conflitto a mano
+- **GIVEN** una card con `conflict = person` ferma per un conflitto
+- **WHEN** la persona pubblica la risoluzione sul ramo
+- **THEN** il giro successivo legge la nuova consegna e la card non dice più «conflitto»
 
 #### Scenario: classi riservate
 - **GIVEN** tutti i passi su `ai`
@@ -66,6 +132,11 @@ Con `approval = ai` il server SHALL unire solo se sulla testa ATTUALE del ramo c
 - **GIVEN** un agente al lavoro con file non committati
 - **WHEN** la persona preme «La prendo io»
 - **THEN** il turno si ferma, i file restano e il riconciliatore non fa più nulla sulla card
+
+#### Scenario: presa mentre lavora un'altra macchina
+- **GIVEN** una card la cui corsa gira su un'altra macchina
+- **WHEN** la persona preme «La prendo io»
+- **THEN** la corsa viene annullata là e nessuna sua consegna viene applicata alla card
 
 #### Scenario: restituita dopo un commit della persona
 - **GIVEN** una card presa, su cui la persona ha aggiunto un commit
@@ -123,6 +194,71 @@ Rilanci di un check e di un'unione SHALL avere ciascuno un tetto di 6 tentativi 
 - **WHEN** passano altri giri
 - **THEN** non parte un altro tentativo e la card mostra la causa, che tocca alla persona e il prossimo promemoria
 
+#### Scenario: a generated list conflicts only on GitHub
+- **GIVEN** a delivery whose only conflict is on the generated migrations list, which GitHub does not merge as `union`
+- **WHEN** the conflict step reads it
+- **THEN** the server SHALL merge main into the branch, regenerate the list and publish with a plain push, with no agent turn
+
+#### Scenario: the conflict goes back to the author
+- **GIVEN** two cards that changed the same lines of one file, and the first on main
+- **WHEN** the second cannot merge and `conflict` is `ai`
+- **THEN** its author SHALL get the files and the card that changed them, redo the base with a rebase on a branch that needs no forced push, and a new pull request SHALL replace the old one
+
+#### Scenario: the content changed with the new base
+- **GIVEN** a land a person asked for before the conflict
+- **WHEN** the redone delivery does not carry the same work
+- **THEN** that approval SHALL NOT apply, and the delivery is reviewed again
+
+#### Scenario: the person takes the yes back during the conflict
+- **GIVEN** a land a person asked for before the conflict
+- **WHEN** after that yes they write on the card or send it back from review, and the redone delivery carries the same work
+- **THEN** the approval SHALL NOT be restored, and the card SHALL say so
+
+#### Scenario: the cure is cut between the push and the local branch
+- **GIVEN** a mechanical cure that published its commit and stopped before moving the local branch
+- **WHEN** the conflict step runs again
+- **THEN** it SHALL start from the published head, which contains the delivery, and move the card to it with no forced push
+
+#### Scenario: the conflict does not get resolved
+- **GIVEN** 3 rounds on one card since a person last wrote on it
+- **WHEN** the delivery still conflicts
+- **THEN** no other round SHALL start, and the card SHALL show the reason and that it is a person's
+
+#### Scenario: a cap of send backs refuses the round
+- **GIVEN** a card whose other send backs have reached a cap of the board
+- **WHEN** the conflict step tries to send it back, from review or from a land
+- **THEN** the card SHALL stay in review and show the reason and that it is a person's, and its worktree SHALL NOT move to a new branch
+
+#### Scenario: the same commit delivered again
+- **GIVEN** a delivery sent back for its conflict
+- **WHEN** the author hands in the same commit
+- **THEN** sending it back again SHALL count as another round
+
+#### Scenario: the conflict of a run on another machine
+- **GIVEN** a delivery from a run on another machine that does not merge
+- **WHEN** it goes back to its author
+- **THEN** the message SHALL NOT ask for another branch or a push, and what the run redoes on its own branch SHALL be delivered
+
+#### Scenario: the new branch has a name of its own
+- **GIVEN** a card whose branch names with a number are already taken
+- **WHEN** another round starts, also after a person wrote on it
+- **THEN** the new branch SHALL have a number past every taken one, and the delivery SHALL be read from it even when the card and its worktree still name the old one
+
+#### Scenario: a merge that starts from a closed card
+- **GIVEN** a card in `done` that no person closed
+- **WHEN** its merge hits a conflict
+- **THEN** it SHALL go through the same conflict step as a card in review
+
+#### Scenario: the mechanical cure cannot finish during a merge
+- **GIVEN** a cure that fails or whose local branch cannot follow
+- **WHEN** a merge met the conflict
+- **THEN** nothing SHALL be published that the local branch cannot follow, and the round SHALL count and go to the author
+
+#### Scenario: the merge switch is off
+- **GIVEN** a card that nothing merges on its own
+- **WHEN** its delivery conflicts
+- **THEN** the conflict SHALL still go to its author, and nothing SHALL reach main
+
 ### Requirement: KANBAN-RECON-08 — Nessuna card ferma senza motivo e ora di ripresa
 
 Ogni card aperta che non ha un passo in corso SHALL avere un motivo leggibile e un'ora di ripresa, scritti entro 30 minuti. All'ora di ripresa il riconciliatore SHALL rivalutarla. Una causa sconosciuta SHALL essere scritta come tale, con ripresa. La soglia di 30 minuti vale anche per la nota di BOARD-UNSTICK-01, modificata in questa change (era di 60).
@@ -131,6 +267,15 @@ Ogni card aperta che non ha un passo in corso SHALL avere un motivo leggibile e 
 - **GIVEN** una card in todo senza posto libero da 30 minuti
 - **WHEN** passa il giro
 - **THEN** mostra il motivo e quando si riprova
+
+### Requirement: KANBAN-RECON-10 — Le PR pronte senza card si vedono, con chi le guarda
+
+Sulle board con il riconciliatore non spento, ogni giro SHALL leggere le PR aperte del repository. Una PR non bozza, unibile, verde, senza auto-merge armato e senza una card aperta che la porti SHALL comparire nella vista «Da unire» con chi la guarda, il passo dopo e da quando è lì. La vista SHALL NOT unire niente.
+
+#### Scenario: PR aperta da una chat
+- **GIVEN** una PR verde e unibile senza card
+- **WHEN** passa il giro
+- **THEN** è in «Da unire» con un login e il passo dopo
 
 ### Requirement: KANBAN-RECON-09 — La quota di card arrivate da sole si legge per board
 
@@ -205,7 +350,7 @@ KANBAN-RECON-07 (rossi che non dipendono dal codice) NON SHALL contare.
 
 ### Requirement: KANBAN-127 — Auto-merge can be set per card: follow the board, yes, no
 
-A card SHALL carry an auto-merge intent of `board` (default), `yes` or `no`, changed only by a person (card creation, API, drawer), never by an agent or a chat. The intent is the card's choice for the `approval` step of KANBAN-RECON-03, one stored value and not a second switch: `no` is `person`, `yes` is `ai`, `board` follows the board default, and `ai_ask` is a fourth value. `yes` lands a technical card even when the board switch is off, only with the board's own green CI and an independent positive verdict on the current head; `no` keeps it in review even when the switch is on. Labels, the reserved classes and `classifyDelivery` rules always win over `yes`.
+A card SHALL carry an auto-merge intent of `board` (default), `yes`, `no` or `ai_ask`, changed only by a person (card creation, API, drawer), never by an agent or a chat, except that a chat MAY set `no` on a person's quoted words (KANBAN-RECON-03). The intent is the card's choice for the `approval` step of KANBAN-RECON-03, one stored value and not a second switch: `no` is `person`, `yes` is `ai`, `board` follows the board default, and `ai_ask` is a fourth value. `yes` lands a technical card even when the board switch is off, only with the board's own green CI and an independent positive verdict on the current head; `no` keeps it in review even when the switch is on. Labels, the reserved classes and `classifyDelivery` rules always win over `yes`.
 
 #### Scenario: the drawer shows the choices
 - **GIVEN** an open task drawer

@@ -18,7 +18,7 @@ import { EMPTY_WRITES, useBoardDrag, useDragPreview } from './useBoardDrag';
 import { DeliveryControl, LoadAdviceChip, MissionsMenu, WorktreeControl } from './BoardToolbarControls';
 import { InlineFilters } from './InlineFilters';
 import { useT } from '../../hooks/useT';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { DndContext, DragOverlay } from '@dnd-kit/core';
 import { Archive, ChevronRight, Music4, Settings } from 'lucide-react';
@@ -57,6 +57,11 @@ import { ColumnsToggle, DensitySlider, DoneToggle, GroupSelectors, ViewSelector 
 import { BoardColumn } from './BoardColumn';
 import { MERGED_COLUMN, mergeInColumnOrder, viewHasColumns } from './columnsMode';
 import { GroupedBoard } from './GroupedBoard';
+import { GoalCard, GoalsLoadError } from './GoalCard';
+import { areaByTask, gatheredIds, isLive, looksForCards } from './goals';
+import { useGoals } from './useGoals';
+import { useGoalGathering } from './useGoalGathering';
+import { GoalMenuCommands, GoalToolbar, type GoalCommands } from './GoalToolbar';
 import { effectiveLevels, firstLevelFor, groupTasks, leavesOf, NO_VALUE, type GroupKey, type GroupNode } from './boardGrouping';
 import { effectiveDensity, useBoardViewState } from './useBoardViewState';
 import { draftLaneOf } from './draftPreview';
@@ -87,6 +92,16 @@ import { GlobalOnlySettingsPanel } from './BoardSettingsSections';
 import type { Mission } from '../../lib/missions';
 import { useDevInstall } from '../../hooks/useDevInstall';
 import { registerFindFallback, useFindPaneId } from '../../state/findRegistry';
+
+// A goal's panel is downloaded the first time one is opened.
+const GoalPanel = lazy(async () => {
+  const { GoalPanel } = await import('./GoalPanel');
+  return { default: GoalPanel };
+});
+const NewGoalPanel = lazy(async () => {
+  const { NewGoalPanel } = await import('./GoalPanel');
+  return { default: NewGoalPanel };
+});
 
 /** The Plan's cards are not dragged: one stable empty sensor list for its DndContext. */
 const NO_SENSORS: never[] = [];
@@ -564,9 +579,35 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
   // The cards every filter lets through. Cards created from this window are
   // exempt until the filters change (see `pinnedIds`): «My work» hides cards
   // in progress, and a card just written must not vanish under the hand.
+  const tasksById = useMemo(() => {
+    const m = new Map<string, BoardTask>();
+    for (const t of tasks) m.set(t.id, t);
+    return m;
+  }, [tasks]);
+  // The open goals of the Plan: their cards, and the linked ones they stand for.
+  const { tree: planTree, goals, forecasts, readForecasts, actions: goalActions, loadFailed: goalsFailed, reload: reloadGoals } = useGoals({ projectId: mode === 'all' ? undefined : projectId, tasksById, onMessage });
+  const areaOf = useMemo(() => areaByTask(planTree), [planTree]);
+  const [gathering, setGathering] = useGoalGathering(mode === 'all' ? 'all' : projectId);
+  const [openGoal, setOpenGoal] = useState<{ key: string } | 'new' | null>(null);
+  const goalsShown = viewHasColumns(detail) && !showArchived;
+  // Grouping by area is asking for the cards themselves: nothing is hidden then.
+  // Only the goals with something to do take room, and only their cards leave
+  // the columns: a finished one hides nothing. The open one shows while open.
+  const openKey = openGoal && openGoal !== 'new' ? openGoal.key : null;
+  const liveGoals = useMemo(() => goals.filter(isLive), [goals]);
+  const columnGoals = useMemo(() => goals.filter((g) => isLive(g) || g.key === openKey), [goals, openKey]);
+  const hidden = useMemo(
+    () => (goalsShown && gathering && !groupLevels.includes('area') ? gatheredIds(liveGoals, tasksById) : new Set<string>()),
+    [goalsShown, gathering, groupLevels, liveGoals, tasksById],
+  );
   const visibleTasks = useMemo(
-    () => tasks.filter((task) => pinnedIds.has(task.id) || taskMatchesFilters(task, filters, { personName })),
-    [tasks, filters, pinnedIds, personName],
+    () => {
+      const matched = tasks.filter((task) => pinnedIds.has(task.id) || taskMatchesFilters(task, filters, { personName }));
+      // A search or a filter looks for cards: the ones inside a goal show too. The
+      // «for you» and whose-work presets are a way of reading the board, not a search.
+      return looksForCards(filters) || hidden.size === 0 ? matched : matched.filter((task) => !hidden.has(task.id));
+    },
+    [tasks, filters, pinnedIds, personName, hidden],
   );
   useEffect(() => { clearPinned(); }, [filters, clearPinned]);
   const byStatus = useMemo(() => groupByStatus(visibleTasks, orderScope), [visibleTasks, orderScope]);
@@ -833,11 +874,6 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
   // server (`task.blockedBy`), perché questa lista è un progetto solo,
   // `rootsOnly`, non archiviati — e un bloccante fuori da quel taglio faceva
   // sparire il chip da una card che il dispatcher teneva ferma comunque.
-  const tasksById = useMemo(() => {
-    const m = new Map<string, BoardTask>();
-    for (const t of tasks) m.set(t.id, t);
-    return m;
-  }, [tasks]);
 
   // Project path index, only needed in the cross-project board (per-card
   // favicon — task.projectId is a one-way hash, ProjectFavicon needs a path).
@@ -878,10 +914,10 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
   const groups = useMemo(() => (grouped ? groupTasks(groupSource, groupLevels, {
     nameOfProject: (id) => projectNameById.get(id) ?? id,
     statusOrder: TASK_STATUSES,
-    keepEmptyProject: draftProject,
+    keepEmptyProject: draftProject, areaOf,
     personName,
     projectParent,
-  }) : []), [grouped, groupSource, groupLevels, projectNameById, draftProject, personName, projectParent]);
+  }) : []), [grouped, groupSource, groupLevels, projectNameById, draftProject, personName, projectParent, areaOf]);
   const draftLeafPath = useMemo(
     () => (draftProject ? leavesOf(groups.filter((g) => g.key === (projectParent.get(draftProject) ?? draftProject)))[0]?.path ?? null : null),
     [groups, draftProject, projectParent],
@@ -949,6 +985,23 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
       />
     );
   }, [tasksById, openTask, refetch, onOpenTopic, cardError, onCardError, resolveSession, projectId, settings, projectPathById, liveUsage, awaitingHuman, cardDensity]);
+  const goalCards = useMemo(() => (goalsShown && goalsFailed && goals.length === 0 ? <GoalsLoadError key="goals-failed" onRetry={() => void reloadGoals()} /> : goalsShown && columnGoals.length > 0 ? columnGoals.map((goal) => (
+    <GoalCard
+      key={goal.key} goal={goal} forecast={forecasts.get(goal.key)} showProject={mode === 'all'}
+      open={openGoal !== null && openGoal !== 'new' && openGoal.key === goal.key}
+      onOpen={(key) => { setSelectedId(null); setOpenGoal({ key }); }}
+    />
+  )) : null), [goalsShown, goalsFailed, reloadGoals, goals.length, columnGoals, forecasts, mode, openGoal, setSelectedId]);
+  const shownGoal = openGoal && openGoal !== 'new' ? goals.find((g) => g.key === openGoal.key) ?? null : null;
+  // Closing gives the focus back to the card that opened the panel.
+  const closeGoal = () => {
+    const key = openGoal && openGoal !== 'new' ? openGoal.key : null;
+    setOpenGoal(null);
+    requestAnimationFrame(() => {
+      const card = [...document.querySelectorAll<HTMLElement>('[data-testid="goal-card"]')].find((el) => el.dataset.goalKey === key);
+      (card ?? document.querySelector<HTMLElement>('[data-testid="board-new-goal"]'))?.focus();
+    });
+  };
   // One workflow column, on the flat board or inside a project lane.
   const renderColumn = (
     { id: columnKey, base: status, label: columnLabel }: (typeof boardColumns)[number],
@@ -958,6 +1011,8 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
   ) => (
     <BoardColumn
       merged={merged ? shownColumns : undefined}
+      // With groups on, the goals sit above them instead (a lane per group would repeat them).
+      lead={!lane && (merged || (status === 'in_progress' && columnKey === status)) ? goalCards : undefined}
       key={lane ? laneDropId(columnKey, lane.path) : columnKey}
       dropId={lane ? laneDropId(columnKey, lane.path) : undefined}
       inLane={!!lane}
@@ -1182,6 +1237,13 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
     };
   }, [tasks, filters, mode, unlandedTasks.length]);
 
+  const goalCommands: GoalCommands | undefined = goalsShown ? {
+    hasGoals: liveGoals.length > 0, others: goals.filter((g) => !isLive(g)), showProject: mode === 'all',
+    gathering, onGathering: setGathering,
+    onOpen: (key) => { setSelectedId(null); setOpenGoal({ key }); },
+    onNew: () => { setSelectedId(null); setOpenGoal('new'); },
+  } : undefined;
+
   if (loading) {
     // The same skeleton the lazy chunk shows (`LazyPane kind="board"`): the
     // toolbar strip and the five columns at their real geometry, so the chunk
@@ -1269,9 +1331,11 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
           <GroupSelectors
             view={detail} hasProjects={mode === 'all'}
             groupBy={firstLevelFor(detail, groupByPref)} thenBy={thenByPref} onGroupBy={setGroupBy} onThenBy={setThenBy}
+            commands={goalCommands && ((close) => <GoalMenuCommands {...goalCommands} close={close} />)}
           />
         </>}
         <DoneToggle showDone={showDone} onShowDone={setShowDone} />
+        {goalCommands && <GoalToolbar {...goalCommands} />}
         <div className="ml-auto flex items-center gap-2">
           {hasProject && mode === 'project' && <ScheduledCardsControl projectId={projectId} />}
           {/* THE COUNT IS GONE (asked on 29/08): in "all" mode the toggle two
@@ -1484,6 +1548,9 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
                 snap-carousel (there's nothing to peek at off to the side).
                 The test id is the row's handle for the e2e: its snap classes
                 come and go with `useRowSnapHold`, so they cannot name it. */}
+            {grouped && goalCards && (
+              <div data-testid="board-goals-strip" className="grid shrink-0 grid-cols-1 gap-2 px-2 py-2 sm:grid-cols-[repeat(auto-fill,minmax(18rem,1fr))]">{goalCards}</div>
+            )}
             <div ref={setColumnsRow} data-testid="kanban-columns-row" data-keeps-smooth-scroll="" className={boardLayout === 'list' || grouped || single
               ? COLUMNS_ROW_LIST
               : `${COLUMNS_ROW_GRID} ${columnsSnap.held ? '' : 'snap-x snap-mandatory'} sm:scroll-smooth`}>
@@ -1568,7 +1635,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
             onCreated={onCreatedHere}
             onError={setError}
             hidden={typingElsewhere || (mode === 'all' && planVisible)}
-            hiddenBelowLg={!!selected}
+            hiddenBelowLg={!!selected || openGoal !== null}
             onDraft={setDraft}
             paneSettings={settings}
           />
@@ -1584,6 +1651,22 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
             {orchestrator.render({ topic: orchestratorTopic })}
           </OrchestratorDrawer>
         )}
+        {/* Stays mounted under the task drawer: back from a card, the goal is as it was left. */}
+        <Suspense fallback={null}>
+        {openGoal === 'new' && (
+          <NewGoalPanel
+            tree={planTree} projectId={mode === 'all' ? undefined : projectId} actions={goalActions} hidden={!!drawerTask}
+            onClose={closeGoal} onCreated={(key) => setOpenGoal({ key })}
+          />
+        )}
+        {shownGoal && (
+          <GoalPanel
+            key={shownGoal.key} goal={shownGoal} forecast={forecasts.get(shownGoal.key)} tree={planTree} actions={goalActions}
+            hidden={!!drawerTask} onClose={closeGoal} onOpenTask={openTask}
+            onRenamed={(key) => setOpenGoal({ key })} onRetry={() => void readForecasts()}
+          />
+        )}
+        </Suspense>
         {drawerTask && (
           <TaskDetail
             key={drawerTask.id} /* fresh edit/scroll state per task (drawer navigation) */

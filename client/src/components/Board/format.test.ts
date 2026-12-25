@@ -14,7 +14,7 @@
   * @covers KANBAN-53 MP-TASK-01 MP-TASK-03
  */
 import { describe, test, expect } from 'bun:test';
-import { attemptStat, descSummary, fmtCount, fmtModel, fmtUsd, friendlyModelLabel, liveToolLabel, LIVE_TOOL_INPUT_CHARS, taskCopyText } from './format';
+import { attemptStat, descSummary, fmtCount, fmtModel, friendlyModelLabel, liveToolLabel, LIVE_TOOL_INPUT_CHARS, taskCopyText } from './format';
 import { formatAttemptStat } from '../../../../shared/task-attempt';
 import { t, ensureLocaleLoaded } from '../../lib/i18n';
 import type { TaskAttempt } from '../../lib/board';
@@ -168,14 +168,3 @@ describe('fmtCount', () => {
   });
 });
 
-// KANBAN-53: the spend on the card, in the currency the ledger is kept in.
-describe('fmtUsd', () => {
-  test('cents become dollars in the viewer locale, and nothing below one cent', () => {
-    expect(fmtUsd(42, 'en-US')).toBe('$0.42');
-    expect(fmtUsd(1234, 'en-US')).toBe('$12.34');
-    expect(fmtUsd(42, 'it-IT')).toMatch(/0,42/);
-    expect(fmtUsd(0, 'en-US')).toBe('');
-    expect(fmtUsd(null, 'en-US')).toBe('');
-    expect(fmtUsd(Number.NaN, 'en-US')).toBe('');
-  });
-});

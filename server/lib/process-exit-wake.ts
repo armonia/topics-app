@@ -43,8 +43,9 @@
  * is spent the wake gives up: the cut notice promised nothing, so the person
  * was told and pushed.
  *
- * An archived topic gets nothing, unless a card in progress owns it: a board
- * agent's topic is born archived, the rule the CLI's own wakes follow
+ * An archived topic gets nothing, unless a card in progress owns it (a board
+ * agent's topic is born archived) or the chat started the command after a
+ * person archived it: the rule the CLI's own wakes follow
  * (`lib/wake-adoption.ts`).
  *
  * ONCE. Delivered means the session holds a row with the `process-exit` block
@@ -55,6 +56,8 @@
  * before the row went out (`owed`).
  */
 
+import { internalRequest } from "./abort-cause";
+import { waitPlace } from "./turn-ceiling-door";
 import type { Database } from "bun:sqlite";
 import type { ContentBlock } from "../types";
 import { decodeCol } from "../../shared/message-blob";
@@ -314,10 +317,12 @@ export async function deliverProcessExit(
       }
       copy = { cutId: cut.id, chain };
     }
+    // Over the machine ceiling the wake waits its place, still owed, and every check above runs again.
+    if (await waitPlace(topic.sessionKey)) continue;
     const resend = cut && copy?.chain;
     const url = new URL("http://localhost/api/chat");
     const resp = await deps.route(
-      new Request(url, {
+      internalRequest(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

@@ -49,6 +49,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
+import { Z_NOTICE } from '../../lib/popoverStyles';
 import { createPortal } from 'react-dom';
 import { useExitGhost } from '../../lib/exitGhost';
 import { toFixed } from '../../lib/fixedFrame';
@@ -273,8 +274,9 @@ export function TooltipDelegate() {
       //
       // `--bg-elevated` follows the theme (light in light, dark in dark), which is
       // what a surface carrying app text needs.
-      className="pointer-events-none fixed z-[100] max-w-sm whitespace-pre-line rounded-lg border border-app-border bg-elevated px-2.5 py-1.5 text-mini leading-snug text-app-text shadow-lg popover-enter"
+      className="pointer-events-none fixed max-w-sm whitespace-pre-line rounded-lg border border-app-border bg-elevated px-2.5 py-1.5 text-mini leading-snug text-app-text shadow-lg popover-enter"
       style={{
+        zIndex: Z_NOTICE,
         top: pos?.top ?? -9999,
         left: pos?.left ?? -9999,
         visibility: pos ? 'visible' : 'hidden',

@@ -264,6 +264,13 @@ impl Engine {
             self.cancel_delegated_task(&t, "delegated_authority_invalid").await;
             return Ok(());
         }
+        // "I'll take it" and `work = person` hold every resume, a person's message included: it
+        // stays in the thread and is read when the card is given back (KANBAN-RECON-04).
+        if self.ports.agent_barred(task_id)? {
+            self.clear_slot_wait(task_id, false);
+            forget_person();
+            return Ok(());
+        }
         if self.core.in_flight.borrow().contains_key(task_id) {
             // Turn still live: buffer, `on_turn_end` delivers it. A nudge is not a
             // message: against a live turn it is dropped.

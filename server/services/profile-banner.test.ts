@@ -145,15 +145,9 @@ describe("renderBanner", () => {
     expect(svg).toContain("7d streak");
   });
 
-  test("il costo misurato è per esteso, e il `+` dichiara le righe escluse", () => {
-    expect(renderBanner(STATS)).toContain("$1234.56+ measured spend");
-    const senzaIncerte = renderBanner({ ...STATS, cost: { measuredUsd: 12, uncertainRows: 0 } });
-    expect(senzaIncerte).toContain("$12.00 measured spend");
-    expect(senzaIncerte).not.toContain("$12.00+");
-  });
-
-  test("senza costo misurato non dice «$0.00»: dice che l'installazione è tua", () => {
-    expect(renderBanner({ ...STATS, cost: { measuredUsd: 0, uncertainRows: 0 } })).toContain("self-hosted");
+  test("non scrive denaro: dice che l'installazione è tua", () => {
+    expect(renderBanner(STATS)).toContain("self-hosted");
+    expect(renderBanner(STATS)).not.toContain("$");
   });
 
   test("i due temi cambiano davvero il fondo", () => {

@@ -4,6 +4,7 @@
  *
  * @covers WORKTREE-09
  */
+import { fakeTrash } from "../../tests/helpers/fake-trash";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -60,6 +61,7 @@ describe("a finished checkout somebody still holds", () => {
     return createWorktreeGcRunner({
       db,
       worktreeStore: { list: () => [...rows.values()] },
+      trash: fakeTrash,
       worktreeManager: {
         delete: async (id) => {
           const row = rows.get(id);

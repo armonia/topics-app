@@ -68,6 +68,10 @@ export interface DeliveryBranchDeps {
   recordedDelivery: (taskId: string) => RecordedDelivery | null;
   /** Il checkout di un progetto di BOARD, l'hash invertito come fa il dispatch. */
   boardRepoPath: (boardProjectId: string) => string | null;
+  /** The name the conflict step ordered in place of `branch`, or `branch` itself. */
+  redoneAs?: (taskId: string, branch: string) => string;
+  /** Records on the live worktree the branch its work moved to. */
+  adoptBranch?: (taskId: string, branch: string) => void;
   /** Il ramo risolve ancora in quel repo? Un nome che non risolve non è un ramo. */
   branchExists: (repoPath: string, branch: string) => Promise<boolean>;
 }
@@ -91,15 +95,28 @@ export async function resolveDeliveryBranch(
   if (wt && wt.mode === "branch" && wt.branchName) {
     const repoPath = deps.storeRepoPath(wt.projectId);
     if (repoPath) {
-      return { repoPath, branch: wt.branchName, worktreePath: wt.absPath, source: "worktree" };
+      const branch = await redone(deps, taskId, repoPath, wt.branchName);
+      if (branch !== wt.branchName) deps.adoptBranch?.(taskId, branch);
+      return { repoPath, branch, worktreePath: wt.absPath, source: "worktree" };
     }
   }
 
   const card = deps.recordedDelivery(taskId);
-  const branch = card?.deliveryBranch?.trim();
-  if (!card || !branch) return null;
+  const recorded = card?.deliveryBranch?.trim();
+  if (!card || !recorded) return null;
   const repoPath = deps.boardRepoPath(card.projectId);
   if (!repoPath) return null;
+  const branch = await redone(deps, taskId, repoPath, recorded);
   if (!(await deps.branchExists(repoPath, branch))) return null;
   return { repoPath, branch, worktreePath: null, source: "card" };
+}
+
+/**
+ * A base redone goes on a branch of its own, which the registry and the card do
+ * not know yet. It is followed only under the name the board itself ordered, and
+ * only once the author has made it.
+ */
+async function redone(deps: DeliveryBranchDeps, taskId: string, repoPath: string, branch: string): Promise<string> {
+  const next = deps.redoneAs?.(taskId, branch) ?? branch;
+  return next !== branch && await deps.branchExists(repoPath, next) ? next : branch;
 }

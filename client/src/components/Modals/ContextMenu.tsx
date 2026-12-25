@@ -20,6 +20,7 @@ import { familyLabelForPath, useBoardProjects } from '@/lib/boardProjectsStore';
 import { useToast } from '@/components/Shared/Toast';
 import { useMoveChat } from '@/hooks/useMoveChat';
 import { Switch } from '@/components/Shared/Switch';
+import { isInProject, projectRootOf } from '../../state/projectRoots';
 
 interface ContextMenuProps {
   x: number;
@@ -252,13 +253,14 @@ function MoveLevel({ topic, parentKey, targets, onMove }: {
   for (const p of useBoardProjects(true) ?? []) names.set(p.path, p.name);
   for (const p of targets.projects) if (!names.has(p)) names.set(p, familyLabelForPath(p));
   for (const t of Object.values(targets.topics)) {
-    if (t.projectPath && !t.standalone && !names.has(t.projectPath)) names.set(t.projectPath, familyLabelForPath(t.projectPath));
+    const path = t.projectPath && !t.standalone ? projectRootOf(t.projectPath) : null;
+    if (path && !names.has(path)) names.set(path, familyLabelForPath(path));
   }
   // The index may arrive after the level opens: what it adds goes after the
   // projects already listed, never between them.
   const [atOpening] = useState(() => new Set(names.keys()));
   const projects = [...names.entries()]
-    .filter(([path, name]) => path !== topic.projectPath && (!needle || name.toLowerCase().includes(needle)))
+    .filter(([path, name]) => !isInProject(topic.projectPath, path) && (!needle || name.toLowerCase().includes(needle)))
     .sort((a, b) => Number(atOpening.has(b[0])) - Number(atOpening.has(a[0])) || a[1].localeCompare(b[1]));
 
   return (

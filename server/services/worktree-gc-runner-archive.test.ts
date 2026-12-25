@@ -17,6 +17,7 @@
  *
  * @covers WORKTREE-09, WORKTREE-10
  */
+import { fakeTrash } from "../../tests/helpers/fake-trash";
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { Database } from "bun:sqlite";
 import { mkdtempSync, writeFileSync, rmSync, existsSync } from "node:fs";
@@ -130,6 +131,7 @@ describe("the runner archives a card closed without a land", () => {
     return {
       db,
       worktreeStore: { list: () => [...rows.values()] },
+      trash: fakeTrash,
       worktreeManager: {
         delete: async (id, opts) => {
           const row = rows.get(id);

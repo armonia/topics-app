@@ -1,6 +1,12 @@
 /**
  * The task dispatcher itself.
  */
+import { sharedTurnCeiling } from "../services/turn-ceiling";
+import { sharedMachineHeat } from "../services/machine-heat";
+import { commitOutsideMain } from "../services/branch-outside-main";
+import { spawnCapped } from "../services/ci-evidence";
+import { lastPointsPerUsd } from "../usage/project-quota";
+import { folderTrash } from "../services/topics-trash";
 import { isClientFolder } from "../usage/hub-project-budget";
 import { anyLiveClientChat } from "../lib/client-chat";
 import { boardTaskForSession } from "../services/agent-census";
@@ -26,7 +32,7 @@ import { cardLiveWeights } from "../lib/card-live-weight";
 import { MB_PER_GB } from "../../shared/card-live-weight";
 import { machineCores } from "../lib/machine-cores";
 import { worktreeRealDirt } from "../services/task-automerge";
-import { branchStatusFromRepo, worktreeDiffStat } from "../services/branch-status";
+import { branchStatusFromRepo, publishedMainRef, worktreeDiffStat } from "../services/branch-status";
 import { createDetachedTopic } from "../lib/session-control-core";
 import { buildProjectCandidates, canonicalProjectFor, resolveProjectPath } from "../services/project-path-resolver";
 import { worktreeRootDir } from "../services/worktree-manager";
@@ -58,6 +64,7 @@ import type { AfterHeadlessTurns } from "./scope";
 import { late } from "./late";
 import { workRefRefusalForBranch } from "../services/work-ref-gate";
 import { conflictRefusalForBranch } from "../services/delivery-conflict-gate";
+import { cardOwners } from "../services/step-owners";
 import { createFseventsdSeatBrake } from "../services/fseventsd-alarm";
 
 /** Halves the auto seats while the fseventsd recorder reports an alarm; `TOPICS_FSEVENTSD_LOG` empty = off. */
@@ -144,6 +151,7 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     // With a free endpoint configured jcode may run a free model, so it is no automatic fallback.
     engineModelIsFree: () => freeModelsConfigured(),
     isActive: isThisServerPrimary,
+    quotaPointsPerUsd: () => lastPointsPerUsd(ctx.db),
     stopCardProcesses: stopCardCommandProcesses,
     captureDelivery: (taskId) => late.capturaConsegna ? late.capturaConsegna(taskId) : Promise.resolve(false),
     measureDelivery: (taskId) => late.misuraConsegnaNodo ? late.misuraConsegnaNodo(taskId) : Promise.resolve(),
@@ -152,7 +160,12 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
       const projectId = dispatcherSvc.get(taskId)?.task.projectId;
       const repo = projectId ? projectPathForNode(projectId) : null;
       if (!repo) return null;
-      return (await workRefRefusalForBranch(repo, branch)) ?? (await conflictRefusalForBranch(repo, branch));
+      const workRef = await workRefRefusalForBranch(repo, branch);
+      if (workRef) return workRef;
+      // `conflict = person`: a delivery that does not merge enters review and says it is theirs.
+      const owner = cardOwners(ctx.db, taskId, dispatcherSvc.getBoardSettings(projectId!).dispatchAutoMerge).conflict;
+      if (owner === "person") return null;
+      return conflictRefusalForBranch(repo, branch, { db: ctx.db, svc: dispatcherSvc, taskId, askAfter: owner === "ai_ask" });
     },
     measureBeforeReview: (taskId, measureOpts) => late.misuraConsegnaNodoPrima ? late.misuraConsegnaNodoPrima(taskId, measureOpts) : Promise.resolve(null),
     publishBeforeReview: (taskId) => late.publishNodeDelivery ? late.publishNodeDelivery(taskId) : Promise.resolve("the publish check is not ready yet, the delivery cannot be verified on origin"),
@@ -206,7 +219,12 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     // Il cancello contro il lavoro rifatto: se il commit della consegna è già
     // dentro main, la card si chiude invece di far ripartire un agente sopra
     // codice che c'è già. Stessa risposta che legge l'audit degli atterraggi.
-    deliveryLanded: (repoPath, commit) => deliveryIsOnMain(repoPath, commit),
+    deliveryLanded: async (repoPath, commit, branch) => {
+      const landed = await deliveryIsOnMain(repoPath, commit);
+      if (landed !== true || !branch) return landed;
+      const outside = await commitOutsideMain(spawnCapped, repoPath, branch, commit, await publishedMainRef(repoPath));
+      return outside === undefined ? null : outside === null;
+    },
     // The empty-node-run guard reads THIS machine's checkout, same resolver the cloud node lane
     // already uses for its own repo lookup (`dispatch-prep.ts`, `cloudNode`).
     mainIsRed: async (repoPath) => (await mainRedStop(realMainCiPort(repoPath))) !== null,
@@ -291,6 +309,7 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     // dopo questa chiamata, ma prima del primo tick o resume. Zero finche' non
     // esiste: stesso pattern di `capturaConsegna`.
     checksRunning: () => late.checksGateRunningCount?.() ?? 0,
+    machineTurns: { hold: (sessionKey) => !(sharedTurnCeiling()?.tryAdmit(sessionKey) ?? true), full: () => !!sharedTurnCeiling()?.full(), hot: () => (sharedMachineHeat()?.level() ?? 0) >= 2, release: (sessionKey) => sharedTurnCeiling()?.release(sessionKey) },
     checksOffLane: (taskId) => late.checksGateIsOffLane?.(taskId) ?? false,
     // Don't drop an agent into a repo somebody is already working by hand.
     externalSessionsAt: (path) =>
@@ -427,7 +446,7 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     reviveWorktree: (projectStoreId, branch, opts) =>
       reviveAgentWorktree(agentWorktreeDeps("dispatch"), projectStoreId, branch, worktreeReadyMs(), opts),
     worktreeSetupResult: (worktreeId) => ctx.worktreeManager.setupResult(worktreeId),
-    deleteWorktree: async (worktreeId) => { await ctx.worktreeManager.delete(worktreeId); },
+    deleteWorktree: async (worktreeId) => { await ctx.worktreeManager.delete(worktreeId, { toTrash: folderTrash(ctx.db) }); },
     // C'e' qualcosa da perdere in questo worktree? Serve al dispatcher per NON
     // cancellare il branch di un tentativo rimesso in coda che pero' aveva gia'
     // committato (turno troncato dall'infrastruttura dopo il commit: il task

@@ -1,6 +1,8 @@
 /**
  * Auto-naming never binds a detected project to the registry-backed coordinator.
  * @covers GLOBAL-ORCHESTRATOR-ISOLATION-01
+ * @covers CHAT-NAME-01
+ * @covers CHAT-NAME-02
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
@@ -101,5 +103,115 @@ describe("auto-name global coordinator invariant", () => {
     expect(topics.get(topic.id)?.projectPath).toBeUndefined();
     expect(broadcasts).toEqual([]);
     expect(providerResolutions).toBe(0);
+  });
+});
+
+describe("naming a chat", () => {
+  const SAID: StoredMessage[] = [
+    { id: "u1", role: "user", content: "Potresti sistemare i rimborsi di dicembre", timestamp: "2026-12-23T08:00:00.000Z" },
+    { id: "a1", role: "assistant", content: "Sistemati.", timestamp: "2026-12-23T08:00:05.000Z" },
+  ];
+  const longer = [...SAID, ...Array.from({ length: 6 }, (_, i) => ({ id: `m${i}`, role: "user" as const, content: `passo ${i}`, timestamp: "2026-12-23T09:00:00.000Z" }))];
+
+  /** The route over one topic, with a model that answers when told to. */
+  function bench(over: Partial<Topic>, answer: string | Error, messages: StoredMessage[] = SAID) {
+    const db = new Database(":memory:");
+    databases.push(db);
+    db.run("CREATE TABLE global_orchestrator_sessions (scope TEXT, topic_id TEXT)");
+    let topic: Topic = { ...makeTopic("t1"), name: "Potresti sistemare i rimborsi di", ...over };
+    const calls: string[] = [];
+    let release = () => {};
+    const held = new Promise<void>((done) => { release = done; });
+    const ctx = {
+      db, matchRoute,
+      json: (data: unknown, status = 200) => new Response(JSON.stringify(data), { status }),
+      getTopicById: () => ({ ...topic }),
+      loadLocalMessages: () => messages,
+      saveSingleTopic: (next: Topic) => { topic = next; },
+      broadcastToAll: () => {},
+      slugify: (value: string) => value.toLowerCase().replace(/ /g, "-"),
+    } as unknown as AppContext;
+    const router = createAutoNameRouter(ctx, {
+      detectProjectPathFromMessages: () => null,
+      bindTopicToProject: () => { throw new Error("naming never binds a chat to a project"); },
+      resolveProvider: () => ({
+        complete: async (sent: { content: string }[]) => { calls.push(sent[0]!.content); await held; if (answer instanceof Error) throw answer; return { content: answer }; },
+      }) as never,
+    });
+    const url = new URL("http://topics.test/api/topics/t1/auto-name");
+    return {
+      ask: () => router(new Request(url, { method: "POST" }), url, url.pathname, "POST"),
+      settle: async () => { release(); for (let i = 0; i < 20; i++) await Promise.resolve(); },
+      rename: (name: string) => { topic = { ...topic, name, nameSource: "user" }; },
+      topic: () => topic, calls,
+    };
+  }
+
+  test("the first words give way to the model's name, asked once by two windows", async () => {
+    const b = bench({ nameSource: "auto" }, "<chat-name>Rimborsi clienti di dicembre</chat-name>");
+    await b.ask();
+    await b.ask();
+    await b.settle();
+    expect(b.calls).toHaveLength(1);
+    expect(b.topic()).toMatchObject({ name: "Rimborsi clienti di dicembre", slug: "rimborsi-clienti-di-dicembre", nameSource: "auto", nameRounds: 1 });
+    await b.ask();
+    expect(b.calls).toHaveLength(1);
+  });
+
+  test("a name the person wrote is never touched, before the call or during it", async () => {
+    const theirs = bench({ nameSource: "user" }, "<chat-name>Altro nome qualsiasi</chat-name>");
+    await theirs.ask();
+    expect(theirs.calls).toHaveLength(0);
+    const during = bench({ nameSource: "auto" }, "<chat-name>Altro nome qualsiasi</chat-name>");
+    await during.ask();
+    during.rename("Il mio nome");
+    await during.settle();
+    expect(during.topic().name).toBe("Il mio nome");
+  });
+
+  test("an answer that is no name leaves the provisional one, and is asked for twice at most", async () => {
+    const b = bench({ nameSource: "auto" }, "service error HTTP 500");
+    for (let turn = 0; turn < 4; turn++) { await b.ask(); await b.settle(); }
+    expect(b.calls).toHaveLength(2);
+    // The count lives on the chat's own row, so a restart does not reset it.
+    expect(b.topic()).toMatchObject({ name: "Potresti sistemare i rimborsi di", nameSource: "auto", nameRounds: 2 });
+  });
+
+  test("a call that fails counts as a try, at the first name and at the second look", async () => {
+    const first = bench({ nameSource: "auto" }, new Error("offline"));
+    for (let turn = 0; turn < 4; turn++) { await first.ask(); await first.settle(); }
+    expect(first.calls).toHaveLength(2);
+    const look = bench({ nameSource: "auto", nameRounds: 1, name: "Rimborsi di dicembre" }, new Error("offline"), longer);
+    for (let turn = 0; turn < 3; turn++) { await look.ask(); await look.settle(); }
+    expect(look.calls).toHaveLength(1);
+    expect(look.topic().name).toBe("Rimborsi di dicembre");
+  });
+
+  test("a second try that works names the chat as the first would", async () => {
+    const b = bench({ nameSource: "auto", nameRounds: -1 }, "<chat-name>Rimborsi clienti di dicembre</chat-name>");
+    await b.ask();
+    await b.settle();
+    expect(b.topic()).toMatchObject({ name: "Rimborsi clienti di dicembre", nameRounds: 1 });
+  });
+
+  test("a long chat named for the first time is read from both ends, and has no second look", async () => {
+    const b = bench({ nameSource: "auto" }, "<chat-name>Rimborsi clienti di dicembre</chat-name>", longer);
+    await b.ask();
+    await b.settle();
+    expect(b.calls[0]).toContain("passo 5");
+    expect(b.topic()).toMatchObject({ name: "Rimborsi clienti di dicembre", nameRounds: 2 });
+  });
+
+  test("the second look changes the name only if the subject did, and is the last", async () => {
+    const same = bench({ nameSource: "auto", nameRounds: 1, name: "Rimborsi di dicembre" }, "<chat-name>SAME</chat-name>", longer);
+    await same.ask();
+    await same.settle();
+    expect(same.topic()).toMatchObject({ name: "Rimborsi di dicembre", nameRounds: 2 });
+    const moved = bench({ nameSource: "auto", nameRounds: 1, name: "Rimborsi di dicembre" }, "<chat-name>Nuovo listino del magazzino</chat-name>", longer);
+    await moved.ask();
+    await moved.settle();
+    expect(moved.topic()).toMatchObject({ name: "Nuovo listino del magazzino", nameRounds: 2 });
+    await moved.ask();
+    expect(moved.calls).toHaveLength(1);
   });
 });

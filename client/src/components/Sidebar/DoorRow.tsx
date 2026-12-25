@@ -25,6 +25,7 @@ import { ContextMenuPortal } from '@/components/Shared/ContextMenuPortal';
 import { sidebarRowCard, ROW_CARD, ROW_ACTIONS, ROW_ACTION_BOX, ROW_PX, ROW_H, ROW_INSET, NAV_TILE } from '@/lib/selectionStyles';
 import { TabStateRail } from './TabStateRing';
 import { RowMenuItem } from './RowMenuItem';
+import { ElsewhereGlyph } from './ElsewhereGlyph';
 
 export interface DoorRowMenuExtra {
   id: string;
@@ -97,6 +98,7 @@ export function DoorRow({ paneId, name, testId, title, focused, open, onOpen, on
       style={tile ? undefined : { width: `calc(100% - ${ROW_INSET * 2}px)` }}
     >
       {children}
+      {open && <span className={tile ? 'absolute left-1 top-1' : 'flex-shrink-0'}><ElsewhereGlyph paneId={paneId} /></span>}
       {open && onClose && (
         <TabStateRail className={`${ROW_ACTIONS} ${ROW_ACTION_BOX}`} glyphSize={tile ? TILE_CLOSE_GLYPH : undefined} paneId={paneId} name={name} onCloseTab={onClose} />
       )}

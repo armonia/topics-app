@@ -36,6 +36,7 @@
 
 import { namesOwnFile } from "../lib/own-ignored-file";
 import { MIN_REMOVAL_AGE_MS } from "./worktree-root-gc";
+import { decideGhostRow } from "./worktree-gc-ghost";
 
 export type WorktreeReapAction = "reap" | "archive-then-free" | "free-checkout" | "commit-residue" | "abandon" | "keep";
 
@@ -213,63 +214,6 @@ export function decideWorktreeReap(input: WorktreeReapInput): WorktreeReapDecisi
 }
 
 // ─────────────────────────────────────────────────────────────────────────
-
-/**
- * Cosa fare del TASK quando la sua riga di worktree è fantasma (branch sparito):
- *  • `none`    — nessun task vivo da toccare: la riga è peso morto e basta;
- *  • `park`    — un task che diceva di lavorarci ha perso il suo ramo: si
- *                parcheggia, perché la sua sessione non esiste più;
- *  • `unbind`  — si scioglie il legame col worktree morto e LO STATO NON SI
- *                TOCCA. Il task non ha fallito niente.
- */
-export type GhostRowTaskAction = "none" | "park" | "unbind";
-
-export interface GhostRowInput {
-  /** Stato del task legato al worktree, `null` se orfano. */
-  taskStatus: TaskStatus | null;
-  taskArchived: boolean;
-  /**
-   * Il commit di consegna del task risulta su main, per CONTENUTO
-   * (`classifyLanding`): `true` atterrato, `false` provatamente no, `null` non
-   * si può dire (nessuna consegna registrata, repo non leggibile). `null` non è
-   * un sinonimo di `false` — stessa regola di `AbandonBranchState.unverified`.
-   */
-  deliveryLanded: boolean | null;
-}
-
-/**
- * LA RIGA FANTASMA HA DUE CAUSE OPPOSTE, e per un anno ne ha vista una sola.
- *
- * Un worktree in modo `branch` il cui branch non esiste più poteva significare
- * «il ramo è andato perduto» oppure «il ramo è stato POTATO perché il lavoro è
- * atterrato». Il GC leggeva sempre la prima, parcheggiava il task come `failed`
- * e lo scaricava in backlog. Il 12/08 è successo a quattro card su quattro nella
- * stessa ora — tutte in `review`, tutte appena landate: il land pota il ramo,
- * la spazzata trova la riga fantasma, e la decisione umana sparisce dalla
- * colonna dove l'umano la guarda. Capitava alle card CHIUSE BENE.
- *
- * Due regole, in quest'ordine, e nessuna delle due è nuova al progetto:
- *  1. se la consegna è su main, il ramo è stato potato dopo un atterraggio
- *     riuscito — è la fine normale della storia (la stessa lettura per contenuto
- *     di `landing-audit`, che regge anche un land squashato);
- *  2. una card in `review` non aspetta un agente, aspetta una PERSONA: il
- *     dispatcher non ha niente da dire su di lei, nemmeno quando davvero non sa
- *     dove sia finito il ramo. Si scioglie il legame, lo si scrive nel thread, e
- *     la card resta dove l'umano la sta guardando.
- * Tutto il resto — un task che dichiara di starci lavorando dentro — si
- * parcheggia come prima: lì la sessione non c'è più davvero.
- */
-export function decideGhostRow(input: GhostRowInput): { task: GhostRowTaskAction; reason: string } {
-  const terminal = input.taskStatus === null || input.taskStatus === "done" || input.taskArchived;
-  if (terminal) return { task: "none", reason: "branch già sparito (riga fantasma)" };
-  if (input.deliveryLanded === true) {
-    return { task: "unbind", reason: "il ramo è stato potato dopo un atterraggio riuscito" };
-  }
-  if (input.taskStatus === "review") {
-    return { task: "unbind", reason: "il branch del worktree non esiste più" };
-  }
-  return { task: "park", reason: "il branch del worktree non esiste più" };
-}
 
 // ─────────────────────────────────────────────────────────────────────────
 

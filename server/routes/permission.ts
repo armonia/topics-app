@@ -410,7 +410,7 @@ export function createPermissionRouter(ctx: AppContext, options: PermissionRoute
         //    globale, nessuna altra chat toccata.
         //    «Approva per me» wins over a leftover `yolo` level: the spawn mode
         //    follows the policy, so the reviewer must see the request too.
-        const { row: topicRow, topic: liveTopic, reviewing, free: sessionFree } = sessionPolicy(ctx, sk);
+        const { row: topicRow, topic: liveTopic, reviewing, asks, free: sessionFree } = sessionPolicy(ctx, sk);
         // Fixed refusals come before any consent, saved or free: none of them can overrule one.
         // Where the CLI actually runs: a card's worktree sits outside the project folder.
         const agentCwd = ctx.resolveTopicCwd(liveTopic) ?? topicRow?.project_path;
@@ -431,7 +431,9 @@ export function createPermissionRouter(ctx: AppContext, options: PermissionRoute
         // A saved consent names a tool, never a command: on a shell and on Read it would switch the reviewer off.
         const projectId = projectForPath(ctx.db as never, topicRow?.project_path)?.id ?? null;
         const tooBroad = reviewing && (SHELL_TOOLS.has(toolName) || toolName === "Read");
-        if (!tooBroad && decideGrantForToolInProject(toolName, projectId) === "allow") {
+        // Under «always ask» a shell of Topics is no «hand of Topics»: the built-in consent does not answer for it.
+        const builtIn = !(asks && SHELL_TOOLS.has(toolName));
+        if (!tooBroad && decideGrantForToolInProject(toolName, projectId, { builtIn }) === "allow") {
           return json({ decision: "allow" });
         }
         if (!reviewing && sessionFree) {

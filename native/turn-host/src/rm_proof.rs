@@ -59,7 +59,7 @@ fn prove_rm(args: &[Word], st: &St) -> bool {
         let Some(values) = word_values(w, st, true) else {
             let glob = if over || !w.value.starts_with('-') { glob_target(w) } else { None };
             match glob {
-                Some(g) if glob_allowed(&g, st.cwd.as_deref(), st.scope) => {
+                Some(g) if glob_allowed(&g, st.cwd.as_deref(), st.scope, &[]) => {
                     targets += 1;
                     continue;
                 }
@@ -80,7 +80,7 @@ fn prove_rm(args: &[Word], st: &St) -> bool {
         if !over && values.iter().any(|v| v.starts_with('-')) {
             return false;
         }
-        if !values.iter().all(|v| !v.is_empty() && target_allowed(v, st.cwd.as_deref(), st.scope)) {
+        if !values.iter().all(|v| !v.is_empty() && target_allowed(v, st.cwd.as_deref(), st.scope, &[])) {
             return false;
         }
         targets += values.len();

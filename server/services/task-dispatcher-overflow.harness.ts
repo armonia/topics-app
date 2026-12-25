@@ -99,6 +99,8 @@ export function harness(opts: {
   cloudOnline?: boolean; pcOnline?: boolean; cloudCredit?: boolean; cloudQuota?: "ok" | "over" | "unknown" | (() => "ok" | "over" | "unknown"); github?: boolean;
   /** The PC is offline but a `node-run` hook can wake it. */
   pcWakeable?: boolean;
+  /** Replaces the default cloud row, e.g. with the one the real wiring builds. */
+  cloudRow?: OverflowMachine;
   /** The PC's declared slots (0 = being drained). */
   pcSlots?: number;
   /** The PC reports its resources (read on every machines() call, so a test can move the reading). */
@@ -159,7 +161,7 @@ export function harness(opts: {
   let nextRun = 0;
   const runCard = new Map<string, string>();
   const machines = (): OverflowMachine[] => [
-    { id: CLOUD, name: NAME[CLOUD], kind: "cloud", online: opts.cloudOnline ?? true, capabilities: { os: "linux", tools: [], secrets: [] } },
+    opts.cloudRow ?? { id: CLOUD, name: NAME[CLOUD], kind: "cloud", online: opts.cloudOnline ?? true, capabilities: { os: "linux", tools: [], secrets: [] } },
     { id: PC, name: NAME[PC], kind: "node", online: opts.pcOnline ?? true, wakeable: opts.pcWakeable ?? false, ...(opts.pcSlots !== undefined ? { slots: opts.pcSlots } : {}), ...(opts.pcResources ? { resourceReport: true as const, ...opts.pcResources() } : {}), ...(opts.pcCaps ? { capabilities: opts.pcCaps } : {}) , ...(opts.pcRuntimes ? { runtimes: opts.pcRuntimes } : {}) },
   ];
 

@@ -19,7 +19,74 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { homedir, tmpdir } from "node:os";
-import { decide, levelFor, DEFAULT_AUTONOMY, turnTempDir, pathsCreatedBy, recordTurnCreatedPaths } from "./permissions";
+import { makeProtectedTree } from "../../../tests/helpers/protected-folder-forms";
+import { REASON_FOLDER } from "./folder-guard";
+import { REASON_PUSH } from "./push-guard";
+import { decide, levelFor, DEFAULT_AUTONOMY, turnTempDir, pathsCreatedBy, watchTurnCreations } from "./permissions";
+
+describe("the refusals that hold at every level", () => {
+  test("a line that names a protected folder, from the call's folder or from the home when it has none", () => {
+    const tree = makeProtectedTree(realpathSync(mkdtempSync(join(tmpdir(), "topics-permissions-"))));
+    const home = process.env.HOME;
+    process.env.HOME = tree.home;
+    try {
+      const refused = { allow: false, reason: REASON_FOLDER };
+      for (const level of ["auto-apply", "yolo"] as const) {
+        expect(decide("bash", { command: `cat ${tree.file}` }, level, { cwd: "/" })).toEqual(refused);
+        expect(decide("bash", { command: "cat plain.txt" }, level, { cwd: tree.notes })).toEqual(refused);
+        expect(decide("bash", { command: "cat notes/plain.txt" }, level)).toEqual(refused);
+        expect(decide("bash", { command: "cat notes/letter.txt" }, level)).toEqual({ allow: true });
+        expect(decide("bash", { command: "cat plain.txt" }, level, { cwd: "/" })).toEqual({ allow: true });
+        expect(decide("bash", {}, level)).toEqual({ allow: true });
+      }
+    } finally {
+      if (home === undefined) delete process.env.HOME; else process.env.HOME = home;
+      rmSync(tree.home, { recursive: true, force: true });
+    }
+  });
+
+  test("a move of the server's checkout, with the folder it is in", () => {
+    // As git spells it, also on Windows.
+    const live = realpathSync(mkdtempSync(join(tmpdir(), "topics-permissions-live-"))).replaceAll("\\", "/");
+    spawnSync("git", ["init", "-q"], { cwd: live, env: gitEnv() });
+    const verdict = decide("bash", { command: "git checkout -b x" }, "yolo", { cwd: live, productionRoot: live });
+    expect(verdict).toMatchObject({ allow: false, reason: expect.stringContaining(`(${live} is the checkout the Topics server runs from.)`) });
+    expect(decide("bash", { command: "git status" }, "yolo", { cwd: live, productionRoot: live })).toEqual({ allow: true });
+    rmSync(live, { recursive: true, force: true });
+  });
+});
+
+describe("what a refusal says, whole", () => {
+  const told = (command: string) => {
+    const verdict = decide("bash", { command }, "auto-apply", { cwd: "/work/p" });
+    return verdict.allow ? null : verdict.reason;
+  };
+  const because = (what: string) =>
+    `Comando bloccato (${what}): è un'operazione che non si annulla, e questa conversazione non è in modalità «yolo». Se serve davvero, chiedilo all'utente.`;
+
+  test("the options may be joined in any order, and the spaces may be more than one", () => {
+    expect(told("git clean -xdf")).toBe(because("git clean -f"));
+    expect(told("chmod   -R   777 .")).toBe(because("chmod -R 777"));
+  });
+
+  test("a refused push says nothing about rm; a refused rm says where it may run", () => {
+    expect(told("git push origin +HEAD:main")).toBe(because(REASON_PUSH));
+    expect(told("rm -rf /opt/not-ours")).toBe(`${because("rm ricorsivo o forzato")} rm su /tmp e sulle cartelle temporanee, con un percorso scritto per intero, è invece permesso.`);
+  });
+
+  test("`ask` says what may be done and what to do instead", () => {
+    expect(decide("bash", { command: "ls" }, "ask")).toEqual({
+      allow: false,
+      reason: "Questa conversazione è in modalità «chiedi prima»: puoi leggere e cercare, ma non modificare né eseguire. Descrivi cosa faresti e lascia decidere all'utente.",
+    });
+  });
+
+  test("only a shell is judged by its command: a tool with a field of that name is not", () => {
+    for (const level of ["auto-apply", "yolo"] as const) {
+      for (const command of ["git reset --hard", "pkill x -f"]) expect(decide("write_file", { path: "a.txt", command }, level, { cwd: "/work/p" })).toEqual({ allow: true });
+    }
+  });
+});
 
 describe("il livello di autonomia", () => {
   test("il default NON è `yolo`", () => {
@@ -628,35 +695,39 @@ describe("the kill and live-checkout guards hold in yolo, and only for bash", ()
   });
 });
 
-describe("recordTurnCreatedPaths", () => {
-  const ws = "/work/space";
-
-  test("write_file and edit_file own their path, relative to the workspace", () => {
+describe("watchTurnCreations", () => {
+  const ws = realpathSync(mkdtempSync(join(tmpdir(), "turn-created-")));
+  /** The claim of one call, with `paths` made between before and after, as the tool would. */
+  const claim = (tool: string, input: Record<string, unknown>, ...paths: string[]) => {
     const created = new Set<string>();
-    recordTurnCreatedPaths(created, "write_file", { path: "out/a.txt" }, ws);
-    recordTurnCreatedPaths(created, "edit_file", { path: "/abs/b.txt" }, ws);
-    expect([...created]).toEqual(["/work/space/out/a.txt", "/abs/b.txt"]);
+    const settle = watchTurnCreations(tool, input, ws);
+    for (const path of paths) mkdirSync(join(ws, path), { recursive: true });
+    settle(created);
+    return [...created];
+  };
+
+  test("write_file and edit_file own the new path, relative to the workspace", () => {
+    expect(claim("write_file", { path: "out/a.txt" }, "out/a.txt")).toEqual([join(ws, "out/a.txt")]);
+    expect(claim("edit_file", { path: join(ws, "b.txt") }, "b.txt")).toEqual([join(ws, "b.txt")]);
   });
 
-  test("a write without a path owns nothing", () => {
-    const created = new Set<string>();
-    recordTurnCreatedPaths(created, "write_file", {}, ws);
-    expect(created.size).toBe(0);
+  test("a write without a path, or over something that was there, owns nothing", () => {
+    expect(claim("write_file", {})).toEqual([]);
+    mkdirSync(join(ws, "old"));
+    expect(claim("write_file", { path: "old" })).toEqual([]);
+    expect(claim("bash", { command: "mkdir -p old" })).toEqual([]);
   });
 
   test("bash owns what it created, resolved against its own cwd", () => {
-    const created = new Set<string>();
-    recordTurnCreatedPaths(created, "bash", { command: "mkdir -p build", cwd: "sub" }, ws);
-    recordTurnCreatedPaths(created, "bash", { command: "mkdir dist", cwd: "/elsewhere" }, ws);
-    recordTurnCreatedPaths(created, "bash", { command: "mkdir tmp1" }, ws);
-    expect([...created]).toEqual(["/work/space/sub/build", "/elsewhere/dist", "/work/space/tmp1"]);
+    expect(claim("bash", { command: "mkdir -p build", cwd: "sub" }, "sub/build")).toEqual([join(ws, "sub/build")]);
+    expect(claim("bash", { command: "mkdir tmp1" }, "tmp1")).toEqual([join(ws, "tmp1")]);
+    // Named but never made (a `mkdir` that did not run) is not owned.
+    expect(claim("bash", { command: "true || mkdir never" })).toEqual([]);
   });
 
   test("other tools own nothing, even with a path or a command", () => {
-    const created = new Set<string>();
-    recordTurnCreatedPaths(created, "read_file", { path: "a.txt", command: "mkdir x" }, ws);
-    recordTurnCreatedPaths(created, "bash", {}, ws);
-    expect(created.size).toBe(0);
+    expect(claim("read_file", { path: "r.txt", command: "mkdir x" }, "r.txt", "x")).toEqual([]);
+    expect(claim("bash", {})).toEqual([]);
   });
 });
 

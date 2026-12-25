@@ -376,3 +376,30 @@ describe('useProjectChatSync, chats an agent opened', () => {
     }
   });
 });
+
+// 23/12, from the Board: the click mounted the project's window, and the first
+// sync put the saved chat back over the one the click had asked for.
+describe('useProjectChatSync, a chat asked for as the window mounts', () => {
+  const restored = (pendingFocusTopicId: string | null) => {
+    const applied: ChatReconciliation[] = [];
+    const panes = ['A', 'B'].map((id): Pane => ({ id: `chat:${id}`, type: 'chat', topicId: id, title: id, preview: false } as Pane));
+    const group = { id: 'g1', type: 'chat', paneIds: panes.map((x) => x.id), activePaneId: 'chat:A' } as PaneGroup;
+    const topics: Record<string, Topic> = { A: topic('A', 0), B: topic('B', 1) };
+    const gateRefs = { initialChatsSyncedRef: { current: false } };
+    function Probe() {
+      useProjectChatSync({
+        projectPath: PROJECT, topics, panes, groups: [group], focusedGroupId: group.id, pendingFocusTopicId, gateRefs,
+        initial: { nonChatPanes: [], openChatTopicIds: ['A', 'B'], activeChatTopicId: 'A' },
+        applyChatReconciliation: (r) => { applied.push(r); }, reopenChatPane: () => {}, markChatSyncDone: () => {},
+      });
+      return null;
+    }
+    const h = mount(createElement(Probe));
+    try { h.rerender(); return applied.flatMap((r) => r.activateInGroup?.paneId ?? []); } finally { h.unmount(); }
+  };
+
+  test('the saved chat does not take its place; with no request it is restored', () => {
+    expect(restored('B')).toEqual([]);
+    expect(restored(null)).toEqual(['chat:A']);
+  });
+});

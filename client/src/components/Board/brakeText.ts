@@ -89,25 +89,23 @@ export function brakeChipView(brakes: readonly DispatchBrake[], nowMs: number, t
   return { who: tr('brake.both', { a: names[0], b: names[1] }), why };
 }
 
-/** Why the spend cap holds: the 24h spend against the cap, and when the cards restart if nothing new is spent. */
-export function spendWhy(s: SpendStop, nowMs: number, tr: Translate, locale: string): string {
-  const tag = locale === 'en' ? 'en-GB' : 'it-IT';
-  // A whole cap reads «30», not «30,00»: the chip sits at the end of a bar that scrolls, and every character pushes the restart time out of sight.
-  const money = (cents: number) => {
-    const digits = cents % 100 === 0 ? 0 : 2;
-    return (cents / 100).toLocaleString(tag, { minimumFractionDigits: digits, maximumFractionDigits: digits });
-  };
-  const amounts = { spent: money(s.spentCents), cap: money(s.capCents) };
+/**
+ * Why the spend cap holds: the 24h spend against the cap, both as a share of an
+ * account's week, and when the cards restart if nothing new is spent. The cap is
+ * compared in cents by the server: here it is only read.
+ */
+export function spendWhy(s: SpendStop, nowMs: number, tr: Translate, locale: string, share: (usd: number) => string): string {
+  const amounts = { spent: share(s.spentCents / 100), cap: share(s.capCents / 100) };
   if (s.untilMs === null) return tr('brake.why.spendOpen', amounts);
   return tr('brake.why.spend', { ...amounts, when: whenLabel(s.untilMs, nowMs, tr, locale) });
 }
 
 /** What the chip says: the walls that hold a card, else null (no chip). The 24h
- *  spend cap is named only when `withSpend` is set, for the narrow layout where
+ *  spend cap is named only when `spendShare` is given, for the narrow layout where
  *  the "In progress" column (whose gauge says it, `loadWordKey` in
  *  `dispatchLoad.ts`) is not on screen. */
-export function queueChipView(state: DispatchBrakeState, nowMs: number, tr: Translate, locale: string, withSpend = false): BrakeChipView | null {
-  if (withSpend && state.spend) return { who: tr('brake.spend.who'), why: spendWhy(state.spend, nowMs, tr, locale) };
+export function queueChipView(state: DispatchBrakeState, nowMs: number, tr: Translate, locale: string, spendShare: ((usd: number) => string) | null = null): BrakeChipView | null {
+  if (spendShare && state.spend) return { who: tr('brake.spend.who'), why: spendWhy(state.spend, nowMs, tr, locale, spendShare) };
   return brakeChipView(holdingBrakes(state), nowMs, tr, locale);
 }
 

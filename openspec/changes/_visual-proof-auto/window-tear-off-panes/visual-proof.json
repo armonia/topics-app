@@ -1,0 +1,132 @@
+[
+  {
+    "component": "client/src/App.tsx",
+    "widths": {
+      "375": "reattach-375.jpg",
+      "768": "reattach-768.jpg",
+      "1440": "reattach-1440.jpg",
+      "3440": "reattach-3440.jpg"
+    },
+    "reference": "reattach-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Layout/ProjectToolPane.tsx",
+    "widths": {
+      "375": "reattach-375.jpg",
+      "768": "reattach-768.jpg",
+      "1440": "reattach-1440.jpg",
+      "3440": "reattach-3440.jpg"
+    },
+    "reference": "reattach-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Layout/ProjectWindow.tsx",
+    "widths": {
+      "375": "reattach-375.jpg",
+      "768": "reattach-768.jpg",
+      "1440": "reattach-1440.jpg",
+      "3440": "reattach-3440.jpg"
+    },
+    "reference": "reattach-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Layout/ReattachButton.tsx",
+    "widths": {
+      "375": "reattach-375.jpg",
+      "768": "reattach-768.jpg",
+      "1440": "reattach-1440.jpg",
+      "3440": "reattach-3440.jpg"
+    },
+    "reference": "reattach-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Layout/StandaloneChatGroup.tsx",
+    "widths": {
+      "375": "reattach-375.jpg",
+      "768": "reattach-768.jpg",
+      "1440": "reattach-1440.jpg",
+      "3440": "reattach-3440.jpg"
+    },
+    "reference": "reattach-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/TabSheetBody.tsx",
+    "widths": {
+      "375": "reattach-375.jpg",
+      "768": "reattach-768.jpg",
+      "1440": "reattach-1440.jpg",
+      "3440": "reattach-3440.jpg"
+    },
+    "reference": "reattach-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/TopicTree.tsx",
+    "widths": {
+      "375": "reattach-375.jpg",
+      "768": "reattach-768.jpg",
+      "1440": "reattach-1440.jpg",
+      "3440": "reattach-3440.jpg"
+    },
+    "reference": "file-elsewhere-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Editor/FilePane.tsx",
+    "widths": {
+      "375": "unsaved-375.jpg",
+      "768": "unsaved-768.jpg",
+      "1440": "unsaved-1440.jpg",
+      "3440": "unsaved-3440.jpg"
+    },
+    "reference": "unsaved-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Editor/EditorTabs.tsx",
+    "widths": {
+      "375": "unsaved-375.jpg",
+      "768": "unsaved-768.jpg",
+      "1440": "unsaved-1440.jpg",
+      "3440": "unsaved-3440.jpg"
+    },
+    "reference": "unsaved-1440.jpg"
+  },
+  {
+    "component": "client/src/components/System/SystemMemory.tsx",
+    "widths": {
+      "375": "unsaved-375.jpg",
+      "768": "unsaved-768.jpg",
+      "1440": "unsaved-1440.jpg",
+      "3440": "unsaved-3440.jpg"
+    },
+    "reference": "unsaved-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Editor/CodeEditor.tsx",
+    "widths": {
+      "375": "unsaved-375.jpg",
+      "768": "unsaved-768.jpg",
+      "1440": "unsaved-1440.jpg",
+      "3440": "unsaved-3440.jpg"
+    },
+    "reference": "unsaved-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Editor/DiffViewer.tsx",
+    "widths": {
+      "375": "compare-375.jpg",
+      "768": "compare-768.jpg",
+      "1440": "compare-1440.jpg",
+      "3440": "unsaved-3440.jpg"
+    },
+    "reference": "compare-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Editor/UnsavedNotice.tsx",
+    "widths": {
+      "375": "compare-375.jpg",
+      "768": "compare-768.jpg",
+      "1440": "compare-1440.jpg",
+      "3440": "unsaved-3440.jpg"
+    },
+    "reference": "compare-1440.jpg"
+  }
+]

@@ -27,6 +27,8 @@ const DEVICES: Array<{ id: string; person: string | null; created?: number; seen
   { id: "gone-person", person: "eve" },
   { id: "screen", person: null },
   { id: "node", person: "me" },
+  // A paired server of another person: the node mark does not lift it out of the guest rules.
+  { id: "guest-node", person: "ann" },
 ];
 
 const BOARD = projectIdForPath("/srv/projects/shared");
@@ -52,7 +54,7 @@ export const world: World = {
     "INSERT OR REPLACE INTO principals_rev (singleton, rev) VALUES (1, 7)",
     ...DEVICES.map((d) => `INSERT INTO devices (id, name, token_hash, created_at, last_seen_at, revoked_at, person_id) VALUES ('${d.id}', '${d.id}', '${sha(`token-${d.id}`)}', ${d.created ?? NOW - 10 * DAY}, ${d.seen === undefined ? NOW - 1000 : d.seen}, ${d.revoked ?? "NULL"}, ${d.person ? `'${d.person}'` : "NULL"})`),
     "INSERT INTO screen_devices (device_id, created_at) VALUES ('screen', 1)",
-    "INSERT INTO node_devices (device_id, created_at) VALUES ('node', 1)",
+    "INSERT INTO node_devices (device_id, created_at) VALUES ('node', 1), ('guest-node', 1)",
     `INSERT INTO projects (id, name, slug, path, created_at, updated_at) VALUES ('store-1', 's', 's', '/srv/projects/shared', 'x', 'x')`,
     `INSERT INTO projects (id, name, slug, path, created_at, updated_at) VALUES ('store-2', 'w', 'w', 'C:\\work\\città 🏙\\', 'x', 'x')`,
     task("card-own", "elsewhere", "/previews/card-own.png"),
@@ -106,6 +108,7 @@ export const callers: Record<string, Caller> = {
   gonePerson: device("gone-person"),
   screen: device("screen"),
   node: device("node"),
+  guestNode: device("guest-node"),
   daemon: lan(["authorization", `Bearer ${DAEMON}`]),
   daemonBare: lan(["authorization", DAEMON]),
   daemonLower: lan(["authorization", `bearer   ${DAEMON}`]),

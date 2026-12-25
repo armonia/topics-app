@@ -600,3 +600,66 @@ describe("a crash, a Stop during the boot, then the resume", () => {
     expect(userTurns(ROOT_KEY) - rootUsersBefore).toBe(0);
   }, 60_000);
 });
+
+describe("a child's task in line under the machine ceiling (TURN-CEILING-01)", () => {
+  let busyElsewhere: string[] = [];
+  const ceilings: import("../../server/services/turn-ceiling").TurnCeiling[] = [];
+
+  /** A machine already full, as after a boot: nothing in memory. */
+  async function fullMachine() {
+    const { createTurnCeiling, setSharedTurnCeiling, turnCeilingDefaults } = await import("../../server/services/turn-ceiling");
+    busyElsewhere = ["elsewhere"];
+    const ceiling = createTurnCeiling(
+      { activeSessions: () => [...busyElsewhere, ...ctx.activeStreams.keys()], loadPerCore: () => null },
+      { ...turnCeilingDefaults(12, {}), maxActive: 1, waveSize: 50, pollMs: 20 },
+    );
+    ceilings.push(ceiling);
+    setSharedTurnCeiling(ceiling);
+    return ceiling;
+  }
+  const queuedPrompt = (id: string) => (ctx.db.query("SELECT queued_prompt AS v FROM subagents WHERE id = ?").get(id) as { v: string | null }).v;
+
+  afterEach(async () => {
+    const { setSharedTurnCeiling } = await import("../../server/services/turn-ceiling");
+    for (const c of ceilings.splice(0)) c.stop();
+    setSharedTurnCeiling(null);
+  });
+
+  test("a person writes in its chat meanwhile: the task goes after that turn, and only it is reported", async () => {
+    const ceiling = await fullMachine();
+    const c = await spawn(ROOT_KEY, { name: "queued-busy", prompt: "QUEUED-TASK-A do it" });
+    const id = c.body.agentId as string; const sk = c.body.sessionKey as string;
+    await until("in line", () => ceiling.queued().includes(sk));
+    expect(queuedPrompt(id)).toContain("QUEUED-TASK-A");
+    hold("PERSON-FIRST");
+    expect(await chatTurn(sk, "PERSON-FIRST a question")).toBe(200);
+    busyElsewhere = [];
+    ceiling.pump();
+    await sleep(200);
+    release("PERSON-FIRST");
+    await until("the task's result", () => reportsFor(id)[0]);
+    expect(statusesOf(id)).toEqual([[1, "completed", false]]);
+    expect(ctx.loadLocalMessages(sk).filter((m) => m.role === "user" && m.content.startsWith("QUEUED-TASK-A"))).toHaveLength(1);
+    expect(queuedPrompt(id)).toBeNull();
+  }, 30_000);
+
+  test("a restart while it waits: the task is sent again, not closed in silence", async () => {
+    const before = await fullMachine();
+    const c = await spawn(ROOT_KEY, { name: "queued-restart", prompt: "QUEUED-TASK-B do it" });
+    const id = c.body.agentId as string; const sk = c.body.sessionKey as string;
+    await until("in line", () => before.queued().includes(sk));
+    const native = await import("../../server/lib/native-subagents");
+    native._resetNativeSubagents();
+    before.stop();
+    const after = await fullMachine();
+    native.configureNativeSubagents(nativeDeps!);
+    const adoption = native.adoptNativeChildrenAtBoot({ waitMs: 2_000, pollMs: 50 });
+    await until("in line again", () => after.queued().includes(sk));
+    busyElsewhere = [];
+    after.pump();
+    await adoption;
+    await until("the task's result", () => reportsFor(id)[0]);
+    expect(statusesOf(id)).toEqual([[1, "completed", false]]);
+    expect(userTurns(sk)).toBe(1);
+  }, 30_000);
+});

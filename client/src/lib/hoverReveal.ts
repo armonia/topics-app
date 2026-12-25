@@ -49,6 +49,8 @@
 const REVEAL_BY_GROUP = {
   /** `group` senza nome — il caso di default. */
   self: 'group-hover:opacity-100',
+  /** The figures under a message: `group` too, reachable also from the keyboard. */
+  message: 'group-hover:opacity-100 group-focus-within:opacity-100',
   node: 'group-hover/node:opacity-100',
   files: 'group-hover/files:opacity-100',
   hdr: 'group-hover/hdr:opacity-100',

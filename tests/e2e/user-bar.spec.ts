@@ -110,6 +110,12 @@ test.describe("the user bar", () => {
     await stage(page, PROBLEMS);
     // The job with no agent asks; the memory nobody receives is housekeeping.
     await expect(page.getByTestId("inbox-count")).toHaveText("1", { timeout: 20_000 });
+    // The number never rises above its button (the window's edge cut it) and leaves the bell in sight.
+    const chip = (await page.getByTestId("inbox-count").boundingBox())!;
+    const button = (await page.getByTestId("inbox-button").boundingBox())!;
+    const glyph = (await page.getByTestId("inbox-button").locator("svg").boundingBox())!;
+    expect(chip.y).toBeGreaterThanOrEqual(button.y);
+    expect(chip.x).toBeGreaterThan(glyph.x + glyph.width / 3);
     await page.getByTestId("inbox-button").click();
     const group = page.getByTestId("inbox-panel").getByTestId("bell-group-system");
     await expect(group).toBeVisible({ timeout: 15_000 });

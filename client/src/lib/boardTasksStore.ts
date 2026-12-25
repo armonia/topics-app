@@ -18,9 +18,10 @@
  * numero.
  */
 import { useSyncExternalStore } from 'react';
+import { cardIsMetered } from './meterReading';
 import { sameJsonValue } from './sameJsonValue';
 import type { BoardTask } from './board';
-import { boardRowsCacheWriter, readBoardRowsCache, serializeBoardRowsCache } from './boardRowsCache';
+import { readBoardRowsCache, writeBoardRowsCache } from './boardRowsCache';
 import { toFeedTask } from '../../../shared/board-feed';
 import { findByTaskRef } from '../../../shared/task-tool';
 
@@ -49,10 +50,6 @@ let loaded = seeded !== null;
  */
 let error: string | null = null;
 const listeners = new Set<() => void>();
-// The cache paints the next boot; current readers observe the store immediately.
-// Defer both serialization and storage through the existing fixed-window writer,
-// which also flushes the latest snapshot on pagehide / document-hidden.
-const cacheWriter = boardRowsCacheWriter(ALL_BOARDS_SCOPE);
 
 /** La lista, o quella vuota finché la prima lettura non è tornata. */
 export function getBoardTasks(): readonly BoardTask[] {
@@ -90,8 +87,9 @@ export function setBoardTasks(next: readonly BoardTask[]): void {
   // The write stays THROTTLED (main's writer, kept over the direct call this
   // branch was written against): the rows change on every streamed frame, and
   // WebKit's journal grows with the number of rewrites, not with the bytes.
-  const snapshot = tasks;
-  cacheWriter.write(() => serializeBoardRowsCache(snapshot));
+  // Serialization is deferred with it, and the last snapshot is flushed on
+  // pagehide / document-hidden.
+  writeBoardRowsCache(ALL_BOARDS_SCOPE, tasks);
   listeners.forEach((cb) => cb());
 }
 
@@ -239,6 +237,29 @@ export function useBoardTasks(enabled = true): readonly BoardTask[] {
     enabled ? getBoardTasks : noTasks,
     enabled ? getBoardTasks : noTasks,
   );
+}
+
+// One index per list, so the rows of the column that ask share a single pass over it.
+let indexedList: readonly BoardTask[] | null = null;
+let cardByChat: ReadonlyMap<string, BoardTask> = new Map();
+
+function cardOfChat(topicId: string): BoardTask | null {
+  if (indexedList !== tasks) {
+    indexedList = tasks;
+    const byChat = new Map<string, BoardTask>();
+    // A failed card has let go of its agent: what is left is the chat it worked in (`topicId`).
+    for (const t of tasks) if (t.dispatchState === 'failed' && t.status !== 'done' && t.topicId && cardIsMetered(t)) byChat.set(t.topicId, t);
+    // Work going on wins over an old failure in the same chat.
+    for (const t of tasks) if (t.status === 'in_progress' && t.assignedTopicId) byChat.set(t.assignedTopicId, t);
+    cardByChat = byChat;
+  }
+  return cardByChat.get(topicId) ?? null;
+}
+
+/** The card this chat works for, or failed at, or `null`. Wakes the caller only when that card changes. */
+export function useCardOfChat(topicId: string | undefined): BoardTask | null {
+  const read = () => (topicId ? cardOfChat(topicId) : null);
+  return useSyncExternalStore(topicId ? subscribeBoardTasks : noSubscription, read, read);
 }
 
 /** «La prima lettura è tornata?», reattivo (vedi `hasLoadedBoardTasks`). */

@@ -1,0 +1,22 @@
+[
+  {
+    "component": "client/src/app/AppSidebar.tsx",
+    "widths": {
+      "375": "bars-375.jpg",
+      "768": "bars-768.jpg",
+      "1440": "bars-1440.jpg",
+      "3440": "bars-3440.jpg"
+    },
+    "reference": "bars-1440.jpg"
+  },
+  {
+    "component": "client/src/app/SidebarHeader.tsx",
+    "widths": {
+      "375": "bars-375.jpg",
+      "768": "bars-768.jpg",
+      "1440": "bars-1440.jpg",
+      "3440": "bars-3440.jpg"
+    },
+    "reference": "bars-1440.jpg"
+  }
+]
