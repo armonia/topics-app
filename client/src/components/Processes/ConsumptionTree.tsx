@@ -10,7 +10,7 @@
  * confirmation that names it (a card is parked through its board, a turn is
  * aborted as its own Stop does).
  */
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import {
   AppWindow, ArrowUpRight, Bot, Box, CalendarClock, ChevronRight, CircleHelp, Clock, Cloud, CloudOff, Folder, Hash, MessageSquare, Monitor, Pause, Server, Square, SquareKanban,
   SquareTerminal, Unlink, Zap, type LucideIcon,
@@ -201,17 +201,19 @@ function StopConfirm({ target, title, onClose }: { target: StopTarget; title: st
   );
 }
 
-/** Which figures of the first row are on screen: what stands beside the tree leaves them to it. */
-export interface TreeFigures { cpu: boolean; memory: boolean }
+/** The figures of the first row, for what stands beside the tree; null = there is no branch, undefined = no answer yet. */
+export type TreeFigures = { memMB: number | null } | null | undefined;
 
-export function ConsumptionTree({ session = null, className = '', onFigures }: { session?: string | null; className?: string; onFigures?: (shown: TreeFigures) => void }) {
+export function ConsumptionTree({ session = null, className = '', onFigures }: { session?: string | null; className?: string; onFigures?: (figures: TreeFigures) => void }) {
   const tr = useT();
   const { state, dispatch, failing, read } = useConsumptionTree(session);
   const rows = useMemo(() => treeRows(state), [state]);
   const memoryOver = memoryPastTotal(state.root);
-  const cpu = !!state.root && treePct(state.root.cpuPct) !== '';
-  const memory = !!state.root && treeMem(state.root.memMB) !== '';
-  useEffect(() => onFigures?.({ cpu, memory }), [onFigures, cpu, memory]);
+  const answered = read || failing;
+  const branch = state.root !== null;
+  const memMB = state.root?.memMB ?? null;
+  // Before the paint: a reader of these figures never shows the previous reading beside this one.
+  useLayoutEffect(() => onFigures?.(branch ? { memMB } : answered ? null : undefined), [onFigures, answered, branch, memMB]);
   const subjectOf = useSubjects();
   const list = useRef<HTMLDivElement>(null);
   const reading = useRef({ pointer: false, keys: false, touch: undefined as ReturnType<typeof setTimeout> | undefined });

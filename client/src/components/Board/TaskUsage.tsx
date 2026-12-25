@@ -7,6 +7,7 @@ import { useLocale, useT } from '../../hooks/useT';
 import type { BoardTask } from '../../lib/board';
 import { asksForAttention } from '../../lib/contextAttention';
 import { contextLevelInk } from '../../lib/contextLevelInk';
+import { treeMem } from '../../lib/consumptionTree';
 import { formatMem } from '../../lib/machineProcesses';
 import { friendlyModelLabel } from '../../lib/modelLabel';
 import { formatTps } from '../../lib/sessionConsumption';
@@ -20,7 +21,6 @@ import { fmtMem } from './liveWeight';
 
 const HEAD = 'mb-1.5 text-compact font-semibold text-app-text-heading';
 
-const NO_FIGURES: TreeFigures = { cpu: false, memory: false };
 /**
  * From here the tree shows its memory column: the 28rem of `consumption-grid`, plus the
  * border of its frame. Under it the line is the only place that says the memory.
@@ -29,14 +29,16 @@ const TREE_HAS_MEMORY = '@min-[28.125rem]/weight:hidden';
 
 /**
  * The usage of a card and, while it runs, the branch of the tree of the Processes view.
- * Two readings of one figure never agree to the decimal: a figure the tree shows leaves the lines.
+ * Processor and memory have one source, the branch: its rows bill a card its slice of the server
+ * alone, the per-session reading its slice of everything the server runs, and the two differ by
+ * hundreds of MB. That reading answers only when there is no branch, under a name that says so.
  */
 export function TaskWeight({ task }: { task: BoardTask }) {
-  const [tree, setTree] = useState(NO_FIGURES);
+  const [tree, setTree] = useState<TreeFigures>();
   const running = task.status === 'in_progress';
   return (
     <div className="@container/weight mx-3">
-      <TaskUsage task={task} tree={running ? tree : NO_FIGURES} />
+      <TaskUsage task={task} tree={tree} />
       {running && <div className="pt-3 empty:hidden"><ConsumptionTree session={`card:${task.id}`} onFigures={setTree} /></div>}
     </div>
   );
@@ -64,9 +66,13 @@ function TaskUsage({ task, tree }: { task: BoardTask; tree: TreeFigures }) {
   });
   // The card's counter grows when a turn closes, the session's as it goes: in a first turn only the second is above zero.
   const tokens = Math.max(w.billableTokens, session?.tokens?.total ?? 0);
+  // Only with no branch: until the tree answers there is no figure, and never this one in its place.
+  const apart = running && tree === null;
+  const apartMB = live?.memMB ?? session?.memMB ?? null;
   const cpu = live?.cpuPct ?? session?.cpuPct;
+  const memory = tree ? treeMem(tree.memMB) : apart && apartMB !== null ? formatMem(apartMB) : '';
   const spoken = (parts: Array<string | false | null | undefined>) => parts.filter(Boolean).join(' · ') || undefined;
-  const memoryLine = tree.memory ? TREE_HAS_MEMORY : '';
+  const memoryLine = tree && memory ? TREE_HAS_MEMORY : '';
   const rows = [
     w.costCents > 0 && <Row key="quota" testId="session-weight-quota" label={tr('task.usage.quota')}><UsageAmount testId="session-weight-cost" listCents={w.costCents} /></Row>,
     w.percent != null && w.usedTokens != null && (
@@ -85,15 +91,15 @@ function TaskUsage({ task, tree }: { task: BoardTask; tree: TreeFigures }) {
         session?.tps != null && tr('task.usage.speed', { n: formatTps(session.tps) }),
       ])}>{fmtTok(tokens)}</Row>
     ),
-    running && (live || session?.memMB != null || session?.machine) && (
-      <Row key="memory" testId="session-weight-memory" className={memoryLine} label={tr('task.usage.memory')} title={spoken([
-        ...(session?.procs ?? []).slice(0, 4).map((p) => `${p.count > 1 ? `${p.count} ` : ''}${p.name} ${formatMem(p.memMB)}`),
+    running && (memory || session?.machine) && (
+      <Row key="memory" testId="session-weight-memory" className={memoryLine} label={tr(apart && memory ? 'task.usage.memoryShared' : 'task.usage.memory')} title={spoken([
+        ...(apart ? session?.procs ?? [] : []).slice(0, 4).map((p) => `${p.count > 1 ? `${p.count} ` : ''}${p.name} ${formatMem(p.memMB)}`),
         !!live?.checkMB && tr('board.liveWeight.checks', { mem: fmtMem(live.checkMB), peak: fmtMem(live.checkPeakMB ?? live.checkMB) }),
       ])}>
-        {live ? fmtMem(live.memMB) : session?.memMB != null ? formatMem(session.memMB) : tr('task.usage.elsewhere', { name: session!.machine! })}
+        {memory || tr('task.usage.elsewhere', { name: session!.machine! })}
       </Row>
     ),
-    running && cpu != null && !tree.cpu && <Row key="cpu" testId="session-weight-cpu" label={tr('task.usage.cpu')}>{`${cpu.toLocaleString(locale, { maximumFractionDigits: 1 })}%`}</Row>,
+    apart && cpu != null && <Row key="cpu" testId="session-weight-cpu" label={tr('task.usage.cpuShared')}>{`${cpu.toLocaleString(locale, { maximumFractionDigits: 1 })}%`}</Row>,
     session && session.startedAt !== null && <Row key="started" testId="session-weight-started" label={tr('task.usage.started')}>{startedText(session.startedAt, locale)}</Row>,
   ].filter(Boolean);
   if (rows.length === 0) return null;

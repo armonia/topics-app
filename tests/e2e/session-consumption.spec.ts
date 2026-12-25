@@ -144,6 +144,22 @@ test.describe("what each session costs", () => {
     await expect(own.getByTestId("consumption-memory")).toBeHidden();
     await expect(block.getByTestId("session-weight-memory")).toBeVisible();
     await expect(block.getByTestId("session-weight-memory")).toHaveText(/MB|GB/);
+    // One figure: read together, over several readings, the line and the card's row never differ.
+    const both = () => drawer.evaluate((el) => [
+      el.querySelector('[data-testid="session-weight-memory"]')?.textContent,
+      el.querySelector('[data-kind="card"] [data-testid="consumption-memory"]')?.textContent,
+    ]);
+    const seen = new Set<string>();
+    const same = async () => { const [line, row] = await both(); seen.add(line ?? ""); return line === row ? "same" : `${line} / ${row}`; };
+    for (const until = Date.now() + 14_000; Date.now() < until;) {
+      expect(await same()).toBe("same");
+      await page.evaluate(() => new Promise((next) => requestAnimationFrame(next)));
+    }
+    const readings = await Promise.all(["", "/tree"].map(async (p) => (await request.get(`${E2E_BASE}/api/usage/consumption${p}`)).json()));
+    type Sized = { id: string; memMB: number | null; children: Sized[] };
+    const find = (n: Sized): Sized | null => (n.id === `card:${cards[0].taskId}` ? n : n.children.map(find).find(Boolean) ?? null);
+    const flat = (readings[0] as { sessions: { cardId: string; memMB: number; cpuPct: number; ownMB: number; shares: unknown }[] }).sessions.find((s) => s.cardId === cards[0].taskId);
+    console.log("TWO READINGS", JSON.stringify({ line: [...seen], flat: flat && { memMB: flat.memMB, ownMB: flat.ownMB, shares: flat.shares }, tree: find((readings[1] as { root: Sized }).root)?.memMB }));
     await expect(block.getByTestId("session-weight-started")).toHaveText(/^\d{2}:\d{2}$|,/);
     // The time of the card is above it, once: a second clock here counted from the birth of the session.
     await expect(block.getByTestId("session-clock")).toHaveCount(0);
@@ -157,6 +173,7 @@ test.describe("what each session costs", () => {
     await drawer.getByTestId("task-detail-wide-toggle").click();
     await expect(own.getByTestId("consumption-memory")).toBeVisible();
     await expect(block.getByTestId("session-weight-memory")).toBeHidden();
+    expect(await same()).toBe("same");
     await page.screenshot({ path: testInfo.outputPath("vero-scheda-larga.png") });
     await drawer.getByTestId("task-detail-wide-toggle").click();
     await expect(block.getByTestId("session-weight-memory")).toBeVisible();
@@ -167,6 +184,7 @@ test.describe("what each session costs", () => {
     await drawer.getByTestId("task-detail-wide-toggle").click();
     await expect(block.getByTestId("session-weight-cpu")).toBeVisible();
     await expect(block.getByTestId("session-weight-memory")).toBeVisible();
+    await expect(block).toContainText("Memoria, servizi di Topics compresi");
     await page.screenshot({ path: testInfo.outputPath("vero-scheda-senza-albero.png") });
   });
 });
