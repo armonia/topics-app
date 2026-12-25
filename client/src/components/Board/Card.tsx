@@ -63,6 +63,7 @@ import { fmtMs, fmtTok, fmtAttesa, taskCopyText } from './format';
 import { UpdatedAgo } from './UpdatedAgo';
 import { StatusIcon, DispatchChip, QueueReasonChip, TaskIdChip, LabelChip } from './atoms';
 import { BrakeCardLine, BrakeColumnNote, useBrakeHeld } from './BrakeChip';
+import { HeatCardLine, useHeatHeld } from './HeatCardLine';
 import { LiveEffortChip, RETRY_NOW_MESSAGE, RetryWaitChip } from './CardLive';
 import { SessionPeek } from './SessionPeek';
 import { CardMenu, type CardMenuAnchor, type CardSnoozeDraft } from './CardMenu';
@@ -577,6 +578,8 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
   const runsThroughTopics = useSyncExternalStore(subscribeProvidersSnapshot, getRunsThroughTopics, getRunsThroughTopics);
   // HUBBR-20: a Todo card a provider's wall holds says who holds it, in place of the queue's chip.
   const brakeHeld = useBrakeHeld(task.id) && task.status === 'todo';
+  // A card waiting for the computer to cool says so, with «Resume now», in place of the same chip.
+  const heatHeld = useHeatHeld(task);
   // The chip's model in the one closed format, «label · who» (model selector
   // revision §3.8): a string, so the card re-renders only when it changes.
   const tm = useT();
@@ -1957,6 +1960,8 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
             // dove rispondere a un turno vivo.
             title={tr('board.task.awaitingYouTitle')}
           ><STATUS_ICON.wait className="h-3 w-3 shrink-0" aria-hidden="true" />{tr('board.card.awaitingYou')}</span>
+        ) : heatHeld ? (
+          <HeatCardLine card={task} />
         ) : (live && task.dispatchState === 'working') ? null : brakeHeld ? (
           <BrakeCardLine taskId={task.id} />
         ) : task.queueReason ? (

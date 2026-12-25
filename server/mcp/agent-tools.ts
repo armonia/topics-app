@@ -20,7 +20,7 @@ interface SpawnAgentResp {
   notify?: "chat" | "read_agent";
   runtime?: "topics" | "claude-code"; runtimeNote?: string;
 }
-interface AgentRow { agentId?: string; machine?: string; name?: string; cwd?: string; branch?: string | null; busy?: boolean; state?: string; phase?: string | null }
+interface AgentRow { agentId?: string; machine?: string; name?: string; cwd?: string; branch?: string | null; busy?: boolean; state?: string; phase?: string | null; waiting?: string }
 interface ListAgentsResp { agents?: AgentRow[] }
 interface ReadAgentEvent { type?: string; text?: string; name?: string; input?: unknown }
 interface ReadAgentResp { events?: ReadAgentEvent[]; nextOffset?: number; source?: string; buffer?: string }
@@ -170,8 +170,9 @@ export async function callListAgents(
   if (!agents.length) return "No sub-agents spawned.";
   return agents.map((a) => {
     const branch = a.branch ? ` branch=${a.branch}` : "";
-    const state = a.state && a.state !== "running" ? a.state : (a.phase ?? (a.busy ? "busy" : "idle"));
-    return `[${state}] ${a.name ?? a.agentId} id=${a.agentId} machine=${a.machine ?? "local"} cwd=${a.cwd ?? "?"}${branch}`;
+    const state = a.waiting ? "held" : a.state && a.state !== "running" ? a.state : (a.phase ?? (a.busy ? "busy" : "idle"));
+    const why = a.waiting ? ` (${a.waiting})` : "";
+    return `[${state}] ${a.name ?? a.agentId} id=${a.agentId} machine=${a.machine ?? "local"} cwd=${a.cwd ?? "?"}${branch}${why}`;
   }).join("\n");
 }
 
