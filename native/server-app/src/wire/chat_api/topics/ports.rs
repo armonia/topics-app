@@ -703,6 +703,15 @@ impl TopicsPorts for Ports<'_> {
     fn worktree_roots_for(&self, topic_paths: &[String], known: &[String]) -> Value {
         json!(worktree_roots_for(topic_paths, &known.iter().cloned().collect()))
     }
+    fn registered_projects(&self) -> Vec<(String, bool)> {
+        self.0
+            .read(|db| {
+                let mut statement = db.prepare("SELECT path, parent_id IS NULL OR merge_mode IS 'separa' FROM projects WHERE archived = 0")?;
+                let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+                rows.collect()
+            })
+            .unwrap_or_default()
+    }
     /// The manager brings a checkout back; nobody builds one in this process yet.
     fn restore_archived_worktree(&self, id: &str) -> Result<(), String> {
         match self.0.app.services.find::<WorktreeManager>() {
