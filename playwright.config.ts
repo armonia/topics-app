@@ -703,6 +703,8 @@ export default defineConfig({
       // engines.
       testMatch: [
         // A running shell action must not move the chat: WebKit has no scroll anchoring, so a row above the view that changes height moves it (card f3f2f6d7).
+        // The free answer under the question list: the phone is Safari.
+        "**/chat-plain-reasoning-and-questions.spec.ts",
         "**/chat-running-action-no-jump.spec.ts",
         // No hub, or the hub down, leaves no trace: the desktop shell and phone
         // Safari are WebKit, and it is the engine this Mac may film on.
@@ -714,6 +716,8 @@ export default defineConfig({
         // The request leaves at the end of a turn, read from a stream: the desktop
         // shell reads it with this engine.
         "**/chat-names.spec.ts",
+        "**/drag-outside.spec.ts",
+        "**/card-title-draft.spec.ts",
         // A project a sub-agent made stays in the column: the desktop shell is WebKit.
         "**/sidebar-subagent-project.spec.ts",
         // System > Memories: the page is filmed and shot on the engine the desktop app ships in.
@@ -730,6 +734,8 @@ export default defineConfig({
         "**/bell-activity.spec.ts",
         // The machine's Processes, with the proxy's log live: same reason as the bell.
         "**/machine-processes.spec.ts",
+        // The files of this computer open only in the desktop app, so this is the engine they are read on.
+        "**/home-files.spec.ts",
         // Accounts and quotas: the proxy's commands and the hub's brake, same reason as the bell.
         "**/account-quotas.spec.ts",
         // Agents and jobs: the hub's queue and workflows beside the sessions of Topics, same reason as the bell.
@@ -740,6 +746,9 @@ export default defineConfig({
         "**/context-features.spec.ts",
         // Consumi in the Dashboard: the hub's numbers beside the board's, same reason as the bell.
         "**/dashboard-consumi.spec.ts",
+        // Cut text and its fade: ellipsis, `scrollLeft` and masks are where WebKit and Chromium differ.
+        "**/hover-text.spec.ts",
+        "**/pane-usage-tooltip.spec.ts",
         // The project row with the hub's state and its menu, same reason as the bell.
         "**/project-row-hub.spec.ts",
         // The questions chip of a row, a closed project and a tab (OPENQ-11): the engine that ships.
@@ -992,6 +1001,10 @@ export default defineConfig({
         // Several animations on one clock, a scroll indicator and a blur that comes and goes: each is drawn by
         // the engine, and the app's own is this one.
         "**/sidebar-one-motion.spec.ts",
+        // The caret, the focus and input methods of a new tab are WebKit's own.
+        "**/newtab-first-keys.spec.ts",
+        "**/newtab-send-fails.spec.ts",
+        "**/back-forward.spec.ts",
         // WebKit kept the time off its title line where Chromium did not.
         "**/sidebar-row-trail.spec.ts",
         "**/pane-unsaved-work.spec.ts",

@@ -7,6 +7,9 @@
  */
 import type { ActionKey, CardFacts, Decision, Fact, Step } from "./types";
 
+/** Why a card is sent back for its conflict: the port tells this bounce from a rejection by it. */
+export const CONFLICT_BOUNCE_REASON = "the branch conflicts with main";
+
 export const RETRY_UNREADABLE_MS = 5 * 60_000;
 export const RETRY_BUSY_MS = 5 * 60_000;
 export const RETRY_DEPENDENCY_MS = 30 * 60_000;
@@ -76,7 +79,8 @@ export function decide(f: CardFacts, now: number): Decision {
   if (f.holds.openSteps) return person("the card still has open steps");
   if (f.pr.value.conflicting) {
     if (f.policy.owners.conflict === "person") return person("the conflict with main is a person's to resolve");
-    return act("bounce", "the branch conflicts with main");
+    if (f.conflictStuck) return person("the conflict with main is still there after the capped rounds");
+    return act("bounce", CONFLICT_BOUNCE_REASON);
   }
 
   // A red of the machine is rerun whether or not the board declares a bar: a merge needs the pull request green.

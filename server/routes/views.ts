@@ -17,6 +17,7 @@
  * The spec is normalized HERE, with the same function the renderer uses, so a
  * stored view is always one the page can draw.
  */
+import { publicUrl } from "../lib/front-channel";
 import { randomBytes } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { extname, join, resolve } from "node:path";
@@ -129,7 +130,7 @@ export function createViewsRouter(ctx: AppContext, opts: { dir?: string } = {}):
       // The drawn view goes back too, as markup without a document around it:
       // the MCP bridge hands it to the generic app of an MCP Apps host in the
       // tool result, without a second round trip.
-      const app = viewApp(stored, { origin: url.origin, language: languageOf(url.searchParams.get("lang")), isPathAllowed, fragment: true });
+      const app = viewApp(stored, { origin: publicUrl(req).origin, language: languageOf(url.searchParams.get("lang")), isPathAllowed, fragment: true });
       return json({ id, path: viewPath(id), spec: norm.spec, app }, 201);
     }
 
@@ -150,7 +151,7 @@ export function createViewsRouter(ctx: AppContext, opts: { dir?: string } = {}):
       if (app) {
         const view = readStoredView(dir, app.id);
         if (!view) return json({ error: "view not found" }, 404);
-        return json(viewApp(view, { origin: url.origin, language: languageOf(url.searchParams.get("lang")), isPathAllowed }));
+        return json(viewApp(view, { origin: publicUrl(req).origin, language: languageOf(url.searchParams.get("lang")), isPathAllowed }));
       }
       const m = matchRoute(pathname, "/api/views/:id");
       if (!m) return null;

@@ -50,8 +50,8 @@ test.describe("il coordinatore della Kanban è una finestra della Kanban", () =>
   test.beforeEach(async ({ page }) => {
     await resetPaneStore(page.request, []);
     await page.goto("/");
-    await page.getByTestId("pane-add-menu-trigger").first().click();
-    await page.getByTestId("pane-add-menu-board").click();
+    await page.getByTestId("new-tab-button").first().click();
+    await page.getByTestId("new-tab-create-board").click();
     await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15000 });
   });
 

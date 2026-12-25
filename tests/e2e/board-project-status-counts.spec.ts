@@ -90,7 +90,7 @@ test.describe("project Board tab: per-status counts", () => {
       const row = projectRow(page, /e2e-board-counts/);
       if (width < 768) {
         // Phone layout: the sidebar is a drawer, reach the project through it if the row is not on screen.
-        if (!(await row.isVisible().catch(() => false))) await page.getByTitle("Toggle sidebar").first().click().catch(() => {});
+        if (!(await row.isVisible().catch(() => false))) await page.getByTitle("Mostra o nascondi la colonna").first().click().catch(() => {});
       }
       await expect(row).toBeVisible({ timeout: 15000 });
       await row.click();
@@ -110,8 +110,8 @@ test.describe("project Board tab: per-status counts", () => {
         if (await door.isVisible({ timeout: 5000 }).catch(() => false)) await door.click();
         else await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "board" } })));
       } else {
-        await page.getByTestId("pane-add-menu-trigger").first().click();
-        await page.getByTestId("pane-add-menu-board").click();
+        // With a project in front «+» is that project's: the general board has its door in the column.
+        await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "board" } })));
       }
       // The project window may still be restored on reload: pick the board that is not inside it.
       const globalBoard = page.locator('[data-testid="kanban-board"]:not([data-testid="project-window"] *)');

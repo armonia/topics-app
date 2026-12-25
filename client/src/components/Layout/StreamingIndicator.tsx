@@ -469,7 +469,7 @@ export function TerminalStreamingSpinner({
   const activity = loaderActivityForAction(useTerminalAction(sessionId));
   const tr = useT();
   if (!state) return null;
-  const tip = tasks.length > 0 ? backgroundTip(tr, workCount(tasks)) : state === 'pending' ? tr('loader.pending') : 'Terminal is producing output';
+  const tip = tasks.length > 0 ? backgroundTip(tr, workCount(tasks)) : state === 'pending' ? tr('loader.pending') : tr('names.terminalWorking');
   return <LoaderSlot title={title ?? tip} className={className} state={state} activity={activity} />;
 }
 
@@ -490,7 +490,8 @@ export function BrowserStreamingSpinner({
   title,
   className = '',
 }: BrowserSpinnerProps) {
+  const tr = useT();
   const active = useBrowserLoading(paneId);
   if (!active) return null;
-  return <LoaderSlot title={title ?? 'Browser is working'} className={className} />;
+  return <LoaderSlot title={title ?? tr('names.browserWorking')} className={className} />;
 }

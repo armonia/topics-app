@@ -239,6 +239,11 @@ when the context is destroyed, and SHALL restore both that storage state and the
 visited URL when the context is created again from cold. The topic's `browserState.url`
 SHALL reflect the last navigation.
 
+An IndexedDB record in the saved storage state that the browser engine cannot replay
+(no value, or no key in a store that has neither a key path nor a key generator) SHALL NOT
+keep the context from being created: the system SHALL drop that record alone and restore
+the rest of the state.
+
 #### Scenario: Storage file is written when the context closes
 - **GIVEN** a topic whose browser context has been opened and navigated to a URL via `POST /api/browsers/:id/agent/open`
 - **WHEN** the context is destroyed via `DELETE /api/browsers/:id`
@@ -258,6 +263,12 @@ SHALL reflect the last navigation.
 - **WHEN** the navigation hook records `browserState.url`
 - **THEN** the owner is found with indexed or narrow-column lookups, never by loading every topic
 - **AND** a topic row with malformed `browser_state` JSON does not make the lookup fail for other contexts
+
+#### Scenario: A saved record that lost its out-of-line key does not keep the pane from opening
+- **GIVEN** a saved storage state with an IndexedDB object store that uses out-of-line keys, holding one record without a key and one with it
+- **WHEN** the context is created from cold
+- **THEN** the context opens without error
+- **AND** the record with its key, the cookies and the localStorage are restored
 
 ### Requirement: BROWSER-CHAT-02 — Live pane transport: push frames, input latency, degradation and recovery
 
@@ -512,6 +523,7 @@ the chat, and SHALL close the pane in live clients on a remote close.
 - **WHEN** the agent calls a page op (`screenshot`, `eval`, or any bridged op except `browser_status`) on its own topic without a `contextId` override
 - **THEN** the server SHALL run the chat-branch opening sequence first (announce the mini browser, then navigate) and dispatch the op afterwards
 - **AND** the announced url SHALL be the live context's own url when BrowserService already holds one for that contextId (non-empty, not `about:blank`), the persisted url only when no live context exists
+- **AND** a context already on the announced url SHALL NOT be navigated again, so nothing typed in the page is lost
 - **AND** when a pane is already attached, a `contextId` override is passed, the topic is a task dispatch, no url is persisted and no live context exists, or the op is `browser_status`, the server SHALL dispatch directly with no announce
 - **AND** when the opening fails or no pane attaches in time, the op SHALL still dispatch (headless fallback) and never fail because the pane did not open
 - **AND** the server SHALL attempt the opening at most once per contextId every 60 s: ops inside the window after a pane-less attempt SHALL dispatch headless directly
@@ -2085,16 +2097,17 @@ address).
 - **THEN** the tab SHALL become active and no address dropdown SHALL open
 - **AND** a second click, on the tab now active, SHALL open it
 
-### Requirement: BROWSER-TAB-LABEL-03 — A blank pane SHALL offer its address without a second field
+### Requirement: BROWSER-TAB-LABEL-03 — A blank pane SHALL offer one field, its own
 
-A pane with no address opens the field to type one by itself: it is the only
-way out of a blank pane, and it stays. What it SHALL NOT do is bring the row
-under the tab back with it, which would be a second field for the same thing.
+A pane with no address shows the new tab's field with the caret in it
+(NEWTAB-ARC-01): the way out of a blank pane, and the only one drawn. The tab's
+sheet SHALL NOT open by itself beside it, and no row SHALL come back under the
+tab: either would be a second field for the same thing.
 
 #### Scenario: a pane with nowhere to go
 - **GIVEN** a browser pane with no address
 - **WHEN** it becomes visible
-- **THEN** the address dropdown SHALL open by itself, empty, and the toolbar SHALL NOT render a second address field
+- **THEN** the new tab's field SHALL hold the focus, the tab's sheet SHALL stay closed, and the toolbar SHALL NOT render a second address field
 - **AND** the tab SHALL read "New tab"
 
 ### Requirement: BROWSER-PORT-01 — A localhost pane SHALL say when the port belongs to another project
@@ -3458,7 +3471,8 @@ a user agent without `HeadlessChrome`, consistent with its `Sec-CH-UA` hints.
 The system SHALL NOT mount a browser pane in the project layout, nor force open a window,
 when `open_browser_pane` or a page op comes from a chat an agent opened (sub-agent,
 Jarvis channel or scheduled-job chat, dispatched card). The page SHALL load on its own
-context, reachable from the agent's chat marker. A chat Attilio opened SHALL keep
+context, reachable from the agent's chat marker and filed, minimized, in the window of
+that chat or of a sub-agent's parent (TOPIC-BROWSER-06). A chat a person opened SHALL keep
 mounting its pane as before. Agent browser panes already in a layout SHALL leave the bar
 once, without closing the page.
 

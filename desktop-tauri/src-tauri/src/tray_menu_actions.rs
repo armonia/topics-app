@@ -2,7 +2,7 @@
 //! calls that carry it out (hub requests, closing processes). Split from tray_menu.rs,
 //! which keeps building the menu.
 
-use crate::tray_menu::{leftover_pids, unit_pids};
+use crate::tray_menu::{item, leftover_pids, unit_pids, Node};
 use serde_json::{json, Value};
 use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
@@ -59,6 +59,15 @@ pub(crate) fn account_restore_id(id: &Value) -> String {
     format!("account-restore:{id}")
 }
 
+/// The one line of a hot computer (`signal` of `GET /api/machine/heat`), which opens the processes. Calm: nothing.
+pub fn heat_nodes(body: Option<&str>) -> Vec<Node> {
+    let signal = body.and_then(|b| serde_json::from_str::<Value>(b).ok()).and_then(|v| v["signal"].as_str().map(str::to_string));
+    match signal {
+        Some(signal) => vec![item("heat-open", signal), Node::Sep],
+        None => Vec::new(),
+    }
+}
+
 /// Separates the fields of a machine command packed in a menu id (the sentence of the dialog may hold any other sign).
 const ACTION_SEP: char = '\u{1f}';
 
@@ -77,6 +86,7 @@ pub fn action_for(id: &str, procs: &Option<String>) -> Option<Action> {
         return http("POST", "/api/override", Some(json!({"provider": p, "hours": 2, "by": "tray"})));
     }
     match id {
+        "heat-open" => return Some(Action::OpenProcesses),
         "brake-hold" => return http("POST", "/api/hold", Some(json!({"hours": 1, "by": "tray"}))),
         "brake-hold-off" => return http("DELETE", "/api/hold", None),
         "proc-close-leftovers" => {

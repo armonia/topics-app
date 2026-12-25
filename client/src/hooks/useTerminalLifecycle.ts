@@ -9,6 +9,7 @@
  * CRITIQUE C4 to avoid spuriously triggering the validation effect).
  */
 
+import { whenArrivalsOpen } from '../state/tabArrivals';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { TerminalSessionInfo, WSMessage } from '../types';
 import type { TerminalOps } from './appHookTypes';
@@ -230,7 +231,7 @@ export function useTerminalLifecycle(args: UseTerminalLifecycleArgs): UseTermina
         // Questa è la via che porta `reconciled`, ed è anche quella su cui il
         // server manda un broadcast al solo momento della promozione: un client
         // già connesso durante il boot viene raggiunto senza dover richiedere.
-        applyRoster(msg.sessions, msg.reconciled);
+        whenArrivalsOpen(() => { applyRoster(msg.sessions, msg.reconciled); });
       }
     });
   }, [onWSMessage, applyRoster]);

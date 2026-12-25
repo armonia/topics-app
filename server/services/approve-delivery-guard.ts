@@ -122,6 +122,27 @@ export async function priorWorkMissingReason(task: DeliveryGuardTask, probe: Pri
   return `${PREFIX}: la card non ha nessun commit consegnato (delivery_commit vuoto) sul ramo \`${branch}\`, ma ha già consegnato codice che non è su main: ${found.where}`;
 }
 
+/**
+ * A card with NO branch and NO commit recorded, whose history names a branch other than the one a
+ * reject sent back: a later round's delivery was never written on the row (card 8a6718f0), and the
+ * approve would close the card without it. `prior_branch` alone is not asked about: the approve
+ * restores it as the delivery. `null` = nothing of the card is outside main, or nobody could tell.
+ */
+export async function unrecordedWorkReason(task: DeliveryGuardTask, probe: PriorWorkProbe): Promise<string | null> {
+  if (task.deliveryBranch?.trim() || task.deliveryCommit?.trim()) return null;
+  const later = earlierBranchesOf(task).filter((b) => b !== task.priorBranch?.trim());
+  if (later.length === 0) return null;
+  let found: PriorWork | null;
+  try {
+    found = await probe(task.projectId, { deliveryBranch: "", earlierBranches: later, priorCommit: null });
+  } catch (err) {
+    console.warn("[review] prior-work probe failed for a card with no delivery", err);
+    return null;
+  }
+  if (!found) return null;
+  return `${PREFIX}: la card non ha registrato nessun ramo né commit, ma ha consegnato codice che non è su main: ${found.where}`;
+}
+
 /** The refusal text for an approve, or `null` when the delivery holds. */
 export async function deliveryMissingReason(task: DeliveryGuardTask, probe: DeliveryProbe, priorWork: PriorWorkProbe = async () => null): Promise<string | null> {
   const branch = task.deliveryBranch?.trim();

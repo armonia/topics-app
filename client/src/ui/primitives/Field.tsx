@@ -1,4 +1,5 @@
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from 'react';
+import { isComposingKey } from '../../lib/isComposingKey';
 import { Check, ChevronDown, CircleAlert, Search, type LucideIcon } from 'lucide-react';
 import clsx from 'clsx';
 import { FOCUS_RING } from '../shell/pressable';
@@ -70,7 +71,7 @@ function FieldFrame({ id, label, labelClass = 'text-mini font-medium text-app-te
 /** A one-line text field, optionally with a glyph inside on the left. */
 export function TextField({
   label, value, onChange, placeholder, type = 'text', icon: Icon, hint, error, disabled, title, autoFocus, onEnter,
-  size = 'md', className, name, lang, onBlur, ariaLabel, testId, inputRef, onKeyDown: onKeyDownProp, bare,
+  size = 'md', className, name, lang, onBlur, ariaLabel, testId, inputRef, onKeyDown: onKeyDownProp, bare, verbatim, list,
 }: {
   label?: string;
   value: string;
@@ -102,6 +103,10 @@ export function TextField({
   testId?: string;
   /** No box at all (see `BARE`): the surface around the field is its frame. */
   bare?: boolean;
+  /** What is typed is a name, not prose: the system must not correct it, capitalise it or underline it. */
+  verbatim?: boolean;
+  /** Id of a `<datalist>` of suggestions, which the caller renders. */
+  list?: string;
 }) {
   const id = useId();
   const hintId = `${id}-hint`;
@@ -130,7 +135,7 @@ export function TextField({
   const onKeyDown = onEnter || onKeyDownProp
     ? (e: KeyboardEvent<HTMLInputElement>) => {
       onKeyDownProp?.(e);
-      if (onEnter && !e.defaultPrevented && e.key === 'Enter' && !e.nativeEvent.isComposing) {
+      if (onEnter && !e.defaultPrevented && e.key === 'Enter' && !isComposingKey(e)) {
         e.preventDefault();
         onEnter();
       }
@@ -150,6 +155,7 @@ export function TextField({
           ref={inputRef}
           id={id}
           name={name}
+          list={list}
           type={type}
           value={value}
           onChange={(e) => onChange(e.target.value)}
@@ -160,6 +166,7 @@ export function TextField({
           disabled={disabled}
           data-tip={title}
           autoFocus={autoFocus}
+          {...(verbatim && { spellCheck: false, autoCorrect: 'off', autoCapitalize: 'off', autoComplete: 'off' })}
           aria-invalid={error ? true : undefined}
           aria-describedby={error || hint ? hintId : undefined}
           aria-label={label ? undefined : ariaLabel ?? placeholder ?? title}

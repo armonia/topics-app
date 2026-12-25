@@ -13,6 +13,7 @@ import { runMigrations } from "../../server/db";
 import { commitOutsideMain, type GitCall } from "../../server/services/branch-outside-main";
 import { createReconcilerPass, MERGE_MAX_ATTEMPTS, MERGE_RETRY_MS, EFFECT_GRACE_MS } from "../../server/services/reconciler/pass";
 import { scheduledReviewCmd } from "../../server/services/auto-land";
+import { CONFLICT_BOUNCE_REASON } from "../../server/services/reconciler/decide";
 import { createLedger } from "../../server/services/reconciler/ledger";
 import { createTopicsEffects, STANDING_NOTE_PREFIX } from "../../server/services/reconciler-topics-effects";
 import { createTopicsFacts } from "../../server/services/reconciler-topics-facts";
@@ -301,5 +302,36 @@ describe("the whole branch on main, on a real repository", () => {
     // Asked from a delivery already on main: only the branch tip, the resolved merge, is in question.
     expect(unlanded).not.toBe(await g("rev-parse", "HEAD"));
     expect(await commitOutsideMain(git, repo, "topics/x", landed, "main")).toBe(await g("rev-parse", "HEAD"));
+  });
+});
+
+describe("the two bounces the port takes", () => {
+  const known = <T>(value: T) => ({ known: true as const, value });
+  const facts = (conflicting: boolean, review: "pass" | "reject") =>
+    ({ pr: known({ state: "open", conflicting, behind: false }), review: known({ state: review, commit: COMMIT }) }) as never;
+
+  const port = () => {
+    const calls: string[] = [];
+    const r = rig();
+    const effects = createTopicsEffects({
+      svc: r.svc, recover: async () => {}, relaunchLand: async () => {}, outsideMain: async () => null, changed: () => {},
+      returnConflict: async () => { calls.push("conflict"); return true; },
+      bounceRejected: () => { calls.push("rejected"); },
+    });
+    return { calls, effects, key: { cardId: r.inReview(), step: "bounce" as const, commit: COMMIT, round: 0 } };
+  };
+
+  it("sends a conflict to the conflict step and a rejection to the reviewer's door", async () => {
+    const { calls, effects, key } = port();
+    await effects.perform(key, CONFLICT_BOUNCE_REASON);
+    await effects.perform(key, "the review rejected the delivery");
+    expect(calls).toEqual(["conflict", "rejected"]);
+  });
+
+  it("takes a conflicting card or a rejected one, and leaves a red to the sweep", () => {
+    const { effects } = port();
+    expect(effects.can!("bounce", facts(true, "pass"))).toBe(true);
+    expect(effects.can!("bounce", facts(false, "reject"))).toBe(true);
+    expect(effects.can!("bounce", facts(false, "pass"))).toBe(false);
   });
 });

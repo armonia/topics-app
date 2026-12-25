@@ -556,7 +556,10 @@ under its parent's row, chat or terminal, the way a CLI child's terminal is
 nested; a grandchild SHALL nest under the child. A nested child SHALL keep its
 parent row listed only while it is open or lit; once archived (`stop_agent`) it
 SHALL leave the nest unless archived rows are shown. A child whose parent is
-not loaded SHALL fall back to a normal chat row. Opening a child from the
+not loaded SHALL fall back to a normal chat row. A parent chat that is deleted,
+or archived and not drawn (neither pinned nor shown with archived rows), has no
+row to nest under: its child, unless archived, SHALL then be listed in its
+project, as a closed row when no tab holds it. Opening a child from the
 result card or the strip SHALL open its chat, never a terminal tab. Changed on
 04/10 at Attilio's request: «non dovrei vedere i sub-agent come tab, cioè, se
 proprio potrebbero uscire come sotto tab nella sidebar» (before: a flat chat in
@@ -588,6 +591,12 @@ nativo per tutti) di `subagent-nativi`; dove si vede, questo requisito.
 - **THEN** the project SHALL list only the parent's row
 - **AND** the child SHALL be nested under it, and the grandchild under the child
 - **AND** no tab SHALL have been opened for either
+
+#### Scenario: a child outlives its parent's row
+- **GIVEN** a child chat in a project, not archived, with no tab open, whose parent chat is deleted, or archived and not pinned
+- **WHEN** the sidebar is built without archived rows
+- **THEN** the project SHALL list the child as a closed row
+- **AND** under a pinned archived parent the child SHALL stay nested instead
 
 #### Scenario: the CLI on request
 - **WHEN** `spawn_agent` is called with `runtime: "claude-code"`

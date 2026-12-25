@@ -7,7 +7,7 @@ import { rewriteDomEventResources } from "./lib/dom-resource-rewrite";
 import { pushNetworkEntry, completeNetworkEntry, type NetworkEntry } from "./browser-network-log";
 import { existsSync, mkdirSync, writeFileSync, readFileSync, statSync, readdirSync } from "fs";
 import { join } from "path";
-import { loadStorageState, saveStorageState, debouncedSaver, saveLastUrl, loadLastUrl, readLastUrlEntry, shouldForgetLastUrl, clearLastUrl, type BrowserStorageState } from "./browser-state-store";
+import { loadStorageState, saveStorageState, debouncedSaver, saveLastUrl, loadLastUrl, readLastUrlEntry, shouldForgetLastUrl, clearLastUrl, restorableState, type BrowserStorageState } from "./browser-state-store";
 import { withSharedSessions, publishSharedSessionsSafe } from "./browser-shared-sessions";
 import { seedSharedFromNative } from "./browser-session-handoff";
 import { toServableUrl } from "./browser-local-file-url";
@@ -1459,7 +1459,7 @@ export async function createBrowserService(opts: BrowserServiceOptions = {}): Pr
       // null is fine — newContext accepts undefined storageState.
       // Per-site sessions shared across topics (card 3f468723): a login proven
       // valid in any topic is laid over this one's own state.
-      const persistedState = withSharedSessions(await loadStorageState(id));
+      const persistedState = restorableState(withSharedSessions(await loadStorageState(id)));
       const stealthUA = typeof b.version === "function" ? reducedChromeUserAgent(b.version()) : undefined;
       const context = await b.newContext({
         viewport,
