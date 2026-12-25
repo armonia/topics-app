@@ -10,12 +10,19 @@ and the next calls SHALL NOT wait again for a while. A background executor SHALL
 NOT count as an attached pane. A real pane SHALL take over from it and adopt the
 same page; closing that pane SHALL NOT close the page, and the background
 executor SHALL register again. An untouched background page SHALL be let go, and
-only a few SHALL live at once.
+only a few SHALL live at once. The main
+window's own page SHALL NOT be suspended while the app is in the background: a
+suspended page never receives the request, so nothing would be hosted.
 
 #### Scenario: Topics is in the background
 - **GIVEN** a Mac with Topics running behind other windows and a card drawer closed
 - **WHEN** the agent evaluates the user agent and the visibility state on the card tab
 - **THEN** the answer is a WKWebView user agent and `visible`
+
+#### Scenario: the main window stays awake to hear the request
+- **GIVEN** the desktop app behind other windows with the screen locked
+- **WHEN** the server asks it to host a card tab
+- **THEN** the main window receives the request and hosts the page
 
 #### Scenario: the person opens and closes the tab
 - **GIVEN** a card tab hosted in the background

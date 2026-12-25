@@ -21,6 +21,7 @@
         "decorations": true,
         "dragDropEnabled": false,
         "transparent": true,
+        "backgroundThrottling": "disabled",
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,
         "trafficLightPosition": {
