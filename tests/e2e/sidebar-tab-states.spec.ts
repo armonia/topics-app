@@ -61,6 +61,10 @@ async function openApp(page: Page): Promise<void> {
   await expect(page.locator('[aria-label="Topics sidebar"]')).toBeVisible({ timeout: 15_000 });
 }
 
+// A pin outlives its chat, on purpose. Left by the test before, its tile lands above
+// the rows once the page has loaded, and they slide away from a pointer already on them.
+test.beforeEach(async ({ request }) => { await setSidebar(request, {}); });
+
 /** The row of a top-level chat in the hand-ordered list. */
 const row = (page: Page, id: string): Locator => page.locator(`[data-order-id="${id}"] [role="treeitem"]`).first();
 

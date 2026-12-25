@@ -440,15 +440,17 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
   // ── The empty page: resume, create, run ───────────────────────────────────
 
   const empty = !text.trim() && !hasImages && !asked;
-  const recent: NewTabRow[] = !empty ? [] : [
+  // Drawn only when given a place: with a thousand chats, writing the time of each
+  // one took most of the 300 ms the field needed to open (2026-12-25).
+  const recent: { key: string; at: number; draw: () => NewTabRow }[] = !empty ? [] : [
     ...(canConvert ? index.sources.chats : [])
       .filter((c) => !projectPath || c.projectPath === projectPath)
-      .map((c) => ({ at: c.at, row: { key: `chat:${c.id}`, kind: 'chat', value: c.id, icon: <MessageSquare size={ICON} />, text: c.name, detail: tr('newTab.resume.chat', { when: timeAgo(c.at) }), run: wording({ key: '', kind: 'chat', topicId: c.id, name: c.name, at: c.at }).run } as NewTabRow })),
+      .map((c) => ({ key: `chat:${c.id}`, at: c.at, draw: () => ({ key: `chat:${c.id}`, kind: 'chat', value: c.id, icon: <MessageSquare size={ICON} />, text: c.name, detail: tr('newTab.resume.chat', { when: timeAgo(c.at) }), run: wording({ key: '', kind: 'chat', topicId: c.id, name: c.name, at: c.at }).run } as NewTabRow) })),
     ...index.sources.history
       // A page seen belongs to no project: inside one only its own tabs count.
       .filter((h) => (canConvert || !h.record) && h.paneType !== 'chat' && (!projectPath || !canConvert || h.record?.projectPath === projectPath))
-      .map((h) => ({ at: h.at, row: { ...wording({ key: `history:${h.id}`, kind: 'history', row: h }), verb: undefined } })),
-  ].sort((a, b) => b.at - a.at).map((r) => r.row);
+      .map((h) => ({ key: `history:${h.id}`, at: h.at, draw: () => ({ ...wording({ key: `history:${h.id}`, kind: 'history', row: h }), verb: undefined }) })),
+  ].sort((a, b) => b.at - a.at);
 
   // WHAT ARRIVES LATE MOVES NOTHING ALREADY DRAWN. The places are given when the
   // empty page appears: what is known then, plus one kept for the file the
@@ -466,7 +468,7 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
   }
   /** `null` holds a place: its row is not known yet, or is gone. */
   const resume: { key: string; row: NewTabRow | null }[] = !empty || !given ? [] : [
-    ...given.recent.map((key) => ({ key, row: recent.find((r) => r.key === key) ?? null })),
+    ...given.recent.map((key) => ({ key, row: recent.find((r) => r.key === key)?.draw() ?? null })),
     ...(given.board ? [{ key: 'board-waiting', row: waitingCards > 0 ? { key: 'board-waiting', kind: 'board', value: String(waitingCards), icon: <SquareKanban size={ICON} />, text: tr(waitingCards === 1 ? 'newTab.resume.board.one' : 'newTab.resume.board', { n: waitingCards }), run: openBoard } : null }] : []),
     ...(given.file ? [{ key: 'latest-file', row: latest && projectPath ? { key: 'latest-file', kind: 'file', value: latest.path, icon: <FileText size={ICON} />, text: latest.path.slice(latest.path.lastIndexOf('/') + 1), detail: tr('newTab.resume.file', { when: timeAgo(latest.at) }), run: () => launch({ kind: 'file', projectPath, path: `${projectPath}/${latest.path}` }) } : null }] : []),
   ];
