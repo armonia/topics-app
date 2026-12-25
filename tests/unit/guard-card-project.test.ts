@@ -2,7 +2,7 @@
  * A fault card is born on the project that can cure it, one per fault: the
  * three CI cases (one orphaned job reported from three runners) end as ONE
  * card on topics-app, even when the first report landed somewhere else.
- * @covers BOARD-DEDUPE-01
+ * @covers BOARD-CURE-01
  */
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
