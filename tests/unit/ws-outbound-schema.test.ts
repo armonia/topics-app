@@ -228,6 +228,7 @@ describe('outbound registry contract', () => {
       'gateway:status',
       'git:status',
       'goal:updated',
+      'heat:state',
       'hub:live',
       'machine:deleted',
       'machine:updated',
@@ -479,8 +480,9 @@ describe('outbound registry contract', () => {
   // 118 -> 119: `notice:test`, a test notice a window draws and answers (NOTIF-ROUTE-03).
   // Sender `server/notices/test-notice.ts`, listener `useCompletionNotifier.tsx`.
   // 119 -> 120: `turn:queued`, a chat in line under the machine's turn ceiling (`server/services/turn-ceiling.ts`).
-  test('all 120 v3 outbound types are present', () => {
-    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(120);
+  // 120 -> 121: `heat:state`, the computer's heat reading and what Topics slows for it (`server/services/machine-heat.ts`).
+  test('all 121 v3 outbound types are present', () => {
+    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(121);
   });
 });
 
