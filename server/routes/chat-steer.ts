@@ -13,6 +13,7 @@ import { onTurnEnded } from "../lib/turn-ended";
 import { getActiveGoal } from "../services/goals";
 import { autoreDaIdentita } from "../lib/message-author";
 import type { IdempotencyCache } from "../lib/idempotency-cache";
+import { chatTakesTurns } from "../lib/wake-adoption";
 import type { AppContext, RouteHandler, Topic } from "../types";
 
 /** A held turn meets a chat that is still answering: looked at again at its turn's end, or after this long. */
@@ -231,7 +232,7 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route }:
       try {
         // A chat archived or deleted meanwhile gets no turn from the machine, as in the resume sweep.
         const topic = ctx.getTopicBySessionKey(sessionKey);
-        if (!topic || topic.archived) {
+        if (!topic || !chatTakesTurns(ctx.db, topic, sessionKey)) {
           finish();
           noteSteerFailed(sessionKey, item.id);
           console.warn(`[steer] ${sessionKey} ${item.id}: the chat is ${topic ? "archived" : "gone"}, not sent`);
