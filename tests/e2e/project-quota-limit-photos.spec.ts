@@ -12,6 +12,7 @@
  *
  * @covers USAGE-31
  */
+import { openProjectUsage } from "./helpers/project-usage-level";
 import { expect, test, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
 import { resetPaneStore } from "./helpers/api-fixtures";
@@ -29,6 +30,7 @@ async function openProjectMenu(page: Page, name: string) {
   const row = projectRow(page, name);
   await expect(row).toBeVisible({ timeout: 30_000 });
   await row.click({ button: "right" });
+  await openProjectUsage(page);
   const limit = page.getByTestId("project-quota-limit");
   await expect(limit).toBeVisible({ timeout: 10_000 });
   return limit;

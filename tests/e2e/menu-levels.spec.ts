@@ -12,6 +12,7 @@ import { goToApp } from "./helpers";
 import { expectConstantWidth } from "./helpers/menu-width";
 import { openUserMenuLevel } from "./helpers/user-menu";
 import { fakeTauriShell } from "./helpers/fake-tauri-shell";
+import { openProjectUsage } from "./helpers/project-usage-level";
 import { longPress } from "./helpers/long-press";
 import { projectRow } from "./helpers/project-row";
 import { openSceneInSidebar, seedScene } from "./helpers/shot-scene";
@@ -275,7 +276,7 @@ test.describe("with a finger on a phone", () => {
 });
 
 for (const viewport of [{ width: 375, height: 812 }, { width: 768, height: 1024 }, { width: 1440, height: 900 }, { width: 3440, height: 1440 }]) {
-  test(`MENU-01c: the project menu holds its form in 320 px at ${viewport.width}`, async ({ page, request }, testInfo) => {
+  test(`MENU-01c: the project menu and its level are 320 px wide and inside the window at ${viewport.width}`, async ({ page, request }, testInfo) => {
     test.info().annotations.push({ type: "spec", description: "MENU-01" });
     const scene = await seedScene(request, `${canonicalTmpRoot()}/e2e-menu-width-${Date.now().toString(36)}`);
     try {
@@ -283,11 +284,22 @@ for (const viewport of [{ width: 375, height: 812 }, { width: 768, height: 1024 
       await page.setViewportSize(viewport);
       await goToApp(page);
       await projectRow(page, "acme-web").click({ button: "right" });
+      const menu = page.locator(".glass-surface").filter({ has: page.getByTestId("project-usage") });
+      await expect(menu).toBeVisible();
+      // Commands only: nothing of the form lies under them, and the menu is whole.
+      await expect(menu.getByRole("radio")).toHaveCount(0);
+      await expect(menu.getByRole("combobox")).toHaveCount(0);
+      const whole = async (l: Locator) => l.evaluate((el) => { const b = el.getBoundingClientRect(); return el.scrollHeight - el.clientHeight <= 1 && b.top >= 0 && b.bottom <= window.innerHeight; });
+      await expect.poll(() => whole(menu), { message: "the menu is all in view" }).toBe(true);
+      expect((await menu.boundingBox())!.width).toBe(320);
+      await page.screenshot({ path: testInfo.outputPath(`project-menu-closed-${viewport.width}.png`) });
+      const level = await openProjectUsage(page);
       const limit = page.getByTestId("project-quota-limit");
-      await expect(limit).toBeVisible({ timeout: 15_000 });
       const panel = page.locator(".glass-surface").filter({ has: limit });
+      await expect(level).toBeVisible();
       // The default profile, the row that used to set the width, has arrived.
       await expect(panel.getByText("Profilo predefinito")).toBeVisible();
+      await expect.poll(() => whole(panel), { message: "the level is all in view, beside the menu or in its place" }).toBe(true);
       await expect.poll(async () => (await panel.boundingBox())!.width).toBe(320);
       expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth), "no row spills out").toBeLessThanOrEqual(0);
       const cut = await limit.locator(".truncate").evaluateAll((els) => els.filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent));
@@ -312,6 +324,35 @@ for (const viewport of [{ width: 375, height: 812 }, { width: 768, height: 1024 
     }
   });
 }
+
+test("MENU-01h: on the phone, a level opened from a menu that rose from the bottom takes the height it needs, and gives it back", async ({ browser, request }) => {
+  test.info().annotations.push({ type: "spec", description: "MENU-01" });
+  const scene = await seedScene(request, `${canonicalTmpRoot()}/e2e-menu-rise-${Date.now().toString(36)}`);
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  try {
+    await openSceneInSidebar(request, scene);
+    await goToApp(page);
+    const toggle = page.getByTestId("project-toggle-acme-web");
+    await expect(toggle).toBeVisible({ timeout: 20_000 });
+    // As from a row at the foot of the list.
+    await toggle.evaluate((el) => el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 60, clientY: 700 })));
+    const panel = page.locator(".glass-surface").filter({ has: page.getByTestId("project-usage") });
+    await expect(panel).toBeVisible();
+    const rows = await panel.boundingBox();
+    expect(rows!.y + rows!.height, "it opened upward").toBeLessThanOrEqual(701);
+    await openProjectUsage(page);
+    await expect.poll(() => panel.evaluate((el) => {
+      const b = el.getBoundingClientRect();
+      return { hidden: Math.max(0, el.scrollHeight - el.clientHeight - 1), inside: b.top >= 0 && b.bottom <= window.innerHeight };
+    })).toEqual({ hidden: 0, inside: true });
+    await page.getByTestId("level-back").click();
+    await expect.poll(() => panel.boundingBox(), { message: "the rows are back where they were" }).toEqual(rows);
+  } finally {
+    await context.close();
+    await scene.cleanup(request);
+  }
+});
 
 // What the project is among the others: what the menu offers for it hangs on that.
 const FAMILIES = {
@@ -351,10 +392,10 @@ async function openProjectMenuWithLateRows(page: Page, path: string, { finder = 
     await route.fulfill({ json: { projects: projectRows(path, family) } });
   });
   await projectRow(page, "acme-web").click({ button: "right" });
-  const limit = page.getByTestId("project-quota-limit");
-  await expect(limit).toBeVisible({ timeout: 15_000 });
+  const usage = page.getByTestId("project-usage");
+  await expect(usage).toBeVisible({ timeout: 15_000 });
   await expect(page.getByTestId("project-reveal")).toHaveCount(finder ? 1 : 0);
-  return { panel: page.locator(".glass-surface").filter({ has: limit }), release: () => release() };
+  return { panel: page.locator(".glass-surface").filter({ has: usage }), release: () => release() };
 }
 
 const LATE_CASES: ReadonlyArray<readonly [number, boolean, Family]> = [
@@ -393,7 +434,6 @@ for (const [height, finder, family] of LATE_CASES) {
       release();
       const late = FAMILIES[family].late;
       for (const name of late) await expect(panel.getByRole("button", { name })).toBeEnabled();
-      await expect(page.getByTestId("project-quota-proposal")).toBeAttached();
       const after = await rows();
       expect(after.slice(0, before.length), "no row already drawn moves or changes").toEqual(before);
       expect(after.length - before.length, "and the late ones are all below, nothing else").toBe(late.length);
@@ -412,7 +452,7 @@ for (const [height, finder, family] of LATE_CASES) {
   });
 }
 
-test("MENU-01g: the hub's section is in the project menu when the hub answers after the opening and before the project's data", async ({ page, request }) => {
+test("MENU-01g: a hub that answers with the project's level open moves nothing in it, and is there the next time", async ({ page, request }) => {
   test.info().annotations.push({ type: "spec", description: "MENU-01" });
   const scene = await seedScene(request, `${canonicalTmpRoot()}/e2e-menu-hub-${Date.now().toString(36)}`);
   try {
@@ -425,21 +465,22 @@ test("MENU-01g: the hub's section is in the project menu when the hub answers af
       await route.fulfill({ json: { projects: { at: Date.now() + 3_600_000, data: { projects: [{ name: "acme-web", state: "frenato", total: 12, claude: 12 }] } } } }); // allow-italian: the hub's state value
     });
     const { panel, release } = await openProjectMenuWithLateRows(page, scene.dirOf("acme-web"), { finder: false });
-    const section = panel.getByTestId("project-hub-menu");
+    release();
+    const level = await openProjectUsage(page);
+    const section = level.getByTestId("project-hub-menu");
     await expect(section).toHaveCount(0);
     const archive = panel.getByRole("button", { name: /^Archivia/ });
-    const before = await archive.boundingBox();
+    const at = async () => [await archive.boundingBox(), await level.getByTestId("project-quota-limit").boundingBox()];
+    await expect(page.getByTestId("project-quota-proposal")).toBeAttached();
+    const before = await at();
     answer();
-    // The row's own mark says the hub has been heard; the project's data are still held.
-    await expect(page.getByTestId("project-hub-mark")).toBeVisible();
-    release();
-    await expect(panel.getByRole("button", { name: /^Accorpa/ })).toBeAttached();
+    // The row's own mark says the hub has been heard.
+    await expect(page.getByTestId("project-hub-mark")).toBeAttached();
+    expect(await at(), "nothing already drawn moves").toEqual(before);
+    await page.keyboard.press("Escape");
+    await expect(level).toHaveCount(0);
+    await openProjectUsage(page);
     await expect(section).toHaveCount(1);
-    expect(await archive.boundingBox(), "«Archive» is where it was").toEqual(before);
-    expect(await section.evaluate((el) => {
-      const quota = document.querySelector('[data-testid="project-quota-limit"]')!;
-      return !!(quota.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
-    }), "and the section is below what was drawn").toBe(true);
   } finally {
     await scene.cleanup(request);
   }
@@ -550,7 +591,7 @@ test("MENU-05b: a menu that goes on below its edge fades there until its end, a 
     await expect(merge).toBeVisible();
     await expect.poll(cover, { message: "it is all in view" }).toBe(0);
 
-    await page.setViewportSize({ width: 1440, height: 600 });
+    await page.setViewportSize({ width: 1440, height: 320 });
     await expect.poll(cover, { message: "it goes on below" }).toBe(1);
     await toEnd(panel);
     await expect.poll(cover, { message: "its end is in view" }).toBe(0);
@@ -572,8 +613,9 @@ test("MENU-01e: the choices of the default profile are one column, and one threa
   try {
     await openSceneInSidebar(request, scene);
     await page.setViewportSize({ width: 1440, height: 900 });
-    const { panel, release } = await openProjectMenuWithLateRows(page, scene.dirOf("acme-web"));
+    const { release } = await openProjectMenuWithLateRows(page, scene.dirOf("acme-web"));
     release();
+    const panel = await openProjectUsage(page);
     await expect(page.getByTestId("project-quota-proposal")).toBeAttached();
     const read = await panel.evaluate((el) => {
       const textLeft = (node: Element) => {
@@ -594,7 +636,6 @@ test("MENU-01e: the choices of the default profile are one column, and one threa
         }),
         cut: choices.flatMap((c) => [...c.querySelectorAll("span")]).filter((t) => t.scrollWidth > t.clientWidth).map((t) => t.textContent),
         left: [
-          el.querySelector('[data-testid="project-share"] svg')!.getBoundingClientRect().left,
           textLeft(el.querySelector('[data-testid="project-quota-limit"]')!.previousElementSibling!),
           el.querySelector('[data-testid="project-quota-limit"]')!.getBoundingClientRect().left,
           textLeft(profile.querySelector("h3")!),
@@ -621,15 +662,14 @@ test("MENU-02f: the arrows reach every step of the limit, on both lines, and wal
     await openSceneInSidebar(request, scene);
     await goToApp(page);
     await projectRow(page, "acme-web").click({ button: "right" });
+    await openProjectUsage(page);
     const limit = page.getByTestId("project-quota-limit");
     const step = (name: string) => limit.getByRole("radio", { name, exact: true });
     await expect(step("10%")).toHaveAttribute("aria-checked", "true", { timeout: 15_000 });
     const writes: unknown[] = [];
     page.on("request", (r) => { if (r.method() === "POST" && r.url().includes("/api/projects/quota-limit")) writes.push(r.postDataJSON().limit); });
-    // Down the menu to the control, through its second line, and out of it.
-    await page.getByRole("button", { name: "Archivia il progetto" }).focus();
-    await page.keyboard.press("ArrowDown");
-    await expect(step("10%")).toBeFocused();
+    // From the control, through its second line, and out of it.
+    await step("10%").focus();
     await page.keyboard.press("ArrowDown");
     await expect(step("75%")).toBeFocused();
     await page.keyboard.press("ArrowDown");

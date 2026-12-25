@@ -86,6 +86,10 @@ const stop = (e: React.SyntheticEvent) => e.stopPropagation();
 export function ContextMenuPortal({ open, x, y, onClose, children, width = 'menu', className = '', extraRefs, exclusive = true, testId, ariaLabel, anchor, contain = false }: ContextMenuPortalProps) {
   const menuRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number; room: number } | null>(null);
+  // A level that stepped inside (the phone) is another panel in this one's place: the height kept for the rows would
+  // show a strip of it. It rises as far as it needs, and the rows come back where they were.
+  const [covered, setCovered] = useState(false);
+  const [levelTop, setLevelTop] = useState<number | null>(null);
 
   // The trigger of a cursor menu is the element that was right-clicked: it is
   // not in `refs`, `useDismissable` takes it from `lib/contextMenuOrigin`.
@@ -141,6 +145,20 @@ export function ContextMenuPortal({ open, x, y, onClose, children, width = 'menu
     return () => window.removeEventListener('resize', place);
   }, [open, place]);
 
+  const placedTop = pos?.top;
+  useLayoutEffect(() => {
+    const el = menuRef.current;
+    const level = el?.querySelector('[data-level="inside"]');
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the level's height exists only once it is drawn, and the panel must move before the paint
+    if (!open || !covered || placedTop === undefined || !el || !level) { setLevelTop(null); return; }
+    const fit = () => setLevelTop(Math.max(MARGIN, Math.min(placedTop, window.innerHeight - MARGIN - (el.scrollHeight + el.offsetHeight - el.clientHeight))));
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(level);
+    window.addEventListener('resize', fit);
+    return () => { observer.disconnect(); window.removeEventListener('resize', fit); };
+  }, [open, covered, placedTop]);
+
   // The focus goes INTO the menu once it is placed (a hidden element refuses
   // `focus()`), so Arrow/Home/End walk its items and Esc has somewhere to come
   // from. Not when something inside already took it (a rename field focuses
@@ -166,13 +184,13 @@ export function ContextMenuPortal({ open, x, y, onClose, children, width = 'menu
       className={`fixed ${POPOVER_SURFACE} wrap-break-word outline-none ${className}`}
       style={{
         left: pos?.left ?? x,
-        top: pos?.top ?? y,
+        top: levelTop ?? pos?.top ?? y,
         width: menuWidthCss(width),
         // Un tetto e lo scroll: senza, un menu più alto della finestra si
         // incolla a `top: MARGIN` e il resto esce sotto, irraggiungibile — il
         // clamp da solo sposta il problema, non lo toglie. Con nove voci a
         // bersaglio touch (45px l'una) bastano 380px di finestra.
-        maxHeight: pos ? `${pos.room}px` : `calc(100vh - ${MARGIN * 2}px)`,
+        maxHeight: levelTop !== null ? `calc(100vh - ${levelTop + MARGIN}px)` : pos ? `${pos.room}px` : `calc(100vh - ${MARGIN * 2}px)`,
         overflowY: 'auto',
         overflowX: 'hidden',
         overscrollBehavior: 'contain',
@@ -189,7 +207,7 @@ export function ContextMenuPortal({ open, x, y, onClose, children, width = 'menu
       onTouchStart={contain ? stop : undefined}
       onTouchEnd={contain ? stop : undefined}
     >
-      <LevelFrame width={width}>{children}</LevelFrame>
+      <LevelFrame width={width} onCovered={setCovered}>{children}</LevelFrame>
     </div>,
     document.body,
   );

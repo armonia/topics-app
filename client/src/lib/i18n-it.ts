@@ -2235,6 +2235,7 @@ const IT: Dict = {
   // sbagliata insieme al glifo sbagliato.
   'sidebar.foldNamed': 'Comprimi {name}',
   'sidebar.unfoldNamed': 'Espandi {name}',
+  'sidebar.projectUsage': 'Consumi e limiti',
   'sidebar.projectNamed': 'Progetto {name}',
   'sidebar.projectLastActivity': 'Ultima attività: {when}',
   'sidebar.newInProject': 'Aggiungi nel progetto',
@@ -3305,6 +3306,8 @@ const IT: Dict = {
   'stepper.increase': 'Aumenta {name}',
   // Quota by project: the menu's 24h limit, the sidebar meter, the Dashboard table.
   'projectQuota.limit': 'Limite',
+  'projectQuota.limitDay': 'Tetto in 24 ore: tutto il lavoro automatico',
+  'projectQuota.limitDayHint': 'In % della settimana di un account Claude. Oltre, il progetto va in pausa: niente card, automazioni e sottoagenti. I tuoi messaggi partono sempre.',
   'projectQuota.unit': 'Unità',
   'projectQuota.unit.pct': '% della settimana',
   'projectQuota.unit.currency': 'Tetto di prima',

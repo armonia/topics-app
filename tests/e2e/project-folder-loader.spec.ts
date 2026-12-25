@@ -281,8 +281,8 @@ test.describe("Project folder loader", () => {
     // runs, and pinning the digit would make a slow machine look like a bug.
     // What matters is that it CLEARED the one-minute threshold below which a
     // folder shows no digit at all.
-    await expect(rollupClock).toHaveText(/^\d+m$/);
-    const minutes = Number(((await rollupClock.textContent()) ?? "").replace("m", ""));
+    await expect(rollupClock).toHaveText(/^\d+ min$/);
+    const minutes = parseInt((await rollupClock.textContent()) ?? "", 10);
     expect(minutes).toBeGreaterThanOrEqual(TURN_AGE_MS / 60_000);
     // Nothing is repeating it one row below: the child is not on screen at all.
     await expect(childRow).toHaveCount(0);

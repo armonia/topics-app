@@ -5070,6 +5070,9 @@ ferme», prima del Profilo, con il glifo `Hourglass` della sezione «Attende te�
 - Il numero sulla porta SHALL essere la lunghezza della coda di CHAT-WAIT-03,
   letta dallo stesso store: numero e mete non possono divergere, e una chat
   fissata dentro un progetto conta una volta.
+- Una chat con una domanda appuntata SHALL contare (dal 25/12), dopo le chat
+  ferme e una volta sola: se una riga mostra «?1» la porta non dice zero. Riga e
+  porta leggono lo stesso conto (`questionsByChat`).
 - Premerla SHALL fare lo stesso passo di ⌘J (evento `topics:next-waiting`).
 - A coda vuota la porta SHALL restare al suo posto, ABILITATA, e premerla
   SHALL aprire la pagina Da guardare (il Now dell'Inbox, evento
