@@ -1,4 +1,4 @@
-import { liveBrowserViews } from '../lib/shell/nativeBrowserRoster';
+import { hasAttendedBrowserView } from '../lib/shell/nativeBrowserRoster';
 import { isDocumentVisible, subscribeDocumentVisibility } from './documentVisibility';
 
 /**
@@ -39,7 +39,8 @@ export function isWindowAwake(): boolean {
   // documento non è un segnale, e si fallisce aperto — coerente con la riga
   // sopra. Senza figlie (web, o desktop senza pane browser) resta il gate
   // stretto di prima, che è quello che spegne i cicli con l'app in background.
-  return liveBrowserViews().size > 0;
+  // A page an agent keeps off screen is not one of those: nobody clicks in it.
+  return hasAttendedBrowserView();
 }
 
 /**

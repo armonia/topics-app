@@ -95,10 +95,15 @@ export async function openJobsHarness(prefix: string) {
       });
       engine = createScheduleEngine(t.db, { executors: { command: command.executor, agent: agents.executor }, now });
       const jobs = createJobsService(t.db, { engine, now, projectPath, agentJobMode: () => h.mode, onPausedByAgent: (job) => h.told.push(job.id), onAgentLimit: (limit) => h.limits.push(limit) });
-      router = createScheduledJobsRouter({ db: t.db, json: (data: unknown, status = 200) => Response.json(data, { status }) } as unknown as AppContext, jobs, {
+      const ctx = { db: t.db, json: (data: unknown, status = 200) => Response.json(data, { status }) } as unknown as AppContext;
+      router = createScheduledJobsRouter(ctx, jobs, {
         pauseStarts() {}, resumeStarts() {}, isPaused: () => false, inFlight: () => 0,
       }, undefined, { productionRoot: live, reviewAsk: async (prompt) => { h.asked.push(prompt); return h.modelSays; } }) as RouteHandler;
+      h.chatJobs = ctx.chatJobs!;
     },
+
+    /** What the chat route is given to switch jobs on from a person's answer. */
+    chatJobs: undefined as AppContext["chatJobs"],
 
     /** The installation with no key registered, and back. */
     dropKey: () => clearTestKey(),

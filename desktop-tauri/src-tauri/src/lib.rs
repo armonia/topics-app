@@ -108,6 +108,7 @@ mod upstream_search;
 mod daemon_record;
 mod boot_degraded;
 mod reconnect_page;
+mod browser_background;
 mod browser_panes;
 mod shortcuts_menu;
 mod sidecar_boot;
@@ -560,6 +561,7 @@ pub fn run() {
             browser_panes::browser_navigate,
             browser_panes::browser_set_bounds,
             browser_panes::browser_set_visible,
+            browser_background::browser_background_hold,
             browser_panes::browser_set_page_zoom,
             browser_panes::browser_animate_bounds,
             browser_panes::browser_raise,

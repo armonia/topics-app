@@ -2441,6 +2441,8 @@ pub(crate) fn free_native_webview(_wv: &tauri::Webview, _label: &str) -> bool {
 ///   chiamare niente, e una pane orfana per definizione non ha più nessuno.
 pub(crate) fn browser_evict_pane(app: &tauri::AppHandle, id: &str, close: bool, purge_cache: bool) {
     use tauri::Manager;
+    // A reload closes the views and nobody is left to end their hold.
+    crate::browser_background::let_go(app, id);
     let label = browser_label(id);
     // LA CACHE SI SVUOTA PRIMA DELLA CHIUSURA, non dopo. Su macOS l'ordine e'
     // indifferente, perche' li' lo store si riapre per identifier anche a pane
