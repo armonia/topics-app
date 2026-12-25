@@ -3999,6 +3999,7 @@ dependencies = [
  "topics-server-usage",
  "topics-server-voice-call",
  "topics-server-worktrees",
+ "tower",
 ]
 
 [[package]]
@@ -4669,6 +4670,7 @@ dependencies = [
  "serde",
  "serde_json",
  "topics-server-core",
+ "topics-server-shared",
  "unicode-normalization",
 ]
 
