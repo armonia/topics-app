@@ -217,7 +217,7 @@ if (import.meta.main && process.argv.includes("--check")) {
   const apply = asked && !listOnly();
   const { createCleanupGate } = await import("../server/services/cleanup-gate");
   const { Database } = await import("bun:sqlite");
-  const { hasTrash } = await import("../server/lib/trash");
+  const { folderTrash, usesSystemTrash } = await import("../server/services/topics-trash");
   // The same `trash` command this script has always used, found on the job's PATH.
   const toTrash = async (path: string) => {
     const r = spawnSync("trash", [path], { encoding: "utf8" });
@@ -226,7 +226,7 @@ if (import.meta.main && process.argv.includes("--check")) {
   const registry = apply && dbPath ? new Database(dbPath, { readonly: true }) : null;
   const gate = createCleanupGate({
     road: "nightly", mode: () => modeNow().mode, held: () => modeNow().held, db: registry, reportDir: sweepReportDir(),
-    trash: hasTrash() ? toTrash : undefined,
+    trash: usesSystemTrash() ? toTrash : folderTrash(registry),
   });
   if (asked) gate.begin();
   const { defaultWorktreeRootDir } = await import("../server/services/worktree-root");
@@ -290,7 +290,7 @@ if (import.meta.main && process.argv.includes("--check")) {
     if (asked) console.log(`report: ${short(writeSweepReport(report))}`);
     if (asked) {
       const { removed, inTrashBytes } = await gate.report({ ...report.skipped, ...report.removalBlocked }, [...(report.unsaved ?? []), ...report.flagged.map((f) => ({ path: f.path, reason: "unpublished-commits" }))]);
-      console.log(`cleanup (${gate.mode()}): ${removed.length} folders removed, ${(inTrashBytes / 1e9).toFixed(1)} GB in the Trash (free only once a person empties it), trace in ${short(join(sweepReportDir(), "removals.jsonl"))}`);
+      console.log(`cleanup (${gate.mode()}): ${removed.length} folders removed, ${(inTrashBytes / 1e9).toFixed(1)} GB in the Trash (free only once it is emptied), trace in ${short(join(sweepReportDir(), "removals.jsonl"))}`);
     }
   } finally {
     cards.close();
