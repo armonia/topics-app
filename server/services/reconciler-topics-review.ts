@@ -68,7 +68,7 @@ export function createTopicsReview(deps: TopicsReviewDeps): ReviewRuns {
    * Why a verdict on this commit is not wanted any more, or `null`. Asked before every model call and
    * before every effect: a verdict that comes late must not go over a person.
    */
-  function overtaken(cardId: string, commit: string): string | null {
+  function outdated(cardId: string, commit: string): string | null {
     const got = svc.get(cardId);
     const t = got?.task;
     if (!t) return "the card is gone";
@@ -109,7 +109,7 @@ export function createTopicsReview(deps: TopicsReviewDeps): ReviewRuns {
     canStart: () => deps.isActive() && !deps.machineBlock() && !quotaSpent() && reviewsToday() < MAX_REVIEWS_PER_DAY,
     quotaSpent,
     async review(cardId, commit) {
-      const before = overtaken(cardId, commit);
+      const before = outdated(cardId, commit);
       if (before) return { state: "unmeasured", reason: before, proofs: [] };
       const got = svc.get(cardId)!;
       const t = got.task;
@@ -125,7 +125,7 @@ export function createTopicsReview(deps: TopicsReviewDeps): ReviewRuns {
       doors = {
         ...doors,
         ask: async (prompt) => {
-          if (overtaken(cardId, commit)) return null;
+          if (outdated(cardId, commit)) return null;
           if (!counted) db.run("INSERT INTO scheduled_review_judgments (at) VALUES (?)", [Date.now()]);
           counted = true;
           return ask(prompt);
@@ -138,15 +138,15 @@ export function createTopicsReview(deps: TopicsReviewDeps): ReviewRuns {
         personPaths: readWorkflowRules(db, t.projectId).personPaths,
         sightDelegated: sightDelegatedNow(svc, t.projectId, t.id),
       }, doors);
-      const after = overtaken(cardId, commit);
+      const after = outdated(cardId, commit);
       return after ? { state: "unmeasured", reason: after, proofs: outcome.proofs, model } : { ...outcome, model };
     },
     async settle(cardId, commit, outcome) {
       if (outcome.state === "unmeasured") return;
       // Already in main through another pull request: the next pass closes it, nothing sends it back.
       if (outcome.state === "reject" && await deps.alreadyInMain?.(cardId)) return;
-      // Overtaken: the verdict stays in the table and touches nothing.
-      if (overtaken(cardId, commit)) return;
+      // Outdated: the verdict stays in the table and touches nothing.
+      if (outdated(cardId, commit)) return;
       const t = svc.get(cardId)!.task;
       const model = (db.query("SELECT model FROM card_reviews WHERE card_id = ? AND commit_sha = ?").get(cardId, commit) as { model: string | null } | null)?.model ?? undefined;
       if (outcome.state !== "person") {
