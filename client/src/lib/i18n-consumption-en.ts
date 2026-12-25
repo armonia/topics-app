@@ -49,7 +49,6 @@ const CONSUMPTION_EN: Dict = {
   'consumption.idle': '{n} sessions open and idle · {mem}',
   'consumption.unattributed': 'Outside any session · {mem}',
   'consumption.more': 'and {n} more working',
-  'consumption.details': 'Detail',
 };
 
 export default CONSUMPTION_EN;

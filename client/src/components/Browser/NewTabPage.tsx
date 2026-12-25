@@ -305,8 +305,7 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
     const place = NEW_TAB_PLACES[id];
     if ('page' in place) { goTo(() => emit('topics:open-utility', { type: place.page })); return; }
     // A form opens in its own home, over whatever is there: the tab stays.
-    setText('');
-    openHome(place.home);
+    act(() => openHome(place.home));
   };
 
   /** The site and its pages leave the history, and with them every row they gave. */
