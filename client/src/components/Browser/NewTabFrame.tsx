@@ -29,7 +29,7 @@ export function NewTabFrame({ rootRef, testId, busy, over, tall, onPaste, field,
   return (
     <div ref={rootRef} className="@container/newtab relative min-h-0 flex-1 overflow-auto bg-app-bg" data-testid={testId} onPaste={onPaste} aria-busy={busy}>
       <div className={over ? 'w-full pb-4' : 'mx-auto w-full max-w-178 px-3 pb-8 pt-3 @xl/newtab:px-4 @xl/newtab:pt-28'}>
-        <div className={over ? 'sticky top-0 z-10 border-b border-app-border bg-surface' : 'overflow-hidden rounded-lg border border-app-border bg-surface shadow-lg max-md:bg-app-input'}>
+        <div className={over ? 'sticky top-0 z-10 border-b border-app-border bg-surface has-[textarea:focus-visible]:ring-1 has-[textarea:focus-visible]:ring-inset has-[textarea:focus-visible]:ring-primary/60' : 'overflow-hidden rounded-lg border border-app-border bg-surface shadow-lg max-md:bg-app-input'}>
           <div className="flex min-h-13 items-start gap-2.5 px-3.5 py-2">
             <Search size={17} className={`flex-shrink-0 text-app-text-muted ${tall ? 'mt-3.5' : 'mt-2.5 coarse:mt-3.5'}`} aria-hidden="true" />
             <textarea
