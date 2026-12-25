@@ -22,6 +22,7 @@ import { type ChildNodeCandidate } from "./subagent-remote-run";
 import { spawnRemoteChild } from "./subagent-remote-spawn";
 import { localPlaceOf, type MacOnlyResource } from "./subagent-remote-decision";
 import { classifyStayLocal } from "../services/stay-local-sweep";
+import { recordRemoteChildSpend, spawnCapVerdict } from "./native-subagent-spend";
 
 export interface RemoteRoad {
   baseUrlOf: (machineId: string) => string | null;
@@ -105,7 +106,7 @@ export function childAnswerOf(comments: readonly NodeRunComment[]): string {
 
 export type SpawnRemoteChildAttemptResult =
   | { ok: true; agentId: string; name: string; cwd: string; branch: string }
-  | { ok: false; reason: string };
+  | { ok: false; reason: string; status?: number };
 
 /** What the parent reads when a node stayed silent past the give-up window. */
 export function unreachableDetail(nodeName: string, silentMs: number, err: unknown, runId: string): string {
@@ -171,6 +172,11 @@ export function createRemoteSubagentWiring(ctx: AppContext, road: () => RemoteRo
       }),
       originUrl: originCheck.code === 0 && originCheck.stdout ? originCheck.stdout : null,
       nodes: childNodeCandidates(), holdSeat,
+      // The parent's spend ceiling holds on the node road as on the local one.
+      refusal: () => {
+        const v = spawnCapVerdict(getDatabase(), input.parentSessionKey);
+        return v.over ? v.detail : null;
+      },
       baseUrlOf: road().baseUrlOf, tokenOf: road().tokenOf, createRun: road().createRun, nodeModels: road().codingModels,
     });
     if (!remote) {
@@ -182,7 +188,7 @@ export function createRemoteSubagentWiring(ctx: AppContext, road: () => RemoteRo
       }
       return null;
     }
-    if (!remote.ok) return { ok: false, reason: remote.reason };
+    if (!remote.ok) return remote;
     insertSubagent(getDatabase(), {
       id, parentSessionKey: input.parentSessionKey, name: input.name, model: input.model, agentType: input.agentType,
       effort: input.effort, promptSnippet: normalizePromptSnippet(input.prompt), cwd: input.cwd, branch: remote.branch,
@@ -232,6 +238,8 @@ export function createRemoteSubagentWiring(ctx: AppContext, road: () => RemoteRo
         }
       }
       unreachableSince.delete(row.id);
+      // Every report, not only the last: a child stopped or lost midway has spent too.
+      if (report.usage) recordRemoteChildSpend(getDatabase(), row.id, report.usage);
       // "blocked": the node parked the run itself (`task-dispatcher.ts`'s
       // CHIP_BLOCKED) — it will never come back no matter how many more
       // times this polls it.

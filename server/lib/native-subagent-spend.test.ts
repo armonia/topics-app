@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { closeDatabase, getDatabase, initDatabase } from "../db";
+import { freshProjectQuota, setProjectQuotaRunnerForTests, type ProjectQuotaReading } from "../usage/project-quota";
 import { raiseSpendCap, recordChildTurnUsage, spendCapVerdict, subagentCaps } from "./native-subagent-spend";
 import type { StoredMessage } from "../types";
 
@@ -122,7 +123,14 @@ describe("one chat spawning many children (the 14 December case)", () => {
 });
 
 describe("ceilings in three units (card af683036)", () => {
-  // 1000 cents of cost and weighted tokens in one child; no quota history in the test DB, so points = cost / USD_PER_POINT
+  /** A shared reading where the account lost `points` over 1M of token weight. */
+  const measure = async (points: number) => {
+    setProjectQuotaRunnerForTests(async () => ({ quotaHistory: true, projects: [{ projectId: null, projectPath: null, points7d: points, weighted7d: 1_000_000 }] }) as unknown as ProjectQuotaReading);
+    await freshProjectQuota(getDatabase());
+  };
+  const weigh = (key: string, tokens: number) => getDatabase().query("UPDATE messages SET usage_prompt_tokens = ? WHERE session_key = ?").run(tokens, `topic:${key}`);
+  afterAll(() => setProjectQuotaRunnerForTests());
+
   const seed = (key: string, parent: string, cents: number) => {
     addChild(`u-${key}`, `topic:${key}`, parent);
     addMsg(`topic:${key}`, cents);
@@ -136,7 +144,12 @@ describe("ceilings in three units (card af683036)", () => {
     expect(spendCapVerdict(getDatabase(), "topic:cur", { unit: "currency", child: 5, chain: 0 }).detail).toContain("reached: 1 M tokens (ceiling ≈500 k tokens)");
     getDatabase().query("UPDATE messages SET usage_prompt_tokens = NULL, usage_completion_tokens = NULL WHERE session_key = 'topic:cur'").run();
   });
-  test("pct: the same 10 USD is 2.5% of the week and passes a 2% ceiling, with no dollar in the message", () => {
+  test("pct with no measured ratio stops nothing: no fixed exchange rate turns dollars into points", () => {
+    weigh("cur", 1_000_000);
+    expect(spendCapVerdict(getDatabase(), "topic:cur", { unit: "pct", child: 0.1, chain: 0 }).over).toBe(false);
+  });
+  test("pct: 1M of weight is 2.5% of the week and passes a 2% ceiling, with no dollar in the message", async () => {
+    await measure(2.5);
     const v = spendCapVerdict(getDatabase(), "topic:cur", { unit: "pct", child: 2, chain: 0 });
     expect(v.over).toBe(true);
     expect(v.detail).toContain("2.5% of the week");
@@ -144,14 +157,17 @@ describe("ceilings in three units (card af683036)", () => {
     expect(v.detail).not.toContain("$");
     expect(spendCapVerdict(getDatabase(), "topic:cur", { unit: "pct", child: 3, chain: 0 }).over).toBe(false);
   });
-  test("points: the same number as pct", () => {
+  test("points: the same number as pct, and a reading that cannot tell keeps the last ratio", async () => {
+    await measure(0);
     const v = spendCapVerdict(getDatabase(), "topic:cur", { unit: "points", child: 2, chain: 0 });
     expect(v.over).toBe(true);
     expect(v.detail).toContain("2.5%");
   });
-  test("the parent chat ceiling in pct, and an unblock lifts it for that chat", () => {
+  test("the parent chat ceiling in pct, and an unblock lifts it for that chat", async () => {
     const db = getDatabase();
     seed("par", "topic:u-mother-par", 2000);
+    await measure(2.5);
+    weigh("par", 2_000_000);
     const caps = { unit: "pct" as const, child: 0, chain: 0, parent: 4 };
     const v = spendCapVerdict(db, "topic:par", caps);
     expect(v.over).toBe(true);

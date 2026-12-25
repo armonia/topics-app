@@ -58,3 +58,20 @@ describe("GET /api/nodes/runs/:id carries the card's requires", () => {
     expect(body.requires).toEqual(["os:macos"]);
   });
 });
+
+/** @covers SUBAGENT-39 */
+describe("GET /api/nodes/runs/:id books the turn in flight before answering", () => {
+  test("what the open turn used is in the report's usage", async () => {
+    const db = freshDb();
+    const ctx = { ...makeCtx(db, []), projectStore: { list: () => [{ id: BOARD_ID, path: REPO_PATH }], get: () => null } } as any;
+    const nodesRouter = createNodesRouter(ctx, {
+      deleteBoardTask: async () => new Response(null, { status: 500 }),
+      runGit: async () => ({ code: 1, stdout: "", stderr: "" }),
+      // Stands in for the dispatcher: the card's floor rises when the route asks.
+      bookLiveUsage: (id) => { db.prepare("UPDATE tasks SET agent_tokens = 700, agent_cost_cents = 12 WHERE id = ?").run(id); },
+    });
+    const card = await (await call(createTasksRouter(ctx, undefined), "POST", `/api/boards/${BOARD_ID}/tasks`, { text: "run" }))!.json();
+    const body = await (await call(nodesRouter, "GET", `/api/nodes/runs/${card.id}`))!.json();
+    expect(body.usage).toMatchObject({ tokens: 700, costCents: 12 });
+  });
+});

@@ -864,7 +864,7 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
             parentSessionKey: parentKey,
           });
           if (remote) {
-            if (!remote.ok) return errorResponse(502, `Failed to start sub-agent on a node: ${remote.reason}`);
+            if (!remote.ok) return errorResponse(remote.status ?? 502, `Failed to start sub-agent on a node: ${remote.reason}`);
             broadcastTerminalSessions();
             return json({
               agentId: remote.agentId, name: remote.name, cwd: remote.cwd, branch: remote.branch, runtime: "topics",
@@ -1070,6 +1070,8 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
           // "send more input" on it, so this is a clear refusal, not a 404.
           if (row?.remoteMachineId && row.remoteRunId) {
             if (row.parentSessionKey !== parentKey) return errorResponse(404, subAgentNotFound(agentId));
+            // The unblock a ceiling refusal points at: a chat whose children all ran on nodes has no other id to name.
+            if (body.raiseCap === true) return json({ ok: true, sent: 0, raised: raiseSpendCap(getDatabase(), parentKey) > 0 });
             return errorResponse(409, `sub-agent "${row.name}" runs on a paired node: it cannot take more input mid-run, stop it and spawn a new one`);
           }
           if (row?.runtime === "topics") {
