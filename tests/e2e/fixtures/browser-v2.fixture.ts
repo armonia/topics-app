@@ -22,6 +22,10 @@ export class BrowserProcessPageV2 extends BrowserProcessPage {
   // racing the connection-indicator class.
   private wsConnectCount = 0;
 
+  /** Frames the mock has sent so far, on all its sockets. */
+  framesPushed = 0;
+  private stopFramesOf = new WeakMap<WebSocketRoute, () => void>();
+
   // Inbound (client -> server) messages recorded when mockBrowserWs is
   // configured with recordInbound (default true).
   private recordedInboundMessages: unknown[] = [];
@@ -167,21 +171,26 @@ export class BrowserProcessPageV2 extends BrowserProcessPage {
           }));
         } catch { /* ignore */ }
       }, 50);
-      // Push frames at fps rate
+      // Push frames at fps rate, for as long as this socket is open. `send` never
+      // throws on a closed one, so the timer has to be stopped by hand: the ones
+      // left running followed the worker through every later test, each send a step
+      // of the test under way, until the runner no longer answered (06b, 25/12).
       const interval = setInterval(() => {
-        try {
-          ws.send(JSON.stringify({
-            type: 'frame',
-            data: frameB64,
-            metadata: { pageScaleFactor: 1, timestamp: Date.now() },
-          }));
-        } catch {
-          clearInterval(interval);
-        }
+        this.framesPushed += 1;
+        ws.send(JSON.stringify({
+          type: 'frame',
+          data: frameB64,
+          metadata: { pageScaleFactor: 1, timestamp: Date.now() },
+        }));
       }, intervalMs);
+      const stopFrames = () => clearInterval(interval);
+      this.stopFramesOf.set(ws, stopFrames);
+      this.page.once('close', stopFrames);
+      // With a handler of ours Playwright no longer answers the close by itself.
+      ws.onClose((code, reason) => { stopFrames(); void ws.close({ code, reason }); });
       if (opts?.autoCloseAfterMs) {
         setTimeout(() => {
-          clearInterval(interval);
+          stopFrames();
           try { ws.close(); } catch { /* ignore */ }
         }, opts.autoCloseAfterMs);
       }
@@ -305,6 +314,7 @@ export class BrowserProcessPageV2 extends BrowserProcessPage {
    */
   closeWs(): void {
     if (!this.wsRouteRef) throw new Error('mockBrowserWs() must be called first');
+    this.stopFramesOf.get(this.wsRouteRef)?.();
     try { this.wsRouteRef.close(); } catch { /* ignore */ }
     this.wsRouteRef = null;
   }
