@@ -303,7 +303,7 @@ test.describe("native runtime: a call that has not started is not shown running"
     await expect(second.getByTestId("tool-elapsed")).toHaveCount(0);
     await expect(first.getByTestId("tool-elapsed")).toBeVisible();
     // Three seconds into the first shell's sleep, nothing has changed for the second.
-    await expect(first.getByTestId("tool-elapsed")).toHaveText(/^[34]\.\ds$/, { timeout: 5_000 });
+    await expect(first.getByTestId("tool-elapsed")).toHaveText(/^[34]\.\d s$/, { timeout: 5_000 });
     await expect(first).toHaveAttribute("data-status", "running");
     await expect(second).toHaveAttribute("data-status", "pending");
     await expect(second.getByTestId("tool-elapsed")).toHaveCount(0);

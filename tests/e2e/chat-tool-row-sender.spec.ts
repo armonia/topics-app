@@ -62,10 +62,10 @@ async function holdHistory(page: Page, sessionKey: string) {
   return { arm: () => { armed = true; }, held: () => held, release: () => released() };
 }
 
-/** The seconds a countdown reads (`19s`, `1m 05s`). */
+/** The seconds a countdown reads (`19 s`, `1 min 05 s`). */
 async function secondsLeftShown(shown: Locator): Promise<number> {
   const text = (await shown.textContent()) ?? "";
-  const m = /(?:(\d+)m )?(\d+)s/.exec(text);
+  const m = /(?:(\d+) min )?(\d+) s/.exec(text);
   return m ? Number(m[1] ?? 0) * 60 + Number(m[2]) : NaN;
 }
 
