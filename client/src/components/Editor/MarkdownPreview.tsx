@@ -13,10 +13,10 @@
  * and once with would show a frame of escaped tags and then a jump, so the
  * plugin is not lazy — the whole preview is.
  */
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, type ComponentPropsWithoutRef } from 'react';
 import { createDomFinder } from '../../lib/domFind';
 import { registerFinder } from '../../state/findRegistry';
-import ReactMarkdown, { type Components } from 'react-markdown';
+import ReactMarkdown, { type Components, type ExtraProps } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeRaw from 'rehype-raw';
 import { markdownComponents } from '../MessageContent';
@@ -24,24 +24,34 @@ import { MarkdownBaseDirContext, MarkdownImageResolverContext } from '../markdow
 import { DeepLinkAnchor } from '../ChatMarkdown';
 
 /**
- * What raw HTML may not put on the page, whoever wrote the file: the elements
- * that run code or load another document (`<iframe srcdoc>` runs its script
- * with the app's origin, and the shell has no CSP), and those that act on the
- * whole page instead of their own box (a `<base>` moves every relative request
- * of the app, a `<meta refresh>` or a `<form>` navigates it, a `<style>` or a
- * stylesheet restyles it).
+ * What a file may put on the page, whoever wrote it. A list of what stays, not of
+ * what goes, so an element nobody thought of (a custom one, MathML) is out by
+ * itself. Out are the elements that run code or load another document (`<iframe
+ * srcdoc>` runs its script with the app's origin, and the shell has no CSP), and
+ * those that act on the whole page instead of their own box (`base`, `meta`,
+ * `link`, `style`, `form`).
  */
-const ACTIVE_ELEMENTS = ['script', 'iframe', 'frame', 'frameset', 'object', 'embed', 'base', 'meta', 'link', 'style', 'form'];
+const SHOWN_ELEMENTS = [
+  'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'div', 'section', 'article', 'header', 'footer', 'nav', 'center', 'blockquote', 'pre', 'hr', 'br', 'wbr',
+  'a', 'span', 'strong', 'b', 'em', 'i', 'u', 's', 'del', 'strike', 'ins', 'mark', 'small', 'big', 'font', 'sub', 'sup', 'code', 'kbd', 'samp', 'var', 'tt',
+  'q', 'cite', 'abbr', 'dfn', 'time', 'ruby', 'rt', 'rp',
+  'ul', 'ol', 'li', 'dl', 'dt', 'dd', 'details', 'summary', 'input', 'button', 'progress',
+  'table', 'caption', 'colgroup', 'col', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td',
+  'img', 'picture', 'source', 'figure', 'figcaption', 'video', 'audio',
+];
 
 /**
  * A link of the file. A web address opens the way every link of the app does. A
+ * place in the same file (a footnote, an anchor) is the browser's own link. A
  * relative one names another file of that repository, which the app cannot open:
  * followed, it would navigate the app's own page away, so it stays text, its
- * target in the tooltip.
+ * target in the tooltip. So does one the renderer emptied (`javascript:`, `tel:`):
+ * an empty `href` reloads the app.
  */
-function PreviewLink({ href, children }: { href?: string; children?: ReactNode }) {
-  if (href && /^[a-z][a-z0-9+.-]*:/i.test(href)) return <DeepLinkAnchor href={href}>{children}</DeepLinkAnchor>;
-  return <span title={href} className="underline decoration-dotted">{children}</span>;
+function PreviewLink({ node: _node, href, target: _target, children, ...rest }: ComponentPropsWithoutRef<'a'> & ExtraProps) {
+  if (href && /^[a-z][a-z0-9+.-]*:/i.test(href)) return <DeepLinkAnchor href={href} title={rest.title}>{children}</DeepLinkAnchor>;
+  if (href === undefined || href.startsWith('#')) return <a href={href} {...rest}>{children}</a>;
+  return <span title={href || undefined} className="underline decoration-dotted">{children}</span>;
 }
 
 const PREVIEW_COMPONENTS: Components = { ...markdownComponents, a: PreviewLink };
@@ -81,7 +91,7 @@ export default function MarkdownPreview({ content, baseDir, resolveImage, findPa
             remarkPlugins={[remarkGfm]}
             rehypePlugins={[rehypeRaw]}
             components={PREVIEW_COMPONENTS}
-            disallowedElements={ACTIVE_ELEMENTS}
+            allowedElements={SHOWN_ELEMENTS}
           >
             {content}
           </ReactMarkdown>
