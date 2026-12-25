@@ -46,6 +46,7 @@ import { invalidateProbeCache } from "../services/url-probe-cache";
 import { staleTaskModelError, isStaleModelChange, taskModelIsCurrent } from "../services/task-model-catalog";
 import { decodeMemoryQueueRef } from "../services/dispatch-memory-reference";
 import { gateAutomationCard, isAutomationCreator, noteAndWireBlocker } from "../services/card-dedupe";
+import { placeCureCard } from "../services/card-cure-project";
 import { isReminderSyncSource } from "../../shared/agent-card-contract";
 import { NODE_RUN_CREATE_REFUSAL, topicIsNodeRun } from "../lib/node-run-create-gate";
 import { knownTopicId, resolveCreatedBy, resolveCreatedSource } from "../lib/created-by";
@@ -385,7 +386,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           const resolvedBoard = resolveBoardId(projectId, body?.text, body?.description, byTitle);
           // A step of a card already on that board follows its parent, wherever it is.
           const onParentBoard = typeof body?.parentTaskId === "string" && svc.get(body.parentTaskId)?.task.projectId === resolvedBoard;
-          const effectiveProjectId = onParentBoard ? resolvedBoard : targetBoard(resolvedBoard);
+          const openedOn = onParentBoard ? resolvedBoard : targetBoard(resolvedBoard);
           // Absent = the board's default machine (see `TaskService.create`);
           // null = this machine on purpose; an id must be a known machine, as on PATCH.
           const bornMachine = body?.machineId === undefined ? undefined
@@ -400,13 +401,26 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           // Same refusal as the session route: a node run's agent cannot open a top-level card here.
           if (!body?.parentTaskId && isAutomationCreator(createdBy) && topicIsNodeRun(ctx.db, knownTopicId(ctx.db, body?.originTopicId ?? body?.origin_topic_id))) return json(NODE_RUN_CREATE_REFUSAL, 409);
           const fingerprint = typeof body?.fingerprint === "string" ? body.fingerprint : null;
+          // A fault card goes where its cure is, one per fault (`card-cure-project.ts`).
+          const cure = body?.parentTaskId ? null : placeCureCard(ctx.db, svc, {
+            projectId: openedOn, text: typeof body?.text === "string" ? body.text : "",
+            description: typeof body?.description === "string" ? body.description : null,
+            cureRepo: typeof body?.cure_repo === "string" ? body.cure_repo : null,
+            createdBy, fingerprint, allowDuplicate: body?.allow_duplicate === true,
+          });
+          if (cure?.kind === "merged") {
+            if (cure.movedFrom) broadcastToAll({ type: "task:updated", projectId: cure.movedFrom, task: cure.task });
+            broadcastToAll({ type: "task:updated", projectId: cure.task.projectId, task: cure.task });
+            return json({ ...cure.task, merged: true }, 200);
+          }
+          const effectiveProjectId = cure?.projectId ?? openedOn;
           // A step of a checklist is the agent's own plan, not a new card.
           const gate = body?.parentTaskId ? { kind: "proceed" as const } : gateAutomationCard(svc, {
             projectId: effectiveProjectId,
             text: typeof body?.text === "string" ? body.text : "",
             description: typeof body?.description === "string" ? body.description : null,
             createdBy,
-            fingerprint,
+            fingerprint: cure?.fingerprint ?? fingerprint,
             blocks: typeof body?.blocks === "string" ? body.blocks : null,
             source: resolveCreatedSource(req, body),
             kind: typeof body?.kind === "string" ? body.kind : null,
@@ -419,7 +433,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           if (gate.kind === "merged") return json({ ...gate.task, merged: true, id: gate.task.id }, 200);
           const task = svc.create({
             projectId: effectiveProjectId,
-            fingerprint: (gate.kind === "proceed" && "fingerprint" in gate ? gate.fingerprint : undefined) ?? fingerprint,
+            fingerprint: cure?.fingerprint ?? (gate.kind === "proceed" && "fingerprint" in gate ? gate.fingerprint : undefined) ?? fingerprint,
             text: body?.text,
             description: body?.description ?? null,
             priority: typeof body?.priority === "number" ? body.priority : undefined,
