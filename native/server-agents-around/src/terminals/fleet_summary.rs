@@ -14,6 +14,8 @@ pub struct FleetSessionRef {
     pub session_id: String,
     pub name: String,
     pub pid: i64,
+    /// Processes of the session no longer under `pid`: left detached.
+    pub extra_pids: Vec<i64>,
     pub topic_id: Option<String>,
     pub cwd: Option<String>,
     pub project_path: Option<String>,
@@ -277,11 +279,13 @@ pub fn summarize_fleet(rows: &[PsRow], roots: &[(String, i64)], options: &FleetO
     let mut session_usages = Vec::new();
     let mut billed: HashSet<i64> = HashSet::new();
     for s in options.sessions {
-        if !by_pid.contains_key(&s.pid) {
+        let extra: Vec<i64> = s.extra_pids.iter().copied().filter(|p| by_pid.contains_key(p)).collect();
+        if !by_pid.contains_key(&s.pid) && extra.is_empty() {
             continue;
         }
         let (mut procs, mut kb, mut cpu, mut measured) = (0i64, 0.0, 0.0, 0);
         let mut stack = vec![s.pid];
+        stack.extend(extra);
         let mut seen = HashSet::new();
         while let Some(pid) = stack.pop() {
             if !seen.insert(pid) {
