@@ -8,8 +8,7 @@
 //! `LICENSE.unbash` next to this file.
 //!
 //! Strings are UTF-16 code units, so every offset matches JavaScript's.
-//! Not ported: the printer, the parts of unquoted heredoc bodies (no guard reads
-//! them), `shebang`.
+//! Not ported: the printer, `shebang`.
 
 mod ansi_c;
 mod arith;

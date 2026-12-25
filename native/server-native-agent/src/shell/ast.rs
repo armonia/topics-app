@@ -17,6 +17,8 @@ pub enum Resolver {
     Embedded,
     /// `heredocDelimiterParts`: a delimiter is quote-removed, never expanded.
     Heredoc(U),
+    /// `computeHereDocBodyParts`: the expansions in the body of an unquoted heredoc.
+    HeredocBody,
 }
 
 #[derive(Debug, Clone)]
@@ -243,8 +245,20 @@ pub struct Redirect {
     pub target: Option<Word>,
     pub has_descriptor: bool,
     pub variable_name: Option<U>,
+    /// The number written before the operator.
+    pub descriptor: Option<u64>,
     /// Shared with the lexer, which fills a heredoc body in later.
     pub content: Rc<RefCell<Option<U>>>,
+    /// Filled by the lexer too.
+    pub heredoc: Rc<RefCell<Heredoc>>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Heredoc {
+    /// The delimiter has quotes: the body is plain text.
+    pub quoted: bool,
+    /// The body of an unquoted heredoc that holds something to expand.
+    pub body: Option<Word>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -348,4 +362,6 @@ pub struct Script {
     pub end: usize,
     pub commands: Vec<Statement>,
     pub errors: Vec<ParseError>,
+    /// The text the positions index, for a script rebuilt from escaped backticks.
+    pub source: Option<Src>,
 }

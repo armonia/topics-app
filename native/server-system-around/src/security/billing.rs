@@ -77,6 +77,10 @@ pub fn verify_signature(raw_body: &str, header: Option<&str>, secret: Option<&st
     if now_ms - at_ms > TOLERANCE_MS {
         return Err("too_old");
     }
+    // Bun accepts any future date: such a delivery stays replayable until that date passes.
+    if at_ms - now_ms > TOLERANCE_MS {
+        return Err("bad_timestamp");
+    }
     let mut mac = <Hmac<Sha256>>::new_from_slice(secret.as_bytes()).map_err(|_| "bad_signature")?;
     mac.update(format!("{t}.{raw_body}").as_bytes());
     let expected = js::hex(&mac.finalize().into_bytes());
@@ -195,6 +199,8 @@ mod tests {
         let call = |header: Option<&str>, now: f64| webhook(&config, body, header, "mine", &license, now);
         assert_eq!(call(None, 1e6).1["code"], "missing_header");
         assert_eq!(call(Some(&good), 1e6 + TOLERANCE_MS + 1.0).1["code"], "too_old");
+        assert_eq!(call(Some(&good), 1e6 - TOLERANCE_MS - 1.0).1["code"], "bad_timestamp");
+        assert_eq!(call(Some(&good), 1e6 - TOLERANCE_MS).1["reason"], "other_installation");
         assert_eq!(call(Some(&signed("whsec_wrong", 1000, body)), 1e6).1["code"], "bad_signature");
         assert_eq!(call(Some(&good), 1e6).1["reason"], "other_installation");
         let bare = StripeConfig::from_env(&HashMap::new());

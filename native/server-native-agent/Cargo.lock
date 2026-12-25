@@ -3952,6 +3952,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "topics-server-db"
+version = "0.1.0"
+dependencies = [
+ "getrandom 0.3.4",
+ "rusqlite",
+ "serde_json",
+ "zstd 0.13.6",
+]
+
+[[package]]
 name = "topics-server-files"
 version = "0.1.0"
 dependencies = [
@@ -4089,6 +4099,7 @@ dependencies = [
  "topics-server-chat-around",
  "topics-server-claude-code",
  "topics-server-core",
+ "topics-server-db",
  "topics-server-files",
  "topics-server-fleet",
  "topics-server-mcp",
@@ -4119,6 +4130,7 @@ dependencies = [
  "rusqlite",
  "serde_json",
  "tokio",
+ "topics-server-core",
  "topics-server-shared",
  "url",
 ]
@@ -4178,6 +4190,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "tokio-tungstenite",
+ "topics-server-core",
  "url",
 ]
 

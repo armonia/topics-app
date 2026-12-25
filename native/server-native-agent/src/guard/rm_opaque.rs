@@ -4,7 +4,7 @@ use super::js::{self, re};
 use crate::shell::{self, s, u, Arith, ArithKind, Part, Script, Sub, Test, TestKind, Word, U};
 
 /// Stands for every expansion the guard cannot resolve when a word is rebuilt as shell code.
-const OPAQUE_VARIABLE: &str = "$__opaque__";
+pub const OPAQUE_VARIABLE: &str = "$__opaque__";
 
 /// What an arithmetic expression expands, in source order.
 pub enum Expanded<'a> {
