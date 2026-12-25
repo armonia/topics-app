@@ -10,7 +10,7 @@
  * confirmation that names it (a card is parked through its board, a turn is
  * aborted as its own Stop does).
  */
-import { useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import {
   AppWindow, ArrowUpRight, Bot, Box, CalendarClock, ChevronRight, CircleHelp, Clock, Cloud, CloudOff, Folder, Hash, MessageSquare, Monitor, Pause, Server, Square, SquareKanban,
   SquareTerminal, Unlink, Zap, type LucideIcon,
@@ -201,11 +201,17 @@ function StopConfirm({ target, title, onClose }: { target: StopTarget; title: st
   );
 }
 
-export function ConsumptionTree({ session = null, className = '' }: { session?: string | null; className?: string }) {
+/** Which figures of the first row are on screen: what stands beside the tree leaves them to it. */
+export interface TreeFigures { cpu: boolean; memory: boolean }
+
+export function ConsumptionTree({ session = null, className = '', onFigures }: { session?: string | null; className?: string; onFigures?: (shown: TreeFigures) => void }) {
   const tr = useT();
   const { state, dispatch, failing, read } = useConsumptionTree(session);
   const rows = useMemo(() => treeRows(state), [state]);
   const memoryOver = memoryPastTotal(state.root);
+  const cpu = !!state.root && treePct(state.root.cpuPct) !== '';
+  const memory = !!state.root && treeMem(state.root.memMB) !== '';
+  useEffect(() => onFigures?.({ cpu, memory }), [onFigures, cpu, memory]);
   const subjectOf = useSubjects();
   const list = useRef<HTMLDivElement>(null);
   const reading = useRef({ pointer: false, keys: false, touch: undefined as ReturnType<typeof setTimeout> | undefined });

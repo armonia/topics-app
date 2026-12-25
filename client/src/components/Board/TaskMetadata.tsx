@@ -12,8 +12,7 @@ import { Menu } from '../Shared/Menu';
 import { StatusIcon, QueueReasonChip } from './atoms';
 import { POPOVER_ITEM } from '@/lib/popoverStyles';
 import { STATUS_CHIP } from '@/lib/statusVisual';
-import { TaskAgents, TaskUsage } from './TaskUsage';
-import { ConsumptionTree } from '../Processes/ConsumptionTree';
+import { TaskAgents, TaskWeight } from './TaskUsage';
 import { SectionHeader } from './sectionAccordion';
 import { ChatMarkdown } from '../ChatMarkdown';
 import { TaskModelSelector } from '../Shared/ModelSelector/TaskModelSelector';
@@ -614,10 +613,7 @@ detailsOpen && task ? (
         </section>
       )}
       <TaskAgents task={task} />
-      <TaskUsage task={task} />
-      {/* What weighs of it on this machine now, process by process: the card's branch of the tree of
-          the Processes view. Nothing while it is not running. */}
-      {task.status === 'in_progress' && <div className="px-3 pt-3 empty:hidden"><ConsumptionTree key={task.id} session={`card:${task.id}`} /></div>}
+      <TaskWeight key={task.id} task={task} />
       <BarCard saveField={saveField} task={task} tr={tr} />
       <MetadataCard boardDispatchModel={boardDispatchModel} busy={busy} changeAutoMergeIntent={changeAutoMergeIntent} changeModel={changeModel} changeNode={changeNode}
         changePriority={changePriority} changeTopicsRouting={changeTopicsRouting} drawerRouting={drawerRouting} labelBtnRef={labelBtnRef}
