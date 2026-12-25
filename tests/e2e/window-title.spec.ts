@@ -297,7 +297,8 @@ test.describe("the window's title", () => {
       await page.locator('[data-sidebar][data-drawer="open"]').getByText(/^Foto del cantiere di Bari/).first().tap({ timeout: 20_000 });
       const title = page.getByTestId("mobile-pane-title-text");
       await expect(title).toBeVisible({ timeout: 20_000 });
-      const toggle = (await page.getByTestId("sidebar-reopen").boundingBox())!;
+      // The one before the title is the back arrow: it stands after the column's button.
+      const toggle = (await page.getByTestId("nav-back").filter({ visible: true }).boundingBox())!;
       expect(Math.round((await title.boundingBox())!.x - (toggle.x + toggle.width))).toBe(6);
       await shot(page, "telefono-60-375");
       await openTabSheet(page, page.getByTestId("mobile-pane-title"));

@@ -139,10 +139,10 @@ test("MOBILE-POLISH-04: a pane stacked under another in the same cell is shown a
   // Terminal first, then a browser from the same door: the browser lands
   // stacked under the terminal in its cell.
   await page.getByTestId("mobile-chrome-search").tap();
-  await page.getByText(/^Terminale$/).first().tap();
+  await page.getByTestId("new-tab-create-shell").tap();
   await expect(page.locator(".xterm").first()).toBeVisible({ timeout: 20_000 });
   await page.getByTestId("mobile-chrome-search").tap();
-  await page.getByText(/^Browser$/).first().tap();
+  await page.getByTestId("new-tab-create-browser").tap();
   await expect(page.getByTestId("browser-pane").first()).toBeVisible({ timeout: 20_000 });
   await waitForLayoutSettled(page);
   const visible = await page.evaluate(() => {
