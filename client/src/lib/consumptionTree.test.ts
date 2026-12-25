@@ -96,6 +96,24 @@ describe('what is gathered and what never is', () => {
     expect(under(toggle(s, 'project:acme:light'), 'project:acme:light')).toEqual(['l2', 'l1', 'l3']);
   });
 
+  test('a card, chat or channel with agents at work or quota spent is never gathered, however light, nor is its project', () => {
+    const agent = (state: 'working' | 'idle') => ({ children: [node(`sub-${state}`, 'subagent', 0, { state })] });
+    const channel = node('dance', 'channel', 0, { title: '#🟢-dance-room', state: 'working', ...agent('working') });
+    const s = read(emptyTree(), machine([
+      chat('heavy', 9), channel, chat('spent', 0, { state: 'idle', quotaPct: 0.9 }),
+      chat('l1', 0, { quotaPct: 0.01 }), chat('l2', 0, { state: 'idle', ...agent('idle') }),
+    ], SERVICE, [
+      node('p1', 'project', 0, { children: [chat('far-agents', 0, { children: [node('sub-far', 'subagent', 0, { state: 'working', elsewhere: 'cloud' })] })] }),
+      node('p2', 'project', 0, { children: [chat('x', 0)] }), node('p3', 'project', 0, { children: [chat('y', 0)] }),
+    ]));
+    expect(inProject(s)).toEqual(['heavy', 'dance', 'spent', 'project:acme:light']);
+    expect(row(s, 'project:acme:light').node.count).toBe(2);
+    expect(treeStatus(row(s, 'dance'))).toMatchObject({ look: 'agents', vars: { n: 1 } });
+    expect(treeTitle(tr, row(s, 'dance'))).toBe('dance-room');
+    expect(ids(s)).toContain('far-agents');
+    expect(row(s, 'topics:light').node.count).toBe(2);
+  });
+
   test('one light row alone is itself, and a branch gathers nothing', () => {
     expect(inProject(read(emptyTree(), machine([chat('a', 9), chat('l', 0)])))).toEqual(['a', 'l']);
     const branch = read(emptyTree(true), chat('a', 0.3, { children: [node('x', 'process', 0.1), node('y', 'process', 0.2)] }));
