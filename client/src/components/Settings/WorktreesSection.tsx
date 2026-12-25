@@ -181,8 +181,9 @@ export function WorktreesSection() {
         data-testid="finished-session-phrases"
         onBlur={() => { if (!phrasesConflict && phrases.trim() !== (settings?.finishedSessionPhrases ?? '').trim()) void patch({ finishedSessionPhrases: phrases.trim() || null }); }}
       >
-        <DraftConflict conflict={phrasesConflict} />
-        <TextArea label={t('worktrees.finished')} hint={t('worktrees.finished.hint')} value={phrases} onChange={setPhrases} rows={3} />
+        {/* Until the settings are read there is nothing to compare a draft with, nor to save over. */}
+        <DraftConflict conflict={settings && phrasesConflict} />
+        <TextArea label={t('worktrees.finished')} hint={t('worktrees.finished.hint')} value={phrases} onChange={setPhrases} rows={3} disabled={!settings} />
       </div>
 
       <div
@@ -190,8 +191,8 @@ export function WorktreesSection() {
         data-testid="agent-deletable-folders"
         onBlur={() => { if (!deletableConflict && deletable.trim() !== (settings?.agentDeletableFolders ?? '').trim()) void patch({ agentDeletableFolders: deletable.trim() || null }); }}
       >
-        <DraftConflict conflict={deletableConflict} />
-        <TextArea label={t('worktrees.deletable')} hint={t('worktrees.deletable.hint')} value={deletable} onChange={setDeletable} rows={3} />
+        <DraftConflict conflict={settings && deletableConflict} />
+        <TextArea label={t('worktrees.deletable')} hint={t('worktrees.deletable.hint')} value={deletable} onChange={setDeletable} rows={3} disabled={!settings} />
         {deletableError && <div data-testid="worktrees-deletable-error" className="mt-2 text-compact text-red-600 dark:text-red-400">{deletableError}</div>}
       </div>
 

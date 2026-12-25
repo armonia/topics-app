@@ -182,6 +182,6 @@
     "draft.timeZone": "short name or identifier, not a sentence"
   },
   "client/src/components/Board/BoardSettingsPanel.tsx": {
-    "text": "deploy command: a command may carry a token, never stored in the browser"
+    "text": { "reason": "deploy and check commands: a command may carry a token, never stored in the browser", "count": 2 }
   }
 }

@@ -171,7 +171,8 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
   // the edit surface at every depth). Esc cancels via the ref so the blur-save
   // that follows becomes a no-op.
   const [editingTitle, setEditingTitle] = useState(false);
-  const [titleDraft, setTitleDraft] = useState('');
+  // `null`: nothing typed, the field opens with the saved title.
+  const [titleDraft, setTitleDraft] = useState<string | null>(null);
   const keptTitle = useUnsavedField(`task:${taskId}:title`, (text) => { setTitleDraft(text); setEditingTitle(true); });
   const editCancelled = useRef(false);
   // Action errors surfaced HERE, in the detail — the board's error bar sits
@@ -687,13 +688,15 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
   };
   const editTitle = (v: string) => { setTitleDraft(v); keptTitle.typed(task?.text ?? '', v); };
   const editSub = (v: string) => { setSubDraft(v); keptSub.typed('', v); };
+  // What was typed while the save was in flight stays.
+  const dropTitle = () => { setTitleDraft((now) => (now === titleDraft ? null : now)); keptTitle.settle(); };
   const saveTitle = async () => {
     setEditingTitle(false);
-    if (editCancelled.current) { editCancelled.current = false; keptTitle.settle(); return; }
-    const v = titleDraft.trim();
+    if (editCancelled.current) { editCancelled.current = false; dropTitle(); return; }
     if (!task) return;
-    if (!v || v === task.text) { keptTitle.settle(); return; }
-    await saveField({ text: v }, keptTitle.settle);
+    const v = titleDraft?.trim();
+    if (!v || v === task.text) { dropTitle(); return; }
+    await saveField({ text: v }, dropTitle);
   };
   const cancelKey = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape') { e.preventDefault(); editCancelled.current = true; (e.target as HTMLElement).blur(); }
@@ -1376,7 +1379,7 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
               openBlockerMenu={openBlockerMenu} openProjMenu={openProjMenu} pickBlocker={pickBlocker} projBusy={projBusy} projChipRef={projChipRef}
               projMenuOpen={projMenuOpen} projectLabel={projectLabel} projects={moveTargets} reopened={reopened} saveTitle={saveTitle}
               setBlockerMenuOpen={setBlockerMenuOpen} setEditingTitle={setEditingTitle} setProjMenuOpen={setProjMenuOpen}
-              setTitleDraft={editTitle} task={task} titleDraft={titleDraft} tr={tr} />
+              setTitleDraft={editTitle} task={task} titleDraft={titleDraft ?? task?.text ?? ''} tr={tr} />
           </div>}
           <div className="flex flex-1 items-center justify-center">
             <Spinner size="md" tone="current" className="text-app-text-muted" />
@@ -1391,7 +1394,7 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
           initialTitle={initialTitle} moveBlocked={moveBlocked} onOpenTask={onOpenTask} openBlockerMenu={openBlockerMenu} openProjMenu={openProjMenu}
           pickBlocker={pickBlocker} projBusy={projBusy} projChipRef={projChipRef} projMenuOpen={projMenuOpen} projectLabel={projectLabel}
           projects={moveTargets} reopened={reopened} saveTitle={saveTitle} setBlockerMenuOpen={setBlockerMenuOpen} setEditingTitle={setEditingTitle}
-          setProjMenuOpen={setProjMenuOpen} setTitleDraft={editTitle} task={task} titleDraft={titleDraft} tr={tr}
+          setProjMenuOpen={setProjMenuOpen} setTitleDraft={editTitle} task={task} titleDraft={titleDraft ?? task?.text ?? ''} tr={tr}
           turnChip={<StepOwnersChip key={task.id} task={task} projectId={projectId} locale={locale} onChanged={() => { setError(null); void load(); onChanged(); }} onError={showError} />} />
       </div>
       {!phoneLead && tabsBar()}

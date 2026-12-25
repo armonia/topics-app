@@ -337,7 +337,7 @@ export function BoardSettingsPanel({ projectId, settings: s, dispatchOn, models,
         </div>
         <DelegatedSightOkList projectId={projectId} />
         <BoardStepOwners projectId={projectId} key={String(s.dispatchAutoMerge)} />
-        <ReviewChecksField projectId={projectId} checks={s.reviewChecks} onSave={(reviewChecks) => patch({ reviewChecks })} />
+        <ReviewChecksField checks={s.reviewChecks} onSave={(reviewChecks) => patch({ reviewChecks })} />
         <KickoffRulesField projectId={projectId} value={s.kickoffRules ?? ''} onSave={(kickoffRules) => patch({ kickoffRules })} />
         <DeployCommandField
           value={s.deployCommand}
@@ -535,20 +535,22 @@ function SettingsSection({ label, first, children }: { label: string; first?: bo
  * Si salva su blur / ⌘↵ e non a ogni tasto: un PATCH per carattere farebbe partire
  * un salvataggio a metà comando.
  */
-function ReviewChecksField({ projectId, checks, onSave }: { projectId: string; checks: ReviewCheck[]; onSave: (c: ReviewCheck[]) => Promise<boolean> }) {
+function ReviewChecksField({ checks, onSave }: { checks: ReviewCheck[]; onSave: (c: ReviewCheck[]) => Promise<boolean> }) {
   const tr = useT();
   const asText = (list: ReviewCheck[]) => list.map((c) => c.cmd).join('\n');
   const saved = asText(checks);
   // With no draft the text shown IS the saved one, so a change made from
   // another window (or the parser's normalisation) shows by itself.
-  const [text, setText, clearText, checksConflict] = useTextDraft(`board:${projectId}:review-checks`, saved);
+  // Never in the browser storage: a command may carry a token.
+  const [draft, setDraft] = useState<string | null>(null);
+  const text = draft ?? saved;
   const dirty = text !== saved;
 
   const commit = () => {
-    if (!dirty || checksConflict) return;
+    if (!dirty) return;
     const next = text.split('\n').map((l) => l.trim()).filter(Boolean).map((cmd) => ({ name: cmd, cmd }));
-    if (asText(next) === saved) { clearText(); return; }
-    void onSave(next).then((ok) => { if (ok) clearText(text); });
+    if (asText(next) === saved) { setDraft(null); return; }
+    void onSave(next).then((ok) => { if (ok) setDraft((now) => (now === text ? null : now)); });
   };
 
   return (
@@ -562,10 +564,9 @@ function ReviewChecksField({ projectId, checks, onSave }: { projectId: string; c
             while the server enforced 6, so a board with six checks showed 6/5. */}
         {checks.length > 0 && <span className="text-mini text-app-text-muted">{checks.length}/{MAX_CHECKS}</span>}
       </label>
-      <DraftConflict conflict={checksConflict} />
       <textarea
         value={text}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => setDraft(e.target.value)}
         onBlur={commit}
         onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); (e.target as HTMLTextAreaElement).blur(); } }}
         rows={Math.min(5, Math.max(2, text.split('\n').length))}
