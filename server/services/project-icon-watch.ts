@@ -14,8 +14,8 @@
  * the client's revalidation on reconnect fills it again (`projectIconStore`).
  *
  * HOW. One non-recursive watch per folder the resolver reads
- * (`projectIconWatchDirs`), never a walk of the tree: a recursive watch would
- * register every folder of `node_modules` on Linux. An event whose entry cannot
+ * (`projectIconWatchDirs`), never a walk of the tree (`node_modules`). The
+ * watch polls off the loop (`project-icon-poll.ts`, which says why). An event whose entry cannot
  * matter (`iconRelevantEntry`) is dropped before the debounce, then the icon is
  * resolved again and compared with the last version known: only a DIFFERENT
  * version leaves as a frame. The set of watched folders is recomputed at every
@@ -26,7 +26,7 @@
  * known. The version is then updated, so the other one finds nothing new and
  * the frame leaves once.
  */
-import { existsSync, watch } from "node:fs";
+import { existsSync } from "node:fs";
 import {
   iconRelevantEntry,
   projectIconVersion,
@@ -34,6 +34,7 @@ import {
   resolveProjectIcon,
   type ResolvedProjectIcon,
 } from "../lib/project-icon";
+import { pollDir, type DirHandle } from "./project-icon-poll";
 
 // A type alias, not an interface: it has to be assignable to the outbound
 // message shape, whose index signature an interface does not satisfy.
@@ -43,8 +44,6 @@ export type ProjectIconFrame = {
   version: string | null;
 };
 
-interface DirHandle { close(): void }
-
 export interface ProjectIconWatchDeps {
   /** One frame per path a client asked with; `realDir` is the folder behind it. */
   push: (frame: ProjectIconFrame, realDir: string) => void;
@@ -52,7 +51,7 @@ export interface ProjectIconWatchDeps {
   debounceMs?: number;
   /** Projects watched at once; past it the one asked about longest ago is dropped. */
   maxTracked?: number;
-  /** Test seam: how one folder is watched. Default `fs.watch`, non-recursive. */
+  /** Test seam: how one folder is watched. Default `pollDir`, non-recursive. */
   watchDir?: (dir: string, onEntry: (name: string | null) => void, onError: () => void) => DirHandle | null;
 }
 
@@ -84,17 +83,8 @@ const DEFAULT_MAX_TRACKED = 128;
 /** A symlinked path and its real one are two aliases; more than this is noise. */
 const MAX_ALIASES = 4;
 
-function defaultWatchDir(dir: string, onEntry: (name: string | null) => void, onError: () => void): DirHandle | null {
-  try {
-    const w = watch(dir, { persistent: false }, (_event, name) => onEntry(name == null ? null : name.toString()));
-    w.on("error", onError);
-    return { close() { try { w.close(); } catch { /* already closed */ } } };
-  } catch {
-    // A folder that vanished between the check and the watch: the next check
-    // of its parent sees the change anyway.
-    return null;
-  }
-}
+const defaultWatchDir = (dir: string, onEntry: (name: string | null) => void, onError: () => void): DirHandle | null =>
+  pollDir(dir, iconRelevantEntry, onEntry, onError);
 
 export function createProjectIconWatch(deps: ProjectIconWatchDeps): ProjectIconWatch {
   const debounceMs = deps.debounceMs ?? DEFAULT_DEBOUNCE_MS;

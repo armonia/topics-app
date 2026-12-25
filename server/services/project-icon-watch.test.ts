@@ -5,7 +5,7 @@
  * appears, changes or goes away, and nothing for the rest of the folder.
  *
  * Two kinds of test. The first one runs on the real disk with the real
- * `fs.watch`, because the promise is about the disk: a favicon written by an
+ * folder poll, because the promise is about the disk: a favicon written by an
  * editor, an agent or `cp` reaches the windows. The others drive the folder
  * events through the `watchDir` seam, so the rules (which folders, which
  * entries, who announces) are checked without the timing of the OS.
