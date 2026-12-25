@@ -158,6 +158,16 @@ impl SubagentStore for Store {
         self.change(move |c, _| rows::claim_turn_report(c, &id, &turn, &status, &at)).unwrap_or(false)
     }
 
+    fn set_queued_prompt(&self, id: &str, prompt: Option<&str>) {
+        let (id, prompt) = (id.to_string(), prompt.map(str::to_string));
+        self.change(move |c, _| rows::set_queued_prompt(c, &id, prompt.as_deref()));
+    }
+
+    fn queued_prompt(&self, id: &str) -> Option<String> {
+        let id = id.to_string();
+        self.read(|c| rows::queued_prompt_of(c, &id), None)
+    }
+
     fn record_turn_started(&self, id: &str, turn_id: &str) {
         let (id, turn, at) = (id.to_string(), turn_id.to_string(), now_iso());
         self.change(move |c, _| rows::record_turn_started(c, &id, &turn, &at));
