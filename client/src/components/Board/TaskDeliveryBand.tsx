@@ -1,7 +1,7 @@
 import { useT } from '../../hooks/useT';
 import { STATUS_CHIP } from '@/lib/statusVisual';
 import { Spinner } from '../Shared/Spinner';
-import { getMediaDownloadUrl, getMediaUrl } from '../../lib/api';
+import { getMediaDownloadUrl } from '../../lib/api';
 import { type BoardTask, hasDeliveryToMerge, showsLandingDebt, showsDeployProposal, hasCodeQuestion, systemDeliveryNote } from '../../lib/board';
 import { type TaskBrowserGroupLayout } from './useTaskBrowserGroupLayout';
 import { X, Globe, Paperclip, Camera, PackageCheck, GitMerge, Rocket, TriangleAlert, Download, WifiOff } from 'lucide-react';
