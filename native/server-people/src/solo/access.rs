@@ -193,9 +193,8 @@ fn person_for_pairing(db: &Connection, body: &Option<Value>, now: i64) -> Option
 fn named_person(db: &Connection, body: &Option<Value>) -> Option<Done> {
     let id = match field(body, "personId") {
         None | Some(Value::Null) => return None,
-        Some(Value::String(id)) if id.is_empty() => return None,
-        Some(Value::String(id)) => id,
-        Some(_) => return Some(Done::refuse(400, "bad_person_id")),
+        Some(Value::String(id)) if !id.is_empty() => id,
+        Some(_) => return Some(Done::refuse(400, "unknown_person")),
     };
     match db::first(db, "SELECT revoked_at FROM people WHERE id = ?", [id]) {
         Ok(Some(p)) if p[0].is_null() => None,
@@ -210,6 +209,10 @@ fn named_person(db: &Connection, body: &Option<Value>) -> Option<Done> {
 
 fn pair_decide(db: &Connection, here: &Here, ask: &Ask, deny: bool) -> Done {
     let body = &ask.body;
+    // Answered also after the new device collected its session and the entry is gone.
+    if deny && here.pairing.was_approved(text(body, "requestId").unwrap_or("")) {
+        return Done::refuse(409, "pairing_already_approved");
+    }
     let Some(entry) = here.pairing.find(text(body, "requestId").unwrap_or("")) else { return Done::refuse(404, "pairing_expired") };
     // A machine pairing hands over this node's channel: only at this computer.
     if !deny && (entry.machine_id.is_some() || entry.epoch.is_some()) && !ask.loopback {
@@ -270,6 +273,7 @@ fn pair_decide(db: &Connection, here: &Here, ask: &Ask, deny: bool) -> Done {
         return internal();
     }
     here.pairing.deliver(&entry.id, token);
+    here.pairing.remember_approved(&entry.id, now);
     let mut done = Done::ok(json!({ "ok": true, "deviceId": device_id, "role": if entry.machine { "node" } else { role } }));
     if let Some(machine_id) = entry.machine_id.clone().filter(|_| role == "owner" && !screen) {
         done = done.with(Effect::RecordChannel { device_id: device_id.clone(), machine_id, epoch: entry.epoch });
@@ -412,10 +416,13 @@ fn owner_only(db: &Connection, org: &str, acting: Option<&str>, touches_owner: b
     (touches_owner && db::org_role(db, org, acting) != Some("owner")).then(|| Done::refuse(403, "not_org_owner"))
 }
 
+fn live_owner_count(db: &Connection, org: &str) -> i64 {
+    db::count(db, "SELECT COUNT(*) FROM org_members WHERE org_id = ? AND role = 'owner' AND revoked_at IS NULL AND local_blocked_at IS NULL", [org]).unwrap_or(0)
+}
+
 /// May `acting` rewrite this person's name and address? The person themself, or
-/// who administers the installation's organisation, and then never another
-/// owner of the installation, nor an owner of that organisation without being
-/// one (Bun asks nothing, a defect corrected here).
+/// an owner of the installation, and then never another owner of it (stricter
+/// than Bun, which lets one owner of the installation edit another).
 fn may_edit_person(db: &Connection, acting: Option<&str>, id: &str) -> Result<bool> {
     if acting == Some(id) {
         return Ok(true);
@@ -423,13 +430,10 @@ fn may_edit_person(db: &Connection, acting: Option<&str>, id: &str) -> Result<bo
     if db::exists(db, "SELECT 1 FROM installation_owners WHERE person_id = ?", [id])? {
         return Ok(false);
     }
-    let Some(org) = db::installation_org_id(db) else {
-        return Ok(match acting {
-            Some(me) => db::exists(db, "SELECT 1 FROM installation_owners WHERE person_id = ?", [me])?,
-            None => false,
-        });
-    };
-    Ok(can_administer(db, &org, acting) && owner_only(db, &org, acting, db::org_role(db, &org, Some(id)) == Some("owner")).is_none())
+    Ok(match acting {
+        Some(me) => db::exists(db, "SELECT 1 FROM installation_owners WHERE person_id = ?", [me])?,
+        None => false,
+    })
 }
 
 /// The refusals every write on a live organisation starts with.
@@ -450,8 +454,13 @@ fn delete_org(db: &Connection, here: &Here, ask: &Ask, id: String) -> Done {
     if db::installation_org_id(db).as_deref() == Some(id.as_str()) {
         return Done::refuse(400, "installation_org_undeletable");
     }
-    if !can_administer(db, &id, db::acting_person_id(db, ask.device_id.as_deref()).as_deref()) {
+    let acting = db::acting_person_id(db, ask.device_id.as_deref());
+    if !can_administer(db, &id, acting.as_deref()) {
         return Done::refuse(403, "not_org_admin");
+    }
+    // Deleting the group takes its owner roles away: same rule as demoting one.
+    if db::org_role(db, &id, acting.as_deref()) != Some("owner") && live_owner_count(db, &id) > 0 {
+        return Done::refuse(403, "not_org_owner");
     }
     // Before the revocation: after it the join finds nobody.
     let devices = devices_of_subject(db, "org", &id);
@@ -508,7 +517,7 @@ fn patch_person_or_org(db: &Connection, here: &Here, ask: &Ask, person: bool, id
     let now = here.now_ms;
     guarded(|| {
         if person && !may_edit_person(db, db::acting_person_id(db, ask.device_id.as_deref()).as_deref(), &id)? {
-            return Ok(Done::refuse(403, "not_allowed_to_edit_person"));
+            return Ok(Done::refuse(403, "not_server_owner"));
         }
         if let Some(name) = &name {
             let (table, column) = if person { ("people", "display_name") } else { ("orgs", "name") };
@@ -549,6 +558,12 @@ fn add_member(db: &Connection, here: &Here, ask: &Ask, org: &str, acting: Option
     }
     let now = here.now_ms;
     guarded(|| {
+        // Unblocking a removed owner hands the owner role back, so it takes an owner.
+        if let Some(id) = asked.filter(|_| db::org_role(db, org, acting) != Some("owner")) {
+            if db::exists(db, "SELECT 1 FROM org_members WHERE org_id = ? AND person_id = ? AND role = 'owner' AND local_blocked_at IS NOT NULL", [org, id])? {
+                return Ok(Done::refuse(403, "not_org_owner"));
+            }
+        }
         let person = match asked {
             Some(id) => {
                 let Some(p) = db::first(db, "SELECT revoked_at FROM people WHERE id = ?", [id])? else { return Ok(Done::refuse(404, "unknown_person")) };
@@ -597,6 +612,10 @@ fn remove_member(db: &Connection, here: &Here, ask: &Ask, org: &str, acting: Opt
         if db::exists(db, "SELECT 1 FROM installation_owners WHERE person_id = ?", [&person])? {
             return Ok(Done::refuse(400, "cannot_remove_self"));
         }
+        // Removing an owner takes the role away: same rules as demoting one.
+        if db::org_role(db, org, Some(&person)) == Some("owner") && live_owner_count(db, org) <= 1 {
+            return Ok(Done::refuse(400, "last_owner"));
+        }
         db.execute("UPDATE org_members SET local_blocked_at = ? WHERE org_id = ? AND person_id = ? AND local_blocked_at IS NULL", params![here.now_ms, org, person])?;
         let done = Done::ok(json!({ "ok": true }));
         Ok(devices_of_subject(db, "person", &person).into_iter().fold(done, |done, d| done.with(Effect::CloseDevice(d))))
@@ -622,8 +641,7 @@ fn set_role(db: &Connection, here: &Here, ask: &Ask, org: &str, acting: Option<&
     if let Some(refusal) = owner_only(db, org, acting, role == "owner" || current == "owner") {
         return refusal;
     }
-    let owners = db::count(db, "SELECT COUNT(*) FROM org_members WHERE org_id = ? AND role = 'owner' AND revoked_at IS NULL AND local_blocked_at IS NULL", [org]).unwrap_or(0);
-    if current == "owner" && owners <= 1 {
+    if current == "owner" && live_owner_count(db, org) <= 1 {
         return Done::refuse(400, "last_owner");
     }
     guarded(|| {

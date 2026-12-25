@@ -37,6 +37,8 @@ pub struct Entry {
 pub struct Pairing {
     /// In the order they were asked.
     entries: Mutex<Vec<Entry>>,
+    /// Approved request ids and when, kept one code lifetime past the entry.
+    approved: Mutex<Vec<(String, i64)>>,
 }
 
 /// The frame that takes the approval card away.
@@ -51,6 +53,7 @@ impl Pairing {
 
     /// Drops what is older than three minutes; the frames that say so.
     pub fn sweep(&self, now_ms: i64) -> Vec<Value> {
+        self.approved.lock().unwrap_or_else(|p| p.into_inner()).retain(|(_, at)| now_ms - at <= CODE_TTL_MS);
         let mut gone = Vec::new();
         self.entries().retain(|e| {
             let live = now_ms - e.created_at <= CODE_TTL_MS;
@@ -72,6 +75,14 @@ impl Pairing {
         }
         entries.push(entry);
         evicted
+    }
+
+    pub fn remember_approved(&self, id: &str, now_ms: i64) {
+        self.approved.lock().unwrap_or_else(|p| p.into_inner()).push((id.to_string(), now_ms));
+    }
+
+    pub fn was_approved(&self, id: &str) -> bool {
+        self.approved.lock().unwrap_or_else(|p| p.into_inner()).iter().any(|(done, _)| done == id)
     }
 
     /// Takes the one decision of a request: false when it is gone or already taken.

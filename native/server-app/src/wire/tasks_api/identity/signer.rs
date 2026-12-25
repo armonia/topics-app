@@ -118,26 +118,6 @@ pub(super) fn is_person_by_interface(env: &Env, headers: &Headers) -> bool {
     request_signer(env, headers) == "user"
 }
 
-/// A cookie of a live owner device that is not a screen, a node or a guest.
-fn is_paired_owner_device(env: &Env, headers: &Headers) -> bool {
-    let Some(cookie) = headers.get("cookie").map(str::to_string) else { return false };
-    let found = env.app.ctx.db.read_blocking(move |db| {
-        let people = topics_server_people::Env { account_url: None, now_ms: topics_server_core::js::now_ms(), github: None };
-        let request = topics_server_people::Request {
-            method: "GET",
-            path: "/api/auth/session",
-            query: None,
-            device_id: None,
-            loopback: false,
-            cookie: Some(&cookie),
-        };
-        Ok(topics_server_people::handle(db, &people, &request))
-    });
-    let Ok(topics_server_people::Outcome::Answer(reply)) = found else { return false };
-    let topics_server_people::Body::Json(body) = reply.body else { return false };
-    body["paired"] == json!(true) && body["as"] == json!("device") && body["role"] == json!("owner")
-}
-
 /// The shape checks Bun makes before it hashes the body: what fails them is refused without it.
 fn could_be_signature(header: &str, now: i64) -> bool {
     let parts: Vec<&str> = header.split('.').collect();
@@ -157,10 +137,8 @@ pub(super) fn is_verified_person(env: &Env, headers: &Headers) -> Result<bool, P
     if !is_person_by_interface(env, headers) {
         return Ok(false);
     }
+    // A paired device's cookie is not a signature, on any system.
     let anchored = root_anchor_path(std::env::consts::OS).is_some();
-    if !anchored && is_paired_owner_device(env, headers) {
-        return Ok(true);
-    }
     let unjudged = || not_wired("server-shared::person_signature::is_verified_person");
     // Without the root anchor no passkey is registered, so none is ever valid.
     let passkey = anchored && headers.get(PASSKEY_HEADER).is_some_and(|v| !v.is_empty());
