@@ -39,6 +39,7 @@ import {
   callBrowserBridge, callCloseBrowserPane, callFocusBrowserTab, callImportChrome, callListBrowserTabs, callOpenBrowserPane, callRequestLogin,
 } from "./browser-pane-tools";
 import { callAskOpenQuestion, callWithdrawOpenQuestion, callCloseGoal, callGetGoal, callSetGoal, callUpdateGoalSteps } from "./goal-tools";
+import { callBigCard } from "./big-card-tools";
 import { callDeclareCloseState } from "./close-state-tools";
 import { callListProcesses, callReadProcessOutput, callRunScript, callStopProcess, callWaitForProcess } from "./process-tools";
 import { callPhoneTest } from "./phone-tools";
@@ -400,6 +401,7 @@ export const TOOL_HANDLERS: Record<
   comment_task: (a, t) => callCommentTask(a, t),
   review_task: (a, t) => callReviewTask(a, t),
   label_task: (a, t) => callLabelTask(a, t),
+  big_card: (a, t) => callBigCard(a, t),
   send_mail: (a, t, ctx) =>
     callSendMail(a, t, fetch, {
       onProgress: ctx?.onProgress
