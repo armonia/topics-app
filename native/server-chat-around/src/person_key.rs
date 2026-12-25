@@ -16,10 +16,21 @@ pub fn person_key_changed(change: Value, host: &impl PersonKeyHost) {
     host.push_to_phone("Topics: signing key changed", &body, "person-key");
 }
 
-/// What the wiring calls when a key asks for approval.
-pub fn person_key_enroll_requested(fingerprint: &str, host: &impl PersonKeyHost) {
-    host.broadcast(json!({ "type": "person-key:enroll-requested", "fingerprint": fingerprint }));
+/// What the wiring calls when a key asks for approval: a key of the Mac reaches
+/// the phone, a passkey (`kind`) reaches the Mac app.
+pub fn person_key_enroll_requested(fingerprint: &str, kind: Option<&str>, host: &impl PersonKeyHost) {
+    let mut frame = json!({ "type": "person-key:enroll-requested", "fingerprint": fingerprint });
+    if let Some(kind) = kind {
+        frame["kind"] = kind.into();
+        return host.broadcast(frame);
+    }
+    host.broadcast(frame);
     host.push_to_phone("Topics: new signing key", &format!("A key asks to sign as you ({fingerprint}). Open Topics to approve or ignore."), "person-key");
+}
+
+/// A passkey approval is kept apart from a key's: `/api/person-key/approve` takes a bare fingerprint only.
+fn passkey_approval(fingerprint: &str) -> String {
+    format!("passkey:{fingerprint}")
 }
 
 /// `(await readJSON(req).catch(() => null)) ?? {}`.
@@ -34,19 +45,24 @@ pub async fn handle_person_key(request: &Request, host: &impl PersonKeyHost) -> 
     let (path, method) = (request.path.as_str(), request.method.as_str());
     let post = method == "POST";
     match path {
-        "/api/person-key/approve" => {
+        "/api/person-key/approve" | "/api/person-passkey/approve" => {
             if !post {
                 return None;
             }
-            // Only a device the owner paired: the phone is the point.
-            if !host.signer_is_human(request) || !host.is_paired_owner_device(request) {
-                return person_only("only the paired phone approves a key");
+            // A signature, never a cookie: the passkey for a key of the Mac, the
+            // Mac's key for a passkey of the phone.
+            if !host.is_verified_person(request).await {
+                return person_only("only the person approves, with a signature");
             }
             let body = body_of(request);
             let hex = |c: char| c.is_ascii_digit() || ('a'..='f').contains(&c);
             match body["fingerprint"].as_str().filter(|f| f.len() == 16 && f.chars().all(hex)) {
                 Some(fingerprint) => {
-                    host.approve_key(fingerprint);
+                    if path == "/api/person-passkey/approve" {
+                        host.approve_key(&passkey_approval(fingerprint));
+                    } else {
+                        host.approve_key(fingerprint);
+                    }
                     answer(200, json!({ "approved": true }))
                 }
                 None => answer(400, json!({ "error": "fingerprint must be 16 hex digits" })),
@@ -79,13 +95,23 @@ pub async fn handle_person_key(request: &Request, host: &impl PersonKeyHost) -> 
             if !post {
                 return None;
             }
-            if !host.signer_is_human(request) || !host.is_paired_owner_device(request) {
-                return person_only("only the paired phone registers a passkey");
+            let verified = host.is_verified_person(request).await;
+            if !verified && (!host.signer_is_human(request) || !host.is_paired_owner_device(request)) {
+                return person_only("only the paired phone asks to register a passkey");
             }
             if !host.has_root_anchor() {
                 return answer(501, json!({ "error": "passkeys are kept in a root-owned file, which this system does not have" }));
             }
-            match host.register_passkey(body_of(request)).await {
+            let (passkey, fingerprint) = match host.parse_passkey(body_of(request)) {
+                Ok(candidate) => candidate,
+                Err(error) => return failed(error),
+            };
+            // The paired phone's word is a cookie: no prompt opens without the Mac's yes.
+            if !verified && !host.consume_approval(&passkey_approval(&fingerprint)) {
+                host.ask_passkey_approval(&fingerprint);
+                return answer(403, json!({ "error": "approve this passkey in Topics on the Mac", "code": "awaiting_approval", "fingerprint": fingerprint }));
+            }
+            match host.install_passkey(passkey).await {
                 Ok(fingerprint) => {
                     host.push_to_phone("Topics: passkey registered", &format!("A passkey ({fingerprint}) can now approve reserved actions."), "person-key");
                     answer(200, json!({ "registered": true, "fingerprint": fingerprint }))

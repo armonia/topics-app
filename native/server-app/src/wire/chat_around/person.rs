@@ -13,8 +13,8 @@ use topics_server_metering::machine::session_token::{session_proof, SessionProof
 use topics_server_shared::ports::{DeviceIdentity, PersonPort, RequestSignerPort};
 use topics_server_shared::server::person_signature::{self, PersonContext, PersonRequest};
 use topics_server_shared::server::request_signer::{resolve_request_signer, RequestSigner};
-use topics_server_system_around::security::passkey::passkey_assertion_nonce;
-use topics_server_system_around::security::person_key::{root_anchor_path, PersonKeyCode, PersonKeys};
+use topics_server_system_around::security::passkey::{passkey_assertion_nonce, read_passkeys};
+use topics_server_system_around::security::person_key::{root_anchor_path, PersonKeyCode, PersonKeys, NOT_WRITTEN};
 
 use crate::App;
 
@@ -142,8 +142,18 @@ impl PersonPort for Person {
         self.keys().read()
     }
 
-    async fn write_person_key(&self, _home: &str, raw: &str, replace: bool) -> Result<(), ()> {
-        self.keys().write(raw, replace).map_err(|error| eprintln!("[person-key] {error}"))
+    async fn write_person_key(&self, _home: &str, raw: &str, replace: bool) -> Result<(), Option<String>> {
+        // The prompt waits for the person: off the async workers.
+        let (keys, raw) = (self.keys(), raw.to_string());
+        let written = tokio::task::block_in_place(|| keys.write(&raw, replace));
+        written.map_err(|error| {
+            eprintln!("[person-key] {error}");
+            (error == NOT_WRITTEN).then_some(error)
+        })
+    }
+
+    fn has_passkeys(&self) -> bool {
+        !read_passkeys(&self.keys()).is_empty()
     }
 
     fn observe_person_key(&self, raw: &str) {
@@ -179,7 +189,7 @@ impl PersonPort for Person {
 
     fn announce_enroll_request(&self, fingerprint: &str) {
         if let Some(approvals) = self.app.services.find::<PersonKeyApprovals>() {
-            approvals.announce(fingerprint);
+            approvals.announce(fingerprint, None);
         }
     }
 }
