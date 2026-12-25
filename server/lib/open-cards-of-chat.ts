@@ -22,8 +22,10 @@ export function hasOpenCardOf(db: Database, topicId: string): boolean {
           LIMIT 1`,
       )
       .get(topicId);
-  } catch {
+  } catch (err) {
     // A board that cannot be read claims nothing: the goal behaves as without cards.
+    // Said out loud: a broken query would otherwise bring the nudges back in silence.
+    console.warn(`[goal-loop] the open cards of chat ${topicId} could not be read: ${err instanceof Error ? err.message : String(err)}`);
     return false;
   }
 }
