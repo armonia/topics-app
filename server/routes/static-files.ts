@@ -4,7 +4,7 @@
  * it matched and undefined to let the request go on.
  */
 import { join, resolve, sep } from "path";
-import { existsSync } from "fs";
+import { existsSync, realpathSync } from "fs";
 import { shouldServeSpaFallback } from "../spa-fallback";
 import { classifyStaticAsset, pickPrecompressed } from "../static-assets";
 import { appShellResponse } from "../lib/desktop-handoff";
@@ -257,6 +257,8 @@ export function createStaticFiles(scope: Pick<AfterHttp, "PORT" | "PUBLIC_DIR" |
               ...activeContentGuardHeaders(contentType, { sandboxFlags: PREVIEW_SANDBOX_FLAGS }),
               "Content-Type": contentType,
               "Cache-Control": "no-cache",
+              // As /api/files/content: which file this really is.
+              "X-Real-Path": encodeURIComponent(realpathSync(resolved)),
             },
           });
         }

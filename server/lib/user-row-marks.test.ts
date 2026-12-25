@@ -52,6 +52,9 @@ describe("userRowMarks", () => {
     expect(userRowMarks({ hookNudge: 2 })).toEqual([{ kind: "hook-nudge", attempt: 2 }]);
     expect(userRowMarks({ hookNudge: 1.9 })).toEqual([{ kind: "hook-nudge", attempt: 1 }]);
     expect(userRowMarks({ hookNudge: 0 })).toBeUndefined();
+    // Which hook asked, and whether its owner declared it as the end of the work: only `true` counts.
+    expect(userRowMarks({ hookNudge: 1, hookAsker: { hook: "look-back.sh", endOfWork: true } })).toEqual([{ kind: "hook-nudge", attempt: 1, hook: "look-back.sh", endOfWork: true }]);
+    expect(userRowMarks({ hookNudge: 1, hookAsker: { hook: "how-long.sh", endOfWork: "yes" } })).toEqual([{ kind: "hook-nudge", attempt: 1, hook: "how-long.sh" }]);
     expect(userRowMarks({ hookNudge: "1" })).toBeUndefined();
     // A resend that repeats it keeps the hook's mark: whether it may is
     // `repeatedRowMarks`'s call (only a row nobody answered).

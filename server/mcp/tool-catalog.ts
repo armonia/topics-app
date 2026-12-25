@@ -10,6 +10,7 @@ import { MAIL_TOOLS } from "./mail-read-tools";
 import { BIND_LOOPBACK_NOTE, runScriptBindNote } from "../../shared/background-work";
 import { SHOW_VIEW_TOOL } from "./view-tools";
 import { PHONE_TEST_TOOL } from "./phone-tools";
+import { CLOSE_STATE_TOOLS } from "./close-state-tools";
 
 /**
  * L'annotazione dei tool che LEGGONO e basta.
@@ -388,6 +389,7 @@ export const TOOLS = [
     },
     annotations: MODIFICA,
   },
+  ...CLOSE_STATE_TOOLS,
   {
     name: "update_task",
     description:
@@ -443,6 +445,21 @@ export const TOOLS = [
     annotations: MODIFICA,
   },
   ...MAIL_TOOLS,
+  {
+    name: "hand_card_to_person",
+    description:
+      "Use ONLY when the person, in this chat, says they will do a card (or one step of it) themselves (\"questa la faccio io\"). `quote` is their sentence, verbatim: it stays on the card. Without `step` the whole card is theirs and every automation stops, the running agent included; files and branch stay. You cannot give anything back to the AI: that is their gesture on the card.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        task_id: { type: "string", description: "Task id from list_tasks (the 8-character short id works)." },
+        quote: { type: "string", description: "The person's own words, verbatim." },
+        step: { type: "string", enum: ["work", "review", "approval", "conflict"], description: "Only when they named one step." },
+      },
+      required: ["task_id", "quote"],
+    },
+    annotations: MODIFICA,
+  },
   {
     name: "label_task",
     description:

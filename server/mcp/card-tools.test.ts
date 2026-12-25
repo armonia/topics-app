@@ -8,7 +8,9 @@
  */
 import { beforeEach, describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
+import { createCloseStateRouter } from "../routes/close-state";
 import { createTasksRouter } from "../routes/tasks";
+import { parseDeclaration, type CloseStates } from "../close-state/service";
 import { call, freshDb, makeCtx, rawCall, withOwnSessionToken } from "../routes/tasks-test-support";
 import { issueSessionTokenFile } from "../lib/session-token";
 import { topicsHome } from "../services/daemon-state";
@@ -16,10 +18,11 @@ import { decideGrant } from "../lib/tool-grants";
 import { LAND_ACTION_LABEL } from "../../shared/board-parking";
 import {
   callCommentGlobalTask, callCommentTask, callCreateTask, callGetGlobalTask, callGetTask, callLabelTask, callListTasks, callUpdateGlobalTask,
-  callUpdateTask, callWaitForCondition, callWaitForMail,
+  callUpdateTask, callWaitForCondition, callHandCardToPerson, callWaitForMail,
 } from "./board-tools";
 import { TOOLS } from "./tool-catalog";
 import { callReviewTask } from "./review-tools";
+import { callDeclareCloseState } from "./close-state-tools";
 import { LIST_TASKS_MAX_CHARS } from "./task-list-lines";
 import { isToolAllowedForProfile, toolsForProfile } from "./topics-mcp-server";
 
@@ -278,6 +281,11 @@ describe("every tool argument that names a card takes the short id", () => {
       await callCommentTask(ARGS, { task_id: t.short, content: "noted" }, bridge);
       expect(comments(t.id).map((c) => c.content)).toEqual(["noted"]);
     },
+    "hand_card_to_person.task_id": async () => {
+      const t = await target();
+      await callHandCardToPerson(ARGS, { task_id: t.short, quote: "I'll do this one" }, bridge);
+      expect(db.prepare("SELECT card_id FROM card_holds").all()).toEqual([{ card_id: t.id }]);
+    },
     "wait_for_condition.task_id": async () => {
       const t = await target();
       await callWaitForCondition(ARGS, { task_id: t.short, reason: "the service is down", minutes: 5 }, bridge);
@@ -316,6 +324,19 @@ describe("every tool argument that names a card takes the short id", () => {
     "ask_user_question.approve_task_ids": async () => {
       const t = await target({ status: "review" });
       expect(ctx.approvableCards!("s1", [t.short])).toEqual([{ taskId: t.short, verdict: "approvable", title: "The named card" }]);
+    },
+    "declare_close_state.task_id": async () => {
+      const t = await target();
+      const declared: Array<string | undefined> = [];
+      router = createCloseStateRouter(ctx, {
+        declare: (_session: string, body: Record<string, unknown> | null) => {
+          const { waits } = parseDeclaration(db, body, new Date());
+          declared.push(...waits.map((w) => w.taskId));
+          return { phase: "waiting", waits, handoff: null };
+        },
+      } as unknown as CloseStates);
+      await callDeclareCloseState(ARGS, { state: "waiting", reason: "the card", waits: [{ kind: "card", task_id: t.short }] }, bridge);
+      expect(declared).toEqual([t.id]);
     },
   };
 

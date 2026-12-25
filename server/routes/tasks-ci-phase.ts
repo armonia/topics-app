@@ -24,6 +24,7 @@ import { createStaleChecksNoter } from "../services/stale-checks-note";
 import { isPersonWord, INHERITED_RED_WAIT, INHERITED_RED_WINDOW_MS, MAIN_RED_NOTE, MAX_AUTO_BOUNCES, redExhaustedMessage, inheritedRed, inheritedRedCheck, mainShowsCheckRed, bouncesSinceHuman, redBounceMessage, redBounceVerdict, scheduledBounceMessage } from "../services/red-bounce";
 import { claimedMainShas, commitsSinceMain, deliveryClaimWords, landIsDeniedInWords, falseMainClaims, mainClaimReviewNote } from "../services/scheduled-review-sense";
 import { gateAutomationCard } from "../services/card-dedupe";
+import { isReconcilerOn } from "../services/bounce-rounds";
 import { formatChecksComment } from "../services/review-checks";
 import { failLinesOf } from "../services/same-red-redelivery";
 import type { TaskDispatcher } from "../services/task-dispatcher";
@@ -52,6 +53,8 @@ export interface CiPhaseDeps {
   mergeQueueMode?: (taskId: string) => Promise<"on" | "off" | "unknown">;
   /** True when the card's merged pull request carries `commit` (`TaskAutoMerge.landedPullRequestProof`). */
   landedByPullRequest?: (taskId: string, commit: string) => Promise<boolean>;
+  /** Did another pull request already bring the delivery to main? Asked on boards whose reconciler is "on". */
+  deliveryCarried?: (taskId: string) => Promise<boolean>;
   /**
    * main's own CI, for the red no card owns (`services/main-ci-watch.ts`): git and GitHub of the
    * repository behind a project. `null` = this project has none. Absent = the watch is inert.
@@ -167,7 +170,7 @@ export function createCiPhase(deps: CiPhaseDeps) {
     const verdict = redBounceVerdict(
       { status: t.status, archived: !!row?.archived, checksState: t.checksState ?? null, checksCommit: t.checksCommit ?? null, deliveryCommit: t.deliveryCommit ?? null, humanAsk: t.humanAsk ?? null, failedCheck: t.checks?.find((r) => !r.ok)?.name ?? null },
       got.comments,
-      { turnLive: deps.cardTurnIsLive(t) },
+      { turnLive: deps.cardTurnIsLive(t), uncapped: isReconcilerOn(deps.db, projectId) },
     );
     if (!verdict.bounce) {
       if (verdict.exhausted && !t.humanAsk && reviewerOwnsCiOutcomes(projectId)) {
@@ -201,7 +204,7 @@ export function createCiPhase(deps: CiPhaseDeps) {
     if (!got || got.task.status !== "review" || deps.cardTurnIsLive(got.task)) return false;
     if (!answering && (got.task.humanAsk ?? "").trim()) return false;
     const done = bouncesSinceHuman(got.comments);
-    if (!verbatim && done >= MAX_AUTO_BOUNCES) return false;
+    if (!verbatim && done >= MAX_AUTO_BOUNCES && !isReconcilerOn(deps.db, projectId)) return false;
     const message = verbatim ? why : how.as === "scheduled" ? scheduledBounceMessage(done + 1, why) : redBounceMessage(done + 1, why);
     return sendBackToAgent(projectId, taskId, message);
   }
@@ -212,6 +215,8 @@ export function createCiPhase(deps: CiPhaseDeps) {
    * is bound (a node delivery, a released binding). `land_intent` survives it.
    */
   function sendBackToAgent(projectId: string, taskId: string, message: string): boolean {
+    // A person holds the card or does its work: no agent to send it to, it stays in review.
+    if (deps.svc.agentBarred(taskId)) return false;
     let task: Task;
     try {
       task = deps.svc.reviewDecision({ taskId, by: "system", decision: "reject", comment: message, projectId });
@@ -361,9 +366,13 @@ export function createCiPhase(deps: CiPhaseDeps) {
     // With the merge queue certainly on, its merge group is the measure: the card lands through PR + queue at once.
     // Only "on" counts; "off" and "unknown" keep the measure. The land checks the commit it was cleared on.
     // Already merged through its pull request: the land closes it on that proof, nothing is measured.
-    alreadyMerged: deps.landedByPullRequest ? async (projectId, taskId) => {
+    alreadyMerged: deps.landedByPullRequest || deps.deliveryCarried ? async (projectId, taskId) => {
       const commit = deps.svc.get(taskId, { projectId })?.task.deliveryCommit ?? null;
-      if (!commit || !(await deps.landedByPullRequest!(taskId, commit))) return false;
+      if (!commit) return false;
+      // Brought to main by another pull request: measuring the old branch would only report a conflict.
+      const inMain = !!(await deps.landedByPullRequest?.(taskId, commit))
+        || (isReconcilerOn(deps.db, projectId) && !!(await deps.deliveryCarried?.(taskId).catch(() => false)));
+      if (!inMain) return false;
       ciMeasured.set(taskId, commit);
       return true;
     } : undefined,
@@ -389,7 +398,7 @@ export function createCiPhase(deps: CiPhaseDeps) {
       // The automatic land's gate holds here too: with the scheduled review on, an automatic decision lands only
       // the commit the review cleared. A card that moved to another commit in the phase has no row for it yet.
       const cur = deps.svc.get(taskId, { projectId })?.task;
-      if (cur?.landIntent === "auto" && scheduledReviewOn(projectId) && !(cur.deliveryCommit && cur.checks?.some((r) => r.ok && r.cmd === scheduledReviewCmd(cur.deliveryCommit!)))) {
+      if (cur?.landIntent === "auto" && (scheduledReviewOn(projectId) || isReconcilerOn(deps.db, projectId)) && !(cur.deliveryCommit && cur.checks?.some((r) => r.ok && r.cmd === scheduledReviewCmd(cur.deliveryCommit!)))) {
         try {
           deps.svc.setLandIntent({ taskId, who: null });
           deps.svc.addComment({ taskId, author: "system", kind: "service", content: "Fase CI verde, ma il ripasso a orario non ha ancora liberato questo commit: non atterra finché la sua riga non c'è. Al prossimo ripasso, se lo libera, atterra da sola." });
@@ -885,7 +894,7 @@ export function createCiPhase(deps: CiPhaseDeps) {
    * decision holds for what they saw: a new commit whose changes since then
    * touch a person's place goes back to the person.
    */
-  async function returnToCiPhase(projectId: string, taskId: string): Promise<"ci" | "auto" | "person" | "no"> {
+  async function returnToCiPhase(projectId: string, taskId: string, landWithoutPhase?: () => void): Promise<"ci" | "auto" | "person" | "no"> {
     const t = deps.svc.get(taskId, { projectId })?.task;
     if (!t || t.status !== "review" || !t.landIntent || !t.deliveryCommit) return "no";
     // The decision was "this goes to main", and it is there: the card closes, nothing is measured.
@@ -920,7 +929,11 @@ export function createCiPhase(deps: CiPhaseDeps) {
         return "person";
       }
     }
-    return enterCiPhase(projectId, taskId) ? "ci" : "no";
+    if (enterCiPhase(projectId, taskId)) return "ci";
+    // A board with no CI phase lands directly, for a caller that asks for it, after the same guards.
+    if (!landWithoutPhase || boardCiMode(projectId) !== "off") return "no";
+    landWithoutPhase();
+    return "ci";
   }
 
   /**

@@ -805,14 +805,18 @@ barra in basso sul telefono) SHALL nominare la fase in corso: primo collegamento
 connessione persa, server irraggiungibile (dopo 10 s senza socket), server che si
 riavvia (annunciato dal frame `server:restarting` prima di chiudere), accesso
 revocato (chiusura 4003: definitiva, nessun nuovo tentativo), riallineamento dopo
-la riapertura. Accanto SHALL dire da quanto il filo è caduto, il numero del
-tentativo e fra quanti secondi parte il prossimo, o che un tentativo è in corso, e
+la riapertura. Accanto SHALL dire da quanto il filo è caduto e, dal secondo
+tentativo in poi, il suo numero e fra quanti secondi parte il prossimo, o che un
+tentativo è in corso, e
 SHALL offrire «Riprova ora», che riparte subito e azzera l'attesa.
 
 Lo stato della connessione SHALL avere UNA fonte: lo stato che il gancio della
 socket espone e quello che l'allarme mostra SHALL essere lo stesso, senza un
-secondo stato ritardato accanto. L'allarme SHALL comparire nel render successivo
-al distacco, senza periodo di grazia.
+secondo stato ritardato accanto. Un'interruzione che finisce entro 2 s, all'avvio
+come dopo una perdita e qualunque ne sia la causa, NON SHALL mostrare niente: né
+l'allarme, né la spia, né il riallineamento che la chiude. Oltre i 2 s l'allarme
+SHALL comparire. Un accesso revocato SHALL essere detto subito. La soglia SHALL
+essere una sola, uguale su desktop e telefono.
 
 Un progresso SHALL essere contato solo dove il totale è noto: il riallineamento
 ha tre passi (socket aperta, `welcome`, `ui-state:init`) e si legge «passo N di
@@ -822,10 +826,6 @@ all'avvio, e NON SHALL restare oltre 10 s dall'apertura. Se il server torna su
 una versione diversa, il riallineamento SHALL nominarla. Ogni perdita nuova SHALL
 contare il tempo da sé, non da una perdita precedente. Senza niente da dire
 l'allarme NON SHALL occupare altezza.
-Il primo collegamento all'avvio, finché il primo tentativo è in corso e non è
-fallito, SHALL restare muto per 1 s: un avvio sano non SHALL far comparire e
-sparire la riga (spostava il compositore a ogni ricarica); un primo tentativo
-fallito SHALL essere nominato subito. Non è una grazia sul distacco.
 
 #### Scenario: deploy
 - **GIVEN** il server che annuncia il riavvio e chiude
@@ -843,6 +843,10 @@ fallito SHALL essere nominato subito. Non è una grazia sul distacco.
 #### Scenario: avvio sano
 - **GIVEN** un primo collegamento che riesce
 - **THEN** il riallineamento NON SHALL comparire
+
+#### Scenario: ricaricamento con un collegamento che torna subito
+- **GIVEN** una pagina ricaricata il cui collegamento fallisce e torna entro 2 s
+- **THEN** l'allarme e la spia NON SHALL comparire in nessun fotogramma
 
 ### Requirement: SIDEBAR-COLOR-01 — Il colore scelto per un topic e' uno swatch quadrato, mai un pallino
 
@@ -1010,21 +1014,55 @@ From the registry a chat row SHALL open in place on its own instructions and on 
 
 ### Requirement: TOPIC-DONE-01 - A chat that says it is done is archived
 
-When a chat ends with one of the phrases in `finishedSessionPhrases` (defaults built in), a topic whose last message is an assistant reply containing one of them (not negated) and untouched for 30 minutes SHALL be archived like any other archive. With the setting unset the built-in defaults SHALL apply, and with `off` nothing SHALL be archived by phrase.
+A topic SHALL be archived like any other archive when all of these hold: its last message is an assistant reply untouched for 30 minutes; somebody SAID it is done, either with `declare_close_state` or with one of the phrases in `finishedSessionPhrases` (defaults built in, not negated) in that last message, and nothing took it back (CHAT-CLOSE-02: no person, no wake, no other hook's turn, no failed turn, no question after it); its close verdict is `closable`, so nothing is pending; no work of the session is alive and its todo list has nothing open; its own checkout, when it has one, holds no uncommitted work (a git that does not answer counts as unsaved; a chat in the shared project folder is not read, since a change there cannot be told to be its own); and, when `turn-end` hooks run on that chat, the end-of-work turn is on record after the statement and ended well. That turn is the one asked for by a hook its owner declared `endOfWork` (HOOKS-04): with `turn-end` hooks and none declared so, no chat SHALL be archived by itself. A missing end-of-work turn SHALL be shown beside the button, which it does not block. A chat that is merely quiet SHALL NOT be archived. With the setting unset the built-in defaults SHALL apply, and with `off` nothing SHALL be archived, declared chats included.
 
 #### Scenario: Only the quiet finished chat is archived
 - **GIVEN** three open chats: one ended with the phrase 90 minutes ago, one where the user wrote after the phrase, one ended with it a minute ago
 - **WHEN** the sweep runs
 - **THEN** only the first SHALL be archived
 
+#### Scenario: Said, but still waiting
+- **GIVEN** a chat that ended with the phrase 90 minutes ago and has an open pull request wait, and a quiet chat that never said it is done
+- **WHEN** the sweep runs
+- **THEN** neither SHALL be archived
+
+#### Scenario: The end-of-work turn of a hook
+- **GIVEN** an install with a `turn-end` hook declared `endOfWork` and a chat that said it is done
+- **WHEN** the turn that hook asked for is still running, ended with an error or never started, or only another hook's turn is on record
+- **THEN** the chat SHALL stay open
+- **WHEN** that turn ends well, or the install has no `turn-end` hook
+- **THEN** the chat SHALL be archived after 30 quiet minutes
+
+#### Scenario: Something came after the statement
+- **GIVEN** a chat declared closable an hour ago, after which a person wrote from a channel, a wake brought news, a turn died or a question was left
+- **WHEN** the sweep runs
+- **THEN** it SHALL NOT be archived
+
+#### Scenario: Unsaved work in the chat's own checkout
+- **GIVEN** a finished chat whose own checkout holds an uncommitted file
+- **WHEN** the sweep runs
+- **THEN** it SHALL stay open
+- **WHEN** the work is committed or only tooling files remain
+- **THEN** it SHALL be archived
+
 ### Requirement: TOPIC-LISTED-01 - A chat created for the person shows under its project without being opened
 
-A chat created through `POST /api/topics` inside a project with its first message (`initialMessage`, how a hand-off from another agent arrives) or with `listed: true` SHALL be marked `listed`. A chat that creates or opens a project by an explicit gesture (`create_project`, `open_project`, `/project`) SHALL be marked `listed` with no person's action, whoever the chat's parent is, even when another chat of the project is already listed, so that archiving one leaves the project to the others. A chat that enters a project as its only chat without such a gesture (`PATCH` of `projectPath`, move, auto-bind) SHALL be marked too, and a sub-agent is never marked that way. Archived, standalone, adopted and card chats do not count as another chat of the project, and a standalone or card chat is never marked. A bare chat created in a project without either SHALL NOT be marked, so it stays tab-driven (TOPIC-09), and the sidebar SHALL list a listed chat under its project as a closed row while it has no open tab, whether its turn is running or finished, until it is archived. A board card session, or a sub-agent that only works in a folder, SHALL NOT be listed. A listed sub-agent in a project SHALL be drawn under the project, not under its parent and not left out with an agent's sessions; its chat SHALL NOT be archived by the end of its turn, by `stop_agent` or by the ended sub-agents sweep, so a resume by its parent finds the project where it was; once the person archives it, a later resume SHALL NOT list it again. `PATCH /api/topics/:id` with `listed` SHALL set or clear the mark.
+A chat created through `POST /api/topics` inside a project with its first message (`initialMessage`, how a hand-off from another agent arrives) or with `listed: true` SHALL be marked `listed`. A chat that creates or opens a project by an explicit gesture (`create_project`, `open_project`, `/project`) SHALL be marked `listed` with no person's action, whoever the chat's parent is, even when another chat of the project is already listed, so that archiving one leaves the project to the others. A chat that enters a project with no other listed chat without such a gesture (`PATCH` of `projectPath`, move, auto-bind) SHALL be marked too, and a sub-agent is never marked that way. Unlisted, archived, standalone, sub-agent, adopted and card chats do not count as another listed chat, and a standalone or card chat is never marked. A bare chat created in a project without either SHALL NOT be marked, so it stays tab-driven (TOPIC-09), and the sidebar SHALL list a listed chat under its project as a closed row while it has no open tab, whether its turn is running or finished, until it is archived. A board card session, or a sub-agent that only works in a folder, SHALL NOT be listed. A listed sub-agent in a project SHALL be drawn under the project, not under its parent and not left out with an agent's sessions; its chat SHALL NOT be archived by the end of its turn, by `stop_agent` or by the ended sub-agents sweep, so a resume by its parent finds the project where it was; once the person archives it, a later resume SHALL NOT list it again. `PATCH /api/topics/:id` with `listed` SHALL set or clear the mark.
 
 #### Scenario: A handed-over chat is visible with no tab
 - **GIVEN** a chat created with `POST /api/topics` in a project, never opened, and a board card session in the same project
 - **WHEN** the sidebar is built
 - **THEN** the project row SHALL hold the handed-over chat as a closed row, and SHALL NOT hold the card session
+
+#### Scenario: An unlisted chat already there does not hide the newcomer
+- **GIVEN** a project with a live chat that was never opened and is not `listed`
+- **WHEN** another chat is moved into the project
+- **THEN** the moved chat SHALL be `listed`
+
+#### Scenario: A chat an agent hands over sits under the project, not with the agent
+- **GIVEN** a chat in an agent's folder
+- **WHEN** a chat is created with `POST /api/topics` for a project, with its first message, and later renamed
+- **THEN** the project row SHALL hold it with no tab, and it SHALL NOT be one of the agent's sessions
 
 #### Scenario: A project made by a sub-agent of an agent's chat is visible
 - **GIVEN** a sub-agent (a `subagents` row) whose parent is a chat in an agent's folder

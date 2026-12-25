@@ -7,7 +7,7 @@
       "1440": "review-1440.jpg",
       "3440": "review-3440.jpg"
     },
-    "reference": "review-1440.jpg"
+    "reference": "before-1440.jpg"
   },
   {
     "component": "client/src/ui/primitives/Field.tsx",
@@ -17,6 +17,6 @@
       "1440": "review-1440.jpg",
       "3440": "review-3440.jpg"
     },
-    "reference": "review-1440.jpg"
+    "reference": "before-1440.jpg"
   }
 ]

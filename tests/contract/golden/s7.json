@@ -9,5 +9,1847 @@
   "body": {
    "error": "No topic bound to this session"
   }
+ },
+ "POST a chat bound to the fixture project": {
+  "request": "POST /api/topics",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "archived": "boolean",
+   "color": "string",
+   "contextFiles": [],
+   "createdAt": "string",
+   "icon": "string",
+   "id": "string",
+   "links": [],
+   "name": "string",
+   "parentId": "null",
+   "pinnedMessages": [],
+   "projectPath": "string",
+   "provider": "null",
+   "sessionKey": "string",
+   "slug": "string",
+   "sortOrder": "number",
+   "systemPrompt": "string",
+   "updatedAt": "string"
+  }
+ },
+ "POST run a script without its name": {
+  "request": "POST /api/scripts/run",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "projectPath and scriptName required"
+  }
+ },
+ "POST run a script that is not there": {
+  "request": "POST /api/scripts/run",
+  "status": 500,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Failed to spawn: Script \"nope\" non trovato in questo progetto"
+  }
+ },
+ "POST run a script": {
+  "request": "POST /api/scripts/run",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "pid": "number",
+   "processId": "string",
+   "scriptName": "string",
+   "startedAt": "string"
+  }
+ },
+ "GET wait for the script": {
+  "request": "GET /api/sessions/topic:<id>/scripts/<uuid>/wait",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "exitCode": 0,
+   "offset": 1,
+   "output": "said",
+   "processId": "<uuid>",
+   "reason": "exit",
+   "scriptName": "say",
+   "status": "done",
+   "truncatedLines": 0,
+   "waitedMs": "<n>"
+  }
+ },
+ "GET output of the script": {
+  "request": "GET /api/scripts/<uuid>/output",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "done": true,
+   "exitCode": 0,
+   "offset": 1,
+   "output": "said",
+   "pending": "",
+   "startedAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "status": "done",
+   "truncatedLines": 0
+  }
+ },
+ "GET output of the script past its end": {
+  "request": "GET /api/scripts/<uuid>/output",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "done": true,
+   "exitCode": 0,
+   "offset": 1,
+   "output": "",
+   "pending": "",
+   "startedAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "status": "done",
+   "truncatedLines": 0
+  }
+ },
+ "GET how the script ended": {
+  "request": "GET /api/scripts/<uuid>/end",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "completedAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "exitCode": 0,
+   "processId": "<uuid>",
+   "startedAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "status": "done"
+  }
+ },
+ "GET output of the script, by session": {
+  "request": "GET /api/sessions/topic:<id>/scripts/<uuid>/output",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "done": true,
+   "exitCode": 0,
+   "offset": 1,
+   "output": "said",
+   "pending": "",
+   "startedAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "status": "done",
+   "truncatedLines": 0
+  }
+ },
+ "GET output of an unknown process": {
+  "request": "GET /api/scripts/<uuid>/output",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Process not found"
+  }
+ },
+ "GET end of an unknown process": {
+  "request": "GET /api/scripts/<uuid>/end",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Process not found"
+  }
+ },
+ "POST stop an unknown process": {
+  "request": "POST /api/scripts/<uuid>/stop",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Process not found or already stopped"
+  }
+ },
+ "POST run a script that stays up": {
+  "request": "POST /api/scripts/run",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "pid": "number",
+   "processId": "string",
+   "scriptName": "string",
+   "startedAt": "string"
+  }
+ },
+ "GET wait until a line shows": {
+  "request": "GET /api/sessions/topic:<id>/scripts/<uuid>/wait",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "offset": 1,
+   "output": "held",
+   "processId": "<uuid>",
+   "reason": "match",
+   "scriptName": "hold",
+   "status": "running",
+   "truncatedLines": 0,
+   "waitedMs": "<n>"
+  }
+ },
+ "GET wait that runs out": {
+  "request": "GET /api/sessions/topic:<id>/scripts/<uuid>/wait",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "offset": 1,
+   "output": "held",
+   "processId": "<uuid>",
+   "reason": "timeout",
+   "scriptName": "hold",
+   "status": "running",
+   "truncatedLines": 0,
+   "waitedMs": "<n>"
+  }
+ },
+ "GET wait with a bad pattern": {
+  "request": "GET /api/sessions/topic:<id>/scripts/<uuid>/wait",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "until: not a valid regular expression (Invalid regular expression: missing ))"
+  }
+ },
+ "POST stop the script": {
+  "request": "POST /api/scripts/<uuid>/stop",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "GET wait after the stop": {
+  "request": "GET /api/sessions/topic:<id>/scripts/<uuid>/wait",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "exitCode": 143,
+   "offset": 2,
+   "output": "held\nmake: *** [Makefile:5: hold] Terminated",
+   "processId": "<uuid>",
+   "reason": "exit",
+   "scriptName": "hold",
+   "status": "error",
+   "truncatedLines": 0,
+   "waitedMs": "<n>"
+  }
+ },
+ "GET how the stopped script ended": {
+  "request": "GET /api/scripts/<uuid>/end",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "completedAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "exitCode": 143,
+   "processId": "<uuid>",
+   "startedAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "status": "error"
+  }
+ },
+ "POST stop it a second time": {
+  "request": "POST /api/scripts/<uuid>/stop",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Process not found or already stopped"
+  }
+ },
+ "POST run a script by session without its name": {
+  "request": "POST /api/sessions/topic:<id>/scripts/run",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "scriptName (string) is required"
+  }
+ },
+ "POST run an undeclared script by session": {
+  "request": "POST /api/sessions/topic:<id>/scripts/run",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "available": [
+    "Makefile#say",
+    "Makefile#hold"
+   ],
+   "error": "The script \"nope\" is not declared in this project"
+  }
+ },
+ "POST run a script of an unbound session": {
+  "request": "POST /api/sessions/contract/scripts/run",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "No topic bound to this session"
+  }
+ },
+ "POST run a script by session": {
+  "request": "POST /api/sessions/topic:<id>/scripts/run",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "pid": "number",
+   "processId": "string",
+   "scriptName": "string",
+   "startedAt": "string"
+  }
+ },
+ "GET scripts of the session": {
+  "request": "GET /api/sessions/topic:<id>/scripts",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "portsInUse",
+   "scripts"
+  ]
+ },
+ "GET wait until the script by session is up": {
+  "request": "GET /api/sessions/topic:<id>/scripts/<uuid>/wait",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "offset": 1,
+   "output": "held",
+   "processId": "<uuid>",
+   "reason": "match",
+   "scriptName": "hold",
+   "status": "running",
+   "truncatedLines": 0,
+   "waitedMs": "<n>"
+  }
+ },
+ "POST stop the script by session": {
+  "request": "POST /api/sessions/topic:<id>/scripts/<uuid>/stop",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "GET wait after the stop by session": {
+  "request": "GET /api/sessions/topic:<id>/scripts/<uuid>/wait",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "exitCode": 143,
+   "offset": 2,
+   "output": "held\nmake: *** [Makefile:5: hold] Terminated",
+   "processId": "<uuid>",
+   "reason": "exit",
+   "scriptName": "hold",
+   "status": "error",
+   "truncatedLines": 0,
+   "waitedMs": "<n>"
+  }
+ },
+ "POST stop by session a second time": {
+  "request": "POST /api/sessions/topic:<id>/scripts/<uuid>/stop",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Process not found in this project or already stopped"
+  }
+ },
+ "GET output of an unknown process, by session": {
+  "request": "GET /api/sessions/topic:<id>/scripts/<uuid>/output",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Process not found in this project"
+  }
+ },
+ "GET wait for an unknown process": {
+  "request": "GET /api/sessions/topic:<id>/scripts/<uuid>/wait",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Process not found in this project"
+  }
+ },
+ "POST run an empty command": {
+  "request": "POST /api/sessions/topic:<id>/commands/run",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "command (non-empty string) is required"
+  }
+ },
+ "POST run a command outside the project": {
+  "request": "POST /api/sessions/topic:<id>/commands/run",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "cwd must be an existing directory inside <scratch>/projects/scripts"
+  }
+ },
+ "POST run a command of an unbound session": {
+  "request": "POST /api/sessions/contract/commands/run",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "No topic bound to this session"
+  }
+ },
+ "POST run a command": {
+  "request": "POST /api/sessions/topic:<id>/commands/run",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "pid": "number",
+   "processId": "string",
+   "scriptName": "string",
+   "startedAt": "string",
+   "wake": "boolean"
+  }
+ },
+ "GET wait for the command": {
+  "request": "GET /api/sessions/topic:<id>/scripts/<uuid>/wait",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "exitCode": 0,
+   "offset": 1,
+   "output": "contract",
+   "processId": "<uuid>",
+   "reason": "exit",
+   "scriptName": "say contract",
+   "status": "done",
+   "truncatedLines": 0,
+   "waitedMs": "<n>"
+  }
+ },
+ "GET output of the command": {
+  "request": "GET /api/sessions/topic:<id>/scripts/<uuid>/output",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "done": true,
+   "exitCode": 0,
+   "offset": 1,
+   "output": "contract",
+   "pending": "",
+   "startedAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "status": "done",
+   "truncatedLines": 0
+  }
+ },
+ "POST acquire a heavy slot": {
+  "request": "POST /api/heavy-slot/acquire",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "id": "string",
+   "state": "string",
+   "waitedMs": "number"
+  }
+ },
+ "GET the slot is held": {
+  "request": "GET /api/heavy-slot",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "config": {
+    "checkCostGB": "number",
+    "cpuCeilingPct": "number",
+    "criticalMemGB": "number",
+    "leaseTtlMs": "number",
+    "maxRunMs": "number",
+    "maxSlots": "number",
+    "memFloorGB": "number",
+    "waiterTtlMs": "number",
+    "warmupMs": "number"
+   },
+   "held": [
+    {
+     "id": "string",
+     "label": "string",
+     "pid": "null",
+     "renewed": "number",
+     "since": "number"
+    }
+   ],
+   "waiting": []
+  }
+ },
+ "POST renew the slot": {
+  "request": "POST /api/heavy-slot/renew",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "POST release the slot": {
+  "request": "POST /api/heavy-slot/release",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "POST renew a released slot": {
+  "request": "POST /api/heavy-slot/renew",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": false
+  }
+ },
+ "POST release a released slot": {
+  "request": "POST /api/heavy-slot/release",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": false
+  }
+ },
+ "GET no slot is held": {
+  "request": "GET /api/heavy-slot",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "config": {
+    "checkCostGB": "number",
+    "cpuCeilingPct": "number",
+    "criticalMemGB": "number",
+    "leaseTtlMs": "number",
+    "maxRunMs": "number",
+    "maxSlots": "number",
+    "memFloorGB": "number",
+    "waiterTtlMs": "number",
+    "warmupMs": "number"
+   },
+   "held": [],
+   "waiting": []
+  }
+ },
+ "POST release without an id": {
+  "request": "POST /api/heavy-slot/release",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": false
+  }
+ },
+ "GET acquire with the wrong method": {
+  "request": "GET /api/heavy-slot/acquire",
+  "status": 404,
+  "headers": {
+   "content-type": "text/plain;charset=utf-8"
+  },
+  "body": "Not Found"
+ },
+ "GET top sessions": {
+  "request": "GET /api/usage/top-sessions",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "generatedAt": "string",
+   "sessions": [
+    {
+     "avgContext": "number",
+     "cwd": "string",
+     "dominatesProject": "boolean",
+     "hog": "boolean",
+     "id": "string",
+     "model": "string",
+     "openMs": "number",
+     "origin": "string",
+     "points24h": "number",
+     "shareOfProject": "number",
+     "title": "string",
+     "weekShare": "number"
+    }
+   ]
+  }
+ },
+ "POST send to a session that is not listed": {
+  "request": "POST /api/usage/top-sessions/send",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "sessionId must be one of the listed sessions and text is required"
+  }
+ },
+ "POST send nothing to a session": {
+  "request": "POST /api/usage/top-sessions/send",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "sessionId must be one of the listed sessions and text is required"
+  }
+ },
+ "POST send to an idle session": {
+  "request": "POST /api/usage/top-sessions/send",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "POST send to an open session": {
+  "request": "POST /api/usage/top-sessions/send",
+  "status": 409,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "This session is open right now: write in the open session instead of resuming it a second time.",
+   "live": true,
+   "ok": false
+  }
+ },
+ "POST record a call without a model": {
+  "request": "POST /api/usage/records",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "model required"
+  }
+ },
+ "POST record a call without a sender": {
+  "request": "POST /api/usage/records",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "sender required"
+  }
+ },
+ "POST record a call": {
+  "request": "POST /api/usage/records",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "duplicate": false,
+   "id": "contract-one"
+  }
+ },
+ "POST record the same call again": {
+  "request": "POST /api/usage/records",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "duplicate": true,
+   "id": "contract-one"
+  }
+ },
+ "POST record a call of a second person": {
+  "request": "POST /api/usage/records",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "duplicate": false,
+   "id": "contract-two"
+  }
+ },
+ "GET people after the records": {
+  "request": "GET /api/usage/people",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "attributedPoints": "null",
+   "cachedAt": "string",
+   "days": "number",
+   "people": [
+    {
+     "accountPct": "null",
+     "canMerge": "boolean",
+     "name": "string",
+     "personId": "string",
+     "sharePct": "number",
+     "weighted": "number"
+    }
+   ],
+   "quotaHistory": "boolean",
+   "since": "string",
+   "totalPoints": "null",
+   "until": "string"
+  }
+ },
+ "GET one person's requests": {
+  "request": "GET /api/usage/people/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "attributedPoints": null,
+   "cachedAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "days": 7,
+   "name": "Fixture One",
+   "personId": "<uuid>",
+   "quotaHistory": false,
+   "requests": [
+    {
+     "accountPct": null,
+     "at": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+     "calls": 1,
+     "chatKey": "external",
+     "chatName": "external",
+     "request": "a request",
+     "requestId": null,
+     "weighted": 600
+    }
+   ],
+   "since": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "totalPoints": null,
+   "until": "<time dddd-dd-ddTdd:dd:dd.dddZ>"
+  }
+ },
+ "GET calls with no author": {
+  "request": "GET /api/usage/people/none",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "attributedPoints": null,
+   "cachedAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "days": 7,
+   "name": "senza autore",
+   "personId": null,
+   "quotaHistory": false,
+   "requests": [],
+   "since": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "totalPoints": null,
+   "until": "<time dddd-dd-ddTdd:dd:dd.dddZ>"
+  }
+ },
+ "GET an unknown person": {
+  "request": "GET /api/usage/people/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "attributedPoints": null,
+   "cachedAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "days": 7,
+   "name": "<uuid>",
+   "personId": "<uuid>",
+   "quotaHistory": false,
+   "requests": [],
+   "since": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "totalPoints": null,
+   "until": "<time dddd-dd-ddTdd:dd:dd.dddZ>"
+  }
+ },
+ "POST merge without the two people": {
+  "request": "POST /api/usage/people/merge",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "two different people required"
+  }
+ },
+ "POST merge an unknown person": {
+  "request": "POST /api/usage/people/merge",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "person not found"
+  }
+ },
+ "POST merge two people": {
+  "request": "POST /api/usage/people/merge",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "into": "<uuid>",
+   "moved": {
+    "identities": 1,
+    "messages": 0,
+    "tasks": 0,
+    "usageRecords": 1
+   }
+  }
+ },
+ "GET requests after the merge": {
+  "request": "GET /api/usage/people/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "attributedPoints": null,
+   "cachedAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "days": 7,
+   "name": "Fixture One",
+   "personId": "<uuid>",
+   "quotaHistory": false,
+   "requests": [
+    {
+     "accountPct": null,
+     "at": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+     "calls": 2,
+     "chatKey": "external",
+     "chatName": "external",
+     "request": "a request",
+     "requestId": null,
+     "weighted": 660
+    }
+   ],
+   "since": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "totalPoints": null,
+   "until": "<time dddd-dd-ddTdd:dd:dd.dddZ>"
+  }
+ },
+ "GET the merged person is gone": {
+  "request": "GET /api/usage/people/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "attributedPoints": null,
+   "cachedAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "days": 7,
+   "name": "<uuid>",
+   "personId": "<uuid>",
+   "quotaHistory": false,
+   "requests": [],
+   "since": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "totalPoints": null,
+   "until": "<time dddd-dd-ddTdd:dd:dd.dddZ>"
+  }
+ },
+ "POST reply before any digest": {
+  "request": "POST /api/digest/reply",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "applied": [],
+   "errors": [
+    "No digest has been sent yet."
+   ],
+   "ok": false,
+   "understood": false
+  }
+ },
+ "POST reply without a text": {
+  "request": "POST /api/digest/reply",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "applied": [],
+   "errors": [
+    "text is required"
+   ],
+   "ok": false
+  }
+ },
+ "POST send a digest with nothing to say": {
+  "request": "POST /api/digest/send",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "state": "nothing",
+   "text": ""
+  }
+ },
+ "PATCH board without dispatch": {
+  "request": "PATCH /api/boards/contract/settings",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "autoDispatch": "boolean",
+   "backlogTriage": "boolean",
+   "delegateSightOk": "boolean",
+   "deployCommand": "string",
+   "dispatchAutoMerge": "boolean",
+   "dispatchClientBoard": "boolean",
+   "dispatchEffort": "string",
+   "dispatchFallbackOrder": "null",
+   "dispatchFanOut": "number",
+   "dispatchIdleMin": "number",
+   "dispatchMachineId": "null",
+   "dispatchMcp": "string",
+   "dispatchModel": "string",
+   "dispatchOverflow": "boolean",
+   "dispatchPaused": "boolean",
+   "dispatchPlacement": "string",
+   "dispatchRetryBackoffS": "number",
+   "dispatchRetryCap": "number",
+   "dispatchStayLocal": "boolean",
+   "dispatchTimeoutMin": "number",
+   "dispatchTopicsRouting": "null",
+   "dispatchUseWorktree": "boolean",
+   "kickoffRules": "string",
+   "language": "string",
+   "nightMode": "boolean",
+   "nightModeStartedAt": "null",
+   "nightModeUntil": "string",
+   "projectId": "string",
+   "requireApprovalForDone": "boolean",
+   "requireReviewBeforeDone": "boolean",
+   "reviewChecks": []
+  }
+ },
+ "POST a card in progress": {
+  "request": "POST /api/boards/contract/tasks",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "agentCacheReadTokens": "number",
+   "agentCostCents": "number",
+   "agentMs": "number",
+   "agentTokens": "number",
+   "archived": "boolean",
+   "assignedTo": "null",
+   "assignedTopicId": "null",
+   "autoMergeIntent": "string",
+   "awaitingAnswer": "boolean",
+   "blockedBy": "null",
+   "blockedByTaskId": "null",
+   "checks": "null",
+   "checksAt": "null",
+   "checksCommit": "null",
+   "checksState": "null",
+   "createdAt": "string",
+   "createdBy": "string",
+   "createdMissing": [
+    "string"
+   ],
+   "deliveredBy": "null",
+   "deliveredReason": "null",
+   "deliveryBranch": "null",
+   "deliveryCommit": "null",
+   "deliveryDeletions": "null",
+   "deliveryFilesChanged": "null",
+   "deliveryInsertions": "null",
+   "deliveryUncommittedFiles": "null",
+   "deployState": "null",
+   "description": "null",
+   "descriptionPreview": "null",
+   "dispatchAttempts": "number",
+   "dispatchDeferredUntil": "null",
+   "dispatchError": "null",
+   "dispatchState": "null",
+   "dispatchWeight": "null",
+   "doneActor": "null",
+   "effort": "null",
+   "id": "string",
+   "kanbanOrder": "number",
+   "labels": [],
+   "landingState": "null",
+   "machineId": "null",
+   "model": "null",
+   "parentTaskId": "null",
+   "planFirst": "boolean",
+   "previewImage": "null",
+   "previewRejected": [],
+   "previewRetiredAt": "null",
+   "previewRetiredReason": "null",
+   "priority": "number",
+   "priorityAuto": "boolean",
+   "projectId": "string",
+   "queueReason": {
+    "key": "string",
+    "kind": "string",
+    "params": {
+     "n": "number"
+    },
+    "tone": "string"
+   },
+   "recentComments": [],
+   "reopenedActor": "null",
+   "reopenedAt": "null",
+   "reopenedBy": "null",
+   "reuseBlockerContext": "boolean",
+   "reviewAt": "null",
+   "status": "string",
+   "stayLocal": "boolean",
+   "subtaskCount": "number",
+   "subtaskDoneCount": "number",
+   "subtaskWork": "null",
+   "text": "string",
+   "topicId": "null",
+   "topicsRouting": "null",
+   "updatedAt": "string",
+   "urlProbeStatus": "null",
+   "userCommentCount": "number",
+   "waitReason": "null",
+   "waitSince": "null",
+   "waitStreak": "number",
+   "waitingOnCount": "number"
+  }
+ },
+ "POST the card asks": {
+  "request": "POST /api/boards/contract/tasks/<uuid>/comments",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "actorDeviceName": "null",
+   "actorPersonName": "null",
+   "agentNote": "null",
+   "author": "string",
+   "content": "string",
+   "createdAt": "string",
+   "delivery": "string",
+   "id": "string",
+   "kind": "string",
+   "media": [],
+   "mentions": [],
+   "messageId": "null",
+   "origin": "string",
+   "quiet": "null",
+   "taskId": "string"
+  }
+ },
+ "POST send a digest with no adapter": {
+  "request": "POST /api/digest/send",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "state": "string",
+   "text": "string"
+  }
+ },
+ "POST nothing was kept without an adapter": {
+  "request": "POST /api/digest/reply",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "applied": [],
+   "errors": [
+    "No digest has been sent yet."
+   ],
+   "ok": false,
+   "understood": false
+  }
+ },
+ "PUT set a delivery adapter without a person": {
+  "request": "PUT /api/app-settings",
+  "status": 403,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "person_only",
+   "error": "loosening an agent permission, approval mode, deletable folders, the worktree cleanup or the jobs agents may start is a control on the agents: only the person can do it, from the Topics app. A request carrying an agent credential is refused"
+  }
+ },
+ "POST still no adapter after the refusal": {
+  "request": "POST /api/digest/reply",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "applied": [],
+   "errors": [
+    "No digest has been sent yet."
+   ],
+   "ok": false,
+   "understood": false
+  }
+ },
+ "PUT set a delivery adapter": {
+  "request": "PUT /api/app-settings",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "default": "string",
+   "ok": "boolean",
+   "settings": {
+    "agentBinPaths": "null",
+    "agentDeletableFolders": "null",
+    "agentRuntime": "null",
+    "aiProvider": "null",
+    "browserStoreCacheReapEnabled": "null",
+    "browserStoreReapAfterDays": "null",
+    "browserStoreReapEnabled": "null",
+    "calendarEnabled": "null",
+    "calendarFeedUrl": "null",
+    "calendarHorizonDays": "null",
+    "calendarRefreshMinutes": "null",
+    "cargoTargetMode": "null",
+    "claudeCodeEnabled": "null",
+    "claudeCodePermissionMode": "null",
+    "claudeEffort": "null",
+    "claudeMaxTokens": "null",
+    "claudeModel": "null",
+    "claudeWorktreeHooks": "null",
+    "codexApprovalMode": "null",
+    "codexModel": "null",
+    "codexReasoningEffort": "null",
+    "commandMaxMinutes": "null",
+    "defaultPermissionPolicy": "null",
+    "discordDetailLevel": "null",
+    "discordPresenceEnabled": "null",
+    "dockCount": "null",
+    "finishedSeenAfterHours": "null",
+    "finishedSessionPhrases": "null",
+    "firstRunDoneAt": "null",
+    "gcForeign": "null",
+    "keepAwakeEnabled": "null",
+    "machineHealth": "null",
+    "mailboxes": "null",
+    "memGateCompressorPct": "null",
+    "memGateFreeMb": "null",
+    "memGatePressureLevel": "null",
+    "memGateSwapGrowthMb": "null",
+    "memGateSwapGrowthMin": "null",
+    "museModel": "null",
+    "openaiMaxTokens": "null",
+    "openaiModel": "null",
+    "outputLanguage": "null",
+    "ownerNames": "null",
+    "preJobAwakeMinutes": "null",
+    "processReaper": "null",
+    "productionCheckout": "null",
+    "profilePublishCost": "boolean",
+    "profileShareToken": "null",
+    "quotaDefaultLimit": "null",
+    "quotaDefaultUnit": "null",
+    "relayedTurnOpenings": "null",
+    "reservedAskClasses": "null",
+    "scheduleWakeEnabled": "null",
+    "scheduledDelivery": "string",
+    "securityAlertsProjectId": "null",
+    "sessionDefaultEffort": "null",
+    "sessionDefaultFast": "null",
+    "sessionDefaultModel": "null",
+    "sessionDefaultProvider": "null",
+    "subagentCapUnit": "null",
+    "subagentChainCap": "null",
+    "subagentChildCap": "null",
+    "subagentParentCap": "null",
+    "taskSubagentModel": "null",
+    "timeZone": "null",
+    "topicsCheck": "null",
+    "turnCheckpointsEnabled": "null",
+    "worktreeAbandonDays": "null",
+    "worktreeDiskFloorGb": "null",
+    "worktreeGcMode": "null",
+    "worktreeMaxPerProject": "null",
+    "worktreeQuarantineDays": "null",
+    "worktreeRoot": "null"
+   }
+  }
+ },
+ "POST send a digest": {
+  "request": "POST /api/digest/send",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "state": "string",
+   "text": "string"
+  }
+ },
+ "POST reply with a number that is not there": {
+  "request": "POST /api/digest/reply",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "applied": [],
+   "errors": [
+    "There is no 9.9 in the last digest."
+   ],
+   "ok": false,
+   "understood": false
+  }
+ },
+ "POST reply to the digest": {
+  "request": "POST /api/digest/reply",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "applied": [
+    {
+     "action": "answered",
+     "content": "second",
+     "delivery": "note",
+     "n": "1.1",
+     "title": "Contract card"
+    }
+   ],
+   "errors": [],
+   "ok": true,
+   "understood": true
+  }
+ },
+ "GET nothing waits after the reply": {
+  "request": "GET /api/needs-you",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": []
+ },
+ "POST reply to an item already answered": {
+  "request": "POST /api/digest/reply",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "applied": [],
+   "errors": [
+    "1.1 (Contract card) no longer waits for you."
+   ],
+   "ok": false,
+   "understood": true
+  }
+ },
+ "GET hub usage without switchboard": {
+  "request": "GET /api/hub-usage",
+  "status": 503,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "switchboard not available on this server",
+   "upstream": "switchboard"
+  }
+ },
+ "GET hub usage as csv without switchboard": {
+  "request": "GET /api/hub-usage.csv",
+  "status": 503,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "switchboard not available on this server",
+   "upstream": "switchboard"
+  }
+ },
+ "POST open a waiting item that is not json": {
+  "request": "POST /api/hub/attesa",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "invalid JSON"
+  }
+ },
+ "POST open a waiting item without a title": {
+  "request": "POST /api/hub/attesa",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "title required"
+  }
+ },
+ "POST open a waiting item": {
+  "request": "POST /api/hub/attesa",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "at": "<ms>",
+   "from": "contract",
+   "id": "<hex>",
+   "key": "contract",
+   "link": null,
+   "ok": true,
+   "seenAt": "<ms>",
+   "tipo": "decisione",
+   "title": "Pick one",
+   "why": "Contract."
+  }
+ },
+ "GET what waits after the open": {
+  "request": "GET /api/needs-you",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   {
+    "class": null,
+    "due": null,
+    "key": "entry:<hex>",
+    "link": null,
+    "reason": "decision",
+    "recommended": null,
+    "since": "<ms>",
+    "source": "entry",
+    "taskId": null,
+    "title": "Pick one"
+   }
+  ]
+ },
+ "POST close without a reference": {
+  "request": "POST /api/hub/attesa",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "ref required"
+  }
+ },
+ "POST close the waiting item": {
+  "request": "POST /api/hub/attesa",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "GET what waits after the close": {
+  "request": "GET /api/needs-you",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": []
+ },
+ "POST close an item the inbox does not know": {
+  "request": "POST /api/hub/attesa",
+  "status": 503,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "hub not available on this server",
+   "upstream": "hub"
+  }
+ },
+ "GET mail rules without a mailbox": {
+  "request": "GET /api/mail-rules",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "mailboxes": [],
+   "rules": []
+  }
+ },
+ "POST a rule for an undeclared mailbox": {
+  "request": "POST /api/mail-rules",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "refused",
+   "message": "the mailbox \"fixture\" is not declared"
+  }
+ },
+ "PUT declare a mailbox": {
+  "request": "PUT /api/app-settings",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "default": "string",
+   "ok": "boolean",
+   "settings": {
+    "agentBinPaths": "null",
+    "agentDeletableFolders": "null",
+    "agentRuntime": "null",
+    "aiProvider": "null",
+    "browserStoreCacheReapEnabled": "null",
+    "browserStoreReapAfterDays": "null",
+    "browserStoreReapEnabled": "null",
+    "calendarEnabled": "null",
+    "calendarFeedUrl": "null",
+    "calendarHorizonDays": "null",
+    "calendarRefreshMinutes": "null",
+    "cargoTargetMode": "null",
+    "claudeCodeEnabled": "null",
+    "claudeCodePermissionMode": "null",
+    "claudeEffort": "null",
+    "claudeMaxTokens": "null",
+    "claudeModel": "null",
+    "claudeWorktreeHooks": "null",
+    "codexApprovalMode": "null",
+    "codexModel": "null",
+    "codexReasoningEffort": "null",
+    "commandMaxMinutes": "null",
+    "defaultPermissionPolicy": "null",
+    "discordDetailLevel": "null",
+    "discordPresenceEnabled": "null",
+    "dockCount": "null",
+    "finishedSeenAfterHours": "null",
+    "finishedSessionPhrases": "null",
+    "firstRunDoneAt": "null",
+    "gcForeign": "null",
+    "keepAwakeEnabled": "null",
+    "machineHealth": "null",
+    "mailboxes": "string",
+    "memGateCompressorPct": "null",
+    "memGateFreeMb": "null",
+    "memGatePressureLevel": "null",
+    "memGateSwapGrowthMb": "null",
+    "memGateSwapGrowthMin": "null",
+    "museModel": "null",
+    "openaiMaxTokens": "null",
+    "openaiModel": "null",
+    "outputLanguage": "null",
+    "ownerNames": "null",
+    "preJobAwakeMinutes": "null",
+    "processReaper": "null",
+    "productionCheckout": "null",
+    "profilePublishCost": "boolean",
+    "profileShareToken": "null",
+    "quotaDefaultLimit": "null",
+    "quotaDefaultUnit": "null",
+    "relayedTurnOpenings": "null",
+    "reservedAskClasses": "null",
+    "scheduleWakeEnabled": "null",
+    "scheduledDelivery": "string",
+    "securityAlertsProjectId": "null",
+    "sessionDefaultEffort": "null",
+    "sessionDefaultFast": "null",
+    "sessionDefaultModel": "null",
+    "sessionDefaultProvider": "null",
+    "subagentCapUnit": "null",
+    "subagentChainCap": "null",
+    "subagentChildCap": "null",
+    "subagentParentCap": "null",
+    "taskSubagentModel": "null",
+    "timeZone": "null",
+    "topicsCheck": "null",
+    "turnCheckpointsEnabled": "null",
+    "worktreeAbandonDays": "null",
+    "worktreeDiskFloorGb": "null",
+    "worktreeGcMode": "null",
+    "worktreeMaxPerProject": "null",
+    "worktreeQuarantineDays": "null",
+    "worktreeRoot": "null"
+   }
+  }
+ },
+ "POST a rule without a condition": {
+  "request": "POST /api/mail-rules",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "refused",
+   "message": "the rule has no condition: it would act on every message"
+  }
+ },
+ "POST create a mail rule": {
+  "request": "POST /api/mail-rules",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "actions": [
+    {
+     "kind": "alert"
+    }
+   ],
+   "condition": {
+    "subjectContains": "invoice"
+   },
+   "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "enabled": true,
+   "id": "<uuid>",
+   "mailbox": "fixture",
+   "name": "Alert on invoices",
+   "position": 1,
+   "stop": false
+  }
+ },
+ "GET mail rules after the create": {
+  "request": "GET /api/mail-rules",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "mailboxes": [
+    {
+     "canDraft": false,
+     "hasModel": false,
+     "name": "fixture"
+    }
+   ],
+   "rules": [
+    {
+     "actions": [
+      {
+       "kind": "alert"
+      }
+     ],
+     "condition": {
+      "subjectContains": "invoice"
+     },
+     "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+     "enabled": true,
+     "id": "<uuid>",
+     "mailbox": "fixture",
+     "name": "Alert on invoices",
+     "position": 1,
+     "stop": false
+    }
+   ]
+  }
+ },
+ "GET engine log": {
+  "request": "GET /api/system/engine-log",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "exists": true,
+   "lines": [
+    {
+     "agent": null,
+     "chat": null,
+     "level": "error",
+     "text": "turn failed: boom",
+     "time": "<time dddd-dd-dd dd:dd:dd>"
+    }
+   ],
+   "path": "<scratch>/Library/Application Support/jarvis-channels/engine.log"
+  }
+ },
+ "GET engine log of an agent with no lines": {
+  "request": "GET /api/system/engine-log",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "exists": true,
+   "lines": [],
+   "path": "<scratch>/Library/Application Support/jarvis-channels/engine.log"
+  }
+ },
+ "POST engine log with the wrong method": {
+  "request": "POST /api/system/engine-log",
+  "status": 404,
+  "headers": {
+   "content-type": "text/plain;charset=utf-8"
+  },
+  "body": "Not Found"
+ },
+ "GET scheduled wake": {
+  "request": "GET /api/system/power",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "scheduleWake": {
+    "blockedReason": null,
+    "enabled": false,
+    "scheduledFor": null
+   }
+  }
+ },
+ "POST scheduled wake with the wrong method": {
+  "request": "POST /api/system/power",
+  "status": 404,
+  "headers": {
+   "content-type": "text/plain;charset=utf-8"
+  },
+  "body": "Not Found"
+ },
+ "GET agents health, fresh": {
+  "request": "GET /api/system/agents-health",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "count": 0,
+   "problems": [],
+   "types": [
+    "job-without-agent",
+    "chat-unnamed",
+    "source-contradiction",
+    "memory-unreceived",
+    "memory-index-missing",
+    "memory-index-over-limit",
+    "memory-index-near-limit",
+    "memory-injects-without-source",
+    "tool-down",
+    "persona-file-missing",
+    "rules-single-agent",
+    "project-duplicate",
+    "project-pin-orphan",
+    "project-pin-archived",
+    "notification-ghost-topic",
+    "notification-stale-review",
+    "rework-high"
+   ]
+  }
+ },
+ "POST agents health with the wrong method": {
+  "request": "POST /api/system/agents-health",
+  "status": 404,
+  "headers": {
+   "content-type": "text/plain;charset=utf-8"
+  },
+  "body": "Not Found"
+ },
+ "GET node version report": {
+  "request": "GET /api/version",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "cpuBusyPercent": "number",
+   "freeDiskGb": "number",
+   "freeMemoryMb": "number",
+   "hostname": "string",
+   "resourceReport": "number",
+   "version": "string",
+   "worktreeStandard": "number"
+  }
+ },
+ "POST version with the wrong method": {
+  "request": "POST /api/version",
+  "status": 404,
+  "headers": {
+   "content-type": "text/plain;charset=utf-8"
+  },
+  "body": "Not Found"
  }
 }

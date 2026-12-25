@@ -9,12 +9,13 @@
  * view, and folds to its question when the conversation is needed.
  */
 import { useRef, useState } from 'react';
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, BellRing, MessageCircleQuestion } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import type { OpenQuestion, ToolUserResponse } from '../../types';
 import { CHAT_STRIP_NEUTRAL } from '../../lib/chatStripStyles';
 import { Button } from '../../ui/primitives/Button';
 import type { PendingAsk } from '../../state/pendingAsk';
+import { QUESTION_GLYPH } from '../Sidebar/QuestionsChip';
 import { OpenQuestionAnswer } from './OpenQuestionAnswer';
 import { ToolInputForm } from './ToolInputForm';
 import { questionImageRefs } from '../../../../shared/ask-images';
@@ -103,8 +104,8 @@ export function QuestionsDeck({ questions, onAnswer, blocking = null }: Props) {
       >
         <div className="flex min-w-0 shrink-0 items-center gap-2 text-mini text-app-text-muted">
           {isBlockingFront
-            ? <BellRing size={13} className="flex-shrink-0 text-amber-500" aria-hidden="true" />
-            : <MessageCircleQuestion size={13} className="flex-shrink-0" aria-hidden="true" />}
+            ? <QUESTION_GLYPH.blocking size={13} className="flex-shrink-0 text-amber-500" aria-hidden="true" />
+            : <QUESTION_GLYPH.open size={13} className="flex-shrink-0" aria-hidden="true" />}
           <span className={`min-w-0 flex-1 truncate ${isBlockingFront ? 'font-medium text-app-text' : ''}`} data-testid="questions-deck-kind">
             {isBlockingFront ? tr('questionsDeck.blocking') : tr('questionsDeck.open')}
           </span>

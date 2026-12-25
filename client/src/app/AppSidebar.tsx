@@ -7,6 +7,7 @@ import { mobileDrawerStyle } from '../hooks/useSidebarSwipe';
 import type { useMenuPreferences } from '../hooks/useUserMenuHost';
 import type { useSidebarState } from '../hooks/useSidebarState';
 import type { useWebSocket } from '../hooks/useWebSocket';
+import { useOutageShown } from '../lib/connectionProgress';
 import { OPEN_INBOX_EVENT } from '../lib/inboxEvents';
 import { COLUMN_GAP, ROW_INSET, SIDEBAR_SCROLL_BOTTOM_PROPERTY, SIDEBAR_SCROLL_TOP_PROPERTY, TAB_BUTTON_PX, chromeRowPx } from '../lib/selectionStyles';
 import { NEXT_WAITING_EVENT } from '../state/waitingQueue';
@@ -57,6 +58,7 @@ export function AppSidebar({
   handleReopenClosedTab, openHistoryUrl, handleQuickCreateTopic, handleStandaloneAddPane,
   boardInFront, handleMobileBoardToggle, waitingCount, children,
 }: AppSidebarProps) {
+  const outage = useOutageShown();
   // The foot floats over the end of the list, and its height changes with what
   // it has to say (a banner, an alarm): the list reserves what it measures.
   const footRef = useRef<HTMLDivElement>(null);
@@ -288,7 +290,7 @@ export function AppSidebar({
           identity band stays desktop-only, which is the other half. */}
       {isMobile && (
         <ErrorBoundary fallbackMessageKey="crash.transportBand">
-          <MobileTransportBand wsStatus={wsStatus} dataNotice={topicsError} keyboardVisible={viewportHeight !== null} />
+          <MobileTransportBand wsStatus={wsStatus} dataNotice={topicsError} keyboardVisible={viewportHeight !== null} drawerOpen={!sidebarCollapsed} />
         </ErrorBoundary>
       )}
 
@@ -326,7 +328,7 @@ export function AppSidebar({
         // an empty queue it opens the Waiting page (the Inbox's Now) instead
         // of staying mute. One prop, so detaching it silences both branches.
         onNextWaiting={() => window.dispatchEvent(new CustomEvent(waitingCount === 0 ? OPEN_INBOX_EVENT : NEXT_WAITING_EVENT))}
-        loadAlarm={wsStatus !== 'connected' || !!topicsError}
+        loadAlarm={outage || !!topicsError}
       />
     </>
   );

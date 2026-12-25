@@ -2,12 +2,14 @@
  * Row to Task: the batched reads, the queue reason and the mappers every list and update goes through.
  */
 
+import { readOwnership } from "../step-owners";
 import type { Database } from "bun:sqlite";
 import type { ServiceOpts } from "../tasks";
 import { DISPATCH_CHIP_QUEUED, isAgentWorking, QUEUE_REASON_UNKNOWN, type QueueReason, WAITING_MEMORY_REASON, deriveQueueReason, readTaskWeight } from "../../../shared/board";
 import { projectIsPaused } from "../project-pause";
 import { readElsewhere } from "../task-elsewhere";
-import { cloudPaceHoldOf, cloudRefusalHoldOf, currentDispatchBlock, currentMemoryWait, heldResumeBlock, nodeWakingOf } from "../dispatch-block-signal";
+import { machineNoun } from "../turn-ceiling";
+import { cloudPaceHoldOf, cloudRefusalHoldOf, MACHINE_TURNS_FULL, type DispatchBlock, currentDispatchBlock, currentMemoryWait, heldResumeBlock, nodeWakingOf } from "../dispatch-block-signal";
 import { type Task } from "../task-shapes";
 import { waitOnPerson, type WaitOnPerson } from "../../../shared/waits-on-person";
 import { readWorkflowRules } from "../board-workflow";
@@ -27,6 +29,10 @@ import { requiresFromColumn } from "../machine-capabilities";
 
 export function createSharedTaskMapping(db: Database, _opts: ServiceOpts, { heavyInFlight, idParam, liveCardGaps, now, readGlobalDispatch, tasksHaveStage }: SharedCore, { previewImagesFor, previewOf, rejectedPaths }: SharedPreviews, { awaitingAnswerFor, cardCommentsFor, drawsCardComments, labelsFor, rankQueue, resolveSubtaskWork, topicsHasEffort, topicsHasModel }: SharedCardRead) {
 
+
+/** The turn ceiling's block gets its own sentence on the card, in the reader's language. */
+const namedBlock = (block: DispatchBlock | null): (DispatchBlock & { machine?: string }) | null =>
+  block?.reason === MACHINE_TURNS_FULL ? { ...block, machine: machineNoun() } : block;
 
 /** The scheduled review interval of every board that has a card in review; a schema with no rules table reads as «no reviewer». */
 function reviewMinutesOf(rows: readonly { status?: unknown; project_id: string }[]): Map<string, number> {
@@ -63,6 +69,7 @@ function buildBatch(rows: readonly any[], opts: { reasonsOnly?: boolean } = {}):
       reviewMinutes: reviewMinutesOf(rows),
       previewImages: light ? new Map() : previewImagesFor(ids),
       queue: null,
+      ownership: new Map(),
       nodeNames: new Map(),
       // Only the In-progress cards no agent is in: the `no_agent` branch.
       elsewhere: readElsewhere(db, rows.filter((r) => r.status === "in_progress" && !isAgentWorking(r.dispatch_state))),
@@ -108,6 +115,19 @@ function buildBatch(rows: readonly any[], opts: { reasonsOnly?: boolean } = {}):
           b.topics.set(t.id, { model: t.model ?? null, effort: t.effort ?? null });
         }
       } catch { /* niente tabella `topics` del tutto: come prima, si tace */ }
+    }
+
+    const open = light ? [] : rows.filter((r) => r.status !== "done");
+    if (open.length) {
+      const autoMergeBoards = new Set<string>();
+      try {
+        for (const s of db.query("SELECT project_id FROM board_settings WHERE dispatch_auto_merge = 1").all() as { project_id: string }[]) autoMergeBoards.add(s.project_id);
+      } catch { /* a reduced schema: no board merges by itself */ }
+      for (const [id, o] of readOwnership(db, open as { id: string; project_id: string }[], (projectId) => autoMergeBoards.has(projectId))) {
+        // The default ("the AI works, a person approves") travels as nothing: the list stays light.
+        const chosen = o.hold || o.boardAutoMerge || o.reviewOkCommit || Object.keys(o.board).length || Object.keys(o.card).length || Object.keys(o.changed).length;
+        if (chosen) b.ownership.set(id, o);
+      }
     }
 
     try {
@@ -252,9 +272,9 @@ function queueReasonOf(r: any, b: TaskBatch): QueueReason | null {
           // Una card in attesa di memoria porta il codice, non la frase del
           // pavimento (KANBAN-97): resta un blocco della macchina, o la card
           // ricadrebbe sul ramo dello slot.
-          dispatchBlock: inCoda
+          dispatchBlock: namedBlock(inCoda
             ? (r.dispatch_error === WAITING_MEMORY_REASON ? { kind: "resources", reason: WAITING_MEMORY_REASON } : currentDispatchBlock())
-            : heldResume ? heldResumeBlock(r.id, r.dispatch_error) : null,
+            : heldResume ? heldResumeBlock(r.id, r.dispatch_error) : null),
           // Only a card that waits (the queued chip) pays the one indexed row read.
           projectPaused: (inCoda || heldResume) && r.dispatch_state === DISPATCH_CHIP_QUEUED && projectIsPaused(db, r.project_id),
           nodeWaking: inCoda ? nodeWakingOf(r.id) : null,
@@ -421,7 +441,8 @@ function mapRow(r: any, b: TaskBatch): Task {
       // reads as unmarked once the deadline is past.
       stayLocal: !!r.stay_local && !(r.stay_local_until && r.stay_local_until <= now()),
       // A row written before the column (old harness) reads as "board" too.
-      autoMergeIntent: r.auto_merge_intent === "yes" || r.auto_merge_intent === "no" ? r.auto_merge_intent : "board",
+      autoMergeIntent: r.auto_merge_intent === "yes" || r.auto_merge_intent === "no" || r.auto_merge_intent === "ai_ask" ? r.auto_merge_intent : "board",
+      ...(b.ownership.has(r.id) ? { ownership: b.ownership.get(r.id) } : {}),
       ...(r.overflow_skip_machine && r.overflow_skip_until && r.overflow_skip_until > now() ? { overflowSkipMachine: String(r.overflow_skip_machine).split(",").at(-1), overflowSkipMachines: String(r.overflow_skip_machine).split(",") } : {}),
       // Only while it still runs where the overflow sent it.
       ...(r.overflowed_at && r.machine_id ? { overflowedAt: r.overflowed_at } : {}),

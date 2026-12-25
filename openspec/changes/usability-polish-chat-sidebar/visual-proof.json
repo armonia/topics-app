@@ -238,5 +238,25 @@
       "3440": "review-3440.jpg"
     },
     "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/JobProjectIcon.tsx",
+    "widths": {
+      "375": "hub-icons-jobs-375.jpg",
+      "768": "hub-icons-jobs-768.jpg",
+      "1440": "hub-icons-jobs-1440.jpg",
+      "3440": "hub-icons-jobs-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Automations/AutomationMarks.tsx",
+    "widths": {
+      "375": "hub-icons-automations-375.jpg",
+      "768": "hub-icons-automations-768.jpg",
+      "1440": "hub-icons-automations-1440.jpg",
+      "3440": "hub-icons-automations-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
   }
 ]

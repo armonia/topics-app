@@ -584,7 +584,7 @@ describe("task-dispatcher", () => {
     h.svc.updateBoardSettings(PID, { autoDispatch: true, dispatchRetryCap: 2 });
     h.svc.setGlobalCap({ auto: false, max: 2 });
     seedTask(h.db, { id: "t1", status: "todo" });
-    h.db.run("UPDATE tasks SET agent_cost_cents = 4210, dispatch_error = 'In attesa: server non raggiungibile alla consegna' WHERE id = 't1'");
+    h.db.run("UPDATE tasks SET agent_cost_cents = 4210, agent_tokens = 2100000, dispatch_error = 'In attesa: server non raggiungibile alla consegna' WHERE id = 't1'");
     const store = createTaskAttemptStore(h.db);
     for (let i = 1; i <= 8; i++) store.finish(store.create({ taskId: "t1", idx: i }).id, { state: "delivered" });
 
@@ -593,7 +593,7 @@ describe("task-dispatcher", () => {
     const stopped = h.task("t1")!;
     expect(h.turns.length).toBe(0);
     expect(stopped.status).toBe("review");
-    expect(stopped.humanAsk).toContain("8 tentativi, $42.10 spesi");
+    expect(stopped.humanAsk).toContain("8 tentativi, 2,1 M token consumati");
     expect(stopped.humanAsk).toContain("server non raggiungibile");
 
     h.svc.update({ taskId: "t1", actor: "human", by: "user", patch: { status: "todo" } });
@@ -2632,7 +2632,7 @@ describe("task-dispatcher", () => {
     h.svc.create({ projectId: PID, text: "refactor grosso", status: "todo", planFirst: true });
     await h.dispatcher.tick(PID);
     await flush();
-    expect(h.turns[0].content).toContain("PLAN FIRST");
+    expect(h.turns[0].content).toContain("Plan first:");
     expect(h.turns[0].content).toContain("Approva il piano");
     // A normal task never carries the plan contract.
     const h2 = harness();
@@ -2640,7 +2640,7 @@ describe("task-dispatcher", () => {
     seedTask(h2.db, { id: "t1", status: "todo" });
     await h2.dispatcher.tick(PID);
     await flush();
-    expect(h2.turns[0].content).not.toContain("PLAN FIRST");
+    expect(h2.turns[0].content).not.toContain("Plan first:");
   });
 
   it("kickoff teaches the step checklist (nested subtasks, self-closable) and the tab+file delivery model", async () => {
@@ -2652,7 +2652,7 @@ describe("task-dispatcher", () => {
     const kickoff = h.turns[0].content;
     expect(kickoff).toContain('parent_task_id="t1"');
     expect(kickoff).toContain('status="done"'); // marca ogni step done
-    expect(kickoff).toContain("ALL your steps must be done");
+    expect(kickoff).toContain("Close all your steps before review");
     // Consegna = tab del task + file consegnati, niente concetto "Output":
     // l'agente deve sapere che una pagina viva si apre come TAB, non si dichiara
     // come url in un campo a parte.
@@ -3146,7 +3146,7 @@ describe("blocked-by + context reuse", () => {
     expect((h.topicsCreated[0] as any).model).toBe("claude-sonnet-5");
     // …and a vague task no longer forces plan-first: that's opt-in now.
     expect(t.planFirst).toBe(false);
-    expect(h.turns[0].content).not.toContain("PLAN FIRST");
+    expect(h.turns[0].content).not.toContain("Plan first:");
     const comments = h.svc.get(created.id)!.comments;
     expect(comments.some((c) => c.author === "system" && c.content.includes("plan-first"))).toBe(false);
   });
@@ -4502,7 +4502,7 @@ describe("l'envelope non parla italiano", () => {
     const { h, kickoff } = await envelopeDiKickoff();
     // I rami che devono essere davvero nel testo: senza questa riga il cancello
     // sotto passerebbe anche su un envelope a cui manca metà.
-    for (const ramo of ["PLAN FIRST", "AUTOMATIC PRIORITY", "open subtask(s)", "PRE-REVIEW CHECKS", "REVIEW EVIDENCE", "CODE GATES, ALL of them hold before you deliver", "comments and NEW identifiers in English", "A VERSION BUMP IS ONE COMMAND", "THE USER'S CLOCK", "Start now."]) {
+    for (const ramo of ["Plan first:", "AUTOMATIC PRIORITY", "open subtask(s)", "PRE-REVIEW CHECKS", "REVIEW EVIDENCE", "CODE GATES, ALL of them hold before you deliver", "comments and NEW identifiers in English", "A VERSION BUMP IS ONE COMMAND", "THE USER'S CLOCK", "Start now."]) {
       expect(kickoff).toContain(ramo);
     }
     expect(italianRows(kickoff)).toEqual([]);

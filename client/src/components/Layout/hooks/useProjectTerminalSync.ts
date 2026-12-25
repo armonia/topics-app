@@ -24,13 +24,15 @@
  */
 import { useEffect, useRef, type Dispatch, type SetStateAction } from 'react';
 import type { Pane, PaneType, Topic, WSMessage } from '../../../types';
-import { getTerminalSessionFromPaneId, getTerminalTombstones } from '../../../state/pane/adapters';
+import { createPaneId, getTerminalSessionFromPaneId, getTerminalTombstones } from '../../../state/pane/adapters';
 import { normalizeTerminalAgent, TERMINAL_AGENT_LABELS } from '../../../lib/terminalAgents';
 import { createDormantTerminalGuard } from '../../../lib/dormantTerminalGuard';
 import { BOOT_READ_TTL_MS, coalescedFetch } from '../../../lib/coalesceFetch';
 import { decideRestoredTerminalPane } from './terminalReconcile';
 import { ROSTER_RECONCILED_HEADER } from '../../../../../shared/terminal-messages';
+import { isTornOff } from '../spaceHelpers';
 import { subAgentMemorySnapshot, subscribeSubAgentMemory } from '../../../state/endedSubAgents';
+import { projectFolderOf } from '../../../state/projectRoots';
 
 interface TerminalRosterEntry { id: string; cwd: string; name: string; type: string }
 
@@ -123,8 +125,10 @@ export function useProjectTerminalSync({
         t => t.projectPath && t.projectPath.startsWith(projectPath + '/'),
       );
       const projectSessions = isBroadProject ? [] : sessions.filter(
-        s => (s.cwd === projectPath || s.cwd.startsWith(projectPath + '/'))
-          && !tombstones.has(s.id),
+        s => {
+          const cwd = projectFolderOf(s.cwd);
+          return (cwd === projectPath || cwd.startsWith(projectPath + '/')) && !tombstones.has(s.id);
+        },
       );
       // Ids whose session left the roster and whose fate the dormant list in
       // hand cannot settle: collected here, re-checked after the update. The
@@ -197,6 +201,8 @@ export function useProjectTerminalSync({
         const toAdd: Pane[] = [];
         for (const s of projectSessions) {
           if (existingTermIds.has(s.id)) continue;
+          // In a window of its own: a tab of that window, not of this layout.
+          if (isTornOff(createPaneId('terminal', s.id))) continue;
           toAdd.push({
             id: `terminal:${s.id}`,
             type: 'terminal' as PaneType,

@@ -27,6 +27,7 @@ import { mintModelToken, revokeModelToken } from "../services/model-proxy";
 import { stripCtrl } from "../lib/strip-ctrl";
 import { isCloudBaseUrl } from "../providers/claude-cloud/node";
 import { readCloudCapacity } from "../providers/claude-cloud/capacity";
+import { CLOUD_SLOTS_CEILING } from "../providers/claude-cloud/slots";
 import { createMachinesOverviewRoute } from "./machines-overview";
 import { handlePrimaryHold } from "./primary-hold";
 import { createMachineSecurityRoute } from "./machine-security";
@@ -36,6 +37,8 @@ import { join } from "node:path";
 import { getPrimaryRole } from "../lib/primary-role";
 
 const NAME_MAX = 200;
+/** Most cards a person may declare on a paired computer. */
+const NODE_DECLARED_SLOTS_MAX = 8;
 
 interface DelegatedOriginRequestRow {
   id: string;
@@ -522,8 +525,10 @@ export function createMachinesRouter(ctx: AppContext, opts: { revocations?: Dele
           if (!body) return errorResponse(400, "body required");
           if (body.slots !== undefined && body.name === undefined) {
             const slots = body.slots;
-            if (slots !== null && (!Number.isInteger(slots) || slots < 0 || slots > 8)) {
-              return errorResponse(400, "slots must be an integer from 0 to 8 (0 = draining, no new cards)");
+            // The cloud row is not a computer: its limit goes up to what the measurement can find.
+            const max = isCloudBaseUrl(machineStore.get(params.id)?.baseUrl) ? CLOUD_SLOTS_CEILING : NODE_DECLARED_SLOTS_MAX;
+            if (slots !== null && (!Number.isInteger(slots) || slots < 0 || slots > max)) {
+              return errorResponse(400, `slots must be an integer from 0 to ${max} (0 = draining, no new cards)`);
             }
             const declared = machineStore.setSlots(params.id, slots);
             if (!declared) return errorResponse(404, "Machine not found");

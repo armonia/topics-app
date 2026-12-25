@@ -25,6 +25,8 @@ export function sessionPolicy(ctx: PolicyContext, sessionKey: string) {
     row,
     topic,
     reviewing: policy === "review",
+    /** «Always ask»: a shell waits for the person or for a consent they saved. */
+    asks: policy === "ask",
     // The effective policy decides, not a leftover legacy level: a card that follows an
     // «auto-apply» default must not be freed by an old `yolo` still stored on its row.
     free: policy ? policy === "yolo" : sessionIsFree(topic?.autonomyLevel),
