@@ -1,5 +1,5 @@
 /** How a card's live weight is written on the board: short, in the unit that reads at a glance. */
-import { MB_PER_GB, type CardLiveWeight, type CardLiveWeightsAnswer } from '../../../../shared/card-live-weight';
+import { MB_PER_GB, type CardLiveWeightsAnswer } from '../../../../shared/card-live-weight';
 
 /** 420 MB, 1.2 GB. */
 export function fmtMem(mb: number): string {
