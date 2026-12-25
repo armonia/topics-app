@@ -30,7 +30,7 @@ export function GoalToolbar({ hasGoals, others, showProject, gathering, onGather
     >
       <Target className="h-3.5 w-3.5" aria-hidden="true" />
     </button>
-    <Menu open={open && others.length > 0} anchorRef={anchor} onClose={() => setOpen(false)} minWidth={288} maxWidth={288} ariaLabel={label}>
+    <Menu open={open && others.length > 0} anchorRef={anchor} onClose={() => setOpen(false)} width="list" ariaLabel={label}>
       <div className="max-h-72 overflow-y-auto py-1">
         <button type="button" role="menuitem" data-testid="goal-menu-new" className={ITEM} onClick={() => { setOpen(false); onNew(); }}>
           <Plus className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />{tr('board.goal.new')}

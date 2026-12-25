@@ -78,7 +78,7 @@ function PickMenu<T>({ label, icon, items, itemLabel, onPick }: {
   const anchor = useRef<HTMLButtonElement>(null);
   return <>
     <button ref={anchor} type="button" className={ICON_BUTTON} aria-label={label} title={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)}>{icon}</button>
-    <Menu open={open} anchorRef={anchor} onClose={() => setOpen(false)} align="right" minWidth={288} maxWidth={288} ariaLabel={label}>
+    <Menu open={open} anchorRef={anchor} onClose={() => setOpen(false)} align="right" width="list" ariaLabel={label}>
       <div className="max-h-72 overflow-y-auto py-1">
         {items.length === 0 && <p className="px-3 py-1.5 text-compact text-app-text-secondary">{tr('board.goal.nothingToPick')}</p>}
         {items.map((item, i) => (
