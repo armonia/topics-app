@@ -1,5 +1,34 @@
 [
   {
+    "version": "2.5.167",
+    "date": "2026-12-25",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "topics/rugged-canary (card 6221856c) (#5598)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/mindful-hive (card 913d0259) (#5621)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/frail-ballast (card 0666c573) (#5627)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.166",
     "date": "2026-12-25",
     "sections": {
