@@ -5,7 +5,7 @@
  * @covers MACHINE-38
  */
 import { describe, it, expect } from 'bun:test';
-import { fmtCostPct, fmtMem, liveWeightMemMB, liveWeightTotal } from './liveWeight';
+import { fmtCostPct, fmtMem, liveWeightTotal } from './liveWeight';
 import { readLiveWeights } from '../../state/cardLiveWeights';
 import type { CardLiveWeight } from '../../../../shared/card-live-weight';
 
@@ -26,12 +26,11 @@ describe('live weight on the board', () => {
     expect(fmtMem(1024)).toBe('1.0 GB');
   });
 
-  it('the chip adds the pre-review check tree to the session, and the gauge does too', () => {
-    const w = { ...card('a', 500, null), checkMB: 1548, checkPeakMB: 2000 };
-    expect(fmtMem(liveWeightMemMB(w))).toBe('2.0 GB');
+  it('counts the pre-review check tree once: it is already inside the card weight', () => {
+    const w = { ...card('a', 3500, null), peakMB: 3600, checkMB: 3000, checkPeakMB: 3200 };
     const t = liveWeightTotal({ cards: [w], cost: { samples: 1, cpuMsPerSample: 5, coreSharePct: 0.05, machinePct: 0.003 }, intervalMs: 10_000 });
-    expect(t.memMB).toBe(2048);
-    expect(t.peakMB).toBe(2600);
+    expect(t.memMB).toBe(3500);
+    expect(t.peakMB).toBe(3600);
   });
 
   it('writes the sampling cost, never a misleading 0.00%', () => {

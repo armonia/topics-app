@@ -75,6 +75,7 @@
  * for that lesson on 2026-09-02 (two turns stuck for hours on a promise that
  * waited for a death that never came), and this runner is modelled on it.
  */
+import { trackServerJob } from "../lib/server-jobs";
 import { readFileSync } from "node:fs";
 import { spawn as nodeSpawn } from "node:child_process";
 import { join } from "node:path";
@@ -321,6 +322,7 @@ export function runHookCommand(
       proceedWithWarning(`spawn failed: ${err instanceof Error ? err.message : String(err)}`);
       return;
     }
+    const endJob = child.pid ? trackServerJob(child.pid, { kind: "automation", name: `hook ${entry.event}` }) : null;
     const capture = (sink: "out" | "err") => (d: Buffer) => {
       if (sink === "err") { if (errText.length < MAX_CAPTURE_CHARS) errText += d.toString(); }
       else if (outText.length < MAX_CAPTURE_CHARS) outText += d.toString();
@@ -338,7 +340,7 @@ export function runHookCommand(
     // that leaves the pipes open to a grandchild never closes them, and that
     // case is already covered by the ceiling.
     let exitCode: number | null = null;
-    child.on("exit", (code) => { exitCode = code; });
+    child.on("exit", (code) => { exitCode = code; endJob?.(); });
     child.on("close", () => {
       if (timedOut) {
         // The kill got through before the grace elapsed: same answer, just

@@ -86,7 +86,7 @@ test.describe("The live weight of a card in progress", () => {
         status: 200,
         contentType: "application/json",
         body: JSON.stringify({
-          cards: [{ taskId: task.id, memMB: 587, peakMB: 640, checkMB: 1024, checkPeakMB: 1500, cpuPct: 2.34, peakCpuPct: 9, diskBytesPerSec: 2048, peakDiskBytesPerSec: 4096, samples: 12, at: Date.now() }],
+          cards: [{ taskId: task.id, memMB: 1611, peakMB: 2140, checkMB: 1024, checkPeakMB: 1500, cpuPct: 2.34, peakCpuPct: 9, diskBytesPerSec: 2048, peakDiskBytesPerSec: 4096, samples: 12, at: Date.now() }],
           cost: { samples: 12, cpuMsPerSample: 4.2, coreSharePct: 0.042, machinePct: 0.003 },
           intervalMs: 10_000,
         }),
@@ -101,7 +101,7 @@ test.describe("The live weight of a card in progress", () => {
     await card.click();
     const drawer = page.getByTestId("task-detail-drawer");
     await drawer.getByTestId("task-details-toggle").click();
-    // Session 587 MB plus its pre-review check tree 1024 MB: one figure, the sum, and the hover names the checks.
+    // The card weighs 1611 MB with its pre-review check tree (1024 MB) already inside: one figure, and the hover names the checks.
     const memory = drawer.getByTestId("session-weight-memory");
     await expect(memory).toHaveText("1.6 GB", { timeout: 15000 });
     await expect(drawer.locator("li", { has: memory })).toHaveAttribute("title", /controlli prima della review 1\.0 GB/);

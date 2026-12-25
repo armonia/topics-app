@@ -7,17 +7,13 @@ export function fmtMem(mb: number): string {
   return mb < MB_PER_GB ? `${Math.round(mb)} MB` : `${(mb / MB_PER_GB).toFixed(1)} GB`;
 }
 
-/** The card's memory on this machine: its session plus the check tree while pre-review gates run. */
-export function liveWeightMemMB(w: CardLiveWeight): number {
-  return w.memMB + (w.checkMB ?? 0);
-}
-
 /** The sum over the cards in flight, for the gauge. */
 export function liveWeightTotal(a: CardLiveWeightsAnswer): { memMB: number; peakMB: number; cpuPct: number | null; cards: number } {
   let memMB = 0, peakMB = 0, cpu: number | null = null;
   for (const c of a.cards) {
-    memMB += liveWeightMemMB(c);
-    peakMB += c.peakMB + (c.checkPeakMB ?? 0);
+    memMB += c.memMB;
+    // The check tree is already inside the card's weight; its own sampler is finer, so it may have seen a higher peak.
+    peakMB += Math.max(c.peakMB, c.checkPeakMB ?? 0);
     if (c.cpuPct != null) cpu = (cpu ?? 0) + c.cpuPct;
   }
   return { memMB, peakMB, cpuPct: cpu, cards: a.cards.length };
