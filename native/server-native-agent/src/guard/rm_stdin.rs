@@ -1,106 +1,113 @@
-//! `rm-guard-stdin.ts`: text that travels on stdin — the body of a heredoc, a
-//! here-string, and what a plain `echo`, `printf` or `cat` writes to a pipe.
-//! It says which text a shell would read; `rm.rs` judges it.
+//! `rm-guard-stdin.ts`: what the rm guard knows about text that travels on stdin,
+//! the body of a heredoc, a here-string, and what a plain `echo`, `printf` or
+//! `cat` writes to a pipe. It says which text a shell would read, `rm.rs` judges it.
 
+use std::borrow::Cow;
 use std::rc::Rc;
 
 use super::js::{self, re};
-use super::rm_opaque::{word_skeleton, OPAQUE_VARIABLE};
-use crate::shell::{self, s, u, List, Node, NodeKind, Part, Redirect, Statement, Word, U};
-
-/// A pipe whose groups copy their input twice doubles the text at each step:
-/// past this length (in UTF-16 units) it is not kept.
-const MAX_FED_TEXT: usize = 128 * 1024;
+use super::rm_opaque::{self as opaque, OPAQUE_VARIABLE};
+use crate::shell::{self, s, u, Node, NodeKind, Part, Redirect, Statement, Word, U};
 
 /// Text on stdin. `known` is false when a piece could not be read: it then stands
 /// in `source` as an opaque variable. `too_long` text was dropped: no shell may read it.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Feed {
-    pub source: Rc<[u16]>,
+    pub source: U,
     pub known: bool,
     pub too_long: bool,
 }
 
-/// How a word reads, or `None` when it depends on an expansion.
-pub type Literal<'a> = dyn Fn(&Word) -> Option<String> + 'a;
+/// A pipe whose groups copy their input twice doubles the text at each step.
+const MAX_FED_TEXT: usize = 128 * 1024;
 
-fn feed(source: U, known: bool) -> Feed {
-    Feed { source: source.into(), known, too_long: false }
+type Literal<'a> = dyn Fn(&Word) -> Option<String> + 'a;
+
+fn known(source: U) -> Feed {
+    Feed { source, known: true, too_long: false }
 }
 
 /// One piece nobody read.
 fn unknown() -> Feed {
-    feed(u(OPAQUE_VARIABLE), false)
+    Feed { source: u(OPAQUE_VARIABLE), known: false, too_long: false }
 }
 
 /// The output of a command nobody read: lines of its own.
 fn unknown_output() -> Feed {
-    feed(u(&format!("{OPAQUE_VARIABLE}\n")), false)
+    Feed { source: u(&format!("{OPAQUE_VARIABLE}\n")), known: false, too_long: false }
 }
 
 fn nothing() -> Feed {
-    feed(U::new(), true)
+    known(U::new())
 }
 
 /// Whether this operand names the stdin of the command itself.
 pub fn names_stdin(operand: &str) -> bool {
-    matches!(operand, "-" | "/dev/stdin" | "/dev/fd/0")
+    ["-", "/dev/stdin", "/dev/fd/0"].contains(&operand)
 }
 
 /// The words bash expands in the redirects of any node: each target, and each
 /// expansion in the body of an unquoted heredoc. A body expands as inside double
 /// quotes, and its plain text is data: only the expansions are handed over.
-pub fn redirect_words(redirects: &[Redirect]) -> Vec<Word> {
-    let mut words = Vec::new();
+pub fn redirect_words(redirects: &[Redirect]) -> Vec<Cow<'_, Word>> {
+    let mut out = Vec::new();
     for r in redirects {
-        words.extend(r.target.clone());
-        words.extend(r.body_expansions().into_iter().map(|part| {
+        out.extend(r.target.as_ref().map(Cow::Borrowed));
+        let heredoc = r.heredoc.borrow();
+        let parts = heredoc.body.as_ref().and_then(Word::parts).unwrap_or(&[]);
+        for part in parts.iter().filter(|p| !matches!(p, Part::Literal { .. })) {
             let text = part.text().to_vec();
-            let quoted = Part::DoubleQuoted { text: text.clone(), parts: vec![part] };
-            Word::fixed(text, r.pos, r.end, Some(Rc::new(vec![quoted])))
-        }));
+            let quoted = Part::DoubleQuoted { text: text.clone(), parts: vec![part.clone()] };
+            out.push(Cow::Owned(Word::fixed(text, r.pos, r.end, Some(Rc::new(vec![quoted])))));
+        }
     }
-    words
+    out
 }
 
 /// Words joined as `echo` joins them, the ones the guard cannot resolve kept as their skeleton.
 fn words_feed(words: &[Word], literal: &Literal) -> Feed {
-    let mut known = true;
-    let mut source = U::new();
-    for (i, word) in words.iter().enumerate() {
-        if i > 0 {
-            source.push(u16::from(b' '));
-        }
-        match literal(word) {
-            Some(value) => source.extend(u(&value)),
+    let mut all = true;
+    let pieces: Vec<U> = words
+        .iter()
+        .map(|w| match literal(w) {
+            Some(value) => u(&value),
             None => {
-                known = false;
-                source.extend(word_skeleton(word));
+                all = false;
+                opaque::word_skeleton(w)
             }
-        }
-        // Past the limit the text is dropped anyway: no need to build it.
-        if source.len() > MAX_FED_TEXT * 2 {
-            return Feed { source: Rc::from([]), known: false, too_long: true };
-        }
-    }
-    feed(source, known)
+        })
+        .collect();
+    Feed { source: pieces.join(&u16::from(b' ')), known: all, too_long: false }
 }
 
-fn join_feeds<'f>(feeds: impl IntoIterator<Item = &'f Feed>) -> Feed {
-    let mut source = U::new();
-    let (mut known, mut too_long, mut length) = (true, false, 0usize);
-    for one in feeds {
-        length = length.saturating_add(one.source.len());
-        known &= one.known;
-        too_long |= one.too_long || length > MAX_FED_TEXT;
-        if !too_long {
-            source.extend_from_slice(&one.source);
+fn join_feeds(feeds: &[Feed]) -> Feed {
+    let all = feeds.iter().all(|f| f.known);
+    let length = feeds.iter().map(|f| f.source.len()).sum::<usize>();
+    if feeds.iter().any(|f| f.too_long) || length > MAX_FED_TEXT {
+        return Feed { source: U::new(), known: all, too_long: true };
+    }
+    shell::charge(length);
+    Feed { source: feeds.iter().flat_map(|f| f.source.iter().copied()).collect(), known: all, too_long: false }
+}
+
+/// Unquoted, the shell drops a backslash before `$`, a backtick, a backslash or a line end.
+fn unescape_heredoc(body: &[u16]) -> U {
+    let mut out = U::with_capacity(body.len());
+    let mut i = 0;
+    while let Some(&c) = body.get(i) {
+        match (c, body.get(i + 1)) {
+            (92, Some(10)) => i += 2,
+            (92, Some(&next @ (36 | 96 | 92))) => {
+                out.push(next);
+                i += 2;
+            }
+            _ => {
+                out.push(c);
+                i += 1;
+            }
         }
     }
-    if too_long {
-        source.clear();
-    }
-    Feed { source: source.into(), known, too_long }
+    out
 }
 
 /// The text a heredoc or here-string hands over, or `None` for any other redirect.
@@ -113,30 +120,11 @@ fn redirect_feed(redirect: &Redirect, literal: &Literal) -> Option<Feed> {
         return None;
     }
     let content = redirect.content.borrow().clone()?;
-    if redirect.heredoc_quoted() {
-        return Some(feed(content, true));
-    }
-    // Unquoted, the shell drops a backslash before `$`, a backtick, a backslash or a line end.
-    let mut source = U::with_capacity(content.len());
-    let mut i = 0;
-    while let Some(&c) = content.get(i) {
-        match content.get(i + 1) {
-            Some(&10) if c == 92 => i += 2,
-            Some(&next) if c == 92 && matches!(next, 36 | 96 | 92) => {
-                source.push(next);
-                i += 2;
-            }
-            _ => {
-                source.push(c);
-                i += 1;
-            }
-        }
-    }
-    Some(feed(source, true))
+    let quoted = redirect.heredoc.borrow().quoted;
+    Some(known(if quoted { content } else { unescape_heredoc(&content) }))
 }
 
-/// What these redirects put on stdin, or `None` when none of them does it with
-/// text written in the command.
+/// What these redirects put on stdin, or `None` when none of them does it with text written in the command.
 pub fn redirect_feeds(redirects: &[Redirect], literal: &Literal) -> Option<Vec<Feed>> {
     let feeds: Vec<Feed> = redirects.iter().filter_map(|r| redirect_feed(r, literal)).collect();
     (!feeds.is_empty()).then_some(feeds)
@@ -144,16 +132,7 @@ pub fn redirect_feeds(redirects: &[Redirect], literal: &Literal) -> Option<Vec<F
 
 /// The backslash escapes `printf` and `echo -e` read.
 fn decode_escapes(text: &[u16]) -> U {
-    let hex_run = |from: usize, max: usize, radix: u32| -> (u32, usize) {
-        let mut value = 0;
-        let mut n = 0;
-        while n < max {
-            let Some(d) = text.get(from + n).and_then(|&c| char::from_u32(u32::from(c))).and_then(|c| c.to_digit(radix)) else { break };
-            value = value * radix + d;
-            n += 1;
-        }
-        (value, n)
-    };
+    let digit = |at: usize, radix: u32| text.get(at).and_then(|&c| char::from_u32(u32::from(c))).and_then(|c| c.to_digit(radix));
     let mut out = U::with_capacity(text.len());
     let mut i = 0;
     while let Some(&c) = text.get(i) {
@@ -162,33 +141,36 @@ fn decode_escapes(text: &[u16]) -> U {
             i += 1;
             continue;
         };
-        let (value, taken) = match next {
-            0x78 => hex_run(i + 2, 2, 16),
-            0x75 => hex_run(i + 2, 4, 16),
-            _ => (0, 0),
+        // `\xHH`, `\uHHHH`, `\NNN`: where the digits start, how many, in which base.
+        let (from, most, radix) = match next {
+            120 => (i + 2, 2, 16),
+            117 => (i + 2, 4, 16),
+            _ => (i + 1, 4, 8),
         };
-        if taken > 0 {
-            out.push(value as u16);
-            i += 2 + taken;
-            continue;
+        let mut value = 0u32;
+        let mut read = 0;
+        while read < most {
+            let Some(d) = digit(from + read, radix) else { break };
+            value = value * radix + d;
+            read += 1;
         }
-        let (octal, digits) = hex_run(i + 1, 4, 8);
-        if digits > 0 {
-            out.push((octal & 0xff) as u16);
-            i += 1 + digits;
+        if read > 0 {
+            // `String.fromCharCode` keeps the low sixteen bits, octal the low eight.
+            out.push(if radix == 8 { (value & 0xff) as u16 } else { value as u16 });
+            i = from + read;
             continue;
         }
         match next {
-            0x61 => out.push(7),
-            0x62 => out.push(8),
-            0x65 => out.push(27),
-            0x66 => out.push(12),
-            0x6e => out.push(10),
-            0x72 => out.push(13),
-            0x74 => out.push(9),
-            0x76 => out.push(11),
+            97 => out.push(7),
+            98 => out.push(8),
+            101 => out.push(27),
+            102 => out.push(12),
+            110 => out.push(10),
+            114 => out.push(13),
+            116 => out.push(9),
+            118 => out.push(11),
             34 | 39 | 92 => out.push(next),
-            _ => out.extend([92, next]),
+            _ => out.extend_from_slice(&[92, next]),
         }
         i += 2;
     }
@@ -199,11 +181,7 @@ fn echo_feed(args: &[Word], literal: &Literal) -> Feed {
     let mut i = 0;
     let mut escapes = false;
     let mut line_end = true;
-    while let Some(word) = args.get(i) {
-        let option = s(&word.value());
-        if !re!(r"^-[neE]+$").is_match(&option) {
-            break;
-        }
+    while let Some(option) = args.get(i).map(|w| s(&w.value())).filter(|o| re!(r"^-[neE]+$").is_match(o)) {
         if option.contains('n') {
             line_end = false;
         }
@@ -212,57 +190,58 @@ fn echo_feed(args: &[Word], literal: &Literal) -> Feed {
         }
         i += 1;
     }
-    let words = words_feed(args.get(i..).unwrap_or(&[]), literal);
-    let mut source = if escapes { decode_escapes(&words.source) } else { words.source.to_vec() };
-    if line_end {
-        source.push(10);
+    let mut feed = words_feed(args.get(i..).unwrap_or(&[]), literal);
+    if escapes {
+        feed.source = decode_escapes(&feed.source);
     }
-    Feed { source: source.into(), known: words.known, too_long: words.too_long }
+    if line_end {
+        feed.source.push(10);
+    }
+    feed
 }
 
 /// `printf` with `%s`, `%b` and `%%`; any other directive is a piece nobody read.
 fn format_feed(args: &[Word], literal: &Literal) -> Feed {
-    let after = if args.first().is_some_and(|w| s(&w.value()) == "--") { args.get(1..).unwrap_or(&[]) } else { args };
-    let format = after.first().and_then(literal);
-    let Some(format) = format.filter(|f| !f.starts_with('-')) else {
-        let mut all = words_feed(args, literal);
-        all.known = false;
-        return all;
+    let after = if args.first().is_some_and(|w| w.value() == u("--")) { args.get(1..).unwrap_or(&[]) } else { args };
+    let format = after.first().and_then(literal).filter(|f| !f.starts_with('-'));
+    let Some(format) = format else {
+        let mut feed = words_feed(args, literal);
+        feed.known = false;
+        return feed;
     };
-    let pieces: Vec<&str> = re!(r"%[-+ #0]*[0-9]*(?:\.[0-9]+)?(?s:.)|[^%]+|%").find_iter(&format).map(|m| m.as_str()).collect();
+    let pieces: Vec<&str> = re!(r"(?s:%[-+ #0]*[0-9]*(?:\.[0-9]+)?.|[^%]+|%)").find_iter(&format).map(|m| m.as_str()).collect();
     let values: Vec<Feed> = after.iter().skip(1).map(|w| words_feed(std::slice::from_ref(w), literal)).collect();
     let mut out: Vec<Feed> = Vec::new();
-    let (mut used, mut length) = (0usize, 0usize);
+    let mut length = 0;
+    let mut used = 0;
     // The format is used again until the arguments are over.
     loop {
         let before = used;
         for piece in &pieces {
-            let one = if *piece == "%%" {
-                feed(u("%"), true)
+            let feed = if *piece == "%%" {
+                known(u("%"))
             } else if !piece.starts_with('%') {
-                feed(decode_escapes(&u(piece)), true)
+                known(decode_escapes(&u(piece)))
             } else {
                 let value = values.get(used).cloned().unwrap_or_else(nothing);
                 used += 1;
                 match *piece {
                     "%s" => value,
-                    "%b" => Feed { source: decode_escapes(&value.source).into(), ..value },
+                    "%b" => Feed { source: decode_escapes(&value.source), ..value },
                     _ => unknown(),
                 }
             };
-            length = length.saturating_add(one.source.len()).saturating_add(1);
-            out.push(one);
-            // A long format over many arguments is a product: what is past the limit is not built.
-            if length > MAX_FED_TEXT * 4 {
-                shell::charge(length);
-                return Feed { source: Rc::from([]), known: false, too_long: true };
+            length += feed.source.len();
+            out.push(feed);
+            // Past the limit the text is dropped anyway: a long format is not repeated for every argument.
+            if length > MAX_FED_TEXT || out.len() > MAX_FED_TEXT {
+                return Feed { source: U::new(), known: false, too_long: true };
             }
         }
-        if used <= before || used >= values.len() {
+        if !(used > before && used < values.len()) {
             break;
         }
     }
-    shell::charge(length);
     join_feeds(&out)
 }
 
@@ -276,66 +255,49 @@ fn copy_feed(name: &str, args: &[Word], input: &[Feed], literal: &Literal) -> Fe
     if operands.is_empty() {
         return if input.is_empty() { unknown_output() } else { join_feeds(input) };
     }
-    let other = [unknown_output()];
-    join_feeds(operands.iter().flat_map(|v| {
-        if v.as_deref().is_some_and(names_stdin) && !input.is_empty() {
-            input.iter()
+    let mut out = Vec::new();
+    for operand in operands {
+        if operand.as_deref().is_some_and(names_stdin) && !input.is_empty() {
+            out.extend_from_slice(input);
         } else {
-            other.iter()
+            out.push(unknown_output());
         }
-    }))
+        if out.len() > MAX_FED_TEXT {
+            return Feed { source: U::new(), known: false, too_long: true };
+        }
+    }
+    join_feeds(&out)
 }
 
 /// Whether stdout goes to a plain file instead of the pipe.
 fn leaves_pipe(redirects: &[Redirect], literal: &Literal) -> bool {
     redirects.iter().any(|r| {
-        let Some(target) = &r.target else { return false };
-        if !re!(r"^&?>[>|]?$").is_match(&s(&r.operator)) || r.variable_name.is_some() {
-            return false;
-        }
-        let descriptor = if r.has_descriptor {
-            let digits: String = shell::s(shell::slice(&r.src, r.pos, r.end)).chars().take_while(char::is_ascii_digit).collect();
-            digits.parse::<u64>().unwrap_or(1)
-        } else {
-            1
-        };
-        descriptor == 1 && literal(target).is_some_and(|file| !file.starts_with("/dev/"))
+        let writes = re!(r"^&?>[>|]?$").is_match(&s(&r.operator)) && r.descriptor.unwrap_or(1) == 1 && r.variable_name.is_none();
+        let file = r.target.as_ref().filter(|_| writes).and_then(literal);
+        file.is_some_and(|f| !f.starts_with("/dev/"))
     })
 }
 
-fn list_feed(statements: &[Statement], input: &[Feed], literal: &Literal) -> Vec<Feed> {
-    statements.iter().map(|st| statement_feed(st, input, literal)).collect()
-}
-
-fn body_feed(body: &List, input: &[Feed], literal: &Literal) -> Feed {
-    join_feeds(&list_feed(&body.commands, input, literal))
-}
-
-fn statement_feed(st: &Statement, input: &[Feed], literal: &Literal) -> Feed {
-    let Some(_frame) = shell::enter() else { return unknown_output() };
-    if leaves_pipe(&st.redirects, literal) {
+fn statement_feed(statement: &Statement, input: &[Feed], literal: &Literal) -> Feed {
+    if leaves_pipe(&statement.redirects, literal) {
         return nothing();
     }
-    match redirect_feeds(&st.redirects, literal) {
-        Some(own) => output_feed(&st.command, &own, literal),
-        None => output_feed(&st.command, input, literal),
-    }
+    let own = redirect_feeds(&statement.redirects, literal);
+    output_feed(&statement.command, own.as_deref().unwrap_or(input), literal)
 }
 
-/// What `node` writes on its stdout, `input` being what it reads: `echo`,
-/// `printf`, `cat` and `tee`, alone or inside groups, lists, pipes, branches and
-/// loops. Whatever else runs there is a piece nobody read.
+/// What `node` writes on its stdout, `input` being what it reads: `echo`, `printf`,
+/// `cat` and `tee`, alone or inside groups, lists, pipes, branches and loops.
+/// Whatever else runs there is a piece nobody read.
 pub fn output_feed(node: &Node, input: &[Feed], literal: &Literal) -> Feed {
-    let Some(_frame) = shell::enter() else { return unknown_output() };
-    let lists = |bodies: &[&List]| {
-        let parts: Vec<Feed> = bodies.iter().map(|b| body_feed(b, input, literal)).collect();
-        join_feeds(&parts)
-    };
+    let Some(_frame) = shell::enter() else { return Feed { source: U::new(), known: false, too_long: true } };
+    let list = |statements: &[Statement]| join_feeds(&statements.iter().map(|st| statement_feed(st, input, literal)).collect::<Vec<_>>());
+    let all = |nodes: &[&Node]| join_feeds(&nodes.iter().map(|n| output_feed(n, input, literal)).collect::<Vec<_>>());
     match &node.kind {
         NodeKind::Command(command) => {
             let Some(name_word) = command.name.as_ref().filter(|_| !leaves_pipe(&command.redirects, literal)) else { return nothing() };
-            let name = literal(name_word).unwrap_or_default();
-            match js::basename(&name) {
+            let full = literal(name_word).unwrap_or_default();
+            match js::basename(&full) {
                 "echo" => echo_feed(&command.suffix, literal),
                 "printf" => format_feed(&command.suffix, literal),
                 name @ ("cat" | "tee") => {
@@ -345,31 +307,28 @@ pub fn output_feed(node: &Node, input: &[Feed], literal: &Literal) -> Feed {
                 _ => unknown_output(),
             }
         }
-        NodeKind::Statement(st) => statement_feed(st, input, literal),
+        NodeKind::Statement(statement) => statement_feed(statement, input, literal),
         NodeKind::Pipeline { commands, .. } => {
             let mut from = input.to_vec();
-            for n in commands {
-                from = vec![output_feed(n, &from, literal)];
+            let mut last = None;
+            for command in commands {
+                let feed = output_feed(command, &from, literal);
+                from = vec![feed.clone()];
+                last = Some(feed);
             }
-            from.into_iter().next().unwrap_or_else(unknown_output)
+            last.or_else(|| input.first().cloned()).unwrap_or_else(unknown_output)
         }
-        NodeKind::AndOr { commands, .. } => {
-            let parts: Vec<Feed> = commands.iter().map(|n| output_feed(n, input, literal)).collect();
-            join_feeds(&parts)
-        }
-        NodeKind::CompoundList(list) => lists(&[list]),
-        NodeKind::Subshell { body } | NodeKind::BraceGroup { body } => lists(&[body]),
-        NodeKind::For { body, .. } | NodeKind::Select { body, .. } | NodeKind::ArithmeticFor { body, .. } => lists(&[body]),
-        NodeKind::While { clause, body, .. } => lists(&[clause, body]),
+        NodeKind::AndOr { commands, .. } => all(&commands.iter().collect::<Vec<_>>()),
+        NodeKind::CompoundList(body) => list(&body.commands),
+        NodeKind::Subshell { body } | NodeKind::BraceGroup { body } => list(&body.commands),
+        NodeKind::For { body, .. } | NodeKind::Select { body, .. } | NodeKind::ArithmeticFor { body, .. } => list(&body.commands),
+        NodeKind::While { clause, body, .. } => join_feeds(&[list(&clause.commands), list(&body.commands)]),
         NodeKind::If { clause, then, other } => {
-            let mut parts = vec![body_feed(clause, input, literal), body_feed(then, input, literal)];
-            parts.extend(other.as_deref().map(|n| output_feed(n, input, literal)));
-            join_feeds(&parts)
+            let mut feeds = vec![list(&clause.commands), list(&then.commands)];
+            feeds.extend(other.as_deref().map(|n| output_feed(n, input, literal)));
+            join_feeds(&feeds)
         }
-        NodeKind::Case { items, .. } => {
-            let bodies: Vec<&List> = items.iter().map(|i| &i.body).collect();
-            lists(&bodies)
-        }
+        NodeKind::Case { items, .. } => join_feeds(&items.iter().map(|i| list(&i.body.commands)).collect::<Vec<_>>()),
         _ => unknown_output(),
     }
 }

@@ -1,7 +1,7 @@
 //! The nodes of `unbash`, with its laziness: a word is re-read for its parts,
 //! and a substitution for its script, only when somebody asks.
 
-use std::cell::{Cell, OnceCell, RefCell};
+use std::cell::{OnceCell, RefCell};
 use std::rc::Rc;
 
 use super::{parser, U};
@@ -17,6 +17,8 @@ pub enum Resolver {
     Embedded,
     /// `heredocDelimiterParts`: a delimiter is quote-removed, never expanded.
     Heredoc(U),
+    /// `computeHereDocBodyParts`: the expansions in the body of an unquoted heredoc.
+    HeredocBody,
 }
 
 #[derive(Debug, Clone)]
@@ -243,34 +245,20 @@ pub struct Redirect {
     pub target: Option<Word>,
     pub has_descriptor: bool,
     pub variable_name: Option<U>,
+    /// The number written before the operator.
+    pub descriptor: Option<u64>,
     /// Shared with the lexer, which fills a heredoc body in later.
     pub content: Rc<RefCell<Option<U>>>,
-    /// Where a consumed heredoc body lies in `src`; filled with `content`.
-    pub body: Rc<Cell<Option<HeredocBody>>>,
-    pub(crate) src: Src,
-    pub(crate) depth: u32,
+    /// Filled by the lexer too.
+    pub heredoc: Rc<RefCell<Heredoc>>,
 }
 
-#[derive(Debug, Clone, Copy)]
-pub struct HeredocBody {
-    pub from: usize,
-    pub to: usize,
+#[derive(Debug, Clone, Default)]
+pub struct Heredoc {
+    /// The delimiter has quotes: the body is plain text.
     pub quoted: bool,
-}
-
-impl Redirect {
-    /// `heredocQuoted`: the delimiter was quoted, the body is not expanded.
-    pub fn heredoc_quoted(&self) -> bool {
-        self.body.get().is_some_and(|b| b.quoted)
-    }
-
-    /// The expansions of an unquoted heredoc body (`body.parts` without the literals).
-    pub fn body_expansions(&self) -> Vec<Part> {
-        match self.body.get() {
-            Some(b) if !b.quoted && b.to > b.from => parser::resolve_heredoc(&self.src, b.from, b.to, self.depth),
-            _ => Vec::new(),
-        }
-    }
+    /// The body of an unquoted heredoc that holds something to expand.
+    pub body: Option<Word>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -372,8 +360,8 @@ pub struct ParseError {
 pub struct Script {
     pub pos: usize,
     pub end: usize,
-    /// The text `pos` and `end` index: the caller's, or a rebuilt one for escaped backticks.
-    pub source: Src,
     pub commands: Vec<Statement>,
     pub errors: Vec<ParseError>,
+    /// The text the positions index, for a script rebuilt from escaped backticks.
+    pub source: Option<Src>,
 }

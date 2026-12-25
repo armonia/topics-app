@@ -11,6 +11,7 @@ mod rm;
 mod rm_allow;
 mod rm_opaque;
 mod rm_stdin;
+mod rm_targets;
 mod search_root;
 mod signal;
 mod write_roots;
@@ -49,10 +50,9 @@ pub struct TurnScope {
     pub worktree_root: Option<String>,
     /// The `agentDeletableFolders` setting.
     pub deletable_folders: Vec<String>,
-    /// The command is one push with a lease to the agent's own branch, and a
-    /// reviewer judges it after `decide`. Only the permission reviewer sets it:
-    /// the native engine has nobody behind it.
-    pub leased_push_is_reviewed: bool,
     /// Judges a `bash` that would move the HEAD of `live_checkout`.
     pub live_guard: Option<Arc<dyn LiveCheckout>>,
+    /// The command is one push with a lease to the agent's own branch, and a reviewer judges it after
+    /// `decide`. Only the permission reviewer sets it: the native engine has nobody behind it.
+    pub leased_push_is_reviewed: bool,
 }
