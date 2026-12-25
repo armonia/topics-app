@@ -44,6 +44,12 @@ export function createBranchesRouter(ctx: AppContext): RouteHandler {
       const sessionKey = getMessageSessionKey(params.id);
       if (!sessionKey) return json({ error: "session not found" }, 404);
 
+      // An index no sibling has would be stored and picked up by a later branch that gets it.
+      const known = ctx.db
+        .query("SELECT 1 FROM messages WHERE session_key = ? AND parent_id IS ? AND branch_index = ?")
+        .get(sessionKey, msg.parentId ?? null, Number.isInteger(body.branchIndex) ? body.branchIndex : null);
+      if (!known) return json({ error: "branch not found" }, 404);
+
       const parentId = msg.parentId;
       if (!parentId) {
         // Root message — switch active root branch
