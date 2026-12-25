@@ -28,9 +28,13 @@ export function createPublishCardBranch(deps: PublishCardBranchDeps) {
         ? "the branch of this delivery cannot be found in any checkout: publish the work under the card's own branch name, THEN set status='review'"
         : null;
     }
+    // The recorded commit belongs to the recorded branch. A card resumed on a new one (rebased,
+    // new worktree) still carries the earlier round's snapshot, and this check runs before the
+    // new one is taken: judged on that commit, every move to review was a 409 (card 81b6704c).
+    const otherRound = !!card.deliveryBranch && card.deliveryBranch !== ref.branch;
     const outcome = await publish(
       ref.repoPath, ref.branch, deps.publishModeOf(ref.repoPath) ?? "github",
-      undefined, undefined, undefined, card.deliveryCommit ?? null, taskId,
+      undefined, undefined, undefined, otherRound ? null : card.deliveryCommit ?? null, taskId,
     );
     if (outcome.prUrl) {
       try {
