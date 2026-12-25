@@ -7,9 +7,11 @@ import { OUTBOUND_TOOLS } from "./outbound-tools";
 import { COMMAND_TOOLS } from "./command-tools";
 import { SCHEDULE_TOOLS } from "./schedule-tools";
 import { MAIL_TOOLS } from "./mail-read-tools";
+import { BIG_CARD_TOOLS } from "./big-card-tools";
 import { BIND_LOOPBACK_NOTE, runScriptBindNote } from "../../shared/background-work";
 import { SHOW_VIEW_TOOL } from "./view-tools";
 import { PHONE_TEST_TOOL } from "./phone-tools";
+import { CLOSE_STATE_TOOLS } from "./close-state-tools";
 
 /**
  * L'annotazione dei tool che LEGGONO e basta.
@@ -388,6 +390,7 @@ export const TOOLS = [
     },
     annotations: MODIFICA,
   },
+  ...CLOSE_STATE_TOOLS,
   {
     name: "update_task",
     description:
@@ -443,6 +446,22 @@ export const TOOLS = [
     annotations: MODIFICA,
   },
   ...MAIL_TOOLS,
+  ...BIG_CARD_TOOLS,
+  {
+    name: "hand_card_to_person",
+    description:
+      "Use ONLY when the person, in this chat, says they will do a card (or one step of it) themselves (\"questa la faccio io\"). `quote` is their sentence, verbatim: it stays on the card. Without `step` the whole card is theirs and every automation stops, the running agent included; files and branch stay. You cannot give anything back to the AI: that is their gesture on the card.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        task_id: { type: "string", description: "Task id from list_tasks (the 8-character short id works)." },
+        quote: { type: "string", description: "The person's own words, verbatim." },
+        step: { type: "string", enum: ["work", "review", "approval", "conflict"], description: "Only when they named one step." },
+      },
+      required: ["task_id", "quote"],
+    },
+    annotations: MODIFICA,
+  },
   {
     name: "label_task",
     description:
@@ -614,6 +633,11 @@ export const TOOLS = [
                     recommended: {
                       type: "boolean",
                       description: "Mark THE option you'd pick — at most one per question. It renders as a 'consigliato' chip next to the label; it does NOT preselect anything, the human still chooses. Use it whenever you have a view: hiding your recommendation doesn't make the choice freer, it makes it slower.",
+                    },
+                    enable_job_ids: {
+                      type: "array",
+                      items: { type: "string" },
+                      description: "Scheduled job ids (full ids) that picking THIS option switches on. The panel lists each with name, time and recipient before the click; the server switches them on in the person's name, only as they were when you asked (change a job BEFORE asking, never after). The only way to switch on a job you are refused. Never on a 'no' or 'later' option.",
                     },
                     approve_task_ids: {
                       type: "array",

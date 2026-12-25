@@ -17,6 +17,7 @@
  * Both go through the service's projectId guard, so a caller can only touch
  * tasks on the project it named/owns (no cross-project IDOR).
  */
+import { createLedger } from "../services/reconciler/ledger";
 import { existsSync } from "node:fs";
 import { isMergeWaitAfterFailedLand, MERGE_WAIT_REFUSED } from "../lib/wait-after-failed-land";
 import { basename } from "node:path";
@@ -37,6 +38,7 @@ import { confirmCardOrigin } from "../services/card-origin-notice";
 import { absorbRepeatedRequest } from "../services/card-dedupe";
 import { logActivity } from "../db/activity-log";
 import { createCardRefs } from "./tasks-card-refs";
+import { sessionBigCards } from "./plan";
 import { refuseArchived } from "./tasks-archived";
 import { handleMailRead } from "../mail/read/route";
 import { listPickerProjects, loadRegisteredProjects } from "../services/project-display-name";
@@ -67,8 +69,7 @@ import { deliverAnswer } from "../lib/ask-user-bridge";
 import { resolveCreatedSource } from "../lib/created-by";
 import { createTaskService, projectIdForPath, type TaskService } from "../services/tasks";
 import type { Task } from "../services/task-shapes";
-import { familyLinks } from "../../shared/project-family";
-import { loadFamilyRows } from "../services/project-family-rows";
+import { loadBoardFamilyLinks, loadOrphanedMembers } from "../services/project-family-rows";
 import { computeDispatchCapacity } from "../services/dispatch-capacity";
 import { activeFrozenCount } from "../services/budget-governor";
 import { swapFrozenCount } from "../lib/swap-freeze-hold";
@@ -98,6 +99,7 @@ import { createTasksGuards } from "./tasks-guards";
 import { createTasksGuests } from "./tasks-guests";
 import type { TasksCore, TasksLate } from "./tasks-scope";
 import type { TasksRouterOpts } from "./tasks-opts";
+import { handCardToPerson } from "./tasks-owners";
 import { gitRunner, runGitCap } from "./tasks-git";
 import { captureWithin, announceDelivery, emitReviewReadyEdge, requestCardProcessStop } from "./tasks-shared";
 import { matchGuestTaskAction } from "./tasks-guests";
@@ -582,6 +584,9 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
       });
     }
 
+    // GET /api/all-boards/to-merge: ready pull requests no card carries, on the boards whose reconciler is not off.
+    if (pathname === "/api/all-boards/to-merge" && method === "GET") return json({ items: createLedger(ctx.db).pulls() });
+
     // GET /api/all-boards/publish-status — per-project "commits not yet pushed"
     // summary that feeds the board's Publish control (primarily the GLOBAL board,
     // where every project shows up together). Best-effort git, never throws.
@@ -982,7 +987,7 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
       if (method === "GET") {
         const { projects, labelOnly } = listPickerProjects(loadRegisteredProjects(db), knownDirs());
         // `families`: the projects that sit under another one (accorpa / separa), in board ids.
-        return json({ projects, labelOnly, newProjectDir: newDir(), families: familyLinks(loadFamilyRows(db)) });
+        return json({ projects, labelOnly, newProjectDir: newDir(), families: loadBoardFamilyLinks(db), orphanedMembers: loadOrphanedMembers(db) });
       }
       if (method === "POST") {
         if (!opts?.workspaceDir) return json({ error: "workspace not configured", code: "invalid_input" }, 500);
@@ -1209,6 +1214,14 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
         );
       }
       return null;
+    }
+
+    // GET/PUT /api/sessions/:sessionKey/big-cards: the Plan's big cards, on the session's own board.
+    const bigCards = matchRoute(pathname, "/api/sessions/:sessionKey/big-cards");
+    if (bigCards) {
+      const sess = provenSession(req, decodeURIComponent(bigCards.sessionKey));
+      if (sess instanceof Response) return sess;
+      return sessionBigCards(ctx, sess.projectId, method, new URL(req.url), method === "PUT" ? await readJSON(req) : null);
     }
 
     // POST/GET /api/sessions/:sessionKey/tasks
@@ -1580,6 +1593,17 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
         }
         return json(task);
       } catch (e) { return fail(e); }
+    }
+
+    // POST /api/sessions/:sessionKey/tasks/:taskId/person: "I'll do this one", typed by a person in the chat.
+    const handRoute = matchRoute(pathname, "/api/sessions/:sessionKey/tasks/:taskId/person");
+    if (handRoute && method === "POST") {
+      const sess = provenSession(req, decodeURIComponent(handRoute.sessionKey));
+      if (sess instanceof Response) return sess;
+      return handCardToPerson(
+        { ctx, dispatcher, opts, matchRoute, json, readJSON, broadcastToAll, svc, fail, cutLiveTurn, capturaConsegna },
+        req, sess.projectId, handRoute.taskId,
+      );
     }
 
     // GET/PATCH /api/sessions/:sessionKey/tasks/:taskId

@@ -19,6 +19,8 @@
  * a headless import - it stays `null` and the mapper behaves exactly as before.
  */
 
+import { machineNoun } from "./turn-ceiling";
+
 /**
  * Which of the three machine-wide blocks fired.
  *
@@ -30,6 +32,12 @@
  * that dissolves by itself and the other is not.
  */
 export type DispatchBlockKind = "resources" | "pressure" | "spend" | "plan" | "paused";
+
+/** Why a card waits under the machine-wide turn ceiling, on the card and in its thread. */
+export const MACHINE_TURNS_FULL = `Il ${machineNoun()} è pieno: troppi turni al lavoro insieme. Riparte appena si libera un posto, o passa a un'altra macchina.`; // allow-italian: task queue reason
+
+/** The same wait while the machine is hot (`machine-heat.ts`). */
+export const MACHINE_HOT = `Il ${machineNoun()} è molto carico: la card aspetta che scenda e riparte da sola, o passa a un'altra macchina.`; // allow-italian: task queue reason
 
 export interface DispatchBlock {
   kind: DispatchBlockKind;
@@ -120,12 +128,12 @@ export function heldResumeBlock(taskId: string, rowReason: string | null | undef
 
 /**
  * The 24h spend fragment as the card reads it. `dayBlock` returns the FRAGMENT
- * its log line embeds ("spesa: $12 negli ultimi 24h su un tetto di $10"), and a   allow-italian: the quoted fragment the brake returns
+ * its log line embeds ("consumo: ≈12,3% sett. nelle ultime 24h su un tetto di ≈10,0% sett."), and a   allow-italian: the quoted fragment the brake returns
  * fragment dropped alone on a card reads like a truncated string. One sentence
  * for the todo card and the held resume, so the two cannot drift apart.
  */
 export function daySpendSentence(daySpendBlock: string): string {
-  return `Tetto di spesa giornaliero raggiunto (${daySpendBlock.replace(/^spesa:\s*/, "")}). `
+  return `Tetto di consumo giornaliero raggiunto (${daySpendBlock.replace(/^consumo:\s*/, "")}). `
     + "Non parte niente su nessuna board finché la finestra delle 24 ore non scorre, "   // allow-italian: the sentence shown on the card
     + "oppure finché non alzi il tetto dalle impostazioni della board.";                 // allow-italian: the sentence shown on the card
 }

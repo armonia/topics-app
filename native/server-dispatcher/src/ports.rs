@@ -99,6 +99,8 @@ pub trait TaskStore: Send + Sync {
     fn framing_mark(&self, task_id: &str) -> PortResult<Option<Value>>;
     fn has_heavy_in_flight(&self) -> PortResult<bool>;
     fn is_dispatch_blocked(&self, task_id: &str) -> PortResult<bool>;
+    /// A person took the card, or its work is a person's: no agent resumes it (`agentBarred`).
+    fn agent_barred(&self, task_id: &str) -> PortResult<bool>;
     fn list_blocked_by(&self, task_id: &str) -> PortResult<Vec<Value>>;
     /// `scope`: `None` and `Some(None)` = every board (Bun reads a null project as no filter).
     fn live_agents(&self, scope: Option<Option<&str>>) -> PortResult<u32>;

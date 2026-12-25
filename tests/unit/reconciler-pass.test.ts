@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { runMigrations } from "../../server/db";
 import { decide } from "../../server/services/reconciler/decide";
 import { createLedger } from "../../server/services/reconciler/ledger";
-import { createReconcilerPass, EFFECT_GRACE_MS, FAILED_RETRY_MS, MAX_ATTEMPTS } from "../../server/services/reconciler/pass";
+import { createReconcilerPass, EFFECT_GRACE_MS, MAX_ATTEMPTS, MERGE_RETRY_MS } from "../../server/services/reconciler/pass";
 import { known, unknown, type ActionKey, type CardFacts, type Step } from "../../server/services/reconciler/types";
 
 const ROOT = join(import.meta.dir, "../..");
@@ -23,8 +23,8 @@ afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, f
 function card(over: Partial<CardFacts> = {}): CardFacts {
   return {
     cardId: "card-1", projectId: "p", status: "review", archived: false, round: 1, commit: C1,
-    holds: { question: null, bounceCap: false, deferredUntil: null, blocked: false, openSteps: false },
-    policy: { dispatchOn: true, checksDeclared: true, reviewRequired: true, mergeApproved: true },
+    holds: { taken: false, question: null, bounceCap: false, deferredUntil: null, blocked: false, openSteps: false },
+    policy: { owners: { work: "ai", review: "ai", approval: "ai", conflict: "ai" }, dispatchOn: true, checksDeclared: true, reviewRequired: true, mergeApproved: true },
     turn: known("none"),
     machine: known({ block: null }),
     quota: known({ spentUntil: null }),
@@ -204,11 +204,11 @@ describe("a restart in the middle of each step (KANBAN-RECON-02)", () => {
     const p = r.boot();
     await p.run();
     const d = p.ledger.card("card-1")!.decision;
-    expect(d).toEqual({ kind: "wait", reason: "merge failed: push rejected", resumeAt: r.clock.now + FAILED_RETRY_MS });
+    expect(d).toEqual({ kind: "wait", reason: "merge failed: push rejected", resumeAt: r.clock.now + MERGE_RETRY_MS });
     r.setPerform(r.normal);
     await p.run();
     expect(r.performed).toEqual([]);
-    r.clock.now += FAILED_RETRY_MS + 1;
+    r.clock.now += MERGE_RETRY_MS + 1;
     await p.run();
     expect(r.performed.map((k) => k.step)).toEqual(["merge"]);
   });

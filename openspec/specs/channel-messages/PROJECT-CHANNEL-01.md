@@ -12,6 +12,10 @@ A project SHALL have a list of chat channels, empty by default, chosen among the
 - **WHEN** the person removes one
 - **THEN** the other stays linked
 
+#### Scenario: an agent chooses a channel
+- **WHEN** a request with an agent credential, or from outside the app, patches `channelChats`
+- **THEN** the server answers 403 and keeps the stored list
+
 #### Scenario: a window from before the list
 - **WHEN** a project is patched with the old single `channelChat`
 - **THEN** the server answers 409 asking to reload, and keeps the stored list

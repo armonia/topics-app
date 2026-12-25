@@ -1,9 +1,12 @@
 /**
  * The first batch of API routers (topics, files, browser, terminal, auth, billing, ...) and the guest/identity wiring they share.
  */
+import { backgroundShellLink, createBackgroundPages, setBackgroundPages } from "../browser-background-host";
+import { nativeDelegateRegistry } from "../browser-native-delegate";
+import { findTaskTabOwner } from "../services/task-tab-persist";
 import { join } from "path";
 import { instanceEntryPath, WAITING_ITEMS } from "../lib/instance-files";
-import { announceTurnEnded } from "../lib/turn-ended";
+import { announceTurnEnded, onTurnEnded } from "../lib/turn-ended";
 import { cutTurnResumable, riprendiTurniInterrotti } from "../lib/ripresa-boot";
 import { createResumeSweepClock, registerResumeNudge } from "../lib/resume-sweep-clock";
 import type { WSData } from "../types";
@@ -20,6 +23,7 @@ import { createVoiceRouter } from "../routes/voice";
 import { createMediaRouter } from "../routes/media";
 import { createDiskSpaceRouter } from "../routes/disk-space";
 import { spaceEntries } from "../lib/disk-space-entries";
+import { rustCheckouts } from "../services/disk-space-rust-checkouts";
 import { createDiskSpaceService } from "../services/disk-space-service";
 import { tempHygieneFolders } from "../services/temp-hygiene-service";
 import { resolveWorktreeDiskFloorGb } from "../services/app-settings";
@@ -35,13 +39,14 @@ import { configureHubProjectBudget } from "../usage/hub-project-budget";
 import { isThisServerPrimary } from "../lib/primary-role";
 import { createWaitingStore } from "../attention/waiting-items";
 import { collectNeedsYou, type NeedsYouCard } from "../attention/needs-you";
-import { createTaskService } from "../services/tasks";
 import { badgeCount } from "../attention/dock-badge";
 import { ageFinishedSubjects, listAttentionSnapshots, litSubjectCount, setBadgeSource, setClosed } from "../attention/store";
 import { createNeedsYouRouter } from "../routes/needs-you";
 import type { NeedsYouRow } from "../../shared/needs-you";
 import { resolveDockCount, resolveFinishedSeenAfterHours, resolveFinishedSessionPhrases } from "../services/attention-settings";
-import { hasOpenTodos, sessionIsLive, sweepFinishedSessions } from "../services/finished-session-archive";
+import { turnInLine } from "../services/turn-ceiling";
+import { hasOpenTodos, sessionIsLive, sessionsWithUnsavedWork, sweepFinishedSessions } from "../services/finished-session-archive";
+import { runGit } from "../lib/run-git";
 import { createTerminalRouter, setTerminalBrowserCloser, retireTerminalSession } from "../routes/terminal";
 import { createStatusRouter } from "../routes/status";
 import { createMemoryRouter } from "../routes/memory";
@@ -49,7 +54,15 @@ import { createMcpRouter } from "../routes/mcp";
 import { createSessionEnvironmentRouter } from "../routes/session-environment";
 import { createCheckpointsRouter } from "../routes/checkpoints";
 import { createGoalsRouter } from "../routes/goals";
+import { createCloseStateRouter } from "../routes/close-state";
+import { startCloseStates } from "../close-state/service";
+import { noteExternalWaitChanged } from "../attention/external-waits";
+import { getAttention } from "../attention/store";
+import { isExternalWaitKind } from "../../shared/attention";
+import { createTaskService } from "../services/tasks";
+import { DEFAULT_CLOSE_PHRASES } from "../../shared/close-phrase";
 import { createPlanRouter } from "../routes/plan";
+import { startPlanForecast } from "./plan-forecast";
 import { createContextPreviewRouter } from "../routes/context-preview";
 import { listOwnedScripts, commandWakeState, createProcessesRouter, stopCommandWakesOf, stopQuietCommandsOf } from "../routes/processes";
 import { ensureChatPreview, stopTopicPreview, stopTopicProcessesAndPreview } from "./chat-preview";
@@ -67,11 +80,12 @@ import { createLicenseRouter } from "../routes/license";
 import { createBillingRouter } from "../routes/billing";
 import { createAccountRouter } from "../routes/account";
 import { createPeopleRouter } from "../routes/people";
-import { tryGetProvider } from "../providers";
+import { getDefaultProviderName, tryGetProvider } from "../providers";
 import { sessionBackgroundState, sessionHasBackgroundWork } from "../providers/background-probes";
 import { runningScripts } from "../routes/processes-state";
 import { subagentWakeState } from "../lib/subagent-runtime";
 import { configureNativeSubagents } from "../lib/native-subagents";
+import { wireTurnCeiling } from "./turn-ceiling-wiring";
 import { defaultLifecycleHooks } from "../services/lifecycle-hooks";
 import { topicSubject } from "../../shared/attention";
 import type { Complete } from "../services/voice-call/brain";
@@ -96,6 +110,9 @@ export function bootRoutersFirst(scope: AfterTracker) {
   // arm the `browser:force-open` fallback and to answer `visible` truthfully.
   const paneAttachedTo = (contextId: string): boolean => hasAttachedPane(browserWsClients.get(contextId));
 
+  // Before any route can start a turn: self-started turns wait their place on the machine.
+  wireTurnCeiling({ activeStreams, turnLedger, broadcast: (frame) => broadcastToAll(frame) });
+
   const topicsRouter = createTopicsRouter(ctx, browserService, paneAttachedTo, {
     hooks: defaultLifecycleHooks(),
     exposeGoalLoop: (l) => { late.goalLoop = l; },
@@ -103,6 +120,26 @@ export function bootRoutersFirst(scope: AfterTracker) {
     stopTopicProcesses: stopTopicProcessesAndPreview,
     ensureChatPreview,
   });
+
+  // A card tab no window is showing gets a native page from the desktop app of
+  // this Mac instead of the headless Chromium (browser-background-host.ts).
+  const backgroundPages = createBackgroundPages({
+    registry: nativeDelegateRegistry,
+    link: backgroundShellLink,
+    isBackground: (contextId) => [...(browserWsClients.get(contextId) ?? [])].some((ws) => ws.data._nativeDelegate && ws.data.backgroundHost),
+    urlFor: (contextId) => browserService.listContexts().find((c) => c.id === contextId)?.url
+      || findTaskTabOwner(ctx.db, contextId)?.tab.url
+      || "about:blank",
+    isWorking: (sessionKey) => activeStreams.has(sessionKey),
+    agentOf: (contextId) => {
+      const taskId = findTaskTabOwner(ctx.db, contextId)?.taskId;
+      const row = taskId && ctx.db.query("SELECT assigned_topic_id AS id FROM tasks WHERE id = ?").get(taskId) as { id: string | null } | null;
+      const topic = row && row.id ? ctx.getTopicById(row.id) : null;
+      return topic ? { topicId: topic.id, sessionKey: topic.sessionKey } : null;
+    },
+  });
+  setBackgroundPages(backgroundPages);
+  onTurnEnded(backgroundPages.restSession);
 
   const orchestratorSessionsRouter = createOrchestratorSessionsRouter(ctx);
 
@@ -114,7 +151,8 @@ export function bootRoutersFirst(scope: AfterTracker) {
 
   const diskSpace = createDiskSpaceService({
     dataDir: ctx.APP_DATA_DIR,
-    entries: spaceEntries({ mediaDir: join(ctx.APP_DATA_DIR, "media"), tempFolders: () => tempHygieneFolders(ctx.APP_DATA_DIR) }),
+    entries: spaceEntries({ mediaDir: join(ctx.APP_DATA_DIR, "media"), tempFolders: () => tempHygieneFolders(ctx.APP_DATA_DIR),
+      rust: { ...rustCheckouts(ctx.db), packageDir: join(ctx.APP_DATA_DIR, "empty-cargo-package") } }),
     lowBelowGb: () => resolveWorktreeDiskFloorGb(),
   });
   const diskSpaceRouter = createDiskSpaceRouter(ctx, diskSpace);
@@ -183,8 +221,33 @@ export function bootRoutersFirst(scope: AfterTracker) {
 
   const goalsRouter = createGoalsRouter(ctx);
 
+  // Can each chat be closed, and what does it wait for (CHAT-CLOSE-02): the button, the row and the sweep below read this one verdict.
+  const closeStates = startCloseStates({
+    db: ctx.db,
+    // `off` stops the automatic archive, not the reading of what a chat says.
+    phrases: () => { const own = resolveFinishedSessionPhrases(); return own.length ? own : DEFAULT_CLOSE_PHRASES; },
+    working: (topic) => activeStreams.has(topic.sessionKey)
+      || turnInLine(topic.sessionKey)
+      || getAttention(topicSubject(topic.id)).background.some((t) => !t.recurring && !isExternalWaitKind(t.kind)),
+    asking: (topicId) => { const a = getAttention(topicSubject(topicId)); return a.state === "needs-you" ? a.detail ?? "" : null; },
+    // The route runs `turn-end` hooks on the native runtime alone and never continues a sub-agent's chat.
+    closingHook: () => {
+      const hooks = defaultLifecycleHooks();
+      const answer = !hooks.declares?.("turn-end") ? "none" : hooks.declaresEndOfWork?.() ? "declared" : "undeclared";
+      return (topic) => (topic.madeBy !== "subagent" && (topic.provider ?? getDefaultProviderName()) === "topics" ? answer : "none");
+    },
+    broadcast: (message) => ctx.broadcastToAll(message),
+    cardChanged: (taskId) => {
+      const task = createTaskService(ctx.db).get(taskId)?.task;
+      if (task) ctx.broadcastToAll({ type: "task:updated", projectId: task.projectId, task });
+    },
+    waitsChanged: noteExternalWaitChanged,
+  });
+  const closeStateRouter = createCloseStateRouter(ctx, closeStates);
+  late.closeStates = closeStates;
+
   // The same list the board index uses, so the Plan names projects the way the Kanban does.
-  const planRouter = createPlanRouter(ctx, { listProjectDirs: () => listSelectableProjectDirs() });
+  const planRouter = createPlanRouter(ctx, { listProjectDirs: () => listSelectableProjectDirs(), forecaster: startPlanForecast(ctx) });
 
   // Always-on: serves /api/topics/:id/context-preview and /context-snapshots.
   // Independent of which provider is the default — every provider benefits
@@ -516,15 +579,18 @@ export function bootRoutersFirst(scope: AfterTracker) {
   }
   registerResumeNudge(nudgeResumeSweep);
 
-  // A chat that ended with one of the install's "done" phrases is archived after 30 quiet minutes (empty setting = off).
-  setInterval(() => {
+  // A chat that said it is done, with nothing pending, is archived after 30 quiet minutes (empty setting = off).
+  setInterval(async () => {
     try {
+      // Read first: the sweep then judges turns and verdicts as they are after git answered.
+      const unsaved = await sessionsWithUnsavedWork(ctx.db, closeStates.verdicts(), (cwd, args) => runGit(cwd, args, { timeoutMs: 10_000 }));
       sweepFinishedSessions({
         db: ctx.db,
         phrases: () => resolveFinishedSessionPhrases(),
+        verdicts: () => closeStates.verdicts(),
         archive: (id) => retirementConsequences.archiveTopic(id, "finished-session"),
-        isLive: (sk) => sessionIsLive({
-          turnRunning: (k) => activeStreams.has(k),
+        isLive: (sk) => unsaved.has(sk) || sessionIsLive({
+          turnRunning: (k) => activeStreams.has(k) || turnInLine(k),
           cliBackground: (k) => sessionBackgroundState(k) !== "none",
           childAgent: (k) => subagentWakeState(k) !== "none",
           commandRunning: (k) => [...runningScripts.values()].some((sp) => sp.status === "running" && sp.cmd?.sessionKey === k),
@@ -535,5 +601,5 @@ export function bootRoutersFirst(scope: AfterTracker) {
     } catch (err) { console.warn("[finished-session] sweep failed:", (err as Error)?.message || err); }
   }, 5 * 60_000).unref();
 
-  return { DISPATCH_WORKSPACE_DIR, accountRouter, authRouter, billingRouter, branchesRouter, browserRouter, checkpointsRouter, contextPreviewRouter, contextRouter, cronRouter, dashboardRouter, diskSpace, diskSpaceRouter, dispatchExtraPaths, filesRouter, goalsRouter, hubRouter, identityByRequest, licenseRouter, licenzaSvc, listSelectableProjectDirs, mcpRouter, mediaRouter, memoryRouter, needsYouList, nudgeResumeSweep, orchestratorSessionsRouter, peopleRouter, planRouter, processesRouter, resumeSweepClock, retirementConsequences, sessionEnvironmentRouter, statusRouter, streamCatchupFrames, terminalRouter, topicsRouter, usageRouter, needsYouRouter, voiceBrainDoor, voiceRouter, webrtcBridge };
+  return { DISPATCH_WORKSPACE_DIR, accountRouter, authRouter, billingRouter, branchesRouter, browserRouter, checkpointsRouter, contextPreviewRouter, contextRouter, cronRouter, dashboardRouter, diskSpace, diskSpaceRouter, dispatchExtraPaths, filesRouter, goalsRouter, closeStateRouter, hubRouter, identityByRequest, licenseRouter, licenzaSvc, listSelectableProjectDirs, mcpRouter, mediaRouter, memoryRouter, needsYouList, nudgeResumeSweep, orchestratorSessionsRouter, peopleRouter, planRouter, processesRouter, resumeSweepClock, retirementConsequences, sessionEnvironmentRouter, statusRouter, streamCatchupFrames, terminalRouter, topicsRouter, usageRouter, needsYouRouter, voiceBrainDoor, voiceRouter, webrtcBridge };
 }

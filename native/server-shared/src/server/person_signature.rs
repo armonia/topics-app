@@ -148,7 +148,8 @@ fn signature_is_valid(req: &PersonRequest, key: &PublicKey, now: f64) -> bool {
     check().unwrap_or(false)
 }
 
-/// `isPairedOwnerDevice`: a live device of the owner, not a screen, a node or a guest.
+/// A live device of the owner, not a screen, a node or a guest. It may ASK for a
+/// passkey, never decide: its cookie signs nothing.
 pub fn is_paired_owner_device(headers: &Headers, db: Option<&Connection>, port: &impl PersonPort) -> bool {
     let cookie = headers.get("cookie");
     if db.is_none() || read_session_cookie(cookie).is_none() {
@@ -171,7 +172,8 @@ fn passkey_is_valid(req: &PersonRequest, now: f64, port: &impl PersonPort) -> bo
     check().unwrap_or(false)
 }
 
-/// `noKeyRefuses`: always behind the root anchor; elsewhere on request.
+/// `noKeyRefuses`: always behind the root anchor; elsewhere on request. Stricter
+/// than Bun, which lets a root-owned `person-protection` file say `off`.
 fn no_key_refuses(anchored: bool, require_signature: Option<&str>) -> bool {
     anchored || require_signature == Some("1")
 }
@@ -189,9 +191,8 @@ async fn decide(req: &PersonRequest, ctx: &PersonContext<'_>, port: &impl Person
     if resolve_request_signer(&req.headers, ctx.db, ctx.home, port) != RequestSigner::Human {
         return false;
     }
-    let anchored = port.root_anchored();
-    // Behind the root anchor a cookie proves nothing: the phone signs.
-    if req.internal || (!anchored && is_paired_owner_device(&req.headers, ctx.db, port)) {
+    // A paired device's cookie is not a signature, on any system.
+    if req.internal {
         return true;
     }
     if passkey_is_valid(req, ctx.now, port) {
@@ -300,14 +301,17 @@ pub async fn enroll_person_key(
     }
     let signed = current.as_ref().is_some_and(|(_, key)| replace_signature_is_valid(key, next, replace_signature, now));
     let had_key = current.is_some();
-    if !signed {
+    // Behind the anchor only a passkey can approve: with none, the key goes
+    // straight to the administrator prompt, which takes the person anyway.
+    let prompt_alone = anchored && !signed && !port.has_passkeys();
+    if !signed && !prompt_alone {
         if anchored {
             let fingerprint = key_fingerprint(next);
             if !port.consume_person_key_approval(&fingerprint, now) {
                 if port.may_announce_enroll_request(now) {
                     port.announce_enroll_request(&fingerprint);
                 }
-                return refused(403, format!("the key {fingerprint} needs the approval of the person on the paired phone"));
+                return refused(403, format!("the key {fingerprint} needs the approval of the person, signed with the passkey of the phone"));
             }
         } else if (had_key || port.code_channel_configured()) && !port.consume_person_key_code(code) {
             return refused(
@@ -321,12 +325,14 @@ pub async fn enroll_person_key(
         }
     }
     // The root anchor writes only if the person confirms the administrator prompt.
-    if port.write_person_key(home, next, had_key).await.is_err() {
-        return if anchored {
-            refused(403, "the key was not installed: it needs the person at the administrator prompt")
-        } else {
-            refused(409, "a key was registered a moment ago: retry")
+    // Refused with nobody to ask answers 409: the app stops instead of asking again.
+    if let Err(not_written) = port.write_person_key(home, next, had_key).await {
+        let why = match not_written {
+            _ if !anchored => "a key was registered a moment ago: retry".to_string(),
+            Some(why) => why,
+            None => "the key was not installed: it needs the person at the administrator prompt".to_string(),
         };
+        return refused(if anchored && !prompt_alone { 403 } else { 409 }, why);
     }
     port.observe_person_key(next);
     EnrollOutcome::Ok { replaced: had_key }

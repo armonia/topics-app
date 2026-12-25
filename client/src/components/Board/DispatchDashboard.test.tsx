@@ -115,7 +115,7 @@ describe('cruscotto auto-dispatch', () => {
     const none = text(renderToStaticMarkup(<DispatchDashboardView capacity={capacity} snapshot={snapshot} queue={[]} now={NOW} />));
     expect(none).toContain('Nessuna card è ferma per un guasto.');
   });
-  test('coda: progetto, età, e «Avvia comunque» solo sulla prima e solo se aspetta memoria', () => {
+  test('coda: progetto, età, e «Riprendi ora» solo sulla prima e solo se aspetta memoria', () => {
     const idle = { ...capacity, running: 0 } as DispatchCapacity;
     const html = renderToStaticMarkup(<DispatchDashboardView capacity={idle} snapshot={snapshot} queue={queue} now={NOW} onStartNow={() => {}} />);
     expect(html.match(/data-testid="dispatch-dashboard-queue-project"/g)?.length).toBe(2);
@@ -141,7 +141,7 @@ describe('cruscotto auto-dispatch', () => {
   test('un rifiuto si dice in italiano dal code, sotto la card giusta, e sparisce se la card è uscita', () => {
     const idle = { ...capacity, running: 0 } as DispatchCapacity;
     const html = renderToStaticMarkup(<DispatchDashboardView capacity={idle} snapshot={snapshot} queue={queue} now={NOW} onStartNow={() => {}} startFailure={{ id: 'a', code: 'start_rejected' }} />);
-    expect(text(html)).toContain('Non è partita: il Mac non la regge adesso (disco, spesa o CPU)');
+    expect(text(html)).toContain('Non è partita: il Mac non la regge adesso (disco, consumo o CPU)');
     expect(html).not.toContain('task cannot be started');
     expect(html.indexOf('dispatch-dashboard-start-error')).toBeLessThan(html.indexOf('Tray del PC'));
     const gone = renderToStaticMarkup(<DispatchDashboardView capacity={idle} snapshot={snapshot} queue={[queue[1]!]} now={NOW} onStartNow={() => {}} startFailure={{ id: 'a', code: 'start_rejected' }} />);

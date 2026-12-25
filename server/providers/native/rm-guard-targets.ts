@@ -1,13 +1,15 @@
 /**
  * Which paths the rm guard lets a turn remove: the target as written and the
- * real one behind it, judged against the temp folders and what the turn owns.
+ * real one behind it, judged against the temp folders and what the turn owns,
+ * including what a link or a move made earlier in the same command puts there.
  */
 
-import { basename, dirname, isAbsolute, join, resolve } from "path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "path";
 import { existsSync, realpathSync } from "fs";
-import type { Word, WordPart } from "unbash";
 import { homedir } from "os";
+import type { Word, WordPart } from "unbash";
 import type { TurnScope } from "./permissions";
+import { MAX_MOVES, reachedThrough, type Move } from "./moved-paths";
 import { buildOutputInWorktree, insideDir, underErasableFolder } from "./rm-guard-allow";
 
 const TEMP_ROOT = /^(\/tmp|\/private\/tmp|\/var\/folders|\/private\/var\/folders)\/.+$/;
@@ -31,11 +33,11 @@ function realTarget(abs: string, followLast: boolean): string | null {
 }
 
 /** A trailing `/` or `/.` makes rm act on what the last component points to. */
-function followsLast(target: string): boolean {
+export function followsLast(target: string): boolean {
   return /\/\.?$/.test(target);
 }
 
-function absoluteTarget(target: string, cwd: string | null): string | null {
+export function absoluteTarget(target: string, cwd: string | null): string | null {
   if (isAbsolute(target)) return resolve(target);
   return cwd ? resolve(cwd, target) : null;
 }
@@ -52,6 +54,8 @@ function owned(path: string, scope?: TurnScope, includeCreated = true): boolean 
   if (!includeCreated) return false;
   for (const created of scope?.createdPaths ?? []) {
     if (created === path || realTarget(created, false) === path) return true;
+    // `made/*` as the source of a move: what is inside a folder the turn made.
+    if (basename(path).endsWith("*") && created === dirname(path)) return true;
   }
   return false;
 }
@@ -64,14 +68,24 @@ function owned(path: string, scope?: TurnScope, includeCreated = true): boolean 
  * A relative target is resolved against the shell's cwd at that point of the
  * command (the bash call's own cwd, moved by any `cd` before it). Both the
  * written path and the real one (symlinks followed) must qualify: a link in
- * /tmp that points at a project does not make the project a temp folder.
+ * /tmp that points at a project does not make the project a temp folder. The
+ * same holds for a link or a move the command itself makes first (`moves`).
  */
-export function targetAllowed(target: string, cwd: string | null, scope?: TurnScope): boolean {
-  if (target.split("/").includes("..")) return false;
+export function targetAllowed(target: string, cwd: string | null, scope?: TurnScope, moves: Move[] = [], follow = followsLast(target)): boolean {
+  if (moves.length > MAX_MOVES || target.split("/").includes("..")) return false;
   const abs = absoluteTarget(target, cwd);
   if (abs === null) return false;
-  const real = realTarget(abs, followsLast(target));
-  return real !== null && owned(abs, scope) && owned(real, scope);
+  const real = realTarget(abs, follow);
+  if (real === null || !owned(abs, scope) || !owned(real, scope)) return false;
+  // Each move is judged against the ones before it only, so a move back and forth ends.
+  return moves.every((move, i) => {
+    const reached = reachedThrough(move, abs, follow);
+    // The same path asked twice would triple the cost of each move instead of doubling it.
+    if (real !== abs) reached.push(...reachedThrough(move, real, follow));
+    return reached.every(
+      (source) => source !== null && targetAllowed(source, null, scope, moves.slice(0, i), follow),
+    );
+  });
 }
 
 export type GlobTarget = { dir: string; prefix: string };
@@ -98,13 +112,22 @@ export function globTarget(word: Word): GlobTarget | null {
 }
 
 /** A glob target passes when its literal prefix sits under a temp root or the turn folder, symlinks followed. */
-export function globAllowed(glob: GlobTarget, cwd: string | null, scope?: TurnScope): boolean {
-  if (glob.dir.split("/").includes("..")) return false;
+export function globAllowed(glob: GlobTarget, cwd: string | null, scope?: TurnScope, moves: Move[] = []): boolean {
+  if (moves.length > MAX_MOVES || glob.dir.split("/").includes("..")) return false;
   const dir = absoluteTarget(glob.dir, cwd);
   if (dir === null) return false;
   const realDir = realTarget(dir, true);
   if (realDir === null) return false;
-  return owned(join(dir, glob.prefix), scope, false) && owned(join(realDir, glob.prefix), scope, false);
+  if (!owned(join(dir, glob.prefix), scope, false) || !owned(join(realDir, glob.prefix), scope, false)) return false;
+  return moves.every((move, i) => {
+    const before = moves.slice(0, i);
+    // The folder of the glob is inside what was linked or moved: judge the same glob at the source.
+    const sources = reachedThrough(move, dir, true);
+    if (sources.length) return sources.every((src) => src !== null && globAllowed({ dir: src, prefix: glob.prefix }, null, scope, before));
+    // Or a match of the glob is what was moved there.
+    const matched = !move.link && !relative(dir, move.dest).startsWith("..") && relative(dir, move.dest).startsWith(glob.prefix);
+    return !matched || (move.src !== null && targetAllowed(move.src, null, scope, before));
+  });
 }
 
 export function isRootOrHome(target: string, cwd: string | null): boolean {

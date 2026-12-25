@@ -64,7 +64,7 @@ export function laneProjectOf(projectId: string, parentOf?: ReadonlyMap<string, 
   return parentOf?.get(projectId) ?? projectId;
 }
 
-export function groupValue(task: BoardTask, key: GroupKey, personName: string | null = null, parentOf?: ReadonlyMap<string, string>): string {
+export function groupValue(task: BoardTask, key: GroupKey, personName: string | null = null, parentOf?: ReadonlyMap<string, string>, areaOf?: ReadonlyMap<string, string>): string {
   switch (key) {
     case 'none': return NO_VALUE;
     case 'project': return task.projectId ? laneProjectOf(task.projectId, parentOf) : NO_VALUE;
@@ -72,6 +72,7 @@ export function groupValue(task: BoardTask, key: GroupKey, personName: string | 
     case 'assignee': return task.assignedTo?.trim() || NO_VALUE;
     case 'owner': return cardOwner(task, personName).key;
     case 'priority': return String(task.priority);
+    case 'area': return areaOf?.get(task.id) ?? NO_VALUE;
   }
 }
 
@@ -99,6 +100,8 @@ export interface GroupContext {
   personName?: string | null;
   /** Child board id to parent board id for the projects merged into another (accorpa): one lane for the family. */
   projectParent?: ReadonlyMap<string, string>;
+  /** Card id to the name of its Plan area, for `area`. */
+  areaOf?: ReadonlyMap<string, string>;
 }
 
 const BY_NAME = new Intl.Collator('en', { sensitivity: 'base' });
@@ -121,7 +124,7 @@ function build(tasks: readonly BoardTask[], levels: readonly GroupKey[], ctx: Gr
   if (!level || level === 'none') return [];
   const buckets = new Map<string, BoardTask[]>();
   for (const task of tasks) {
-    const value = groupValue(task, level, ctx.personName ?? null, ctx.projectParent);
+    const value = groupValue(task, level, ctx.personName ?? null, ctx.projectParent, ctx.areaOf);
     const list = buckets.get(value);
     if (list) list.push(task); else buckets.set(value, [task]);
   }

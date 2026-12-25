@@ -54,11 +54,20 @@ const doors = new Map<string, TopicWindowDoor>();
 export function registerTopicWindowDoor(topicId: string, door: TopicWindowDoor): () => void {
   if (!topicId) return () => {};
   doors.set(topicId, door);
+  for (const listener of doorListeners) listener(topicId);
   return () => {
     // Only drop it if it is still ours: a remount registers before the previous
     // effect cleans up, and deleting then would shut a live door.
     if (doors.get(topicId) === door) doors.delete(topicId);
   };
+}
+
+const doorListeners = new Set<(topicId: string) => void>();
+
+/** Told whenever a chat comes on screen and opens its door. */
+export function onTopicWindowDoor(listener: (topicId: string) => void): () => void {
+  doorListeners.add(listener);
+  return () => { doorListeners.delete(listener); };
 }
 
 /**
@@ -86,7 +95,19 @@ export function topicWindowTakesLink(detail: OpenTabDetail): boolean {
  */
 export function openInTopicWindow(topicId: string | undefined, sheet: TopicWindowSheet): boolean {
   if (!topicId || !sheet.contextId) return false;
-  return doors.get(topicId)?.(sheet) ?? false;
+  const door = doors.get(topicId);
+  if (door) return door(sheet);
+  return sheet.openedBy === 'agent' && (unmountedFiler?.(topicId, sheet) ?? false);
+}
+
+/** Takes an agent's page for a chat that is not on screen: nobody holds a door
+ *  for it, and its page still belongs to its window. */
+type UnmountedChatFiler = (topicId: string, sheet: TopicWindowSheet) => boolean;
+let unmountedFiler: UnmountedChatFiler | null = null;
+
+export function registerUnmountedChatFiler(filer: UnmountedChatFiler): () => void {
+  unmountedFiler = filer;
+  return () => { if (unmountedFiler === filer) unmountedFiler = null; };
 }
 
 /** Does this client draw the topic's window? The chat that would draw it holds

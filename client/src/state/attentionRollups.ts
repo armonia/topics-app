@@ -16,9 +16,11 @@ import { liveTopicsOfProject } from './projectAttentionIndex';
 import { attentionOf, rollupAttention, type AttentionRows, type AttentionTier, type SubjectAttention } from './attention';
 import { TASK_SUBJECT_PREFIX, terminalSubject, topicSubject } from '../../../shared/attention';
 import { trayLitReason, type TrayLitReason } from '../../../shared/tray-board';
+import { projectFolderOf } from './projectRoots';
 
 function terminalBelongsToProject(cwd: string, projectPath: string): boolean {
-  return cwd === projectPath || cwd.startsWith(projectPath + '/');
+  const folder = projectFolderOf(cwd);
+  return folder === projectPath || folder.startsWith(projectPath + '/');
 }
 
 /** One child of a project that is lit, with the name its row carries. */
@@ -52,6 +54,11 @@ export function projectChildSubjects(
     out.push({ subject: terminalSubject(ts.id), kind: 'terminal', id: ts.id, name: ts.name || ts.type || 'Terminal' });
   }
   return out;
+}
+
+/** The live chats of a project, sub-agents included: whose questions its closed row and tab add up. */
+export function projectChatIds(projectPath: string, topics: Record<string, Topic>): string[] {
+  return projectChildSubjects(projectPath, topics, []).map((c) => c.id);
 }
 
 /** The lit children of a project, by name: the tooltip and the tab's accessible name say who. */

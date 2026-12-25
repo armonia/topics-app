@@ -376,10 +376,16 @@ export async function requestPersonKeyCode(send: Send): Promise<boolean> {
   }
 }
 
-/** The paired phone's yes to a fingerprint the app is registering. True when the server took it. */
-export async function approvePersonKey(send: Send, fingerprint: string): Promise<boolean> {
+/**
+ * The person's yes to a fingerprint: the phone's to the key of the Mac, the Mac's to a passkey of the phone.
+ * The server answers `person_only` first, so the write goes out signed. True when the server took it.
+ */
+export async function approvePersonKey(send: Send, fingerprint: string, kind?: 'passkey'): Promise<boolean> {
   try {
-    const res = await send('/api/person-key/approve', { method: 'POST', headers: JSON_MARKED, body: JSON.stringify({ fingerprint }) });
+    const path = kind === 'passkey' ? '/api/person-passkey/approve' : '/api/person-key/approve';
+    // Kept in a variable: a `RequestInit` literal may not name `personGesture`, which lets the refusal ask for the signature.
+    const init = { method: 'POST', headers: JSON_MARKED, body: JSON.stringify({ fingerprint }), personGesture: true as const };
+    const res = await send(path, init);
     return res.ok;
   } catch {
     return false;

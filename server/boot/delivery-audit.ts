@@ -12,6 +12,9 @@ import { PRODUCTION_CHECKOUT_ROOT } from "../lib/live-checkout-branch-guard";
 import { projectIdForPath } from "../services/tasks";
 import { settleUnpushedCards } from "../services/unpushed-lands-settle";
 import { closeCardMergedOnGithub, settleMergedPullRequests } from "../services/merged-pr-settle";
+import { commitOutsideMain } from "../services/branch-outside-main";
+import { publishedMainRef } from "../services/branch-status";
+import { spawnCapped } from "../services/ci-evidence";
 import { readCardPullRequest } from "../services/card-pull-request";
 import { mainPushGit, sweepUnpushedMains } from "../services/main-on-origin";
 import { pruneDeliveryRefs, DELIVERY_REF_RETENTION_DAYS } from "../services/delivery-ref-keep";
@@ -20,7 +23,11 @@ import { defaultRunGit } from "../services/own-commits";
 import { readBranchLives, sweepFinishedBranchesAcross } from "../services/finished-branches-on-origin";
 import { runLandingAudit as runLandingAuditPass } from "../services/landing-audit-pass";
 import { quietSkip } from "../lib/quiet-mode";
-import { resolveWorktreeGcMode } from "../services/worktree-gc-mode";
+import { createCleanupGate, type CleanupRoad } from "../services/cleanup-gate";
+import { cleanupMode, recordServerEnvMode } from "../services/worktree-gc-mode";
+import { expireTopicsTrash, folderTrash, topicsTrashDir } from "../services/topics-trash";
+import { idleSweepOffReason, sweepReportDir } from "../services/worktree-idle-sweep";
+import { resolveWorktreeDiskFloorGb } from "../services/app-settings";
 import { bootTimerDelay } from "../lib/boot-timer-delay";
 
 /** Pause between two repositories in a sweep: at most one git at a time, with room for the OS in between. */
@@ -76,23 +83,35 @@ export function bootDeliveryAudit(scope: AfterReattach) {
   // in alto, prima dei tre punti che lo usano, cosi' non si regge piu'
   // sull'hoisting di una `function` dichiarata in fondo al file.
   // Native-chat checkouts ride the same timer, throttled to hourly inside (see native-chat-sweep.ts).
-  const cleanupListsOnly = () => resolveWorktreeGcMode() === "list";
+  const cleanupGate = (road: CleanupRoad) => createCleanupGate({
+    road, mode: () => cleanupMode(sweepReportDir()).mode, held: () => cleanupMode(sweepReportDir()).held, db: ctx.db, reportDir: sweepReportDir(),
+    trash: folderTrash(ctx.db),
+  });
+  const nativeChatGate = cleanupGate("native-chat");
+  const sessionEndGate = cleanupGate("session-end");
   const nativeChatSweep = createNativeChatSweeper({
-    listOnly: cleanupListsOnly,
+    listOnly: nativeChatGate.listOnly, gate: nativeChatGate,
     liveSessionKeys: () => [...activeStreams.keys(), ...turnLedger.snapshot().open.map((t) => t.sessionKey)],
   });
   // A new chat may take over an idle, clean checkout instead of writing a new one (production-isolation.ts).
   setLiveNativeChatSource(() => [...activeStreams.keys(), ...turnLedger.snapshot().open.map((t) => t.sessionKey)].map((k) => scratchId(k)));
-  const gcRound = () => { void worktreeGc.runWorktreeGc(); void nativeChatSweep(); };
+  // `list` does not stop it, like the ends of a card that fill it; the switch-off file does.
+  const emptyTopicsTrash = async (): Promise<void> => {
+    if (idleSweepOffReason()) return;
+    await expireTopicsTrash({ dir: topicsTrashDir(), now: Date.now(), floorGb: resolveWorktreeDiskFloorGb() }).catch((err) => console.warn("[topics-trash] round failed", err));
+  };
+  const gcRound = () => { void worktreeGc.runWorktreeGc(); void nativeChatSweep(); void emptyTopicsTrash(); };
   // The GC removes folders, frees checkouts and archives branches of the worktrees the DB names, which a
   // copy of the DB shares with the real primary on the same machine: quiet mode arms neither pass.
   const sweepWorktreesOn = !quietSkip("worktree GC and native-chat checkout sweep");
+  // The nightly command runs in another environment: a `list` written only in this one must hold it too.
+  if (sweepWorktreesOn) try { recordServerEnvMode(sweepReportDir()); } catch (err) { console.warn("[worktree-gc] the server's mode could not be written for the nightly command", err); }
   const worktreeGcBoot = sweepWorktreesOn ? setTimeout(gcRound, bootTimerDelay(worktreeGc.bootDelayMs)) : undefined;
 
   const worktreeGcTimer = sweepWorktreesOn ? setInterval(gcRound, worktreeGc.intervalMs) : undefined;
   // The round serves expired sub-agents and user-archived chats (card 3b4b54a4).
   if (sweepWorktreesOn) startSessionWorktreeReap({
-    db: ctx.db, chatActive: (key) => activeStreams.has(key), listOnly: cleanupListsOnly, log: (line) => console.log(line),
+    db: ctx.db, chatActive: (key) => activeStreams.has(key), listOnly: sessionEndGate.listOnly, gate: sessionEndGate, log: (line) => console.log(line),
   }, bootTimerDelay(10 * 60_000));
 
 
@@ -251,6 +270,8 @@ export function bootDeliveryAudit(scope: AfterReattach) {
     await settleMergedPullRequests({
       cards,
       readPullRequest: (cwd, branch) => readCardPullRequest(cwd, branch),
+      outsideMain: async (card) =>
+        commitOutsideMain(spawnCapped, card.repoPath, card.branch, card.deliveryCommit ?? null, await publishedMainRef(card.repoPath)),
       onMerged: (card, pr) => {
         closeCardMergedOnGithub(dispatcherSvc, card, pr);
         const cur = dispatcherSvc.get(card.id)?.task;

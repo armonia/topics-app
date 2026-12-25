@@ -8,6 +8,7 @@
  * resolved to an absolute path before it runs. stderr is read for the error
  * message only: it never leaves the app.
  */
+import { cpuSecondsOf, trackServerJob } from "../../lib/server-jobs";
 import { withoutGatewayToken } from "../../lib/child-env";
 import { isAbsolute } from "node:path";
 import type { AdapterConfig, Destination } from "./settings";
@@ -105,6 +106,8 @@ const after = (ms: number) => new Promise<"late">((resolve) => { setTimeout(() =
 export function createSpawnAdapter(limits: SpawnLimits = DEFAULT_LIMITS): AdapterRunner {
   return async (call) => {
     const child = Bun.spawn(call.argv, { env: call.env, stdin: new TextEncoder().encode(call.stdin), stdout: "pipe", stderr: "pipe", detached: true });
+    const endJob = trackServerJob(child.pid, { kind: "automation", name: "scheduled delivery" });
+    void child.exited.then(() => endJob(cpuSecondsOf(child)));
     const out = collect(child.stdout);
     const err = collect(child.stderr);
     let timedOut = false;

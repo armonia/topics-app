@@ -2777,6 +2777,7 @@ dependencies = [
  "getrandom 0.3.4",
  "rusqlite",
  "serde_json",
+ "unicode-normalization",
  "zstd",
 ]
 

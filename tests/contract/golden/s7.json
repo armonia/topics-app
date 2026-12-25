@@ -1218,6 +1218,34 @@
    "understood": false
   }
  },
+ "PUT set a delivery adapter without a person": {
+  "request": "PUT /api/app-settings",
+  "status": 403,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "person_only",
+   "error": "loosening an agent permission, approval mode, deletable folders, the worktree cleanup or the jobs agents may start is a control on the agents: only the person can do it, from the Topics app. A request carrying an agent credential is refused"
+  }
+ },
+ "POST still no adapter after the refusal": {
+  "request": "POST /api/digest/reply",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "applied": [],
+   "errors": [
+    "No digest has been sent yet."
+   ],
+   "ok": false,
+   "understood": false
+  }
+ },
  "PUT set a delivery adapter": {
   "request": "PUT /api/app-settings",
   "status": 200,
@@ -1260,6 +1288,7 @@
     "firstRunDoneAt": "null",
     "gcForeign": "null",
     "keepAwakeEnabled": "null",
+    "heatControlEnabled": "null",
     "machineHealth": "null",
     "mailboxes": "null",
     "memGateCompressorPct": "null",
@@ -1279,6 +1308,7 @@
     "profileShareToken": "null",
     "quotaDefaultLimit": "null",
     "quotaDefaultUnit": "null",
+    "relayedTurnOpenings": "null",
     "reservedAskClasses": "null",
     "scheduleWakeEnabled": "null",
     "scheduledDelivery": "string",
@@ -1576,6 +1606,7 @@
     "firstRunDoneAt": "null",
     "gcForeign": "null",
     "keepAwakeEnabled": "null",
+    "heatControlEnabled": "null",
     "machineHealth": "null",
     "mailboxes": "string",
     "memGateCompressorPct": "null",
@@ -1595,6 +1626,7 @@
     "profileShareToken": "null",
     "quotaDefaultLimit": "null",
     "quotaDefaultUnit": "null",
+    "relayedTurnOpenings": "null",
     "reservedAskClasses": "null",
     "scheduleWakeEnabled": "null",
     "scheduledDelivery": "string",

@@ -1,6 +1,7 @@
 /**
  * task-dispatcher-tick.ts: the dispatch pass over one board.
  */
+import { MACHINE_HOT, MACHINE_TURNS_FULL } from "./dispatch-block-signal";
 import { UNASSIGNED_PROJECT_ID, type Task } from "./tasks";
 import { MAX_FANOUT, UNRESOLVED_PROJECT_PARK_REASON } from "../../shared/board";
 import { publishDispatchBlock } from "./dispatch-block-signal";
@@ -127,6 +128,8 @@ export function createTick(ctx: DispatcherCtx) {
     // A card a scheduled run outside Topics works is not part of this queue at
     // all: no claim, no queue chip, no parking. The run does the work.
     todos = todos.filter((task) => !task.scheduled);
+    // Taken by a person, or its work is a person's (KANBAN-RECON-03): no chip, no claim, no parking.
+    todos = todos.filter((task) => !deps.svc.agentBarred(task.id));
     const nowIso = new Date().toISOString();
     // Budget dei tentativi finito = NON riproverà MAI più, e finché lo si scarta
     // in silenzio la card resta in colonna «coda» fingendosi lavorabile: nessun
@@ -152,7 +155,7 @@ export function createTick(ctx: DispatcherCtx) {
     // The card's lifetime ceiling (launches, spend): the per-turn budget below is
     // refunded by waits and reset by deliveries, so it never sees a card that cycles.
     const overCap = stopCardsOverCap(
-      { svc: deps.svc, attempts: deps.attempts, broadcast: (e) => deps.broadcast(e), log },
+      { svc: deps.svc, attempts: deps.attempts, broadcast: (e) => deps.broadcast(e), log, pointsPerUsd: deps.quotaPointsPerUsd },
       todos.filter((t) => pronto(t) && !inFlight.has(t.id) && !graceTimers.has(t.id)),
     );
     if (overCap.size) todos = todos.filter((t) => !overCap.has(t.id));
@@ -448,8 +451,12 @@ export function createTick(ctx: DispatcherCtx) {
     // Read once because the question is about the machine, not the card, and
     // because one reading per tick is what makes "nothing starts this round"
     // a single verdict instead of N cards racing the same load average.
-    const pressure = resourceFloor || daySpendBlock ? null : ctx.admission.pressureBlock();
+    // The turn ceiling counts chats too, so a new card waits for them as well.
+    const pressure = resourceFloor || daySpendBlock ? null : ctx.admission.pressureBlock() ?? (deps.machineTurns?.hot?.() ? MACHINE_HOT : deps.machineTurns?.full() ? MACHINE_TURNS_FULL : null);
     const floorBlock = resourceFloor ?? daySpendBlock ?? pressure;
+    // The heat's wait has a ceiling (`heat-card-gate.ts`): it starts here for every card the heat holds.
+    if (!deps.machineTurns?.hot?.()) shared.heatGate.cooled();
+    else if (pressure === MACHINE_HOT) for (const t of todos) if (!remoteCard(t)) shared.heatGate.note(t.id);
     // WHAT HOLDS THE WHOLE QUEUE, published where the card mapper can read it
     // (no row records these three: they are about the machine) and turned into
     // the line for the thread. Called every tick, `null` included, so the

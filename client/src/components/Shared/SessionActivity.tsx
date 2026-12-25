@@ -17,10 +17,14 @@
 import { useEffect, useState } from 'react';
 import { BellRing } from 'lucide-react';
 import { useT } from '../../hooks/useT';
-import { useSessionActivity, useSubjectLastActivity, useProjectWorkStart, useTopicWaitingOn } from '../../state/signals';
+import { useSessionActivity, useSubjectLastActivity, useProjectWorkStart, useTopicWaitingOn, type SessionActivitySignal } from '../../state/signals';
 import { useTopicAction } from '../../state/agentActionHooks';
 import { loaderActivityForAction } from '../Layout/loaderState';
-import { useSharedNow } from '../../state/useSharedNow';
+import { minutesText } from '../../lib/etaText';
+import type { MeterWork } from '../../lib/meterReading';
+import { useSharedNow, useSharedNowSelect } from '../../state/useSharedNow';
+import { useSubjectWork } from '../../state/subjectWork';
+import { WorkMeter } from '../Board/WorkMeter';
 import { deriveSubjectTime, formatElapsedShort, formatElapsedCompact, WORK_ELAPSED_AFTER_MS } from '../../state/workLongevity';
 import { useTopicPreview, usePreviewsSettled } from '../../state/topicPreviews';
 import type { WaitingOn } from '../../state/backgroundWork';
@@ -65,7 +69,23 @@ interface SessionActivityProps {
   className?: string;
 }
 
-export function SessionActivity({ subjectId, onFill, className = '' }: SessionActivityProps) {
+/**
+ * A wait is said in words, never by a line alone: a hollow dot has no reason on
+ * it, and a hover does not exist on a phone. A line with nothing to say in its
+ * place stays.
+ */
+const waitsInWords = (work: MeterWork, activity: SessionActivitySignal | undefined, waitingOn: WaitingOn | null = null) =>
+  (work.state === 'still' && !!(activity || waitingOn)) || (!!activity && !activity.working && activity.tier === 'input');
+
+/** A terminal's row of the column: its line against the estimate when it has one, else what it is doing. */
+export function TerminalStatusLine({ subjectId, onFill }: { subjectId: string; onFill?: boolean }) {
+  const work = useSubjectWork(subjectId);
+  const activity = useSessionActivity(subjectId);
+  if (work?.clock.plan && !waitsInWords(work, activity)) return <WorkMeter size="column" work={work} onFill={onFill} />;
+  return <SessionActivity subjectId={subjectId} onFill={onFill} timeElsewhere={!!work} />;
+}
+
+export function SessionActivity({ subjectId, onFill, className = '', timeElsewhere }: SessionActivityProps & { timeElsewhere?: boolean }) {
   // Gate PRIMA di qualunque orologio. `deriveSessionActivity` scarta le sessioni
   // idle, quindi la maggior parte delle righe di sidebar arriva qui e rende
   // `null` — e se l'orologio si sottoscrivesse comunque, quelle righe si
@@ -73,10 +93,11 @@ export function SessionActivity({ subjectId, onFill, className = '' }: SessionAc
   // regressione che `useSharedNow` avverte di evitare, in tutte lettere.
   const activity = useSessionActivity(subjectId);
   if (!activity) return null;
-  return <SessionActivityText subjectId={subjectId} onFill={onFill} className={className} />;
+  return <SessionActivityText subjectId={subjectId} onFill={onFill} className={className} timeElsewhere={timeElsewhere} />;
 }
 
-function SessionActivityText({ subjectId, onFill, className = '' }: SessionActivityProps) {
+/** `timeElsewhere`: the row already says how long the work has lasted, and the turn's own time next to it was a second number. */
+function SessionActivityText({ subjectId, onFill, className = '', timeElsewhere = false }: SessionActivityProps & { timeElsewhere?: boolean }) {
   const activity = useSessionActivity(subjectId);
   const lastActivityAt = useSubjectLastActivity(subjectId);
   // Due orologi, per due granularità. Mentre LAVORA il tempo va al secondo, e
@@ -120,7 +141,7 @@ function SessionActivityText({ subjectId, onFill, className = '' }: SessionActiv
   // regola che questa riga fa rispettare. Prima il tempo compariva anche in coda
   // alla riga (lo spinner "labeled" con «agg. Xm fa») e i due numeri dicevano
   // cose diverse — vedi deriveSubjectTime.
-  const elapsed = time ? formatElapsedShort(time.ms) : '';
+  const elapsed = time && !(timeElsewhere && activity.working) ? formatElapsedShort(time.ms) : '';
   // The sentence is split around the NUMBER, because the number is the only
   // part with a tone of its own (see timeTone): a duration that is still
   // growing wears the loader's colour and the loader's motion, a duration that
@@ -194,9 +215,27 @@ export function TopicSubline({ topicId, onFill, className = '' }: {
   // A board agent's chat has no attention wait (rule 2): its agents at work say it.
   const agents = useAgentsAtWorkBreakdown(topicId);
   const waitingOn = useTopicWaitingOn(topicId) ?? (agents.atWork > 0 ? 'subagent' : null);
-  if (activity) return <SessionActivityText subjectId={topicId} onFill={onFill} className={className} />;
+  const work = useSubjectWork(topicId);
+  // The clock is stopped and says what for. When it asks the person, the session's own words below say it first.
+  if (work?.held && !(activity && !activity.working)) return <HeldLine held={work.held} onFill={onFill} className={className} />;
+  // Work with an estimate: where it stands says more than what it does this second, and the row's loader plays that.
+  if (work?.clock.plan && !waitsInWords(work, activity, waitingOn)) return <WorkMeter size="column" work={work} onFill={onFill} className={className} />;
+  if (activity) return <SessionActivityText subjectId={topicId} onFill={onFill} className={className} timeElsewhere={!!work} />;
   if (waitingOn) return <WaitingLine on={waitingOn} agents={agents} onFill={onFill} className={className} />;
   return <TopicPreviewLine topicId={topicId} onFill={onFill} className={className} />;
+}
+
+/** What a stopped clock waits for, and since when. */
+function HeldLine({ held, onFill, className = '' }: { held: NonNullable<MeterWork['held']>; onFill?: boolean; className?: string }) {
+  const tr = useT();
+  const since = Date.parse(held.since);
+  const minutes = useSharedNowSelect((now) => Math.max(0, Math.floor((now - since) / 60_000)), true);
+  const text = tr(`topic.heldLine.${held.reason}`, { time: minutesText(tr, minutes) });
+  return (
+    <span className={`truncate-tight text-mini tabular-nums ${onFill ? ON_FILL_TEXT_SOFT : 'text-app-text-secondary'} ${className}`} title={text} data-testid="topic-held" data-reason={held.reason}>
+      {text}
+    </span>
+  );
 }
 
 /** What the closed turn waits on: the agents at work by number, when there are any, never «waiting» for work that runs. */
@@ -273,7 +312,9 @@ function FinishedAgoText({ at }: { at: number }) {
   const tr = useT();
   const label = formatElapsedShort(Math.max(0, now - at));
   if (!label) return null;
-  return <span className="shrink-0 whitespace-pre" data-testid="finished-ago">{` · ${tr('topic.finishedAgo', { time: label })}`}</span>;
+  // `leading-3`, the preview's own line box: the inherited 20px made the line
+  // taller than the row holds, and the name above lost the top of its letters.
+  return <span className="shrink-0 whitespace-pre leading-3" data-testid="finished-ago">{` · ${tr('topic.finishedAgo', { time: label })}`}</span>;
 }
 
 /**
