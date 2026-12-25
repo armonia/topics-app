@@ -45,6 +45,15 @@ export function boardIdOfRow(row: Pick<FamilyRow, "path">): string {
 }
 
 /**
+ * A registered project that stands by itself: nobody merged it, or it was
+ * separated on purpose. It keeps its own row and board even when its folder is
+ * a git worktree of another project (WORKTREE-STD-06).
+ */
+export function standsAlone(row: Pick<Partial<FamilyRow>, "parentId" | "mergeMode" | "archived">): boolean {
+  return !row.archived && (!row.parentId || row.mergeMode === "separa");
+}
+
+/**
  * The board ids a parent board shows: its own, then every child that is merged
  * into it. A child, or an unknown id, answers with itself alone, so the caller
  * can use the result as a filter without asking first whether the id is a parent.

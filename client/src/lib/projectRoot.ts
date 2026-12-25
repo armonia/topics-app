@@ -7,6 +7,8 @@
  * one is held by `state/projectRoots.ts`.
  */
 
+import { standsAlone, type MergeMode } from '../../../shared/project-family';
+
 export interface ProjectRootContext {
   /** Worktree folder -> project folder: the server's git answer, the worktrees table, the last ones seen. */
   roots: Readonly<Record<string, string>>;
@@ -14,6 +16,8 @@ export interface ProjectRootContext {
   repos?: Readonly<Record<string, string>>;
   /** Directories that hold worktrees laid out as `<dir>/<repo>/<name>`. */
   treeRoots?: readonly string[];
+  /** Registered projects nobody merged into another: they keep their row even when the folder is a worktree. */
+  own?: readonly string[];
 }
 
 export const NO_PROJECT_ROOTS: ProjectRootContext = { roots: {} };
@@ -30,6 +34,7 @@ const DEFAULT_TREE_ROOT = /[\\/]\.topics[\\/]worktrees$/;
  * for a folder that is gone: nothing here reads the disk.
  */
 export function resolveProjectRoot(path: string, ctx: ProjectRootContext): string {
+  if (ctx.own?.includes(path)) return path;
   const known = ctx.roots[path];
   if (known) return known;
   const claude = CLAUDE_WORKTREE.exec(path);
@@ -48,6 +53,7 @@ export function resolveProjectRoot(path: string, ctx: ProjectRootContext): strin
 export function resolveProjectFolder(path: string, ctx: ProjectRootContext): string {
   let head = path;
   while (head) {
+    if (ctx.own?.includes(head)) return path;
     const root = resolveProjectRoot(head, ctx);
     if (root !== head) return root + path.slice(head.length);
     const cut = Math.max(head.lastIndexOf('/'), head.lastIndexOf('\\'));
@@ -61,6 +67,7 @@ export function worktreeFolderName(path: string | undefined, ctx: ProjectRootCon
   if (!path) return undefined;
   let head = path;
   while (head) {
+    if (ctx.own?.includes(head)) return undefined;
     if (resolveProjectRoot(head, ctx) !== head) return head.split(/[\\/]/).filter(Boolean).pop();
     const cut = Math.max(head.lastIndexOf('/'), head.lastIndexOf('\\'));
     head = cut > 0 ? head.slice(0, cut) : '';
@@ -74,7 +81,7 @@ export interface ProjectRootSources {
   /** Rows of the worktrees table. */
   worktrees?: ReadonlyArray<{ absPath: string; projectId: string }>;
   /** Registered projects. */
-  projects?: ReadonlyArray<{ id: string; path: string; slug?: string }>;
+  projects?: ReadonlyArray<{ id: string; path: string; slug?: string; parentId?: string | null; mergeMode?: MergeMode; archived?: boolean }>;
   workspaceProjects?: readonly string[];
   /** Roots seen in an earlier session: what still places a folder deleted since. */
   remembered?: Readonly<Record<string, string>>;
@@ -99,6 +106,8 @@ export function buildProjectRootContext(src: ProjectRootSources): ProjectRootCon
     const entry = TREE_ENTRY.exec(wt.absPath);
     if (entry && entry[2] === slugById.get(wt.projectId)) treeRoots.add(entry[1]);
   }
+  const own = projects.filter(standsAlone).map((p) => p.path);
+  for (const folder of own) delete roots[folder];
   // A project that is itself a worktree (registered as one) is one hop from the real one.
   for (const [folder, root] of Object.entries(roots)) {
     const next = roots[root];
@@ -120,5 +129,6 @@ export function buildProjectRootContext(src: ProjectRootSources): ProjectRootCon
     roots,
     repos: Object.fromEntries([...repos].filter((e): e is [string, string] => e[1] !== null)),
     treeRoots: [...treeRoots],
+    own,
   };
 }
