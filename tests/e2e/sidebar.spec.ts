@@ -179,7 +179,7 @@ test.describe("Sidebar — Unified Timeline", () => {
     // ci sarebbe la loro.
     await projectRow.click();
     await expect(
-      page.getByRole("button", { name: `Collapse ${projectName}` }),
+      page.getByRole("button", { name: `Comprimi ${projectName}` }),
       "il click sul nome apre l'accordion",
     ).toBeVisible({ timeout: 10000 });
 
@@ -226,7 +226,7 @@ test.describe("Sidebar — Unified Timeline", () => {
     //    — è il ramo «Pinned active topic when collapsed» di TopicTree, e non
     //    dipende dall'accordion: senza questa asserzione «chiuso» e «aperto»
     //    sarebbero indistinguibili per la riga che stai guardando.
-    await page.getByRole("button", { name: `Collapse ${projectName}` }).click();
+    await page.getByRole("button", { name: `Comprimi ${projectName}` }).click();
     await expect(remoteRow).toBeHidden({ timeout: 10000 });
     await expect(
       openedRow,
@@ -235,7 +235,7 @@ test.describe("Sidebar — Unified Timeline", () => {
     await expect(openedRow).toHaveAttribute("aria-selected", "true");
 
     // 5. E lo RIAPRE: torna l'elenco completo.
-    await page.getByRole("button", { name: `Expand ${projectName}` }).click();
+    await page.getByRole("button", { name: `Espandi ${projectName}` }).click();
     await expect(remoteRow).toBeVisible({ timeout: 10000 });
     await expect(openedRow).toBeVisible();
   });

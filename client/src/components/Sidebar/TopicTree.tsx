@@ -1561,6 +1561,8 @@ export function TopicTree({
     const kanbanOpenCards = openCardsByBoardProject.get(boardIdForPath(pp)) ?? 0;
     const boardChipShown = kanbanOpenCards > 0 && !!onAddProjectPane;
     // The empty stretches of the row answer like the name.
+    // What the row's own signals already take of the room its commands float over (`.project-yield`).
+    const yieldRoom = { '--row-tail': `${(ringing.count > 0 ? 24 : 0) + (item.pinned ? 20 : 0)}px` } as React.CSSProperties;
     const pressName = (e: React.MouseEvent<HTMLElement>) =>
       e.currentTarget.closest(`.${ROW_CARD}`)?.querySelector<HTMLElement>('[data-testid^="project-toggle-"]')?.click();
     // Open, the project and its tabs are ONE card; closed, the same box holds
@@ -1757,7 +1759,7 @@ export function TopicTree({
               // ends and steals none of it, and -mr-3.5 gives the rest back.
               className={`${ROW_CHEVRON_SLOT_BARE} w-6 -ml-2 -mr-3.5 pointer-coarse:w-11 pointer-coarse:mr-0 tap-expand-y h-full text-app-text-secondary hover:text-app-text transition-colors`}
               data-testid={`project-chevron-${item.name}`}
-              aria-label={tr(isExpanded ? 'space.collapse' : 'space.expand', { name: item.name })}
+              aria-label={tr(isExpanded ? 'sidebar.foldNamed' : 'sidebar.unfoldNamed', { name: item.name })}
               aria-expanded={isExpanded}
             >
               <FoldChevron open={isExpanded} />
@@ -1807,10 +1809,17 @@ export function TopicTree({
             <ProjectElapsed projectPath={pp} onFill={projOnFill} />
           </ShutCues>
           {/* What gives its place to the name: the quota with the hub's signals first, then the time
-              (`.project-yield`, index.css). What waits for the person comes after it and never yields. */}
+              (`.project-yield`, index.css). What waits for the person comes after them and never yields. */}
+          <div className="project-yield text-mini" data-yields="first" style={yieldRoom} onClick={pressName}>
+            <span className="project-yield-quota flex flex-shrink-0 items-center gap-2">
+              <ProjectQuotaMeter projectPath={pp} onFill={projOnFill} />
+              {hubPresent && <Suspense fallback={null}><ProjectHubMark projectPath={pp} onFill={projOnFill} /></Suspense>}
+            </span>
+          </div>
           <div
             className="project-yield text-mini"
-            style={{ '--row-tail': `${(ringing.count > 0 ? 24 : 0) + (item.pinned ? 20 : 0)}px` } as React.CSSProperties}
+            data-yields="last"
+            style={yieldRoom}
             onClick={pressName}
           >
             <RelativeTime
@@ -1818,10 +1827,6 @@ export function TopicTree({
               suffix={tr('activity.updatedAgo', { label: '{label}' })}
               className={`project-yield-time flex-shrink-0 tabular-nums ${projOnFill ? ON_FILL_TEXT_SOFT : 'text-app-text-tertiary'}`}
             />
-            <span className="project-yield-quota flex flex-shrink-0 items-center gap-2">
-              <ProjectQuotaMeter projectPath={pp} onFill={projOnFill} />
-              {hubPresent && <Suspense fallback={null}><ProjectHubMark projectPath={pp} onFill={projOnFill} /></Suspense>}
-            </span>
           </div>
           {hubPresent && <Suspense fallback={null}><ProjectHubHint projectPath={pp} expanded={isExpanded} /></Suspense>}
           <div className={`${ROW_TRAIL} flex items-center ${ROW_GAP} flex-shrink-0 empty:hidden`}>

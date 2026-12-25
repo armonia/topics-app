@@ -46,7 +46,7 @@ test("a project a sub-agent creates is in the column, with no tab and no pin", a
     const childRow = page.getByRole("treeitem", { name: new RegExp(child.name) }).first();
     const shows = async () => {
       await expect(toggle).toBeVisible({ timeout: 15_000 });
-      const expand = page.getByRole("button", { name: `Expand ${projectName}` });
+      const expand = page.getByRole("button", { name: `Espandi ${projectName}` });
       if (await expand.isVisible()) await expand.click();
       await expect(childRow).toBeVisible({ timeout: 15_000 });
       await expect(childRow).toHaveAttribute("data-tab-state", "closed");

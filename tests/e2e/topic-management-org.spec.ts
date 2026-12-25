@@ -287,8 +287,8 @@ test.describe("Topic Management - Settings & Organization", () => {
     await seedProjectPane(page.request, PROJECT_PATH);
     await goToApp(page);
 
-    const chevron = page.getByRole("button", { name: `Expand ${PROJECT_NAME}` }).or(
-      page.getByRole("button", { name: `Collapse ${PROJECT_NAME}` }),
+    const chevron = page.getByRole("button", { name: `Espandi ${PROJECT_NAME}` }).or(
+      page.getByRole("button", { name: `Comprimi ${PROJECT_NAME}` }),
     );
     await expect(chevron).toBeVisible({ timeout: 10000 });
 

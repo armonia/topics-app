@@ -112,7 +112,7 @@ async function openProject(page: Page): Promise<void> {
   await ensureSidebarOpen(page);
   const row = page.getByTestId(`project-toggle-${projectName}`);
   await expect(row).toBeVisible({ timeout: 15_000 });
-  const collapse = page.getByRole("button", { name: `Collapse ${projectName}` });
+  const collapse = page.getByRole("button", { name: `Comprimi ${projectName}` });
   if ((await collapse.count()) === 0) await row.click();
   await expect(collapse).toBeVisible({ timeout: 10_000 });
   await expect(page.getByRole("treeitem", { name: "E2E-WT-Base" })).toBeVisible({ timeout: 15_000 });

@@ -238,12 +238,12 @@ test.describe("Sidebar motion contract", () => {
       await openProjectBlock(page);
 
       const collapse = await sampleDuring(page, { below: row(NAMES.bottom) }, 700, () =>
-        page.locator(`${SIDEBAR} button[aria-label="Collapse ${PROJECT_NAME}"]`).click());
+        page.locator(`${SIDEBAR} button[aria-label="Comprimi ${PROJECT_NAME}"]`).click());
       expectTravel(track(collapse, "below", "y"), "row below a closing accordion");
 
       await settled(page, `${SIDEBAR} [role="treeitem"]`);
       const expand = await sampleDuring(page, { below: row(NAMES.bottom), child: row(NAMES.inner[0]) }, 700, () =>
-        page.locator(`${SIDEBAR} button[aria-label="Expand ${PROJECT_NAME}"]`).click());
+        page.locator(`${SIDEBAR} button[aria-label="Espandi ${PROJECT_NAME}"]`).click());
       expectTravel(track(expand, "below", "y"), "row below an opening accordion");
       // The rows that appear fade in where they land instead of popping.
       const childOpacity = track(expand, "child", "o");

@@ -2516,7 +2516,7 @@ input[type="range"]::-webkit-slider-thumb {
 /* WITH A FINGER the commands are in the row's flow: the quiet signals go last, so «ora» keeps one right column
  * whether a row shows a command or not. */
 @media (hover: none) {
-  .row-card > .row-trail { order: 1; }
+  .row-card > .row-trail, .row-card > .project-yield[data-yields="last"] { order: 1; }
 }
 
 /* THE PROJECT ROW'S SHARE OF THE WEEK, ON HOVER (HUBBR-16). The hint is a
@@ -2537,24 +2537,31 @@ input[type="range"]::-webkit-slider-thumb {
  * then is trimmed. */
 .project-hub-hint { display: none; }
 
-/* THE NAME WINS THE ROW. Its button shrinks a millionth of what this box does, so a pixel is taken from the name only
- * when the box has none left. Inside, what no longer fits wraps WHOLE onto a line the fixed height hides: the quota with
- * the hub's signals first, then the time. The zero-wide first item is what gives the time a line to leave: its margin
- * cancels the gap, and one pixel more is the slack for rounding (paid back by the padding). No measure in JS. */
+/* THE NAME WINS THE ROW. Two boxes give way to it, the quota with the hub's signals a million times faster than the
+ * time, the time a million times faster than the name: a pixel is taken from one only when the one before has none left.
+ * In each, content that no longer fits wraps WHOLE onto a line the fixed height hides. The zero-wide first item is what
+ * gives it a line to leave: its margin cancels the gap, and one pixel more is the slack for rounding, paid back by the
+ * padding. No measure in JS. */
 .project-yield {
   display: flex; flex: 0 1000000 auto; flex-flow: row-reverse wrap; align-items: center; align-content: flex-start;
   gap: 0 8px; min-width: 0; height: 16px; line-height: 16px; padding-right: 1px; overflow: hidden;
 }
 .project-yield::before { content: ""; width: 0; height: 16px; margin-left: -9px; }
 .project-yield > * { height: 16px; }
+/* The quota carries its own gap from the time inside the box: gone, it leaves none behind. */
+.project-yield[data-yields="first"] { flex-shrink: 1000000000000; margin-right: -9px; }
+.project-yield[data-yields="first"]::before { margin-left: -1px; }
 .project-yield-quota:empty { display: none; }
 @media (hover: hover) {
-  /* The commands of an open row float over its last 58px (74 under 768): with no signal there, the room stays free. */
-  .project-yield { min-width: max(0px, 46px - var(--row-tail, 0px)); }
+  /* The commands of an open row float over its last 58px (74 under 768): 42 of them (58) stay free of the chip whatever
+   * gave way. The time's box keeps a time's width, the quota's the rest, so no hole opens between the two. */
+  .project-yield { --rail-room: calc(42px - var(--row-tail, 0px)); }
+  .project-yield[data-yields="first"] { min-width: max(0px, var(--rail-room) - 25px); }
+  .project-yield[data-yields="last"] { min-width: clamp(0px, var(--rail-room), 26px); }
   .row-card:hover:has(> .row-actions) > .project-yield { opacity: 0; }
   .row-card:hover:has(> .project-hub-hint) > .project-yield { opacity: 1; }
 }
-@media (hover: hover) and (width < 768px) { .project-yield { min-width: max(0px, 62px - var(--row-tail, 0px)); } }
+@media (hover: hover) and (width < 768px) { .project-yield { --rail-room: calc(58px - var(--row-tail, 0px)); } }
 .project-hub-hint-words { white-space: nowrap; }
 @media (hover: hover) {
   /* The floor is the number (up to «100%»): a flex item's own minimum is its

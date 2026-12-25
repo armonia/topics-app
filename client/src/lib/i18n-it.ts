@@ -2233,6 +2233,8 @@ const IT: Dict = {
   // apre il menu di AGGIUNTA (nuova chat, terminale, browser…), non il menu
   // contestuale, che col dito si apre tenendo premuto. Portava l'etichetta
   // sbagliata insieme al glifo sbagliato.
+  'sidebar.foldNamed': 'Comprimi {name}',
+  'sidebar.unfoldNamed': 'Espandi {name}',
   'sidebar.projectNamed': 'Progetto {name}',
   'sidebar.projectLastActivity': 'Ultima attività: {when}',
   'sidebar.newInProject': 'Aggiungi nel progetto',

@@ -16,7 +16,7 @@ test.use({ viewport: { width: 402, height: 874 }, hasTouch: true, isMobile: true
 
 const DOOR = '[data-testid="mobile-chrome-profile"]';
 
-test("MOBILE-CHROME-07: the count is on the bell inside Profile, never on the face", async ({ page, request }) => {
+test("the count is on the bell inside Profile, never on the face", async ({ page, request }) => {
   const boardId = boardIdFor(`${canonicalTmpRoot()}/e2e-profile-door-badge`);
   await ensureBoardProject(request, boardId);
   const created = await request.post(`${E2E_BASE}/api/boards/${boardId}/tasks`, { data: { text: "Review the door badge", status: "review" } });

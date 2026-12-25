@@ -2534,6 +2534,8 @@ const EN = {
   'family.panel.hasChildren': 'Has merged projects: the switch is on each of them.',
   'family.panel.choose': 'Choose the parent project…',
   'sidebar.moreOptions': 'More options',
+  'sidebar.foldNamed': 'Collapse {name}',
+  'sidebar.unfoldNamed': 'Expand {name}',
   'sidebar.projectNamed': '{name} project',
   'sidebar.projectLastActivity': 'Last activity: {when}',
   'sidebar.newInProject': 'Add in project',
