@@ -104,11 +104,30 @@ describe("the consumption tree", () => {
     addsUp(root!);
   });
 
+  test("a sub-agent sent elsewhere that still runs a process here keeps its CPU in the session's sum", async () => {
+    const svc = rig(tables([SERVER, CLI], [SERVER, CLI, [300, 100, 4, 40, "git bundle create"]]), {
+      nativeCommands: () => [{ sessionKey: CHILD, pid: 300 }],
+      subagents: () => [{ key: CHILD, parentKey: CHAT, name: "builder", startedAt: 5, machine: "Claude" }],
+    });
+    await svc.read();
+    const { root } = await svc.read();
+    expect(find(root!, `sub:${CHILD}`)).toMatchObject({ elsewhere: null, cpuPct: 10 });
+    expect(find(root!, CHAT)!.cpuPct).toBe(10);
+    expect(find(root!, "unattributed")!.cpuPct).toBe(40);
+  });
+
+  test("with no reading of ended processes the residue is left unexplained", async () => {
+    const svc = rig(tables([SERVER, CLI], [SERVER, CLI]));
+    await svc.read();
+    const { root } = await svc.read();
+    expect(find(root!, "unattributed")).toMatchObject({ cpuPct: 50, children: [] });
+  });
+
   test("a command in line for a slot reads queued on its row and on its session; a branch can be asked alone", async () => {
     const same: Proc[] = [SERVER, CLI, [201, 200, 0, 5, "bun test"]];
     const svc = rig(tables(same, same, 0), {}, {
       queuedCommands: () => [{ pid: 201, position: 2 }],
-      queuedCards: () => [{ id: "k1", title: "Waiting card", project: "Site", boardId: "b", position: 1 }],
+      queuedCards: () => [{ id: "k1", title: "Waiting card", project: "Site", boardId: "b", position: 1, code: "memory" }],
     });
     await svc.read();
     const branch = (await svc.read(CHAT)).root!;
