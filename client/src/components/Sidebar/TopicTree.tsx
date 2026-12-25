@@ -111,6 +111,7 @@ import { loadFolderChoices, rememberFolderChoice } from '../../lib/projectFolder
 import { ProjectFamilyMenu } from './ProjectFamilyMenu';
 import { ProjectFolderMenu } from './ProjectFolderMenu';
 import { ProjectQuotaMeter } from './ProjectQuotaMeter';
+import { ProjectRowFacts, ProjectRowName } from './ProjectRowFacts';
 import { useMoveChat } from '@/hooks/useMoveChat';
 import { useRefMirror } from '@/hooks/useRefMirror';
 import { chatsBelow } from '@/lib/chatMove';
@@ -206,6 +207,10 @@ const CalendarMenuRow = lazy(async () => {
 const ProjectHubMark = lazy(async () => {
   const { ProjectHubMark: Mark } = await import('./ProjectHub');
   return { default: Mark };
+});
+const ProjectHubHint = lazy(async () => {
+  const { ProjectHubHint: Hint } = await import('./ProjectHub');
+  return { default: Hint };
 });
 const ProjectHubMenu = lazy(async () => {
   const { ProjectHubMenu: Menu } = await import('./ProjectHub');
@@ -577,7 +582,7 @@ export function TopicTree({
   const tr = useT();
   const toast = useToast();
   const hubPresent = useHubEverRead();
-  const [projectContextMenu, setProjectContextMenu] = useState<{ x: number; y: number; projectPath: string; projectName: string; allArchived: boolean; unseenSubjects: string[]; pinned: boolean; muted: boolean; hubKnown: boolean; closeTab?: () => void; forgetClosed?: () => void } | null>(null);
+  const [projectContextMenu, setProjectContextMenu] = useState<{ x: number; y: number; projectPath: string; projectName: string; lastActivity?: number | string | null; allArchived: boolean; unseenSubjects: string[]; pinned: boolean; muted: boolean; hubKnown: boolean; closeTab?: () => void; forgetClosed?: () => void } | null>(null);
   // In its place when the hub was known as the menu opened (`hubKnown`), at the
   // end of the menu when it is heard after: a row already drawn never moves.
   const hubSection = projectContextMenu && hubPresent && (
@@ -1633,7 +1638,7 @@ export function TopicTree({
             const unseenSubjects = unseenChatSubjects(allChats.map(t => t.id));
             const muted = (loadSettings().mutedProjects ?? []).includes(pp);
             setProjectContextMenu({
-              x: e.clientX, y: e.clientY, projectPath: pp, projectName: item.name, allArchived, unseenSubjects, pinned: !!item.pinned, muted, hubKnown: hubPresent,
+              x: e.clientX, y: e.clientY, projectPath: pp, projectName: item.name, lastActivity: item.lastActivity, allArchived, unseenSubjects, pinned: !!item.pinned, muted, hubKnown: hubPresent,
               // The row's own tab commands: with no circle on a closed row, the
               // menu is where it is archived (10/12).
               closeTab: isProjectOpen && onCloseTab ? () => onCloseTab(projectPaneId) : undefined,
@@ -1707,7 +1712,7 @@ export function TopicTree({
               projOnFill ? `${ON_FILL_TEXT} font-semibold` : ''
             }`}
             title={pp}
-            aria-label={`${item.name} project`}
+            aria-label={tr('sidebar.projectNamed', { name: item.name })}
             data-testid={`project-toggle-${item.name}`}
           >
             {/* The real icon when the folder ships one (favicon, web manifest,
@@ -1738,7 +1743,7 @@ export function TopicTree({
                 same name column as one with an icon was that space. See
                 `ProjectGlyphSlot` and `rowLeadGlyph.ts`. */}
             <ProjectGlyphSlot path={pp} />
-            <span className="truncate" data-row-name="project">{item.name}</span>
+            <ProjectRowName projectPath={pp} name={item.name} lastActivity={item.lastActivity} />
           </button>
           {/* A folder's project with nothing open has nothing to unfold. */}
           {!(item.inFolder && children.length === 0) && (
@@ -1750,9 +1755,9 @@ export function TopicTree({
               // With a mouse the box is 24 (WCAG target size) yet the flow keeps
               // only 2: -ml-2 eats the gap before it, so it starts where the title
               // ends and steals none of it, and -mr-3.5 gives the rest back.
-              className={`${ROW_CHEVRON_SLOT_BARE} w-6 -ml-2 -mr-3.5 pointer-coarse:w-11 pointer-coarse:mx-0 tap-expand-y h-full text-app-text-secondary hover:text-app-text transition-colors`}
+              className={`${ROW_CHEVRON_SLOT_BARE} w-6 -ml-2 -mr-3.5 pointer-coarse:w-11 pointer-coarse:mr-0 tap-expand-y h-full text-app-text-secondary hover:text-app-text transition-colors`}
               data-testid={`project-chevron-${item.name}`}
-              aria-label={isExpanded ? `Collapse ${item.name}` : `Expand ${item.name}`}
+              aria-label={tr(isExpanded ? 'space.collapse' : 'space.expand', { name: item.name })}
               aria-expanded={isExpanded}
             >
               <FoldChevron open={isExpanded} />
@@ -1801,10 +1806,25 @@ export function TopicTree({
             <ProjectStreamingSpinner projectPath={pp} onFill={projOnFill} />
             <ProjectElapsed projectPath={pp} onFill={projOnFill} />
           </ShutCues>
-          {/* The 24h quota meter stays on the row open or shut: it is a budget, not an activity. */}
-          <ProjectQuotaMeter projectPath={pp} onFill={projOnFill} />
-          {hubPresent && <Suspense fallback={null}><ProjectHubMark projectPath={pp} expanded={isExpanded} onFill={projOnFill} /></Suspense>}
-          <div className={`${ROW_TRAIL} flex items-center ${ROW_GAP} flex-shrink-0`}>
+          {/* What gives its place to the name: the quota with the hub's signals first, then the time
+              (`.project-yield`, index.css). What waits for the person comes after it and never yields. */}
+          <div
+            className="project-yield text-mini"
+            style={{ '--row-tail': `${(ringing.count > 0 ? 24 : 0) + (item.pinned ? 20 : 0)}px` } as React.CSSProperties}
+            onClick={pressName}
+          >
+            <RelativeTime
+              at={item.lastActivity}
+              suffix={tr('activity.updatedAgo', { label: '{label}' })}
+              className={`project-yield-time flex-shrink-0 tabular-nums ${projOnFill ? ON_FILL_TEXT_SOFT : 'text-app-text-tertiary'}`}
+            />
+            <span className="project-yield-quota flex flex-shrink-0 items-center gap-2">
+              <ProjectQuotaMeter projectPath={pp} onFill={projOnFill} />
+              {hubPresent && <Suspense fallback={null}><ProjectHubMark projectPath={pp} onFill={projOnFill} /></Suspense>}
+            </span>
+          </div>
+          {hubPresent && <Suspense fallback={null}><ProjectHubHint projectPath={pp} expanded={isExpanded} /></Suspense>}
+          <div className={`${ROW_TRAIL} flex items-center ${ROW_GAP} flex-shrink-0 empty:hidden`}>
             {/* Pin glyph — trailing rail, before the badge (same fixed
                 Pin → … → NotificationBadge order as the chat rows). Inherits
                 the on-fill treatment on attention fills, never a hardcoded
@@ -1819,17 +1839,6 @@ export function TopicTree({
               </span>
             )}
             <ElsewhereGlyph paneId={projectPaneId} />
-            {/* Last-update timestamp — the SAME trailing "agg. X fa" the chat,
-                terminal and browser rows all show (relativeTime of the row's real
-                last activity). `item.lastActivity` is the project's aggregate
-                (max over its children, per buildSidebarItems).
-                Niente `group-hover/proj:hidden`: non deve più liberare il posto
-                a nessuno — il comando gli passa sopra. */}
-            <RelativeTime
-              at={item.lastActivity}
-              suffix={tr('activity.updatedAgo', { label: '{label}' })}
-              className={`flex-shrink-0 text-mini tabular-nums ${projOnFill ? ON_FILL_TEXT_SOFT : 'text-app-text-tertiary'}`}
-            />
             {/* Numeric status indicators (git changed-files / ahead-behind /
                 running processes / open-chat count) were removed from the
                 sidebar project header — they read as cryptic numbers. Only the
@@ -2700,6 +2709,7 @@ export function TopicTree({
             </button>
           )}
           {projectContextMenu.hubKnown && hubSection}
+          <ProjectRowFacts projectPath={projectContextMenu.projectPath} lastActivity={projectContextMenu.lastActivity} />
           <ProjectQuotaMenu key={projectContextMenu.projectPath} projectPath={projectContextMenu.projectPath} />
           <div className="border-t border-app-border px-3 py-1.5"><SessionDefaultsSection projectId={boardIdForPath(projectContextMenu.projectPath)} /></div>
           {/* Last, always: what is read after the menu opens is added at the end. */}

@@ -2233,6 +2233,8 @@ const IT: Dict = {
   // apre il menu di AGGIUNTA (nuova chat, terminale, browser…), non il menu
   // contestuale, che col dito si apre tenendo premuto. Portava l'etichetta
   // sbagliata insieme al glifo sbagliato.
+  'sidebar.projectNamed': 'Progetto {name}',
+  'sidebar.projectLastActivity': 'Ultima attività: {when}',
   'sidebar.newInProject': 'Aggiungi nel progetto',
   'sidebar.restoreProject': 'Ripristina il progetto',
   'sidebar.closeTab': 'Chiudi',
@@ -2279,10 +2281,10 @@ const IT: Dict = {
   // when the only chat waiting is the one already in front of you.
   'sidebar.noChatWaiting': 'Nessuna chat ti aspetta',
   'sidebar.noOtherChatWaiting': 'Nessun\'altra chat ti aspetta',
-  'sidebar.waitingDoor': 'In attesa',
+  'sidebar.waitingDoor': 'Chat ferme',
   // The door's accessible name: the badge is drawn, so without the number here a
   // screen reader hears «In attesa» and never how many (zero included).
-  'sidebar.waitingDoorName': 'In attesa, {n}',
+  'sidebar.waitingDoorName': 'Chat ferme ad aspettarti: {n}',
   'sidebar.waitingDoorTitle': 'Vai alla prossima chat che ti aspetta',
   'sidebar.profileDoorTitle': 'Profilo e statistiche',
   'sidebar.profileDoorTitleNamed': '{nome}. Profilo e statistiche',

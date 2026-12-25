@@ -1,0 +1,131 @@
+/**
+ * The project's name wins its row: the quota gives way first, then the time,
+ * whole and never clipped; what waits for the person and the unread stay.
+ * The seven names, the numbers beside them and the two widths are the ones
+ * read on a live Topics where every one of them was cut.
+ *
+ * @covers LAYOUT-46
+ */
+import { mkdirSync } from "node:fs";
+import { expect, test, type Locator } from "@playwright/test";
+import { goToApp } from "./helpers";
+import { createTopic, deleteTask, deleteTopic, seedProjectInnerChats, seedProjectPane, resetPaneStore } from "./helpers/api-fixtures";
+import { attentionUpdated, stageAttention } from "./helpers/attention";
+import { canonicalTmpRoot, E2E_BASE } from "./helpers/test-server";
+import { interceptWebSocket } from "./helpers/ws-helpers";
+import { hermetic } from "./fixtures/hermetic";
+import { projectIdForPath } from "../../shared/board";
+import { QUOTA_SURFACES } from "../../shared/usage-shapes";
+
+hermetic(test);
+test.describe.configure({ mode: "serial", timeout: 150_000 });
+
+const NAMES = ["Oscilloscopio3D", "topics-app", "katana-web", "darkroom", "pawmart-remake", "corso-ai-nocera", "armonia-site"];
+const SHORT = "aia";
+const ROOT = `${canonicalTmpRoot()}/e2e-name-wins-${Date.now().toString(36)}`;
+const pathOf = (name: string) => `${ROOT}/${name}`;
+const chats: Record<string, string> = {};
+const cards: [string, string][] = [];
+
+test.beforeAll(async ({ request }) => {
+  await resetPaneStore(request, []);
+  for (const name of [...NAMES, SHORT]) {
+    mkdirSync(pathOf(name), { recursive: true });
+    chats[name] = (await createTopic(request, `Chat ${name}`, { projectPath: pathOf(name) })).id;
+    await seedProjectPane(request, pathOf(name));
+    await seedProjectInnerChats(request, pathOf(name), [chats[name]!]);
+    if (name === SHORT) continue;
+    const board = projectIdForPath(pathOf(name));
+    const res = await request.post(`${E2E_BASE}/api/boards/${board}/tasks`, { data: { text: "Rivedere la pagina", status: "review" } });
+    expect(res.ok(), await res.text()).toBe(true);
+    cards.push([board, ((await res.json()) as { id: string }).id]);
+  }
+});
+test.afterAll(async ({ request }) => {
+  for (const [board, id] of cards) await deleteTask(request, board, id).catch(() => {});
+  for (const id of Object.values(chats)) await deleteTopic(request, id).catch(() => {});
+});
+
+/** How much of an element is on screen inside its row's clips: `whole`, `gone`, or the sliver in between. */
+const drawn = (l: Locator) => l.evaluate((el) => {
+  const box = el.getBoundingClientRect();
+  const clip = el.closest(".project-yield")!.getBoundingClientRect();
+  const w = Math.min(box.right, clip.right) - Math.max(box.left, clip.left);
+  const h = Math.min(box.bottom, clip.bottom) - Math.max(box.top, clip.top);
+  if (w <= 0.5 || h <= 0.5) return "gone";
+  return w >= box.width - 0.5 && h >= box.height - 0.5 ? "whole" : `sliver ${w.toFixed(1)}x${h.toFixed(1)}`;
+});
+
+for (const view of [
+  { name: "the column at 256", width: 1440, height: 900, touch: false },
+  { name: "the phone at 390", width: 390, height: 844, touch: true },
+]) {
+  test(`every name is whole and nothing beside it is cut (${view.name})`, async ({ browser }) => {
+    const context = await browser.newContext({ viewport: { width: view.width, height: view.height }, hasTouch: view.touch, isMobile: view.touch, deviceScaleFactor: 2, colorScheme: "dark" });
+    const page = await context.newPage();
+    try {
+      await page.addInitScript(() => {
+        localStorage.setItem("app-settings", JSON.stringify({ ...JSON.parse(localStorage.getItem("app-settings") ?? "{}"), sidebarWidth: 256 }));
+        // Three hours later: the time is a wide «3h fa», not «ora».
+        const now = Date.now.bind(Date);
+        Date.now = () => now() + 3 * 3_600_000;
+      });
+      await page.route("**/api/usage/projects/quota", (route) => route.fulfill({ json: {
+        cachedAt: new Date().toISOString(), quotaHistory: true,
+        projects: [...NAMES, SHORT].map((n) => ({
+          projectId: projectIdForPath(pathOf(n)), projectPath: pathOf(n), points24h: 5.2, points7d: 9, weighted24h: 1, weighted7d: 3, limit: 10,
+          limitUnit: "points", limitValue: 10, measured24h: 5.2, brakePoints24h: 5.2, brakeCents24h: 0,
+          surfaces: Object.fromEntries(QUOTA_SURFACES.map((s) => [s, { points24h: 0, points7d: 0 }])), topChats: [],
+        })),
+      } }));
+      const ws = await interceptWebSocket(page, /\/ws(?:\?|$)/);
+      await goToApp(page);
+      const row = (name: string) => page.locator(".row-card", { has: page.getByTestId(`project-toggle-${name}`) });
+      await expect(row(SHORT).getByTestId("project-quota-meter")).toHaveText("52%", { timeout: 30_000 });
+      const state = () => Promise.all(NAMES.map(async (name) => {
+        const label = row(name).locator('[data-row-name="project"]');
+        const cut = await label.evaluate((el) => el.scrollWidth - el.clientWidth);
+        return { name, cut, time: await drawn(row(name).locator(".project-yield-time")), quota: await drawn(row(name).locator(".project-yield-quota")) };
+      }));
+      await expect(async () => {
+        // Staged at each try: the real server knows of no unread and takes a staged one back.
+        for (const name of NAMES) await stageAttention(ws, attentionUpdated(`topic:${chats[name]!}`, { state: "finished", unread: 2 }));
+        for (const name of NAMES) {
+          await expect(row(name).locator("> .row-trail [data-notification-count]")).toBeVisible({ timeout: 1_000 });
+          await expect(page.getByTestId(`project-board-${name}`)).toBeVisible({ timeout: 1_000 });
+        }
+        const seen = await state();
+        for (const s of seen) {
+          expect(s.cut, JSON.stringify(seen)).toBeLessThanOrEqual(0);
+          expect([s.time, s.quota].every((d) => d === "whole" || d === "gone"), JSON.stringify(seen)).toBe(true);
+          // The quota goes first: it is never there without the time.
+          if (s.quota === "whole") expect(s.time, JSON.stringify(seen)).toBe("whole");
+        }
+      }).toPass({ timeout: 40_000 });
+      await page.screenshot({ path: test.info().outputPath(`names-${view.width}.png`) });
+      test.info().annotations.push({ type: "yielded", description: JSON.stringify(await state()) });
+      // A short name leaves room: both are there.
+      expect(await drawn(row(SHORT).locator(".project-yield-time"))).toBe("whole");
+      expect(await drawn(row(SHORT).locator(".project-yield-quota"))).toBe("whole");
+
+      if (!view.touch) {
+        // Under the pointer the name and its neighbours stay where they are, and the name says what gave way.
+        const name = row("Oscilloscopio3D").locator('[data-row-name="project"]');
+        const chip = page.getByTestId("project-board-Oscilloscopio3D");
+        const places = async () => Promise.all([name, chip].map(async (l) => { const b = (await l.boundingBox())!; return [b.x, b.width].map(Math.round); }));
+        const before = await places();
+        await name.hover();
+        await expect(row("Oscilloscopio3D").locator("> .row-actions")).toHaveCSS("opacity", "1");
+        expect(await places()).toEqual(before);
+        const rail = (await row("Oscilloscopio3D").locator("> .row-actions").boundingBox())!;
+        const box = (await chip.boundingBox())!;
+        expect(box.x + box.width, "the commands do not cover the board's chip").toBeLessThanOrEqual(rail.x);
+        await name.click({ button: "right" });
+        await expect(page.getByTestId("project-row-facts")).toContainText("52% del limite");
+        await expect(page.getByTestId("project-row-facts")).toContainText("Ultima attività");
+      }
+    } finally {
+      await context.close();
+    }
+  });
+}

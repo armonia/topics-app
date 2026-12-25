@@ -9,7 +9,6 @@ import { NotificationBadge } from '@/components/Shared/NotificationBadge';
 import { useT } from '@/hooks/useT';
 import { iniziali, useProfileIdentity } from './useProfileIdentity';
 import { TopicsLoadDot } from './TopicsLoadDot';
-import { useInboxBadge } from './Inbox';
 
 /**
  * LE CINQUE PORTE, IN FONDO ALLO SCHERMO — cerca · aggiungi · board · in attesa · profilo.
@@ -383,10 +382,7 @@ function PortaProfilo({ onClick, forma, loadAlarm }: { onClick: () => void; form
   const { nome, avatarUrl } = useProfileIdentity();
   const sigla = nome ? iniziali(nome) : '';
   const title = nome ? tr('sidebar.profileDoorTitleNamed', { nome }) : tr('sidebar.profileDoorTitle');
-  // The bell moved into the Profile pane with the home's top row, so its count
-  // rides on this door, like an iOS tab bar badge: the same reading and the
-  // same NotificationBadge as InboxBell, never a second count.
-  const inbox = useInboxBadge();
+  // No number on the face: it read as a count of the profile. The bell inside the Profile pane carries it.
 
   return (
     <BottoneFila
@@ -395,7 +391,6 @@ function PortaProfilo({ onClick, forma, loadAlarm }: { onClick: () => void; form
       testId="mobile-chrome-profile"
       forma={forma}
       titolo={title}
-      accessibleName={inbox.badge.count > 0 ? `${inbox.label} · ${title}` : undefined}
     >
       <span className="flex min-w-0 items-center gap-1">
         {/* The face and the load dot share one box: the dot is a badge on its
@@ -419,17 +414,9 @@ function PortaProfilo({ onClick, forma, loadAlarm }: { onClick: () => void; form
             home lost its top row: the door that leads to them carries it.
             Always mounted on the phone, so it stays the one reader of the
             load sample and the `connection-status` handle. */}
-        {/* Bottom corner: the top one belongs to the notification count. */}
         <span className="absolute -bottom-1 -right-1 flex">
           <TopicsLoadDot alarm={loadAlarm} />
         </span>
-        <NotificationBadge
-          count={inbox.badge.count}
-          variant={inbox.variant}
-          className="absolute -top-1.5 left-3"
-          ariaLabel={inbox.label}
-          testId="mobile-chrome-profile-count"
-        />
         </span>
       </span>
     </BottoneFila>
