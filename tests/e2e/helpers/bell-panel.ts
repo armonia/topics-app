@@ -1,6 +1,6 @@
 /**
  * The two places of the bell that are not open by default: the finished chats
- * («Cronologia») and what asks nothing now («Altro»).
+ * (the History tab) and what asks nothing now (the Other section).
  */
 import { expect, type Page } from "@playwright/test";
 import { inboxBell } from "./phone-home-tools";

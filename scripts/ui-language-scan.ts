@@ -65,6 +65,7 @@ export const I18N_CATALOGUES = new Set([
   "client/src/lib/i18n-session-defaults-it.ts", "client/src/lib/i18n-session-defaults-en.ts",
   "client/src/lib/i18n-find-en.ts", "client/src/lib/i18n-new-tab-it.ts", "client/src/lib/i18n-new-tab-en.ts",
   "client/src/lib/i18n-attention-it.ts",
+  "client/src/lib/i18n-bell-it.ts",
   "client/src/lib/i18n-attention-en.ts",
   "client/src/lib/i18n-automations-it.ts",
   "client/src/lib/i18n-automations-en.ts",
