@@ -14,11 +14,10 @@ export function createDeliveryReissue(
     tasksRouter: TasksLate["tasksRouter"];
     forgetDeliveryMemo(taskId: string): void;
     forgetChecksWait(taskId: string): void;
-    stillDelivering(taskId: string): boolean;
   },
 ) {
   const { svc, dispatcher, broadcastToAll } = core;
-  const { tasksRouter, forgetDeliveryMemo, forgetChecksWait, stillDelivering } = deps;
+  const { tasksRouter, forgetDeliveryMemo, forgetChecksWait } = deps;
 
   /** Cards whose remembered PATCH this server is sending back to itself right now. */
   const inFlightReissues = new Set<string>();
@@ -50,36 +49,54 @@ export function createDeliveryReissue(
       .finally(() => inFlightReissues.delete(taskId));
   }
 
+  /** `resume` only wakes a card in progress, bound to a chat and not taken by a person. */
+  function canWake(taskId: string): boolean {
+    try {
+      const task = svc.get(taskId)?.task;
+      return !!dispatcher && task?.status === "in_progress" && !!task.assignedTopicId && !svc.agentBarred(taskId);
+    } catch { return false; }
+  }
+
+  /** What the 202 may promise: past the bounce cap a refusal parks the card instead. */
+  function wakesOnRefusal(taskId: string): boolean {
+    return canWake(taskId) && bouncesSinceHuman(svc.get(taskId)?.comments ?? []) < MAX_AUTO_BOUNCES;
+  }
+
   /**
    * A DELIVERY REFUSED WITH NOBODY LISTENING. The agent was answered 202 and
-   * ended its turn, so the refusal is written on the card and the card's agent
-   * is woken with it. Capped like every automatic send-back: past the cap the
-   * card is parked for a person.
+   * ended its turn, so the reason is always written on the card. A card that can
+   * be woken gets its agent back, capped like every automatic send-back: past
+   * the cap it is parked for a person. Any other card stays where it is.
    */
   async function refuseDelivery(taskId: string, resp: Response): Promise<void> {
     forgetDeliveryMemo(taskId);
     forgetChecksWait(taskId);
-    if (!stillDelivering(taskId)) return;
     const refusal = (await resp.json().catch(() => null)) as { error?: string; code?: string } | null;
     const error = refusal?.error ?? `HTTP ${resp.status}`;
     try {
       const got = svc.get(taskId);
       if (!got) return;
+      const wake = canWake(taskId);
       const done = bouncesSinceHuman(got.comments);
+      const exhausted = wake && done >= MAX_AUTO_BOUNCES;
       // The red of the checks is already on the thread, written by the round.
-      const note = refusal?.code === "review_needs_green_checks"
-        ? `${RED_BOUNCE_NOTE} (${done + 1} di ${MAX_AUTO_BOUNCES}): comando e log sono nei check della card.` // allow-italian: board notes are written in Italian like every other service comment
-        : `${DELIVERY_REFUSED_NOTE} (${done + 1} di ${MAX_AUTO_BOUNCES}): ${error}`;
-      const exhausted = done >= MAX_AUTO_BOUNCES;
-      svc.addComment({ taskId, author: "system", kind: "comment", content: exhausted ? `${DELIVERY_REFUSED_NOTE}: ${error}` : note });
+      const red = refusal?.code === "review_needs_green_checks";
+      const why = red ? "i check sono rossi, comando e log sono nei check della card." : error; // allow-italian: board notes are written in Italian like every other service comment
+      const round = `(${done + 1} di ${MAX_AUTO_BOUNCES})`; // allow-italian: board notes are written in Italian like every other service comment
+      const note = !wake || exhausted
+        ? `${DELIVERY_REFUSED_NOTE}: ${why}`
+        : red
+          ? `${RED_BOUNCE_NOTE} ${round}: comando e log sono nei check della card.` // allow-italian: board notes are written in Italian like every other service comment
+          : `${DELIVERY_REFUSED_NOTE} ${round}: ${error}`;
+      svc.addComment({ taskId, author: "system", kind: "comment", content: note });
       if (exhausted) svc.release({ taskId, requeue: false, parkState: "failed", reason: `La consegna è stata rifiutata ${MAX_AUTO_BOUNCES} volte di fila: serve una persona.` }); // allow-italian: board notes are written in Italian like every other service comment
       const t = svc.get(taskId)?.task;
       if (t) broadcastToAll({ type: "task:updated", projectId: t.projectId, task: t });
-      if (!exhausted) await dispatcher?.resume(taskId, `${note}\n\n${error}`);
+      if (wake && !exhausted) await dispatcher?.resume(taskId, `${note}\n\n${error}`);
     } catch (err) {
       console.warn(`[Tasks] rifiuto della consegna di ${taskId.slice(0, 8)} non recapitato:`, err);
     }
   }
 
-  return { reissueDelivery, refuseDelivery, isReissue, isBeingReissued };
+  return { reissueDelivery, refuseDelivery, wakesOnRefusal, isReissue, isBeingReissued };
 }

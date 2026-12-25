@@ -119,8 +119,8 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
    * already wrote. The client's polling becomes a courtesy, not a condition.
    */
   const pendingDeliveries = new Map<string, { pathname: string; body: Record<string, unknown> }>();
-  const { reissueDelivery, refuseDelivery, isReissue, isBeingReissued } = createDeliveryReissue(core, {
-    tasksRouter, forgetDeliveryMemo, stillDelivering,
+  const { reissueDelivery, refuseDelivery, wakesOnRefusal, isReissue, isBeingReissued } = createDeliveryReissue(core, {
+    tasksRouter, forgetDeliveryMemo,
     forgetChecksWait: (taskId) => checksWaitSince.delete(taskId),
   });
 
@@ -790,5 +790,5 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
   }
 
   const checksRunning = () => checksGate.runningCount(), cancelChecks = (taskId: string) => { roundCommit.delete(taskId); pendingDeliveries.delete(taskId); return checksGate.cancel(taskId); };
-  return { checksGate, checksRunning, cancelChecks, rememberDelivery, forgetDeliveryMemo, tellChatAboutChecksWait, settleDelivery, registerDeliveryGate, reissueDelivery, refuseDelivery, isReissue, giveUpOnDelivery, resumePendingDeliveries, stillDelivering, runChecksGate, pendingDeliveries, roundCommit, restoredDeliveries, checksWaitSince } satisfies Partial<TasksLate> & Record<string, unknown>;
+  return { checksGate, checksRunning, cancelChecks, rememberDelivery, forgetDeliveryMemo, tellChatAboutChecksWait, settleDelivery, registerDeliveryGate, reissueDelivery, refuseDelivery, wakesOnRefusal, isReissue, giveUpOnDelivery, resumePendingDeliveries, stillDelivering, runChecksGate, pendingDeliveries, roundCommit, restoredDeliveries, checksWaitSince } satisfies Partial<TasksLate> & Record<string, unknown>;
 }

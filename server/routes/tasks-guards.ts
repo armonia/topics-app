@@ -806,13 +806,17 @@ export function createTasksGuards(core: TasksCore, late: TasksLate) {
   async function reviewDeliveryGate(...args: Parameters<typeof reviewDeliveryGateNow>): Promise<Response | null> {
     const [taskId, projectId, body, legMs, pathname] = args;
     if (body?.status !== "review" || late.isReissue()) return reviewDeliveryGateNow(...args);
+    // Every pending answer says whether a refusal will wake the agent.
+    const pending = (payload: object) => json({ ...payload, wakes: late.wakesOnRefusal(taskId) }, 202);
     let job = deliveryJobs.get(taskId);
     if (!job) {
       job = reviewDeliveryGateNow(...args).finally(() => deliveryJobs.delete(taskId));
       deliveryJobs.set(taskId, job);
     }
     const answered = await withinDeadline(job, legMs + DELIVERY_ANSWER_MARGIN_MS);
-    if (answered !== "timeout") return answered?.clone() ?? null;
+    if (answered !== "timeout") {
+      return answered?.status === 202 ? pending((await answered.clone().json()) as object) : answered?.clone() ?? null;
+    }
     rememberDelivery(taskId, pathname, body);
     void job.then((refusal) => {
       if (!refusal) {
@@ -824,7 +828,7 @@ export function createTasksGuards(core: TasksCore, late: TasksLate) {
       }
     }).catch((err) => console.warn(`[review-gate] background delivery of ${taskId} failed`, err));
     const task = svc.get(taskId, { projectId })?.task;
-    return json({ pending: true, code: "review_checks_running", legMs, status: task?.status ?? null, checksState: task?.checksState ?? null }, 202);
+    return pending({ pending: true, code: "review_checks_running", legMs, status: task?.status ?? null, checksState: task?.checksState ?? null });
   }
 
   /**
@@ -897,6 +901,7 @@ export function createTasksGuards(core: TasksCore, late: TasksLate) {
         if (task.status === "todo") dispatcher.onEnterTodo(projectId, taskId);
         else if (prevStatus === "todo") dispatcher.onLeaveTodo(taskId);
         if (task.status === "done") dispatcher.onBlockerDone(taskId);
+        if (task.status === "review") dispatcher.onEnterReview?.(taskId);
       }
       emitReviewReadyEdge(broadcastToAll, projectId, task, prevStatus, undefined,
         () => svc.get(task.id)?.comments);

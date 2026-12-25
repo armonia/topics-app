@@ -149,6 +149,20 @@ export function createTurnEnd(ctx: DispatcherCtx) {
     } catch { /* best-effort */ }
   }
 
+  /**
+   * A card entering review through an agent's PATCH. With a turn open, its end
+   * settles the review. A delivery gated in the background lands after that turn
+   * is gone, so preview and worktree slimming start here. Only a card wearing a
+   * dispatch chip: a chat delivering its own card keeps its worktree.
+   */
+  function onEnterReview(taskId: string): void {
+    if (inFlight.has(taskId)) return;
+    const t = deps.svc.get(taskId)?.task;
+    if (!t || t.status !== "review" || !t.dispatchState) return;
+    providerErrors.delete(taskId);
+    settleReview(taskId);
+  }
+
   /** `afterCommandWait`: called by `pollCommandWaits`, whose wait is over and must not start again. */
   function onTurnEnd(taskId: string, turnMs?: number, turnEnd?: TurnEndInfo, afterCommandWait = false): void {
     recentlyEnded.set(taskId, Date.now());
@@ -588,5 +602,5 @@ export function createTurnEnd(ctx: DispatcherCtx) {
     }
     try { ctx.queue.emit(deps.svc.setDispatchState({ taskId, state: null })); } catch { /* best-effort */ }
   }
-  return { onTurnEnd, settleStrandedReviewChip };
+  return { onTurnEnd, onEnterReview, settleStrandedReviewChip };
 }

@@ -16,6 +16,9 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { callUpdateTask } from "../../server/mcp/board-tools";
+import { createTaskDispatcher, type DispatcherDeps } from "../../server/services/task-dispatcher";
+import { createTaskService } from "../../server/services/tasks";
+import type { TurnEndInfo } from "../../server/providers/stop-reason";
 import { createTasksRouter } from "../../server/routes/tasks";
 import { call, freshDb, makeCtx } from "../../server/routes/tasks-test-support";
 
@@ -33,8 +36,12 @@ describe("a delivery whose checks are slow", () => {
   afterAll(() => { rmSync(cwd, { recursive: true, force: true }); });
   beforeEach(() => { db = freshDb(); resumed = []; release = join(cwd, `release-${++seq}`); });
 
-  async function card(exitCode: number, extra: Record<string, unknown> = {}) {
-    const dispatcher = {
+  async function card(
+    exitCode: number,
+    extra: Record<string, unknown> = {},
+    opts: { from?: string; bound?: boolean; dispatcher?: unknown } = {},
+  ) {
+    const dispatcher = opts.dispatcher ?? {
       onEnterTodo() {}, onLeaveTodo() {}, onBlockerDone() {},
       resume: async (taskId: string, message: string) => { resumed.push({ taskId, message }); },
     };
@@ -44,7 +51,12 @@ describe("a delivery whose checks are slow", () => {
       ...extra,
     } as never);
     const task = await (await call(router, "POST", "/api/sessions/s1/tasks", { text: "slow delivery" }))!.json();
-    db.prepare("UPDATE tasks SET status = 'in_progress' WHERE id = ?").run(task.id);
+    db.prepare("UPDATE tasks SET status = ? WHERE id = ?").run(opts.from ?? "in_progress", task.id);
+    // A dispatched card: bound to its chat, wearing the chip of a running agent.
+    if (opts.bound !== false) {
+      db.run("INSERT OR IGNORE INTO topics (id, session_key) VALUES ('topic-1', 'topic:topic-1')");
+      db.prepare("UPDATE tasks SET assigned_topic_id = 'topic-1', dispatch_state = 'working' WHERE id = ?").run(task.id);
+    }
     await call(router, "POST", `/api/sessions/s1/tasks/${task.id}/comments`, { content: "done, see demo/" });
     await call(router, "PATCH", `/api/boards/${task.projectId}/settings`, {
       reviewChecks: [{ name: "slow", cmd: `while [ ! -f ${release} ]; do sleep 0.02; done; echo boom; exit ${exitCode}` }],
@@ -55,7 +67,7 @@ describe("a delivery whose checks are slow", () => {
       return (await call(router, init?.method ?? "GET", pathname, body))!;
     }) as typeof fetch;
     const read = async () => (await (await call(router, "GET", `/api/sessions/s1/tasks/${task.id}`))!.json()) as {
-      task: { status: string; checksState: string | null };
+      task: { status: string; checksState: string | null; dispatchState: string | null };
       comments: Array<{ content: string }>;
     };
     return {
@@ -89,7 +101,9 @@ describe("a delivery whose checks are slow", () => {
 
   test("answers within 5 s and moves the card to review by itself when green", async () => {
     const c = await card(0);
-    expect(await answered(c.deliver())).toContain("running in the background");
+    const answer = await answered(c.deliver());
+    expect(answer).toContain("running in the background");
+    expect(answer).toContain("you are woken with it");
     expect((await c.read()).task).toMatchObject({ status: "in_progress", checksState: "running" });
     expect(isDelivering(c.id)).toBe(true);
 
@@ -112,6 +126,65 @@ describe("a delivery whose checks are slow", () => {
     expect(resumed).toHaveLength(1);
     expect(resumed[0]!.message).toContain("boom");
     expect(isDelivering(c.id)).toBe(false);
+  }, 20_000);
+
+  test("a delivery that lands after the turn closed still gets its preview and slimming", async () => {
+    let finishTurn: (info: TurnEndInfo) => void = () => {};
+    const previews: string[] = [];
+    const slimmed: string[] = [];
+    let turns = 0;
+    const dispatcher = createTaskDispatcher({
+      svc: createTaskService(db),
+      resolveProject: () => ({ path: cwd, projectStoreId: "store-1" }),
+      createTopic: () => ({ topicId: "topic-1", sessionKey: "topic:topic-1" }),
+      createWorktree: async () => "wt-1",
+      deleteWorktree: async () => {},
+      runTurn: () => { turns++; return new Promise<TurnEndInfo>((resolve) => { finishTurn = resolve; }); },
+      deliveryInFlight: (id) => isDelivering(id),
+      preparePreview: async (id) => { previews.push(id); },
+      slimWorktree: async (id) => { slimmed.push(id); },
+      broadcast: () => {},
+      log: () => {},
+    } satisfies DispatcherDeps);
+    const c = await card(0, {}, { dispatcher });
+    void dispatcher.resume(c.id, "go on");
+    await until(() => turns === 1, "the turn started");
+
+    await answered(c.deliver());
+    finishTurn({ end: "end_turn" });
+    await until(() => dispatcher.sessionsInFlight().length === 0, "the turn closed");
+    expect((await c.read()).task.status).toBe("in_progress");
+    expect(previews).toEqual([]);
+
+    writeFileSync(release, "");
+    await until(() => slimmed.length > 0, "the worktree slimmed");
+    expect((await c.read()).task).toMatchObject({ status: "review", dispatchState: "delivered" });
+    expect(previews).toEqual([c.id]);
+    expect(slimmed).toEqual([c.id]);
+    expect(turns).toBe(1);
+  }, 20_000);
+
+  for (const from of ["todo", "backlog"]) {
+    test(`a slow delivery from ${from} keeps the refusal on the card and promises no wake`, async () => {
+      const c = await card(1, {}, { from });
+      expect(await answered(c.deliver())).toContain("Nothing will wake you");
+
+      writeFileSync(release, "");
+      await until(async () => (await c.read()).comments.some((m) => m.content.startsWith("Consegna rifiutata in background")), "the refusal on the card");
+      expect((await c.read()).task.status).toBe(from);
+      expect(resumed).toEqual([]);
+    }, 20_000);
+  }
+
+  test("a card with no chat is not promised a wake", async () => {
+    const c = await card(1, {}, { bound: false });
+    const answer = await answered(c.deliver());
+    expect(answer).toContain("Nothing will wake you");
+    expect(answer).not.toContain("you are woken");
+
+    writeFileSync(release, "");
+    await until(async () => (await c.read()).comments.some((m) => m.content.startsWith("Consegna rifiutata in background")), "the refusal on the card");
+    expect(resumed).toEqual([]);
   }, 20_000);
 
   test("a slow step before the checks does not hold the answer either", async () => {

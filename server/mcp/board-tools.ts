@@ -114,7 +114,8 @@ export async function callUpdateTask(
   // the agent is answered now instead of being held for their whole length.
   if (body?.pending) {
     return `task ${toolArgs.task_id}: delivery accepted, checks and preview are running in the background. ` +
-      "The card moves to review by itself when they are green; if they fail, the reason is written on the card and you are woken with it. " +
+      "The card moves to review by itself when they are green; if they fail, the reason is written on the card" +
+      (body.wakes ? " and you are woken with it. " : ". Nothing will wake you for this card. ") +
       "Do NOT wait, poll or call update_task again: end your turn now.";
   }
   // The title travels with the answer: the chat names the card by it, not by the id.

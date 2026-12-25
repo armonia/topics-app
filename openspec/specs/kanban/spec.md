@@ -332,8 +332,12 @@ risposta entro la gamba chiesta più un margine, qualunque passo stia girando
 rispondere entro 5 s e dire di chiudere il turno. Una card con la consegna in
 corso e nessun turno aperto NON SHALL essere risvegliata, sollecitata o contata
 come tentativo. Un rifiuto arrivato dopo la risposta SHALL essere scritto sulla
-card e SHALL risvegliare l'agente, al massimo 3 volte di fila senza una parola di
-una persona; oltre, la card SHALL essere parcheggiata per una persona.
+card da qualunque stato la consegna sia partita. Se la card è `in_progress`, legata
+a una chat e non presa da una persona, il rifiuto SHALL risvegliare l'agente, al
+massimo 3 volte di fila senza una parola di una persona; oltre, la card SHALL essere
+parcheggiata per una persona. In ogni altro caso la risposta NON SHALL promettere un
+risveglio. Una card che entra in review senza un turno aperto SHALL avere la stessa
+anteprima e la stessa pulizia della cartella di lavoro di una consegnata a turno vivo.
 
 #### Scenario: check lenti, risposta subito
 - **GIVEN** una consegna con un check che non finisce

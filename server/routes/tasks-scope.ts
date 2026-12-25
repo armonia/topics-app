@@ -62,6 +62,7 @@ export interface TasksLate {
   isReissue(): boolean;
   /** Writes a refusal nobody was waiting for on the card and wakes its agent. */
   refuseDelivery(taskId: string, refusal: Response): Promise<void>;
+  wakesOnRefusal(taskId: string): boolean;
   checksWaitSince: Map<string, number>;
   /** Checks running right now in the gate's lanes (the scheduled review reads it to stay under the same cap). */
   checksRunning(): number;
