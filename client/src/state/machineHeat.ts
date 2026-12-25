@@ -7,6 +7,8 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { subscribeFrames } from '../lib/wsFrameBus';
 import { apiFetch } from '../lib/shell/net';
 import { CALM_HEAT, type HeatSnapshot } from '../../../shared/machine-heat';
+// Loaded with this store, which the column reads at once: a turn's place in line can be said before any chat is drawn.
+import './turnQueued';
 
 let current: HeatSnapshot = CALM_HEAT;
 const listeners = new Set<() => void>();

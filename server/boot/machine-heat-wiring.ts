@@ -2,7 +2,8 @@
  * The live wiring of `services/machine-heat.ts`: where its readings and its
  * levers come from in the running server. Ticked by the governor's beat.
  *
- * Off with `TOPICS_HEAT=0`, and on an e2e server, whose runner's load is not
+ * Off with `TOPICS_HEAT=0`, in a quiet copy (it would slow the real server's
+ * processes), and on an e2e server, whose runner's load is not
  * what the server is about.
  *
  * Hobby projects (paused first, and the only ones whose detached jobs are
@@ -17,6 +18,7 @@ import { agentProcesses, type HeatProcess, type HeatRow } from "../lib/heat-jobs
 import { createHeatSensors } from "../lib/heat-sensors";
 import { setBackground } from "../lib/low-priority";
 import { machineCores } from "../lib/machine-cores";
+import { quietSkip } from "../lib/quiet-mode";
 import { listNativeCommands } from "../lib/native-command-registry";
 import { readJsonStateFile } from "../lib/state-file";
 import { listSessionCliPids } from "../providers/session-pids";
@@ -80,7 +82,7 @@ export function wireMachineHeat(deps: {
   pause: (run: FreezableRun) => Promise<void>;
   resume: (run: FreezableRun) => Promise<void>;
 }): MachineHeat | null {
-  if (process.env.TOPICS_HEAT?.trim() === "0" || process.env.TOPICS_E2E === "1") return null;
+  if (process.env.TOPICS_HEAT?.trim() === "0" || process.env.TOPICS_E2E === "1" || quietSkip("machine heat")) return null;
   const cores = machineCores();
   const sensors = createHeatSensors();
   const roots = () => [...deps.projectPaths(), join(os.homedir(), ".topics", "worktrees")];

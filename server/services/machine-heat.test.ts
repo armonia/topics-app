@@ -169,6 +169,9 @@ describe("machine heat", () => {
   test("the owner's «leave» does not take that work again this episode", async () => {
     const { state, heat, run } = rig();
     await run(2 * 60_000);
+    expect(await heat.choose("leave")).toBe(false); // nobody was asked yet
+    await run(11 * 60_000);
+    state.events.length = 0;
     expect(await heat.choose("leave")).toBe(true);
     const before = state.events.filter((e) => e === "pause chat-build").length;
     await run(20 * 60_000);

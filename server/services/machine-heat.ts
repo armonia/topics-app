@@ -306,7 +306,8 @@ export function createMachineHeat(deps: MachineHeatDeps): MachineHeat {
     },
     async choose(choice) {
       const target = cause?.ref;
-      if (!target) return false;
+      // Only an answer to the question: before it is asked, the same words are just words.
+      if (!target || view.stuckSince === null) return false;
       const candidates = choice === "pause" ? await deps.pausable().catch(() => [] as PausableJob[]) : [];
       const job = candidates.find((j) => j.sessionKey === target.sessionKey && j.name === target.name)
         ?? (target.sessionKey ? candidates.find((j) => j.sessionKey === target.sessionKey) : undefined);
