@@ -36,6 +36,7 @@ import { projectAttention, projectChildSubjects } from './attentionRollups';
 import { classifyToolAction, isToolWaitName, type AgentAction } from '../../../shared/agent-action';
 import { useAgentActionStore } from './agentActions';
 import { topicList } from '../lib/topicList';
+import { isInProject } from './projectRoots';
 
 /** Phases that mean "Claude STOPPED and is waiting for YOU" — the subset of
  *  NOTABLE that warrants a blue "awaiting feedback" tab/row highlight.
@@ -704,7 +705,7 @@ export function projectWorkFrom(
 ): { active: string[]; pending: boolean } {
   const active: string[] = [];
   for (const t of topicList(topics)) {
-    if (t.projectPath === projectPath && (sig.live.has(t.id) || sig.hydrated.has(t.id))) active.push(t.id);
+    if (isInProject(t.projectPath, projectPath) && (sig.live.has(t.id) || sig.hydrated.has(t.id))) active.push(t.id);
   }
   for (const ts of terminalSessions) {
     if (ts.type === 'shell') continue;
@@ -786,7 +787,7 @@ export function useProjectWorkStart(projectPath: string | undefined): number | u
       if (oldest === undefined || at < oldest) oldest = at;
     };
     for (const t of topicList(topics)) {
-      if (t.projectPath === projectPath) consider(t.id);
+      if (isInProject(t.projectPath, projectPath)) consider(t.id);
     }
     for (const ts of terminalSessions) {
       if (ts.type === 'shell') continue;

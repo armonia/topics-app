@@ -711,6 +711,9 @@ export default defineConfig({
         "**/unsaved-text.spec.ts",
         "**/window-restart.spec.ts",
         "**/window-elsewhere.spec.ts",
+        // The request leaves at the end of a turn, read from a stream: the desktop
+        // shell reads it with this engine.
+        "**/chat-names.spec.ts",
         // A project a sub-agent made stays in the column: the desktop shell is WebKit.
         "**/sidebar-subagent-project.spec.ts",
         // System > Memories: the page is filmed and shot on the engine the desktop app ships in.
@@ -718,6 +721,9 @@ export default defineConfig({
         // The provisional chat tab of a project window: the clip of the gesture
         // is filmed on the engine the desktop app ships in.
         "**/tab-anteprima.spec.ts",
+        // Every dialog: the focus, the sheet and the popover over the card, on the shell's engine.
+        "**/dialog-shell.spec.ts",
+        "**/dialog-guards.spec.ts",
         // The bell in groups, with the hub's items beside the waits of Topics.
         "**/bell-groups.spec.ts",
         // The Claude proxy's activity in the bell (the hub's Activity page), same reason as the bell.
@@ -736,6 +742,8 @@ export default defineConfig({
         "**/dashboard-consumi.spec.ts",
         // The project row with the hub's state and its menu, same reason as the bell.
         "**/project-row-hub.spec.ts",
+        // The questions chip of a row, a closed project and a tab (OPENQ-11): the engine that ships.
+        "**/questions-badge.spec.ts",
         // The menus and their levels: hover, placement and the frosted panels are read on the engine that ships.
         "**/menu-levels.spec.ts",
         // The palette's entries for the hub's places and the board's brake chip, same reason as the bell.
@@ -820,6 +828,9 @@ export default defineConfig({
         // The tab sheet grows out of its tab: the seam, the shared fill and the
         // levels beside it are painted and focused by the engine that ships.
         "**/tab-sheet.spec.ts",
+        // The title sizes itself to its content inside nested flex boxes and a
+        // container query: the engine of the desktop shell has the last word.
+        "**/window-title.spec.ts",
         "**/drag-preview.spec.ts",
         "**/swap-freeze-ice.spec.ts",
         "**/split-dnd-matrix.spec.ts",
@@ -959,6 +970,9 @@ export default defineConfig({
         // the engine that ships (CHAT-FIELD-01, OPENQ-07).
         "**/composer-field-height.spec.ts",
         "**/queued-answer.spec.ts",
+        // The person's own messages: the jump writes the scroll by hand, and the
+        // two engines settle it differently (CHAT-MYPROMPTS-01).
+        "**/chat-my-messages.spec.ts",
         // The dispatch dashboard panel: the DOM reading runs in both engines, the
         // webkit run also gives the screenshot taken on the engine the app ships in.
         "**/board-dispatch-dashboard.spec.ts",
@@ -983,7 +997,12 @@ export default defineConfig({
         "**/pane-unsaved-work.spec.ts",
         // The line of the work meter is parts placed by fractions of a pixel, twenty at a time: read on the engine that ships.
         "**/sidebar-work-line.spec.ts",
+        // The folder's drag and drop (TOPIC-FOLDER-02, 02b): WKWebView reads a drop with no `dropEffect` as refused.
+        "**/sidebar-project-folder.spec.ts",
       ],
+      // Only the two drag tests of the folder spec: the rest of it (01*) does not depend on the engine.
+      // A project `grepInvert` replaces the global one, so the PR tier repeats `@nightly`.
+      grepInvert: IS_PR ? [/@nightly/, /TOPIC-FOLDER-01/] : /TOPIC-FOLDER-01/,
       use: {
         browserName: "webkit",
         /* I permessi del `use` globale sono quelli della clipboard, e WebKit non

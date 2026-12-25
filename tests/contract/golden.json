@@ -913,6 +913,7 @@
     "profileShareToken": "null",
     "quotaDefaultLimit": "null",
     "quotaDefaultUnit": "null",
+    "relayedTurnOpenings": "null",
     "reservedAskClasses": "null",
     "scheduleWakeEnabled": "null",
     "scheduledDelivery": "null",
@@ -1223,6 +1224,7 @@
    "families": [],
    "labelOnly": [],
    "newProjectDir": "string",
+   "orphanedMembers": [],
    "projects": [
     {
      "name": "string",
@@ -1257,6 +1259,7 @@
     "unit": "string",
     "value": "number"
    },
+   "agentPayment": "string",
    "agentSpendCents24h": "number",
    "agentSpendCentsTotal": "number",
    "agentUnpricedCostTokens24h": "number",
@@ -1414,6 +1417,7 @@
     "profileShareToken": "null",
     "quotaDefaultLimit": "null",
     "quotaDefaultUnit": "null",
+    "relayedTurnOpenings": "null",
     "reservedAskClasses": "null",
     "scheduleWakeEnabled": "null",
     "scheduledDelivery": "null",

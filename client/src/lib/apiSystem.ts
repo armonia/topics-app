@@ -292,7 +292,7 @@ export interface AppBehaviorSettings extends SessionDefaultSettings {
   cargoTargetMode: 'shared' | 'per-worktree' | null; // `null` = shared
   /** `off` | `merged`: may cleanup remove worktrees made outside the root. `null` = off. */
   gcForeign: 'off' | 'merged' | null;
-  worktreeGcMode: 'list' | 'remove' | null; // the timed cleanup only logs its plan, or acts on it; `null` = list
+  worktreeGcMode: 'list' | 'saved' | 'remove' | null; // the timed cleanup logs its plan, removes what is saved in full, or all of it; `null` = saved
   /** Days of silence before an unmerged branch's worktree counts as stale. `null` = 7. */
   worktreeAbandonDays: number | null;
   /** `off` | `topics`: the worktree hooks in the Claude sessions Topics launches. `null` = topics. */

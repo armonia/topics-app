@@ -28,6 +28,7 @@ import {
 } from '../lib/windowTabs';
 import { useRefMirror } from './useRefMirror';
 import { useT } from './useT';
+import { projectRootOf } from '../state/projectRoots';
 
 interface DragOutcome { kind: 'inside' | 'window' | 'outside' | 'cancelled' | 'unsupported'; label?: string; x: number; y: number }
 
@@ -73,7 +74,7 @@ export function useWindowTabs(args: WindowTabsArgs) {
     }
     const topic = latest.current.topicsRef.current[id];
     if (!topic?.projectPath || !latest.current.opensAsProjectPane(topic)) return null;
-    const label = windowHolding(createPaneId('project', topic.projectPath), at);
+    const label = windowHolding(createPaneId('project', projectRootOf(topic.projectPath)), at);
     // The chat, not its project: over there it selects it inside the project.
     return label ? { label, paneId: id } : null;
   }, [isDetached, latest]);
@@ -81,9 +82,9 @@ export function useWindowTabs(args: WindowTabsArgs) {
   /** The project a tab belongs to, chat or not. */
   const projectOf = useCallback((id: string): string | null => {
     const topic = latest.current.topicsRef.current[id];
-    if (topic) return latest.current.opensAsProjectPane(topic) ? topic.projectPath ?? null : null;
+    if (topic) return latest.current.opensAsProjectPane(topic) && topic.projectPath ? projectRootOf(topic.projectPath) : null;
     const pane = usePaneStore.getState().panes[id] ?? findProjectPane(id, latest.current.knownProjects());
-    return pane && isStrayProjectPane(pane) ? pane.projectPath : null;
+    return pane && isStrayProjectPane(pane) ? projectRootOf(pane.projectPath) : null;
   }, [latest]);
 
   /** A tab of a project has a place in the project or in a torn-off window. Any
@@ -117,7 +118,7 @@ export function useWindowTabs(args: WindowTabsArgs) {
     const { topicsRef, opensAsProjectPane, openTopic } = latest.current;
     const members = membersOf(spaceId);
     const toProject = members.filter((id) => opensAsProjectPane(topicsRef.current[id]));
-    const strays = members.map((id) => s.panes[id]).filter(isStrayProjectPane).map((p) => p.projectPath);
+    const strays = members.map((id) => s.panes[id]).filter(isStrayProjectPane).map((p) => projectRootOf(p.projectPath));
     s.dispatch({ type: 'SPACE_DELETE', payload: { id: spaceId } });
     clearPanelGridStorage(spaceId);
     openHome(strays);
@@ -162,7 +163,7 @@ export function useWindowTabs(args: WindowTabsArgs) {
       if (store.panes[id]) return true;
       const topic = topicsRef.current[id];
       const pane = opensAsProjectPane(topic)
-        ? asStray({ id, type: 'chat', title: topic?.name ?? '' }, topic!.projectPath!)
+        ? asStray({ id, type: 'chat', title: topic?.name ?? '' }, projectRootOf(topic!.projectPath!))
         : findProjectPane(id, latest.current.knownProjects()) as Pane | null;
       if (pane) incoming.set(id, pane);
       return !!pane;
@@ -273,7 +274,7 @@ export function useWindowTabs(args: WindowTabsArgs) {
             openTopic(paneId);
             return;
           }
-          if (!s.panes[paneId]) s.dispatch({ type: 'OPEN_PANE', payload: { ...asStray({ id: paneId, type: 'chat', title: topic?.name ?? '' }, topic!.projectPath!), groupId: 'group:default', spaceId: own! } });
+          if (!s.panes[paneId]) s.dispatch({ type: 'OPEN_PANE', payload: { ...asStray({ id: paneId, type: 'chat', title: topic?.name ?? '' }, projectRootOf(topic!.projectPath!)), groupId: 'group:default', spaceId: own! } });
         }
         if (pane && !s.panes[paneId]) {
           s.dispatch({ type: 'OPEN_PANE', payload: { ...pane, preview: false, groupId: 'group:default', spaceId: own ?? s.activeSpaceId } });
@@ -281,7 +282,7 @@ export function useWindowTabs(args: WindowTabsArgs) {
           bringPaneIntoSpace(paneId, own ?? s.activeSpaceId);
         }
         const stray = usePaneStore.getState().panes[paneId];
-        if (!isWindowSpace(own) && isStrayProjectPane(stray)) { openHome([stray.projectPath]); return; }
+        if (!isWindowSpace(own) && isStrayProjectPane(stray)) { openHome([projectRootOf(stray.projectPath)]); return; }
       }
       showHere(paneId);
     };

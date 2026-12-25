@@ -78,6 +78,8 @@ export interface CardOwnership {
   conflictCommit: string | null;
   /** The AI was sent to resolve a conflict on this card: with `conflict = ai_ask` a person says yes before it lands. */
   conflictByAi: boolean;
+  /** The delivered commit whose conflict the capped rounds did not resolve. */
+  conflictStuckCommit?: string | null;
   /** The delivered commit the automatic land left to a person (a reserved class, or not a technical delivery). */
   personLookCommit: string | null;
 }
@@ -160,7 +162,7 @@ export function turnOf(c: TurnCard): Turn | null {
     return turn("ai", "work", "queued");
   }
   if ((c.humanAsk ?? "").trim()) return turn("person", step, "question");
-  if (step === "conflict") return o.conflict === "person" ? turn("person", step, "conflict_by_person") : turn("ai", step, "conflict_by_ai");
+  if (step === "conflict") return o.conflict === "person" || sameCommitPrefix(own.conflictStuckCommit, c.deliveryCommit) ? turn("person", step, "conflict_by_person") : turn("ai", step, "conflict_by_ai");
   if (c.checksState === "running") return turn("ai", "review", "checks");
   if (o.review === "person" && !sameCommitPrefix(own.reviewOkCommit, c.deliveryCommit)) return turn("person", "review", "review_by_person");
   // The reviewer or the land left this commit to a person: no verdict is coming on its own.

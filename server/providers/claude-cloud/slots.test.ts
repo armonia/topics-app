@@ -4,7 +4,7 @@ import { CloudApiError } from "./api";
 import { createCloudSlots, isQuotaRefusal, measureCloudSlots } from "./slots";
 import { overflowMachinesFrom, effectiveSlots } from "../../services/dispatch-overflow";
 
-const rows = [{ id: "cloud", name: "Cloud Claude", baseUrl: "claude-cloud://", status: "online", slots: 8 }];
+const rows = [{ id: "cloud", name: "Cloud Claude", baseUrl: "claude-cloud://", status: "online", slots: null as number | null }];
 const wire = (cloudSlots: number | null) =>
   overflowMachinesFrom({ rows, isCloud: () => true, cloudEnabled: true, environmentOk: true, wakeable: false, cloudSlots })[0]!;
 
@@ -20,7 +20,7 @@ function fakeApi(accepts: number, refuseWith?: Error) {
 }
 
 describe("cloud seats", () => {
-  test("a measurement of 24 accepted sessions offers more than 8 seats to the overflow", async () => {
+  test("a measurement of 24 accepted sessions with no chosen limit offers all 24 to the overflow", async () => {
     const api = fakeApi(24);
     const slots = createCloudSlots({ measure: () => measureCloudSlots(api, "o/r", 32) });
     await slots.measureIfDue();

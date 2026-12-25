@@ -9,6 +9,7 @@ import { providerHold } from "../lib/provider-hold";
 import { quietSkip } from "../lib/quiet-mode";
 import { commitIsAncestor, publishedMainRef } from "../services/branch-status";
 import { commitOutsideMain } from "../services/branch-outside-main";
+import { carriedByMain } from "../services/reconciler-topics-carried";
 import { readWorkflowRules } from "../services/board-workflow";
 import { spawnCapped } from "../services/ci-evidence";
 import { resolveDeliveryBranch, type DeliveryBranchDeps } from "../services/delivery-branch-ref";
@@ -18,6 +19,8 @@ import { createTopicsEffects } from "../services/reconciler-topics-effects";
 import { createTopicsFacts } from "../services/reconciler-topics-facts";
 import { readMachineRed, rerunMachineRed } from "../services/reconciler-topics-ci";
 import { readNoCode } from "../services/reconciler-topics-nocode";
+import { createTopicsReview, rejectionMessage } from "../services/reconciler-topics-review";
+import { isReconcilerOn } from "../services/bounce-rounds";
 import type { TaskService } from "../services/tasks";
 import { late } from "./late";
 
@@ -41,11 +44,32 @@ export function startReconciler(deps: ReconcilerBootDeps): void {
     return (await resolveDeliveryBranch(branches, task.id))?.repoPath ?? branches.boardRepoPath(task.projectId);
   };
   const onMain = async (repo: string, commit: string) => commitIsAncestor(repo, commit, await publishedMainRef(repo));
+  const carried = async (repo: string, commit: string, branch: string) =>
+    carriedByMain(spawnCapped, repo, commit, branch, await publishedMainRef(repo));
   const outsideMain = async (repo: string, branch: string, commit: string | null) =>
-    commitOutsideMain(spawnCapped, repo, branch, commit, await publishedMainRef(repo));
+    commitOutsideMain(spawnCapped, repo, branch, commit, await publishedMainRef(repo), (sha) => carried(repo, sha, branch));
+  const reviews = createTopicsReview({
+    db: deps.db,
+    svc: deps.svc,
+    repoOf,
+    run: (argv, cwd) => spawnCapped(argv, cwd),
+    isActive: isThisServerPrimary,
+    machineBlock: () => late.resourceBlock?.(),
+    bounce: (projectId, taskId, why) => late.reviewBounce?.(projectId, taskId, why) ?? false,
+    tryLand: async (projectId, taskId) => late.tryAutoLand?.(projectId, taskId),
+    changed: deps.changed,
+    alreadyInMain: async (taskId) => {
+      const task = deps.svc.get(taskId)?.task;
+      if (!task?.deliveryBranch || !task.deliveryCommit) return false;
+      const repo = await repoOf(task);
+      return !!repo && carried(repo, task.deliveryCommit, task.deliveryBranch);
+    },
+  });
   const facts = createTopicsFacts({
     svc: deps.svc,
-    reviewRequired: (projectId) => readWorkflowRules(deps.db, projectId).scheduledReviewMinutes > 0,
+    reviews,
+    // "On" reviews every delivery (KANBAN-RECON-05); otherwise the board's own pace says.
+    reviewRequired: (projectId) => isReconcilerOn(deps.db, projectId) || readWorkflowRules(deps.db, projectId).scheduledReviewMinutes > 0,
     turnAlive: (taskId) => deps.isInFlight(taskId) || !!late.checksGateIsRunning?.(taskId),
     machineBlock: () => late.resourceBlock?.(),
     quotaSpentUntil: () => providerHold()?.untilMs ?? null,
@@ -66,6 +90,7 @@ export function startReconciler(deps: ReconcilerBootDeps): void {
       return false;
     },
     onMain,
+    carried,
     run: (argv, cwd) => spawnCapped(argv, cwd),
   });
   const effects = createTopicsEffects({
@@ -81,12 +106,21 @@ export function startReconciler(deps: ReconcilerBootDeps): void {
       const repo = await repoOf(task);
       return repo ? outsideMain(repo, task.deliveryBranch, task.deliveryCommit) : undefined;
     },
+    returnConflict: async (projectId, taskId) => {
+      if (!late.returnConflict) throw new Error("the conflict step is not ready");
+      return late.returnConflict(projectId, taskId);
+    },
     noCode: (taskId) => readNoCode(taskId, { svc: deps.svc, repoOf, onMain, outsideMain }),
     rerunCi: async (taskId, head) => {
       const task = deps.svc.get(taskId)?.task;
       const repo = task ? await repoOf(task) : null;
       if (!repo) throw new Error("the card's repository was not found");
       return rerunMachineRed(repo, head, (argv, cwd) => spawnCapped(argv, cwd));
+    },
+    requestReview: (taskId, commit) => reviews.request(taskId, commit),
+    bounceRejected: (taskId, commit) => {
+      const task = deps.svc.get(taskId)?.task;
+      if (task) late.reviewBounce?.(task.projectId, taskId, rejectionMessage(commit, reviews.row(taskId, commit)?.reason ?? "see the thread"));
     },
     changed: deps.changed,
   });
@@ -97,7 +131,8 @@ export function startReconciler(deps: ReconcilerBootDeps): void {
     isActive: isThisServerPrimary,
     log: (line) => console.warn(line),
   });
-  const run = () => { void pass().catch((err) => console.warn("[reconciler] pass failed", err)); };
+  // The pump also takes up the reviews a restart cut.
+  const run = () => { reviews.pump(); void pass().catch((err) => console.warn("[reconciler] pass failed", err)); };
   // It asks `gh` about pull requests: quiet mode arms no timer.
   if (quietSkip("card reconciler")) return;
   setTimeout(run, bootTimerDelay(2 * 60_000)).unref?.();

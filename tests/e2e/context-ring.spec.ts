@@ -220,8 +220,8 @@ test.describe.serial("Context ring — contesto reale + avviso accanto all'anell
     // I token, non la percentuale: «45%» a meno di metà finestra non spiega
     // niente, «450k» sì.
     await expect(notice).toHaveText("450k");
-    // La spiegazione intera sta nel tooltip, e dice COSTO, non capienza.
-    await expect(ring).toHaveAttribute("title", /costo per chiamata/);
+    // La spiegazione intera sta nel tooltip, e dice CONSUMO, non capienza.
+    await expect(ring).toHaveAttribute("title", /consumo per chiamata/);
     await expect(ring).not.toHaveAttribute("title", /quasi pieno/);
   });
 

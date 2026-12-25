@@ -145,7 +145,7 @@ test.describe("the settings modal: no colour is a state, every pick is a choice"
       el.dispatchEvent(new Event("input", { bubbles: true }));
       el.dispatchEvent(new Event("change", { bubbles: true }));
     });
-    await expect(page.getByRole("button", { name: "Save", exact: true }), "an untouched picker chose nothing to save").toBeDisabled();
+    await expect(page.getByRole("button", { name: "Salva", exact: true }), "an untouched picker chose nothing to save").toBeDisabled();
     // And the field says so in words, with the dashed swatch in place of black.
     await expect(page.getByTestId("topic-color-value")).toHaveText("Nessun colore");
     await expect(page.getByTestId("topic-color-none")).toBeVisible();
@@ -160,7 +160,7 @@ test.describe("the settings modal: no colour is a state, every pick is a choice"
     const input = await openSettings(page, id);
 
     await input.fill("#5865f2");
-    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await page.getByRole("button", { name: "Salva", exact: true }).click();
 
     const colorOf = async () => {
       const res = await page.request.get(`${E2E_BASE}/api/topics`);
