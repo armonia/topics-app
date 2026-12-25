@@ -32,6 +32,7 @@ export const late = {
   autoLandIsWaiting: null as ((taskId: string) => boolean) | null,
   reviewBounce: null as ((projectId: string, taskId: string, why: string) => boolean) | null,
   tryAutoLand: null as ((projectId: string, taskId: string) => Promise<unknown>) | null,
+  returnConflict: null as ((projectId: string, taskId: string) => Promise<boolean>) | null,
   scheduledCardTestNow: null as Date | null,
   // Assigned just below (after worktreeOfTask is defined); the dispatcher only
   // calls it lazily at review-time, so the late binding is safe.
