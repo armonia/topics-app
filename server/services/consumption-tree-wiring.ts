@@ -5,9 +5,13 @@
  */
 import os from "node:os";
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { AppContext } from "../types";
 import { parseLinuxMemory, readAvailableMemoryMbOffLoop } from "../lib/available-memory";
-import { fleetCpuCores, getFleetUsage, lastFleetTable, resolveFleetRoots, responsiblePid, setFleetTableProbe } from "../lib/fleet-usage";
+import { fleetCpuCores, getFleetUsage, lastFleetTable, procCwd, resolveFleetRoots, responsiblePid, setFleetTableProbe } from "../lib/fleet-usage";
+import { nodeWaiters, projectOfFolder } from "../lib/consumption-sources";
+import { listEndedJobs } from "../lib/server-jobs";
+import { WORKTREE_ROOT_FOLDER } from "../../shared/worktree-settings";
 import { processStartedAt } from "../lib/process-times";
 import { readChildCpuSeconds } from "../lib/reaped-children-cpu";
 import { projectLabel } from "../../shared/project-label";
@@ -23,6 +27,8 @@ import { getSessionConsumption } from "./session-consumption-wiring";
 const WATCHED_MS = 30_000;
 /** On macOS the used memory costs a `vm_stat`: one per this long, not one per reading. */
 const MAC_MEMORY_TTL_MS = 30_000;
+/** The board's queue and a detached process's folder change rarely: read once per this long. */
+const SLOW_TTL_MS = 15_000;
 
 function liveDeps(ctx: AppContext): ConsumptionTreeDeps {
   const tasks = createTaskService(ctx.db);
@@ -40,7 +46,22 @@ function liveDeps(ctx: AppContext): ConsumptionTreeDeps {
   let quota: Record<string, number> = {};
   let macMemory: { at: number; usedMB: number | null } | null = null;
 
+  let folders = new Map<number, string | null>();
+  let foldersAt = 0;
+  let nodeCards: { at: number; cards: Array<{ id: string; title: string; boardId: string }> } | null = null;
+
   return {
+    endedJobs: listEndedJobs,
+    projectOfPid(pid) {
+      if (Date.now() - foldersAt > SLOW_TTL_MS) { folders = new Map(); foldersAt = Date.now(); }
+      let found = folders.get(pid);
+      if (found === undefined) {
+        const cwd = procCwd(pid);
+        found = cwd ? projectOfFolder(cwd, ctx.projectStore.list(), join(os.homedir(), ".topics", WORKTREE_ROOT_FOLDER)) : null;
+        folders.set(pid, found);
+      }
+      return found;
+    },
     consumption: getSessionConsumption(ctx),
     async table() {
       watchedUntil = Date.now() + WATCHED_MS;
@@ -82,9 +103,18 @@ function liveDeps(ctx: AppContext): ConsumptionTreeDeps {
     queuedCards() {
       try {
         const names = new Map(ctx.projectStore.list().map((p) => [projectIdForPath(p.path), p.name]));
-        return tasks.queueCards(tasks.memoryWaiterIds()).filter((t) => t.queueable).map((t, i) => ({
-          id: t.id, title: t.text, boardId: t.projectId, project: projectLabel(t.projectId, names), position: i + 1,
-        }));
+        if (!nodeCards || Date.now() - nodeCards.at > SLOW_TTL_MS) {
+          const here = ctx.machineStore.upsertLocal().id;
+          const todo = tasks.list({ scope: "all", status: "todo", rootsOnly: true });
+          nodeCards = { at: Date.now(), cards: nodeWaiters(todo, here).map((t) => ({ id: t.id, title: t.text, boardId: t.projectId })) };
+        }
+        const row = (code: "memory" | "node") => (t: { id: string; title: string; boardId: string }, i: number) => ({
+          ...t, code, project: projectLabel(t.boardId, names), position: i + 1,
+        });
+        const memory = tasks.queueCards(tasks.memoryWaiterIds()).filter((t) => t.queueable)
+          .map((t) => ({ id: t.id, title: t.text, boardId: t.projectId })).map(row("memory"));
+        const waiting = new Set(memory.map((c) => c.id));
+        return [...memory, ...nodeCards.cards.filter((c) => !waiting.has(c.id)).map(row("node"))];
       } catch { return []; }
     },
     isCloud(machine) {

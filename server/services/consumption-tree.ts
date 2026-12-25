@@ -9,6 +9,7 @@
  */
 import { buildConsumptionTree, findBranch, type QueuedCard, type QueuedCommand } from "../lib/consumption-tree";
 import { createReapedByPid } from "../lib/reaped-children-cpu";
+import { unitKeyOf, type EndedJob } from "../lib/server-jobs";
 import { busyPctBetween, type CpuTicks } from "../lib/machine-cpu";
 import { redactSecrets } from "../lib/secret-redaction";
 import type { ConsumptionNode, ConsumptionTreeAnswer } from "../../shared/consumption-tree";
@@ -39,6 +40,9 @@ export interface ConsumptionTreeDeps {
   queuedCommands: () => QueuedCommand[];
   queuedCards: () => QueuedCard[];
   isCloud: (machine: string) => boolean;
+  /** Commands the server started that have ended, with the CPU they used. */
+  endedJobs?: () => readonly EndedJob[];
+  projectOfPid?: (pid: number) => string | null;
 }
 
 export function createConsumptionTree(deps: ConsumptionTreeDeps) {
@@ -67,12 +71,27 @@ export function createConsumptionTree(deps: ConsumptionTreeDeps) {
     const reaped = new Map([...reapedSeconds].map(([pid, s]) => [pid, dt === null ? 0 : (s / dt) * 100]));
     prev = t;
 
+    // A command that ended inside the window is billed to who ran it, and taken off whoever reaped it.
+    const finished = new Map<string, number>();
+    for (const job of base ? deps.endedJobs?.() ?? [] : []) {
+      if (job.at <= base!.at || job.at > t.at) continue;
+      let cpu = (Math.max(0, job.cpuSeconds - secondsOfTree(base!, job.pid)) / dt!) * 100;
+      if (t.childSeconds && base!.childSeconds) {
+        const reapedByIt = reaped.get(job.reaper) ?? 0;
+        cpu = Math.min(cpu, reapedByIt);
+        reaped.set(job.reaper, reapedByIt - cpu);
+      }
+      const key = unitKeyOf(job.owner);
+      if (cpu > 0) finished.set(key, (finished.get(key) ?? 0) + cpu);
+    }
+
     const [reading, memMB] = await Promise.all([
-      deps.consumption.compute({ rows, roots: t.roots, cores: t.cores, responsibleOf: t.responsibleOf }),
+      deps.consumption.compute({ rows, roots: t.roots, cores: t.cores, responsibleOf: t.responsibleOf }, null, [...finished.keys()]),
       deps.memoryUsedMB(),
     ]);
     const built = buildConsumptionTree({
-      reading, rows, cores: t.cores, reaped,
+      reading, rows, cores: t.cores, reaped, finished,
+      reapedMeasured: !!t.childSeconds && !!base?.childSeconds, projectOfPid: deps.projectOfPid,
       totalCpuPct: base ? busyPct(base.ticks, t.ticks) : null,
       totalMemMB: memMB,
       startedAt: deps.startedAt, responsibleOf: t.responsibleOf, quota: deps.quota(),
@@ -92,6 +111,25 @@ export function createConsumptionTree(deps: ConsumptionTreeDeps) {
       return { ...answer, root: branch, overPct: null };
     },
   };
+}
+
+/** What a table had already counted of a pid's tree: its own time, its live descendants' and what they reaped. */
+function secondsOfTree(table: TreeTable, root: number): number {
+  const kids = new Map<number, number[]>();
+  for (const r of table.rows) kids.set(r.ppid, [...(kids.get(r.ppid) ?? []), r.pid]);
+  const byPid = new Map(table.rows.map((r) => [r.pid, r]));
+  let seconds = 0;
+  const stack = [root];
+  const seen = new Set<number>();
+  while (stack.length) {
+    const pid = stack.pop()!;
+    const row = byPid.get(pid);
+    if (!row || seen.has(pid)) continue;
+    seen.add(pid);
+    seconds += row.cpuSeconds + (table.childSeconds?.get(pid) ?? 0);
+    stack.push(...(kids.get(pid) ?? []));
+  }
+  return seconds;
 }
 
 /** `busyPctBetween` rounds to whole points; the quadrature needs the fraction. */

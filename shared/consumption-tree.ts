@@ -16,6 +16,10 @@ export type ConsumptionNodeKind =
   | 'share'
   /** CPU of processes that started and ended since the previous reading. */
   | 'ended'
+  /** What the server runs for nobody's chat: hooks, scheduled deliveries. */
+  | 'automations'
+  /** Processes left detached, placed on their project by the folder they run in. */
+  | 'detached'
   /** Topics' own processes no session uses. */
   | 'service'
   /** The desktop app and its web pages. */
@@ -31,8 +35,8 @@ export type ConsumptionNodeKind =
 export type ConsumptionNodeState = 'working' | 'waiting' | 'queued' | 'idle';
 
 export interface ConsumptionQueueReason {
-  /** `check-slot`: a command in line for a heavy slot. `memory`: a card waiting for room. */
-  code: 'check-slot' | 'memory';
+  /** `check-slot`: a command in line for a heavy slot. `memory`: a card waiting for room. `node`: a card in line for another machine. */
+  code: 'check-slot' | 'memory' | 'node';
   position: number | null;
 }
 

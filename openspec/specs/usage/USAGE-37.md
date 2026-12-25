@@ -6,3 +6,23 @@
 - **GIVEN** a machine at a measured load with sessions, programs outside Topics and ended processes
 - **WHEN** the tree is read a second time
 - **THEN** the root SHALL equal Topics plus the rest plus the unattributed row, and every row below SHALL equal the sum of its children
+
+#### Scenario: Work with no chat process still has a name
+- **GIVEN** a chat command that has already ended, a card's review check, an automation and a job left detached in a project's folder
+- **WHEN** the tree is read
+- **THEN** each SHALL be on its own session, card, automation or project row, and SHALL NOT also be counted on the process that reaped it
+
+#### Scenario: A shared engine is sliced, what it runs is not
+- **GIVEN** two chats sharing the server, one command running under it
+- **WHEN** the tree is read
+- **THEN** each chat SHALL get its slice of the engine process alone, and the command SHALL keep its own row
+
+#### Scenario: A card waiting for another machine
+- **GIVEN** a card in the queue waiting for a node
+- **WHEN** the tree is read
+- **THEN** its row SHALL read queued with the reason `node`
+
+#### Scenario: Nothing to explain the residue with
+- **GIVEN** a machine that cannot say what ended processes used
+- **WHEN** the tree is read
+- **THEN** the unattributed row SHALL carry no sub-rows

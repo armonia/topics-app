@@ -12,11 +12,13 @@ import { fleetCpuCores, getFleetUsage, lastFleetTable, resolveFleetRoots, respon
 import { listTerminalOwners } from "../routes/terminal";
 import { listSessionOwnedProcesses, listUnownedScriptPids } from "../routes/processes";
 import { createDetachedLineage } from "../lib/detached-lineage";
+import { listServerJobs } from "../lib/server-jobs";
 import { runningSubagents } from "../lib/subagent-store";
 import { createTaskService } from "./tasks";
 import { projectIdForPath } from "../../shared/board";
+import type { Task } from "./task-shapes";
 import { projectLabel } from "../../shared/project-label";
-import { createSessionConsumption, type ConsumptionDeps, type SessionConsumptionService, type UsageReading } from "./session-consumption";
+import { createSessionConsumption, type ConsumptionDeps, type ConsumptionTask, type SessionConsumptionService, type UsageReading } from "./session-consumption";
 import type { SessionUsage } from "./transcript-usage";
 
 /** The dispatcher's transcript reader (children included), set by `server.ts` where it is built. */
@@ -24,6 +26,15 @@ let transcriptUsage: ((sessionKey: string) => SessionUsage) | null = null;
 export function setTranscriptUsageReader(fn: ((sessionKey: string) => SessionUsage) | null): void {
   transcriptUsage = fn;
 }
+
+const toConsumptionTask = (t: Task, here: string | null): ConsumptionTask => ({
+  id: t.id, text: t.text, projectId: t.projectId, model: t.model ?? null,
+  machineId: t.machineId && t.machineId !== here ? t.machineId : null,
+  assignedTopicId: t.assignedTopicId ?? null,
+  inProgressAt: t.inProgressAt ?? null, updatedAt: t.updatedAt ?? null,
+  agentTokens: t.agentTokens ?? 0, awaitingAnswer: t.awaitingAnswer === true,
+  from: t.runInitiatorDeviceName ?? t.runInitiatorPersonName ?? null,
+});
 
 export function liveConsumptionDeps(ctx: AppContext): ConsumptionDeps {
   const tasks = createTaskService(ctx.db);
@@ -41,6 +52,13 @@ export function liveConsumptionDeps(ctx: AppContext): ConsumptionDeps {
   return {
     now: () => Date.now(),
     lineage: createDetachedLineage(),
+    serverJobs: listServerJobs,
+    cardById(taskId) {
+      try {
+        const t = tasks.get(taskId);
+        return t ? toConsumptionTask(t.task, local()) : null;
+      } catch { return null; }
+    },
     subagents() {
       try {
         return runningSubagents(ctx.db).map((s) => ({
@@ -63,14 +81,7 @@ export function liveConsumptionDeps(ctx: AppContext): ConsumptionDeps {
     },
     tasks() {
       const here = local();
-      return tasks.list({ scope: "all", status: "in_progress", rootsOnly: true, includeOrphanSubtasks: true }).map((t) => ({
-        id: t.id, text: t.text, projectId: t.projectId, model: t.model ?? null,
-        machineId: t.machineId && t.machineId !== here ? t.machineId : null,
-        assignedTopicId: t.assignedTopicId ?? null,
-        inProgressAt: t.inProgressAt ?? null, updatedAt: t.updatedAt ?? null,
-        agentTokens: t.agentTokens ?? 0, awaitingAnswer: t.awaitingAnswer === true,
-        from: t.runInitiatorDeviceName ?? t.runInitiatorPersonName ?? null,
-      }));
+      return tasks.list({ scope: "all", status: "in_progress", rootsOnly: true, includeOrphanSubtasks: true }).map((t) => toConsumptionTask(t, here));
     },
     terminals: () => listTerminalOwners(),
     cliPids: () => listSessionCliPids(),
