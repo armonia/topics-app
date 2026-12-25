@@ -1379,7 +1379,7 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
               openBlockerMenu={openBlockerMenu} openProjMenu={openProjMenu} pickBlocker={pickBlocker} projBusy={projBusy} projChipRef={projChipRef}
               projMenuOpen={projMenuOpen} projectLabel={projectLabel} projects={moveTargets} reopened={reopened} saveTitle={saveTitle}
               setBlockerMenuOpen={setBlockerMenuOpen} setEditingTitle={setEditingTitle} setProjMenuOpen={setProjMenuOpen}
-              setTitleDraft={editTitle} task={task} titleDraft={titleDraft ?? task?.text ?? ''} tr={tr} />
+              setTitleDraft={editTitle} task={task} titleDraft={titleDraft ?? ''} tr={tr} />
           </div>}
           <div className="flex flex-1 items-center justify-center">
             <Spinner size="md" tone="current" className="text-app-text-muted" />
@@ -1394,7 +1394,7 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
           initialTitle={initialTitle} moveBlocked={moveBlocked} onOpenTask={onOpenTask} openBlockerMenu={openBlockerMenu} openProjMenu={openProjMenu}
           pickBlocker={pickBlocker} projBusy={projBusy} projChipRef={projChipRef} projMenuOpen={projMenuOpen} projectLabel={projectLabel}
           projects={moveTargets} reopened={reopened} saveTitle={saveTitle} setBlockerMenuOpen={setBlockerMenuOpen} setEditingTitle={setEditingTitle}
-          setProjMenuOpen={setProjMenuOpen} setTitleDraft={editTitle} task={task} titleDraft={titleDraft ?? task?.text ?? ''} tr={tr}
+          setProjMenuOpen={setProjMenuOpen} setTitleDraft={editTitle} task={task} titleDraft={titleDraft ?? task.text} tr={tr}
           turnChip={<StepOwnersChip key={task.id} task={task} projectId={projectId} locale={locale} onChanged={() => { setError(null); void load(); onChanged(); }} onError={showError} />} />
       </div>
       {!phoneLead && tabsBar()}
