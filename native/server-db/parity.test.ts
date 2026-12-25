@@ -229,6 +229,23 @@ const BEFORE: Record<string, (db: Database) => void> = {
     db.run("UPDATE projects SET slug = 'topics-app', path = ? WHERE rowid = 1", [path]);
     db.run("INSERT INTO board_aliases (old_id, new_id, created_at) VALUES ('old-board', ?, '2020')", [projectIdForPath(path)]);
   },
+  "20261223074137-topic-name-source.sql": (db) => {
+    const columns = db.query("PRAGMA table_info(topics)").all() as { name: string; type: string; notnull: number; dflt_value: unknown }[];
+    const required = columns.filter((c) => c.notnull && c.dflt_value === null && !["id", "name", "session_key"].includes(c.name));
+    const cases: Array<[string, string]> = [
+      ["Fix the login page now", "fix the   login page NOW please, it is broken"],
+      ["Look at this pull request…", "> quoted line\n> another\n\nlook at https://example.com/x this pull request today"],
+      ["Perché non va l\u2019avvio", "[Context files]\na.ts\n[/Context files]\n[Attached file: b.png]\nperche\u0301 non va l'avvio del server"],
+      ["Un titolo scritto a mano", "Un titolo scritto a mano\nand then a longer text under it"],
+      ["My own name", "something else entirely was asked here"],
+      ["\u{1F600}abc defghijklmnopqrstuvwxyzabcdefghi…", "\u{1F600}abc defghijklmnopqrstuvwxyzabcdefghijklmnop qr"],
+      ["Quote with a return", "> a\r\nquote with a return"],
+    ];
+    cases.forEach(([name, content], i) => {
+      db.run(`INSERT INTO topics (id, name, session_key${required.map((c) => `, ${c.name}`).join("")}) VALUES (?, ?, ?${required.map((c) => (/INT/.test(c.type) ? ", 1" : `, '${c.name}'`)).join("")})`, [`named-${i}`, name, `named-${i}`]);
+      db.run("INSERT INTO messages (id, session_key, role, content, timestamp, sort_order) VALUES (?, ?, 'user', ?, '2020-01-01', 0)", [`named-m-${i}`, `named-${i}`, content]);
+    });
+  },
 };
 
 // ── Migrations ──────────────────────────────────────────────────────────────
@@ -286,6 +303,8 @@ describe("migrations, Bun against Rust", () => {
     expect(narrowed.result.rows.node_devices!.join("\n")).toContain("'bare'");
     const kickoff = await both(before("20261221180945-board-kickoff-rules.sql"));
     expect(kickoff.result.rows.board_settings!.join("\n")).toContain("PRE-DELIVERY GATES");
+    const named = await both(before("20261223074137-topic-name-source.sql"));
+    expect(named.result.rows.topics!.join("\n")).toContain("'auto'");
   }, 120_000);
 
   test("the board id of other shapes of path", async () => {

@@ -287,12 +287,12 @@ interface Wire { opcode: number; compressed: boolean; payload: Buffer }
 async function rawSocket(options: { base?: string; headers?: string[] } = {}) {
   const url = new URL(options.base ?? target.base);
   const socket: Socket = tcpConnect(Number(url.port), url.hostname);
-  let pending = Buffer.alloc(0);
+  let pending: Buffer = Buffer.alloc(0);
   let head = "";
   const frames: Wire[] = [];
   socket.on("error", () => {});
   socket.on("data", (chunk) => {
-    pending = Buffer.concat([pending, chunk]);
+    pending = Buffer.concat([pending, chunk as Buffer]);
     if (!head) {
       const end = pending.indexOf("\r\n\r\n");
       if (end < 0) return;
