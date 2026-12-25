@@ -961,12 +961,11 @@ test.describe("Sidebar — i due comandi in testa alla colonna", () => {
       };
       return {
         piu: read(side.querySelector('[data-testid="new-tab-button"]')),
-        cerca: read(side.querySelector('button[aria-label^="Search"]')),
       };
     });
 
     for (const [name, m] of Object.entries(readings)) {
-      // A named failure, never a skip: at this width both commands carry their
+      // A named failure, never a skip: at this width the command carries its
       // shortcut, so anything that is not a pair of numbers is the regression.
       if ("problem" in m) throw new Error(`${name}: ${m.problem}`);
       expect(
@@ -999,12 +998,14 @@ test.describe("Sidebar — i due comandi in testa alla colonna", () => {
       const riga = side.querySelector('[role="treeitem"]');
       return {
         piu: r(side.querySelector('[data-testid="new-tab-button"]')),
-        cerca: r(side.querySelector('button[aria-label^="Search"]')),
+        indietro: r(side.querySelector('[data-testid="nav-back"]')),
+        avanti: r(side.querySelector('[data-testid="nav-forward"]')),
         riga: r(riga),
       };
     });
     expect(raggi.riga, "nessuna riga nella lista da cui prendere la curva").toBeGreaterThan(0);
     expect(raggi.piu, `il «+» ha raggio ${raggi.piu}, le righe ${raggi.riga}`).toBe(raggi.riga);
-    expect(raggi.cerca, `il cerca ha raggio ${raggi.cerca}, le righe ${raggi.riga}`).toBe(raggi.riga);
+    expect(raggi.indietro, `«indietro» ha raggio ${raggi.indietro}, le righe ${raggi.riga}`).toBe(raggi.riga);
+    expect(raggi.avanti, `«avanti» ha raggio ${raggi.avanti}, le righe ${raggi.riga}`).toBe(raggi.riga);
   });
 });
