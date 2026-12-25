@@ -14,6 +14,8 @@
 import type { Database } from "bun:sqlite";
 import { spawnCapped, type Got } from "../services/ci-evidence";
 import { judgeChecks, readHeadChecks, type ChecksVerdict } from "./checks";
+import { MAIL_WAKE_KEY_PREFIX } from "../mail/waits/chat-wake";
+import { rowStoredUnderKey } from "../lib/client-message-key";
 
 export type PrUntil = "merged" | "dequeued" | "checks_done";
 export const PR_UNTIL: readonly PrUntil[] = ["merged", "dequeued", "checks_done"];
@@ -102,6 +104,21 @@ export function outcomeOf(until: PrUntil, s: PrSnapshot): string | null {
   if (until === "dequeued" && !s.inMergeQueue && s.ejectedReason != null) return "dequeued";
   if (until === "checks_done" && s.checks && s.checks !== "PENDING" && s.checks !== "EXPECTED" && s.checks !== "UNKNOWN") return `checks done (${s.checks})`;
   return null;
+}
+
+/**
+ * What a chat's pull request waits still owe it, for the goal loop: `running`
+ * while one is open and not past its deadline, `wake-queued` while an outcome
+ * has not reached the chat yet. The turn that answers a wake ends before the
+ * sweep marks it `delivered`: its `user` row, stored under the wake's key, says
+ * it arrived. An unreadable table counts as nothing.
+ */
+export function prWaitState(db: Database, sessionKey: string, now: Date): "running" | "wake-queued" | "none" {
+  try {
+    if (db.query("SELECT 1 FROM pr_waits WHERE session_key = ? AND state = 'open' AND expires_at > ?").get(sessionKey, now.toISOString())) return "running";
+    const owed = db.query("SELECT id FROM pr_waits WHERE session_key = ? AND wake_state = 'pending'").all(sessionKey) as Array<{ id: string }>;
+    return owed.some((w) => !rowStoredUnderKey(db, sessionKey, `${MAIL_WAKE_KEY_PREFIX}${w.id}`)) ? "wake-queued" : "none";
+  } catch { return "none"; }
 }
 
 export function createPrWaits(options: PrWaitsOptions) {

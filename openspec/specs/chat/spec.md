@@ -4356,6 +4356,12 @@ tetto che si azzera al riavvio non è un tetto.
 - **AND** il turno che la CLI apre da sola quando quel lavoro riporta viene giudicato come ogni altro; se quel turno è vuoto e viene scartato, si giudica il turno rimasto in attesa
 - **AND** se nessun turno finisce, il ciclo fa un check-in dopo 30, 60 e 120 minuti, come Claude Code, e poi aspetta il prossimo messaggio
 
+#### Scenario: La chat aspetta una pull request
+- **GIVEN** un topic con un obiettivo attivo e un'attesa `wait_for_pr` aperta e non scaduta
+- **WHEN** un turno finisce `end_turn`
+- **THEN** il giudice NON viene interrogato e nessun turno nuovo parte, come per il lavoro in background
+- **AND** il turno che risponde all'esito dell'attesa viene giudicato come ogni altro
+
 Il tetto dei giri di tool per turno è una fine della MACCHINA, non del modello:
 il turno che lo raggiunge SHALL finire con la causa `tool-budget`, e NON SHALL
 essere trattato come un guasto del provider. Con un obiettivo attivo il giudice
