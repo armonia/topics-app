@@ -27,6 +27,7 @@ import { integrationBranchSync } from "../services/integration-branch";
 import { branchExistsInRepo, resolveCommit, worktreeDiffStat } from "../services/branch-status";
 import { deliveryPointer, resolveMainRef } from "../services/own-commits";
 import { resolveDeliveryReference } from "../services/task-delivery-reference";
+import { redoneBranch } from "../services/conflict-step";
 import { cardOwnBranchesOf } from "../services/card-own-branches";
 import { subagentBranchesOf } from "../lib/subagent-store";
 import { getDatabase } from "../db";
@@ -467,6 +468,13 @@ export function bootPreviewDelivery(scope: AfterQuiescence) {
       } catch { return null; }
     },
     branchExists: (repoPath, branch) => branchExistsInRepo(repoPath, branch),
+    // A base redone after a conflict: the card and the registry still name the old branch.
+    redoneAs: (id, branch) => redoneBranch(ctx.db, id, branch),
+    adoptBranch: (id, branch) => {
+      const path = worktreeOfTask(id)?.absPath;
+      const row = ctx.worktreeStore.list().find((w) => w.absPath === path);
+      if (row) ctx.worktreeStore.update(row.id, { branchName: branch });
+    },
   });
 
 
