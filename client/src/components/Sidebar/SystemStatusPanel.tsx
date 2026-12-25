@@ -7,7 +7,7 @@
  * the other lacks, was the mess this panel used to be.
  */
 import { useState, useEffect } from 'react';
-import { DollarSign, Layers, MessageSquare, RefreshCw } from 'lucide-react';
+import { Gauge, Layers, MessageSquare, RefreshCw } from 'lucide-react';
 import { useSystemStatus } from '../../hooks/useSystemStatus';
 import { useSystemHealth } from '../../hooks/useSystemHealth';
 import { usePaneStore } from '../../state/pane/store';
@@ -79,8 +79,8 @@ export function SystemStatusPanel({ enabled = true }: SystemStatusPanelProps) {
               understated for as long as the row stays. */}
           {(status.server.unpricedModels?.length ?? 0) > 0 && (
             <StatusRow
-              icon={<DollarSign size={12} />}
-              label="Modelli senza prezzo"
+              icon={<Gauge size={12} />}
+              label="Modelli senza quota"
               value={`${status.server.unpricedModels!.length}`}
               detail={status.server.unpricedModels!.join(', ')}
               color="yellow"

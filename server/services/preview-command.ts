@@ -62,9 +62,11 @@ function onNode(
   env: Record<string, string | undefined>,
   which: (bin: string) => string | null,
 ): PreviewCommand {
-  if (env.TOPICS_PREVIEW_LOCAL === "1" || env.TOPICS_PREVIEW_CMD?.trim()) return local;
+  if (env.TOPICS_PREVIEW_CMD?.trim()) return local;
+  const here = withoutLauncher(local, worktreePath);
+  if (env.TOPICS_PREVIEW_LOCAL === "1") return here;
   const remoteRunner = which("devremote");
-  if (!remoteRunner) return local;
+  if (!remoteRunner) return here;
   const q = (a: string) => `'${a.replace(/'/g, `'\\''`)}'`;
   const line = (argv: string[]) => argv.map(q).join(" ");
   // The copy on the node never carries node_modules (devremote ignores them): install there every time, a no-op when current.
@@ -75,9 +77,23 @@ function onNode(
     `${q(remoteRunner)} --target node --port {port} --no-install -- ${q(remote)} 2>&1 | ` +
     `while IFS= read -r l; do printf '%s\\n' "$l"; case "$l" in ${DEEP_LINK_MARKER}*) printf '%s' "\${l#${DEEP_LINK_MARKER}}" > ${linkFile} ;; esac; done; ` +
     `rc=\${PIPESTATUS[0]}; if [ "$rc" = 69 ]; then echo "$(date '+%F %T') RICADUTA anteprima sul Mac: nessun nodo $PWD" >> "$HOME/.cache/devremote/devremote.log"; ` +
-    `${line(local.prepare?.length ? ["bash", "-c", [...local.prepare, local.cmd].map(line).join(" && ")] : local.cmd)}; else exit "$rc"; fi`;
+    `${line(here.prepare?.length ? ["bash", "-c", [...here.prepare, here.cmd].map(line).join(" && ")] : here.cmd)}; else exit "$rc"; fi`;
   // First copy to the node measured 180 s, then install and build: 310 s in all on 06/12.
   return { ...local, cmd: ["bash", "-c", script], prepare: [], readyTimeoutMs: Math.max(local.readyTimeoutMs ?? 0, PREVIEW_ON_NODE_READY_MS) };
+}
+
+/**
+ * `bun run <script>` stays alive beside the script for as long as the server does: on this machine a script
+ * that only runs one file (`bun run some/file.ts`, no flags, no shell) is spawned as that file.
+ */
+function withoutLauncher(command: PreviewCommand, worktreePath: string): PreviewCommand {
+  const [bin, verb, script] = command.cmd;
+  if (command.cmd.length !== 3 || verb !== "run" || !/(^|\/)bun$/.test(bin!)) return command;
+  try {
+    const pkg = JSON.parse(readFileSync(join(worktreePath, "package.json"), "utf-8")) as PackageJson;
+    const m = pkg.scripts?.[script!]?.trim().match(/^bun(?:\s+run)?\s+([\w./-]+\.(?:ts|tsx|js|mjs))$/);
+    return m ? { ...command, cmd: [bin!, m[1]!] } : command;
+  } catch { return command; }
 }
 
 function resolveLocalPreviewCommand(

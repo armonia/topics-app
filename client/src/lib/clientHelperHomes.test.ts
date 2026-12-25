@@ -145,8 +145,8 @@ describe('one copy of each helper in the client', () => {
     expect(jsonOrNullBodies()).toEqual(['lib/readJson.ts', 'state/proxyActivity.ts']);
   });
 
-  test('shortTokens is declared only in lib/formatTokens.ts', () => {
-    expect(filesWithDeclaration('shortTokens')).toEqual(['lib/formatTokens.ts']);
+  test('shortTokens is declared nowhere in the client: the one body is in shared/usage-amount.ts', () => {
+    expect(filesWithDeclaration('shortTokens')).toEqual([]);
   });
 
   test('the editor toolbar buttons live in one module', () => {

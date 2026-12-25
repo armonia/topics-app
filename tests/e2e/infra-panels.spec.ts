@@ -103,6 +103,28 @@ test.describe("System Status Panel", () => {
     await expect(statusPanel.getByText("12 totali")).toBeVisible();
   });
 
+  test("RUSTSRV-04: the access gate switch is off, and offered only behind the Rust front", async ({ page, infraPage }) => {
+    test.info().annotations.push({ type: "spec", description: "RUSTSRV-04" });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/");
+    await infraPage.openSystemStatusPanel();
+    const front = page.getByTestId("perf-rust-front");
+    const gate = page.getByTestId("perf-rust-gate");
+    await expect(gate).toHaveCount(0);
+
+    await front.click();
+    try {
+      await expect(gate).toHaveAttribute("aria-checked", "false");
+      await gate.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: "test-results/visual-proof/rust-gate-switch-1440.png" });
+    } finally {
+      // Back off, and wait for it to reach the server: the setting is saved with a delay.
+      const saved = page.waitForResponse((r) => r.url().includes("/api/ui-state") && r.request().method() !== "GET");
+      await front.click();
+      await saved;
+    }
+  });
+
   test("STATUS-03: Nothing restarts from the panel", async ({
     page,
     infraPage,

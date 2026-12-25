@@ -136,7 +136,7 @@ export async function bootRelay(scope: AfterDeliveryAudit) {
 
 
   ctx.requestIp = (req: Request) =>
-    clientIpOf(req, peerAddress(serverTunnel, req) ?? peerAddress(serverTunnelHttp, req) ?? peerAddress(late.rescueListener, req) ?? peerAddress(server, req));
+    clientIpOf(req, peerAddress(serverTunnel, req) ?? peerAddress(serverTunnelHttp, req) ?? late.rescueListeners.map((l) => peerAddress(l, req)).find(Boolean) ?? peerAddress(server, req));
 
   return { relayLicenzaTimer };
 }

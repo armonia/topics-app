@@ -27,6 +27,7 @@ contare come installazione in corso.
 
 Uno strumento installato SHALL restare in elenco anche con la cache vuota o assente, con peso zero e
 il suo interruttore. SHALL uscire dall'elenco solo se non è installato.
+Una cache che non si può leggere, o su un disco non collegato, SHALL risultare non misurata, mai zero.
 
 Uno strumento installato che non risponde SHALL restare in elenco come non misurato ed essere
 richiesto dopo un'ora. Non SHALL valere come non installato.

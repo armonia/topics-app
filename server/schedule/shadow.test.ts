@@ -18,7 +18,7 @@ import { jobsInput } from "../routes/system-health";
 import { jobsWithoutProof } from "../services/topics-check-daily";
 
 const MIGRATIONS = join(import.meta.dir, "../db/migrations");
-const FILES = ["20261014225051-scheduled-cards.sql", "20261121105631-scheduled-jobs.sql", "20261126180000-scheduled-delivery-guards.sql", "20261128222054-scheduled-jobs-next-run-zone.sql", "20261129120000-scheduled-jobs-shadow.sql", "20261202010151-scheduled-job-handovers.sql"];
+const FILES = ["20261014225051-scheduled-cards.sql", "20261121105631-scheduled-jobs.sql", "20261126180000-scheduled-delivery-guards.sql", "20261128222054-scheduled-jobs-next-run-zone.sql", "20261129120000-scheduled-jobs-shadow.sql", "20261202010151-scheduled-job-handovers.sql", "20261224000304-scheduled-job-unsigned-start.sql", "20261224163314-scheduled-job-switched-off-by.sql"];
 const COMMAND = { kind: "command", argv: ["echo"], stdin: null, cwd: "/tmp", env: {}, timeoutSec: 60 };
 
 let db: Database;

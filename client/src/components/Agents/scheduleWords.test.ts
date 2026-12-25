@@ -11,6 +11,7 @@ describe("scheduleWords", () => {
   test("a weekday cron keeps the day, an interval says minutes or hours", () => {
     expect(scheduleWords({ kind: "cron", expr: "0 9 * * 1" })).toEqual({ key: "agents.when.weekly", params: { day: 1, time: "9" } });
     expect(scheduleWords({ kind: "every", minutes: 30 })).toEqual({ key: "agents.when.everyMinutes", params: { n: 30 } });
+    expect(scheduleWords({ kind: "every", minutes: 60 })).toEqual({ key: "agents.when.hourly", params: {} });
     expect(scheduleWords({ kind: "every", minutes: 120 })).toEqual({ key: "agents.when.everyHours", params: { n: 2 } });
   });
 

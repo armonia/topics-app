@@ -3,9 +3,10 @@
  * `POST /api/connections` add a row (commands only, never a secret).
  * `DELETE /api/connections/:id` remove a row.
  * `POST /api/connections/:id/renew` the «Rinnova» button: renew now.
+ * Those three are the person's, like the answer below (`isPersonForOwnSetting`).
  * `GET /api/connection-requests` the pending requests to the person (CONN-05).
  * `POST /api/connection-requests/:id/(approve|refuse)` the person's answer:
- * reserved to the person, an agent gets 403 with any header.
+ * reserved to the person, a request with an agent credential gets 403.
  * Card 3f468723.
  */
 import { sendNotice } from "../push-service";
@@ -19,7 +20,7 @@ import {
   runConnectionsRound,
 } from "../services/connections-registry";
 import { CONNECTION_ROUND_MS, type ConnectionRow, type PublicConnection } from "../../shared/connections";
-import { isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
+import { isPersonForOwnSetting, personOnlyBody } from "../lib/person-signature";
 import {
   answerRequest,
   connectionAlertHandlers,
@@ -83,7 +84,7 @@ export function createConnectionsRouter(ctx: AppContext, opts: ConnectionsRouter
     const answer = pathname.match(/^\/api\/connection-requests\/([^/]+)\/(approve|refuse)$/);
     if (answer && method === "POST") {
       // The agent that depends on the access must not answer for the person (CONN-05).
-      if (!(await isVerifiedPerson(req, ctx.db))) return json(personOnlyBody("answering a connection request"), 403);
+      if (!(await isPersonForOwnSetting(req, ctx.db))) return json(personOnlyBody("answering a connection request"), 403);
       const outcome = await answerRequest(decodeURIComponent(answer[1]), answer[2] as ConnectionAnswer, {
         run,
         file: opts.requestsFile,
@@ -97,6 +98,8 @@ export function createConnectionsRouter(ctx: AppContext, opts: ConnectionsRouter
       return json({ connections: loadConnections(opts.connectionsFile).map(publicRow) });
     }
     if (pathname === "/api/connections" && method === "POST") {
+      // Asked before the body is read: a signature covers it.
+      if (!(await isPersonForOwnSetting(req, ctx.db))) return json(personOnlyBody("adding a connection"), 403);
       const row = newConnection(await req.json().catch(() => null));
       if (!row) return json({ ok: false, error: "expected name, checkCommand and renewCommand" }, 400);
       saveConnections([...loadConnections(opts.connectionsFile), row], opts.connectionsFile);
@@ -104,6 +107,10 @@ export function createConnectionsRouter(ctx: AppContext, opts: ConnectionsRouter
     }
     const m = pathname.match(/^\/api\/connections\/([^/]+)(\/renew)?$/);
     if (!m) return null;
+    // Renewing and removing are the person's too.
+    if (method === (m[2] ? "POST" : "DELETE") && !(await isPersonForOwnSetting(req, ctx.db))) {
+      return json(personOnlyBody(m[2] ? "renewing a connection" : "removing a connection"), 403);
+    }
     const rows = loadConnections(opts.connectionsFile);
     const idx = rows.findIndex((r) => r.id === m[1]);
     if (idx < 0) return json({ ok: false, error: "not found" }, 404);

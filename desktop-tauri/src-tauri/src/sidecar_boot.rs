@@ -2402,6 +2402,8 @@ pub(crate) fn app_setup(
                 let overlay_handle = app.handle().clone();
                 #[cfg(target_os = "macos")]
                 tray_tracking::install();
+                #[cfg(target_os = "macos")]
+                crate::browser_background::listen(app.handle().clone());
                 let apply_handle = tray_handle.clone();
                 let _ = crate::tray_dials::NODES_SOURCE.set(|| crate::tray_menu_actions::daemon_get("/api/machines/overview"));
                 tray_poller::spawn_poller(move |strip| {
@@ -2487,6 +2489,7 @@ pub(crate) fn on_run_event(app_handle: &tauri::AppHandle, event: tauri::RunEvent
     if let tauri::RunEvent::ExitRequested { .. } = event {
         let _ = no_abort("exit-save-geometry", || {
             save_main_window_geometry(app_handle);
+            window_spaces::write(app_handle);
             Ok(())
         });
     }
@@ -3238,7 +3241,7 @@ mod public_dir_signature_tests {
         dir
     }
 
-    /// @covers IDLE-04: with no writes the signature is stable, so the watcher stays quiet.
+    /// With no writes the signature is stable, so the watcher stays quiet.
     #[test]
     fn unchanged_tree_keeps_its_signature() {
         let dir = scratch("same");
@@ -3257,7 +3260,7 @@ mod public_dir_signature_tests {
         options.open(path).unwrap().set_modified(time).unwrap();
     }
 
-    /// @covers IDLE-04: a new chunk in `assets/` (what a build does) changes the signature.
+    /// A new chunk in `assets/` (what a build does) changes the signature.
     #[test]
     fn new_asset_changes_the_signature() {
         let dir = scratch("new-asset");

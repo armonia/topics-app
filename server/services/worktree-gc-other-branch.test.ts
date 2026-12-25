@@ -13,6 +13,7 @@
  * @covers WORKTREE-10
  * @covers WORKTREE-11
  */
+import { fakeTrash } from "../../tests/helpers/fake-trash";
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { Database } from "bun:sqlite";
 import { mkdtempSync, writeFileSync, rmSync, existsSync } from "node:fs";
@@ -102,6 +103,7 @@ describe("a finished checkout whose folder sits on another branch", () => {
     return createWorktreeGcRunner({
       db,
       worktreeStore: { list: () => [...rows.values()] },
+      trash: fakeTrash,
       worktreeManager: {
         delete: async (id, opts) => {
           const row = rows.get(id);

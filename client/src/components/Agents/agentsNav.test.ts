@@ -3,10 +3,12 @@ import { describe, expect, test } from "bun:test";
 import { agentsRouteFromHash, agentsRouteToHash } from "./agentsNav";
 
 describe("agentsRouteToHash / agentsRouteFromHash", () => {
-  test("round-trips the overview", () => {
-    expect(agentsRouteToHash({ view: "overview" })).toBe("#agenti");
-    expect(agentsRouteFromHash("#agenti")).toEqual({ view: "overview" });
-    expect(agentsRouteFromHash("")).toBeNull();
+  test("round-trips «Now» and the two lists, which no agent id can shadow", () => {
+    for (const [route, hash] of [[{ view: "now" }, "#agenti"], [{ view: "automations" }, "#agenti/~automazioni"], [{ view: "channels" }, "#agenti/~canali"]] as const) {
+      expect(agentsRouteToHash(route)).toBe(hash);
+      expect(agentsRouteFromHash(hash)).toEqual(route);
+    }
+    expect(agentsRouteFromHash("#agenti/automazioni")).toEqual({ view: "agent", agentId: "automazioni", tab: "activity" });
   });
 
   test("round-trips an agent's Attività (the default)", () => {

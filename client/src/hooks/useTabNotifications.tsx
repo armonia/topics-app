@@ -22,6 +22,7 @@ import { useNeedsYou } from '../state/needsYou';
 import { dockNumber } from '../lib/dockCount';
 import { useAllOpenQuestions } from '../state/openQuestionsAll';
 import { useQuestionsToAnswer } from './useQuestionsToAnswer';
+import { ChatQuestionsContext, questionsByChat, type QuestionsByChat } from '../state/chatQuestions';
 import { useSystemHealth } from '../state/systemHealth';
 import { useBellHubPart, type BellHubPart } from '../state/bellHubPart';
 
@@ -152,6 +153,9 @@ export function TabNotificationProvider({ children }: { children: ReactNode }) {
   const needsYou = useNeedsYou();
   const openQuestions = useAllOpenQuestions();
   const asked = useQuestionsToAnswer(useMemo(() => questionsOfLiveChats(openQuestions, topics), [openQuestions, topics]));
+  // A string first: every attention frame rebuilds the count, and the rows wake only when a number changes.
+  const questionsKey = JSON.stringify([...questionsByChat(asked, attention, (id) => !!topics[id] && !topics[id].archived, boardTasks)]);
+  const questions = useMemo((): QuestionsByChat => new Map(JSON.parse(questionsKey)), [questionsKey]);
   // The agents' health problems: Topics' own, so they are listed with or without the hub.
   const { problems } = useSystemHealth();
   const bell = useMemo((): BellLedger => {
@@ -237,7 +241,7 @@ export function TabNotificationProvider({ children }: { children: ReactNode }) {
 
   return (
     <TabNotificationContext.Provider value={value}>
-      {children}
+      <ChatQuestionsContext.Provider value={questions}>{children}</ChatQuestionsContext.Provider>
       <Suspense fallback={null}><BellHubSource /></Suspense>
     </TabNotificationContext.Provider>
   );

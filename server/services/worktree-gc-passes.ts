@@ -22,6 +22,12 @@ export interface GcSettings {
   quarantineDays?: number;
   /** Work out the plan and log it, remove nothing. */
   listOnly?: boolean;
+  /** Remove only what is saved in full (`worktree-gc-saved.ts`); neither this nor `listOnly` = the whole plan. */
+  savedOnly?: boolean;
+  /** Why the round may only list although nobody chose `list` (switched off, first round). */
+  held?: string | null;
+  /** Nobody has been told about the cleanup yet: this round lists and tells. */
+  firstRound?: boolean;
 }
 
 /** A row as the passes see it. */
@@ -58,6 +64,8 @@ export interface PassesCtx {
   refreshHolders: () => Promise<void>;
   /** Why the folder stays as of that read: the preview's stand-in for the question the real pass asks again. */
   heldAsRead: (absPath: string, rowId: string) => string | null;
+  /** In `saved` mode, why the folder is not saved in full: the preview's question, no trace left. */
+  unsavedInPreview: (row: { id: string; absPath: string }) => Promise<string | null>;
   /** A preview or a script of Topics is running in this worktree. */
   busyInside: (wt: GcRow) => boolean;
   slim: (absPath: string) => Promise<unknown>;
@@ -113,7 +121,7 @@ export async function capPass(ctx: PassesCtx, projectId?: string): Promise<numbe
   for (const plan of plans) {
     const candidates = plan.reap.map((id) => byId.get(id)).filter((w): w is GcRow => !!w);
     for (const w of candidates) {
-      if (!ctx.busyInside(w)) { try { await ctx.slim(w.absPath); } catch { /* best effort: slimming is a courtesy */ } }
+      if (!settings.savedOnly && !ctx.busyInside(w)) { try { await ctx.slim(w.absPath); } catch { /* best effort: slimming is a courtesy */ } }
     }
     let goneHere = 0;
     for (const w of candidates) {
@@ -131,11 +139,15 @@ export function foreignPass(ctx: PassesCtx): Promise<number> {
   return removeMergedForeign(ctx.rows(), ctx.removeForeign);
 }
 
+const goes = (e: GcPlan["entries"][number]): boolean => e.planned && e.action === "judge"
+  ? e.planned.action !== "keep" && e.planned.action !== "error"
+  : e.action === "quarantine" || e.action === "purge" || e.action === "close-row";
+
+/** The folders a plan would take away. */
+export const plannedToGo = (plan: GcPlan): string[] => plan.entries.filter((e) => goes(e) && e.action !== "close-row").map((e) => e.absPath);
+
 /** A list-only pass: the plan, logged, in the shape of a pass that kept everything. */
 export function listOnlySummary(plan: GcPlan): WorktreeGcSummary & { listOnly: true } {
-  const goes = (e: GcPlan["entries"][number]) => e.planned && e.action === "judge"
-    ? e.planned.action !== "keep" && e.planned.action !== "error"
-    : e.action === "quarantine" || e.action === "purge" || e.action === "close-row";
   const keptReasons: Record<string, number> = {};
   for (const e of plan.entries) {
     const reason = goes(e) ? "solo elenco: si toglierebbe" : normalizeKeepReason(e.planned?.reason || e.reason);
@@ -154,7 +166,7 @@ export function listOnlySummary(plan: GcPlan): WorktreeGcSummary & { listOnly: t
 export async function previewPass(ctx: PassesCtx, opts: { weigh?: boolean } = {}): Promise<GcPlan> {
   const settings = ctx.readSettings();
   await ctx.refreshHolders();
-  const heldNow = async (w: { id: string; absPath: string }) => ctx.heldAsRead(w.absPath, w.id);
+  const heldNow = async (w: { id: string; absPath: string }) => ctx.heldAsRead(w.absPath, w.id) ?? (settings.savedOnly ? ctx.unsavedInPreview(w) : null);
   const scanned = ctx.canScanRoot() ? await previewRoot(ctx.rootDeps()) : null;
   const population = await ctx.population({ repair: false });
   const outcomes = await planSweep({ ...ctx.previewDeps(population, settings), heldNow }, population.map(asGc));
@@ -181,6 +193,8 @@ export async function previewPass(ctx: PassesCtx, opts: { weigh?: boolean } = {}
   }));
   const entries = base.map((e) => {
     const id = idByPath.get(e.absPath);
+    // The root pass leaves these alone in `saved` mode: a folder without `.git` cannot prove it is saved.
+    if (settings.savedOnly && (e.action === "quarantine" || e.action === "purge")) return { ...e, action: "inventory" as const, reason: `saved only: ${e.reason}`, planned: null };
     return { ...e, planned: (id ? outcomes.get(id) : undefined) ?? null };
   });
   if (opts.weigh) {

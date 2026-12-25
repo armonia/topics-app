@@ -12,6 +12,7 @@
  * real parent link (a `subagents` row, as `spawn_agent` writes it).
  *
  * @covers GENUI-05
+ * @covers TOPIC-BROWSER-06
  */
 import { test, expect, type APIRequestContext } from "@playwright/test";
 import { execFileSync } from "node:child_process";
@@ -90,17 +91,14 @@ test.describe("GENUI-05 one browser window per chat", () => {
     await expect(page.locator('[data-testid="topic-browser-tab"]')).toHaveCount(1, { timeout: 15_000 });
     await beat(page, 1200);
 
-    // The child opens: its own context, and since 10/11 nothing on screen. A
-    // sub-agent is an agent: its page lives in its own section, reached from
-    // its chat marker, not in the parent's window nor in the layout.
+    // The child opens: its own context, filed as a sheet of the window of the
+    // chat that spawned it (TOPIC-BROWSER-06).
     const child = await openPane(request, childId, "Terza opzione", "Terza opzione");
     expect(child.contextId).toBe(childId);
-    expect(child.visible).toBe(false);
-    await beat(page, 1500);
     await expect(
       page.locator(`[data-testid="topic-browser-tab"][data-context-id="${childId}"]`),
-    ).toHaveCount(0);
-    await expect(page.locator('[data-testid="topic-browser-tab"]')).toHaveCount(1);
+    ).toHaveCount(1, { timeout: 15_000 });
+    await expect(page.locator('[data-testid="topic-browser-tab"]')).toHaveCount(2);
 
     // And the layout gained no browser tab at all (the 08/10 defect: one per child).
     await expect(page.locator('[data-pane-id^="browser:"]')).toHaveCount(0);

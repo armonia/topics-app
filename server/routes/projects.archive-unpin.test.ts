@@ -5,6 +5,7 @@
  *
  * @covers PROJECT-15
  */
+import { INTERFACE_MARK } from "../lib/person-signature-test-support";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import type { AppContext } from "../types";
@@ -28,9 +29,9 @@ let router: (req: Request, url: URL, pathname: string, method: string) => Promis
 let frames: Array<{ type: string; key?: string }>;
 let ids: { gone: string; kept: string };
 
-function call(method: string, path: string, body?: unknown) {
+function call(method: string, path: string, body?: unknown, headers: Record<string, string> = INTERFACE_MARK) {
   const url = new URL(`http://x${path}`);
-  const init: RequestInit = body === undefined ? { method } : { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) };
+  const init: RequestInit = body === undefined ? { method } : { method, headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) };
   return router(new Request(url, init), url, path, method);
 }
 
@@ -101,6 +102,14 @@ describe("archived or deleted project leaves the pinned sidebar", () => {
 });
 
 describe("project channel binding", () => {
+  /** @covers PROJECT-CHANNEL-01 */
+  test("an agent, or a request from outside the app, never chooses the channels", async () => {
+    for (const headers of [{}, { ...INTERFACE_MARK, authorization: "Bearer daemon" }]) {
+      expect((await call("PATCH", `/api/projects/${ids.kept}`, { channelChats: ["900"] }, headers))!.status).toBe(403);
+    }
+    expect(((await (await call("GET", `/api/projects/${ids.kept}`))!.json()) as { channelChats: string[] }).channelChats).toEqual([]);
+  });
+
   /** @covers PROJECT-CHANNEL-01 */
   test("PATCH channelChats sets the project's channels, clears with an empty list, refuses anything else", async () => {
     const chatsOf = async (res: Response | null) => ((await res!.json()) as { channelChats: string[] }).channelChats;

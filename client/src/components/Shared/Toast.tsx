@@ -1,6 +1,8 @@
 import { useState, useEffect, useCallback, useMemo, createContext, useContext } from 'react';
+import { createPortal } from 'react-dom';
 import { useT } from '../../hooks/useT';
 import { Check, X, AlertTriangle, Info } from 'lucide-react';
+import { Z_NOTICE } from '../../lib/popoverStyles';
 import { generateUUID } from '../../utils/uuid';
 import { MOTION } from '../../lib/motion';
 import { prefersReducedMotion } from '../../lib/reducedMotion';
@@ -227,12 +229,14 @@ export function ToastOutlet({ fixed = false, fallback = false }: { fixed?: boole
   // band and under the bar. CSS and not `useMobile`: this outlet also mounts
   // in the DOM-less unit bench.
   const posClass = fixed
-    ? 'toast-outlet-fixed fixed bottom-4 right-4 z-[100] max-w-xs'
+    ? 'toast-outlet-fixed fixed bottom-4 right-4 max-w-xs'
     : 'absolute bottom-3 left-3 right-3 z-50';
 
-  return (
-    <div className={`${posClass} flex flex-col gap-1.5 pointer-events-auto`} data-testid="toast-outlet">
+  const outlet = (
+    <div className={`${posClass} flex flex-col gap-1.5 pointer-events-auto`} style={fixed ? { zIndex: Z_NOTICE } : undefined} data-testid="toast-outlet">
       {toasts.map(t => <ToastItem key={t.id} toast={t} onRemove={removeToast} />)}
     </div>
   );
+  // On <body>, beside the dialogs: from inside the app's root no z-index gets over them.
+  return fixed ? createPortal(outlet, document.body) : outlet;
 }

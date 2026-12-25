@@ -484,6 +484,17 @@ export function useSidebarState(onMessage?: (handler: (msg: WSMessage) => void) 
     });
   }, []);
 
+  /** A pin on a worktree folder becomes a pin on its project, in the same slot. */
+  const movePins = useCallback((moves: ReadonlyMap<string, string>) => {
+    lastLocalChangeRef.current = Date.now();
+    setStateRaw(prev => {
+      const pinnedItems = [...new Set(prev.pinnedItems.map(p => moves.get(p) ?? p))];
+      const pinnedLayout = prev.pinnedLayout?.map(row => ({ ...row, keys: [...row.keys] }));
+      for (const row of pinnedLayout ?? []) row.keys = row.keys.map(k => moves.get(k) ?? k);
+      return { ...prev, pinnedItems, pinnedLayout: reconcilePinnedLayout(pinnedItems, pinnedLayout) };
+    });
+  }, []);
+
   /**
    * Fissa una cosa arrivata da fuori E la mette dove è stata lasciata cadere.
    *
@@ -614,6 +625,7 @@ export function useSidebarState(onMessage?: (handler: (msg: WSMessage) => void) 
     setListOrder,
     pinAt,
     togglePin,
+    movePins,
     snapshotPinned,
     restorePinned,
     isPinned,

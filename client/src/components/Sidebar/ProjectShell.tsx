@@ -2,12 +2,19 @@ import { useRef, useState, type CSSProperties, type HTMLAttributes, type ReactNo
 import { useFoldAlong } from '@/lib/foldMotion';
 import { pageIsHidden } from '@/lib/motion';
 import { prefersReducedMotion } from '@/lib/reducedMotion';
-import { COLUMN_GAP, PROJECT_ISLAND } from '@/lib/selectionStyles';
+import { COLUMN_GAP, PROJECT_ISLAND, SIDEBAR_INDENT_STEP } from '@/lib/selectionStyles';
 
 const ground = (share: number): Keyframe => ({ opacity: share });
 
-/** A project's box in the column (`PROJECT_ISLAND`), always mounted: opening it only brings its ground in. */
-export function ProjectShell({ open, children, ...rest }: { open: boolean } & HTMLAttributes<HTMLDivElement>) {
+type ShellProps = { open: boolean } & HTMLAttributes<HTMLDivElement>;
+
+/** A project's box in the column. Inside a folder (`member`) it sits on the folder's card instead, one step in. */
+export function ProjectShell({ member, ...props }: ShellProps & { member?: boolean }) {
+  return member ? <FolderMemberShell {...props} /> : <OwnShell {...props} />;
+}
+
+/** The project's own box (`PROJECT_ISLAND`), always mounted: opening it only brings its ground in. */
+function OwnShell({ open, children, ...rest }: ShellProps) {
   const ref = useRef<HTMLDivElement>(null);
   useFoldAlong(ref, open, ground, { pseudoElement: '::before' });
   return (
@@ -20,6 +27,15 @@ export function ProjectShell({ open, children, ...rest }: { open: boolean } & HT
       className={PROJECT_ISLAND}
       style={{ '--row-gap': `${COLUMN_GAP}px` } as CSSProperties}
     >
+      {children}
+    </div>
+  );
+}
+
+/** A box for the motion, no ground of its own. */
+function FolderMemberShell({ open: _open, children, ...rest }: ShellProps) {
+  return (
+    <div {...rest} data-sidebar-flip="" className="flex flex-col" style={{ marginLeft: SIDEBAR_INDENT_STEP }}>
       {children}
     </div>
   );
