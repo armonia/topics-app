@@ -59,11 +59,31 @@ export function __resetPasskeyCacheForTests(): void {
   cached = null;
 }
 
+/** How often, and for how long, the phone asks again while the Mac has not approved yet. */
+const MAC_WAIT = { everyMs: 4000, forMs: 120_000 };
+
+let pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+/** @internal test-only: replaces the pause between two asks to the server. */
+export function __setPasskeyPauseForTests(next: ((ms: number) => Promise<void>) | null): void {
+  pause = next ?? ((ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+}
+
+/** The fingerprint the Mac is asked to approve, or null for any other answer. */
+async function awaitingApproval(res: Response): Promise<string | null> {
+  if (res.status !== 403) return null;
+  try {
+    const data = (await res.clone().json()) as { code?: unknown; fingerprint?: unknown };
+    return data.code === 'awaiting_approval' && typeof data.fingerprint === 'string' ? data.fingerprint : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Registers this device's passkey. The server answers only after the person approved
- * an admin prompt on the Mac (up to 2 minutes), so no short timeout here.
+ * Registers this device's passkey. The person approves it in Topics on the Mac (the fingerprint goes to
+ * `onWaiting`, to compare the two screens) and then confirms an admin prompt there, so no short timeout.
  */
-export async function registerPasskey(send: Send): Promise<PasskeyRegisterOutcome> {
+export async function registerPasskey(send: Send, onWaiting?: (fingerprint: string) => void): Promise<PasskeyRegisterOutcome> {
   if (!hasCredentials()) return 'unsupported';
   try {
     const userId = crypto.getRandomValues(new Uint8Array(16));
@@ -80,7 +100,7 @@ export async function registerPasskey(send: Send): Promise<PasskeyRegisterOutcom
     const response = credential.response as AuthenticatorAttestationResponse;
     const publicKey = response.getPublicKey();
     if (!publicKey) return 'failed';
-    const res = await send('/api/person-passkey', {
+    const post: RequestInit = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Topics-Action-Origin': 'interface' },
       body: JSON.stringify({
@@ -88,7 +108,14 @@ export async function registerPasskey(send: Send): Promise<PasskeyRegisterOutcom
         publicKey: toBase64url(publicKey),
         clientDataJSON: toBase64url(response.clientDataJSON),
       }),
-    });
+    };
+    let res = await send('/api/person-passkey', post);
+    const deadline = Date.now() + MAC_WAIT.forMs;
+    for (let asked = await awaitingApproval(res); asked && Date.now() < deadline; asked = await awaitingApproval(res)) {
+      onWaiting?.(asked);
+      await pause(MAC_WAIT.everyMs);
+      res = await send('/api/person-passkey', post);
+    }
     if (res.ok) {
       cached = null;
       return 'registered';

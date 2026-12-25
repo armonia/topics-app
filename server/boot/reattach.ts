@@ -21,6 +21,7 @@ import { getAiBridgeClient } from "../lib/ai-bridge-client";
 import { commandBackgroundWork, commandWakeState, sessionsAwaitingCommandWake } from "../routes/processes";
 import { subagentWakeState } from "../lib/subagent-runtime";
 import { startProcessExitWakes } from "../lib/process-exit-wake";
+import { restoreHeldTurns } from "../lib/turn-ceiling-door";
 import { chatWake } from "../mail/waits/chat-wake";
 import { startSubagentWakes } from "../services/subagent-wake";
 import { automation, projectIdOfTopic, turnGate, type AutomationSource } from "../services/turn-gate";
@@ -589,6 +590,11 @@ export function bootReattach(scope: AfterGovernor) {
         log: (m) => console.log(`[mail-wait] ${m}`),
       });
     }));
+
+  // The messages a restart found in line under the machine's turn ceiling.
+  void survivingTurnsAdopted
+    .catch(() => { /* logged by the chain below */ })
+    .then(() => whenResumeAllowed(WAKES, () => restoreHeldTurns()));
 
   // One answer for the wakes that return the outcome of work a chat
   // launched (sub-agent result, card outcome): an archived

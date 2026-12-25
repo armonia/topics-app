@@ -1,15 +1,13 @@
 //! Which folders an rm of `auto-apply` may touch (`rm-guard-targets.ts`): what the
-//! turn owns, read both as written and with the symlinks followed.
+//! turn owns, read both as written and with the symlinks followed,
+//! after what a link or a move made earlier in the same command puts there.
 
 use crate::guards::Scope;
 use crate::js_path::{basename, exists, from_bash, in_windows_temp, inside, join, realpath, resolve, resolve_abs};
+use crate::moved_paths::{reached_through, Move, MAX_MOVES};
 use crate::rm_floor::{build_output_in_worktree, under_erasable_folder};
 use crate::rm_guard::{home, parts_of};
 use crate::shell_lexer::{Part, Word};
-
-pub fn has_glob(s: &str) -> bool {
-    s.contains(['*', '?', '['])
-}
 
 /// `realTarget`: the path rm acts on, symlinks of the parents followed (and the last one after a trailing `/`).
 pub fn real_target(abs: &str, follow_last: bool) -> Option<String> {
@@ -28,11 +26,15 @@ pub fn real_target(abs: &str, follow_last: bool) -> Option<String> {
     Some(join(&real, &refs))
 }
 
-fn follows_last(t: &str) -> bool {
+pub fn has_glob(s: &str) -> bool {
+    s.contains(['*', '?', '['])
+}
+
+pub fn follows_last(t: &str) -> bool {
     t.ends_with('/') || t.ends_with("/.")
 }
 
-fn absolute_target(t: &str, cwd: Option<&str>) -> Option<String> {
+pub fn absolute_target(t: &str, cwd: Option<&str>) -> Option<String> {
     if t.starts_with('/') {
         Some(resolve_abs(&from_bash(t)))
     } else {
@@ -77,25 +79,40 @@ fn owned(path: &str, scope: Option<&Scope>, include_created: bool) -> bool {
     }
     s.created.iter().any(|c| {
         let c = c.to_string_lossy();
-        c == path || real_target(&c, false).as_deref() == Some(path)
+        // `made/*` as the source of a move: what is inside a folder the turn made.
+        c == path || real_target(&c, false).as_deref() == Some(path) || (basename(path).ends_with('*') && c == crate::js_path::dirname(path))
     })
 }
 
-/// `targetAllowed`: both the written path and the real one belong to the turn.
-pub fn target_allowed(t: &str, cwd: Option<&str>, scope: Option<&Scope>) -> bool {
-    if t.split('/').any(|s| s == "..") {
+/// `targetAllowed`: both the written path and the real one belong to the turn,
+/// after the links and moves the command itself makes first.
+pub fn target_allowed(t: &str, cwd: Option<&str>, scope: Option<&Scope>, moves: &[Move]) -> bool {
+    target_followed(t, cwd, scope, moves, follows_last(t))
+}
+
+pub fn target_followed(t: &str, cwd: Option<&str>, scope: Option<&Scope>, moves: &[Move], follow: bool) -> bool {
+    if moves.len() > MAX_MOVES || t.split('/').any(|s| s == "..") {
         return false;
     }
     let Some(abs) = absolute_target(t, cwd) else { return false };
-    match real_target(&abs, follows_last(t)) {
-        Some(real) => owned(&abs, scope, true) && owned(&real, scope, true),
-        None => false,
+    let Some(real) = real_target(&abs, follow) else { return false };
+    if !owned(&abs, scope, true) || !owned(&real, scope, true) {
+        return false;
     }
+    // Each move is judged against the ones before it only, so a move back and forth ends.
+    moves.iter().enumerate().all(|(i, mv)| {
+        let mut reached = reached_through(mv, &abs, follow);
+        // The same path asked twice would triple the cost of each move instead of doubling it.
+        if real != abs {
+            reached.extend(reached_through(mv, &real, follow));
+        }
+        reached.iter().all(|src| src.as_deref().is_some_and(|s| target_followed(s, None, scope, &moves[..i], follow)))
+    })
 }
 
 pub struct Glob {
-    dir: String,
-    prefix: String,
+    pub dir: String,
+    pub prefix: String,
 }
 
 /// `globTarget`: an unquoted glob that only widens the last component past a literal prefix.
@@ -126,13 +143,27 @@ pub fn glob_target(w: &Word) -> Option<Glob> {
     (!prefix.starts_with('.')).then(|| Glob { dir, prefix: prefix.to_string() })
 }
 
-pub fn glob_allowed(g: &Glob, cwd: Option<&str>, scope: Option<&Scope>) -> bool {
-    if g.dir.split('/').any(|s| s == "..") {
+pub fn glob_allowed(g: &Glob, cwd: Option<&str>, scope: Option<&Scope>, moves: &[Move]) -> bool {
+    if moves.len() > MAX_MOVES || g.dir.split('/').any(|s| s == "..") {
         return false;
     }
     let Some(dir) = absolute_target(&g.dir, cwd) else { return false };
     let Some(real_dir) = real_target(&dir, true) else { return false };
-    owned(&join(&dir, &[&g.prefix]), scope, false) && owned(&join(&real_dir, &[&g.prefix]), scope, false)
+    if !owned(&join(&dir, &[&g.prefix]), scope, false) || !owned(&join(&real_dir, &[&g.prefix]), scope, false) {
+        return false;
+    }
+    moves.iter().enumerate().all(|(i, mv)| {
+        let before = &moves[..i];
+        // The folder of the glob is inside what was linked or moved: judge the same glob at the source.
+        let sources = reached_through(mv, &dir, true);
+        if !sources.is_empty() {
+            return sources.into_iter().all(|src| src.is_some_and(|s| glob_allowed(&Glob { dir: s, prefix: g.prefix.clone() }, None, scope, before)));
+        }
+        // Or a match of the glob is what was moved there.
+        let rel = crate::js_path::relative(&dir, &mv.dest);
+        let matched = !mv.link && !rel.starts_with("..") && rel.starts_with(&g.prefix);
+        !matched || mv.src.as_deref().is_some_and(|s| target_allowed(s, None, scope, before))
+    })
 }
 
 pub fn is_root_or_home(t: &str, cwd: Option<&str>) -> bool {

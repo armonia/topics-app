@@ -455,6 +455,15 @@ export interface WSTurnStateMessage extends ServerTurnState {
   sessionKey: string;
 }
 
+/** A chat entered or left the line of the machine's turn ceiling (`state/turnQueued.ts`). */
+export interface WSTurnQueuedMessage {
+  type: 'turn:queued';
+  /** "Mac" or "computer": the server's own. */
+  machine?: string;
+  sessionKey: string;
+  queued: boolean;
+}
+
 /** Every open turn when the socket opens: a session not listed has none. */
 export interface WSTurnSnapshotMessage {
   type: 'turn:snapshot';
@@ -1326,6 +1335,7 @@ export type WSMessage =
   | WSPresenceWindowsMessage
   | WSTurnStateMessage
   | WSTurnSnapshotMessage
+  | WSTurnQueuedMessage
   | WSStreamStartMessage
   | WSStreamEndMessage
   | WSStreamThinkingStartMessage

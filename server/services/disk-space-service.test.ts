@@ -3,7 +3,7 @@
  */
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spaceEntries, usableCacheDir, type RunTool, type SpaceEntry } from "../lib/disk-space-entries";
@@ -36,7 +36,7 @@ function folder(...parts: string[]): string {
 }
 const folders = () => ({ mediaDir: join(root, "media"), tempFolders: () => [] });
 const noTool: RunTool = async () => ({ outcome: "missing", stdout: "" });
-const at = (...paths: string[]) => ({ paths, target: { dir: paths[0]!, argv: ["a", "clean"], env: {} } });
+const at = (...paths: string[]) => ({ paths, targets: [{ dir: paths[0]!, argv: ["a", "clean"], env: {} }] });
 const entry = (over: Partial<SpaceEntry>): SpaceEntry => ({
   id: "a", label: "a", kind: "tool-cache", effect: "redownload", regenerates: true, command: ["a", "clean"], locate: async () => at("/a"), ...over,
 });
@@ -50,7 +50,7 @@ describe("where a cache is", () => {
     folder(moved, "content-v2", "sha512");
     const run: RunTool = async (argv) => (argv[0] === "npm" ? { outcome: "ok", stdout: `npm notice\n${join(root, "elsewhere")}` } : { outcome: "missing", stdout: "" });
     const npm = spaceEntries(folders(), run).find((e) => e.id === "npm")!;
-    expect(await npm.locate()).toMatchObject({ paths: [moved], target: { dir: moved } });
+    expect(await npm.locate()).toMatchObject({ paths: [moved], targets: [{ dir: moved }] });
   });
 
   test("the home folder, or one that contains it, is never taken for a cache", () => {
@@ -83,6 +83,32 @@ describe("where a cache is", () => {
 });
 
 describe("what may be cleared", () => {
+  /** On a disk that is not connected the nearest folder left is the system's, where disks are mounted. */
+  test("a cache on a disk that is not connected, or that cannot be read, is not measured, never zero", async () => {
+    const mounts = join(root, "mounts");
+    mkdirSync(join(mounts, "locked"), { recursive: true });
+    symlinkSync(join(root, "unplugged"), join(root, "dangling"));
+    const bytesOf = async (path: string) => {
+      const run: RunTool = async (argv) => (argv[0] === "npm" ? { outcome: "ok", stdout: path } : { outcome: "missing", stdout: "" });
+      const space = service(spaceEntries(folders(), run).filter((e) => e.id === "npm"));
+      await space.measureAll();
+      return space.state().entries[0]!.bytes;
+    };
+    // `/proc` and `/System` stand for the mount point where root runs the tests: nobody creates a folder there.
+    const system = process.platform === "darwin" ? "/System" : "/proc";
+    expect(await bytesOf(`${system}/unplugged-disk/npm`)).toBeNull();
+    expect(await bytesOf(join(root, "dangling"))).toBeNull();
+    expect(await bytesOf(join(root, "never", "used"))).toBe(0);
+    if (process.getuid?.() === 0) return;
+    mkdirSync(join(mounts, "locked", "_cacache"));
+    chmodSync(join(mounts, "locked"), 0o000);
+    chmodSync(mounts, 0o555);
+    try {
+      expect(await bytesOf(join(mounts, "locked"))).toBeNull();
+      expect(await bytesOf(join(mounts, "unplugged", "npm"))).toBeNull();
+    } finally { chmodSync(mounts, 0o755); chmodSync(join(mounts, "locked"), 0o755); }
+  });
+
   test("an entry that does not regenerate has no command, and one without a command says why", () => {
     for (const e of spaceEntries(folders(), noTool)) {
       if (!e.regenerates) expect(e.command).toBeNull();
