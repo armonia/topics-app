@@ -5,6 +5,7 @@
  */
 import { useEffect, useRef } from 'react';
 import { useLocale, useT } from '../../hooks/useT';
+import { Button, RowButton } from '../../ui/primitives/Button';
 import { goalCounts, goalState, type Goal, type GoalForecast } from './goals';
 import { GoalBrake, GoalDateLine, GoalProgress } from './goalBits';
 
@@ -26,11 +27,11 @@ export function GoalCard({ goal, forecast, showProject, open, onOpen }: {
     return () => cancelAnimationFrame(frame);
   }, [open]);
   return (
-    <button
+    <RowButton
       ref={ref}
-      type="button" data-testid="goal-card" data-goal-state={state.kind} aria-expanded={open} data-goal-key={goal.key}
+      data-testid="goal-card" data-goal-state={state.kind} aria-expanded={open} data-goal-key={goal.key}
       onClick={() => onOpen(goal.key)}
-      className={`block w-full shrink-0 rounded border border-app-border ${quiet ? 'px-3 py-2' : 'p-3'} text-left shadow-sm hover:bg-app-hover ${open ? 'bg-app-inset' : 'bg-surface'}`}
+      className={`block w-full shrink-0 rounded border border-app-border ${quiet ? 'px-3 py-2' : 'p-3'} shadow-sm ${open ? 'bg-app-inset' : 'bg-surface'}`}
     >
       {showProject && <span title={goal.projectName} className="block truncate text-mini text-app-text-muted">{goal.projectName}</span>}
       <span className={`block break-words leading-snug text-app-text ${quiet ? 'text-body-lg' : 'text-title font-semibold'}`}>{goal.title}</span>
@@ -48,7 +49,7 @@ export function GoalCard({ goal, forecast, showProject, open, onOpen }: {
         </span>
       )}
       </>}
-    </button>
+    </RowButton>
   );
 }
 
@@ -57,7 +58,7 @@ export function GoalsLoadError({ onRetry }: { onRetry: () => void }) {
   return (
     <div role="alert" data-testid="goals-load-error" className="shrink-0 rounded border border-app-border bg-surface p-3 text-compact text-app-text">
       {tr('board.goal.loadFailed')}
-      <button type="button" className="ml-2 rounded-sm border border-app-border px-2 py-1 hover:bg-app-hover coarse:min-h-11" onClick={onRetry}>{tr('board.goal.retry')}</button>
+      <Button variant="outline" size="compact" className="ml-2 coarse:min-h-11" onClick={onRetry}>{tr('board.goal.retry')}</Button>
     </div>
   );
 }

@@ -11,6 +11,8 @@ import { useLocale, useT } from '../../hooks/useT';
 import { useConfirm } from '../../hooks/useConfirm';
 import { stripMarkdown } from '../../lib/stripMarkdown';
 import { Menu } from '../Shared/Menu';
+import { Button, RowButton } from '../../ui/primitives/Button';
+import { TextField } from '../../ui/primitives/Field';
 import { Select } from '../Shared/Select';
 import { StatusIcon } from './atoms';
 import type { OpenTask } from './constants';
@@ -22,13 +24,14 @@ import type { GoalActions } from './useGoals';
 const WAITING_PREVIEW = 5;
 const DRAG_TYPE = 'application/x-topics-goal-card';
 const GROUP_DRAG_TYPE = 'application/x-topics-goal-group';
-const ICON_BUTTON = 'grid h-7 w-7 shrink-0 place-items-center rounded-sm text-app-text-secondary hover:bg-app-hover disabled:opacity-40 coarse:h-11 coarse:w-11';
+// A glyph-only action of a row: a square over the primitive's padding, 44px under a finger.
+const ICON_BUTTON = 'w-7 px-0! coarse:h-11 coarse:w-11';
 // Row actions show on hover and focus; a touch screen has neither, so there they always show.
 const ROW_ACTIONS = 'hidden shrink-0 items-center group-focus-within:flex group-hover:flex coarse:flex';
-const INPUT = 'min-w-0 flex-1 rounded-sm border border-app-border bg-surface px-2.5 py-1.5 text-body-lg leading-5 text-app-text coarse:min-h-11';
-const PRIMARY = 'shrink-0 rounded-sm bg-sky-700 px-3 py-1.5 text-compact font-medium text-white hover:bg-sky-800 disabled:opacity-50 coarse:min-h-11';
-const QUIET = 'rounded-sm px-2 py-1.5 text-compact text-app-text-secondary hover:bg-app-hover coarse:min-h-11';
-const SHEET = 'pane-frost pane-sheet outline-none flex flex-col border-app-border absolute inset-0 z-40 w-full pb-[var(--mobile-band-own-h,0px)] lg:relative lg:inset-auto lg:z-auto lg:w-96 lg:max-w-[75%] lg:shrink-0 lg:border-l';
+const INPUT = 'min-w-0 flex-1 coarse:min-h-11';
+const PRIMARY = 'coarse:min-h-11';
+const QUIET = 'coarse:min-h-11';
+const SHEET = 'pane-frost pane-sheet outline-none flex flex-col border-app-border absolute inset-0 z-40 w-full pb-(--mobile-band-own-h) lg:relative lg:inset-auto lg:z-auto lg:w-96 lg:max-w-[75%] lg:shrink-0 lg:border-l';
 
 function Sheet({ label, hidden, onClose, children }: { label: string; hidden?: boolean; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -44,7 +47,7 @@ function Sheet({ label, hidden, onClose, children }: { label: string; hidden?: b
 
 function CloseButton({ onClose }: { onClose: () => void }) {
   const tr = useT();
-  return <button type="button" data-testid="goal-close" className={ICON_BUTTON} aria-label={tr('board.goal.close')} title={tr('board.goal.close')} onClick={onClose}><X className="h-4 w-4" aria-hidden="true" /></button>;
+  return <Button variant="ghost" testId="goal-close" className={ICON_BUTTON} label={tr('board.goal.close')} title={tr('board.goal.close')} onClick={onClose}><X className="h-4 w-4" aria-hidden="true" /></Button>;
 }
 
 /** A field with its button: Enter saves, Escape leaves. */
@@ -55,17 +58,20 @@ function NameForm({ label, initial = '', submit, onSubmit, onCancel, suggestions
   const tr = useT();
   const [value, setValue] = useState(initial);
   const listId = `goal-names-${label.replace(/\W+/g, '-')}`;
+  const save = () => { if (value.trim()) onSubmit(value.trim()); };
   return (
-    <form
+    <div
       className="flex flex-wrap items-center gap-1.5"
-      onSubmit={(e) => { e.preventDefault(); if (value.trim()) onSubmit(value.trim()); }}
       onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onCancel(); } }}
     >
-      <input autoFocus aria-label={label} placeholder={label} value={value} list={suggestions ? listId : undefined} onChange={(e) => setValue(e.target.value)} className={INPUT} />
+      <TextField
+        autoFocus ariaLabel={label} placeholder={label} value={value} onChange={setValue} onEnter={save}
+        list={suggestions ? listId : undefined} className={INPUT}
+      />
       {suggestions && <datalist id={listId}>{suggestions.map((s) => <option key={s} value={s} />)}</datalist>}
-      <button type="submit" className={PRIMARY} disabled={!value.trim()}>{submit}</button>
-      <button type="button" className={QUIET} onClick={onCancel}>{tr('board.goal.cancel')}</button>
-    </form>
+      <Button variant="primary" size="compact" className={PRIMARY} onClick={value.trim() ? save : false}>{submit}</Button>
+      <Button variant="ghost" size="compact" className={QUIET} onClick={onCancel}>{tr('board.goal.cancel')}</Button>
+    </div>
   );
 }
 
@@ -77,12 +83,12 @@ function PickMenu<T>({ label, icon, items, itemLabel, onPick }: {
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
   return <>
-    <button ref={anchor} type="button" className={ICON_BUTTON} aria-label={label} title={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)}>{icon}</button>
+    <Button variant="ghost" buttonRef={anchor} className={ICON_BUTTON} label={label} title={label} hasPopup="menu" expanded={open} onClick={() => setOpen((v) => !v)}>{icon}</Button>
     <Menu open={open} anchorRef={anchor} onClose={() => setOpen(false)} align="right" width="list" ariaLabel={label}>
       <div className="max-h-72 overflow-y-auto py-1">
         {items.length === 0 && <p className="px-3 py-1.5 text-compact text-app-text-secondary">{tr('board.goal.nothingToPick')}</p>}
         {items.map((item, i) => (
-          <button key={i} type="button" role="menuitem" className="block w-full break-words px-3 py-1.5 text-left text-compact text-app-text hover:bg-app-hover coarse:min-h-11" onClick={() => { setOpen(false); onPick(item); }}>{itemLabel(item)}</button>
+          <RowButton key={i} role="menuitem" className="block break-words px-3 py-1.5 text-compact text-app-text" onClick={() => { setOpen(false); onPick(item); }}>{itemLabel(item)}</RowButton>
         ))}
       </div>
     </Menu>
@@ -103,41 +109,34 @@ export function NewGoalPanel({ tree, projectId, actions, hidden, onClose, onCrea
   const [group, setGroup] = useState('');
   const [failed, setFailed] = useState(false);
   const ready = !!project && !!title.trim();
+  const create = async () => {
+    if (!ready) return;
+    try {
+      await actions.create(project, title.trim(), group.trim() || tr('board.goal.defaultGroup'));
+      onCreated(goalKey(project, title));
+    } catch { setFailed(true); }
+  };
   return (
     <Sheet label={tr('board.goal.new')} hidden={hidden} onClose={onClose}>
       <div className="flex shrink-0 items-center gap-2 border-b border-app-border px-3 py-2">
         <h2 className="min-w-0 flex-1 text-title font-semibold text-app-text">{tr('board.goal.new')}</h2>
         <CloseButton onClose={onClose} />
       </div>
-      <form
-        className="flex flex-col gap-3 overflow-y-auto p-3"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          if (!ready) return;
-          try {
-            await actions.create(project, title.trim(), group.trim() || tr('board.goal.defaultGroup'));
-            onCreated(goalKey(project, title));
-          } catch { setFailed(true); }
-        }}
-      >
+      <div className="flex flex-col items-start gap-3 overflow-y-auto p-3">
         {!projectId && (
-          <label className="flex flex-col gap-1 text-compact text-app-text-secondary">{tr('board.goal.project')}
+          <div className="flex w-full flex-col gap-1 text-compact text-app-text-secondary">{tr('board.goal.project')}
             <Select<string>
               testId="goal-new-project" ariaLabel={tr('board.goal.project')} value={project} onChange={setPicked}
-              options={projects.map((p) => ({ value: p.projectId, label: p.name }))} className={INPUT}
+              options={projects.map((p) => ({ value: p.projectId, label: p.name }))} className={`${INPUT} rounded-lg border border-app-border-input bg-surface px-2.5 py-1 text-compact text-app-text`}
             />
-          </label>
+          </div>
         )}
-        <label className="flex flex-col gap-1 text-compact text-app-text-secondary">{tr('board.goal.name')}
-          <input autoFocus className={INPUT} value={title} onChange={(e) => setTitle(e.target.value)} data-testid="goal-new-name" />
-        </label>
-        <label className="flex flex-col gap-1 text-compact text-app-text-secondary">{tr('board.goal.firstGroup')}
-          <input className={INPUT} value={group} placeholder={tr('board.goal.defaultGroup')} list="goal-new-groups" onChange={(e) => setGroup(e.target.value)} />
-          <datalist id="goal-new-groups">{areas.map((a) => <option key={a} value={a} />)}</datalist>
-        </label>
+        <TextField autoFocus label={tr('board.goal.name')} value={title} onChange={setTitle} onEnter={create} testId="goal-new-name" className="w-full" />
+        <TextField label={tr('board.goal.firstGroup')} value={group} onChange={setGroup} onEnter={create} placeholder={tr('board.goal.defaultGroup')} list="goal-new-groups" className="w-full" />
+        <datalist id="goal-new-groups">{areas.map((a) => <option key={a} value={a} />)}</datalist>
         {failed && <p role="alert" className="text-compact text-rose-800 dark:text-rose-300">{tr('board.goal.writeFailed')}</p>}
-        <button type="submit" className={`${PRIMARY} self-start`} disabled={!ready} data-testid="goal-new-create">{tr('board.goal.create')}</button>
-      </form>
+        <Button variant="primary" className={PRIMARY} onClick={ready ? create : false} testId="goal-new-create">{tr('board.goal.create')}</Button>
+      </div>
     </Sheet>
   );
 }
@@ -200,13 +199,13 @@ export function GoalPanel({ goal, forecast, tree, actions, hidden, onClose, onOp
       draggable={!!group} onDragStart={(e) => e.dataTransfer.setData(DRAG_TYPE, card.id)}
       className="group flex items-start gap-1 rounded-sm hover:bg-app-hover"
     >
-      <button type="button" className="flex min-w-0 flex-1 items-start gap-2 px-2 py-1.5 text-left coarse:min-h-11" onClick={() => onOpenTask(card.id)}>
+      <RowButton className="flex min-w-0 flex-1 items-start gap-2 px-2 py-1.5" onClick={() => onOpenTask(card.id)}>
         <StatusIcon status={card.status} className="mt-0.5 h-3.5 w-3.5 shrink-0" />
         <span className="min-w-0 flex-1 break-words text-body-lg leading-5 text-app-text">
           {card.text}
           {note && <span title={stripMarkdown(note)} className="mt-0.5 line-clamp-2 text-compact text-app-text-secondary">{stripMarkdown(note)}</span>}
         </span>
-      </button>
+      </RowButton>
       {group && (
         <span className={ROW_ACTIONS}>
           {areas.some((g) => g !== group) && (
@@ -216,9 +215,9 @@ export function GoalPanel({ goal, forecast, tree, actions, hidden, onClose, onOp
               onPick={(g) => void run(actions.link(card.id, g.milestoneId!))}
             />
           )}
-          <button type="button" className={ICON_BUTTON} aria-label={tr('board.goal.removeCard')} title={tr('board.goal.removeCard')} onClick={() => void run(actions.unlink(card.id))}>
+          <Button variant="ghost" className={ICON_BUTTON} label={tr('board.goal.removeCard')} title={tr('board.goal.removeCard')} onClick={() => void run(actions.unlink(card.id))}>
             <Unlink className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
+          </Button>
         </span>
       )}
     </li>
@@ -236,9 +235,9 @@ export function GoalPanel({ goal, forecast, tree, actions, hidden, onClose, onOp
           </div>
         ) : <>
           <h2 className="min-w-0 flex-1 break-words py-0.5 text-title font-semibold leading-snug text-app-text">{goal.title}</h2>
-          <button type="button" data-testid="goal-rename" className={ICON_BUTTON} aria-label={tr('board.goal.rename')} title={tr('board.goal.rename')} onClick={() => setNaming('goal')}>
+          <Button variant="ghost" testId="goal-rename" className={ICON_BUTTON} label={tr('board.goal.rename')} title={tr('board.goal.rename')} onClick={() => setNaming('goal')}>
             <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
+          </Button>
         </>}
         <CloseButton onClose={onClose} />
       </div>
@@ -249,9 +248,7 @@ export function GoalPanel({ goal, forecast, tree, actions, hidden, onClose, onOp
           <p className="mt-2 text-body-lg leading-5"><GoalDateLine state={state} locale={locale} /></p>
           {forecast?.brake && state.kind !== 'finished' && <GoalBrake label={forecast.brake.label} className="block text-compact text-app-text" />}
           {state.kind === 'failed' && (
-            <button type="button" data-testid="goal-retry" className={`${QUIET} mt-1 inline-flex items-center gap-1.5 border border-app-border`} onClick={onRetry}>
-              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />{tr('board.goal.retry')}
-            </button>
+            <Button variant="outline" size="compact" icon={RotateCcw} testId="goal-retry" className={`${QUIET} mt-1`} onClick={onRetry}>{tr('board.goal.retry')}</Button>
           )}
           {failed && <p role="alert" className="mt-2 text-compact text-rose-800 dark:text-rose-300">{tr('board.goal.writeFailed')}</p>}
         </div>
@@ -266,9 +263,9 @@ export function GoalPanel({ goal, forecast, tree, actions, hidden, onClose, onOp
               }, null, t.waitOnPerson?.detail ?? tr(`board.goal.decide.${t.waitOnPerson?.reason ?? 'review'}`)))}
             </ul>
             {!allWaiting && goal.waiting.length > WAITING_PREVIEW && (
-              <button type="button" data-testid="goal-all-waiting" className={QUIET} onClick={() => setAllWaiting(true)}>
+              <Button variant="ghost" size="compact" testId="goal-all-waiting" className={QUIET} onClick={() => setAllWaiting(true)}>
                 {tr('board.goal.showAllWaiting', { count: goal.waiting.length })}
-              </button>
+              </Button>
             )}
           </section>
         )}
@@ -305,19 +302,19 @@ export function GoalPanel({ goal, forecast, tree, actions, hidden, onClose, onOp
                     className="group flex items-center gap-1 pr-1" draggable={placed && areas.length > 1}
                     onDragStart={(e) => e.dataTransfer.setData(GROUP_DRAG_TYPE, id)}
                   >
-                    <button type="button" aria-expanded={expanded} onClick={() => toggle(id)} className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5 text-left coarse:min-h-11">
+                    <RowButton aria-expanded={expanded} onClick={() => toggle(id)} className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5">
                       <ChevronRight className={`h-3.5 w-3.5 shrink-0 text-app-text-secondary ${expanded ? 'rotate-90' : ''}`} aria-hidden="true" />
                       <span className="min-w-0 flex-1 break-words text-body-lg text-app-text">{groupName(group)}</span>
                       <span className="shrink-0 text-compact text-app-text-secondary">{tr('board.goal.shortOf', groupCounts(group, forecast))}</span>
-                    </button>
+                    </RowButton>
                     {placed && <span className={ROW_ACTIONS}>
                       {areas.length > 1 && <>
-                        <button type="button" className={ICON_BUTTON} disabled={index === 0} aria-label={tr('board.goal.moveUp')} title={tr('board.goal.moveUp')} onClick={() => void run(actions.swapAreas(group, areas[index - 1]!))}>
+                        <Button variant="ghost" className={ICON_BUTTON} label={tr('board.goal.moveUp')} title={tr('board.goal.moveUp')} onClick={index === 0 ? false : () => void run(actions.swapAreas(group, areas[index - 1]!))}>
                           <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
-                        </button>
-                        <button type="button" className={ICON_BUTTON} disabled={index === areas.length - 1} aria-label={tr('board.goal.moveDown')} title={tr('board.goal.moveDown')} onClick={() => void run(actions.swapAreas(group, areas[index + 1]!))}>
+                        </Button>
+                        <Button variant="ghost" className={ICON_BUTTON} label={tr('board.goal.moveDown')} title={tr('board.goal.moveDown')} onClick={index === areas.length - 1 ? false : () => void run(actions.swapAreas(group, areas[index + 1]!))}>
                           <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
-                        </button>
+                        </Button>
                       </>}
                     <PickMenu
                       label={tr('board.goal.addCard')} icon={<Plus className="h-3.5 w-3.5" aria-hidden="true" />}
@@ -325,12 +322,12 @@ export function GoalPanel({ goal, forecast, tree, actions, hidden, onClose, onOp
                       onPick={(c) => { setOpen((prev) => new Set(prev).add(id)); void run(actions.link(c.id, id)); }}
                     />
                     {areas.length > 1 && (
-                      <button
-                        type="button" className={ICON_BUTTON} aria-label={tr('board.goal.removeGroup')} title={tr('board.goal.removeGroup')}
+                      <Button
+                        variant="ghost" className={ICON_BUTTON} label={tr('board.goal.removeGroup')} title={tr('board.goal.removeGroup')}
                         onClick={async () => {
                           if (await confirm({ title: tr('board.goal.removeGroup'), body: tr('board.goal.removeGroupBody', { name: group.areaName }), confirmLabel: tr('board.goal.removeGroup') })) await run(actions.removeGroup(id));
                         }}
-                      ><Trash2 className="h-3.5 w-3.5" aria-hidden="true" /></button>
+                      ><Trash2 className="h-3.5 w-3.5" aria-hidden="true" /></Button>
                     )}
                     </span>}
                   </div>
@@ -351,9 +348,7 @@ export function GoalPanel({ goal, forecast, tree, actions, hidden, onClose, onOp
                 onSubmit={(name) => { setNaming(null); if (!areas.some((g) => g.areaName.toLocaleLowerCase() === name.toLocaleLowerCase())) void run(actions.addGroup(goal, name)); }}
               />
             ) : (
-              <button type="button" data-testid="goal-add-group" className={`${QUIET} inline-flex items-center gap-1.5`} onClick={() => setNaming('group')}>
-                <Plus className="h-3.5 w-3.5" aria-hidden="true" />{tr('board.goal.addGroup')}
-              </button>
+              <Button variant="ghost" size="compact" icon={Plus} testId="goal-add-group" className={QUIET} onClick={() => setNaming('group')}>{tr('board.goal.addGroup')}</Button>
             )}
           </div>
         </section>
@@ -374,13 +369,13 @@ export function GoalPanel({ goal, forecast, tree, actions, hidden, onClose, onOp
           </> : <p className="text-compact text-app-text-secondary">{tr('board.goal.trendsLater')}</p>}
         </section>
 
-        <button
-          type="button" data-testid="goal-dissolve" className={`${QUIET} inline-flex items-center gap-1.5`}
+        <Button
+          variant="ghost" size="compact" icon={Trash2} testId="goal-dissolve" className={QUIET}
           onClick={async () => {
             if (!await confirm({ title: tr('board.goal.dissolve'), body: tr('board.goal.dissolveBody', { name: goal.title }), confirmLabel: tr('board.goal.dissolve') })) return;
             await run(actions.dissolve(goal).then(onClose));
           }}
-        ><Trash2 className="h-3.5 w-3.5" aria-hidden="true" />{tr('board.goal.dissolve')}</button>
+        >{tr('board.goal.dissolve')}</Button>
       </div>
     </Sheet>
   );
