@@ -5,7 +5,7 @@
  * @covers SEC-02
  */
 import { describe, expect, test } from "bun:test";
-import { REDACTED, REDACTION_RULES, redactDeep, redactSecrets } from "./secret-redaction";
+import { REDACTED, REDACTION_RULES, redactCommandLine, redactDeep, redactSecrets } from "./secret-redaction";
 
 // Assembled at runtime: written whole, a PEM header reads as a real key to secret scanners (push-guard, GitHub).
 const KEY = "PRIVATE KEY";
@@ -72,5 +72,29 @@ describe("redactDeep", () => {
     expect(call.args.command).toContain("x1");
     const clean = { args: { command: "ls -la" } };
     expect(redactDeep(clean)).toBe(clean);
+  });
+});
+
+describe("redactCommandLine", () => {
+  test.each([
+    ["x --token abc123 -v", `x --token ${REDACTED} -v`],
+    ["x --api-key=abc123", `x --api-key=${REDACTED}`],
+    ["x --client-secret 'a b'", `x --client-secret ${REDACTED}`],
+    ["API_TOKEN=abc123 bun run x", `API_TOKEN=${REDACTED} bun run x`],
+    ["curl https://h/p?access_token=abc123&n=1", `curl https://h/p?access_token=${REDACTED}&n=1`],
+    ["git clone https://me:abc123@host/r.git", `git clone https://me:${REDACTED}@host/r.git`],
+    ["git clone https://abc123@host/r.git", `git clone https://${REDACTED}@host/r.git`],
+    ["curl -u me:abc123 https://h", `curl -u me:${REDACTED} https://h`],
+    ['curl -H "X-Api-Key: abc123" h', `curl -H "X-Api-Key: ${REDACTED}" h`],
+  ])("masks %s", (line, shown) => {
+    expect(redactCommandLine(line)).toBe(shown);
+  });
+
+  test.each([
+    "git log -p --max-tokens 5",
+    "sort -u list.txt",
+    "bun test --timeout=5000 https://host/a@b",
+  ])("leaves %s alone", (line) => {
+    expect(redactCommandLine(line)).toBe(line);
   });
 });

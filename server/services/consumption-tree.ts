@@ -11,7 +11,7 @@ import { buildConsumptionTree, findBranch, type QueuedCard, type QueuedCommand }
 import { createReapedByPid } from "../lib/reaped-children-cpu";
 import { unitKeyOf, type EndedJob } from "../lib/server-jobs";
 import { busyPctBetween, type CpuTicks } from "../lib/machine-cpu";
-import { redactSecrets } from "../lib/secret-redaction";
+import { redactCommandLine } from "../lib/secret-redaction";
 import type { ConsumptionNode, ConsumptionTreeAnswer } from "../../shared/consumption-tree";
 import type { SessionConsumptionService } from "./session-consumption";
 
@@ -112,7 +112,7 @@ export function createConsumptionTree(deps: ConsumptionTreeDeps) {
       totalCpuPct: base ? busyPct(base.ticks, t.ticks) : null,
       totalMemMB: memMB,
       startedAt: deps.startedAt, responsibleOf: t.responsibleOf, quota: deps.quota(),
-      queuedCommands: deps.queuedCommands(), queuedCards: deps.queuedCards(), isCloud: deps.isCloud, redact: redactSecrets,
+      queuedCommands: deps.queuedCommands(), queuedCards: deps.queuedCards(), isCloud: deps.isCloud, redact: redactCommandLine,
     });
     last = { at: t.at, windowS: dt, root: built.root, overPct: built.overPct };
     return last;

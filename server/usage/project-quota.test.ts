@@ -497,3 +497,17 @@ describe("sharedProjectQuota", () => {
     } finally { rmSync(dir, { recursive: true, force: true }); }
   }, 30_000);
 });
+
+/** @covers USAGE-37 */
+describe("one chat, one share of the week", () => {
+  test("the tree's figure is the sum of the figures the chat shows on its messages", () => {
+    const db = makeDb();
+    const claude = topic(db, "shareClaude", { path: "/proj/A" });
+    nativeCall(db, claude, "claude-opus-5-5", 100_000);
+    // A GPT chat in the same hour takes nothing from a Claude account, and its messages show no share.
+    nativeCall(db, topic(db, "shareGpt", { path: "/proj/A", provider: "codex" }), "gpt-6.2-sol", 100_000);
+    const reading = projectQuota(db, { now: NOW, historyFile: writeHistory(10), listTranscripts: NONE });
+    expect(reading.chatPoints24h?.shareClaude).toBeCloseTo(10, 3);
+    expect(reading.chatPoints24h?.shareGpt).toBeUndefined();
+  });
+});

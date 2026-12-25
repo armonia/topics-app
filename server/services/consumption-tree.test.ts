@@ -173,4 +173,15 @@ describe("the consumption tree", () => {
     const { root } = await svc.read();
     expect(find(root!, CHAT)!.cpuPct).toBe(5);
   });
+
+  test("a command line shown on a row has its secrets masked", async () => {
+    const line = "deploy --token abc123 --api-key=k9 REGION_KEY=zz9 postgres://app:pw1@db/x";
+    const run: Proc = [201, 200, 1, 10, line];
+    const svc = rig(tables([SERVER, CLI, run], [SERVER, CLI, run]));
+    await svc.read();
+    const { root } = await svc.read();
+    const title = find(root!, "cmd:201")!.title!;
+    for (const secret of ["abc123", "k9", "zz9", "pw1"]) expect(title).not.toContain(secret);
+    expect(title).toContain("postgres://app:");
+  });
 });

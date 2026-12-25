@@ -87,16 +87,23 @@ export function createReapedCpu(read: (pid: number) => number | null = readChild
   };
 }
 
+/** No process holds this pid: one that only refuses its counters is still there. */
+function isGone(pid: number): boolean {
+  try { process.kill(pid, 0); return false; } catch (err) { return (err as NodeJS.ErrnoException).code === "ESRCH"; }
+}
+
 interface SeenByPid { ppid: number; own: number; children: number }
 
 /**
  * CPU seconds spent since the previous reading by processes that are gone, keyed
  * by the live pid that reaped them: the reaper is whose work it was.
  */
-export function createReapedByPid(read: (pid: number) => number | null = readChildCpuSeconds) {
+export function createReapedByPid(read: (pid: number) => number | null = readChildCpuSeconds, gone: (pid: number) => boolean = isGone) {
   let prev = new Map<number, SeenByPid>();
+  // What a short-lived one had already been listed with, not yet found on a counter: its parent was read before reaping it.
+  let owed: [number, number][] = [];
   return {
-    reset() { prev = new Map(); },
+    reset() { prev = new Map(); owed = []; },
     observe(rows: readonly Omit<ReapRow, "command">[]): Map<number, number> {
       const now = new Map<number, SeenByPid>();
       for (const r of rows) {
@@ -118,6 +125,10 @@ export function createReapedByPid(read: (pid: number) => number | null = readChi
         for (let i = 0; i < 64 && prev.has(up) && !alive(up); i++) up = prev.get(up)!.ppid;
         already.set(up, (already.get(up) ?? 0) + Math.max(p.own, listed.get(pid) ?? 0) + p.children);
       }
+      // Born in this window and gone before its counters were read: `ps` listed it, its parent collects it too.
+      const bornAndGone: [number, number][] = prev.size
+        ? rows.filter((r) => r.cpuSeconds > 0 && !now.has(r.pid) && !prev.has(r.pid) && gone(r.pid)).map((r) => [r.ppid, r.cpuSeconds])
+        : [];
       const out = new Map<number, number>();
       for (const [pid, n] of now) {
         const p = prev.get(pid);
@@ -125,7 +136,8 @@ export function createReapedByPid(read: (pid: number) => number | null = readChi
       }
       // An orphan is reaped by an adopter (a subreaper, or init) with its whole lifetime: what the
       // nearest ancestor did not collect is taken off the ones above it, up to pid 1.
-      for (const [from, counted] of already) {
+      // Takes `counted` off what was collected from `from` upwards, and answers what was not there to take.
+      const takeOff = (from: number, counted: number): number => {
         let left = counted;
         for (let pid: number | undefined = from, i = 0; pid !== undefined && left > 0 && i < 64; i++) {
           const got = out.get(pid) ?? 0;
@@ -135,7 +147,15 @@ export function createReapedByPid(read: (pid: number) => number | null = readChi
           else out.delete(pid);
           pid = pid === 1 ? undefined : now.get(pid)?.ppid || 1;
         }
-      }
+        return left;
+      };
+      for (const [from, counted] of already) takeOff(from, counted);
+      for (const [from, counted] of owed) takeOff(from, counted);
+      // Carried one window only.
+      owed = bornAndGone.flatMap(([from, counted]) => {
+        const left = takeOff(from, counted);
+        return left > 0 ? [[from, left] as [number, number]] : [];
+      });
       prev = now;
       return out;
     },

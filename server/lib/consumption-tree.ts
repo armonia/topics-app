@@ -241,7 +241,7 @@ export function buildConsumptionTree(input: TreeInput): { root: ConsumptionNode;
     const chatKey = topicKey ?? reading.cardChats.get(s.key) ?? null;
     const topic = chatKey ? reading.topics.get(chatKey) : undefined;
     const remote = s.remote.map((r, i) => node(`${s.key}:remote:${i}`, "command", {
-      title: r.what, elsewhere: r.where && input.isCloud(r.where) ? "cloud" : "pc", startedAt: r.since,
+      title: input.redact(r.what).slice(0, MAX_TITLE), elsewhere: r.where && input.isCloud(r.where) ? "cloud" : "pc", startedAt: r.since,
       cpuPct: r.cpuPct, memMB: r.memMB, state: "working",
     }));
     const kind: ConsumptionNodeKind = s.kind === "chat" && channelKindOfIcon(topic?.icon) ? "channel" : s.kind;

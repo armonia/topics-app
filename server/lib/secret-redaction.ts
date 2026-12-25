@@ -66,6 +66,53 @@ export function redactSecrets(text: string): string {
   return out;
 }
 
+/**
+ * The extra shapes of a command line that is SHOWN to a reader (a process title).
+ * Stored tool output keeps the closed list above: there an assignment is often
+ * the text being worked on; in a title nothing is lost by hiding its value.
+ */
+const COMMAND_LINE_RULES: readonly RedactionRule[] = [
+  {
+    // --token x, --api-key=x, --client-secret x
+    name: "secret-option",
+    pattern: /(--?[\w-]*(?:token|secret|api-?key|access-key|private-key|password|passwd|credential)s?(?:=|\s+))(?:'[^']*'|"[^"]*"|[^\s'"-][^\s'"]*)/gi,
+    replace: (_m, head) => `${head}${REDACTED}`,
+  },
+  {
+    // NAME=value in the environment style, and lower-case names that say what they hold (`?token=`).
+    name: "assignment",
+    pattern: /((?<![\w-])(?:[A-Z][A-Z0-9_]+|[\w-]*(?:[Tt]oken|[Ss]ecret|[Pp]assw(?:or)?d|[Aa]pi[_-]?[Kk]ey)[\w-]*)=)(?:'[^']*'|"[^"]*"|[^\s'"&]+)/g,
+    replace: (_m, head) => `${head}${REDACTED}`,
+  },
+  {
+    // scheme://user:password@host and scheme://token@host
+    name: "url-credentials",
+    pattern: /(\b[a-z][a-z0-9+.-]*:\/\/(?:[^\s/:@'"]*:)?)[^\s/@'"]+(?=@)/gi,
+    replace: (_m, head) => `${head}${REDACTED}`,
+  },
+  {
+    // curl -u name:password
+    name: "curl-user",
+    pattern: /(\bcurl\b[^\n|;&]*?\s(?:-u|--user)(?:\s+|=)?['"]?[^\s:'"]+:)[^\s'"]+/g,
+    replace: (_m, head) => `${head}${REDACTED}`,
+  },
+  {
+    // -H "X-Api-Key: x"
+    name: "secret-header",
+    pattern: /(\b(?:x-[\w-]*(?:key|token|secret)|cookie)\s*:\s*)[^"'\n]+/gi,
+    replace: (_m, head) => `${head}${REDACTED}`,
+  },
+];
+
+/** A command line safe to show: the stored-output rules plus the shapes a title can carry. */
+export function redactCommandLine(text: string): string {
+  let out = redactSecrets(text);
+  for (const rule of COMMAND_LINE_RULES) {
+    out = out.replace(rule.pattern, (...m) => rule.replace(...(m as string[])));
+  }
+  return out;
+}
+
 const MAX_DEPTH = 16;
 
 /**

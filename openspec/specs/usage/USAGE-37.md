@@ -31,3 +31,14 @@
 - **GIVEN** a process ending while the table is read, or an orphan reaped with its whole lifetime by an adopter above its parent
 - **WHEN** the tree is read
 - **THEN** its CPU SHALL be counted once and only for the window, the rows SHALL NOT add up past the measured total, and `overPct` SHALL say by how much the raw readings did
+
+#### Scenario: A command line carries a secret
+- **GIVEN** a command started with a token option, an environment assignment or a password inside an address
+- **WHEN** its row is shown
+- **THEN** the secret value SHALL be masked and the rest of the command SHALL stay readable
+
+#### Scenario: One chat, one share of the week
+- **GIVEN** a chat whose messages each show their share of the week
+- **WHEN** its row is read in the tree
+- **THEN** the row's share SHALL be the sum of those same message shares over the last 24 hours
+
