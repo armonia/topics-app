@@ -326,6 +326,9 @@ impl ports::ScheduleRouteHost for RouteHost {
             self.app.upgrade().is_some_and(|app| Person::new(&app, &app.ctx).verified(&self.method, &self.target, &self.headers, &self.body))
         })
     }
+    fn author(&self) -> Option<String> {
+        self.app.upgrade().map(|app| crate::wire::tasks_api::request_author(&app, &self.headers))
+    }
     fn person_only_body(&self, what: &str) -> Value {
         Person::only_body(what)
     }

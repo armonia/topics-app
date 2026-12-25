@@ -30,6 +30,7 @@ const FIELDS: &[(&str, &str, bool)] = &[
     ("profileShareToken", "profile_share_token", false),
     ("turnCheckpointsEnabled", "turn_checkpoints_enabled", true),
     ("keepAwakeEnabled", "keep_awake_enabled", true),
+    ("heatControlEnabled", "heat_control_enabled", true),
     ("preJobAwakeMinutes", "pre_job_awake_minutes", false),
     ("scheduleWakeEnabled", "schedule_wake_enabled", true),
     ("calendarEnabled", "calendar_enabled", true),
@@ -73,6 +74,7 @@ const FIELDS: &[(&str, &str, bool)] = &[
     ("dockCount", "dock_count", false),
     ("finishedSeenAfterHours", "finished_seen_after_hours", false),
     ("finishedSessionPhrases", "finished_session_phrases", false),
+    ("relayedTurnOpenings", "relayed_turn_openings", false),
     ("machineHealth", "machine_health_json", false),
     ("processReaper", "process_reaper_json", false),
     ("agentDeletableFolders", "agent_deletable_folders", false),
@@ -84,7 +86,7 @@ const FIELDS: &[(&str, &str, bool)] = &[
     ("memGateSwapGrowthMin", "mem_gate_swap_growth_min", false),
 ];
 
-const NEWER_COLUMNS: [&str; 2] = ["worktree_gc_mode", "default_permission_policy"];
+const NEWER_COLUMNS: [&str; 4] = ["worktree_gc_mode", "default_permission_policy", "heat_control_enabled", "relayed_turn_openings"];
 
 /// `readAppSettings`: the single row, all null when it is not there. A read that
 /// fails is an error, never a row of nulls: null means "never touched".

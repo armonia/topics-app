@@ -50,7 +50,7 @@ pub fn list_if_only_project_chat(db: &Connection, topics: &dyn ProjectTopics, to
         .filter(|other| Some(other.as_str()) != id(topic))
         .filter_map(|other| topics.topic_by_id(&other))
         .filter(|other| !truthy(other.get("adoptedBy")) && can_hold(db, other))
-        .any(|other| !truthy(other.get("subagentOf")));
+        .any(|other| !truthy(other.get("subagentOf")) && truthy(other.get("listed")));
     !held_by_another && mark(topic)
 }
 

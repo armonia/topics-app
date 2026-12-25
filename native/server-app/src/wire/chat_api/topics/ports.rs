@@ -724,17 +724,15 @@ impl TopicsPorts for Ports<'_> {
     }
     fn list_topic_in_project(&self, topic: &mut Value, gesture: bool) -> bool {
         // `listForProjectGesture` / `listIfOnlyProjectChat` (`server/lib/project-listing.ts`).
-        if topic["listed"] == Value::Bool(true) || topic["standalone"] == Value::Bool(true) {
-            return false;
+        let project = topic["projectPath"].as_str().unwrap_or_default().to_string();
+        // Read before the database is taken: a topic is read through a connection of its own.
+        let others: Vec<Value> = if gesture { Vec::new() } else { self.topic_ids_in_project(&project).iter().filter_map(|id| self.topic_by_id(id)).collect() };
+        let mut marked = topic.clone();
+        let listed = self.0.read(|db| Ok(mark_listed(db, &Snapshot(others), &mut marked, gesture))).unwrap_or(false);
+        if listed {
+            *topic = marked;
         }
-        let project = topic["projectPath"].as_str().unwrap_or_default();
-        let others = !gesture
-            && self.topic_ids_in_project(project).iter().any(|id| Some(id.as_str()) != topic["id"].as_str() && self.topic_by_id(id).is_some_and(|t| t["archived"] != Value::Bool(true)));
-        if others {
-            return false;
-        }
-        topic["listed"] = Value::Bool(true);
-        true
+        listed
     }
     fn move_topic_pane_to_project(&self, topic_id: &str, browser_context: &str, project: &str) {
         let (topic, context, project) = (topic_id.to_string(), browser_context.to_string(), project.to_string());
@@ -911,3 +909,25 @@ fn bind_session(db: &Connection, session: &AdoptedSession) -> rusqlite::Result<(
     Ok(())
 }
 
+
+/// The chats of one project, read once.
+struct Snapshot(Vec<Value>);
+
+impl topics_server_chat_around::ports::ProjectTopics for Snapshot {
+    fn topic_ids_in_project(&self, _project_path: &str) -> Vec<String> {
+        self.0.iter().filter_map(|t| t["id"].as_str().map(str::to_string)).collect()
+    }
+    fn topic_by_id(&self, id: &str) -> Option<Value> {
+        self.0.iter().find(|t| t["id"] == id).cloned()
+    }
+}
+
+/// An unlisted chat already in the project does not hold its row: it does not count.
+fn mark_listed(db: &topics_server_core::rusqlite::Connection, others: &Snapshot, topic: &mut Value, gesture: bool) -> bool {
+    use topics_server_chat_around::project_listing::{list_for_project_gesture, list_if_only_project_chat};
+    if gesture {
+        list_for_project_gesture(db, topic)
+    } else {
+        list_if_only_project_chat(db, others, topic)
+    }
+}
