@@ -774,7 +774,13 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
           if (!orphanTopicIdsToPurge.includes(id)) orphanTopicIdsToPurge.push(id);
           return false;
         }
-        if (topic.archived) return false;
+        if (topic.archived) {
+          // Purged, not only filtered: REORDER_PANES cannot drop a pane, so one
+          // left in the store comes back with every store change and is evicted
+          // again, until React stops the app ("Maximum update depth exceeded").
+          if (!orphanTopicIdsToPurge.includes(id)) orphanTopicIdsToPurge.push(id);
+          return false;
+        }
         // A project-bound chat lives INSIDE its project window: convert the
         // standalone pane into a project pane and purge the loose chat pane.
         // TASK WORKSPACE sessions also route here (into their own per-task
