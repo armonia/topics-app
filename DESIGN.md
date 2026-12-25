@@ -131,6 +131,9 @@ niente in più da guardare (`tests/e2e/sidebar-one-motion.spec.ts`).
 Righe dense di lista, card della board, chip di stato, tab, tendine, modali, la tray della
 barra dei menu.
 
+**Il numero della campanella.** È uno solo (pannello, Dock, tray, icona web) e conta ciò che aspetta
+la persona: le voci di «Prima queste» e «Poi». Chat finite, guasti, quote e sistema non contano.
+
 ## Do's and Don'ts
 
 - Do: ogni funzione ha la sua interfaccia, interruttore più stato (cosa fa adesso e perché).

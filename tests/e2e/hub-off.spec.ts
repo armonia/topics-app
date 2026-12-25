@@ -29,6 +29,7 @@ import { canonicalTmpRoot, E2E_BASE } from "./helpers/test-server";
 import { openMainChat, seedScene, type Scene } from "./helpers/shot-scene";
 import { VIDEO_ON } from "./video-evidence";
 import { recordVideoIfAllowed } from "./helpers/recording";
+import { openOther } from "./helpers/bell-panel";
 
 hermetic(test);
 test.use({ video: VIDEO_ON });
@@ -185,6 +186,8 @@ test.describe("Without the hub, no trace", () => {
       // The failed automation comes from one list of the hub, the rules that disagree from another.
       const failed = panel.locator('[data-source="failed"]').first();
       const disagree = panel.locator('[data-source="contradiction"]').first();
+      await openOther(page, "broken");
+      await openOther(page, "look");
       await expect(failed).toBeVisible({ timeout: 20_000 });
       await expect(disagree).toBeAttached();
       await page.screenshot({ path: testInfo.outputPath("bell-hub-up.png") });
@@ -205,6 +208,8 @@ test.describe("Without the hub, no trace", () => {
       expect(unanswered).toEqual([]);
 
       hub = await startFakeHub();
+      await openOther(page, "broken");
+      await openOther(page, "look");
       await expect(failed).toBeVisible({ timeout: 40_000 });
       await expect(disagree).toBeAttached();
       await expect(retry).toHaveCount(0);

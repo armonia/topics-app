@@ -32,6 +32,7 @@ import { join } from "node:path";
 import { hermetic } from "./fixtures/hermetic";
 import { openPhoneHomeTools } from "./helpers/phone-home-tools";
 import { populated, setSidebarWidth, stubIdentity, withMachineNumbers } from "./helpers/identity-stub";
+import { openOther } from "./helpers/bell-panel";
 
 hermetic(test);
 
@@ -79,8 +80,10 @@ test.describe("the user bar", () => {
   test("USERBAR-02: the card holds who you are and Topics' figures, nothing about the system, the quotas or the Mac", async ({ page }) => {
     const card = await stage(page, PROBLEMS);
     await expect(card.getByTestId("figure-fps")).toBeVisible({ timeout: 20_000 });
-    // The problems have arrived (the bell counts them) and the face stays bare.
-    await expect(page.getByTestId("inbox-count")).toHaveText("1", { timeout: 20_000 });
+    // The problems have arrived (the bell lists them) and the face stays bare.
+    await page.getByTestId("inbox-button").click();
+    await openOther(page, "system");
+    await page.keyboard.press("Escape");
     await expect(card.getByTestId("identity-glyph")).toHaveText("UL");
     await expect(card).not.toHaveAttribute("title", /problem|Carico del Mac|Quota/i);
     // Three glyphs: memory, processor, the frame-rate curve.
@@ -106,20 +109,13 @@ test.describe("the user bar", () => {
     await expect(menu).toHaveCount(0);
   });
 
-  test("USERBAR-06: the bell lists each problem once, counts the one that asks, and a click opens where it is fixed", async ({ page }) => {
+  test("USERBAR-06: the bell lists each problem once under «Other», counts none, and a click opens where it is fixed", async ({ page }) => {
     await stage(page, PROBLEMS);
-    // The job with no agent asks; the memory nobody receives is housekeeping.
-    await expect(page.getByTestId("inbox-count")).toHaveText("1", { timeout: 20_000 });
-    // The number never rises above its button (the window's edge cut it) and leaves the bell in sight.
-    const chip = (await page.getByTestId("inbox-count").boundingBox())!;
-    const button = (await page.getByTestId("inbox-button").boundingBox())!;
-    const glyph = (await page.getByTestId("inbox-button").locator("svg").boundingBox())!;
-    expect(chip.y).toBeGreaterThanOrEqual(button.y);
-    expect(chip.x).toBeGreaterThan(glyph.x + glyph.width / 3);
     await page.getByTestId("inbox-button").click();
+    await openOther(page, "system");
     const group = page.getByTestId("inbox-panel").getByTestId("bell-group-system");
-    await expect(group).toBeVisible({ timeout: 15_000 });
-    await expect(group.getByRole("heading")).toContainText("Sistema");
+    await expect(group.getByTestId("bell-fold")).toContainText("Sistema");
+    await expect(page.getByTestId("inbox-count")).toHaveCount(0);
     const rows = group.getByTestId("bell-row");
     await expect(rows).toHaveCount(2);
     await expect(rows.first()).toHaveAttribute("data-severity", "error");
@@ -182,6 +178,7 @@ test.describe("the user bar", () => {
   test("USERBAR-04: housekeeping alone leaves the bell without a number, and is still listed", async ({ page }) => {
     await stage(page, PROBLEMS.slice(1));
     await page.getByTestId("inbox-button").click();
+    await openOther(page, "system");
     await expect(page.getByTestId("bell-group-system").getByTestId("bell-row")).toHaveCount(1, { timeout: 20_000 });
     await expect(page.getByTestId("inbox-count")).toHaveCount(0);
   });

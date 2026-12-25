@@ -57,7 +57,7 @@ describe("the epoch is tied to the cause", () => {
     expect(updated[0].live).toBe(true);
     expect(rows).toEqual(["chat-message"]);
     expect(pushes).toHaveLength(1);
-    expect(pushes[0].badge).toBe(1);
+    expect(pushes[0].badge).toBe(0); // a finished turn waits for nobody
   });
 
   it("the row a new epoch wrote travels in its frame, and a row the log refused does not", () => {
