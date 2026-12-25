@@ -9,11 +9,19 @@ import { raiseSpendCap, recordChildTurnUsage, spendCapVerdict, subagentCaps } fr
 import type { StoredMessage } from "../types";
 
 let root = "";
+// The ceiling variables of a live server override the defaults read here, and a delivery check inherits them.
+let inherited: Array<[string, string | undefined]> = [];
 beforeAll(() => {
+  inherited = Object.entries(process.env).filter(([n]) => /^TOPICS_SUBAGENT_.*CAP/.test(n));
+  for (const [n] of inherited) delete process.env[n];
   root = mkdtempSync(join(tmpdir(), "subagent-spend-"));
   initDatabase(resolve(import.meta.dir, "../.."), root);
 });
-afterAll(() => { try { closeDatabase(); } catch { /* not opened */ } rmSync(root, { recursive: true, force: true }); });
+afterAll(() => {
+  for (const [n, v] of inherited) process.env[n] = v;
+  try { closeDatabase(); } catch { /* not opened */ }
+  rmSync(root, { recursive: true, force: true });
+});
 
 const turn = (cents: number): StoredMessage => ({
   id: crypto.randomUUID(), role: "assistant", content: "x", timestamp: new Date().toISOString(),
