@@ -119,6 +119,22 @@ pub fn sync_once(schedule: &Schedule) -> SyncAnswer {
     answer
 }
 
+/// `conditionalJson`: an `ETag` of the body, a 304 when the caller already holds it. Exposed,
+/// because the desktop shell reads the API cross-origin.
+fn revalidated(body: &Value, if_none_match: Option<&str>) -> Response {
+    let body = topics_server_core::js::stringify(body);
+    let tag = topics_server_tasks_api::etag_of(body.as_bytes());
+    let headers = [
+        (header::CONTENT_TYPE, "application/json".to_string()),
+        (header::CACHE_CONTROL, "no-store".to_string()),
+        (header::ACCESS_CONTROL_EXPOSE_HEADERS, "ETag".to_string()),
+        (header::ETAG, tag.clone()),
+    ];
+    let unchanged = if_none_match == Some(tag.as_str());
+    let (status, body) = if unchanged { (StatusCode::NOT_MODIFIED, String::new()) } else { (StatusCode::OK, body) };
+    (status, headers, body).into_response()
+}
+
 async fn answer(schedule: Arc<Schedule>, req: Request) -> Response {
     let method = req.method().as_str().to_owned();
     let path = req.uri().path().to_owned();
@@ -127,6 +143,8 @@ async fn answer(schedule: Arc<Schedule>, req: Request) -> Response {
     let headers = req.headers().clone();
     let Ok(body) = axum::body::to_bytes(req.into_body(), MAX_BODY).await else { return Reply::error(413, "Payload Too Large") };
     let me = schedule.clone();
+    let conditional = method == "GET" && path == "/api/scheduled-jobs";
+    let if_none_match = headers.get(header::IF_NONE_MATCH).and_then(|v| v.to_str().ok()).map(str::to_owned);
     let done = tokio::task::spawn_blocking(move || {
         let request = RouteRequest { method: &method, path: &path, query: &query, body: &body };
         if !path.starts_with("/api/cron/") {
@@ -151,6 +169,7 @@ async fn answer(schedule: Arc<Schedule>, req: Request) -> Response {
     // What a route started or closed is pumped and delivered as after a tick.
     schedule.after_tick();
     match done {
+        Ok(Ok(Some((200, body)))) if conditional => revalidated(&body, if_none_match.as_deref()),
         Ok(Ok(Some((status, body)))) => Reply::json_status(status, body),
         Ok(Ok(None)) => Reply::error(404, "Not found"),
         Ok(Err(error)) => Reply::error(500, &error),

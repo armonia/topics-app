@@ -15,6 +15,7 @@ use topics_server_system_around::security::person_key::{root_anchor_path, Person
 use topics_server_system_around::security::passkey::PASSKEY_HEADER;
 
 use crate::wire::tasks_api::{not_wired, Env};
+use crate::App;
 use topics_server_tasks_api::PortError;
 
 const PERSON_SIGNATURE_HEADER: &str = "x-topics-person-signature";
@@ -89,18 +90,28 @@ pub(super) fn session_proof(headers: &Headers, session_key: &str) -> Result<Sess
 }
 
 /// `topicIdForSessionToken`: the topic the presented token speaks for.
-fn token_topic(env: &Env, headers: &Headers) -> Option<String> {
+fn token_topic(app: &App, headers: &Headers) -> Option<String> {
     let key = session_token::claimed_session_key(headers.get("x-topics-session-key"))?;
     if !matches!(session_proof(headers, &key), Ok(SessionProof::Valid)) {
         return None;
     }
-    let found = env.app.ctx.db.read_blocking(move |db| db.query_row("SELECT id FROM topics WHERE session_key = ? LIMIT 1", [key], |r| r.get::<_, String>(0)));
+    let found = app.ctx.db.read_blocking(move |db| db.query_row("SELECT id FROM topics WHERE session_key = ? LIMIT 1", [key], |r| r.get::<_, String>(0)));
     found.ok().filter(|id| !id.is_empty())
 }
 
 /// `resolveRequestSigner(req, db).author`. `user` is the person.
 pub(super) fn request_signer(env: &Env, headers: &Headers) -> String {
-    if let Some(topic) = token_topic(env, headers) {
+    signer_of(&env.app, headers)
+}
+
+/// [`request_signer`] for a route of another area, from the headers of its request.
+pub(crate) fn request_author(app: &App, headers: &axum::http::HeaderMap) -> String {
+    let pairs = headers.iter().filter_map(|(k, v)| Some((k.as_str().to_string(), v.to_str().ok()?.to_string())));
+    signer_of(app, &Headers(pairs.collect()))
+}
+
+fn signer_of(app: &App, headers: &Headers) -> String {
+    if let Some(topic) = token_topic(app, headers) {
         return format!("{AGENT_PREFIX}{topic}");
     }
     let credential = topics_server_review::evidence::api::carries_agent_credential(|name| headers.get(name))
