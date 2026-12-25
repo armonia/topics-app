@@ -1,4 +1,5 @@
 import { mkdirSync } from "fs";
+import { join } from "path";
 import { expect } from "@playwright/test";
 import { test } from "./fixtures/chat.fixture";
 import { goToApp } from "./helpers";
@@ -16,7 +17,9 @@ hermetic(test);
  */
 
 const API = `${E2E_BASE}/api`;
-const REPO = canonicalTmpDir("e2e-ask-enables");
+// The folder name is what the screens show as the project: unique above it, readable itself.
+const SCRATCH = canonicalTmpDir("e2e-ask-enables");
+const REPO = join(SCRATCH, "weekly-reports");
 const PERSON = { "X-Topics-Action-Origin": "interface" };
 const JOB = "Morning report";
 
@@ -27,7 +30,7 @@ test.describe("Scheduled jobs switched on from a chat question", () => {
 
   test.beforeAll(async ({ request }) => {
     mkdirSync(REPO, { recursive: true });
-    topicId = (await createTopic(request, `ask-enables-${Date.now()}`, { projectPath: REPO })).id;
+    topicId = (await createTopic(request, "Report schedule", { projectPath: REPO })).id;
     const { topics } = (await (await request.get(`${API}/topics`)).json()) as { topics: Record<string, { id: string; sessionKey: string }> };
     sessionKey = Object.values(topics).find((t) => t.id === topicId)?.sessionKey ?? "";
   });
@@ -35,7 +38,7 @@ test.describe("Scheduled jobs switched on from a chat question", () => {
   test.afterAll(async ({ request }) => {
     if (jobId) await request.delete(`${API}/scheduled-jobs/${jobId}`, { headers: PERSON });
     if (topicId) await deleteTopic(request, topicId);
-    removeTmpDir(REPO);
+    removeTmpDir(SCRATCH);
   });
 
   test("name, time and recipient under the option; the click switches the job on", async ({ page, chatPage, request }) => {
@@ -43,7 +46,7 @@ test.describe("Scheduled jobs switched on from a chat question", () => {
     await resetPaneStore(request, [topicId]);
     const made = await request.post(`${API}/scheduled-jobs`, {
       headers: PERSON,
-      data: { name: JOB, enabled: false, schedule: { kind: "cron", expr: "0 9 * * *", tz: "UTC" }, action: { kind: "command", argv: ["true"], cwd: REPO } },
+      data: { name: JOB, enabled: false, schedule: { kind: "cron", expr: "0 9 * * *", tz: "UTC" }, action: { kind: "command", argv: ["echo", "report ready"], cwd: REPO } },
     });
     expect(made.ok()).toBe(true);
     jobId = ((await made.json()) as { id: string }).id;

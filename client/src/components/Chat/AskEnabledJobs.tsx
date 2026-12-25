@@ -1,9 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useT } from '../../hooks/useT';
 import { chatApi } from '../../lib/apiChat';
 import { addCatalogue } from '../../lib/i18n';
+import { CHANNEL_MARKS } from '../../lib/brandIcons';
 import { scheduleWords } from '../Agents/scheduleWords';
 import type { AskableJobView } from '../../../../shared/types';
+
+const CHANNEL_BRAND: Record<string, string> = { discord: 'Discord', whatsapp: 'WhatsApp', telegram: 'Telegram' };
 
 /** The cadence words live in the Agents page chunk, which a chat does not load on its own. */
 async function loadCadenceWords(): Promise<void> {
@@ -41,11 +44,19 @@ export function AskEnabledJobs({ sessionKey, toolCallId, jobIds }: { sessionKey:
     const cadence = words.key === 'agents.when.custom' ? `${s.expr ?? ''} ${s.tz ?? ''}`.trim() : tr(words.key, words.key === 'agents.when.weekly' ? { ...words.params, day: tr(`agents.day.${words.params.day}`) } : words.params);
     return j.next ? `${cadence} · ${tr('ask.enables.next')} ${date(j.next)}` : cadence;
   };
-  const recipient = (deliver: unknown): string => {
+  // A channel with a brand mark is drawn with it, never spelled out.
+  const recipient = (deliver: unknown): ReactNode => {
     const d = deliver as { to?: string; channel?: string; chat?: string; thread?: string } | null | undefined;
     if (!d) return tr('ask.enables.inApp');
     if (d.to === 'owner') return tr('ask.enables.toOwner');
-    return `${tr('ask.enables.to')} ${[d.to, d.channel, d.chat, d.thread].filter(Boolean).join(' · ')}`;
+    const brand = CHANNEL_BRAND[d.channel ?? ''];
+    const Mark = brand ? CHANNEL_MARKS[brand] : undefined;
+    return (
+      <>
+        {tr('ask.enables.to')} {Mark && <Mark className="inline h-3 w-3 align-[-1px]" aria-label={brand} />}{' '}
+        {[d.to, Mark ? undefined : d.channel, d.chat, d.thread].filter(Boolean).join(' · ')}
+      </>
+    );
   };
   const why = (j: AskableJobView): string | null => {
     if (j.verdict === 'not_found') return tr('ask.enables.notFound');
@@ -63,7 +74,8 @@ export function AskEnabledJobs({ sessionKey, toolCallId, jobIds }: { sessionKey:
         <ul className="space-y-1">
           {jobs.map((j) => (
             <li key={j.jobId} data-testid="ask-enables-job" data-verdict={j.verdict} className="min-w-0 break-words [overflow-wrap:anywhere]">
-              <div className={j.verdict === 'switchable' ? 'text-app-text' : 'text-app-text-muted line-through'}>{j.name ?? j.jobId.slice(0, 8)}</div>
+              {/* A job that was not found has no name: the reason below says it, never its id. */}
+              {j.name && <div className={j.verdict === 'switchable' ? 'text-app-text' : 'text-app-text-muted line-through'}>{j.name}</div>}
               {j.schedule && <div className="text-app-text-secondary">{when(j)} · {recipient(j.deliver)}</div>}
               {j.runs && <div className="text-mini text-app-text-muted line-clamp-2">{tr('ask.enables.runs')}: {j.runs}</div>}
               {why(j) && <div className="text-mini text-amber-700 dark:text-amber-400">{why(j)}</div>}
