@@ -114,6 +114,11 @@ describe('what is gathered and what never is', () => {
     expect(row(s, 'topics:light').node.count).toBe(2);
   });
 
+  test('a row whose content is all light shows it as it is', () => {
+    const s = toggle(read(emptyTree(), machine([chat('a', 0.2, { children: [node('cmd', 'command', 0.1), node('slice', 'share', 0.1)] }), chat('b', 9)])), 'a');
+    expect(under(s, 'a')).toEqual(['cmd', 'slice']);
+  });
+
   test('one light row alone is itself, and a branch gathers nothing', () => {
     expect(inProject(read(emptyTree(), machine([chat('a', 9), chat('l', 0)])))).toEqual(['a', 'l']);
     const branch = read(emptyTree(true), chat('a', 0.3, { children: [node('x', 'process', 0.1), node('y', 'process', 0.2)] }));
