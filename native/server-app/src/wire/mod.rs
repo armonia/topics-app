@@ -39,6 +39,8 @@ mod relay;
 mod remote_agents;
 mod review;
 mod shared;
+#[cfg(test)]
+mod switch_on_tests;
 mod system_around;
 mod tasks;
 mod tasks_api;

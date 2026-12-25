@@ -15,7 +15,6 @@ Raccolto dalle consegne delle card. Una riga esce solo con la prova accanto.
 - **Allarme della pagina.** Il controllo dell'app servita guarda `server-rs/public` invece di `TOPICS_PUBLIC_DIR`: dà l'allarme anche quando la pagina risponde.
 - **Orologio delle card e congelamenti.** Il governor della CPU e il congelatore di memoria non sono collegati in Rust: quando lo saranno devono chiamare `Handle::work_frozen` e `work_thawed`, altrimenti un comando congelato conta come lavoro.
 - **Stima dei sotto-agenti.** Rust legge le colonne `estimate_*` di `subagents` ma nessuno le scrive alla nascita (`lib/subagent-store.ts` di main).
-- **Spostare una card può allargare i permessi di una chat.** Manca il gemello di `writeKeepingPolicies` (`lib/permission-policy.ts`) attorno all'`UPDATE topics` di `move_to_project`.
 
 ## Difetti di Bun riprodotti, da correggere nei due server
 
@@ -31,15 +30,21 @@ Raccolto dalle consegne delle card. Una riga esce solo con la prova accanto.
 - Corretto: un ospite imparato come nodo dal nome del programma (#5405).
 ## Chiusi, con la prova
 
+- **«Approva per me» è collegato.** La CLI parte sul modo della politica in vigore (`review` → `default`): `the_cli_permission_mode_follows_the_policy_in_force` (`server-claude-code`). Selettore (`PATCH /api/topics/{id}` scrive `permission_policy`), `run_command` con `command_start_refusal`, chat figlia con `child_policy_pin`, motore nativo con `policy_autonomy`, e allargamento rifiutato a un agente su chat, progetto e default dell'app (le rotte che in Bun usano `permission-widening.ts` e `loosensAgentGuard`): `the_level_picker_run_command_child_chats_and_the_native_engine_read_the_policy` (`server-app`, sulle rotte vere e su un database migrato). Archiviare, eliminare, ripristinare o registrare un progetto passa da `world_refusal` (`server-projects/src/writes.rs`), giudicato da `world_widens`: `a_world_that_loosens_a_chat_is_seen` (`server-shared`).
+- **Spostare una card non allarga i permessi di una chat.** `move_to_project` scrive `topics` dentro `write_keeping_policies`. Prova: `moving_a_card_to_a_looser_board_keeps_the_policy_of_its_chats` (`server-tasks`), rossa senza la correzione.
+- **Preferenze avvisi.** Le rotte leggono e scrivono (a un agente no), la notifica di prova risponde, e la scrittura vale per la persona (`person_for_own_setting`): `the_persons_notice_preferences_are_written_read_and_tried` (`server-app`). Il push guarda tipo e canale di ogni dispositivo: `a_push_follows_the_preferences_of_each_persons_channel` (`server-attention`); l'avviso di `person-key` passa di lì come `Decide` (`wire/chat_around/person_key.rs`).
+- **Cloud: una sessione avviata prima di un riavvio si raccoglie (#5433).** Prova: `after_a_restart_whoever_only_reads_collects_the_delivery` e gli altri casi di `server-remote-agents/tests/cloud_resume.rs`.
+- **Guardia: la grammatica di shell di #5438 e #5454.** Prova: `more_of_the_grammar_is_read` e `text_a_shell_reads_on_stdin_is_judged_as_commands` (`server-native-agent/tests/guard_shell_grammar.rs`).
+- **Una mail interrotta a metà invio non si rimanda da una copia con `TOPICS_QUIET=1` (#5445).** Prova: `a_quiet_copy_neither_checks_nor_resends_a_mail_cut_mid_send` (`server-attention`).
+- **L'aiutante di traduzione finisce con il server che l'ha avviato (#5455).** Il sorgente Swift è quello di Bun, byte per byte: `the_translation_helper_is_the_one_bun_ships` (`server-system-around`). Il comportamento su macOS non è provato.
 - **Board private e modelli gratuiti.** `ownerNames` vuoto si riempie all'avvio dal profilo del proprietario; senza nome nessuna card va ai modelli gratuiti (`wire/dispatcher.rs`, `engine_ports/rules.rs`). Prova: `cargo test --manifest-path native/server-app/Cargo.toml the_owner_names`.
 - **Eventi ai client.** Erano già collegati. Prova del 24/12: server Rust senza Bun, una card creata con `POST /api/boards/_none/tasks` arriva come `task:created` su `/ws`.
 
 
 ## Portando main, dal 24/12
 
+- **Parità degli avvisi**: `server-attention/parity/attention.test.ts` confronta con il Bun di questo ramo, che non ha `noticeType` (6 casi rossi); contro `server/` e `shared/` di main passava 13/13. Non rimisurata qui.
 - **Manifesto delle migrazioni indietro**: `server/db/migrations-embedded.ts` non contiene le tre migrazioni prese da main, quindi su questo ramo `migrations-embedded.test.ts`, `migration-registry-integrity.test.ts` e il caso «missing folder» di `server-db` sono rossi. Si chiude unendo main.
-- **«Approva per me» non è tutto collegato**: la CLI non sceglie il modo di permesso dalla politica, il selettore del livello non scrive `permission_policy`, `run_command` non chiama `command_start_refusal`, `child_policy_pin` e il motore nativo non leggono la politica, nessuna rotta chiama `permission/widening.rs`.
-- **Preferenze avvisi, portata solo la lettura per l'annuncio**: `announce.noticeType` e `announce.route` per persona ci sono. Restano: la rotta che legge e scrive le preferenze (senza Bun nessuno le cambia: valgono le righe già scritte), `sendNotice` di `push-service.ts` (il push va ancora a tutti i dispositivi, anche per un tipo spento sul telefono) con il `sendNotice` di `person-key.ts`, la notifica di prova e `is_person_for_own_setting`. La parità `server-attention/parity/attention.test.ts` è rossa su questo ramo (6 casi: `noticeType` in più rispetto al Bun vecchio) e passa 13/13 contro `server/` e `shared/` di main.
 
 ## Da misurare
 
@@ -61,7 +66,6 @@ Raccolto dalle consegne delle card. Una riga esce solo con la prova accanto.
 - Chiuso: un cookie ripetuto in due intestazioni viene unito dal cancello per tutte le rotte. Prova: `two_cookie_lines_become_one` in `server-rs/src/gate.rs` e `solo_gate`.
 - Corretti undici difetti, tutti con la loro prova; 360.000 richieste al cancello senza differenze con Bun.
 - In tutti e due i server: riportando indietro l'orologio una licenza scaduta torna valida, e il token del profilo pubblico non è confrontato a tempo costante.
-- Una mail interrotta a metà invio non va rimandata da una copia con `TOPICS_QUIET=1`: corretto in Bun (#5445), da non riprodurre in Rust. Va chiuso prima di provare il server su una copia del database vero.
 - Non provati: portachiavi vero, permessi su Windows, tutto macOS.
 
 ## Guardia sulle cancellazioni, dalla verifica ostile del 24/12

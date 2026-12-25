@@ -10,6 +10,7 @@ use crate::service::core::{self, one, rows, run, text, truthy, truthy_text};
 use crate::service::mapping;
 use crate::side::cards::workflow::{check_stage, WORKFLOW_COLUMNS};
 use crate::side::misc::timer_reads::CHECKS_RUNNING_SQL;
+use topics_server_shared::services::permission_policy::write_keeping_policies;
 
 const VALID_DISPATCH_MCP: [&str; 2] = ["bridge-only", "inherit"];
 const PERSON_ASK_CLASSES: [&str; 8] = ["visual", "money", "public", "people", "irreversible", "decision", "technical", "system"];
@@ -291,11 +292,14 @@ pub(crate) fn move_to_project(svc: &TaskService, task_id: &str, to_project_id: &
     )?;
     let path = one(svc.db, "SELECT path FROM projects WHERE id = ?", &[&target])?.and_then(|r| truthy_text(&r, "path"));
     if let Some(path) = path {
-        run(
-            svc.db,
-            &format!("{subtree}UPDATE topics SET project_path = ? WHERE id IN (SELECT assigned_topic_id FROM tasks WHERE id IN (SELECT id FROM subtree) AND assigned_topic_id IS NOT NULL)"),
-            &[&task_id, &path],
-        )?;
+        // Nobody signs a card move: a chat it would loosen keeps its policy.
+        write_keeping_policies::<_, topics_server_core::rusqlite::Error>(svc.db, || {
+            run(
+                svc.db,
+                &format!("{subtree}UPDATE topics SET project_path = ? WHERE id IN (SELECT assigned_topic_id FROM tasks WHERE id IN (SELECT id FROM subtree) AND assigned_topic_id IS NOT NULL)"),
+                &[&task_id, &path],
+            )
+        })?;
     }
     run(svc.db, "UPDATE tasks SET kanban_order = ? WHERE id = ?", &[&order, &task_id])?;
     mapping::task_by_id(svc, task_id)
@@ -610,3 +614,7 @@ pub(crate) fn update_board_settings(svc: &TaskService, project_id: &str, patch: 
     }
     svc.get_board_settings(project_id)
 }
+
+#[cfg(test)]
+#[path = "write_tests.rs"]
+mod tests;
