@@ -1693,6 +1693,8 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
         // Publishing takes minutes: a person may have taken the card meanwhile.
         if (svc.isHeld(taskId)) return;
         const card = svc.get(taskId)?.task;
+        // The publish check closed the card: a merged pull request already carries the branch.
+        if (card?.status === "done") return;
         if (refusal && card) { parkNodeCard(card, `La consegna del nodo «${name}» non è in review: ${refusal}`); return; }
       }
       const bounced = nodePreReviewBounces(svc.get(taskId)?.comments ?? []);
