@@ -75,6 +75,8 @@ export interface BackgroundPaneHosts {
   host(page: HostedPage): Promise<void>;
   /** Host the pages of the list that are not, let go of the ones that left it. */
   follow(pages: readonly HostedPage[]): void;
+  /** Keep the page as it is, asleep and with no executor, until it is hosted again. */
+  rest(contextId: string): void;
   /** Let go of one context; closes the view if no pane holds it. */
   release(contextId: string): void;
   hosted(): string[];
@@ -84,6 +86,7 @@ interface Entry {
   page: HostedPage;
   size: Size;
   run: NativeExecutorSocketRun | null;
+  resting: boolean;
   unsubscribe: () => void;
 }
 
@@ -111,7 +114,7 @@ export function createBackgroundPaneHosts(deps: BackgroundPaneDeps): BackgroundP
     if (!settleNativeViewOpen(open, deps.invoke)) throw new Error('the background page was closed while opening');
     // Re-asked after each await: a released page must not be held again, and a
     // pane that took the view over owns its bounds.
-    const ours = (): boolean => entries.get(id) === entry && alone(id);
+    const ours = (): boolean => entries.get(id) === entry && !entry.resting && alone(id);
     if (!ours()) return;
     await deps.invoke('browser_set_bounds', { id, ...rect });
     if (!ours()) return;
@@ -172,21 +175,41 @@ export function createBackgroundPaneHosts(deps: BackgroundPaneDeps): BackgroundP
     if (!deferCloseToMove(id, close)) close();
   }
 
+  /** Hidden, so its own timers stop too; `park` shows it again. */
+  function sleep(id: string, entry: Entry): void {
+    quiet(hold(id, false));
+    quiet(deps.invoke('browser_set_bounds', { id, ...PARKED_AT, ...entry.size }));
+    quiet(deps.invoke('browser_set_visible', { id, visible: false }));
+  }
+
+  function rest(id: string): void {
+    const entry = entries.get(id);
+    if (!entry || entry.resting) return;
+    entry.resting = true;
+    if (!alone(id)) return;
+    // The server asks again when a turn needs it: a dead socket would be waited for.
+    entry.run?.sendText(JSON.stringify({ type: 'release_native_executor' }));
+    entry.run?.stop();
+    entry.run = null;
+    sleep(id, entry);
+  }
+
   async function settle(id: string, entry: Entry): Promise<void> {
     await park(id, entry);
-    if (entries.get(id) === entry && alone(id)) connect(id, entry);
+    if (entries.get(id) === entry && !entry.resting && alone(id)) connect(id, entry);
   }
 
   async function host(page: HostedPage): Promise<void> {
     const id = page.contextId;
     const known = entries.get(id);
     if (known) {
+      known.resting = false;
       // Asked again: the server has no executor for it, so register afresh.
       // A pane holding the view is the executor: registering would only be refused.
       if (alone(id)) await settle(id, known);
       return;
     }
-    const entry: Entry = { page: { ...page, url: page.url || 'about:blank' }, size: PARKED_SIZE, run: null, unsubscribe: () => {} };
+    const entry: Entry = { page: { ...page, url: page.url || 'about:blank' }, size: PARKED_SIZE, run: null, resting: false, unsubscribe: () => {} };
     entries.set(id, entry);
     // Coming from a pane that let go of it: the move has landed here.
     takeNativeViewMove(id);
@@ -209,7 +232,9 @@ export function createBackgroundPaneHosts(deps: BackgroundPaneDeps): BackgroundP
       }
       // Back after the unmount that released it has finished.
       queueMicrotask(() => {
-        if (entries.get(id) === entry && alone(id)) quiet(settle(id, entry));
+        if (entries.get(id) !== entry || !alone(id)) return;
+        if (entry.resting) sleep(id, entry);
+        else quiet(settle(id, entry));
       });
     });
     if (!wasAlone) return;
@@ -231,6 +256,7 @@ export function createBackgroundPaneHosts(deps: BackgroundPaneDeps): BackgroundP
         void host(page).catch((err: unknown) => console.warn(`[background-browser] ${page.contextId}:`, err));
       }
     },
+    rest,
     release,
     hosted: () => [...entries.keys()],
   };

@@ -83,6 +83,31 @@ describe('background pane host', () => {
     expect(nativeViewHolders('task-c')).toBe(0);
   });
 
+  test('a page waiting for the next turn does not keep the app awake, and the turn finds the same page', async () => {
+    const { hosts, calls, names, sockets, holds } = setup();
+    await hosts.host(card('task-w'));
+    hosts.rest('task-w');
+    expect(holds()).toEqual([true, false]);
+    expect(sockets[0]!.stopped).toBe(true);
+    expect(sockets[0]!.sent).toEqual([JSON.stringify({ type: 'release_native_executor' })]);
+    expect(calls.at(-1)).toEqual(['browser_set_visible', { id: 'task-w', visible: false }]);
+    // Opened and closed by a person meanwhile: still waiting, still asleep.
+    retainNativeView('task-w');
+    releaseNativeViewHolder('task-w');
+    await settle();
+    expect(holds().filter(Boolean)).toHaveLength(1);
+    expect(sockets).toHaveLength(1);
+
+    await hosts.host(card('task-w'));
+    expect(holds().at(-1)).toBe(true);
+    expect(sockets).toHaveLength(2);
+    expect(sockets[1]!.stopped).toBe(false);
+    // The live view is kept (`browser_open` never navigates one).
+    expect(names()).not.toContain('browser_close');
+    expect(names()).not.toContain('browser_navigate');
+    hosts.release('task-w');
+  });
+
   test('a page on its way to the window of its chat is neither closed nor given up', async () => {
     const { hosts, names, sockets, holds } = setup();
     await hosts.host({ contextId: 'chat-m', url: 'https://example.com/' });

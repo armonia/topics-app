@@ -9,7 +9,9 @@ import { hasAttachedPane } from "./browser-viewer-count";
 const CTX = "task-1234abcd-a9999";
 const OTHER = "task-5678abcd-a9999";
 
-function setup(opts: { connected?: boolean; mute?: string[]; background?: boolean } = {}) {
+const settle = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+function setup(opts: { connected?: boolean; mute?: string[]; background?: boolean; restMaxMs?: number; working?: () => boolean } = {}) {
   const registry = createNativeDelegateRegistry();
   const sent: BackgroundOrder[] = [];
   let clock = 0;
@@ -28,6 +30,8 @@ function setup(opts: { connected?: boolean; mute?: string[]; background?: boolea
     isBackground: () => opts.background !== false,
     urlFor: () => "https://example.com/",
     agentOf: (contextId) => ({ topicId: `topic-${contextId}`, sessionKey: `session-${contextId}` }),
+    isWorking: () => opts.working?.() ?? false,
+    restMaxMs: opts.restMaxMs,
     waitMs: 30,
     pollMs: 1,
     now: () => (clock += 5),
@@ -60,14 +64,51 @@ describe("background native pane for a card tab", () => {
     expect(ops().at(-1)).toBe(`host ${OTHER}`);
   });
 
-  test("the end of the agent's turn lets its pages go at once, and nobody else's", async () => {
+  test("the end of the agent's turn puts its pages to rest, not away, and nobody else's", async () => {
     const { pages, ops } = setup();
     await pages.ensure(CTX);
     await pages.ensure(OTHER);
-    pages.releaseSession(`session-${CTX}`);
-    expect(ops().slice(2)).toEqual([`release ${CTX}`]);
-    pages.releaseSession(`session-${CTX}`);
+    pages.restSession(`session-${CTX}`);
+    expect(ops().slice(2)).toEqual([`rest ${CTX}`]);
+    // Archived while it waits: closed at once all the same.
+    pages.release(CTX);
+    expect(ops().slice(3)).toEqual([`release ${CTX}`]);
+  });
+
+  test("a turn that starts again asks for the page it left, even at once", async () => {
+    const { pages, ops, registry } = setup({ restMaxMs: 20 });
+    await pages.ensure(CTX);
+    pages.restSession(`session-${CTX}`);
+    expect(registry.isDelegated(CTX)).toBe(false);
+    await pages.ensure(CTX);
+    expect(ops()).toEqual([`host ${CTX}`, `rest ${CTX}`, `host ${CTX}`]);
+    // Its wait is over with it: nothing closes the page under the new turn.
+    await settle(40);
     expect(ops().length).toBe(3);
+  });
+
+  test("a waiting page the app is slow to give back waits again, and is not closed", async () => {
+    const mute: string[] = [];
+    const { pages, ops } = setup({ mute });
+    await pages.ensure(CTX);
+    pages.restSession(`session-${CTX}`);
+    mute.push(CTX);
+    await pages.ensure(CTX);
+    expect(ops()).toEqual([`host ${CTX}`, `rest ${CTX}`, `host ${CTX}`, `rest ${CTX}`]);
+    pages.release(CTX);
+  });
+
+  test("a wait has an end, unless a turn is running by then: that turn's end starts another", async () => {
+    let working = true;
+    const { pages, sent } = setup({ restMaxMs: 10, working: () => working });
+    await pages.ensure(CTX);
+    pages.restSession(`session-${CTX}`);
+    await settle(30);
+    expect(sent.length).toBe(2);
+    working = false;
+    pages.restSession(`session-${CTX}`);
+    await settle(30);
+    expect(sent.slice(2)).toEqual([{ op: "rest", contextId: CTX }, { op: "rest", contextId: CTX, expired: true }]);
   });
 
   test("an archived card's page is let go at once", async () => {

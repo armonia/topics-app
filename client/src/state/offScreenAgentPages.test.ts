@@ -9,7 +9,7 @@ import { signalsActions } from './signals';
 import { publishTopicPages } from './topicBrowserPages';
 import { windowPresenceActions } from './windowPresence';
 import {
-  getOffScreenPages, holdOffScreenPage, IDLE_UNMOUNT_MS, markPageMirrored, MAX_HELD_PAGES,
+  endTurnOfPage, getOffScreenPages, holdOffScreenPage, IDLE_UNMOUNT_MS, markPageMirrored, MAX_HELD_PAGES,
   releaseOffScreenPages, sweepOffScreenPages, touchOffScreenPage,
 } from './offScreenAgentPages';
 
@@ -93,6 +93,49 @@ describe('the native view of a page whose chat is not on screen', () => {
     expect(held()).toEqual([]);
     signalsActions.setLiveStreamTopics(new Set(['worker']));
     expect(held()).toEqual([]);
+  });
+
+  describe("at the end of the turn of a card's agent", () => {
+    const typed = async () => true;
+    const cardAtWork = () => {
+      signalsActions.setLiveStreamTopics(new Set(['worker']));
+      holdOffScreenPage({ ...page('task-1', 'task-1'), card: { agentTopicId: 'worker' } });
+    };
+
+    it('a form left halfway stays, waiting, for ten minutes', async () => {
+      cardAtWork();
+      expect(await endTurnOfPage('task-1', false, 0, typed)).toBe(true);
+      await sweepOffScreenPages(LOGIN_HOLD_MAX_MS - 1, typed);
+      expect(held()).toEqual(['task-1']);
+      await sweepOffScreenPages(LOGIN_HOLD_MAX_MS, typed);
+      expect(held()).toEqual([]);
+    });
+
+    it('a page with nothing typed closes at once, even before the signal goes off here', async () => {
+      cardAtWork();
+      expect(await endTurnOfPage('task-1', false, 0, noLogin)).toBe(false);
+      expect(held()).toEqual([]);
+    });
+
+    it('the server says when the wait is over, typed text or not', async () => {
+      cardAtWork();
+      await endTurnOfPage('task-1', false, 0, typed);
+      expect(await endTurnOfPage('task-1', true, 1, typed)).toBe(false);
+      expect(held()).toEqual([]);
+    });
+
+    it('a turn that starts again has the page back, whether it calls it or not', async () => {
+      cardAtWork();
+      await endTurnOfPage('task-1', false, 0, typed);
+      signalsActions.setLiveStreamTopics(new Set());
+      signalsActions.setLiveStreamTopics(new Set(['worker']));
+      await sweepOffScreenPages(LOGIN_HOLD_MAX_MS, noLogin);
+      expect(held()).toEqual(['task-1']);
+      // Called while the page was still answering about its text.
+      const asked = endTurnOfPage('task-1', false, 0, async () => { touchOffScreenPage('task-1'); return false; });
+      expect(await asked).toBe(false);
+      expect(held()).toEqual(['task-1']);
+    });
   });
 
   it('a call on the page starts the wait over, and a pane that mounts it stops it', async () => {

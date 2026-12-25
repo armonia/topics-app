@@ -41,6 +41,12 @@ let held: readonly HeldPage[] = [];
 /** Let go while idle: mounted again when their chat's agent works again. */
 let resting: readonly HeldPage[] = [];
 const mirrored = new Set<string>();
+/**
+ * Cards whose agent ended its turn, by the server's word: the end of the stream
+ * reaches this window later. True once the signal went off here too, so the next
+ * one is a new turn.
+ */
+const turnEnded = new Map<string, boolean>();
 const idleSince = new Map<string, number>();
 /** Kept for a resting page too: it returns on a new turn, not on the stuck one. */
 const inUseSince = new Map<string, number>();
@@ -54,7 +60,9 @@ export function markPageMirrored(contextId: string, on: boolean): void {
 }
 
 /** A turn open on the page's chat, or on the sub-agent that owns the page. */
-function isAgentWorking(page: HeldPage): boolean {
+const isAgentWorking = (page: HeldPage): boolean => !turnEnded.has(page.contextId) && hasOpenTurn(page);
+
+function hasOpenTurn(page: HeldPage): boolean {
   const s = useSignalsStore.getState();
   return [page.topicId, page.contextId, page.card?.agentTopicId].some((id) => !!id && (
     s.liveStreamTopics.has(id) || s.hydratedStreamTopics.has(id) || !!s.sessionActivity.get(id)?.tier));
@@ -89,7 +97,9 @@ async function mustStay(page: HeldPage, now: number, hasTypedText: (contextId: s
 
 function set(next: readonly HeldPage[]): void {
   held = next;
-  for (const id of idleSince.keys()) if (!held.some((p) => p.contextId === id)) idleSince.delete(id);
+  for (const map of [idleSince, turnEnded]) {
+    for (const id of map.keys()) if (!held.some((p) => p.contextId === id)) map.delete(id);
+  }
   if (held.length && !timer) {
     timer = setInterval(() => { void sweepOffScreenPages(Date.now()); }, SWEEP_MS);
   } else if (!held.length && timer) {
@@ -115,6 +125,30 @@ export function holdOffScreenPage(page: HeldPage): void {
 /** An agent has just worked on it: the wait before letting it go starts over. */
 export function touchOffScreenPage(contextId: string): void {
   idleSince.delete(contextId);
+  turnEnded.delete(contextId);
+}
+
+/**
+ * The turn of a card's agent is over. Its page goes through the rule of every
+ * other one, now and not after a minute: it closes, unless that would lose
+ * something. True when it stays and nobody uses it: it waits, and waiting must
+ * not keep the app awake.
+ */
+export async function endTurnOfPage(
+  contextId: string,
+  expired: boolean,
+  now = Date.now(),
+  hasTypedText: (contextId: string) => Promise<boolean> = holdsTypedText,
+): Promise<boolean> {
+  const page = held.find((p) => p.contextId === contextId);
+  if (!page) return false;
+  turnEnded.set(contextId, !hasOpenTurn(page));
+  idleSince.set(contextId, expired ? now - LOGIN_HOLD_MAX_MS : now);
+  const stays = await mustStay(page, now, hasTypedText);
+  // Asked for again while the page was answering: a new turn has it.
+  if (!turnEnded.has(contextId) || !held.includes(page)) return false;
+  if (!stays) rest(page);
+  return stays && !isInUse(page);
 }
 
 /** The newcomer was just opened by its agent: only older pages make room. */
@@ -166,6 +200,12 @@ export function subscribeOffScreenPages(listener: () => void): () => void {
 }
 
 useSignalsStore.subscribe(() => {
+  for (const page of held) {
+    const wentOff = turnEnded.get(page.contextId);
+    if (wentOff === undefined) continue;
+    if (!hasOpenTurn(page)) turnEnded.set(page.contextId, true);
+    else if (wentOff) turnEnded.delete(page.contextId);
+  }
   for (const page of [...held, ...resting]) if (!isInUse(page)) inUseSince.delete(page.contextId);
   const resumed = (p: HeldPage) => isAgentWorking(p) && !inUseSince.has(p.contextId);
   for (const page of held) if (resumed(page)) idleSince.delete(page.contextId);

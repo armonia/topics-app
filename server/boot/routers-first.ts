@@ -130,6 +130,7 @@ export function bootRoutersFirst(scope: AfterTracker) {
     urlFor: (contextId) => browserService.listContexts().find((c) => c.id === contextId)?.url
       || findTaskTabOwner(ctx.db, contextId)?.tab.url
       || "about:blank",
+    isWorking: (sessionKey) => activeStreams.has(sessionKey),
     agentOf: (contextId) => {
       const taskId = findTaskTabOwner(ctx.db, contextId)?.taskId;
       const row = taskId && ctx.db.query("SELECT assigned_topic_id AS id FROM tasks WHERE id = ?").get(taskId) as { id: string | null } | null;
@@ -138,7 +139,7 @@ export function bootRoutersFirst(scope: AfterTracker) {
     },
   });
   setBackgroundPages(backgroundPages);
-  onTurnEnded(backgroundPages.releaseSession);
+  onTurnEnded(backgroundPages.restSession);
 
   const orchestratorSessionsRouter = createOrchestratorSessionsRouter(ctx);
 

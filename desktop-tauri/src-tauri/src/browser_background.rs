@@ -33,6 +33,8 @@ enum Order {
     Host(String),
     /// Stay awake for a page already mounted.
     Hold(String),
+    /// The agent's turn is over: the page answers, by closing or by ending its hold.
+    Rest(String),
     Release(String),
 }
 
@@ -45,6 +47,7 @@ fn parse_order(line: &str) -> Option<(Order, serde_json::Value)> {
     let parsed = match order.get("op")?.as_str()? {
         "host" => Order::Host(id),
         "hold" => Order::Hold(id),
+        "rest" => Order::Rest(id),
         "release" => Order::Release(id),
         _ => return None,
     };
@@ -200,6 +203,8 @@ fn carry_out(app: &tauri::AppHandle, line: &str) {
     let Some((order, detail)) = parse_order(line) else { return };
     match &order {
         Order::Host(id) | Order::Hold(id) => set_hold(app, id, true),
+        // Still awake while the page looks for typed text, which takes an instant.
+        Order::Rest(_) => {}
         Order::Release(id) => set_hold(app, id, false),
     }
     if matches!(order, Order::Hold(_)) {
@@ -310,6 +315,7 @@ mod tests {
         let read = |line| parse_order(line).map(|(order, _)| order);
         assert_eq!(read("{\"op\":\"host\",\"contextId\":\"task-1\"}\n"), Some(Order::Host("task-1".into())));
         assert_eq!(read("{\"op\":\"hold\",\"contextId\":\"task-1\"}"), Some(Order::Hold("task-1".into())));
+        assert_eq!(read("{\"op\":\"rest\",\"contextId\":\"task-1\",\"expired\":true}"), Some(Order::Rest("task-1".into())));
         assert_eq!(read("{\"op\":\"release\",\"contextId\":\"task-1\"}"), Some(Order::Release("task-1".into())));
         for other in ["", "2a\r\n", "{\"op\":\"dance\",\"contextId\":\"x\"}", "{\"op\":\"host\",\"contextId\":\"\"}", "{\"op\":\"host\"}"] {
             assert_eq!(read(other), None, "{other:?}");

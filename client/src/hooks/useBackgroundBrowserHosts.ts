@@ -8,7 +8,7 @@ import { browserClientId } from '../lib/browserClientId';
 import { normalizeUrl } from '../lib/browserNavUrl';
 import { loadTopicWindowStore } from '../components/Browser/topicBrowserWindowLazy';
 import {
-  getOffScreenPages, holdOffScreenPage, markPageMirrored, releaseOffScreenPages, subscribeOffScreenPages,
+  endTurnOfPage, getOffScreenPages, holdOffScreenPage, markPageMirrored, releaseOffScreenPages, subscribeOffScreenPages,
   touchOffScreenPage,
 } from '../state/offScreenAgentPages';
 import { signalsActions } from '../state/signals';
@@ -90,6 +90,7 @@ const loadHosts = async () => {
 /** An order of the server, handed over by the Rust shell (`browser_background.rs`). */
 type BackgroundPageOrder =
   | { op: 'host'; contextId: string; url: string; agentTopicId?: string }
+  | { op: 'rest'; contextId: string; expired?: boolean }
   | { op: 'release'; contextId: string };
 
 export function useBackgroundBrowserHosts(onWSMessage: (handler: (msg: WSMessage) => void) => () => void): void {
@@ -110,6 +111,12 @@ export function useBackgroundBrowserHosts(onWSMessage: (handler: (msg: WSMessage
       const order = (event as CustomEvent<BackgroundPageOrder>).detail;
       if (order.op === 'release') {
         releaseOffScreenPages((p) => p.contextId === order.contextId);
+        return;
+      }
+      if (order.op === 'rest') {
+        void endTurnOfPage(order.contextId, !!order.expired).then((waits) => {
+          if (waits) hosts?.rest(order.contextId);
+        });
         return;
       }
       const { contextId, agentTopicId } = order;

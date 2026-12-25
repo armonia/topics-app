@@ -10,9 +10,12 @@ background executor SHALL NOT count as an attached pane.
 The app SHALL be kept awake only from a request to its release, never by a
 setting of the window. The request and the release SHALL reach the app's shell
 and not its page, which is suspended in the background; when that connection
-ends every hold SHALL end. The page SHALL be let go when the agent's turn ends,
-when its tab closes or its card is archived, and when the view is closed for any
-reason, a reload included. A real pane SHALL take over from it and adopt the same
+ends every hold SHALL end. When the agent's turn ends the page SHALL count as
+unused, under the rule of TOPIC-BROWSER-06: it closes at once, or stays up to ten
+minutes with text typed in it, without keeping the app awake; a turn that starts
+again meanwhile SHALL find the same page, not reloaded. The page SHALL be let go
+at once when its tab closes or its card is archived, and when the view is closed
+for any reason, a reload included. A real pane SHALL take over from it and adopt the same
 page, and the app SHALL NOT be kept awake while it is mounted; closing that pane
 SHALL NOT close the page, and the background executor SHALL register again and
 hold again.
@@ -36,9 +39,14 @@ background the foot of the sidebar SHALL say so.
 - **THEN** nothing keeps the app awake
 
 #### Scenario: the agent is done
-- **GIVEN** a card tab hosted in the background
-- **WHEN** the agent's turn ends or the card is archived
+- **GIVEN** a card tab hosted in the background with nothing typed in it
+- **WHEN** the agent's turn ends, or the card is archived whatever is typed
 - **THEN** the page is closed and the app may sleep, at once
+
+#### Scenario: a form left halfway
+- **GIVEN** a card tab hosted in the background with a form half filled
+- **WHEN** the agent ends its turn to ask the person something
+- **THEN** the page stays for ten minutes, the app may sleep, and the next turn finds the form as it was
 
 #### Scenario: one page does not come
 - **GIVEN** two card tabs, one of which never registers

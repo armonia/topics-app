@@ -20,6 +20,10 @@ export type BackgroundOrder =
   | { op: "host"; contextId: string; url: string; agentTopicId?: string }
   /** The page is mounted, but the app no longer knows it has to stay awake. */
   | { op: "hold"; contextId: string }
+  /** The agent's turn is over: the page closes unless closing it would lose
+   *  something, and either way it no longer keeps the app awake. `expired`: it
+   *  has waited long enough, typed text or not. */
+  | { op: "rest"; contextId: string; expired?: true }
   | { op: "release"; contextId: string };
 
 export interface BackgroundShellLink {
@@ -77,7 +81,7 @@ export function createBackgroundShellLink(): BackgroundShellLink {
 export const backgroundShellLink = createBackgroundShellLink();
 
 export interface BackgroundHostDeps {
-  registry: Pick<NativeDelegateRegistry, "isDelegated" | "paneState">;
+  registry: Pick<NativeDelegateRegistry, "isDelegated" | "paneState" | "unregister">;
   link: Pick<BackgroundShellLink, "send" | "connected" | "onClosed">;
   /** Is the context's executor a page no window is showing? */
   isBackground: (contextId: string) => boolean;
@@ -85,6 +89,10 @@ export interface BackgroundHostDeps {
   urlFor: (contextId: string) => string;
   /** The agent working on the card, whose turn keeps the page. */
   agentOf: (contextId: string) => { topicId: string; sessionKey: string } | null;
+  /** Is a turn of that session running right now? */
+  isWorking: (sessionKey: string) => boolean;
+  /** How long a page may wait for the next turn: the time a chat's page with typed text has (`LOGIN_HOLD_MAX_MS`). */
+  restMaxMs?: number;
   waitMs?: number;
   pollMs?: number;
   /** After a page that did not come, that context is not waited for again for this long. */
@@ -97,30 +105,61 @@ export interface BackgroundPages {
   ensure(contextId: string): Promise<void> | null;
   /** The tab is gone: closed, or its card archived. */
   release(contextId: string): void;
-  /** That agent's turn is over: none of its pages has to stay. */
-  releaseSession(sessionKey: string): void;
+  /** That agent's turn is over: its pages are no longer in use. */
+  restSession(sessionKey: string): void;
 }
 
 export function createBackgroundPages(deps: BackgroundHostDeps): BackgroundPages {
   const waitMs = deps.waitMs ?? 8_000;
   const pollMs = deps.pollMs ?? 100;
   const retryAfterMs = deps.retryAfterMs ?? 60_000;
+  const restMaxMs = deps.restMaxMs ?? 10 * 60_000;
   const now = deps.now ?? Date.now;
   /** The contexts the app was told to stay awake for, with the session they work for. */
   const held = new Map<string, string | null>();
   const silentUntil = new Map<string, number>();
   const asking = new Map<string, Promise<void>>();
+  /** Pages waiting for the next turn of their session. The clock is here and not
+   *  only in the app: its page is asleep while nothing holds it. */
+  const resting = new Map<string, { sessionKey: string; timer: ReturnType<typeof setTimeout> }>();
+
+  function endRest(contextId: string): boolean {
+    clearTimeout(resting.get(contextId)?.timer);
+    return resting.delete(contextId);
+  }
 
   // The app dropped its holds with the connection, and the next app has none.
-  deps.link.onClosed(() => held.clear());
+  deps.link.onClosed(() => {
+    held.clear();
+    for (const contextId of [...resting.keys()]) endRest(contextId);
+  });
 
   function release(contextId: string): void {
     silentUntil.delete(contextId);
-    if (held.delete(contextId)) deps.link.send({ op: "release", contextId });
+    const waiting = endRest(contextId);
+    if (held.delete(contextId) || waiting) deps.link.send({ op: "release", contextId });
+  }
+
+  function rest(contextId: string, sessionKey: string): void {
+    held.delete(contextId);
+    endRest(contextId);
+    // Forgotten here at once: a turn that starts now asks for the page again,
+    // instead of driving an executor that is standing down.
+    if (deps.registry.isDelegated(contextId) && deps.isBackground(contextId)) deps.registry.unregister(contextId);
+    const timer = setTimeout(() => {
+      // Back at work on something else: the end of that turn starts a new wait.
+      if (deps.isWorking(sessionKey)) return;
+      resting.delete(contextId);
+      deps.link.send({ op: "rest", contextId, expired: true });
+    }, restMaxMs);
+    timer.unref?.();
+    resting.set(contextId, { sessionKey, timer });
+    deps.link.send({ op: "rest", contextId });
   }
 
   async function ask(contextId: string): Promise<void> {
     const agent = deps.agentOf(contextId);
+    const waited = endRest(contextId);
     held.set(contextId, agent?.sessionKey ?? null);
     deps.link.send({
       op: "host", contextId, url: deps.urlFor(contextId),
@@ -132,8 +171,10 @@ export function createBackgroundPages(deps: BackgroundHostDeps): BackgroundPages
       if (deps.registry.isDelegated(contextId) || !held.has(contextId)) return;
       await new Promise((r) => setTimeout(r, pollMs));
     }
+    // One that was waiting may hold a form: it waits again instead of closing.
+    if (waited && agent) rest(contextId, agent.sessionKey);
+    else release(contextId);
     // Only this page: the others may be answering.
-    release(contextId);
     silentUntil.set(contextId, now() + retryAfterMs);
     console.warn(`[browser] no background native pane for ${contextId}: using the headless page`);
   }
@@ -164,8 +205,12 @@ export function createBackgroundPages(deps: BackgroundHostDeps): BackgroundPages
       return pending;
     },
     release,
-    releaseSession(sessionKey) {
-      for (const [contextId, session] of held) if (session === sessionKey) release(contextId);
+    restSession(sessionKey) {
+      const theirs = [
+        ...[...held].filter(([, session]) => session === sessionKey),
+        ...[...resting].filter(([, wait]) => wait.sessionKey === sessionKey),
+      ];
+      for (const [contextId] of theirs) rest(contextId, sessionKey);
     },
   };
 }
