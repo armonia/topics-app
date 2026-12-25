@@ -12,7 +12,7 @@
  */
 import { expect, type Locator, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, renameSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, renameSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { test } from "./fixtures/layout.fixture";
 import { hermetic } from "./fixtures/hermetic";
@@ -95,6 +95,7 @@ test.beforeAll(async ({ request }) => {
 test.afterAll(async ({ request }) => {
   for (const id of topics) await deleteTopic(request, id).catch(() => {});
   for (const id of ids.values()) await request.delete(`${E2E_BASE}/api/projects/${id}`).catch(() => {});
+  chmodSync(dirname(DB), 0o755);
   if (existsSync(`${DB}.away`)) renameSync(`${DB}.away`, DB);
   sql("DELETE FROM turns; DELETE FROM chat_log; DELETE FROM threads;");
   removeTmpDir(ROOT);
@@ -261,6 +262,8 @@ test("the service gone: the rows stay and say so; a reload draws them from the d
   await expect(row(page, "800")).toHaveText(/#lancio/, { timeout: 20_000 });
   sql("PRAGMA wal_checkpoint(TRUNCATE);");
   renameSync(DB, `${DB}.away`);
+  // Where the service's own command is installed, the server's list of its jobs makes the file again, empty.
+  chmodSync(dirname(DB), 0o555);
   await expect(row(page, "800").getByTestId("channel-side-down")).toHaveText("Non collegato", { timeout: 20_000 });
   await expect(row(page, "800")).toHaveText(/#lancio/);
   await page.screenshot({ path: `${SHOTS}/channel-rows-down-1440.png` });
@@ -270,6 +273,7 @@ test("the service gone: the rows stay and say so; a reload draws them from the d
   await page.reload();
   await expect(row(page, "800")).toHaveText(/#lancio.*Non collegato/, { timeout: 20_000 });
 
+  chmodSync(dirname(DB), 0o755);
   renameSync(`${DB}.away`, DB);
   await page.unrouteAll({ behavior: "ignoreErrors" });
   await page.reload();

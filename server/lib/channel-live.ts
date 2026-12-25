@@ -35,7 +35,9 @@ export function createChannelLive(deps: ChannelLiveDeps) {
       const now = `${stamp(path)}|${stamp(`${path}-wal`)}`;
       if (now !== files) { files = now; feed = deps.signature(path); }
       const next = `${feed}#${await deps.health()}`;
-      if (last !== null && next !== last) deps.broadcast({ type: "channels:changed", at: Date.now() });
+      // The first beat speaks too: a window may have read the column before it, and what came in between would be the
+      // baseline and never told.
+      if (next !== last) deps.broadcast({ type: "channels:changed", at: Date.now() });
       last = next;
     } catch { /* the next beat reads again */ } finally { busy = false; }
   }

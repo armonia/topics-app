@@ -20,22 +20,22 @@ function setup() {
   return { live, state, touch: (text: string) => writeFileSync(path, text) };
 }
 
-test("the first reading is the baseline; a message sends one frame, a file that did not move is not opened", async () => {
+test("the first reading speaks, since a window may have read before it; then a message sends one frame, a file that did not move is not opened", async () => {
   const { live, state, touch } = setup();
   await live.tick(); await live.tick();
-  expect(state).toMatchObject({ frames: 0, reads: 1 });
+  expect(state).toMatchObject({ frames: 1, reads: 1 });
   state.feed = "2"; touch("ab");
   await live.tick(); await live.tick();
-  expect(state).toMatchObject({ frames: 1, reads: 2 });
+  expect(state).toMatchObject({ frames: 2, reads: 2 });
 });
 
 test("a file that moved for something else says nothing; a service that goes down does", async () => {
   const { live, state, touch } = setup();
   await live.tick();
   touch("abc"); await live.tick();
-  expect(state.frames).toBe(0);
-  state.health = "WhatsApp down"; await live.tick();
   expect(state.frames).toBe(1);
+  state.health = "WhatsApp down"; await live.tick();
+  expect(state.frames).toBe(2);
 });
 
 test("nobody to tell: nothing is read", async () => {
