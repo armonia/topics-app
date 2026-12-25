@@ -28,8 +28,8 @@ import type { ChatWakeTarget } from "../mail/waits/chat-wake";
 import type { MeasureBeforeReviewOpts } from "../services/node-delivery-meter";
 
 export const late = {
-  /** The public listener Bun takes back when the Rust front does not stay up. */
-  rescueListener: null as Server<WSData> | null,
+  /** The listeners Bun takes back when the Rust front does not stay up. */
+  rescueListeners: [] as Server<WSData>[],
   scheduledCardTestNow: null as Date | null,
   // Assigned just below (after worktreeOfTask is defined); the dispatcher only
   // calls it lazily at review-time, so the late binding is safe.
