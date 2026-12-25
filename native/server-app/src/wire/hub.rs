@@ -28,6 +28,7 @@ use topics_server_core::{js, Ctx};
 use topics_server_hub::local::{Grantee, LocalHub, OwnFrame, Principals, World};
 use topics_server_providers::registry::snapshot::SnapshotManager;
 use topics_server_shared::server::provider_hold::ProviderHolds;
+use topics_server_shared::server::swap_freeze_hold::SwapFreezeHold;
 use topics_server_shared::ports::BoardIds;
 use topics_server_shared::server::{principals, project_identity};
 use topics_server_shared::shared::agent_action::{is_tool_wait_name, stream_frame_action, AgentAction, StreamFrameLite};
@@ -37,6 +38,7 @@ use topics_server_system_around::integrations::provider_hold::provider_hold_fram
 use topics_server_system_around::security::{access, ports as security};
 
 use crate::wire::chat::hub_ports::{self, ChatMedia};
+use crate::wire::chat_around::card_wake::CardWake;
 use crate::wire::people::{DeviceSockets, DeviceSocketsPort};
 use crate::App;
 
@@ -173,8 +175,7 @@ impl World for AppWorld {
         Some(Box::new(move |device| self.read("notice preferences", |db| Ok(announce.of(db, device, &zone))).unwrap_or_else(|| message.clone())))
     }
 
-    /// In Bun's order. The frozen trees and the memory pressure have no holder
-    /// a socket can ask.
+    /// In Bun's order. The memory pressure has no holder a socket can ask.
     fn banners(&self) -> Vec<Value> {
         let mut frames = Vec::new();
         if let Some(holds) = self.neighbour::<ProviderHolds>("server-shared::ProviderHolds::provider_hold") {
@@ -184,7 +185,12 @@ impl World for AppWorld {
                 frames.push(frame);
             }
         }
-        self.not_wired("server-agents-around::swap_freeze_views (nobody holds the SwapFreezeLedger)");
+        if let Some(hold) = self.neighbour::<SwapFreezeHold>("server-shared::SwapFreezeHold::swap_freeze_views") {
+            let views = hold.swap_freeze_views();
+            if !views.is_empty() {
+                frames.push(json!({ "type": "swap-freeze:state", "views": views }));
+            }
+        }
         self.not_wired("server-dispatcher: the memory:pressure signal");
         if let Some(holds) = self.neighbour::<ProviderHolds>("server-shared::ProviderHolds::plan_usage") {
             if let Some(usage) = holds.plan_usage(holds.now()) {
@@ -287,8 +293,10 @@ impl World for AppWorld {
         }
     }
 
-    fn observe_card_frame(&self, _card: &Value) {
-        self.not_wired("server-tasks::CardOutcomeWake (nobody holds it): a chat is not woken by its card's outcome");
+    fn observe_card_frame(&self, card: &Value) {
+        if let Some(wake) = self.neighbour::<CardWake>("server-tasks::CardOutcomeWake (chat_around/card_wake)") {
+            wake.observe(card);
+        }
     }
 
     fn note_external_wait_frame(&self, _message: &Value) {

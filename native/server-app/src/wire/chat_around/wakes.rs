@@ -33,11 +33,13 @@ use topics_server_shared::services::project_pause::project_is_paused;
 use topics_server_shared::shared::prompt_number::has_machine_mark;
 use topics_server_subagents::Subagents;
 use topics_server_system_around::integrations::goal_loop as rules;
+use topics_server_tasks::side::cards::outcome_registry::CoverWindows;
 use topics_server_tasks::side::cards::outcome_wake::card_outcome;
 use topics_server_usage::projects::project_id_for_path;
 
 use crate::wire::chat::ports::{MessageColumns, Role, Topics};
 use crate::wire::chat::route;
+use crate::wire::chat_around::card_wake::{self, CardWake};
 use crate::wire::claude_code::ClaudeCodeEngine;
 use crate::App;
 
@@ -136,9 +138,9 @@ pub(crate) fn engine_background(app: &App, session_key: &str) -> Option<&'static
 }
 
 /// `sessionAwaitsCardOutcome`. Bun keeps the cards in memory, noted by the
-/// card-outcome wake; that wake is not driven in this process, so the board is
-/// read instead: a card this chat opened, without an outcome, touched within a
-/// day. It can only find more cards than Bun, so a goal waits rather than nudges.
+/// card-outcome wake, and forgets them at a restart. Here the board is read: a
+/// card this chat opened, without an outcome, touched within a day. It can only
+/// find more cards than Bun, so a goal waits rather than nudges.
 pub(crate) fn awaits_card(app: &App, session_key: &str) -> bool {
     let key = session_key.to_string();
     let since = iso_time(now_ms() - OPEN_CARD_TTL_MS);
@@ -363,10 +365,9 @@ impl WakeHost for WakeWorld {
         subagent_result::result_key(text("agentId"), result["turn"].as_i64().unwrap_or_default(), text("status"))
     }
 
-    /// No card outcome wakes a chat in this process (nothing drives
-    /// `CardOutcomeWake`), so no result repeats one.
-    fn names_noted_card(&self, _session_key: &str, _text: &str, _max_pending_ms: i64, _delivered_grace_ms: i64, _now_ms: i64) -> bool {
-        false
+    fn names_noted_card(&self, session_key: &str, text: &str, max_pending_ms: i64, delivered_grace_ms: i64, now_ms: i64) -> bool {
+        let Some(cards) = self.app.upgrade().and_then(|app| app.services.find::<CardWake>()) else { return false };
+        cards.names_noted_card(session_key, text, CoverWindows { max_pending_ms, delivered_grace_ms }, now_ms)
     }
 
     fn wake_deadline(&self, entries: &[(i64, bool)], urgent_ms: i64, quiet_ms: i64, max_ms: i64) -> Option<i64> {
@@ -676,6 +677,7 @@ impl GoalRules for Rules {
 // ---- install and start ----
 
 pub(super) fn install(app: &Arc<App>) {
+    card_wake::install(app);
     app.services.put(Arc::new(Wakes::default()));
     app.services.put(Arc::new(SubagentWakeHub::default()));
     let world = GoalWorld { app: Arc::downgrade(app), timers: Arc::default(), next: AtomicU64::new(0) };
@@ -688,6 +690,7 @@ pub(super) fn start(app: &Arc<App>) {
         Role.quiet_skip(WAKES);
         return;
     }
+    card_wake::start(app);
     let (wakes, hub) = (app.services.get::<Wakes>(), app.services.get::<SubagentWakeHub>());
     {
         let world = WakeWorld { app: Arc::downgrade(app), streams: Mutex::default(), next: AtomicU64::new(0) };
