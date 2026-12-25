@@ -25,7 +25,7 @@ export function TurnQueuedStrip({ sessionKey, title = '' }: { sessionKey: string
   return (
     <div data-testid="turn-queued-strip" className={`${CHAT_STRIP_NEUTRAL} flex items-center gap-2 px-3 py-1.5 text-mini flex-shrink-0`} role="status">
       <span className="min-w-0 flex-1">{failed ? tr('heat.resumeFailed') : text}</span>
-      <Button variant="outline" size="sm" testId="turn-queued-resume" className="coarse:h-11" ariaLabel={tr('heat.resumeNamed', { title })}
+      <Button variant="outline" size="sm" testId="turn-queued-resume" className="coarse:h-11" label={tr('heat.resumeNamed', { title })}
         onClick={() => { void resumeNow(sessionKey).then((ok) => setFailed(!ok)); }}>
         {tr('heat.resume')}
       </Button>

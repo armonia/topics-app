@@ -209,6 +209,7 @@ describe('outbound registry contract', () => {
       'board:global-cap',
       'board:settings',
       'browser:close-pane',
+      'browser:file-sheet',
       'browser:focus-pane',
       'browser:force-open',
       'browser:login-done',
@@ -487,9 +488,11 @@ describe('outbound registry contract', () => {
   // Sender `server/close-state/service.ts`, listener `client/src/state/closeStates.ts`.
   // 121 -> 122: `plan:forecast`, a big card's forecast changed (KANBAN-PLAN-FORECAST-01).
   // Sender `server/boot/plan-forecast.ts`; the listener arrives with the screen (card 913d0259).
-  // 122 -> 123: `heat:state`, the computer's heat reading and what Topics slows for it (`server/services/machine-heat.ts`).
-  test('all 123 v3 outbound types are present', () => {
-    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(123);
+  // 122 -> 123: `browser:file-sheet`, an agent-owned chat's page filed in a
+  // chat window (TOPIC-BROWSER-06).
+  // 123 -> 124: `heat:state`, the computer's heat reading and what Topics slows for it (`server/services/machine-heat.ts`).
+  test('all 124 v3 outbound types are present', () => {
+    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(124);
   });
 });
 

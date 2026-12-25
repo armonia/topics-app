@@ -59,7 +59,7 @@ export function HeatCardLine({ card }: { card: HeatCard }) {
     // The click stays here: on the card it would open it.
     <div data-testid="board-heat-card" className="flex w-full min-w-0 items-center gap-2" onClick={(e) => e.stopPropagation()}>
       <span className={`min-w-0 flex-1 text-balance text-mini font-medium ${WARNING_TEXT}`}>{failed ? tr('heat.resumeFailed') : heatWait(heat, now, tr)}</span>
-      <Button variant="outline" size="sm" testId="board-heat-resume" className="shrink-0 coarse:h-11" ariaLabel={tr('heat.resumeNamed', { title: card.text })}
+      <Button variant="outline" size="sm" testId="board-heat-resume" className="shrink-0 coarse:h-11" label={tr('heat.resumeNamed', { title: card.text })}
         onClick={() => { void resume(); }}>
         {tr('heat.resume')}
       </Button>

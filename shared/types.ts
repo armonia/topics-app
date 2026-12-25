@@ -420,6 +420,8 @@ export interface AskUserQuestionItem {
      * label like "Yes, go ahead" alone does not say what it approves.
      */
     approve_task_ids?: string[];
+    /** Scheduled jobs that picking this option switches on (SCHED-16). The panel lists them before the click. */
+    enable_job_ids?: string[];
   }[];
   multiSelect?: boolean;
   /**
@@ -1805,3 +1807,15 @@ export interface ClaudeSessionState {
 }
 // Goal of the chat (3.4): see `./goal-types`.
 export * from './goal-types';
+
+/** A scheduled job named on an option, as the panel shows it before the click (SCHED-16). */
+export interface AskableJobView {
+  jobId: string;
+  verdict: "switchable" | "already_on" | "changed" | "not_found";
+  name?: string;
+  schedule?: { kind: string; at?: string; minutes?: number; expr?: string; tz?: string };
+  next?: string | null;
+  deliver?: unknown;
+  /** What it runs: the command or the prompt, cut short. */
+  runs?: string;
+}
