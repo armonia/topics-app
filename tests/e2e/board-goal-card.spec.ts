@@ -100,6 +100,8 @@ test.describe("Goal card", () => {
       await info.attach(`goal-${width}`, { body: await page.screenshot(), contentType: "image/png" });
     }
     await page.setViewportSize({ width: 1440, height: 900 });
+    // Crossing into the phone layout can remount the board, which closes what was open in it.
+    await goal.click();
 
     await panel.getByTestId("goal-rename").click();
     await panel.locator("input").fill("Ship version one");
