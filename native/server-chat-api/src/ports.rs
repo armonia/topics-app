@@ -436,6 +436,9 @@ pub trait TopicsPorts: Send + Sync {
     fn owner_marker(&self, abs_path: &str) -> Option<OwnerMarker>;
     fn is_inside_worktree_root(&self, abs_path: &str) -> bool;
     fn worktree_roots_for(&self, topic_paths: &[String], known: &[String]) -> serde_json::Value;
+    /// The projects of the store that are not archived: each path, and whether it
+    /// stands by itself (`standsAlone`, `shared/project-family.ts`).
+    fn registered_projects(&self) -> Vec<(String, bool)>;
     fn restore_archived_worktree(&self, id: &str) -> Result<(), String>;
     /// `listForProjectGesture` with `gesture`, else `listIfOnlyProjectChat`.
     /// Marks the topic and says whether it changed.

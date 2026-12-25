@@ -340,8 +340,22 @@ impl TopicsPorts for Fake {
         let root = self.text("worktreeRoot");
         !root.is_empty() && path.starts_with(&root)
     }
-    fn worktree_roots_for(&self, _paths: &[String], _known: &[String]) -> Value {
-        json!({})
+    /// `worktreeOf` maps a checkout to its project, claimed only when the project is known.
+    fn worktree_roots_for(&self, paths: &[String], known: &[String]) -> Value {
+        let of = self.get("worktreeOf");
+        let claimed = paths.iter().chain(known).filter_map(|path| {
+            let main = of[path.as_str()].as_str()?;
+            known.iter().any(|k| k == main).then(|| (path.clone(), json!(main)))
+        });
+        Value::Object(claimed.collect())
+    }
+    fn registered_projects(&self) -> Vec<(String, bool)> {
+        let rows = self.get("registered");
+        rows.as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|row| Some((row["path"].as_str()?.to_string(), js::truthy(&row["alone"]))))
+            .collect()
     }
     fn restore_archived_worktree(&self, id: &str) -> Result<(), String> {
         self.record(json!({ "restoreWorktree": id }));

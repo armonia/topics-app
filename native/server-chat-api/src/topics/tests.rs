@@ -111,3 +111,16 @@ fn a_bind_that_would_loosen_keeps_the_autonomy_of_the_chat() {
     let saved = fake.effects().iter().find_map(|e| e.get("save").cloned()).unwrap();
     assert_eq!((&saved["autonomyLevel"], &saved["projectPath"]), (&json!("ask"), &json!("/nowhere/new")));
 }
+
+#[test]
+fn a_registered_project_with_no_chat_claims_its_worktree() {
+    let mut chat = topic("a");
+    chat["projectPath"] = json!("/w/linked");
+    let state = json!({
+        "topics": { "a": chat },
+        "registered": [{ "path": "/w/main", "alone": true }, { "path": "/w/own", "alone": true }],
+        "worktreeOf": { "/w/linked": "/w/main", "/w/own": "/w/main" },
+    });
+    let (fake, db) = (Fake::new(state), db());
+    assert_eq!(call(&fake, &db, "GET", "/api/topics", "").1["worktreeRoots"], json!({ "/w/linked": "/w/main" }));
+}
