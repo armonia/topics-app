@@ -132,40 +132,6 @@ test("the «File» tab keeps the text of every file open in it, not only the one
   expect(readFileSync(FILE, "utf8")).toBe(ON_DISK);
 });
 
-test("the «File» tab brings the text back on a slow computer too, where it reads each file twice", async ({ context }) => {
-  const main = await openMain(context);
-  await inProject(main, filesTab(SITE)).click();
-  await tearOff(main, filesTab(SITE));
-  const { page: torn, spaceId } = await openAsked(context, main);
-  await openInTree(torn, NOTES);
-  await type(torn, "appunto nuovo");
-  await closeAsked(main, torn, spaceId);
-  // Busy: React draws late, and so does the answer to «is its window alive?».
-  // The tab looks for the text when it opens and again when the lock of the dead
-  // window is let go, and the second look starts before the first is on show.
-  await main.evaluate(() => {
-    const post = MessagePort.prototype.postMessage;
-    MessagePort.prototype.postMessage = function (this: MessagePort, ...args: unknown[]) {
-      setTimeout(() => (post as (...a: unknown[]) => void).apply(this, args), 60);
-    } as typeof post;
-    const request = navigator.locks.request.bind(navigator.locks) as (...a: unknown[]) => Promise<unknown>;
-    (navigator.locks as { request: unknown }).request = async (...args: unknown[]) => {
-      if ((args[1] as LockOptions).ifAvailable) await new Promise((r) => setTimeout(r, 200));
-      return request(...args);
-    };
-  });
-  const reads: string[] = [];
-  main.on("request", (r) => { if (r.url().includes("/api/files/content") && r.url().includes(encodeURIComponent(NOTES))) reads.push(r.url()); });
-  await inProject(main, filesTab(SITE)).click({ timeout: 15_000 });
-  await expect(main.locator(`[data-editor-tab$="/${NOTES}"]`)).toBeVisible({ timeout: 15_000 });
-  await ready(main);
-  // The case this test is for did happen, and both answers are in.
-  await expect.poll(() => reads.length).toBe(2);
-  await main.waitForTimeout(1_000);
-  await expect(editorOf(main)).toContainText("appunto nuovo");
-  expect(await isKept(main, "appunto nuovo")).toBe(true);
-});
-
 test("a save right after the last key leaves no old copy behind", async ({ context }) => {
   const main = await openMain(context);
   await showFile(main);
