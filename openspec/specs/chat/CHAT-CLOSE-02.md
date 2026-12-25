@@ -34,7 +34,9 @@ e se la frase non contiene altro; altrimenti SHALL restare un'attesa non risolvi
 
 Sotto l'ultimo messaggio SHALL comparire al massimo una riga, e niente con un turno aperto: il
 tasto «Archivia la chat» (`closable`), «Aspetta: ...» (`waiting`), oppure «Non ha detto se ha
-finito» con lo stesso tasto in forma secondaria (`undeclared`). Col dito i tasti SHALL misurare
+finito» con lo stesso tasto in forma secondaria (`undeclared`). Mentre il turno è aperto o la chat
+lavora, una chat con uno stato SHALL tenere vuoto il posto della riga, alto uguale: la fine del
+turno la fa comparire senza spostare niente. Col dito i tasti SHALL misurare
 almeno 44x44. Il click SHALL archiviare la chat come il menu contestuale, con un toast «Annulla»
 che la riapre: di nuovo a schermo e con la sua riga nella barra laterale. La chat di una card non
 finita non ha stato: la chiude la board.
@@ -44,6 +46,11 @@ finita non ha stato: la chiude la board.
 - **WHEN** il turno è finito
 - **THEN** lo stato è `undeclared`: la riga dice che la chat non ha detto se ha finito, il tasto secondario la archivia
 - **AND** l'archiviazione automatica non la tocca mai
+
+#### Scenario: Il turno finisce sotto gli occhi di chi legge
+- **GIVEN** una chat a schermo con un turno aperto
+- **WHEN** il turno finisce e compare la riga di chiusura
+- **THEN** ragionamento, testo, metadati e messaggi sopra restano fermi, 0 px
 
 #### Scenario: Ultimo turno fallito
 - **GIVEN** una chat che ha detto «Puoi chiuderla.» e il cui ultimo turno è finito in errore

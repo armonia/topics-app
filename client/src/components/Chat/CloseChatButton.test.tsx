@@ -57,11 +57,27 @@ describe('the last row of a chat at rest', () => {
     expect(draw(null).hosts).toEqual([]);
   });
 
-  test('at work, or with a turn open, no row', () => {
-    expect(draw({ phase: 'working', waits: [], handoff: null }).hosts).toEqual([]);
+  test('at work, or with a turn open, nothing said but the place kept, as tall as the row', () => {
+    const rowHeight = (hosts: ReturnType<typeof draw>['hosts']) =>
+      hosts.map((h) => String(h.props.className ?? '')).find((c) => c.includes('h-6.5'));
+    const drawn = rowHeight(draw({ phase: 'undeclared', waits: [], handoff: null }).hosts);
+    expect(drawn).toBeDefined();
+    const place = (state: CloseState) => {
+      const { hosts, byId, text } = draw(state);
+      expect(byId('close-chat-place')!.props['aria-hidden']).toBe('true');
+      expect(hosts.some((h) => h.type === 'button')).toBe(false);
+      expect(text).toBe('');
+      expect(rowHeight(hosts)).toBe(drawn);
+    };
+    place({ phase: 'working', waits: [], handoff: null });
     openTurn();
-    expect(draw({ phase: 'closable', waits: [], handoff: null }).hosts).toEqual([]);
-    expect(draw(waiting([wait({ kind: 'person', label: 'Ada' })])).hosts).toEqual([]);
+    place({ phase: 'closable', waits: [], handoff: null });
+    place(waiting([wait({ kind: 'person', label: 'Ada' })]));
+  });
+
+  test('a turn open in a chat with no verdict keeps no place: no row would take it', () => {
+    openTurn();
+    expect(draw(null).hosts).toEqual([]);
   });
 
   test('can be closed: the button, and the click asks for a plain archive', () => {

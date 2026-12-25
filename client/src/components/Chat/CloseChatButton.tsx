@@ -1,8 +1,9 @@
 /**
  * The last row of a chat at rest (CHAT-CLOSE-02): the button that archives it,
  * or the one line that says what it waits for. The verdict is the server's
- * (`useCloseState`), never the text of a message, and the row stays away while
- * a turn is open or the chat has work of its own running. When another chat
+ * (`useCloseState`), never the text of a message. While a turn is open or the
+ * chat has work of its own running the row says nothing but keeps its place, so
+ * the end of the turn draws it without moving the transcript. When another chat
  * already follows everything this one waits for, the line offers to hand the
  * waits over and archive. Both clicks go through `topic-archive-requested`,
  * handled by `CloseChatBridge` below.
@@ -42,8 +43,17 @@ export const CloseChatButton = memo(function CloseChatButton({ topicId, isMobile
   const tr = useT();
   const state = useCloseState(topicId);
   const turnOpen = useTopicLoading(topicId);
-  if (!state || turnOpen || state.phase === 'working') return null;
+  // No verdict is a chat the board closes: it never gets a row, so it keeps no place for one.
+  if (!state) return null;
   const row = `chat-measure pb-2 ${isMobile ? 'px-2' : 'px-4'}`;
+  if (turnOpen || state.phase === 'working') {
+    // The background work line, when it is up, already holds the place this row will take.
+    return (
+      <div data-testid="close-chat-place" aria-hidden="true" className={`${row} peer-data-[work-line]:hidden`}>
+        <div className={ROW} />
+      </div>
+    );
+  }
   if (state.phase === 'waiting') {
     return (
       <div data-testid="close-chat-waiting" className={row}>

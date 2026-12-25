@@ -101,7 +101,8 @@ export const BackgroundWorkLine = memo(function BackgroundWorkLine({ topicId, se
   const closeWaiting = useCloseState(topicId)?.phase === 'waiting';
   // Mounted only while there is work, so the shared clock ticks only then.
   return work && (turnOpen || !closeWaiting) ? (
-    <div className={`chat-measure pb-2 ${isMobile ? 'px-2' : 'px-4'}`}>
+    // `peer`: while this line is up the row under it keeps no empty place of its own (`CloseChatButton`).
+    <div data-work-line="" className={`peer chat-measure pb-2 ${isMobile ? 'px-2' : 'px-4'}`}>
       <Line work={work} turnOpen={turnOpen} />
     </div>
   ) : null;
