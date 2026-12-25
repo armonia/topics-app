@@ -10,7 +10,7 @@
  * WHAT COUNTS AS A CHANGE. The same as for a folder watch: an entry appears,
  * goes away, or a file in it is rewritten. A subfolder counts by presence only.
  */
-import { readdirSync, statSync, type Dirent, type Stats } from "node:fs";
+import { readdirSync, statSync, type Stats } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -46,7 +46,7 @@ function listNow(p: Polled): Map<string, string> {
 
 async function list(p: Polled): Promise<Map<string, string>> {
   const out = new Map<string, string>();
-  const entries: Dirent[] = await readdir(p.dir, { withFileTypes: true });
+  const entries = await readdir(p.dir, { withFileTypes: true });
   for (const e of entries) {
     if (!p.wants(e.name)) continue;
     if (e.isDirectory()) { out.set(e.name, "dir"); continue; }
