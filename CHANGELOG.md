@@ -2,6 +2,13 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.167 — 2026-12-25
+
+### Sotto il cofano
+- topics/rugged-canary (card 6221856c) (#5598)
+- topics/mindful-hive (card 913d0259) (#5621)
+- topics/frail-ballast (card 0666c573) (#5627)
+
 ## 2.5.166 — 2026-12-25
 
 ### Correzioni
