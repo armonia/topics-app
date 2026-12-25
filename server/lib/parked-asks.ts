@@ -138,6 +138,9 @@ export const PARKED_RECENT_MS = 60 * 60_000;
  * message rows AND the in-memory registry: a question on an archived topic has
  * no row and no tab, so it can never be answered, and holding the restart for
  * it means holding it until the ask TTL expires a day later.
+ *
+ * @internal The one-go walk, pinned by the tests. Production reads through
+ * `chatsParkedOnQuestionAsync`, the same walk handed out in slices.
  */
 export function chatsParkedOnQuestion(
   db: AskRowReader,
@@ -153,6 +156,8 @@ export function chatsParkedOnQuestion(
 
 /** Rows decoded between two hand-backs of the turn to the event loop. */
 export const PARKED_DECODE_SLICE = 50;
+/** Rows read, decoded or not, between two hand-backs. */
+const PARKED_WALK_SLICE = 500;
 
 const parkedInFlight = new WeakMap<AskRowReader, Promise<string[]>>();
 
@@ -187,6 +192,7 @@ function* walkParkedChats(
   opts: { now: number; ttlMs: number; fastPathKeys: readonly string[] },
 ): Generator<void, string[]> {
   let decoded = 0;
+  let walked = 0;
   let parked: string[] = [];
   const archived = archivedSessionKeys(db);
   try {
@@ -232,6 +238,8 @@ function* walkParkedChats(
     const touched = new Set<number>();
     for (const rows of heads) {
       for (const r of rows) {
+        // Rows whose verdict is kept cost a read too: hand the turn back by rows read, not only by rows decoded.
+        if (++walked % PARKED_WALK_SLICE === 0) yield;
         if (touched.has(r.id)) continue;
         touched.add(r.id);
         if (r.id > cache.maxId) cache.maxId = r.id;

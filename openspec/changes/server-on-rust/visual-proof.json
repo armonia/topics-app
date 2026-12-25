@@ -1,0 +1,12 @@
+[
+ {
+  "component": "client/src/components/Sidebar/PerfSection.tsx",
+  "widths": {
+   "375": "rust-front-375.jpg",
+   "768": "rust-front-768.jpg",
+   "1440": "rust-front-1440.jpg",
+   "3440": "rust-front-3440.jpg"
+  },
+  "reference": "rust-front-1440.jpg"
+ }
+]

@@ -21,7 +21,7 @@ import { useSyncExternalStore } from 'react';
 import { cardIsMetered } from './meterReading';
 import { sameJsonValue } from './sameJsonValue';
 import type { BoardTask } from './board';
-import { boardRowsCacheWriter, readBoardRowsCache, serializeBoardRowsCache } from './boardRowsCache';
+import { readBoardRowsCache, writeBoardRowsCache } from './boardRowsCache';
 import { toFeedTask } from '../../../shared/board-feed';
 import { findByTaskRef } from '../../../shared/task-tool';
 
@@ -50,10 +50,6 @@ let loaded = seeded !== null;
  */
 let error: string | null = null;
 const listeners = new Set<() => void>();
-// The cache paints the next boot; current readers observe the store immediately.
-// Defer both serialization and storage through the existing fixed-window writer,
-// which also flushes the latest snapshot on pagehide / document-hidden.
-const cacheWriter = boardRowsCacheWriter(ALL_BOARDS_SCOPE);
 
 /** La lista, o quella vuota finché la prima lettura non è tornata. */
 export function getBoardTasks(): readonly BoardTask[] {
@@ -91,8 +87,9 @@ export function setBoardTasks(next: readonly BoardTask[]): void {
   // The write stays THROTTLED (main's writer, kept over the direct call this
   // branch was written against): the rows change on every streamed frame, and
   // WebKit's journal grows with the number of rewrites, not with the bytes.
-  const snapshot = tasks;
-  cacheWriter.write(() => serializeBoardRowsCache(snapshot));
+  // Serialization is deferred with it, and the last snapshot is flushed on
+  // pagehide / document-hidden.
+  writeBoardRowsCache(ALL_BOARDS_SCOPE, tasks);
   listeners.forEach((cb) => cb());
 }
 

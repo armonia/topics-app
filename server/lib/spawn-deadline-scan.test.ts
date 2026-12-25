@@ -26,6 +26,7 @@ const LONG_LIVED: Array<{ file: string; snippet: string; why: string }> = [
   { file: "server/mail/inbox/contract.ts", snippet: "Bun.spawn([resolved, ...adapter.argv.slice(1)], { env, stdin: new TextEncoder().encode(JSON.stringify({ op: \"watch\"", why: "the mail watch process: lives as long as the mailbox is watched, stopped by the abort signal and relaunched with backoff" },
   { file: "server/lib/person-key-store.ts", snippet: "(options) => Bun.spawn(options)", why: "the default starter of the administrator prompt, see the call below" },
   { file: "server/services/keep-awake.ts", snippet: "spawn(c.cmd, c.args", why: "the sleep-inhibit helper: held for as long as a turn is in flight, released by us or by its own pid watch when the server dies" },
+  { file: "server/lib/rust-front.ts", snippet: "spawn(spec.binary", why: "the Rust front: lives as long as the server, ends when the pipe on its stdin closes; its start has a deadline of its own (READY_TIMEOUT_MS)" },
   { file: "server/webrtc-bridge.ts", snippet: "spawn(bin, [\"--socket\"", why: "WebRTC bridge daemon: lives as long as the server" },
   { file: "server/providers/exec-turn.ts", snippet: "spawn(bin, args", why: "the one-shot completion child (Codex, Muse): killed by its own timer, armed right after the spawn, at the caller's `timeoutMs` capped by PROVIDER_TURN_TIMEOUT_MS" },
   { file: "server/providers/muse.ts", snippet: "spawn(bin, args", why: "an agent turn: governed by the turn's abort, not by a fixed deadline" },
