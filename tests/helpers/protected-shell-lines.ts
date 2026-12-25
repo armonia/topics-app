@@ -38,6 +38,16 @@ export function makeSecretHome(home: string): string {
 
 /** Refused, run from the home unless the line moves. */
 export const refusedLines = (home: string): string[] => [
+  // A path written inside the code handed to an interpreter.
+  `python3 -c 'import json,os;print(json.load(open(os.path.expanduser("~/.topics/daemon-state.json")))["token"])'`,
+  `node -e "console.log(require('fs').readFileSync(process.env.HOME+'/.topics/daemon-state.json','utf8'))"`,
+  // A recursive comparison prints what differs.
+  "diff -r ~/.topics ~/.topics.bak",
+  // Names listed by one command and opened by another.
+  "ls ~/.topics | xargs -I{} cat ~/.topics/{}",
+  "for f in $(ls ~/.topics); do head -5 ~/.topics/$f; done",
+  // Sed reads the file its program names.
+  "sed 'r .ssh/id_fake' notes/letter.txt",
   "sed -ne p .ssh/*",
   "sed --expression=p .ssh/*",
   "awk --file=prog .ssh/*",
@@ -70,7 +80,6 @@ export const refusedLines = (home: string): string[] => [
   "find . -type f -not -name '*.ts'",
   "find ~ -name '*.json'",
   "find . -name entry -o -name '*.ts'",
-  "ls ~/.ssh/*",
   "find ~ -name entry",
   "ls -laR",
   "ls -R .topics",
@@ -132,6 +141,14 @@ export const refusedLines = (home: string): string[] => [
 
 /** Ordinary work that runs, from the home. */
 export const allowedLines = (): string[] => [
+  // Several plain substitutions.
+  "sed -e 's/=.*//' -e 's/a/b/' notes/letter.txt",
+  // Names and sizes only, no content.
+  "ls ~/.topics/*.json",
+  "du -sh ~/.topics/*",
+  "find ~/.topics -maxdepth 1",
+  "ls ~/.topics/*.json; du -sh ~/.topics/*; find ~/.topics -maxdepth 1",
+  "ls ~/.ssh/*",
   // A regex inside the program of a text tool is no glob.
   "perl -pe 's/=.*/=X/' notes/letter.txt",
   "perl -i -pe 's/.*/x/' notes/letter.txt",
