@@ -96,6 +96,8 @@ export interface SystemStatus {
       startedAt?: string | null;
       connected: boolean;
     };
+    /** Who answers on the public port, and why. */
+    rustFront?: 'off' | 'serving' | 'notBuilt' | 'notStarted' | 'gaveUp';
     /**
      * I modelli visti girare e NON presenti nella tabella prezzi del server.
      *
