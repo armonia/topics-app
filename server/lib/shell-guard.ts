@@ -15,7 +15,7 @@
  * Twin: `native/turn-host/src/folder_guard.rs`, held to the same answers by
  * `turn-host-guards-contract.test.ts`.
  */
-import { GLOB, programWords, sedFiles } from "./shell-guard-programs";
+import { GLOB, programWords, namedByProgram } from "./shell-guard-programs";
 import { lstatSync, readdirSync, readFileSync, readlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, parse, resolve, sep } from "node:path";
@@ -689,7 +689,7 @@ function judge(line: string, dirs: string[], bindings: Bindings, items: Item[], 
       if (name === "ls" && !walker && !redirected && /(^|[\\/])\.ssh[\\/]?$/.test(text)) continue;
       // Names of what a wildcard or `ls -d` finds are listed or measured, never opened.
       if (names && !walker && !redirected && (GLOB.test(w.text) || (name === "ls" && args.some((a) => /^-[a-zA-Z0-9]*d|^--directory$/.test(a))))) continue;
-      if (/^g?sed$/.test(name) && !redirected && i > first && sedFiles(text).some((file) => pathReaches(file, here, items, seen))) return true;
+      if (/^g?sed$/.test(name) && !redirected && i > first && namedByProgram(text).some((file) => pathReaches(file, here, items, seen))) return true;
       if (interpreted && !programs.has(w) && /^(-[a-zA-Z]*[ecpEr]|--eval|--print|eval)$/.test(before) && codeReaches(text, here, bindings, items, seen)) return true;
       const texts = WINDOWS && w.raw !== w.text ? [w.text, w.raw] : [w.text];
       for (const value of texts.flatMap((t) => values(t, bindings))) {
