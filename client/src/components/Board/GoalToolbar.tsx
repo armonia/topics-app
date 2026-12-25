@@ -31,7 +31,8 @@ const SLOT = { one: 'max-w-7 coarse:max-w-12', two: 'max-w-14 coarse:max-w-24' }
 /**
  * The slot takes the bar's free room before the project chips do, up to the
  * width of its buttons, and adds nothing when there is none: its basis is zero
- * and the negative margin gives back the gap it causes. Its width does not
+ * and the negative margin gives back the gap it causes (the buttons sit at the
+ * end, so that gap needs no padding, which would be a width of its own). Its width does not
  * depend on what it draws, so showing the buttons cannot change the answer.
  */
 export function GoalToolbar(props: GoalCommands) {
@@ -47,7 +48,7 @@ export function GoalToolbar(props: GoalCommands) {
     return () => ro.disconnect();
   }, [props.hasGoals]);
   return (
-    <div ref={slot} data-testid="board-goal-slot" className={`-ml-1 flex min-w-0 grow-999 basis-0 items-center gap-1 pl-1 ${props.hasGoals ? SLOT.two : SLOT.one}`}>
+    <div ref={slot} data-testid="board-goal-slot" className={`-ml-1 flex min-w-0 grow-999 basis-0 items-center justify-end gap-1 ${props.hasGoals ? SLOT.two : SLOT.one}`}>
       {fits && <GoalButtons {...props} />}
     </div>
   );

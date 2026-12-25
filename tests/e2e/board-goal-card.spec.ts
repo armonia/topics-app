@@ -10,7 +10,7 @@ import { expect, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "fs";
 import { basename } from "path";
 import { hermetic } from "./fixtures/hermetic";
-import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
+import { createTopic, deleteTopic, resetPaneStore, resetProjectPanes, seedProjectPane } from "./helpers/api-fixtures";
 import { E2E_BASE } from "./helpers/test-server";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
 import { projectRow } from "./helpers/project-row";
@@ -77,6 +77,12 @@ test.describe("Goal card", () => {
     await post("/api/plan/milestones", { areaId: emptyArea, title: "An empty goal" });
   });
 
+  test.beforeEach(async ({ page }) => {
+    await resetPaneStore(page.request, []);
+    await resetProjectPanes(page.request, PROJECT_PATH);
+    await seedProjectPane(page.request, PROJECT_PATH);
+  });
+
   test.afterAll(async ({ request }) => {
     if (topicId) await deleteTopic(request, topicId);
     removeTmpDir(PROJECT_PATH);
@@ -127,7 +133,6 @@ test.describe("Goal card", () => {
     test(`the bar of the board of every project fits with the goals, ${theme}`, async ({ page }, info) => {
       await page.emulateMedia({ colorScheme: theme });
       await page.setViewportSize({ width: 1440, height: 900 });
-      await resetPaneStore(page.request, []);
       await page.goto(E2E_BASE);
       await openGlobalBoard(page);
       await expect(page.getByTestId("goal-card")).toHaveCount(1);
