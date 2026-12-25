@@ -21,7 +21,7 @@ import { dirname, isAbsolute, join, parse, resolve, sep } from "node:path";
 
 export const REASON_PROTECTED =
   "Comando bloccato: apre o elenca una cartella o un file protetto (segreti di Topics o credenziali), che gli agenti non leggono. " +
-  "Per una ricerca parti da una cartella più stretta, oppure escludi la voce protetta (per esempio --exclude-dir=.topics-secrets).";
+  "Per una ricerca parti da una cartella più stretta, oppure escludi la voce protetta (per esempio --exclude-dir=.topics-secrets). L'API locale si legge con `topics api /api/...`.";
 export const REASON_TOO_LONG =
   "Comando bloccato: riga troppo lunga per essere controllata. Scrivi il contenuto in un file, o spezza il comando.";
 
@@ -394,6 +394,8 @@ function globReaches(abs: string, items: Item[]): boolean {
 
 function pathReaches(path: string, dirs: string[], items: Item[], seen: Seen): boolean {
   if (!path || path.length > 4096 || path.includes("\n")) return false;
+  // A name past the file system's limit matches nothing: prose in quotes (an SQL query) is one such word.
+  if (path.split(/[\\/]/).some((s) => s.replace(/\[[^\]]*\]/g, "x").replace(/\*/g, "").length > 255)) return false;
   return dirs.some((dir) => {
     const abs = under(dir, path);
     const glob = GLOB.test(path);

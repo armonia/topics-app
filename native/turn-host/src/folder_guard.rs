@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::OnceLock;
 
-pub const REASON_PROTECTED: &str = "Comando bloccato: apre o elenca una cartella o un file protetto (segreti di Topics o credenziali), che gli agenti non leggono. Per una ricerca parti da una cartella più stretta, oppure escludi la voce protetta (per esempio --exclude-dir=.topics-secrets).";
+pub const REASON_PROTECTED: &str = "Comando bloccato: apre o elenca una cartella o un file protetto (segreti di Topics o credenziali), che gli agenti non leggono. Per una ricerca parti da una cartella più stretta, oppure escludi la voce protetta (per esempio --exclude-dir=.topics-secrets). L'API locale si legge con `topics api /api/...`.";
 pub const REASON_TOO_LONG: &str = "Comando bloccato: riga troppo lunga per essere controllata. Scrivi il contenuto in un file, o spezza il comando.";
 
 /// Longest line judged, heredoc bodies of data not counted.

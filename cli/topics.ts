@@ -19,6 +19,7 @@
  *                                       ping /__daemon/healthz.
  *   topics daemon start               — spawn the bun server detached.
  *   topics daemon stop                — POST /__daemon/shutdown.
+ *   topics api <path>                 — GET on the local API, token kept inside.
  *   topics kill                       — alias for `daemon stop`. Best-
  *                                       effort even when the bearer token
  *                                       is missing (sends SIGTERM directly
@@ -173,6 +174,7 @@ Commands:
   daemon status          Show daemon pid + uptime
   daemon start           Spawn the server detached (foreground stays free)
   daemon stop            Graceful shutdown via /__daemon/shutdown
+  api <path>             Read the local API (GET /api/..., /__daemon/...) without handling the token
   vision <image> [q]     Describe or ask about an image (Moondream; --long, --point <obj>)
   vis <command> ...      Visual toolbox: ocr, diff, frames, side-by-side, crop, qr (see vis --help)
   video-check <video>    Check a video for off-beat cuts, repeated clips, changing faces
@@ -340,6 +342,33 @@ export function formatAgentTools(inv: AgentToolsInventory): string {
   return lines.join("\n");
 }
 
+/**
+ * Read the local API with the daemon token, without the token ever reaching the
+ * caller: agents are kept out of `daemon-state.json`. GET only, `/api/` and
+ * `/__daemon/` only, and the token is masked should an answer carry it.
+ */
+export async function readApi(path: string, state: { port: number; token: string }, doFetch: typeof fetch = fetch): Promise<{ status: number; text: string }> {
+  if (!/^\/(api|__daemon)\//.test(path)) throw new Error("the path must start with /api/ or /__daemon/");
+  const res = await fetchLocal(state.port, path, {
+    headers: { authorization: `Bearer ${state.token}` },
+    signal: AbortSignal.timeout(60_000),
+  }, doFetch);
+  return { status: res.status, text: (await res.text()).replaceAll(state.token, "<token>") };
+}
+
+async function cmdApi(path: string) {
+  const state = readDaemonState();
+  if (!state) { console.error("no daemon running (topics daemon start)"); process.exit(1); }
+  try {
+    const { status, text } = await readApi(path, state);
+    console.log(text);
+    if (status >= 400) { console.error(`error: ${status}`); process.exit(1); }
+  } catch (err) {
+    console.error(`error: ${err instanceof Error ? err.message : String(err)}`);
+    process.exit(1);
+  }
+}
+
 async function cmdTools(args: string[]) {
   const state = readDaemonState();
   if (!state) { console.error("no daemon running (topics daemon start)"); process.exit(1); }
@@ -375,6 +404,8 @@ async function main() {
       return cmdDaemon("stop");
     case "tools":
       return cmdTools(rest);
+    case "api":
+      return cmdApi(rest[0] ?? "");
     case "vision": {
       const { runVision } = await import("./vision");
       const r = await runVision(rest);
