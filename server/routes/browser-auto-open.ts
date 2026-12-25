@@ -27,6 +27,10 @@
  * navigating back to the persisted one would destroy its state), the
  * persisted url only when no live context exists.
  *
+ * A context already on that url is NOT navigated again (`keepPage`): a chat that
+ * is not on screen never attaches a pane on the web, and re-navigating it every
+ * window of 60 s would reload the page under the agent.
+ *
  * At most one attempt per contextId every 60 s: with no Topics window
  * connected every op would otherwise pay the pane wait plus a navigation.
  * After a failed attempt the next ops in that window dispatch headless
@@ -129,6 +133,7 @@ export async function maybeOpenPaneForPageOp(
       projectPath: topic.projectPath ?? null,
       service: op.service,
       announce: op.announce,
+      keepPage: true,
     });
   } catch {
     // The pane never mounted: the tool below still runs headless.

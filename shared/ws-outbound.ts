@@ -737,6 +737,16 @@ const browserForceOpenSchema = z.looseObject({
   type: z.literal('browser:force-open'),
   contextId: z.string(),
   url: z.string(),
+  hostTopicId: z.optional(z.string()),
+});
+
+// An agent-owned chat opened a page: clients file it in the window of
+// `hostTopicId`, and never mount a pane for it.
+const browserFileSheetSchema = z.looseObject({
+  type: z.literal('browser:file-sheet'),
+  contextId: z.string(),
+  url: z.string(),
+  hostTopicId: z.string(),
 });
 
 // A card tab no window is showing needs a native page: the desktop app of this
@@ -755,6 +765,8 @@ const browserHostBackgroundSchema = z.looseObject({
 const browserClosePaneSchema = z.looseObject({
   type: z.literal('browser:close-pane'),
   contextId: z.string(),
+  closeSheet: z.optional(z.boolean()),
+  hostTopicId: z.optional(z.string()),
 });
 
 // Remote pane focus (browser_focus_tab MCP tool / REST): whichever window
@@ -1581,6 +1593,7 @@ const OUTBOUND_SCHEMAS = {
   'browser:navigate': browserNavigateSchema,
   'browser:force-open': browserForceOpenSchema,
   'browser:host-background': browserHostBackgroundSchema,
+  'browser:file-sheet': browserFileSheetSchema,
   'browser:close-pane': browserClosePaneSchema,
   'browser:focus-pane': browserFocusPaneSchema,
   'browser:login-request': browserLoginRequestSchema,
@@ -1682,6 +1695,7 @@ export const OUTBOUND_FRAME_CLASSES: Record<OutboundType, OutboundFrameClass> = 
   'browser:focus-pane': 'global',
   'browser:force-open': 'global',
   'browser:host-background': 'global',
+  'browser:file-sheet': 'global',
   'browser:login-done': 'global',
   'browser:login-request': 'global',
   'browser:navigate': 'global',
