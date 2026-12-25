@@ -138,6 +138,9 @@ export const PARKED_RECENT_MS = 60 * 60_000;
  * message rows AND the in-memory registry: a question on an archived topic has
  * no row and no tab, so it can never be answered, and holding the restart for
  * it means holding it until the ask TTL expires a day later.
+ *
+ * @internal The one-go walk, pinned by the tests. Production reads through
+ * `chatsParkedOnQuestionAsync`, the same walk handed out in slices.
  */
 export function chatsParkedOnQuestion(
   db: AskRowReader,
