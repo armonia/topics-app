@@ -216,13 +216,16 @@ test.describe("Archivia la chat dal messaggio finale", () => {
     const chat = await seedChat(request, final);
     const name = "Controllo del mattino";
     const action = { kind: "agent", prompt: "Check.", chatMode: "keep" };
+    // The person changes the job from the app: without their mark a new action switches it off (PERSON-SIG-16).
+    const headers = { "X-Topics-Action-Origin": "interface" };
     const created = await request.post(`${E2E_BASE}/api/scheduled-jobs`, {
+      headers,
       data: { name, schedule: { kind: "cron", expr: "0 8 1 1 *", tz: "UTC" }, action },
     });
     expect(created.ok(), "the server refused the job").toBe(true);
     const jobId = ((await created.json()) as { id: string }).id;
     const patch = async (data: Record<string, unknown>) =>
-      expect((await request.patch(`${E2E_BASE}/api/scheduled-jobs/${jobId}`, { data })).ok()).toBe(true);
+      expect((await request.patch(`${E2E_BASE}/api/scheduled-jobs/${jobId}`, { headers, data })).ok()).toBe(true);
     try {
       // Written on the bench database: only a person's signature may switch a job on, and a real past
       // round (the link to the chat) would start an agent turn.
@@ -246,7 +249,7 @@ test.describe("Archivia la chat dal messaggio finale", () => {
       await patch({ enabled: false });
       await expect.poll(() => isArchived(request, chat.id)).toBe(true);
     } finally {
-      await request.delete(`${E2E_BASE}/api/scheduled-jobs/${jobId}`);
+      await request.delete(`${E2E_BASE}/api/scheduled-jobs/${jobId}`, { headers });
     }
   });
 
