@@ -63,7 +63,7 @@ pub struct FolderResolver {
 fn real_of(folder: &str, real: &RefCell<HashMap<String, String>>) -> String {
     real.borrow_mut()
         .entry(folder.to_string())
-        .or_insert_with(|| std::fs::canonicalize(folder).map_or_else(|_| folder.to_string(), |p| p.to_string_lossy().into_owned()))
+        .or_insert_with(|| topics_server_core::paths::real(std::path::Path::new(folder)).map_or_else(|_| folder.to_string(), |p| p.to_string_lossy().into_owned()))
         .clone()
 }
 

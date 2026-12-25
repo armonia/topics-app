@@ -250,7 +250,9 @@ async fn the_wired_engine_asks_the_guards_before_every_tool() {
     let ws = scratch("ws");
     run_wired_turn(&w, &api, &ws, heard.clone()).await;
     let results = heard.args_of("onToolResult");
-    assert!(results[0][1].as_str().is_some_and(|reason| reason.starts_with("Comando bloccato")), "{results:?}"); // allow-italian: the refusal the model reads
+    // On Windows the guard refuses every command, before it reads which.
+    let expected = if cfg!(windows) { "Refused: the command guards are not available on Windows yet." } else { "Comando bloccato" }; // allow-italian: the refusal the model reads
+    assert!(results[0][1].as_str().is_some_and(|reason| reason.starts_with(expected)), "{results:?}");
     assert_eq!(results[0][2], true);
     let _ = std::fs::remove_dir_all(&ws);
 }

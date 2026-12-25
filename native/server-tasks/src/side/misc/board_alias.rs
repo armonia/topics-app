@@ -26,7 +26,7 @@ pub fn canonical_project_path(path: &str, home: &Path) -> String {
     };
     let trimmed = expanded.trim_end_matches('/');
     let abs = if trimmed.is_empty() { "/".to_string() } else { trimmed.to_string() };
-    match std::fs::canonicalize(&abs) {
+    match topics_server_core::paths::real(std::path::Path::new(&abs)) {
         Ok(real) => real.to_string_lossy().into_owned(),
         Err(_) => abs,
     }
@@ -138,7 +138,7 @@ impl BoardAliases {
                     continue;
                 }
                 let link = entry.path();
-                let Ok(target) = std::fs::canonicalize(&link) else { continue };
+                let Ok(target) = topics_server_core::paths::real(&link) else { continue };
                 let target = target.to_string_lossy().into_owned();
                 if !real.contains(&target) {
                     continue;

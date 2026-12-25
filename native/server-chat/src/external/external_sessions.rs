@@ -181,7 +181,8 @@ impl ExternalSessionsService {
 
     /// Active sessions at or under `path`, Topics' worktrees left out.
     pub fn active_at(&self, path: &str) -> Vec<ExternalSession> {
-        if !Path::new(path).is_absolute() {
+        // As Node's `isAbsolute`: on Windows a path with a root and no drive counts.
+        if !Path::new(path).has_root() {
             return Vec::new();
         }
         self.active_under(self.list(false), path)
@@ -189,7 +190,8 @@ impl ExternalSessionsService {
 
     /// The same with the worktree root included.
     pub fn active_inside(&self, path: &str) -> Vec<ExternalSession> {
-        if !Path::new(path).is_absolute() {
+        // As Node's `isAbsolute`: on Windows a path with a root and no drive counts.
+        if !Path::new(path).has_root() {
             return Vec::new();
         }
         self.refresh(false);
