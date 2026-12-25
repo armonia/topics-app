@@ -24,7 +24,6 @@ use topics_server_system_around::integrations::release_deploy::MainRelease;
 use topics_server_system_around::processes::command_runs::CommandRuns;
 use topics_server_system_around::processes::command_services::ServiceWatch;
 use topics_server_system_around::processes::probes::capture_with_deadline;
-use topics_server_system_around::processes::swap_freeze::SwapFreezer;
 use topics_server_system_around::product::panes::{self, ProjectPathPair};
 use topics_server_system_around::product::ports::PaneKeys;
 
@@ -59,7 +58,7 @@ impl ProjectWatchHost for WatchHost {
 
 pub(super) fn install(app: &Arc<App>) {
     super::census::install(app);
-    app.services.put(Arc::new(Mutex::new(SwapFreezer::new())));
+    super::freezer::install(app);
     app.services.put(Arc::new(Mutex::new(CommandRuns::default())));
     app.services.put(Arc::new(Mutex::new(ServiceWatch::new())));
     app.services.put(Arc::new(MainRelease::default()));
@@ -242,9 +241,6 @@ fn say_what_is_off() {
     if env.get("TOPICS_MAC_BRIDGE").is_some_and(|v| v == "1") && relay_switches(&env).on {
         println!("[mac-bridge] relay not opened: not wired: server-remote-agents::cloud::node::CloudNodeDeps::bridge (no card key is issued)");
     }
-    // It stops process trees: without the sidecars and the background shells to
-    // leave alone it would guess, so it stays off.
-    println!("[freeze] swap freezer not armed: not wired: server-system-around::processes::ports::FreezerWorld (background shells, native commands and sidecar pids)");
 }
 
 pub(super) fn start(app: &Arc<App>) {
@@ -257,6 +253,7 @@ pub(super) fn start(app: &Arc<App>) {
         tokio::task::spawn_blocking(move || finish_release(&root));
     }
     say_what_is_off();
+    super::freezer::start(app);
     super::discord::start(app);
     super::cards::start(app);
     super::follow::start(app);

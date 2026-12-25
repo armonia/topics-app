@@ -195,9 +195,38 @@ pub struct CardOutcomeWake {
     workers: HashMap<String, bool>,
 }
 
+/// The `card_outcome_told` table. A connection is one; a host whose chat route
+/// needs the writer gives one that takes it for a single statement at a time.
+pub trait ToldStore {
+    fn read(&self, session_key: &str, task_id: &str) -> Result<Vec<String>>;
+    fn write(&self, session_key: &str, task_id: &str, facts: &[String], now: &str) -> Result<()>;
+}
+
+impl ToldStore for Connection {
+    fn read(&self, session_key: &str, task_id: &str) -> Result<Vec<String>> {
+        read_told(self, session_key, task_id)
+    }
+    fn write(&self, session_key: &str, task_id: &str, facts: &[String], now: &str) -> Result<()> {
+        write_told(self, session_key, task_id, facts, now)
+    }
+}
+
+/// One chat turn to start: the body of `POST /api/chat` and the outcomes in it.
+pub struct Batch {
+    pub body: Value,
+    items: Vec<Queued>,
+}
+
+/// What [`CardOutcomeWake::prepare`] asks of the caller.
+pub enum Turn {
+    Step(Step),
+    /// Post the body, then tell [`CardOutcomeWake::posted`] what was answered.
+    Post(Batch),
+}
+
 /// What a call needs besides the queue itself.
 pub struct WakeContext<'a> {
-    pub db: &'a Connection,
+    pub db: &'a dyn ToldStore,
     pub ports: &'a dyn CardPorts,
     pub registry: &'a mut CardOutcomeRegistry,
     /// Epoch milliseconds.
@@ -224,10 +253,10 @@ impl CardOutcomeWake {
         if cx.ports.paused_project(session_key).is_none() {
             cx.registry.note_queued(session_key, &card, cx.now);
         }
-        let mut stored = read_told(cx.db, session_key, &card)?;
+        let mut stored = cx.db.read(session_key, &card)?;
         if !stored.contains(&mark) {
             stored.push(mark);
-            write_told(cx.db, session_key, &card, &stored, &cx.ports.now())?;
+            cx.db.write(session_key, &card, &stored, &cx.ports.now())?;
         }
         self.workers.entry(session_key.into()).or_insert(false);
         Ok(())
@@ -252,7 +281,7 @@ impl CardOutcomeWake {
             Some(facts) => facts.clone(),
             None => {
                 let mut unique = Vec::new();
-                for f in read_told(cx.db, &session_key, &frame.id)? {
+                for f in cx.db.read(&session_key, &frame.id)? {
                     if !unique.contains(&f) {
                         unique.push(f);
                     }
@@ -263,13 +292,13 @@ impl CardOutcomeWake {
         let sent_back = column.is_none() && some(&frame.land_intent).is_none();
         if drop_stale(&mut facts, outcome, sent_back) {
             let mut stored: Vec<String> = Vec::new();
-            for f in read_told(cx.db, &session_key, &frame.id)? {
+            for f in cx.db.read(&session_key, &frame.id)? {
                 if !stored.contains(&f) {
                     stored.push(f);
                 }
             }
             if drop_stale(&mut stored, outcome, sent_back) {
-                write_told(cx.db, &session_key, &frame.id, &stored, &cx.ports.now())?;
+                cx.db.write(&session_key, &frame.id, &stored, &cx.ports.now())?;
             }
         }
         self.known.insert(key.clone(), facts.clone());
@@ -299,10 +328,10 @@ impl CardOutcomeWake {
             }
             facts.extend(moved.iter().cloned());
             self.known.insert(key, facts);
-            let mut stored = read_told(cx.db, &session_key, &frame.id)?;
+            let mut stored = cx.db.read(&session_key, &frame.id)?;
             if !stored.is_empty() {
                 stored.extend(moved);
-                write_told(cx.db, &session_key, &frame.id, &stored, &cx.ports.now())?;
+                cx.db.write(&session_key, &frame.id, &stored, &cx.ports.now())?;
             }
         }
         Ok(())
@@ -329,23 +358,35 @@ impl CardOutcomeWake {
         self.known.remove(&(session_key.into(), task_id.into()));
     }
 
-    /// One turn of the delivery loop of a chat.
+    /// One turn of the delivery loop of a chat, posting on this thread.
     pub fn step(&mut self, cx: &mut WakeContext, session_key: &str) -> Result<Step> {
-        let Some(&debounced) = self.workers.get(session_key) else { return Ok(Step::Idle) };
+        match self.prepare(cx, session_key)? {
+            Turn::Step(step) => Ok(step),
+            Turn::Post(batch) => {
+                let status = cx.ports.post_chat(batch.body.clone());
+                self.posted(cx, session_key, batch, status)
+            }
+        }
+    }
+
+    /// The loop up to the post, for a caller whose chat route may hold a turn:
+    /// it must not ask again for this chat until [`Self::posted`].
+    pub fn prepare(&mut self, cx: &mut WakeContext, session_key: &str) -> Result<Turn> {
+        let Some(&debounced) = self.workers.get(session_key) else { return Ok(Turn::Step(Step::Idle)) };
         if !debounced {
             if let Some(deadline) = self.deadline(session_key) {
                 if cx.now < deadline {
-                    return Ok(Step::Sleep((deadline - cx.now).min(1_000)));
+                    return Ok(Turn::Step(Step::Sleep((deadline - cx.now).min(1_000))));
                 }
             }
             self.workers.insert(session_key.into(), true);
         }
         if cx.ports.is_chat_busy(session_key) {
-            return Ok(Step::Sleep(self.times.poll_ms));
+            return Ok(Turn::Step(Step::Sleep(self.times.poll_ms)));
         }
         let verdicts: Vec<String> = self.pending.get(session_key).map(|live| live.iter().map(|b| cx.ports.can_wake(session_key, &b.frame.id)).collect()).unwrap_or_default();
         if verdicts.iter().any(|v| v == "wait") {
-            return Ok(Step::Sleep(self.times.poll_ms));
+            return Ok(Turn::Step(Step::Sleep(self.times.poll_ms)));
         }
         if !verdicts.is_empty() {
             if let Some(project) = cx.ports.paused_project(session_key) {
@@ -356,7 +397,7 @@ impl CardOutcomeWake {
                 self.parked.entry(session_key.into()).or_default().extend(live);
                 cx.ports.hold_until_resumed(&project, session_key);
                 self.workers.remove(session_key);
-                return Ok(Step::Idle);
+                return Ok(Turn::Step(Step::Idle));
             }
         }
         let mut batch = Vec::new();
@@ -369,12 +410,19 @@ impl CardOutcomeWake {
         }
         if batch.is_empty() {
             self.workers.remove(session_key);
-            return Ok(Step::Idle);
+            return Ok(Turn::Step(Step::Idle));
         }
         let content = batch.iter().map(|b| card_outcome_text(&b.frame, b.outcome)).collect::<Vec<_>>().join("\n\n");
         let body: Value = json!({ "sessionKey": session_key, "messages": [{ "role": "user", "content": content }], "cardOutcome": true });
-        let status = cx.ports.post_chat(body);
+        Ok(Turn::Post(Batch { body, items: batch }))
+    }
+
+    /// What the chat route answered to a [`Batch`]; `None` when the call failed.
+    pub fn posted(&mut self, cx: &mut WakeContext, session_key: &str, batch: Batch, status: Option<u16>) -> Result<Step> {
+        let mut batch = batch.items;
         if status == Some(409) {
+            // Somebody took the session first: the batch goes back, in front.
+            batch.extend(self.pending.remove(session_key).unwrap_or_default());
             self.pending.insert(session_key.into(), batch);
             return Ok(Step::Sleep(self.times.poll_ms));
         }
@@ -382,17 +430,25 @@ impl CardOutcomeWake {
             for b in &batch {
                 self.drop_card(cx, session_key, &b.frame.id);
             }
-            self.workers.remove(session_key);
-            return Ok(Step::Idle);
+            // What came in during the post starts a delivery of its own.
+            return Ok(self.after_post(session_key, false));
         }
         for b in &batch {
             cx.registry.note_delivered(session_key, &b.frame.id, cx.now);
             let mark = owed_mark(b.outcome);
-            let mut stored = read_told(cx.db, session_key, &b.frame.id)?;
+            let mut stored = cx.db.read(session_key, &b.frame.id)?;
             stored.retain(|f| *f != mark);
-            write_told(cx.db, session_key, &b.frame.id, &merge_facts(&stored, &b.facts), &cx.ports.now())?;
+            cx.db.write(session_key, &b.frame.id, &merge_facts(&stored, &b.facts), &cx.ports.now())?;
+        }
+        Ok(self.after_post(session_key, true))
+    }
+
+    fn after_post(&mut self, session_key: &str, debounced: bool) -> Step {
+        if self.pending.get(session_key).is_some_and(|p| !p.is_empty()) {
+            self.workers.insert(session_key.into(), debounced);
+            return Step::Sleep(0);
         }
         self.workers.remove(session_key);
-        Ok(Step::Idle)
+        Step::Idle
     }
 }
