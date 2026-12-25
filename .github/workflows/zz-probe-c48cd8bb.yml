@@ -8,21 +8,14 @@ permissions:
 jobs:
   probe:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: .bun-version
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 20
       - run: bun install --frozen-lockfile --ignore-scripts
-      - run: npm rebuild node-pty && bun run scripts/fix-node-pty-exec-bit.ts
-      - run: bun install --frozen-lockfile
-        working-directory: client
-      - run: bun run build:client
       - uses: ./.github/actions/playwright-browsers
         with:
           browsers: chromium webkit
-      - run: npx playwright test home-panel-server-down --project=chromium --project=webkit --reporter=list --retries=0 --repeat-each=2 --trace off > run.log 2>&1 || code=$?; grep -v '\[test-server\]\|\[DB\]\|\[HTTP\]' run.log; exit ${code:-0}
+      - run: node zz-probe.mjs
