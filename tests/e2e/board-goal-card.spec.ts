@@ -35,6 +35,15 @@ async function openBoard(page: Page) {
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 10_000 });
 }
 
+/** The goals' commands are in the «Group by» menu at any width; the bar shows them only where they fit. */
+async function openGoalCommands(page: Page) {
+  await page.getByTestId("board-group-by").click();
+  await expect(page.getByTestId("goal-menu-new")).toBeVisible();
+}
+
+/** How far the bar's content runs past its right edge. */
+const barOverflow = (page: Page) => page.getByTestId("board-toolbar").evaluate((el) => el.scrollWidth - el.clientWidth);
+
 test.describe("Goal card", () => {
   test.describe.configure({ timeout: 90_000 });
 
@@ -64,6 +73,45 @@ test.describe("Goal card", () => {
     removeTmpDir(PROJECT_PATH);
   });
 
+  // The bar has two goal buttons here, because a goal is alive: it must not run past its edge.
+  for (const theme of ["light", "dark"] as const) {
+    test(`the goal commands never push the board bar past its edge, ${theme}`, async ({ page }, info) => {
+      await page.emulateMedia({ colorScheme: theme });
+      await page.setViewportSize({ width: 3440, height: 1300 });
+      await page.goto(E2E_BASE);
+      await openBoard(page);
+      const bar = page.getByTestId("board-toolbar");
+      await expect(page.getByTestId("goal-card")).toHaveCount(1);
+
+      for (const scope of ["Questo progetto", "Tutti i progetti"]) {
+        await bar.getByRole("button", { name: scope }).click();
+        for (const width of [3440, 1440, 768]) {
+          await page.setViewportSize({ width, height: 900 });
+          const buttons = bar.getByTestId("board-goal-cards-toggle");
+          if (width === 3440) {
+            await expect(buttons).toBeVisible();
+            await expect(bar.getByTestId("board-new-goal")).toBeVisible();
+          }
+          // Below a desktop the bar scrolls by design: there the buttons leave it to the others.
+          if (width === 768) await expect(buttons).toHaveCount(0);
+          else await expect.poll(() => barOverflow(page), { message: `${scope} at ${width}px` }).toBeLessThanOrEqual(1);
+          await openGoalCommands(page);
+          await expect(page.getByTestId("goal-menu-cards-toggle")).toBeVisible();
+          await info.attach(`bar-${scope}-${width}-${theme}`, { body: await page.screenshot({ path: info.outputPath(`bar-${scope.replaceAll(" ", "-")}-${width}-${theme}.png`) }), contentType: "image/png" });
+          await page.keyboard.press("Escape");
+          await expect(page.getByTestId("goal-menu-new")).toHaveCount(0);
+        }
+        await page.setViewportSize({ width: 3440, height: 1300 });
+      }
+
+      // On a phone too, where the board can be mounted again.
+      await page.setViewportSize({ width: 375, height: 800 });
+      await expect(page.getByTestId("board-goal-cards-toggle")).toHaveCount(0);
+      await openGoalCommands(page);
+      await page.screenshot({ path: info.outputPath(`bar-375-${theme}.png`) });
+    });
+  }
+
   test("gathers its cards, opens on the right and is edited there", async ({ page }, info) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(E2E_BASE);
@@ -78,12 +126,15 @@ test.describe("Goal card", () => {
     await expect(board.getByTestId("kanban-columns-row").getByText("Approve the new screen")).toBeVisible();
     await expect(board.getByTestId("kanban-columns-row").getByText("Write the endpoint")).toHaveCount(0);
 
-    await board.getByTestId("board-goal-cards-toggle").click();
+    await openGoalCommands(page);
+    await page.getByTestId("goal-menu-cards-toggle").click();
     await expect(board.getByTestId("kanban-columns-row").getByText("Write the endpoint")).toBeVisible();
-    await board.getByTestId("board-goal-cards-toggle").click();
+    await openGoalCommands(page);
+    await page.getByTestId("goal-menu-cards-toggle").click();
+    await expect(board.getByTestId("kanban-columns-row").getByText("Write the endpoint")).toHaveCount(0);
 
     // The empty goal is not a column card: the goals command lists it.
-    await board.getByTestId("board-new-goal").click();
+    await openGoalCommands(page);
     await expect(page.getByTestId("goal-menu-other")).toContainText("An empty goal");
     await page.keyboard.press("Escape");
 

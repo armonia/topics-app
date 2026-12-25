@@ -61,7 +61,7 @@ import { GoalCard, GoalsLoadError } from './GoalCard';
 import { areaByTask, gatheredIds, isLive, looksForCards } from './goals';
 import { useGoals } from './useGoals';
 import { useGoalGathering } from './useGoalGathering';
-import { GoalToolbar } from './GoalToolbar';
+import { GoalMenuCommands, GoalToolbar, type GoalCommands } from './GoalToolbar';
 import { effectiveLevels, firstLevelFor, groupTasks, leavesOf, NO_VALUE, type GroupKey, type GroupNode } from './boardGrouping';
 import { effectiveDensity, useBoardViewState } from './useBoardViewState';
 import { draftLaneOf } from './draftPreview';
@@ -1237,6 +1237,13 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
     };
   }, [tasks, filters, mode, unlandedTasks.length]);
 
+  const goalCommands: GoalCommands | undefined = goalsShown ? {
+    hasGoals: liveGoals.length > 0, others: goals.filter((g) => !isLive(g)), showProject: mode === 'all',
+    gathering, onGathering: setGathering,
+    onOpen: (key) => { setSelectedId(null); setOpenGoal({ key }); },
+    onNew: () => { setSelectedId(null); setOpenGoal('new'); },
+  } : undefined;
+
   if (loading) {
     // The same skeleton the lazy chunk shows (`LazyPane kind="board"`): the
     // toolbar strip and the five columns at their real geometry, so the chunk
@@ -1324,15 +1331,11 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
           <GroupSelectors
             view={detail} hasProjects={mode === 'all'}
             groupBy={firstLevelFor(detail, groupByPref)} thenBy={thenByPref} onGroupBy={setGroupBy} onThenBy={setThenBy}
+            commands={goalCommands && ((close) => <GoalMenuCommands {...goalCommands} close={close} />)}
           />
         </>}
         <DoneToggle showDone={showDone} onShowDone={setShowDone} />
-        {goalsShown && <GoalToolbar
-          hasGoals={liveGoals.length > 0} others={goals.filter((g) => !isLive(g))} showProject={mode === 'all'}
-          gathering={gathering} onGathering={setGathering}
-          onOpen={(key) => { setSelectedId(null); setOpenGoal({ key }); }}
-          onNew={() => { setSelectedId(null); setOpenGoal('new'); }}
-        />}
+        {goalCommands && <GoalToolbar {...goalCommands} />}
         <div className="ml-auto flex items-center gap-2">
           {hasProject && mode === 'project' && <ScheduledCardsControl projectId={projectId} />}
           {/* THE COUNT IS GONE (asked on 29/08): in "all" mode the toggle two

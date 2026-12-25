@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
 import { Menu } from './Menu';
 // Import RELATIVO e non `@/lib/...`: l'alias lo risolve Vite, non `bun test`, e
@@ -66,6 +66,9 @@ interface SelectProps<T extends string> {
   wrap?: boolean;
   /** `data-testid` sul grilletto — è lui l'ancora del controllo per i test. */
   testId?: string;
+  /** Commands under the options. They are not values: the options keep a listbox
+   *  of their own, and the commands bring their own role. */
+  footer?: (close: () => void) => ReactNode;
 }
 
 const TRIGGER_BASE =
@@ -85,6 +88,7 @@ export function Select<T extends string>({
   className = '',
   wrap = false,
   testId,
+  footer,
 }: SelectProps<T>) {
   const anchorRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
@@ -95,6 +99,34 @@ export function Select<T extends string>({
   const [anchorWidth, setAnchorWidth] = useState(0);
 
   const selected = options.find((o) => o.value === value);
+  const rows = options.map((o) => (
+    <button
+      key={o.value}
+      type="button"
+      role="option"
+      aria-selected={o.value === value}
+      disabled={o.disabled}
+      onClick={() => {
+        setOpen(false);
+        if (o.value !== value) onChange(o.value);
+      }}
+      className={`${POPOVER_ITEM} items-start disabled:cursor-not-allowed disabled:opacity-40`}
+    >
+      {/* Lo spunto occupa il suo posto ANCHE quando è invisibile: senza,
+          le etichette non selezionate scorrerebbero a sinistra e la lista
+          si riallineerebbe a ogni cambio di valore. */}
+      <Check
+        size={13}
+        className={`mt-0.5 flex-shrink-0 ${o.value === value ? 'text-primary' : 'invisible'}`}
+      />
+      <span className="flex min-w-0 flex-col">
+        <span className={o.value === value ? 'text-primary' : undefined}>{o.label}</span>
+        {o.hint && (
+          <span className="text-mini text-app-text-muted">{o.hint}</span>
+        )}
+      </span>
+    </button>
+  ));
 
   return (
     <>
@@ -103,7 +135,7 @@ export function Select<T extends string>({
         type="button"
         role="combobox"
         aria-expanded={open}
-        aria-haspopup="listbox"
+        aria-haspopup={footer ? 'dialog' : 'listbox'}
         aria-label={ariaLabel}
         disabled={disabled}
         data-testid={testId}
@@ -121,38 +153,16 @@ export function Select<T extends string>({
         anchorRef={anchorRef}
         onClose={() => setOpen(false)}
         align={align}
-        role="listbox"
+        role={footer ? 'dialog' : 'listbox'}
         ariaLabel={ariaLabel}
         width={{ anchor: anchorWidth }}
       >
-        {options.map((o) => (
-          <button
-            key={o.value}
-            type="button"
-            role="option"
-            aria-selected={o.value === value}
-            disabled={o.disabled}
-            onClick={() => {
-              setOpen(false);
-              if (o.value !== value) onChange(o.value);
-            }}
-            className={`${POPOVER_ITEM} items-start disabled:cursor-not-allowed disabled:opacity-40`}
-          >
-            {/* Lo spunto occupa il suo posto ANCHE quando è invisibile: senza,
-                le etichette non selezionate scorrerebbero a sinistra e la lista
-                si riallineerebbe a ogni cambio di valore. */}
-            <Check
-              size={13}
-              className={`mt-0.5 flex-shrink-0 ${o.value === value ? 'text-primary' : 'invisible'}`}
-            />
-            <span className="flex min-w-0 flex-col">
-              <span className={o.value === value ? 'text-primary' : undefined}>{o.label}</span>
-              {o.hint && (
-                <span className="text-mini text-app-text-muted">{o.hint}</span>
-              )}
-            </span>
-          </button>
-        ))}
+        {footer ? (
+          <>
+            <div role="listbox" aria-label={ariaLabel}>{rows}</div>
+            {footer(() => setOpen(false))}
+          </>
+        ) : rows}
       </Menu>
     </>
   );
