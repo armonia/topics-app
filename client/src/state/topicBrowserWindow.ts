@@ -477,7 +477,8 @@ function notify(): void {
  */
 function announceArrivals(prev: TopicBrowserWindowState | undefined, next: TopicBrowserWindowState): void {
   for (const id of sheetsArrived(prev, next)) {
-    try { releaseArrivedSheetFromLayout(id); } catch { /* ignore */ }
+    const openedBy = next.tabs.find((t) => t.contextId === id)?.openedBy;
+    try { releaseArrivedSheetFromLayout(id, openedBy); } catch { /* ignore */ }
   }
 }
 
@@ -487,7 +488,8 @@ function announceArrivals(prev: TopicBrowserWindowState | undefined, next: Topic
 // project's restored list is checked against it.
 subscribeRestoredProjectBrowserPanes((contextIds) => {
   for (const id of contextIds) {
-    if (findTopicHoldingSheet(id)) releaseArrivedSheetFromLayout(id);
+    const holder = findTopicHoldingSheet(id);
+    if (holder) releaseArrivedSheetFromLayout(id, getTopicWindow(holder).tabs.find((t) => t.contextId === id)?.openedBy);
   }
 });
 

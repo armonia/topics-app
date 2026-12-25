@@ -47,20 +47,33 @@ describe('releaseArrivedSheetFromLayout (a page put back elsewhere)', () => {
     expect(state.closedStack.some((c) => c.pane.id === 'browser:ctx-w')).toBe(false);
   });
 
-  test('under 768 px the tab stays: there is no window to show the page in', () => {
-    usePaneStore.getState().dispatch({
-      type: 'OPEN_PANE',
-      payload: { id: 'browser:ctx-phone', type: 'browser', title: 'P', groupId: 'g1' },
-    });
+  function onPhone(run: () => void): void {
     const previous = Object.getOwnPropertyDescriptor(globalThis, 'window');
     Object.defineProperty(globalThis, 'window', { configurable: true, value: { innerWidth: 390 } });
     try {
-      expect(releaseArrivedSheetFromLayout('ctx-phone')).toBe(false);
+      run();
     } finally {
       if (previous) Object.defineProperty(globalThis, 'window', previous);
       else delete (globalThis as { window?: unknown }).window;
     }
+  }
+
+  test("under 768 px the tab of a page an agent's open filed stays: there is no window to show it in", () => {
+    usePaneStore.getState().dispatch({
+      type: 'OPEN_PANE',
+      payload: { id: 'browser:ctx-phone', type: 'browser', title: 'P', groupId: 'g1' },
+    });
+    onPhone(() => expect(releaseArrivedSheetFromLayout('ctx-phone', 'agent')).toBe(false));
     expect(usePaneStore.getState().panes['browser:ctx-phone']).toBeDefined();
+  });
+
+  test('under 768 px a page a person took back into the window leaves the tab', () => {
+    usePaneStore.getState().dispatch({
+      type: 'OPEN_PANE',
+      payload: { id: 'browser:ctx-back', type: 'browser', title: 'P', groupId: 'g1' },
+    });
+    onPhone(() => expect(releaseArrivedSheetFromLayout('ctx-back', 'user')).toBe(true));
+    expect(usePaneStore.getState().panes['browser:ctx-back']).toBeUndefined();
   });
 
   test('a page no layout here holds touches nothing', () => {

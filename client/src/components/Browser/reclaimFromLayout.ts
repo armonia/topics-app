@@ -8,6 +8,7 @@
  * store can call it directly, so the release is wired as soon as the store
  * exists, whichever module happened to load it first.
  */
+import type { TopicBrowserOpenedBy } from '../../state/topicBrowserWindow';
 import { usePaneStore } from '../../state/pane/store';
 import { createPaneId } from '../../state/pane/adapters/paneConfig';
 import { reclaimProjectBrowserPane, isProjectBrowserPaneOpen } from '../../state/pane/adapters/projectBrowserPanes';
@@ -43,11 +44,13 @@ export function reclaimPaneFromLayout(contextId: string): void {
  * native view is for a surface that is about to let go, and a mark nobody takes
  * would park the close of a sheet closed in the next seconds.
  *
- * Under 768 px there is no chat window: the tab is the only place this device
- * can show the page, so it stays.
+ * Under 768 px there is no chat window, so the tab is the only place this device
+ * can show a page an agent's open filed in one (`openedBy: 'agent'`): it stays.
+ * A page a person took back into the window lets go of its tab here too, or the
+ * phone's next save would hand it back to the other device's layout.
  */
-export function releaseArrivedSheetFromLayout(contextId: string): boolean {
-  if (typeof window !== 'undefined' && window.innerWidth < 768) return false;
+export function releaseArrivedSheetFromLayout(contextId: string, openedBy?: TopicBrowserOpenedBy): boolean {
+  if (openedBy === 'agent' && typeof window !== 'undefined' && window.innerWidth < 768) return false;
   const paneId = createPaneId('browser', contextId);
   if (!usePaneStore.getState().panes[paneId] && !isProjectBrowserPaneOpen(contextId)) return false;
   beginNativeViewMove(contextId);

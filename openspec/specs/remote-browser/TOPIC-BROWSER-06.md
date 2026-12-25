@@ -7,7 +7,8 @@ project, or on a viewport with no chat window (phones stay with a tab). A page s
 both as a layout pane and as a sheet when the app loads SHALL be left only as a sheet,
 without reloading, unless the pane is the focused one; a pane that appears later is a tab
 another device opened and SHALL be left alone. A viewport under 768 px SHALL never drop
-its tab because the page was filed as a sheet elsewhere. Closing the page from the agent,
+its tab because the page was filed as a sheet elsewhere; a page a person took back
+into the window SHALL leave that tab, as TOPIC-BROWSER-01 asks. Closing the page from the agent,
 or archiving the chat or the sub-agent that owns it, SHALL remove the sheet.
 
 On the desktop app, a page filed for a chat that is not on screen SHALL keep a native view
