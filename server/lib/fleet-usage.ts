@@ -36,7 +36,9 @@
 import { createDetachedLineage } from "./detached-lineage";
 import { createReapedCpu } from "./reaped-children-cpu";
 import { machineCores } from "./machine-cores";
-import { machineCpuPct } from "./machine-cpu";
+import { machineCpuPct, sumTicks, type CpuTicks } from "./machine-cpu";
+import { readProcCpuSeconds } from "./process-times";
+import os from "node:os";
 import {
   type FleetKind,
   type FleetSessionRef,
@@ -346,6 +348,9 @@ export async function snapshot(spawn: PsSpawner = defaultPsSpawner, timeoutMs = 
   for (const r of rows) {
     const fp = procFootprintKB(r.pid);
     if (fp !== null) r.footprintKB = fp;
+    // Linux `ps time=` counts whole seconds: the kernel's own counter has hundredths.
+    const cpu = readProcCpuSeconds(r.pid);
+    if (cpu !== null) r.cpuSeconds = cpu;
   }
   return rows;
 }
@@ -380,6 +385,16 @@ export interface FleetTable {
   at: number;
   rows: PsRow[];
   instantCpu: ((row: PsRow) => number | null) | null;
+  /** The machine's CPU tick counters at the same instant: the total the rows are checked against. */
+  ticks: CpuTicks | null;
+  /** What the registered table probe read at the same instant. */
+  probed: unknown;
+}
+
+/** A reader that must see the machine at the same instant as `ps` (the consumption tree). */
+let tableProbe: ((rows: PsRow[]) => unknown) | null = null;
+export function setFleetTableProbe(fn: ((rows: PsRow[]) => unknown) | null): void {
+  tableProbe = fn;
 }
 let lastTable: FleetTable | null = null;
 
@@ -475,7 +490,11 @@ function finish(
   const reaped = reapedPercent(rows, sessions, nowMs, summary.cpuCores);
   const ours = { ...summary, cpuPercent: summary.cpuPercent + shortLived + reaped };
   const usage = { ...ours, otherCpuPercent: otherFloorFromTicks(ours) };
-  lastTable = { at: nowMs, rows, instantCpu: makeInstantCpu(base, nowMs) ?? null };
+  lastTable = {
+    at: nowMs, rows, instantCpu: makeInstantCpu(base, nowMs) ?? null,
+    ticks: (() => { try { return sumTicks(os.cpus()); } catch { return null; } })(),
+    probed: (() => { try { return tableProbe?.(rows) ?? null; } catch { return null; } })(),
+  };
   cached = usage;
   cachedAt = Date.now();
   return usage;

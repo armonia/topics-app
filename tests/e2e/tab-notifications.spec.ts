@@ -124,8 +124,12 @@ test.describe("Tab Notification Badges", () => {
     await stage(ws, attentionUpdated(`topic:${topicA.id}`, { state: "working", unread: 2 }));
     await expect(tabA.locator("[data-notification-count]")).toHaveCount(0, { timeout: 5000 });
     // A lit subject with no unread still shows one.
-    await stage(ws, attentionUpdated(`topic:${topicA.id}`, { state: "needs-you", reason: "question", unread: 0 }));
+    await stage(ws, attentionUpdated(`topic:${topicA.id}`, { state: "needs-you", reason: "permission", unread: 0 }));
     await expect(tabA.locator("[data-notification-count]")).toHaveAttribute("data-notification-count", "1", { timeout: 5000 });
+    // A question is counted by its own chip (OPENQ-11), once: the number steps back.
+    await stage(ws, attentionUpdated(`topic:${topicA.id}`, { state: "needs-you", reason: "question", unread: 0 }));
+    await expect(tabA.getByTestId("questions-chip").locator("[data-count]")).toHaveAttribute("data-count", "1", { timeout: 5000 });
+    await expect(tabA.locator("[data-notification-count]")).toHaveCount(0);
   });
 
   test("TAB-BADGE-02: badge clears when tab is activated", async ({

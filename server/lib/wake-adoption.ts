@@ -204,3 +204,25 @@ export function launchingChatCanWake(deps: {
     return deps.isProviderHeld(topic.provider || deps.defaultProvider() || "claude-code") ? "wait" : "wake";
   };
 }
+
+/**
+ * May the server carry on, after a restart, the turn this chat has in flight?
+ * An open chat always. An archived one when its last message arrived AFTER a
+ * person archived it: a channel chat is archived to stay out of the sidebar
+ * while people keep writing in it. Read as closed, its running turn was killed
+ * at every restart and never resumed: it stood still until the next message.
+ * Archived with the turn already in flight, it stays closed.
+ */
+export function chatTakesTurns(db: QueryDb, topic: { id?: string; archived?: boolean | number } | null | undefined, sessionKey: string): boolean {
+  if (!topic) return false;
+  if (!topic.archived) return true;
+  if (!topic.id) return false;
+  try {
+    const last = db.query(
+      "SELECT timestamp AS at FROM messages WHERE session_key = ? AND role = 'user' ORDER BY rowid DESC LIMIT 1",
+    ).get(sessionKey) as { at: string } | null;
+    return !!last && launchedSinceRetired(db, topic.id, sessionKey, { startedAt: last.at });
+  } catch {
+    return false;
+  }
+}

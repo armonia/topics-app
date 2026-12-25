@@ -113,6 +113,17 @@ describe("PERMPOL-03 run_command at the start of the process", () => {
     expect(branchOf(live)).toBe("main");
   });
 
+  test.each(["rc-acts", "rc-free"])("%s: the code handed to a shell is read as the line it is, past `-c` and its options", async (sk) => {
+    for (const code of [`git -C ${live} switch other`, "pkill node -f"]) {
+      for (const line of [`bash -c '${code}'`, `bash -c -- '${code}'`, `env bash -o pipefail -c -- "${code}"`, `(true; sh -ec '${code}')`, `eval '${code}'`, `bash -c "sh -c '${code}'"`]) {
+        expect([line, (await start(sk, line)).status]).toEqual([line, 403]);
+      }
+    }
+    expect((await start(sk, `cd ${live} && bash -c 'git switch other'`)).status).toBe(403);
+    expect(branchOf(live)).toBe("main");
+    expect((await start(sk, "bash -c -- 'true && true'")).status).toBe(200);
+  });
+
   test("the folder judged is the one the command runs in", async () => {
     expect((await start("rc-acts", "git switch other", "live")).status).toBe(403);
     expect(branchOf(live)).toBe("main");

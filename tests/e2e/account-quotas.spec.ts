@@ -56,9 +56,12 @@ import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
 import { ARCHIVED_NOTE, CODEX_SUBSCRIPTION_SAY, MUSE_SUBSCRIPTION_SAY, apiCreditEnds, apiCreditRenews, fableReset } from "./helpers/fake-hub-accounts";
 import { E2E_BASE, canonicalTmpRoot } from "./helpers/test-server";
 import { VIDEO_ON } from "./video-evidence";
+import { stubQuotaRate } from "./helpers/quota-rate";
 import { recordVideoIfAllowed } from "./helpers/recording";
 
 hermetic(test);
+
+test.beforeEach(({ page }) => stubQuotaRate(page));
 test.use({ video: VIDEO_ON });
 test.describe.configure({ mode: "serial", timeout: 150_000 });
 
@@ -153,7 +156,7 @@ test.describe("accounts and quotas", () => {
     await expect(week.getByTestId("account-spark")).toHaveAttribute("data-points", "7");
     await expect(week.getByTestId("account-figures")).toHaveAttribute("data-verdict", "measured");
     await expect(week.getByTestId("account-figures")).toContainText("60% interno · 40% esterno");
-    await expect(week.getByTestId("account-figures")).toContainText(/token interni · [\d,]+\s€ a listino · ultimi 7 giorni/);
+    await expect(week.getByTestId("account-figures")).toContainText(/token interni · ultimi 7 giorni/);
     await expect(week.getByTestId("account-figures")).toContainText(/I\/O · .* cache/);
     // Five hours measured on a tenth of the window: an estimate, said as one.
     await expect(a.locator('[data-testid="account-trail"][data-span="fiveH"]').getByTestId("account-figures")).toContainText("misurato sul 10% del periodo: circa 35% esterno");
@@ -463,25 +466,22 @@ test.describe("accounts and quotas", () => {
     await cap.fill("97");
     await cap.press("Enter");
     await expect(cap).toHaveValue("97", { timeout: 10_000 });
-    expect(hub!.posts).toContainEqual({ path: "settings", usageCap7d: 97 });
+    await expect.poll(() => hub!.posts).toContainEqual({ path: "settings", usageCap7d: 97 });
     await cap.fill("90");
     await cap.press("Enter");
     await expect.poll(() => hub!.posts.some((p) => p.path === "settings" && p.usageCap7d === 90)).toBe(true);
     // The cap of every account is the marker of the one with none of its own.
     await expect(card(page, "prof-b").getByTestId("account-bar-week").locator('[title^="Tetto"]')).toHaveAttribute("title", /Tetto 90%/);
     // Every rule says what it does; the strategy in force is explained under its menu.
-    await expect(pane.getByTestId("accounts-rules")).toContainText("Serve solo a mostrare gli importi in euro.");
+    // No amount is shown in money any more, so neither is the rate that converted it.
+    await expect(pane.getByTestId("accounts-rules")).toContainText("Tetto");
+    await expect(pane.getByTestId("accounts-rules")).not.toContainText(/euro|dollar/i);
     // The strategy is shared hub state: an earlier test of the file may have switched it to sticky.
     await expect(pane.getByTestId("accounts-rules")).toContainText(/più margine sul ritmo|Mai cambi in anticipo/);
     // The proxy's trials have a place: the session summary that Agents and jobs reads, the tokens in commits.
     await expect(pane.getByTestId("accounts-rule-sessionMonitor")).toHaveAttribute("aria-checked", "true");
     await pane.getByTestId("accounts-rule-commitTokenUsage").click();
     await expect.poll(() => hub!.posts.some((p) => p.path === "settings" && p.commitTokenUsage === true)).toBe(true);
-    // The dollar to euro rate is saved as typed, with a comma or a point.
-    const rate = pane.getByTestId("accounts-rule-usdEur");
-    await rate.fill("0,95");
-    await rate.press("Enter");
-    await expect.poll(() => hub!.posts.some((p) => p.path === "settings" && p.usdEur === 0.95)).toBe(true);
     // The queue's pause shows with the queue on.
     await expect(pane.getByTestId("accounts-rule-serializeDelayMs")).toHaveCount(0);
 

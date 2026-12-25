@@ -2,7 +2,7 @@
  * What survives a restart: reattach turns, reconcile phases, transcripts and archived sessions, the resume sweep and provider holds.
  */
 import { join } from "path";
-import { wakeVerdict, runningTaskOwnsTopic, stoppedSubagentChat, launchingChatCanWake } from "../lib/wake-adoption";
+import { wakeVerdict, runningTaskOwnsTopic, stoppedSubagentChat, launchingChatCanWake, chatTakesTurns } from "../lib/wake-adoption";
 import { riprendiTurniInterrotti, type CtxRipresa } from "../lib/ripresa-boot";
 import { serverResumeRefusal, whenResumeAllowed } from "../lib/resume-gate";
 import { holdUntilLabel, onProviderHold, configureProviderHoldStore, onPlanUsage, isProviderHeld } from "../lib/provider-hold";
@@ -88,7 +88,7 @@ export function bootReattach(scope: AfterGovernor) {
     for (const { s, sk } of native) {
       if (dispatcherClaimed.has(sk)) continue; // the dispatcher's reconcile owns it
       const topic = ctx.getTopicBySessionKey(sk);
-      if (!topic || topic.archived) {
+      if (!topic || !chatTakesTurns(ctx.db, topic, sk)) {
         // A dead store too: left behind, a later turn of the same key took it for its own.
         console.log(`[chat-reattach] ending native turn ${sk}: ${topic ? "archived topic" : "topic gone"}`);
         try { client.kill(s.id); } catch { /* daemon hiccup: its orphan grace collects it */ }
@@ -107,7 +107,7 @@ export function bootReattach(scope: AfterGovernor) {
     for (const s of live) {
       if (dispatcherClaimed.has(s.id)) continue; // the dispatcher's reconcile owns it
       const topic = ctx.getTopicBySessionKey(s.id);
-      const adoptable = !!topic && !topic.archived;
+      const adoptable = chatTakesTurns(ctx.db, topic, s.id);
       // Il DB dice «nessun turno»? Non basta per uccidere. `partial` è l'OMBRA
       // del turno, non il turno: si perde in tutti i modi (finalizzazioni,
       // riattacchi, la route della storia), e quando si perde su una sessione
@@ -175,7 +175,7 @@ export function bootReattach(scope: AfterGovernor) {
       // si rivelerà di nuovo sbagliato, il log deve dire da quale delle due fonti
       // è arrivata la bugia, non solo che qualcuno è stato ucciso.
       const why = topic
-        ? (topic.archived ? "archived topic" : `no in-flight turn (DB partial=no, broker=${brokerSays})`)
+        ? (!adoptable ? "archived topic" : `no in-flight turn (DB partial=no, broker=${brokerSays})`)
         : "topic gone";
       console.log(`[chat-reattach] reaping idle broker session ${s.id} (${why})`);
       // Its background work past the bound (listed tasks, armed crons) dies with it: the chat says so.
@@ -585,7 +585,7 @@ export function bootReattach(scope: AfterGovernor) {
     .then(() => whenResumeAllowed(WAKES, () => {
       late.mailWakeChat = chatWake({
         route: topicsRouter, isBusy: (sk) => activeStreams.has(sk),
-        chatOpen: (sk) => { const topic = ctx.getTopicBySessionKey(sk); return !!topic && !topic.archived; },
+        chatOpen: (sk) => chatTakesTurns(ctx.db, ctx.getTopicBySessionKey(sk), sk),
         providerHeld: (sk) => isProviderHeld(ctx.getTopicBySessionKey(sk)?.provider || getDefaultProviderName() || "claude-code"),
         log: (m) => console.log(`[mail-wait] ${m}`),
       });
@@ -634,6 +634,7 @@ export function bootReattach(scope: AfterGovernor) {
       route: topicsRouter,
       isBusy: (sk) => activeStreams.has(sk),
       sessionKeyOfTopic: (id) => ctx.getTopicById(id)?.sessionKey ?? null,
+      openerNow: (taskId) => (ctx.db.query("SELECT COALESCE(origin_topic_id, created_by_topic_id) AS id FROM tasks WHERE id = ?").get(taskId) as { id: string | null } | null)?.id ?? null,
       canWake: canWakeLaunchingChat,
       pausedProject: pausedProjectOf("card-outcome-wake"),
       told: createToldStore(ctx.db),

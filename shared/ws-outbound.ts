@@ -37,6 +37,7 @@
  */
 import { z } from 'zod/mini';
 import { AGENT_ACTIONS } from './agent-action';
+import { CLOSE_WAIT_KINDS } from './close-state';
 import { welcomeMessageSchema, formatZodIssues } from './ws-handshake';
 import { attentionHistorySchema, attentionInitSchema, attentionUpdatedSchema, noticeTestSchema } from './ws-outbound-attention';
 
@@ -133,6 +134,8 @@ const streamEndSchema = z.object({
   usagePromptTokens: z.optional(z.number()),
   usageCompletionTokens: z.optional(z.number()),
   costCents: z.optional(z.number()),
+  /** Estimated points of an account's week (100 = the whole week); absent when the quota history cannot tell. */
+  quotaPct: z.optional(z.number()),
   // Il modello del turno, accanto al costo che ha prodotto. Va sul filo per la
   // stessa ragione per cui ci va lo scorporo della cache: la UI mostra il piede
   // del messaggio appena il turno finisce, senza rileggere la history. Assente
@@ -510,6 +513,7 @@ const streamUsageSchema = z.looseObject({
   cacheCreation1hTokens: z.number(),
   /** Costo stimato finora in centesimi, quando il modello e' tariffabile. */
   costCents: z.optional(z.number()),
+  quotaPct: z.optional(z.number()),
   model: z.optional(z.string()),
 });
 
@@ -941,6 +945,20 @@ const openQuestionsUpdatedSchema = z.looseObject({
   ),
 });
 
+// The close verdict of a chat changed: whole, so a window needs no GET. Null when the chat has none any more.
+const closeStateUpdatedSchema = z.looseObject({
+  type: z.literal('close-state:updated'),
+  topicId: z.string(),
+  state: z.nullable(
+    z.looseObject({
+      phase: z.enum(['closable', 'waiting', 'undeclared', 'working']),
+      waits: z.array(z.looseObject({ key: z.string(), kind: z.enum(CLOSE_WAIT_KINDS), label: z.string() })),
+      handoff: z.nullable(z.looseObject({ topicId: z.string(), name: z.string() })),
+      followUp: z.optional(z.literal('missing')),
+    }),
+  ),
+});
+
 const openProjectSchema = z.looseObject({
   type: z.literal('open-project'),
   projectPath: z.string(),
@@ -1012,6 +1030,14 @@ const taskUpdatedSchema = z.looseObject({
   type: z.literal('task:updated'),
   projectId: z.string(),
   task: taskObjectShape,
+});
+
+/** A big card's forecast changed. `forecast` is the body of `GET /api/plan/forecast` (`shared/plan-forecast.ts`). */
+const planForecastSchema = z.looseObject({
+  type: z.literal('plan:forecast'),
+  projectId: z.string(),
+  title: z.string(),
+  forecast: z.looseObject({ computedAt: z.string(), failed: z.boolean() }),
 });
 
 /** A wait for a mail was made, withdrawn or answered: the screens that show waits read them again. */
@@ -1579,6 +1605,8 @@ const OUTBOUND_SCHEMAS = {
   'memory:updated': memoryUpdatedSchema,
   'goal:updated': goalUpdatedSchema,
   'open-questions:updated': openQuestionsUpdatedSchema,
+  'plan:forecast': planForecastSchema,
+  'close-state:updated': closeStateUpdatedSchema,
   'open-project': openProjectSchema,
   'open-tab': openTabSchema,
   'topics:reordered': topicsReorderedSchema,
@@ -1678,6 +1706,8 @@ export const OUTBOUND_FRAME_CLASSES: Record<OutboundType, OutboundFrameClass> = 
   'git:status': 'project',
   'goal:updated': 'global',
   'open-questions:updated': 'global',
+  'plan:forecast': 'board',
+  'close-state:updated': 'global',
   'machine:deleted': 'global',
   'machine:updated': 'global',
   'primary:hold': 'global',

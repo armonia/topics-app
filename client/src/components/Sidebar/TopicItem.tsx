@@ -25,7 +25,7 @@ import { SwapFreezeLabel } from '@/components/Shared/SwapFreezeLabel';
 import { useSwapFreeze } from '@/state/swapFreeze';
 import { rowCommandSequence } from '@/lib/rowCommandOrder';
 import { rowCommand } from '@/lib/closedRows';
-import { sidebarRowCard, ROW_PX, ROW_GAP, ROW_H, ROW_ACTION_BOX, ROW_ACTION_GLYPH, ROW_CHEVRON, ROW_CHEVRON_SLOT, ROW_CARD, ROW_TRAIL, ROW_ACTIONS, ARCHIVED_ROW, TAB_LABEL_TYPE, rowIndent, ON_FILL_TEXT, ON_FILL_TEXT_SOFT } from '@/lib/selectionStyles';
+import { sidebarRowCard, ROW_PX, ROW_GAP, ROW_H, ROW_ACTION_BOX, ROW_ACTION_GLYPH, ROW_CHEVRON, ROW_CHEVRON_SLOT, ROW_CARD, ROW_WIDTH_SCOPE, ROW_CHIPS_BESIDE_QUESTIONS, WIDE_ROW_ONLY, NARROW_ROW_ONLY, ROW_TRAIL, ROW_ACTIONS, ARCHIVED_ROW, TAB_LABEL_TYPE, rowIndent, ON_FILL_TEXT, ON_FILL_TEXT_SOFT } from '@/lib/selectionStyles';
 import { RowSplitMap } from './RowSplitMap';
 import { ClosedRowArchive } from './TabStateRing';
 import { useShiftHeld } from '@/hooks/useShiftHeld';
@@ -34,7 +34,10 @@ import { useLongPress, openContextMenuAt } from '@/hooks/useLongPress';
 import { useTouchDrag } from '@/hooks/useTouchDrag';
 import { useT } from '@/hooks/useT';
 import { WorktreeChip } from './WorktreeChip';
-import { TopicCardsChip, type TopicCardsChipState } from './TopicCardsNest';
+import { QuestionsChip } from './QuestionsChip';
+import { useQuestionsHere } from './questionPlaces';
+import { openChatWithQuestions, NO_QUESTIONS, beyondQuestions, useQuestionsByChat } from '../../state/chatQuestions';
+import { ChildrenChip, TopicCardsChip, type TopicCardsChipState } from './TopicCardsNest';
 import { TopicPagesChip, type TopicPagesChipState } from './TopicPagesNest';
 import { TopicColorDot } from '@/components/Shared/TopicColorDot';
 import { CHANNEL_MARKS } from '@/lib/brandIcons';
@@ -67,7 +70,7 @@ interface TopicItemProps {
    *  gone, folded into this single count. */
   notificationCount?: number;
   onToggle: () => void;
-  onClick: (e: React.MouseEvent) => void;
+  onClick: (e?: React.MouseEvent) => void;
   onDoubleClick: (e: React.MouseEvent) => void;
   onContextMenu: (e: React.MouseEvent) => void;
   onArchive?: (topicId: string, archive: boolean) => void;
@@ -200,6 +203,14 @@ export const TopicItem = memo(function TopicItem({
   // (`useSeenFocusedPane`).
   const attentionTier = useTopicAttentionFill(topic.id);
   const onFill = attentionTier !== null;
+  const questions = useQuestionsByChat().get(topic.id) ?? NO_QUESTIONS;
+  /** Its own, and those of a chat folded away under it. */
+  const here = useQuestionsHere(topic.id);
+  const asks = here.length > 0;
+  /** The number of news beside them; none on the chat in front. */
+  const shownCount = isFocused ? 0 : beyondQuestions(notificationCount, questions);
+  /** In a narrow row the two counts of its children make one chip, for the name's sake. */
+  const foldsChildren = asks && !!subagents && subagents.count > 0 && !!cards;
   const channelMark = CHANNEL_MARKS[topic.icon];
   // `data-attention` and `data-attention-fill` say the same thing now: the
   // tier is lit or it is not. Both stay, so a test reads one state on the row
@@ -420,7 +431,7 @@ export const TopicItem = memo(function TopicItem({
         // ROW_ACTIONS in selectionStyles): senza, il comando in coda non si
         // accende al passaggio del mouse. Il `relative` che gli serve lo porta
         // già `sidebarRowCard`.
-        `group ${ROW_CARD} flex items-center ${ROW_GAP} ${ROW_H} ${ROW_PX} cursor-pointer ${TAB_LABEL_TYPE} select-none`,
+        `group ${ROW_CARD} ${ROW_WIDTH_SCOPE} flex items-center ${ROW_GAP} ${ROW_H} ${ROW_PX} cursor-pointer ${TAB_LABEL_TYPE} select-none`,
         sidebarRowCard({ focused: isFocused, open: isOpen, attention: attentionTier, tab }),
         // Preview panels show italic name
         isPreview && 'italic',
@@ -556,11 +567,18 @@ export const TopicItem = memo(function TopicItem({
       {/* The chat's children, counted in the row itself (17/12): its
           sub-agents and the cards it opened, one chip each, the same chip.
           The chat stays one row; closed, these counts are all that is left of
-          the children, and a chip opens them under it like the chevron. */}
-      {subagents && subagents.count > 0 && <SubagentsChip state={subagents} onFill={onFill} />}
-      {cards && <TopicCardsChip state={cards} onFill={onFill} />}
-      {pages && <TopicPagesChip state={pages} onFill={onFill} />}
-      {worktree && <WorktreeChip worktree={worktree} onFill={onFill} />}
+          the children, and a chip opens them under it like the chevron. The
+          questions come first: they alone wait for the person. */}
+      <span className={here.length > 0 ? ROW_CHIPS_BESIDE_QUESTIONS : 'contents'}>
+      <QuestionsChip topicIds={here} ownId={topic.id} onFill={onFill} onOpen={(id) => (id === topic.id ? onClick() : openChatWithQuestions(id))} />
+      <span className={foldsChildren ? WIDE_ROW_ONLY : 'contents'}>
+        {subagents && subagents.count > 0 && <SubagentsChip state={subagents} onFill={onFill} />}
+        {cards && <TopicCardsChip state={cards} onFill={onFill} />}
+        {pages && <TopicPagesChip state={pages} onFill={onFill} />}
+      </span>
+      {foldsChildren && <span className={NARROW_ROW_ONLY}><ChildrenChip subagents={subagents} cards={cards} onFill={onFill} /></span>}
+      {worktree && <WorktreeChip worktree={worktree} onFill={onFill} yields={asks} />}
+      </span>
 
       {/* Split position — the same proportional mini-map every other sidebar
           row shows, this topic's cell lit, and it comes from the ONE component
@@ -602,7 +620,7 @@ export const TopicItem = memo(function TopicItem({
         {trailDot}
         {/* Notification badge — hidden when focused so the user doesn't see a
             count for the topic they're actively looking at. */}
-        {!isFocused && <NotificationBadge count={notificationCount} variant={onFill ? 'onFill' : 'default'} />}
+        <NotificationBadge count={shownCount} variant={onFill ? 'onFill' : 'default'} />
         {pinned && (
           <span
             className={cn('flex-shrink-0 flex items-center', onFill ? ON_FILL_TEXT_SOFT : 'text-app-text-tertiary')}
@@ -629,12 +647,17 @@ export const TopicItem = memo(function TopicItem({
           </span>
         )}
         <ServerSign services={servers} onFill={onFill} />
-        {work ? <WorkedMinutes work={work} onFill={onFill} /> : !inProgress && (
-          <RelativeTime
-            at={topic.updatedAt}
-            suffix={tr('activity.updatedAgo', { label: '{label}' })}
-            className={cn('flex-shrink-0 text-mini tabular-nums', onFill ? ON_FILL_TEXT_SOFT : 'text-app-text-tertiary')}
-          />
+        {/* Narrow, with questions and the number of news both on the line, the name takes the time's place: "59m ago" alone is three letters of it. */}
+        {(work || !inProgress) && (
+          <span className={asks && shownCount > 0 ? WIDE_ROW_ONLY : 'contents'}>
+            {work ? <WorkedMinutes work={work} onFill={onFill} /> : (
+              <RelativeTime
+                at={topic.updatedAt}
+                suffix={tr('activity.updatedAgo', { label: '{label}' })}
+                className={cn('flex-shrink-0 text-mini tabular-nums', onFill ? ON_FILL_TEXT_SOFT : 'text-app-text-tertiary')}
+              />
+            )}
+          </span>
         )}
         {/* The SAME shared loader the tab bar renders, in the same 16px slot —
             so the sidebar chat row and its tab can't drift in glyph, animation

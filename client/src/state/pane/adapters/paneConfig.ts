@@ -8,6 +8,7 @@ import type { Pane, PaneType } from '../../../types';
 import { generateUUID } from '../../../utils/uuid';
 import { TAB_PANELS, type TabTarget } from '../../../../../shared/tab-link';
 import { parseUtilityPanelType } from './utilityPanelId';
+import { projectRootOf } from '../../projectRoots';
 
 /**
  * Where a pane type can be added from via a tab bar's `+` menu.
@@ -117,7 +118,8 @@ export function getPaneConfig(type: PaneType): PaneConfig {
 
 export function createPaneId(type: PaneType, key?: string): string {
   if (type === 'chat' && key) return `chat:${key}`;
-  if (type === 'project' && key) return `project:${encodeURIComponent(key)}`;
+  // A worktree is never a project: whoever asks for its window gets its project's.
+  if (type === 'project' && key) return `project:${encodeURIComponent(projectRootOf(key))}`;
   if (type === 'browser' && key) return `browser:${key}`;
   if (type === 'terminal' && key) return `terminal:${key}`;
   // Use the polyfilled helper so non-secure contexts (HTTP dev servers,

@@ -29,6 +29,7 @@ import { createCommandAction } from "../schedule/command-action";
 import { createAgentAction } from "../schedule/agent-action";
 import { buildAgentJobTopic } from "../schedule/agent-job-topic";
 import { createAgentChatDoor } from "../schedule/agent-chat-door";
+import { agentChatPin } from "../schedule/unsigned-start";
 import { getDefaultProviderName } from "../providers";
 import { createRegistryRunner } from "../schedule/command-runner";
 import { createJobsService } from "../schedule/jobs-service";
@@ -67,7 +68,7 @@ import { createWorktreeGcRunner } from "../services/worktree-gc-runner";
 import { sweepReportDir } from "../services/worktree-idle-sweep";
 import { announceCleanup } from "../services/cleanup-announce";
 import { getAppSettings } from "../services/app-settings";
-import { hasTrash, moveToTrash } from "../lib/trash";
+import { folderTrash, usesSystemTrash } from "../services/topics-trash";
 import { createWorktreeOfTask } from "../services/task-worktree";
 import { ownedWorktreeRoots } from "../services/worktree-root";
 import { hostname as osHostname } from "node:os";
@@ -83,6 +84,7 @@ import { CLOUD_NODE_BASE_URL, CLOUD_NODE_HOST, CLOUD_NODE_NAME, CLOUD_NODE_TOKEN
 import { cloudCredentialsProbe } from "../providers/claude-cloud/keychain-boot-probe";
 import { cloudCredentialsProbeAsync } from "../providers/claude-cloud/keychain-status";
 import { quietSkip } from "../lib/quiet-mode";
+import { chatTakesTurns } from "../lib/wake-adoption";
 import type { AfterRouters1 } from "./scope";
 import { late } from "./late";
 
@@ -204,6 +206,7 @@ export function bootDispatchPrep(scope: AfterRouters1) {
           const topic = buildAgentJobTopic({
             agents: registryAgents,
             projectPathOf: (projectId) => projectPathOfAnyId(ctx.db, (storeId) => ctx.projectStore.get(storeId)?.path, projectId),
+            policyPin: (unsignedStart, projectPath) => agentChatPin(ctx.db, unsignedStart, projectPath),
             slugify: ctx.slugify, newId: () => crypto.randomUUID(), at: () => scheduleNow().toISOString(),
           }, input);
           ctx.saveSingleTopic(topic);
@@ -232,7 +235,7 @@ export function bootDispatchPrep(scope: AfterRouters1) {
       if (projectId) late.taskDispatcher?.onEnterTodo(projectId, taskId);
     },
     wakeChat: () => late.mailWakeChat,
-    chatOpen: (sessionKey) => { const topic = ctx.getTopicBySessionKey(sessionKey); return !!topic && !topic.archived; },
+    chatOpen: (sessionKey) => chatTakesTurns(ctx.db, ctx.getTopicBySessionKey(sessionKey), sessionKey),
     onChanged: (waitId) => ctx.broadcastToAll({ type: "mail-wait:changed", waitId }),
   });
   late.mailWaits = mailWaits;
@@ -240,9 +243,11 @@ export function bootDispatchPrep(scope: AfterRouters1) {
   const prWaits = createPrWaits({
     db: ctx.db, now: scheduleNow, read: ghPrReader(),
     wakeChat: async (target) => (late.mailWakeChat?.(target) ?? "retry"),
-    chatOpen: (sessionKey) => { const topic = ctx.getTopicBySessionKey(sessionKey); return !!topic && !topic.archived; },
+    chatOpen: (sessionKey) => chatTakesTurns(ctx.db, ctx.getTopicBySessionKey(sessionKey), sessionKey),
     // The chat shows «waiting» while a wait is open: its external waits are read again.
-    onChanged: () => noteExternalWaitChanged(),
+    onChanged: () => { noteExternalWaitChanged(); late.closeStates?.schedule(); },
+    watched: () => late.closeStates?.watchedPullRequests() ?? [],
+    onEnded: (repo, prNumber, state) => late.closeStates?.pullRequestEnded(repo, prNumber, state),
   });
   late.prWaits = prWaits;
   if (!quietSkip("pull request waits")) prWaits.start();
@@ -273,8 +278,9 @@ export function bootDispatchPrep(scope: AfterRouters1) {
     agentJobMode: () => scheduleDelivery.settings().agentJobs,
     // R20: a job turned off or deleted archives its last chat.
     onTurnedOff: (job) => agentAction?.turnedOff(job),
-    // A job an agent made waits in pause: the person is told on the bell, under the job's own subject (R26).
-    onPausedByAgent: (job) => recordSubjectNotice({ subject: jobSubject(job.id), title: `An agent created the job "${job.name}"`, body: "It is paused until you turn it on.", dedupeKey: `agent-job:${job.id}`, lights: false }),
+    // A job made without the person's signature waits in pause: they are told on the bell, under the job's own subject (R26).
+    onPausedByAgent: (job) => recordSubjectNotice({ subject: jobSubject(job.id), title: `The job "${job.name}" waits for you`, body: "It was created without your signature. It is paused until you turn it on.", dedupeKey: `agent-job:${job.id}`, lights: false }),
+    onAgentLimit: (limit) => recordSubjectNotice({ subject: jobSubject("agent-jobs-limit"), title: `${limit} jobs started by agents are on: the limit`, body: "The next one an agent creates or switches on waits for you. Switch off the ones you do not need.", dedupeKey: `agent-jobs-limit:${new Date().toISOString().slice(0, 10)}`, lights: false }),
     projectPath: (projectId) => projectPathOfAnyId(ctx.db, (storeId) => ctx.projectStore.get(storeId)?.path, projectId) ?? null,
     knownChoices: { agents: () => registryAgents().map((a) => a.id) },
   });
@@ -727,10 +733,10 @@ export function bootDispatchPrep(scope: AfterRouters1) {
   const worktreeGc = createWorktreeGcRunner({
     db: ctx.db,
     reportDir: sweepReportDir(),
-    trash: hasTrash() ? (path) => moveToTrash(path) : undefined,
+    trash: folderTrash(ctx.db),
     // The e2e server never tells, so it never gets past the first round.
     announce: process.env.TOPICS_E2E === "1" ? undefined
-      : (paths) => announceCleanup(paths, { dir: sweepReportDir(), language: getAppSettings().outputLanguage, trash: hasTrash(), notify: recordSystemNotice }),
+      : (paths) => announceCleanup(paths, { dir: sweepReportDir(), language: getAppSettings().outputLanguage, trash: usesSystemTrash() ? "system" : "topics", notify: recordSystemNotice }),
     worktreeStore: ctx.worktreeStore,
     worktreeManager: ctx.worktreeManager,
     projectStore: ctx.projectStore,

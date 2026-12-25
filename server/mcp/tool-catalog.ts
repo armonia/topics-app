@@ -7,9 +7,11 @@ import { OUTBOUND_TOOLS } from "./outbound-tools";
 import { COMMAND_TOOLS } from "./command-tools";
 import { SCHEDULE_TOOLS } from "./schedule-tools";
 import { MAIL_TOOLS } from "./mail-read-tools";
+import { BIG_CARD_TOOLS } from "./big-card-tools";
 import { BIND_LOOPBACK_NOTE, runScriptBindNote } from "../../shared/background-work";
 import { SHOW_VIEW_TOOL } from "./view-tools";
 import { PHONE_TEST_TOOL } from "./phone-tools";
+import { CLOSE_STATE_TOOLS } from "./close-state-tools";
 
 /**
  * L'annotazione dei tool che LEGGONO e basta.
@@ -388,6 +390,7 @@ export const TOOLS = [
     },
     annotations: MODIFICA,
   },
+  ...CLOSE_STATE_TOOLS,
   {
     name: "update_task",
     description:
@@ -443,6 +446,7 @@ export const TOOLS = [
     annotations: MODIFICA,
   },
   ...MAIL_TOOLS,
+  ...BIG_CARD_TOOLS,
   {
     name: "hand_card_to_person",
     description:
