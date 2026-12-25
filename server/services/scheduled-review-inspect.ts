@@ -17,6 +17,8 @@ const TEST_FILE = /\.(test|spec)\.[jt]sx?$/;
 const E2E_FOLDER = /(^|\/)e2e\//;
 const TEST_RUN_TIMEOUT_MS = 5 * 60_000;
 const MAX_TEST_FILES = 12;
+/** Folders with their own install: without the client's, every client test fails to import `react`. */
+const PACKAGE_FOLDERS = ["", "client"];
 
 /** Names of the failed tests in a `bun test` log: its `(fail) name` lines. */
 export function failedTestNames(output: string): string[] {
@@ -52,8 +54,11 @@ export async function inspectDelivery(repoPath: string, taskId: string, commit: 
     const add = await git(repoPath, ["worktree", "add", "--detach", dir, commit], SPAWN_TIMEOUT.long);
     if (add.code !== 0) return { kind: "unmeasured", why: `worktree add: ${add.stderr.trim().slice(0, 200)}` };
     // The checkout has no installed packages of its own: the repository's are reused.
-    const modules = join(repoPath, "node_modules");
-    if (existsSync(modules) && !existsSync(join(dir, "node_modules"))) symlinkSync(modules, join(dir, "node_modules"), "junction");
+    for (const folder of PACKAGE_FOLDERS) {
+      const modules = join(repoPath, folder, "node_modules");
+      const link = join(dir, folder, "node_modules");
+      if (existsSync(modules) && existsSync(join(dir, folder)) && !existsSync(link)) symlinkSync(modules, link, "junction");
+    }
     // The code under test is not reviewed yet: it runs with a home and a data folder of its own, never the live ones.
     const home = join(dir, ".review-home");
     mkdirSync(home, { recursive: true });
