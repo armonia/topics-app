@@ -805,14 +805,18 @@ barra in basso sul telefono) SHALL nominare la fase in corso: primo collegamento
 connessione persa, server irraggiungibile (dopo 10 s senza socket), server che si
 riavvia (annunciato dal frame `server:restarting` prima di chiudere), accesso
 revocato (chiusura 4003: definitiva, nessun nuovo tentativo), riallineamento dopo
-la riapertura. Accanto SHALL dire da quanto il filo è caduto, il numero del
-tentativo e fra quanti secondi parte il prossimo, o che un tentativo è in corso, e
+la riapertura. Accanto SHALL dire da quanto il filo è caduto e, dal secondo
+tentativo in poi, il suo numero e fra quanti secondi parte il prossimo, o che un
+tentativo è in corso, e
 SHALL offrire «Riprova ora», che riparte subito e azzera l'attesa.
 
 Lo stato della connessione SHALL avere UNA fonte: lo stato che il gancio della
 socket espone e quello che l'allarme mostra SHALL essere lo stesso, senza un
-secondo stato ritardato accanto. L'allarme SHALL comparire nel render successivo
-al distacco, senza periodo di grazia.
+secondo stato ritardato accanto. Un'interruzione che finisce entro 2 s, all'avvio
+come dopo una perdita e qualunque ne sia la causa, NON SHALL mostrare niente: né
+l'allarme, né la spia, né il riallineamento che la chiude. Oltre i 2 s l'allarme
+SHALL comparire. Un accesso revocato SHALL essere detto subito. La soglia SHALL
+essere una sola, uguale su desktop e telefono.
 
 Un progresso SHALL essere contato solo dove il totale è noto: il riallineamento
 ha tre passi (socket aperta, `welcome`, `ui-state:init`) e si legge «passo N di
@@ -822,10 +826,6 @@ all'avvio, e NON SHALL restare oltre 10 s dall'apertura. Se il server torna su
 una versione diversa, il riallineamento SHALL nominarla. Ogni perdita nuova SHALL
 contare il tempo da sé, non da una perdita precedente. Senza niente da dire
 l'allarme NON SHALL occupare altezza.
-Il primo collegamento all'avvio, finché il primo tentativo è in corso e non è
-fallito, SHALL restare muto per 1 s: un avvio sano non SHALL far comparire e
-sparire la riga (spostava il compositore a ogni ricarica); un primo tentativo
-fallito SHALL essere nominato subito. Non è una grazia sul distacco.
 
 #### Scenario: deploy
 - **GIVEN** il server che annuncia il riavvio e chiude
@@ -843,6 +843,10 @@ fallito SHALL essere nominato subito. Non è una grazia sul distacco.
 #### Scenario: avvio sano
 - **GIVEN** un primo collegamento che riesce
 - **THEN** il riallineamento NON SHALL comparire
+
+#### Scenario: ricaricamento con un collegamento che torna subito
+- **GIVEN** una pagina ricaricata il cui collegamento fallisce e torna entro 2 s
+- **THEN** l'allarme e la spia NON SHALL comparire in nessun fotogramma
 
 ### Requirement: SIDEBAR-COLOR-01 — Il colore scelto per un topic e' uno swatch quadrato, mai un pallino
 
