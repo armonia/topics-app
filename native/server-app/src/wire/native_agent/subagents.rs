@@ -136,7 +136,7 @@ async fn call(app: Arc<App>, method: Method, path: &str, body: String) -> Result
 /// `sendInLine` (`native-subagent-line.ts`): a child's task waits its place
 /// under the machine ceiling, and a chat somebody wrote in meanwhile is waited
 /// out instead of failing the task.
-async fn send_in_line(app: &Arc<App>, session_key: &str, body: String) -> Result<axum::http::Response<Body>, String> {
+async fn send_in_line(app: &Arc<App>, session_key: &str, body: String, retry_busy: bool) -> Result<axum::http::Response<Body>, String> {
     let child = || {
         let key = session_key.to_string();
         app.ctx.db.read_blocking(move |db| Ok(get_subagent_by_session_key(db, &key))).ok().flatten()
@@ -159,7 +159,7 @@ async fn send_in_line(app: &Arc<App>, session_key: &str, body: String) -> Result
     }
     loop {
         let response = call(app.clone(), Method::POST, "/api/chat", body.clone()).await?;
-        if response.status() != StatusCode::CONFLICT || !waited {
+        if response.status() != StatusCode::CONFLICT || !(waited || retry_busy) {
             return Ok(response);
         }
         let (parts, said) = response.into_parts();
@@ -180,14 +180,14 @@ async fn send_in_line(app: &Arc<App>, session_key: &str, body: String) -> Result
     }
 }
 
-impl NativeHost for Host {
-    fn send_turn(&self, session_key: &str, text: &str, client_message_id: &str) -> PortFuture<Result<Option<RouteResponse>, String>> {
+impl Host {
+    fn send(&self, session_key: &str, text: &str, client_message_id: &str, retry_busy: bool) -> PortFuture<Result<Option<RouteResponse>, String>> {
         let host = self.clone();
         let (key, id) = (session_key.to_owned(), client_message_id.to_owned());
         let body = json!({ "sessionKey": key, "messages": [{ "role": "user", "content": text }], "clientMessageId": id }).to_string();
         Box::pin(async move {
             let app = host.app().ok_or("the server is closing")?;
-            let response = send_in_line(&app, &key, body).await?;
+            let response = send_in_line(&app, &key, body, retry_busy).await?;
             let status: StatusCode = response.status();
             let streaming = response.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).is_some_and(|v| v.starts_with("text/event-stream"));
             let mut body = response.into_body();
@@ -219,6 +219,17 @@ impl NativeHost for Host {
             let stream: PortFuture<Result<(), String>> = Box::pin(drain(body));
             Ok(Some(RouteResponse { status: status.as_u16(), error: None, stream: Some(stream) }))
         })
+    }
+
+}
+
+impl NativeHost for Host {
+    fn send_turn(&self, session_key: &str, text: &str, client_message_id: &str) -> PortFuture<Result<Option<RouteResponse>, String>> {
+        self.send(session_key, text, client_message_id, false)
+    }
+
+    fn send_queued_turn(&self, session_key: &str, text: &str, client_message_id: &str) -> PortFuture<Result<Option<RouteResponse>, String>> {
+        self.send(session_key, text, client_message_id, true)
     }
 
     fn abort_turn(&self, session_key: &str) -> PortFuture<Result<(), String>> {

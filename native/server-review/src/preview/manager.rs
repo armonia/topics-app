@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use super::abort::AbortSignal;
 use super::chat::{is_chat_source, ChatState, CHAT_SOURCE_PREFIX};
 use super::gates::preview_port_range;
+use super::idle::Idle;
 use super::types::{ChatPreview, PreviewConfig, PreviewWorktree};
 use crate::ports::preview::{HostResult, PreviewHost, PreviewProcess};
 
@@ -47,6 +48,7 @@ pub(super) struct Inner<H> {
     /// the sweep would close it.
     pub reserved: Mutex<HashSet<u16>>,
     pub chats: Mutex<ChatState>,
+    pub(super) idle: Mutex<Idle>,
 }
 
 /// Cheap to clone: every clone is the same manager. Needs a tokio runtime.
@@ -72,6 +74,7 @@ impl<H: PreviewHost> PreviewManager<H> {
             live: Mutex::default(),
             reserved: Mutex::default(),
             chats: Mutex::default(),
+            idle: Mutex::default(),
         }))
     }
 
@@ -100,6 +103,7 @@ impl<H: PreviewHost> PreviewManager<H> {
     pub(super) fn used_ports(&self) -> HashSet<u16> {
         let mut used: HashSet<u16> = lock(&self.0.live).iter().map(|p| p.port).collect();
         used.extend(lock(&self.0.reserved).iter());
+        used.extend(self.sleeping_ports());
         used
     }
 
@@ -153,6 +157,7 @@ impl<H: PreviewHost> PreviewManager<H> {
 
     /// Closes the preview of a task or of a chat ([`super::chat::chat_source_id`]).
     pub async fn teardown(&self, source_id: &str) {
+        self.release(source_id).await;
         let Some(preview) = self.take_live(source_id) else { return };
         self.clear_idle(source_id);
         self.kill_tree(&preview.process, source_id).await;
@@ -163,7 +168,8 @@ impl<H: PreviewHost> PreviewManager<H> {
     }
 
     pub async fn teardown_all(&self) {
-        let sources: Vec<String> = lock(&self.0.live).iter().map(|p| p.source_id.clone()).collect();
+        let mut sources: Vec<String> = lock(&self.0.live).iter().map(|p| p.source_id.clone()).collect();
+        sources.extend(self.sleeping());
         for source_id in sources {
             self.teardown(&source_id).await;
         }

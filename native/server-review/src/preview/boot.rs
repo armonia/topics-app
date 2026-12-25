@@ -60,8 +60,15 @@ fn rounded_seconds(ms: i64) -> i64 {
 impl<H: PreviewHost> PreviewManager<H> {
     /// As in Bun the used ports are read before the probes, so two boots at the
     /// same instant can pick the same port: the second server then dies on it.
-    async fn pick_port(&self) -> HostResult<Option<u16>> {
+    async fn pick_port(&self, wanted: Option<u16>) -> HostResult<Option<u16>> {
         let used = self.used_ports();
+        // A preview waking up goes back to the port its link points at.
+        if let Some(wanted) = wanted.filter(|port| !used.contains(port)) {
+            if self.0.host.port_free(wanted).await? {
+                lock(&self.0.reserved).insert(wanted);
+                return Ok(Some(wanted));
+            }
+        }
         for port in self.0.range.0..=self.0.range.1 {
             if !used.contains(&port) && self.0.host.port_free(port).await? {
                 lock(&self.0.reserved).insert(port);
@@ -117,7 +124,8 @@ impl<H: PreviewHost> PreviewManager<H> {
         let Some(command) = self.0.host.resolve_command(source_id, &wt)?.filter(|command| !command.cmd.is_empty()) else {
             return no("nessun comando di avvio riconosciuto per questo progetto (né script `dev`/`start` né override)".into());
         };
-        let outcome = self.start(source_id, &wt, &command, signal).await?;
+        let was_on = self.release(source_id).await;
+        let outcome = self.start(source_id, &wt, &command, was_on, signal).await?;
         Ok(Boot { outcome, attempted: true })
     }
 
@@ -126,13 +134,14 @@ impl<H: PreviewHost> PreviewManager<H> {
         source_id: &str,
         wt: &PreviewWorktree,
         command: &PreviewCommand,
+        was_on: Option<u16>,
         signal: Option<&AbortSignal>,
     ) -> HostResult<Result<String, String>> {
         if aborted(signal) {
             return Ok(Err(CANCELLED.into()));
         }
         let (low, high) = self.0.range;
-        let Some(port) = self.pick_port().await? else {
+        let Some(port) = self.pick_port(was_on).await? else {
             self.log(&format!("[preview] no free port in {low}-{high} for {source_id}"));
             return Ok(Err(format!("nessuna porta libera nel pool {low}-{high} (troppe anteprime vive insieme)")));
         };

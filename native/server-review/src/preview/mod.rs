@@ -11,6 +11,7 @@ mod chat_wiring;
 mod command;
 mod engine_install;
 mod gates;
+mod idle;
 mod kind;
 mod manager;
 pub(crate) mod net;
