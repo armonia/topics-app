@@ -104,6 +104,8 @@ function harness() {
    *  `warming` is the state of the first 120 s of a process: readings arriving,
    *  no full window yet. */
   const floor = { memGB: null as number | null, diskGB: 100, warming: false };
+  /** Whether the card's session holds a question its person has not answered. */
+  const ask = { open: false };
   const deps: DispatcherDeps = {
     svc,
     attempts: createTaskAttemptStore(db),
@@ -111,6 +113,7 @@ function harness() {
     createTopic: () => ({ topicId: "topic-new", sessionKey: "topic:new" }),
     createWorktree: async (storeId) => `wt-${storeId}`,
     topicExists: () => true,
+    hasOpenQuestion: () => ask.open,
     runTurn: () => new Promise<TurnEndInfo | void>(() => { /* stays in flight */ }),
     broadcast: (m: OutboundMessage) => {
       const msg = m as { type: string; task?: { id: string } };
@@ -138,7 +141,7 @@ function harness() {
   svc.updateBoardSettings(PID, { autoDispatch: true, dispatchUseWorktree: false });
   svc.setGlobalCap({ auto: false, max: 4 });
   return {
-    db, svc, dispatcher, frames, floor,
+    db, svc, dispatcher, frames, floor, ask,
     /** A RESTART: same database, a brand new dispatcher whose in-memory maps
      *  (`waitingForSlot`, `heldWritten`, the held-block map) are empty. */
     restart: () => {
@@ -364,6 +367,35 @@ describe("a held card across restarts", () => {
       await d.reconcile({ reason: "boot" });
     }
     expect(bootNotes(h, "booted")).toHaveLength(1);
+  });
+
+  /**
+   * Measured on 24/12/2026 on card c0d574dd: 147 identical "was waiting for your
+   * answer" notes in eight hours, one every three minutes. The branch had no
+   * slot, and the 10 s poll reaches it as well as the boot.
+   */
+  it("three boots and three polls 35 minutes apart on an open question leave one note, which does not claim a restart", async () => {
+    const h = harness();
+    h.ask.open = true;
+    heldCard(h.db, "asking");
+    h.db.run("UPDATE tasks SET dispatch_state = 'working' WHERE id = 'asking'");
+    // The pile the old code left behind.
+    for (let i = 0; i < 3; i++) {
+      setSystemTime(new Date(Date.now() + 60_000));
+      h.svc.addComment({ taskId: "asking", author: "system", kind: "service", content: "Server ripartito mentre la card aspettava una tua risposta: non la riprendo da sola, riparte quando rispondi." });
+    }
+    const t0 = Date.now();
+    let d = h.dispatcher;
+    const passes = ["boot", "boot", "boot", "poll", "poll", "poll"] as const;
+    for (const [i, reason] of passes.entries()) {
+      setSystemTime(new Date(t0 + (i + 1) * 35 * 60_000));
+      if (reason === "boot" && i > 0) d = h.restart();
+      await d.reconcile({ reason });
+    }
+    const notes = h.serviceNotes("asking").filter((c) => c.includes("una tua risposta"));
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).not.toContain("Server ripartito");
+    expect(h.task("asking").status).toBe("in_progress");
   });
 
   it("the disk floor across boots, with other figures each time: one note, the current one (memory writes none, KANBAN-97)", async () => {
