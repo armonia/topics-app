@@ -3,7 +3,8 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import type { OpenPullRequest } from "./ci-evidence";
 import { fakePort } from "./ci-evidence.testkit";
 import { cardTag } from "./ci-supersede";
-import { openDraftPullRequest, resetPublishCachesForTests } from "./publish-delivery-branch";
+import { createPublishCardBranch } from "./publish-card-branch";
+import { openDraftPullRequest, publishDeliveryBranch, resetPublishCachesForTests } from "./publish-delivery-branch";
 
 const CARD = "5837be63-aaaa";
 const pr = (number: number, headRefName: string, title: string, isDraft = true): OpenPullRequest => ({
@@ -90,5 +91,73 @@ describe("openDraftPullRequest", () => {
     release();
     await settle(); await settle();
     expect(h.closed).toEqual([11]);
+  });
+});
+
+describe("a branch a merged pull request already carries", () => {
+  beforeEach(() => resetPublishCachesForTests());
+  const MERGED_HEAD = "f".repeat(40);
+  const merged = { number: 5361, state: "MERGED" as const, mergeCommit: "e".repeat(40), headRefOid: MERGED_HEAD, armed: false, dequeued: false, intoDefault: true, mergedAt: "2026-12-24T00:15:00Z" };
+  function landed(originHead: string) {
+    let drafts = 0;
+    const { port } = fakePort({
+      mergedPullRequests: async () => ({ ok: true, value: [merged] }),
+      remoteHead: async () => ({ ok: true, value: originHead }),
+      draftPullRequest: async () => { drafts += 1; return { ok: true, value: { number: 5379, url: "https://github.com/o/r/pull/5379" } }; },
+    });
+    return { port, drafts: () => drafts };
+  }
+
+  test("same head as the merged pull request: no draft", async () => {
+    const h = landed(MERGED_HEAD);
+    const out = await openDraftPullRequest("/repo", "topics/done", CARD, h.port);
+    expect(h.drafts()).toBe(0);
+    expect(out).toMatchObject({ ok: true, url: "https://github.com/o/r/pull/5361", merged: { number: 5361, mergeCommit: merged.mergeCommit } });
+  });
+
+  test("one commit more after the merged pull request: the draft is opened", async () => {
+    const h = landed("d".repeat(40));
+    const out = await openDraftPullRequest("/repo", "topics/more", CARD, h.port);
+    expect(h.drafts()).toBe(1);
+    expect(out).toEqual({ ok: true, url: "https://github.com/o/r/pull/5379" });
+  });
+
+  // The whole publish check, with git and the push faked: the card closes on the merged pull request.
+  async function deliver(reopenedAt: string | null) {
+    const h = landed(MERGED_HEAD);
+    const closed: string[] = [];
+    const comments: string[] = [];
+    const run = async (_cwd: string, args: string[]) => ({ code: 0, stdout: args[0] === "rev-list" ? "3" : MERGED_HEAD, stderr: "" });
+    const refusal = await createPublishCardBranch({
+      resolveRef: async () => ({ repoPath: "/repo", branch: "topics/done" }),
+      card: () => ({ claudeTaskId: undefined, deliveryCommit: null, deliveryBranch: "topics/done", status: "in_progress", reopenedAt }),
+      publishModeOf: () => "github",
+      addComment: () => {},
+      landed: {
+        svc: {
+          settleLanded: ({ taskId }) => { closed.push(taskId); return { status: "done" }; },
+          recordLandingState: () => {},
+          addComment: ({ content }) => { comments.push(content); },
+        },
+        changed: () => {},
+      },
+      publish: (repo, branch, mode, _run, _push, _openPr, commit, taskId) => publishDeliveryBranch(
+        repo, branch, mode, run, async () => ({ ok: true }), (r, b, t) => openDraftPullRequest(r, b, t, h.port), commit, taskId,
+      ),
+    })(CARD);
+    return { refusal, closed, comments, drafts: h.drafts() };
+  }
+
+  test("the card closes as done, with the merged pull request as its proof", async () => {
+    const out = await deliver(null);
+    expect(out.closed).toEqual([CARD]);
+    expect(out.comments.join()).toContain("#5361");
+    expect(out.refusal).toContain("/pull/5361");
+    expect(out.drafts).toBe(0);
+  });
+
+  test("a card reopened after the merge is not closed by it, and still gets no draft", async () => {
+    const out = await deliver("2026-12-24T09:00:00Z");
+    expect(out).toEqual({ refusal: null, closed: [], comments: [], drafts: 0 });
   });
 });

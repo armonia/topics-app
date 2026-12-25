@@ -4,15 +4,18 @@
  * node mirror (`publishedByOrigin`) and the origin's real push are under test.
  */
 import type { PublishMode } from "../../shared/types";
+import { closeCardMergedOnGithub, mergedPrIsCards, type MergedPrSettleSvc } from "./merged-pr-settle";
 import { publishDeliveryBranch, publishedByOrigin } from "./publish-delivery-branch";
 import type { Task } from "./task-shapes";
 
 export interface PublishCardBranchDeps {
   resolveRef: (taskId: string) => Promise<{ repoPath: string; branch: string } | null>;
-  card: (taskId: string) => Pick<Task, "claudeTaskId" | "deliveryCommit" | "deliveryBranch"> | null | undefined;
+  card: (taskId: string) => (Pick<Task, "claudeTaskId" | "deliveryCommit" | "deliveryBranch"> & Partial<Pick<Task, "status" | "landingState" | "reopenedAt" | "projectId">>) | null | undefined;
   publishModeOf: (repoPath: string) => PublishMode | undefined;
   addComment: (input: { taskId: string; author: "system"; kind: "service"; replaces: string; content: string }) => void;
   publish?: typeof publishDeliveryBranch;
+  /** Closes a card whose branch a merged pull request already carries, and tells the clients. */
+  landed?: { svc: MergedPrSettleSvc; changed: (taskId: string) => void };
 }
 
 /** `null` = nothing to refuse; otherwise the refusal for the card. */
@@ -32,6 +35,18 @@ export function createPublishCardBranch(deps: PublishCardBranchDeps) {
       ref.repoPath, ref.branch, deps.publishModeOf(ref.repoPath) ?? "github",
       undefined, undefined, undefined, card.deliveryCommit ?? null, taskId,
     );
+    const merged = outcome.merged;
+    // Sent back after that merge with no new commit: the card goes to review as any other, without a draft.
+    if (deps.landed && merged?.mergeCommit && mergedPrIsCards({ deliveryCommit: merged.headRefOid, reopenedAt: card.reopenedAt }, merged)) {
+      const closed = closeCardMergedOnGithub(deps.landed.svc, {
+        id: taskId, status: card.status ?? "in_progress", landingState: card.landingState ?? null, branch: ref.branch, repoPath: ref.repoPath,
+      }, { ...merged, mergeCommit: merged.mergeCommit, state: "MERGED", inMergeQueue: false, intoDefault: true, ejected: null });
+      deps.landed.changed(taskId);
+      // A card with open steps stays where it is: the delivery then goes on.
+      if (closed?.status === "done") {
+        return `the work of \`${ref.branch}\` is already on main through ${merged.url}: the card is closed as done, there is nothing to deliver. do not set status='review' again`;
+      }
+    }
     if (outcome.prUrl) {
       try {
         deps.addComment({ taskId, author: "system", kind: "service", replaces: "Pull request:", content: `Pull request: ${outcome.prUrl}` });
