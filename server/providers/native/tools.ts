@@ -604,7 +604,7 @@ async function runCommand(
       heavyLease?.release();
       const cpuSeconds = cpuSecondsOf(child);
       if (owner?.sessionKey && cpuSeconds) {
-        recordEndedJob({ pid: child.pid, owner: { kind: "session", sessionKey: owner.sessionKey }, reaper: process.pid, cpuSeconds, at: Date.now() });
+        recordEndedJob({ pid: child.pid, owner: { kind: "chat", sessionKey: owner.sessionKey }, reaper: process.pid, cpuSeconds, at: Date.now() });
       }
       // `exitCode` is null for a command ended by a signal.
       const code = child.exitCode;
