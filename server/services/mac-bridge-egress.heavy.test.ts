@@ -6,7 +6,7 @@
  * The network is played: names resolve from a table, and the "public" address
  * is dialled to a local TLS server.
  *
- * @covers KANBAN-76
+ * @covers BROWSER-SSRF-02
  */
 import { afterAll, beforeAll, expect, it } from "bun:test";
 import { execFileSync } from "node:child_process";

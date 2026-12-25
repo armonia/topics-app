@@ -226,7 +226,10 @@ describe("the proxy server", () => {
   });
 });
 
-/** The guard the bridge screenshot browser goes through (card 8094c6f1). */
+/**
+ * The guard the bridge screenshot browser goes through (card 8094c6f1).
+ * @covers BROWSER-SSRF-02
+ */
 describe("the proxy with an address guard", () => {
   const dialled: string[] = [];
   const names: Record<string, string[]> = {
