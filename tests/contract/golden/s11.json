@@ -283,6 +283,7 @@
    "icon": "TerminalSquare",
    "id": "<uuid>",
    "links": [],
+   "listed": true,
    "model": "claude-contract",
    "name": "Adopted",
    "parentId": null,
@@ -949,6 +950,7 @@
      "icon": "string",
      "id": "string",
      "links": [],
+     "listed": "boolean",
      "model": "string",
      "name": "string",
      "parentId": "null",
@@ -1008,6 +1010,7 @@
      "icon": "string",
      "id": "string",
      "links": [],
+     "listed": "boolean",
      "model": "string",
      "name": "string",
      "parentId": "null",
@@ -1668,7 +1671,7 @@
   },
   "body": {
    "code": "person_only",
-   "error": "only the paired phone approves a key"
+   "error": "only the person approves, with a signature"
   }
  },
  "POST ask for a code without a channel": {
