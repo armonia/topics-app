@@ -50,7 +50,7 @@ function isUserDataKey(key: string): boolean {
   return false;
 }
 
-function isQuotaError(error: unknown): boolean {
+export function isQuotaError(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false;
   const record = error as { name?: unknown; code?: unknown };
   return (

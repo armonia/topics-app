@@ -138,7 +138,8 @@ describe.skipIf(process.platform === "win32")("a node delivery and GitHub's CI, 
         entersAt: async () => false,
       }),
       nodeDeliveryCheckout: async (taskId: string) => {
-        checkouts += 1;
+        // Under CPU load a dropped server of an earlier case can still open one after the reset.
+        if (!server.dead) checkouts += 1;
         return { cwd: dir, head: async () => svc.get(taskId)!.task.deliveryCommit, release: async () => {} };
       },
       checksMemoryFloor: {

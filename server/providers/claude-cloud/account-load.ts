@@ -6,7 +6,7 @@ interface LoadedRun { account?: string; startedAt?: number; done?: boolean; fini
 export function createAccountLoad(deps: {
   now: () => number;
   /** Sessions on disk: after a restart they are not in `runs` until somebody reads them. */
-  persisted: () => Record<string, { account?: string; startedAt?: number }>;
+  persisted: () => Record<string, { account?: string; startedAt?: number; delivered?: boolean }>;
   runs: Map<string, LoadedRun>;
 }) {
   /** Launches chosen and not yet registered: the next choice counts them. */
@@ -19,7 +19,7 @@ export function createAccountLoad(deps: {
       let young = live;
       for (const sid of new Set([...Object.keys(persisted), ...deps.runs.keys()])) {
         const run = deps.runs.get(sid);
-        if ((run?.account ?? persisted[sid]?.account) !== account || run?.done || run?.finished || run?.refused) continue;
+        if ((run?.account ?? persisted[sid]?.account) !== account || run?.done || run?.finished || run?.refused || persisted[sid]?.delivered) continue;
         live++;
         const startedAt = run?.startedAt ?? persisted[sid]?.startedAt;
         if (startedAt !== undefined && deps.now() - startedAt < YOUNG_SESSION_MS) young++;
