@@ -7,7 +7,7 @@
  * @covers MEDIA-05
  */
 import { test } from "./fixtures/layout.fixture";
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "fs";
 import { join } from "path";
 import { goToApp } from "./helpers";
@@ -100,19 +100,24 @@ test.describe("media opens stopped and muted", () => {
     expect(await video.evaluate((v: HTMLVideoElement) => ({ paused: v.paused, muted: v.muted }))).toEqual({ paused: true, muted: true });
 
     // Screens for the design-system gate: the viewer, then the task drawer with
-    // its delivery band, at the four widths.
-    await shoot(page, "media-viewer");
-    await page.getByTestId("lightbox-close").click();
+    // its delivery band, at the four widths. A layout change may remount the
+    // board and drop either surface, so each width reopens what is missing.
+    const lightbox = page.getByTestId("preview-lightbox");
+    await shoot(page, "media-viewer", lightbox, () => page.locator('[data-testid="preview-card"] video').first().click());
+    if (await lightbox.isVisible()) await page.getByTestId("lightbox-close").click();
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.getByTestId("kanban-column-review").getByText("Delivery with a clip").click();
-    await expect(page.getByTestId("task-detail")).toBeVisible({ timeout: 10_000 });
-    await shoot(page, "media-delivery-band");
+    const review = page.getByTestId("kanban-column-review");
+    await shoot(page, "media-delivery-band", page.getByTestId("task-detail"), () => review.getByText("Delivery with a clip").click());
   });
 });
 
-async function shoot(page: Page, name: string): Promise<void> {
+async function shoot(page: Page, name: string, surface: Locator, open: () => Promise<void>): Promise<void> {
   for (const width of [375, 768, 1440, 3440]) {
     await page.setViewportSize({ width, height: 900 });
+    // Give a remount the chance to happen before asking what is on screen.
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    if (!(await surface.isVisible())) await open();
+    await expect(surface).toBeVisible({ timeout: 10_000 });
     await page.screenshot({ path: `test-results/visual-proof/${name}-${width}.png` });
   }
 }
