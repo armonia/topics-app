@@ -45,6 +45,7 @@ forgetStreamTokenRate,
 recordStreamText,
 } from '../state/streamTokenRate';
 import { cacheMessages, clearCachedMessages, getInitialMessages, pruneMessageCache } from './chatMessageCache';
+import { pruneBoardRowsCaches } from '../lib/boardRowsCache';
 import { SSE_FAILSAFE_MS, STREAM_TIMEOUT_MS, SWEEP_EVERY_MS, generateMessageId, getExpiredQueue, getOutboundQueue, isContextMessage, isSessionLoading, isSessionStreaming, isSessionThinking, loadingRef, messagesRef, setLoading, setStoppedByUser, setStreaming, setThinking, stoppedByUserRef, streamingRef, thinkingRef, wasSessionStopped, type LoadHistoryOptions, type SendMessageOptions, type StopSessionOptions } from './chatShared';
 import { HeldToolFacts, patchToolCallOrFollow, withAnnouncedToolCall } from './heldToolFacts';
 import { LiveTurnIds, frameTargetIndex, lateStartContent, liveAssistantIndex, queueLateDelta, shouldFillFromBroadcast, takeLateDeltas, type LateDelta } from './liveTurn';
@@ -106,7 +107,7 @@ export function useChat() {
   // scritture future, ma cio' che e' gia' su disco resta li' — e con la quota
   // piena restano rotte la coda dei messaggi in uscita, le bozze e gli snapshot
   // delle pane.
-  useEffect(() => { pruneMessageCache(); }, []);
+  useEffect(() => { pruneMessageCache(); pruneBoardRowsCaches(); }, []);
 
   // Si dichiara alla sonda di memoria. `messages` e' UN oggetto indicizzato per
   // sessionKey che vive in `App`: il tetto di residenza smonta la pane, ma i

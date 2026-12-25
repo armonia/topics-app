@@ -20,6 +20,8 @@
  * volta inviata — passa già dal server.
  */
 
+import { writeTypedText } from '@/lib/typedTextStorage';
+
 const PREFIX = 'topics:ask-draft:';
 /** Oltre questa età una bozza non interessa più a nessuno: la domanda è morta
  *  con la sessione che l'aveva posta. Serve a non far crescere lo storage
@@ -95,7 +97,8 @@ export function writeAskDraft(toolCallId: string, draft: AskDraft, now = Date.no
   if (!s || !toolCallId) return;
   if (isEmptyDraft(draft)) { s.removeItem(keyOf(toolCallId)); return; }
   try {
-    s.setItem(keyOf(toolCallId), JSON.stringify({ ...draft, savedAt: now } satisfies Stored));
+    const raw = JSON.stringify({ ...draft, savedAt: now } satisfies Stored);
+    writeTypedText(raw.length, () => s.setItem(keyOf(toolCallId), raw));
   } catch {
     // Quota piena: si passa oltre. Perdere la bozza è meglio che far esplodere
     // il pannello mentre l'umano ci sta scrivendo dentro.
