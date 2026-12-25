@@ -178,11 +178,11 @@ test.describe("Sidebar — worktree of a topic", () => {
     const header = page.locator(`[data-worktree-header="${beta.id}"]`);
     await header.hover();
     await page.getByTestId(`worktree-new-topic-${beta.id}`).click();
-    const dialog = page.getByRole("dialog", { name: "New Topic" });
+    const dialog = page.getByRole("dialog", { name: "Nuova chat" });
     await expect(dialog).toBeVisible({ timeout: 10_000 });
     // Not a second picker: the dialog's own radio, already on "pick existing",
     // and its own select, already on this worktree.
-    await expect(dialog.getByRole("radio", { name: /Pick existing worktree/ })).toBeChecked({ timeout: 10_000 });
+    await expect(dialog.getByRole("radio", { name: /Scegli un worktree esistente/ })).toBeChecked({ timeout: 10_000 });
     await expect(dialog.getByRole("combobox", { name: "Worktree" })).toContainText(beta.name);
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();

@@ -91,15 +91,9 @@ export function planCostForWindow(profiles: unknown, days: HubUsageDays, account
   return { usd, plans, unpriced };
 }
 
-/** Saved against the list price and how many times the plans paid for themselves; null ratio when nothing is paid. */
-export function savingOf(listUsd: number, paidUsd: number): { savedUsd: number; ratio: number | null } {
-  return { savedUsd: Math.max(0, listUsd - paidUsd), ratio: paidUsd > 0 ? listUsd / paidUsd : null };
-}
-
-/** The proxy's dollar to euro rate; the proxy's own default when it does not answer. */
-export function exchangeRateOf(settings: unknown): number {
-  const v = isObject(settings) ? num(settings.usdEur) : null;
-  return v !== null && v > 0 ? v : 0.92;
+/** How many times the plans paid for themselves at list price; null when nothing is paid. */
+export function planYield(listUsd: number, paidUsd: number): number | null {
+  return paidUsd > 0 ? listUsd / paidUsd : null;
 }
 
 export interface ChartLayer {
@@ -385,12 +379,4 @@ export function tokenParts(n: number, locale: string): { value: string; unit: st
   if (n >= 1e6) return { value: fmt(n / 1e6, n >= 1e8 ? 0 : 1), unit: 'M' };
   if (n >= 1e3) return { value: fmt(n / 1e3, 0), unit: 'k' };
   return { value: fmt(n, 0), unit: '' };
-}
-
-/** Dollars of the list price as euro at the proxy's rate: whole euro from 100 up, cents below. */
-export function formatCurrency(usd: number, exchangeRate: number, locale: string): string {
-  const v = usd * exchangeRate;
-  return new Intl.NumberFormat(locale === 'it' ? 'it-IT' : 'en-US', {
-    style: 'currency', currency: 'EUR', maximumFractionDigits: Math.abs(v) >= 100 ? 0 : 2, minimumFractionDigits: 0,
-  }).format(v);
 }

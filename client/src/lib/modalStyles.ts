@@ -80,6 +80,10 @@ export const MODAL_VEIL = 'fixed inset-0 bg-black/30 dark:bg-black/50 modal-back
 export const MODAL_PANEL =
   'native-occlude bg-surface rounded-xl shadow-2xl border border-app-border overflow-hidden command-palette-enter';
 
+/** The same card on a phone: a sheet from the bottom edge (`components/Shared/Dialog`). */
+export const MODAL_SHEET =
+  'native-occlude bg-surface rounded-t-xl shadow-2xl border-t border-app-border overflow-hidden bottom-sheet';
+
 /**
  * La variante MOBILE delle superfici di ricerca: una PAGINA, non una scheda che
  * galleggia. Sotto i 768px una scheda centrata e' il peggio dei due mondi. Il

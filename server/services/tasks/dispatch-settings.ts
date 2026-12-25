@@ -8,7 +8,7 @@ import { readGlobalCap, readSpendCaps, readChecksMemFloorGB } from "../dispatch-
 import { projectIsPaused } from "../project-pause";
 
 /** Board-wide dispatch settings: global cap, spend caps, memory floor and the spend ledger. */
-export function createDispatchSettingsMethods(db: Database, shared: ReturnType<typeof createTasksShared>): Pick<TaskService, "getGlobalAutoDispatch" | "setGlobalAutoDispatch" | "getGlobalCap" | "setGlobalCap" | "getSpendCaps" | "setSpendCaps" | "projectPaused" | "getChecksMemFloorGB" | "setChecksMemFloorGB" | "agentSpend" | "agentSpendClearsAt"> {
+export function createDispatchSettingsMethods(db: Database, shared: ReturnType<typeof createTasksShared>): Pick<TaskService, "getGlobalAutoDispatch" | "setGlobalAutoDispatch" | "getGlobalCap" | "setGlobalCap" | "getSpendCaps" | "setSpendCaps" | "projectPaused" | "getChecksMemFloorGB" | "setChecksMemFloorGB" | "agentSpend" | "agentTokens24h" | "agentSpendClearsAt"> {
   const { now, readGlobalDispatch } = shared;
 
   return {
@@ -129,6 +129,17 @@ export function createDispatchSettingsMethods(db: Database, shared: ReturnType<t
       } catch {
         return { cents24h: 0, centsTotal: 0, unpricedCostTokens24h: 0, unpricedCostTokensTotal: 0 };
       }
+    },
+
+    agentTokens24h(): number {
+      try {
+        const since = new Date(Date.parse(now()) - 24 * 60 * 60 * 1000).toISOString();
+        const r = db.prepare(
+          `SELECT SUM(COALESCE(s.cents * 1.0 * t.agent_tokens / NULLIF(t.agent_cost_cents, 0), 0) + s.unpriced_cost_tokens) AS n
+           FROM agent_spend s LEFT JOIN tasks t ON t.id = s.task_id WHERE s.at >= ?`,
+        ).get(since) as { n: number | null } | null;
+        return Math.max(0, Math.round(r?.n ?? 0));
+      } catch { return 0; }
     },
 
     agentSpendClearsAt(capCents: number): number | null {

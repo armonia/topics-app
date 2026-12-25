@@ -120,6 +120,14 @@ function tasksColumnChain(): Column[] {
         cols.push(...parseColumnList(added[1]!, file));
         continue;
       }
+      // A rebuilt column (20261224040000): added aside, the old one dropped, then renamed.
+      const renamed = stmt.match(/ALTER TABLE\s+tasks\s+RENAME COLUMN\s+(\w+)\s+TO\s+(\w+)/i);
+      if (renamed) {
+        const [, from, to] = renamed as unknown as [string, string, string];
+        const col = cols.find((c) => c.name === from);
+        if (col) { col.name = to; col.def = col.def.replaceAll(from, to); }
+        continue;
+      }
       const dropped = stmt.match(/ALTER TABLE\s+tasks\s+DROP COLUMN\s+(\w+)/i);
       if (dropped) {
         const i = cols.findIndex((c) => c.name === dropped[1]);

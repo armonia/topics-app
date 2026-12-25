@@ -6,6 +6,8 @@ import { useEffect, useState } from 'react';
 import { SparkLoader } from './Layout/StreamingIndicator';
 import { loaderActivityForAction } from './Layout/loaderState';
 import { useTopicAction } from '../state/agentActionHooks';
+import { UsageAmount } from './Shared/UsageAmount';
+import { isMeteredProvider } from '../../../shared/provider-labels';
 import { MessageMetaFooter } from './Chat/MessageMetaFooter';
 import { turnClock, formatTurnElapsed } from '../state/turnClock';
 import { phraseAt } from '../lib/thinkingPhrases';
@@ -68,6 +70,8 @@ export function TurnActivityIndicator({
   promptTokens,
   completionTokens,
   costCents,
+  quotaPct,
+  provider,
   cacheReadTokens,
   cacheCreationTokens,
   cacheCreation1hTokens,
@@ -96,6 +100,10 @@ export function TurnActivityIndicator({
   promptTokens?: number | null;
   completionTokens?: number | null;
   costCents?: number | null;
+  /** Estimated points of an account's week this turn has taken so far. */
+  quotaPct?: number | null;
+  /** The engine of the chat: decides whether the cost is real money. */
+  provider?: string | null;
   cacheReadTokens?: number | null;
   cacheCreationTokens?: number | null;
   cacheCreation1hTokens?: number | null;
@@ -316,7 +324,7 @@ export function TurnActivityIndicator({
           data-clock={clock.totalWaitedMs > 0 ? 'worked' : 'total'}
           title={clock.title}
         >
-          · {formatTurnElapsed(clock.primaryMs)}
+          {formatTurnElapsed(clock.primaryMs)}
         </span>
       )}
       {/* Mentre la domanda aspetta, i numeri NON stanno qui: scendono nella
@@ -339,7 +347,7 @@ export function TurnActivityIndicator({
           data-context={context}
           title={tr('turn.multiplier', { calls, ctx: formatTokens(context), total: formatTokens(calls * context), unit: calls === 1 ? tr('turn.call') : tr('turn.calls') })}
         >
-          · {calls} × {formatTokens(context)}
+          {calls} × {formatTokens(context)}
         </span>
       )}
       {liveTokens > 0 && state !== 'waiting' && (
@@ -360,11 +368,18 @@ export function TurnActivityIndicator({
             cacheCreation1hTokens: cacheCreation1hTokens ?? undefined,
           })}
         >
-          · {formatTokens(liveTokens)} token
-          {costCents != null && costCents > 0
-            ? ` · ${costCents / 100 >= 1 ? `$${(costCents / 100).toFixed(2)}` : `$${(costCents / 100).toFixed(4)}`}`
-            : ''}
+          {formatTokens(liveTokens)} token
         </span>
+      )}
+      {/* No `tokens` here: they are the voice just before, the fallback would say them twice. */}
+      {state !== 'waiting' && (
+        <UsageAmount
+          quotaPct={quotaPct}
+          costCents={costCents}
+          metered={isMeteredProvider(provider)}
+          testId="turn-consumption"
+          className="tabular-nums text-app-text-muted shrink-0"
+        />
       )}
       {/* The speed of the answer, in line with the other numbers of the turn. */}
       {sessionKey && state !== 'waiting' && <StreamTokenRateIndicator sessionKey={sessionKey} />}
@@ -389,6 +404,8 @@ export function TurnActivityIndicator({
         promptTokens={promptTokens}
         completionTokens={completionTokens}
         costCents={costCents}
+        quotaPct={quotaPct}
+        provider={provider}
         cacheReadTokens={cacheReadTokens}
         cacheCreationTokens={cacheCreationTokens}
         cacheCreation1hTokens={cacheCreation1hTokens}

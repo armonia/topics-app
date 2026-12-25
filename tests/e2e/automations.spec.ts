@@ -9,7 +9,7 @@
  * here with `page.route`, so the real jarvis-channels is never called), a refused run
  * leaves its reason (CRONUI-01) and a run that works marks its row
  * (CRONUI-01b). Votes, notes and silences reach the hub's feedback log and the
- * detail shows them as read back; «Risolvi tu» reaches the hub's `fix`.
+ * detail shows them as read back; «Fai sistemare» reaches the hub's `fix`.
  *
  * The hub is a fake (helpers/fake-hub.ts with `automations`) on the port the
  * test server reads; the real :3360 is never touched, the names are
@@ -40,6 +40,7 @@ import { goToApp } from "./helpers";
 import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
 import { E2E_BASE, canonicalTmpRoot } from "./helpers/test-server";
 import { VIDEO_ON } from "./video-evidence";
+import { automationHead, openAgentsPlace, openAutomations } from "./helpers/agents-door";
 import { recordVideoIfAllowed } from "./helpers/recording";
 
 hermetic(test);
@@ -129,90 +130,83 @@ test.describe("automations", () => {
     await openSceneInSidebar(request, scene);
   });
 
-  test("the row above the Board opens the view: Decidi tu, Jarvis with its commands, Mac read-only, no Cron panel", async ({ page }, testInfo) => {
+  test("one door above the Board: what waits, what is broken, one list with its commands, the week", async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.emulateMedia({ colorScheme: "dark" });
     const cron = await fakeCron(page);
     await goToApp(page);
     await openMainChat(page, scene!);
 
-    const sidebarRow = page.getByTestId("sidebar-automations");
-    await expect(page.getByTestId("sidebar-automations-tail")).toHaveAttribute("title", "4 da sistemare", { timeout: 20_000 });
+    const door = page.getByTestId("sidebar-agents");
+    await expect(page.getByTestId("sidebar-agents-waiting")).toHaveAttribute("title", /4 da sistemare/, { timeout: 20_000 });
+    await expect(page.getByTestId("sidebar-automations")).toHaveCount(0);
     const board = page.getByTestId("sidebar-board-generale");
-    // One nav row since LAYOUT-43: Automazioni is the first tile, Board comes after it.
-    if (await board.count()) expect((await sidebarRow.boundingBox())!.x).toBeLessThan((await board.boundingBox())!.x);
+    if (await board.count()) expect((await door.boundingBox())!.x).toBeLessThan((await board.boundingBox())!.x);
 
-    // The Cron panel is no longer offered anywhere in the «+» menu.
-    await page.getByTestId("pane-add-menu-trigger").first().click();
-    await expect(page.getByTestId("pane-add-menu")).toBeVisible();
-    await expect(page.getByTestId("pane-add-menu-cron")).toHaveCount(0);
-    await page.keyboard.press("Escape");
+    // An old link to Automations lands on its place, in the one Agents tab.
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "automations" } })));
+    const agents = page.getByTestId("agents-pane");
+    await expect(agents).toHaveAttribute("data-place", "automations", { timeout: 20_000 });
+    await expect(door).toHaveAttribute("aria-selected", "true");
 
-    await sidebarRow.click();
+    // «Now»: the one to decide and the workflow's step wait for you, the broken ones are apart.
+    await agents.getByTestId("agents-place-now").click();
+    const waits = agents.getByTestId("now-waits");
+    const stopped = agents.getByTestId("now-stopped");
+    await expect(waits).toContainText("Riepilogo settimanale su Discord", { timeout: 20_000 });
+    await expect(stopped).toContainText("Indice dei documenti");
+    await expect(stopped).toContainText("Backup");
+    // An agent is already on the backup (the hub's queue); the Jarvis job can be run again.
+    await expect(stopped.getByTestId("now-row").filter({ hasText: "Backup" })).toContainText("Un agente ci sta già lavorando.");
+    await expect(stopped.getByTestId("now-row").filter({ hasText: "Indice dei documenti" }).getByTestId("now-retry")).toBeVisible();
+    // A broken app of the computer is never among the problems.
+    await expect(stopped).not.toContainText("Darkroom");
+    await page.screenshot({ path: testInfo.outputPath("agenti-adesso-1440.png") });
+
+    // The week: by day, never the prompt; a line leads to its row in the list.
+    await agents.getByTestId("now-week").click();
+    const cal = agents.getByTestId("automations-calendar");
+    await expect(cal.getByTestId("automations-calendar-item")).toHaveCount(3);
+    await expect(cal.getByTestId("automations-calendar-day").first()).toContainText("Oggi");
+    await expect(cal).toContainText("Jarvis · WhatsApp");
+    await expect(cal).not.toContainText("PROMPT GREZZO");
+    await cal.getByTestId("automations-calendar-toggle").first().click();
+    await cal.getByTestId("automations-calendar-open-detail").first().click();
+    await expect(agents).toHaveAttribute("data-place", "automations");
+
+    // One list: every system's jobs, the ones that need a look first.
     const pane = page.getByTestId(PANE);
-    await expect(pane).toBeVisible({ timeout: 20_000 });
-    await expect(sidebarRow).toHaveAttribute("aria-selected", "true");
-    // One Automazioni row in the column, the one above the Board: the open tab adds no second one.
-    await expect(page.locator('[role="treeitem"][aria-label="Automazioni"]')).toHaveCount(1);
-    await expect(pane.getByTestId("automations-verdict-title")).toHaveText("4 da sistemare, il resto gira.", { timeout: 20_000 });
-    await expect(pane.getByTestId("automations-verdict")).toContainText("2 da decidere · 2 rotte · 12 in ordine su 16 · 412 giri oggi");
-
-    // «Decidi tu»: the broken and the one waiting on you, oldest first; the
-    // workflow step waiting for an ok is counted apart, under the list.
-    const decide = pane.getByTestId("automations-decide-row");
-    await expect(decide).toHaveCount(3);
-    expect(await decide.evaluateAll((els) => els.map((e) => e.getAttribute("data-key")))).toEqual(["cron:job-week", "launchd:com.example.backup", "cron:job-docs"]);
-    await expect(pane.getByTestId("automations-gates")).toContainText("1 passo di un workflow aspetta un ok");
-    // The hub's index also holds a broken app of the computer and a task waiting
-    // on you, both outside its verdict: the task is no row, the app is one
-    // only in «Computer e app», never in «Decidi tu».
-    await expect(pane.getByTestId("automations-own").locator('[data-testid="automation-row"][data-key="launchd:com.example.darkroom"]')).toHaveCount(1);
+    await pane.getByTestId("automations-search").fill("vecchio");
+    await expect(row(page, "cron:job-old").getByTestId("automation-toggle")).toHaveAttribute("aria-checked", "false", { timeout: 20_000 });
+    await expect(row(page, "cron:job-old").getByTestId("automation-next")).toHaveText("spenta");
+    // The hub says nothing of a switched-off job: its schedule comes from jarvis-channels' list.
+    await automationHead(row(page, "cron:job-old")).click();
+    await expect(page.getByTestId("automation-detail")).toContainText("pianificata: 0 8 * * 1");
+    await expect(page.getByTestId("automation-detail-more")).toBeVisible();
+    await pane.getByTestId("automations-search").fill("");
     await expect(row(page, "launchd:com.example.darkroom")).toHaveCount(1);
     await expect(row(page, "cron:task-quote")).toHaveCount(0);
-    // An agent is already on the backup (the hub's queue); the Jarvis jobs can be run again.
-    await expect(decide.nth(1).getByTestId("automations-decide-fixing")).toHaveText("Un agente ci sta già lavorando.");
-    await expect(decide.nth(1).getByTestId("automations-decide-run")).toHaveCount(0);
-    await expect(decide.nth(2).getByTestId("automations-decide-run")).toBeVisible();
-
-    // Jarvis: every Jarvis job with the three commands, the switched-off one listed off.
-    const jarvis = pane.locator('[data-testid="automations-system"][data-system="jarvis"]');
-    await expect(jarvis.getByTestId("automation-run").first()).toBeEnabled({ timeout: 20_000 });
-    await jarvis.getByTestId("automation-more").click();
-    await expect(row(page, "cron:job-old").getByTestId("automation-toggle")).toHaveAttribute("aria-checked", "false");
-    await expect(row(page, "cron:job-old")).toContainText("spenta");
-    // The hub says nothing of a switched-off job: its schedule, in the detail, comes from jarvis-channels' list.
-    await row(page, "cron:job-old").click();
-    await expect(page.getByTestId("automation-detail")).toContainText("pianificata: 0 8 * * 1");
-    for (const key of ["cron:job-docs", "cron:job-mail", "cron:job-old"]) {
-      await expect(row(page, key).getByTestId("automation-run")).toBeVisible();
-      await expect(row(page, key).getByTestId("automation-remove")).toBeVisible();
-    }
-    // The health finding on a job is Jarvis too, but read-only: it is not a scheduled job.
-    await expect(row(page, "health:job-mail").getByTestId("automation-readonly")).toBeVisible();
     // Mac: read-only, nothing runs or stops a launchd job from here.
-    const mac = pane.locator('[data-testid="automations-system"][data-system="mac"]');
-    await expect(mac.getByTestId("automation-row")).toHaveCount(3);
-    await expect(mac.getByTestId("automation-run")).toHaveCount(0);
-    await expect(mac.getByTestId("automation-readonly")).toHaveCount(3);
+    await expect(row(page, "launchd:com.example.backup").getByTestId("automation-readonly")).toHaveCount(1);
     await expect(row(page, "launchd:com.example.backup").getByTestId("automation-last")).toContainText("exit 1");
     await expect(pane).not.toContainText("Vecchio controllo spento");
-    // The systems all in order fold.
-    expect(await pane.getByTestId("automations-area").evaluateAll((els) => els.map((e) => e.getAttribute("data-system")))).toEqual(["github", "pc"]);
 
-    // The broken job opened: its status, its runs from the hub, «Risolvi tu».
-    await jarvis.getByTestId("automation-row").first().click();
+    // Only what needs a look: the broken, the one to decide and the workflow's step.
+    await pane.getByTestId("automations-filter").getByRole("radio", { name: /Da guardare/ }).click();
+    expect((await pane.getByTestId("automation-row").evaluateAll((els) => els.map((e) => e.getAttribute("data-key")))).sort()).toEqual(["cron:job-docs", "cron:job-week", "launchd:com.example.backup", "lobster:release"]);
+    await pane.getByTestId("automations-filter").getByRole("radio", { name: /Tutte/ }).click();
+
+    // The broken job opened in place: its status, its runs from the hub, the one button that sends an agent.
+    await automationHead(row(page, "cron:job-docs")).click();
     const detail = page.getByTestId("automation-detail");
     await expect(detail).toHaveAttribute("data-key", "cron:job-docs");
     await expect(detail.getByTestId("automation-status")).toContainText("Fallisce da 2 giri");
     await expect(detail.getByTestId("automation-run-row")).toHaveCount(4, { timeout: 15_000 });
     await expect(detail.getByTestId("automation-run-row").first()).toContainText("cartella non trovata");
-    await expect(detail.getByTestId("automation-fix-go")).toBeVisible();
-    // Writing to Jarvis carries the title, the key and the reason, as the hub's page did.
+    await expect(detail.getByTestId("automation-fix-go")).toHaveText("Fai sistemare");
     const href = await detail.getByTestId("automation-jarvis").getAttribute("href");
     expect(href).toMatch(/^https:\/\/example\.com\/assistente\/whatsapp\?text=/);
     expect(decodeURIComponent(href!.split("text=")[1])).toContain("(cron:job-docs): Fallisce da 2 giri");
-    await jarvis.getByTestId("automation-row").first().scrollIntoViewIfNeeded();
-    await pane.evaluate((el) => el.querySelector("section")?.scrollTo(0, 0));
     await page.mouse.move(0, 0);
     await page.screenshot({ path: testInfo.outputPath("vero-automazioni-vista-scuro.png") });
     await page.emulateMedia({ colorScheme: "light" });
@@ -220,11 +214,15 @@ test.describe("automations", () => {
     await page.emulateMedia({ colorScheme: "dark" });
 
     // The three commands reach the cron routes; the run marks its row at once.
-    await row(page, "cron:job-mail").getByTestId("automation-run").click();
+    await pane.getByTestId("automations-search").fill("a");
+    await automationHead(row(page, "cron:job-mail")).click();
+    await row(page, "cron:job-mail").getByTestId("automation-detail-run").click();
     await expect(row(page, "cron:job-mail").getByTestId("automation-last")).toHaveText("eseguita ora");
     await row(page, "cron:job-mail").getByTestId("automation-toggle").click();
     await expect(row(page, "cron:job-mail").getByTestId("automation-toggle")).toHaveAttribute("aria-checked", "false");
-    await row(page, "cron:job-costs").getByTestId("automation-remove").click();
+    await automationHead(row(page, "cron:job-costs")).click();
+    await row(page, "cron:job-costs").getByTestId("automation-detail-more").click();
+    await page.getByTestId("automation-detail-remove").click();
     await page.getByRole("dialog").getByRole("button", { name: "Elimina" }).click();
     await expect(row(page, "cron:job-costs")).toHaveCount(0);
     expect(cron.calls).toEqual([
@@ -235,48 +233,35 @@ test.describe("automations", () => {
 
     // A refused run says why, in Italian, not the scheduler's English.
     cron.refuseRun = true;
-    await row(page, "cron:job-brief").getByTestId("automation-run").click();
+    await automationHead(row(page, "cron:job-brief")).click();
+    await row(page, "cron:job-brief").getByTestId("automation-detail-run").click();
     const refusal = pane.getByTestId("automations-refusal");
     await expect(refusal).toHaveText("Esecuzione non partita: il pianificatore di Jarvis non risponde.");
     await expect(refusal).not.toContainText("Scheduler error");
     await expect(row(page, "cron:job-brief").getByTestId("automation-last")).not.toHaveText("eseguita ora");
 
-    // A system chip: only its rows.
-    await pane.getByTestId("automations-chip-mac").click();
-    await expect(pane.getByTestId("automations-system")).toHaveCount(1);
-    await expect(pane.getByTestId("automations-system")).toHaveAttribute("data-system", "mac");
-    await pane.getByTestId("automations-chip-all").click();
-
-    // The calendar: by day, never the prompt.
-    await pane.getByTestId("automations-tab-calendar").click();
-    const cal = pane.getByTestId("automations-calendar");
-    await expect(cal.getByTestId("automations-calendar-item")).toHaveCount(3);
-    await expect(cal.getByTestId("automations-calendar-day").first()).toContainText("Oggi");
-    await expect(cal).toContainText("Jarvis · WhatsApp");
-    await expect(cal).not.toContainText("PROMPT GREZZO");
-
-    // The detail link leads back to the list tab.
-    await cal.getByTestId("automations-calendar-toggle").first().click();
-    await cal.getByTestId("automations-calendar-open-detail").first().click();
-    await expect(pane.getByTestId("automations-tab-list")).toHaveAttribute("aria-selected", "true");
+    // By system: the same rows under the engine that runs them.
+    await pane.getByTestId("automations-search").fill("");
+    await pane.getByTestId("automations-grouping").click();
+    await page.getByRole("option", { name: "Per sistema" }).click();
+    await expect(pane.locator('[data-testid="automations-group"][data-group="system:mac"]').getByTestId("automation-row").first()).toBeVisible();
   });
 
-  test("votes, notes, a silence and «Risolvi tu» reach the hub and are read back", async ({ page, request }) => {
+  test("votes, notes, a silence and «Fai sistemare» reach the hub and are read back", async ({ page, request }) => {
     await request.post(`${E2E_BASE}/api/hub/e2e-reset`);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.emulateMedia({ colorScheme: "dark" });
     await fakeCron(page);
     await goToApp(page);
-    await page.getByTestId("sidebar-automations").click();
+    await openAutomations(page);
     const pane = page.getByTestId(PANE);
     await expect(row(page, "cron:job-docs")).toBeVisible({ timeout: 20_000 });
-    await row(page, "cron:job-docs").click();
+    await automationHead(row(page, "cron:job-docs")).click();
     const detail = page.getByTestId("automation-detail");
 
     // «Va bene»: the vote of the model read back, the date it was given.
     await detail.getByTestId("automation-vote-ok").click();
     await expect(detail.getByTestId("automation-vote-ok")).toHaveAttribute("aria-pressed", "true", { timeout: 15_000 });
-    await expect(row(page, "cron:job-docs").getByTestId("automation-vote")).toHaveAttribute("data-vote", "ok");
     expect(hub!.feedback.at(-1)).toMatchObject({ kind: "vote", key: "cron:job-docs", v: "ok", fp: "fp-cron:job-docs" });
 
     // «Da cambiare» asks its words before writing.
@@ -303,13 +288,14 @@ test.describe("automations", () => {
     await expect(detail.getByTestId("automation-muted")).toHaveText("Non ti avviso più", { timeout: 15_000 });
     expect(hub!.feedback.at(-1)).toMatchObject({ kind: "mute", key: "cron:job-docs", until: null, why: "avvisa già il controllo di salute" });
 
-    // «Risolvi tu»: the hub's fix with the key, and where the outcome lands.
+    // «Fai sistemare»: the hub's fix with the key, and where the outcome lands.
     await detail.getByTestId("automation-fix-go").click();
     await expect(detail.getByTestId("automation-fix-said")).toHaveText("Affidata a un agente: l'esito arriva nella Cronologia della campanella.");
     expect(hub!.posts.filter((p) => p.path === "fix")).toEqual([{ path: "fix", key: "cron:job-docs" }]);
 
     // A workflow: read-only, its runs with the cost read only when asked.
-    await row(page, "workflow:audit-dipendenze").click();
+    await pane.getByTestId("automations-search").fill("audit");
+    await automationHead(row(page, "workflow:audit-dipendenze")).click();
     await expect(detail).toHaveAttribute("data-key", "workflow:audit-dipendenze");
     await expect(detail.getByTestId("automation-votes")).toHaveCount(0);
     await expect(detail.getByTestId("automation-detail-commands")).toHaveCount(0);
@@ -317,7 +303,73 @@ test.describe("automations", () => {
     await expect(detail.getByTestId("automation-run-cost").first()).toHaveText("2 agenti · 0,42% della settimana");
   });
 
-  test("phone, 390 px: one column, the detail as a sheet, nothing wider than the screen", async ({ browser }, testInfo) => {
+  test("an action that fails says why where it was pressed: «Now» and the agent's page", async ({ page, request }) => {
+    await request.post(`${E2E_BASE}/api/hub/e2e-reset`);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const cron = await fakeCron(page);
+    cron.refuseRun = true;
+    const refuse = (error: string) => ({ status: 500, contentType: "application/json", body: JSON.stringify({ error }) });
+    await page.route("**/api/hub/fix", (route) => route.fulfill(refuse("il freno tiene ferma la coda")));
+    const made = await request.post(`${E2E_BASE}/api/scheduled-jobs`, { data: { name: "Bandi da accendere", createdBy: "external-cli", enabled: false, schedule: { kind: "cron", expr: "0 9 * * *", tz: "UTC" }, action: { kind: "command", argv: ["true"], cwd: "/" } } });
+    const { id } = await made.json() as { id: string };
+    try {
+      await goToApp(page);
+      const pane = await openAgentsPlace(page, "now");
+      const broken = pane.getByTestId("now-stopped").getByTestId("now-row").filter({ hasText: "Indice dei documenti" });
+      await expect(broken).toBeVisible({ timeout: 20_000 });
+
+      await broken.getByTestId("now-fix").click();
+      await expect(pane.getByTestId("automations-fix-refusal")).toHaveText("Non partita: il freno tiene ferma la coda");
+      await pane.getByTestId("automations-fix-refusal").getByRole("button").click();
+      await expect(pane.getByTestId("automations-fix-refusal")).toHaveCount(0);
+
+      await broken.getByTestId("now-retry").click();
+      await expect(pane.getByTestId("automations-refusal")).toContainText("Esecuzione non partita");
+
+      const waiting = pane.getByTestId("now-waits").getByTestId("now-row").filter({ hasText: "Bandi da accendere" });
+      await page.route(`**/api/scheduled-jobs/${id}`, (route) => route.fulfill(refuse(route.request().method() === "PATCH" ? "non si accende" : "non si toglie")));
+      await waiting.getByTestId("now-switch-on").click();
+      await expect(pane.getByTestId("sj-error")).toHaveText("non si accende");
+      await waiting.getByTestId("now-remove").click();
+      await page.getByRole("dialog").getByRole("button", { name: "Elimina" }).click();
+      await expect(pane.getByTestId("sj-error")).toHaveText("non si toglie");
+      await expect(waiting).toBeVisible();
+      await page.screenshot({ path: "test-results/visual-proof/agents-now-refused-1440.png" });
+
+      // Another place starts clean.
+      await pane.getByTestId("agents-place-automations").click();
+      await expect(pane.getByTestId("sj-error")).toHaveCount(0);
+
+      // A row of the hub is open: it has no place for the error of a Topics job, so the page says it.
+      await automationHead(row(page, "cron:job-docs")).click();
+      await pane.getByTestId("automation-row").filter({ hasText: "Bandi da accendere" }).getByTestId("automation-toggle").click();
+      await expect(pane.getByTestId("sj-error")).toHaveText("non si accende");
+    } finally {
+      await page.unrouteAll({ behavior: "ignoreErrors" });
+      await request.delete(`${E2E_BASE}/api/scheduled-jobs/${id}`);
+    }
+  });
+
+  test("the list is asked while the page is on screen, and not behind another tab", async ({ page, request }) => {
+    await request.post(`${E2E_BASE}/api/hub/e2e-reset`);
+    await fakeCron(page);
+    let reads = 0;
+    page.on("request", (r) => { if (r.method() === "GET" && new URL(r.url()).pathname === "/api/scheduled-jobs") reads++; });
+    await goToApp(page);
+    await openAutomations(page);
+    await expect.poll(() => reads, { timeout: 20_000 }).toBeGreaterThan(1);
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "profile" } })));
+    await expect(page.getByTestId("agents-pane")).toBeHidden();
+    // Two beats of the reading, on the page's own clock: at most the read already on its way comes in.
+    const behind = reads;
+    await page.evaluate(() => new Promise((done) => setTimeout(done, 9_000)));
+    expect(reads).toBeLessThanOrEqual(behind + 1);
+    const settled = reads;
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "agents" } })));
+    await expect.poll(() => reads, { timeout: 10_000 }).toBeGreaterThan(settled);
+  });
+
+  test("phone, 390 px: one column, the row opens in place, nothing wider than the screen", async ({ browser }, testInfo) => {
     const ctx = await browser.newContext({
       baseURL: E2E_BASE, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: "dark", locale: "it-IT",
       ...recordVideoIfAllowed({ dir: testInfo.outputPath("phone-video"), size: { width: 390, height: 844 } }),
@@ -332,8 +384,7 @@ test.describe("automations", () => {
         return document.querySelector('[data-testid="automations-pane"]') !== null;
       }), { timeout: 20_000 }).toBe(true);
       const pane = page.getByTestId(PANE);
-      await expect(pane.getByTestId("automations-decide-row")).toHaveCount(3, { timeout: 20_000 });
-      await expect(row(page, "cron:job-docs")).toBeVisible();
+      await expect(row(page, "cron:job-docs")).toBeVisible({ timeout: 20_000 });
       const widths = await page.evaluate(() => ({
         doc: document.documentElement.scrollWidth,
         pane: document.querySelector<HTMLElement>('[data-testid="automations-pane"]')!.scrollWidth,
@@ -343,14 +394,19 @@ test.describe("automations", () => {
       // The phone header: the pane's glyph, its name, the bell. The bell opens
       // the «Da guardare» sheet, so it carries that sheet's number, the same as
       // the list's bell, never the automations' own count.
-      const bell = page.getByTestId("automations-phone-bell");
+      const bell = page.getByTestId("agents-phone-bell");
       await expect(bell).toBeVisible();
+      // The number stays inside the bell's button: above it, the window's edge cut it.
+      const chip = (await page.getByTestId("agents-phone-bell-count").boundingBox())!;
+      const button = (await bell.boundingBox())!;
+      expect(chip.y).toBeGreaterThanOrEqual(button.y);
+      expect(chip.x + chip.width).toBeLessThanOrEqual(button.x + button.width + 0.5);
       const bellName = await bell.getAttribute("aria-label");
       expect(bellName).not.toBeNull();
       const listBell = page.getByTestId("inbox-button");
       if (await listBell.count()) expect(await listBell.first().getAttribute("aria-label")).toBe(bellName);
       // The button row at the bottom never covers the view: the pane ends where the row begins.
-      const paneBox = (await page.getByTestId("automations-pane").boundingBox())!;
+      const paneBox = (await page.getByTestId("agents-pane").boundingBox())!;
       const barBox = (await page.getByTestId("mobile-chrome-bar").boundingBox())!;
       expect(paneBox.y + paneBox.height).toBeLessThanOrEqual(barBox.y + 1);
       await page.screenshot({ path: testInfo.outputPath("vero-automazioni-vista-telefono.png") });
@@ -358,13 +414,12 @@ test.describe("automations", () => {
       await expect(page.getByTestId("inbox-panel")).toBeVisible();
       await page.keyboard.press("Escape");
       await expect(page.getByTestId("inbox-panel")).toHaveCount(0);
-      await pane.getByTestId("automations-decide-row").nth(2).locator("button").first().click();
-      const sheet = page.getByTestId("automation-sheet");
-      await expect(sheet.getByTestId("automation-detail")).toHaveAttribute("data-key", "cron:job-docs");
-      await expect(sheet.getByTestId("automation-detail-run")).toBeVisible();
+      await automationHead(row(page, "cron:job-docs")).click();
+      const opened = row(page, "cron:job-docs").getByTestId("automation-detail");
+      await expect(opened.getByTestId("automation-detail-run")).toBeVisible();
       await page.screenshot({ path: testInfo.outputPath("vero-automazioni-vista-telefono-dettaglio.png") });
-      await sheet.getByTestId("automation-detail-close").click();
-      await expect(sheet).toHaveCount(0);
+      await automationHead(row(page, "cron:job-docs")).click();
+      await expect(opened).toHaveCount(0);
     } finally {
       await ctx.close();
     }

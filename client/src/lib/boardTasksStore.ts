@@ -18,6 +18,7 @@
  * numero.
  */
 import { useSyncExternalStore } from 'react';
+import { cardIsMetered } from './meterReading';
 import { sameJsonValue } from './sameJsonValue';
 import type { BoardTask } from './board';
 import { boardRowsCacheWriter, readBoardRowsCache, serializeBoardRowsCache } from './boardRowsCache';
@@ -239,6 +240,29 @@ export function useBoardTasks(enabled = true): readonly BoardTask[] {
     enabled ? getBoardTasks : noTasks,
     enabled ? getBoardTasks : noTasks,
   );
+}
+
+// One index per list, so the rows of the column that ask share a single pass over it.
+let indexedList: readonly BoardTask[] | null = null;
+let cardByChat: ReadonlyMap<string, BoardTask> = new Map();
+
+function cardOfChat(topicId: string): BoardTask | null {
+  if (indexedList !== tasks) {
+    indexedList = tasks;
+    const byChat = new Map<string, BoardTask>();
+    // A failed card has let go of its agent: what is left is the chat it worked in (`topicId`).
+    for (const t of tasks) if (t.dispatchState === 'failed' && t.status !== 'done' && t.topicId && cardIsMetered(t)) byChat.set(t.topicId, t);
+    // Work going on wins over an old failure in the same chat.
+    for (const t of tasks) if (t.status === 'in_progress' && t.assignedTopicId) byChat.set(t.assignedTopicId, t);
+    cardByChat = byChat;
+  }
+  return cardByChat.get(topicId) ?? null;
+}
+
+/** The card this chat works for, or failed at, or `null`. Wakes the caller only when that card changes. */
+export function useCardOfChat(topicId: string | undefined): BoardTask | null {
+  const read = () => (topicId ? cardOfChat(topicId) : null);
+  return useSyncExternalStore(topicId ? subscribeBoardTasks : noSubscription, read, read);
 }
 
 /** «La prima lettura è tornata?», reattivo (vedi `hasLoadedBoardTasks`). */

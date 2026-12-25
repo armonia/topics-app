@@ -1,5 +1,5 @@
-//! `server/lib/person-key-approval.ts`: the paired phone approves a key before
-//! it is installed. An approval is used once and expires.
+//! `server/lib/person-key-approval.ts`: the person approves a key, or a passkey
+//! of the phone, before it is installed. An approval is used once and expires.
 
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard};
@@ -13,7 +13,7 @@ struct State {
     last_announced: i64,
 }
 
-type Listener = Box<dyn Fn(&str) + Send + Sync>;
+type Listener = Box<dyn Fn(&str, Option<&str>) + Send + Sync>;
 
 #[derive(Default)]
 pub struct PersonKeyApprovals {
@@ -49,11 +49,12 @@ impl PersonKeyApprovals {
         *self.listener.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = listener;
     }
 
-    pub fn announce(&self, fingerprint: &str) {
+    /// `kind` is `Some("passkey")` for a passkey of the phone.
+    pub fn announce(&self, fingerprint: &str, kind: Option<&str>) {
         let listener = self.listener.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(listener) = listener.as_ref() {
             // A dead socket never blocks a check.
-            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| listener(fingerprint)));
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| listener(fingerprint, kind)));
         }
     }
 }

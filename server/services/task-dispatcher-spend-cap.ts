@@ -28,6 +28,7 @@
  */
 import { calculateCostWithCache, modelPrice } from "../usage/pricing";
 import { costTokens } from "../../shared/token-cost";
+import { spendWords } from "../../shared/usage-amount";
 import type { SessionUsage } from "./transcript-usage";
 import type { DispatchSpendStop } from "../../shared/provider-hold";
 
@@ -42,13 +43,17 @@ export interface SpendBrakeDeps {
   spent24hCents(): number;
   /** When that window falls back under `capCents` with no new spend (epoch ms), or `null`. May throw. */
   clearsAtMs(capCents: number): number | null;
+  /** The tokens behind that spend, said when the rate is missing. May throw. */
+  tokens24h?(): number;
+  /** Points of an account's week per dollar of list price; `null` = not measured. May throw. */
+  pointsPerUsd?(): number | null;
   /** The dispatcher's own log, so the two sentences land where the others do. */
   log(message: string): void;
 }
 
-/** Cents to dollars, the way it is written to a person. */
-export function usd(cents: number): string {
-  return `${(cents / 100).toFixed(2)} USD`;
+/** What only words need: a read that fails costs the figure, never the brake. */
+export function quietly(read: (() => number | null) | undefined): number | null {
+  try { return read?.() ?? null; } catch { return null; }
 }
 
 /**
@@ -65,10 +70,11 @@ export function overTaskSpendCap(spentCents: number | null | undefined, perTaskC
   return spent >= perTaskCents;
 }
 
-/** The sentence, written once: the tick brake and the resume brake share it. */
-export function taskSpendMessage(spentCents: number | null | undefined, capCents: number): string {
+/** The sentence, written once: the tick brake and the resume brake share it. In quota, or in tokens without a rate. */
+export function taskSpendMessage(spentCents: number | null | undefined, capCents: number, unit: { tokens?: number | null; pointsPerUsd?: number | null } = {}): string {
+  const { spent, cap } = spendWords({ spentCents: spentCents ?? 0, capCents, ...unit }, "it");
   return (
-    `Tetto di spesa per card raggiunto: ${usd(spentCents ?? 0)} su un tetto di ${usd(capCents)}. ` +
+    `Tetto di consumo per card raggiunto${spent && cap ? `: ${spent} su un tetto di ${cap.replace(/\.$/, "")}` : ""}. ` + // allow-italian: user-facing board comment
     `Il turno successivo non parte. Alza il tetto dalle impostazioni della board, oppure chiudi la card.`
   );
 }
@@ -81,7 +87,7 @@ export interface SpendBrake {
   /** The same brake as numbers for the board's chip, read without a line in the log; `null` = it does not hold. */
   dayStop(): Omit<DispatchSpendStop, "taskIds"> | null;
   /** The per-card brake as a reason, or `null`. */
-  taskBlock(spentCents: number | null | undefined): string | null;
+  taskBlock(spentCents: number | null | undefined, tokens?: number | null): string | null;
 }
 
 /**
@@ -109,11 +115,14 @@ export function createSpendBrake(deps: SpendBrakeDeps): SpendBrake {
     try {
       const spent = deps.spent24hCents();
       if (spent < c.perDayCents) {
-        if (lastSpendBlock) deps.log("coda ripartita: la spesa delle ultime 24 ore è rientrata sotto il tetto");
+        if (lastSpendBlock) deps.log("coda ripartita: il consumo delle ultime 24 ore è rientrato sotto il tetto");
         lastSpendBlock = false;
         return null;
       }
-      const reason = `spesa: ${usd(spent)} negli ultimi 24h su un tetto di ${usd(c.perDayCents)}`;
+      const w = spendWords({ spentCents: spent, capCents: c.perDayCents, tokens: quietly(deps.tokens24h), pointsPerUsd: quietly(deps.pointsPerUsd) }, "it");
+      const reason = w.spent && w.cap
+        ? `consumo: ${w.spent} nelle ultime 24h su un tetto di ${w.cap}` // allow-italian: fragment shown on the card
+        : "consumo: oltre il tetto delle ultime 24h"; // allow-italian: fragment shown on the card
       if (!lastSpendBlock) deps.log(`coda ferma — ${reason}`);
       lastSpendBlock = true;
       return reason;
@@ -133,10 +142,10 @@ export function createSpendBrake(deps: SpendBrakeDeps): SpendBrake {
   }
 
   /** The per-card brake as a REASON, for the door that wants one (the resume). */
-  function taskBlock(spentCents: number | null | undefined): string | null {
+  function taskBlock(spentCents: number | null | undefined, tokens?: number | null): string | null {
     const c = caps();
     if (c.perTaskCents <= 0) return null;
-    return overTaskSpendCap(spentCents, c.perTaskCents) ? taskSpendMessage(spentCents, c.perTaskCents) : null;
+    return overTaskSpendCap(spentCents, c.perTaskCents) ? taskSpendMessage(spentCents, c.perTaskCents, { tokens, pointsPerUsd: quietly(deps.pointsPerUsd) }) : null;
   }
 
   return { caps, dayBlock, dayStop, taskBlock };

@@ -13,6 +13,8 @@ interface ChatPreviewContext {
   live: Map<string, { taskId: string; port: number; url: string }>;
   log(msg: string, err?: unknown): void;
   teardown(sourceId: string): Promise<void>;
+  /** Closes it until somebody opens the link again. */
+  sleep(sourceId: string): Promise<void>;
   bootPreview(sourceId: string): Promise<{ preview: { url: string; port: number } | null; reason: string | null; attempted: boolean }>;
   worktreeFor(sourceId: string): PreviewWorktree | null;
   isEvidencePage(page: { status: number; body: string }): boolean;
@@ -36,7 +38,7 @@ export function createChatPreviews(ctx: ChatPreviewContext) {
     const t = setTimeout(() => {
       chatTimers.delete(key);
       ctx.log(`[preview] chat ${topicId} idle: switching its preview off`);
-      void ctx.teardown(key);
+      void ctx.sleep(key);
     }, chatIdleMs);
     (t as { unref?: () => void }).unref?.();
     chatTimers.set(key, t);

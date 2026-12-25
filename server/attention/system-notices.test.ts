@@ -66,4 +66,11 @@ describe("a system notice", () => {
     recordSystemNotice({ key: "restart-held", cycle: "watch:1", title: "Riavvio trattenuto" });
     expect(all()).toEqual([{ kind: "system", title: "Riavvio trattenuto", target_kind: null, group_key: "system:restart-held" }]);
   });
+
+  it("says whether the row was written: a caller that acts on it must not take silence for a yes", () => {
+    expect(recordSystemNotice({ key: "told", cycle: "1", title: "a" })).toBe(true);
+    expect(recordSystemNotice({ key: "told", cycle: "1", title: "b" })).toBe(true);
+    configureAttentionStore({ broadcast: () => {}, recordRow: () => { throw new Error("db"); } });
+    expect(recordSystemNotice({ key: "told", cycle: "2", title: "c" })).toBe(false);
+  });
 });

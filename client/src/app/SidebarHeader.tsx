@@ -13,7 +13,7 @@ import { WindowControls } from '../components/Shared/WindowControls';
 import { PaneAddMenu } from '../components/Shared/PaneAddMenu';
 import { SidebarToggleButton } from '../components/Shared/SidebarToggleButton';
 import { shortcut, usesCtrl } from '../lib/shortcutLabel';
-import { GLYPH_KBD_PADDING, ROW_INSET, ROW_PX, TAB_BUTTON, TAB_BUTTON_SQUARE, chromeRowPx, tabButton } from '../lib/selectionStyles';
+import { GLYPH_KBD_PADDING, ROW_INSET, ROW_PX, SIDEBAR_FLOAT_GROUND, TAB_BUTTON, TAB_BUTTON_SQUARE, chromeRowPx, tabButton } from '../lib/selectionStyles';
 import type { useWebSocket } from '../hooks/useWebSocket';
 import type { TopicsMenuState } from './useTopicsMenu';
 import { Inbox } from './lazyHosts';
@@ -164,6 +164,7 @@ export function SidebarHeader({
             height: chromeRowPx(tabStrip),
           }}
         >
+          <span aria-hidden className={SIDEBAR_FLOAT_GROUND} />
           {/* ONE STEP FROM EDGE TO EDGE. The pair at the other end of this row
               (search and add) sits at `gap: ROW_INSET`; the lights, the word
               and the bell on this end use the same 6px, so a ruler across the

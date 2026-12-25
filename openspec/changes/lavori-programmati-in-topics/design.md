@@ -63,7 +63,7 @@ Ogni regola ha un numero: le tracce e i test la citano. Dove una regola nasce da
 ## Porte e freni
 **R25. API** `/api/scheduled-jobs`: elenco, crea (anche con id e stato iniziale dati), modifica, cancella, esegui subito, giri. Cancellare un lavoro con un giro in corso lo ferma (`cancelled`, niente consegna). Gli ospiti non ci arrivano.
 
-**R26. Agenti.** Strumenti per creare, elencare, eseguire, mettere in pausa, cancellare. Impostazione `ask | auto`, default `ask`: il lavoro nasce in pausa e chiede conferma in campanella. Un lavoro con consegna creato da un agente nasce sempre in pausa. Non è un confine di sicurezza: un agente ha già una shell.
+**R26. Agenti.** Strumenti per creare, elencare, eseguire, mettere in pausa, cancellare. Impostazione `ask | auto`, default `ask`: il lavoro chiesto acceso senza la firma della persona nasce in pausa e chiede conferma in campanella, qualunque nome porti `createdBy`. Con `auto` parte da solo, anche con una consegna, e un agente può riaccenderlo. Passare da `ask` ad `auto` chiede la firma della persona (PERSON-SIG-16). Non è un confine di sicurezza: un agente ha già una shell.
 
 **R27. Freni in un posto solo.** Per l'azione `agent` il motore chiama `dispatchBrakes()` filtrata per provider (`lib/provider-hold.ts:403-417`), non `isProviderHeld`: un lavoro programmato rispetta il muro della board e il freno anticipato, cioè non spende la riserva della persona. Il progetto in pausa (card 79ab687d) e il tetto di R10 si aggiungono lì.
 

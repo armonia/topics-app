@@ -894,6 +894,7 @@
     "firstRunDoneAt": "null",
     "gcForeign": "null",
     "keepAwakeEnabled": "null",
+    "heatControlEnabled": "null",
     "machineHealth": "null",
     "mailboxes": "null",
     "memGateCompressorPct": "null",
@@ -913,6 +914,7 @@
     "profileShareToken": "null",
     "quotaDefaultLimit": "null",
     "quotaDefaultUnit": "null",
+    "relayedTurnOpenings": "null",
     "reservedAskClasses": "null",
     "scheduleWakeEnabled": "null",
     "scheduledDelivery": "null",
@@ -1223,6 +1225,7 @@
    "families": [],
    "labelOnly": [],
    "newProjectDir": "string",
+   "orphanedMembers": [],
    "projects": [
     {
      "name": "string",
@@ -1257,6 +1260,7 @@
     "unit": "string",
     "value": "number"
    },
+   "agentPayment": "string",
    "agentSpendCents24h": "number",
    "agentSpendCentsTotal": "number",
    "agentUnpricedCostTokens24h": "number",
@@ -1395,6 +1399,7 @@
     "firstRunDoneAt": "null",
     "gcForeign": "null",
     "keepAwakeEnabled": "null",
+    "heatControlEnabled": "null",
     "machineHealth": "null",
     "mailboxes": "null",
     "memGateCompressorPct": "null",
@@ -1414,6 +1419,7 @@
     "profileShareToken": "null",
     "quotaDefaultLimit": "null",
     "quotaDefaultUnit": "null",
+    "relayedTurnOpenings": "null",
     "reservedAskClasses": "null",
     "scheduleWakeEnabled": "null",
     "scheduledDelivery": "null",

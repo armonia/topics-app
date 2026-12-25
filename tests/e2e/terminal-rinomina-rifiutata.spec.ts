@@ -65,7 +65,7 @@ test.describe.serial("Rinomina di una tab terminale · il rifiuto si vede", () =
     await expect(renameItem).toBeVisible({ timeout: 3_000 });
     await renameItem.click();
 
-    const editor = page.locator('input[placeholder="Nuovo nome"]');
+    const editor = tab.getByTestId("rename-field");
     await expect(editor).toBeVisible({ timeout: 2_000 });
     await editor.fill(`rifiutato-${Date.now()}`);
     await editor.press("Enter");

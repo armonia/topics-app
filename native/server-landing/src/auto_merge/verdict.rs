@@ -1,6 +1,7 @@
 //! May a card land with nobody pressing the button. Pure: every refusal has a
 //! reason, for the log, and leaves the card in review.
 
+use topics_server_core::step_owners::StepOwners;
 use serde::{Deserialize, Serialize};
 
 use super::text::{filled, head};
@@ -32,6 +33,14 @@ pub struct AutoLandCard {
     pub labels: Vec<CardLabel>,
     /// `yes` and `no` replace the board's switch, and only that.
     pub auto_merge_intent: Option<String>,
+    /// A person took the card.
+    pub held: Option<bool>,
+    /// The owners in force on the card.
+    pub owners: Option<StepOwners>,
+    /// The commit a person cleared, when the review is theirs.
+    pub person_review_ok: Option<String>,
+    /// The AI resolved a conflict and a person is asked before the land.
+    pub conflict_asked: Option<bool>,
     pub checks_state: Option<String>,
     pub checks_commit: Option<String>,
     pub checks: Option<Vec<CardCheck>>,
@@ -71,8 +80,16 @@ pub fn scheduled_review_cmd(commit: &str) -> String {
 pub fn auto_land_verdict(rules: &dyn ThreadRules, card: &AutoLandCard, board: &AutoLandBoard, thread: &[ThreadComment], delegated: bool) -> Result<(), String> {
     let refuse = |when: bool, reason: &str| if when { Err(reason.to_owned()) } else { Ok(()) };
     refuse(card.status != "review" || card.archived == Some(true), "the card is not in review")?;
+    refuse(card.held == Some(true), "a person took the card")?;
     let intent = card.auto_merge_intent.as_deref().unwrap_or("board");
     refuse(intent == "no", "the card's own auto-merge intent is off")?;
+    let owner = |pick: fn(&StepOwners) -> &str| card.owners.as_ref().map(pick);
+    refuse(intent == "ai_ask" || owner(|o| &o.approval) == Some("ai_ask"), "the approval asks a person after the AI's verdict")?;
+    refuse(owner(|o| &o.approval) == Some("person"), "the approval is a person's")?;
+    refuse(owner(|o| &o.work) == Some("ai_ask") || owner(|o| &o.review) == Some("ai_ask"), "the AI's work waits for a person's yes")?;
+    refuse(card.conflict_asked == Some(true), "the AI resolved a conflict and asks a person before landing")?;
+    let person_reviewed = card.person_review_ok.as_deref().is_some_and(|ok| !ok.is_empty() && same_commit(Some(ok), card.delivery_commit.as_deref()));
+    refuse(owner(|o| &o.review) == Some("person") && !person_reviewed, "the review is a person's and they have not cleared this commit")?;
     refuse(intent == "board" && !board.auto_merge, "the board's automatic merge is off")?;
     refuse(board.declared_checks < 1, "the board declares no bar")?;
 

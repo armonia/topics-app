@@ -300,6 +300,7 @@ test("loader states in the Agents pane: a session at work and one waiting on its
     await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "agents" } })));
     const pane = page.getByTestId("agents-pane");
     await expect(pane).toBeVisible({ timeout: 15_000 });
+    await pane.getByTestId("agents-place-agent").first().click();
     const sessionOf = (name: string) => pane.getByTestId("agents-session").filter({ hasText: name });
     await expect(sessionOf(`E2E-AgenteLavora-${STAMP}`).locator('[data-loader-state="working"]')).toBeVisible({ timeout: 15_000 });
     await expect(sessionOf(`E2E-AgenteAspetta-${STAMP}`).locator('[data-loader-state="pending"]')).toBeVisible({ timeout: 15_000 });
@@ -307,7 +308,7 @@ test("loader states in the Agents pane: a session at work and one waiting on its
     await expect(sessionOf(`E2E-AgenteAspetta-${STAMP}`).locator('[data-loader-state="working"]')).toHaveCount(0);
     await expect(sessionOf(`E2E-AgenteAspetta-${STAMP}`).getByTestId("agents-session-state")).toHaveText("Aspetta un sottoagente");
     await expect(sessionOf(`E2E-AgenteLavora-${STAMP}`).getByTestId("agents-session-state")).toHaveText("sta lavorando");
-    // The counts apart: one at work, one waiting on its work, in the agent's header and on the sidebar tile.
+    // The counts apart: one at work, one waiting on its work, on the agent's page and on the sidebar tile.
     const counts = pane.getByTestId("agents-group-counts");
     await expect(counts).toContainText("1 al lavoro");
     await expect(counts.getByTestId("agents-group-pending")).toHaveText("1 in attesa");

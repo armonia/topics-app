@@ -217,7 +217,7 @@ test.describe("Chat — superfici e affordance, misurate", () => {
     // sbilanciarla di sei pixel, e si vedeva.
     const forma = await freccia.evaluate((el) => {
       const r = el.getBoundingClientRect();
-      return { w: Math.round(r.width), h: Math.round(r.height), badge: !!el.querySelector("span") };
+      return { w: Math.round(r.width), h: Math.round(r.height), badge: !!el.textContent?.trim() };
     });
     if (!forma.badge) {
       expect(Math.abs(forma.w - forma.h), `senza conteggio dev'essere un cerchio (${forma.w}x${forma.h})`).toBeLessThanOrEqual(1);

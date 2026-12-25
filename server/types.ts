@@ -2,6 +2,7 @@ import type { ServerWebSocket } from "bun";
 import type { Database } from "bun:sqlite";
 import type { OutboundMessage } from "../shared/ws-outbound";
 import type { Principal } from "./lib/grants-query";
+import type { ChatJobs } from "./lib/chat-job-enable";
 import type { ApproveCardAsPerson, ApprovableCardsFor } from "./lib/chat-card-approval";
 
 // Re-export so existing imports `from "./types"` keep resolving.
@@ -124,6 +125,8 @@ export interface WSData {
    *  pane's executor, which counts as an attached pane only once
    *  `_nativeDelegate` is set, and never needs the screencast. */
   expectsExecutor?: boolean;
+  /** The socket opened with `?background=`: the executor of a page no window is showing. */
+  backgroundHost?: import("../shared/browser-ws-messages").BackgroundHostKind;
   /** The viewer's last render_mode said a native pane hosted this context. */
   expectsNativeHost?: boolean;
   /** WebRTC shared-session transport — the set of webrtc-bridge peer ids this WS
@@ -220,7 +223,7 @@ export interface ThreadSkeletonNode {
   activeBranchIndex: number;
   /** Only with `forPrompts`: the role of the row... */
   role?: "user" | "assistant";
-  /** ...and whether it opens with the gateway's context envelope (a user-role row that is not a prompt). */
+  /** ...and whether its text opens like a machine's (`MACHINE_TEXT_PREFIXES`: a user-role row that is not a prompt). */
   ctxPrefix?: boolean;
 }
 
@@ -588,6 +591,8 @@ export interface AppContext {
    * named cards (lib/chat-card-approval.ts). Absent when no board routes run.
    */
   approveCardAsPerson?: ApproveCardAsPerson;
+  /** The scheduled jobs a person's answer may switch on (SCHED-16). Bound by the scheduled-jobs router. */
+  chatJobs?: ChatJobs;
   /**
    * Whether each named card can be approved from a chat: the panel reads it to show the cards under
    * the option before the click (card be52a064). Bound with `approveCardAsPerson`, same check.

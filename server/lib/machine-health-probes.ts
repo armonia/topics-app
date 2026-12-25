@@ -88,8 +88,30 @@ export interface ServicesFindings {
   loaded: number;
 }
 
-/** What is wrong with the loaded user agents. `exists` answers for absolute program paths only. */
-export function servicesFindings(rows: readonly LaunchctlRow[], agents: readonly UserAgent[], exists: (path: string) => boolean): ServicesFindings {
+/**
+ * How long a restarted agent must have been up before its previous failure stops counting. launchd keeps the
+ * status of the LAST exit while the new run is alive, so a service killed once (an upgrade replacing its binary)
+ * would otherwise read as looping until the next reboot.
+ */
+export const SETTLED_UPTIME_S = 600;
+
+/** `ps -o pid=,etime=`: seconds up per pid; `etime` is `[[dd-]hh:]mm:ss`. */
+export function parsePsUptimes(text: string): Map<number, number> {
+  const out = new Map<number, number>();
+  for (const line of text.split("\n")) {
+    const m = line.match(/^\s*(\d+)\s+(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+)\s*$/);
+    if (!m) continue;
+    const [days, hours, minutes, seconds] = [m[2], m[3], m[4], m[5]].map((v) => Number(v ?? 0));
+    out.set(Number(m[1]), ((days! * 24 + hours!) * 60 + minutes!) * 60 + seconds!);
+  }
+  return out;
+}
+
+/**
+ * What is wrong with the loaded user agents. `exists` answers for absolute program paths only; `uptimes` holds the
+ * seconds up of the running pids, and a pid it does not know is judged on its last exit alone.
+ */
+export function servicesFindings(rows: readonly LaunchctlRow[], agents: readonly UserAgent[], exists: (path: string) => boolean, uptimes: ReadonlyMap<number, number> = new Map()): ServicesFindings {
   const byLabel = new Map(rows.map((r) => [r.label, r]));
   const out: ServicesFindings = { crashLoop: [], missing: [], loaded: 0 };
   for (const a of agents) {
@@ -97,7 +119,8 @@ export function servicesFindings(rows: readonly LaunchctlRow[], agents: readonly
     if (!row) continue;
     out.loaded++;
     if (a.program?.startsWith("/") && !exists(a.program)) { out.missing.push(a.label); continue; }
-    if (a.keepAlive && row.status !== null && row.status !== 0 && row.status !== SIGTERM_STATUS) out.crashLoop.push(a.label);
+    const settled = row.pid !== null && (uptimes.get(row.pid) ?? 0) >= SETTLED_UPTIME_S;
+    if (a.keepAlive && !settled && row.status !== null && row.status !== 0 && row.status !== SIGTERM_STATUS) out.crashLoop.push(a.label);
   }
   return out;
 }
@@ -130,7 +153,13 @@ export async function servicesProbe(env: ProbeEnv): Promise<SecurityCheck | null
   await Promise.all(agents.map(async (a) => {
     if (a.program?.startsWith("/") && !present.has(a.program)) present.set(a.program, (await env.mtimeMs(a.program)) !== null);
   }));
-  return servicesCheck(servicesFindings(parseLaunchctlList(list.stdout), agents, (p) => present.get(p) ?? true));
+  const rows = parseLaunchctlList(list.stdout);
+  const exists = (p: string) => present.get(p) ?? true;
+  // The age of a process is asked only for the agents that would be reported.
+  const suspects = new Set(servicesFindings(rows, agents, exists).crashLoop);
+  const pids = rows.flatMap((r) => (r.pid !== null && suspects.has(r.label) ? [r.pid] : []));
+  const ps = pids.length > 0 ? await env.run(["ps", "-o", "pid=,etime=", "-p", pids.join(",")]) : null;
+  return servicesCheck(servicesFindings(rows, agents, exists, ps && succeeded(ps) ? parsePsUptimes(ps.stdout) : undefined));
 }
 
 // ───────────────────────────── backup ─────────────────────────────

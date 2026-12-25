@@ -9,6 +9,7 @@ const FADE_PX = 32;
  * and whenever the element's own box changes (the window was resized). The
  * layer cannot run effects, and a ref callback is what reads the layout
  * without one. `measure` must set state only when what it read changed.
+ * @knipignore used by the ui kit and its gallery, outside the production graph
  */
 export function useMeasuredRef<T extends HTMLElement>(measure: (el: T) => void): (el: T | null) => void {
   const element = useRef<T | null>(null);
@@ -82,6 +83,7 @@ export function useScrollFade<T extends HTMLElement>() {
  * would also scroll every box above it to show it, so a strip in the middle of
  * a long page dragged the page down with it (the contract opened scrolled on a
  * phone). `pad` keeps the entry out of the faded edge.
+ * @knipignore used by the ui kit and its gallery, outside the production graph
  */
 export function revealInStrip(el: HTMLElement | null, pad = FADE_PX) {
   const strip = el?.parentElement;

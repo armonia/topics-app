@@ -148,10 +148,6 @@ export function renderBanner(stats: ProfileStats, opts: BannerOptions = {}): str
     </g>`
     : "";
 
-  const costo = stats.cost.measuredUsd > 0
-    ? `$${stats.cost.measuredUsd.toFixed(2)}${stats.cost.uncertainRows > 0 ? "+" : ""} measured spend`
-    : "self-hosted";
-
   // `role="img"` + `<title>` perché un banner senza testo alternativo, in un
   // README, per un lettore di schermo è una riga vuota.
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-labelledby="t d">
@@ -163,7 +159,7 @@ export function renderBanner(stats: ProfileStats, opts: BannerOptions = {}): str
     <text x="${padX}" y="44" fill="${t.text}" font-size="20" font-weight="700">${nome}</text>
     <text x="${padX}" y="64" fill="${t.muted}" font-size="12">${sub}</text>
     <text x="${W - padX}" y="44" fill="${t.accent}" font-size="12" font-weight="600" text-anchor="end">TOPICS</text>
-    <text x="${W - padX}" y="64" fill="${t.muted}" font-size="11" text-anchor="end">${escapeHtml(costo)}</text>
+    <text x="${W - padX}" y="64" fill="${t.muted}" font-size="11" text-anchor="end">self-hosted</text>
     <line x1="${padX}" y1="78" x2="${W - padX}" y2="78" stroke="${t.border}"/>
     ${riquadri}
     ${sparkSvg}

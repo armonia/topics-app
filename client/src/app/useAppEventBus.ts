@@ -3,6 +3,7 @@ import { selectDirectory } from '../lib/shell/app';
 import { openTaskInApp } from '../lib/openTaskLink';
 import type { UsePanelLifecycleReturn } from '../hooks/usePanelLifecycle';
 import type { Topic } from '../types';
+import { isInProject } from '../state/projectRoots';
 
 type PanelHandlers = UsePanelLifecycleReturn['handlers'];
 
@@ -125,7 +126,7 @@ export function useAppEventBus({
       const until = Date.now() + 5_000;
       cancelAnimationFrame(frame);
       const look = () => {
-        if (topicsRef.current?.[topicId]?.projectPath === projectPath) { handleTopicClick(topicId); return; }
+        if (isInProject(topicsRef.current?.[topicId]?.projectPath, projectPath)) { handleTopicClick(topicId); return; }
         if (Date.now() < until) frame = requestAnimationFrame(look);
       };
       look();

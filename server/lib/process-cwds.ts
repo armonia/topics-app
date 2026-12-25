@@ -24,6 +24,8 @@ export type ProcessRead = ProcessCwd[] | UnreadProcesses;
 
 const DEADLINE_MS = 20_000;
 const LSOF = ["/usr/sbin/lsof", "-w", "-n", "-P", "+c", "0", "-d", "cwd", "-Fpcn"];
+/** Everything a process holds open, its directory included: `f` tells which name is the directory. */
+const LSOF_ALL = ["/usr/sbin/lsof", "-w", "-n", "-P", "+c", "0", "-Fpcfn"];
 const PS = ["/bin/ps", "-axo", "pid=,uid=,stat=,ucomm="];
 
 type Run = (argv: string[]) => Promise<{ text: string; exitCode: number | null } | null>;
@@ -51,6 +53,25 @@ export function parseLsofCwds(text: string): Map<number, ProcessCwd> {
   return out;
 }
 
+/** `lsof -Fpcfn`: one entry per path, and the pids whose directory was named (a process without it was not read in full). */
+export function parseLsofPaths(text: string): { paths: ProcessCwd[]; read: Set<number> } {
+  const paths: ProcessCwd[] = [];
+  const read = new Set<number>();
+  let pid = 0;
+  let command = "";
+  let fd = "";
+  for (const line of text.split("\n")) {
+    if (line[0] === "p") { pid = Number(line.slice(1)); command = ""; }
+    else if (line[0] === "c") command = decodeLsofName(line.slice(1));
+    else if (line[0] === "f") fd = line.slice(1);
+    else if (line.startsWith("n/") && pid > 0) {
+      if (fd === "cwd") read.add(pid);
+      paths.push({ command, cwd: decodeLsofName(line.slice(1)) });
+    }
+  }
+  return { paths, read };
+}
+
 /** The living processes of `uid` (0 = everybody's) in a `ps` listing, with their names; a zombie or an exiting one works nowhere. */
 function livingPids(ps: string, uid: number): Map<number, string> {
   const out = new Map<number, string>();
@@ -61,20 +82,22 @@ function livingPids(ps: string, uid: number): Map<number, string> {
   return out;
 }
 
-async function readWithLsof(run: Run, uid: number): Promise<ProcessRead> {
+async function readWithLsof(run: Run, uid: number, files: boolean): Promise<ProcessRead> {
   const before = await run(PS);
-  const list = await run(LSOF);
+  const list = await run(files ? LSOF_ALL : LSOF);
   const after = await run(PS);
   // lsof exits 1 with a good answer when it could not look into some process: the count below judges it.
   if (!before || !after || before.exitCode !== 0 || after.exitCode !== 0) return { unread: "ps" };
   if (!list || (list.exitCode !== 0 && list.exitCode !== 1)) return { unread: "lsof" };
-  const found = parseLsofCwds(list.text);
+  const cwds = files ? null : parseLsofCwds(list.text);
+  const all = files ? parseLsofPaths(list.text) : null;
+  const named = (pid: number) => cwds?.has(pid) || all?.read.has(pid);
   const still = livingPids(after.text, uid);
   // Alive on both sides of the read and not in it: the read is partial.
   const lived = [...livingPids(before.text, uid)].filter(([pid]) => still.has(pid));
   if (lived.length === 0) return { unread: "ps" };
-  const missing = lived.find(([pid]) => !found.has(pid));
-  if (!missing) return [...found.values()];
+  const missing = lived.find(([pid]) => !named(pid));
+  if (!missing) return all ? all.paths : [...cwds!.values()];
   return { unread: missing[1] || "lsof", detail: `pid ${missing[0]} not named by lsof` };
 }
 
@@ -116,14 +139,26 @@ function isSessionManager(p: Refused, reader: string): boolean {
   return (BigInt(`0x${theirs}`) & ~BigInt(`0x${ours}`)) !== 0n;
 }
 
+/** What one process of ours holds open besides its directory. A descriptor that closed meanwhile is nobody's. */
+async function openFiles(proc: string, pid: string, command: string): Promise<ProcessCwd[]> {
+  const descriptors = await readdir(`${proc}/${pid}/fd`).catch(() => [] as string[]);
+  const links = await Promise.all([`${proc}/${pid}/exe`, ...descriptors.map((n) => `${proc}/${pid}/fd/${n}`)].map((l) => readlink(l).catch(() => "")));
+  return links.filter((l) => l.startsWith("/")).map((cwd) => ({ command, cwd }));
+}
+
 /** The same process must be refused this many times, a pause apart, to be a hole; a reused pid starts over. */
 const LOOKS = 3;
 const MAX_LOOKS = 9;
 const LOOK_PAUSE_MS = 100;
 
-async function readProc(proc: string, uid: number, pause: () => Promise<unknown>): Promise<ProcessRead> {
+async function readProc(proc: string, uid: number, pause: () => Promise<unknown>, files: boolean): Promise<ProcessRead> {
   const pids = (await readdir(proc)).filter((n) => /^\d+$/.test(n));
   const seen: ProcessCwd[] = [];
+  if (files) {
+    const nameOf = (pid: string) => readFile(`${proc}/${pid}/comm`, "utf8").then((t) => t.trim(), () => "");
+    for (const held of await Promise.all(pids.map(async (pid) => openFiles(proc, pid, await nameOf(pid))))) seen.push(...held);
+  }
+  const heldOpen = seen.length;
   let waiting: Array<{ p: Refused; looks: number }> = [];
   const reader = await readFile(`${proc}/self/status`, "utf8").catch(() => "");
   const sort = (found: Look, before?: { p: Refused; looks: number }) => {
@@ -147,10 +182,10 @@ async function readProc(proc: string, uid: number, pause: () => Promise<unknown>
       detail: `${waiting.map(({ p, looks }) => `${p.comm} ${p.code} pid ${p.pid} start ${p.start} looks ${looks} ${facts(p)}`).join(" | ")}; reader CapPrm=${field(reader, "CapPrm")}`,
     };
   }
-  return seen.length > 0 ? seen : { unread: proc };
+  return seen.length > heldOpen ? seen : { unread: proc };
 }
 
-export interface ReadProcessCwdsOptions { platform?: NodeJS.Platform; run?: Run; uid?: number; proc?: string; pause?: () => Promise<unknown> }
+export interface ReadProcessCwdsOptions { platform?: NodeJS.Platform; run?: Run; uid?: number; proc?: string; pause?: () => Promise<unknown>; /** Also every file a process holds open, whatever directory it works in: one entry per path, in `cwd`. */ files?: boolean }
 
 export async function readProcessCwds(opts: ReadProcessCwdsOptions = {}): Promise<ProcessRead> {
   const platform = opts.platform ?? process.platform;
@@ -158,7 +193,7 @@ export async function readProcessCwds(opts: ReadProcessCwdsOptions = {}): Promis
   const uid = opts.uid ?? process.geteuid?.() ?? -1;
   const run: Run = opts.run ?? ((argv) => captureWithDeadline(argv, DEADLINE_MS));
   const once = async (): Promise<ProcessRead> => {
-    const read = await (platform === "linux" ? readProc(opts.proc ?? "/proc", uid, opts.pause ?? (() => Bun.sleep(LOOK_PAUSE_MS))) : readWithLsof(run, uid))
+    const read = await (platform === "linux" ? readProc(opts.proc ?? "/proc", uid, opts.pause ?? (() => Bun.sleep(LOOK_PAUSE_MS)), opts.files === true) : readWithLsof(run, uid, opts.files === true))
       .catch((err: NodeJS.ErrnoException): ProcessRead => ({ unread: err.code ?? err.name }));
     if ("unread" in read) console.warn(`[process-cwds] partial read, ${read.unread}: ${read.detail ?? "no detail"}`);
     return read;

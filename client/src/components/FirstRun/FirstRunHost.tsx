@@ -8,6 +8,7 @@ import { OPEN_FIRST_RUN_EVENT } from '@/lib/openFirstRun';
 import type { ApiProviderName } from '@/components/Settings/providerFormat';
 import { ApiKeyForm } from '@/components/Settings/ApiProviderSetup';
 import { MODAL_OVERLAY, MODAL_PANEL } from '@/lib/modalStyles';
+import { dialogWidthCss } from '@/lib/popoverStyles';
 import { useExitGhost } from '@/lib/exitGhost';
 import { agentSetupRows } from './agentSetupRows';
 import { firstRunProviderView, OWNER_PLACEHOLDER_NAME, shouldShowFirstRun } from './firstRunModel';
@@ -131,7 +132,7 @@ export function FirstRunHost() {
   if (intro) {
     return (
       <div ref={overlayRef} className={`${MODAL_OVERLAY} items-start overflow-auto p-4 sm:p-8`} data-testid="first-run-backdrop">
-        <section role="dialog" aria-modal="true" aria-labelledby="first-run-title" data-testid="first-run" data-step="intro" className={`${MODAL_PANEL} relative my-auto w-full max-w-3xl overflow-hidden p-6 text-app-text sm:p-10`}>
+        <section role="dialog" aria-modal="true" aria-labelledby="first-run-title" data-testid="first-run" data-step="intro" className={`${MODAL_PANEL} relative my-auto overflow-hidden p-6 text-app-text sm:p-10`} style={{ width: dialogWidthCss('reader') }}>
           <div aria-hidden="true" className="first-run-glow pointer-events-none absolute -top-24 left-1/2 h-64 w-112 -translate-x-1/2 rounded-full bg-primary/30 blur-3xl" />
           <div className="relative">
             <p className="first-run-rise mb-2 text-mini font-medium uppercase tracking-widest text-primary" style={step(0)}>{t('firstRun.intro.kicker')}</p>
@@ -161,7 +162,7 @@ export function FirstRunHost() {
 
   return (
     <div ref={overlayRef} className={`${MODAL_OVERLAY} items-start overflow-auto p-4 sm:p-8`} data-testid="first-run-backdrop">
-      <section role="dialog" aria-modal="true" aria-labelledby="first-run-title" data-testid="first-run" data-step="setup" className={`${MODAL_PANEL} my-auto w-full max-w-4xl p-5 text-app-text sm:p-8`}>
+      <section role="dialog" aria-modal="true" aria-labelledby="first-run-title" data-testid="first-run" data-step="setup" className={`${MODAL_PANEL} my-auto p-5 text-app-text sm:p-8`} style={{ width: dialogWidthCss('reader') }}>
         <header className="mb-6">
           <h1 id="first-run-title" className="text-display-sm font-semibold">{t('firstRun.title')}</h1>
           <p className="mt-2 text-prose text-app-text-muted">{t('firstRun.subtitle')}</p>

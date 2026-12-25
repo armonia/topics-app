@@ -20,7 +20,8 @@ impl PersonPort for OnlyTheKey {
     fn resolve_identity(&self, _: Option<&str>) -> Option<DeviceIdentity> { None }
     fn root_anchored(&self) -> bool { true }
     async fn current_person_key(&self, _: &str) -> Option<String> { Some(self.0.clone()) }
-    async fn write_person_key(&self, _: &str, _: &str, _: bool) -> Result<(), ()> { Err(()) }
+    async fn write_person_key(&self, _: &str, _: &str, _: bool) -> Result<(), Option<String>> { Err(None) }
+    fn has_passkeys(&self) -> bool { false }
     fn observe_person_key(&self, _: &str) {}
     fn passkey_header(&self, _: &Headers) -> Option<String> { None }
     fn passkey_assertion_is_valid(&self, _: &str, _: &str, _: f64, _: f64) -> bool { false }

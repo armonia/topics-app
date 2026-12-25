@@ -55,6 +55,8 @@
  * before the row went out (`owed`).
  */
 
+import { internalRequest } from "./abort-cause";
+import { waitPlace } from "./turn-ceiling-door";
 import type { Database } from "bun:sqlite";
 import type { ContentBlock } from "../types";
 import { decodeCol } from "../../shared/message-blob";
@@ -314,10 +316,12 @@ export async function deliverProcessExit(
       }
       copy = { cutId: cut.id, chain };
     }
+    // Over the machine ceiling the wake waits its place, still owed, and every check above runs again.
+    if (await waitPlace(topic.sessionKey)) continue;
     const resend = cut && copy?.chain;
     const url = new URL("http://localhost/api/chat");
     const resp = await deps.route(
-      new Request(url, {
+      internalRequest(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

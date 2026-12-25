@@ -38,6 +38,7 @@ function sweep(over: { nodeMeasures?: string[]; maxConcurrent?: number; runCheck
     bounceRed: async () => false,
     afterDelivery: async () => undefined,
     bounceWithReason: () => true,
+    returnConflict: async () => true,
     maxConcurrent: over.maxConcurrent,
     remeasureStore: memoryStore(),
   });
@@ -164,6 +165,7 @@ describe("a node measure in flight does not block a local card from the real swe
       bounceRed: async () => false,
       afterDelivery: async () => undefined,
       bounceWithReason: () => true,
+      returnConflict: async () => true,
       maxConcurrent: 1,
       remeasureStore: memoryStore(),
     });
@@ -244,6 +246,7 @@ describe("remeasure count survives a restart", () => {
       bounceRed: async () => false,
       afterDelivery: async () => undefined,
       bounceWithReason: () => true,
+      returnConflict: async () => true,
       remeasureStore,
     });
     const logs: string[] = [];
@@ -291,6 +294,7 @@ describe("an interrupted measure never consumes a try", () => {
       bounceRed: async () => false,
       afterDelivery: async () => undefined,
       bounceWithReason: () => true,
+      returnConflict: async () => true,
       remeasureStore,
     });
     for (let round = 0; round < 3; round++) {
@@ -335,6 +339,7 @@ describe("an interrupted measure still pauses the next attempt", () => {
       bounceRed: async () => false,
       afterDelivery: async () => undefined,
       bounceWithReason: () => true,
+      returnConflict: async () => true,
       remeasureStore: sqliteRemeasureStore(db),
     });
     await remeasureInReview(svc.get(card.id)!.task);
@@ -375,6 +380,7 @@ describe("the three-try cap still holds across paced, real measures", () => {
         bounceRed: async () => false,
         afterDelivery: async () => undefined,
         bounceWithReason: () => true,
+        returnConflict: async () => true,
         remeasureStore: sqliteRemeasureStore(db),
       });
       for (let round = 0; round < 4; round++) {
@@ -419,6 +425,7 @@ describe("a green CI on GitHub is read again before a person is asked", () => {
     bounceRed: async () => false,
     afterDelivery: async () => undefined,
     bounceWithReason: () => true,
+    returnConflict: async () => true,
     remeasureStore,
     githubCiGreen: async () => green,
   });

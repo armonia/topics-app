@@ -1,3 +1,4 @@
+import { aboveChatNotice } from '../../lib/selectionStyles';
 import { useLayoutEffect, useState, type RefObject } from 'react';
 import type { ChatMessage, WSMessage } from '../../types';
 import { isAwaitingHuman } from '../../../../shared/types';
@@ -57,6 +58,7 @@ export function LiveTurnDock({
   bottomInset,
   sessionKey,
   topicId,
+  provider,
   onMessage,
 }: {
   messages: readonly ChatMessage[];
@@ -65,6 +67,7 @@ export function LiveTurnDock({
   bottomInset: number;
   sessionKey: string;
   topicId: string;
+  provider?: string | null;
   onMessage?: (handler: (msg: WSMessage) => void) => () => void;
 }) {
   // Read before the first paint (layout effect): a live row in view never sees the dock flash.
@@ -100,7 +103,7 @@ export function LiveTurnDock({
     <div
       data-testid={DOCK_TEST_ID}
       className="pointer-events-none absolute left-0 right-0 z-10 chat-measure"
-      style={{ bottom: bottomInset }}
+      style={{ bottom: aboveChatNotice(bottomInset) }}
     >
       <div aria-hidden="true" className="h-3 bg-linear-to-t from-surface to-transparent" />
       <div data-testid="live-turn-dock-band" className="flex justify-start bg-surface px-4 pb-1.5">
@@ -114,6 +117,8 @@ export function LiveTurnDock({
           promptTokens={live?.usagePromptTokens}
           completionTokens={live?.usageCompletionTokens}
           costCents={live?.costCents}
+          quotaPct={live?.quotaPct}
+          provider={provider}
           cacheReadTokens={live?.cacheReadTokens}
           cacheCreationTokens={live?.cacheCreationTokens}
           cacheCreation1hTokens={live?.cacheCreation1hTokens}

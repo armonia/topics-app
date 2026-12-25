@@ -339,21 +339,69 @@ holds a privilege the server lacks: that one process does not make the list part
 other process of the same user does, when it is still refused after three looks a pause
 apart; a pid taken by a new process starts its looks over.
 
-The machine setting `worktree_gc_mode` says what the timed cleanup does: `list`, the
-default, works out the plan, logs it and removes nothing; `remove` acts on it. It covers
+The machine setting `worktree_gc_mode` says what the timed cleanup does. `list` works out
+the plan, logs it and removes nothing. `saved`, the default when nobody chose, removes only a
+folder saved in full. `remove` acts on the whole plan. It covers
 the sweep, the per-project cap, the quarantine, the native chats' checkouts and those of
 ended sessions, the by-hand pass, and both passes of the nightly
 `scripts/worktree-orphans.ts --apply`, which reads it from the database. A value nobody
-knows, or a database that cannot be read, SHALL read as `list`. Turning it to `remove`,
-here or on a node through the worktree policy, SHALL need the person's signature; back to
-`list` is free. Every one of these passes SHALL first put under a ref the commits only the
+knows, or a database that cannot be read, SHALL read as `list`. A change that lets the
+cleanup remove more than the mode IN FORCE (setting, else environment, else default) SHALL
+need the person's signature, here or on a node through the worktree policy: `remove` from
+anything else, and clearing a `list`, which falls back to `saved`. Toward `list` is free.
+
+In `saved` every road SHALL ask one rule (`worktree-gc-saved.ts`, through `cleanup-gate.ts`),
+before anything is written or stopped for the folder and again right before it goes. The
+folder SHALL stay when any of these holds, or when a read fails: a changed or untracked file,
+tool leftovers included; ANY ignored file but `node_modules`, judged by presence and never by
+a name that looks regenerable, unless every file at that ignored path has the exact whole path of a
+known script output or is byte-identical to the main checkout's (a precious name, a link, an
+unreadable folder or a passed ceiling keeps it); a symbolic link of the main checkout that points into it; a submodule; a commit of its HEAD or of
+its branch that no remote holds NOW (asked to the remote, not to `refs/remotes`), a commit on
+a local branch included; a process that works inside, or has a file of it open from anywhere, a running agent or one that can still be resumed,
+an open chat; a card that is not closed; somebody else's lock; no registration in git. In
+`saved` the branch SHALL always stay, a kept folder SHALL NOT be slimmed, folders without
+`.git` SHALL NOT be quarantined or purged, and git's registrations SHALL NOT be pruned.
+
+The files SHALL be read again last of all, after the processes and right before the folder
+goes. No automatic removal SHALL pass `--force` to git, nor delete by hand a folder git
+refused for modified or untracked files; only a person's explicit discard does.
+
+The folder SHALL go to the system's Trash, whole, on every timed road; one the Trash refuses
+SHALL stay. Topics SHALL never empty the Trash, and the report SHALL count that space apart,
+never as freed. Where the system has none (a headless Linux) the folder SHALL go to Topics' own,
+`~/.topics/removed-folders`, an expired quarantine included: one door (`folderTrash`) serves the
+timed roads, the ends of a card and the dispatcher's clean-up. In by rename only, so a folder on another
+disk stays; without what `worktree-slim.ts` can rebuild; with a card that says where it came from, its
+repository, branch, commit, card and time, and the commit held by a ref. `scripts/topics-trash.ts
+restore <id>` SHALL put it back, registered in git. It SHALL be deleted for good only from in there, only
+when Topics wrote its card, never through a link: 7 days after the time on disk or, while free disk is
+under `worktree_disk_floor_gb`, the oldest first and never before 24 hours. A time in the future waits.
+`list` does not stop this, the switch-off file does. A folder that stays after its lock was lifted SHALL get it back
+with the same reason.
+
+On every installation the first round of `saved` SHALL only list, and tell once in the app's
+notices, restarts included, how many folders, how much space and how to switch it off. It SHALL
+remove nothing for 24 hours after that, counted from the time kept on disk: a restart neither
+restarts nor shortens them, a clock set back only lengthens them. A notice that was not written
+does not start them. Where the system has no Trash the notice SHALL say that the
+folders go to Topics' own, and that it deletes them for good and when. `list` SHALL win wherever it is written: the setting, the environment of whoever
+runs, the server's environment for the nightly command. The switch-off file
+(`~/.topics/worktree-sweep/disabled`) SHALL hold every road.
+
+Before a folder goes its path, repository, branch and commit SHALL be on disk
+(`~/.topics/worktree-sweep/removals.jsonl`); when that line cannot be written the folder
+SHALL stay. Every round SHALL leave a report: removed (with the archive refs and the command
+that puts the folder back), kept and why, free disk before and after. Every one of these passes SHALL first put under a ref the commits only the
 folder reaches (reflog, autostash, private refs), and keep the folder when it cannot.
 
 The same saving SHALL hold for every other automatic removal, inside `worktreeManager.delete`
 so that no caller can skip it: after a land, a losing attempt, a dispatcher clean-up. Those
 are the normal end of a piece of work, so `list` does not stop them. When the commits cannot
 be saved, folder, row and branch SHALL stay and the reason SHALL be told (on the card after a
-land, else in the log). It SHALL be done before any process inside is stopped. Only a
+land, else in the log). The folder SHALL go to the Trash, because what git ignores in it is on no
+branch; when the Trash refuses, the card SHALL close all the same, folder, row, branch and lock
+SHALL stay, and the card SHALL say why. A folder that went SHALL NOT be announced on the card. It SHALL be done before any process inside is stopped. Only a
 person's explicit discard skips it.
 
 Every worktree KEPT SHALL carry a normalized reason. Without it, thirty-eight
@@ -373,17 +421,50 @@ server down with it.
 - **AND** the same if it walks in after the pass began; once it ends the folder SHALL go
 
 #### Scenario: list only
-- **GIVEN** `worktree_gc_mode` unset or `list`, and a folder the plan would remove
+- **GIVEN** `worktree_gc_mode` set to `list`, and a folder the plan would remove
 - **THEN** a pass SHALL log it, remove no folder and write no ref; with `remove` the same folder SHALL go
 
 #### Scenario: the nightly command on list
-- **GIVEN** `worktree_gc_mode` unset, `list` or unreadable, an orphan worktree and an idle one
+- **GIVEN** `worktree_gc_mode` on `list` or unreadable, an orphan worktree and an idle one
 - **WHEN** `scripts/worktree-orphans.ts --apply` runs
 - **THEN** it SHALL print the plan, remove neither folder and write no ref; with `remove` both SHALL go, and a commit only their reflog reached SHALL survive `git gc --prune=now`
+
+#### Scenario: nobody chose a mode
+- **GIVEN** `worktree_gc_mode` unset and a clean folder whose commits are all on its remote, no card, no agent, nobody inside
+- **THEN** the folder SHALL go, its branch SHALL stay, and the command in the report SHALL put it back on the same commit
+- **AND** with one commit on its local branch only, the folder SHALL stay whole, no ref SHALL be written, and the report SHALL read `commit non pubblicati: 1`
+
+#### Scenario: a file nobody else has, in a folder that looks regenerable
+- **GIVEN** a clean, published folder and `out/video.mp4`, `build/notes.docx` or `run.log`, all ignored
+- **THEN** the folder SHALL stay and the report SHALL name the first of them
+
+#### Scenario: a file written while the last question is being answered
+- **GIVEN** a folder judged saved, and a file written in it during the last read of the processes
+- **THEN** the folder SHALL stay with the file in it
+
+#### Scenario: the first round
+- **GIVEN** nobody chose a mode and nobody has been told
+- **THEN** the round SHALL remove nothing and leave one notice; a restart SHALL NOT add another; the first round 24 hours after the notice SHALL remove
+
+#### Scenario: the Trash refuses, or there is none
+- **GIVEN** a folder that may go, under the lock `topics:<name>`, and a Trash that answers with an error or sits on another disk
+- **THEN** the folder SHALL stay whole under the same lock with the same reason, and the report SHALL name the cause
+
+#### Scenario: an agent clears the person's list
+- **GIVEN** `worktree_gc_mode` set to `list` and an unsigned request that sets it to null, `saved` or `remove`
+- **THEN** the answer SHALL be 403 and the setting SHALL stay `list`
 
 #### Scenario: the end of a piece of work
 - **GIVEN** a commit only the folder's reflog reaches, and a land, a losing attempt or a dispatcher clean-up that removes the folder
 - **THEN** the folder SHALL go and the commit SHALL survive `git gc --prune=now`; when no ref can be written the folder SHALL stay with the reason
+
+#### Scenario: a file git ignores, at the end of a card
+- **GIVEN** a folder with an ignored `out/video.mp4` only it has, and a land or a losing attempt
+- **THEN** the folder SHALL be in the Trash with the file in it; with no Trash, or one that refuses, it SHALL stay and a comment on the card SHALL say why
+
+#### Scenario: a node with no Trash of its own
+- **GIVEN** a headless Linux, and a folder a land, a clean-up or a timed round takes away
+- **THEN** it SHALL be in `~/.topics/removed-folders` with its card; one command SHALL put it back on its commit; 7 days later it SHALL be gone for good, and nothing outside that folder with it
 
 #### Scenario: nobody can say who is inside
 - **GIVEN** a process list that fails, expires, or lacks a living process of the same user
@@ -895,10 +976,17 @@ Oltre il tetto di worktree per progetto il GC SHALL prima alleggerire (slim) le 
 
 `canonicalProjectFor(path)` SHALL fare `realpath` del percorso, leggere la common dir git e restituire l'id del progetto il cui `path` ha la stessa common dir; la dispatcher, l'adozione di una sessione, l'aggancio automatico e `POST /api/projects` SHALL usarla, così che un percorso di worktree (o un alias di cartella) NON SHALL più creare un progetto con la sua board. Una cartella sparita SHALL riconoscersi dal segmento `{radice}/{slug}/`.
 
+L'interfaccia NON SHALL mostrare una worktree come progetto, da qualunque fonte arrivi il percorso (chat, pannelli aperti, fissati, terminali, file, browser): la riga SHALL stare sotto il progetto del repo, e le righe di chat, terminali e browser SHALL portare il nome della cartella. Un pannello di progetto aperto sulla worktree SHALL passare al progetto vero senza perdere le schede. Un progetto registrato senza chat SHALL reclamare le proprie worktree. Fa eccezione la worktree registrata come progetto a sé e non accorpata, o messa su `separa` (WORKTREE-STD-06): SHALL tenere la sua riga finché una persona non la accorpa.
+
 #### Scenario: tre vie, lo stesso progetto
 - **GIVEN** un progetto per un repo, una sua worktree, un link simbolico al repo e una worktree la cui cartella non esiste più
 - **WHEN** si chiede il progetto canonico di ciascuno
 - **THEN** SHALL tornare sempre l'id del progetto del repo
+
+#### Scenario: la barra laterale non mostra worktree come progetti
+- **GIVEN** un pannello aperto, un fissato e un browser fissato che puntano a worktree di un progetto, una delle quali cancellata dal disco
+- **WHEN** si disegna la barra laterale
+- **THEN** SHALL comparire solo il progetto del repo, e nessuna riga di progetto col nome della cartella
 
 ### Requirement: WORKTREE-STD-06 — I repo fratelli si accorpano o si separano, senza toccare le card
 **Intersects:** KANBAN-107, TOPIC-09
