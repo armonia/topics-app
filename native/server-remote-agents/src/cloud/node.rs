@@ -206,6 +206,9 @@ struct PersistedRun {
     account: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     started_at: Option<i64>,
+    /// The session is over and was reported: kept so a restart can report it again ([`Shared::settle`]).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    delivered: bool,
 }
 
 /// What a session left open in the background; a command wins, being the longer silence.
@@ -468,6 +471,16 @@ impl Shared {
             Ok(self.save(&all))
         });
         saved.map_err(std::io::Error::from).and_then(|r| r).map_err(|e| CloudError::Other(e.to_string()))
+    }
+
+    /// A finished session stays readable until the board cancels it: a restart between this
+    /// report and the delivery written on the card reads it again, instead of an unknown run
+    /// answered «working» for ever.
+    fn settle(&self, sid: &str) -> Result<(), CloudError> {
+        match persisted_run(&self.persisted(), sid) {
+            Some(run) => self.persist(sid, &PersistedRun { delivered: true, ..run }),
+            None => Ok(()),
+        }
     }
 
     fn forget(&self, sid: &str) -> Result<(), CloudError> {
@@ -806,6 +819,7 @@ impl Shared {
                         branch: session.delivery_branch.clone(),
                         account: Some(account),
                         started_at: Some(self.now()),
+                        delivered: false,
                     };
                     self.register(&sid, base, notes)?;
                     return Ok(sid);
@@ -875,6 +889,7 @@ impl Shared {
             branch: session.delivery_branch,
             account: env.account.filter(|a| !a.is_empty()),
             started_at: None,
+            delivered: false,
         };
         self.register(&sid, base, notes)?;
         Ok(sid)
@@ -986,7 +1001,7 @@ impl Shared {
         }
         if failed {
             lock(&self.runs).remove(sid);
-            self.forget(sid)?;
+            self.settle(sid)?;
             let why = if result.is_empty() { ".".into() } else { format!(": {result}") };
             comments.push(self.delivery(&lock(run), sid, format!("La sessione cloud è finita con un errore{why}\n\nSessione: {link}")));
             return Ok(RunReport::needs_input("cloud_session_failed", comments, "la sessione cloud è finita con un errore".into()));
@@ -1030,7 +1045,7 @@ impl Shared {
             }
         }
         lock(&self.runs).remove(sid);
-        self.forget(sid)?;
+        self.settle(sid)?;
         let said = if result.is_empty() { "Sessione cloud finita." } else { &result };
         comments.push(self.delivery(&lock(run), sid, format!("{said}\n\nSessione: {link}")));
         let Some((branch, commit)) = found else {
@@ -1119,7 +1134,7 @@ impl CloudNode {
         let state_path = deps.state_path.clone();
         let on_disk = Arc::new(move || {
             let all = load_persisted(state_path.as_deref());
-            let run = |sid: &String| persisted_run(&all, sid).map(|p| LoadedRun { sid: sid.clone(), account: p.account, started_at: p.started_at, over: false });
+            let run = |sid: &String| persisted_run(&all, sid).map(|p| LoadedRun { sid: sid.clone(), account: p.account, started_at: p.started_at, over: p.delivered });
             all.keys().filter_map(run).collect()
         });
         let live = runs.clone();
@@ -1203,6 +1218,12 @@ impl CloudNode {
         let saved = s.persisted();
         for sid in saved.keys() {
             if let Some(p) = persisted_run(&saved, sid).filter(|p| p.task_id == body.origin_task_id) {
+                // A new round: that session is over.
+                if p.delivered {
+                    lock(&s.runs).remove(sid);
+                    s.forget(sid)?;
+                    continue;
+                }
                 let now = s.now();
                 lock(&s.runs).entry(sid.clone()).or_insert_with(|| Arc::new(Mutex::new(CloudRun::new(p, now))));
                 return Ok(sid.clone());
@@ -1282,11 +1303,12 @@ impl CloudNode {
         let live = s.run(run_id);
         // A delivered session is not touched: the delivery note links it, and
         // archiving it would take its history away from whoever reviews.
-        if run_id.starts_with("refused-") || live.as_ref().is_some_and(|r| lock(r).finished) {
+        let kept = persisted_run(&s.persisted(), run_id);
+        if run_id.starts_with("refused-") || live.as_ref().is_some_and(|r| lock(r).finished) || kept.as_ref().is_some_and(|p| p.delivered) {
             lock(&s.runs).remove(run_id);
-            return Ok(());
+            return s.forget(run_id);
         }
-        if live.is_none() && !s.persisted().contains_key(run_id) {
+        if live.is_none() && kept.is_none() {
             return Ok(());
         }
         s.stop(run_id).await

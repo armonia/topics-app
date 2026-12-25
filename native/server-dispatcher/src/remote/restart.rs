@@ -30,6 +30,19 @@ fn run_is_gone(err: &NodeError) -> bool {
     matches!(err.status, Some(404 | 410))
 }
 
+/// The card's earlier branches: `priorBranch` and `pastDeliveryBranches`, without the current one.
+fn earlier_branches_of(task: &Value) -> Vec<&str> {
+    let current = text(task, "deliveryBranch").map(str::trim);
+    let past = array(task, "pastDeliveryBranches").iter().filter_map(Value::as_str);
+    let mut out: Vec<&str> = Vec::new();
+    for name in text(task, "priorBranch").into_iter().chain(past).map(str::trim) {
+        if !name.is_empty() && Some(name) != current && !out.contains(&name) {
+            out.push(name);
+        }
+    }
+    out
+}
+
 /// A tip recorded that is not the one a review sent back.
 fn new_delivery(task: &Value) -> Option<&str> {
     text(task, "deliveryCommit").filter(|c| task.get("priorCommit").and_then(Value::as_str) != Some(*c))
@@ -111,6 +124,14 @@ impl RemoteNodeLane {
     /// A node delivery recorded and never concluded: red checks back to the agent, otherwise review.
     fn conclude_stranded(&self, task: &Value) {
         let task_id = string(task, "id");
+        // Nothing recorded on a card that has delivered before: the work of this round is on a
+        // branch the row does not name, and a review would be approved over no delivery at all.
+        let earlier = earlier_branches_of(task);
+        let unrecorded = ["deliveryBranch", "deliveryCommit"].iter().all(|k| text(task, k).is_none_or(str::is_empty));
+        if unrecorded && !earlier.is_empty() {
+            let branches: Vec<String> = earlier.iter().map(|b| format!("`{b}`")).collect();
+            return self.park_node_card(task, &format!("La consegna del nodo non è in review: la card non ha registrato nessun ramo né commit, e ha già lavoro su {}. Controlla su origin qual è il ramo buono, poi rimandala.", branches.join(", "))); // allow-italian: card thread text
+        }
         let bounced = self.ports.node_pre_review_bounces(&self.comments(task_id));
         let result = if string(task, "checksState") == "fail" && bounced < MAX_AUTO_BOUNCES {
             self.host.release_and_emit(&requeue_args(task_id)).and_then(|_| {
@@ -330,5 +351,17 @@ impl RemoteNodeLane {
         };
         self.put_node(&id, &node);
         Reattach::Reattached
+    }
+}
+
+#[cfg(test)]
+mod unrecorded_tests {
+    use super::*;
+
+    #[test]
+    fn the_earlier_branches_are_the_ones_the_current_delivery_is_not() {
+        let card = json!({ "deliveryBranch": "c", "priorBranch": " a ", "pastDeliveryBranches": ["b", "a", "c", ""] });
+        assert_eq!(earlier_branches_of(&card), ["a", "b"]);
+        assert!(earlier_branches_of(&json!({})).is_empty());
     }
 }

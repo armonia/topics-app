@@ -470,6 +470,7 @@ restart("restart, cut at start", "r5", { dispatchState: "starting" });
 restart("restart, by hand", "r6", {});
 restart("restart, stranded red", "r7", { dispatchState: "delivered", checksState: "fail", updatedAt: "2026-01-15 10:00:00" });
 restart("restart, stranded green", "r8", { dispatchState: "delivered", updatedAt: "2026-01-15 10:00:00" });
+restart("restart, stranded with nothing recorded", "r12", { dispatchState: "delivered", updatedAt: "2026-01-15 10:00:00", priorBranch: "task/old", pastDeliveryBranches: ["task/old", "task/later"] });
 restart("restart, cut during measure", "r9", { deliveryCommit: "f".repeat(40) });
 restart("restart, landed not concluded", "r10", { deliveryCommit: "f".repeat(40), deliveryBranch: "task/x" }, { runs: { r10: { runId: "r1", open: false } } });
 restart("restart, local card", "r11", { machineId: "here" });

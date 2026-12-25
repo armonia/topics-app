@@ -100,6 +100,31 @@ pub fn delivery_missing_reason(card: &Card, probes: &dyn DeliveryProbes) -> Opti
     None
 }
 
+/// A card with no branch and no commit recorded, whose history names a branch other than the one
+/// a reject sent back: a later round's delivery was never written on the row, and the approve would
+/// close the card without it. `priorBranch` alone is not asked about: the approve restores it as
+/// the delivery. `None` = nothing of the card is outside main, or nobody could tell.
+pub fn unrecorded_work_reason(card: &Card, probes: &dyn DeliveryProbes) -> Option<String> {
+    if filled(card.text("deliveryBranch")).is_some() || filled(card.text("deliveryCommit")).is_some() {
+        return None;
+    }
+    let prior = card.text("priorBranch").map(trim);
+    let later: Vec<String> = earlier_branches_of(card).into_iter().filter(|b| Some(b.as_str()) != prior).collect();
+    if later.is_empty() {
+        return None;
+    }
+    let query = PriorWorkQuery { delivery_branch: String::new(), earlier_branches: later, prior_commit: None };
+    let place = match probes.prior_work(card.project_id(), &query) {
+        Ok(place) => place?,
+        Err(why) => {
+            eprintln!("[review] prior-work probe failed for a card with no delivery: {why}");
+            return None;
+        }
+    };
+    // allow-italian: refusal shown on the board
+    Some(format!("{PREFIX}: la card non ha registrato nessun ramo né commit, ma ha consegnato codice che non è su main: {place}"))
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ApproveRefusal {
     pub error: String,
@@ -343,6 +368,21 @@ mod tests {
         }
         fn prior_work(&self, _: &str, _: &PriorWorkQuery) -> Result<Option<String>, String> {
             self.1.clone()
+        }
+    }
+
+    #[test]
+    fn a_card_with_nothing_recorded_is_refused_only_over_a_later_branch_of_its_own() {
+        let probes = Probes(Err("not asked".into()), Ok(Some("the branch `topics/later`".into())));
+        let card = |v: serde_json::Value| Card(v);
+        let later = card(serde_json::json!({ "priorBranch": "topics/old", "pastDeliveryBranches": ["topics/old", "topics/later"] }));
+        assert!(unrecorded_work_reason(&later, &probes).is_some_and(|r| r.contains("nessun ramo né commit") && r.contains("topics/later")));
+        for row in [
+            serde_json::json!({ "priorBranch": "topics/old" }),
+            serde_json::json!({ "deliveryBranch": "topics/x", "pastDeliveryBranches": ["topics/later"] }),
+            serde_json::json!({ "deliveryCommit": "abc", "pastDeliveryBranches": ["topics/later"] }),
+        ] {
+            assert_eq!(unrecorded_work_reason(&card(row), &probes), None);
         }
     }
 

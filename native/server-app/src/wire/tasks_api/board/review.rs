@@ -8,11 +8,17 @@ use serde_json::{json, Value};
 use topics_server_attention::api::MailSend;
 use topics_server_attention::ports::MailSendPorts;
 use topics_server_core::rusqlite::{params, OptionalExtension};
+use topics_server_landing::github::approve_delivery_guard::{gh_pulls_of_branch, unrecorded_work_reason, GitProbes};
+use topics_server_landing::ports::{Card, GitNames};
+use topics_server_review::api::ci::repo_from_remote;
 use topics_server_review::api::evidence as sight;
 use topics_server_review::ports::evidence::CommentAuthors;
 use topics_server_tasks::pure::{board_questions, comment_author};
 use topics_server_tasks::AddCommentArgs;
 use topics_server_tasks_api::{Answer, TasksApi};
+use topics_server_worktrees::branches::is_plain_branch_name;
+
+use crate::wire::landing::BoundedRunner;
 
 use super::{
     arg, board_repo_path, card, failed, filled, first, git, missing, not_wired, read, settings, task_error, text, with_service, write, Env,
@@ -40,6 +46,7 @@ pub(super) fn call(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {
         "pass_queue_gate" => pass_queue_gate(env, first(args), text(arg(args, 1)), arg(args, 2)),
         "gate_then_load_before_land" => gate_then_load(env, first(args), text(arg(args, 1)), arg(args, 2), true),
         "approve_delivery_guard" => approve_delivery_guard(env, arg(args, 0)),
+        "unrecorded_work_reason" => unrecorded_work(env, arg(args, 0)),
         "landed_on_main" => landed_on_main(env, arg(args, 0)).map(|b| json!(b)),
         _ => return None,
     })
@@ -341,6 +348,27 @@ fn delivery_missing(repo: &str, branch: &str, commit: &str) -> Option<String> {
     (in_branch == Some(false) && in_main == Some(false)).then(|| {
         format!("consegna mancante: il commit consegnato {} non è contenuto né nel ramo `{branch}` né in main", &commit[..commit.len().min(12)]) // allow-italian
     })
+}
+
+struct Names;
+
+impl GitNames for Names {
+    fn is_plain_branch_name(&self, name: &str) -> bool {
+        is_plain_branch_name(name)
+    }
+    fn repo_from_remote(&self, url: &str) -> Option<String> {
+        repo_from_remote(url)
+    }
+}
+
+/// A card with nothing recorded that holds a later branch of its own outside main.
+fn unrecorded_work(env: &Env, task: &Value) -> Answer {
+    let Some(repo) = board_repo_path(env, text(&task["projectId"]))? else { return Ok(Value::Null) };
+    let runner = BoundedRunner::default();
+    let repo_path = |_: &str| Some(repo.clone());
+    let pulls = |cwd: &str, slug: &str, branch: &str| gh_pulls_of_branch(&runner, cwd, slug, branch);
+    let probes = GitProbes { runner: &runner, names: &Names, repo_path: &repo_path, pulls: &pulls };
+    Ok(json!(unrecorded_work_reason(&Card(task.clone()), &probes)))
 }
 
 fn approve_delivery_guard(env: &Env, task: &Value) -> Answer {

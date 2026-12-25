@@ -274,6 +274,26 @@ fn the_same_red_with_no_new_commit_is_refused_before_any_command() {
 }
 
 #[test]
+fn with_an_own_commit_on_other_files_the_ci_of_the_new_head_decides() {
+    let red_row = json!({ "name": "ci", "cmd": "github-ci:unit", "ok": false, "tail": "(fail) x\n  at server/a.ts:1:1" });
+    let task = json!({ "status": "in_progress", "checksState": "fail", "checksCommit": "0000000", "checks": [red_row] });
+    let own = json!({ "commitsSince": [[{ "files": ["server/b.ts"] }]] });
+    // Green on the new commit: the refusal is lifted.
+    let mut answers = round_answers(own.clone());
+    answers["ci"] = json!(["green"]);
+    let c = case(task.clone(), answers, json!({}));
+    assert!(!red(leg(&c)));
+    assert_eq!(c.world.task()["checksCommit"], json!(COMMIT));
+    // No verdict there: refused, and the old red stays on the card.
+    let mut answers = round_answers(own);
+    answers["ci"] = json!(["silent"]);
+    let c = case(task, answers, json!({}));
+    assert!(red(leg(&c)));
+    assert_eq!((c.world.task()["checksState"].clone(), c.world.task()["checksCommit"].clone()), (json!("fail"), json!("0000000")));
+    assert!(c.said("e la CI del commit nuovo non dà verde"));
+}
+
+#[test]
 fn a_missing_or_red_ci_is_not_a_green_round_and_the_heavy_test_does_not_run() {
     // `None`: no reader on this server.
     for ci in [None, Some("red"), Some("silent")] {
