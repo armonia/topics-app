@@ -679,9 +679,7 @@ export interface TaskDispatcher {
     endsInMs: number | null;
   };
   /** A task reached `done` → nudge the todos it was blocking (they are now claimable). */
-  onBlockerDone(taskId: string): void;
-  /** An agent's PATCH moved the card to `review`: settle it if no turn is left to do it. */
-  onEnterReview?(taskId: string): void;
+  onBlockerDone(taskId: string): void; onEnterReview?(taskId: string): void; // an agent's PATCH to review
   /**
    * Re-kick the task's EXISTING topic with a human message (a "Serve te" answer
    * or a review rejection). The caller has already moved the task back to
