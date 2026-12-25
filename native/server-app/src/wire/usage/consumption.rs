@@ -143,7 +143,10 @@ impl ConsumptionSources for OnConnection<'_> {
     }
 
     fn cli_pids(&self) -> Vec<OwnedPid> {
-        topics_server_providers::core::procs::list_session_cli_pids().into_iter().map(|(key, pid)| pid_of(key, pid.into())).collect()
+        // The CLI of each chat, plus what a chat left detached: both are heads of trees billed to it.
+        let cli = topics_server_providers::core::procs::list_session_cli_pids().into_iter().map(|(key, pid)| pid_of(key, pid.into()));
+        let detached = self.of.fleet.detached_pids().into_iter().flat_map(|(key, pids)| pids.into_iter().map(move |pid| pid_of(key.clone(), pid)));
+        cli.chain(detached).collect()
     }
 
     fn native_commands(&self) -> Vec<OwnedPid> {
