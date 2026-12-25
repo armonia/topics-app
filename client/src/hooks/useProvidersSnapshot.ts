@@ -7,7 +7,7 @@
  * store, so first paint produces exactly one `/api/providers/snapshot` request
  * regardless of how many hooks are mounted.
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useSyncExternalStore } from 'react';
 import type { ProvidersSnapshot } from '../types';
 import {
   getProvidersSnapshotState,
@@ -36,17 +36,14 @@ interface UseProvidersSnapshotResult {
   retry: () => Promise<void>;
 }
 
-export function useProvidersSnapshot(): UseProvidersSnapshotResult {
-  const [state, setState] = useState(getProvidersSnapshotState);
+const readSnapshot = () => getProvidersSnapshotState().snapshot;
+const readError = () => getProvidersSnapshotState().error;
 
-  useEffect(() => {
-    const unsub = subscribeProvidersSnapshot(setState);
-    // What arrived between the render and this line reached nobody here: without
-    // reading it now the consumer waits for a push that may never come.
-    const now = getProvidersSnapshotState();
-    setState((seen) => (seen.snapshot === now.snapshot && seen.error === now.error ? seen : now));
-    return unsub;
-  }, []);
+export function useProvidersSnapshot(): UseProvidersSnapshotResult {
+  // Not a state copied in an effect: what arrives between the render and the
+  // subscription reached nobody, and the consumer waited for a push that may never come.
+  const snapshot = useSyncExternalStore(subscribeProvidersSnapshot, readSnapshot, readSnapshot);
+  const error = useSyncExternalStore(subscribeProvidersSnapshot, readError, readError);
 
   const refresh = useCallback(async (name?: string) => {
     await refreshProvidersSnapshot(name);
@@ -57,9 +54,9 @@ export function useProvidersSnapshot(): UseProvidersSnapshotResult {
   }, []);
 
   return {
-    snapshot: state.snapshot,
-    loading: state.snapshot === null && state.error === null,
-    error: state.error,
+    snapshot,
+    loading: snapshot === null && error === null,
+    error,
     refresh,
     retry,
   };
