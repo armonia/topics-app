@@ -152,7 +152,15 @@ mod tests {
     #[test]
     fn the_marker_of_a_live_process_is_read() {
         let mut child = std::process::Command::new("/bin/sleep").arg("30").env("TOPICS_SESSION_KEY", "topic:env").spawn().unwrap();
-        let read = read_env_session_key(i64::from(child.id()));
+        // For an instant around `exec` the environment of a new process reads empty.
+        let mut read = None;
+        for _ in 0..100 {
+            read = read_env_session_key(i64::from(child.id()));
+            if read.is_some() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
         let _ = child.kill();
         let _ = child.wait();
         assert_eq!(read.as_deref(), Some("topic:env"));
