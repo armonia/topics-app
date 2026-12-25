@@ -6522,6 +6522,11 @@ When a card in a branch worktree moves to review, the server SHALL push the card
 - **WHEN** the agent sets the card to review
 - **THEN** the server SHALL answer 409 `review_branch_unpublished` and the card SHALL stay in progress
 
+#### Scenario: resumed on a new branch
+- **GIVEN** a card that records the delivery commit of a sent-back round, and was resumed on another branch
+- **WHEN** the agent sets the card to review
+- **THEN** the server SHALL publish the new branch and SHALL NOT refuse the move because that earlier commit is not on it
+
 #### Scenario: a node delivers
 - **GIVEN** a delivery planted from a node whose branch cannot be published
 - **WHEN** the board would move it to review
