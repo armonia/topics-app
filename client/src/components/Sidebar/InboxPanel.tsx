@@ -183,16 +183,22 @@ export default function InboxPanel({ model, onWSMessage, onClose, tabRequest = n
     }
     if ((e.key === 'e' || e.key === 'E') && !e.metaKey && !e.ctrlKey && !e.altKey && tab === 'history') {
       e.preventDefault();
-      if (e.shiftKey) { markAll(); return; }
+      // The focus stays in the panel: on the row that takes the place of the marked one, or on the list.
+      const refocus = (from: number) => requestAnimationFrame(() => {
+        const after = [...(listRef.current?.querySelectorAll<HTMLElement>('[data-inbox-row]') ?? [])];
+        (after[Math.min(from, after.length - 1)] ?? listRef.current)?.focus();
+      });
+      if (e.shiftKey) {
+        markAll();
+        // Now, not when the rows leave: a focused row that unmounts takes the keys with it.
+        listRef.current?.focus();
+        return;
+      }
       const subject = rows[at]?.dataset.subject;
       const item = model.finished.find((f) => f.subject === subject);
       if (!item) return;
       markSeen(item);
-      // The focus stays in the list: on the row that takes the place of this one.
-      requestAnimationFrame(() => {
-        const after = [...(listRef.current?.querySelectorAll<HTMLElement>('[data-inbox-row]') ?? [])];
-        (after[Math.min(at, after.length - 1)] ?? listRef.current)?.focus();
-      });
+      refocus(at);
     }
   };
 

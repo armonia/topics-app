@@ -144,7 +144,9 @@ test.describe("the hub's status signals", () => {
     await expect(panel(page)).toHaveCount(0);
     // An item linked to the hub's Servizi page opens Processi in Topics, not the hub's page.
     await openBell(page);
-    const item = panel(page).getByTestId("inbox-waiting").locator("li").filter({ hasText: "Indice dei documenti da guardare" }).getByTestId("bell-open");
+    // Past the five on top, the items of the week wait under «Then».
+    await panel(page).getByTestId("bell-group-recent").getByTestId("bell-fold").click();
+    const item = panel(page).getByTestId("bell-group-recent").locator("li").filter({ hasText: "Indice dei documenti da guardare" }).getByTestId("bell-open");
     await expect(item).toHaveAttribute("data-target", "utility");
     expect(await item.evaluate((el) => el.tagName)).toBe("BUTTON");
     await item.click();
