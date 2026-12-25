@@ -73,6 +73,8 @@ export interface SidebarItem {
   worktreeFolder?: string;
   /** Set on a row that was folded under a parent project (accorpa): the label of the project it really belongs to. */
   viaProject?: string;
+  /** A project drawn inside its parent's folder, not on the first level (`lib/sidebarProjectFamilies.ts`). */
+  inFolder?: boolean;
   children?: SidebarItem[];  // only for project items (accordion content)
   /** Sub-agents this terminal spawned (orchestrator → children). Rendered
    *  nested one level deeper than the parent terminal row. Distinct from
@@ -1226,19 +1228,36 @@ export function groupSidebarItemsByState(
   attention: AttentionRows,
 ): Record<SidebarStateBucket, SidebarItem[]> {
   const groups: Record<SidebarStateBucket, SidebarItem[]> = { 'needs-you': [], finished: [], working: [], rest: [] };
+  // The project's number is its lit chats: those that leave take theirs along.
+  const litUnder = (i: SidebarItem): number => (i.notificationCount > 0 && i.projectPath ? 1 : 0) + (i.subAgents ?? []).reduce((n, c) => n + litUnder(c), 0);
+  // A folder's projects hold rows of their own: the walk goes down into them, and
+  // what leaves a project leaves its folder's number too.
+  const promote = (project: SidebarItem): { kept: SidebarItem; gone: number } => {
+    const remaining: SidebarItem[] = [];
+    let changed = false;
+    let gone = 0;
+    for (const child of project.children ?? []) {
+      if (child.type === 'project') {
+        const inner = promote(child);
+        changed ||= inner.kept !== child;
+        gone += inner.gone;
+        remaining.push(inner.kept);
+        continue;
+      }
+      const bucket = sidebarItemState(child, attention);
+      if (bucket === 'rest') remaining.push(child);
+      else {
+        changed = true;
+        groups[bucket].push(child);
+        gone += litUnder(child);
+      }
+    }
+    const kept = changed ? { ...project, children: remaining, notificationCount: Math.max(0, project.notificationCount - gone) } : project;
+    return { kept, gone };
+  };
   for (const item of items) {
     if (item.type === 'project' && item.children?.length) {
-      const remaining: SidebarItem[] = [];
-      // The project's number is its lit chats: those that leave take theirs along.
-      const litUnder = (i: SidebarItem): number => (i.notificationCount > 0 && i.projectPath ? 1 : 0) + (i.subAgents ?? []).reduce((n, c) => n + litUnder(c), 0);
-      let gone = 0;
-      for (const child of item.children) {
-        const bucket = sidebarItemState(child, attention);
-        if (bucket === 'rest') remaining.push(child);
-        else { groups[bucket].push(child); gone += litUnder(child); }
-      }
-      groups.rest.push(remaining.length === item.children.length ? item
-        : { ...item, children: remaining, notificationCount: Math.max(0, item.notificationCount - gone) });
+      groups.rest.push(promote(item).kept);
       continue;
     }
     // The closed rows of no project stay in ONE final block, whatever their
@@ -1260,7 +1279,7 @@ export function filterSidebarItems(items: SidebarItem[], query: string): Sidebar
       // Check if project name matches
       const projectMatches = item.name.toLowerCase().includes(q);
       // Filter children
-      const matchingChildren = item.children?.filter(c => c.name.toLowerCase().includes(q));
+      const matchingChildren = filterSidebarItems(item.children ?? [], query);
 
       if (projectMatches || (matchingChildren && matchingChildren.length > 0)) {
         acc.push({

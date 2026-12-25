@@ -153,6 +153,8 @@
         "scripts/project-quota-check.ts",
         // Started as a Worker by URL (`quotaWorkerSpec` in server/usage/project-quota.ts), so no import reaches it.
         "server/usage/project-quota-worker.ts",
+        // Same, for the board's card count (`autonomyWorkerSpec` in server/services/card-autonomy-reading.ts).
+        "server/services/card-autonomy-worker.ts",
         // `bun run scripts/terminal-attach-latency.ts` - how long a terminal
         // pane stays mute after a reload (socket open, `replay-end`, and the
         // server's roster warming window). Run by hand against its own server

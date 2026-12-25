@@ -84,6 +84,7 @@ import { CLOUD_NODE_BASE_URL, CLOUD_NODE_HOST, CLOUD_NODE_NAME, CLOUD_NODE_TOKEN
 import { cloudCredentialsProbe } from "../providers/claude-cloud/keychain-boot-probe";
 import { cloudCredentialsProbeAsync } from "../providers/claude-cloud/keychain-status";
 import { quietSkip } from "../lib/quiet-mode";
+import { chatTakesTurns } from "../lib/wake-adoption";
 import type { AfterRouters1 } from "./scope";
 import { late } from "./late";
 
@@ -234,7 +235,7 @@ export function bootDispatchPrep(scope: AfterRouters1) {
       if (projectId) late.taskDispatcher?.onEnterTodo(projectId, taskId);
     },
     wakeChat: () => late.mailWakeChat,
-    chatOpen: (sessionKey) => { const topic = ctx.getTopicBySessionKey(sessionKey); return !!topic && !topic.archived; },
+    chatOpen: (sessionKey) => chatTakesTurns(ctx.db, ctx.getTopicBySessionKey(sessionKey), sessionKey),
     onChanged: (waitId) => ctx.broadcastToAll({ type: "mail-wait:changed", waitId }),
   });
   late.mailWaits = mailWaits;
@@ -242,9 +243,11 @@ export function bootDispatchPrep(scope: AfterRouters1) {
   const prWaits = createPrWaits({
     db: ctx.db, now: scheduleNow, read: ghPrReader(),
     wakeChat: async (target) => (late.mailWakeChat?.(target) ?? "retry"),
-    chatOpen: (sessionKey) => { const topic = ctx.getTopicBySessionKey(sessionKey); return !!topic && !topic.archived; },
+    chatOpen: (sessionKey) => chatTakesTurns(ctx.db, ctx.getTopicBySessionKey(sessionKey), sessionKey),
     // The chat shows «waiting» while a wait is open: its external waits are read again.
-    onChanged: () => noteExternalWaitChanged(),
+    onChanged: () => { noteExternalWaitChanged(); late.closeStates?.schedule(); },
+    watched: () => late.closeStates?.watchedPullRequests() ?? [],
+    onEnded: (repo, prNumber, state) => late.closeStates?.pullRequestEnded(repo, prNumber, state),
   });
   late.prWaits = prWaits;
   if (!quietSkip("pull request waits")) prWaits.start();

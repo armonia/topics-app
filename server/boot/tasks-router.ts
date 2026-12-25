@@ -20,6 +20,9 @@ import { killAgentProcessTree } from "../lib/kill-agent-tree";
 import { integrationBranchSync } from "../services/integration-branch";
 import { branchStatusFromRepo, commitIsAncestor, publishedMainRef, resolveCommit } from "../services/branch-status";
 import { commitOutsideMain } from "../services/branch-outside-main";
+import { carriedByMain } from "../services/reconciler-topics-carried";
+import { runGit } from "../lib/run-git";
+import { SPAWN_TIMEOUT } from "../lib/bounded-spawn";
 import { landedMergeRange } from "../services/task-diff-range";
 import { resolveDeliveryBranch } from "../services/delivery-branch-ref";
 import { realMainCiPort } from "../services/main-ci-watch";
@@ -263,6 +266,8 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
       late.misuraConsegnaNodoPrima = api.measureNodeDeliveryBeforeReview;
       late.relaunchLand = api.relaunchLand;
       late.autoLandIsWaiting = api.autoLandIsWaiting;
+      late.reviewBounce = api.reviewBounce;
+      late.tryAutoLand = api.tryAutoLand;
       // A wait for zero turns lives in memory and a reload loses it: the verdict
       // is asked again at boot and every ten minutes, so no card is stranded.
       const sweep = () => { void api.sweepAutoLand().catch((err) => console.warn("[auto-land] spazzata fallita", err)); };
@@ -308,6 +313,16 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
       if (!merge) return null;
       const sha = merge.range.split("..")[1] ?? "";
       return sha && (await commitIsAncestor(repoPath, commit, sha)) === true ? sha : null;
+    },
+    deliveryCarried: async (taskId) => {
+      const task = dispatcherSvc.get(taskId)?.task;
+      const repoPath = taskAutoMerge.landRepoPath(taskId);
+      if (!repoPath || !task?.deliveryBranch || !task.deliveryCommit) return false;
+      await runGit(repoPath, ["fetch", "--quiet", "origin", "main"], { timeoutMs: SPAWN_TIMEOUT.write });
+      const mainRef = await publishedMainRef(repoPath);
+      const carried = (sha: string) => carriedByMain(spawnCapped, repoPath, sha, task.deliveryBranch!, mainRef);
+      return (await carried(task.deliveryCommit))
+        && (await commitOutsideMain(spawnCapped, repoPath, task.deliveryBranch, task.deliveryCommit, mainRef, carried)) === null;
     },
     branchOutsideMain: async (repoPath, branch, commit) =>
       commitOutsideMain(spawnCapped, repoPath, branch, commit, await publishedMainRef(repoPath)),

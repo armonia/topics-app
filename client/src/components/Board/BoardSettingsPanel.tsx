@@ -24,6 +24,7 @@ import { useTextDraft } from '../../hooks/useTextDraft';
 import { DraftConflict } from '../Shared/DraftConflict';
 import { MAX_CHECKS, boardApi, personPathsFromText, personPathsToText, type BoardSettings, type BoardSettingsPatch, type BoardTask, type BoardWorkflowView, type ReviewCheck } from '../../lib/board';
 import { BoardStepOwners } from './StepOwners';
+import { CardAutonomyLine } from './CardAutonomyLine';
 import { DelegatedSightOkList } from './DelegatedSightOkList';
 import { NightModeCard } from './NightModeCard';
 import { ProjectFamilySettings } from './ProjectFamilySettings';
@@ -97,6 +98,7 @@ export function BoardSettingsPanel({ projectId, settings: s, dispatchOn, models,
         {tr('board.settings.sec.thisBoard')}
       </summary>
       <div className="space-y-2">
+      <CardAutonomyLine key={projectId} projectId={projectId} />
       <SettingsSection label={tr('board.settings.sec.agent')} first>
       {/* IL FRENO DI QUESTA BOARD, e sta nella sezione «di questa board» e non
           in quella globale di proposito: sono due leve diverse, e metterle
