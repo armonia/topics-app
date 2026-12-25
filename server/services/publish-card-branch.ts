@@ -10,7 +10,7 @@ import type { Task } from "./task-shapes";
 
 export interface PublishCardBranchDeps {
   resolveRef: (taskId: string) => Promise<{ repoPath: string; branch: string } | null>;
-  card: (taskId: string) => (Pick<Task, "claudeTaskId" | "deliveryCommit" | "deliveryBranch"> & Partial<Pick<Task, "status" | "landingState" | "reopenedAt" | "projectId">>) | null | undefined;
+  card: (taskId: string) => (Pick<Task, "claudeTaskId" | "deliveryCommit" | "deliveryBranch"> & Partial<Pick<Task, "status" | "landingState" | "reopenedAt" | "projectId" | "subtaskCount" | "subtaskDoneCount">>) | null | undefined;
   publishModeOf: (repoPath: string) => PublishMode | undefined;
   addComment: (input: { taskId: string; author: "system"; kind: "service"; replaces: string; content: string }) => void;
   publish?: typeof publishDeliveryBranch;
@@ -37,12 +37,13 @@ export function createPublishCardBranch(deps: PublishCardBranchDeps) {
     );
     const merged = outcome.merged;
     // Sent back after that merge with no new commit: the card goes to review as any other, without a draft.
-    if (deps.landed && merged?.mergeCommit && mergedPrIsCards({ deliveryCommit: merged.headRefOid, reopenedAt: card.reopenedAt }, merged)) {
+    // Open steps keep it open too: closing would refuse, and clear the chip of the agent still delivering.
+    const openSteps = (card.subtaskCount ?? 0) > (card.subtaskDoneCount ?? 0);
+    if (deps.landed && !openSteps && merged?.mergeCommit && mergedPrIsCards({ deliveryCommit: merged.headRefOid, reopenedAt: card.reopenedAt }, merged)) {
       const closed = closeCardMergedOnGithub(deps.landed.svc, {
         id: taskId, status: card.status ?? "in_progress", landingState: card.landingState ?? null, branch: ref.branch, repoPath: ref.repoPath,
       }, { ...merged, mergeCommit: merged.mergeCommit, state: "MERGED", inMergeQueue: false, intoDefault: true, ejected: null });
       deps.landed.changed(taskId);
-      // A card with open steps stays where it is: the delivery then goes on.
       if (closed?.status === "done") {
         return `the work of \`${ref.branch}\` is already on main through ${merged.url}: the card is closed as done, there is nothing to deliver. do not set status='review' again`;
       }
