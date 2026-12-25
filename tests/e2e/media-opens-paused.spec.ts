@@ -90,7 +90,7 @@ test.describe("media opens stopped and muted", () => {
     expect(await read()).toMatchObject({ paused: true, muted: true });
   });
 
-  test("MEDIA-05: the evidence viewer opens a clip paused and muted", async ({ page }) => {
+  test("MEDIA-05b: the evidence viewer opens a clip paused and muted", async ({ page }) => {
     await openBoard(page);
     // On a card the click on the clip opens the viewer.
     await page.locator('[data-testid="preview-card"] video').first().click();
