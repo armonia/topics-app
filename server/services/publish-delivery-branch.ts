@@ -31,10 +31,33 @@ export function publishedByOrigin(card: Pick<Task, "claudeTaskId">): boolean {
   return isNodeMirror(card);
 }
 
-/** `refusal` = null when nothing is to be refused; `prUrl` when a pull request exists for the branch. */
-export type PublishOutcome = { refusal: string | null; prUrl?: string };
+/** A pull request of the branch, merged into the default branch, whose head is the branch's tip. */
+export type MergedTip = { number: number; url: string; headRefOid: string; mergeCommit: string | null; mergedAt: string | null };
 
-type OpenPullRequest = (repoPath: string, branch: string, taskId: string | null) => Promise<{ ok: true; url: string } | { ok: false; error: string }>;
+/**
+ * `refusal` = null when nothing is to be refused; `prUrl` when a pull request exists for the branch;
+ * `merged` when that pull request already brought the whole branch to main (no draft was opened).
+ */
+export type PublishOutcome = { refusal: string | null; prUrl?: string; merged?: MergedTip };
+
+type OpenPullRequest = (repoPath: string, branch: string, taskId: string | null) => Promise<{ ok: true; url: string; merged?: MergedTip } | { ok: false; error: string }>;
+
+/**
+ * The merged pull request that already carries the tip of origin's branch, if any. A squash leaves the
+ * branch's commits off main, so GitHub still accepts a draft for it: on 24/12/2026 #5379 was opened on the
+ * same head #5361 had just merged, and got a full round of checks and review. An unreadable answer is
+ * `null`: the draft is then opened as for any branch.
+ */
+async function mergedAtTip(port: GithubPort, cwd: string, repo: string, branch: string): Promise<MergedTip | null> {
+  const merged = await port.mergedPullRequests?.(cwd, repo, branch);
+  // No merged pull request (the common case): origin is not asked for its head.
+  if (!merged?.ok || !merged.value.length) return null;
+  const head = await port.remoteHead(cwd, branch);
+  if (!head.ok || !head.value) return null;
+  const pr = merged.value.find((p) => p.intoDefault === true && p.headRefOid === head.value);
+  if (!pr) return null;
+  return { number: pr.number, url: `https://github.com/${repo}/pull/${pr.number}`, headRefOid: head.value, mergeCommit: pr.mergeCommit, mergedAt: pr.mergedAt ?? null };
+}
 
 /**
  * The pull request of the branch (found, or opened as a draft), through the same `gh` port the CI evidence uses.
@@ -52,6 +75,8 @@ export async function openDraftPullRequest(
   const repo = await port.repo(repoPath);
   // Not a GitHub origin: no pull request exists to open, and that is not the card's fault.
   if (!repo.ok) return { ok: true, url: "" };
+  const landed = await mergedAtTip(port, repoPath, repo.value, branch);
+  if (landed) return { ok: true, url: landed.url, merged: landed };
   const title = taskId ? `board: ${branch} ${cardTag(taskId)}` : `board: ${branch}`;
   const pr = await port.draftPullRequest(
     repoPath, repo.value, branch, title,
@@ -200,7 +225,7 @@ ${result.guard}` : ""}. ` +
   if (unreachable.refusal) return unreachable;
   const pr = await openPr(repoPath, branch, taskId);
   if (!pr.ok) return { refusal: `the branch \`${branch}\` is on origin but its pull request could not be opened: ${pr.error}. fix that, THEN set status='review'` };
-  const outcome: PublishOutcome = pr.url ? { refusal: null, prUrl: pr.url } : { refusal: null };
+  const outcome: PublishOutcome = { refusal: null, ...(pr.url ? { prUrl: pr.url } : {}), ...(pr.merged ? { merged: pr.merged } : {}) };
   rememberSuccess(cacheKey, outcome, Date.now());
   return outcome;
 }
