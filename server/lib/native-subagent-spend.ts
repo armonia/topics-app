@@ -8,6 +8,10 @@
  * project is the child's cwd), and a child, or the chain of grandchildren under
  * it, that passes its ceiling is stopped and the parent is told.
  *
+ * ON A NODE. A child running on a paired node has no messages here: its spend
+ * is what the node's run report says (`recordRemoteChildSpend`), counted with
+ * the other children of the chat that started it.
+ *
  * WHO READS THE ROWS. The row is the ledger's record of a child's spend. The
  * per-project totals (`project-usage`, `project-calls`, `person-usage`) skip
  * `purpose = 'subagent'` on purpose: the same turn already counts there from
@@ -17,6 +21,7 @@
  */
 import type { Database } from "bun:sqlite";
 import type { StoredMessage } from "../types";
+import { modelPrice } from "../../shared/model-pricing";
 import { isLimitUnit, normalizeLimitUnit, type LimitUnit } from "../usage/project-limit";
 import { lastPointsPerUsd, sharedProjectQuota } from "../usage/project-quota";
 import { spendWords } from "../../shared/usage-amount";
@@ -28,12 +33,11 @@ import { spendWords } from "../../shared/usage-amount";
  * the way the projects are), `points` (the same number) and `currency` (USD, for
  * accounts billed by use). `0` turns a ceiling off.
  *
- * DEFAULTS IN PERCENT are the old dollar values converted at one account's week
- * worth about 400 USD of equivalent API cost (`USD_PER_POINT` = 4): 15 USD is
- * ~4% of the week, 40 USD ~10%, 50 USD ~12%. The old numbers stay for `currency`.
+ * DEFAULTS IN PERCENT were set from the old dollar values: 4, 10 and 12 points
+ * for 15, 40 and 50 USD. That was never a rate to measure with (a point is worth
+ * far more than the 4 USD it assumed). The old numbers stay for `currency`.
  */
 export type CapUnit = LimitUnit;
-export const USD_PER_POINT = 4;
 export const DEFAULT_CAPS = {
   currency: { child: 15, chain: 40, parent: 50 },
   pct: { child: 4, chain: 10, parent: 12 },
@@ -105,34 +109,79 @@ export function recordChildTurnUsage(
   return true;
 }
 
-/** Points of the week per unit of token weight, read from what the account really lost (the shared project reading); null while there is none. */
+const lastRatio = new WeakMap<Database, number>();
+
+/**
+ * Points of the week per unit of token weight, read from what the account really
+ * lost (the shared project reading). A reading that cannot tell keeps the last
+ * ratio that could; null when there never was one.
+ */
 function pointsPerWeight(db: Database): number | null {
   const rows = sharedProjectQuota(db)?.data.projects ?? [];
   const points = rows.reduce((t, r) => t + (r.points7d ?? 0), 0);
   const weight = rows.reduce((t, r) => t + r.weighted7d, 0);
-  return points > 0 && weight > 0 ? points / weight : null;
+  if (points > 0 && weight > 0) lastRatio.set(db, points / weight);
+  return lastRatio.get(db) ?? null;
+}
+
+/** What a node says its run has spent so far, absolute (`NodeRunReport.usage`). */
+export interface RemoteRunUsage { tokens: number; cacheReadTokens: number; costCents: number }
+
+/** Files what a node child spent since its previous report. The same report twice files nothing. */
+export function recordRemoteChildSpend(db: Database, subagentId: string, usage: RemoteRunUsage, nowMs: number = Date.now()): void {
+  const seen = db.query(`SELECT COALESCE(SUM(cents), 0) c, COALESCE(SUM(tokens), 0) t, COALESCE(SUM(cache_read_tokens), 0) r
+    FROM subagent_remote_spend WHERE subagent_id = ?`).get(subagentId) as { c: number; t: number; r: number };
+  const cents = Math.max(0, usage.costCents - seen.c);
+  const tokens = Math.max(0, usage.tokens - seen.t);
+  const cacheRead = Math.max(0, usage.cacheReadTokens - seen.r);
+  if (cents + tokens + cacheRead === 0) return;
+  db.query("INSERT INTO subagent_remote_spend (subagent_id, at, cents, tokens, cache_read_tokens) VALUES (?, ?, ?, ?, ?)")
+    .run(subagentId, nowMs, cents, tokens, cacheRead);
 }
 
 /**
- * What these sessions spent, in the unit of the ceiling. Read from `messages`:
- * the same tokens and cost the ledger row of a turn (`purpose = 'subagent'`) is
- * filed from at the turn's end, but live, so a turn that runs long is stopped
- * while it runs. Points: the tokens weighed like the quota history weighs them,
- * times the points the account lost per weight over the week; with no history
- * yet, the cost converted at `USD_PER_POINT`.
+ * The spend of the node children started by these sessions. A report does not
+ * split output from input, so the weight comes from the cost: Claude's prices
+ * are in the same proportions `weighTokens` uses (output 5x, cache write 1.25x,
+ * cache read about 0.1x), so cost over the input price IS the weight. With no
+ * price or no cost, the tokens at weight 1 are the floor.
  */
-function spent(db: Database, unit: CapUnit, sessionKeys: string[], sinceMs?: number): number {
-  if (sessionKeys.length === 0) return 0;
+function remoteSpent(db: Database, parentKeys: string[], sinceMs = 0): { cents: number; weight: number; tokens: number } {
+  const rows = db.query(`SELECT s.model model, SUM(r.cents) c, SUM(r.tokens) t, SUM(r.cache_read_tokens) cr
+    FROM subagents s JOIN subagent_remote_spend r ON r.subagent_id = s.id
+    WHERE s.parent_session_key IN (${parentKeys.map(() => "?").join(",")}) AND r.at >= ? GROUP BY s.model`)
+    .all(...parentKeys, sinceMs) as Array<{ model: string | null; c: number; t: number; cr: number }>;
+  let cents = 0, weight = 0, tokens = 0;
+  for (const r of rows) {
+    const inputPrice = r.model ? modelPrice(r.model)?.input : undefined;
+    cents += r.c;
+    tokens += r.t;
+    weight += Math.max(r.t + 0.1 * r.cr, inputPrice ? (r.c / 100 / inputPrice) * 1_000_000 : 0);
+  }
+  return { cents, weight, tokens };
+}
+
+/**
+ * What these sessions spent, plus the node children `remoteParents` started, in
+ * the unit of the ceiling. Local spend is read from `messages`: the same tokens
+ * and cost the ledger row of a turn (`purpose = 'subagent'`) is filed from at the
+ * turn's end, but live, so a turn that runs long is stopped while it runs.
+ * Points: the tokens weighed like the quota history weighs them, times the points
+ * the account lost per weight over the week. Null while that was never measured:
+ * a fixed exchange rate invents a figure and stops chats that spent little.
+ */
+function spent(db: Database, unit: CapUnit, sessionKeys: string[], sinceMs?: number, remoteParents: string[] = sessionKeys): number | null {
   const marks = sessionKeys.map(() => "?").join(",");
   const since = sinceMs === undefined ? "" : " AND timestamp >= ?";
   const r = db.query(`SELECT COALESCE(SUM(cost_cents), 0) c,
       COALESCE(SUM(MAX(0, COALESCE(usage_prompt_tokens,0) - COALESCE(cache_read_tokens,0) - COALESCE(cache_creation_tokens,0))
         + 5 * COALESCE(usage_completion_tokens,0) + 1.25 * COALESCE(cache_creation_tokens,0) + 0.1 * COALESCE(cache_read_tokens,0)), 0) w
     FROM messages WHERE role = 'assistant' AND session_key IN (${marks})${since}`).get(...sessionKeys, ...(sinceMs === undefined ? [] : [new Date(sinceMs).toISOString()])) as { c: number; w: number };
-  if (unit === "currency") return r.c / 100;
+  const remote = remoteSpent(db, remoteParents, sinceMs);
+  if (unit === "currency") return (r.c + remote.cents) / 100;
   const ratio = pointsPerWeight(db);
   // The weight here is `weighTokens`, the same the shared reading uses.
-  return ratio !== null ? r.w * ratio : r.c / 100 / USD_PER_POINT;
+  return ratio === null ? null : (r.w + remote.weight) * ratio;
 }
 
 /** The session keys of every native descendant under `sessionKey`, itself excluded. */
@@ -174,19 +223,19 @@ export interface CapVerdict { over: boolean; detail: string }
 const fmt = (n: number): string => `${Number(n.toFixed(1))}%`;
 
 /** The tokens these sessions read fresh and produced: what is said when no rate can turn a currency ceiling into quota. */
-function tokensOf(db: Database, sessionKeys: string[], sinceMs = 0): number {
+function tokensOf(db: Database, sessionKeys: string[], sinceMs = 0, remoteParents: string[] = sessionKeys): number {
   const r = db.query(`SELECT COALESCE(SUM(MAX(0, COALESCE(usage_prompt_tokens,0) - COALESCE(cache_read_tokens,0)) + COALESCE(usage_completion_tokens,0)), 0) n
     FROM messages WHERE role = 'assistant' AND session_key IN (${sessionKeys.map(() => "?").join(",")}) AND timestamp >= ?`).get(...sessionKeys, new Date(sinceMs).toISOString()) as { n: number };
-  return r.n;
+  return r.n + remoteSpent(db, remoteParents, sinceMs).tokens;
 }
 
 /** The sentence the parent reads: never money, whatever unit the ceiling is saved in. */
-function capDetail(db: Database, unit: CapUnit, scope: string, used: number, cap: number, sessionKeys: string[], sinceMs?: number): string {
+function capDetail(db: Database, unit: CapUnit, scope: string, used: number, cap: number, sessionKeys: string[], sinceMs?: number, remoteParents?: string[]): string {
   let figures = `: ${fmt(used)} of the week (ceiling ${fmt(cap)})`;
   if (unit === "currency") {
     const pointsPerUsd = lastPointsPerUsd(db);
     // The tokens are a second sum over `messages`: read only when they are what gets said.
-    const tokens = pointsPerUsd === null ? tokensOf(db, sessionKeys, sinceMs) : null;
+    const tokens = pointsPerUsd === null ? tokensOf(db, sessionKeys, sinceMs, remoteParents) : null;
     const w = spendWords({ spentCents: used * 100, capCents: cap * 100, tokens, pointsPerUsd }, "en");
     figures = w.spent && w.cap ? `: ${w.spent} (ceiling ${w.cap})` : "";
   }
@@ -224,20 +273,35 @@ export function spendCapVerdict(db: Database, sessionKey: string, given?: SpendC
   if (caps.child > 0) {
     const keys = [sessionKey, ...descendants(db, sessionKey)];
     const own = spent(db, unit, keys);
-    if (own > caps.child * mult) return { over: true, detail: capDetail(db, unit, "per sub-agent, grandchildren included", own, caps.child * mult, keys) };
+    if (own !== null && own > caps.child * mult) return { over: true, detail: capDetail(db, unit, "per sub-agent, grandchildren included", own, caps.child * mult, keys) };
   }
   if (caps.chain > 0) {
     const root = chainRoot(db, sessionKey);
     const keys = [root, ...descendants(db, root)];
     const total = spent(db, unit, keys);
-    if (total > caps.chain * mult) return { over: true, detail: capDetail(db, unit, "per chain of sub-agents", total, caps.chain * mult, keys) };
+    if (total !== null && total > caps.chain * mult) return { over: true, detail: capDetail(db, unit, "per chain of sub-agents", total, caps.chain * mult, keys) };
   }
-  const parentCap = caps.parent ?? 0;
-  if (parentCap > 0 && chat) {
+  return chat ? parentVerdict(db, unit, chat, (caps.parent ?? 0) * mult) : { over: false, detail: "" };
+}
+
+/** Whether all the sub-agents of one chat, node children included, passed its ceiling over the last 24 hours. */
+function parentVerdict(db: Database, unit: CapUnit, chat: string, cap: number): CapVerdict {
+  if (cap > 0) {
     const keys = descendants(db, chat);
+    const remoteParents = [chat, ...keys];
     const since = Date.now() - PARENT_WINDOW_MS;
-    const total = spent(db, unit, keys, since);
-    if (total > parentCap * mult) return { over: true, detail: capDetail(db, unit, "per parent chat in 24 hours", total, parentCap * mult, keys, since) };
+    const total = spent(db, unit, keys, since, remoteParents);
+    if (total !== null && total > cap) return { over: true, detail: capDetail(db, unit, "per parent chat in 24 hours", total, cap, keys, since, remoteParents) };
   }
   return { over: false, detail: "" };
+}
+
+/**
+ * The same verdict asked before a child exists: may `parentSessionKey` start
+ * one more? A parent that is itself a child answers with its own ceilings.
+ */
+export function spawnCapVerdict(db: Database, parentSessionKey: string, given?: SpendCaps): CapVerdict {
+  if (db.query("SELECT 1 x FROM subagents WHERE session_key = ?").get(parentSessionKey)) return spendCapVerdict(db, parentSessionKey, given);
+  const caps = given ?? subagentCaps(db);
+  return parentVerdict(db, caps.unit ?? "currency", parentSessionKey, (caps.parent ?? 0) * (1 + raisedSteps(db, parentSessionKey)));
 }

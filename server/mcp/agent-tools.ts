@@ -116,7 +116,7 @@ export async function callSendToAgent(
     throw new Error("send_to_agent: 'input' (string) is required");
   }
   const path = `/api/sessions/${encodeURIComponent(args.sessionKey)}/agents/${encodeURIComponent(toolArgs.agent_id)}/send`;
-  const res = await httpJson<{ ok?: boolean; dropped?: boolean; resumed?: boolean; wakes?: string; held?: boolean }>(args, "POST", path, { input: toolArgs.input, ...(toolArgs.raise_cap === true ? { raiseCap: true } : {}) }, fetchImpl);
+  const res = await httpJson<{ ok?: boolean; dropped?: boolean; resumed?: boolean; wakes?: string; held?: boolean; raised?: boolean }>(args, "POST", path, { input: toolArgs.input, ...(toolArgs.raise_cap === true ? { raiseCap: true } : {}) }, fetchImpl);
   // The project is paused (quota brake): the server keeps the message and sends it on "Continua".
   if (res?.held === true) {
     return `held for ${toolArgs.agent_id}: the project is paused, so the message is held in memory and goes out by itself when it is resumed, as long as the server stays up. If it did not go out after the resume, send it again`;
@@ -124,6 +124,8 @@ export async function callSendToAgent(
   if (res?.ok === false && res.dropped === true) {
     return `not sent to ${toolArgs.agent_id}: the input contained only Ctrl+Z, so nothing was sent and no reply is expected`;
   }
+  // A node child takes no input, so raising the ceiling is all the call did.
+  if (res?.raised === true) return `ceiling raised for this chat's sub-agents; nothing was sent to ${toolArgs.agent_id}, which runs on a paired node: spawn a new one to go on`;
   const resumed = res?.resumed ? " (it had ended: resumed from where it was)" : "";
   // Another session's child: its result wakes the session that spawned it, not this one.
   if (typeof res?.wakes === "string" && res.wakes) {

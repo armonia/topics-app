@@ -267,6 +267,7 @@ export function bootRoutersSecond(scope: AfterTasksRouter) {
     deleteBoardTask: deleteDelegatedBoardTask,
     revocations: delegatedRevocations,
     onEnterTodo: (projectId, taskId) => taskDispatcher.onEnterTodo(projectId, taskId),
+    bookLiveUsage: (taskId) => taskDispatcher.bookLiveUsage(taskId),
     worktreeOfTask: (taskId) => {
       const wt = worktreeOfTask(taskId);
       return wt ? { absPath: wt.absPath, branchName: wt.branchName, mode: wt.mode } : null;

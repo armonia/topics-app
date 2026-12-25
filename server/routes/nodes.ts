@@ -44,6 +44,8 @@ import { thisMachineCapabilities } from "../services/machine-capabilities";
 const RUN_KEY_PREFIX = "node-run:";
 
 export interface NodesRouterOpts {
+  /** Books what the run's turn in flight has used so far, so a report does not wait for the turn's end to say it. */
+  bookLiveUsage?: (taskId: string) => void;
   /** Injectable git, so a test can answer `remote get-url` without a repository. */
   runGit?: GitRunner;
   /**
@@ -859,6 +861,9 @@ export function createNodesRouter(ctx: AppContext, opts: NodesRouterOpts): Route
     const run = matchRoute(pathname, "/api/nodes/runs/:id");
     if (run) {
       if (method === "GET") {
+        // The card is in review from the moment its agent moves it, mid-turn: the origin reads the
+        // usage then and archives the run, so what the turn used has to be on the card already.
+        opts.bookLiveUsage?.(run.id);
         const got = svc.get(run.id);
         if (!got) return json({ error: "run not found", code: "not_found" }, 404);
         const { task } = got;
