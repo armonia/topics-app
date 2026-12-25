@@ -6,7 +6,7 @@
  * No database (another machine, a fresh install) or an unknown chat: no place,
  * and the chip keeps showing the chat's own name.
  */
-import { Database } from "bun:sqlite";
+import { openChannelsDb } from "./channels-db";
 import { existsSync } from "fs";
 import { channelsDbPath } from "./channels-db-path";
 import type { ChannelPlace } from "../../shared/channel-origin";
@@ -24,7 +24,7 @@ interface TurnRow { chat: string; thread: string | null; title: string | null; g
 export function readChannelPlaces(path: string): Map<string, ChannelPlace> {
   const out = new Map<string, ChannelPlace>();
   if (!existsSync(path)) return out;
-  const db = new Database(path, { readonly: true });
+  const db = openChannelsDb(path);
   try {
     const rows = db.query(
       `SELECT chat, thread, json_extract(meta, '$.chat_title') AS title, json_extract(meta, '$.guild_title') AS guild
@@ -70,7 +70,7 @@ export function channelPlaceOf(name: string, path: string = channelsDbPath()): C
 export function readChannelPlacesById(path: string): Record<string, ChannelPlace> {
   const out: Record<string, ChannelPlace> = {};
   if (!existsSync(path)) return out;
-  const db = new Database(path, { readonly: true });
+  const db = openChannelsDb(path);
   try {
     const rows = db.query(
       `SELECT chat, thread, json_extract(meta, '$.chat_title') AS title, json_extract(meta, '$.guild_title') AS guild

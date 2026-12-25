@@ -31,7 +31,7 @@ const CARD_BROWSER_PREFIX = 'browser:task-';
 
 /** Utility pages that have a dedicated row of their own, or none at all: the
  *  same list the column skips for an open utility tab (buildSidebarItems §5b). */
-const UTILITY_PAGES_WITHOUT_ROW = new Set(['board', 'automations', 'agents', 'system-page', 'features']);
+const UTILITY_PAGES_WITHOUT_ROW = new Set(['board', 'automations', 'agents', 'channel', 'system-page', 'features']);
 
 /**
  * The records that stand for a closed row, newest first, one per tab.

@@ -15,6 +15,7 @@ import { ChevronRight, Pencil } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { Select } from '../Shared/Select';
 import { ChatEditor, FIELD } from './AgentConfigPieces';
+import { splitStatusSign } from '../../lib/channelSign';
 import { channelBrand } from './channelBrand';
 import { Switch } from '../Shared/Switch';
 import { ChannelMark } from './ChannelMark';
@@ -29,13 +30,6 @@ type Post = (kind: string, body: object) => Promise<boolean>;
 const ROW_GRID = 'grid grid-cols-[minmax(0,1fr)_4.75rem_4.75rem_1.75rem] items-start gap-x-2';
 
 const isWhatsAppGroup = (chat: string) => chat.endsWith('@g.us');
-
-/** A Discord channel name often starts with a status emoji: it is a state, so it is split off the name. */
-const LEADING_SIGN = /^(?:\p{Extended_Pictographic}|️|‍|\s)+/u;
-function splitStatusSign(label: string): { name: string; status: string | null } {
-  const m = LEADING_SIGN.exec(label);
-  return m ? { name: label.slice(m[0].length) || label, status: m[0].trim() || null } : { name: label, status: null };
-}
 
 export interface ChatNode { chat: Chat; label: string; threads: { id: string; label: string }[] }
 interface GroupNode { key: string; label: string; categories: Map<string, ChatNode[]> }
