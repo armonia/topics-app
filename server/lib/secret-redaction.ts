@@ -75,7 +75,7 @@ const COMMAND_LINE_RULES: readonly RedactionRule[] = [
   {
     // --token x, --api-key=x, --client-secret x
     name: "secret-option",
-    pattern: /(--?[\w-]*(?:token|secret|api-?key|access-key|private-key|password|passwd|credential)s?(?:=|\s+))(?:'[^']*'|"[^"]*"|[^\s'"-][^\s'"]*)/gi,
+    pattern: /(--?[\w-]*(?:token|api-?key|access-key|private-key|password|passwd|(?:secret|credential)s?)(?:=|\s+))(?:'[^']*'|"[^"]*"|[^\s'"-][^\s'"]*)/gi,
     replace: (_m, head) => `${head}${REDACTED}`,
   },
   {
@@ -85,7 +85,7 @@ const COMMAND_LINE_RULES: readonly RedactionRule[] = [
     replace: (_m, head) => `${head}${REDACTED}`,
   },
   {
-    // scheme://user:password@host and scheme://token@host
+    // The user part of an address: a password after the colon, or a bare token.
     name: "url-credentials",
     pattern: /(\b[a-z][a-z0-9+.-]*:\/\/(?:[^\s/:@'"]*:)?)[^\s/@'"]+(?=@)/gi,
     replace: (_m, head) => `${head}${REDACTED}`,

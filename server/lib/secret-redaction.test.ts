@@ -82,7 +82,7 @@ describe("redactCommandLine", () => {
     ["x --client-secret 'a b'", `x --client-secret ${REDACTED}`],
     ["API_TOKEN=abc123 bun run x", `API_TOKEN=${REDACTED} bun run x`],
     ["curl https://h/p?access_token=abc123&n=1", `curl https://h/p?access_token=${REDACTED}&n=1`],
-    ["git clone https://me:abc123@host/r.git", `git clone https://me:${REDACTED}@host/r.git`],
+    ["git clone https://me:abc123@host/r.git", `git clone https://me:${REDACTED}@host/r.git`], // allow-secret: made-up fixture
     ["git clone https://abc123@host/r.git", `git clone https://${REDACTED}@host/r.git`],
     ["curl -u me:abc123 https://h", `curl -u me:${REDACTED} https://h`],
     ['curl -H "X-Api-Key: abc123" h', `curl -H "X-Api-Key: ${REDACTED}" h`],
