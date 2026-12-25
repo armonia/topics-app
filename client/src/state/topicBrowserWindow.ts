@@ -30,9 +30,12 @@
 import { getTabId } from './pane/middleware/syncCrossTab';
 import { topicBrowserKeyFor as keyFor, topicIdFromKey } from './topicBrowserKey';
 import { createUiStatePersister } from './uiStatePersist';
+import { publishTopicPages } from './topicBrowserPages';
 import { apiFetch } from '../lib/shell/net';
 import { subscribeRestoredProjectBrowserPanes } from './pane/adapters/projectBrowserPanes';
 import { releaseArrivedSheetFromLayout } from '../components/Browser/reclaimFromLayout';
+import { isPaneOnScreen } from '../lib/paneOnScreen';
+import { topicWindowOnScreen } from '../lib/topicWindowDoor';
 import { EXPANDED_WIDTH_BOUNDS, clampSize } from './topicBrowserWindowGeometry';
 
 // Sizes, bounds and where the minimized window sits live in their own module;
@@ -455,7 +458,7 @@ if (typeof window !== 'undefined') {
 
 const cache = new Map<string, TopicBrowserWindowState>();
 const loaded = new Set<string>();
-const loading = new Set<string>();
+const loading = new Map<string, Promise<void>>();
 const listeners = new Set<() => void>();
 
 function notify(): void {
@@ -474,9 +477,17 @@ function notify(): void {
  * starts drawing it: the same order as the local return (`returnSheetToWindow`),
  * where the reclaim runs before the commit.
  */
-function announceArrivals(prev: TopicBrowserWindowState | undefined, next: TopicBrowserWindowState): void {
+function announceArrivals(
+  prev: TopicBrowserWindowState | undefined,
+  next: TopicBrowserWindowState,
+  firstReadOf?: string,
+): void {
   for (const id of sheetsArrived(prev, next)) {
-    try { releaseArrivedSheetFromLayout(id); } catch { /* ignore */ }
+    const openedBy = next.tabs.find((t) => t.contextId === id)?.openedBy;
+    // A first read is no news: an agent's page saved twice may be on screen
+    // while its chat is not, and it is let go once hidden (`reuniteDoubledPages`).
+    if (firstReadOf && openedBy === 'agent' && !topicWindowOnScreen(firstReadOf) && isPaneOnScreen(`browser:${id}`)) continue;
+    try { releaseArrivedSheetFromLayout(id, openedBy); } catch { /* ignore */ }
   }
 }
 
@@ -486,28 +497,39 @@ function announceArrivals(prev: TopicBrowserWindowState | undefined, next: Topic
 // project's restored list is checked against it.
 subscribeRestoredProjectBrowserPanes((contextIds) => {
   for (const id of contextIds) {
-    if (findTopicHoldingSheet(id)) releaseArrivedSheetFromLayout(id);
+    const holder = findTopicHoldingSheet(id);
+    if (holder) releaseArrivedSheetFromLayout(id, getTopicWindow(holder).tabs.find((t) => t.contextId === id)?.openedBy);
   }
 });
 
 /** Lazily hydrate a topic's window from ui-state (once). Safe to call often. */
-export async function ensureTopicWindowLoaded(topicId: string): Promise<void> {
-  if (!topicId || loaded.has(topicId) || loading.has(topicId)) return;
-  loading.add(topicId);
+export function ensureTopicWindowLoaded(topicId: string): Promise<void> {
+  if (!topicId || loaded.has(topicId)) return Promise.resolve();
+  // Every caller waits for the same read: one that went ahead would write onto
+  // a window that does not have the server's sheets yet.
+  let pending = loading.get(topicId);
+  if (!pending) {
+    pending = hydrate(topicId).finally(() => loading.delete(topicId));
+    loading.set(topicId, pending);
+  }
+  return pending;
+}
+
+async function hydrate(topicId: string): Promise<void> {
   const read = await uiGet<unknown>(keyFor(topicId));
-  loading.delete(topicId);
   loaded.add(topicId);
   // Don't clobber writes that landed while the GET was in flight.
   if (!cache.has(topicId)) {
     const sanitized = sanitizeTopicBrowserWindow(read?.value);
     if (sanitized) {
       cache.set(topicId, sanitized);
+      publishTopicPages(topicId, sanitized.tabs);
       writes.noteApplied(keyFor(topicId), read?.seq ?? null);
       // A device that was away when another one took a page back still holds
       // that page in its layout record. If its project window has already
       // mounted, this read is what releases it; if not, the mount will be
       // checked against this value (`subscribeRestoredProjectBrowserPanes`).
-      announceArrivals(undefined, sanitized);
+      announceArrivals(undefined, sanitized, topicId);
       notify();
     }
   }
@@ -521,6 +543,7 @@ function commit(topicId: string, next: TopicBrowserWindowState, delayMs?: number
   const cur = getTopicWindow(topicId);
   if (next === cur) return;
   cache.set(topicId, next);
+  publishTopicPages(topicId, next.tabs);
   loaded.add(topicId);
   writes.put(keyFor(topicId), next, delayMs ?? (next.tabs.length || next.promoted.length ? 800 : 0));
   notify();
@@ -537,6 +560,7 @@ function adopt(topicId: string, value: unknown): boolean {
   const cur = cache.get(topicId);
   if (cur && JSON.stringify(cur) === JSON.stringify(sanitized)) return false;
   cache.set(topicId, sanitized);
+  publishTopicPages(topicId, sanitized.tabs);
   announceArrivals(cur, sanitized);
   return true;
 }
@@ -631,6 +655,7 @@ export async function reloadTopicWindowsFromServer(snapshot?: Record<string, unk
     if (writes.readIsStale(key, seen[i]!, read.seq)) return;
     if (read.value === null) {
       writes.noteApplied(key, read.seq);
+      publishTopicPages(id, []);
       if (cache.delete(id)) changed = true;
       return;
     }
@@ -653,6 +678,7 @@ async function rereadTopicWindow(topicId: string): Promise<void> {
   if (writes.wroteSince(key, token) || hasPendingWrite(topicId)) return;
   if (writes.readIsStale(key, seen, read.seq)) return;
   if (read.value === null) {
+    publishTopicPages(topicId, []);
     if (cache.delete(topicId)) notify();
     return;
   }
@@ -674,6 +700,7 @@ export function forgetTopicWindow(topicId: string): void {
   if (!topicId) return;
   writes.cancel(keyFor(topicId));
   loaded.delete(topicId);
+  publishTopicPages(topicId, []);
   if (cache.delete(topicId)) notify();
 }
 

@@ -210,6 +210,8 @@ const IT: Dict = {
   'sidebar.subagents.atWork': '{n} al lavoro',
   'sidebar.projectBoard': 'Board di {name}',
   'sidebar.openBoard': 'Apri Board',
+  'sidebar.pages.one': '1 pagina',
+  'sidebar.pages.many': '{n} pagine',
   'sidebar.cards.one': '1 card',
   'sidebar.cards.many': '{n} card',
   'sidebar.cards.waiting': 'Una card aspetta un agente',

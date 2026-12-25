@@ -258,6 +258,8 @@ const EN = {
   'sidebar.subagents.atWork': '{n} at work',
   'sidebar.projectBoard': 'Board of {name}',
   'sidebar.openBoard': 'Open Board',
+  'sidebar.pages.one': '1 page',
+  'sidebar.pages.many': '{n} pages',
   'sidebar.cards.one': '1 card',
   'sidebar.cards.many': '{n} cards',
   'sidebar.cards.waiting': 'A card is waiting on an agent',
