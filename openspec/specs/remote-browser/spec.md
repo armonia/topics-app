@@ -512,6 +512,7 @@ the chat, and SHALL close the pane in live clients on a remote close.
 - **WHEN** the agent calls a page op (`screenshot`, `eval`, or any bridged op except `browser_status`) on its own topic without a `contextId` override
 - **THEN** the server SHALL run the chat-branch opening sequence first (announce the mini browser, then navigate) and dispatch the op afterwards
 - **AND** the announced url SHALL be the live context's own url when BrowserService already holds one for that contextId (non-empty, not `about:blank`), the persisted url only when no live context exists
+- **AND** a context already on the announced url SHALL NOT be navigated again, so nothing typed in the page is lost
 - **AND** when a pane is already attached, a `contextId` override is passed, the topic is a task dispatch, no url is persisted and no live context exists, or the op is `browser_status`, the server SHALL dispatch directly with no announce
 - **AND** when the opening fails or no pane attaches in time, the op SHALL still dispatch (headless fallback) and never fail because the pane did not open
 - **AND** the server SHALL attempt the opening at most once per contextId every 60 s: ops inside the window after a pane-less attempt SHALL dispatch headless directly
@@ -3459,7 +3460,8 @@ a user agent without `HeadlessChrome`, consistent with its `Sec-CH-UA` hints.
 The system SHALL NOT mount a browser pane in the project layout, nor force open a window,
 when `open_browser_pane` or a page op comes from a chat an agent opened (sub-agent,
 Jarvis channel or scheduled-job chat, dispatched card). The page SHALL load on its own
-context, reachable from the agent's chat marker. A chat Attilio opened SHALL keep
+context, reachable from the agent's chat marker and filed, minimized, in the window of
+that chat or of a sub-agent's parent (TOPIC-BROWSER-06). A chat a person opened SHALL keep
 mounting its pane as before. Agent browser panes already in a layout SHALL leave the bar
 once, without closing the page.
 

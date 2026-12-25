@@ -19,6 +19,7 @@
  * @covers BROWSER-CHAT-04
  * @covers BROWSER-CHAT-05
  * @covers GENUI-05
+ * @covers TOPIC-BROWSER-06
  */
 import { describe, test, expect, beforeEach, afterEach, spyOn } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -438,8 +439,18 @@ describe("open-pane — an agent's chat keeps its browser in its own section (10
       expect(h.navigations).toEqual([{ contextId: "agent", url: "https://example.com/" }]);
       expect(h.typed("browser:navigate")).toEqual([]);
       expect(h.typed("browser:force-open")).toEqual([]);
+      expect(h.typed("browser:file-sheet")).toEqual([{ type: "browser:file-sheet", contextId: "agent", url: "https://example.com/", hostTopicId: "agent" }]);
     });
   }
+
+  test("a sub-agent's page is filed in its parent chat, and its close says so", async () => {
+    const h = harness({ hostOf: { agent: "parent" } });
+    h.addTopic("agent", { subagentOf: "topic:parent" } as Partial<Topic>);
+    await h.post("/api/topics/agent/browser/open-pane", { url: "https://example.com/" });
+    await h.post("/api/topics/agent/browser/close-pane");
+    const hosts = [...h.typed("browser:file-sheet"), ...h.typed("browser:close-pane")].map((f) => f.hostTopicId);
+    expect(hosts).toEqual(["parent", "parent"]);
+  });
 
   test("a chat Attilio opened still mounts its pane", async () => {
     const h = harness();
@@ -1018,7 +1029,7 @@ describe("close-pane", () => {
     const resp = await h.post("/api/topics/t1/browser/close-pane", { contextId: "ctx-di-un-altro" });
 
     expect(await resp!.json()).toEqual({ ok: true, contextId: "ctx-di-un-altro" });
-    expect(h.typed("browser:close-pane")).toEqual([{ type: "browser:close-pane", contextId: "ctx-di-un-altro" }]);
+    expect(h.typed("browser:close-pane")).toEqual([{ type: "browser:close-pane", contextId: "ctx-di-un-altro", closeSheet: true, hostTopicId: "t1" }]);
     expect(h.destroyed).toEqual(["ctx-di-un-altro"]);
   });
 
@@ -1453,7 +1464,8 @@ describe("own-topic page op with no pane — the mini browser opens first", () =
     const resp = await h.post("/api/topics/t1/browser/screenshot", {});
     expect(resp!.status).toBe(200);
     expect(h.broadcasts[0]).toMatchObject({ type: "browser:navigate", topicId: "t1", contextId: "t1", url: "https://example.com/altrove" });
-    expect(h.navigations[0]).toEqual({ contextId: "t1", url: "https://example.com/altrove" });
+    // Announced, not loaded again: a reload would take a half typed form with it.
+    expect(h.navigations).toEqual([]);
   });
 
   test("no pane attaching → the second op in the window dispatches headless, no second opening", async () => {
