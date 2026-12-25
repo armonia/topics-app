@@ -7,7 +7,7 @@
 //! still not a shell: it stops what a command does by mistake or by habit, not a
 //! program written to get around it.
 
-use crate::folder_lexer::{commands_of, glob_matches, has_glob, name_test, trim_sep, under, values, Vars, Word};
+use crate::folder_lexer::{commands_of, glob_matches, has_glob, name_test, trim_sep, under, values, Cmd, Vars, Word};
 use crate::folder_places::*;
 use regex::Regex;
 use std::collections::HashMap;
@@ -163,7 +163,7 @@ fn from_index(mut list: Vec<String>, at: usize) -> Vec<String> {
 /// What a recursive reader or lister starts from, or `None` when the command is not one.
 /// A perl program that only substitutes: no `e` flag, nothing run or read in what it writes.
 fn perl_substitution(program: &str) -> bool {
-    rx!(r"^\s*(s|y|tr)/(?:\\.|[^\\/])*/(?:\\.|[^\\/<`@{])*/[gimsxr]*\s*;?\s*$").is_match(program) && !rx!(r"\(\?\??\{").is_match(program)
+    rx!(r"^\s*(s|y|tr)/(?:\\.|[^\\/])*/(?:\\.|[^\\/<`@{])*/[gimsxrpI0-9]*\s*;?\s*$").is_match(program) && !rx!(r"\(\?\??\{").is_match(program)
 }
 
 /// The one word of `sed`, `awk` or `perl` whose wildcards are a regex: the program, written whole inside quotes.
@@ -190,6 +190,72 @@ fn program_word<'a>(name: &str, words: &'a [Word]) -> Option<&'a Word> {
         None
     };
     found.filter(|w| w.quoted && !w.bare)
+}
+
+/// The words whose wildcards are a regex: the lone program, or each plain substitution `sed` takes after `-e`.
+fn program_words<'a>(name: &str, words: &'a [Word]) -> Vec<&'a Word> {
+    let mut out: Vec<&Word> = program_word(name, words).into_iter().collect();
+    if matches!(name, "sed" | "gsed") {
+        out.extend(words.windows(2).filter(|p| p[0].text == "-e" && p[1].quoted && !p[1].bare && perl_substitution(&p[1].text)).map(|p| &p[1]));
+    }
+    out
+}
+
+/// A path written in the code handed to an interpreter; a hidden name after a slash is also tried from the home.
+fn code_reaches(body: &str, dirs: &[String], vars: &Vars, items: &[Item], seen: &mut Seen) -> bool {
+    rx!(r#"[\s'"()=,;<>`]+"#).split(body).filter(|p| p.contains(['\\', '/', '~'])).any(|piece| {
+        let mut tried = values(piece, vars);
+        if let Some(hidden) = rx!(r"[\\/]\.[A-Za-z0-9_][\s\S]*").find(piece) {
+            tried.push(format!("{}{}", user_home(), hidden.as_str()));
+        }
+        tried.iter().any(|v| path_reaches(v, dirs, items, seen))
+    })
+}
+
+/// The files a sed program reads or writes (`r`, `R`, `w`, `W`): the rest of the command, after an address or a flag.
+fn sed_files(program: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for part in program.split([';', '\n', '{', '}']).filter(|p| p.len() <= 4096) {
+        for (i, _) in part.match_indices(['r', 'R', 'w', 'W']) {
+            let file = crate::js_text::trim(&part[i + 1..]);
+            // Sed expands no wildcard in these names.
+            if !file.is_empty() && !file.contains(['*', '?', '[']) && rx!(r"(^|[0-9$!/]|/[gpimI0-9]*)\s*$").is_match(&part[..i]) {
+                out.push(file.to_string());
+            }
+        }
+    }
+    out
+}
+
+/// The string `xargs` replaces with each name it is fed, and where the words that hold it start.
+fn replaced(words: &[Word]) -> Option<(String, usize)> {
+    let at = words.iter().position(|w| base_name(&w.text) == "xargs")?;
+    for (i, w) in words.iter().enumerate().skip(at + 1) {
+        let text = w.text.as_str();
+        if !text.starts_with('-') {
+            break;
+        }
+        if text == "-I" {
+            return words.get(i + 1).map(|m| (m.text.clone(), i + 2));
+        }
+        if let Some(attached) = rx!(r"^-I(.+)$").captures(text).or_else(|| rx!(r"^(?:-i|--replace)(?:=?(.+))?$").captures(text)) {
+            return Some((attached.get(1).map_or("{}", |m| m.as_str()).to_string(), i + 1));
+        }
+    }
+    None
+}
+
+/// A line that only prints names and sizes on screen: no pipe, no file written, nothing else that could take them.
+fn only_names(commands: &[Cmd]) -> bool {
+    let acts = rx!(r"^(-exec|-execdir|-ok|-okdir|-delete|-fls|-fprint|-X$|-files0-from|--files0-from|--exclude-from)");
+    commands.iter().all(|c| {
+        !c.piped
+            && c.heredocs.is_empty()
+            && c.words.iter().all(|w| w.subs.is_empty())
+            && c.words.first().is_some_and(|w| matches!(w.text.as_str(), "ls" | "du" | "find" | "cd" | "pwd" | "echo"))
+            && c.redirects.iter().all(|r| r.text == "/dev/null")
+            && !c.words.iter().skip(1).any(|w| acts.is_match(&w.text))
+    })
 }
 
 fn recursion(name: &str, args: &[String], piped: bool, alone: bool) -> Option<Walker> {
@@ -282,6 +348,13 @@ fn recursion(name: &str, args: &[String], piped: bool, alone: bool) -> Option<Wa
             return None;
         }
         return walker(from_index(positional(args, rx!(r"^-x$")), if name == "zip" { 1 } else { 2 }), true);
+    }
+    if name == "diff" {
+        // Between two folders it prints what differs, one level down without `-r`. `-I` is a regex of lines, not a name left out.
+        let deep = flag_letters(args, "r") || long_option(args, &["--recursive"]);
+        let excludes = value_of(args, rx!(r"^(-x|--exclude)$"));
+        let depth = if deep { f64::INFINITY } else { 1.0 };
+        return walker(positional(args, rx!(r"^(-[xXUCWILS]|--exclude|--label)$")), true).map(|w| Walker { excludes, depth, ..w });
     }
     if matches!(name, "cp" | "scp" | "rsync") {
         if !flag_letters(args, if name == "rsync" { "ra" } else { "raR" }) && !long_option(args, &["--recursive", "--archive"]) {
@@ -392,7 +465,24 @@ fn judge(line: &str, dirs: &mut Vec<String>, vars: &mut Vars, items: &[Item], se
     for (at, command) in commands.iter().enumerate() {
         let piped = command.piped;
         let fed = at > 0 && commands[at - 1].piped;
-        let words = &command.words;
+        let xargs = replaced(&command.words);
+        let fed_words: Vec<Word>;
+        let words: &[Word] = match &xargs {
+            Some((mark, from)) => {
+                fed_words = command.words.iter().enumerate().map(|(i, w)| {
+                    let held = i >= *from && !mark.is_empty() && w.text.contains(mark.as_str());
+                    Word {
+                        text: if held { w.text.replace(mark.as_str(), "*") } else { w.text.clone() },
+                        raw: if held { w.raw.replace(mark.as_str(), "*") } else { w.raw.clone() },
+                        quoted: w.quoted,
+                        bare: w.bare,
+                        subs: w.subs.clone(),
+                    }
+                }).collect();
+                &fed_words
+            }
+            None => &command.words,
+        };
         // Substitutions run first, wherever they sit, and their output is used.
         for w in words.iter().chain(&command.redirects) {
             for sub in &w.subs {
@@ -413,6 +503,7 @@ fn judge(line: &str, dirs: &mut Vec<String>, vars: &mut Vars, items: &[Item], se
                 }
             } else if !rx!(r"^(sudo|env|nice|time|nohup|command|builtin|exec|xargs|timeout|stdbuf|then|do|else|elif|if|while|until|!)$").is_match(base_name(text))
                 && !(first > 0 && rx!(r"^(-|[0-9]+[smhd]?$)").is_match(text))
+                && !xargs.as_ref().is_some_and(|(_, from)| first < *from)
                 && !matches!(text.as_str(), "export" | "local" | "declare" | "readonly" | "set")
             {
                 break;
@@ -431,7 +522,8 @@ fn judge(line: &str, dirs: &mut Vec<String>, vars: &mut Vars, items: &[Item], se
         let name = base_name(&first_value);
         let rest: &[Word] = words.get(first + 1..).unwrap_or(&[]);
         if name == "for" && rest.get(1).is_some_and(|w| w.text == "in") {
-            let found = rest.iter().skip(2).flat_map(|w| values(&w.text, vars)).collect();
+            // Names that come out of a substitution are unknown: any name.
+            let found = rest.iter().skip(2).flat_map(|w| if w.subs.is_empty() { values(&w.text, vars) } else { vec!["*".to_string()] }).collect();
             vars.insert(rest[0].text.clone(), found);
         }
         let args: Vec<String> = rest
@@ -489,9 +581,10 @@ fn judge(line: &str, dirs: &mut Vec<String>, vars: &mut Vars, items: &[Item], se
             }
         }
 
-        // Names that go nowhere but the screen: the only command of the line, so nothing is fed with them.
-        let alone = depth == 0 && !used && commands.len() == 1 && command.redirects.iter().all(|r| r.text == "/dev/null");
-        let walker = recursion(name, &args, fed, alone);
+        let quiet = depth == 0 && !used && only_names(&commands);
+        // One level of `find`, like `ls` and `du`, only names what is there.
+        let names = quiet && (matches!(name, "ls" | "du") || (name == "find" && args.windows(2).any(|w| w[0] == "-maxdepth" && matches!(w[1].as_str(), "0" | "1"))));
+        let walker = if names && name != "ls" { None } else { recursion(name, &args, fed, quiet) };
         if walker.as_ref().is_some_and(|w| walk_reaches(w, &from, items, seen)) {
             return true;
         }
@@ -503,7 +596,7 @@ fn judge(line: &str, dirs: &mut Vec<String>, vars: &mut Vars, items: &[Item], se
                     return true;
                 }
             } else if rx!(r"(?i)^(python[0-9.]*|node|bun|ruby|perl|php|deno)$").is_match(name)
-                && rx!(r#"[\s'"()=,;<>`]+"#).split(body).any(|p| p.contains(['\\', '/', '~']) && values(p, vars).iter().any(|v| path_reaches(v, &here, items, seen)))
+                && code_reaches(body, &here, vars, items, seen)
             {
                 return true;
             }
@@ -511,7 +604,8 @@ fn judge(line: &str, dirs: &mut Vec<String>, vars: &mut Vars, items: &[Item], se
 
         // What `echo` only prints is read by nobody.
         let prints = rx!(r"(?i)^(echo|printf|write-output|write-host)$").is_match(name) && !used && !piped;
-        let program = program_word(name, rest);
+        let programs = program_words(name, rest);
+        let interpreted = words.iter().any(|w| rx!(r"(?i)^(python[0-9.]*|node|bun|ruby|perl|php|deno)$").is_match(base_name(&w.text)));
         // The first word of a search is what it looks for.
         let mut pattern = matches!(name, "grep" | "egrep" | "fgrep" | "rg" | "ag" | "ack") && !args.iter().any(|a| matches!(a.as_str(), "-e" | "-f" | "--regexp" | "--file" | "--files"));
         // Options whose value is a pattern to leave out or to compare, not a path to open.
@@ -555,9 +649,16 @@ fn judge(line: &str, dirs: &mut Vec<String>, vars: &mut Vars, items: &[Item], se
             if name == "ls" && walker.is_none() && !redirected && rx!(r"(^|[\\/])\.ssh[\\/]?$").is_match(text) {
                 continue;
             }
-            // `ls -d` prints the entries it is given and opens none.
-            if name == "ls" && alone && walker.is_none() && !redirected && args.iter().any(|a| rx!(r"^-[a-zA-Z0-9]*d|^--directory$").is_match(a)) {
+            // Listed or measured, never opened.
+            if names && walker.is_none() && !redirected {
                 continue;
+            }
+            if matches!(name, "sed" | "gsed") && !redirected && i > first && sed_files(text).iter().any(|file| path_reaches(file, &here, items, seen)) {
+                return true;
+            }
+            let program = programs.iter().any(|word| std::ptr::eq(*word, *w));
+            if interpreted && !program && rx!(r"^(-[a-zA-Z]*[ecpEr]|--eval|--print|eval)$").is_match(before) && code_reaches(text, &here, vars, items, seen) {
+                return true;
             }
             // Commands that open no content: the public side of a key folder stays usable.
             if !redirected && matches!(name, "test" | "[" | "[[" | "chmod" | "chown" | "mkdir") {
@@ -565,7 +666,7 @@ fn judge(line: &str, dirs: &mut Vec<String>, vars: &mut Vars, items: &[Item], se
             }
             let texts: &[&String] = if WINDOWS && w.raw != w.text { &[&w.text, &w.raw] } else { &[&w.text] };
             for value in texts.iter().flat_map(|t| values(t, vars)) {
-                if pieces(&value).iter().any(|p| !(program.is_some_and(|word| std::ptr::eq(word, *w)) && p.contains(['*', '?', '['])) && path_reaches(p, &here, items, seen)) {
+                if pieces(&value).iter().any(|p| !(program && p.contains(['*', '?', '['])) && path_reaches(p, &here, items, seen)) {
                     return true;
                 }
             }

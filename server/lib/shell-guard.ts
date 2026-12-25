@@ -434,7 +434,61 @@ const CHANGE_DIR = /^(cd|chdir|pushd|set-location|sl|push-location)$/i;
 const HAS_DIR_OPTION = /^(git|tar|make|ninja|env|bsdtar|gtar)$/;
 
 /** A perl program that only substitutes: no `e` flag, nothing run or read in what it writes. */
-const PURE_SUBSTITUTION = /^\s*(s|y|tr)\/(?:\\.|[^\\/])*\/(?:\\.|[^\\/<`@{])*\/[gimsxr]*\s*;?\s*$/;
+const PURE_SUBSTITUTION = /^\s*(s|y|tr)\/(?:\\.|[^\\/])*\/(?:\\.|[^\\/<`@{])*\/[gimsxrpI0-9]*\s*;?\s*$/;
+
+/** The words whose wildcards are a regex: the lone program, or each plain substitution `sed` takes after `-e`. */
+function programWords(name: string, words: Word[]): Set<Word> {
+  const one = programWord(name, words);
+  const given = /^g?sed$/.test(name)
+    ? words.filter((w, i) => words[i - 1]?.text === "-e" && w.quoted && !w.bare && PURE_SUBSTITUTION.test(w.text))
+    : [];
+  return new Set(one ? [one, ...given] : given);
+}
+
+/** A path written in the code handed to an interpreter; a hidden name after a slash is also tried from the home. */
+function codeReaches(body: string, dirs: string[], bindings: Bindings, items: Item[], seen: Seen): boolean {
+  return body.split(/[\s'"()=,;<>`]+/).some((piece) => {
+    if (!/[\\/~]/.test(piece)) return false;
+    const hidden = /[\\/]\.\w[\s\S]*/.exec(piece);
+    return [...values(piece, bindings), ...(hidden ? [userHome() + hidden[0]] : [])].some((v) => pathReaches(v, dirs, items, seen));
+  });
+}
+
+/** The files a sed program reads or writes (`r`, `R`, `w`, `W`): the rest of the command, after an address or a flag. */
+function sedFiles(program: string): string[] {
+  const out: string[] = [];
+  for (const part of program.split(/[;\n{}]/)) {
+    if (part.length > 4096) continue;
+    for (const m of part.matchAll(/[rRwW]/g)) {
+      const file = part.slice(m.index + 1).trim();
+      // Sed expands no wildcard in these names.
+      if (file && !GLOB.test(file) && /(^|[0-9$!/]|\/[gpimI0-9]*)\s*$/.test(part.slice(0, m.index))) out.push(file);
+    }
+  }
+  return out;
+}
+
+/** The string `xargs` replaces with each name it is fed, and where the words that hold it start. */
+function replaced(words: Word[]): { mark: string; from: number } | null {
+  const at = words.findIndex((w) => baseName(w.text) === "xargs");
+  if (at < 0) return null;
+  for (let i = at + 1; i < words.length && words[i]!.text.startsWith("-"); i++) {
+    const text = words[i]!.text;
+    if (text === "-I") return words[i + 1] ? { mark: words[i + 1]!.text, from: i + 2 } : null;
+    const attached = /^-I(.+)$/.exec(text) ?? /^(?:-i|--replace)(?:=?(.+))?$/.exec(text);
+    if (attached) return { mark: attached[1] ?? "{}", from: i + 1 };
+  }
+  return null;
+}
+
+/** A line that only prints names and sizes on screen: no pipe, no file written, nothing else that could take them. */
+function onlyNames(commands: Command[]): boolean {
+  return commands.every((c) => {
+    const [head, ...args] = c.words.map((w) => w.text);
+    return !c.piped && !c.heredocs.length && c.words.every((w) => !w.subs.length) && /^(ls|du|find|cd|pwd|echo)$/.test(head ?? "")
+      && c.redirects.every((r) => r.text === "/dev/null") && !args.some((a) => /^(-exec|-execdir|-ok|-okdir|-delete|-fls|-fprint|-X$|-files0-from|--files0-from|--exclude-from)/.test(a));
+  });
+}
 
 /**
  * The one word of `sed`, `awk` or `perl` whose wildcards are a regex: the program, written whole inside quotes.
@@ -519,6 +573,11 @@ function recursion(name: string, args: string[], piped: boolean, alone: boolean)
     if (name === "7z" && args[0] !== "a") return null;
     return walker(positional(/^-x$/).slice(name === "zip" ? 1 : 2));
   }
+  if (name === "diff") {
+    // Between two folders it prints what differs, one level down without `-r`. `-I` is a regex of lines, not a name left out.
+    const deep = short("r") || long("--recursive");
+    return { ...walker(positional(/^(-[xXUCWILS]|--exclude|--label)$/), true, deep ? Infinity : 1), excludes: valueOf(/^(-x|--exclude)$/) };
+  }
   if (/^(cp|scp|rsync)$/.test(name)) {
     if (!short(name === "rsync" ? "ra" : "raR") && !long("--recursive", "--archive")) return null;
     return walker(positional(/^(-[ieF]|--exclude|--include|--rsh)$/).slice(0, -1));
@@ -570,7 +629,10 @@ function judge(line: string, dirs: string[], bindings: Bindings, items: Item[], 
   for (const [at, command] of commands.entries()) {
     const piped = command.piped;
     const fed = at > 0 && commands[at - 1]!.piped;
-    const words = command.words;
+    const xargs = replaced(command.words);
+    const words = xargs
+      ? command.words.map((w, i) => (i < xargs.from || !w.text.includes(xargs.mark) ? w : { ...w, text: w.text.replaceAll(xargs.mark, "*"), raw: w.raw.replaceAll(xargs.mark, "*") }))
+      : command.words;
     // Substitutions run first, wherever they sit, and their output is used.
     for (const w of [...words, ...command.redirects]) {
       for (const sub of w.subs) if (depth < 4 && judge(sub, [...dirs], new Map(bindings), items, seen, depth + 1, true)) return true;
@@ -583,7 +645,7 @@ function judge(line: string, dirs: string[], bindings: Bindings, items: Item[], 
         const found = values(assign[2]!, bindings);
         bindings.set(assign[1]!, found);
         if (found.some((v) => pathReaches(v, dirs, items, seen))) return true;
-      } else if (!WRAPPERS.test(baseName(text)) && !(first > 0 && /^(-|\d+[smhd]?$)/.test(text)) && !/^(export|local|declare|readonly|set)$/.test(text)) break;
+      } else if (!WRAPPERS.test(baseName(text)) && !(first > 0 && /^(-|\d+[smhd]?$)/.test(text)) && !(xargs && first < xargs.from) && !/^(export|local|declare|readonly|set)$/.test(text)) break;
     }
     // PowerShell: `$x = "..."`.
     const ps = /^\$(?:env:)?(\w+)$/.exec(words[first]?.text ?? "");
@@ -591,7 +653,8 @@ function judge(line: string, dirs: string[], bindings: Bindings, items: Item[], 
     const name = baseName(values(words[first]?.text ?? "", bindings)[0] ?? "");
     const rest = words.slice(first + 1);
     if (name === "for" && rest[1]?.text === "in") {
-      bindings.set(rest[0]!.text, rest.slice(2).flatMap((w) => values(w.text, bindings)));
+      // Names that come out of a substitution are unknown: any name.
+      bindings.set(rest[0]!.text, rest.slice(2).flatMap((w) => (w.subs.length ? ["*"] : values(w.text, bindings))));
     }
     const args = rest.flatMap((w) => {
       const own = values(w.text, bindings);
@@ -630,9 +693,10 @@ function judge(line: string, dirs: string[], bindings: Bindings, items: Item[], 
       }
     }
 
-    // Names that go nowhere but the screen: the only command of the line, so nothing is fed with them.
-    const alone = depth === 0 && !used && commands.length === 1 && command.redirects.every((r) => r.text === "/dev/null");
-    const walker = recursion(name, args, fed, alone);
+    const quiet = depth === 0 && !used && onlyNames(commands);
+    // One level of `find`, like `ls` and `du`, only names what is there.
+    const names = quiet && (name === "ls" || name === "du" || (name === "find" && args.some((a, i) => a === "-maxdepth" && /^[01]$/.test(args[i + 1] ?? ""))));
+    const walker = names && name !== "ls" ? null : recursion(name, args, fed, quiet);
     if (walker && walkReaches(walker, from, items, seen)) return true;
 
     const isShell = SHELLS.test(name) || name === "eval";
@@ -640,13 +704,14 @@ function judge(line: string, dirs: string[], bindings: Bindings, items: Item[], 
       if (isShell) {
         if (depth < 4 && judge(body, [...here], new Map(bindings), items, seen, depth + 1, false)) return true;
       } else if (INTERPRETERS.test(name)) {
-        if (body.split(/[\s'"()=,;<>`]+/).some((p) => /[\\/~]/.test(p) && values(p, bindings).some((v) => pathReaches(v, here, items, seen)))) return true;
+        if (codeReaches(body, here, bindings, items, seen)) return true;
       }
     }
 
     // What `echo` only prints is read by nobody.
     const prints = /^(echo|printf|write-output|write-host)$/i.test(name) && !used && !piped;
-    const program = programWord(name, rest);
+    const programs = programWords(name, rest);
+    const interpreted = words.some((w) => INTERPRETERS.test(baseName(w.text)));
     // The first word of a search is what it looks for.
     let pattern = /^(grep|egrep|fgrep|rg|ag|ack)$/.test(name) && !args.some((a) => /^(-[ef]|--regexp|--file|--files)$/.test(a));
     const judged = [...words.slice(0, first + 1), ...rest, ...command.redirects];
@@ -669,13 +734,15 @@ function judge(line: string, dirs: string[], bindings: Bindings, items: Item[], 
       if (NO_CONTENT.test(name) && !redirected) continue;
       // A plain listing of the key folder shows names, no key.
       if (name === "ls" && !walker && !redirected && /(^|[\\/])\.ssh[\\/]?$/.test(text)) continue;
-      // `ls -d` prints the entries it is given and opens none.
-      if (name === "ls" && alone && !walker && !redirected && args.some((a) => /^-[a-zA-Z0-9]*d|^--directory$/.test(a))) continue;
+      // Listed or measured, never opened.
+      if (names && !walker && !redirected) continue;
+      if (/^g?sed$/.test(name) && !redirected && i > first && sedFiles(text).some((file) => pathReaches(file, here, items, seen))) return true;
+      if (interpreted && !programs.has(w) && /^(-[a-zA-Z]*[ecpEr]|--eval|--print|eval)$/.test(before) && codeReaches(text, here, bindings, items, seen)) return true;
       const texts = WINDOWS && w.raw !== w.text ? [w.text, w.raw] : [w.text];
       for (const value of texts.flatMap((t) => values(t, bindings))) {
         // The word, an option with its value attached, and its parts (`--file=x`, `<x`, `x:/y`, code in quotes).
         const pieces = new Set([value, value.replace(/^-\w(?=[~/.$])/, ""), ...value.split(/[=()<>`@,'"]|(?<!(?:^|[=@'"(<])[a-zA-Z]):/)]);
-        for (const piece of pieces) if (!(w === program && GLOB.test(piece)) && pathReaches(piece, here, items, seen)) return true;
+        for (const piece of pieces) if (!(programs.has(w) && GLOB.test(piece)) && pathReaches(piece, here, items, seen)) return true;
       }
     }
   }
