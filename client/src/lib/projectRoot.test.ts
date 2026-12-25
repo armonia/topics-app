@@ -123,6 +123,28 @@ describe('sidebar: a worktree is never a project row', () => {
   });
 });
 
+describe('a worktree registered as a project of its own (WORKTREE-STD-06)', () => {
+  const CHILD = '/work/topics-app-wt';
+  const family = (child: { parentId?: string | null; mergeMode?: 'accorpa' | 'separa'; archived?: boolean }) => buildProjectRootContext({
+    projects: [{ id: 'p1', path: APP, slug: 'topics-app' }, { id: 'kid', path: CHILD, slug: 'topics-app-wt', ...child }],
+    serverRoots: { [CHILD]: APP },
+    remembered: { [CHILD]: APP },
+  });
+
+  test('keeps its row until somebody merges it, and again once separated', () => {
+    for (const child of [{}, { parentId: 'p1', mergeMode: 'separa' as const }]) {
+      const ctx = family(child);
+      expect(resolveProjectRoot(CHILD, ctx)).toBe(CHILD);
+      expect(resolveProjectFolder(`${CHILD}/src`, ctx)).toBe(`${CHILD}/src`);
+    }
+  });
+
+  test('merged or archived, it is a folder of its parent', () => {
+    expect(resolveProjectRoot(CHILD, family({ parentId: 'p1', mergeMode: 'accorpa' }))).toBe(APP);
+    expect(resolveProjectRoot(CHILD, family({ archived: true }))).toBe(APP);
+  });
+});
+
 describe('the rest of the interface asks the same question', () => {
   test('opening a worktree opens its project window, and its chats light the project', () => {
     setProjectRootSources({ projects, worktrees: [{ id: 'w', absPath: WT, projectId: 'p1' }] as never });
