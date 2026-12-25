@@ -136,7 +136,8 @@ function keepSlot(before: Slot, children: readonly TreeNode[]): Slot {
 function sortSlot(n: TreeNode, branch: boolean): Slot {
   const sorted = [...n.children].sort((a, b) => place(a) - place(b) || byWeight(a, b));
   const light = branch ? [] : sorted.filter(isLight);
-  const gathered = new Set(light.length > 1 ? light.map((c) => c.id) : []);
+  // With nothing beside it, one gathered row would be all there is to see: opening it said «Others: 2».
+  const gathered = new Set(light.length > 1 && light.length < sorted.length ? light.map((c) => c.id) : []);
   return { shown: sorted.filter((c) => !gathered.has(c.id)).map((c) => c.id), light: [...gathered] };
 }
 

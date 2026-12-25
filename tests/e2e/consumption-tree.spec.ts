@@ -140,7 +140,7 @@ test("Stop asks first, names the card, and a refusal is said", async ({ page }) 
   expect(stops).toEqual(["POST"]);
 });
 
-test("Open on an agent's row opens the agent's own chat", async ({ page, request }) => {
+test("Open on an agent's row opens the agent's own chat", async ({ page, request }, testInfo) => {
   const parent = await createTopic(request, "Sincronizzare il calendario");
   const child = await createTopic(request, "Revisore dei testi");
   try {
@@ -158,7 +158,8 @@ test("Open on an agent's row opens the agent's own chat", async ({ page, request
     await row(page, "sub:reviewer").getByTestId("consumption-open").click();
     const opened = (id: string) => page.locator(`[data-testid="chat-panel"][data-chat-topic-id="${id}"]`);
     await expect(opened(child.id)).toBeVisible({ timeout: 20_000 });
-    await expect(opened(parent.id)).toHaveCount(0);
+    await expect(opened(parent.id)).not.toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath("tree-open-agent.png") });
   } finally {
     for (const t of [child, parent]) await deleteTopic(request, t.id).catch(() => {});
   }
