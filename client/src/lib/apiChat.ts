@@ -2,6 +2,7 @@ import type { TopicsData, Topic, CreateTopicRequest, UpdateTopicRequest, LinkTop
 import { serverHttpBase, apiFetch } from './shell/net';
 import type { GestureOptions } from './shell/personGesture';
 import { HISTORY_FIRST_PAGE } from '../../../shared/history-paging';
+import { withFirstFrame } from '../../../shared/media-kind';
 import type { ChatFindResult } from '../../../shared/chat-find';
 import type { PromptEntry } from '../../../shared/prompt-index';
 import { adoptWarmRead, warmRead } from './warmReads';
@@ -438,6 +439,10 @@ export const uploadApi = {
 
 // Media API
 export function getMediaUrl(path: string): string {
+  return withFirstFrame(mediaFileUrl(path), path);
+}
+
+function mediaFileUrl(path: string): string {
   // Absolute verso il data server: gli <img src> NON passano dal fetch shim
   // (riscrive solo fetch()), quindi sotto Tauri un URL relativo si risolve
   // contro tauri://localhost → 404 dell'asset protocol → immagine rotta "?".
@@ -450,7 +455,7 @@ export function getMediaUrl(path: string): string {
 
 /** The `href` of a download link: always the file itself, never the player page a navigation gets. */
 export function getMediaDownloadUrl(path: string): string {
-  const url = getMediaUrl(path);
+  const url = mediaFileUrl(path);
   return url.includes('?') ? `${url}&raw=1` : url;
 }
 
@@ -467,5 +472,5 @@ export function getMediaDownloadUrl(path: string): string {
  * is '' on the web, so that side is unchanged.
  */
 export function getPreviewUrl(path: string): string {
-  return `${serverHttpBase()}/preview${path}`;
+  return withFirstFrame(`${serverHttpBase()}/preview${path}`, path);
 }

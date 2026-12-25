@@ -9,6 +9,10 @@ document autoplays with sound). A subresource (`<video src>`, a download link)
 SHALL keep receiving the bytes. The evidence viewer of the board SHALL open a
 clip paused and muted. Real web sites opened in the pane SHALL NOT change.
 
+A stopped clip SHALL show its first frame, not a black box, in the engine of the
+Mac app too: WebKit loads only the metadata of a stopped clip, so its address
+carries a media fragment. A download link SHALL NOT carry it.
+
 #### Scenario: an agent opens a clip in the pane
 - **GIVEN** an .mp4 with a sound track in an allowed folder
 - **WHEN** it is opened with the pane tool
@@ -17,3 +21,7 @@ clip paused and muted. Real web sites opened in the pane SHALL NOT change.
 #### Scenario: a clip in the evidence viewer
 - **WHEN** the person opens a clip in the evidence viewer
 - **THEN** it is paused and muted
+
+#### Scenario: a stopped clip in the Mac app
+- **WHEN** a clip is opened in a WebKit pane
+- **THEN** its first frame is visible before the person presses play
