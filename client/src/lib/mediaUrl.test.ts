@@ -1,3 +1,4 @@
+/** @covers MEDIA-05 */
 import { describe, expect, test } from 'bun:test';
 import { getMediaDownloadUrl, getMediaUrl, getPreviewUrl } from './apiChat';
 
