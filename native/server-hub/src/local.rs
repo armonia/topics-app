@@ -118,6 +118,9 @@ pub fn inflates_fragments_badly(user_agent: &str) -> bool {
     user_agent.contains("AppleWebKit/") && !["Chrome", "Chromium", "HeadlessChrome"].iter().any(|n| versioned(n))
 }
 
+/// One broadcast as a window hears it, by the device behind the window.
+pub type OwnFrame<'a> = Box<dyn FnMut(Option<&str>) -> Value + Send + 'a>;
+
 /// What the hub asks to the rest of the server. No method may call the hub back:
 /// some are asked while its sockets are locked.
 pub trait World: Send + Sync + 'static {
@@ -141,6 +144,11 @@ pub trait World: Send + Sync + 'static {
     fn has_grant(&self, principals: &[Grantee], resource_type: &str, resource_id: &str) -> bool;
 
     // --- the fan-outs.
+    /// `ownFrame` of `broadcastToAll`: `None` when everybody hears the same frame.
+    /// Same type as the frame; never asked for a guest. Asked with the sockets locked.
+    fn own_frames(&self, _message: &Value) -> Option<OwnFrame<'_>> {
+        None
+    }
     fn topic_id_of_session(&self, session_key: &str) -> Option<String>;
     /// The topic of a frame with its server-owned marker; `None` leaves it.
     fn present_topic(&self, topic: &Value) -> Option<Value>;
@@ -433,7 +441,13 @@ impl LocalHub {
 
     /// `broadcastToAll`: what `ctx.events.publish` reaches.
     pub fn broadcast_to_all(&self, message: Value) {
-        self.fan(None, |rules, clients, _| fanout::broadcast_to_all(rules, clients, message));
+        match self.inner.world.own_frames(&message) {
+            Some(own) => {
+                let own = std::sync::Mutex::new(own);
+                self.broadcast_to_all_with(message, |device| Some(own.lock().unwrap_or_else(std::sync::PoisonError::into_inner)(device)));
+            }
+            None => self.fan(None, |rules, clients, _| fanout::broadcast_to_all(rules, clients, message)),
+        }
     }
 
     /// `broadcastToAll` with an `ownFrame`: the frame as the person behind a device gets it

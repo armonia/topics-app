@@ -197,18 +197,12 @@ impl Ports {
     /// The request as the reviewer judges it: where the CLI actually runs (a
     /// card's worktree sits outside the project folder), and the server's checkout.
     fn review_request(&self, session_key: &str, tool_name: &str, input: &Value) -> review::ReviewRequest {
+        // `resolveTopicCwd(topic) ?? topic.project_path`.
+        let workspace = block_in_place(|| facts::topic_workspace(&self.app.ctx.db, session_key));
         let (cwd, rules, on_card) = self.read(|db| {
-            let found: Option<(Option<String>, Option<String>)> = db
-                .query_row(
-                    "SELECT w.abs_path, t.project_path FROM topics t LEFT JOIN worktrees w ON w.id = t.worktree_id AND w.status = 'ready' WHERE t.session_key = ? LIMIT 1",
-                    [session_key],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
-                )
-                .optional()
-                .unwrap_or_default();
-            let (worktree, project) = found.unwrap_or_default();
+            let project = permission_policy::session_row(db, session_key).and_then(|(_, _, project)| project);
             let rules = permission_policy::rules_for_path(db, project.as_deref());
-            (worktree.or(project).filter(|p| !p.is_empty()), rules, permission_policy::is_card_session(db, session_key))
+            (workspace.clone().or(project).filter(|p| !p.is_empty()), rules, permission_policy::is_card_session(db, session_key))
         });
         // `run_command` names its own folder, and starts there: the rules read that one.
         let runs = cwd.as_deref().filter(|_| tool_name == review::RUN_COMMAND_TOOL).map(|agent| {
@@ -570,4 +564,67 @@ pub(super) fn header_map(request: &RequestInfo) -> axum::http::HeaderMap {
 
 pub(super) fn strings(value: &Value) -> Option<Vec<String>> {
     Some(value.as_array()?.iter().filter_map(Value::as_str).map(str::to_string).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use topics_server_chat_api::approvals::permission::permission;
+
+    use super::*;
+
+    struct Scratch(std::path::PathBuf);
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn built(at: &Scratch) -> Arc<App> {
+        let data = at.0.join("data");
+        let options = topics_server_db::OpenOptions { data_dir: data.clone(), migrations: topics_server_db::MigrationSource::Embedded, retired: false, fenced: false };
+        drop(topics_server_db::Database::open(&options, &SystemEnv).unwrap());
+        let bun = topics_server_core::Bun::new(1, "test");
+        let ctx = Ctx {
+            db: topics_server_core::Db::new(Some(topics_server_db::database_file_path(&data, false)), [topics_server_core::SOLE_WRITER.to_string()]),
+            home: at.0.join("home"),
+            data_dir: data,
+            caller: topics_server_core::Caller::unknown(),
+            events: topics_server_core::Events::new(bun.clone()),
+            bun,
+        };
+        App::build(ctx, at.0.clone(), 1)
+    }
+
+    /// The route over the real ports and schema, with no model connected.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_reviewing_chat_is_judged_on_the_real_tables() {
+        let at = Scratch(std::env::temp_dir().join(format!("topics-permission-{}", std::process::id())));
+        std::fs::create_dir_all(&at.0).unwrap();
+        let app = built(&at);
+        app.ctx
+            .db
+            .write(|db| {
+                db.execute_batch(
+                    "INSERT INTO projects (id, name, slug, path, created_at, updated_at) VALUES ('p', 'p', 'p', '/work/repo', 'x', 'x');
+                     INSERT INTO topics (id, name, slug, session_key, project_path, created_at, updated_at) VALUES ('t', 'n', 'n', 'topic:t', '/work/repo', 'x', 'x');
+                     INSERT INTO tasks (id, project_id, text, status, assigned_topic_id, created_at, updated_at) VALUES ('c', 'p', 'x', 'in_progress', 't', 'x', 'x');",
+                )
+            })
+            .await
+            .unwrap();
+        let ports = Ports::new(&app, app.ctx.clone());
+        let ask = |tool: &str, id: &str, command: &str| json!({ "toolName": tool, "toolUseId": id, "input": { "command": command } });
+        assert!(ports.permission_policy("topic:t").is_some_and(|p| p.reviewing));
+        assert!(ports.is_card_session("topic:t"));
+        let read = permission(&ports, "topic:t", &ask("Read", "r", "")).await;
+        assert_eq!(read.body["decision"], "allow");
+        let kill = permission(&ports, "topic:t", &ask("Bash", "k", "pkill node -f")).await;
+        assert!(kill.body["reason"].as_str().unwrap().contains("refused by a fixed rule"));
+        let flagged = permission(&ports, "topic:t", &ask("WebFetch", "w", "")).await;
+        assert!(flagged.body["reason"].as_str().unwrap().contains("nobody can approve it here: the reviewer could not decide"));
+        ports.add_project_tool_grant("topic:t", "WebFetch");
+        assert_eq!(permission(&ports, "topic:t", &ask("WebFetch", "w2", "")).await.body["decision"], "allow");
+        assert!(!ports.grant_allows("topic:elsewhere", "WebFetch"));
+    }
 }
