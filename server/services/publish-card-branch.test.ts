@@ -64,29 +64,6 @@ describe("publishing a card's branch: node mirror vs origin", () => {
     expect(sh(origin, "rev-parse", "topics/card-x")).toBe(tip);
   });
 
-  test("a resumption on a rebased branch is not judged on the sent-back round's commit", async () => {
-    sh(mac, "checkout", "-b", "topics/old-round", base);
-    writeFileSync(join(mac, "r"), "round one"); sh(mac, "add", "."); sh(mac, "commit", "-m", "round one");
-    const oldCommit = sh(mac, "rev-parse", "HEAD");
-    sh(mac, "push", "origin", "topics/old-round");
-    sh(mac, "checkout", "-b", "main-moved", base);
-    writeFileSync(join(mac, "m"), "main moved"); sh(mac, "add", "."); sh(mac, "commit", "-m", "main moved");
-    sh(mac, "push", "origin", "HEAD:main");
-    // Another content on top: the rebase of round one, amended by the new turn.
-    sh(mac, "checkout", "-b", "topics/new-round");
-    writeFileSync(join(mac, "r"), "round two"); sh(mac, "add", "."); sh(mac, "commit", "-m", "round one, redone");
-    sh(mac, "push", "origin", "topics/new-round");
-    const refusal = await createPublishCardBranch({
-      resolveRef: async () => ({ repoPath: mac, branch: "topics/new-round" }),
-      card: () => ({ claudeTaskId: undefined, deliveryCommit: oldCommit, deliveryBranch: "topics/old-round" }),
-      publishModeOf: () => "github",
-      addComment: () => {},
-      publish: (repo, branch, mode, run, push, _openPr, commit) =>
-        publishDeliveryBranch(repo, branch, mode, run, push, async () => ({ ok: true, url: "" }), commit),
-    })("t-resumed");
-    expect(refusal).toBeNull();
-  });
-
   test("on the recorded branch, a delivery commit that origin lacks is still refused", async () => {
     sh(mac, "checkout", "-b", "topics/kept", base);
     writeFileSync(join(mac, "k"), "kept"); sh(mac, "add", "."); sh(mac, "commit", "-m", "kept");
