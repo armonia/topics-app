@@ -23,9 +23,12 @@ mod cards;
 mod census;
 mod discord;
 mod follow;
+mod freezer;
 mod terminals;
 mod timers;
 mod translation;
+
+pub(crate) use freezer::{Freezer, SwapLedger};
 
 pub fn install(app: &Arc<App>) {
     boot::install(app);

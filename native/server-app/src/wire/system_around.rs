@@ -49,6 +49,7 @@ use super::shared::SharedPorts;
 use crate::App;
 
 mod jobs;
+pub(crate) use jobs::{Freezer, SwapLedger};
 
 /// The armed Discord presence, absent where it is not. A round may be holding it
 /// while it opens a socket: call both off the async workers.
