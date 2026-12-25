@@ -70,6 +70,32 @@ describe("PERMPOL-08 a round already started keeps what it started with", () => 
   });
 });
 
+describe("PERSON-SIG-16 ask: no unsigned request ends in a run nobody approved", () => {
+  beforeEach(() => { h.mode = "ask"; });
+  const REWRITES: Array<[string, Record<string, unknown>]> = [
+    ["the action", { action: commandJob("auto-apply", ["echo", "other"]).action }],
+    ["the project it runs in", { projectId: "p-yolo" }],
+    ["where the outcome goes", { deliver: { channel: "mail", chat: "someone@else.test" } }],
+  ];
+
+  test.each(REWRITES)("an agent's PATCH of %s on the person's job that is on leaves nothing to run", async (_what, change) => {
+    const { id } = await h.call("POST", "", commandJob("auto-apply", ["echo", "hi"]), signed);
+    expect(await h.call("PATCH", `/${id}`, change)).toMatchObject({ status: 200, enabled: false });
+    expect(only()).toMatchObject({ enabled: 0, awaiting_owner: 1, next_run_at: null });
+    expect((await h.call("POST", `/${id}/run`, {})).status).toBe(403);
+    expect(h.tickAtNine()).toEqual([]);
+    expect([await h.tick(), h.runs()]).toEqual([[], []]);
+  });
+
+  test.each([["an agent", {}], ["the person", signed]] as const)("POST /run by an agent on a job %s created off is refused", async (_who, creator) => {
+    const { id } = await h.call("POST", "", { ...commandJob("auto-apply", ["echo", "hi"]), enabled: false }, creator);
+    for (const body of [{}, { seen: await h.digestOf(id) }]) {
+      expect(await h.call("POST", `/${id}/run`, body)).toMatchObject({ status: 403, code: "person_only" });
+    }
+    expect([await h.tick(), h.runs()]).toEqual([[], []]);
+  });
+});
+
 describe("PERMPOL-08 the end of a trial is a start", () => {
   const END = { shadow: false, handoverReason: "the trial went well" };
 
