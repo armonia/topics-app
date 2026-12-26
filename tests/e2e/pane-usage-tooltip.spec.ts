@@ -11,13 +11,17 @@
  * caso. Dove serve una misura si inietta dal boundary (`/api/system/status`),
  * che è l'unica cosa che questi test mockano.
  *
- * @covers RES-ATTR-03
+ * @covers RES-ATTR-03, RES-ATTR-05
  *
  * Every pane shows its own consumption on hover.
  */
-import { test, expect } from "@playwright/test";
+import { expect } from "@playwright/test";
+import { test } from "./fixtures/file-explorer.fixture";
+import { seedFileProject, cleanupFileProject } from "./helpers/file-project";
+import { resetPaneStore } from "./helpers/api-fixtures";
 import { goToApp, openTestChat } from "./helpers";
 import { hermetic } from "./fixtures/hermetic";
+import { tooltipText } from "./helpers/tooltip";
 
 // Il confine per-file della suite: senza, questa spec eredita le pane lasciate
 // da quella prima e le lascia a quella dopo — ed è la classe di rosso che oggi
@@ -26,32 +30,15 @@ import { hermetic } from "./fixtures/hermetic";
 hermetic(test);
 
 test.describe("consumo per scheda nel tooltip", () => {
-  test("una scheda senza processo proprio lo dichiara, e non mostra uno zero", async ({ page }) => {
-    test.info().annotations.push({ type: "spec", description: "RES-ATTR-03" });
-    // Una chat vive nel renderer condiviso insieme a topic, kanban, file ed
-    // editor: nessun `ps` può separarle. La sola cosa onesta è dirlo — uno zero
-    // sarebbe un numero inventato con l'aria di una misura.
+  test("una scheda senza niente da dire non ha una riga sul consumo", async ({ page }) => {
+    test.info().annotations.push({ type: "spec", description: "RES-ATTR-05" });
     await goToApp(page);
     await openTestChat(page);
-
-    /* DUE RAMI, NON UNO. `riepilogoConsumo` (client/src/lib/paneUsage.ts:255-271)
-     * risponde in tre modi: «In memoria: N messaggi / Nessun processo proprio…»
-     * quando la chat ha messaggi, «Consumo: questa scheda non ha un processo
-     * proprio» quando non ne ha, e «Consumo: N MB · CPU x% · k processi» per una
-     * pane misurabile. Il primo ramo e' arrivato il 20/08 con 703eefc88, che ha
-     * tolto una frase giudicata inutile e ci ha messo il conto dei messaggi.
-     * Questa spec e' del 4 agosto e cercava solo «Consumo:»: da quel giorno
-     * moriva in 15 secondi su un tooltip che c'era, con il testo giusto.
-     * Si aggancia a ENTRAMBE le aperture, perche' quale esca dipende da quanti
-     * messaggi ha la chat del banco, che non e' il soggetto di questo caso. */
-    const label = page.locator('[title*="Consumo:"], [title*="In memoria:"]').first();
+    const label = page.locator('[role="main"] [data-testid="pane-tab-label"]').first();
     await expect(label).toBeVisible({ timeout: 15000 });
-    const title = await label.getAttribute("title");
-    // Il PUNTO del caso: che lo DICA. Le due frasi lo dicono entrambe.
-    expect(title).toMatch(/non ha un processo proprio|Nessun processo proprio/);
-    // I due modi in cui questo si romperebbe restando "verde a metà".
-    expect(title).not.toContain("0 MB");
-    expect(title).not.toMatch(/CPU 0%/);
+    await label.hover();
+    const title = await tooltipText(label);
+    expect(title).not.toMatch(/non ha un processo proprio$|non ancora misurato|0 MB|CPU 0%/);
   });
 
   test("il tooltip sta sul nome della scheda, non sul contenitore della tab", async ({ page }) => {
@@ -62,6 +49,10 @@ test.describe("consumo per scheda nel tooltip", () => {
     // title dei figli (spinner, badge). Il consumo sta sul nome, che il title
     // non ce l'aveva e che tronca a 150px. Se qualcuno lo sposta sul
     // contenitore "perché è più comodo", quel vincolo salta in silenzio: qui no.
+    // A chat with history is the tab that has something to say.
+    await page.route("**/api/history/**", (route) => route.fulfill({
+      json: { messages: [{ id: "m1", role: "user", content: "hello", timestamp: new Date().toISOString() }] },
+    }));
     await goToApp(page);
     await openTestChat(page);
 
@@ -87,5 +78,34 @@ test.describe("consumo per scheda nel tooltip", () => {
     // Il soggetto di questo caso e' DOVE sta il title, non quale delle due
     // aperture esce: bastano entrambe a provare che il riepilogo c'e'.
     expect(info.title).toMatch(/\n(Consumo|In memoria):/);
+  });
+
+  test("sulla tab di un file il suggerimento non parla di consumo", async ({ fileExplorerPage, page, request }) => {
+    test.info().annotations.push({ type: "spec", description: "TOOLTIP-02" });
+    const project = await seedFileProject(request, "hint-file");
+    try {
+      await resetPaneStore(request, [project.topicId]);
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await fileExplorerPage.gotoProject(project.tmpDir, project.topicName);
+      await fileExplorerPage.fileTree.getByRole("treeitem", { name: /package\.json/ }).dblclick();
+      const label = page.locator('[role="main"] [data-testid="pane-tab-label"]').filter({ hasText: "package.json" }).first();
+      await expect(label).toBeVisible({ timeout: 15000 });
+      await label.hover();
+      expect(await tooltipText(label)).not.toContain("Consumo");
+      // Watched for twice the hint's own delay: absence has to outlive it.
+      const seen = await page.evaluate(() => new Promise<number>((done) => {
+        let count = 0;
+        const started = performance.now();
+        const look = () => {
+          count += document.querySelectorAll('[role="tooltip"]').length;
+          if (performance.now() - started > 1200) done(count); else requestAnimationFrame(look);
+        };
+        look();
+      }));
+      expect(seen, "a hint on a file tab whose name is all on screen").toBe(0);
+      await page.screenshot({ path: test.info().outputPath("file-tab-1440.png") });
+    } finally {
+      await cleanupFileProject(request, project);
+    }
   });
 });

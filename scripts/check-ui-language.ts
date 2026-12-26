@@ -96,6 +96,7 @@
  *   bun run check:ui-language --update-baseline     rewrite the baseline
  *   bun run scripts/check-ui-language.ts a.tsx b.ts scan those files, absolute
  */
+import { checkNames, EXCEPTIONS_FILE, readNameExceptions, scanNamesIn } from "./ui-names-scan";
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { resolve, relative } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -234,6 +235,20 @@ function main(): void {
   const absolute = argv.includes("--absolute") || explicit.length > 0;
 
   const files = explicit.length > 0 ? explicit.map((p) => relative(ROOT, resolve(p))) : trackedFiles();
+
+  // The names have no debt to ratchet: one written by hand is red on its own.
+  const names = checkNames(scanNamesIn(files), readNameExceptions());
+  // A run on a few files says nothing about the exceptions of the others.
+  if (explicit.length > 0) names.stale = [];
+  if (!update && names.unexplained.length + names.stale.length > 0) {
+    for (const h of names.unexplained) console.error(`  ${h.file}:${h.line}  ${h.attribute}  ${JSON.stringify(h.text)}`);
+    for (const e of names.stale) console.error(`  ${e.file}  no longer says ${JSON.stringify(e.text)}: remove it from ${EXCEPTIONS_FILE}`);
+    console.error(
+      `[check-ui-language] FAIL - ${names.unexplained.length} name(s) written by hand in a title or aria-label, ` +
+        `${names.stale.length} stale exception(s). Add a key to i18n-it.ts and i18n-en.ts and use tr().`,
+    );
+    process.exit(1);
+  }
 
   const hits: Hit[] = [];
   for (const file of files) hits.push(...scanFile(file));
