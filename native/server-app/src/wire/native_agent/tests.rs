@@ -143,6 +143,8 @@ async fn a_turn_in_the_built_server_cannot_destroy_and_can_still_work() {
     std::env::remove_var("TOPICS_SWITCHBOARD_URL");
 
     let checkout = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap();
+    // Node cannot run a script given as a Windows verbatim path (`\\?\D:\...`).
+    let checkout = std::path::PathBuf::from(checkout.to_string_lossy().trim_start_matches(r"\\?\").to_string());
     if std::env::var_os("TOPICS_TURN_HOST_BIN").is_none() {
         let built = checkout.join("native/turn-host/target/release").join(format!("turn-host{}", std::env::consts::EXE_SUFFIX));
         assert!(built.is_file(), "build the turn host first, or name it in TOPICS_TURN_HOST_BIN");
