@@ -307,8 +307,8 @@ interface MigrationEntry {
  *     Byte-identical to the historical behaviour.
  *   • EMBEDDED (the `bun build --compile` server sidecar): `import.meta.dir` is a
  *     virtual path there and the migrations dir isn't on disk, so fall back to
- *     EMBEDDED_MIGRATIONS (migrations-embedded.ts, statically imported → baked into
- *     the binary). Regenerate that manifest with scripts/gen-migrations-manifest.ts.
+ *     EMBEDDED_MIGRATIONS (migrations-embedded.ts, read from the folder by a Bun
+ *     macro at bundle time → baked into the binary).
  * Returns [] only if BOTH are empty (genuinely misconfigured).
  */
 function resolveMigrations(migrationsDir: string): MigrationEntry[] {
@@ -327,9 +327,9 @@ function resolveMigrations(migrationsDir: string): MigrationEntry[] {
   // too, where migrations are read from disk: ~12 ms before `listen`, measured
   // in isolation. A `require` with a literal path stays visible to
   // `bun build --compile`, which bundles it into the sidecar as before. The
-  // manifest holds the SQL as string literals, not `.sql` text imports: through
-  // `require`, Bun 1.3.8 ignores `with { type: "text" }` and returns file paths
-  // (scripts/gen-migrations-manifest.ts has the why).
+  // manifest holds no list: a macro fills it while Bun transpiles it, so the SQL
+  // reaches the binary as string values (no `.sql` text import, which Bun 1.3.8
+  // answers with a file path when loaded through `require`).
   // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded only by the compiled sidecar, where the migrations folder does not exist: a static import would pay for it on every boot
   const { EMBEDDED_MIGRATIONS } = require("./db/migrations-embedded") as { EMBEDDED_MIGRATIONS: EmbeddedMigration[] };
   if (EMBEDDED_MIGRATIONS.length > 0) {
