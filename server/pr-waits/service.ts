@@ -119,11 +119,42 @@ export function createPrWaits(options: PrWaitsOptions) {
     if (!Number.isFinite(deadlineMs)) throw new PrWaitRefused("a deadline is required (a valid time)");
     if (deadlineMs <= now().getTime()) throw new PrWaitRefused("the deadline is already past");
     if (deadlineMs - now().getTime() > MAX_WAIT_MS) throw new PrWaitRefused("the deadline is at most 30 days away");
+    // Asked again (a chat re-declares its wait after a restart or a new turn): the open
+    // one takes the new deadline, so the chat reads one wait and gets one wake.
+    mergeTwins();
+    const same = db.query("SELECT id FROM pr_waits WHERE state = 'open' AND session_key = ? AND repo = ? COLLATE NOCASE AND pr_number = ? AND until_event = ?")
+      .get(input.sessionKey, input.repo, input.prNumber, input.until) as { id: string } | null;
+    if (same) {
+      db.query("UPDATE pr_waits SET expires_at = ? WHERE id = ?").run(new Date(deadlineMs).toISOString(), same.id);
+      changed(same.id);
+      return get(same.id)!;
+    }
     const id = newId();
     db.query("INSERT INTO pr_waits (id, session_key, repo, pr_number, until_event, expires_at, created_at) VALUES (?,?,?,?,?,?,?)")
       .run(id, input.sessionKey, input.repo, input.prNumber, input.until, new Date(deadlineMs).toISOString(), now().toISOString());
     changed(id);
     return get(id)!;
+  }
+
+  /**
+   * Open rows of one chat on one event of one pull request become the oldest of
+   * them, with the longest deadline: rows written before `create` renewed, or
+   * moved in by a hand-over, would otherwise wake the chat once each.
+   */
+  function mergeTwins(): void {
+    const rows = db.query("SELECT id, session_key, repo, pr_number, until_event, expires_at FROM pr_waits WHERE state = 'open' ORDER BY created_at, id").all() as Row[];
+    const kept = new Map<string, Row>();
+    for (const r of rows) {
+      const key = [r.session_key, r.repo.toLowerCase(), r.pr_number, r.until_event].join("\n");
+      const first = kept.get(key);
+      if (!first) { kept.set(key, r); continue; }
+      if (r.expires_at > first.expires_at) {
+        db.query("UPDATE pr_waits SET expires_at = ? WHERE id = ?").run(r.expires_at, first.id);
+        first.expires_at = r.expires_at;
+        changed(first.id);
+      }
+      cancel(r.id);
+    }
   }
 
   function cancel(id: string): boolean {
@@ -154,6 +185,7 @@ export function createPrWaits(options: PrWaitsOptions) {
   /** One round: look at every open wait, close the ones whose event happened or whose deadline passed, deliver the wakes owed. */
   async function sweep(): Promise<{ matched: number; expired: number; delivered: number }> {
     const out = { matched: 0, expired: 0, delivered: 0 };
+    mergeTwins();
     const open = db.query("SELECT id FROM pr_waits WHERE state = 'open'").all() as Array<{ id: string }>;
     for (const { id } of open) {
       // Read again at its turn: a look at GitHub takes seconds, and a hand-over may have given the wait to another chat.
