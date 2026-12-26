@@ -406,3 +406,5 @@ barra dei menu.
   puntini, il riepilogo va a capo, e i numeri finiscono tutti sullo stesso bordo destro.
 - 24/12 «se è top ux ui ok» (913d0259, card che raccoglie un traguardo del Piano) → si apre nel pannello a destra;
   il sì vale solo se la qualità è alta: si prova nell'app vera coi dati veri, e non si unisce prima che sia stata vista.
+- 23/12 «quando si sviluppa qualcosa con audio non devo sentirlo né deve darmi fastidio» (1aa95101)
+  → un video o un audio aperto da Topics parte fermo e muto, il play lo preme la persona.

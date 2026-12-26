@@ -65,9 +65,9 @@ function writeRepo(): void {
 const interfaceMark = { "X-Topics-Action-Origin": "interface" };
 /** The first commit again on the remote: one repository, two pushes. */
 function unpush(): void {
-  const initial = execFileSync("git", ["rev-parse", "HEAD~1"], { cwd: repo, env: gitEnv() }).toString().trim();
-  execFileSync("git", ["update-ref", "refs/heads/main", initial], { cwd: join(root, "remote.git"), env: gitEnv() });
-  execFileSync("git", ["update-ref", "refs/remotes/origin/main", initial], { cwd: repo, env: gitEnv() });
+  const initial = execFileSync("git", ["rev-parse", "HEAD~1"], { env: gitEnv(), cwd: repo }).toString().trim();
+  execFileSync("git", ["update-ref", "refs/heads/main", initial], { env: gitEnv(), cwd: join(root, "remote.git") });
+  execFileSync("git", ["update-ref", "refs/remotes/origin/main", initial], { env: gitEnv(), cwd: repo });
 }
 
 /** A grant of the card kept as `name` to the guest device. */

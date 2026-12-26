@@ -63,4 +63,18 @@ describe("publishing a card's branch: node mirror vs origin", () => {
     expect(refusal).toBeNull();
     expect(sh(origin, "rev-parse", "topics/card-x")).toBe(tip);
   });
+
+  test("on the recorded branch, a delivery commit that origin lacks is still refused", async () => {
+    sh(mac, "checkout", "-b", "topics/kept", base);
+    writeFileSync(join(mac, "k"), "kept"); sh(mac, "add", "."); sh(mac, "commit", "-m", "kept");
+    const refusal = await createPublishCardBranch({
+      resolveRef: async () => ({ repoPath: mac, branch: "topics/kept" }),
+      card: () => ({ claudeTaskId: undefined, deliveryCommit: "0".repeat(40), deliveryBranch: "topics/kept" }),
+      publishModeOf: () => "github",
+      addComment: () => {},
+      publish: (repo, branch, mode, run, push, _openPr, commit) =>
+        publishDeliveryBranch(repo, branch, mode, run, push, async () => ({ ok: true, url: "" }), commit),
+    })("t-kept");
+    expect(refusal).toContain("is not on origin");
+  });
 });

@@ -1,8 +1,7 @@
 /**
+ * @covers RUSTSRV-05
  * The services area of the crate against the TypeScript it translates, on the
  * same inputs. Build first: cargo build --release --bin driver_services.
- *
- * @covers RUSTSRV-01
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
@@ -567,7 +566,7 @@ test("work ref gate", async () => {
 
 describe("mac bridge", () => {
   const home = dir("bridge/home");
-  const secret = "0123456789abcdef0123456789abcdef"; // allow-secret: fixture value, not a credential
+  const secret = "0123456789abcdef0123456789abcdef"; // allow-secret: made-up hex fixture of the parity run
   const cfg = { home, secret, env: { TOPICS_MAC_BRIDGE: "1" }, extraRoots: [join(root, "bridge/repo") + "/"] };
   const bun = bridge.bridgeConfig({ env: cfg.env, home, extraRoots: cfg.extraRoots, secret: Buffer.from(secret) });
   mkdirSync(join(home, "bin/sub"), { recursive: true });

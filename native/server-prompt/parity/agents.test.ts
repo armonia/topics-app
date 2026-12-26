@@ -1,10 +1,9 @@
 /**
+ * @covers RUSTSRV-05
  * The agents part of the crate against Bun, on the same inputs, files and rows.
  *
  *   cargo build --release --manifest-path native/server-prompt/Cargo.toml
  *   bun test ./native/server-prompt/parity/agents.test.ts
- *
- * @covers RUSTSRV-01
  */
 import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";

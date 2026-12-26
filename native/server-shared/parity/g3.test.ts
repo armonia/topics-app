@@ -1,11 +1,10 @@
 /**
+ * @covers RUSTSRV-05
  * Group g3 (relay crypto and transport, auth codes, signatures, principals,
  * orgs, outbound gate, front channel, path containment) against Bun: the same
  * inputs, refusals first.
  *
  *   bun test ./parity/g3.test.ts
- *
- * @covers RUSTSRV-01
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
