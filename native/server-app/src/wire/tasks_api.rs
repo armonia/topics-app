@@ -188,7 +188,7 @@ async fn card_session(ctx: Ctx, body: axum::body::Bytes) -> Response {
     let (model, chat) = (text("model"), topic.clone());
     let written = ctx
         .db
-        .write(move |db| db.execute("UPDATE tasks SET assigned_topic_id = ?, model = COALESCE(?, model) WHERE id = ?", (&chat, &model, &task)))
+        .write(move |db| topics_server_tasks::rows::bind_chat(db, &task, &chat, model.as_deref()))
         .await;
     match written {
         Ok(_) => Reply::json(json!({ "ok": true, "sessionKey": format!("topic:{}", topic.chars().take(8).collect::<String>()) })),

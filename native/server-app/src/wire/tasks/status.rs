@@ -45,14 +45,7 @@ impl BounceDesk for Desk<'_> {
     }
     /// `setLandIntent({ who: null })`.
     fn clear_land_intent(&self, task_id: &str) -> Result<(), String> {
-        self.db
-            .execute(
-                "UPDATE tasks SET land_intent = NULL, land_intent_at = NULL, land_intent_commit = NULL, \
-                 stage = CASE WHEN stage = 'ci' THEN NULL ELSE stage END, updated_at = ? WHERE id = ?",
-                [self.board.now().as_str(), task_id],
-            )
-            .map(drop)
-            .map_err(|e| e.to_string())
+        topics_server_tasks::rows::clear_land_intent(self.db, task_id, &self.board.now()).map(drop).map_err(|e| e.to_string())
     }
 }
 

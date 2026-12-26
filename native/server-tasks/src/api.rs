@@ -501,6 +501,16 @@ impl TaskService<'_> {
     }
     /// The card's preview, the one write of it. `promoted`: the picture takes the
     /// place of a retired one.
+    /// The status line of a card's thread, best effort.
+    pub fn log_status(&self, task_id: &str, from: &str, to: &str, by: &str, reason: Option<&str>, origin: Option<&str>) {
+        crate::service::core::log_status(self, task_id, from, to, by, reason, origin)
+    }
+
+    /// A child left flight: the parent stops waiting, or asks about parked steps.
+    pub fn child_left_flight(&self, parent_id: &str, by: &str) {
+        crate::service::core::child_left_flight(self, parent_id, by, &|id, by| self.ask_parked_children(id, Some(by), false).map(|_| ()))
+    }
+
     pub fn set_preview_image(&self, task_id:&str, path:&str, at:&str, promoted:bool) -> Result<()> {
         crate::service::core::set_preview_image(self, task_id, path, at, promoted)
     }

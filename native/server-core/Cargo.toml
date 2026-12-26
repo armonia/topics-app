@@ -15,7 +15,7 @@ hyper-util = { version = "0.1", features = ["tokio", "client", "client-legacy", 
 rusqlite = { version = "0.44", features = ["bundled", "hooks"] }
 # The number format of `JSON.stringify`.
 ryu-js = "1"
-serde = "1"
+serde = { version = "1", features = ["derive"] }
 # The ONE place that decides how numbers are read: `float_roundtrip` reads a
 # decimal back as JavaScript does, to the last bit. Every crate of the server
 # builds on this one, so no other Cargo.toml names the feature

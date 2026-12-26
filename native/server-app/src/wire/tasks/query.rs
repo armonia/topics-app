@@ -195,10 +195,8 @@ impl QueryPorts for Board {
         if !matches!(from, "done" | "review") || to == "done" || to == from {
             return;
         }
-        let done = if from == "done" { "done_actor = NULL, " } else { "" };
-        let keep = if actor == "human" { "" } else { " AND (reopened_actor IS NULL OR reopened_actor <> 'human')" };
         let by = if by.is_empty() { "system" } else { by };
-        let _ = db.execute(&format!("UPDATE tasks SET {done}reopened_at = ?1, reopened_by = ?2, reopened_actor = ?3 WHERE id = ?4{keep}"), (at, by, actor, task_id));
+        let _ = topics_server_tasks::rows::mark_reopened(db, task_id, from, actor, by, at);
     }
 
     fn has_fresh_agent_comment(&self, db: &Connection, task_id: &str) -> bool {
