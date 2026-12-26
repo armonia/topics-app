@@ -36,6 +36,14 @@ impl<M: HeavySlotMachine + Send + 'static> HeavySlots<M> {
     }
 }
 
+impl HeavySlots {
+    /// The commands in line that said their pid, with their place. Blocking.
+    pub(crate) fn waiting_pids(&self) -> Vec<(i64, usize)> {
+        let status = self.0.lock().unwrap_or_else(PoisonError::into_inner).status();
+        status.waiting.iter().enumerate().filter_map(|(i, w)| Some((w.pid?, i + 1))).collect()
+    }
+}
+
 /// What an acquire asks, read from the body as Bun reads it.
 #[derive(Debug, Clone, PartialEq)]
 struct Ask {

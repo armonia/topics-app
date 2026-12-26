@@ -7,7 +7,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use axum::extract::Request;
+use axum::extract::{Query, Request};
 use axum::response::Response;
 use axum::routing::{get, post};
 use axum::Router;
@@ -30,6 +30,8 @@ use topics_server_usage::{js, Env, Route, Usage};
 use crate::App;
 
 mod consumption;
+mod tree;
+mod tree_sources;
 
 /// How long one transcript scan is reused.
 const TOP_SESSIONS_TTL_MS: i64 = 60_000;
@@ -57,6 +59,8 @@ pub fn install(app: &Arc<App>) {
     if app.services.find::<SessionConsumptionService>().is_none() {
         app.services.put(Arc::new(SessionConsumptionService::default()));
     }
+    app.services.put(Arc::new(tree::ConsumptionTree::default()));
+    app.services.put(Arc::new(tree_sources::SlowReadings::default()));
     // One ledger of the live weights: capacity reads the same instance.
     if app.services.find::<Mutex<CardLiveWeights>>().is_none() {
         app.services.put(Arc::new(Mutex::new(CardLiveWeights::default())));
@@ -94,6 +98,13 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
             async move { consumption(app, ctx).await }
         })
     };
+    let tree = {
+        let app = Arc::downgrade(app);
+        get(move |Query(query): Query<Vec<(String, String)>>| {
+            let app = app.upgrade();
+            async move { consumption_tree(app, query).await }
+        })
+    };
     let weights = {
         let app = Arc::downgrade(app);
         get(move || {
@@ -117,6 +128,7 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
         .route("/api/usage/records", records)
         .route("/api/usage/sessions", get(sessions))
         .route("/api/usage/consumption", consumption)
+        .route("/api/usage/consumption/tree", tree)
         .route("/api/usage/live-weights", weights)
         .route("/api/usage/top-sessions", top)
         .route("/api/usage/top-sessions/send", send)
@@ -401,6 +413,16 @@ async fn consumption(app: Option<Arc<App>>, ctx: Ctx) -> Response {
         Ok(Err(Some(missing))) => not_wired(missing),
         Ok(Err(None)) => failed("the consumption could not be read"),
         Err(error) => failed(error),
+    }
+}
+
+/// `?session=<key>` answers that session's branch alone.
+async fn consumption_tree(app: Option<Arc<App>>, query: Vec<(String, String)>) -> Response {
+    let Some(app) = app else { return Reply::error(503, "Shutting down") };
+    let session = query.into_iter().find(|(key, _)| key == "session").map(|(_, value)| value);
+    match tree_sources::read(app).await {
+        Ok(tree) => Reply::json(tree::answer(tree, session.as_deref(), now_ms())),
+        Err(missing) => not_wired(&missing),
     }
 }
 

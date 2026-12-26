@@ -2,7 +2,7 @@
 //! joins the process table, the token counters and the card, chat or terminal a
 //! session is. One service per process: the rate tracker and the cache are memory.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, PoisonError};
 
 use indexmap::IndexMap;
@@ -52,6 +52,47 @@ pub struct ConsumptionTopic {
     pub project_path: Option<String>,
     #[serde(default)]
     pub model: Option<String>,
+    /// Says which chats are channels.
+    #[serde(default)]
+    pub icon: Option<String>,
+}
+
+/// A running sub-agent: what it costs folds into whoever spawned it.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubagentLink {
+    pub key: String,
+    pub parent_key: String,
+    pub name: String,
+    #[serde(default)]
+    pub machine: Option<String>,
+    #[serde(default)]
+    pub started_at: Option<i64>,
+}
+
+/// The key that registered a head, and whether it is the agent itself or a command of it.
+pub struct HeadInfo {
+    pub key: String,
+    pub agent: bool,
+}
+
+pub struct IdleRow {
+    pub key: String,
+    pub title: String,
+    pub project: Option<String>,
+    pub topic_key: Option<String>,
+}
+
+/// One computation with what the tree needs to nest it.
+pub struct ConsumptionReading {
+    pub answer: ConsumptionAnswer,
+    pub attribution: Option<Attribution>,
+    pub topics: IndexMap<String, ConsumptionTopic>,
+    /// Card unit -> its chat's session key.
+    pub card_chats: HashMap<String, String>,
+    pub heads: HashMap<i64, HeadInfo>,
+    pub subagents: Vec<SubagentLink>,
+    pub idle: Vec<IdleRow>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -154,30 +195,38 @@ impl SessionConsumptionService {
                 return answer.clone();
             }
         }
-        let answer = compute(&mut state, deps, remote);
+        let answer = compute(&mut state, deps, remote, deps.table()).answer;
         state.cache = Some((deps.now(), answer.clone(), remote_key));
         answer
+    }
+
+    /// The computation on a table of the caller's: the tree measures its own window.
+    pub fn compute(&self, deps: &dyn ConsumptionDeps, table: ConsumptionTable) -> ConsumptionReading {
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        compute(&mut state, deps, None, Some(table))
     }
 }
 
 /// The unit a session key belongs to: a sub-agent folds into its coordinator, a
 /// topic's terminal into the topic, a bound topic into its card.
-fn unit_of(key: &str, depth: u8, terminals: &IndexMap<String, TerminalOwner>, cards: &IndexMap<String, String>, deps: &dyn ConsumptionDeps) -> String {
+fn unit_of(key: &str, depth: u8, spawned: &HashMap<String, String>, terminals: &IndexMap<String, TerminalOwner>, cards: &IndexMap<String, String>, deps: &dyn ConsumptionDeps) -> String {
+    if let Some(parent) = spawned.get(key).filter(|p| !p.is_empty() && depth < 4) {
+        return unit_of(parent, depth + 1, spawned, terminals, cards, deps);
+    }
     if let Some(term) = terminals.get(key).filter(|_| depth < 4) {
         if let Some(parent) = term.parent_session_key.as_deref().filter(|p| !p.is_empty()) {
-            return unit_of(parent, depth + 1, terminals, cards, deps);
+            return unit_of(parent, depth + 1, spawned, terminals, cards, deps);
         }
         if let Some(topic) = term.topic_id.as_deref().filter(|t| !t.is_empty()) {
-            return unit_of(&deps.topic_session_key(topic), depth + 1, terminals, cards, deps);
+            return unit_of(&deps.topic_session_key(topic), depth + 1, spawned, terminals, cards, deps);
         }
         return format!("terminal:{}", term.id);
     }
     cards.get(key).map(|id| format!("card:{id}")).unwrap_or_else(|| key.to_string())
 }
 
-fn compute(state: &mut State, deps: &dyn ConsumptionDeps, remote: Option<&RemoteReport>) -> ConsumptionAnswer {
+fn compute(state: &mut State, deps: &dyn ConsumptionDeps, remote: Option<&RemoteReport>, table: Option<ConsumptionTable>) -> ConsumptionReading {
     let now = deps.now();
-    let table = deps.table();
     let tasks = deps.tasks();
     let terminals = deps.terminals();
 
@@ -190,7 +239,9 @@ fn compute(state: &mut State, deps: &dyn ConsumptionDeps, remote: Option<&Remote
         }
     }
     let terminal_by_id: IndexMap<String, TerminalOwner> = terminals.iter().map(|t| (t.id.clone(), t.clone())).collect();
-    let unit = |key: &str| unit_of(key, 0, &terminal_by_id, &card_by_topic_key, deps);
+    let subagents = deps.subagents();
+    let spawned: HashMap<String, String> = subagents.iter().map(|s| (s.key.clone(), s.parent_key.clone())).collect();
+    let unit = |key: &str| unit_of(key, 0, &spawned, &terminal_by_id, &card_by_topic_key, deps);
 
     let mut candidates: IndexMap<String, Candidate> = IndexMap::new();
     for t in &tasks {
@@ -233,23 +284,28 @@ fn compute(state: &mut State, deps: &dyn ConsumptionDeps, remote: Option<&Remote
     };
 
     let mut heads: Vec<AttrHead> = Vec::new();
+    let mut head_info: HashMap<i64, HeadInfo> = HashMap::new();
+    let mut add_head = |key: &str, pid: i64, agent: bool| {
+        heads.push(AttrHead { unit: unit(key), pid });
+        head_info.entry(pid).or_insert_with(|| HeadInfo { key: key.to_string(), agent });
+    };
     for s in deps.script_owners() {
-        heads.push(AttrHead { unit: unit(&s.session_key), pid: s.pid });
+        add_head(&s.session_key, s.pid, false);
         touch(&mut candidates, &s.session_key, false, false, None, None);
     }
     for c in deps.native_commands() {
-        heads.push(AttrHead { unit: unit(&c.session_key), pid: c.pid });
+        add_head(&c.session_key, c.pid, false);
         touch(&mut candidates, &c.session_key, false, true, None, None);
     }
     for t in &terminals {
         if let Some(pid) = t.pid {
-            heads.push(AttrHead { unit: unit(&t.id), pid });
+            add_head(&t.id, pid, true);
         }
         let started = unit(&t.id).starts_with("terminal:").then(|| parse_date(&t.created_at));
         touch(&mut candidates, &t.id, t.busy, false, Some(&t.name), started);
     }
     for c in deps.cli_pids() {
-        heads.push(AttrHead { unit: unit(&c.session_key), pid: c.pid });
+        add_head(&c.session_key, c.pid, true);
         touch(&mut candidates, &c.session_key, false, false, None, None);
     }
 
@@ -297,7 +353,7 @@ fn compute(state: &mut State, deps: &dyn ConsumptionDeps, remote: Option<&Remote
     let cores = table.as_ref().map_or(1.0, |t| t.cores).max(1.0);
 
     let mut topic_keys: Vec<String> = Vec::new();
-    for c in &live {
+    for c in candidates.values() {
         if let Some(k) = &c.topic_key {
             if !topic_keys.contains(k) {
                 topic_keys.push(k.clone());
@@ -407,6 +463,7 @@ fn compute(state: &mut State, deps: &dyn ConsumptionDeps, remote: Option<&Remote
 
     let (mut idle_sessions, mut idle_kb, mut stranded_kb, mut stranded_processes) = (0usize, 0.0, 0.0, 0usize);
     let mut stranded_cpu: Option<f64> = None;
+    let mut idle: Vec<IdleRow> = Vec::new();
     if let Some(a) = &attribution {
         let live_set: HashSet<&String> = live.iter().map(|c| &c.key).collect();
         let measured: HashSet<&String> = live_keys.iter().collect();
@@ -424,6 +481,15 @@ fn compute(state: &mut State, deps: &dyn ConsumptionDeps, remote: Option<&Remote
             }
             idle_sessions += 1;
             idle_kb += u.own_kb;
+            let c = candidates.get(key);
+            let topic_key = c.and_then(|c| c.topic_key.clone());
+            let topic = topic_key.as_deref().and_then(|k| topics.get(k));
+            idle.push(IdleRow {
+                key: key.clone(),
+                title: topic.map(|t| t.name.clone()).or_else(|| c.and_then(|c| c.terminal_name.clone())).unwrap_or_else(|| key.clone()),
+                project: deps.project_name(None, topic.and_then(|t| t.project_path.as_deref())),
+                topic_key,
+            });
         }
     }
     let loose_cpu = attribution.as_ref().and_then(|a| a.unattributed.cpu);
@@ -433,7 +499,7 @@ fn compute(state: &mut State, deps: &dyn ConsumptionDeps, remote: Option<&Remote
     state.tracker.prune(now - FORGET_AFTER_MS);
 
     let sent = |j: &RemoteJob| SentJob { what: j.what.clone(), project: j.project.clone(), repo: j.repo.clone(), who: j.who.clone(), since: j.since };
-    ConsumptionAnswer {
+    let answer = ConsumptionAnswer {
         at: now,
         window_s: RATE_WINDOW_MS as f64 / 1000.0,
         rule: "equal",
@@ -445,5 +511,7 @@ fn compute(state: &mut State, deps: &dyn ConsumptionDeps, remote: Option<&Remote
             processes: loose_processes + stranded_processes,
         },
         idle: Idle { sessions: idle_sessions, mem_mb: round(idle_kb / 1024.0) },
-    }
+    };
+    let card_chats = candidates.values().filter(|c| c.task.is_some()).filter_map(|c| Some((c.key.clone(), c.topic_key.clone()?))).collect();
+    ConsumptionReading { answer, attribution, topics, card_chats, heads: head_info, subagents, idle }
 }

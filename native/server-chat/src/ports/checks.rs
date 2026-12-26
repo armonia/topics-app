@@ -78,6 +78,10 @@ pub trait ConsumptionDeps {
     fn topics_by_session_key(&self, keys: &[String]) -> IndexMap<String, ConsumptionTopic>;
     fn project_name(&self, board_id: Option<&str>, path: Option<&str>) -> Option<String>;
     fn remote_machine_name(&self, machine_id: Option<&str>) -> Option<String>;
+    /// The sub-agents now running.
+    fn subagents(&self) -> Vec<SubagentLink> {
+        Vec::new()
+    }
     /// `topicSessionKey` (`services/agent-census.ts`).
     fn topic_session_key(&self, topic_id: &str) -> String;
     /// `projectIdForPath` (`shared/board.ts`).
@@ -97,6 +101,8 @@ pub trait ConsumptionSources {
     fn native_commands(&self) -> Vec<OwnedPid>;
     fn script_owners(&self) -> Vec<OwnedPid>;
     fn unowned_scripts(&self) -> Vec<i64>;
+    /// The running sub-agents, `machine` as the machine's id.
+    fn subagents(&self) -> Vec<SubagentLink>;
     fn native_usage(&self, session_key: &str) -> Option<UsageReading>;
     fn transcript_usage(&self, session_key: &str) -> Option<UsageReading>;
     /// Every project as (path, name).
