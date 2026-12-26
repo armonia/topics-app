@@ -7,7 +7,7 @@ import { createLocalWaits, localWaitState, LocalWaitRefused, type NewLocalWait }
 import type { LocalProbes } from "./probe";
 
 // @covers LOCALWAIT-01
-const sql = readFileSync(join(import.meta.dir, "../db/migrations/20261226090000-local-waits.sql"), "utf8");
+const sql = readFileSync(join(import.meta.dir, "../db/migrations/20261226154600-local-waits.sql"), "utf8");
 const dir = mkdtempSync(join(tmpdir(), "local-waits-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
