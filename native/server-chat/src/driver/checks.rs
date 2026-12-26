@@ -1,6 +1,9 @@
 //! Parity operations of the `checks` modules. Every fake here answers from the
 //! arguments of the operation and records what was asked of it.
 
+mod consumption_tree;
+
+use consumption_tree::owner;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -11,6 +14,7 @@ use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{json, Value};
 use topics_server_core::rusqlite::Connection;
+use topics_server_core::server_jobs::ServerJob;
 
 use crate::checks::session_attribution::*;
 use crate::checks::session_consumption::*;
@@ -190,6 +194,15 @@ impl ConsumptionDeps for Deps<'_> {
     }
     fn responsible_of(&self, pid: i64) -> Option<i64> {
         self.args["responsible"][pid.to_string()].as_i64()
+    }
+    fn subagents(&self) -> Vec<SubagentLink> {
+        self.list("subagents")
+    }
+    fn server_jobs(&self) -> Vec<ServerJob> {
+        self.args["jobs"].as_array().into_iter().flatten().map(|j| ServerJob { pid: j["pid"].as_i64().unwrap_or(0), owner: owner(&j["owner"]) }).collect()
+    }
+    fn card_by_id(&self, id: &str) -> Option<ConsumptionTask> {
+        parse(&self.args["cards"][id]).ok()
     }
     fn tasks(&self) -> Vec<ConsumptionTask> {
         self.list("tasks")
@@ -410,6 +423,7 @@ fn run(op: &str, a: &Value) -> Result<Value, String> {
             }
             Value::Array(answers)
         }
+        "consumption_tree" => consumption_tree::run(a)?,
         "wiring" => {
             let db = open(&a["db"])?;
             let keys = strings(&a["keys"]);
@@ -560,7 +574,7 @@ fn run(op: &str, a: &Value) -> Result<Value, String> {
 
 const OPS: &[&str] = &[
     "browser_ws", "exit_reason", "resolve_defaults", "secret_path", "hooks", "hook_script", "system_prompt", "language", "efforts",
-    "topic_effort", "free_mode", "park", "rate", "attribution", "jobs", "consumption", "wiring", "project_map", "defaults",
+    "topic_effort", "free_mode", "park", "rate", "attribution", "jobs", "consumption", "consumption_tree", "wiring", "project_map", "defaults",
     "switch_topic", "create_topic", "detached_topic", "orchestrator", "check_settings", "move_target", "sample", "voices", "tick",
     "cures", "floor", "daily_settings", "signature", "verdict", "daily_reads", "run_daily", "perf", "profile_key", "log_tail", "ci",
 ];
