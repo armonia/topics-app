@@ -52,7 +52,7 @@ const NO_HANDLER = new Set([
  * Routes the Rust server does not have yet. It may answer 404 or 501 there, which writes
  * nothing either. Once one is served it has to answer 403 like the rest.
  */
-const NOT_PORTED = /^\/api\/(machine\/heat\/|home-files\/|boards\/[^/]+\/(step-owners|tasks\/[^/]+\/(step-owners|give-back|review-ok|take)))/;
+const NOT_PORTED = /^\/api\/(machine\/heat\/|home-files\/)/;
 const rust = Boolean(process.env.TOPICS_CONTRACT_SERVER_CMD);
 
 /** Does `key` (`<METHOD> <path as the router tests it>`) name this request? */

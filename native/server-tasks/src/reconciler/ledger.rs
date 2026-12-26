@@ -5,8 +5,10 @@
 //! `reconciler_divergences` where the shadow run would have decided differently
 //! from today's code. None of them is a card table: this is the only writer.
 
+use std::collections::HashMap;
+
 use serde::Serialize;
-use topics_server_core::rusqlite::{params, Connection, OptionalExtension, Result, Row};
+use topics_server_core::rusqlite::{params, params_from_iter, Connection, OptionalExtension, Result, Row};
 
 use super::{words, ActionKey, Decision, ReconcilerMode, Step};
 
@@ -50,6 +52,27 @@ pub struct Divergence {
     pub commit: String,
     pub round: i64,
     pub reason: String,
+}
+
+/// An open pull request no card carries, green and mergeable.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ReadyPull {
+    pub number: i64,
+    pub title: String,
+    pub url: String,
+    /// Who opened it.
+    pub owner: String,
+    /// `merge`, `fix_review` or `review`.
+    pub next: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListedPull {
+    pub project_id: String,
+    #[serde(flatten)]
+    pub pull: ReadyPull,
+    pub since: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -102,8 +125,35 @@ impl Ledger<'_> {
         // A board switched off forgets its snapshots: switching it on again must not compare with old ones.
         if mode == ReconcilerMode::Off {
             self.0.execute("DELETE FROM reconciler_cards WHERE project_id = ?", [project_id])?;
+            self.0.execute("DELETE FROM reconciler_pulls WHERE project_id = ?", [project_id])?;
         }
         Ok(())
+    }
+
+    /// Replaces a board's list; a pull request already on it keeps the time it was
+    /// first seen ready.
+    pub fn save_pulls(&self, project_id: &str, pulls: &[ReadyPull], now: i64) -> Result<()> {
+        let change = self.0.unchecked_transaction()?;
+        let seen: HashMap<i64, i64> = self.pulls(Some(project_id))?.into_iter().map(|p| (p.pull.number, p.since)).collect();
+        self.0.execute("DELETE FROM reconciler_pulls WHERE project_id = ?", [project_id])?;
+        for p in pulls {
+            self.0.execute(
+                "INSERT OR REPLACE INTO reconciler_pulls (project_id, number, title, url, owner, next_step, since) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                params![project_id, p.number, p.title, p.url, p.owner, p.next, seen.get(&p.number).copied().unwrap_or(now)],
+            )?;
+        }
+        change.commit()
+    }
+
+    /// Oldest first; every board when none is named.
+    pub fn pulls(&self, project_id: Option<&str>) -> Result<Vec<ListedPull>> {
+        let only = if project_id.is_some() { "WHERE project_id = ?" } else { "" };
+        let mut query = self.0.prepare(&format!("SELECT project_id, number, title, url, owner, next_step, since FROM reconciler_pulls {only} ORDER BY since, number"))?;
+        let rows = query.query_map(params_from_iter(project_id), |r| {
+            let pull = ReadyPull { number: r.get(1)?, title: r.get(2)?, url: r.get(3)?, owner: r.get(4)?, next: r.get(5)? };
+            Ok(ListedPull { project_id: r.get(0)?, pull, since: r.get(6)? })
+        })?;
+        rows.collect()
     }
 
     pub fn active_boards(&self) -> Result<Vec<(String, ReconcilerMode)>> {

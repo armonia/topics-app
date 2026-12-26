@@ -629,6 +629,28 @@ impl RemoteNodeLane {
         }
     }
 
+    /// `dropTakenRun`: a person took the card. Its run ends on the node and nothing
+    /// of it is applied here; the card stays where it is, with no chip. Answers as
+    /// [`Self::cancel_task`]; unconfirmed, the slot is kept.
+    pub async fn cancel_taken_run(&self, task_id: &str) -> Option<bool> {
+        let node = self.slot(task_id)?.node?;
+        if !self.host.has_client() {
+            return None;
+        }
+        if let Err(err) = self.ports.cancel_run(&node.call()).await {
+            self.log_error(&format!("node: run {} of a taken card not cancelled", node.run_id), &err);
+            return Some(false);
+        }
+        self.host.delete_slot(task_id);
+        self.forget_node_run(task_id);
+        let closed = self.host.close_node_run(task_id).and_then(|()| self.host.set_dispatch_state(&json!({ "taskId": task_id, "state": null })));
+        match closed {
+            Ok(card) => self.host.emit(&card),
+            Err(err) => self.log_error(&format!("node: taken card {task_id} not closed"), &err),
+        }
+        Some(true)
+    }
+
     /// `None` = not remote, `false` = cancellation unconfirmed, `true` = stopped.
     pub async fn cancel_task(&self, task_id: &str) -> Option<bool> {
         let node = self.slot(task_id)?.node?;

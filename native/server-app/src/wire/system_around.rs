@@ -35,9 +35,10 @@ use topics_server_shared::shared::project_family::{family_links, format_project_
 use topics_server_shared::shared::project_order::{self, ProjectOrderKey};
 use topics_server_shared::shared::{ask_images, project_name, waits_on_person, workflow};
 use topics_server_tasks::pure::board_questions::{pending_question_comment, ThreadRow};
+use topics_server_tasks::side::cards::task_id_prefix::{resolve_task_id_ref, TaskIdRef};
 use topics_server_system_around::api::{LicenseService, PlanRequest};
 use topics_server_system_around::integrations::ports::GoalsStore;
-use topics_server_system_around::product::plan_store;
+use topics_server_system_around::product::{big_cards, plan_store};
 use topics_server_system_around::product::ports::{PlanRules, ProjectIds};
 use topics_server_system_around::security::billing::{self, StripeConfig};
 use topics_server_system_around::security::model_proxy::{self, ModelProxy};
@@ -50,6 +51,7 @@ use super::shared::SharedPorts;
 use crate::App;
 
 mod bridge;
+mod forecast;
 mod health;
 mod hub_live;
 mod jobs;
@@ -337,6 +339,16 @@ impl PlanRules for Rules<'_> {
         let parents: HashMap<String, String> = merged_parent_map(&family_links(&SharedPorts, &rows)).into_iter().collect();
         ids.iter().map(|id| format_project_family_label(&project_family_label(id, &parents, name_of))).collect()
     }
+    fn resolve_card(&self, reference: &str, project_id: &str) -> Result<String, String> {
+        match resolve_task_id_ref(self.0, reference, Some(project_id)) {
+            Ok(TaskIdRef::Id(id)) => Ok(id),
+            Ok(TaskIdRef::Conflict(conflict)) => Err(conflict.error),
+            Err(error) => Err(error.message),
+        }
+    }
+    fn parse_status_event(&self, content: &str) -> Option<(String, String)> {
+        topics_server_tasks::pure::board_base::parse_status_event(content).map(|e| (e.from, e.to))
+    }
     fn unregistered_project_name(&self, id: &str) -> String {
         project_name::unregistered_project_name(id)
     }
@@ -542,10 +554,17 @@ fn search_param(query: Option<&str>, name: &str) -> Option<String> {
     pairs.into_iter().find(|(k, _)| decode(k) == name).map(|(_, v)| decode(v))
 }
 
+/// The agent's door to the big cards of ITS board; the tasks router proves the
+/// session and names the project.
+pub(crate) fn session_big_cards_route(db: &Connection, project_id: &str, method: &str, title: Option<&str>, body: &Value) -> Option<Result<(u16, Value), String>> {
+    big_cards::big_cards_route(db, &Rules(db), project_id, method, title, body)
+}
+
 async fn plan_route(ctx: Ctx, method: Method, uri: Uri, body: Bytes) -> Response {
     let path = uri.path().to_string();
     let reads = method == Method::GET;
     let (project_id, include_done) = (search_param(uri.query(), "projectId"), search_param(uri.query(), "includeDone"));
+    let (view, title) = (search_param(uri.query(), "view"), search_param(uri.query(), "title"));
     let (data_dir, home) = (ctx.data_dir.clone(), ctx.home.clone());
     let verb = method.to_string();
     let body = Some(read_json(&body)).filter(|b| b.is_object()).unwrap_or_else(|| json!({}));
@@ -557,6 +576,8 @@ async fn plan_route(ctx: Ctx, method: Method, uri: Uri, body: Bytes) -> Response
             pathname: &path,
             project_id: project_id.as_deref(),
             include_done: include_done.as_deref(),
+            view: view.as_deref(),
+            title: title.as_deref(),
             body: &body,
             known_dirs,
         };
@@ -585,8 +606,9 @@ const GOAL_PATHS: [&str; 11] = [
     "/api/goals/{id}/steps",
 ];
 
-const PLAN_PATHS: [&str; 8] = [
+const PLAN_PATHS: [&str; 9] = [
     "/api/plan",
+    "/api/plan/big-cards",
     "/api/plan/areas",
     "/api/plan/areas/{id}",
     "/api/plan/milestones",
@@ -616,6 +638,7 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
     for path in PLAN_PATHS {
         router = router.route(path, any(plan_route));
     }
+    router = router.route("/api/plan/forecast", any(forecast::route));
     let discord = app.clone();
     router = router.route("/api/profile/discord", any(move |method: Method| discord_route(discord.clone(), method)));
     let profile = app.clone();
@@ -678,6 +701,7 @@ pub fn start(app: &Arc<App>) {
     start_model_proxy(app);
     jobs::start(app);
     hub_live::start(app);
+    forecast::start(app);
 }
 
 #[cfg(test)]

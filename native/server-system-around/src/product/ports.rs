@@ -33,6 +33,10 @@ pub trait PlanRules {
     fn sort_project_groups(&self, items: &[(String, String, bool)]) -> Vec<usize>;
     /// `PLAN_SOURCE_KINDS` (shared/plan.ts).
     fn plan_source_kinds(&self) -> Vec<String>;
+    /// `resolveTaskIdRef(db, ref, projectId)`: the full id, or the sentence of the conflict.
+    fn resolve_card(&self, reference: &str, project_id: &str) -> Result<String, String>;
+    /// `parseStatusEvent` (shared/board.ts): `(from, to)`.
+    fn parse_status_event(&self, content: &str) -> Option<(String, String)>;
 }
 
 /// `projectIdForPath` (shared/board.ts).

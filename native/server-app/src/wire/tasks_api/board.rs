@@ -20,6 +20,7 @@ macro_rules! value {
 
 mod cards;
 mod mail;
+mod owners;
 mod projects;
 mod entry_ci;
 mod review;
@@ -30,6 +31,7 @@ pub(super) fn call(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {
     cards::call(env, name, args)
         .or_else(|| review::call(env, name, args))
         .or_else(|| mail::call(env, name, args))
+        .or_else(|| owners::call(env, name, args))
         .or_else(|| projects::call(env, name, args))
         .or_else(|| settings::call(env, name, args))
 }

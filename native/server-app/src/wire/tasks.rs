@@ -19,6 +19,7 @@ mod claims;
 mod comment;
 mod evidence;
 mod query;
+mod open_pulls;
 mod reconciler;
 mod runs;
 mod status;
