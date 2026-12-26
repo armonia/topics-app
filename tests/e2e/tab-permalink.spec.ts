@@ -451,9 +451,17 @@ test.describe("Permalink di una tab — il consumatore a freddo", () => {
     await page.evaluate((topicId) => window.dispatchEvent(new CustomEvent("topics:open-topic", { detail: { topicId, mode: "permanent", reveal: true } })), next.id);
     const tab = page.getByTestId(`pane-tab-${next.id}`);
     await expect(tab).toHaveAttribute("data-active", "true");
-    // Past the 400ms of quiet after which the link was opened again.
-    await page.waitForTimeout(1500);
-    await expect(tab).toHaveAttribute("data-active", "true");
+    // Watched on every frame past the 400ms of quiet after which the link was opened again.
+    const lostFocus = await tab.evaluate((el) => new Promise<boolean>((done) => {
+      const start = performance.now();
+      const look = () => {
+        if (el.getAttribute("data-active") !== "true" || !el.isConnected) done(true);
+        else if (performance.now() - start > 1500) done(false);
+        else requestAnimationFrame(look);
+      };
+      look();
+    }));
+    expect(lostFocus).toBe(false);
   });
 
   test("TABLINK-07: `/tab/panel/<tipo>` a freddo: un kind che NON passa dalle chat", async ({ page, request }) => {
