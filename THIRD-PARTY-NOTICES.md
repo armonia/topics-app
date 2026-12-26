@@ -19,6 +19,8 @@ The installers also carry four compiled sidecar binaries, listed under `bundle.e
 - **webrtc-bridge**: a Rust daemon that shares one server-side browser pane over WebRTC. Built on **webrtc-rs** (MIT or Apache-2.0), **zune-jpeg** (MIT or Apache-2.0 or Zlib, at your option), and Cisco's **OpenH264** (BSD-2-Clause). H.264 itself is patent-encumbered: the applicable patent terms are Cisco's, published at openh264.org.
 - **turn-host**: a Rust process that runs the native agent turns. Built on **tokio** (MIT), **reqwest** (MIT or Apache-2.0), **rustls** (Apache-2.0 or ISC or MIT) with **AWS-LC** for cryptography (ISC and Apache-2.0, with MIT and BSD-3-Clause parts), **regex** (MIT or Apache-2.0) and **serde_json** (MIT or Apache-2.0).
 
+A checkout can also build **topics-server-rs**, the server written in Rust (`server-rs/`, off by default, in no installer). Built on **tokio** and **axum** (MIT), **rustls** with **ring** and **AWS-LC** (Apache-2.0, ISC, MIT and BSD parts), **rusqlite** with SQLite (MIT, public domain) and **gix** (MIT or Apache-2.0); its other crates are under permissive licences too (MIT, Apache-2.0, BSD, ISC, Zlib, Unicode-3.0, CDLA-Permissive-2.0). `native/server-landing/bun-glob` carries **Bun**'s glob matcher (MIT), with its notice in that folder.
+
 At runtime and build time Topics also uses, among others:
 
 Server:

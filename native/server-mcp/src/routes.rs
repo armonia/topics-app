@@ -71,6 +71,14 @@ pub async fn import(ctx: &Ctx, body: &[u8], ports: Arc<dyn Ports>, host: Arc<dyn
         // Bun answers these with `ctx.json`, which is never stored.
         Ok(TranscriptImport::Refused { status, error }) => Reply::json_status(status, json!({ "error": error })),
         Ok(TranscriptImport::Read { session_key, messages }) => {
+            // The write replaces what the key held: a chat key that names no chat would leave orphan rows.
+            if !session_key.starts_with("external:") {
+                match names_a_chat(ctx, session_key.clone()).await {
+                    Ok(true) => {}
+                    Ok(false) => return Reply::json_status(404, json!({ "error": "no chat has this session key" })),
+                    Err(e) => return Reply::error(500, &e),
+                }
+            }
             let imported = messages.len();
             match host.save_local_messages(&session_key, messages).await {
                 Ok(()) => Reply::json(json!({ "sessionKey": session_key, "imported": imported })),
@@ -78,4 +86,12 @@ pub async fn import(ctx: &Ctx, body: &[u8], ports: Arc<dyn Ports>, host: Arc<dyn
             }
         }
     }
+}
+
+async fn names_a_chat(ctx: &Ctx, key: String) -> Result<bool, String> {
+    let db = ctx.db.clone();
+    let read = tokio::task::spawn_blocking(move || {
+        db.read_blocking(|db| db.prepare("SELECT 1 FROM topics WHERE session_key = ?1")?.exists([key]))
+    });
+    read.await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())
 }

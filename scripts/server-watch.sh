@@ -330,6 +330,11 @@ while read -r _; do
         if (exec 9>&-; "$SCRIPT_DIR/release-run-dir.sh" >/dev/null 2>&1); then
           continue
         fi
+        # 0-bis. THE RUST SERVER runs none of these sources, and has no
+        #    restart-when-idle to ask: a restart from here would only cut turns.
+        if [ "$(exec 9>&-; cat "${TOPICS_HOME:-$HOME/.topics}/server-engine" 2>/dev/null)" = rust ]; then
+          continue
+        fi
         # 1-bis. A server that booted AFTER the last reload request runs the
         #    tree as it was at ITS boot, not as it was when the request was
         #    made. Edits saved in between were already loaded, yet the stale
