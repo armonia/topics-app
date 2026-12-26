@@ -213,6 +213,7 @@ async fn a_card_no_reviewer_cleared_on_its_head_does_not_land_alone() {
     dispatcher(&app);
     sql(&app, r#"UPDATE tasks SET checks_json = '[{"name":"t","cmd":"true","ok":true}]' WHERE id = 't1';"#.into());
     assert!(!swept_onto_main(&app, &repo, STAYS).await);
+    assert!(desk(&app).status("t1").is_none(), "a land was queued with nobody's verdict");
 
     let head = git(&repo, &["rev-parse", "topics/card"]);
     sql(&app, format!(r#"UPDATE tasks SET checks_json = '[{{"name":"t","cmd":"true","ok":true}},{}]' WHERE id = 't1';"#, cleared_row(&head)));
