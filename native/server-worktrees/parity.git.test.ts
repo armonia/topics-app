@@ -5,6 +5,8 @@
  *
  *   cargo build --release --manifest-path native/server-worktrees/Cargo.toml
  *   bun test native/server-worktrees/parity.git.test.ts
+ *
+ * @covers RUSTSRV-01
  */
 import { afterAll, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -28,6 +30,7 @@ import {
   captureTurnCheckpoint, dropTurnCheckpoints, isGitRepo, listRestorePoints, listTurnCheckpoints, pruneTurnCheckpoints, runGit, sessionRefSlug,
 } from "../../server/services/turn-checkpoints";
 import { startDriver } from "./driver";
+import { gitEnv } from "../../tests/setup/bun-test-preload";
 
 // Every case is dozens of real git processes.
 setDefaultTimeout(120_000);
@@ -248,7 +251,7 @@ describe("the live checkout", () => {
   const git = (dir: string, args: string[]) => {
     const key = JSON.stringify([dir, args]);
     if (!answers.has(key)) {
-      const r = spawnSync("git", ["-C", dir, ...args], { encoding: "utf-8" });
+      const r = spawnSync("git", ["-C", dir, ...args], { encoding: "utf-8", env: gitEnv() });
       answers.set(key, r.status === 0 ? r.stdout : null);
     }
     return answers.get(key)!;

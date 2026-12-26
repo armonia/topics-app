@@ -3,6 +3,8 @@
  * No real service: runners, upstreams and keys are made here.
  *
  *   cargo build --bins && bun test native/server-system-around/parity_security.test.ts
+ *
+ * @covers RUSTSRV-01
  */
 import { afterAll, describe, expect, mock, test } from "bun:test";
 import { Database } from "bun:sqlite";

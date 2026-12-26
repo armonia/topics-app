@@ -4,6 +4,8 @@
  * behind is compared too.
  *
  * `cargo test` runs it with its own driver (`tests/branches.rs`).
+ *
+ * @covers RUSTSRV-01
  */
 import { Database } from "bun:sqlite";
 import { afterAll, describe, expect, spyOn, test } from "bun:test";

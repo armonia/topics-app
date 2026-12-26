@@ -254,7 +254,7 @@ impl TopicsPorts for Ports<'_> {
         self.0.ctx.home.clone()
     }
     fn app_data_dir(&self) -> PathBuf {
-        std::env::var_os("APP_DATA_DIR").map(PathBuf::from).unwrap_or_else(|| self.0.ctx.home.join(".openclaw"))
+        topics_server_core::dirs::app_data_dir()
     }
     fn server_cwd(&self) -> String {
         self.0.app.root.to_string_lossy().into_owned()

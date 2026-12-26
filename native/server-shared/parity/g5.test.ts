@@ -125,7 +125,7 @@ describe("migration numbers, spec ids, time slack", () => {
     const r = noise(9);
     const lines = ["### Requirement: CAP-01 — title", "### Requirement: CAP-01 — other", "###  Requirement:CAP-02a -- x", "### Requirement: KANBAN-RT-9 – y 🚀",
       "### Requirement:", "CAP-03 — on the next line", "### Requirement: CAP-100 z", "## Requirement: CAP-01", "see CAP-01 and CAP-010, CAP-01a", "", "   ",
-      "### Requirement: A1-7", "@covers CAP-01", "- —", "### Requirement: CAP-99 — t"];
+      "### Requirement: A1-7", "@cov" + "ers CAP-01", "- —", "### Requirement: CAP-99 — t"];
     for (let i = 0; i < 300; i++) {
       const sep = r.pick(["\n", "\n", "\r\n", "\u2028", "\n\n"]);
       const merged = Array.from({ length: r.next() % 8 }, () => r.pick(lines)).join(sep);
