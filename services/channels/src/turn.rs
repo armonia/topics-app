@@ -229,6 +229,8 @@ pub struct TurnQueue {
     ours: Mutex<Arc<crate::route::Identities>>,
     // quanto aspetta chi ha ceduto un messaggio prima di prenderlo lui, se nessun agente l'ha preso
     yield_grace: Mutex<Duration>,
+    // chats where work launched while answering a wake was looked for (`wake::wake_launches`)
+    pub(crate) launches_looked: Mutex<HashMap<String, crate::wake::Looked>>,
     // comandi che l'ultima lettura di Topics non elencava: (letture di fila, da quando); vedi `tick::gone_confirmed`
     pub(crate) absent: Mutex<HashMap<i64, (u32, i64)>>,
     // il recupero dei lavori già dati per persi (`tick::lost_forgotten`) si fa una volta per avvio, al primo giro che li legge
@@ -1227,6 +1229,7 @@ impl TurnQueue {
             clock: Mutex::new(None),
             ours: Mutex::new(crate::route::OURS.clone()),
             yield_grace: Mutex::new(Duration::from_secs(30)),
+            launches_looked: Mutex::new(HashMap::new()),
             absent: Mutex::new(HashMap::new()),
             bg_typing: Default::default(),
             chat_beating: Mutex::default(),

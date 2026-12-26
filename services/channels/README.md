@@ -395,6 +395,9 @@ altre no: la macchina non è mai principale. Barra: `cargo test --release --test
   Un sottoagente che torna ancora dopo che il suo lavoro è chiuso (aspettava lavori suoi) non è perso: per 24 ore
   dall'ultimo risveglio letto, la risposta a ogni risveglio nuovo va nella chat del lavoro (`wake.rs`, `later_turns`;
   registro `esito_dopo_chiusura`). Il 24/12 l'esito delle 21:32 era rimasto in Topics e il proprietario ha aspettato 17 ore.
+  Ciò che la chat lancia rispondendo a un risveglio entra nel registro da qualunque risveglio, anche a metà lavoro o dopo la
+  chiusura, anche di notte e con NO_REPLY (`wake_launches`, ogni 2 minuti; registro `lanci_da_risveglio`). Prima contava solo
+  il risveglio che chiudeva: dal 12 al 26/12, 18 agenti su 47 nati così erano sconosciuti e i loro esiti restavano in Topics.
 - Ospiti nel muro (14/12): una riga `MEDIA:` di `jc s` non allega mai niente, nemmeno un file delle cartelle del
   turno: `send` la toglie, l'ospite lo legge e il registro ha `allegato_dal_muro_tolto` (murato: `turn::origin_walled`,
   o le cartelle del turno nell'ambiente dell'invio); nel testo finale di un turno murato resta testo. I file degli ospiti
