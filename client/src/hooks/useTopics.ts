@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { pruneBrowserHistory } from '../lib/browserHistoryPrune';
 import type { Topic, CreateTopicRequest, UpdateTopicRequest } from '../types';
 import { ApiError, topicsApi } from '../lib/api';
+import { whenIdle } from '../lib/whenIdle';
 import type { GestureOptions } from '../lib/shell/personGesture';
 import { createThrottledLocalWriter } from '../lib/throttledLocalWrite';
 import { useRefMirror } from './useRefMirror';
@@ -60,23 +61,6 @@ function dropLegacyArchivedCache(): void {
     localStorage.removeItem(ARCHIVED_CACHE_KEY);
   } catch {
     // Storage can refuse the call; the copy is dead weight, not state.
-  }
-}
-
-/**
- * When the archive is asked for after the first live list: at the browser's
- * next idle moment, and no later than this. WebKit (the desktop shell) has no
- * `requestIdleCallback`, so there the wait is the fallback alone - after the
- * first frame, which is all the boot path needs.
- */
-const ARCHIVE_IDLE_TIMEOUT_MS = 3000;
-const ARCHIVE_IDLE_FALLBACK_MS = 1500;
-
-function whenIdle(fn: () => void): void {
-  if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
-    window.requestIdleCallback(fn, { timeout: ARCHIVE_IDLE_TIMEOUT_MS });
-  } else {
-    setTimeout(fn, ARCHIVE_IDLE_FALLBACK_MS);
   }
 }
 
@@ -202,7 +186,11 @@ export function useTopics() {
     if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
   }, []);
 
+  /** Readings of the list, in the order they were asked for: an older one that answers last is dropped. */
+  const readingRef = useRef({ asked: 0, applied: 0 });
+
   const loadTopics = useCallback(async () => {
+    const reading = ++readingRef.current.asked;
     try {
       setLoading(true);
       setError(null);
@@ -215,6 +203,9 @@ export function useTopics() {
       } finally {
         clearTimeout(timer);
       }
+      // The boot reading and the one of the first open can overlap on a slow line.
+      if (reading < readingRef.current.applied) return;
+      readingRef.current.applied = reading;
       knownRef.current.live = true;
       // The server answered: the retry ladder starts over, so the next failure
       // waits three seconds and not a minute.
