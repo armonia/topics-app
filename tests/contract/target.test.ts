@@ -1,6 +1,8 @@
 /**
  * The harness itself. A run asks for several ports before anything listens on
  * them, and the kernel is free to offer a port it just took back.
+ *
+ * @covers RUSTSRV-01
  */
 import { expect, test } from "bun:test";
 import { freeTcpPort } from "./target";
