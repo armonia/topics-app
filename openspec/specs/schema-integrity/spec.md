@@ -6,9 +6,9 @@ quando divergono, deve accorgersene un banco, non un utente.
 
 ## Background
 
-TRE MODI DI DIVERGERE, TUTTI GIÀ SUCCESSI. Una migration scritta sul disco e
-assente dal manifest incorporato: la app impacchettata parte con uno schema più
-vecchio del codice. Un vincolo che enumera dei valori e una costante nel
+TRE MODI DI DIVERGERE, TUTTI GIÀ SUCCESSI. Una migration scritta sul disco e non
+rigenerata nel manifest incorporato: la app impacchettata parte con uno schema
+più vecchio del codice. Un vincolo che enumera dei valori e una costante nel
 codice che ne enumera altri: il codice offre una scelta che il database rifiuta.
 E una definizione di tabella riscritta a mano per i test: il banco verifica un
 database che non esiste in produzione, e resta verde su una colonna che là non
@@ -33,24 +33,16 @@ Ogni migration SHALL comparire UNA volta sola, e il numero dichiarato SHALL
 essere quello del suo nome: un doppione o un numero fuori posto cambia l'ordine
 di applicazione.
 
-Il manifest SHALL essere riempito dalla cartella delle migration mentre Bun
-traspila il modulo, e l'elenco NON SHALL stare in git: un elenco committato era
-il file che ogni ramo con una migration doveva toccare, e GitHub, che non applica
-`merge=union`, segnava in conflitto ogni coppia di PR.
+Il fallimento SHALL dire di RIGENERARE: è un passo dimenticato, non un difetto
+da diagnosticare.
 
 #### Scenario: una migration nuova sul disco
-- **GIVEN** una migration appena aggiunta, senza nessun passo di generazione
-- **THEN** il manifest SHALL contenerla, con lo stesso testo del file
+- **GIVEN** una migration non ancora rigenerata nel manifest
+- **THEN** il banco SHALL fallire, indicando la rigenerazione
 
-#### Scenario: due rami con una migration ciascuno
-- **GIVEN** due rami che aggiungono una migration, fusi senza merge driver
-- **THEN** non SHALL esserci conflitto, e l'albero fuso SHALL incorporarle entrambe
-
-#### Scenario: un ramo vecchio rimette l'elenco nel modulo
-- **GIVEN** un `migrations-embedded.ts` che non è quello scritto da `scripts/gen-migrations-manifest.ts`
+#### Scenario: stesso nome, testo diverso
+- **GIVEN** una voce del manifest il cui contenuto non corrisponde al disco
 - **THEN** il banco SHALL fallire
-
-> Test: `server/db/migrations-embedded.test.ts` e `tests/unit/parallel-branches-merge.test.ts`.
 
 ### Requirement: SCHEMA-02 — I valori ammessi dal vincolo sono ESATTAMENTE quelli dichiarati dal codice
 

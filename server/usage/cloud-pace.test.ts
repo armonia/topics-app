@@ -113,6 +113,29 @@ describe("the sessions the cloud takes now", () => {
     expect(sessions[2]).toBe(sessions[0]!);
   });
 
+  // Three accounts sharing 3.1 points an hour; the third is the one the Mac and people also spend.
+  const mixed = (macBurn: number) => choose(
+    seat("a", 38, 60, { burn: 1, live: 1 }), seat("b", 38, 60, { burn: 1, live: 1 }), seat("shared", 38, 60, { burn: macBurn, live: 1 }),
+  );
+
+  test("the Mac's burn on a shared account does not raise the price of a session", () => {
+    const { limit } = mixed(4.9).choice;
+    expect(limit!.reason).toContain("3.1 punti all'ora");
+    expect(limit!.sessions).toBeGreaterThanOrEqual(5);
+    expect(limit!.reason).toContain("0.33 a sessione (misurati)");
+    expect(limit!.reason).toContain("li spendono già il Mac e le persone");
+  });
+
+  test("when the Mac spends the whole pace the limit falls to one", () => {
+    expect(mixed(12).choice.limit!.sessions).toBe(1);
+  });
+
+  test("an account without cloud sessions takes its burn out of the pace", () => {
+    const quiet = choose(seat("a", 38, 60, { burn: 3, live: 3 }), seat("b", 38, 60)).choice.limit!.sessions;
+    const busy = choose(seat("a", 38, 60, { burn: 3, live: 3 }), seat("b", 38, 60, { burn: 3 })).choice.limit!.sessions;
+    expect(quiet - busy).toBe(3);
+  });
+
   test("with no measure a session is priced at the prudent value, and the number says why", () => {
     const { choice } = choose(seat("a", 20, 20), seat("b", 20, 20));
     expect(choice.limit).toMatchObject({ sessions: 8, live: 0 });

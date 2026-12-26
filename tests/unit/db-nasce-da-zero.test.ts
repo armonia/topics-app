@@ -58,6 +58,7 @@ describe("un'installazione nuova si avvia", () => {
     // da quello di chi ha aggiornato: due schemi con lo stesso numero di
     // versione. `check:migrations` guarda i FILE; questo guarda l'elenco
     // incorporato, che è ciò che gira davvero.
+    // Red after a merge of main: `bun run scripts/gen-migrations-manifest.ts` fixes it.
     const versioni = EMBEDDED_MIGRATIONS.map((m) => m.version);
     const ordinate = [...versioni].sort((a, b) => a - b);
     expect(versioni, "l'elenco incorporato non è in ordine di versione").toEqual(ordinate);
