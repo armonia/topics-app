@@ -16,6 +16,7 @@ import {
   SquareTerminal, Unlink, Zap, type LucideIcon,
 } from 'lucide-react';
 import { useConsumptionTree } from '../../hooks/useConsumptionTree';
+import { useDrawn } from '../../hooks/useOnScreen';
 import { useT } from '../../hooks/useT';
 import { chatApi } from '../../lib/api';
 import { boardApi } from '../../lib/board';
@@ -222,7 +223,8 @@ export type TreeFigures = { memMB: number | null } | null | undefined;
 
 export function ConsumptionTree({ session = null, className = '', onFigures }: { session?: string | null; className?: string; onFigures?: (figures: TreeFigures) => void }) {
   const tr = useT();
-  const { state, dispatch, failing, read } = useConsumptionTree(session);
+  const [shown, surface] = useDrawn();
+  const { state, dispatch, failing, read } = useConsumptionTree(session, shown);
   const rows = useMemo(() => treeRows(state), [state]);
   const memoryOver = memoryPastTotal(state.root);
   const answered = read || failing;
@@ -271,7 +273,7 @@ export function ConsumptionTree({ session = null, className = '', onFigures }: {
   const title = tr(session === null ? 'consumption.tree' : 'consumption.branch');
   const HeadIcon = session === null ? Monitor : Zap;
   return (
-    <section aria-label={title} className={`${SECTION} @container/consumption ${className}`} data-testid="consumption-tree">
+    <section ref={surface} aria-label={title} className={`${SECTION} @container/consumption ${className}`} data-testid="consumption-tree">
       <div className={SECTION_HEAD}>
         <HeadIcon size={15} className={`flex-none ${QUIET}`} aria-hidden="true" />
         <span className="min-w-0 flex-1 truncate text-compact font-semibold text-app-text-heading">{title}</span>
