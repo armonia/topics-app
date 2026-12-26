@@ -82,7 +82,8 @@ describe("not one: the delivery goes back and the branch is left alone", () => {
   });
 
   test("@covers is only a hint, never a declaration", async () => {
-    deliver({ "a.test.ts": "/** @covers DEMO-02 */\n" });
+    // Split so the spec-coverage scan of this repo does not read the fixture as a tag of this file.
+    deliver({ "a.test.ts": "/** @cov" + "ers DEMO-02 */\n" });
     const before = tip();
     const out = await run();
     expect(out).toContain("@covers");
