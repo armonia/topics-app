@@ -465,7 +465,18 @@ pub(super) fn arm_auto_land(app: &Arc<App>, env: &Env) -> Option<tokio::task::Jo
     }))
 }
 
+/// `resumePendingDeliveries` of `routes/tasks.ts`: a round may run commands and
+/// push a branch, so a quiet copy of a database restarts none.
+pub(super) fn arm_pending_deliveries(app: &Arc<App>, env: &Env) -> Option<tokio::task::JoinHandle<()>> {
+    if quiet_skip("pending deliveries", env) {
+        return None;
+    }
+    let desk = app.services.find::<LandingDesk>()?;
+    Some(tokio::task::spawn_blocking(move || desk.resume_pending_deliveries()))
+}
+
 pub(super) fn arm(app: &Arc<App>, env: &Env) {
+    arm_pending_deliveries(app, env);
     arm_production_check(app, env);
     arm_passes(app, env);
     arm_auto_land(app, env);

@@ -9,6 +9,7 @@ use topics_server_attention::api::MailSend;
 use topics_server_attention::ports::MailSendPorts;
 use topics_server_core::rusqlite::{params, OptionalExtension};
 use topics_server_landing::github::approve_delivery_guard::{gh_pulls_of_branch, unrecorded_work_reason, GitProbes};
+use topics_server_landing::ports::flow::ChecksLeg;
 use topics_server_landing::ports::{Card, GitNames};
 use topics_server_review::api::ci::repo_from_remote;
 use topics_server_review::api::evidence as sight;
@@ -27,13 +28,22 @@ use super::{
 pub(super) fn call(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {
     Some(match name {
         "clamp_leg_ms" => Ok(json!(topics_server_review::api::checks::clamp_leg_ms(arg(args, 0)))),
-        "run_checks_gate" => run_checks_gate(env, first(args), text(arg(args, 1))),
-        // Nothing here starts a checks round, so no leg is ever left to come back to.
-        "remember_delivery" => missing("server-landing::Flow::remember_delivery"),
+        "run_checks_gate" => run_checks_gate(env, first(args), text(arg(args, 1)), arg(args, 2)),
+        "remember_delivery" => on_desk(env, |desk| {
+            desk.remember_delivery(first(args), text(arg(args, 1)), arg(args, 2).as_object().cloned().unwrap_or_default());
+            Ok(Value::Null)
+        }),
         "forget_delivery_memo" => forget_delivery_memo(env, first(args)),
-        // Settling and the wait clock act only on what `remember` and `tell` kept: nothing.
-        "settle_delivery" | "clear_checks_wait" => Ok(Value::Null),
-        "tell_chat_about_checks_wait" => missing("server-landing::Flow::tell_chat_about_checks_wait"),
+        "settle_delivery" => on_desk(env, |desk| desk.settle_delivery(first(args)).map(|()| Value::Null)),
+        "clear_checks_wait" => on_desk(env, |desk| {
+            desk.clear_checks_wait(first(args));
+            Ok(Value::Null)
+        }),
+        "tell_chat_about_checks_wait" => on_desk(env, |desk| {
+            let task = args.get(4).filter(|t| !t.is_null());
+            desk.tell_chat_about_checks_wait(text(arg(args, 0)), arg(args, 1).as_str(), text(arg(args, 2)), text(arg(args, 3)), task);
+            Ok(Value::Null)
+        }),
         // `preview_leg` of this server runs inside its own request and retains no verdict.
         "preview_forget" => Ok(Value::Null),
         "capture_delivery" => capture_delivery(env, first(args)),
@@ -93,23 +103,45 @@ fn capture_delivery(env: &Env, task_id: &str) -> Answer {
     Ok(json!(desk.capture_delivery_for_edge(task_id)))
 }
 
-/// `null` when the board declares no check or the card has nowhere to run one.
-/// With checks to run and no gate to run them, the delivery is refused: the
-/// routes read an error here as "no checks".
-fn run_checks_gate(env: &Env, task_id: &str, project_id: &str) -> Answer {
+fn on_desk(env: &Env, ask: impl FnOnce(&LandingDesk) -> Result<Value, String>) -> Answer {
+    match env.app.services.find::<LandingDesk>() {
+        Some(desk) => ask(&desk).map_err(failed),
+        None => missing("server-landing::LandingDesk"),
+    }
+}
+
+/// One leg: `null` when no gate applies, else `{pending}`, `{interrupted}` or
+/// `{ok, comment}`. With checks to run and no gate to run them, the delivery is
+/// refused: the routes read an error here as "no checks".
+fn run_checks_gate(env: &Env, task_id: &str, project_id: &str, leg_ms: &Value) -> Answer {
+    let leg_ms = leg_ms.as_u64().unwrap_or(0);
+    let desk = env.app.services.find::<LandingDesk>();
+    match desk.map_or_else(|| Err("not wired: server-landing::LandingDesk".to_string()), |desk| desk.run_checks_gate(task_id, project_id, leg_ms, false)) {
+        Ok(None) => Ok(Value::Null),
+        Ok(Some(ChecksLeg::Pending)) => Ok(json!({ "pending": true })),
+        Ok(Some(ChecksLeg::Interrupted(_))) => Ok(json!({ "interrupted": true })),
+        Ok(Some(ChecksLeg::Verdict(v))) => Ok(json!({ "ok": v.ok, "comment": v.comment })),
+        Err(error) => refuse_unchecked(env, task_id, project_id, &error),
+    }
+}
+
+/// The refusal of a delivery whose checks cannot run; `null` when it has none.
+fn refuse_unchecked(env: &Env, task_id: &str, project_id: &str, why: &str) -> Answer {
     let project = project_id.to_string();
     let raw = read(env, move |c| c.query_row("SELECT review_checks FROM board_settings WHERE project_id = ?1", [project], |r| r.get::<_, Option<String>>(0)).optional())?;
     if settings::review_checks(raw.flatten().as_deref()).is_empty() || !has_work_tree(env, task_id)? {
         return Ok(Value::Null);
     }
-    let refused = not_wired("server-landing::Flow::run_checks_gate");
-    Ok(json!({ "ok": false, "comment": format!("the board's review checks cannot run: {}", refused.message) }))
+    Ok(json!({ "ok": false, "comment": format!("the board's review checks cannot run: {why}") }))
 }
 
 fn forget_delivery_memo(env: &Env, task_id: &str) -> Answer {
     let task = task_id.to_string();
     write(env, move |c| c.execute("DELETE FROM pending_deliveries WHERE task_id = ?1", params![task]))?;
-    Ok(Value::Null)
+    on_desk(env, |desk| {
+        desk.forget_delivery_memo(task_id);
+        Ok(Value::Null)
+    })
 }
 
 struct Authors;
