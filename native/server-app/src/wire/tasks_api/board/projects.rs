@@ -1,11 +1,12 @@
 //! The project picker, new projects, the two names of a project and the board's
 //! dispatch machine.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
 use serde_json::{json, Value};
+use topics_server_agents_around::services::project_family_rows::{load_family_rows, FamilyRow};
 use topics_server_capacity::ports::{BoardMachine, BoardMachines};
 use topics_server_core::js::{iso_time, now_ms};
 use topics_server_core::rusqlite::{params, Connection, OptionalExtension};
@@ -23,6 +24,7 @@ pub(super) fn call(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {
         "scaffold_new_project" => scaffold(env, first(args), Path::new(text(arg(args, 1))), arg(args, 2)),
         "list_picker_projects" => picker(env, arg(args, 0)),
         "project_families" => families(env),
+        "orphaned_members" => orphaned(env),
         "canonical_board_id_for_path" => Ok(json!(BoardAliases::new(env.app.ctx.home.clone()).canonical_board_id_for_path(first(args)))),
         "canonical_project_store_id" => {
             let id = first(args).to_string();
@@ -59,23 +61,50 @@ fn picker(env: &Env, known: &Value) -> Answer {
 }
 
 /// `familyLinks(loadFamilyRows(db))`.
-fn families(env: &Env) -> Answer {
+fn family_rows(env: &Env) -> Result<Vec<FamilyRow>, PortError> {
     struct Modes;
     impl topics_server_agents_around::ports::MergeModes for Modes {
         fn is_merge_mode(&self, value: &str) -> bool {
             matches!(value, "accorpa" | "separa")
         }
     }
-    let rows = read(env, |c| Ok(topics_server_agents_around::services::project_family_rows::load_family_rows(c, &Modes)))?;
-    let board = |path: &str| project_id_for_path(path.trim_end_matches(['/', '\\']));
+    read(env, |c| Ok(load_family_rows(c, &Modes)))
+}
+
+fn board_of(path: &str) -> String {
+    project_id_for_path(path.trim_end_matches(['/', '\\']))
+}
+
+/// `isLinkedCheckout`: a path that is no folder, or whose `.git` file points
+/// into another repository's `worktrees/`.
+fn is_linked_checkout(path: &str) -> bool {
+    let path = Path::new(path);
+    if !path.is_dir() {
+        return true;
+    }
+    let Ok(pointer) = std::fs::read_to_string(path.join(".git")) else { return false };
+    pointer.lines().any(|line| line.starts_with("gitdir:") && (line.contains("/worktrees/") || line.contains("\\worktrees\\")))
+}
+
+fn families(env: &Env) -> Answer {
+    let rows = family_rows(env)?;
     let by_id: HashMap<&str, _> = rows.iter().map(|r| (r.id.as_str(), r)).collect();
     let links = rows.iter().filter(|r| !r.archived).filter_map(|r| {
         let parent = by_id.get(r.parent_id.as_deref().filter(|p| !p.is_empty())?)?;
         (!parent.archived).then(|| {
-            json!({ "projectId": board(&r.path), "parentProjectId": board(&parent.path), "mode": r.merge_mode, "rowId": r.id, "parentRowId": parent.id })
+            json!({ "projectId": board_of(&r.path), "parentProjectId": board_of(&parent.path), "mode": r.merge_mode, "rowId": r.id, "parentRowId": parent.id, "linkedCheckout": is_linked_checkout(&r.path) })
         })
     });
     Ok(Value::Array(links.collect()))
+}
+
+fn orphaned(env: &Env) -> Answer {
+    let rows = family_rows(env)?;
+    let gone: HashSet<&str> = rows.iter().filter(|r| r.archived).map(|r| r.id.as_str()).collect();
+    let members = rows.iter().filter(|r| {
+        !r.archived && r.parent_id.as_deref().is_some_and(|p| gone.contains(p)) && r.merge_mode == "accorpa" && !is_linked_checkout(&r.path)
+    });
+    Ok(json!(members.map(|r| board_of(&r.path)).collect::<Vec<_>>()))
 }
 
 /// `path.resolve` of an absolute path: `.` and `..` folded, no filesystem read.

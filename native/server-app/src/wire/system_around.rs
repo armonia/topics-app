@@ -49,6 +49,8 @@ use super::shared::SharedPorts;
 use crate::App;
 
 mod bridge;
+mod health;
+mod reads;
 mod jobs;
 mod status;
 pub(crate) use jobs::{Freezer, SwapLedger};
@@ -614,6 +616,8 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
         .merge(jobs::router(app))
         .merge(status::router(app))
         .merge(bridge::router(app))
+        .merge(health::router(app))
+        .merge(reads::router(app))
 }
 
 // ---- start ----
@@ -664,6 +668,7 @@ fn reject_stale(app: Arc<App>) -> model_proxy::RejectStale {
 
 pub fn start(app: &Arc<App>) {
     start_model_proxy(app);
+    reads::start(app);
     jobs::start(app);
 }
 

@@ -31,6 +31,7 @@ mod chats;
 mod delivery;
 mod machine;
 mod projects;
+pub(in crate::wire) use projects::external_census;
 mod store;
 #[cfg(test)]
 mod tests;

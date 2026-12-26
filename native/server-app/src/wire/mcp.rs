@@ -233,6 +233,12 @@ async fn topics_call(app: Arc<App>, env: Arc<AgentsEnv>, headers: HeaderMap, bod
     held::call_topics_tool(Arc::new(Bridge::new(args, ports)), name.to_string(), input)
 }
 
+/// `detectAgents`, the one row the health probe asks for.
+pub(super) fn claude_installed(app: &Arc<App>) -> bool {
+    let (detector, bins) = (AgentDetector::new(&process_env), Bins::new(app.ctx.db.clone()));
+    detector.detect_agents(&bins.settings, &bins, &process_env).iter().any(|a| a.installed && a.to_json()["id"] == "claude-code")
+}
+
 async fn inventory_of(app: Arc<App>, env: Arc<AgentsEnv>, bins: Arc<(AgentDetector, Bins)>, ctx: Ctx, query: Vec<(String, String)>) -> Response {
     let fleet = match fleet(&app) {
         Ok(fleet) => fleet,

@@ -159,20 +159,26 @@ impl DispatcherHost {
     }
 
     fn census(&self) -> Option<Arc<ExternalSessionsService>> {
-        if let Some(found) = self.app.services.find::<ExternalSessionsService>() {
-            return Some(found);
-        }
-        // Without the roster our own sessions would read as strangers.
-        self.app.services.find::<Tracker>()?;
-        let opts = CensusOptions {
-            projects_dir: self.app.ctx.home.join(".claude").join("projects"),
-            worktree_root: machine::worktrees_root(&self.prefs()),
-            ..Default::default()
-        };
-        let census = Arc::new(ExternalSessionsService::new(Box::new(Census::new(&self.app)), opts));
-        self.app.services.put(census.clone());
-        Some(census)
+        external_census(&self.app)
     }
+}
+
+/// The one census of the outside sessions, built on the first question.
+/// `None` without the claude tracker: our own sessions would read as strangers.
+pub(in crate::wire) fn external_census(app: &Arc<App>) -> Option<Arc<ExternalSessionsService>> {
+    if let Some(found) = app.services.find::<ExternalSessionsService>() {
+        return Some(found);
+    }
+    app.services.find::<Tracker>()?;
+    let prefs = app.ctx.db.read_blocking(topics_server_prefs::settings::read).unwrap_or_default();
+    let opts = CensusOptions {
+        projects_dir: app.ctx.home.join(".claude").join("projects"),
+        worktree_root: machine::worktrees_root(&prefs),
+        ..Default::default()
+    };
+    let census = Arc::new(ExternalSessionsService::new(Box::new(Census::new(app)), opts));
+    app.services.put(census.clone());
+    Some(census)
 }
 
 struct Projects;

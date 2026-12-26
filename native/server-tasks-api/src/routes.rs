@@ -626,11 +626,13 @@ fn projects_index(call: &mut Call, method: &str) -> Routed {
         let picker = call.ports.list_picker_projects(json!(known))?;
         let parent = if workspace.is_empty() { Value::Null } else { call.ports.new_project_parent_dir(json!(known), json!(workspace))? };
         let families = call.ports.project_families()?;
+        let orphaned = call.ports.orphaned_members()?;
         return ok(object([
             ("projects", picker.get("projects").cloned()),
             ("labelOnly", picker.get("labelOnly").cloned()),
             ("newProjectDir", Some(parent)),
             ("families", Some(families)),
+            ("orphanedMembers", Some(orphaned)),
         ]));
     }
     if method != "POST" {

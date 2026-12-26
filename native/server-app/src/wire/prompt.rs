@@ -5,6 +5,8 @@ mod context_ports;
 mod memory_watch;
 mod thread_ports;
 
+use topics_server_prompt::ports::ContextPorts;
+
 use std::sync::{Arc, Weak};
 
 use axum::Router;
@@ -21,7 +23,16 @@ use topics_server_providers::{Handler, Provider, SendOptions, StreamEvent};
 
 use crate::App;
 
+/// `resolveTopicCwd` for a route that only has the topic's id.
+struct TopicCwd(context_ports::Context);
+
+pub(super) fn topic_cwd(app: &App, topic_id: &str) -> Option<String> {
+    let context = &app.services.find::<TopicCwd>()?.0;
+    context.resolve_topic_cwd(&context.topic_by_id(topic_id)?)
+}
+
 pub fn install(app: &Arc<App>) {
+    app.services.put(Arc::new(TopicCwd(context_ports::Context::new(Arc::downgrade(app)))));
     let context = context_ports::Context::new(Arc::downgrade(app));
     let thread = thread_ports::Threads::new(Arc::downgrade(app));
     app.services.put(Arc::new(PromptService::new(Box::new(context), Box::new(thread))));
