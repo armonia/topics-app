@@ -5,6 +5,8 @@
  *
  *   cargo build --release --manifest-path native/server-metering/Cargo.toml
  *   bun test ./native/server-metering/parity_money.test.ts
+ *
+ * @covers RUSTSRV-01
  */
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";

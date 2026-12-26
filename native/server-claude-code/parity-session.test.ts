@@ -10,6 +10,8 @@
  *
  *   cargo build --release --manifest-path native/server-claude-code/Cargo.toml --bin driver_session
  *   bun test ./native/server-claude-code/parity-session.test.ts
+ *
+ * @covers RUSTSRV-01
  */
 import { drainMicrotasks } from "bun:jsc";
 import { Database } from "bun:sqlite";

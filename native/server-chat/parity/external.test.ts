@@ -43,6 +43,7 @@ import { purgeTopicBrowserState } from "../../../server/services/topic-browser-t
 import { chatFind } from "../../../shared/chat-find";
 import { forkModeFor, isSideQuestionTopicId } from "../../../shared/chat-fork";
 import { startDriver } from "./driver";
+import { gitEnv } from "../../../tests/setup/bun-test-preload";
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "chat-external-")));
 /** A database with every migration of Bun applied, copied per case. */
@@ -731,7 +732,7 @@ describe("what a chat touched", () => {
   test("a task's topic reads its range", async () => {
     const repo = fresh("taskrepo");
     const wt = join(fresh("wts"), "wt-a");
-    const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, stdio: "pipe", encoding: "utf8" });
+    const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, stdio: "pipe", encoding: "utf8", env: gitEnv() });
     git(repo, "init", "-q", "-b", "main");
     git(repo, "config", "user.email", "t@example.com");
     git(repo, "config", "user.name", "t");
@@ -768,7 +769,7 @@ describe("what a chat touched", () => {
 
   test("a repository, a folder outside one and no folder", async () => {
     const repo = fresh("repo");
-    const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, stdio: "pipe" });
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, stdio: "pipe", env: gitEnv() });
     const bunGit = async () => {
       writeFileSync(join(repo, "mod.ts"), "one\ntwo\n");
       writeFileSync(join(repo, "del.ts"), "x\n");
