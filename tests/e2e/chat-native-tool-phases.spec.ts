@@ -41,7 +41,7 @@ const SCRIPTS: Record<string, FakeRound[]> = {
   // A question queued behind a shell in the same round.
   askq: [{ tools: [
     { name: "bash", input: { command: "sleep 2; echo first" } },
-    { name: "ask_user_question", input: { questions: [{ question: "Which one?", header: "Pick", options: [{ label: "One" }, { label: "Two" }], multiSelect: false }] } },
+    { name: "ask_user_question", input: { questions: [{ class: "decision", question: "Which one?", header: "Pick", options: [{ label: "One" }, { label: "Two" }], multiSelect: false }] } },
   ] }],
   // The model takes 10 s to write one long command.
   slowargs: [{ tools: [{ name: "bash", argStreamMs: 10_000, input: { command: LONG_COMMAND } }] }],
