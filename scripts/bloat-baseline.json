@@ -295,7 +295,7 @@
   "min_clone_lines": 20,
   "duplicated_lines": 706,
   "clone_groups": 26,
-  "max_over_files": 237,
+  "max_over_files": 236,
   "files": {
     "client/src/App.tsx": 1140,
 
@@ -525,8 +525,6 @@
     "native/server-landing/src/records/report_probe.rs": 1072,
 
     "native/server-landing/src/testing/flow.rs": 865,
-
-    "native/server-metering/src/money/cloud.rs": 892,
 
     "native/server-native-agent/parity-engine.test.ts": 817,
 
@@ -1140,11 +1138,6 @@
     },
 
     "native/server-landing/src/testing/flow.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-
-    "native/server-metering/src/money/cloud.rs": {
       "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
       "expires": "2027-02-28"
     },
