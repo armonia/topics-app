@@ -286,6 +286,45 @@ function MediaFile({ path }: { path: string }) {
 
 const VIDEO_EXTS = ['webm', 'mp4', 'mov'];
 
+/**
+ * A clip in a message: stopped until the person presses play, sound on when they
+ * do (no `autoPlay`, no `muted`), and the file still downloadable underneath.
+ * The box has a fixed size before the metadata arrives, so the list does not move.
+ */
+function MediaVideo({ path, isUserMessage }: { path: string; isUserMessage?: boolean }) {
+  const src = getMediaUrl(path);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const [soundOnly, setSoundOnly] = useState(false);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    // Set here and not in JSX: releasing removes `src`, and an effect that runs
+    // again on the same element (Strict Mode) has to put it back.
+    video.src = src;
+    // Same leak as the voice player: see lib/releaseAudio.ts.
+    return () => releaseAudio(video);
+  }, [src, soundOnly]);
+
+  // A `.webm` may carry audio only: a video box would be a black rectangle.
+  if (soundOnly) return <MediaAudio path={path} isUserMessage={isUserMessage} />;
+
+  return (
+    <div data-testid="media-video" className="my-1 w-112 max-w-full">
+      <video
+        ref={videoRef}
+        controls
+        playsInline
+        preload="metadata"
+        aria-label={getFileName(path)}
+        className="block w-full h-64 rounded-lg bg-black"
+        onLoadedMetadata={(e) => { if (isAudio(path) && e.currentTarget.videoWidth === 0) setSoundOnly(true); }}
+      />
+      <MediaFile path={path} />
+    </div>
+  );
+}
+
 /** A video the standing cleanup took: the date instead of a player that cannot play. */
 function MediaRemovableVideo({ path, children }: { path: string; children: ReactNode }) {
   const tr = useT();
@@ -308,7 +347,7 @@ function MediaRemovableVideo({ path, children }: { path: string; children: React
 
 export function MediaRenderer({ path, isVoice, isUserMessage }: { path: string; isVoice?: boolean; isUserMessage?: boolean }) {
   if (VIDEO_EXTS.includes(getExtension(path).toLowerCase()) && !isVoice) {
-    return <MediaRemovableVideo path={path}>{isAudio(path) ? <MediaAudio path={path} isUserMessage={isUserMessage} /> : <MediaFile path={path} />}</MediaRemovableVideo>;
+    return <MediaRemovableVideo path={path}><MediaVideo key={path} path={path} isUserMessage={isUserMessage} /></MediaRemovableVideo>;
   }
   if (isImage(path)) return <MediaImage path={path} />;
   if (isAudio(path) || isVoice) return <MediaAudio path={path} isVoice={isVoice} isUserMessage={isUserMessage} />;

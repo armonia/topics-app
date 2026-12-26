@@ -4,7 +4,7 @@
  * its own scratch folder would otherwise show none of them: this brings them onto the card.
  */
 import { readFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
-import { basename, dirname, extname, join } from "node:path";
+import { basename, dirname, extname, join, sep } from "node:path";
 import { tmpdir } from "node:os";
 import type { TaskService } from "./tasks";
 import { topicsHome } from "./daemon-state";
@@ -170,18 +170,25 @@ export async function attachCardEvidence(o: {
     const sha = o.at?.sha ?? o.svc.get(o.taskId)?.task.deliveryCommit ?? null;
     const cwd = o.at?.cwd ?? (o.repoOf ? await o.repoOf(o.taskId).catch(() => null) : null);
     if (!sha || !cwd) return;
-    const outDir = join(topicsHome(), "media", "ci-evidence", o.taskId, sha.slice(0, 12));
+    const cardDir = join(topicsHome(), "media", "ci-evidence", o.taskId);
+    const outDir = join(cardDir, sha.slice(0, 12));
     if (existsSync(outDir)) return;
     const touched = await touchedFiles(o.run, cwd, sha);
     const result = { preview: null as string | null, runFound: false };
     const files = await fetchCardEvidence({ cwd, sha, outDir, run: o.run, touched, result });
     const touchesUi = touched.some((f) => f.startsWith("client/src/"));
+    const current = (o.svc.get(o.taskId)?.task.previewImage ?? "").trim();
+    // A shot this function put on the card for an earlier commit: ours to replace, unlike an agent's.
+    const fromEarlierCommit = current.startsWith(cardDir + sep) && !current.startsWith(outDir + sep);
+    const staleNote = `La CI su ${sha.slice(0, 8)} non ha uno scatto della parte di app toccata: l'anteprima sulla card è di un commit precedente.`;
     if (!files.length) {
-      if (touchesUi && result.runFound) o.svc.addComment({ taskId: o.taskId, author: "system", kind: "service", content: `Nessuno scatto e2e della CI su ${sha.slice(0, 8)}: l'anteprima non mostra la parte di app toccata dalla card.` });
+      if (result.runFound && (fromEarlierCommit || touchesUi)) o.svc.addComment({ taskId: o.taskId, author: "system", kind: "service", content: fromEarlierCommit ? staleNote : `Nessuno scatto e2e della CI su ${sha.slice(0, 8)}: l'anteprima non mostra la parte di app toccata dalla card.` });
       return;
     }
     o.svc.addComment({ taskId: o.taskId, author: "system", kind: "service", content: `Foto e video dei test della CI su ${sha.slice(0, 8)}.`, media: files });
-    if (result.preview && isDurablePreviewEvidence(o.svc.get(o.taskId)?.task.previewImage)) { /* an agent's own preview is never overwritten */ } else if (result.preview) o.svc.update({ taskId: o.taskId, actor: "agent", by: "verifier", patch: { previewImage: result.preview } });
-    else if (touchesUi) o.svc.addComment({ taskId: o.taskId, author: "system", kind: "service", content: "Nessuno scatto e2e mostra la parte di app toccata: l'anteprima resta quella automatica, che può essere il topic di esempio." });
+    if (result.preview) {
+      // An agent's own preview is never overwritten.
+      if (fromEarlierCommit || !isDurablePreviewEvidence(current)) o.svc.update({ taskId: o.taskId, actor: "agent", by: "verifier", patch: { previewImage: result.preview } });
+    } else if (fromEarlierCommit || touchesUi) o.svc.addComment({ taskId: o.taskId, author: "system", kind: "service", content: fromEarlierCommit ? staleNote : "Nessuno scatto e2e mostra la parte di app toccata: l'anteprima resta quella automatica, che può essere il topic di esempio." });
   } catch (err) { console.warn("[ci-card-evidence]", err); }
 }
