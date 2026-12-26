@@ -19,20 +19,26 @@ struct Rig {
 }
 
 impl Rig {
-    /// The card `t1` delivered on `topics/card`, in a repository on GitHub whose
-    /// `gh` knows no pull request.
+    /// The card `t1` delivered on `topics/card`, in a repository with no origin.
     fn new(name: &str, mode: ReconcilerMode) -> Self {
         let folder = Folder::new(name);
         let app = app(&folder);
         let repo = folder.0.join("repo");
         repository(&repo);
-        on_github(&folder, &repo);
         delivered_card(&app, &repo);
         let board = value(&app, "SELECT project_id FROM tasks WHERE id = 't1'").unwrap();
         app.ctx.db.write_blocking(|db| Ledger(db).set_mode(&board, mode, 0)).unwrap();
         let rig = Self { folder, app, repo, board };
         rig.gh("echo '[]'");
         fake_path(&desk(&rig.app), &rig.folder.0.join("bin"));
+        rig
+    }
+
+    /// The same on GitHub, where `gh` knows no pull request. Every call waits its
+    /// turn at the one gate of the process: only where GitHub has a part.
+    fn on_github(name: &str, mode: ReconcilerMode) -> Self {
+        let rig = Self::new(name, mode);
+        on_github(&rig.folder, &rig.repo);
         rig
     }
 
@@ -45,10 +51,12 @@ impl Rig {
         std::fs::read_to_string(self.folder.0.join("gh.log")).unwrap_or_default().lines().filter(|l| l.starts_with(of)).count()
     }
 
-    /// The delivery merged on `main`, here and on origin.
+    /// The delivery merged on `main`, here and on origin when there is one.
     fn land(&self) {
         git(&self.repo, &["merge", "--no-ff", "-qm", "the delivery", "topics/card"]);
-        git(&self.repo, &["push", "-q", "origin", "main"]);
+        if !git(&self.repo, &["remote"]).is_empty() {
+            git(&self.repo, &["push", "-q", "origin", "main"]);
+        }
     }
 
     /// One pass of a server started now, with the clock moved on by `minutes`.
@@ -82,7 +90,7 @@ impl Rig {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_card_whose_delivery_is_on_main_closes_with_the_proof_on_its_thread() {
-    let rig = Rig::new("recon-close", ReconcilerMode::On);
+    let rig = Rig::on_github("recon-close", ReconcilerMode::On);
     rig.land();
 
     rig.pass(0).await;
@@ -134,10 +142,21 @@ async fn a_card_whose_branch_has_a_commit_outside_main_stays_open_and_says_which
     assert_eq!(thread.matches("Card ferma:").count(), 1, "{thread}"); // allow-italian: note on the card
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_not_yet_confirmed_as_the_primary_does_not_even_look() {
+    let rig = Rig::new("recon-secondary", ReconcilerMode::On);
+    rig.land();
+    rig.app.services.get::<topics_server_fleet::primary::role::PrimaryRole>().hold_internal_writes_until_nodes_answer();
+
+    rig.pass(0).await;
+
+    assert_eq!((card(&rig.app), rig.decision()), (("review".into(), None), None));
+}
+
 /// Origin not answering says nothing about what the branch holds.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_card_is_not_closed_while_origin_cannot_say_what_its_branch_holds() {
-    let rig = Rig::new("recon-unread", ReconcilerMode::On);
+    let rig = Rig::on_github("recon-unread", ReconcilerMode::On);
     rig.land();
     git(&rig.repo, &["config", "core.sshCommand", "false"]);
 
@@ -201,7 +220,7 @@ esac"#,
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_ci_red_of_the_machine_is_rerun_up_to_the_cap_and_one_of_the_code_never() {
-    let rig = Rig::new("recon-ci", ReconcilerMode::On);
+    let rig = Rig::on_github("recon-ci", ReconcilerMode::On);
     red_of_the_machine(&rig, "Unit tests");
     rig.pass(0).await;
     assert_eq!(rig.gh_calls("run rerun"), 0);
@@ -235,7 +254,6 @@ fn cleared(rig: &Rig) {
 #[tokio::test(flavor = "multi_thread")]
 async fn only_a_land_somebody_decided_and_nobody_kept_for_themselves_is_asked_again() {
     let rig = Rig::new("recon-land", ReconcilerMode::On);
-    git(&rig.repo, &["remote", "remove", "origin"]);
     let mut minutes = 0;
     let mut asked = async |change: String| {
         cleared(&rig);
@@ -268,7 +286,7 @@ async fn only_a_land_somebody_decided_and_nobody_kept_for_themselves_is_asked_ag
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_ready_pull_request_no_card_carries_is_listed() {
-    let rig = Rig::new("recon-pulls", ReconcilerMode::Shadow);
+    let rig = Rig::on_github("recon-pulls", ReconcilerMode::Shadow);
     let pull = |number: i64, head: &str, more: &str| {
         format!(
             r#"{{"number":{number},"title":"PR","url":"u","headRefName":"{head}","isDraft":false,"mergeable":"MERGEABLE","author":{{"login":"someone"}},"statusCheckRollup":[{{"status":"COMPLETED","conclusion":"SUCCESS"}}]{more}}}"#
@@ -286,4 +304,42 @@ async fn a_ready_pull_request_no_card_carries_is_listed() {
 
     let rows = "SELECT group_concat(number || owner || next_step, ',') FROM reconciler_pulls";
     assert_eq!(value(&rig.app, rows).as_deref(), Some("1someonereview,3someonemerge"));
+}
+
+/// `on` reviews every delivery, whatever pace the board has for the scheduled reviewer.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_delivery_nobody_reviewed_gets_its_reviewer_unless_a_person_already_did() {
+    let rig = Rig::new("recon-review", ReconcilerMode::On);
+    let head = git(&rig.repo, &["rev-parse", "topics/card"]);
+    sql(&rig.app, format!("INSERT INTO card_review_oks (card_id, commit_sha, at) VALUES ('t1', '{head}', 'x');"));
+    rig.pass(0).await;
+    assert_eq!((rig.asked("review"), rig.reason().as_str()), (0, "waiting for a person to approve the merge"));
+
+    sql(&rig.app, "DELETE FROM card_review_oks;".into());
+    rig.pass(1).await;
+    assert_eq!(rig.asked("review"), 1, "{}", rig.reason());
+}
+
+/// The recovery is asked for a card whose turn died, never for one that has no turn on purpose.
+#[tokio::test(flavor = "multi_thread")]
+async fn only_a_card_left_with_no_turn_is_handed_to_the_recovery() {
+    let rig = Rig::new("recon-recover", ReconcilerMode::On);
+    let board = rig.app.services.get::<Board>();
+    tokio::task::spawn_blocking(move || board.write(|svc| svc.set_global_auto_dispatch(true)).unwrap()).await.unwrap();
+    let on_purpose = [
+        ("dispatch_state = 'delivered'", "delivered, not in review yet"),
+        ("dispatch_state = 'working', machine_id = 'node-1'", "the machine that runs it decides its restart"),
+        ("dispatch_state = 'queued'", "waiting for a free seat"),
+        ("dispatch_state = 'failed', dispatch_error = 'no quota'", "a question for a person: the attempts are used up: no quota"),
+    ];
+    for (minutes, (state, why)) in (0..).zip(on_purpose) {
+        sql(&rig.app, format!("UPDATE tasks SET status = 'in_progress', machine_id = NULL, {state} WHERE id = 't1';"));
+        rig.pass(minutes).await;
+        assert_eq!((rig.asked("start_agent"), rig.reason().as_str()), (0, why));
+    }
+    sql(&rig.app, "UPDATE tasks SET dispatch_state = 'working', dispatch_error = NULL WHERE id = 't1';".into());
+    rig.pass(5).await;
+    // No dispatcher in this process: asked, and said. A machine with no room answers first.
+    let asked = (rig.asked("start_agent"), rig.reason());
+    assert!(asked == (1, "start_agent failed: the dispatcher is not ready".into()) || asked.1.starts_with("no room to start an agent"), "{asked:?}");
 }
