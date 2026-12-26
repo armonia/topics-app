@@ -26,6 +26,7 @@
 // Type-only: erased at build time, so this module still has no runtime
 // dependency (and no zod on the client through the back door).
 import type { STOP_CAUSES } from './ws-outbound';
+import type { PersonAskClass } from './ask-class';
 import type { MovedOutputMark } from './lean-tool-call';
 import type { ViewSpec } from './views';
 
@@ -392,6 +393,8 @@ export interface AskUserQuestionItem {
   question: string;
   /** Short label, ≤ 12 chars by SDK convention. */
   header: string;
+  /** Why it is the person's call (`ask_user_question`); the built-in SDK tool has none. */
+  class?: PersonAskClass;
   /**
    * Pictures the question is about: absolute paths (or `/api/media` refs) of
    * files the agent already wrote. At most 4, shown above the options.

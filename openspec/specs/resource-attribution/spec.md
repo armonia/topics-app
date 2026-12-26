@@ -126,11 +126,13 @@ qualcuno, non a intervalli fissi.
 - **THEN** quest'ultima SHALL partire regolarmente
 - **AND** l'ultimo dato buono SHALL restare visibile invece di essere azzerato
 
-### Requirement: RES-ATTR-05 — Le pane senza processo proprio sono dichiarate tali, non stimate
+### Requirement: RES-ATTR-05 — Le pane senza processo proprio non ricevono un numero
 
 Le pane che non possiedono un processo separato NON SHALL ricevere un consumo attribuito.
-Il sistema SHALL dichiararle "senza processo proprio", distinguendo questo caso sia da
-"non misurato" (una pane che un processo ce l'ha, ma di cui manca la misura) sia da zero.
+Quando non c'è niente di misurato da dire (pane senza processo proprio e senza messaggi,
+o processo non ancora letto) il suggerimento NON SHALL portare una riga sul consumo, e
+mai uno zero al posto della misura. Una chat con messaggi SHALL dire quanti ne tiene e
+perché non ha i MB.
 
 Una stima ripartita — per numero di nodi DOM, per superficie, per quota parte del
 renderer — SHALL essere considerata un numero inventato e NON SHALL essere mostrata.
@@ -138,7 +140,7 @@ renderer — SHALL essere considerata un numero inventato e NON SHALL essere mos
 #### Scenario: Una pane kanban non riceve un consumo inventato
 - **GIVEN** una pane kanban, che vive nel renderer condiviso
 - **WHEN** l'utente ne chiede il consumo
-- **THEN** il sistema SHALL dichiarare che quella pane non ha un processo proprio
+- **THEN** il suggerimento NON SHALL portare una riga sul consumo
 - **AND** NON SHALL mostrare né uno zero né una quota stimata del renderer
 
 #### Scenario: I tre stati restano distinti

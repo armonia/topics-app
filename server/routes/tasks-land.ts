@@ -30,6 +30,7 @@ import { CI_WAIT_POLL_MS, createNodeDeliveryMeter } from "../services/node-deliv
 import type { StopCause } from "../lib/abort-cause";
 import { createCiPhase, landedOnMain } from "./tasks-ci-phase";
 import { githubMergeQueueMode } from "../services/land-merge-queue";
+import { readCardPullRequest } from "../services/card-pull-request";
 import { createStaleChecksNoter } from "../services/stale-checks-note";
 import { ownChangesBetween } from "./tasks-git";
 import { isServerRepo, requestCardProcessStop } from "./tasks-shared";
@@ -353,6 +354,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
       ? async (taskId, commit) => !!(await (opts.autoMerge as TaskAutoMerge).landedPullRequestProof(taskId, commit).catch(() => null))
       : undefined,
     deliveryCarried: opts?.deliveryCarried,
+    cardPullRequest: opts?.integrationRepo ? readCardPullRequest : undefined,
     mergeQueueMode: opts?.mergeQueueMode ?? (opts?.integrationRepo ? githubMergeQueueMode(opts.integrationRepo) : undefined),
     filesBetween: opts?.integrationFilesBetween ?? (opts?.integrationRepo
       ? async (taskId, from, to) => {

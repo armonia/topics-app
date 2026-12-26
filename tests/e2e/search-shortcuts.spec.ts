@@ -77,24 +77,23 @@ test.describe.serial("Ricerca — mappa dei tasti", () => {
     await page.keyboard.press("Escape");
   });
 
-  test("SRC-02: ⌘P apre per NOME, ⇧⌘F commuta su CONTENUTO senza chiudere", async ({ page, request }) => {
+  test("SRC-02: ⌘P apre per NOME, ⇧⌘F passa al CONTENUTO", async ({ page, request }) => {
     await resetPaneStore(request, [PROJECT_PANE]);
     await goToApp(page);
     await page.keyboard.press("Escape");
 
     await page.keyboard.press("Meta+p");
-    const panel = page.getByTestId("file-search");
-    await expect(panel).toBeVisible();
-    await expect(panel.getByTestId("file-search-mode-name")).toHaveAttribute("aria-pressed", "true");
+    const field = page.getByTestId("command-palette");
+    await expect(field).toHaveAttribute("data-scope", "files");
+    await field.getByTestId("browser-new-tab-input").fill("marcatore");
+    await expect(field.locator('[data-testid="new-tab-row"][data-kind="file"]')).toHaveAttribute("data-value", "marcatore-univoco.txt");
 
-    // Premere l'ALTRO tasto mentre è aperta cambia modo invece di chiudere:
-    // chiudere e riaprire per passare da nome a contenuto era l'attrito che
-    // questa superficie unica esiste per togliere.
+    // The OTHER key with it open changes the search instead of piling a second one up.
     await page.keyboard.press("Meta+Shift+f");
-    await expect(panel).toBeVisible();
-    await expect(panel.getByTestId("file-search-mode-content")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("file-search")).toBeVisible();
+    await expect(field).toHaveCount(0);
 
-    // Lo stesso tasto due volte chiude.
+    // The same key twice closes.
     await page.keyboard.press("Meta+Shift+f");
     await expect(page.getByTestId("file-search")).toHaveCount(0);
   });
@@ -171,7 +170,6 @@ test.describe.serial("Ricerca — mappa dei tasti", () => {
     await page.keyboard.press("Meta+Shift+f");
     const panel = page.getByTestId("file-search");
     await expect(panel).toBeVisible({ timeout: 15_000 });
-    await expect(panel.getByTestId("file-search-mode-content")).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByTestId("command-palette")).toHaveCount(0);
     await page.keyboard.press("Escape");
   });

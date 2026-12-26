@@ -550,8 +550,8 @@ test.describe("Automatico, named with the app's default (revision §3.7)", () =>
     page.on("request", (req) => {
       if (req.method() === "PATCH" && /\/api\/topics\/draft(%3A|:)/.test(req.url())) draftPatches.push(req.url());
     });
-    await page.getByTestId("pane-add-menu-trigger").first().click();
-    await page.getByTestId("pane-add-menu").getByTestId("pane-add-menu-new-chat").click();
+    await page.getByTestId("new-tab-button").first().click();
+    await page.getByTestId("new-tab-create-new-chat").click();
     const picker = page.getByTestId("session-profile-pill").last();
     await picker.waitFor({ state: "visible", timeout: 10_000 });
     await picker.click();

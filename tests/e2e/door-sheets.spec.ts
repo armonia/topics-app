@@ -42,8 +42,8 @@ type Size = (typeof SIZES)[number];
 const INSET = 6;
 const MIN_TARGET = 44;
 
-type Door = "search" | "waiting" | "new";
-const DOORS: Door[] = ["search", "waiting", "new"];
+type Door = "search" | "waiting";
+const DOORS: Door[] = ["search", "waiting"];
 
 /** Waiting must be measured FULL: an empty queue has no rows and no chips,
  *  and a 32px chip would pass unseen. The fake hub fills it with items of
@@ -100,17 +100,12 @@ async function openDoor(page: Page, door: Door): Promise<string> {
     // On main (capture-only «before») the palette was a page with no sheet id.
     return process.env.DOOR_SHOTS_ONLY ? '[data-testid="command-palette"]' : '[data-testid="command-palette-sheet"]';
   }
-  if (door === "waiting") {
-    await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:open-inbox")));
-    const panel = page.locator('[data-testid="inbox-panel"]');
-    // Loaded, not the skeleton: rows and chips on screen.
-    await expect.poll(() => panel.locator('[data-testid="bell-row"]').count(), { timeout: 30_000 }).toBeGreaterThanOrEqual(MIN_WAITING_ROWS);
-    await expect(panel.locator('[data-testid="bell-chip"]').first()).toBeVisible();
-    return '[data-testid="inbox-panel"]';
-  }
-  // The pencil: a tap opens a chat, the long press (contextmenu) the menu.
-  await page.locator('[data-testid="pane-add-menu-trigger"]').dispatchEvent("contextmenu");
-  return '[data-testid="pane-add-menu"]';
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:open-inbox")));
+  const panel = page.locator('[data-testid="inbox-panel"]');
+  // Loaded, not the skeleton: rows and chips on screen.
+  await expect.poll(() => panel.locator('[data-testid="bell-row"]').count(), { timeout: 30_000 }).toBeGreaterThanOrEqual(MIN_WAITING_ROWS);
+  await expect(panel.locator('[data-testid="bell-chip"]').first()).toBeVisible();
+  return '[data-testid="inbox-panel"]';
 }
 
 async function closeDoor(page: Page): Promise<void> {

@@ -67,7 +67,7 @@ describe("detectUserInputForTool — a spawn_agent child's panel never surfaces"
     const pp = processRecord();
     let fired = false;
     const handler = { onUserInputRequired: () => { fired = true; } } as unknown as StreamHandler;
-    detectUserInputForTool(pp, handler, "tool-ask-1", "mcp__topics__ask_user_question", { questions: [{ question: "q", options: [{ label: "a" }, { label: "b" }] }] }, () => "cli-child-ask-1");
+    detectUserInputForTool(pp, handler, "tool-ask-1", "mcp__topics__ask_user_question", { questions: [{ class: "decision", question: "q", options: [{ label: "a" }, { label: "b" }] }] }, () => "cli-child-ask-1");
     expect(fired).toBe(false);
     expect(pp.pendingInputs.has("tool-ask-1")).toBe(false);
   });
@@ -76,7 +76,7 @@ describe("detectUserInputForTool — a spawn_agent child's panel never surfaces"
     const pp = processRecord();
     let fired = false;
     const handler = { onUserInputRequired: () => { fired = true; } } as unknown as StreamHandler;
-    detectUserInputForTool(pp, handler, "tool-ask-2", "mcp__topics__ask_user_question", { questions: [{ question: "q", options: [{ label: "a" }, { label: "b" }] }] }, () => "topic:a-real-chat");
+    detectUserInputForTool(pp, handler, "tool-ask-2", "mcp__topics__ask_user_question", { questions: [{ class: "decision", question: "q", options: [{ label: "a" }, { label: "b" }] }] }, () => "topic:a-real-chat");
     expect(fired).toBe(true);
     expect(pp.pendingInputs.has("tool-ask-2")).toBe(true);
   });

@@ -1,4 +1,5 @@
-/** The folder no agent opens: Topics keeps it for itself. */
+/** The folder no agent opens: Topics keeps it for itself. There is one for what it signs in with, and others for
+ * the texts of the person's files while it saves or copies them. */
 export const TOPICS_SECRET_FOLDER = ".topics-secrets";
 
 /**

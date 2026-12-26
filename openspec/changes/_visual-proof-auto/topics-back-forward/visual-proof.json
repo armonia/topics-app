@@ -1,0 +1,42 @@
+[
+  {
+    "component": "client/src/app/SidebarHeader.tsx",
+    "widths": {
+      "375": "nav-375.jpg",
+      "768": "nav-768.jpg",
+      "1440": "nav-1440.jpg",
+      "3440": "nav-3440.jpg"
+    },
+    "reference": "nav-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Layout/StandaloneChatGroup.tsx",
+    "widths": {
+      "375": "nav-375.jpg",
+      "768": "nav-768.jpg",
+      "1440": "nav-1440.jpg",
+      "3440": "nav-3440.jpg"
+    },
+    "reference": "nav-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/NavArrows.tsx",
+    "widths": {
+      "375": "nav-375.jpg",
+      "768": "nav-768.jpg",
+      "1440": "nav-1440.jpg",
+      "3440": "nav-3440.jpg"
+    },
+    "reference": "nav-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/PaneTypeIcon.tsx",
+    "widths": {
+      "375": "nav-375.jpg",
+      "768": "nav-768.jpg",
+      "1440": "nav-1440.jpg",
+      "3440": "nav-3440.jpg"
+    },
+    "reference": "nav-1440.jpg"
+  }
+]

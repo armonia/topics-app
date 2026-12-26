@@ -71,7 +71,7 @@ test.describe("Project archive", () => {
     await expect(projectWin.locator(`[data-pane-id="${gitPaneId}"]`)).toHaveCount(1, { timeout: 10000 });
     // A browser next to it takes the active slot: the Git tab is now a
     // background preview, open but kept out of the snapshot.
-    await addPaneInProject(page, "pane-add-menu-browser");
+    await addPaneInProject(page, "new-tab-create-browser");
     await expect(projectWin.locator('[data-pane-id^="browser:"]').first()).toBeAttached({ timeout: 10000 });
     await expect
       .poll(() => page.evaluate(({ key, id }) => {

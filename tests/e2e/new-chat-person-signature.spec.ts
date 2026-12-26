@@ -47,8 +47,8 @@ async function expectNoLevelOfItsOwn(page: Page) {
 async function openNewChat(page: Page) {
   await goToApp(page);
   await page.keyboard.press("Escape");
-  await page.getByTestId("pane-add-menu-trigger").first().click();
-  await page.getByTestId("pane-add-menu").getByTestId("pane-add-menu-new-chat").click();
+  await page.getByTestId("new-tab-button").first().click();
+  await page.getByTestId("new-tab-create-new-chat").click();
   await expect(composerOf(page)).toBeVisible({ timeout: 15_000 });
 }
 
