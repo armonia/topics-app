@@ -43,6 +43,9 @@ mod protected_path;
 #[path = "../../turn-host/src/push_guard.rs"]
 #[allow(dead_code)]
 mod push_guard;
+#[path = "../../turn-host/src/rm_effects.rs"]
+#[allow(dead_code)]
+mod rm_effects;
 #[path = "../../turn-host/src/rm_find.rs"]
 #[allow(dead_code)]
 mod rm_find;
