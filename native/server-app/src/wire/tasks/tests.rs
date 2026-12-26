@@ -76,8 +76,7 @@ async fn a_card_is_created_and_moved_through_the_one_writer() {
 
 #[test]
 fn a_waits_line_counts_only_for_a_named_owner() {
-    let owners = thread::owner_names_from(&json!("Sam, sam, "));
-    assert_eq!(owners, ["Sam"]);
+    let owners = vec!["Sam".to_string()];
     assert_eq!(thread::waits_line(Some("Note: «Aspetta: sam — which one?»."), &owners).as_deref(), Some("which one?"));
     assert_eq!(thread::waits_line(Some("aspetta: Samuel, hm"), &owners), None);
     let thread = json!([{ "author": "agent:x", "kind": "comment", "content": "```question\nMerge or rewrite?\n- merge\n- rewrite\n```" }]);
@@ -230,4 +229,56 @@ async fn the_reconciler_reads_the_board_records_its_reason_and_writes_on_no_card
         *asked.lock().unwrap(),
         ["git remote get-url origin", "gh pr list --head topics/x --state all --json state,mergeable,mergeStateStatus,headRefOid --limit 10"]
     );
+}
+
+/// `ownerNames` is a column of `app_settings`: a card that waits for one of those
+/// people says so (`/api/needs-you` lists the cards that do).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_waiting_for_an_owner_of_the_app_settings_says_so() {
+    let board = board("owners");
+    tokio::task::spawn_blocking(move || {
+        let db = connection(&board);
+        db.execute_batch(r#"INSERT OR IGNORE INTO app_settings (id) VALUES (1); UPDATE app_settings SET owner_names_json = '["Sam"]';"#).unwrap();
+        let service = TaskService::new(&db, &*board);
+        let mut input = new_card();
+        input.description = Some("aspetta: Sam — which one?".into());
+        let id = service.create(&input).unwrap().id;
+        let card = service.get(&id, Some("p")).unwrap().expect("the card");
+        assert_eq!(card.task.wait_on_person.expect("it waits"), json!({ "reason": "waits", "detail": "which one?" }));
+    })
+    .await
+    .unwrap();
+}
+
+/// Who does each step travels with an open card somebody chose something about,
+/// and with no other.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_carries_who_does_each_step_only_when_somebody_chose() {
+    let board = board("ownership");
+    tokio::task::spawn_blocking(move || {
+        let db = connection(&board);
+        let service = TaskService::new(&db, &*board);
+        let id = service.create(&new_card()).unwrap().id;
+        let read = || service.get(&id, Some("p")).unwrap().expect("the card").task;
+        assert_eq!(read().ownership, None);
+        db.execute_batch(&format!(
+            "INSERT INTO board_step_owners (project_id, step, owner, updated_at) VALUES ('p', 'review', 'person', 'x');
+             INSERT INTO card_step_owners (card_id, step, owner) VALUES ('{id}', 'work', 'ai_ask');
+             INSERT INTO card_holds (card_id, held_by, quote, held_at) VALUES ('{id}', 'user', 'mine', 't1');
+             INSERT INTO card_step_log (card_id, step, owner, actor, quote, at) VALUES ('{id}', 'work', 'ai_ask', 'user', 'ask me', 't2');"
+        ))
+        .unwrap();
+        let expected = json!({
+            "board": { "review": "person" }, "card": { "work": "ai_ask" }, "boardAutoMerge": false,
+            "hold": { "by": "user", "quote": "mine", "at": "t1" }, "changed": { "work": { "at": "t2", "quote": "ask me" } },
+            "reviewOkCommit": null, "conflictCommit": null, "conflictByAi": false, "personLookCommit": null,
+        });
+        assert_eq!(read().ownership, Some(expected.clone()));
+        let listed = board.read(|svc| svc.get(&id, Some("p"))).unwrap().expect("the card").task;
+        assert_eq!(serde_json::to_value(&listed).unwrap()["ownership"], expected);
+        db.execute("UPDATE tasks SET status = 'done' WHERE id = ?", [&id]).unwrap();
+        assert_eq!(read().ownership, None);
+    })
+    .await
+    .unwrap();
 }

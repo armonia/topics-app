@@ -9,6 +9,7 @@ use topics_server_capacity::ports::CardWords;
 use topics_server_core::rusqlite::{Connection, OptionalExtension};
 use topics_server_review::evidence::api::SharedPreviews;
 use topics_server_review::ports::evidence::{DeliverySheetData, ImageShape, MediaPaths, TaskCards};
+use topics_server_shared::services::app_settings::{read_app_settings, resolve_owner_names};
 use topics_server_tasks::ports::QueryPorts;
 use topics_server_tasks::pure::board_base::{is_agent_working, read_task_weight, status_event_enters};
 use topics_server_tasks::pure::comment_author::agent_author_sql;
@@ -94,8 +95,8 @@ fn last_turn_start(db: &Connection, task_id: &str) -> Option<String> {
 
 impl QueryPorts for Board {
     fn owner_names(&self) -> Vec<String> {
-        let settings = self.side(topics_server_core::settings::read).unwrap_or_default();
-        thread::owner_names_from(settings.get("ownerNames").unwrap_or(&Value::Null))
+        // `resolveOwnerNames`: the column of `app_settings`, not the `settings` row of `ui_state`.
+        self.side(|db| Ok(read_app_settings(db).map(|s| resolve_owner_names(&s)).unwrap_or_default())).unwrap_or_default()
     }
 
     fn wait_on_person(&self, input: &Value, comments: &Value, owner_names: &[String]) -> Option<Value> {

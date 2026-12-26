@@ -351,18 +351,23 @@ async fn a_child_dead_between_turns_is_replaced() {
 }
 
 /// `claude-code-kill-releases-send`: the send watchdog, and a wait on a person.
+/// A slow runner only lengthens what is measured here: the wait is in place
+/// before the clock starts, and the silence after it has a lower bound only.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_watchdog_counts_silence_not_a_persons_wait() {
-    let h = H::with(|o| o.timing.turn_watchdog_ms = 200);
+    const WINDOW_MS: u64 = 200;
+    let h = H::with(|o| o.timing.turn_watchdog_ms = WINDOW_MS);
     let a = Tape::new();
+    h.host.hold("w");
     let held = h.send("w", "work", &a);
     h.wrote("w", 1).await;
-    h.host.hold("w");
-    pause(400).await;
-    h.host.release("w");
-    pause(100).await;
+    // Released half-way between two looks of the watchdog.
+    pause(WINDOW_MS * 5 / 2).await;
     assert!(a.methods().is_empty(), "a permission wait is not silence");
+    let released = now();
+    h.host.release("w");
     held.await.unwrap();
+    assert!(now() - released >= WINDOW_MS as i64, "the window is counted from the answer");
     assert_eq!(a.aborted()[0]["cause"], "watchdog");
     assert_eq!(h.broker.kills("w"), 1);
     assert!(!h.pooled("w"));

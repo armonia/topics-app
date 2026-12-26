@@ -44,7 +44,108 @@ pub fn start(app: &Arc<App>) {
     turn::start(app);
 }
 
+pub(crate) use topics::archive_for_system;
+
 /// A new id for a row of `messages` (`crypto.randomUUID`).
 pub(crate) fn new_row_id() -> String {
     topics::host::uuid_v4()
+}
+
+#[cfg(test)]
+mod read_tests {
+    use axum::body::Body;
+    use axum::handler::Handler;
+    use axum::http::Request;
+    use axum::routing::any_service;
+    use serde_json::json;
+    use topics_server_core::Caller;
+    use topics_server_prompt::service::PromptService;
+    use topics_server_prompt::thread::Author;
+
+    use super::*;
+
+    async fn get(app: &Arc<App>, path: &str) -> Value {
+        let router = app.router().with_state(app.ctx.clone());
+        let mut request = Request::builder().uri(path).body(Body::empty()).expect("request");
+        request.extensions_mut().insert(Caller::new(None, std::net::IpAddr::from([127, 0, 0, 1]), false));
+        let response = Handler::call(any_service(router), request, ()).await;
+        let status = response.status();
+        let bytes = axum::body::to_bytes(response.into_body(), 1 << 20).await.expect("body");
+        assert!(status.is_success(), "{path}: {status} {}", String::from_utf8_lossy(&bytes));
+        serde_json::from_slice(&bytes).expect("json")
+    }
+
+    async fn app_with_a_chat(name: &str) -> Arc<App> {
+        let app = crate::wire::nodes::test_app(name);
+        app.ctx
+            .db
+            .write(|db| db.execute_batch("INSERT INTO topics (id, name, slug, session_key, created_at, updated_at) VALUES ('t','t','t','s','x','x');"))
+            .await
+            .expect("topic");
+        app
+    }
+
+    /// A tool's long output lives in `message_tool_outputs`: the messages of a
+    /// chat give it back, as Bun's `hydrateMessageBodies` does by default.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_messages_of_a_chat_carry_the_output_of_their_tools() {
+        let app = app_with_a_chat("tool-output").await;
+        let output = "a line of output\n".repeat(2000);
+        let blocks = json!([{ "kind": "tool", "toolCall": { "id": "t1", "name": "Bash", "status": "success", "detail": { "type": "shell", "command": "ls", "output": output } } }]);
+        let prompt = app.services.find::<PromptService>().expect("prompt");
+        app.ctx
+            .db
+            .write(move |db| {
+                prompt.thread(db).append_local_message("s", "assistant", "done", &Author::default(), Some(&blocks), None).expect("row");
+                Ok(())
+            })
+            .await
+            .expect("write");
+        let moved: i64 = app.ctx.db.read(|db| db.query_row("SELECT COUNT(*) FROM message_tool_outputs", [], |r| r.get(0))).await.expect("read");
+        assert_eq!(moved, 1, "the output left the row");
+
+        let body = get(&app, "/api/topics/t/messages").await;
+        assert_eq!(body["messages"][0]["blocks"][0]["toolCall"]["detail"]["output"], json!(output), "{body}");
+    }
+
+    /// `promptNumber` counts what the person typed: not the rows that open like
+    /// the machine's, nor the ones another agent wrote.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_prompts_number_skips_what_no_person_typed() {
+        let app = app_with_a_chat("prompt-number").await;
+        app.ctx
+            .db
+            .write(|db| {
+                let rows: [(&str, &str, Option<&str>); 5] = [
+                    ("one", "first", None),
+                    ("cut", "[Topics] Your previous turn was cut by an error before it finished. Go on.", None),
+                    ("agent", "from another chat", Some(r#"[{"kind":"agent-message"}]"#)),
+                    ("steer", "go left", Some(r#"[{"kind":"steered","byAgent":true}]"#)),
+                    ("two", "second", None),
+                ];
+                for (order, (id, content, blocks)) in rows.iter().enumerate() {
+                    let parent = order.checked_sub(1).map(|before| rows[before].0);
+                    db.execute(
+                        "INSERT INTO messages (id, session_key, role, content, timestamp, blocks, parent_id, sort_order) VALUES (?1, 's', 'user', ?2, '2026-01-02T03:04:05.000Z', ?3, ?4, ?5)",
+                        (id, content, blocks, parent, order as i64),
+                    )?;
+                }
+                Ok(())
+            })
+            .await
+            .expect("rows");
+
+        // Both reads: the whole thread, and the capped one, which counts on a skeleton.
+        for path in ["/api/history/s", "/api/history/s?limit=40"] {
+            let body = get(&app, path).await;
+            let numbers: Vec<(&str, Option<u64>)> =
+                body["messages"].as_array().expect("messages").iter().map(|m| (m["id"].as_str().unwrap_or_default(), m["promptNumber"].as_u64())).collect();
+            assert_eq!(numbers, [("one", Some(1)), ("cut", None), ("agent", None), ("steer", None), ("two", Some(2))], "{path}");
+        }
+    }
+
+    #[test]
+    fn the_two_lists_of_machine_openings_are_one() {
+        assert_eq!(topics_server_prompt::thread::MACHINE_TEXT_PREFIXES, topics_server_shared::shared::prompt_number::MACHINE_TEXT_PREFIXES);
+    }
 }
