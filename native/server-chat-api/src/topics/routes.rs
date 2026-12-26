@@ -180,6 +180,9 @@ pub fn create_topic(ports: &dyn TopicsPorts, req: &Request) -> Answer {
         "sortOrder": count,
         "provider": or("provider", Value::Null),
     });
+    if name == "New Chat" || body["nameSource"] == "auto" {
+        js::set(&mut topic, "nameSource", Some(json!("auto")));
+    }
     if let Some(model) = body["model"].as_str().filter(|m| !m.is_empty()) {
         js::set(&mut topic, "model", Some(json!(model)));
     }

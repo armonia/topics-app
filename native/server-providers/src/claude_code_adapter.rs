@@ -266,6 +266,11 @@ impl server::Provider for ClaudeCodeAdapter {
         Some(self.engine.default_model())
     }
 
+    // An engine that declares windows says so even when it has none, as Bun does.
+    fn declared_context_windows(&self) -> Option<serde_json::Value> {
+        Some(crate::api::windows_value(self.model_context_windows()))
+    }
+
     fn model_context_windows(&self) -> BTreeMap<String, f64> {
         self.engine.context_windows().into_iter().map(|(model, window)| (model, window as f64)).collect()
     }
