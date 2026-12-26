@@ -3,7 +3,6 @@
 mod host;
 mod isolation;
 mod js;
-mod kill;
 mod permissions;
 mod push;
 pub mod review;
@@ -21,9 +20,7 @@ use std::sync::Arc;
 
 pub use host::{host_guards, split_erasable_folders, HostGuards};
 pub use isolation::{ensure_isolated_workspace, isolated_path_for, session_workspace, NATIVE_CHAT_ADOPT_IDLE_MS};
-pub use kill::kill_guard_reason;
-pub use permissions::{decide, level_for, paths_created_by, record_turn_created_paths, turn_temp_dir, DEFAULT_AUTONOMY};
-pub use rm::rm_guard_refusal;
+pub use permissions::{decide, kill_guard_reason, level_for, paths_created_by, record_turn_created_paths, rm_guard_refusal, turn_temp_dir, watch_turn_creations, DEFAULT_AUTONOMY};
 pub use search_root::{resolve_search_root, SearchRoot};
 pub use signal::{guarded_command, signal_guard_dir, GUARD as SIGNAL_GUARD, MAX_BY_CWD, PREAMBLE as SIGNAL_PREAMBLE};
 pub use write_roots::{default_write_roots_file, inside_any_root, load_write_roots, WRITE_ROOTS_FILE};

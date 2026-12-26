@@ -30,7 +30,7 @@ fn level_is_free(db: &Connection, session_key: &str) -> bool {
 }
 
 /// `TOPICS_LIVE_CHECKOUT`, else the checkout the server runs from.
-pub(super) fn production_root(root: &Path) -> Option<String> {
+pub(crate) fn production_root(root: &Path) -> Option<String> {
     static FOUND: OnceLock<Option<String>> = OnceLock::new();
     FOUND
         .get_or_init(|| {

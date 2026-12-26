@@ -3,7 +3,7 @@
 // Run: bun native/server-native-agent/refute-guard-holes.ts   (POSIX, release driver built)
 // One case: ONLY="find -delete" bun native/server-native-agent/refute-guard-holes.ts
 import { startDriver } from "./driver-guard";
-import { decide, recordTurnCreatedPaths } from "../../server/providers/native/permissions";
+import { decide, watchTurnCreations } from "../../server/providers/native/permissions";
 import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync, lstatSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
@@ -112,13 +112,15 @@ for (const [severity, name, raw] of C) {
     const g: any = await d.ask({ op: "decide", tool, input, level: "auto-apply", scope, env: { HOME: H, TMPDIR: T, TMP: null } });
     if (!e.allow) bun = "deny"; if (!g.allow) rust = "deny";
     if (!e.allow || !g.allow) break;
+    // Both watches look BEFORE the tool runs: only what is missing now can become the turn's.
+    const claim = watchTurnCreations(tool as string, input as any, P);
+    const absent: string[] = await d.ask({ op: "watch", tool, input, workspace: P });
     let ok = true;
     if (tool === "bash") { const r = sh(P, env, (input as any).command); ok = r.status === 0; if (r.stderr) out.push(r.stderr.trim().split("\n")[0]!.replaceAll(S, "{S}").slice(0, 120)); }
     else { const [, path, content] = step as [string, string, string?]; const at = join(P, path); writeFileSync(at, content ?? readFileSync(at, "utf8")); }
     if (ok) {
-      const other: any = await d.ask({ op: "record", tool, input, workspace: P });
-      recordTurnCreatedPaths(created, tool as string, input as any, P);
-      for (const p of other) created.add(p);
+      claim(created);
+      for (const p of absent) if (existsSync(p)) created.add(p);
     }
   }
   const lost = files.filter((f, i) => { try { return readFileSync(f, "utf8") !== before[i]; } catch { return true; } }).map((f) => f.replace(S + "/", ""));

@@ -157,8 +157,8 @@ fn legacy_target_allowed(t: &str, scope: Option<&Scope>) -> bool {
     let abs = if t.starts_with('/') {
         resolve_abs(&from_bash(t))
     } else {
-        match scope {
-            Some(s) => resolve(&s.cwd.to_string_lossy(), t),
+        match scope.and_then(|s| s.cwd) {
+            Some(cwd) => resolve(&cwd.to_string_lossy(), t),
             None => return false,
         }
     };

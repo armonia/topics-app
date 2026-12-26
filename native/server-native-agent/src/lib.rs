@@ -22,6 +22,66 @@ pub mod host;
 // Files of the turn host (`native/turn-host`), the other Rust home of these
 // rules, compiled here too: one text for the in-process and the detached turn.
 // They name each other from the crate root.
+#[path = "../../turn-host/src/find_guard.rs"]
+#[allow(dead_code)]
+mod find_guard;
+#[path = "../../turn-host/src/folder_guard.rs"]
+#[allow(dead_code)]
+mod folder_guard;
+#[path = "../../turn-host/src/git_guard.rs"]
+#[allow(dead_code)]
+mod git_guard;
+#[path = "../../turn-host/src/guards.rs"]
+#[allow(dead_code)]
+mod guards;
+#[path = "../../turn-host/src/moved_paths.rs"]
+#[allow(dead_code)]
+mod moved_paths;
+#[path = "../../turn-host/src/protected_path.rs"]
+#[allow(dead_code)]
+mod protected_path;
+#[path = "../../turn-host/src/push_guard.rs"]
+#[allow(dead_code)]
+mod push_guard;
+#[path = "../../turn-host/src/rm_find.rs"]
+#[allow(dead_code)]
+mod rm_find;
+#[path = "../../turn-host/src/rm_floor.rs"]
+#[allow(dead_code)]
+mod rm_floor;
+#[path = "../../turn-host/src/rm_guard.rs"]
+#[allow(dead_code)]
+mod rm_guard;
+#[path = "../../turn-host/src/rm_opaque.rs"]
+#[allow(dead_code)]
+mod rm_opaque;
+#[path = "../../turn-host/src/rm_proof.rs"]
+#[allow(dead_code)]
+mod rm_proof;
+#[path = "../../turn-host/src/rm_stdin.rs"]
+#[allow(dead_code)]
+mod rm_stdin;
+#[path = "../../turn-host/src/rm_targets.rs"]
+#[allow(dead_code)]
+mod rm_targets;
+#[path = "../../turn-host/src/shell_compound.rs"]
+#[allow(dead_code)]
+mod shell_compound;
+#[path = "../../turn-host/src/shell_lexer.rs"]
+#[allow(dead_code)]
+mod shell_lexer;
+#[path = "../../turn-host/src/shell_parser.rs"]
+#[allow(dead_code)]
+mod shell_parser;
+#[path = "../../turn-host/src/shell_scan.rs"]
+#[allow(dead_code)]
+mod shell_scan;
+#[path = "../../turn-host/src/shell_tokens.rs"]
+#[allow(dead_code)]
+mod shell_tokens;
+#[path = "../../turn-host/src/shell_word.rs"]
+#[allow(dead_code)]
+mod shell_word;
 #[path = "../../turn-host/src/heavy.rs"]
 #[allow(dead_code)]
 mod heavy;

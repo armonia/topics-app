@@ -10,7 +10,9 @@
 //!   4. Anything the model does not answer cleanly is a `flag`: never an allow.
 
 mod branch;
+mod inline;
 mod leased_push;
+mod powershell;
 mod read_paths;
 
 use std::future::Future;
@@ -25,6 +27,8 @@ use crate::api::AutonomyLevel;
 use crate::guard::ToolDecision;
 use crate::host::tools::LiveGuard;
 
+pub use inline::{inline_scripts, lines_to_judge, plain_line, with_inline_code};
+pub use powershell::powershell_as_shell;
 pub use topics_server_chat::checks::shell_read_only::is_read_only_shell;
 
 const MAX_REVIEWED_CHARS: usize = 4000;
@@ -35,9 +39,15 @@ const MAX_RULES_CHARS: usize = 2000;
 pub const RUN_COMMAND_TOOL: &str = "mcp__topics__run_command";
 const READ_ONLY_CLI_TOOLS: [&str; 7] = ["Read", "Glob", "Grep", "LS", "NotebookRead", "TodoWrite", "ToolSearch"];
 
+/// The CLI's second shell: its line is rewritten as a bash one before the rules read it.
+const POWERSHELL_TOOL: &str = "PowerShell";
+
+/// The refusal of a line the fixed rules could not read whole.
+const UNREAD: &str = "Comando bloccato (comando che non si riesce ad analizzare)."; // allow-italian: the refusal the model reads
+
 /// The tools whose `command` is a free shell line: all judged as a `Bash`.
 pub fn is_shell_tool(name: &str) -> bool {
-    name == "Bash" || name == "Monitor" || name == RUN_COMMAND_TOOL
+    name == "Bash" || name == "Monitor" || name == POWERSHELL_TOOL || name == RUN_COMMAND_TOOL
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -117,19 +127,59 @@ pub fn fixed_refusal(req: &ReviewRequest, chat: Chat) -> Option<String> {
         return None;
     }
     let input = input_of(req);
+    let written = command_of(&input);
+    let line = if req.tool_name == POWERSHELL_TOOL { powershell_as_shell(&written) } else { Some(written) };
+    // The line itself, then every script it carries inline: any refusal is enough.
+    let Some(commands) = line.as_deref().and_then(lines_to_judge) else { return Some(UNREAD.into()) };
+    commands.into_iter().find_map(|command| {
+        let mut input = input.clone();
+        input.insert("command".into(), Value::String(command));
+        line_refusal(req, &input, chat)
+    })
+}
+
+fn line_refusal(req: &ReviewRequest, input: &Map<String, Value>, chat: Chat) -> Option<String> {
     // A chat with no folder still names the server's checkout by its full path.
     let cwd = req.cwd.clone().unwrap_or_else(js::home);
-    if let ToolDecision::Deny { reason } = decide("bash", &input, AutonomyLevel::Yolo, Some(&scope_for(req, Some(cwd), false))) {
-        return Some(reason);
+    let command = command_of(input);
+    // The refusals of every level read plain words: the code a line hands to `bash -c` is written out for them.
+    let Some(written_out) = with_inline_code(&command) else { return Some(UNREAD.into()) };
+    let mut forms = vec![command.clone()];
+    if written_out != command {
+        forms.push(written_out);
+    }
+    for form in forms {
+        let mut input = input.clone();
+        input.insert("command".into(), Value::String(form));
+        if let ToolDecision::Deny { reason } = decide("bash", &input, AutonomyLevel::Yolo, Some(&scope_for(req, Some(cwd.clone()), false))) {
+            return Some(reason);
+        }
     }
     if chat.free {
         return None;
     }
-    let leased = chat.reviewed && leased_push::is_leased_push_to_own_branch(&command_of(&input), req.cwd.as_deref());
-    match decide("bash", &input, AutonomyLevel::AutoApply, Some(&scope_for(req, req.cwd.clone(), leased))) {
+    let leased = chat.reviewed && leased_push::is_leased_push_to_own_branch(&command, req.cwd.as_deref());
+    match decide("bash", input, AutonomyLevel::AutoApply, Some(&scope_for(req, req.cwd.clone(), leased))) {
         ToolDecision::Deny { reason } => Some(reason),
         ToolDecision::Allow => None,
     }
+}
+
+/// The fixed refusals of a shell, on the command a scheduled job is about to
+/// start (`command-refusal.ts`). A job has no chat and no reviewer, so it gets
+/// the strict set, and a leased push is refused too.
+pub fn scheduled_command_refusal(argv: &[String], stdin: Option<&str>, cwd: &str, production_root: Option<&str>) -> Option<String> {
+    let Some(lines) = inline::shell_lines(argv, stdin) else { return Some(UNREAD.into()) };
+    lines.into_iter().find_map(|command| {
+        let request = ReviewRequest {
+            tool_name: RUN_COMMAND_TOOL.into(),
+            input: json!({ "command": command }),
+            cwd: Some(cwd.to_string()),
+            production_root: production_root.map(str::to_string),
+            ..ReviewRequest::default()
+        };
+        fixed_refusal(&request, Chat { free: false, reviewed: false })
+    })
 }
 
 /// The exact text the model reads: the length cap is measured on this string.
@@ -187,7 +237,9 @@ pub fn fixed_verdict(req: &ReviewRequest) -> Option<Review> {
         if let Some(refusal) = fixed_refusal(req, Chat { free: false, reviewed: true }) {
             return fixed(Verdict::Deny, refusal);
         }
-        if req.new_shell_in != Some(NewShellIn::Elsewhere)
+        // The list of reads knows bash only: a PowerShell line always goes to the model.
+        if tool != POWERSHELL_TOOL
+            && req.new_shell_in != Some(NewShellIn::Elsewhere)
             && is_read_only_shell(&command_of(&input), req.cwd.as_deref(), req.new_shell_in == Some(NewShellIn::AgentFolder))
         {
             return fixed(Verdict::Allow, "read-only command");
