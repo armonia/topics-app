@@ -601,7 +601,6 @@
 
     "native/server-worktrees/tests/cleanup.rs": 1123,
 
-    "native/turn-host/src/rm_guard.rs": 819,
 
     "playwright.config.ts": 1019,
 
@@ -1199,11 +1198,6 @@
       "expires": "2027-02-28"
     },
 
-    "native/turn-host/src/rm_guard.rs": {
-      "why": "2026-12-26: main's command guards, ported to the Rust server on this branch, took it to 819 lines; splitting the guard is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-
     "native/server-native-agent/src/guard/rm.rs": {
       "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
       "expires": "2027-02-28"
@@ -1386,11 +1380,6 @@
 
     "native/server-worktrees/tests/cleanup.rs": {
       "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-
-    "native/turn-host/src/rm_guard.rs": {
-      "why": "2026-12-26: grown by changes of main that the Rust port already took in (merged from topics/rust-port); splitting it is its own change.",
       "expires": "2027-02-28"
     },
 
