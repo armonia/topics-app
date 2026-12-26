@@ -210,7 +210,7 @@ test.describe("Tab Sync & Persistence", () => {
     // Pin a chat so the tab bar has a stable neighbour, then open a Browser pane
     // via the add-pane (+) menu.
     await openTopicByDoubleClick(page, /Web Search Test/);
-    await tabSyncPage.openPaneByType("browser");
+    await tabSyncPage.openPaneByType("Pagina web");
 
     // The browser tab should be present before we close it.
     const labelsBefore = await tabSyncPage.getTabLabels();
@@ -269,7 +269,7 @@ test.describe("Tab Sync & Persistence", () => {
     await goToApp(page);
 
     await openTopicByDoubleClick(page, /Web Search Test/);
-    await tabSyncPage.openPaneByType("browser");
+    await tabSyncPage.openPaneByType("Pagina web");
     expect((await tabSyncPage.getTabLabels()).some((l) => /browser|new tab|nuova tab/i.test(l))).toBeTruthy();
 
     const tabs = tabSyncPage.tabs;
