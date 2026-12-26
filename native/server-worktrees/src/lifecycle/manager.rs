@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 use topics_server_files::paths;
 
-use super::owner::{list_repo_worktrees, mark_owned, path_key, unlock_owned, worktree_admin_dir};
+use super::owner::{list_repo_worktrees, mark_owned, path_key, read_lock_off_disk, unlock_owned, worktree_admin_dir};
 use super::platform::{io_means_alive, removal_means_alive, worktree_git_args};
 use super::provision::{install_worktree_deps, provision_tauri_sidecars, INSTALL_TIMEOUT};
 use super::queue::{lock, SerialQueue};
@@ -18,7 +18,7 @@ use super::ready::{copy_worktree_includes, read_worktree_project_config, run_wor
 use super::{generate_worktree_name, is_valid_worktree_name, NewWorktree, WorktreeError, WorktreePatch, WorktreeStore};
 use crate::api::{git, run_git, GitResult, Worktree, LONG};
 use crate::branches::{guard_branch_delete, worktree_has_uncommitted, BranchCustody};
-use crate::cleanup::{salvage_row, Mode};
+use crate::cleanup::{is_worktree_junk, salvage_row, Mode};
 use crate::ports::LifecyclePorts;
 
 type Result<T> = std::result::Result<T, WorktreeError>;
@@ -78,6 +78,49 @@ pub fn classify_worktree_source(project: &Path) -> WorktreeSource {
     } else {
         WorktreeSource::NoGit
     }
+}
+
+/// The gate of the timed cleanup taking a folder itself: `None` when it is gone,
+/// else why it stayed.
+pub type TakeFolder<'a> = Option<&'a dyn Fn() -> Option<String>>;
+
+/// Tool leftovers out of a folder about to go, so that git can be asked to remove
+/// it WITHOUT `--force`: forced, it would also take a file written a moment
+/// before. Only untracked paths git itself lists.
+fn drop_worktree_junk(folder: &Path) {
+    let out = git(folder, &["status", "--porcelain=v1", "--untracked-files=all", "-z"]);
+    if !out.ok() {
+        return;
+    }
+    for path in out.stdout.split('\0').filter_map(|entry| entry.strip_prefix("?? ")) {
+        if is_worktree_junk(path) {
+            let _ = std::fs::remove_file(folder.join(path));
+        }
+    }
+}
+
+/// Runs a removal that lifts the lock on its way, and puts the lock back with the
+/// reason it had when the folder is still there at the end: refused by the Trash,
+/// by git, or kept by a question asked too late. Without it a kept folder would
+/// stay open to the next `git worktree prune` or to anybody's `remove`.
+fn keeping_lock<T>(repo: Option<&Path>, folder: &Path, log: &dyn Fn(&str), work: impl FnOnce() -> T) -> T {
+    let before = read_lock_off_disk(folder).filter(|lock| lock.locked);
+    let done = work();
+    if let (Some(repo), Some(before)) = (repo, before) {
+        if folder.exists() && read_lock_off_disk(folder).is_some_and(|now| !now.locked) {
+            let path = folder.to_string_lossy();
+            let mut args = vec!["worktree", "lock"];
+            if let Some(reason) = before.lock_reason.as_deref() {
+                args.extend(["--reason", reason]);
+            }
+            args.push(&path);
+            let out = git(repo, &args);
+            if !out.ok() {
+                log(&format!("the lock of {path} could not be put back: {}", out.stderr.trim()));
+            }
+        }
+    }
+    done
 }
 
 /// A git command that has to succeed.
@@ -444,7 +487,7 @@ impl WorktreeManager {
     /// Folder, then branch, then row. `false`: there was nothing to delete, or
     /// the checkout is archived. The caller broadcasts.
     pub fn delete(&self, id: &str, options: DeleteWorktree) -> Result<bool> {
-        self.delete_unless_held(id, options, &|| None)
+        self.delete_unless_held(id, options, &|| None, None)
     }
 
     /// Asked before the processes inside are stopped and right before the folder
@@ -467,26 +510,47 @@ impl WorktreeManager {
         }
     }
 
-    /// `delete`, asking `held_now` for a reason to keep the folder after all.
-    pub fn delete_unless_held(&self, id: &str, options: DeleteWorktree, held_now: &dyn Fn() -> Option<String>) -> Result<bool> {
+    fn taken_by_cleanup(&self, path: &str, take: &dyn Fn() -> Option<String>) -> bool {
+        let why = take();
+        if let Some(why) = &why {
+            self.log(&format!("{path} stays: {why}"));
+        }
+        why.is_none()
+    }
+
+    /// `delete`, asking `held_now` for a reason to keep the folder after all;
+    /// `take` is the cleanup gate, which then takes the folder itself.
+    pub fn delete_unless_held(&self, id: &str, options: DeleteWorktree, held_now: &dyn Fn() -> Option<String>, take: TakeFolder) -> Result<bool> {
         let Some(row) = self.store.get(id)? else { return Ok(false) };
         let project = self.ports.project(&row.project_id);
         let repo = project.as_ref().map(|p| Path::new(&p.path));
         let folder = Path::new(&row.abs_path);
         let turn = self.projects.join(&row.project_id);
         turn.wait();
+        keeping_lock(repo, folder, &|message| self.log(message), || self.delete_in_turn(&row, repo, options, held_now, take))
+    }
+
+    fn delete_in_turn(&self, row: &Worktree, repo: Option<&Path>, options: DeleteWorktree, held_now: &dyn Fn() -> Option<String>, take: TakeFolder) -> Result<bool> {
+        let id = row.id.as_str();
+        let folder = Path::new(&row.abs_path);
         if !options.discard && self.store.get(id)?.is_some_and(|now| now.archived_checkout_ref.is_some()) {
             return Ok(false);
         }
         let roots = self.ports.owned_roots(&self.store.list(None, None)?);
         let ours = roots.iter().find(|root| paths::is_inside(folder, root));
-        if self.still_held(&row, repo.filter(|_| ours.is_some() || options.include_foreign), options.discard, held_now)? {
+        if self.still_held(row, repo.filter(|_| ours.is_some() || options.include_foreign), options.discard, held_now)? {
             return Ok(false);
         }
         let Some(root) = ours else {
             // Not ours: the folder and its branch belong to whoever made them.
             if let Some(repo) = repo.filter(|_| options.include_foreign && folder.exists()) {
-                must(repo, &["worktree", "remove", &row.abs_path])?;
+                match take {
+                    None => {
+                        must(repo, &["worktree", "remove", &row.abs_path])?;
+                    }
+                    Some(take) if !self.taken_by_cleanup(&row.abs_path, take) => return Ok(false),
+                    Some(_) => {}
+                }
             }
             return self.forget_row(id);
         };
@@ -498,7 +562,7 @@ impl WorktreeManager {
                 ));
             }
             if folder.exists() {
-                if !self.remove_checkout(repo, &row, options.discard, held_now)? {
+                if !self.remove_checkout(repo, row, options.discard, held_now, take)? {
                     return Ok(false);
                 }
             } else if let Err(error) = must(repo, &["worktree", "prune"]) {
@@ -506,7 +570,7 @@ impl WorktreeManager {
                 self.log(&format!("git worktree prune failed for {}: {}", repo.display(), error.detail()));
             }
             if options.delete_branch.unwrap_or(row.mode == "branch") {
-                self.remove_branch(repo, &row, options.discard);
+                self.remove_branch(repo, row, options.discard);
             }
         }
         let removed = self.forget_row(id)?;
@@ -516,7 +580,7 @@ impl WorktreeManager {
         Ok(removed)
     }
 
-    fn remove_checkout(&self, repo: &Path, row: &Worktree, discard: bool, held_now: &dyn Fn() -> Option<String>) -> Result<bool> {
+    fn remove_checkout(&self, repo: &Path, row: &Worktree, discard: bool, held_now: &dyn Fn() -> Option<String>, take: TakeFolder) -> Result<bool> {
         let path = row.abs_path.as_str();
         let folder = Path::new(path);
         let branch = row.branch_name.as_deref().filter(|_| row.mode == "branch");
@@ -536,7 +600,18 @@ impl WorktreeManager {
         if self.still_held(row, Some(repo), discard, held_now)? {
             return Ok(false);
         }
-        let Err(error) = must(repo, &["worktree", "remove", path, "--force"]) else { return Ok(true) };
+        if let Some(take) = take {
+            return Ok(self.taken_by_cleanup(path, take));
+        }
+        // Forced only for a person's discard: without `--force` git looks at the files once more, right before it deletes.
+        if !discard {
+            drop_worktree_junk(folder);
+        }
+        let mut args = vec!["worktree", "remove", path];
+        if discard {
+            args.push("--force");
+        }
+        let Err(error) = must(repo, &args) else { return Ok(true) };
         let cause = error.detail();
         self.log(&format!("git worktree remove failed for {path}: {cause}"));
         if removal_means_alive(None, &cause, cfg!(windows)) {
@@ -545,6 +620,11 @@ impl WorktreeManager {
         // A lock taken since the check.
         if cause.to_lowercase().contains("locked working tree") {
             return Err(WorktreeError::operation(format!("worktree is locked by someone else: {path}"), cause));
+        }
+        // Written since the check above: deleting by hand would take exactly what git has just refused to.
+        let said = cause.to_lowercase();
+        if !discard && (said.contains("modified or untracked") || said.contains("use --force")) {
+            return Err(WorktreeError::operation(format!("worktree has uncommitted changes: {path}"), cause));
         }
         self.remove_folder_ourselves(repo, path, &cause).map(|()| true)
     }

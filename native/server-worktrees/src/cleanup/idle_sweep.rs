@@ -7,9 +7,10 @@ use std::path::{Path, PathBuf};
 use serde::ser::SerializeMap;
 use serde::{Serialize, Serializer};
 use topics_server_core::js;
-use topics_server_files::exec;
 
-use super::disk::{filled, process_env, quiet_git, real_text, Env};
+use super::disk::{filled, process_env, quiet_git, real_text, topics_home, Env};
+use super::gate::{CleanupGate, KeptFolder};
+use super::saved::CleanupFolder;
 use super::idle::*;
 use super::processes::{open_inside, open_paths_probe};
 use super::salvage::salvage_checkout;
@@ -45,9 +46,13 @@ impl Serialize for ReasonCounts {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct RemovedReport {
     pub count: usize,
     pub bytes: u64,
+    /// The part of `bytes` that only moved to the Trash, so it is not in `freed_bytes`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub in_trash_bytes: Option<u64>,
     pub paths: Vec<String>,
 }
 
@@ -87,6 +92,9 @@ pub struct SweepReport {
     pub removed: RemovedReport,
     pub slimmed: SlimmedReport,
     pub freed_bytes: u64,
+    /// Folders the cleanup gate kept, each with its reason.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unsaved: Vec<KeptFolder>,
     pub skipped: ReasonCounts,
     pub removal_blocked: ReasonCounts,
     pub flagged: Vec<Flagged>,
@@ -129,10 +137,14 @@ pub struct SweepOptions<'a> {
     pub env: Env<'a>,
     /// Where the `disabled` file is looked for; the report folder by default.
     pub switch_dir: Option<PathBuf>,
+    /// The cleanup gate (`gate.rs`): asked before a folder is touched and again
+    /// right before it goes, and the one that takes it away. In `saved` a kept
+    /// worktree stays whole, not slimmed.
+    pub gate: Option<&'a CleanupGate>,
 }
 
 pub fn sweep_report_dir(env: Env) -> PathBuf {
-    filled(env, "TOPICS_WORKTREE_SWEEP_DIR").map_or_else(|| exec::home_dir().join(".topics").join("worktree-sweep"), PathBuf::from)
+    filled(env, "TOPICS_WORKTREE_SWEEP_DIR").map_or_else(|| topics_home(env).join("worktree-sweep"), PathBuf::from)
 }
 
 /// Why the sweep is off, without touching the code: the environment or a file.
@@ -165,6 +177,7 @@ pub fn run_idle_sweep(ports: &dyn WorktreePorts, host: &dyn SweepHost, entries: 
         removed: RemovedReport::default(),
         slimmed: SlimmedReport::default(),
         freed_bytes: 0,
+        unsaved: Vec::new(),
         skipped: ReasonCounts::default(),
         removal_blocked: ReasonCounts::default(),
         flagged: Vec::new(),
@@ -179,7 +192,7 @@ pub fn run_idle_sweep(ports: &dyn WorktreePorts, host: &dyn SweepHost, entries: 
         }
     }
     let mut report = round.report;
-    report.freed_bytes = report.removed.bytes + report.slimmed.bytes;
+    report.freed_bytes = report.removed.bytes - report.removed.in_trash_bytes.unwrap_or(0) + report.slimmed.bytes;
     report.finished_at = js::iso_time(js::now_ms());
     report
 }
@@ -194,6 +207,9 @@ impl Round<'_> {
     }
 
     fn slim(&mut self, path: &str) {
+        if self.options.gate.is_some_and(CleanupGate::saved_only) {
+            return;
+        }
         if !self.acts() {
             self.report.slimmed.worktrees += 1;
             return;
@@ -253,6 +269,14 @@ impl Round<'_> {
         }
     }
 
+    /// True when the gate keeps the folder, written in the report.
+    fn stays(&mut self, path: &str, why: Option<String>) -> bool {
+        let Some(reason) = why else { return false };
+        self.report.skipped.bump(SkipReason::NotFullySaved);
+        self.report.unsaved.push(KeptFolder { path: path.to_owned(), reason });
+        true
+    }
+
     /// `unlocked` stays true while the worktree is there without its lock.
     fn remove(&mut self, e: &WorktreeEntry, candidate: &WorktreeEntry, own_lock: Option<&str>, unlocked: &mut bool) -> Result<(), String> {
         let o = self.options;
@@ -270,6 +294,11 @@ impl Round<'_> {
             }
             _ => return Ok(()),
         }
+        // Before anything is stopped or written for it: a folder in use, or not saved in full, is left as it is.
+        let folder = CleanupFolder { path: e.path.clone(), repo: e.repo.clone(), branch: e.branch.clone(), id: None };
+        if self.stays(&e.path, o.gate.and_then(|gate| gate.unsaved(&folder, false))) {
+            return Ok(());
+        }
         let names = [e.path.clone(), real_text(&e.path)];
         // Saved first: when it cannot be, nobody inside is stopped for a folder that stays.
         let (path, repo) = (Path::new(&e.path), Path::new(&e.repo));
@@ -280,6 +309,9 @@ impl Round<'_> {
         // Again for what they left behind while stopping; it writes nothing when nothing is new.
         if let Some(unsaved) = salvage_checkout(path, repo) {
             return Err(unsaved);
+        }
+        if self.stays(&e.path, o.gate.and_then(|gate| gate.unsaved(&folder, false))) {
+            return Ok(());
         }
         if let Some(reason) = own_lock {
             if !unlock_owned(Path::new(&e.repo), Path::new(&e.path), |now| now.lock_reason.as_deref() == Some(reason)) {
@@ -299,8 +331,15 @@ impl Round<'_> {
         if !self.host.before_remove(e)? {
             return Ok(());
         }
-        if !self.host.remove(e) {
-            return Err("git worktree remove refused".into());
+        match o.gate {
+            Some(gate) => {
+                if self.stays(&e.path, gate.remove(&folder)) {
+                    return Ok(());
+                }
+                *self.report.removed.in_trash_bytes.get_or_insert(0) += bytes;
+            }
+            None if !self.host.remove(e) => return Err("git worktree remove refused".into()),
+            None => {}
         }
         *unlocked = false;
         self.report.removed.count += 1;
@@ -337,9 +376,10 @@ pub fn summarize_sweep(r: &SweepReport) -> String {
             r.policy.slim_after_hours
         ),
         format!(
-            "  removed {} ({}), slimmed {} worktrees / {} folders ({}, {} by cargo clean), freed {}",
+            "  removed {} ({}{}), slimmed {} worktrees / {} folders ({}, {} by cargo clean), freed {}",
             r.removed.count,
             format_mb(r.removed.bytes),
+            r.removed.in_trash_bytes.filter(|b| *b > 0).map_or_else(String::new, |b| format!(", {} of it in the Trash: free only once emptied, and Topics never empties it", format_mb(b))),
             r.slimmed.worktrees,
             r.slimmed.dirs,
             format_mb(r.slimmed.bytes),

@@ -12,6 +12,9 @@ use topics_server_core::js;
 
 use super::decide::*;
 use super::disk::{canonical_text, exists, inside, process_env, DAY_MS, HOUR_MS};
+use super::gate::{CleanupGate, CleanupRoad, GateOptions};
+use super::saved::CleanupFolder;
+use super::gc_mode::GcMode;
 use super::head_status::{head_is_on_branch, head_status_of_checkout};
 use super::holders::{Seen, LIVE_SESSION_REASON};
 use super::notice::{abandon_notice_from_repo, Delivery, TaskFate};
@@ -114,6 +117,7 @@ pub struct GcRunner {
     host: Arc<dyn RunnerPorts>,
     ports: Arc<dyn WorktreePorts>,
     db: Db,
+    gate: CleanupGate,
     clock: fn() -> i64,
     slim_skip: Skip,
     /// Canonical paths whose lock is not ours, as the last look at the root found them.
@@ -132,10 +136,24 @@ impl GcRunner {
     }
 
     pub fn with_clock(host: Arc<dyn RunnerPorts>, ports: Arc<dyn WorktreePorts>, db: Db, clock: fn() -> i64) -> Self {
+        let (read_host, mode_host, held_host) = (host.clone(), host.clone(), host.clone());
+        let own = ports.clone();
+        let gate = CleanupGate::new(GateOptions {
+            road: CleanupRoad::Gc,
+            mode: Box::new(move || mode_of(&mode_host.settings())),
+            held: Box::new(move || held_host.settings().held),
+            db: Some(db.clone()),
+            trash: host.trash(),
+            read_processes: Box::new(move || read_host.read_open_paths()),
+            own_ignored: Box::new(move |path, repo| own.own_ignored(path, Some(repo))),
+            clock,
+            report_dir: host.report_dir(),
+        });
         GcRunner {
             host,
             ports,
             db,
+            gate,
             clock,
             slim_skip: parse_slim_skip(process_env("TOPICS_WORKTREE_SLIM_SKIP").as_deref()),
             locked_by_others: Mutex::default(),
@@ -307,11 +325,41 @@ impl GcRunner {
         })
     }
 
-    /// Every removal of the collector.
+    fn gate_folder(&self, id: &str) -> Option<CleanupFolder> {
+        let row = self.host.rows().ok()?.into_iter().find(|w| w.id == id)?;
+        let repo = self.repo_of(&row.project_id)?;
+        Some(CleanupFolder { id: Some(row.id), path: row.abs_path, repo: repo.to_string_lossy().into_owned(), branch: row.branch_name })
+    }
+
+    fn ask_gate(&self, id: &str, preview: bool) -> Option<String> {
+        match self.gate_folder(id) {
+            Some(folder) => self.gate.unsaved(&folder, preview),
+            None => (preview || self.gate.saved_only()).then(|| "progetto sconosciuto".to_owned()),
+        }
+    }
+
+    fn held_or_unsaved(&self, id: &str, path: &str) -> Option<String> {
+        self.held_now(path, Some(id)).or_else(|| self.ask_gate(id, false))
+    }
+
+    /// The preview's stand-in for the question the real pass asks again.
+    fn held_as_read(&self, id: &str, path: &str) -> Option<String> {
+        self.held(path, Some(id))
+            .or_else(|| salvage_refused(id))
+            .or_else(|| self.host.settings().saved_only.then(|| self.ask_gate(id, true)).flatten())
+    }
+
+    /// Every removal of the collector: the manager asks again inside its queue,
+    /// where a removal can wait behind an install.
     fn remove_row(&self, id: &str, delete_branch: bool, include_foreign: bool) -> Result<bool, String> {
         let path = self.host.rows()?.into_iter().find(|w| w.id == id).map(|w| w.abs_path);
-        let held = || path.as_deref().and_then(|p| self.held_now(p, Some(id)));
-        self.host.delete_worktree(id, delete_branch, include_foreign, &held)
+        let held = || path.as_deref().and_then(|p| self.held_or_unsaved(id, p));
+        // The gate takes the folder itself, after one last look at its files.
+        let folder = self.gate_folder(id);
+        let take = folder.as_ref().map(|folder| move || self.gate.remove(folder));
+        // `saved` never takes the branch along: it is what the folder is put back from.
+        let delete_branch = delete_branch && !self.gate.saved_only();
+        self.host.delete_worktree(id, delete_branch, include_foreign, &held, take.as_ref().map(|t| t as &dyn Fn() -> Option<String>))
     }
 
     /// What only the folder has, ignored files included.
@@ -443,6 +491,8 @@ impl GcRunner {
             quarantine_days: settings.quarantine_days,
             abandon_days: settings.abandon_days,
             now_ms: js::now_ms(),
+            saved_only: self.gate.saved_only(),
+            trash: self.host.trash(),
         }
     }
 
@@ -452,8 +502,15 @@ impl GcRunner {
 
     fn sweep_once(&self) -> Result<GcRunSummary, String> {
         let settings = self.host.settings();
+        self.gate.begin();
         if settings.list_only {
-            return Ok(list_only_summary(&self.preview(false)?, &|line| self.host.log(line)));
+            let plan = self.preview(false)?;
+            let listed = list_only_summary(&plan, &|line| self.host.log(line));
+            self.gate.report(&listed.sweep.kept_reasons, &[]);
+            if settings.first_round && !plan.entries.is_empty() {
+                self.host.announce(&planned_to_go(&plan));
+            }
+            return Ok(listed);
         }
         self.refresh_holders();
         // The disk first: register orphans, move ghosts, prune what git forgot.
@@ -467,7 +524,9 @@ impl GcRunner {
             GcForeign::Merged => Some(remove_merged_foreign(&self.rows()?, &mut ForeignPass { runner: self, preview: None }, js::now_ms())),
             GcForeign::Off => None,
         };
-        Ok(GcRunSummary { sweep, root, foreign_removed, capped: Some(self.enforce_cap(None)), list_only: false })
+        let capped = Some(self.enforce_cap(None));
+        self.gate.report(&sweep.kept_reasons, &[]);
+        Ok(GcRunSummary { sweep, root, foreign_removed, capped, list_only: false })
     }
 
     fn cap_pass(&self, project_id: Option<&str>) -> Result<usize, String> {
@@ -508,7 +567,7 @@ impl GcRunner {
         for plan in plan_over_cap(&cap_rows, max) {
             let candidates: Vec<&StoredRow> = plan.reap.iter().filter_map(|id| rows.iter().rev().find(|r| r.id == *id)).collect();
             for row in &candidates {
-                if !self.something_runs_inside(&row.id, &row.abs_path) {
+                if !settings.saved_only && !self.something_runs_inside(&row.id, &row.abs_path) {
                     self.slim(&row.abs_path);
                 }
             }
@@ -549,7 +608,13 @@ impl GcRunner {
             Some(root) => (root.plan, root.scan_ms),
             None => (population.iter().map(tracked_entry).collect(), 0.0),
         };
-        let with_outcome = |entry: RootPlanEntry| {
+        let with_outcome = |mut entry: RootPlanEntry| {
+            // The root pass leaves these alone in `saved`: a folder without `.git` cannot prove it is saved.
+            if settings.saved_only && matches!(entry.verdict.action, RootAction::Quarantine | RootAction::Purge) {
+                entry.verdict.action = RootAction::Inventory;
+                entry.verdict.reason = format!("saved only: {}", entry.verdict.reason);
+                return GcPlanEntry { entry, planned: None };
+            }
             let planned = id_by_path.get(&entry.abs_path).and_then(|id| outcomes.get(*id)).cloned();
             GcPlanEntry { entry, planned }
         };
@@ -579,6 +644,16 @@ fn branch_state(repo: &Path, branch: &str) -> BranchState {
         BranchStatus::Gone => BranchState::Gone,
         BranchStatus::Merged => BranchState::Merged,
         BranchStatus::Unmerged => BranchState::Unmerged,
+    }
+}
+
+fn mode_of(settings: &GcSettings) -> GcMode {
+    if settings.list_only {
+        GcMode::List
+    } else if settings.saved_only {
+        GcMode::Saved
+    } else {
+        GcMode::Remove
     }
 }
 
@@ -629,14 +704,18 @@ impl CleanupPorts for PassHost<'_> {
     fn is_busy(&self, task_id: &str) -> bool {
         self.runner.host.is_in_flight(task_id)
     }
+    /// In `saved` a row without its folder stays: closing it prunes git's memory
+    /// of every missing folder of the repository.
     fn live_inside(&self, wt: &GcWorktree) -> Option<String> {
-        self.runner.seen(&self.runner.burst_reads(false), &wt.abs_path, Some(&wt.id))
+        self.runner
+            .seen(&self.runner.burst_reads(false), &wt.abs_path, Some(&wt.id))
+            .or_else(|| (self.settings.saved_only && !exists(&wt.abs_path)).then(|| "cartella assente: la riga resta".to_owned()))
     }
     fn held_now(&self, wt: &GcWorktree) -> Option<String> {
         if self.preview {
-            return self.runner.held(&wt.abs_path, Some(&wt.id)).or_else(|| salvage_refused(&wt.id));
+            return self.runner.held_as_read(&wt.id, &wt.abs_path);
         }
-        self.runner.held_now(&wt.abs_path, Some(&wt.id))
+        self.runner.held_or_unsaved(&wt.id, &wt.abs_path)
     }
     fn folder_branch(&self, wt: &GcWorktree) -> Option<FolderBranch> {
         folder_branch(wt, &self.runner.repo_of(&wt.project_id)?)
@@ -747,6 +826,9 @@ impl CleanupPorts for PassHost<'_> {
         self.runner.host.announce_task(task_id);
         Ok(())
     }
+    fn can_slim(&self) -> bool {
+        !self.settings.saved_only
+    }
     fn slim(&self, wt: &GcWorktree) -> Result<u64, String> {
         let r = self.runner;
         let name = wt.branch_name.as_deref().unwrap_or(&wt.id);
@@ -831,9 +913,9 @@ impl ForeignHost for ForeignPass<'_> {
     }
     fn held_now(&self, row: &StoredRow) -> Option<String> {
         if self.preview.is_some() {
-            return self.runner.held(&row.abs_path, Some(&row.id)).or_else(|| salvage_refused(&row.id));
+            return self.runner.held_as_read(&row.id, &row.abs_path);
         }
-        self.runner.held_now(&row.abs_path, Some(&row.id))
+        self.runner.held_or_unsaved(&row.id, &row.abs_path)
     }
     fn on_kept(&mut self, id: &str, reason: &str) {
         self.note(id, PlannedAction::Keep, reason);

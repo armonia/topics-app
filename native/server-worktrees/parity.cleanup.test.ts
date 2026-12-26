@@ -8,7 +8,7 @@
 import { afterAll, afterEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import * as slim from "../../server/services/worktree-slim";
@@ -31,6 +31,11 @@ import { taskIdleDays } from "../../server/services/worktree-task-idle";
 import { defaultRunGit } from "../../server/services/own-commits";
 import { SUBAGENT_RESUME_WINDOW_MS } from "../../server/lib/subagent-store";
 import { PERSON_ARCHIVE_REASONS } from "../../server/lib/wake-adoption";
+import { announceCleanup } from "../../server/services/cleanup-announce";
+import { createCleanupGate, type CleanupRoad } from "../../server/services/cleanup-gate";
+import { cleanupMode, markAnnounced, recordServerEnvMode, resolveWorktreeGcMode, worktreeGcModeLoosens } from "../../server/services/worktree-gc-mode";
+import { moveToTrashDir } from "../../server/lib/trash";
+import type { WorktreeGcMode } from "../../shared/worktree-settings";
 import { startDriver } from "./driver";
 
 const driver = startDriver();
@@ -71,7 +76,7 @@ function commit(dir: string, file: string) {
 }
 
 const SCHEMA = `
-  CREATE TABLE worktrees (id TEXT, project_id TEXT, abs_path TEXT, mode TEXT, status TEXT, archived_checkout_ref TEXT, created_at TEXT);
+  CREATE TABLE worktrees (id TEXT, project_id TEXT, abs_path TEXT, mode TEXT, status TEXT, archived_checkout_ref TEXT, created_at TEXT, branch_name TEXT);
   CREATE TABLE projects (slug TEXT, path TEXT);
   CREATE TABLE app_settings (worktree_root TEXT);
   CREATE TABLE topics (id TEXT, worktree_id TEXT, project_path TEXT, archived INTEGER, session_key TEXT);
@@ -120,7 +125,7 @@ function twins(change?: (w: World) => void): [World, World] {
 /** Paths relative to the world, forward slashes; no sizes, quarantine stamps or ids of commits made now. */
 function norm(value: unknown, w: World): unknown {
   const text = JSON.stringify(value ?? null, (key, v) => {
-    if (["bytes", "scanMs", "finishedAt", "freedBytes", "slimmedBytes", "ageMs"].includes(key)) return undefined;
+    if (["bytes", "scanMs", "finishedAt", "freedBytes", "slimmedBytes", "ageMs", "inTrashBytes"].includes(key)) return undefined;
     return typeof v === "string" ? v.replaceAll(/\\+/g, "/").replaceAll(w.base.replaceAll("\\", "/"), "<base>") : v;
   });
   return JSON.parse(text.replaceAll(/\d{4}-\d\d-\d\d-\d{13}/g, "<stamp>").replaceAll(/\d+(\.\d)? (MB|bytes)/g, "<size>").replaceAll(/\([0-9a-f]{7,}\)/g, "(<sha>)"));
@@ -143,6 +148,36 @@ function left(w: World): string[] {
 
 /** By tree: a residue is committed at the time of its side. */
 const refs = (w: World) => sh(w.repo, "for-each-ref", "--format=%(refname) %(tree)");
+
+/** The Trash of a world: never the one of whoever runs this. */
+const trashOf = (w: World) => join(w.base, "trash");
+const reportsOf = (w: World) => join(w.base, "reports");
+const door = (into: string) => async (path: string) => moveToTrashDir(path, into, false);
+
+/** A remote that holds `main` and `work`: what `saved` asks of a folder. */
+function published(w: World) {
+  const origin = join(w.base, "origin.git");
+  sh(w.base, "init", "-q", "--bare", "-b", "main", "--template=", origin);
+  sh(w.repo, "remote", "add", "origin", origin);
+  sh(w.repo, "push", "-q", "origin", "main", "work");
+}
+
+/** What the cleanup wrote about a world, times and the ids of commits made now aside. */
+function written(w: World): unknown {
+  const dir = reportsOf(w);
+  if (!existsSync(dir)) return null;
+  const json = (text: string) => {
+    const value = JSON.parse(text) as Json;
+    for (const key of ["startedAt", "finishedAt", "at", "freeBytesBefore", "freeBytesAfter"]) delete value[key];
+    for (const r of (value.removed ?? []) as Json[]) delete r.at;
+    return value;
+  };
+  const files = Object.fromEntries(readdirSync(dir).sort().map((name) => {
+    const text = readFileSync(join(dir, name), "utf8");
+    return [name, name.endsWith(".jsonl") ? text.trim().split("\n").map(json) : json(text)];
+  }));
+  return JSON.parse(JSON.stringify(norm(files, w)).replaceAll(/[0-9a-f]{12,64}/g, "<sha>"));
+}
 
 /** `undefined` and `null` read alike in JSON. */
 const plain = (value: unknown) => JSON.parse(JSON.stringify(value ?? null));
@@ -199,6 +234,51 @@ describe("pure decisions", () => {
         expect(await driver.call("composeAbandonNotice", { reason, branch, state, ahead, landed, commit, fate })).toBe(
           composeAbandonNotice({ reason, branchName: branch, branchState: state, aheadOfMain: ahead, deliveryLanded: landed, deliveryCommit: commit, taskFate: fate }),
         );
+  });
+
+  test("the mode, and what loosens it", async () => {
+    const words = [null, "", " ", "list", " List ", "saved", "remove", "REMOVE", "wipe"];
+    for (const fromEnv of [undefined, "", "list", "saved", "remove", "wipe"]) {
+      const env = fromEnv === undefined ? {} : { TOPICS_WORKTREE_GC_MODE: fromEnv };
+      for (const setting of words) {
+        expect([setting, fromEnv, await driver.call("resolveWorktreeGcMode", { setting, env })]).toEqual([setting, fromEnv, resolveWorktreeGcMode({ worktreeGcMode: setting }, env)]);
+        for (const after of words)
+          expect([setting, after, fromEnv, await driver.call("worktreeGcModeLoosens", { before: setting, after, env })]).toEqual([setting, after, fromEnv, worktreeGcModeLoosens({ worktreeGcMode: setting }, { worktreeGcMode: after }, env)]);
+      }
+    }
+  });
+
+  test("the first round, the switches and the words of the notice", async () => {
+    const [a, b] = twins();
+    const same = async (chosen: WorktreeGcMode, now: number, env: Record<string, string> = {}) => {
+      const rust = await driver.call<Json>("cleanupMode", { dir: reportsOf(b), chosen, now, env });
+      expect([chosen, now - NOW, env, norm(rust, b)]).toEqual([chosen, now - NOW, env, norm(cleanupMode(reportsOf(a), chosen, env, now), a)]);
+    };
+    const every = async () => {
+      for (const chosen of ["list", "saved", "remove"] as const) for (const now of [NOW - 2 * DAY, NOW, NOW + DAY - 1, NOW + DAY, NOW + 3 * DAY]) await same(chosen, now);
+      await same("saved", NOW + 3 * DAY, { TOPICS_WORKTREE_IDLE_SWEEP: "off" });
+    };
+    await every();
+    markAnnounced(reportsOf(a), { folders: 2, bytes: 5 }, NOW);
+    await driver.call("markAnnounced", { dir: reportsOf(b), folders: 2, bytes: 5, now: NOW });
+    await every();
+    for (const env of [{ TOPICS_WORKTREE_GC_MODE: "list" }, {}] as Record<string, string>[]) {
+      recordServerEnvMode(reportsOf(a), env);
+      await driver.call("recordServerEnvMode", { dir: reportsOf(b), env });
+      await every();
+      expect(written(b)).toEqual(written(a));
+    }
+    for (const w of [a, b]) put(join(reportsOf(w), "server-env.json"), "{broken");
+    await every();
+    for (const w of [a, b]) put(join(reportsOf(w), "disabled"), "");
+    await every();
+    for (const language of ["it", "en-GB", null]) for (const folders of [0, 1, 7]) for (const bytes of [0, 2e9, 1_234_567_890]) for (const own of [false, true]) {
+      let said: { title: string; body: string } | null = null;
+      const paths = Array.from({ length: folders }, (_, i) => `/f${i}`);
+      await announceCleanup(paths, { dir: "/reports", language, trash: own ? "topics" : "system", notify: (n) => { said = { title: n.title, body: n.body }; return false; }, weigh: async () => new Map([["/f0", bytes]]) });
+      const rust = await driver.call("announcementText", { dir: "/reports", folders, bytes: folders ? bytes : 0, english: !!language?.startsWith("en"), own });
+      expect(rust).toEqual(said!);
+    }
   });
 
   test("slimming choices", async () => {
@@ -285,10 +365,14 @@ describe("the disk", () => {
     const held = (w: World) => ledger.listQuarantine(w.root).find((q) => q.from.endsWith("late"))!.path;
     await both("restoreQuarantined", (w) => ({ root: w.root, path: held(w) }), (w) => ledger.restoreQuarantined(w.root, held(w)));
     await both("restoreQuarantined", (w) => ({ root: w.root, path: at(w, "nothing") }), (w) => ledger.restoreQuarantined(w.root, at(w, "nothing")));
-    expect(await driver.call<Json>("purgeQuarantine", { root: b.root, days: 7, now: NOW })).toEqual({ Ok: await ledger.purgeQuarantine(a.root, 7, NOW) });
+    // With no Trash, or one that refuses, an expired folder stays.
+    expect(await driver.call("purgeQuarantine", { root: b.root, days: 7, now: NOW + 8 * DAY, trash: "" })).toBe(await ledger.purgeQuarantine(a.root, 7, NOW + 8 * DAY, async () => false));
     expect(left(b)).toEqual(left(a));
-    expect(await driver.call<Json>("purgeQuarantine", { root: b.root, days: 7, now: NOW + 8 * DAY })).toEqual({ Ok: await ledger.purgeQuarantine(a.root, 7, NOW + 8 * DAY) });
-    expect(left(b)).toEqual(left(a));
+    for (const now of [NOW, NOW + 8 * DAY]) {
+      const bun = await ledger.purgeQuarantine(a.root, 7, now, async (p) => (await door(trashOf(a))(p)).ok);
+      expect(await driver.call("purgeQuarantine", { root: b.root, days: 7, now, trash: trashOf(b) })).toBe(bun);
+      expect(left(b)).toEqual(left(a));
+    }
   });
 
   test("scan, check and roots of a database", async () => {
@@ -303,7 +387,7 @@ describe("the disk", () => {
       put(join(w.root, ".quarantine/2020-01-01/app/old/x.txt"));
       ledger.writeRootSentinel(w.root);
       ledger.markFolderOwned(w.root, join(w.root, "app/owned"));
-      w.sql(`INSERT INTO worktrees VALUES ('w', 'p', '${w.wt}', 'branch', 'ready', NULL, '2026-01-02T03:04:05.678Z'), ('gone', 'p', '${join(w.root, "app/gone")}', 'branch', 'ready', NULL, '2026-01-02')`);
+      w.sql(`INSERT INTO worktrees VALUES ('w', 'p', '${w.wt}', 'branch', 'ready', NULL, '2026-01-02T03:04:05.678Z', 'work'), ('gone', 'p', '${join(w.root, "app/gone")}', 'branch', 'ready', NULL, '2026-01-02', NULL)`);
       w.sql(`INSERT INTO projects VALUES ('app', '${w.repo}')`);
     });
     const byPath = (list: Json[]) => [...list].sort((x, y) => (String(x.absPath) < String(y.absPath) ? -1 : 1));
@@ -326,6 +410,87 @@ describe("the disk", () => {
     }
     expect(() => rootsOfDatabase(join(w.base, "missing.db"), {})).toThrow();
     expect(await driver.call("rootsOfDatabase", { path: join(w.base, "missing.db"), now: NOW })).toEqual({ failed: true });
+  });
+
+  describe("the gate", () => {
+    type Gated = { name: string; change?: (w: World) => void; mode?: WorktreeGcMode; processes?: (w: World) => [string, string][]; unread?: string; noDb?: boolean; noTrash?: boolean; refuses?: string; preview?: boolean; road?: CleanupRoad; remote?: boolean; own?: string };
+    const own = (rel: string) => (w: World) => put(join(w.wt, rel), "only here");
+    const row = (w: World) => w.sql(`INSERT INTO worktrees VALUES ('w', 'p', '${w.wt}', 'branch', 'ready', NULL, '2026-01-02', 'work')`);
+    const sql = (text: string) => (w: World) => w.sql(text);
+    const local = (w: World) => commit(w.wt, "local.txt");
+    const recent = new Date(NOW - DAY / 2).toISOString();
+    const cases: Gated[] = [
+      { name: "saved in full" },
+      { name: "installed dependencies", change: (w) => { own("node_modules/a.js")(w); own("client/node_modules/b.js")(w); } },
+      { name: "a changed file", change: (w) => put(join(w.wt, "a.txt"), "changed") },
+      { name: "a file git never saw", change: own("new.txt") },
+      { name: "an ignored file only it has", change: own(".env") },
+      { name: "a video in an ignored folder", change: own("dist/final.mp4") },
+      { name: "a copy of the main checkout's", change: (w) => { own("data/report.html")(w); put(join(w.repo, "data/report.html"), "only here"); } },
+      { name: "a copy that differs", change: (w) => { own("data/report.html")(w); put(join(w.repo, "data/report.html"), "only herE"); } },
+      { name: "a precious copy", change: (w) => { own(".env")(w); put(join(w.repo, ".env"), "only here"); } },
+      { name: "a script output", change: (w) => { put(join(w.repo, ".git/info/exclude"), ".cache/checks/\n"); own(".cache/checks/server.tsbuildinfo")(w); } },
+      { name: "a link with a known name", change: (w) => { put(join(w.repo, ".git/info/exclude"), ".cache/checks/\n"); mkdirSync(join(w.wt, ".cache/checks"), { recursive: true }); symlinkSync(join(w.repo, "a.txt"), join(w.wt, ".cache/checks/relay.tsbuildinfo")); } },
+      { name: "a link of the main checkout", change: (w) => symlinkSync(join(w.wt, "a.txt"), join(w.repo, "from-main")) },
+      { name: "a commit on the local branch only", change: local },
+      { name: "a commit on another branch", change: (w) => { sh(w.wt, "checkout", "-q", "-b", "other"); local(w); } },
+      { name: "a branch ahead while the folder sits on main", change: (w) => { local(w); sh(w.wt, "checkout", "-q", "--detach", "main"); } },
+      { name: "a branch the remote deleted", change: (w) => { local(w); sh(w.repo, "push", "-q", "origin", "work"); sh(join(w.base, "origin.git"), "update-ref", "-d", "refs/heads/work"); } },
+      { name: "no remote", remote: false },
+      { name: "a remote that does not answer", change: (w) => { local(w); sh(w.repo, "remote", "set-url", "origin", join(w.base, "nowhere.git")); } },
+      { name: "a process inside", processes: (w) => [["vim", join(w.wt, "sub")]] },
+      { name: "processes unreadable", unread: "lsof" },
+      { name: "a running agent", change: (w) => w.sql(`INSERT INTO subagents VALUES ('${w.wt}', 'running', NULL, 'k')`) },
+      { name: "a resumable agent", change: (w) => w.sql(`INSERT INTO subagents VALUES ('${join(w.wt, "sub")}', 'retired', '${recent}', 'k')`) },
+      { name: "an open chat", change: sql("INSERT INTO topics VALUES ('t', 'w', NULL, 0, 'k')") },
+      { name: "an open card on the second chat", change: sql("INSERT INTO topics VALUES ('t1', 'w', NULL, 1, 'k1'), ('t2', 'w', NULL, 1, 'k2'); INSERT INTO tasks VALUES ('c1', 'done', 0, 't1', NULL), ('c2', 'review', 0, 't2', NULL)") },
+      { name: "an open card that delivers its branch", change: sql("INSERT INTO tasks VALUES ('c', 'todo', 0, NULL, 'work')") },
+      { name: "an open card whose attempt used it", change: sql("INSERT INTO tasks VALUES ('c', 'backlog', 0, NULL, NULL); INSERT INTO task_attempts VALUES ('c', 'w', 'running', NULL, NULL)") },
+      { name: "a closed card and an old agent", change: (w) => { w.sql("INSERT INTO tasks VALUES ('c', 'done', 0, NULL, 'work')"); w.sql(`INSERT INTO subagents VALUES ('${w.wt}', 'retired', '2026-01-01T00:00:00.000Z', 'k')`); sh(w.repo, "worktree", "lock", "--reason", "topics:work", w.wt); }, mode: "saved" },
+      { name: "somebody else's lock", change: (w) => sh(w.repo, "worktree", "lock", "--reason", "mine", w.wt) },
+      { name: "no registry", noDb: true },
+      { name: "not registered in git", change: (w) => rmSync(join(w.repo, ".git/worktrees"), { recursive: true }) },
+      { name: "no Trash", noTrash: true },
+      { name: "a Trash that refuses", refuses: "disk" },
+      { name: "a preview", preview: true },
+      { name: "a preview while only listing", preview: true, mode: "list", change: local },
+      { name: "only listing", mode: "list" },
+      { name: "remove takes local commits", mode: "remove", change: local },
+      { name: "remove keeps a dirty folder", mode: "remove", change: own("new.txt") },
+      { name: "remove lets regenerable names go", mode: "remove", change: own("dist/out.js") },
+      // Ignored files are another module's in Rust: the driver is told what it would find.
+      { name: "remove keeps a file of its own", mode: "remove", change: own(".env"), own: ".env" },
+      { name: "remove keeps a lock", mode: "remove", change: (w) => sh(w.repo, "worktree", "lock", "--reason", "topics:work", w.wt) },
+      { name: "a detached folder is named in the report", change: (w) => sh(w.wt, "checkout", "-q", "--detach"), road: "session-end" },
+    ];
+    for (const c of cases) test(c.name, async () => {
+      const [a, b] = twins((w) => { if (c.remote !== false) published(w); row(w); c.change?.(w); });
+      const mode = c.mode ?? "saved";
+      const road = c.road ?? "gc";
+      const branch = c.road === "session-end" ? null : "work";
+      const db = new Database(a.dbPath);
+      const processes = c.processes?.(a) ?? [];
+      const gate = createCleanupGate({
+        road, mode: () => mode, db: c.noDb ? null : db, reportDir: reportsOf(a),
+        trash: c.noTrash ? undefined : c.refuses ? async () => ({ ok: false, error: c.refuses }) : door(trashOf(a)),
+        readProcesses: async () => (c.unread ? { unread: c.unread } : processes.map(([command, cwd]) => ({ command, cwd }))),
+      });
+      const folder = { id: "w", path: a.wt, repo: a.repo, branch };
+      gate.begin();
+      const unsaved = await gate.unsaved(folder, { preview: c.preview });
+      const stayed = unsaved === null && !c.preview ? await gate.remove(folder) : null;
+      const report = await gate.report();
+      db.close();
+      const rust = await driver.call<{ unsaved: string | null; stayed: string | null; report: Json }>("gate", {
+        db: c.noDb ? null : b.dbPath, preview: c.preview === true, standIn: c.own ? { ownIgnored: { file: c.own } } : {}, remove: !c.preview, folder: { id: "w", path: b.wt, repo: b.repo, branch },
+        gate: { road, mode, reportDir: reportsOf(b), trash: c.noTrash ? null : trashOf(b), trashRefuses: c.refuses, processes: c.processes?.(b) ?? [], processesUnread: c.unread },
+      });
+      expect({ unsaved: norm(rust.unsaved, b), stayed: norm(rust.stayed, b) }).toEqual({ unsaved: norm(unsaved, a), stayed: norm(stayed, a) });
+      expect([report.removed.length, rust.report.trash]).toEqual([(rust.report.removed as unknown[]).length, report.trash]);
+      expect(written(b)).toEqual(written(a));
+      expect(left(b)).toEqual(left(a));
+      expect(refs(b)).toBe(refs(a));
+    });
   });
 
   test("HEAD, notices, worktrees of a repository", async () => {
@@ -387,21 +552,27 @@ describe("rounds:", () => {
       { name: "off", change: (w) => put(join(w.base, "disabled")) },
     ];
     const policy = { removeAfterDays: 7, slimAfterHours: 24 };
-    for (const round of rounds) test(round.name, async () => {
-      const [a, b] = twins(round.change);
+    const gated = (["saved", "remove"] as const).flatMap((gate) => rounds.map((r) => ({ ...r, gate, name: `${gate} gate: ${r.name}` })));
+    for (const round of [...rounds, ...gated] as Array<Round & { gate?: WorktreeGcMode }>) test(round.name, async () => {
+      const [a, b] = twins((w) => { if (round.gate) published(w); round.change?.(w); });
       const asked = (w: World): Json => ({ now: NOW + 30 * DAY, apply: true, open: [], openLater: [], ...round.ask?.(w) });
       const ask = asked(a) as { now: number; apply: boolean; open: string[] | null; openLater: string[] | null; refuse?: boolean; landed?: boolean; unlock?: boolean; unknown?: boolean };
       const log: string[] = [];
+      const db = new Database(a.dbPath);
+      const gate = round.gate && createCleanupGate({ road: "gc", mode: () => round.gate!, db, reportDir: reportsOf(a), trash: door(trashOf(a)), readProcesses: async () => [] });
       const report = await idle.runIdleSweep(idle.listWorktrees(a.repo), {
+        gate,
         now: ask.now, policy, apply: ask.apply, openPaths: ask.open, probeOpenPaths: () => ask.openLater,
         activeCardFor: () => (ask.unknown ? undefined : round.card ?? null), landedByPr: () => ask.landed === true, unlockTopicsLocks: ask.unlock,
         beforeRemove: () => !ask.refuse, listOnly: () => false, env: {}, switchDir: a.base, log: (line) => { log.push(line); },
       });
+      db.close();
       const rust = await driver.call("runIdleSweep", {
-        ...asked(b), repo: b.repo, policy, env: {}, switchDir: b.base, card: ask.unknown ? "unknown" : round.card ? { held: round.card } : "free",
+        ...asked(b), ...(round.gate ? { db: b.dbPath, gate: { mode: round.gate, reportDir: reportsOf(b), trash: trashOf(b) } } : {}), repo: b.repo, policy, env: {}, switchDir: b.base, card: ask.unknown ? "unknown" : round.card ? { held: round.card } : "free",
         standIn: round.own ? { ownIgnored: { file: round.own } } : {},
       });
       expect({ [round.name]: norm(rust, b) }).toEqual({ [round.name]: norm({ summary: idle.summarizeSweep(report), report, log }, a) });
+      expect(written(b)).toEqual(written(a));
       expect(left(b)).toEqual(left(a));
       expect(refs(b)).toBe(refs(a));
       expect(norm(idle.listWorktrees(b.repo), b)).toEqual(norm(idle.listWorktrees(a.repo), a));
@@ -447,7 +618,7 @@ describe("rounds:", () => {
     ];
     for (const [name, change] of changes) test(name, async () => {
       const [a, b] = twins((w) => {
-        w.sql(`INSERT INTO worktrees VALUES ('w', 'p', '${top(w)}', 'branch', 'ready', NULL, '${old}')`);
+        w.sql(`INSERT INTO worktrees VALUES ('w', 'p', '${top(w)}', 'branch', 'ready', NULL, '${old}', 'work')`);
         change(w);
       });
       const chatActive = (key: string) => key === "live";
@@ -467,6 +638,31 @@ describe("rounds:", () => {
         else expect(rust.acts).toEqual([]);
       }
       db.close();
+      expect(left(b)).toEqual(left(a));
+      expect(refs(b)).toBe(refs(a));
+    });
+
+    const gates = [["saved", true], ["remove", true], ["saved", false]] as const;
+    for (const [mode, hasTrash] of gates) for (const [name, change] of changes) test(`${mode} round${hasTrash ? "" : " with no Trash"}: ${name}`, async () => {
+      const [a, b] = twins((w) => {
+        published(w);
+        w.sql(`INSERT INTO worktrees VALUES ('w', 'p', '${top(w)}', 'branch', 'ready', NULL, '${old}', 'work')`);
+        change(w);
+        // The session that is over; one world has dropped the table of children.
+        if (name !== "no children table") w.sql(`INSERT INTO subagents VALUES ('${top(w)}', 'stopped', '${old}', 'done')`);
+      });
+      // A world whose table of children is gone cannot list the finished ones.
+      const db = new Database(a.dbPath);
+      const gate = createCleanupGate({ road: "session-end", mode: () => mode, db, reportDir: reportsOf(a), trash: hasTrash ? door(trashOf(a)) : undefined, readProcesses: async () => [] });
+      const bun = await reap.runSessionReapRound({ db, chatActive: (key) => key === "live", now: NOW, listOnly: gate.listOnly, gate, roots: [a.root], probeOpenPaths: async () => [], stopInside: async () => {}, env: {}, switchDir: a.base });
+      db.close();
+      const standIn = { tasks: name === "no registry" ? {} : tasksOf(b, ["w"]) };
+      const rust = await driver.call("reapRound", {
+        now: NOW, activeChats: ["live"], db: b.dbPath, roots: [b.root], openLater: [], env: {}, switchDir: b.base, standIn,
+        gate: { road: "session-end", mode, reportDir: reportsOf(b), trash: hasTrash ? trashOf(b) : null },
+      });
+      expect(rust).toEqual(bun);
+      expect(written(b)).toEqual(written(a));
       expect(left(b)).toEqual(left(a));
       expect(refs(b)).toBe(refs(a));
     });
@@ -493,16 +689,24 @@ describe("rounds:", () => {
         ? { unread: String(host.processesUnread) }
         : ((host.processes ?? []) as [string, string][]).map(([command, cwd]) => ({ command, cwd }))),
       worktreeManager: {
-        delete: async (id: string, opts: { deleteBranch?: boolean; includeForeign?: boolean; heldNow?: () => Promise<string | null> } = {}) => {
+        delete: async (id: string, opts: { deleteBranch?: boolean; includeForeign?: boolean; heldNow?: () => Promise<string | null>; takeFolder?: () => Promise<string | null> } = {}) => {
           const why = await opts.heldNow?.();
           if (why) { acts.push(`held ${id} ${why}`); return false; }
           acts.push(`delete ${id} branch=${opts.deleteBranch !== false} foreign=${opts.includeForeign === true}`);
           if (host.deleteError) throw new Error(String(host.deleteError));
-          return host.deleteRefused !== true;
+          if (host.deleteRefused === true) return false;
+          // The manager hands the gate a folder that is there, never one already gone.
+          const there = rows.some((r) => r.id === id && existsSync(String(r.absPath)));
+          const stayed = host.foldersStay || !there ? null : await opts.takeFolder?.();
+          if (stayed) { acts.push(`stays ${id} ${stayed}`); return false; }
+          return true;
         },
         isMaterialising: (id: string) => list("materialising").includes(id),
       },
       roots: () => host.roots as never,
+      reportDir: host.reportDir as string | undefined,
+      trash: host.trashRefuses ? async () => ({ ok: false, error: String(host.trashRefuses) }) : host.trash ? door(String(host.trash)) : undefined,
+      announce: async (paths) => { acts.push(`cleanup notice ${JSON.stringify(paths)}`); },
       externalActiveAt: (path) => list("externalActive").includes(path),
       projectStore: { get: (id) => projects.find((p) => p.id === id), list: () => projects },
       settings: () => host.settings as never,
@@ -531,7 +735,7 @@ describe("rounds:", () => {
   }
 
   describe("the collector", () => {
-    type Case = { name: string; change?: (w: World) => void; host?: (w: World) => Json; own?: Json; ask?: Json; sql?: string };
+    type Case = { name: string; change?: (w: World) => void; host?: (w: World) => Json; own?: Json; ask?: Json; sql?: string; saved?: boolean; remote?: boolean };
     const task = (status: string, more = "") => `INSERT INTO topics VALUES ('chat-one-two', 'w', NULL, 0, 'k'); INSERT INTO tasks VALUES ('t', '${status}', 0, 'chat-one-two', NULL); ${more}`;
     const quiet = "INSERT INTO task_comments VALUES ('t', 'comment', '2026-01-01T00:00:00.000Z');";
     const row = (w: World, more: Json = {}): Json => ({ id: "w", projectId: "p", absPath: w.wt, branchName: "work", mode: "branch", status: "ready", createdAtMs: 1000, ...more });
@@ -595,10 +799,30 @@ describe("rounds:", () => {
       { name: "vanished with our lock", host: () => ({ rows: [] }), change: (w) => { sh(w.repo, "worktree", "lock", "--reason", "topics:work", w.wt); rmSync(w.wt, { recursive: true, force: true }); } },
       { name: "vanished claude checkout", change: (w) => { sh(w.wt, "checkout", "-q", "--detach"); commit(w.wt, "alone.txt"); sh(w.repo, "worktree", "lock", "--reason", "claude-code:s", w.wt); rmSync(w.wt, { recursive: true, force: true }); } },
     ];
-    const previews: Case[] = cases.filter((c) => !c.ask).map((c) => ({ ...c, name: `preview: ${c.name}`, ask: { ask: "plan" } }));
-    for (const c of [...cases, ...previews]) test(c.name, async () => {
-      const [a, b] = twins((w) => { if (c.sql) w.sql(c.sql); c.change?.(w); });
-      const host = (w: World): Json => ({ settings, roots: { root: w.root, extraRoots: [] }, projects: [{ id: "p", slug: "app", path: w.repo }], rows: [row(w)], ...c.host?.(w) });
+    const saved = { ...settings, savedOnly: true };
+    const cleanups: Case[] = [
+      { name: "no Trash", sql: task("done"), host: () => ({ trash: null }) },
+      { name: "a Trash that refuses", sql: task("done"), host: () => ({ trashRefuses: "disk" }) },
+      { name: "a report of what went", sql: task("done"), host: (w) => ({ reportDir: reportsOf(w) }) },
+      { name: "the first round tells", sql: task("done"), host: (w) => ({ reportDir: reportsOf(w), settings: { ...saved, listOnly: true, firstRound: true, held: "primo giro" } }) },
+      { name: "a later listing round tells nothing", sql: task("done"), host: (w) => ({ reportDir: reportsOf(w), settings: { ...saved, listOnly: true, held: "primo giro" } }) },
+      { name: "a ghost and an expired quarantine", change: (w) => { put(join(w.root, "app/ghost/x")); ledger.writeRootSentinel(w.root); ledger.markFolderOwned(w.root, join(w.root, "app/ghost")); put(join(w.root, ".quarantine/2020-01-01/app/old/x.txt")); } },
+    ];
+    // Every case again with the default rule, on a repository with a remote.
+    const inSaved: Case[] = [...cases, ...cleanups].map((c) => ({ ...c, name: `saved: ${c.name}`, saved: true }))
+      .concat([
+        { name: "saved: local commits stay", saved: true, sql: task("done"), change: (w: World) => commit(w.wt, "b.txt"), host: (w: World) => ({ reportDir: reportsOf(w) }) },
+        { name: "saved: no remote", saved: true, remote: false, sql: task("done") },
+        { name: "saved: the branch is kept and the folder goes", saved: true, sql: task("done"), host: (w: World) => ({ reportDir: reportsOf(w) }) },
+      ]);
+    const all = [...cases, ...cleanups, ...inSaved];
+    const previews: Case[] = all.filter((c) => !c.ask).map((c) => ({ ...c, name: `preview: ${c.name}`, ask: { ask: "plan" } }));
+    for (const c of [...all, ...previews]) test(c.name, async () => {
+      const [a, b] = twins((w) => { if (c.saved && c.remote !== false) published(w); if (c.sql) w.sql(c.sql); c.change?.(w); });
+      const host = (w: World): Json => {
+        const made: Json = { settings, roots: { root: w.root, extraRoots: [] }, projects: [{ id: "p", slug: "app", path: w.repo }], rows: [row(w)], trash: trashOf(w), ...c.host?.(w) };
+        return c.saved ? { ...made, settings: { ...(made.settings as Json), savedOnly: true } } : made;
+      };
       const acts: string[] = [];
       const said = (kind: string) => (...parts: unknown[]) => {
         const line = parts.map((p) => (p instanceof Error ? p.message : String(p))).join(": ");
@@ -626,6 +850,7 @@ describe("rounds:", () => {
       // Reasons are a map in Bun and an ordered list in Rust.
       const reasons = (v: unknown) => (Array.isArray(v) ? v.map((s: Json | null) => s && Array.isArray(s.keptReasons) ? { ...s, keptReasons: Object.fromEntries(s.keptReasons as [string, number][]) } : s) : v);
       expect({ [c.name]: norm({ answer: reasons(rust.answer), acts: rust.acts }, b) }).toEqual({ [c.name]: norm({ answer: answer ?? null, acts }, a) });
+      expect({ [c.name]: written(b) }).toEqual({ [c.name]: written(a) });
       expect({ [c.name]: left(b) }).toEqual({ [c.name]: left(a) });
       expect({ [c.name]: refs(b) }).toEqual({ [c.name]: refs(a) });
     });
