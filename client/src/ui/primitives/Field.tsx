@@ -77,7 +77,6 @@ export function TextField({
   value: string;
   onChange: (v: string) => void;
   placeholder?: string;
-  /** `password`: masked, and no offer to remember or correct it. */
   type?: 'text' | 'search' | 'email' | 'number' | 'date' | 'time' | 'datetime-local' | 'password';
   icon?: LucideIcon;
   hint?: ReactNode;
