@@ -29,6 +29,12 @@ case "$1" in
     exit 0 ;;
   api)
     case "$*" in
+      *rerun-failed-jobs*) echo "$*" >> "$STATE/reruns"; exit "${RERUN_EXIT:-0}" ;;
+      *workflows/ci.yml/runs*) # the CI run of the PR commit; a re-run moves it to attempt 2
+        all="$*"; filter="${all#*--jq }"; attempt="${CI_ATTEMPT:-1}"; concl="${CI_CONCLUSION:-}"
+        if [ -f "$STATE/reruns" ]; then attempt=2; concl="${CI_AFTER_RERUN-$concl}"; fi
+        status=completed; [ -z "$concl" ] && status=in_progress
+        echo "{\"workflow_runs\":[{\"id\":99,\"run_attempt\":$attempt,\"status\":\"$status\",\"conclusion\":\"$concl\"}]}" | jq -r "$filter"; exit 0 ;;
       *head_sha=*) # real shape of actions/runs: only a CI run on the PR commit, verdict never listed
         all="$*"; filter="${all#*--jq }"; n="${CI_RUNS:-1}"; runs=""
         for ((i = 0; i < n; i++)); do runs="$runs{\"head_sha\":\"deadbeef\",\"event\":\"pull_request\",\"status\":\"in_progress\"},"; done
@@ -106,6 +112,24 @@ out=$(STATE=$d QUEUE_SIZES=2 PR_STATE="OPEN " CI_RUNS=1 MG_RUNS=1 PATH="$tmp/bin
   bash "$here/bot-push-main.sh" 2>&1); rc=$?
 if [ "$rc" = 4 ] && [ ! -f "$d/closed" ] && [ ! -f "$d/dequeued" ]; then echo "ok   ci-running-no-verdict-is-not-aborted"
 else echo "FAIL ci-running-no-verdict: exit $rc, closed=$([ -f "$d/closed" ] && echo y || echo n): $out"; fail=1; fi
+# A red CI on the version PR (card ead35dda): re-run once, then close. The deadline is
+# 60 min away: a case that waits for it does not end here (timeout 20 = FAIL).
+red_case() { # <name> <CI_CONCLUSION> <CI_AFTER_RERUN> <CI_ATTEMPT> <RERUN_EXIT> <want reruns> <want closed y|n> <PR_OPEN>
+  local d="$tmp/$1"; mkdir -p "$d"
+  out=$(STATE=$d QUEUE_SIZES=2 PR_STATE="OPEN " PR_OPEN="$8" CI_CONCLUSION="$2" CI_AFTER_RERUN="$3" CI_ATTEMPT="$4" RERUN_EXIT="$5" \
+    PATH="$tmp/bin:$PATH" RUNNER_TEMP="$d" GITHUB_REPOSITORY=o/r BOT_PUSH_WAIT_QUEUE=1 BOT_PUSH_ENQUEUE=1 \
+    BOT_PUSH_POLL_SEC=1 BOT_PUSH_ENQUEUE_TIMEOUT_MIN=60 timeout 20 bash "$here/bot-push-main.sh" 2>&1); rc=$?
+  local reruns closed=n; reruns=$(grep -c . "$d/reruns" 2>/dev/null || true); [ -f "$d/closed" ] && closed=y
+  # A green re-run keeps waiting for the merge: only the timeout of this test ends it.
+  local want_rc=4; [ "$7" = n ] && want_rc=124
+  if [ "$rc" = "$want_rc" ] && [ "${reruns:-0}" = "$6" ] && [ "$closed" = "$7" ]; then echo "ok   $1"
+  else echo "FAIL $1: exit $rc (want $want_rc), reruns ${reruns:-0} (want $6), closed $closed (want $7): $out"; fail=1; fi
+}
+red_case red-pr-is-rerun-then-closed failure failure 1 0 1 y ""
+red_case red-open-pr-from-an-earlier-tick-is-rerun failure failure 1 0 1 y 7
+red_case red-pr-already-rerun-is-closed timed_out "" 2 0 0 y 7
+red_case refused-rerun-closes-the-pr failure failure 1 1 1 y ""
+red_case green-after-the-rerun-keeps-waiting failure success 1 0 1 n ""
 enqueue_case busy-queue-pr-dropped-retries 4 "CLOSED " "" 2 1
 [ "$(cat "$tmp/busy-queue-bump-goes-through-the-queue/result" 2>/dev/null)" = abc123 ] || { echo "FAIL merge commit not reported"; fail=1; }
 # An unreadable queue stays red even with the enqueue mode on.
