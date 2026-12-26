@@ -2,14 +2,15 @@
 //! network. A fact that could not be read stops at the first place it is needed:
 //! the answer is then "wait", never an action.
 
-use super::{ReviewCi, ActionKey, CardFacts, ChecksState, Decision, Fact, LandState, PrState, ReviewState, Status, Step, TurnState};
+use super::{ActionKey, CardFacts, ChecksState, Decision, Fact, LandState, NoCodeVerdict, PrState, ReviewCi, ReviewState, Status, Step, TurnState};
 
 pub const RETRY_UNREADABLE_MS: i64 = 5 * 60_000;
 pub const RETRY_BUSY_MS: i64 = 5 * 60_000;
 pub const RETRY_DEPENDENCY_MS: i64 = 30 * 60_000;
 pub const PERSON_REMINDER_MS: i64 = 24 * 60 * 60_000;
-/// A machine fault is rerun this many times, then a person looks.
-pub const MAX_CI_ATTEMPTS: i64 = 3;
+/// A machine fault is rerun this many times per commit, then a person looks (KANBAN-RECON-07).
+pub const MAX_CI_ATTEMPTS: i64 = 6;
+pub const CI_RETRY_MS: i64 = 10 * 60_000;
 
 pub fn same_commit(a: Option<&str>, b: Option<&str>) -> bool {
     let (Some(a), Some(b)) = (a.filter(|s| !s.is_empty()), b.filter(|s| !s.is_empty())) else { return false };
@@ -17,13 +18,17 @@ pub fn same_commit(a: Option<&str>, b: Option<&str>) -> bool {
     n >= 7 && a.as_bytes()[..n].eq_ignore_ascii_case(&b.as_bytes()[..n])
 }
 
+/// Why a card is sent back for its conflict: the port tells this bounce from a rejection by it.
+pub const CONFLICT_BOUNCE_REASON: &str = "the branch conflicts with main";
 /// Head of the reason of a send-back for a red pull request CI.
 pub const PR_CI_RED_REASON: &str = "the pull request CI is red";
 /// Reason of a review started although the pull request CI could not be read.
 pub const REVIEW_CI_UNREAD_REASON: &str = "no review of the delivered commit, pull request CI not read";
 
 pub fn decide(f: &CardFacts, now: i64) -> Decision {
-    let wait_after = |reason: String, after: i64| Decision::Wait { reason, resume_at: now + after };
+    let until = |reason: &str, resume_at: i64| Decision::Wait { reason: reason.into(), resume_at, busy: false };
+    let wait_after = |reason: String, after: i64| Decision::Wait { reason, resume_at: now + after, busy: false };
+    let busy = |reason: &str| Decision::Wait { reason: reason.into(), resume_at: now + RETRY_BUSY_MS, busy: true };
     let wait = |reason: &str| wait_after(reason.into(), RETRY_BUSY_MS);
     let person = |reason: String| Decision::Person { reason, resume_at: now + PERSON_REMINDER_MS };
     let unread = |name: &str, why: &str| wait_after(format!("cannot read {name}: {why}"), RETRY_UNREADABLE_MS);
@@ -47,8 +52,11 @@ pub fn decide(f: &CardFacts, now: i64) -> Decision {
         return Decision::None;
     }
 
+    if f.holds.taken {
+        return person("a person took the card".into());
+    }
     if *read!(f.turn, "the agent's turn") == TurnState::Live {
-        return wait("an agent is at work");
+        return busy("an agent is at work");
     }
     if let Some(question) = f.holds.question.as_deref().filter(|q| !q.is_empty()) {
         return person(format!("a question for a person: {question}"));
@@ -56,8 +64,8 @@ pub fn decide(f: &CardFacts, now: i64) -> Decision {
     if f.holds.bounce_cap {
         return person("the bounce cap left the card to a person".into());
     }
-    if let Some(until) = f.holds.deferred_until.filter(|until| *until > now) {
-        return Decision::Wait { reason: "declared wait".into(), resume_at: until };
+    if let Some(at) = f.holds.deferred_until.filter(|at| *at > now) {
+        return until("declared wait", at);
     }
     if f.holds.blocked {
         return wait_after("waiting on another card".into(), RETRY_DEPENDENCY_MS);
@@ -66,12 +74,19 @@ pub fn decide(f: &CardFacts, now: i64) -> Decision {
         return person("parked in backlog until a person moves it to todo".into());
     }
 
+    let owners = &f.policy.owners;
     if matches!(f.status, Status::Todo | Status::InProgress) {
+        if owners.work == "person" {
+            return person("the work is a person's".into());
+        }
+        if let Some(why) = f.holds.handed_over.as_deref().filter(|w| f.status == Status::InProgress && !w.is_empty()) {
+            return wait(why);
+        }
         if !f.policy.dispatch_on {
             return wait_after("dispatch is off or paused for this board".into(), RETRY_DEPENDENCY_MS);
         }
-        if let Some(until) = read!(f.quota, "the quota").filter(|until| *until > now) {
-            return Decision::Wait { reason: "the model quota is spent".into(), resume_at: until };
+        if let Some(at) = read!(f.quota, "the quota").filter(|at| *at > now) {
+            return until("the model quota is spent", at);
         }
         if let Some(block) = read!(f.machine, "the machine").as_deref().filter(|b| !b.is_empty()) {
             return wait(&format!("no room to start an agent: {block}"));
@@ -82,14 +97,26 @@ pub fn decide(f: &CardFacts, now: i64) -> Decision {
 
     // Review.
     let Some(commit) = f.commit.as_deref().filter(|c| !c.is_empty()) else {
-        return person("delivered without a commit: a person closes it".into());
+        let Some(no_code) = &f.no_code else { return person("delivered without a commit: a person closes it".into()) };
+        let proof = read!(*no_code, "the delivery without code");
+        if f.holds.open_steps {
+            return person("the card still has open steps".into());
+        }
+        return match proof.verdict {
+            NoCodeVerdict::Wait => wait_after(proof.why.clone(), RETRY_DEPENDENCY_MS),
+            NoCodeVerdict::Close => act(Step::Close, &proof.why),
+            NoCodeVerdict::Person => person(proof.why.clone()),
+        };
     };
     if *read!(f.land, "the land queue") == LandState::Queued {
-        return wait("a merge is already in progress");
+        return busy("a merge is already in progress");
     }
     let branch = read!(f.branch, "git");
     let pr = read!(f.pr, "GitHub");
     if branch.on_main || pr.state == PrState::Merged {
+        if let Some(outside) = branch.outside.as_deref().filter(|o| !o.is_empty()) {
+            return person(format!("the branch also has commit {}, which is not on main", outside.get(..10).unwrap_or(outside)));
+        }
         return act(Step::Close, "the delivered commit is already on main");
     }
     if !branch.exists {
@@ -99,7 +126,37 @@ pub fn decide(f: &CardFacts, now: i64) -> Decision {
         return person("the card still has open steps".into());
     }
     if pr.conflicting {
-        return act(Step::Bounce, "the branch conflicts with main");
+        if owners.conflict == "person" {
+            return person("the conflict with main is a person's to resolve".into());
+        }
+        if f.conflict_stuck {
+            return person("the conflict with main is still there after the capped rounds".into());
+        }
+        return act(Step::Bounce, CONFLICT_BOUNCE_REASON);
+    }
+
+    // A red of the machine is rerun whether or not the board declares a bar: a merge needs the pull request green.
+    if let Some(ci) = f.checks.known().filter(|c| same_commit(c.commit.as_deref(), Some(commit))) {
+        let head = ci.head.as_deref().filter(|h| !h.is_empty());
+        if (head.is_some() || f.policy.checks_declared) && ci.state == ChecksState::FailInfra {
+            if ci.attempt >= MAX_CI_ATTEMPTS {
+                let why = ci.why.as_deref().filter(|w| !w.is_empty()).map(|w| format!(": {w}")).unwrap_or_default();
+                return person(format!("CI failed for a machine reason {} times on this commit{why}", ci.attempt));
+            }
+            let again = ci.failed_at.unwrap_or(0) + CI_RETRY_MS;
+            if ci.attempt > 0 && again > now {
+                return until("CI failed for a machine reason: rerun soon", again);
+            }
+            return Decision::Act {
+                step: Step::RerunCi,
+                commit: head.unwrap_or(commit).into(),
+                round: ci.attempt,
+                reason: "CI failed for a reason outside the code".into(),
+            };
+        }
+        if head.is_some() && ci.state == ChecksState::Running && !matches!(f.review_ci, Some(ReviewCi::Expired { .. })) {
+            return busy("CI is running on the pull request");
+        }
     }
 
     if f.policy.checks_declared {
@@ -108,19 +165,18 @@ pub fn decide(f: &CardFacts, now: i64) -> Decision {
             return act(Step::MeasureChecks, "no verdict on the delivered commit");
         }
         match c.state {
-            ChecksState::Running => return wait("checks are running"),
-            ChecksState::FailInfra => {
-                if c.attempt >= MAX_CI_ATTEMPTS {
-                    return person(format!("CI failed for a machine reason {} times on this commit", c.attempt));
-                }
-                return act_round(Step::RerunCi, "CI failed for a reason outside the code", c.attempt);
-            }
+            ChecksState::Running => return busy("checks are running"),
             ChecksState::Fail => return act(Step::Bounce, "checks are red on the delivered commit"),
             _ => {}
         }
     }
 
-    if f.policy.review_required {
+    if owners.review == "person" {
+        let r = read!(f.review, "the review");
+        if r.state != ReviewState::Pass || !same_commit(r.commit.as_deref(), Some(commit)) {
+            return person("waiting for a person's review".into());
+        }
+    } else if f.policy.review_required {
         let r = read!(f.review, "the review");
         if !same_commit(r.commit.as_deref(), Some(commit)) || r.state == ReviewState::None {
             // The reviewer starts on a green pull request only.
@@ -133,7 +189,7 @@ pub fn decide(f: &CardFacts, now: i64) -> Decision {
             };
         }
         if r.state == ReviewState::Running {
-            return wait("the review is running");
+            return busy("the review is running");
         }
         if r.state == ReviewState::Reject {
             return act(Step::Bounce, "the review rejected the delivery");
@@ -146,7 +202,8 @@ pub fn decide(f: &CardFacts, now: i64) -> Decision {
     if pr.behind {
         return act(Step::RebaseBase, "the branch is behind main");
     }
-    act(Step::Merge, "green, approved, not on main yet")
+    // Round 0: the retries of a merge are counted per commit, whatever the work round.
+    act_round(Step::Merge, "green, approved, not on main yet", 0)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -154,13 +211,15 @@ pub enum EffectState {
     Present,
     InFlight,
     Absent,
+    /// The card moved on: the request is over, whatever came of it.
+    Moot,
     Unknown,
 }
 
 /// Is the effect of `key` already in the state? Asked before redoing anything
 /// after a restart (KANBAN-RECON-02).
 pub fn effect_state(key: &ActionKey, f: &CardFacts) -> EffectState {
-    use EffectState::{Absent, InFlight, Present, Unknown};
+    use EffectState::{Absent, InFlight, Moot, Present, Unknown};
     let closed = f.status == Status::Done || f.archived;
     // Sent back, another commit, or closed: a step on a delivery either happened or is moot.
     let moved = closed
@@ -208,11 +267,14 @@ pub fn effect_state(key: &ActionKey, f: &CardFacts) -> EffectState {
             })
         }
         Step::RerunCi => {
-            if moved {
+            // Keyed by the commit the runs are about, which a realigned pull request moves past the delivery.
+            if closed || f.status != Status::Review {
                 return Present;
             }
             from(&f.checks, |c| {
-                if c.state == ChecksState::Running {
+                if !same_commit(c.head.as_deref().or(c.commit.as_deref()), Some(&key.commit)) {
+                    Present
+                } else if c.state == ChecksState::Running {
                     InFlight
                 } else if matches!(c.state, ChecksState::Pass | ChecksState::Fail) || c.attempt > key.round {
                     Present
@@ -235,16 +297,22 @@ pub fn effect_state(key: &ActionKey, f: &CardFacts) -> EffectState {
             from(&f.pr, |p| if p.behind { Absent } else { Present })
         }
         Step::Merge => {
-            if closed || f.status != Status::Review {
+            if closed {
                 return Present;
             }
-            let (Some(branch), Some(pr), Some(land)) = (f.branch.known(), f.pr.known(), f.land.known()) else { return Unknown };
-            // The commit that was asked to merge, not whatever the card delivers now.
-            if !moved && (branch.on_main || pr.state == PrState::Merged) {
-                Present
-            } else if *land == LandState::Queued {
-                InFlight
-            } else if moved {
+            match f.land.known() {
+                None => return Unknown,
+                Some(LandState::Queued) => return InFlight,
+                Some(LandState::Idle) => {}
+            }
+            // Sent back without landing: the attempt stays counted against its commit.
+            if f.status != Status::Review {
+                return Moot;
+            }
+            let (Some(branch), Some(pr)) = (f.branch.known(), f.pr.known()) else { return Unknown };
+            if moved {
+                Moot
+            } else if branch.on_main || pr.state == PrState::Merged {
                 Present
             } else {
                 Absent
