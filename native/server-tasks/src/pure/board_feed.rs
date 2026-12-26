@@ -2,8 +2,8 @@
 
 use serde_json::{Map, Value};
 
-pub const FEED_OMITTED_TASK_FIELDS: [&str; 18] = [
-    "chatId", "checksCommit", "claudeTaskId", "delegatedStartCapabilityId", "deployCommandAtPropose", "dispatchAttempts",
+pub const FEED_OMITTED_TASK_FIELDS: [&str; 17] = [
+    "chatId", "checksCommit", "claudeTaskId", "delegatedStartCapabilityId", "deployCommandAtPropose",
     "dispatchDeferredUntil", "dispatchWeight", "doneActor", "landingCheckedAt", "modelEffort", "previewRejected",
     "runInitiatorDeviceId", "runInitiatorPersonId", "urlProbeCheckedAt", "waitReason", "waitSince", "waitStreak",
 ];
