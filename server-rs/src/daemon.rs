@@ -235,7 +235,7 @@ fn authorized(control: &Control, caller: Caller, headers: &HeaderMap) -> Option<
 }
 
 fn not_wired(what: &str) -> Response<Body> {
-    eprintln!("[solo] not ported: not wired: {what}");
+    topics_server_app::say_not_ported(&format!("not wired: {what}"));
     reply(StatusCode::NOT_IMPLEMENTED, json!({ "error": format!("not wired: {what}") }))
 }
 

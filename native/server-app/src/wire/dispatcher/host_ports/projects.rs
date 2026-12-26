@@ -158,7 +158,7 @@ impl DispatcherHost {
         census.active_at(path).into_iter().map(|s| json!({ "cwd": s.cwd, "branch": s.branch })).collect()
     }
 
-    fn census(&self) -> Option<Arc<ExternalSessionsService>> {
+    pub(in crate::wire::dispatcher) fn census(&self) -> Option<Arc<ExternalSessionsService>> {
         if let Some(found) = self.app.services.find::<ExternalSessionsService>() {
             return Some(found);
         }

@@ -385,6 +385,30 @@ async fn read_cards(app: &Arc<App>) -> Result<Vec<Value>, String> {
     Ok(tasks.clone())
 }
 
+/// The hub's list of items waiting goes into Topics' own inbox, and the bell
+/// shows the inbox. `None` when there is no inbox.
+pub(crate) fn ingest_hub_waiting(app: &App, hub_items: Option<&Vec<Value>>) -> Option<Value> {
+    let waiting = app.services.find::<Mutex<WaitingStore>>()?;
+    let mut waiting = locked(&waiting);
+    if let Some(items) = hub_items {
+        waiting.ingest_hub_items(items);
+    }
+    let cards = app.services.find::<Notices>().map(|n| locked(&n.cards).clone()).unwrap_or_default();
+    // The bell must not show an item whose card already left review.
+    waiting.sync_cards(Some(&|id: &str| cards.get(id).cloned()));
+    Some(Value::Array(waiting.list()))
+}
+
+/// The cards the inbox reads an item's card from.
+pub(crate) async fn refresh_waiting_cards(app: &Arc<App>) {
+    if app.services.find::<Notices>().is_none() {
+        return;
+    }
+    if let Err(error) = read_cards(app).await {
+        eprintln!("[attention] a waiting item is not tied to its card: {error}");
+    }
+}
+
 fn needs_you_rows(app: &App, tasks: &[Value]) -> Vec<Value> {
     let notices = app.services.get::<Notices>();
     let cards: Vec<Value> = ["review", "backlog", "todo", "in_progress"]
@@ -486,12 +510,14 @@ async fn waiting_write(app: Arc<App>, bytes: Bytes) -> Response {
                 }
             }
         }
+        crate::wire::system_around::read_back_hub(&app).await;
         return Reply::json(json!({ "ok": true }));
     }
     if let Some(why) = validate_waiting_open(&body, &WAITING_KINDS) {
         return Reply::json_status(400, json!({ "error": why }));
     }
     let item = locked(&waiting).open(&body, None, None);
+    crate::wire::system_around::read_back_hub(&app).await;
     let mut answer = json!({ "ok": true });
     if let (Some(answer), Some(item)) = (answer.as_object_mut(), item.as_object()) {
         answer.extend(item.clone());

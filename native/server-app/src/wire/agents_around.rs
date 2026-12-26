@@ -49,7 +49,7 @@ use crate::App;
 fn say_once(line: &str) {
     static SAID: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
     if SAID.lock().unwrap_or_else(|p| p.into_inner()).insert(line.to_string()) {
-        eprintln!("[solo] not ported: {line}");
+        crate::say_not_ported(line);
     }
 }
 
