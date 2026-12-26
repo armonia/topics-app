@@ -107,6 +107,12 @@ export interface AutomationCardRequest extends Omit<RepeatedRequest, "by"> {
   allowDuplicate?: boolean;
   /** Only an identical title or cause is a repeat: titles that differ in a machine name are not. */
   noNearTitle?: boolean;
+  /**
+   * A closed card stays closed when the repeated request says nothing the card
+   * has not already heard. For callers that send requests; the server's own
+   * probes leave it off, because the same text after a green check is a relapse.
+   */
+  keepClosedWhenNothingNew?: boolean;
   /** Refuse (409) instead of warning. Defaults to `automationGateEnforced()`. */
   enforce?: boolean;
 }
@@ -230,7 +236,16 @@ export function gateAutomationCard(
   const windowDays = recurrenceWindowDays();
   if (fingerprint && windowDays > 0 && svc.findClosedTwin && svc.update) {
     const closed = svc.findClosedTwin({ projectId: req.projectId, fingerprint, sinceMs: now - windowDays * 86_400_000, rootsOnly: req.rootsOnly });
-    if (closed) return { kind: "merged", task: reopenRecurring(svc as ReopenSvc, closed, req, text) };
+    if (closed) {
+      if (req.keepClosedWhenNothingNew && declaredFingerprint && !bringsNewFacts(svc, closed, req, text)) {
+        svc.addComment({
+          taskId: closed.id, author: "system", kind: "service", quiet: true, once: true, projectId: req.projectId,
+          content: `Same request from ${req.createdBy} with no new facts: the card stays closed.`,
+        });
+        return { kind: "merged", task: closed };
+      }
+      return { kind: "merged", task: reopenRecurring(svc as ReopenSvc, closed, req, text) };
+    }
   }
   const monitored = req.createdBy.startsWith("cron:") && !!declaredFingerprint;
   const enforce = req.enforce ?? automationGateEnforced();
@@ -251,6 +266,23 @@ export function gateAutomationCard(
   }
   const derived = !declaredFingerprint && fingerprint ? { fingerprint } : {};
   return warning ? { kind: "proceed", warning, ...derived } : { kind: "proceed", ...derived };
+}
+
+/**
+ * False when the closed card already holds this very request: as its own
+ * description or as an earlier recurrence. A request without a description
+ * always counts as new: some callers PATCH the facts in right after the POST,
+ * so the title alone cannot say nothing changed.
+ */
+function bringsNewFacts(svc: Pick<TaskService, "get">, closed: Task, req: AutomationCardRequest, text: string): boolean {
+  const norm = (value: string): string => value.slice(0, REPEATED_DESCRIPTION_MAX_CHARS).replace(/\s+/g, " ").trim().toLowerCase();
+  const description = (req.description ?? "").trim();
+  if (!description) return true;
+  const said = norm(description);
+  const heard = (svc.get(closed.id, { projectId: req.projectId })?.comments ?? [])
+    .filter((c) => c.content.startsWith(RECURRENCE_NOTE_PREFIX))
+    .map((c) => c.content.slice(c.content.indexOf(": ") + 2));
+  return ![closed.description ?? "", ...heard].some((known) => norm(known) === said);
 }
 
 type ReopenSvc = Pick<TaskService, "get" | "addComment" | "update">;

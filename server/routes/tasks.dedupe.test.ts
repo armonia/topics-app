@@ -2,7 +2,7 @@
  * A request that repeats an OPEN card is absorbed by that card: 200 with
  * `deduped: true`, a service comment carrying the repeated text, no new card.
  * A merely similar title keeps the 409, a finished card is history.
- * @covers BOARD-DEDUPE-01
+ * @covers BOARD-DEDUPE-01, BOARD-RECUR-01
  */
 import { describe, expect, test, beforeEach, afterEach } from "bun:test";
 import type { Database } from "bun:sqlite";
@@ -181,6 +181,44 @@ describe("a recurring automation signal reopens its closed card", () => {
     expect(rowOf(id).status).toBe("todo");
     expect(notes(id).some((n) => n.startsWith("Ricomparso (2° volta)") && n.includes("run 42 failed"))).toBe(true);
     expect((db.prepare("SELECT COUNT(*) AS n FROM tasks").get() as { n: number }).n).toBe(1);
+  });
+
+  const repeat = (description: string, keepClosedWhenNothingNew = true) => gateAutomationCard(svc, {
+    projectId: board, text: "CI rossa su main", description, createdBy: "cron:main-ci", fingerprint: "main-ci:p", keepClosedWhenNothingNew,
+  });
+  const describeCard = (id: string, description: string) => db.run("UPDATE tasks SET description = ? WHERE id = ?", [description, id]);
+
+  test("an identical request leaves the concluded card closed, with one note", () => {
+    const id = closedCard();
+    describeCard(id, "Evaluate the new model");
+    expect(repeat("  evaluate the NEW model ")).toMatchObject({ kind: "merged", task: { id, status: "done" } });
+    repeat("Evaluate the new model");
+    expect(rowOf(id).status).toBe("done");
+    expect(notes(id).filter((n) => n.includes("stays closed"))).toHaveLength(1);
+  });
+
+  test("new facts reopen it, and the same facts again after that do not", () => {
+    const id = closedCard();
+    describeCard(id, "run 41 failed");
+    repeat("run 42 failed");
+    expect(rowOf(id).status).toBe("todo");
+    db.run("UPDATE tasks SET status = 'done' WHERE id = ?", [id]);
+    repeat("run 42 failed");
+    expect(rowOf(id).status).toBe("done");
+  });
+
+  test("a request without a description reopens: its facts may follow in a PATCH", () => {
+    const id = closedCard();
+    describeCard(id, "run 41 failed");
+    repeat("");
+    expect(rowOf(id).status).toBe("todo");
+  });
+
+  test("a probe that does not ask for it reopens on the same text", () => {
+    const id = closedCard();
+    describeCard(id, "disk is not encrypted");
+    repeat("disk is not encrypted", false);
+    expect(rowOf(id).status).toBe("todo");
   });
 
   test("an archived card is a decision: a new card is allowed", () => {
