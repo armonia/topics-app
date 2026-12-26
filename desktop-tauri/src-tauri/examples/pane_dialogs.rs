@@ -125,8 +125,9 @@ fn main() {
                 check("prompt default", ask(&view, "prompt('e','preset')", "OK", None), true, "preset");
                 check("prompt typed", ask(&view, "prompt('f','preset')", "OK", Some("typed")), true, "typed");
                 check("prompt Cancel", ask(&view, "prompt('g')", "Cancel", None), true, "null");
-                // Tick the box a repeated dialog carries: the next one is silent.
-                check("mute", ask(&view, "confirm('h')", "Stop this page from opening dialogs", None), true, "pending");
+                // Tick the box a repeated dialog carries: the next one is silent. The
+                // tick alone closes nothing, so the page is still stopped.
+                check("mute", ask(&view, "confirm('h')", "Stop this page from opening dialogs", None), true, "no answer");
                 let pressed = press(&view, "OK", None);
                 std::thread::sleep(Duration::from_millis(800));
                 check("muted answer", (pressed, run(&view, "window.r")), true, "true");
