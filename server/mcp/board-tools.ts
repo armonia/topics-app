@@ -3,6 +3,7 @@ import { PARKED_WAITED_OUT, acceptanceBarLine } from "../../shared/board";
 import { questionAsksHuman } from "../../shared/board-questions";
 import { commentAuthorLabel } from "../../shared/comment-author";
 import { archivedSentence } from "../../shared/card-merge-note";
+import { pickFeedback } from "../services/delivery-feedback";
 import { httpJson } from "./topics-http";
 import type { ParsedArgs } from "./topics-http";
 import { assertPicturesAttached } from "./human-prompt-tools";
@@ -172,6 +173,20 @@ export async function callCreateTask(
   return `created task ${res?.id ?? "?"} [${res?.status ?? "backlog"}]${nested}: ${toolArgs.text}`;
 }
 
+/**
+ * The thread as both readers print it. A comment the delivery has to answer
+ * carries its tag: the kickoff only names the tags, so without it here the
+ * agent cannot tell which text each one stands for. Same pick as the gate.
+ */
+function threadLines(comments: NonNullable<GetTaskResp["comments"]>): string[] {
+  const rows = comments.map((c) => ({ id: c.id ?? "", author: c.author ?? "", content: c.content ?? "", kind: c.kind, createdAt: c.createdAt ?? "" }));
+  const tags = new Map(pickFeedback(rows).map((f) => [f.commentId, f.tag]));
+  return rows.map((c) => {
+    const tag = tags.get(c.id);
+    return `  ${tag ? `[${tag}] ` : ""}${commentAuthorLabel(c.author).label}: ${c.content}`;
+  });
+}
+
 export async function callGetTask(
   args: ParsedArgs,
   toolArgs: { task_id?: unknown },
@@ -199,7 +214,7 @@ export async function callGetTask(
   // Same derived label the board prints. Reading the raw author here handed the
   // model a truncated task title as the name of the speaker, on every thread
   // written before 13/08/2026.
-  for (const c of comments) parts.push(`  ${commentAuthorLabel(c.author).label}: ${c.content ?? ""}`);
+  parts.push(...threadLines(comments));
   return parts.join("\n");
 }
 
@@ -448,9 +463,7 @@ export async function callGetGlobalTask(
   const comments = Array.isArray(res?.comments) ? res.comments : [];
   if (!comments.length) return `${lines.join("\n")}\n(no comments)`;
   lines.push("comments:");
-  for (const comment of comments) {
-    lines.push(`  ${commentAuthorLabel(comment.author).label}: ${comment.content ?? ""}`);
-  }
+  lines.push(...threadLines(comments));
   return lines.join("\n");
 }
 
