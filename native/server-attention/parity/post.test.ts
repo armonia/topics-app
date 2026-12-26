@@ -4,6 +4,8 @@
  *
  *   cargo build --release --manifest-path native/server-attention/Cargo.toml
  *   bun test ./native/server-attention/parity/post.test.ts
+ *
+ * @covers RUSTSRV-01
  */
 import { Database } from "bun:sqlite";
 import { afterAll, describe, expect, test } from "bun:test";
