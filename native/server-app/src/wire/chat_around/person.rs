@@ -102,6 +102,20 @@ impl Person {
         verdict.unwrap_or(false)
     }
 
+    /// `isSignedByThisApp`: the key of the app of this machine signed this very
+    /// request; no passkey and no missing key stands in. Blocking, as `verified`.
+    pub fn signed_by_this_app(&self, method: &str, target: &str, headers: &HeaderMap, body: &[u8]) -> bool {
+        let request = PersonRequest::new(method, &format!("http://localhost{target}"), headers_of(headers), Some(body.to_vec()), false);
+        let home = Self::home();
+        self.prepare(&request.headers);
+        let handle = tokio::runtime::Handle::current();
+        let verdict = self.app.ctx.db.read_blocking(|db| {
+            let context = PersonContext { db: Some(db), home: &home, now: now_ms() as f64, require_signature: None };
+            Ok(handle.block_on(person_signature::is_signed_by_this_app(&request, &context, self)))
+        });
+        verdict.unwrap_or(false)
+    }
+
     /// `isPersonForOwnSetting`: a verified person, or the interface itself while
     /// no key of the person is enrolled and no signature is required.
     pub fn own_setting(&self, method: &str, target: &str, headers: &HeaderMap, body: &[u8]) -> bool {

@@ -16,6 +16,7 @@ pub mod commit;
 pub mod exec;
 mod files;
 mod git;
+pub mod home;
 pub mod host;
 mod media;
 mod native;
@@ -28,7 +29,7 @@ pub mod watch;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-pub use files::invalidate_file_tree;
+pub use files::{invalidate_file_tree, HEAVY_DIRS};
 pub use trash::{has_trash, move_to_trash, move_to_trash_dir};
 pub use git::{invalidate_status, refresh_status};
 pub use native::snapshots as native_snapshots;
