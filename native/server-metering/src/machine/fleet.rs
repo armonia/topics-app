@@ -79,6 +79,20 @@ mod mac {
         rusage(pid).map(|i| i.ri_resident_size).filter(|b| *b > 0).map(|b| (b / 1024) as f64)
     }
 
+    pub fn started_at(pid: i64) -> Option<i64> {
+        // The start time is in mach units since boot.
+        let start = rusage(pid)?.ri_proc_start_abstime;
+        #[allow(deprecated)]
+        // SAFETY: both calls only read the clock and fill the struct given.
+        let (now, ms_per_unit) = unsafe {
+            let mut base = libc::mach_timebase_info { numer: 0, denom: 0 };
+            libc::mach_timebase_info(&mut base);
+            let ratio = if base.denom == 0 { 1.0 } else { f64::from(base.numer) / f64::from(base.denom) };
+            (libc::mach_absolute_time(), ratio / 1e6)
+        };
+        Some((super::now_ms() - now.saturating_sub(start) as f64 * ms_per_unit).round() as i64)
+    }
+
     pub fn responsible(pid: i64) -> Option<i64> {
         let pid = i32::try_from(pid).ok()?;
         // SAFETY: takes a pid, returns a pid or a negative number.
@@ -140,6 +154,52 @@ pub fn proc_cwd(pid: i64) -> Option<String> {
     return std::fs::read_link(format!("/proc/{pid}/cwd")).ok().map(|p| p.to_string_lossy().into_owned());
     #[cfg(target_os = "macos")]
     return mac::cwd(pid);
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    {
+        let _ = pid;
+        None
+    }
+}
+
+/// Linux counts process times in ticks of 1/100 s (`USER_HZ`).
+#[cfg(target_os = "linux")]
+const TICKS_PER_SECOND: f64 = 100.0;
+
+/// The fields of `/proc/<pid>/stat` after the command name, which may hold spaces; index 0 is the state.
+#[cfg(target_os = "linux")]
+fn stat_fields(pid: i64) -> Option<Vec<String>> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    Some(stat.get(stat.rfind(')')? + 2..)?.split(' ').map(str::to_string).collect())
+}
+
+/// utime + stime in seconds; `None` off Linux, where `ps` already counts hundredths.
+pub fn proc_cpu_seconds(pid: i64) -> Option<f64> {
+    #[cfg(target_os = "linux")]
+    {
+        let fields = stat_fields(pid)?;
+        Some((fields.get(11)?.parse::<f64>().ok()? + fields.get(12)?.parse::<f64>().ok()?) / TICKS_PER_SECOND)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = pid;
+        None
+    }
+}
+
+/// When a pid started, epoch ms; `None` where the kernel does not say (another
+/// user's process on macOS, Windows).
+pub fn process_started_at(pid: i64) -> Option<i64> {
+    #[cfg(target_os = "linux")]
+    {
+        let boot = std::fs::read_to_string("/proc/stat").ok()?;
+        let boot: f64 = boot.lines().find_map(|l| l.strip_prefix("btime "))?.trim().parse().ok()?;
+        let ticks: f64 = stat_fields(pid)?.get(19)?.parse().ok()?;
+        Some((boot * 1000.0 + (ticks / TICKS_PER_SECOND) * 1000.0).round() as i64)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        mac::started_at(pid)
+    }
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
         let _ = pid;
@@ -239,7 +299,21 @@ pub struct FleetTable {
     /// Percent of one core per pid since the previous reading (`instantCpu`);
     /// a pid without a base to compare with is absent.
     pub instant_cpu: std::collections::HashMap<i64, f64>,
+    /// What the registered probe read at the same instant (`setFleetTableProbe`).
+    pub probed: Option<TableProbe>,
 }
+
+/// What a reader that must see the machine at the same instant as `ps` asks for
+/// (the consumption tree).
+#[derive(Debug, Clone, Default)]
+pub struct TableProbe {
+    /// The machine's CPU ticks, `(busy, total)`: the total the rows are checked against.
+    pub ticks: Option<(f64, f64)>,
+    /// CPU seconds of the children each pid has reaped.
+    pub child_seconds: Option<HashMap<i64, f64>>,
+}
+
+type Probe = Arc<dyn Fn(&[PsRow]) -> TableProbe + Send + Sync>;
 
 type Source<T> = Option<Box<dyn Fn() -> Vec<T> + Send>>;
 
@@ -260,6 +334,7 @@ struct State {
     detached: BTreeMap<String, Vec<i64>>,
     reaped: ReapedCpu,
     reaped_at: Option<f64>,
+    probe: Option<Probe>,
 }
 
 type Take = Box<dyn Fn() -> Result<Vec<PsRow>, String> + Send + Sync>;
@@ -287,6 +362,10 @@ impl Fleet {
                 for row in &mut rows {
                     if let Some(footprint) = proc_footprint_kb(row.pid) {
                         row.footprint_kb = Some(footprint);
+                    }
+                    // Linux `ps time=` counts whole seconds: the kernel's own counter has hundredths.
+                    if let Some(cpu) = proc_cpu_seconds(row.pid) {
+                        row.cpu_seconds = cpu;
                     }
                 }
                 Ok(rows)
@@ -336,6 +415,10 @@ impl Fleet {
 
     pub fn register_project_source(&self, source: impl Fn() -> Vec<String> + Send + 'static) {
         lock(&self.state).projects = Some(Box::new(source));
+    }
+
+    pub fn set_table_probe(&self, probe: impl Fn(&[PsRow]) -> TableProbe + Send + Sync + 'static) {
+        lock(&self.state).probe = Some(Arc::new(probe));
     }
 
     pub fn socket_paths(&self) -> Vec<String> {
@@ -433,7 +516,8 @@ impl Fleet {
             map.insert("cpuPercent".into(), cpu.into());
             map.insert("otherCpuPercent".into(), other.into());
         }
-        state.last_table = Some(FleetTable { at: now, rows, instant_cpu });
+        let probed = state.probe.clone().map(|probe| probe(&rows));
+        state.last_table = Some(FleetTable { at: now, rows, instant_cpu, probed });
         state.cached = Some(usage.clone());
         state.cached_at = (self.now)();
         usage
