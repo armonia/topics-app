@@ -45,7 +45,18 @@ export interface Target {
   stop(): Promise<void>;
 }
 
+// A probe closes before anyone listens on its port, so the kernel may offer the
+// same one again: two listeners of a run would then collide (EADDRINUSE).
+const handedOut = new Set<number>();
+
 async function freePort(): Promise<number> {
+  const port = await probeFreePort();
+  if (handedOut.has(port)) return freePort();
+  handedOut.add(port);
+  return port;
+}
+
+async function probeFreePort(): Promise<number> {
   return new Promise((done, fail) => {
     const probe = createServer();
     probe.on("error", fail);
