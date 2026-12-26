@@ -3359,10 +3359,7 @@
     "server/mcp/topics-mcp-server.test.ts": [
       "MODIFICANO",
       "SOLA_LETTURA",
-      "chiamate",
-      "gambe",
-      "invisibile",
-      "subito"
+      "invisibile"
     ],
     "server/providers/acp-jcode-model.integration.test.ts": [
       "CHIESTI",

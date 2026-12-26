@@ -1,7 +1,7 @@
 /**
  * The tasks router and the process detection and presence that start with it.
  */
-import { createPublishCardBranch } from "../services/publish-card-branch";
+import { cardFromBoard, createPublishCardBranch } from "../services/publish-card-branch";
 import { strayBranches, strayBranchesReason } from "../services/stray-branches";
 import { workRefRefusal } from "../services/work-ref-gate";
 import { basename } from "path";
@@ -96,7 +96,7 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
   // The card's branch on origin, and its pull request on the card: the one check a local delivery and a node's both pass.
   const publishCardBranch = createPublishCardBranch({
     resolveRef: (taskId) => resolveDeliveryBranch(deliveryBranchDeps(), taskId),
-    card: (taskId) => dispatcherSvc.get(taskId)?.task,
+    card: cardFromBoard(dispatcherSvc),
     // The mode is a project setting (`projects.publish_mode`); the board project id is not the store's, so it is read by the repo path.
     publishModeOf: (repoPath) => ctx.projectStore.getByPath(repoPath)?.publishMode,
     addComment: (input) => { dispatcherSvc.addComment(input); },
@@ -409,6 +409,7 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
       late.checksGateRunningCount = () => gate.runningCount();
       late.checksGateIsRunning = (taskId) => gate.isRunning(taskId);
       late.checksGateIsOffLane = (taskId) => gate.isOffLane(taskId);
+      late.deliveryInFlight = (taskId) => hooks.isDelivering(taskId);
       // What `sweepStaleChecksLights` calls on a card whose light it just had to
       // switch off: the round is gone, and this is the only thing left in this
       // process that can start another one.

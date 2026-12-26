@@ -54,7 +54,7 @@ export interface TasksResp { tasks?: TaskRow[] }
  * `pending` = i check pre-review stanno ancora girando (202). Non e' un esito:
  * il task non si e' mosso, e sta a noi rimetterci in fila con un'altra gamba.
  */
-export interface UpdateTaskResp { status?: string; id?: string; text?: string; pending?: boolean }
+export interface UpdateTaskResp { status?: string; id?: string; text?: string; pending?: boolean; wakes?: boolean }
 export interface CommentRow { id?: string; author?: string; content?: string; kind?: string }
 export interface GetTaskResp { task?: TaskRow; comments?: CommentRow[] }
 export interface CreateTaskResp { id?: string; status?: string; deduped?: boolean }
