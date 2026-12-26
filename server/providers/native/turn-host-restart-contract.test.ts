@@ -17,7 +17,7 @@ import { events, startHost } from "./turn-host-harness";
 
 type Ev = Record<string, unknown>;
 const MAIL = { name: "send_mail", input: { to: "a@example.test", subject: "Quote", body: "Here it is" } };
-const ASK_INPUT = { questions: [{ question: "Which one?", header: "Pick", options: [{ label: "A" }, { label: "B" }] }] };
+const ASK_INPUT = { questions: [{ class: "decision", question: "Which one?", header: "Pick", options: [{ label: "A" }, { label: "B" }] }] };
 const resultsOf = (ev: Ev[]) => ev.filter((e) => e.e === "tool_result");
 const newWorkspace = () => realpathSync(mkdtempSync(join(tmpdir(), "turn-host-restart-")));
 const fullSpec = (key: string, scen: string, workspace: string, extra: Record<string, unknown>) => JSON.stringify({

@@ -1004,6 +1004,19 @@
               "type": "string",
               "description": "The question, one or two sentences, self-contained: the person may read it hours later."
             },
+            "class": {
+              "type": "string",
+              "enum": [
+                "visual",
+                "money",
+                "public",
+                "people",
+                "irreversible",
+                "decision",
+                "technical"
+              ],
+              "description": "Why this is the person's call: visual, money, public, people, irreversible, decision. `technical` (or nothing) is refused: decide it yourself, or ask the agent that owns the resource."
+            },
             "images": {
               "type": "array",
               "description": "Up to 4 pictures the question is about (absolute paths of image files that already exist; anywhere outside ~/.topics/media or the workspace, copy them there first). They are shown with the question and open in the viewer. Use them whenever the choice is about something visual: the person decides by looking.",
@@ -1041,7 +1054,8 @@
             }
           },
           "required": [
-            "question"
+            "question",
+            "class"
           ]
         },
         "annotations": {
@@ -1983,6 +1997,19 @@
                     "type": "string",
                     "description": "The question text shown to the human."
                   },
+                  "class": {
+                    "type": "string",
+                    "enum": [
+                      "visual",
+                      "money",
+                      "public",
+                      "people",
+                      "irreversible",
+                      "decision",
+                      "technical"
+                    ],
+                    "description": "Why this is the person's call: visual, money, public, people, irreversible, decision. `technical` (or nothing) is refused: decide it yourself, or ask the agent that owns the resource."
+                  },
                   "header": {
                     "type": "string",
                     "description": "Very short label/category (≤12 chars) shown above the question."
@@ -2043,6 +2070,7 @@
                 },
                 "required": [
                   "question",
+                  "class",
                   "options"
                 ]
               }
@@ -3923,6 +3951,19 @@
               "type": "string",
               "description": "The question, one or two sentences, self-contained: the person may read it hours later."
             },
+            "class": {
+              "type": "string",
+              "enum": [
+                "visual",
+                "money",
+                "public",
+                "people",
+                "irreversible",
+                "decision",
+                "technical"
+              ],
+              "description": "Why this is the person's call: visual, money, public, people, irreversible, decision. `technical` (or nothing) is refused: decide it yourself, or ask the agent that owns the resource."
+            },
             "images": {
               "type": "array",
               "description": "Up to 4 pictures the question is about (absolute paths of image files that already exist; anywhere outside ~/.topics/media or the workspace, copy them there first). They are shown with the question and open in the viewer. Use them whenever the choice is about something visual: the person decides by looking.",
@@ -3960,7 +4001,8 @@
             }
           },
           "required": [
-            "question"
+            "question",
+            "class"
           ]
         },
         "annotations": {
@@ -4902,6 +4944,19 @@
                     "type": "string",
                     "description": "The question text shown to the human."
                   },
+                  "class": {
+                    "type": "string",
+                    "enum": [
+                      "visual",
+                      "money",
+                      "public",
+                      "people",
+                      "irreversible",
+                      "decision",
+                      "technical"
+                    ],
+                    "description": "Why this is the person's call: visual, money, public, people, irreversible, decision. `technical` (or nothing) is refused: decide it yourself, or ask the agent that owns the resource."
+                  },
                   "header": {
                     "type": "string",
                     "description": "Very short label/category (≤12 chars) shown above the question."
@@ -4962,6 +5017,7 @@
                 },
                 "required": [
                   "question",
+                  "class",
                   "options"
                 ]
               }
@@ -7512,6 +7568,19 @@
                     "type": "string",
                     "description": "The question text shown to the human."
                   },
+                  "class": {
+                    "type": "string",
+                    "enum": [
+                      "visual",
+                      "money",
+                      "public",
+                      "people",
+                      "irreversible",
+                      "decision",
+                      "technical"
+                    ],
+                    "description": "Why this is the person's call: visual, money, public, people, irreversible, decision. `technical` (or nothing) is refused: decide it yourself, or ask the agent that owns the resource."
+                  },
                   "header": {
                     "type": "string",
                     "description": "Very short label/category (≤12 chars) shown above the question."
@@ -7572,6 +7641,7 @@
                 },
                 "required": [
                   "question",
+                  "class",
                   "options"
                 ]
               }
@@ -9899,6 +9969,19 @@
                     "type": "string",
                     "description": "The question text shown to the human."
                   },
+                  "class": {
+                    "type": "string",
+                    "enum": [
+                      "visual",
+                      "money",
+                      "public",
+                      "people",
+                      "irreversible",
+                      "decision",
+                      "technical"
+                    ],
+                    "description": "Why this is the person's call: visual, money, public, people, irreversible, decision. `technical` (or nothing) is refused: decide it yourself, or ask the agent that owns the resource."
+                  },
                   "header": {
                     "type": "string",
                     "description": "Very short label/category (≤12 chars) shown above the question."
@@ -9959,6 +10042,7 @@
                 },
                 "required": [
                   "question",
+                  "class",
                   "options"
                 ]
               }
@@ -12324,6 +12408,19 @@
                     "type": "string",
                     "description": "The question text shown to the human."
                   },
+                  "class": {
+                    "type": "string",
+                    "enum": [
+                      "visual",
+                      "money",
+                      "public",
+                      "people",
+                      "irreversible",
+                      "decision",
+                      "technical"
+                    ],
+                    "description": "Why this is the person's call: visual, money, public, people, irreversible, decision. `technical` (or nothing) is refused: decide it yourself, or ask the agent that owns the resource."
+                  },
                   "header": {
                     "type": "string",
                     "description": "Very short label/category (≤12 chars) shown above the question."
@@ -12384,6 +12481,7 @@
                 },
                 "required": [
                   "question",
+                  "class",
                   "options"
                 ]
               }
@@ -14627,6 +14725,19 @@
                     "type": "string",
                     "description": "The question text shown to the human."
                   },
+                  "class": {
+                    "type": "string",
+                    "enum": [
+                      "visual",
+                      "money",
+                      "public",
+                      "people",
+                      "irreversible",
+                      "decision",
+                      "technical"
+                    ],
+                    "description": "Why this is the person's call: visual, money, public, people, irreversible, decision. `technical` (or nothing) is refused: decide it yourself, or ask the agent that owns the resource."
+                  },
                   "header": {
                     "type": "string",
                     "description": "Very short label/category (≤12 chars) shown above the question."
@@ -14687,6 +14798,7 @@
                 },
                 "required": [
                   "question",
+                  "class",
                   "options"
                 ]
               }
