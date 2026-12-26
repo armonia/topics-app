@@ -18,7 +18,10 @@ finiscono in nessun transcript: dal DB di Topics (STIME_TOPICS_DB, di norma topi
 sola lettura, tabelle messages e topics. Ogni topic è un transcript (sid = id del topic) e solo quelli con messaggi nuovi
 dall'ultimo giro si rileggono. Lì una riga dell'agente è un turno intero (parte a timestamp, dura latency_ms), e i messaggi
 scritti dal server (sotto-agente finito, comando finito, obiettivo ancora aperto, ripresa dopo un riavvio) non sono
-l'utente: non aprono un lavoro e non sono attesa. Se il DB manca la raccolta legge solo i transcript.
+l'utente: non aprono un lavoro e non sono attesa. Le guardie automatiche (un hook di fine turno: nel DB la riga ha il
+marchio hook-nudge, nei transcript comincia con «Stop hook feedback:») si contano a parte (guardie) e non sono attesa:
+nel DB il buco prima di loro va in fermo_min. «messaggi» conta solo quello che l'utente ha scritto: non le guardie, né le
+righe marchiate come scritte dalla macchina o da un agente. Se il DB manca la raccolta legge solo i transcript.
 Una sessione derivata (fork o resume) porta la stessa cronologia sotto un altro sessionId: il lavoro si tiene una volta
 sola (stessa partenza, riga e stima; resta la lettura più lunga).
 
@@ -97,6 +100,12 @@ REMINDER = re.compile(r"<system-reminder>.*?</system-reminder>", re.S)
 # testi che arrivano come messaggio utente ma non sono l'utente (comandi locali, altre sessioni, notifiche)
 NON_UTENTE = ("<task-notification", "<scheduled-task", "Another Claude session sent a message", "<command-name>",
                "<local-command-", "Caveat: The messages below", "Stop hook feedback:", "Goal check-in:")
+# marks in the blocks column of a «user» row the person did not write (MACHINE_ROW_KINDS of shared/prompt-number.ts,
+# plus an agent's message); GUARD_MARK is the turn asked for by a turn-end hook
+MACHINE_MARKS = {"goal-nudge", "hook-nudge", "goal-stop", "dispatched-envelope", "machine-stop", "background-notice",
+                   "process-exit", "subagent-result", "scheduled-job", "tool-budget-resume", "agent-message"}
+GUARD_MARK = "hook-nudge"
+HOOK_FEEDBACK = "Stop hook feedback:"  # how the same guard shows up in a Claude Code transcript
 TIPI = [("verifica", r"verific|barra|\btest|suite|mutazion|controll"),
         ("rilascio", r"passaggio|deploy|rilasc|landing|\bmerge|commit|\bpush|pubblic|build"),
         ("ricerca", r"ricerc|stato dell['’]arte|indag|analisi|studio|misur|cerco"),
@@ -231,10 +240,14 @@ def turni(path, ora=None):
 
 
 def chi_scrive(d, tx):
-    """Cosa è un messaggio utente: 'interruzione', 'compattazione', 'umano' o None (tool result, meta, notifiche, comandi,
+    """Cosa è un messaggio utente: 'interruzione', 'compattazione', 'guardia', 'umano' o None (tool result, meta, notifiche, comandi,
     promemoria di sistema). Si giudica dal testo oltre che da turnOrigin: il riassunto di una compattazione e i
     system-reminder arrivano anche con turnOrigin human, ma non li ha scritti l'utente."""
-    if tx is None or d.get("isMeta") or d.get("toolUseResult"):
+    if tx is None or d.get("toolUseResult"):
+        return None
+    if d.get("turnOrigin") == "guard" or REMINDER.sub(" ", tx).strip().startswith(HOOK_FEEDBACK):
+        return "guardia"  # checked before isMeta: hook feedback carries it
+    if d.get("isMeta"):
         return None
     resto = REMINDER.sub(" ", tx).strip()  # un messaggio vero può portarsi dietro un system-reminder: conta il testo che resta
     if resto.startswith("[Request interrupted"):
@@ -290,6 +303,8 @@ def lavori_da(righe, ora=None):
     ora = ora or time.time()
     out, job, cerca, prev, fine_file, sid, testi, usi = [], None, False, None, None, None, 0, {}
 
+    pending, answered = 0, False  # the person's messages in the request being read
+
     def chiudi(j):
         j["tot"] += max(0.0, j["ultimo"] - j["tratto0"])  # il tratto aperto si somma solo se l'agente ha parlato
         vero = j["tot"] / 60
@@ -297,6 +312,7 @@ def lavori_da(righe, ora=None):
             out.append({"v": VERSIONE, "sid": sid, "t0": datetime.fromtimestamp(j["t0"]).isoformat(timespec="minutes"),
                         "stima_min": round(j["stima_min"], 1), "vero_min": round(vero, 1),
                         "attesa_min": round(j["attesa"] / 60, 1), "fermo_min": round(j["fermo"] / 60, 1),
+                        "messaggi": j["messaggi"], "guardie": j["guardie"],
                         "turni": j["turni"], "tipo": j["tipo"], "riga": j["riga"]})
 
     def pausa_dell_utente(j, t, da_umano):
@@ -321,6 +337,13 @@ def lavori_da(righe, ora=None):
             if chi == "interruzione":
                 if job:
                     job["interrotta"] = True
+            elif chi == "guardia":
+                if job and t:
+                    job["guardie"] += 1
+                    if job["pausa"] is None and d.get("turnOrigin") == "guard":  # Topics DB only: nobody was waiting, so the gap before the guard is idle time, neither wait nor work
+                        job["tot"] += max(0.0, job["ultimo"] - job["tratto0"])
+                        job["fermo"] += max(0.0, t - job["ultimo"])
+                        job["tratto0"] = job["ultimo"] = t
             elif chi == "compattazione":
                 cerca = False  # la riga di stato dopo una compattazione riprende il lavoro, non ne apre uno
             elif chi == "umano":
@@ -331,9 +354,12 @@ def lavori_da(righe, ora=None):
                     chiudi(job)  # la catena di attese ha passato il tetto: la richiesta di adesso è un'altra, anche senza ⏳
                     job = None
                 cerca, testi = True, 0
+                written = 0 if d.get("machine") else 1
+                pending, answered = (0 if answered else pending) + written, False
                 if job and t:
-                    job["prima"] = (job["attesa"], job["turni"], job["ultimo"], job["catena"]) \
+                    job["prima"] = (job["attesa"], job["turni"], job["ultimo"], job["catena"], job["messaggi"]) \
                         if job["pausa"] is None else None  # per annullare se la risposta apre un lavoro
+                    job["messaggi"] += written
                     pausa_dell_utente(job, t, not risposta)
             elif job and t and (ids := risposte_tool(d)):
                 nomi = [usi.get(i, "") for i in ids]
@@ -347,6 +373,7 @@ def lavori_da(righe, ora=None):
             continue
         if not t:
             continue
+        answered = True
         usi.update({i: n for i, n in usi_tool(d)})
         nuova = None
         if cerca:
@@ -360,12 +387,13 @@ def lavori_da(righe, ora=None):
         if nuova:
             if job:
                 if testi <= CERCA_TESTI and job.get("prima"):  # il lavoro fra la richiesta e il suo ⏳ non è del vecchio
-                    job["attesa"], job["turni"], job["ultimo"], job["catena"] = job["prima"]
+                    job["attesa"], job["turni"], job["ultimo"], job["catena"], job["messaggi"] = job["prima"]
                     job["tratto0"], job["pausa"] = job["ultimo"], None
                 chiudi(job)
             job = {"t0": t, "stima_min": nuova[0], "riga": nuova[1], "tipo": tipo_di(nuova[1]), "tot": 0.0,
                    "attesa": 0.0, "fermo": 0.0, "catena": 0.0, "tratto0": t, "ultimo": t, "turni": 1,
-                   "interrotta": False, "pausa": None, "da_umano": False, "prima": None, "domanda": False}
+                   "interrotta": False, "pausa": None, "da_umano": False, "prima": None, "domanda": False,
+                   "messaggi": pending if testi <= CERCA_TESTI else 0, "guardie": 0}
             cerca = False
             continue
         if job:
@@ -413,8 +441,18 @@ def lavori(path, ora=None):
         return []
 
 
+def machine_marks(blocks):
+    """Machine marks of a «user» row (blocks as JSON text: a marked row is never compressed). A byPerson mark is
+    the copy the person sent again by hand, so it is theirs."""
+    try:
+        v = json.loads(blocks) if isinstance(blocks, str) else []
+    except ValueError:
+        return set()
+    return {b.get("kind") for b in v if isinstance(b, dict) and not b.get("byPerson")} & MACHINE_MARKS if isinstance(v, list) else set()
+
+
 def eventi_topics(righe, sid):
-    """Le righe di un topic di Topics (role, timestamp ISO, testo, end_reason, latency_ms, in ordine di sort_order) come
+    """Le righe di un topic di Topics (role, timestamp ISO, testo, end_reason, latency_ms, blocks, in ordine di sort_order) come
     gli eventi di un transcript di Claude Code, per riusare lavori_da: stessa logica, stessi tetti.
     A differenza del transcript, una riga dell'agente è un TURNO intero: il suo timestamp è l'inizio e il tempo speso sta
     in latency_ms. Si emette quindi un evento all'inizio, con il testo (dove si cerca la stima), e uno vuoto alla fine
@@ -423,7 +461,7 @@ def eventi_topics(righe, sid):
     Un turno fermato (end_reason stopped) è una interruzione di l'utente. I tempi non tornano mai indietro: un messaggio
     accodato durante un turno porta il timestamp di quando è arrivato, che può cadere prima della fine del turno prima."""
     ultimo = 0.0
-    for role, quando, testo, fine, latency in righe:
+    for role, quando, testo, fine, latency, *blocks in righe:
         t = ts(quando) if quando else None
         if t is None:
             continue
@@ -431,7 +469,9 @@ def eventi_topics(righe, sid):
         ultimo = t
         if role == "user":
             sistema = SISTEMA_TOPICS.match(REMINDER.sub(" ", testo or "")) or not (testo or "").strip()
-            yield {"type": "user", "timestamp": t, "sessionId": sid, "turnOrigin": "system" if sistema else "human",
+            marks = machine_marks(blocks[0] if blocks else None)
+            origin = "guard" if GUARD_MARK in marks else "system" if sistema else "human"
+            yield {"type": "user", "timestamp": t, "sessionId": sid, "turnOrigin": origin, "machine": bool(marks),
                    "message": {"role": "user", "content": testo or ""}}
             continue
         yield {"type": "assistant", "timestamp": t, "sessionId": sid,
@@ -461,7 +501,7 @@ def lavori_topics(dal, ora=None):
                             "LEFT JOIN topics t ON t.session_key = m.session_key", (da,)).fetchall()
         for chiave, tid in topic:
             righe = con.execute("SELECT role, timestamp, CASE role WHEN 'user' THEN substr(content, 1, 400) ELSE content END, "
-                                "end_reason, latency_ms FROM messages WHERE session_key = ? AND branch_index = 0 "
+                                "end_reason, latency_ms, CASE WHEN role = 'user' AND typeof(blocks) = 'text' THEN blocks END FROM messages WHERE session_key = ? AND branch_index = 0 "
                                 "ORDER BY sort_order, timestamp", (chiave,)).fetchall()
             out += lavori_da(eventi_topics(righe, tid or chiave), ora)
     except sqlite3.Error:
@@ -1254,13 +1294,13 @@ def selftest():
                 con.executescript("CREATE TABLE topics (id TEXT PRIMARY KEY, session_key TEXT NOT NULL UNIQUE);"
                                   "CREATE TABLE messages (id TEXT PRIMARY KEY, session_key TEXT NOT NULL, role TEXT NOT NULL,"
                                   " content TEXT NOT NULL DEFAULT '', timestamp TEXT NOT NULL, sort_order INTEGER NOT NULL DEFAULT 0,"
-                                  " branch_index INTEGER NOT NULL DEFAULT 0, end_reason TEXT, latency_ms INTEGER);"
+                                  " branch_index INTEGER NOT NULL DEFAULT 0, end_reason TEXT, latency_ms INTEGER, blocks TEXT);"
                                   "CREATE INDEX idx_messages_timestamp ON messages(timestamp);")
                 n_msg = [0]
 
                 def riga(topic, quando, role, testo, latenza=None, fine="done"):
                     n_msg[0] += 1
-                    con.execute("INSERT INTO messages VALUES (?,?,?,?,?,?,0,?,?)", (f"m{n_msg[0]}", f"topic:{topic}", role, testo,
+                    con.execute("INSERT INTO messages VALUES (?,?,?,?,?,?,0,?,?,NULL)", (f"m{n_msg[0]}", f"topic:{topic}", role, testo,
                                 f"2026-10-{quando}Z", n_msg[0], fine if role == "assistant" else None, latenza))
                 for tid in ("uno", "due", "tre", "quattro"):
                     con.execute("INSERT INTO topics VALUES (?,?)", (f"id-{tid}", f"topic:{tid}"))
