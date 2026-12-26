@@ -4126,6 +4126,7 @@ dependencies = [
  "tokio",
  "topics-server-chat",
  "topics-server-core",
+ "topics-server-shared",
 ]
 
 [[package]]
@@ -4526,6 +4527,7 @@ dependencies = [
  "topics-server-mcp",
  "topics-server-metering",
  "topics-server-prefs",
+ "topics-server-shared",
  "topics-server-tasks",
  "unicode-normalization",
  "url",
@@ -4665,6 +4667,7 @@ dependencies = [
  "tokio",
  "topics-server-core",
  "topics-server-files",
+ "topics-server-shared",
  "tungstenite 0.27.0",
  "url",
 ]

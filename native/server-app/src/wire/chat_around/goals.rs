@@ -9,6 +9,7 @@ use axum::routing::{delete, get, post, put};
 use axum::Router;
 use serde_json::{json, Value};
 use topics_server_chat::api::open_questions::{self as questions, QuestionBody};
+use topics_server_shared::shared::ask_class::{parse_person_ask_class, USER_ASK_REFUSAL};
 use topics_server_chat::checks::global_orchestrator_session::{is_global_orchestrator_session, is_global_orchestrator_topic};
 use topics_server_chat::ports::AskImages;
 use topics_server_chat_around::goals::{self, js_trim, LoopUpdate};
@@ -146,7 +147,9 @@ async fn pin_question(ctx: Ctx, Path(key): Path<String>, bytes: Bytes) -> Respon
         if question.is_empty() {
             return Ok(Reply::error(400, "question required"));
         }
+        let Some(class) = parse_person_ask_class(&body["class"]) else { return Ok(Reply::error(400, USER_ASK_REFUSAL)) };
         let extras = QuestionBody {
+            class: Some(class),
             images: Images.clean_image_refs(body.get("images")),
             options: Value::Array(questions::normalize_options(&Images, &body["options"])),
         };

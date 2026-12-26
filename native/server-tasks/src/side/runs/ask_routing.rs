@@ -7,6 +7,7 @@ use std::sync::{Mutex, MutexGuard};
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 use topics_server_core::rusqlite::Connection;
+use topics_server_shared::shared::ask_class::{parse_person_ask_class, AskClass};
 
 use super::text;
 use crate::ports::RunPorts;
@@ -38,11 +39,25 @@ struct RoutedAsk {
 pub struct Ask {
     pub key: String,
     pub text: String,
+    pub ask_class: Option<AskClass>,
     pub options: Vec<String>,
     /// Pictures of the question and of its options, as the agent wrote them.
     pub images: Vec<String>,
     /// Which option carries which picture.
     pub option_images: Vec<(String, String)>,
+}
+
+/// The class as the card's thread prints it, in the language of the lines around it.
+fn class_label(class: AskClass) -> &'static str {
+    match class {
+        "visual" => "da vedere",
+        "money" => "soldi",
+        "public" => "pubblico",
+        "people" => "persone",
+        "irreversible" => "irreversibile",
+        "decision" => "decisione",
+        other => other,
+    }
 }
 
 fn filled(value: &Value) -> Option<&str> {
@@ -71,7 +86,8 @@ pub fn normalize_ask(questions: &[Value]) -> Option<Ask> {
             images.push(image);
         }
     }
-    Some(Ask { key, text: question.to_string(), options, images, option_images })
+    let ask_class = parse_person_ask_class(&q["class"]);
+    Some(Ask { key, text: question.to_string(), ask_class, options, images, option_images })
 }
 
 #[derive(Debug, Serialize)]
@@ -197,7 +213,8 @@ impl RoutedAsks {
             format!("\n\nImmagini: {}", list.join(", "))
         };
         let media: Vec<String> = q.images.iter().map(|i| ports.ask_image_path(i)).collect();
-        let content = format!("{intro}\n\n{}{pictures}", q.text);
+        let class = q.ask_class.map(|c| format!("\n\nClasse: {}", class_label(c))).unwrap_or_default();
+        let content = format!("{intro}\n\n{}{pictures}{class}", q.text);
         let Some(ask_id) = comment(ports, &owner.task_id, &owner.project_id, &content, &q.options, &media, session_key) else {
             return Some(outcome(false, None, None, None));
         };

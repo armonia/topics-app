@@ -279,7 +279,7 @@ impl GoalsStore for Fake {
     fn open_questions(&self, t: &str) -> Result<Value, String> {
         Ok(json!([t]))
     }
-    fn ask_open_question(&self, t: &str, q: &str, _: Option<&Value>, _: Option<&Value>) -> Result<Value, String> {
+    fn ask_open_question(&self, t: &str, q: &str, _: &str, _: Option<&Value>, _: Option<&Value>) -> Result<Value, String> {
         self.call(json!(["ask", t, q]));
         Ok(json!({ "q": q }))
     }

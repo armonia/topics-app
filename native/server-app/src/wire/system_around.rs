@@ -19,6 +19,7 @@ use serde_json::{json, Value};
 use topics_server_agents_around::api::load_family_rows;
 use topics_server_agents_around::ports::MergeModes;
 use topics_server_chat::api::open_questions as questions;
+use topics_server_shared::shared::ask_class::parse_person_ask_class;
 use topics_server_chat::ports::AskImages;
 use topics_server_core::js::now_ms;
 use topics_server_core::rusqlite::{Connection, OptionalExtension};
@@ -238,8 +239,9 @@ impl GoalsStore for Goals<'_> {
     fn open_questions(&self, topic: &str) -> Result<Value, String> {
         sql(questions::list_open_questions(self.db, &Pictures, topic)).map(Value::Array)
     }
-    fn ask_open_question(&self, topic: &str, question: &str, images: Option<&Value>, options: Option<&Value>) -> Result<Value, String> {
+    fn ask_open_question(&self, topic: &str, question: &str, class: &str, images: Option<&Value>, options: Option<&Value>) -> Result<Value, String> {
         let body = questions::QuestionBody {
+            class: parse_person_ask_class(&Value::from(class)),
             images: Pictures.clean_image_refs(images),
             options: Value::Array(questions::normalize_options(&Pictures, options.unwrap_or(&Value::Null))),
         };
