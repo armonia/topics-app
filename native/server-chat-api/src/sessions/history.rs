@@ -183,10 +183,12 @@ fn answer(ports: &dyn HistoryPorts, db: &Connection, key: &str, query: &[(String
     };
     let coordinator = ports.is_global_orchestrator_session(key);
     // "Is it streaming?" is not asked of this process's memory alone: see `policy`.
+    // Read before the stream: the hold goes once the stream is over.
+    let boot_held = ports.boot_held(key);
     let stream_in_memory = ports.is_streaming(key).is_some();
     let has_partial_rows = local.iter().any(|m| truthy(&m["partial"]));
-    let broker_state = (!coordinator && should_consult_broker(stream_in_memory, has_partial_rows)).then(|| ports.broker_turn_state(key));
-    let active = is_turn_still_live(HistoryCleanupInput { stream_in_memory, has_partial_rows, broker_state });
+    let broker_state = (!coordinator && !boot_held && should_consult_broker(stream_in_memory, has_partial_rows)).then(|| ports.broker_turn_state(key));
+    let active = boot_held || is_turn_still_live(HistoryCleanupInput { stream_in_memory, has_partial_rows, broker_state });
     if broker_state == Some(BrokerTurnState::Open) {
         eprintln!("[History] {key}: the broker says the turn is open, cleanup skipped");
     }

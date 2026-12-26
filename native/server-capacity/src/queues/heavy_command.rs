@@ -6,6 +6,10 @@ use regex::Regex;
 
 use crate::js_compat::{fixed, utf16_prefix, SPACE, WORD};
 
+// The turn host's file: one Rust text for the rule.
+#[path = "../../../turn-host/src/command_text.rs"]
+mod command_text;
+
 static HEAVY: LazyLock<Vec<Regex>> = LazyLock::new(|| {
     let s = format!("[{SPACE}]");
     let end = format!(r"([{SPACE};&|)`]|$)");
@@ -36,7 +40,8 @@ static LANGUAGE_SERVER: LazyLock<Regex> = LazyLock::new(|| fixed(&format!("(tsgo
 static SPACES: LazyLock<Regex> = LazyLock::new(|| fixed(&format!("[{SPACE}]+")));
 
 pub fn is_heavy_command(command: &str) -> bool {
-    let text = LANGUAGE_SERVER.replace_all(command, "");
+    let data_free = command_text::without_quoted_data(command);
+    let text = LANGUAGE_SERVER.replace_all(&data_free, "");
     HEAVY.iter().any(|re| re.is_match(&text))
 }
 
