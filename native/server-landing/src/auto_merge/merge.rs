@@ -245,8 +245,16 @@ impl Landing<'_> {
         if merge.code == 0 {
             return Ok(Handed::Merged { via_pr: false });
         }
+        // Read before the abort, which clears the unmerged entries.
+        let unmerged = self.git(cwd, &["diff", "--diff-filter=U", "--name-only"]).ok().filter(|out| out.code == 0);
+        let files: Vec<String> = unmerged.map(|out| out.stdout.lines().filter_map(|f| filled(Some(f))).map(str::to_owned).collect()).unwrap_or_default();
         let _ = self.git(cwd, &["merge", "--abort"]);
-        Ok(Handed::Refused(AutoMergeResult::conflict(&self.branch)))
+        if !files.is_empty() {
+            return Ok(Handed::Refused(AutoMergeResult::Conflict { branch: self.branch.clone(), conflict_files: None, merge_conflict_files: Some(files), realign_conflict: None }));
+        }
+        let why = said(&merge, 300, &format!("git merge exited {}", merge.code));
+        self.ports.log(&format!("[automerge] local merge failed with no unmerged file for {}: {why}", self.task_id));
+        Ok(Handed::Refused(AutoMergeResult::skipped(LandSkipCode::MergeFailed, format!("the merge into '{}' failed with no conflicting file, nothing was landed: {why}", self.main))))
     }
 
     /// `None` = nothing GitHub can merge as it is: the local merge goes on.
@@ -285,7 +293,7 @@ impl Landing<'_> {
                 self.ports.log(&format!("[automerge] land-via-pull-request failed for {}: {reason}", self.task_id));
                 if conflict {
                     let files = self.conflicts_with_main(cwd, tip)?;
-                    return Ok(Some(Handed::Refused(AutoMergeResult::Conflict { branch: self.branch.clone(), conflict_files: Some(files), realign_conflict: None })));
+                    return Ok(Some(Handed::Refused(AutoMergeResult::Conflict { branch: self.branch.clone(), conflict_files: Some(files), merge_conflict_files: None, realign_conflict: None })));
                 }
                 // Behind a merge queue a local merge could never reach origin.
                 if no_local_merge {

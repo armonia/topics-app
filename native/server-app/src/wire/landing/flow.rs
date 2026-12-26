@@ -25,7 +25,7 @@ use topics_server_core::step_owners;
 use topics_server_dispatcher::api::{Dispatch, Resume};
 use topics_server_dispatcher::engine::Handle;
 use topics_server_landing::api::{Flow, FlowOptions, FlowPorts, LandingState};
-use topics_server_landing::auto_merge::{RealignOutcome, TaskAutoMerge};
+use topics_server_landing::auto_merge::{RealignOutcome, SigningRunner, TaskAutoMerge};
 use topics_server_landing::github::node_delivery_meter::{CiFirst, NodeDeliveryCheckout};
 use topics_server_landing::github::same_red_redelivery::CommitFiles;
 use topics_server_landing::history::landing_files::referenced_by_the_judge;
@@ -52,6 +52,7 @@ use super::super::tasks::Board;
 use super::{live, records, LandingDesk};
 use crate::App;
 
+mod conflicts;
 mod phase;
 
 const NOT_CI_PHASE: &str = "server-review::CiPhase";
@@ -80,6 +81,8 @@ pub(super) struct Host {
     /// The lanes of the lands run on plain threads: writes enter this runtime.
     pub(super) runtime: tokio::runtime::Handle,
     merger: Arc<TaskAutoMerge>,
+    /// Git that makes commits, with the identity of the server.
+    signing: Arc<SigningRunner>,
 }
 
 impl Host {
@@ -177,7 +180,8 @@ pub(super) fn build(host: Host, queue: LandingQueue) -> Arc<Flow> {
         thread_rules: shared.clone(),
         gate: shared.clone(),
         checks: shared.clone(),
-        router: shared,
+        router: shared.clone(),
+        conflicts: shared,
     };
     let flow = Flow::new(ports, FlowOptions::default(), queue);
     // A re-issue waits for the delivery job of the task routes too.
@@ -192,8 +196,8 @@ impl Host {
     }
 }
 
-pub(super) fn host(app: Weak<App>, runtime: tokio::runtime::Handle, merger: Arc<TaskAutoMerge>) -> Host {
-    Host { app, runtime, merger }
+pub(super) fn host(app: Weak<App>, runtime: tokio::runtime::Handle, merger: Arc<TaskAutoMerge>, signing: Arc<SigningRunner>) -> Host {
+    Host { app, runtime, merger, signing }
 }
 
 /// The dispatcher of the registry, looked up when asked.

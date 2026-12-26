@@ -49,12 +49,30 @@ pub trait DeliveryBranchDeps {
     fn recorded_delivery(&self, task_id: &str) -> Option<RecordedDelivery>;
     fn board_repo_path(&self, board_project_id: &str) -> Option<String>;
     fn branch_exists(&self, repo: &str, branch: &str) -> bool;
+    /// The name the conflict step ordered in place of `branch`, or `branch` itself.
+    fn redone_as(&self, _task_id: &str, branch: &str) -> String {
+        branch.to_owned()
+    }
+    /// Records on the live worktree the branch its work moved to.
+    fn adopt_branch(&self, _task_id: &str, _branch: &str) {}
+}
+
+/// A base redone goes on a branch of its own, which the registry and the card do
+/// not know yet. It is followed only under the name the board itself ordered, and
+/// only once the author has made it.
+fn redone(deps: &dyn DeliveryBranchDeps, task_id: &str, repo: &str, branch: String) -> String {
+    let next = deps.redone_as(task_id, &branch);
+    if next != branch && deps.branch_exists(repo, &next) { next } else { branch }
 }
 
 pub fn resolve_delivery_branch(deps: &dyn DeliveryBranchDeps, task_id: &str) -> Option<DeliveryBranchRef> {
     if let Some(worktree) = deps.worktree_of_task(task_id).filter(|w| w.mode == WorktreeMode::Branch) {
         let repo = deps_path(worktree.branch_name.as_deref().filter(|b| !b.is_empty()).and_then(|_| deps.store_repo_path(&worktree.project_id)));
-        if let (Some(repo_path), Some(branch)) = (repo, worktree.branch_name) {
+        if let (Some(repo_path), Some(registered)) = (repo, worktree.branch_name) {
+            let branch = redone(deps, task_id, &repo_path, registered.clone());
+            if branch != registered {
+                deps.adopt_branch(task_id, &branch);
+            }
             return Some(DeliveryBranchRef { repo_path, branch, worktree_path: Some(worktree.abs_path), source: RefSource::Worktree });
         }
     }
@@ -64,6 +82,7 @@ pub fn resolve_delivery_branch(deps: &dyn DeliveryBranchDeps, task_id: &str) -> 
         return None;
     }
     let repo_path = deps_path(deps.board_repo_path(&card.project_id))?;
+    let branch = redone(deps, task_id, &repo_path, branch);
     // A name that does not resolve would read as "checked: nothing of its own".
     deps.branch_exists(&repo_path, &branch).then_some(DeliveryBranchRef { repo_path, branch, worktree_path: None, source: RefSource::Card })
 }
