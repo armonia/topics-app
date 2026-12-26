@@ -215,7 +215,7 @@ impl World for AppWorld {
         if let Some(app) = self.app.upgrade() {
             let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
             let home = app.ctx.home.clone();
-            match app.ctx.db.read_blocking(move |db| Ok(topics_server_prefs::ui_state::all(db, &home, now))) {
+            match app.ctx.db.read_blocking(move |db| Ok(topics_server_prefs::ui_state::all(db, "", &home, now))) {
                 Ok(Ok(all)) => frames.push(ui_state_frame(&all)),
                 Ok(Err(_)) => eprintln!("[hub] ui-state:init: a stored row cannot be read, the frame is not sent"),
                 Err(error) => eprintln!("[hub] ui-state:init: {error}"),

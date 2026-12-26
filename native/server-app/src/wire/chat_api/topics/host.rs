@@ -27,6 +27,8 @@ use crate::App;
 pub(in crate::wire::chat_api) struct Host {
     pub app: Arc<App>,
     pub ctx: Ctx,
+    /// The `retirements.reason` of an archive: `archive` is a person's (`services/retirement.ts`).
+    pub retirement_reason: &'static str,
     /// The first thing that went wrong: `(status, sentence)`.
     failure: Mutex<Option<(u16, String)>>,
 }
@@ -44,7 +46,7 @@ pub(in crate::wire::chat_api) fn uuid_v4() -> String {
 
 impl Host {
     pub fn new(app: &Arc<App>, ctx: Ctx) -> Self {
-        Self { app: app.clone(), ctx, failure: Mutex::default() }
+        Self { app: app.clone(), ctx, retirement_reason: "archive", failure: Mutex::default() }
     }
 
     fn record(&self, status: u16, why: String) {

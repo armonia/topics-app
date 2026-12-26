@@ -93,7 +93,8 @@ pub const GET_MESSAGES_LEAN: &str = r#"SELECT id, session_key, role, content, th
        FROM messages WHERE session_key = ? ORDER BY sort_order ASC"#;
 pub const GET_MESSAGE_SKELETON: &str = r#"SELECT id, parent_id, branch_index, partial FROM messages WHERE session_key = ? ORDER BY sort_order ASC"#;
 pub const GET_MESSAGE_SKELETON_WITH_ROLE: &str = r#"SELECT id, parent_id, branch_index, partial, role FROM messages WHERE session_key = ? ORDER BY sort_order ASC"#;
-pub const GET_CONTEXT_ENVELOPE_IDS: &str = r#"SELECT id FROM messages WHERE session_key = ?1 AND role = 'user' AND substr(content, 1, length(?2)) = ?2"#;
+pub const GET_CONTEXT_ENVELOPE_IDS: &str = r#"SELECT id FROM messages WHERE session_key = ?1 AND role = 'user'
+         AND EXISTS (SELECT 1 FROM json_each(?2) p WHERE substr(content, 1, length(p.value)) = p.value)"#;
 pub const GET_PARTIAL_CONTENTS: &str = r#"SELECT id, content FROM messages WHERE session_key = ? AND partial = 1"#;
 pub const GET_LAST_MESSAGE: &str = r#"SELECT * FROM messages WHERE session_key = ? ORDER BY sort_order DESC LIMIT 1"#;
 pub const GET_TURN_ROW: &str = r#"SELECT * FROM messages WHERE session_key = $sk AND role = 'assistant'
