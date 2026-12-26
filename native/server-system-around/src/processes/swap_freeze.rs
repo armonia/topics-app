@@ -213,6 +213,15 @@ impl FrozenTree {
     }
 }
 
+/// Nothing guarded or an agent's CLI in the tree or its groups, and no peer outside it.
+fn may_stop(world: &mut dyn FreezerWorld, table: &[PsRow], guard: &Pids, root: i64) -> bool {
+    let tree = descendant_pids(table, root);
+    !(contains_agent_cli(table, &tree).is_some()
+        || tree.iter().any(|p| guard.contains(p))
+        || allowed_groups(table, &tree, guard).iter().any(|g| g.members.iter().any(|p| guard.contains(p))))
+        && world.outside_peers(&tree).is_some_and(|p| p.is_empty())
+}
+
 /// The freezer. One beat at a time: `tick` takes `&mut self`.
 pub struct SwapFreezer {
     frozen: Vec<FrozenTree>,
@@ -454,6 +463,13 @@ impl SwapFreezer {
         (candidates, foreground)
     }
 
+    /// The same screen for one tree that is not a command of an agent. False on any doubt.
+    pub fn stoppable(&mut self, world: &mut dyn FreezerWorld, pid: i64) -> bool {
+        let Some(table) = world.process_table().filter(|_| !self.disabled) else { return false };
+        let guard = guard_set(&table, &guard_roles_for(world, &table));
+        may_stop(world, &table, &guard, pid)
+    }
+
     /// The background and native commands safe to pause for the CPU budget.
     /// Empty on any doubt.
     pub fn freezable_commands(&mut self, world: &mut dyn FreezerWorld) -> Vec<FreezableCommand> {
@@ -469,14 +485,7 @@ impl SwapFreezer {
             if root.kind == ToolRootKind::ClaudeBackground && !record_claims_process(root.recorded_at, Some(lstart)) {
                 continue;
             }
-            let tree = descendant_pids(&table, root.pid);
-            if contains_agent_cli(&table, &tree).is_some()
-                || tree.iter().any(|p| guard.contains(p))
-                || allowed_groups(&table, &tree, &guard).iter().any(|g| g.members.iter().any(|p| guard.contains(p)))
-            {
-                continue;
-            }
-            if world.outside_peers(&tree).is_none_or(|p| !p.is_empty()) {
+            if !may_stop(world, &table, &guard, root.pid) {
                 continue;
             }
             out.push(FreezableCommand { started_at: parse_lstart(lstart).unwrap_or(0), root });

@@ -194,6 +194,16 @@ impl HostPorts for DispatcherHost {
         (!crate::wire::turn_ceiling::has_place(&self.app, session_key)).then(topics_server_tasks::machine_turns_full_reason)
     }
 
+    fn machine_hot(&self) -> Option<String> {
+        (crate::wire::system_around::heat_level(&self.app) >= 2).then(topics_server_tasks::api::machine_hot_reason)
+    }
+
+    fn release_turn_place(&self, session_key: &str) {
+        if let Some(ceiling) = crate::wire::turn_ceiling::door(&self.app).and_then(|d| d.ceiling().cloned()) {
+            ceiling.release(session_key);
+        }
+    }
+
     fn machine_turns_full(&self) -> Option<String> {
         crate::wire::turn_ceiling::door(&self.app)?.ceiling()?.full()?;
         Some(topics_server_tasks::machine_turns_full_reason())
