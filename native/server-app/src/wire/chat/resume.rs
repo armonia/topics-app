@@ -34,6 +34,7 @@ use topics_server_shared::shared::{prompt_number, provider_hold};
 use topics_server_usage::projects::project_id_for_path;
 
 use super::ports::{CutNotices, MessageColumns, Role, Topics};
+use super::reattach::{self, Kind, Survivor};
 use super::route;
 use super::state::{lock, set_turn, TurnEnds};
 use crate::App;
@@ -83,11 +84,52 @@ pub(crate) struct Resume {
     boot_holds: Mutex<HashSet<String>>,
     /// The chats whose resume waits under the machine ceiling.
     in_line: Mutex<HashSet<String>>,
+    /// The turns that outlived the restart, until they are picked up.
+    survivors: Mutex<Vec<Survivor>>,
+    /// Their sessions, until each turn is over: no pass decides about them.
+    reattaching: Mutex<HashSet<String>>,
+    /// Run once, when the first pass has given up what it gives up.
+    after_decision: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 impl Resume {
     pub(crate) fn new(app: Arc<App>, handle: Handle) -> Arc<Self> {
-        Arc::new(Self { app, handle, sweeper: ResumeSweeper::default(), booted_at_ms: now_ms() as f64, boot_holds: Mutex::default(), in_line: Mutex::default() })
+        Arc::new(Self { app, handle, sweeper: ResumeSweeper::default(), booted_at_ms: now_ms() as f64, boot_holds: Mutex::default(), in_line: Mutex::default(), survivors: Mutex::default(), reattaching: Mutex::default(), after_decision: Mutex::default() })
+    }
+
+    pub(super) fn app(&self) -> &Arc<App> {
+        &self.app
+    }
+
+    pub(super) fn handle(&self) -> &Handle {
+        &self.handle
+    }
+
+    fn hold_at_boot(&self, session_key: &str) {
+        lock(&self.boot_holds).insert(session_key.to_string());
+        set_turn(&self.app, session_key, TurnSource::Boot, true);
+    }
+
+    fn decision_taken(&self) {
+        let after = lock(&self.after_decision).take();
+        if let Some(after) = after {
+            let _runtime = self.handle.enter();
+            after();
+        }
+    }
+
+    /// Picks up the turns that outlived the restart, each on a thread of its
+    /// own. Its boot hold stays until its turn is over. Call it once every
+    /// service has started: the chat route needs the providers.
+    pub(crate) fn reattach_survivors(self: &Arc<Self>) {
+        for survivor in std::mem::take(&mut *lock(&self.survivors)) {
+            let me = self.clone();
+            std::thread::spawn(move || {
+                reattach::follow(&me, &survivor);
+                lock(&me.reattaching).remove(&survivor.session_key);
+                me.release_boot_hold(&survivor.session_key);
+            });
+        }
     }
 
     /// One pass, on the calling thread (never a runtime one). `only` limits it
@@ -121,12 +163,12 @@ impl Resume {
             .and_then(|mut s| s.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
             .map_err(|e: rusqlite::Error| e.to_string())?;
         for (session, _) in &sessions {
-            lock(&self.boot_holds).insert(session.clone());
-            set_turn(&self.app, session, TurnSource::Boot, true);
+            self.hold_at_boot(session);
         }
         // Only a turn the broker confirms dead is closed; with no confirmed
         // list every half-written row is kept (`boot/boot-sweeps.ts`).
-        let (confirmed, may_live) = self.broker_sessions(&db);
+        let half_written: HashSet<String> = sessions.into_iter().map(|(session, _)| session).collect();
+        let (confirmed, may_live) = self.broker_sessions(&db, &half_written);
         let kept = self.app.services.get::<KeptPartials>();
         let swept = kept.run_boot_partial_sweep(&db, confirmed, &may_live).map_err(|e| e.to_string())?;
         Ok((swept.cleared, swept.kept))
@@ -135,7 +177,7 @@ impl Resume {
     /// The sessions whose turn the ai-bridge daemon still holds, and whether it
     /// said so. A native turn that ended while no server listened counts: its
     /// ending is in the store for the reattach. Other native stores are dropped.
-    fn broker_sessions(&self, db: &Connection) -> (bool, HashSet<String>) {
+    fn broker_sessions(&self, db: &Connection, half_written: &HashSet<String>) -> (bool, HashSet<String>) {
         let mut live = HashSet::new();
         // No daemon to ask: no detached turn can have survived.
         let Some(broker) = self.app.services.find::<AiBridgeClient>() else { return (true, live) };
@@ -172,6 +214,24 @@ impl Resume {
             .collect();
         let env = std::env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?))).collect();
         let boot = classify_native_boot_sessions(&native, native_detached_enabled(&env), |session| open_row_since(db, session));
+        let mut found: Vec<Survivor> = boot
+            .alive
+            .iter()
+            .chain(&boot.ended_while_down)
+            .map(|session| {
+                let broker_id = native.iter().find(|s| &s.session_key == session).map(|s| s.id.clone()).unwrap_or_default();
+                Survivor { session_key: session.clone(), kind: Kind::Native { broker_id } }
+            })
+            .collect();
+        found.extend(sessions.iter().filter(|s| s.alive && s.id.starts_with("topic:")).map(|s| {
+            Survivor { session_key: s.id.clone(), kind: Kind::ClaudeCode { mid_turn: half_written.contains(&s.id) } }
+        }));
+        let chosen = reattach::choose(db, &broker, found);
+        for survivor in &chosen {
+            lock(&self.reattaching).insert(survivor.session_key.clone());
+            self.hold_at_boot(&survivor.session_key);
+        }
+        *lock(&self.survivors) = chosen;
         live.extend(boot.alive);
         live.extend(boot.ended_while_down);
         for id in boot.kill {
@@ -182,7 +242,10 @@ impl Resume {
     }
 
     /// Arms the periodic sweep and the early one, and runs the pass of the boot.
-    pub(crate) fn start(self: &Arc<Self>) -> ResumeSweepClock {
+    /// `after_decision` runs when the first pass has decided which cut turns it
+    /// gives up.
+    pub(crate) fn start(self: &Arc<Self>, after_decision: impl FnOnce() + Send + 'static) -> ResumeSweepClock {
+        *lock(&self.after_decision) = Some(Box::new(after_decision));
         let me = self.clone();
         let clock = ResumeSweepClock::new(RESUME_SWEEP, RESUME_NUDGE, move || me.pass(None));
         register_resume_nudge(Some(clock.clone()));
@@ -190,6 +253,8 @@ impl Resume {
         let started = clock.clone();
         std::thread::spawn(move || {
             me.pass(None);
+            // A pass that may not resume decides nothing.
+            me.decision_taken();
             started.start();
             // The messages the last run left in line, only where a resume is allowed.
             if Host(me.clone()).may_resume().is_none() {
@@ -230,7 +295,8 @@ impl ResumeHost for Host {
     }
 
     fn turn_open(&self, session_key: &str) -> bool {
-        self.app().services.find::<Mutex<TurnLedger>>().is_some_and(|l| lock(&l).is_open(session_key, &[TurnSource::Boot]))
+        lock(&self.0.reattaching).contains(session_key)
+            || self.app().services.find::<Mutex<TurnLedger>>().is_some_and(|l| lock(&l).is_open(session_key, &[TurnSource::Boot]))
     }
 
     fn provider_busy(&self, session_key: &str) -> bool {
@@ -253,10 +319,12 @@ impl ResumeHost for Host {
     }
 
     fn decided(&self, resuming: &[String]) {
-        let done: Vec<String> = lock(&self.0.boot_holds).iter().filter(|k| !resuming.contains(k)).cloned().collect();
+        let reattaching = lock(&self.0.reattaching).clone();
+        let done: Vec<String> = lock(&self.0.boot_holds).iter().filter(|k| !resuming.contains(k) && !reattaching.contains(*k)).cloned().collect();
         for session in done {
             self.0.release_boot_hold(&session);
         }
+        self.0.decision_taken();
     }
 
     fn resend_started(&self, session_key: &str) {
@@ -269,6 +337,10 @@ impl ResumeHost for Host {
     }
 
     fn abandon_cut(&self, session_key: &str, failure: Option<&str>) {
+        // Being picked up: its end is the turn's own.
+        if lock(&self.0.reattaching).contains(session_key) {
+            return;
+        }
         if let Some(natives) = self.app().services.find::<NativeSubagents>() {
             // The report to the parent is a task of the runtime.
             let _inside = self.0.handle.enter();

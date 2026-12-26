@@ -12,7 +12,7 @@ use topics_server_chat::resume::stale_streams::{STALE_CHECK_MS, STALE_TIMEOUT_MS
 use topics_server_chat::turn::interrupted_turn_block::timeline_with_interrupted_verdict;
 use topics_server_chat::turn::shared_message_blob::{decode_col, encode_col, encodes_as_blob};
 use topics_server_chat::turn::turno_troncato::explain_truncated_turn;
-use topics_server_chat_around::closed_outside::{finalize_stale_row, Interruption};
+use topics_server_chat_around::closed_outside::{self, finalize_stale_row, Interruption};
 use topics_server_chat_around::ports::{ClosedOutsidePorts, ColumnCodec};
 use topics_server_claude_code::engine::ClaudeCodeProvider;
 use topics_server_core::js::now_ms;
@@ -269,6 +269,17 @@ impl RescueOwner for Rescue {
         let engine = self.engine.as_ref().filter(|_| self.name == "claude-code")?;
         Some(Ok(self.handle.block_on(engine.resync_stream(session_key, None))))
     }
+}
+
+/// The end of a reattach leg of a command line (`endReattachLeg`).
+pub(super) fn end_reattach_leg(app: &Arc<App>, handle: &Handle, session_key: &str, broker_says: Option<&str>) {
+    let Some(prompt) = app.services.find::<PromptService>() else { return };
+    let db = match open_connection(app) {
+        Ok(db) => db,
+        Err(error) => return eprintln!("[chat-reattach] {session_key}: the leg's row is left as it is: {error}"),
+    };
+    let host = Host { app: app.clone(), handle: handle.clone(), prompt, db };
+    closed_outside::end_reattach_leg(&host.db, &host, session_key, broker_says);
 }
 
 /// Arms the timer on a thread of its own: a pass reads and writes the database.

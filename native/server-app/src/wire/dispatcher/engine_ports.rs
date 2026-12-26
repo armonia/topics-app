@@ -5,8 +5,7 @@
 //! nothing here may `block_on` from it. Database writes go through
 //! [`DispatcherHost::off_runtime`], which waits on a plain thread.
 //!
-//! The remote lane (`ports_remote`) has no implementation: the node client and
-//! its lookups are not wired, so `HostPorts::node_ports` stays `None`.
+//! The remote lane (`ports_remote`) is `dispatcher/remote*`.
 
 mod admission;
 mod board;

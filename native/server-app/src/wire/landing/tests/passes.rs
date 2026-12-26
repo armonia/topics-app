@@ -180,7 +180,10 @@ pub(super) async fn swept_onto_main(app: &Arc<App>, repo: &Path, wait: Duration)
     }
 }
 
-pub(super) const LANDS: Duration = Duration::from_secs(30);
+// A wait, not a measure: a land is many child processes, and under the whole
+// suite on four cores it takes over 30 s. The GitHub calls of every test of the process also
+// share one gate, one call a second: 14 s alone, over 30 beside the others.
+pub(super) const LANDS: Duration = Duration::from_secs(150);
 pub(super) const STAYS: Duration = Duration::from_secs(3);
 
 #[tokio::test(flavor = "multi_thread")]
