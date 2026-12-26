@@ -109,6 +109,23 @@ pub fn mark_review_person(db: &Connection, task_id: &str, commit: &str) -> rusql
     db.execute("UPDATE tasks SET ai_review_person_commit = ? WHERE id = ?", [commit, task_id])
 }
 
+/// `markPersonLook`: the automatic land leaves this delivered commit to a person.
+/// One line per commit; `false` when it was already there.
+pub fn mark_person_look(db: &Connection, task_id: &str, commit: &str, at: &str) -> rusqlite::Result<bool> {
+    if commit.is_empty() || !topics_server_core::step_owners::has_tables(db)? {
+        return Ok(false);
+    }
+    let added = db.execute(
+        "INSERT INTO card_step_log (card_id, step, owner, actor, quote, at) SELECT ?1, 'person_look', 'person', 'system', ?2, ?3 \
+         WHERE NOT EXISTS (SELECT 1 FROM card_step_log WHERE card_id = ?1 AND step = 'person_look' AND quote = ?2)",
+        [task_id, commit, at],
+    )?;
+    if added > 0 {
+        touch(db, task_id, at)?;
+    }
+    Ok(added > 0)
+}
+
 pub fn stamp_review_pass(db: &Connection, task_id: &str, at: &str) -> rusqlite::Result<usize> {
     db.execute("UPDATE tasks SET ai_review_reminded_at = ? WHERE id = ?", [at, task_id])
 }

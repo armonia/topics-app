@@ -17,6 +17,10 @@ use crate::auto_merge::{AutoMergeResult, BuildOutcome, DeliverySnapshot, Realign
 /// `scheduled_review_outcomes`, which nobody else writes.
 pub trait FlowStore: Send + Sync {
     fn with(&self, work: &mut dyn FnMut(&Connection));
+    /// The same on a connection that writes, where the two are not one.
+    fn write(&self, work: &mut dyn FnMut(&Connection)) {
+        self.with(work);
+    }
 }
 
 /// `svc.get`: the card, its thread and its steps.
@@ -123,13 +127,21 @@ pub struct BoardSettings {
     pub dispatch_model: Option<String>,
 }
 
+/// The reviewer models a board chose; `None` = the default of the server.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ReviewerModels {
+    pub primary: Option<String>,
+    pub fallback: Option<String>,
+}
+
 /// `readWorkflowRules`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct WorkflowRules {
     pub person_paths: Vec<PersonPath>,
     pub reviewer_covers: Vec<String>,
-    pub reviewer_models: Vec<String>,
+    pub reviewer_models: ReviewerModels,
     pub scheduled_review_minutes: i64,
 }
 
@@ -152,7 +164,8 @@ pub trait FlowCards: Send + Sync {
     /// `svc.list({ scope: "all", status: "review", rootsOnly: true })`.
     fn list_review(&self) -> Vec<Value>;
     fn clear_stale_checks_runs(&self) -> Result<Vec<String>, String>;
-    /// `tasks.ai_review_person_commit`.
+    /// The reviewer handed this commit to a person: `tasks.ai_review_person_commit`
+    /// and the `person_look` line of the card (`leftToPerson`).
     fn mark_review_person(&self, task_id: &str, commit: &str) -> Result<(), String>;
     /// `tasks.ai_review_reminded_at`.
     fn stamp_review_pass(&self, task_id: &str, at: &str) -> Result<(), String>;
@@ -449,7 +462,7 @@ pub struct SenseAsk<'a> {
     pub diff: &'a str,
     pub options: Option<&'a Value>,
     pub card_model: Option<&'a str>,
-    pub reviewer_models: &'a [String],
+    pub reviewer_models: &'a ReviewerModels,
     pub cwd: &'a str,
 }
 

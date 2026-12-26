@@ -790,7 +790,9 @@ macro_rules! asynk {
 // Declared here: they use `reshape!` and `asynk!`.
 mod brakes;
 mod ci_run;
+mod reconciler_doors;
 pub(crate) mod reconciler_reviews;
+pub(crate) mod reviewer_tools;
 mod rounds;
 pub(crate) use rounds::bounces_of;
 
@@ -1883,6 +1885,12 @@ fn checks_lanes(forced: Option<&str>, cores: usize) -> usize {
     }
 }
 
+/// `checksLanes()`: the lanes of this process.
+pub(super) fn process_checks_lanes() -> usize {
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+    checks_lanes(std::env::var("TOPICS_CHECKS_LANES").ok().as_deref(), cores)
+}
+
 /// `TOPICS_MAX_CHAT_PREVIEWS`, default 2.
 fn chat_preview_cap(forced: Option<&str>) -> usize {
     forced.and_then(|v| v.trim().parse::<f64>().ok()).filter(|n| n.is_finite() && *n >= 1.0).map_or(2, |n| n as usize)
@@ -1892,8 +1900,7 @@ pub fn install(app: &Arc<App>) {
     app.services.put(Arc::new(reconciler_reviews::TopicsReviews::new(app)));
     let host = ReviewHost::new(app);
     app.services.put(Arc::new(host.clone()));
-    let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
-    let lanes = checks_lanes(std::env::var("TOPICS_CHECKS_LANES").ok().as_deref(), cores);
+    let lanes = process_checks_lanes();
     app.services.put(Arc::new(ChecksGate::new(Arc::new(host.clone()), lanes)));
     app.services.put(checks_api::Brakes::new(Arc::new(host.clone())));
     brakes::started_at();
