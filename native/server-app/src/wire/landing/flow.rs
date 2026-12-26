@@ -1,10 +1,9 @@
 //! `server-landing::flow::Flow` over this server: the ports of the land of a card.
 //!
 //! The land a person asks for, the automatic one with its sweep of the review
-//! cards, and the delivery rounds (`checks.rs` has the gate and the runner). What
-//! the scheduled review asks is not wired: those ports say so or give the answer
-//! that leaves the card and its work where they are. A card whose turn may be
-//! live is never merged, and no worktree or branch is ever reaped.
+//! cards, and the delivery rounds (`checks.rs` has the gate and the runner). The
+//! scheduled review is in `scheduled.rs`. A card whose turn may be live is never
+//! merged, and no worktree or branch is ever reaped.
 
 use crate::wire::tasks_api::ServerReissue;
 use topics_server_tasks_api::TasksApi;
@@ -45,17 +44,19 @@ use topics_server_tasks::pure::{board_base, board_contract, comment_author, task
 use topics_server_tasks::{AddCommentArgs, ListTasksInput, ReviewDecisionArgs, TaskService, UpdateArgs};
 use topics_server_worktrees::api as trees;
 
-use super::super::review::{git_ports, hostname, on_board, Previews, ReviewHost, ReviewSweep};
+use super::super::review::{git_ports, hostname, on_board, Previews, ReviewHost, ReviewSweep, RunnerSpawn};
 use super::super::shared::SharedPorts;
 use super::super::tasks::Board;
 use super::{live, records, LandingDesk};
 use crate::App;
 
 mod phase;
+mod scheduled;
 
 const NOT_CI_PHASE: &str = "server-review::CiPhase";
 const NOT_DISPATCHER: &str = "server-dispatcher::TaskDispatcher (none in the registry)";
-const NOT_SCHEDULED: &str = "the scheduled review behind server-landing::ports::flow::FlowScheduled";
+/// `CALL_TIMEOUT_MS` of the CI readers.
+const COMMAND_TIMEOUT: Duration = Duration::from_secs(60);
 
 fn not_wired(what: &str) -> String {
     format!("not wired: {what}")
@@ -178,7 +179,8 @@ pub(super) fn build(host: Host, queue: LandingQueue) -> Arc<Flow> {
         checks: shared.clone(),
         router: shared,
     };
-    let flow = Flow::new(ports, FlowOptions::default(), queue);
+    let options = FlowOptions { checks_lanes: super::super::review::process_checks_lanes(), ..FlowOptions::default() };
+    let flow = Flow::new(ports, options, queue);
     // A re-issue waits for the delivery job of the task routes too.
     flow.register_delivery_gate(Arc::new(move |task| server.upgrade().and_then(|app| app.services.find::<TasksApi>()).is_some_and(|api| api.gating(task))));
     flow
@@ -221,12 +223,28 @@ impl FlowDispatcher for Host {
 }
 
 impl FlowStore for Host {
-    /// A reader: the land path only reads. The tables the flow writes (pending
-    /// deliveries, scheduled review) belong to paths the desk refuses.
+    /// A reader: the land path only reads.
     fn with(&self, work: &mut dyn FnMut(&Connection)) {
         let done = self.read(|db| {
             work(db);
             Ok(())
+        });
+        if let Err(error) = done {
+            eprintln!("[landing] database: {error}");
+        }
+    }
+    /// The one writer, for the tables of the scheduled review. Refused on a thread
+    /// that already holds it: it would wait for itself.
+    fn write(&self, work: &mut dyn FnMut(&Connection)) {
+        if Board::writing() {
+            return eprintln!("[landing] not written: the board's writer is already held by this thread");
+        }
+        let done = self.app().and_then(|app| {
+            app.ctx.db.write_blocking(|db| {
+                work(db);
+                Ok(())
+            })
+            .map_err(|e| e.to_string())
         });
         if let Err(error) = done {
             eprintln!("[landing] database: {error}");
@@ -291,7 +309,7 @@ impl FlowCards for Host {
         let rules = self.read(|db| Ok(topics_server_tasks::side::cards::workflow::read_workflow_rules(db, project_id)))?.map_err(|e| e.to_string())?;
         Ok(WorkflowRules {
             person_paths: reshape!(&rules.person_paths)?,
-            reviewer_models: rules.reviewer_models.values().filter_map(|m| m.as_str().map(str::to_string)).collect(),
+            reviewer_models: reshape!(&rules.reviewer_models)?,
             reviewer_covers: rules.reviewer_covers,
             scheduled_review_minutes: rules.scheduled_review_minutes,
         })
@@ -312,7 +330,14 @@ impl FlowCards for Host {
     }
     fn mark_review_person(&self, task_id: &str, commit: &str) -> Result<(), String> {
         let (id, commit) = (task_id.to_string(), commit.to_string());
-        on_board(self.board()?, move |svc| Ok(rows::mark_review_person(svc.db, &id, &commit).map(drop)?))
+        let said = on_board(self.board()?, move |svc| {
+            rows::mark_review_person(svc.db, &id, &commit)?;
+            Ok(rows::mark_person_look(svc.db, &id, &commit, &js::iso_time(js::now_ms()))?)
+        })?;
+        if let Some(card) = FlowCards::get(self, task_id, None).filter(|_| said) {
+            self.broadcast(json!({ "type": "task:updated", "projectId": card.task["projectId"], "task": card.task }));
+        }
+        Ok(())
     }
     fn stamp_review_pass(&self, task_id: &str, at: &str) -> Result<(), String> {
         let (id, at) = (task_id.to_string(), at.to_string());
@@ -586,8 +611,21 @@ impl FlowReview for Host {
         let mut rows: Vec<Option<Value>> = rows.into_iter().map(Some).collect();
         tasks.into_iter().filter_map(|(i, _)| rows.get_mut(i)?.take()).collect()
     }
-    fn ask_ci_to_run_again(&self, _card: &Value) {
-        said(NOT_CI_PHASE);
+    /// The runs of the commit that closed with no job are asked to run again.
+    fn ask_ci_to_run_again(&self, card: &Value) {
+        let (Ok(app), Some(review), Ok(desk)) = (self.app(), self.find::<ReviewHost>(), self.desk()) else { return said(NOT_CI_PHASE) };
+        let events = app.ctx.events.clone();
+        let ask = ci_api::CiRerunAsk {
+            board: review.clone(),
+            lands: review.clone(),
+            github: Arc::new(ci_api::Gh { spawn: Arc::new(RunnerSpawn(desk.runner().clone())), home: app.root.to_string_lossy().into_owned() }),
+            store: review,
+            publish: Arc::new(move |frame| events.publish(frame)),
+        };
+        let card = ci::Task(card.clone());
+        if let Err(error) = self.wait(async move { ask.ask(&card).await }) {
+            eprintln!("[ci-rerun] {error}");
+        }
     }
     fn ci_verdict_missing(&self, card: &Value) -> bool {
         let rows: Option<Vec<board_contract::CheckRun>> = card.get("checks").and_then(|c| serde_json::from_value(c.clone()).ok());
@@ -610,17 +648,21 @@ impl FlowReview for Host {
             eprintln!("[landing] stale checks note of {task_id}: {error}");
         }
     }
-    fn open_question(&self, _human_ask: Option<&str>, _last_agent: Option<&str>) -> Option<String> {
-        None
+    fn open_question(&self, human_ask: Option<&str>, last_agent: Option<&str>) -> Option<String> {
+        let review = self.find::<ReviewHost>()?;
+        Some(evidence_api::open_question_of(&*review, human_ask, last_agent)).filter(|q| !q.is_empty())
     }
-    fn ask_is_agents_own(&self, _human_ask: Option<&str>, _by: Option<&str>) -> bool {
-        false
+    fn ask_is_agents_own(&self, human_ask: Option<&str>, by: Option<&str>) -> bool {
+        evidence_api::ask_is_agents_own(human_ask, by)
     }
-    fn classify_ask(&self, _question: &str, _class: Option<&str>) -> String {
-        "person".into()
+    /// Anything but a clear "the agent's" is a person's.
+    fn classify_ask(&self, question: &str, class: Option<&str>) -> String {
+        let Some(review) = self.find::<ReviewHost>() else { return "person".into() };
+        let owner = self.wait(evidence_api::classify_ask(&*review, &*review, question, class));
+        if owner == Ok(evidence_api::AskOwner::Agent) { "agent".into() } else { "person".into() }
     }
     fn technical_ask_note(&self, question: &str) -> String {
-        question.to_string()
+        evidence_api::technical_ask_note(question)
     }
 }
 
@@ -651,45 +693,6 @@ impl ThreadRules for Host {
     }
     fn author_kind(&self, author: Option<&str>) -> String {
         comment_author::comment_author_label(author).kind.to_string()
-    }
-}
-
-impl FlowScheduled for Host {
-    fn due(&self, _card: &ScheduledCard, _now_ms: i64, _minutes: i64, _immediate: bool, _no_delivery: bool) -> bool {
-        false
-    }
-    fn review(&self, _card: &ScheduledCard, _doors: &dyn ScheduledDoors) -> Result<String, String> {
-        Err(not_wired(NOT_SCHEDULED))
-    }
-    fn in_ci_phase(&self, card: &Value) -> bool {
-        card["stage"] == "ci"
-    }
-    fn inspect(&self, _repo: &str, _task_id: &str, _commit: &str, _files: &[String]) -> Result<Value, String> {
-        Err(not_wired(NOT_SCHEDULED))
-    }
-    fn false_main_claims(&self, _repo: &str, _thread: &[Value]) -> Result<Option<Vec<String>>, String> {
-        Err(not_wired(NOT_SCHEDULED))
-    }
-    fn on_main(&self, _repo: &str, _commit: &str) -> Result<Option<bool>, String> {
-        Err(not_wired(NOT_SCHEDULED))
-    }
-    fn delivery_diff(&self, _repo: &str, _commit: &str) -> Option<String> {
-        None
-    }
-    fn split_diff(&self, _diff: &str) -> Option<Vec<String>> {
-        None
-    }
-    fn diff_is_clipped(&self, _diff: &str) -> bool {
-        true
-    }
-    fn run_sense(&self, _ask: &SenseAsk<'_>) -> Result<Value, String> {
-        Err(not_wired(NOT_SCHEDULED))
-    }
-    fn thread_lines(&self, thread: &[Value]) -> Value {
-        Value::Array(thread.to_vec())
-    }
-    fn thread_as_text(&self, thread: &[Value]) -> String {
-        thread.iter().filter_map(|c| c["content"].as_str()).collect::<Vec<_>>().join("\n\n")
     }
 }
 

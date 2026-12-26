@@ -419,7 +419,7 @@ async fn a_red_card_in_review_goes_back_to_its_agent() {
     assert_eq!(git(&repo, &["rev-parse", "main"]), git(&repo, &["rev-parse", "topics/card~1"]), "nothing was merged");
 }
 
-async fn until(holds: impl Fn() -> bool) {
+pub(super) async fn until(holds: impl Fn() -> bool) {
     let end = std::time::Instant::now() + LANDS;
     while !holds() {
         assert!(std::time::Instant::now() < end, "it never held");

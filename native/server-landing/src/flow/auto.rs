@@ -35,7 +35,7 @@ impl Flow {
 
     pub(super) fn auto_land_board(&self, project_id: &str) -> Result<AutoLandBoard, String> {
         let settings = self.ports.cards.board_settings(project_id)?;
-        Ok(AutoLandBoard { auto_merge: settings.dispatch_auto_merge, declared_checks: settings.review_checks.len(), scheduled_review: Some(self.scheduled_minutes(project_id) > 0) })
+        Ok(AutoLandBoard { auto_merge: settings.dispatch_auto_merge, declared_checks: settings.review_checks.len(), scheduled_review: Some(self.reviewer_runs(project_id)) })
     }
 
     /// The card as the verdict reads it, with the `archived` flag of the row.

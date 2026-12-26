@@ -67,10 +67,10 @@ fn with_files<'a>(args: &[&'a str], more: &'a [String]) -> Vec<&'a str> {
 }
 
 /// A private temporary folder, removed when it goes out of scope.
-pub(crate) struct TempDir(PathBuf);
+pub struct TempDir(PathBuf);
 
 impl TempDir {
-    pub(crate) fn new(prefix: &str) -> std::io::Result<Self> {
+    pub fn new(prefix: &str) -> std::io::Result<Self> {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         #[cfg_attr(not(unix), allow(unused_mut))]
         let mut builder = std::fs::DirBuilder::new();
@@ -88,7 +88,7 @@ impl TempDir {
         }
     }
 
-    pub(crate) fn path(&self) -> &Path {
+    pub fn path(&self) -> &Path {
         &self.0
     }
 
