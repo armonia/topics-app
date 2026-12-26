@@ -1,0 +1,284 @@
+use std::sync::Arc;
+
+use serde_json::json;
+use topics_server_core::rusqlite::Connection;
+use topics_server_core::{Bun, Caller, Ctx, Db, Events, SOLE_WRITER};
+use topics_server_db::{Database, MigrationSource, OpenOptions, SystemEnv};
+use topics_server_tasks::ports::{CardPorts, Clock, CommentPorts, WritePorts};
+use topics_server_tasks::{CreateTaskInput, TaskService, UpdateArgs};
+
+use super::{thread, Board};
+use crate::App;
+
+/// A board on a freshly migrated database in a folder of its own.
+fn board(name: &str) -> Arc<Board> {
+    let dir = std::env::temp_dir().join(format!("wire-tasks-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let options = OpenOptions { data_dir: dir.clone(), migrations: MigrationSource::default(), retired: false, fenced: false };
+    let database = Database::open(&options, &SystemEnv).unwrap();
+    let path = database.opened().path.clone();
+    database.close(&SystemEnv).unwrap();
+    let bun = Bun::new(1, "test");
+    let ctx = Ctx {
+        db: Db::new(Some(path), [SOLE_WRITER.to_string()]),
+        home: dir.clone(),
+        data_dir: dir.clone(),
+        caller: Caller::unknown(),
+        bun: bun.clone(),
+        events: Events::new(bun),
+    };
+    let app = App::build(ctx, dir, 0);
+    app.services.get::<Board>()
+}
+
+fn new_card() -> CreateTaskInput {
+    serde_json::from_value(json!({
+        "projectId": "p", "text": "A card", "status": "backlog", "priority": 1,
+        "description": "```question\nShall we?\n- yes\n- no\n```",
+    }))
+    .unwrap()
+}
+
+fn to_todo(id: &str) -> UpdateArgs {
+    serde_json::from_value(json!({ "taskId": id, "actor": "human", "by": "user", "projectId": "p", "patch": { "status": "todo" } })).unwrap()
+}
+
+/// The service with the board's ports, on a plain connection: create, move,
+/// read. The reads inside reach the ports that get no connection.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_is_created_and_moved_with_the_boards_ports() {
+    let board = board("ports");
+    tokio::task::spawn_blocking(move || {
+        let db = Connection::open(board.app.ctx.data_dir.join("topics.db")).unwrap();
+        let service = TaskService::new(&db, &*board);
+        let task = service.create(&new_card()).unwrap();
+        assert_eq!((task.status.as_str(), task.id.len()), ("backlog", 36));
+        assert_eq!(service.update(&to_todo(&task.id)).unwrap().status, "todo");
+        let detail = board.read(|svc| svc.get(&task.id, Some("p"))).unwrap().expect("the card");
+        assert_eq!(detail.task.status, "todo");
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_is_created_and_moved_through_the_one_writer() {
+    let board = board("writer");
+    tokio::task::spawn_blocking(move || {
+        let task = board.write(|svc| svc.create(&new_card())).unwrap();
+        let id = task.id.clone();
+        assert_eq!(board.write(move |svc| svc.update(&to_todo(&id))).unwrap().status, "todo");
+    })
+    .await
+    .unwrap();
+}
+
+#[test]
+fn a_waits_line_counts_only_for_a_named_owner() {
+    let owners = vec!["Sam".to_string()];
+    assert_eq!(thread::waits_line(Some("Note: «Aspetta: sam — which one?»."), &owners).as_deref(), Some("which one?"));
+    assert_eq!(thread::waits_line(Some("aspetta: Samuel, hm"), &owners), None);
+    let thread = json!([{ "author": "agent:x", "kind": "comment", "content": "```question\nMerge or rewrite?\n- merge\n- rewrite\n```" }]);
+    assert_eq!(thread::agent_ask_in_thread(&thread).as_deref(), Some("Merge or rewrite?"));
+}
+
+fn connection(board: &Board) -> Connection {
+    Connection::open(board.app.ctx.data_dir.join("topics.db")).unwrap()
+}
+
+/// A card in review with a picture in its thread gets it as preview, on the
+/// connection that asked.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_in_review_gets_the_attached_picture() {
+    let board = board("preview");
+    tokio::task::spawn_blocking(move || {
+        let db = connection(&board);
+        let service = TaskService::new(&db, &*board);
+        let id = service.create(&new_card()).unwrap().id;
+        let shot = board.app.ctx.data_dir.join("shot.png");
+        // Eight bytes of signature and an IHDR of 100×50: a shape the card accepts.
+        std::fs::write(&shot, b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\0\x64\0\0\0\x32\x08\x06\0\0\0\0\0\0\0").unwrap();
+        let shot = shot.to_string_lossy().into_owned();
+        db.execute("UPDATE tasks SET status = 'review' WHERE id = ?", [&id]).unwrap();
+        db.execute(
+            "INSERT INTO task_comments (id, task_id, author, content, media, kind, created_at) VALUES ('c1', ?, 'agent', 'done', ?, 'comment', ?)",
+            [&id, &json!([shot]).to_string(), &board.now()],
+        )
+        .unwrap();
+        board.promote_review_preview(&db, &id);
+        let preview: Option<String> = db.query_row("SELECT preview_image FROM tasks WHERE id = ?", [&id], |r| r.get(0)).unwrap();
+        assert_eq!(preview, Some(shot));
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chat_row_is_written_and_a_land_goes_to_the_landing_desk() {
+    let board = board("rows");
+    tokio::task::spawn_blocking(move || {
+        let row = json!({
+            "id": "m1", "session_key": "topic:abc", "role": "assistant", "content": "hello", "blocks": null,
+            "partial": 0, "timestamp": board.now(), "sort_order": 0, "parent_id": null, "branch_index": 0,
+        });
+        board.insert_chat_message(row).unwrap();
+        let db = connection(&board);
+        let said: String = db.query_row("SELECT content FROM messages WHERE id = 'm1'", [], |r| r.get(0)).unwrap();
+        assert_eq!(said, "hello");
+
+        let gate = board.gate_land_action(&db, "p", "t", &json!(false));
+        assert_eq!(gate["response"]["status"], 501);
+        // The desk takes the ticket; the queue then says the card is not there.
+        assert!(board.enqueue_land("p", "t", false, "me")["error"].is_null());
+
+        let node = json!({ "id": "n", "name": "n", "kind": "node", "online": true, "slots": 3 });
+        assert_eq!(board.machine_seats(&node, 0), 3);
+        assert_eq!(board.machine_seats(&json!("unreadable"), 0), 0);
+        assert!(!board.is_chat_busy("topic:abc"));
+        assert_eq!(board.paused_project("topic:none"), None);
+        let local = board.local_machine_id().unwrap().expect("this machine");
+        assert!(!local.is_empty());
+    })
+    .await
+    .unwrap();
+}
+
+/// The claim note's reading of the thread, and its slot emptied at each delivery.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_delivery_drops_the_old_claim_note() {
+    let board = board("claims");
+    tokio::task::spawn_blocking(move || {
+        let db = connection(&board);
+        let id = TaskService::new(&db, &*board).create(&new_card()).unwrap().id;
+        db.execute(
+            "INSERT INTO task_comments (id, task_id, author, content, kind, created_at) VALUES ('old', ?, 'verifier', '[consegna] 1', 'review-note', ?)",
+            [&id, &board.now()],
+        )
+        .unwrap();
+        assert!(board.delivery_claim_notes(&db, &id, Some("p")).is_empty());
+        let left: i64 = db.query_row("SELECT COUNT(*) FROM task_comments WHERE id = 'old'", [], |r| r.get(0)).unwrap();
+        assert_eq!(left, 0);
+    })
+    .await
+    .unwrap();
+}
+
+/// `tests/unit/reconciler-shadow.test.ts`: on the real schema and the real task
+/// service: what it reads, what it records, and that it writes on no card.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_reconciler_reads_the_board_records_its_reason_and_writes_on_no_card() {
+    use std::sync::{Arc as Shared, Mutex};
+    use topics_server_tasks::reconciler::{Decision, Ledger, ReconcilerMode, ReconcilerPass, READ_TIMEOUT_MS};
+
+    use super::reconciler::{Deps, TopicsFacts};
+
+    let board = board("reconciler");
+    let app = board.app.clone();
+    let commit = "c".repeat(40);
+    let at = commit.clone();
+    app.ctx
+        .db
+        .write(move |db| {
+            db.execute_batch(&format!(
+                "INSERT INTO tasks (id, project_id, text, status, created_at, updated_at, delivery_commit, delivery_branch)
+                 VALUES ('r', 'p', 'a card', 'review', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', '{at}', 'topics/x');"
+            ))?;
+            Ledger(db).set_mode("p", ReconcilerMode::Shadow, 0)
+        })
+        .await
+        .unwrap();
+    let asked: Shared<Mutex<Vec<String>>> = Shared::default();
+    let commands = asked.clone();
+    let facts = TopicsFacts(Deps {
+        board,
+        review_required: Box::new(|_| Ok(false)),
+        turn_alive: Box::new(|_| Some(false)),
+        machine_block: Box::new(|| Some(None)),
+        quota_spent_until: Box::new(|| None),
+        land_pending: Box::new(|_| false),
+        repo_of: Box::new(|_, _| Some("/repo".into())),
+        branch_exists: Box::new(|_, _| Some(true)),
+        on_main: Box::new(|_, _| Some(false)),
+        run: Box::new(move |argv, _| {
+            commands.lock().unwrap().push(argv.join(" "));
+            match argv[0] {
+                "gh" => (1, String::new(), "timeout".into()),
+                _ => (0, "git@github.com:o/r.git\n".into(), String::new()),
+            }
+        }),
+    });
+    let pass = ReconcilerPass {
+        db: app.ctx.db.clone(),
+        facts: Shared::new(facts),
+        effects: None,
+        is_active: Box::new(|| true),
+        now: Box::new(|| 1_000_000),
+        log: Box::new(|line| panic!("{line}")),
+        read_timeout_ms: READ_TIMEOUT_MS,
+        running: Mutex::default(),
+    };
+    let rows = "SELECT group_concat(quote(status) || quote(updated_at) || quote(dispatch_state) || quote(stage)) FROM tasks";
+    let cards = || app.ctx.db.read_blocking(|db| db.query_row(rows, [], |r| r.get::<_, String>(0))).unwrap();
+    let before = cards();
+    tokio::task::spawn_blocking(move || pass.run()).await.unwrap();
+    assert_eq!(cards(), before);
+    let decision = app.ctx.db.read_blocking(|db| Ledger(db).card("r")).unwrap().unwrap().decision;
+    assert!(matches!(&decision, Decision::Wait { reason, .. } if reason == "cannot read GitHub: GitHub did not answer"), "{decision:?}");
+    assert_eq!(
+        *asked.lock().unwrap(),
+        ["git remote get-url origin", "gh pr list --head topics/x --state all --json state,mergeable,mergeStateStatus,headRefOid --limit 10"]
+    );
+}
+
+/// `ownerNames` is a column of `app_settings`: a card that waits for one of those
+/// people says so (`/api/needs-you` lists the cards that do).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_waiting_for_an_owner_of_the_app_settings_says_so() {
+    let board = board("owners");
+    tokio::task::spawn_blocking(move || {
+        let db = connection(&board);
+        db.execute_batch(r#"INSERT OR IGNORE INTO app_settings (id) VALUES (1); UPDATE app_settings SET owner_names_json = '["Sam"]';"#).unwrap();
+        let service = TaskService::new(&db, &*board);
+        let mut input = new_card();
+        input.description = Some("aspetta: Sam — which one?".into());
+        let id = service.create(&input).unwrap().id;
+        let card = service.get(&id, Some("p")).unwrap().expect("the card");
+        assert_eq!(card.task.wait_on_person.expect("it waits"), json!({ "reason": "waits", "detail": "which one?" }));
+    })
+    .await
+    .unwrap();
+}
+
+/// Who does each step travels with an open card somebody chose something about,
+/// and with no other.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_carries_who_does_each_step_only_when_somebody_chose() {
+    let board = board("ownership");
+    tokio::task::spawn_blocking(move || {
+        let db = connection(&board);
+        let service = TaskService::new(&db, &*board);
+        let id = service.create(&new_card()).unwrap().id;
+        let read = || service.get(&id, Some("p")).unwrap().expect("the card").task;
+        assert_eq!(read().ownership, None);
+        db.execute_batch(&format!(
+            "INSERT INTO board_step_owners (project_id, step, owner, updated_at) VALUES ('p', 'review', 'person', 'x');
+             INSERT INTO card_step_owners (card_id, step, owner) VALUES ('{id}', 'work', 'ai_ask');
+             INSERT INTO card_holds (card_id, held_by, quote, held_at) VALUES ('{id}', 'user', 'mine', 't1');
+             INSERT INTO card_step_log (card_id, step, owner, actor, quote, at) VALUES ('{id}', 'work', 'ai_ask', 'user', 'ask me', 't2');"
+        ))
+        .unwrap();
+        let expected = json!({
+            "board": { "review": "person" }, "card": { "work": "ai_ask" }, "boardAutoMerge": false,
+            "hold": { "by": "user", "quote": "mine", "at": "t1" }, "changed": { "work": { "at": "t2", "quote": "ask me" } },
+            "reviewOkCommit": null, "conflictCommit": null, "conflictByAi": false, "personLookCommit": null,
+        });
+        assert_eq!(read().ownership, Some(expected.clone()));
+        let listed = board.read(|svc| svc.get(&id, Some("p"))).unwrap().expect("the card").task;
+        assert_eq!(serde_json::to_value(&listed).unwrap()["ownership"], expected);
+        db.execute("UPDATE tasks SET status = 'done' WHERE id = ?", [&id]).unwrap();
+        assert_eq!(read().ownership, None);
+    })
+    .await
+    .unwrap();
+}

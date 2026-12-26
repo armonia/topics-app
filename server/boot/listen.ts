@@ -12,8 +12,9 @@ import type { WSData } from "../types";
 import { topicsHome, listenWithSquatterFallback, PortTakenError, daemonStateFile } from "../services/daemon-state";
 import { setLocalFileServing } from "../browser-local-file-url";
 import { markViaTunnel, tunnelPort, httpTunnelPort } from "../lib/tunnel";
-import { adoptFrontCaller, answerFrontGate, answerFrontPing, closeChannel, frontPublicPort, openChannel, type FrontGateInfo } from "../lib/front-channel";
-import { rustFrontBinary, rustFrontEnabled, rustGateEnabled, startRustFront } from "../lib/rust-front";
+import { answerFrontHub } from "../lib/front-hub";
+import { adoptFrontCaller, answerFrontGate, answerFrontPing, answerFrontPublish, askedByFront, closeChannel, frontPublicPort, openChannel, type FrontGateInfo } from "../lib/front-channel";
+import { rustFrontBinary, rustFrontEnabled, rustGateEnabled, setRustFrontState, startRustFront } from "../lib/rust-front";
 import { nodeStateHeaders, stampNodeState } from "../lib/primary-boot-hold";
 import { compressJson } from "../lib/compress-json";
 import { PERSON_SIGNATURE_HEADER, rememberRequestBody } from "../lib/person-signature";
@@ -144,8 +145,11 @@ export async function bootListen(scope: AfterFront) {
    * nothing, and only a primary sends that header.
    */
   const fetchMain = async function (this: unknown, req: Request, srv: Server<WSData>) {
-    const ping = answerFrontPing(req) ?? answerFrontGate(req, frontGateInfo);
+    const ping = answerFrontPing(req) ?? answerFrontGate(req, frontGateInfo)
+      ?? answerFrontPublish(req, (frame) => ctx.broadcastToAll(frame as Parameters<typeof ctx.broadcastToAll>[0]));
     if (ping) return ping;
+    const hub = answerFrontHub(req, askedByFront(req, "/__front/hub"), srv as never);
+    if (hub) return hub.response;
     adoptFrontCaller(req);
     const stale = getPrimaryRole()?.rejectStale(req);
     if (stale) return stale;
@@ -211,6 +215,7 @@ export async function bootListen(scope: AfterFront) {
 
   // The front is gone for good: Bun opens every door the front was holding.
   const takeDoorsBack = async () => {
+    setRustFrontState("gaveUp");
     closeChannel();
     late.rescueListeners.push(await bindPublic(publicPort));
     const tunnel = tunnelPort(process.env);
@@ -225,8 +230,10 @@ export async function bootListen(scope: AfterFront) {
   let behindOwnFront: Server<WSData> | null = null;
   if (frontedAt === null && rustFrontEnabled(process.env, frontSetting())) {
     const binary = rustFrontBinary(process.env, rootDir);
-    if (!binary) console.warn("[front] the Rust front is switched on but not built: Bun serves alone");
-    else {
+    if (!binary) {
+      setRustFrontState("notBuilt");
+      console.warn("[front] the Rust front is switched on but not built: Bun serves alone");
+    } else {
       const behind = bindPrivate(0);
       ownFront = await startRustFront({
         binary,
@@ -244,6 +251,7 @@ export async function bootListen(scope: AfterFront) {
       });
       if (ownFront) behindOwnFront = behind;
       else {
+        setRustFrontState("notStarted");
         console.warn("[front] the Rust front did not start: Bun serves alone");
         closeChannel();
         behind.stop(true);
@@ -262,6 +270,7 @@ export async function bootListen(scope: AfterFront) {
     publicPort = server.port ?? PORT;
   }
   const fronted = frontedAt !== null || ownFront !== null;
+  if (fronted) setRustFrontState("serving");
 
 
   // THE REAL PORT IS THE ONE THE CHILDREN MUST USE. `PORT` in the environment is

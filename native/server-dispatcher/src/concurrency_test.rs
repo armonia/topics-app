@@ -1,0 +1,71 @@
+//! Many threads ask for the same cards at once: exactly one agent starts per card.
+
+use std::sync::{Arc, Barrier};
+use std::time::{Duration, Instant};
+
+use serde_json::json;
+
+use crate::api::{Dispatch, Resume};
+use crate::engine::Handle;
+use crate::fake::Fake;
+
+const THREADS: usize = 8;
+const ROUNDS: usize = 20;
+
+fn hammer(handle: &Handle, cards: &[&str]) {
+    let barrier = Arc::new(Barrier::new(THREADS));
+    let threads: Vec<_> = (0..THREADS)
+        .map(|n| {
+            let (handle, barrier) = (handle.clone(), barrier.clone());
+            let cards: Vec<String> = cards.iter().map(|c| c.to_string()).collect();
+            std::thread::spawn(move || {
+                let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
+                barrier.wait();
+                runtime.block_on(async {
+                    for round in 0..ROUNDS {
+                        let card = &cards[(n + round) % cards.len()];
+                        match (n + round) % 3 {
+                            0 => handle.tick("p").await,
+                            1 => handle.resume(card, "go on", Resume::default()).await,
+                            _ => {
+                                handle.start_anyway("p", card).await;
+                            }
+                        }
+                    }
+                });
+            })
+        })
+        .collect();
+    for thread in threads {
+        thread.join().expect("a caller panicked");
+    }
+}
+
+#[test]
+fn one_agent_per_card_under_simultaneous_requests() {
+    let fake = Fake::new();
+    let cards = ["c1", "c2", "c3"];
+    for id in cards {
+        fake.add_card(id, "p", json!({}));
+    }
+    let handle = Handle::spawn(fake.clone()).expect("engine thread");
+    hammer(&handle, &cards);
+    // A pass may leave cards for the next one: tick until all have started.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while fake.state().turns.len() < cards.len() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(250));
+        hammer(&handle, &cards);
+    }
+    // And once more with every card at work: nothing may start again.
+    hammer(&handle, &cards);
+    let state = fake.state();
+    let mut sessions: Vec<&str> = state.turns.iter().map(|(key, _)| key.as_str()).collect();
+    sessions.sort_unstable();
+    sessions.dedup();
+    assert_eq!(state.turns.len(), cards.len(), "turns started: {:?}", state.turns.iter().map(|t| &t.0).collect::<Vec<_>>());
+    assert_eq!(sessions.len(), cards.len());
+    assert_eq!(state.topics_created, cards.len() as u64);
+    assert!(cards.iter().all(|id| state.cards[*id]["dispatchAttempts"] == 1));
+    drop(state);
+    assert_eq!(handle.busy_ids().len(), cards.len());
+}

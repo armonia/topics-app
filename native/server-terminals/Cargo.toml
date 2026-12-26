@@ -1,0 +1,44 @@
+[package]
+name = "topics-server-terminals"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT"
+description = "Terminals of the Topics server (slice S5 of the Rust port): the routes that need no state of Bun, with no transport."
+
+# The top modules are read-only on Bun's database and on the PTY bridge. `live` is
+# the roster of the server without Bun: it owns the terminals and writes their rows.
+
+[dependencies]
+base64 = "0.22"
+md-5 = "0.10"
+rusqlite = { version = "0.44", features = ["bundled"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+# `URLSearchParams` of Bun.
+url = "2"
+# The live roster (`live`): routes, the socket, and what is already translated elsewhere.
+axum = { version = "0.8", default-features = false, features = ["query", "ws"] }
+getrandom = "0.3"
+tokio = { version = "1", features = ["rt", "time", "sync", "macros"] }
+topics-gate = { path = "../gate" }
+topics-server-agents-around = { path = "../server-agents-around" }
+topics-server-chat = { path = "../server-chat" }
+topics-server-chat-api = { path = "../server-chat-api" }
+topics-server-chat-around = { path = "../server-chat-around" }
+topics-server-claude-code = { path = "../server-claude-code" }
+topics-server-core = { path = "../server-core" }
+topics-server-fleet = { path = "../server-fleet" }
+topics-server-mcp = { path = "../server-mcp" }
+topics-server-metering = { path = "../server-metering" }
+topics-server-shared = { path = "../server-shared" }
+topics-server-system-around = { path = "../server-system-around" }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "test-util"] }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "unwind"
+strip = true

@@ -1,0 +1,18 @@
+[package]
+name = "topics-server-tasks-api"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT"
+description = "The task and board routes of the Topics server (voice tasks-routes), with every neighbour behind a trait."
+
+[dependencies]
+# Database reads and the number and time formats of JavaScript.
+topics-server-core = { path = "../server-core" }
+serde_json = { version = "1", features = ["preserve_order"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+panic = "unwind"
+strip = true

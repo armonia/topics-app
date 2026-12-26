@@ -84,6 +84,14 @@ serve every door the front was holding.
 - **THEN** Bun SHALL answer on the public port and on the tunnel ports, and who
   enters from a tunnel SHALL NOT be the owner
 
+The server SHALL report who answers on the public port and why, and the panel
+SHALL show it beside the switch.
+
+#### Scenario: the switch is on and Bun is answering
+- **GIVEN** the setting on and a front that does not stay up
+- **WHEN** the system status is read
+- **THEN** it SHALL report that the front was given up, or that it never started
+
 ### Requirement: RUSTSRV-04 - The access gate decides the same on both servers
 
 The access gate SHALL exist as a library without network, and it SHALL decide
@@ -126,3 +134,17 @@ already marked as a node SHALL follow the guest rules while it belongs to a gues
 - **GIVEN** a caller going through the front
 - **WHEN** it asks what only the front may ask of Bun
 - **THEN** it SHALL not be answered with it
+
+### Requirement: RUSTSRV-05 - A ported library answers as the Bun code it ports
+
+A library of the Rust server that ports a part of the Bun server SHALL give, for
+the same input and the same starting state, what that part gives: the same value
+or refusal, and the same writes.
+
+The comparison SHALL run both implementations side by side, so that a change on
+the Bun side that the port did not follow turns it red.
+
+#### Scenario: Bun changes a rule the port copies
+- **GIVEN** a ported library and the Bun code it ports
+- **WHEN** one of the two answers a case differently and their parity test runs
+- **THEN** the test SHALL turn red

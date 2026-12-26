@@ -3,8 +3,22 @@
 /// Header values by name. Bun joins a repeated header (`; ` for `Cookie`, `, `
 /// for the others); a host that picked the first `Host` or `Origin` instead
 /// would judge a different request from the one Bun serves.
-#[derive(Debug, Default, Clone)]
+#[derive(Default, Clone)]
 pub struct Headers(Vec<(String, String)>);
+
+/// The headers that carry a credential: `{:?}` prints the name, never the value.
+const CREDENTIALS: [&str; 3] = ["authorization", "cookie", "x-topics-delegated-capability"];
+
+impl std::fmt::Debug for Headers {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let shown = self.0.iter().map(|(name, value)| {
+            let secret = CREDENTIALS.contains(&name.as_str());
+            (name, if secret { "<redacted>" } else { value.as_str() })
+        });
+        f.write_str("Headers ")?;
+        f.debug_list().entries(shown).finish()
+    }
+}
 
 impl Headers {
     /// Pairs in wire order. Bytes are read as latin-1, as Bun reads them.

@@ -1,0 +1,187 @@
+//! Turns nobody is watching: the answer of a turn nobody followed is written on
+//! its row, and a turn is started and followed from inside the server.
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use axum::body::Body;
+use serde_json::{json, Value};
+use tokio::runtime::Handle;
+use topics_server_chat::api::{write_stray_answer, StrayAnswers};
+use topics_server_chat::ports::{HeadlessHost, HeadlessReader, HeadlessResponse, RowWriter, StallWatch, StrayRows};
+use topics_server_chat::resume::boot_partial_sweep::thread_changed_frame;
+use topics_server_chat_around::final_text_tail::missing_final_text;
+use topics_server_chat_around::utils::topics::topic_by_session_key;
+use topics_server_core::rusqlite::{Connection, OptionalExtension};
+use topics_server_prompt::service::PromptService;
+use topics_server_providers::registry::Registry;
+use topics_server_providers::AbortReason;
+
+use super::ports::Topics;
+use super::resume::open_connection;
+use super::route;
+use super::state::TurnEnds;
+use crate::App;
+
+/// How long a silent body is still read once its turn has ended.
+const ENDED_GRACE: Duration = Duration::from_secs(5);
+
+struct Rows<'a> {
+    app: &'a App,
+    prompt: &'a PromptService,
+    db: &'a Connection,
+}
+
+impl RowWriter for Rows<'_> {
+    fn update_last_message(&mut self, session_key: &str, updates: Value, row_id: &str) -> Result<(), String> {
+        let updates = updates.as_object().cloned().unwrap_or_default();
+        self.prompt.thread(self.db).update_last_message(session_key, &updates, Some(row_id)).map(drop).map_err(|e| e.to_string())
+    }
+}
+
+impl StrayRows for Rows<'_> {
+    fn message_by_id(&self, id: &str) -> Option<Value> {
+        self.prompt.thread(self.db).get_message_by_id(id).ok().flatten().map(Value::Object)
+    }
+
+    fn missing_final_text(&self, content: &str, blocks: &[Value], final_text: &str) -> String {
+        missing_final_text(content, blocks, Some(final_text))
+    }
+
+    fn topic_id_of_session(&self, session_key: &str) -> Option<String> {
+        self.db.query_row("SELECT id FROM topics WHERE session_key = ?", [session_key], |r| r.get(0)).optional().ok().flatten()
+    }
+
+    fn announce_thread_changed(&self, _topic_id: &str, session_key: &str) {
+        if let Ok(Some(topic)) = topic_by_session_key(self.db, &Topics, session_key) {
+            self.app.ctx.events.publish(thread_changed_frame(&topic, session_key));
+        }
+    }
+}
+
+/// Where the text of a turn that outlived its row lands.
+pub(super) fn listen_for_stray_answers(app: &Arc<App>) {
+    let weak = Arc::downgrade(app);
+    app.services.get::<StrayAnswers>().set_sink(Some(Arc::new(move |answer| {
+        let app = weak.upgrade().ok_or("the server is stopping")?;
+        let prompt = app.services.find::<PromptService>().ok_or("not wired: server-prompt::PromptService")?;
+        let db = open_connection(&app)?;
+        write_stray_answer(&db, &mut Rows { app: &app, prompt: &prompt, db: &db }, answer).map(drop)
+    })));
+}
+
+/// The server as a headless turn drives it. Its calls block: never call them
+/// from a runtime thread.
+pub(crate) struct Headless {
+    app: std::sync::Weak<App>,
+    handle: Mutex<Option<Handle>>,
+}
+
+impl Headless {
+    pub(super) fn new(app: &Arc<App>) -> Self {
+        Self { app: Arc::downgrade(app), handle: Mutex::default() }
+    }
+
+    pub(super) fn on(&self, handle: Handle) {
+        *super::state::lock(&self.handle) = Some(handle);
+    }
+
+    fn here(&self) -> Result<(Arc<App>, Handle), String> {
+        let app = self.app.upgrade().ok_or("the server is stopping")?;
+        let handle = super::state::lock(&self.handle).clone().ok_or("the server has not started")?;
+        Ok((app, handle))
+    }
+}
+
+struct Reader {
+    app: Arc<App>,
+    handle: Handle,
+    session_key: String,
+    body: Option<Body>,
+}
+
+impl HeadlessReader for Reader {
+    fn read(&mut self) -> Result<Option<Vec<u8>>, String> {
+        let Some(body) = self.body.as_mut() else { return Ok(None) };
+        loop {
+            // A future dropped by the clock loses nothing: the frame stays in the body.
+            match self.handle.block_on(async { tokio::time::timeout(ENDED_GRACE, route::next_chunk(body)).await }) {
+                Ok(read) => return read,
+                Err(_) => {
+                    if self.app.services.find::<TurnEnds>().is_some_and(|ends| ends.read(&self.session_key).is_some()) {
+                        return Ok(None);
+                    }
+                }
+            }
+        }
+    }
+
+    fn cancel(&mut self) {
+        // Dropped only once read to its end: an unfinished body is left to a
+        // task of its own, since cancelling it would end the turn.
+        if let Some(body) = self.body.take() {
+            self.handle.spawn(route::drain(body));
+        }
+    }
+}
+
+/// The judge of a stalled turn asks a model, and none is wired: no turn is cut
+/// for being silent here; the stale sweep still closes dead streams.
+struct NoJudge;
+
+impl StallWatch for NoJudge {
+    fn note_activity(&mut self) {}
+    fn stuck(&self) -> bool {
+        false
+    }
+    fn clear(&mut self) {}
+}
+
+impl HeadlessHost for Headless {
+    fn post_chat(&self, body: &str) -> Result<Option<HeadlessResponse>, String> {
+        let (app, handle) = self.here()?;
+        let session_key = serde_json::from_str::<Value>(body).ok().and_then(|b| b["sessionKey"].as_str().map(str::to_string)).unwrap_or_default();
+        let response = handle.block_on(route::post(&app, "/api/chat", body.to_string()))?;
+        let status = response.status().as_u16();
+        Ok(Some(HeadlessResponse { status, body: Box::new(Reader { app, handle, session_key, body: Some(response.into_body()) }) }))
+    }
+
+    fn abort(&self, session_key: &str, cause: &str) -> Result<(), String> {
+        let (app, handle) = self.here()?;
+        let reason = match cause {
+            "user" => AbortReason::User,
+            "watchdog" => AbortReason::Watchdog,
+            "server-shutdown" => AbortReason::ServerShutdown,
+            "stall" => AbortReason::Stall,
+            "superseded" => AbortReason::Superseded,
+            "wall-clock" => AbortReason::WallClock,
+            other => return Err(format!("unknown cause of a stop: {other}")),
+        };
+        let registry = app.services.find::<Registry>().ok_or("not wired: server-providers::Registry")?;
+        let Some(owner) = registry.session_owner(session_key) else { return Ok(()) };
+        if let Some(ends) = app.services.find::<TurnEnds>() {
+            ends.record(session_key, json!({ "end": "cancelled", "cause": cause }));
+        }
+        handle.block_on(owner.abort(session_key, None, reason)).map_err(|e| e.to_string())
+    }
+
+    fn take_turn_end(&self, session_key: &str) -> Option<Value> {
+        self.app.upgrade()?.services.find::<TurnEnds>()?.take(session_key)
+    }
+
+    fn arm_stall(&self, _session_key: &str, _idle_ms: i64) -> Box<dyn StallWatch> {
+        Box::new(NoJudge)
+    }
+
+    fn is_sse_comment_only(&self, chunk: &[u8]) -> bool {
+        topics_server_agents_around::terminals::sse_ping::is_sse_comment_only(Some(chunk))
+    }
+
+    fn live_claim(&self, name: &str, session_key: &str) -> Option<bool> {
+        self.app.upgrade()?.services.find::<Registry>()?.try_get(Some(name))?.is_turn_process_alive(session_key)
+    }
+
+    fn pick_turn_owner(&self, claims: &[(&'static str, bool)]) -> Option<&'static str> {
+        claims.iter().find(|(_, alive)| *alive).or_else(|| claims.first()).map(|(name, _)| *name)
+    }
+}
