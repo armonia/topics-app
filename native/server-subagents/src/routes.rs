@@ -30,7 +30,7 @@ use topics_server_shared::shared::claude_model_id::CLAUDE_NEWEST;
 use topics_server_shared::utils::path_env::real_home;
 
 use crate::store::native_row;
-use crate::{discovery, lock, not_wired, write, Inner, Launcher, Refusal, Subagents, Term};
+use crate::{discovery, lock, not_wired, write, Inner, Launcher, Refusal, RemoteAttempt, Subagents, Term};
 use topics_server_agents_around::agents::subagent_launch::{resolve_subagent_launch, with_direct_work_preamble, AgentProfile, LaunchInput, SubagentLaunch};
 use topics_server_agents_around::agents::subagent_seed::prompt_as_paste;
 use topics_server_agents_around::terminals::terminal_bridge_send::resolve_terminal_send;
@@ -439,7 +439,31 @@ impl Subagents {
             }
         }
         // A node run: never for a CLI, an unknown runtime or an isolated child.
-        if !worktree && (asked.is_none_or(Value::is_null) || asked_text == Some("topics")) {
+        let may_leave = !worktree && (asked.is_none_or(Value::is_null) || asked_text == Some("topics"));
+        let remote = inner.server.remote_children();
+        if let Some(remote) = remote.as_ref().filter(|_| may_leave) {
+            let attempt = RemoteAttempt {
+                parent_session_key: key.into(),
+                cwd: cwd.clone(),
+                prompt: prompt.clone(),
+                name: text(body, "name").map(str::to_string),
+                model: launch.model.clone(),
+                effort: launch.effort.clone(),
+                agent_type: launch.agent.clone(),
+                machine: machine.filter(|m| matches!(*m, "local" | "node")).map(str::to_string),
+                runtime_reason: if asked_text == Some("topics") { "asked" } else { "default" }.into(),
+            };
+            let started = remote.try_spawn(attempt).await.map_err(|(status, why)| Answer::error(status, format!("Failed to start sub-agent on a node: {why}")))?;
+            if let Some(child) = started {
+                // One shot and polled, never waited on like a local PTY: always in the background.
+                return Ok(engine_answer(
+                    &launch,
+                    json!({ "agentId": child.agent_id, "name": child.name, "cwd": cwd, "branch": child.branch, "runtime": "topics", "model": launch.model }),
+                    false,
+                    key,
+                ));
+            }
+        } else if may_leave {
             let is_repo = Path::new(&cwd).ancestors().any(|d| d.join(".git").exists());
             if machine == Some("node") && !is_repo {
                 return Err(refused(502, "cwd is not a git repository: a node has nothing to clone or push"));
@@ -665,6 +689,12 @@ impl Subagents {
                 if row.parent_session_key != key {
                     return Err(inner.not_found(agent_id));
                 }
+                // The unblock a ceiling refusal points at: a chat whose children all ran on nodes has no other id.
+                if body.get("raiseCap") == Some(&Value::Bool(true)) {
+                    let Some(natives) = inner.server.natives() else { return Err(not_wired("server-native-agent::NativeSubagents").into()) };
+                    let steps = natives.spend().raise(key).await.map_err(|e| Answer::error(500, e.to_string()))?;
+                    return Ok(Answer::json(json!({ "ok": true, "sent": 0, "raised": steps > 0 })));
+                }
                 return Err(Answer::error(409, format!("sub-agent \"{}\" runs on a paired node: it cannot take more input mid-run, stop it and spawn a new one", row.name)));
             }
             if row.runtime == "topics" {
@@ -793,7 +823,8 @@ impl Subagents {
                 if row.parent_session_key != key {
                     return Err(inner.not_found(agent_id));
                 }
-                return Err(not_wired("server-nodes::read_remote_child").into());
+                let Some(remote) = inner.server.remote_children() else { return Err(not_wired("server-nodes::read_remote_child").into()) };
+                return Ok(Answer::json(remote.read(row.clone(), since).await?));
             }
             if row.runtime == "topics" {
                 // Read only: whoever resumed it from elsewhere can follow it.
@@ -847,7 +878,9 @@ impl Subagents {
                 if row.parent_session_key != key {
                     return Err(inner.not_found(agent_id));
                 }
-                return Err(not_wired("server-nodes::cancel_run").into());
+                let Some(remote) = inner.server.remote_children() else { return Err(not_wired("server-nodes::cancel_run").into()) };
+                remote.stop(row.clone()).await;
+                return Ok(Answer::json(json!({ "ok": true, "branch": row.branch })));
             }
             if row.runtime == "topics" {
                 if row.parent_session_key != key {
@@ -874,7 +907,7 @@ impl Subagents {
         }
     }
 
-    fn close_row(&self, id: &str) {
+    pub(crate) fn close_row(&self, id: &str) {
         use topics_server_native_agent::ports::SubagentStore as _;
         let store = crate::store::Store { db: self.inner.db.clone(), handle: tokio::runtime::Handle::current(), server: self.inner.server.clone() };
         store.set_state(id, "stopped");

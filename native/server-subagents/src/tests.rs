@@ -61,7 +61,10 @@ impl Terminals for Fake {
     }
 }
 
-struct Plain;
+#[derive(Default)]
+struct Plain {
+    delivered: Mutex<Vec<ExitInfo>>,
+}
 
 impl Server for Plain {
     fn launch_gate(&self, _: &str, _: &Launcher<'_>, _: Option<&str>) -> Gate {
@@ -82,7 +85,8 @@ impl Server for Plain {
     fn natives(&self) -> Option<Arc<NativeSubagents>> {
         None
     }
-    fn deliver_result(&self, _: ExitInfo) -> Result<(), String> {
+    fn deliver_result(&self, info: ExitInfo) -> Result<(), String> {
+        lock(&self.delivered).push(info);
         Ok(())
     }
     fn wait_changed(&self, _: &str) {}
@@ -91,6 +95,7 @@ impl Server for Plain {
 struct World {
     subagents: Arc<Subagents>,
     ptys: Arc<Fake>,
+    server: Arc<Plain>,
     home: Scratch,
     db: PathBuf,
 }
@@ -103,10 +108,10 @@ fn world(name: &str) -> World {
     let database = Database::open(&options, &SystemEnv).expect("schema");
     let path = database.opened().path.clone();
     database.close(&SystemEnv).expect("close");
-    let ptys = Arc::new(Fake::default());
+    let (ptys, server) = (Arc::new(Fake::default()), Arc::new(Plain::default()));
     let db = Db::new(Some(path.clone()), [SOLE_WRITER.to_string()]);
-    let subagents = Subagents::new(db, home.0.clone(), ptys.clone(), Arc::new(Plain), Handle::current());
-    World { subagents, ptys, home, db: path }
+    let subagents = Subagents::new(db, home.0.clone(), ptys.clone(), server.clone(), Handle::current());
+    World { subagents, ptys, server, home, db: path }
 }
 
 const PARENT: &str = "contract-parent";
@@ -251,4 +256,37 @@ async fn a_child_asked_on_a_node_is_refused_and_never_started_here() {
         assert!(answer.body["error"].as_str().is_some_and(|e| e.contains("machine \"node\"") && e.contains(why)), "{}", answer.body);
     }
     assert!(lock(&w.ptys.requests).is_empty());
+}
+
+fn remote_result(id: &str) -> topics_server_native_agent::subagent::types::SubAgentResult {
+    use topics_server_native_agent::subagent::types::{Outcome, SubAgentResult};
+    let outcome = Outcome { status: "completed".into(), text: "done".into(), ..Default::default() };
+    SubAgentResult { outcome, agent_id: id.into(), name: "far".into(), turn: 1, cwd: "/work".into(), ..Default::default() }
+}
+
+/// Two readers of the same report, a stop, and a restart before the parent took it.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_end_of_a_node_child_is_told_once_and_a_restart_does_not_lose_it() {
+    use topics_server_shared::server::subagent_store::NewSubagent;
+    let w = world("subagents-remote-end");
+    let row = |id: &str| NewSubagent { id: id.into(), parent_session_key: "topic:p".into(), name: "far".into(), cwd: "/work".into(), created_at: "2026-01-01T00:00:00.000Z".into(), ..Default::default() };
+    w.subagents.insert_remote_child(row("one"), "pc", "run-1").await.expect("row");
+    w.subagents.insert_remote_child(row("two"), "pc", "run-2").await.expect("row");
+    let end = |id: &'static str| w.subagents.end_remote_child("topic:p", "retired", remote_result(id));
+    let (first, second) = tokio::join!(end("one"), end("one"));
+    assert_eq!([first, second].iter().filter(|e| **e == Ok(true)).count(), 1);
+    assert_eq!(lock(&w.server.delivered).len(), 1);
+    // Stopped by its parent meanwhile: its end is no news.
+    w.subagents.mark_stopped("two");
+    assert_eq!(end("two").await, Ok(false));
+    assert_eq!(lock(&w.server.delivered).len(), 1);
+
+    // Nobody settled it: the next server finds it owed on the row, and sends it once.
+    let again = Arc::new(Plain::default());
+    let db = Db::new(Some(w.db.clone()), [SOLE_WRITER.to_string()]);
+    let next = Subagents::new(db, w.home.0.clone(), w.ptys.clone(), again.clone(), Handle::current());
+    next.boot_child_sweep();
+    assert_eq!(next.end_remote_child("topic:p", "retired", remote_result("one")).await, Ok(false));
+    let told: Vec<String> = lock(&again.delivered).iter().map(|i| format!("{}:{}", i.child_id, i.outcome.text)).collect();
+    assert_eq!(told, ["one:done"]);
 }
