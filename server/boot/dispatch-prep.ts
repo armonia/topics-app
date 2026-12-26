@@ -4,6 +4,7 @@
 import { readAgents, registryHome } from "../agents/registry";
 import { homedir } from "node:os";
 import { createLandingQueue } from "../services/landing-queue";
+import { defaultLifecycleHooks } from "../services/lifecycle-hooks";
 import { branchAheadOfMain } from "../services/own-branch";
 import { resolveStateDir } from "../lib/data-dir";
 import { cloudOffReason, setCloudCapacityReader } from "../providers/claude-cloud/capacity";
@@ -739,6 +740,8 @@ export function bootDispatchPrep(scope: AfterRouters1) {
     db: ctx.db,
     reportDir: sweepReportDir(),
     trash: folderTrash(ctx.db),
+    hooks: defaultLifecycleHooks(),
+    landPending: (taskId) => ["queued", "running"].includes(landingQueue.status(taskId)?.phase ?? ""),
     // The e2e server never tells, so it never gets past the first round.
     announce: process.env.TOPICS_E2E === "1" ? undefined
       : (paths) => announceCleanup(paths, { dir: sweepReportDir(), language: getAppSettings().outputLanguage, trash: usesSystemTrash() ? "system" : "topics", notify: recordSystemNotice }),

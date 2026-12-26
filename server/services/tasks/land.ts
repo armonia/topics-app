@@ -11,6 +11,7 @@ import { recordPathEvent } from "../landing-path";
 import { STAGE_CI } from "../../../shared/workflow";
 import { recordedActor } from "../../../shared/comment-author";
 import { capReviewBounce } from "./review-bounce";
+import { announceTaskClosed } from "../card-close";
 import { listLandingAuditCandidates as listLandingAuditCandidatesQuery } from "../landing-candidates";
 
 export function createLandMethods(db: Database, _opts: ServiceOpts, shared: ReturnType<typeof createTasksShared>): Pick<TaskService, "reviewDecision" | "merge" | "setLandIntent" | "listLandingAuditCandidates" | "recordLandingState" | "settleLanded" | "countUnlanded" | "proposeDeploy" | "beginDeploy" | "finishDeploy"> {
@@ -128,6 +129,7 @@ reviewDecision(this: TaskService, { taskId, by, decision, comment, projectId, or
             // A closed card has no land pending: the CI phase's decision ends with it.
             "land_intent = NULL, land_intent_at = NULL, land_intent_commit = NULL, updated_at = ? WHERE id = ?",
         ).run(target, ts, recordedActor("human", by), ts, taskId);
+        if (target === "done") announceTaskClosed(db, taskId);
       }
       // The human decision ends the review round and its column: a stage left
       // behind would decide where the NEXT delivery lands (even a system one).
@@ -374,6 +376,7 @@ settleLanded({ taskId, by, reason }): Task | null {
             reopened_at = NULL, reopened_by = NULL, reopened_actor = NULL,
             updated_at = ? WHERE id = ?`,
       ).run(row.completed_at ?? ts, ts, taskId);
+      announceTaskClosed(db, taskId);
       // La card è arrivata a `done`, che è ESATTAMENTE ciò che l'approvazione in
       // attesa chiedeva: `approved`. Senza questa riga il land lasciava una
       // richiesta `pending` su una card chiusa, che nessuno avrebbe più risolto
