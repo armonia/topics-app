@@ -85,7 +85,9 @@ function expectFourSides(row: R, items: R[], what: string) {
   }
   const sorted = [...items].sort((a, b) => a.left - b.left);
   for (let i = 1; i < sorted.length; i++) {
-    expect(Math.round(sorted[i].left - sorted[i - 1].right), `${what}: between «${sorted[i - 1].name}» and «${sorted[i].name}»`).toBe(STEP);
+    // Back and forward are one pair: they touch (`TAB_BUTTON_PAIRED`).
+    const step = /:Indietro$/.test(sorted[i - 1].name) && /:Avanti$/.test(sorted[i].name) ? 0 : STEP;
+    expect(Math.round(sorted[i].left - sorted[i - 1].right), `${what}: between «${sorted[i - 1].name}» and «${sorted[i].name}»`).toBe(step);
   }
 }
 

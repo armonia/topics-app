@@ -126,7 +126,7 @@ test.describe("Topic Management", () => {
 
     // Open command palette (sidebar search redirects here since c9d168e refactor)
     await page.keyboard.press(process.platform === "darwin" ? "Meta+k" : "Control+k");
-    const paletteInput = page.getByPlaceholder(/Cerca.*topic/i);
+    const paletteInput = page.getByTestId("command-palette").getByTestId("browser-new-tab-input");
     await expect(paletteInput).toBeVisible({ timeout: 5000 });
 
     // Scope to the palette's result list (role=listbox / option, with the input's
@@ -216,11 +216,12 @@ test.describe("Topic Management", () => {
     // Open it from the ⌘K palette — it lists archived topics (labeled "chiuso")
     // and unarchives + opens on click (usePanelLifecycle de-archive-on-open).
     await page.keyboard.press(process.platform === "darwin" ? "Meta+k" : "Control+k");
-    const paletteInput = page.getByPlaceholder(/Cerca.*topic/i);
+    const paletteInput = page.getByTestId("command-palette").getByTestId("browser-new-tab-input");
     await expect(paletteInput).toBeVisible({ timeout: 5000 });
     await paletteInput.fill(name);
     const palette = page.locator('[data-testid="command-palette"]');
-    const option = palette.getByText(new RegExp(name)).first();
+    // The chat's own row: the same words are offered as a new chat and as a search too.
+    const option = palette.locator('[data-testid="new-tab-row"][data-kind="chat"]').filter({ hasText: name }).first();
     await expect(option).toBeVisible({ timeout: 5000 });
     await option.click();
 

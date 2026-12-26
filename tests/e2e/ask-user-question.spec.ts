@@ -166,11 +166,11 @@ test.describe.serial("Pannello AskUserQuestion nativo", () => {
     const row = page.locator(`[data-testid="tool-call-row-${toolCallId}"]`);
     await expect(row.locator('[data-testid="tool-elapsed"]')).toHaveCount(0);
 
-    // E il testo su cui l'umano deve DECIDERE è grande come il corpo della
-    // chat, non come il chrome del log: la domanda a 13px, non a 11.
+    // The text a person DECIDES on reads as text, not as the chrome of the log: the
+    // question in the `title` role, its options in `body-lg` (DESIGN.md, 23/12).
     const legend = form.locator("legend").first();
-    await expect(legend).toHaveCSS("font-size", "13px");
-    await expect(form.locator("label").first()).toHaveCSS("font-size", "13px");
+    await expect(legend).toHaveCSS("font-size", "16px");
+    await expect(form.locator("label").first()).toHaveCSS("font-size", "14px");
 
     // Un umano legge prima di scegliere: qui è anche il tempo che rende il
     // video guardabile, e attraversa più di una gamba di poll del bridge.
