@@ -15,6 +15,7 @@ import { type WorkflowColumn, agentAskInThread } from "../../../shared/workflow"
 import { checkStage } from "../board-workflow";
 import { waitsLineAsk } from "../../../shared/waits-on-person";
 import { SYSTEM_ASK_CLASS, type AskClass } from "../../../shared/ask-class";
+import { announceTaskClosed } from "../card-close";
 import { resolveOwnerNames } from "../app-settings";
 import { UNASSIGNED_PROJECT_ID, AUTO_PROJECT_ID, TaskServiceError } from "./shared-constants";
 
@@ -448,7 +449,7 @@ function getTaskRow(taskId: string): any {
    * significherebbero due semantiche che divergono al primo ritocco.
    */
   function archiveSubtree(taskId: string, ts: string): void {
-    db.prepare(
+    const archived = db.prepare(
       `WITH RECURSIVE subtree(id) AS (
          SELECT id FROM tasks WHERE id = ?
          UNION ALL
@@ -456,10 +457,12 @@ function getTaskRow(taskId: string): any {
        )
        UPDATE tasks SET archived = 1, updated_at = ?,
          dispatch_state = CASE WHEN dispatch_state = 'queued' THEN NULL ELSE dispatch_state END
-       WHERE id IN (SELECT id FROM subtree)`,
-    ).run(taskId, ts);
+       WHERE id IN (SELECT id FROM subtree)
+       RETURNING id`,
+    ).all(taskId, ts) as Array<{ id: string }>;
     // The dispatcher skips archived cards: leaving 'queued' made them look like
     // a stuck queue (10/11, 11 cards "queued" for the PC for weeks).
+    for (const row of archived) announceTaskClosed(db, row.id);
   }
 
 

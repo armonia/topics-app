@@ -21,12 +21,12 @@ import { defaultRunGit, type GitRunner } from "./own-commits";
 import { ARCHIVE_REF_PREFIX } from "./worktree-archive";
 import { ownIgnoredAt } from "../lib/own-ignored-file";
 import type { MoveToTrash, TrashResult } from "../lib/trash";
-import { createLinksOf, createRemoteTips, fileOnlyInFolder, notFullySaved, readOpenPaths, type CleanupFolder, type SavedDb } from "./worktree-gc-saved";
+import { createLinksOf, createRemoteTips, fileOnlyInFolder, nestedCheckout, notFullySaved, readOpenPaths, type CleanupFolder, type SavedDb } from "./worktree-gc-saved";
 import { worktreeHasUncommitted } from "./branch-custody";
 import { readLockOffDisk } from "./worktree-owner";
 import { directorySizeBytes } from "./worktree-slim";
 
-export type CleanupRoad = "gc" | "session-end" | "native-chat" | "nightly";
+export type CleanupRoad = "gc" | "session-end" | "native-chat" | "nightly" | "card-close";
 
 export interface CleanupReport {
   version: 1;
@@ -153,6 +153,8 @@ export function createCleanupGate(o: CleanupGateOptions): CleanupGate {
     if (mode === "list") return { why: "solo elenco", ignored: [] };
     const lock = readLockOffDisk(f.path);
     if (!lock || lock.locked) return { why: "lucchetto sulla cartella", ignored: [] };
+    const nested = await nestedCheckout(f, git);
+    if (nested) return { why: nested, ignored: [] };
     if (mode === "saved") return { why: await fileOnlyInFolder(f.path, f.repo, git), ignored: [] };
     const own = await ownIgnoredAt(f.path, f.repo);
     if (own) return { why: own, ignored: [] };
@@ -191,8 +193,11 @@ export function createCleanupGate(o: CleanupGateOptions): CleanupGate {
       if (mode === "list" && !opts.preview) why = "solo elenco";
       // Said here too: nothing is written or stopped for a folder that cannot go.
       else if (!o.trash) why = NO_TRASH;
-      else if (mode !== "remove" || opts.preview) {
-        why = await notFullySaved(f, { db: o.db, git, now, remoteTips, linksOf, readProcesses: opts.preview ? recentProcesses : readProcesses });
+      else {
+        why = await nestedCheckout(f, git);
+        if (!why && (mode !== "remove" || opts.preview)) {
+          why = await notFullySaved(f, { db: o.db, git, now, remoteTips, linksOf, readProcesses: opts.preview ? recentProcesses : readProcesses });
+        }
       }
       if (!why && !opts.preview) why = await trace(f);
       if (why) { refused.set(f.path, why); cleared.delete(f.path); } else refused.delete(f.path);
