@@ -23,7 +23,7 @@ use topics_server_core::js;
 
 use crate::inbound::{self, Action};
 use crate::presence::{self, Window};
-use crate::transport::{self, Control, Link, Outbox, BACKPRESSURE};
+use crate::transport::{self, Control, Controls, Outbox, Queue, BACKPRESSURE};
 use crate::wire;
 
 /// `SERVER_PROTOCOL_VERSION` and `SERVER_CAPABILITIES` of `server/ws-capabilities.ts`.
@@ -381,6 +381,28 @@ struct Inner {
     sockets: Mutex<Sockets>,
 }
 
+/// A window's place in the hub, given back when the window ends or its upgrade fails.
+struct Place {
+    hub: LocalHub,
+    seq: u64,
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        lock(&self.hub.inner.sockets).by_seq.remove(&self.seq);
+    }
+}
+
+/// A window the hub already counts, whose bytes do not flow yet.
+pub struct Admitted {
+    place: Place,
+    visitor: Visitor,
+    deflate: bool,
+    out: Outbox,
+    controls: Controls,
+    queue: Queue,
+}
+
 /// The app sockets. Cloned freely: every clone is the same hub.
 #[derive(Clone)]
 pub struct LocalHub {
@@ -559,37 +581,54 @@ impl LocalHub {
 
     // --- one socket.
 
+    /// Puts a window in the hub before its upgrade is answered, as Bun does: what is said between the
+    /// answer and the first byte waits for it. `None` without randomness.
+    pub fn admit(&self, admission: Admission) -> Option<Admitted> {
+        let Some(id) = new_id() else {
+            eprintln!("[hub] no randomness: the socket is dropped");
+            return None;
+        };
+        let (out, controls, queue) = transport::queues();
+        let visitor = Visitor { id, device_id: admission.device_id, principals: admission.principals };
+        let mut sockets = lock(&self.inner.sockets);
+        let seq = sockets.next;
+        sockets.next += 1;
+        sockets.by_seq.insert(seq, Socket {
+            visitor: visitor.clone(),
+            remote: admission.remote,
+            webkit: admission.webkit,
+            deflate: admission.deflate,
+            closing: false,
+            focused: None,
+            open_topics: None,
+            window: None,
+            out: out.clone(),
+            control: controls.sender.clone(),
+            held: Some(Vec::new()),
+        });
+        let place = Place { hub: self.clone(), seq };
+        Some(Admitted { place, visitor, deflate: admission.deflate, out, controls, queue })
+    }
+
     /// Runs an upgraded socket to its end.
     pub async fn serve<S>(&self, stream: S, admission: Admission)
     where
         S: AsyncRead + AsyncWrite + Send + 'static,
     {
-        let Some(id) = new_id() else {
-            eprintln!("[hub] no randomness: the socket is dropped");
-            return;
-        };
+        if let Some(admitted) = self.admit(admission) {
+            self.serve_admitted(stream, admitted).await;
+        }
+    }
+
+    /// Runs the upgraded socket of an admitted window to its end.
+    pub async fn serve_admitted<S>(&self, stream: S, admitted: Admitted)
+    where
+        S: AsyncRead + AsyncWrite + Send + 'static,
+    {
+        let Admitted { place, visitor, deflate, out, controls, queue } = admitted;
+        let (id, seq) = (visitor.id.clone(), place.seq);
         let (read, write) = tokio::io::split(stream);
-        let Link { out, controls, writer } = transport::open(write);
-        let visitor = Visitor { id: id.clone(), device_id: admission.device_id, principals: admission.principals };
-        let seq = {
-            let mut sockets = lock(&self.inner.sockets);
-            let seq = sockets.next;
-            sockets.next += 1;
-            sockets.by_seq.insert(seq, Socket {
-                visitor: visitor.clone(),
-                remote: admission.remote,
-                webkit: admission.webkit,
-                deflate: admission.deflate,
-                closing: false,
-                focused: None,
-                open_topics: None,
-                window: None,
-                out: out.clone(),
-                control: controls.sender.clone(),
-                held: Some(Vec::new()),
-            });
-            seq
-        };
+        let writer = transport::start_writer(write, queue, &out);
         eprintln!("[hub] client connected: {id}");
 
         // The database is read for it: off the threads that move bytes.
@@ -609,7 +648,7 @@ impl LocalHub {
             }
         }
 
-        let ended = transport::read_loop(read, admission.deflate, &out, controls, |data| self.receive(&id, &data)).await;
+        let ended = transport::read_loop(read, deflate, &out, controls, |data| self.receive(&id, &data)).await;
 
         let roster = {
             let mut sockets = lock(&self.inner.sockets);
@@ -621,7 +660,7 @@ impl LocalHub {
         if let Some(roster) = roster {
             self.broadcast_to_all(roster);
         }
-        drop(out);
+        drop((out, place));
         transport::finish(writer, ended.broken).await;
     }
 
