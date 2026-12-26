@@ -16,6 +16,7 @@ import {
   replaceLive,
   toListShape,
   upsertTopics,
+  removeTopic,
   vanishedFrom,
   type BucketsKnown,
   type TopicBuckets,
@@ -419,6 +420,11 @@ export function useTopics() {
     setBuckets(prev => upsertTopics(prev, [topic]));
   }, []);
 
+  // A chat deleted for good, in this window or another one.
+  const dropTopic = useCallback((id: string) => {
+    setBuckets(prev => removeTopic(prev, id));
+  }, []);
+
   useEffect(() => {
     loadTopics();
   }, [loadTopics]);
@@ -435,6 +441,7 @@ export function useTopics() {
     archiveTopic,
     archiveProject,
     applyTopicFromWS,
+    dropTopic,
     linkTopics,
     unlinkTopics,
     ensureTopic,

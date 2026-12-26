@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useT } from '../../hooks/useT';
-import { PenLine, Palette, Archive, ArchiveRestore, Pin, PinOff, ExternalLink, Link2, Square, X, PanelRight, PanelLeft, PanelBottom, PanelTop, LayoutPanelLeft, FolderInput, CornerDownRight, Unlink, MessageSquare, Folder, type LucideIcon } from 'lucide-react';
+import { PenLine, Palette, Archive, ArchiveRestore, Trash2, Pin, PinOff, ExternalLink, Link2, Square, X, PanelRight, PanelLeft, PanelBottom, PanelTop, LayoutPanelLeft, FolderInput, CornerDownRight, Unlink, MessageSquare, Folder, type LucideIcon } from 'lucide-react';
 import type { SplitSide } from '@/lib/splitCommands';
 import { useTopicLoading } from '@/state/signals';
 import type { Topic, UpdateTopicRequest } from '@/types';
@@ -21,6 +21,7 @@ import { useToast } from '@/components/Shared/Toast';
 import { useMoveChat } from '@/hooks/useMoveChat';
 import { Switch } from '@/components/Shared/Switch';
 import { isInProject, projectRootOf } from '../../state/projectRoots';
+import { useDeleteChatAsk } from '@/state/deleteChat';
 
 interface ContextMenuProps {
   x: number;
@@ -186,16 +187,22 @@ export function ContextMenu({ x, y, topic, onClose, onUpdate, onDelete, isPinned
           label={topic.archived ? 'Ripristina' : tr('ctx.archive.confirm')}
           onClick={() => { void toggleArchived(); }}
         />
+        <MenuItem
+          icon={Trash2}
+          label={tr('deleteChat.menu')}
+          danger
+          onClick={() => { onClose(); useDeleteChatAsk.getState().ask(topic); }}
+        />
       </>}
     </ContextMenuPortal>
   );
 }
 
 /** The row of the levels beside it (`SubmenuItem`): one list, one column of labels. */
-function MenuItem({ icon: Icon, label, onClick }: { icon: LucideIcon; label: string; onClick: () => void }) {
+function MenuItem({ icon: Icon, label, onClick, danger }: { icon: LucideIcon; label: string; onClick: () => void; danger?: boolean }) {
   const { isMobile } = useMobile();
   return (
-    <button type="button" role="menuitem" onClick={onClick} className={menuRowClass(isMobile)}>
+    <button type="button" role="menuitem" onClick={onClick} className={`${menuRowClass(isMobile)}${danger ? ' text-red-500' : ''}`}>
       <Icon size={14} className="flex-shrink-0" />
       <span className="min-w-0 flex-1 truncate text-left" title={label}>{label}</span>
     </button>
