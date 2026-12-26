@@ -23,6 +23,7 @@ import { installArgv, runScriptArgv } from "../../../server/lib/project-scripts"
 import { previewTypeOf } from "../../../shared/preview-kind";
 import { NO_RELEVANT_PAGE, pickPreviewView } from "../../../shared/preview-view";
 import { runBrowser, runInstall, runManager, startDriver } from "./preview-driver";
+import { gitEnv } from "../../../tests/setup/bun-test-preload";
 
 let driver: ReturnType<typeof startDriver>;
 const root = realpathSync(mkdtempSync(join(tmpdir(), "preview-parity-")));
@@ -504,7 +505,7 @@ test("the files a worktree changed", async () => {
   const repo = join(root, "repo");
   mkdirSync(join(repo, "client"), { recursive: true });
   const git = (...args: string[]) => {
-    const done = Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", ...args], { cwd: repo });
+    const done = Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", ...args], { env: gitEnv(), cwd: repo });
     if (done.exitCode !== 0) throw new Error(done.stderr.toString());
   };
   const check = async (cwd = repo, mainRef = "main") => {

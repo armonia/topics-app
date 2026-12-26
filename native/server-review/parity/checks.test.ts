@@ -26,6 +26,7 @@ import * as brakes from "../../../server/services/review-checks-brakes";
 import { createStaleChecksNoter } from "../../../server/services/stale-checks-note";
 import { parseChecksCi, parseChecksJson, parseChecksProgress } from "../../../server/services/tasks-checks";
 import { capReviewBounce, isHeldByBounceCap } from "../../../server/services/tasks/review-bounce";
+import { gitEnv } from "../../../tests/setup/bun-test-preload";
 
 const DRIVER = process.env.TOPICS_CHECKS_DRIVER
   ?? join(import.meta.dir, "../target/debug", process.platform === "win32" ? "driver_checks.exe" : "driver_checks");
@@ -174,7 +175,7 @@ describe("rules on values", () => {
 
   test("what the checkout declares and what its diff touches", async () => {
     const git = (cwd: string, ...args: string[]) => {
-      const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", ...args], { cwd });
+      const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", ...args], { env: gitEnv(), cwd });
       if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${String(r.stderr)}`);
     };
     const put = (path: string, body: string) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, body); };

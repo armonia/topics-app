@@ -1,4 +1,5 @@
 /**
+ * @covers RUSTSRV-05
  * Group g3 (relay crypto and transport, auth codes, signatures, principals,
  * orgs, outbound gate, front channel, path containment) against Bun: the same
  * inputs, refusals first.
