@@ -194,3 +194,19 @@ port can be merged on top.
 - **GIVEN** a clean branch already made from the port
 - **WHEN** the clean history is made again after new commits
 - **THEN** the old commits SHALL have the same hashes as before
+
+### Requirement: RUSTSRV-08 - A database copy is checked before it changes hands
+
+The check of a database copy SHALL report a failed integrity check, text that is
+not UTF-8, and every table or row that differs between two copies, storage class
+included. It SHALL print no value and SHALL open the files read only.
+
+#### Scenario: a cell holds bytes that are not UTF-8
+- **GIVEN** a copy with one text cell that is not UTF-8
+- **WHEN** the check runs
+- **THEN** it SHALL name the table and the column and SHALL name no value
+
+#### Scenario: two copies differ only by storage class
+- **GIVEN** two copies where one number became text
+- **WHEN** they are compared
+- **THEN** the check SHALL count the row on both sides

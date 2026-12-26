@@ -1,5 +1,25 @@
 # Ordine delle fette
 
+## Dove siamo (26/12)
+
+Tutte le fette hanno il codice in `native/server-*` e il server senza Bun
+(`TOPICS_RUST_SOLO=1`) le serve insieme. Non è acceso da nessuna parte. Il piano
+per accendere è `switch-on.md`, ciò che manca `before-switch-on.md`.
+
+| fette | con Bun dietro (`rustSlices`) | senza Bun |
+| --- | --- | --- |
+| S1 porta, S2 cancello | su `main`, spente | sul ramo |
+| S3 file e git | sì | sì, contratto verde in CI |
+| S4 socket, S5 terminali, S6-S10 | sì (`people`, `usage`, `machine`, `agents`, `metering`, `mcp`, socket, `prefs`, terminali, browser) | sì |
+| S11 chat, S12 board e dispatcher | no: `chat-api` e `tasks-api` non dichiarano rotte | sì |
+
+Contratto intero senza Bun il 26/12: 1744 verdi, 102 rossi, gli stessi sul ramo
+di partenza. 92 sono ganci di prova (`s6-test`); gli altri 10 sono in
+`switch-on.md`, riga 4. Una casella è piena solo dove c'è la prova.
+
+Il piano qui sotto, per fette annullabili una per una, non è quello che si è
+fatto: il perché e le condizioni sono in `switch-on.md`.
+
 L'assegnazione di router e moduli è in `scripts/rust-port/slices.ts`;
 `bun run scripts/rust-port/map.ts --check` esce 1 se un router resta fuori.
 
@@ -20,10 +40,12 @@ tengono lo stato in memoria, contengono dispatcher e migrazioni.
       `map.md` la colonna «under contract» è uguale a «routes».
 - [ ] `scripts/rust-port/load.ts` eseguito su Bun e su Rust, i due numeri nella
       consegna (PSS, CPU, ms per rotta).
-- [ ] Nessuna tabella con due scrittori in due processi: chi non è ancora
-      portato scrive chiamando il proprietario.
+- [x] Nessuna tabella con due scrittori in due processi: chi non è ancora
+      portato scrive chiamando il proprietario (`a_write_reaches_owned_tables_only`,
+      `server-core`; senza Bun il processo è uno).
 - [ ] La fetta si spegne da configurazione e il traffico torna a Bun.
-- [ ] Build Rust in CI per macOS, Linux e Windows, mai sul Mac.
+- [x] Build Rust in CI per macOS, Linux e Windows, mai sul Mac
+      (`server-rs.yml`; il verde è un'altra cosa: `before-switch-on.md`).
 - [ ] Nessun nome, percorso o server di una persona nel codice.
 
 ## Le stime
@@ -129,9 +151,9 @@ e 370 di test; circa un'ora e mezza di una sessione di agente, più circa un'ora
 - [x] `git status` e albero file non più lenti di Bun sullo stesso repository,
       misurati a livello di libreria (12.469 file, mediana: status 49 contro
       54 ms, albero 28 contro 28 ms; `bun run rust-port:files-bench`).
-- [ ] La libreria `native/server-files` è servita dal server Rust, spenta di
-      default, e si torna a Bun da impostazione (aspetta lo scheletro di S1).
-      Restano in Bun: `ai-commit-message`, `branches`, `open`, `readable-view`,
+- [x] La libreria `native/server-files` è servita dal server Rust
+      (`server-rs/src/files_slice.rs`), spenta di default, e si torna a Bun da
+      impostazione. Con Bun dietro restano in Bun: `ai-commit-message`, `branches`, `open`, `readable-view`,
       `tool-phrase`, `disk-space`, `media-cleanup` e i file di contesto, che
       leggono il database o chiamano un modello.
 
@@ -200,13 +222,18 @@ parità viene prima; vanno corretti in entrambi, registrando di nuovo):
   (`log`, `commit-files`).
 
 ### S4. Hub WebSocket
-- [ ] I socket dell'app li tiene Rust; Bun pubblica i frame su un canale interno.
-- [ ] Nuovi casi: ripresa a metà turno (`subscribe`), ospite, compressione per
-      frame, client lento.
+- [x] I socket dell'app li tiene Rust; Bun pubblica i frame su un canale interno
+      (`server-hub`, `server/lib/front-hub.ts`,
+      `server/lib/front-channel.publish.test.ts`).
+- [x] Nuovi casi in `server-hub`: ripresa a metà turno
+      (`a_delta_goes_to_who_holds_the_topic_and_a_topic_opened_late_is_caught_up`),
+      ospite (`a_guest_hears_only_the_granted_and_a_revoked_device_is_closed`),
+      compressione (`only_a_remote_peer_that_inflates_well_gets_large_frames_compressed`),
+      client lento (`a_full_queue_drops_new_frames`).
 
 ### S5. Terminali
 - [ ] 34 rotte e `/ws/terminal` a contratto; riattacco dopo riavvio senza perdere
-      output.
+      output. Senza Bun i casi `s5` sono verdi; il riattacco non è provato.
 - [ ] `terminal_sessions` ha un solo scrittore.
 
 ### S6, S7, S8, S9. Domini con tabelle proprie
@@ -220,12 +247,16 @@ parità viene prima; vanno corretti in entrambi, registrando di nuovo):
 
 ### S11. Chat, messaggi, provider
 - [ ] Turno completo contro l'API finta: stessi frame, stesse righe in
-      `messages`, ripresa dopo riavvio a metà turno.
+      `messages`, ripresa dopo riavvio a metà turno. Senza Bun
+      `tests/contract/chat.test.ts` è verde; la ripresa a metà turno su un
+      server riavviato davvero è nella prova sulla copia.
 - [ ] Un adattatore per provider, ognuno spegnibile.
 
 ### S12. Board, dispatcher, migrazioni
 - [ ] Migrazioni eseguite da Rust sullo stesso file, con un DB copiato dalla
-      produzione come prova.
-- [ ] e2e verdi sul solo Rust.
-- [ ] Nessun processo Bun per servire Topics: controllo sui tre sistemi.
+      produzione come prova. Da vuoto: stesso schema e stesse 343 migrazioni di
+      Bun; la copia sta sul Mac.
+- [ ] e2e verdi sul solo Rust. Non lanciati.
+- [ ] Nessun processo Bun per servire Topics: controllo sui tre sistemi. Il
+      ponte MCP e gli script dei bridge girano ancora con Bun e Node.
 - [ ] Footprint e CPU misurati sullo stesso carico, Bun contro Rust.

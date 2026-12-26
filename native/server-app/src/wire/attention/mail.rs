@@ -18,7 +18,7 @@ use topics_server_attention::ports::{CardWrites, SqlAccess, WaitWiringPorts};
 use topics_server_attention::post::waits::store::{MailWait, WaitMailbox};
 use topics_server_attention::post::waits::wake::CardRequeued;
 use topics_server_attention::wiring::{wait_mailbox, PostLedger, PostWords, RoundHooks};
-use topics_server_core::rusqlite::{self, params, Connection, OptionalExtension};
+use topics_server_core::rusqlite::{self, Connection, OptionalExtension};
 use topics_server_core::{js, Caller, Ctx, Role};
 use topics_server_fleet::primary::role::PrimaryRole;
 use topics_server_system_around::security::services::OutboundConfig;
@@ -225,13 +225,7 @@ impl CardWrites for Waits {
     }
 
     fn requeue_waiting_card(&self, task_id: &str, wait_reason: &str, at: &str) -> rusqlite::Result<bool> {
-        let changed = locked(&self.mail.db).execute(
-            "UPDATE tasks SET dispatch_deferred_until = NULL, dispatch_state = 'queued', dispatch_error = NULL, wait_reason = NULL, wait_streak = 0,
-                wait_since = NULL, updated_at = ?
-             WHERE id = ? AND status = 'todo' AND wait_reason = ?",
-            params![at, task_id, wait_reason],
-        )?;
-        Ok(changed == 1)
+        topics_server_tasks::rows::requeue_waiting(&locked(&self.mail.db), task_id, wait_reason, at)
     }
 }
 

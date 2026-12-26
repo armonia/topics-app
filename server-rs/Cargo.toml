@@ -34,6 +34,7 @@ topics-server-db = { path = "../native/server-db" }
 # What the start of the server without Bun calls on its own.
 topics-server-agents-around = { path = "../native/server-agents-around" }
 topics-server-chat = { path = "../native/server-chat" }
+topics-server-chat-around = { path = "../native/server-chat-around" }
 topics-server-fleet = { path = "../native/server-fleet" }
 topics-server-shared = { path = "../native/server-shared" }
 topics-server-system-around = { path = "../native/server-system-around" }
