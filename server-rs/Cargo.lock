@@ -4024,6 +4024,7 @@ dependencies = [
  "topics-server-usage",
  "topics-server-voice-call",
  "topics-server-worktrees",
+ "tower",
 ]
 
 [[package]]
