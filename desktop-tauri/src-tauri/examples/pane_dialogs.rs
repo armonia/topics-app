@@ -77,16 +77,7 @@ fn main() {
             let _: () = msg_send![found, performClick: std::ptr::null_mut::<AnyObject>()];
             let _ = tx.send(true);
         });
-        rx.recv_timeout(Duration::from_secs(5)).unwrap_or_else(|e| {
-            println!("DBG press: {e}");
-            let out = std::process::Command::new("/usr/bin/sample").args([&std::process::id().to_string(), "1"]).output();
-            if let Ok(out) = out {
-                for line in String::from_utf8_lossy(&out.stdout).lines() {
-                    println!("{line}");
-                }
-            }
-            std::process::exit(2);
-        })
+        rx.recv_timeout(Duration::from_secs(5)).unwrap_or(false)
     }
 
     /// Call `expression` in the page, press the button, read what it returned.
@@ -104,17 +95,12 @@ fn main() {
     tauri::Builder::default()
         .setup(|app| {
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
-            std::thread::spawn(|| {
-                std::thread::sleep(Duration::from_secs(120));
-                println!("DBG watchdog: stuck");
-                std::process::exit(3);
-            });
+            // The first NSAlert asks the icon service for the app icon and waits.
+            // On a fresh CI runner that first answer took 113 s, longer than any
+            // step below: ask once here, before anything is timed.
             unsafe {
-                println!("DBG warm-up start");
-                let started = std::time::Instant::now();
                 let workspace: Id = msg_send![objc2::class!(NSWorkspace), sharedWorkspace];
                 let _: Id = msg_send![workspace, iconForFile: &*NSString::from_str("/Applications")];
-                println!("DBG warm-up done in {:?}", started.elapsed());
             }
             let main = tauri::window::WindowBuilder::new(app, "main").inner_size(500.0, 400.0).focused(false).build()?;
             main.add_child(
