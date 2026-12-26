@@ -1,5 +1,5 @@
 import { createPortal } from 'react-dom';
-import { AlertTriangle, RotateCw, Boxes } from 'lucide-react';
+import { AlertTriangle, RotateCw, Boxes, X } from 'lucide-react';
 import { lazy, Suspense } from 'react';
 import { useRemoteBrowser } from '../../hooks/useRemoteBrowser';
 import { useTauriBrowser } from '../../hooks/useTauriBrowser';
@@ -1106,12 +1106,14 @@ function RemoteBrowserPanelStreaming({ mirrorOnly, contextId, initialUrl, naviga
         .animate-ripple { animation: ripple 0.5s ease-out forwards; }
       `}</style>
       <FindBar paneId={findPaneId} />
+      {/* Not the error strip: the page is there and works. */}
       {browser.renderMode === 'dom' && videoGaveUp !== null && videoGaveUp === browser.url && (
-        <BrowserNoticeStrip
-          testId="browser-video-gave-up"
-          message={tr('browser.video.gaveUp')}
-          onDismiss={() => setVideoGaveUp(null)}
-        />
+        <div role="status" className="flex shrink-0 items-center gap-2 border-b border-app-border px-3 py-2 text-mini text-app-text-muted" data-testid="browser-video-gave-up">
+          <span className="min-w-0 flex-1">{tr('browser.video.gaveUp')}</span>
+          <button type="button" onClick={() => setVideoGaveUp(null)} className="flex h-5 w-5 shrink-0 items-center justify-center rounded hover:bg-app-hover" title={tr('common.close')} aria-label={tr('notice.dismiss')}>
+            <X size={12} aria-hidden />
+          </button>
+        </div>
       )}
 
       {/* Content — screenshot viewer. containerRef wires a debounced
