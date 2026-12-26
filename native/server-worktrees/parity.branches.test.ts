@@ -1,11 +1,10 @@
 /**
+ * @covers RUSTSRV-05
  * Branches: Bun and Rust on the same repositories, made here. Calls that write get
  * two identical worlds (fixed dates, so the same commit ids) and what is left
  * behind is compared too.
  *
  * `cargo test` runs it with its own driver (`tests/branches.rs`).
- *
- * @covers RUSTSRV-01
  */
 import { Database } from "bun:sqlite";
 import { afterAll, describe, expect, spyOn, test } from "bun:test";

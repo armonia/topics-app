@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { cloudSeats } from "../../usage/cloud-pace";
 import { CloudApi, setCloudApiBase, type FetchLike } from "./api";
 import { createCloudAccountRotation, listSwitcherCloudAccounts, type AccountQuota } from "./accounts";
 import { createCloudNodeClient } from "./node";
@@ -103,6 +104,16 @@ describe("cloud account rotation", () => {
     writeFileSync(join(dir, "auto-4.json"), JSON.stringify({ claudeAiOauth: { scopes } }));
     writeFileSync(join(dir, "auto-9.json"), JSON.stringify({ claudeAiOauth: { scopes: ["user:inference"] } }));
     expect(listSwitcherCloudAccounts(dir).map((a) => a.name)).toEqual(["auto-3", "auto-2", "auto-4"]);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("the plan tier of each login reaches the account rows", () => {
+    const dir = mkdtempSync(join(tmpdir(), "switcher-"));
+    const scopes = ["user:profile", "user:sessions:claude_code"];
+    writeFileSync(join(dir, "a.json"), JSON.stringify({ claudeAiOauth: { scopes, rateLimitTier: "default_claude_max_5x" } }));
+    writeFileSync(join(dir, "b.json"), JSON.stringify({ claudeAiOauth: { scopes } }));
+    const rotation = createCloudAccountRotation({ accounts: () => listSwitcherCloudAccounts(dir) });
+    expect(cloudSeats(rotation.rows(() => 0), () => ({ live: 0, young: 0 })).map((s) => s.tier)).toEqual(["default_claude_max_5x", null]);
     rmSync(dir, { recursive: true, force: true });
   });
 });

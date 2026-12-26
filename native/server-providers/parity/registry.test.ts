@@ -1,11 +1,10 @@
 /**
+ * @covers RUSTSRV-05
  * The registry, the snapshot, the topic resolver and the small registries of
  * `server/providers` against `src/registry`, on the same inputs.
  *
  *   cargo build --release --manifest-path native/server-providers/Cargo.toml
  *   bun test ./native/server-providers/parity
- *
- * @covers RUSTSRV-01
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";

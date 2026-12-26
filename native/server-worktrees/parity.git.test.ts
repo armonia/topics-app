@@ -1,12 +1,11 @@
 /**
+ * @covers RUSTSRV-05
  * Bun and Rust on the same inputs, for `src/git/`: status, diffs, commit messages,
  * checkpoints, restore, the guard of the live checkout. Repositories are made here,
  * two identical ones where a call writes.
  *
  *   cargo build --release --manifest-path native/server-worktrees/Cargo.toml
  *   bun test native/server-worktrees/parity.git.test.ts
- *
- * @covers RUSTSRV-01
  */
 import { afterAll, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -251,7 +250,7 @@ describe("the live checkout", () => {
   const git = (dir: string, args: string[]) => {
     const key = JSON.stringify([dir, args]);
     if (!answers.has(key)) {
-      const r = spawnSync("git", ["-C", dir, ...args], { encoding: "utf-8", env: gitEnv() });
+      const r = spawnSync("git", ["-C", dir, ...args], { env: gitEnv(), encoding: "utf-8" });
       answers.set(key, r.status === 0 ? r.stdout : null);
     }
     return answers.get(key)!;

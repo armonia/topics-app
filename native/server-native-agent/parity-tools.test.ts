@@ -1,11 +1,10 @@
 /**
+ * @covers RUSTSRV-05
  * The native agent's tools, Bun against Rust on the same inputs: results,
  * messages the model reads, files left on disk, errors included.
  *
  *   cargo build --release --manifest-path native/server-native-agent/Cargo.toml
  *   bun test ./native/server-native-agent/parity-tools.test.ts   # with the Bun of `.bun-version`: `Bun.Glob` differs in later ones
- *
- * @covers RUSTSRV-01
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
