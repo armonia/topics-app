@@ -26,6 +26,13 @@ export async function freeTcpPort(): Promise<number> {
   return freePort();
 }
 
+/**
+ * The run that turns the Rust front on in its command (`server-rs.yml`). The
+ * server then answers with the front's health row and problem type too, which
+ * the golden, recorded with the switch off, does not have.
+ */
+export const rustFrontSwitchedOn = (process.env.TOPICS_CONTRACT_SERVER_CMD ?? "").includes('"TOPICS_RUST_FRONT=1"');
+
 export interface Target {
   base: string;
   port: number;
