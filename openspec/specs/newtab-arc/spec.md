@@ -51,6 +51,11 @@ What the server answers after the page appeared SHALL NOT move anything already
 drawn: a row still to come has its place kept, or waits for the next time the
 page is shown.
 
+In a wide pane the page SHALL sit in the middle of the pane's height, not against its
+top: the field starts where a page of its usual length, 32rem, is centred. The field SHALL stay where it is when the page's
+code lands and when a text is typed. In a narrow pane, as on a phone, it stays on top,
+above the keyboard.
+
 The page SHALL be laid out on the width of its pane, not of the window. It
 SHALL travel in its own chunk, fetched once the app has drawn its first frame.
 
@@ -87,6 +92,11 @@ method SHALL start nothing, and the system SHALL NOT correct the field.
 - **GIVEN** a server that names the scripts, the agents and the last file after the page appeared
 - **WHEN** they arrive
 - **THEN** every choice already on screen SHALL be where it was
+
+#### Scenario: the page is in the middle
+- **GIVEN** a tall window
+- **WHEN** the empty page is shown and a text is typed
+- **THEN** the field SHALL start where 32rem are centred, and SHALL NOT move
 
 #### Scenario: a long text has room
 - **GIVEN** the new-tab field
