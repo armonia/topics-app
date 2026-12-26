@@ -146,6 +146,7 @@ pub(super) fn call(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {
         "stop_topic_processes" => stop_processes(env, &text(0), true),
         "teardown_task_browser_state" => teardown_browser_state(env, text(0)),
         "teardown_preview" => teardown_preview(env, text(0)),
+        "machine_payment" => Ok(json!(crate::wire::providers::machine_payment(&env.app))),
         // Bun never sets `stepTimeoutMs`: `null` is its own answer.
         "step_timeout_ms" => Ok(Value::Null),
         "prepare_preview" => prepare_preview(env, text(0), arg(args, 1)),

@@ -14,6 +14,8 @@
 //! hook for it.
 
 mod holds;
+mod payment;
+pub(crate) use payment::machine_payment;
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};

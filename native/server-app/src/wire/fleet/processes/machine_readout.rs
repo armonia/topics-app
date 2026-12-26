@@ -32,7 +32,7 @@ const REMOTE_TTL: Duration = Duration::from_secs(15);
 
 type Slot = Arc<tokio::sync::Mutex<Option<(Instant, Value)>>>;
 
-struct Readouts {
+pub(crate) struct Readouts {
     app: Arc<App>,
     state_dir: PathBuf,
     transport: Option<HttpTransport>,
@@ -80,7 +80,7 @@ impl Readouts {
         answer
     }
 
-    async fn answer(&self, wanted: Option<String>) -> Value {
+    pub(crate) async fn answer(&self, wanted: Option<String>) -> Value {
         // The machines area installs the store; without it (the area did not start) that is said.
         let store = self.app.services.find::<MachineStore>();
         let local = match &store {
@@ -122,7 +122,9 @@ fn plain_json(body: Value) -> Response {
     ([(header::CONTENT_TYPE, "application/json;charset=utf-8")], js::stringify(&body)).into_response()
 }
 
-pub(super) fn router(app: &Arc<App>) -> Router<Ctx> {
+/// The load screen reads the same cache of the paired machines, so it lives in
+/// the registry. Put at install: a router is built again for every internal call.
+pub(super) fn install(app: &Arc<App>) {
     let readouts = Arc::new(Readouts {
         app: app.clone(),
         state_dir: dirs::state_dir(&app.root),
@@ -130,6 +132,11 @@ pub(super) fn router(app: &Arc<App>) -> Router<Ctx> {
         local: Arc::default(),
         remote: Mutex::default(),
     });
+    app.services.put(readouts);
+}
+
+pub(super) fn router(app: &Arc<App>) -> Router<Ctx> {
+    let readouts = app.services.get::<Readouts>();
     Router::new().route(
         "/api/system/machine-readout",
         get(move |RawQuery(raw): RawQuery| {
