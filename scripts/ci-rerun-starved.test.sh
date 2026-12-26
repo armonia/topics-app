@@ -13,6 +13,12 @@ human='{"id":12,"name":"process-groups (macos-latest)","conclusion":"cancelled",
 green='{"id":13,"name":"gates","conclusion":"success","runner_name":"r1","steps":[{"name":"x"}]}'
 broken='{"id":14,"name":"gates","conclusion":"failure","runner_name":"r1","steps":[{"name":"x"}]}'
 skipped='{"id":16,"name":"tauri (macos-latest)","conclusion":"skipped","runner_name":"","steps":[]}'
+# Run 51309209216: `changes` never got a runner, and `verdict` only repeats it.
+starved_changes='{"id":11,"name":"changes","conclusion":"cancelled","runner_name":"","steps":[]}'
+verdict_red='{"id":17,"name":"verdict","conclusion":"failure","runner_name":"r1","steps":[{"name":"x"}]}'
+check_red='{"id":18,"name":"check","conclusion":"failure","runner_name":"r1","steps":[{"name":"x"}]}'
+unit_red='{"id":19,"name":"unit","conclusion":"failure","runner_name":"r1","steps":[{"name":"x"}]}'
+verdict_human='{"id":12,"name":"verdict","conclusion":"cancelled","runner_name":"","steps":[]}'
 ran_then_cancelled='{"id":15,"name":"e2e (0)","conclusion":"cancelled","runner_name":"r2","steps":[{"name":"x"}]}'
 
 # case <name> <want: rerun|none> <conclusion> <attempt> <latest id> <jobs json array> [event]
@@ -25,6 +31,8 @@ case_() {
   echo '[{"message":"The job was not acquired by Runner of type hosted even after multiple attempts"}]' > "$d/ann-11.json"
   echo '[{"message":"The run was canceled by @someone."}]' > "$d/ann-12.json"
   echo '[]' > "$d/ann-15.json"
+  # A real red and a summary job carry no starvation annotation.
+  for id in 14 17 18 19; do echo '[{"message":"Process completed with exit code 1."}]' > "$d/ann-$id.json"; done
   out=$(D=$d GITHUB_REPOSITORY=o/r bash -c '
     source "'"$here"'/ci-rerun-starved.sh"
     gh_api() {
@@ -53,5 +61,12 @@ case_ attempt-cap         none  cancelled 3 100 "[$starved,$green]"
 case_ green-run           none  success   1 100 "[$green]"
 # A merge group the queue already dropped: re-running it judges nothing anybody waits for.
 case_ merge-group-starved none  cancelled 1 100 "[$starved,$green]" merge_group
+
+# Jobs that only summarise their needs are red because of the starved one, not on their own.
+case_ starved-and-verdict   rerun failure 1 100 "[$starved_changes,$verdict_red]"
+case_ starved-all-summaries rerun failure 1 100 "[$starved_changes,$unit_red,$check_red,$verdict_red]"
+case_ starved-verdict-red   none  failure 1 100 "[$starved_changes,$verdict_red,$broken]"
+case_ summaries-alone       none  failure 1 100 "[$green,$check_red,$verdict_red]"
+case_ starved-verdict-human none  cancelled 1 100 "[$starved_changes,$verdict_human]"
 
 exit $fail

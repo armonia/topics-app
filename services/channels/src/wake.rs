@@ -355,6 +355,34 @@ fn close(db: &Db, ids: &[i64], wake: Option<&str>) {
     }
 }
 
+/// How long after the last wake read a closed agent is still looked at, and how often its chat is read.
+const LATER_FOR_MS: i64 = 24 * 3_600_000;
+const LATER_EVERY_MS: i64 = 2 * 60_000;
+
+/// The agents closed by a wake whose chat is due for a new look (`TurnQueue::later_turns`). Those closed as stalled or
+/// stopped are not here: `stale_back` puts them back to running.
+fn later_owed(db: &Db, now: i64) -> Vec<Job> {
+    crate::tick::jobs_where(
+        db,
+        &format!(
+            "kind = 'agent' AND state = 'closed' AND wake_msg IS NOT NULL AND ended > {} AND (step_checked IS NULL OR step_checked <= {})
+             AND id NOT IN (SELECT job_id FROM bg_notes WHERE mark IN ('{STALE}', 'fermato'))",
+            now - LATER_FOR_MS,
+            now - LATER_EVERY_MS
+        ),
+    )
+}
+
+/// The wakes of a closed agent after the one that closed it: the most recent one the parent answered with words (a NO_REPLY
+/// after it does not take it back), and the last one read. A wake whose answer is still in flight stops the reading there;
+/// one whose answer ended badly was read by nobody and does not move the mark.
+fn later_wake<'a>(wakes: &'a [Wake], j: &'a Job, now: i64) -> Option<(Option<&'a Wake>, &'a Wake)> {
+    let settled = wakes_of(wakes, j).map(|(_, w)| w).take_while(|w| w.reply != Reply::Pending || now - w.at >= CAP_MS);
+    let read: Vec<&Wake> = settled.filter(|w| matches!(w.reply, Reply::Done { .. })).collect();
+    let speaks = |w: &&&Wake| matches!(&w.reply, Reply::Done { text, .. } if !matches!(crate::policy::decide(text), crate::policy::Verdict::Cancel(_)));
+    Some((read.iter().rev().find(speaks).copied(), *read.last()?))
+}
+
 /// Un risveglio già consegnato (per un altro lavoro): non si rilegge, o lo stesso testo partirebbe due volte.
 fn consumed(db: &Db, wake: &str) -> bool {
     db.lock().unwrap().query_row("SELECT 1 FROM bg_jobs WHERE wake_msg = ?1", [wake], |_| Ok(())).is_ok()
@@ -549,6 +577,12 @@ impl TurnQueue {
     /// Esiti dei lavori finiti. Gira dopo gli avvisi del tick; senza lavori finiti e non ancora consegnati non legge niente.
     /// Topics giù (o i messaggi illeggibili) non cambia lo stato di niente.
     pub(crate) async fn bg_wakes(self: &Arc<Self>, probe: &Arc<dyn Probe>, now: i64) {
+        self.finished_wakes(probe, now).await;
+        // after the finished jobs: a wake that also closes one of them is theirs
+        self.later_turns(probe, now).await;
+    }
+
+    async fn finished_wakes(self: &Arc<Self>, probe: &Arc<dyn Probe>, now: i64) {
         // di notte l'esito aspetta le 8 salvo nel privato del proprietario, come il guasto; ciò che l'agente ha lanciato
         // rispondendo alla sveglia invece si registra subito, finché la sveglia è fra gli ultimi messaggi
         self.night_launches(probe, now).await;
@@ -721,10 +755,44 @@ impl TurnQueue {
         true
     }
 
+    /// The turns an agent closes after its job was closed. An agent that waits for its own sub-agents ends a turn at every
+    /// return of theirs, and each one wakes the parent chat again; the first one that did not look like progress closed the
+    /// job, and nobody read the answers to the later wakes. On 24/12 (job 3528) the job was closed at 13:09, the outcome
+    /// came at 21:32 and the answer addressed to the owner stayed in Topics: the agent believed it had told him, so the beat
+    /// of its promise was closed too, and he waited 17 hours. The closed row keeps the destination: for `LATER_FOR_MS` after
+    /// the last wake read, the answer to a new one goes to the chat by the same road as an outcome.
+    async fn later_turns(self: &Arc<Self>, probe: &Arc<dyn Probe>, now: i64) {
+        let mut jobs = later_owed(&self.db, now);
+        jobs.retain(|j| !j.waits_for_day(&self.db, now));
+        let mut topics: Vec<String> = jobs.iter().map(|j| j.topic_id.clone()).collect();
+        topics.sort_unstable();
+        topics.dedup();
+        for topic in topics {
+            let (p, t) = (Arc::clone(probe), topic.clone());
+            let Ok(Ok(messages)) = tokio::task::spawn_blocking(move || p.messages(&t)).await else { continue };
+            let wakes = wakes_in(&messages);
+            for j in jobs.iter().filter(|j| j.topic_id == topic) {
+                let _ = self.db.lock().unwrap().execute("UPDATE bg_jobs SET step_checked = ?2 WHERE id = ?1", (j.id, now));
+                let Some((said, last)) = later_wake(&wakes, j, now) else { continue };
+                if let Some(w) = said {
+                    self.consume_wake(probe, &topic, w, &[j]).await;
+                    note(&self.db, "esito_dopo_chiusura", &format!("lavoro:{} {}", j.id, j.label));
+                }
+                // by id: when the answer gave the agent an extra task, the row was replaced and is followed as a new job
+                let _ = self.db.lock().unwrap().execute(
+                    "UPDATE bg_jobs SET wake_msg = ?2, ended = MAX(COALESCE(ended, 0), ?3) WHERE id = ?1 AND state = 'closed'",
+                    rusqlite::params![j.id, last.id, last.at],
+                );
+            }
+        }
+    }
+
     /// Il testo del risveglio nella chat, se è il caso. Un `jc s` dell'agente dopo il risveglio vale più di tutto.
     fn deliver_wake(self: &Arc<Self>, rep: &Job, w: &Wake, text: &str) {
         let Reply::Done { until, .. } = w.reply else { return };
         let window = Some((w.at, until));
+        // a job already closed (`later_turns`) has had its outcome line: the later one is a line of its own
+        let mark = if rep.state == "closed" { format!("esito:{}", w.id) } else { "esito".to_string() };
         if wrote_about(&self.db, rep, w.at, window) {
             return;
         }
@@ -756,13 +824,13 @@ impl TurnQueue {
                 self.outcome_unreadable(rep, t, w.outcome_of(rep));
             } else if !t.is_empty() {
                 // una volta per lavoro: un riavvio fra questa riga e la chiusura del lavoro rilegge il risveglio, e lo stesso esito non riparte
-                self.outbox.enqueue_once(Message { channel: &rep.channel, chat: &rep.chat, thread: rep.thread.as_deref(), text: t, origin: &format!("bg:{}:esito", rep.id), media: None });
+                self.outbox.enqueue_once(Message { channel: &rep.channel, chat: &rep.chat, thread: rep.thread.as_deref(), text: t, origin: &format!("bg:{}:{mark}", rep.id), media: None });
             }
         } else if silent {
             note(&self.db, "testo_finale_privato", &format!("lavoro:{} turno:{}", rep.id, rep.turn_id));
         } else if !has_note(&self.db, rep.id, "fail") && !has_note(&self.db, rep.id, "lost") {
             // il testo è interno e non parte mai; l'agente ha un giro per mandare ciò che serve. Dopo un guasto il giro c'è già stato
-            self.ask(rep.clone(), "esito", send_reminder().into());
+            self.ask(rep.clone(), &mark, send_reminder().into());
         }
     }
 
