@@ -224,34 +224,20 @@ impl ReviewHost {
         tokio::task::spawn_blocking(move || board.read(ask).map_err(|e| e.to_string())).await.map_err(|e| e.to_string())?
     }
 
-    /// A raw write on a card from a port that may run inside a write of the
-    /// board: then it lands after it.
-    fn sql_on_card(&self, what: &'static str, change: impl FnOnce(&Connection) -> rusqlite::Result<()> + Send + 'static) -> Result<(), String> {
-        let board = self.board()?;
-        if Board::writing() {
-            board.later(what, move |db| {
-                if let Err(error) = change(db) {
-                    eprintln!("[review] {what}: {error}");
-                }
-            });
-            return Ok(());
-        }
-        on_board(board, move |svc| change(svc.db).map_err(TaskError::from))
-    }
-
-    /// `TaskService::set_preview_image`, deferred like [`Self::sql_on_card`].
-    fn preview_on_card(&self, what: &'static str, id: String, path: String, at: String, promoted: bool) -> Result<(), String> {
+    /// A write on a card from a port that may run inside a write of the board:
+    /// then it lands after it.
+    fn on_card(&self, what: &'static str, change: impl FnOnce(&TaskService) -> topics_server_tasks::Result<()> + Send + 'static) -> Result<(), String> {
         let board = self.board()?;
         if Board::writing() {
             let inner = board.clone();
             board.later(what, move |db| {
-                if let Err(error) = TaskService::new(db, &*inner).set_preview_image(&id, &path, &at, promoted) {
+                if let Err(error) = change(&TaskService::new(db, &*inner)) {
                     eprintln!("[review] {what}: {error}");
                 }
             });
             return Ok(());
         }
-        on_board(board, move |svc| svc.set_preview_image(&id, &path, &at, promoted))
+        on_board(board, change)
     }
 
     /// Sends the card as it is now to the boards that have it open.
@@ -822,8 +808,7 @@ impl ci::Pictures for ReviewHost {
 }
 
 impl ReviewHost {
-    /// The columns `routes/tasks-ci-phase.ts` writes with its own SQL.
-    /// One statement of `server_tasks::rows` on the board's writer.
+    /// The columns `routes/tasks-ci-phase.ts` writes: one statement of `server_tasks::rows` on the board's writer.
     async fn card_row(&self, write: impl FnOnce(&Connection) -> rusqlite::Result<usize> + Send + 'static) -> ci::Got<()> {
         self.write_card(move |svc| write(svc.db).map(drop).map_err(TaskError::from)).await
     }
@@ -1224,7 +1209,8 @@ impl ev::TaskCards for ReviewHost {
     fn review_note(&self, task_id: &str, content: &str) -> ev::PortResult<()> {
         let board = self.board()?;
         let (id, content, note, at) = (task_id.to_string(), content.to_string(), board.uuid(), board.now());
-        self.sql_on_card("review note", move |db| {
+        self.on_card("review note", move |svc| {
+            let db = svc.db;
             let said = db
                 .query_row("SELECT 1 FROM task_comments WHERE task_id = ? AND kind = 'review-note' AND content = ? LIMIT 1", [&id, &content], |_| Ok(()))
                 .optional()?;
@@ -1267,11 +1253,11 @@ impl ev::TaskCards for ReviewHost {
     }
     fn set_sheet_preview(&self, task_id: &str, path: &str) -> ev::PortResult<()> {
         let (id, path, at) = (task_id.to_string(), path.to_string(), self.board()?.now());
-        self.preview_on_card("sheet preview", id, path, at, false)
+        self.on_card("sheet preview", move |svc| svc.set_preview_image(&id, &path, &at, false))
     }
     fn set_promoted_preview(&self, task_id: &str, path: &str) -> ev::PortResult<()> {
         let (id, path, at) = (task_id.to_string(), path.to_string(), self.board()?.now());
-        self.preview_on_card("promoted preview", id, path, at, true)
+        self.on_card("promoted preview", move |svc| svc.set_preview_image(&id, &path, &at, true))
     }
 }
 
