@@ -100,12 +100,12 @@ REMINDER = re.compile(r"<system-reminder>.*?</system-reminder>", re.S)
 # testi che arrivano come messaggio utente ma non sono l'utente (comandi locali, altre sessioni, notifiche)
 NON_UTENTE = ("<task-notification", "<scheduled-task", "Another Claude session sent a message", "<command-name>",
                "<local-command-", "Caveat: The messages below", "Stop hook feedback:", "Goal check-in:")
-# i marchi nel campo blocks di una riga «user» che l'utente non ha scritto (MACHINE_ROW_KINDS di shared/prompt-number.ts,
-# più il messaggio di un agente); GUARDIA è il turno chiesto da un hook di fine turno
-MARCHI_MACCHINA = {"goal-nudge", "hook-nudge", "goal-stop", "dispatched-envelope", "machine-stop", "background-notice",
+# marks in the blocks column of a «user» row the person did not write (MACHINE_ROW_KINDS of shared/prompt-number.ts,
+# plus an agent's message); GUARD_MARK is the turn asked for by a turn-end hook
+MACHINE_MARKS = {"goal-nudge", "hook-nudge", "goal-stop", "dispatched-envelope", "machine-stop", "background-notice",
                    "process-exit", "subagent-result", "scheduled-job", "tool-budget-resume", "agent-message"}
-GUARDIA = "hook-nudge"
-FEEDBACK_HOOK = "Stop hook feedback:"  # come arriva la stessa guardia in un transcript di Claude Code
+GUARD_MARK = "hook-nudge"
+HOOK_FEEDBACK = "Stop hook feedback:"  # how the same guard shows up in a Claude Code transcript
 TIPI = [("verifica", r"verific|barra|\btest|suite|mutazion|controll"),
         ("rilascio", r"passaggio|deploy|rilasc|landing|\bmerge|commit|\bpush|pubblic|build"),
         ("ricerca", r"ricerc|stato dell['’]arte|indag|analisi|studio|misur|cerco"),
@@ -245,8 +245,8 @@ def chi_scrive(d, tx):
     system-reminder arrivano anche con turnOrigin human, ma non li ha scritti l'utente."""
     if tx is None or d.get("toolUseResult"):
         return None
-    if d.get("turnOrigin") == "guard" or REMINDER.sub(" ", tx).strip().startswith(FEEDBACK_HOOK):
-        return "guardia"  # prima di isMeta: il feedback di un hook lo porta
+    if d.get("turnOrigin") == "guard" or REMINDER.sub(" ", tx).strip().startswith(HOOK_FEEDBACK):
+        return "guardia"  # checked before isMeta: hook feedback carries it
     if d.get("isMeta"):
         return None
     resto = REMINDER.sub(" ", tx).strip()  # un messaggio vero può portarsi dietro un system-reminder: conta il testo che resta
@@ -303,7 +303,7 @@ def lavori_da(righe, ora=None):
     ora = ora or time.time()
     out, job, cerca, prev, fine_file, sid, testi, usi = [], None, False, None, None, None, 0, {}
 
-    aperti, risposto = 0, False  # messaggi dell'utente della richiesta in corso
+    pending, answered = 0, False  # the person's messages in the request being read
 
     def chiudi(j):
         j["tot"] += max(0.0, j["ultimo"] - j["tratto0"])  # il tratto aperto si somma solo se l'agente ha parlato
@@ -340,7 +340,7 @@ def lavori_da(righe, ora=None):
             elif chi == "guardia":
                 if job and t:
                     job["guardie"] += 1
-                    if job["pausa"] is None and d.get("turnOrigin") == "guard":  # nel DB di Topics, nessuno aspettava: il buco prima della guardia è fermo, non attesa né lavoro
+                    if job["pausa"] is None and d.get("turnOrigin") == "guard":  # Topics DB only: nobody was waiting, so the gap before the guard is idle time, neither wait nor work
                         job["tot"] += max(0.0, job["ultimo"] - job["tratto0"])
                         job["fermo"] += max(0.0, t - job["ultimo"])
                         job["tratto0"] = job["ultimo"] = t
@@ -354,12 +354,12 @@ def lavori_da(righe, ora=None):
                     chiudi(job)  # la catena di attese ha passato il tetto: la richiesta di adesso è un'altra, anche senza ⏳
                     job = None
                 cerca, testi = True, 0
-                scritto = 0 if d.get("macchina") else 1
-                aperti, risposto = (0 if risposto else aperti) + scritto, False
+                written = 0 if d.get("machine") else 1
+                pending, answered = (0 if answered else pending) + written, False
                 if job and t:
                     job["prima"] = (job["attesa"], job["turni"], job["ultimo"], job["catena"], job["messaggi"]) \
                         if job["pausa"] is None else None  # per annullare se la risposta apre un lavoro
-                    job["messaggi"] += scritto
+                    job["messaggi"] += written
                     pausa_dell_utente(job, t, not risposta)
             elif job and t and (ids := risposte_tool(d)):
                 nomi = [usi.get(i, "") for i in ids]
@@ -373,7 +373,7 @@ def lavori_da(righe, ora=None):
             continue
         if not t:
             continue
-        risposto = True
+        answered = True
         usi.update({i: n for i, n in usi_tool(d)})
         nuova = None
         if cerca:
@@ -393,7 +393,7 @@ def lavori_da(righe, ora=None):
             job = {"t0": t, "stima_min": nuova[0], "riga": nuova[1], "tipo": tipo_di(nuova[1]), "tot": 0.0,
                    "attesa": 0.0, "fermo": 0.0, "catena": 0.0, "tratto0": t, "ultimo": t, "turni": 1,
                    "interrotta": False, "pausa": None, "da_umano": False, "prima": None, "domanda": False,
-                   "messaggi": aperti if testi <= CERCA_TESTI else 0, "guardie": 0}
+                   "messaggi": pending if testi <= CERCA_TESTI else 0, "guardie": 0}
             cerca = False
             continue
         if job:
@@ -441,14 +441,14 @@ def lavori(path, ora=None):
         return []
 
 
-def marchi_macchina(blocks):
-    """I marchi di macchina di una riga «user» (blocks come testo JSON: una riga marchiata non è mai compressa). Un
-    marchio byPerson è la copia che l'utente ha rimandato a mano: è suo."""
+def machine_marks(blocks):
+    """Machine marks of a «user» row (blocks as JSON text: a marked row is never compressed). A byPerson mark is
+    the copy the person sent again by hand, so it is theirs."""
     try:
         v = json.loads(blocks) if isinstance(blocks, str) else []
     except ValueError:
         return set()
-    return {b.get("kind") for b in v if isinstance(b, dict) and not b.get("byPerson")} & MARCHI_MACCHINA if isinstance(v, list) else set()
+    return {b.get("kind") for b in v if isinstance(b, dict) and not b.get("byPerson")} & MACHINE_MARKS if isinstance(v, list) else set()
 
 
 def eventi_topics(righe, sid):
@@ -469,9 +469,9 @@ def eventi_topics(righe, sid):
         ultimo = t
         if role == "user":
             sistema = SISTEMA_TOPICS.match(REMINDER.sub(" ", testo or "")) or not (testo or "").strip()
-            marchi = marchi_macchina(blocks[0] if blocks else None)
-            origine = "guard" if GUARDIA in marchi else "system" if sistema else "human"
-            yield {"type": "user", "timestamp": t, "sessionId": sid, "turnOrigin": origine, "macchina": bool(marchi),
+            marks = machine_marks(blocks[0] if blocks else None)
+            origin = "guard" if GUARD_MARK in marks else "system" if sistema else "human"
+            yield {"type": "user", "timestamp": t, "sessionId": sid, "turnOrigin": origin, "machine": bool(marks),
                    "message": {"role": "user", "content": testo or ""}}
             continue
         yield {"type": "assistant", "timestamp": t, "sessionId": sid,

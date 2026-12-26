@@ -20,8 +20,8 @@ ENVELOPE = [{"kind": "dispatched-envelope"}]
 NUDGE = [{"kind": "hook-nudge", "attempt": 1}]
 
 
-def at(hhmmss):
-    return f"2026-10-01T{hhmmss}.000Z"
+def at(clock):
+    return f"2026-10-01T{clock}.000Z"
 
 
 def card(guard_text, guard_blocks):
