@@ -26,7 +26,7 @@ function payload(over: Partial<LifecycleHookPayload> = {}): LifecycleHookPayload
 
 describe("parseHooksConfig is tolerant and its vocabulary is closed", () => {
   test("the seven events are exactly these", () => {
-    expect([...HOOK_EVENTS]).toEqual(["pre-tool", "post-tool", "session-start", "turn-end", "task-deliver", "worktree-create", "node-run"]);
+    expect([...HOOK_EVENTS]).toEqual(["pre-tool", "post-tool", "session-start", "turn-end", "task-deliver", "worktree-create", "node-run", "task-close"]);
   });
 
   test("broken JSON: zero hooks and exactly one warning", () => {

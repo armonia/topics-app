@@ -9,7 +9,7 @@
  *       { "event": "task-deliver", "cmd": "bun run typecheck" }
  *     ] }
  *
- * The vocabulary is CLOSED (HOOKS-01): seven events, and an entry on any other
+ * The vocabulary is CLOSED (HOOKS-01): eight events, and an entry on any other
  * name is dropped with a warning that names it, the way the control-tool
  * vocabulary drops what it does not know. The command gets the payload as
  * JSON on stdin with the field names of the incoming Claude Code hooks
@@ -21,6 +21,10 @@
  * `node_base_url`, `origin_url`), so a script can wake the machine and bring
  * its repository up to date. A veto defers the card like a silent node. Its
  * ceiling is 300 s, the others stay at 60 s.
+ *
+ * `task-close` runs when a card is done or archived, before Topics removes its
+ * checkout and evidence folder (payload: `task_id`, `cwd`, `worktree_paths`,
+ * `evidence_dir`). A veto keeps the folders and its stderr goes on the card.
  *
  * THE VERDICT IS THE EXIT CODE, and only that (HOOKS-02). Non-zero blocks the
  * action and what the command wrote on stderr is the reason the human reads.
@@ -82,7 +86,7 @@ import { join } from "node:path";
 import { killProcessTree } from "../lib/process-tree";
 import { topicsHome } from "./daemon-state";
 
-export const HOOK_EVENTS = ["pre-tool", "post-tool", "session-start", "turn-end", "task-deliver", "worktree-create", "node-run"] as const;
+export const HOOK_EVENTS = ["pre-tool", "post-tool", "session-start", "turn-end", "task-deliver", "worktree-create", "node-run", "task-close"] as const;
 export type HookEvent = (typeof HOOK_EVENTS)[number];
 
 export interface HookEntry {

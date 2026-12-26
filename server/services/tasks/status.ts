@@ -19,6 +19,7 @@ import { agentWaitWindowMinutes, AGENT_WAIT_STREAK_CAP } from "../../../shared/a
 import { PARKED_CHILDREN_CANDIDATES_SQL, PARKED_IN_SERIES_SQL, UNOWNED_BACKLOG_SQL, QUEUED_ROOT_BOARDS_SQL, MEMORY_WAITER_IDS_SQL } from "../../lib/task-timer-reads";
 import { UNOWNED_BACKLOG_MS } from "../../../shared/created-by";
 import { isNodeChildRun } from "../node-child-run";
+import { announceTaskClosed } from "../card-close";
 import { mailWaitHoldSql } from "../../mail/waits/claim-hold";
 import { agentBarSql, agentBarred, isHeld } from "../step-owners";
 import { AUTO_MERGE_INTENT_VALUES } from "../../../shared/step-owners";
@@ -904,6 +905,7 @@ update(this: TaskService, { taskId, actor, by, patch, projectId, agentTopicId, s
       put("updated_at", now());
 
       db.prepare(`UPDATE tasks SET ${sets.join(", ")} WHERE id = ?`).run(...params, taskId);
+      if (patch.status === "done" && current !== "done") announceTaskClosed(db, taskId);
       // A PERMANENT `stayLocal` (no `stayLocalUntil`) gets a reason on the
       // thread, not only on the row: `task-dispatcher-remote-node-empty.ts`
       // is the one place the DISPATCHER pins a card for good, and it already
