@@ -28,6 +28,7 @@ import { ScrollThumb } from './ScrollThumb';
 import { liveTranslate, useCellFlip } from './useCellFlip';
 import { PinnedTileRename } from './PinnedTileRename';
 import { fixedFrame } from '@/lib/fixedFrame';
+import { useT } from '../../hooks/useT';
 
 /**
  * L'UNICO passo del blocco: fra due tessere della stessa riga, fra due righe, e
@@ -228,6 +229,7 @@ export function PinnedTiles({
    *  runs while the tile is closed. */
   renderHoverPreview?: (item: SidebarItem) => ReactNode | null;
 }) {
+  const tr = useT();
   const { isMobile, hasHover } = useMobile();
   // Small delay so a mouse merely passing over the row does not fire a
   // preview fetch; cleared on leave before it has a chance to run.
@@ -673,7 +675,7 @@ export function PinnedTiles({
       <div
         data-testid="sidebar-pinned-empty-drop"
         role="group"
-        aria-label="Fissa qui"
+        aria-label={tr('names.pinHere')}
         className="mx-1.5 mb-1.5"
         onDragOver={e => {
           if (!isForeignPane(e)) return;
@@ -875,7 +877,7 @@ export function PinnedTiles({
       // colpibili — non perché dipinga qualcosa.
       className="flex flex-col min-h-0 flex-shrink-0 rounded-lg"
       role="group"
-      aria-label="Fissati"
+      aria-label={tr('names.pinned')}
       // Lasciare qui una cosa che arriva da fuori la FISSA. È il gesto inverso
       // di trascinarla via, e senza di esso l'unica strada per fissare era il
       // menu contestuale — che dentro una card di gruppo non tutte le righe hanno.

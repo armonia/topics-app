@@ -126,7 +126,7 @@ export async function callUpdateTask(
 
 export async function callCreateTask(
   args: ParsedArgs,
-  toolArgs: { text?: unknown; description?: unknown; priority?: unknown; assignee?: unknown; idempotency_key?: unknown; parent_task_id?: unknown; allow_duplicate?: unknown; bar?: unknown; wait_reason?: unknown; wait_minutes?: unknown; blockedByTaskId?: unknown; blocked_by_task_id?: unknown; auto_merge_intent?: unknown; requires?: unknown },
+  toolArgs: { text?: unknown; description?: unknown; priority?: unknown; assignee?: unknown; idempotency_key?: unknown; parent_task_id?: unknown; allow_duplicate?: unknown; bar?: unknown; wait_reason?: unknown; wait_minutes?: unknown; blockedByTaskId?: unknown; blocked_by_task_id?: unknown; auto_merge_intent?: unknown; requires?: unknown; cure_repo?: unknown },
   fetchImpl: typeof fetch = fetch,
 ): Promise<string> {
   if (typeof toolArgs?.text !== "string" || !toolArgs.text.trim()) {
@@ -159,6 +159,7 @@ export async function callCreateTask(
   if (toolArgs.auto_merge_intent === "yes") throw new Error("auto_merge_intent yes is a person's choice: an agent can only send no (or omit it)");
   if (toolArgs.auto_merge_intent === "no") reqBody.autoMergeIntent = "no";
   if (toolArgs.allow_duplicate === true) reqBody.allow_duplicate = true;
+  if (typeof toolArgs.cure_repo === "string" && toolArgs.cure_repo.trim()) reqBody.cure_repo = toolArgs.cure_repo;
   if (typeof toolArgs.wait_reason === "string" && toolArgs.wait_reason.trim()) reqBody.wait_reason = toolArgs.wait_reason;
   if (typeof toolArgs.wait_minutes === "number") reqBody.wait_minutes = toolArgs.wait_minutes;
   const path = `/api/sessions/${encodeURIComponent(args.sessionKey)}/tasks`;

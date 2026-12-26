@@ -20,7 +20,7 @@ import { useT } from '../../hooks/useT';
 import { useSessionActivity, useSubjectLastActivity, useProjectWorkStart, useTopicWaitingOn, type SessionActivitySignal } from '../../state/signals';
 import { useTopicAction } from '../../state/agentActionHooks';
 import { loaderActivityForAction } from '../Layout/loaderState';
-import { minutesText } from '../../lib/etaText';
+import { minutesText } from '../../lib/minutesText';
 import type { MeterWork } from '../../lib/meterReading';
 import { useSharedNow, useSharedNowSelect } from '../../state/useSharedNow';
 import { useSubjectWork } from '../../state/subjectWork';
@@ -165,7 +165,7 @@ function SessionActivityText({ subjectId, onFill, className = '', timeElsewhere 
   const text = `${lead}${elapsed}${trail}`;
   const timeClass = timeToneClass(timeVoice(activity.working, activity.tier === 'input'), onFill);
   const title = activity.working && time?.approx
-    ? `${text}\n(il turno era già in corso all'ultimo riavvio del server: la durata è un minimo)`
+    ? `${text}\n${tr('names.approxDuration')}`
     : text;
 
   // Full-strength inherited colour on a fill (NOT the dimmed soft tone): this is
@@ -243,7 +243,7 @@ function WaitingLine({ on, agents, onFill, className = '' }: { on: WaitingOn; ag
   const tr = useT();
   const text = on === 'subagent' && agents.atWork > 0 ? agentsAtWorkText(tr, agents) : tr(`topic.waitLine.${on}`);
   return (
-    <span className={`truncate-tight text-mini ${onFill ? ON_FILL_TEXT_SOFT : 'text-app-text-secondary'} ${className}`} title={text} data-testid="topic-waiting-on" data-waiting-on={on} data-agents={agents.atWork || undefined} data-via-children={agents.viaChildren || undefined}>
+    <span className={`truncate-tight text-mini ${onFill ? ON_FILL_TEXT_SOFT : 'text-app-text-secondary'} ${className}`} data-testid="topic-waiting-on" data-waiting-on={on} data-agents={agents.atWork || undefined} data-via-children={agents.viaChildren || undefined}>
       {text}
     </span>
   );

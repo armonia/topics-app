@@ -69,8 +69,8 @@ async function sessionKeyOf(request: APIRequestContext, topicId: string): Promis
 }
 
 async function openGlobalBoard(page: Page): Promise<void> {
-  await page.getByTestId("pane-add-menu-trigger").first().click();
-  await page.getByTestId("pane-add-menu-board").click();
+  await page.getByTestId("new-tab-button").first().click();
+  await page.getByTestId("new-tab-create-board").click();
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15_000 });
 }
 

@@ -3,6 +3,7 @@ import type { PanelGridCellStack } from '../../types';
 import { equalizeWidths } from './gridWidths';
 import { MIN_PANE_FRACTION } from './constants';
 import { DRAG_SLOP_PX } from '../../hooks/useGridResize';
+import { useT } from '../../hooks/useT';
 
 /**
  * Vertical stack of items inside a single grid cell. The PRIMARY item is
@@ -127,6 +128,7 @@ interface SubStackResizeDividerProps {
 }
 
 function SubStackResizeDivider({ slotIdx, heights, onResize }: SubStackResizeDividerProps) {
+  const tr = useT();
   const [active, setActive] = useState(false);
   // Teardown for the in-flight drag, so unmount-mid-drag can finish it.
   const cleanupRef = useRef<(() => void) | null>(null);
@@ -251,7 +253,7 @@ function SubStackResizeDivider({ slotIdx, heights, onResize }: SubStackResizeDiv
       className={`h-0.25 flex-shrink-0 cursor-row-resize relative bg-app-border hover:bg-primary transition-colors z-10 ${
         active ? 'bg-primary' : ''
       }`}
-      title="Double-click to equalize heights"
+      title={tr('names.equalHeights')}
       onMouseDown={handleMouseDown}
       onDoubleClick={handleDoubleClick}
     >

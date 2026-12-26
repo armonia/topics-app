@@ -268,7 +268,7 @@ test.describe("The board's lightbox and the task drawer's folds", () => {
     const win = page.locator('[data-testid="project-window"][data-project-path*="e2e-motion-board"]');
     await expect(win).toBeVisible({ timeout: 20_000 });
     // The project's «+» lives on its sidebar row since LAYOUT-43, so the whole page is searched.
-    await (await openAddMenuItem(page, "pane-add-menu-kanban")).click();
+    await (await openAddMenuItem(page, "new-tab-create-kanban")).click();
     await expect(page.locator(`[data-task-card="${taskId}"]`)).toBeVisible({ timeout: 20_000 });
   }
 

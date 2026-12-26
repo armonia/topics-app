@@ -39,10 +39,10 @@ describe('runDraftText', () => {
 
 describe('formatRunDuration and shortenHome', () => {
   test('durations', () => {
-    expect(formatRunDuration(3049)).toBe('3.0s');
-    expect(formatRunDuration(42_000)).toBe('42s');
-    expect(formatRunDuration(65_000)).toBe('1m 5s');
-    expect(formatRunDuration(3_720_000)).toBe('1h 2m');
+    expect(formatRunDuration(3049)).toBe('3.0 s');
+    expect(formatRunDuration(42_000)).toBe('42 s');
+    expect(formatRunDuration(65_000)).toBe('1 min 05 s');
+    expect(formatRunDuration(3_720_000)).toBe('1 h 02');
   });
 
   test('a home folder is written from ~, anything else as it is', () => {

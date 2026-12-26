@@ -11,7 +11,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MessageContent } from '../MessageContent';
 import { ReasoningRow } from './ReasoningRow';
 import { mount, type Harness } from '../../test/reactHarness';
-import { rememberReasoningTranslation, resetReasoningTranslations } from '../../state/reasoningTranslations';
+import { ReasoningOriginalButton } from './ReasoningOriginalButton';
+import { rememberReasoningTranslation, resetReasoningTranslations, toggleReasoningOriginal } from '../../state/reasoningTranslations';
 
 const render = (partial: boolean, thinking: string) =>
   renderToStaticMarkup(
@@ -93,9 +94,21 @@ describe('ReasoningRow across partial and final', () => {
     // The answer has started, and the turn has ended: the reasoning stays on screen.
     expect(render(true, 'abc')).toContain('data-testid="reasoning-body"');
     expect(render(false, 'abc')).toContain('data-testid="reasoning-body"');
-    // Same box live and settled: one height cap, nothing grows when it ends.
-    expect(only(true)).toContain('max-h-96');
-    expect(only(true)).not.toContain('max-h-32');
+  });
+
+  test('plain muted text: no header, no icon, no rule, no height cap', () => {
+    for (const partial of [true, false]) {
+      const html = renderToStaticMarkup(<ReasoningRow content="pondering" partial={partial} messageId="m4" />);
+      expect(html).not.toContain('<button');
+      expect(html).not.toContain('<svg');
+      expect(html).not.toContain('border-l');
+      expect(html).not.toContain('max-h-');
+      expect(html).not.toMatch(/overflow-(hidden|auto|y-|x-)/);
+      expect(html).toContain('text-app-text-muted');
+      // The name of the block is for screen readers only.
+      expect(html).toContain('aria-label="Ragionamento"');
+      expect(html).not.toContain('>Ragionamento<');
+    }
   });
 });
 
@@ -109,7 +122,7 @@ describe('ReasoningRow with a translation', () => {
       <MessageContent role="assistant" content="" partial blocks={[{ kind: 'thinking', text: thinking }]} messageId="m3" />,
     );
 
-  test('with no translation the row is the one it always was: same text, no control', () => {
+  test('with no translation the row shows the text as written', () => {
     resetReasoningTranslations();
     const html = live(`${ONE} ${TWO}`);
     expect(html).toContain(ONE);
@@ -117,7 +130,7 @@ describe('ReasoningRow with a translation', () => {
     expect(html).not.toContain('data-translated');
   });
 
-  test('a translated sentence replaces its original inside the body, and the control appears', () => {
+  test('a translated sentence replaces its original; the menu control switches back', () => {
     resetReasoningTranslations();
     rememberReasoningTranslation(ONE, 'Prima devo leggere il test che fallisce.');
     const html = live(`${ONE} ${TWO}`);
@@ -126,9 +139,11 @@ describe('ReasoningRow with a translation', () => {
     // The sentence not translated yet stays as the model wrote it.
     expect(html).toContain(TWO);
     expect(html).toContain('data-translated="true"');
-    expect(html).toContain('reasoning-original-toggle');
-    // The count in the header is the original text's: translating changes no number the row shows.
-    expect(html).toContain(`(${(ONE.length + 1 + TWO.length).toLocaleString()} caratteri)`);
+    const button = () => renderToStaticMarkup(<ReasoningOriginalButton messageId="m3" texts={[`${ONE} ${TWO}`]} className="" />);
+    expect(button()).toContain('reasoning-original-toggle');
+    toggleReasoningOriginal('m3');
+    expect(live(`${ONE} ${TWO}`)).toContain(ONE);
+    expect(button()).toContain('aria-pressed="true"');
     resetReasoningTranslations();
   });
 });

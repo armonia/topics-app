@@ -5,6 +5,7 @@
  * @covers OPENQ-01
  * @covers OPENQ-09
  * @covers OPENQ-10
+ * @covers OPENQ-12
  */
 import { describe, expect, test, beforeEach } from "bun:test";
 import { Database } from "bun:sqlite";
@@ -12,6 +13,7 @@ import { readdirSync, readFileSync } from "fs";
 import { join } from "path";
 import { createGoalsRouter } from "./goals";
 import { validateOutbound } from "../../shared/ws-outbound";
+import { USER_ASK_REFUSAL } from "../../shared/ask-class";
 
 let db: Database;
 let broadcasts: Array<Record<string, unknown>>;
@@ -63,11 +65,12 @@ beforeEach(() => {
 describe("open questions", () => {
   test("two questions stack, keep their options and the recommended one, and announce themselves", async () => {
     const a = await call("POST", "/api/sessions/topic:aaaaaaaa/open-questions", {
+      class: "decision",
       question: "Which database?",
       options: [{ label: "SQLite" }, { label: "Postgres", recommended: true }, { label: "x", recommended: true }],
     });
     expect(a.status).toBe(201);
-    await call("POST", "/api/sessions/topic:aaaaaaaa/open-questions", { question: "Ship today?", options: ["Yes", "No"] });
+    await call("POST", "/api/sessions/topic:aaaaaaaa/open-questions", { class: "decision", question: "Ship today?", options: ["Yes", "No"] });
     const list = await call("GET", "/api/topics/t1/open-questions");
     expect(list.body.questions.map((q: { question: string }) => q.question)).toEqual(["Which database?", "Ship today?"]);
     expect(list.body.questions[0].options.filter((o: { recommended?: boolean }) => o.recommended).map((o: { label: string }) => o.label)).toEqual(["Postgres"]);
@@ -75,8 +78,8 @@ describe("open questions", () => {
   });
 
   test("withdrawing closes the question by whole or short id; a closed, unknown or ambiguous one is 404", async () => {
-    const a = (await call("POST", "/api/sessions/topic:aaaaaaaa/open-questions", { question: "A?" })).body.question.id;
-    const b = (await call("POST", "/api/sessions/topic:aaaaaaaa/open-questions", { question: "B?" })).body.question.id;
+    const a = (await call("POST", "/api/sessions/topic:aaaaaaaa/open-questions", { class: "decision", question: "A?" })).body.question.id;
+    const b = (await call("POST", "/api/sessions/topic:aaaaaaaa/open-questions", { class: "decision", question: "B?" })).body.question.id;
     const withdraw = async (id: string) => (await call("DELETE", `/api/sessions/topic:aaaaaaaa/open-questions/${id}`)).status;
     expect(await withdraw(a.slice(0, 7))).toBe(404);
     expect(await withdraw(a.slice(0, 8))).toBe(200);
@@ -91,12 +94,14 @@ describe("open questions", () => {
   // @covers OPENQ-10
   test("the pictures of the question and of its options are stored, listed and announced", async () => {
     const asked = await call("POST", "/api/sessions/topic:aaaaaaaa/open-questions", {
+      class: "decision",
       question: "Which cover?",
       images: [" /m/now.png ", "", 7, "/m/b.png", "/m/c.png", "/m/d.png", "/m/e.png"],
       options: [{ label: "Blue", image: " /m/blue.png " }, { label: "Red", image: 3 }],
     });
     expect(asked.status).toBe(201);
     const expected = {
+      class: "decision",
       question: "Which cover?",
       images: ["/m/now.png", "/m/b.png", "/m/c.png", "/m/d.png"],
       options: [{ label: "Blue", image: "/m/blue.png" }, { label: "Red" }],
@@ -113,35 +118,59 @@ describe("open questions", () => {
   });
 
   // @covers OPENQ-10
-  test("a row written before the pictures reads as it did, and a question without any stays a plain list", async () => {
+  test("a row written before the pictures reads as it did, and a new one without any stores no picture list", async () => {
     db.run("INSERT INTO open_questions (id, topic_id, question, options_json, created_at) VALUES ('old', 't1', 'Old?', '[{\"label\":\"Yes\"}]', '2026-12-18')");
-    await call("POST", "/api/sessions/topic:aaaaaaaa/open-questions", { question: "New?", options: ["Yes"] });
+    await call("POST", "/api/sessions/topic:aaaaaaaa/open-questions", { class: "decision", question: "New?", options: ["Yes"] });
     const { questions } = (await call("GET", "/api/topics/t1/open-questions")).body;
     for (const q of questions) {
       expect(q.options).toEqual([{ label: "Yes" }]);
       expect("images" in q).toBe(false);
+      expect(q.class).toBe(q.question === "Old?" ? undefined : "decision");
     }
-    expect(db.query("SELECT options_json FROM open_questions WHERE question = 'New?'").get()).toEqual({ options_json: '[{"label":"Yes"}]' });
+    expect(db.query("SELECT options_json FROM open_questions WHERE question = 'New?'").get()).toEqual({ options_json: '{"class":"decision","options":[{"label":"Yes"}]}' });
   });
 
   // @covers OPENQ-10
   test("asked again with the pictures it forgot, the question keeps its id and gains them", async () => {
     const path = "/api/sessions/topic:aaaaaaaa/open-questions";
-    const first = (await call("POST", path, { question: "Which?", options: ["A", "B"] })).body.question;
-    const second = (await call("POST", path, { question: "Which?", images: ["/m/a.png"], options: ["A", "B"] })).body.question;
+    const first = (await call("POST", path, { class: "decision", question: "Which?", options: ["A", "B"] })).body.question;
+    const second = (await call("POST", path, { class: "decision", question: "Which?", images: ["/m/a.png"], options: ["A", "B"] })).body.question;
     expect(second).toEqual({ ...first, images: ["/m/a.png"] });
     // Without pictures the repeat changes nothing: those already there stay.
-    expect((await call("POST", path, { question: "Which?" })).body.question).toEqual(second);
+    expect((await call("POST", path, { class: "decision", question: "Which?" })).body.question).toEqual(second);
+  });
+
+  // @covers OPENQ-12
+  test("a question with no class, or a technical one, is refused and nothing is pinned", async () => {
+    const path = "/api/sessions/topic:aaaaaaaa/open-questions";
+    for (const extra of [{}, { class: "technical" }, { class: "system" }, { class: "whatever" }]) {
+      const res = await call("POST", path, { question: "Install the hub?", ...extra });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe(USER_ASK_REFUSAL);
+    }
+    expect((await call("GET", path)).body.questions).toEqual([]);
+    expect(broadcasts).toEqual([]);
+  });
+
+  // @covers OPENQ-12
+  test("a question with a person class passes and is listed and announced with it", async () => {
+    const asked = await call("POST", "/api/sessions/topic:aaaaaaaa/open-questions", { question: "Spend 40?", class: "money" });
+    expect(asked.status).toBe(201);
+    expect(asked.body.question.class).toBe("money");
+    expect((await call("GET", "/api/topics/t1/open-questions")).body.questions[0].class).toBe("money");
+    const frame = broadcasts.at(-1)!;
+    expect((frame.questions as Array<{ class?: string }>)[0]!.class).toBe("money");
+    expect(validateOutbound(frame).ok).toBe(true);
   });
 
   test("a session with no topic is refused", async () => {
-    expect((await call("POST", "/api/sessions/topic:zzzzzzzz/open-questions", { question: "A?" })).status).toBe(404);
+    expect((await call("POST", "/api/sessions/topic:zzzzzzzz/open-questions", { class: "decision", question: "A?" })).status).toBe(404);
   });
 
   test("the bell reads every open question of every chat in one list", async () => {
     db.run("INSERT INTO topics (id, session_key) VALUES ('t2', 'topic:bbbbbbbb')");
-    await call("POST", "/api/sessions/topic:aaaaaaaa/open-questions", { question: "A?" });
-    await call("POST", "/api/sessions/topic:bbbbbbbb/open-questions", { question: "B?" });
+    await call("POST", "/api/sessions/topic:aaaaaaaa/open-questions", { class: "decision", question: "A?" });
+    await call("POST", "/api/sessions/topic:bbbbbbbb/open-questions", { class: "decision", question: "B?" });
     const all = (await call("GET", "/api/open-questions")).body.questions as Array<{ topicId: string }>;
     expect(all.map((q) => q.topicId).sort()).toEqual(["t1", "t2"]);
   });

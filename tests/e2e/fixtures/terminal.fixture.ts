@@ -40,7 +40,7 @@ export class TerminalPage {
   // `getByRole('button', { name: 'Shell' })` era morto da baff80a5, quando le
   // righe del menu «+» sono passate a `role="menuitem"`. Rimosso invece che
   // aggiustato: la procedura vera è `openShellViaSidebar` in
-  // helpers/terminal-workspace.ts, che passa dal testid `pane-add-menu-shell` e
+  // helpers/terminal-workspace.ts, che passa dal testid `new-tab-create-shell` e
   // la usano davvero terminal-multi / terminal-reconnect. Un secondo modo di
   // aprire una shell, non esercitato da nessuno, è solo un posto in più dove la
   // prossima rinomina si rompe in silenzio — ed è appena successo: la riga ora

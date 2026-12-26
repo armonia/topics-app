@@ -311,6 +311,12 @@ test.describe("TOPIC-BROWSER-01 ritorno nella finestra da un altro dispositivo",
       // Device A comes back, with the same memory it left with.
       pageA2 = await dev.ctxA.newPage();
       await pageA2.routeWebSocket(/\/ws\/browser\//, () => {});
+      // The window record read LAST: the save of the remembered tab goes out first,
+      // and B hears it. On a loaded machine that order happened by itself.
+      await pageA2.route(`**/api/ui-state/topic-browser:${topic.id}`, async (route) => {
+        if (route.request().method() === "GET") await new Promise((done) => setTimeout(done, 1500));
+        await route.fallback();
+      });
       await goToApp(pageA2);
       await showChat(pageA2, topic.id);
       await expect(sheetIn(pageA2)).toHaveCount(1, { timeout: 15000 });
