@@ -54,8 +54,13 @@ function readPid(path: string): number {
   return Number.parseInt(readFileSync(path, "utf8").trim(), 10);
 }
 
-// The scripts publish their pid with `echo > file`, which truncates before it
-// writes: a read in that window is empty, and "empty" is not a new process.
+// The scripts publish their pid with `echo > file` (or `>>`), which creates or
+// truncates the file before it writes: a read in that window is empty, and
+// "empty" is neither a pid nor a new process.
+function hasPid(path: string): boolean {
+  return existsSync(path) && lastPid(path) > 0;
+}
+
 function hasNewPid(path: string, previous: number): boolean {
   if (!existsSync(path)) return false;
   const pid = readPid(path);
@@ -218,7 +223,7 @@ describe("production server watcher supervision", () => {
 
     try {
       await waitUntil(
-        () => existsSync(fixture.watcherPidfile) && existsSync(fixture.watchProcessIds),
+        () => existsSync(fixture.watcherPidfile) && hasPid(fixture.watchProcessIds),
         () => `initial watcher tree did not start: supervisor=${existsSync(fixture.supervisorPidfile) ? readFileSync(fixture.supervisorPidfile, "utf8").trim() : "none"} watcher=${existsSync(fixture.watcherPidfile) ? readFileSync(fixture.watcherPidfile, "utf8").trim() : "none"} fswatch=${existsSync(fixture.watchProcessIds) ? readFileSync(fixture.watchProcessIds, "utf8").trim() : "none"} exits=${supervisorCandidates.map((candidate) => candidate.exitCode).join(",")}`,
       );
       expect(alive(observedServer.pid)).toBe(true);
@@ -449,7 +454,7 @@ wait
     let helperPid = 0;
     try {
       await waitUntil(
-        () => existsSync(fixture.watcherPidfile) && existsSync(fixture.watchProcessIds),
+        () => existsSync(fixture.watcherPidfile) && hasPid(fixture.watchProcessIds),
         "watcher tree did not start",
       );
       const firstWatcher = readPid(fixture.watcherPidfile);
@@ -511,7 +516,7 @@ wait
     const firstSupervisor = Bun.spawn(command, { env, stdout: "pipe", stderr: "pipe" });
     children.push(firstSupervisor);
     await waitUntil(
-      () => existsSync(fixture.watcherPidfile) && existsSync(fixture.watchProcessIds),
+      () => existsSync(fixture.watcherPidfile) && hasPid(fixture.watchProcessIds),
       () => `first watcher tree did not start: supervisor=${firstSupervisor.exitCode} watcher=${existsSync(fixture.watcherPidfile) ? readFileSync(fixture.watcherPidfile, "utf8").trim() : "none"} fswatch=${existsSync(fixture.watchProcessIds) ? readFileSync(fixture.watchProcessIds, "utf8").trim() : "none"}`,
     );
     const firstWatcher = readPid(fixture.watcherPidfile);

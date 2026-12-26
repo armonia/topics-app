@@ -25,6 +25,8 @@ import type { TasksCore, TasksLate } from "./tasks-scope";
 
 /** Ceiling for a delivery step that has no poll leg of its own (user hook, worktree probe). */
 const DELIVERY_STEP_TIMEOUT_MS = 30_000;
+/** What the whole gate may take on top of the leg the client asked for, before the request is answered anyway. */
+const DELIVERY_ANSWER_MARGIN_MS = 2_000;
 
 /** Resolves `"timeout"` when `work` is still running after `ms`; the work is left to finish alone. */
 async function withinDeadline<T>(work: Promise<T>, ms: number): Promise<T | "timeout"> {
@@ -520,7 +522,7 @@ export function createTasksGuards(core: TasksCore, late: TasksLate) {
    *
    * Returns the refusal (or the 202) to send, `null` when the PATCH may go on.
    */
-  async function reviewDeliveryGate(
+  async function reviewDeliveryGateNow(
     taskId: string,
     projectId: string,
     body: Record<string, unknown> | null,
@@ -789,6 +791,54 @@ export function createTasksGuards(core: TasksCore, late: TasksLate) {
     return null;
   }
 
+  /** The gates of a delivery still running after their request was answered, one per card. */
+  const deliveryJobs = new Map<string, Promise<Response | null>>();
+  late.registerDeliveryGate((id) => deliveryJobs.has(id));
+  /** Timed-out requests of one job share one follower; it re-issues the latest of them. */
+  const followedJobs = new WeakMap<Promise<Response | null>, { pathname: string; body: Record<string, unknown> }>();
+
+  /**
+   * THE DELIVERY NEVER HOLDS THE AGENT. The inner legs already answer 202 for
+   * the preview and the checks, but everything before them (hook, publish,
+   * realign on main) ran inside the request. Past `legMs` plus a margin the
+   * request is answered 202 and the gates go on alone: a pass re-issues the
+   * same PATCH, a refusal is written on the card and wakes the agent.
+   * A PATCH the server re-issued itself has nobody waiting and is never cut.
+   */
+  async function reviewDeliveryGate(...args: Parameters<typeof reviewDeliveryGateNow>): Promise<Response | null> {
+    const [taskId, projectId, body, legMs, pathname] = args;
+    if (body?.status !== "review" || late.isReissue()) return reviewDeliveryGateNow(...args);
+    // Every pending answer says whether a refusal will wake the agent.
+    const pending = (payload: object) => json({ ...payload, wakes: late.wakesOnRefusal(taskId) }, 202);
+    let job = deliveryJobs.get(taskId);
+    if (!job) {
+      job = reviewDeliveryGateNow(...args).finally(() => deliveryJobs.delete(taskId));
+      deliveryJobs.set(taskId, job);
+    }
+    const answered = await withinDeadline(job, legMs + DELIVERY_ANSWER_MARGIN_MS);
+    if (answered !== "timeout") {
+      return answered?.status === 202 ? pending((await answered.clone().json()) as object) : answered?.clone() ?? null;
+    }
+    rememberDelivery(taskId, pathname, body);
+    const followed = followedJobs.has(job);
+    followedJobs.set(job, { pathname, body });
+    if (!followed) {
+      const running = job;
+      void running.then((refusal) => {
+        if (!refusal) {
+          // The inner gates drop the memo on a pass: written again, then re-issued.
+          const last = followedJobs.get(running)!;
+          rememberDelivery(taskId, last.pathname, last.body);
+          settleDelivery(taskId);
+        } else if (refusal.status !== 202) {
+          return late.refuseDelivery(taskId, refusal.clone());
+        }
+      }).catch((err) => console.warn(`[review-gate] background delivery of ${taskId} failed`, err));
+    }
+    const task = svc.get(taskId, { projectId })?.task;
+    return pending({ pending: true, code: "review_checks_running", legMs, status: task?.status ?? null, checksState: task?.checksState ?? null });
+  }
+
   /**
    * The global coordinator uses the same agent transition path as a normal
    * Topic session. It only differs in how the board and actor were resolved
@@ -859,6 +909,7 @@ export function createTasksGuards(core: TasksCore, late: TasksLate) {
         if (task.status === "todo") dispatcher.onEnterTodo(projectId, taskId);
         else if (prevStatus === "todo") dispatcher.onLeaveTodo(taskId);
         if (task.status === "done") dispatcher.onBlockerDone(taskId);
+        if (task.status === "review") dispatcher.onEnterReview?.(taskId);
       }
       emitReviewReadyEdge(broadcastToAll, projectId, task, prevStatus, undefined,
         () => svc.get(task.id)?.comments);

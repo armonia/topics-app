@@ -270,7 +270,7 @@ export function createSessionConsumption(deps: ConsumptionDeps): SessionConsumpt
     for (const c of deps.cliPids()) { addHead(c.sessionKey, c.pid, "agent"); touch(c.sessionKey, {}); }
     if (table && deps.lineage) {
       // Last, so a registered pid keeps its unit: what a chat left detached is still that chat's work.
-      const detached = deps.lineage.observe(table.rows, [...headInfo].map(([pid, h]) => ({ sessionKey: h.key, pid })));
+      const detached = deps.lineage.observe(table.rows, [...headInfo].map(([pid, h]) => ({ sessionKey: h.key, pid })), table.roots.map((r) => r.pid));
       for (const [key, pids] of detached) {
         for (const pid of pids) addHead(key, pid, "command");
         touch(key, {});

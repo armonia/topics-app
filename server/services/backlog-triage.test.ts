@@ -159,6 +159,73 @@ describe("the backlog is not a parking lot", () => {
   });
 });
 
+describe("a card a person put back in the backlog stays there", () => {
+  const DAY = 86_400_000;
+  const archivedOf = (id: string) => (db.query("SELECT archived FROM tasks WHERE id = ?").get(id) as { archived: number }).archived;
+  const toTodo = (id: string) => model([{ id, action: "todo", reason: "plain code change" }]);
+  /** A card queued and then moved to the backlog by `by`: the status line this writes is what the triage reads. */
+  const movedBack = (by: string, extra: Record<string, unknown> = {}) => {
+    const c = s.create({ projectId: PID, text: "later", status: "todo", ...extra });
+    s.update({ taskId: c.id, actor: "human", by, patch: { status: "backlog" }, statusReason: "after the launch" });
+    return c;
+  };
+  /** A blocker of `id` that finished `offset` ms away from the move that deferred it. */
+  const finishBlocker = (blockerId: string, id: string, offset: number) => {
+    const moved = db.query("SELECT created_at AS at FROM task_comments WHERE task_id = ? AND kind = 'status' ORDER BY created_at DESC LIMIT 1").get(id) as { at: string };
+    db.run("UPDATE tasks SET status = 'done', completed_at = ? WHERE id = ?", [new Date(Date.parse(moved.at) + offset).toISOString(), blockerId]);
+  };
+
+  // `user` is the person on the board; `agent:<id>` is a session moving the card on their word.
+  for (const by of ["user", "agent:topic-1"]) {
+    test(`moved back by ${by}: the next round leaves it in the backlog and does not ask the model`, async () => {
+      const c = movedBack(by);
+      let prompt = "";
+      await triageBoard(db, s, PID, { now: () => T0, ask: async (p) => { prompt = p; return JSON.stringify([{ id: c.id, action: "todo", reason: "x" }]); } });
+      expect(statusOf(c.id)).toBe("backlog");
+      expect(prompt).toBe("");
+    });
+  }
+
+  test("it is not archived either, however long the thread stays silent", async () => {
+    const c = movedBack("user");
+    await triageBoard(db, s, PID, { now: () => Date.now() + 30 * DAY, ask: model([{ id: c.id, action: "stay", reason: "idea" }]) });
+    expect(archivedOf(c.id)).toBe(0);
+  });
+
+  test("a card the board parked by itself is sorted like any other", async () => {
+    const c = movedBack("dispatcher");
+    await triageBoard(db, s, PID, { now: () => T0, ask: toTodo(c.id) });
+    expect(statusOf(c.id)).toBe("todo");
+  });
+
+  test("only the last move into the backlog counts", async () => {
+    const c = movedBack("user");
+    s.update({ taskId: c.id, actor: "human", by: "user", patch: { status: "todo" } });
+    await Bun.sleep(2);
+    s.update({ taskId: c.id, actor: "agent", by: "dispatcher", patch: { status: "backlog" } });
+    await triageBoard(db, s, PID, { now: () => T0, ask: toTodo(c.id) });
+    expect(statusOf(c.id)).toBe("todo");
+  });
+
+  test("tied to a blocker, it comes back once that card finishes after the deferral", async () => {
+    const blocker = s.create({ projectId: PID, text: "the migration", status: "todo" });
+    const c = movedBack("user", { blockedByTaskId: blocker.id });
+    await triageBoard(db, s, PID, { now: () => T0, ask: toTodo(c.id) });
+    expect(statusOf(c.id)).toBe("backlog");
+    finishBlocker(blocker.id, c.id, 60_000);
+    await triageBoard(db, s, PID, { now: () => T0, ask: toTodo(c.id) });
+    expect(statusOf(c.id)).toBe("todo");
+  });
+
+  test("a blocker already finished when the person deferred it releases nothing", async () => {
+    const blocker = s.create({ projectId: PID, text: "old work", status: "todo" });
+    const c = movedBack("user", { blockedByTaskId: blocker.id });
+    finishBlocker(blocker.id, c.id, -60_000);
+    await triageBoard(db, s, PID, { now: () => T0, ask: toTodo(c.id) });
+    expect(statusOf(c.id)).toBe("backlog");
+  });
+});
+
 describe("prompt language", () => {
   const promptFor = async (language: string | null) => {
     db.run("INSERT OR IGNORE INTO board_settings (project_id) VALUES (?)", [PID]);

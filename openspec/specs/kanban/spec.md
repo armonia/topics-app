@@ -325,6 +325,26 @@ sintesi di 1-2 frasi e riprovare. Unica eccezione al gate `done`: gli **step pro
 - **THEN** `main` SHALL essere riportato dentro il ramo PRIMA di misurare, una volta per consegna, e la nota SHALL restare nel filo
 - **AND** se il riallineamento non è possibile (conflitto, albero sporco) quello SHALL essere il verdetto: 409 con i file, nessun comando eseguito
 
+La consegna NON SHALL tenere fermo l'agente (dal 25/12/2026: cinque consegne
+avevano passato 44 minuti su 204 appese a `update_task`). La richiesta SHALL essere
+risposta entro la gamba chiesta più un margine, qualunque passo stia girando
+(hook, pubblicazione, riallineamento, anteprima, check); `update_task` SHALL
+rispondere entro 5 s e dire di chiudere il turno. Una card con la consegna in
+corso e nessun turno aperto NON SHALL essere risvegliata, sollecitata o contata
+come tentativo. Un rifiuto arrivato dopo la risposta SHALL essere scritto sulla
+card da qualunque stato la consegna sia partita. Se la card è `in_progress`, legata
+a una chat e non presa da una persona, il rifiuto SHALL risvegliare l'agente, al
+massimo 3 volte di fila senza una parola di una persona; oltre, la card SHALL essere
+parcheggiata per una persona. In ogni altro caso la risposta NON SHALL promettere un
+risveglio. Una card che entra in review senza un turno aperto SHALL avere la stessa
+anteprima e la stessa pulizia della cartella di lavoro di una consegnata a turno vivo.
+
+#### Scenario: check lenti, risposta subito
+- **GIVEN** una consegna con un check che non finisce
+- **WHEN** l'agente chiama `update_task(status='review')`
+- **THEN** lo strumento SHALL rispondere entro 5 s e la card SHALL restare `in_progress` con i check in corso
+- **AND** a check verdi la card SHALL passare in review da sola, e a check rossi l'agente SHALL essere risvegliato con l'output
+
 #### Scenario: il client smette di aspettare i check
 - **GIVEN** una consegna a cui il cancello ha risposto 202 e un client che non richiama più
 - **WHEN** i check finiscono
@@ -752,6 +772,11 @@ rapporto di consegna, senza esprimere giudizi sulla qualità del lavoro:
    storia (`git log --all -S`);
 5. ogni card citata (`card <id8>`, `task <id8>`) DEVE esistere sulla board: un
    rinvio a una card inesistente non è una citazione, è un lavoro perso.
+
+I repository in cui cercare DEVONO comprendere quello di ogni riga `dir:` della
+descrizione della card, anche se non è un progetto né ha un worktree registrato.
+Quando il ramo consegnato non porta diff, il mandato del revisore DEVE nominare
+quelle cartelle.
 
 Un rapporto che non cita **niente di verificabile** NON DEVE essere trattato come
 un rapporto che ha superato i controlli: "niente da controllare" e "controllato e
@@ -1192,14 +1217,12 @@ cancello lo riportava come `null`, la stessa parola di una board senza comandi,
 e la consegna passava in review con i check ancora «in corso» a ogni reload del
 watcher. La consegna in attesa di quel giro SHALL rispondere come una gamba
 ancora in volo (202 `review_checks_running`), NON con un errore, e la card NON
-SHALL muoversi. L'agente non SHALL ritentare a mano: il client (`update_task`)
-richiama da solo, trova il socket chiuso dall'uscita e ritenta quel silenzio
-dentro la sua grazia di trasporto, e dopo il riavvio un giro nuovo rimisura la
-consegna. Un 503 arrivava invece all'agente come errore, e l'agente richiamava
+SHALL muoversi. L'agente non SHALL ritentare: il client (`update_task`) ha
+già risposto, la consegna è ricordata dal server, e dopo il riavvio un giro nuovo
+la rimisura. Un 503 arrivava invece all'agente come errore, e l'agente richiamava
 subito dentro il server morto. Una consegna che arriva mentre il server si sta
 spegnendo SHALL aspettare la sua gamba prima della stessa risposta, senza
-riallineare il ramo: risposta subito, il client richiamerebbe a raffica per
-tutta l'uscita, spendendo una gamba a chiamata.
+riallineare il ramo.
 
 #### Scenario: con CI il semaforo resta acceso
 - **GIVEN** due check della board sullo stesso cancello, con `CI=1` e nessun conteggio nell'ambiente del server
@@ -1250,10 +1273,10 @@ tutta l'uscita, spendendo una gamba a chiamata.
 - **THEN** la risposta SHALL essere 202 `review_checks_running`, la stessa di una gamba in volo, e la card SHALL restare `in_progress`
 - **AND** una consegna che arriva prima dell'uscita SHALL aspettare la sua gamba prima della stessa risposta, senza riallineare il ramo
 
-#### Scenario: il client di update_task attraversa il riavvio da solo
-- **GIVEN** una consegna con i check in corso e il client MCP `update_task` in attesa
-- **WHEN** le gambe ricevono in fila 202, 202 interrotta dallo spegnimento, `ECONNREFUSED` e poi 200 dal server nuovo
-- **THEN** `update_task` SHALL risolversi con la card in `review`, senza errori per l'agente
+#### Scenario: il riavvio dopo la risposta a update_task
+- **GIVEN** una consegna con i check in corso, già risposta dal client MCP `update_task`
+- **WHEN** il server ferma i check e ne parte uno nuovo
+- **THEN** il server nuovo SHALL rifare il giro e portare la card in `review`
 
 #### Scenario: la coda per lo slot non consuma il tetto
 - **GIVEN** un comando che aspetta 1,5 s uno slot, stampa la riga di `slot.ts` e poi lavora 1,5 s, sotto un tetto di 2 s
@@ -5663,6 +5686,11 @@ When the redelivered commit is bit-identical to the head of one of the card's ow
 - **WHEN** the board publishes the card's branch and opens (or finds) its draft
 - **THEN** the draft title SHALL carry the card tag (an existing draft of that branch without it SHALL be retitled), the card's drafts of earlier rounds SHALL be closed with a «superseded by» comment, and pull requests of other cards, untagged ones, ones marked ready or in the merge queue, `main` and the current branch SHALL NOT be touched; the cleanup SHALL run in the background and SHALL NOT delay the review answer
 
+#### Scenario: the branch tip is already merged
+- **GIVEN** a pull request merged into the default branch whose head is the tip of the card's branch on origin
+- **WHEN** the board publishes the card's branch for review
+- **THEN** no draft SHALL be opened and the card SHALL close as done with that pull request as its proof; a card reopened after that merge, or one with open steps, SHALL NOT be closed by it; a branch with commits beyond the merged head SHALL get its draft, and an unreadable lookup SHALL open the draft as for any branch
+
 ### Requirement: KANBAN-117 - A card in done is never picked up again
 
 A card in `done` SHALL NOT go back to the queue: `release` with `requeue` SHALL leave its status as it is, and a system delivery or a deferral SHALL NOT move it. A remote run still alive when the card is closed SHALL be cancelled on the node and its `dispatchState` cleared, and a report or a bundle that arrives afterwards SHALL NOT reopen the card.
@@ -6292,12 +6320,17 @@ a comment, and the session-scoped `create_task` and `update_task` routes SHALL p
 
 ### Requirement: KANBAN-125 — The backlog sorts itself twice a day, off by default, per board
 
-A board with the setting on SHALL, once per half-day slot, read each backlog card with a cheap model and decide one of four things: move it to todo (workable by an agent, not blocked by an open card, still current), ask a person (the question goes on the card in review with the system signature, through the task service; feedback whose author already wrote what to change and how it should look is todo, never a question of taste, and the person approves the result in review), close it as already done, or leave it with a one-line reason. A card SHALL close as already done only when the code found a proof (a commit on the project's origin main after a fetch, or the id of the card that did it) AND a second model confirmed it; the closing is signed by the system, never by a person. A subtask SHALL keep its parent. The setting SHALL be off by default and no name or path of a user SHALL appear in it.
+A board with the setting on SHALL, once per half-day slot, read each backlog card with a cheap model and decide one of four things: move it to todo (workable by an agent, not blocked by an open card, still current), ask a person (the question goes on the card in review with the system signature, through the task service; feedback whose author already wrote what to change and how it should look is todo, never a question of taste, and the person approves the result in review), close it as already done, or leave it with a one-line reason. A card SHALL close as already done only when the code found a proof (a commit on the project's origin main after a fetch, or the id of the card that did it) AND a second model confirmed it; the closing is signed by the system, never by a person. A subtask SHALL keep its parent. A card that a person, or an agent acting for one, moved into the backlog is deferred: the triage SHALL NOT sort, move or archive it until somebody moves it out, or the card it is blocked by finishes after that move. A card born in the backlog or parked there by the board itself SHALL be sorted. The setting SHALL be off by default and no name or path of a user SHALL appear in it.
 
 #### Scenario: workable, human decision, done without proof
 - **GIVEN** three backlog cards: one workable, one needing a human decision, one that looks done but has no verified proof
 - **WHEN** the triage runs
 - **THEN** the first SHALL move to todo, the second SHALL move to review with its question, and the third SHALL stay in backlog
+
+#### Scenario: a deferral by hand is kept
+- **GIVEN** a card a person moved back to the backlog
+- **WHEN** the triage runs and the model would answer todo
+- **THEN** the card SHALL stay in backlog
 
 ### Requirement: KANBAN-126 — No announced page, no photo
 
@@ -6511,6 +6544,11 @@ When a card in a branch worktree moves to review, the server SHALL push the card
 - **GIVEN** a push that fails with an error or outlives the step ceiling
 - **WHEN** the agent sets the card to review
 - **THEN** the server SHALL answer 409 `review_branch_unpublished` and the card SHALL stay in progress
+
+#### Scenario: resumed on a new branch
+- **GIVEN** a card that records the delivery commit of a sent-back round, and was resumed on another branch
+- **WHEN** the agent sets the card to review
+- **THEN** the server SHALL publish the new branch and SHALL NOT refuse the move because that earlier commit is not on it
 
 #### Scenario: a node delivers
 - **GIVEN** a delivery planted from a node whose branch cannot be published

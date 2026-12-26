@@ -61,7 +61,9 @@ test.describe.serial("Claude Code Provider", () => {
     const registerRes = await request.post(
       `${BASE}/api/providers/claude-code/configure`,
       {
-        data: { model: "claude-sonnet-4-6" },
+        // The server's own default (`defaultChatModel`): the registration outlives
+        // `/api/test/reset`, so this model stays the default of every later spec.
+        data: { model: "claude-opus-5[1m]" },
         ignoreHTTPSErrors: true,
       }
     );

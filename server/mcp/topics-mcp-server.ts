@@ -375,12 +375,7 @@ export const TOOL_HANDLERS: Record<
   list_global_tasks: (a, t) => callListGlobalTasks(a, t),
   get_global_task: (a, t) => callGetGlobalTask(a, t),
   create_global_task: (a, t) => callCreateGlobalTask(a, t),
-  update_global_task: (a, t, ctx) =>
-    callUpdateGlobalTask(a, t, fetch, {
-      onProgress: ctx?.onProgress
-        ? (leg) => ctx.onProgress?.(leg, "i check pre-review stanno girando")
-        : undefined,
-    }),
+  update_global_task: (a, t) => callUpdateGlobalTask(a, t),
   comment_global_task: (a, t) => callCommentGlobalTask(a, t),
   get_goal: (a) => callGetGoal(a),
   close_goal: (a, t) => callCloseGoal(a, t as { status?: unknown; summary?: unknown }),
@@ -389,15 +384,7 @@ export const TOOL_HANDLERS: Record<
   ask_open_question: (a, t) => callAskOpenQuestion(a, t as { question?: unknown; images?: unknown; options?: unknown }),
   withdraw_open_question: (a, t) => callWithdrawOpenQuestion(a, t as { id?: unknown }),
   declare_close_state: (a, t) => callDeclareCloseState(a, t as { state?: unknown; reason?: unknown; waits?: unknown }),
-  // `onProgress` come per le domande all'umano, e per lo stesso motivo: una
-  // consegna fa girare i check pre-review, che durano minuti, e un client MCP
-  // che non sente niente dichiara piantata la chiamata.
-  update_task: (a, t, ctx) =>
-    callUpdateTask(a, t, fetch, {
-      onProgress: ctx?.onProgress
-        ? (leg) => ctx.onProgress?.(leg, "i check pre-review stanno girando")
-        : undefined,
-    }),
+  update_task: (a, t) => callUpdateTask(a, t),
   comment_task: (a, t) => callCommentTask(a, t),
   review_task: (a, t) => callReviewTask(a, t),
   label_task: (a, t) => callLabelTask(a, t),
