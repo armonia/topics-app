@@ -21,9 +21,13 @@ minutes with text typed in it, without keeping the app awake; a turn that starts
 again meanwhile SHALL find the same page, not reloaded. The page SHALL be let go
 at once when its tab closes or its card is archived, and when the view is closed
 for any reason, a reload included. A real pane SHALL take over from it and adopt the same
-page, and the app SHALL NOT be kept awake while it is mounted; closing that pane
-SHALL NOT close the page, and the background executor SHALL register again and
-hold again.
+page; closing that pane SHALL NOT close the page, and the background executor
+SHALL register again and hold again.
+
+A mounted pane may be on a locked screen. While a turn of its agent runs, the app
+SHALL be kept awake for a real pane too, from the agent's browser calls; the
+turn's end SHALL end that hold without closing the pane or its page. With no turn
+running a real pane SHALL NOT keep the app awake.
 
 A page that does not answer in time SHALL run on the server's headless page as
 before, and only that page SHALL NOT be waited for again for a minute. Only one
@@ -72,6 +76,11 @@ background the foot of the sidebar SHALL say so.
 - **GIVEN** an app that does not know how to host the page
 - **WHEN** the agent calls a browser tool on a card tab
 - **THEN** the call runs on the headless page
+
+#### Scenario: a pane on a locked screen
+- **GIVEN** a Mac with its screen locked and a chat or card tab whose pane is mounted
+- **WHEN** its agent makes browser calls during a turn
+- **THEN** the app is kept awake until the turn ends, and the pane stays as it was
 
 #### Scenario: a chat at night
 - **GIVEN** a Mac with its screen locked and a chat no window shows

@@ -92,7 +92,7 @@ const loadHosts = async () => {
 type BackgroundPageOrder =
   | { op: 'host'; contextId: string; url: string; agentTopicId?: string; chatTopicId?: string }
   | { op: 'rest'; contextId: string; expired?: boolean }
-  | { op: 'release'; contextId: string };
+  | { op: 'release'; contextId: string; keepPage?: boolean };
 
 export function useBackgroundBrowserHosts(onWSMessage: (handler: (msg: WSMessage) => void) => () => void): void {
   useEffect(() => {
@@ -110,12 +110,13 @@ export function useBackgroundBrowserHosts(onWSMessage: (handler: (msg: WSMessage
 
     const onOrder = (event: Event): void => {
       const order = (event as CustomEvent<BackgroundPageOrder>).detail;
-      if (order.op === 'release') {
+      // `keepPage`: the shell's hold ended, and the page only had its turn end.
+      if (order.op === 'release' && !order.keepPage) {
         releaseOffScreenPages((p) => p.contextId === order.contextId);
         return;
       }
-      if (order.op === 'rest') {
-        void endTurnOfPage(order.contextId, !!order.expired).then((waits) => {
+      if (order.op === 'rest' || order.op === 'release') {
+        void endTurnOfPage(order.contextId, order.op === 'rest' && !!order.expired).then((waits) => {
           if (waits) hosts?.rest(order.contextId);
         });
         return;

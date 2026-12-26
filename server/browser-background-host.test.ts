@@ -76,10 +76,36 @@ describe("background native pane for a card tab", () => {
     expect(sent).toEqual([]);
   });
 
-  test("a real pane that answers the order ends the hold the order took", async () => {
-    const { pages, ops } = setup({ background: false });
+  for (const [kind, contextId] of [["chat", CHAT], ["card tab", CTX]] as const) {
+    test(`a real pane of a ${kind} is not a screen in sight: the app stays awake until the turn ends`, async () => {
+      const { pages, sent, ops } = setup({ background: false, working: () => true });
+      await pages.ensure(contextId);
+      expect(ops()).toEqual([`host ${contextId}`, `hold ${contextId}`]);
+      // The app lets its hold go when a pane takes a background page: said again.
+      expect(pages.ensure(contextId)).toBeNull();
+      expect(ops().slice(2)).toEqual([`hold ${contextId}`]);
+      pages.restSession(`session-${contextId}`);
+      // The hold ends, the page the app may still keep does not.
+      expect(sent.slice(3)).toEqual([{ op: "release", contextId, keepPage: true }]);
+      pages.restSession(`session-${contextId}`);
+      expect(sent.length).toBe(4);
+    });
+  }
+
+  test("a pane closed before the turn ends does not leave the app awake", async () => {
+    const { pages, sent, registry } = setup({ background: false, working: () => true });
     await pages.ensure(CHAT);
-    expect(ops()).toEqual([`host ${CHAT}`, `release ${CHAT}`]);
+    registry.unregister(CHAT);
+    pages.restSession(`session-${CHAT}`);
+    expect(sent.at(-1)).toEqual({ op: "release", contextId: CHAT, keepPage: true });
+  });
+
+  test("with no turn running nothing would end a pane's hold, so none is kept", async () => {
+    const { pages, sent } = setup({ background: false });
+    await pages.ensure(CHAT);
+    expect(sent.slice(1)).toEqual([{ op: "release", contextId: CHAT, keepPage: true }]);
+    expect(pages.ensure(CHAT)).toBeNull();
+    expect(sent.length).toBe(2);
   });
 
   test("a page that does not come is let go, and only that page is not asked again", async () => {
@@ -147,7 +173,7 @@ describe("background native pane for a card tab", () => {
     expect(ops()).toEqual([`host ${CTX}`, `release ${CTX}`]);
   });
 
-  test("a page that outlived the connection keeps the app awake again; a real pane does not", async () => {
+  test("a page that outlived the connection keeps the app awake again; a pane with no turn running does not", async () => {
     const { pages, ops, loseLink } = setup();
     await pages.ensure(CTX);
     expect(pages.ensure(CTX)).toBeNull();
