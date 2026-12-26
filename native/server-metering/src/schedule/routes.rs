@@ -8,7 +8,7 @@ use crate::schedule::cron_cli::{list_cron_runs, read_job_list, sync_cron_runs, L
 use crate::schedule::engine::{in_flight, Engine};
 use crate::schedule::jobs::{self, convert_agent_job_to_card, owned_by_topics, owned_by_topics_message, JobsError, JobsService};
 use crate::schedule::ports::{Board, CronCli, ScheduleRouteHost};
-use crate::schedule::store::Fail;
+use crate::schedule::store::{job_row, parse_job, Fail, Job};
 use crate::schedule::time::js_trim;
 
 pub type Answer = Option<(u16, Value)>;
@@ -141,13 +141,18 @@ impl ScheduledJobsRouter<'_> {
                     if let Some(author) = self.host.author() {
                         input.insert("createdBy".into(), json!(author));
                     }
+                    let asked = input.clone();
                     // What nobody verified is born off.
                     if !self.host.verified_person() {
                         self.jobs.check_start_without_person(&input)?;
                         input.insert("enabled".into(), json!(false));
                     }
                     self.check_model(&input)?;
-                    Ok(Some((201, self.jobs.create(db, &input)?)))
+                    let view = self.jobs.create(db, &input)?;
+                    if let Some(id) = view["id"].as_str() {
+                        self.record_provenance(db, id, None, &asked)?;
+                    }
+                    Ok(Some((201, view)))
                 }
                 _ => Ok(None),
             };
@@ -175,7 +180,12 @@ impl ScheduledJobsRouter<'_> {
                     return Ok(person_only("starting or changing a scheduled job"));
                 }
                 self.check_model(&input)?;
-                Some((200, self.jobs.update(db, id, &input)?))
+                let before = job_row(db, id)?.map(|row| parse_job(&row)).transpose()?;
+                let view = self.jobs.update(db, id, &input)?;
+                if let Some(before) = &before {
+                    self.record_provenance(db, id, Some(before), &input)?;
+                }
+                Some((200, view))
             }
             (1, "DELETE", _) => {
                 self.jobs.remove(db, id)?;
@@ -201,6 +211,12 @@ impl ScheduledJobsRouter<'_> {
             (2, "GET", Some("runs")) => Some((200, json!({ "runs": jobs::runs(db, id, runs_limit(req))? }))),
             _ => None,
         })
+    }
+
+    fn record_provenance(&self, db: &Connection, id: &str, before: Option<&Job>, input: &Map<String, Value>) -> Result<(), JobsError> {
+        let verified = self.host.verified_person();
+        let author = self.host.author().unwrap_or_else(|| if verified { "user" } else { "agent:unknown" }.into());
+        self.jobs.record_provenance(db, id, before, input, verified, &author)
     }
 
     /// `Err` is what Bun throws past the router.

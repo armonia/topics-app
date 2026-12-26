@@ -14,6 +14,7 @@ use topics_server_chat_around::quiescence::{dispatch_door, QuiescenceSources};
 use topics_server_core::js;
 use topics_server_dispatcher::api::Dispatch as _;
 use topics_server_dispatcher::engine::Handle;
+use topics_server_system_around::housekeeping::state::{clear_reload_deferred, touch_reload_deferred};
 
 use super::landing::{live, Live};
 use crate::App;
@@ -69,6 +70,9 @@ pub fn accepted(app: &App, waiting: &SharedWait<()>) -> Value {
 trait Gate {
     fn live(&self) -> Result<Live, String>;
     fn door(&self, open: bool);
+    /// The heartbeat `scripts/server-watch.sh` reads: while it is fresh the
+    /// watcher does not kill a server that is waiting on purpose.
+    fn deferred(&self, held: bool);
 }
 
 struct Server<'a>(&'a App);
@@ -83,6 +87,14 @@ impl Gate for Server<'_> {
             dispatcher.undrain(REASON);
         } else {
             dispatcher.drain(REASON);
+        }
+    }
+    fn deferred(&self, held: bool) {
+        let home = topics_server_core::dirs::topics_home();
+        if held {
+            touch_reload_deferred(&home);
+        } else {
+            clear_reload_deferred(&home);
         }
     }
 }
@@ -101,6 +113,7 @@ async fn drained(gate: &impl Gate, beat: Duration) {
         };
         let Some(held) = held else {
             if closed {
+                gate.deferred(false);
                 return;
             }
             // Closed first, then counted again: a card may have started meanwhile.
@@ -109,6 +122,7 @@ async fn drained(gate: &impl Gate, beat: Duration) {
             tokio::time::sleep(beat).await;
             continue;
         };
+        gate.deferred(true);
         let chats = live.map_or(0, |l| l.chats.len() + l.parked.len());
         let open = dispatch_door(chats as i64) == "open";
         if open == closed {
@@ -147,6 +161,7 @@ mod tests {
     struct Scripted {
         steps: Mutex<Vec<Result<Live, String>>>,
         doors: Mutex<Vec<bool>>,
+        heartbeat: Mutex<Vec<bool>>,
     }
 
     impl Gate for Scripted {
@@ -157,6 +172,9 @@ mod tests {
         }
         fn door(&self, open: bool) {
             self.doors.lock().unwrap().push(open);
+        }
+        fn deferred(&self, held: bool) {
+            self.heartbeat.lock().unwrap().push(held);
         }
     }
 
@@ -172,11 +190,14 @@ mod tests {
         let gate = Scripted {
             steps: Mutex::new(vec![Err("not wired".into()), Ok(chat), Ok(asked), Ok(card), Ok(Live::default())]),
             doors: Mutex::default(),
+            heartbeat: Mutex::default(),
         };
         drained(&gate, Duration::from_millis(1)).await;
         assert_eq!(gate.steps.lock().unwrap().len(), 1, "every holding step was waited through");
         // Closed at once, open while a chat holds, closed again for the cards.
         assert_eq!(*gate.doors.lock().unwrap(), [false, true, false]);
+        // Said at every holding beat, taken back when the wait ends.
+        assert_eq!(*gate.heartbeat.lock().unwrap(), [true, true, true, true, false]);
     }
 
     #[test]
