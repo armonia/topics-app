@@ -47,7 +47,7 @@ export function phonePageCases(): void {
       page.locator(`[data-testid="browser-open-marker"][data-context-id="${ids[key]}"]`).getByTestId("browser-open-marker-go").first();
     const phonePage = (page: Page) => page.getByTestId("phone-page");
     const mirror = (page: Page) => phonePage(page).locator('[data-testid="browser-dom-cobrowse"] iframe').contentFrame();
-    const close = (page: Page) => page.getByTestId("phone-page-close").tap();
+    const close = (page: Page) => page.getByTestId("phone-page").locator("header").first().getByRole("button").tap();
 
     test.beforeAll(async ({ request }) => {
       fixture = await serveFixturePage("agent-control-page.html");

@@ -1,5 +1,6 @@
 import { createPortal } from 'react-dom';
 import { AlertTriangle, RotateCw, Boxes, X } from 'lucide-react';
+import { IconButton } from '../../ui/primitives/Button';
 import { lazy, Suspense } from 'react';
 import { useRemoteBrowser } from '../../hooks/useRemoteBrowser';
 import { useTauriBrowser } from '../../hooks/useTauriBrowser';
@@ -1110,9 +1111,7 @@ function RemoteBrowserPanelStreaming({ mirrorOnly, contextId, initialUrl, naviga
       {browser.renderMode === 'dom' && videoGaveUp !== null && videoGaveUp === browser.url && (
         <div role="status" className="flex shrink-0 items-center gap-2 border-b border-app-border px-3 py-2 text-mini text-app-text-muted" data-testid="browser-video-gave-up">
           <span className="min-w-0 flex-1">{tr('browser.video.gaveUp')}</span>
-          <button type="button" onClick={() => setVideoGaveUp(null)} className="flex h-5 w-5 shrink-0 items-center justify-center rounded hover:bg-app-hover" title={tr('common.close')} aria-label={tr('notice.dismiss')}>
-            <X size={12} aria-hidden />
-          </button>
+          <IconButton icon={X} label={tr('notice.dismiss')} className="coarse:h-11 coarse:w-11" onClick={() => setVideoGaveUp(null)} />
         </div>
       )}
 

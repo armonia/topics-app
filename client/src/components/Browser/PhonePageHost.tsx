@@ -2,7 +2,10 @@
 import { lazy, Suspense } from 'react';
 import { usePhonePage } from '../../state/phonePage';
 
-const View = lazy(() => import('./PhonePageView').then((m) => ({ default: m.PhonePageView })));
+const View = lazy(async () => {
+  const { PhonePageView } = await import('./PhonePageView');
+  return { default: PhonePageView };
+});
 
 export function PhonePageHost() {
   return usePhonePage() ? <Suspense fallback={null}><View /></Suspense> : null;

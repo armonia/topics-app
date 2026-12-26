@@ -6,6 +6,7 @@
 import { useCallback, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { useT } from '../../hooks/useT';
+import { IconButton } from '../../ui/primitives/Button';
 import { useModalDialog } from '../../hooks/useModalDialog';
 import { useExitGhost } from '../../lib/exitGhost';
 import { MODAL_LAYER } from '../../lib/modalStyles';
@@ -34,15 +35,7 @@ function View({ page }: { page: PhonePage }) {
     >
       <header className="flex h-11 shrink-0 items-center gap-2 border-b border-app-border-light pl-3">
         <h2 className="min-w-0 flex-1 truncate text-body-lg font-medium text-app-text">{name}</h2>
-        <button
-          type="button"
-          onClick={closePhonePage}
-          aria-label={tr('common.close')}
-          data-testid="phone-page-close"
-          className="flex h-11 w-11 shrink-0 items-center justify-center text-app-text-muted hover:text-app-text"
-        >
-          <X size={18} aria-hidden />
-        </button>
+        <IconButton icon={X} label={tr('common.close')} className="coarse:h-11 coarse:w-11" onClick={closePhonePage} />
       </header>
       <div className="flex min-h-0 flex-1 flex-col">
         <BrowserPanel contextId={page.contextId} initialUrl={page.url} hasFocus onTitleChange={onTitle} mirrorOnly />
