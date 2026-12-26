@@ -9,17 +9,20 @@
 //! [`records`] is what the other wirings call for the landing columns of a card;
 //! `sweeps` holds the timers.
 //!
-//! `enqueueLand` and `landDirect` run through `server-landing::flow::Flow`
-//! (`flow.rs`), for the land a person asks. Refused at the desk, before anything
-//! is written, because a neighbour is missing:
-//! - a card whose turn may be live (`server-dispatcher`: nobody can cut it);
+//! `enqueueLand`, `landDirect`, `tryAutoLand` and the sweep of the review cards
+//! run through `server-landing::flow::Flow` (`flow.rs`). Refused at the desk,
+//! before anything is written:
+//! - a card whose turn may be live (nothing here cuts it);
 //! - a board with a CI phase (`server-review::CiPhase` is not installed: a card
 //!   entered in it would never leave);
 //! - a repository whose origin is a server: the pull request land and GitHub's
 //!   merge queue (`server-review::api::ci::Gh` as `server-landing::GithubPulls`,
 //!   `card-pull-request.ts`) are not wired;
-//! - `try_auto_land`, `sweep_auto_land`, `run_checks_gate`, `capture_delivery`,
-//!   `measure_node_delivery`, `settle_delivery` (each says what it misses).
+//! - `run_checks_gate`, `measure_node_delivery`, `settle_delivery` (each says
+//!   what it misses).
+//!
+//! The automatic land also leaves a card somebody took, and a quiet copy lands
+//! nothing on its own.
 //!
 //! A landed card keeps its worktree and its branch: nobody can tell who is in them.
 //!
@@ -27,7 +30,7 @@
 //! `server-tasks-api`.
 //!
 //! Armed: the production checkout check, the landing audit, the merged pull
-//! requests and the unpushed lands. Not armed: the auto-land sweep.
+//! requests, the unpushed lands and the auto-land sweep.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -59,7 +62,7 @@ use topics_server_landing::ports::history::{LandText, RepoReads};
 use topics_server_landing::records::path::{last_approval_at, last_forced_approval_at};
 use topics_server_landing::records::queue::LandingQueue;
 use topics_server_review::api::ci::{github_gate, github_lane, is_github_call, repo_from_remote, QUEUE_FULL_CODE};
-use topics_server_shared::server::{project_scripts, subagent_store::subagent_branches_of};
+use topics_server_shared::server::{project_scripts, quiet_mode::is_quiet_mode, subagent_store::subagent_branches_of};
 use topics_server_shared::services::project_path_resolver::{build_project_candidates, resolve_project_path, AliasPathFinder, ProjectCandidate};
 use topics_server_shared::shared::spec_duplicate_ids as spec;
 use topics_server_shared::shared::migration_numbers;
@@ -73,7 +76,9 @@ use topics_server_worktrees::ports::BranchPorts;
 use super::tasks::Board;
 use crate::App;
 
+mod capture;
 mod flow;
+mod live;
 pub(super) mod records;
 mod sweeps;
 
@@ -827,10 +832,7 @@ pub(crate) struct LandingDesk {
     flow: OnceLock<Arc<Flow>>,
 }
 
-const NOT_AUTO_LAND: &str = "server-landing::LandingDesk::try_auto_land (needs server-dispatcher: nobody counts the open turns)";
-const NOT_SWEEP: &str = "server-landing::LandingDesk::sweep_auto_land (needs server-dispatcher resume and server-review::CiPhase)";
 const NOT_GATE: &str = "server-landing::LandingDesk::run_checks_gate (the checks runner behind server-landing::ports::flow::FlowChecks)";
-const NOT_CAPTURE: &str = "server-landing::LandingDesk::capture_delivery (server-landing::history::task_delivery_capture has no DeliveryCaptureDeps)";
 const NOT_MEASURE: &str = "server-landing::LandingDesk::measure_node_delivery (needs run_checks_gate and server-worktrees::NodeCheckouts)";
 const NOT_SETTLE: &str = "server-landing::LandingDesk::settle_delivery (needs run_checks_gate: no delivery is ever pending)";
 
@@ -869,9 +871,14 @@ impl LandingDesk {
 
     /// Why the card cannot be landed here, asked before anything is written.
     fn land_refusal(&self, task_id: &str) -> Option<String> {
-        if self.flow_host().turn_may_be_live(task_id) {
+        if self.flow_host().turn_may_be_live(task_id) || self.flow_host().assigned_session_is_live(task_id) {
             return Some(not_wired("server-dispatcher::TaskDispatcher (a turn of this card may be live and nobody can cut it)"));
         }
+        self.origin_refusal(task_id)
+    }
+
+    /// The part of the refusal that is about the repository.
+    fn origin_refusal(&self, task_id: &str) -> Option<String> {
         // No repository, or no branch: the flow says so on the card.
         let repo = match self.auto_merge.land_repo_path(task_id) {
             Ok(repo) => repo?,
@@ -905,20 +912,75 @@ impl LandingDesk {
         Ok(self.flow().land_direct(project_id, task_id, Self::options(force, signer)))
     }
 
-    pub(crate) fn try_auto_land(&self, _project_id: &str, _task_id: &str) -> Result<(), String> {
-        Err(not_wired(NOT_AUTO_LAND))
+    /// Why this server must not merge the card on its own: what refuses a land a
+    /// person asks, a card somebody took, and a board with a CI phase.
+    fn auto_land_refusal(&self, task_id: &str) -> Option<String> {
+        if let Some(why) = self.land_refusal(task_id) {
+            return Some(why);
+        }
+        let card = self.host.read(|db| {
+            let project: Option<String> = db.query_row("SELECT project_id FROM tasks WHERE id = ?1", [task_id], |r| r.get(0)).optional()?.flatten();
+            Ok((project, topics_server_core::step_owners::is_held(db, task_id).ok()))
+        });
+        let (project, held) = match card {
+            Ok((Some(project), Some(held))) => (project, held),
+            _ => return Some("the card is unreadable".into()),
+        };
+        if held {
+            return Some("a person has taken this card".into());
+        }
+        match self.flow_host().ci_mode(&project) {
+            Ok(mode) if mode == "off" => None,
+            Ok(_) => Some(not_wired("server-review::CiPhase (this board measures on CI around the land)")),
+            Err(error) => Some(format!("the board's rules are unreadable: {error}")),
+        }
     }
 
+    /// `tryAutoLand`: the verdict of one card, and its land when it says yes.
+    pub(crate) fn try_auto_land(&self, project_id: &str, task_id: &str) -> Result<(), String> {
+        self.quiet_refusal()?;
+        if let Some(why) = self.auto_land_refusal(task_id) {
+            return Err(why);
+        }
+        let flow = self.flow();
+        let lander = flow.auto_lander().ok_or("no automatic lander")?;
+        lander.try_land(project_id, task_id, false).map(drop).map_err(|t| t.0)
+    }
+
+    /// The sweep of the review cards: how many were offered to the automatic land.
     pub(crate) fn sweep_auto_land(&self) -> Result<usize, String> {
-        Err(not_wired(NOT_SWEEP))
+        self.quiet_refusal()?;
+        self.flow().sweep_auto_land()
+    }
+
+    /// A quiet copy merges nothing on its own.
+    fn quiet_refusal(&self) -> Result<(), String> {
+        if is_quiet_mode(&topics_server_shared::api::process_env()) {
+            return Err("quiet mode: nothing lands on its own".into());
+        }
+        Ok(())
     }
 
     pub(crate) fn run_checks_gate(&self, _task_id: &str, _project_id: &str, _leg_ms: u64) -> Result<(), String> {
         Err(not_wired(NOT_GATE))
     }
 
-    pub(crate) fn capture_delivery(&self, _task_id: &str) -> Result<(), String> {
-        Err(not_wired(NOT_CAPTURE))
+    /// The snapshot of a delivery. Best effort, as in Bun: a delivery is never
+    /// refused because git did not answer.
+    pub(crate) fn capture_delivery(&self, task_id: &str) -> Result<(), String> {
+        capture::capture(self, self.host.board().map_err(|t| t.0)?, task_id);
+        Ok(())
+    }
+
+    /// The same, answering whether the card now has a branch to show.
+    pub(crate) fn capture_delivery_for_edge(&self, task_id: &str) -> bool {
+        match self.host.board() {
+            Ok(board) => capture::capture(self, board, task_id),
+            Err(error) => {
+                eprintln!("[delivery] {task_id}: {}", error.0);
+                false
+            }
+        }
     }
 
     pub(crate) fn measure_node_delivery(&self, _task_id: &str) -> Result<(), String> {
@@ -997,11 +1059,7 @@ pub fn router(_app: &Arc<App>) -> Router<Ctx> {
     Router::new()
 }
 
-const NOT_ARMED: &str = "[landing] not armed: auto-land sweep (not wired: server-dispatcher::TaskDispatcher::resume and its count of open turns, server-review::CiPhase, the checks runner of the flow)";
-
 pub fn start(app: &Arc<App>) {
-    static SAID: std::sync::Once = std::sync::Once::new();
-    SAID.call_once(|| eprintln!("{NOT_ARMED}"));
     sweeps::arm(app, &topics_server_shared::api::process_env());
 }
 
@@ -1204,9 +1262,9 @@ mod tests {
 
         blocking(&desk, |desk| {
             assert!(desk.try_auto_land("p", "t1").is_err());
-            assert!(desk.sweep_auto_land().is_err());
+            // The sweep leaves a card of a server origin where it is.
+            assert_eq!(desk.sweep_auto_land(), Ok(0));
             assert!(desk.run_checks_gate("t1", "p", 1).is_err());
-            assert!(desk.capture_delivery("t1").is_err());
             assert!(desk.measure_node_delivery("t1").is_err());
             assert!(desk.settle_delivery("t1").is_err());
         })
@@ -1598,5 +1656,172 @@ esac"#,
         });
         let (note, held) = asked.await.unwrap().unwrap();
         assert_eq!((note.unwrap(), held), (vec![1, 1], false));
+    }
+
+    /// What `dispatcher::start` puts in the registry, with no beat.
+    fn dispatcher(app: &Arc<App>) {
+        let host = crate::wire::dispatcher::DispatcherHost { app: app.clone() };
+        app.services.put(Arc::new(topics_server_dispatcher::engine::Handle::spawn(Arc::new(host)).unwrap()));
+    }
+
+    fn turn(app: &Arc<App>, session_key: &str, on: bool) {
+        let ledger = app.services.get::<Mutex<topics_server_chat::api::TurnLedger>>();
+        ledger.lock().unwrap().set(session_key, topics_server_chat::api::TurnSource::Route, on);
+    }
+
+    /// The card of `delivered_card`, green on its commit, invisible, on a board that lands alone.
+    fn green_card(app: &Arc<App>, repo: &Path) {
+        delivered_card(app, repo);
+        let board = topics_server_usage::projects::project_id_for_path(&repo.to_string_lossy());
+        let head = git(repo, &["rev-parse", "topics/card"]);
+        sql(
+            app,
+            format!(
+                r#"INSERT INTO board_settings (project_id, max_agents, dispatch_auto_merge, review_checks) VALUES ('{board}', 2, 1, '[{{"name":"t","cmd":"true"}}]');
+                   INSERT INTO task_labels (task_id, label, source, created_at) VALUES ('t1', 'invisibile', 'agent', 'x');
+                   UPDATE tasks SET checks_state = 'pass', checks_commit = '{head}', checks_json = '[{{"name":"t","cmd":"true","ok":true}}]' WHERE id = 't1';"#
+            ),
+        );
+    }
+
+    fn status_of_card(app: &Arc<App>) -> String {
+        app.ctx.db.read_blocking(|db| db.query_row("SELECT status FROM tasks WHERE id = 't1'", [], |r| r.get(0))).unwrap()
+    }
+
+    /// The sweep, then the lanes: true when `main` got the card's commit.
+    async fn swept_onto_main(app: &Arc<App>, repo: &Path, wait: Duration) -> bool {
+        let desk = desk(app);
+        blocking(&desk, |desk| desk.sweep_auto_land()).await.unwrap();
+        let until = std::time::Instant::now() + wait;
+        loop {
+            if repo.join("card.txt").exists() && status_of_card(app) == "done" {
+                return true;
+            }
+            if std::time::Instant::now() > until {
+                return false;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+
+    const LANDS: Duration = Duration::from_secs(30);
+    const STAYS: Duration = Duration::from_secs(3);
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_sweep_lands_a_green_card_nobody_has_to_look_at() {
+        let folder = Folder::new("auto-land");
+        let app = app(&folder);
+        let repo = folder.0.join("repo");
+        repository(&repo);
+        green_card(&app, &repo);
+        dispatcher(&app);
+        assert!(swept_onto_main(&app, &repo, LANDS).await, "{}", status_of_card(&app));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_card_whose_chat_has_a_turn_open_is_not_merged() {
+        let folder = Folder::new("live-turn");
+        let app = app(&folder);
+        let repo = folder.0.join("repo");
+        repository(&repo);
+        green_card(&app, &repo);
+        dispatcher(&app);
+        sql(&app, "UPDATE tasks SET assigned_topic_id = 'abcdef12-topic' WHERE id = 't1';".into());
+        turn(&app, "topic:abcdef12", true);
+        let said = blocking(&desk(&app), |desk| desk.land_direct("p", "t1", false, "me").map(|_| ()).unwrap_err()).await;
+        assert!(said.starts_with("not wired: server-dispatcher::TaskDispatcher (a turn"), "{said}");
+        assert!(!swept_onto_main(&app, &repo, STAYS).await);
+        assert_eq!(status_of_card(&app), "review");
+        // The turn over, the next round lands it.
+        turn(&app, "topic:abcdef12", false);
+        assert!(swept_onto_main(&app, &repo, LANDS).await);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn open_turns_are_counted_and_unknown_without_a_dispatcher() {
+        let folder = Folder::new("open-turns");
+        let app = app(&folder);
+        assert!(super::live::open_turns(&app, false).is_err(), "nobody can say");
+        assert!(super::live::session_is_live(&app, "topic:a"));
+        dispatcher(&app);
+        let counted = || {
+            let app = app.clone();
+            tokio::task::spawn_blocking(move || (super::live::open_turns(&app, false), super::live::session_is_live(&app, "topic:a")))
+        };
+        assert_eq!(counted().await.unwrap(), (Ok(0), false));
+        turn(&app, "topic:a", true);
+        assert_eq!(counted().await.unwrap(), (Ok(1), true));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_board_with_a_ci_phase_and_a_card_somebody_took_do_not_land_alone() {
+        let folder = Folder::new("left-alone");
+        let app = app(&folder);
+        let repo = folder.0.join("repo");
+        repository(&repo);
+        green_card(&app, &repo);
+        dispatcher(&app);
+        let refused = || async {
+            blocking(&desk(&app), |desk| desk.try_auto_land("p", "t1").unwrap_err()).await
+        };
+        sql(&app, "INSERT INTO card_holds (card_id, held_by, held_at) VALUES ('t1', 'me', 'x');".into());
+        assert_eq!(refused().await, "a person has taken this card");
+        assert!(!swept_onto_main(&app, &repo, STAYS).await);
+        sql(&app, r#"DELETE FROM card_holds; UPDATE board_settings SET review_checks = '[{"name":"t","cmd":"github-ci: unit"}]';"#.into());
+        assert!(refused().await.starts_with("not wired: server-review::CiPhase"));
+        assert!(!swept_onto_main(&app, &repo, STAYS).await);
+        assert_eq!(status_of_card(&app), "review");
+    }
+
+    #[test]
+    fn a_quiet_copy_arms_no_auto_land_sweep() {
+        let env = |quiet: &str| topics_server_shared::api::Env::from([("TOPICS_QUIET".to_string(), quiet.to_string())]);
+        assert!(super::sweeps::auto_land_timer(&env("1")).is_none());
+        let (first, every) = super::sweeps::auto_land_timer(&env("")).unwrap();
+        assert_eq!((first, every), (Duration::from_secs(90), Duration::from_secs(600)));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_conflicting_land_sends_the_card_back_when_an_agent_can_be_resumed() {
+        let folder = Folder::new("conflict-resume");
+        let app = app(&folder);
+        let repo = folder.0.join("repo");
+        repository(&repo);
+        commit(&repo, "card.txt", "theirs\n");
+        delivered_card(&app, &repo);
+        dispatcher(&app);
+        // Taken by a person: whoever is asked to resume it starts no agent.
+        sql(&app, "UPDATE tasks SET assigned_topic_id = 'abcdef12-topic' WHERE id = 't1'; INSERT INTO card_holds (card_id, held_by, held_at) VALUES ('t1', 'me', 'x');".into());
+        let desk = desk(&app);
+        let project = value(&app, "SELECT project_id FROM tasks WHERE id = 't1'").unwrap();
+        blocking(&desk, move |desk| desk.land_direct(&project, "t1", false, "me").map(|_| ())).await.unwrap();
+        let until = std::time::Instant::now() + LANDS;
+        while status_of_card(&app) != "in_progress" && std::time::Instant::now() < until {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert_eq!(status_of_card(&app), "in_progress");
+        assert_eq!(std::fs::read_to_string(repo.join("card.txt")).unwrap(), "theirs\n");
+    }
+
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_delivery_is_photographed_from_the_cards_own_commit() {
+        let folder = Folder::new("capture");
+        let app = app(&folder);
+        let repo = folder.0.join("repo");
+        repository(&repo);
+        delivered_card(&app, &repo);
+        sql(&app, "UPDATE tasks SET delivery_commit = NULL WHERE id = 't1';".into());
+        assert_eq!(blocking(&desk(&app), |desk| desk.capture_delivery("t1")).await, Ok(()));
+        let head = git(&repo, &["rev-parse", "topics/card"]);
+        assert_eq!(value(&app, "SELECT delivery_commit FROM tasks WHERE id = 't1'"), Some(head.clone()));
+        assert_eq!(value(&app, "SELECT CAST(delivery_files_changed AS TEXT) || ' ' || delivery_insertions FROM tasks WHERE id = 't1'"), Some("1 1".into()));
+        // `card.txt` is a technical file: the labels say nobody has to look at it.
+        assert_eq!(value(&app, "SELECT group_concat(label) FROM task_labels WHERE task_id = 't1' AND source = 'derived' AND label = 'invisibile'"), Some("invisibile".into()));
+        assert_eq!(git(&repo, &["for-each-ref", "--format=%(objectname)", "refs/consegne/"]), head); // allow-italian: the ref name
+        // A card git cannot answer for keeps its columns.
+        sql(&app, "UPDATE tasks SET delivery_branch = 'topics/gone' WHERE id = 't1';".into());
+        assert_eq!(blocking(&desk(&app), |desk| desk.capture_delivery("t1")).await, Ok(()));
+        assert_eq!(value(&app, "SELECT delivery_commit FROM tasks WHERE id = 't1'"), Some(head));
     }
 }

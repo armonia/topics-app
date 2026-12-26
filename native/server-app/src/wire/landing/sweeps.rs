@@ -434,7 +434,39 @@ pub(super) fn arm_passes(app: &Arc<App>, env: &Env) -> Vec<tokio::task::JoinHand
         .collect()
 }
 
+/// The timers of `onAutoLand` in `server/boot/tasks-router.ts`: a wait for zero
+/// turns lives in memory and a reload loses it, so the verdict is asked again at
+/// boot and every ten minutes.
+const AUTO_LAND_FIRST: Duration = Duration::from_secs(90);
+const AUTO_LAND_EVERY: Duration = Duration::from_secs(600);
+
+/// `None` in quiet mode: the sweep lands and pushes.
+pub(super) fn auto_land_timer(env: &Env) -> Option<(Duration, Duration)> {
+    let delay = |d: Duration| Duration::from_millis(boot_timer_delay(d.as_millis() as f64, env) as u64);
+    (!quiet_skip("auto-land sweep", env)).then(|| (delay(AUTO_LAND_FIRST), AUTO_LAND_EVERY))
+}
+
+pub(super) fn arm_auto_land(app: &Arc<App>, env: &Env) -> Option<tokio::task::JoinHandle<()>> {
+    let (first, every) = auto_land_timer(env)?;
+    let desk = app.services.find::<LandingDesk>()?;
+    Some(tokio::spawn(async move {
+        let mut next = tokio::time::Instant::now() + every;
+        tokio::time::sleep(first).await;
+        loop {
+            let desk = desk.clone();
+            match tokio::task::spawn_blocking(move || desk.sweep_auto_land()).await {
+                Ok(Ok(_)) => {}
+                Ok(Err(error)) => eprintln!("[auto-land] spazzata fallita {error}"), // allow-italian: the line Bun logs
+                Err(error) => eprintln!("[auto-land] spazzata fallita {error}"), // allow-italian: the line Bun logs
+            }
+            tokio::time::sleep_until(next).await;
+            next += every;
+        }
+    }))
+}
+
 pub(super) fn arm(app: &Arc<App>, env: &Env) {
     arm_production_check(app, env);
     arm_passes(app, env);
+    arm_auto_land(app, env);
 }
