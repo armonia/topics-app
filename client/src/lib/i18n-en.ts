@@ -1982,6 +1982,8 @@ const EN = {
   'board.chain.waits.step': 'waits for the turn of its parent card',
   'board.chain.waits.work': 'being worked or queued',
   'board.chain.waits.time': 'waits until {when}',
+  'board.chain.waits.ci': 'waits for the CI result, until {when} at the latest',
+  'board.chain.waits.delivery': 'waits for the check of its delivery',
   'board.chain.waits.proposal': 'waits for pull request {ref}',
   'board.chain.waits.landing': 'waits for the branch to merge',
   'board.chain.waits.review': 'waits for a person to approve',

@@ -115,6 +115,18 @@ fn after(at: Option<String>, now_ms: i64) -> Option<String> {
     at.filter(|at| ms_of(at).is_some_and(|ms| ms > now_ms))
 }
 
+/// Work delivered from another computer and not in review yet: the wait for
+/// GitHub's CI, then the check of the delivery. Queuing it again redoes it.
+fn delivery_wait(row: &Row, now_ms: i64) -> Option<Value> {
+    if text(row, "status").as_deref() != Some("in_progress") || text(row, "dispatch_state").as_deref() != Some("delivered") {
+        return None;
+    }
+    if let Some(until) = after(truthy_text(row, "review_wait_until"), now_ms) {
+        return Some(json!({ "kind": "time", "why": "ci", "until": until }));
+    }
+    truthy(row, "machine_id").then(|| json!({ "kind": "proposal", "why": "delivery" }))
+}
+
 fn older_than(row: &Row, now_ms: i64, ms: i64) -> bool {
     text(row, "updated_at").and_then(|u| ms_of(&u)).is_none_or(|u| now_ms - u >= ms)
 }
@@ -176,7 +188,7 @@ impl<'a> Look<'a> {
         }
         Ok(match text(&parent, "status").as_deref() {
             Some("todo" | "backlog") => true,
-            Some("in_progress") => truthy(&parent, "assigned_topic_id") || chip_is_working(&parent),
+            Some("in_progress") => truthy(&parent, "assigned_topic_id") || chip_is_working(&parent) || delivery_wait(&parent, self.now_ms).is_some(),
             _ => false,
         })
     }
@@ -200,6 +212,9 @@ impl<'a> Look<'a> {
         let chip = text(row, "dispatch_state");
         if status == "in_progress" && chip_is_working(row) {
             return Ok(None);
+        }
+        if let Some(wait) = delivery_wait(row, self.now_ms) {
+            return Ok(Some(wait));
         }
         let person = |why: &str| Some(json!({ "kind": "person", "why": why }));
         let time = |until: String| Some(json!({ "kind": "time", "until": until }));
@@ -252,27 +267,50 @@ impl<'a> Look<'a> {
         Ok(found.and_then(|r| int(&r, "dispatch_retry_cap")).unwrap_or(2))
     }
 
-    /// The first card down the chain that waits for no other card.
-    fn root_of(&mut self, id: &str) -> Result<Option<(String, Row)>> {
+    /// The cards at the bottom of every chain under this one: those that wait
+    /// for no other card, in the order the blockers were written.
+    fn roots_of(&mut self, id: &str) -> Result<Vec<(String, Row)>> {
         let mut seen = HashSet::from([id.to_string()]);
-        let mut at = self.open_blockers(id)?;
-        let mut last = None;
-        while let Some((next, row)) = at.into_iter().find(|(next, _)| seen.insert(next.clone())) {
-            at = self.open_blockers(&next)?;
-            last = Some((next, row));
+        let mut stack = self.open_blockers(id)?;
+        stack.reverse();
+        let mut roots = Vec::new();
+        while let Some((next, row)) = stack.pop() {
+            if !seen.insert(next.clone()) {
+                continue;
+            }
+            let below = self.open_blockers(&next)?;
+            if below.is_empty() {
+                roots.push((next, row));
+            } else {
+                stack.extend(below.into_iter().rev());
+            }
         }
-        Ok(last)
+        Ok(roots)
+    }
+
+    /// The bottom card that keeps the chain still; with none stuck, the first at work.
+    fn holding(&mut self, id: &str) -> Result<Option<Value>> {
+        let mut at_work = None;
+        for (root, row) in self.roots_of(id)? {
+            let stuck = self.own_wait(&root, &row)?;
+            let found = stuck.is_some();
+            let mut holding = stuck.unwrap_or_else(|| json!({ "kind": "work" }));
+            holding["id"] = json!(root);
+            holding["text"] = raw(&row, "text");
+            holding["status"] = raw(&row, "status");
+            if found {
+                return Ok(Some(holding));
+            }
+            at_work.get_or_insert(holding);
+        }
+        Ok(at_work)
     }
 
     /// `own_wait`, plus `holding`: the link at the bottom of a chain of cards.
     fn wait(&mut self, id: &str, row: &Row) -> Result<Option<Value>> {
         let Some(mut wait) = self.own_wait(id, row)? else { return Ok(None) };
         if wait["kind"] == "cards" && wait["why"] != "step" {
-            if let Some((root, root_row)) = self.root_of(id)? {
-                let mut holding = self.own_wait(&root, &root_row)?.unwrap_or_else(|| json!({ "kind": "work" }));
-                holding["id"] = json!(root);
-                holding["text"] = raw(&root_row, "text");
-                holding["status"] = raw(&root_row, "status");
+            if let Some(holding) = self.holding(id)? {
                 wait["holding"] = holding;
             }
         }
@@ -344,29 +382,32 @@ fn unqueued(row: &Row, now_ms: i64) -> bool {
     (!truthy(row, "dispatch_state") || waited_out) && !truthy(row, "assigned_topic_id") && older_than(row, now_ms, QUEUE_GRACE_MS)
 }
 
-fn judge(look: &mut Look, row: &Row) -> Result<Option<(&'static str, Option<String>)>> {
+/// A broken link: its kind, and the other card the cure acts on.
+type Verdict = (&'static str, Option<String>);
+
+fn judge(look: &mut Look, row: &Row) -> Result<Vec<Verdict>> {
     let id = text(row, "id").unwrap_or_default();
     let status = text(row, "status").unwrap_or_default();
     let now_ms = look.now_ms;
     let assignee = text(row, "assigned_to");
     if let Some(parent) = truthy_text(row, "parent_task_id") {
         if status == "review" || chip_is_working(row) || truthy(row, "assigned_topic_id") || is_person(assignee.as_deref()) {
-            return Ok(None);
+            return Ok(Vec::new());
         }
         if look.parent_works(&parent)? {
-            return Ok(None);
+            return Ok(Vec::new());
         }
         let closed = look.row(&parent)?.is_none_or(|p| truthy(&p, "archived") || text(&p, "status").as_deref() == Some("done"));
-        return Ok((closed || older_than(row, now_ms, GRACE_MS)).then_some(("orphan_step", None)));
+        return Ok((closed || older_than(row, now_ms, GRACE_MS)).then_some(("orphan_step", None)).into_iter().collect());
     }
     let wait = look.own_wait(&id, row)?;
-    Ok(match (status.as_str(), wait) {
-        ("todo" | "in_progress", Some(wait)) if wait["kind"] == "cards" => look
-            .root_of(&id)?
-            .filter(|(_, root)| {
-                text(root, "status").as_deref() == Some("backlog") && !truthy(root, "dispatch_state") && !truthy(root, "wake_at") && !truthy(root, "parent_task_id")
-            })
-            .map(|(root, _)| ("stalled_blocker", Some(root))),
+    if matches!(status.as_str(), "todo" | "in_progress") && wait.as_ref().is_some_and(|w| w["kind"] == "cards") {
+        let parked = |root: &Row| {
+            text(root, "status").as_deref() == Some("backlog") && !truthy(root, "dispatch_state") && !truthy(root, "wake_at") && !truthy(root, "parent_task_id")
+        };
+        return Ok(look.roots_of(&id)?.into_iter().filter(|(_, root)| parked(root)).map(|(root, _)| ("stalled_blocker", Some(root))).collect());
+    }
+    let verdict = match (status.as_str(), wait) {
         ("todo", None) if text(row, "project_id").as_deref() == Some(UNASSIGNED_PROJECT_ID) => None,
         ("todo", None) => {
             if assignee.as_deref().is_none_or(|a| a.trim().is_empty()) {
@@ -379,7 +420,8 @@ fn judge(look: &mut Look, row: &Row) -> Result<Option<(&'static str, Option<Stri
         }
         ("in_progress", None) if !chip_is_working(row) && older_than(row, now_ms, GRACE_MS) => Some(("no_reason", None)),
         _ => None,
-    })
+    };
+    Ok(verdict.into_iter().collect())
 }
 
 fn open_cards(svc: &TaskService) -> Result<Vec<Row>> {
@@ -390,7 +432,7 @@ pub(crate) fn chain_check(svc: &TaskService) -> Result<Vec<ChainBreak>> {
     let mut look = Look::new(svc);
     let mut out = Vec::new();
     for row in open_cards(svc)? {
-        if let Some((kind, at)) = judge(&mut look, &row)? {
+        for (kind, at) in judge(&mut look, &row)? {
             let id = text(&row, "id").unwrap_or_default();
             out.push(ChainBreak { task_id: id, project_id: text(&row, "project_id").unwrap_or_default(), kind, at });
         }

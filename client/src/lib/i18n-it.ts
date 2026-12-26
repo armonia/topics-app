@@ -1747,6 +1747,8 @@ const IT: Dict = {
   'board.chain.waits.step': 'aspetta il turno della card madre',
   'board.chain.waits.work': 'è in lavorazione o in coda',
   'board.chain.waits.time': 'aspetta fino a {when}',
+  'board.chain.waits.ci': 'aspetta l\'esito della CI, al più tardi fino a {when}',
+  'board.chain.waits.delivery': 'aspetta il controllo della consegna',
   'board.chain.waits.proposal': 'aspetta la proposta di modifica {ref}',
   'board.chain.waits.landing': 'aspetta l\'unione del ramo',
   'board.chain.waits.review': 'aspetta l\'approvazione di una persona',

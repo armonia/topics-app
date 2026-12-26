@@ -542,7 +542,9 @@ impl Engine {
 
     /// No card stays still without a reason, and a freed one queues by itself.
     fn heal_chain(self: &Rc<Self>) {
-        let healed = match self.ports.chain_heal(&|id| self.is_ours(id)) {
+        // A delivery being measured has no turn, and is not still.
+        let measuring = self.remote_lane().measuring_ids();
+        let healed = match self.ports.chain_heal(&|id| self.is_ours(id) || measuring.iter().any(|m| m == id)) {
             Ok(healed) => healed,
             Err(error) => return self.log_error("dependency chain heal failed", &error),
         };

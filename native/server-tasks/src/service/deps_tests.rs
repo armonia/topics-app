@@ -224,6 +224,49 @@ fn a_blocker_parked_in_backlog_is_queued_for_who_waits_on_it() {
     assert!(breaks(&db).is_empty(), "{:?}", breaks(&db));
 }
 
+#[test]
+fn a_delivery_waiting_for_ci_says_so_and_is_not_queued_again() {
+    let db = board();
+    add(&db, "ci", "in_progress");
+    add(&db, "step", "todo");
+    add(&db, "node", "in_progress");
+    sql(&db, "UPDATE tasks SET assigned_to = 'agent', dispatch_state = 'delivered' WHERE id IN ('ci', 'node');
+              UPDATE tasks SET review_wait_key = 'run:abc', review_wait_until = '2026-12-23T11:00:00.000Z' WHERE id = 'ci';
+              UPDATE tasks SET machine_id = 'm' WHERE id = 'node';
+              UPDATE tasks SET parent_task_id = 'ci' WHERE id = 'step'");
+    assert!(breaks(&db).is_empty(), "{:?}", breaks(&db));
+    assert!(heal(&db).is_empty());
+    let ci = read(&db, "ci");
+    assert_eq!(
+        (ci["waitsOn"]["kind"].as_str(), ci["waitsOn"]["why"].as_str(), ci["waitsOn"]["until"].as_str()),
+        (Some("time"), Some("ci"), Some("2026-12-23T11:00:00.000Z")),
+        "{ci}"
+    );
+    // Past the ceiling, or with none written, a node delivery still waits for its check.
+    let node = read(&db, "node");
+    assert_eq!((node["waitsOn"]["kind"].as_str(), node["waitsOn"]["why"].as_str()), (Some("proposal"), Some("delivery")), "{node}");
+}
+
+#[test]
+fn every_parked_blocker_is_queued_not_only_the_one_down_the_first_link() {
+    let db = board();
+    add(&db, "running", "in_progress");
+    add(&db, "parked", "backlog");
+    add(&db, "deep", "backlog");
+    add(&db, "middle", "todo");
+    add(&db, "waits", "todo");
+    sql(&db, "UPDATE tasks SET assigned_topic_id = 'chat', dispatch_state = 'working' WHERE id = 'running'");
+    patch(&db, "middle", json!({ "blockedByTaskId": "deep" })).unwrap();
+    patch(&db, "waits", json!({ "blockedByTaskIds": ["running", "parked", "middle"] })).unwrap();
+    sql(&db, "UPDATE tasks SET assigned_to = 'agent'");
+    // The link shown is the one that is stuck, not the one at work.
+    assert_eq!(read(&db, "waits")["waitsOn"]["holding"]["id"], "parked");
+    let entered = heal(&db);
+    assert!(entered.contains(&"parked".to_string()) && entered.contains(&"deep".to_string()), "{entered:?}");
+    assert_eq!(column(&db, "parked", "status").as_deref(), Some("todo"));
+    assert_eq!(column(&db, "deep", "status").as_deref(), Some("todo"));
+}
+
 // 4. A step nobody works becomes a normal card.
 
 #[test]

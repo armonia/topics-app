@@ -311,3 +311,23 @@ fn a_card_the_chain_check_frees_is_queued_by_the_periodic_pass() {
         assert_eq!(fake.card("freed")["dispatchState"], "queued");
     });
 }
+
+#[test]
+fn the_chain_check_leaves_a_delivery_being_measured_alone() {
+    let fake = Fake::new();
+    let held = Arc::new(std::sync::Mutex::new(Value::Null));
+    let seen = held.clone();
+    *fake.other::<crate::fake::FakeRules>().0.lock().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(move |name, args| match name {
+        "chainAsks" => Some(json!(["measured", "idle"])),
+        "chainBusy" => {
+            *seen.lock().unwrap_or_else(PoisonError::into_inner) = args;
+            None
+        }
+        _ => None,
+    }));
+    with_engine(fake, |engine, _| async move {
+        engine.remote_lane().hold_as_measuring("measured");
+        engine.reconcile(false).await;
+    });
+    assert_eq!(*held.lock().unwrap_or_else(PoisonError::into_inner), json!(["measured"]));
+}
