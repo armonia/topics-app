@@ -202,6 +202,19 @@ add("update_goal_steps", [
   { args: { steps: [{ content: "a", status: "later" }] } }, { args: { steps: [" "] } },
   { args: { steps: ["a"] }, replies: [ok({ goal: { steps: [{ content: "z", status: "completed" }] } })] },
 ]);
+const closed = (phase: string, waits: unknown[] = []) => ok({ state: { phase, waits, handoff: null } });
+const PR_WAIT = { kind: "pr", repo: " acme/w ", number: 12, note: " n " };
+add("declare_close_state", [
+  { args: {} }, { args: { state: "closable" } }, { args: { state: "closable", reason: "r", waits: "x" } }, { args: { state: "closable", reason: "r", waits: [PR_WAIT] } },
+  { args: { state: "waiting", reason: "r" } }, { args: { state: "waiting", reason: "r", waits: [] } },
+  ...[null, [], { kind: "goal" }, { kind: "pr" }, { kind: "pr", repo: "a/b/c", number: 1 }, { kind: "pr", repo: "a/b", number: 1.5 }, { kind: "pr", repo: "a/b", number: "7" }, { kind: "card" }, { kind: "person", who: " " },
+    { kind: "time", at: "soon" }, { kind: "time", at: "2027-13-01" }, { kind: "time", at: "2027-01-01T10:00:00Z" }, { kind: "card", task_id: "c1" }].map((w) => ({ args: { state: "waiting", reason: "r", waits: [w] }, replies: [closed("waiting")] })),
+  { args: { state: "waiting", reason: " r ", waits: [PR_WAIT, { kind: "person", who: "Ada" }] }, replies: [closed("working", [{ kind: "pr", repo: "acme/w", prNumber: 12, label: "" }, { kind: "person", label: "Ada" }, { kind: "answer", label: "" }])] },
+  { args: { state: "waiting", reason: "r", waits: [PR_WAIT] }, replies: [closed("closable")] },
+  { args: { state: "closable", reason: "r" }, replies: [closed("closable")] }, { args: { state: "closable", reason: "r", waits: null }, replies: [closed("working")] },
+  { args: { state: "closable", reason: "r" }, replies: [closed("waiting", [{ kind: "goal", label: "Ship" }])] }, { args: { state: "closable", reason: "r" }, replies: [ok({ state: null })] },
+  { args: { state: "closable", reason: "r" }, replies: [{ status: 404, json: { error: "no open chat for this id", code: "not_found" } }] },
+]);
 add("ask_open_question", [
   { args: {} }, { args: { question: "which?" }, replies: [ok({ question: { id: "q1" } })] },
   { args: { question: "which?", class: "money" }, replies: [ok({ question: { id: "q1" } })] },

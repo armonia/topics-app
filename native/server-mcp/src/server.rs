@@ -220,6 +220,7 @@ impl Bridge {
             "update_goal_steps" => self.update_goal_steps(args).await,
             "ask_open_question" => self.ask_open_question(args).await,
             "withdraw_open_question" => self.withdraw_open_question(args).await,
+            "declare_close_state" => self.declare_close_state(args).await,
             "update_task" => self.update_task(args, None).await,
             "comment_task" => self.comment_task(args).await,
             "review_task" => self.review_task(args).await,

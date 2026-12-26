@@ -1,7 +1,8 @@
 //! The wait of a chat for an event of a pull request. No model turn runs while
 //! it waits, and the state lives in `pr_waits`: a restart loses nothing.
 //!
-//! This is the one writer of the table.
+//! This is the writer of the table; a chat that hands its waits over moves its
+//! rows in the transaction of `server-tasks` (`side/cards/close_handoff.rs`).
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -22,6 +23,8 @@ pub const PR_UNTIL: [&str; 3] = ["merged", "dequeued", "checks_done"];
 pub const PR_WAITS_TABLE: &str = "pr_waits";
 const MAX_WAIT_MS: i64 = 30 * 24 * 3_600_000;
 const BEAT_MS: u64 = 30_000;
+/// One round in this many looks at the pull requests a chat only names.
+const WATCH_EVERY: usize = 4;
 
 /// What one look at GitHub says about the pull request.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, serde::Deserialize)]
@@ -153,8 +156,19 @@ pub struct Swept {
     pub delivered: u32,
 }
 
+/// The chats' close verdicts (`server/close-state/service.ts`).
+pub trait NamedPulls: Send + Sync {
+    /// The pull requests a chat names with no open wait of their own: looked at
+    /// on a slower beat, nobody is woken.
+    fn watched(&self) -> Vec<(String, i64)>;
+    /// A pull request seen merged or closed, whoever asked.
+    fn ended(&self, repo: &str, number: i64, state: &str);
+}
+
 pub struct PrWaits {
     db: Db,
+    named: std::sync::OnceLock<Arc<dyn NamedPulls>>,
+    round: std::sync::atomic::AtomicUsize,
     read: Arc<dyn PrReader>,
     chats: Arc<dyn Chats>,
     /// Hears the id of every wait that changed.
@@ -179,7 +193,33 @@ impl PrWaits {
 
     /// With a clock of the caller's.
     pub fn at(db: Db, read: Arc<dyn PrReader>, chats: Arc<dyn Chats>, on_changed: Arc<dyn Fn(&str) + Send + Sync>, now: Arc<dyn Fn() -> i64 + Send + Sync>) -> Self {
-        Self { db, read, chats, on_changed, now, timer: Mutex::new(None) }
+        Self { db, named: Default::default(), round: Default::default(), read, chats, on_changed, now, timer: Mutex::new(None) }
+    }
+
+    /// Once: whoever keeps the close verdicts comes up after the waits.
+    pub fn name_pulls(&self, named: Arc<dyn NamedPulls>) {
+        let _ = self.named.set(named);
+    }
+
+    /// The verdicts read and write the database: off the async threads.
+    async fn ask_named<T: Send + 'static>(&self, ask: impl FnOnce(&dyn NamedPulls) -> T + Send + 'static) -> Option<T> {
+        let named = self.named.get()?.clone();
+        tokio::task::spawn_blocking(move || ask(&*named)).await.map_err(|e| eprintln!("[pr-wait] end listener failed: {e}")).ok()
+    }
+
+    async fn report_end(&self, repo: &str, number: i64, seen: &PrSnapshot) {
+        if matches!(seen.state.as_str(), "MERGED" | "CLOSED") {
+            let (repo, state) = (repo.to_string(), seen.state.clone());
+            self.ask_named(move |n| n.ended(&repo, number, &state)).await;
+        }
+    }
+
+    async fn look_at_named(&self) {
+        for (repo, number) in self.ask_named(|n| n.watched()).await.unwrap_or_default() {
+            if let Ok(Some(seen)) = self.read.read(&repo, number).await {
+                self.report_end(&repo, number, &seen).await;
+            }
+        }
     }
 
     pub async fn get(&self, id: &str) -> Result<Option<PrWait>, DbError> {
@@ -251,7 +291,9 @@ impl PrWaits {
     /// wakes owed delivered.
     pub async fn sweep(&self) -> Result<Swept, DbError> {
         let mut out = Swept::default();
-        for w in self.db.read(|db| waits(db, "state = 'open'")).await? {
+        for listed in self.db.read(|db| waits(db, "state = 'open'")).await? {
+            // Read again at its turn: a look at GitHub takes seconds, and a hand-over may have given the wait to another chat.
+            let Some(w) = self.get(&listed.id).await?.filter(|w| w.state == "open") else { continue };
             if !self.chats.is_open(&w.session_key).await {
                 self.cancel(&w.id).await?;
                 continue;
@@ -259,6 +301,7 @@ impl PrWaits {
             let pull = format!("{}#{}", w.repo, w.pr_number);
             let mut last = w.last_seen.clone();
             if let Ok(Some(seen)) = self.read.read(&w.repo, w.pr_number).await {
+                self.report_end(&w.repo, w.pr_number, &seen).await;
                 let (id, words) = (w.id.clone(), describe(&seen));
                 last = Some(words.clone());
                 self.db.write(move |db| db.execute("UPDATE pr_waits SET last_seen = ? WHERE id = ?", [words, id])).await?;
@@ -279,7 +322,11 @@ impl PrWaits {
                 out.expired += 1;
             }
         }
-        for w in self.db.read(|db| waits(db, "wake_state = 'pending'")).await? {
+        if self.round.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % WATCH_EVERY == 0 {
+            self.look_at_named().await;
+        }
+        for listed in self.db.read(|db| waits(db, "wake_state = 'pending'")).await? {
+            let Some(w) = self.get(&listed.id).await? else { continue };
             let verdict = self.chats.wake(&w.id, &w.session_key, w.wake_text.as_deref()).await.unwrap_or_else(|e| {
                 eprintln!("[pr-wait] wake of {} failed: {e}", w.id);
                 Wake::Retry
@@ -289,7 +336,9 @@ impl PrWaits {
                 Wake::Done => "delivered",
                 Wake::Gone => "dropped",
             };
-            self.db.write(move |db| db.execute("UPDATE pr_waits SET wake_state = ? WHERE id = ? AND wake_state = 'pending'", [state, &w.id])).await?;
+            let id = w.id.clone();
+            self.db.write(move |db| db.execute("UPDATE pr_waits SET wake_state = ? WHERE id = ? AND wake_state = 'pending'", [state, &id])).await?;
+            (self.on_changed)(&w.id);
             out.delivered += u32::from(verdict == Wake::Done);
         }
         Ok(out)
