@@ -4,6 +4,7 @@
 //! The exit code is the verdict. A file that does not parse, a command that
 //! cannot start or runs out of time let the action proceed with a warning.
 
+use topics_server_core::server_jobs::{track_server_job, JobOwner};
 use std::collections::HashSet;
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
@@ -203,6 +204,7 @@ pub async fn run_hook_command(entry: &HookEntry, payload: &LifecycleHookPayload,
         }
     };
     let pid = child.id();
+    let job = pid.map(|pid| track_server_job(i64::from(pid), JobOwner::Automation { name: format!("hook {}", entry.event) }));
     let input = js::stringify(&Value::Object(payload.clone()));
     if let Some(mut stdin) = child.stdin.take() {
         // A command that never reads its input is not an error.
@@ -215,7 +217,9 @@ pub async fn run_hook_command(entry: &HookEntry, payload: &LifecycleHookPayload,
     // outlives the ceiling, so the pipes stay open for whoever holds them.
     let mut closed = tokio::spawn(async move {
         let (out, err) = tokio::join!(capture(stdout), capture(stderr));
-        (child.wait().await.ok().and_then(|s| s.code()), out, err)
+        let code = child.wait().await.ok().and_then(|s| s.code());
+        drop(job);
+        (code, out, err)
     });
     let Ok(done) = tokio::time::timeout(Duration::from_millis(timeout_ms as u64), &mut closed).await else {
         log(format!("[lifecycle-hooks] {label} exceeded {}ms and was killed; the action proceeds", js::number(timeout_ms)));
