@@ -1,0 +1,68 @@
+# TEMPORARY: runs the "Route latency budget" step of ci.yml, unchanged, on many hosted runners.
+# Removed from the branch once the numbers are in.
+name: tmp route latency proof
+on:
+  push:
+    branches: [claude/card-f09d8773-4895-utut8d]
+permissions:
+  contents: read
+env:
+  SUBJECT_SHA: 27b5ddc18a226891f7e132ee65d995c511263c69
+  BASE_SHA: b62a758b9b24a06835dca974797dd6bfdca6cead
+jobs:
+  step:
+    name: ${{ matrix.kind }} ${{ matrix.run }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [same-commit]
+        run: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        include:
+          - { kind: fault, run: 1 }
+          - { kind: fault, run: 2 }
+          - { kind: fault, run: 3 }
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.SUBJECT_SHA }}
+          fetch-depth: 2
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 20
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - run: npm rebuild node-pty
+      - run: bun run scripts/fix-node-pty-exec-bit.ts
+      - run: bun install --frozen-lockfile
+        working-directory: client
+      - name: The gates step, as written in ci.yml
+        env:
+          KIND: ${{ matrix.kind }}
+          RUN: ${{ matrix.run }}
+        run: |
+          python3 -c 'import yaml; steps = yaml.safe_load(open(".github/workflows/ci.yml"))["jobs"]["gates"]["steps"]; print(next(s["run"] for s in steps if s.get("name") == "Route latency budget"))' > "$RUNNER_TEMP/step.sh"
+          cat "$RUNNER_TEMP/step.sh"
+          export GROUP_BASE_SHA="$BASE_SHA"
+          if [ "$KIND" = fault ]; then
+            export TOPICS_ROTTE_FAULT_MS=3 TOPICS_ROTTE_FAULT_PATH=/api/all-boards/tasks
+          fi
+          start=$(date +%s)
+          set +e
+          bash -e "$RUNNER_TEMP/step.sh" 2>&1 | tee "$RUNNER_TEMP/bench.log"
+          rc=${PIPESTATUS[0]}
+          set -e
+          took=$(( $(date +%s) - start ))
+          cpu=$(lscpu | sed -n 's/^Model name: *//p')
+          pairs=$(grep -m1 '^all_boards_tasks ' "$RUNNER_TEMP/bench.log" | sed 's/  */ /g')
+          extra=$(grep -c 'not settled yet' "$RUNNER_TEMP/bench.log" || true)
+          red=$(sed -n '/Slower than the base/,$p' "$RUNNER_TEMP/bench.log" | sed -n 's/^  - \([a-z_]*\):.*/\1/p' | tr '\n' ' ')
+          echo "::notice title=$KIND $RUN::exit=$rc seconds=$took extra_pairs=$extra red=[${red}] cpu=$cpu | $pairs"
+          if [ "$KIND" = fault ]; then
+            [ "$rc" -eq 1 ] && grep -q 'Slower than the base' "$RUNNER_TEMP/bench.log"
+          else
+            [ "$rc" -eq 0 ] && grep -q 'No route slower than the base' "$RUNNER_TEMP/bench.log"
+          fi
