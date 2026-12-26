@@ -18,6 +18,7 @@ mod files;
 mod git;
 pub mod host;
 mod media;
+mod native;
 pub mod paths;
 mod scripts;
 pub mod served;
@@ -29,6 +30,7 @@ use std::sync::Mutex;
 
 pub use files::invalidate_file_tree;
 pub use git::{invalidate_status, refresh_status};
+pub use native::snapshots as native_snapshots;
 use serde_json::{json, Value};
 
 pub trait Host: Sync {
