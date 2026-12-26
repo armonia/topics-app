@@ -640,7 +640,9 @@ impl TurnQueue {
                     Reply::Done { until, .. } if unknown.iter().any(|l| (w.at..=until).contains(&l.started)) => {
                         let Some(id) = w.refs.iter().find_map(|r| crate::bg::find(&self.db, &topic, r)) else { continue };
                         let Some(from) = crate::tick::jobs_where(&self.db, &format!("id = {id}")).pop() else { continue };
-                        let fresh = self.chain(probe, &topic, w.at, until, &from).await;
+                        // an extra task given to a known agent is not ours to register: it would take the place of the closed
+                        // row, and `later_turns` finds there where the words of this very answer must go
+                        let (fresh, _) = self.chain_from(probe, &topic, (w.at, until), &from, &[&from], true).await;
                         if !fresh.is_empty() {
                             note(&self.db, "lanci_da_risveglio", &format!("lavoro:{id} {}", fresh.len()));
                         }
@@ -784,7 +786,7 @@ impl TurnQueue {
                 }
             }
             // prima si registra ciò che l'agente ha lanciato rispondendo (un nuovo tentativo): chi consegna lo deve sapere
-            let (fresh, pending) = self.chain_from(probe, topic, w.at, *until, from, js).await;
+            let (fresh, pending) = self.chain_from(probe, topic, (w.at, *until), from, js, false).await;
             later = pending;
             for rep in &reps {
                 if self.silent_success(rep, w, text, !fresh.is_empty() || !later.is_empty()) {
@@ -984,7 +986,7 @@ impl TurnQueue {
     /// lui. Il numero d'ordine e la radice vengono solo da `retry_of`, scritti nel registro insieme alla riga.
     /// Torna i lavori nuovi.
     pub(crate) async fn chain(&self, probe: &Arc<dyn Probe>, topic: &str, at: i64, until: i64, from: &Job) -> Vec<i64> {
-        self.chain_from(probe, topic, at, until, from, &[from]).await.0
+        self.chain_from(probe, topic, (at, until), from, &[from], false).await.0
     }
 
     /// Come `chain`; `answered` sono i lavori a cui la risposta rispondeva (una sveglia può chiuderne più d'uno): un comando
@@ -992,7 +994,8 @@ impl TurnQueue {
     /// An answer to one lost agent that spawns exactly one new agent relaunched it (`launch::attach_lone_agent`).
     /// Torna anche gli incarichi in più dati a uno degli agenti a cui la risposta rispondeva: la sua riga non è ancora chiusa
     /// e lo blocca, quindi entrano solo dopo la chiusura (`consume_wake`).
-    async fn chain_from(&self, probe: &Arc<dyn Probe>, topic: &str, at: i64, until: i64, from: &Job, answered: &[&Job]) -> (Vec<i64>, Vec<launch::Launch>) {
+    /// `new_only`: an extra task given to any agent the registry already has is held back too, closed row included.
+    async fn chain_from(&self, probe: &Arc<dyn Probe>, topic: &str, (at, until): (i64, i64), from: &Job, answered: &[&Job], new_only: bool) -> (Vec<i64>, Vec<launch::Launch>) {
         let failed: Vec<String> = answered.iter().filter(|j| matches!(j.state.as_str(), "failed" | "lost") && j.kind == "command").map(|j| j.reference.clone()).collect();
         // `spawn_agent` has no `retry_of`: the only agent born in the answer to a single lost agent is its relaunch
         let lost_agent: Option<String> = match answered {
@@ -1014,7 +1017,8 @@ impl TurnQueue {
             if let Some(lost) = &lost_agent {
                 launch::attach_lone_agent(&mut found, lost);
             }
-            let (later, found): (Vec<launch::Launch>, Vec<launch::Launch>) = found.into_iter().partition(|l| l.kind == "agent" && waiting.contains(&l.reference));
+            let held = |l: &launch::Launch| l.kind == "agent" && (waiting.contains(&l.reference) || (new_only && crate::bg::find(&db, &t, &l.reference).is_some()));
+            let (later, found): (Vec<launch::Launch>, Vec<launch::Launch>) = found.into_iter().partition(held);
             let fresh = Origin::from_job(&db, job).map(|origin| launch::register_ids(&db, &t, &origin, &found)).unwrap_or_default();
             (errors, fresh, later)
         })

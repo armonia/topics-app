@@ -4095,6 +4095,39 @@ async fn an_agent_launched_by_a_quiet_later_wake_at_night_is_registered_and_its_
     h.done();
 }
 
+/// The same night, but the answer speaks, gives the closed agent an extra task and launches another one. The extra task used to
+/// take the place of the closed row, which is what brings those words to the chat in the morning: they were never said.
+#[tokio::test]
+async fn words_said_at_night_while_giving_the_closed_agent_an_extra_task_reach_the_chat_in_the_morning() {
+    let h = Harness::new("wake-launch-extra-task", "printf mai");
+    let group = Meta { agent: "main".into(), owner: true, ..Default::default() };
+    let id = h.job("7", "group", &group, "agent", "ag1", "Primo pezzo");
+    let night = utc(23, 0);
+    h.db.lock().unwrap().execute("UPDATE bg_jobs SET state = 'closed', ended = ?2, wake_msg = 'w1' WHERE id = ?1", (id, night - 60 * MIN)).unwrap();
+    let said = "Il primo pezzo è pronto, ora lo rifinisco.";
+    let mut rows = vec![
+        wake_agents("w1", &["ag1"], night - 60 * MIN),
+        answer("a1", "w1", Some("done"), "NO_REPLY", night - 60 * MIN),
+        wake_agents("w2", &["ag1"], night),
+        assistant_with("a2", "w2", vec![send_to_agent_block("ag1", night + 5_000, true)], said, night),
+    ];
+    h.set_messages(rows.clone());
+    let first = live_agent("ag1", "Primo pezzo", "working", night - 90 * MIN, None);
+    set_live(&h, vec![first.clone(), live_agent("ag2", "Secondo pezzo", "working", night + 10_000, None)]);
+    h.tick(night + 2 * MIN).await;
+    assert_eq!(jobs_of(&h, "ag2").len(), 1, "the launch is registered at once");
+    assert_eq!(h.state(id), ("closed".into(), Some("w1".into())), "the row that owes the words is still there");
+    assert!(h.texts().is_empty(), "a group waits for the morning");
+    let morning = night + 11 * 60 * MIN;
+    set_live(&h, vec![first, live_agent("ag2", "Secondo pezzo", "ended", night + 10_000, Some(morning))]);
+    rows.extend([wake_agents("w3", &["ag2"], morning), answer("a3", "w3", Some("done"), "Il secondo pezzo è pronto.", morning)]);
+    h.set_messages(rows);
+    h.tick(morning + 2 * MIN).await;
+    assert_eq!(h.texts().iter().filter(|t| *t == said).count(), 1, "{:?}", h.lines());
+    assert_eq!(jobs_of(&h, "ag1").last().map(|j| j.1.clone()).as_deref(), Some("running"), "read the words, the extra task is followed");
+    h.done();
+}
+
 /// 17/12, job 3038: the agent comes back in the middle of its job, still running, and the parent launches another one.
 #[tokio::test]
 async fn an_agent_launched_by_a_wake_in_the_middle_of_a_running_job_is_registered() {
