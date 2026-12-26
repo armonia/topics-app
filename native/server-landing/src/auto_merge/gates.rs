@@ -71,7 +71,7 @@ struct Failure {
 /// stderr holds between that echo and that line.
 fn failure(gate: &str, command: &str, run: &Output) -> Failure {
     let errors = plain(&run.stderr);
-    let inner = errors.iter().enumerate().filter_map(|(at, line)| Some((at, failed_script(line)?))).filter(|(_, name)| *name != gate).next_back();
+    let inner = errors.iter().enumerate().filter_map(|(at, line)| Some((at, failed_script(line)?))).rfind(|(_, name)| *name != gate);
     let script = inner.map(|(_, name)| name.to_owned()).or_else(|| (!command.contains("&&")).then(|| gate.to_owned()));
     let end = inner.map_or(errors.len(), |(at, _)| at);
     let start = errors[..end].iter().rposition(|line| line.starts_with("$ ")).map_or(0, |at| at + 1);
