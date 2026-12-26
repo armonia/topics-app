@@ -101,6 +101,7 @@ export function CommandPasswordPrompt({ prompt, sessionKey, runId, onAnswered }:
           <>
             <TextField
               type="password"
+              verbatim
               size="lg"
               value={value}
               onChange={setValue}
