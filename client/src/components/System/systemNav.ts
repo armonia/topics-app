@@ -65,7 +65,8 @@ export function openChatHarness(scopedTopicId: string): void {
 export type HealthPlace =
   | { kind: 'agent'; agentId: string; section: string }
   | { kind: 'system'; section: SystemSection }
-  | { kind: 'automations' };
+  | { kind: 'automations' }
+  | { kind: 'performance' };
 
 const AGENT_SECTION: Record<string, string> = { jobs: 'jobs', chats: 'channels', memory: 'memory', tools: 'tools', identity: 'identity' };
 const SYSTEM_PLACE: Record<string, SystemSection> = { harness: 'harness', rules: 'harness', memory: 'memory', tools: 'tools' };
@@ -80,11 +81,6 @@ export function healthTarget(d: HealthDestination): HealthPlace {
   const agentSection = AGENT_SECTION[d.section];
   if (d.agentId && agentSection) return { kind: 'agent', agentId: d.agentId, section: agentSection };
   if (d.section === 'jobs') return { kind: 'automations' };
+  if (d.section === 'performance') return { kind: 'performance' };
   return { kind: 'system', section: SYSTEM_PLACE[d.section] ?? 'health' };
-}
-
-export function openHealthTarget(target: HealthPlace): void {
-  if (target.kind === 'agent') openAgentPlace(target.agentId, target.section);
-  else if (target.kind === 'automations') window.dispatchEvent(new CustomEvent('topics:open-utility', { detail: { type: 'automations' } }));
-  else openSystemPlace(target.section);
 }
