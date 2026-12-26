@@ -321,5 +321,5 @@ pub fn goal_context_content(goal: Option<&Value>) -> Option<String> {
 
 /// What the envelope says when there is no active goal.
 pub fn goal_tools_hint_content() -> &'static str {
-    "Per un lavoro a più passi dichiara l'obiettivo con set_goal e tieni i passi aggiornati con update_goal_steps: è ciò che l'utente vede sopra la chat."
+    "Per un lavoro a più passi dichiara l'obiettivo con set_goal e tieni i passi aggiornati con update_goal_steps: è ciò che l'utente vede sopra la chat. A fine lavoro dichiara con declare_close_state se la chat si può chiudere o cosa aspetta."
 }
