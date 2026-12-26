@@ -19,3 +19,9 @@ be born as `git worktree add` makes it. Sparse checkout patterns and the
 - GIVEN a repository on a file system without reflinks
 - WHEN a worktree is born
 - THEN git alone checks it out
+
+#### Scenario: A worktree of Topics on APFS
+
+- GIVEN a checkout of this repository on macOS
+- WHEN a worktree is born from it
+- THEN, once the command is over, its files and index own less than 20 MB of disk, and at least one file is a clone

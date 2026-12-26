@@ -3,19 +3,28 @@
  *
  * @covers WORKTREE-21
  *
- * Every case holds on any disk. Whether the files are cloned depends on the disk
- * of the temp folder: the report says which road was taken, and the count is
+ * The fixture cases hold on any disk. Whether the files are cloned depends on the
+ * disk of the temp folder: the report says which road was taken, and the count is
  * checked on APFS, btrfs and XFS (run with TMPDIR there), 0 elsewhere.
+ *
+ * On macOS no fallback is accepted: the temp folder is on APFS, and the last case
+ * births a worktree of this very repository and asks the disk what it owns. The
+ * macOS leg of the `process-groups` job of ci.yml runs it.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, statSync, writeFileSync, symlinkSync, copyFileSync, constants } from "node:fs";
+import { dlopen, FFIType, ptr } from "bun:ffi";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, writeFileSync, symlinkSync, copyFileSync, constants } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { turnHostBinary } from "../providers/native/turn-host-binary";
 import { worktreeBirthBinary } from "./worktree-add";
 
 const BIN = turnHostBinary();
-const HOOK = join(import.meta.dir, "../../scripts/claude-hooks/worktree-hook.sh");
+const TREE = join(import.meta.dir, "../..");
+const HOOK = join(TREE, "scripts/claude-hooks/worktree-hook.sh");
+const ON_MACOS = process.platform === "darwin";
+/** What a new worktree of topics-app may own on a disk that clones. */
+const OWNED_LIMIT = 20 * 1024 * 1024;
 
 let base: string;
 let repo: string;
@@ -81,6 +90,40 @@ function birth(root: string, args: (path: string) => string[], env: Record<strin
   return { ...res, path, report };
 }
 
+/**
+ * The bytes of a file that no other file shares (APFS `ATTR_CMNEXT_PRIVATESIZE`):
+ * 0 for an untouched clone, its whole allocation for a file written anew. `du`
+ * and `stat` cannot tell the two apart.
+ */
+function privateSizeMeter(): (path: string) => number {
+  const { symbols } = dlopen("/usr/lib/libSystem.B.dylib", {
+    getattrlist: { args: [FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.u64, FFIType.u64], returns: FFIType.i32 },
+  });
+  // struct attrlist: bitmapcount 5, then five groups; the private size is in the last (forkattr).
+  const wanted = new Uint8Array(24);
+  const view = new DataView(wanted.buffer);
+  view.setUint16(0, 5, true);
+  view.setUint32(20, 0x00000008, true); // ATTR_CMNEXT_PRIVATESIZE
+  const options = 0x01 | 0x20; // FSOPT_NOFOLLOW | FSOPT_ATTR_CMN_EXTENDED
+  const answer = new Uint8Array(12); // u32 length, then off_t
+  return (path) => {
+    const name = Buffer.from(`${path}\0`);
+    if (symbols.getattrlist(ptr(name), ptr(wanted), ptr(answer), answer.length, options) !== 0) throw new Error(`getattrlist failed: ${path}`);
+    const out = new DataView(answer.buffer);
+    if (out.getUint32(0, true) !== answer.length) throw new Error(`no private size for ${path}`);
+    return Number(out.getBigInt64(4, true));
+  };
+}
+
+/** Every regular file under `dir`. */
+function filesUnder(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) return filesUnder(path);
+    return entry.isFile() ? [path] : [];
+  });
+}
+
 beforeAll(() => {
   base = mkdtempSync(join(tmpdir(), "worktree-add-"));
   writeFileSync(join(base, "probe"), "x".repeat(8192));
@@ -121,6 +164,11 @@ describe("turn-host --worktree-add", () => {
     expect(born.report).toEqual(clones ? { mode: "clone", cloned: 6, files: 11 } : { mode: "git", cloned: 0, files: 0 });
     // The main checkout is as dirty as before.
     expect(readFileSync(join(repo, "plain.txt"), "utf8")).toBe("uncommitted\n");
+  });
+
+  // A clone that fails on APFS is a fault, not a disk that does not clone.
+  test.skipIf(!ON_MACOS)("the temp folder of macOS clones", () => {
+    expect(clones).toBe(true);
   });
 
   test("writing in the copy leaves the main checkout alone", () => {
@@ -190,4 +238,40 @@ describe("turn-host --worktree-add", () => {
     expect(git(path, "status", "--porcelain")).toBe("");
     expect(readFileSync(join(path, "plain.txt"), "utf8")).toBe("committed\n");
   });
+
+  // Measured on the disk once the command is over: the report counts the clones
+  // before git has had its say, and a file git rewrote is a clone no longer.
+  test.skipIf(!ON_MACOS)(
+    "a worktree of this repository owns less than 20 MB of disk",
+    () => {
+      const owned = privateSizeMeter();
+      const root = join(base, "topics");
+      git(base, "clone", "--quiet", "--config", "core.autocrlf=false", TREE, root);
+      writeFileSync(join(root, "README.md"), "uncommitted\n");
+      writeFileSync(join(root, "untracked.txt"), "mine\n");
+      writeFileSync(join(root, ".env"), "TOKEN=1\n");
+
+      // The meter must see a file written the ordinary way, or a zero proves nothing.
+      const plain = join(base, "plain.bin");
+      writeFileSync(plain, crypto.getRandomValues(new Uint8Array(65536)));
+      run(base, ["sync"]);
+      expect(owned(plain)).toBeGreaterThanOrEqual(65536);
+
+      const born = birth(root, (path) => ["--detach", path, "HEAD"]);
+      expect(born.code).toBe(0);
+      // Blocks not yet allocated would read as 0.
+      run(base, ["sync"]);
+      const gitDir = git(born.path, "rev-parse", "--absolute-git-dir").trim();
+      const bytes = [...filesUnder(born.path), ...filesUnder(gitDir)].reduce((sum, file) => sum + owned(file), 0);
+      console.log(`[worktree-add] APFS private size ${(bytes / 1048576).toFixed(2)} MiB, report ${JSON.stringify(born.report)}`);
+
+      expect(born.report?.mode).toBe("clone");
+      expect(born.report!.cloned).toBeGreaterThan(0);
+      expect(bytes).toBeLessThan(OWNED_LIMIT);
+      expect(git(born.path, "status", "--porcelain")).toBe("");
+      expect(existsSync(join(born.path, "untracked.txt"))).toBe(false);
+      expect(existsSync(join(born.path, ".env"))).toBe(false);
+    },
+    240_000,
+  );
 });
