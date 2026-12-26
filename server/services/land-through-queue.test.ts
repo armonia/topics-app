@@ -21,7 +21,7 @@ const input = { cwd: "/tmp/wt", branch: "topics/card", mergeMessage: "merge task
 
 type Calls = Array<[string, ...unknown[]]>;
 
-const OPEN: QueuedPullRequest = { number: 7, state: "OPEN", mergeCommit: null, headRefOid: H, armed: false, dequeued: false };
+const OPEN: QueuedPullRequest = { number: 7, state: "OPEN", mergeCommit: null, headRefOid: H, armed: false, dequeued: false, intoDefault: true };
 
 function queuePort(calls: Calls, over: Partial<GithubPort> = {}, queued: () => QueuedPullRequest | null = () => OPEN): GithubPort {
   const no = async () => { throw new Error("not used"); };

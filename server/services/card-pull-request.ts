@@ -7,6 +7,8 @@
  * stayed "in progress", land "unlanded", work on main. Card 7a60e80e (PR #4007, second in the queue)
  * had origin/main merged into its branch and pushed (fea626e583): the new head took it out of the queue.
  *
+ * A pull request whose base is another branch is not the board's to land at all: no realign, no push.
+ *
  * So two questions are asked of GitHub before the board touches such a card:
  *   - in the merge queue (`mergeQueueEntry` not null): the merge group decides. No realign, no push,
  *     no local gate, and the land waits;
@@ -61,6 +63,8 @@ export interface CardPullRequest {
   mergeCommit: string | null;
   /** The base is the repository's default branch; `null` when the answer did not say. */
   intoDefault: boolean | null;
+  /** Name of the base branch, when the answer said it. */
+  base?: string;
   headRefOid: string | null;
   /** Open, out of the queue, and the last queue event a removal; `null` otherwise. */
   ejected: QueueEjection | null;
@@ -92,9 +96,22 @@ export function parseCardPullRequest(raw: CardPullRequestJson | null | undefined
     inMergeQueue: state === "OPEN" && raw.mergeQueueEntry != null,
     mergeCommit: raw.mergeCommit?.oid?.trim() || null,
     intoDefault: raw.baseRefName && defaultBranch ? raw.baseRefName === defaultBranch : null,
+    base: raw.baseRefName,
     headRefOid: raw.headRefOid?.trim() || null,
     ejected: state === "OPEN" && raw.mergeQueueEntry == null ? ejectionOf(raw.timelineItems?.nodes) : null,
   };
+}
+
+/**
+ * Why the board does not land a card whose pull request targets another branch: it merges into the
+ * default branch only, so merging main into the card's branch or reporting it landed would both be wrong.
+ */
+export function otherBaseReason(pr: number | null, base: string | undefined, merged: boolean): string {
+  const which = pr ? `la PR #${pr}` : "la PR della card";
+  const named = base ? `'${base}'` : "un altro ramo";
+  return merged
+    ? `${which} è stata unita in ${named}, non nel ramo principale: il lavoro non è atterrato. Ci arriva quando chi porta avanti ${named} lo unisce nel ramo principale; la board non unisce niente`
+    : `${which} ha come base ${named}, non il ramo principale: la unisce chi porta avanti ${named} (su GitHub o con la procedura di quel ramo), non la board. Nessuna unione di main nel ramo`;
 }
 
 /** The merge queue owns this card's land: an open pull request with a `mergeQueueEntry`. */
@@ -131,8 +148,12 @@ export interface Rearm { approvedAt: string | null; forcedAt?: string | null; en
 export async function mergeQueueHold(
   ask: CardPullRequestReader, repoPath: string, branch: string, localTip: string | null = null, ports: EjectionPorts = {},
   rearm: Rearm | null = null,
-): Promise<EjectionDecision | null> {
+): Promise<EjectionDecision | { code: "pull-request-land-failed"; reason: string } | null> {
   const pr = await ask(repoPath, branch).catch((e: unknown): Got<CardPullRequest | null> => ({ ok: false, error: String(e) }));
+  // Before the queue: a base that is not the default branch stops the land, queued there or not.
+  if (pr.ok && pr.value && pr.value.intoDefault === false && pr.value.state !== "CLOSED") {
+    return { code: "pull-request-land-failed", reason: otherBaseReason(pr.value.number, pr.value.base, pr.value.state === "MERGED") };
+  }
   if (queuedOnGithub(pr)) {
     const which = pr.value.number ? `#${pr.value.number}` : `di '${branch}'`;
     return { code: "pull-request-waiting-ci", reason: `PR ${which} nella merge queue di GitHub: decide il gruppo di merge. Niente riallineamento, niente push e nessun cancello locale finché è in coda` };

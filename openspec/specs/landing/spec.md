@@ -804,6 +804,18 @@ volta per la stessa testa. La spazzata dei main non pubblicati NON SHALL tentare
 NON SHALL segnalare un main locale indietro rispetto a origin. Senza coda il
 comportamento SHALL restare quello di LAND-14 e LAND-21.
 
+Una PR la cui base non è il ramo principale NON SHALL essere landata dalla
+board: il land SHALL fallire nominando la base e chi la unisce, senza unire main
+nel ramo, senza push né auto-merge, e una PR unita in un altro ramo NON SHALL
+risultare atterrata. Quando la risposta di GitHub non dice quale sia la base o
+il ramo principale, la base è ignota: la PR NON SHALL essere fermata come basata
+altrove, e una PR unita NON SHALL risultare atterrata, il land riprova.
+
+#### Scenario: PR con base diversa da main
+- **GIVEN** una card la cui PR ha come base `topics/rust-port`
+- **WHEN** il land parte, con la PR aperta o già unita in quel ramo
+- **THEN** SHALL risultare fallito col nome della base, e il ramo SHALL restare com'era
+
 #### Scenario: coda attiva, il land mette in coda
 - **GIVEN** un repo con la merge queue su main e una card pronta al land
 - **WHEN** il land parte

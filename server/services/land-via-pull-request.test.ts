@@ -4,6 +4,7 @@
 import { describe, expect, test } from "bun:test";
 import { landThroughQueue, landViaPullRequest } from "./land-via-pull-request";
 import type { GithubPort, QueuedPullRequest } from "./ci-evidence";
+import { parseQueueState } from "./merge-queue-graphql";
 
 const input = { cwd: "/tmp/wt", branch: "topics/card", mergeMessage: "merge task abc: title", expectedHead: "h".repeat(40) };
 
@@ -282,7 +283,7 @@ describe("landThroughQueue: a pull request the queue merged with a squash", () =
   const head = "h".repeat(40);
   const squash = "s".repeat(40);
   const queued = (over: Partial<QueuedPullRequest> = {}): QueuedPullRequest =>
-    ({ number: 9, state: "MERGED" as const, mergeCommit: squash, headRefOid: head, armed: false, dequeued: false, ...over });
+    ({ number: 9, state: "MERGED" as const, mergeCommit: squash, headRefOid: head, armed: false, dequeued: false, intoDefault: true, ...over });
 
   test("the squash commit is reported as the merge: the card's own commits are not its ancestors", async () => {
     const forwarded: string[] = [];
@@ -307,4 +308,88 @@ describe("landThroughQueue: a pull request the queue merged with a squash", () =
     const res = await landThroughQueue(input, port, "o/r", async () => ({ ok: true }));
     expect(res).toEqual({ status: "queued", pr: 9 });
   });
+});
+
+/** @covers LAND-23 */
+describe("landThroughQueue: a pull request whose base is not the default branch", () => {
+  const head = "h".repeat(40);
+  const squash = "s".repeat(40);
+  type Answered = { state?: "OPEN" | "MERGED"; headRefOid?: string; armed?: boolean; base?: string | null; main?: string | null };
+  /** What the port answers in production: GitHub's GraphQL shape read by `parseQueueState`. `null` leaves a name out. */
+  const answered = ({ state = "OPEN", headRefOid = head, armed = false, base = "topics/rust-port", main = "main" }: Answered = {}): QueuedPullRequest =>
+    parseQueueState(JSON.stringify({ data: { repository: {
+      defaultBranchRef: main === null ? null : { name: main },
+      pullRequests: { nodes: [{
+        number: 5735, state, ...(base !== null && { baseRefName: base }), headRefOid,
+        mergeCommit: state === "MERGED" ? { oid: squash } : null,
+        autoMergeRequest: armed ? { enabledAt: "2026-12-26T10:00:00Z" } : null, mergeQueueEntry: null, timelineItems: { nodes: [] },
+      }] },
+    } } }))!;
+
+  /** A port that records every write the land could make on GitHub. */
+  const watched = (pr: QueuedPullRequest) => {
+    const writes: string[] = [];
+    const port = fakePort({
+      queueState: async () => ({ ok: true, value: pr }),
+      push: async () => { writes.push("push"); return { ok: true, value: "pushed" }; },
+      draftPullRequest: async () => { writes.push("draft"); return { ok: true, value: { number: 1, url: "u" } }; },
+      markReady: async () => { writes.push("ready"); return { ok: true, value: "ready" }; },
+      enableAutoMerge: async () => { writes.push("auto"); return { ok: true, value: "enabled" }; },
+      pullRequestState: async () => ({ ok: true, value: { isDraft: true, merged: false, mergeCommit: null, checksPending: true } }),
+    });
+    return { port, writes };
+  };
+  const ffNever = async (): Promise<{ ok: true }> => { throw new Error("main must not move"); };
+
+  for (const [label, over] of [
+    ["open", {}],
+    ["open and armed", { armed: true }],
+    ["open with a head behind the card", { headRefOid: "o".repeat(40) }],
+    ["merged", { state: "MERGED" as const }],
+    ["merged with a head behind the card", { state: "MERGED" as const, headRefOid: "o".repeat(40) }],
+  ] as const) {
+    test(`${label}: the land fails naming the base, writes nothing and is never merged`, async () => {
+      const { port, writes } = watched(answered(over));
+      const res = await landThroughQueue(input, port, "o/r", ffNever, async () => ({ ok: true }));
+      expect(res).toMatchObject({ status: "failed", reason: expect.stringContaining("'topics/rust-port'") });
+      expect(writes).toEqual([]);
+    });
+  }
+
+  test("an open pull request based on main is published and armed as before", async () => {
+    const { port, writes } = watched(answered({ base: "main", headRefOid: "o".repeat(40) }));
+    const res = await landThroughQueue(input, port, "o/r", ffNever);
+    expect(res).toEqual({ status: "queued", pr: 5735 });
+    expect(writes).toEqual(["push", "ready", "auto"]);
+  });
+
+  test("a pull request merged into main is reported merged as before", async () => {
+    const { port, writes } = watched(answered({ base: "main", state: "MERGED" }));
+    const res = await landThroughQueue(input, port, "o/r", async () => ({ ok: true }));
+    expect(res).toEqual({ status: "merged", commit: squash });
+    expect(writes).toEqual([]);
+  });
+
+  for (const [label, missing] of [["no base name", { base: null }], ["no default branch", { main: null }]] as const) {
+    test(`an answer with ${label}: an open pull request is not stopped as based elsewhere`, async () => {
+      const { port, writes } = watched(answered({ base: "main", ...missing }));
+      const res = await landThroughQueue(input, port, "o/r", ffNever);
+      expect(res).toEqual({ status: "queued", pr: 5735 });
+      expect(writes).toEqual(["ready", "auto"]);
+    });
+
+    test(`an answer with ${label}: a merged pull request waits, never reported merged`, async () => {
+      const { port, writes } = watched(answered({ base: "main", state: "MERGED", ...missing }));
+      const res = await landThroughQueue(input, port, "o/r", ffNever);
+      expect(res).toMatchObject({ status: "queue-unknown" });
+      expect(writes).toEqual([]);
+    });
+
+    test(`an answer with ${label}: a merge seen right after the lookup is not reported merged either`, async () => {
+      const { port } = watched(answered({ base: "main", ...missing }));
+      port.pullRequestState = async () => ({ ok: true, value: { isDraft: false, merged: true, mergeCommit: squash } });
+      const res = await landThroughQueue(input, port, "o/r", ffNever);
+      expect(res).toMatchObject({ status: "queue-unknown" });
+    });
+  }
 });
