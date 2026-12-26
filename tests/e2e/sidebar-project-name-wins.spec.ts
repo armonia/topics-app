@@ -97,8 +97,9 @@ for (const view of [
         const cuts = await Promise.all(NAMES.map(async (name) => [name, await row(name).locator('[data-row-name="project"]').evaluate((el) => el.scrollWidth - el.clientWidth)] as const));
         const seen = await state();
         // Linux draws with a wider font than any device the app runs on: there a name may still not fit, once all that
-        // gives way is gone. On a Mac and on Windows no letter is cut.
-        const roomSpent = (name: string) => linux && seen.some((s) => s.name === name && s.time === "gone" && s.quota === "gone");
+        // gives way is gone (on the phone the quota alone: the end of the row is one fixed column). On a Mac and on Windows
+        // no letter is cut.
+        const roomSpent = (name: string) => linux && seen.some((s) => s.name === name && (view.touch || s.time === "gone") && s.quota === "gone");
         expect(cuts.filter(([name, cut]) => cut > 0 && !roomSpent(name)), "names with letters cut, in px").toEqual([]);
         for (const s of seen) {
           expect([s.time, s.quota].every((d) => d === "whole" || d === "gone"), JSON.stringify(seen)).toBe(true);
