@@ -503,6 +503,7 @@ impl Detached {
             // A binary that cannot be executed: the broker acks with no pid.
             let pid = pid.ok_or_else(|| failed("no process was created"))?;
             println!("[native-detached] {id}: turn host {bin} pid {pid}");
+            follow.undo.effects.set_host_pid(pid);
             inner.broker.write(&id, &spec_line(spec)).map_err(TurnError::Broker)
         };
         if let Err(error) = started.await {
@@ -596,6 +597,10 @@ impl Detached {
             }
         };
         follow.arm_reconnect();
+        // After the replay, so commands that ended before the restart are not billed again.
+        if let Some(pid) = self.inner.broker.pid_of(&id).await {
+            follow.undo.effects.set_host_pid(pid);
+        }
         let done = Done(follow.done.subscribe());
         // The replay arrived before the ack: the reader has the turn so far.
         let (terminal, asks) = {

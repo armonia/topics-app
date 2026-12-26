@@ -16,6 +16,8 @@ use topics_server_core::Ctx;
 
 use crate::App;
 
+pub(in crate::wire) use services::MoneyServices;
+
 pub fn install(app: &Arc<App>) {
     services::install(app);
     machine::install(app);
