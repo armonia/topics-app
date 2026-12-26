@@ -215,3 +215,10 @@ push: gates step Server contract (HTTP, WebSocket, SSE) runs differently
 # RUSTSRV-04: the access gate crate is tested on the queue and on push too (one added check, nothing removed).
 merge_group: gates step Access gate in Rust, on the truth table of the Bun gate runs differently
 push: gates step Access gate in Rust, on the truth table of the Bun gate runs differently
+
+# Rust port: the tauri job also tests `native/server-files` (and holds it to Bun's answers on Linux),
+# so its build cache and that step are new on the queue and on push.
+merge_group: tauri step Rust build cache changed
+merge_group: tauri step Rust files and git runs differently
+push: tauri step Rust build cache changed
+push: tauri step Rust files and git runs differently

@@ -2,6 +2,8 @@
  * The pieces the providers share (`handoff`, `prompt-cache`,
  * `partial-tool-input`, `ask-user-detector`, `background-probes`, the endpoint
  * sync) against `src/openai`, on the same inputs.
+ *
+ * @covers RUSTSRV-01
  */
 import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
