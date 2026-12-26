@@ -34,6 +34,8 @@ export interface ReviewSweepDeps {
   /** The conflict step on one card; true = the card moved or changed. */
   returnConflict: (projectId: string, taskId: string) => Promise<boolean>;
   onConflictForPerson?: (taskId: string, commit: string | null) => void;
+  /** A land of this card is queued, running or in the CI lane: the conflict is that land's to meet. */
+  landInFlight?: (projectId: string, taskId: string) => boolean;
   /** Does GitHub already hold a finished, fully green CI run for this card's delivered commit? Read fresh, never cached. */
   githubCiGreen?: (t: Task) => Promise<boolean>;
 }
@@ -202,21 +204,33 @@ export function createReviewSweep(deps: ReviewSweepDeps) {
     } finally { reviewMeasuring.delete(t.id); }
   }
 
-  /** A green card waiting in review whose pull request conflicts with main: the conflict step takes it. */
+  /**
+   * A card waiting in review whose pull request conflicts with main: the conflict step takes it. Asked of a
+   * green card, and of one with a decided land, whose land may wait on a CI that never runs on a conflict.
+   */
   async function probeConflict(t: Task): Promise<boolean> {
-    if (!deps.reviewPrMergeable || !t.deliveryBranch || (t.humanAsk ?? "").trim() || t.landIntent) return false;
+    if (!deps.reviewPrMergeable || !t.deliveryBranch || (t.humanAsk ?? "").trim()) return false;
+    if (t.landIntent && deps.landInFlight?.(t.projectId, t.id)) return false;
     // `conflict = person`: the card waits in review and says it is theirs.
     const conflictOwner = deps.conflictOwner?.(t.id) ?? "ai";
     const now = Date.now();
-    if (now - (conflictProbedAt.get(t.id) ?? 0) < REVIEW_REMEASURE_PAUSE_MS) return false;
+    // A decided land is asked at every sweep: the pause would leave it queueing a land that cannot merge.
+    if (!t.landIntent && now - (conflictProbedAt.get(t.id) ?? 0) < REVIEW_REMEASURE_PAUSE_MS) return false;
     conflictProbedAt.set(t.id, now);
     const state = await deps.reviewPrMergeable(t.id, t.deliveryBranch).catch(() => null);
     if (state !== "CONFLICTING") return false;
-    if (conflictOwner === "person") {
+    if (conflictOwner === "person" || (t.landIntent && svc.agentBarred(t.id))) {
       deps.onConflictForPerson?.(t.id, t.deliveryCommit);
+      if (t.landIntent) {
+        // Nobody automatic resolves it: the land is dropped with the reason, or it is queued again forever.
+        svc.setLandIntent({ taskId: t.id, who: null });
+        svc.addComment({ taskId: t.id, author: "system", kind: "service", content: "Card ferma: il conflitto con main tocca a una persona. Il land deciso è tolto: richiedilo dopo aver risolto." }); // allow-italian: user-facing board comment
+        const fresh = svc.get(t.id)?.task;
+        if (fresh) broadcastToAll({ type: "task:updated", projectId: fresh.projectId, task: fresh });
+      }
       return false;
     }
-    console.warn(`[review-sweep] ${t.id.slice(0, 8)}: verde ma la PR è in conflitto con main`);
+    console.warn(`[review-sweep] ${t.id.slice(0, 8)}: la PR è in conflitto con main`);
     return deps.returnConflict(t.projectId, t.id);
   }
 
