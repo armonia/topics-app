@@ -15,6 +15,9 @@ interface Props {
    * spoke two languages in three lines.
    */
   fallbackMessageKey?: string;
+  /** Draws the box of the crash screen, where the children brought their own
+   *  (a floating panel): without one the screen would have nowhere to be. */
+  frame?: (fallback: ReactNode) => ReactNode;
 }
 
 /**
@@ -102,7 +105,7 @@ export class ErrorBoundary extends Component<Props, State> {
       const locale = currentLocale();
       const tr = (key: string): string => translate(key, locale);
       const reason = shortReason(this.state.error);
-      return (
+      const fallback = (
         <div className="flex flex-col items-center justify-center h-full p-6 text-center">
           <div className="mb-3">
             {chunkError ? (
@@ -151,6 +154,7 @@ export class ErrorBoundary extends Component<Props, State> {
           </button>
         </div>
       );
+      return this.props.frame ? this.props.frame(fallback) : fallback;
     }
 
     return this.props.children;
