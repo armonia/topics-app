@@ -183,6 +183,37 @@ describe("a recurring automation signal reopens its closed card", () => {
     expect((db.prepare("SELECT COUNT(*) AS n FROM tasks").get() as { n: number }).n).toBe(1);
   });
 
+  const repeat = (description: string, keepClosedWhenNothingNew = true) => gateAutomationCard(svc, {
+    projectId: board, text: "CI rossa su main", description, createdBy: "cron:main-ci", fingerprint: "main-ci:p", keepClosedWhenNothingNew,
+  });
+  const describeCard = (id: string, description: string) => db.run("UPDATE tasks SET description = ? WHERE id = ?", [description, id]);
+
+  test("an identical request leaves the concluded card closed, with one note", () => {
+    const id = closedCard();
+    describeCard(id, "Evaluate the new model");
+    expect(repeat("  evaluate the NEW model ")).toMatchObject({ kind: "merged", task: { id, status: "done" } });
+    repeat("Evaluate the new model");
+    expect(rowOf(id).status).toBe("done");
+    expect(notes(id).filter((n) => n.includes("stays closed"))).toHaveLength(1);
+  });
+
+  test("new facts reopen it, and the same facts again after that do not", () => {
+    const id = closedCard();
+    describeCard(id, "run 41 failed");
+    repeat("run 42 failed");
+    expect(rowOf(id).status).toBe("todo");
+    db.run("UPDATE tasks SET status = 'done' WHERE id = ?", [id]);
+    repeat("run 42 failed");
+    expect(rowOf(id).status).toBe("done");
+  });
+
+  test("a probe that does not ask for it reopens on the same text", () => {
+    const id = closedCard();
+    describeCard(id, "disk is not encrypted");
+    repeat("disk is not encrypted", false);
+    expect(rowOf(id).status).toBe("todo");
+  });
+
   test("an archived card is a decision: a new card is allowed", () => {
     const id = closedCard({ archived: true });
     expect(signal().kind).toBe("proceed");

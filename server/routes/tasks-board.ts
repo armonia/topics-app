@@ -429,6 +429,8 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
             kind: typeof body?.kind === "string" ? body.kind : null,
             rootsOnly: true,
             allowDuplicate: body?.allow_duplicate === true,
+            // A CI fault reported again in the same words is a relapse, not a repeated request.
+            keepClosedWhenNothingNew: !cure?.fingerprint,
           });
           if (gate.kind === "refused") return json({ error: gate.error, code: gate.code }, gate.status);
           const bornRequires = parseRequires(body?.requires);
