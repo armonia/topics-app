@@ -17,6 +17,12 @@ describe("estimates tool", () => {
     expect(r.exitCode).toBe(0);
     expect(r.stdout.toString()).toContain("VERDE");
   });
+
+  test("an automatic guard is not the owner's message and nobody waits on it", () => {
+    const r = run(["python3", "-B", "tools/estimates/tests/test_guards.py"]);
+    expect(r.stderr.toString()).toContain("OK");
+    expect(r.exitCode).toBe(0);
+  });
 });
 
 describe("call history export", () => {
