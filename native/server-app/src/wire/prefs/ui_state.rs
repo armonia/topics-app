@@ -4,6 +4,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use axum::extract::Query;
 use axum::extract::{Extension, Request};
 use axum::response::Response;
 use axum::routing::get;
@@ -33,9 +34,11 @@ pub fn router() -> Router<Ctx> {
         .route("/api/ui-state/{key}", get(one).put(put).post(put).fallback(http::unmatched))
 }
 
-async fn all(ctx: Ctx) -> Response {
+async fn all(ctx: Ctx, Query(query): Query<Vec<(String, String)>>) -> Response {
     let home = ctx.home.clone();
-    match ctx.db.read(move |db| Ok(ui_state::all_served(db, &home, js::now_ms()))).await {
+    // `?prefix=` narrows the read to one family of keys.
+    let prefix = query.into_iter().find(|(key, _)| key == "prefix").map(|(_, value)| value).unwrap_or_default();
+    match ctx.db.read(move |db| Ok(ui_state::all_served(db, &prefix, &home, js::now_ms()))).await {
         Ok(Ok(value)) => http::ok(value),
         Ok(Err(_)) => http::error(500, &format!("[ui-state/GET-all] {}", ui_state::MISSING_VERSION)),
         Err(why) => http::db_failed(why),
@@ -417,6 +420,26 @@ async fn bulk(ctx: Ctx, Extension(app): Extension<Arc<App>>, request: Request) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `?prefix=` is one family of keys, not the whole table.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_read_of_every_key_keeps_to_its_prefix() {
+        use axum::handler::Handler;
+        let app = crate::wire::nodes::test_app("ui-state-prefix");
+        app.ctx
+            .db
+            .write(|db| db.execute_batch("INSERT INTO ui_state (key, value, updated_at) VALUES ('topic-browser:a', '1', 'x'), ('topic-browser:b', '2', 'x'), ('theme', '3', 'x');"))
+            .await
+            .expect("rows");
+        let router = app.router().with_state(app.ctx.clone());
+        let mut request = Request::builder().uri("/api/ui-state?prefix=topic-browser%3A").body(axum::body::Body::empty()).expect("request");
+        request.extensions_mut().insert(topics_server_core::Caller::new(None, std::net::IpAddr::from([127, 0, 0, 1]), false));
+        let response = Handler::call(axum::routing::any_service(router), request, ()).await;
+        let bytes = axum::body::to_bytes(response.into_body(), 1 << 20).await.expect("body");
+        let body: Value = serde_json::from_slice(&bytes).expect("json");
+        let keys: Vec<&String> = body["data"].as_object().expect("data").keys().collect();
+        assert_eq!(keys, ["topic-browser:a", "topic-browser:b"]);
+    }
 
     #[test]
     fn a_closed_tab_hands_its_chat_and_terminal_on_once() {

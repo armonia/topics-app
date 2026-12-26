@@ -17,8 +17,9 @@ use axum::response::Response;
 use axum::routing::{delete, get, post};
 use axum::Router;
 use serde_json::{Map, Value};
+use topics_server_chat::external::archive_topic;
 use topics_server_chat_api::topics::{dispatch, Answer, Body, Request};
-use topics_server_core::{Ctx, Reply};
+use topics_server_core::{js, Ctx, Reply};
 
 use host::Host;
 
@@ -30,6 +31,18 @@ pub(in crate::wire::chat_api) use ports::provider_for;
 /// The topic ports, for the routes of the sessions.
 pub(in crate::wire::chat_api) fn ports(host: &Host) -> ports::Ports<'_> {
     ports::Ports(host)
+}
+
+/// `retirementConsequences.archiveTopic` (`server/boot/routers-first.ts`): the
+/// archive the system makes, under a reason of its own. Blocking.
+pub(crate) fn archive_for_system(app: &Arc<App>, topic_id: &str, reason: &'static str) -> Result<(), String> {
+    let mut host = Host::new(app, app.ctx.clone());
+    host.retirement_reason = reason;
+    let done = archive_topic::archive_topic_fully(&&host, topic_id, &js::iso_time(js::now_ms()))?;
+    if let Some(error) = done.purge_error {
+        eprintln!("[archive] ui_state of {topic_id} not purged: {error}");
+    }
+    host.failure().map_or(Ok(()), |(_, why)| Err(why))
 }
 
 /// The writer of the transcript import, whose route is `server-mcp`'s.
