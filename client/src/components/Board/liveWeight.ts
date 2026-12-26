@@ -1,25 +1,10 @@
 /** How a card's live weight is written on the board: short, in the unit that reads at a glance. */
-import { MB_PER_GB, type CardLiveWeight, type CardLiveWeightsAnswer } from '../../../../shared/card-live-weight';
+import { MB_PER_GB, type CardLiveWeightsAnswer } from '../../../../shared/card-live-weight';
 
 /** 420 MB, 1.2 GB. */
 export function fmtMem(mb: number): string {
   if (!Number.isFinite(mb) || mb < 0) return '';
   return mb < MB_PER_GB ? `${Math.round(mb)} MB` : `${(mb / MB_PER_GB).toFixed(1)} GB`;
-}
-
-/** 0 B/s, 340 KB/s, 12 MB/s. */
-export function fmtRate(bytesPerSec: number | null): string | null {
-  if (bytesPerSec == null || !Number.isFinite(bytesPerSec) || bytesPerSec < 0) return null;
-  if (bytesPerSec < 1024) return `${Math.round(bytesPerSec)} B/s`;
-  if (bytesPerSec < 1024 * 1024) return `${Math.round(bytesPerSec / 1024)} KB/s`;
-  return `${(bytesPerSec / (1024 * 1024)).toFixed(1)} MB/s`;
-}
-
-/** The chip's words: memory, and the CPU when it was measured. */
-export function liveWeightLabel(w: CardLiveWeight): string {
-  const cpu = w.cpuPct == null ? null : `${w.cpuPct < 10 ? w.cpuPct.toFixed(1) : Math.round(w.cpuPct)}% CPU`;
-  const mem = fmtMem(w.memMB);
-  return cpu ? `${mem} · ${cpu}` : mem;
 }
 
 /** The sum over the cards in flight, for the gauge. */

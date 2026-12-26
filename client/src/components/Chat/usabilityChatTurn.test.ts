@@ -12,26 +12,24 @@ import type { ToolCall } from '../../types';
 const tool = (id: string): ToolCall => ({ id, name: 'Bash', args: { command: 'ls' }, status: 'success' } as ToolCall);
 
 describe('CHAT-USAB-04: the reasoning stays where it happened', () => {
-  test('reasoning before the first action is lifted above the fold row', () => {
+  test('reasoning before the first action stays above its fold row', () => {
     const groups: FoldableGroup[] = [
       { kind: 'thinking', idx: 0, text: 'plan' },
       { kind: 'tools', startIdx: 1, tools: [tool('a'), tool('b')] },
       { kind: 'text', idx: 3, text: 'done' },
     ];
-    const fold = foldFinishedTurn(groups, false)!;
-    expect(fold.lead).toEqual([{ kind: 'thinking', idx: 0, text: 'plan' }]);
-    expect(fold.shown.some((g) => g.kind === 'thinking')).toBe(false);
+    const parts = foldFinishedTurn(groups, false)!;
+    expect(parts.map((p) => (p.folded ? 'fold' : p.group.kind))).toEqual(['thinking', 'fold', 'text']);
   });
 
-  test('reasoning after some work stays with what follows the row', () => {
+  test('reasoning after some work stays after its row', () => {
     const groups: FoldableGroup[] = [
       { kind: 'tools', startIdx: 0, tools: [tool('a'), tool('b')] },
       { kind: 'thinking', idx: 2, text: 'later' },
       { kind: 'text', idx: 3, text: 'done' },
     ];
-    const fold = foldFinishedTurn(groups, false)!;
-    expect(fold.lead).toEqual([]);
-    expect(fold.shown[0]).toEqual({ kind: 'thinking', idx: 2, text: 'later' });
+    const parts = foldFinishedTurn(groups, false)!;
+    expect(parts.map((p) => (p.folded ? 'fold' : p.group.kind))).toEqual(['fold', 'thinking', 'text']);
   });
 });
 

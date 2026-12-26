@@ -42,6 +42,8 @@ export interface QueueRank {
 export interface TaskBatch {
   nowIso: string;
   labels: Map<string, TaskLabelRow[]>;
+  /** Work done at each stop the card was taken up from (`workCutsFor`). */
+  workCuts: Map<string, number[]>;
   waitingOn: Map<string, number>;
   topics: Map<string, { model: string | null; effort: string | null }>;
   blockers: Map<string, BlockerRef>;

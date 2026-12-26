@@ -1,0 +1,104 @@
+/**
+ * What the pointer is resting on, read from the DOM only when it rests: is the
+ * text cut, does the hint add anything, which line should scroll.
+ * Used by `components/Shared/TooltipDelegate.tsx`, the one place that draws
+ * hints for the whole app.
+ */
+
+/** The single-line classes that end in «…». `getComputedStyle` has the last word. */
+const LINE = '.truncate, .truncate-tight, .text-ellipsis, .path-elide-left';
+const CLAMP = '[class*="line-clamp-"]';
+
+/** A thing you point at as a whole: resting anywhere on it reads its text. */
+export const ROW =
+  'button, a, label, li, tr, [role="button"], [role="treeitem"], [role="tab"], [role="option"], [role="row"], ' +
+  '[role^="menuitem"], [data-tab-state], [draggable="true"]';
+
+/** Inside a tall card only the line near the pointer answers, not a title 200px away. */
+const REACH_PX = 24;
+
+/** A text box taller than its own box by less than this is a line-height remainder, not a cut. */
+const DESCENDER_PX = 6;
+
+/** Past this, a clamped text with no hint of its own is a document, not a label. */
+const MAX_BORROWED_CHARS = 400;
+
+export function isCut(el: Element): boolean {
+  const wide = el.scrollWidth > el.clientWidth;
+  const tall = el.scrollHeight > el.clientHeight + DESCENDER_PX;
+  if (!wide && !tall) return false;
+  const style = getComputedStyle(el);
+  return (wide && style.overflowX !== 'visible') || (tall && style.overflowY !== 'visible');
+}
+
+const normal = (s: string) => s.replace(/\s+/g, ' ').trim().toLowerCase();
+
+/** Whether any part of the way up to `root` hides this text: cut, transparent, screen-reader only. */
+function hiddenWithin(from: Element, root: Element, readable: Element | null): boolean {
+  for (let el: Element | null = from; el; el = el.parentElement) {
+    if (el !== readable && isCut(el)) return true;
+    const style = getComputedStyle(el);
+    if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return true;
+    if (el === root) return false;
+  }
+  return false;
+}
+
+/** The text a person can read in `root`. `readable` is a cut line that has just been scrolled to its end. */
+export function visibleText(root: Element, readable: Element | null = null): string {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let out = '';
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const parent = node.parentElement;
+    if (!parent || !node.nodeValue?.trim() || hiddenWithin(parent, root, readable)) continue;
+    out += ` ${node.nodeValue}`;
+  }
+  return normal(out);
+}
+
+/** A hint whose words are all on screen already repeats them, and only gets in the way. */
+export function addsNothing(hint: string, el: Element, readable: Element | null = null): boolean {
+  const words = normal(hint);
+  // Text split over several nodes («{n} file») joins with spaces that are not on screen.
+  const compact = (s: string) => s.replace(/ /g, '');
+  return compact(visibleText(el, readable)).includes(compact(words));
+}
+
+/** The cut line that answers for the pointer: the one under it, else the nearest in its row. */
+export function cutLineAt(target: Element, y: number): HTMLElement | null {
+  const direct = target.closest<HTMLElement>(`${LINE}, ${CLAMP}`);
+  if (direct && isCut(direct)) return direct;
+  const row = target.closest(ROW);
+  if (!row) return null;
+  for (const line of row.querySelectorAll<HTMLElement>(LINE)) {
+    if (inSideControl(line, row)) continue;
+    const box = line.getBoundingClientRect();
+    if (y < box.top - REACH_PX || y > box.bottom + REACH_PX) continue;
+    if (isCut(line)) return line;
+  }
+  return null;
+}
+
+/** Whether the line belongs to a chip or button at the side of the row, not to the button that fills it. */
+function inSideControl(line: Element, row: Element): boolean {
+  const control = line.closest(ROW);
+  return !!control && control !== row && control.clientWidth < row.clientWidth / 2;
+}
+
+/**
+ * Only a plain line of text can scroll: a clamped paragraph has nowhere to go
+ * sideways, and an icon or a chip inside the line would travel with the words.
+ */
+export function canScroll(line: Element): boolean {
+  if (line.scrollWidth <= line.clientWidth || line.querySelector('svg, img, button, input, canvas')) return false;
+  const style = getComputedStyle(line);
+  return style.overflowX === 'hidden' && style.whiteSpace.startsWith('nowrap');
+}
+
+/** The hint of a text that is cut and has none written: its own words. */
+export function borrowedHint(line: Element | null, target: Element): string {
+  if (!line || (line.matches(CLAMP) && !line.contains(target))) return '';
+  // The left-to-right mark of `.path-elide-left` is not a word.
+  const text = (line.textContent ?? '').replace(/\u200e/g, '').trim();
+  return text.length <= MAX_BORROWED_CHARS ? text : '';
+}

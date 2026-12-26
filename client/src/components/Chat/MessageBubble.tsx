@@ -1,6 +1,8 @@
 import { memo, useState, useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { useT, useLocale } from '../../hooks/useT';
 import { Copy, Check, Pin, Brain, Pencil, ChevronLeft, ChevronRight, Clock, RotateCw, Target, Trash2, GitBranch } from 'lucide-react';
+import { ReasoningOriginalButton } from './ReasoningOriginalButton';
+import { reasoningTextsOf } from './reasoningTexts';
 import { backgroundNoticeOf, processExitOf, subagentResultOf } from './machineRow';
 import { SubAgentResultRow } from './SubAgentResultCard';
 import { ProcessExitRow } from './ProcessExitRow';
@@ -285,6 +287,8 @@ export const MessageBubble = memo(function MessageBubble({
   // percorso col dito c'e' gia' — «tieni premuto» apre la barra.
   const actionsVisibility = showActions ? 'opacity-100' : hoverRevealClass(hasHover);
 
+  const reasoningTexts = reasoningTextsOf(msg);
+
   const actionBtnClass = "w-7 h-7 coarse:w-11 coarse:h-11 flex items-center justify-center text-app-text-muted hover:text-primary rounded";
   const isPinned = (topic.pinnedMessages || []).includes(msg.id);
 
@@ -463,6 +467,12 @@ export const MessageBubble = memo(function MessageBubble({
               containing block, so on a short bubble flex-wrap stacked the buttons
               in rows that climbed under the pane header. The toolbar takes its own
               width and wraps only when the viewport (max-w) is narrower than it. */}
+          {/* A grouped reply has no toolbar of its own: only «Original» appears on it, and only when translated. */}
+          {grouped && msg.role === 'assistant' && msg.id && reasoningTexts.length > 0 && (
+            <div className={`absolute right-0 top-0 z-10 transition-opacity ${actionsVisibility}`}>
+              <ReasoningOriginalButton messageId={msg.id} texts={reasoningTexts} className={`${actionBtnClass} bg-elevated dark:bg-app-surface`} />
+            </div>
+          )}
           {!grouped && (
             <div data-testid="message-toolbar" className={`absolute bottom-full mb-1 ${msg.role === 'user' ? 'right-1' : 'left-1'} flex flex-wrap items-center gap-0.5 w-max max-w-[calc(100vw-1rem)] z-10 transition-opacity ${actionsVisibility} bg-elevated dark:bg-app-surface rounded-lg shadow-sm border border-app-border-light px-1 py-0.5`}>
               {msg.role === 'user' && onEdit && (
@@ -474,6 +484,9 @@ export const MessageBubble = memo(function MessageBubble({
               <button onClick={() => onCopy(msg)} className={actionBtnClass} title={tr('chat.message.copy')} aria-label={tr('chat.message.copyAria')}>
                 {copiedMsgId === msg.id ? <Check size={14} className="text-emerald-500" /> : <Copy size={14} />}
               </button>
+              {msg.role === 'assistant' && msg.id && reasoningTexts.length > 0 && (
+                <ReasoningOriginalButton messageId={msg.id} texts={reasoningTexts} className={actionBtnClass} />
+              )}
               <button onClick={() => onTogglePin(msg)} aria-pressed={isPinned} className={`w-7 h-7 coarse:w-11 coarse:h-11 flex items-center justify-center rounded ${isPinned ? 'text-yellow-500' : 'text-app-text-muted hover:text-yellow-500'}`} title={tr('chat.message.pin')} aria-label={tr('chat.message.pinAria')}>
                 <Pin size={14} />
               </button>

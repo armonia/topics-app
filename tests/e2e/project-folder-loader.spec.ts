@@ -277,12 +277,12 @@ test.describe("Project folder loader", () => {
     await beat(page);
     await expect(rollupClock).toBeVisible({ timeout: 15_000 });
     // A whole number of minutes, and at least the five the fake turn has been
-    // running. Not the literal "5m": the clock keeps ticking while the test
+    // running. Not the literal "5 min": the clock keeps ticking while the test
     // runs, and pinning the digit would make a slow machine look like a bug.
     // What matters is that it CLEARED the one-minute threshold below which a
     // folder shows no digit at all.
-    await expect(rollupClock).toHaveText(/^\d+m$/);
-    const minutes = Number(((await rollupClock.textContent()) ?? "").replace("m", ""));
+    await expect(rollupClock).toHaveText(/^\d+ min$/);
+    const minutes = Number(((await rollupClock.textContent()) ?? "").replace(" min", ""));
     expect(minutes).toBeGreaterThanOrEqual(TURN_AGE_MS / 60_000);
     // Nothing is repeating it one row below: the child is not on screen at all.
     await expect(childRow).toHaveCount(0);

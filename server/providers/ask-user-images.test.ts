@@ -15,6 +15,7 @@ const input = {
     {
       question: "Which of the four proposals?",
       header: "Design",
+      class: "decision" as const,
       images: ["/m/overview.png", "/m/second.png"],
       options: [
         { label: "Quiet", image: "/m/quiet.png", recommended: true },
@@ -49,14 +50,14 @@ describe("the question keeps its pictures", () => {
   test("at most four pictures per question, and only strings", () => {
     const out = detectUserInputRequest({
       name: "ask_user_question",
-      input: { questions: [{ question: "Q?", images: ["a.png", 3, "", "b.png", "c.png", "d.png", "e.png"], options: [{ label: "A" }, { label: "B" }] }] },
+      input: { questions: [{ class: "decision", question: "Q?", images: ["a.png", 3, "", "b.png", "c.png", "d.png", "e.png"], options: [{ label: "A" }, { label: "B" }] }] },
     });
     const q = out && out.kind === "questions" ? out.questions[0]! : null;
     expect(q?.images).toEqual(["a.png", "b.png", "c.png", "d.png"]);
   });
 
   test("a question with no pictures has no `images` key at all", () => {
-    const out = detectUserInputRequest({ name: "ask_user_question", input: { questions: [{ question: "Q?", options: [{ label: "A" }, { label: "B" }] }] } });
+    const out = detectUserInputRequest({ name: "ask_user_question", input: { questions: [{ class: "decision", question: "Q?", options: [{ label: "A" }, { label: "B" }] }] } });
     const q = out && out.kind === "questions" ? out.questions[0]! : null;
     expect(q && "images" in q).toBe(false);
   });

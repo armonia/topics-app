@@ -382,8 +382,8 @@ test.describe("ogni modulo vive dove si usa", () => {
         await page.keyboard.press("Meta+k");
         await expect(palette).toBeVisible({ timeout: 2_000 });
       }).toPass({ timeout: 20_000 });
-      await palette.getByRole("textbox").first().fill("Strumenti MCP");
-      await palette.getByTestId("palette-home-tools").click();
+      await palette.getByTestId("browser-new-tab-input").fill("Strumenti MCP");
+      await palette.locator('[data-testid="new-tab-row"][data-kind="place"][data-value="tools"]').click();
       const panel = page.getByTestId("home-panel-tools");
       await expect(panel).toBeVisible();
       await expectBeside(panel, rightPlus);
@@ -404,8 +404,8 @@ test.describe("ogni modulo vive dove si usa", () => {
         await page.keyboard.press("Meta+k");
         await expect(palette).toBeVisible({ timeout: 2_000 });
       }).toPass({ timeout: 20_000 });
-      await palette.getByRole("textbox").first().fill(query);
-      const row = palette.getByTestId(rowId);
+      await palette.getByTestId("browser-new-tab-input").fill(query);
+      const row = palette.locator(`[data-testid="new-tab-row"][data-value="${rowId}"], [data-testid="new-tab-row"][data-kind="place"][data-value="${rowId.replace(/^home-/, "")}"]`);
       await expect(row).toBeVisible();
       await row.click();
       await expect(palette).toHaveCount(0);
@@ -421,7 +421,7 @@ test.describe("ogni modulo vive dove si usa", () => {
 
     // With no chat open the providers have no selector on screen: a sheet in
     // the middle of the window.
-    await run("Provider e chiavi", "palette-home-providers");
+    await run("Provider e chiavi", "home-providers");
     const providers = page.getByTestId("home-panel-providers");
     await expect(providers).toBeVisible();
     await expect(providers).toHaveAttribute("data-popover-owner", "centred");
@@ -434,36 +434,36 @@ test.describe("ogni modulo vive dove si usa", () => {
     await page.keyboard.press("Escape");
     await expect(providers).toHaveCount(0);
 
-    await run("Strumenti MCP", "palette-home-tools");
+    await run("Strumenti MCP", "home-tools");
     await expect(page.getByTestId("home-panel-tools").getByTestId("mcp-fleet-panel")).toBeVisible({ timeout: 15_000 });
     await expect.poll(() => page.getByTestId("home-panel-tools").evaluate((el) => el.contains(document.activeElement))).toBe(true);
     await expectTabStaysIn(page, page.getByTestId("home-panel-tools"), ["Tab", "Shift+Tab"]);
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("home-panel-tools")).toHaveCount(0);
 
-    await run("Calendario", "palette-home-calendar");
+    await run("Calendario", "home-calendar");
     await expect(page.getByTestId("home-panel-calendar").getByTestId("calendar-feed-url")).toBeVisible({ timeout: 15_000 });
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("home-panel-calendar")).toHaveCount(0);
 
     // The account's own: the user menu, on its level.
-    await run("Piano", "palette-home-plan");
+    await run("Piano", "home-plan");
     await expect(page.getByTestId("topics-menu-plan-menu")).toBeVisible({ timeout: 10_000 });
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("profile-menu")).toHaveCount(0);
 
-    await run("Macchine", "palette-home-machines");
+    await run("Macchine", "home-machines");
     await expect(page.getByTestId("devices-machines-menu")).toBeVisible({ timeout: 10_000 });
     for (let i = 0; i < 3; i++) await page.keyboard.press("Escape");
     await expect(page.getByTestId("profile-menu")).toHaveCount(0);
 
-    await run("Aspetto", "palette-home-appearance");
+    await run("Aspetto", "home-appearance");
     await expect(page.getByTestId("topics-menu-appearance-menu")).toBeVisible({ timeout: 10_000 });
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
 
-    await run("Notifiche", "palette-home-notifications");
+    await run("Notifiche", "home-notifications");
     await expect(page.getByTestId("topics-menu-notifications-menu")).toBeVisible({ timeout: 10_000 });
   });
 });
@@ -533,8 +533,8 @@ test.describe("il calendario si apre dalla sua tessera", () => {
       await page.keyboard.press("Meta+k");
       await expect(palette).toBeVisible({ timeout: 2_000 });
     }).toPass({ timeout: 20_000 });
-    await palette.getByRole("textbox").first().fill("Calendario");
-    await palette.getByTestId("palette-home-calendar").click();
+    await palette.getByTestId("browser-new-tab-input").fill("Calendario");
+    await palette.locator('[data-testid="new-tab-row"][data-kind="place"][data-value="calendar"]').click();
     await expect(palette).toHaveCount(0);
     const panel = page.getByTestId("home-panel-calendar");
     await expect(panel).toBeVisible();
@@ -698,7 +698,7 @@ test.describe("i predefiniti della board aprono i provider accanto al loro selet
       await expect(page.getByTestId("project-window")).toBeVisible({ timeout: 15_000 });
       if (!(await page.getByTestId("kanban-board").isVisible().catch(() => false))) {
         // The «+» that has a Board entry: the window's own, whichever it is.
-        const item = await openAddMenuItem(page, "pane-add-menu-kanban");
+        const item = await openAddMenuItem(page, "new-tab-create-kanban");
         await item.click();
       }
       const board = page.getByTestId("kanban-board");
