@@ -13,6 +13,9 @@ beforeEach(() => {
   db = new Database(":memory:");
   const file = readdirSync(migrations).find((f) => f.endsWith("-session-handoffs.sql"))!;
   db.exec(readFileSync(join(migrations, file), "utf8"));
+  // The HTTP door refuses a card that does not exist.
+  db.run("CREATE TABLE tasks (id TEXT PRIMARY KEY)");
+  db.run("INSERT INTO tasks (id) VALUES ('C')");
 });
 
 describe("handoff", () => {

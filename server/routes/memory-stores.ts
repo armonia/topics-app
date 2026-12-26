@@ -77,7 +77,11 @@ export function createMemoryStoresRouter(ctx: Pick<AppContext, "json" | "db">, d
         }
         if (typeof body.body !== "string" || !body.body.trim()) return ctx.json({ error: "body required" }, 400);
         const str = (v: unknown) => (typeof v === "string" && v ? v : null);
-        return ctx.json(createHandoff(ctx.db, { fromSession: str(body.fromSession), toSession: str(body.toSession), toCard: str(body.toCard), body: body.body }));
+        const toSession = str(body.toSession);
+        const toCard = str(body.toCard);
+        // A handoff to a card that does not exist waits for nobody.
+        if (toCard && !ctx.db.query("SELECT 1 FROM tasks WHERE id = ?").get(toCard)) return ctx.json({ error: "unknown card" }, 404);
+        return ctx.json(createHandoff(ctx.db, { fromSession: str(body.fromSession), toSession, toCard, body: body.body }));
       }
       if (method === "GET" && pathname === "/api/handoffs/next") {
         const handoff = takeNextHandoff(ctx.db, { session: url.searchParams.get("session"), card: url.searchParams.get("card") });
