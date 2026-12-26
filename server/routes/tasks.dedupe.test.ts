@@ -2,7 +2,7 @@
  * A request that repeats an OPEN card is absorbed by that card: 200 with
  * `deduped: true`, a service comment carrying the repeated text, no new card.
  * A merely similar title keeps the 409, a finished card is history.
- * @covers BOARD-DEDUPE-01
+ * @covers BOARD-DEDUPE-01, BOARD-RECUR-01
  */
 import { describe, expect, test, beforeEach, afterEach } from "bun:test";
 import type { Database } from "bun:sqlite";
