@@ -194,7 +194,11 @@ test("salute: il server Rust che non resta in piedi porta al suo interruttore (R
   await stage(page, [{ id: "rust-front-down:boot", type: "rust-front-down", severity: "error", sentence: "The Rust front server is switched on but not running.", vars: {}, destination: { section: "performance" } }]);
   const row = page.getByTestId("system-health-row");
   await expect(row).toContainText("Rust");
+  for (const width of [375, 768, 3440, 1440]) {
+    await page.setViewportSize({ width, height: width === 375 ? 812 : 1000 });
+    await expect(row).toBeVisible();
+    await page.screenshot({ path: `test-results/visual-proof/rust-front-health-${width}.png` });
+  }
   await row.getByTestId("system-health-open").click();
   await expect(page.getByTestId("perf-rust-front")).toBeVisible({ timeout: 15_000 });
-  await page.screenshot({ path: "test-results/visual-proof/rust-front-health-1440.png" });
 });
