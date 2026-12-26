@@ -25,6 +25,14 @@ export interface FeedbackItem {
   text: string;
 }
 
+/**
+ * A line a machine writes under the person's name: the channels bridge noting
+ * the Discord thread it opened. Rows signed `user` are already in old threads,
+ * so the signature alone cannot tell. Only the bare line: any word around it is
+ * somebody speaking.
+ */
+const MACHINE_LINE = /^Thread Discord «[^\n]*»:\s*https:\/\/discord(?:app)?\.com\/channels\/\S+$/;
+
 const tagOf = (id: string) => `f:${id.replace(/[^a-zA-Z0-9]/g, "").slice(0, TAG_LENGTH)}`;
 
 export interface ThreadComment {
@@ -49,7 +57,7 @@ export function pickFeedback(thread: ThreadComment[]): FeedbackItem[] {
       return who === "user" || who.startsWith(GUEST_AUTHOR_PREFIX);
     })
     .map((c) => ({ tag: tagOf(c.id), commentId: c.id, text: c.content.replace(/```zone[\s\S]*?```/g, "").trim() }))
-    .filter((f) => f.text.length >= MIN_FEEDBACK_CHARS);
+    .filter((f) => f.text.length >= MIN_FEEDBACK_CHARS && !MACHINE_LINE.test(f.text));
 }
 
 /** Same, read from the database. */
