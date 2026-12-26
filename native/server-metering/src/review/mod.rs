@@ -11,6 +11,10 @@ mod js;
 mod nocode;
 mod pass;
 mod replay;
+mod reviewer;
+#[cfg(test)]
+mod reviewer_tests;
+mod screens;
 mod sense;
 mod system;
 

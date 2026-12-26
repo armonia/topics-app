@@ -110,6 +110,11 @@ pub fn card_owners(db: &Connection, card_id: &str, board_auto_merge: bool) -> ru
     })
 }
 
+/// The card itself asked for the AI's review (`reviewChosenOnCard`).
+pub fn review_chosen_on_card(db: &Connection, card_id: &str) -> rusqlite::Result<bool> {
+    Ok(has_tables(db)? && exists(db, "SELECT 1 FROM card_step_owners WHERE card_id = ? AND step = 'review' AND owner != 'person'", card_id)?)
+}
+
 fn conflict_asked(db: &Connection, card_id: &str, owners: &StepOwners) -> rusqlite::Result<bool> {
     Ok(owners.conflict == "ai_ask" && has_tables(db)? && exists(db, "SELECT 1 FROM card_step_log WHERE card_id = ? AND step = 'conflict_by_ai'", card_id)?)
 }
