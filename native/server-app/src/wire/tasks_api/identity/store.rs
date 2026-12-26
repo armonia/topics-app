@@ -97,7 +97,7 @@ pub(super) fn machine_get(env: &Env, id: &str) -> Answer {
 }
 
 /// `machineStore.upsertLocal().id`.
-pub(super) fn local_machine_id(env: &Env) -> Result<String, PortError> {
+pub(in crate::wire::tasks_api) fn local_machine_id(env: &Env) -> Result<String, PortError> {
     let (store, runtime) = machines(env, "server-fleet::MachineStore::upsert_local")?;
     let local = runtime.block_on(store.upsert_local()).map_err(|e| PortError::new(format!("{e:?}")))?;
     local.id.as_str().map(str::to_string).ok_or_else(|| PortError::new("the local machine has no id"))
