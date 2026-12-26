@@ -11,6 +11,7 @@ import { useMobile } from '../../hooks/useMobile';
 import { useLongPress, openContextMenuAt } from '../../hooks/useLongPress';
 import { hoverRevealClass } from '../../lib/hoverReveal';
 import { errMessage } from '../../lib/errMessage';
+import { useT } from '../../hooks/useT';
 
 interface Branch {
   name: string;
@@ -32,6 +33,7 @@ interface BranchListProps {
 }
 
 export function BranchList({ projectPath, onBranchSwitch, remotes, onAddRemote, onRemoveRemote }: BranchListProps) {
+  const tr = useT();
   const [branches, setBranches] = useState<Branch[]>([]);
   const [loading, setLoading] = useState(true);
   const [switching, setSwitching] = useState<string | null>(null);
@@ -247,14 +249,14 @@ export function BranchList({ projectPath, onBranchSwitch, remotes, onAddRemote, 
           <button
             onClick={() => setShowNewInput(!showNewInput)}
             className="p-0.5 rounded hover:bg-app-hover text-app-text-tertiary hover:text-primary transition-colors"
-            title="New branch"
+            title={tr('names.newBranch')}
           >
             <Plus size={10} />
           </button>
           <button
             onClick={loadBranches}
             className="p-0.5 rounded hover:bg-app-hover text-app-text-tertiary"
-            title="Refresh branches"
+            title={tr('names.refreshBranches')}
           >
             <RefreshCw size={10} />
           </button>
@@ -318,7 +320,7 @@ export function BranchList({ projectPath, onBranchSwitch, remotes, onAddRemote, 
               <button
                 onClick={() => setShowRemoteInput(!showRemoteInput)}
                 className="p-0.5 rounded hover:bg-app-hover text-app-text-tertiary hover:text-primary transition-colors"
-                title="Add remote"
+                title={tr('names.addRemote')}
               >
                 <Plus size={10} />
               </button>
@@ -445,6 +447,7 @@ function BranchRow({ branch, switching, deleting, onCheckout, onDelete, onOpenMe
   onDelete: () => void;
   onOpenMenu: (x: number, y: number) => void;
 }) {
+  const tr = useT();
   const { isTouch, hasHover } = useMobile();
   const press = useLongPress(openContextMenuAt, { enabled: isTouch && !branch.current });
   const deleteReveal = hoverRevealClass(hasHover);
@@ -491,7 +494,7 @@ function BranchRow({ branch, switching, deleting, onCheckout, onDelete, onOpenMe
           data-testid="branch-delete"
           onClick={e => { e.stopPropagation(); onDelete(); }}
           className={`ml-auto p-0.5 rounded hover:bg-red-100 dark:hover:bg-red-900/30 text-app-text-muted hover:text-red-500 flex-shrink-0 ${deleteReveal}`}
-          title={`Delete ${branch.name}`}
+          title={tr('names.deleteNamed', { name: branch.name })}
         >
           {deleting ? (
             <Spinner size="xs" tone="current" className="text-red-500" />
@@ -552,6 +555,7 @@ function RemoteRow({ remote, canRemove, onRemove, onOpenMenu }: {
   onRemove: () => void;
   onOpenMenu: (x: number, y: number) => void;
 }) {
+  const tr = useT();
   const { isTouch, hasHover } = useMobile();
   const press = useLongPress(openContextMenuAt, { enabled: isTouch && canRemove });
   const removeReveal = hoverRevealClass(hasHover, 'remote');
@@ -578,7 +582,7 @@ function RemoteRow({ remote, canRemove, onRemove, onOpenMenu }: {
           data-testid="remote-remove"
           onClick={e => { e.stopPropagation(); onRemove(); }}
           className={`ml-auto p-0.5 rounded hover:bg-red-100 dark:hover:bg-red-900/30 text-app-text-muted hover:text-red-500 flex-shrink-0 ${removeReveal}`}
-          title={`Remove ${remote.name}`}
+          title={tr('names.removeNamed', { name: remote.name })}
         >
           <Trash2 size={10} />
         </button>

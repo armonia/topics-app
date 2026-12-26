@@ -1,4 +1,5 @@
 import { WorkMeter } from './WorkMeter';
+import { isComposingKey } from '../../lib/isComposingKey';
 import { cardWork } from '../../lib/meterReading';
 import { useState } from 'react';
 import { useT } from '../../hooks/useT';
@@ -11,8 +12,7 @@ import { Menu } from '../Shared/Menu';
 import { StatusIcon, QueueReasonChip } from './atoms';
 import { POPOVER_ITEM } from '@/lib/popoverStyles';
 import { STATUS_CHIP } from '@/lib/statusVisual';
-import { TaskSessionWeight } from './TaskSessionWeight';
-import { CardConsumption } from '../Processes/SessionConsumption';
+import { TaskAgents, TaskUsage } from './TaskUsage';
 import { SectionHeader } from './sectionAccordion';
 import { ChatMarkdown } from '../ChatMarkdown';
 import { TaskModelSelector } from '../Shared/ModelSelector/TaskModelSelector';
@@ -379,7 +379,7 @@ export function MetadataCard({ boardDispatchModel, busy, changeAutoMergeIntent, 
 export function DescriptionCard({ descOpen, locale, saveField, task, toggleDescOpen, tr }: {
   descOpen: boolean;
   locale: Locale;
-  saveField: (patch: UpdateTaskBody) => Promise<void>;
+  saveField: (patch: UpdateTaskBody) => Promise<boolean>;
   task: BoardTask | null;
   toggleDescOpen: () => void;
   tr: (key: string, vars?: Record<string, string | number>) => string;
@@ -462,7 +462,7 @@ export function DescriptionCard({ descOpen, locale, saveField, task, toggleDescO
  * often a command, where `*` and `_` are part of what has to be run.
  */
 function BarCard({ saveField, task, tr }: {
-  saveField: (patch: UpdateTaskBody) => Promise<void>;
+  saveField: (patch: UpdateTaskBody) => Promise<boolean>;
   task: BoardTask;
   tr: (key: string, vars?: Record<string, string | number>) => string;
 }) {
@@ -540,7 +540,7 @@ export function SubtasksCard({ addSubtask, addingSub, children, doneCount, onOpe
                 value={subDraft} disabled={addingSub}
                 autoFocus={subtaskComposerOpen && children.length === 0}
                 onChange={(e) => setSubDraft(e.target.value)}
-                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addSubtask(); } }}
+                onKeyDown={(e) => { if (e.key === 'Enter' && !isComposingKey(e.nativeEvent)) { e.preventDefault(); addSubtask(); } }}
                 placeholder={tr('board.task.addSubtaskPlaceholder')}
                 className="w-full rounded bg-black/5 dark:bg-white/5 px-2 py-1 text-compact leading-4 text-app-text outline-none placeholder:text-app-placeholder disabled:opacity-60"
               />
@@ -584,7 +584,7 @@ export function TaskDetailsPanel({ addSubtask, addingSub, boardDispatchModel, bu
   prioBtnRef: RefObject<HTMLButtonElement | null>;
   prioMenuOpen: boolean;
   projectId: string;
-  saveField: (patch: UpdateTaskBody) => Promise<void>;
+  saveField: (patch: UpdateTaskBody) => Promise<boolean>;
   setLabelMenuOpen: Dispatch<SetStateAction<boolean>>;
   setModelMenuOpen: Dispatch<SetStateAction<boolean>>;
   setNodeMenuOpen: Dispatch<SetStateAction<boolean>>;
@@ -612,11 +612,9 @@ detailsOpen && task ? (
           <WorkMeter size="detail" work={cardWork(task)} />
         </section>
       )}
+      <TaskAgents task={task} />
+      <TaskUsage task={task} />
       <BarCard saveField={saveField} task={task} tr={tr} />
-      {/* What the running session costs (tokens, tokens per second, CPU, memory), read from the
-          same answer as the load screen and the Processes view. Nothing while it is not running. */}
-      {task.status === 'in_progress' && <div className="px-3 pt-3"><CardConsumption cardId={task.id} /></div>}
-      {(task.agentTokens > 0 || task.agentCacheReadTokens > 0) && <div className="px-3 pt-3"><TaskSessionWeight assignedTopicId={task.assignedTopicId} counterTokens={task.agentTokens} cacheReadTokens={task.agentCacheReadTokens} costCents={task.agentCostCents} /></div>}
       <MetadataCard boardDispatchModel={boardDispatchModel} busy={busy} changeAutoMergeIntent={changeAutoMergeIntent} changeModel={changeModel} changeNode={changeNode}
         changePriority={changePriority} changeTopicsRouting={changeTopicsRouting} drawerRouting={drawerRouting} labelBtnRef={labelBtnRef}
         labelMenuOpen={labelMenuOpen} machines={machines} modelBtnRef={modelBtnRef} modelMenuOpen={modelMenuOpen} modelTrigger={modelTrigger}

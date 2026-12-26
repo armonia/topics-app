@@ -84,7 +84,9 @@ test.describe("the reasoning shows in the language of the chat", () => {
 
     const row = page.getByTestId("reasoning-row").last();
     const body = row.getByTestId("reasoning-body");
-    const toggle = row.getByTestId("reasoning-original-toggle");
+    // Without a header, «Original» lives in the message menu.
+    const bubble = page.getByTestId("chat-message").last();
+    const toggle = bubble.getByTestId("reasoning-original-toggle");
     // Live: nothing translates while the model writes, the row shows the original.
     await expect(body).toContainText("First I need to read the failing test", { timeout: 15_000 });
     await expect(toggle).toHaveCount(0);
@@ -99,6 +101,7 @@ test.describe("the reasoning shows in the language of the chat", () => {
     await expect(body).toContainText("Poi controllerò il file di migrazione per la nuova colonna.");
     await expect(body).toContainText("Dopo di che si può scrivere la risposta.");
     await expect(body).not.toContainText("First I need");
+    await bubble.hover();
     await expect(toggle).toBeVisible();
 
     const proofDir = process.env.THINKING_PROOF_DIR;
@@ -110,10 +113,12 @@ test.describe("the reasoning shows in the language of the chat", () => {
       if (proofDir) copyFileSync(path, join(proofDir, `${name}.png`));
     };
     await shot("riga-tradotta");
+    await bubble.hover();
     await toggle.click();
     await expect(body).toContainText("First I need to read the failing test");
     await expect(body).not.toContainText("Prima devo leggere");
     await shot("riga-originale");
+    await bubble.hover();
     await toggle.click();
     await expect(body).toContainText("Prima devo leggere il test che fallisce");
 

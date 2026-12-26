@@ -257,7 +257,7 @@ describe("claude-code provider · ask-user-tool flow", () => {
           type: "tool_use",
           id: "toolu_ask",
           name: "mcp__topics__ask_user_question",
-          input: { questions: [{ question: "Quale?", header: "H", options: [{ label: "A" }] }] },
+          input: { questions: [{ class: "decision", question: "Quale?", header: "H", options: [{ label: "A" }] }] },
         }],
       },
     });

@@ -677,6 +677,8 @@ export interface BoardTask extends CardWorkFields {
    *  agentTokens = input+output+cacheWrite (dedup by API message id); cache
    *  READS ride separately — the context re-read pressure, not "work" tokens. */
   agentMs: number;
+  /** Times an agent was sent on it since it last got somewhere: from the second, the card says so. */
+  dispatchAttempts?: number;
   agentTokens: number;
   agentCacheReadTokens: number;
   /** The agent's spend on this card, in USD cents. Priced by the server (the

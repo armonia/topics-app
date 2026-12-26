@@ -112,7 +112,7 @@ export function ContextMenu({ x, y, topic, onClose, onUpdate, onDelete, isPinned
   // right-clicked row. Its levels are `SubmenuItem`s: the menu used to swap its
   // own content, with no way back and a different width at each step.
   return (
-    <ContextMenuPortal open x={x} y={y} onClose={onClose} ariaLabel={`Azioni per ${topic.name}`}>
+    <ContextMenuPortal open x={x} y={y} onClose={onClose} ariaLabel={tr('names.actionsFor', { name: topic.name })}>
       {/* STOP FIRST, ARCHIVE AFTER: the trailing rail's order
           (`rowCommandSequence`), said here by which row comes first. Shown
           only while a turn is working, because a row with nothing to stop
@@ -212,7 +212,7 @@ function ColorLevel({ topic, onPick }: { topic: Topic; onPick: (color: string) =
           <button
             key={color}
             onClick={() => onPick(color)}
-            aria-label={`Colore ${color}`}
+            aria-label={tr('names.color', { color })}
             aria-pressed={chosen === color}
             className={`h-8 w-8 coarse:h-9 coarse:w-9 rounded-full border-2 transition-transform hover:scale-110 ${
               chosen === color ? 'border-[#1a1a1a] dark:border-[#e5e5e5] scale-110' : 'border-transparent'

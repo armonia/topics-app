@@ -51,7 +51,6 @@ const FIRST_RUN_IT: Dict = {
   'firstRun.model': 'Modello dichiarato: {model}',
   'firstRun.keyPresent': 'La chiave richiesta è già disponibile.',
   'firstRun.keyMissing': 'Aggiungi una chiave API per usare questo provider.',
-  'firstRun.noKeyNeeded': 'Questo provider non richiede una chiave API.',
   'firstRun.remote': 'Da fuori casa',
   'firstRun.remoteHint': 'Topics funziona senza account. Collega un account per raggiungerlo da un altro dispositivo.',
   'firstRun.account': 'Apri Account',
