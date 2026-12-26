@@ -698,10 +698,15 @@ export function createE2eRouter(ctx: AppContext, hooks: E2eRouterHooks = {}): Ro
     const sessionRow = /^\/api\/test\/topics\/([^/]+)\/session-row$/.exec(pathname);
     if (method === "POST" && sessionRow) {
       const body = (await req.json().catch(() => null)) as
-        { role?: string; content?: string; blocks?: unknown[] } | null;
+        { role?: string; content?: string; blocks?: unknown[]; claudeSessionId?: string } | null;
       const role = body?.role === "user" ? "user" : "assistant";
       const topic = ctx.getTopicById(decodeURIComponent(sessionRow[1]));
       if (!topic) return json({ error: "Topic not found" }, 404);
+      // The engine session the row came from: what a real turn records, and what names its transcript.
+      if (body?.claudeSessionId) {
+        const at = new Date().toISOString();
+        ctx.db.run("INSERT OR REPLACE INTO claude_code_sessions (session_key, claude_session_id, created_at, updated_at) VALUES (?, ?, ?, ?)", [topic.sessionKey, body.claudeSessionId, at, at]);
+      }
       const stored = ctx.appendLocalMessage(
         topic.sessionKey, role, body?.content ?? "",
         undefined,

@@ -1,0 +1,244 @@
+/**
+ * DELETE A CHAT FOREVER: messages, reasoning, tool calls, attachments, voice
+ * notes, screenshots, chat memory, engine transcripts and search entries.
+ *
+ * ORDER IS THE CONTRACT. What lives on disk goes first, and the database rows
+ * only when every piece of it is gone: a failure leaves a chat that is still
+ * listed, says which piece would not go, and can be deleted again. It is never
+ * reported «deleted» half done.
+ *
+ * A person's gesture only (routes/delete-chat.ts): no agent tool, no sweep and
+ * no scheduled job calls this.
+ */
+import type { Database } from "bun:sqlite";
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
+import type { Topic } from "../types";
+import { forgetSubject } from "../attention/store";
+import { dropResourceGrants } from "../lib/grants-query";
+import { topicSubject } from "../../shared/attention";
+import type { MemoryStore } from "../memory/stores";
+import { collectChatFiles, type ChatFileRoots, type ChatFiles } from "../lib/chat-files";
+import { chatMemoryCards, removeMemoryCard, type ChatMemoryCards } from "../lib/chat-memory-cards";
+import { removeTranscripts, unreachableEngines, type EngineSession, type TranscriptHomes } from "../lib/chat-transcripts";
+import type { DeletionFailure, DeletionPart } from "../../shared/delete-chat";
+
+export interface DeleteChatDeps {
+  db: Database;
+  roots: ChatFileRoots;
+  /** `<state>/memory`, one `<topicId>.md` per chat. */
+  topicMemoryDir: string;
+  /** The legacy gateway transcripts folder (`sessions.json` plus one `.jsonl` each), searched by ⌘K. */
+  legacySessionsDir: string;
+  /** The legacy per-chat message file, when this chat still has one. */
+  legacyMessagesFile: (sessionKey: string) => string;
+  sessionTokenFile: (sessionKey: string) => string;
+  transcripts: TranscriptHomes;
+  memoryStores: () => MemoryStore[];
+  /** The auto-memory folder of the chat's working directory. */
+  memoryHome: (topic: Topic) => string | null;
+  browserContextOf: (topic: Topic) => string | null;
+  turnRunning: (sessionKey: string) => boolean;
+  /** Stops the turn, the chat's commands and its engine process. */
+  stopWork: (topic: Topic) => Promise<void>;
+  /** Closes the chat for every window, as archiving does (tabs, unread, asks). */
+  closeChat: (topicId: string) => { purgeError?: string };
+  /** Drops what only lives in the server's memory (context snapshots, checkpoints). */
+  forget: (topic: Topic) => Promise<void>;
+}
+
+const CHILDREN_SQL = `
+  SELECT session_key FROM subagents WHERE parent_session_key = $key AND session_key IS NOT NULL
+  UNION SELECT session_key FROM topics WHERE parent_id = $id
+  UNION SELECT session_key FROM chat_forks WHERE parent_topic_id = $id`;
+
+function childChats(db: Database, topic: Topic): number {
+  return (db.query(CHILDREN_SQL).all({ $key: topic.sessionKey, $id: topic.id }) as unknown[]).length;
+}
+
+/** Every engine session this chat had, leaving out an id another chat also recorded. */
+export function chatEngineSessions(db: Database, sessionKey: string): EngineSession[] {
+  const rows = db.query(
+    `SELECT engine, session_id AS sessionId FROM engine_session_log WHERE session_key = $key
+     UNION SELECT 'claude-code', claude_session_id FROM subagents
+       WHERE parent_session_key = $key AND session_key IS NULL AND runtime = 'claude-code' AND claude_session_id IS NOT NULL
+     UNION SELECT 'claude-code', branch_ref FROM chat_forks WHERE session_key = $key AND runtime = 'claude-cli' AND branch_ref IS NOT NULL`,
+  ).all({ $key: sessionKey }) as EngineSession[];
+  const jsonl = (db.query("SELECT jsonl_path AS path FROM claude_code_sessions WHERE session_key = ? AND jsonl_path IS NOT NULL").get(sessionKey) as { path: string } | null)?.path;
+  if (jsonl) rows.push({ engine: "claude-code", sessionId: basename(jsonl, ".jsonl") });
+  const elsewhere = db.query("SELECT 1 FROM engine_session_log WHERE session_id = ? AND session_key != ? LIMIT 1");
+  const seen = new Set<string>();
+  return rows.filter((r) => {
+    const id = `${r.engine}:${r.sessionId}`;
+    if (seen.has(id) || elsewhere.get(r.sessionId, sessionKey)) return false;
+    seen.add(id);
+    return true;
+  });
+}
+
+function memoryCardsOf(deps: DeleteChatDeps, topic: Topic, sessions: EngineSession[]): ChatMemoryCards {
+  return chatMemoryCards(deps.memoryStores(), new Set(sessions.map((s) => s.sessionId)), deps.memoryHome(topic));
+}
+
+export interface DeletionSurvey {
+  messages: number;
+  files: ChatFiles;
+  childChats: number;
+  turnRunning: boolean;
+  cards: ChatMemoryCards;
+  unreachableEngines: string[];
+}
+
+export async function surveyChatDeletion(deps: DeleteChatDeps, topic: Topic): Promise<DeletionSurvey> {
+  const sessions = chatEngineSessions(deps.db, topic.sessionKey);
+  return {
+    messages: (deps.db.query("SELECT COUNT(*) AS n FROM messages WHERE session_key = ?").get(topic.sessionKey) as { n: number }).n,
+    files: await collectChatFiles(deps.db, deps.roots, { topicId: topic.id, sessionKey: topic.sessionKey, browserContextId: deps.browserContextOf(topic) }),
+    childChats: childChats(deps.db, topic),
+    turnRunning: deps.turnRunning(topic.sessionKey),
+    cards: memoryCardsOf(deps, topic, sessions),
+    unreachableEngines: unreachableEngines(sessions),
+  };
+}
+
+function removeFiles(paths: readonly string[]): void {
+  for (const path of paths) rmSync(path, { force: true });
+  const left = paths.find((p) => existsSync(p));
+  if (left) throw new Error(`still on disk: ${left}`);
+}
+
+/** ⌘K still reads the legacy gateway transcripts: the chat's entry and files go. */
+function removeLegacySearchEntry(dir: string, sessionKey: string): void {
+  const store = join(dir, "sessions.json");
+  if (!existsSync(store)) return;
+  const entries = JSON.parse(readFileSync(store, "utf8")) as Record<string, { sessionId?: unknown }>;
+  const id = entries[sessionKey]?.sessionId;
+  if (!(sessionKey in entries)) return;
+  if (typeof id === "string" && /^[a-zA-Z0-9_-]+$/.test(id)) removeFiles([join(dir, `${id}.jsonl`), join(dir, `${id}.jsonl.gz`)]);
+  delete entries[sessionKey];
+  const tmp = `${store}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(entries, null, 2));
+  renameSync(tmp, store);
+}
+
+/** Tables holding rows of one chat, keyed by its session key. */
+const BY_SESSION_KEY = [
+  "messages", "active_branches", "activity_log", "agent_sessions", "card_outcome_told", "channel_recalls",
+  "chat_move_grants", "chat_tool_limits", "chat_forks", "claude_code_sessions", "codex_sessions", "muse_sessions",
+  "provider_sessions", "compaction_markers", "engine_session_log", "heartbeats", "mentions", "owed_answers",
+  "pr_waits", "resend_counts", "session_context", "command_runs",
+];
+
+/** The same, keyed by topic id. */
+const BY_TOPIC_ID = [
+  "agent_assignments", "chat_close_declarations", "compaction_markers", "memory", "open_questions", "system_chats",
+  "topic_context_files", "topic_disabled_sources", "topic_goals", "topic_pinned_messages", "unread",
+];
+
+/** A card outlives the chat it points at: the link goes, the card stays. */
+const UNLINK: Array<[table: string, column: string]> = [
+  ["tasks", "assigned_topic_id"], ["tasks", "created_by_topic_id"], ["tasks", "origin_topic_id"],
+  ["tasks", "channel_topic_id"], ["tasks", "topic_id"], ["tasks", "chat_id"], ["task_attempts", "topic_id"],
+  ["terminal_sessions", "topic_id"],
+];
+
+/** The rows of the chat, in one transaction, with the freed pages zeroed so the text does not linger in the file. */
+function removeRows(db: Database, topic: Topic): void {
+  const key = topic.sessionKey;
+  const id = topic.id;
+  const secure = (db.query("PRAGMA secure_delete").get() as { secure_delete: number }).secure_delete;
+  db.run("PRAGMA secure_delete = ON");
+  try {
+    db.transaction(() => {
+      // A fork not started yet would resume this chat's transcript, which is gone: it starts from its own copy.
+      db.run("DELETE FROM chat_forks WHERE parent_topic_id = ?", [id]);
+      for (const [table, column] of UNLINK) db.run(`UPDATE ${table} SET ${column} = NULL WHERE ${column} = ?`, [id]);
+      for (const table of ["subagent_reported_turns", "subagent_started_turns", "subagent_remote_spend"]) {
+        db.run(`DELETE FROM ${table} WHERE subagent_id IN (SELECT id FROM subagents WHERE parent_session_key = ?1 OR session_key = ?1)`, [key]);
+      }
+      // The children stay, on their own: only the link goes.
+      db.run("DELETE FROM subagents WHERE parent_session_key = ?1 OR session_key = ?1", [key]);
+      db.run("DELETE FROM subagent_cap_raise WHERE parent_session_key = ?", [key]);
+      db.run("DELETE FROM handoffs WHERE from_session = ?1 OR to_session = ?1", [key]);
+      db.run("DELETE FROM chat_close_handoffs WHERE from_topic_id = ?1 OR to_topic_id = ?1", [id]);
+      // The spend stays counted; nothing in it names the chat any more.
+      db.run("UPDATE usage_records SET topic_id = NULL, label = NULL WHERE session_key = ?", [key]);
+      for (const table of BY_SESSION_KEY) db.run(`DELETE FROM ${table} WHERE session_key = ?`, [key]);
+      for (const table of BY_TOPIC_ID) db.run(`DELETE FROM ${table} WHERE topic_id = ?`, [id]);
+      db.run("DELETE FROM topic_links WHERE source_id = ?1 OR target_id = ?1", [id]);
+      db.run("DELETE FROM notification_log WHERE target_id = ?1 OR target_id = ?2", [id, key]);
+      forgetSubject(topicSubject(id), db);
+      dropResourceGrants(db, "topic", id);
+      db.run("DELETE FROM share_links WHERE resource_type = 'topic' AND resource_id = ?", [id]);
+      db.run("DELETE FROM retirements WHERE ref_id = ?", [id]);
+      db.run("DELETE FROM ui_state WHERE instr(key, ?) > 0", [id]);
+      db.run("INSERT OR REPLACE INTO deleted_chats (session_key, deleted_at) VALUES (?, ?)", [key, new Date().toISOString()]);
+      db.run("DELETE FROM topics WHERE id = ?", [id]);
+    })();
+  } finally {
+    db.run(`PRAGMA secure_delete = ${secure}`);
+  }
+  // The WAL still holds the pages as they were before.
+  db.run("PRAGMA wal_checkpoint(TRUNCATE)");
+}
+
+export interface DeleteChatOptions {
+  /** The cards the person ticked. Only ones born from this chat are honoured. */
+  cards: ReadonlyArray<{ storeId: string; file: string }>;
+}
+
+export async function deleteChatForever(deps: DeleteChatDeps, topic: Topic, options: DeleteChatOptions): Promise<{ ok: true } | { ok: false; failures: DeletionFailure[] }> {
+  const fail = (part: DeletionPart, err: unknown) => ({ part, detail: err instanceof Error ? err.message : String(err) });
+
+  try {
+    await deps.stopWork(topic);
+  } catch (err) {
+    return { ok: false, failures: [fail("turn", err)] };
+  }
+  if (deps.turnRunning(topic.sessionKey)) return { ok: false, failures: [{ part: "turn", detail: "the running turn did not stop" }] };
+
+  const sessions = chatEngineSessions(deps.db, topic.sessionKey);
+  const failures: DeletionFailure[] = [];
+  const step = async (part: DeletionPart, run: () => void | Promise<void>) => {
+    try {
+      await run();
+    } catch (err) {
+      console.error(`[delete-chat] ${topic.id}: ${part} would not go:`, err);
+      failures.push(fail(part, err));
+    }
+  };
+
+  // Read before anything goes: the cards are told apart by the sessions, the files by the messages.
+  const wanted = new Set(options.cards.map((c) => `${c.storeId}\n${c.file}`));
+  await step("memoryCards", () => {
+    if (!wanted.size) return;
+    const born = memoryCardsOf(deps, topic, sessions).cards.filter((c) => wanted.has(`${c.storeId}\n${c.file}`));
+    const stores = deps.memoryStores();
+    for (const card of born) {
+      const store = stores.find((s) => s.id === card.storeId);
+      if (store) removeMemoryCard(store, card.file);
+    }
+  });
+  await step("files", async () => {
+    const files = await collectChatFiles(deps.db, deps.roots, { topicId: topic.id, sessionKey: topic.sessionKey, browserContextId: deps.browserContextOf(topic) });
+    removeFiles(files.own);
+    // The chat's context folder, once nothing somebody else uses is left in it.
+    const contextFolder = join(deps.roots.contextDir, topic.id);
+    if (!files.shared.some((p) => p.startsWith(contextFolder))) rmSync(contextFolder, { recursive: true, force: true });
+  });
+  await step("transcript", () => removeTranscripts(deps.transcripts, sessions));
+  await step("memory", () => removeFiles([join(deps.topicMemoryDir, `${topic.id}.md`)]));
+  await step("search", () => {
+    removeLegacySearchEntry(deps.legacySessionsDir, topic.sessionKey);
+    removeFiles([deps.legacyMessagesFile(topic.sessionKey), deps.sessionTokenFile(topic.sessionKey)]);
+  });
+  if (failures.length) return { ok: false, failures };
+
+  await step("database", async () => {
+    const closed = deps.closeChat(topic.id);
+    if (closed.purgeError) throw new Error(closed.purgeError);
+    await deps.forget(topic);
+    removeRows(deps.db, topic);
+  });
+  return failures.length ? { ok: false, failures } : { ok: true };
+}
