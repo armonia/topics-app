@@ -6,7 +6,8 @@
  * never empties their total before the renewals to come, spending first what
  * expires first. Each account gets a share of it, and the rate it actually burns
  * over the last hours is compared with that share. The same total, over what one
- * session burns, is how many sessions the cloud takes now (`CloudSessionLimit`).
+ * session burns, is how many sessions the cloud takes now (`CloudSessionLimit`);
+ * quota the current burn would leave unused raises that number.
  *
  * WHICH ACCOUNT takes a session is decided at every launch, over all of them
  * (`chooseCloudSeats`): the one with the most weekly quota per hour left to its
@@ -24,6 +25,7 @@ import { accountsFromHistory, MAX_READING_AGE_MS } from "./account-weeks";
 import { readHistory, usageHistoryFile, type QuotaHistorySample } from "./person-usage";
 import { ACCOUNT_QUOTA_THRESHOLD, type CloudAccountRow } from "../providers/claude-cloud/accounts";
 import { deviceTimeZone } from "../lib/device-time-zone";
+import { rememberedSessionCost, rememberSessionCost, type EndedSession } from "./cloud-pace-memory";
 
 const HOUR_MS = 3_600_000;
 /** How far back the burn rate is measured. */
@@ -38,8 +40,8 @@ export const PACE_BYPASS_PRIORITY = 3;
 export const YOUNG_SESSION_MS = 30 * 60_000;
 /** An account that reports no weekly reset has its whole window ahead. */
 const WEEK_HOURS = 168;
-/** Weekly points an hour one session is priced at while nothing measures it: on the dear side. */
-export const PRUDENT_SESSION_COST = 1;
+/** Weekly points an hour one session is priced at before any was ever measured: within the observed 0.35-0.74. */
+const PRUDENT_SESSION_COST = 0.5;
 /**
  * A measure outside these bounds says more about who else spends the account (or about sessions that
  * ended inside the window) than about one session.
@@ -211,6 +213,8 @@ export interface CloudSeat {
   /** Sessions alive on it, launches in flight included; `young` are those the burn rate cannot show yet. */
   live: number;
   young: number;
+  /** Sessions of it that ended lately: their burn is the cloud's, not the Mac's. */
+  ended?: EndedSession[];
   /** Weekly percent and reset read with the account's own token just now; null = unread. */
   sevenDay: number | null;
   weekResetsAtMs: number | null;
@@ -242,7 +246,7 @@ export interface CloudSessionLimit {
  */
 export function cloudSeats(
   rows: CloudAccountRow[],
-  loadOf: (name: string) => { live: number; young: number },
+  loadOf: (name: string) => { live: number; young: number; ended?: EndedSession[] },
   refusedUntil: (name: string) => number | null = () => null,
 ): CloudSeat[] {
   const repoBlock = (name: string) => {
@@ -297,36 +301,69 @@ function poolBurn(rows: Map<string, AccountPace>, s: CloudSeat): number {
   return burn ? (burn.points / burn.hours) * planWeight(s.tier) : 0;
 }
 
+/** Sessions of an account over its burn window: the old live ones whole, the ended ones for the part they ran. */
+function sessionsInBurn(rows: Map<string, AccountPace>, s: CloudSeat): { old: number; ended: number } {
+  const burn = rows.get(s.account)?.burn;
+  const toMs = burn ? burn.fromMs + burn.hours * HOUR_MS : 0;
+  const ran = burn ? (s.ended ?? []).reduce((sum, e) => sum + Math.max(0, Math.min(e.endedAt, toMs) - Math.max(e.startedAt, burn.fromMs)), 0) : 0;
+  return { old: s.live - s.young, ended: burn ? ran / (burn.hours * HOUR_MS) : 0 };
+}
+
 /**
  * What one cloud session burns in an hour, in pool points: the cheapest account observed. An account the
- * Mac and people also spend shows their burn too, so its average overprices a session. Null = no measure.
+ * Mac and people also spend shows their burn too, so its average overprices a session. With no session
+ * old enough to measure it, the last measure stands (`cloud-pace-memory.ts`); null = never measured.
  */
-function observedSessionCost(rows: Map<string, AccountPace>, seats: CloudSeat[]): number | null {
+function sessionCost(rows: Map<string, AccountPace>, seats: CloudSeat[]): { cost: number; measured: boolean } | null {
   const costs = seats.flatMap((s) => {
     const rate = poolBurn(rows, s);
-    const old = s.live - s.young;
-    return old > 0 && rate > 0 ? [rate / old] : [];
+    const { old, ended } = sessionsInBurn(rows, s);
+    return old > 0 && rate > 0 ? [rate / (old + ended)] : [];
   });
-  return costs.length ? Math.min(...costs) : null;
+  if (!costs.length) {
+    const kept = rememberedSessionCost();
+    return kept === null ? null : { cost: kept, measured: false };
+  }
+  const cost = Math.min(SESSION_COST_BOUNDS[1], Math.max(SESSION_COST_BOUNDS[0], Math.min(...costs)));
+  rememberSessionCost(cost);
+  return { cost, measured: true };
 }
 
 /**
  * The sessions the accounts' pace holds together: what they may all burn (a full 5-hour window included,
  * its sessions are still alive), less what the Mac and people burn (each account's rate beyond its own
- * cloud sessions), over what one session burns. At least one while there is something to spend: the per-account pace stops it in time.
+ * cloud sessions), over what one session burns. When the burn now running would leave quota unused, the
+ * old sessions plus what the unused pace pays for, if that is more. At least one while there is
+ * something to spend: the per-account pace stops it in time.
  */
 function sessionLimit(rows: Map<string, AccountPace>, pool: PoolAccount[], seats: CloudSeat[], nowMs: number): CloudSessionLimit | null {
   if (!pool.some((a) => a.canSpend)) return null;
   const total = [...poolShares(pool.map((a) => ({ ...a, canSpend: true })), nowMs).values()].reduce((sum, share) => sum + share, 0);
-  const observed = observedSessionCost(rows, seats);
-  const cost = observed === null ? PRUDENT_SESSION_COST : Math.min(SESSION_COST_BOUNDS[1], Math.max(SESSION_COST_BOUNDS[0], observed));
+  const known = sessionCost(rows, seats);
+  const cost = known?.cost ?? PRUDENT_SESSION_COST;
   const inPool = new Set(pool.map((a) => a.account));
-  const others = seats.filter((s) => inPool.has(s.account))
-    .reduce((sum, s) => sum + Math.max(0, poolBurn(rows, s) - (s.live - s.young) * cost), 0);
-  const sessions = total > 0 ? Math.max(1, Math.floor((total - others) / cost + 1e-6)) : 0;
+  const pooled = seats.filter((s) => inPool.has(s.account));
+  let others = 0;
+  let running = 0;
+  let old = 0;
+  // A burn nobody sampled is not an unused one.
+  let blind = !pooled.some((s) => rows.get(s.account)?.burn);
+  for (const s of pooled) {
+    const n = sessionsInBurn(rows, s);
+    old += n.old;
+    if (n.old > 0 && !rows.get(s.account)?.burn) blind = true;
+    others += Math.max(0, poolBurn(rows, s) - (n.old + n.ended) * cost);
+    running += Math.max(0, poolBurn(rows, s) - n.ended * cost);
+  }
+  const fit = (points: number) => Math.floor(points / cost + 1e-6);
+  const held = total > 0 ? Math.max(1, fit(total - others)) : 0;
+  const unused = blind || running >= total ? 0 : old + fit(total - running);
+  const sessions = total > 0 ? Math.max(held, unused) : 0;
   const round = (n: number) => Math.round(n * 10) / 10;
   const spentElsewhere = round(others) > 0 ? `, ${round(others)} li spendono già il Mac e le persone` : ""; // allow-italian: text a person reads
-  const reason = `il ritmo regge ${sessions} sessioni: ${round(total)} punti all'ora su tutti gli account${spentElsewhere}, ${Math.round(cost * 100) / 100} a sessione (${observed === null ? "valore prudente" : "misurati"})`; // allow-italian: text a person reads
+  const source = !known ? "valore prudente" : known.measured ? "misurati" : "ultimo misurato"; // allow-italian: text a person reads
+  const raised = sessions > held ? `, alzato per usare la quota che al ritmo di ora (${round(running)} punti all'ora) andrebbe persa` : ""; // allow-italian: text a person reads
+  const reason = `il ritmo regge ${sessions} sessioni: ${round(total)} punti all'ora su tutti gli account${spentElsewhere}, ${Math.round(cost * 100) / 100} a sessione (${source})${raised}`; // allow-italian: text a person reads
   return { sessions, live: seats.reduce((sum, s) => sum + s.live, 0), reason };
 }
 
@@ -350,7 +387,7 @@ const isFull = (limit: CloudSessionLimit | null): boolean => limit !== null && l
 export function chooseCloudSeats(pace: CloudPace | null, seats: CloudSeat[], nowMs: number): CloudChoice {
   const { rows, shares, pool } = rowsWithReadResets(pace, seats, nowMs);
   // The cheapest observed, so the projection holds only what clearly will not fit.
-  const cost = observedSessionCost(rows, seats);
+  const cost = sessionCost(rows, seats)?.cost ?? null;
   const usable = seats.filter((s) => !s.blocked).map((seat) => {
     const row = rows.get(seat.account);
     // 2 = the pace is judged, 1 = only the usage is known, 0 = nothing is.

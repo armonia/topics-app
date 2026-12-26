@@ -79,6 +79,10 @@ export const TOPIC_MEMORY: InstanceEntry = {
 export const CLAUDE_CLOUD_RUNS: InstanceEntry = {
   kind: "state", prefix: "state", root: "state", base: "", path: ".state/claude-cloud-runs.json", type: "file", accept: ["\\.state/claude-cloud-runs\\.json"],
 };
+/** The cloud pace's last measured session cost and the sessions that ended lately (`usage/cloud-pace-memory.ts`). */
+export const CLAUDE_CLOUD_PACE: InstanceEntry = {
+  kind: "state", prefix: "state", root: "state", base: "", path: ".state/claude-cloud-pace.json", type: "file", accept: ["\\.state/claude-cloud-pace\\.json"],
+};
 /** The messages the saving phase is holding back until the quota frees up: lost on the new primary, nobody would send them. */
 export const SAVING_HOLDS: InstanceEntry = {
   kind: "state", prefix: "state", root: "state", base: "", path: ".state/saving-holds.json", type: "file", accept: ["\\.state/saving-holds\\.json"],
@@ -119,7 +123,7 @@ export const KEPT_TRANSCRIPTS: InstanceEntry = {
 
 /** Every entry, in the order the bundle lists them. */
 export const INSTANCE_ENTRIES: readonly InstanceEntry[] = [
-  NODES, LICENSE_TOKEN, INSTALLATION_ID, TOPIC_MEMORY, CLAUDE_CLOUD_RUNS, VAPID_KEYS, AGENT_ENGINE, WAITING_ITEMS, DIGEST_STATE, SAVING_HOLDS,
+  NODES, LICENSE_TOKEN, INSTALLATION_ID, TOPIC_MEMORY, CLAUDE_CLOUD_RUNS, CLAUDE_CLOUD_PACE, VAPID_KEYS, AGENT_ENGINE, WAITING_ITEMS, DIGEST_STATE, SAVING_HOLDS,
   MEDIA, UPLOADS, CONTEXT_FILES, VIEWS, KEPT_TRANSCRIPTS,
 ];
 
