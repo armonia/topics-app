@@ -27,7 +27,7 @@ import { NewTabProject } from './NewTabProject';
 import { AddMenuIcon } from '../Shared/AddMenuIcon';
 import { buildAddMenuItems, type AddMenuItem } from '../Shared/addMenuItems';
 import { useToast } from '../Shared/Toast';
-import { toNavigableUrl } from '../../lib/browserNavUrl';
+import { webSearchUrl } from '../../lib/browserNavUrl';
 import {
   mergeLateRows, newFileCandidates, newTabCandidates, openFileCandidates, projectRows, scriptCommand, slugNewTabNoteName,
   webOnlyRows, wideResults, type NewTabCandidate, type WideGroupId,
@@ -387,7 +387,7 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
           verb: tr(c.at ? 'newTab.seen.verb' : 'newTab.url.verb'), detail: c.at ? tr('newTab.seen.when', { when: timeAgo(c.at) }) : undefined,
         };
       case 'web':
-        return { ...base, icon: <Globe size={ICON} />, verb: tr('newTab.web.verb'), text: tr('newTab.quoted', { text: c.query }), value: c.query, run: () => navigate(toNavigableUrl(c.query)) };
+        return { ...base, icon: <Globe size={ICON} />, verb: tr('newTab.web.verb'), text: tr('newTab.quoted', { text: c.query }), value: c.query, run: () => navigate(webSearchUrl(c.query)) };
       case 'file': {
         const folder = c.path.includes('/') ? c.path.slice(0, c.path.lastIndexOf('/')) : '';
         const root = c.root ?? projectPath;

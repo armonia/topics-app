@@ -27,8 +27,10 @@ export function NewTabFrame({ rootRef, testId, busy, over, tall, onPaste, field,
   children?: ReactNode;
 }) {
   return (
-    <div ref={rootRef} className="@container/newtab relative min-h-0 flex-1 overflow-auto bg-app-bg" data-testid={testId} onPaste={onPaste} aria-busy={busy}>
-      <div className={over ? 'w-full pb-4' : 'mx-auto w-full max-w-178 px-3 pb-8 pt-3 @xl/newtab:px-4 @xl/newtab:pt-28'}>
+    <div ref={rootRef} className={`${over ? '@container/newtab' : '[container:newtab/size]'} relative min-h-0 flex-1 overflow-auto bg-app-bg`} data-testid={testId} onPaste={onPaste} aria-busy={busy}>
+      {/* In the middle of the pane: 32rem is the page with its usual rows. Counted on the pane and
+          not on what is really below, or the field would jump when the rows land and at every letter. */}
+      <div className={over ? 'w-full pb-4' : 'mx-auto w-full max-w-178 px-3 pb-8 pt-3 @xl/newtab:px-4 @xl/newtab:pt-[max(3rem,calc((100cqh-32rem)/2))]'}>
         <div className={over ? 'sticky top-0 z-10 border-b border-app-border bg-surface has-[textarea:focus-visible]:ring-1 has-[textarea:focus-visible]:ring-inset has-[textarea:focus-visible]:ring-primary/60' : 'overflow-hidden rounded-lg border border-app-border bg-surface shadow-lg max-md:bg-app-input'}>
           <div className="flex min-h-13 items-start gap-2.5 px-3.5 py-2">
             <Search size={17} className={`flex-shrink-0 text-app-text-muted ${tall ? 'mt-3.5' : 'mt-2.5 coarse:mt-3.5'}`} aria-hidden="true" />
@@ -74,7 +76,7 @@ export function NewTabProjectButton({ buttonRef, name, expanded, tall, onClick }
       expanded={expanded}
       title={tr('newTab.project.pick', { name })}
       testId="new-tab-project"
-      className={`max-w-40 ${tall ? 'h-11' : 'coarse:h-11'}`}
+      className={`max-w-52 ${tall ? 'h-11' : 'coarse:h-11'}`}
     >
       <span className="min-w-0 truncate @max-xl/newtab:sr-only">{name}</span>
     </Button>
