@@ -13,6 +13,12 @@ pub(crate) const DEADLINE_MS: i64 = 60 * 60_000;
 /// Head of the one note a card carries about this gate: each new one replaces it.
 pub(crate) const NOTE_PREFIX: &str = "CI della PR:"; // allow-italian: note on the card
 
+pub(crate) const UNREAD_NOTE: &str = "CI della PR: non letta (nessuna PR aperta o GitHub non risponde). La revisione parte senza."; // allow-italian: note on the card
+
+pub(crate) fn expired_note(why: &str) -> String {
+    format!("{NOTE_PREFIX} attesa scaduta, il revisore non parte ({why}). Guarda la CI: se diventa verde la revisione parte da sola, altrimenti decide una persona.") // allow-italian: note on the card
+}
+
 /// A read-only git or gh command: exit code and stdout.
 pub(crate) type Read<'a> = &'a dyn Fn(&[&str], &str) -> (i32, String);
 

@@ -42,7 +42,7 @@ use topics_server_attention::api::{merge_message_refused, neutralize_refused_mer
 use topics_server_attention::ports::{GitOutput as HookGit, HookOutput, PrePushRunner};
 use topics_server_fleet::api::processes::{run_bounded, SpawnOptions};
 use topics_server_landing::api::{CommitStatus, Flow, LandRunOpts, LandingTicket, LegRequest};
-use topics_server_landing::ports::flow::{CheckoutRef, ChecksLeg};
+use topics_server_landing::ports::flow::{CheckoutRef, ChecksLeg, FlowHost};
 use topics_server_landing::auto_merge::{
     declared_delivery_for, req_id_collisions, AutoMergeResult, BuildOutcome, DeclaredTask, LandSkipCode, MergePorts, ProjectScripts, RealignOutcome, RunnerGit,
     SigningRunner, SpecText, TaskAutoMerge, TaskMergeTarget,
@@ -138,8 +138,6 @@ impl Runner for BoundedRunner {
         let Some(runtime) = spawner() else { return failed("no runtime to start a program") };
         let argv: Vec<String> = command.argv.iter().map(|a| a.to_string()).collect();
         let extra = self.extra();
-        // The `gh` of a test is a script on its own `PATH`: it takes no turn from the others at the gate.
-        let paced = extra.is_empty() && is_github_call(&argv);
         let added = !extra.is_empty() || !command.env.is_empty();
         let env = added.then(|| {
             let own = std::env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)));
@@ -985,6 +983,18 @@ impl LandingDesk {
         let flow = self.flow();
         let lander = flow.auto_lander().ok_or("no automatic lander")?;
         lander.try_land(project_id, task_id, false).map(drop).map_err(|t| t.0)
+    }
+
+    /// A bar that just turned green: the scheduled review starts now, not at the next sweep.
+    pub(crate) fn start_scheduled_pass_on_green(&self, card: &serde_json::Value) -> Result<(), String> {
+        self.quiet_refusal()?;
+        self.flow().start_scheduled_pass_on_green(card);
+        Ok(())
+    }
+
+    /// `sightDelegatedNow`.
+    pub(crate) fn sight_delegated(&self, task_id: &str, project_id: &str) -> bool {
+        FlowHost::sight_delegated(&self.flow_host(), task_id, project_id)
     }
 
     /// The sweep of the review cards: how many were offered to the automatic land.
