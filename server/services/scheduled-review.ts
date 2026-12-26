@@ -41,6 +41,7 @@
  * `ai_review_reminded_at` is the stamp of the last pass, as the review
  * reminder already used it: a card is looked at again only after the interval.
  */
+import { ciRedMessage, type ReviewCi } from "./review-ci-gate";
 import { personPlace, sameCommit } from "./auto-land";
 import { asksOnlyApproval, effectiveReviewerCovers, type PersonPath } from "../../shared/workflow";
 import { judgeNoCode, type ThreadLine } from "./scheduled-review-nocode";
@@ -144,6 +145,8 @@ export interface ScheduledReviewDeps {
   thread?(card: ScheduledReviewCard): Promise<ThreadLine[] | null>;
   /** Write one outcome of a pass in the table of outcomes. */
   record?(entry: OutcomeRecord): void;
+  /** The CI of the delivery's pull request, asked before anything is spent on it; absent = not asked. */
+  prCi?(card: ScheduledReviewCard): Promise<ReviewCi>;
   turnIsLive(card: ScheduledReviewCard): boolean;
   /** Read the card again: has it entered the CI phase or had its land decided since the pass was queued? */
   decidedSince?(card: ScheduledReviewCard): boolean;
@@ -338,6 +341,10 @@ async function passOnCard(card: ScheduledReviewCard, deps: ScheduledReviewDeps, 
     if (ask && !asksOnlyApproval(ask)) return pass("person", "the card carries a question");
     return (await deps.land(card)) ? pass("landed", "the land was asked again") : pass("held", "the land verdict still refuses");
   }
+
+  const ci = await deps.prCi?.(card);
+  if (ci?.kind === "red") return deps.bounce(card, ciRedMessage(commit, ci.name)) ? pass("bounced", `pull request CI red: ${ci.name}`) : pass("skipped");
+  if (ci?.kind === "waiting" || ci?.kind === "expired") return pass("held", `pull request CI: ${ci.why}`);
 
   const report = await deps.inspect(card, files).catch((e): InspectionReport => ({ kind: "unmeasured", why: String(e) }));
   if (report.kind === "unmeasured") { deps.log?.(`[scheduled-review] ${card.id.slice(0, 8)} non misurata: ${report.why}`); return pass("unmeasured", report.why); }
