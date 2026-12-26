@@ -85,7 +85,6 @@ const HUB_USAGE_IT: Dict = {
   'hubUsage.board.approvals': 'Approvazioni in attesa',
   'hubUsage.board.none': 'nessuna',
   'hubUsage.hours': '{n} h',
-  'hubUsage.perProjectTopics': 'chat e board di Topics',
   'hubUsage.listTitle': 'stima, sulla settimana di un account',
   'hubUsage.removed': 'tolto',
   'hubUsage.removedTitle': 'Ha consumato in questa finestra ma il proxy non lo ha più fra i suoi account.',

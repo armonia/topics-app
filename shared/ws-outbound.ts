@@ -938,6 +938,7 @@ const openQuestionsUpdatedSchema = z.looseObject({
       id: z.string(),
       topicId: z.string(),
       question: z.string(),
+      class: z.optional(z.string()),
       images: z.optional(z.array(z.string())),
       options: z.array(z.looseObject({ label: z.string(), description: z.optional(z.string()), recommended: z.optional(z.boolean()), image: z.optional(z.string()) })),
       createdAt: z.string(),

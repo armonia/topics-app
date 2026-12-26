@@ -1,0 +1,42 @@
+[
+  {
+    "component": "client/src/components/Board/CardWork.tsx",
+    "widths": {
+      "375": "card-375.jpg",
+      "768": "card-768.jpg",
+      "1440": "card-1440.jpg",
+      "3440": "card-3440.jpg"
+    },
+    "reference": "approved.jpg"
+  },
+  {
+    "component": "client/src/components/Board/ContextShare.tsx",
+    "widths": {
+      "375": "usage-375.jpg",
+      "768": "usage-768.jpg",
+      "1440": "usage-1440.jpg",
+      "3440": "usage-3440.jpg"
+    },
+    "reference": "approved.jpg"
+  },
+  {
+    "component": "client/src/components/Board/TaskUsage.tsx",
+    "widths": {
+      "375": "usage-375.jpg",
+      "768": "usage-768.jpg",
+      "1440": "usage-1440.jpg",
+      "3440": "usage-3440.jpg"
+    },
+    "reference": "approved.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/SubAgentRow.tsx",
+    "widths": {
+      "375": "strip-375.jpg",
+      "768": "strip-768.jpg",
+      "1440": "strip-1440.jpg",
+      "3440": "strip-3440.jpg"
+    },
+    "reference": "approved.jpg"
+  }
+]
