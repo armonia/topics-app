@@ -30,7 +30,8 @@ import { jarvisHref, type DiaryEntry, type WaitingKind } from '../../lib/hubSyst
 import { openHubPlace } from '../../lib/hubPlaces';
 import { openAutomation } from '../../state/automationTarget';
 import { healthSentence } from '../System/healthSentence';
-import { healthTarget, openHealthTarget } from '../System/systemNav';
+import { healthTarget } from '../System/systemNav';
+import { openHealthTarget } from '../System/openHealthTarget';
 import { openTaskInApp } from '../../lib/openTaskLink';
 import { WARNING_TEXT, DANGER_TEXT, SUCCESS_TEXT } from '../../lib/popoverStyles';
 import { STATUS_CHIP, STATUS_DOT } from '../../lib/statusVisual';
