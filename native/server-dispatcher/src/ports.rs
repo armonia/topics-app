@@ -484,6 +484,11 @@ pub trait HostPorts: Send + Sync {
     }
 
     // The remote lane (`deps.node` and the delivery of a node run).
+    /// Without the remote lane: the card belongs to another computer, so it is
+    /// neither recovered nor resumed here, where it would start a second time.
+    fn runs_on_another_computer(&self, _card: &crate::api::Task) -> bool {
+        false
+    }
     /// `None`: no card can run anywhere but here.
     fn node_ports(&self) -> Option<Arc<dyn RemoteNodePorts>> {
         None
