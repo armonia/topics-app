@@ -19,6 +19,7 @@ import { callUpdateTask } from "../../server/mcp/board-tools";
 import { createTaskDispatcher, type DispatcherDeps } from "../../server/services/task-dispatcher";
 import { createTaskService } from "../../server/services/tasks";
 import type { TurnEndInfo } from "../../server/providers/stop-reason";
+import { RED_BOUNCE_NOTE } from "../../server/services/red-bounce";
 import { createTasksRouter } from "../../server/routes/tasks";
 import { call, freshDb, makeCtx } from "../../server/routes/tasks-test-support";
 
@@ -198,5 +199,23 @@ describe("a delivery whose checks are slow", () => {
     finishRealign();
     await until(async () => (await c.read()).task.status === "review", "the card in review");
     expect(resumed).toEqual([]);
+  }, 20_000);
+
+  test("two deliveries joining one refused run wake the agent once", async () => {
+    let finishRealign = () => {};
+    const realign = new Promise<void>((resolve) => { finishRealign = resolve; });
+    const c = await card(0, {
+      realignForChecks: async () => { await realign; return { ok: false, reason: "conflict in a.ts", files: ["a.ts"] }; },
+    });
+    // Both are past the deadline before the run ends.
+    await Promise.all([answered(c.deliver()), answered(c.deliver())]);
+
+    finishRealign();
+    await until(() => !isDelivering(c.id) && resumed.length > 0, "the agent woken");
+    await Bun.sleep(100);
+    expect(resumed).toHaveLength(1);
+    // The note the bounce cap counts.
+    const notes = (await c.read()).comments.filter((m) => m.content.startsWith(RED_BOUNCE_NOTE));
+    expect(notes).toHaveLength(1);
   }, 20_000);
 });
