@@ -364,8 +364,13 @@ impl CardPorts for Board {
         published_by_origin(&Mirrors, card["claudeTaskId"].as_str())
     }
 
-    fn publish_delivery_branch(&self, _request: Value) -> Value {
-        json!({ "refusal": not_wired("server-landing::history::publish_delivery_branch::Publisher"), "prUrl": null })
+    fn publish_delivery_branch(&self, request: Value) -> Value {
+        let Some(desk) = self.find::<LandingDesk>() else {
+            return json!({ "refusal": not_wired("server-landing::LandingDesk::publish_delivery"), "prUrl": null });
+        };
+        let text = |key: &str| request[key].as_str().unwrap_or_default();
+        let outcome = desk.publish_delivery(text("repoPath"), text("branch"), text("mode"), request["commit"].as_str(), text("taskId"));
+        json!({ "refusal": outcome.refusal, "prUrl": outcome.pull_request_url })
     }
 
     fn transcript_file(&self, session_key: &str, claude_session_id: &str) -> Option<String> {

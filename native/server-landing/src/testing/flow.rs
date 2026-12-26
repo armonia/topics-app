@@ -9,7 +9,7 @@ use std::time::Duration;
 use serde_json::{json, Map, Value};
 use topics_server_core::rusqlite::{self, Connection};
 
-use crate::api::LandingTicket;
+use crate::api::{LandRunOpts, LandingTicket};
 use crate::auto_merge::{AutoLandOptions, AutoMergeResult, BuildOutcome, DeliverySnapshot, RealignOutcome};
 use crate::flow::{Flow, FlowOptions, FlowPorts};
 use crate::github::node_delivery_meter::MeterLimits;
@@ -527,7 +527,7 @@ impl Merger for Same {
 }
 
 impl FlowCiPhase for World {
-    fn land_then_measure(&self, _project_id: &str, _task_id: &str) -> Option<LandingTicket> {
+    fn land_then_measure(&self, _project_id: &str, _task_id: &str, _opts: &LandRunOpts) -> Option<LandingTicket> {
         None
     }
     fn enter(&self, _project_id: &str, task_id: &str, forced: bool, automatic: bool) -> bool {

@@ -135,7 +135,7 @@ async fn the_board_writes_and_answers_what_the_records_ask() {
 }
 
 /// What `dispatcher::start` puts in the registry, with no beat.
-fn dispatcher(app: &Arc<App>) {
+pub(super) fn dispatcher(app: &Arc<App>) {
     let host = crate::wire::dispatcher::DispatcherHost { app: app.clone() };
     app.services.put(Arc::new(topics_server_dispatcher::engine::Handle::spawn(Arc::new(host)).unwrap()));
 }
@@ -146,7 +146,7 @@ fn turn(app: &Arc<App>, session_key: &str, on: bool) {
 }
 
 /// The card of `delivered_card`, green on its commit, invisible, on a board that lands alone.
-fn green_card(app: &Arc<App>, repo: &Path) {
+pub(super) fn green_card(app: &Arc<App>, repo: &Path) {
     delivered_card(app, repo);
     let board = topics_server_usage::projects::project_id_for_path(&repo.to_string_lossy());
     let head = git(repo, &["rev-parse", "topics/card"]);
@@ -160,12 +160,12 @@ fn green_card(app: &Arc<App>, repo: &Path) {
     );
 }
 
-fn status_of_card(app: &Arc<App>) -> String {
+pub(super) fn status_of_card(app: &Arc<App>) -> String {
     app.ctx.db.read_blocking(|db| db.query_row("SELECT status FROM tasks WHERE id = 't1'", [], |r| r.get(0))).unwrap()
 }
 
 /// The sweep, then the lanes: true when `main` got the card's commit.
-async fn swept_onto_main(app: &Arc<App>, repo: &Path, wait: Duration) -> bool {
+pub(super) async fn swept_onto_main(app: &Arc<App>, repo: &Path, wait: Duration) -> bool {
     let desk = desk(app);
     blocking(&desk, |desk| desk.sweep_auto_land()).await.unwrap();
     let until = std::time::Instant::now() + wait;
@@ -180,8 +180,8 @@ async fn swept_onto_main(app: &Arc<App>, repo: &Path, wait: Duration) -> bool {
     }
 }
 
-const LANDS: Duration = Duration::from_secs(30);
-const STAYS: Duration = Duration::from_secs(3);
+pub(super) const LANDS: Duration = Duration::from_secs(30);
+pub(super) const STAYS: Duration = Duration::from_secs(3);
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_sweep_lands_a_green_card_nobody_has_to_look_at() {
@@ -192,6 +192,36 @@ async fn the_sweep_lands_a_green_card_nobody_has_to_look_at() {
     green_card(&app, &repo);
     dispatcher(&app);
     assert!(swept_onto_main(&app, &repo, LANDS).await, "{}", status_of_card(&app));
+}
+
+/// A card that touches the interface, green and reviewed by another agent, on a
+/// board that delegates the sight ok: it lands alone, as in Bun. With the switch
+/// off the same card waits for a person.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_delegated_sight_ok_lands_a_visible_card() {
+    for (delegates, lands) in [(0, false), (1, true)] {
+        let folder = Folder::new("delegated");
+        let app = app(&folder);
+        let repo = folder.0.join("repo");
+        repository(&repo);
+        git(&repo, &["switch", "-q", "topics/card"]);
+        std::fs::create_dir_all(repo.join("client/src")).unwrap();
+        commit(&repo, "client/src/view.ts", "export {};\n");
+        git(&repo, &["switch", "-q", "main"]);
+        green_card(&app, &repo);
+        dispatcher(&app);
+        sql(
+            &app,
+            format!(
+                "DELETE FROM task_labels;
+                 UPDATE board_settings SET delegate_sight_ok = {delegates};
+                 INSERT INTO task_comments (id, task_id, author, content, kind, created_at)
+                   VALUES ('c1', 't1', 'agent:revisore1', 'Verdetto: unire. Provato con bun test view.test.ts', 'comment', 'y');"
+            ),
+        );
+        let wait = if lands { LANDS } else { STAYS };
+        assert_eq!(swept_onto_main(&app, &repo, wait).await, lands, "delegates={delegates}: {}", status_of_card(&app));
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -230,21 +260,16 @@ async fn open_turns_are_counted_and_unknown_without_a_dispatcher() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_board_with_a_ci_phase_and_a_card_somebody_took_do_not_land_alone() {
+async fn a_card_somebody_took_does_not_land_alone() {
     let folder = Folder::new("left-alone");
     let app = app(&folder);
     let repo = folder.0.join("repo");
     repository(&repo);
     green_card(&app, &repo);
     dispatcher(&app);
-    let refused = || async {
-        blocking(&desk(&app), |desk| desk.try_auto_land("p", "t1").unwrap_err()).await
-    };
     sql(&app, "INSERT INTO card_holds (card_id, held_by, held_at) VALUES ('t1', 'me', 'x');".into());
-    assert_eq!(refused().await, "a person has taken this card");
-    assert!(!swept_onto_main(&app, &repo, STAYS).await);
-    sql(&app, r#"DELETE FROM card_holds; UPDATE board_settings SET review_checks = '[{"name":"t","cmd":"github-ci: unit"}]';"#.into());
-    assert!(refused().await.starts_with("not wired: server-review::CiPhase"));
+    let said = blocking(&desk(&app), |desk| desk.try_auto_land("p", "t1").unwrap_err()).await;
+    assert_eq!(said, "a person has taken this card");
     assert!(!swept_onto_main(&app, &repo, STAYS).await);
     assert_eq!(status_of_card(&app), "review");
 }
@@ -302,13 +327,13 @@ async fn a_delivery_is_photographed_from_the_cards_own_commit() {
 }
 
 /// What the two review wirings register, with no timer.
-fn review(app: &Arc<App>) {
+pub(super) fn review(app: &Arc<App>) {
     dispatcher(app);
 }
 
 /// The card of `delivered_card`, in progress in a branch worktree of `repo`, on
 /// a board whose bar is one command.
-fn delivering(app: &Arc<App>, folder: &Folder, repo: &Path, cmd: &str) -> PathBuf {
+pub(super) fn delivering(app: &Arc<App>, folder: &Folder, repo: &Path, cmd: &str) -> PathBuf {
     delivered_card(app, repo);
     let tree = folder.0.join("tree");
     git(repo, &["worktree", "add", "-q", tree.to_str().unwrap(), "topics/card"]);
@@ -488,4 +513,36 @@ async fn the_phase_merges_nothing_on_the_automatic_path() {
     assert!(answer["error"].is_string(), "{answer}");
     assert!(desk(&app).status("t1").is_none(), "nothing was queued");
     assert_eq!(git(&repo, &["rev-parse", "main"]), head);
+}
+
+/// Under sustained swap a command of the bar does not start: the round waits, and
+/// is not a verdict.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_of_the_bar_waits_while_the_machine_is_in_swap() {
+    use super::super::super::review::{stage_sustained_swap, HeldReading};
+
+    let folder = Folder::new("floor");
+    stage_sustained_swap(&folder.0);
+    let app = app(&folder);
+    // As on a Mac: free memory is measured, and there is plenty.
+    app.services.put(Arc::new(HeldReading(Arc::new(|| {
+        Some(topics_server_review::ports::checks::HeldMemory { measurable: true, latest_gb: Some(64.0), held_gb: Some(64.0), covered_ms: 120_000.0 })
+    }))));
+    let repo = folder.0.join("repo");
+    repository(&repo);
+    let ran = folder.0.join("ran");
+    delivering(&app, &folder, &repo, &format!("touch {}", ran.display()));
+    review(&app);
+    let project = value(&app, "SELECT project_id FROM tasks WHERE id = 't1'").unwrap();
+    let desk = desk(&app);
+
+    for _ in 0..4 {
+        let project = project.clone();
+        let leg = blocking(&desk, move |desk| desk.run_checks_gate("t1", &project, 500, false)).await.unwrap();
+        assert_eq!(leg, Some(ChecksLeg::Pending));
+    }
+    assert!(!ran.exists(), "the command started");
+    assert_eq!(app.services.get::<topics_server_review::api::checks::Brakes>().memory_waiting(), [Some("t1".to_string())]);
+    // The round is let go, so that nothing waits after the test.
+    app.services.get::<super::super::super::review::ChecksGate>().cancel("t1").await;
 }
