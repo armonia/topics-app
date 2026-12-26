@@ -14,7 +14,8 @@ import { SPAWN_TIMEOUT } from "../lib/bounded-spawn";
 import { runGit } from "../lib/run-git";
 import { awaitCiEvidence, closeCiDraft, spawnCapped } from "../services/ci-evidence";
 import { attachCardEvidence } from "../services/ci-evidence-fault";
-import { findStalledCards, recordPathEvent, STALL_MINUTES } from "../services/landing-path";
+import { findQueuedStallAsks, findStalledCards, recordPathEvent, STALL_ASK_PREFIX, STALL_MINUTES, type GithubQueue } from "../services/landing-path";
+import { queuedOnGithub, type CardPullRequestReader } from "../services/card-pull-request";
 import { createIntegrationQueue, type IntegrationMeasure } from "../services/integration-queue";
 import { measureIntegration } from "../services/integration-measure";
 import { describeMainRed, mainRedKey, mainRedModel, mainRedTitle, quarantineCards, watchMainCi, type MainCiOutcome, type MainCiPort } from "../services/main-ci-watch";
@@ -51,6 +52,8 @@ export interface CiPhaseDeps {
   integrationCollectMs?: number;
   /** Is GitHub's merge queue on for the repo behind this card? Absent = never skip the measure. */
   mergeQueueMode?: (taskId: string) => Promise<"on" | "off" | "unknown">;
+  /** The card branch's pull request as GitHub holds it, read before the stall alarm. Absent = no GitHub queue to ask. */
+  cardPullRequest?: CardPullRequestReader;
   /** True when the card's merged pull request carries `commit` (`TaskAutoMerge.landedPullRequestProof`). */
   landedByPullRequest?: (taskId: string, commit: string) => Promise<boolean>;
   /** Did another pull request already bring the delivery to main? Asked on boards whose reconciler is "on". */
@@ -833,26 +836,47 @@ export function createCiPhase(deps: CiPhaseDeps) {
     try { await resumeCiQueue(); } catch (err) { console.warn("[ci-phase] ripresa della coda fallita:", err); }
     try { resumeAfterMeasures(); } catch (err) { console.warn("[ci-after] ripresa delle misure fallita:", err); }
     try { await watchMainAll(); } catch (err) { console.warn("[main-ci] controllo di main fallito:", err); }
-    try { raiseStalledPath(); } catch (err) { console.warn("[landing-path] allarme fallito:", err); }
+    try { await raiseStalledPath(); } catch (err) { console.warn("[landing-path] allarme fallito:", err); }
+  }
+
+  /** Where GitHub's merge queue has this card's pull request. A read that fails is `unknown`, never `out`. */
+  async function githubQueueOf(projectId: string, taskId: string): Promise<GithubQueue> {
+    if (!deps.cardPullRequest) return "out";
+    try {
+      const branch = deps.svc.get(taskId, { projectId })?.task.deliveryBranch;
+      if (!branch) return "out";
+      const repo = await deps.integrationRepo?.(taskId);
+      if (!repo) return "unknown";
+      const pr = await deps.cardPullRequest(repo, branch);
+      if (!pr.ok) return "unknown";
+      return queuedOnGithub(pr) ? "queued" : "out";
+    } catch { return "unknown"; }
+  }
+
+  /** Writes (or, with "", takes down) the stall question. `false` = the card refused it. */
+  function setStallAsk(projectId: string, taskId: string, humanAsk: string): boolean {
+    try {
+      const task = deps.svc.update({ taskId, actor: "human", by: "system", projectId, patch: { humanAsk } });
+      deps.broadcast({ type: "task:updated", projectId, task });
+      return true;
+    } catch (err) {
+      console.warn(`[landing-path] ${taskId.slice(0, 8)} non segnalata:`, err);
+      return false;
+    }
   }
 
   /**
-   * A card in the CI phase whose thread has been silent past the threshold is a fault in the path: it is
-   * raised to a person with its cause, without leaving the queue (a card that moves again clears the ask).
+   * A card in the CI phase whose thread has been silent past the threshold, held by neither the server's
+   * queue moving it nor GitHub's merge queue, is a fault in the path: it is raised to a person with its
+   * cause. A question already raised comes down once the pull request is in GitHub's queue.
    * Returns how many cards were raised.
    */
-  function raiseStalledPath(now = Date.now()): number {
-    const stalled = findStalledCards(deps.db, now, (projectId, taskId) => integration.pending(projectId).includes(taskId));
+  async function raiseStalledPath(now = Date.now()): Promise<number> {
+    for (const c of await findQueuedStallAsks(deps.db, githubQueueOf)) setStallAsk(c.projectId, c.taskId, "");
+    const stalled = await findStalledCards(deps.db, now, (projectId, taskId) => integration.pending(projectId).includes(taskId), githubQueueOf);
     let raised = 0;
     for (const c of stalled) {
-      try {
-        const asked = deps.svc.update({
-          taskId: c.taskId, actor: "human", by: "system", projectId: c.projectId,
-          patch: { humanAsk: `Fase CI ferma da ${c.silentMinutes} min (oltre ${STALL_MINUTES}): ${c.cause}`.slice(0, 400) },
-        });
-        deps.broadcast({ type: "task:updated", projectId: c.projectId, task: asked });
-        raised += 1;
-      } catch (err) { console.warn(`[landing-path] ${c.taskId.slice(0, 8)} non segnalata:`, err); }
+      if (setStallAsk(c.projectId, c.taskId, `${STALL_ASK_PREFIX}${c.silentMinutes} min (oltre ${STALL_MINUTES}): ${c.cause}`.slice(0, 400))) raised += 1;
     }
     return raised;
   }
