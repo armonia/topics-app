@@ -76,7 +76,6 @@ export function template(stamp: string, slug: string): string {
     `-- che rende impossibile la collisione fra card in parallelo. Non rinominarlo.\n` +
     `--\n` +
     `-- Scrivi qui SOTTO cosa cambia e perché. Poi:\n` +
-    `--   bun run scripts/gen-migrations-manifest.ts   (se hai toccato il nome)\n` +
     `--   bun run check:migrations\n` +
     `\n`
   );
@@ -108,19 +107,6 @@ if (import.meta.main) {
     process.exit(1);
   }
   writeFileSync(path, template(stamp, slug));
-
-  // Il manifest embedded deve elencare anche questa, o il binario compilato
-  // parte con uno schema vecchio (CONTRIBUTING, "DB migrations"). Rigenerarlo
-  // qui è ciò che rende il passo impossibile da dimenticare.
-  const gen = Bun.spawnSync(["bun", "run", join(repoRoot, "scripts", "gen-migrations-manifest.ts")], {
-    cwd: repoRoot,
-    stdout: "inherit",
-    stderr: "inherit",
-  });
-  if (gen.exitCode !== 0) {
-    console.error(`✘ manifest non rigenerato: lancia \`bun run scripts/gen-migrations-manifest.ts\``);
-    process.exit(1);
-  }
 
   console.log(`✓ server/db/migrations/${name}`);
 }
