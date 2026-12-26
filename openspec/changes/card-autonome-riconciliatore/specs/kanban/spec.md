@@ -223,6 +223,11 @@ Rilanci di un check e di un'unione SHALL avere ciascuno un tetto di 6 tentativi 
 - **WHEN** the second cannot merge and `conflict` is `ai`
 - **THEN** its author SHALL get the files and the card that changed them, redo the base with a rebase on a branch that needs no forced push, and a new pull request SHALL replace the old one
 
+#### Scenario: a land already decided meets the conflict
+- **GIVEN** a card in review with a decided land, whose pull request conflicts with main, and no land of it queued or running
+- **WHEN** the review sweep passes once
+- **THEN** the card SHALL go back to its author, or drop the land and say why it stops; a send-back the cap refuses SHALL NOT be written as done
+
 #### Scenario: the content changed with the new base
 - **GIVEN** a land a person asked for before the conflict
 - **WHEN** the redone delivery does not carry the same work

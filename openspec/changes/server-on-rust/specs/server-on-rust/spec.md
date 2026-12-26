@@ -92,6 +92,15 @@ SHALL show it beside the switch.
 - **WHEN** the system status is read
 - **THEN** it SHALL report that the front was given up, or that it never started
 
+With the switch on, the front SHALL be a health subsystem and, when it is not
+serving, a problem of the Health view that opens the switch. With the switch off
+the health list SHALL be the same as without a front.
+
+#### Scenario: a front that is not up, in health
+- **GIVEN** the setting on and a front that never starts
+- **WHEN** `/api/system/health` is read
+- **THEN** it SHALL report `rust-front` in error
+
 ### Requirement: RUSTSRV-04 - The access gate decides the same on both servers
 
 The access gate SHALL exist as a library without network, and it SHALL decide
