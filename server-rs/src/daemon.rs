@@ -17,7 +17,9 @@ use axum::Router;
 use hyper::header::{self, HeaderMap, HeaderValue};
 use hyper::{Method, Request, Response, StatusCode};
 use serde_json::{json, Value};
+use topics_server_app::wire::restart;
 use topics_server_app::App;
+use topics_server_chat_around::api::SharedWait;
 use topics_server_core::js;
 use topics_server_fleet::machine::inputs::query_value;
 use topics_server_fleet::primary::boot_hold::BootHold;
@@ -40,13 +42,15 @@ pub struct Control {
     stop: Stop,
     /// The running areas, asked for when a command arrives.
     app: Arc<App>,
+    /// One restart wait at a time, however often it is asked for.
+    waiting: Arc<SharedWait<()>>,
 }
 
 impl Control {
     pub fn new(public_dir: PathBuf, home: String, commit: Option<String>, stop: Stop, app: Arc<App>) -> Self {
         let probe = BundleProbe::new(public_dir.clone(), 30 * 60_000, js::now_ms());
         let allowed = topics_gate::parse_allowed_origins(&std::env::var("TOPICS_ALLOWED_ORIGINS").unwrap_or_default());
-        Self { probe: Arc::new(Mutex::new(probe)), public_dir, home, commit, allowed_origins: Arc::new(allowed), stop, app }
+        Self { probe: Arc::new(Mutex::new(probe)), public_dir, home, commit, allowed_origins: Arc::new(allowed), stop, app, waiting: Arc::default() }
     }
 }
 
@@ -111,13 +115,8 @@ async fn answer(State(control): State<Control>, ConnectInfo(caller): ConnectInfo
             });
             reply(StatusCode::ACCEPTED, json!({ "ok": true }))
         }
-        // NOT WIRED, both: the answer names who holds the restart (`holding`,
-        // `unrecoverable`, `waitingOnPerson`) and nobody counts that here yet.
-        // `server-dispatcher` has no dispatcher and the registry's `Census`
-        // says two booleans only. "Idle" said without it would let a caller cut
-        // a running turn; a restart without the wait would cut it for sure.
-        (&Method::GET, "/__daemon/idle") => not_wired("dispatcher::what_is_still_working"),
-        (&Method::POST, "/__daemon/restart-when-idle") => not_wired("dispatcher::wait_for_quiescence"),
+        (&Method::GET, "/__daemon/idle") => idle(&control).await,
+        (&Method::POST, "/__daemon/restart-when-idle") => restart_when_idle(&control).await,
         (&Method::POST, "/__daemon/primary-reclaim") => primary_reclaim(&control).await,
         (&Method::POST, "/__daemon/primary-release") => primary_release(&control.app),
         // NOT WIRED: `server-fleet` has the lease and the switch pieces, but not the
@@ -128,6 +127,33 @@ async fn answer(State(control): State<Control>, ConnectInfo(caller): ConnectInfo
         (&Method::POST, "/__daemon/worktree-gc") => worktree_gc(&control.app, req.uri().query()).await,
         _ => next.run(req).await,
     }
+}
+
+/// Whether a turn is in flight. 503 when it cannot be told: never "idle".
+async fn idle(control: &Control) -> Response<Body> {
+    let (app, waiting) = (control.app.clone(), control.waiting.clone());
+    // The dispatcher is asked on its own thread.
+    match tokio::task::spawn_blocking(move || restart::idle(&app, &waiting)).await {
+        Ok(Ok(body)) => reply(StatusCode::OK, body),
+        Ok(Err(error)) => reply(StatusCode::SERVICE_UNAVAILABLE, json!({ "error": error })),
+        Err(error) => reply(StatusCode::INTERNAL_SERVER_ERROR, json!({ "error": error.to_string() })),
+    }
+}
+
+/// 202 at once; the server stops when nothing is in flight, and the supervisor
+/// starts it again. Asked twice, the second joins the wait of the first.
+async fn restart_when_idle(control: &Control) -> Response<Body> {
+    let (app, waiting) = (control.app.clone(), control.waiting.clone());
+    let Ok(body) = tokio::task::spawn_blocking(move || restart::accepted(&app, &waiting)).await else {
+        return reply(StatusCode::INTERNAL_SERVER_ERROR, json!({ "error": "the restart gate did not answer" }));
+    };
+    let (app, waiting, stop) = (control.app.clone(), control.waiting.clone(), control.stop.clone());
+    tokio::spawn(async move {
+        if restart::wait_until_idle(app, &waiting).await.is_some() {
+            stop.send_replace(true);
+        }
+    });
+    reply(StatusCode::ACCEPTED, body)
 }
 
 /// `handlePrimaryReclaim`: the way out of an uncertain switch.
