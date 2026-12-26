@@ -86,6 +86,15 @@ export function prWaitTask(wait: PrWaitRow): TaskInfo {
   return { kind: "pr", label: `PR #${wait.prNumber}`, startedAt: wait.createdAt };
 }
 
+/** The local wait fields a `local` task reads. */
+export interface LocalWaitRow { id: string; kind: string; target: string; createdAt: string }
+
+export function localWaitTask(wait: LocalWaitRow): TaskInfo {
+  // A path is named by its last part, what a person recognises in a one-line label.
+  const label = wait.kind === "file" ? wait.target.split(/[\\/]/).filter(Boolean).pop() ?? wait.target : wait.kind === "pid" ? `pid ${wait.target}` : wait.target;
+  return { kind: "local", label, startedAt: wait.createdAt };
+}
+
 /** The job fields a `scheduled` task reads. */
 export interface ScheduledJobRowLite {
   id: string;
@@ -209,6 +218,10 @@ export function readExternalWaits(db: Database, now: Date, deps: ExternalWaitsRe
     "SELECT id, session_key, pr_number, created_at FROM pr_waits WHERE state = 'open' AND expires_at > ?", now.toISOString());
   for (const w of prWaits) add(out, w.session_key, `pr:${w.id}`, prWaitTask({ id: w.id, prNumber: w.pr_number, createdAt: w.created_at }));
 
+  const localWaits = rows<{ id: string; session_key: string; kind: string; target: string; created_at: string }>(db, "local waits",
+    "SELECT id, session_key, kind, target, created_at FROM local_waits WHERE state = 'open' AND expires_at > ?", now.toISOString());
+  for (const w of localWaits) add(out, w.session_key, `local:${w.id}`, localWaitTask({ id: w.id, kind: w.kind, target: w.target, createdAt: w.created_at }));
+
   const jobs = rows<{
     id: string; name: string; enabled: number; awaiting_owner: number; next_run_at: string | null; schedule_json: string;
     created_at: string; running: number; session_key: string | null;
@@ -310,7 +323,7 @@ const CARD_SIGNATURES_KEEP = 5000;
  */
 export function noteExternalWaitFrame(message: { type?: unknown; task?: unknown }): void {
   if (!config || typeof message.type !== "string") return;
-  if (message.type === "mail-wait:changed") { noteExternalWaitChanged(); return; }
+  if (message.type === "mail-wait:changed" || message.type === "local-wait:changed") { noteExternalWaitChanged(); return; }
   if (!message.type.startsWith("task:") || message.type === "task:usage-live") return;
   const task = message.task as Record<string, unknown> | undefined;
   if (!task || typeof task.id !== "string" || message.type === "task:deleted" || message.type === "task:created") { noteExternalWaitChanged(); return; }

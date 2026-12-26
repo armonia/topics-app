@@ -254,6 +254,7 @@ export function readPending(db: Database, topics: readonly OpenTopic[], cards: R
   }
   for (const [sessionKey, tasks] of external) {
     for (const [id, t] of Object.entries(tasks)) {
+      if (t.kind === "local") add(bySession.get(sessionKey), { key: id, kind: "local", label: t.label });
       if (t.kind === "mail") add(bySession.get(sessionKey), { key: id, kind: "mail", label: t.label });
       if (t.kind === "scheduled") add(bySession.get(sessionKey), { key: id, kind: "job", label: t.label });
     }

@@ -1,0 +1,32 @@
+[
+  {
+    "component": "client/src/components/LocalWaits/LocalWaitBanner.tsx",
+    "widths": {
+      "375": "chat-375.jpg",
+      "768": "chat-768.jpg",
+      "1440": "chat-1440.jpg",
+      "3440": "chat-3440.jpg"
+    },
+    "reference": "No earlier version: the local wait banner and list are new (LOCALWAIT-01). Shots come from tests/e2e/local-wait.spec.ts."
+  },
+  {
+    "component": "client/src/components/LocalWaits/LocalWaitRow.tsx",
+    "widths": {
+      "375": "chat-375.jpg",
+      "768": "chat-768.jpg",
+      "1440": "chat-1440.jpg",
+      "3440": "chat-3440.jpg"
+    },
+    "reference": "No earlier version: the local wait banner and list are new (LOCALWAIT-01). Shots come from tests/e2e/local-wait.spec.ts."
+  },
+  {
+    "component": "client/src/components/LocalWaits/LocalWaitsList.tsx",
+    "widths": {
+      "375": "list-375.jpg",
+      "768": "list-768.jpg",
+      "1440": "list-1440.jpg",
+      "3440": "list-3440.jpg"
+    },
+    "reference": "No earlier version: the local wait banner and list are new (LOCALWAIT-01). Shots come from tests/e2e/local-wait.spec.ts."
+  }
+]

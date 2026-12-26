@@ -119,6 +119,7 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
   const tasksRouter = createTasksRouter(ctx, taskDispatcher, {
     mailWaits: () => late.mailWaits,
     prWaits: () => late.prWaits,
+    localWaits: () => late.localWaits,
     scheduledCards,
     taskModelSnapshot: () => {
       // eslint-disable-next-line @typescript-eslint/no-require-imports -- lazy to preserve provider startup order

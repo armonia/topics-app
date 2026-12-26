@@ -52,6 +52,7 @@ import { useQuestionsToAnswer } from '../../hooks/useQuestionsToAnswer';
 import { answerOpenQuestion, parseOpenQuestionAnswer } from '../../lib/openQuestionAnswer';
 import { joinOpenQuestionParts, readableAnswers, splitOpenQuestionAnswers } from '../../../../shared/open-questions';
 import { MailWaitBanner } from '../MailWaits/MailWaitBanner';
+import { LocalWaitBanner } from '../LocalWaits/LocalWaitBanner';
 import { PlanApprovalBar } from './PlanApprovalBar';
 import { useGoal } from '@/hooks/useGoal';
 import { SubAgentsStrip } from './SubAgentsStrip';
@@ -1155,6 +1156,7 @@ function ChatPaneComponent({
         />
       )}
       {!isGlobalOrchestrator && <MailWaitBanner ownerKind="chat" ownerId={topic.sessionKey} />}
+      {!isGlobalOrchestrator && <LocalWaitBanner sessionKey={topic.sessionKey} />}
       {!isGlobalOrchestrator && <SubAgentsStrip topicId={topic.id} sessionKey={topic.sessionKey} />}
       {!isGlobalOrchestrator && <CheckpointTimeline topicId={topic.id} onRollback={() => loadHistory(topic.sessionKey)} />}
       {/* What the agent wrote in this conversation, counted from its own write
