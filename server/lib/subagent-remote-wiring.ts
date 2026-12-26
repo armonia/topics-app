@@ -189,12 +189,14 @@ export function createRemoteSubagentWiring(ctx: AppContext, road: () => RemoteRo
   async function launchOnNode(id: string, input: SpawnRemoteChildAttemptInput, holdSeat: (machineId: string) => void) {
     const blocked = !!input.macBlocked;
     const home = homedir();
+    // What is SENT to the node. Every check below reads the mandate as written: a path of this
+    // machine made relative first would pass, and a gitignored file (the live DB) is not on a node.
     const prompt = blocked ? relativeToCheckout(input.prompt, input.cwd, home) : input.prompt;
     const ownCheckout = resolve(import.meta.dir, "../..");
     const dataDirs = [ctx.APP_DATA_DIR, join(home, ".topics")].filter((d): d is string => !!d);
     const scratchDirs = ["/tmp", "/private/tmp", tmpdir()];
     const originCheck = await runGit(["remote", "get-url", "origin"], input.cwd);
-    const macOnly = macOnlyMatchOf(prompt, input.agentType);
+    const macOnly = macOnlyMatchOf(input.prompt, input.agentType);
     const isolated = input.isolation === "worktree";
     const isolatedBase = isolated ? await originBaseBranch(input.cwd) : null;
     let stayed = "";
@@ -208,7 +210,7 @@ export function createRemoteSubagentWiring(ctx: AppContext, road: () => RemoteRo
       macOnlyResource: macOnly?.resource, macOnlyWord: macOnly?.word,
       machine: input.machine ?? null,
       localPlace: blocked
-        ? mandateTieOf(prompt, [ownCheckout, ...dataDirs, ...scratchDirs, home])
+        ? mandateTieOf(input.prompt, [ownCheckout, ...dataDirs, ...scratchDirs, home])
         : localPlaceOf({ cwd: input.cwd, prompt, ownCheckout, dataDirs, scratchDirs }),
       isolatedBase,
       originUrl: originCheck.code === 0 && originCheck.stdout ? originCheck.stdout : null,
