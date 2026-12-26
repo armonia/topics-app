@@ -124,7 +124,6 @@ pub(super) fn call(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {
         "cap_mode" => json!(topics_server_capacity::capacity::pressure::cap_mode(first["mode"].as_str())),
         "budget_share" => json!(topics_server_metering::machine::budget::budget_share(first["budgetShare"].as_f64())),
         "to_feed_task" => cards(first, board_feed::to_feed_task),
-        "to_project_list_task" => cards(first, board_feed::to_project_list_task),
         "select_task_session_peek" => session_peek(args),
         "decode_memory_queue_ref" => json!(said.and_then(topics_server_prompt::memory_gate::decode_memory_queue_ref)),
         "is_task_label" => json!(said.is_some_and(task_labels::is_task_label)),
