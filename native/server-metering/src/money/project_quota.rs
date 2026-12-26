@@ -11,6 +11,7 @@ use serde_json::{Map, Value};
 use topics_server_core::rusqlite::{self, Connection};
 
 use super::history::{points_per_hour, read_history, split_points, HOUR_MS};
+use super::message_quota::{message_shares, message_spend, quota_hours, quota_rates, Spend};
 use super::js::{self, column_text, filled, num, opt_num, round1};
 use super::ports::Workspace;
 use super::project_calls::{collect_project_calls, CollectOptions, TranscriptFile};
@@ -218,9 +219,20 @@ pub fn project_quota(
     let mut calls = collect_project_calls(db, &*workspace, &folders, sources.transcripts, &options)?;
     let history = read_history(sources.history_file);
     let quota_history = history.is_some();
-    if let Some(history) = &history {
-        split_points(&mut calls, &points_per_hour(history, since, now));
+    let hour_points = history.as_ref().map(|h| points_per_hour(h, since, now));
+    if let Some(points) = &hour_points {
+        split_points(&mut calls, points);
     }
+    let rates = match (&history, &hour_points) {
+        (Some(history), Some(points)) => {
+            let mut spend = message_spend(db, since, now)?;
+            spend.extend(calls.iter().filter(|c| !c.on_message).map(|c| Spend { ts: c.ts, weight: c.weight }));
+            Some(quota_rates(&spend, points, &quota_hours(history), since, now))
+        }
+        _ => None,
+    };
+    // Every chat's points, not only each project's top ones: the consumption tree reads one per row.
+    let mut chat_points: Map<String, Value> = Map::new();
 
     let mut table = Table::default();
     // Registered projects with no calls still get their row.
@@ -260,6 +272,7 @@ pub fn project_quota(
         .rows
         .into_iter()
         .map(|mut e| {
+            chat_points.extend(e.chats.iter().map(|(chat, _, b)| (chat.clone(), num(round1(b.p24)))));
             let rank = |b: &Bucket| if quota_history { (b.p24, b.p7) } else { (b.w24, b.w7) };
             e.chats.sort_by(|a, b| {
                 let (x, y) = (rank(&a.2), rank(&b.2));
@@ -310,9 +323,20 @@ pub fn project_quota(
         .collect();
     rows.sort_by(|a, b| descending(a.0, b.0));
 
+    for (chat, share) in message_shares(db, rates.as_ref(), since_24h, now)? {
+        match share {
+            Some(share) => chat_points.insert(chat, num(share)),
+            None => chat_points.remove(&chat),
+        };
+    }
+    if !quota_history {
+        chat_points.clear();
+    }
     let result = js::object([
         ("quotaHistory", quota_history.into()),
         ("projects", rows.into_iter().map(|(_, v)| v).collect::<Vec<_>>().into()),
+        ("rates", rates.map_or(Value::Null, |r| r.to_value())),
+        ("chatPoints24h", Value::Object(chat_points)),
     ]);
     with_limits(db, &*workspace, limits, Value::Object(result))
 }
