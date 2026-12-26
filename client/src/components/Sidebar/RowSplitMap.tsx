@@ -1,7 +1,10 @@
 import { SplitMiniMap } from '@/components/Shared/SplitMiniMap';
 import { useSplitPosition } from '@/contexts/SplitPositionContext';
 import { useProjectSplitMap } from '@/state/projectSplitMaps';
-import { ON_FILL_TEXT_SOFT } from '@/lib/selectionStyles';
+import { ON_FILL_TEXT_SOFT, ROW_TRAIL } from '@/lib/selectionStyles';
+
+// One of the row's quiet signs: it gives its place to the commands under the pointer, or they cover half of it.
+const QUIET_SIGN = `${ROW_TRAIL} flex-shrink-0`;
 
 /**
  * WHERE THIS ROW'S PANE SITS IN THE SPLIT, and the SAME answer on every row.
@@ -36,7 +39,7 @@ export function RowSplitMap({ paneId, onFill }: { paneId: string | undefined | n
       // The map draws from `currentColor`: on an attention fill it MUST inherit
       // the fill's high-contrast tone instead of a fixed grey, which is the
       // grey-on-blue defect the chat row already fixed once.
-      className={`flex-shrink-0 ${onFill ? ON_FILL_TEXT_SOFT : 'text-app-text-tertiary'}`}
+      className={`${QUIET_SIGN} ${onFill ? ON_FILL_TEXT_SOFT : 'text-app-text-tertiary'}`}
     />
   );
 }
@@ -54,7 +57,7 @@ export function ProjectRowSplitMap({ projectPath, onFill }: { projectPath: strin
       rows={inner.rows}
       rowHeights={inner.rowHeights}
       active={inner.active}
-      className={`flex-shrink-0 ${onFill ? ON_FILL_TEXT_SOFT : 'text-app-text-tertiary'}`}
+      className={`${QUIET_SIGN} ${onFill ? ON_FILL_TEXT_SOFT : 'text-app-text-tertiary'}`}
     />
   );
 }

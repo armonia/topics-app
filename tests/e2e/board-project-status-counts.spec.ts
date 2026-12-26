@@ -111,7 +111,11 @@ test.describe("project Board tab: per-status counts", () => {
         else await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "board" } })));
       } else {
         // With a project in front «+» is that project's: the general board has its door in the column.
-        await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "board" } })));
+        // Said again until it is there: before the app listens, the event is lost.
+        await expect(async () => {
+          await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "board" } })));
+          await expect(page.locator('[data-testid="kanban-board"]:not([data-testid="project-window"] *)')).toBeVisible({ timeout: 2_000 });
+        }).toPass({ timeout: 20_000 });
       }
       // The project window may still be restored on reload: pick the board that is not inside it.
       const globalBoard = page.locator('[data-testid="kanban-board"]:not([data-testid="project-window"] *)');
