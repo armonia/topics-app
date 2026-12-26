@@ -205,13 +205,18 @@ async function check(pid: number): Promise<void> {
   await stop(pid);
 }
 
-/** A copy of the database, taken by the supervisor while no server holds it. */
-export function backupDatabase(keep = join(topicsHome(), "backups")): string | null {
+const backupPath = () => join(topicsHome(), "backups", "before-rust.db");
+
+/**
+ * The database as it was before Rust, copied by the supervisor while no server
+ * holds it. One per switch: a later Rust restart must not replace it.
+ */
+export function backupDatabase(): string | null {
+  const target = backupPath();
+  if (existsSync(target)) return target;
   const source = join(resolveDataDir(resolveStateDir(ROOT)), LIVE_DB_NAME);
   if (!existsSync(source)) return null;
-  mkdirSync(keep, { recursive: true });
-  const target = join(keep, "before-rust.db");
-  rmSync(target, { force: true });
+  mkdirSync(join(topicsHome(), "backups"), { recursive: true });
   const db = new Database(source);
   try {
     db.run("VACUUM INTO ?", [target]);
@@ -246,6 +251,8 @@ async function switchToRust(now: boolean): Promise<void> {
   if (selectedEngine() === "rust" && isRust(old.pid)) return console.log(`already on Rust (pid ${old.pid})`);
   installBinary();
   rmSync(verdictPath(), { force: true });
+  // The copy of the last switch is kept aside: this one takes its own.
+  if (existsSync(backupPath())) renameSync(backupPath(), `${backupPath()}.previous`);
   selectEngine("rust");
   // Bun waits for the turns in flight; `--now` cuts them.
   const asked = await call(old, now ? "/__daemon/shutdown" : "/__daemon/restart-when-idle", "POST");
@@ -258,7 +265,7 @@ async function switchToRust(now: boolean): Promise<void> {
   while (Date.now() < end) {
     const verdict = readJson<Verdict>(verdictPath());
     if (verdict?.ok) return console.log(`on Rust (pid ${verdict.pid}). Back with: bun run server:bun`);
-    if (verdict) throw new Error(`back on Bun by itself: ${verdict.reason}`);
+    if (verdict) throw new Error(`the health check failed, Bun is selected again: ${verdict.reason}`);
     await sleep(1000);
   }
   selectEngine("bun");
