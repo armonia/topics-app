@@ -1,4 +1,5 @@
 /**
+ * @covers RUSTSRV-05
  * The money area of the Rust crate against Bun's own code, on the same inputs:
  * every number equal to the last bit, so equal to the cent. The cases of the
  * Bun tests of these files are among the inputs, and the error cases too.

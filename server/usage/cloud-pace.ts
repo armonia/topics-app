@@ -15,6 +15,9 @@
  * the same accounts (repository refusals included): the cloud waits only when no
  * account may take a session. One whose pace cannot be judged comes after the
  * judged ones.
+ *
+ * PLANS DIFFER IN SIZE (`planWeight`): the pool adds up points of a 20x week, so a
+ * percent of a smaller plan counts for less. Each account is still judged in its own percent.
  */
 import { latestReadings } from "./quota-readings";
 import { accountsFromHistory, MAX_READING_AGE_MS } from "./account-weeks";
@@ -42,6 +45,18 @@ export const PRUDENT_SESSION_COST = 1;
  * ended inside the window) than about one session.
  */
 const SESSION_COST_BOUNDS = [0.25, 3] as const;
+
+/** The plan the pool's points are counted in: one percent of a 20x week. */
+const REFERENCE_PLAN_MULTIPLE = 20;
+
+/**
+ * What one percent of an account's week is worth in the pool, from its profile's `rateLimitTier`
+ * (`..._5x` = 0.25). A tier that names no multiple is unknown and weighs 1.
+ */
+export function planWeight(tier: string | null | undefined): number {
+  const multiple = Number(/_(\d+)x$/i.exec(tier ?? "")?.[1]);
+  return multiple > 0 ? multiple / REFERENCE_PLAN_MULTIPLE : 1;
+}
 
 export interface AccountPace {
   account: string;
@@ -89,6 +104,8 @@ interface PoolAccount {
   account: string;
   usedPct: number;
   resetsAtMs: number | null;
+  /** Its plan's size (`planWeight`). */
+  weight: number;
   /** It may take a session now; otherwise its quota still counts as supply to come. */
   canSpend: boolean;
 }
@@ -98,7 +115,7 @@ interface PoolAccount {
  * first; each renewal brings a fresh week. Returns what was drawn from each account before it renews,
  * or null when the total runs out on the way.
  */
-function drain(week: { left: number; endsAt: number }[], rate: number): number[] | null {
+function drain(week: { left: number; full: number; endsAt: number }[], rate: number): number[] | null {
   const buckets = week.map((w, i) => ({ ...w, of: i }));
   const drawn = week.map(() => 0);
   let t = 0;
@@ -112,23 +129,24 @@ function drain(week: { left: number; endsAt: number }[], rate: number): number[]
     }
     if (need > 1e-9) return null;
     t = next.endsAt;
-    Object.assign(buckets[next.of]!, { left: 100, endsAt: t + WEEK_HOURS, of: -1 });
+    Object.assign(buckets[next.of]!, { left: next.full, endsAt: t + WEEK_HOURS, of: -1 });
   }
   return drawn;
 }
 
 /**
- * What each account may burn now, in points an hour. The total is the highest steady rate `drain`
+ * What each account may burn now, in pool points an hour. The total is the highest steady rate `drain`
  * sustains, handed out to who expires first; on top of it, what would be lost at an account's renewal
  * is free to use before it.
  */
 function poolShares(pool: PoolAccount[], nowMs: number): Map<string, number> {
   const week = pool.map((a) => ({
-    left: Math.max(0, 100 - a.usedPct),
+    left: Math.max(0, 100 - a.usedPct) * a.weight,
+    full: 100 * a.weight,
     endsAt: a.resetsAtMs !== null && a.resetsAtMs > nowMs ? Math.max(1, (a.resetsAtMs - nowMs) / HOUR_MS) : WEEK_HOURS,
   }));
   let rate = 0;
-  let tooMuch = 100 * pool.length + 1;
+  let tooMuch = week.reduce((sum, w) => sum + w.full, 1);
   for (let i = 0; i < 50; i++) {
     const mid = (rate + tooMuch) / 2;
     if (drain(week, mid)) rate = mid; else tooMuch = mid;
@@ -163,16 +181,17 @@ function judgePace(burn: AccountPace["burn"], resetsAtMs: number | null, allowed
   };
 }
 
-export function cloudPace(samples: QuotaHistorySample[], nowMs: number): CloudPace {
+export function cloudPace(samples: QuotaHistorySample[], nowMs: number, tierOf: (account: string) => string | null = () => null): CloudPace {
   const weeks = accountsFromHistory(samples, nowMs);
   const readings = latestReadings(samples).filter((r) => r.provider === "claude" && r.week && nowMs - r.week.t * 1000 <= MAX_READING_AGE_MS); // same filter as accountsFromHistory: rows and weeks line up by index
   // A reading nobody refreshed lately is an account the sampler no longer follows: it must not lead.
   const fresh = new Set(readings.filter((r) => r.week!.t >= nowMs / 1000 - STALE_READING_HOURS * 3600).map((r) => r.account));
-  const shares = poolShares(readings.map((r, i) => ({ account: r.account, ...weeks[i]!, canSpend: fresh.has(r.account) && weeks[i]!.usedPct < 100 })), nowMs);
+  const weights = readings.map((r) => planWeight(tierOf(r.account)));
+  const shares = poolShares(readings.map((r, i) => ({ account: r.account, ...weeks[i]!, weight: weights[i]!, canSpend: fresh.has(r.account) && weeks[i]!.usedPct < 100 })), nowMs);
   const rows: AccountPace[] = readings.map((r, i) => {
     const week = weeks[i]!;
     const burn = windowBurn(samples, `claude|${r.account}|7d`, nowMs);
-    return { account: r.account, usedPct: week.usedPct, burn, ...judgePace(burn, week.resetsAtMs, shares.get(r.account)!, nowMs) };
+    return { account: r.account, usedPct: week.usedPct, burn, ...judgePace(burn, week.resetsAtMs, shares.get(r.account)! / weights[i]!, nowMs) };
   });
   const open = rows.filter((r) => r.usedPct < 100 && fresh.has(r.account));
   const lead = [...open].sort((a, b) => a.usedPct - b.usedPct)[0] ?? null;
@@ -185,6 +204,8 @@ export interface CloudSeat {
   name: string;
   /** The key its history readings carry. */
   account: string;
+  /** The plan tier its profile names; unset or null = unknown. */
+  tier?: string | null;
   /** Why it cannot open a session at all (spent window, refused, not linked), and until when. */
   blocked: { why: string; untilMs: number | null; repo?: boolean; unpaid?: boolean; unlinked?: boolean } | null;
   /** Sessions alive on it, launches in flight included; `young` are those the burn rate cannot show yet. */
@@ -231,6 +252,7 @@ export function cloudSeats(
   return rows.map((r) => ({
     name: r.account,
     account: r.label ?? r.account,
+    tier: r.tier ?? null,
     blocked: r.state === "ok" ? repoBlock(r.account) : r.state === "billing" ? { why: "abbonamento non pagato o disdetto", untilMs: null, unpaid: true } : { // allow-italian: text a person reads
       ...(r.state === "github" ? { unlinked: true } : {}),
       why: r.state === "github" ? "GitHub non collegato" // allow-italian: text a person reads
@@ -258,13 +280,13 @@ function rowsWithReadResets(pace: CloudPace | null, seats: CloudSeat[], nowMs: n
     if (!past && s.sevenDay === null) return [];
     const usedPct = Math.max(past?.usedPct ?? 0, s.sevenDay ?? 0);
     const resetsAtMs = s.weekResetsAtMs !== null && s.weekResetsAtMs > nowMs ? s.weekResetsAtMs : past?.resetsAtMs ?? null;
-    return [{ account: s.account, usedPct, resetsAtMs, canSpend: !s.blocked && usedPct < 100 }];
+    return [{ account: s.account, usedPct, resetsAtMs, weight: planWeight(s.tier), canSpend: !s.blocked && usedPct < 100 }];
   });
   const shares = poolShares(pool, nowMs);
   const inPool = new Map(pool.map((a) => [a.account, a]));
   const rows = new Map((pace?.open ?? []).flatMap((a) => {
     const now = inPool.get(a.account);
-    return now ? [[a.account, { ...a, ...judgePace(a.burn, now.resetsAtMs, shares.get(a.account)!, nowMs) }] as const] : [];
+    return now ? [[a.account, { ...a, ...judgePace(a.burn, now.resetsAtMs, shares.get(a.account)! / now.weight, nowMs) }] as const] : [];
   }));
   return { rows, shares, pool };
 }
@@ -281,7 +303,7 @@ function sessionLimit(rows: Map<string, AccountPace>, pool: PoolAccount[], seats
   for (const s of seats) {
     const rate = rows.get(s.account)?.ratePerHour ?? 0;
     const old = s.live - s.young;
-    if (old > 0 && rate > 0) { burnt += rate; burners += old; }
+    if (old > 0 && rate > 0) { burnt += rate * planWeight(s.tier); burners += old; }
   }
   const cost = burners ? Math.min(SESSION_COST_BOUNDS[1], Math.max(SESSION_COST_BOUNDS[0], burnt / burners)) : PRUDENT_SESSION_COST;
   const sessions = total > 0 ? Math.max(1, Math.floor(total / cost + 1e-6)) : 0;
@@ -309,11 +331,11 @@ const isFull = (limit: CloudSessionLimit | null): boolean => limit !== null && l
  */
 export function chooseCloudSeats(pace: CloudPace | null, seats: CloudSeat[], nowMs: number): CloudChoice {
   const { rows, shares, pool } = rowsWithReadResets(pace, seats, nowMs);
-  // What one session burns in an hour: the cheapest observed, so the projection holds only what clearly will not fit.
+  // What one session burns in an hour, in pool points: the cheapest observed, so the projection holds only what clearly will not fit.
   const costs = seats.flatMap((s) => {
     const rate = rows.get(s.account)?.ratePerHour ?? 0;
     const old = s.live - s.young;
-    return old > 0 && rate > 0 ? [rate / old] : [];
+    return old > 0 && rate > 0 ? [(rate * planWeight(s.tier)) / old] : [];
   });
   const cost = costs.length ? Math.min(...costs) : null;
   const usable = seats.filter((s) => !s.blocked).map((seat) => {
@@ -323,14 +345,14 @@ export function chooseCloudSeats(pace: CloudPace | null, seats: CloudSeat[], now
     const used = Math.max(row?.usedPct ?? 0, seat.sevenDay ?? 0);
     const reset = seat.weekResetsAtMs ?? row?.resetsAtMs;
     const hours = reset && reset > nowMs ? Math.max(1, (reset - nowMs) / HOUR_MS) : WEEK_HOURS;
-    const room = known ? Math.max(0, 100 - used) / hours / (1 + seat.live) : 0;
+    const room = known ? (Math.max(0, 100 - used) * planWeight(seat.tier)) / hours / (1 + seat.live) : 0;
     const share = known ? (shares.get(seat.account) ?? 0) / (1 + seat.live) : 0;
     let why: string | null = null;
     let reopensAtMs: number | null = null;
     if (row?.over) {
       why = `sopra il ritmo (brucia ${row.ratePerHour} punti all'ora, ne può spendere ${row.allowedPerHour})`; // allow-italian: text a person reads
       reopensAtMs = row.reopensAtMs;
-    } else if (row && cost !== null && seat.young > 0 && row.ratePerHour + (seat.young + 1) * cost > row.allowedPerHour + PACE_SLACK) {
+    } else if (row && cost !== null && seat.young > 0 && row.ratePerHour + ((seat.young + 1) * cost) / planWeight(seat.tier) > row.allowedPerHour + PACE_SLACK) {
       why = `al limite del ritmo con ${seat.young} sessioni appena partite`; // allow-italian: text a person reads
       reopensAtMs = nowMs + YOUNG_SESSION_MS;
     }
@@ -387,10 +409,10 @@ export function paceWaitReason(p: CloudPace): string {
 }
 
 /** Cloud pace from the history file; null when unreadable (the gate fails open). */
-export function readCloudPace(nowMs: number = Date.now(), file: string = usageHistoryFile()): CloudPace | null {
+export function readCloudPace(nowMs: number = Date.now(), file: string = usageHistoryFile(), tierOf?: (account: string) => string | null): CloudPace | null {
   try {
     const samples = readHistory(file);
-    return samples ? cloudPace(samples, nowMs) : null;
+    return samples ? cloudPace(samples, nowMs, tierOf) : null;
   } catch { return null; }
 }
 
@@ -398,7 +420,8 @@ let cached: { at: number; pace: CloudPace | null } | null = null;
 /** The same read, kept for a minute: the dispatcher asks once per card per tick. */
 export function currentCloudPace(nowMs: number = Date.now()): CloudPace | null {
   if (cached && nowMs - cached.at < 60_000) return cached.pace;
-  cached = { at: nowMs, pace: readCloudPace(nowMs) };
+  const tiers = new Map(seatsNow(null).map((s) => [s.account, s.tier ?? null]));
+  cached = { at: nowMs, pace: readCloudPace(nowMs, usageHistoryFile(), (account) => tiers.get(account) ?? null) };
   return cached.pace;
 }
 

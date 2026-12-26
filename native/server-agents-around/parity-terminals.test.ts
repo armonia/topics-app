@@ -1,4 +1,5 @@
 /**
+ * @covers RUSTSRV-05
  * Bun's terminal code against the Rust of `src/terminals`, on the same inputs.
  *
  * cargo build --release --manifest-path native/server-agents-around/Cargo.toml

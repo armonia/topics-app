@@ -41,6 +41,7 @@ import * as questions from "../../../server/services/open-questions";
 import * as answers from "../../../shared/open-questions";
 import * as native from "../../../server/lib/boot-native-turns";
 import { startDriver } from "./driver";
+import { gitEnv } from "../../../tests/setup/bun-test-preload";
 
 let driver: ReturnType<typeof startDriver>;
 const root = mkdtempSync(join(tmpdir(), "parity-resume-"));
@@ -673,15 +674,15 @@ describe("what the other slices ask of the resume", () => {
   });
 
   test("idle native checkouts: clean and pushed go, the rest stays with its reason", async () => {
-    const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { cwd, stdio: "pipe" });
+    const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { env: gitEnv(), cwd, stdio: "pipe" });
     const build = (side: string) => {
       const base = join(root, `checkouts-${side}`);
       const origin = join(base, "origin.git");
       const repo = join(base, "repo");
       const dir = scratchDir("native-chat", base);
       mkdirSync(dir, { recursive: true });
-      execFileSync("git", ["init", "-q", "--bare", "-b", "main", origin]);
-      execFileSync("git", ["clone", "-q", origin, repo], { stdio: "pipe" });
+      execFileSync("git", ["init", "-q", "--bare", "-b", "main", origin], { env: gitEnv() });
+      execFileSync("git", ["clone", "-q", origin, repo], { env: gitEnv(), stdio: "pipe" });
       writeFileSync(join(repo, "a"), "a");
       writeFileSync(join(repo, ".gitignore"), "node_modules\nignored\n");
       git(repo, "add", ".");

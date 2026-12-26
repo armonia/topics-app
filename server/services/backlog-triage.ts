@@ -26,6 +26,13 @@
  * itself on that day) or a channel that owns it (`channel_topic_id`: the agent
  * of that channel moves it, the board does not).
  *
+ * A card that was MOVED into the backlog by a person, or by an agent acting for
+ * one, was deferred on purpose: it is not sorted, moved or archived. The fact is
+ * read from the signed status line of the last move, never from the wording of a
+ * comment. A card born in the backlog, or parked there by the board itself, is
+ * sorted as usual. The deferral ends when somebody moves the card out, or when
+ * the card it is `blocked_by` finishes after the move.
+ *
  * Off by default (`board_settings.backlog_triage`). Nothing here names a person,
  * a machine or a path: the repo path of a board comes from its project row.
  */
@@ -38,6 +45,8 @@ import type { CompletionOptions } from "../providers/types";
 import { defaultRunGit } from "./own-commits";
 import { resolveLandingBase } from "./worktree-base-ref";
 import { dayOf, zonedParts } from "../lib/device-time-zone";
+import { PERSON_SIGNER } from "../lib/request-signer";
+import { AGENT_AUTHOR_PREFIX } from "../../shared/comment-author";
 
 const BATCH_SIZE = 10;
 const MAX_CARDS_PER_BOARD = 80;
@@ -182,6 +191,21 @@ function buildTriagePrompt(cards: TriageCard[], language: string): string {
   ].join("\n");
 }
 
+/**
+ * SQL condition over `tasks t`: the last status line that brought the card into
+ * the backlog is signed by a person or an agent (`?` = the person's signature,
+ * `?` = the agent prefix), and no blocker of the card has finished since.
+ */
+const DEFERRED_BY_HAND = `EXISTS (
+  SELECT 1 FROM (
+    SELECT m.author, m.created_at FROM task_comments m
+     WHERE m.task_id = t.id AND m.kind = 'status' AND substr(m.content, instr(m.content, '→') + 1, 7) = 'backlog'
+     ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1
+  ) last
+  WHERE (last.author = ? OR last.author LIKE ?)
+    AND NOT EXISTS (SELECT 1 FROM tasks d WHERE d.id = t.blocked_by_task_id AND d.status = 'done' AND d.completed_at > last.created_at)
+)`;
+
 /** The ask of the live server: the connected provider, the cheap model for sorting, its default for the check. */
 function makeTriageAsk(getProvider: typeof tryGetProvider = tryGetProvider) {
   return async (prompt: string, tier: Tier): Promise<string> => {
@@ -276,16 +300,16 @@ export async function triageBoard(db: Database, svc: Svc, boardId: string, deps:
   const language = (db.query("SELECT language FROM board_settings WHERE project_id = ?").get(boardId) as { language: string | null } | null)?.language?.trim() || DEFAULT_LANGUAGE;
   const p = phrasesFor(language);
   const report: TriageReport = { todo: 0, ask: 0, done: 0, stay: 0, archived: 0 };
-  // A card with a wake date or an owning channel already said when or who: the triage does not touch it.
+  // A card with a wake date, an owning channel or a deferral by hand already said when or who: the triage does not touch it.
   const rows = db.query(
     `SELECT t.id, t.text, t.description, t.created_at AS createdAt,
             (SELECT b.id FROM tasks b WHERE b.id = t.blocked_by_task_id AND b.status != 'done' AND b.archived = 0) AS blockedBy, t.parent_task_id AS parentTaskId,
             EXISTS (SELECT 1 FROM task_comments w WHERE w.task_id = t.id AND w.author = ? AND (w.content LIKE ? OR w.content LIKE ?)) AS waitsForPerson,
             MAX(t.created_at, COALESCE((SELECT MAX(c.created_at) FROM task_comments c WHERE c.task_id = t.id AND c.author != ? AND c.content NOT LIKE ?), '')) AS quietSince
        FROM tasks t WHERE t.project_id = ? AND t.status = 'backlog' AND t.archived = 0
-        AND t.wake_at IS NULL AND t.channel_topic_id IS NULL
+        AND t.wake_at IS NULL AND t.channel_topic_id IS NULL AND NOT ${DEFERRED_BY_HAND}
       ORDER BY t.created_at ASC LIMIT ?`,
-  ).all(BY, `${NEEDS_PERSON_PREFIXES[0]}%`, `${NEEDS_PERSON_PREFIXES[1]}%`, BY, `${STANDING_NOTE_PREFIX}%`, boardId, MAX_CARDS_PER_BOARD) as TriageCard[];
+  ).all(BY, `${NEEDS_PERSON_PREFIXES[0]}%`, `${NEEDS_PERSON_PREFIXES[1]}%`, BY, `${STANDING_NOTE_PREFIX}%`, boardId, PERSON_SIGNER, `${AGENT_AUTHOR_PREFIX}%`, MAX_CARDS_PER_BOARD) as TriageCard[];
 
   for (let i = 0; i < rows.length; i += BATCH_SIZE) {
     const batch = rows.slice(i, i + BATCH_SIZE);

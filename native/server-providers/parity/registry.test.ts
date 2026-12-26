@@ -1,4 +1,5 @@
 /**
+ * @covers RUSTSRV-05
  * The registry, the snapshot, the topic resolver and the small registries of
  * `server/providers` against `src/registry`, on the same inputs.
  *
