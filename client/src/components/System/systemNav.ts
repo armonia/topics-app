@@ -9,7 +9,6 @@
  * it points the Agents page at one agent (and Configure section) and opens it.
  */
 import type { HealthDestination } from '../../../../shared/agents-health';
-import { openUserMenu } from '../../lib/openUserMenu';
 
 export const SYSTEM_SECTIONS = ['health', 'harness', 'tools', 'memory', 'log'] as const;
 export type SystemSection = (typeof SYSTEM_SECTIONS)[number];
@@ -84,11 +83,4 @@ export function healthTarget(d: HealthDestination): HealthPlace {
   if (d.section === 'jobs') return { kind: 'automations' };
   if (d.section === 'performance') return { kind: 'performance' };
   return { kind: 'system', section: SYSTEM_PLACE[d.section] ?? 'health' };
-}
-
-export function openHealthTarget(target: HealthPlace): void {
-  if (target.kind === 'agent') openAgentPlace(target.agentId, target.section);
-  else if (target.kind === 'performance') openUserMenu('performance');
-  else if (target.kind === 'automations') window.dispatchEvent(new CustomEvent('topics:open-utility', { detail: { type: 'automations' } }));
-  else openSystemPlace(target.section);
 }
