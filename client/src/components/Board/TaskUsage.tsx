@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { CONTEXT_CRITICAL_PERCENT } from '../../../../shared/context-thresholds';
 import { foldChildren, sessionWeight } from '../../../../shared/task-countdown';
 import { useSessionConsumption } from '../../hooks/useSessionConsumption';
@@ -7,12 +7,14 @@ import { useLocale, useT } from '../../hooks/useT';
 import type { BoardTask } from '../../lib/board';
 import { asksForAttention } from '../../lib/contextAttention';
 import { contextLevelInk } from '../../lib/contextLevelInk';
+import { treeMem } from '../../lib/consumptionTree';
 import { formatMem } from '../../lib/machineProcesses';
 import { friendlyModelLabel } from '../../lib/modelLabel';
 import { formatTps } from '../../lib/sessionConsumption';
 import { useCardLiveWeight } from '../../state/cardLiveWeights';
 import { useChildrenOf } from '../../state/childWork';
 import { SubAgentRow } from '../Chat/SubAgentRow';
+import { ConsumptionTree, type TreeFigures } from '../Processes/ConsumptionTree';
 import { UsageAmount } from '../Shared/UsageAmount';
 import { fmtTok } from './format';
 import { fmtMem } from './liveWeight';
@@ -20,12 +22,35 @@ import { fmtMem } from './liveWeight';
 const HEAD = 'mb-1.5 text-compact font-semibold text-app-text-heading';
 
 /**
+ * From here the tree shows its memory column: the 28rem of `consumption-grid`, plus the
+ * border of its frame. Under it the line is the only place that says the memory.
+ */
+const TREE_HAS_MEMORY = '@min-[28.125rem]/weight:hidden';
+
+/**
+ * The usage of a card and, while it runs, the branch of the tree of the Processes view.
+ * Processor and memory have one source, the branch: its rows bill a card its slice of the server
+ * alone, the per-session reading its slice of everything the server runs, and the two differ by
+ * hundreds of MB. That reading answers only when there is no branch, under a name that says so.
+ */
+export function TaskWeight({ task }: { task: BoardTask }) {
+  const [tree, setTree] = useState<TreeFigures>();
+  const running = task.status === 'in_progress';
+  return (
+    <div className="@container/weight mx-3">
+      <TaskUsage task={task} tree={tree} />
+      {running && <div className="pt-3 empty:hidden"><ConsumptionTree session={`card:${task.id}`} onFigures={setTree} /></div>}
+    </div>
+  );
+}
+
+/**
  * What a card's session costs, one figure per line: nothing here changes what
  * anybody does next, so it waits in the panel. The detail of a figure (what is
  * cache, what the sub-agents spent, which processes) is in its hover. A figure
  * nobody measured has no line: no dash and no zero stands for it.
  */
-export function TaskUsage({ task }: { task: BoardTask }) {
+function TaskUsage({ task, tree }: { task: BoardTask; tree: TreeFigures }) {
   const tr = useT();
   const locale = useLocale();
   const running = task.status === 'in_progress';
@@ -41,8 +66,13 @@ export function TaskUsage({ task }: { task: BoardTask }) {
   });
   // The card's counter grows when a turn closes, the session's as it goes: in a first turn only the second is above zero.
   const tokens = Math.max(w.billableTokens, session?.tokens?.total ?? 0);
+  // Only with no branch: until the tree answers there is no figure, and never this one in its place.
+  const apart = running && tree === null;
+  const apartMB = live?.memMB ?? session?.memMB ?? null;
   const cpu = live?.cpuPct ?? session?.cpuPct;
+  const memory = tree ? treeMem(tree.memMB) : apart && apartMB !== null ? formatMem(apartMB) : '';
   const spoken = (parts: Array<string | false | null | undefined>) => parts.filter(Boolean).join(' · ') || undefined;
+  const memoryLine = tree && memory ? TREE_HAS_MEMORY : '';
   const rows = [
     w.costCents > 0 && <Row key="quota" testId="session-weight-quota" label={tr('task.usage.quota')}><UsageAmount testId="session-weight-cost" listCents={w.costCents} /></Row>,
     w.percent != null && w.usedTokens != null && (
@@ -61,29 +91,29 @@ export function TaskUsage({ task }: { task: BoardTask }) {
         session?.tps != null && tr('task.usage.speed', { n: formatTps(session.tps) }),
       ])}>{fmtTok(tokens)}</Row>
     ),
-    running && (live || session?.memMB != null || session?.machine) && (
-      <Row key="memory" testId="session-weight-memory" label={tr('task.usage.memory')} title={spoken([
-        ...(session?.procs ?? []).slice(0, 4).map((p) => `${p.count > 1 ? `${p.count} ` : ''}${p.name} ${formatMem(p.memMB)}`),
+    running && (memory || session?.machine) && (
+      <Row key="memory" testId="session-weight-memory" className={memoryLine} label={tr(apart && memory ? 'task.usage.memoryShared' : 'task.usage.memory')} title={spoken([
+        ...(apart ? session?.procs ?? [] : []).slice(0, 4).map((p) => `${p.count > 1 ? `${p.count} ` : ''}${p.name} ${formatMem(p.memMB)}`),
         !!live?.checkMB && tr('board.liveWeight.checks', { mem: fmtMem(live.checkMB), peak: fmtMem(live.checkPeakMB ?? live.checkMB) }),
       ])}>
-        {live ? fmtMem(live.memMB) : session?.memMB != null ? formatMem(session.memMB) : tr('task.usage.elsewhere', { name: session!.machine! })}
+        {memory || tr('task.usage.elsewhere', { name: session!.machine! })}
       </Row>
     ),
-    running && cpu != null && <Row key="cpu" testId="session-weight-cpu" label={tr('task.usage.cpu')}>{`${cpu.toLocaleString(locale, { maximumFractionDigits: 1 })}%`}</Row>,
+    apart && cpu != null && <Row key="cpu" testId="session-weight-cpu" label={tr('task.usage.cpuShared')}>{`${cpu.toLocaleString(locale, { maximumFractionDigits: 1 })}%`}</Row>,
     session && session.startedAt !== null && <Row key="started" testId="session-weight-started" label={tr('task.usage.started')}>{startedText(session.startedAt, locale)}</Row>,
   ].filter(Boolean);
   if (rows.length === 0) return null;
   return (
-    <section data-testid="session-weight" className="px-3 pt-3">
+    <section data-testid="session-weight" className={`pt-3 ${rows.length === 1 && rows[0] && rows[0].key === 'memory' ? memoryLine : ''}`}>
       <h4 className={HEAD}>{tr('task.usage.title')}</h4>
       <ul className="m-0 list-none space-y-1 p-0 text-compact tabular-nums text-app-text-secondary">{rows}</ul>
     </section>
   );
 }
 
-function Row({ label, title, testId, children }: { label: string; title?: string; testId: string; children: ReactNode }) {
+function Row({ label, title, testId, className = '', children }: { label: string; title?: string; testId: string; className?: string; children: ReactNode }) {
   return (
-    <li className="flex items-center justify-between gap-3" title={title}>
+    <li className={`flex items-center justify-between gap-3 ${className}`} title={title}>
       <span>{label}</span>
       <span data-testid={testId} className="inline-flex min-w-0 items-center gap-2 text-app-text">{children}</span>
     </li>
