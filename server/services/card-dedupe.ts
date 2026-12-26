@@ -237,7 +237,7 @@ export function gateAutomationCard(
   if (fingerprint && windowDays > 0 && svc.findClosedTwin && svc.update) {
     const closed = svc.findClosedTwin({ projectId: req.projectId, fingerprint, sinceMs: now - windowDays * 86_400_000, rootsOnly: req.rootsOnly });
     if (closed) {
-      if (req.keepClosedWhenNothingNew && declaredFingerprint && !bringsNewFacts(svc, closed, req, text)) {
+      if (req.keepClosedWhenNothingNew && declaredFingerprint && !bringsNewFacts(svc, closed, req)) {
         svc.addComment({
           taskId: closed.id, author: "system", kind: "service", quiet: true, once: true, projectId: req.projectId,
           content: `Same request from ${req.createdBy} with no new facts: the card stays closed.`,
@@ -274,7 +274,7 @@ export function gateAutomationCard(
  * always counts as new: some callers PATCH the facts in right after the POST,
  * so the title alone cannot say nothing changed.
  */
-function bringsNewFacts(svc: Pick<TaskService, "get">, closed: Task, req: AutomationCardRequest, text: string): boolean {
+function bringsNewFacts(svc: Pick<TaskService, "get">, closed: Task, req: AutomationCardRequest): boolean {
   const norm = (value: string): string => value.slice(0, REPEATED_DESCRIPTION_MAX_CHARS).replace(/\s+/g, " ").trim().toLowerCase();
   const description = (req.description ?? "").trim();
   if (!description) return true;
