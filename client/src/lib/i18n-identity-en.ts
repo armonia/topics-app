@@ -247,6 +247,7 @@ const IDENTITY_EN: Dict = {
   'auth.err.unknown_resource_type': 'That kind of thing cannot be shared.',
   'auth.err.unknown_subject_kind': 'That kind of recipient cannot be shared with.',
   'auth.err.resource_id_required': 'The thing to share is missing.',
+  'auth.err.unknown_resource': 'What you want to share no longer exists.',
   'auth.err.subject_required': 'The recipient is missing.',
   'auth.err.bad_person_id': 'The person given is not in a valid shape.',
   'auth.err.unknown_level': 'That access level does not exist.',
