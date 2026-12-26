@@ -191,8 +191,8 @@ fn path_from_caption(text: &str) -> Option<String> {
 // `image-views.ts`: how many times a chat has looked at an image, counted in
 // the history, and what is left when it goes. The strings match to the byte.
 
-/// The first look plus two re-reads; the third re-read is refused.
-pub const MAX_IMAGE_VIEWS: usize = 3;
+/// Above this many looks the read is refused (healthy chats reach 8).
+pub const MAX_IMAGE_VIEWS: usize = 8;
 const VIEWED: &str = "[image already viewed, no longer in context";
 const NOT_SHOWN: &str = "[image not shown: the request could not carry it";
 
