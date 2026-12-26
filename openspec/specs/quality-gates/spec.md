@@ -1671,22 +1671,6 @@ Un file di test SHALL entrare in quarantena solo da una run di main: rosso e poi
 - **WHEN** la quarantena ha più di 10 voci o una più vecchia di 14 giorni
 - **THEN** `ci-quarantine.ts alarms` esce 1 e la CI di main è rossa
 
-### Requirement: QG-CI-QUARANTINE-02 - Un rosso della merge queue su due PR indipendenti apre una sola cura e non rimanda le card approvate
-
-La CI SHALL leggere i gruppi `merge_group` finiti e riconoscere un test rosso in due gruppi indipendenti: senza PR né commit in comune (le PR impilate non contano) e con un diff che non raggiunge il test. Al secondo SHALL nascere una sola card di cura per test, col log, i runner e, se cade su un solo tipo di runner, detto nella card. Il rosso SHALL restare rosso: nessun retry e nessun risparmio. Una card approvata il cui gruppo porta quel rosso SHALL restare approvata e la sua PR SHALL rientrare in coda quando la cura è su main; una PR il cui diff raggiunge il test SHALL essere giudicata come prima.
-
-#### Scenario: secondo gruppo rosso indipendente
-- **WHEN** lo stesso test è rosso in due gruppi senza PR in comune, e nessun diff lo raggiunge
-- **THEN** la board apre una sola card di cura e le card colpite restano in review
-
-#### Scenario: PR impilate
-- **WHEN** i soli due gruppi rossi stanno uno sopra l'altro
-- **THEN** non nasce nessuna card di cura
-
-#### Scenario: la cura è su main
-- **WHEN** la card di cura è chiusa
-- **THEN** le PR ferme per quel rosso rientrano nella merge queue da sole
-
 ### Requirement: QG-PR-OVERLAP-01 - Le PR aperte che si sovrappongono si vedono subito
 A ogni evento di una PR (apertura, push, pronta, bozza, chiusura) la CI SHALL ricalcolare le sovrapposizioni fra tutte le PR aperte non bozza per area (cartella del componente o della schermata, capability OpenSpec, altrimenti il file, rename compresi; file rumore esclusi; i file registro, come `ci.yml` o le liste dove ognuno aggiunge la sua riga, contano solo se le modifiche si toccano: stesso job, stessa riga o riga accanto a una riscritta; tutto dal file di config del repo) e per id di requisito aggiunto, e SHALL allineare label, commento e status su ogni PR coinvolta. La sola sovrapposizione d'area non blocca; lo stesso id aggiunto da due PR aperte SHALL dare status rosso su entrambe. Le letture SHALL costare, con N PR aperte, ceil(N/25) pagine GraphQL, una query per i testi delle spec e dei registri e una lettura REST per ogni PR non bozza con un rename o una modifica a un file registro.
 
