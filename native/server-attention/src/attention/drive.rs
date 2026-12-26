@@ -235,8 +235,7 @@ impl Script {
                 Value::Null
             }
             "systemNotice" => {
-                self.notices.record(store, &self.fake, s(step, "key"), s(step, "cycle"), s(step, "title"), step["body"].as_str());
-                Value::Null
+                json!(self.notices.record(store, &self.fake, s(step, "key"), s(step, "cycle"), s(step, "title"), step["body"].as_str()))
             }
             "openCycle" => {
                 self.notices.open_cycle(store, &self.fake, s(step, "key"), s(step, "title"), step["body"].as_str(), now);
