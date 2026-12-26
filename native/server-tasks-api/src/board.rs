@@ -8,7 +8,7 @@ use topics_server_core::{js, step_owners};
 use crate::api::Reply;
 use crate::board_list::{board_list_body, parse_done_limit, ListQuery};
 use crate::call::{
-    either, field, flag, match_route, not_found, object, ok, param, refuse, reply, spread, status, str_of, string, strings, task_not_found, truthy,
+    either, field, flag, match_route, not_found, object, ok, param, refuse, reply, reply_text, spread, status, str_of, string, strings, task_not_found, truthy,
     utf16_head, Call, Detached, Routed,
 };
 use crate::guards::{checks_red_gate, filter_media, follow_status, parse_patch, refuse_archived, reject_delivery_patch};
@@ -214,7 +214,8 @@ fn list_cards(call: &mut Call, project_id: &str) -> Routed {
     let done_limit = parse_done_limit(call.req.param("doneLimit"));
     call.tried(|call| {
         let status = crate::guards::as_task_status(call, status.as_deref())?;
-        ok(board_list_body(call, ListQuery { project_id, status, labels, archived, done_limit })?)
+        let body = board_list_body(call, ListQuery { project_id, status, labels, archived, done_limit })?;
+        Ok(Some(reply_text(body, 200)))
     })
 }
 
