@@ -57,4 +57,7 @@ topics-server-usage = { path = "../server-usage" }
 topics-server-voice-call = { path = "../server-voice-call" }
 topics-server-worktrees = { path = "../server-worktrees" }
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [dev-dependencies]
