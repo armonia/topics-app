@@ -89,7 +89,7 @@ impl Flow {
     /// Queues the land of a card and returns its ticket at once. Every path that
     /// lands a card goes through here.
     pub fn enqueue_land(self: &Arc<Self>, project_id: &str, task_id: &str, opts: LandRunOpts) -> LandingTicket {
-        if let Some(direct) = self.ports.ci.land_then_measure(project_id, task_id) {
+        if let Some(direct) = self.ports.ci.land_then_measure(project_id, task_id, &opts) {
             return direct;
         }
         if self.ports.ci.enter(project_id, task_id, opts.force, opts.recheck.is_some()) {

@@ -189,14 +189,10 @@ async fn a_land_that_cannot_be_done_is_refused_and_nothing_is_written() {
     // A turn that may be live.
     sql(&app, "INSERT INTO task_attempts (id, task_id, idx, state, created_at) VALUES ('a1','t1',0,'running','x');".into());
     refused("not wired: server-dispatcher::TaskDispatcher").await;
-    sql(&app, "DELETE FROM task_attempts;".into());
-    // An origin on a server: a pull request may own the branch.
-    git(&repo, &["remote", "add", "origin", "git@github.com:owner/name.git"]);
-    refused("not wired: GitHub's pull request and merge queue land").await;
 
     blocking(&desk, |desk| {
         assert!(desk.try_auto_land("p", "t1").is_err());
-        // The sweep leaves a card of a server origin where it is.
+        // The sweep leaves a card whose turn may be live where it is.
         assert_eq!(desk.sweep_auto_land(), Ok(0));
         // No such card: the gate does not apply, and nothing is remembered to send again.
         assert_eq!(desk.run_checks_gate("t1", "p", 1, false), Ok(None));
@@ -462,3 +458,4 @@ fn card(app: &Arc<App>) -> (String, Option<String>) {
 }
 
 mod passes;
+mod pulls;

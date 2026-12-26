@@ -9,7 +9,7 @@ use serde_json::Value;
 use topics_server_core::rusqlite::Connection;
 
 use super::{Answer, Card, PersonPath, QueueMode, ThreadComment};
-use crate::api::LandingTicket;
+use crate::api::{LandRunOpts, LandingTicket};
 use crate::auto_merge::{AutoMergeResult, BuildOutcome, DeliverySnapshot, RealignOutcome};
 
 /// The database of the server. The flows only read it, but for
@@ -321,7 +321,7 @@ pub trait FlowHost: Send + Sync {
 /// `tasks-ci-phase.ts` (the review card).
 pub trait FlowCiPhase: Send + Sync {
     /// The ticket of a board that lands first and measures after.
-    fn land_then_measure(&self, project_id: &str, task_id: &str) -> Option<LandingTicket>;
+    fn land_then_measure(&self, project_id: &str, task_id: &str, opts: &LandRunOpts) -> Option<LandingTicket>;
     /// `true`: the CI phase took the land, the caller does not.
     fn enter(&self, project_id: &str, task_id: &str, forced: bool, automatic: bool) -> bool;
     fn pending(&self, project_id: &str) -> Vec<String>;

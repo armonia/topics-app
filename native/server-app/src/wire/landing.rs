@@ -10,14 +10,11 @@
 //! `sweeps` holds the timers.
 //!
 //! `enqueueLand`, `landDirect`, `tryAutoLand` and the sweep of the review cards
-//! run through `server-landing::flow::Flow` (`flow.rs`). Refused at the desk,
-//! before anything is written:
+//! run through `server-landing::flow::Flow` (`flow.rs`): a board with a CI phase
+//! goes through `server-review::CiPhase`, a repository on GitHub through its pull
+//! request and merge queue (`github.rs`, which also publishes delivery branches).
+//! Refused at the desk, before anything is written:
 //! - a card whose turn may be live (nothing here cuts it);
-//! - a board with a CI phase (its land is the pull request one, so no card is
-//!   entered in the phase, which only sends red cards back);
-//! - a repository whose origin is a server: the pull request land and GitHub's
-//!   merge queue (`server-review::api::ci::Gh` as `server-landing::GithubPulls`,
-//!   `card-pull-request.ts`) are not wired;
 //! - `measure_node_delivery` (it says what it misses).
 //!
 //! The pre-review gate and its delivery rounds are in `checks.rs` and
@@ -34,7 +31,7 @@
 //! Armed: the production checkout check, the landing audit, the merged pull
 //! requests, the unpushed lands and the auto-land sweep.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::Duration;
@@ -53,12 +50,14 @@ use topics_server_landing::auto_merge::{
 };
 use topics_server_landing::github::landing_last_look::last_look;
 use topics_server_landing::github::merge_queue::MergeQueue;
+use topics_server_landing::github::merge_queue_graphql::QueuePort;
 use topics_server_landing::history::land_attribution_gate::find_or_resign_violations;
 use topics_server_landing::history::task_landing_content_proof;
 use topics_server_landing::history::delivery_branch_ref::{self as branch_ref, resolve_delivery_branch, DeliveryBranchDeps, DeliveryBranchRef};
 use topics_server_landing::history::land_carry::{advance_live_checkout, photograph_work, precheck_live_checkout, AdvanceResult, RefusalCode};
 use topics_server_landing::history::land_merge_undo::{self, undo_land_merge};
 use topics_server_landing::history::merged_pr_proof::{fetch_merged_pull_requests, merged_pull_request_carries, BranchPullRequest, PullRequestState};
+use topics_server_landing::history::publish_delivery_branch::PublishMemory;
 use topics_server_landing::history::Git;
 use topics_server_landing::ports::*;
 use topics_server_landing::ports::history::{LandText, RepoReads};
@@ -82,12 +81,11 @@ use crate::App;
 mod capture;
 mod checks;
 mod flow;
+mod github;
 mod live;
 pub(super) mod records;
 mod sweeps;
 
-/// What a repository with a remote origin meets.
-const NOT_PULLS: &str = "GitHub's pull request and merge queue land (server-review::api::ci::Gh as server-landing::ports::GithubPulls)";
 const NOT_INSTALL: &str = "server-worktrees::installWorktreeDeps for a node checkout";
 
 fn not_wired(what: &str) -> String {
@@ -174,6 +172,8 @@ pub(crate) struct LandingHost {
     runner: Arc<BoundedRunner>,
     /// The lanes of the lands run on plain threads.
     runtime: tokio::runtime::Handle,
+    /// What GitHub answered about the merge queue of each repository.
+    modes: Arc<MergeQueue>,
 }
 
 fn project_path(db: &Connection, project_id: &str) -> topics_server_core::rusqlite::Result<Option<String>> {
@@ -518,49 +518,23 @@ impl LandingHost {
         }
         Ok(repo_from_remote(out.stdout.trim()).ok_or_else(|| "origin is not a GitHub repository".to_string()))
     }
-
-    /// Is `origin` on a server, where a pull request may own the branch. A folder
-    /// or `file://` is not. `Err`: git could not say, which is no "no".
-    fn origin_is_remote(&self, cwd: &str) -> Result<bool, String> {
-        let listed = self.runner.git(cwd, &["remote"], timeouts::QUERY);
-        if listed.code != 0 {
-            return Err(listed.stderr.trim().to_string());
-        }
-        if !listed.stdout.lines().any(|name| name.trim() == "origin") {
-            return Ok(false);
-        }
-        let out = self.runner.git(cwd, &["remote", "get-url", "origin"], timeouts::QUERY);
-        if out.code != 0 {
-            return Err(out.stderr.trim().to_string());
-        }
-        let url = out.stdout.trim();
-        if url.starts_with("file://") {
-            return Ok(false);
-        }
-        // `scheme://…`, or the `host:path` of ssh: a colon before the first slash.
-        // One letter before the colon is a Windows drive.
-        let scp = url.split('/').next().and_then(|head| head.split_once(':')).is_some_and(|(host, _)| host.len() > 1);
-        Ok(url.contains("://") || scp)
-    }
 }
 
 impl QueueDoor for LandingHost {
-    /// `None`: this port cannot re-enqueue.
-    fn requeue_state(&self, _cwd: &str, _pr: u64) -> Answer<Option<Got<RequeueFacts>>> {
-        Ok(None)
+    fn requeue_state(&self, cwd: &str, pr: u64) -> Answer<Option<Got<RequeueFacts>>> {
+        let slug = match self.repo(cwd)? {
+            Ok(slug) => slug,
+            Err(why) => return Ok(Some(Err(why))),
+        };
+        Ok(Some(self.queue_port().requeue_state(cwd, &slug, pr)))
     }
-    fn enqueue(&self, _cwd: &str, _id: &str, _head: &str) -> Answer<Got<String>> {
-        Ok(Err(not_wired(NOT_PULLS)))
+    fn enqueue(&self, cwd: &str, id: &str, head: &str) -> Answer<Got<String>> {
+        Ok(self.queue_port().enqueue(cwd, id, head).map(|()| "enqueued".to_string()))
     }
-    /// A hold and not an error: an error inside a land is answered with
-    /// `git merge --abort` on the repository.
-    fn merge_queue_hold(&self, repo: &str, _branch: &str, _tip: Option<&str>, _rearm: &Rearm<'_>) -> Answer<Option<QueueHold>> {
-        let held = |reason: String| Some(QueueHold { code: LandSkipCode::PullRequestLandFailed, reason, note: None });
-        Ok(match self.origin_is_remote(repo) {
-            Ok(false) => None,
-            Ok(true) => held(not_wired(NOT_PULLS)),
-            Err(error) => held(format!("origin unreadable: {error}")),
-        })
+    /// Never an error: one inside a land is answered with `git merge --abort` on
+    /// the repository.
+    fn merge_queue_hold(&self, repo: &str, branch: &str, tip: Option<&str>, rearm: &Rearm<'_>) -> Answer<Option<QueueHold>> {
+        Ok(self.queue_hold(repo, branch, tip, rearm))
     }
     fn merged_of(&self, cwd: &str, branch: &str) -> Answer<Got<Vec<QueuedPullRequest>>> {
         let slug = match self.repo(cwd)? {
@@ -609,8 +583,7 @@ fn advance(result: std::io::Result<AdvanceResult>) -> Answer<Advance> {
     })
 }
 
-/// The steps that only ask git are the crate's own; the pull request land
-/// refuses.
+/// The steps of the crate; the pull request land goes through `github.rs`.
 impl LandingSteps for LandingHost {
     fn undo_merge(&self, merge: LandMerge<'_>) -> Answer<Option<String>> {
         let LandMerge { cwd, branch, default_branch, before, live } = merge;
@@ -653,12 +626,7 @@ impl LandingSteps for LandingHost {
         Ok(merged_pull_request_carries(&pulls, sha, &|sha, head| is_ancestor(sha, head).unwrap_or(false)))
     }
     fn land_via_pull_request(&self, request: LandViaPrRequest<'_>) -> Answer<LandViaPr> {
-        let failed = |reason: String| LandViaPr::Failed { reason, no_local_merge: true, own_red: false, conflict: false };
-        Ok(match self.origin_is_remote(request.cwd) {
-            Ok(false) => LandViaPr::NoPr,
-            Ok(true) => failed(not_wired(NOT_PULLS)),
-            Err(error) => failed(format!("origin unreadable: {error}")),
-        })
+        self.github_steps().land_via_pull_request(request)
     }
     fn requeue_note(&self, pr: u64, requeued: &Requeued) -> Answer<String> {
         Ok(topics_server_landing::github::land_via_pull_request::requeue_note(pr, requeued.why.as_deref()))
@@ -831,9 +799,12 @@ pub(crate) struct LandingDesk {
     pub(crate) host: LandingHost,
     /// The lanes of the lands.
     pub(crate) queue: LandingQueue,
-    merge_queue: MergeQueue,
+    merge_queue: Arc<MergeQueue>,
+    /// The publications of delivery branches already done.
+    published: PublishMemory,
     auto_merge: Arc<TaskAutoMerge>,
     flow: OnceLock<Arc<Flow>>,
+    held: Mutex<HashMap<String, LandRunOpts>>,
 }
 
 const NOT_MEASURE: &str = "server-landing::LandingDesk::measure_node_delivery (needs run_checks_gate and server-worktrees::NodeCheckouts)";
@@ -844,7 +815,8 @@ const NOT_MEASURE: &str = "server-landing::LandingDesk::measure_node_delivery (n
 impl LandingDesk {
     fn new(ctx: Ctx, app: Weak<App>, state_dir: &Path, runtime: tokio::runtime::Handle) -> Self {
         let runner = Arc::new(BoundedRunner::default());
-        let host = LandingHost { ctx, app, runner: runner.clone(), runtime };
+        let merge_queue = Arc::new(MergeQueue::new(runner.clone(), Arc::new(QueueFile(state_dir.join(".state").join("merge-queue.json")))));
+        let host = LandingHost { ctx, app, runner: runner.clone(), runtime, modes: merge_queue.clone() };
         let shared = Arc::new(host.clone());
         let signing: Arc<dyn Runner> = Arc::new(SigningRunner { runner: runner.clone(), identity: shared.clone() });
         let auto_merge = Arc::new(TaskAutoMerge::new(MergePorts {
@@ -859,8 +831,7 @@ impl LandingDesk {
             steps: shared,
             log: Arc::new(|line, thrown| eprintln!("{line} {}", thrown.map_or("", |t| t.0.as_str()))),
         }));
-        let merge_queue = MergeQueue::new(runner, Arc::new(QueueFile(state_dir.join(".state").join("merge-queue.json"))));
-        Self { host, queue: LandingQueue::default(), merge_queue, auto_merge, flow: OnceLock::new() }
+        Self { host, queue: LandingQueue::default(), merge_queue, published: PublishMemory::default(), auto_merge, flow: OnceLock::new(), held: Mutex::default() }
     }
 
     fn flow_host(&self) -> flow::Host {
@@ -876,65 +847,89 @@ impl LandingDesk {
         if self.flow_host().turn_may_be_live(task_id) || self.flow_host().assigned_session_is_live(task_id) {
             return Some(not_wired("server-dispatcher::TaskDispatcher (a turn of this card may be live and nobody can cut it)"));
         }
-        self.origin_refusal(task_id)
-    }
-
-    /// The part of the refusal that is about the repository.
-    fn origin_refusal(&self, task_id: &str) -> Option<String> {
-        // No repository, or no branch: the flow says so on the card.
-        let repo = match self.auto_merge.land_repo_path(task_id) {
-            Ok(repo) => repo?,
-            Err(error) => return Some(format!("the repository of the card is unreadable: {}", error.0)),
-        };
-        match self.host.origin_is_remote(&repo) {
-            Ok(false) => None,
-            Ok(true) => Some(not_wired(NOT_PULLS)),
-            Err(error) => Some(format!("origin unreadable: {error}")),
-        }
+        None
     }
 
     fn options(force: bool, signer: &str) -> LandRunOpts {
         LandRunOpts { force, signer: Some(signer.to_string()).filter(|s| !s.is_empty()), ..LandRunOpts::default() }
     }
 
-    /// `enqueueLand`. An error means nothing was queued and nothing written.
+    /// `enqueueLand`: through the CI phase of a board that has one. An error
+    /// means nothing was queued and nothing written.
     pub(crate) fn enqueue_land(&self, project_id: &str, task_id: &str, force: bool, signer: &str) -> Result<LandingTicket, String> {
-        let mode = self.flow_host().ci_mode(project_id)?;
-        if mode != "off" {
-            return Err(not_wired("server-review::CiPhase (this board measures on CI around the land)"));
+        if let Some(why) = self.land_refusal(task_id) {
+            return Err(why);
         }
-        self.land_direct(project_id, task_id, force, signer)
+        Ok(self.flow().enqueue_land(project_id, task_id, Self::options(force, signer)))
     }
 
-    /// `landDirect`: the land behind the CI phase, for the phase itself.
+    /// `landDirect`: the land behind the CI phase, for the phase itself. `None`
+    /// options are those of a person.
     pub(crate) fn land_direct(&self, project_id: &str, task_id: &str, force: bool, signer: &str) -> Result<LandingTicket, String> {
         if let Some(why) = self.land_refusal(task_id) {
             return Err(why);
         }
-        Ok(self.flow().land_direct(project_id, task_id, Self::options(force, signer)))
+        let opts = self.held_options(task_id).unwrap_or_else(|| Self::options(force, signer));
+        Ok(self.flow().land_direct(project_id, task_id, opts))
+    }
+
+    /// The options of a land the CI phase is about to ask back (a board that
+    /// lands first and measures after): the phase carries only two flags, and the
+    /// automatic land comes with its last look.
+    fn hold_options(&self, task_id: &str, opts: Option<LandRunOpts>) {
+        let mut held = self.held.lock().unwrap_or_else(|p| p.into_inner());
+        match opts {
+            Some(opts) => held.insert(task_id.to_string(), opts),
+            None => held.remove(task_id),
+        };
+    }
+
+    fn held_options(&self, task_id: &str) -> Option<LandRunOpts> {
+        self.held.lock().unwrap_or_else(|p| p.into_inner()).remove(task_id)
+    }
+
+    fn has_held_options(&self, task_id: &str) -> bool {
+        self.held.lock().unwrap_or_else(|p| p.into_inner()).contains_key(task_id)
+    }
+
+    /// The land the CI phase asks of itself. An automatic one that brings no look
+    /// of its own is offered to the lander, never merged from here.
+    pub(crate) fn land_from_phase(&self, project_id: &str, task_id: &str, force: bool, automatic: bool) -> Result<LandingTicket, String> {
+        if automatic && !self.has_held_options(task_id) {
+            self.try_auto_land(project_id, task_id)?;
+            return Err("the automatic land is offered to the lander".to_string());
+        }
+        self.land_direct(project_id, task_id, force, "")
+    }
+
+    /// `enqueueLandOnDone`: a card dragged to Done lands when the board's switch
+    /// says so.
+    pub(crate) fn enqueue_land_on_done(&self, project_id: &str, task_id: &str, branch: &str) -> Result<Option<LandingTicket>, String> {
+        if let Some(why) = self.land_refusal(task_id) {
+            return Err(why);
+        }
+        Ok(self.flow().enqueue_land_on_done(project_id, task_id, branch))
+    }
+
+    /// Sends back a card closed over a CI that never gave a verdict. `true`: held.
+    pub(crate) fn hold_done_for_silent_ci(&self, project_id: &str, task_id: &str) -> bool {
+        self.flow().hold_done_for_silent_ci(project_id, task_id)
     }
 
     /// Why this server must not merge the card on its own: what refuses a land a
-    /// person asks, a card somebody took, and a board with a CI phase.
+    /// person asks, and a card somebody took.
     fn auto_land_refusal(&self, task_id: &str) -> Option<String> {
         if let Some(why) = self.land_refusal(task_id) {
             return Some(why);
         }
-        let card = self.host.read(|db| {
-            let project: Option<String> = db.query_row("SELECT project_id FROM tasks WHERE id = ?1", [task_id], |r| r.get(0)).optional()?.flatten();
-            Ok((project, topics_server_core::step_owners::is_held(db, task_id).ok()))
+        let held = self.host.read(|db| {
+            let known = db.query_row("SELECT 1 FROM tasks WHERE id = ?1", [task_id], |_| Ok(())).optional()?;
+            Ok(known.and_then(|()| topics_server_core::step_owners::is_held(db, task_id).ok()))
         });
-        let (project, held) = match card {
-            Ok((Some(project), Some(held))) => (project, held),
-            _ => return Some("the card is unreadable".into()),
-        };
-        if held {
-            return Some("a person has taken this card".into());
-        }
-        match self.flow_host().ci_mode(&project) {
-            Ok(mode) if mode == "off" => None,
-            Ok(_) => Some(not_wired("server-review::CiPhase (this board measures on CI around the land)")),
-            Err(error) => Some(format!("the board's rules are unreadable: {error}")),
+        match held {
+            Ok(Some(false)) => None,
+            Ok(Some(true)) => Some("a person has taken this card".into()),
+            _ => Some("the card is unreadable".into()),
         }
     }
 
