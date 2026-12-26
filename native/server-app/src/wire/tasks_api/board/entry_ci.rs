@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 use topics_server_core::js;
-use topics_server_core::rusqlite::{params, OptionalExtension};
+use topics_server_core::rusqlite::OptionalExtension;
 use topics_server_review::api::checks::Brakes;
 use topics_server_review::api::ci::Spawn;
 use topics_server_tasks::reconciler::ReviewCi;
@@ -120,8 +120,9 @@ fn card(env: &Env, task_id: &str) -> Option<Card> {
 
 fn store_wait(env: &Env, task_id: &str, wait: Option<(&str, &str)>) {
     let task = task_id.to_string();
-    let (key, until) = wait.map_or((None, None), |(k, u)| (Some(k.to_string()), Some(u.to_string())));
-    if let Err(error) = write(env, move |c| c.execute("UPDATE tasks SET review_wait_key = ?2, review_wait_until = ?3 WHERE id = ?1", params![task, key, until])) {
+    let wait = wait.map(|(key, until)| (key.to_string(), until.to_string()));
+    let stored = write(env, move |c| topics_server_tasks::rows::set_review_wait(c, &task, wait.as_ref().map(|(k, u)| (k.as_str(), u.as_str()))));
+    if let Err(error) = stored {
         eprintln!("[review-gate] the CI wait was not written: {error}");
     }
 }
