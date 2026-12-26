@@ -5,7 +5,7 @@
  * highest quota. They no longer do: one fact, one place. What this proves is
  * that nothing went silent with them, in a browser at 1440 px and on a phone at
  * 390 px, neither of which has the tray: with Codex at 100% of its week the
- * bell counts it with the panel closed, and its row names the provider and says
+ * bell keeps it under «Other», out of its number, and its row names the provider and says
  * the week is over. Claude, in use at 9%, and a spent account not in use stay out.
  *
  * @covers HUBBR-06
@@ -15,6 +15,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { OPEN_INBOX_EVENT } from "../../client/src/lib/inboxEvents";
 import { hermetic } from "./fixtures/hermetic";
 import { goToApp } from "./helpers";
+import { openOther } from "./helpers/bell-panel";
 import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
 import { canonicalTmpRoot } from "./helpers/test-server";
 import { openMainChat, seedScene, type Scene } from "./helpers/shot-scene";
@@ -39,7 +40,7 @@ test.describe("a spent quota", () => {
 
   test.beforeAll(async ({ request }) => {
     scene = await seedScene(request, `${canonicalTmpRoot()}/e2e-hot-quota-provider-${Date.now().toString(36)}`);
-    // Quiet: nothing else waits, so the number on the bell is the quota alone.
+    // Quiet: nothing else waits, so a number on the bell would be the quota's.
     hub = await startFakeHub([], { quiet: true });
     hub.answersOverride = { pace: pace(Date.now()) };
   });
@@ -48,21 +49,22 @@ test.describe("a spent quota", () => {
     await scene?.cleanup(request);
   });
 
-  /** The closed bell counts the quota, and its row says whose it is and that it is over. */
-  async function bellSaysIt(page: Page, count: string, open: () => Promise<void>) {
-    await expect(page.getByTestId(count)).toHaveText("1", { timeout: 20_000 });
+  /** A quota asks nothing now: under «Other», out of the bell's number (NOTIF-ONE-02). Its row says whose it is and that it is over. */
+  async function bellSaysIt(page: Page, open: () => Promise<void>) {
     await open();
+    await openOther(page, "quota");
     const quota = page.getByTestId("inbox-panel").getByTestId("bell-group-quota").getByTestId("bell-row");
     await expect(quota).toHaveCount(1, { timeout: 15_000 });
     await expect(quota).toContainText("Codex: settimana finita");
     await expect(quota.getByTestId("bell-quota")).toHaveAttribute("data-pct", "100");
+    await expect(page.getByTestId("inbox-count")).toHaveCount(0);
   }
 
   test("Codex at 100%: the card and the phone's door stay quiet, the bell says it at 1440 and 390 px", async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await goToApp(page);
     await openMainChat(page, scene!);
-    await bellSaysIt(page, "inbox-count", () => page.getByTestId("inbox-button").click());
+    await bellSaysIt(page, () => page.getByTestId("inbox-button").click());
     const card = page.getByTestId("identity-me-profile");
     await expect(card).not.toContainText("Codex");
     await expect(card).not.toHaveAttribute("title", /Quota/);
@@ -76,7 +78,7 @@ test.describe("a spent quota", () => {
     await expect(door).not.toContainText("%");
     // The face carries no number (MOBILE-CHROME-07): the bell inside the Profile pane does.
     await door.click();
-    await bellSaysIt(page, "inbox-count", () => page.getByTestId("inbox-button").click());
+    await bellSaysIt(page, () => page.getByTestId("inbox-button").click());
     await page.screenshot({ path: testInfo.outputPath("after-390.png") });
   });
 });
