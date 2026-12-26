@@ -140,7 +140,7 @@ describe("i cancelli di performance hanno un terzo esito, e si vede", () => {
     });
   }
 
-  it("check:route-latency riceve il commit di base: senza, giudica la CPU del runner", () => {
+  it("check:route-latency gets the base commit: without it the runner CPU is what gets judged", () => {
     expect(stepRunning("check:route-latency")).toMatch(/^\s*bun run check:route-latency -- --base="\$base"$/m);
   });
 
