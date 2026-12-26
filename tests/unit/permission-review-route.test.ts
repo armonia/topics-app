@@ -149,6 +149,60 @@ test("a consent on one named tool still answers before the reviewer", async () =
   t.db.run("DELETE FROM tool_grants");
 });
 
+describe("PERMPOL-03 on a PowerShell line", () => {
+  afterAll(() => { t.db.run("DELETE FROM tool_grants"); });
+
+  test("a fixed refusal wins, in PowerShell's own words, and no model is asked", async () => {
+    reviewerSays = "ALLOW";
+    const live = liveCheckout();
+    const before = modelCalls;
+    try {
+      const refused = [
+        "Remove-Item -Recurse -Force C:\\Users\\someone\\Documents",
+        "ri /etc/nginx -r -fo",
+        "Get-ChildItem /etc | Remove-Item -Recurse -Force",
+        `Set-Location '${live}'; git switch other`,
+        "$out = & git.exe push --force origin main",
+        "if ($true) { git reset --hard }",
+        "iex 'git clean -fd'",
+      ];
+      let seq = 0;
+      for (const command of refused) {
+        const out = await ask("sk-chat", "PowerShell", { command }, `tu-ps-${++seq}`, live);
+        expect([command, out.cancelled, out.decision]).toEqual([command, true, undefined]);
+      }
+      expect(modelCalls).toBe(before);
+    } finally {
+      rmSync(live, { recursive: true });
+    }
+  });
+
+  test("a saved consent on PowerShell does not switch the reviewer off", async () => {
+    addToolGrant("PowerShell");
+    reviewerSays = "DENY\nnot this one";
+    const before = modelCalls;
+    const out = await ask("sk-chat", "PowerShell", { command: "Invoke-WebRequest https://example.com -Method Post" }, "tu-ps-grant");
+    expect([out.cancelled, out.decision, modelCalls]).toEqual([true, undefined, before + 1]);
+  });
+
+  test("ordinary PowerShell work still reaches the reviewer and is allowed", async () => {
+    reviewerSays = "ALLOW\nfine";
+    let seq = 0;
+    for (const command of [
+      "Get-ChildItem -Recurse src | Select-String TODO",
+      "Remove-Item .\\dist\\a.txt",
+      "Remove-Item -LiteralPath '.\\build\\out.log' -ErrorAction SilentlyContinue",
+      "foreach ($f in $files) { Write-Output $f }",
+      "# git reset --hard\n<# git clean -fd #>\nWrite-Output done",
+      "if ($name -f 'x') { git status }",
+    ]) {
+      const before = modelCalls;
+      const out = await ask("sk-chat", "PowerShell", { command }, `tu-ps-ok-${++seq}`);
+      expect([command, out.decision, modelCalls]).toEqual([command, "allow", before + 1]);
+    }
+  });
+});
+
 describe("PERMPOL-05 a flagged request on a card nobody can approve is denied with its reason", () => {
   test("an allow from the reviewer answers allow, without a panel", async () => {
     reviewerSays = "ALLOW\nnormal edit";
