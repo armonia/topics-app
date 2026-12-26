@@ -209,6 +209,8 @@ ports! {
     fn person_only_body(what);
     /// `sessionProof(req, topicsHome(), sessionKey)`: `valid` | `invalid` | `absent`.
     fn session_proof(headers, session_key);
+    /// The big cards of one board: `{ status, body }`.
+    fn session_big_cards(project_id, method, title, body);
     fn stop_cause_of(headers, header_value);
     fn resolve_created_by(headers, body);
     fn resolve_created_source(headers, body);

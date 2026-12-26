@@ -178,6 +178,8 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("POST", "/api/sessions/{sessionKey}/mail/{op}"),
     ("DELETE", "/api/sessions/{sessionKey}/mail-waits/{waitId}"),
     ("POST", "/api/sessions/{sessionKey}/tasks/{taskId}/defer"),
+    ("GET", "/api/sessions/{sessionKey}/big-cards"),
+    ("PUT", "/api/sessions/{sessionKey}/big-cards"),
     ("POST", "/api/sessions/{sessionKey}/tasks/{taskId}/person"),
     ("GET", "/api/sessions/{sessionKey}/tasks/{taskId}"),
     ("PATCH", "/api/sessions/{sessionKey}/tasks/{taskId}"),
