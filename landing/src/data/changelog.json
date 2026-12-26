@@ -1,5 +1,19 @@
 [
   {
+    "version": "2.5.174",
+    "date": "2026-12-26",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "two pull requests no longer meet on the lists every branch appends to (#5822)",
+          "scope": "ci"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
     "version": "2.5.173",
     "date": "2026-12-26",
     "sections": {
