@@ -18,6 +18,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 indexmap = "2"
 topics-server-core = { path = "../server-core" }
+# The command-line redaction and the channel of an icon, for the consumption tree.
+topics-server-shared = { path = "../server-shared" }
 
 [profile.release]
 opt-level = 3

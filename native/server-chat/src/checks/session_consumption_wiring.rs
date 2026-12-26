@@ -8,7 +8,9 @@ use topics_server_core::rusqlite::{params, params_from_iter, Connection};
 
 use super::session_consumption::*;
 use super::util::{parse_date, row, rows, text};
+use crate::checks::session_attribution::AttrRow;
 use crate::ports::{ConsumptionDeps, ConsumptionSources};
+use topics_server_core::server_jobs::ServerJob;
 
 /// The live [`ConsumptionDeps`]: database reads here, the rest from the sources.
 pub struct LiveConsumption<'a> {
@@ -50,14 +52,14 @@ pub fn topics_by_session_key(db: &Connection, keys: &[String]) -> IndexMap<Strin
         return out;
     }
     let holes = vec!["?"; keys.len()].join(",");
-    let sql = format!("SELECT id, name, session_key, project_path, model FROM topics WHERE session_key IN ({holes})");
+    let sql = format!("SELECT id, name, session_key, project_path, model, icon FROM topics WHERE session_key IN ({holes})");
     // A topic that cannot be read is a session without a name: its key stands in.
     let Ok(found) = rows(db, &sql, params_from_iter(keys)) else { return out };
     for r in found {
         let get = |k| text(&r, k).map(str::to_string);
         out.insert(
             get("session_key").unwrap_or_default(),
-            ConsumptionTopic { id: get("id").unwrap_or_default(), name: get("name").unwrap_or_default(), project_path: get("project_path"), model: get("model") },
+            ConsumptionTopic { id: get("id").unwrap_or_default(), name: get("name").unwrap_or_default(), project_path: get("project_path"), model: get("model"), icon: get("icon") },
         );
     }
     out
@@ -124,5 +126,18 @@ impl ConsumptionDeps for LiveConsumption<'_> {
     }
     fn project_id_for_path(&self, path: &str) -> String {
         self.sources.project_id_for_path(path)
+    }
+    fn subagents(&self) -> Vec<SubagentLink> {
+        self.sources.subagents()
+    }
+    fn detached(&self, rows: &[AttrRow], heads: &[OwnedPid]) -> Vec<(String, Vec<i64>)> {
+        self.sources.detached(rows, heads)
+    }
+    fn server_jobs(&self) -> Vec<ServerJob> {
+        self.sources.server_jobs()
+    }
+    fn card_by_id(&self, task_id: &str) -> Option<ConsumptionTask> {
+        let task = self.sources.task_by_id(task_id)?;
+        consumption_tasks(&[task], self.sources.local_machine_id().as_deref()).pop()
     }
 }
