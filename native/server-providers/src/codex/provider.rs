@@ -736,6 +736,11 @@ impl Provider for CodexProvider {
         Some(options.model.clone().or_else(|| self.0.config.model.clone()).or_else(|| self.0.configured_model()).unwrap_or_default())
     }
 
+    // An engine that declares windows says so even when it has none, as Bun does.
+    fn declared_context_windows(&self) -> Option<serde_json::Value> {
+        Some(crate::api::windows_value(self.model_context_windows()))
+    }
+
     fn model_context_windows(&self) -> BTreeMap<String, f64> {
         models::context_windows(&self.0.catalog())
     }

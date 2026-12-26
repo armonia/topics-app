@@ -185,6 +185,11 @@ impl contract::Provider for Contract {
     async fn list_models(&self) -> Option<Result<Vec<String>, ProviderError>> {
         Some(Ok(self.0.list_models().await))
     }
+    // An engine that declares windows says so even when it has none, as Bun does.
+    fn declared_context_windows(&self) -> Option<serde_json::Value> {
+        Some(topics_server_providers::api::windows_value(self.model_context_windows()))
+    }
+
     fn model_context_windows(&self) -> std::collections::BTreeMap<String, f64> {
         self.0.context_windows().into_iter().collect()
     }
