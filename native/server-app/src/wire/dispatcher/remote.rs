@@ -5,13 +5,13 @@
 use std::sync::Arc;
 
 use serde_json::Value;
-use topics_server_dispatcher::ports::{PortError, PortFuture, PortResult};
-use topics_server_dispatcher::ports_remote::{NodeError, NodeResult, RemoteNodePorts};
+use topics_server_dispatcher::ports::{PortFuture, PortResult};
+use topics_server_dispatcher::ports_remote::{NodeResult, RemoteNodePorts};
 
 use crate::App;
 
 pub(super) mod delivery;
-mod failure;
+pub(super) mod failure;
 mod launch;
 pub(super) mod machines;
 mod report;
@@ -21,14 +21,6 @@ mod e2e_tests;
 #[derive(Clone)]
 pub(super) struct RemoteNodes {
     pub app: Arc<App>,
-}
-
-fn node_stub() -> NodeError {
-    NodeError { message: "not written yet".into(), ..Default::default() }
-}
-
-fn port_stub() -> PortError {
-    PortError::new("not written yet")
 }
 
 impl RemoteNodePorts for RemoteNodes {

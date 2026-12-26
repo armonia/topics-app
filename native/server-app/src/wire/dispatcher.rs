@@ -89,6 +89,7 @@ pub fn start(app: &Arc<App>) {
     engine_ports::lock(&state.wake_breaker).persist_to(&breakers);
     engine_ports::lock(&state.hang_breaker).persist_to(&breakers);
     engine_ports::lock(&state.wake_probe).persist_to(&breakers);
+    remote::failure::watch_breakers(app);
 
     let handle = match Handle::spawn(Arc::new(DispatcherHost { app: app.clone() })) {
         Ok(handle) => Arc::new(handle),
