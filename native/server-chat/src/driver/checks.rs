@@ -86,7 +86,7 @@ impl FreeModeHost for Fake {
         self.args["asks"][level].as_bool().unwrap_or(false)
     }
     fn has_permission_policies(&self) -> bool {
-        false
+        self.args["policies"] != false
     }
     fn topic_by_session_key(&self, _key: &str) -> Option<Value> {
         self.args["topic"].is_object().then(|| self.args["topic"].clone())
