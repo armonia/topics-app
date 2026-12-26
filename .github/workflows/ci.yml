@@ -1307,9 +1307,16 @@ jobs:
         # spunta finche' i runner restano rumorosi. Ora l'astensione lascia un
         # warning annotato sulla run: la pipeline prosegue, ma nessuno puo' leggere
         # quel verde come «le latenze sono a posto».
+        # The yardstick is the BASE COMMIT, served and measured next to HEAD on this same runner:
+        # the group base on merge_group, the first parent on a push (checkout depth 2). A recorded
+        # number judged the runner's CPU instead: 3.53 to 6.57 ms for one same route on 25-26/12.
+        env:
+          GROUP_BASE_SHA: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || '' }}
         run: |
+          base="${GROUP_BASE_SHA:-HEAD^1}"
+          git cat-file -e "$base^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$base"
           set +e
-          bun run check:route-latency
+          bun run check:route-latency -- --base="$base"
           rc=$?
           set -e
           # A self-hosted light node with no baseline of its own is compared against
