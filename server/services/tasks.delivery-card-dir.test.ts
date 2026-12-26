@@ -26,9 +26,12 @@ let board: string;
 let outside: string;
 let sha: string;
 
+/** A CI runner has no git identity: the fixture brings its own. */
+const IDENTITY = { GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
+
 function repo(path: string, message: string): string {
   mkdirSync(path, { recursive: true });
-  const git = (...args: string[]) => execFileSync("git", args, { cwd: path, env: gitEnv(), encoding: "utf8" }).trim();
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: path, env: gitEnv(IDENTITY), encoding: "utf8" }).trim();
   git("init", "-q", "-b", "main");
   writeFileSync(join(path, "a.txt"), message);
   git("add", "a.txt");
