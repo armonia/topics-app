@@ -18,6 +18,8 @@
  * THE CAUSE OF A ROUND is the latest signal in the thread since the previous
  * round. What says something about the work (red check, red test, conflict,
  * send-back, red main) beats what only moved the card (restart, wait, cut turn).
+ * The server also sends back through the red notes what is not a red: a missing
+ * requirement line (D24) and a conflict with main, each counted as itself.
  * A red that names no check is divided by the CI jobs its note names.
  * A green check cancels the reds before it: that red was fixed inside the round.
  * A round with no signal is `unknown`, and its status reasons are listed so the
@@ -31,13 +33,14 @@ import {
 } from "../server/services/red-bounce";
 import { DELIVERY_STOPPED_NOTE, MERGED_GATE_RED_NOTE, REALIGN_FAILED_NOTE } from "../server/services/rework-notes";
 
-export const CAUSES = ["gate", "test", "red-unnamed", "conflict", "review", "main-ci", "question", "restart", "wait", "turn-cut", "unknown"] as const;
+export const CAUSES = ["gate", "test", "red-unnamed", "work-ref", "conflict", "review", "main-ci", "question", "restart", "wait", "turn-cut", "unknown"] as const;
 export type Cause = (typeof CAUSES)[number];
 
 const LABELS: Record<Cause, string> = {
   gate: "controllo statico rosso (evitabile)", // allow-italian: the report is read by a person, in Italian
   test: "test rosso",
   "red-unnamed": "check rosso senza nome né job nel thread", // allow-italian: report text
+  "work-ref": "riga Req:/Change: mancante (D24)", // allow-italian: report text
   conflict: "conflitto con main", // allow-italian: report text
   review: "bocciatura del revisore o di una persona", // allow-italian: report text
   "main-ci": "CI rossa su main dopo il land", // allow-italian: report text
@@ -54,6 +57,10 @@ export interface ThreadRow { author: string | null; kind: string | null; origin:
 const CIRCUMSTANCE: ReadonlySet<Cause> = new Set<Cause>(["restart", "wait", "turn-cut"]);
 
 const TEST_CHECK = /unit|e2e|test/i;
+/** The server's own refusal for a branch that declares no requirement (`work-ref-gate.ts`). */
+const WORK_REF_REFUSAL = /\(spec-flow D24/;
+/** The words of the conflict refusals that travel inside a red note. */
+const CONFLICT_REFUSAL = /conflitto con main|va in conflitto|risolvi il conflitto|non si fonde su main|conflicts with main/i; // allow-italian: the server's own wording
 
 /** The name of the red check a note speaks of, or null when the note does not name it. */
 function redCheckName(content: string): string | null {
@@ -79,8 +86,10 @@ export function failedStep(text: string): string | null {
 function redCause(content: string): Cause {
   const name = redCheckName(content);
   if (/^\s*\(fail\)\s/m.test(content)) return "test";
-  if (!name) return "red-unnamed";
-  return TEST_CHECK.test(name) ? "test" : "gate";
+  if (name) return TEST_CHECK.test(name) ? "test" : "gate";
+  // Only a note that names no check: the log of a named one may quote either refusal.
+  if (WORK_REF_REFUSAL.test(content)) return "work-ref";
+  return CONFLICT_REFUSAL.test(content) ? "conflict" : "red-unnamed";
 }
 
 const RED_NOTES = [RED_BOUNCE_NOTE, NODE_PRE_REVIEW_RED_NOTE, DELIVERY_STOPPED_NOTE, "**Checks pre-review ROSSI", MERGED_GATE_RED_NOTE];
@@ -107,6 +116,7 @@ export function signalOf(row: ThreadRow, status: string): Cause | null {
 
 /** The causes the server only says in prose. */
 function textCause(text: string): Cause | null {
+  if (WORK_REF_REFUSAL.test(text)) return "work-ref";
   if (/conflitt/i.test(text) && !/nessun (file in )?conflitto/i.test(text)) return "conflict";
   if (/CI su main è rossa/i.test(text)) return "main-ci"; // allow-italian: the status text the probe matches
   if (/riavvi|ripartit|Spostata da /i.test(text)) return "restart"; // allow-italian: the server's own wording

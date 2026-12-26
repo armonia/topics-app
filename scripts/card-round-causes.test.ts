@@ -11,9 +11,11 @@
 import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { formatStatusEvent } from "../shared/board";
+import { conflictInstructions } from "../server/services/conflict-step";
 import { githubRedMessage } from "../server/services/node-review-gate";
 import { nodePreReviewRedMessage, redBounceMessage } from "../server/services/red-bounce";
 import { formatChecksComment, formatChecksThreadSummary, type CheckRun } from "../server/services/review-checks";
+import { workRefReason } from "../server/services/work-ref-gate";
 import { cardRounds, failedStep, render, roundStats, type ThreadRow } from "./card-round-causes";
 
 const status = (from: string, to: string, author = "system", reason?: string): ThreadRow =>
@@ -72,6 +74,17 @@ describe("cardRounds", () => {
     expect(jobs(githubRed("unit (1)", "gates"))).toEqual(["gates+unit"]);
     expect(jobs(githubRed("gates"))).toEqual(["gates"]);
     expect(jobs(system(redBounceMessage(1, "comando e log sono nei check della card.")))).toEqual([""]);
+  });
+
+  test("a missing requirement line and a conflict inside a red note are not an unnamed red", () => {
+    const refused = (why: string) => system(nodePreReviewRedMessage(1, why));
+    const workRef = refused(workRefReason("no Req: or Change: trailer"));
+    const conflict = refused(conflictInstructions({ files: ["a.ts"], who: [], newBranch: null, node: true }));
+    expect(cardRounds([start, workRef, ...requeue])).toMatchObject({ causes: ["work-ref"], redJobs: [] });
+    expect(cardRounds([start, conflict, ...requeue])).toMatchObject({ causes: ["conflict"], redJobs: [] });
+    // The log of a named check may quote the same words: the check keeps its name.
+    const quoting = formatChecksComment([run("gates:fast", "conflitto con main (spec-flow D24")]);
+    expect(rounds(start, system(redBounceMessage(1, quoting)), ...requeue)).toEqual(["gate"]);
   });
 
   test("a later note that names no check keeps the red that did", () => {
