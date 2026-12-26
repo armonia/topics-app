@@ -16,6 +16,8 @@ hermetic(test);
 
 const PAGE = "**/assets/NewTabPage-*.js";
 const PANEL = "**/assets/RemoteBrowserPanel-*.js";
+// Uploaded by the CI as `visual-proof-shots-<shard>`: the design-system gate wants them.
+const SHOTS = "test-results/visual-proof";
 let blank = "";
 let topicId = "";
 
@@ -130,3 +132,43 @@ test("a word being composed is not cut", async ({ page }) => {
   await expect(field).toHaveValue("aにほん");
   await expect(field).toBeFocused();
 });
+
+for (const [width, height] of [[1440, 900], [1920, 1080], [3440, 1440]] as const) {
+  test(`the page is in the middle of its pane at ${width}x${height}, and typing does not move it`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    const { field, release } = await openHeld(page, [PANEL, PAGE], "a");
+    const place = async (pane: string) => {
+      const [box, root] = [(await field.boundingBox())!, (await page.getByTestId(pane).boundingBox())!];
+      const middle = (root.height - 512) / 2;
+      return { fromMiddle: Math.round(box.y - root.y - middle), y: Math.round(box.y), left: Math.round(box.x - root.x) };
+    };
+    const waiting = await place("new-tab-loading");
+    // The field's own padding inside its box is all that is left of the distance.
+    expect(waiting.fromMiddle, "from where a page of the usual length is centred").toBeGreaterThanOrEqual(0);
+    expect(waiting.fromMiddle).toBeLessThan(20);
+    release();
+    await arrived(page);
+    expect(await place("browser-new-tab"), "the code lands").toEqual(waiting);
+    await field.fill("why does the cloud stutter?");
+    await expect(page.getByTestId("new-tab-row").first()).toBeVisible();
+    expect(await place("browser-new-tab"), "a text is typed").toEqual(waiting);
+    await field.fill("");
+    await expect(page.getByTestId("new-tab-empty")).toBeVisible();
+    expect(await place("browser-new-tab"), "the page is empty").toEqual(waiting);
+    await page.screenshot({ path: `${SHOTS}/new-tab-centred-${width}.png` });
+  });
+}
+
+for (const width of [375, 768]) {
+  test(`a narrow pane keeps the field on top, above the keyboard, at ${width}`, async ({ page }) => {
+    const { field, release } = await openHeld(page, [PANEL, PAGE], "a");
+    release();
+    await arrived(page);
+    await field.fill("");
+    await page.setViewportSize({ width, height: 844 });
+    await expect(page.getByTestId("new-tab-empty")).toBeVisible();
+    const top = async () => (await field.boundingBox())!.y - (await page.getByTestId("browser-new-tab").boundingBox())!.y;
+    await expect.poll(top).toBeLessThan(40);
+    await page.screenshot({ path: `${SHOTS}/new-tab-centred-${width}.png` });
+  });
+}
