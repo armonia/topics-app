@@ -1,12 +1,11 @@
 /**
+ * @covers RUSTSRV-05
  * Bun and Rust on the same inputs, for the lifecycle of a worktree: every case
  * runs the server's own function and the Rust driver, errors included. The
  * repositories and the databases are made here.
  *
  *   cargo build --release --manifest-path native/server-worktrees/Cargo.toml
  *   bun test native/server-worktrees/parity.lifecycle.test.ts
- *
- * @covers RUSTSRV-01
  */
 import { Database } from "bun:sqlite";
 import { afterAll, describe, expect, test } from "bun:test";
@@ -60,7 +59,7 @@ afterAll(async () => {
 const plain = (value: unknown) => JSON.parse(JSON.stringify(value ?? null));
 
 function sh(cwd: string, ...args: string[]): string {
-  return execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@localhost", ...args], { cwd, encoding: "utf8", stdio: "pipe", env: gitEnv() }).trim();
+  return execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@localhost", ...args], { env: gitEnv(), cwd, encoding: "utf8", stdio: "pipe" }).trim();
 }
 
 function commit(dir: string, file: string, content = file) {

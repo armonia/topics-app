@@ -1,11 +1,10 @@
 /**
+ * @covers RUSTSRV-05
  * Mail waits, the mail that leaves and the digest: Bun and Rust on the same
  * inputs, errors included. No mail is ever sent: the CLI is a local script.
  *
  *   cargo build --release --manifest-path native/server-attention/Cargo.toml
  *   bun test ./native/server-attention/parity/post.test.ts
- *
- * @covers RUSTSRV-01
  */
 import { Database } from "bun:sqlite";
 import { afterAll, describe, expect, test } from "bun:test";

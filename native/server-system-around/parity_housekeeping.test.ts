@@ -355,7 +355,7 @@ describe("own ignored files", () => {
     const base = dir();
     const main = join(base, "main");
     const worktree = join(base, "wt");
-    const git = (cwd: string, ...args: string[]) => spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8", env: gitEnv() });
+    const git = (cwd: string, ...args: string[]) => spawnSync("git", ["-C", cwd, ...args], { env: gitEnv(), encoding: "utf8" });
     mkdirSync(worktree, { recursive: true });
     mkdirSync(main, { recursive: true });
     git(worktree, "init", "-q");

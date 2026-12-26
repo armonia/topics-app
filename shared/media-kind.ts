@@ -24,6 +24,19 @@ export function isVideoPath(path: string | null | undefined): boolean {
   return !!path && VIDEO_RE.test(path);
 }
 
+/**
+ * `url` of a clip that has to show its first frame while it is stopped.
+ *
+ * WebKit, the engine of the Mac app, loads only the metadata of a stopped
+ * `<video preload="metadata">` and paints it BLACK (`readyState` 1); Chromium
+ * paints the frame anyway, so a headless screenshot does not show the defect.
+ * A media fragment makes it seek, hence decode, that one frame, and costs less
+ * than `preload="auto"`. Anything that is not a clip comes back unchanged.
+ */
+export function withFirstFrame(url: string, path: string): string {
+  return isVideoPath(path) ? `${url}#t=0.001` : url;
+}
+
 export function isImagePath(path: string | null | undefined): boolean {
   return !!path && IMAGE_RE.test(path);
 }

@@ -1,11 +1,10 @@
 /**
+ * @covers RUSTSRV-05
  * `src/utils.rs` against `server/utils.ts`: the same database, the same inputs,
  * both sides run. Writes go to two copies of the database and the rows are compared.
  *
  *   cargo build --release --manifest-path native/server-chat-around/Cargo.toml
  *   bun test ./native/server-chat-around/parity.context.test.ts
- *
- * @covers RUSTSRV-01
  */
 import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
