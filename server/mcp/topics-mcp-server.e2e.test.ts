@@ -11,6 +11,7 @@
  */
 import { describe, expect, test, beforeAll, afterAll } from "bun:test";
 import { join } from "path";
+import { toolsForProfile } from "./topics-mcp-server";
 
 const SERVER_SCRIPT = join(import.meta.dir, "topics-mcp-server.ts");
 const NO_TOPICS_HOME = join(import.meta.dir, "no-such-topics-home");
@@ -120,34 +121,9 @@ describe("MCP stdio server (subprocess)", () => {
   test("tools/list returns all tools", async () => {
     const resp = await client.request(2, "tools/list");
     const names = resp.result.tools.map((t: any) => t.name);
-    expect(names).toEqual([
-      "open_browser_pane", "request_login", "close_browser_pane", "browser_list_tabs", "browser_focus_tab", "import_chrome", "browser_observe", "browser_act",
-      "browser_extract", "browser_get_text", "browser_screenshot", "browser_verify", "browser_read_screen", "browser_console", "browser_network", "browser_eval",
-      "browser_save_state", "browser_load_state", "browser_status", "browser_upload",
-      "run_script", "run_command", "list_processes",
-      "read_process_output", "wait_for_process", "stop_process",
-      "list_tasks", "create_task", "get_task", "get_goal", "close_goal", "set_goal", "ask_open_question", "withdraw_open_question", "update_goal_steps",
-      "declare_close_state",
-      "update_task", "wait_for_condition", "wait_for_mail", "cancel_mail_wait", "wait_for_pr", "wait_for_local", "cancel_local_wait", "read_mail", "search_mail", "big_card", "hand_card_to_person", "label_task", "comment_task", "review_task",
-      // The two doors that leave the machine. Their schemas live in
-      // `outbound-tools.ts` and are spread into the list here.
-      "send_mail", "google_call",
-      "create_scheduled_job", "list_scheduled_jobs", "run_scheduled_job", "pause_scheduled_job", "delete_scheduled_job",
-      "ask_user_question",
-      "show_view",
-      "phone_test",
-      // Il canale di permesso, pubblicato sempre: lo designa
-      // `--permission-prompt-tool` e la CLI lo toglie da sé dall'elenco che
-      // il modello vede. Non esiste una combinazione in cui la CLI lo cerchi
-      // e il bridge non ce l'abbia — la versione a due flag ce l'aveva.
-      "approval_prompt",
-      "move_session_to_project",
-      "move_chat",
-      "spawn_agent", "send_to_agent", "read_agent", "list_agents", "stop_agent",
-      "switch_topic", "new_topic", "create_project", "open_project",
-      "send_chat_message", "read_chat_messages",
-      "resolve_tab",
-    ]);
+    // Against the catalog, not a copy of it: this case is about the stdio
+    // transport. Which names the catalog holds is pinned in topics-mcp-server.test.ts.
+    expect(names).toEqual(toolsForProfile(undefined).map((t) => t.name));
   });
 
   test("tools/call list_processes round-trips to the session endpoint", async () => {
