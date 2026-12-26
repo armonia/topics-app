@@ -150,7 +150,7 @@ export function createKickoff(ctx: DispatcherCtx) {
   // The e2e rule of a board that declares E2E_CI_CHECK (KANBAN-84).
   const E2E_CI_KICKOFF_LINE =
     "- E2E RUNS ON GITHUB CI, NEVER HERE: once the gates above are green the board (not you) pushes the commit it measured to your branch, " +
-    "opens or reuses a draft pull request and waits for the e2e jobs of that exact commit (15-45 min; `update_task` stays open, do not call it again). " +
+    "opens or reuses a draft pull request and waits for the e2e jobs of that exact commit (15-45 min, in the background: `update_task` answers at once, do not call it again and end your turn). " +
     "The proof of your e2e spec comes from the CI of your branch, which the board reads when you deliver. A red job comes back with its name and `gh run view --job <id> --log-failed`; " +
     "no verdict for that commit (cancelled, superseded, timed out, GitHub unreachable) is NOT MEASURED: not your red, and the card still stays out of review.";
 
