@@ -62,6 +62,8 @@ import { useStreamEvents } from './chatStreamEvents';
 import { TextPaintGate } from './textPaintGate';
 import { withPartialResult } from './toolUpdatePatch';
 import { useRefMirror } from './useRefMirror';
+import { connectionProgress, isServerUnreachable } from '../lib/connectionProgress';
+import { withoutNetworkFailures } from '../lib/chatNetworkError';
 
 export type { LoadHistoryOptions, QueuedMessage, SendMessageOptions, StopSessionOptions };
 
@@ -177,6 +179,15 @@ export function useChat() {
   // mounted ONCE for the whole app, so a single string here was painted under
   // EVERY composer on screen and cleared by whichever session sent next.
   const [error, setError] = useState<Record<string, string | null>>({});
+  // A dropped connection's line goes by itself when the server is back.
+  useEffect(() => {
+    let was = isServerUnreachable(connectionProgress.get());
+    return connectionProgress.subscribe(() => {
+      const now = isServerUnreachable(connectionProgress.get());
+      if (was && !now) setError(withoutNetworkFailures);
+      was = now;
+    });
+  }, []);
   const [gatewayConnected, setGatewayConnected] = useState(true); // Assume connected until told otherwise
   const [orphanedSessions, setOrphanedSessions] = useState<Set<string>>(new Set());
   const [pendingQueue, setPendingQueue] = useState<QueuedMessage[]>(getOutboundQueue);
