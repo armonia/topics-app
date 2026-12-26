@@ -3,7 +3,7 @@
 //! handed over as a string that is not all literal.
 
 use crate::js_path::{from_bash, relative, resolve, resolve_abs};
-use crate::rm_guard::parts_of;
+use crate::rm_words::parts_of;
 use crate::shell_lexer::{Part, Word};
 
 pub const OPAQUE_VARIABLE: &str = "$__opaque__";

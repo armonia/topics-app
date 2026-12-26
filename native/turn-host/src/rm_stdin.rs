@@ -4,7 +4,8 @@
 //! judges it.
 
 use crate::js_path::basename;
-use crate::rm_guard::{literal_word, St};
+use crate::rm_guard::St;
+use crate::rm_words::literal_word;
 use crate::rm_opaque::{skeleton, OPAQUE_VARIABLE};
 use crate::shell_lexer::{Part, Word};
 use crate::shell_parser::{Node, Redirect};
