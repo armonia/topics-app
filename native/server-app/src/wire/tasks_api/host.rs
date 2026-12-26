@@ -17,7 +17,6 @@ use topics_server_review::api::preview::PrepareOptions;
 use topics_server_shared::services::lifecycle_hooks::LifecycleHooks;
 use topics_server_worktrees::api::WorktreeManager;
 use topics_server_tasks::pure::board_base::{is_agent_working, project_id_for_path};
-use topics_server_tasks::pure::board_contract::{ci_verdict_missing, CheckRun};
 use topics_server_tasks_api::{Answer, PortError};
 
 use super::super::landing::LandingDesk;
@@ -94,44 +93,56 @@ fn prepare_preview(env: &Env, task_id: String, options: &Value) -> Answer {
     Ok(Value::Null)
 }
 
-/// A checkout git answers for and that has no `origin`, on a project not
-/// published by its own script: there is nowhere to push the branch.
-fn nowhere_to_publish(env: &Env, task_id: &str) -> bool {
-    let Some(delivery) = card::delivery_ref(env, task_id) else { return false };
-    let repo = delivery.repo_path;
-    let scripted = read(env, |c| c.query_row("SELECT publish_mode FROM projects WHERE path = ?", [&repo], |r| r.get::<_, Option<String>>(0)).optional())
-        .map(|mode| mode.flatten().is_some_and(|mode| mode == "publish-script"));
-    let remotes = topics_server_worktrees::api::run_git(std::path::Path::new(&repo), &["remote"], Vec::new(), std::time::Duration::from_secs(30));
-    scripted == Some(false) && remotes.code == 0 && !remotes.stdout.lines().any(|name| name.trim() == "origin")
-}
-
-/// `publishCardBranch`, as far as it goes without the push: `null` where Bun has
-/// nothing to publish, a refusal where it would have pushed the branch.
-fn publish_refusal(env: &Env, task_id: &str, timeout: &Value) -> Value {
+/// `publishCardBranch`: the card's own branch on origin before it goes to review,
+/// with the link of its pull request in the thread. `null`: nothing to refuse.
+fn publish_refusal(env: &Env, task_id: &str) -> Answer {
     let row = read(env, |c| {
         c.query_row(
-            "SELECT t.delivery_branch, t.delivery_commit FROM tasks t WHERE t.id = ?",
+            "SELECT t.delivery_branch, t.delivery_commit, t.claude_task_id FROM tasks t WHERE t.id = ?",
             [task_id],
-            |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<String>>(1)?)),
+            |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, Option<String>>(2)?)),
         )
         .optional()
     })
     .flatten();
-    let checkout = card::checkout_ref(env, task_id, timeout);
-    let delivered = row.is_some_and(|(branch, commit)| branch.is_some() || commit.is_some());
-    if !delivered && checkout.is_null() {
-        return Value::Null;
+    let Some((delivery_branch, commit, claude_task_id)) = row else { return Ok(Value::Null) };
+    // A node holds no GitHub credential: the origin publishes its mirror.
+    if topics_server_fleet::nodes::run_rules::is_node_mirror(claude_task_id.as_deref()) {
+        return Ok(Value::Null);
     }
-    let unpublished = checkout["cwd"].as_str().is_some_and(|cwd| {
-        read(env, |c| c.query_row("SELECT publish_mode FROM projects WHERE path = ?", [cwd], |r| r.get::<_, Option<String>>(0)).optional())
-            .flatten()
-            .flatten()
-            .is_some_and(|mode| mode == "none")
-    });
-    if unpublished || nowhere_to_publish(env, task_id) {
-        return Value::Null;
+    let Some(desk) = env.app.services.find::<LandingDesk>() else { return Err(not_wired("server-landing::LandingDesk")) };
+    let Some(found) = desk.delivery_ref(task_id) else {
+        let delivered = [delivery_branch, commit].into_iter().flatten().any(|v| !v.is_empty());
+        return Ok(if delivered {
+            json!("the branch of this delivery cannot be found in any checkout: publish the work under the card's own branch name, THEN set status='review'")
+        } else {
+            Value::Null
+        });
+    };
+    let mode = read(env, |c| c.query_row("SELECT publish_mode FROM projects WHERE path = ?", [&found.repo_path], |r| r.get::<_, Option<String>>(0)).optional())
+        .flatten()
+        .flatten()
+        .unwrap_or_else(|| "github".into());
+    // The recorded commit belongs to the recorded branch: a card resumed on a new
+    // one still carries the earlier round's, and would be refused on it.
+    let other_round = delivery_branch.as_deref().is_some_and(|b| !b.is_empty() && b != found.branch);
+    let commit = commit.filter(|_| !other_round);
+    let outcome = desk.publish_delivery(&found.repo_path, &found.branch, &mode, commit.as_deref(), task_id);
+    if let Some(url) = outcome.pull_request_url {
+        let note = topics_server_tasks::AddCommentArgs {
+            task_id: task_id.into(),
+            author: "system".into(),
+            kind: Some("service".into()),
+            replaces: Some("Pull request:".into()),
+            content: format!("Pull request: {url}"),
+            ..Default::default()
+        };
+        // The link is a courtesy: the branch is published.
+        if let Err(error) = crate::wire::review::on_board(env.board(), move |svc| svc.add_comment(&note).map(drop)) {
+            eprintln!("[publish-delivery] {task_id}: {error}");
+        }
     }
-    json!(not_wired("server-tasks::publish_delivery_branch").message)
+    Ok(json!(outcome.refusal))
 }
 
 /// `None`: not a port of this group.
@@ -158,7 +169,7 @@ pub(super) fn call(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {
         "repo_root_for" => Ok(repo_root_for(env, arg(args, 0))),
         "task_stray_branches" => Ok(card::stray_branches(env, &text(0), arg(args, 1))),
         "task_work_ref" => Ok(card::work_ref(env, &text(0), arg(args, 1))),
-        "task_publish_branch" => Ok(publish_refusal(env, &text(0), arg(args, 1))),
+        "task_publish_branch" => publish_refusal(env, &text(0)),
         "task_worktree_dirt_probe" => Ok(card::dirt_probe(env, &text(0), arg(args, 1))),
         "task_has_branch_attempt" => Ok(card::has_branch_attempt(env, &text(0))),
         "task_released_delivery_safe" => Ok(card::released_delivery(env, &text(0), &text(1), arg(args, 2))),
@@ -171,8 +182,8 @@ pub(super) fn call(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {
         // ── Land, publish and diff ──
         "cut_live_turn" => cut_live_turn(env, arg(args, 0)),
         "enqueue_land" => enqueue_land(env, &text(0), &text(1), arg(args, 2)),
-        "land_direct" => Err(not_wired("server-landing::land_direct")),
-        "enqueue_land_on_done" => Err(not_wired("server-landing::enqueue_land_on_done")),
+        "land_direct" => land_direct(env, &text(0), &text(1), arg(args, 2)),
+        "enqueue_land_on_done" => enqueue_land_on_done(env, &text(0), &text(1), &text(2)),
         "hold_done_for_silent_ci" => hold_done_for_silent_ci(env, &text(0), &text(1)),
         "enter_ci_phase" => enter_ci_phase(env, &text(0), &text(1)),
         "after_delivery" => after_delivery(env, &text(0), &text(1)),
@@ -391,14 +402,25 @@ fn enqueue_land(env: &Env, project_id: &str, task_id: &str, options: &Value) -> 
     serde_json::to_value(queued.map_err(PortError::new)?).map_err(|e| PortError::new(e.to_string()))
 }
 
+fn land_direct(env: &Env, project_id: &str, task_id: &str, options: &Value) -> Answer {
+    let Some(desk) = env.app.services.find::<LandingDesk>() else {
+        return Err(not_wired("server-landing::land_direct"));
+    };
+    let queued = desk.land_direct(project_id, task_id, options["force"] == json!(true), options["signer"].as_str().unwrap_or(""));
+    serde_json::to_value(queued.map_err(PortError::new)?).map_err(|e| PortError::new(e.to_string()))
+}
+
+fn enqueue_land_on_done(env: &Env, project_id: &str, task_id: &str, branch: &str) -> Answer {
+    let Some(desk) = env.app.services.find::<LandingDesk>() else {
+        return Err(not_wired("server-landing::enqueue_land_on_done"));
+    };
+    let queued = desk.enqueue_land_on_done(project_id, task_id, branch).map_err(PortError::new)?;
+    serde_json::to_value(queued).map_err(|e| PortError::new(e.to_string()))
+}
+
 /// A ticket of the desk's queue, `null` when the card has none.
 fn ticket(env: &Env, ask: impl FnOnce(&LandingDesk) -> Option<LandingTicket>) -> Value {
     json!(env.app.services.find::<LandingDesk>().and_then(|desk| ask(&desk)))
-}
-
-fn card_of(env: &Env, project_id: &str, task_id: &str) -> Result<Value, PortError> {
-    let got = env.board().read(|svc| svc.get(task_id, Some(project_id))).map_err(|e| PortError::new(e.to_string()))?;
-    serde_json::to_value(got).map(|v| v["task"].clone()).map_err(|e| PortError::new(e.to_string()))
 }
 
 /// `cutLiveTurn`. Only its "there is nothing to cut" answer can be given here:
@@ -418,18 +440,10 @@ fn cut_live_turn(env: &Env, task: &Value) -> Answer {
     Ok(json!(false))
 }
 
-/// `createSilentDoneHold`: the cards it never holds are answered; the others
-/// need the CI mode of the board and the landing proof.
+/// `createSilentDoneHold`: a card closed over a CI that never spoke goes back.
 fn hold_done_for_silent_ci(env: &Env, project_id: &str, task_id: &str) -> Answer {
-    let task = card_of(env, project_id, task_id)?;
-    if task["status"] != "review" || task["deliveryBranch"].as_str().is_none_or(str::is_empty) {
-        return Ok(json!(false));
-    }
-    let checks: Option<Vec<CheckRun>> = serde_json::from_value(task["checks"].clone()).ok();
-    if !ci_verdict_missing(task["checksState"].as_str(), checks.as_deref()) {
-        return Ok(json!(false));
-    }
-    Err(not_wired("server-landing::hold_done_for_silent_ci"))
+    let Some(desk) = env.app.services.find::<LandingDesk>() else { return Err(not_wired("server-landing::hold_done_for_silent_ci")) };
+    Ok(json!(desk.hold_done_for_silent_ci(project_id, task_id)))
 }
 
 fn enter_ci_phase(env: &Env, project_id: &str, task_id: &str) -> Answer {
