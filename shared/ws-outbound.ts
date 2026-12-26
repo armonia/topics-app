@@ -270,6 +270,13 @@ const topicArchivedSchema = z.object({
   topic: topicObjectShape,
 });
 
+/** «Delete forever»: the chat is gone, every window drops it and what it cached of it. */
+const topicDeletedSchema = z.looseObject({
+  type: z.literal('topic:deleted'),
+  topicId: z.string(),
+  sessionKey: z.string(),
+});
+
 const topicSwitchCompleteSchema = z.looseObject({
   type: z.literal('topic:switch:complete'),
 });
@@ -1537,6 +1544,7 @@ const OUTBOUND_SCHEMAS = {
   'topic:updated': topicUpdatedSchema,
   'background:changed': backgroundChangedSchema,
   'topic:archived': topicArchivedSchema,
+  'topic:deleted': topicDeletedSchema,
   'topic:switch:complete': topicSwitchCompleteSchema,
   // Task / board
   // Worktree
@@ -1780,6 +1788,7 @@ export const OUTBOUND_FRAME_CLASSES: Record<OutboundType, OutboundFrameClass> = 
   'terminal:activity': 'global',
   'terminal:sessions': 'global',
   'topic:archived': 'global',
+  'topic:deleted': 'global',
   'topic:created': 'global',
   'topic:switch': 'global',
   'topic:switch:complete': 'global',

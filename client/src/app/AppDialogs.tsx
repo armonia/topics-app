@@ -8,7 +8,8 @@ import type { useClosedTabs } from '../state/pane/adapters';
 import { createPaneId } from '../state/pane/adapters';
 import { popOutTopic } from '../lib/popOutTopic';
 import { requestTearOff } from '../lib/windowTabs';
-import { CommandPaletteHost, FileSearch, KeyboardShortcuts, NewTopicModal, TopicContextMenu } from './lazyHosts';
+import { useDeleteChatAsk } from '../state/deleteChat';
+import { CommandPaletteHost, DeleteChatHost, FileSearch, KeyboardShortcuts, NewTopicModal, TopicContextMenu } from './lazyHosts';
 import { requestSplit } from '../lib/splitCommands';
 
 type PanelState = UsePanelLifecycleReturn['state'];
@@ -72,6 +73,8 @@ export function AppDialogs({
           via <PaneAddMenu scope="standalone" presentation="palette" /> (⌘N),
           so the trigger button AND the centered palette are the canonical
           components, no third menu implementation. */}
+
+      <DeleteChatAsked />
 
       {/* Context menu, keyed by topic so a right-click on a DIFFERENT topic
           remounts it: without the key, React reuses the instance and its local
@@ -204,4 +207,10 @@ export function AppDialogs({
       )}
     </>
   );
+}
+
+/** The dialog of «delete forever», loaded the first time a menu asks for it. */
+function DeleteChatAsked() {
+  const asked = useDeleteChatAsk((s) => s.topic !== null);
+  return asked ? <Suspense fallback={null}><DeleteChatHost /></Suspense> : null;
 }

@@ -985,6 +985,15 @@ export function setClosed(subject: string, flags: { archived?: boolean; deleted?
   }
   return recompose(subject, { live: true });
 }
+/** A subject deleted for good: seen and idle for every window, then its row and memory go too. */
+export function forgetSubject(subject: string, db: Pick<Database, "run">): void {
+  setClosed(subject, { deleted: true });
+  const e = entries.get(subject);
+  if (e) clearGrace(e);
+  entries.delete(subject);
+  db.run("DELETE FROM subject_attention WHERE subject = ?", [subject]);
+}
+
 /**
  * The process of a subject is gone (section 5.5, T16): its tasks go with it.
  * With a turn open or tasks that counted, and an end the person did not ask

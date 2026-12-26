@@ -89,6 +89,8 @@ export interface TabSheetModel {
   stopTurn?: () => void;
   find?: () => void;
   chatSettings?: () => void;
+  /** «Delete forever» of the chat in this tab; it asks before doing anything. */
+  deleteChat?: () => void;
   reloadSession?: () => void;
   page?: {
     zoom: boolean;
@@ -274,6 +276,11 @@ export function buildTabSheetEntries(m: TabSheetModel): SheetEntry[] {
         id: 'copy-link', label: t(m.tab.copyLinkIsTabOfPage ? 'tab.menu.copyTabLink' : 'tab.menu.copyLink'), icon: Link2,
         onSelect: m.tab.copyLink, title: t('tab.copyLink'), testId: 'tab-sheet-copy-link',
       }));
+    }
+    // Inside the level, never on the first one: it is rare and cannot be undone.
+    if (m.deleteChat) {
+      tabRows.push(divider('d-delete'));
+      tabRows.push(action({ id: 'delete-chat', label: t('deleteChat.menu'), icon: Trash2, onSelect: m.deleteChat, danger: true, testId: 'tab-sheet-delete-chat' }));
     }
     out.push({ kind: 'level', id: 'tab', label: t('tabSheet.level.tab'), icon: PanelTop, children: tabRows });
   }

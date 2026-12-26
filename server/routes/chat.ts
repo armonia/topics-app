@@ -15,6 +15,7 @@
  * helper + the open-pane route. Behaviour is a verbatim move — only the route
  * dispatch wrapper changed.
  */
+import { isDeletedChat } from "../lib/deleted-chats";
 import { isBlankForApi } from "../providers/native/blank-text";
 import { resolveFullIdSessionKey } from "./chat-session-key";
 import type { ChannelRecall } from "../lib/channel-recall"; import type { ChatTurnScope } from "./chat-turn-scope";
@@ -529,6 +530,10 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
       turn.dispatchedFor = dispatchedFor;
       // O(1) UNIQUE-index lookup — replaces a full topics scan per chat send.
       const matchedTopic = getTopicBySessionKey(sessionKey);
+      // A deleted chat stays deleted: a resend queued before must not open a turn for it.
+      if (!matchedTopic && isDeletedChat(ctx.db, sessionKey)) {
+        return json({ error: "this chat was deleted", code: "chat_deleted" }, 410);
+      }
       turn.matchedTopic = matchedTopic;
       const worktreeId = matchedTopic?.worktreeId;
       if (worktreeId && ctx.worktreeStore.get(worktreeId)?.archivedCheckoutRef) {

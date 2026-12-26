@@ -105,6 +105,8 @@ export const ROUTE_ACCESS: Readonly<Record<string, Caller>> = {
   "POST /api/sessions/:sessionKey/move-chat": "agent",
   "POST /api/topics/:id/move": "owner",
   "PUT /api/sessions/:sessionKey/move-grant": "owner",
+  // server/routes/delete-chat.ts
+  "POST /api/topics/:id/deletion": "owner",
   // server/routes/chat.ts
   "POST /api/chat": "owner",
   // server/routes/checkpoints.ts

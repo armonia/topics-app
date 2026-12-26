@@ -82,6 +82,7 @@ import { createChatMoveRoutes } from "./chat-move";
 import { createPersonKeyRoutes } from "./person-key";
 import { createSessionControlRoutes } from "./topics-session-control";
 import { createChatAbortRoutes } from "./topics-abort";
+import { createDeleteChatRoutes } from "./delete-chat";
 import { createToolResponseRoutes } from "./topics-tool-response";
 import { createCommandRoutes } from "./topics-commands";
 import { appSessionDefaults, applySessionDefaultsToNewTopic, projectSessionDefaultsForPath } from "../lib/session-defaults";
@@ -464,6 +465,10 @@ export function createTopicsRouter(
   });
   const sessionControlRoutes = createSessionControlRoutes(ctx, { projects });
   const chatAbortRoutes = createChatAbortRoutes(ctx, { resolveProvider, goalLoop });
+  const deleteChatRoutes = createDeleteChatRoutes(ctx, {
+    resolveProvider, abortRoute: chatAbortRoutes, stopTopicProcesses: extra.stopTopicProcesses,
+    destroyBrowserContext: (c) => browserService?.destroyContext(c),
+  });
   const toolResponseRoutes = createToolResponseRoutes(ctx, { resolveProvider, answerRelay });
   const commandRoutes = createCommandRoutes(ctx, { resolveProvider, providerForSessionKey, defaultModelOfDeclaredProvider, projects });
 
@@ -1461,6 +1466,11 @@ export function createTopicsRouter(
     {
       const chatResp = await chatRouter(req, url, pathname, method);
       if (chatResp) return chatResp;
+    }
+
+    {
+      const deletionResp = await deleteChatRoutes(req, url, pathname, method);
+      if (deletionResp) return deletionResp;
     }
 
     {

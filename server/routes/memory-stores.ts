@@ -58,7 +58,7 @@ export function defaultMemoryStoresDeps(env: Record<string, string | undefined> 
   return { engineHome: () => registryHome(env), expand: (p) => p.replace(/^~(?=\/|$)/, homedir()) };
 }
 
-function loadStores(deps: MemoryStoresDeps): MemoryStore[] {
+export function loadStores(deps: MemoryStoresDeps): MemoryStore[] {
   const home = deps.engineHome();
   const agents = readAgents(home, deps.expand);
   const config = readMemoryStoresConfig(home);

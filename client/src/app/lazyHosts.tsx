@@ -5,6 +5,7 @@ import { retryingNamed } from '../lib/chunkReloadGuard';
 import { loadTopicTree } from '../state/pane/panePreload';
 
 // Lazy-load components that are only shown on demand
+export const DeleteChatHost = lazy(() => import('../components/Modals/DeleteChatHost'));
 export const NewTopicModal = lazy(() => import('../components/Modals/NewTopicModal').then(m => ({ default: m.NewTopicModal })));
 // Shown once, to whoever opens Topics for the first time: its forms (the API key one comes from
 // Settings) stay out of the entry every start downloads.
