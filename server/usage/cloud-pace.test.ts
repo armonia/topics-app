@@ -4,7 +4,13 @@
  * @covers KANBAN-132, KANBAN-CLOUD-PACE-01
  */
 import { describe, expect, test } from "bun:test";
-import { chooseCloudSeats, cloudHoldReason, cloudLaunchAccounts, cloudPace, cloudPaceHoldReason, pacedSlots, paceBypass, type CloudSeat } from "./cloud-pace";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createAccountLoad } from "../providers/claude-cloud/account-load";
+import { createRunStore } from "../providers/claude-cloud/run-store";
+import { chooseCloudSeats, cloudHoldReason, cloudLaunchAccounts, cloudPace, cloudPaceHoldReason, pacedSlots, paceBypass, resetCloudPaceCache, type CloudSeat } from "./cloud-pace";
+import { setCloudPaceMemory } from "./cloud-pace-memory";
 import type { QuotaHistorySample } from "./person-usage";
 
 const HOUR = 3_600_000;
@@ -138,14 +144,14 @@ describe("the sessions the cloud takes now", () => {
 
   test("with no measure a session is priced at the prudent value, and the number says why", () => {
     const { choice } = choose(seat("a", 20, 20), seat("b", 20, 20));
-    expect(choice.limit).toMatchObject({ sessions: 8, live: 0 });
-    expect(choice.limit!.reason).toContain("1 a sessione (valore prudente)");
+    expect(choice.limit).toMatchObject({ sessions: 16, live: 0 });
+    expect(choice.limit!.reason).toContain("0.5 a sessione (valore prudente)");
   });
 
   test("at the number a normal card waits with the reason, an urgent one passes", () => {
-    const { pace, seats } = choose(seat("a", 90, 20, { live: 1 }), seat("b", 90, 20));
+    const { pace, seats } = choose(seat("a", 90, 20, { burn: 3, live: 2 }), seat("b", 90, 20));
     expect(cloudLaunchAccounts(pace, seats, 2, false, NOW)).toEqual([]);
-    expect(cloudHoldReason(pace, seats, NOW)).toContain("il ritmo regge 1 sessioni");
+    expect(cloudHoldReason(pace, seats, NOW)).toContain("il ritmo regge 2 sessioni");
     expect(cloudLaunchAccounts(pace, seats, 4, false, NOW)).toHaveLength(2);
   });
 
@@ -221,15 +227,16 @@ describe("the pool is weighed by each account's plan", () => {
   test("three 20x and one 5x together stay within the pace that lasts to the renewal", () => {
     const { pace, seats, choice } = choose(...four([MAX_20X, MAX_20X, MAX_20X, MAX_5X]));
     // 80 points on each 20x and a quarter of that on the 5x, over 100 hours.
-    expect(choice.limit?.sessions).toBe(2);
+    expect(choice.limit?.sessions).toBe(5);
     expect(choice.limit?.reason).toContain("2.6 punti all'ora");
-    const two = seats.map((s, i) => ({ ...s, live: i < 2 ? 1 : 0 }));
-    expect(cloudHoldReason(pace, two, NOW)).toContain("2 sessioni vive");
+    // Just started: the burn cannot show them yet.
+    const five = seats.map((s, i) => ({ ...s, live: [3, 2, 0, 0][i]!, young: [3, 2, 0, 0][i]! }));
+    expect(cloudHoldReason(pace, five, NOW)).toContain("5 sessioni vive");
   });
 
   test("an unknown plan weighs as a whole account", () => {
     for (const tiers of [[null, null, null, null], ["default_claude_pro", "other", null, MAX_20X]]) {
-      expect(choose(...four(tiers)).choice.limit?.sessions).toBe(3);
+      expect(choose(...four(tiers)).choice.limit?.sessions).toBe(6);
     }
   });
 
@@ -240,5 +247,58 @@ describe("the pool is weighed by each account's plan", () => {
     const p = cloudPace(samples, NOW, (account) => (account === "small" ? MAX_5X : MAX_20X));
     // The 5x only has to last until the 20x renews at 24 h: its whole week, 100 of its own percent, over 24 h.
     expect(allowed(p).small).toBe(4.2);
+  });
+});
+
+/** A pace memory on disk for one test; `restart` drops the process side and reads the same file again. */
+function withMemory(run: (restart: () => void, dir: string) => void) {
+  const dir = mkdtempSync(join(tmpdir(), "cloud-pace-"));
+  const file = join(dir, "pace.json");
+  setCloudPaceMemory(file);
+  try { run(() => { setCloudPaceMemory(null); setCloudPaceMemory(file); resetCloudPaceCache(); }, dir); }
+  finally { setCloudPaceMemory(null); rmSync(dir, { recursive: true }); }
+}
+
+describe("what the pace remembers", () => {
+  test("with no old session the last measured cost still prices one, also after a restart", () => {
+    withMemory((restart) => {
+      choose(seat("a", 38, 60, { burn: 1, live: 1 }), seat("b", 38, 60, { burn: 1, live: 1 }));
+      restart();
+      const { choice } = choose(seat("a", 38, 60), seat("b", 38, 60));
+      expect(choice.limit!.reason).toContain("0.33 a sessione (ultimo misurato)");
+    });
+  });
+
+  test("cloud sessions that ended an hour ago are not the Mac's spending", () => {
+    withMemory((_, dir) => {
+      const store = createRunStore(join(dir, "runs.json"));
+      const startedAt = Date.now() - 3 * HOUR;
+      for (const sid of ["s1", "s2"]) store.persist(sid, { taskId: sid, originUrl: "u", branch: "b", account: "a", startedAt });
+      store.settle("s1");
+      store.forget("s1"); // already counted when it settled
+      store.forget("s2");
+      const load = createAccountLoad({ now: () => Date.now(), persisted: store.load, runs: new Map() });
+      expect(load.of("a").ended).toHaveLength(2);
+    });
+    const part = seat("a", 38, 60, { burn: 2 });
+    const ended = [1, 2].map(() => ({ startedAt: NOW - 3 * HOUR, endedAt: NOW - HOUR }));
+    const { choice } = choose({ ...part, seat: { ...part.seat, ended } });
+    expect(choice.limit!.reason).not.toContain("Mac");
+  });
+
+  // 26/12 15:11. Known: claude3 at 13% and claude4 at 2% of the week, renewal on 31/12 (117 h away),
+  // "1 a session, prudent value", "1,5 spent by the Mac and people". The other two accounts are
+  // reconstructed so that the accounts may burn 3.2 points an hour, as that answer implies (below 3.5).
+  test("the numbers of 26/12 15:11 give at least five sessions", () => {
+    const ended = [1, 2].map(() => ({ startedAt: NOW - 4 * HOUR, endedAt: NOW - HOUR }));
+    const parts = [seat("claude", 5, 117, { burn: 1.5 }), seat("claude2", 6, 117), seat("claude3", 13, 117, { burn: 1.5 }), seat("claude4", 2, 117, { burn: 1.5 })]
+      .map((p) => (p.seat.name === "claude2" ? p : { ...p, seat: { ...p.seat, ended } }));
+    expect(choose(...parts).choice.limit!.sessions).toBeGreaterThanOrEqual(5);
+  });
+
+  test("quota the current burn would leave unused raises the limit", () => {
+    // Six live sessions: the cheapest account prices one at 0.5, 3.1 points an hour are allowed, 0.5 burnt.
+    const { choice } = choose(seat("a", 38, 40, { burn: 1.5, live: 1 }), seat("b", 38, 40, { live: 5 }));
+    expect(choice.limit!.sessions).toBeGreaterThan(6);
   });
 });
