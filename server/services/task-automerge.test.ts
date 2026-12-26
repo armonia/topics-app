@@ -94,6 +94,7 @@ describe("task-automerge", () => {
     const git = fakeGit({
       ...CLEAN_PRECONDITIONS,
       "merge --no-ff": { code: 1, stderr: "CONFLICT" },
+      "diff --diff-filter=U": { stdout: "src/a.ts\n" },
     });
     const am = createTaskAutoMerge({ resolveTaskMerge: () => TARGET, runGit: git.run });
     const res = await am.tryMerge("t1", "x");
@@ -393,6 +394,7 @@ describe("task-automerge", () => {
       if (key === "show --format=") return { code: 0, stdout: `diff --git a/${args[args.length - 1]} b/x\n+x\n`, stderr: "" };
       if (key === "diff --cached") return { code: 0, stdout: "", stderr: "" };
       if (key === "merge --no-ff") return { code: 1, stdout: "", stderr: "CONFLICT (content): Merge conflict in src/a.ts" };
+      if (key === "diff --diff-filter=U") return { code: 0, stdout: "src/a.ts\n", stderr: "" };
       return { code: 0, stdout: "", stderr: "" };
     };
     const am = createTaskAutoMerge({ resolveTaskMerge: () => TARGET, runGit: run });
@@ -674,6 +676,7 @@ describe("task-automerge", () => {
       "rev-list --count": { stdout: "3\n" },
       "worktree add": { code: 0 },
       "merge --no-ff": { code: 1, stderr: "CONFLICT" },
+      "diff --diff-filter=U": { stdout: "src/a.ts\n" },
     });
     const am = createTaskAutoMerge({ resolveTaskMerge: () => TARGET, runGit: git.run });
     const res = await am.tryMerge("t1", "x");

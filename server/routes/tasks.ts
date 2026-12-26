@@ -1698,6 +1698,8 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
           if (prevStatus !== "done" && task.status === "done") requestCardProcessStop(opts, item.taskId);
           task = await captureWithin(captureDelivery(task, prevStatus), task, opts?.stepTimeoutMs ?? 30_000,
             (t) => announceDelivery(broadcastToAll, afterDelivery, sess.projectId, prevStatus, t));
+          // After the capture: settling may slim the worktree it reads.
+          if (prevStatus !== "review" && task.status === "review") dispatcher?.onEnterReview?.(item.taskId);
           // È QUESTA la porta che conta per i tasti del banner: l'agente commenta
           // la domanda con `options` e poi si sposta in review da qui (MCP
           // update_task). Al momento del fronte la domanda è l'ultima riga del
