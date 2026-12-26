@@ -4,6 +4,8 @@
  * both sides by the same fake. Nothing here touches the real home.
  *
  *   bun test ./native/server-shared/parity/g6.test.ts
+ *
+ * @covers RUSTSRV-01
  */
 import { afterAll, beforeAll, describe, expect, jest, mock, setSystemTime, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";

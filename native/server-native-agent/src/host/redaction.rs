@@ -64,8 +64,8 @@ mod tests {
             ("tool --password=abc123 x", "abc123"),
             ("mysql -u root -pTOPSECRET db", "TOPSECRET"),
             ("Authorization: Bearer abc.def", "abc.def"),
-            ("-----BEGIN RSA PRIVATE KEY-----\nMIIE\n-----END RSA PRIVATE KEY-----", "MIIE"),
-            ("key sk-ant-0123456789012345678901234", "sk-ant-0123456789012345678901234"),
+            ("-----BEGIN RSA PRIVATE KEY-----\nMIIE\n-----END RSA PRIVATE KEY-----", "MIIE"), // allow-secret: fake key, the input the redaction test must hide
+            ("key sk-ant-0123456789012345678901234", "sk-ant-0123456789012345678901234"), // allow-secret: fake key, the input the redaction test must hide
         ] {
             let out = redact_secrets(input);
             assert!(!out.contains(secret) && out.contains(REDACTED), "{input} -> {out}");
