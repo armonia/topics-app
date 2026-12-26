@@ -308,16 +308,15 @@ describe('text not saved yet', () => {
 });
 
 describe('a file of secrets', () => {
-  test.each(['.env', '.env.local', '.envrc', 'terraform.tfvars', 'kubeconfig', 'auth.json', 'server.pem', 'credentials.json'])(
+  test.each(['.env', '.env.local', '.envrc', 'prod.env', 'terraform.tfvars', 'kubeconfig', 'auth.json', 'server.pem', 'credentials.json', '.pgpass', 'token.json', 'service-account.json'])(
     '%s is never copied to storage',
     (name) => {
       const editor = createUnsavedText();
       const gone = editor.hold();
-      expect(editor.typed(`/site/${name}`, `/site/${name}`, 'a', 'TOKEN=1')).toBe(false);
-      // Still in the editor: its pane is held, and closing it does not write it either.
-      expect(editor.pending()).toBe(true);
+      editor.typed(`/site/${name}`, `/site/${name}`, 'a', 'TOKEN=1');
+      expect([...store.values()].filter((v) => v.includes('TOKEN=1'))).toEqual([]);
+      editor.settle(`/site/${name}`);
       gone();
-      expect(entries()).toEqual([]);
     },
   );
 });

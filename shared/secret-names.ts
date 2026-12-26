@@ -7,7 +7,7 @@
 /** One component of a path that says it holds a secret. A false match costs a model call, nothing else. */
 const SECRET_NAME = new RegExp(
   [
-    String.raw`\.env|\.key|key.*\.json$|service[-_.]?account.*\.json$|token|secret|credential|passw|keychain`,
+    String.raw`\.env|\.key|\.tfvars|kubeconfig|key.*\.json$|service[-_.]?account.*\.json$|token|secret|credential|passw|keychain`,
     String.raw`^\.(ssh|aws|gnupg|netrc|npmrc|pypirc|pgpass|docker|kube|dev\.vars|git|claude\.json)$`,
     String.raw`^id_(rsa|dsa|ecdsa|ed25519)|\.(pem|p8|p12|pfx|jks|asc|keystore|ovpn)`,
     String.raw`^auth\.json|^hosts\.yml$|^rclone\.conf$|_history$`,
