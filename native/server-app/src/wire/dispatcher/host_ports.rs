@@ -176,10 +176,6 @@ impl DispatcherHost {
 }
 
 impl HostPorts for DispatcherHost {
-    fn runs_on_another_computer(&self, card: &topics_server_dispatcher::api::Task) -> bool {
-        self.waits_for_its_node(card)
-    }
-
     fn log(&self, message: &str, error: Option<&str>) {
         match error {
             Some(error) => eprintln!("{message} {error}"),
