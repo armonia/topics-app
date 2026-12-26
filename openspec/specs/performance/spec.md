@@ -800,9 +800,23 @@ Il rapporto SHALL essere NIENTE — mai zero — con denominatore nullo o con un
 non numerico, e SHALL essere arrotondato a due decimali. La lettura SHALL
 rifiutare un documento valido che non è una misura.
 
+Una misura sola sopra un limite NON SHALL bastare per il rosso: il banco SHALL
+rimisurare, e SHALL essere rosso solo ciò che supera LO STESSO limite in due
+misure su tre. I limiti NON SHALL essere alzati per questo. Una prima misura
+pulita SHALL essere definitiva. Sul runner di CI, a codice piatto, il rapporto
+del testo vale 1,02 in mediana e supera 1,5 in 5 corse su 520 (23-26/12).
+
 #### Scenario: il costo scala con la trascrizione
 - **GIVEN** un pezzo che costa di più nel thread lungo
 - **THEN** il giudice SHALL essere rosso
+
+#### Scenario: uno sforamento che non si ripete
+- **GIVEN** un rapporto sopra il limite in una misura e sotto nelle due successive
+- **THEN** il banco SHALL essere verde, nominando lo sforamento non confermato
+
+#### Scenario: un rallentamento vero
+- **GIVEN** un ritardo finto che si ripete a ogni misura
+- **THEN** il banco SHALL essere rosso alla seconda
 
 #### Scenario: il thread principale lavora pochi microsecondi
 - **GIVEN** 25 µs per pezzo nel lungo e 4 nel corto
