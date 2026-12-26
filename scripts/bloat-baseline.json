@@ -297,7 +297,6 @@
   "clone_groups": 26,
   "max_over_files": 237,
   "files": {
-    "native/turn-host/src/rm_guard.rs": 819,
     "client/src/App.tsx": 1140,
 
     "client/src/components/Board/Card.tsx": 2275,
@@ -605,10 +604,7 @@
     "native/server-worktrees/tests/cleanup.rs": 1123,
 
     "native/turn-host/src/rm_guard.rs": 819,
-
     "playwright.config.ts": 1019,
-
-    "native/turn-host/src/rm_guard.rs": 819,
 
     "relay/ponte-ws.test.ts": 969,
 
@@ -947,11 +943,6 @@
   },
 
   "exceptions": {
-    "native/turn-host/src/rm_guard.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-
     "client/src/hooks/usePanelLifecycle.ts": {
       "why": "2026-12-25: grown past its ceiling on main by pull requests already merged; the check does not run in CI, so it only refused later deliveries. Splitting it is its own change.",
       "expires": "2027-01-15"
@@ -961,10 +952,6 @@
       "expires": "2027-02-28"
     },
 
-    "native/turn-host/src/rm_guard.rs": {
-      "why": "2026-12-26: the command guard arrived on topics/rust-port already over the line; splitting it is its own change.",
-      "expires": "2027-02-28"
-    },
     "native/server-app/src/wire/chat_api/topics/ports.rs": {
       "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
       "expires": "2027-02-28"
