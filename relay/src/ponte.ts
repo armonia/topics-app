@@ -135,6 +135,28 @@ const MAX_STREAM = 256;
  *  niente. */
 const SCADENZA_MS = 30_000;
 
+/** How long the machine wire may stay completely silent, with a ranged GET
+ *  pending, before the wire is presumed dead. A Durable Object that has been
+ *  moved or reset can keep serving its in-flight requests without ever being
+ *  told that the socket is gone: silence is then the only symptom. */
+const SILENT_WIRE_MS = 2_500;
+
+/** Response header of the bridge: the wire was lost, the request may be sent
+ *  again. Read and removed by the Worker. */
+export const WIRE_LOST_HEADER = "x-relay-wire-lost";
+
+/** Request header the Worker puts on that second attempt. Never forwarded to
+ *  the machine. */
+export const REPLAY_HEADER = "x-relay-replay";
+
+/**
+ * Only a ranged GET is ever sent twice, or waits for the machine to come back:
+ * it reads a file, so it has no side effect and it answers quickly, and the
+ * player asking for it stalls on an error. Everything else fails at once.
+ */
+export const isReplayable = (req: Request) =>
+  req.method === "GET" && req.headers.has("range") && req.headers.get("upgrade") !== "websocket";
+
 /**
  * Quanti socket vivi insieme si portano su questa sessione.
  *
@@ -226,6 +248,8 @@ export interface PonteOpts {
   /** Slice size for ranged GETs; never above the response ceiling. */
   maxRangeBytes?: number;
   scadenzaMs?: number;
+  /** See `SILENT_WIRE_MS`. */
+  silentWireMs?: number;
   /** Quanti socket vivi insieme. Abbassabile nei test: provare un tetto
    *  aprendo sedici socket è un test che nessuno legge. */
   maxSocket?: number;
@@ -249,6 +273,13 @@ function dillo(stato: number, testo: string): Response {
       "x-robots-tag": "noindex, nofollow",
     },
   });
+}
+
+/** The wire to the machine went down while this request was waiting. */
+function wireLost(req: Request): Response {
+  const res = dillo(502, "The connection to the installation dropped.");
+  if (isReplayable(req)) res.headers.set(WIRE_LOST_HEADER, "1");
+  return res;
 }
 
 /** La macchina non è collegata. Sta qui e non nel Durable Object perché è la
@@ -452,6 +483,10 @@ export function creaPonte(opts: PonteOpts) {
   const maxRangeBytes = Math.min(opts.maxRangeBytes ?? MAX_RANGE_BYTES, maxRisposta);
   const scadenzaMs = opts.scadenzaMs ?? SCADENZA_MS;
   const maxSocket = opts.maxSocket ?? MAX_SOCKET;
+  const silentWireMs = opts.silentWireMs ?? SILENT_WIRE_MS;
+  /** Restarts the silence timer of each watched request. Any frame from the
+   *  machine counts: a response queued behind another one is not a dead wire. */
+  const heard = new Set<() => void>();
 
   const prossimo = creaContatoreStream("guest");
   const rias = creaRiassemblatore({
@@ -461,7 +496,7 @@ export function creaPonte(opts: PonteOpts) {
   });
 
   /** Chi aspetta, per stream della RICHIESTA. */
-  const attese = new Map<number, (e: Esito | null) => void>();
+  const attese = new Map<number, (e: Esito | null | "lost") => void>();
   /** Da quale corsia di risposta si risale a quale richiesta. Serve perché una
    *  corsia può MORIRE, e allora chi aspetta va svegliato lo stesso: un `null`
    *  è una risposta, un'attesa per sempre no. */
@@ -619,7 +654,7 @@ export function creaPonte(opts: PonteOpts) {
     spegni(f, { versoBrowser: c });
   }
 
-  function consegna(re: number, e: Esito | null): void {
+  function consegna(re: number, e: Esito | null | "lost"): void {
     const risolvi = attese.get(re);
     if (!risolvi) return;
     attese.delete(re);
@@ -695,6 +730,7 @@ export function creaPonte(opts: PonteOpts) {
       // another. See `soloCookieNostri`.
       const intestazioni: Intestazioni = [];
       for (const [n, v] of req.headers) {
+        if (n === REPLAY_HEADER) continue;
         if (n === "cookie") {
           const nostri = soloCookieNostri(v, installazione);
           if (nostri !== null) intestazioni.push([n, nostri]);
@@ -715,7 +751,7 @@ export function creaPonte(opts: PonteOpts) {
         ...(vero ? { ip: vero } : {}),
       });
       const s = prossimo();
-      const risposta = new Promise<Esito | null>((res) => attese.set(s, res));
+      const risposta = new Promise<Esito | null | "lost">((res) => attese.set(s, res));
 
       for (const f of componiStream({ s, k: GENERE_RICHIESTA, h: testa, ...(corpo !== undefined ? { dati: corpo } : {}), max })) {
         manda(f);
@@ -725,10 +761,31 @@ export function creaPonte(opts: PonteOpts) {
       const attesa = new Promise<Esito | null | "scaduta">((res) => {
         scaduta = setTimeout(() => res("scaduta"), scadenzaMs);
       });
+      // A file read, so a long silence is not the machine thinking. Once only:
+      // the replay waits the normal deadline.
+      let silence: ReturnType<typeof setTimeout> | undefined;
+      let restart: (() => void) | undefined;
+      const silent = new Promise<"lost">((res) => {
+        if (!isReplayable(req) || req.headers.has(REPLAY_HEADER)) return;
+        restart = () => {
+          clearTimeout(silence);
+          silence = setTimeout(() => res("lost"), silentWireMs);
+        };
+        heard.add(restart);
+        restart();
+      });
       const via = seNeVa(req);
-      const e = await Promise.race([risposta, attesa, via.andato]);
+      const e = await Promise.race([risposta, attesa, via.andato, silent]);
       if (scaduta !== undefined) clearTimeout(scaduta);
+      clearTimeout(silence);
+      if (restart) heard.delete(restart);
       via.stacca();
+
+      if (e === "lost") {
+        // Still pending only when silence gave up: then tell the machine too.
+        if (attese.delete(s)) manda({ f: "reset", s, motivo: "aborted" });
+        return wireLost(req);
+      }
 
       // Le due rinunce fanno la STESSA cosa di là, e cambia solo chi ha smesso
       // di aspettare per primo: qui la scadenza, lì chi aveva chiesto. Ciò che
@@ -874,6 +931,7 @@ export function creaPonte(opts: PonteOpts) {
 
     /** Un `payload` in arrivo dalla macchina, per QUESTA sessione. */
     ricevi(payload: string): void {
+      for (const restart of heard) restart();
       const f = leggiFramePayload(payload);
       // Un frame storto non è un'eccezione a metà di un `onmessage`: è uno
       // stream che muore, e gli altri continuano.
@@ -947,7 +1005,7 @@ export function creaPonte(opts: PonteOpts) {
      * girerebbe mezzo minuto per dire alla fine la cosa che si sapeva già.
      */
     abbandona(): void {
-      for (const re of [...attese.keys()]) consegna(re, null);
+      for (const re of [...attese.keys()]) consegna(re, "lost");
       daRisposta.clear();
       // …e i socket non sono diversi: un filo che resta aperto verso una
       // macchina che non c'è più è la cosa che somiglia di più a funzionare
