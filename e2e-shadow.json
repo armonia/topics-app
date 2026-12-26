@@ -2,90 +2,6 @@
   "since": "2026-12-19T06:59:47.927Z",
   "flakes": [
     {
-      "file": "board-settings-dropdown.spec.ts",
-      "title": "DROP-09: the board's own workflow rules, CI phase switch and paths a person must look at, are written and come back after a reload",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toHaveValue(expected) failed\n\nLocator: getByTestId('board-settings-panel').getByTestId('board-workflow-paths')\nExpected pattern: /client\\/src\\/\\*\\* # interface/\nReceived string:  \"\"\nTimeout: 10000ms\n\nCall log:\n  - Expect \"toHaveValue\" with timeout 10000ms\n  - waiting for getByTestId('board-settings-panel').getByTestId('board-workflow-paths')\n    24 × locator resolved to <textarea rows=\"2\" spellcheck=\"false\" data-testid=\"board-workflow-paths\" placeholder=\"client/src/** # interface↵scripts/** # the judge\" class=\"w-full resize-none rounded bg-black/5 dark:bg-white/5 px-1.5 …",
-      "sha": "e8e7e6c9193c8924a64ebe941966d70f93c35e01",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51339784527",
-      "shard": "3",
-      "at": "2026-12-23T13:28:21.419Z"
-    },
-    {
-      "file": "project-tabs.spec.ts",
-      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
-      "sha": "e8e7e6c9193c8924a64ebe941966d70f93c35e01",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51339784527",
-      "shard": "4",
-      "at": "2026-12-23T13:30:27.558Z"
-    },
-    {
-      "file": "sidebar.spec.ts",
-      "title": "SIDEBAR-CMD-02: i comandi hanno la stessa curva delle righe della lista",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: nessuna riga nella lista da cui prendere la curva\n\nexpect(received).toBeGreaterThan(expected)\n\nExpected: > 0\nReceived:   -1",
-      "sha": "e8e7e6c9193c8924a64ebe941966d70f93c35e01",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51339784527",
-      "shard": "4",
-      "at": "2026-12-23T13:30:27.558Z"
-    },
-    {
-      "file": "machine-stop-no-retry.spec.ts",
-      "title": "live: the frames of a machine stop leave the line, not the no-reply banner",
-      "project": "webkit",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: page.goto: WebKit encountered an internal error\nCall log:\n  - navigating to \"http://localhost:13910/\", waiting until \"load\"",
-      "sha": "e8e7e6c9193c8924a64ebe941966d70f93c35e01",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51339784527",
-      "shard": "5",
-      "at": "2026-12-23T13:27:42.597Z"
-    },
-    {
-      "file": "board-recapture-preview.spec.ts",
-      "title": "RECAPTURE-02: niente da avviare → nessuna foto finta, una nota col motivo",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(received).toHaveLength(expected)\n\nExpected length: 0\nReceived length: 1\nReceived array:  [{\"actorDeviceName\": null, \"actorPersonName\": null, \"author\": \"system\", \"content\": \"🧹 Cartella del worktree liberata: il ramo `topics/winsome-galleon` è già in origin/main, la cartella era una copia in più. Per ripartire: `git switch topics/winsome-galleon` (il ramo è intatto).\", \"createdAt\": \"2026-12-23T13:15:27.737Z\", \"id\": \"df5931f5-9191-493a-99d8-a9025bc6dfeb\", \"kind\": \"comment\", \"media\": [], \"mentions\": [], \"messageId\": null, \"origin\": \"system\", \"quiet\": null, \"taskId\": \"f9feaefb-2a39-4…",
-      "sha": "e8e7e6c9193c8924a64ebe941966d70f93c35e01",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51339784527",
-      "shard": "6",
-      "at": "2026-12-23T13:29:21.696Z"
-    },
-    {
-      "file": "board-card-live-weight.spec.ts",
-      "title": "LIVE-01: the row shows memory and CPU measured; the gauge's details show the sum and the sampling cost",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: locator.screenshot: Element is not attached to the DOM\nCall log:\n  - taking element screenshot\n  - waiting for fonts to load...\n  - fonts loaded\n  - attempting scroll into view action\n    - waiting for element to be stable",
-      "sha": "e8e7e6c9193c8924a64ebe941966d70f93c35e01",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51339784527",
-      "shard": "7",
-      "at": "2026-12-23T13:32:17.792Z"
-    },
-    {
-      "file": "machine-processes.spec.ts",
-      "title": "strained Mac: all seven gauges under the threshold colours, at desktop and phone width",
-      "project": "webkit",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: page.goto: WebKit encountered an internal error\nCall log:\n  - navigating to \"http://localhost:13910/\", waiting until \"load\"",
-      "sha": "e8e7e6c9193c8924a64ebe941966d70f93c35e01",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51339784527",
-      "shard": "7",
-      "at": "2026-12-23T13:32:17.792Z"
-    },
-    {
       "file": "sw-navigation-preload.spec.ts",
       "title": "a server that restarts serves the new page, one that stays down the offline copy",
       "project": "webkit",
@@ -24000,6 +23916,90 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/51962239861",
       "shard": "6",
       "at": "2026-12-26T15:51:50.721Z"
+    },
+    {
+      "file": "board-settings-dropdown.spec.ts",
+      "title": "DROP-09: the board's own workflow rules, CI phase switch and paths a person must look at, are written and come back after a reload",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveValue(expected) failed\n\nLocator: getByTestId('board-settings-panel').getByTestId('board-workflow-paths')\nExpected pattern: /client\\/src\\/\\*\\* # interface/\nReceived string:  \"\"\nTimeout: 10000ms\n\nCall log:\n  - Expect \"toHaveValue\" with timeout 10000ms\n  - waiting for getByTestId('board-settings-panel').getByTestId('board-workflow-paths')\n    24 × locator resolved to <textarea rows=\"2\" spellcheck=\"false\" data-testid=\"board-workflow-paths\" placeholder=\"client/src/** # interface↵scripts/** # the judge\" class=\"w-full resize-none rounded bg-black/5 dark:bg-white/5 px-1.5 …",
+      "sha": "8d89078b5c0e268bcb3bc01c01bbb4606e71e527",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51963129582",
+      "shard": "8",
+      "at": "2026-12-26T15:51:12.419Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "8d89078b5c0e268bcb3bc01c01bbb4606e71e527",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51963129582",
+      "shard": "4",
+      "at": "2026-12-26T15:48:40.617Z"
+    },
+    {
+      "file": "sidebar-one-motion.spec.ts",
+      "title": "what sits on the header and the foot stays readable with rows under them",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: dark, scrolled 30\n\nexpect(received).toEqual(expected) // deep equality\n\n- Expected  - 1\n+ Received  + 6\n\n- Array []\n+ Array [\n+   \"Chiudi la colonna (Ctrl+B): 2.90\",\n+   \"Da guardare: 2.90\",\n+   \"Search, open the command palette: 2.63\",\n+   \"New (Ctrl+N): 2.89\",\n+ ]",
+      "sha": "8d89078b5c0e268bcb3bc01c01bbb4606e71e527",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51963129582",
+      "shard": "4",
+      "at": "2026-12-26T15:48:40.617Z"
+    },
+    {
+      "file": "ask-user-question.spec.ts",
+      "title": "l'umano si alza dalla scrivania: il pannello sopravvive a decine di gambe scadute",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: page.goto: WebKit encountered an internal error\nCall log:\n  - navigating to \"http://localhost:13910/\", waiting until \"load\"",
+      "sha": "8d89078b5c0e268bcb3bc01c01bbb4606e71e527",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51963129582",
+      "shard": "7",
+      "at": "2026-12-26T15:45:29.596Z"
+    },
+    {
+      "file": "queued-answer.spec.ts",
+      "title": "an answer reads the same waiting, corrected, sent and reloaded at 1280",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: page.reload: WebKit encountered an internal error\nCall log:\n  - waiting for navigation until \"load\"",
+      "sha": "8d89078b5c0e268bcb3bc01c01bbb4606e71e527",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51963129582",
+      "shard": "3",
+      "at": "2026-12-26T15:47:43.612Z"
+    },
+    {
+      "file": "command-palette-open.spec.ts",
+      "title": "PALETTE-17: Enter on a chat that has to mount paints the palette away first, with the history already asked for",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: the palette is gone on the first frame after Enter\n\nexpect(received).toBe(expected) // Object.is equality\n\nExpected: false\nReceived: true",
+      "sha": "8d89078b5c0e268bcb3bc01c01bbb4606e71e527",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51963129582",
+      "shard": "1",
+      "at": "2026-12-26T15:55:51.030Z"
+    },
+    {
+      "file": "command-palette.spec.ts",
+      "title": "PALETTE-06: arrow keys move aria-selected between palette options",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveAttribute(expected) failed\n\nLocator:  locator('[data-testid=\"command-palette\"]').locator('[data-cmd-idx=\"1\"]')\nExpected: \"true\"\nReceived: \"false\"\nTimeout:  10000ms\n\nCall log:\n  - Expect \"toHaveAttribute\" with timeout 10000ms\n  - waiting for locator('[data-testid=\"command-palette\"]').locator('[data-cmd-idx=\"1\"]')\n    24 × locator resolved to <button role=\"option\" data-cmd-idx=\"1\" aria-selected=\"false\" class=\"w-full px-3 h-11 flex items-center gap-2.5 text-left transition-colors text-app-text hover:bg-app-hover\">…</button>\n       - unexpected value \"false\"",
+      "sha": "8d89078b5c0e268bcb3bc01c01bbb4606e71e527",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51963129582",
+      "shard": "1",
+      "at": "2026-12-26T15:55:51.030Z"
     }
   ]
 }
