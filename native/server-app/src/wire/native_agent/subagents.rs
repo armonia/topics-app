@@ -39,6 +39,7 @@ use topics_server_subagents::Subagents;
 
 use crate::wire::chat::route::{drain, next_chunk};
 use crate::wire::chat::TurnEnds;
+use crate::wire::chat_api::archive_for_system;
 use crate::wire::chat_api::turn::ServerBuilt;
 use crate::App;
 
@@ -96,12 +97,16 @@ impl Host {
         self.read(|c| c.query_row(query, params![session_key, client_message_id], |r| r.get(0))).ok()
     }
 
-    /// The archive door of the topics routes.
-    fn set_archived(&self, topic: &Topic, archived: bool) -> Result<(), HostError> {
-        let app = self.app().ok_or_else(closing)?;
+    fn topic_id(topic: &Topic) -> Result<&str, HostError> {
         let id = topic.get("id").and_then(Value::as_str).filter(|id| id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'));
-        let id = id.ok_or_else(|| host_error("a child chat without a usable id".into()))?;
-        let body = json!({ "archived": archived }).to_string();
+        id.ok_or_else(|| host_error("a child chat without a usable id".into()))
+    }
+
+    /// The door of the topics routes, which takes a chat back.
+    fn unarchive(&self, topic: &Topic) -> Result<(), HostError> {
+        let app = self.app().ok_or_else(closing)?;
+        let id = Self::topic_id(topic)?;
+        let body = json!({ "archived": false }).to_string();
         let response = self.wait(call(app, Method::DELETE, &format!("/api/topics/{id}"), body)).map_err(host_error)?;
         match response.status() {
             status if status.is_success() => Ok(()),
@@ -301,11 +306,16 @@ impl NativeHost for Host {
     }
 
     fn archive(&self, topic: &Topic) -> Option<Result<(), HostError>> {
-        Some(self.set_archived(topic, true))
+        let app = self.app().ok_or_else(closing);
+        Some(app.and_then(|app| {
+            let id = Self::topic_id(topic)?.to_string();
+            let done = self.wait(self.handle.spawn_blocking(move || archive_for_system(&app, &id, "subagent-end")));
+            done.map_err(|e| host_error(e.to_string()))?.map_err(host_error)
+        }))
     }
 
     fn reopen(&self, topic: &Topic) -> Option<Result<(), HostError>> {
-        Some(self.set_archived(topic, false))
+        Some(self.unarchive(topic))
     }
 
     fn background_work(&self, session_key: &str) -> bool {
@@ -422,15 +432,55 @@ pub(super) fn start(app: &Arc<App>) {
         _ => eprintln!("[native] not wired: server-chat::TurnEnded, the end of a child's turn is not heard"),
     }
 
-    let adopting = natives.clone();
-    tokio::spawn(async move { adopting.adopt_native_children_at_boot(None, None).await });
     tokio::spawn(async move {
+        // Ended children nobody will come back to leave the sidebar: once now,
+        // for what piled up while the server was down, then every hour.
+        natives.adopt_native_children_at_boot(None, None).await;
         loop {
-            tokio::time::sleep(SWEEP).await;
             let natives = natives.clone();
             if let Err(error) = tokio::task::spawn_blocking(move || natives.archive_ended_child_chats(None)).await {
                 eprintln!("[subagent-native] ended children sweep failed: {error}");
             }
+            tokio::time::sleep(SWEEP).await;
         }
     });
+}
+
+#[cfg(test)]
+mod archive_tests {
+    use super::*;
+
+    /// A child that is over leaves through the archive of the system
+    /// (`routers-first.ts`), which does not write a person's `archive`.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_ended_childs_chat_is_archived_as_a_subagents_end() {
+        let app = crate::wire::nodes::test_app("subagent-end");
+        app.ctx
+            .db
+            .write(|db| {
+                db.execute_batch(
+                    r#"INSERT INTO topics (id, name, slug, session_key, created_at, updated_at, archived) VALUES ('p','p','p','parent','x','x',1), ('c','c','c','child','x','x',0);
+                    INSERT INTO subagents (id, parent_session_key, name, cwd, state, runtime, session_key, created_at, ended_at) VALUES ('a','parent','a','/tmp','retired','topics','child','2026-01-01T00:00:00.000Z','2026-01-01T00:00:00.000Z');"#,
+                )
+            })
+            .await
+            .expect("rows");
+        start(&app);
+        // No call of the sweep here: the start itself owes it.
+        for _ in 0..200 {
+            let done = app.ctx.db.read(|c| c.query_row("SELECT archived FROM topics WHERE id = 'c'", [], |r| r.get::<_, i64>(0))).await.expect("read");
+            let written = app.ctx.db.read(|c| c.query_row("SELECT COUNT(*) FROM retirements WHERE ref_id = 'c'", [], |r| r.get::<_, i64>(0))).await.expect("read");
+            if done == 1 && written == 1 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let row: (i64, Option<String>) = app
+            .ctx
+            .db
+            .read(|c| c.query_row("SELECT t.archived, r.reason FROM topics t LEFT JOIN retirements r ON r.ref_id = t.id WHERE t.id = 'c'", [], |r| Ok((r.get(0)?, r.get(1)?))))
+            .await
+            .expect("read");
+        assert_eq!(row, (1, Some("subagent-end".into())));
+    }
 }

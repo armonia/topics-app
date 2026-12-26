@@ -186,7 +186,7 @@ impl ArchiveHost for &Host {
         Ports(self).stop_topic_processes(topic_id);
     }
     fn record_retirement(&self, topic_id: &str, at: &str) {
-        Ports(self).record_retirement(topic_id, at, "archive");
+        Ports(self).record_retirement(topic_id, at, self.retirement_reason);
     }
     fn clear_retirement(&self, topic_id: &str) {
         Ports(self).clear_retirement(topic_id);
@@ -443,7 +443,7 @@ impl TopicsPorts for Ports<'_> {
         let number = |n: Option<i64>| n.map_or(f64::NAN, |n| n as f64);
         let Some(window) = self.0.thread(|t| {
             let mut window = t.load_thread_window(session_key, number(limit), number(offset))?;
-            t.hydrate_message_bodies(&mut window.messages, false)?;
+            t.hydrate_message_bodies(&mut window.messages, true)?;
             Ok(window)
         }) else {
             return (Vec::new(), 0);

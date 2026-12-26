@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use serde_json::{json, Value};
 use topics_server_core::rusqlite::ToSql;
+use topics_server_core::step_owners;
 
 use super::core::*;
 use crate::api::{Result, Task, TaskComment, TaskService};
@@ -257,6 +258,7 @@ struct Batch {
     auto_dispatch: bool,
     heavy: bool,
     queue_readable: bool,
+    ownership: HashMap<String, Value>,
 }
 
 fn column_values(rows: &[Row], key: &str) -> Vec<String> {
@@ -277,6 +279,23 @@ fn names_of(svc: &TaskService, sql: &str, column: &str, ids: Vec<String>) -> Has
     rows(svc.db, sql, &[&id_param(ids)])
         .map(|found| found.iter().filter_map(|r| Some((text(r, "id")?, text(r, column)?))).collect())
         .unwrap_or_default()
+}
+
+/// Who does each step, of the cards still open.
+fn read_ownership(svc: &TaskService, found: &[Row]) -> Result<HashMap<String, Value>> {
+    let open: Vec<(String, String)> = found
+        .iter()
+        .filter(|r| text(r, "status").as_deref() != Some("done"))
+        .filter_map(|r| Some((text(r, "id")?, text(r, "project_id").unwrap_or_default())))
+        .collect();
+    if open.is_empty() {
+        return Ok(HashMap::new());
+    }
+    // A reduced schema has no switch: no board merges by itself.
+    let auto_merge: HashSet<String> = rows(svc.db, "SELECT project_id FROM board_settings WHERE dispatch_auto_merge = 1", &[])
+        .map(|boards| boards.iter().filter_map(|b| text(b, "project_id")).collect())
+        .unwrap_or_default();
+    Ok(step_owners::read_ownership(svc.db, &open, &auto_merge)?)
 }
 
 /// The part of the batch whose failure makes the queue reason unknown.
@@ -358,6 +377,7 @@ fn build_batch(svc: &TaskService, found: &[Row]) -> Result<Batch> {
         auto_dispatch: false,
         heavy: false,
         queue_readable: true,
+        ownership: read_ownership(svc, found)?,
     };
     for r in rows(
         svc.db,
@@ -682,6 +702,7 @@ fn map_row(svc: &TaskService, r: &Row, b: &Batch) -> Result<Task> {
             Some(v @ ("yes" | "no" | "ai_ask")) => v.into(),
             _ => "board".into(),
         },
+        ownership: b.ownership.get(&id).cloned(),
         overflow_skip_machine: skipped.as_ref().and_then(|s| s.last().cloned()),
         overflow_skip_machines: skipped,
         overflowed_at: truthy_text(r, "overflowed_at").filter(|_| machine.is_some()),
