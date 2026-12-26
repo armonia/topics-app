@@ -40,6 +40,11 @@ describe("routes", () => {
 });
 
 describe("fields", () => {
+  test("the status says how git and the file tree are read", async () => {
+    const status = await json("/api/system/status");
+    expect(Object.keys(status.nativeGit).sort()).toEqual(["calls", "enabled", "fallbacks", "lastError", "loaded", "numstatCalls", "numstatFallbacks"]);
+    expect(Object.keys(status.nativeFileTree).sort()).toEqual(["calls", "enabled", "fallbacks", "lastError", "loaded"]);
+  });
   test("a name the app chose is marked until a person renames the chat", async () => {
     const created = await send("POST", "/api/topics", { name: "New Chat" });
     const read = async () => (await json(`/api/topics/${created.id}`)).topic;
