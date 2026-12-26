@@ -37,15 +37,8 @@ pub async fn stand_in() -> Result<u16, Error> {
 }
 
 /// The routes Bun serves and this server does not yet: the whole gap, by name.
-const NOT_PORTED: [&str; 10] = [
+const NOT_PORTED: [&str; 3] = [
     "/api/all-boards/to-merge",
-    "/api/chat/askable-jobs",
-    "/api/close-states",
-    "/api/history-prompts",
-    "/api/machine/heat",
-    "/api/machine/heat/choice",
-    "/api/machine/heat/resume",
-    "/api/mcp/gateway/settings",
     "/api/plan/big-cards",
     "/api/plan/forecast",
 ];
