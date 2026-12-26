@@ -11,9 +11,10 @@ import { claudeReadingOf } from "../usage/quota-readings";
 import { isClientFolder } from "../usage/hub-project-budget";
 import { cachedQuotaReader, createCloudAccountRotation, listSwitcherCloudAccounts } from "../providers/claude-cloud/accounts";
 import { cloudConfigDirs, cloudQuotaLeft, switcherAccountQuota } from "../providers/claude-cloud/creds";
+import { setCloudPaceMemory } from "../usage/cloud-pace-memory";
 import { cloudLaunchAccounts, cloudPaceHoldReason, cloudSeats, currentCloudPace, currentCloudSessionLimit, pacedSlots, resetCloudPaceCache, setCloudPaceSeats } from "../usage/cloud-pace";
 import { runtimeStatePath } from "../lib/runtime-state";
-import { CLAUDE_CLOUD_RUNS, instanceEntryPath } from "../lib/instance-files";
+import { CLAUDE_CLOUD_PACE, CLAUDE_CLOUD_RUNS, instanceEntryPath } from "../lib/instance-files";
 import { createSwapFreezeLedger, fileLedgerIo, thawLedgerAtBoot } from "../services/swap-freeze-ledger";
 import { createMemoryPressureSignal } from "../services/memory-pressure";
 import { readStartTimes } from "../lib/process-snapshot";
@@ -565,6 +566,7 @@ export function bootDispatchPrep(scope: AfterRouters1) {
   };
 
   ctx.remoteNode = remoteNodeRoad;
+  setCloudPaceMemory(instanceEntryPath(CLAUDE_CLOUD_PACE, { stateDir: ctx.STATE_DIR }));
   setCloudPaceSeats((slug) => cloudSeats(cloudRotation?.rows(() => 0) ?? [], cloudNode.loadOf, (name) => (slug ? cloudNode.repoRefusedUntil(name, slug) : null)));
 
   // Quiet mode: no cloud machine row, so the heartbeat never probes the cloud environment.
