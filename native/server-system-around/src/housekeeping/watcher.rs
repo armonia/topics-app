@@ -2,7 +2,7 @@
 //! being a snapshot.
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -25,6 +25,14 @@ const NOISY: [&str; 15] = [
 
 pub fn is_noisy(relative: &str) -> bool {
     relative.split(['\\', '/']).any(|segment| NOISY.contains(&segment))
+}
+
+/// Is every path of an event inside a noisy folder of the project? macOS reports
+/// the real path (`real`) of a project opened through a link (`root`): what is
+/// above the project must not count, whatever its folders are called.
+fn only_noise(paths: &[PathBuf], real: &Path, root: &Path) -> bool {
+    !paths.is_empty()
+        && paths.iter().all(|p| is_noisy(&p.strip_prefix(real).or_else(|_| p.strip_prefix(root)).unwrap_or(p).to_string_lossy()))
 }
 
 /// One early refresh, and one final one when the burst goes on past it. Pure:
@@ -140,14 +148,13 @@ impl<H: ProjectWatchHost + 'static> ProjectWatchers<H> {
         let (send, receive): (Sender<Signal>, _) = mpsc::channel();
         let (host, on_tree, root) = (self.host.clone(), self.on_invalidate.clone(), path.to_owned());
         let registry = Arc::downgrade(&self.registry);
+        let real = std::fs::canonicalize(path).unwrap_or_else(|_| PathBuf::from(path));
         let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| match event {
             Ok(event) => {
                 if event.kind.is_access() {
                     return;
                 }
-                let quiet = !event.paths.is_empty()
-                    && event.paths.iter().all(|p| is_noisy(&p.strip_prefix(&root).unwrap_or(p).to_string_lossy()));
-                if quiet {
+                if only_noise(&event.paths, &real, Path::new(&root)) {
                     return;
                 }
                 let generation = host.invalidate_git_cache(&root);
@@ -241,5 +248,20 @@ impl<H: ProjectWatchHost + 'static> ProjectWatchers<H> {
     pub fn last_error(&self) -> Option<Value> {
         let registry = self.lock();
         registry.errors.iter().max_by(|a, b| a.1 .1.cmp(&b.1 .1)).map(|(path, (message, at))| json!({ "projectPath": path, "message": message, "at": at }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn folders_above_a_linked_project_are_not_its_noise() {
+        let (real, root) = (Path::new("/disk/build/p"), Path::new("/home/p"));
+        let noise = |path: &str| only_noise(&[PathBuf::from(path)], real, root);
+        assert!(!noise("/disk/build/p/src/a.rs"));
+        assert!(!noise("/home/p/src/a.rs"));
+        assert!(noise("/disk/build/p/node_modules/x"));
+        assert!(noise("/home/p/target/x"));
     }
 }

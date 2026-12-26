@@ -2,7 +2,7 @@
 //! the tree of a live checkout, a main working tree somebody else works or runs
 //! from. A linked worktree has a HEAD and an index of its own: anything goes there.
 
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 use std::sync::LazyLock;
 use std::time::Duration;
 
@@ -84,6 +84,29 @@ fn normalize(path: &str) -> String {
     format!("/{}", out.join("/"))
 }
 
+/// The folder as the kernel walks it: every link followed, `..` taken after it,
+/// and the part that does not exist yet kept as written. On macOS `/tmp` and
+/// `/var` are links into `/private`, and git prints what they point at.
+fn resolved(path: &str) -> String {
+    if cfg!(windows) {
+        return normalize(path);
+    }
+    let mut real = PathBuf::new();
+    for part in Path::new(path).components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => drop(real.pop()),
+            other => {
+                real.push(other);
+                if let Ok(target) = std::fs::canonicalize(&real) {
+                    real = target;
+                }
+            }
+        }
+    }
+    real.to_string_lossy().into_owned()
+}
+
 /// The root of the live checkout `dir` is in; `None` when it is not in one.
 fn live_top(dir: &str, only_root: Option<&str>, git: GuardGit) -> Option<String> {
     let out = git(dir, &["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir", "--show-toplevel"])?;
@@ -93,7 +116,8 @@ fn live_top(dir: &str, only_root: Option<&str>, git: GuardGit) -> Option<String>
         return None;
     }
     let wanted = only_root.filter(|root| !root.is_empty()).map(|root| root.trim_end_matches(SEPARATORS));
-    wanted.is_none_or(|root| root == top).then(|| top.to_owned())
+    // As written first: on Windows `resolved` only tidies the separators.
+    wanted.is_none_or(|root| root == top || resolved(root) == resolved(top)).then(|| top.to_owned())
 }
 
 fn moves_head(sub: &str, rest: &[&str]) -> bool {
@@ -128,8 +152,8 @@ fn rewrites_index_or_tree(sub: &str, rest: &[&str], scratch_index: bool, top: &s
                 value => value.strip_prefix('='),
             });
             let Some(prefix) = prefix.filter(|value| !value.is_empty() && !value.contains(['$', '`'])) else { return true };
-            let target = normalize(&join(dir, &expand_home(prefix)));
-            target.strip_prefix(&normalize(top)).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+            let target = resolved(&join(dir, &expand_home(prefix)));
+            target.strip_prefix(&resolved(top)).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
         }
         "rm" => true,
         "stash" => !matches!(rest.first(), Some(&("list" | "show"))),

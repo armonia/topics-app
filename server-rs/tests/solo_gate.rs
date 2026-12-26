@@ -146,9 +146,11 @@ fn a_connection_is_added_by_the_person_only() {
     }
     let listed = raw(server.tunnel, "GET", "/api/connections", &cookie, "");
     assert!(listed.starts_with("HTTP/1.1 200") && !listed.contains(r#""name":"x""#), "{listed}");
-    // The paired phone, from the interface.
+    // The paired phone, from the interface. On macOS the key is anchored in a
+    // root file: with no signature the click alone is refused there.
     let added = add("x-topics-action-origin: interface\r\n");
-    assert!(added.starts_with("HTTP/1.1 201"), "{added}");
+    let expected = if cfg!(target_os = "macos") { "HTTP/1.1 403" } else { "HTTP/1.1 201" };
+    assert!(added.starts_with(expected), "{added}");
 }
 
 #[test]
