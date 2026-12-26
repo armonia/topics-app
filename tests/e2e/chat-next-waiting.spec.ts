@@ -78,14 +78,14 @@ async function turnInFlight(request: APIRequestContext, s: Seeded, ask: boolean)
     toolCalls: [{
       id: `ask-${Date.now()}`,
       name: "mcp__topics__ask_user_question",
-      args: { questions: [{ question, header: "Ramo", options }] },
+      args: { questions: [{ class: "decision", question, header: "Ramo", options }] },
       status: "waiting_for_input",
       startedAt: Date.now() - 2_000,
-      userInputSchema: { kind: "questions", questions: [{ question, header: "Ramo", options, multiSelect: false }] },
+      userInputSchema: { kind: "questions", questions: [{ class: "decision", question, header: "Ramo", options, multiSelect: false }] },
     }],
   });
   legUntilAnswered(request, `${E2E_BASE}/api/sessions/${encodeURIComponent(s.sessionKey)}/ask-user`, {
-    questions: [{ question, header: "Ramo", options, multiSelect: false }], legMs: 1000,
+    questions: [{ class: "decision", question, header: "Ramo", options, multiSelect: false }], legMs: 1000,
   });
 }
 

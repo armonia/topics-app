@@ -53,7 +53,7 @@ const inColumn = (page: Page) => page.getByRole("tree").first().locator('[data-t
 
 async function pin(request: APIRequestContext, name: string, question: string): Promise<string> {
   const res = await request.post(`${E2E_BASE}/api/sessions/${encodeURIComponent(chat[name]!.key)}/open-questions`, {
-    data: { question, options: [{ label: "Sì" }, { label: "No" }] },
+    data: { class: "decision", question, options: [{ label: "Sì" }, { label: "No" }] },
   });
   expect(res.status(), await res.text()).toBe(201);
   return ((await res.json()) as { question: { id: string } }).question.id;
@@ -152,9 +152,9 @@ test.beforeAll(async ({ request }) => {
   await seedMessage(request, {
     sessionKey: chat[STOPPED]!.key, role: "assistant", content: "Mi serve una scelta:",
     toolCalls: [{
-      id: "badge-ask", name: "mcp__topics__ask_user_question", args: { questions: [{ question: BLOCKING, header: "IVA", options }] },
+      id: "badge-ask", name: "mcp__topics__ask_user_question", args: { questions: [{ class: "decision", question: BLOCKING, header: "IVA", options }] },
       status: "waiting_for_input", startedAt: Date.now() - 4_000,
-      userInputSchema: { kind: "questions", questions: [{ question: BLOCKING, header: "IVA", options, multiSelect: false }] },
+      userInputSchema: { kind: "questions", questions: [{ class: "decision", question: BLOCKING, header: "IVA", options, multiSelect: false }] },
     }],
   });
 });

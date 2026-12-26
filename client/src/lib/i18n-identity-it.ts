@@ -274,6 +274,7 @@ const IDENTITY_IT: Dict = {
   'auth.err.unknown_resource_type': 'Non si può condividere una cosa di quel tipo.',
   'auth.err.unknown_subject_kind': 'Non si può condividere con un destinatario di quel tipo.',
   'auth.err.resource_id_required': 'Manca la cosa da condividere.',
+  'auth.err.unknown_resource': 'Quello che vuoi condividere non esiste più.',
   'auth.err.subject_required': 'Manca il destinatario.',
   'auth.err.bad_person_id': 'La persona indicata non ha una forma valida.',
   'auth.err.unknown_level': 'Quel livello di accesso non esiste.',

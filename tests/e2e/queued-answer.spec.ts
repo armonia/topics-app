@@ -44,7 +44,7 @@ test.describe("An answer in the queue", () => {
       const question = "The export now takes about four minutes on the largest workspace because every attachment is read again: should I keep the «full» export as it is, add a faster one without attachments, or replace it with a nightly job?";
       expect(question.length).toBeGreaterThan(200);
       const base = `/api/sessions/${encodeURIComponent(sessionKey)}/open-questions`;
-      expect((await request.post(base, { data: { question, options: [{ label: "Keep it" }, { label: "Faster one" }] } })).status()).toBe(201);
+      expect((await request.post(base, { data: { class: "decision", question, options: [{ label: "Keep it" }, { label: "Faster one" }] } })).status()).toBe(201);
       // The first turn hangs until the queue is sent; what follows is stored, as the server does.
       const sent: string[] = [];
       let release = () => {};
