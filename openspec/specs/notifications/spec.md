@@ -97,12 +97,13 @@ SHALL NOT change the width of the tab it sits on.
 - **AND** the badge's computed background colour is neither `transparent` nor fully transparent rgba
 - **AND** A's tab is 150px wide
 
-### Requirement: MUTE-01 — Mute silences the interruption, never the count
+### Requirement: MUTE-01 — Mute silences the interruption, never the mark
 
 The system SHALL suppress the native completion banner (and its sound) for a topic whose
-`muted` flag is set, while still counting that topic's attention in the app badge and in
-its own on-screen tab badge. The mute gate (`client/src/lib/notify/muteGate.ts`) decides
-only the interruption; the badge rides the attention rollup, which never consults it.
+`muted` flag is set, while still marking that topic on its tab and its row. The mute gate
+(`client/src/lib/notify/muteGate.ts`) decides only the interruption; the mark rides the
+attention state, which never consults it. The app badge is the number of NOTIF-ONE-02: a
+finished chat, muted or not, SHALL not move it.
 
 #### Scenario: Two sessions finish, one muted — exactly one banner fires
 - **GIVEN** a muted topic and an unmuted topic are both open, and neither is the focused pane
@@ -111,16 +112,16 @@ only the interruption; the badge rides the attention rollup, which never consult
 - **THEN** exactly one native notification is constructed
 - **AND** its title names the unmuted topic and never the muted one
 
-#### Scenario: The app badge counts the muted topic too
+#### Scenario: The muted topic is marked too
 - **GIVEN** both topics have just completed as above
-- **WHEN** each topic is reported with an unread count of 1
-- **THEN** `navigator.setAppBadge` is called with the previous total plus 2
-- **AND** the muted topic's own pane tab shows a badge of "1"
+- **WHEN** the tabs are read
+- **THEN** both carry `data-attention="done"`, and the muted one its unread number
+- **AND** the app badge is the one of before
 
-#### Scenario: Foregrounding the muted topic drops its share of the badge
-- **GIVEN** the app badge counts both topics
-- **WHEN** the user activates the muted topic's pane and its unread is reported as 0
-- **THEN** the app badge falls back by exactly one, keeping the still-backgrounded topic's share
+#### Scenario: Foregrounding the muted topic drops its mark alone
+- **GIVEN** both tabs marked
+- **WHEN** the user activates the muted topic's pane and it is seen
+- **THEN** its mark goes, and the still-backgrounded topic keeps its own
 
 ### Requirement: MUTE-02 — Il fuoco che ESCE da una chat va detto al server, non solo quello che entra
 
@@ -134,13 +135,13 @@ il server l'ultima chat guardata resta quella davanti: dopo la soglia di
 permanenza entra fra quelle «in lettura», e da lì OGNI suo conteggio di non
 letti maggiore di zero viene RI-MARCATO letto al volo, sul ramo «è arrivato un
 messaggio mentre stavi già leggendo». Il risultato è che **un turno che finisce
-su una chat in secondo piano non lascia traccia sul badge**, e quale chat perda
-il conto dipende da quale scheda è stata aperta per prima.
+su una chat in secondo piano non lascia il segno**, e quale chat lo perda
+dipende da quale scheda è stata aperta per prima.
 
 #### Scenario: due chat aperte, il fuoco sulla board
 - **GIVEN** due chat aperte e il fuoco spostato su una pane che non è una chat
-- **WHEN** entrambe ricevono un messaggio
-- **THEN** ENTRAMBE SHALL contare sul badge
+- **WHEN** entrambe finiscono un turno
+- **THEN** ENTRAMBE SHALL avere `data-attention="done"` sulla tab
 
 ### Requirement: PARITY-01 — Same count on the tab bar and the sidebar row
 
