@@ -6,13 +6,14 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { subscriptionFrom } from "../claude/subscription";
 
 export const SWITCHER_ACCOUNTS_DIR = () => join(homedir(), ".claude/account-switcher/accounts");
 
 /** The sessions API needs both scopes (an inference-only token gets 403). */
 const SESSION_SCOPES = ["user:profile", "user:sessions:claude_code"];
 
-export interface SwitcherAccount { name: string; label: string | null; priority: number; billing?: boolean }
+export interface SwitcherAccount { name: string; label: string | null; priority: number; billing?: boolean; tier?: string | null }
 
 const unreadableBilling = new Set<string>();
 
@@ -46,10 +47,15 @@ export function listSwitcherCloudAccounts(dir: string = SWITCHER_ACCOUNTS_DIR())
   const out: SwitcherAccount[] = [];
   for (const name of names) {
     let scopes: string[] = [];
-    try { const j = JSON.parse(read(`${name}.json`) ?? "{}"); scopes = j.claudeAiOauth?.scopes ?? j.scopes ?? []; } catch { continue; }
+    let tier: string | null = null;
+    try {
+      const j = JSON.parse(read(`${name}.json`) ?? "{}");
+      scopes = j.claudeAiOauth?.scopes ?? j.scopes ?? [];
+      tier = subscriptionFrom(j.claudeAiOauth ?? j)?.tier ?? null;
+    } catch { continue; }
     if (!SESSION_SCOPES.every((s) => scopes.includes(s))) continue;
     const p = Number(read(`${name}.priority`));
-    out.push({ name, label: read(`${name}.label`), priority: Number.isFinite(p) ? p : 0, billing: paymentBlocked(dir, name) });
+    out.push({ name, label: read(`${name}.label`), priority: Number.isFinite(p) ? p : 0, billing: paymentBlocked(dir, name), tier });
   }
   return out.sort((a, b) => b.priority - a.priority || a.name.localeCompare(b.name));
 }
@@ -66,6 +72,8 @@ export interface CloudAccountRow {
   account: string;
   label: string | null;
   priority: number;
+  /** The plan tier of its login (`rateLimitTier`), which sizes its week in the pace. */
+  tier?: string | null;
   liveSessions: number;
   fiveHour: number | null;
   sevenDay: number | null;
@@ -142,7 +150,7 @@ export function createCloudAccountRotation(deps: {
     },
     rows: (liveOf) => deps.accounts().map((a) => {
       const q = quotaFor(a);
-      return { account: a.name, label: a.label, priority: a.priority, liveSessions: liveOf(a.name), fiveHour: q?.fiveHour ?? null, sevenDay: q?.sevenDay ?? null, weekResetsAtMs: renewalOf(a), ...stateOf(a) };
+      return { account: a.name, label: a.label, priority: a.priority, tier: a.tier ?? null, liveSessions: liveOf(a.name), fiveHour: q?.fiveHour ?? null, sevenDay: q?.sevenDay ?? null, weekResetsAtMs: renewalOf(a), ...stateOf(a) };
     }),
   };
 }

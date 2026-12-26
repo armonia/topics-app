@@ -1,4 +1,5 @@
 /**
+ * @covers RUSTSRV-05
  * The session routes, Rust against the code of Bun on the same inputs: status,
  * body (byte for byte) and every effect asked of the other modules.
  *

@@ -149,6 +149,14 @@ jobs:
           # Red cases are the measure; a slice with none passed is a server that never answered.
           if [ -n "$dead" ]; then echo "::error::no case passed in:$dead"; exit 1; fi
 
+      # A gate, unlike the measure above: the green of the run with Bun behind does not say who
+      # answered, because a request the guard forwards to Bun answers the same.
+      - name: Files and git without Bun
+        if: matrix.part == 'without-bun' && !cancelled()
+        run: |
+          TOPICS_CONTRACT_SERVER_CMD="[\"env\",\"TOPICS_RUST_SOLO=1\",\"$PWD/bin/topics-server-rs\"]" \
+            bun test ./tests/contract/files.test.ts --timeout 30000
+
       - uses: actions/upload-artifact@v4
         if: matrix.part == 'without-bun' && !cancelled()
         with:

@@ -287,6 +287,7 @@ export function filesScenarios(target: Pick<Target, "home">, f: FilesFixture): C
     later({ name: "read past its end", method: "GET", path: () => `/api/media?path=${q(kept.upload)}`, headers: { range: "bytes=900-" }, match: "value" }),
     post("upload active content", "/api/upload", undefined, "value", { form: () => form({}, [["file", "page.html", "<script>1</script>"]]) }),
     post("upload without a file", "/api/upload", undefined, "value", { form: () => form({}) }),
+    get("media the cleanup has removed", "/api/media-cleanup/removed"),
     get("media outside every folder", "/api/media?path=%2Fetc%2Fpasswd"),
     get("media that is a folder", `/api/media?path=${q(repo)}`),
     post("paste an image", "/api/upload-image", { dataUrl: "data:image/png;base64,iVBORw0KGgo=", mimeType: "image/png" }),

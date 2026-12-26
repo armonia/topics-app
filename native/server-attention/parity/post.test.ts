@@ -1,4 +1,5 @@
 /**
+ * @covers RUSTSRV-05
  * Mail waits, the mail that leaves and the digest: Bun and Rust on the same
  * inputs, errors included. No mail is ever sent: the CLI is a local script.
  *

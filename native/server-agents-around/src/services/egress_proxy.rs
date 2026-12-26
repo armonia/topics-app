@@ -283,7 +283,7 @@ pub fn start_egress_proxy(dial: DialOptions) -> io::Result<EgressProxy> {
             }
         }
     });
-    Ok(EgressProxy { url: format!("http://{PROXY_USER}:{secret}@127.0.0.1:{port}"), port, closing })
+    Ok(EgressProxy { url: format!("http://{PROXY_USER}:{secret}@127.0.0.1:{port}"), port, closing }) // allow-secret: loopback proxy URL whose password is generated at run time
 }
 
 /// The variables that send a child's HTTPS through `proxy_url`. Empty when the

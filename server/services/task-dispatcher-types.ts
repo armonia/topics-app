@@ -617,7 +617,7 @@ export interface TaskDispatcher {
    * attention store puts a mid-turn wait of a board agent on its card, not
    * on its topic (notifications-redesign, `server/attention/wire.ts`).
    */
-  taskForSession(sessionKey: string): string | null;
+  taskForSession(sessionKey: string): string | null; bookLiveUsage(taskId: string): void; // books the open turn's usage on the card
   /** The sessions of the cards in flight: their topics are board agents' (rule 2 of the attention state). */
   sessionsInFlight(): string[];
   /**
