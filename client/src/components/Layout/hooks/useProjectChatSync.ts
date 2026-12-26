@@ -44,6 +44,7 @@ import {
   isProjectSingletonPaneType,
 } from '../../../state/pane/adapters';
 import { migrateProjectPaneIdentity } from './projectPaneIdentity';
+import { findTopicOfPage } from '../../../state/topicBrowserPages';
 import { projectFocusActions } from '../../../state/projectFocus';
 import { isInProject, useProjectRoots } from '../../../state/projectRoots';
 import { resolveProjectRoot } from '../../../lib/projectRoot';
@@ -460,10 +461,16 @@ export function useProjectChatSync(
           }
           return false;
         };
+        const narrow = typeof window !== 'undefined' && window.innerWidth < 768;
         const add = remotePanes.filter(p => {
           if (curIds.has(p.id)) return false;
           if (!unionsById(p.type) && localPerDeviceTypes.has(p.type)) return false;
           if (isTombstoned(p)) return false;
+          // A page this device knows as a sheet of a chat's window: a device that
+          // was away saves the tab it remembers before it reads who holds the
+          // page, and nothing here would let go of it again (TOPIC-BROWSER-01).
+          // Under 768 px there is no such window, the tab is where a page shows.
+          if (p.type === 'browser' && !narrow && findTopicOfPage(getBrowserContextFromPaneId(p.id) ?? '')) return false;
           return true;
         });
         if (add.length > 0) {

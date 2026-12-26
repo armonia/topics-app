@@ -112,7 +112,7 @@ test.describe("the tool row of the window that sent the message", () => {
       await expect(row).toHaveAttribute("data-status", "success");
       const duration = row.getByTestId("tool-duration");
       await expect(duration).toBeVisible({ timeout: 5_000 });
-      await expect(duration).toHaveText(/^(29|30|31)s$/);
+      await expect(duration).toHaveText(/^(29|30|31) s$/);
       await expect(silent).toHaveCount(0);
       history.release();
     } finally {
